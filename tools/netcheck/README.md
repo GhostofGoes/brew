@@ -1,12 +1,16 @@
 # netcheck
 
-A static check of the CherryMountain Brewery network. It reads the topology
-(with `includeTopologies`), the scenario (with `fromScenario`), and the
-workflow of the full and lite variants (and, for the address, workflow,
-boot-order, and inject checks, of the ci slice), and checks them against the DESIGN.md
-IP plan (section 10.2), conduit matrix (section 10.3), and node inventory
-(section 11). It needs no VM: it traces packets through the static routes, NAT,
-IPsec, and the vrouter rulesets the way phenix renders them.
+netcheck is a static check of the CherryMountain Brewery network. A static
+check reads files and runs nothing. For the full and lite variants, netcheck
+reads the topology (with `includeTopologies`), the scenario (with
+`fromScenario`), and the workflow. For the ci slice, it reads these files only
+for the address, workflow, boot-order, and inject checks.
+
+The tool compares the files with DESIGN.md: the IP plan (section 10.2), the
+conduit matrix (section 10.3), and the node inventory (section 11). A conduit
+is a flow that the design allows. The tool needs no VM. It traces packets
+through the static routes, NAT, IPsec, and the vrouter rulesets the way phenix
+renders them.
 
 ```shell
 python tools/netcheck/run_netcheck.py          # from the repository root
@@ -14,10 +18,10 @@ python -m netcheck --variant lite              # from tools/netcheck/, or after 
 (cd tools/netcheck && python -m pytest)        # the tests, 35 seconds
 ```
 
-A prek hook runs it on every `prek run --all-files`, so CI fails on a finding.
-The exit status is 1 when any check reports an error. Notes (for example, a
-generated app block that plantgen has not emitted yet) are printed and do not
-fail; `-q` hides them.
+A prek hook runs netcheck on every `prek run --all-files`, so CI fails on a
+finding. When a check reports an error, the exit status is 1. The tool also
+prints notes. An example of a note is a generated app block that plantgen does
+not emit yet. Notes do not fail the run, and `-q` hides them.
 
 ## What it checks
 
@@ -39,8 +43,8 @@ fail; `-q` hides them.
 | `app-hosts` | The WireGuard addresses, ports, and AllowedIPs, that both ends of the tunnel start at boot, and that the mirror copies exactly the VLANs of DESIGN 14 to the capture interface of `malcolm` |
 | `services` | `plant.hosts` entries that differ from the plan, or that show an address on MGMT |
 
-The conduit matrix is in `netcheck/conduits.py`. Edit it together with the
-`vrouter` rulesets in `scenario-full.yml` when a conduit changes, and
+The conduit matrix is in `netcheck/conduits.py`. When a conduit changes, edit
+the matrix together with the `vrouter` rulesets in `scenario-full.yml`. Then
 `python -m netcheck` tells you what is missing or too wide.
 
 ## A site of the fleet
@@ -107,12 +111,13 @@ yet. The run prints those rows in a `stage-4` note.
 A flat network has no firewall inside it. At `cs` and `fc`, the SCADA host,
 the HMIs, and the PLCs share one plant network. Hosts on one network reach
 each other directly. Thus no rule can carry a conduit between them, and no
-rule can stop a different flow. The run of a site shows this in `separation`
-notes. The first note counts the host pairs that share a zone network. The
-second note lists the conduit rows that no firewall enforces there. The third
-note lists the paths that the Front Range layout blocks and the site leaves
-open. At `fc`, 45 host pairs share a network, and six such paths are open.
-These notes are not errors.
+rule can stop a different flow.
+
+The run of a site shows this in `separation` notes. The first note counts the
+host pairs that share a zone network. The second note lists the conduit rows
+that no firewall enforces there. The third note lists the paths that the Front
+Range layout blocks and the site leaves open. At `fc`, 45 host pairs share a
+network, and six such paths are open. These notes are not errors.
 
 ## What it does not check
 
@@ -132,13 +137,14 @@ These notes are not errors.
 
 - `netcheck/plan.py`: the VLAN and node tables.
 - `netcheck/conduits.py`: the conduit matrix, SoH probes, and blocked paths.
-- `netcheck/model.py`: loads the YAML like `phenix workflow apply`.
+- `netcheck/model.py`: loads the YAML as `phenix workflow apply` does.
 - `netcheck/sim.py`: the packet-path simulator.
 - `netcheck/checks.py`: the checks. `netcheck/cli.py`: the command line.
-- `netcheck/reference.py`: what a variant or a site is checked against.
+- `netcheck/reference.py`: the data that the checks compare a variant or a
+  site with.
 - `netcheck/site.py`: the plan and the conduits of a site, derived.
 - `netcheck/sitegen.py`: the rulesets and the scenario of a site.
-- `tests/`: the committed files must pass, and each test breaks a copy
-  (a deleted rule, an extra rule, a missing route, a duplicate address) and
-  expects the finding. `test_sync.py` and `test_services.py` cover `sync.py` and
-  the BBMD service.
+- `tests/`: the committed files must pass. Each test breaks a copy of the
+  files and expects the finding. Examples of a break are a deleted rule, an
+  extra rule, a missing route, and a duplicate address. `test_sync.py` and
+  `test_services.py` cover `sync.py` and the BBMD service.
