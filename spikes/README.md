@@ -11,11 +11,23 @@ tests, images built by `ci/build_image.sh`, and evidence uploaded as
 spike can also be run by hand on your own phenix/minimega host. Every
 remaining guess about an upstream API is marked `TODO(verify):`.
 
-Each spike writes a go/no-go decision into the **Result** section of its own
-README. Every spike has its decision, and the phases they unblocked are built
-([DESIGN.md §18](../docs/DESIGN.md)). A kit stays here while it is the only runnable
-proof of its answer or the spike workflow still runs it; the others are under
-[Retired kits](#retired-kits).
+The VM spikes (malcolm, vyos-ipsec, autotunnel, serial, bbmd) run in CI on
+GitHub-hosted runners with KVM. The Malcolm job and the netns BBMD jobs need
+Docker only, and the BBMD jobs run FUXA in Docker. The workflow is
+[`cherrymountain-spikes.yml`](../../.github/workflows/cherrymountain-spikes.yml).
+It has one job for each spike. Each job uses the phenix and minimega setup of
+the E2E tests of the phenix fork.
+
+`ci/build_image.sh` builds the images. Each job uploads its evidence as an
+`evidence-<spike>` artifact. The Result section of each README has the run
+URLs. You can also run each spike by hand on your own phenix/minimega host.
+The marker `TODO(verify):` shows every remaining guess about an upstream API.
+
+Each spike writes a go/no-go decision into the Result section of its own
+README. Every spike has its decision, and the project built the phases that
+the spikes unblocked ([DESIGN.md §18](../docs/DESIGN.md)). A kit stays here
+while it is the only runnable proof of its answer, or while the spike workflow
+still runs it. The other kits are under [Retired kits](#retired-kits).
 
 | Spike | Question | Unblocks | Est. time | Status |
 |---|---|---|---|---|
@@ -46,28 +58,30 @@ current head of the fork, so the job is not part of the default set
 
 ## Multi-site spikes
 
-These kits are not Phase 0 spikes. They back the plan options for a variant
-with four breweries and a head office
-([docs/multisite/PLANS.md](../docs/multisite/PLANS.md)). The first, the third,
-and the fourth ran in a container with no VM. The second is a job of the
-spike workflow
-(`wan-bgp-vyos`, once for each kind of tunnel) and booted VyOS routers under
-phenix and minimega. Each keeps the summary of its last run in its own
-`evidence/` directory.
+These kits are not Phase 0 spikes. They support the options of the plan for a
+variant with four breweries and a head office
+([docs/multisite/PLANS.md](../docs/multisite/PLANS.md)). A variant is one
+version of the range. The first, the third, and the fourth kit ran in a
+container with no VM. The second is a job of the spike workflow
+(`wan-bgp-vyos`, once for each kind of tunnel). It booted VyOS routers under
+phenix and minimega.
+
+Each kit keeps the summary of its last run in its own `evidence/` directory.
 
 | Spike | Question | Unblocks | Status |
 |---|---|---|---|
-| [wan-bgp](wan-bgp/README.md) | Can four sites keep a VPN to their head office over a mock internet of BGP networks when an uplink or a whole ISP fails? | The WAN of the multi-site variant, and how a site ties a tunnel to an uplink | pass (namespaces with FRR and wireguard-go; 28 of 28 checks) |
-| [wan-bgp on VyOS](wan-bgp/README.md#the-same-wan-on-vyos-routers) | Does a VyOS router take that design from phenix at first boot, and behave as the lab did, with WireGuard and with route-based IPsec? | Where the tunnels and BGP run at a site, how they get their configuration, and which tunnel | pass in CI (four VyOS routers; 30 of 30 checks for each tunnel, after one fix to the design) |
-| [multisite-stamp](multisite-stamp/README.md) | Can the plant be stamped out as four sites in one experiment, what does each site mix cost, and how does it sit on a cluster? | How the multi-site variant is generated, sized, and placed on nodes | pass (plantgen needs one line changed; no VM ran) |
-| [site-profiles](site-profiles/README.md) | Can the generator make four sites that differ in size and in how their networks are cut, do they fit in one experiment, and what do they cost? | What each site is, how a site is described to the generator, and where each site runs | pass (all four generate after three kinds of edit to the plant file; no VM ran) |
+| [wan-bgp](wan-bgp/README.md) | Can four sites keep a VPN to their head office over a mock internet of BGP networks when an uplink or a whole ISP fails? | The WAN of the multi-site variant, and how a site ties a tunnel to an uplink | pass (namespaces with FRR and wireguard-go, and 28 of 28 checks) |
+| [wan-bgp on VyOS](wan-bgp/README.md#the-same-wan-on-vyos-routers) | Does a VyOS router take that design from phenix at first boot, and behave as the lab did, with WireGuard and with route-based IPsec? | Where the tunnels and BGP run at a site, how they get their configuration, and which tunnel | pass in CI (four VyOS routers, and 30 of 30 checks for each tunnel after one fix to the design) |
+| [multisite-stamp](multisite-stamp/README.md) | Is it possible to stamp out the plant as four sites in one experiment? What does each site mix cost, and how does it sit on a cluster? | How to generate and size the multi-site variant, and how to place it on nodes | pass (plantgen needs one changed line, and no VM ran) |
+| [site-profiles](site-profiles/README.md) | Can the generator make four sites that differ in size and in how their networks are cut? Do they fit in one experiment, and what do they cost? | What each site is, how to describe a site to the generator, and where each site runs | pass (all four generate after three kinds of edit to the plant file, and no VM ran) |
 
 `wan-bgp/patches/` has a change to phenix that adds a `config` list of VyOS
-commands to the `vrouter` app, as two patches: one for sceptre-phenix `main`
-at `86fd732`, and one for the fork's `ci-e2e-minimega` at `afbcba7`. Each
-passes `go test ./app ./tmpl` on its branch, and the `wan-bgp-vyos` job
-applies the second before it builds phenix. The first is the draft pull
-request [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27).
+commands to the `vrouter` app. The change is two patches. One patch is for
+sceptre-phenix `main` at `86fd732`, and the other is for the fork's
+`ci-e2e-minimega` at `afbcba7`. Each patch passes `go test ./app ./tmpl` on its
+branch. The `wan-bgp-vyos` job applies the second patch before it builds
+phenix. The first patch is the draft pull request
+[GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27).
 
 ## Retired kits
 
@@ -82,11 +96,10 @@ history of this repository (last present in commit `543293a1`).
 
 ## Conventions
 
-- Scripts are bash (`set -euo pipefail`) or Python 3 and take hosts and
-  credentials from environment variables, with defaults noted in each
-  README.
-- Topology and scenario YAML in the spike directories are minimal test
-  fixtures, not the production files. Image names are placeholders; set them
-  to images you have built (`TODO(verify):` markers say where).
-- Attach evidence (command output, screenshots, pcap names) in each README's
-  Result section.
+- Scripts are bash (`set -euo pipefail`) or Python 3. They take hosts and
+  credentials from environment variables. Each README gives the defaults.
+- The topology and scenario YAML files in the spike directories are minimal
+  test fixtures, not the production files. Image names are placeholders. Set
+  them to images that you built. The `TODO(verify):` markers show where.
+- Attach evidence (command output, screenshots, pcap names) in the Result
+  section of each README.
