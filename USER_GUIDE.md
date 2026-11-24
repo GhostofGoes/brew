@@ -1185,8 +1185,11 @@ site's nodes from the single-site plant and a short description of the site,
 and sizes the range for a cluster of three nodes.
 
 ```shell
-cd cherrymountain-brewery/spikes/site-profiles
-python3 profiles.py --schema /phenix/schemas --out /tmp/fleet
+cd cherrymountain-brewery
+(cd tools/plantgen && python -m plantgen)            # the files of each site, and its topology and workflow
+python fuxa/build_project.py --all                   # the FUXA projects, with those of each site
+python sync.py                                       # the scenario and the injected files of each site
+(cd tools/netcheck && python -m netcheck --site fc)  # check one site: fr, ep, cs, or fc
 ```
 
 `--schema` is the `schemas/` directory of a sceptre-phenix checkout; the kit
@@ -1194,8 +1197,12 @@ also needs `pyyaml`, `pydantic`, and `check-jsonschema` on `PATH`. It writes:
 
 | File | What it is |
 |---|---|
-| `topology-site-fr.yml`, `-ep.yml`, `-cs.yml`, `-fc.yml` | The nodes of each site: 39, 35, 26, and 19 with the sensors |
-| `phenix-fleet.yml` | A workflow with a VLAN ID for each of the 54 aliases and a cluster node for each site VM |
+| `phenix-configs/topology-site-fr.yml`, `-ep.yml`, `-cs.yml`, `-fc.yml` | The nodes of each site: 39, 35, 26, and 19 with the sensors |
+| `phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests |
+| `phenix-site-<code>.yml` | The workflow of the site, with the VLAN IDs of the fleet and a bridge of its own |
+| `plant/generated/fleet/<code>/` | What plantgen writes for the site: tags, registers, and app blocks |
+| `fuxa/fleet/<code>/` | The FUXA projects of the site |
+| `phenix-injects/fleet/<code>/` | The site's copies of the injected files that hold names or addresses |
 
 **Do not apply that workflow.** The files are for counting and for checking
 names and addresses. They have no routes, no firewall rules, no internet, and
