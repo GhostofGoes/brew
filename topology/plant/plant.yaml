@@ -121,7 +121,8 @@ federates:
       - { key: psv_gps, type: double, units: g/s, desc: CO2 the pressure-relief valve vents into the room, models: [fermenter, bbt] }
       - { key: leak_gps, type: double, units: g/s, desc: "CO2 a scenario release lets out at the vessel (co2-release event)", models: [fermenter, bbt] }
   # Full plant federates (DESIGN.md §9.2). The cellar entry above keeps its
-  # ci inputs and outputs; full-plant-only I/O is scoped with `variants`.
+  # ci inputs and outputs. The I/O that only the whole cellar has says
+  # `in_slice: false`: a variant with `slice: true` (ci) does not get it.
   weather:
     host: sim-ctl
     # Weather values change once a minute; the federate steps every second
@@ -2994,6 +2995,8 @@ variants:
       Cellar slice for e2e CI: sim-ctl, sim-process, rio-cellar, plc-cellar,
       scada-fuxa. scada-fuxa and plc-cellar share one flat CTRL VLAN with no
       firewall; there is no ot-svc, weather, utilities, or building federate.
+    # A part of the plant: no federate input or output with `in_slice: false`.
+    slice: true
     areas: [CEL]
     # The fermentation cell only; BBTs and shared cellar equipment are full
     # plant (and would move the ci register map and the PLC program).
