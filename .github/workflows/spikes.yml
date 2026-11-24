@@ -31,7 +31,7 @@ on:
       images-ref:
         description: Ref of GhostofGoes/sceptre-phenix-images
         type: string
-        default: ci-e2e-minimega
+        default: feat-cherrymountain-images
       apps-ref:
         description: Ref of GhostofGoes/sceptre-phenix-apps
         type: string
