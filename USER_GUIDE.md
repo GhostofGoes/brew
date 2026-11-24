@@ -1089,6 +1089,7 @@ forward, the event API included. Keep the host on a network that you trust.
 | [A](#a-the-whole-wan-on-one-linux-host) | The whole WAN, ten routers and a host at each site, as network namespaces | One Linux host and root. No phenix and no VMs | 10 min |
 | [B](#b-the-wans-core-on-vyos-routers-under-phenix) | The WAN's core on four VyOS routers under phenix and minimega | GitHub Actions on this repository | 20 to 45 min |
 | [C](#c-the-four-sites-as-phenix-topology-files) | The four sites as phenix topology files, with their sizes | Python and a phenix checkout | 1 min |
+| [D](#d-the-whole-wan-as-a-phenix-variant-wan) | The whole WAN as a phenix variant: ten VyOS routers and five hosts. Nobody ran this part yet | A phenix host with the draft `vrouter` change, and two images | Not measured |
 
 ### A. The whole WAN on one Linux host
 
@@ -1199,6 +1200,75 @@ also needs `pyyaml`, `pydantic`, and `check-jsonschema` on `PATH`. It writes:
 **Do not apply that workflow.** The files are for counting and for checking
 names and addresses. They have no routes, no firewall rules, no internet, and
 no scenario, and the workflow names a topology that does not exist.
+
+### D. The whole WAN as a phenix variant (`wan`)
+
+The `wan` variant is the mock internet and the company's WAN, with no plant.
+It has the two routers of the transit carrier, four ISPs, the edge of the head
+office, and the edges of the three other sites. It also has one host behind
+each edge and one host on the internet. That is 15 VMs, 25 vCPUs, and 25 GB.
+
+Nobody ran this variant yet. Its files are generated and tested offline. The
+four routers of part B commit the same configuration lists in CI. The other
+six routers, the transit carrier, and the SoH tests are not proven on VMs. The
+first run is stage 2 of [PLANS.md §8](docs/multisite/PLANS.md#8-stages).
+
+The tool [tools/wangen](tools/wangen/README.md) writes the three files of the
+variant from `wan/wan.yaml`: `phenix-wan.yml`,
+`phenix-configs/topology-wan.yml`, and `phenix-configs/scenario-wan.yml`.
+
+Before you start, make sure that the phenix host has these items:
+
+- A phenix that accepts the `config` list of the `vrouter` app. That change is
+  a draft
+  ([GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)).
+  Without it, the routers boot with addresses only, and no SoH test passes.
+- The images `vyos.qc2` and `cm-svc.qc2` in `/phenix/images`
+  ([step 5](#5-build-the-vm-images)).
+- No other variant in the `running` state. The `wan` variant uses the VLAN IDs
+  of the fleet, 100 to 599.
+
+1. On the phenix host, check the workflow without a start:
+
+   ```shell
+   T=/phenix/topologies/cherrymountain-brewery
+   docker exec phenix phenix workflow apply -n -b cherrymountain-wan -c phenix-wan.yml $T
+   ```
+
+2. Start the variant:
+
+   ```shell
+   docker exec phenix phenix workflow apply -b cherrymountain-wan -c phenix-wan.yml $T
+   ```
+
+   The experiment is `cherrymountain-wan`, on the bridge `cherrymtn-wan`.
+
+3. Make sure that the VMs run, as in [step 7](#7-wait-then-check-health):
+
+   ```shell
+   docker exec phenix phenix vm info cherrymountain-wan
+   ```
+
+4. Open the SoH page at `http://<host>:3000/soh/cherrymountain-wan`. The soh
+   app starts its tests five minutes after the start. Each of the four site
+   hosts pings through the VPN, and pings `inet`, the host on the internet.
+
+5. To examine a router, open its console in the phenix UI
+   ([step 8](#8-connect-from-your-own-computer)) and run a command in it:
+
+   | To see | Command in the router |
+   |---|---|
+   | The BGP sessions | `vtysh -c 'show bgp ipv4 unicast summary'` |
+   | The IPsec tunnels | `sudo swanctl --list-sas` |
+   | The default routes of a site, one for each uplink | `ip -4 route show default` |
+   | The packets that the source filter of the head office dropped | `sudo journalctl -k \| grep ipv4-FWD-filter` |
+
+To change the WAN, edit `wan/wan.yaml`, run `python -m wangen` in
+`tools/wangen`, and apply the workflow again. `vpn.kind` selects route-based
+IPsec (`vti`) or WireGuard. `vpn.hub_opens` selects which end opens the IPsec
+tunnels.
+
+The variant has no fault runs yet. Part B runs the faults on four routers.
 
 ### How the fleet is planned to start
 
