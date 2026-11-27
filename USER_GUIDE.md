@@ -1227,8 +1227,8 @@ variant from `wan/wan.yaml`: `phenix-wan.yml`,
 
 Before you start, make sure that the phenix host has these items:
 
-- A phenix that accepts the `config` list of the `vrouter` app. That change is
-  a draft
+- A phenix that accepts the `bgp` block and the `config` list of the `vrouter`
+  app for VyOS. That change is a draft
   ([GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)).
   Without it, the routers boot with addresses only, and no SoH test passes.
 - The images `vyos.qc2` and `cm-svc.qc2` in `/phenix/images`
