@@ -1,0 +1,301 @@
+# Builds the VM images of the range and publishes each one to GHCR as an OCI
+# artifact, so that a range host pulls an image instead of building it:
+#
+#   oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest
+#
+# One job per image: every config in phenix-images/ (cm-*.yml), and VyOS, which
+# the images repository's script builds. The cm-svc job also publishes
+# cm-svc-protonuke, its copy with protonuke. The jobs set up the same phenix and
+# the same pinned minimega as the Spikes workflow (.github/actions/cm-lab), so
+# the miniccc and protonuke in the images are the ones that the user guide
+# builds.
+#
+# - A push to main builds the configs that it changed, or every image when it
+#   changed this file. It publishes them with the tags <commit>, main, and
+#   latest.
+# - A manual run on another branch publishes with the tags <commit> and
+#   <branch>.
+# - A pull request builds the configs that it changed (cm-svc when it changed
+#   only this file) and publishes nothing.
+name: Images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'phenix-images/cm-*.yml'
+      - '.github/workflows/images.yml'
+  pull_request:
+    paths:
+      - 'phenix-images/cm-*.yml'
+      - '.github/workflows/images.yml'
+  workflow_dispatch:
+    inputs:
+      images:
+        description: >-
+          Images to build, space-separated (empty builds all): the names of the
+          configs in phenix-images/ (cm-sim, cm-otsim, ...) and vyos
+        type: string
+        default: ''
+      phenix-ref:
+        description: Ref of GhostofGoes/sceptre-phenix
+        type: string
+        default: ci-e2e-minimega
+      images-ref:
+        description: Ref of GhostofGoes/sceptre-phenix-images (the VyOS build script)
+        type: string
+        default: ci-e2e-minimega
+
+permissions: {}
+
+# A newer push supersedes the run in progress for the same pull request. A run
+# that publishes is never cancelled.
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PHENIX_REPOSITORY: GhostofGoes/sceptre-phenix
+  IMAGES_REPOSITORY: GhostofGoes/sceptre-phenix-images
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      phenix-ref: ${{ steps.refs.outputs.phenix-ref }}
+      images-ref: ${{ steps.refs.outputs.images-ref }}
+      images: ${{ steps.select.outputs.images }}
+      publish: ${{ steps.select.outputs.publish }}
+      tags: ${{ steps.select.outputs.tags }}
+    steps:
+      - name: Check out the image configs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history without the file contents: the next steps compare
+          # two commits by file name.
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: phenix-images
+          persist-credentials: false
+
+      - name: Resolve the companion refs to commits
+        id: refs
+        env:
+          IN_PHENIX_REF: ${{ inputs.phenix-ref || 'ci-e2e-minimega' }}
+          IN_IMAGES_REF: ${{ inputs.images-ref || 'ci-e2e-minimega' }}
+        run: |
+          set -euo pipefail
+          # One commit per repository for every job of the run (and a re-run).
+          resolve() { # repository ref
+            if [[ $2 =~ ^[0-9a-f]{40}$ ]]; then
+              echo "$2"
+              return
+            fi
+            local sha
+            sha=$(git ls-remote "$GITHUB_SERVER_URL/$1" "refs/heads/$2" "refs/tags/$2^{}" "refs/tags/$2" | awk 'NR == 1 { print $1 }')
+            if [ -z "$sha" ]; then
+              echo "::error::$1 has no branch or tag $2" >&2
+              return 1
+            fi
+            echo "$sha"
+          }
+          {
+            echo "phenix-ref=$(resolve "$PHENIX_REPOSITORY" "$IN_PHENIX_REF")"
+            echo "images-ref=$(resolve "$IMAGES_REPOSITORY" "$IN_IMAGES_REF")"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Select the images
+        id: select
+        env:
+          IMAGES: ${{ inputs.images }}
+          # The commit before the push, or the base of the pull request.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          workflow=.github/workflows/images.yml
+          mapfile -t configs < <(cd phenix-images && ls cm-*.yml | sed 's/\.yml$//')
+          want=()
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            read -r -a want <<<"${IMAGES:-${configs[*]} vyos}"
+          else
+            # Without a usable base (the first push of a branch), build as for
+            # a change to this file.
+            changed=$(git diff --name-only "$BASE" "$GITHUB_SHA" -- phenix-images "$workflow") || changed=$workflow
+            if grep -q -x -F "$workflow" <<<"$changed"; then
+              if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+                want+=(cm-svc)
+              else
+                want+=("${configs[@]}" vyos)
+              fi
+            fi
+            for name in "${configs[@]}"; do
+              if grep -q -x -F "phenix-images/$name.yml" <<<"$changed"; then
+                want+=("$name")
+              fi
+            done
+          fi
+          images=()
+          for name in "${want[@]}"; do
+            # The cm-svc job builds cm-svc-protonuke too.
+            [ "$name" = cm-svc-protonuke ] && name=cm-svc
+            if [[ " ${configs[*]} vyos " != *" $name "* ]]; then
+              echo "::error::unknown image '$name'"
+              exit 1
+            fi
+            [[ " ${images[*]} " == *" $name "* ]] || images+=("$name")
+          done
+          tags="${GITHUB_SHA:0:7} ${GITHUB_REF_NAME//[^A-Za-z0-9_.-]/-}"
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            tags+=" latest"
+          fi
+          publish=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            publish=false
+          fi
+          {
+            echo "images=$(jq -c -n '$ARGS.positional' --args "${images[@]}")"
+            echo "publish=$publish"
+            echo "tags=$tags"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Image ${{ matrix.image }}
+    needs: plan
+    if: needs.plan.outputs.images != '[]'
+    strategy:
+      # One image that fails must not cancel the others.
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.plan.outputs.images) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/actions
+            phenix-images
+            spikes/ci
+          persist-credentials: false
+
+      - name: Check out the image recipes
+        if: matrix.image == 'vyos'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.IMAGES_REPOSITORY }}
+          ref: ${{ needs.plan.outputs.images-ref }}
+          path: images
+          persist-credentials: false
+
+      - name: Set up phenix, minimega and the image builder
+        uses: ./.github/actions/cm-lab
+        with:
+          phenix-repository: ${{ env.PHENIX_REPOSITORY }}
+          phenix-ref: ${{ needs.plan.outputs.phenix-ref }}
+          image-builder: 'true'
+
+      - name: Free disk space for the build
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL || true
+          sudo docker image prune --all --force > /dev/null || true
+          sudo modprobe nbd max_part=8 || true
+          df -h /
+
+      # The same three commands as the user guide and phenix-images/README.md,
+      # with phenix on the runner instead of in its container.
+      - name: Build the image
+        if: matrix.image != 'vyos'
+        run: |
+          set -euo pipefail
+          phenix=(sudo /usr/local/bin/phenix --store.endpoint bolt:///etc/phenix/store.bdb)
+          sudo mkdir -p /etc/phenix
+          mkdir -p out
+          out=$PWD/out
+          "${phenix[@]}" config create "phenix-images/$IMAGE.yml"
+          (cd "$out" && "${phenix[@]}" image build -o "$out" -c -x "$IMAGE")
+          "${phenix[@]}" image inject-miniexe /usr/local/bin/miniccc "$out/$IMAGE.qc2"
+          case "$IMAGE" in
+            cm-desktop)
+              # The workstations make the stand-in internet traffic.
+              "${phenix[@]}" image inject-miniexe /usr/local/bin/protonuke "$out/$IMAGE.qc2"
+              ;;
+            cm-svc)
+              # inet-traffic runs a copy of cm-svc with protonuke.
+              sudo cp "$out/cm-svc.qc2" "$out/cm-svc-protonuke.qc2"
+              "${phenix[@]}" image inject-miniexe /usr/local/bin/protonuke "$out/cm-svc-protonuke.qc2"
+              ;;
+          esac
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          for file in "$out"/*.qc2; do
+            qemu-img info "$file"
+          done
+
+      - name: Build the VyOS image
+        if: matrix.image == 'vyos'
+        env:
+          IMAGES_DIR: ${{ github.workspace }}/images
+          OUT_DIR: ${{ github.workspace }}/out
+        run: bash spikes/ci/build_image.sh vyos
+
+      - name: Install oras
+        if: needs.plan.outputs.publish == 'true'
+        uses: oras-project/setup-oras@1d808f7d7f6995cc68b7bf507bfe5c5446e1dc9d # v2.0.1
+
+      - name: Publish the image
+        if: needs.plan.outputs.publish == 'true'
+        working-directory: out
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAGS: ${{ needs.plan.outputs.tags }}
+          PHENIX_REF: ${{ needs.plan.outputs.phenix-ref }}
+        run: |
+          set -euo pipefail
+          # A package name has no capital letters.
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          minimega=$(tr -d '[:space:]' < ../phenix/.github/e2e/minimega.ref)
+          read -r -a tags <<<"$TAGS"
+          printf '%s' "$REGISTRY_TOKEN" | oras login -u "$GITHUB_ACTOR" --password-stdin ghcr.io
+          # The file is pushed by its name alone, so that a pull writes
+          # <name>.qc2 into the current directory.
+          for file in *.qc2; do
+            oras push "$repository/$file:${tags[0]}" \
+              --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --annotation "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --annotation "org.opencontainers.image.description=CherryMountain Brewery range image ${file%.qc2}, with miniccc of minimega ${minimega:0:7} (phenix ${PHENIX_REF:0:7})" \
+              "$file"
+            oras tag "$repository/$file:${tags[0]}" "${tags[@]:1}"
+            {
+              echo "Published \`$file\` ($(du -h "$file" | cut -f1)) with the tags \`${tags[*]}\`:"
+              echo
+              echo '```shell'
+              echo "oras pull $repository/$file:${tags[-1]}"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Collect the build logs
+        if: failure()
+        run: |
+          mkdir -p logs
+          sudo cp out/*.log images/*.log logs/ 2>/dev/null || true
+          sudo chown -R "$(id -u):$(id -g)" logs
+
+      - name: Upload the build logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.image }}-buildlog
+          path: logs
+          retention-days: 14
+          if-no-files-found: ignore
+          overwrite: true
