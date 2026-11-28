@@ -48,10 +48,12 @@ on:
 
 permissions: {}
 
-# A newer push supersedes the run in progress for the same pull request. A run
-# that publishes is never cancelled.
+# A newer push supersedes the run in progress for the same pull request. Runs
+# that publish share no group here: a group keeps one waiting run and cancels
+# the others, and a cancelled run would never publish the configs of its push.
+# The build job has a group for each image instead.
 concurrency:
-  group: images-${{ github.ref }}
+  group: images-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -148,13 +150,21 @@ jobs:
             fi
             [[ " ${images[*]} " == *" $name "* ]] || images+=("$name")
           done
-          tags="${GITHUB_SHA:0:7} ${GITHUB_REF_NAME//[^A-Za-z0-9_.-]/-}"
-          if [ "$GITHUB_REF" = refs/heads/main ]; then
-            tags+=" latest"
-          fi
           publish=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             publish=false
+          fi
+          ref_tag=${GITHUB_REF_NAME//[^A-Za-z0-9_.-]/-}
+          tags="${GITHUB_SHA:0:7} $ref_tag"
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            tags+=" latest"
+          elif [ "$publish" = true ]; then
+            # Only the main branch moves the tags main and latest, and a tag
+            # of the registry starts with a letter, a digit, or an underscore.
+            if [[ $ref_tag == main || $ref_tag == latest || ! $ref_tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+              echo "::error::cannot publish from the ref '$GITHUB_REF_NAME': '$ref_tag' is not a tag that this ref may write"
+              exit 1
+            fi
           fi
           {
             echo "images=$(jq -c -n '$ARGS.positional' --args "${images[@]}")"
@@ -173,6 +183,12 @@ jobs:
         image: ${{ fromJSON(needs.plan.outputs.images) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    # Two runs on one ref build the same image one after the other, so that the
+    # build of the newer commit publishes last. When a third run arrives, it
+    # replaces the waiting build of that image, and it is the newer one.
+    concurrency:
+      group: image-${{ github.ref }}-${{ matrix.image }}
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
