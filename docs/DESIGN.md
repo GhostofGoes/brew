@@ -3862,7 +3862,9 @@ stop the packaging and BAS sides for exercises that do not need them. On a
 of VM memory).
 
 **Image builds** (order and commands in
-[USER_GUIDE.md §5](../USER_GUIDE.md#5-build-the-vm-images)). `cm-malcolm`
+[USER_GUIDE.md §5](../USER_GUIDE.md#5-get-the-vm-images)). The Images workflow
+builds and publishes every image config and `vyos`, so a range host pulls them
+(`oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest`). `cm-malcolm`
 (64 GB) is the slowest, and `vyos` comes from sceptre-phenix-images. Rebuild
 `cm-sim` after a change to the `sim/` or `viz/` package (move `CM_REF` and the two tree ids first) and the PLC ZIPs after a
 `plant.yaml` change (`plc/common/build_zip.sh --all`).
@@ -4392,7 +4394,10 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   tests/brand 37, tests/bacnet 29) and the sync checks run on each pull
   request. The Spikes workflow runs the VM spikes on
   GitHub-hosted runners with KVM, on a push that changes `spikes/` or by hand
-  ([spikes/README.md](../spikes/README.md)). Three checks do not run in CI and
+  ([spikes/README.md](../spikes/README.md)). The Images workflow builds the VM
+  images on the same runners and publishes them to GHCR, on a push to `main`
+  that changes an image config or by hand; a pull request that changes a config
+  builds it and publishes nothing. Three checks do not run in CI and
   are run by hand: the Docker integration test (`tests/integration/ci_slice_docker.sh`, minutes and
   a Docker daemon), `build_zip.sh --check` (Node and strucpp; `cm-sync-check`
   covers the program MD5 and plugin configs without them), and the pcap

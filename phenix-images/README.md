@@ -27,7 +27,32 @@ the release pocket only: debootstrap gets one suite, and no script adds
 build from the update pockets is an open decision
 ([FUTURE_WORK.md](../docs/FUTURE_WORK.md#images-and-builds)).
 
-Build any image from the repository root, in the phenix container (it has
+## Get an image
+
+**Pull it.** The [Images workflow](../.github/workflows/images.yml) builds every
+config here and publishes the image to the GitHub Container Registry. It builds
+a config again when a commit on `main` changes it. Pull an image with
+[oras](https://oras.land/docs/installation), which needs no sign-in for these
+images. The command writes `<name>.qc2` into the current directory:
+
+```shell
+oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest
+```
+
+- The tag `latest` is the newest build from `main`. Each build also has the
+  first seven characters of its commit as a tag, and a build from another
+  branch (a manual run of the workflow) has the name of the branch as a tag.
+- A published image already has `miniccc`. `cm-desktop` also has `protonuke`,
+  and `cm-svc-protonuke.qc2` is published too: the copy of `cm-svc` with
+  `protonuke` that inet-traffic runs. The workflow builds both programs from
+  the minimega commit that the phenix fork pins (`.github/e2e/minimega.ref`).
+  If your minimega is another version, inject your own copy over the one in the
+  image with the `inject-miniexe` command below.
+- The workflow also publishes `vyos.qc2`, the router image that the images
+  repository's script builds.
+
+**Or build it.** Build an image yourself when you changed its config. Build it
+from the repository root, in the phenix container (it has
 vmdb2 and debootstrap; the build itself needs internet access and no
 `/dev/kvm`, and `inject-miniexe` needs minimega running). The result is
 `<dir>/<name>.qc2`. Replace `<name>` with the image name:
