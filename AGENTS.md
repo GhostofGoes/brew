@@ -35,6 +35,13 @@ describes the range and lists what each directory holds.
   or the workflow itself, and on request (`workflow_dispatch`, which can select
   the spikes to run). Put `[skip ci]` in the message of a commit to those paths
   when a run is not wanted.
+- The Images workflow (`.github/workflows/images.yml`) builds the VM images and
+  publishes them to GHCR (`ghcr.io/ghostofgoes/brew/<name>.qc2`). A push to
+  `main` that changes `phenix-images/cm-*.yml` builds and publishes those
+  images, and a change to the workflow itself builds all of them (about 20
+  minutes for each image). A pull request builds the changed configs and
+  publishes nothing. When you add an image config, add it to the lists of
+  images in `USER_GUIDE.md` (step 5).
 
 ## Checks
 
