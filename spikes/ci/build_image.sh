@@ -70,7 +70,9 @@ if "VERSION_DIR=\\$VERSION-rolling-\\$DATESTAMP" in text:
 else:
     print("build-vyos.sh already handles the 999.<stamp> image names; not patching them")
 
-if "kernel_revision" in text:
+if "kernel_revision" in text or "kernel-fallback.sh" in text:
+    # Newer refs keep the kernel check in scripts/vyos/kernel-fallback.sh,
+    # which reads kernel_revision.
     print("build-vyos.sh already reads kernel_revision; not patching the kernel check")
 else:
     version = "    KERNEL_IN_CONFIG=$(sed -n 's/^kernel_version = \"\\(.*\\)\"/\\1/p' data/defaults.toml)\n"
