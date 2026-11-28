@@ -1,6 +1,7 @@
 # CherryMountain Brewery
 
 [![CI](https://github.com/GhostofGoes/brew/actions/workflows/ci.yml/badge.svg)](https://github.com/GhostofGoes/brew/actions/workflows/ci.yml)
+[![Images](https://github.com/GhostofGoes/brew/actions/workflows/images.yml/badge.svg)](https://github.com/GhostofGoes/brew/actions/workflows/images.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
 CherryMountain Brewery is an open-source OT cyber range for
@@ -109,6 +110,7 @@ simulation, which is not part of the brewery. Section 10 of
   - [Companion repositories](#companion-repositories)
   - [History](#history)
 - [Getting started](#getting-started)
+  - [VM images](#vm-images)
 - [Overview](#overview)
 - [Brewing](#brewing)
   - [Brewhouse: make wort](#brewhouse-make-wort)
@@ -220,6 +222,40 @@ Git LFS fetches the PLC program archives:
 git lfs install
 git clone https://github.com/GhostofGoes/brew.git /phenix/topologies/cherrymountain-brewery
 ```
+
+### VM images
+
+Pull the images. The [Images workflow](.github/workflows/images.yml) builds
+each image configuration in `phenix-images/` and the VyOS router image. It
+publishes them to the GitHub Container Registry. Get them with
+[oras](https://oras.land/docs/installation), which needs no sign-in for these
+images:
+
+```shell
+cd /phenix/images
+for image in cm-sim cm-otsim cm-openplc cm-fuxa; do    # the four images of the ci variant
+  oras pull "ghcr.io/ghostofgoes/brew/$image.qc2:latest"
+done
+```
+
+The published images already have `miniccc`. `cm-desktop` and
+`cm-svc-protonuke` also have `protonuke`. The two programs come from the
+minimega commit that the fork of phenix pins. If your minimega is a different
+version, put your own copy into the image:
+
+```shell
+docker exec phenix phenix image inject-miniexe /phenix/miniccc /phenix/images/cm-sim.qc2
+```
+
+The user guide lists the images of each variant, the tags, and the protonuke
+step ([step 5](USER_GUIDE.md#5-get-the-vm-images)).
+
+Or build the images. Build an image yourself after you change its
+configuration, or for Kali Purple. The full variant needs Kali Purple, and the
+workflow does not publish it. The commands are in the user guide
+([Build an image yourself](USER_GUIDE.md#build-an-image-yourself)).
+[phenix-images/README.md](phenix-images/README.md) lists the contents of each
+image.
 
 To work on the range, you do not need a phenix host. Every check and every test
 suite is a [prek](https://prek.j178.dev/) hook, and CI runs the same hooks in
@@ -1317,9 +1353,12 @@ phenix image, the VM images, and the PLC program ZIP must exist first.
    `APPS_BRANCH=feat-cherrymountain-apps`. That branch has the `cherrymountain`
    app ([USER_GUIDE.md](USER_GUIDE.md#4-build-and-start-phenix) has the
    command).
-2. Build the four VM images from `phenix-images/`. The header of each file has
-   the commands.
-3. Add miniccc to each VM image with `phenix image inject-miniexe`.
+2. Pull the four VM images
+   (`oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest`, see
+   [VM images](#vm-images)). Or build them from `phenix-images/`. The header of
+   each file has the commands.
+3. If you built the images, add miniccc to each one with
+   `phenix image inject-miniexe`. A pulled image already has it.
 4. Make sure that the OpenPLC program ZIP,
    `phenix-injects/openplc/plc-cellar.zip` (Git LFS), is present.
    `plc/plc-cellar/build_zip.sh` builds it headless (see
@@ -1561,7 +1600,8 @@ script into the persistence path of the image, where the boot hook runs
 ## Applying the full design
 
 The topology uses the directory layout of `phenix workflow apply`
-(`phenix.yml`, `phenix-configs/`, `phenix-injects/`). Build the images first
+(`phenix.yml`, `phenix-configs/`, `phenix-injects/`). Get the images first.
+Pull them ([VM images](#vm-images)), or build them
 (see [phenix-images/README.md](phenix-images/README.md)). Then deploy the full
 plant:
 

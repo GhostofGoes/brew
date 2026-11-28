@@ -4270,8 +4270,11 @@ On a 128 GB host, the full variant needs Malcolm at 24576 and no soc-purple.
 That is 112 GB of VM memory.
 
 Image builds (the order and the commands are in
-[USER_GUIDE.md §5](../USER_GUIDE.md#5-build-the-vm-images)): `cm-malcolm`
-(64 GB) is the slowest build, and `vyos` comes from sceptre-phenix-images.
+[USER_GUIDE.md §5](../USER_GUIDE.md#5-get-the-vm-images)): The Images workflow
+builds and publishes each image configuration and `vyos`, so a range host
+pulls them (`oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest`).
+`cm-malcolm` (64 GB) is the slowest build, and `vyos` comes from
+sceptre-phenix-images.
 After a change to the `sim/` or `viz/` package, first move `CM_REF` and the
 two tree ids. Then rebuild `cm-sim`. After a `plant.yaml` change, rebuild the
 PLC ZIPs (`plc/common/build_zip.sh --all`).
@@ -4915,8 +4918,11 @@ loopback and gets the unicast I-Am.
 
   The Spikes workflow runs the VM spikes on GitHub-hosted
   runners with KVM. It runs on a push that changes `spikes/`, or by hand
-  ([spikes/README.md](../spikes/README.md)). Three checks do not run in CI,
-  and a person runs them by hand:
+  ([spikes/README.md](../spikes/README.md)). The Images workflow builds the
+  VM images on the same runners and publishes them to GHCR. It runs on a push
+  to `main` that changes an image configuration, or by hand. A pull request
+  that changes a configuration builds it and publishes nothing. Three checks
+  do not run in CI, and a person runs them by hand:
   - The Docker integration test (`tests/integration/ci_slice_docker.sh`). It
     takes minutes and needs a Docker daemon.
   - `build_zip.sh --check`. It needs Node and strucpp. `cm-sync-check` covers
