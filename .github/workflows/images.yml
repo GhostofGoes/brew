@@ -58,7 +58,7 @@ on:
       images-ref:
         description: Ref of GhostofGoes/sceptre-phenix-images (the VyOS build script)
         type: string
-        default: feat-cherrymountain-images
+        default: ci-e2e-minimega
 
 permissions: {}
 
