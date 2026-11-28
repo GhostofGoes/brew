@@ -44,7 +44,7 @@ on:
       images-ref:
         description: Ref of GhostofGoes/sceptre-phenix-images (the VyOS build script)
         type: string
-        default: ci-e2e-minimega
+        default: feat-cherrymountain-images
 
 permissions: {}
 
@@ -88,7 +88,7 @@ jobs:
         id: refs
         env:
           IN_PHENIX_REF: ${{ inputs.phenix-ref || 'ci-e2e-minimega' }}
-          IN_IMAGES_REF: ${{ inputs.images-ref || 'ci-e2e-minimega' }}
+          IN_IMAGES_REF: ${{ inputs.images-ref || 'feat-cherrymountain-images' }}
         run: |
           set -euo pipefail
           # One commit per repository for every job of the run (and a re-run).
