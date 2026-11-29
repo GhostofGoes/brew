@@ -8,15 +8,24 @@
 #   (its `site` key).
 # - vrouter: the rulesets that netcheck computes from the conduit matrix
 #   (tools/netcheck, netcheck.sitegen) and plant/sites.yaml. They carry the
-#   conduits whose two ends are hosts of this site, and nothing else:
-#   24 rules on cs-fw-edge (24).
+#   conduits whose two ends are hosts of this site and the conduits between
+#   two sites, and nothing else: 25 rules on cs-fw-edge (25).
+#   The edge also has its WAN side: the `bgp` block and the lines of `config`
+#   that the WAN generator writes from wan/wan.yaml (tools/wangen), with the
+#   ISP links, the default routes, NAT, and the tunnels to the head office.
+#   Its ruleset FROM-VPN is for what the tunnels deliver. No interface of the
+#   topology is bound to it: lines of `config` send each tunnel's packets there.
+#   The `vrouter` app must be one that takes `bgp` and `config`
+#   (https://github.com/GhostofGoes/sceptre-phenix/pull/27).
 # - soh: the network tests that netcheck computes from the same conduits, and
 #   plantgen's soh block merged into them.
 #
 # This scenario does not have these parts yet:
-# - The conduits to the internet, the vendor, the utility, and other sites,
-#   with the edge's NAT and VPN.
+# - The conduits to the internet, the vendor, and the utility.
 # - The mirror app for the site's sensor, and the apps of the head office.
+#
+# The tunnels' pre-shared keys are placeholders that the generator derives
+# from the tunnels' names. They are not secrets.
 apiVersion: phenix.sandia.gov/v2
 kind: Scenario
 metadata:
@@ -1554,6 +1563,255 @@ spec:
               destination:
                 address: 192.168.20.43
                 port: 53
+          - name: FROM-VPN
+            default: drop
+            description: 'Traffic entering cs-fw-edge from a tunnel: stateful, default deny'
+            rules:
+            - id: 5
+              action: accept
+              description: Established and related connections
+              protocol: all
+              stateful: true
+            - id: 10
+              action: accept
+              description: 'fleet-sensor-pcap: fr-malcolm to cs-sensor tcp/8005'
+              protocol: tcp
+              source:
+                address: 10.40.10.10
+              destination:
+                address: 192.168.20.60
+                port: 8005
+        bgp:
+          localAS: 65040
+          routerID: 10.255.4.1
+          logNeighborChanges: true
+          networks:
+          - 192.168.10.0/24
+          - 192.168.20.0/24
+          - 192.168.30.0/24
+          neighbors:
+          - address: 10.255.0.8
+            remoteAS: 64505
+            description: overlay cs-a
+            timers:
+              keepalive: 3
+              holdtime: 9
+              connectRetry: 5
+            bfdProfile: WAN
+            import:
+              routeMap: OVERLAY-PRIMARY
+            export:
+              routeMap: OVERLAY-OUT
+          bfdProfiles:
+          - name: WAN
+            transmitInterval: 1000
+            receiveInterval: 1000
+            multiplier: 3
+          prefixLists:
+          - name: SITE-FR
+            rules:
+            - rule: 10
+              action: permit
+              prefix: 10.10.0.0/16
+              le: 24
+            - rule: 20
+              action: permit
+              prefix: 10.20.0.0/16
+              le: 24
+            - rule: 30
+              action: permit
+              prefix: 10.30.0.0/16
+              le: 24
+            - rule: 40
+              action: permit
+              prefix: 10.40.0.0/16
+              le: 24
+          - name: SITE-NETS
+            rules:
+            - rule: 10
+              action: permit
+              prefix: 10.10.0.0/16
+              le: 24
+            - rule: 20
+              action: permit
+              prefix: 10.20.0.0/16
+              le: 24
+            - rule: 30
+              action: permit
+              prefix: 10.30.0.0/16
+              le: 24
+            - rule: 40
+              action: permit
+              prefix: 10.40.0.0/16
+              le: 24
+            - rule: 50
+              action: permit
+              prefix: 10.11.0.0/16
+              le: 24
+            - rule: 60
+              action: permit
+              prefix: 10.21.0.0/16
+              le: 24
+            - rule: 70
+              action: permit
+              prefix: 10.12.0.0/16
+              le: 24
+            - rule: 80
+              action: permit
+              prefix: 10.22.0.0/16
+              le: 24
+            - rule: 90
+              action: permit
+              prefix: 10.32.0.0/16
+              le: 24
+            - rule: 100
+              action: permit
+              prefix: 10.42.0.0/16
+              le: 24
+            - rule: 110
+              action: permit
+              prefix: 192.168.10.0/24
+            - rule: 120
+              action: permit
+              prefix: 192.168.20.0/24
+            - rule: 130
+              action: permit
+              prefix: 192.168.30.0/24
+          - name: SITE-FC
+            rules:
+            - rule: 10
+              action: permit
+              prefix: 10.11.0.0/16
+              le: 24
+            - rule: 20
+              action: permit
+              prefix: 10.21.0.0/16
+              le: 24
+          - name: SITE-EP
+            rules:
+            - rule: 10
+              action: permit
+              prefix: 10.12.0.0/16
+              le: 24
+            - rule: 20
+              action: permit
+              prefix: 10.22.0.0/16
+              le: 24
+            - rule: 30
+              action: permit
+              prefix: 10.32.0.0/16
+              le: 24
+            - rule: 40
+              action: permit
+              prefix: 10.42.0.0/16
+              le: 24
+          - name: SITE-CS
+            rules:
+            - rule: 10
+              action: permit
+              prefix: 192.168.10.0/24
+            - rule: 20
+              action: permit
+              prefix: 192.168.20.0/24
+            - rule: 30
+              action: permit
+              prefix: 192.168.30.0/24
+          routeMaps:
+          - name: OVERLAY-PRIMARY
+            rules:
+            - rule: 10
+              action: permit
+              match:
+                prefixList: SITE-NETS
+              set:
+                localPreference: 200
+          - name: OVERLAY-BACKUP
+            rules:
+            - rule: 10
+              action: permit
+              match:
+                prefixList: SITE-NETS
+              set:
+                localPreference: 100
+          - name: OVERLAY-OUT
+            rules:
+            - rule: 10
+              action: permit
+              match:
+                prefixList: SITE-CS
+          - name: SET-SOURCE
+            rules:
+            - rule: 15
+              action: permit
+              match:
+                prefixList: SITE-NETS
+              set:
+                src: 192.168.20.1
+            - rule: 20
+              action: permit
+        config:
+        - set protocols failover route 0.0.0.0/0 next-hop 198.18.103.1 interface eth0
+        - set protocols failover route 0.0.0.0/0 next-hop 198.18.103.1 metric 10
+        - set protocols failover route 0.0.0.0/0 next-hop 198.18.103.1 check target 198.18.103.1 interface eth0
+        - set protocols failover route 0.0.0.0/0 next-hop 198.18.103.1 check timeout 2
+        - set system ip protocol bgp route-map SET-SOURCE
+        - set protocols static route 192.168.10.0/24 blackhole distance 250
+        - set protocols static route 192.168.20.0/24 blackhole distance 250
+        - set protocols static route 192.168.30.0/24 blackhole distance 250
+        - set protocols static route 10.0.0.0/8 blackhole distance 254
+        - set protocols static route 172.16.0.0/12 blackhole distance 254
+        - set protocols static route 192.168.0.0/16 blackhole distance 254
+        - set vpn ipsec options disable-route-autoinstall
+        - set vpn ipsec ike-group WAN key-exchange ikev2
+        - set vpn ipsec ike-group WAN lifetime 28800
+        - set vpn ipsec ike-group WAN close-action start
+        - set vpn ipsec ike-group WAN dead-peer-detection action restart
+        - set vpn ipsec ike-group WAN dead-peer-detection interval 10
+        - set vpn ipsec ike-group WAN dead-peer-detection timeout 30
+        - set vpn ipsec ike-group WAN disable-mobike
+        - set vpn ipsec ike-group WAN proposal 10 dh-group 14
+        - set vpn ipsec ike-group WAN proposal 10 encryption aes256
+        - set vpn ipsec ike-group WAN proposal 10 hash sha256
+        - set vpn ipsec esp-group WAN lifetime 3600
+        - set vpn ipsec esp-group WAN pfs dh-group14
+        - set vpn ipsec esp-group WAN proposal 10 encryption aes256
+        - set vpn ipsec esp-group WAN proposal 10 hash sha256
+        - set vpn ipsec options retransmission attempts 3
+        - set vpn ipsec options retransmission timeout 2
+        - set vpn ipsec options retransmission base 1.8
+        - set interfaces vti vti105 description 'cs-a over Bristlecone Broadband'
+        - set interfaces vti vti105 address 10.255.0.9/31
+        - set interfaces vti vti105 mtu 1400
+        - set interfaces vti vti105 ip adjust-mss clamp-mss-to-pmtu
+        - set vpn ipsec authentication psk cs-a id '198.18.103.2'
+        - set vpn ipsec authentication psk cs-a id '198.18.105.1'
+        - set vpn ipsec authentication psk cs-a secret '8c1ec4db15dbcd396e7e7eae30aeeb672b55d3fc'
+        - set vpn ipsec site-to-site peer cs-a authentication mode pre-shared-secret
+        - set vpn ipsec site-to-site peer cs-a authentication local-id '198.18.103.2'
+        - set vpn ipsec site-to-site peer cs-a authentication remote-id '198.18.105.1'
+        - set vpn ipsec site-to-site peer cs-a connection-type initiate
+        - set vpn ipsec site-to-site peer cs-a ike-group WAN
+        - set vpn ipsec site-to-site peer cs-a default-esp-group WAN
+        - set vpn ipsec site-to-site peer cs-a local-address 198.18.103.2
+        - set vpn ipsec site-to-site peer cs-a remote-address 198.18.105.1
+        - set vpn ipsec site-to-site peer cs-a vti bind vti105
+        - set vpn ipsec site-to-site peer cs-a vti esp-group WAN
+        - set policy local-route rule 105 source address 198.18.103.2
+        - set policy local-route rule 105 set table 105
+        - set protocols static table 105 route 0.0.0.0/0 next-hop 198.18.103.1
+        - set protocols static table 105 route 0.0.0.0/0 blackhole distance 250
+        - set policy local-route rule 155 source address 198.18.103.2
+        - set policy local-route rule 155 set table 155
+        - set protocols static table 155 route 0.0.0.0/0 blackhole
+        - set firewall group network-group PRIVATE network 10.0.0.0/8
+        - set firewall group network-group PRIVATE network 172.16.0.0/12
+        - set firewall group network-group PRIVATE network 192.168.0.0/16
+        - set nat source rule 100 outbound-interface name eth0
+        - set nat source rule 100 source group network-group PRIVATE
+        - set nat source rule 100 translation address masquerade
+        - set firewall ipv4 forward filter rule 200 action jump
+        - set firewall ipv4 forward filter rule 200 inbound-interface name vti105
+        - set firewall ipv4 forward filter rule 200 jump-target FROM-VPN
   # netcheck's network tests, with plantgen's plant/generated/fleet/cs/phenix/soh.yaml merged into them. Do not edit.
   - name: soh
     metadata:
