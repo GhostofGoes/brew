@@ -25,7 +25,7 @@ local scene = { vessels = {}, sensors = {}, fans = {} }
 -- A purge fan rotor that turns only while the fan really runs.
 core.register_entity("cm_world:rotor", {
   initial_properties = { visual = "cube", visual_size = { x = 0.25, y = 1.8, z = 0.5 },
-    textures = { "default_steel_block.png", "default_steel_block.png", "default_steel_block.png", "default_steel_block.png", "default_steel_block.png", "default_steel_block.png" },
+    textures = { "cm_steel.png", "cm_steel.png", "cm_steel.png", "cm_steel.png", "cm_steel.png", "cm_steel.png" },
     physical = false, pointable = false, static_save = false },
   on_step = function(self, dtime)
     self.omega = (self.omega or 0) + ((self.on and 8 or 0) - (self.omega or 0)) * math.min(1, dtime / 1.5)
@@ -42,29 +42,29 @@ local function geom(v)
 end
 
 function C.build()
-  cm.fill({ x = X0 - 1, y = -1, z = Z0 - 12 }, { x = X1 + 1, y = -1, z = Z1 + 1 }, "default:silver_sandstone")
-  cm.fill({ x = X0 - 1, y = 0, z = Z1 + 1 }, { x = X1 + 1, y = YH, z = Z1 + 1 }, "default:stone_block")
-  cm.fill({ x = X0 - 1, y = 0, z = Z0 - 1 }, { x = X0 - 1, y = YH, z = Z1 + 1 }, "default:stone_block")
+  cm.fill({ x = X0 - 1, y = -1, z = Z0 - 12 }, { x = X1 + 1, y = -1, z = Z1 + 1 }, "cm_world:floor")
+  cm.fill({ x = X0 - 1, y = 0, z = Z1 + 1 }, { x = X1 + 1, y = YH, z = Z1 + 1 }, "cm_world:wall")
+  cm.fill({ x = X0 - 1, y = 0, z = Z0 - 1 }, { x = X0 - 1, y = YH, z = Z1 + 1 }, "cm_world:wall")
   local door = cm.B(9.4, 0, -6)
-  cm.fill({ x = door.x - 1, y = 0, z = Z1 + 1 }, { x = door.x + 1, y = 4, z = Z1 + 1 }, "default:obsidian_block")
+  cm.fill({ x = door.x - 1, y = 0, z = Z1 + 1 }, { x = door.x + 1, y = 4, z = Z1 + 1 }, "cm_world:dark")
   local g = cm.B(-0.5, 4.6, -5.6)
-  cm.fill({ x = X0 + 2, y = g.y, z = g.z }, { x = X1 - 4, y = g.y, z = g.z }, "wool:cyan")
+  cm.fill({ x = X0 + 2, y = g.y, z = g.z }, { x = X1 - 4, y = g.y, z = g.z }, "cm_world:block_cyan")
   scene.header = g
   for i, v in ipairs(VESSELS) do
     local c, r, y_base, y_top = geom(v)
     for dx = -r, r do for dz = -r, r do
       if in_disc(dx, dz, r) then
         local edge = not in_disc(math.abs(dx) + 1, dz, r) or not in_disc(dx, math.abs(dz) + 1, r)
-        if edge then for y = y_base, y_top do cm.setn({ x = c.x + dx, y = y, z = c.z + dz }, "default:glass") end end
-        cm.setn({ x = c.x + dx, y = y_top + 1, z = c.z + dz }, "default:steelblock")
+        if edge then for y = y_base, y_top do cm.setn({ x = c.x + dx, y = y, z = c.z + dz }, "cm_world:glass") end end
+        cm.setn({ x = c.x + dx, y = y_top + 1, z = c.z + dz }, "cm_world:steel")
       end
     end end
     local cone_r, leg_top = math.max(1, r - 1), math.floor(v.d.legH * S + 0.5) - 1
     for y = leg_top + 1, y_base - 1 do for dx = -cone_r, cone_r do for dz = -cone_r, cone_r do
-      if in_disc(dx, dz, cone_r) then cm.setn({ x = c.x + dx, y = y, z = c.z + dz }, "default:steelblock") end
+      if in_disc(dx, dz, cone_r) then cm.setn({ x = c.x + dx, y = y, z = c.z + dz }, "cm_world:steel") end
     end end end
     for _, o in ipairs({ { -r + 1, -r + 1 }, { r - 1, -r + 1 }, { 0, r - 1 } }) do
-      cm.fill({ x = c.x + o[1], y = 0, z = c.z + o[2] }, { x = c.x + o[1], y = leg_top, z = c.z + o[2] }, "default:fence_wood")
+      cm.fill({ x = c.x + o[1], y = 0, z = c.z + o[2] }, { x = c.x + o[1], y = leg_top, z = c.z + o[2] }, "cm_world:post")
     end
     -- PSV lamp on the top (left), spunding lamp (right), glycol valve lamps on the front.
     local sv = { c = c, r = r, y_base = y_base, y_top = y_top, kind = v.id:sub(1, 2),
@@ -123,14 +123,19 @@ local function mark_hmi(y)
     for x = X0, X1, 3 do cm.setn({ x = x, y = yy, z = Z1 }, name) end
     for z = Z0, Z1, 3 do cm.setn({ x = X0, y = yy, z = z }, name) end
   end
-  if scene.hmi_y then ring(scene.hmi_y, "default:stone_block") end
+  if scene.hmi_y then ring(scene.hmi_y, "cm_world:wall") end
   if y then ring(y, "cm_world:lamp_info") end
   scene.hmi_y = y
 end
 
 function C.apply(f)
   local air = f.cellar.air
-  for i, ppm in ipairs(air.sensors_ppm or {}) do
+  -- In the operator view (cm.view, the console's view switch), the lamps, the
+  -- gas layer, the fans and the vessels show what the HMI shows, as cm-viz's
+  -- "o" key does. A fermenter's fill has no transmitter, so the HMI cannot show it.
+  local op = (cm.view == "operator") and f.operator or nil
+  local ppms = op and op.co2_sensors_ppm or air.sensors_ppm or {}
+  for i, ppm in ipairs(ppms) do
     local s = scene.sensors[i]
     if s then
       cm.setn(s.p, "cm_world:lamp_" .. cm.tier(ppm))
@@ -138,18 +143,19 @@ function C.apply(f)
     end
   end
   local truth = avg(air.sensors_ppm)
-  local top, cells, changed = apply_gas(truth)
-  -- The HMI's layer, when the operator view disagrees by more than a block.
-  local op = f.operator
-  local hmi_top = op and op.co2_sensors_ppm and math.floor(layer_height(avg(op.co2_sensors_ppm)) * S + 0.5) or nil
-  mark_hmi((hmi_top and math.abs(hmi_top - top) >= 1) and hmi_top or nil)
+  local top, cells, changed = apply_gas(avg(ppms))
+  -- In the truth view, the HMI's layer, when it disagrees by more than a block.
+  local hmi_top = f.operator and f.operator.co2_sensors_ppm and math.floor(layer_height(avg(f.operator.co2_sensors_ppm)) * S + 0.5) or nil
+  mark_hmi((not op and hmi_top and math.abs(hmi_top - top) >= 1) and hmi_top or nil)
   for i, fan in ipairs(air.fans or {}) do
     local sf = scene.fans[i]
     if sf then
+      local running, commanded = fan.running, fan.commanded
+      if op then running, commanded = (op.fans_running or {})[i], (op.fans_commanded or {})[i] end
       local e = sf.rotor and sf.rotor:get_luaentity()
-      if e then e.on = fan.running end
-      cm.setn(sf.lamp, fan.running and "cm_world:lamp_ok" or "cm_world:lamp_bad")
-      cm.relabel(sf.label, "Purge fan " .. i .. "\n" .. (fan.running and "running" or fan.commanded and "commanded, stopped" or "off"))
+      if e then e.on = running end
+      cm.setn(sf.lamp, running and "cm_world:lamp_ok" or "cm_world:lamp_bad")
+      cm.relabel(sf.label, "Purge fan " .. i .. "\n" .. (running and "running" or commanded and "commanded, stopped" or "off"))
     end
   end
   local glycol = f.cellar.glycol_supply_f
@@ -162,35 +168,49 @@ function C.apply(f)
   for _, v in ipairs(f.cellar.vessels or {}) do
     local sv = scene.vessels[v.id]
     if sv then
+      local temp, psig, valves = v.temp_f, v.pressure_psig, v.glycol_valves or {}
+      if op then
+        temp = (op.vessel_temp_f or {})[v.id] or temp
+        psig = (op.vessel_pressure_psig or {})[v.id] or psig
+        valves = (op.glycol_valves or {})[v.id] or valves
+      end
+      local unknown = op and not v.level_measured
       local fill_top = sv.y_base + math.floor((sv.y_top - sv.y_base) * (v.level_pct or 0) / 100 + 0.5)
-      local node = "cm_world:fill_" .. cm.temp_idx(v.temp_f)
+      local node = unknown and "cm_world:solid_off" or "cm_world:fill_" .. cm.temp_idx(temp)
       local r = sv.r - 1
       for dx = -r, r do for dz = -r, r do
         if in_disc(dx, dz, r) then
-          for y = sv.y_base, sv.y_top do cm.setn({ x = sv.c.x + dx, y = y, z = sv.c.z + dz }, y <= fill_top and node or "air") end
+          for y = sv.y_base, sv.y_top do
+            local want = "air"
+            if unknown then want = (y == sv.y_base) and node or "air" elseif y <= fill_top then want = node end
+            cm.setn({ x = sv.c.x + dx, y = y, z = sv.c.z + dz }, want)
+          end
         end
       end end
-      cm.setn(sv.psv, v.psv_lifted and "cm_world:lamp_bad" or "cm_world:lamp_off")
-      cm.setn(sv.spund, v.spund_open and "cm_world:lamp_warn" or "cm_world:lamp_off")
+      cm.setn(sv.psv, (v.psv_lifted and not op) and "cm_world:lamp_bad" or "cm_world:lamp_off")
+      cm.setn(sv.spund, (v.spund_open and not op) and "cm_world:lamp_warn" or "cm_world:lamp_off")
       for j, jp in ipairs(sv.jackets) do
-        local open = (v.glycol_valves or {})[j]
+        local open = valves[j]
         cm.setn(jp, open == nil and "air" or open and "cm_world:lamp_info" or "cm_world:lamp_off")
       end
       if v.psv_lifted then psv_lifted = psv_lifted + 1 end
-      local p = v.pressure_psig
-      local mark = (v.psv_lifted and "\nPSV LIFTED" or "") .. ((v.leak_gps or 0) > 0 and ("\nLEAK " .. cm.fmt(v.leak_gps) .. " g/s") or "")
-        .. ((v.spund_sp_psig or 0) > 15 and ("\nspund SP " .. cm.fmt(v.spund_sp_psig, 1) .. " > MAWP") or "")
-      cm.relabel(sv.label, v.label .. "  " .. cm.fmt(v.temp_f, 1) .. " F\n" .. cm.fmt(p, 1) .. " psig  " .. cm.fmt(v.level_pct) .. "%" .. mark)
+      local mark = ""
+      if not op then
+        mark = (v.psv_lifted and "\nPSV LIFTED" or "") .. ((v.leak_gps or 0) > 0 and ("\nLEAK " .. cm.fmt(v.leak_gps) .. " g/s") or "")
+          .. ((v.spund_sp_psig or 0) > 15 and ("\nspund SP " .. cm.fmt(v.spund_sp_psig, 1) .. " > MAWP") or "")
+      end
+      local level = unknown and "level ?" or (cm.fmt(v.level_pct) .. "%")
+      cm.relabel(sv.label, v.label .. "  " .. cm.fmt(temp, 1) .. " F\n" .. cm.fmt(psig, 1) .. " psig  " .. level .. mark)
       local vent = (v.leak_gps or 0) + (v.psv_gps or 0) + (v.spund_gps or 0)
-      if vent > 0 then
+      if vent > 0 and not op then
         core.add_particlespawner({ amount = math.min(120, 20 + math.floor(vent)), time = cm.settings.poll_s + 0.1,
           minpos = { x = sv.c.x - 0.6, y = sv.y_top + 2, z = sv.c.z - 0.6 }, maxpos = { x = sv.c.x + 0.6, y = sv.y_top + 3, z = sv.c.z + 0.6 },
           minvel = { x = -0.4, y = 1.0, z = -0.4 }, maxvel = { x = 0.4, y = 2.2, z = 0.4 }, minexptime = 1.5, maxexptime = 3,
-          minsize = 4, maxsize = 8, texture = "default_cloud.png^[opacity:200" })
+          minsize = 4, maxsize = 8, texture = "cm_puff.png" })
       end
     end
   end
-  return { avg_ppm = truth, tier = cm.tier(truth), layer_blocks = top, gas_cells = cells, gas_changed = changed,
+  return { view = op and "operator" or "truth", avg_ppm = truth, tier = cm.tier(truth), layer_blocks = top, gas_cells = cells, gas_changed = changed,
     hmi_layer_blocks = hmi_top, fans_running = (air.fans[1] or {}).running and (air.fans[2] or {}).running or false,
     psv_lifted = psv_lifted }
 end

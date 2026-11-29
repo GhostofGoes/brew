@@ -1,13 +1,16 @@
-"""Spike harness: cm-viz's offline harness plus an allowlisted control relay.
+"""Offline harness: cm-viz on the offline federation, plus a stand-in for sim-ctl's event API.
 
-It runs cm-viz unchanged (LocalSource, the page, /frame.json, /ws on 127.0.0.1:8090)
-and adds a relay on 127.0.0.1:8092 that turns a short list of named actions into
-scenario steps. This stands in for the range's relay to the sim-ctl event API
-(DESIGN.md §9.5): the game never writes to the plant directly, only names an
-action from the allowlist, and every accepted action is logged with who sent it.
+It runs cm-viz unchanged (its ``LocalSource``, the page, ``/frame.json`` and ``/ws``
+on 127.0.0.1:8090) and serves the event API of sim-ctl (sim/README.md) on
+127.0.0.1:8080, so the Luanti world talks to the harness exactly as it talks to
+sim-ctl in the range. An event goes through sim-ctl's own validation
+(``EventRequest``) and into the offline federation's federate that owns it:
 
-    POST /control {"action": "fans-on", "by": "whitecell"} -> 202
-    GET  /control                                          -> 200 {"actions": [...], "log": [...]}
+    POST /api/v1/events {"event": "purge-fans", "action": "on"} -> 202 {"accepted": true, ...}
+    GET  /api/v1/events                                         -> 200 {"events": [...]}
+
+Use it for development, demos away from a range, and the smoke test
+(tools/smoke_test.py).
 """
 
 from __future__ import annotations
@@ -17,90 +20,63 @@ import asyncio
 import json
 import logging
 import threading
-import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from cherrymountain_viz.scenarios import SCENARIOS, SITE_PSIA, Step
+from cherrymountain_sim.simctl import EVENT_TARGETS, EventRequest
+from cherrymountain_viz.scenarios import SCENARIOS, Step
 from cherrymountain_viz.server import run
 from cherrymountain_viz.sources import LocalSource
+from pydantic import ValidationError
 
-LOG = logging.getLogger("spike-harness")
-
-
-def _write(federate: str, tags: dict[str, object], note: str) -> Step:
-    return Step(
-        at_s=0,
-        kind="write",
-        federate=federate,
-        payload=[{"tag": t, "value": v} for t, v in tags.items()],
-        note=note,
-    )
+LOG: logging.Logger = logging.getLogger("luanti-harness")
+#: Largest request body accepted, bytes (sim-ctl's limit).
+MAX_BODY: int = 16 * 1024
 
 
-def _event(federate: str, kind: str, params: dict[str, object], note: str) -> Step:
-    return Step(
-        at_s=0, kind="event", federate=federate, payload={"type": kind, "params": params}, note=note
-    )
+class EventApi:
+    """The parts of sim-ctl's event API that the world uses."""
 
-
-#: The whole allowlist. Anything else is refused with a 400.
-ACTIONS: dict[str, Step] = {
-    "fans-on": _write(
-        "building",
-        {"bas-vent.purge_fan_1": True, "bas-vent.purge_fan_2": True},
-        "control: purge fans on",
-    ),
-    "fans-off": _write(
-        "building",
-        {"bas-vent.purge_fan_1": False, "bas-vent.purge_fan_2": False},
-        "control: purge fans off",
-    ),
-    "co2-release": _event(
-        "cellar",
-        "co2-release",
-        {"fv": "FV-102", "rate": "high", "duration": 3600},
-        "control: CO2 release at FV-102",
-    ),
-    "utility-open": _event(
-        "power", "utility-breaker", {"action": "open"}, "control: utility breaker open"
-    ),
-    "utility-close": _event(
-        "power", "utility-breaker", {"action": "close"}, "control: utility breaker close"
-    ),
-    "spunding-attack": _write(
-        "cellar",
-        {"fv102.spund_sp_psia": SITE_PSIA + 30.0},
-        "control: FV-102 spunding setpoint 30 psig",
-    ),
-}
-
-
-class Relay:
     def __init__(self, source: LocalSource) -> None:
-        self.source = source
-        self.log: list[dict[str, object]] = []
-        self.lock = threading.Lock()
+        self.source: LocalSource = source
+        self.events: list[dict[str, object]] = []
+        self.lock: threading.Lock = threading.Lock()
 
-    def accept(self, action: str, by: str) -> dict[str, object]:
-        step = ACTIONS[action].model_copy(update={"at_s": self.source.fed.t})
+    def accept(self, req: EventRequest) -> dict[str, object]:
+        """Queue the event for the federate that owns it, as sim-ctl forwards it."""
+        target: str = EVENT_TARGETS[req.event]
+        event_id: str = uuid.uuid4().hex[:12]
+        step: Step = Step(
+            at_s=self.source.fed.t,
+            kind="event",
+            federate=target,
+            payload={"type": req.event, "params": req.params, "id": event_id},
+            note=f"event api: {req.event}",
+        )
         # The federation thread applies due steps at its next advance.
         self.source.steps = sorted([*self.source.steps, step], key=lambda s: s.at_s)
-        entry = {"action": action, "by": by, "sim_t_s": self.source.fed.t, "wall": time.time()}
+        entry: dict[str, object] = {
+            "id": event_id,
+            "event": req.event,
+            "params": req.params,
+            "target": target,
+            "received": f"{self.source.fed.t:.0f}",
+        }
         with self.lock:
-            self.log.append(entry)
-        LOG.info("control %s by %s at t=%.0f", action, by, self.source.fed.t)
-        return entry
+            self.events.append(entry)
+        LOG.info("event %s %s -> %s at t=%.0f", req.event, req.params, target, self.source.fed.t)
+        return {"accepted": True, **entry}
 
     def serve(self, port: int) -> ThreadingHTTPServer:
-        relay = self
+        api: EventApi = self
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args: object) -> None:
                 pass
 
             def _reply(self, code: int, doc: object) -> None:
-                body = json.dumps(doc).encode()
+                body: bytes = json.dumps(doc).encode()
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
@@ -108,45 +84,50 @@ class Relay:
                 self.wfile.write(body)
 
             def do_GET(self) -> None:
-                with relay.lock:
-                    self._reply(200, {"actions": sorted(ACTIONS), "log": relay.log})
+                path: str = self.path.split("?")[0].rstrip("/")
+                if path == "/api/v1/events":
+                    with api.lock:
+                        self._reply(200, {"events": list(api.events)})
+                elif path == "/api/v1/health":
+                    self._reply(200, {"status": "ok", "variant": "harness"})
+                else:
+                    self._reply(404, {"error": "not found"})
 
             def do_POST(self) -> None:
+                if self.path.split("?")[0].rstrip("/") not in ("/api/v1/events", "/events"):
+                    self._reply(404, {"error": "not found"})
+                    return
+                size: int = int(self.headers.get("Content-Length", "0") or 0)
+                if size > MAX_BODY:
+                    self._reply(413, {"error": "body too large"})
+                    return
                 try:
-                    doc = json.loads(
-                        self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}"
-                    )
-                    action, by = str(doc.get("action", "")), str(doc.get("by", "?"))[:32]
-                except (ValueError, AttributeError):
-                    self._reply(400, {"error": "bad JSON"})
+                    req: EventRequest = EventRequest.model_validate_json(self.rfile.read(size) or b"{}")
+                except ValidationError as exc:
+                    self._reply(400, {"error": "; ".join(e["msg"] for e in exc.errors())})
                     return
-                if action not in ACTIONS:
-                    self._reply(
-                        400, {"error": f"unknown action {action!r}", "actions": sorted(ACTIONS)}
-                    )
-                    return
-                self._reply(202, relay.accept(action, by))
+                self._reply(202, api.accept(req))
 
-        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        httpd: ThreadingHTTPServer = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         return httpd
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--helics", type=Path, required=True)
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--helics", type=Path, required=True, help="plant/generated/<variant>/helics.json")
     ap.add_argument("--scenario", choices=sorted(SCENARIOS), default="none")
     ap.add_argument("--speed", type=float, default=5.0)
     ap.add_argument("--fast-forward", type=float, default=0.0)
-    ap.add_argument("--port", type=int, default=8090)
-    ap.add_argument("--control-port", type=int, default=8092)
+    ap.add_argument("--port", type=int, default=8090, help="cm-viz (the world's frame_url)")
+    ap.add_argument("--events-port", type=int, default=8080, help="the event API (the world's events_url)")
     args = ap.parse_args()
     logging.basicConfig(level="INFO", format="%(asctime)s %(name)s %(message)s")
     source = LocalSource(
         args.helics, speed=args.speed, scenario=args.scenario, fast_forward_s=args.fast_forward
     )
     source.start()
-    Relay(source).serve(args.control_port)
+    EventApi(source).serve(args.events_port)
     asyncio.run(run(source, "127.0.0.1", args.port, 2.0))
 
 

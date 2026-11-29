@@ -15,9 +15,10 @@ local segs = {} -- name -> { a, b, bus, nodes = {...} }
 local labels, loads_drawn = {}, {}
 
 -- A chevron rides one conductor; speed follows the flow, direction its sign.
+local chev = "cm_lamp.png^[colorize:#ffe04a:200"
 core.register_entity("cm_world:chevron", {
   initial_properties = { visual = "cube", visual_size = { x = 0.5, y = 0.5, z = 0.5 },
-    textures = { "default_mese_block.png", "default_mese_block.png", "default_mese_block.png", "default_mese_block.png", "default_mese_block.png", "default_mese_block.png" },
+    textures = { chev, chev, chev, chev, chev, chev },
     glow = 12, physical = false, pointable = false, static_save = false },
   on_step = function(self, dtime)
     local s = self.seg
@@ -46,22 +47,22 @@ local function set_live(s, live)
 end
 
 function P.build()
-  cm.fill(at(-14, -22, 0), at(50, 20, 0), "default:silver_sandstone")
+  cm.fill(at(-14, -22, 0), at(50, 20, 0), "cm_world:floor")
   -- Utility, T-1 and the main breaker (relay-main).
-  cm.fill(at(-10, 16, 1), at(-10, 16, 9), "default:steelblock")
+  cm.fill(at(-10, 16, 1), at(-10, 16, 9), "cm_world:steel")
   P.util_lamp = at(-10, 16, 10)
-  cm.fill(at(-11, 9, 1), at(-9, 11, 3), "default:steelblock")
+  cm.fill(at(-11, 9, 1), at(-9, 11, 3), "cm_world:steel")
   labels.utility = cm.label(at(-10, 16, 13), "Utility")
   labels.t1 = cm.label(at(-10, 10, 5), "T-1")
   P.breaker = at(-10, 5, 2)
   seg("utility", at(-10, 14), at(-10, 1), "msb")
   -- PV and its inverter.
   cm.fill(at(0, 12, 2), at(5, 17, 2), "cm_world:solid_info")
-  cm.fill(at(2, 9, 1), at(2, 9, 2), "default:steelblock")
+  cm.fill(at(2, 9, 1), at(2, 9, 2), "cm_world:steel")
   labels.pv = cm.label(at(2, 14, 6), "PV")
   seg("pv", at(2, 8), at(2, 1), "msb")
   -- The BESS container and its state of charge.
-  cm.fill(at(12, 11, 1), at(15, 14, 3), "default:obsidian_block")
+  cm.fill(at(12, 11, 1), at(15, 14, 3), "cm_world:dark")
   P.soc_col = at(17, 12, 1)
   labels.bess = cm.label(at(14, 12, 8), "BESS")
   seg("bess", at(13, 10), at(13, 1), "msb")
@@ -76,7 +77,7 @@ function P.build()
     end
   end
   -- Genset, ATS and EP-1.
-  cm.fill(at(38, -20, 1), at(41, -17, 3), "default:obsidian_block")
+  cm.fill(at(38, -20, 1), at(41, -17, 3), "cm_world:dark")
   P.gen_lamp = at(39, -18, 4)
   P.fuel_col = at(43, -19, 1)
   labels.gen = cm.label(at(39, -19, 7), "Genset")

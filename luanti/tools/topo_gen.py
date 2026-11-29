@@ -4,7 +4,10 @@ Purdue levels are terraces: the internet sits highest and the field networks sit
 on the ground, so a path down the city is a path into the plant. Each VLAN is a
 platform; each host is a tower on the platform of its first non-MGMT VLAN.
 Routers, firewalls and dual-homed hosts get a cable to every other VLAN they
-touch. MGMT (out of band, every host) is left out so the cables mean something.
+touch. A cable rises from the host to a tray above the city, runs over to the
+other VLAN, and drops to the front edge of its platform, so cables never cut
+through the terraces. MGMT (out of band, every host) is left out so the cables
+mean something.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ LEVELS: list[tuple[str, list[str]]] = [
     ("Control", ["CTRL"]),
     ("Field", ["FIELD-BH", "FIELD-CEL", "FIELD-PKG", "FIELD-UTL", "FIELD-PWR"]),
 ]
-SPACING = 5  # blocks between towers
+SPACING = 7  # blocks between towers (room for their labels)
 ROW_GAP = 14  # blocks between terraces (z)
 RISE = 6  # blocks of height per level
 GAP = 6  # blocks between platforms in a row
@@ -88,7 +91,7 @@ def main() -> None:
         z0 = oz + li * ROW_GAP
         widths = [max(2, len(home.get(v, []))) * SPACING + 2 for v in vs]
         x = ox - (sum(widths) + GAP * (len(vs) - 1)) // 2
-        levels.append({"title": title, "x": x - 6, "y": y, "z": z0 + 4})
+        levels.append({"title": title, "x": x - 5, "y": y, "z": z0 + 4})
         for v, w in zip(vs, widths, strict=True):
             p = {"vlan": v, "level": li, "x0": x, "x1": x + w - 1, "z0": z0, "z1": z0 + 8, "y": y}
             platforms.append(p)
@@ -110,14 +113,17 @@ def main() -> None:
                 }
                 towers.append(t)
             x += w + GAP
+    tray = max(p["y"] for p in platforms) + 14
     for t in towers:
         for v in t["vlans"][1:]:
             p = plat_at.get(v)
             if p:
+                top = [t["x"], t["y"] + t["h"] - 1, t["z"]]
+                y = tray + len(cables) % 4
+                end = [(p["x0"] + p["x1"]) // 2 + len(cables) % 3, p["y"] + 1, p["z1"] - 1]
                 cables.append(
                     {
-                        "from": [t["x"], t["y"] + t["h"] - 1, t["z"]],
-                        "to": [(p["x0"] + p["x1"]) // 2, p["y"] + 1, (p["z0"] + p["z1"]) // 2],
+                        "path": [top, [top[0], y, top[2]], [end[0], y, end[2]], end],
                         "vlan": v,
                         "role": t["role"],
                     }

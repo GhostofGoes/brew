@@ -22,22 +22,41 @@ function cm.pressure_key(psig)
   return psig < 13.5 and "ok" or psig < 14.9 and "warn" or "bad"
 end
 
-local function tex(hex, base, ratio) return (base or "default_clay.png") .. "^[colorize:#" .. hex .. ":" .. (ratio or 230) end
-local hidden = { not_in_creative_inventory = 1, oddly_breakable_by_hand = 3 }
+local function tex(hex, base, ratio) return (base or "cm_base.png") .. "^[colorize:#" .. hex .. ":" .. (ratio or 230) end
+cm.tex = tex
+-- No dig groups: nobody can break the plant. The console's buttons still take a punch.
+local fixed = { not_in_creative_inventory = 1 }
+cm.fixed = fixed
 for i, s in ipairs(cm.TEMP_STOPS) do
-  core.register_node("cm_world:fill_" .. i, { description = "Beer at " .. s[1] .. " F", tiles = { tex(s[2]) }, light_source = 3, groups = hidden })
+  core.register_node("cm_world:fill_" .. i, { description = "Beer at " .. s[1] .. " F", tiles = { tex(s[2]) }, light_source = 3, groups = fixed })
 end
 for k, hex in pairs(cm.COLOR) do
-  core.register_node("cm_world:lamp_" .. k, { description = "Lamp " .. k, tiles = { tex(hex, "default_meselamp.png") }, light_source = 12, groups = hidden })
-  core.register_node("cm_world:solid_" .. k, { description = "Block " .. k, tiles = { tex(hex) }, groups = hidden })
+  core.register_node("cm_world:lamp_" .. k, { description = "Lamp " .. k, tiles = { tex(hex, "cm_lamp.png", 200) }, light_source = 12, groups = fixed })
+  core.register_node("cm_world:solid_" .. k, { description = "Block " .. k, tiles = { tex(hex) }, groups = fixed })
   core.register_node("cm_world:gas_" .. k, {
-    description = "CO2 layer " .. k, drawtype = "glasslike", tiles = { tex(hex, "default_clay.png", 255) .. "^[opacity:110" },
+    description = "CO2 layer " .. k, drawtype = "glasslike", tiles = { tex(hex, "cm_base.png", 255) .. "^[opacity:110" },
     use_texture_alpha = "blend", paramtype = "light", sunlight_propagates = true, walkable = false, pointable = false,
-    buildable_to = true, groups = hidden,
+    buildable_to = true, groups = fixed,
   })
 end
-core.register_node("cm_world:copper_live", { description = "Live conductor", tiles = { "default_copper_block.png" }, light_source = 4, groups = hidden })
-core.register_node("cm_world:copper_dead", { description = "Dead conductor", tiles = { "default_copper_block.png^[colorize:#555b62:200" }, groups = hidden })
+-- The building materials, and a palette for the topology city.
+for name, def in pairs({
+  floor = { "Floor", "cm_floor.png" }, wall = { "Wall", "cm_wall.png" }, dark = { "Dark panel", "cm_dark.png" },
+  steel = { "Steel", "cm_steel.png" },
+}) do
+  core.register_node("cm_world:" .. name, { description = def[1], tiles = { def[2] }, groups = fixed })
+end
+core.register_node("cm_world:glass", { description = "Vessel glass", drawtype = "glasslike", tiles = { "cm_glass.png" },
+  use_texture_alpha = "blend", paramtype = "light", sunlight_propagates = true, groups = fixed })
+core.register_node("cm_world:post", { description = "Leg", drawtype = "nodebox", tiles = { "cm_steel.png" }, paramtype = "light",
+  sunlight_propagates = true, node_box = { type = "fixed", fixed = { -0.15, -0.5, -0.15, 0.15, 0.5, 0.15 } }, groups = fixed })
+cm.PALETTE = { red = "e04848", orange = "e8913a", yellow = "e8cf4a", green = "5cb85c", cyan = "46b8c8", blue = "4a78d8",
+  violet = "8e5ad8", magenta = "d05ab8", white = "e8e8e8", pink = "f0a0c0", grey = "8a8f96" }
+for k, hex in pairs(cm.PALETTE) do
+  core.register_node("cm_world:block_" .. k, { description = "Block " .. k, tiles = { tex(hex, "cm_base.png", 210) }, groups = fixed })
+end
+core.register_node("cm_world:copper_live", { description = "Live conductor", tiles = { "cm_copper.png" }, light_source = 4, groups = fixed })
+core.register_node("cm_world:copper_dead", { description = "Dead conductor", tiles = { "cm_copper.png^[colorize:#555b62:200" }, groups = fixed })
 cm.GAS = {}
 for k in pairs(cm.COLOR) do cm.GAS[core.get_content_id("cm_world:gas_" .. k)] = true end
 
@@ -68,6 +87,7 @@ function cm.line(a, b, name)
 end
 
 local hud = {}
+core.register_on_leaveplayer(function(p) hud[p:get_player_name()] = nil end)
 function cm.hud_set(lines, stale)
   if lines then cm.hud_lines, cm.hud_stale = lines, stale end
   lines, stale = cm.hud_lines or {}, cm.hud_stale
@@ -76,7 +96,12 @@ function cm.hud_set(lines, stale)
     local n = p:get_player_name()
     local color = stale and 0x9AA4AE or 0xE6E9ED
     if hud[n] then p:hud_change(hud[n], "text", text); p:hud_change(hud[n], "number", color)
-    else hud[n] = p:hud_add({ hud_elem_type = "text", position = { x = 0.01, y = 0.06 }, alignment = { x = 1, y = 1 }, number = color, text = text }) end
+    else
+      -- Top right, clear of the chat. The element's kind is "type" since 5.9, "hud_elem_type" before.
+      local def = { position = { x = 0.99, y = 0.02 }, alignment = { x = -1, y = 1 }, number = color, text = text }
+      def[core.features.hud_def_type_field and "type" or "hud_elem_type"] = "text"
+      hud[n] = p:hud_add(def)
+    end
   end
 end
 function cm.write_world_file(name, data)

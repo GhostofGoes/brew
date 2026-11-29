@@ -8,11 +8,12 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 client=${CM_CLIENT:-/usr/games/minetest}
 export DISPLAY=${DISPLAY:-:99}
 mkdir -p "$out"
-world=$(mktemp -d)/world; mkdir -p "$world/worldmods"
-printf 'gameid = minetest\nbackend = sqlite3\nplayer_backend = sqlite3\nauth_backend = sqlite3\ncreative_mode = true\nenable_damage = false\n' > "$world/world.mt"
+world=$(mktemp -d)/world; mkdir -p "$world"
+# The CherryMountain game from this checkout (every name the engine has used for the path).
+export LUANTI_GAME_PATH="$here/game" MINETEST_GAME_PATH="$here/game" MINETEST_SUBGAME_PATH="$here/game"
+printf 'gameid = cherrymountain\nbackend = sqlite3\nplayer_backend = sqlite3\nauth_backend = sqlite3\ncreative_mode = true\nenable_damage = false\n' > "$world/world.mt"
 printf 'mg_name = singlenode\nseed = 1\n[end_of_params]\n' > "$world/map_meta.txt"
-cp -r "$here/mod/cm_world" "$world/worldmods/"
-"$client" --config "$conf" --world "$world" --gameid minetest --go --name whitecell --logfile "$out/client.log" >/dev/null 2>&1 &
+"$client" --config "$conf" --world "$world" --gameid cherrymountain --go --name whitecell --logfile "$out/client.log" >/dev/null 2>&1 &
 pid=$!
 last=""; n=0; t0=$(date +%s)
 while kill -0 $pid 2>/dev/null; do
