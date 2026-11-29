@@ -4666,6 +4666,19 @@ Not done yet ([FUTURE_WORK.md](FUTURE_WORK.md#the-white-cells-3d-view)):
 - Replay from the ground-truth OpenSearch.
 - A brewhouse scene.
 
+A second reader of the same frames is the Luanti world (`luanti/`,
+[luanti/README.md](../luanti/README.md)). It is a voxel copy of the cellar, the
+fermenters, the power and the topology, and coworkers join it from their own
+computers with a Luanti client. `luanti/cm-luanti.sh` runs it as a container on
+the phenix host network. The `cm_world` mod reads phenix's forwards of sim-ctl
+to find cm-viz (8090) and the event API (8080), and finds them again when
+sim-ctl restarts. A console in the world posts allowlisted events (`purge-fans`,
+`co2-release`, `spunding-fault`, `utility-breaker`) with
+`source: luanti:<player>`. sim-ctl validates them like any other post. The
+`Luanti` workflow builds the image, runs a headless smoke test against the
+offline harness and a fake phenix, and publishes the tested image to
+`ghcr.io/ghostofgoes/brew/cm-luanti`.
+
 ### 15.11 Brand
 
 The brewery has one mark and one color scheme, kept in `brand/`

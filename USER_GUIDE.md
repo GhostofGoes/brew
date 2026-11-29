@@ -819,6 +819,11 @@ what the operators and the SOC see. Do not show them to trainees.
   `http://localhost:19200`, in indexes with the name
   `cherrymountain-truth-<part>-<date>`. Each record has the wall-clock time and
   the simulated time, so you can align it with Malcolm and Wazuh.
+- The Luanti world is the same plant as a game that coworkers join from their
+  own computers. It has a console that posts events. On the phenix host, run
+  `luanti/cm-luanti.sh up`. The command prints the address, the port, and the
+  join password to give to the white cell and guests
+  ([luanti/README.md](luanti/README.md)).
 
 ## Run an exercise
 
@@ -859,8 +864,8 @@ curl -s $api/kpis
 A good post answers 202. A bad post answers 400 and gives the cause. The events
 are `start-batch`, `utility-breaker`, `genset-exercise`, `chiller-fault`,
 `co2-release`, `co2-leak`, `gas-detection`, `refrigerant-leak`, `bess-thermal`,
-`jam`, `cip-panel`, and `weather-step`. [sim/README.md](sim/README.md) lists
-each parameter.
+`jam`, `cip-panel`, `weather-step`, `purge-fans`, and `spunding-fault`.
+[sim/README.md](sim/README.md) lists each parameter.
 
 Then compare the real events (cm-viz, ground truth) with what the trainees saw
 (FUXA, Malcolm, Wazuh).

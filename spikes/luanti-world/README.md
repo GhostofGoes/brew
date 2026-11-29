@@ -12,6 +12,13 @@ allowlisted relay. The topology becomes a city. A headless smoke test passes on
 Debian's minetestserver 5.6.1 and on Luanti 5.18.0. See [Findings](#findings) and
 [Known gaps](#known-gaps).
 
+**Built as [`luanti/`](../../luanti/README.md).** The code moved there, with a
+launcher that coworkers join (`luanti/cm-luanti.sh up`), a container image on
+GHCR, a console that posts to sim-ctl's event API (no relay), an operator view,
+and the smoke test in CI. This page is the spike's record, so its paths
+(`mod/`, `ci/`, the relay on 8092) are as they were. The screenshots of the
+built world are in `evidence/turnkey/`.
+
 The Minecraft feasibility study that led here compared Paper and Luanti. Paper was
 dropped for now: it needs Microsoft accounts, a jar we may not redistribute, and
 Mojang's approval for organizational demos. Luanti needs none of these.

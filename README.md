@@ -187,7 +187,7 @@ range needs from here. The repository holds these parts:
 |---|---|
 | `main` | The single-site range, in its ci, lite, and full variants |
 | [`feat-multisite`](https://github.com/GhostofGoes/brew/tree/feat-multisite) | `main` and the multi-site variant: four breweries and a head office, which a VPN over a mock internet joins. It is in progress, and `docs/multisite/PLANS.md` on that branch has the plan |
-| [`feat-luanti-world`](https://github.com/GhostofGoes/brew/tree/feat-luanti-world) | `feat-multisite` and a spike: a [Luanti](https://www.luanti.org/) world that follows the frames of cm-viz (`spikes/luanti-world/`) |
+| [`feat-luanti-world`](https://github.com/GhostofGoes/brew/tree/feat-luanti-world) | `feat-multisite` and a [Luanti](https://www.luanti.org/) world that follows the frames of cm-viz, with a launcher that coworkers join (`luanti/`) |
 
 ### Companion repositories
 
@@ -1333,6 +1333,7 @@ capture.
 | `tests/bacnet/` | The ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ sockets on loopback |
 | `brand/` | The mark, colors (`tokens.json`), and wallpaper of the brewery, with the rules for their use ([README](brand/README.md)). `sync.py` copies them to every screen, and `tests/brand/` tests the scripts that apply them |
 | `viz/` | `cherrymountain_viz`: cm-viz, the 3D view of ground truth for the white cell (three.js, vendored), with tests ([README](viz/README.md)) |
+| `luanti/` | The plant as a [Luanti](https://www.luanti.org/) world that the white cell and guests join from their own computers. It reads cm-viz's frames and has a console that posts events. `cm-luanti.sh up` starts it on the phenix host ([README](luanti/README.md)) |
 | `docs/DESIGN.md` | The design: the plant, the models, the network, the control system, the phenix integration, the tests, and the references. Its Status section is the authoritative status |
 | `docs/FUTURE_WORK.md` | All planned or considered work that is not done |
 | `docs/examples/` | The screenshots of the [Examples](#examples) section and the scripts that take them ([README](docs/examples/capture/README.md)) |

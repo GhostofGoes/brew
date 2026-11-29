@@ -42,6 +42,11 @@ describes the range and lists what each directory holds.
   minutes for each image). A pull request builds the changed configs and
   publishes nothing. When you add an image config, add it to the lists of
   images in `USER_GUIDE.md` (step 5).
+- The Luanti workflow (`.github/workflows/luanti.yml`) builds the cm-luanti
+  image, runs `luanti/tools/smoke_test.py` against it, and publishes the tested
+  image to GHCR (`ghcr.io/ghostofgoes/brew/cm-luanti`). It runs on a change to
+  `luanti/`, `sim/`, `viz/`, or the full variant's helics.json. A pull request
+  builds and tests and publishes nothing.
 
 ## Checks
 
