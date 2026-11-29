@@ -1,0 +1,108 @@
+name: Luanti
+
+# The Luanti world (luanti/): builds the cm-luanti image, runs the headless
+# smoke test against it (luanti/tools/smoke_test.py: the offline harness stands
+# in for sim-ctl, a fake phenix for its tunnels), and publishes the image to
+# GHCR as ghcr.io/ghostofgoes/brew/cm-luanti. A pull request builds and tests
+# and publishes nothing; a push to main publishes `latest` and the commit; a
+# manual run publishes the branch's name and the commit.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'luanti/**'
+      - 'sim/**'
+      - 'viz/**'
+      - 'plant/generated/full/helics.json'
+      - '.github/workflows/luanti.yml'
+  pull_request:
+    paths:
+      - 'luanti/**'
+      - 'sim/**'
+      - 'viz/**'
+      - 'plant/generated/full/helics.json'
+      - '.github/workflows/luanti.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: luanti-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  smoke:
+    name: Build and smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the harness (cm-viz and the simulation)
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -e sim -e 'viz[local]'
+      - name: Build the image
+        run: docker build -t cm-luanti:ci luanti
+      - name: Smoke test
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" luanti/tools/smoke_test.py \
+            --engine image --image cm-luanti:ci --keep "$RUNNER_TEMP/evidence"
+      - name: Save the image for the publish job
+        run: docker save cm-luanti:ci | gzip > "$RUNNER_TEMP/cm-luanti.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-luanti-smoke
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cm-luanti-image
+          path: ${{ runner.temp }}/cm-luanti.tar.gz
+          retention-days: 3
+
+  publish:
+    name: Publish
+    needs: smoke
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cm-luanti-image
+          path: ${{ runner.temp }}
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push the tested image
+        # The image the smoke test passed is the one published, with the
+        # commit's tag, the branch's name, and `latest` from main only.
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gunzip -c "$RUNNER_TEMP/cm-luanti.tar.gz" | docker load
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}/cm-luanti"
+          tags=("${GITHUB_SHA::7}")
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+              tags+=(latest)
+          else
+              branch=$(printf '%s' "$REF_NAME" | tr -c 'A-Za-z0-9_.-' '-')
+              case $branch in main | latest) echo "refusing the tag $branch from $GITHUB_REF" >&2; exit 1 ;; esac
+              tags+=("$branch")
+          fi
+          for tag in "${tags[@]}"; do
+              docker tag cm-luanti:ci "$repo:$tag"
+              docker push "$repo:$tag"
+          done
