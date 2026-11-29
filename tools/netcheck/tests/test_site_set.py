@@ -65,6 +65,13 @@ KEPT: tuple[Kept, ...] = (
         "(netcheck.fleet): the fleet has one Malcolm, at the head office",
     ),
     Kept(
+        "scenario",
+        frozenset({"10.10.0.0", "10.20.0.0", "10.30.0.0", "10.40.0.0", "172.16.0.0"}),
+        "the WAN side of the edge (wangen): every edge knows the blocks of every site, the "
+        "head office's among them, for the routes that it takes from a tunnel. The last one "
+        "is the private range 172.16.0.0/12, which the edge discards and translates as a whole",
+    ),
+    Kept(
         "sensor/cm-sensor.env",
         frozenset({MALCOLM}),
         "where the sensor sends: the fleet has one Malcolm, at the head office",
@@ -505,6 +512,13 @@ def test_no_file_keeps_the_old_address_of_the_internets_server(code: str) -> Non
                 found.add(name)
     later: set[str] = {name for name in found if name.startswith(tuple(FRONT_RANGE_LATER))}
     allowed: set[str] = set(PUB_UPLINK) if code == "fc" else set()
+    if code == "fr":
+        # The head office's end of the pub's first tunnel names the pub's uplink
+        # as the far end, and nothing else at the head office names the address.
+        allowed = {"scenario"}
+        for line in texts(site_files("fr")["scenario"])[""].splitlines():
+            if OLD_INTERNET_SERVER.search(line) and not line.lstrip().startswith("#"):
+                assert " vpn ipsec " in line and " fc-a " in line, line
     assert found - later - allowed == set()
     if code == "fc":
         legs: list[str] = [

@@ -111,18 +111,21 @@ def test_the_firewalls_of_a_pair_are_those_between_its_host_and_the_far_side_of_
         for code, found in derived.items()
     }
     # Out of a site: every firewall up to the edge, and the edge. Into a site: the
-    # firewalls behind the edge. The edge takes the packet from a tunnel, which is
-    # no interface of the topology and has no ruleset here.
+    # edge, which takes the packet from a tunnel, and the firewalls behind it.
     out_ep = (("ep-fw-ot", "EP-SOC"), ("ep-fw-edge", "EP-DMZ"))
     assert hops["ep"] == {
         "fleet-sensor-logs": out_ep,
         "fleet-sensor-sessions": out_ep,
-        "fleet-sensor-pcap": (("ep-fw-ot", "EP-DMZ"),),
+        "fleet-sensor-pcap": (("ep-fw-edge", site.TUNNEL_SIDE), ("ep-fw-ot", "EP-DMZ")),
     }
     for code, vlan in (("cs", "CS-PLANT"), ("fc", "FC-PLANT")):
         out = ((f"{code}-fw-edge", vlan),)
-        assert hops[code] == {"fleet-sensor-logs": out, "fleet-sensor-sessions": out, "fleet-sensor-pcap": ()}
-    into_fr = (("fr-fw-ot", "FR-DMZ"),)
+        assert hops[code] == {
+            "fleet-sensor-logs": out,
+            "fleet-sensor-sessions": out,
+            "fleet-sensor-pcap": ((f"{code}-fw-edge", site.TUNNEL_SIDE),),
+        }
+    into_fr = (("fr-fw-edge", site.TUNNEL_SIDE), ("fr-fw-ot", "FR-DMZ"))
     assert hops["fr"] == {
         "fleet-sensor-logs": into_fr,
         "fleet-sensor-sessions": into_fr,
@@ -139,9 +142,9 @@ def test_the_committed_rules_of_a_site_with_two_firewalls() -> None:
     ]
     assert rules("ep", "ep-fw-ot", "FROM-EP-SOC") == up
     assert rules("ep", "ep-fw-edge", "FROM-EP-DMZ") == up
-    assert rules("ep", "ep-fw-ot", "FROM-EP-DMZ") == [
-        ("fleet-sensor-pcap: fr-malcolm to ep-sensor tcp/8005", malcolm, sensor, 8005)
-    ]
+    back = [("fleet-sensor-pcap: fr-malcolm to ep-sensor tcp/8005", malcolm, sensor, 8005)]
+    assert rules("ep", "ep-fw-edge", "FROM-VPN") == back
+    assert rules("ep", "ep-fw-ot", "FROM-EP-DMZ") == back
 
 
 @pytest.mark.parametrize(("code", "vlan"), [("cs", "CS-PLANT"), ("fc", "FC-PLANT")])
@@ -152,23 +155,26 @@ def test_the_committed_rules_of_a_site_with_one_firewall(code: str, vlan: str) -
         (f"fleet-sensor-logs: {code}-sensor to fr-malcolm tcp/5044", sensor, malcolm, 5044),
         (f"fleet-sensor-sessions: {code}-sensor to fr-malcolm tcp/9200", sensor, malcolm, 9200),
     ]
-    # Malcolm's request comes out of a tunnel and meets no ruleset of the topology:
-    # the sensor's own firewall lets only Malcolm reach the viewer (cm-sensor-acl).
-    doc: dict[str, Any] = yaml.safe_load(
-        (ROOT / "phenix-configs" / f"scenario-site-{code}.yml").read_text(encoding="utf-8")
-    )
-    assert "tcp/8005" not in yaml.safe_dump(doc)
+    # Malcolm's request comes out of a tunnel, and the edge's ruleset for its
+    # tunnels has the one rule for it. The sensor's own firewall also lets only
+    # Malcolm reach the viewer (cm-sensor-acl).
+    assert rules(code, f"{code}-fw-edge", "FROM-VPN") == [
+        (f"fleet-sensor-pcap: fr-malcolm to {code}-sensor tcp/8005", malcolm, sensor, 8005)
+    ]
     assert "counter drop" in (INJECTS / "sensor" / "cm-sensor-acl").read_text(encoding="utf-8")
 
 
 def test_the_committed_rules_of_the_head_office() -> None:
     malcolm: str = address("fr", "fr-malcolm")
     sensors = {code: address(code, f"{code}-sensor") for code in SENSOR_SITES}
-    assert rules("fr", "fr-fw-ot", "FROM-FR-DMZ") == [
+    up = [
         (f"{row}: {code}-sensor to fr-malcolm tcp/{port}", sensors[code], malcolm, port)
         for row, port in (("fleet-sensor-logs", 5044), ("fleet-sensor-sessions", 9200))
         for code in SENSOR_SITES
     ]
+    # Every tunnel of the head office shares the one ruleset, so it names each sensor.
+    assert rules("fr", "fr-fw-edge", "FROM-VPN") == up
+    assert rules("fr", "fr-fw-ot", "FROM-FR-DMZ") == up
     back = [
         (f"fleet-sensor-pcap: fr-malcolm to {code}-sensor tcp/8005", malcolm, sensors[code], 8005)
         for code in SENSOR_SITES
@@ -195,7 +201,7 @@ def test_the_two_ends_of_a_row_have_the_same_rule() -> None:
             if f"fr-malcolm to {code}-sensor" in r[0]
         }
         back_into = {r[1:] for name in checks_rulesets(code) for r in rules(code, *name) if "fr-malcolm to" in r[0]}
-        assert len(back_out) == 1 and back_into <= back_out
+        assert len(back_out) == 1 and back_into == back_out
 
 
 def checks_rulesets(code: str) -> list[tuple[str, str]]:
@@ -221,8 +227,8 @@ def test_a_fleet_rule_is_known_to_the_coverage_check(derived: dict[str, site.Sit
         "ep-fw-ot:FROM-EP-SOC:" + str(n) for n in fleet_ids("ep", "ep-fw-ot", "FROM-EP-SOC")
     } | {"ep-fw-edge:FROM-EP-DMZ:" + str(n) for n in fleet_ids("ep", "ep-fw-edge", "FROM-EP-DMZ")} | {
         "ep-fw-ot:FROM-EP-DMZ:" + str(n) for n in fleet_ids("ep", "ep-fw-ot", "FROM-EP-DMZ")
-    }
-    assert len(known) == 5
+    } | {"ep-fw-edge:FROM-VPN:" + str(n) for n in fleet_ids("ep", "ep-fw-edge", "FROM-VPN")}
+    assert len(known) == 6
 
 
 def fleet_ids(code: str, router: str, ruleset: str) -> list[int]:

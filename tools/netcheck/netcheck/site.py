@@ -14,7 +14,10 @@ description (plant/sites.yaml, through plantgen's ``fleet.site_plant``).
   not enforced at this site. So one row of the matrix can have parts here.
 - A row of ``fleet.FLEET_CONDUITS`` has its two ends at two sites. The site
   has the part between its own end and the far side of its edge
-  (``Site.fleet``).
+  (``Site.fleet``). The far side of the edge is a tunnel, and the edge has one
+  ruleset for all of its tunnels (``TUNNEL_SIDE``).
+- The edge's WAN side comes from the WAN's model (wan/wan.yaml, through
+  wangen): its ISP links, routes, NAT, and tunnels (``Site.wan``).
 
 The one fact that the Front Range matrix needed for this is the row
 ``plc-peer``: there the two PLCs share a network, and at a site with a control
@@ -43,6 +46,20 @@ def _plantgen() -> None:
     if path not in sys.path:
         sys.path.insert(0, path)
 
+
+def _wangen() -> None:
+    """Put wangen on the import path: it holds the model of wan.yaml and writes
+    an edge's configuration. It is code, as plantgen is."""
+    path: str = str(ROOT / "tools" / "wangen")
+    if path not in sys.path:
+        sys.path.insert(0, path)
+
+
+#: The side of the edge that its tunnels end on, where a hop of a path names a
+#: VLAN. It is no VLAN and no interface of the topology: the edge makes one
+#: interface for each tunnel, and all of them share the ruleset of this name
+#: (``sitegen.ruleset_name``).
+TUNNEL_SIDE: str = "VPN"
 
 #: The Front Range zone of a host that only a site has, by its plain name. The
 #: sensor is a device of the SOC wherever its leg is (PLANS.md 4.6): at a site
@@ -108,9 +125,30 @@ class FleetPair(BaseModel):
     #: This site's firewalls that rule the pair, in the order of the path, each
     #: with the VLAN that the packet arrives on. Out of the site: every
     #: firewall from the host to the edge, and the edge. Into the site: the
-    #: firewalls behind the edge. The edge takes such a packet from a tunnel,
-    #: which is no interface of the topology and has no ruleset.
+    #: edge, which takes the packet from a tunnel (``TUNNEL_SIDE``), and the
+    #: firewalls behind it.
     hops: tuple[tuple[str, str], ...]
+
+
+class WanSide(BaseModel):
+    """The WAN side of a site's edge, as the WAN's model has it (wan/wan.yaml)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    #: (interface, address) of each access link, in the WAN model's order.
+    uplinks: tuple[tuple[str, str], ...]
+    #: The interfaces that the edge makes for its tunnels.
+    tunnels: tuple[str, ...]
+    #: The site's blocks: what the edge announces to the head office, and the
+    #: only sources that the head office takes from the site's tunnels.
+    blocks: tuple[str, ...]
+    #: The blocks of the other sites.
+    far_blocks: tuple[str, ...]
+    #: The address that the edge's own packets carry into a tunnel.
+    source: str
+    #: The ``bgp`` block and the ``config`` list of the edge's ``vrouter``
+    #: metadata (wangen, ``vyos.metadata``).
+    metadata: dict[str, Any]
 
 
 class Site(BaseModel):
@@ -142,6 +180,10 @@ class Site(BaseModel):
     #: VLAN alias -> hosts on it that are not routers (the sensor included).
     members: dict[str, tuple[str, ...]]
     routers: tuple[str, ...]
+    #: The router that has the site's access links and tunnels.
+    edge: str = ""
+    #: The edge's WAN side. None when the site was derived without the WAN's model.
+    wan: WanSide | None = None
     #: The hosts of the office, and the PLCs (see ``checks.check_layout``).
     office: tuple[str, ...] = ()
     plcs: tuple[str, ...] = ()
@@ -183,7 +225,7 @@ def load(code: str, root: Path = ROOT) -> Site:
             other.code: doc if other.code == code else plant_fleet.site_plant(other, plant_file, wan)
             for other in found
         }
-        return _derive(
+        derived: Site = _derive(
             spec,
             doc,
             topology,
@@ -191,8 +233,90 @@ def load(code: str, root: Path = ROOT) -> Site:
             bridge,
             roles(found, docs, topology),
         )
+        return derived.model_copy(update={"wan": wan_side(derived, root)})
     except (PlantError, OSError) as exc:
         raise SiteError(str(exc)) from exc
+
+
+def wan_side(derived: Site, root: Path = ROOT) -> WanSide:
+    """The WAN side of the site's edge: what wangen writes for the router of
+    that name, with the site's own networks behind it.
+
+    wangen writes the edge for the ``wan`` variant, where one LAN with one host
+    stands for the site. Two things differ at the site. The edge's own packets
+    into a tunnel carry its address on the way to that LAN's network
+    (``source_address``). What a tunnel delivers goes through the edge's
+    ruleset for ``TUNNEL_SIDE``, which ``sitegen`` writes from the fleet's
+    conduits. The pre-shared keys are those of the ``wan`` variant, so the two
+    ends of a tunnel agree whichever file each end comes from."""
+    _wangen()
+    from wangen import model as lab  # noqa: PLC0415
+    from wangen import phenix, vyos  # noqa: PLC0415
+
+    from netcheck import sitegen  # noqa: PLC0415
+
+    try:
+        lab.load(root / "wan" / "wan.yaml")
+    except (ValueError, OSError) as exc:
+        raise SiteError(f"wan/wan.yaml: {exc}") from exc
+    edge: str = derived.edge
+    router = lab.BY_NAME.get(edge)
+    if router is None or not vyos.is_site_edge(router):
+        raise SiteError(f"site {derived.code}: wan/wan.yaml has no tunnel that ends at {edge}")
+    lan = next((lan for lan in lab.LANS if lan.router == edge), None)
+    if lan is None:
+        raise SiteError(f"site {derived.code}: wan/wan.yaml has no LAN behind {edge}")
+    source: str = source_address(derived, lan.net)
+    try:
+        metadata: dict[str, Any] = vyos.metadata(
+            router,
+            psk=phenix.psk,
+            source=source,
+            tunnel_ruleset_name=sitegen.ruleset_name(TUNNEL_SIDE),
+        )
+    except ValueError as exc:
+        raise SiteError(f"site {derived.code}: {exc}") from exc
+    return WanSide(
+        uplinks=tuple((eth, own) for eth, _link, _isp, _gateway, own in vyos.uplinks(router)),
+        tunnels=tuple(
+            vyos.tunnel_if(lab.KIND, tunnel)
+            for tunnel in lab.TUNNELS
+            if edge in (tunnel.hub, tunnel.site)
+        ),
+        blocks=tuple(lab.SITE_BLOCKS.get(edge, ())),
+        far_blocks=tuple(
+            block for name, blocks in lab.SITE_BLOCKS.items() if name != edge for block in blocks
+        ),
+        source=source,
+        metadata=metadata,
+    )
+
+
+def source_address(derived: Site, lan: str) -> str:
+    """The edge's address on its way to the network ``lan``: its address there,
+    or its address on the network of the next hop of its route to there.
+
+    ``lan`` is the network that stands for the site in the ``wan`` variant
+    (wan.yaml, ``lans``): the network of the site's historian. The edge of a
+    site with a DMZ has no leg there, and an address that the edge does not
+    have cannot be the source of its packets."""
+    edge = next(node for node in derived.reference.nodes if node.name == derived.edge)
+    want = ipaddress.ip_network(lan)
+    legs: dict[str, ipaddress.IPv4Network] = {
+        nic.ip: ipaddress.ip_network(f"{nic.ip}/{nic.mask}", strict=False) for nic in edge.nics
+    }
+    for address, network in legs.items():
+        if want.subnet_of(network):
+            return address
+    for route in edge.routes:
+        if want.subnet_of(ipaddress.ip_network(route.destination)):
+            for address, network in legs.items():
+                if ipaddress.ip_address(route.next) in network:
+                    return address
+    raise SiteError(
+        f"site {derived.code}: {derived.edge} has no leg on {lan} (the LAN of wan/wan.yaml) "
+        "and no route to it"
+    )
 
 
 def roles(specs: list[Any], docs: dict[str, Any], topology: Any) -> dict[str, tuple[RoleHost, ...]]:
@@ -296,12 +420,12 @@ def _derive(
         return (*found[0], (edge, found[1]))
 
     def into_site(host: str) -> tuple[tuple[str, str], ...]:
-        """The firewalls behind the edge on the way to a host. The edge takes
-        the packet from a tunnel, which has no ruleset of the topology."""
+        """The firewalls on the way from a tunnel to a host: the edge, which
+        takes the packet from the tunnel, and those behind it."""
         hops = route(edge, host)
         if hops is None:
             raise SiteError(f"site {code}: no router joins {edge} and {host}")
-        return hops
+        return ((edge, TUNNEL_SIDE), *hops)
 
     def members_here(selector: str) -> list[str]:
         """The hosts of the site that a selector of the matrix stands for."""
@@ -472,6 +596,7 @@ def _derive(
         addresses=addresses,
         members={vlan: tuple(hosts) for vlan, hosts in members.items()},
         routers=tuple(sorted(routers)),
+        edge=edge,
         office=tuple(
             here[n.name]
             for n in plan.nodes_for("full")

@@ -12,6 +12,14 @@ A conduit between two sites (``netcheck.fleet``) has one end here. Its rules
 stand after those of the site's own conduits, at the firewalls of
 ``site.FleetPair.hops``, with the far host's address as it is at its own site.
 
+The edge has one more ruleset, for what its tunnels deliver
+(``site.TUNNEL_SIDE``). No interface of the topology is bound to it: the edge
+makes the tunnels' interfaces from the lines of ``config``, and one of those
+lines for each tunnel sends its packets to the ruleset. The same lines and the
+``bgp`` block give the edge its ISP links, routes, NAT, and tunnels. Both come
+from wangen (``site.wan_side``), and a scenario with them needs a phenix whose
+``vrouter`` app takes ``bgp`` and ``config``.
+
 This module computes the two apps and writes no file. ``sync.py`` writes
 ``phenix-configs/scenario-site-<code>.yml``: these two apps and the app blocks
 that plantgen writes for the site. The site's run fails when the ``vrouter``
@@ -24,7 +32,7 @@ from __future__ import annotations
 from typing import Any
 
 from netcheck import conduits, fleet
-from netcheck.site import Site
+from netcheck.site import TUNNEL_SIDE, Site
 
 #: SoH timing, as in the full scenario.
 SOH_STARTUP_DELAY: str = "10m"
@@ -92,7 +100,14 @@ def _rulesets(site: Site) -> tuple[dict[str, dict[str, Any]], frozenset[str]]:
     for router in site.routers:
         egress: dict[str, str] = {}
         sets: list[dict[str, Any]] = []
-        for number, vlan in enumerate(site.addresses[router]):
+        # Each side that the router takes packets from: its interfaces, and
+        # for the edge its tunnels, which have no interface of the topology.
+        sides: list[tuple[str, str]] = [
+            (f"eth{number}", vlan) for number, vlan in enumerate(site.addresses[router])
+        ]
+        if router == site.edge:
+            sides.append(("", TUNNEL_SIDE))
+        for interface, vlan in sides:
             rules: list[dict[str, Any]] = [
                 {
                     "id": STATEFUL_ID,
@@ -141,12 +156,16 @@ def _rulesets(site: Site) -> tuple[dict[str, dict[str, Any]], frozenset[str]]:
                             "destination": {"address": pair.dst_address, "port": svc.port},
                         }
                     )
-            egress[f"eth{number}"] = ruleset_name(vlan)
+            came: str = vlan
+            if interface:
+                egress[interface] = ruleset_name(vlan)
+            else:
+                came = "a tunnel"
             sets.append(
                 {
                     "name": ruleset_name(vlan),
                     "default": "drop",
-                    "description": f"Traffic entering {router} from {vlan}: stateful, default deny",
+                    "description": f"Traffic entering {router} from {came}: stateful, default deny",
                     "rules": rules,
                 }
             )
@@ -204,14 +223,15 @@ def soh(site: Site) -> dict[str, Any]:
 
 
 def vrouter(site: Site) -> dict[str, Any]:
-    """The ``vrouter`` app: the rulesets of every firewall of the site."""
-    return {
-        "name": "vrouter",
-        "hosts": [
-            {"hostname": router, "metadata": {"acl": acl}}
-            for router, acl in rulesets(site).items()
-        ],
-    }
+    """The ``vrouter`` app: the rulesets of every firewall of the site, and
+    the WAN side of its edge (``site.wan_side``)."""
+    hosts: list[dict[str, Any]] = []
+    for router, acl in rulesets(site).items():
+        metadata: dict[str, Any] = {"acl": acl}
+        if router == site.edge and site.wan is not None:
+            metadata.update(site.wan.metadata)
+        hosts.append({"hostname": router, "metadata": metadata})
+    return {"name": "vrouter", "hosts": hosts}
 
 
 def apps(site: Site) -> dict[str, dict[str, Any]]:

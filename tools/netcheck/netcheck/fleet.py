@@ -9,11 +9,13 @@ role, and a site's plant description says which host has it (``netcheck.site``):
 
 A site rules its own part of a row, on the firewalls between its host and the
 far side of its edge (``site.FleetPair``). The packet crosses the WAN in a
-tunnel of the edge. A tunnel is no interface of the topology, so phenix has no
-ruleset for it: what comes out of a tunnel is the WAN generator's to filter
-(``wangen``, stage 4). Until then, what a site's rules let out of the site
-arrives at the far site's inner firewall, which rules it again where the far
-site has one.
+tunnel of the edge. A tunnel is no interface of the topology, so phenix binds
+no ruleset to it. The edge has one ruleset for all of its tunnels
+(``site.TUNNEL_SIDE``): ``sitegen`` writes its rules from the rows here, and
+lines of the edge's ``config`` send each tunnel's packets to it (``wangen``).
+So a row is ruled where it leaves a site and again where it enters the other,
+and what no row names is dropped at the edge that it arrives at. At the head
+office, that also stops a packet from one site to another.
 
 No SoH test probes these rows: a site's scenario runs alone, and the far end
 is not there.
