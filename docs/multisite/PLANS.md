@@ -990,17 +990,38 @@ ran against Malcolm's own configurator:
   (`tools/netcheck/netcheck/fleet.py`). Each site rules its own part of a
   row. A sensor's two rows leave its site through each firewall on the way,
   and the edge is the last. At `fr`, the rows cross `fr-fw-ot` between the
-  DMZ and the SOC zone. The scenarios of the four sites have 21 such rules:
-  12 at `fr`, 5 at `ep`, and 2 each at `cs` and `fc`. No SoH test probes
+  DMZ and the SOC zone. The scenarios of the four sites have 30 such rules:
+  18 at `fr`, 6 at `ep`, and 3 each at `cs` and `fc`. No SoH test probes
   them, because the far end is not in a site's experiment.
+- The rules for what a tunnel delivers at an edge (2026-11-29). A tunnel is
+  no interface of the topology, so phenix binds no ruleset to it. Each edge
+  has one ruleset for all of its tunnels, `FROM-VPN`. It drops by default,
+  and its rules are the rows above whose destination is at the site. One
+  line of the edge's `config` list for each tunnel sends the tunnel's packets
+  to the ruleset. Thus a row is ruled by port where it leaves a site and
+  where it enters the other site. At the head office, the source filter comes
+  first, and the ruleset also stops a packet from one site to a different
+  site. No VyOS router committed these lines yet.
+- The WAN side of each site's edge (2026-11-29). The scenario of a site gives
+  its edge the `bgp` block and the `config` list that the WAN generator
+  writes for the router of the same name: the ISP links, the default routes,
+  NAT, and the tunnels. Two things differ from the `wan` variant. The edge's
+  own packets into a tunnel carry its address on the way to the network of
+  the site's historian, because the edge of `fr` and of `ep` has no leg on
+  that network. The second difference is the lines for `FROM-VPN`. netcheck
+  fails when the two models disagree: an access link with a different
+  address, a routed network outside the site's blocks, or an end of a row
+  outside the blocks of its site (check `wan-side`). A site's scenario now
+  needs the `vrouter` app of
+  [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27).
 
 These parts do not exist yet:
 
-- The rules for what comes out of a tunnel at an edge. A tunnel is no
-  interface of the topology, so phenix has no ruleset for it. The WAN
-  generator has to write that filter (stage 4). Today it filters a tunnel at
-  the head office by source address only. Until then, `fr-fw-ot` is the one
-  firewall that rules the sensors' traffic by port at the head office.
+- One experiment that holds the four sites and the internet (the `fleet`
+  variant). The edge of a site that runs alone has its WAN configuration and
+  no ISP to talk to. Its tunnels stay down, and the site works as before.
+- The rules for a site's traffic to the internet, the vendor, and the
+  utility. An edge drops that traffic today.
 - The detection content for a sensor's site. The Suricata rules and the Zeek
   script of `malcolm` name Front Range hosts by address. A sensor with a copy
   would raise an alert for each permitted Modbus write of its site. Thus a
@@ -1296,12 +1317,12 @@ The fleet is built as Plan B has it (stages 2 to 5), and the two additions
 are stages 6 and 7 ([section 8](#8-stages)). Nobody designed either addition
 in detail.
 
-One point needs an answer before stage 7. D6 decided I2: the six routers of
-the internet are VyOS VMs, and their configuration ran in CI. The table above
-has I3 in their place. This document reads the two decisions together as
-follows: the six VyOS routers stay, and the wider internet is one more VM
-that connects to the transit carrier. That VM holds the other networks, the
-exchange, and the validator. A correction is possible.
+D6 decided I2: the six routers of the internet are VyOS VMs, and their
+configuration ran in CI. The table above has I3 in their place. The two
+decisions stand together (decided on 2026-11-29): the six VyOS routers stay,
+and the wider internet is one more VM next to them. That VM connects to the
+transit carrier. It holds the other networks, the exchange, and the
+validator.
 
 ## 6. What has to change in the repository
 
@@ -1862,7 +1883,6 @@ State on 2026-11-25:
 - The image recipes have one source, which is this repository. A job in the
   images repository fails when a copy there differs (decided on 2026-11-25).
 - One site still lacks these parts before it can boot alone:
-  - The WAN side of its edge: a peer, a default route, and NAT (stage 4).
   - The first boot of its sensor. The files exist
     ([4.6](#46-what-the-head-office-does)), and a site alone leaves its sensor
     idle.
@@ -1872,6 +1892,15 @@ State on 2026-11-25:
 - The BACnet alert cannot fire at `fc` alone, because a site alone has no
   detector. In the fleet, `malcolm` at `fr` needs the writer lists of all
   four sites (stage 4). The text of the alert still names `bas-fuxa`.
+
+State on 2026-11-29:
+
+- The first part of stage 4 exists: the WAN side of each site's edge, with a
+  ruleset for what its tunnels deliver
+  ([4.6](#46-what-the-head-office-does)). The offline checks pass. No router
+  ran it.
+- The `fleet` variant does not exist: no workflow puts the four sites and the
+  internet in one experiment.
 
 Stage 1 ran on a GitHub runner, as the Phase 0 VM spikes did. Stage C needs
 the cluster and an hour. It is the first thing to run there, because every
@@ -1888,7 +1917,7 @@ another day. A row that says "not answered" still stands as recommended.
 
 | # | Decision | Options | Recommended | Decided |
 |---|---|---|---|---|
-| D1 | The plan | A, B, or C ([section 5](#5-three-plans)) | B | C (2026-11-29). Plan B is built first, and the two additions are stages 6 and 7. How the wider internet joins the six VyOS routers of D6 needs an answer before stage 7 ([Plan C](#plan-c-plan-b-and-more)) |
+| D1 | The plan | A, B, or C ([section 5](#5-three-plans)) | B | C (2026-11-29). Plan B is built first, and the two additions are stages 6 and 7. The wider internet is one more VM next to the six VyOS routers of D6 ([Plan C](#plan-c-plan-b-and-more)) |
 | D2 | Where the tunnels and BGP run at a site | E1 on `fw-edge` with R1 (a phenix change) or R2 (the script), or E2 on a `wan-edge` VM ([4.3](#43-who-runs-bgp-and-how-the-routers-get-their-configuration), [4.4](#44-where-the-tunnels-end)) | E1 with R1. The VyOS spike passed | E1 on `fw-edge` with R1 (2026-11-29). The phenix change is a draft pull request (D11) |
 | D3 | The tunnel between sites | Route-based IPsec or WireGuard ([4.5](#45-the-vpn)). Both passed on VyOS | Route-based IPsec, because it is what such a company runs and gives a defender more to see. WireGuard is simpler and recovers faster, and stays one configuration change away | Route-based IPsec |
 | D4 | The sites | Four copies of the plant (the mixes M1 to M5), or sites that differ: S1, S2, or S3 ([4.1](#41-what-each-site-is)) | S2: the size, and how the network is cut | Not copies (2026-11-23): sites of varying size, with networks that differ a little, as a real business has. Planned as S2 |
