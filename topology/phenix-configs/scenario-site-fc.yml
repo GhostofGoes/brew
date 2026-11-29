@@ -8,15 +8,24 @@
 #   (its `site` key).
 # - vrouter: the rulesets that netcheck computes from the conduit matrix
 #   (tools/netcheck, netcheck.sitegen) and plant/sites.yaml. They carry the
-#   conduits whose two ends are hosts of this site, and nothing else:
-#   2 rules on fc-fw-edge (2).
+#   conduits whose two ends are hosts of this site and the conduits between
+#   two sites, and nothing else: 3 rules on fc-fw-edge (3).
+#   The edge also has its WAN side: the `bgp` block and the lines of `config`
+#   that the WAN generator writes from wan/wan.yaml (tools/wangen), with the
+#   ISP links, the default routes, NAT, and the tunnels to the head office.
+#   Its ruleset FROM-VPN is for what the tunnels deliver. No interface of the
+#   topology is bound to it: lines of `config` send each tunnel's packets there.
+#   The `vrouter` app must be one that takes `bgp` and `config`
+#   (https://github.com/GhostofGoes/sceptre-phenix/pull/27).
 # - soh: the network tests that netcheck computes from the same conduits, and
 #   plantgen's soh block merged into them.
 #
 # This scenario does not have these parts yet:
-# - The conduits to the internet, the vendor, the utility, and other sites,
-#   with the edge's NAT and VPN.
+# - The conduits to the internet, the vendor, and the utility.
 # - The mirror app for the site's sensor, and the apps of the head office.
+#
+# The tunnels' pre-shared keys are placeholders that the generator derives
+# from the tunnels' names. They are not secrets.
 apiVersion: phenix.sandia.gov/v2
 kind: Scenario
 metadata:
@@ -1107,6 +1116,299 @@ spec:
               destination:
                 address: 10.40.10.10
                 port: 9200
+          - name: FROM-VPN
+            default: drop
+            description: 'Traffic entering fc-fw-edge from a tunnel: stateful, default deny'
+            rules:
+            - id: 5
+              action: accept
+              description: Established and related connections
+              protocol: all
+              stateful: true
+            - id: 10
+              action: accept
+              description: 'fleet-sensor-pcap: fr-malcolm to fc-sensor tcp/8005'
+              protocol: tcp
+              source:
+                address: 10.40.10.10
+              destination:
+                address: 10.21.10.60
+                port: 8005
+        bgp:
+          localAS: 65020
+          routerID: 10.255.2.1
+          logNeighborChanges: true
+          networks:
+          - 10.11.0.0/16
+          - 10.21.0.0/16
+          neighbors:
+          - address: 10.255.0.0
+            remoteAS: 64505
+            description: overlay fc-a
+            timers:
+              keepalive: 3
+              holdtime: 9
+              connectRetry: 5
+            bfdProfile: WAN
+            import:
+              routeMap: OVERLAY-PRIMARY
+            export:
+              routeMap: OVERLAY-OUT
+          - address: 10.255.0.2
+            remoteAS: 64505
+            description: overlay fc-b
+            timers:
+              keepalive: 3
+              holdtime: 9
+              connectRetry: 5
+            bfdProfile: WAN
+            import:
+              routeMap: OVERLAY-BACKUP
+            export:
+              routeMap: OVERLAY-OUT
+          bfdProfiles:
+          - name: WAN
+            transmitInterval: 1000
+            receiveInterval: 1000
+            multiplier: 3
+          prefixLists:
+          - name: SITE-FR
+            rules:
+            - rule: 10
+              action: permit
+              prefix: 10.10.0.0/16
+              le: 24
+            - rule: 20
+              action: permit
+              prefix: 10.20.0.0/16
+              le: 24
+            - rule: 30
+              action: permit
+              prefix: 10.30.0.0/16
+              le: 24
+            - rule: 40
+              action: permit
+              prefix: 10.40.0.0/16
+              le: 24
+          - name: SITE-NETS
+            rules:
+            - rule: 10
+              action: permit
+              prefix: 10.10.0.0/16
+              le: 24
+            - rule: 20
+              action: permit
+              prefix: 10.20.0.0/16
+              le: 24
+            - rule: 30
+              action: permit
+              prefix: 10.30.0.0/16
+              le: 24
+            - rule: 40
+              action: permit
+              prefix: 10.40.0.0/16
+              le: 24
+            - rule: 50
+              action: permit
+              prefix: 10.11.0.0/16
+              le: 24
+            - rule: 60
+              action: permit
+              prefix: 10.21.0.0/16
+              le: 24
+            - rule: 70
+              action: permit
+              prefix: 10.12.0.0/16
+              le: 24
+            - rule: 80
+              action: permit
+              prefix: 10.22.0.0/16
+              le: 24
+            - rule: 90
+              action: permit
+              prefix: 10.32.0.0/16
+              le: 24
+            - rule: 100
+              action: permit
+              prefix: 10.42.0.0/16
+              le: 24
+            - rule: 110
+              action: permit
+              prefix: 192.168.10.0/24
+            - rule: 120
+              action: permit
+              prefix: 192.168.20.0/24
+            - rule: 130
+              action: permit
+              prefix: 192.168.30.0/24
+          - name: SITE-FC
+            rules:
+            - rule: 10
+              action: permit
+              prefix: 10.11.0.0/16
+              le: 24
+            - rule: 20
+              action: permit
+              prefix: 10.21.0.0/16
+              le: 24
+          - name: SITE-EP
+            rules:
+            - rule: 10
+              action: permit
+              prefix: 10.12.0.0/16
+              le: 24
+            - rule: 20
+              action: permit
+              prefix: 10.22.0.0/16
+              le: 24
+            - rule: 30
+              action: permit
+              prefix: 10.32.0.0/16
+              le: 24
+            - rule: 40
+              action: permit
+              prefix: 10.42.0.0/16
+              le: 24
+          - name: SITE-CS
+            rules:
+            - rule: 10
+              action: permit
+              prefix: 192.168.10.0/24
+            - rule: 20
+              action: permit
+              prefix: 192.168.20.0/24
+            - rule: 30
+              action: permit
+              prefix: 192.168.30.0/24
+          routeMaps:
+          - name: OVERLAY-PRIMARY
+            rules:
+            - rule: 10
+              action: permit
+              match:
+                prefixList: SITE-NETS
+              set:
+                localPreference: 200
+          - name: OVERLAY-BACKUP
+            rules:
+            - rule: 10
+              action: permit
+              match:
+                prefixList: SITE-NETS
+              set:
+                localPreference: 100
+          - name: OVERLAY-OUT
+            rules:
+            - rule: 10
+              action: permit
+              match:
+                prefixList: SITE-FC
+          - name: SET-SOURCE
+            rules:
+            - rule: 15
+              action: permit
+              match:
+                prefixList: SITE-NETS
+              set:
+                src: 10.21.10.1
+            - rule: 20
+              action: permit
+        config:
+        - set protocols failover route 0.0.0.0/0 next-hop 203.0.113.9 interface eth0
+        - set protocols failover route 0.0.0.0/0 next-hop 203.0.113.9 metric 10
+        - set protocols failover route 0.0.0.0/0 next-hop 203.0.113.9 check target 203.0.113.9 interface eth0
+        - set protocols failover route 0.0.0.0/0 next-hop 203.0.113.9 check timeout 2
+        - set protocols failover route 0.0.0.0/0 next-hop 198.18.102.1 interface eth1
+        - set protocols failover route 0.0.0.0/0 next-hop 198.18.102.1 metric 20
+        - set protocols failover route 0.0.0.0/0 next-hop 198.18.102.1 check target 198.18.102.1 interface eth1
+        - set protocols failover route 0.0.0.0/0 next-hop 198.18.102.1 check timeout 2
+        - set system ip protocol bgp route-map SET-SOURCE
+        - set protocols static route 10.11.0.0/16 blackhole distance 250
+        - set protocols static route 10.21.0.0/16 blackhole distance 250
+        - set protocols static route 10.0.0.0/8 blackhole distance 254
+        - set protocols static route 172.16.0.0/12 blackhole distance 254
+        - set protocols static route 192.168.0.0/16 blackhole distance 254
+        - set vpn ipsec options disable-route-autoinstall
+        - set vpn ipsec ike-group WAN key-exchange ikev2
+        - set vpn ipsec ike-group WAN lifetime 28800
+        - set vpn ipsec ike-group WAN close-action start
+        - set vpn ipsec ike-group WAN dead-peer-detection action restart
+        - set vpn ipsec ike-group WAN dead-peer-detection interval 10
+        - set vpn ipsec ike-group WAN dead-peer-detection timeout 30
+        - set vpn ipsec ike-group WAN disable-mobike
+        - set vpn ipsec ike-group WAN proposal 10 dh-group 14
+        - set vpn ipsec ike-group WAN proposal 10 encryption aes256
+        - set vpn ipsec ike-group WAN proposal 10 hash sha256
+        - set vpn ipsec esp-group WAN lifetime 3600
+        - set vpn ipsec esp-group WAN pfs dh-group14
+        - set vpn ipsec esp-group WAN proposal 10 encryption aes256
+        - set vpn ipsec esp-group WAN proposal 10 hash sha256
+        - set vpn ipsec options retransmission attempts 3
+        - set vpn ipsec options retransmission timeout 2
+        - set vpn ipsec options retransmission base 1.8
+        - set interfaces vti vti101 description 'fc-a over ShadeCast Cable'
+        - set interfaces vti vti101 address 10.255.0.1/31
+        - set interfaces vti vti101 mtu 1400
+        - set interfaces vti vti101 ip adjust-mss clamp-mss-to-pmtu
+        - set vpn ipsec authentication psk fc-a id '203.0.113.10'
+        - set vpn ipsec authentication psk fc-a id '198.18.105.1'
+        - set vpn ipsec authentication psk fc-a secret 'ea9e1469fa392ba03ffa4230baf7f841113f83f7'
+        - set vpn ipsec site-to-site peer fc-a authentication mode pre-shared-secret
+        - set vpn ipsec site-to-site peer fc-a authentication local-id '203.0.113.10'
+        - set vpn ipsec site-to-site peer fc-a authentication remote-id '198.18.105.1'
+        - set vpn ipsec site-to-site peer fc-a connection-type initiate
+        - set vpn ipsec site-to-site peer fc-a ike-group WAN
+        - set vpn ipsec site-to-site peer fc-a default-esp-group WAN
+        - set vpn ipsec site-to-site peer fc-a local-address 203.0.113.10
+        - set vpn ipsec site-to-site peer fc-a remote-address 198.18.105.1
+        - set vpn ipsec site-to-site peer fc-a vti bind vti101
+        - set vpn ipsec site-to-site peer fc-a vti esp-group WAN
+        - set policy local-route rule 101 source address 203.0.113.10
+        - set policy local-route rule 101 set table 101
+        - set protocols static table 101 route 0.0.0.0/0 next-hop 203.0.113.9
+        - set protocols static table 101 route 0.0.0.0/0 blackhole distance 250
+        - set policy local-route rule 151 source address 203.0.113.10
+        - set policy local-route rule 151 set table 151
+        - set protocols static table 151 route 0.0.0.0/0 blackhole
+        - set interfaces vti vti102 description 'fc-b over Marmot Wireless'
+        - set interfaces vti vti102 address 10.255.0.3/31
+        - set interfaces vti vti102 mtu 1400
+        - set interfaces vti vti102 ip adjust-mss clamp-mss-to-pmtu
+        - set vpn ipsec authentication psk fc-b id '198.18.102.2'
+        - set vpn ipsec authentication psk fc-b id '198.18.105.1'
+        - set vpn ipsec authentication psk fc-b secret 'ae615176d9402ea7758c64137cae4c72d23df975'
+        - set vpn ipsec site-to-site peer fc-b authentication mode pre-shared-secret
+        - set vpn ipsec site-to-site peer fc-b authentication local-id '198.18.102.2'
+        - set vpn ipsec site-to-site peer fc-b authentication remote-id '198.18.105.1'
+        - set vpn ipsec site-to-site peer fc-b connection-type initiate
+        - set vpn ipsec site-to-site peer fc-b ike-group WAN
+        - set vpn ipsec site-to-site peer fc-b default-esp-group WAN
+        - set vpn ipsec site-to-site peer fc-b local-address 198.18.102.2
+        - set vpn ipsec site-to-site peer fc-b remote-address 198.18.105.1
+        - set vpn ipsec site-to-site peer fc-b vti bind vti102
+        - set vpn ipsec site-to-site peer fc-b vti esp-group WAN
+        - set policy local-route rule 102 source address 198.18.102.2
+        - set policy local-route rule 102 set table 102
+        - set protocols static table 102 route 0.0.0.0/0 next-hop 198.18.102.1
+        - set protocols static table 102 route 0.0.0.0/0 blackhole distance 250
+        - set policy local-route rule 152 source address 198.18.102.2
+        - set policy local-route rule 152 set table 152
+        - set protocols static table 152 route 0.0.0.0/0 blackhole
+        - set firewall group network-group PRIVATE network 10.0.0.0/8
+        - set firewall group network-group PRIVATE network 172.16.0.0/12
+        - set firewall group network-group PRIVATE network 192.168.0.0/16
+        - set nat source rule 100 outbound-interface name eth0
+        - set nat source rule 100 source group network-group PRIVATE
+        - set nat source rule 100 translation address masquerade
+        - set nat source rule 110 outbound-interface name eth1
+        - set nat source rule 110 source group network-group PRIVATE
+        - set nat source rule 110 translation address masquerade
+        - set firewall ipv4 forward filter rule 200 action jump
+        - set firewall ipv4 forward filter rule 200 inbound-interface name vti101
+        - set firewall ipv4 forward filter rule 200 jump-target FROM-VPN
+        - set firewall ipv4 forward filter rule 201 action jump
+        - set firewall ipv4 forward filter rule 201 inbound-interface name vti102
+        - set firewall ipv4 forward filter rule 201 jump-target FROM-VPN
   # netcheck's network tests, with plantgen's plant/generated/fleet/fc/phenix/soh.yaml merged into them. Do not edit.
   - name: soh
     metadata:
