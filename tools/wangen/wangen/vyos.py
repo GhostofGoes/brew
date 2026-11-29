@@ -28,6 +28,12 @@ On top of the spike's lists (PLANS.md section 4.5, "What V2 still needs"):
 
 The spike's VyOS job commits these lists too, with the four routers of its
 reduced lab.
+
+A site of the fleet takes the lists of its edge from here too (tools/netcheck,
+`netcheck.site`). Two things differ there, and both are parameters of
+`commands`: the address that the edge's own packets carry into a tunnel
+(`source`), and a ruleset of the site's scenario that every tunnel's packets go
+through (`tunnel_ruleset_name`).
 """
 
 from __future__ import annotations
@@ -423,6 +429,36 @@ def internet_nat(router: lab.Router) -> list[str]:
     return lines
 
 
+#: The first rule of the forward chain that hands a tunnel's packets to a
+#: ruleset. The source filter has the rules from 100, and phenix gives the
+#: interfaces of the topology the rules from 1000.
+TUNNEL_RULESET_RULE: int = 200
+
+
+def tunnel_ruleset(router: lab.Router, kind: str, name: str) -> list[str]:
+    """What a tunnel of the edge delivers goes through the ruleset `name` before it is forwarded.
+
+    phenix binds a ruleset to an interface of the topology, and a tunnel's
+    interface is none: the edge makes it from these lists. Without a rule for
+    it, the forward chain accepts everything that comes out of a tunnel. One
+    rule for each tunnel sends its packets to the ruleset, as phenix's own
+    rules do for an Ethernet interface. The ruleset is not in these lists: the
+    `acl` block of the same router defines it, and phenix renders it whether
+    or not an interface is bound to it. At the head office the source filter's
+    rules come first, so the ruleset sees only a site's own sources.
+    """
+    lines: list[str] = []
+    tunnels = [tunnel for tunnel in lab.TUNNELS if router.name in (tunnel.hub, tunnel.site)]
+    for rule, tunnel in enumerate(tunnels, start=TUNNEL_RULESET_RULE):
+        base = f"set firewall ipv4 forward filter rule {rule}"
+        lines += [
+            f"{base} action jump",
+            f"{base} inbound-interface name {tunnel_if(kind, tunnel)}",
+            f"{base} jump-target {name}",
+        ]
+    return lines
+
+
 #: Seconds that VyOS waits after each check of a failover next hop.
 FAILOVER_CHECK_S: int = 2
 
@@ -458,8 +494,17 @@ def sketch(
     kind: str = "",
     psk: PreSharedKey = placeholder_psk,
     spike_only: bool = False,
+    source: str = "",
+    tunnel_ruleset_name: str = "",
 ) -> list[str]:
-    """A site edge: the head office, or a site with ISP-assigned addresses."""
+    """A site edge: the head office, or a site with ISP-assigned addresses.
+
+    `source` is the address that the edge's own packets carry into a tunnel. It
+    is the edge's address on the LAN of wan.yaml when it is empty. A site of the
+    fleet has its own networks behind the edge, and gives the edge's address on
+    one of them. `tunnel_ruleset_name` names a ruleset for what the tunnels
+    deliver (`tunnel_ruleset`).
+    """
     kind = kind or lab.KIND
     hub = router.multipath
     # The sites this router has a tunnel with.
@@ -535,9 +580,10 @@ def sketch(
     # leaves from its LAN address, not from the tunnel's /31, so the far side
     # sees an address in the site's own blocks. Rule 20 leaves every other
     # route as it is.
-    lan = next(lan for lan in lab.LANS if lan.router == router.name)
+    if not source:
+        source = next(lan for lan in lab.LANS if lan.router == router.name).gateway()
     lines += [
-        *route_map("SET-SOURCE", "SITE-NETS", source=lan.gateway(), rule=15),
+        *route_map("SET-SOURCE", "SITE-NETS", source=source, rule=15),
         "set policy route-map SET-SOURCE rule 20 action permit",
         "set system ip protocol bgp route-map SET-SOURCE",
     ]
@@ -605,6 +651,8 @@ def sketch(
         lines += internet_nat(router)
         if hub:
             lines += tunnel_source_filter(router, kind)
+    if tunnel_ruleset_name:
+        lines += tunnel_ruleset(router, kind, tunnel_ruleset_name)
     return lines
 
 
@@ -618,14 +666,20 @@ def commands(
     kind: str = "",
     psk: PreSharedKey = placeholder_psk,
     spike_only: bool = False,
+    source: str = "",
+    tunnel_ruleset_name: str = "",
 ) -> list[str]:
     """The `config` list of one router, checked against the patch's rule for a line.
 
     `spike_only` leaves out what this module adds to the wan-bgp spike's lists.
+    `source` and `tunnel_ruleset_name` are for a site edge with the site's own
+    networks behind it (`sketch`), and an ISP's router takes neither.
     """
     # No kind: the one that wan.yaml names.
     if is_site_edge(router):
-        lines = sketch(router, keys, kind or lab.KIND, psk, spike_only)
+        lines = sketch(router, keys, kind or lab.KIND, psk, spike_only, source, tunnel_ruleset_name)
+    elif source or tunnel_ruleset_name:
+        raise ValueError(f"{router.name} is no site edge: it has no tunnel and no site behind it")
     else:
         lines = isp_sketch(router, spike_only)
     for line in lines:
@@ -639,6 +693,8 @@ def metadata(
     keys: Keys = placeholder_keys,
     kind: str = "",
     psk: PreSharedKey = placeholder_psk,
+    source: str = "",
+    tunnel_ruleset_name: str = "",
 ) -> dict[str, Any]:
     """The `vrouter` metadata of one router: its `bgp` block, and the `config` list of the rest.
 
@@ -649,7 +705,7 @@ def metadata(
     the firewall, NAT, and the line that applies `SET-SOURCE` to the routes
     that BGP installs. A router with no line left has no `config` key.
     """
-    block, rest = bgp.split(commands(router, keys, kind, psk))
+    block, rest = bgp.split(commands(router, keys, kind, psk, source=source, tunnel_ruleset_name=tunnel_ruleset_name))
     return {"bgp": block, **({"config": rest} if rest else {})}
 
 
