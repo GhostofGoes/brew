@@ -13,6 +13,11 @@
 # - A push to main builds the configs that it changed, or every image when it
 #   changed this file. It publishes them with the tags <commit>, main, and
 #   latest.
+# - A scheduled run builds every image from main one time each month. A
+#   rebuild gets the miniccc of the current minimega pin, the current VyOS
+#   rolling release, and the newest version of each package that a config does
+#   not pin. GitHub stops the schedule of a repository that has no activity
+#   for 60 days.
 # - A manual run on another branch publishes with the tags <commit> and
 #   <branch>.
 # - A pull request builds the configs that it changed (and cm-svc when it
@@ -32,6 +37,9 @@ on:
       - 'phenix-images/cm-*.yml'
       - '.github/workflows/images.yml'
       - 'tools/ci/select_images.py'
+  schedule:
+    # The 15th of each month, 10:23 UTC.
+    - cron: '23 10 15 * *'
   workflow_dispatch:
     inputs:
       images:
