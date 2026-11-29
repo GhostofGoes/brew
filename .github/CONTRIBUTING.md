@@ -162,9 +162,9 @@ and the Dev Containers CLI, see [AGENTS.md](../AGENTS.md).
 
 ### Generated files
 
-`plant/plant.yaml` is the source of the plant model. Tools write many files
-from it: `plant/generated/`, the app blocks in the scenarios, the FUXA projects,
-the copies under `phenix-injects/`, and the PLC program archives. Do not edit a
+`topology/plant/plant.yaml` is the source of the plant model. Tools write many files
+from it: `topology/plant/generated/`, the app blocks in the scenarios, the FUXA projects,
+the copies under `topology/phenix-injects/`, and the PLC program archives. Do not edit a
 generated file by hand. Change the source, and run the tools again. The
 [README](../README.md#regenerate-and-test) has the commands, in order.
 
@@ -179,7 +179,7 @@ The range needs code that lives in other repositories:
 |---|---|
 | [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix) | phenix itself, with the changes that the range needs |
 | [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps) | The phenix apps that the range runs on. `prek.toml` pins a commit of it for the hooks that test the `cherrymountain` app and the `plantevent` SCORCH component |
-| [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes that build the disk images. Its `configs/cherrymountain/` holds copies of `phenix-images/` |
+| [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes that build the disk images. Its `configs/cherrymountain/` holds copies of `topology/phenix-images/` |
 
 A change here can make a pin or a copy there stale, and the reverse. Say so in
 the pull request, and link the pull request of the other repository.

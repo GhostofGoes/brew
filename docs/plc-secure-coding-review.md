@@ -50,7 +50,7 @@ Reviewed: the five OpenPLC v4 programs of `cherrymountain-brewery/` (plc-brewhou
   - `[C]` means read in code or config, with the line cited.
   - `[I]` means inferred from documentation or other files, not run.
 - **Nothing ran in an OpenPLC runtime.** The repo says the same (`plc/common/README.md:30-31`). Runtime statements are `[C]` or `[I]`.
-- **Lite equals full.** `plant/generated/lite/openplc/<plc>/located_vars.st` differs from full only in its header comment for all five PLCs, and `alarms.json` has the same 97 records. Findings for "full" hold for "lite". The ci variant (plc-cellar only) is rated separately.
+- **Lite equals full.** `topology/plant/generated/lite/openplc/<plc>/located_vars.st` differs from full only in its header comment for all five PLCs, and `alarms.json` has the same 97 records. Findings for "full" hold for "lite". The ci variant (plc-cellar only) is rated separately.
 - **File abbreviations:**
   - BH: `plc/plc-brewhouse/plc-brewhouse.st`
   - CEL: `plc/plc-cellar/plc-cellar-plant.st`
@@ -58,7 +58,7 @@ Reviewed: the five OpenPLC v4 programs of `cherrymountain-brewery/` (plc-brewhou
   - PKG: `plc/plc-packaging/plc-packaging.st`
   - UTL: `plc/plc-utilities/plc-utilities.st`
   - PWR: `plc/plc-power/plc-power.st`
-  - LV: `plant/generated/full/openplc/<plc>/located_vars.st`
+  - LV: `topology/plant/generated/full/openplc/<plc>/located_vars.st`
   - DESIGN: `DESIGN.md`
 - Test log names (BH-1, CEL-4, UTL-1 and so on) refer to sections in `logs/*.log`.
 
@@ -119,7 +119,7 @@ Severity is judged for a cyber range. "Recorded" means DESIGN.md already says it
     - Writing 0 to `%QX1.1` on plc-utilities bypasses the CO2 latch (valve command goes 0 to 1 at once).
     - Writing 0 to an `XAnn_PV` coil erases a latched Critical alarm while the vessel is still locked.
   - The brewhouse node is read-only over OPC UA (`apps/cherrymountain_apps/cherrymountain/render.py:197-210`). BH-10 shows the erasure only on the raw image.
-  - Network detection does not cover these writes. `phenix-injects/malcolm/zeek/cherrymountain.zeek:135-144` watches writes to the CO2 reset coil and the permits, not the latch coils.
+  - Network detection does not cover these writes. `topology/phenix-injects/malcolm/zeek/cherrymountain.zeek:135-144` watches writes to the CO2 reset coil and the permits, not the latch coils.
 - **Not recorded.**
   - DESIGN.md:4404 accepts that "a stopped PLC, or a write straight to the RIO, bypasses" the lockout. That is a different case from "a restart forgets the permit" and "a latch lives in a writable coil".
   - DESIGN.md:598-600 records the restart effect for the fermentation profile only.
@@ -173,7 +173,7 @@ Severity is judged for a cyber range. "Recorded" means DESIGN.md already says it
 
 - **What is wrong.**
   - Phases 2, 3, 6, 7 and 9 complete only when a process value reaches a threshold (BH:281, 286, 303, 306, 321). The PLC has no step timer or alarm for them.
-  - The only timeout is `ph.timeout_s` in `fuxa/batch_engine.js:393-401`, which sends a Hold.
+  - The only timeout is `ph.timeout_s` in `topology/fuxa/batch_engine.js:393-401`, which sends a Hold.
   - The same script owns the start refusal (`batch_engine.js:254-261`) and the knockout destination reservation (`batch_engine.js:347-377`).
   - The PDF names exactly this as code to keep out of the HMI: "interlocks, timers, holds or permissives" (practice 3).
 - **Results `[V]`** (`logs/brewhouse.log`):
@@ -259,8 +259,8 @@ Severity is judged for a cyber range. "Recorded" means DESIGN.md already says it
 ### F8. Critical and high alarms can be missed, and nothing traps a falsified alarm bit (Medium) `[C]` `[V]`
 
 - **What is wrong:**
-  - All 79 PLC alarms have `off_delay_s = 0`, and 22 have `delay_s = 0` (`plant/generated/full/alarms.json`).
-  - FUXA polls every PLC once a second (`"polling": 1000` per PLC device in `fuxa/full/scada-fuxa-project.json`) and binds each alarm to the bit with `timedelay` 0.
+  - All 79 PLC alarms have `off_delay_s = 0`, and 22 have `delay_s = 0` (`topology/plant/generated/full/alarms.json`).
+  - FUXA polls every PLC once a second (`"polling": 1000` per PLC device in `topology/fuxa/full/scada-fuxa-project.json`) and binds each alarm to the bit with `timedelay` 0.
   - Twelve High or Critical alarms have zero on-delay and no latch in the program:
     - the six PSV-lifted alarms;
     - `UTL.CHL.YA01`, `UTL.STM.LSL01`, `PWR.MAIN.YA01`, `PWR.GEN.ZS01`;
@@ -301,7 +301,7 @@ Severity is judged for a cyber range. "Recorded" means DESIGN.md already says it
   - Brewhouse outputs default off each scan (BH:251-270).
   - The cellar CO2 inhibit starts TRUE and releases 60 s after the relay is healthy (CEL:340-341, verified: 1 at 30 s, 0 at 61 s).
   - The profile re-derives each fermenter's stage (CEL:147-157).
-  - A lost cellar peer reads 0, so CIP fails safe (`modbus_master.json` `set-to-zero`, `tools/plantgen/plantgen/render.py:820`, verified UTL-7).
+  - A lost cellar peer reads 0, so CIP fails safe (`modbus_master.json` `set-to-zero`, `topology/tools/plantgen/plantgen/render.py:820`, verified UTL-7).
 - **plc-power's clock trust** (PWR:152-180) is a real plausibility check: range, step limit, stale and jump detection, re-baselining. It is the best example in the repo of practices 11 and 12.
 - **CIP start logic** drops a refused start (UTL:165-176). Both CASE statements have defaults (UTL:146, 158).
 - **Guarded divisions and counters.** Division sites are guarded (BH:238, PKG:136, 141). Counters are guarded against underflow (PKG:84-85, PWR:141-145).
@@ -349,7 +349,7 @@ Severity is judged for a cyber range. "Recorded" means DESIGN.md already says it
 
 **Asks:** totalizing, interlocks, timers, holds, permissives and alarm thresholds in the PLC.
 
-- **All: Met for alarms.** Thresholds, delays and suppression are generated into the PLC. Each FUXA alarm binds to the PLC bit (`fuxa/full/scada-fuxa-project.json`: `variableId` = the ALM tag, min = max = 1).
+- **All: Met for alarms.** Thresholds, delays and suppression are generated into the PLC. Each FUXA alarm binds to the PLC bit (`topology/fuxa/full/scada-fuxa-project.json`: `variableId` = the ALM tag, min = max = 1).
 - **CEL, CI, PKG, UTL, PWR: Met.** Interlocks and sequences are in the PLC:
   - CO2 inhibit (CEL:337-341), dry-hop (CEL:443-466), profile (CEL:147-179, 270-301);
   - entry lockout, OEE (PKG:135-147), CIP (UTL:136-200);
@@ -426,7 +426,7 @@ Severity is judged for a cyber range. "Recorded" means DESIGN.md already says it
 
 **Asks:** the PLC cross-checks every HMI-written value against its acceptable range, and either substitutes a default or last good value, or alerts.
 
-All 49 tags with `scada_access = read-write` (`plant/generated/full/registers.csv`):
+All 49 tags with `scada_access = read-write` (`topology/plant/generated/full/registers.csv`):
 
 | Tag(s) | HMI range | PLC check | Result |
 |---|---|---|---|
@@ -536,7 +536,7 @@ Beyond the 49: the Modbus and S7 servers let a host write every coil and holding
 - **Port-level firewall: Met.** Each PLC is reachable only on its own protocol port from SCADA and the EWS, plus TCP 8443 from the EWS (DESIGN.md:2077-2108, `conduits.py:276-352`).
 - **OPC UA profile: Deliberate.** One profile: policy None, mode None, anonymous, role operator (`render.py:231-243`, DESIGN.md:4422).
 - **Open on every PLC `[C]` `[I]`:**
-  - `sshd` is installed with `PermitRootLogin yes`, `PermitEmptyPasswords yes` and a deleted root password (`phenix-images/cm-openplc.yml:105-112`).
+  - `sshd` is installed with `PermitRootLogin yes`, `PermitEmptyPasswords yes` and a deleted root password (`topology/phenix-images/cm-openplc.yml:105-112`).
     - Recorded as an accepted lab-only risk (DESIGN.md:3528-3539).
     - DESIGN says `fw-ot` passes TCP 22 only from dmz-jump to the EWS.
   - Intra-zone CTRL traffic is not filtered (DESIGN.md:2108). I found no host firewall rule for a PLC's CTRL interface. The nftables policy in `render.py:1852-1930` is for the MGMT interface.

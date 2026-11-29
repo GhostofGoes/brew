@@ -53,7 +53,7 @@ You need one machine with:
   sized for a host with 32 or more cores and 512 GB: most VMs idle, so its
   68 vCPUs are overcommitted, but its 160 GB of VM memory is not, and the rest
   is the host's. On a smaller host, lower the two large nodes in
-  `phenix-configs/topology-soc.yml` (and in `tools/netcheck/netcheck/plan.py`,
+  `topology/phenix-configs/topology-soc.yml` (and in `tools/netcheck/netcheck/plan.py`,
   which is checked against it): malcolm's `memory` from 49152 to 32768, or to
   24576, the least Malcolm supports, where the sensor runs a smaller OpenSearch
   heap; and soc-purple's from 24576 to 16384, or delete soc-purple. `lite`
@@ -85,12 +85,18 @@ started from the command line.
 git clone -b ci-e2e-minimega https://github.com/GhostofGoes/sceptre-phenix.git
 
 sudo mkdir -p /phenix && sudo chown "$USER" /phenix
-git clone https://github.com/GhostofGoes/brew.git /phenix/topologies/cherrymountain-brewery
-git -C /phenix/topologies/cherrymountain-brewery lfs pull
+git clone https://github.com/GhostofGoes/brew.git /phenix/brew
+git -C /phenix/brew lfs pull
+mkdir -p /phenix/topologies
+ln -s ../brew/topology /phenix/topologies/cherrymountain-brewery
 ```
 
-Keep the clone at `/phenix/topologies/cherrymountain-brewery`. The
-`cherrymountain` app reads that path from inside the phenix container.
+The range is the `topology/` directory of the clone. The link puts it at
+`/phenix/topologies/cherrymountain-brewery`, the path that the `cherrymountain`
+app reads from inside the phenix container. Keep the clone under `/phenix`:
+the container sees `/phenix` at the same path and nothing else of the host, so
+a link to a clone in another place does not work there. A copy of `topology/`
+at that path works too, but then `git pull` does not update the range.
 
 Check that Git LFS fetched the PLC programs. A file of about 130 bytes is only
 a pointer:
@@ -117,7 +123,7 @@ docker build -f docker/Dockerfile \
 
 ```shell
 docker build --build-arg PHENIX_IMAGE=phenix:cherrymountain \
-  -t cherrymountain-phenix /phenix/topologies/cherrymountain-brewery/apps
+  -t cherrymountain-phenix /phenix/brew/apps
 ```
 
 **Tell Compose to use that image**, then start phenix and minimega. The
@@ -141,7 +147,7 @@ network you trust.
 
 ## 5. Get the VM images
 
-Each kind of VM has an image config in `phenix-images/`. The
+Each kind of VM has an image config in `topology/phenix-images/`. The
 [Images workflow](.github/workflows/images.yml) builds every config and the
 VyOS router image, and it publishes each image to the GitHub Container
 Registry. Pull the images. Build an image yourself only when you changed its
@@ -194,9 +200,9 @@ Things to know about the published images:
   This does not work on `vyos.qc2`: build that image yourself instead.
 - **What is in a published image.** The package page of an image names the
   commit of this repository that it was built from, and
-  [phenix-images/README.md](phenix-images/README.md) says what is in each
+  [topology/phenix-images/README.md](topology/phenix-images/README.md) says what is in each
   image. `cm-sim` has the simulation of the commit that `CM_REF` names in
-  `phenix-images/cm-sim.yml`.
+  `topology/phenix-images/cm-sim.yml`.
 
 ### Build an image yourself
 
@@ -256,7 +262,7 @@ Things to know about image builds:
 - To rebuild an image, run `docker exec phenix phenix image delete <name>`
   first. `phenix config create` fails when the config already exists.
 - `cm-sim` installs the simulation from this repository at the commit named by
-  `CM_REF` in `phenix-images/cm-sim.yml`, so that commit must be on GitHub.
+  `CM_REF` in `topology/phenix-images/cm-sim.yml`, so that commit must be on GitHub.
 - A change to a config on `main` starts the Images workflow, which publishes
   the image again. To publish the images of another branch, run the workflow
   on that branch from the Actions page.
@@ -281,14 +287,14 @@ make kali-purple PARSEUS_OFFLINE=1 && mv kali-purple.qc2 /phenix/images/
 ## 6. Start the range
 
 One command does the whole job. `phenix workflow apply` stores every config in
-`phenix-configs/`, copies `phenix-injects/` to `/phenix/injects/<name>`, and
+`topology/phenix-configs/`, copies `topology/phenix-injects/` to `/phenix/injects/<name>`, and
 creates and starts the experiment. Run it from outside the directory.
 
 Start with `ci`. The first line (`-n`) only checks and changes nothing:
 
 ```shell
 cd /phenix
-T=/phenix/topologies/cherrymountain-brewery
+T=cherrymountain-brewery    # phenix looks the name up under /phenix/topologies
 docker exec phenix phenix workflow apply -n -b cherrymountain-ci -c phenix-ci.yml $T
 docker exec phenix phenix workflow apply    -b cherrymountain-ci -c phenix-ci.yml $T
 ```
@@ -642,7 +648,7 @@ forward to its port 3389 and use an RDP client as a technician
 | Write a Modbus setpoint | `mbpoll -m tcp -a 1 -0 -1 -t 4 -r 106 10.20.10.12 6400` |
 | Read an OPC UA value from plc-brewhouse (1680 is 168.0 °F) | `/opt/ews-venv/bin/uaread -u opc.tcp://10.20.10.11:4840/openplc/opcua -n "ns=2;s=BH.HLT.TT01.PV"` |
 | Load a PLC program again | `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py upload --plc plc-cellar --host 10.20.10.12 --zip /opt/cherrymountain/ews/programs/plc-cellar.zip` (the PLC compiles for a few minutes) |
-| Read and command a BACnet point | the BAC0 example in [phenix-injects/otsim/README.md](phenix-injects/otsim/README.md#check-it-on-a-running-range) |
+| Read and command a BACnet point | the BAC0 example in [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md#check-it-on-a-running-range) |
 
 | PLC | Address | Protocol to SCADA |
 |---|---|---|
@@ -816,7 +822,7 @@ docker exec phenix phenix experiment delete cherrymountain-lite    # remove it, 
 
 | Symptom | What to do |
 |---|---|
-| `... is a Git LFS pointer; run git lfs pull` | Run `git -C /phenix/topologies/cherrymountain-brewery lfs pull`, then apply again |
+| `... is a Git LFS pointer; run git lfs pull` | Run `git -C /phenix/brew lfs pull`, then apply again |
 | No `/dev/kvm` | `kvm-ok`; on a cloud VM turn on nested virtualization |
 | `oras pull` says the image or the tag does not exist | Check the name and the tag ([step 5](#5-get-the-vm-images)). A branch other than `main` has images only after someone ran the Images workflow on it |
 | An image build fails | Read the end of `/phenix/images/<name>.log` for the URL or package that failed, and try again. The builds download from Ubuntu, GitHub, PyPI, npm, and vendor repositories |
@@ -826,7 +832,7 @@ docker exec phenix phenix experiment delete cherrymountain-lite    # remove it, 
 | A page does not answer on its local port | That VM's service is still starting. Open the VM's console and check it |
 | SoH fails on a PLC | On the PLC's console: `journalctl -u cm-openplc-provision` shows the upload and the compile |
 | Nothing moves in FUXA | `curl -s http://localhost:18080/api/v1/health`. If it says `starting`, a part of the simulation has not joined: on sim-ctl read `/var/log/helics-root-broker.log`, and on the device `journalctl -u ot-sim`. `nft list table inet cm_mgmt` on either shows whether the simulation network's firewall is dropping packets |
-| bas-fuxa shows no values | On a `bas-*` console: `journalctl -u ot-sim \| grep bacnet-server` should say "first values from the message bus". [phenix-injects/otsim/README.md](phenix-injects/otsim/README.md) has more |
+| bas-fuxa shows no values | On a `bas-*` console: `journalctl -u ot-sim \| grep bacnet-server` should say "first values from the message bus". [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md) has more |
 | FUXA does not take a value or a button | In your own browser: you are not signed in. Sign in as `operator` ([step 9](#9-passwords)). On an operator station: its own sign-in has not worked yet. `cat /run/cm-kiosk/status` on its console says why; it keeps trying, and the SoH check `kiosk-operator-session` shows the same |
 | A brew does not start | Read **Status** on the Batch view. `start refused` names the cause: the brewhouse PLC is not idle (press **Reset**), a vessel has an entry permit, no fermenter is empty, or there is no link to the PLC. If the view shows nothing at all, on the scada-fuxa console: `journalctl -u fuxa \| grep cmBatchEngine` |
 | Malcolm shows no traffic | Run `cm-malcolm-health` on its console. If the app's status does not say `"dfDefault": "set"` ([step 7](#7-wait-then-check-health)), set the option by hand: `docker exec minimega sh -c 'for p in $(ovs-vsctl --bare --columns=name find interface type=gre); do ovs-vsctl set interface "$p" options:df_default=false; done'` |
@@ -865,5 +871,5 @@ the full list.
   [§15.10](docs/DESIGN.md#1510-white-cell-3d-view-cm-viz): the 3D view.
 - [sim/README.md](sim/README.md): the simulation and every event.
 - [apps/README.md](apps/README.md): the range's phenix app and its status.
-- After a change to `plant/plant.yaml`: "Regenerate and test" in
+- After a change to `topology/plant/plant.yaml`: "Regenerate and test" in
   [README.md](README.md#regenerate-and-test).
