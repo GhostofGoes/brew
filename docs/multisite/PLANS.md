@@ -1041,10 +1041,11 @@ its own clock and time zone.
   That app renders `sim-ctl`'s units already, and the `ot-sim` app accepts a
   broker per host. In the second, the four sites share one federation with
   every name prefixed, which changes about 50 topic strings in the federates.
-  The first is the proposal. Its spike passed, on two conditions
-  ([7.6](#76-site-brokers-a-broker-for-each-site)). The network must keep the
-  sites' MGMT networks apart, and a site restarts its broker and its federates
-  together.
+  The first is the decision (D8, 2026-11-29). Its spike passed, on two
+  conditions ([7.6](#76-site-brokers-a-broker-for-each-site)). The network
+  must keep the sites' MGMT networks apart, and a site restarts its broker and
+  its federates together. The second is future work
+  ([FUTURE_WORK.md](../FUTURE_WORK.md#one-simulation-federation-for-the-whole-fleet)).
 - A site runs the federates of its areas. `fc` has no packaging and no power
   federate, and `cs` has no power federate. After the snapshot's key list and
   five keys that name variants followed the site, plantgen generated each
@@ -1894,7 +1895,7 @@ another day. A row that says "not answered" still stands as recommended.
 | D5 | The head office's uplinks | Its own AS on two ISPs, or ISP-assigned addresses like the other sites ([4.5](#45-the-vpn)) | Its own AS | Its own AS on two ISPs (2026-11-29) |
 | D6 | The ISP routers | I1 (FRR VMs), I2 (VyOS VMs), or I3 (one VM) ([4.2](#42-the-mock-internet)) | I2, because two ISPs ran as VyOS in CI and memory is no longer short. It was I1 | I2: VyOS |
 | D7 | Monitoring of the other sites | Central with the out-of-band mirror, a sensor at each site, or none ([4.6](#46-what-the-head-office-does)) | On the cluster, a sensor at each site. On one node, central to start | A sensor at each site |
-| D8 | The simulation | A federation for each site, or one for all ([4.7](#47-simulation)) | One for each site | Not answered. On 2026-11-29 the question was what each choice gains and costs. The app builds one for each site |
+| D8 | The simulation | A federation for each site, or one for all ([4.7](#47-simulation)) | One for each site | One for each site (2026-11-29). One federation for all sites is future work, for scenarios that join the sites, such as a weather event or a grid disruption ([FUTURE_WORK.md](../FUTURE_WORK.md#one-simulation-federation-for-the-whole-fleet)) |
 | D9 | The sites | The four places, their codes, and the ISP names ([section 2](#2-the-company)) | As written. The names need a check | As written (2026-11-29). Nobody checked the ISP names against real companies |
 | D10 | The cluster | How many nodes run VMs. Whether the node that runs phenix is one of them. The MTU of the nodes' network. Which phenix the cluster runs ([4.8](#48-where-the-vms-run)) | None (facts to supply). Still to supply: the node names, and which phenix the cluster runs | Three nodes. The head node runs VMs. The MTU is thought to be 1500. The cluster bridges VLANs between its nodes itself |
 | D11 | The phenix patch | Open it as a branch and pull request on the fork, or keep it as a patch file that CI applies | A branch and a pull request on the fork, now that the spike passed. No one opened anything | A draft pull request: [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27) |
