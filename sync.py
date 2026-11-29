@@ -380,15 +380,24 @@ SITE_HEADER: str = """\
 #   (its `site` key).
 # - vrouter: the rulesets that netcheck computes from the conduit matrix
 #   (tools/netcheck, netcheck.sitegen) and plant/sites.yaml. They carry the
-#   conduits whose two ends are hosts of this site, and nothing else:
-#   {rules} rules on {routers}.
+#   conduits whose two ends are hosts of this site and the conduits between
+#   two sites, and nothing else: {rules} rules on {routers}.
+#   The edge also has its WAN side: the `bgp` block and the lines of `config`
+#   that the WAN generator writes from wan/wan.yaml (tools/wangen), with the
+#   ISP links, the default routes, NAT, and the tunnels to the head office.
+#   Its ruleset FROM-VPN is for what the tunnels deliver. No interface of the
+#   topology is bound to it: lines of `config` send each tunnel's packets there.
+#   The `vrouter` app must be one that takes `bgp` and `config`
+#   (https://github.com/GhostofGoes/sceptre-phenix/pull/27).
 # - soh: the network tests that netcheck computes from the same conduits, and
 #   plantgen's soh block merged into them.
 #
 # This scenario does not have these parts yet:
-# - The conduits to the internet, the vendor, the utility, and other sites,
-#   with the edge's NAT and VPN.
+# - The conduits to the internet, the vendor, and the utility.
 # - The mirror app for the site's sensor, and the apps of the head office.
+#
+# The tunnels' pre-shared keys are placeholders that the generator derives
+# from the tunnels' names. They are not secrets.
 """
 
 

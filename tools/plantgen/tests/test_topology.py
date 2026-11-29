@@ -150,7 +150,9 @@ def test_a_firewall_gets_its_rulesets_from_the_sites_scenario(
 ) -> None:
     """No topology file holds a ruleset. Each firewall of a site has its
     rulesets in the `vrouter` app of scenario-site-<code>.yml, which netcheck
-    writes and checks: one for each interface, default drop."""
+    writes and checks: one for each interface, default drop. The edge has one
+    more, for what its tunnels deliver: a tunnel is no interface of the
+    topology."""
     for code, found in nodes.items():
         routers = {name for name, node in found.items() if node["type"] == "Firewall"}
         assert len(routers) == (1 if code in ("cs", "fc") else 2)
@@ -172,7 +174,9 @@ def test_a_firewall_gets_its_rulesets_from_the_sites_scenario(
             acl = host["metadata"]["acl"]
             legs = [leg["name"] for leg in _interfaces(found[host["hostname"]])]
             assert list(acl["egress"]) == legs
-            assert {rs["name"] for rs in acl["rulesets"]} == set(acl["egress"].values())
+            tunnels = {"FROM-VPN"} if host["hostname"] == f"{code}-fw-edge" else set()
+            names = {rs["name"] for rs in acl["rulesets"]}
+            assert names == set(acl["egress"].values()) | tunnels
             assert all(rs["default"] == "drop" for rs in acl["rulesets"])
 
 

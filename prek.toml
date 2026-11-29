@@ -289,7 +289,7 @@ additional_dependencies = [
     "pydantic==2.14.3",
     "pyyaml==6.0.3",
 ]
-files = '^(phenix[^/]*\.ya?ml|phenix-configs/|phenix-injects/|tools/netcheck/|tools/plantgen/plantgen/|plant/(plant|sites)\.yaml$|wan/wan\.yaml$)'
+files = '^(phenix[^/]*\.ya?ml|phenix-configs/|phenix-injects/|tools/netcheck/|tools/plantgen/plantgen/|tools/wangen/wangen/|plant/(plant|sites)\.yaml$|wan/wan\.yaml$)'
 pass_filenames = false
 priority = "check"
 
@@ -306,7 +306,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tools/netcheck/|tools/plantgen/plantgen/|plant/(plant|sites)\.yaml$|wan/wan\.yaml$|sync\.py$|brand/|phenix-configs/|phenix-site-[^/]*\.ya?ml$|phenix-injects/(bbmd|vrouter|guacamole|fleet|sensor)/)'
+files = '^(tools/netcheck/|tools/plantgen/plantgen/|tools/wangen/wangen/|plant/(plant|sites)\.yaml$|wan/wan\.yaml$|sync\.py$|brand/|phenix-configs/|phenix-site-[^/]*\.ya?ml$|phenix-injects/(bbmd|vrouter|guacamole|fleet|sensor)/)'
 pass_filenames = false
 priority = "check"
 
@@ -530,7 +530,7 @@ additional_dependencies = [
     "pydantic==2.14.3",
     "pyyaml==6.0.3",
 ]
-files = '^(sync\.py|phenix-configs/scenario-[^/]*\.ya?ml|plant/|tools/plantgen/|tools/netcheck/|wan/wan\.yaml$|plc/|fuxa/|recipes/|brand/|viz/cherrymountain_viz/web/brand/|phenix-injects/(openplc|fuxa|brand|guacamole|fleet|sensor)/)'
+files = '^(sync\.py|phenix-configs/scenario-[^/]*\.ya?ml|plant/|tools/plantgen/|tools/netcheck/|tools/wangen/wangen/|wan/wan\.yaml$|plc/|fuxa/|recipes/|brand/|viz/cherrymountain_viz/web/brand/|phenix-injects/(openplc|fuxa|brand|guacamole|fleet|sensor)/)'
 pass_filenames = false
 priority = "check"
 

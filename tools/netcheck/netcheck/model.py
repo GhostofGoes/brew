@@ -9,6 +9,7 @@ from the named scenario.
 from __future__ import annotations
 
 import ipaddress
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -118,6 +119,42 @@ class RouterConfig(BaseModel):
     dnat: list[NatRule] = Field(default_factory=list)
     ipsec: list[IpsecSite] = Field(default_factory=list)
     emulators: list[Emulator] = Field(default_factory=list)
+    #: The tunnel interfaces that the lines of ``config`` make.
+    tunnels: list[str] = Field(default_factory=list)
+    #: Interface -> the ruleset that a line of ``config`` sends its packets to.
+    #: phenix writes such a rule for an interface of the topology (``acl``),
+    #: and ``config`` holds the rules of the interfaces that the topology lacks.
+    config_inbound: dict[str, str] = Field(default_factory=dict)
+
+
+#: The kinds of VyOS interface that carry a tunnel.
+TUNNEL_KINDS: frozenset[str] = frozenset({"vti", "wireguard"})
+
+
+def _config_lines(cfg: RouterConfig, lines: list[Any]) -> None:
+    """Read from the ``config`` list of a router what bears on its rulesets:
+    the tunnel interfaces that it makes, and the rules of the forward chain
+    that send an interface's packets to a ruleset."""
+    rules: dict[str, dict[str, str]] = {}
+    for line in lines:
+        try:
+            words: list[str] = shlex.split(str(line))
+        except ValueError:
+            continue
+        if words[:2] == ["set", "interfaces"] and len(words) > 3 and words[2] in TUNNEL_KINDS:
+            if words[3] not in cfg.tunnels:
+                cfg.tunnels.append(words[3])
+        elif (
+            words[:6] == ["set", "firewall", "ipv4", "forward", "filter", "rule"] and len(words) > 8
+        ):
+            rule: dict[str, str] = rules.setdefault(words[6], {})
+            if words[7:9] == ["inbound-interface", "name"] and len(words) > 9:
+                rule["interface"] = words[9]
+            elif words[7] in ("action", "jump-target"):
+                rule[words[7]] = words[8]
+    for rule in rules.values():
+        if rule.get("action") == "jump" and "interface" in rule and "jump-target" in rule:
+            cfg.config_inbound[rule["interface"]] = rule["jump-target"]
 
 
 class TNode(BaseModel):
@@ -152,7 +189,6 @@ class TNode(BaseModel):
             if i.name == name:
                 return i
         return None
-
 
 
 class App(BaseModel):
@@ -347,6 +383,7 @@ def _router_config(node: TNode, scenario: Scenario | None) -> None:
         node.router.dnat = [NatRule(**r) for r in md.get("dnat") or []]
         node.router.ipsec = [IpsecSite(**s) for s in md.get("ipsec") or []]
         node.router.emulators = [Emulator(**e) for e in md.get("emulators") or []]
+        _config_lines(node.router, md.get("config") or [])
 
 
 class Variant(BaseModel):
