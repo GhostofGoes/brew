@@ -504,7 +504,7 @@ def test_cherrymountain_app_block_matches_the_app_fixtures(variant: str) -> None
     assert hosts["sim-ctl"] == "sim-ctl" and hosts["scada-fuxa"] == "fuxa"
     assert set(hosts) <= set(plant.hosts)
     fixture = (
-        DEFAULT_PLANT.parents[1]
+        DEFAULT_PLANT.parents[2]
         / "apps"
         / "cherrymountain_apps"
         / (f"cherrymountain/tests/fixtures/app-{variant}.yml")

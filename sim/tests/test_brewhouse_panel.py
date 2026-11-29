@@ -17,7 +17,7 @@ from cherrymountain_sim.brewhouse import (
 )
 from cherrymountain_sim.federate import FederateConfig, HelicsConfig, build
 
-GENERATED: Path = Path(__file__).resolve().parents[2] / "plant" / "generated"
+GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated"
 
 
 @pytest.fixture(scope="module")

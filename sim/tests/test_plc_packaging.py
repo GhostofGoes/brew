@@ -29,7 +29,7 @@ from cherrymountain_sim.packaging import (
 from cherrymountain_sim.packml import Command, State
 from cherrymountain_sim.plcloop import PlcLink
 
-FULL: Path = Path(__file__).resolve().parents[2] / "plant" / "generated" / "full" / "helics.json"
+FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 MACHINES: tuple[str, ...] = ("rinser", "filler", "coder", "labeler", "packer", "kegger")
 LINE_SPEED_BPM: float = 30.0
 

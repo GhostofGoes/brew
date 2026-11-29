@@ -1,6 +1,6 @@
 """The "Fire of the Phenix" recipe (DESIGN.md §3.2) and its BeerJSON file.
 
-The recipe lives at ``recipes/fire-of-the-phenix.json`` as BeerJSON 1.0. This
+The recipe lives at ``topology/recipes/fire-of-the-phenix.json`` as BeerJSON 1.0. This
 module reads the parts the simulation uses (batch size, gravities, mash
 steps, hop schedule, fermentation temperatures) and computes the bitterness
 with the altitude derating, so the tests can show that the recipe meets its
@@ -24,9 +24,12 @@ from cherrymountain_sim.brewing import (
 )
 from cherrymountain_sim.fermentation import plato_from_sg, sg_from_plato
 
-#: recipes/fire-of-the-phenix.json from the topology directory.
+#: topology/recipes/fire-of-the-phenix.json from the topology directory.
 RECIPE_PATH: Path = (
-    Path(__file__).resolve().parents[2] / "recipes" / ("fire-of-the-phenix.json")
+    Path(__file__).resolve().parents[2]
+    / "topology"
+    / "recipes"
+    / "fire-of-the-phenix.json"
 )
 LITERS_PER_BBL: float = 117.348
 SITE_KPA: float = 83.4

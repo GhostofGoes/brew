@@ -22,7 +22,7 @@ from typing import Any
 import yaml
 
 HERE: Path = Path(__file__).resolve().parent
-ROOT: Path = HERE.parents[3]  # the repository root
+ROOT: Path = HERE.parents[3] / "topology"  # the topology directory
 FIXTURES: Path = HERE / "fixtures"
 #: variant -> (workflow file, topology file).
 VARIANTS: dict[str, tuple[str, str]] = {

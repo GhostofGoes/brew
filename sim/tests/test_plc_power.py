@@ -29,9 +29,9 @@ from cherrymountain_sim.plcloop import PlcEngine
 from cherrymountain_sim.power import ClockRegisters
 from cherrymountain_sim.tariff import Tariff
 
-TOPOLOGY: Path = Path(__file__).resolve().parents[2]
-PROGRAM: Path = TOPOLOGY / "plc" / "plc-power" / "plc-power.st"
-GENERATED: Path = TOPOLOGY / "plant" / "generated"
+REPO: Path = Path(__file__).resolve().parents[2]
+PROGRAM: Path = REPO / "plc" / "plc-power" / "plc-power.st"
+GENERATED: Path = REPO / "topology" / "plant" / "generated"
 NS: int = 1_000_000_000
 
 # plc-power's field and memory variables the tests read.
@@ -131,7 +131,7 @@ def test_program_checks_pass_and_every_schedule_tag_is_wired(variant: str) -> No
     writes the on-peak, exercise-running, and clock-trusted tags and the genset
     start. No Node needed."""
     done = subprocess.run(  # noqa: S603
-        ["python3", "-I", str(TOPOLOGY / "plc/common/plcbuild.py"), "plc-power",
+        ["python3", "-I", str(REPO / "plc/common/plcbuild.py"), "plc-power",
          "--variant", variant, "--check-only"],
         capture_output=True, text=True, check=False,
     )  # fmt: skip

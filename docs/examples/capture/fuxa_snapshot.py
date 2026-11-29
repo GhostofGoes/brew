@@ -271,7 +271,7 @@ def main() -> int:
         SCENARIOS[name] = steps
     else:
         run_to = RUN_TO[name]
-    plant = ROOT / "plant" / "generated" / "full"
+    plant = ROOT / "topology" / "plant" / "generated" / "full"
     src = LocalSource(
         plant / "helics.json",
         scenario=name,

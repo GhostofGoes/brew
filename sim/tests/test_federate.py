@@ -11,7 +11,7 @@ import pytest
 from cherrymountain_sim.federate import CellarFederate, HelicsConfig
 
 HELICS_JSON: Path = (
-    Path(__file__).resolve().parents[2] / "plant" / "generated" / "ci" / "helics.json"
+    Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "ci" / "helics.json"
 )
 
 

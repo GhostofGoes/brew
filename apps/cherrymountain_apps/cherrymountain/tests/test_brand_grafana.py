@@ -18,9 +18,9 @@ from cherrymountain_apps.cherrymountain.metadata import (
 )
 from cherrymountain_apps.cherrymountain.render import Context
 from cherrymountain_apps.cherrymountain.sources import Sources
-from cherrymountain_apps.cherrymountain.tests.conftest import ROOT, RunApp
+from cherrymountain_apps.cherrymountain.tests.conftest import REPO, ROOT, RunApp
 
-BRAND: Path = ROOT / "brand"
+BRAND: Path = REPO / "brand"
 INJECTS_BRAND: Path = ROOT / "phenix-injects" / "brand"
 TOKENS: dict[str, Any] = json.loads((BRAND / "tokens.json").read_text())
 SERIES: list[str] = [TOKENS["colors"][n] for n in TOKENS["roles"]["chart_series"]]

@@ -7,7 +7,7 @@ two marker comments. This script:
 1. splices the plantgen ``located_vars.st`` VAR block, plus a VAR block with
    one ``CmAlarm`` instance per alarm of the PLC, in at the LOCATED_VARS
    marker,
-2. generates the alarm logic from ``plant/generated/<variant>/alarms.json``
+2. generates the alarm logic from ``topology/plant/generated/<variant>/alarms.json``
    (limit, deadband, on-delay, off-delay, suppression; DESIGN.md 6.5) at the
    ALARMS marker, so the program and the FUXA alarm list cannot drift,
 3. checks that the hand-written part assigns every RIO output and every
@@ -35,7 +35,7 @@ from pydantic import BaseModel, ConfigDict
 
 HERE: Path = Path(__file__).resolve().parent
 PLC_ROOT: Path = HERE.parent
-GENERATED: Path = PLC_ROOT.parent / "plant" / "generated"
+GENERATED: Path = PLC_ROOT.parent / "topology" / "plant" / "generated"
 LOCATED_MARKER: str = "(* LOCATED_VARS: plcbuild.py splices the located variables and alarm instances here. *)"
 ALARM_MARKER: str = "(* ALARMS: plcbuild.py generates the alarm logic here. *)"
 #: The task interval, in milliseconds. A program that times its steps by

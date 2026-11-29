@@ -29,11 +29,16 @@ from cherrymountain_apps.cherrymountain.metadata import (
 )
 from cherrymountain_apps.cherrymountain.render import Context
 from cherrymountain_apps.cherrymountain.sources import DebugMap, SourceError
-from cherrymountain_apps.cherrymountain.tests.conftest import HERE, ROOT, RunApp
-
-DEBUG_MAP: str = (
-    (HERE / "fixtures" / "debug_map-plc-cellar.json").relative_to(ROOT).as_posix()
+from cherrymountain_apps.cherrymountain.tests.conftest import (
+    HERE,
+    ROOT,
+    RunApp,
+    app_block,
 )
+
+#: The debug map of the tests, as ``opcua.debugMap`` names it: a path in
+#: sourceDir. The ``ctx`` fixture links the file there.
+DEBUG_MAP: str = "debug_map-plc-cellar.json"
 
 
 def _node(
@@ -52,7 +57,15 @@ def _node(
 
 
 @pytest.fixture
-def ctx(run_app: RunApp) -> Context:
+def ctx(run_app: RunApp, experiment: dict[str, Any], tmp_path: Path) -> Context:
+    # sourceDir is the topology directory with one more file, the debug map of
+    # the tests: the app takes a debug map only from inside sourceDir.
+    source: Path = tmp_path / "source"
+    source.mkdir()
+    for entry in ROOT.iterdir():
+        (source / entry.name).symlink_to(entry)
+    (source / DEBUG_MAP).symlink_to(HERE / "fixtures" / DEBUG_MAP)
+    app_block(experiment)["metadata"]["sourceDir"] = str(source)
     app = run_app("configure")
     assert app.config is not None
     assert app.sources is not None
@@ -95,7 +108,9 @@ def test_opcua_config_from_the_debug_map(ctx: Context) -> None:
     )
     variables = {v["node_id"]: v for v in config["address_space"]["variables"]}
     assert len(variables) == 61
-    leaves = DebugMap.parse(json.loads((ROOT / DEBUG_MAP).read_text())).by_variable()
+    leaves = DebugMap.parse(
+        json.loads((HERE / "fixtures" / DEBUG_MAP).read_text())
+    ).by_variable()
     pv = variables["CEL.FV101.TT01.PV"]
     assert (pv["arr"], pv["elem"], pv["size"]) == (
         leaves["CEL_FV101_TT01_PV"].array_idx,
