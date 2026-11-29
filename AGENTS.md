@@ -39,9 +39,11 @@ describes the range and lists what each directory holds.
   publishes them to GHCR (`ghcr.io/ghostofgoes/brew/<name>.qc2`). A push to
   `main` that changes `phenix-images/cm-*.yml` builds and publishes those
   images, and a change to the workflow itself builds all of them (about 20
-  minutes for each image). A pull request builds the changed configs and
-  publishes nothing. When you add an image config, add it to the lists of
-  images in `USER_GUIDE.md` (step 5).
+  minutes for each image). A scheduled run builds all of them one time each
+  month. A pull request builds the changed configs and publishes nothing.
+  `tools/ci/select_images.py` holds these rules. When you change them, change
+  the script and its tests (`tools/ci/tests`), not the workflow. When you add
+  an image config, add it to the lists of images in `USER_GUIDE.md` (step 5).
 
 ## Checks
 

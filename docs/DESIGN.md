@@ -4389,15 +4389,16 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   scenario runs on a VM is injected there by the topology or rendered by the
   app.
 - **What CI runs.** The CI workflow runs `prek run --all-files`: every hook
-  above, so the nine pytest suites (1,387 tests: sim 401, apps 302, fuxa 180,
+  above, so the ten pytest suites (1,432 tests: sim 401, apps 302, fuxa 180,
   tests/soc 182, plantgen 113, netcheck 98, viz 45 without the browser test,
-  tests/brand 37, tests/bacnet 29) and the sync checks run on each pull
+  tools/ci 45, tests/brand 37, tests/bacnet 29) and the sync checks run on each pull
   request. The Spikes workflow runs the VM spikes on
   GitHub-hosted runners with KVM, on a push that changes `spikes/` or by hand
   ([spikes/README.md](../spikes/README.md)). The Images workflow builds the VM
   images on the same runners and publishes them to GHCR, on a push to `main`
-  that changes an image config or by hand; a pull request that changes a config
-  builds it and publishes nothing. Three checks do not run in CI and
+  that changes an image config, one time each month, or by hand; a pull request
+  that changes a config builds it and publishes nothing. `tools/ci/select_images.py`
+  selects the images of a run (the `cm-ci-tests` hook tests it). Three checks do not run in CI and
   are run by hand: the Docker integration test (`tests/integration/ci_slice_docker.sh`, minutes and
   a Docker daemon), `build_zip.sh --check` (Node and strucpp; `cm-sync-check`
   covers the program MD5 and plugin configs without them), and the pcap

@@ -171,8 +171,11 @@ pull_images cm-guacamole cm-wireguard cm-wazuh cm-malcolm                  # ful
 
 Things to know about the published images:
 
-- **Tags.** `latest` is the newest build from `main`. Each build also has the
-  first seven characters of its commit as a tag. A build from another branch
+- **Tags.** `latest` is the newest build from `main`. The workflow builds every
+  image again one time each month. A rebuild gets the current `miniccc`, the
+  current VyOS rolling release, and the newest version of each package that a
+  config does not pin. Each build also has the first seven characters of its
+  commit as a tag. A build from another branch
   has the name of the branch as a tag, for example `feat-multisite`. Pull the
   tag of the branch that you cloned in step 3.
 - **miniccc and protonuke are already in the images.** `miniccc` is how phenix

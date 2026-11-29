@@ -31,7 +31,8 @@ build from the update pockets is an open decision
 
 **Pull it.** The [Images workflow](../.github/workflows/images.yml) builds every
 config here and publishes the image to the GitHub Container Registry. It builds
-a config again when a commit on `main` changes it. Pull an image with
+a config again when a commit on `main` changes it, and it builds every config
+again one time each month (for the parts that a config does not pin). Pull an image with
 [oras](https://oras.land/docs/installation), which needs no sign-in for these
 images. The command writes `<name>.qc2` into the current directory:
 
