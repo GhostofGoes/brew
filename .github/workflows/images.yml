@@ -15,8 +15,10 @@
 #   latest.
 # - A manual run on another branch publishes with the tags <commit> and
 #   <branch>.
-# - A pull request builds the configs that it changed (cm-svc when it changed
-#   only this file) and publishes nothing.
+# - A pull request builds the configs that it changed (and cm-svc when it
+#   changed this file or the selection script) and publishes nothing.
+#
+# tools/ci/select_images.py holds these rules, and tools/ci/tests tests them.
 name: Images
 
 on:
@@ -29,6 +31,7 @@ on:
     paths:
       - 'phenix-images/cm-*.yml'
       - '.github/workflows/images.yml'
+      - 'tools/ci/select_images.py'
   workflow_dispatch:
     inputs:
       images:
@@ -77,11 +80,13 @@ jobs:
       - name: Check out the image configs
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The whole history without the file contents: the next steps compare
-          # two commits by file name.
+          # The whole history without the file contents: the selection
+          # compares two commits by file name.
           fetch-depth: 0
           filter: blob:none
-          sparse-checkout: phenix-images
+          sparse-checkout: |
+            phenix-images
+            tools/ci
           persist-credentials: false
 
       - name: Resolve the companion refs to commits
@@ -116,61 +121,7 @@ jobs:
           IMAGES: ${{ inputs.images }}
           # The commit before the push, or the base of the pull request.
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          set -euo pipefail
-          workflow=.github/workflows/images.yml
-          mapfile -t configs < <(cd phenix-images && ls cm-*.yml | sed 's/\.yml$//')
-          want=()
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            read -r -a want <<<"${IMAGES:-${configs[*]} vyos}"
-          else
-            # Without a usable base (the first push of a branch), build as for
-            # a change to this file.
-            changed=$(git diff --name-only "$BASE" "$GITHUB_SHA" -- phenix-images "$workflow") || changed=$workflow
-            if grep -q -x -F "$workflow" <<<"$changed"; then
-              if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-                want+=(cm-svc)
-              else
-                want+=("${configs[@]}" vyos)
-              fi
-            fi
-            for name in "${configs[@]}"; do
-              if grep -q -x -F "phenix-images/$name.yml" <<<"$changed"; then
-                want+=("$name")
-              fi
-            done
-          fi
-          images=()
-          for name in "${want[@]}"; do
-            # The cm-svc job builds cm-svc-protonuke too.
-            [ "$name" = cm-svc-protonuke ] && name=cm-svc
-            if [[ " ${configs[*]} vyos " != *" $name "* ]]; then
-              echo "::error::unknown image '$name'"
-              exit 1
-            fi
-            [[ " ${images[*]} " == *" $name "* ]] || images+=("$name")
-          done
-          publish=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            publish=false
-          fi
-          ref_tag=${GITHUB_REF_NAME//[^A-Za-z0-9_.-]/-}
-          tags="${GITHUB_SHA:0:7} $ref_tag"
-          if [ "$GITHUB_REF" = refs/heads/main ]; then
-            tags+=" latest"
-          elif [ "$publish" = true ]; then
-            # Only the main branch moves the tags main and latest, and a tag
-            # of the registry starts with a letter, a digit, or an underscore.
-            if [[ $ref_tag == main || $ref_tag == latest || ! $ref_tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
-              echo "::error::cannot publish from the ref '$GITHUB_REF_NAME': '$ref_tag' is not a tag that this ref may write"
-              exit 1
-            fi
-          fi
-          {
-            echo "images=$(jq -c -n '$ARGS.positional' --args "${images[@]}")"
-            echo "publish=$publish"
-            echo "tags=$tags"
-          } | tee -a "$GITHUB_OUTPUT"
+        run: python3 tools/ci/select_images.py
 
   build:
     name: Image ${{ matrix.image }}

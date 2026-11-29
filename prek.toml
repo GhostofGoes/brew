@@ -308,6 +308,21 @@ pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
+# The script that selects the images of a run of the Images workflow: the
+# rules for each event, the registry tags, and the comparison of two commits
+# in a small git repository.
+id = "cm-ci-tests"
+name = "pytest (CI scripts)"
+language = "python"
+entry = "python -m pytest -q -p no:cacheprovider tools/ci"
+additional_dependencies = [
+    "pytest==9.2.0",
+]
+files = '^(tools/ci/|\.github/workflows/images\.yml$|phenix-images/cm-[^/]+\.yml$)'
+pass_filenames = false
+priority = "check"
+
+[[repos.hooks]]
 # The ot-sim BACnet module of the BAS controllers against a real BACpypes3
 # client and real ZeroMQ sockets on loopback: reads that follow the message bus,
 # commands and relinquishing, refused writes, Who-Is, and a Who-Is that a BBMD
