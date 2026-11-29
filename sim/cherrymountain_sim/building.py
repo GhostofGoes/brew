@@ -31,7 +31,10 @@ thermostat and defrost, the CO2 tiers (5,000 ppm starts the purge fans,
 horns and strobes, the two de-energize-to-trip relays (tier 2 in the cellar
 to rio-cellar; tier 3 anywhere, or loss of detection, to the CO2 supply
 shutoff on rio-utilities), and the kettle hood exhaust. A ``gas-detection``
-event fails the detection panel (both relays drop) or restores it.
+event fails the detection panel (both relays drop) or restores it. A
+``purge-fans`` event moves the hand-off-auto switch at the purge fans' starters:
+``on`` and ``off`` override the local logic and every BACnet write, and ``auto``
+hands the fans back.
 A BACnet write to a point overrides the local logic for that point, as a
 priority-array write above the controller's own priority would, and a null
 write hands the point back: the ot-sim BACnet module sends one when the last
@@ -55,6 +58,9 @@ from cherrymountain_sim.federate import (
     Value,
 )
 
+#: The two cellar purge fans, which share one hand-off-auto switch.
+PURGE_FANS: tuple[str, str] = ("bas-vent.purge_fan_1", "bas-vent.purge_fan_2")
+PURGE_HOA: tuple[str, ...] = ("on", "off", "auto")
 RHO_CP_AIR: float = 1.0 * 1006.0  # J/(m3 K) at the site's air density
 #: CO2 density at 83.4 kPa and 68 °F, kg/m3.
 RHO_CO2_SITE: float = 1.51
@@ -195,6 +201,8 @@ class BuildingFederate(Federate):
         self.tap = Taproom()
         self.cold = ColdRoom()
         self.cel = Cellar(areas=default_areas())
+        #: The purge fans' hand-off-auto switch: "on", "off", or "auto".
+        self.purge_hoa: str = "auto"
         self.local = {
             "bas-rtu-taproom.econ_pct": 20.0,
             "bas-rtu-taproom.cool_sp_f": 74.0,
@@ -217,7 +225,10 @@ class BuildingFederate(Federate):
 
     def cmd(self, tag: str) -> Value:
         """Per-point authority: a BACnet write overrides the local logic until
-        a null write relinquishes the point."""
+        a null write relinquishes the point. The purge fans' hand-off-auto
+        switch, out of auto, overrides both."""
+        if tag in PURGE_FANS and self.purge_hoa != "auto":
+            return self.purge_hoa == "on"
         return self.commands.get(tag, self.local[tag])
 
     def on(self, tag: str) -> bool:
@@ -236,7 +247,8 @@ class BuildingFederate(Federate):
         """``co2-leak`` opens a leak on the CO2 supply piping in one area
         (``zone``: tank, filler, or draft; ``rate``: low, medium, high, or g/s;
         ``duration`` s, default 600); ``gas-detection`` fails (``action:
-        fail``) or restores the detection panel."""
+        fail``) or restores the detection panel; ``purge-fans`` sets the purge
+        fans' hand-off-auto switch (``action``: on, off, or auto)."""
         super().on_event(event)
         if event.type == "co2-leak":
             area = self.cel.areas[str(event.params.get("zone", "tank"))]
@@ -247,6 +259,11 @@ class BuildingFederate(Federate):
             area.leak_gps, area.leak_until = gps, self.t + seconds
         elif event.type == "gas-detection":
             self.cel.detection_ok = event.params.get("action", "fail") == "restore"
+        elif event.type == "purge-fans":
+            action = str(event.params.get("action", "auto"))
+            if action not in PURGE_HOA:
+                raise ValueError(f"purge-fans action is one of {PURGE_HOA}, not {action!r}")
+            self.purge_hoa = action
 
     @property
     def occupied(self) -> bool:
