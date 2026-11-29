@@ -104,10 +104,11 @@ These checks run: `plan`, `addresses`, `workflow`, `boot-order`, `injects`,
 fails when the `vrouter` app is not the computed one, or when the `soh` app
 lacks a computed test.
 
-Three checks are only for a site:
+Four checks are only for a site:
 
 | Check | What it does |
 |---|---|
+| `wan-side` | The WAN model (`wan/wan.yaml`) and the files of the site describe one edge ([The WAN side of the edge](#the-wan-side-of-the-edge)) |
 | `servers` | Each node reaches the time server, the name server, and the syslog server that its files name. A server on a node of the site must pass the rules, there and back. For a server that the site does not have, the run prints a note |
 | `layout` | The office host and each PLC are on different networks, and a firewall stops the office host on its way to a PLC. This is the floor of each site (PLANS.md 4.1) |
 | `fleet/vlan-ids` | The workflows of the four sites and `phenix-wan.yml` are one set of IDs. An ID has one alias, an alias has one ID, and each ID is in 100 to 599 |
@@ -130,7 +131,7 @@ A site's run leaves out these checks:
 
 | Check | Why |
 |---|---|
-| `nat-ipsec` | The WAN side of the edge is a later stage |
+| `nat-ipsec` | The NAT and the tunnels of the edge are lines of `config` that wangen writes and tests. The check `wan-side` makes sure that they fit the site |
 | `scorch` | The scenario of a site has no scorch app |
 | `app-hosts` | WireGuard and the mirror are a later stage |
 
@@ -148,11 +149,12 @@ has a table that a person wrote, `EXPECTED_RULES`. For some destinations at
 the ruleset, and the source.
 
 The rules of the matrix cover only the conduits inside one site. A row with
-an end on the internet, at the vendor, at the utility, or at a different site
-has no rule yet. The run prints those rows in a `stage-4` note.
+an end on the internet, at the vendor, or at the utility has no rule yet. The
+run prints those rows in a `stage-4` note.
 
-`netcheck/fleet.py` has the first rows with an end at each of two sites: the
-three conduits between a site's sensor and the one Malcolm (PLANS.md 4.6).
+`netcheck/fleet.py` has the rows with an end at each of two sites. The first
+rows are the three conduits between a site's sensor and the one Malcolm
+(PLANS.md 4.6).
 
 | Row | From | To | Port |
 |---|---|---|---|
@@ -165,21 +167,75 @@ A site rules its own part of a row:
 
 - Out of a site: each firewall between the host and the edge, and the edge.
   The rule is in the ruleset of the VLAN that the packet comes in from.
-- Into a site: each firewall behind the edge. The edge takes the packet out
-  of a tunnel. A tunnel is no interface of the topology, so phenix has no
-  ruleset for it. That filter is the WAN generator's (stage 4).
+- Into a site: the edge, and each firewall behind it. The edge takes the
+  packet out of a tunnel. The rule is in the edge's ruleset for its tunnels,
+  `FROM-VPN`.
 
 | Site | Rules | Where |
 |---|---|---|
-| `fr` | 12 | For each of the three sensors: two in `fr-fw-ot` from the DMZ, and to the sensor one in `fr-fw-ot` from the SOC zone and one in `fr-fw-edge` from the DMZ |
-| `ep` | 5 | Two in `ep-fw-ot` from the SOC zone, two in `ep-fw-edge` from the DMZ, and one in `ep-fw-ot` from the DMZ |
-| `cs`, `fc` | 2 each | In the edge, from the plant network. The sensor is behind no other firewall, so no rule lets `malcolm` in |
+| `fr` | 18 | For each of the three sensors: two in `fr-fw-edge` from the tunnels, two in `fr-fw-ot` from the DMZ, and to the sensor one in `fr-fw-ot` from the SOC zone and one in `fr-fw-edge` from the DMZ |
+| `ep` | 6 | Two in `ep-fw-ot` from the SOC zone, two in `ep-fw-edge` from the DMZ, one in `ep-fw-edge` from the tunnels, and one in `ep-fw-ot` from the DMZ |
+| `cs`, `fc` | 3 each | In the edge: two from the plant network, and one from the tunnels |
 
 `rule-coverage` accepts exactly these rules as rules that no conduit of the
 site covers. Each must have one end outside the site. The `flows` sweep has
 the three ports, so a rule that opens one of them inside a site is an error.
 The run prints the rules in a `between-sites` note. No SoH test probes them,
 because the far end is not in the experiment of a site.
+
+### The WAN side of the edge
+
+The edge of a site is also a router of the WAN model (`wan/wan.yaml`). The
+WAN generator (`tools/wangen`) writes its `bgp` block and its `config` list
+for the `wan` variant. There, one LAN with one host stands for the site.
+`site.py` takes the same block and list for the scenario of the site
+(`wan_side`). They give the edge its ISP links, its default routes, NAT, and
+its tunnels to the head office. The pre-shared keys are the same as in the
+`wan` variant, so the two ends of a tunnel agree.
+
+Two things differ from the `wan` variant:
+
+- The source of the packets that the edge itself sends into a tunnel. In the
+  `wan` variant, it is the address of the edge on the stand-in LAN. That LAN
+  is the network of the site's historian. At `fc` and `cs`, the edge has a
+  leg there, and the address stays. At `fr` and `ep`, the edge has no leg
+  there. The source is then its address on the network of the next hop to
+  that network, which is the DMZ.
+- The ruleset `FROM-VPN`. phenix binds a ruleset to an interface of the
+  topology. A tunnel is not an interface of the topology, because the lines
+  of `config` make it. Thus the `acl` block defines `FROM-VPN` with no
+  interface, and phenix still renders it. One rule of `config` for each
+  tunnel sends the packets of the tunnel to the ruleset. The numbers of these
+  rules start at 200. The source filter of the head office has the numbers
+  from 100, so it comes first. phenix uses the numbers from 1000.
+
+`FROM-VPN` drops by default. Its rules are the rows of `fleet.py` whose
+destination is at the site. At the head office, all five tunnels share the
+ruleset. Thus the head office also drops a packet from one site to a
+different site. No row has such a path today, and `sitegen.py` writes no rule
+for one.
+
+A scenario with a `bgp` block and a `config` list needs the `vrouter` app of
+[GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27).
+No VyOS router committed the rules for `FROM-VPN` yet. Their form is the form
+of the rules that phenix renders for an Ethernet interface.
+
+The check `rulesets` reads the `config` list of a firewall. It fails when a
+tunnel interface has no rule that sends its packets to a ruleset, because the
+router then forwards all of them. It also fails when such a rule names a
+ruleset that the router does not have.
+
+The check `wan-side` fails when the two models disagree:
+
+| What it compares | Why |
+|---|---|
+| The interface and the address of each access link | The lines of `config` name `eth0` and `eth1` in the order of `wan.yaml` |
+| Each routed network of the site with the blocks of the site in `wan.yaml` | The edge announces only the blocks, and the head office drops any other source that comes out of the tunnels of the site |
+| The tunnel source of the edge with the addresses of the edge and with the blocks | The edge cannot send from an address that it does not have |
+| Each end of a row between two sites with the blocks of its site | No tunnel carries an address outside the blocks |
+
+A network with no router is not compared. The management network and the
+field network of a PLC send nothing to the edge.
 
 A flat network has no firewall inside it. At `cs` and `fc`, the SCADA host,
 the HMIs, and the PLCs share one plant network. Hosts on one network reach
@@ -201,6 +257,11 @@ network, and six such paths are open. These notes are not errors.
   addresses.
 - It does not test the flows among the hosts on the internet side (INET,
   VENDOR, UTIL). No plant firewall is between those hosts.
+- It does not trace a flow through a tunnel from one site to a different
+  site. Each site is checked alone. A test compares the rules of a row at its
+  two sites (`tests/test_fleet_conduits.py`). The routes, NAT, and tunnels of
+  an edge are tested in `tools/wangen`, and they did not run on a router
+  with the networks of a site behind it.
 - It does not run VyOS, minimega, or any service. For the flows that send no
   reply (syslog, IKE and ESP), it does only the static check. It examines the
   WireGuard tunnel only through the configuration of the tunnel.

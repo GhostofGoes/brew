@@ -202,11 +202,14 @@ host or an address follow the plant description of the site.
 A topology file is not a finished site. The header of each file says so.
 
 - The firewall rulesets are not in the topology file. They are in
-  `phenix-configs/scenario-site-<code>.yml`, for the conduits inside the site.
-  netcheck computes them, and `sync.py` writes the scenario
+  `phenix-configs/scenario-site-<code>.yml`, for the conduits inside the site
+  and the conduits between two sites. netcheck computes them, and `sync.py`
+  writes the scenario
   ([netcheck README](../netcheck/README.md#a-site-of-the-fleet)).
-- The edge has no default route and no route to a different site. The WAN
-  generator writes the WAN side of the edge.
+- The topology file gives the edge no default route and no route to a
+  different site. The WAN generator writes the WAN side of the edge, and
+  netcheck puts it into the same scenario
+  ([netcheck README](../netcheck/README.md#the-wan-side-of-the-edge)).
 
 ### The workflow file of a site
 

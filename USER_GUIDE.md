@@ -1008,16 +1008,21 @@ python sync.py                                       # the scenario and the inje
 | `fuxa/fleet/<code>/` | The FUXA projects of the site |
 | `phenix-injects/fleet/<code>/` | The site's copies of the injected files that hold names or addresses |
 
-Do not apply a site's workflow yet. Nobody started a site, and three parts
-are missing:
+Do not apply a site's workflow yet. Nobody started a site, and these parts
+are missing or did not run:
 
 - The `cherrymountain` app does not know the sites. It needs a change in the
   apps repository before it can read a site's files.
 - The sensor did not boot with its first-boot files. The image
   `cm-sensor.qc2` is published, and the files are in `phenix-injects/sensor/`.
   A site alone has no Malcolm, so its sensor stays idle.
-- The edge of a site has no WAN side in these files: no ISP, no default
-  route, no NAT, and no VPN. Part D has that side.
+- The edge of a site has its WAN side in the scenario: the ISP links, the
+  default routes, NAT, and the tunnels to the head office. No file puts the
+  sites and the ISPs of part D in one experiment yet. Thus the tunnels of a
+  site that runs alone stay down. The scenario of a site needs the `vrouter`
+  app of
+  [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27),
+  as part D does.
 
 netcheck prints what no firewall separates at a site. Fort Collins and
 Colorado Springs have one flat plant network. Thus their PLCs, operator
