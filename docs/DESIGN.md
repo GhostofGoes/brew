@@ -4541,8 +4541,8 @@ The `topology/` directory of the repository uses the `phenix workflow apply`
 directory layout. On a phenix host it is
 `/phenix/topologies/cherrymountain-brewery`: a link to `topology/` of a clone
 under `/phenix`, or a copy of it. That directory holds everything that a
-running range reads. phenix reads the workflows, `phenix-configs/`, and
-`phenix-injects/`. The `cherrymountain` app reads the plant model, plantgen,
+running range reads. phenix reads the workflows, `topology/phenix-configs/`, and
+`topology/phenix-injects/`. The `cherrymountain` app reads the plant model, plantgen,
 the FUXA builder, and the recipe from it when an experiment starts
 ([§16](#16-new-and-extended-software)). The rest of the repository is the
 software that the images and the phenix container install, and the tools,
@@ -4580,7 +4580,7 @@ brew/
 │   ├── phenix.yml                  # Workflow: full variant (topology/scenario cherrymountain-full)
 │   ├── phenix-lite.yml             # Workflow: lite (apply with -b cherrymountain-lite -c phenix-lite.yml)
 │   ├── phenix-ci.yml               # Workflow: CI slice (apply with -b cherrymountain-ci -c phenix-ci.yml)
-│   ├── phenix-configs/
+│   ├── topology/phenix-configs/
 │   │   ├── topology-full.yml           # cherrymountain-full: includeTopologies core + soc + remote-access
 │   │   ├── topology-core.yml           # cherrymountain-core
 │   │   ├── topology-soc.yml            # cherrymountain-soc
@@ -4590,7 +4590,7 @@ brew/
 │   │   ├── scenario-full.yml
 │   │   ├── scenario-lite.yml
 │   │   └── scenario-ci.yml
-│   ├── phenix-injects/             # -> /phenix/injects/${BRANCH_NAME}
+│   ├── topology/phenix-injects/             # -> /phenix/injects/${BRANCH_NAME}
 │   │   ├── bbmd/  brand/  desktop/  docker/  ews/  fuxa/  grafana/  guacamole/  inet-traffic/
 │   │   └── malcolm/  openplc/  ot-svc/  otsim/  sim/  vrouter/  wazuh/  wireguard/
 │   ├── plant/plant.yaml            # tag database (single source of truth)

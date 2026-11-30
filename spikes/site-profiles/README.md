@@ -8,7 +8,7 @@ cost?
 Status: This kit does not run on the current plantgen. The kit patches one
 line of plantgen, and that line moved when plantgen got the fix. Now plantgen
 writes the files of each site itself
-([tools/plantgen](../../tools/plantgen/README.md#sites)). The evidence below is
+([tools/plantgen](../../topology/tools/plantgen/README.md#sites)). The evidence below is
 from the last run of the kit, before that change.
 
 A spike is a small test that answers a design question. This spike decides

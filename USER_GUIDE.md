@@ -1197,12 +1197,12 @@ also needs `pyyaml`, `pydantic`, and `check-jsonschema` on `PATH`. It writes:
 
 | File | What it is |
 |---|---|
-| `phenix-configs/topology-site-fr.yml`, `-ep.yml`, `-cs.yml`, `-fc.yml` | The nodes of each site: 39, 35, 26, and 19 with the sensors |
-| `phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests |
-| `phenix-site-<code>.yml` | The workflow of the site, with the VLAN IDs of the fleet and a bridge of its own |
-| `plant/generated/fleet/<code>/` | What plantgen writes for the site: tags, registers, and app blocks |
-| `fuxa/fleet/<code>/` | The FUXA projects of the site |
-| `phenix-injects/fleet/<code>/` | The site's copies of the injected files that hold names or addresses |
+| `topology/phenix-configs/topology-site-fr.yml`, `-ep.yml`, `-cs.yml`, `-fc.yml` | The nodes of each site: 39, 35, 26, and 19 with the sensors |
+| `topology/phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests |
+| `topology/phenix-site-<code>.yml` | The workflow of the site, with the VLAN IDs of the fleet and a bridge of its own |
+| `topology/plant/generated/fleet/<code>/` | What plantgen writes for the site: tags, registers, and app blocks |
+| `topology/fuxa/fleet/<code>/` | The FUXA projects of the site |
+| `topology/phenix-injects/fleet/<code>/` | The site's copies of the injected files that hold names or addresses |
 
 **Do not apply that workflow.** The files are for counting and for checking
 names and addresses. They have no routes, no firewall rules, no internet, and
@@ -1222,8 +1222,8 @@ tests are not proven on VMs. The first run is stage 2 of
 [PLANS.md §8](docs/multisite/PLANS.md#8-stages).
 
 The tool [tools/wangen](tools/wangen/README.md) writes the three files of the
-variant from `wan/wan.yaml`: `phenix-wan.yml`,
-`phenix-configs/topology-wan.yml`, and `phenix-configs/scenario-wan.yml`.
+variant from `topology/wan/wan.yaml`: `topology/phenix-wan.yml`,
+`topology/phenix-configs/topology-wan.yml`, and `topology/phenix-configs/scenario-wan.yml`.
 
 Before you start, make sure that the phenix host has these items:
 
@@ -1240,13 +1240,13 @@ Before you start, make sure that the phenix host has these items:
 
    ```shell
    T=/phenix/topologies/cherrymountain-brewery
-   docker exec phenix phenix workflow apply -n -b cherrymountain-wan -c phenix-wan.yml $T
+   docker exec phenix phenix workflow apply -n -b cherrymountain-wan -c topology/phenix-wan.yml $T
    ```
 
 2. Start the variant:
 
    ```shell
-   docker exec phenix phenix workflow apply -b cherrymountain-wan -c phenix-wan.yml $T
+   docker exec phenix phenix workflow apply -b cherrymountain-wan -c topology/phenix-wan.yml $T
    ```
 
    The experiment is `cherrymountain-wan`, on the bridge `cherrymtn-wan`.
@@ -1271,7 +1271,7 @@ Before you start, make sure that the phenix host has these items:
    | The default routes of a site, one for each uplink | `ip -4 route show default` |
    | The packets that the source filter of the head office dropped | `sudo journalctl -k \| grep ipv4-FWD-filter` |
 
-To change the WAN, edit `wan/wan.yaml`, run `python -m wangen` in
+To change the WAN, edit `topology/wan/wan.yaml`, run `python -m wangen` in
 `tools/wangen`, and apply the workflow again. `vpn.kind` selects route-based
 IPsec (`vti`) or WireGuard. `vpn.hub_opens` selects which end opens the IPsec
 tunnels.

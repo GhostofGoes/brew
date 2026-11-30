@@ -23,6 +23,7 @@ do not apply it as `topology`.
 | Path | Contents | Read by |
 |---|---|---|
 | `phenix.yml`, `phenix-lite.yml`, `phenix-ci.yml` | The workflow of each variant (full, lite, ci) | `phenix workflow apply` |
+| `phenix-site-<code>.yml`, `phenix-wan.yml` | The workflow of each site of the fleet (`fr`, `ep`, `cs`, `fc`) and of the WAN between the sites | `phenix workflow apply` |
 | `phenix-configs/` | The topologies and scenarios | `phenix workflow apply` |
 | `phenix-injects/` | The files that go onto the VMs. phenix copies the directory to `/phenix/injects/<name>` | `phenix workflow apply`, the `cherrymountain` app |
 | `plant/` | `plant.yaml`, the plant model, and the plantgen output for each variant | The `cherrymountain` app |
@@ -32,7 +33,7 @@ do not apply it as `topology`.
 
 The `cherrymountain` app reads its part when an experiment starts, from the
 `sourceDir` of its metadata
-([its README](../apps/cherrymountain_apps/cherrymountain/README.md#inputs-it-reads)).
+([its README](https://github.com/GhostofGoes/sceptre-phenix-apps/blob/feat-cherrymountain-apps/src/python/phenix_apps/apps/cherrymountain/README.md#inputs-it-reads)).
 So nothing here can read a file from outside this directory when the range
 runs. The tests and the generators can: `sync.py` at the repository root
 copies the generated files and the brand into `phenix-injects/`, and the
