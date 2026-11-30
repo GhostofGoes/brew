@@ -185,7 +185,7 @@ A change here can make a pin there stale, and the reverse. Say so in the pull
 request, and link the pull request of the other repository.
 
 The `cm-*` image configs are only in this repository, in
-`topology/phenix-images/`, and the Images workflow builds each one. Do not copy
+`images/`, and the Images workflow builds each one. Do not copy
 them to the images repository. A change goes there only when it changes an
 image that the images repository already has (VyOS, Kali Purple).
 

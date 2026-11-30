@@ -415,7 +415,7 @@ operator rights).
 **By hand, in a real browser** (no VM; this is what was run). You need a FUXA 1.3.6
 checkout with `node_modules`, node, Xvfb, `xdotool`, and the image's Chromium: on
 a noble machine, `apt-get install chromium` from the xtradeb source of
-`phenix-images/cm-desktop.yml`, or `dpkg-deb -x` its `chromium` and
+`images/cm-desktop.yml`, or `dpkg-deb -x` its `chromium` and
 `chromium-common` packages into a directory and run `usr/lib/chromium/chromium`
 with the five libraries a plain noble container lacked (`libopenh264-7`,
 `libdouble-conversion3`, `libharfbuzz-subset0`, `libxnvctrl0`, `libminizip1t64`).
@@ -525,7 +525,7 @@ in [HMI kiosk](#hmi-kiosk).
 ## Limitations
 
 - **Not run on a VM.** Every image the app renders for exists
-  (`phenix-images/`), but none of it has booted: the historian and Wazuh render
+  (`images/`), but none of it has booted: the historian and Wazuh render
   and pass their tests only, and the Guacamole stack ran once in containers
   outside a VM, with files rendered like the app's. The HMI kiosk's script ran against
   a real FUXA and the image's Chromium on a virtual display, not on its VM

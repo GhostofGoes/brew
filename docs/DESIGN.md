@@ -22,7 +22,7 @@ user guide point here; when they disagree with it, this section is right.
 tested as far as it can be without one. The `ci` variant (the cellar slice,
 five VMs) is the furthest along: its integration test runs ot-sim, the OpenPLC
 v4 runtime, and FUXA together in Docker. Every image has a config
-([topology/phenix-images/README.md](../topology/phenix-images/README.md)); none has been built on a
+([images/README.md](../images/README.md)); none has been built on a
 phenix host.
 
 | Phase | Status | Left to do |
@@ -166,7 +166,7 @@ lists the hooks.
 - **Dockerfiles** are checked with hadolint v2.14.0 and **Compose files** with
   dclint v3.1.0. Both follow current best practice.
 - **Documentation.** Every image and every app has a README. Images share one
-  `topology/phenix-images/README.md` with a section per image; each app ships its own
+  `images/README.md` with a section per image; each app ships its own
   `README.md`. The `POSTBUILD_*` scripts in image configs are phenix defaults
   and are not linted.
 - **phenix app metadata** is validated with Pydantic, following
@@ -3435,12 +3435,12 @@ brew/
 │   ├── phenix-injects/             # -> /phenix/injects/${BRANCH_NAME}
 │   │   ├── bbmd/  brand/  desktop/  docker/  ews/  fuxa/  grafana/  guacamole/  inet-traffic/
 │   │   └── malcolm/  openplc/  ot-svc/  otsim/  sim/  vrouter/  wazuh/  wireguard/
-│   ├── phenix-images/              # Image configs (cm-*.yml) and README; built with phenix image build
 │   ├── plant/plant.yaml            # tag database (single source of truth)
 │   ├── plant/generated/{ci,full,lite}/ # plantgen output (committed, checked current)
 │   ├── tools/plantgen/             # offline generator; the cherrymountain app imports it
 │   ├── fuxa/                       # FUXA project builder (build_project.py) and the scada-fuxa and bas-fuxa projects it writes
 │   └── recipes/fire-of-the-phenix.json # BeerJSON
+├── images/                         # Image configs (cm-*.yml) and README; the Images workflow builds them, or phenix image build
 ├── apps/                           # cherrymountain_apps: the cherrymountain phenix app (with its script, systemd, and template files, which include the historian and federate units), the plantevent SCORCH component, simctl.py
 ├── sim/                            # cherrymountain_sim federates package and tests
 ├── viz/                            # cherrymountain_viz: cm-viz, the white cell's 3D view, and its tests
@@ -3817,7 +3817,7 @@ exists, and it never assumes a fixed `localhost` port.
   passes TCP 22 only from `dmz-jump` to `ews`.
 - **Upstreaming.** Generic images (`cm-otsim`, `cm-openplc`, `cm-fuxa`) are
   candidates for upstreaming to sceptre-phenix-images.
-- **Documentation and lint.** `topology/phenix-images/README.md` has one section per
+- **Documentation and lint.** `images/README.md` has one section per
   image (purpose, base, contents, build, used by, pinned versions), added in
   the same change as the image config. The hooks check each config against the
   phenix `Image` schema, run shellcheck on every `INSTALL_*` script, and run
@@ -4236,7 +4236,7 @@ title, which the open-source edition cannot change.
 | Repository lint hooks | `tools/lint/` | prek hooks that run `systemd-analyze` on units and shellcheck on shell embedded in image YAML ([§17](#17-testing-and-validation)) |
 | phenix `ot-sim` app: BACnet support (optional upstream) | `sandialabs/sceptre-phenix-apps` | The app knows only Modbus and DNP3: for a host with only a `bacnet` block it renders no I/O module and sets no `helics/federate` annotation. Until it supports per-host `bacnet: {interface: IF0:47808, instance: N, devices: [...]}` and `bacnet:` point attributes, the `cherrymountain` app adds the I/O module, the BACnet module, and the annotation for those hosts (`render_otsim`), and a test fails when the upstream app starts to render them. Rendering for the upstream version of the BACnet module is on the `feat-otsim-bacnet` branch of the phenix-apps fork ([§19](#19-risks-and-open-questions)) |
 | phenix `ot-sim` app: telnet support (optional upstream) | `sandialabs/sceptre-phenix-apps`; banner in `patsec/ot-sim` | Generate the `telnet` module config, which the `cherrymountain` app injects until then. Optionally add an SEL-style banner to ot-sim's banner map |
-| Image configs | `topology/phenix-images/` | [§15.7](#157-images) |
+| Image configs | `images/` | [§15.7](#157-images) |
 | SoH protocol probes (proposal) | `sandialabs/sceptre-phenix` | Optional upstream proposal: first-class Modbus/BACnet/OPC UA SoH checks, replacing the scripted custom tests |
 
 Until the upstream changes merge, the derived phenix container installs
@@ -4427,7 +4427,7 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
     unit and on the units that image scripts write. The default limit is an
     exposure score of 3.0, with looser per-unit limits for FUXA (3.5) and
     ot-sim (4.5), and units that mirror an upstream file are verified only.
-  - shellcheck on the shell embedded in `topology/phenix-images/*.yml`.
+  - shellcheck on the shell embedded in `images/*.yml`.
   - hadolint, dclint, and `desktop-file-validate`, which run when such files
     exist.
 
@@ -4681,7 +4681,7 @@ lists everything that is left to do.
 | ot-sim build on noble needs `pyzmq` built from source (the wheel's libzmq collides with HELICS's and segfaults the I/O module) and downloads a Go toolchain | Both are in the image recipe (§12.3); an offline build must pre-seed the Go toolchain |
 | FUXA secure-mode provisioning needs sign-in and a password change before project import | Boot script flow in §12.2, verified unattended. The project upload must include the FuxaServer device |
 | SoH capture scenario attaches monitor VMs to MGMT | Separate scenario; reserved 172.16.30.0/24; limited `captureHosts` |
-| Image configs upserted through `topology/phenix-configs/` (inferred, undocumented) | Keep them in `topology/phenix-images/` and build with `phenix image build` |
+| Image configs upserted through `topology/phenix-configs/` (inferred, undocumented) | Keep them in `images/` and build with `phenix image build` |
 | MGMT plane bypasses segmentation | nftables per device (allowing ICMP, HELICS, OpenSearch, and NTP to sim-ctl); no default route; ot-sim CPU API on localhost; exercise rules. Mirror exclusion is visibility only |
 | The BACnet module is new code, and the phenix `ot-sim` app renders nothing for a BACnet controller | The `cherrymountain` app adds the module and the I/O module to the controllers' config; both are tested offline ([§16](#16-new-and-extended-software)). Open, for the first VM run: the module under `ot-sim.service`, FUXA reading it through the BBMDs, and the null value it sends on a relinquish passing through the VM's ot-sim build. A version of the module for upstream ot-sim is on the `feat-bacnet-module` branch of the ot-sim fork, with the `ot-sim` app's rendering for it on the `feat-otsim-bacnet` branch of the phenix-apps fork. Before the range can use it in place of this one, two things have to follow: its settings are child elements, not attributes, and it reports a relinquish with an `override-tag` (1 while a command is in force, 0 after) instead of a null value |
 | FUXA's BACnet driver (node-bacnet 0.2.4) sends its Who-Is to the device's `broadcastAddress` property, or to `255.255.255.255` when it is unset, so scada-fuxa cannot reach BAS devices through `fw-ot` on its own | The `bbmd` spike ran a real FUXA 1.3.5 through the BBMDs on VyOS and on a Linux router. A BBMD on ot-svc and one on bas-bbmd, each BDT listing the other, with `/0` listening on the OPS side, and three more ACL rules: rule 2 is required, and rule 3 is optional unless devices send unsolicited I-Ams (§10.3). A host cannot run both FUXA and a BBMD. The range owner decided to keep the BBMDs and the `bas-bbmd` VM (44 VMs today). Alternatives, not used: set `broadcastAddress` to each device's IP (a unicast Who-Is, no BBMD, one FUXA device per BACnet device), or host the BAS BBMD in a device's BACnet module (no extra VM, untested). FUXA reports "connected" on any first I-Am, so health checks read a tag value. plantgen omits `broadcastAddress` on scada-fuxa (§8.1) |
