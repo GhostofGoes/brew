@@ -18,8 +18,11 @@
 #   --address HOST      the address coworkers type (CM_ADDRESS); default: this
 #                       host's IPv4 addresses
 #   --control WHO       everyone (default) or privileged (CM_CONTROL): who may
-#                       press the console's buttons
-#   --admin NAME        a player name with every privilege (CM_ADMIN)
+#                       press the console's buttons. privileged makes a console
+#                       word (CM_CONTROL_PASSWORD), saved in control-password
+#   --admin NAME        a player name with every privilege (CM_ADMIN). It gets a
+#                       password of its own (CM_ADMIN_PASSWORD), saved in
+#                       admin-password
 #   --phenix URL        phenix's web address (CM_PHENIX_URL, http://127.0.0.1:3000)
 #   --image REF         the image (CM_IMAGE, ghcr.io/ghostofgoes/brew/cm-luanti:latest)
 #   --no-pull           use the image already on this host (the air gap)
@@ -36,6 +39,8 @@ PASSWORD=${CM_PASSWORD:-}
 ADDRESS=${CM_ADDRESS:-}
 CONTROL=${CM_CONTROL:-everyone}
 ADMIN=${CM_ADMIN:-}
+ADMIN_PASSWORD=${CM_ADMIN_PASSWORD:-}
+CONTROL_PASSWORD=${CM_CONTROL_PASSWORD:-}
 PULL=1
 
 die() { echo "cm-luanti: $*" >&2; exit 1; }
@@ -44,13 +49,53 @@ need() { command -v "$1" >/dev/null 2>&1 || die "this needs $1"; }
 
 usage() { sed -n '2,/^set -euo/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; }
 
+# GET a phenix API path, with the API token when there is one.
+phenix_get() {
+    local auth=()
+    [[ -n ${CM_PHENIX_TOKEN:-} ]] && auth=(-H "Authorization: Bearer $CM_PHENIX_TOKEN")
+    curl -fsS --max-time 5 "${auth[@]}" "$PHENIX/api/v1/$1" 2>/dev/null
+}
+
+# Print the values of one key, one per line, from the objects of a phenix JSON
+# list that also have where=true (or all of them without where). python3 reads
+# the JSON; without it, a pattern that expects phenix's own key order.
+json_values() {
+    local key=$1 where=${2:-}
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -c '
+import json, sys
+key, where = sys.argv[1], sys.argv[2]
+def objects(d):
+    if isinstance(d, dict):
+        yield d
+        for v in d.values():
+            yield from objects(v)
+    elif isinstance(d, list):
+        for v in d:
+            yield from objects(v)
+try:
+    doc = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+for o in objects(doc):
+    if key in o and (not where or o.get(where) is True):
+        print(o[key])
+' "$key" "$where"
+    elif [[ -n $where ]]; then
+        tr '{' '\n' | grep -E "\"$where\": *true" | grep -oE "\"$key\": *\"?[^,\"}]*" | sed -E 's/.*: *"?//'
+    else
+        grep -oE "\"$key\": *\"?[^,\"}]*" | sed -E 's/.*: *"?//'
+    fi
+}
+
 # The running experiment that has sim-ctl, from phenix's API.
 find_experiment() {
-    local list name
-    list=$(curl -fsS --max-time 5 "$PHENIX/api/v1/experiments" 2>/dev/null) ||
-        die "phenix does not answer at $PHENIX (set --phenix, or --experiment)"
+    local list running name
+    list=$(phenix_get experiments) ||
+        die "phenix does not answer at $PHENIX (set --phenix or CM_PHENIX_TOKEN, or pass --experiment)"
+    running=$(json_values name running <<<"$list")
     for name in cherrymountain-brewery cherrymountain-lite; do
-        if grep -Eq "\"name\": *\"$name\"[^}]*\"running\": *true|\"running\": *true[^}]*\"name\": *\"$name\"" <<<"$list"; then
+        if grep -qxF "$name" <<<"$running"; then
             echo "$name"
             return
         fi
@@ -60,29 +105,54 @@ find_experiment() {
 
 # The host ports of sim-ctl's tunnels to cm-viz (8090) and the event API (8080).
 check_tunnels() {
-    local fw
-    fw=$(curl -fsS --max-time 5 "$PHENIX/api/v1/experiments/$EXPERIMENT/vms/sim-ctl/forwards" 2>/dev/null) || {
+    local fw ports
+    fw=$(phenix_get "experiments/$EXPERIMENT/vms/sim-ctl/forwards") || {
         say "warning: phenix did not list sim-ctl's tunnels in $EXPERIMENT; the world waits for them"
         return
     }
+    ports=$(json_values dstPort <<<"$fw")
     for port in 8090 8080; do
-        grep -Eq "\"dstPort\": *${port}[,}]" <<<"$fw" ||
+        grep -qxF "$port" <<<"$ports" ||
             say "warning: sim-ctl has no tunnel to port $port yet (is the simulation up?); the world waits for it"
     done
 }
 
-saved_password() {
-    if [[ -n $PASSWORD ]]; then
-        :
-    elif [[ -s $STATE/password ]]; then
-        PASSWORD=$(<"$STATE/password")
-    else
-        # Ten letters and digits, without the ones people misread (0 O 1 l I).
-        PASSWORD=$(LC_ALL=C tr -dc 'abcdefghijkmnpqrstuvwxyz23456789' </dev/urandom | head -c 10 || true)
-    fi
+# Ten letters and digits, without the ones people misread (0 O 1 l I).
+new_word() { LC_ALL=C tr -dc 'abcdefghijkmnpqrstuvwxyz23456789' </dev/urandom | head -c 10 || true; }
+
+# keep FILE VALUE: VALUE, or the word saved in $STATE/FILE, or a new one; saved
+# in $STATE/FILE (mode 600) either way.
+keep() {
+    local file=$STATE/$1 value=$2
+    if [[ -z $value && -s $file ]]; then value=$(<"$file"); fi
+    [[ -n $value ]] || value=$(new_word)
+    [[ $value != *[[:space:]]* ]] || die "a password has no spaces or line breaks"
     mkdir -p "$STATE"
-    (umask 077 && printf '%s\n' "$PASSWORD" >"$STATE/password")
+    (umask 077 && printf '%s\n' "$value" >"$file")
+    echo "$value"
+}
+
+saved_passwords() {
+    PASSWORD=$(keep password "$PASSWORD")
     printf '%s\n' "$PORT" >"$STATE/port"
+    if [[ -n $ADMIN ]]; then ADMIN_PASSWORD=$(keep admin-password "$ADMIN_PASSWORD"); fi
+    if [[ $CONTROL == privileged ]]; then CONTROL_PASSWORD=$(keep control-password "$CONTROL_PASSWORD"); fi
+}
+
+# What only the operator reads: never on the card.
+print_secrets() {
+    [[ -n $ADMIN || $CONTROL == privileged ]] || return 0
+    echo
+    echo "  For you only, not for the card:"
+    if [[ -n $ADMIN ]]; then
+        echo "    Admin: log in as $ADMIN with the password $ADMIN_PASSWORD"
+        echo "    (saved in $STATE/admin-password)."
+    fi
+    if [[ $CONTROL == privileged ]]; then
+        echo "    Console word: $CONTROL_PASSWORD. Give it to the white cell; inside,"
+        echo "    /cmunlock $CONTROL_PASSWORD opens the console until the player leaves"
+        echo "    (saved in $STATE/control-password)."
+    fi
 }
 
 addresses() {
@@ -126,10 +196,10 @@ print_join() {
     2. Open Luanti and pick the Join Game tab.
     3. Address: $addrs    Port: $PORT
     4. Name: any name you like.   Password: $PASSWORD
-       The first time, Luanti asks you to confirm the password: it becomes
-       the password of your name on this server.
     5. Press Login. Inside: press K to fly, J to go fast; /cmcam cellar,
        fermenters, controls, power or topology jumps to a view.
+    6. To keep your name, change its password: Esc, Change Password.
+       Until then, anyone with this password can log in as you.
 
   The world shows the plant's ground truth: give the password to the white
   cell and guests, not to trainees. The port is UDP $PORT on this host.
@@ -159,8 +229,9 @@ cmd_up() {
     [[ $CONTROL == everyone || $CONTROL == privileged ]] || die "--control is everyone or privileged"
     [[ -n $EXPERIMENT ]] || EXPERIMENT=$(find_experiment)
     say "experiment $EXPERIMENT, phenix at $PHENIX"
+    [[ -z $ADMIN || $ADMIN =~ ^[A-Za-z0-9_-]{1,20}$ ]] || die "--admin is a Luanti name: up to 20 letters, digits, - and _"
     check_tunnels
-    saved_password
+    saved_passwords
     if ((PULL)); then
         docker pull -q "$IMAGE" >/dev/null || die "could not pull $IMAGE (in the air gap: docker load it, then use --no-pull)"
     fi
@@ -172,6 +243,7 @@ cmd_up() {
         -e CM_PASSWORD="$PASSWORD" -e CM_PORT="$PORT" -e CM_CONTROL="$CONTROL" \
         -e CM_ADMIN="$ADMIN" -e CM_PHENIX_URL="$PHENIX" -e CM_EXPERIMENT="$EXPERIMENT" \
         -e CM_PHENIX_TOKEN="${CM_PHENIX_TOKEN:-}" \
+        -e CM_ADMIN_PASSWORD="$ADMIN_PASSWORD" -e CM_CONTROL_PASSWORD="$CONTROL_PASSWORD" \
         "$IMAGE" >/dev/null
     say "started $NAME ($IMAGE); waiting for the world"
     local i
@@ -188,6 +260,7 @@ cmd_up() {
         ((i == 30)) && say "warning: no frame from cm-viz yet; see: $0 status"
         sleep 1
     done
+    print_secrets
     print_join
 }
 
@@ -201,7 +274,7 @@ cmd_status() {
     docker exec "$NAME" sh -c 'cat /data/world/cm_world_status.json 2>/dev/null' |
         sed -E 's/.*"players":([0-9]+).*"seq":([-0-9]+),"sim_t_s":([0-9.]+).*/players \1, cm-viz frame \2, sim time \3 s/' || true
     echo
-    docker logs --tail 200 "$NAME" 2>&1 | grep -E "cm_world: (cm-viz|the event API|CONTROL)|joins game|leaves game" | tail -10 || true
+    docker logs --tail 200 "$NAME" 2>&1 | grep -E "cm_world: (cm-viz|the event API|the admin|CONTROL|CONSOLE|console)|joins game|leaves game" | tail -10 || true
 }
 
 case ${1:-} in
@@ -214,7 +287,7 @@ case ${1:-} in
         need docker
         docker rm -f "$NAME" >/dev/null 2>&1 || true
         docker volume rm "$VOLUME" >/dev/null 2>&1 || true
-        rm -f "$STATE/password"
+        rm -f "$STATE/password" "$STATE/admin-password" "$STATE/control-password"
         say "stopped, and deleted every account and the saved password"
         ;;
     -h | --help | help | "") usage ;;

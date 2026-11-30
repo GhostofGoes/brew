@@ -51,7 +51,10 @@ core.register_on_joinplayer(function(p)
   local slot = joins
   joins = joins + 1
   core.after(1, function() if p:is_player() then place(p, start, slot) end end)
-  if not tour then for _, line in ipairs(WELCOME) do core.chat_send_player(p:get_player_name(), line) end end
+  if not tour then
+    for _, line in ipairs(WELCOME) do core.chat_send_player(p:get_player_name(), line) end
+    for _, line in ipairs(cm.access.welcome()) do core.chat_send_player(p:get_player_name(), line) end
+  end
   if tour then
     -- "cellar@25,power@60": go to a preset at a time (s after joining).
     local last_t = 0

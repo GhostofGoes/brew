@@ -19,6 +19,7 @@ import argparse
 import asyncio
 import json
 import logging
+import queue
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,11 +36,39 @@ LOG: logging.Logger = logging.getLogger("luanti-harness")
 MAX_BODY: int = 16 * 1024
 
 
+class HarnessSource(LocalSource):
+    """cm-viz's ``LocalSource``, with steps that other threads hand over.
+
+    Only the federation thread touches ``steps``: the event API puts a step in a
+    queue, and ``advance_to`` moves the queue into ``steps`` before it steps.
+    """
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        # Before LocalSource.__init__, which may already advance (fast forward).
+        self.pending: queue.SimpleQueue[Step] = queue.SimpleQueue()
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+
+    def add_step(self, step: Step) -> None:
+        """Apply ``step`` at the federation thread's next advance (thread-safe)."""
+        self.pending.put(step)
+
+    def advance_to(self, t_s: float) -> None:
+        new: list[Step] = []
+        while True:
+            try:
+                new.append(self.pending.get_nowait())
+            except queue.Empty:
+                break
+        if new:
+            self.steps = sorted([*self.steps, *new], key=lambda s: s.at_s)
+        super().advance_to(t_s)
+
+
 class EventApi:
     """The parts of sim-ctl's event API that the world uses."""
 
-    def __init__(self, source: LocalSource) -> None:
-        self.source: LocalSource = source
+    def __init__(self, source: HarnessSource) -> None:
+        self.source: HarnessSource = source
         self.events: list[dict[str, object]] = []
         self.lock: threading.Lock = threading.Lock()
 
@@ -54,8 +83,7 @@ class EventApi:
             payload={"type": req.event, "params": req.params, "id": event_id},
             note=f"event api: {req.event}",
         )
-        # The federation thread applies due steps at its next advance.
-        self.source.steps = sorted([*self.source.steps, step], key=lambda s: s.at_s)
+        self.source.add_step(step)
         entry: dict[str, object] = {
             "id": event_id,
             "event": req.event,
@@ -123,7 +151,7 @@ def main() -> None:
     ap.add_argument("--events-port", type=int, default=8080, help="the event API (the world's events_url)")
     args = ap.parse_args()
     logging.basicConfig(level="INFO", format="%(asctime)s %(name)s %(message)s")
-    source = LocalSource(
+    source = HarnessSource(
         args.helics, speed=args.speed, scenario=args.scenario, fast_forward_s=args.fast_forward
     )
     source.start()

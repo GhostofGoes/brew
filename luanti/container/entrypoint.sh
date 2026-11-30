@@ -13,6 +13,11 @@
 #   CM_EVENTS_URL   the event API when there is no phenix (the harness)
 #   CM_CONTROL      everyone (default) or privileged: who may use the console
 #   CM_ADMIN        a player name that gets every privilege
+#   CM_ADMIN_PASSWORD  the admin's own password, set at every start (required
+#                   with CM_ADMIN and CM_PASSWORD: the join password must not
+#                   open the admin's name)
+#   CM_CONTROL_PASSWORD  the white cell's word for /cmunlock when CM_CONTROL is
+#                   privileged
 #   CM_PORT         the UDP port (30000)
 #   CM_SERVER_BIN   run this server binary as the current user instead (tests)
 set -euo pipefail
@@ -33,6 +38,19 @@ case ${CM_CONTROL:-everyone} in
         ;;
 esac
 
+if [[ -n ${CM_ADMIN:-} && -n ${CM_PASSWORD:-} && -z ${CM_ADMIN_PASSWORD:-} ]]; then
+    echo "cm-luanti: CM_ADMIN needs CM_ADMIN_PASSWORD, or anyone with the join password can log in as ${CM_ADMIN}" >&2
+    exit 64
+fi
+# A value is one line of minetest.conf; a newline would add settings.
+for var in CM_PASSWORD CM_ADMIN CM_ADMIN_PASSWORD CM_CONTROL_PASSWORD CM_SERVER_NAME CM_MOTD \
+    CM_PHENIX_URL CM_PHENIX_TOKEN CM_EXPERIMENT CM_FRAME_URL CM_EVENTS_URL; do
+    if [[ ${!var:-} == *$'\n'* || ${!var:-} == *$'\r'* ]]; then
+        echo "cm-luanti: $var has a line break" >&2
+        exit 64
+    fi
+done
+
 mkdir -p "$data/world"
 {
     echo "# Written by the cm-luanti entry point at each start; set the environment instead."
@@ -52,11 +70,13 @@ mkdir -p "$data/world"
     echo "creative_mode = true"
     echo "static_spawnpoint = 13,13,-17"
     if [[ -n ${CM_PASSWORD:-} ]]; then
-        # A new player types this once; it becomes the password of that name.
+        # A new name logs in with this, and keeps it until the player changes it.
         echo "default_password = ${CM_PASSWORD}"
         echo "disallow_empty_password = true"
     fi
     if [[ -n ${CM_ADMIN:-} ]]; then echo "name = ${CM_ADMIN}"; fi
+    if [[ -n ${CM_ADMIN_PASSWORD:-} ]]; then echo "cm_world.admin_password = ${CM_ADMIN_PASSWORD}"; fi
+    if [[ -n ${CM_CONTROL_PASSWORD:-} ]]; then echo "cm_world.control_password = ${CM_CONTROL_PASSWORD}"; fi
     echo "cm_world.control = ${CM_CONTROL:-everyone}"
     echo "cm_world.view = ${CM_VIEW:-truth}"
     if [[ -n ${CM_PHENIX_URL:-} ]]; then echo "cm_world.phenix_url = ${CM_PHENIX_URL}"; fi

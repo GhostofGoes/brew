@@ -1,6 +1,7 @@
 -- cm_world: the CherryMountain plant in Luanti, live from cm-viz's /frame.json
 -- (luanti/README.md). Modules:
 --   feeds.lua     where cm-viz and the event API are (phenix's tunnels)
+--   access.lua    the admin's password, who may use the console
 --   common.lua    nodes, colors, helpers, the scale
 --   cellar.lua    the cellar and fermenters scenes
 --   power.lua     the plant power scene
@@ -20,6 +21,7 @@ cm.settings = {
 --- "truth" (what cm-viz shows by default) or "operator" (what the HMI shows).
 cm.view = core.settings:get("cm_world.view") == "operator" and "operator" or "truth"
 dofile(MP .. "/feeds.lua")
+dofile(MP .. "/access.lua")
 dofile(MP .. "/common.lua")
 dofile(MP .. "/cellar.lua")
 dofile(MP .. "/power.lua")
@@ -59,6 +61,9 @@ end)
 cm.last = { seq = -1 }
 local force = false
 function cm.set_view(view, who)
+  if not core.check_player_privs(who, { cm_control = true }) then
+    return false, "you need the cm_control privilege to switch the view for everyone"
+  end
   if view ~= "truth" and view ~= "operator" then return false, "the view is truth or operator" end
   cm.view, force = view, true
   if cm.controls.view_label then cm.relabel(cm.controls.view_label, "View: " .. view) end
@@ -66,6 +71,7 @@ function cm.set_view(view, who)
   return true, "view " .. view
 end
 core.register_chatcommand("cmview", { params = "<truth|operator>", description = "Show the truth or what the operator's HMI shows",
+  privs = { cm_control = true },
   func = function(name, param) return cm.set_view(param ~= "" and param or (cm.view == "truth" and "operator" or "truth"), name) end })
 
 -- Poll the frame; apply only a new one. A failed fetch or a stale frame greys the HUD.
@@ -90,22 +96,26 @@ core.register_globalstep(function(dtime)
     if not (f and f.cellar and f.power) or (f.seq == cm.last.seq and not force) then return end
     force = false
     local t0 = core.get_us_time()
+    -- An error here must not stop the server, so the whole frame, the HUD
+    -- included, is applied under pcall.
     local ok, err = pcall(function()
       local c = cm.cellar.apply(f)
       local p = cm.power.apply(f)
       cm.last = { seq = f.seq, sim_t_s = f.sim_t_s, cellar = c, power = p, findings = #(f.findings or {}),
         controls = cm.controls.log, players = #core.get_connected_players(), apply_ms = (core.get_us_time() - t0) / 1000 }
+      local lines = { "CherryMountain (cm-viz frame " .. tostring(f.seq) .. ", " .. tostring(f.source) .. ")",
+        "Sim time " .. tostring(f.sim_time) .. "    CO2 " .. cm.fmt(c.avg_ppm) .. " ppm    grid " .. cm.fmt(f.power.grid_kw) .. " kW" }
+      if cm.view == "operator" then
+        lines[#lines + 1] = f.operator and ("OPERATOR VIEW: what the HMI shows" .. (f.operator.frozen and " (frozen)" or ""))
+          or "OPERATOR VIEW: no HMI data in this frame, showing the truth"
+      end
+      for _, fd in ipairs(f.findings or {}) do
+        lines[#lines + 1] = string.upper(tostring(fd.level or "info")) .. ": " .. tostring(fd.text)
+      end
+      if cm.controls.last_text then lines[#lines + 1] = cm.controls.last_text end
+      cm.hud_set(lines, f.stale)
+      if cm.settings.write_status then cm.write_world_file("cm_world_status.json", core.write_json(cm.last)) end
     end)
-    if not ok then core.log("error", "cm_world: " .. tostring(err)); return end
-    local lines = { "CherryMountain (cm-viz frame " .. f.seq .. ", " .. f.source .. ")",
-      "Sim time " .. tostring(f.sim_time) .. "    CO2 " .. cm.fmt(cm.last.cellar.avg_ppm) .. " ppm    grid " .. cm.fmt(f.power.grid_kw) .. " kW" }
-    if cm.view == "operator" then
-      lines[#lines + 1] = f.operator and ("OPERATOR VIEW: what the HMI shows" .. (f.operator.frozen and " (frozen)" or ""))
-        or "OPERATOR VIEW: no HMI data in this frame, showing the truth"
-    end
-    for _, fd in ipairs(f.findings or {}) do lines[#lines + 1] = string.upper(fd.level) .. ": " .. fd.text end
-    if cm.controls.last_text then lines[#lines + 1] = cm.controls.last_text end
-    cm.hud_set(lines, f.stale)
-    if cm.settings.write_status then cm.write_world_file("cm_world_status.json", core.write_json(cm.last)) end
+    if not ok then core.log("error", "cm_world: frame " .. tostring(f.seq) .. ": " .. tostring(err)) end
   end)
 end)

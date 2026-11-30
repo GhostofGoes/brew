@@ -27,21 +27,19 @@ for _, a in ipairs(K.ACTIONS) do BY_ID[a.id] = a end
 local COOLDOWN_S = 3
 local last_sent = {}
 
-core.register_privilege("cm_control", { description = "Use the white cell's console (sends events to the plant)", give_to_singleplayer = true })
-
--- "everyone" (the default) gives cm_control to every player who joins; with
--- "privileged" only players an admin grants it to (/grant <name> cm_control).
-function K.everyone() return (core.settings:get("cm_world.control") or "everyone") == "everyone" end
-core.register_on_joinplayer(function(p)
-  if K.everyone() then
-    local privs = core.get_player_privs(p:get_player_name())
-    if not privs.cm_control then privs.cm_control = true; core.set_player_privs(p:get_player_name(), privs) end
-  end
-end)
+--- The newest console actions kept in memory (and in the status file); the
+--- whole history is in cm_world_controls.log.
+local KEEP = 50
 
 local function log_line(entry)
   local fh = io.open(core.get_worldpath() .. "/cm_world_controls.log", "a")
   if fh then fh:write(core.write_json(entry) .. "\n"); fh:close() end
+end
+
+local function remember(entry)
+  table.insert(K.log, entry)
+  if #K.log > KEEP then table.remove(K.log, 1) end
+  log_line(entry)
 end
 
 local function say(text)
@@ -55,7 +53,7 @@ function K.press(id, who)
   local a = BY_ID[id]
   if not a then
     say("CONTROL REFUSED: " .. tostring(id) .. " by " .. who .. " (not on the console)")
-    table.insert(K.log, { action = id, by = who, ok = false, code = "unknown" })
+    remember({ action = tostring(id), by = who, ok = false, code = "unknown", sim_t_s = cm.last.sim_t_s })
     return false, "unknown action; one of: " .. table.concat((function() local t = {}; for _, x in ipairs(K.ACTIONS) do t[#t + 1] = x.id end; return t end)(), ", ")
   end
   if who ~= "autopress" and not core.check_player_privs(who, { cm_control = true }) then
@@ -77,8 +75,7 @@ function K.press(id, who)
     end
     say((ok and "CONTROL: " or "CONTROL FAILED: ") .. a.text .. " by " .. who .. why)
     local entry = { action = id, event = a.event.event, by = who, ok = ok, code = res.code, sim_t_s = cm.last.sim_t_s }
-    table.insert(K.log, entry)
-    log_line(entry)
+    remember(entry)
   end)
   return true, "sent: " .. a.text
 end
@@ -101,12 +98,19 @@ for _, a in ipairs(K.ACTIONS) do
 end
 
 -- The view switch: the world shows the truth (the default) or what the
--- operator's HMI shows, like cm-viz's "o" key. It changes the world for everyone.
+-- operator's HMI shows, like cm-viz's "o" key. It changes the world for
+-- everyone, so it needs cm_control like the other buttons.
+local function toggle_view(who)
+  if not (who and who:is_player()) then return end
+  local name = who:get_player_name()
+  local _, msg = cm.set_view(cm.view == "truth" and "operator" or "truth", name)
+  if msg then core.chat_send_player(name, msg) end
+end
 core.register_node("cm_world:btn_view", {
   description = "Truth / operator view", tiles = { "cm_steel.png", "cm_steel.png", "cm_lamp.png^[colorize:#" .. cm.COLOR.info .. ":120" },
   paramtype2 = "facedir", light_source = 8, groups = cm.fixed,
-  on_rightclick = function(_, _, who) if who and who:is_player() then cm.set_view(cm.view == "truth" and "operator" or "truth", who:get_player_name()) end end,
-  on_punch = function(_, _, who) if who and who:is_player() then cm.set_view(cm.view == "truth" and "operator" or "truth", who:get_player_name()) end end,
+  on_rightclick = function(_, _, who) toggle_view(who) end,
+  on_punch = function(_, _, who) toggle_view(who) end,
 })
 
 function K.build()

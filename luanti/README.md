@@ -33,10 +33,10 @@ coworkers:
     2. Open Luanti and pick the Join Game tab.
     3. Address: 10.0.0.5    Port: 30000
     4. Name: any name you like.   Password: k7rmd3xq2p
-       The first time, Luanti asks you to confirm the password: it becomes
-       the password of your name on this server.
     5. Press Login. Inside: press K to fly, J to go fast; /cmcam cellar,
        fermenters, controls, power or topology jumps to a view.
+    6. To keep your name, change its password: Esc, Change Password.
+       Until then, anyone with this password can log in as you.
 ```
 
 The password is random the first time. The script saves it in
@@ -59,13 +59,20 @@ were tested.
 | `--password WORD` | `CM_PASSWORD` | The saved one, or a new random one |
 | `--port N` | `CM_PORT` | 30000 (UDP) |
 | `--address HOST` | `CM_ADDRESS` | This host's IPv4 addresses, for the card only |
-| `--control WHO` | `CM_CONTROL` | `everyone`. `privileged` limits the console to players with `cm_control` |
-| `--admin NAME` | `CM_ADMIN` | None. That player name gets every privilege |
+| `--control WHO` | `CM_CONTROL` | `everyone`. `privileged` limits the console to players with `cm_control` and makes a console word |
+| `--admin NAME` | `CM_ADMIN` | None. That player name gets every privilege and a password of its own |
+| | `CM_ADMIN_PASSWORD` | The saved one, or a new random one (with `--admin`) |
+| | `CM_CONTROL_PASSWORD` | The saved console word, or a new random one (with `--control privileged`) |
 | `--phenix URL` | `CM_PHENIX_URL` | `http://127.0.0.1:3000` |
 | `--image REF` | `CM_IMAGE` | `ghcr.io/ghostofgoes/brew/cm-luanti:latest` |
 | `--no-pull` | | Pulls the image. Use `--no-pull` in the air gap |
 
 When phenix needs a login, set `CM_PHENIX_TOKEN` to an API token.
+
+With `--admin` or `--control privileged`, `up` also prints the admin's password
+and the console word, above the card and for you only. They are saved in
+`~/.config/cm-luanti/admin-password` and `control-password`. Do not put them on
+the card.
 
 If coworkers cannot connect, check the host's firewall. The card shows the `ufw`
 or `firewalld` command when one of them blocks the port. Luanti uses UDP only.
@@ -125,9 +132,9 @@ a button, punch it or right-click it. `/cm <action>` does the same from the chat
 
 Each event carries `source: luanti:<player>`. The mod writes each press, with the
 player and sim-ctl's answer, to `cm_world_controls.log` in the world directory.
-The mod refuses an action that is not on the console and logs the refusal.
-sim-ctl validates each event as it does for `plantevent`. Each action has a
-3-second cooldown.
+The mod refuses an action that is not on the console and logs the refusal there
+too. The status file keeps the last 50 presses. sim-ctl validates each event as
+it does for `plantevent`. Each action has a 3-second cooldown.
 
 ### What the world shows
 
@@ -149,14 +156,26 @@ sim-ctl validates each event as it does for `plantevent`. Each action has a
 
 ### Access
 
-- A new player needs the join password (`default_password` with
-  `disallow_empty_password`). The password the player types the first time
-  becomes the password of that name.
+- A new name logs in with the join password (`default_password` with
+  `disallow_empty_password`). Luanti does not ask for a new password. The join
+  password stays the password of that name until the player changes it inside
+  (Esc, Change Password). Until then, anyone with the join password can log in
+  under that name. The world tells each player this when they join.
+- The admin (`--admin`) does not use the join password. The mod sets the
+  admin's own password (`CM_ADMIN_PASSWORD`) at every start, so a guest cannot
+  take the admin's name, even before the admin first joins. The image refuses to
+  start with an admin and a join password but no admin password.
 - No one can dig or build: the world is protected except for players with the
   `server` privilege.
 - The console needs `cm_control`. With `--control everyone`, each player gets it
-  on joining. With `--control privileged`, grant it by hand with
-  `/grant <name> cm_control`. The admin (`--admin`) can do that.
+  on joining. With `--control privileged`, a player types
+  `/cmunlock <word>` with the console word. That gives `cm_control` until the
+  player leaves. A wrong word waits 5 seconds and goes in the log. Because the
+  grant ends with the session, someone who logs in under another player's name
+  does not get that player's console. The admin can also
+  `/grant <name> cm_control`, which also lasts until that player leaves.
+- `/cmview` and the View button change the view for everyone, so they also need
+  `cm_control`.
 - Anyone who can reach the phenix host can reach the event API without the
   world. The world adds no new path to the plant.
 
@@ -167,7 +186,7 @@ sim-ctl validates each event as it does for `plantevent`. Each action has a
 | `cm-luanti.sh` | The launcher on the phenix host |
 | `Dockerfile`, `container/entrypoint.sh` | The image: linuxserver.io's Luanti 5.18 server (pinned by digest) and the game. The entry point writes the settings from `CM_*` variables and runs the server as an unprivileged user |
 | `game/cherrymountain/` | The game: `cm_world` (the plant, the console, the feeds, the HUD, the tour) and `cm_player` (the player model) |
-| `harness.py` | cm-viz's offline harness, and an event API that validates like sim-ctl's and queues the event in the federation. For work without a range |
+| `harness.py` | cm-viz's offline harness, and an event API that validates like sim-ctl's and hands the event to the federation's thread. For work without a range |
 | `tools/smoke_test.py` | The headless test: no client, no display |
 | `tools/fake_phenix.py` | A stand-in for the two phenix API calls, for the smoke test |
 | `tools/make_media.py` | Writes the textures and the player model with no library |

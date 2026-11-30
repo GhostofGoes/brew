@@ -110,6 +110,8 @@ class Run:
             "CM_PORT": str(self.game_port),
             "CM_PHENIX_URL": f"http://127.0.0.1:{self.phenix}",
             "CM_EXPERIMENT": "cherrymountain-lite",
+            "CM_ADMIN": "smokeadmin",
+            "CM_ADMIN_PASSWORD": "smoke-admin",
             "CM_EXTRA_CONF": "cm_world.autopress = nope@20,fans-on@60,spunding-fault@65",
         }
         if self.engine == "image":
@@ -164,7 +166,12 @@ def check(run: Run) -> None:
              "the spunding-fault button's event passes sim-ctl's validation")
     log = run.server_log()
     assert "CONTROL REFUSED: nope" in log, "the refused action was not logged"
-    print("  ok   the action off the console was refused and logged")
+    s = run.status() or {}
+    assert any(c.get("action") == "nope" and c.get("code") == "unknown" for c in (s.get("controls") or [])), \
+        "the refused action is not in the console's history"
+    print("  ok   the action off the console was refused, logged, and kept in the history")
+    assert "the admin smokeadmin has a password of its own" in log, "the admin's own password was not set"
+    print("  ok   the admin got a password of its own, not the join password")
     assert "cm-viz is at http://127.0.0.1:1/" in log and f"cm-viz is at http://127.0.0.1:{run.view}/" in log, \
         "the world did not follow cm-viz's tunnel to its new port"
     print("  ok   the world followed cm-viz's tunnel from the dead port to the live one")
@@ -172,6 +179,21 @@ def check(run: Run) -> None:
     version = re.search(r"\b(5\.\d+\.\d+)\b", log)
     print(f"  info {built[-1].split('cm_world: ')[-1] if built else 'no build line'};"
           f" server {version.group(1) if version else '?'}; total {time.time() - t0:.0f} s")
+
+
+def check_entrypoint() -> None:
+    """The entry point refuses settings that would open the admin's name or the conf."""
+    entry = LUANTI / "container" / "entrypoint.sh"
+    with tempfile.TemporaryDirectory() as tmp:
+        base = {"PATH": os.environ["PATH"], "CM_DATA": tmp, "CM_SERVER_BIN": "/bin/true"}
+        cases = {
+            "an admin without its own password": {"CM_PASSWORD": "x", "CM_ADMIN": "boss"},
+            "a line break in a value": {"CM_PASSWORD": "x\nname = boss"},
+        }
+        for what, env in cases.items():
+            done = subprocess.run(["bash", str(entry)], env={**base, **env}, capture_output=True, check=False)
+            assert done.returncode == 64, f"the entry point took {what}: {done.stderr!r}"
+            print(f"  ok   the entry point refuses {what}")
 
 
 def main() -> int:
@@ -185,6 +207,7 @@ def main() -> int:
     print(f"engine {args.engine} ({args.image if args.engine == 'image' else 'luantiserver on PATH'}); work dir {run.tmp}")
     failed = False
     try:
+        check_entrypoint()
         run.start()
         check(run)
     except AssertionError as exc:
