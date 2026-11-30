@@ -102,7 +102,7 @@ def test_the_vendor_path_matches_the_topology(topology_nodes: dict[str, dict]) -
 def test_life_safety_addresses_match_plantgen(repo: Path) -> None:
     """The coil numbers the life-safety rules and notices name (DESIGN.md 6.3, 6.7)
     are plantgen's, and the power-state bit Zeek watches is still load shed."""
-    regs = json.loads((repo / "plant" / "generated" / "full" / "registers.json").read_text())
+    regs = json.loads((repo / "topology" / "plant" / "generated" / "full" / "registers.json").read_text())
     by_tag = {r["tag"]: r for r in regs["registers"]}
     valve = by_tag["UTL.CO2.XV01.CMD"]
     assert (valve["rio"], valve["otsim_register"], valve["slave_pdu_address"]) == ("rio-utilities", 4, 804)
@@ -124,7 +124,7 @@ def test_life_safety_addresses_match_plantgen(repo: Path) -> None:
 
 
 def test_the_dnp3_master_is_the_utility_derms_address(repo: Path) -> None:
-    text = (repo / "plc" / "../phenix-configs/topology-core.yml").resolve().read_text()
+    text = (repo / "topology" / "phenix-configs" / "topology-core.yml").read_text()
     assert "192.0.2.10" in text
     assert text.count("![192.0.2.10]") == 0
     assert RULES.read_text().count("![192.0.2.10]") == 4

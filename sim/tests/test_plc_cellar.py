@@ -17,7 +17,7 @@ import st_engine
 from cherrymountain_sim.federate import CellarFederate, HelicsConfig, build
 from cherrymountain_sim.plcloop import PlcLink
 
-FULL: Path = Path(__file__).resolve().parents[2] / "plant" / "generated" / "full"
+FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full"
 SCAN_NS: int = 100_000_000  # the task interval: 100 ms
 SETTLE: int = 600  # scans a reading must hold before it ends a stage (60 s)
 EMPTY, FERMENTING, REST, CRASH = 0, 1, 2, 3

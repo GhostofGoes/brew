@@ -1,6 +1,6 @@
 """The brand on the workstations: the wallpaper, the mark, and the script that sets the
 wallpaper in the Xfce session. The script runs against a stand-in xfconf-query; what a real
-desktop does with it is for the first boot (phenix-images/README.md)."""
+desktop does with it is for the first boot (topology/phenix-images/README.md)."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def test_the_desktops_run_below_the_wallpapers_size() -> None:
     """The desktops are 1440x900 (the lightdm display-setup-script of both images), so the
     1920x1080 wallpaper is the one they take, not the 3840x2160 one."""
     for image in ("cm-desktop.yml", "cm-ews.yml"):
-        assert "--mode 1440x900" in (ROOT / "phenix-images" / image).read_text()
+        assert "--mode 1440x900" in (ROOT / "topology" / "phenix-images" / image).read_text()
     width, height = struct.unpack(">II", (INJECTS / "brand" / "wallpaper-1080p.png").read_bytes()[16:24])
     assert (width, height) == (1920, 1080) and width >= 1440 and height >= 900
 

@@ -1,4 +1,4 @@
-"""The ot-sim BACnet module (phenix-injects/otsim/cm_otsim_bacnet.py) against
+"""The ot-sim BACnet module (topology/phenix-injects/otsim/cm_otsim_bacnet.py) against
 a real BACpypes3 client and real ZeroMQ sockets, all on loopback."""
 
 from __future__ import annotations

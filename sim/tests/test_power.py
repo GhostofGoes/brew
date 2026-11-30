@@ -13,7 +13,7 @@ from cherrymountain_sim.power import RANGE_A, ClockRegisters, PowerFederate
 from cherrymountain_sim.tariff import Meter, Tariff
 
 FULL: Path = (
-    Path(__file__).resolve().parents[2] / "plant" / "generated" / "full" / "helics.json"
+    Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 )
 
 

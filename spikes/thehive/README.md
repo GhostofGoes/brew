@@ -21,7 +21,7 @@ alerts are routed through Wazuh. Both parts were proved in Docker; see
 ## Background
 
 What the SOC has today ([§14](../../docs/DESIGN.md#14-blue-team-monitoring),
-`phenix-configs/topology-soc.yml`):
+`topology/phenix-configs/topology-soc.yml`):
 
 - **Wazuh 4.14** on `wazuh` (4 vCPU / 8 GB) collects the following:
   - host logs from the agents in OPS, HMI, BAS, DMZ, and SOC
@@ -382,7 +382,7 @@ with a 2 GB limit, plus its analyzer containers. So TheHive needs **4 vCPU /
   existing `cm-load-images.service`.
 - The compose file, `cm-ir-provision`, `cm-ir-health`, the case templates
   (JSON), and the asset types are injected by the topology from
-  `phenix-injects/ir/`.
+  `topology/phenix-injects/ir/`.
 - The range has no internet. The image build does, but Docker Hub answered
   **429 Too Many Requests** during this spike, so pull from GHCR (IRIS) and a
   mirror for RabbitMQ (`public.ecr.aws/docker/library/rabbitmq`), by digest.
@@ -397,7 +397,7 @@ Phase 0 is this spike. Phase 1 starts only with the owner's go.
 
 | Phase | Work | Exit criteria | Est. |
 |---|---|---|---|
-| 1. Image and module | `cm-ir` image; `topology-ir.yml`; `phenix-injects/ir/` (compose by digest, `cm-ir-provision`, `cm-ir-health`, `65-ir.sh`, nftables); `cherrymountain` app: `RangeSecrets` gains `iris_admin_password`, `iris_admin_api_key`, the Postgres passwords, `iris_secret_key`, `iris_password_salt`, and a **per-experiment range CA** that signs `soc-ir`'s certificate; SoH `dockerContainers` and `cm-ir-health`; README section; §11, §14, §15, §19, §20 edits | A fresh `full` apply boots `soc-ir` with no internet; IRIS on 443 with the CA-signed certificate; SoH green; steady RSS ≤ 3 GB; `phenix experiment stop/start` keeps the cases (same `secrets.json`) | 2–3 days |
+| 1. Image and module | `cm-ir` image; `topology-ir.yml`; `topology/phenix-injects/ir/` (compose by digest, `cm-ir-provision`, `cm-ir-health`, `65-ir.sh`, nftables); `cherrymountain` app: `RangeSecrets` gains `iris_admin_password`, `iris_admin_api_key`, the Postgres passwords, `iris_secret_key`, `iris_password_salt`, and a **per-experiment range CA** that signs `soc-ir`'s certificate; SoH `dockerContainers` and `cm-ir-health`; README section; §11, §14, §15, §19, §20 edits | A fresh `full` apply boots `soc-ir` with no internet; IRIS on 443 with the CA-signed certificate; SoH green; steady RSS ≤ 3 GB; `phenix experiment stop/start` keeps the cases (same `secrets.json`) | 2–3 days |
 | 1 go/no-go | Owner review | No-go if the VM needs more than 3 GB or cannot boot offline. Fall back to no case tool | — |
 | 2. Wazuh → IRIS | `custom-cm-case` in `cm-wazuh` (offline wheels); the app renders the `<integration>` blocks and the key; spool-and-replay on failure; service account with alert rights only (`TODO(verify)`: set its key in Postgres at provision, else use the admin key); provision asset types (PLC, RIO, HMI, EWS, SCADA server, BBMD, VyOS) and the templates CM-IR-01 to CM-IR-05; tests in `tests/soc` against the fixtures | SCORCH `vendor-maintenance` produces the expected IRIS alerts within 60 s and no duplicates across a manager restart | 1–2 days |
 | 3. Malcolm through Wazuh | `soc.conf` localfiles on `malcolm` for Suricata eve alerts and Zeek notices; decoders; rules 100500–100599 (sid 9000xxx and the CherryMountain notices, life-safety at level 14); a correlation rule (100411 with sid 9000151 within N minutes); `samples.txt` lines and logtest | Suricata 9000150/9000151 and `PLC_Change_During_Vendor_Session` reach IRIS from a pcap in `pcap/upload`; manager EPS stays under its limit | 2 days |
@@ -461,7 +461,7 @@ topology, with StrangeBee's testing heaps of 1280M, 1024M, and 1G):
 **Wazuh 4.14.1 → TheHive, end to end** (`run_poc.sh wazuh`, then `send`):
 
 - **The setup.**
-  - The manager loaded `phenix-injects/wazuh/cherrymountain_rules.xml` and the
+  - The manager loaded `topology/phenix-injects/wazuh/cherrymountain_rules.xml` and the
     decoders unchanged.
   - The `custom-cm-case` integration used `level` 7 and `group` cherrymountain.
   - Pydantic 2.12.5 was installed offline into `integrations/cm-lib` for the

@@ -98,7 +98,7 @@ server.
 cd viz
 python3 -m venv .venv && .venv/bin/pip install -e '.[local]' -e ../sim
 .venv/bin/python -m cherrymountain_viz --source local \
-    --helics ../plant/generated/full/helics.json --scenario co2-attack --speed 5
+    --helics ../topology/plant/generated/full/helics.json --scenario co2-attack --speed 5
 # http://127.0.0.1:8090/ (3D) or http://127.0.0.1:8090/svg.html (2.5D)
 ```
 

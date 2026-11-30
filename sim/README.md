@@ -3,13 +3,13 @@
 The CherryMountain Brewery simulation ([DESIGN.md §9](../docs/DESIGN.md#9-simulation-and-co-simulation)):
 one HELICS federate per process area, the process, power, and building models
 behind them, and the sim-ctl event API. Every federate publishes and subscribes
-exactly the keys plantgen lists in `plant/generated/<variant>/helics.json`.
+exactly the keys plantgen lists in `topology/plant/generated/<variant>/helics.json`.
 
 ```shell
 pip install -e '.[helics,power,test]'
 python -m pytest
-cherrymountain-sim --config ../plant/generated/full/helics.json --federate brewhouse
-cherrymountain-local --config ../plant/generated/full/helics.json --hours 2   # all federates, no HELICS
+cherrymountain-sim --config ../topology/plant/generated/full/helics.json --federate brewhouse
+cherrymountain-local --config ../topology/plant/generated/full/helics.json --hours 2   # all federates, no HELICS
 ```
 
 `python -m cherrymountain_sim` is the same as `cherrymountain-sim`; its default
@@ -48,7 +48,7 @@ first write.
 brew day are a request for brews (`brews`, default 2). With no PLC writing, the
 request goes to the autopilot. With plc-brewhouse driving, the federate raises the
 brewhouse panel's request counter (`panel.requests`, `BH.BATCH.XI02.REQUESTS`); the
-FUXA batch engine (`fuxa/README.md`) reads it through the PLC, queues the brews,
+FUXA batch engine (`topology/fuxa/README.md`) reads it through the PLC, queues the brews,
 and answers with the count it has accepted (`BH.BATCH.XC02.ACCEPTED`, which the
 PLC echoes to the panel's `panel.accepted`). If the engine never answers (FUXA is
 down), the request stays at the panel: it is logged as a warning after 5 minutes,
@@ -237,7 +237,7 @@ so `plant.yaml` is unchanged.
 `plcloop.py` closes the loop for one PLC in `LocalFederation` (`plcs=[PlcLink(...)]`):
 each step it reads the PLC's input tags from the federation's values, runs one
 scan of an engine, and writes the PLC's output tags to the federate, with the
-scaling and direction of every tag taken from `plant/generated/<variant>/tags.json`.
+scaling and direction of every tag taken from `topology/plant/generated/<variant>/tags.json`.
 An engine is anything with `set`, `get`, and `scan`. The tests use two for
 plc-power (`tests/plc_power_model.py`, a Python transcription of the program, and
 `tests/st_engine.py`, the program's strucpp C++ built with g++ and run through
@@ -252,7 +252,7 @@ The compiled runs skip, with the reason, where Node, a built strucpp checkout
 (`~/.cache/cherrymountain/strucpp-fcccfbdf5370`, or `$STRUCPP`), or `g++` is
 missing; the model runs always, and `test_compiled_st_agrees_with_the_model` ties
 the two where both exist. `tests/brewhouse_sil.py` does the same for plc-brewhouse
-and also runs the FUXA batch engine (`fuxa/tests/engine_runner.mjs`, under Node)
+and also runs the FUXA batch engine (`topology/fuxa/tests/engine_runner.mjs`, under Node)
 against the PLC's registers once a second, as FUXA's OPC UA driver would hold them.
 What neither covers is the OpenPLC runtime: the
 image-table binding, the Modbus master's polling and its torn reads, and scan

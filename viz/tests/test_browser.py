@@ -21,7 +21,7 @@ from cherrymountain_viz.server import BackgroundServer
 from cherrymountain_viz.sources import LocalSource, StaticSource
 
 HERE: Path = Path(__file__).resolve().parent
-HELICS_FULL: Path = HERE.parents[1] / "plant" / "generated" / "full" / "helics.json"
+HELICS_FULL: Path = HERE.parents[1] / "topology" / "plant" / "generated" / "full" / "helics.json"
 
 pytestmark = pytest.mark.browser
 

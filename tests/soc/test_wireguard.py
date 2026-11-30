@@ -135,7 +135,7 @@ def test_the_forward_policy_parses() -> None:
 
 def test_the_forward_policy_pins_the_vendor_to_dmz_jump(repo: Path) -> None:
     policy = (INJECTS / "wireguard/nftables-wireguard.nft").read_text()
-    wireguard = yaml.safe_load((repo / "plant/generated/full/phenix/wireguard.yaml").read_text())
+    wireguard = yaml.safe_load((repo / "topology" / "plant/generated/full/phenix/wireguard.yaml").read_text())
     vendor = next(h for h in wireguard["hosts"] if h["hostname"] == "vendor-ws")
     server = next(h for h in wireguard["hosts"] if h["hostname"] == "dmz-vpn")
     tunnel_address = vendor["metadata"]["interface"]["address"].split("/")[0]
@@ -161,11 +161,11 @@ def test_once_prints_each_peer(monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
 
 
 def test_the_event_log_is_rotated(repo: Path) -> None:
-    text = (repo / "phenix-injects" / "wireguard" / "cm-wireguard.logrotate").read_text()
+    text = (repo / "topology" / "phenix-injects" / "wireguard" / "cm-wireguard.logrotate").read_text()
     assert "/var/log/cm-wireguard/events.log {" in text and "maxsize" in text
     # The watcher is a dynamic user: a file that logrotate creates as root, it cannot append to.
-    unit = (repo / "phenix-injects" / "wireguard" / "cm-wg-watch.service").read_text()
+    unit = (repo / "topology" / "phenix-injects" / "wireguard" / "cm-wg-watch.service").read_text()
     assert "DynamicUser=yes" in unit
     assert re.search(r"^\s*nocreate$", text, re.MULTILINE) and not re.search(r"^\s*create\b", text, re.MULTILINE)
-    topology = (repo / "phenix-configs" / "topology-remote-access.yml").read_text()
+    topology = (repo / "topology" / "phenix-configs" / "topology-remote-access.yml").read_text()
     assert "dst: /etc/logrotate.d/cm-wireguard" in topology

@@ -9,7 +9,7 @@ import pytest
 from cherrymountain_viz.frame import HOLD_S, Frame, Hold, Value, build_frame, operator_from_values
 from cherrymountain_viz.sources import load_buses
 
-HELICS_FULL: Path = Path(__file__).resolve().parents[2] / "plant" / "generated" / "full" / "helics.json"
+HELICS_FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 KPA: float = 12.1 / 0.1450377  # site ambient as the weather federate publishes it
 
 

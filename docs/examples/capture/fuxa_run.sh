@@ -59,7 +59,7 @@ import socket
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.connect(("192.0.2.1", 9))
 print(s.getsockname()[0])')}
-  "${PY}" "${HERE}/fuxa_prep.py" "${CM_ROOT}/fuxa/full/${mode}-fuxa-project.json" "${WORK}/${mode}-project.json" "${iface}"
+  "${PY}" "${HERE}/fuxa_prep.py" "${CM_ROOT}/topology/fuxa/full/${mode}-fuxa-project.json" "${WORK}/${mode}-project.json" "${iface}"
 
   # The stand-in plant.
   local flags=(); [ "${live}" = live ] && flags=(--live-batch)
@@ -72,7 +72,7 @@ print(s.getsockname()[0])')}
 
   # FUXA: the repo's settings (secure mode on) with this port, the brand's mark where
   # the menu logo is read, and the two driver packages where FUXA looks for them.
-  "${PY}" - "${CM_ROOT}/phenix-injects/fuxa/mysettings.json" "${ud}/_appdata/mysettings.json" "${port}" <<'PY'
+  "${PY}" - "${CM_ROOT}/topology/phenix-injects/fuxa/mysettings.json" "${ud}/_appdata/mysettings.json" "${port}" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1]))
 s["uiPort"] = int(sys.argv[3])
@@ -92,7 +92,7 @@ PY
   # The range's own provisioning script: admin password, operator account, project import.
   FUXA_URL="http://127.0.0.1:${port}" FUXA_ADMIN_PASSWORD="${ADMIN_PW}" FUXA_OPERATOR_PASSWORD="${OPERATOR_PW}" \
     FUXA_PROJECT="${WORK}/${mode}-project.json" \
-    bash "${CM_ROOT}/phenix-injects/fuxa/cm-fuxa-provision.sh" | tail -3
+    bash "${CM_ROOT}/topology/phenix-injects/fuxa/cm-fuxa-provision.sh" | tail -3
   echo "FUXA ${mode}: http://127.0.0.1:${port} (operator password in this script)"
 }
 

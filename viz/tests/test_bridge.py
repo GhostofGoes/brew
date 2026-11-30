@@ -17,7 +17,7 @@ from cherrymountain_viz.frame import Frame, build_frame
 from cherrymountain_viz.server import Hub, bound_port, csp, make_server, produce
 from cherrymountain_viz.sources import LocalSource, SimctlSource, StaticSource
 
-GENERATED: Path = Path(__file__).resolve().parents[2] / "plant" / "generated"
+GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated"
 
 
 def fixed_frame(seq: int = 7, stale: bool = False) -> Frame:

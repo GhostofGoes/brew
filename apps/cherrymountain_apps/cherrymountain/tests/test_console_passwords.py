@@ -234,6 +234,7 @@ def test_the_shell_rule_of_the_wazuh_script_agrees_with_the_apps(
     generated passwords."""
     script = (
         Path(__file__).resolve().parents[4]
+        / "topology"
         / "phenix-injects"
         / "wazuh"
         / "cm-wazuh-provision"

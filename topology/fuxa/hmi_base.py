@@ -17,7 +17,9 @@ from pydantic import BaseModel, ConfigDict
 
 HERE: Path = Path(__file__).resolve().parent
 PLANT_GENERATED: Path = HERE.parents[0] / "plant" / "generated"
-BRAND_TOKENS: Path = HERE.parent / "brand" / "tokens.json"
+#: The copy of ``brand/tokens.json`` that ``sync.py`` keeps in the injects: the
+#: builder also runs on a phenix host, where only the topology directory exists.
+BRAND_TOKENS: Path = HERE.parent / "phenix-injects" / "brand" / "tokens.json"
 NAMESPACE: uuid.UUID = uuid.uuid5(uuid.NAMESPACE_URL, "cherrymountain-brewery/fuxa")
 OUTPUT_UNIT: int = 1  # PropertyType.output in the FUXA editor (unit and digits)
 

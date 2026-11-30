@@ -108,7 +108,7 @@ args = [
     "--strict",
     "--config-file=.yamllint-block-style.yml",
 ]
-files = '^(phenix[^/]*\.ya?ml|phenix-configs/.+\.ya?ml|phenix-images/.+\.ya?ml|plant/generated/[^/]+/phenix/.+\.ya?ml)$'
+files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|topology/phenix-images/.+\.ya?ml|topology/plant/generated/[^/]+/phenix/.+\.ya?ml)$'
 priority = "check"
 
 # Enforce conventional commit messages.
@@ -153,7 +153,7 @@ args = [
     "--base-uri",
     "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
 ]
-files = '^phenix-configs/topology[^/]*\.ya?ml$'
+files = '^topology/phenix-configs/topology[^/]*\.ya?ml$'
 priority = "check"
 
 [[repos.hooks]]
@@ -166,7 +166,7 @@ args = [
     "--base-uri",
     "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
 ]
-files = '^phenix-configs/scenario[^/]*\.ya?ml$'
+files = '^topology/phenix-configs/scenario[^/]*\.ya?ml$'
 priority = "check"
 
 [[repos.hooks]]
@@ -179,7 +179,7 @@ args = [
     "--base-uri",
     "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
 ]
-files = '^\.?phenix[^/]*\.ya?ml$'
+files = '^topology/\.?phenix[^/]*\.ya?ml$'
 priority = "check"
 
 [[repos.hooks]]
@@ -192,7 +192,7 @@ args = [
     "--base-uri",
     "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
 ]
-files = '^phenix-images/[^/]+\.ya?ml$'
+files = '^topology/phenix-images/[^/]+\.ya?ml$'
 priority = "check"
 
 [[repos.hooks]]
@@ -208,8 +208,8 @@ args = [
     "--base-uri",
     "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
 ]
-files = '^phenix-configs/.+\.ya?ml$'
-exclude = '^phenix-configs/(topology|scenario)[^/]*\.ya?ml$'
+files = '^topology/phenix-configs/.+\.ya?ml$'
+exclude = '^topology/phenix-configs/(topology|scenario)[^/]*\.ya?ml$'
 priority = "check"
 
 # Dockerfiles: hadolint's official hook runs the hadolint image, so it needs
@@ -225,7 +225,7 @@ entry = "ghcr.io/hadolint/hadolint:v2.14.0 hadolint"
 exclude = '^spikes/'
 priority = "check"
 
-# Compose files (phenix-injects/guacamole/docker-compose.yml today).
+# Compose files (topology/phenix-injects/guacamole/docker-compose.yml today).
 [[repos]]
 repo = "https://github.com/docker-compose-linter/pre-commit-dclint"
 rev = "v3.1.0"
@@ -252,7 +252,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "shellcheck-py==0.11.0.1",
 ]
-files = '^phenix-images/[^/]+\.ya?ml$'
+files = '^topology/phenix-images/[^/]+\.ya?ml$'
 priority = "check"
 
 [[repos.hooks]]
@@ -269,7 +269,7 @@ additional_dependencies = [
     "pydantic==2.14.3",
     "pyyaml==6.0.3",
 ]
-files = '^(.*\.service|phenix-images/[^/]+\.ya?ml)$'
+files = '^(.*\.service|topology/phenix-images/[^/]+\.ya?ml)$'
 exclude = '^(spikes|tests)/'
 priority = "check"
 
@@ -286,7 +286,7 @@ additional_dependencies = [
     "pydantic==2.14.3",
     "pyyaml==6.0.3",
 ]
-files = '^(phenix[^/]*\.ya?ml|phenix-configs/|phenix-injects/|tools/netcheck/)'
+files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/|topology/phenix-injects/|tools/netcheck/)'
 pass_filenames = false
 priority = "check"
 
@@ -303,7 +303,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tools/netcheck/|sync\.py$|brand/|phenix-injects/(bbmd|vrouter|guacamole)/)'
+files = '^(tools/netcheck/|sync\.py$|brand/|topology/phenix-injects/(bbmd|vrouter|guacamole)/)'
 pass_filenames = false
 priority = "check"
 
@@ -322,7 +322,7 @@ additional_dependencies = [
     "pytest==9.2.0",
     "pyzmq==27.3.0",
 ]
-files = '^(tests/bacnet/|phenix-injects/otsim/)'
+files = '^(tests/bacnet/|topology/phenix-injects/otsim/)'
 pass_filenames = false
 priority = "check"
 
@@ -340,7 +340,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tests/soc/|phenix-injects/(wazuh|malcolm|wireguard|guacamole|desktop|ews)/|phenix-configs/topology-)'
+files = '^(tests/soc/|topology/phenix-injects/(wazuh|malcolm|wireguard|guacamole|desktop|ews)/|topology/phenix-configs/topology-)'
 pass_filenames = false
 priority = "check"
 
@@ -357,7 +357,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(brand/|tests/brand/|sync\.py$|phenix-injects/(brand|desktop|grafana|fuxa|guacamole)/|phenix-configs/topology-|phenix-images/cm-(desktop|ews)\.yml|viz/cherrymountain_viz/web/)'
+files = '^(brand/|tests/brand/|sync\.py$|topology/phenix-injects/(brand|desktop|grafana|fuxa|guacamole)/|topology/phenix-configs/topology-|topology/phenix-images/cm-(desktop|ews)\.yml|viz/cherrymountain_viz/web/)'
 pass_filenames = false
 priority = "check"
 
@@ -367,13 +367,13 @@ priority = "check"
 id = "cm-plantgen-tests"
 name = "pytest (plantgen)"
 language = "python"
-entry = "python -m pytest -q -p no:cacheprovider tools/plantgen"
+entry = "python -m pytest -q -p no:cacheprovider topology/tools/plantgen"
 additional_dependencies = [
     "pydantic==2.14.3",
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tools/plantgen/|plant/)'
+files = '^(topology/tools/plantgen/|topology/plant/)'
 pass_filenames = false
 priority = "check"
 
@@ -397,7 +397,7 @@ additional_dependencies = [
     "ht==1.2.0",
     "pytest==9.2.0",
 ]
-files = '^(sim/|plant/generated/|plc/|fuxa/)'
+files = '^(sim/|topology/plant/generated/|plc/|topology/fuxa/)'
 pass_filenames = false
 priority = "check"
 
@@ -417,7 +417,7 @@ additional_dependencies = [
     "opendssdirect.py==0.8.4",
     "pytest==9.2.0",
 ]
-files = '^(viz/|sim/|brand/|plant/generated/)'
+files = '^(viz/|sim/|brand/|topology/plant/generated/)'
 pass_filenames = false
 priority = "check"
 
@@ -440,27 +440,27 @@ additional_dependencies = [
     "pytest==9.2.0",
     "pytest-mock==3.15.1",
 ]
-files = '^(apps/|plant/|tools/plantgen/|fuxa/|recipes/|plc/|brand/|phenix-images/cm-sim\.yml|phenix-injects/(openplc|otsim|fuxa|brand|grafana)/|phenix-configs/)'
+files = '^(apps/|topology/plant/|topology/tools/plantgen/|topology/fuxa/|topology/recipes/|plc/|brand/|topology/phenix-images/cm-sim\.yml|topology/phenix-injects/(openplc|otsim|fuxa|brand|grafana)/|topology/phenix-configs/)'
 pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
 # The FUXA projects (ci, and full and lite for scada-fuxa and bas-fuxa) are what
-# fuxa/build_project.py builds from the current plantgen output and the BeerJSON
+# topology/fuxa/build_project.py builds from the current plantgen output and the BeerJSON
 # recipe the brewhouse batch engine sequences.
 id = "cm-fuxa-check"
 name = "FUXA projects are current (build_project.py --all --check)"
 language = "python"
-entry = "python fuxa/build_project.py --all --check"
+entry = "python topology/fuxa/build_project.py --all --check"
 additional_dependencies = [
     "pydantic==2.14.3",
 ]
-files = '^(fuxa/|plant/|recipes/|brand/)'
+files = '^(topology/fuxa/|topology/plant/|topology/recipes/|brand/|topology/phenix-injects/brand/)'
 pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
-# The brewhouse batch engine (fuxa/batch_engine.js, the script of the scada-fuxa
+# The brewhouse batch engine (topology/fuxa/batch_engine.js, the script of the scada-fuxa
 # projects), run under Node against a stub of FUXA's script API and a simulator
 # of plc-brewhouse's handshake and the cellar's status, plus the builder's tests
 # for the Batch view, its tags, and its alarms. Node 18 or newer must be on PATH:
@@ -470,18 +470,18 @@ priority = "check"
 id = "cm-fuxa-batch-tests"
 name = "pytest (FUXA batch engine)"
 language = "python"
-entry = "python -m pytest -q -p no:cacheprovider fuxa"
+entry = "python -m pytest -q -p no:cacheprovider topology/fuxa"
 additional_dependencies = [
     "pydantic==2.14.3",
     "pytest==9.2.0",
 ]
-files = '^(fuxa/|recipes/|brand/|plant/generated/|plc/plc-brewhouse/|sim/tests/st_engine\.py)'
+files = '^(topology/fuxa/|topology/recipes/|brand/|topology/phenix-injects/brand/|topology/plant/generated/|plc/plc-brewhouse/|sim/tests/st_engine\.py)'
 pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
 # The generated app blocks embedded in the scenarios, and the generated files
-# copied into phenix-injects/, are current (python sync.py rewrites them).
+# copied into topology/phenix-injects/, are current (python sync.py rewrites them).
 # This runs on every CI run (--all-files), so plantgen output that changed
 # without a sync fails there; locally it runs on the files that sync.py owns.
 id = "cm-sync-check"
@@ -492,7 +492,7 @@ additional_dependencies = [
     "pydantic==2.14.3",
     "pyyaml==6.0.3",
 ]
-files = '^(sync\.py|phenix-configs/scenario-[^/]*\.ya?ml|plant/|tools/plantgen/|plc/|fuxa/|recipes/|brand/|viz/cherrymountain_viz/web/brand/|phenix-injects/(openplc|fuxa|brand|guacamole)/)'
+files = '^(sync\.py|topology/phenix-configs/scenario-[^/]*\.ya?ml|topology/plant/|topology/tools/plantgen/|plc/|topology/fuxa/|topology/recipes/|brand/|viz/cherrymountain_viz/web/brand/|topology/phenix-injects/(openplc|fuxa|brand|guacamole)/)'
 pass_filenames = false
 priority = "check"
 
@@ -609,7 +609,7 @@ priority = "check"
 id = "require-pattern"
 name = "phenix configs declare apiVersion"
 args = ['^apiVersion: phenix\.sandia\.gov/v\d+$']
-files = '^(phenix[^/]*\.ya?ml|phenix-configs/.+\.ya?ml|phenix-images/.+\.ya?ml)$'
+files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|topology/phenix-images/.+\.ya?ml)$'
 priority = "check"
 
 [[repos.hooks]]

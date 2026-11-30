@@ -1,4 +1,4 @@
-# Program archives (the OpenPLC project ZIPs under phenix-injects/openplc/).
+# Program archives (the OpenPLC project ZIPs under topology/phenix-injects/openplc/).
 *.zip filter=lfs diff=lfs merge=lfs -text
 
 .devcontainer/** text eol=lf
