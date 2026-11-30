@@ -1332,7 +1332,7 @@ capture.
 | `sync.py` | It embeds the per-variant app blocks of plantgen into the scenarios and copies generated files into `topology/phenix-injects/`. It knows about Git LFS pointers. It also copies the brand to the screens, writes `tokens.css`, and builds the Guacamole branding extension |
 | `tools/netcheck/` | A static check of the topology, scenario, and workflow against the IP plan and the conduit matrix. It covers every conduit and every default drop, and it has tests ([README](tools/netcheck/README.md)) |
 | `topology/phenix-injects/` | The files that the ci scenario injects: federate units, OpenPLC and FUXA provisioning, and generated copies |
-| `topology/phenix-images/` | The image configurations (noble) for every role but the routers and soc-purple. They are `cm-sim`, `cm-otsim`, `cm-openplc`, `cm-fuxa`, `cm-svc`, `cm-desktop`, `cm-ews`, `cm-historian`, `cm-guacamole`, `cm-wireguard`, `cm-malcolm`, and `cm-wazuh`. [One README](topology/phenix-images/README.md) has a section for each image, and one for the upstream `kali-purple`. These files are the source. The branch `feat-cherrymountain-images` of the images fork has a copy in `configs/cherrymountain/`, and its CI builds the copy |
+| `topology/phenix-images/` | The image configurations (noble) for every role but the routers and soc-purple. They are `cm-sim`, `cm-otsim`, `cm-openplc`, `cm-fuxa`, `cm-svc`, `cm-desktop`, `cm-ews`, `cm-historian`, `cm-guacamole`, `cm-wireguard`, `cm-malcolm`, and `cm-wazuh`. [One README](topology/phenix-images/README.md) has a section for each image, and one for the upstream `kali-purple`. These files are the only copy, and the Images workflow of this repository builds them |
 | `plc/plc-cellar/` | The cellar PLC programs in Structured Text (`plc-cellar.st` for ci, `plc-cellar-plant.st` for full and lite), and the ci `build_zip.sh` |
 | `plc/plc-{brewhouse,packaging,utilities,power}/` | The other four PLC programs in Structured Text. `plc/common/build_zip.sh` builds them for full and lite |
 | `plc/common/` | The per-variant PLC builder: alarm logic generated from `alarms.json`, strucpp, and the ZIPs under `topology/phenix-injects/openplc/<variant>/` ([README](plc/common/README.md)) |
@@ -1601,9 +1601,8 @@ script into the persistence path of the image, where the boot hook runs
   `topology/phenix-images/`, except two prebuilt images from sceptre-phenix-images. The
   two are `vyos` and the `kali-purple` of soc-purple. The `cm-svc-protonuke` of
   inet-traffic is a copy of `cm-svc`. No phenix host built one of these images
-  yet. The branch `feat-cherrymountain-images` of the images fork has the
-  recipes of the two prebuilt images and a copy of the configurations
-  (`configs/cherrymountain/`).
+  yet. The branch `ci-e2e-minimega` of the images fork has the recipes of the
+  two prebuilt images.
 - Generated blocks: `ot-sim`, `cherrymountain`, `helics`, `ntp`, and
   `wireguard` come from plantgen through `sync.py`. The soh checks of plantgen
   merge into the hand-written ones.

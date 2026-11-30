@@ -237,13 +237,13 @@ A build needs two more repositories and Go 1.24 or later
 install Go from go.dev). Clone the repositories next to `sceptre-phenix`. Run
 the commands of this section in the directory that holds the three clones.
 
-The clone of the images repository uses the branch
-`feat-cherrymountain-images` of the fork. That branch has upstream `main`, the
-fixes of the fork, and the Kali Purple recipe. It also has a copy of the image
-configurations of the range in `configs/cherrymountain/`.
+The clone of the images repository uses the branch `ci-e2e-minimega` of the
+fork. That branch has the fixes of the fork and the Kali Purple recipe. The
+image configurations of the range are only in `topology/phenix-images/` of
+this repository.
 
 ```shell
-git clone -b feat-cherrymountain-images https://github.com/GhostofGoes/sceptre-phenix-images.git
+git clone -b ci-e2e-minimega https://github.com/GhostofGoes/sceptre-phenix-images.git
 git clone https://github.com/sandia-minimega/minimega.git
 git -C minimega checkout "$(cat sceptre-phenix/.github/e2e/minimega.ref)"
 ```
