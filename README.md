@@ -177,7 +177,7 @@ yet. Those changes are in forks:
 |---|---|
 | [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix) | phenix itself, with the changes that the range needs |
 | [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps) | The phenix apps that the range runs on. `prek.toml` pins a commit of it for the hooks that test the `cherrymountain` app |
-| [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes that build the disk images |
+| [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes of the two images that are not `cm-*` images: VyOS and Kali Purple. The `cm-*` image configs are only in this repository ([`topology/phenix-images/`](topology/phenix-images/README.md)) |
 
 The [user guide](USER_GUIDE.md) names the branch of each one.
 

@@ -35,6 +35,9 @@ describes the range and lists what each directory holds.
   repository for the hooks that test the `cherrymountain` app
   ([Companion repositories](.github/CONTRIBUTING.md#companion-repositories)).
   When a change here makes that pin stale, say so. Do not skip the hook.
+- The `cm-*` image configs are only in `topology/phenix-images/`. Do not copy
+  them to the images repository: it takes only changes to an image that it
+  already has (VyOS, Kali Purple).
 - The Spikes workflow (`.github/workflows/spikes.yml`) boots real VMs and is
   slow. It runs on a push to `main` that changes `spikes/**`, the WAN generator,
   or the workflow itself, and on request (`workflow_dispatch`, which can select
