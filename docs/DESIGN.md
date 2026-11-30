@@ -4280,8 +4280,10 @@ On a smaller host, make these changes in this order:
 On a 128 GB host, the full variant needs Malcolm at 24576 and no soc-purple.
 That is 112 GB of VM memory.
 
-Image builds (the order and the commands are in
-[USER_GUIDE.md §5](../USER_GUIDE.md#5-get-the-vm-images)): The Images workflow
+Image builds (the pull commands are in
+[USER_GUIDE.md §5](../USER_GUIDE.md#5-pull-the-vm-images), and the build
+commands are in
+[Build an image yourself](../USER_GUIDE.md#build-an-image-yourself)): The Images workflow
 builds and publishes each image configuration and `vyos`, so a range host
 pulls them (`oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest`).
 `cm-malcolm` (64 GB) is the slowest build, and `vyos` comes from
