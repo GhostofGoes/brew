@@ -29,7 +29,7 @@ from soc_paths import CONFIGS, INJECTS, ROOT, app_dir
 
 MALCOLM: Path = INJECTS / "malcolm"
 WAZUH: Path = INJECTS / "wazuh"
-IMAGES: Path = ROOT / "topology" / "phenix-images"
+IMAGES: Path = ROOT / "images"
 #: A boot script of the cherrymountain app, in the installed phenix-apps package.
 AGENT_SCRIPT: Path = app_dir() / "templates" / "scripts" / "80-cm-wazuh-agent.sh"
 

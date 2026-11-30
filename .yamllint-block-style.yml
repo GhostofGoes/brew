@@ -1,4 +1,4 @@
-# Block style for phenix YAML (in topology/: phenix-ci.yml, phenix-configs/, phenix-images/,
+# Block style for phenix YAML (images/, and in topology/: phenix-ci.yml, phenix-configs/,
 # and the plantgen output in plant/generated/*/phenix/). Only empty collections
 # may use flow syntax: `{}` and `[]`. The repository-wide rules are in
 # /.yamllint.yml; prek.toml runs this file as a second yamllint hook.

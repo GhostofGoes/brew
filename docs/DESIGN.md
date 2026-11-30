@@ -28,7 +28,7 @@ every part and tested each part as far as is possible without such a host. The
 `ci` variant (the cellar slice, five VMs) is the furthest along. Its
 integration test runs ot-sim, the OpenPLC v4 runtime, and FUXA together in
 Docker. Every image has a configuration
-([topology/phenix-images/README.md](../topology/phenix-images/README.md)), but the project built
+([images/README.md](../images/README.md)), but the project built
 no image on a phenix host.
 
 | Phase | Status | Left to do |
@@ -174,7 +174,7 @@ They do not apply to the Phase 0 spike kits or to the integration test.
   dclint v3.1.0 tests the Compose files. Both types of file follow current
   best practice.
 - Documentation: every image and every app has a README. Images share one
-  `topology/phenix-images/README.md` with a section per image. Each app ships its own
+  `images/README.md` with a section per image. Each app ships its own
   `README.md`. The `POSTBUILD_*` scripts in image configurations are phenix
   defaults, and the hooks do not lint them.
 - phenix app metadata: Pydantic makes sure that the metadata is valid, as
@@ -3796,7 +3796,7 @@ brew/
 │   ├── phenix.yml                  # Workflow: full variant (topology/scenario cherrymountain-full)
 │   ├── phenix-lite.yml             # Workflow: lite (apply with -b cherrymountain-lite -c phenix-lite.yml)
 │   ├── phenix-ci.yml               # Workflow: CI slice (apply with -b cherrymountain-ci -c phenix-ci.yml)
-│   ├── topology/phenix-configs/
+│   ├── phenix-configs/
 │   │   ├── topology-full.yml           # cherrymountain-full: includeTopologies core + soc + remote-access
 │   │   ├── topology-core.yml           # cherrymountain-core
 │   │   ├── topology-soc.yml            # cherrymountain-soc
@@ -3806,15 +3806,15 @@ brew/
 │   │   ├── scenario-full.yml
 │   │   ├── scenario-lite.yml
 │   │   └── scenario-ci.yml
-│   ├── topology/phenix-injects/             # -> /phenix/injects/${BRANCH_NAME}
+│   ├── phenix-injects/             # -> /phenix/injects/${BRANCH_NAME}
 │   │   ├── bbmd/  brand/  desktop/  docker/  ews/  fuxa/  grafana/  guacamole/  inet-traffic/
 │   │   └── malcolm/  openplc/  ot-svc/  otsim/  sim/  vrouter/  wazuh/  wireguard/
-│   ├── topology/phenix-images/              # Image configs (cm-*.yml) and README; built with phenix image build
-│   ├── topology/plant/plant.yaml            # tag database (single source of truth)
-│   ├── topology/plant/generated/{ci,full,lite}/ # plantgen output (committed, checked current)
-│   ├── topology/tools/plantgen/             # offline generator; the cherrymountain app imports it
+│   ├── plant/plant.yaml            # tag database (single source of truth)
+│   ├── plant/generated/{ci,full,lite}/ # plantgen output (committed, checked current)
+│   ├── tools/plantgen/             # offline generator; the cherrymountain app imports it
 │   ├── fuxa/                       # FUXA project builder (build_project.py) and the scada-fuxa and bas-fuxa projects it writes
-│   └── topology/recipes/fire-of-the-phenix.json # BeerJSON
+│   └── recipes/fire-of-the-phenix.json # BeerJSON
+├── images/                         # Image configs (cm-*.yml) and README; the Images workflow builds them, or phenix image build
 ├── sim/                            # cherrymountain_sim federates package and tests
 ├── viz/                            # cherrymountain_viz: cm-viz, the white cell's 3D view, and its tests
 ├── plc/<plc>/                      # the five PLC programs in Structured Text; plc/plc-cellar/ also builds the ci ZIP (topology/phenix-injects/openplc/plc-cellar.zip, LFS)
@@ -4208,7 +4208,7 @@ when none exists, and it never assumes a fixed `localhost` port.
   `dmz-jump` to `ews`.
 - Upstreaming: The generic images (`cm-otsim`, `cm-openplc`, `cm-fuxa`) are
   candidates for upstreaming to sceptre-phenix-images.
-- Documentation and lint: `topology/phenix-images/README.md` has one section per
+- Documentation and lint: `images/README.md` has one section per
   image: purpose, base, contents, build, used by, and pinned versions. The
   change that adds an image configuration also adds its section. The hooks
   check each configuration against the phenix `Image` schema. They run
@@ -4739,7 +4739,7 @@ edition cannot change.
 | Repository lint hooks | `tools/lint/` | prek hooks that run `systemd-analyze` on units and shellcheck on shell embedded in image YAML ([§17](#17-testing-and-validation)) |
 | phenix `ot-sim` app: BACnet support (optional upstream) | `sandialabs/sceptre-phenix-apps` | The app knows only Modbus and DNP3. For a host with only a `bacnet` block, it renders no I/O module and sets no `helics/federate` annotation. The upstream change is support for per-host `bacnet: {interface: IF0:47808, instance: N, devices: [...]}` and for `bacnet:` point attributes. Until then, the `cherrymountain` app adds the I/O module, the BACnet module, and the annotation for those hosts (`render_otsim`). A test fails when the upstream app starts to render them. Rendering for the upstream version of the BACnet module is on the `feat-otsim-bacnet` branch of the phenix-apps fork ([§19](#19-risks-and-open-questions)). |
 | phenix `ot-sim` app: telnet support (optional upstream) | `sandialabs/sceptre-phenix-apps`. The banner is in `patsec/ot-sim` | Generate the `telnet` module configuration, which the `cherrymountain` app injects until then. Optionally, add an SEL-style banner to the banner map of ot-sim. |
-| Image configurations | `topology/phenix-images/` | [§15.7](#157-images) |
+| Image configurations | `images/` | [§15.7](#157-images) |
 | SoH protocol probes (proposal) | `sandialabs/sceptre-phenix` | An optional upstream proposal: first-class Modbus/BACnet/OPC UA SoH checks that replace the scripted custom tests |
 
 Until the upstream changes merge, the phenix image of the range installs the
@@ -4935,17 +4935,18 @@ loopback and gets the unicast I-Am.
   runs on a VM. It makes sure that the topology injects the script there or
   the app renders it.
 - What CI runs: The CI workflow runs `prek run --all-files`, which is every
-  hook above. So the nine pytest suites and the sync checks run on each pull
-  request. The suites hold 1,388 tests. The counts are sim 401, apps 303,
+  hook above. So the ten pytest suites and the sync checks run on each pull
+  request. The suites hold 1,433 tests. The counts are sim 401, apps 303,
   fuxa 180, tests/soc 182, plantgen 113, and netcheck 98. The other counts are
-  viz 45 (without the browser test), tests/brand 37, and tests/bacnet 29.
+  viz 45 (without the browser test), tools/ci 45, tests/brand 37, and tests/bacnet 29.
 
   The Spikes workflow runs the VM spikes on GitHub-hosted
   runners with KVM. It runs on a push that changes `spikes/`, or by hand
   ([spikes/README.md](../spikes/README.md)). The Images workflow builds the
   VM images on the same runners and publishes them to GHCR. It runs on a push
-  to `main` that changes an image configuration, or by hand. A pull request
-  that changes a configuration builds it and publishes nothing. Three checks
+  to `main` that changes an image configuration, one time each month, or by hand. A pull request
+  that changes a configuration builds it and publishes nothing. `tools/ci/select_images.py`
+  selects the images of a run (the `cm-ci-tests` hook tests it). Three checks
   do not run in CI, and a person runs them by hand:
   - The Docker integration test (`tests/integration/ci_slice_docker.sh`). It
     takes minutes and needs a Docker daemon.
@@ -4967,7 +4968,7 @@ loopback and gets the unicast I-Am.
     exposure score of 3.0. FUXA (3.5) and ot-sim (4.5) have looser per-unit
     limits. For units that mirror an upstream file, the hook runs only the
     first of the two commands.
-  - shellcheck on the shell embedded in `topology/phenix-images/*.yml`.
+  - shellcheck on the shell embedded in `images/*.yml`.
   - hadolint, dclint, and `desktop-file-validate`, which run when such files
     exist.
 
@@ -5229,7 +5230,7 @@ lists all the work that is left to do.
 | The ot-sim build on noble needs `pyzmq` built from source and downloads a Go toolchain. The libzmq of the wheel collides with the libzmq of HELICS and segfaults the I/O module | Both are in the image recipe (§12.3). An offline build must pre-seed the Go toolchain. |
 | FUXA provisioning in secure mode needs a sign-in and a password change before the project import | The boot script flow is in §12.2. An unattended run proved it. The project upload must include the FuxaServer device. |
 | The SoH capture scenario attaches monitor VMs to MGMT | A separate scenario, the reserved 172.16.30.0/24, and limited `captureHosts` |
-| The upsert of image configurations through `topology/phenix-configs/` (inferred, undocumented) | Keep them in `topology/phenix-images/` and build with `phenix image build` |
+| The upsert of image configurations through `topology/phenix-configs/` (inferred, undocumented) | Keep them in `images/` and build with `phenix image build` |
 | The MGMT plane bypasses segmentation | nftables on each device allows ICMP, HELICS, OpenSearch, and NTP to sim-ctl. There is no default route. The ot-sim CPU API is on localhost. Exercise rules apply. The mirror exclusion is visibility only. |
 | The BACnet module is new code, and the phenix `ot-sim` app renders nothing for a BACnet controller | The `cherrymountain` app adds the module and the I/O module to the configuration of the controllers. Offline tests cover both ([§16](#16-new-and-extended-software)). Open, for the first VM run: the module under `ot-sim.service`, and FUXA reading it through the BBMDs. Also open: the null value that the module sends on a relinquish must pass through the ot-sim build of the VM. A version of the module for upstream ot-sim is on the `feat-bacnet-module` branch of the ot-sim fork. The rendering for it in the `ot-sim` app is on the `feat-otsim-bacnet` branch of the phenix-apps fork. Before the range can use that version in place of this one, the range must adapt to two differences. Its configuration values are child elements, not attributes. It reports a relinquish with an `override-tag` (1 while a command is in force, 0 after) instead of a null value. |
 | The BACnet driver of FUXA (node-bacnet 0.2.4) sends its Who-Is to the `broadcastAddress` property of the device, or to `255.255.255.255` when the property is unset. As a result, scada-fuxa cannot reach BAS devices through `fw-ot` on its own | The `bbmd` spike ran a real FUXA 1.3.5 through the BBMDs on VyOS and on a Linux router. The design has a BBMD on ot-svc and one on bas-bbmd, with `/0` listening on the OPS side. The BDT of each BBMD lists the other. There are three more ACL rules: rule 2 is required, and rule 3 is optional unless devices send unsolicited I-Ams (§10.3). A host cannot run both FUXA and a BBMD. The range owner decided to keep the BBMDs and the `bas-bbmd` VM (44 VMs today). The range does not use two alternatives. The first sets `broadcastAddress` to the IP of each device (a unicast Who-Is, no BBMD, one FUXA device for each BACnet device). The second hosts the BAS BBMD in the BACnet module of a device (no extra VM, untested). FUXA reports "connected" on any first I-Am, so health checks read a tag value. plantgen omits `broadcastAddress` on scada-fuxa (§8.1). |

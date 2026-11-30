@@ -15,7 +15,7 @@ import yaml
 
 from soc_paths import ROOT
 
-IMAGES = ROOT / "topology" / "phenix-images"
+IMAGES = ROOT / "images"
 
 # The images of the services that have the profile `hedgehog` in the
 # docker-compose.yml of Malcolm v26.10.0 (read on 2026-11-25).

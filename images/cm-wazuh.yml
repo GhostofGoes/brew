@@ -4,7 +4,7 @@
 # the POSTBUILD_* scripts below are verbatim copies of the defaults that
 # `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL
 # script is specific to this image.
-#   phenix config create phenix-images/cm-wazuh.yml
+#   phenix config create images/cm-wazuh.yml
 #   phenix image build -o <dir> -c -x cm-wazuh
 #   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-wazuh.qc2
 # inject-miniexe adds miniccc, which SoH, cc, and SCORCH need (DESIGN.md 15.7).

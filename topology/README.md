@@ -26,7 +26,6 @@ do not apply it as `topology`.
 | `phenix-site-<code>.yml`, `phenix-wan.yml` | The workflow of each site of the fleet (`fr`, `ep`, `cs`, `fc`) and of the WAN between the sites | `phenix workflow apply` |
 | `phenix-configs/` | The topologies and scenarios | `phenix workflow apply` |
 | `phenix-injects/` | The files that go onto the VMs. phenix copies the directory to `/phenix/injects/<name>` | `phenix workflow apply`, the `cherrymountain` app |
-| `phenix-images/` | The image configs ([README](phenix-images/README.md)) | `phenix image build`, the Images workflow |
 | `plant/` | `plant.yaml`, the plant model, `sites.yaml`, the sites of the fleet, and the plantgen output for each variant and each site | The `cherrymountain` app |
 | `wan/` | `wan.yaml`, the model of the WAN between the sites. `tools/wangen/` at the repository root writes the WAN's topology, scenario, and workflow from it | The `cherrymountain` app, for the tunnels of a site |
 | `tools/plantgen/` | The generator that writes `plant/generated/` ([README](tools/plantgen/README.md)) | The `cherrymountain` app, which loads the plant model with it |
@@ -43,6 +42,8 @@ scripts in `plc/` build the PLC program archives there.
 
 The other parts of the range are not in this directory, because a phenix host
 gets them in another way: the phenix container installs the app from the
-sceptre-phenix-apps fork, and the image `cm-sim` installs `sim/` and `viz/`
-from GitHub.
+sceptre-phenix-apps fork, the image `cm-sim` installs `sim/` and `viz/`
+from GitHub, and the images
+themselves are pulled from the registry or built from the configs in
+[`images/`](../images/README.md).
 [The repository's README](../README.md#what-exists) lists every directory.

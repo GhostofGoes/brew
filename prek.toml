@@ -111,7 +111,7 @@ args = [
     "--strict",
     "--config-file=.yamllint-block-style.yml",
 ]
-files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|topology/phenix-images/.+\.ya?ml|topology/plant/generated/(fleet/)?[^/]+/phenix/.+\.ya?ml)$'
+files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|images/.+\.ya?ml|topology/plant/generated/(fleet/)?[^/]+/phenix/.+\.ya?ml)$'
 priority = "check"
 
 # Enforce conventional commit messages.
@@ -195,7 +195,7 @@ args = [
     "--base-uri",
     "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
 ]
-files = '^topology/phenix-images/[^/]+\.ya?ml$'
+files = '^images/[^/]+\.ya?ml$'
 priority = "check"
 
 [[repos.hooks]]
@@ -255,7 +255,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "shellcheck-py==0.11.0.1",
 ]
-files = '^topology/phenix-images/[^/]+\.ya?ml$'
+files = '^images/[^/]+\.ya?ml$'
 priority = "check"
 
 [[repos.hooks]]
@@ -272,7 +272,7 @@ additional_dependencies = [
     "pydantic==2.14.3",
     "pyyaml==6.0.3",
 ]
-files = '^(.*\.service|topology/phenix-images/[^/]+\.ya?ml)$'
+files = '^(.*\.service|images/[^/]+\.ya?ml)$'
 exclude = '^(spikes|tests)/'
 priority = "check"
 
@@ -307,6 +307,21 @@ additional_dependencies = [
     "pytest==9.2.0",
 ]
 files = '^(tools/netcheck/|topology/tools/plantgen/plantgen/|tools/wangen/wangen/|topology/plant/(plant|sites)\.yaml$|topology/wan/wan\.yaml$|sync\.py$|brand/|topology/phenix-configs/|topology/phenix-site-[^/]*\.ya?ml$|topology/phenix-injects/(bbmd|vrouter|guacamole|fleet|sensor)/)'
+pass_filenames = false
+priority = "check"
+
+[[repos.hooks]]
+# The script that selects the images of a run of the Images workflow: the
+# rules for each event, the registry tags, and the comparison of two commits
+# in a small git repository.
+id = "cm-ci-tests"
+name = "pytest (CI scripts)"
+language = "python"
+entry = "python -m pytest -q -p no:cacheprovider tools/ci"
+additional_dependencies = [
+    "pytest==9.2.0",
+]
+files = '^(tools/ci/|\.github/workflows/images\.yml$|images/cm-[^/]+\.yml$)'
 pass_filenames = false
 priority = "check"
 
@@ -346,7 +361,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tests/soc/|topology/phenix-injects/(wazuh|malcolm|sensor|wireguard|guacamole|desktop|ews)/|topology/phenix-configs/topology-|topology/phenix-images/cm-(malcolm|sensor)\.yml$)'
+files = '^(tests/soc/|topology/phenix-injects/(wazuh|malcolm|sensor|wireguard|guacamole|desktop|ews)/|topology/phenix-configs/topology-|images/cm-(malcolm|sensor)\.yml$)'
 pass_filenames = false
 priority = "check"
 
@@ -363,7 +378,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(brand/|tests/brand/|sync\.py$|topology/phenix-injects/(brand|desktop|grafana|fuxa|guacamole)/|topology/phenix-configs/topology-|topology/phenix-images/cm-(desktop|ews)\.yml|viz/cherrymountain_viz/web/)'
+files = '^(brand/|tests/brand/|sync\.py$|topology/phenix-injects/(brand|desktop|grafana|fuxa|guacamole)/|topology/phenix-configs/topology-|images/cm-(desktop|ews)\.yml|viz/cherrymountain_viz/web/)'
 pass_filenames = false
 priority = "check"
 
@@ -478,7 +493,7 @@ additional_dependencies = [
     # templates, and fails in CI when the program is missing.
     "shellcheck-py==0.11.0.1",
 ]
-files = '^(tools/lint/run_app_tests\.py$|topology/plant/|topology/tools/plantgen/|topology/fuxa/|topology/recipes/|plc/|brand/|topology/phenix-images/cm-sim\.yml|topology/phenix-injects/(openplc|otsim|fuxa|brand|grafana|malcolm|sensor)/|topology/phenix-configs/)'
+files = '^(tools/lint/run_app_tests\.py$|topology/plant/|topology/tools/plantgen/|topology/fuxa/|topology/recipes/|plc/|brand/|images/cm-sim\.yml|topology/phenix-injects/(openplc|otsim|fuxa|brand|grafana|malcolm|sensor)/|topology/phenix-configs/)'
 pass_filenames = false
 priority = "check"
 
@@ -665,7 +680,7 @@ priority = "check"
 id = "require-pattern"
 name = "phenix configs declare apiVersion"
 args = ['^apiVersion: phenix\.sandia\.gov/v\d+$']
-files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|topology/phenix-images/.+\.ya?ml)$'
+files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|images/.+\.ya?ml)$'
 priority = "check"
 
 [[repos.hooks]]
