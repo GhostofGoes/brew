@@ -6,7 +6,7 @@ The program in ``plc-cellar.st`` leaves a marker comment where the plantgen
 
 1. splices the located variables in at the marker,
 2. checks that the alarm limits and delays in the program match
-   ``plant/generated/<variant>/alarms.json``, that every alarm bit and every
+   ``topology/plant/generated/<variant>/alarms.json``, that every alarm bit and every
    spunding setpoint is assigned, and that every temperature valve is driven,
 3. writes ``build/plc-cellar-full.st`` (program plus a CONFIGURATION block),
    which ``iec2c`` (matiec) can compile, and
@@ -28,7 +28,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 HERE: Path = Path(__file__).resolve().parent
-PLANT_GENERATED: Path = HERE.parents[1] / "plant" / "generated"
+PLANT_GENERATED: Path = HERE.parents[1] / "topology" / "plant" / "generated"
 MARKER: str = "(* LOCATED_VARS: assemble.py splices located_vars.st here. *)"
 SCAN_INTERVAL: str = "T#100ms"
 

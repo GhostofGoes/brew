@@ -160,19 +160,24 @@ yet. [Status in DESIGN.md](docs/DESIGN.md#status) has the detail.
 
 ## This repository
 
-This repository is the whole CherryMountain Brewery project. Its root is the
-topology directory that `phenix workflow apply` reads. A clone of it at
-`/phenix/topologies/cherrymountain-brewery` on a phenix host is all that the
-range needs from here. The repository holds these parts:
+This repository is the whole CherryMountain Brewery project. Its
+[`topology/`](topology/README.md) directory is the topology directory that
+`phenix workflow apply` reads. On a phenix host that directory is
+`/phenix/topologies/cherrymountain-brewery`, and it is all that a running range
+needs from here. The repository holds these parts:
 
-- The range as phenix reads it: the workflows (`phenix*.yml`), the topologies
-  and scenarios (`phenix-configs/`), the files that go onto the VMs
-  (`phenix-injects/`), and the image configurations (`phenix-images/`).
-- The plant model (`plant/plant.yaml`), and the generators that write most
-  other files from it (`tools/plantgen/`, `sync.py`, `fuxa/build_project.py`).
+- The range as phenix reads it: the workflows (`topology/phenix*.yml`), the
+  topologies and scenarios (`topology/phenix-configs/`), the files that go onto
+  the VMs (`topology/phenix-injects/`), and the image configurations
+  (`topology/phenix-images/`).
+- The plant model (`topology/plant/plant.yaml`), and the generators that write
+  most other files from it (`topology/tools/plantgen/`, `sync.py`,
+  `topology/fuxa/build_project.py`). The model, plantgen, the FUXA builder, and
+  the recipe are in `topology/` because the `cherrymountain` app reads them
+  when an experiment starts.
 - The simulation of the process, the power, and the building (`sim/`), the PLC
-  programs (`plc/`), the SCADA and HMI projects (`fuxa/`), and the 3D view of
-  the white cell (`viz/`).
+  programs (`plc/`), the SCADA and HMI projects (`topology/fuxa/`), and the 3D
+  view of the white cell (`viz/`).
 - The checks: the static check of the network (`tools/netcheck/`), the test
   suites, and the hooks that run all of them (`prek.toml`).
 - The documents: this file, the [user guide](USER_GUIDE.md), the
@@ -215,18 +220,21 @@ happened.
 ## Getting started
 
 To run the range, follow the [user guide](USER_GUIDE.md). It goes from an empty
-host to a range that runs. The clone of this repository goes to this path, and
-Git LFS fetches the PLC program archives:
+host to a range that runs. The clone of this repository goes under `/phenix`,
+Git LFS fetches the PLC program archives, and a link puts `topology/` where
+phenix looks for it:
 
 ```shell
 git lfs install
-git clone https://github.com/GhostofGoes/brew.git /phenix/topologies/cherrymountain-brewery
+git clone https://github.com/GhostofGoes/brew.git /phenix/brew
+mkdir -p /phenix/topologies
+ln -s ../brew/topology /phenix/topologies/cherrymountain-brewery
 ```
 
 ### VM images
 
 Pull the images. The [Images workflow](.github/workflows/images.yml) builds
-each image configuration in `phenix-images/` and the VyOS router image. It
+each image configuration in `topology/phenix-images/` and the VyOS router image. It
 publishes them to the GitHub Container Registry. Get them with
 [oras](https://oras.land/docs/installation), which needs no sign-in for these
 images:
@@ -254,7 +262,7 @@ Or build the images. Build an image yourself after you change its
 configuration, or for Kali Purple. The full variant needs Kali Purple, and the
 workflow does not publish it. The commands are in the user guide
 ([Build an image yourself](USER_GUIDE.md#build-an-image-yourself)).
-[phenix-images/README.md](phenix-images/README.md) lists the contents of each
+[topology/phenix-images/README.md](topology/phenix-images/README.md) lists the contents of each
 image.
 
 To work on the range, you do not need a phenix host. Every check and every test
@@ -808,14 +816,14 @@ and provisioning of every role. That app is in the
 [sceptre-phenix-apps fork](https://github.com/GhostofGoes/sceptre-phenix-apps/blob/feat-cherrymountain-apps/src/python/phenix_apps/apps/cherrymountain/README.md),
 on the branch `feat-cherrymountain-apps`.
 
-Generators make almost all of the input of the apps. `plant/plant.yaml` holds
+Generators make almost all of the input of the apps. `topology/plant/plant.yaml` holds
 every tag, device, alarm, and host. `plantgen` turns it into register maps, PLC
 variables, FUXA tags, HELICS lists, and app configuration. `sync.py` puts the
 results in place. A check fails when a copy drifts from its source.
 
 ```mermaid
 flowchart TB
-  PLANT["plant/plant.yaml"] --> GEN["plantgen"]
+  PLANT["topology/plant/plant.yaml"] --> GEN["plantgen"]
   GEN --> REG["register maps, tags, alarms"]
   GEN --> HSET["HELICS and ot-sim settings"]
   GEN --> PLCV["PLC variables, Modbus configs"]
@@ -826,7 +834,7 @@ flowchart TB
   HSET --> SYNC
   ZIP --> SYNC
   PROJ --> SYNC
-  SYNC --> CFG["phenix-configs/<br/>phenix-injects/"]
+  SYNC --> CFG["topology/phenix-configs/<br/>topology/phenix-injects/"]
   CFG --> PHX["phenix and its apps"] --> RANGE["the running range"]
 ```
 
@@ -1131,7 +1139,7 @@ This is the Batch view while the real batch engine script takes a brew through
 the PLC handshake. The script runs in FUXA. Batch FOP-0001 is Running in
 HLT_HEAT, phase 2 of 11. The phase state of the PLC is 5 (Complete), a few
 seconds after the Brewhouse picture. The brewhouse PLC was the port of its
-program from the tests (`fuxa/tests/brewhouse_sim.mjs`), with 4-second phases.
+program from the tests (`topology/fuxa/tests/brewhouse_sim.mjs`), with 4-second phases.
 The request counter of the panel went up once, as the event does.
 
 A phase takes the engine about 19 s. The view shows that the batch started at
@@ -1277,7 +1285,7 @@ of the station.
 
 The SOC side of these scenarios is on Malcolm and Wazuh, which cannot run here.
 The repository has one fixture for the Wazuh rules.
-`phenix-injects/wazuh/samples.txt` holds a log line for each rule. Each entry
+`topology/phenix-injects/wazuh/samples.txt` holds a log line for each rule. Each entry
 is the id of the rule that must fire, then the line. `tests/soc/test_wazuh.py`
 tests the file offline, and `cm-wazuh-selftest` runs it through `wazuh-logtest`
 on the manager.
@@ -1313,21 +1321,21 @@ capture.
 
 | Path | Contents |
 |---|---|
-| `plant/` | `plant.yaml`, the tag database for the whole plant (every area, 44 hosts, 516 tags, 98 alarms), and the plantgen output under `plant/generated/{ci,full,lite}/` |
-| `tools/plantgen/` | The generator. It writes tags, addresses, and the ot-sim, ntp, soh, wireguard, helics, and cherrymountain app blocks. It also writes HELICS lists and the OpenPLC, FUXA, BACnet, DNP3, and SCORCH inputs. The [README](tools/plantgen/README.md) documents every output |
+| `topology/plant/` | `plant.yaml`, the tag database for the whole plant (every area, 44 hosts, 516 tags, 98 alarms), and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
+| `topology/tools/plantgen/` | The generator. It writes tags, addresses, and the ot-sim, ntp, soh, wireguard, helics, and cherrymountain app blocks. It also writes HELICS lists and the OpenPLC, FUXA, BACnet, DNP3, and SCORCH inputs. The [README](topology/tools/plantgen/README.md) documents every output |
 | `sim/` | `cherrymountain_sim`: the packaging, weather, brewhouse, cellar, utilities, power (OpenDSS), and building federates, the sim-ctl event API, and an offline harness, with tests ([README](sim/README.md)) |
-| `recipes/` | `fire-of-the-phenix.json`, the flagship recipe in BeerJSON. The batch engine brews from it |
-| `phenix-ci.yml`, `phenix-configs/{topology,scenario}-ci.yml` | The workflow, topology, and scenario for the ci variant |
-| `phenix.yml`, `phenix-lite.yml`, `phenix-configs/` | The workflows for the full and lite variants. The topology modules are `topology-{core,soc,remote-access}.yml`. `topology-{full,lite}.yml` include the modules. The scenarios are `scenario-{full,lite}.yml` |
-| `phenix-injects/{ot-svc,bbmd,inet-traffic,vrouter,malcolm}/` | The injects of the network phase. They are the ot-svc DNS, syslog relay, and chrony hook, the `cm-bbmd` BACnet BBMD service, and the inet-traffic DNS. They are also the VyOS configuration script and the capture flow of malcolm |
-| `phenix-injects/otsim/` | `cm_otsim_bacnet.py`, the BACnet/IP server module of the building controllers. The `cherrymountain` app injects it and adds it to the ot-sim configuration of the controllers ([README](phenix-injects/otsim/README.md)) |
-| `sync.py` | It embeds the per-variant app blocks of plantgen into the scenarios and copies generated files into `phenix-injects/`. It knows about Git LFS pointers. It also copies the brand to the screens, writes `tokens.css`, and builds the Guacamole branding extension |
+| `topology/recipes/` | `fire-of-the-phenix.json`, the flagship recipe in BeerJSON. The batch engine brews from it |
+| `topology/phenix-ci.yml`, `topology/phenix-configs/{topology,scenario}-ci.yml` | The workflow, topology, and scenario for the ci variant |
+| `topology/phenix.yml`, `topology/phenix-lite.yml`, `topology/phenix-configs/` | The workflows for the full and lite variants. The topology modules are `topology-{core,soc,remote-access}.yml`. `topology-{full,lite}.yml` include the modules. The scenarios are `scenario-{full,lite}.yml` |
+| `topology/phenix-injects/{ot-svc,bbmd,inet-traffic,vrouter,malcolm}/` | The injects of the network phase. They are the ot-svc DNS, syslog relay, and chrony hook, the `cm-bbmd` BACnet BBMD service, and the inet-traffic DNS. They are also the VyOS configuration script and the capture flow of malcolm |
+| `topology/phenix-injects/otsim/` | `cm_otsim_bacnet.py`, the BACnet/IP server module of the building controllers. The `cherrymountain` app injects it and adds it to the ot-sim configuration of the controllers ([README](topology/phenix-injects/otsim/README.md)) |
+| `sync.py` | It embeds the per-variant app blocks of plantgen into the scenarios and copies generated files into `topology/phenix-injects/`. It knows about Git LFS pointers. It also copies the brand to the screens, writes `tokens.css`, and builds the Guacamole branding extension |
 | `tools/netcheck/` | A static check of the topology, scenario, and workflow against the IP plan and the conduit matrix. It covers every conduit and every default drop, and it has tests ([README](tools/netcheck/README.md)) |
-| `phenix-injects/` | The files that the ci scenario injects: federate units, OpenPLC and FUXA provisioning, and generated copies |
-| `phenix-images/` | The image configurations (noble) for every role but the routers and soc-purple. They are `cm-sim`, `cm-otsim`, `cm-openplc`, `cm-fuxa`, `cm-svc`, `cm-desktop`, `cm-ews`, `cm-historian`, `cm-guacamole`, `cm-wireguard`, `cm-malcolm`, and `cm-wazuh`. [One README](phenix-images/README.md) has a section for each image, and one for the upstream `kali-purple`. These files are the source. The branch `feat-cherrymountain-images` of the images fork has a copy in `configs/cherrymountain/`, and its CI builds the copy |
+| `topology/phenix-injects/` | The files that the ci scenario injects: federate units, OpenPLC and FUXA provisioning, and generated copies |
+| `topology/phenix-images/` | The image configurations (noble) for every role but the routers and soc-purple. They are `cm-sim`, `cm-otsim`, `cm-openplc`, `cm-fuxa`, `cm-svc`, `cm-desktop`, `cm-ews`, `cm-historian`, `cm-guacamole`, `cm-wireguard`, `cm-malcolm`, and `cm-wazuh`. [One README](topology/phenix-images/README.md) has a section for each image, and one for the upstream `kali-purple`. These files are the source. The branch `feat-cherrymountain-images` of the images fork has a copy in `configs/cherrymountain/`, and its CI builds the copy |
 | `plc/plc-cellar/` | The cellar PLC programs in Structured Text (`plc-cellar.st` for ci, `plc-cellar-plant.st` for full and lite), and the ci `build_zip.sh` |
 | `plc/plc-{brewhouse,packaging,utilities,power}/` | The other four PLC programs in Structured Text. `plc/common/build_zip.sh` builds them for full and lite |
-| `plc/common/` | The per-variant PLC builder: alarm logic generated from `alarms.json`, strucpp, and the ZIPs under `phenix-injects/openplc/<variant>/` ([README](plc/common/README.md)) |
+| `plc/common/` | The per-variant PLC builder: alarm logic generated from `alarms.json`, strucpp, and the ZIPs under `topology/phenix-injects/openplc/<variant>/` ([README](plc/common/README.md)) |
 | `tests/integration/` | `ci_slice_docker.sh`: the cellar slice (ot-sim, OpenPLC v4.3.2, FUXA) in Docker, with no KVM |
 | `tests/soc/` | Tests of the Wazuh rules, the Suricata rules and Zeek script, and the vendor-path scripts. A test also makes sure that every script of a scenario step is on its VM |
 | `tests/bacnet/` | The ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ sockets on loopback |
@@ -1338,7 +1346,7 @@ capture.
 | `docs/FUTURE_WORK.md` | All planned or considered work that is not done |
 | `docs/examples/` | The screenshots of the [Examples](#examples) section and the scripts that take them ([README](docs/examples/capture/README.md)) |
 | `docs/plc-secure-coding-review.md` | A review of the five PLC programs against the Top 20 Secure PLC Coding Practices. It has a rating for each practice and program, the findings, and a list of the fixed findings |
-| `fuxa/` | `build_project.py` and the FUXA projects that it builds: scada-fuxa for ci, and scada-fuxa and bas-fuxa for full and lite (`fuxa/<variant>/`). It also has `batch_engine.js`, the ISA-88 batch engine in the full and lite scada-fuxa projects, with its tests in `fuxa/tests/` ([README](fuxa/README.md)) |
+| `topology/fuxa/` | `build_project.py` and the FUXA projects that it builds: scada-fuxa for ci, and scada-fuxa and bas-fuxa for full and lite (`topology/fuxa/<variant>/`). It also has `batch_engine.js`, the ISA-88 batch engine in the full and lite scada-fuxa projects, with its tests in `topology/fuxa/tests/` ([README](topology/fuxa/README.md)) |
 | `tools/lint/` | Hook scripts for prek: systemd-analyze on units, and shellcheck on the shell in image YAML. `run_app_tests.py` runs the tests of the `cherrymountain` app and `plantevent` on this repository |
 | `spikes/` | Phase 0 spike kits, each with its go/no-go result ([summary](spikes/README.md)) |
 | [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps/tree/feat-cherrymountain-apps), branch `feat-cherrymountain-apps` | The `cherrymountain` phenix app (five stages) and the `plantevent` SCORCH component are not in this repository. They are in `src/python/phenix_apps/apps/cherrymountain/` ([README](https://github.com/GhostofGoes/sceptre-phenix-apps/blob/feat-cherrymountain-apps/src/python/phenix_apps/apps/cherrymountain/README.md)) and `src/python/phenix_apps/apps/scorch/plantevent/` ([README](https://github.com/GhostofGoes/sceptre-phenix-apps/blob/feat-cherrymountain-apps/src/python/phenix_apps/apps/scorch/plantevent/README.md)) of that fork, each with tests |
@@ -1356,12 +1364,12 @@ phenix image, the VM images, and the PLC program ZIP must exist first.
    command).
 2. Pull the four VM images
    (`oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest`, see
-   [VM images](#vm-images)). Or build them from `phenix-images/`. The header of
+   [VM images](#vm-images)). Or build them from `topology/phenix-images/`. The header of
    each file has the commands.
 3. If you built the images, add miniccc to each one with
    `phenix image inject-miniexe`. A pulled image already has it.
 4. Make sure that the OpenPLC program ZIP,
-   `phenix-injects/openplc/plc-cellar.zip` (Git LFS), is present.
+   `topology/phenix-injects/openplc/plc-cellar.zip` (Git LFS), is present.
    `plc/plc-cellar/build_zip.sh` builds it headless (see
    [plc/plc-cellar/README.md](plc/plc-cellar/README.md)). The topology injects
    that path. Build the ZIP again after each change to the plant or the
@@ -1369,7 +1377,7 @@ phenix image, the VM images, and the PLC program ZIP must exist first.
 5. Apply the variant with its own workflow branch, from outside the directory:
 
 ```shell
-docker exec phenix phenix workflow apply -b cherrymountain-ci -c phenix-ci.yml /phenix/topologies/cherrymountain-brewery
+docker exec phenix phenix workflow apply -b cherrymountain-ci -c phenix-ci.yml cherrymountain-brewery
 ```
 
 Reach FUXA with `phenix-tunneler` at `http://localhost:11881`
@@ -1383,41 +1391,42 @@ The `admin` account of FUXA has `fuxa_password`, and the `operator` account has
 `fuxa_operator_password`. The `operator` account is the account that can write
 values. The HMI stations sign in with it without help.
 
-The fixed passwords in `phenix-injects/fuxa/fuxa.env` are the ones that the ci
+The fixed passwords in
+`topology/phenix-injects/fuxa/fuxa.env` are the ones that the ci
 topology injects. The rendered file of the app replaces them when the app runs.
 Thus they apply only to a ci experiment that starts without the app.
 
 ## Regenerate and test
 
-Run these commands from the repository root after a change to `plant/plant.yaml`:
+Run these commands from the repository root after a change to `topology/plant/plant.yaml`:
 
 ```shell
-(cd tools/plantgen && python -m plantgen)          # rewrite plant/generated/*
-python sync.py                                       # embed the generated blocks in the scenarios, copy generated files into phenix-injects/
-python fuxa/build_project.py --all                   # rebuild the FUXA projects (ci; full and lite for scada-fuxa and bas-fuxa)
-python sync.py                                       # ... and copy it (run again after build_project.py)
-plc/plc-cellar/build_zip.sh                          # rebuild the ci OpenPLC program ZIP (needs Node 22+)
-plc/common/build_zip.sh --all                        # rebuild the full and lite PLC ZIPs (needs Node 22+)
+(cd topology/tools/plantgen && python -m plantgen)           # rewrite topology/plant/generated/*
+python sync.py                                               # embed the generated blocks in the scenarios, copy generated files into topology/phenix-injects/
+python topology/fuxa/build_project.py --all                  # rebuild the FUXA projects (ci; full and lite for scada-fuxa and bas-fuxa)
+python sync.py                                               # ... and copy it (run again after build_project.py)
+plc/plc-cellar/build_zip.sh                                  # rebuild the ci OpenPLC program ZIP (needs Node 22+)
+plc/common/build_zip.sh --all                                # rebuild the full and lite PLC ZIPs (needs Node 22+)
 ```
 
 All of the tests below must pass. `prek run --all-files` covers lint and
 hygiene. Run the other commands by hand:
 
 ```shell
-(cd tools/plantgen && python -m plantgen --check && python -m pytest)
-(cd sim && python -m pytest)                         # model validation and the offline federation
+(cd topology/tools/plantgen && python -m plantgen --check && python -m pytest)
+(cd sim && python -m pytest)                                 # model validation and the offline federation
 python tools/lint/run_app_tests.py                   # the cherrymountain app and plantevent, from the installed phenix-apps (branch feat-cherrymountain-apps)
-(cd viz && python -m pytest)                         # cm-viz: frames, server, and the sim-ctl source
-python -m pytest tests/soc                           # SOC detections, vendor-path scripts, and the scripts scenario steps run
-python -m pytest tests/bacnet                        # the ot-sim BACnet module (needs bacpypes3 and pyzmq)
-python -m pytest fuxa                                # the batch engine under Node (18+) and what the builder writes for it
-python sync.py --check                               # injects and scenarios match plantgen output (ci, full, lite)
-python tools/netcheck/run_netcheck.py                # IP plan, conduit matrix, routes, rules (full, lite)
-(cd tools/netcheck && python -m pytest)              # netcheck, sync.py, and BBMD tests
-python fuxa/build_project.py --all --check           # FUXA projects are current
-python plc/plc-cellar/assemble.py                    # PLC program matches alarms.json and the I/O map
-plc/plc-cellar/build_zip.sh --check                  # the committed ZIP is a fresh build (needs Node 22+)
-(cd tests/integration && python -m pytest)           # ot-sim hand-render equals the phenix app
+(cd viz && python -m pytest)                                 # cm-viz: frames, server, and the sim-ctl source
+python -m pytest tests/soc                                   # SOC detections, vendor-path scripts, and the scripts scenario steps run
+python -m pytest tests/bacnet                                # the ot-sim BACnet module (needs bacpypes3 and pyzmq)
+python -m pytest topology/fuxa                               # the batch engine under Node (18+) and what the builder writes for it
+python sync.py --check                                       # injects and scenarios match plantgen output (ci, full, lite)
+python tools/netcheck/run_netcheck.py                        # IP plan, conduit matrix, routes, rules (full, lite)
+(cd tools/netcheck && python -m pytest)                      # netcheck, sync.py, and BBMD tests
+python topology/fuxa/build_project.py --all --check          # FUXA projects are current
+python plc/plc-cellar/assemble.py                            # PLC program matches alarms.json and the I/O map
+plc/plc-cellar/build_zip.sh --check                          # the committed ZIP is a fresh build (needs Node 22+)
+(cd tests/integration && python -m pytest)                   # ot-sim hand-render equals the phenix app
 ```
 
 `assemble.py --iec2c <path>` also compiles the PLC program with matiec.
@@ -1455,7 +1464,7 @@ these hooks:
 - Units: `systemd-analyze verify` and a hardening (exposure) limit run on every
   `.service` file and on the units that image scripts write.
 - Shell: shellcheck runs at style level on scripts. This includes scripts with
-  no extension. It also runs on the shell embedded in `phenix-images/*.yml`.
+  no extension. It also runs on the shell embedded in `topology/phenix-images/*.yml`.
 - YAML: phenix YAML uses block style. Only empty `{}` and `[]` can use flow
   syntax. JSON that phenix injects verbatim is exempt.
 - Docker and desktop files: hadolint, dclint, and `desktop-file-validate` run
@@ -1515,9 +1524,11 @@ WAN legs. `scenario-lite.yml` takes the vrouter app from the full scenario with
 
 The ot-svc host has chrony, from the ntp app. A startup hook limits chrony to
 the prefixes of the plant. The ot-svc host also has a dnsmasq zone for the
-plant (`phenix-injects/ot-svc/plant.hosts`, `cherrymountain.test`), the syslog
+plant
+  (`topology/phenix-injects/ot-svc/plant.hosts`, `cherrymountain.test`), the syslog
 relay to Wazuh, and the OPS BBMD. The bas-bbmd host runs the BAS BBMD. The two
-BBMDs run `phenix-injects/bbmd/cm_bbmd.py` (BACpypes3, with a BDT that lists
+BBMDs run
+  `topology/phenix-injects/bbmd/cm_bbmd.py` (BACpypes3, with a BDT that lists
 the two).
 
 ### SoH
@@ -1550,7 +1561,7 @@ reply. Thus they have no SoH probe, and only `netcheck` covers them. BBMD rule
 #### Four items that the vrouter templates cannot do
 
 The vrouter templates cannot do four items that the design needs. Thus
-`phenix-injects/vrouter/cm-vyos-config.sh` does them after boot. A topology
+`topology/phenix-injects/vrouter/cm-vyos-config.sh` does them after boot. A topology
 `commands` entry (a `cc exec`) delivers the script. The four items are:
 
 - Rule logging: `default-log` on every ruleset, and the syslog target for
@@ -1585,10 +1596,10 @@ script into the persistence path of the image, where the boot hook runs
   the mirror after each start, until the mirror app does it. The status of the
   app then says `dfDefault: set`. `cm-malcolm-capture.service` adds the
   OpenFlow capture flow, until the mirror app does it (DESIGN.md 14). The
-  injected startup hook `phenix-injects/malcolm/99-zz-capture-flow.sh` starts
+  injected startup hook `topology/phenix-injects/malcolm/99-zz-capture-flow.sh` starts
   that service.
 - Images: every image that the full topology names has a configuration in
-  `phenix-images/`, except two prebuilt images from sceptre-phenix-images. The
+  `topology/phenix-images/`, except two prebuilt images from sceptre-phenix-images. The
   two are `vyos` and the `kali-purple` of soc-purple. The `cm-svc-protonuke` of
   inet-traffic is a copy of `cm-svc`. No phenix host built one of these images
   yet. The branch `feat-cherrymountain-images` of the images fork has the
@@ -1600,20 +1611,22 @@ script into the persistence path of the image, where the boot hook runs
 
 ## Applying the full design
 
-The topology uses the directory layout of `phenix workflow apply`
-(`phenix.yml`, `phenix-configs/`, `phenix-injects/`). Get the images first.
+`topology/` uses the directory layout of `phenix workflow apply`
+(`phenix.yml`, `topology/phenix-configs/`, `topology/phenix-injects/`), and it is linked to
+`/phenix/topologies/cherrymountain-brewery`
+([Getting started](#getting-started)). Get the images first.
 Pull them ([VM images](#vm-images)), or build them
-(see [phenix-images/README.md](phenix-images/README.md)). Then deploy the full
+(see [topology/phenix-images/README.md](topology/phenix-images/README.md)). Then deploy the full
 plant:
 
 ```shell
-docker exec phenix phenix workflow apply /phenix/topologies/cherrymountain-brewery
+docker exec phenix phenix workflow apply cherrymountain-brewery
 ```
 
 The lite variant uses its own branch, like ci:
 
 ```shell
-docker exec phenix phenix workflow apply -b cherrymountain-lite -c phenix-lite.yml /phenix/topologies/cherrymountain-brewery
+docker exec phenix phenix workflow apply -b cherrymountain-lite -c phenix-lite.yml cherrymountain-brewery
 ```
 
 Reach the web UIs with `phenix-tunneler`. It gives each startup autotunnel

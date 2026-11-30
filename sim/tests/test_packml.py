@@ -21,7 +21,7 @@ from cherrymountain_sim.packml import (
 )
 
 FULL: Path = (
-    Path(__file__).resolve().parents[2] / "plant" / "generated" / "full" / "helics.json"
+    Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 )
 
 

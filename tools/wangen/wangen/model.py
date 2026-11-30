@@ -1,4 +1,4 @@
-"""The WAN model: what wan/wan.yaml holds, and the lookups that the generators use.
+"""The WAN model: what topology/wan/wan.yaml holds, and the lookups that the generators use.
 
 The module keeps one loaded model in module-level names (ROUTERS, LINKS, and the
 others), as the wan-bgp spike does. `load()` fills them. The spike's own model
@@ -14,8 +14,8 @@ from typing import Any, ClassVar, Final
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-#: wan/wan.yaml
-DEFAULT_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "wan" / "wan.yaml"
+#: topology/wan/wan.yaml
+DEFAULT_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "topology" / "wan" / "wan.yaml"
 
 # How a site ties each tunnel to one uplink. The generators support the mark
 # only: a rule sends the tunnel's own packets to a routing table whose default

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Unattended OpenPLC v4 provisioning for the Docker integration test (DESIGN.md
 # 12.1, steps 4-5). It came from the openplc-v4 spike, whose kit is retired; the
-# range's own provisioner is phenix-injects/openplc/cm-openplc-provision.sh.
+# range's own provisioner is topology/phenix-injects/openplc/cm-openplc-provision.sh.
 #   create-user -> login -> upload-file -> poll compilation-status -> start-plc
 # Usage: PLC=10.20.40.10 ZIP=./prog.zip ./openplc_provision.sh
 # Env: PLC (required), ZIP (required), PORT=8443, USER_NAME=admin,

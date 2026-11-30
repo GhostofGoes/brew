@@ -28,7 +28,7 @@ every part and tested each part as far as is possible without such a host. The
 `ci` variant (the cellar slice, five VMs) is the furthest along. Its
 integration test runs ot-sim, the OpenPLC v4 runtime, and FUXA together in
 Docker. Every image has a configuration
-([phenix-images/README.md](../phenix-images/README.md)), but the project built
+([topology/phenix-images/README.md](../topology/phenix-images/README.md)), but the project built
 no image on a phenix host.
 
 | Phase | Status | Left to do |
@@ -36,7 +36,7 @@ no image on a phenix host.
 | 0: Spikes | Done. A spike is a short experiment that answers one technical question. Ten spikes are a go. The spike for TheHive case management is a no, and the project deferred DFIR-IRIS to [future work](FUTURE_WORK.md#soc-case-management-with-dfir-iris) | Nothing. The row of each spike in [§18](#18-implementation-roadmap) says what that spike left untested |
 | 1: Network | Built, with static checks only. This phase has the topology modules, the firewall rulesets, the services on ot-svc, and both BBMDs (BACnet broadcast management devices). It also has the post-boot VyOS script and the state of health (SoH) probes. `netcheck` compares all of these parts with the conduit matrix. A conduit is an allowed path between two network zones | The VM run. It must test every conduit and every blocked path under SoH, and the VyOS script on VyOS |
 | 2: Simulation | Built and run offline. This phase has `plant.yaml`, plantgen, the seven federates, ground truth, and the offline harness ([§9.6](#96-implementation-status-and-validation)). A federate is one simulator in the HELICS co-simulation. A simulated brewer, cellar crew, and line operator do the hand work. As a result, beer moves from the brewhouse to the filler over days. The whole plant ran offline for 54 simulated hours | The ot-sim `logic` blocks, and a 24 h soak (a long continuous run) under HELICS |
-| 3: Control | Built and run offline. This phase has all five PLC programs and their full and lite ZIPs. The programs contain the alarm logic generated from `alarms.json`, the hardwired CO₂ interlock ([§6.7](#67-cellar-co2-life-safety-interlock)), and the peer reads. An interlock is logic that blocks an unsafe action. The programs also contain the fermentation profile and the operator panel of the packaging line. All five programs run in the tests as compiled programs. Four run against the federates. The fifth, plc-utilities (its CIP sequence), runs with its inputs set by hand. CIP is clean-in-place, the automated cleaning of tanks and lines. Code generates the scada-fuxa and bas-fuxa projects, with a process graphic for each area. Each graphic ran in a real FUXA server against a stand-in plant ([fuxa/README.md](../fuxa/README.md#the-process-graphics)). The batch engine brews a double-brew day unattended in the offline federation. It also ran in a real FUXA server against a stand-in PLC, with the operator sign-in and the automatic sign-in of the kiosk. The `cherrymountain` app provisions the PLCs, FUXA, the historian, and the kiosks | The full and lite programs in an OpenPLC runtime, plc-utilities against the federates, and the writes from FUXA to plc-brewhouse over OPC UA |
+| 3: Control | Built and run offline. This phase has all five PLC programs and their full and lite ZIPs. The programs contain the alarm logic generated from `alarms.json`, the hardwired CO₂ interlock ([§6.7](#67-cellar-co2-life-safety-interlock)), and the peer reads. An interlock is logic that blocks an unsafe action. The programs also contain the fermentation profile and the operator panel of the packaging line. All five programs run in the tests as compiled programs. Four run against the federates. The fifth, plc-utilities (its CIP sequence), runs with its inputs set by hand. CIP is clean-in-place, the automated cleaning of tanks and lines. Code generates the scada-fuxa and bas-fuxa projects, with a process graphic for each area. Each graphic ran in a real FUXA server against a stand-in plant ([topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)). The batch engine brews a double-brew day unattended in the offline federation. It also ran in a real FUXA server against a stand-in PLC, with the operator sign-in and the automatic sign-in of the kiosk. The `cherrymountain` app provisions the PLCs, FUXA, the historian, and the kiosks | The full and lite programs in an OpenPLC runtime, plc-utilities against the federates, and the writes from FUXA to plc-brewhouse over OPC UA |
 | 4: Power and BAS | Built and run offline. This phase has the power and building federates. `plc-power` does load shed, staged restoration, and dispatch of the battery energy storage system (BESS). It also schedules the on-peak shift, the recharge, the monthly demand reset, and the weekly genset exercise. It takes the time for that schedule from the clock of the automatic transfer switch (ATS) controller ([§12.1](#121-openplc-v4-runtime-v3-fallback)). The controllers of the building automation system (BAS) serve BACnet through the ot-sim BACnet module in this repository ([§16](#16-new-and-extended-software)). The tests used BACpypes3 and BAC0 clients | The outage and CO₂ scenarios on a VM, and the reads from FUXA to the controllers through the BBMDs |
 | 5: SOC and remote access | Built, and run in part outside a VM. This phase has images and boot provisioning for Malcolm, Wazuh, WireGuard, Guacamole, and the desktops. It has the Suricata rules (checked on Suricata 7.0.3, 8.0.2, and Malcolm's 8.0.7) and the Zeek script (checked in Malcolm's Zeek image). It has the Wazuh rules (checked in Wazuh 4.14.1 logtest). Each of these three parts has tests. It also has per-experiment vendor and WireGuard secrets. Later reviews compared both configurations with the source and documentation of Malcolm 26.10.0 and Wazuh 4.14.10. The reviews changed both configurations ([§14](#14-blue-team-monitoring)). Malcolm's provisioning and its capture containers then ran for real outside a VM, on a stand-in for the mirror port. That run covered all 40 Suricata rules on 8.0.7, all 16 Zeek notices, and Arkime's sessions from the rotated pcap. The Guacamole stack also ran for real outside a VM. The Wazuh changes ran through the offline evaluator and an emulation of the unit's sandbox, not in logtest | Everything on a VM and under systemd. The first part is the mirror's feed into Malcolm, with Logstash, NetBox, and Strelka. No run started those three. The second part is the Wazuh first-boot setup, the agents, and syslog. The third part is the vendor's path end to end |
 | 6: Polish | Started. `cm-viz` is the 3D view for the white cell (the staff who run an exercise). It is built and tested offline ([§15.10](#1510-white-cell-3d-view-cm-viz)). This phase also has `plantevent` and the four SCORCH runs that drive the plant ([§15.6](#156-scorch-pipelines)). It has the operations runbook ([§15.9](#159-operations)), the brand on every screen ([§15.11](#1511-brand)), and nine test suites in prek and CI | The Builder package, an end-to-end (e2e) run on a VM, and cm-viz in the range with its operator-view relay. The upstream pull requests are also left. The ot-sim BACnet module and the support for it in the `ot-sim` app are on fork branches |
@@ -174,7 +174,7 @@ They do not apply to the Phase 0 spike kits or to the integration test.
   dclint v3.1.0 tests the Compose files. Both types of file follow current
   best practice.
 - Documentation: every image and every app has a README. Images share one
-  `phenix-images/README.md` with a section per image. Each app ships its own
+  `topology/phenix-images/README.md` with a section per image. Each app ships its own
   `README.md`. The `POSTBUILD_*` scripts in image configurations are phenix
   defaults, and the hooks do not lint them.
 - phenix app metadata: Pydantic makes sure that the metadata is valid, as
@@ -239,7 +239,7 @@ headroom for seasonal beers and delays.
 
 The repository stores the recipe as data in
 [BeerJSON](https://github.com/beerjson/beerjson) at
-`recipes/fire-of-the-phenix.json`. The simulation reads the mash, hop,
+`topology/recipes/fire-of-the-phenix.json`. The simulation reads the mash, hop,
 and fermentation profiles from that file. The recipe parameters of FUXA come
 from the same file.
 
@@ -796,7 +796,8 @@ The design never uses a bare `FV-101` as an instrument tag.
 | Facilities (BACnet objects) | 14 | 6 | 8 | 11 | bas-fuxa / BAS devices |
 
 The counts are the field points of the full variant, 324 in all. They are
-the points with `source: io` in `plant/generated/full/tags.json`: analog and
+the points with `source: io` in
+`topology/plant/generated/full/tags.json`: analog and
 binary, read and read-write. The plant tag database (`plant.yaml`,
 [§12.6](#126-plant-tag-database)) is authoritative.
 
@@ -1283,7 +1284,7 @@ The interconnection agreement of CherryMountain uses DNP3:
   alternative is a utility-owned cellular modem at the DER gateway.
 
 The rtu-der DNP3 point map follows (outstation 1024, master 1, TCP 20000).
-The plantgen tool generates it as `plant/generated/full/dnp3/rtu-der.json`.
+The plantgen tool generates it as `topology/plant/generated/full/dnp3/rtu-der.json`.
 Analog values are the Modbus raw value, which is the engineering value ×
 10^scale.
 
@@ -1373,7 +1374,7 @@ reads the CO₂ objects for the process HMI.
 Discovery across `fw-ot`: `bas-fuxa` shares the BAS VLAN with the devices. The
 plantgen tool sets the `broadcastAddress` of its BACnet device to the directed
 broadcast address of the subnet, `10.30.10.255`
-(`plant/generated/full/fuxa/bas-fuxa-tags.json`). Thus its Who-Is (the BACnet
+(`topology/plant/generated/full/fuxa/bas-fuxa-tags.json`). Thus its Who-Is (the BACnet
 discovery request) reaches the BAS devices directly on their own VLAN, without
 the BBMDs. A BBMD is a service that forwards BACnet broadcasts between subnets.
 No test ran FUXA on the BAS side, because the `bbmd` spike (a short
@@ -1890,7 +1891,8 @@ Building (`building`):
 
 It also has a ground-truth writer and an offline harness
 (`cherrymountain-local`) that runs every federate without HELICS. The tests in
-`sim/` and `tools/plantgen/` (both run in CI) check the models against hand
+`sim/` and `topology/tools/plantgen/`
+(both run in CI) check the models against hand
 calculations and published values:
 
 | Check | Result |
@@ -2379,7 +2381,7 @@ default drop through the static routes, NAT, IPsec, and these rulesets
   templates of phenix have five limits. They cannot log a rule, set a syslog
   target, or write the IKEv2 `key-exchange`. They also cannot give fw-ot its
   own NTP source or match an IPsec policy.
-  `phenix-injects/vrouter/cm-vyos-config.sh` does all five after boot. A
+  `topology/phenix-injects/vrouter/cm-vyos-config.sh` does all five after boot. A
   topology `commands` entry (a `cc exec`) runs that script once per boot.
 
   The script turns on `default-log` for every ruleset, sends the router logs
@@ -2436,7 +2438,7 @@ default drop through the static routes, NAT, IPsec, and these rulesets
 | utility-derms → rtu-der | DNP3 (TCP 20000) over IPsec | ot-sim DNP3 master ↔ ot-sim FEP outstation |
 | rtu-der → power devices | Modbus TCP (502) | ot-sim FEP Modbus client |
 | relay-main | Telnet (23) | ot-sim `telnet` module (an ot-sim admin shell with its default banner). Hosts can reach it only from the FIELD-PWR segment (plc-power, rtu-der). Thus it is a lateral-movement artifact, not a sanctioned path. The `cherrymountain` app adds it to the configuration ([§12.3](#123-ot-sim-field-devices)) |
-| ews → CTRL PLCs | OpenPLC v4 runtime REST API (TCP 8443) | HTTPS with a self-signed certificate. `phenix-injects/openplc/cm-openplc-provision.sh` uses `curl -k`, and the EWS tool does not make sure that the certificate is valid. The mirrored capture holds only TLS sessions. Zeek and Suricata cannot read the program upload or the start/stop calls. They can read only the session ([§14](#14-blue-team-monitoring)) |
+| ews → CTRL PLCs | OpenPLC v4 runtime REST API (TCP 8443) | HTTPS with a self-signed certificate. `topology/phenix-injects/openplc/cm-openplc-provision.sh` uses `curl -k`, and the EWS tool does not make sure that the certificate is valid. The mirrored capture holds only TLS sessions. Zeek and Suricata cannot read the program upload or the start/stop calls. They can read only the session ([§14](#14-blue-team-monitoring)) |
 | FUXA → historian | InfluxDB HTTP (8086). MQTT (1883) for PackTags/OEE, after the publisher is built | FUXA DAQ. Mosquitto and Telegraf's `mqtt_consumer` are there. The FUXA server script that publishes to them is not built ([§12.2](#122-fuxa-two-instances)) |
 | HMIs → FUXA | HTTP/WebSocket (1881) | Chromium kiosk |
 | vendor-ws → dmz-vpn → dmz-jump → ews | WireGuard (UDP 51820) → HTTPS (443) → RDP (3389)/SSH (22) | phenix `wireguard` app, Guacamole, and xrdp |
@@ -2594,7 +2596,7 @@ vCPUs are a separate question, because they depend on the cores of the host.
 This sizing does not assume a number of cores. Malcolm recommends 16 or more
 cores, and the malcolm node has 8 vCPUs. The soc-purple node has 4 of the 8
 that parseus asks for. On a host with 64 or more cores, raise both in
-`phenix-configs/topology-soc.yml`. Raise them also in
+`topology/phenix-configs/topology-soc.yml`. Raise them also in
 `tools/netcheck/netcheck/plan.py`. The network check compares the topology
 file with that file.
 
@@ -2774,7 +2776,7 @@ generated C++, not MatIEC output.
 1. Build the program ZIP. `plc/plc-cellar/build_zip.sh` builds the ZIP of the
    ci slice. `plc/common/build_zip.sh` builds the ZIPs of all five PLCs for
    the full and lite variants
-   (`phenix-injects/openplc/<variant>/<plc>.zip`). Each of those ZIPs holds
+   (`topology/phenix-injects/openplc/<variant>/<plc>.zip`). Each of those ZIPs holds
    the alarm logic generated from `alarms.json` and the strucpp
    `debug_map.json` ([plc/common/README.md](../plc/common/README.md)). Both
    scripts build headless, with strucpp pinned at `fcccfbdf`. The repository
@@ -2853,7 +2855,7 @@ Version and build:
 Provisioning:
 
 - The `cherrymountain` app generates the project JSON from `plant.yaml`
-  (devices, tags, alarms, DAQ configuration) with `fuxa/build_project.py`.
+  (devices, tags, alarms, DAQ configuration) with `topology/fuxa/build_project.py`.
   For ci, the project has the Cellar graphic. For full and lite, it has the
   process graphics and a generated table for each device, for both scada-fuxa
   and bas-fuxa. FUXA opens a view by its name (`/home?viewName=<name>`, the
@@ -2861,8 +2863,8 @@ Provisioning:
   generated table of plc-cellar is "Cellar points".
 
   The `cm-fuxa-check` hook makes sure that the committed copies are current.
-  The copies are `fuxa/<variant>/<host>-project.json` for full and lite, and
-  `fuxa/scada-fuxa-project.json` for ci. OPC UA tags use the address
+  The copies are `topology/fuxa/<variant>/<host>-project.json` for full and lite, and
+  `topology/fuxa/scada-fuxa-project.json` for ci. OPC UA tags use the address
   `ns=2;s=<tag>`. S7 tags use the data blocks that the app gives the `s7comm`
   plugin (DB1 %QW, DB2 %IW, DB3 %MW, DB4 %IX, DB5 %QX).
 - Tag IDs are deterministic (derived from tag names), so the views stay bound
@@ -2915,14 +2917,14 @@ Provisioning:
   itself read live values from the OpenPLC v4 plugins and a BACpypes3
   responder. The process RSS of FUXA was 174 MB with four devices polled at
   1 s. A browser showed the rendered views of a posted project against FUXA
-  1.3.6 ([fuxa/README.md](../fuxa/README.md#the-brand-on-fuxas-screens)). The
+  1.3.6 ([topology/fuxa/README.md](../topology/fuxa/README.md#the-brand-on-fuxas-screens)). The
   spike did not do a 10-minute memory soak.
 
 scada-fuxa (process):
 
-- Views (ISA-101 high-performance style, built by `fuxa/hmi_views.py` and
-  drawn with `fuxa/hmi_kit.py`, see
-  [fuxa/README.md](../fuxa/README.md#the-process-graphics)):
+- Views (ISA-101 high-performance style, built by `topology/fuxa/hmi_views.py` and
+  drawn with `topology/fuxa/hmi_kit.py`, see
+  [topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)):
   - The hierarchy: The *Overview* view is level 1. It shows the whole plant on
     one screen, with product that moves from left to right. It has nothing to
     operate, and each panel is a link to its area. The level 2 views are
@@ -2954,8 +2956,8 @@ scada-fuxa (process):
 - Alarms: The app generates them from the rationalized definitions in
   `plant.yaml`.
 - Server scripts:
-  - The ISA-88 batch engine (`fuxa/batch_engine.js`,
-    [fuxa/README.md](../fuxa/README.md#the-brewhouse-batch-engine)) is the one
+  - The ISA-88 batch engine (`topology/fuxa/batch_engine.js`,
+    [topology/fuxa/README.md](../topology/fuxa/README.md#the-brewhouse-batch-engine)) is the one
     server script that is built. It is in the full and lite scada-fuxa
     projects. FUXA runs it every second, and the builder embeds the BeerJSON
     recipe in it. A brew has eleven phase runs. For each run, the engine
@@ -3018,7 +3020,7 @@ the view from that query parameter. FUXA routes a name in the path
 - Repository and image: Devices run `patsec/ot-sim`, pinned and rebuilt on
   Ubuntu noble (`cm-otsim`). The image adds a systemd unit for
   `ot-sim-cpu-module` and the Python packages of the new BACnet module. The
-  `cherrymountain` app injects that module from `phenix-injects/otsim/`.
+  `cherrymountain` app injects that module from `topology/phenix-injects/otsim/`.
 - Noble for every node, DNP3 included: The README of ot-sim lists Ubuntu 20.04
   as the last known-good DNP3 build. But the `otsim-noble` spike built the C++
   DNP3 module (opendnp3 3.1.2) on noble with gcc 13.3 without patches. The
@@ -3161,8 +3163,8 @@ the RIO block are inside the exposed ranges and read 0.
 
 ### 12.6 Plant tag database
 
-`plant/plant.yaml` is the single source of truth. It covers every area:
-44 hosts, 516 tags (`plant/generated/full/tags.json`), and 98 rationalized alarms
+`topology/plant/plant.yaml` is the single source of truth. It covers every area:
+44 hosts, 516 tags (`topology/plant/generated/full/tags.json`), and 98 rationalized alarms
 ([§6.5](#65-alarm-philosophy-isa-182)). This is a sketch of the file:
 
 ```yaml
@@ -3240,8 +3242,7 @@ Controls:
 - Forward policy on dmz-vpn: AllowedIPs on the laptop of the vendor do not
   limit where a decapsulated packet (a packet out of the tunnel) goes next.
   Also, dmz-vpn forwards without NAT. Thus, without a forward policy, a
-  rewritten laptop configuration reaches the whole DMZ. The nftables ruleset
-  `phenix-injects/wireguard/nftables-wireguard.nft` sets the `forward` chain
+  rewritten laptop configuration reaches the whole DMZ. The nftables ruleset `topology/phenix-injects/wireguard/nftables-wireguard.nft` sets the `forward` chain
   policy to drop. The ruleset is table `inet cm_wireguard`, and
   `70-wireguard.sh` loads it before the tunnel comes up. It allows only:
   - established and related replies, and
@@ -3251,7 +3252,7 @@ Controls:
   The ruleset logs every other forwarded packet with the prefix
   `[cm-wg-drop]` and drops it. The log rate limit is 5 per second with a burst
   of 10. The Wazuh agent on dmz-vpn reads the line from `/var/log/kern.log`.
-  Rule 100105 (level 12, in `phenix-injects/wazuh/cherrymountain_rules.xml`)
+  Rule 100105 (level 12, in `topology/phenix-injects/wazuh/cherrymountain_rules.xml`)
   then alerts that the vendor peer tried to reach something other than
   dmz-jump on TCP 443. The `input` and `output` hooks stay open, because the
   host answers the handshake on UDP 51820 and talks to ot-svc and Wazuh.
@@ -3334,7 +3335,7 @@ design keeps committed values out of running experiments where it can:
 | Secret | Where it comes from | Exposure |
 |---|---|---|
 | OpenPLC, FUXA (admin, operator, and JWT `secretCode`), InfluxDB, Grafana, Guacamole admin, Wazuh enrollment, and the web passwords of Malcolm (`malcolm`) and the Wazuh dashboard (`admin`) | The `cherrymountain` app generates them for each experiment (`secrets.json`, 0600). Rendered files replace the static injects. The Malcolm and Wazuh passwords reach their VMs in root-only files that only the provisioning units read. The Wazuh password stays inside what `wazuh-passwords-tool.sh` accepts: 8 to 64 characters of letters, digits, and `.+-`, with one of each class | None committed for full and lite. The static `fuxa.env`, `openplc.env`, and `mysettings.json` of the ci slice hold fixed values. The range uses them only when the ci topology runs without the app (the Docker integration test) |
-| Vendor persona (per technician: Guacamole password, TOTP key, EWS password) | Generated for each experiment and rendered as `ridgeline.env` for dmz-jump, ews, and vendor-ws. The secrets of the first technician are in `secrets.json`, and the secrets of the others are in `vendor.json` (0600) | The committed `phenix-injects/guacamole/ridgeline.env` is a fallback for runs without the app |
+| Vendor persona (per technician: Guacamole password, TOTP key, EWS password) | Generated for each experiment and rendered as `ridgeline.env` for dmz-jump, ews, and vendor-ws. The secrets of the first technician are in `secrets.json`, and the secrets of the others are in `vendor.json` (0600) | The committed `topology/phenix-injects/guacamole/ridgeline.env` is a fallback for runs without the app |
 | WireGuard private keys | Generated for each experiment at configure | The fixed-seed keys of the scenario are public in the repository. The app replaces them unless `wireguardKeys: scenario` |
 | FUXA seed password `123456` | The default of FUXA itself | The provisioning script changes it on first boot |
 | OpenSearch (ground truth), the event API, HELICS | No authentication | MGMT only, reached from the host through cc tunnels ([§15.3](#153-topology-modules-and-variants)). Out of bounds for exercises |
@@ -3413,8 +3414,8 @@ Malcolm (CISA, Apache-2.0):
      Modbus or DNP3 keyword was silent on such a flow. On the test traffic
      with the tags changed in that way, 19 of the 40 rules fired.
 
-     `phenix-injects/malcolm/cm-suricata.yaml` sets
-     `vlan.use-for-tracking: false` and `stream.async-oneside: true`.
+     `topology/phenix-injects/malcolm/cm-suricata.yaml` sets
+     `topology/vlan.use-for-tracking: false` and `stream.async-oneside: true`.
      `cm-malcolm-provision` puts that file in Malcolm's
      `suricata/include-configs/`. With the file, all 40 rules fire
      (`tests/soc/test_detection_traffic.py`, Suricata 7.0.3). The file uses
@@ -3595,7 +3596,7 @@ Wazuh (GPL-2.0):
   sudo). The EWS also sends its syslog (the `cm-plc-tool` events of the
   engineer). The dmz-vpn agent also sends its kernel log and WireGuard events.
   The dmz-jump agent also sends its Guacamole log and recordings. These
-  sources are in `phenix-injects/wazuh/agent-conf/`.
+  sources are in `topology/phenix-injects/wazuh/agent-conf/`.
 
   The agent reads these files and not the journal, for this reason. At install
   time, the agent package gives itself a journald reader. The journald of
@@ -3610,7 +3611,7 @@ Wazuh (GPL-2.0):
   that raised no alert.
 - PLCs and ot-sim devices have no agents. This is realistic.
 - The rules ran on a real manager, and then they changed. Every line that
-  `phenix-injects/wazuh/samples.txt` held at the time went through
+  `topology/phenix-injects/wazuh/samples.txt` held at the time went through
   `wazuh-logtest` on a Wazuh 4.14.1 manager container and fired its rule. A
   later review against the 4.14.10 source found two things that the run was
   not able to show. Neither fix went through logtest:
@@ -3643,7 +3644,7 @@ explainable events:
 
 - OpenPLC program upload or start/stop. The v4 REST API of the runtime on 8443
   is HTTPS with a self-signed certificate
-  (`phenix-injects/openplc/cm-openplc-provision.sh`), and the tools use
+  (`topology/phenix-injects/openplc/cm-openplc-provision.sh`), and the tools use
   `curl -k`. So Zeek and Suricata see only TLS sessions, never the requests.
   Detection rests on these:
   - The session source. Suricata sid 9000150 alerts on a REST session from any
@@ -3651,7 +3652,7 @@ explainable events:
     which is the baseline for an upload or start/stop. The Zeek notices
     `PLC_REST_Unexpected_Client` and `PLC_REST_From_EWS` say the same.
   - The Zeek upload-size heuristic in
-    `phenix-injects/malcolm/zeek/cherrymountain.zeek`.
+    `topology/phenix-injects/malcolm/zeek/cherrymountain.zeek`.
     `PLC_Program_Upload_Suspected` fires when one session sends at least
     50,000 bytes to port 8443 (the cellar program ZIP is about 100 KB). It
     marks an upload-sized session, and it cannot tell a start/stop from other
@@ -3750,7 +3751,16 @@ The design excludes Security Onion 2.4 (Elastic License 2.0) and EMQX 5.9+
 
 ### 15.1 Directory layout (`phenix workflow apply`)
 
-The topology uses the `phenix workflow apply` directory layout.
+The `topology/` directory of the repository uses the `phenix workflow apply`
+directory layout. On a phenix host it is
+`/phenix/topologies/cherrymountain-brewery`: a link to `topology/` of a clone
+under `/phenix`, or a copy of it. That directory holds everything that a
+running range reads. phenix reads the workflows, `topology/phenix-configs/`, and
+`topology/phenix-injects/`. The `cherrymountain` app reads the plant model, plantgen,
+the FUXA builder, and the recipe from it when an experiment starts
+([§16](#16-new-and-extended-software)). The rest of the repository is the
+software that the images and the phenix container install, and the tools,
+tests, and documents.
 
 How to run it: the steps are in
 [USER_GUIDE.md](../USER_GUIDE.md#6-start-the-range). The constraints behind
@@ -3765,50 +3775,51 @@ the steps are these:
   upstream, start the experiment from `phenix ui` or create the forwards by
   hand.
 
-Variants: the workflow branch defaults to the directory name, and each branch
-maps to one experiment. So the experiment of the full variant is
-`cherrymountain-brewery`. Each other variant applies with its own branch:
+Variants: the workflow branch defaults to the directory name on the
+phenix host, and each branch
+maps to one experiment. So the experiment of the full variant is `cherrymountain-brewery`. Each other variant applies with its own branch:
 - `-b cherrymountain-lite -c phenix-lite.yml`
 - `-b cherrymountain-ci -c phenix-ci.yml`
 
-phenix stores every file in `phenix-configs/` on each apply. So each
+phenix stores every file in `topology/phenix-configs/` on each apply. So each
 configuration has a fixed name that is specific to its variant (for example
 `cherrymountain-core`, `cherrymountain-full`, `cherrymountain-lite`). The
 configurations reference injects as `/phenix/injects/${BRANCH_NAME}/<path>`,
 which expands to the branch of that apply.
 
 ```text
-cherrymountain-brewery/
+brew/
 ├── README.md
 ├── USER_GUIDE.md                   # how to build, start, check, and run the range on your own host
 ├── docs/                           # DESIGN.md, FUTURE_WORK.md, plc-secure-coding-review.md, and examples/ (screenshots and the scripts that capture them)
-├── phenix.yml                      # Workflow: full variant (topology/scenario cherrymountain-full)
-├── phenix-lite.yml                 # Workflow: lite (apply with -b cherrymountain-lite -c phenix-lite.yml)
-├── phenix-ci.yml                   # Workflow: CI slice (apply with -b cherrymountain-ci -c phenix-ci.yml)
-├── phenix-configs/
-│   ├── topology-full.yml           # cherrymountain-full: includeTopologies core + soc + remote-access
-│   ├── topology-core.yml           # cherrymountain-core
-│   ├── topology-soc.yml            # cherrymountain-soc
-│   ├── topology-remote-access.yml  # cherrymountain-remote-access
-│   ├── topology-lite.yml           # cherrymountain-lite: includeTopologies core
-│   ├── topology-ci.yml             # cherrymountain-ci (flat CTRL VLAN)
-│   ├── scenario-full.yml
-│   ├── scenario-lite.yml
-│   └── scenario-ci.yml
-├── phenix-injects/                 # -> /phenix/injects/${BRANCH_NAME}
-│   ├── bbmd/  brand/  desktop/  docker/  ews/  fuxa/  grafana/  guacamole/  inet-traffic/
-│   └── malcolm/  openplc/  ot-svc/  otsim/  sim/  vrouter/  wazuh/  wireguard/
-├── phenix-images/                  # Image configs (cm-*.yml) and README; built with phenix image build
+├── topology/                       # the topology directory: /phenix/topologies/cherrymountain-brewery on a phenix host
+│   ├── phenix.yml                  # Workflow: full variant (topology/scenario cherrymountain-full)
+│   ├── phenix-lite.yml             # Workflow: lite (apply with -b cherrymountain-lite -c phenix-lite.yml)
+│   ├── phenix-ci.yml               # Workflow: CI slice (apply with -b cherrymountain-ci -c phenix-ci.yml)
+│   ├── topology/phenix-configs/
+│   │   ├── topology-full.yml           # cherrymountain-full: includeTopologies core + soc + remote-access
+│   │   ├── topology-core.yml           # cherrymountain-core
+│   │   ├── topology-soc.yml            # cherrymountain-soc
+│   │   ├── topology-remote-access.yml  # cherrymountain-remote-access
+│   │   ├── topology-lite.yml           # cherrymountain-lite: includeTopologies core
+│   │   ├── topology-ci.yml             # cherrymountain-ci (flat CTRL VLAN)
+│   │   ├── scenario-full.yml
+│   │   ├── scenario-lite.yml
+│   │   └── scenario-ci.yml
+│   ├── topology/phenix-injects/             # -> /phenix/injects/${BRANCH_NAME}
+│   │   ├── bbmd/  brand/  desktop/  docker/  ews/  fuxa/  grafana/  guacamole/  inet-traffic/
+│   │   └── malcolm/  openplc/  ot-svc/  otsim/  sim/  vrouter/  wazuh/  wireguard/
+│   ├── topology/phenix-images/              # Image configs (cm-*.yml) and README; built with phenix image build
+│   ├── topology/plant/plant.yaml            # tag database (single source of truth)
+│   ├── topology/plant/generated/{ci,full,lite}/ # plantgen output (committed, checked current)
+│   ├── topology/tools/plantgen/             # offline generator; the cherrymountain app imports it
+│   ├── fuxa/                       # FUXA project builder (build_project.py) and the scada-fuxa and bas-fuxa projects it writes
+│   └── topology/recipes/fire-of-the-phenix.json # BeerJSON
 ├── sim/                            # cherrymountain_sim federates package and tests
 ├── viz/                            # cherrymountain_viz: cm-viz, the white cell's 3D view, and its tests
-├── plc/<plc>/                      # the five PLC programs in Structured Text; plc/plc-cellar/ also builds the ci ZIP (phenix-injects/openplc/plc-cellar.zip, LFS)
-├── plc/common/                     # builds the full and lite ZIPs of all five PLCs (phenix-injects/openplc/<variant>/, LFS)
-├── fuxa/                           # FUXA project builder (build_project.py) and the scada-fuxa and bas-fuxa projects it writes
-├── plant/plant.yaml                # tag database (single source of truth)
-├── plant/generated/{ci,full,lite}/ # plantgen output (committed, checked current)
-├── recipes/fire-of-the-phenix.json # BeerJSON
-├── sync.py                         # embeds plantgen blocks in the scenarios, copies generated files into phenix-injects/
-├── tools/plantgen/                 # offline generator
+├── plc/<plc>/                      # the five PLC programs in Structured Text; plc/plc-cellar/ also builds the ci ZIP (topology/phenix-injects/openplc/plc-cellar.zip, LFS)
+├── plc/common/                     # builds the full and lite ZIPs of all five PLCs (topology/phenix-injects/openplc/<variant>/, LFS)
+├── sync.py                         # embeds plantgen blocks in the scenarios, copies generated files into topology/phenix-injects/
 ├── tools/netcheck/                 # static check of the IP plan and conduit matrix
 ├── tools/lint/                     # image-script and systemd-unit lint helpers (run by prek)
 ├── tests/{integration,soc,bacnet,brand}/ # CI-slice and render checks; SOC detection, Wazuh, vendor-access, and WireGuard tests; the ot-sim BACnet module's tests; the brand on each screen
@@ -4197,7 +4208,7 @@ when none exists, and it never assumes a fixed `localhost` port.
   `dmz-jump` to `ews`.
 - Upstreaming: The generic images (`cm-otsim`, `cm-openplc`, `cm-fuxa`) are
   candidates for upstreaming to sceptre-phenix-images.
-- Documentation and lint: `phenix-images/README.md` has one section per
+- Documentation and lint: `topology/phenix-images/README.md` has one section per
   image: purpose, base, contents, build, used by, and pinned versions. The
   change that adds an image configuration also adds its section. The hooks
   check each configuration against the phenix `Image` schema. They run
@@ -4713,22 +4724,22 @@ edition cannot change.
 |---|---|---|
 | `phenix-app-cherrymountain` | `sceptre-phenix-apps` fork, branch `feat-cherrymountain-apps`: `src/python/phenix_apps/apps/cherrymountain/`. It is a Python `AppBase` with its script, systemd, and template files, and with `simctl.py`, the event API client. Built, all five stages. | configure: The app checks `plant.yaml` against the topology and emits `sohProfile`s. pre-start: The app renders and injects the OpenPLC `opcua` and `s7comm` plugin configurations and the boot scripts. It derives those plugin configurations from the debug map of the compiled program, and plantgen supplies the Modbus ones. The stage also covers the FUXA project and `mysettings.json`. It covers the Telegraf/Grafana/Mosquitto/InfluxDB provisioning and the HELICS federate configurations for the sim nodes. It covers the HMI kiosk URLs and the sign-in of the kiosks (the operator password, to the HMI hosts only). It covers the Guacamole connections and the Wazuh enrollment. It covers the FUXA operator password, the Malcolm and Wazuh web passwords, and the nftables MGMT policy. For the ot-sim devices, it covers what the `ot-sim` app cannot render. That is the telnet module, and the I/O and BACnet modules of the BAS controllers (with the `helics/federate` annotation). post-start/running: The app sets `df_default=false` on the GRE ports of the mirror ([§14](#14-blue-team-monitoring)). It makes sure that the provisioning is complete. It writes the plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`). Neither stage fails the experiment. The app does not ask a host again after it saw that host provisioned. cleanup: The app exports the FUXA alarm history, the DAQ data, and an InfluxDB backup to the Files directory. |
 | `phenix-scorch-component-plantevent` | `sceptre-phenix-apps` fork, branch `feat-cherrymountain-apps`: `src/python/phenix_apps/apps/scorch/plantevent/` | The component drives the sim-ctl event API from SCORCH. The events are batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure, refrigerant leak, and BESS thermal. It goes through the autotunnel forward of sim-ctl:8080. The host port is random, and the forwards API of phenix does not report it. So the component looks the port up with `cc tunnel list` at each stage. When no tunnel exists, the component opens one itself ([§15.3](#153-topology-modules-and-variants)). Built |
-| `plantgen` | `tools/plantgen/` | An offline generator, built. Its inputs are `plant.yaml` and the topology. It writes the `ci`, `full`, and `lite` outputs. It writes the scenario `ot-sim` metadata (analog points with `data-type: uint16`, or `int16` where signed). It writes register maps for all three addressing conventions. It writes the OpenPLC `modbus_master.json` and `modbus_slave.json` (with an explicit `buffer_mapping`), and FUXA tag lists for both FUXA hosts. It writes explicit HELICS pub/sub lists and the `helics` app block, the `ntp` host list, the `soh` block, and the `cherrymountain` app block. It writes the `bacnet/<host>.json` object tables and the `dnp3/<fep>.json` point map. It writes WireGuard key pairs and tunnel addresses. The keys are deterministic X25519 keys from a seed, checked against the RFC 7748 vectors. It writes SCORCH `pcap` VM/interface lists. The outputs are committed, and CI makes sure that they are current (`cm-plantgen-tests`, `cm-sync-check`). |
+| `plantgen` | `topology/tools/plantgen/` | An offline generator, built. Its inputs are `plant.yaml` and the topology. It writes the `ci`, `full`, and `lite` outputs. It writes the scenario `ot-sim` metadata (analog points with `data-type: uint16`, or `int16` where signed). It writes register maps for all three addressing conventions. It writes the OpenPLC `modbus_master.json` and `modbus_slave.json` (with an explicit `buffer_mapping`), and FUXA tag lists for both FUXA hosts. It writes explicit HELICS pub/sub lists and the `helics` app block, the `ntp` host list, the `soh` block, and the `cherrymountain` app block. It writes the `bacnet/<host>.json` object tables and the `dnp3/<fep>.json` point map. It writes WireGuard key pairs and tunnel addresses. The keys are deterministic X25519 keys from a seed, checked against the RFC 7748 vectors. It writes SCORCH `pcap` VM/interface lists. The outputs are committed, and CI makes sure that they are current (`cm-plantgen-tests`, `cm-sync-check`). |
 | `cherrymountain_sim` | `sim/` | The process, power, weather, and building federates, plus the event API. Built ([§9](#9-simulation-and-co-simulation), [§9.6](#96-implementation-status-and-validation)) and tested in CI (`cm-sim-tests`) |
 | `cm-viz` | `viz/` | The 3D view of ground truth for the white cell. It has a Python bridge from the sim-ctl snapshot to a read-only WebSocket. It has a three.js page with three scenes and an SVG fallback ([§15.10](#1510-white-cell-3d-view-cm-viz)). Tested in CI (`cm-viz-tests`) and in headless Chromium (`-m browser`) |
-| FUXA batch engine (`batch_engine.js`) | `fuxa/` (a FUXA server script that `build_project.py` embeds, [README](../fuxa/README.md#the-brewhouse-batch-engine)) | The engine sequences the ISA-88 phases of plc-brewhouse from the BeerJSON recipe, with a Batch view. It takes brew requests from the view or the brewhouse panel ([§12.2](#122-fuxa-two-instances)). Built. It ran in a real FUXA server against a stand-in PLC, but not yet against OpenPLC. |
-| ot-sim BACnet module (`cm_otsim_bacnet.py`) | `phenix-injects/otsim/` (BACpypes3 and pyzmq, [README](../phenix-injects/otsim/README.md)) | A BACnet/IP server for the BAS controllers, built in this repository with no fork of ot-sim. The ot-sim CPU module starts it from `config.xml`, and it speaks the message bus of ot-sim directly. It maps AI/AO/AV/BI/BO/BV/MSV objects to message-bus tags. Outputs, and value objects that take writes, have a priority array. A command overrides the logic of the controller itself in the building federate. When a client relinquishes the last priority, the module sends a null value that hands the point back. Every other write gets the answer `write-access-denied` (BACpypes3 alone accepts any write). The module answers Who-Is, ReadProperty, ReadPropertyMultiple, and WriteProperty. It also answers a Who-Is that a BBMD forwarded, with a unicast I-Am to the client. An object without a fresh value reports a fault. FUXA calls no SubscribeCOV. The module has no BBMD, because the BBMDs are separate services ([§11](#11-node-inventory-and-resources)). Built, and tested against a real BACpypes3 client and BAC0. The tests also ran it on loopback against a HELICS broker with the building federate and the I/O module of ot-sim itself. It did not run on a VM. A version for upstream ot-sim is on a fork branch ([§19](#19-risks-and-open-questions)). |
-| BBMD service (`cm-bbmd`) | `phenix-injects/bbmd/` (BACpypes3) | A small BACpypes3 BBMD with a configurable BDT and listen prefix. It runs as `cm-bbmd.service` on ot-svc (`/0` prefix) and bas-bbmd. It is based on the `bbmd.py` of the `bbmd` spike. Its configuration is static topology injects, and the app does not render it. Built, but not yet run under systemd. |
+| FUXA batch engine (`batch_engine.js`) | `topology/fuxa/` (a FUXA server script that `build_project.py` embeds, [README](../topology/fuxa/README.md#the-brewhouse-batch-engine)) | The engine sequences the ISA-88 phases of plc-brewhouse from the BeerJSON recipe, with a Batch view. It takes brew requests from the view or the brewhouse panel ([§12.2](#122-fuxa-two-instances)). Built. It ran in a real FUXA server against a stand-in PLC, but not yet against OpenPLC. |
+| ot-sim BACnet module (`cm_otsim_bacnet.py`) | `topology/phenix-injects/otsim/` (BACpypes3 and pyzmq, [README](../topology/phenix-injects/otsim/README.md)) | A BACnet/IP server for the BAS controllers, built in this repository with no fork of ot-sim. The ot-sim CPU module starts it from `config.xml`, and it speaks the message bus of ot-sim directly. It maps AI/AO/AV/BI/BO/BV/MSV objects to message-bus tags. Outputs, and value objects that take writes, have a priority array. A command overrides the logic of the controller itself in the building federate. When a client relinquishes the last priority, the module sends a null value that hands the point back. Every other write gets the answer `write-access-denied` (BACpypes3 alone accepts any write). The module answers Who-Is, ReadProperty, ReadPropertyMultiple, and WriteProperty. It also answers a Who-Is that a BBMD forwarded, with a unicast I-Am to the client. An object without a fresh value reports a fault. FUXA calls no SubscribeCOV. The module has no BBMD, because the BBMDs are separate services ([§11](#11-node-inventory-and-resources)). Built, and tested against a real BACpypes3 client and BAC0. The tests also ran it on loopback against a HELICS broker with the building federate and the I/O module of ot-sim itself. It did not run on a VM. A version for upstream ot-sim is on a fork branch ([§19](#19-risks-and-open-questions)). |
+| BBMD service (`cm-bbmd`) | `topology/phenix-injects/bbmd/` (BACpypes3) | A small BACpypes3 BBMD with a configurable BDT and listen prefix. It runs as `cm-bbmd.service` on ot-svc (`/0` prefix) and bas-bbmd. It is based on the `bbmd.py` of the `bbmd` spike. Its configuration is static topology injects, and the app does not render it. Built, but not yet run under systemd. |
 | phenix `mirror` app follow-up (upstream) | `sandialabs/sceptre-phenix-apps` | In `setupOVS` mode, set `options:df_default=false` on the GRE port of the host. Also add the capture-VM flow `in_port=sniffer,actions=output:phenix`, and then run `ip link set phenix up`. Until this change lands, the `cherrymountain` app sets the option. `cm-malcolm-capture.service`, which the topology injects, adds the flow ([§14](#14-blue-team-monitoring)). |
 | phenix autotunnel loop (upstream) | `sandialabs/sceptre-phenix` | The fixes of the fork (branch `ci-e2e-minimega`). They are a loop in `phenix ui` that creates tunnels for every experiment, CLI-started ones too. The loop waits for C2 as long as it runs. It creates tunnels again after VM restarts, reboots, and long pauses. The change also needs a way to read the host port, because the forwards API reports only the annotation label. |
 | `vyatta.tmpl` and VyOS image fixes (upstream) | `sandialabs/sceptre-phenix`, `sandialabs/sceptre-phenix-images` | Add `set vpn ipsec ike-group IKE-1W key-exchange ikev2`. Apply the `ike-group` fix if `main` still has the `esp-group` typo. Fix `build-vyos.sh` for the current image naming of vyos-build. |
 | phenix `vrouter` app limitations (upstream) | `sandialabs/sceptre-phenix` | The project found these while it built the network. (1) The app keeps the NTP address of the first router that has one and uses it for every later router. So isp-rtr comes first in the topology, and `cm-vyos-config.sh` sets the source of fw-ot. (2) The rendered rulesets filter only the `forward` chain. So nothing ever filters traffic to the own address of a router (IKE, SSH, NTP, syslog). (3) Rules have no `log` field, so `cm-vyos-config.sh` turns on `default-log`. (4) netem `loss` is an integer percent (the design wants 0.1 %, the files use 1). (5) The template has no `key-exchange`, which the row above also asks for. (6) Rules have no IPsec policy match (`ipsec match-ipsec-in`). So a rule for traffic that must arrive only through a tunnel also passes a spoofed plaintext packet. `cm-vyos-config.sh` adds the match to the utility DNP3 rule. Until these changes merge, the script and the topology order work around them. |
 | phenix PR #130 follow-up (upstream) | `sandialabs/sceptre-phenix` (PR 130, `activeshadow:serial-app`) | Reconnect the host `socat` when a VM is redeployed, because after `vm kill` it exits and nothing restarts it. Lower the `-d -d -d -d` log volume (4.4 MB per 5 minutes). Isolate why a restarted VM did not register its C2 client. The design stays on the current serial app until then ([§15.2](#152-apps)). |
-| `sync.py` and `netcheck` | `sync.py`, `tools/netcheck/` | `sync.py` embeds the app blocks of plantgen in the scenarios and copies generated files into `phenix-injects/`. It then checks them, and it knows LFS pointers. `netcheck` traces every §10.3 conduit and default drop statically ([§17](#17-testing-and-validation)). Built |
+| `sync.py` and `netcheck` | `sync.py`, `tools/netcheck/` | `sync.py` embeds the app blocks of plantgen in the scenarios and copies generated files into `topology/phenix-injects/`. It then checks them, and it knows LFS pointers. `netcheck` traces every §10.3 conduit and default drop statically ([§17](#17-testing-and-validation)). Built |
 | Repository lint hooks | `tools/lint/` | prek hooks that run `systemd-analyze` on units and shellcheck on shell embedded in image YAML ([§17](#17-testing-and-validation)) |
 | phenix `ot-sim` app: BACnet support (optional upstream) | `sandialabs/sceptre-phenix-apps` | The app knows only Modbus and DNP3. For a host with only a `bacnet` block, it renders no I/O module and sets no `helics/federate` annotation. The upstream change is support for per-host `bacnet: {interface: IF0:47808, instance: N, devices: [...]}` and for `bacnet:` point attributes. Until then, the `cherrymountain` app adds the I/O module, the BACnet module, and the annotation for those hosts (`render_otsim`). A test fails when the upstream app starts to render them. Rendering for the upstream version of the BACnet module is on the `feat-otsim-bacnet` branch of the phenix-apps fork ([§19](#19-risks-and-open-questions)). |
 | phenix `ot-sim` app: telnet support (optional upstream) | `sandialabs/sceptre-phenix-apps`. The banner is in `patsec/ot-sim` | Generate the `telnet` module configuration, which the `cherrymountain` app injects until then. Optionally, add an SEL-style banner to the banner map of ot-sim. |
-| Image configurations | `phenix-images/` | [§15.7](#157-images) |
+| Image configurations | `topology/phenix-images/` | [§15.7](#157-images) |
 | SoH protocol probes (proposal) | `sandialabs/sceptre-phenix` | An optional upstream proposal: first-class Modbus/BACnet/OPC UA SoH checks that replace the scripted custom tests |
 
 Until the upstream changes merge, the phenix image of the range installs the
@@ -4769,7 +4780,7 @@ Implementation notes for the app and `plantevent`:
   So the code always matches the plant data next to it. The app renders each
   PLC from the program ZIP of its variant, with `debug_map.json`.
   `plc/common/` builds those ZIPs, and they are committed in
-  `phenix-injects/openplc/full/` and `lite/`. The BBMD configuration is static
+  `topology/phenix-injects/openplc/full/` and `lite/`. The BBMD configuration is static
   topology injects, and the app does not render it.
 - Tests: There are 303 tests (271 of the app, 32 of `plantevent`). They run on
   the recorded `ci` and `full` experiments. One test fails when a recorded
@@ -4791,7 +4802,7 @@ Implementation notes for the app and `plantevent`:
 - Per-experiment secrets: Besides the service passwords, the app generates
   the vendor persona (`ridgeline.env`). At configure, it also replaces the
   WireGuard keys of the scenario ([§13](#13-vendor-remote-access)).
-- FUXA projects: `fuxa/build_project.py` builds the full and lite projects
+- FUXA projects: `topology/fuxa/build_project.py` builds the full and lite projects
   for scada-fuxa and bas-fuxa. The projects hold every device type, the
   process graphics, and a generated table per device. They also hold the PLC
   alarm bits and the BACnet alarms of FUXA itself. They import into a real
@@ -4875,7 +4886,7 @@ loopback and gets the unicast I-Am.
   hooks of this repository no longer see the scripts, units, and `.desktop`
   file of the app. The apps repository runs none of those hooks
   ([FUTURE_WORK.md](FUTURE_WORK.md#checks-that-need-no-vm)).
-- Batch engine tests (the `cm-fuxa-batch-tests` hook): `fuxa/tests` runs
+- Batch engine tests (the `cm-fuxa-batch-tests` hook): `topology/fuxa/tests` runs
   the engine script, as the builder put it into the project, under Node. The
   script runs against a stub of the script API of FUXA and a port of the
   handshake of plc-brewhouse. There are 25 scenarios. They cover an unattended
@@ -4889,7 +4900,7 @@ loopback and gets the unicast I-Am.
   the views (the process graphics), their tags, alarms, and brand. One run by
   hand covered the engine, its view, the provisioning script, and the operator
   sign-in in a real FUXA server
-  ([fuxa/README.md](../fuxa/README.md#checked-against-fuxa-source)).
+  ([topology/fuxa/README.md](../topology/fuxa/README.md#checked-against-fuxa-source)).
 - BACnet module tests (the `cm-bacnet-tests` hook): `tests/bacnet` runs
   the ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ
   sockets on loopback. The tests cover values that follow the message bus,
@@ -4898,7 +4909,7 @@ loopback and gets the unicast I-Am.
   `test_bacnet.py` of the app makes sure that the module loads every `bacnet`
   element that the app renders. One run by hand covered the whole loop with a
   HELICS broker, the building federate, and the I/O module of ot-sim itself
-  ([phenix-injects/otsim/README.md](../phenix-injects/otsim/README.md)).
+  ([topology/phenix-injects/otsim/README.md](../topology/phenix-injects/otsim/README.md)).
 - Brand tests (the `cm-brand-tests` hook): `tests/brand` runs the brand
   scripts of the screens that cannot boot here against stand-ins. It also
   checks what the topologies inject ([§15.11](#1511-brand)).
@@ -4956,7 +4967,7 @@ loopback and gets the unicast I-Am.
     exposure score of 3.0. FUXA (3.5) and ot-sim (4.5) have looser per-unit
     limits. For units that mirror an upstream file, the hook runs only the
     first of the two commands.
-  - shellcheck on the shell embedded in `phenix-images/*.yml`.
+  - shellcheck on the shell embedded in `topology/phenix-images/*.yml`.
   - hadolint, dclint, and `desktop-file-validate`, which run when such files
     exist.
 
@@ -5218,7 +5229,7 @@ lists all the work that is left to do.
 | The ot-sim build on noble needs `pyzmq` built from source and downloads a Go toolchain. The libzmq of the wheel collides with the libzmq of HELICS and segfaults the I/O module | Both are in the image recipe (§12.3). An offline build must pre-seed the Go toolchain. |
 | FUXA provisioning in secure mode needs a sign-in and a password change before the project import | The boot script flow is in §12.2. An unattended run proved it. The project upload must include the FuxaServer device. |
 | The SoH capture scenario attaches monitor VMs to MGMT | A separate scenario, the reserved 172.16.30.0/24, and limited `captureHosts` |
-| The upsert of image configurations through `phenix-configs/` (inferred, undocumented) | Keep them in `phenix-images/` and build with `phenix image build` |
+| The upsert of image configurations through `topology/phenix-configs/` (inferred, undocumented) | Keep them in `topology/phenix-images/` and build with `phenix image build` |
 | The MGMT plane bypasses segmentation | nftables on each device allows ICMP, HELICS, OpenSearch, and NTP to sim-ctl. There is no default route. The ot-sim CPU API is on localhost. Exercise rules apply. The mirror exclusion is visibility only. |
 | The BACnet module is new code, and the phenix `ot-sim` app renders nothing for a BACnet controller | The `cherrymountain` app adds the module and the I/O module to the configuration of the controllers. Offline tests cover both ([§16](#16-new-and-extended-software)). Open, for the first VM run: the module under `ot-sim.service`, and FUXA reading it through the BBMDs. Also open: the null value that the module sends on a relinquish must pass through the ot-sim build of the VM. A version of the module for upstream ot-sim is on the `feat-bacnet-module` branch of the ot-sim fork. The rendering for it in the `ot-sim` app is on the `feat-otsim-bacnet` branch of the phenix-apps fork. Before the range can use that version in place of this one, the range must adapt to two differences. Its configuration values are child elements, not attributes. It reports a relinquish with an `override-tag` (1 while a command is in force, 0 after) instead of a null value. |
 | The BACnet driver of FUXA (node-bacnet 0.2.4) sends its Who-Is to the `broadcastAddress` property of the device, or to `255.255.255.255` when the property is unset. As a result, scada-fuxa cannot reach BAS devices through `fw-ot` on its own | The `bbmd` spike ran a real FUXA 1.3.5 through the BBMDs on VyOS and on a Linux router. The design has a BBMD on ot-svc and one on bas-bbmd, with `/0` listening on the OPS side. The BDT of each BBMD lists the other. There are three more ACL rules: rule 2 is required, and rule 3 is optional unless devices send unsolicited I-Ams (§10.3). A host cannot run both FUXA and a BBMD. The range owner decided to keep the BBMDs and the `bas-bbmd` VM (44 VMs today). The range does not use two alternatives. The first sets `broadcastAddress` to the IP of each device (a unicast Who-Is, no BBMD, one FUXA device for each BACnet device). The second hosts the BAS BBMD in the BACnet module of a device (no extra VM, untested). FUXA reports "connected" on any first I-Am, so health checks read a tag value. plantgen omits `broadcastAddress` on scada-fuxa (§8.1). |
@@ -5247,7 +5258,7 @@ lists all the work that is left to do.
 | The simulation ends after `end_time_s`: 7 days in full and lite, 24 hours in ci. The I/O modules of ot-sim finalize then and do not rejoin | The range owner decided to keep this as the length of one exercise. For a longer run, stop and start the experiment, or raise the value in `plant.yaml`. |
 | Over days, only the simulated cellar crew moves beer through the cellar, and this has limits | The cellar crew racks a finished, cold fermenter into BBT-201, moves bright beer from BBT-201 into BBT-202, and cleans what it emptied. The filler takes its supply from the beer line of the tank on line and holds on no product. A knockout keeps to one fermenter ([§9.6](#96-implementation-status-and-validation)). plc-cellar runs the fermentation profile, so the crash also happens with the PLC in control ([§6.3](#63-areas-equipment-and-control-strategies)). Two offline runs tested this. The whole plant ran for 54 h without PLCs (all four fermenters racked, 112 bbl, and 139 bbl put on line). The cellar ran for 36 h under the compiled plc-cellar (the same four rackings). Limits: (1) the crew cleans by hand, and only the HMI runs the circuits of the CIP skid. (2) The line outruns the brewhouse, so the filler waits for product most of the week. A tank lasts about 3.5 h of a shift, and two brew days make two tanks a week. The profile leads the setpoint of each fermenter ahead of the beer. As a result, the fill, the rest, and the crash raise no temperature deviation alarm (36 h under the compiled program). |
 | With the PLCs in control, plc-packaging only relays an operator's command, so the shift needs an operator | The line operator of the federate starts and stops the shift at the operator panel of the line, through plc-packaging ([§9.6](#96-implementation-status-and-validation)). An offline run tested this against the compiled program. Open, for the first VM run: the path through the Modbus server of rio-packaging. Brewing works the same way. With plc-brewhouse in control, `start-batch` and the 05:00 schedule request brews at the panel, and the FUXA batch engine runs them ([§12.2](#122-fuxa-two-instances)). |
-| The batch engine did not meet OpenPLC yet. Two questions are open. Does the OPC UA server of OpenPLC let the session of FUXA write the command, phase, parameter, accepted-count, and setpoint tags? Do the phase timeouts (estimates) outlast the real phases? | Open until a VM run. All the parts on the FUXA side ran in a real FUXA server ([fuxa/README.md](../fuxa/README.md#checked-against-fuxa-source)). |
+| The batch engine did not meet OpenPLC yet. Two questions are open. Does the OPC UA server of OpenPLC let the session of FUXA write the command, phase, parameter, accepted-count, and setpoint tags? Do the phase timeouts (estimates) outlast the real phases? | Open until a VM run. All the parts on the FUXA side ran in a real FUXA server ([topology/fuxa/README.md](../topology/fuxa/README.md#checked-against-fuxa-source)). |
 | A brew day needs an empty fermenter, and FV-101 is the one empty vessel at the start | The profile crashes a fermenter, and the crew empties and cleans it, so later brew days find one. While none is empty, the engine refuses a start with "no fermenter is empty" and keeps the request in the queue. |
 | The Wazuh admin password from `secrets.json` rests on one assumption: `wazuh-passwords-tool.sh -a -f <file>` replaces only the generated password of the admin user. The review read this in the source of the tool (4.14) and did not run it | The script tests the sign-in afterwards and only warns. `passwords.txt` on the VM always holds what the tool set. On the first boot, make sure that the assumption is correct. |
 | A SoH UDP probe is a single datagram with a 500 ms reply window, and `delay.c2` has no timeout ([§15.4](#154-state-of-health)) | Accepted: a BACnet, NTP, or DNS probe can fail once without a fault. A VM that never registers its C2 client holds back every VM behind it. Look at the console of that VM. |
@@ -5768,7 +5779,7 @@ Assembly.
   <https://www.wireguard.com/>. Apache Guacamole:
   <https://guacamole.apache.org/>. Its Docker image manual (the reverse
   proxy variables `REMOTE_IP_VALVE_ENABLED` and `REMOTE_IP_VALVE_INTERNAL_PROXIES`
-  that `phenix-injects/guacamole/docker-compose.yml` sets):
+  that `topology/phenix-injects/guacamole/docker-compose.yml` sets):
   <https://guacamole.apache.org/doc/gug/guacamole-docker.html>. The TOTP
   extension (`TOTP_ENABLED`, `TOTP_ISSUER`, with 6 digits, 30 s, and SHA-1 by
   default, which `cm_vendor_session.py` matches):

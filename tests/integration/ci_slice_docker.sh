@@ -6,10 +6,10 @@
 #   HELICS broker + the real cherrymountain_sim cellar federate (same container)
 #
 # Everything is the repo's own artifact: the ot-sim config is rendered from
-# plant/generated/ci/phenix/ot-sim.yaml by the phenix-apps ot-sim app, the PLC
-# runs phenix-injects/openplc/plc-cellar.zip uploaded by openplc_provision.sh
-# (beside this script), and FUXA gets phenix-injects/fuxa/scada-fuxa-project.json through
-# phenix-injects/fuxa/cm-fuxa-provision.sh. The containers sit on one bridge
+# topology/plant/generated/ci/phenix/ot-sim.yaml by the phenix-apps ot-sim app, the PLC
+# runs topology/phenix-injects/openplc/plc-cellar.zip uploaded by openplc_provision.sh
+# (beside this script), and FUXA gets topology/phenix-injects/fuxa/scada-fuxa-project.json through
+# topology/phenix-injects/fuxa/cm-fuxa-provision.sh. The containers sit on one bridge
 # network with the topology's own addresses (rio-cellar 10.20.12.10, plc-cellar
 # 10.20.10.12), so no config is edited.
 #
@@ -36,8 +36,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${here}/../.." && pwd)
 work="${CM_WORK:-$(mktemp -d -t cm-ci-slice.XXXXXX)}"
 phenix_apps="${CM_PHENIX_APPS:-${work}/sceptre-phenix-apps}"
-gen="${root}/plant/generated/ci"
-injects="${root}/phenix-injects"
+gen="${root}/topology/plant/generated/ci"
+injects="${root}/topology/phenix-injects"
 
 # Pins (DESIGN.md 12.1 and spikes/fuxa say how they were chosen).
 OPENPLC_COMMIT=9fb5e1a29b574806f5aea3a4e78202c7a5d658ee   # runtime v4.3.2
@@ -220,7 +220,7 @@ plugin='{"params":{"name":"modbus-serial","module":"./modbus","type":"Modbus","v
 code=$(curl -sS -m 600 -o "${work}/logs/fuxa-plugin.out" -w '%{http_code}' -H 'Content-Type: application/json' \
   -H "x-access-token: ${token}" -d "${plugin}" "http://${FUXA_IP}:1881/api/plugins")
 [ "${code}" = 200 ] || die "FUXA plugin install HTTP ${code}: $(cat "${work}/logs/fuxa-plugin.out")"
-log "provisioning FUXA with phenix-injects/fuxa/cm-fuxa-provision.sh"
+log "provisioning FUXA with topology/phenix-injects/fuxa/cm-fuxa-provision.sh"
 FUXA_URL="http://${FUXA_IP}:1881" FUXA_ADMIN_PASSWORD="${FUXA_ADMIN_PASSWORD}" \
   FUXA_PROJECT="${injects}/fuxa/scada-fuxa-project.json" timeout 300 bash "${injects}/fuxa/cm-fuxa-provision.sh" 2>&1 | tail -n 2
 

@@ -10,7 +10,7 @@ from cherrymountain_sim.federate import HelicsConfig
 from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.plcloop import PlcLink, PlcPoint
 
-GENERATED: Path = Path(__file__).resolve().parents[2] / "plant" / "generated"
+GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated"
 
 
 class RecordingPlc:

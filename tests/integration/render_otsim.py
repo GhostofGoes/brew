@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render rio-cellar's ot-sim config with the real phenix-apps ``ot-sim`` app.
 
-The generated ``plant/generated/ci/phenix/ot-sim.yaml`` is the scenario's ot-sim
+The generated ``topology/plant/generated/ci/phenix/ot-sim.yaml`` is the scenario's ot-sim
 app block. This script feeds that block to ``phenix_apps.apps.otsim.app.OTSim``
 (``pre_start``) with a minimal two-node topology, exactly as ``phenix`` would,
 and copies the resulting ``<host>.xml`` out of the experiment directory.
@@ -14,7 +14,7 @@ silently. The integration test uses the app and falls back only if the app
 cannot be imported.
 
 Usage:
-    python render_otsim.py --ot-sim-yaml plant/generated/ci/phenix/ot-sim.yaml \\
+    python render_otsim.py --ot-sim-yaml topology/plant/generated/ci/phenix/ot-sim.yaml \\
         --rio-address 10.20.12.10 --broker-address 127.0.0.1 --out DIR [--hand-render]
 """
 

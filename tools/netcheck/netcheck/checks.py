@@ -332,18 +332,35 @@ def _routers(v: m.Variant) -> list[m.TNode]:
 
 
 def check_rulesets(v: m.Variant) -> list[Finding]:
-    """Shape of the vrouter rulesets: stateful first, default drop, bound."""
+    """Shape of the vrouter rulesets: stateful first, default drop, bound.
+
+    A tunnel's interface is none of the topology. The lines of ``config`` make
+    it, and one of them must send its packets to a ruleset: the forward chain
+    accepts what no rule sends anywhere."""
     out: list[Finding] = []
     c: str = f"{v.name}/rulesets"
     for fw in _routers(v):
         cfg: m.RouterConfig = fw.router
         if fw.type != "Firewall":
             continue
-        bound: set[str] = set(cfg.acl_inbound.values()) | set(cfg.acl_outbound.values())
+        bound: set[str] = (
+            set(cfg.acl_inbound.values())
+            | set(cfg.acl_outbound.values())
+            | set(cfg.config_inbound.values())
+        )
         for i in fw.interfaces:
             if i.name not in cfg.acl_inbound:
                 out.append(_err(c, f"{fw.hostname} {i.name} ({i.vlan}) has no inbound ruleset"))
-        for name in cfg.acl_inbound.values():
+        for tunnel in cfg.tunnels:
+            if tunnel not in cfg.config_inbound:
+                out.append(
+                    _err(
+                        c,
+                        f"{fw.hostname}: `config` makes the tunnel interface {tunnel} and sends "
+                        "its packets to no ruleset, so the router forwards all of them",
+                    )
+                )
+        for name in (*cfg.acl_inbound.values(), *cfg.config_inbound.values()):
             if name not in cfg.rulesets:
                 out.append(_err(c, f"{fw.hostname}: ruleset {name} is bound but not defined"))
         for name, rs in cfg.rulesets.items():
@@ -353,6 +370,15 @@ def check_rulesets(v: m.Variant) -> list[Finding]:
         for iface in list(cfg.acl_inbound) + list(cfg.acl_outbound):
             if fw.iface(iface) is None:
                 out.append(_err(c, f"{fw.hostname}: ACL names unknown interface {iface}"))
+        for iface in cfg.config_inbound:
+            if fw.iface(iface) is None and iface not in cfg.tunnels:
+                out.append(
+                    _err(
+                        c,
+                        f"{fw.hostname}: a rule of `config` names the interface {iface}, which "
+                        "the topology does not have and `config` does not make",
+                    )
+                )
     return out
 
 
@@ -1426,7 +1452,8 @@ def run_ci(root: Path = m.ROOT) -> list[Finding]:
 
 #: The checks that a site's run leaves out, each with its reason.
 SITE_SKIPS: dict[str, str] = {
-    "nat-ipsec": "the edge's WAN side (NAT, IPsec, netem) is the fleet's stage",
+    "nat-ipsec": "the edge's NAT and tunnels are lines of `config` that wangen writes and tests; "
+    "`wan-side` checks that they fit the site",
     "scorch": "a site's scenario has no scorch app",
     "app-hosts": "WireGuard and the mirror are the fleet's stage",
 }
@@ -1438,9 +1465,10 @@ def run_site(code: str, root: Path = m.ROOT) -> list[Finding]:
     scenario alone.
 
     The check functions are those of a variant. ``SITE_SKIPS`` names the ones
-    that do not apply yet. Two findings are a site's own: ``generated`` (the
-    committed scenario holds the two apps that ``netcheck.sitegen`` computes)
-    and the notes of ``separation`` (what no firewall separates at this site)."""
+    that do not apply yet. Three findings are a site's own: ``generated`` (the
+    committed scenario holds the two apps that ``netcheck.sitegen`` computes),
+    ``wan-side`` (the WAN's model and the site's files describe one edge), and
+    the notes of ``separation`` (what no firewall separates at this site)."""
     # Imported here: only a site's run needs plantgen on the import path.
     from netcheck import site as site_data  # noqa: PLC0415
     from netcheck import sitegen  # noqa: PLC0415
@@ -1464,6 +1492,7 @@ def run_site(code: str, root: Path = m.ROOT) -> list[Finding]:
     out += check_rulesets(v)
     out += check_flows(v, ref)
     out += check_rule_coverage(v, ref, sitegen.fleet_rules(derived))
+    out += check_wan_side(v, derived)
     out += check_soh(v, ref)
     out += check_apps(v, ref, root)
     out += check_services(root, v, ref)
@@ -1471,6 +1500,79 @@ def run_site(code: str, root: Path = m.ROOT) -> list[Finding]:
     out += check_layout(v, derived.office, derived.plcs)
     out += site_notes(derived)
     return out
+
+
+def check_wan_side(v: m.Variant, derived: Any) -> list[Finding]:
+    """The WAN's model (wan/wan.yaml) and the site's files describe one edge.
+
+    The edge's WAN configuration is written for the router of the WAN's model.
+    It works at the site only where the two agree:
+
+    - Each access link has the interface and the address that the lines name.
+    - Every routed network behind the edge is in the site's blocks. The edge
+      announces only the blocks, and the head office drops any other source
+      that comes out of the site's tunnels. A network with no router (the
+      management network, a PLC's field network) sends nothing to the edge.
+    - The source of the edge's own packets into a tunnel is an address of the
+      edge, inside the blocks.
+    - Each end of a conduit between two sites is in the blocks of its site.
+    """
+    c: str = f"{v.name}/wan-side"
+    side: Any = derived.wan
+    if side is None:
+        return [_err(c, f"{derived.edge} has no WAN side: the site was derived without wan.yaml")]
+    out: list[Finding] = []
+    edge: m.TNode = v.topology.node(derived.edge)
+    for name, address in side.uplinks:
+        leg: m.Iface | None = edge.iface(name)
+        if leg is None or leg.address != address:
+            have: str = "no such interface" if leg is None else f"{leg.address} ({leg.vlan})"
+            out.append(
+                _err(
+                    c,
+                    f"{derived.edge} {name}: wan.yaml has the access link's address {address}, "
+                    f"and the topology has {have}",
+                )
+            )
+    blocks: list[ipaddress.IPv4Network] = [ipaddress.IPv4Network(b) for b in side.blocks]
+    far: list[ipaddress.IPv4Network] = [ipaddress.IPv4Network(b) for b in side.far_blocks]
+
+    def inside(address: str, nets: list[ipaddress.IPv4Network]) -> bool:
+        return any(ipaddress.IPv4Address(address) in net for net in nets)
+
+    ref: Reference = derived.reference
+    for alias, vlan in ref.vlans.items():
+        if alias in ref.external_vlans or vlan.gateway is None:
+            continue
+        if not any(vlan.network.subnet_of(block) for block in blocks):
+            out.append(
+                _err(
+                    c,
+                    f"{alias} ({vlan.subnet}) is in none of the site's blocks of wan.yaml "
+                    f"({', '.join(side.blocks)}): no other site gets a route to it, and the "
+                    "head office drops its packets",
+                )
+            )
+    if side.source not in {i.address for i in edge.interfaces}:
+        out.append(_err(c, f"{derived.edge} has no interface with the tunnel source {side.source}"))
+    if not inside(side.source, blocks):
+        out.append(
+            _err(c, f"the tunnel source {side.source} is in none of the site's blocks of wan.yaml")
+        )
+    net: Net = Net(v.topology)
+    for pair in derived.fleet:
+        for host, address in ((pair.src, pair.src_address), (pair.dst, pair.dst_address)):
+            here: bool = address in net.owner
+            if not inside(address, blocks if here else far):
+                whose: str = "this site" if here else "another site"
+                out.append(
+                    _err(
+                        c,
+                        f"{pair.conduit}: {host} ({address}) is in no block of {whose} in "
+                        "wan.yaml, so no tunnel carries it",
+                    )
+                )
+    return list({f.message: f for f in out}.values())
 
 
 def check_generated(code: str, root: Path, computed: dict[str, dict[str, Any]]) -> list[Finding]:
@@ -1550,15 +1652,18 @@ def site_notes(derived: Any) -> list[Finding]:
             _note(c, f"paths that the Front Range layout blocks and this site leaves open: {paths}")
         )
     if derived.fleet:
+        from netcheck import site as site_data  # noqa: PLC0415
+        from netcheck import sitegen  # noqa: PLC0415
+
         rows: list[str] = list(dict.fromkeys(pair.conduit for pair in derived.fleet))
-        ruled: int = sum(1 for pair in derived.fleet if pair.hops)
         out.append(
             _note(
                 f"{derived.code}/between-sites",
                 f"{len(derived.fleet)} pairs of {len(rows)} conduits have their other end at "
-                f"another site ({', '.join(rows)}); {ruled} of them cross a firewall of this "
-                "site that has a ruleset for them. What comes out of a tunnel of the edge "
-                "meets no ruleset of the topology: the WAN side filters it (stage 4)",
+                f"another site ({', '.join(rows)}); each of them has a rule at every firewall "
+                "of this site on its path. What a tunnel of the edge delivers goes through the "
+                f"ruleset {sitegen.ruleset_name(site_data.TUNNEL_SIDE)}, which drops whatever "
+                "no conduit between two sites names",
             )
         )
     for why, text in (

@@ -1,6 +1,6 @@
 # wangen
 
-wangen reads `wan/wan.yaml`, the description of the mock internet and of the
+wangen reads `topology/wan/wan.yaml`, the description of the mock internet and of the
 company's WAN ([PLANS.md §4](../../docs/multisite/PLANS.md#4-the-choices)). The
 tool uses Pydantic to make sure that the description is valid. Then it writes
 the phenix files of the `wan` variant. A variant is one version of the
@@ -24,9 +24,9 @@ Paths are relative to the repository root.
 
 | File | What it holds |
 |---|---|
-| `phenix-configs/topology-wan.yml` | Ten VyOS routers and five hosts: 15 VMs, 25 vCPUs, and 25 GB. The interfaces of a router are in the order of its links in `wan.yaml` |
-| `phenix-configs/scenario-wan.yml` | The `bgp` block and the `config` list of each router for the phenix `vrouter` app. Also the SoH (state of health) pings of each host, and one SCORCH run for each fault |
-| `phenix-wan.yml` | The workflow, with a VLAN ID for each of the 18 aliases |
+| `topology/phenix-configs/topology-wan.yml` | Ten VyOS routers and five hosts: 15 VMs, 25 vCPUs, and 25 GB. The interfaces of a router are in the order of its links in `wan.yaml` |
+| `topology/phenix-configs/scenario-wan.yml` | The `bgp` block and the `config` list of each router for the phenix `vrouter` app. Also the SoH (state of health) pings of each host, and one SCORCH run for each fault |
+| `topology/phenix-wan.yml` | The workflow, with a VLAN ID for each of the 18 aliases |
 
 ## What wan.yaml holds
 
@@ -83,3 +83,20 @@ The commands hold what the `vrouter` app does not write from the topology:
 
 The pre-shared keys in `scenario-wan.yml` come from a fixed text. They are
 placeholders for a closed range, and they are not secrets.
+
+## The edge of a site of the fleet
+
+In the `wan` variant, one LAN with one host stands for each site. The
+scenario of a site (`topology/phenix-configs/scenario-site-<code>.yml`) has the real
+networks behind the same edge. netcheck takes the `bgp` block and the
+`config` list of the edge from this generator
+([netcheck README](../netcheck/README.md#the-wan-side-of-the-edge)). Two
+parameters of `vyos.commands` and `vyos.metadata` are for that use:
+
+| Parameter | What it does |
+|---|---|
+| `source` | The address that the packets of the edge itself carry into a tunnel. Without it, the address is that of the edge on the LAN of `wan.yaml` |
+| `tunnel_ruleset_name` | For each tunnel, one rule of the forward chain sends the packets of the tunnel to the ruleset of this name. The lists do not define the ruleset. The `acl` block of the same router defines it |
+
+The files of the `wan` variant use neither parameter, and they did not
+change. No VyOS router committed the rules of `tunnel_ruleset_name` yet.

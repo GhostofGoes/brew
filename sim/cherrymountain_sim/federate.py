@@ -1,7 +1,7 @@
 """HELICS federates of the CherryMountain simulation (DESIGN.md §9.1, §9.2).
 
 Every federate publishes and subscribes exactly the keys plantgen lists in
-``plant/generated/<variant>/helics.json``. The ot-sim ``io`` module on each
+``topology/plant/generated/<variant>/helics.json``. The ot-sim ``io`` module on each
 field host subscribes ``<federate>/<device>.<point>`` and sends writes (PLC
 and BAS commands) to the ``<federate>/updates`` endpoint as a JSON list of
 ``{"tag": "<device>.<point>", "value": ...}``. Scenario events from the

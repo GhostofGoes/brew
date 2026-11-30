@@ -15,7 +15,7 @@ on:
       - 'spikes/**'
       # The wan-bgp job on VyOS commits the lists of the WAN generator.
       - 'tools/wangen/wangen/**'
-      - 'wan/**'
+      - 'topology/wan/**'
       - '.github/actions/cm-lab/**'
       - '.github/workflows/spikes.yml'
   workflow_dispatch:
@@ -389,13 +389,13 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # tools/plantgen/plantgen has wgkeys.py, which derives the tunnels' keys.
+          # topology/tools/plantgen/plantgen has wgkeys.py, which derives the tunnels' keys.
           sparse-checkout: |
             .github/actions
             spikes
-            tools/plantgen/plantgen
+            topology/tools/plantgen/plantgen
             tools/wangen/wangen
-            wan
+            topology/wan
           persist-credentials: false
 
       # phenix's vrouter app with a `bgp` block, which carries BGP, BFD and the routing policy,

@@ -83,7 +83,7 @@ FUXA and the HMI stations ([§12.2](DESIGN.md#122-fuxa-two-instances)):
 - FUXA reads the BAS controllers through the BBMDs. The run must also show the
   null value that the BACnet module sends on a relinquish.
 - The trends with the InfluxDB store of FUXA: the first hour of a trend
-  ([fuxa/README.md](../fuxa/README.md#the-process-graphics)).
+  ([topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)).
 - The kiosk script on a kiosk VM.
 - The panels and the records task of the historian while FUXA writes. The
   queries now filter on `name`, the tag key that the FUXA store writes. The
@@ -548,8 +548,9 @@ has the network that such a site has in practice.
 
 [multisite/PLANS.md](multisite/PLANS.md) has three plans for the variant and the
 choices behind them. It also says where the VMs of the variant run on a cluster
-of minimega nodes. It lists nineteen decisions, and the authors took nine of
-them. Four spikes back the variant:
+of minimega nodes. It lists 25 decisions, and all of them are taken
+(2026-11-29). The plan is Plan C: the fleet first, then a second hub and a
+wider internet. Four spikes back the variant:
 
 - A [lab of the WAN](../spikes/wan-bgp/README.md) in network namespaces. In this
   lab, the site on a failed ISP lost about one second of traffic.
@@ -566,6 +567,68 @@ them. Four spikes back the variant:
 No site ran next to that WAN yet, and no part ran on more than one node. The
 variant depends on
 [the first run of the single site](#the-first-run-on-a-phenix-host).
+
+### One simulation federation for the whole fleet
+
+In the fleet, each site has its own HELICS federation, with its own broker on
+its own `sim-ctl` (decided on 2026-11-29, D8 in
+[multisite/PLANS.md](multisite/PLANS.md#9-decisions-needed)). Nothing in the
+simulation joins one site to another. The other choice was one federation for
+all four sites. Nobody built it or tested it. It is here for the scenarios
+that need it.
+
+What it is for:
+
+- A weather event that all four sites share. The sites are within about 130
+  miles of each other, so a front, a heat wave, or a hard freeze reaches each
+  of them, at different times. Today each site has its own weather federate
+  and its own weather file.
+- A grid disruption. A fault on the grid, a voltage sag, or a request of a
+  utility to shed load can reach more than one site at once. `fr` and `ep`
+  have a power area, and the two respond with their own generation.
+- A link between the plants themselves. Examples are beer that the production
+  brewery ships to the pub, a CO₂ supplier that serves all sites, and a peak
+  hour that sets the bill of more than one site.
+- One clock and one event timeline for an exercise that crosses sites.
+
+What exists without it: the event API of each site's `sim-ctl` takes a
+`weather-step` and a `utility-breaker` event
+([sim/README.md](../sim/README.md#event-api-sim-ctl)). A person or a script
+can send the same event to each site, and `utility-breaker` to each site
+that has a power area. The sites then show the same event, and they do not
+act on each other. Try this first. It needs no change to the
+simulation, and only a scenario where one site's state changes another site's
+needs more.
+
+What one federation costs, from the plan and the broker spike
+([multisite/PLANS.md 4.7 and 7.6](multisite/PLANS.md#47-simulation)):
+
+- A prefix on each name. Each site has the same federate and topic names
+  today. One federation needs a site in each name, which changes about 50
+  topic strings in the federates, and plantgen, the `cherrymountain` app, the
+  `ot-sim` configuration of each device, and their tests.
+- One broker for all. A restart of the broker stops the simulation at all
+  four sites. Today one site restarts alone, and the others miss no step.
+- A path from each site's MGMT network to the one broker. That path joins the
+  sites beneath the VPN. Today the sites' MGMT networks must stay apart,
+  because a device that reaches the broker of another site joins that
+  federation with no error.
+- A size that nobody measured: four plants and their field devices in one
+  federation, with federates on three cluster nodes.
+
+Before anyone builds it, compare two smaller designs with it:
+
+- A broker for each site under one root broker. HELICS has broker
+  hierarchies. The names are still those of one federation, so the prefixes
+  stay necessary. A site's traffic stays at its own broker.
+- A fifth, small federation for the region. It holds the shared weather and
+  the grid, and a bridge at each `sim-ctl` copies its values into the site's
+  federation as inputs. The four site federations stay as they are, and the
+  sites still do not exchange state with each other.
+
+Nobody tested either design. The evaluation is done when one of the scenarios
+above runs at two sites from one event, and a record shows what a restart of
+one site does to the other.
 
 ## Decided against
 

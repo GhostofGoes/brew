@@ -34,7 +34,7 @@ from cherrymountain_viz.frame import HOLD_S  # noqa: E402
 from cherrymountain_viz.server import BackgroundServer  # noqa: E402
 from cherrymountain_viz.sources import LocalSource, Source, StaticSource  # noqa: E402
 
-HELICS_FULL: Path = ROOT / "plant" / "generated" / "full" / "helics.json"
+HELICS_FULL: Path = ROOT / "topology" / "plant" / "generated" / "full" / "helics.json"
 #: 04:30 start + 6.5 h: late morning, with sun on the PV array.
 MIDDAY_S: float = 6.5 * 3600
 #: The fan findings appear once held for HOLD_S after the source starts.

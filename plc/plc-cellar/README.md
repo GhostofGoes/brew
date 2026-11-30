@@ -21,7 +21,7 @@ For each of FV-101 to FV-104:
   FV-104 at 12.0 psig).
 - **Alarms.** Deviation, high temperature, and head pressure high and low bits
   (`%QX0.0` upward) use on-delay timers. The limits and delays equal
-  `plant/generated/ci/alarms.json`; `assemble.py` fails if they drift.
+  `topology/plant/generated/ci/alarms.json`; `assemble.py` fails if they drift.
 - **Setpoints.** `%MW0` to `%MW7` hold the temperature setpoints. The first
   scan loads defaults (66, 66, 68, 50 degF, side and cone alike). After that
   the operator owns them over Modbus, and the program only clamps them to
@@ -48,7 +48,7 @@ uploaded, so the ZIP holds sources. `build_zip.sh` builds it without the
 OpenPLC Editor, from the same files the Editor would use:
 
 ```shell
-plc/plc-cellar/build_zip.sh            # writes phenix-injects/openplc/plc-cellar.zip
+plc/plc-cellar/build_zip.sh            # writes topology/phenix-injects/openplc/plc-cellar.zip
 plc/plc-cellar/build_zip.sh --check    # rebuild to a temp file; fail if the committed ZIP differs
 ```
 
@@ -63,7 +63,7 @@ plc/plc-cellar/build_zip.sh --check    # rebuild to a temp file; fail if the com
    `defines.h` (`PROGRAM_MD5` is the real MD5 of the assembled program),
    `strucpp_runtime/include/` (from the same strucpp commit), and `conf/`
    (`modbus_master.json` and `modbus_slave.json` from
-   `plant/generated/ci/openplc/plc-cellar/`). Entries are sorted with fixed
+   `topology/plant/generated/ci/openplc/plc-cellar/`). Entries are sorted with fixed
    timestamps, so the same inputs give the same ZIP.
 
 `build_zip.sh` clones and builds strucpp into
@@ -102,4 +102,4 @@ is its `buffer_mapping` count in `modbus_slave.json`, which plantgen writes as
 the highest located index + 1, so the runtime clamps nothing. Adding a `%QW`
 moves every `%MW`; regenerate and rebuild.
 
-`plant/generated/ci/registers.csv` lists every address in all three formats.
+`topology/plant/generated/ci/registers.csv` lists every address in all three formats.

@@ -18,9 +18,10 @@
 > bought, and a brewpub. The sizes go from 39 VMs down to 18, and each site
 > has the network that such a site has.
 >
-> Three plans follow. This document recommends Plan B. Plan B gives the head
-> office its own AS on two ISPs. It gives each site one tunnel for each
-> uplink, with BGP and BFD inside the tunnels.
+> Three plans follow. Plan C is the decision (2026-11-29): Plan B first, and
+> then two additions. Plan B gives the head office its own AS on two ISPs. It
+> gives each site one tunnel for each uplink, with BGP and BFD inside the
+> tunnels. Plan C adds a second hub at `ep` and a wider internet.
 >
 > On VyOS routers, a site lost 2.2 to 3.0 seconds when an uplink went silent,
 > with WireGuard and with route-based IPsec. Three times with IPsec, the site
@@ -965,7 +966,7 @@ These parts exist since 2026-11-27 (decision S1). Tests ran each script
 against stand-ins for Malcolm's programs. No part ran on a VM, and no part
 ran against Malcolm's own configurator:
 
-- The first-boot files of a sensor, in `phenix-injects/sensor/`. plantgen
+- The first-boot files of a sensor, in `topology/phenix-injects/sensor/`. plantgen
   gives them to the sensor of each site, with a `cm-sensor.env` that holds the
   name and the address of the sensor and the address of `malcolm`.
   `cm-sensor-provision` gives Malcolm's configurator the settings of the
@@ -989,17 +990,38 @@ ran against Malcolm's own configurator:
   (`tools/netcheck/netcheck/fleet.py`). Each site rules its own part of a
   row. A sensor's two rows leave its site through each firewall on the way,
   and the edge is the last. At `fr`, the rows cross `fr-fw-ot` between the
-  DMZ and the SOC zone. The scenarios of the four sites have 21 such rules:
-  12 at `fr`, 5 at `ep`, and 2 each at `cs` and `fc`. No SoH test probes
+  DMZ and the SOC zone. The scenarios of the four sites have 30 such rules:
+  18 at `fr`, 6 at `ep`, and 3 each at `cs` and `fc`. No SoH test probes
   them, because the far end is not in a site's experiment.
+- The rules for what a tunnel delivers at an edge (2026-11-29). A tunnel is
+  no interface of the topology, so phenix binds no ruleset to it. Each edge
+  has one ruleset for all of its tunnels, `FROM-VPN`. It drops by default,
+  and its rules are the rows above whose destination is at the site. One
+  line of the edge's `config` list for each tunnel sends the tunnel's packets
+  to the ruleset. Thus a row is ruled by port where it leaves a site and
+  where it enters the other site. At the head office, the source filter comes
+  first, and the ruleset also stops a packet from one site to a different
+  site. No VyOS router committed these lines yet.
+- The WAN side of each site's edge (2026-11-29). The scenario of a site gives
+  its edge the `bgp` block and the `config` list that the WAN generator
+  writes for the router of the same name: the ISP links, the default routes,
+  NAT, and the tunnels. Two things differ from the `wan` variant. The edge's
+  own packets into a tunnel carry its address on the way to the network of
+  the site's historian, because the edge of `fr` and of `ep` has no leg on
+  that network. The second difference is the lines for `FROM-VPN`. netcheck
+  fails when the two models disagree: an access link with a different
+  address, a routed network outside the site's blocks, or an end of a row
+  outside the blocks of its site (check `wan-side`). A site's scenario now
+  needs the `vrouter` app of
+  [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27).
 
 These parts do not exist yet:
 
-- The rules for what comes out of a tunnel at an edge. A tunnel is no
-  interface of the topology, so phenix has no ruleset for it. The WAN
-  generator has to write that filter (stage 4). Today it filters a tunnel at
-  the head office by source address only. Until then, `fr-fw-ot` is the one
-  firewall that rules the sensors' traffic by port at the head office.
+- One experiment that holds the four sites and the internet (the `fleet`
+  variant). The edge of a site that runs alone has its WAN configuration and
+  no ISP to talk to. Its tunnels stay down, and the site works as before.
+- The rules for a site's traffic to the internet, the vendor, and the
+  utility. An edge drops that traffic today.
 - The detection content for a sensor's site. The Suricata rules and the Zeek
   script of `malcolm` name Front Range hosts by address. A sensor with a copy
   would raise an alert for each permitted Modbus write of its site. Thus a
@@ -1040,10 +1062,11 @@ its own clock and time zone.
   That app renders `sim-ctl`'s units already, and the `ot-sim` app accepts a
   broker per host. In the second, the four sites share one federation with
   every name prefixed, which changes about 50 topic strings in the federates.
-  The first is the proposal. Its spike passed, on two conditions
-  ([7.6](#76-site-brokers-a-broker-for-each-site)). The network must keep the
-  sites' MGMT networks apart, and a site restarts its broker and its federates
-  together.
+  The first is the decision (D8, 2026-11-29). Its spike passed, on two
+  conditions ([7.6](#76-site-brokers-a-broker-for-each-site)). The network
+  must keep the sites' MGMT networks apart, and a site restarts its broker and
+  its federates together. The second is future work
+  ([FUTURE_WORK.md](../FUTURE_WORK.md#one-simulation-federation-for-the-whole-fleet)).
 - A site runs the federates of its areas. `fc` has no packaging and no power
   federate, and `cs` has no power federate. After the snapshot's key list and
   five keys that name variants followed the site, plantgen generated each
@@ -1138,8 +1161,8 @@ Which node runs a VM:
 
 | Option | How | For | Against |
 |---|---|---|---|
-| P1: each site on one node, written in the workflow (recommended) | The generator writes `schedules` (VM to node) into `phenix-fleet.yml` for every VM, and that includes the shared part. At start, minimega places any VM that has no node, so a VM that the map omits can land on any node. The site-profiles spike wrote that map for the 119 site VMs on the three nodes. The file conforms to phenix's Workflow schema | What a site does stays on its node: PLC polling, HMI screens, the federation, the mirror to the site's sensor. Only uplinks to the ISPs cross between nodes, and a WAN belongs there. A node that fails takes whole sites with it, not parts of every site. Every start places the VMs the same way, so two measurements compare | The node names of one cluster are in a committed file. Another cluster needs its own copy, or a step that fills in the names |
-| P2: phenix's `subnet-compute` scheduler | `phenix experiment schedule cherrymountain-fleet subnet-compute`, after the experiment exists | No node names in the repository | It groups VMs by the VLAN of their first interface. The first interfaces of the single-site core are on 15 different VLANs. As a result, the scheduler spreads each site over the nodes, and the site's own traffic crosses between them |
+| P1: each site on one node, written in the workflow (the recommendation) | The generator writes `schedules` (VM to node) into `phenix-fleet.yml` for every VM, and that includes the shared part. At start, minimega places any VM that has no node, so a VM that the map omits can land on any node. The site-profiles spike wrote that map for the 119 site VMs on the three nodes. The file conforms to phenix's Workflow schema | What a site does stays on its node: PLC polling, HMI screens, the federation, the mirror to the site's sensor. Only uplinks to the ISPs cross between nodes, and a WAN belongs there. A node that fails takes whole sites with it, not parts of every site. Every start places the VMs the same way, so two measurements compare | The node names of one cluster are in a committed file. Another cluster needs its own copy, or a step that fills in the names |
+| P2: phenix's `subnet-compute` scheduler (decided, D13) | `phenix experiment schedule cherrymountain-fleet subnet-compute`, after the experiment exists | No node names in the repository | It groups VMs by the VLAN of their first interface. The first interfaces of the single-site core are on 15 different VLANs. As a result, the scheduler spreads each site over the nodes, and the site's own traffic crosses between them |
 | P3: no schedule | minimega places each VM at start | Nothing to write | The placement is not the range's to decide, and can differ between starts |
 
 How a VLAN reaches another node: This cluster does it itself (N2 below), so
@@ -1150,8 +1173,26 @@ there is no choice to make. The other way is here for a cluster that does not.
 | N1: phenix's GRE mesh | `useGREMesh: true` in the workflow. phenix joins the nodes' copies of the experiment's bridge with GRE tunnels | The cluster's switch needs no VLAN configuration | The nodes' network needs room for the GRE header: an MTU of 1600 or more for guests at 1500. phenix does not set it |
 | N2: the cluster carries the VLANs (this cluster) | Each node's bridge reaches the others' through the cluster's own network, with the VLAN tags | No tunnel, so an MTU of 1500 between nodes is enough | The range's VLAN IDs, 100 to 599, must be free on the cluster while it runs |
 
-With P1 little crosses between nodes either way: five access links, each with
-one or two tunnels inside.
+Decided on 2026-11-29 (D13): P2. The workflow of the fleet names no node. A
+person runs the scheduler after the experiment exists and before it starts.
+The scheduler read here is that of the fork at `a36e714`
+(`src/go/scheduler/subnet-compute.go`). It puts a VM on a node that already
+has a VM whose first interface is on the same VLAN, while that node has
+memory. It gives a new VLAN to the node with the least memory committed. It
+keeps each VM that `schedules` already names. What follows:
+
+- The diagram and the layouts L1 to L3 above show P1. They stay as a record
+  of the sizes. With P2 the VMs of one site are on more than one node, and
+  nobody computed where.
+- More crosses between nodes: PLC polling, HMI screens, a site's federation,
+  and the mirror of a site to its sensor. With P1 only five access links
+  would cross, each with one or two tunnels inside. Stage C is the same test,
+  and more depends on it.
+- A node that fails takes a part of each site that has VMs there.
+- The placement depends on the memory that each node has free at that time.
+  Each start must record which node got which VM, so that two measurements
+  compare.
+- Nobody ran the scheduler on the files of the fleet.
 
 - Test a full-size frame once, on the fleet's bridge. A WAN link carries IPsec
   packets that are already full size. A path between nodes that is short of
@@ -1183,14 +1224,16 @@ one or two tunnels inside.
 - BFD: At 0.49 to 0.88 vCPUs per thread, a router rarely waits for a CPU. As a
   result, the 1 s interval has more margin than on one node. The interval
   stays until a measurement of a node exists.
-- Three things are not known. The first is the names of the nodes, which the
-  workflow needs. The second is the VLAN IDs that the cluster has free. The
+- Three things are not known. The first is the names of the nodes. With P2
+  the workflow of the fleet does not need them, and stage C needs them to pin
+  its two VMs. The second is the VLAN IDs that the cluster has free. The
   third is whether the cluster's phenix accepts `schedules` and `deployMode`
-  in a workflow (the fork's `main` at `86fd732` does).
+  in a workflow (the fork's `main` at `86fd732` does), and whether it has the
+  `subnet-compute` scheduler.
 
 ## 5. Three plans
 
-| | Plan A: static hub and spoke | Plan B: dual-homed overlay (recommended) | Plan C: Plan B and more |
+| | Plan A: static hub and spoke | Plan B: dual-homed overlay (the base of Plan C) | Plan C: Plan B and more (decided, D1) |
 |---|---|---|---|
 | Internet | The five networks of [4.2](#42-the-mock-internet), as VyOS routers (I2) | The same | I3: 20 or more networks in one VM, with an exchange and an RPKI validator |
 | Uplinks | One ISP for each site | Two for `fr`, `fc`, and `ep`, and one for `cs` | The same |
@@ -1269,6 +1312,18 @@ of Plan B with the decision on D7.
 - Against: It has the most new parts, on a range that did not run one site
   yet. Its size is no longer the objection on a cluster.
 
+Decided on 2026-11-29 (D1): Plan C. The order of the work does not change.
+The fleet is built as Plan B has it (stages 2 to 5), and the two additions
+are stages 6 and 7 ([section 8](#8-stages)). Nobody designed either addition
+in detail.
+
+D6 decided I2: the six routers of the internet are VyOS VMs, and their
+configuration ran in CI. The table above has I3 in their place. The two
+decisions stand together (decided on 2026-11-29): the six VyOS routers stay,
+and the wider internet is one more VM next to them. That VM connects to the
+transit carrier. It holds the other networks, the exchange, and the
+validator.
+
 ## 6. What has to change in the repository
 
 This table comes from a read of the code, apart from the plantgen rows. The
@@ -1276,8 +1331,8 @@ stamp spike and the site-profiles spike ran those rows.
 
 | Part | Today | For a fleet | Size |
 |---|---|---|---|
-| `plant/plant.yaml` and plantgen | Hosts, VLANs, subnets, and variants are data. One lookup of `sim-ctl` by name (`render.py` line 348). A time source must be a host of the variant. Five federate keys name the variants `full` and `lite` | A `sites` list (code, number, elevation, weather, time zone, tariff), one output directory for each site, and a fix for the one lookup. A time source can be outside the site, and a flag on a variant replaces the lists of names | Small |
-| A site's description | `plant/sites.yaml`, which plantgen reads and checks against `plant.yaml` and `wan/wan.yaml`. No output comes from it yet | For each site: the areas and the hosts that it leaves out, its zones, its uplinks, its time source, and the snapshot's keys. A zone entry says which of today's VLANs become which, with what subnet and which router. The `Profile` of the kit (the code of a spike) is the start: about 20 lines for the largest change | Small |
+| `topology/plant/plant.yaml` and plantgen | Hosts, VLANs, subnets, and variants are data. One lookup of `sim-ctl` by name (`render.py` line 348). A time source must be a host of the variant. Five federate keys name the variants `full` and `lite` | A `sites` list (code, number, elevation, weather, time zone, tariff), one output directory for each site, and a fix for the one lookup. A time source can be outside the site, and a flag on a variant replaces the lists of names | Small |
+| A site's description | `topology/plant/sites.yaml`, which plantgen reads and checks against `plant.yaml` and `topology/wan/wan.yaml`. No output comes from it yet | For each site: the areas and the hosts that it leaves out, its zones, its uplinks, its time source, and the snapshot's keys. A zone entry says which of today's VLANs become which, with what subnet and which router. The `Profile` of the kit (the code of a spike) is the start: about 20 lines for the largest change | Small |
 | Topology files | Written by hand (1,900 lines for the three modules) | Generated from the site list, one file for each site | Medium |
 | `sync.py` | Variant and PLC names are literals | A loop over sites | Small |
 | `cherrymountain` app | One variant, one `sim-ctl`, the first historian | Hosts grouped by a `site` label. A broker for each site. FUXA's store points at the site's own historian | Medium |
@@ -1738,19 +1793,24 @@ flowchart LR
   SC["C. Cluster check<br/>two nodes, one VLAN,<br/>a full-size ping"]
   S4["4. fleet<br/>head office services,<br/>cross-site conduits"]
   S5["5. Measure,<br/>then grow"]
+  S6["6. Second hub<br/>at ep (Plan C)"]
+  S7["7. Wider internet,<br/>exchange, RPKI (Plan C)"]
   S1 --> S2
   SC --> S2
   S0 --> S4
   S2 --> S4
   S3 --> S4
   S4 --> S5
+  S5 --> S6
+  S5 --> S7
 ```
 
 Text alternative to the diagram: Three stages lead to stage 4 (the fleet).
 They are stage 0 (the first run of the single site), stage 2 (the `wan`
 variant), and stage 3 (sites in the generator). Stage 1 (the VyOS spike, which
 is done) and stage C (the cluster check) lead to stage 2. Stage 4 leads to
-stage 5 (measure, then grow).
+stage 5 (measure, then grow). Stage 5 leads to stages 6 and 7, the two
+additions of Plan C, which do not depend on each other.
 
 | Stage | What | Done when |
 |---|---|---|
@@ -1761,17 +1821,19 @@ stage 5 (measure, then grow).
 | C | On the cluster: two small VMs on one VLAN of the fleet's own bridge, `cherrymtn-fleet`, pinned to different nodes with `schedules` and `deployMode: all` | `phenix doctor`'s bridge-trunk check passes on all three nodes. A ping of 1472 bytes that no device can fragment passes between the VMs. The experiment stops cleanly on both nodes |
 | 4 | The `fleet` variant. It has the site files, the head-office services, the cross-site conduits, and `netcheck` for the fleet. It also has the sensor image and the mirror app's VLAN for each monitor host. One site first, then all four, placed as in [4.8](#48-where-the-vms-run) | Every conduit that answers passes SoH across the VPN. `netcheck` passes the conduits that do not answer (syslog, BBMD, IKE and ESP), and every blocked path |
 | 5 | Measure each node while the fleet runs | A record of load and steal time exists for each node, and those figures set the BFD interval. Steal time is the time that a VM waits for a host CPU |
+| 6 | Plan C: a second hub at `ep` (V3 in [4.5](#45-the-vpn)). `fc` and `cs` get a tunnel for each uplink to `ep`, and the two hubs get tunnels to each other. `ep` needs its own prefix, or an endpoint on each uplink. Not designed yet | With the head office's edge stopped, `fc` and `cs` still reach `ep` through the VPN. With it back, each site prefers the head office again |
+| 7 | Plan C: a wider internet (I3 in [4.2](#42-the-mock-internet)). One VM with 20 or more networks, an exchange point with a route server, and an RPKI validator, next to the six VyOS routers. Not designed yet | The hijack of the head office's prefix succeeds without validation, and fails at the routers that validate |
 
 State on 2026-11-24:
 
 - Stage 2: The generator `tools/wangen` writes the `wan` variant from
-  `wan/wan.yaml`. The variant has 15 VMs, SoH pings through the VPN and to the
+  `topology/wan/wan.yaml`. The variant has 15 VMs, SoH pings through the VPN and to the
   internet, and one SCORCH run for each of four faults. Its lists ran on four
   VyOS routers in CI, with the faults and a head office restart. The ten
   routers, the transit carrier, and the SCORCH runs did not run on VMs.
-- Stage 3: `plant/sites.yaml` describes the four sites. From it, the
+- Stage 3: `topology/plant/sites.yaml` describes the four sites. From it, the
   generators write a complete set of files for each site:
-  - plantgen writes the site's files under `plant/generated/fleet/`, its
+  - plantgen writes the site's files under `topology/plant/generated/fleet/`, its
     topology file, its workflow file, and its copies of the injected files.
   - The FUXA builder writes the projects of the site.
   - netcheck derives the site's firewall rules from the conduit matrix.
@@ -1803,13 +1865,13 @@ State on 2026-11-25:
   an experiment, and two brokers on one host fail without a message. The
   tool netcheck refuses a site scenario that has the app.
 - The hosts that have permission to write BACnet are data for each site
-  (`plant/generated/fleet/<code>/bacnet-writers.json`). At `fr`, `ep`, and
+  (`topology/plant/generated/fleet/<code>/bacnet-writers.json`). At `fr`, `ep`, and
   `cs` they are `bas-fuxa` and `ews`. At `fc` the list has the pub's one SCADA
   host only (decided on 2026-11-25). The Suricata rules and the Zeek script
   of `fr` take their lists from that data.
 - The jump host of `ep` has two named accounts of the company's own staff
   (decided on 2026-11-27): `corp-controls`, the controls engineer of the head
-  office, and `ep-maint`, the maintenance lead of the site. `plant/sites.yaml`
+  office, and `ep-maint`, the maintenance lead of the site. `topology/plant/sites.yaml`
   lists them (`staff`). Each account is a Guacamole user with its own TOTP
   key. Each has its own copies of the RDP and SSH connections to `ep-ews`,
   with recorded sessions, and a local account on that workstation. The
@@ -1821,7 +1883,6 @@ State on 2026-11-25:
 - The image recipes have one source, which is this repository. A job in the
   images repository fails when a copy there differs (decided on 2026-11-25).
 - One site still lacks these parts before it can boot alone:
-  - The WAN side of its edge: a peer, a default route, and NAT (stage 4).
   - The first boot of its sensor. The files exist
     ([4.6](#46-what-the-head-office-does)), and a site alone leaves its sensor
     idle.
@@ -1831,6 +1892,15 @@ State on 2026-11-25:
 - The BACnet alert cannot fire at `fc` alone, because a site alone has no
   detector. In the fleet, `malcolm` at `fr` needs the writer lists of all
   four sites (stage 4). The text of the alert still names `bas-fuxa`.
+
+State on 2026-11-29:
+
+- The first part of stage 4 exists: the WAN side of each site's edge, with a
+  ruleset for what its tunnels deliver
+  ([4.6](#46-what-the-head-office-does)). The offline checks pass. No router
+  ran it.
+- The `fleet` variant does not exist: no workflow puts the four sites and the
+  internet in one experiment.
 
 Stage 1 ran on a GitHub runner, as the Phase 0 VM spikes did. Stage C needs
 the cluster and an hour. It is the first thing to run there, because every
@@ -1847,21 +1917,21 @@ another day. A row that says "not answered" still stands as recommended.
 
 | # | Decision | Options | Recommended | Decided |
 |---|---|---|---|---|
-| D1 | The plan | A, B, or C ([section 5](#5-three-plans)) | B | Not answered. The decisions on D3, D6, and D7 are as Plan B has them |
-| D2 | Where the tunnels and BGP run at a site | E1 on `fw-edge` with R1 (a phenix change) or R2 (the script), or E2 on a `wan-edge` VM ([4.3](#43-who-runs-bgp-and-how-the-routers-get-their-configuration), [4.4](#44-where-the-tunnels-end)) | E1 with R1. The VyOS spike passed | Not answered. The phenix change is a draft pull request (D11) |
+| D1 | The plan | A, B, or C ([section 5](#5-three-plans)) | B | C (2026-11-29). Plan B is built first, and the two additions are stages 6 and 7. The wider internet is one more VM next to the six VyOS routers of D6 ([Plan C](#plan-c-plan-b-and-more)) |
+| D2 | Where the tunnels and BGP run at a site | E1 on `fw-edge` with R1 (a phenix change) or R2 (the script), or E2 on a `wan-edge` VM ([4.3](#43-who-runs-bgp-and-how-the-routers-get-their-configuration), [4.4](#44-where-the-tunnels-end)) | E1 with R1. The VyOS spike passed | E1 on `fw-edge` with R1 (2026-11-29). The phenix change is a draft pull request (D11) |
 | D3 | The tunnel between sites | Route-based IPsec or WireGuard ([4.5](#45-the-vpn)). Both passed on VyOS | Route-based IPsec, because it is what such a company runs and gives a defender more to see. WireGuard is simpler and recovers faster, and stays one configuration change away | Route-based IPsec |
 | D4 | The sites | Four copies of the plant (the mixes M1 to M5), or sites that differ: S1, S2, or S3 ([4.1](#41-what-each-site-is)) | S2: the size, and how the network is cut | Not copies (2026-11-23): sites of varying size, with networks that differ a little, as a real business has. Planned as S2 |
-| D5 | The head office's uplinks | Its own AS on two ISPs, or ISP-assigned addresses like the other sites ([4.5](#45-the-vpn)) | Its own AS | Not answered |
+| D5 | The head office's uplinks | Its own AS on two ISPs, or ISP-assigned addresses like the other sites ([4.5](#45-the-vpn)) | Its own AS | Its own AS on two ISPs (2026-11-29) |
 | D6 | The ISP routers | I1 (FRR VMs), I2 (VyOS VMs), or I3 (one VM) ([4.2](#42-the-mock-internet)) | I2, because two ISPs ran as VyOS in CI and memory is no longer short. It was I1 | I2: VyOS |
 | D7 | Monitoring of the other sites | Central with the out-of-band mirror, a sensor at each site, or none ([4.6](#46-what-the-head-office-does)) | On the cluster, a sensor at each site. On one node, central to start | A sensor at each site |
-| D8 | The simulation | A federation for each site, or one for all ([4.7](#47-simulation)) | One for each site | Not answered |
-| D9 | The sites | The four places, their codes, and the ISP names ([section 2](#2-the-company)) | As written. The names need a check | Not answered |
+| D8 | The simulation | A federation for each site, or one for all ([4.7](#47-simulation)) | One for each site | One for each site (2026-11-29). One federation for all sites is future work, for scenarios that join the sites, such as a weather event or a grid disruption ([FUTURE_WORK.md](../FUTURE_WORK.md#one-simulation-federation-for-the-whole-fleet)) |
+| D9 | The sites | The four places, their codes, and the ISP names ([section 2](#2-the-company)) | As written. The names need a check | As written (2026-11-29). Nobody checked the ISP names against real companies |
 | D10 | The cluster | How many nodes run VMs. Whether the node that runs phenix is one of them. The MTU of the nodes' network. Which phenix the cluster runs ([4.8](#48-where-the-vms-run)) | None (facts to supply). Still to supply: the node names, and which phenix the cluster runs | Three nodes. The head node runs VMs. The MTU is thought to be 1500. The cluster bridges VLANs between its nodes itself |
 | D11 | The phenix patch | Open it as a branch and pull request on the fork, or keep it as a patch file that CI applies | A branch and a pull request on the fork, now that the spike passed. No one opened anything | A draft pull request: [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27) |
 | D12 | The VyOS image build | Fix `build-vyos.sh` in the images repository for vyos-build's new kernel package name, or leave the patch in `spikes/ci/build_image.sh` ([7.4](#74-wan-bgp-on-vyos-routers)) | Fix it in the images repository: until then no VyOS image builds from it | Fixed on `main` of the images repository (2026-11-23, `0caad08` and `68e4b08`, from another change). A merge joined the draft pull request [GhostofGoes/sceptre-phenix-images#4](https://github.com/GhostofGoes/sceptre-phenix-images/pull/4) with `main`, and it now holds only a stricter kernel fallback. It stays a draft (decided 2026-11-23) |
-| D13 | Which node runs a VM | P1 (each site on one node, in the workflow), P2 (`subnet-compute`), or P3 (minimega decides) ([4.8](#48-where-the-vms-run)) | P1 | Not answered. [4.8](#48-where-the-vms-run) places the sites by P1 |
+| D13 | Which node runs a VM | P1 (each site on one node, in the workflow), P2 (`subnet-compute`), or P3 (minimega decides) ([4.8](#48-where-the-vms-run)) | P1 | P2, `subnet-compute` (2026-11-29). [4.8](#48-where-the-vms-run) says what follows from it. Its layouts still show P1 |
 | D14 | How a VLAN reaches another node | N1 (phenix's GRE mesh, with an MTU of 1600 or more between nodes) or N2 (the cluster carries the VLANs) ([4.8](#48-where-the-vms-run)) | Whichever the cluster has | N2: the cluster does it (from D10) |
-| D15 | The FRR behavior that drops a default route | Report it to FRR and VyOS, or only work around it ([7.4](#74-wan-bgp-on-vyos-routers)) | Report it, with a debug log of the first seconds, which no run captured yet | Not reported |
+| D15 | The FRR behavior that drops a default route | Report it to FRR and VyOS, or only work around it ([7.4](#74-wan-bgp-on-vyos-routers)) | Report it, with a debug log of the first seconds, which no run captured yet | Only work around it (2026-11-29). No report goes to FRR or VyOS |
 | D16 | The control network at `ep` | A VLAN for each process cell, or one VLAN for the PLCs as at `fr` ([4.1](#41-what-each-site-is)) | A VLAN for each cell: it is the one site that is stricter than the standard | A VLAN for each cell (2026-11-23) |
 | D17 | The addresses at `cs` | The plan it was bought with (`192.168.0.0/16`), or renumbered into the company's plan | Its own plan: the head office then filters and routes something it did not design | Its own plan (2026-11-23). The reply named D16 twice. This document reads the second as D17, and a correction is possible |
 | D18 | Engineering and history at `fc` | Neither on site, an `ews`, a historian, or both ([4.6](#46-what-the-head-office-does)). The question on 2026-11-23 was: what does a company regulated as breweries and a pub do? | A small historian and no `ews`. A brewpub is a brewery to TTB and the state. A brewery makes and keeps its records at the brewery, so the pub keeps its own store and sends a copy to the head office. No rule asks for an `ews`, and nobody at a pub will use one. The head office programs the PLCs through its own jump host, with multifactor sign-in and a recorded session. It uses a rule that the pub's edge keeps closed outside a maintenance window. The pub keeps a copy of each program ([REGIONS.md §7](REGIONS.md#7-breweries-and-a-pub-licences-and-records)) | Answered (2026-11-23) as recommended. This document now plans it |

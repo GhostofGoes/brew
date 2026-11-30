@@ -42,7 +42,7 @@ def plc_template(tmp_path_factory: pytest.TempPathFactory) -> st_engine.Compiled
 @pytest.fixture(scope="module")
 def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The scada-fuxa project as the builder makes it now."""
-    spec = importlib.util.spec_from_file_location("cm_fuxa_build_project", ROOT / "fuxa" / "build_project.py")
+    spec = importlib.util.spec_from_file_location("cm_fuxa_build_project", ROOT / "topology" / "fuxa" / "build_project.py")
     assert spec is not None and spec.loader is not None
     builder = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = builder
@@ -54,7 +54,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def full() -> HelicsConfig:
-    cfg = HelicsConfig.load(ROOT / "plant" / "generated" / "full" / "helics.json")
+    cfg = HelicsConfig.load(ROOT / "topology" / "plant" / "generated" / "full" / "helics.json")
     brewhouse = cfg.federates["brewhouse"].model_copy(deep=True)
     brewhouse.sim = {**brewhouse.sim, "auto_start": None}  # the test, not the 05:00 schedule, asks
     return cfg.model_copy(update={"federates": {**cfg.federates, "brewhouse": brewhouse}})

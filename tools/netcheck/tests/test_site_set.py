@@ -19,7 +19,7 @@ from typing import Any, NamedTuple
 
 import pytest
 import yaml
-from conftest import ROOT
+from conftest import TOPOLOGY
 
 from netcheck import plan
 
@@ -63,6 +63,13 @@ KEPT: tuple[Kept, ...] = (
         frozenset({MALCOLM}),
         "the far end of the firewall rules between the site's sensor and Malcolm "
         "(netcheck.fleet): the fleet has one Malcolm, at the head office",
+    ),
+    Kept(
+        "scenario",
+        frozenset({"10.10.0.0", "10.20.0.0", "10.30.0.0", "10.40.0.0", "172.16.0.0"}),
+        "the WAN side of the edge (wangen): every edge knows the blocks of every site, the "
+        "head office's among them, for the routes that it takes from a tunnel. The last one "
+        "is the private range 172.16.0.0/12, which the edge discards and translates as a whole",
     ),
     Kept(
         "sensor/cm-sensor.env",
@@ -162,24 +169,24 @@ def _load(path: Path) -> dict[str, Any]:
     return doc
 
 
-def workflow(code: str, root: Path = ROOT) -> dict[str, Any]:
+def workflow(code: str, root: Path = TOPOLOGY) -> dict[str, Any]:
     spec: dict[str, Any] = _load(root / f"phenix-site-{code}.yml")["spec"]
     return spec
 
 
-def topology(code: str, root: Path = ROOT) -> dict[str, Any]:
+def topology(code: str, root: Path = TOPOLOGY) -> dict[str, Any]:
     return _load(root / "phenix-configs" / f"topology-site-{code}.yml")
 
 
-def scenario(code: str, root: Path = ROOT) -> dict[str, Any]:
+def scenario(code: str, root: Path = TOPOLOGY) -> dict[str, Any]:
     return _load(root / "phenix-configs" / f"scenario-site-{code}.yml")
 
 
-def hostnames(code: str, root: Path = ROOT) -> set[str]:
+def hostnames(code: str, root: Path = TOPOLOGY) -> set[str]:
     return {node["general"]["hostname"] for node in topology(code, root)["spec"]["nodes"]}
 
 
-def injected(code: str, root: Path = ROOT) -> dict[str, list[str]]:
+def injected(code: str, root: Path = TOPOLOGY) -> dict[str, list[str]]:
     """Path under phenix-injects -> the nodes that inject it."""
     found: dict[str, list[str]] = {}
     for node in topology(code, root)["spec"]["nodes"]:
@@ -221,7 +228,7 @@ def foreign(text: str) -> set[str]:
     return found
 
 
-def site_files(code: str, root: Path = ROOT) -> dict[str, Path]:
+def site_files(code: str, root: Path = TOPOLOGY) -> dict[str, Path]:
     """Every file of the site's set, by the name that `KEPT` uses."""
     files: dict[str, Path] = {
         "workflow": root / f"phenix-site-{code}.yml",
@@ -234,7 +241,7 @@ def site_files(code: str, root: Path = ROOT) -> dict[str, Path]:
     return files
 
 
-def findings(code: str, root: Path = ROOT) -> dict[str, set[str]]:
+def findings(code: str, root: Path = TOPOLOGY) -> dict[str, set[str]]:
     """File -> what it holds that is not the site's own."""
     out: dict[str, set[str]] = {}
     for name, path in site_files(code, root).items():
@@ -296,7 +303,7 @@ def test_every_injected_file_exists(code: str) -> None:
     sources: dict[str, list[str]] = injected(code)
     assert sources
     for path, nodes in sources.items():
-        assert (ROOT / "phenix-injects" / path).is_file(), (path, nodes)
+        assert (TOPOLOGY / "phenix-injects" / path).is_file(), (path, nodes)
 
 
 def test_the_sets_of_the_four_sites_differ_in_size() -> None:
@@ -419,7 +426,7 @@ def test_the_walk_finds_a_file_that_is_not_the_sites_own(tree: Path) -> None:
 #: tunnel ends, and where the vendor's technicians have accounts.
 VENDOR_SITES: list[str] = ["fr"]
 #: The file with the technicians' accounts, passwords, and TOTP keys.
-VENDOR_SECRETS: Path = ROOT / "phenix-injects" / "guacamole" / "ridgeline.env"
+VENDOR_SECRETS: Path = TOPOLOGY / "phenix-injects" / "guacamole" / "ridgeline.env"
 #: What makes an injection the vendor's: a word in its source, its target, or
 #: its description.
 VENDOR_WORDS: re.Pattern[str] = re.compile(r"vendor|ridgeline|wireguard", re.IGNORECASE)
@@ -462,7 +469,7 @@ def test_the_staff_accounts_are_at_the_site_with_a_jump_host_of_its_own() -> Non
     assert sources["guacamole/cm_staff_sql.py"] == ["ep-dmz-jump"]
     assert sources["guacamole/cm_guac_accounts.py"] == ["ep-dmz-jump"]
     assert sources["ews/71-ews-staff.sh"] == ["ep-ews"]
-    roster: str = (ROOT / "phenix-injects/fleet/ep/guacamole/staff.env").read_text(encoding="utf-8")
+    roster: str = (TOPOLOGY / "phenix-injects/fleet/ep/guacamole/staff.env").read_text(encoding="utf-8")
     assert "STAFF1_USER=corp-controls\n" in roster and "STAFF2_USER=ep-maint\n" in roster
     for code in CODES:
         if code != "ep":
@@ -505,6 +512,13 @@ def test_no_file_keeps_the_old_address_of_the_internets_server(code: str) -> Non
                 found.add(name)
     later: set[str] = {name for name in found if name.startswith(tuple(FRONT_RANGE_LATER))}
     allowed: set[str] = set(PUB_UPLINK) if code == "fc" else set()
+    if code == "fr":
+        # The head office's end of the pub's first tunnel names the pub's uplink
+        # as the far end, and nothing else at the head office names the address.
+        allowed = {"scenario"}
+        for line in texts(site_files("fr")["scenario"])[""].splitlines():
+            if OLD_INTERNET_SERVER.search(line) and not line.lstrip().startswith("#"):
+                assert " vpn ipsec " in line and " fc-a " in line, line
     assert found - later - allowed == set()
     if code == "fc":
         legs: list[str] = [
@@ -524,7 +538,7 @@ def test_the_bacnet_writers_of_a_site_are_hosts_of_the_site(code: str) -> None:
     """plantgen lists who may write BACnet at a site (decision K4a). Each
     writer is a node of the site, with the address that the topology gives it."""
     listed: dict[str, Any] = json.loads(
-        (ROOT / "plant" / "generated" / "fleet" / code / "bacnet-writers.json").read_text()
+        (TOPOLOGY / "plant" / "generated" / "fleet" / code / "bacnet-writers.json").read_text()
     )
     assert listed["site"] == code and listed["writers"]
     first: dict[str, str] = {
@@ -545,10 +559,10 @@ def test_the_socs_detection_content_lists_the_writers_of_its_site() -> None:
     """`fr` has the fleet's SOC. Its copies of the Suricata rules and the Zeek
     script hold the writers of `fr` from the list, not by hand."""
     listed: dict[str, Any] = json.loads(
-        (ROOT / "plant" / "generated" / "fleet" / "fr" / "bacnet-writers.json").read_text()
+        (TOPOLOGY / "plant" / "generated" / "fleet" / "fr" / "bacnet-writers.json").read_text()
     )
     addresses: list[str] = [writer["address"] for writer in listed["writers"]]
-    copies: Path = ROOT / "phenix-injects" / "fleet" / "fr" / "malcolm"
+    copies: Path = TOPOLOGY / "phenix-injects" / "fleet" / "fr" / "malcolm"
     rules: str = (copies / "cherrymountain.rules").read_text(encoding="utf-8")
     assert rules.count(f"alert udp ![{','.join(addresses)}] any -> any 47808 (msg:") == 2
     zeek: str = (copies / "zeek" / "cherrymountain.zeek").read_text(encoding="utf-8")

@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """Keep every variant's copies of generated files in step with their sources.
 
-phenix injects only what is under ``phenix-injects/`` (``phenix workflow apply``
+phenix injects only what is under ``topology/phenix-injects/`` (``phenix workflow apply``
 copies that directory to the server), so files that plantgen and the FUXA
 builder write elsewhere have to be copied there. This script owns those copies.
 It also embeds the app blocks that plantgen writes to
-``plant/generated/<variant>/phenix/<app>.yaml`` into the variant's scenario,
+``topology/plant/generated/<variant>/phenix/<app>.yaml`` into the variant's scenario,
 and checks that they stay current.
 
-A site of the fleet (``plant/sites.yaml``) is different: sync.py writes its
-whole scenario, ``phenix-configs/scenario-site-<code>.yml``, and no other tool
+A site of the fleet (``topology/plant/sites.yaml``) is different: sync.py writes its
+whole scenario, ``topology/phenix-configs/scenario-site-<code>.yml``, and no other tool
 writes that file. The app blocks come from plantgen
-(``plant/generated/fleet/<code>/phenix/``). The ``vrouter`` app and the network
+(``topology/plant/generated/fleet/<code>/phenix/``). The ``vrouter`` app and the network
 tests of the ``soh`` app come from netcheck, which computes them from the
 conduit matrix (``tools/netcheck``, ``netcheck.sitegen``) and then checks the
 committed file. sync.py also copies the site's own injected files from
-``plant/generated/fleet/<code>/injects/`` to ``phenix-injects/fleet/<code>/``.
+``topology/plant/generated/fleet/<code>/injects/`` to ``topology/phenix-injects/fleet/<code>/``.
 
 Variants: ``ci``, ``full``, and ``lite``. Each scenario marks where a generated
 block goes::
@@ -40,12 +40,12 @@ The ci variant also checks that the committed OpenPLC program ZIP
 
 The brand is the other thing this script copies. ``brand/`` is the one source of the
 mark and the colors; the screens take copies of its files: every file a VM or a
-page uses goes to ``phenix-injects/brand/``, the few cm-viz shows go to
+page uses goes to ``topology/phenix-injects/brand/``, the few cm-viz shows go to
 ``viz/cherrymountain_viz/web/brand/``, and the colors of ``brand/tokens.json`` become
 a ``tokens.css`` (custom properties) next to each set, and Grafana's sign-in background (a plain page
 in the dark page color) is made from them too. The Guacamole branding
 extension, a ``.jar`` that Guacamole only loads from ``extensions/``, is built here
-from its sources in ``phenix-injects/guacamole/branding/`` and the same brand files,
+from its sources in ``topology/phenix-injects/guacamole/branding/`` and the same brand files,
 stored without compression so the bytes are the same on every machine. ``--check``
 fails when any of them drifted from ``brand/``.
 
@@ -73,8 +73,8 @@ import yaml
 from pydantic import BaseModel
 
 ROOT: Path = Path(__file__).resolve().parent
-INJECTS: Path = ROOT / "phenix-injects"
-CONFIGS: Path = ROOT / "phenix-configs"
+INJECTS: Path = ROOT / "topology" / "phenix-injects"
+CONFIGS: Path = ROOT / "topology" / "phenix-configs"
 #: The repository's check-added-large-files limit.
 MAX_ZIP_BYTES: int = 4096 * 1024
 #: Apps whose order in a scenario matters (DESIGN.md 15.2).
@@ -97,7 +97,7 @@ END: re.Pattern[str] = re.compile(r"^  # sync:end (?P<name>[\w-]+)\s*$")
 
 
 class Copy(BaseModel):
-    """One file copied from its source of truth into phenix-injects/."""
+    """One file copied from its source of truth into topology/phenix-injects/."""
 
     src: Path
     dst: Path
@@ -129,7 +129,7 @@ def _ci_copies(generated: Path) -> list[Copy]:
             dst=INJECTS / "openplc" / "plc-cellar" / "conf" / "modbus_slave.json",
         ),
         Copy(
-            src=ROOT / "fuxa" / "scada-fuxa-project.json",
+            src=ROOT / "topology" / "fuxa" / "scada-fuxa-project.json",
             dst=INJECTS / "fuxa" / "scada-fuxa-project.json",
         ),
     ]
@@ -138,7 +138,7 @@ def _ci_copies(generated: Path) -> list[Copy]:
 def variants() -> dict[str, Variant]:
     out: dict[str, Variant] = {}
     for name in ("ci", "full", "lite"):
-        generated: Path = ROOT / "plant" / "generated" / name
+        generated: Path = ROOT / "topology" / "plant" / "generated" / name
         out[name] = Variant(
             name=name,
             scenario=CONFIGS / f"scenario-{name}.yml",
@@ -365,7 +365,7 @@ def _executable(path: Path) -> bool:
 #: The apps of a site's scenario that plantgen writes, in the scenario's order.
 #: A site has no helics app: the cherrymountain app starts the site's own broker.
 SITE_PLANT_APPS: tuple[str, ...] = ("ot-sim", "cherrymountain", "ntp")
-#: Where the sites' own copies of injected files go, under phenix-injects/.
+#: Where the sites' own copies of injected files go, under topology/phenix-injects/.
 SITE_INJECTS: str = "fleet"
 SITE_SCENARIO: str = "scenario-site-{code}.yml"
 
@@ -375,20 +375,29 @@ SITE_HEADER: str = """\
 #
 # Where each app comes from:
 # - ot-sim, cherrymountain, ntp: the blocks that plantgen writes to
-#   plant/generated/fleet/{code}/phenix/. A site has no helics app: the
+#   topology/plant/generated/fleet/{code}/phenix/. A site has no helics app: the
 #   cherrymountain app starts the HELICS broker of the site on {code}-sim-ctl
 #   (its `site` key).
 # - vrouter: the rulesets that netcheck computes from the conduit matrix
-#   (tools/netcheck, netcheck.sitegen) and plant/sites.yaml. They carry the
-#   conduits whose two ends are hosts of this site, and nothing else:
-#   {rules} rules on {routers}.
+#   (tools/netcheck, netcheck.sitegen) and topology/plant/sites.yaml. They carry the
+#   conduits whose two ends are hosts of this site and the conduits between
+#   two sites, and nothing else: {rules} rules on {routers}.
+#   The edge also has its WAN side: the `bgp` block and the lines of `config`
+#   that the WAN generator writes from topology/wan/wan.yaml (tools/wangen), with the
+#   ISP links, the default routes, NAT, and the tunnels to the head office.
+#   Its ruleset FROM-VPN is for what the tunnels deliver. No interface of the
+#   topology is bound to it: lines of `config` send each tunnel's packets there.
+#   The `vrouter` app must be one that takes `bgp` and `config`
+#   (https://github.com/GhostofGoes/sceptre-phenix/pull/27).
 # - soh: the network tests that netcheck computes from the same conduits, and
 #   plantgen's soh block merged into them.
 #
 # This scenario does not have these parts yet:
-# - The conduits to the internet, the vendor, the utility, and other sites,
-#   with the edge's NAT and VPN.
+# - The conduits to the internet, the vendor, and the utility.
 # - The mirror app for the site's sensor, and the apps of the head office.
+#
+# The tunnels' pre-shared keys are placeholders that the generator derives
+# from the tunnels' names. They are not secrets.
 """
 
 
@@ -409,7 +418,7 @@ def _netcheck() -> tuple[Any, Any]:
     """netcheck's model of a site and what it computes for the site's scenario.
 
     netcheck is code, so it comes from this checkout also when ``ROOT`` is a
-    copy of the data. It reads plantgen's model of ``plant/sites.yaml``.
+    copy of the data. It reads plantgen's model of ``topology/plant/sites.yaml``.
     """
     path: str = str(Path(__file__).resolve().parent / "tools" / "netcheck")
     if path not in sys.path:
@@ -421,20 +430,20 @@ def _netcheck() -> tuple[Any, Any]:
 
 
 def sites() -> dict[str, Site]:
-    """The sites of ``plant/sites.yaml``; none when the file is not there."""
-    if not (ROOT / "plant" / "sites.yaml").is_file():
+    """The sites of ``topology/plant/sites.yaml``; none when the file is not there."""
+    if not (ROOT / "topology" / "plant" / "sites.yaml").is_file():
         return {}
     site_model, _ = _netcheck()
     try:
-        codes: list[str] = site_model.codes(ROOT)
+        codes: list[str] = site_model.codes(ROOT / "topology")
     except site_model.SiteError as exc:
         raise ValueError(str(exc)) from exc
     return {
         code: Site(
             code=code,
-            scenario=ROOT / "phenix-configs" / SITE_SCENARIO.format(code=code),
-            generated=ROOT / "plant" / "generated" / "fleet" / code,
-            injects=ROOT / "phenix-injects" / SITE_INJECTS / code,
+            scenario=ROOT / "topology" / "phenix-configs" / SITE_SCENARIO.format(code=code),
+            generated=ROOT / "topology" / "plant" / "generated" / "fleet" / code,
+            injects=ROOT / "topology" / "phenix-injects" / SITE_INJECTS / code,
         )
         for code in codes
     }
@@ -446,18 +455,19 @@ def select_sites(
     """Every site, the sites of this run, and what is wrong with the choice.
 
     A run for variants only (``everything`` false, no ``codes``) does not read
-    ``plant/sites.yaml``. A file that cannot be read is one problem line."""
+    ``topology/plant/sites.yaml``. A file that cannot be read is one problem line."""
     if not everything and not codes:
         return {}, {}, []
     try:
         found: dict[str, Site] = sites()
     except (OSError, KeyError, TypeError, ValueError, ImportError) as exc:
         text: str = " ".join(str(exc).split())
+        # netcheck names the file from the topology directory.
         named: bool = text.startswith("plant/sites.yaml")
-        return {}, {}, [text if named else f"plant/sites.yaml: {type(exc).__name__}: {text}"]
+        return {}, {}, [f"topology/{text}" if named else f"topology/plant/sites.yaml: {type(exc).__name__}: {text}"]
     unknown: list[str] = [code for code in codes if code not in found]
     problems: list[str] = (
-        [f"plant/sites.yaml has no site {unknown}; it has {list(found)}"] if unknown else []
+        [f"topology/plant/sites.yaml has no site {unknown}; it has {list(found)}"] if unknown else []
     )
     return found, {c: s for c, s in found.items() if everything or c in codes}, problems
 
@@ -466,7 +476,7 @@ def site_scenario(s: Site) -> str:
     """The text of a site's scenario file. Raises ValueError when a part is missing."""
     site_model, sitegen = _netcheck()
     try:
-        derived: Any = site_model.load(s.code, ROOT)
+        derived: Any = site_model.load(s.code, ROOT / "topology")
     except site_model.SiteError as exc:
         raise ValueError(str(exc)) from exc
     computed: dict[str, dict[str, Any]] = sitegen.apps(derived)
@@ -553,12 +563,12 @@ def _remove(path: Path, why: str, check: bool) -> list[str]:
 def sync_site_leftovers(found: dict[str, Site], check: bool) -> list[str]:
     """Remove (or report) the scenario and the copies of a site that sites.yaml lost."""
     problems: list[str] = []
-    why: str = "plant/sites.yaml has no such site"
+    why: str = "topology/plant/sites.yaml has no such site"
     wanted: set[Path] = {s.scenario for s in found.values()}
-    for path in sorted((ROOT / "phenix-configs").glob(SITE_SCENARIO.format(code="*"))):
+    for path in sorted((ROOT / "topology" / "phenix-configs").glob(SITE_SCENARIO.format(code="*"))):
         if path not in wanted:
             problems += _remove(path, why, check)
-    copies: Path = ROOT / "phenix-injects" / SITE_INJECTS
+    copies: Path = ROOT / "topology" / "phenix-injects" / SITE_INJECTS
     if copies.is_dir():
         for path in sorted(copies.iterdir()):
             if path.name not in found:
@@ -724,7 +734,7 @@ BRAND_NOT_COPIED: dict[str, str] = {
 #: The brand files cm-viz's page shows: the mark, the tab icon, and the ICO fallback.
 VIZ_BRAND_FILES: tuple[str, ...] = ("icon.svg", "icon-small.svg", "favicon.ico")
 #: The brand files inside the Guacamole extension, next to the generated tokens.css
-#: and the sources in phenix-injects/guacamole/branding/ (the manifest names them).
+#: and the sources in topology/phenix-injects/guacamole/branding/ (the manifest names them).
 GUAC_BRAND_FILES: tuple[str, ...] = ("icon.svg", "icon-64.png", "icon-256.png")
 GUAC_MANIFEST: str = "guac-manifest.json"
 #: A zip's own date for every entry: the extension's bytes depend on its contents only.
@@ -830,8 +840,8 @@ def xrdp_conf() -> str:
 
 
 def brand_copies() -> list[Copy]:
-    """``brand/`` into phenix-injects/brand/, and the files cm-viz shows into its web/brand/."""
-    injects: Path = ROOT / "phenix-injects" / "brand"
+    """``brand/`` into topology/phenix-injects/brand/, and the files cm-viz shows into its web/brand/."""
+    injects: Path = ROOT / "topology" / "phenix-injects" / "brand"
     viz: Path = ROOT / "viz" / "cherrymountain_viz" / "web" / "brand"
     copies: list[Copy] = [Copy(src=p, dst=injects / p.name) for p in brand_assets()]
     copies += [Copy(src=brand_dir() / n, dst=viz / n) for n in VIZ_BRAND_FILES]
@@ -840,10 +850,10 @@ def brand_copies() -> list[Copy]:
 
 def guacamole_jar() -> bytes:
     """The branding extension of Guacamole: ``guac-manifest.json``, the CSS, and the
-    translation from ``phenix-injects/guacamole/branding/``, the generated
+    translation from ``topology/phenix-injects/guacamole/branding/``, the generated
     ``tokens.css``, and the brand files the manifest names. Stored, not deflated, with
     one date and one set of permissions, so the same inputs give the same bytes."""
-    src: Path = ROOT / "phenix-injects" / "guacamole" / "branding"
+    src: Path = ROOT / "topology" / "phenix-injects" / "guacamole" / "branding"
     entries: dict[str, bytes] = {
         p.relative_to(src).as_posix(): p.read_bytes() for p in sorted(src.rglob("*")) if p.is_file()
     }
@@ -880,11 +890,11 @@ def brand_generated() -> dict[Path, bytes]:
     """File -> bytes of what is made from the brand, not copied as it is."""
     css: bytes = tokens_css().encode()
     return {
-        ROOT / "phenix-injects" / "brand" / "tokens.css": css,
-        ROOT / "phenix-injects" / "brand" / "login-background.svg": login_background_svg().encode(),
-        ROOT / "phenix-injects" / "brand" / "xrdp.conf": xrdp_conf().encode(),
+        ROOT / "topology" / "phenix-injects" / "brand" / "tokens.css": css,
+        ROOT / "topology" / "phenix-injects" / "brand" / "login-background.svg": login_background_svg().encode(),
+        ROOT / "topology" / "phenix-injects" / "brand" / "xrdp.conf": xrdp_conf().encode(),
         ROOT / "viz" / "cherrymountain_viz" / "web" / "brand" / "tokens.css": css,
-        ROOT / "phenix-injects" / "guacamole" / "cherrymountain-brand.jar": guacamole_jar(),
+        ROOT / "topology" / "phenix-injects" / "guacamole" / "cherrymountain-brand.jar": guacamole_jar(),
     }
 
 
@@ -915,7 +925,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--site",
         action="append",
-        help="site of plant/sites.yaml to sync (repeatable; default: all, or none with --variant)",
+        help="site of topology/plant/sites.yaml to sync (repeatable; default: all, or none with --variant)",
     )
     args: argparse.Namespace = ap.parse_args(argv)
 

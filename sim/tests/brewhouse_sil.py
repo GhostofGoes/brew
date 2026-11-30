@@ -6,7 +6,7 @@
   brewhouse federate by plantgen's tag table;
 * the plant is the brewhouse and cellar federates (:class:`LocalFederation`);
 * the batch engine is the script of the generated scada-fuxa project, run by
-  ``fuxa/tests/engine_runner.mjs`` under Node against a stub of FUXA's script API.
+  ``topology/fuxa/tests/engine_runner.mjs`` under Node against a stub of FUXA's script API.
 
 Only the transports are replaced: the Modbus link of the RIO (register values copied
 with ot-sim's scaling), the OPC UA link of FUXA (the registers as the driver holds
@@ -29,7 +29,7 @@ from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.plcloop import PlcLink
 
 ROOT: Path = Path(__file__).resolve().parents[2]
-RUNNER: Path = ROOT / "fuxa" / "tests" / "engine_runner.mjs"
+RUNNER: Path = ROOT / "topology" / "fuxa" / "tests" / "engine_runner.mjs"
 SCANS_PER_SECOND: int = 10  # the PLC task's 100 ms interval; timed steps count scans
 
 
@@ -81,7 +81,7 @@ class ControlPath:
         assert isinstance(bh, BrewhouseFederate)
         self.bh: BrewhouseFederate = bh
         self.plc: st_engine.CompiledPlc = plc
-        tags_json = ROOT / "plant" / "generated" / cfg.variant / "tags.json"
+        tags_json = ROOT / "topology" / "plant" / "generated" / cfg.variant / "tags.json"
         self.link: PlcLink = PlcLink("plc-brewhouse", plc, tags_json)
         self.epoch: float = epoch
         self.engine_every_s: int = engine_every_s
@@ -91,7 +91,7 @@ class ControlPath:
         self.max_ibu: float = 0.0
         self.entry: dict[str, bool] = {}   # plc-cellar's entry bits, by tag name (default: clear)
         fuxa: dict[str, Any] = json.loads(
-            (ROOT / "plant" / "generated" / cfg.variant / "fuxa" / "scada-fuxa-tags.json").read_text(encoding="utf-8")
+            (ROOT / "topology" / "plant" / "generated" / cfg.variant / "fuxa" / "scada-fuxa-tags.json").read_text(encoding="utf-8")
         )
         plc_dev: dict[str, Any] = next(d for d in fuxa["devices"] if d["name"] == "plc-brewhouse")
         self.opcua: dict[str, dict[str, Any]] = {t["name"]: t for t in plc_dev["tags"]}

@@ -10,20 +10,24 @@ from typing import Any
 import pytest
 import sync
 import yaml
-from conftest import ROOT
+from conftest import TOPOLOGY
 
 CODES: list[str] = ["fr", "ep", "cs", "fc"]
 
 
 @pytest.fixture
 def fleet(tree: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The copy of the configs and injects, with what a site is made from."""
+    """The copy of the configs and injects as the topology directory of a
+    repository, with what a site is made from."""
+    top: Path = tree.parent / "repo" / "topology"
+    top.parent.mkdir()
+    tree.rename(top)
     for rel in ("plant/plant.yaml", "plant/sites.yaml", "wan/wan.yaml"):
-        (tree / rel).parent.mkdir(exist_ok=True)
-        shutil.copy(ROOT / rel, tree / rel)
-    shutil.copytree(ROOT / "plant" / "generated" / "fleet", tree / "plant" / "generated" / "fleet")
-    monkeypatch.setattr(sync, "ROOT", tree)
-    return tree
+        (top / rel).parent.mkdir(exist_ok=True)
+        shutil.copy(TOPOLOGY / rel, top / rel)
+    shutil.copytree(TOPOLOGY / "plant" / "generated" / "fleet", top / "plant" / "generated" / "fleet")
+    monkeypatch.setattr(sync, "ROOT", top.parent)
+    return top
 
 
 def problems(site: sync.Site, check: bool = True) -> list[str]:
@@ -73,7 +77,7 @@ def test_an_edited_scenario_is_stale_and_sync_writes_it_again(fleet: Path) -> No
     text: str = site.scenario.read_text(encoding="utf-8")
     site.scenario.write_text(text.replace("default: drop", "default: accept", 1))
     assert problems(site) == [
-        "phenix-configs/scenario-site-fc.yml is not what sync.py writes for the site; run sync.py"
+        "topology/phenix-configs/scenario-site-fc.yml is not what sync.py writes for the site; run sync.py"
     ]
     assert problems(site, check=False) == []
     assert site.scenario.read_text(encoding="utf-8") == text
@@ -117,8 +121,8 @@ def test_a_changed_copy_is_stale_and_sync_copies_it_again(fleet: Path) -> None:
     assert copy.stat().st_mode & 0o111 and source.stat().st_mode & 0o111
     copy.write_text(copy.read_text().replace("OT_SVC=10.22.30.13", "OT_SVC=10.20.30.13"))
     stale: str = (
-        "phenix-injects/fleet/ep/vrouter/cm-vyos-config.sh differs from "
-        "plant/generated/fleet/ep/injects/vrouter/cm-vyos-config.sh"
+        "topology/phenix-injects/fleet/ep/vrouter/cm-vyos-config.sh differs from "
+        "topology/plant/generated/fleet/ep/injects/vrouter/cm-vyos-config.sh"
     )
     assert problems(site) == [stale]
     assert problems(site, check=False) == []
@@ -149,7 +153,7 @@ def test_what_is_left_of_a_site_that_sites_yaml_lost(fleet: Path) -> None:
     shutil.copy(found["fc"].scenario, scenario)
     shutil.copytree(found["fc"].injects, fleet / "phenix-injects" / "fleet" / "xx")
     left: list[str] = sync.sync_site_leftovers(found, check=True)
-    assert len(left) == 2 and all("plant/sites.yaml has no such site" in line for line in left)
+    assert len(left) == 2 and all("topology/plant/sites.yaml has no such site" in line for line in left)
     assert sync.sync_site_leftovers(found, check=False) == []
     assert not scenario.exists() and not (fleet / "phenix-injects" / "fleet" / "xx").exists()
 
@@ -170,10 +174,10 @@ def test_a_variant_run_does_not_read_sites_yaml_and_a_bad_file_is_one_line(
     found, chosen, problems = sync.select_sites(everything=True, codes=[])
     assert (found, chosen) == ({}, {})
     assert len(problems) == 1 and "\n" not in problems[0]
-    assert problems[0].startswith("plant/sites.yaml: ")
+    assert problems[0].startswith("topology/plant/sites.yaml: ")
 
 
 def test_a_site_that_sites_yaml_does_not_have_is_named(fleet: Path) -> None:
     _, chosen, problems = sync.select_sites(everything=False, codes=["fc", "zz"])
     assert list(chosen) == ["fc"]
-    assert problems == ["plant/sites.yaml has no site ['zz']; it has ['fr', 'ep', 'cs', 'fc']"]
+    assert problems == ["topology/plant/sites.yaml has no site ['zz']; it has ['fr', 'ep', 'cs', 'fc']"]

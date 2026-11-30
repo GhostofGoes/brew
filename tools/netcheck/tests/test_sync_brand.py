@@ -21,8 +21,8 @@ def brand_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root: Path = tmp_path / "repo"
     shutil.copytree(REAL_ROOT / "brand", root / "brand")
     shutil.copytree(
-        REAL_ROOT / "phenix-injects" / "guacamole" / "branding",
-        root / "phenix-injects" / "guacamole" / "branding",
+        REAL_ROOT / "topology" / "phenix-injects" / "guacamole" / "branding",
+        root / "topology" / "phenix-injects" / "guacamole" / "branding",
     )
     monkeypatch.setattr(sync, "ROOT", root)
     return root
@@ -39,7 +39,7 @@ def test_the_brand_is_copied_and_then_in_sync(brand_root: Path) -> None:
     assert sync.sync_brand(check=True) != []  # nothing copied yet
     assert sync.sync_brand(check=False) == []
     assert sync.sync_brand(check=True) == []
-    injects: Path = brand_root / "phenix-injects" / "brand"
+    injects: Path = brand_root / "topology" / "phenix-injects" / "brand"
     for name in (
         "icon.svg",
         "icon-small.svg",
@@ -74,16 +74,16 @@ def test_a_changed_color_reaches_tokens_css_and_the_extension(brand_root: Path) 
     edit_tokens(brand_root, lambda t: t["colors"].update(ember="#D04A20"))
     assert sync.sync_brand(check=True) != []
     sync.sync_brand(check=False)
-    css: str = (brand_root / "phenix-injects" / "brand" / "tokens.css").read_text()
+    css: str = (brand_root / "topology" / "phenix-injects" / "brand" / "tokens.css").read_text()
     assert "--cm-ember: #D04A20;" in css and "#E2552B" not in css
-    jar: Path = brand_root / "phenix-injects" / "guacamole" / "cherrymountain-brand.jar"
+    jar: Path = brand_root / "topology" / "phenix-injects" / "guacamole" / "cherrymountain-brand.jar"
     with zipfile.ZipFile(jar) as zf:
         assert "--cm-ember: #D04A20;" in zf.read("tokens.css").decode()
 
 
 def test_the_login_background_is_the_dark_page_color(brand_root: Path) -> None:
     sync.sync_brand(check=False)
-    svg: str = (brand_root / "phenix-injects" / "brand" / "login-background.svg").read_text()
+    svg: str = (brand_root / "topology" / "phenix-injects" / "brand" / "login-background.svg").read_text()
     assert 'fill="#1B1B1F"' in svg and 'width="2261" height="1272"' in svg
     edit_tokens(brand_root, lambda t: t["colors"].update(ink="#101012"))
     assert 'fill="#101012"' in sync.login_background_svg()
@@ -91,7 +91,7 @@ def test_the_login_background_is_the_dark_page_color(brand_root: Path) -> None:
 
 def test_the_xrdp_settings_take_the_brands_colors(brand_root: Path) -> None:
     sync.sync_brand(check=False)
-    conf: str = (brand_root / "phenix-injects" / "brand" / "xrdp.conf").read_text()
+    conf: str = (brand_root / "topology" / "phenix-injects" / "brand" / "xrdp.conf").read_text()
     settings: dict[str, str] = dict(
         line.split("=", 1) for line in conf.splitlines() if line and not line.startswith("#")
     )
@@ -148,7 +148,7 @@ def test_the_extension_is_the_same_bytes_every_time(brand_root: Path) -> None:
 
 
 def test_the_extension_must_hold_every_file_its_manifest_names(brand_root: Path) -> None:
-    manifest: Path = brand_root / "phenix-injects" / "guacamole" / "branding" / sync.GUAC_MANIFEST
+    manifest: Path = brand_root / "topology" / "phenix-injects" / "guacamole" / "branding" / sync.GUAC_MANIFEST
     doc: dict = json.loads(manifest.read_text())
     doc["css"].append("missing.css")
     manifest.write_text(json.dumps(doc))
@@ -157,7 +157,7 @@ def test_the_extension_must_hold_every_file_its_manifest_names(brand_root: Path)
 
 
 def test_a_source_file_may_not_hide_a_brand_file_of_the_extension(brand_root: Path) -> None:
-    (brand_root / "phenix-injects" / "guacamole" / "branding" / "icon.svg").write_text("<svg/>")
+    (brand_root / "topology" / "phenix-injects" / "guacamole" / "branding" / "icon.svg").write_text("<svg/>")
     with pytest.raises(ValueError, match="would be overwritten"):
         sync.guacamole_jar()
 

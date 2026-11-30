@@ -234,3 +234,77 @@ def test_a_tunnels_packets_have_a_backstop_table_with_only_a_blackhole(kind: str
     assert not [line for line in vyos.commands(model.BY_NAME["fr-fw-edge"], kind=kind) if " table 15" in line]
     spike = vyos.commands(model.BY_NAME["fc-fw-edge"], kind=kind, spike_only=True)
     assert not [line for line in spike if " 151 " in line]
+
+
+@pytest.mark.parametrize("name", ["fr-fw-edge", "fc-fw-edge", "ep-fw-edge", "cs-fw-edge"])
+def test_a_given_source_replaces_only_the_address_of_the_stand_in_lan(name: str) -> None:
+    edge = model.BY_NAME[name]
+    lan = next(lan for lan in model.LANS if lan.router == name)
+    plain = vyos.commands(edge)
+    given = vyos.commands(edge, source="10.99.0.1")
+    line = f"set policy route-map SET-SOURCE rule 15 set src {lan.gateway()}"
+    assert plain.count(line) == 1
+    assert given == [
+        "set policy route-map SET-SOURCE rule 15 set src 10.99.0.1" if entry == line else entry for entry in plain
+    ]
+
+
+@pytest.mark.parametrize("kind", [model.VTI, model.WIREGUARD])
+@pytest.mark.parametrize(
+    ("name", "tunnels"),
+    [
+        ("fr-fw-edge", ["fc-a", "fc-b", "ep-a", "ep-b", "cs-a"]),
+        ("ep-fw-edge", ["ep-a", "ep-b"]),
+        ("cs-fw-edge", ["cs-a"]),
+    ],
+)
+def test_every_tunnel_of_an_edge_hands_its_packets_to_the_named_ruleset(
+    kind: str, name: str, tunnels: list[str]
+) -> None:
+    edge = model.BY_NAME[name]
+    plain = vyos.commands(edge, kind=kind)
+    ruled = vyos.commands(edge, kind=kind, tunnel_ruleset_name="FROM-VPN")
+    # The rules come after everything else, and nothing else changes.
+    assert ruled[: len(plain)] == plain
+    added = ruled[len(plain) :]
+    interfaces = [vyos.tunnel_if(kind, tunnel) for tunnel in model.TUNNELS if tunnel.name in tunnels]
+    assert len(interfaces) == len(tunnels)
+    want: list[str] = []
+    for rule, interface in enumerate(interfaces, start=vyos.TUNNEL_RULESET_RULE):
+        base = f"set firewall ipv4 forward filter rule {rule}"
+        want += [f"{base} action jump", f"{base} inbound-interface name {interface}", f"{base} jump-target FROM-VPN"]
+    assert added == want
+    # Every interface that the list makes for a tunnel has its rule.
+    made = {line.split()[3] for line in plain if line.startswith(("set interfaces vti ", "set interfaces wireguard "))}
+    assert made == set(interfaces)
+
+
+def test_the_source_filter_comes_before_the_ruleset_and_phenix_rules_after() -> None:
+    hub = model.BY_NAME[model.HUB]
+    lines = vyos.commands(hub, tunnel_ruleset_name="FROM-VPN")
+    numbers: dict[str, list[int]] = {"drop": [], "jump": []}
+    for line in lines:
+        words = line.split()
+        if words[:6] == ["set", "firewall", "ipv4", "forward", "filter", "rule"] and words[7] == "action":
+            numbers[words[8]].append(int(words[6]))
+    assert numbers["drop"] and numbers["jump"]
+    # phenix numbers the rule of interface N as 1000 + N, and 2000 + N for the other direction.
+    assert max(numbers["drop"]) < min(numbers["jump"]) and max(numbers["jump"]) < 1000
+
+
+def test_the_ruleset_rules_are_lines_of_config_and_not_of_the_bgp_block() -> None:
+    edge = model.BY_NAME["fc-fw-edge"]
+    plain = vyos.metadata(edge)
+    ruled = vyos.metadata(edge, source="10.21.10.1", tunnel_ruleset_name="FROM-VPN")
+    assert len(ruled["config"]) == len(plain["config"]) + 3 * 2
+    assert [line for line in ruled["config"] if line not in plain["config"]] == vyos.tunnel_ruleset(
+        edge, model.KIND, "FROM-VPN"
+    )
+
+
+def test_an_isp_router_takes_no_source_and_no_tunnel_ruleset() -> None:
+    isp = model.BY_NAME["shadecast"]
+    with pytest.raises(ValueError, match="no site edge"):
+        vyos.commands(isp, tunnel_ruleset_name="FROM-VPN")
+    with pytest.raises(ValueError, match="no site edge"):
+        vyos.commands(isp, source="10.0.0.1")

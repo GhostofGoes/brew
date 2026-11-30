@@ -5,7 +5,7 @@
 #   one ST file --strucpp (pinned)--> generated.cpp / .hpp / generated_debug.cpp
 #   + defines.h (PROGRAM_MD5) + strucpp runtime headers + conf/*.json  --> ZIP
 #
-# Output: phenix-injects/openplc/plc-cellar.zip (a Git LFS file). The runtime
+# Output: topology/phenix-injects/openplc/plc-cellar.zip (a Git LFS file). The runtime
 # (v4.3.x is strucpp based) compiles the C++ on the PLC at upload time, so the
 # ZIP holds sources, not binaries. The build is reproducible: the same inputs
 # give the same bytes (pack_zip.py fixes timestamps and entry order).
@@ -20,7 +20,7 @@
 #                node >= 22, and npm)
 #   OUT          output ZIP path (default: the committed path above)
 # Run plantgen (python -m plantgen) and sync.py first: conf/ is read from
-# plant/generated/ci/openplc/plc-cellar/ and the program from located_vars.st.
+# topology/plant/generated/ci/openplc/plc-cellar/ and the program from located_vars.st.
 set -euo pipefail
 
 # strucpp commit used for every ZIP (package 0.7.0). The compiler and its
@@ -31,8 +31,8 @@ STRUCPP_URL=https://github.com/Autonomy-Logic/strucpp.git
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${here}/../.." && pwd)
 variant=ci
-conf_dir="${root}/plant/generated/${variant}/openplc/plc-cellar"
-out=$(realpath -m "${OUT:-${root}/phenix-injects/openplc/plc-cellar.zip}")
+conf_dir="${root}/topology/plant/generated/${variant}/openplc/plc-cellar"
+out=$(realpath -m "${OUT:-${root}/topology/phenix-injects/openplc/plc-cellar.zip}")
 check=0
 case "${1:-}" in
   "") ;;

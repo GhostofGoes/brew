@@ -12,13 +12,18 @@ describes the range and lists what each directory holds.
 [USER_GUIDE.md](USER_GUIDE.md) is the procedure to run it, and
 [docs/DESIGN.md](docs/DESIGN.md) is the design.
 
-- The repository root is the topology directory. On a phenix host it is cloned
-  to `/phenix/topologies/cherrymountain-brewery`, and the configs name that
-  path. Do not rename the top-level directories that the configs name
-  (`phenix-configs/`, `phenix-images/`, `phenix-injects/`).
-- `plant/plant.yaml` is the source of the plant model. Do not edit a generated
-  file (`plant/generated/`, the app blocks in the scenarios, the FUXA projects,
-  the copies under `phenix-injects/`, the PLC program ZIPs). Change the source
+- `topology/` is the topology directory. On a phenix host it is
+  `/phenix/topologies/cherrymountain-brewery` (a link to `topology/` of a clone
+  under `/phenix`), and `phenix workflow apply cherrymountain-brewery` deploys
+  it. Everything that a running range reads must be in `topology/`: the
+  workflows, `phenix-configs/`, `phenix-injects/`, and what the `cherrymountain`
+  app reads from its `sourceDir` (`plant/`, `tools/plantgen/`, `fuxa/`,
+  `recipes/`, `wan/`). Do not rename those directories, and do not make a file in
+  `topology/` read a file outside it when the range runs. The tests in
+  `topology/` can read the rest of the repository.
+- `topology/plant/plant.yaml` is the source of the plant model. Do not edit a generated
+  file (`topology/plant/generated/`, the app blocks in the scenarios, the FUXA projects,
+  the copies under `topology/phenix-injects/`, the PLC program ZIPs). Change the source
   and run the tools again, in the order that "Regenerate and test" in the
   README gives.
 - Commit the change, the generated files (`chore: regenerate ...`), and the
@@ -37,7 +42,7 @@ describes the range and lists what each directory holds.
   when a run is not wanted.
 - The Images workflow (`.github/workflows/images.yml`) builds the VM images and
   publishes them to GHCR (`ghcr.io/ghostofgoes/brew/<name>.qc2`). A push to
-  `main` that changes `phenix-images/cm-*.yml` builds and publishes those
+  `main` that changes `topology/phenix-images/cm-*.yml` builds and publishes those
   images, and a change to the workflow itself builds all of them (about 20
   minutes for each image). A pull request builds the changed configs and
   publishes nothing. When you add an image config, add it to the lists of

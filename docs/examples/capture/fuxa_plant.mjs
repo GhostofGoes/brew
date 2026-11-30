@@ -12,7 +12,7 @@
 //
 // With --live-batch the brewhouse's batch handshake (phase, command, state,
 // step, request counter) is the tests' port of plc-brewhouse's program
-// (fuxa/tests/brewhouse_sim.mjs), with 4 s phases, and the fermenter status on
+// (topology/fuxa/tests/brewhouse_sim.mjs), with 4 s phases, and the fermenter status on
 // plc-cellar comes from the tests' cellar model; that is what the real batch
 // engine in the project talks to.
 //
@@ -62,7 +62,7 @@ const boolType = (tag) => tag.type === 'Bool' || tag.type === 'Boolean';
 let plc = null; let cellar = null; let requests = 0; let knockoutFv = 0;
 const liveTags = {};
 if (live) {
-  const { BrewhousePlc, Cellar } = await import(root + '/fuxa/tests/brewhouse_sim.mjs');
+  const { BrewhousePlc, Cellar } = await import(root + '/topology/fuxa/tests/brewhouse_sim.mjs');
   const quick = {}; for (let n = 1; n <= 10; n += 1) { quick[n] = () => (n === 10 ? 0 : 4); }
   plc = new BrewhousePlc(quick);
   cellar = new Cellar();
