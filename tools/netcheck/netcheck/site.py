@@ -49,8 +49,9 @@ def _plantgen() -> None:
 
 def _wangen() -> None:
     """Put wangen on the import path: it holds the model of wan.yaml and writes
-    an edge's configuration. It is code, as plantgen is."""
-    path: str = str(ROOT / "tools" / "wangen")
+    an edge's configuration. It is code, as plantgen is. It is a tool of the
+    repository, next to this one, and not a part of the topology directory."""
+    path: str = str(ROOT.parent / "tools" / "wangen")
     if path not in sys.path:
         sys.path.insert(0, path)
 

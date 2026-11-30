@@ -63,7 +63,7 @@ sys.dont_write_bytecode = True
 HERE: Final[Path] = Path(__file__).resolve().parent
 RANGE: Final[Path] = HERE.parent.parent
 SIM_DIR: Final[Path] = RANGE / "sim"
-GENERATED: Final[Path] = RANGE / "plant" / "generated"
+GENERATED: Final[Path] = RANGE / "topology" / "plant" / "generated"
 sys.path.insert(0, str(HERE.parent / "ci"))
 sys.path.insert(0, str(SIM_DIR))
 

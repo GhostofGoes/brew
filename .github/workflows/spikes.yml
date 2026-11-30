@@ -388,7 +388,7 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # tools/plantgen/plantgen has wgkeys.py, which derives the tunnels' keys.
+          # topology/tools/plantgen/plantgen has wgkeys.py, which derives the tunnels' keys.
           sparse-checkout: |
             .github/actions
             cherrymountain-brewery/spikes

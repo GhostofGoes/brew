@@ -42,7 +42,8 @@ import yaml
 from pydantic import BaseModel, Field
 
 HERE: Path = Path(__file__).resolve().parent
-RANGE: Path = HERE.parents[1]
+#: The topology directory of the repository.
+RANGE: Path = HERE.parents[1] / "topology"
 PLANT: Path = RANGE / "plant" / "plant.yaml"
 CONFIGS: Path = RANGE / "phenix-configs"
 PLANTGEN: Path = RANGE / "tools" / "plantgen"

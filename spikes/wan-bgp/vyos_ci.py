@@ -70,7 +70,7 @@ import vyos_sketch  # noqa: E402
 EXP: str = "spike-wan-bgp"
 BOOT_DIR: Path = Path("/phenix/experiments") / EXP / "vrouter"
 WORK: Path = Path("/tmp/cm-wan-bgp-vyos")
-WGKEYS: Path = HERE.parents[1] / "tools" / "plantgen" / "plantgen" / "wgkeys.py"
+WGKEYS: Path = HERE.parents[1] / "topology" / "tools" / "plantgen" / "plantgen" / "wgkeys.py"
 # Anyone can derive these keys from this seed: they protect nothing but this run.
 KEY_SEED: str = "cherrymountain-wan-bgp-spike-only"
 VBASH: str = "source /opt/vyatta/etc/functions/script-template"

@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 import yaml
-from conftest import ROOT, edit_yaml, node_of, vrouter_host
+from conftest import TOPOLOGY, edit_yaml, node_of, vrouter_host
 
 from netcheck import checks, site, sitegen
 from netcheck import model as m
@@ -42,13 +42,13 @@ def derived() -> dict[str, site.Site]:
 def site_tree(tree: Path) -> Path:
     for rel in ("plant/plant.yaml", "plant/sites.yaml", "wan/wan.yaml"):
         (tree / rel).parent.mkdir(exist_ok=True)
-        shutil.copy(ROOT / rel, tree / rel)
+        shutil.copy(TOPOLOGY / rel, tree / rel)
     return tree
 
 
 def scenario(name: str) -> dict[str, Any]:
     found: dict[str, Any] = yaml.safe_load(
-        (ROOT / "phenix-configs" / f"scenario-{name}.yml").read_text(encoding="utf-8")
+        (TOPOLOGY / "phenix-configs" / f"scenario-{name}.yml").read_text(encoding="utf-8")
     )
     return found
 

@@ -1,4 +1,4 @@
-"""The WAN model: what wan/wan.yaml holds, and the lookups that the generators use.
+"""The WAN model: what topology/wan/wan.yaml holds, and the lookups that the generators use.
 
 The module keeps one loaded model in module-level names (ROUTERS, LINKS, and the
 others), as the wan-bgp spike does. `load()` fills them. The spike's own model

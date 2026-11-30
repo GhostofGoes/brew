@@ -1,7 +1,7 @@
 """cm-sensor is cm-malcolm with a shorter image list and a smaller disk.
 
 The sensor of a site runs Malcolm in its ``hedgehog`` run profile, with the
-scripts of phenix-injects/sensor and some of those that the topology injects
+scripts of topology/phenix-injects/sensor and some of those that the topology injects
 into ``malcolm``. Those scripts depend on the paths, the packages, and the
 versions of cm-malcolm, so the two recipes must not differ in anything but the
 image list, the disk size, and comments.
@@ -15,7 +15,7 @@ import yaml
 
 from soc_paths import ROOT
 
-IMAGES = ROOT / "phenix-images"
+IMAGES = ROOT / "topology" / "phenix-images"
 
 # The images of the services that have the profile `hedgehog` in the
 # docker-compose.yml of Malcolm v26.10.0 (read on 2026-11-25).
