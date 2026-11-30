@@ -3,7 +3,7 @@
 #
 #   oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest
 #
-# One job per image: every config in topology/phenix-images/ (cm-*.yml), and VyOS, which
+# One job per image: every config in images/ (cm-*.yml), and VyOS, which
 # the images repository's script builds. The cm-svc job also publishes
 # cm-svc-protonuke, its copy with protonuke. The jobs set up the same phenix and
 # the same pinned minimega as the Spikes workflow (.github/actions/cm-lab), so
@@ -30,11 +30,11 @@ on:
   push:
     branches: [main]
     paths:
-      - 'topology/phenix-images/cm-*.yml'
+      - 'images/cm-*.yml'
       - '.github/workflows/images.yml'
   pull_request:
     paths:
-      - 'topology/phenix-images/cm-*.yml'
+      - 'images/cm-*.yml'
       - '.github/workflows/images.yml'
       - 'tools/ci/select_images.py'
   schedule:
@@ -45,7 +45,7 @@ on:
       images:
         description: >-
           Images to build, space-separated (empty builds all): the names of the
-          configs in topology/phenix-images/ (cm-sim, cm-otsim, ...) and vyos
+          configs in images/ (cm-sim, cm-otsim, ...) and vyos
         type: string
         default: ''
       phenix-ref:
@@ -93,7 +93,7 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           sparse-checkout: |
-            topology/phenix-images
+            images
             tools/ci
           persist-credentials: false
 
@@ -159,7 +159,7 @@ jobs:
         with:
           sparse-checkout: |
             .github/actions
-            topology/phenix-images
+            images
             spikes/ci
           persist-credentials: false
 
@@ -169,7 +169,7 @@ jobs:
         with:
           repository: ${{ env.IMAGES_REPOSITORY }}
           ref: ${{ needs.plan.outputs.images-ref }}
-          path: images
+          path: images-repo
           persist-credentials: false
 
       - name: Set up phenix, minimega and the image builder
@@ -186,7 +186,7 @@ jobs:
           sudo modprobe nbd max_part=8 || true
           df -h /
 
-      # The same three commands as the user guide and topology/phenix-images/README.md,
+      # The same three commands as the user guide and images/README.md,
       # with phenix on the runner instead of in its container.
       - name: Build the image
         if: matrix.image != 'vyos'
@@ -196,7 +196,7 @@ jobs:
           sudo mkdir -p /etc/phenix
           mkdir -p out
           out=$PWD/out
-          "${phenix[@]}" config create "topology/phenix-images/$IMAGE.yml"
+          "${phenix[@]}" config create "images/$IMAGE.yml"
           (cd "$out" && "${phenix[@]}" image build -o "$out" -c -x "$IMAGE")
           "${phenix[@]}" image inject-miniexe /usr/local/bin/miniccc "$out/$IMAGE.qc2"
           case "$IMAGE" in
@@ -218,7 +218,7 @@ jobs:
       - name: Build the VyOS image
         if: matrix.image == 'vyos'
         env:
-          IMAGES_DIR: ${{ github.workspace }}/images
+          IMAGES_DIR: ${{ github.workspace }}/images-repo
           OUT_DIR: ${{ github.workspace }}/out
         run: bash spikes/ci/build_image.sh vyos
 
@@ -262,7 +262,7 @@ jobs:
         if: failure()
         run: |
           mkdir -p logs
-          sudo cp out/*.log images/*.log logs/ 2>/dev/null || true
+          sudo cp out/*.log images-repo/*.log logs/ 2>/dev/null || true
           sudo chown -R "$(id -u):$(id -g)" logs
 
       - name: Upload the build logs

@@ -29,7 +29,7 @@ from soc_paths import CONFIGS, INJECTS, ROOT
 
 MALCOLM: Path = INJECTS / "malcolm"
 WAZUH: Path = INJECTS / "wazuh"
-IMAGES: Path = ROOT / "topology" / "phenix-images"
+IMAGES: Path = ROOT / "images"
 AGENT_SCRIPT: Path = ROOT / "apps/cherrymountain_apps/cherrymountain/templates/scripts/80-cm-wazuh-agent.sh"
 
 #: The env file of Malcolm 26.10.0 that defines each variable cm-malcolm-provision

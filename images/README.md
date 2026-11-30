@@ -25,11 +25,11 @@ the release pocket only: debootstrap gets one suite, and no script adds
 `noble-updates` or `noble-security`, so the base packages are those of April 2024
 (for example `openssh-server` 1:9.6p1-3ubuntu13 and kernel 6.8.0-31). Whether to
 build from the update pockets is an open decision
-([FUTURE_WORK.md](../../docs/FUTURE_WORK.md#images-and-builds)).
+([FUTURE_WORK.md](../docs/FUTURE_WORK.md#images-and-builds)).
 
 ## Get an image
 
-**Pull it.** The [Images workflow](../../.github/workflows/images.yml) builds every
+**Pull it.** The [Images workflow](../.github/workflows/images.yml) builds every
 config here and publishes the image to the GitHub Container Registry. It builds
 a config again when a commit on `main` changes it, and it builds every config
 again one time each month (for the parts that a config does not pin). Pull an image with
@@ -59,7 +59,7 @@ vmdb2 and debootstrap; the build itself needs internet access and no
 `<dir>/<name>.qc2`. Replace `<name>` with the image name:
 
 ```shell
-phenix config create topology/phenix-images/<name>.yml
+phenix config create images/<name>.yml
 phenix image build -o <dir> -c -x <name>
 phenix image inject-miniexe /usr/local/bin/miniccc <dir>/<name>.qc2
 ```
@@ -97,7 +97,7 @@ has one (`/run/snapd.socket`), and skips it when it has none.
 
 ## The brand
 
-No image carries the mark, the wallpaper, or a color of the brand ([brand/](../../brand/README.md)):
+No image carries the mark, the wallpaper, or a color of the brand ([brand/](../brand/README.md)):
 the images are built without this repository, so the brand reaches the VMs as injections at
 boot, from the copies `sync.py` keeps in `topology/phenix-injects/brand/`. The image configs only
 provide what those injections need, and the verbatim `POSTBUILD_*` defaults are untouched.
@@ -195,7 +195,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
     bas-* devices. The module itself is not in the image: the `cherrymountain`
     app injects `topology/phenix-injects/otsim/cm_otsim_bacnet.py` to
     `/usr/local/lib/cm-otsim/` and adds it to the device's `config.xml`
-    ([topology/phenix-injects/otsim/README.md](../phenix-injects/otsim/README.md)), so
+    ([topology/phenix-injects/otsim/README.md](../topology/phenix-injects/otsim/README.md)), so
     a change to the module needs no image rebuild.
 - **Build:** the commands above, with `<name>` set to `cm-otsim`. The build
   needs network access: it clones ot-sim, downloads the opendnp3 archives, and
@@ -493,7 +493,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     library only (it does not depend on the pydantic 2.11.7 that the image
     installs with pip for the range's other scripts). The script starts
     Chromium with `--remote-debugging-pipe` (no port) and signs in to FUXA as
-    `operator` for it ([HMI kiosk](../../apps/cherrymountain_apps/cherrymountain/README.md#hmi-kiosk)).
+    `operator` for it ([HMI kiosk](../apps/cherrymountain_apps/cherrymountain/README.md#hmi-kiosk)).
     Checked with the packaged `/usr/bin/chromium`: its `exec` keeps the pipe's
     descriptors 3 and 4, `/etc/chromium.d/cm-range` adds `--no-sandbox` as the
     root session needs, and an extension's content script does not run under
@@ -609,7 +609,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 
 ## Apps
 
-The `cherrymountain` phenix app is in [`apps/`](../../apps/README.md), with its
+The `cherrymountain` phenix app is in [`apps/`](../apps/README.md), with its
 own README for its metadata, stages, and tests. It injects what differs between
 hosts of one image (PLC programs, FUXA projects, kiosk scripts, passwords), so
 the images stay the same for every variant.

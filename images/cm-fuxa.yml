@@ -1,18 +1,18 @@
-# cm-historian: InfluxDB 2, Telegraf, Grafana, and Mosquitto (historian)
+# cm-fuxa: FUXA (scada-fuxa, bas-fuxa)
 # Built from a noble minbase image with phenix image build. This is the stored
-# form of an image config (what `phenix config get image/cm-historian` prints),
-# so the POSTBUILD_* scripts below are verbatim copies of the defaults that
+# form of an image config (what `phenix config get image/cm-fuxa` prints), so
+# the POSTBUILD_* scripts below are verbatim copies of the defaults that
 # `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL
 # script is specific to this image.
-#   phenix config create phenix-images/cm-historian.yml
-#   phenix image build -o <dir> -c -x cm-historian
-#   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-historian.qc2
+#   phenix config create images/cm-fuxa.yml
+#   phenix image build -o <dir> -c -x cm-fuxa
+#   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-fuxa.qc2
 # inject-miniexe adds miniccc, which SoH, cc, and SCORCH need (DESIGN.md 15.7).
 
 apiVersion: phenix.sandia.gov/v1
 kind: Image
 metadata:
-  name: cm-historian
+  name: cm-fuxa
 spec:
   compress: true
   components:
@@ -34,19 +34,15 @@ spec:
   - iproute2
   - iputils-ping
   - isc-dhcp-client
-  - jq
   - less
   - linux-headers-generic
   - linux-image-generic
-  - mosquitto
-  - mosquitto-clients
   - ncat
   - net-tools
   - netbase
   - nftables
   - openssh-server
   - procps
-  - python3
   - rsync
   - rsyslog
   - ssh
@@ -59,89 +55,90 @@ spec:
   - POSTBUILD_NO_ROOT_PASSWD
   - POSTBUILD_PHENIX_HOSTNAME
   - POSTBUILD_PHENIX_BASE
-  - INSTALL_HISTORIAN
+  - INSTALL_FUXA
   - POSTBUILD_APT_CLEANUP
   scripts:
-    INSTALL_HISTORIAN: |
-      # ------------------------------------------------------ Historian ------------------------------------------------------
-      # historian (DESIGN.md 12.4): InfluxDB 2 OSS, Telegraf, Grafana, and Mosquitto.
-      # The cherrymountain app renders their settings at boot (credentials, the
-      # Telegraf and Mosquitto configs, the Grafana data sources and dashboard, and the
-      # InfluxDB provisioning script); the image only installs and enables them.
+    INSTALL_FUXA: |
+      # ------------------------------------------------------ FUXA ----------------------------------------------------
+      # Node 22 and one pinned FUXA commit with the driver plugins baked in, so the
+      # range runs offline (DESIGN.md 12.2). The commit is the one the project JSON
+      # and spikes/fuxa scripts were checked against (server 1.3.6).
       export DEBIAN_FRONTEND=noninteractive
-      INFLUX_KEY_FINGERPRINT=24C975CBA61A024EE1B631787C3D57159FC2F927
-      GRAFANA_KEY_FINGERPRINT=B53AE77BADB630A683046005963FA27710458545
-      INFLUXDB_VERSION=2.9.1-1
-      TELEGRAF_VERSION=1.40.3-1
-      # The version cm-grafana-brand was checked against (it replaces image files by
-      # name). Grafana's repository keeps its older versions.
-      GRAFANA_VERSION=12.4.14
+      NODE_VERSION=22.14.0
+      # From https://nodejs.org/dist/v22.14.0/SHASUMS256.txt (node-v22.14.0-linux-x64.tar.xz).
+      NODE_SHA256=69b09dba5c8dcb05c4e4273a4340db1005abeafe3927efda2bc5b249e80437ec
+      FUXA_REF=b2972583b3d59525131c44e8b3214f55b74750fe
       apt-get update
-      apt-get install -y --no-install-recommends gnupg jq mosquitto mosquitto-clients python3 rsyslog
+      apt-get install -y --no-install-recommends git xz-utils python3 build-essential libsqlite3-dev
 
-      install -d -m 0755 /etc/apt/keyrings
-      curl -fsSL -o /etc/apt/keyrings/influxdata.asc https://repos.influxdata.com/influxdata-archive.key
-      test "$(gpg --show-keys --fingerprint /etc/apt/keyrings/influxdata.asc | awk 'NR == 2 { gsub(/ /, ""); print }')" = "$INFLUX_KEY_FINGERPRINT"
-      curl -fsSL -o /etc/apt/keyrings/grafana.asc https://apt.grafana.com/gpg.key
-      test "$(gpg --show-keys --fingerprint /etc/apt/keyrings/grafana.asc | awk 'NR == 2 { gsub(/ /, ""); print }')" = "$GRAFANA_KEY_FINGERPRINT"
-      cat > /etc/apt/sources.list.d/influxdata.sources <<'EOF'
-      Types: deb
-      URIs: https://repos.influxdata.com/debian
-      Suites: stable
-      Components: main
-      Architectures: amd64
-      Signed-By: /etc/apt/keyrings/influxdata.asc
-      EOF
-      cat > /etc/apt/sources.list.d/grafana.sources <<'EOF'
-      Types: deb
-      URIs: https://apt.grafana.com
-      Suites: stable
-      Components: main
-      Architectures: amd64
-      Signed-By: /etc/apt/keyrings/grafana.asc
-      EOF
-      # One file per pin: phenix drops blank lines from build scripts, which would
-      # merge two stanzas of one file into a single record.
-      cat > /etc/apt/preferences.d/grafana <<EOF
-      Package: grafana
-      Pin: version $GRAFANA_VERSION
-      Pin-Priority: 1001
-      EOF
-      apt-get update
-      apt-get install -y --no-install-recommends "influxdb2=$INFLUXDB_VERSION" "influxdb2-cli=$INFLUXDB_VERSION" "telegraf=$TELEGRAF_VERSION" grafana
-      influx version
-      telegraf --version
+      curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz"
+      echo "$NODE_SHA256  /tmp/node.tar.xz" | sha256sum -c -
+      tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
+      rm -f /tmp/node.tar.xz
+      node --version
 
-      # Grafana serves the HMI kiosks' read-only view without a login (DESIGN.md 10.3:
-      # HMI -> historian TCP 3000, read-only), with the plant dashboard as the home
-      # page. The admin password comes from /etc/default/cm-historian, through the
-      # cherrymountain app's drop-in. The VMs have no internet: no plugin downloads,
-      # update checks, or news feed.
-      install -d -m 0755 /etc/systemd/system/grafana-server.service.d
-      cat > /etc/systemd/system/grafana-server.service.d/10-cm-anonymous.conf <<'EOF'
+      mkdir -p /opt/fuxa
+      cd /opt/fuxa || exit 1
+      git init -q
+      git remote add origin https://github.com/frangoteam/FUXA.git
+      git fetch -q --depth 1 origin "$FUXA_REF"
+      git checkout -q FETCH_HEAD
+
+      cd /opt/fuxa/server || exit 1
+      npm install --no-audit --no-fund
+      npm run build
+      # Driver plugins (optional npm packages since FUXA 1.3.2) at the versions the
+      # plugin manager lists as supported.
+      npm install --no-audit --no-fund modbus-serial@8.0.19 node-opcua@2.149.0 node-snap7@1.0.9 node-bacnet@0.2.4
+      npm prune --omit=dev
+      rm -rf /opt/fuxa/.git /opt/fuxa/server/test /root/.npm
+
+      cat > /etc/systemd/system/fuxa.service <<EOF
+      [Unit]
+      Description=FUXA SCADA server
+      After=network.target
       [Service]
-      Environment=GF_AUTH_ANONYMOUS_ENABLED=true
-      Environment=GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
-      Environment=GF_AUTH_DISABLE_LOGIN_FORM=false
-      Environment=GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/cherrymountain/cm-plant.json
-      Environment=GF_PLUGINS_PREINSTALL_DISABLED=true
-      Environment=GF_ANALYTICS_REPORTING_ENABLED=false
-      Environment=GF_ANALYTICS_CHECK_FOR_UPDATES=false
-      Environment=GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
-      Environment=GF_NEWS_NEWS_FEED_ENABLED=false
+      Type=exec
+      WorkingDirectory=/opt/fuxa/server
+      ExecStart=/usr/local/bin/node /opt/fuxa/server/main.js
+      # node-opcua keeps its client certificates under the user's configuration
+      # directory and creates it when FUXA makes an OPC UA device (plc-brewhouse on
+      # scada-fuxa). systemd sets no HOME for a root service and /root is hidden
+      # below, so without this the runtime dies on the project import and FUXA does
+      # not serve HTTP after its next restart.
+      Environment=XDG_CONFIG_HOME=/opt/fuxa/server/_appdata
+      Restart=always
+      RestartSec=5
+      # Hardening. FUXA writes only under /opt/fuxa (_appdata, _logs, _images).
+      # MemoryDenyWriteExecute stays off because V8 needs executable memory.
+      # AF_NETLINK is for os.networkInterfaces().
+      NoNewPrivileges=yes
+      PrivateTmp=yes
+      PrivateDevices=yes
+      ProtectSystem=strict
+      ReadWritePaths=/opt/fuxa
+      ProtectHome=yes
+      ProtectProc=invisible
+      ProcSubset=pid
+      ProtectKernelTunables=yes
+      ProtectKernelModules=yes
+      ProtectKernelLogs=yes
+      ProtectControlGroups=yes
+      ProtectClock=yes
+      ProtectHostname=yes
+      RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+      RestrictNamespaces=yes
+      RestrictRealtime=yes
+      RestrictSUIDSGID=yes
+      LockPersonality=yes
+      SystemCallArchitectures=native
+      CapabilityBoundingSet=
+      UMask=0077
+      [Install]
+      WantedBy=multi-user.target
       EOF
-      install -d -o grafana -g grafana -m 0755 /var/lib/grafana/dashboards/cherrymountain
-      # Mosquitto's packaged mosquitto.conf sets the persistence file and directory, and the
-      # cherrymountain app's /etc/mosquitto/conf.d/cherrymountain.conf sets them again; Mosquitto
-      # stops with "Duplicate persistence_location" on a duplicate. The main file keeps only
-      # what the app does not set.
-      cat > /etc/mosquitto/mosquitto.conf <<'EOF'
-      pid_file /run/mosquitto/mosquitto.pid
-      log_dest file /var/log/mosquitto/mosquitto.log
-      include_dir /etc/mosquitto/conf.d
-      EOF
-      install -d -m 0755 /var/lib/cm-historian /etc/cherrymountain
-      systemctl enable influxdb.service telegraf.service grafana-server.service mosquitto.service
+      mkdir -p /etc/systemd/system/multi-user.target.wants /etc/cherrymountain/fuxa
+      ln -sf /etc/systemd/system/fuxa.service /etc/systemd/system/multi-user.target.wants/fuxa.service
 
       # Wazuh agent (DESIGN.md 14). It is pinned to the version of the cm-wazuh manager,
       # because an agent must not be newer than its manager. The cherrymountain app's

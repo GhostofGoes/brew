@@ -108,7 +108,7 @@ args = [
     "--strict",
     "--config-file=.yamllint-block-style.yml",
 ]
-files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|topology/phenix-images/.+\.ya?ml|topology/plant/generated/[^/]+/phenix/.+\.ya?ml)$'
+files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|images/.+\.ya?ml|topology/plant/generated/[^/]+/phenix/.+\.ya?ml)$'
 priority = "check"
 
 # Enforce conventional commit messages.
@@ -192,7 +192,7 @@ args = [
     "--base-uri",
     "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
 ]
-files = '^topology/phenix-images/[^/]+\.ya?ml$'
+files = '^images/[^/]+\.ya?ml$'
 priority = "check"
 
 [[repos.hooks]]
@@ -252,7 +252,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "shellcheck-py==0.11.0.1",
 ]
-files = '^topology/phenix-images/[^/]+\.ya?ml$'
+files = '^images/[^/]+\.ya?ml$'
 priority = "check"
 
 [[repos.hooks]]
@@ -269,7 +269,7 @@ additional_dependencies = [
     "pydantic==2.14.3",
     "pyyaml==6.0.3",
 ]
-files = '^(.*\.service|topology/phenix-images/[^/]+\.ya?ml)$'
+files = '^(.*\.service|images/[^/]+\.ya?ml)$'
 exclude = '^(spikes|tests)/'
 priority = "check"
 
@@ -318,7 +318,7 @@ entry = "python -m pytest -q -p no:cacheprovider tools/ci"
 additional_dependencies = [
     "pytest==9.2.0",
 ]
-files = '^(tools/ci/|\.github/workflows/images\.yml$|topology/phenix-images/cm-[^/]+\.yml$)'
+files = '^(tools/ci/|\.github/workflows/images\.yml$|images/cm-[^/]+\.yml$)'
 pass_filenames = false
 priority = "check"
 
@@ -372,7 +372,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(brand/|tests/brand/|sync\.py$|topology/phenix-injects/(brand|desktop|grafana|fuxa|guacamole)/|topology/phenix-configs/topology-|topology/phenix-images/cm-(desktop|ews)\.yml|viz/cherrymountain_viz/web/)'
+files = '^(brand/|tests/brand/|sync\.py$|topology/phenix-injects/(brand|desktop|grafana|fuxa|guacamole)/|topology/phenix-configs/topology-|images/cm-(desktop|ews)\.yml|viz/cherrymountain_viz/web/)'
 pass_filenames = false
 priority = "check"
 
@@ -455,7 +455,7 @@ additional_dependencies = [
     "pytest==9.2.0",
     "pytest-mock==3.15.1",
 ]
-files = '^(apps/|topology/plant/|topology/tools/plantgen/|topology/fuxa/|topology/recipes/|plc/|brand/|topology/phenix-images/cm-sim\.yml|topology/phenix-injects/(openplc|otsim|fuxa|brand|grafana)/|topology/phenix-configs/)'
+files = '^(apps/|topology/plant/|topology/tools/plantgen/|topology/fuxa/|topology/recipes/|plc/|brand/|images/cm-sim\.yml|topology/phenix-injects/(openplc|otsim|fuxa|brand|grafana)/|topology/phenix-configs/)'
 pass_filenames = false
 priority = "check"
 
@@ -624,7 +624,7 @@ priority = "check"
 id = "require-pattern"
 name = "phenix configs declare apiVersion"
 args = ['^apiVersion: phenix\.sandia\.gov/v\d+$']
-files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|topology/phenix-images/.+\.ya?ml)$'
+files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|images/.+\.ya?ml)$'
 priority = "check"
 
 [[repos.hooks]]
