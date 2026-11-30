@@ -42,7 +42,7 @@ from typing import Any
 HERE: Path = Path(__file__).resolve().parent
 LUANTI: Path = HERE.parent
 GAME: Path = LUANTI / "game" / "cherrymountain"
-HELICS: Path = LUANTI.parent / "plant" / "generated" / "full" / "helics.json"
+HELICS: Path = LUANTI.parent / "topology" / "plant" / "generated" / "full" / "helics.json"
 CONTAINER: str = "cm-luanti-smoke"
 
 
@@ -152,7 +152,7 @@ def check(run: Run) -> None:
                  "co2-attack reaches tier 1 in the world")
     print(f"       {s['cellar']['avg_ppm']:.0f} ppm, layer {s['cellar']['layer_blocks']} blocks,"
           f" {s['cellar']['gas_cells']} gas cells, frame applied in {s['apply_ms']:.1f} ms")
-    run.wait(lambda s: any(c.get("action") == "fans-on" and c.get("ok") for c in s.get("controls", [])), 120,
+    run.wait(lambda s: any(c.get("action") == "fans-on" and c.get("ok") for c in (s.get("controls") or [])), 120,
              "the console's fans-on reaches the event API (202)")
     run.wait(lambda s: s["cellar"]["fans_running"], 60, "the purge fans run although the attacker writes them off")
     events = run.events_seen()
@@ -160,7 +160,7 @@ def check(run: Run) -> None:
     assert ("purge-fans", "on", "luanti:autopress") in kinds, kinds
     assert all(e["event"] in ("purge-fans", "spunding-fault") for e in events), kinds
     print(f"  ok   the event API saw only console events: {kinds}")
-    run.wait(lambda s: any(c.get("action") == "spunding-fault" and c.get("ok") for c in s.get("controls", [])), 30,
+    run.wait(lambda s: any(c.get("action") == "spunding-fault" and c.get("ok") for c in (s.get("controls") or [])), 30,
              "the spunding-fault button's event passes sim-ctl's validation")
     log = run.server_log()
     assert "CONTROL REFUSED: nope" in log, "the refused action was not logged"
