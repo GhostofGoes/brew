@@ -115,7 +115,7 @@ class EventApi:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--helics", type=Path, required=True, help="plant/generated/<variant>/helics.json")
+    ap.add_argument("--helics", type=Path, required=True, help="topology/plant/generated/<variant>/helics.json")
     ap.add_argument("--scenario", choices=sorted(SCENARIOS), default="none")
     ap.add_argument("--speed", type=float, default=5.0)
     ap.add_argument("--fast-forward", type=float, default=0.0)

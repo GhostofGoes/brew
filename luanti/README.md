@@ -184,7 +184,7 @@ push to `main`, or a manual run, publishes the tested image to GHCR.
 python3 -m venv .venv && .venv/bin/pip install -e sim -e 'viz[local]'
 
 # cm-viz and an event API on 8090 and 8080, with the co2-attack scenario at 5x
-.venv/bin/python luanti/harness.py --helics plant/generated/full/helics.json --scenario co2-attack --speed 5
+.venv/bin/python luanti/harness.py --helics topology/plant/generated/full/helics.json --scenario co2-attack --speed 5
 
 # The server from a local build, reading the harness (no phenix)
 docker build -t cm-luanti:dev luanti
@@ -202,7 +202,7 @@ generated files again:
 
 ```shell
 python3 luanti/tools/make_media.py
-.venv/bin/python luanti/tools/topo_gen.py phenix-configs/topology-{core,soc,remote-access}.yml \
+.venv/bin/python luanti/tools/topo_gen.py topology/phenix-configs/topology-{core,soc,remote-access}.yml \
     --out luanti/game/cherrymountain/mods/cm_world/topology.json
 ```
 

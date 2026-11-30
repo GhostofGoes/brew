@@ -13,14 +13,14 @@ on:
       - 'luanti/**'
       - 'sim/**'
       - 'viz/**'
-      - 'plant/generated/full/helics.json'
+      - 'topology/plant/generated/full/helics.json'
       - '.github/workflows/luanti.yml'
   pull_request:
     paths:
       - 'luanti/**'
       - 'sim/**'
       - 'viz/**'
-      - 'plant/generated/full/helics.json'
+      - 'topology/plant/generated/full/helics.json'
       - '.github/workflows/luanti.yml'
   workflow_dispatch:
 
