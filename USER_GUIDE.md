@@ -1073,13 +1073,13 @@ Before you start, make sure that the phenix host has these items:
 
    ```shell
    T=/phenix/topologies/cherrymountain-brewery
-   docker exec phenix phenix workflow apply -n -b cherrymountain-wan -c topology/phenix-wan.yml $T
+   docker exec phenix phenix workflow apply -n -b cherrymountain-wan -c phenix-wan.yml $T
    ```
 
 2. Start the variant:
 
    ```shell
-   docker exec phenix phenix workflow apply -b cherrymountain-wan -c topology/phenix-wan.yml $T
+   docker exec phenix phenix workflow apply -b cherrymountain-wan -c phenix-wan.yml $T
    ```
 
    The experiment is `cherrymountain-wan`, on the bridge `cherrymtn-wan`.
