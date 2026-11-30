@@ -23,6 +23,17 @@ DEFAULT_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "topology" / "
 PIN_MARK: Final[str] = "mark"
 PIN: str = PIN_MARK
 
+#: A tunnel's port minus this number is its mark: the firewall mark, the number
+#: of its interface, and the routing table of the tunnel at its site.
+PORT_BASE: Final[int] = 51720
+#: The highest mark. VyOS takes the routing tables 1 to 200, and the VyOS
+#: generator gives each tunnel a second table, 50 above the mark.
+MARK_MAX: Final[int] = 150
+#: The host of a LAN has the eleventh host address (`Lan.host_address`).
+LAN_HOST_INDEX: Final[int] = 10
+#: The longest site block. The prefix lists of a block admit its routes up to /24.
+SITE_BLOCK_MAX_PREFIX: Final[int] = 24
+
 WIREGUARD: Final[str] = "wireguard"
 VTI: Final[str] = "vti"
 
@@ -98,7 +109,7 @@ class Lan(_Entry):
         return str(next(ipaddress.ip_network(self.net).hosts()))
 
     def host_address(self) -> str:
-        return str(list(ipaddress.ip_network(self.net).hosts())[10])
+        return str(list(ipaddress.ip_network(self.net).hosts())[LAN_HOST_INDEX])
 
 
 class Tunnel(_Entry):
@@ -121,7 +132,7 @@ class Tunnel(_Entry):
 
     def mark(self) -> int:
         """The firewall mark and routing table of this tunnel at its site."""
-        return self.port - 51720
+        return self.port - PORT_BASE
 
     def hub_address(self) -> str:
         return str(ipaddress.ip_network(self.net)[0])
@@ -246,6 +257,11 @@ def check(wan: Wan) -> None:
         if lan.router not in known:
             raise WanError(f"lan of {lan.host}: {lan.router!r} is not a router")
         _network(lan.net, f"lan of {lan.host}")
+        if ipaddress.ip_network(lan.net).num_addresses - 2 <= LAN_HOST_INDEX:
+            raise WanError(
+                f"lan of {lan.host}: {lan.net} is too small. The host takes host address "
+                f"{LAN_HOST_INDEX + 1}, so the LAN needs a /28 or a shorter prefix"
+            )
         if not lan.vlan or not lan.vlan_id:
             raise WanError(f"lan of {lan.host}: it needs a vlan and a vlan_id")
     if wan.head_office.router not in known:
@@ -273,6 +289,11 @@ def check(wan: Wan) -> None:
             raise WanError(f"{where}: the site has no link to {tunnel.via}")
         if ipaddress.ip_network(tunnel.net).prefixlen != 31:
             raise WanError(f"{where}: {tunnel.net} is not a /31")
+        if not 1 <= tunnel.port - PORT_BASE <= MARK_MAX:
+            raise WanError(
+                f"{where}: port {tunnel.port} is not from {PORT_BASE + 1} to {PORT_BASE + MARK_MAX}. "
+                "The port gives the routing table of the tunnel, and VyOS takes the tables 1 to 200"
+            )
         if tunnel.port in ports:
             raise WanError(f"{where}: port {tunnel.port} is used twice")
         ports.add(tunnel.port)
@@ -281,6 +302,11 @@ def check(wan: Wan) -> None:
             raise WanError(f"site_blocks: {name!r} is not a router")
         for block in blocks:
             _network(block, f"site_blocks of {name}")
+            if ipaddress.ip_network(block).prefixlen > SITE_BLOCK_MAX_PREFIX:
+                raise WanError(
+                    f"site_blocks of {name}: {block} is longer than /{SITE_BLOCK_MAX_PREFIX}. "
+                    f"The prefix lists of a block admit its routes up to /{SITE_BLOCK_MAX_PREFIX}"
+                )
 
 
 def load(path: Path = DEFAULT_PATH) -> Wan:
