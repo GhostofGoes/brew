@@ -147,7 +147,7 @@ network you trust.
 
 ## 5. Get the VM images
 
-Each kind of VM has an image config in `topology/phenix-images/`. The
+Each kind of VM has an image config in `images/`. The
 [Images workflow](.github/workflows/images.yml) builds every config and the
 VyOS router image, and it publishes each image to the GitHub Container
 Registry. Pull the images. Build an image yourself only when you changed its
@@ -177,8 +177,11 @@ pull_images cm-guacamole cm-wireguard cm-wazuh cm-malcolm                  # ful
 
 Things to know about the published images:
 
-- **Tags.** `latest` is the newest build from `main`. Each build also has the
-  first seven characters of its commit as a tag. A build from another branch
+- **Tags.** `latest` is the newest build from `main`. The workflow builds every
+  image again one time each month. A rebuild gets the current `miniccc`, the
+  current VyOS rolling release, and the newest version of each package that a
+  config does not pin. Each build also has the first seven characters of its
+  commit as a tag. A build from another branch
   has the name of the branch as a tag, for example `feat-multisite`. Pull the
   tag of the branch that you cloned in step 3.
 - **miniccc and protonuke are already in the images.** `miniccc` is how phenix
@@ -200,9 +203,9 @@ Things to know about the published images:
   This does not work on `vyos.qc2`: build that image yourself instead.
 - **What is in a published image.** The package page of an image names the
   commit of this repository that it was built from, and
-  [topology/phenix-images/README.md](topology/phenix-images/README.md) says what is in each
+  [images/README.md](images/README.md) says what is in each
   image. `cm-sim` has the simulation of the commit that `CM_REF` names in
-  `topology/phenix-images/cm-sim.yml`.
+  `images/cm-sim.yml`.
 
 ### Build an image yourself
 
@@ -233,7 +236,7 @@ phenix container, needs internet, and does not need KVM:
 
 ```shell
 build_image() {
-  docker exec phenix phenix config create "/phenix/topologies/cherrymountain-brewery/phenix-images/$1.yml"
+  docker exec phenix phenix config create "/phenix/brew/images/$1.yml"
   docker exec phenix phenix image build -o /phenix/images -c -x "$1"
   docker exec phenix phenix image inject-miniexe /phenix/miniccc "/phenix/images/$1.qc2"
 }
@@ -262,7 +265,7 @@ Things to know about image builds:
 - To rebuild an image, run `docker exec phenix phenix image delete <name>`
   first. `phenix config create` fails when the config already exists.
 - `cm-sim` installs the simulation from this repository at the commit named by
-  `CM_REF` in `topology/phenix-images/cm-sim.yml`, so that commit must be on GitHub.
+  `CM_REF` in `images/cm-sim.yml`, so that commit must be on GitHub.
 - A change to a config on `main` starts the Images workflow, which publishes
   the image again. To publish the images of another branch, run the workflow
   on that branch from the Actions page.

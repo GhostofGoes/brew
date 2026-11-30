@@ -179,10 +179,15 @@ The range needs code that lives in other repositories:
 |---|---|
 | [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix) | phenix itself, with the changes that the range needs |
 | [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps) | The phenix apps that the range runs on. `prek.toml` pins a commit of it for the hooks that test the `cherrymountain` app and the `plantevent` SCORCH component |
-| [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes that build the disk images. Its `configs/cherrymountain/` holds copies of `topology/phenix-images/` |
+| [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes of the two images that are not `cm-*` images: VyOS and Kali Purple |
 
-A change here can make a pin or a copy there stale, and the reverse. Say so in
-the pull request, and link the pull request of the other repository.
+A change here can make a pin there stale, and the reverse. Say so in the pull
+request, and link the pull request of the other repository.
+
+The `cm-*` image configs are only in this repository, in
+`images/`, and the Images workflow builds each one. Do not copy
+them to the images repository. A change goes there only when it changes an
+image that the images repository already has (VyOS, Kali Purple).
 
 ## Updating Actions
 

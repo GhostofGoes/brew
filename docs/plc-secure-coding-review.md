@@ -536,7 +536,7 @@ Beyond the 49: the Modbus and S7 servers let a host write every coil and holding
 - **Port-level firewall: Met.** Each PLC is reachable only on its own protocol port from SCADA and the EWS, plus TCP 8443 from the EWS (DESIGN.md:2077-2108, `conduits.py:276-352`).
 - **OPC UA profile: Deliberate.** One profile: policy None, mode None, anonymous, role operator (`render.py:231-243`, DESIGN.md:4422).
 - **Open on every PLC `[C]` `[I]`:**
-  - `sshd` is installed with `PermitRootLogin yes`, `PermitEmptyPasswords yes` and a deleted root password (`topology/phenix-images/cm-openplc.yml:105-112`).
+  - `sshd` is installed with `PermitRootLogin yes`, `PermitEmptyPasswords yes` and a deleted root password (`images/cm-openplc.yml:105-112`).
     - Recorded as an accepted lab-only risk (DESIGN.md:3528-3539).
     - DESIGN says `fw-ot` passes TCP 22 only from dmz-jump to the EWS.
   - Intra-zone CTRL traffic is not filtered (DESIGN.md:2108). I found no host firewall rule for a PLC's CTRL interface. The nftables policy in `render.py:1852-1930` is for the MGMT interface.

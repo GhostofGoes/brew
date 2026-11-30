@@ -21,6 +21,9 @@ describes the range and lists what each directory holds.
   `recipes/`). Do not rename those directories, and do not make a file in
   `topology/` read a file outside it when the range runs. The tests in
   `topology/` can read the rest of the repository.
+- `images/` holds the image configs (`cm-*.yml`), at the repository root. A
+  range does not read them when it runs: the Images workflow builds them, and
+  a host pulls the images.
 - `topology/plant/plant.yaml` is the source of the plant model. Do not edit a generated
   file (`topology/plant/generated/`, the app blocks in the scenarios, the FUXA projects,
   the copies under `topology/phenix-injects/`, the PLC program ZIPs). Change the source
@@ -35,6 +38,9 @@ describes the range and lists what each directory holds.
   repository for the hooks that test the `cherrymountain` app
   ([Companion repositories](.github/CONTRIBUTING.md#companion-repositories)).
   When a change here makes that pin stale, say so. Do not skip the hook.
+- The `cm-*` image configs are only in `images/`. Do not copy
+  them to the images repository: it takes only changes to an image that it
+  already has (VyOS, Kali Purple).
 - The Spikes workflow (`.github/workflows/spikes.yml`) boots real VMs and is
   slow. It runs on a push to `main` that changes `spikes/**`, the WAN generator,
   or the workflow itself, and on request (`workflow_dispatch`, which can select
@@ -42,11 +48,13 @@ describes the range and lists what each directory holds.
   when a run is not wanted.
 - The Images workflow (`.github/workflows/images.yml`) builds the VM images and
   publishes them to GHCR (`ghcr.io/ghostofgoes/brew/<name>.qc2`). A push to
-  `main` that changes `topology/phenix-images/cm-*.yml` builds and publishes those
+  `main` that changes `images/cm-*.yml` builds and publishes those
   images, and a change to the workflow itself builds all of them (about 20
-  minutes for each image). A pull request builds the changed configs and
-  publishes nothing. When you add an image config, add it to the lists of
-  images in `USER_GUIDE.md` (step 5).
+  minutes for each image). A scheduled run builds all of them one time each
+  month. A pull request builds the changed configs and publishes nothing.
+  `tools/ci/select_images.py` holds these rules. When you change them, change
+  the script and its tests (`tools/ci/tests`), not the workflow. When you add
+  an image config, add it to the lists of images in `USER_GUIDE.md` (step 5).
 
 ## Checks
 

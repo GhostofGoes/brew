@@ -109,7 +109,7 @@ caption in the README says which.
   files list them). Put that environment's `bin` first on `PATH`, or set `PYTHON`.
 - Node 22 and the `playwright` package with its Chromium (`NODE_PATH` must find it).
 - A FUXA 1.3.6 checkout with its `node_modules` (the `server/` directory of
-  `frangoteam/FUXA` at the commit `topology/phenix-images/cm-fuxa.yml` pins, after `npm ci`).
+  `frangoteam/FUXA` at the commit `images/cm-fuxa.yml` pins, after `npm ci`).
   Set `FUXA_SERVER` to that `server/` directory.
 - A directory with the two driver packages FUXA loads on demand. Set `FUXA_PKG`:
 

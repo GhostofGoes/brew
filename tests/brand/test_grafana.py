@@ -1,6 +1,6 @@
 """The brand on Grafana (historian and sim-ctl): cm-grafana-brand against a tree laid out as
 the grafana_12.4.14 package lays it out. Grafana was not run: the rendered result is for the
-first boot (topology/phenix-images/README.md)."""
+first boot (images/README.md)."""
 
 from __future__ import annotations
 

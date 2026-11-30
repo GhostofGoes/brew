@@ -25,7 +25,6 @@ do not apply it as `topology`.
 | `phenix.yml`, `phenix-lite.yml`, `phenix-ci.yml` | The workflow of each variant (full, lite, ci) | `phenix workflow apply` |
 | `phenix-configs/` | The topologies and scenarios | `phenix workflow apply` |
 | `phenix-injects/` | The files that go onto the VMs. phenix copies the directory to `/phenix/injects/<name>` | `phenix workflow apply`, the `cherrymountain` app |
-| `phenix-images/` | The image configs ([README](phenix-images/README.md)) | `phenix image build`, the Images workflow |
 | `plant/` | `plant.yaml`, the plant model, and the plantgen output for each variant | The `cherrymountain` app |
 | `tools/plantgen/` | The generator that writes `plant/generated/` ([README](tools/plantgen/README.md)) | The `cherrymountain` app, which loads the plant model with it |
 | `fuxa/` | The builder of the FUXA projects, and the projects ([README](fuxa/README.md)) | The `cherrymountain` app, which builds each FUXA host's project |
@@ -41,5 +40,7 @@ scripts in `plc/` build the PLC program archives there.
 
 The other parts of the range are not in this directory, because a phenix host
 gets them in another way: the phenix container installs the app from `apps/`,
-and the image `cm-sim` installs `sim/` and `viz/` from GitHub.
+the image `cm-sim` installs `sim/` and `viz/` from GitHub, and the images
+themselves are pulled from the registry or built from the configs in
+[`images/`](../images/README.md).
 [The repository's README](../README.md#what-exists) lists every directory.
