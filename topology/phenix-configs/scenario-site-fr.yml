@@ -3,15 +3,15 @@
 #
 # Where each app comes from:
 # - ot-sim, cherrymountain, ntp: the blocks that plantgen writes to
-#   plant/generated/fleet/fr/phenix/. A site has no helics app: the
+#   topology/plant/generated/fleet/fr/phenix/. A site has no helics app: the
 #   cherrymountain app starts the HELICS broker of the site on fr-sim-ctl
 #   (its `site` key).
 # - vrouter: the rulesets that netcheck computes from the conduit matrix
-#   (tools/netcheck, netcheck.sitegen) and plant/sites.yaml. They carry the
+#   (tools/netcheck, netcheck.sitegen) and topology/plant/sites.yaml. They carry the
 #   conduits whose two ends are hosts of this site and the conduits between
 #   two sites, and nothing else: 105 rules on fr-fw-edge (9) and fr-fw-ot (96).
 #   The edge also has its WAN side: the `bgp` block and the lines of `config`
-#   that the WAN generator writes from wan/wan.yaml (tools/wangen), with the
+#   that the WAN generator writes from topology/wan/wan.yaml (tools/wangen), with the
 #   ISP links, the default routes, NAT, and the tunnels to the head office.
 #   Its ruleset FROM-VPN is for what the tunnels deliver. No interface of the
 #   topology is bound to it: lines of `config` send each tunnel's packets there.
@@ -3186,7 +3186,7 @@ spec:
               destination:
                 address: 10.21.10.60
                 port: 8005
-  # netcheck's network tests, with plantgen's plant/generated/fleet/fr/phenix/soh.yaml merged into them. Do not edit.
+  # netcheck's network tests, with plantgen's topology/plant/generated/fleet/fr/phenix/soh.yaml merged into them. Do not edit.
   - name: soh
     metadata:
       startupDelay: 10m
