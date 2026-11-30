@@ -171,7 +171,7 @@ no login in this setup.
 
 ## 5. Get the VM images
 
-Each type of VM has an image configuration in `topology/phenix-images/`. The
+Each type of VM has an image configuration in `images/`. The
 [Images workflow](.github/workflows/images.yml) builds each configuration and
 the VyOS router image. It publishes each image to the GitHub Container
 Registry. Pull the images. Build an image yourself only after you change its
@@ -201,8 +201,12 @@ pull_images cm-guacamole cm-wireguard cm-wazuh cm-malcolm                  # ful
 
 Facts about the published images:
 
-- Tags: `latest` is the newest build from `main`. Each build also has the first
-  seven characters of its commit as a tag. A build from a different branch has
+- Tags: `latest` is the newest build from `main`. The workflow builds every
+  image again one time each month. A rebuild gets the current `miniccc`, the
+  current VyOS rolling release, and the newest version of each package that a
+  config does not pin. Each build also has the first
+  seven characters of its
+  commit as a tag. A build from a different branch has
   the name of the branch as a tag, for example `feat-multisite`. Pull the tag
   of the branch that you cloned in step 3.
 - `miniccc` and `protonuke` are already in the images. phenix uses `miniccc` to
@@ -223,9 +227,9 @@ Facts about the published images:
 
   These commands do not work on `vyos.qc2`. Build that image yourself instead.
 - The package page of an image names the commit of this repository that the
-  image was built from. [topology/phenix-images/README.md](topology/phenix-images/README.md)
+  image was built from. [images/README.md](images/README.md)
   lists the contents of each image. `cm-sim` has the simulation of the commit
-  that `CM_REF` names in `topology/phenix-images/cm-sim.yml`.
+  that `CM_REF` names in `images/cm-sim.yml`.
 - The workflow also publishes `cm-sensor`, the image of the Malcolm sensor of a
   site ([The multi-site variant](#the-multi-site-variant-fleet)). The three
   variants in the table do not use it.
@@ -239,7 +243,7 @@ the commands of this section in the directory that holds the three clones.
 
 The clone of the images repository uses the branch `ci-e2e-minimega` of the
 fork. That branch has the fixes of the fork and the Kali Purple recipe. The
-image configurations of the range are only in `topology/phenix-images/` of
+image configurations of the range are only in `images/` of
 this repository.
 
 ```shell
@@ -265,7 +269,7 @@ function in a shell on the host, and then build the images:
 
 ```shell
 build_image() {
-  docker exec phenix phenix config create "/phenix/topologies/cherrymountain-brewery/phenix-images/$1.yml"
+  docker exec phenix phenix config create "/phenix/brew/images/$1.yml"
   docker exec phenix phenix image build -o /phenix/images -c -x "$1"
   docker exec phenix phenix image inject-miniexe /phenix/miniccc "/phenix/images/$1.qc2"
 }
@@ -295,7 +299,7 @@ Facts about image builds:
   `docker exec phenix phenix image delete <name>`. `phenix config create` fails
   when the configuration already exists.
 - `cm-sim` installs the simulation from this repository. It uses the commit
-  that `CM_REF` names in `topology/phenix-images/cm-sim.yml`, so that commit must be on
+  that `CM_REF` names in `images/cm-sim.yml`, so that commit must be on
   GitHub.
 - A change to a configuration on `main` starts the Images workflow, which
   publishes the image again. To publish the images of a different branch, run

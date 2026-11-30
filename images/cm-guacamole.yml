@@ -1,22 +1,18 @@
-# cm-sensor: the network sensor of a site (<code>-sensor), Malcolm in its hedgehog profile
+# cm-guacamole: the Guacamole jump host (dmz-jump)
 # Built from a noble minbase image with phenix image build. This is the stored
-# form of an image config (what `phenix config get image/cm-malcolm` prints),
+# form of an image config (what `phenix config get image/cm-guacamole` prints),
 # so the POSTBUILD_* scripts below are verbatim copies of the defaults that
 # `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL
 # script is specific to this image.
-#   phenix config create phenix-images/cm-sensor.yml
-#   phenix image build -o <dir> -c -x cm-sensor
-#   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-sensor.qc2
+#   phenix config create images/cm-guacamole.yml
+#   phenix image build -o <dir> -c -x cm-guacamole
+#   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-guacamole.qc2
 # inject-miniexe adds miniccc, which SoH, cc, and SCORCH need (DESIGN.md 15.7).
-# The build downloads 2.6 GB of container images (the 11 of the hedgehog profile, compressed).
-#
-# This file is cm-malcolm.yml with a shorter image list and a smaller disk. Keep
-# the two files the same in every other line: tests/soc/test_sensor_image.py compares them.
 
 apiVersion: phenix.sandia.gov/v1
 kind: Image
 metadata:
-  name: cm-sensor
+  name: cm-guacamole
 spec:
   compress: true
   components:
@@ -27,20 +23,17 @@ spec:
   format: qcow2
   mirror: http://us.archive.ubuntu.com/ubuntu/
   packages:
-  - apache2-utils
   - ca-certificates
   - chrony
   - curl
   - dbus
   - ethtool
-  - git
   - gnupg
   - init
   - initramfs-tools
   - iproute2
   - iputils-ping
   - isc-dhcp-client
-  - jq
   - less
   - linux-headers-generic
   - linux-image-generic
@@ -50,11 +43,9 @@ spec:
   - nftables
   - openssh-server
   - openssl
-  - openvswitch-switch
   - procps
   - python3
   - python3-pip
-  - python3-venv
   - rsync
   - rsyslog
   - skopeo
@@ -68,27 +59,25 @@ spec:
   - POSTBUILD_NO_ROOT_PASSWD
   - POSTBUILD_PHENIX_HOSTNAME
   - POSTBUILD_PHENIX_BASE
-  - INSTALL_MALCOLM
+  - INSTALL_GUACAMOLE
+  - INSTALL_SSHD_HARDENING
   - POSTBUILD_APT_CLEANUP
   scripts:
-    INSTALL_MALCOLM: |
-      # -------------------------------------------------------- Malcolm ---------------------------------------------------------
-      # <code>-sensor (docs/multisite/PLANS.md 4.6): the sensor of a site. It is Malcolm
-      # in its `hedgehog` run profile, which is what Hedgehog Linux runs since Malcolm
-      # v25.12.0: Zeek, Suricata, Arkime capture, and the forwarders, with no
-      # OpenSearch, Logstash, or dashboards. It sends what it records to the malcolm
-      # host of the head office. The image has Docker, the pinned Malcolm checkout,
-      # the images of that profile as compressed on-disk copies, and Open vSwitch for
-      # the mirror app's setupOVS. The paths are those of cm-malcolm, so that the
-      # same injected scripts load the images and start the capture. The topology
-      # injects everything else, and the first boot configures Malcolm from the
-      # injected settings.
+    INSTALL_GUACAMOLE: |
+      # ------------------------------------------------ Guacamole jump host -------------------------------------------------
+      # dmz-jump (DESIGN.md 13): guacd, the Guacamole web app (TOTP and session
+      # recording extensions are inside the pinned image), PostgreSQL, and an nginx TLS
+      # front end, all as containers. The image carries Docker, the four container
+      # images as compressed on-disk copies (skopeo has no daemon to talk to at build
+      # time; cm-load-images.service loads them into Docker at first boot), the stock
+      # PostgreSQL schema, and a Wazuh agent. The topology injects the Compose file,
+      # nginx config, units, and settings; the cherrymountain app injects the
+      # connections (50-cherrymountain.sql) and /etc/default/cm-guacamole.
       export DEBIAN_FRONTEND=noninteractive
-      MALCOLM_TAG=v26.10.0
-      MALCOLM_SHA=36bb3a61217b8555bb9fe8918acd3b45927a5458
-      MALCOLM_IMAGE_TAG=26.10.0
+      GUAC_VERSION=1.6.0
+      GUAC_JDBC_SHA256=97bc5fd3d67d25c0e98a475d1dfd308a037859f549fac47171c723b7a7039366
       apt-get update
-      apt-get install -y --no-install-recommends apache2-utils git gnupg jq openssl openvswitch-switch python3 python3-pip python3-venv rsyslog skopeo
+      apt-get install -y --no-install-recommends gnupg openssl python3 python3-pip rsyslog skopeo
       # pydantic 2 for the range's own scripts on this image (they run with the
       # system python3 -I): noble's python3-pydantic is 1.10, which lacks what they
       # import. noble enforces PEP 668, so pip is told to install into the system.
@@ -114,73 +103,39 @@ spec:
       apt-get update
       apt-get install -y --no-install-recommends "docker-ce=$DOCKER_VERSION" "docker-ce-cli=$DOCKER_VERSION" containerd.io "docker-compose-plugin=$COMPOSE_VERSION"
 
-      # Malcolm's own checkout (compose file, config templates, Zeek and Suricata
-      # bind mounts, the auth_setup script). Owned by uid 1000, which the containers
-      # run as (PUID in config/process.env); Malcolm's scripts refuse to run as root.
-      id -u malcolm > /dev/null 2>&1 || useradd --uid 1000 --create-home --shell /bin/bash malcolm
-      test "$(id -u malcolm)" = 1000
-      git clone --quiet --depth 1 --branch "$MALCOLM_TAG" https://github.com/idaholab/Malcolm.git /opt/malcolm
-      test "$(git -C /opt/malcolm rev-parse HEAD)" = "$MALCOLM_SHA"
-      rm -rf /opt/malcolm/.git
-      # The scripts need these in their Python (the malcolm-spike's finding).
-      python3 -m venv /opt/malcolm-venv
-      /opt/malcolm-venv/bin/pip install --no-cache-dir "kubernetes==37.0.2" "python-dotenv==1.2.4" "pyyaml==6.0.3" "requests==2.34.2" "ruamel.yaml==0.19.1"
-      chown -R 1000:1000 /opt/malcolm
-
-      # The images stay on disk as compressed copies (about half the size Docker needs)
-      # until the first boot loads them. This is every image of the hedgehog profile
-      # of Malcolm's docker-compose.yml. Each one is also in cm-malcolm.
-      install -d -m 0755 /etc/cherrymountain /var/lib/cm-malcolm/images /opt/cherrymountain/malcolm/zeek /usr/local/lib/cm-malcolm
+      # The images stay on disk as compressed copies until the first boot.
+      install -d -m 0755 /etc/cherrymountain /var/lib/cm-guacamole/images /usr/local/lib/cm-guacamole
       : > /etc/cherrymountain/images.list
-      for name in arkime filebeat-oss filescan pcap-capture pcap-monitor strelka-backend strelka-frontend strelka-manager suricata valkey zeek; do
-        ref="ghcr.io/idaholab/malcolm/$name:$MALCOLM_IMAGE_TAG"
-        skopeo copy --retry-times 3 --override-os linux --override-arch amd64 "docker://$ref" "dir:/var/lib/cm-malcolm/images/$name"
-        printf '%s %s\n' "$ref" "/var/lib/cm-malcolm/images/$name" >> /etc/cherrymountain/images.list
+      for ref in guacamole/guacd:1.6.0 guacamole/guacamole:1.6.0 postgres:17.11-alpine nginx:1.30.6-alpine; do
+        dir="/var/lib/cm-guacamole/images/$(printf '%s' "$ref" | tr '/:' '__')"
+        skopeo copy --retry-times 3 --override-os linux --override-arch amd64 "docker://docker.io/$ref" "dir:$dir"
+        printf '%s %s\n' "$ref" "$dir" >> /etc/cherrymountain/images.list
       done
 
-      # The host settings of Malcolm's installer (its "system tweaks",
-      # scripts/installer/platforms/utils/linux_tweaks.py in 26.10.0), all of them.
-      # OpenSearch (on cm-malcolm) needs the map count, and valkey the overcommit setting: without
-      # it a background save can fail when memory is short. The limits apply to
-      # login sessions; the containers get theirs from the compose file.
-      cat > /etc/sysctl.d/99-cm-malcolm.conf <<'EOF'
-      fs.file-max = 2097152
-      fs.inotify.max_user_watches = 131072
-      fs.inotify.max_queued_events = 131072
-      fs.inotify.max_user_instances = 512
-      vm.max_map_count = 524288
-      vm.swappiness = 1
-      vm.dirty_background_ratio = 5
-      vm.dirty_ratio = 10
-      vm.overcommit_memory = 1
-      net.core.somaxconn = 65535
-      net.ipv4.tcp_retries2 = 5
-      EOF
-      cat > /etc/security/limits.d/99-cm-malcolm.conf <<'EOF'
-      * soft nofile 65535
-      * hard nofile 65535
-      * soft memlock unlimited
-      * hard memlock unlimited
-      * soft nproc 262144
-      * hard nproc 524288
-      EOF
+      # The stock schema only. 002-create-admin-user.sql (guacadmin with a published
+      # password) is left out: the app's 50-cherrymountain.sql creates cmadmin.
+      install -d -m 0755 /opt/cherrymountain/guacamole/initdb
+      curl -fsSL -o /tmp/guacamole-auth-jdbc.tar.gz "https://archive.apache.org/dist/guacamole/$GUAC_VERSION/binary/guacamole-auth-jdbc-$GUAC_VERSION.tar.gz"
+      echo "$GUAC_JDBC_SHA256  /tmp/guacamole-auth-jdbc.tar.gz" | sha256sum -c -
+      tar -xzf /tmp/guacamole-auth-jdbc.tar.gz -C /tmp "guacamole-auth-jdbc-$GUAC_VERSION/postgresql/schema/001-create-schema.sql"
+      install -m 0644 "/tmp/guacamole-auth-jdbc-$GUAC_VERSION/postgresql/schema/001-create-schema.sql" /opt/cherrymountain/guacamole/initdb/001-create-schema.sql
+      rm -rf /tmp/guacamole-auth-jdbc.tar.gz "/tmp/guacamole-auth-jdbc-$GUAC_VERSION"
 
-      # Docker's log rotation for the daemon (Malcolm's compose file sets its own
-      # driver per container).
+      # Recordings are blue-team evidence: guacd (uid 1000) writes them, the web app
+      # (gid 1001) lists them, and the Wazuh agent watches the directory.
+      install -d -m 2750 -o 1000 -g 1001 /var/lib/cm-guacamole/recordings
+      install -d -m 0700 /etc/cherrymountain/guacamole-tls
+
+      # Docker's own log rotation for the daemon and the containers without a driver.
       cat > /etc/docker/daemon.json <<'EOF'
       {
         "log-driver": "local",
         "log-opts": {
-          "max-size": "50m",
-          "max-file": "2"
+          "max-size": "20m",
+          "max-file": "3"
         }
       }
       EOF
-
-      # Open vSwitch starts at boot; the mirror app's setupOVS script creates the
-      # bridge `phenix` and its `sniffer` GRE port, and the capture-flow script adds
-      # the OpenFlow flow (DESIGN.md 14).
-      systemctl enable openvswitch-switch.service
 
       # Wazuh agent (DESIGN.md 14). It is pinned to the version of the cm-wazuh manager,
       # because an agent must not be newer than its manager. The cherrymountain app's
@@ -202,6 +157,33 @@ spec:
       apt-get update
       apt-get install -y --no-install-recommends "wazuh-agent=$WAZUH_VERSION"
       systemctl disable wazuh-agent.service
+    INSTALL_SSHD_HARDENING: |
+      # ------------------------------------------------ sshd hardening -------------------------------------------------
+      # DESIGN.md 13 and 15.7. POSTBUILD_NO_ROOT_PASSWD (a phenix default, kept verbatim)
+      # turns on root SSH logins with an empty password. This host is on the vendor
+      # path, so SSH refuses root and empty passwords here. sshd keeps the first value
+      # it reads and noble's sshd_config includes sshd_config.d/ before anything else,
+      # so this drop-in wins over the lines the default edits. The passwordless root
+      # console (VNC and cc) stays for the white cell: an accepted lab-only risk.
+      install -d -m 0755 /etc/ssh/sshd_config.d
+      grep -q '^Include /etc/ssh/sshd_config.d/\*.conf' /etc/ssh/sshd_config
+      # Nobody logs in to this host over SSH (the white cell uses the console and cc),
+      # so password logins are off too.
+      cat > /etc/ssh/sshd_config.d/00-cm-hardening.conf <<'EOF'
+      PermitRootLogin no
+      PermitEmptyPasswords no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      MaxAuthTries 3
+      LoginGraceTime 30
+      X11Forwarding no
+      AllowAgentForwarding no
+      AllowTcpForwarding no
+      PermitTunnel no
+      EOF
+      install -d -m 0755 /run/sshd
+      ssh-keygen -A
+      /usr/sbin/sshd -t
     POSTBUILD_APT_CLEANUP: |
       # --------------------------------------------------- Cleanup ----------------------------------------------------
       apt clean || apt-get clean || echo "unable to clean apt cache"
@@ -264,5 +246,5 @@ spec:
 
       EOF
       echo "\nBuilt with phenix image on $(date)\n\n" >> /etc/motd
-  size: 32G
+  size: 16G
   variant: minbase

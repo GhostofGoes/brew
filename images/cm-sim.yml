@@ -4,7 +4,7 @@
 # the POSTBUILD_* scripts below are verbatim copies of the defaults that
 # `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL
 # script is specific to this image.
-#   phenix config create phenix-images/cm-sim.yml
+#   phenix config create images/cm-sim.yml
 #   phenix image build -o <dir> -c -x cm-sim
 #   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-sim.qc2
 # inject-miniexe adds miniccc, which SoH, cc, and SCORCH need (DESIGN.md 15.7).

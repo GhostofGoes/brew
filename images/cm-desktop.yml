@@ -4,7 +4,7 @@
 # prints), so the POSTBUILD_* scripts below are verbatim copies of the defaults
 # that `phenix image create` adds (src/go/api/image/constants.go); only the
 # INSTALL script is specific to this image.
-#   phenix config create phenix-images/cm-desktop.yml
+#   phenix config create images/cm-desktop.yml
 #   phenix image build -o <dir> -c -x cm-desktop
 #   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-desktop.qc2
 #   phenix image inject-miniexe /usr/local/bin/protonuke <dir>/cm-desktop.qc2
@@ -91,7 +91,7 @@ spec:
       # low-priority source. The xtradeb PPA builds the current Chromium for noble
       # against noble's own libraries. The PPA sits at a low pin, so that only
       # chromium comes from it. It carries only its newest build: the build log
-      # records the version, and phenix-images/README.md the one that was checked.
+      # records the version, and images/README.md the one that was checked.
       XTRADEB_KEY_FINGERPRINT=5301FA4FD93244FBC6F6149982BB6851C64F6880
       install -d -m 0755 /etc/apt/keyrings
       curl -fsSL -o /etc/apt/keyrings/xtradeb.asc "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$XTRADEB_KEY_FINGERPRINT"

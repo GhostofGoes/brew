@@ -168,8 +168,9 @@ needs from here. The repository holds these parts:
 
 - The range as phenix reads it: the workflows (`topology/phenix*.yml`), the
   topologies and scenarios (`topology/phenix-configs/`), the files that go onto
-  the VMs (`topology/phenix-injects/`), and the image configurations
-  (`topology/phenix-images/`).
+  the VMs (`topology/phenix-injects/`).
+- The image configurations of the VMs (`images/`). The Images workflow builds
+  each one and publishes the image.
 - The plant model (`topology/plant/plant.yaml`), and the generators that write
   most other files from it (`topology/tools/plantgen/`, `sync.py`,
   `topology/fuxa/build_project.py`). The model, plantgen, the FUXA builder, and
@@ -203,7 +204,7 @@ yet. Those changes are in forks:
 |---|---|
 | [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix) | phenix itself, with the changes that the range needs |
 | [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps) | The phenix apps that the range runs on. `prek.toml` pins a commit of it for the hooks that test the `cherrymountain` app |
-| [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes that build the disk images |
+| [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes of the two images that are not `cm-*` images: VyOS and Kali Purple. The `cm-*` image configs are only in this repository ([`images/`](images/README.md)) |
 
 The [user guide](USER_GUIDE.md) names the branch of each one.
 
@@ -234,7 +235,7 @@ ln -s ../brew/topology /phenix/topologies/cherrymountain-brewery
 ### VM images
 
 Pull the images. The [Images workflow](.github/workflows/images.yml) builds
-each image configuration in `topology/phenix-images/` and the VyOS router image. It
+each image configuration in `images/` and the VyOS router image. It
 publishes them to the GitHub Container Registry. Get them with
 [oras](https://oras.land/docs/installation), which needs no sign-in for these
 images:
@@ -262,7 +263,7 @@ Or build the images. Build an image yourself after you change its
 configuration, or for Kali Purple. The full variant needs Kali Purple, and the
 workflow does not publish it. The commands are in the user guide
 ([Build an image yourself](USER_GUIDE.md#build-an-image-yourself)).
-[topology/phenix-images/README.md](topology/phenix-images/README.md) lists the contents of each
+[images/README.md](images/README.md) lists the contents of each
 image.
 
 To work on the range, you do not need a phenix host. Every check and every test
@@ -1332,7 +1333,7 @@ capture.
 | `sync.py` | It embeds the per-variant app blocks of plantgen into the scenarios and copies generated files into `topology/phenix-injects/`. It knows about Git LFS pointers. It also copies the brand to the screens, writes `tokens.css`, and builds the Guacamole branding extension |
 | `tools/netcheck/` | A static check of the topology, scenario, and workflow against the IP plan and the conduit matrix. It covers every conduit and every default drop, and it has tests ([README](tools/netcheck/README.md)) |
 | `topology/phenix-injects/` | The files that the ci scenario injects: federate units, OpenPLC and FUXA provisioning, and generated copies |
-| `topology/phenix-images/` | The image configurations (noble) for every role but the routers and soc-purple. They are `cm-sim`, `cm-otsim`, `cm-openplc`, `cm-fuxa`, `cm-svc`, `cm-desktop`, `cm-ews`, `cm-historian`, `cm-guacamole`, `cm-wireguard`, `cm-malcolm`, and `cm-wazuh`. [One README](topology/phenix-images/README.md) has a section for each image, and one for the upstream `kali-purple`. These files are the only copy, and the Images workflow of this repository builds them |
+| `images/` | The image configurations (noble) for every role but the routers and soc-purple. They are `cm-sim`, `cm-otsim`, `cm-openplc`, `cm-fuxa`, `cm-svc`, `cm-desktop`, `cm-ews`, `cm-historian`, `cm-guacamole`, `cm-wireguard`, `cm-malcolm`, and `cm-wazuh`. [One README](images/README.md) has a section for each image, and one for the upstream `kali-purple`. These files are the only copy, and the Images workflow of this repository builds them |
 | `plc/plc-cellar/` | The cellar PLC programs in Structured Text (`plc-cellar.st` for ci, `plc-cellar-plant.st` for full and lite), and the ci `build_zip.sh` |
 | `plc/plc-{brewhouse,packaging,utilities,power}/` | The other four PLC programs in Structured Text. `plc/common/build_zip.sh` builds them for full and lite |
 | `plc/common/` | The per-variant PLC builder: alarm logic generated from `alarms.json`, strucpp, and the ZIPs under `topology/phenix-injects/openplc/<variant>/` ([README](plc/common/README.md)) |
@@ -1347,6 +1348,7 @@ capture.
 | `docs/plc-secure-coding-review.md` | A review of the five PLC programs against the Top 20 Secure PLC Coding Practices. It has a rating for each practice and program, the findings, and a list of the fixed findings |
 | `topology/fuxa/` | `build_project.py` and the FUXA projects that it builds: scada-fuxa for ci, and scada-fuxa and bas-fuxa for full and lite (`topology/fuxa/<variant>/`). It also has `batch_engine.js`, the ISA-88 batch engine in the full and lite scada-fuxa projects, with its tests in `topology/fuxa/tests/` ([README](topology/fuxa/README.md)) |
 | `tools/lint/` | Hook scripts for prek: systemd-analyze on units, and shellcheck on the shell in image YAML. `run_app_tests.py` runs the tests of the `cherrymountain` app and `plantevent` on this repository |
+| `tools/ci/` | The script that selects the images of a run of the Images workflow, with tests |
 | `spikes/` | Phase 0 spike kits, each with its go/no-go result ([summary](spikes/README.md)) |
 | [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps/tree/feat-cherrymountain-apps), branch `feat-cherrymountain-apps` | The `cherrymountain` phenix app (five stages) and the `plantevent` SCORCH component are not in this repository. They are in `src/python/phenix_apps/apps/cherrymountain/` ([README](https://github.com/GhostofGoes/sceptre-phenix-apps/blob/feat-cherrymountain-apps/src/python/phenix_apps/apps/cherrymountain/README.md)) and `src/python/phenix_apps/apps/scorch/plantevent/` ([README](https://github.com/GhostofGoes/sceptre-phenix-apps/blob/feat-cherrymountain-apps/src/python/phenix_apps/apps/scorch/plantevent/README.md)) of that fork, each with tests |
 
@@ -1363,7 +1365,7 @@ phenix image, the VM images, and the PLC program ZIP must exist first.
    command).
 2. Pull the four VM images
    (`oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest`, see
-   [VM images](#vm-images)). Or build them from `topology/phenix-images/`. The header of
+   [VM images](#vm-images)). Or build them from `images/`. The header of
    each file has the commands.
 3. If you built the images, add miniccc to each one with
    `phenix image inject-miniexe`. A pulled image already has it.
@@ -1463,7 +1465,7 @@ these hooks:
 - Units: `systemd-analyze verify` and a hardening (exposure) limit run on every
   `.service` file and on the units that image scripts write.
 - Shell: shellcheck runs at style level on scripts. This includes scripts with
-  no extension. It also runs on the shell embedded in `topology/phenix-images/*.yml`.
+  no extension. It also runs on the shell embedded in `images/*.yml`.
 - YAML: phenix YAML uses block style. Only empty `{}` and `[]` can use flow
   syntax. JSON that phenix injects verbatim is exempt.
 - Docker and desktop files: hadolint, dclint, and `desktop-file-validate` run
@@ -1475,7 +1477,7 @@ these hooks:
   program ZIP is stale.
 - Test suites: the plantgen, `sim/`, `viz/`, app, and SOC pytest suites run as
   hooks too. The hooks are `cm-plantgen-tests`, `cm-sim-tests`, `cm-viz-tests`,
-  `cm-app-tests`, `cm-soc-tests`, `cm-bacnet-tests`, `cm-brand-tests`, and
+  `cm-app-tests`, `cm-soc-tests`, `cm-bacnet-tests`, `cm-brand-tests`, `cm-ci-tests`, and
   `cm-fuxa-batch-tests`, which needs Node 18 or newer. The `cm-app-tests` hook
   installs phenix-apps from a pinned commit of the fork. Then it runs the tests
   of the `cherrymountain` app and `plantevent` from that package on this
@@ -1598,7 +1600,7 @@ script into the persistence path of the image, where the boot hook runs
   injected startup hook `topology/phenix-injects/malcolm/99-zz-capture-flow.sh` starts
   that service.
 - Images: every image that the full topology names has a configuration in
-  `topology/phenix-images/`, except two prebuilt images from sceptre-phenix-images. The
+  `images/`, except two prebuilt images from sceptre-phenix-images. The
   two are `vyos` and the `kali-purple` of soc-purple. The `cm-svc-protonuke` of
   inet-traffic is a copy of `cm-svc`. No phenix host built one of these images
   yet. The branch `ci-e2e-minimega` of the images fork has the recipes of the
@@ -1614,7 +1616,7 @@ script into the persistence path of the image, where the boot hook runs
 `/phenix/topologies/cherrymountain-brewery`
 ([Getting started](#getting-started)). Get the images first.
 Pull them ([VM images](#vm-images)), or build them
-(see [topology/phenix-images/README.md](topology/phenix-images/README.md)). Then deploy the full
+(see [images/README.md](images/README.md)). Then deploy the full
 plant:
 
 ```shell

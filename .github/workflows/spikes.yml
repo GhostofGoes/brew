@@ -209,7 +209,7 @@ jobs:
         with:
           repository: ${{ env.IMAGES_REPOSITORY }}
           ref: ${{ needs.plan.outputs.images-ref }}
-          path: images
+          path: images-repo
           persist-credentials: false
 
       - name: Set up phenix and minimega
@@ -229,7 +229,7 @@ jobs:
       - name: Build the image
         if: steps.cache.outputs.cache-hit != 'true'
         env:
-          IMAGES_DIR: ${{ github.workspace }}/images
+          IMAGES_DIR: ${{ github.workspace }}/images-repo
           OUT_DIR: ${{ github.workspace }}/out
         run: bash spikes/ci/build_image.sh vyos
 
@@ -255,7 +255,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-vyos-buildlog
-          path: images/*.log
+          path: images-repo/*.log
           if-no-files-found: ignore
           overwrite: true
 

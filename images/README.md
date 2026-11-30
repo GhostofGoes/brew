@@ -32,14 +32,14 @@ debootstrap tool gets one suite, and no script adds `noble-updates` or
 `noble-security`. As a result, the base packages are those of April 2024 (for
 example `openssh-server` 1:9.6p1-3ubuntu13 and kernel 6.8.0-31). The decision
 to build from the update pockets or not is open
-([FUTURE_WORK.md](../../docs/FUTURE_WORK.md#images-and-builds)).
+([FUTURE_WORK.md](../docs/FUTURE_WORK.md#images-and-builds)).
 
 ## Get an image
 
-Pull the image. The [Images workflow](../../.github/workflows/images.yml) builds
+Pull the image. The [Images workflow](../.github/workflows/images.yml) builds
 each configuration here and publishes the image to the GitHub Container
-Registry. It builds a configuration again when a commit on `main` changes it.
-Pull an image with [oras](https://oras.land/docs/installation), which needs no
+Registry. It builds a configuration again when a commit on `main` changes it, and it builds every config
+again one time each month (for the parts that a config does not pin). Pull an image with [oras](https://oras.land/docs/installation), which needs no
 sign-in for these images. The command writes `<name>.qc2` into the current
 directory:
 
@@ -66,7 +66,7 @@ and does not need `/dev/kvm`. `inject-miniexe` works only while minimega runs.
 The result is `<dir>/<name>.qc2`. Replace `<name>` with the image name:
 
 ```shell
-phenix config create topology/phenix-images/<name>.yml
+phenix config create images/<name>.yml
 phenix image build -o <dir> -c -x <name>
 phenix image inject-miniexe /usr/local/bin/miniccc <dir>/<name>.qc2
 ```
@@ -109,7 +109,7 @@ it. When the build host has none, the package skips the snap.
 ## The brand
 
 No image carries the mark, the wallpaper, or a color of the brand
-([brand/](../../brand/README.md)). The image build does not use this repository.
+([brand/](../brand/README.md)). The image build does not use this repository.
 Thus the brand reaches the VMs as injections at boot, from the copies that
 `sync.py` keeps in `topology/phenix-injects/brand/`. An injection is a file that phenix
 adds to a VM. The image configurations provide only what those injections
@@ -229,7 +229,7 @@ runtime (a PLC's own), and the web interface of InfluxDB.
     bas-* devices. The module itself is not in the image. The `cherrymountain`
     app injects `topology/phenix-injects/otsim/cm_otsim_bacnet.py` to
     `/usr/local/lib/cm-otsim/` and adds it to the `config.xml` of the device
-    ([phenix-injects/otsim/README.md](../phenix-injects/otsim/README.md)).
+    ([topology/phenix-injects/otsim/README.md](../topology/phenix-injects/otsim/README.md)).
     Thus a change to the module needs no image rebuild.
 - Build: Use the commands above, with `<name>` set to `cm-otsim`. The build
   needs network access. It clones ot-sim and downloads the opendnp3 archives.
@@ -524,7 +524,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 ## cm-sensor
 
 - Purpose: This image is the network sensor of a site (`<code>-sensor`) in
-  the multi-site range ([docs/multisite/PLANS.md](../../docs/multisite/PLANS.md),
+  the multi-site range ([docs/multisite/PLANS.md](../docs/multisite/PLANS.md),
   section 4.6). It is Malcolm in its `hedgehog` run profile. Hedgehog Linux,
   the sensor distribution of Malcolm, runs that same profile since Malcolm
   v25.12.0. The profile has Zeek with the ICSNPP parsers, Suricata, Arkime
@@ -763,7 +763,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 ## Apps
 
 The `cherrymountain` phenix app is in sceptre-phenix-apps
-([`phenix_apps/apps/cherrymountain`](https://github.com/GhostofGoes/sceptre-phenix-apps/blob/feat-cherrymountain-apps/src/python/phenix_apps/../apps/cherrymountain/README.md)).
+([`phenix_apps/apps/cherrymountain`](https://github.com/GhostofGoes/sceptre-phenix-apps/blob/feat-cherrymountain-apps/src/python/phenix_apps/apps/cherrymountain/README.md)).
 The app has its own README for its metadata, stages, and tests. It injects
 what differs between hosts of one image (PLC programs, FUXA projects, kiosk
 scripts, passwords). Thus the images stay the same for every variant.
