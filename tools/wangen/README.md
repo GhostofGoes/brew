@@ -84,6 +84,12 @@ The commands hold what the `vrouter` app does not write from the topology:
 The pre-shared keys in `scenario-wan.yml` come from a fixed text. They are
 placeholders for a closed range, and they are not secrets.
 
+A known gap: no edge filters the packets that are addressed to the edge
+itself on its ISP links. The rulesets filter only what an edge forwards, and
+the source filter of the head office covers only its tunnels. A filter for
+those packets is not built yet. Such a filter accepts IKE and ESP, BGP from
+the ISP of the link, and ICMP, and drops all other packets.
+
 ## The edge of a site of the fleet
 
 In the `wan` variant, one LAN with one host stands for each site. The

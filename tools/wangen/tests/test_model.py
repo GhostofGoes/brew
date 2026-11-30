@@ -67,6 +67,13 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
         (lambda doc: doc["tunnels"][0].update(via="bristlecone"), "the site has no link to bristlecone"),
         (lambda doc: doc["tunnels"][1].update(port=51821), "port 51821 is used twice"),
         (lambda doc: doc["tunnels"][0].update(net="10.255.0.0/30"), "is not a /31"),
+        # The port gives the routing table, and VyOS has the tables 1 to 200.
+        (lambda doc: doc["tunnels"][0].update(port=51900), "port 51900 is not from 51721 to 51870"),
+        (lambda doc: doc["tunnels"][0].update(port=51720), "port 51720 is not from 51721 to 51870"),
+        # The host of a LAN has the eleventh host address.
+        (lambda doc: doc["lans"][0].update(net="10.99.1.0/29"), "10.99.1.0/29 is too small"),
+        # A block longer than /24 gets a prefix list that VyOS refuses.
+        (lambda doc: doc["site_blocks"].update({"fc-fw-edge": ["10.11.0.0/25"]}), "10.11.0.0/25 is longer than /24"),
         (lambda doc: doc["vpn"].update(kind="gre"), "kind 'gre'"),
         (lambda doc: doc["site_blocks"].update({"nobody": ["10.9.0.0/16"]}), "'nobody' is not a router"),
         (lambda doc: doc["routers"][1].update(name="cb-west"), "a router name is used twice"),

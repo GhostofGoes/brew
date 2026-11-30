@@ -962,8 +962,9 @@ python sync.py                                       # the scenario and the inje
 Do not apply a site's workflow yet. Nobody started a site, and these parts
 are missing or did not run:
 
-- The `cherrymountain` app does not know the sites. It needs a change in the
-  apps repository before it can read a site's files.
+- The `cherrymountain` app did not run for a site on VMs. The app has a
+  `site` key for the files of a site, and its tests run each stage of the app
+  on the four sites.
 - The sensor did not boot with its first-boot files. The image
   `cm-sensor.qc2` is published, and the files are in `topology/phenix-injects/sensor/`.
   A site alone has no Malcolm, so its sensor stays idle.
@@ -1080,7 +1081,8 @@ None of this works yet. This section tells you what a start will need.
 | A phenix that accepts the `bgp` block and the `config` list of the `vrouter` app | A draft pull request |
 | A `wan` variant: the mock internet and the four site edges, 15 VMs (stage 2) | Built and not run on VMs. Part D shows how to start it |
 | The site files (stage 3) | Built and checked offline. Part C lists them. No site started |
-| The app's change for the sites, a sensor image, and the cross-site firewall rules (stages 3 and 4) | Not built |
+| The change of the app for the sites, and the sensor image (stages 3 and 4) | Built and tested offline. Neither ran on VMs |
+| The `fleet` workflow, the services of the head office, and the firewall rules between sites other than the rules of the sensors (stage 4) | Not built |
 
 When those items exist, the plan is to start the fleet with one command, as for
 the other variants. You will run it on the head node of the cluster:
@@ -1267,6 +1269,16 @@ has the full list.
   held for much of the week.
 - The time limits of the batch engine are estimates. If a healthy phase is
   held for "phase timed out", press **Restart**, and tell us which phase.
+- The first-boot script of malcolm gives the secret of Arkime to a program of
+  Malcolm on its command line. With no sensor, that secret is the Malcolm
+  password. While the script runs, each user of that VM can read the secret
+  in the list of processes. The script of a sensor does the same.
+- The multi-site parts have two more limits:
+  - No edge router filters the packets that are addressed to the router
+    itself on its ISP links. The rulesets filter only what a router forwards.
+  - The account `sensor`, which the sensors of the sites use at Malcolm, can
+    also sign in to the web pages of Malcolm. The basic authentication of
+    Malcolm has no roles.
 
 ## Where to go next
 
