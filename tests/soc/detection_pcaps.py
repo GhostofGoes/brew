@@ -2,7 +2,7 @@
 
 Two pcaps that every detection must fire on, built with scapy:
 
-* ``suricata_pcap``: one flow per Suricata rule of phenix-injects/malcolm/cherrymountain.rules
+* ``suricata_pcap``: one flow per Suricata rule of topology/phenix-injects/malcolm/cherrymountain.rules
   (a Modbus write from a host that may not write, an S7comm PLC stop from a host
   that is not the EWS, BDT management from a host that is not a BBMD, and so on), next
   to flows that must stay quiet.
@@ -32,7 +32,7 @@ from pathlib import Path
 import yaml
 from scapy.all import IP, TCP, UDP, Dot1Q, Ether, Raw, rdpcap, wrpcap  # type: ignore[import-untyped]
 
-CONFIGS: Path = Path(__file__).resolve().parents[2] / "phenix-configs"
+CONFIGS: Path = Path(__file__).resolve().parents[2] / "topology" / "phenix-configs"
 #: The vendor's tunnel address reaches dmz-jump from dmz-vpn, a host on the DMZ: the
 #: answers to it are delivered at dmz-vpn's tap.
 TUNNEL: tuple[str, str] = ("10.99.0.0/24", "DMZ")

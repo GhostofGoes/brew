@@ -19,7 +19,7 @@ from cherrymountain_sim.federate import HelicsConfig, build
 from cherrymountain_sim.groundtruth import TruthWriter, index_template
 from cherrymountain_sim.simctl import EventApi, Kpis
 
-FULL: Path = Path(__file__).resolve().parents[2] / "plant" / "generated" / "full" / "helics.json"
+FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 
 
 class FakeOpenSearch:

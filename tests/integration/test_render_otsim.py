@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import render_otsim  # noqa: E402
 
 ROOT: Path = Path(__file__).resolve().parents[2]
-OT_SIM_YAML: Path = ROOT / "plant" / "generated" / "ci" / "phenix" / "ot-sim.yaml"
+OT_SIM_YAML: Path = ROOT / "topology" / "plant" / "generated" / "ci" / "phenix" / "ot-sim.yaml"
 NODES: list[render_otsim.Node] = [
     render_otsim.Node(hostname="rio-cellar", interface="IF0", address="10.20.12.10"),
     render_otsim.Node(hostname="sim-ctl", interface="mgmt", address="127.0.0.1"),

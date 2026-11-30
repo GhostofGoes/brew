@@ -50,7 +50,7 @@ history of this repository (last present in commit `9cf6dea`).
 
 | Spike | Decision | Replaced by |
 |---|---|---|
-| openplc-v4 | Go for OpenPLC v4: unattended provisioning works, the plugin configs travel in the program ZIP, and the runtime fits the RAM budget (DESIGN.md §12.1) | `plc/common/` and `plc/plc-cellar/` build the ZIPs, `phenix-injects/openplc/cm-openplc-provision.sh` provisions a PLC, and `tests/integration/` runs a real runtime in Docker with the spike's provisioning script (`openplc_provision.sh`) |
+| openplc-v4 | Go for OpenPLC v4: unattended provisioning works, the plugin configs travel in the program ZIP, and the runtime fits the RAM budget (DESIGN.md §12.1) | `plc/common/` and `plc/plc-cellar/` build the ZIPs, `topology/phenix-injects/openplc/cm-openplc-provision.sh` provisions a PLC, and `tests/integration/` runs a real runtime in Docker with the spike's provisioning script (`openplc_provision.sh`) |
 | viz3d | Go for a 3D white-cell view: three.js renders with no GPU when Chromium opts in, and the federates can drive it (DESIGN.md §15.10) | `viz/` (`cm-viz`), with its own tests and a headless browser check |
 
 ## Conventions

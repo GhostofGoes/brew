@@ -1,13 +1,13 @@
 # plantgen
 
-plantgen reads the plant tag database, `plant/plant.yaml`
-([DESIGN.md §12.6](../../docs/DESIGN.md#126-plant-tag-database)), validates it with
+plantgen reads the plant tag database, `topology/plant/plant.yaml`
+([DESIGN.md §12.6](../../../docs/DESIGN.md#126-plant-tag-database)), validates it with
 Pydantic, assigns every address, and writes the derived files for each topology
-variant under `plant/generated/<variant>/`. The outputs are committed, and
+variant under `topology/plant/generated/<variant>/`. The outputs are committed, and
 `--check` fails when they are stale.
 
 ```shell
-cd tools/plantgen
+cd topology/tools/plantgen
 python -m plantgen                    # every variant in plant.yaml (ci, full, lite)
 python -m plantgen --variant full     # one variant
 python -m plantgen --check            # fail if any committed variant is stale
@@ -30,7 +30,7 @@ outputs.
 
 ## Outputs
 
-Paths are relative to `plant/generated/<variant>/`. Files marked *ci* exist in
+Paths are relative to `topology/plant/generated/<variant>/`. Files marked *ci* exist in
 every variant; the others only where the variant has such devices or switches
 them on. JSON is indented with two spaces, YAML is block style (prek checks it),
 and every file starts with or carries `generator` and `variant`.
@@ -57,11 +57,11 @@ and every file starts with or carries `generator` and `variant`.
 
 The `phenix/*.yaml` files are complete app entries (`name`, `metadata`,
 `hosts`) that `sync.py` embeds verbatim into
-`phenix-configs/scenario-<variant>.yml`.
+`topology/phenix-configs/scenario-<variant>.yml`.
 
 ### Addressing conventions
 
-See [DESIGN.md §12.5](../../docs/DESIGN.md#125-addressing-conventions-high-off-by-one-risk)
+See [DESIGN.md §12.5](../../../docs/DESIGN.md#125-addressing-conventions-high-off-by-one-risk)
 and the docstring of `plantgen/allocate.py`. In short:
 
 - **ot-sim** numbers registers per space (coil 1, discrete 10001, input
@@ -126,8 +126,8 @@ The app's own schema, plus three things:
   `connected_rtus: [rtu-der]`.
 - **BACnet controllers.** The phenix `ot-sim` app does not know BACnet, and
   ot-sim has no BACnet module upstream
-  ([DESIGN.md §16](../../docs/DESIGN.md#16-new-and-extended-software)). The
-  module is in this repository (`phenix-injects/otsim/`), and plantgen emits
+  ([DESIGN.md §16](../../../docs/DESIGN.md#16-new-and-extended-software)). The
+  module is in this repository (`topology/phenix-injects/otsim/`), and plantgen emits
   this shape for it and for the app extension proposed upstream:
 
   ```yaml
@@ -175,13 +175,13 @@ The app's own schema, plus three things:
   value object that takes writes (a setpoint, a mode). The phenix `ot-sim` app
   does not know `bacnet`, so it renders these hosts without an I/O module; the
   `cherrymountain` app adds the I/O module and the BACnet module
-  (`phenix-injects/otsim/`) to their config from `helics.json` and
+  (`topology/phenix-injects/otsim/`) to their config from `helics.json` and
   `bacnet/<host>.json`.
 
 ### `bacnet/<host>.json`
 
 The resolved object table of one controller, which is what the module config
-(the [DESIGN.md §16](../../docs/DESIGN.md#16-new-and-extended-software) XML sketch)
+(the [DESIGN.md §16](../../../docs/DESIGN.md#16-new-and-extended-software) XML sketch)
 carries:
 
 ```text
@@ -225,10 +225,10 @@ and point order, from 0 per kind. ot-sim scales analog points by
 - Tag IDs are `t_<uuid5(tag name)>`, stable across regenerations.
 - Modbus analogs are raw registers: engineering value = raw / `divisor`.
   `Int16` marks signed registers.
-- OPC UA and S7 tags leave `address` null. `fuxa/build_project.py` fills it in:
+- OPC UA and S7 tags leave `address` null. `topology/fuxa/build_project.py` fills it in:
   the OPC UA node id is `ns=2;s=<tag name>` (the node id the `cherrymountain`
   app gives the variable in the `opcua` plugin's config,
-  [DESIGN.md §12.1](../../docs/DESIGN.md#121-openplc-v4-runtime-v3-fallback)), and
+  [DESIGN.md §12.1](../../../docs/DESIGN.md#121-openplc-v4-runtime-v3-fallback)), and
   the S7 address comes from `plc_iec`. FUXA applies `divisor` to Modbus tags
   only, so the builder gives OPC UA and S7 tags the same factor as a linear
   `scale`.
@@ -310,7 +310,7 @@ runs:
 ```
 
 Each run's list is the SCORCH `pcap` component metadata
-([DESIGN.md §15.6](../../docs/DESIGN.md#156-scorch-pipelines)), filtered to the
+([DESIGN.md §15.6](../../../docs/DESIGN.md#156-scorch-pipelines)), filtered to the
 variant's hosts.
 
 ## plant.yaml schema notes
@@ -353,7 +353,7 @@ slice it has:
 ## Checks
 
 `plantgen` runs these on every generation, and the tests run them on every
-variant ([DESIGN.md §17](../../docs/DESIGN.md#17-testing-and-validation)):
+variant ([DESIGN.md §17](../../../docs/DESIGN.md#17-testing-and-validation)):
 
 - Unique tag names; every tag has an owner (a PLC, or the BACnet controller);
   every field point is bound to exactly one tag.

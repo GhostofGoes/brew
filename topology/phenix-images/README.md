@@ -25,11 +25,11 @@ the release pocket only: debootstrap gets one suite, and no script adds
 `noble-updates` or `noble-security`, so the base packages are those of April 2024
 (for example `openssh-server` 1:9.6p1-3ubuntu13 and kernel 6.8.0-31). Whether to
 build from the update pockets is an open decision
-([FUTURE_WORK.md](../docs/FUTURE_WORK.md#images-and-builds)).
+([FUTURE_WORK.md](../../docs/FUTURE_WORK.md#images-and-builds)).
 
 ## Get an image
 
-**Pull it.** The [Images workflow](../.github/workflows/images.yml) builds every
+**Pull it.** The [Images workflow](../../.github/workflows/images.yml) builds every
 config here and publishes the image to the GitHub Container Registry. It builds
 a config again when a commit on `main` changes it, and it builds every config
 again one time each month (for the parts that a config does not pin). Pull an image with
@@ -59,7 +59,7 @@ vmdb2 and debootstrap; the build itself needs internet access and no
 `<dir>/<name>.qc2`. Replace `<name>` with the image name:
 
 ```shell
-phenix config create phenix-images/<name>.yml
+phenix config create topology/phenix-images/<name>.yml
 phenix image build -o <dir> -c -x <name>
 phenix image inject-miniexe /usr/local/bin/miniccc <dir>/<name>.qc2
 ```
@@ -97,9 +97,9 @@ has one (`/run/snapd.socket`), and skips it when it has none.
 
 ## The brand
 
-No image carries the mark, the wallpaper, or a color of the brand ([brand/](../brand/README.md)):
+No image carries the mark, the wallpaper, or a color of the brand ([brand/](../../brand/README.md)):
 the images are built without this repository, so the brand reaches the VMs as injections at
-boot, from the copies `sync.py` keeps in `phenix-injects/brand/`. The image configs only
+boot, from the copies `sync.py` keeps in `topology/phenix-injects/brand/`. The image configs only
 provide what those injections need, and the verbatim `POSTBUILD_*` defaults are untouched.
 
 | Image | What the brand does there | What the image provides |
@@ -193,9 +193,9 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
     stays inactive until the ot-sim app injects `/etc/ot-sim/config.xml`.
   - BACpypes3 and pydantic in the same venv, for the BACnet module of the
     bas-* devices. The module itself is not in the image: the `cherrymountain`
-    app injects `phenix-injects/otsim/cm_otsim_bacnet.py` to
+    app injects `topology/phenix-injects/otsim/cm_otsim_bacnet.py` to
     `/usr/local/lib/cm-otsim/` and adds it to the device's `config.xml`
-    ([phenix-injects/otsim/README.md](../phenix-injects/otsim/README.md)), so
+    ([topology/phenix-injects/otsim/README.md](../phenix-injects/otsim/README.md)), so
     a change to the module needs no image rebuild.
 - **Build:** the commands above, with `<name>` set to `cm-otsim`. The build
   needs network access: it clones ot-sim, downloads the opendnp3 archives, and
@@ -277,10 +277,10 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 - **Contents:**
   - A venv at `/opt/bacnet` with BACpypes3 and `pydantic`, which the
     `cm-bbmd.service` unit runs. The unit, `cm_bbmd.py`, and its settings are
-    injected by the topology (`phenix-injects/bbmd/`), and the startup hook
+    injected by the topology (`topology/phenix-injects/bbmd/`), and the startup hook
     enables the unit on ot-svc and bas-bbmd only.
   - `dnsmasq` is installed and disabled. The injected plant zone
-    (`phenix-injects/ot-svc/`, `phenix-injects/inet-traffic/`) and the startup
+    (`topology/phenix-injects/ot-svc/`, `topology/phenix-injects/inet-traffic/`) and the startup
     hooks configure and start it.
   - `/etc/cherrymountain` and `/usr/local/lib/cm-bbmd`.
   - The Wazuh agent, disabled ([Wazuh agent](#wazuh-agent)).
@@ -329,7 +329,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     after the nftables forward policy has loaded.
   - `/etc/wireguard` (mode 0700) and `/usr/local/lib/cm-wireguard`.
   - The Wazuh agent, disabled.
-  - The topology injects the rest from `phenix-injects/wireguard/`: the nftables
+  - The topology injects the rest from `topology/phenix-injects/wireguard/`: the nftables
     policy that pins the vendor peer to dmz-jump on TCP 443, `cm_wg_watch.py`
     with its unit (it writes a line for every tunnel handshake, new endpoint, and
     timeout, which Wazuh reads), and the startup hook. The phenix `wireguard`
@@ -353,7 +353,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   - Four container images as compressed on-disk copies under
     `/var/lib/cm-guacamole/images`, listed in `/etc/cherrymountain/images.list`.
     A build has no Docker daemon, so `cm-load-images.service` (injected, from
-    `phenix-injects/docker/`) loads them into Docker at the first boot and deletes
+    `topology/phenix-injects/docker/`) loads them into Docker at the first boot and deletes
     the copies.
   - The stock PostgreSQL schema (`001-create-schema.sql`, checked against the
     Apache checksum) in `/opt/cherrymountain/guacamole/initdb`. The stock
@@ -367,7 +367,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     Wazuh agent watches.
   - The Wazuh agent, disabled.
   - The topology injects the Compose file, the nginx TLS front end, the units,
-    and the settings from `phenix-injects/guacamole/`. TOTP and the recording
+    and the settings from `topology/phenix-injects/guacamole/`. TOTP and the recording
     storage extension are inside the pinned `guacamole/guacamole` image, and are
     switched on by environment variables.
   - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening-on-the-vendor-path),
@@ -401,14 +401,14 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     boot by `cm-load-images.service`. One image serves both sizing profiles: the
     full profile (8 vCPU, 48 GB in the topology, 24 GB at the least) and the slim
     profile (4 vCPU / 12 GB) differ in their settings file
-    (`phenix-injects/malcolm/malcolm-config-<profile>.yaml`), the services that
+    (`topology/phenix-injects/malcolm/malcolm-config-<profile>.yaml`), the services that
     start, and the heap sizes (`profiles.sh`; `CM_MALCOLM_PROFILE=auto` picks by
     memory, and the full profile's OpenSearch heap follows the memory too).
   - Open vSwitch, enabled, for the mirror app's `setupOVS`.
   - The host settings of Malcolm's installer (all of its sysctl values, among
     them `vm.max_map_count` and `vm.overcommit_memory`, and its limits).
   - The Wazuh agent, disabled.
-  - The topology injects the sensor from `phenix-injects/malcolm/`. The first boot
+  - The topology injects the sensor from `topology/phenix-injects/malcolm/`. The first boot
     (`cm-malcolm-provision`) runs Malcolm's own configurator on the profile's
     settings file (`scripts/configure --non-interactive
     --import-malcolm-config-file`), which writes `config/*.env` and the compose
@@ -449,7 +449,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     (7.10.2, the build that pairs with the indexer), installed from the packages
     with all four services disabled. Everything that depends on the VM's address,
     the certificates, and the passwords happens at the first boot, in
-    `cm-wazuh-provision.service` (`phenix-injects/wazuh/`), so the range needs no
+    `cm-wazuh-provision.service` (`topology/phenix-injects/wazuh/`), so the range needs no
     internet.
   - Wazuh's certificate tool and password tool (copied from the pinned
     `wazuh-indexer` package, which ships them), Filebeat template, and Filebeat
@@ -493,7 +493,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     library only (it does not depend on the pydantic 2.11.7 that the image
     installs with pip for the range's other scripts). The script starts
     Chromium with `--remote-debugging-pipe` (no port) and signs in to FUXA as
-    `operator` for it ([HMI kiosk](../apps/cherrymountain_apps/cherrymountain/README.md#hmi-kiosk)).
+    `operator` for it ([HMI kiosk](../../apps/cherrymountain_apps/cherrymountain/README.md#hmi-kiosk)).
     Checked with the packaged `/usr/bin/chromium`: its `exec` keeps the pipe's
     descriptors 3 and 4, `/etc/chromium.d/cm-range` adds `--no-sandbox` as the
     root session needs, and an extension's content script does not run under
@@ -508,7 +508,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   - The Wazuh agent, disabled.
   - The roles differ only in what is injected: the app's kiosk script, desktop
     entry, and URL (HMIs); protonuke (`corp-ws` and `vendor-ws`); the scripted
-    vendor session (`vendor-ws`, `phenix-injects/desktop/`); and the console
+    vendor session (`vendor-ws`, `topology/phenix-injects/desktop/`); and the console
     launcher (`soc-analyst`).
 - **Build:** the commands above, with `<name>` set to `cm-desktop`, and then
   `phenix image inject-miniexe /usr/local/bin/protonuke <dir>/cm-desktop.qc2`
@@ -540,7 +540,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   - xrdp, enabled, with a polkit rule for the color-manager prompt and
     `xfce4-session` in `/etc/skel/.xsession`, so an RDP login lands in Xfce.
   - The Wazuh agent, disabled.
-  - The topology injects the vendor account setup (`phenix-injects/ews/`). It
+  - The topology injects the vendor account setup (`topology/phenix-injects/ews/`). It
     creates the technicians' accounts in the group `cm-engineers`, which may
     read the PLC credential in `/etc/default/cm-ews`, so `cm_plc_tool.py` runs
     as the technician.
@@ -609,7 +609,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 
 ## Apps
 
-The `cherrymountain` phenix app is in [`apps/`](../apps/README.md), with its
+The `cherrymountain` phenix app is in [`apps/`](../../apps/README.md), with its
 own README for its metadata, stages, and tests. It injects what differs between
 hosts of one image (PLC programs, FUXA projects, kiosk scripts, passwords), so
 the images stay the same for every variant.

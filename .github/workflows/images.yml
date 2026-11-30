@@ -3,7 +3,7 @@
 #
 #   oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest
 #
-# One job per image: every config in phenix-images/ (cm-*.yml), and VyOS, which
+# One job per image: every config in topology/phenix-images/ (cm-*.yml), and VyOS, which
 # the images repository's script builds. The cm-svc job also publishes
 # cm-svc-protonuke, its copy with protonuke. The jobs set up the same phenix and
 # the same pinned minimega as the Spikes workflow (.github/actions/cm-lab), so
@@ -30,11 +30,11 @@ on:
   push:
     branches: [main]
     paths:
-      - 'phenix-images/cm-*.yml'
+      - 'topology/phenix-images/cm-*.yml'
       - '.github/workflows/images.yml'
   pull_request:
     paths:
-      - 'phenix-images/cm-*.yml'
+      - 'topology/phenix-images/cm-*.yml'
       - '.github/workflows/images.yml'
       - 'tools/ci/select_images.py'
   schedule:
@@ -45,7 +45,7 @@ on:
       images:
         description: >-
           Images to build, space-separated (empty builds all): the names of the
-          configs in phenix-images/ (cm-sim, cm-otsim, ...) and vyos
+          configs in topology/phenix-images/ (cm-sim, cm-otsim, ...) and vyos
         type: string
         default: ''
       phenix-ref:
@@ -93,7 +93,7 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           sparse-checkout: |
-            phenix-images
+            topology/phenix-images
             tools/ci
           persist-credentials: false
 
@@ -159,7 +159,7 @@ jobs:
         with:
           sparse-checkout: |
             .github/actions
-            phenix-images
+            topology/phenix-images
             spikes/ci
           persist-credentials: false
 
@@ -186,7 +186,7 @@ jobs:
           sudo modprobe nbd max_part=8 || true
           df -h /
 
-      # The same three commands as the user guide and phenix-images/README.md,
+      # The same three commands as the user guide and topology/phenix-images/README.md,
       # with phenix on the runner instead of in its container.
       - name: Build the image
         if: matrix.image != 'vyos'
@@ -196,7 +196,7 @@ jobs:
           sudo mkdir -p /etc/phenix
           mkdir -p out
           out=$PWD/out
-          "${phenix[@]}" config create "phenix-images/$IMAGE.yml"
+          "${phenix[@]}" config create "topology/phenix-images/$IMAGE.yml"
           (cd "$out" && "${phenix[@]}" image build -o "$out" -c -x "$IMAGE")
           "${phenix[@]}" image inject-miniexe /usr/local/bin/miniccc "$out/$IMAGE.qc2"
           case "$IMAGE" in

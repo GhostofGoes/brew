@@ -24,9 +24,9 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
-TOPOLOGY: Path = Path(__file__).resolve().parents[2]
-PLCBUILD: Path = TOPOLOGY / "plc" / "common" / "plcbuild.py"
-GEN_PROGRAM: Path = TOPOLOGY / "plc" / "common" / "gen_program.mjs"
+REPO: Path = Path(__file__).resolve().parents[2]
+PLCBUILD: Path = REPO / "plc" / "common" / "plcbuild.py"
+GEN_PROGRAM: Path = REPO / "plc" / "common" / "gen_program.mjs"
 #: The strucpp commit plc/common/build_zip.sh pins.
 STRUCPP_REF: str = "fcccfbdf53704fad1f5e71dd2a05d440b9028b47"
 INSTANCE: str = "INSTANCE0"

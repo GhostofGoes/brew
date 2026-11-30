@@ -14,10 +14,10 @@ from typing import Any
 
 import pytest
 
-from fuxa_test_support import ROOT, build_project, load_builder
+from fuxa_test_support import REPO, build_project, load_builder
 
 BUILDER = load_builder()
-TOKENS: dict[str, Any] = json.loads((ROOT / "brand" / "tokens.json").read_text())
+TOKENS: dict[str, Any] = json.loads((REPO / "brand" / "tokens.json").read_text())
 BRAND_COLORS: dict[str, str] = {k.lower(): v.lower() for k, v in TOKENS["colors"].items()}
 ALARM_COLORS: set[str] = {v.lower() for v in TOKENS["reserved_for_alarms"].values()}
 HEX: re.Pattern[str] = re.compile(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b")

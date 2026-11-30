@@ -67,7 +67,7 @@ WATER_CP: float = 4180.0  # J/(kg K)
 GRAIN_CP: float = 0.4 * WATER_CP
 #: What the strike liquor loses to the pipe and the tun between the HLT and the
 #: grist (K). The strike temperature allows for it (``Autopilot.strike_c`` here,
-#: ``STRIKE_LOSS_K`` in fuxa/build_project.py for the batch engine).
+#: ``STRIKE_LOSS_K`` in topology/fuxa/build_project.py for the batch engine).
 STRIKE_LOSS_K: float = 1.0
 WORT_CP: float = 4000.0
 GLYCOL_CP: float = 3800.0

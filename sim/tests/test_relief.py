@@ -12,7 +12,7 @@ from cherrymountain_sim.cellar import Cellar, Environment, InitialState
 from cherrymountain_sim.federate import CellarFederate, HelicsConfig, build
 from cherrymountain_sim.relief import ReliefValve, ReliefValveConfig
 
-GENERATED: Path = Path(__file__).resolve().parents[2] / "plant" / "generated"
+GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated"
 AMBIENT_PSIA: float = 12.1
 
 

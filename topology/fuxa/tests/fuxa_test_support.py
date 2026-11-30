@@ -14,7 +14,9 @@ from typing import Any
 import pytest
 
 FUXA_DIR: Path = Path(__file__).resolve().parents[1]
+#: The topology directory, and the repository root above it.
 ROOT: Path = FUXA_DIR.parent
+REPO: Path = ROOT.parent
 NODE: str | None = shutil.which("node")
 NODE_MESSAGE: str = (
     "node not found: the batch engine tests run the generated FUXA script under "

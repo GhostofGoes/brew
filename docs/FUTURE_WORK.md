@@ -74,7 +74,7 @@ start.
 - FUXA reading the BAS controllers through the BBMDs, and the null value the
   BACnet module sends on a relinquish.
 - The trends with FUXA's InfluxDB store: the first hour of a trend
-  ([fuxa/README.md](../fuxa/README.md#the-process-graphics)).
+  ([topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)).
 - The kiosk script on a kiosk VM.
 - The historian's panels and records task with FUXA writing: the queries now
   filter on `name`, the tag key FUXA's store writes (checked against FUXA's

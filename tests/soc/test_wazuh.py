@@ -2,7 +2,7 @@
 
 There is no Wazuh in the repository's CI, so this is a structural test plus a
 small evaluator of the rule options the rules use. It checks that every sample
-line of phenix-injects/wazuh/samples.txt is decoded into the fields its rules
+line of topology/phenix-injects/wazuh/samples.txt is decoded into the fields its rules
 need and ends at the rule the line names. The evaluator knows only the options in
 cherrymountain_rules.xml; a rule that uses a new option fails the test until the
 evaluator learns it, which is intended.

@@ -6,7 +6,7 @@ package with two executables:
 
 | Executable | What | README |
 |---|---|---|
-| `phenix-app-cherrymountain` | User app: validates the scenario against `plant/plant.yaml`, renders and injects every per-host file, watches provisioning and plant KPIs, exports data at cleanup | [cherrymountain_apps/cherrymountain/README.md](cherrymountain_apps/cherrymountain/README.md) |
+| `phenix-app-cherrymountain` | User app: validates the scenario against `topology/plant/plant.yaml`, renders and injects every per-host file, watches provisioning and plant KPIs, exports data at cleanup | [cherrymountain_apps/cherrymountain/README.md](cherrymountain_apps/cherrymountain/README.md) |
 | `phenix-scorch-component-plantevent` | SCORCH component: posts operational events (batch, outage, genset exercise, chiller fault, CO2 release and leak, gas-detection failure, refrigerant leak, BESS thermal event, jam, CIP panel, weather step) to the sim-ctl event API | [cherrymountain_apps/plantevent/README.md](cherrymountain_apps/plantevent/README.md) |
 
 Both follow [sceptre-phenix-apps](https://github.com/sandialabs/sceptre-phenix-apps):
@@ -73,7 +73,8 @@ The tests read plant.yaml, the plantgen output, the program ZIPs (Git LFS), and
 the FUXA builder from this repository, and run the app's stages on two recorded
 experiments, `cherrymountain_apps/cherrymountain/tests/fixtures/experiment-ci.json`
 and `experiment-full.json`. After a change to a ci or full topology or scenario
-file in `phenix-configs/`, to `phenix-ci.yml`, or to `phenix.yml`, re-record both:
+file in `topology/phenix-configs/`, to `topology/phenix-ci.yml`, or to `topology/phenix.yml`,
+re-record both:
 
 ```shell
 python3 -I cherrymountain_apps/cherrymountain/tests/build_fixtures.py
@@ -87,9 +88,9 @@ python3 -I cherrymountain_apps/cherrymountain/tests/build_fixtures.py
 - **Event API** (cherrymountain_sim on sim-ctl, guest port 8080):
   `GET /api/v1/health`, `POST /api/v1/events` (`{"event": <kind>, ...}`), and
   `GET /api/v1/kpis` (see `cherrymountain/kpi.py` for the fields).
-- **Program ZIPs:** `phenix-injects/openplc/<program>.zip` for ci and
-  `phenix-injects/openplc/<variant>/<program>.zip` for full and lite; an OPC UA
+- **Program ZIPs:** `topology/phenix-injects/openplc/<program>.zip` for ci and
+  `topology/phenix-injects/openplc/<variant>/<program>.zip` for full and lite; an OPC UA
   PLC also needs its compile's `debug_map.json`, inside the ZIP or at
   `plc/<program>/debug_map.json`.
 - **BBMD:** the topology injects `cm-bbmd.service` and its settings from
-  `phenix-injects/bbmd/`; the app only checks the BBMD hosts.
+  `topology/phenix-injects/bbmd/`; the app only checks the BBMD hosts.

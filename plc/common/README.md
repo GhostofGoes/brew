@@ -38,10 +38,10 @@ brewhouse federate and the FUXA batch engine
 (`test_brewhouse_control_path.py`), plc-cellar and plc-packaging against their
 federates (`test_plc_cellar.py`, `test_plc_packaging.py`), and plc-utilities' CIP
 sequence with its inputs set by hand (`test_plc_utilities.py`)
-(`sim/README.md`, `fuxa/README.md`).
+(`sim/README.md`, `topology/fuxa/README.md`).
 
 ```shell
-plc/common/build_zip.sh plc-utilities --variant full    # writes phenix-injects/openplc/full/plc-utilities.zip
+plc/common/build_zip.sh plc-utilities --variant full    # writes topology/phenix-injects/openplc/full/plc-utilities.zip
 plc/common/build_zip.sh --all                           # every PLC, full and lite
 plc/common/build_zip.sh --all --check                   # fail if a committed ZIP is stale
 python3 -I plc/common/plcbuild.py plc-power --check-only  # the program checks only (no Node)

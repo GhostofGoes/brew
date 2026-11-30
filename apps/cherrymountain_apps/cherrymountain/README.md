@@ -46,15 +46,18 @@ belongs to the process that starts the experiment:
 
 ## Inputs it reads
 
-Everything comes from `sourceDir`, the cherrymountain-brewery directory inside
-the phenix container (`phenix workflow apply` reads it from there):
+Everything comes from `sourceDir`: the topology directory, which is
+`topology/` of this repository and `/phenix/topologies/cherrymountain-brewery`
+inside the phenix container (`phenix workflow apply` reads it from there). The
+paths of this table are relative to it, and the app needs nothing from the
+rest of the repository:
 
 | Input | Used for |
 |---|---|
 | `plant/plant.yaml` (through `tools/plantgen`) | Hosts, interfaces, roles, federates, northbound protocols |
 | `plant/generated/<variant>/` | `helics.json`, `openplc/<plc>/modbus_*.json`, `tags.json`, `registers.json` |
 | `phenix-injects/openplc/<program>.zip` (ci), `phenix-injects/openplc/<variant>/<program>.zip` (full, lite) | The program ZIPs that `plc/plc-cellar/build_zip.sh` and `plc/common/build_zip.sh` build (Git LFS; a pointer file fails pre-start with a message that says to run `git lfs pull`) |
-| `fuxa/build_project.py` | The FUXA project of each FUXA host (scada-fuxa, and bas-fuxa in full and lite), built for the variant |
+| `fuxa/build_project.py` (with `recipes/fire-of-the-phenix.json` and `phenix-injects/brand/tokens.json`) | The FUXA project of each FUXA host (scada-fuxa, and bas-fuxa in full and lite), built for the variant. The builder takes the batch engine's parameters from the recipe and the frame's colors from the tokens |
 | `phenix-injects/openplc/`, `phenix-injects/fuxa/` | The provisioning scripts and units, injected as they are |
 | `phenix-injects/brand/`, `phenix-injects/grafana/` | The brewery's mark, icons, and colors (copies of `brand/` that `sync.py` keeps), and Grafana's image script. `brand.py` says which file goes where on which host |
 
@@ -68,7 +71,7 @@ App block:
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `variant` | name | required | plant.yaml variant (`ci`, `lite`, `full`) |
-| `sourceDir` | absolute path | `/phenix/topologies/cherrymountain-brewery` | The topology directory |
+| `sourceDir` | absolute path | `/phenix/topologies/cherrymountain-brewery` | The topology directory (`topology/` of this repository) |
 | `simCtl.hostname` | hostname | `sim-ctl` | HELICS root broker and event API host |
 | `simCtl.eventPort` | port | `8080` | Event API port inside sim-ctl |
 | `simCtl.timeout` | seconds | `10` | Event API request timeout |

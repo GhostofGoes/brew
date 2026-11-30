@@ -14,9 +14,12 @@ import pytest
 from cherrymountain_apps.cherrymountain.app import CherryMountain
 
 HERE: Path = Path(__file__).resolve().parent
-#: The cherrymountain-brewery directory: the app reads plant.yaml, the
-#: plantgen output, and phenix-injects/ from it, as sourceDir in a range.
-ROOT: Path = HERE.parents[3]
+#: The repository root.
+REPO: Path = HERE.parents[3]
+#: The topology directory (cherrymountain-brewery on a phenix host): the app
+#: reads plant.yaml, the plantgen output, and phenix-injects/ from it, as
+#: sourceDir in a range.
+ROOT: Path = REPO / "topology"
 EXPERIMENT: dict[str, Any] = json.loads(
     (HERE / "fixtures" / "experiment-ci.json").read_text()
 )

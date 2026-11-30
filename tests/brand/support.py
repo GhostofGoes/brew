@@ -11,8 +11,8 @@ from typing import Any
 import yaml
 
 ROOT: Path = Path(__file__).resolve().parents[2]
-INJECTS: Path = ROOT / "phenix-injects"
-CONFIGS: Path = ROOT / "phenix-configs"
+INJECTS: Path = ROOT / "topology" / "phenix-injects"
+CONFIGS: Path = ROOT / "topology" / "phenix-configs"
 PREFIX: str = "/phenix/injects/${BRANCH_NAME}/"
 
 

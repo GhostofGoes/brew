@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT: Path = Path(__file__).resolve().parents[3] / "phenix-injects" / "vrouter" / "cm-vyos-config.sh"
+SCRIPT: Path = Path(__file__).resolve().parents[3] / "topology" / "phenix-injects" / "vrouter" / "cm-vyos-config.sh"
 
 #: The VyOS script template. The session commands are ALIASES of vyatta_cfg_run, as
 #: vyatta-cfg makes them (functions/interpreter/vyatta-cfg-run), and `exit` is the

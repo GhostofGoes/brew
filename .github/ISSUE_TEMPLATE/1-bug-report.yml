@@ -15,7 +15,7 @@ body:
         - SCADA, HMI, or BAS (FUXA)
         - SOC (Malcolm, Wazuh, sensors)
         - Remote access (WireGuard, Guacamole)
-        - Images (phenix-images)
+        - Images (topology/phenix-images)
         - Tools (plantgen, netcheck, wangen, sync.py)
         - White-cell view (cm-viz)
         - CI, hooks, or the dev container

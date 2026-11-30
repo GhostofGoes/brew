@@ -52,12 +52,12 @@ def test_a_scheduled_run_builds_everything() -> None:
 
 
 def test_a_push_builds_the_configs_that_it_changed() -> None:
-    changed = ["phenix-images/cm-svc.yml", "phenix-images/cm-desktop.yml", "phenix-images/README.md"]
+    changed = ["topology/phenix-images/cm-svc.yml", "topology/phenix-images/cm-desktop.yml", "topology/phenix-images/README.md"]
     assert si.select("push", "", CONFIGS, changed) == ["cm-desktop", "cm-svc"]
 
 
 def test_a_push_that_changes_the_workflow_builds_everything() -> None:
-    assert si.select("push", "", CONFIGS, [si.WORKFLOW, "phenix-images/cm-sim.yml"]) == EVERYTHING
+    assert si.select("push", "", CONFIGS, [si.WORKFLOW, "topology/phenix-images/cm-sim.yml"]) == EVERYTHING
 
 
 def test_a_push_without_a_usable_base_builds_everything() -> None:
@@ -69,7 +69,7 @@ def test_a_push_that_changes_only_the_script_builds_nothing() -> None:
 
 
 def test_a_push_ignores_a_config_that_was_deleted() -> None:
-    assert si.select("push", "", CONFIGS, ["phenix-images/cm-gone.yml"]) == []
+    assert si.select("push", "", CONFIGS, ["topology/phenix-images/cm-gone.yml"]) == []
 
 
 @pytest.mark.parametrize("path", [si.WORKFLOW, si.SCRIPT])
@@ -78,7 +78,7 @@ def test_a_pull_request_that_changes_the_ci_code_builds_the_smoke_image(path: st
 
 
 def test_a_pull_request_builds_the_smoke_image_one_time() -> None:
-    changed = [si.WORKFLOW, "phenix-images/cm-svc.yml", "phenix-images/cm-sim.yml"]
+    changed = [si.WORKFLOW, "topology/phenix-images/cm-svc.yml", "topology/phenix-images/cm-sim.yml"]
     assert si.select("pull_request", "", CONFIGS, changed) == ["cm-svc", "cm-sim"]
 
 
@@ -87,7 +87,7 @@ def test_a_pull_request_without_a_usable_base_builds_the_smoke_image() -> None:
 
 
 def test_the_input_of_a_manual_run_is_ignored_for_other_events() -> None:
-    assert si.select("push", "cm-sim", CONFIGS, ["phenix-images/cm-svc.yml"]) == ["cm-svc"]
+    assert si.select("push", "cm-sim", CONFIGS, ["topology/phenix-images/cm-svc.yml"]) == ["cm-svc"]
 
 
 # --- publish and tags --------------------------------------------------------
@@ -169,10 +169,10 @@ def repo(tmp_path: Path) -> Path:
     commit(
         tmp_path,
         {
-            "phenix-images/cm-desktop.yml": "a\n",
-            "phenix-images/cm-sim.yml": "a\n",
-            "phenix-images/cm-svc.yml": "a\n",
-            "phenix-images/README.md": "a\n",
+            "topology/phenix-images/cm-desktop.yml": "a\n",
+            "topology/phenix-images/cm-sim.yml": "a\n",
+            "topology/phenix-images/cm-svc.yml": "a\n",
+            "topology/phenix-images/README.md": "a\n",
             si.WORKFLOW: "a\n",
             si.SCRIPT: "a\n",
             "README.md": "a\n",
@@ -186,10 +186,14 @@ def test_changed_paths_names_only_the_paths_that_select_the_images(repo: Path) -
     base = git(repo, "rev-parse", "HEAD")
     head = commit(
         repo,
-        {"phenix-images/cm-sim.yml": "b\n", "README.md": "b\n", si.SCRIPT: "b\n", "phenix-images/README.md": "b\n"},
+        {"topology/phenix-images/cm-sim.yml": "b\n", "README.md": "b\n", si.SCRIPT: "b\n", "topology/phenix-images/README.md": "b\n"},
         "second",
     )
-    assert si.changed_paths(base, head, repo) == ["phenix-images/README.md", "phenix-images/cm-sim.yml", si.SCRIPT]
+    changed = si.changed_paths(base, head, repo)
+    assert changed is not None
+    assert sorted(changed) == sorted(
+        ["topology/phenix-images/README.md", "topology/phenix-images/cm-sim.yml", si.SCRIPT]
+    )
 
 
 def test_changed_paths_is_empty_when_nothing_relevant_changed(repo: Path) -> None:
@@ -210,8 +214,8 @@ def test_changed_paths_does_not_take_the_base_as_an_option(repo: Path) -> None:
 
 
 def test_config_names_are_the_cm_configs_in_order(repo: Path) -> None:
-    (repo / "phenix-images" / "other.yml").write_text("a\n")
-    assert si.config_names(repo / "phenix-images") == ["cm-desktop", "cm-sim", "cm-svc"]
+    (repo / si.CONFIG_DIR / "other.yml").write_text("a\n")
+    assert si.config_names(repo / si.CONFIG_DIR) == ["cm-desktop", "cm-sim", "cm-svc"]
 
 
 # --- the command line, as the workflow calls it ------------------------------
@@ -238,7 +242,7 @@ def run_script(repo: Path, tmp_path: Path, **env: str) -> tuple[subprocess.Compl
 
 def test_a_push_to_main_writes_the_three_outputs(repo: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
     base = git(repo, "rev-parse", "HEAD")
-    head = commit(repo, {"phenix-images/cm-svc.yml": "b\n"}, "second")
+    head = commit(repo, {"topology/phenix-images/cm-svc.yml": "b\n"}, "second")
     done, outputs = run_script(repo, tmp_path_factory.mktemp("out"), GITHUB_EVENT_NAME="push", BASE=base)
     assert done.returncode == 0, done.stderr
     assert outputs == {"images": '["cm-svc"]', "publish": "true", "tags": f"{head[:7]} main latest"}

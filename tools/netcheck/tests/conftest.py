@@ -12,9 +12,11 @@ import pytest
 import yaml
 
 ROOT: Path = Path(__file__).resolve().parents[3]
+#: The topology directory, which holds the configs, the injects, and the workflows.
+TOPOLOGY: Path = ROOT / "topology"
 # sync.py and the BBMD service live outside the package.
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "phenix-injects" / "bbmd"))
+sys.path.insert(0, str(TOPOLOGY / "phenix-injects" / "bbmd"))
 
 
 @pytest.fixture(scope="session")
@@ -26,9 +28,9 @@ def repo() -> Path:
 def tree(tmp_path: Path) -> Path:
     """A copy of the configs and injects that a test can edit."""
     dst: Path = tmp_path / "cm"
-    shutil.copytree(ROOT / "phenix-configs", dst / "phenix-configs")
-    shutil.copytree(ROOT / "phenix-injects", dst / "phenix-injects")
-    for wf in ROOT.glob("phenix*.yml"):
+    shutil.copytree(TOPOLOGY / "phenix-configs", dst / "phenix-configs")
+    shutil.copytree(TOPOLOGY / "phenix-injects", dst / "phenix-injects")
+    for wf in TOPOLOGY.glob("phenix*.yml"):
         shutil.copy(wf, dst / wf.name)
     return dst
 

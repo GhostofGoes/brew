@@ -18,7 +18,7 @@ lists and alarm list. This file describes the ci project first, then
 
 `scada-fuxa-project.json` is the project that `cm-fuxa-provision` POSTs to
 FUXA's `/api/project` on scada-fuxa ([DESIGN.md
-12.2](../docs/DESIGN.md#122-fuxa-two-instances)). It is generated; do not edit it by
+12.2](../../docs/DESIGN.md#122-fuxa-two-instances)). It is generated; do not edit it by
 hand.
 
 ```shell
@@ -26,10 +26,10 @@ python3 -I build_project.py          # rewrite scada-fuxa-project.json
 python3 -I build_project.py --check  # fail if it is stale
 ```
 
-The builder reads `plant/generated/ci/fuxa/scada-fuxa-tags.json` and
-`plant/generated/ci/alarms.json`, so tag IDs, addresses, and alarm texts always
+The builder reads `topology/plant/generated/ci/fuxa/scada-fuxa-tags.json` and
+`topology/plant/generated/ci/alarms.json`, so tag IDs, addresses, and alarm texts always
 come from `plant.yaml`. After a change, run plantgen, then `build_project.py`,
-then `../sync.py` (it copies the project into `phenix-injects/fuxa/`).
+then `sync.py` (it copies the project into `topology/phenix-injects/fuxa/`).
 
 ## Contents
 
@@ -142,7 +142,7 @@ Packaging screens by name.
   only the Cellar asks whether the plant has the bright tanks.
 
 **How the elements are written for FUXA 1.3.6.** All of them were run in a real
-server against a stand-in plant ([docs/examples/capture](../docs/examples/capture/README.md)).
+server against a stand-in plant ([docs/examples/capture](../../docs/examples/capture/README.md)).
 
 | Element | FUXA item | Notes |
 |---|---|---|
@@ -166,7 +166,7 @@ To see a change, build the projects and run the capture scripts' FUXA
 The scada-fuxa project of `full` and `lite` (not ci, which has no brewhouse, and
 not bas-fuxa) carries one server script, `cmBatchEngine`, from `batch_engine.js`,
 and a **Batch** view after Brewhouse ([DESIGN.md
-12.2](../docs/DESIGN.md#122-fuxa-two-instances)). The script runs every second and
+12.2](../../docs/DESIGN.md#122-fuxa-two-instances)). The script runs every second and
 sequences the ten phases of plc-brewhouse, one brew after another: set the
 phase's setpoints and parameter, command Start, wait for Complete, command Reset,
 go on to the next. The recipe's numbers (grain bill, mash steps, boil and
@@ -221,7 +221,7 @@ it.
 FUXA's script API and a simulator of plc-brewhouse and the cellar's status:
 
 ```shell
-python3 -m pytest fuxa/tests         # from the repository root
+python3 -m pytest topology/fuxa/tests         # from the repository root
 ```
 
 `test_batch_engine.py` runs 25 scenarios (an unattended brew, a double brew day,
@@ -237,7 +237,7 @@ against the compiled PLC and the federates.
 
 ## The brand on FUXA's screens
 
-Both FUXA hosts wear the brewery's frame ([brand/README.md](../brand/README.md)): the
+Both FUXA hosts wear the brewery's frame ([brand/README.md](../../brand/README.md)): the
 header is ink with paper text, the brewery's name, and a 3 px ember stripe under it; the
 menu is coal with paper text and the full mark (48 px) at its top; the tab has the
 brewery's icon and the title "CherryMountain Brewery SCADA" (or "... BAS"); and the sign-in
@@ -255,8 +255,10 @@ the reserved colors. Where each piece comes from:
 | The page title | `66-fuxa-brand.sh` rewrites `<title>FUXA</title>` in `client/dist/index.html` from `FUXA_TITLE` (the app writes it from the host's role; the ci slice's `fuxa.env` holds it). FUXA has no setting for it | `client/dist/index.html` at the pin |
 
 Everything on the table that is a file comes from `brand/` through `sync.py`'s copies in
-`phenix-injects/brand/`; the cherrymountain app injects it (`brand.py`) and the ci topology
-injects the same files. `tests/test_brand.py` checks that the frame colors are the tokens,
+`topology/phenix-injects/brand/`; the cherrymountain app injects it (`brand.py`) and the ci topology
+injects the same files. The builder reads the colors from that copy of `tokens.json` too,
+because on a phenix host it runs with only `topology/`: after a change to
+`brand/tokens.json`, run `sync.py` before the builder. `tests/test_brand.py` checks that the frame colors are the tokens,
 that the CSS names only brand colors (and no alarm color), that every rule starts in the
 frame, that no view paints a brand color, that the alarm levels keep their reserved colors,
 and that the Batch view's buttons keep their own readable style.

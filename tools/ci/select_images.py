@@ -6,7 +6,7 @@ repository root. It prints three outputs and appends them to the file that
 ``GITHUB_OUTPUT`` names:
 
 * ``images``: a JSON list of the build jobs to run. A name is an image config
-  in ``phenix-images/`` (``cm-sim``) or ``vyos``.
+  in ``topology/phenix-images/`` (``cm-sim``) or ``vyos``.
 * ``publish``: ``true`` or ``false``.
 * ``tags``: the registry tags of the run, separated by spaces.
 
@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 #: The directory of the image configs. A config is a file ``cm-<name>.yml``.
-CONFIG_DIR: str = "phenix-images"
+CONFIG_DIR: str = "topology/phenix-images"
 #: The workflow that calls this script. A change to it rebuilds every image.
 WORKFLOW: str = ".github/workflows/images.yml"
 #: This script.

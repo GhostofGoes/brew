@@ -70,7 +70,7 @@ class TagRecord(BaseModel):
 
 
 class TagsFile(BaseModel):
-    """``plant/generated/<variant>/tags.json``."""
+    """``topology/plant/generated/<variant>/tags.json``."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 

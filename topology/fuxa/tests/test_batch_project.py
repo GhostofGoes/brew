@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from fuxa_test_support import FUXA_DIR, ROOT, build_project, load_builder
+from fuxa_test_support import FUXA_DIR, REPO, ROOT, build_project, load_builder
 
 BUILDER = load_builder()
 ENGINE_TAGS = {t.name for t in BUILDER.BATCH_TAGS}
@@ -167,7 +167,7 @@ def test_the_recipe_gives_the_phase_parameters() -> None:
 def test_the_strike_allowance_is_what_the_simulated_liquor_loses() -> None:
     """The engine adds to the strike temperature what the liquor loses on its way
     to the grist; the simulation takes the same from it (brewhouse.py)."""
-    text = (ROOT / "sim" / "cherrymountain_sim" / "brewhouse.py").read_text(encoding="utf-8")
+    text = (REPO / "sim" / "cherrymountain_sim" / "brewhouse.py").read_text(encoding="utf-8")
     match = re.search(r"^STRIKE_LOSS_K: float = ([0-9.]+)$", text, flags=re.M)
     assert match is not None
     assert float(match.group(1)) == BUILDER.STRIKE_LOSS_K

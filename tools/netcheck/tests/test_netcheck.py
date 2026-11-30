@@ -305,7 +305,7 @@ def test_wazuh_agents_are_the_hosts_with_a_conduit_to_the_manager(repo: Path) ->
     none). bas-bbmd has no conduit and is not an agent."""
     import yaml
 
-    doc: dict[str, Any] = yaml.safe_load((repo / "plant" / "plant.yaml").read_text())
+    doc: dict[str, Any] = yaml.safe_load((repo / "topology" / "plant" / "plant.yaml").read_text())
     agents: set[str] = set(doc["variants"]["full"]["app"]["wazuh"]["agents"])
     reach: set[str] = {
         src
