@@ -2,7 +2,9 @@
 
 > Status: this document gives options.
 > [Section 9](#9-decisions-needed) marks the decisions of 2026-11-22 and
-> 2026-11-23. Nobody built any part of this plan.
+> 2026-11-23. Parts of this plan are built and tested offline or in CI, and
+> [section 8](#8-stages) gives the state of each stage. No site and no `wan`
+> variant started on VMs yet.
 > [DESIGN.md](../DESIGN.md) stays the design of the single-site range.
 >
 > Three spikes ran in a container with no VM. A spike is a short test of one
@@ -979,7 +981,9 @@ ran against Malcolm's own configurator:
   Logstash (5044/tcp) and OpenSearch (9200/tcp), creates the account `sensor`,
   installs the certificates, and uses the shared Arkime secret. It does so
   only when the app gave it the sensors' credentials. Without them it opens
-  no port, as in the single-site range.
+  no port, as in the single-site range. A known limit: the account `sensor`
+  can also sign in to the web pages of Malcolm, because the basic
+  authentication of Malcolm has no roles.
 - The credentials. The `cherrymountain` app makes them for an experiment that
   has `malcolm` and a sensor: the password of the account, the Arkime secret,
   a certificate authority, a server certificate for Logstash, and one client
@@ -1014,6 +1018,12 @@ ran against Malcolm's own configurator:
   outside the blocks of its site (check `wan-side`). A site's scenario now
   needs the `vrouter` app of
   [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27).
+- A known gap (2026-11-29): no edge filters the packets that are addressed
+  to the edge itself on its ISP links. The rulesets filter only what an edge
+  forwards, and at the head office the source filter covers only the
+  tunnels. A filter for those packets is not built yet. Such a filter accepts
+  IKE and ESP, BGP from the ISP of the link, and ICMP, and drops all other
+  packets.
 
 These parts do not exist yet:
 
@@ -1856,10 +1866,11 @@ State on 2026-11-24:
 State on 2026-11-25:
 
 - The app part of stage 3 exists. It is on the branch
-  `feat-cherrymountain-fleet-app` of the apps repository, and it did not run
-  on a VM. A site's app block names the site (`site: ep`). The app then reads
-  the site's files, uses the site's host names, and starts the site's HELICS
-  broker on `<code>-sim-ctl`. The broker listens on that host's MGMT address
+  `feat-cherrymountain-apps` of the apps repository since 2026-11-29 (before
+  that, on `feat-cherrymountain-fleet-app`), and it did not run on a VM. A
+  site's app block names the site (`site: ep`). The app then reads the site's
+  files, uses the site's host names, and starts the site's HELICS broker on
+  `<code>-sim-ctl`. The broker listens on that host's MGMT address
   only. The app's tests configure all four sites.
 - A site's scenario has no `helics` app. That app starts one root broker for
   an experiment, and two brokers on one host fail without a message. The

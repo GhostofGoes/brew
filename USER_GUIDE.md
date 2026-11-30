@@ -1515,6 +1515,16 @@ has the full list.
   that BBT-202 has beer that does not reach the filler.
 - The time limits of the batch engine are estimates. If a healthy phase is
   held for "phase timed out", press **Restart**, and tell us which phase.
+- The first-boot script of malcolm gives the secret of Arkime to a program of
+  Malcolm on its command line. With no sensor, that secret is the Malcolm
+  password. While the script runs, each user of that VM can read the secret
+  in the list of processes. The script of a sensor does the same.
+- The multi-site parts have two more limits:
+  - No edge router filters the packets that are addressed to the router
+    itself on its ISP links. The rulesets filter only what a router forwards.
+  - The account `sensor`, which the sensors of the sites use at Malcolm, can
+    also sign in to the web pages of Malcolm. The basic authentication of
+    Malcolm has no roles.
 
 ## Where to go next
 
