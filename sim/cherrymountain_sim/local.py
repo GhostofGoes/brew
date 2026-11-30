@@ -7,7 +7,7 @@ k + 1. Used by the tests (whole-plant smoke test, event routing) and for quick
 demos::
 
     python -m cherrymountain_sim.local \
-        --config plant/generated/full/helics.json --hours 2
+        --config topology/plant/generated/full/helics.json --hours 2
 """
 
 from __future__ import annotations

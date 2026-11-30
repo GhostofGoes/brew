@@ -3,8 +3,8 @@
 `cm_otsim_bacnet.py` is a BACnet/IP server for ot-sim devices. ot-sim has
 Modbus and DNP3 modules but no BACnet one, and the three building controllers
 (`bas-rtu-taproom`, `bas-coldroom`, `bas-vent`) must serve BACnet to bas-fuxa
-and, through the BBMDs, to scada-fuxa ([DESIGN.md §8.1](../../docs/DESIGN.md#81-spaces-equipment-and-bacnet-devices),
-[§16](../../docs/DESIGN.md#16-new-and-extended-software)).
+and, through the BBMDs, to scada-fuxa ([DESIGN.md §8.1](../../../docs/DESIGN.md#81-spaces-equipment-and-bacnet-devices),
+[§16](../../../docs/DESIGN.md#16-new-and-extended-software)).
 
 It needs no fork of ot-sim: the ot-sim CPU module starts it like any other
 module, and it talks to the device's message bus.
@@ -100,10 +100,10 @@ things for every ot-sim host that `plant.yaml` gives a BACnet endpoint
 (`render_otsim` in the app's `render.py`):
 
 1. It adds the `io` element and its CPU module entry, built from
-   `plant/generated/<variant>/helics.json` as the `ot-sim` app builds them for a
+   `topology/plant/generated/<variant>/helics.json` as the `ot-sim` app builds them for a
    Modbus device.
 2. It adds the `bacnet` element, built from
-   `plant/generated/<variant>/bacnet/<host>.json`, and the CPU module entry
+   `topology/plant/generated/<variant>/bacnet/<host>.json`, and the CPU module entry
    `/opt/otsim-venv/bin/python -I /usr/local/lib/cm-otsim/cm_otsim_bacnet.py {{config_file}}`.
 3. It injects this file to `/usr/local/lib/cm-otsim/` and adds the
    `helics/federate` annotation, so the `helics` app starts the broker for
@@ -145,7 +145,7 @@ the EWS, against this module on loopback.
 
 The EWS reaches the BAS devices by unicast through `fw-ot`. A write from the
 EWS is what the Suricata and Zeek BACnet-write detections watch for
-([DESIGN.md §14](../../docs/DESIGN.md#14-blue-team-monitoring)).
+([DESIGN.md §14](../../../docs/DESIGN.md#14-blue-team-monitoring)).
 
 ## Tests
 

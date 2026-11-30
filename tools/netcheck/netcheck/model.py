@@ -16,8 +16,8 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-#: The repository root (this file is tools/netcheck/netcheck/model.py).
-ROOT: Path = Path(__file__).resolve().parents[3]
+#: The topology directory (this file is tools/netcheck/netcheck/model.py).
+ROOT: Path = Path(__file__).resolve().parents[3] / "topology"
 
 
 class LoadError(Exception):

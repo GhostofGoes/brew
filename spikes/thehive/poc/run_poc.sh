@@ -76,8 +76,8 @@ wazuh() {
     || docker run -d --name wz-poc --network "${NET}-int" "$WAZUH_IMAGE" > /dev/null
   # wazuh-control status exits 1 while optional daemons (clusterd, maild) are off.
   wait_for 300 "Wazuh manager" docker exec wz-poc pgrep -f wazuh-analysisd
-  docker cp "${CM}/phenix-injects/wazuh/cherrymountain_rules.xml" wz-poc:/var/ossec/etc/rules/cherrymountain_rules.xml
-  docker cp "${CM}/phenix-injects/wazuh/cherrymountain_decoders.xml.in" wz-poc:/var/ossec/etc/decoders/cherrymountain_decoders.xml
+  docker cp "${CM}/topology/phenix-injects/wazuh/cherrymountain_rules.xml" wz-poc:/var/ossec/etc/rules/cherrymountain_rules.xml
+  docker cp "${CM}/topology/phenix-injects/wazuh/cherrymountain_decoders.xml.in" wz-poc:/var/ossec/etc/decoders/cherrymountain_decoders.xml
   docker cp "${HERE}/cm_wazuh_case.py" wz-poc:/var/ossec/integrations/custom-cm-case.py
   docker cp "${HERE}/custom-cm-case" wz-poc:/var/ossec/integrations/custom-cm-case
   docker exec wz-poc chown root:wazuh /var/ossec/integrations/custom-cm-case /var/ossec/integrations/custom-cm-case.py \
@@ -126,12 +126,12 @@ send() {
   start=$(count_alerts)
   log "TheHive alerts before: ${start}"
   {
-    grep -E '^100105\|' "${CM}/phenix-injects/wazuh/samples.txt"
-    grep -E '^100302,' "${CM}/phenix-injects/wazuh/samples.txt"
-    grep -E '^100411\|' "${CM}/phenix-injects/wazuh/samples.txt"
-    grep -E '^100101\|' "${CM}/phenix-injects/wazuh/samples.txt"
-    grep -E '^100101\|' "${CM}/phenix-injects/wazuh/samples.txt"
-    grep -E '^100201,' "${CM}/phenix-injects/wazuh/samples.txt"
+    grep -E '^100105\|' "${CM}/topology/phenix-injects/wazuh/samples.txt"
+    grep -E '^100302,' "${CM}/topology/phenix-injects/wazuh/samples.txt"
+    grep -E '^100411\|' "${CM}/topology/phenix-injects/wazuh/samples.txt"
+    grep -E '^100101\|' "${CM}/topology/phenix-injects/wazuh/samples.txt"
+    grep -E '^100101\|' "${CM}/topology/phenix-injects/wazuh/samples.txt"
+    grep -E '^100201,' "${CM}/topology/phenix-injects/wazuh/samples.txt"
   } | cut -d'|' -f2- > "${WORK}/lines.log"
   local t0=$SECONDS
   docker cp "${WORK}/lines.log" wz-poc:/tmp/lines.log

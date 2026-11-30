@@ -19,7 +19,7 @@ import yaml
 
 from soc_paths import CONFIGS, INJECTS, ROOT, topology_nodes  # noqa: F401
 
-IMAGES: Path = ROOT / "phenix-images"
+IMAGES: Path = ROOT / "topology" / "phenix-images"
 PREFIX: str = "/phenix/injects/${BRANCH_NAME}/"
 USES_PYDANTIC: re.Pattern[str] = re.compile(r"^(?:from|import) pydantic\b", re.MULTILINE)
 PIP_PYDANTIC_2: re.Pattern[str] = re.compile(r'pip3? install [^\n]*"pydantic==2\.')

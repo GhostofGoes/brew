@@ -10,7 +10,7 @@ caption in the README says which.
 | `capture_all.sh` | Runs everything below in order and writes the PNGs to `docs/examples/` |
 | `viz_shots.py` | cm-viz: runs the offline federation (`LocalSource`), plays a viz scenario, serves the real page, and has headless Chromium take the picture once a condition on the frame holds |
 | `fuxa_snapshot.py` | Runs the offline federation to a moment of a scenario and writes the values the stand-in plant serves (see the file's header for which values come from where, including the bottling line's staged PLC outputs) |
-| `fuxa_plant.mjs`, `fuxa_s7.cjs` | The stand-in plant: OPC UA (plc-brewhouse), Modbus TCP (plc-cellar, plc-utilities, plc-power), S7 (plc-packaging), and BACnet servers on loopback that serve a snapshot. With `--live-batch` the brewhouse handshake is the tests' port of plc-brewhouse's program (`fuxa/tests/brewhouse_sim.mjs`) |
+| `fuxa_plant.mjs`, `fuxa_s7.cjs` | The stand-in plant: OPC UA (plc-brewhouse), Modbus TCP (plc-cellar, plc-utilities, plc-power), S7 (plc-packaging), and BACnet servers on loopback that serve a snapshot. With `--live-batch` the brewhouse handshake is the tests' port of plc-brewhouse's program (`topology/fuxa/tests/brewhouse_sim.mjs`) |
 | `fuxa_prep.py` | Copies a generated FUXA project with only the device addresses changed to the loopback ones |
 | `fuxa_run.sh` | Starts the plant and a real FUXA 1.3.6 server, then runs the range's own `cm-fuxa-provision.sh` (admin password, operator account, project import) |
 | `fuxa_shots.cjs` | Playwright: opens FUXA views (optionally with the alarm list or the sign-in dialog open) and takes the picture |
@@ -23,7 +23,7 @@ caption in the README says which.
   HELICS) and plays one of the scenarios of `viz/cherrymountain_viz/scenarios.py`.
   The weather is the simulation's synthetic Denver year, because the TMY3 file is not
   on the machine that took the pictures.
-- **FUXA** is a real server with the unchanged `fuxa/full/*-project.json` (only the
+- **FUXA** is a real server with the unchanged `topology/fuxa/full/*-project.json` (only the
   devices' addresses were changed to loopback) and the range's own
   `cm-fuxa-provision.sh`. Behind it a stand-in plant serves values over OPC UA,
   Modbus TCP, S7, and BACnet/IP in place of the PLCs and building controllers. Every
@@ -87,7 +87,7 @@ caption in the README says which.
 - **The brew** is not staged. The Brewhouse and Batch pictures of `baseline-brew-day`
   and the brewhouse HMI station come from a run with `fuxa_run.sh up ... live`. The
   plant's values are those of 11:00, and the batch engine takes the tests' port of the
-  brewhouse PLC (`fuxa/tests/brewhouse_sim.mjs`) through its phases against them, so
+  brewhouse PLC (`topology/fuxa/tests/brewhouse_sim.mjs`) through its phases against them, so
   the phase bar, the batch counters, and the Batch view are live and the vessel
   values are not a brew's. A phase takes about 18 s. The batch engine passes the
   strike liquor in liters as the MASH_IN phase's parameter (`BH.BATCH.XC03.PARAM`,
@@ -109,7 +109,7 @@ caption in the README says which.
   files list them). Put that environment's `bin` first on `PATH`, or set `PYTHON`.
 - Node 22 and the `playwright` package with its Chromium (`NODE_PATH` must find it).
 - A FUXA 1.3.6 checkout with its `node_modules` (the `server/` directory of
-  `frangoteam/FUXA` at the commit `phenix-images/cm-fuxa.yml` pins, after `npm ci`).
+  `frangoteam/FUXA` at the commit `topology/phenix-images/cm-fuxa.yml` pins, after `npm ci`).
   Set `FUXA_SERVER` to that `server/` directory.
 - A directory with the two driver packages FUXA loads on demand. Set `FUXA_PKG`:
 
@@ -142,7 +142,7 @@ simulation to 11:00 of the plant's day (six snapshots) and cm-viz's scenes.
 ## What the pieces assume
 
 - FUXA runs in secure mode, as in the range. The views are the generated
-  `fuxa/full/*-project.json` files, unchanged but for the device addresses.
+  `topology/fuxa/full/*-project.json` files, unchanged but for the device addresses.
 - The BACnet driver of FUXA binds to a non-loopback address of the host and the
   `node-bacnet` server drops requests from `127.0.0.1`, so `fuxa_run.sh` uses the
   host's own address (`CM_BACNET_IFACE` overrides the one it finds) and the stand-in

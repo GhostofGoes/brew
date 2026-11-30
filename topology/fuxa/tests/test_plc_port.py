@@ -23,9 +23,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fuxa_test_support import FUXA_DIR, ROOT, require_node
+from fuxa_test_support import FUXA_DIR, REPO, require_node
 
-sys.path.insert(0, str(ROOT / "sim" / "tests"))
+sys.path.insert(0, str(REPO / "sim" / "tests"))
 import st_engine  # noqa: E402  (sim/tests is not a package)
 
 TRACE: Path = FUXA_DIR / "tests" / "plc_port_trace.mjs"

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Keep every variant's copies of generated files in step with their sources.
 
-phenix injects only what is under ``phenix-injects/`` (``phenix workflow apply``
+phenix injects only what is under ``topology/phenix-injects/`` (``phenix workflow apply``
 copies that directory to the server), so files that plantgen and the FUXA
 builder write elsewhere have to be copied there. This script owns those copies.
 It also embeds the app blocks that plantgen writes to
-``plant/generated/<variant>/phenix/<app>.yaml`` into the variant's scenario,
+``topology/plant/generated/<variant>/phenix/<app>.yaml`` into the variant's scenario,
 and checks that they stay current.
 
 A site of the fleet (``plant/sites.yaml``) is different: sync.py writes its
@@ -40,12 +40,12 @@ The ci variant also checks that the committed OpenPLC program ZIP
 
 The brand is the other thing this script copies. ``brand/`` is the one source of the
 mark and the colors; the screens take copies of its files: every file a VM or a
-page uses goes to ``phenix-injects/brand/``, the few cm-viz shows go to
+page uses goes to ``topology/phenix-injects/brand/``, the few cm-viz shows go to
 ``viz/cherrymountain_viz/web/brand/``, and the colors of ``brand/tokens.json`` become
 a ``tokens.css`` (custom properties) next to each set, and Grafana's sign-in background (a plain page
 in the dark page color) is made from them too. The Guacamole branding
 extension, a ``.jar`` that Guacamole only loads from ``extensions/``, is built here
-from its sources in ``phenix-injects/guacamole/branding/`` and the same brand files,
+from its sources in ``topology/phenix-injects/guacamole/branding/`` and the same brand files,
 stored without compression so the bytes are the same on every machine. ``--check``
 fails when any of them drifted from ``brand/``.
 
@@ -73,8 +73,8 @@ import yaml
 from pydantic import BaseModel
 
 ROOT: Path = Path(__file__).resolve().parent
-INJECTS: Path = ROOT / "phenix-injects"
-CONFIGS: Path = ROOT / "phenix-configs"
+INJECTS: Path = ROOT / "topology" / "phenix-injects"
+CONFIGS: Path = ROOT / "topology" / "phenix-configs"
 #: The repository's check-added-large-files limit.
 MAX_ZIP_BYTES: int = 4096 * 1024
 #: Apps whose order in a scenario matters (DESIGN.md 15.2).
@@ -97,7 +97,7 @@ END: re.Pattern[str] = re.compile(r"^  # sync:end (?P<name>[\w-]+)\s*$")
 
 
 class Copy(BaseModel):
-    """One file copied from its source of truth into phenix-injects/."""
+    """One file copied from its source of truth into topology/phenix-injects/."""
 
     src: Path
     dst: Path
@@ -129,7 +129,7 @@ def _ci_copies(generated: Path) -> list[Copy]:
             dst=INJECTS / "openplc" / "plc-cellar" / "conf" / "modbus_slave.json",
         ),
         Copy(
-            src=ROOT / "fuxa" / "scada-fuxa-project.json",
+            src=ROOT / "topology" / "fuxa" / "scada-fuxa-project.json",
             dst=INJECTS / "fuxa" / "scada-fuxa-project.json",
         ),
     ]
@@ -138,7 +138,7 @@ def _ci_copies(generated: Path) -> list[Copy]:
 def variants() -> dict[str, Variant]:
     out: dict[str, Variant] = {}
     for name in ("ci", "full", "lite"):
-        generated: Path = ROOT / "plant" / "generated" / name
+        generated: Path = ROOT / "topology" / "plant" / "generated" / name
         out[name] = Variant(
             name=name,
             scenario=CONFIGS / f"scenario-{name}.yml",
@@ -733,7 +733,7 @@ BRAND_NOT_COPIED: dict[str, str] = {
 #: The brand files cm-viz's page shows: the mark, the tab icon, and the ICO fallback.
 VIZ_BRAND_FILES: tuple[str, ...] = ("icon.svg", "icon-small.svg", "favicon.ico")
 #: The brand files inside the Guacamole extension, next to the generated tokens.css
-#: and the sources in phenix-injects/guacamole/branding/ (the manifest names them).
+#: and the sources in topology/phenix-injects/guacamole/branding/ (the manifest names them).
 GUAC_BRAND_FILES: tuple[str, ...] = ("icon.svg", "icon-64.png", "icon-256.png")
 GUAC_MANIFEST: str = "guac-manifest.json"
 #: A zip's own date for every entry: the extension's bytes depend on its contents only.
@@ -839,8 +839,8 @@ def xrdp_conf() -> str:
 
 
 def brand_copies() -> list[Copy]:
-    """``brand/`` into phenix-injects/brand/, and the files cm-viz shows into its web/brand/."""
-    injects: Path = ROOT / "phenix-injects" / "brand"
+    """``brand/`` into topology/phenix-injects/brand/, and the files cm-viz shows into its web/brand/."""
+    injects: Path = ROOT / "topology" / "phenix-injects" / "brand"
     viz: Path = ROOT / "viz" / "cherrymountain_viz" / "web" / "brand"
     copies: list[Copy] = [Copy(src=p, dst=injects / p.name) for p in brand_assets()]
     copies += [Copy(src=brand_dir() / n, dst=viz / n) for n in VIZ_BRAND_FILES]
@@ -849,10 +849,10 @@ def brand_copies() -> list[Copy]:
 
 def guacamole_jar() -> bytes:
     """The branding extension of Guacamole: ``guac-manifest.json``, the CSS, and the
-    translation from ``phenix-injects/guacamole/branding/``, the generated
+    translation from ``topology/phenix-injects/guacamole/branding/``, the generated
     ``tokens.css``, and the brand files the manifest names. Stored, not deflated, with
     one date and one set of permissions, so the same inputs give the same bytes."""
-    src: Path = ROOT / "phenix-injects" / "guacamole" / "branding"
+    src: Path = ROOT / "topology" / "phenix-injects" / "guacamole" / "branding"
     entries: dict[str, bytes] = {
         p.relative_to(src).as_posix(): p.read_bytes() for p in sorted(src.rglob("*")) if p.is_file()
     }
@@ -889,11 +889,11 @@ def brand_generated() -> dict[Path, bytes]:
     """File -> bytes of what is made from the brand, not copied as it is."""
     css: bytes = tokens_css().encode()
     return {
-        ROOT / "phenix-injects" / "brand" / "tokens.css": css,
-        ROOT / "phenix-injects" / "brand" / "login-background.svg": login_background_svg().encode(),
-        ROOT / "phenix-injects" / "brand" / "xrdp.conf": xrdp_conf().encode(),
+        ROOT / "topology" / "phenix-injects" / "brand" / "tokens.css": css,
+        ROOT / "topology" / "phenix-injects" / "brand" / "login-background.svg": login_background_svg().encode(),
+        ROOT / "topology" / "phenix-injects" / "brand" / "xrdp.conf": xrdp_conf().encode(),
         ROOT / "viz" / "cherrymountain_viz" / "web" / "brand" / "tokens.css": css,
-        ROOT / "phenix-injects" / "guacamole" / "cherrymountain-brand.jar": guacamole_jar(),
+        ROOT / "topology" / "phenix-injects" / "guacamole" / "cherrymountain-brand.jar": guacamole_jar(),
     }
 
 

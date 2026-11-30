@@ -20,8 +20,8 @@ def env_file(path: Path) -> dict[str, str]:
 
 
 def test_both_nodes_list_both_bbmds(repo: Path) -> None:
-    ops = cm_bbmd.BbmdConfig.from_env(env_file(repo / "phenix-injects/bbmd/ot-svc.env"))
-    bas = cm_bbmd.BbmdConfig.from_env(env_file(repo / "phenix-injects/bbmd/bas-bbmd.env"))
+    ops = cm_bbmd.BbmdConfig.from_env(env_file(repo / "topology" / "phenix-injects/bbmd/ot-svc.env"))
+    bas = cm_bbmd.BbmdConfig.from_env(env_file(repo / "topology" / "phenix-injects/bbmd/bas-bbmd.env"))
     want: list[str] = [
         f"{plan.NODE_BY_NAME['ot-svc'].primary_ip}:47808",
         f"{plan.NODE_BY_NAME['bas-bbmd'].primary_ip}:47808",
@@ -31,8 +31,8 @@ def test_both_nodes_list_both_bbmds(repo: Path) -> None:
 
 
 def test_the_ops_bbmd_listens_on_a_zero_prefix(repo: Path) -> None:
-    ops = cm_bbmd.BbmdConfig.from_env(env_file(repo / "phenix-injects/bbmd/ot-svc.env"))
-    bas = cm_bbmd.BbmdConfig.from_env(env_file(repo / "phenix-injects/bbmd/bas-bbmd.env"))
+    ops = cm_bbmd.BbmdConfig.from_env(env_file(repo / "topology" / "phenix-injects/bbmd/ot-svc.env"))
+    bas = cm_bbmd.BbmdConfig.from_env(env_file(repo / "topology" / "phenix-injects/bbmd/bas-bbmd.env"))
     assert ops.address == "10.20.30.13/0:47808"
     assert bas.address == "10.30.10.5/24:47808"
 
@@ -74,7 +74,7 @@ def test_the_bbmd_keeps_readline_out(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_the_bbmd_unit_filters_what_readline_calls(repo: Path) -> None:
     """The reason block_readline exists: keep the test honest if the unit changes."""
-    unit = (repo / "phenix-injects/bbmd/cm-bbmd.service").read_text()
+    unit = (repo / "topology" / "phenix-injects/bbmd/cm-bbmd.service").read_text()
     assert "SystemCallFilter=~@privileged" in unit
 
 
@@ -84,7 +84,7 @@ def test_main_reports_missing_settings(capsys: pytest.CaptureFixture[str]) -> No
 
 
 def test_main_check_prints_the_arguments(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    env = env_file(repo / "phenix-injects/bbmd/bas-bbmd.env")
+    env = env_file(repo / "topology" / "phenix-injects/bbmd/bas-bbmd.env")
     assert cm_bbmd.main(["--check"], env) == 0
     assert "--bbmd 10.20.30.13:47808 10.30.10.5:47808" in capsys.readouterr().out
 

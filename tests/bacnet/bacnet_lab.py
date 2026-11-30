@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT: Path = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "phenix-injects" / "otsim"))
+sys.path.insert(0, str(ROOT / "topology" / "phenix-injects" / "otsim"))
 
 import cm_otsim_bacnet as module  # noqa: E402 - after the path
 

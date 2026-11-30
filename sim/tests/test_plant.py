@@ -29,7 +29,7 @@ from cherrymountain_sim.weather import (
     synthetic,
 )
 
-GENERATED: Path = Path(__file__).resolve().parents[2] / "plant" / "generated"
+GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated"
 
 
 @pytest.fixture(scope="module")

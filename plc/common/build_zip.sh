@@ -7,7 +7,7 @@
 #   one ST file --strucpp (pinned)--> generated.cpp / .hpp / generated_debug.cpp / debug_map.json
 #   + defines.h (PROGRAM_MD5) + strucpp runtime headers + conf/*.json  --> ZIP
 #
-# Output: phenix-injects/openplc/<variant>/<plc>.zip (Git LFS). The build is
+# Output: topology/phenix-injects/openplc/<variant>/<plc>.zip (Git LFS). The build is
 # reproducible: the same inputs give the same entries.
 #
 # Usage:
@@ -78,8 +78,8 @@ ensure_strucpp() {
   STRUCPP_DIR="${dir}"
 }
 
-out=$(realpath -m "${OUT:-${root}/phenix-injects/openplc/${variant}/${plc}.zip}")
-conf_dir="${root}/plant/generated/${variant}/openplc/${plc}"
+out=$(realpath -m "${OUT:-${root}/topology/phenix-injects/openplc/${variant}/${plc}.zip}")
+conf_dir="${root}/topology/plant/generated/${variant}/openplc/${plc}"
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 

@@ -20,7 +20,7 @@ import pytest
 from cherrymountain_sim.brewhouse import BrewhouseFederate
 from cherrymountain_sim.federate import HelicsConfig, Value, build
 
-FULL: Path = Path(__file__).resolve().parents[2] / "plant" / "generated" / "full" / "helics.json"
+FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 
 MILL_TIME: float = 300.0
 VORLAUF_TIME: float = 600.0

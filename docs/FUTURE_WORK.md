@@ -83,7 +83,7 @@ FUXA and the HMI stations ([§12.2](DESIGN.md#122-fuxa-two-instances)):
 - FUXA reads the BAS controllers through the BBMDs. The run must also show the
   null value that the BACnet module sends on a relinquish.
 - The trends with the InfluxDB store of FUXA: the first hour of a trend
-  ([fuxa/README.md](../fuxa/README.md#the-process-graphics)).
+  ([topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)).
 - The kiosk script on a kiosk VM.
 - The panels and the records task of the historian while FUXA writes. The
   queries now filter on `name`, the tag key that the FUXA store writes. The

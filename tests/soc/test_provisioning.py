@@ -29,7 +29,7 @@ from soc_paths import CONFIGS, INJECTS, ROOT, app_dir
 
 MALCOLM: Path = INJECTS / "malcolm"
 WAZUH: Path = INJECTS / "wazuh"
-IMAGES: Path = ROOT / "phenix-images"
+IMAGES: Path = ROOT / "topology" / "phenix-images"
 #: A boot script of the cherrymountain app, in the installed phenix-apps package.
 AGENT_SCRIPT: Path = app_dir() / "templates" / "scripts" / "80-cm-wazuh-agent.sh"
 
@@ -339,7 +339,7 @@ def test_expect_skips_signatures_on_the_slim_profile(tmp_path: Path) -> None:
 def test_the_selftest_asks_for_its_own_run() -> None:
     """The pcap's timestamps are fixed, so the probe's source port tells one run's
     records from another's: the generator takes it and both searches ask for it."""
-    import cm_selftest_pcap  # phenix-injects/malcolm is on the path (soc_paths)
+    import cm_selftest_pcap  # topology/phenix-injects/malcolm is on the path (soc_paths)
 
     probes = [d for d in cm_selftest_pcap.datagrams(23456) if d.src == cm_selftest_pcap.PROBE]
     assert probes and {d.sport for d in probes} == {23456} and {d.dport for d in probes} == {47808}

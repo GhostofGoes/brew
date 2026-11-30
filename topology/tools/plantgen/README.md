@@ -1,10 +1,10 @@
 # plantgen
 
-plantgen reads the plant tag database, `plant/plant.yaml`
-([DESIGN.md §12.6](../../docs/DESIGN.md#126-plant-tag-database)). A tag is a
+plantgen reads the plant tag database, `topology/plant/plant.yaml`
+([DESIGN.md §12.6](../../../docs/DESIGN.md#126-plant-tag-database)). A tag is a
 named value of the plant. The tool uses Pydantic to make sure that the database
 is valid. Then it assigns every address and writes the derived files for each
-topology variant under `plant/generated/<variant>/`. A variant is one version
+topology variant under `topology/plant/generated/<variant>/`. A variant is one version
 of the topology. It also writes the files of each site of the fleet under
 `plant/generated/fleet/<code>/`, and the phenix topology file of each site
 (see [Sites](#sites)).
@@ -13,7 +13,7 @@ The outputs are committed files, and `--check` fails when they are stale. An
 output is stale when a new generation gives a different file.
 
 ```shell
-cd tools/plantgen
+cd topology/tools/plantgen
 python -m plantgen                    # every variant (ci, full, lite) and every site
 python -m plantgen --variant full     # one variant, and no site
 python -m plantgen --site fc          # one site, and no variant
@@ -328,7 +328,7 @@ stops and names the line.
 
 ## Outputs
 
-Paths are relative to `plant/generated/<variant>/`, or to
+Paths are relative to `topology/plant/generated/<variant>/`, or to
 `plant/generated/fleet/<code>/` for a site. Files that the Kind column marks as
 "ci" exist in every variant. The other files exist only in a variant that has
 such devices or that switches them on.
@@ -359,11 +359,11 @@ contains them.
 
 The `phenix/*.yaml` files are complete app entries (`name`, `metadata`,
 `hosts`). `sync.py` copies them without changes into
-`phenix-configs/scenario-<variant>.yml`.
+`topology/phenix-configs/scenario-<variant>.yml`.
 
 ### Addressing conventions
 
-See [DESIGN.md §12.5](../../docs/DESIGN.md#125-addressing-conventions-high-off-by-one-risk)
+See [DESIGN.md §12.5](../../../docs/DESIGN.md#125-addressing-conventions-high-off-by-one-risk)
 and the docstring of `plantgen/allocate.py`. A summary follows:
 
 - ot-sim numbers the registers for each space (coil 1, discrete 10001, input
@@ -438,8 +438,8 @@ This file uses the schema of the app and adds three things:
   `connected_rtus: [rtu-der]`.
 - BACnet controllers: the phenix `ot-sim` app does not know BACnet, and the
   upstream ot-sim project has no BACnet module
-  ([DESIGN.md §16](../../docs/DESIGN.md#16-new-and-extended-software)). The
-  module is in this repository (`phenix-injects/otsim/`). For this module, and
+  ([DESIGN.md §16](../../../docs/DESIGN.md#16-new-and-extended-software)). The
+  module is in this repository (`topology/phenix-injects/otsim/`). For this module, and
   for the app extension in the upstream proposal, plantgen emits this shape:
 
   ```yaml
@@ -489,14 +489,15 @@ This file uses the schema of the app and adds three things:
 
   The phenix `ot-sim` app does not know `bacnet`, so it renders these hosts
   without an I/O module. The `cherrymountain` app adds the I/O module and the
-  BACnet module (`phenix-injects/otsim/`) to the configuration of these hosts.
+  BACnet module
+  (`topology/phenix-injects/otsim/`) to the configuration of these hosts.
   It takes the data from `helics.json` and `bacnet/<host>.json`.
 
 ### `bacnet/<host>.json`
 
 This file is the resolved object table of one controller. The module
 configuration (the XML sketch in
-[DESIGN.md §16](../../docs/DESIGN.md#16-new-and-extended-software)) carries
+[DESIGN.md §16](../../../docs/DESIGN.md#16-new-and-extended-software)) carries
 this table:
 
 ```text
@@ -544,7 +545,7 @@ analogs carry engineering values (values in physical units).
   files again.
 - Modbus analogs are raw registers. The engineering value is the raw value
   divided by `divisor`. `Int16` marks signed registers.
-- OPC UA and S7 tags leave `address` null. `fuxa/build_project.py`, the
+- OPC UA and S7 tags leave `address` null. `topology/fuxa/build_project.py`, the
   builder, fills it in. The OPC UA node id is `ns=2;s=<tag name>`. The
   `cherrymountain` app gives the variable this node id in the configuration of
   the `opcua` plugin
@@ -667,7 +668,7 @@ runs:
 ```
 
 The list of each run is the metadata of the SCORCH `pcap` component
-([DESIGN.md §15.6](../../docs/DESIGN.md#156-scorch-pipelines)). The list
+([DESIGN.md §15.6](../../../docs/DESIGN.md#156-scorch-pipelines)). The list
 contains only the hosts of the variant.
 
 ## plant.yaml schema notes
@@ -729,7 +730,7 @@ ci slice, the file has:
 
 `plantgen` runs these checks on every generation, and the tests run them on
 every variant
-([DESIGN.md §17](../../docs/DESIGN.md#17-testing-and-validation)):
+([DESIGN.md §17](../../../docs/DESIGN.md#17-testing-and-validation)):
 
 - Tag names are unique. Every tag has an owner (a PLC, or the BACnet
   controller). Every field point has a binding to exactly one tag.

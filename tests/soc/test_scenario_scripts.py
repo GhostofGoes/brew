@@ -87,7 +87,7 @@ def test_the_scenario_captures_what_plantgen_lists() -> None:
     the two the same: every run plantgen lists has a ``pcap-<run>`` component with
     exactly its VMs and interfaces, and the scenario has no other capture."""
     generated: dict[str, Any] = yaml.safe_load(
-        (ROOT / "plant" / "generated" / "full" / "scorch" / "pcap.yaml").read_text(encoding="utf-8")
+        (ROOT / "topology" / "plant" / "generated" / "full" / "scorch" / "pcap.yaml").read_text(encoding="utf-8")
     )["runs"]
     scenario = yaml.safe_load((CONFIGS / "scenario-full.yml").read_text(encoding="utf-8"))
     (scorch,) = [a for a in scenario["spec"]["apps"] if a["name"] == "scorch"]

@@ -22,8 +22,8 @@ from cherrymountain_sim.packaging import STOP_SUPPLY, PackagingFederate
 from cherrymountain_sim.packml import State
 from cherrymountain_sim.timebase import TimeBase
 
-FULL: Path = Path(__file__).resolve().parents[2] / "plant" / "generated" / "full" / "helics.json"
-CI: Path = Path(__file__).resolve().parents[2] / "plant" / "generated" / "ci" / "helics.json"
+FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
+CI: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "ci" / "helics.json"
 FVS: list[str] = ["FV101", "FV102", "FV103", "FV104"]
 BBL: float = LITERS_PER_BBL
 #: A fermenter a day into its crash, cold: ready to rack.
