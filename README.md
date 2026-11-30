@@ -231,11 +231,12 @@ docker exec phenix phenix image inject-miniexe /phenix/miniccc /phenix/images/cm
 ```
 
 The user guide lists the images of each variant, the tags, and the protonuke
-step ([step 5](USER_GUIDE.md#5-get-the-vm-images)).
+step ([step 5](USER_GUIDE.md#5-pull-the-vm-images)).
 
-**Or build them.** Build an image yourself when you changed its config, or for
-Kali Purple, which the full variant needs and the workflow does not publish.
-The commands are in the user guide
+**Build an image only as a backup.** Build one yourself when you changed its
+config, when the host cannot reach the registry, or for Kali Purple, which the
+full variant needs and the workflow does not publish. The commands are in
+their own section of the user guide
 ([Build an image yourself](USER_GUIDE.md#build-an-image-yourself)), and
 [images/README.md](images/README.md) says what is in each image.
 

@@ -20,7 +20,7 @@ the first time. [README.md](README.md) says what is in this directory, and
 | [2](#2-prepare-the-host) | Install Docker, Git LFS, and oras; check KVM | 15 min |
 | [3](#3-get-the-code) | Clone two repositories | 5 min |
 | [4](#4-build-and-start-phenix) | Build the phenix container and start it | 30 min |
-| [5](#5-get-the-vm-images) | Pull the VM images (4 for `ci`, 15 for `full`), or build them | Minutes to an hour to pull, hours to build |
+| [5](#5-pull-the-vm-images) | Pull the VM images with `oras` (4 for `ci`, 14 for `full`) | Minutes to an hour |
 | [6](#6-start-the-range) | Apply the workflow: it creates and starts the experiment | 5 min |
 | [7](#7-wait-then-check-health) | Wait for first boot, then check health | 15 to 30 min |
 | [8](#8-connect-from-your-own-computer) | Run `phenix-tunneler` on your computer and open the web pages | 5 min |
@@ -62,8 +62,8 @@ You need one machine with:
   VMs. The four `ci` images need about 20 GB.
 - **Software.** Docker with the Compose plugin, Git, [Git LFS](https://git-lfs.com/),
   and [oras](https://oras.land/docs/installation), which pulls the VM images
-  from the registry. Go is needed only to build an image yourself
-  ([step 5](#build-an-image-yourself)).
+  from the registry. Go is needed only for the backup path
+  ([Build an image yourself](#build-an-image-yourself)).
 - **Internet while you set up.** The running range needs none.
 
 ```shell
@@ -145,22 +145,20 @@ The last command must list `cherrymountain`, `ot-sim`, `helics`, `mirror`,
 `http://<host>:3000`. It has no login in this setup, so keep the host on a
 network you trust.
 
-## 5. Get the VM images
+## 5. Pull the VM images
 
 Each kind of VM has an image config in `images/`. The
-[Images workflow](.github/workflows/images.yml) builds every config and the
-VyOS router image, and it publishes each image to the GitHub Container
-Registry. Pull the images. Build an image yourself only when you changed its
-config, or for Kali Purple, which the workflow does not publish
-([Build an image yourself](#build-an-image-yourself)).
+[Images workflow](.github/workflows/images.yml) of this repository builds every
+config and the VyOS router image, and it publishes each image to the GitHub
+Container Registry. Pull the images from there. You do not build anything on
+the host, with one exception: `full` also needs Kali Purple, which the workflow
+does not publish ([Kali Purple](#kali-purple-full-only)).
 
 | Variant | Images |
 |---|---|
 | `ci` | `cm-sim` `cm-otsim` `cm-openplc` `cm-fuxa` |
 | `lite` | The `ci` images, and `cm-svc` `cm-svc-protonuke` `cm-historian` `cm-desktop` `cm-ews` `vyos` |
 | `full` | The `lite` images, and `cm-guacamole` `cm-wireguard` `cm-wazuh` `cm-malcolm`, plus [Kali Purple](#kali-purple-full-only), which you build |
-
-### Pull the images
 
 The images are public, so `oras` needs no sign-in. `oras pull` writes
 `<name>.qc2` into the current directory:
@@ -193,7 +191,7 @@ Things to know about the published images:
 - **To use your own miniccc or protonuke,** inject it over the copy in the
   image. Do this when your minimega is another version and a VM never reports
   to phenix. Build the two programs first
-  ([below](#build-an-image-yourself)):
+  ([Build an image yourself](#build-an-image-yourself)):
 
   ```shell
   docker exec phenix phenix image inject-miniexe /phenix/miniccc /phenix/images/cm-sim.qc2
@@ -207,85 +205,9 @@ Things to know about the published images:
   image. `cm-sim` has the simulation of the commit that `CM_REF` names in
   `images/cm-sim.yml`.
 
-### Build an image yourself
-
-A build needs two more repositories and Go 1.24 or later (`sudo apt install -y
-golang-go`; if `go version` is older, install Go from go.dev). Clone them next
-to `sceptre-phenix`, and run the commands of this section from the directory
-that holds the three clones:
-
-```shell
-git clone -b ci-e2e-minimega https://github.com/GhostofGoes/sceptre-phenix-images.git
-git clone https://github.com/sandia-minimega/minimega.git
-git -C minimega checkout "$(cat sceptre-phenix/.github/e2e/minimega.ref)"
-```
-
-**Build the two programs that go inside every VM,** `miniccc` and `protonuke`:
-
-```shell
-cd minimega
-source scripts/env.bash
-./scripts/version.bash
-CGO_ENABLED=0 go install -ldflags="-s -w" ./cmd/miniccc ./cmd/protonuke
-cp bin/miniccc bin/protonuke /phenix/
-cd ..
-```
-
-A build is the same three commands for every image config. It runs inside the
-phenix container, needs internet, and does not need KVM:
-
-```shell
-build_image() {
-  docker exec phenix phenix config create "/phenix/brew/images/$1.yml"
-  docker exec phenix phenix image build -o /phenix/images -c -x "$1"
-  docker exec phenix phenix image inject-miniexe /phenix/miniccc "/phenix/images/$1.qc2"
-}
-for image in cm-sim cm-otsim cm-openplc cm-fuxa; do build_image "$image"; done    # ci
-```
-
-Two images get protonuke, and VyOS has its own script:
-
-```shell
-# protonuke, the stand-in for internet traffic
-cp /phenix/images/cm-svc.qc2 /phenix/images/cm-svc-protonuke.qc2
-docker exec phenix phenix image inject-miniexe /phenix/protonuke /phenix/images/cm-svc-protonuke.qc2
-docker exec phenix phenix image inject-miniexe /phenix/protonuke /phenix/images/cm-desktop.qc2
-
-# the VyOS router image, from the images repository (it finds /phenix/miniccc by itself)
-cd sceptre-phenix-images && sudo make vyos && sudo mv vyos.qc2 /phenix/images/
-```
-
-Things to know about image builds:
-
-- `cm-malcolm` (64 GB) is the slowest by far. `cm-desktop` and `cm-ews` install
-  a desktop and take a while too.
-- A build leaves `<name>.tar` (a cache of the base system) and `<name>.log`
-  beside the image. Read the log when a build fails. Delete the `.tar` to save
-  disk, or after you change an image's package list.
-- To rebuild an image, run `docker exec phenix phenix image delete <name>`
-  first. `phenix config create` fails when the config already exists.
-- `cm-sim` installs the simulation from this repository at the commit named by
-  `CM_REF` in `images/cm-sim.yml`, so that commit must be on GitHub.
-- A change to a config on `main` starts the Images workflow, which publishes
-  the image again. To publish the images of another branch, run the workflow
-  on that branch from the Actions page.
-
-### Kali Purple (full only)
-
-`full` also needs the Kali Purple image of soc-purple. It is not one of this
-range's configs, and the Images workflow does not publish it. It is in
-`sandialabs/sceptre-phenix-images` since 2026-11-15: use a checkout that has
-`scripts/kali-purple.sh` (the fork's branch above may be older). The build
-needs `/phenix/miniccc` ([above](#build-an-image-yourself)). The first command
-stages about 2 GB of container images and needs Docker and internet; with them
-in the image, parseus installs at first boot without a network, which the
-range does not have.
-
-```shell
-cd sceptre-phenix-images
-make kali-purple-bundle
-make kali-purple PARSEUS_OFFLINE=1 && mv kali-purple.qc2 /phenix/images/
-```
+If you cannot pull an image, or you changed an image config and want to test
+it on the host, build the image instead:
+[Build an image yourself](#build-an-image-yourself).
 
 ## 6. Start the range
 
@@ -821,15 +743,105 @@ docker exec phenix phenix experiment delete cherrymountain-lite    # remove it, 
 - The simulation ends after 7 days (24 hours in `ci`). Stop and start the
   experiment for a longer exercise.
 
+## Build an image yourself
+
+This section is the backup for [step 5](#5-pull-the-vm-images). The published
+images are the normal source, and a pull takes minutes where a build of every
+image takes hours. Build an image on the host only in these cases:
+
+- You changed an image config and want to test the image before you push the
+  change.
+- The host cannot reach `ghcr.io`, or a published image is missing.
+- You need a `vyos.qc2` with your own `miniccc`.
+- You run `full`, which needs [Kali Purple](#kali-purple-full-only).
+
+A build needs two more repositories and Go 1.24 or later (`sudo apt install -y
+golang-go`; if `go version` is older, install Go from go.dev). Clone them next
+to `sceptre-phenix`, and run the commands of this section from the directory
+that holds the three clones:
+
+```shell
+git clone -b ci-e2e-minimega https://github.com/GhostofGoes/sceptre-phenix-images.git
+git clone https://github.com/sandia-minimega/minimega.git
+git -C minimega checkout "$(cat sceptre-phenix/.github/e2e/minimega.ref)"
+```
+
+**Build the two programs that go inside every VM,** `miniccc` and `protonuke`:
+
+```shell
+cd minimega
+source scripts/env.bash
+./scripts/version.bash
+CGO_ENABLED=0 go install -ldflags="-s -w" ./cmd/miniccc ./cmd/protonuke
+cp bin/miniccc bin/protonuke /phenix/
+cd ..
+```
+
+A build is the same three commands for every image config. It runs inside the
+phenix container, needs internet, and does not need KVM:
+
+```shell
+build_image() {
+  docker exec phenix phenix config create "/phenix/brew/images/$1.yml"
+  docker exec phenix phenix image build -o /phenix/images -c -x "$1"
+  docker exec phenix phenix image inject-miniexe /phenix/miniccc "/phenix/images/$1.qc2"
+}
+for image in cm-sim cm-otsim cm-openplc cm-fuxa; do build_image "$image"; done    # ci
+```
+
+Two images get protonuke, and VyOS has its own script:
+
+```shell
+# protonuke, the stand-in for internet traffic
+cp /phenix/images/cm-svc.qc2 /phenix/images/cm-svc-protonuke.qc2
+docker exec phenix phenix image inject-miniexe /phenix/protonuke /phenix/images/cm-svc-protonuke.qc2
+docker exec phenix phenix image inject-miniexe /phenix/protonuke /phenix/images/cm-desktop.qc2
+
+# the VyOS router image, from the images repository (it finds /phenix/miniccc by itself)
+cd sceptre-phenix-images && sudo make vyos && sudo mv vyos.qc2 /phenix/images/
+```
+
+Things to know about image builds:
+
+- `cm-malcolm` (64 GB) is the slowest by far. `cm-desktop` and `cm-ews` install
+  a desktop and take a while too.
+- A build leaves `<name>.tar` (a cache of the base system) and `<name>.log`
+  beside the image. Read the log when a build fails. Delete the `.tar` to save
+  disk, or after you change an image's package list.
+- To rebuild an image, run `docker exec phenix phenix image delete <name>`
+  first. `phenix config create` fails when the config already exists.
+- `cm-sim` installs the simulation from this repository at the commit named by
+  `CM_REF` in `images/cm-sim.yml`, so that commit must be on GitHub.
+- A change to a config on `main` starts the Images workflow, which publishes
+  the image again. To publish the images of another branch, run the workflow
+  on that branch from the Actions page.
+
+### Kali Purple (full only)
+
+`full` also needs the Kali Purple image of soc-purple. It is not one of this
+range's configs, and the Images workflow does not publish it. It is in
+`sandialabs/sceptre-phenix-images` since 2026-11-15: use a checkout that has
+`scripts/kali-purple.sh` (the fork's branch above may be older). The build
+needs `/phenix/miniccc` ([above](#build-an-image-yourself)). The first command
+stages about 2 GB of container images and needs Docker and internet; with them
+in the image, parseus installs at first boot without a network, which the
+range does not have.
+
+```shell
+cd sceptre-phenix-images
+make kali-purple-bundle
+make kali-purple PARSEUS_OFFLINE=1 && mv kali-purple.qc2 /phenix/images/
+```
+
 ## Troubleshooting
 
 | Symptom | What to do |
 |---|---|
 | `... is a Git LFS pointer; run git lfs pull` | Run `git -C /phenix/brew lfs pull`, then apply again |
 | No `/dev/kvm` | `kvm-ok`; on a cloud VM turn on nested virtualization |
-| `oras pull` says the image or the tag does not exist | Check the name and the tag ([step 5](#5-get-the-vm-images)). A branch other than `main` has images only after someone ran the Images workflow on it |
+| `oras pull` says the image or the tag does not exist | Check the name and the tag ([step 5](#5-pull-the-vm-images)). A branch other than `main` has images only after someone ran the Images workflow on it |
 | An image build fails | Read the end of `/phenix/images/<name>.log` for the URL or package that failed, and try again. The builds download from Ubuntu, GitHub, PyPI, npm, and vendor repositories |
-| The VyOS build fails | It builds VyOS's rolling branch, which sometimes breaks for a day. Pull the published `vyos.qc2` instead ([step 5](#5-get-the-vm-images)), or try later and keep a `vyos.qc2` that works |
+| The VyOS build fails | It builds VyOS's rolling branch, which sometimes breaks for a day. Pull the published `vyos.qc2` instead ([step 5](#5-pull-the-vm-images)), or try later and keep a `vyos.qc2` that works |
 | `workflow apply` says a second experiment cannot use the bridge or VLANs | Another variant is running. Stop it first |
 | `phenix-tunneler` lists nothing | The experiment is not running, or phenix is not the fork (the fork creates the forwards). `docker exec phenix phenix version` |
 | A page does not answer on its local port | That VM's service is still starting. Open the VM's console and check it |
