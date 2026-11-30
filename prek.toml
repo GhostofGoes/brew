@@ -387,8 +387,8 @@ pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
-# wangen: the wan variant's phenix files from wan/wan.yaml. The tests fail when
-# a committed file (topology-wan.yml, scenario-wan.yml, phenix-wan.yml) is not
+# wangen: the wan variant's phenix files from topology/wan/wan.yaml. The tests fail when
+# a committed file (topology-wan.yml, scenario-wan.yml, topology/phenix-wan.yml) is not
 # what wan.yaml gives, and when wan.yaml or a router's configuration list
 # differs from the model and the lists that the wan-bgp spike ran on VyOS.
 id = "cm-wangen-tests"

@@ -8,14 +8,14 @@ It also embeds the app blocks that plantgen writes to
 ``topology/plant/generated/<variant>/phenix/<app>.yaml`` into the variant's scenario,
 and checks that they stay current.
 
-A site of the fleet (``plant/sites.yaml``) is different: sync.py writes its
-whole scenario, ``phenix-configs/scenario-site-<code>.yml``, and no other tool
+A site of the fleet (``topology/plant/sites.yaml``) is different: sync.py writes its
+whole scenario, ``topology/phenix-configs/scenario-site-<code>.yml``, and no other tool
 writes that file. The app blocks come from plantgen
-(``plant/generated/fleet/<code>/phenix/``). The ``vrouter`` app and the network
+(``topology/plant/generated/fleet/<code>/phenix/``). The ``vrouter`` app and the network
 tests of the ``soh`` app come from netcheck, which computes them from the
 conduit matrix (``tools/netcheck``, ``netcheck.sitegen``) and then checks the
 committed file. sync.py also copies the site's own injected files from
-``plant/generated/fleet/<code>/injects/`` to ``phenix-injects/fleet/<code>/``.
+``topology/plant/generated/fleet/<code>/injects/`` to ``topology/phenix-injects/fleet/<code>/``.
 
 Variants: ``ci``, ``full``, and ``lite``. Each scenario marks where a generated
 block goes::
@@ -365,7 +365,7 @@ def _executable(path: Path) -> bool:
 #: The apps of a site's scenario that plantgen writes, in the scenario's order.
 #: A site has no helics app: the cherrymountain app starts the site's own broker.
 SITE_PLANT_APPS: tuple[str, ...] = ("ot-sim", "cherrymountain", "ntp")
-#: Where the sites' own copies of injected files go, under phenix-injects/.
+#: Where the sites' own copies of injected files go, under topology/phenix-injects/.
 SITE_INJECTS: str = "fleet"
 SITE_SCENARIO: str = "scenario-site-{code}.yml"
 
@@ -375,15 +375,15 @@ SITE_HEADER: str = """\
 #
 # Where each app comes from:
 # - ot-sim, cherrymountain, ntp: the blocks that plantgen writes to
-#   plant/generated/fleet/{code}/phenix/. A site has no helics app: the
+#   topology/plant/generated/fleet/{code}/phenix/. A site has no helics app: the
 #   cherrymountain app starts the HELICS broker of the site on {code}-sim-ctl
 #   (its `site` key).
 # - vrouter: the rulesets that netcheck computes from the conduit matrix
-#   (tools/netcheck, netcheck.sitegen) and plant/sites.yaml. They carry the
+#   (tools/netcheck, netcheck.sitegen) and topology/plant/sites.yaml. They carry the
 #   conduits whose two ends are hosts of this site and the conduits between
 #   two sites, and nothing else: {rules} rules on {routers}.
 #   The edge also has its WAN side: the `bgp` block and the lines of `config`
-#   that the WAN generator writes from wan/wan.yaml (tools/wangen), with the
+#   that the WAN generator writes from topology/wan/wan.yaml (tools/wangen), with the
 #   ISP links, the default routes, NAT, and the tunnels to the head office.
 #   Its ruleset FROM-VPN is for what the tunnels deliver. No interface of the
 #   topology is bound to it: lines of `config` send each tunnel's packets there.
@@ -418,7 +418,7 @@ def _netcheck() -> tuple[Any, Any]:
     """netcheck's model of a site and what it computes for the site's scenario.
 
     netcheck is code, so it comes from this checkout also when ``ROOT`` is a
-    copy of the data. It reads plantgen's model of ``plant/sites.yaml``.
+    copy of the data. It reads plantgen's model of ``topology/plant/sites.yaml``.
     """
     path: str = str(Path(__file__).resolve().parent / "tools" / "netcheck")
     if path not in sys.path:
@@ -430,20 +430,20 @@ def _netcheck() -> tuple[Any, Any]:
 
 
 def sites() -> dict[str, Site]:
-    """The sites of ``plant/sites.yaml``; none when the file is not there."""
-    if not (ROOT / "plant" / "sites.yaml").is_file():
+    """The sites of ``topology/plant/sites.yaml``; none when the file is not there."""
+    if not (ROOT / "topology" / "plant" / "sites.yaml").is_file():
         return {}
     site_model, _ = _netcheck()
     try:
-        codes: list[str] = site_model.codes(ROOT)
+        codes: list[str] = site_model.codes(ROOT / "topology")
     except site_model.SiteError as exc:
         raise ValueError(str(exc)) from exc
     return {
         code: Site(
             code=code,
-            scenario=ROOT / "phenix-configs" / SITE_SCENARIO.format(code=code),
-            generated=ROOT / "plant" / "generated" / "fleet" / code,
-            injects=ROOT / "phenix-injects" / SITE_INJECTS / code,
+            scenario=ROOT / "topology" / "phenix-configs" / SITE_SCENARIO.format(code=code),
+            generated=ROOT / "topology" / "plant" / "generated" / "fleet" / code,
+            injects=ROOT / "topology" / "phenix-injects" / SITE_INJECTS / code,
         )
         for code in codes
     }
@@ -455,18 +455,19 @@ def select_sites(
     """Every site, the sites of this run, and what is wrong with the choice.
 
     A run for variants only (``everything`` false, no ``codes``) does not read
-    ``plant/sites.yaml``. A file that cannot be read is one problem line."""
+    ``topology/plant/sites.yaml``. A file that cannot be read is one problem line."""
     if not everything and not codes:
         return {}, {}, []
     try:
         found: dict[str, Site] = sites()
     except (OSError, KeyError, TypeError, ValueError, ImportError) as exc:
         text: str = " ".join(str(exc).split())
+        # netcheck names the file from the topology directory.
         named: bool = text.startswith("plant/sites.yaml")
-        return {}, {}, [text if named else f"plant/sites.yaml: {type(exc).__name__}: {text}"]
+        return {}, {}, [f"topology/{text}" if named else f"topology/plant/sites.yaml: {type(exc).__name__}: {text}"]
     unknown: list[str] = [code for code in codes if code not in found]
     problems: list[str] = (
-        [f"plant/sites.yaml has no site {unknown}; it has {list(found)}"] if unknown else []
+        [f"topology/plant/sites.yaml has no site {unknown}; it has {list(found)}"] if unknown else []
     )
     return found, {c: s for c, s in found.items() if everything or c in codes}, problems
 
@@ -475,7 +476,7 @@ def site_scenario(s: Site) -> str:
     """The text of a site's scenario file. Raises ValueError when a part is missing."""
     site_model, sitegen = _netcheck()
     try:
-        derived: Any = site_model.load(s.code, ROOT)
+        derived: Any = site_model.load(s.code, ROOT / "topology")
     except site_model.SiteError as exc:
         raise ValueError(str(exc)) from exc
     computed: dict[str, dict[str, Any]] = sitegen.apps(derived)
@@ -562,12 +563,12 @@ def _remove(path: Path, why: str, check: bool) -> list[str]:
 def sync_site_leftovers(found: dict[str, Site], check: bool) -> list[str]:
     """Remove (or report) the scenario and the copies of a site that sites.yaml lost."""
     problems: list[str] = []
-    why: str = "plant/sites.yaml has no such site"
+    why: str = "topology/plant/sites.yaml has no such site"
     wanted: set[Path] = {s.scenario for s in found.values()}
-    for path in sorted((ROOT / "phenix-configs").glob(SITE_SCENARIO.format(code="*"))):
+    for path in sorted((ROOT / "topology" / "phenix-configs").glob(SITE_SCENARIO.format(code="*"))):
         if path not in wanted:
             problems += _remove(path, why, check)
-    copies: Path = ROOT / "phenix-injects" / SITE_INJECTS
+    copies: Path = ROOT / "topology" / "phenix-injects" / SITE_INJECTS
     if copies.is_dir():
         for path in sorted(copies.iterdir()):
             if path.name not in found:
@@ -924,7 +925,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--site",
         action="append",
-        help="site of plant/sites.yaml to sync (repeatable; default: all, or none with --variant)",
+        help="site of topology/plant/sites.yaml to sync (repeatable; default: all, or none with --variant)",
     )
     args: argparse.Namespace = ap.parse_args(argv)
 

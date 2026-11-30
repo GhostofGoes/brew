@@ -15,8 +15,8 @@ from plantgen import sites
 from plantgen.cli import DEFAULT_PLANT, main
 from plantgen.model import PlantError, PlantFile, load_file
 
-SPIKE: Path = DEFAULT_PLANT.parents[1] / "spikes" / "site-profiles"
-STAMP: Path = DEFAULT_PLANT.parents[1] / "spikes" / "multisite-stamp"
+SPIKE: Path = DEFAULT_PLANT.parents[2] / "spikes" / "site-profiles"
+STAMP: Path = DEFAULT_PLANT.parents[2] / "spikes" / "multisite-stamp"
 
 
 @pytest.fixture(scope="module")

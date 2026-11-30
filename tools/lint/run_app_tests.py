@@ -6,9 +6,9 @@ Both live in sceptre-phenix-apps (``phenix_apps.apps.cherrymountain`` and
 ``phenix_apps.apps.scorch.plantevent``), and their tests ship with the
 installed package. They read plant.yaml, the plantgen output, the FUXA builder,
 the injects, and the program ZIPs (Git LFS) from a topology directory, which
-``CHERRYMOUNTAIN_TOPOLOGY_DIR`` names. This sets it to the
-repository this script is in, so the tests check the
-app against the files of this commit.
+``CHERRYMOUNTAIN_TOPOLOGY_DIR`` names. This sets it to the ``topology/``
+directory of the repository this script is in, so the tests check the app
+against the files of this commit.
 
 Extra arguments go to pytest, for example ``-k mirror``.
 """
@@ -30,7 +30,7 @@ PACKAGES: tuple[str, ...] = (
 
 
 def main(argv: list[str]) -> int:
-    os.environ["CHERRYMOUNTAIN_TOPOLOGY_DIR"] = str(ROOT)
+    os.environ["CHERRYMOUNTAIN_TOPOLOGY_DIR"] = str(ROOT / "topology")
     # Empty: human-readable logs on stderr, not phenix's log file.
     os.environ["PHENIX_LOG_FILE"] = ""
     return int(

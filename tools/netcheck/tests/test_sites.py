@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import ROOT, edit_yaml, node_of, ruleset, vrouter_host
+from conftest import TOPOLOGY, edit_yaml, node_of, ruleset, vrouter_host
 
 from netcheck import checks, conduits, plan, site, sitegen
 from netcheck import model as m
@@ -29,7 +29,7 @@ def site_tree(tree: Path) -> Path:
     """The copy of the configs, with what a site's reference is derived from."""
     for rel in ("plant/plant.yaml", "plant/sites.yaml", "wan/wan.yaml"):
         (tree / rel).parent.mkdir(exist_ok=True)
-        shutil.copy(ROOT / rel, tree / rel)
+        shutil.copy(TOPOLOGY / rel, tree / rel)
     return tree
 
 
@@ -73,8 +73,8 @@ def test_the_committed_scenario_holds_the_computed_apps(
     """sync.py writes the file. Its vrouter app is the computed one, and its
     soh app holds every computed test."""
     computed: dict[str, dict[str, Any]] = sitegen.apps(derived[code])
-    assert checks.check_generated(code, ROOT, computed) == []
-    doc: dict[str, Any] = m.read_yaml(ROOT / "phenix-configs" / sitegen.file_name(code))
+    assert checks.check_generated(code, TOPOLOGY, computed) == []
+    doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / sitegen.file_name(code))
     apps: dict[str, Any] = {app["name"]: app for app in doc["spec"]["apps"]}
     assert apps["vrouter"] == computed["vrouter"]
     assert list(computed) == ["vrouter", "soh"]
@@ -562,7 +562,7 @@ def test_a_variant_run_does_not_read_sites_yaml_and_a_bad_file_is_one_line(
 def test_the_fleet_has_no_vlan_id_twice(site_tree: Path) -> None:
     """The four site workflows and phenix-wan.yml are one set of IDs. A site
     with an ID of the internet's own links, or of another site, is found."""
-    assert errors(checks.check_fleet_vlans(ROOT, CODES)) == []
+    assert errors(checks.check_fleet_vlans(TOPOLOGY, CODES)) == []
 
     def edit(doc: dict[str, Any]) -> None:
         doc["spec"]["vlans"]["CS-BAS"] = 510
@@ -666,7 +666,7 @@ def test_an_outside_time_source_needs_the_address_that_the_fleet_gives_it(
 ) -> None:
     """phenix gives a client the default source when it cannot find the source
     by its hostname. So a source outside the site carries its address."""
-    assert checks.internet_servers(ROOT) == {"inet-traffic": "198.18.110.11"}
+    assert checks.internet_servers(TOPOLOGY) == {"inet-traffic": "198.18.110.11"}
 
     def edit(address: str | None) -> Any:
         def change(doc: dict[str, Any]) -> None:
@@ -723,9 +723,9 @@ def test_a_dns_probe_asks_for_a_name_of_the_sites_zone() -> None:
     """The zone of a site has `<code>-ot-svc`, not `ot-svc`."""
     asked: dict[str, set[str]] = {}
     for code in CODES:
-        doc: dict[str, Any] = m.read_yaml(ROOT / "phenix-configs" / sitegen.file_name(code))
+        doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / sitegen.file_name(code))
         soh: dict[str, Any] = _app(doc, "soh")["metadata"]
-        zone: Path = ROOT / "phenix-injects" / "fleet" / code / "ot-svc" / "plant.hosts"
+        zone: Path = TOPOLOGY / "phenix-injects" / "fleet" / code / "ot-svc" / "plant.hosts"
         names: set[str] = (
             {line.split()[1] for line in zone.read_text().splitlines() if line[:1].isdigit()}
             if zone.is_file()
@@ -803,7 +803,7 @@ def test_a_destination_has_exactly_the_rules_that_a_person_expects(
     rule with a wider source, a rule on another firewall, or one rule more for
     the same destination fails here."""
     code, proto, dst, port = key
-    doc: dict[str, Any] = m.read_yaml(ROOT / "phenix-configs" / sitegen.file_name(code))
+    doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / sitegen.file_name(code))
     accepts: list[Opening] = [
         (host["hostname"], rules["name"], rule.get("source", {}).get("address", "any"))
         for host in _app(doc, "vrouter")["hosts"]
@@ -820,7 +820,7 @@ def test_a_destination_has_exactly_the_rules_that_a_person_expects(
 def test_no_rule_accepts_a_destination_wider_than_one_host() -> None:
     """Every generated rule names one destination host and one port."""
     for code in CODES:
-        doc: dict[str, Any] = m.read_yaml(ROOT / "phenix-configs" / sitegen.file_name(code))
+        doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / sitegen.file_name(code))
         for host in _app(doc, "vrouter")["hosts"]:
             for rules in host["metadata"]["acl"]["rulesets"]:
                 for rule in rules["rules"]:
@@ -833,7 +833,7 @@ def test_no_rule_accepts_a_destination_wider_than_one_host() -> None:
 
 def test_the_rulesets_drop_by_default_whatever_the_table_says() -> None:
     for code in CODES:
-        doc: dict[str, Any] = m.read_yaml(ROOT / "phenix-configs" / sitegen.file_name(code))
+        doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / sitegen.file_name(code))
         for host in _app(doc, "vrouter")["hosts"]:
             for rules in host["metadata"]["acl"]["rulesets"]:
                 assert rules["default"] == "drop", (host["hostname"], rules["name"])
@@ -898,7 +898,7 @@ def test_the_scenario_of_a_site_names_its_site_and_has_no_helics_app(site_tree: 
     names the site (decision K3a). The phenix helics app has one root broker
     for an experiment, and it would start a second broker on the site's sim-ctl."""
     for code in CODES:
-        doc: dict[str, Any] = m.read_yaml(ROOT / "phenix-configs" / sitegen.file_name(code))
+        doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / sitegen.file_name(code))
         names: list[str] = [app["name"] for app in doc["spec"]["apps"]]
         assert "helics" not in names
         assert _app(doc, "cherrymountain")["metadata"]["site"] == code

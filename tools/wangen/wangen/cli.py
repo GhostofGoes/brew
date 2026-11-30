@@ -16,9 +16,9 @@ from wangen import model, phenix
 #: The repository root.
 ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 OUTPUTS: Final[dict[str, Path]] = {
-    "topology": ROOT / "phenix-configs" / "topology-wan.yml",
-    "scenario": ROOT / "phenix-configs" / "scenario-wan.yml",
-    "workflow": ROOT / "phenix-wan.yml",
+    "topology": ROOT / "topology" / "phenix-configs" / "topology-wan.yml",
+    "scenario": ROOT / "topology" / "phenix-configs" / "scenario-wan.yml",
+    "workflow": ROOT / "topology" / "phenix-wan.yml",
 }
 
 
