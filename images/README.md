@@ -95,6 +95,30 @@ Build in the phenix container: `xubuntu-desktop` recommends Ubuntu's `firefox`
 package, which installs a snap through the host's snapd when the build host
 has one (`/run/snapd.socket`), and skips it when it has none.
 
+**Or build it for arm64.** `tools/arm64/build.sh <name> <dir>` builds
+`<dir>/<name>-arm64.qc2` from the same config, for an arm64 phenix host (such
+as an Apple Silicon rig). `tools/arm64/arm64_image.py` writes the config
+`<name>-arm64`: the Ubuntu ports mirror, arm64 in the apt sources that pin an
+architecture, and per-image substitutions such as cm-fuxa's Node tarball. It
+fails when an architecture name is left in the config, naming the line. The
+build then rewrites the vmdb for a UEFI boot (GPT, an EFI system partition, grub
+for UEFI) and injects arm64 `miniccc` into partition 2:
+
+```shell
+tools/arm64/build.sh cm-sim /phenix/images
+```
+
+Run it on the phenix host from the repository root. `<dir>` must be a path the
+phenix container sees at the same path. `PHENIX` is the phenix command
+(default `docker exec phenix phenix`) and `MINICCC` an arm64 `miniccc` (default:
+the one in the `minimega` container). It builds without the rootfs cache.
+
+Only cm-sim, cm-otsim, cm-openplc and cm-fuxa (the ci variant) have been built
+and booted for arm64, on an Apple Silicon Lima rig. A topology runs them with
+the arm64 hardware block: `cpu: host`, `virtio` drives with
+`inject_partition: 2`, `machine: virt`, and the AAVMF firmware. The Images
+workflow does not publish arm64 images yet.
+
 ## The brand
 
 No image carries the mark, the wallpaper, or a color of the brand ([brand/](../brand/README.md)):
