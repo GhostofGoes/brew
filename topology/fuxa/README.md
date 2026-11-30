@@ -265,7 +265,7 @@ To see a change, build the projects. Then run the FUXA of the capture scripts
 
 The scada-fuxa project of `full` and `lite` carries one server script,
 `cmBatchEngine`, from `batch_engine.js`. It also has a Batch view after
-Brewhouse ([DESIGN.md 12.2](../docs/DESIGN.md#122-fuxa-two-instances)). The ci
+Brewhouse ([DESIGN.md 12.2](../../docs/DESIGN.md#122-fuxa-two-instances)). The ci
 project does not have them, because ci has no brewhouse. The bas-fuxa project
 does not have them.
 

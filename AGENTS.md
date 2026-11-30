@@ -18,7 +18,7 @@ describes the range and lists what each directory holds.
   it. Everything that a running range reads must be in `topology/`: the
   workflows, `phenix-configs/`, `phenix-injects/`, and what the `cherrymountain`
   app reads from its `sourceDir` (`plant/`, `tools/plantgen/`, `fuxa/`,
-  `recipes/`). Do not rename those directories, and do not make a file in
+  `recipes/`, `wan/`). Do not rename those directories, and do not make a file in
   `topology/` read a file outside it when the range runs. The tests in
   `topology/` can read the rest of the repository.
 - `topology/plant/plant.yaml` is the source of the plant model. Do not edit a generated

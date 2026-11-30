@@ -109,7 +109,7 @@ it. When the build host has none, the package skips the snap.
 ## The brand
 
 No image carries the mark, the wallpaper, or a color of the brand
-([brand/](../brand/README.md)). The image build does not use this repository.
+([brand/](../../brand/README.md)). The image build does not use this repository.
 Thus the brand reaches the VMs as injections at boot, from the copies that
 `sync.py` keeps in `topology/phenix-injects/brand/`. An injection is a file that phenix
 adds to a VM. The image configurations provide only what those injections
@@ -524,7 +524,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 ## cm-sensor
 
 - Purpose: This image is the network sensor of a site (`<code>-sensor`) in
-  the multi-site range ([docs/multisite/PLANS.md](../docs/multisite/PLANS.md),
+  the multi-site range ([docs/multisite/PLANS.md](../../docs/multisite/PLANS.md),
   section 4.6). It is Malcolm in its `hedgehog` run profile. Hedgehog Linux,
   the sensor distribution of Malcolm, runs that same profile since Malcolm
   v25.12.0. The profile has Zeek with the ICSNPP parsers, Suricata, Arkime

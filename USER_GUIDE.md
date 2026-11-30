@@ -83,7 +83,7 @@ The CPU and memory for each variant are as follows:
   memory. The remaining memory is for the host.
 
 On a smaller host, lower the memory of the two large nodes in
-`phenix-configs/topology-soc.yml`. Make the same change in
+`topology/phenix-configs/topology-soc.yml`. Make the same change in
 `tools/netcheck/netcheck/plan.py`, because a test compares the two files.
 Change the `memory` of malcolm from 49152 to 32768, or to 24576. Malcolm
 supports no less than 24576, and the sensor then runs a smaller OpenSearch
@@ -321,7 +321,7 @@ make kali-purple PARSEUS_OFFLINE=1 && mv kali-purple.qc2 /phenix/images/
 ## 6. Start the range
 
 One command does all the work. `phenix workflow apply` stores each
-configuration file from `phenix-configs/` in phenix. It copies
+configuration file from `topology/phenix-configs/` in phenix. It copies
 `topology/phenix-injects/` to `/phenix/injects/<name>`. Then it creates and starts the
 experiment. Run the command from outside the directory.
 
@@ -994,25 +994,25 @@ has the results of each run.
 ### C. The four sites as phenix topology files
 
 The generators write a set of phenix files for each site from the single-site
-plant (`plant/plant.yaml`) and a short description of each site
-(`plant/sites.yaml`). The files are committed. To make them again and to check
+plant (`topology/plant/plant.yaml`) and a short description of each site
+(`topology/plant/sites.yaml`). The files are committed. To make them again and to check
 them, run these commands on a host that has Python, `pyyaml`, and `pydantic`:
 
 ```shell
-(cd tools/plantgen && python -m plantgen)            # the files of each site, and its topology and workflow
-python fuxa/build_project.py --all                   # the FUXA projects, with those of each site
+(cd topology/tools/plantgen && python -m plantgen)            # the files of each site, and its topology and workflow
+python topology/fuxa/build_project.py --all                   # the FUXA projects, with those of each site
 python sync.py                                       # the scenario and the injected files of each site
 (cd tools/netcheck && python -m netcheck --site fc)  # check one site: fr, ep, cs, or fc
 ```
 
 | File | What it is |
 |---|---|
-| `phenix-configs/topology-site-fr.yml`, `-ep.yml`, `-cs.yml`, `-fc.yml` | The nodes of each site: 39, 35, 26, and 19 with the sensors |
-| `phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests |
-| `phenix-site-<code>.yml` | The workflow of the site, with the VLAN IDs of the fleet and a bridge of its own |
-| `plant/generated/fleet/<code>/` | What plantgen writes for the site: tags, registers, and app blocks |
-| `fuxa/fleet/<code>/` | The FUXA projects of the site |
-| `phenix-injects/fleet/<code>/` | The site's copies of the injected files that hold names or addresses |
+| `topology/phenix-configs/topology-site-fr.yml`, `-ep.yml`, `-cs.yml`, `-fc.yml` | The nodes of each site: 39, 35, 26, and 19 with the sensors |
+| `topology/phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests |
+| `topology/phenix-site-<code>.yml` | The workflow of the site, with the VLAN IDs of the fleet and a bridge of its own |
+| `topology/plant/generated/fleet/<code>/` | What plantgen writes for the site: tags, registers, and app blocks |
+| `topology/fuxa/fleet/<code>/` | The FUXA projects of the site |
+| `topology/phenix-injects/fleet/<code>/` | The site's copies of the injected files that hold names or addresses |
 
 Do not apply a site's workflow yet. Nobody started a site, and these parts
 are missing or did not run:
@@ -1020,7 +1020,7 @@ are missing or did not run:
 - The `cherrymountain` app does not know the sites. It needs a change in the
   apps repository before it can read a site's files.
 - The sensor did not boot with its first-boot files. The image
-  `cm-sensor.qc2` is published, and the files are in `phenix-injects/sensor/`.
+  `cm-sensor.qc2` is published, and the files are in `topology/phenix-injects/sensor/`.
   A site alone has no Malcolm, so its sensor stays idle.
 - The edge of a site has its WAN side in the scenario: the ISP links, the
   default routes, NAT, and the tunnels to the head office. No file puts the
@@ -1051,8 +1051,8 @@ tests are not proven on VMs. The first run is stage 2 of
 [PLANS.md §8](docs/multisite/PLANS.md#8-stages).
 
 The tool [tools/wangen](tools/wangen/README.md) writes the three files of the
-variant from `wan/wan.yaml`: `phenix-wan.yml`,
-`phenix-configs/topology-wan.yml`, and `phenix-configs/scenario-wan.yml`.
+variant from `topology/wan/wan.yaml`: `topology/phenix-wan.yml`,
+`topology/phenix-configs/topology-wan.yml`, and `topology/phenix-configs/scenario-wan.yml`.
 
 Before you start, make sure that the phenix host has these items:
 
@@ -1069,13 +1069,13 @@ Before you start, make sure that the phenix host has these items:
 
    ```shell
    T=/phenix/topologies/cherrymountain-brewery
-   docker exec phenix phenix workflow apply -n -b cherrymountain-wan -c phenix-wan.yml $T
+   docker exec phenix phenix workflow apply -n -b cherrymountain-wan -c topology/phenix-wan.yml $T
    ```
 
 2. Start the variant:
 
    ```shell
-   docker exec phenix phenix workflow apply -b cherrymountain-wan -c phenix-wan.yml $T
+   docker exec phenix phenix workflow apply -b cherrymountain-wan -c topology/phenix-wan.yml $T
    ```
 
    The experiment is `cherrymountain-wan`, on the bridge `cherrymtn-wan`.
@@ -1100,7 +1100,7 @@ Before you start, make sure that the phenix host has these items:
    | The default routes of a site, one for each uplink | `ip -4 route show default` |
    | The packets that the source filter of the head office dropped | `sudo journalctl -k \| grep ipv4-FWD-filter` |
 
-To change the WAN, edit `wan/wan.yaml`, run `python -m wangen` in
+To change the WAN, edit `topology/wan/wan.yaml`, run `python -m wangen` in
 `tools/wangen`, and apply the workflow again. `vpn.kind` selects route-based
 IPsec (`vti`) or WireGuard. `vpn.hub_opens` selects which end opens the IPsec
 tunnels.

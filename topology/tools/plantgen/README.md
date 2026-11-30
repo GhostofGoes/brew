@@ -41,7 +41,7 @@ keeps only a part of the plant, as `ci` does.
 ## Sites
 
 `plant/sites.yaml` describes the four breweries of the fleet
-([PLANS.md §4.1](../../docs/multisite/PLANS.md#41-what-each-site-is)). A site
+([PLANS.md §4.1](../../../docs/multisite/PLANS.md#41-what-each-site-is)). A site
 is the plant of `plant.yaml` with parts left out and with its networks moved.
 For each site, the file gives the areas and the hosts that the site does not
 have. It also gives where the hosts of each VLAN go, the uplinks, the time
@@ -58,7 +58,7 @@ entry does not fit.
 | `wan/wan.yaml` | Uplinks that are not the links of the site's edge there, in the same order. A routed network outside the blocks of the site. A different subnet for the LAN that `wan.yaml` puts a host on |
 
 A test makes sure that the file equals the profiles that the
-[site-profiles spike](../../spikes/site-profiles/README.md) ran.
+[site-profiles spike](../../../spikes/site-profiles/README.md) ran.
 
 ### The files of a site
 
@@ -205,11 +205,11 @@ A topology file is not a finished site. The header of each file says so.
   `phenix-configs/scenario-site-<code>.yml`, for the conduits inside the site
   and the conduits between two sites. netcheck computes them, and `sync.py`
   writes the scenario
-  ([netcheck README](../netcheck/README.md#a-site-of-the-fleet)).
+  ([netcheck README](../../../tools/netcheck/README.md#a-site-of-the-fleet)).
 - The topology file gives the edge no default route and no route to a
   different site. The WAN generator writes the WAN side of the edge, and
   netcheck puts it into the same scenario
-  ([netcheck README](../netcheck/README.md#the-wan-side-of-the-edge)).
+  ([netcheck README](../../../tools/netcheck/README.md#the-wan-side-of-the-edge)).
 
 ### The workflow file of a site
 
@@ -219,7 +219,7 @@ topology and the scenario of the site, and it gives an ID to each VLAN alias
 of the topology file.
 
 The IDs follow the plan of the fleet
-([PLANS.md §3](../../docs/multisite/PLANS.md#3-what-every-plan-shares)). A site then
+([PLANS.md §3](../../../docs/multisite/PLANS.md#3-what-every-plan-shares)). A site then
 keeps its IDs when the four sites become one experiment.
 
 | VLAN | Its ID | Example |
@@ -549,7 +549,7 @@ analogs carry engineering values (values in physical units).
   builder, fills it in. The OPC UA node id is `ns=2;s=<tag name>`. The
   `cherrymountain` app gives the variable this node id in the configuration of
   the `opcua` plugin
-  ([DESIGN.md §12.1](../../docs/DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
+  ([DESIGN.md §12.1](../../../docs/DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
   The S7 address comes from `plc_iec`.
 
   FUXA applies `divisor` to Modbus tags only. Thus the builder gives OPC UA

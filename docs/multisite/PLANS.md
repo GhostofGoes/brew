@@ -966,7 +966,7 @@ These parts exist since 2026-11-27 (decision S1). Tests ran each script
 against stand-ins for Malcolm's programs. No part ran on a VM, and no part
 ran against Malcolm's own configurator:
 
-- The first-boot files of a sensor, in `phenix-injects/sensor/`. plantgen
+- The first-boot files of a sensor, in `topology/phenix-injects/sensor/`. plantgen
   gives them to the sensor of each site, with a `cm-sensor.env` that holds the
   name and the address of the sensor and the address of `malcolm`.
   `cm-sensor-provision` gives Malcolm's configurator the settings of the
@@ -1331,8 +1331,8 @@ stamp spike and the site-profiles spike ran those rows.
 
 | Part | Today | For a fleet | Size |
 |---|---|---|---|
-| `plant/plant.yaml` and plantgen | Hosts, VLANs, subnets, and variants are data. One lookup of `sim-ctl` by name (`render.py` line 348). A time source must be a host of the variant. Five federate keys name the variants `full` and `lite` | A `sites` list (code, number, elevation, weather, time zone, tariff), one output directory for each site, and a fix for the one lookup. A time source can be outside the site, and a flag on a variant replaces the lists of names | Small |
-| A site's description | `plant/sites.yaml`, which plantgen reads and checks against `plant.yaml` and `wan/wan.yaml`. No output comes from it yet | For each site: the areas and the hosts that it leaves out, its zones, its uplinks, its time source, and the snapshot's keys. A zone entry says which of today's VLANs become which, with what subnet and which router. The `Profile` of the kit (the code of a spike) is the start: about 20 lines for the largest change | Small |
+| `topology/plant/plant.yaml` and plantgen | Hosts, VLANs, subnets, and variants are data. One lookup of `sim-ctl` by name (`render.py` line 348). A time source must be a host of the variant. Five federate keys name the variants `full` and `lite` | A `sites` list (code, number, elevation, weather, time zone, tariff), one output directory for each site, and a fix for the one lookup. A time source can be outside the site, and a flag on a variant replaces the lists of names | Small |
+| A site's description | `topology/plant/sites.yaml`, which plantgen reads and checks against `plant.yaml` and `topology/wan/wan.yaml`. No output comes from it yet | For each site: the areas and the hosts that it leaves out, its zones, its uplinks, its time source, and the snapshot's keys. A zone entry says which of today's VLANs become which, with what subnet and which router. The `Profile` of the kit (the code of a spike) is the start: about 20 lines for the largest change | Small |
 | Topology files | Written by hand (1,900 lines for the three modules) | Generated from the site list, one file for each site | Medium |
 | `sync.py` | Variant and PLC names are literals | A loop over sites | Small |
 | `cherrymountain` app | One variant, one `sim-ctl`, the first historian | Hosts grouped by a `site` label. A broker for each site. FUXA's store points at the site's own historian | Medium |
@@ -1827,13 +1827,13 @@ additions of Plan C, which do not depend on each other.
 State on 2026-11-24:
 
 - Stage 2: The generator `tools/wangen` writes the `wan` variant from
-  `wan/wan.yaml`. The variant has 15 VMs, SoH pings through the VPN and to the
+  `topology/wan/wan.yaml`. The variant has 15 VMs, SoH pings through the VPN and to the
   internet, and one SCORCH run for each of four faults. Its lists ran on four
   VyOS routers in CI, with the faults and a head office restart. The ten
   routers, the transit carrier, and the SCORCH runs did not run on VMs.
-- Stage 3: `plant/sites.yaml` describes the four sites. From it, the
+- Stage 3: `topology/plant/sites.yaml` describes the four sites. From it, the
   generators write a complete set of files for each site:
-  - plantgen writes the site's files under `plant/generated/fleet/`, its
+  - plantgen writes the site's files under `topology/plant/generated/fleet/`, its
     topology file, its workflow file, and its copies of the injected files.
   - The FUXA builder writes the projects of the site.
   - netcheck derives the site's firewall rules from the conduit matrix.
@@ -1865,13 +1865,13 @@ State on 2026-11-25:
   an experiment, and two brokers on one host fail without a message. The
   tool netcheck refuses a site scenario that has the app.
 - The hosts that have permission to write BACnet are data for each site
-  (`plant/generated/fleet/<code>/bacnet-writers.json`). At `fr`, `ep`, and
+  (`topology/plant/generated/fleet/<code>/bacnet-writers.json`). At `fr`, `ep`, and
   `cs` they are `bas-fuxa` and `ews`. At `fc` the list has the pub's one SCADA
   host only (decided on 2026-11-25). The Suricata rules and the Zeek script
   of `fr` take their lists from that data.
 - The jump host of `ep` has two named accounts of the company's own staff
   (decided on 2026-11-27): `corp-controls`, the controls engineer of the head
-  office, and `ep-maint`, the maintenance lead of the site. `plant/sites.yaml`
+  office, and `ep-maint`, the maintenance lead of the site. `topology/plant/sites.yaml`
   lists them (`staff`). Each account is a Guacamole user with its own TOTP
   key. Each has its own copies of the RDP and SSH connections to `ep-ews`,
   with recorded sessions, and a local account on that workstation. The

@@ -1139,7 +1139,7 @@ This is the Batch view while the real batch engine script takes a brew through
 the PLC handshake. The script runs in FUXA. Batch FOP-0001 is Running in
 HLT_HEAT, phase 2 of 11. The phase state of the PLC is 5 (Complete), a few
 seconds after the Brewhouse picture. The brewhouse PLC was the port of its
-program from the tests (`fuxa/tests/brewhouse_sim.mjs`), with 4-second phases.
+program from the tests (`topology/fuxa/tests/brewhouse_sim.mjs`), with 4-second phases.
 The request counter of the panel went up once, as the event does.
 
 A phase takes the engine about 19 s. The view shows that the batch started at
@@ -1595,7 +1595,7 @@ script into the persistence path of the image, where the boot hook runs
   the mirror after each start, until the mirror app does it. The status of the
   app then says `dfDefault: set`. `cm-malcolm-capture.service` adds the
   OpenFlow capture flow, until the mirror app does it (DESIGN.md 14). The
-  injected startup hook `phenix-injects/malcolm/99-zz-capture-flow.sh` starts
+  injected startup hook `topology/phenix-injects/malcolm/99-zz-capture-flow.sh` starts
   that service.
 - Images: every image that the full topology names has a configuration in
   `topology/phenix-images/`, except two prebuilt images from sceptre-phenix-images. The
@@ -1611,7 +1611,7 @@ script into the persistence path of the image, where the boot hook runs
 ## Applying the full design
 
 `topology/` uses the directory layout of `phenix workflow apply`
-(`phenix.yml`, `phenix-configs/`, `phenix-injects/`), and it is linked to
+(`phenix.yml`, `topology/phenix-configs/`, `topology/phenix-injects/`), and it is linked to
 `/phenix/topologies/cherrymountain-brewery`
 ([Getting started](#getting-started)). Get the images first.
 Pull them ([VM images](#vm-images)), or build them

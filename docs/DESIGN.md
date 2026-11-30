@@ -1284,7 +1284,7 @@ The interconnection agreement of CherryMountain uses DNP3:
   alternative is a utility-owned cellular modem at the DER gateway.
 
 The rtu-der DNP3 point map follows (outstation 1024, master 1, TCP 20000).
-The plantgen tool generates it as `plant/generated/full/dnp3/rtu-der.json`.
+The plantgen tool generates it as `topology/plant/generated/full/dnp3/rtu-der.json`.
 Analog values are the Modbus raw value, which is the engineering value ×
 10^scale.
 
@@ -2596,7 +2596,7 @@ vCPUs are a separate question, because they depend on the cores of the host.
 This sizing does not assume a number of cores. Malcolm recommends 16 or more
 cores, and the malcolm node has 8 vCPUs. The soc-purple node has 4 of the 8
 that parseus asks for. On a host with 64 or more cores, raise both in
-`phenix-configs/topology-soc.yml`. Raise them also in
+`topology/phenix-configs/topology-soc.yml`. Raise them also in
 `tools/netcheck/netcheck/plan.py`. The network check compares the topology
 file with that file.
 
@@ -2776,7 +2776,7 @@ generated C++, not MatIEC output.
 1. Build the program ZIP. `plc/plc-cellar/build_zip.sh` builds the ZIP of the
    ci slice. `plc/common/build_zip.sh` builds the ZIPs of all five PLCs for
    the full and lite variants
-   (`phenix-injects/openplc/<variant>/<plc>.zip`). Each of those ZIPs holds
+   (`topology/phenix-injects/openplc/<variant>/<plc>.zip`). Each of those ZIPs holds
    the alarm logic generated from `alarms.json` and the strucpp
    `debug_map.json` ([plc/common/README.md](../plc/common/README.md)). Both
    scripts build headless, with strucpp pinned at `fcccfbdf`. The repository
@@ -2923,7 +2923,7 @@ Provisioning:
 scada-fuxa (process):
 
 - Views (ISA-101 high-performance style, built by `topology/fuxa/hmi_views.py` and
-  drawn with `fuxa/hmi_kit.py`, see
+  drawn with `topology/fuxa/hmi_kit.py`, see
   [topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)):
   - The hierarchy: The *Overview* view is level 1. It shows the whole plant on
     one screen, with product that moves from left to right. It has nothing to
@@ -3414,7 +3414,7 @@ Malcolm (CISA, Apache-2.0):
      Modbus or DNP3 keyword was silent on such a flow. On the test traffic
      with the tags changed in that way, 19 of the 40 rules fired.
 
-     `phenix-injects/malcolm/cm-suricata.yaml` sets
+     `topology/phenix-injects/malcolm/cm-suricata.yaml` sets
      `topology/vlan.use-for-tracking: false` and `stream.async-oneside: true`.
      `cm-malcolm-provision` puts that file in Malcolm's
      `suricata/include-configs/`. With the file, all 40 rules fire
@@ -3596,7 +3596,7 @@ Wazuh (GPL-2.0):
   sudo). The EWS also sends its syslog (the `cm-plc-tool` events of the
   engineer). The dmz-vpn agent also sends its kernel log and WireGuard events.
   The dmz-jump agent also sends its Guacamole log and recordings. These
-  sources are in `phenix-injects/wazuh/agent-conf/`.
+  sources are in `topology/phenix-injects/wazuh/agent-conf/`.
 
   The agent reads these files and not the journal, for this reason. At install
   time, the agent package gives itself a journald reader. The journald of
@@ -3644,7 +3644,7 @@ explainable events:
 
 - OpenPLC program upload or start/stop. The v4 REST API of the runtime on 8443
   is HTTPS with a self-signed certificate
-  (`phenix-injects/openplc/cm-openplc-provision.sh`), and the tools use
+  (`topology/phenix-injects/openplc/cm-openplc-provision.sh`), and the tools use
   `curl -k`. So Zeek and Suricata see only TLS sessions, never the requests.
   Detection rests on these:
   - The session source. Suricata sid 9000150 alerts on a REST session from any
@@ -3755,8 +3755,8 @@ The `topology/` directory of the repository uses the `phenix workflow apply`
 directory layout. On a phenix host it is
 `/phenix/topologies/cherrymountain-brewery`: a link to `topology/` of a clone
 under `/phenix`, or a copy of it. That directory holds everything that a
-running range reads. phenix reads the workflows, `phenix-configs/`, and
-`phenix-injects/`. The `cherrymountain` app reads the plant model, plantgen,
+running range reads. phenix reads the workflows, `topology/phenix-configs/`, and
+`topology/phenix-injects/`. The `cherrymountain` app reads the plant model, plantgen,
 the FUXA builder, and the recipe from it when an experiment starts
 ([§16](#16-new-and-extended-software)). The rest of the repository is the
 software that the images and the phenix container install, and the tools,
@@ -3796,7 +3796,7 @@ brew/
 │   ├── phenix.yml                  # Workflow: full variant (topology/scenario cherrymountain-full)
 │   ├── phenix-lite.yml             # Workflow: lite (apply with -b cherrymountain-lite -c phenix-lite.yml)
 │   ├── phenix-ci.yml               # Workflow: CI slice (apply with -b cherrymountain-ci -c phenix-ci.yml)
-│   ├── phenix-configs/
+│   ├── topology/phenix-configs/
 │   │   ├── topology-full.yml           # cherrymountain-full: includeTopologies core + soc + remote-access
 │   │   ├── topology-core.yml           # cherrymountain-core
 │   │   ├── topology-soc.yml            # cherrymountain-soc
@@ -3806,15 +3806,15 @@ brew/
 │   │   ├── scenario-full.yml
 │   │   ├── scenario-lite.yml
 │   │   └── scenario-ci.yml
-│   ├── phenix-injects/             # -> /phenix/injects/${BRANCH_NAME}
+│   ├── topology/phenix-injects/             # -> /phenix/injects/${BRANCH_NAME}
 │   │   ├── bbmd/  brand/  desktop/  docker/  ews/  fuxa/  grafana/  guacamole/  inet-traffic/
 │   │   └── malcolm/  openplc/  ot-svc/  otsim/  sim/  vrouter/  wazuh/  wireguard/
-│   ├── phenix-images/              # Image configs (cm-*.yml) and README; built with phenix image build
-│   ├── plant/plant.yaml            # tag database (single source of truth)
-│   ├── plant/generated/{ci,full,lite}/ # plantgen output (committed, checked current)
-│   ├── tools/plantgen/             # offline generator; the cherrymountain app imports it
+│   ├── topology/phenix-images/              # Image configs (cm-*.yml) and README; built with phenix image build
+│   ├── topology/plant/plant.yaml            # tag database (single source of truth)
+│   ├── topology/plant/generated/{ci,full,lite}/ # plantgen output (committed, checked current)
+│   ├── topology/tools/plantgen/             # offline generator; the cherrymountain app imports it
 │   ├── fuxa/                       # FUXA project builder (build_project.py) and the scada-fuxa and bas-fuxa projects it writes
-│   └── recipes/fire-of-the-phenix.json # BeerJSON
+│   └── topology/recipes/fire-of-the-phenix.json # BeerJSON
 ├── sim/                            # cherrymountain_sim federates package and tests
 ├── viz/                            # cherrymountain_viz: cm-viz, the white cell's 3D view, and its tests
 ├── plc/<plc>/                      # the five PLC programs in Structured Text; plc/plc-cellar/ also builds the ci ZIP (topology/phenix-injects/openplc/plc-cellar.zip, LFS)
