@@ -48,6 +48,11 @@ Run only one variant at a time. The variants use the same VLAN numbers, and
 minimega refuses the second one. A stopped experiment of a different variant
 can stay.
 
+A fourth variant, `fleet`, is planned and not built. It is four breweries and a
+head office on a cluster of three nodes. A VPN over a mock internet joins them.
+[The multi-site variant](#the-multi-site-variant-fleet) shows how to run the
+parts that exist.
+
 ## 2. Prepare the host
 
 You need one machine with these properties:
@@ -128,28 +133,22 @@ ls -l /phenix/topologies/cherrymountain-brewery/phenix-injects/openplc/plc-cella
 Run these commands from the work directory that holds the `sceptre-phenix`
 clone of step 3.
 
-1. Build the phenix image from the fork, with the apps of the fork. The build
-   takes about 20 minutes. It needs BuildKit, which current Docker uses by
-   default.
+1. Build the phenix image from the fork of phenix, with the apps of the apps
+   fork. The branch `feat-cherrymountain-apps` of the apps fork has the app of
+   the range (`cherrymountain`) and its SCORCH component (`plantevent`). Thus
+   the image needs no second build. SCORCH is the part of phenix that runs
+   scripted scenarios. The build takes about 20 minutes. It needs BuildKit,
+   which current Docker uses by default.
 
    ```shell
    cd sceptre-phenix
    docker build -f docker/Dockerfile \
      --build-arg APPS_REPO=github.com/GhostofGoes/sceptre-phenix-apps \
-     --build-arg APPS_BRANCH=ci-e2e-minimega \
+     --build-arg APPS_BRANCH=feat-cherrymountain-apps \
      -t phenix:cherrymountain .
    ```
 
-2. Add the app of the range (`cherrymountain`) and its SCORCH component
-   (`plantevent`) on top. SCORCH is the part of phenix that runs scripted
-   scenarios.
-
-   ```shell
-   docker build --build-arg PHENIX_IMAGE=phenix:cherrymountain \
-     -t cherrymountain-phenix /phenix/brew/apps
-   ```
-
-3. Tell Compose to use that image, then start phenix and minimega. With the
+2. Tell Compose to use that image, then start phenix and minimega. With the
    override file, you do not edit the `docker-compose.yml` of the fork.
 
    ```shell
@@ -157,7 +156,7 @@ clone of step 3.
    cat > docker-compose.override.yml <<'EOF'
    services:
      phenix:
-       image: cherrymountain-phenix
+       image: phenix:cherrymountain
    EOF
    docker compose up -d
    docker exec phenix phenix experiment apps
@@ -216,6 +215,9 @@ Facts about the published images:
   that the image was built from. [images/README.md](images/README.md) says what
   is in each image. `cm-sim` has the simulation of the commit that `CM_REF`
   names in `images/cm-sim.yml`.
+- `cm-sensor`: the workflow also publishes the image of the Malcolm sensor of
+  a site ([The multi-site variant](#the-multi-site-variant-fleet)). The three
+  variants of the table do not use it.
 
 If your minimega is a different version, a VM can fail to report to phenix.
 If that occurs, inject your own `miniccc` or `protonuke` over the copy in the
@@ -813,6 +815,288 @@ The simulation network (MGMT), the VM consoles, and the phenix host are out of
 bounds for players. Anyone who can reach the phenix host can reach every
 forward, the event API included. Keep the host on a network that you trust.
 
+## The multi-site variant (`fleet`)
+
+The `fleet` variant is not built yet. It is four breweries and a head office. A
+site-to-site VPN over a mock internet of five BGP networks joins them. The
+variant is a plan with tested parts, not a range that you can start.
+The file [docs/multisite/PLANS.md](docs/multisite/PLANS.md) has the design and
+its decisions. The file
+[docs/multisite/REGIONS.md](docs/multisite/REGIONS.md) describes the four
+places.
+
+This repository has no `phenix-fleet.yml`. This section shows how to run the
+four parts that exist. Then it shows how the fleet is planned to start.
+
+| Part | What it runs | You need | Time |
+|---|---|---|---|
+| [A](#a-the-whole-wan-on-one-linux-host) | The whole WAN as network namespaces: ten routers and a host at each site | One Linux host and root. No phenix and no VMs | 10 min |
+| [B](#b-the-wans-core-on-vyos-routers-under-phenix) | The core of the WAN on four VyOS routers under phenix and minimega | GitHub Actions on this repository | 20 to 45 min |
+| [C](#c-the-four-sites-as-phenix-topology-files) | The four sites as generated phenix files, checked offline | Python | 2 min |
+| [D](#d-the-whole-wan-as-a-phenix-variant-wan) | The whole WAN as a phenix variant: ten VyOS routers and five hosts. Nobody ran this part yet | A phenix host with the draft `vrouter` change, and two images | Not measured |
+
+### A. The whole WAN on one Linux host
+
+This part is the lab of [spikes/wan-bgp](spikes/wan-bgp/README.md). It has the
+transit carrier, four ISPs, and the head office on two of those ISPs. It also
+has three site edges, the five tunnels with BGP and BFD inside, and one host
+behind each edge. Each router is a network namespace with its own FRR. The
+tunnels are WireGuard in this lab. The plan for the range is route-based IPsec,
+which the next part runs.
+
+Use a host or a container whose own FRR you do not need. The lab works inside
+its own namespaces. It also writes the FRR files of each router under
+`/etc/frr/<router>` and `/var/run/frr/<router>`. It removes those files at
+teardown.
+
+1. Install the necessary packages on the host (Debian or Ubuntu):
+
+   ```shell
+   sudo apt-get install iproute2 frr wireguard-tools wireguard-go nftables traceroute iputils-ping
+   python3 -m pip install pydantic     # Python 3.12 or later
+   ```
+
+2. Run the lab from a checkout of this repository. The command builds the lab,
+   runs its checks and its faults, and removes it. It takes about six minutes
+   and prints `PASS` or `FAIL` for each of its 30 checks:
+
+   ```shell
+   cd spikes/wan-bgp
+   sudo -E python3 netns_lab.py
+   ```
+
+3. To examine the lab, keep it up:
+
+   ```shell
+   sudo -E python3 netns_lab.py --keep          # with the checks
+   sudo -E python3 netns_lab.py --up-only       # without them
+   ```
+
+   | To see | Run |
+   |---|---|
+   | The routers and hosts | `sudo ip netns list` |
+   | The BGP sessions of the head office | `sudo ip netns exec fr-fw-edge vtysh -N fr-fw-edge -c 'show bgp ipv4 unicast summary'` |
+   | The routes of a site through its tunnels | `sudo ip netns exec fc-fw-edge vtysh -N fc-fw-edge -c 'show ip route bgp'` |
+   | One of the tunnels of a site (`wgs-fc-a` is the primary and `wgs-fc-b` is the backup). With `wireguard-go`, `wg show` alone lists each tunnel of the lab | `sudo ip netns exec fc-fw-edge wg show wgs-fc-a` |
+   | A host at Fort Collins that reaches the head office | `sudo ip netns exec fc-historian ping -c 3 10.20.30.11` |
+   | The path between two sites, through the head office | `sudo ip netns exec fc-historian traceroute -n 192.168.20.11` |
+
+4. Remove the lab:
+
+   ```shell
+   sudo -E python3 netns_lab.py --down
+   ```
+
+The run writes `summary.md` under `evidence/wan-bgp-netns`. It also writes the
+configuration and the final tables of each router there. To write to a
+different directory, set `CM_EVIDENCE_DIR`. `python3 vyos_sketch.py` writes the
+same WAN as VyOS commands in `vyos-sketch/`, one file for each router.
+
+### B. The WAN's core on VyOS routers under phenix
+
+Four VyOS routers and two hosts boot under phenix and minimega. The routers are
+two ISPs, the edge of the head office, and the Fort Collins edge. At first
+boot, each router takes its BGP and BFD from the `bgp` block of the phenix
+`vrouter` app, and its tunnels from the `config` list of that app. Both keys
+need a change to phenix that is still a draft
+([GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)).
+One job builds the tunnels with WireGuard, and two jobs build them with
+route-based IPsec.
+
+This part runs in GitHub Actions, as the `wan-bgp-vyos` job of the workflow
+[spikes.yml](.github/workflows/spikes.yml).
+The job builds the VyOS image, patches phenix, and boots the routers. Then it
+runs 53 checks, with the faults and a restart of the head office. It has
+three parts: one for WireGuard, and two for IPsec (only the site opens the
+tunnels, or both ends open them). It uploads
+`evidence-wan-bgp-vyos-wireguard`, `evidence-wan-bgp-vyos-vti`, and
+`evidence-wan-bgp-vyos-vti-both`.
+
+- The runs so far started with a push to the branch `test-wan-bgp-vyos`. That
+  branch is the feature branch, with the push trigger of the workflow extended
+  to it. The last run in this guide is
+  [run 38](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45354270513),
+  with 53 of 53 checks in each of the three parts.
+- The workflow also has a manual trigger with a `spikes` input. Set the input
+  to `wan-bgp-vyos`. The runs above did not use this trigger.
+- No person tried a run on a different phenix host. The steps of the job are
+  the recipe. The action [.github/actions/cm-lab](.github/actions/cm-lab)
+  prepares the host. The patch in `spikes/wan-bgp/patches/` goes onto phenix.
+  `sudo -E python vyos_ci.py` in `spikes/wan-bgp` runs the experiment
+  `spike-wan-bgp`.
+
+A run takes about 20 minutes when the VyOS image of the month is in the cache.
+It takes about 45 minutes when the job builds the image.
+[spikes/wan-bgp/README.md](spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers)
+has the results of each run.
+
+### C. The four sites as phenix topology files
+
+The generators write a set of phenix files for each site from the single-site
+plant (`topology/plant/plant.yaml`) and a short description of each site
+(`topology/plant/sites.yaml`). The files are committed. To make them again and to check
+them, run these commands on a host that has Python, `pyyaml`, and `pydantic`:
+
+```shell
+(cd topology/tools/plantgen && python -m plantgen)            # the files of each site, and its topology and workflow
+python topology/fuxa/build_project.py --all                   # the FUXA projects, with those of each site
+python sync.py                                       # the scenario and the injected files of each site
+(cd tools/netcheck && python -m netcheck --site fc)  # check one site: fr, ep, cs, or fc
+```
+
+| File | What it is |
+|---|---|
+| `topology/phenix-configs/topology-site-fr.yml`, `-ep.yml`, `-cs.yml`, `-fc.yml` | The nodes of each site: 39, 35, 26, and 19 with the sensors |
+| `topology/phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests |
+| `topology/phenix-site-<code>.yml` | The workflow of the site, with the VLAN IDs of the fleet and a bridge of its own |
+| `topology/plant/generated/fleet/<code>/` | What plantgen writes for the site: tags, registers, and app blocks |
+| `topology/fuxa/fleet/<code>/` | The FUXA projects of the site |
+| `topology/phenix-injects/fleet/<code>/` | The site's copies of the injected files that hold names or addresses |
+
+Do not apply a site's workflow yet. Nobody started a site, and these parts
+are missing or did not run:
+
+- The `cherrymountain` app did not run for a site on VMs. The app has a
+  `site` key for the files of a site, and its tests run each stage of the app
+  on the four sites.
+- The sensor did not boot with its first-boot files. The image
+  `cm-sensor.qc2` is published, and the files are in `topology/phenix-injects/sensor/`.
+  A site alone has no Malcolm, so its sensor stays idle.
+- The edge of a site has its WAN side in the scenario: the ISP links, the
+  default routes, NAT, and the tunnels to the head office. No file puts the
+  sites and the ISPs of part D in one experiment yet. Thus the tunnels of a
+  site that runs alone stay down. The scenario of a site needs the `vrouter`
+  app of
+  [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27),
+  as part D does.
+
+netcheck prints what no firewall separates at a site. Fort Collins and
+Colorado Springs have one flat plant network. Thus their PLCs, operator
+stations, and SCADA host reach each other with no firewall between them.
+
+The kit in [spikes/site-profiles](spikes/site-profiles/README.md) was the
+probe for this part. It does not run on the current plantgen.
+
+### D. The whole WAN as a phenix variant (`wan`)
+
+The `wan` variant is the mock internet and the company's WAN, with no plant.
+It has the two routers of the transit carrier, four ISPs, the edge of the head
+office, and the edges of the three other sites. It also has one host behind
+each edge and one host on the internet. That is 15 VMs, 25 vCPUs, and 25 GB.
+
+Nobody ran this variant yet. Its files are generated and tested offline. The
+four routers of part B commit the lists of the same generator in CI, and they
+pass each check there. The other six routers, the transit carrier, and the SoH
+tests are not proven on VMs. The first run is stage 2 of
+[PLANS.md §8](docs/multisite/PLANS.md#8-stages).
+
+The tool [tools/wangen](tools/wangen/README.md) writes the three files of the
+variant from `topology/wan/wan.yaml`: `topology/phenix-wan.yml`,
+`topology/phenix-configs/topology-wan.yml`, and `topology/phenix-configs/scenario-wan.yml`.
+
+Before you start, make sure that the phenix host has these items:
+
+- A phenix that accepts the `bgp` block and the `config` list of the `vrouter`
+  app for VyOS. That change is a draft
+  ([GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)).
+  Without it, the routers boot with addresses only, and no SoH test passes.
+- The images `vyos.qc2` and `cm-svc.qc2` in `/phenix/images`
+  ([step 5](#5-pull-the-vm-images)).
+- No other variant in the `running` state. The `wan` variant uses the VLAN IDs
+  of the fleet, 100 to 599.
+
+1. On the phenix host, check the workflow without a start:
+
+   ```shell
+   T=/phenix/topologies/cherrymountain-brewery
+   docker exec phenix phenix workflow apply -n -b cherrymountain-wan -c phenix-wan.yml $T
+   ```
+
+2. Start the variant:
+
+   ```shell
+   docker exec phenix phenix workflow apply -b cherrymountain-wan -c phenix-wan.yml $T
+   ```
+
+   The experiment is `cherrymountain-wan`, on the bridge `cherrymtn-wan`.
+
+3. Make sure that the VMs run, as in [step 7](#7-wait-then-check-health):
+
+   ```shell
+   docker exec phenix phenix vm info cherrymountain-wan
+   ```
+
+4. Open the SoH page at `http://<host>:3000/soh/cherrymountain-wan`. The soh
+   app starts its tests five minutes after the start. Each of the four site
+   hosts pings through the VPN, and pings `inet`, the host on the internet.
+
+5. To examine a router, open its console in the phenix UI
+   ([step 8](#8-connect-from-your-own-computer)) and run a command in it:
+
+   | To see | Command in the router |
+   |---|---|
+   | The BGP sessions | `vtysh -c 'show bgp ipv4 unicast summary'` |
+   | The IPsec tunnels | `sudo swanctl --list-sas` |
+   | The default routes of a site, one for each uplink | `ip -4 route show default` |
+   | The packets that the source filter of the head office dropped | `sudo journalctl -k \| grep ipv4-FWD-filter` |
+
+To change the WAN, edit `topology/wan/wan.yaml`, run `python -m wangen` in
+`tools/wangen`, and apply the workflow again. `vpn.kind` selects route-based
+IPsec (`vti`) or WireGuard. `vpn.hub_opens` selects which end opens the IPsec
+tunnels.
+
+The scenario has one SCORCH run for each fault. Each run makes the fault, waits
+20 seconds, and checks where the traffic goes. Then it repairs the fault,
+waits 90 seconds, and checks the return. In each stage, each site host must
+reach the host of the head office and the host on the internet. Nobody ran
+these runs on VMs yet. Part B runs the first, the second, and the fourth fault
+on four routers.
+
+```shell
+docker exec -it phenix phenix experiment scorch cherrymountain-wan --run 0
+```
+
+| Run | Name | What it does |
+|---:|---|---|
+| 0 | `site-uplink-silent` | ShadeCast drops each packet on its link to Fort Collins. The tunnel and the default route of the site move to the second uplink, and return after the repair |
+| 1 | `head-office-uplink-silent` | ShadeCast drops each packet on its link to the head office. The head office keeps one default route, and the site keeps its first tunnel |
+| 2 | `isp-loses-transit` | The transit carrier drops each packet on its link to ShadeCast. ShadeCast takes its default route back from the head office. During this fault, the run does not ask the sites for the internet. Fort Collins keeps the default route through ShadeCast, because the gateway still answers |
+| 3 | `head-office-restart` | The edge of the head office restarts. After eight minutes, it must have both default routes, and each site host must reach the head office |
+
+### How the fleet is planned to start
+
+None of this works yet. This section tells you what a start will need.
+[PLANS.md §8](docs/multisite/PLANS.md#8-stages) has the stages.
+
+| Before the fleet can start | State |
+|---|---|
+| The first run of the single site on a phenix host (stage 0) | Not done. Start with `ci`, as [step 6](#6-start-the-range) says |
+| A cluster of three minimega nodes. A full-size packet must go between two nodes on the bridge of the fleet (stage C) | Not run. The test is a ping of 1472 bytes with fragmentation not permitted. Do the test after `phenix doctor` passes its bridge-trunk check on each node |
+| A phenix that accepts the `bgp` block and the `config` list of the `vrouter` app | A draft pull request |
+| A `wan` variant: the mock internet and the four site edges, 15 VMs (stage 2) | Built and not run on VMs. Part D shows how to start it |
+| The site files (stage 3) | Built and checked offline. Part C lists them. No site started |
+| The change of the app for the sites, and the sensor image (stages 3 and 4) | Built and tested offline. Neither ran on VMs |
+| The `fleet` workflow, the services of the head office, and the firewall rules between sites other than the rules of the sensors (stage 4) | Not built |
+
+When those items exist, the plan is to start the fleet with one command, as for
+the other variants. You will run it on the head node of the cluster:
+
+```shell
+# Planned. These files do not exist yet.
+T=/phenix/topologies/cherrymountain-brewery
+docker exec phenix phenix workflow apply -n -b cherrymountain-fleet -c phenix-fleet.yml $T     # check only
+docker exec phenix phenix workflow apply    -b cherrymountain-fleet -c phenix-fleet.yml $T
+```
+
+- The experiment will be `cherrymountain-fleet`, on the bridge
+  `cherrymtn-fleet`. It will have 136 VMs, 195 vCPUs, and 394 GB on three nodes
+  of 48 cores and 512 GB.
+- The workflow will name a node for each VM. It will set `deployMode: all`, so
+  that the head node also runs VMs.
+- The fleet will use VLAN IDs 100 to 599, so no other variant can run at the
+  same time.
+
+
 ## Stop, reset, and clean up
 
 ```shell
@@ -979,6 +1263,16 @@ has the full list.
   held for much of the week.
 - The time limits of the batch engine are estimates. If a healthy phase is
   held for "phase timed out", press **Restart**, and tell us which phase.
+- The first-boot script of malcolm gives the secret of Arkime to a program of
+  Malcolm on its command line. With no sensor, that secret is the Malcolm
+  password. While the script runs, each user of that VM can read the secret
+  in the list of processes. The script of a sensor does the same.
+- The multi-site parts have two more limits:
+  - No edge router filters the packets that are addressed to the router
+    itself on its ISP links. The rulesets filter only what a router forwards.
+  - The account `sensor`, which the sensors of the sites use at Malcolm, can
+    also sign in to the web pages of Malcolm. The basic authentication of
+    Malcolm has no roles.
 
 ## Where to go next
 
@@ -990,6 +1284,11 @@ has the full list.
 - [§15.6](docs/DESIGN.md#156-scorch-pipelines): the SCORCH runs.
 - [§15.10](docs/DESIGN.md#1510-white-cell-3d-view-cm-viz): the 3D view.
 - [sim/README.md](sim/README.md): the simulation and every event.
-- [apps/README.md](apps/README.md): the phenix app of the range and its status.
+- [The README of the `cherrymountain` app](https://github.com/GhostofGoes/sceptre-phenix-apps/blob/feat-cherrymountain-apps/src/python/phenix_apps/apps/cherrymountain/README.md):
+  the phenix app of the range and its status.
 - [README.md](README.md#regenerate-and-test): "Regenerate and test", for after a
   change to `topology/plant/plant.yaml`.
+- [docs/multisite/PLANS.md](docs/multisite/PLANS.md): the plans for the
+  multi-site `fleet` variant.
+- [docs/multisite/REGIONS.md](docs/multisite/REGIONS.md): the utilities and
+  the rules of its four places.
