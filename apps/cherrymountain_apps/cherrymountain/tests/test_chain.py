@@ -348,4 +348,3 @@ def test_the_ferrofire_variant_starts_the_broker_for_its_device(
     generated: Path = ROOT / "plant" / "generated" / "ferrofire" / "ferrofire" / "rio-cellar"
     for name in ("config.xml", "helics.json"):
         assert Path(rio[f"/etc/ferrofire/{name}"]).read_bytes() == (generated / name).read_bytes()
-
