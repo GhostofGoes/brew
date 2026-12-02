@@ -46,6 +46,20 @@ PER_IMAGE: dict[str, list[tuple[str, str]]] = {
             "08bfbf538bad0e8cbb0269f0173cca28d705874a67a22f60b57d99dc99e30050",
         ),
     ],
+    "cm-ferrofire": [
+        ("x86_64-unknown-linux-gnu/rustup-init", "aarch64-unknown-linux-gnu/rustup-init"),
+        # https://static.rust-lang.org/rustup/archive/1.28.2/aarch64-unknown-linux-gnu/rustup-init.sha256
+        (
+            "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c",
+            "e3853c5a252fca15252d07cb23a1bdd9377a8c6f3efa01531109281ae47f841c",
+        ),
+        ("Linux-x86_64.tar.gz", "Linux-aarch64.tar.gz"),
+        # The aarch64 pin of ferrofire's docker/Dockerfile (Helics-shared-3.7.1-Linux-aarch64.tar.gz).
+        (
+            "6f4ad54f1330ecdec951661be7c3851fa055febdf7cb9e6d3753cbff9b4d1a8d",
+            "32e8fbf63525c6f00ff580bd6281fa5372683ca8194dd328f1a0c3a0c01a1120",
+        ),
+    ],
 }
 
 # Letters and digits only around it: deb file names write foo_amd64.deb.
