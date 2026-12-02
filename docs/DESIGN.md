@@ -21,7 +21,10 @@ user guide point here; when they disagree with it, this section is right.
 **Nothing has run on a phenix host or in a VM yet.** Every part is built, and
 tested as far as it can be without one. The `ci` variant (the cellar slice,
 five VMs) is the furthest along: its integration test runs ot-sim, the OpenPLC
-v4 runtime, and FUXA together in Docker. Every image has a config
+v4 runtime, and FUXA together in Docker. The `ferrofire` variant is the same
+slice with rio-cellar on ferrofire in place of ot-sim
+([§12.7](#127-ferrofire-field-devices-the-ferrofire-variant)): its field
+device runs on loopback against the real cellar federate. Every image has a config
 ([images/README.md](../images/README.md)); none has been built on a
 phenix host.
 
@@ -2891,6 +2894,78 @@ committed ZIP's `conf/` files or `PROGRAM_MD5` are stale, in all three
 variants; where a ZIP is still a Git LFS pointer, it skips that ZIP. The integration test pins the clamp and segment rules
 by uploading two deliberately different `modbus_slave.json` files.
 
+### 12.7 ferrofire field devices (the `ferrofire` variant)
+
+[ferrofire](https://github.com/adamsrnmsu/ferrofire) is a second field-device
+layer, beside ot-sim. It is one Rust binary: `ferrofire field-device` reads a
+bennu `config.xml` and serves the protocols in it. A `<helics>` element in
+that file makes the device a HELICS federate of its own (ferrofire
+v2026.12.1), so it takes its values from the plant model with no relay in
+between, as an ot-sim device does.
+
+- **One variant, one change.** The `ferrofire` variant is the ci cellar slice
+  ([§15.3](#153-topology-modules-and-variants)) with rio-cellar on ferrofire.
+  In `plant.yaml` it takes ci's units, hosts, simulation settings, and NTP
+  settings by reference and sets `field_device: ferrofire`. The PLC program,
+  its plugin configs, and the FUXA project are the ci ones, so a difference
+  between the two ranges comes from the field device and from nothing else.
+  The ci, lite, and full variants stay on ot-sim.
+- **The same registers and the same bytes.** The device serves the registers
+  that the ot-sim app gives the same devices
+  ([§12.5](#125-addressing-conventions-high-off-by-one-risk)). ot-sim serves
+  an analog point as `value * 10^scaling`, truncated, in one unsigned register.
+  ferrofire scales a register over a range, as bennu does:
+  `65535 / (max - min) * (value - min)`, truncated. With `min` 0 and `max`
+  `65535 / 10^scaling` the slope is the power of ten exactly, so the two serve
+  the same bytes. plantgen refuses a scaling whose slope is not exact in
+  floating point.
+- **Writes as JSON.** A `<command>` of the `<helics>` element sends the
+  device's queued writes to a HELICS endpoint, one message per time grant. The
+  federates of `cherrymountain_sim` read the message of ot-sim's I/O module, a
+  JSON list of `{"tag": "<device>.<point>", "value": ...}`, and ferrofire's
+  own form is the text `point:value,point:value`. A `<format>json</format>`
+  element in a `<command>` selects the JSON form. That element is a change we
+  made to ferrofire: it is on the `feat-helics-json-commands` branch of the
+  fork (`GhostofGoes/ferrofire`), proposed upstream, and in no release yet.
+- **No phenix app.** The phenix `ot-sim` app does not know ferrofire, so
+  plantgen writes both files of each device itself (`plantgen/ferrofire.py`):
+  `ferrofire/<host>/config.xml` (the points, the Modbus server, and the map
+  from HELICS keys to points) and `ferrofire/<host>/helics.json` (the federate
+  name, the broker, a one-second realtime period, the subscriptions, and one
+  endpoint per federate the device commands). plantgen reads the two files
+  back in its checks. `sync.py` copies them to
+  `phenix-injects/ferrofire/<host>/`, and the topology injects them into
+  `/etc/ferrofire/`. The scenario has no `ot-sim` block.
+- **What the `cherrymountain` app does.** A ferrofire device has the host type
+  `ferrofire`. The app gives the node the `helics/federate` annotation, which
+  the ot-sim app would have added, so the `helics` app counts the device when
+  it starts the broker. It also writes the node's SoH profile (the process
+  `ferrofire field-device` and the Modbus listener) and its MGMT nftables
+  policy.
+- **Image.** `cm-ferrofire` ([§15.7](#157-images)).
+- **Limits.** A ferrofire variant holds only Modbus remote I/O and field
+  devices. plantgen fails when it holds anything that ferrofire does not serve
+  as ot-sim does: a BAS controller (ferrofire's BACnet analog outputs are whole
+  numbers, and it has no COV), the DNP3 gateway or its master (plantgen does
+  not render them for ferrofire), the telnet module of relay-main, or a signed
+  register (a bennu range cannot serve two's complement). The full plant has
+  all four, so there is no full or lite ferrofire variant.
+- **Tested.** The plantgen and app tests hold the list above: the registers
+  are ci's, every other generated file is ci's but for the variant name, and
+  the real phenix `helics` app starts the broker for two federates. On
+  loopback, `tests/integration/ferrofire_loopback.sh` runs the device on
+  plantgen's files with a HELICS 3.6.1 broker and the real cellar federate
+  ([§17](#17-testing-and-validation)). Every register answers, and a
+  spunding setpoint written with FC16 moves the head pressure of the tank, so
+  the federate takes the JSON write. The device passes with libhelics 3.6.1
+  and with 3.7.1, the version in the image.
+- **Not yet run.** The variant has not booted on a phenix host, so
+  `ferrofire.service` and its hardening have not run under systemd (on
+  loopback, the system calls and the address families of the device stay
+  inside the unit's filters). OpenPLC and FUXA have not run against a
+  ferrofire device. A device that stops holds back the time of the federation,
+  as any federate does; what the range does then is not tested.
+
 ## 13. Vendor remote access
 
 ```mermaid
@@ -3406,6 +3481,7 @@ phenix host, and each branch maps to one experiment, so the full variant's
 experiment is `cherrymountain-brewery`. Each other variant applies with its own branch:
 - `-b cherrymountain-lite -c phenix-lite.yml`
 - `-b cherrymountain-ci -c phenix-ci.yml`
+- `-b cherrymountain-ferrofire -c phenix-ferrofire.yml`
 
 Every file in `topology/phenix-configs/` is stored on each apply. So configs have
 fixed, variant-specific names (for example `cherrymountain-core`,
@@ -3422,6 +3498,7 @@ brew/
 │   ├── phenix.yml                  # Workflow: full variant (topology/scenario cherrymountain-full)
 │   ├── phenix-lite.yml             # Workflow: lite (apply with -b cherrymountain-lite -c phenix-lite.yml)
 │   ├── phenix-ci.yml               # Workflow: CI slice (apply with -b cherrymountain-ci -c phenix-ci.yml)
+│   ├── phenix-ferrofire.yml        # Workflow: the CI slice on ferrofire (apply with -b cherrymountain-ferrofire -c phenix-ferrofire.yml)
 │   ├── phenix-configs/
 │   │   ├── topology-full.yml           # cherrymountain-full: includeTopologies core + soc + remote-access
 │   │   ├── topology-core.yml           # cherrymountain-core
@@ -3429,6 +3506,7 @@ brew/
 │   │   ├── topology-remote-access.yml  # cherrymountain-remote-access
 │   │   ├── topology-lite.yml           # cherrymountain-lite: includeTopologies core
 │   │   ├── topology-ci.yml             # cherrymountain-ci (flat CTRL VLAN)
+│   │   ├── topology-ferrofire.yml      # cherrymountain-ferrofire: the ci topology with rio-cellar on ferrofire
 │   │   ├── scenario-full.yml
 │   │   ├── scenario-lite.yml
 │   │   └── scenario-ci.yml
@@ -3479,7 +3557,7 @@ spec:
 ```
 
 Each variant has its own bridge (`cherrymtn`, `cherrymtn-lite`,
-`cherrymtn-ci`), because phenix refuses a second stored experiment on the same
+`cherrymtn-ci`, `cherrymtn-ff`), because phenix refuses a second stored experiment on the same
 non-default bridge. Only one variant can **run** at a time: they pin the same
 VLAN IDs, and minimega refuses the second.
 
@@ -3561,14 +3639,18 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
   `topology-lite.yml` includes only the core (37 VMs). phenix appends the
   included nodes in order, so the boot order is the core's, then the SOC, then
   the remote-access nodes.
-- **Variants.** The lite and CI variants have their own topology, scenario,
-  and workflow files.
+- **Variants.** The lite, CI, and ferrofire variants have their own topology,
+  scenario, and workflow files. The ferrofire variant is the CI one with
+  another field device ([§12.7](#127-ferrofire-field-devices-the-ferrofire-variant)):
+  its topology differs from `topology-ci.yml` only in the rio-cellar node and
+  in the path of sim-process's `helics.json`, and a plantgen test fails when
+  the two files differ anywhere else.
   - `fromScenario` copies an app's metadata **and hosts** wholesale, so it is
     used only for apps whose host lists are identical across variants. In lite
     that is only `vrouter`.
   - `plantgen` emits per-variant app blocks for the apps whose hosts differ:
-    `ot-sim`, `cherrymountain`, `helics`, `ntp`, `wireguard` (full only), and
-    the generated part of `soh`. `sync.py` embeds them in the scenarios between
+    `ot-sim` (not in the ferrofire variant), `cherrymountain`, `helics`, `ntp`,
+    `wireguard` (full only), and the generated part of `soh`. `sync.py` embeds them in the scenarios between
     `sync:begin` and `sync:end` markers. `mirror` and `wireguard` are absent
     from lite.
 - **Boot order.** Builder device order is boot order, and `delay: c2`
@@ -3781,6 +3863,7 @@ exists, and it never assumes a fixed `localhost` port.
 | `cm-openplc` | noble minbase | OpenPLC v4.3.2 runtime (native install) and the build toolchain (the runtime compiles uploads on the VM); the topology injects the provisioning script and unit | Program ZIPs are built outside the image by `plc/common/build_zip.sh` (the ci ZIP by `plc/plc-cellar/build_zip.sh`). No v3 image: the spike chose v4 |
 | `cm-fuxa` | noble minbase | Node 22, FUXA pinned by commit (there is no 1.3.6 tag), drivers installed into `server/node_modules` at build, where FUXA loads them from (`modbus-serial@8.0.19`, `node-opcua@2.149.0`, `node-snap7@1.0.9`, `node-bacnet@0.2.4`), `fuxa.service`, Wazuh agent; the topology injects the project-import script and its unit | Used by scada-fuxa and bas-fuxa |
 | `cm-otsim` | noble minbase | Pinned `patsec/ot-sim` built from source (pyzmq built from source, C++ DNP3 module, the E2E DNP3 master, the Go toolchain download), HELICS, systemd unit; the app renders the nftables MGMT policy. BACpypes3 and pydantic sit in the venv of ot-sim's Python modules for the BACnet module, which the app injects ([§16](#16-new-and-extended-software)) | Replaces the prebuilt focal image, which has no service unit. One image for every ot-sim node, DNP3 included ([§12.3](#123-ot-sim-field-devices)) |
+| `cm-ferrofire` | noble minbase | ferrofire built from source at one pinned commit of the fork (no release has JSON commands yet; the commit's `rust-toolchain.toml` names the compiler), the HELICS 3.7.1 shared library that ferrofire loads at run time (pinned by SHA-256), and `ferrofire.service` (a dynamic user with only `CAP_NET_BIND_SERVICE`); the topology injects `/etc/ferrofire/config.xml` and `helics.json` | rio-cellar of the ferrofire variant only ([§12.7](#127-ferrofire-field-devices-the-ferrofire-variant)). Not built before its pull request, where the Images workflow builds it |
 | `cm-sim` | noble minbase, 16G | HELICS 3.6 + pyhelics, OpenDSSDirect.py (`~=0.8.4`), SimPy, cherrymountain_sim, cm-viz with its vendored three.js and `websockets` 15 ([§15.10](#1510-white-cell-3d-view-cm-viz)), chrony, nftables. The models do not use CoolProp or pvlib, and SciPy, PackMLpy, and `ht` are needed only by the tests ([§9.6](#96-implementation-status-and-validation)). Single-node OpenSearch 3.9 (ground truth, security plugin off) and Grafana 12 with the OpenSearch data source plugin, started only where the app injects `ground-truth.env` (sim-ctl in full and lite) | Built |
 | `cm-historian` | noble minbase | InfluxDB 2 OSS, Telegraf, Grafana, Mosquitto, Wazuh agent | |
 | `cm-desktop` | noble mingui | The Xubuntu desktop, Chromium (kiosk; from the xtradeb PPA, pinned to `chromium*` only, because Debian's package no longer installs on noble), WireGuard tools, protonuke, Wazuh agent | Role injections: HMI, corp, vendor, analyst |
@@ -4222,7 +4305,7 @@ title, which the open-source edition cannot change.
 |---|---|---|
 | `phenix-app-cherrymountain` | `apps/` (Python `AppBase`, `pyproject.toml`; Dockerfile `FROM ghcr.io/sandialabs/sceptre-phenix/phenix:main` by default, pinned by digest; the `PHENIX_IMAGE` build argument names the locally built fork image instead). Built, all five stages | **configure:** validate `plant.yaml` against the topology; emit `sohProfile`s. **pre-start:** render and inject the OpenPLC `opcua` and `s7comm` plugin configs (derived from the compiled program's debug map; plantgen supplies the Modbus ones) and boot scripts, the FUXA project and `mysettings.json`, Telegraf/Grafana/Mosquitto/InfluxDB provisioning, HELICS federate configs for sim nodes, HMI kiosk URLs and the kiosks' sign-in (the operator password, to the HMI hosts only), Guacamole connections, Wazuh enrollment, the FUXA operator password and the Malcolm and Wazuh web passwords, nftables MGMT policy, and for the ot-sim devices what the `ot-sim` app cannot render: the telnet module, and the I/O and BACnet modules (with the `helics/federate` annotation) of the BAS controllers. **post-start/running:** set `df_default=false` on the mirror's GRE ports ([§14](#14-blue-team-monitoring)); verify provisioning; write plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`); neither stage fails the experiment, and a host once seen provisioned is not asked again. **cleanup:** export the FUXA alarm history, DAQ data, and an InfluxDB backup to the Files directory |
 | `phenix-scorch-component-plantevent` | `apps/` | Drives the sim-ctl event API from SCORCH (batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure, refrigerant leak, BESS thermal), through the autotunnel forward of sim-ctl:8080. The host port is random and phenix's forwards API does not report it, so the component looks it up with `cc tunnel list` at each stage, and opens a tunnel itself when none exists ([§15.3](#153-topology-modules-and-variants)). Built |
-| `plantgen` | `topology/tools/plantgen/` | Offline generator, built. Inputs: `plant.yaml` and the topology. It writes the `ci`, `full`, and `lite` outputs: scenario `ot-sim` metadata (analog points with `data-type: uint16`, or `int16` where signed), register maps for all three addressing conventions, the OpenPLC `modbus_master.json` and `modbus_slave.json` (with an explicit `buffer_mapping`), FUXA tag lists for both FUXA hosts, explicit HELICS pub/sub lists and the `helics` app block, the `ntp` host list, the `soh` block, the `cherrymountain` app block, the `bacnet/<host>.json` object tables, the `dnp3/<fep>.json` point map, WireGuard key pairs and tunnel addresses (deterministic X25519 keys from a seed, checked against the RFC 7748 vectors), and SCORCH `pcap` VM/interface lists. Outputs are committed, and CI checks they are current (`cm-plantgen-tests`, `cm-sync-check`) |
+| `plantgen` | `topology/tools/plantgen/` | Offline generator, built. Inputs: `plant.yaml` and the topology. It writes the `ci`, `ferrofire`, `full`, and `lite` outputs: scenario `ot-sim` metadata (analog points with `data-type: uint16`, or `int16` where signed), register maps for all three addressing conventions, the OpenPLC `modbus_master.json` and `modbus_slave.json` (with an explicit `buffer_mapping`), FUXA tag lists for both FUXA hosts, explicit HELICS pub/sub lists and the `helics` app block, the `ntp` host list, the `soh` block, the `cherrymountain` app block, the `bacnet/<host>.json` object tables, the `dnp3/<fep>.json` point map, WireGuard key pairs and tunnel addresses (deterministic X25519 keys from a seed, checked against the RFC 7748 vectors), and SCORCH `pcap` VM/interface lists. For a ferrofire variant it writes each device's `config.xml` and HELICS JSON in place of the `ot-sim` metadata ([§12.7](#127-ferrofire-field-devices-the-ferrofire-variant)). Outputs are committed, and CI checks they are current (`cm-plantgen-tests`, `cm-sync-check`) |
 | `cherrymountain_sim` | `sim/` | Process, power, building, and weather federates plus the event API, built ([§9](#9-simulation-and-co-simulation), [§9.6](#96-implementation-status-and-validation)), tested in CI (`cm-sim-tests`) |
 | `cm-viz` | `viz/` | The white cell's 3D view of ground truth: a Python bridge from the sim-ctl snapshot to a read-only WebSocket, and a three.js page with three scenes and an SVG fallback ([§15.10](#1510-white-cell-3d-view-cm-viz)); tested in CI (`cm-viz-tests`) and in headless Chromium (`-m browser`) |
 | **FUXA batch engine** (`batch_engine.js`) | `topology/fuxa/` (a FUXA server script, embedded by `build_project.py`; [README](../topology/fuxa/README.md#the-brewhouse-batch-engine)) | Sequences plc-brewhouse's ISA-88 phases from the BeerJSON recipe, with a Batch view, and takes brew requests from the view or the brewhouse panel ([§12.2](#122-fuxa-two-instances)). Built; run in a real FUXA server against a stand-in PLC, not yet against OpenPLC |
@@ -4276,8 +4359,8 @@ sceptre-phenix-apps:
   program ZIP with `debug_map.json`, built by `plc/common/` and committed in
   `topology/phenix-injects/openplc/full/` and `lite/`. The BBMD config is static
   topology injects, not rendered by the app.
-- **Tests.** 302 (270 of the app, 32 of `plantevent`), run on the recorded
-  `ci` and `full` experiments. A test fails when a recorded experiment differs
+- **Tests.** 311 (279 of the app, 32 of `plantevent`), run on the recorded
+  `ci`, `ferrofire`, and `full` experiments. A test fails when a recorded experiment differs
   from what the committed topology, scenario, and workflow give
   (`build_fixtures.py` re-records them), one renders every host of the full
   variant in a single pre-start pass, and the chain tests run the real
@@ -4400,8 +4483,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   scenario runs on a VM is injected there by the topology or rendered by the
   app.
 - **What CI runs.** The CI workflow runs `prek run --all-files`: every hook
-  above, so the ten pytest suites (1,432 tests: sim 401, apps 302, fuxa 180,
-  tests/soc 182, plantgen 113, netcheck 98, viz 45 without the browser test,
+  above, so the ten pytest suites (1,463 tests: sim 401, apps 311, fuxa 181,
+  tests/soc 182, plantgen 132, netcheck 100, viz 45 without the browser test,
   tools/ci 45, tests/brand 37, tests/bacnet 29) and the sync checks run on each pull
   request. The Spikes workflow runs the VM spikes on
   GitHub-hosted runners with KVM, on a push that changes `spikes/` or by hand
@@ -4409,9 +4492,10 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   images on the same runners and publishes them to GHCR, on a push to `main`
   that changes an image config, one time each month, or by hand; a pull request
   that changes a config builds it and publishes nothing. `tools/ci/select_images.py`
-  selects the images of a run (the `cm-ci-tests` hook tests it). Three checks do not run in CI and
+  selects the images of a run (the `cm-ci-tests` hook tests it). Four checks do not run in CI and
   are run by hand: the Docker integration test (`tests/integration/ci_slice_docker.sh`, minutes and
-  a Docker daemon), `build_zip.sh --check` (Node and strucpp; `cm-sync-check`
+  a Docker daemon), the ferrofire loopback test (`tests/integration/ferrofire_loopback.sh`, which
+  needs a ferrofire binary), `build_zip.sh --check` (Node and strucpp; `cm-sync-check`
   covers the program MD5 and plugin configs without them), and the pcap
   replays through Suricata and Zeek.
 - **Repository checks:** `prek run --all-files` locally and in the Lint
@@ -4442,6 +4526,16 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   reach ot-sim. It also uploads two deliberately different `modbus_slave.json`
   files to pin down the clamp and segment rules in
   [§12.5](#125-addressing-conventions-high-off-by-one-risk).
+- **Integration test (ferrofire device, loopback, no Docker).**
+  `tests/integration/ferrofire_loopback.sh` runs four processes on one host:
+  a HELICS broker, the real cellar federate with the ferrofire variant's
+  `helics.json`, a ferrofire field device on plantgen's `config.xml` (only the
+  Modbus endpoint and the broker address move to this host), and the checks, a
+  Modbus client in the place of plc-cellar. The checks read every register of
+  rio-cellar at its address, then write a glycol valve with FC15 and a spunding
+  setpoint with FC16. They pass only when the head pressure of the tank falls
+  to the new setpoint, which only the plant model can do
+  ([§12.7](#127-ferrofire-field-devices-the-ferrofire-variant)).
 - **Runtime acceptance:** SoH passes on the full and lite variants. The first
   VM run must check that VyOS accepts the rulesets, the `cm-vyos-config.sh`
   post-boot script, `cm-bbmd` under systemd, and every SoH probe
@@ -4669,6 +4763,7 @@ lists everything that is left to do.
 | FUXA project JSON schema is undocumented and changes between releases | Pin the version; generate from a skeleton exported by that version. `cm-fuxa-check` keeps the projects current in CI; the import is tested by hand in a real FUXA (the Docker integration test, [§17](#17-testing-and-validation)) |
 | Three Modbus addressing conventions | `plantgen` single source; CI gap/mismatch checks |
 | ot-sim is published as a focal image without a service unit | Rebuild on noble (`cm-otsim`) |
+| The ferrofire variant needs a ferrofire change that upstream has not merged (JSON commands), and it has not booted on a phenix host | `cm-ferrofire` builds the commit of the fork that has the change, pinned by hash. plantgen reads the device's files back, and the loopback test runs the device against the real cellar federate ([§12.7](#127-ferrofire-field-devices-the-ferrofire-variant)). Open: boot the variant, and build the image from a release when one has the change |
 | de Andrés-Toro parameters are lager-fitted (μ_e0 typo resolved in §9.3) | Tune ale behavior to target attenuation; unit test on μ_e0 |
 | Fermentation time compression could distort coupled physics | Time-base rules in §9.4: compressed kinetics, real-time-equivalent fluxes |
 | Hop creep rate is tuned; altitude derating uses literature activation energies | Labeled as tuned or derived in the model docs; compare with brewer data if available |

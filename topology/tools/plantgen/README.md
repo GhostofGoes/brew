@@ -8,7 +8,7 @@ variant under `topology/plant/generated/<variant>/`. The outputs are committed, 
 
 ```shell
 cd topology/tools/plantgen
-python -m plantgen                    # every variant in plant.yaml (ci, full, lite)
+python -m plantgen                    # every variant in plant.yaml (ci, ferrofire, full, lite)
 python -m plantgen --variant full     # one variant
 python -m plantgen --check            # fail if any committed variant is stale
 python -m pytest                      # unit and consistency tests
@@ -21,12 +21,14 @@ python -m pytest                      # unit and consistency tests
 | Variant | Hosts | What it contains |
 |---|---:|---|
 | `ci` | 5 | The cellar fermentation cell (`CEL` units CLK and FV101..FV104), the cellar federate only. Its outputs must stay byte-identical unless a fix needs a change, because the PLC program ZIP, the FUXA project, and the integration test are built from them |
+| `ferrofire` | 5 | The `ci` variant by reference (YAML anchors), with `field_device: ferrofire`: rio-cellar runs ferrofire in place of ot-sim. Every output is ci's but for the variant name, the `ferrofire/` files in place of `phenix/ot-sim.yaml`, and the host type of rio-cellar in the `cherrymountain` block |
 | `full` | 44 | Every area, federate, and field device; SoH, WireGuard, and SCORCH lists |
 | `lite` | 37 | `full` without the SOC (malcolm, wazuh, soc-analyst, soc-purple) and vendor remote access (vendor-ws, dmz-vpn, dmz-jump); no WireGuard |
 
 A variant lists its areas, an optional per-area unit allow-list (`units`), its
 federates and hosts, and switches for the `soh`, `wireguard`, and `scorch`
-outputs.
+outputs. `field_device` names the software of its Modbus field hosts: `ot-sim`
+(the default) or `ferrofire`.
 
 ## Outputs
 
@@ -41,7 +43,8 @@ and every file starts with or carries `generator` and `variant`.
 | `registers.json`, `registers.csv` | ci | Every Modbus tag in all addressing conventions |
 | `alarms.json` | ci | Rationalized alarms (PLC programs, FUXA alarm definitions) |
 | `helics.json` | ci | Federation: broker, federates with pub/sub/endpoint lists, ot-sim I/O federates |
-| `phenix/ot-sim.yaml` | ci | The scenario's `ot-sim` app block |
+| `phenix/ot-sim.yaml` | ci (not with `field_device: ferrofire`) | The scenario's `ot-sim` app block |
+| `ferrofire/<host>/config.xml`, `ferrofire/<host>/helics.json` | `field_device: ferrofire` | The bennu config and the HELICS config of one ferrofire field device |
 | `phenix/ntp.yaml` | ci | The scenario's `ntp` app block (app mode, every host listed) |
 | `phenix/cherrymountain.yaml` | ci | The scenario's `cherrymountain` app block |
 | `phenix/helics.yaml` | `helics.app_block: true` (full, lite) | The scenario's `helics` app block (root broker); ci writes its own |
@@ -258,6 +261,36 @@ source equals `limit`. Alarms on BACnet points have no PLC bit: `plc` and
 `plc_iec` are null, `evaluator` is `fuxa`, `owner` is the controller, and
 `fuxa_tag_id` is the source tag's ID.
 
+### `ferrofire/<host>/config.xml` and `helics.json`
+
+ferrofire has no phenix app, so plantgen writes the two files of each device
+as the device reads them (`plantgen/ferrofire.py`,
+[DESIGN.md §12.7](../../../docs/DESIGN.md#127-ferrofire-field-devices-the-ferrofire-variant)).
+`sync.py` copies them to `topology/phenix-injects/ferrofire/<host>/`, and the
+topology injects them into `/etc/ferrofire/`.
+
+`config.xml` is a bennu field-device config:
+
+- One `<external-tag>` per point, named `<device>.<point>` as the federate
+  names it. Read-only points are inputs (`I0`, `I1`, ...) and writable points
+  are outputs (`O0`, `O1`, ...).
+- A `<modbus-server>` on the host's Modbus address, with one element per
+  register at the address that the ot-sim app gives the same point. An analog
+  register has `min-value` 0 and `max-value` `65535 / 10^scaling`, which makes
+  the register `value * 10^scaling`, the bytes that ot-sim serves.
+- A `<helics>` element: `<config>` names `helics.json`, `<pace>` is
+  `realtime`, `<subscribe>` maps each point to the key its federate publishes
+  (`<federate>/<device>.<point>`), and one `<command>` per federate carries
+  the writable points to that federate's endpoint, with
+  `<format>json</format>`.
+
+`helics.json` is the HELICS side: the federate is named after the host, the
+core is ZeroMQ at the broker's address, the period is the shortest period of
+the federates the host reads, and the federate runs at the wall clock with the
+lag and lead that `cherrymountain_sim` uses. It lists one subscription per
+point (`double` or `boolean`) and one endpoint per commanded federate, with
+that federate's updates endpoint as its destination.
+
 ### `phenix/cherrymountain.yaml`
 
 The `cherrymountain` app entry: `runPeriodically: 5m` makes phenix run the
@@ -268,11 +301,12 @@ which `phenix workflow apply` is). `metadata` is `{variant: <name>, ...}` plus
 the variant's `app` block in plant.yaml (ci: `verify.timeout`; full:
 `wazuh.manager` and `wazuh.agents`), and `hosts` lists every host the app provisions or checks
 with its `metadata.type`, grouped in the order sim-ctl, sim-federate, rio,
-openplc, fuxa, historian, hmi, guacamole, wazuh-manager, bbmd, ews. A host's
+ferrofire, openplc, fuxa, historian, hmi, guacamole, wazuh-manager, bbmd, ews. A host's
 metadata is `hosts.<name>.app` in plant.yaml when set (bas-fuxa, the HMIs,
 dmz-jump, wazuh, the BBMD hosts), else derived from its role: `sim` →
 `sim-federate` (the HELICS broker host is `sim-ctl`), `rio`/`field`/`bas`/
-`fep`/`dnp3-master` → `rio`, `plc` → `openplc`, `scada` → `fuxa`, `historian`
+`fep`/`dnp3-master` → `rio` (`rio`/`field` → `ferrofire` where the variant's
+`field_device` is `ferrofire`), `plc` → `openplc`, `scada` → `fuxa`, `historian`
 → `historian`, `ews` → `ews`. The shapes are the app's metadata models
 (`apps/cherrymountain_apps/cherrymountain/metadata.py`); the tests compare the
 block with the app's `app-<variant>.yml` fixtures.
@@ -364,6 +398,13 @@ variant ([DESIGN.md §17](../../../docs/DESIGN.md#17-testing-and-validation)):
 - No register gaps in any block; ot-sim, modbus_master, modbus_slave, and
   FUXA addresses agree, each re-derived from the rendered files; BACnet
   instances agree between the app block, the FUXA tags, and the object table.
+- In a ferrofire variant, in place of the ot-sim comparison: every host is one
+  that a ferrofire device can serve as ot-sim does (no BACnet, DNP3, or telnet
+  host, and no signed register), and each device's `config.xml` and
+  `helics.json`, read back, serve every register at its address with an exact
+  power-of-ten slope, take every point from a key that its federate publishes,
+  and send every writable point as JSON to the endpoint of a federate that
+  accepts it.
 - Interface addresses are inside their VLAN, and unique; NTP sources are
   servers the client can reach; HELICS lists are closed (every subscription
   has a publisher, every field write is accepted by its federate).

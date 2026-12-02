@@ -44,7 +44,7 @@ describes how to propose a change and what a change must pass before it merges.
 If you encounter a bug or have a feature request, please open an issue in the [Issues](https://github.com/GhostofGoes/brew/issues) section. Be sure to include:
 
 - A clear description of the issue.
-- The variant of the range (`ci`, `lite`, `full`, or a site of the multi-site variant) and the commit.
+- The variant of the range (`ci`, `ferrofire`, `lite`, `full`, or a site of the multi-site variant) and the commit.
 - Steps to reproduce the issue.
 - Any relevant screenshots or logs.
 

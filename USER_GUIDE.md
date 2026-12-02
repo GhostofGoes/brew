@@ -41,8 +41,14 @@ A variant is one size of the range. Each variant is one phenix experiment.
 | Variant | What it runs | VMs | vCPUs | RAM | Use it for |
 |---|---|---:|---:|---:|---|
 | `ci` | The cellar only: one simulation node pair, one remote I/O, one PLC, one FUXA | 5 | 7 | 8 GB | A first boot, and a laptop |
+| `ferrofire` | The `ci` variant, with the remote I/O on ferrofire in place of ot-sim | 5 | 7 | 8 GB | A comparison of ferrofire with ot-sim |
 | `lite` | The whole plant and its network, without the SOC and the vendor path | 37 | 45 | 69 GB | Process and network work |
 | `full` | Everything, with Malcolm, Wazuh, a Kali Purple workstation, WireGuard, and Guacamole | 44 | 68 | 160 GB | Exercises with a blue team |
+
+[ferrofire](https://github.com/adamsrnmsu/ferrofire) is a different program
+for the field devices. In the `ferrofire` variant, the PLC and FUXA are the
+same as in `ci`, and they see the same values. This variant has not run on a
+phenix host yet, so start with `ci`.
 
 Run only one variant at a time. The variants use the same VLAN numbers, and
 minimega refuses the second one. A stopped experiment of a different variant
@@ -181,6 +187,7 @@ does not publish ([Kali Purple](#kali-purple-full-only)).
 | Variant | Images |
 |---|---|
 | `ci` | `cm-sim` `cm-otsim` `cm-openplc` `cm-fuxa` |
+| `ferrofire` | The `ci` images, with `cm-ferrofire` in place of `cm-otsim` |
 | `lite` | The `ci` images, and `cm-svc` `cm-svc-protonuke` `cm-historian` `cm-desktop` `cm-ews` `vyos` |
 | `full` | The `lite` images, and `cm-guacamole` `cm-wireguard` `cm-wazuh` `cm-malcolm`, plus [Kali Purple](#kali-purple-full-only), which you build |
 
@@ -193,6 +200,7 @@ pull_images() {
   for image in "$@"; do oras pull "ghcr.io/ghostofgoes/brew/$image.qc2:latest"; done
 }
 pull_images cm-sim cm-otsim cm-openplc cm-fuxa                             # ci
+pull_images cm-sim cm-ferrofire cm-openplc cm-fuxa                         # ferrofire
 pull_images cm-svc cm-svc-protonuke cm-historian cm-desktop cm-ews vyos    # lite also needs these
 pull_images cm-guacamole cm-wireguard cm-wazuh cm-malcolm                  # full also needs these
 ```
@@ -257,6 +265,7 @@ set `T` again. Run only the line for the variant that you want:
 docker exec phenix phenix experiment stop cherrymountain-ci
 docker exec phenix phenix workflow apply -b cherrymountain-lite -c phenix-lite.yml $T    # lite
 docker exec phenix phenix workflow apply $T                                              # full
+docker exec phenix phenix workflow apply -b cherrymountain-ferrofire -c phenix-ferrofire.yml $T    # ferrofire
 ```
 
 The commands of the next steps use the experiment name of `ci`. Replace it
@@ -265,6 +274,7 @@ with the name of your experiment:
 | Variant | Experiment name |
 |---|---|
 | `ci` | `cherrymountain-ci` |
+| `ferrofire` | `cherrymountain-ferrofire` |
 | `lite` | `cherrymountain-lite` |
 | `full` | `cherrymountain-brewery` |
 
