@@ -1,0 +1,1062 @@
+{
+ "platforms": [
+  {
+   "vlan": "INET",
+   "level": 0,
+   "x0": -37,
+   "x1": -8,
+   "z0": -150,
+   "z1": -142,
+   "y": 30
+  },
+  {
+   "vlan": "VENDOR",
+   "level": 0,
+   "x0": -1,
+   "x1": 14,
+   "z0": -150,
+   "z1": -142,
+   "y": 30
+  },
+  {
+   "vlan": "UTIL",
+   "level": 0,
+   "x0": 21,
+   "x1": 36,
+   "z0": -150,
+   "z1": -142,
+   "y": 30
+  },
+  {
+   "vlan": "CORP",
+   "level": 1,
+   "x0": -22,
+   "x1": -7,
+   "z0": -136,
+   "z1": -128,
+   "y": 24
+  },
+  {
+   "vlan": "DMZ",
+   "level": 1,
+   "x0": 0,
+   "x1": 22,
+   "z0": -136,
+   "z1": -128,
+   "y": 24
+  },
+  {
+   "vlan": "OPS",
+   "level": 2,
+   "x0": -33,
+   "x1": -4,
+   "z0": -122,
+   "z1": -114,
+   "y": 18
+  },
+  {
+   "vlan": "SOC",
+   "level": 2,
+   "x0": 3,
+   "x1": 32,
+   "z0": -122,
+   "z1": -114,
+   "y": 18
+  },
+  {
+   "vlan": "HMI",
+   "level": 3,
+   "x0": -40,
+   "x1": -25,
+   "z0": -108,
+   "z1": -100,
+   "y": 12
+  },
+  {
+   "vlan": "BAS",
+   "level": 3,
+   "x0": -18,
+   "x1": 18,
+   "z0": -108,
+   "z1": -100,
+   "y": 12
+  },
+  {
+   "vlan": "DERLINK",
+   "level": 3,
+   "x0": 25,
+   "x1": 40,
+   "z0": -108,
+   "z1": -100,
+   "y": 12
+  },
+  {
+   "vlan": "CTRL",
+   "level": 4,
+   "x0": -18,
+   "x1": 18,
+   "z0": -94,
+   "z1": -86,
+   "y": 6
+  },
+  {
+   "vlan": "FIELD-BH",
+   "level": 5,
+   "x0": -59,
+   "x1": -44,
+   "z0": -80,
+   "z1": -72,
+   "y": 0
+  },
+  {
+   "vlan": "FIELD-CEL",
+   "level": 5,
+   "x0": -37,
+   "x1": -22,
+   "z0": -80,
+   "z1": -72,
+   "y": 0
+  },
+  {
+   "vlan": "FIELD-PKG",
+   "level": 5,
+   "x0": -15,
+   "x1": 0,
+   "z0": -80,
+   "z1": -72,
+   "y": 0
+  },
+  {
+   "vlan": "FIELD-UTL",
+   "level": 5,
+   "x0": 7,
+   "x1": 22,
+   "z0": -80,
+   "z1": -72,
+   "y": 0
+  },
+  {
+   "vlan": "FIELD-PWR",
+   "level": 5,
+   "x0": 29,
+   "x1": 58,
+   "z0": -80,
+   "z1": -72,
+   "y": 0
+  }
+ ],
+ "towers": [
+  {
+   "host": "fw-edge",
+   "role": "firewall",
+   "x": -34,
+   "z": -146,
+   "y": 31,
+   "h": 9,
+   "vlans": [
+    "INET",
+    "CORP",
+    "DMZ"
+   ]
+  },
+  {
+   "host": "inet-traffic",
+   "role": "server",
+   "x": -27,
+   "z": -146,
+   "y": 31,
+   "h": 4,
+   "vlans": [
+    "INET"
+   ]
+  },
+  {
+   "host": "isp-rtr",
+   "role": "router",
+   "x": -20,
+   "z": -146,
+   "y": 31,
+   "h": 7,
+   "vlans": [
+    "INET",
+    "VENDOR"
+   ]
+  },
+  {
+   "host": "util-rtr",
+   "role": "router",
+   "x": -13,
+   "z": -146,
+   "y": 31,
+   "h": 7,
+   "vlans": [
+    "INET",
+    "UTIL"
+   ]
+  },
+  {
+   "host": "vendor-ws",
+   "role": "server",
+   "x": 2,
+   "z": -146,
+   "y": 31,
+   "h": 6,
+   "vlans": [
+    "VENDOR"
+   ]
+  },
+  {
+   "host": "utility-derms",
+   "role": "server",
+   "x": 24,
+   "z": -146,
+   "y": 31,
+   "h": 4,
+   "vlans": [
+    "UTIL"
+   ]
+  },
+  {
+   "host": "corp-ws",
+   "role": "server",
+   "x": -19,
+   "z": -132,
+   "y": 25,
+   "h": 6,
+   "vlans": [
+    "CORP"
+   ]
+  },
+  {
+   "host": "dmz-jump",
+   "role": "server",
+   "x": 3,
+   "z": -132,
+   "y": 25,
+   "h": 6,
+   "vlans": [
+    "DMZ"
+   ]
+  },
+  {
+   "host": "dmz-vpn",
+   "role": "server",
+   "x": 10,
+   "z": -132,
+   "y": 25,
+   "h": 4,
+   "vlans": [
+    "DMZ"
+   ]
+  },
+  {
+   "host": "fw-ot",
+   "role": "firewall",
+   "x": 17,
+   "z": -132,
+   "y": 25,
+   "h": 9,
+   "vlans": [
+    "DMZ",
+    "OPS",
+    "HMI",
+    "CTRL",
+    "DERLINK",
+    "BAS",
+    "SOC"
+   ]
+  },
+  {
+   "host": "ews",
+   "role": "server",
+   "x": -30,
+   "z": -118,
+   "y": 19,
+   "h": 6,
+   "vlans": [
+    "OPS"
+   ]
+  },
+  {
+   "host": "historian",
+   "role": "server",
+   "x": -23,
+   "z": -118,
+   "y": 19,
+   "h": 6,
+   "vlans": [
+    "OPS"
+   ]
+  },
+  {
+   "host": "ot-svc",
+   "role": "server",
+   "x": -16,
+   "z": -118,
+   "y": 19,
+   "h": 4,
+   "vlans": [
+    "OPS"
+   ]
+  },
+  {
+   "host": "scada-fuxa",
+   "role": "hmi",
+   "x": -9,
+   "z": -118,
+   "y": 19,
+   "h": 6,
+   "vlans": [
+    "OPS"
+   ]
+  },
+  {
+   "host": "malcolm",
+   "role": "soc",
+   "x": 6,
+   "z": -118,
+   "y": 19,
+   "h": 8,
+   "vlans": [
+    "SOC"
+   ]
+  },
+  {
+   "host": "soc-analyst",
+   "role": "soc",
+   "x": 13,
+   "z": -118,
+   "y": 19,
+   "h": 6,
+   "vlans": [
+    "SOC"
+   ]
+  },
+  {
+   "host": "soc-purple",
+   "role": "soc",
+   "x": 20,
+   "z": -118,
+   "y": 19,
+   "h": 8,
+   "vlans": [
+    "SOC"
+   ]
+  },
+  {
+   "host": "wazuh",
+   "role": "soc",
+   "x": 27,
+   "z": -118,
+   "y": 19,
+   "h": 8,
+   "vlans": [
+    "SOC"
+   ]
+  },
+  {
+   "host": "hmi-brewhouse",
+   "role": "hmi",
+   "x": -37,
+   "z": -104,
+   "y": 13,
+   "h": 6,
+   "vlans": [
+    "HMI"
+   ]
+  },
+  {
+   "host": "hmi-packaging",
+   "role": "hmi",
+   "x": -30,
+   "z": -104,
+   "y": 13,
+   "h": 6,
+   "vlans": [
+    "HMI"
+   ]
+  },
+  {
+   "host": "bas-bbmd",
+   "role": "hmi",
+   "x": -15,
+   "z": -104,
+   "y": 13,
+   "h": 4,
+   "vlans": [
+    "BAS"
+   ]
+  },
+  {
+   "host": "bas-coldroom",
+   "role": "hmi",
+   "x": -8,
+   "z": -104,
+   "y": 13,
+   "h": 4,
+   "vlans": [
+    "BAS"
+   ]
+  },
+  {
+   "host": "bas-fuxa",
+   "role": "hmi",
+   "x": -1,
+   "z": -104,
+   "y": 13,
+   "h": 6,
+   "vlans": [
+    "BAS"
+   ]
+  },
+  {
+   "host": "bas-rtu-taproom",
+   "role": "hmi",
+   "x": 6,
+   "z": -104,
+   "y": 13,
+   "h": 4,
+   "vlans": [
+    "BAS"
+   ]
+  },
+  {
+   "host": "bas-vent",
+   "role": "hmi",
+   "x": 13,
+   "z": -104,
+   "y": 13,
+   "h": 4,
+   "vlans": [
+    "BAS"
+   ]
+  },
+  {
+   "host": "rtu-der",
+   "role": "rio",
+   "x": 28,
+   "z": -104,
+   "y": 13,
+   "h": 4,
+   "vlans": [
+    "DERLINK",
+    "FIELD-PWR"
+   ]
+  },
+  {
+   "host": "plc-brewhouse",
+   "role": "plc",
+   "x": -15,
+   "z": -90,
+   "y": 7,
+   "h": 4,
+   "vlans": [
+    "CTRL",
+    "FIELD-BH"
+   ]
+  },
+  {
+   "host": "plc-cellar",
+   "role": "plc",
+   "x": -8,
+   "z": -90,
+   "y": 7,
+   "h": 4,
+   "vlans": [
+    "CTRL",
+    "FIELD-CEL"
+   ]
+  },
+  {
+   "host": "plc-packaging",
+   "role": "plc",
+   "x": -1,
+   "z": -90,
+   "y": 7,
+   "h": 4,
+   "vlans": [
+    "CTRL",
+    "FIELD-PKG"
+   ]
+  },
+  {
+   "host": "plc-power",
+   "role": "plc",
+   "x": 6,
+   "z": -90,
+   "y": 7,
+   "h": 4,
+   "vlans": [
+    "CTRL",
+    "FIELD-PWR"
+   ]
+  },
+  {
+   "host": "plc-utilities",
+   "role": "plc",
+   "x": 13,
+   "z": -90,
+   "y": 7,
+   "h": 4,
+   "vlans": [
+    "CTRL",
+    "FIELD-UTL"
+   ]
+  },
+  {
+   "host": "rio-brewhouse",
+   "role": "rio",
+   "x": -56,
+   "z": -76,
+   "y": 1,
+   "h": 4,
+   "vlans": [
+    "FIELD-BH"
+   ]
+  },
+  {
+   "host": "rio-cellar",
+   "role": "rio",
+   "x": -34,
+   "z": -76,
+   "y": 1,
+   "h": 4,
+   "vlans": [
+    "FIELD-CEL"
+   ]
+  },
+  {
+   "host": "rio-packaging",
+   "role": "rio",
+   "x": -12,
+   "z": -76,
+   "y": 1,
+   "h": 4,
+   "vlans": [
+    "FIELD-PKG"
+   ]
+  },
+  {
+   "host": "glycol-chiller",
+   "role": "server",
+   "x": 10,
+   "z": -76,
+   "y": 1,
+   "h": 4,
+   "vlans": [
+    "FIELD-UTL"
+   ]
+  },
+  {
+   "host": "rio-utilities",
+   "role": "rio",
+   "x": 17,
+   "z": -76,
+   "y": 1,
+   "h": 4,
+   "vlans": [
+    "FIELD-UTL"
+   ]
+  },
+  {
+   "host": "bess-pcs",
+   "role": "server",
+   "x": 32,
+   "z": -76,
+   "y": 1,
+   "h": 4,
+   "vlans": [
+    "FIELD-PWR"
+   ]
+  },
+  {
+   "host": "gen-ats",
+   "role": "server",
+   "x": 39,
+   "z": -76,
+   "y": 1,
+   "h": 4,
+   "vlans": [
+    "FIELD-PWR"
+   ]
+  },
+  {
+   "host": "pv-inverter",
+   "role": "server",
+   "x": 46,
+   "z": -76,
+   "y": 1,
+   "h": 4,
+   "vlans": [
+    "FIELD-PWR"
+   ]
+  },
+  {
+   "host": "relay-main",
+   "role": "rio",
+   "x": 53,
+   "z": -76,
+   "y": 1,
+   "h": 4,
+   "vlans": [
+    "FIELD-PWR"
+   ]
+  }
+ ],
+ "cables": [
+  {
+   "path": [
+    [
+     -34,
+     39,
+     -146
+    ],
+    [
+     -34,
+     44,
+     -146
+    ],
+    [
+     -15,
+     44,
+     -129
+    ],
+    [
+     -15,
+     25,
+     -129
+    ]
+   ],
+   "vlan": "CORP",
+   "role": "firewall"
+  },
+  {
+   "path": [
+    [
+     -34,
+     39,
+     -146
+    ],
+    [
+     -34,
+     45,
+     -146
+    ],
+    [
+     12,
+     45,
+     -129
+    ],
+    [
+     12,
+     25,
+     -129
+    ]
+   ],
+   "vlan": "DMZ",
+   "role": "firewall"
+  },
+  {
+   "path": [
+    [
+     -20,
+     37,
+     -146
+    ],
+    [
+     -20,
+     46,
+     -146
+    ],
+    [
+     8,
+     46,
+     -143
+    ],
+    [
+     8,
+     31,
+     -143
+    ]
+   ],
+   "vlan": "VENDOR",
+   "role": "router"
+  },
+  {
+   "path": [
+    [
+     -13,
+     37,
+     -146
+    ],
+    [
+     -13,
+     47,
+     -146
+    ],
+    [
+     28,
+     47,
+     -143
+    ],
+    [
+     28,
+     31,
+     -143
+    ]
+   ],
+   "vlan": "UTIL",
+   "role": "router"
+  },
+  {
+   "path": [
+    [
+     17,
+     33,
+     -132
+    ],
+    [
+     17,
+     44,
+     -132
+    ],
+    [
+     -18,
+     44,
+     -115
+    ],
+    [
+     -18,
+     19,
+     -115
+    ]
+   ],
+   "vlan": "OPS",
+   "role": "firewall"
+  },
+  {
+   "path": [
+    [
+     17,
+     33,
+     -132
+    ],
+    [
+     17,
+     45,
+     -132
+    ],
+    [
+     -31,
+     45,
+     -101
+    ],
+    [
+     -31,
+     13,
+     -101
+    ]
+   ],
+   "vlan": "HMI",
+   "role": "firewall"
+  },
+  {
+   "path": [
+    [
+     17,
+     33,
+     -132
+    ],
+    [
+     17,
+     46,
+     -132
+    ],
+    [
+     0,
+     46,
+     -87
+    ],
+    [
+     0,
+     7,
+     -87
+    ]
+   ],
+   "vlan": "CTRL",
+   "role": "firewall"
+  },
+  {
+   "path": [
+    [
+     17,
+     33,
+     -132
+    ],
+    [
+     17,
+     47,
+     -132
+    ],
+    [
+     33,
+     47,
+     -101
+    ],
+    [
+     33,
+     13,
+     -101
+    ]
+   ],
+   "vlan": "DERLINK",
+   "role": "firewall"
+  },
+  {
+   "path": [
+    [
+     17,
+     33,
+     -132
+    ],
+    [
+     17,
+     44,
+     -132
+    ],
+    [
+     2,
+     44,
+     -101
+    ],
+    [
+     2,
+     13,
+     -101
+    ]
+   ],
+   "vlan": "BAS",
+   "role": "firewall"
+  },
+  {
+   "path": [
+    [
+     17,
+     33,
+     -132
+    ],
+    [
+     17,
+     45,
+     -132
+    ],
+    [
+     17,
+     45,
+     -115
+    ],
+    [
+     17,
+     19,
+     -115
+    ]
+   ],
+   "vlan": "SOC",
+   "role": "firewall"
+  },
+  {
+   "path": [
+    [
+     28,
+     16,
+     -104
+    ],
+    [
+     28,
+     46,
+     -104
+    ],
+    [
+     44,
+     46,
+     -73
+    ],
+    [
+     44,
+     1,
+     -73
+    ]
+   ],
+   "vlan": "FIELD-PWR",
+   "role": "rio"
+  },
+  {
+   "path": [
+    [
+     -15,
+     10,
+     -90
+    ],
+    [
+     -15,
+     47,
+     -90
+    ],
+    [
+     -50,
+     47,
+     -73
+    ],
+    [
+     -50,
+     1,
+     -73
+    ]
+   ],
+   "vlan": "FIELD-BH",
+   "role": "plc"
+  },
+  {
+   "path": [
+    [
+     -8,
+     10,
+     -90
+    ],
+    [
+     -8,
+     44,
+     -90
+    ],
+    [
+     -30,
+     44,
+     -73
+    ],
+    [
+     -30,
+     1,
+     -73
+    ]
+   ],
+   "vlan": "FIELD-CEL",
+   "role": "plc"
+  },
+  {
+   "path": [
+    [
+     -1,
+     10,
+     -90
+    ],
+    [
+     -1,
+     45,
+     -90
+    ],
+    [
+     -7,
+     45,
+     -73
+    ],
+    [
+     -7,
+     1,
+     -73
+    ]
+   ],
+   "vlan": "FIELD-PKG",
+   "role": "plc"
+  },
+  {
+   "path": [
+    [
+     6,
+     10,
+     -90
+    ],
+    [
+     6,
+     46,
+     -90
+    ],
+    [
+     45,
+     46,
+     -73
+    ],
+    [
+     45,
+     1,
+     -73
+    ]
+   ],
+   "vlan": "FIELD-PWR",
+   "role": "plc"
+  },
+  {
+   "path": [
+    [
+     13,
+     10,
+     -90
+    ],
+    [
+     13,
+     47,
+     -90
+    ],
+    [
+     14,
+     47,
+     -73
+    ],
+    [
+     14,
+     1,
+     -73
+    ]
+   ],
+   "vlan": "FIELD-UTL",
+   "role": "plc"
+  }
+ ],
+ "levels": [
+  {
+   "title": "Internet and partners",
+   "x": -42,
+   "y": 30,
+   "z": -146
+  },
+  {
+   "title": "Enterprise and DMZ",
+   "x": -27,
+   "y": 24,
+   "z": -132
+  },
+  {
+   "title": "Operations and SOC",
+   "x": -38,
+   "y": 18,
+   "z": -118
+  },
+  {
+   "title": "Supervisory",
+   "x": -45,
+   "y": 12,
+   "z": -104
+  },
+  {
+   "title": "Control",
+   "x": -23,
+   "y": 6,
+   "z": -90
+  },
+  {
+   "title": "Field",
+   "x": -64,
+   "y": 0,
+   "z": -76
+  }
+ ]
+}

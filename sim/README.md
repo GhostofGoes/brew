@@ -196,8 +196,10 @@ in seconds, more than 0 and at most 86,400:
 | `refrigerant-leak` | `action`: `leak` (default), `repair`, or `recharge`. `rate`: `low`, `medium` (default), `high` | utilities |
 | `cip-panel` | `circuit`: `bh`, `fv101` to `fv104`, `bbt201`, `bbt202`, or `none` (the default for a direct POST). The `plantevent` component requires this parameter | utilities |
 | `co2-release` | `fv` (required, for example `FV-102`). `rate`: `low`, `medium`, `high` (default). The rates are 2, 10, and 40 g/s. `duration` (default 600) | cellar |
+| `spunding-fault` | `fv`: `FV-101` to `FV-104` (required). `action`: `fail` (default) or `clear`. `psig` 0-45 (default 30): the pressure that the stuck spunding valve holds, whatever the PLC writes | cellar |
 | `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required). `rate` as above. `duration` (default 600) | building |
 | `gas-detection` | `action`: `fail` (default) or `restore` | building |
+| `purge-fans` | `action`: `on`, `off`, or `auto` (required). The hand-off-auto switch of both purge fans: `on` and `off` override bas-vent's command, and `auto` gives it back | building |
 | `jam` | `machine`: `rinser`, `filler`, `coder`, `labeler` (default), `packer`, `kegger`. The API accepts `capper` and `depalletizer` as names for the filler and the rinser. The `plantevent` component offers those two, `rinser`, `filler`, `labeler`, and `packer`. `duration` (default 300) | packaging |
 | `weather-step` | `delta_f` -60 to 60 (required). `duration` (default 0: hold until the next step) | weather |
 

@@ -2,7 +2,10 @@
 
 Combines the de Andrés-Toro kinetics (compressed time), the jacket thermal
 model (wall time), and a headspace CO2 balance with an automatic spunding
-valve (wall time). See DESIGN.md §6.3, §9.3, and §9.4.
+valve (wall time). See DESIGN.md §6.3, §9.3, and §9.4. A ``spunding-fault``
+event sticks a spunding valve at a pressure of its own: the vessel then holds
+that pressure whatever setpoint the PLC or the autopilot writes, and the written
+setpoint still reads back unchanged.
 
 Simplifications: the headspace is treated as CO2 (it is purged quickly by
 fermentation gas), dissolved CO2 is not tracked, and the spunding valve is
@@ -150,6 +153,8 @@ class Fermenter:
     state: FermentState | None
     vessel: JacketedVessel
     spund_sp_psia: float
+    #: A stuck spunding valve's own set pressure (``spunding-fault``), or None.
+    spund_fault_psia: float | None
     gas_mol: float
     spund_open: bool
     psv: ReliefValve
@@ -198,6 +203,7 @@ class Fermenter:
             self.cfg.ua_mix_w_k,
         )
         self.spund_sp_psia = env.ambient_psia + 1.0
+        self.spund_fault_psia = None
         self.gas_mol = self.mol_at(env.ambient_psia)
         self.spund_open = False
         self.psv = ReliefValve()
@@ -373,7 +379,8 @@ class Fermenter:
         self.gas_mol += co2_gps * wall_dt_s / CO2_G_PER_MOL
         self.co2_generated_g += co2_gps * wall_dt_s
         vent_g = 0.0
-        sp = max(self.spund_sp_psia, self.env.ambient_psia)
+        sp = self.spund_sp_psia if self.spund_fault_psia is None else self.spund_fault_psia
+        sp = max(sp, self.env.ambient_psia)
         if self.pressure_psia > sp:
             excess = self.gas_mol - self.mol_at(sp)
             self.gas_mol -= excess
