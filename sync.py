@@ -8,7 +8,7 @@ It also embeds the app blocks that plantgen writes to
 ``topology/plant/generated/<variant>/phenix/<app>.yaml`` into the variant's scenario,
 and checks that they stay current.
 
-Variants: ``ci``, ``full``, and ``lite``. Each scenario marks where a generated
+Variants: ``ci``, ``ferrofire``, ``full``, and ``lite``. Each scenario marks where a generated
 block goes::
 
     # sync:begin ntp
@@ -125,17 +125,33 @@ def _ci_copies(generated: Path) -> list[Copy]:
     ]
 
 
+def _ferrofire_copies(generated: Path) -> list[Copy]:
+    """The ferrofire variant is the ci slice with another field device. Its PLC
+    configs and FUXA project are the ci ones byte for byte (the plantgen tests
+    check that), so it adds only its device's two files and its own
+    helics.json (the same federation under the variant's name)."""
+    dst: Path = INJECTS / "ferrofire"
+    copies: list[Copy] = [Copy(src=generated / "helics.json", dst=dst / "sim" / "helics.json")]
+    for src in sorted((generated / "ferrofire").glob("*/*")):
+        copies.append(Copy(src=src, dst=dst / src.parent.name / src.name))
+    return copies
+
+
+#: The variants that inject their plant files statically; full and lite inject
+#: theirs through the cherrymountain app at pre-start.
+STATIC_COPIES: dict[str, Any] = {"ci": _ci_copies, "ferrofire": _ferrofire_copies}
+VARIANT_NAMES: tuple[str, ...] = ("ci", "ferrofire", "full", "lite")
+
+
 def variants() -> dict[str, Variant]:
     out: dict[str, Variant] = {}
-    for name in ("ci", "full", "lite"):
+    for name in VARIANT_NAMES:
         generated: Path = ROOT / "topology" / "plant" / "generated" / name
         out[name] = Variant(
             name=name,
             scenario=CONFIGS / f"scenario-{name}.yml",
             generated=generated,
-            # full and lite inject their plant files through the cherrymountain
-            # app at pre-start; only ci injects statically.
-            copies=_ci_copies(generated) if name == "ci" else [],
+            copies=STATIC_COPIES[name](generated) if name in STATIC_COPIES else [],
             check_plc_zip=name == "ci",
         )
     return out
@@ -684,7 +700,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--variant",
         action="append",
-        choices=["ci", "full", "lite"],
+        choices=list(VARIANT_NAMES),
         help="variant to sync (repeatable; default: all)",
     )
     args: argparse.Namespace = ap.parse_args(argv)

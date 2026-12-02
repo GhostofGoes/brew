@@ -36,7 +36,12 @@ VARIANTS: Final[dict[str, tuple[str, str]]] = {
     "ci": ("phenix-ci.yml", "cherrymountain-ci"),
     "lite": ("phenix-lite.yml", "cherrymountain-lite"),
     "full": ("phenix.yml", "cherrymountain-brewery"),
+    "ferrofire": ("phenix-ferrofire.yml", "cherrymountain-ferrofire"),
 }
+#: The variants whose field devices are ot-sim devices: the tests on the ``chain``
+#: fixture are about what the ot-sim app and this app do together. The ferrofire
+#: variant has no ot-sim app and its own test at the end of this file.
+OTSIM_VARIANTS: Final[tuple[str, ...]] = ("ci", "full", "lite")
 #: The scenario apps that are phenix-apps (Python) user apps.
 USER_APPS: Final[dict[str, type[AppBase]]] = {
     "ot-sim": OTSim,
@@ -186,7 +191,7 @@ class Chain:
         }
 
 
-@pytest.fixture(scope="module", params=sorted(VARIANTS))
+@pytest.fixture(scope="module", params=sorted(OTSIM_VARIANTS))
 def chain(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Any:
@@ -324,3 +329,23 @@ def test_wireguard_renders_the_keys_this_app_generated(chain: Chain) -> None:
         assert named == others, host
     stored: Any = json.loads((chain.base_dir / "cherrymountain" / "wireguard.json").read_text())
     assert stored == private
+
+
+def test_the_ferrofire_variant_starts_the_broker_for_its_device(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ferrofire scenario has no ot-sim app (DESIGN.md 12.7): this app
+    annotates rio-cellar, the helics app counts it with sim-process, and the
+    node keeps the two files the topology injects, start after start."""
+    chain: Chain = Chain("ferrofire", tmp_path / "exp", monkeypatch)
+    assert chain.order == ["cherrymountain", "helics"]
+    assert chain.federate_hosts() == {"sim-process": 1, "rio-cellar": 1}
+    script: str = (chain.base_dir / "helics" / "sim-ctl-broker.sh").read_text()
+    assert re.findall(r"-f(\d+)\b", script) == ["2"], script
+    assert chain.injections(1) == chain.injections(0)
+    rio: dict[str, str] = {dst: src for src, dst, _ in chain.injections()["rio-cellar"]}
+    assert OTSIM_CONFIG not in rio
+    generated: Path = ROOT / "plant" / "generated" / "ferrofire" / "ferrofire" / "rio-cellar"
+    for name in ("config.xml", "helics.json"):
+        assert Path(rio[f"/etc/ferrofire/{name}"]).read_bytes() == (generated / name).read_bytes()
+

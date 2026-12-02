@@ -37,8 +37,8 @@ APP: Final[str] = "cherrymountain"
 #: plant.yaml role -> the host types the app may give it.
 ROLE_TYPES: Final[dict[str, frozenset[str]]] = {
     "plc": frozenset({"openplc"}),
-    "rio": frozenset({"rio"}),
-    "field": frozenset({"rio"}),
+    "rio": frozenset({"rio", "ferrofire"}),
+    "field": frozenset({"rio", "ferrofire"}),
     "bas": frozenset({"rio"}),
     "fep": frozenset({"rio"}),
     "dnp3-master": frozenset({"rio"}),

@@ -499,7 +499,10 @@ class VariantSpec(Strict):
     an area that is not listed keeps all its units. ``federate_sim`` passes
     per-federate model settings through to helics.json (the cellar uses
     ``sim``). ``soh``, ``wireguard``, and ``scorch`` turn on the app blocks
-    and lists of the same names.
+    and lists of the same names. ``field_device`` is the software of the
+    Modbus field hosts: ``ot-sim`` (the phenix ``ot-sim`` app renders their
+    configs from ``phenix/ot-sim.yaml``) or ``ferrofire`` (plantgen writes
+    their configs itself, :mod:`plantgen.ferrofire`).
     """
 
     description: str = ""
@@ -510,6 +513,7 @@ class VariantSpec(Strict):
     host_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
     helics: VariantHelics
     ground_truth: bool = True
+    field_device: Literal["ot-sim", "ferrofire"] = "ot-sim"
     sim: SimSpec = Field(default_factory=SimSpec)
     federate_sim: dict[str, dict[str, Any]] = Field(default_factory=dict)
     clock: ClockSpec | None = None

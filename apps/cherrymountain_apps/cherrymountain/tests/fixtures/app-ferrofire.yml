@@ -1,0 +1,27 @@
+# The cherrymountain app block for the ferrofire variant (DESIGN.md 12.7): the
+# ci block with rio-cellar as a ferrofire device. The scenario has no ot-sim
+# app, so the experiment fixture embeds this block before helics: this app
+# annotates sim-process and rio-cellar, and helics counts both. It holds what
+# plantgen emits into scenario-ferrofire.yml (test_fixtures.py compares the two).
+name: cherrymountain
+runPeriodically: 5m
+metadata:
+  variant: ferrofire
+  verify:
+    timeout: 15
+hosts:
+  - hostname: sim-ctl
+    metadata:
+      type: sim-ctl
+  - hostname: sim-process
+    metadata:
+      type: sim-federate
+  - hostname: rio-cellar
+    metadata:
+      type: ferrofire
+  - hostname: plc-cellar
+    metadata:
+      type: openplc
+  - hostname: scada-fuxa
+    metadata:
+      type: fuxa

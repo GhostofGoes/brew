@@ -37,8 +37,10 @@ def test_committed_variant_is_clean(variant: str) -> None:
     assert errors(checks.run_variant(variant)) == []
 
 
-def test_committed_ci_is_clean() -> None:
-    assert errors(checks.run_ci()) == []
+@pytest.mark.parametrize("variant", plan.SLICES)
+def test_committed_slice_is_clean(variant: str) -> None:
+    """ci, and ferrofire: the ci slice with rio-cellar on another field device."""
+    assert errors(checks.run_ci(variant=variant)) == []
 
 
 def test_design_totals() -> None:
@@ -245,7 +247,10 @@ def test_a_router_script_that_nothing_runs_is_caught(tree: Path) -> None:
     assert has(run(tree), "router-commands", "isp-rtr", "no commands entry")
 
 
-@pytest.mark.parametrize(("variant", "workflow"), [("lite", "phenix-lite.yml"), ("ci", "phenix-ci.yml")])
+@pytest.mark.parametrize(
+    ("variant", "workflow"),
+    [("lite", "phenix-lite.yml"), ("ci", "phenix-ci.yml"), ("ferrofire", "phenix-ferrofire.yml")],
+)
 def test_a_bridge_shared_with_another_variant_is_caught(tree: Path, variant: str, workflow: str) -> None:
     """phenix refuses a second stored experiment on a non-default bridge."""
 
@@ -253,7 +258,7 @@ def test_a_bridge_shared_with_another_variant_is_caught(tree: Path, variant: str
         doc["spec"]["defaultBridge"] = plan.BRIDGES["full"]
 
     edit_yaml(tree / workflow, shared)
-    found: list[str] = errors(checks.run_ci(tree)) if variant == "ci" else run(tree, variant)
+    found: list[str] = errors(checks.run_ci(tree, variant)) if variant in plan.SLICES else run(tree, variant)
     assert has(found, f"{variant}/workflow", "defaultBridge must be", plan.BRIDGES[variant])
 
 

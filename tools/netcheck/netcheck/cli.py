@@ -7,7 +7,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from netcheck import checks
+from netcheck import checks, plan
 from netcheck.model import ROOT
 
 
@@ -19,7 +19,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--root", type=Path, default=ROOT, help="the topology directory")
     ap.add_argument(
         "--variant",
-        choices=["full", "lite", "ci", "all"],
+        choices=["full", "lite", *plan.SLICES, "all"],
         default="all",
         help="variant to check (default: all)",
     )
@@ -29,8 +29,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     findings: list[checks.Finding]
     if args.variant == "all":
         findings = checks.run_all(args.root)
-    elif args.variant == "ci":
-        findings = checks.run_ci(args.root)
+    elif args.variant in plan.SLICES:
+        findings = checks.run_ci(args.root, args.variant)
     else:
         findings = checks.run_variant(args.variant, args.root)
 

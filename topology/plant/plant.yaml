@@ -2631,22 +2631,22 @@ variants:
     areas: [CEL]
     # The fermentation cell only; BBTs and shared cellar equipment are full
     # plant (and would move the ci register map and the PLC program).
-    units:
+    units: &ci-units
       CEL: [CLK, FV101, FV102, FV103, FV104]
     federates: [cellar]
-    hosts: [sim-ctl, sim-process, rio-cellar, plc-cellar, scada-fuxa]
-    host_overrides:
+    hosts: &ci-hosts [sim-ctl, sim-process, rio-cellar, plc-cellar, scada-fuxa]
+    host_overrides: &ci-host-overrides
       scada-fuxa:
         interfaces:
           IF0: { vlan: CTRL, ip: 10.20.10.10/24 }
-    helics:
+    helics: &ci-helics
       broker: { hostname: sim-ctl, interface: mgmt }
       end_time_s: 86400
     ground_truth: false
     # Cellar federate settings (DESIGN.md §9.4). FV-101 starts mid-
     # fermentation here, rather than empty as in the full plant, so its
     # temperature and gravity move during a short CI run.
-    sim:
+    sim: &ci-sim
       compression: 48
       noise: true
       seed: 101
@@ -2657,7 +2657,7 @@ variants:
         FV104: { phase: fermenting, sim_hours: 264, temp_f: 50, spund_sp_psig: 12.0 }
     # ntp app in app mode, every host listed (DESIGN.md §15.2). ci has no
     # ot-svc, so sim-ctl serves MGMT and scada-fuxa serves the CTRL VLAN.
-    ntp:
+    ntp: &ci-ntp
       default_source: { hostname: sim-ctl, interface: mgmt }
       hosts:
         sim-ctl: { server: chronyd }
@@ -2666,8 +2666,28 @@ variants:
         rio-cellar: { client: chrony }
         plc-cellar: { client: chrony, source: { hostname: scada-fuxa, interface: IF0 } }
     # cherrymountain app metadata (apps/cherrymountain_apps/cherrymountain).
-    app:
+    app: &ci-app
       verify: { timeout: 15 }
+
+  # The ci slice again, with one change: rio-cellar runs ferrofire in place of
+  # ot-sim (DESIGN.md §12.7). Everything else is ci's by reference, so the
+  # plant, the registers, the PLC program, and the FUXA project are the same
+  # and the two variants differ only in the field device.
+  ferrofire:
+    description: >-
+      The ci cellar slice with rio-cellar on ferrofire in place of ot-sim: the
+      same five hosts, registers, PLC program, and FUXA project.
+    areas: [CEL]
+    units: *ci-units
+    federates: [cellar]
+    hosts: *ci-hosts
+    host_overrides: *ci-host-overrides
+    helics: *ci-helics
+    ground_truth: false
+    field_device: ferrofire
+    sim: *ci-sim
+    ntp: *ci-ntp
+    app: *ci-app
 
   full:
     description: >-

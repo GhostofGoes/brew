@@ -15,6 +15,7 @@ from typing import Any, Final
 
 from .metadata import (
     BbmdHost,
+    FerrofireHost,
     FuxaHost,
     GuacamoleHost,
     HistorianHost,
@@ -41,6 +42,8 @@ READ_FCS: Final[frozenset[int]] = frozenset({1, 2, 3, 4})
 #: it exits, so its own name would match while the browser is down; the browser
 #: is the process that has ``--kiosk`` after its binary's name.
 KIOSK_PROCESS: Final[str] = "chromium.*--kiosk"
+#: The ``pgrep -f`` pattern of a ferrofire field device (ferrofire.service).
+FERROFIRE_PROCESS: Final[str] = "ferrofire field-device"
 #: plant.yaml roles of the ot-sim devices that serve Modbus from an I/O module.
 IO_MODULE_ROLES: Final[frozenset[str]] = frozenset({"rio", "field", "bas"})
 
@@ -212,6 +215,11 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
                 "operator-ok",
             )
         )
+    elif isinstance(md, FerrofireHost):
+        processes.append(FERROFIRE_PROCESS)
+        served: Any = getattr(ctx.sources.plant().hosts.get(hostname), "modbus", None)
+        if served is not None:
+            listeners.append(f":{served.port}")
     elif isinstance(md, RioHost):
         processes.append("ot-sim-cpu-module")
         planned: Any = ctx.sources.plant().hosts.get(hostname)
@@ -289,7 +297,8 @@ def io_module_hosts(plant: Any) -> set[str]:
     ot-sim app gives one to every fd-server with Modbus or DNP3 devices (the
     remote I/O and the field devices); this app gives one to every BACnet
     controller (``render_otsim``). Both annotate the node with
-    ``helics/federate``."""
+    ``helics/federate``. A ferrofire device in the place of one of them is a
+    federate too, so the count is the same in a ferrofire variant."""
     return {
         name
         for name, h in plant.hosts.items()
