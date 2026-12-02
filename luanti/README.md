@@ -12,6 +12,9 @@ white-cell events to sim-ctl's event API.
 The world shows the ground truth. Give the password to the white cell and
 guests. Do not give it to trainees.
 
+[GUIDE.md](GUIDE.md) is the step-by-step guide for operators and players. It
+needs no knowledge of Luanti and covers the install of the client.
+
 ## Start the server and let coworkers join
 
 On the phenix host, with a `lite` or `full` experiment running:
@@ -183,6 +186,7 @@ it does for `plantevent`. Each action has a 3-second cooldown.
 
 | Path | What it is |
 |---|---|
+| `GUIDE.md` | The guide for operators and players: start the server, install Luanti, and join |
 | `cm-luanti.sh` | The launcher on the phenix host |
 | `Dockerfile`, `container/entrypoint.sh` | The image: linuxserver.io's Luanti 5.18 server (pinned by digest) and the game. The entry point writes the settings from `CM_*` variables and runs the server as an unprivileged user |
 | `game/cherrymountain/` | The game: `cm_world` (the plant, the console, the feeds, the HUD, the tour) and `cm_player` (the player model) |

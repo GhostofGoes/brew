@@ -762,8 +762,8 @@ of what the operators and the SOC see. Do not show them to trainees.
 - Luanti world, `luanti/cm-luanti.sh up` on the phenix host: the same plant
   as a game that coworkers join from their own computers, with a console that
   posts events. The command prints the address, the port, and the join
-  password to give to the white cell and guests
-  ([luanti/README.md](luanti/README.md)).
+  password to give to the white cell and guests. [luanti/GUIDE.md](luanti/GUIDE.md)
+  tells you how to set it up and how players install Luanti and join.
 
 ## Run an exercise
 

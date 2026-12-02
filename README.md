@@ -1343,7 +1343,7 @@ capture.
 | `tests/bacnet/` | The ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ sockets on loopback |
 | `brand/` | The mark, colors (`tokens.json`), and wallpaper of the brewery, with the rules for their use ([README](brand/README.md)). `sync.py` copies them to every screen, and `tests/brand/` tests the scripts that apply them |
 | `viz/` | `cherrymountain_viz`: cm-viz, the 3D view of ground truth for the white cell (three.js, vendored), with tests ([README](viz/README.md)) |
-| `luanti/` | The plant as a [Luanti](https://www.luanti.org/) world that the white cell and guests join from their own computers. It reads cm-viz's frames and has a console that posts events. `cm-luanti.sh up` starts it on the phenix host ([README](luanti/README.md)) |
+| `luanti/` | The plant as a [Luanti](https://www.luanti.org/) world that the white cell and guests join from their own computers. It reads cm-viz's frames and has a console that posts events. `cm-luanti.sh up` starts it on the phenix host ([guide](luanti/GUIDE.md), [README](luanti/README.md)) |
 | `docs/DESIGN.md` | The design: the plant, the models, the network, the control system, the phenix integration, the tests, and the references. Its Status section is the authoritative status |
 | `docs/FUTURE_WORK.md` | All planned or considered work that is not done |
 | `docs/examples/` | The screenshots of the [Examples](#examples) section and the scripts that take them ([README](docs/examples/capture/README.md)) |
