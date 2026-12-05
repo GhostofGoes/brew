@@ -581,7 +581,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends iproute2 nftables tcpdump conntrack
           python3 -m venv "$RUNNER_TEMP/bbmd-venv"
-          "$RUNNER_TEMP/bbmd-venv/bin/pip" install --quiet bacpypes3==0.0.110 pydantic==2.11.7
+          "$RUNNER_TEMP/bbmd-venv/bin/pip" install --quiet bacpypes3==0.0.110 pydantic==2.14.3
 
       - name: Run the spike
         run: sudo -E "$RUNNER_TEMP/bbmd-venv/bin/python" spikes/bbmd/netns_lab.py
