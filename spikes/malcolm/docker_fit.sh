@@ -16,8 +16,8 @@
 # check fails. Every command runs under `timeout`.
 set -uo pipefail
 
-MALCOLM_TAG="${MALCOLM_TAG:-v26.10.0}"
-MALCOLM_SHA="${MALCOLM_SHA:-36bb3a61217b8555bb9fe8918acd3b45927a5458}"
+MALCOLM_TAG="${MALCOLM_TAG:-v26.12.0}"
+MALCOLM_SHA="${MALCOLM_SHA:-6a897d3eca92289235046fc04eddbf6ca38fdc3d}"
 IMAGE_TAG="${MALCOLM_TAG#v}"
 OS_HEAP="${OS_HEAP:-3g}"
 LS_HEAP="${LS_HEAP:-2g}"
@@ -66,7 +66,7 @@ df -h / | tee "$EV/df-after-cleanup.txt" >/dev/null
 fact free_disk_after_cleanup "$(df -h --output=avail / | tail -1 | tr -d ' ')"
 
 # pcap with Modbus/TCP, DNP3 and BACnet/IP.
-timeout 300 python3 -m venv "$WORK-venv" && timeout 300 "$WORK-venv/bin/pip" install -q scapy==2.6.1 pydantic==2.11.7
+timeout 300 python3 -m venv "$WORK-venv" && timeout 300 "$WORK-venv/bin/pip" install -q scapy==2.6.1 pydantic==2.14.3
 timeout 60 "$WORK-venv/bin/python" "$HERE/make_pcap.py" "$EV/ics.pcap" | tee -a "$EV/steps.log"
 timeout 900 "$WORK-venv/bin/python" "$HERE/make_pcap.py" "$EV/ics-load.pcap" "${LOAD_REPEAT:-20000}" | tee -a "$EV/steps.log"
 check "make_pcap.py wrote a pcap" "$([ -s "$EV/ics.pcap" ] && echo true || echo false)" "$(ls -l "$EV/ics.pcap" 2>&1)"

@@ -5,7 +5,7 @@
 # its defaults and derives what depends on these (for example, live Zeek and
 # Suricata mean their copies of the rotated pcap files are skipped).
 #
-# Checked against Malcolm 26.10.0: every key below is one that release exports
+# Checked against Malcolm 26.12.0: every key below is one that release exports
 # (`scripts/configure --defaults --export-malcolm-config-file`).
 ---
 configuration:

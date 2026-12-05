@@ -86,7 +86,7 @@ cm_malcolm_heaps() {
 }
 
 # The services of a profile, after opensearch (which starts first and must be
-# healthy before the rest). The names are the compose services of Malcolm 26.10.0.
+# healthy before the rest). The names are the compose services of Malcolm 26.12.0.
 # pcap-capture writes the rotating pcap files that arkime indexes. Of Malcolm's 27
 # services, keycloak (no single sign-on here) and arkime-live (Arkime's own live
 # capture, for a sensor that forwards to another host) are never started.

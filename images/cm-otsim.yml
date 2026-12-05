@@ -102,7 +102,7 @@ spec:
       python3 -m venv /opt/otsim-venv
       /opt/otsim-venv/bin/pip install --no-cache-dir "helics==$HELICS_VERSION"
       /opt/otsim-venv/bin/pip install --no-cache-dir src/python
-      /opt/otsim-venv/bin/pip install --no-cache-dir "bacpypes3==0.0.110" "pydantic==2.11.7"
+      /opt/otsim-venv/bin/pip install --no-cache-dir "bacpypes3==0.0.110" "pydantic==2.14.3"
       # The pyzmq wheel bundles its own libzmq, which collides with the one HELICS
       # bundles: the io module segfaults, the CPU module restarts it, and the retry
       # fails with "duplicate federate name detected". Rebuild the same pyzmq

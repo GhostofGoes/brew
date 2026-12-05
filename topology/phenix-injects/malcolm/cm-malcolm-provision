@@ -35,7 +35,7 @@ STATE="${CM_MALCOLM_STATE:-/var/lib/cm-malcolm}"
 VENV="${CM_MALCOLM_VENV:-/opt/malcolm-venv}"
 CAPTURE_IFACE="${CM_CAPTURE_IFACE:-phenix}"
 ZEEK_LOCAL_NETS="${CM_ZEEK_LOCAL_NETS:-10.0.0.0/8,172.16.0.0/12,192.0.2.0/24,198.51.100.0/24,203.0.113.0/24}"
-IMAGE_TAG=26.10.0
+IMAGE_TAG=26.12.0
 OPENSEARCH_IMAGE="ghcr.io/idaholab/malcolm/opensearch:${IMAGE_TAG}"
 # The uid and gid the containers run as (PUID and PGID in config/process.env).
 MALCOLM_UID=1000

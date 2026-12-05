@@ -917,9 +917,11 @@ Facts about image builds:
 
 `full` also needs the Kali Purple image of soc-purple. It is not one of the
 image configurations of this range, and the Images workflow does not publish
-it. It is in `sandialabs/sceptre-phenix-images` since 2026-11-15. Use a
-checkout that has `scripts/kali-purple.sh`, because the branch of the fork
-that you cloned for the build can be older. The build needs `/phenix/miniccc`
+it. It is in `sandialabs/sceptre-phenix-images` since 2026-11-15. Build it
+from commit `424e72b` of that repository. Since 2026-12-03 the newer recipe
+also installs Malcolm in the image. That image wants 8 or more cores and
+32 GB of memory. soc-purple has 4 cores and 24 GB, and the range has its own
+Malcolm (soc-malcolm). The build needs `/phenix/miniccc`
 ([Build an image yourself](#build-an-image-yourself)).
 
 The first command stages about 2 GB of container images, and it needs Docker
@@ -929,9 +931,14 @@ internet.
 
 ```shell
 cd sceptre-phenix-images
+git fetch https://github.com/sandialabs/sceptre-phenix-images.git main
+git checkout 424e72bacb2867a9a3d7d041b5b316d86ff35be7
 make kali-purple-bundle
 make kali-purple PARSEUS_OFFLINE=1 && mv kali-purple.qc2 /phenix/images/
+git checkout -
 ```
+
+The last command returns the checkout to the branch that it was on.
 
 ## Troubleshooting
 

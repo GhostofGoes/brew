@@ -1,5 +1,5 @@
 // FUXA's server-side script runtime as far as the batch engine uses it, for the
-// offline tests (frangoteam/FUXA at b2972583, server/runtime). The behavior is
+// offline tests (frangoteam/FUXA at 56f97035, server/runtime). The behavior is
 // copied from the source, not guessed; each part cites where.
 //
 //  - scripts/msm.js:99-137 _scriptsToModule: a script becomes

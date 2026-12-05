@@ -1,6 +1,6 @@
 """A stand-in for the FUXA REST endpoints that cm-fuxa-provision calls.
 
-It follows the server at the cm-fuxa pin (frangoteam/FUXA ``b2972583``):
+It follows the server at the cm-fuxa pin (frangoteam/FUXA ``56f97035``):
 
 * ``POST /api/signin`` checks the password and answers ``data.token`` and
   ``data.groups`` (server/api/auth/index.js); a request with no token is the

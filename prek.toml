@@ -28,7 +28,7 @@ check = 4
 # Lint GitHub Actions workflows for security issues.
 [[repos]]
 repo = "https://github.com/zizmorcore/zizmor-pre-commit"
-rev = "v1.30.1"
+rev = "v1.32.0"
 
 [[repos.hooks]]
 id = "zizmor"
@@ -114,7 +114,7 @@ priority = "check"
 # Enforce conventional commit messages.
 [[repos]]
 repo = "https://github.com/compilerla/conventional-pre-commit"
-rev = "v4.4.0"
+rev = "v4.5.0"
 
 [[repos.hooks]]
 id = "conventional-pre-commit"
@@ -141,7 +141,7 @@ priority = "check"
 # and fix what the newer schemas report.
 [[repos]]
 repo = "https://github.com/python-jsonschema/check-jsonschema"
-rev = "0.38.0"
+rev = "0.39.0"
 
 [[repos.hooks]]
 id = "check-jsonschema"
@@ -149,9 +149,9 @@ alias = "phenix-schema-topology"
 name = "phenix schema: Topology"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/topology.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/topology.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/",
 ]
 files = '^topology/phenix-configs/topology[^/]*\.ya?ml$'
 priority = "check"
@@ -162,9 +162,9 @@ alias = "phenix-schema-scenario"
 name = "phenix schema: Scenario"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/scenario.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/scenario.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/",
 ]
 files = '^topology/phenix-configs/scenario[^/]*\.ya?ml$'
 priority = "check"
@@ -175,9 +175,9 @@ alias = "phenix-schema-workflow"
 name = "phenix schema: Workflow"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/workflow.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/workflow.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/",
 ]
 files = '^topology/\.?phenix[^/]*\.ya?ml$'
 priority = "check"
@@ -188,9 +188,9 @@ alias = "phenix-schema-image"
 name = "phenix schema: Image"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/image.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/image.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/",
 ]
 files = '^images/[^/]+\.ya?ml$'
 priority = "check"
@@ -204,9 +204,9 @@ alias = "phenix-schema-other"
 name = "phenix schema: other kinds"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/phenix.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/phenix.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/",
 ]
 files = '^topology/phenix-configs/.+\.ya?ml$'
 exclude = '^topology/phenix-configs/(topology|scenario)[^/]*\.ya?ml$'
@@ -217,11 +217,11 @@ priority = "check"
 # default is the moving `latest`.
 [[repos]]
 repo = "https://github.com/hadolint/hadolint"
-rev = "v2.14.0"
+rev = "v2.15.1"
 
 [[repos.hooks]]
 id = "hadolint-docker"
-entry = "ghcr.io/hadolint/hadolint:v2.14.0 hadolint"
+entry = "ghcr.io/hadolint/hadolint:v2.15.1 hadolint"
 exclude = '^spikes/'
 priority = "check"
 
@@ -421,9 +421,9 @@ language = "python"
 entry = "python -m pytest -q -p no:cacheprovider sim"
 additional_dependencies = [
     "pydantic==2.14.3",
-    "simpy==4.1.1",
+    "simpy==4.1.2",
     "opendssdirect.py==0.8.4",
-    "scipy==1.16.3",
+    "scipy==1.18.1",
     "packmlpy==1.0.0",
     "ht==1.2.0",
     "pytest==9.2.0",
@@ -444,7 +444,7 @@ entry = "python -m pytest -q -p no:cacheprovider viz"
 additional_dependencies = [
     "pydantic==2.14.3",
     "websockets==15.0.1",
-    "simpy==4.1.1",
+    "simpy==4.1.2",
     "opendssdirect.py==0.8.4",
     "pytest==9.2.0",
 ]
@@ -462,14 +462,14 @@ name = "pytest (cherrymountain app, plantevent)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider apps"
 additional_dependencies = [
-    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@771e8d87a64770265862468664a1368dcfcbb99d#subdirectory=src/python",
-    "Mako==1.3.10",
+    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@f09a74a89d372006cd6afaea8eda3da2816d4521#subdirectory=src/python",
+    "Mako==1.4.3",
     "pydantic==2.14.3",
     "python-box==7.2.0",
     "pyyaml==6.0.3",
-    "requests==2.32.5",
+    "requests==2.34.2",
     "pytest==9.2.0",
-    "pytest-mock==3.15.1",
+    "pytest-mock==3.17.0",
 ]
 files = '^(apps/|topology/plant/|topology/tools/plantgen/|topology/fuxa/|topology/recipes/|plc/|brand/|images/cm-sim\.yml|topology/phenix-injects/(openplc|otsim|fuxa|brand|grafana)/|topology/phenix-configs/)'
 pass_filenames = false

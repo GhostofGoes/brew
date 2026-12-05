@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Integration test for the ci variant's cellar slice, in Docker (no KVM needed).
 #
-#   rio-cellar (ot-sim)  <--modbus_master--  plc-cellar (OpenPLC v4.3.2)  <--Modbus--  scada-fuxa (FUXA 1.3.5)
+#   rio-cellar (ot-sim)  <--modbus_master--  plc-cellar (OpenPLC v4.3.2)  <--Modbus--  scada-fuxa (FUXA 1.3.6)
 #         ^
 #   HELICS broker + the real cherrymountain_sim cellar federate (same container)
 #
@@ -42,10 +42,10 @@ injects="${root}/topology/phenix-injects"
 # Pins (DESIGN.md 12.1 and spikes/fuxa say how they were chosen).
 OPENPLC_COMMIT=9fb5e1a29b574806f5aea3a4e78202c7a5d658ee   # runtime v4.3.2
 # The fork commit the app tests use too (prek.toml, cm-app-tests).
-PHENIX_APPS_COMMIT=771e8d87a64770265862468664a1368dcfcbb99d
+PHENIX_APPS_COMMIT=f09a74a89d372006cd6afaea8eda3da2816d4521
 OPENPLC_IMAGE=cm-openplc:v4.3.2
 OTSIM_IMAGE=cm-otsim:noble
-FUXA_IMAGE="${CM_FUXA_IMAGE:-frangoteam/fuxa:1.3.5}"
+FUXA_IMAGE="${CM_FUXA_IMAGE:-frangoteam/fuxa:1.3.6}"
 NET=cm-ci-slice
 SUBNET=10.20.0.0/16
 RIO=rio-cellar
@@ -103,7 +103,7 @@ if [ ! -x "${work}/venv/bin/python" ]; then
 fi
 py="${work}/venv/bin/python"
 timeout 600 "${work}/venv/bin/pip" install -q --disable-pip-version-check \
-  'pymodbus==3.11.4' 'requests==2.32.5' 'pyyaml==6.0.3' 'pydantic==2.14.3' 'pytest==9.2.0' >/dev/null
+  'pymodbus==3.16.2' 'requests==2.32.5' 'pyyaml==6.0.3' 'pydantic==2.14.3' 'pytest==9.2.0' >/dev/null
 render_mode=app
 if [ -d "${phenix_apps}/src/python" ] \
   && timeout 600 "${work}/venv/bin/pip" install -q --disable-pip-version-check "${phenix_apps}/src/python" >/dev/null 2>&1 \

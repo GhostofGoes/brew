@@ -125,7 +125,7 @@ start.
   (level 7) on dmz-jump for every change.
 - The agents and syslog into Wazuh, `cm-wazuh-provision`'s second run, and the
   admin password that `wazuh-passwords-tool.sh` sets.
-- The retention settings: Malcolm's prune limits on 26.10.0, the Wazuh archive
+- The retention settings: Malcolm's prune limits on 26.12.0, the Wazuh archive
   volume under a scan (the disk is 32 GB now), and ground truth's growth over a
   week.
 - Guacamole under systemd, and the vendor's path end to end with a real tunnel

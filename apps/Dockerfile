@@ -15,7 +15,7 @@
 # the build argument:
 #   docker build --build-arg PHENIX_IMAGE=phenix:cherrymountain \
 #     -t cherrymountain-phenix apps
-ARG PHENIX_IMAGE=ghcr.io/sandialabs/sceptre-phenix/phenix:main@sha256:b64b36764fa42a7ca199f42262a10644c07e967f63beaf1d34fa75648d0c2ef6
+ARG PHENIX_IMAGE=ghcr.io/sandialabs/sceptre-phenix/phenix:main@sha256:0e725dc3b7e0097e28e04cd12a267792203225f6280910f8a10bb8230fbb560f
 FROM ${PHENIX_IMAGE}
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]

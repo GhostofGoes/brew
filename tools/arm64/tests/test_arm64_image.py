@@ -45,9 +45,9 @@ def test_apt_architectures() -> None:
 def test_fuxa_node_tarball() -> None:
     text = converted("cm-fuxa")
     assert "node-v$NODE_VERSION-linux-arm64.tar.xz" in text
-    assert "NODE_SHA256=08bfbf538bad0e8cbb0269f0173cca28d705874a67a22f60b57d99dc99e30050" in text
+    assert "NODE_SHA256=2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09" in text
     assert "linux-x64" not in text
-    assert "69b09dba5c8dcb05c4e4273a4340db1005abeafe3927efda2bc5b249e80437ec" not in text
+    assert "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8" not in text
 
 
 def test_fuxa_can_build_node_snap7() -> None:

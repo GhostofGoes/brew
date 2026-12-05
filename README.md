@@ -1249,7 +1249,7 @@ tests/integration/ci_slice_docker.sh
 ```
 
 It starts ot-sim (`rio-cellar`) with the real `cherrymountain_sim` federate and a
-HELICS broker, OpenPLC v4.3.2 running `plc-cellar.zip`, and FUXA 1.3.5 provisioned
+HELICS broker, OpenPLC v4.3.2 running `plc-cellar.zip`, and FUXA 1.3.6 provisioned
 with the generated project, then asserts the values flow ot-sim to PLC to FUXA,
 that setpoints written through FUXA and Modbus land in the right `%MW` words and
 move the valves, that the alarm bits read correctly, and that the spunding outputs

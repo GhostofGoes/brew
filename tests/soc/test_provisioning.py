@@ -4,7 +4,7 @@
 No VM, Malcolm, or Wazuh runs here. Each test pins one thing that the upstream
 source decides and that broke, or would break, the first boot:
 
-* Malcolm 26.10.0 (``scripts/control.py``, ``docker-compose.yml``, ``config/*.env.example``),
+* Malcolm 26.12.0 (``scripts/control.py``, ``docker-compose.yml``, ``config/*.env.example``),
 * Wazuh 4.14 (``wazuh-passwords-tool.sh``, the agent package's ``ossec.conf``),
 * Filebeat 7.10.2 (the keystore lives in ``path.data``, ``/var/lib/filebeat``),
 * systemd (a ``ReadWritePaths=`` entry that does not exist fails the unit).
@@ -32,7 +32,7 @@ WAZUH: Path = INJECTS / "wazuh"
 IMAGES: Path = ROOT / "images"
 AGENT_SCRIPT: Path = ROOT / "apps/cherrymountain_apps/cherrymountain/templates/scripts/80-cm-wazuh-agent.sh"
 
-#: The env file of Malcolm 26.10.0 that defines each variable cm-malcolm-provision
+#: The env file of Malcolm 26.12.0 that defines each variable cm-malcolm-provision
 #: sets on top of the configurator's output (config/<file>.env.example). Compose reads
 #: a service's env files in order and the last one wins, so a variable set in any
 #: other file is overridden by the blank or default value here. A variable Malcolm
@@ -44,7 +44,7 @@ MALCOLM_ENV_HOME: dict[str, str] = {
     "PCAP_ROTATE_MINUTES": "pcap-capture",
     "SURICATA_UPDATE_SOURCES": "suricata",
 }
-#: Every setting Malcolm 26.10.0's configurator knows: the keys of
+#: Every setting Malcolm 26.12.0's configurator knows: the keys of
 #: `scripts/configure --non-interactive --configure --defaults --dry-run
 #: --export-malcolm-config-file`. It takes a settings file with an unknown key
 #: without complaint and ignores the key, so a misspelt setting would go unnoticed.
@@ -54,7 +54,7 @@ MALCOLM_SETTINGS: frozenset[str] = frozenset(
     autoFreq autoOui autoSuricata autoZeek autoZeekCommunityID auxFwAide auxFwAuditlog auxFwCPU auxFwDf
     auxFwDisk auxFwKmsg auxFwMem auxFwNetwork auxFwSystemd auxFwThermal captureLiveNetworkTraffic
     captureStats cleanUpOldArtifacts cleanUpOldIndices containerNetworkName dashboardsDarkMode
-    dashboardsUrl dockerOrchestrationMode exposeFilebeatTcp exposeLogstash exposeOpenSearch exposeSFTP
+    dashboardsUrl exposeFilebeatTcp exposeLogstash exposeOpenSearch exposeSFTP
     extraTags extractedFileMaxPercentThreshold extractedFileMaxSizeThreshold
     fileCarveHttpServeEncryptKey fileCarveHttpServer fileCarveHttpServerZip fileCarveMode
     filePreserveMode fileScanRuleUpdate filebeatTcpDefaults filebeatTcpLogFormat
@@ -66,7 +66,7 @@ MALCOLM_SETTINGS: frozenset[str] = frozenset(
     liveSuricata liveZeek logstashHost logstashNetBoxEnrichedDatasets lsMemory lsWorkers malSysPruneLogs
     malSysPrunePcap malcolmIcs malcolmProfile malcolmRestartPolicy netboxAutoPopulate
     netboxAutoPopulateSubnetFilter netboxLogstashAutoCreatePrefix netboxLogstashEnrich netboxMode
-    netboxSiteName netboxUrl nginxResolverIpv4 nginxResolverIpv6 nginxSSL openPortsSelection
+    netboxSiteName netboxSslVerify netboxUrl nginxResolverIpv4 nginxResolverIpv6 nginxSSL openPortsSelection
     opensearchPrimaryMode opensearchPrimarySslVerify opensearchPrimaryUrl opensearchSecondaryMode
     opensearchSecondarySslVerify opensearchSecondaryUrl osMemory pcapDir pcapFilter pcapIface
     pcapNetSniff pcapNodeName pcapTcpDump pipelineEnabled pipelineScanners pipelineWorkers
@@ -74,11 +74,11 @@ MALCOLM_SETTINGS: frozenset[str] = frozenset(
     secondaryDocumentStore suricataDisableSids suricataLogDir suricataRuleUpdate syslogTcpPort
     syslogUdpPort traefikEntrypoint traefikHost traefikLabels traefikOpenSearchHost traefikResolver
     tweakIface useDefaultStorageLocations zeekICSBestGuess zeekIntelCronExpression zeekIntelFeedSince
-    zeekIntelItemExpiration zeekIntelLive zeekIntelOffline zeekIntelOnStartup zeekLogDir
-    zeekPullIntelligenceFeeds
+    zeekIntelFeedSslVerify zeekIntelItemExpiration zeekIntelLive zeekIntelOffline zeekIntelOnStartup
+    zeekLogDir zeekPullIntelligenceFeeds
     """.split()
 )
-#: The image of each compose service of Malcolm 26.10.0 that a profile starts
+#: The image of each compose service of Malcolm 26.12.0 that a profile starts
 #: (ghcr.io/idaholab/malcolm/<image>).
 MALCOLM_SERVICE_IMAGE: dict[str, str] = {
     "opensearch": "opensearch", "dashboards-helper": "dashboards-helper", "dashboards": "dashboards",
@@ -89,7 +89,7 @@ MALCOLM_SERVICE_IMAGE: dict[str, str] = {
     "strelka-backend": "strelka-backend", "strelka-frontend": "strelka-frontend",
     "strelka-manager": "strelka-manager", "freq": "freq", "netbox": "netbox", "postgres": "postgresql",
 }
-#: Bind-mount sources of Malcolm 26.10.0's compose file that are not in its checkout
+#: Bind-mount sources of Malcolm 26.12.0's compose file that are not in its checkout
 #: (create_host_path: false, so a missing one fails `compose up`), by service.
 MALCOLM_BIND_SOURCES: dict[str, str] = {"valkey": "valkey", "postgres": "postgres", "netbox": "netbox/media"}
 
@@ -283,7 +283,7 @@ def test_the_heaps_follow_the_memory_of_the_vm(tmp_path: Path) -> None:
 
 
 def test_the_image_has_the_host_settings_of_malcolms_installer() -> None:
-    """The sysctl values of Malcolm 26.10.0's installer
+    """The sysctl values of Malcolm 26.12.0's installer
     (scripts/installer/platforms/utils/linux_tweaks.py)."""
     build = (IMAGES / "cm-malcolm.yml").read_text(encoding="utf-8")
     block = build[build.index("/etc/sysctl.d/99-cm-malcolm.conf") : build.index("/etc/security/limits.d/99-cm-malcolm.conf")]
