@@ -1239,8 +1239,8 @@ docker exec phenix phenix workflow apply -b cherrymountain-ferrofire -c phenix-f
 
 FUXA is at the same address, and the passwords are in the same places. The
 variant has not run on a phenix host yet, and `cm-ferrofire` builds ferrofire
-from a commit of the fork, because no release has the JSON commands that the
-plant model reads.
+from a commit of upstream `main`, because no release has the JSON commands that
+the plant model reads yet.
 
 ## Regenerate and test
 

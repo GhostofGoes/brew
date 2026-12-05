@@ -247,11 +247,10 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   removed at the end. The binary needs only glibc.
 - **Contents:**
   - `/usr/local/bin/ferrofire`, built from source with the default features at
-    one commit. The commit is on the fork (`GhostofGoes/ferrofire`, branch
-    `feat-helics-json-commands`), because no release has JSON commands yet:
-    the `<format>json</format>` element that makes a device send its writes in
-    the form the plant model reads. The build stops if the source does not
-    have it.
+    one commit of upstream `main`. That commit has JSON commands (PR 49), and
+    no release has them yet: the `<format>json</format>` element that makes a
+    device send its writes in the form the plant model reads. The build stops
+    if the source does not have it.
   - The HELICS shared library at `/opt/helics/lib64/libhelics.so`, with the
     libzmq that it bundles. ferrofire does not link HELICS. It loads the
     library at run time from `FERROFIRE_HELICS_LIB`, which the unit sets.
@@ -264,7 +263,8 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   needs network access: it downloads rustup, the compiler that the commit's
   `rust-toolchain.toml` names, the crates, and the HELICS release.
 - **Used by:** `rio-cellar` of the ferrofire variant.
-- **Pinned versions:** `FERROFIRE_REF=b0477b28348c9c1929223fa036c74d53dd265f4f`,
+- **Pinned versions:** `FERROFIRE_REF=1bb62eacbb21599f3285d773561cb12ab07e915a`
+  (`adamsrnmsu/ferrofire` main, after v2026.12.2),
   rustup 1.28.2 and the HELICS 3.7.1 shared release (both by SHA-256), and the
   crates of the commit's `Cargo.lock`. The rest of the range runs HELICS
   3.6.1, and the loopback test has run the device with both versions against a

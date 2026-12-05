@@ -340,9 +340,9 @@ Until these land, the derived phenix container installs the forked
   proposal).
 - **The e2e harness** entry for the ci slice, on the phenix fork's branch
   `ci-e2e-minimega`.
-- **ferrofire: JSON commands.** The `<format>json</format>` element of a
-  field device's `<command>` is on the fork branch `feat-helics-json-commands`
-  and is proposed upstream. When a release has it, build `cm-ferrofire` from
+- **ferrofire: a release with JSON commands.** The `<format>json</format>`
+  element of a field device's `<command>` is merged on upstream `main` (PR 49)
+  and is in no release yet. When a release has it, build `cm-ferrofire` from
   that release's glibc archive and drop the Rust toolchain from the image
   script ([§12.7](DESIGN.md#127-ferrofire-field-devices-the-ferrofire-variant)).
 - **Images:** `cm-otsim`, `cm-openplc`, and `cm-fuxa` are candidates for
