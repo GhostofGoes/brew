@@ -59,11 +59,11 @@ spec:
     INSTALL_FERROFIRE: |
       # -------------------------------------------------- ferrofire ---------------------------------------------------
       # ferrofire (https://github.com/adamsrnmsu/ferrofire) built from source at one
-      # pinned commit (DESIGN.md 12.7). The commit is on the fork, because the plant
-      # needs a change that no release has yet: a device's <command> can send its
-      # writes as JSON, the form the federates of cherrymountain_sim read. When a
-      # release has it, replace the build with the release's glibc archive (pinned
-      # by SHA-256) and drop the Rust toolchain from this script.
+      # pinned commit of upstream main (DESIGN.md 12.7). The plant needs a change
+      # that main has (PR 49) and no release has yet: a device's <command> can send
+      # its writes as JSON, the form the federates of cherrymountain_sim read. When
+      # a release has it, replace the build with the release's glibc archive
+      # (pinned by SHA-256) and drop the Rust toolchain from this script.
       #
       # The compiler is the one the commit names in rust-toolchain.toml; rustup
       # installs it at the first cargo command. The build is the default feature
@@ -75,8 +75,8 @@ spec:
       # broker and the federates of the range run HELICS 3.6.1;
       # tests/integration/ferrofire_loopback.sh has run this device with both.
       export DEBIAN_FRONTEND=noninteractive
-      FERROFIRE_REPO=https://github.com/GhostofGoes/ferrofire.git
-      FERROFIRE_REF=b0477b28348c9c1929223fa036c74d53dd265f4f
+      FERROFIRE_REPO=https://github.com/adamsrnmsu/ferrofire.git
+      FERROFIRE_REF=1bb62eacbb21599f3285d773561cb12ab07e915a
       RUSTUP_VERSION=1.28.2
       # From https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init.sha256
       RUSTUP_SHA256=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c
