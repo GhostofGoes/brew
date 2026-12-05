@@ -462,7 +462,7 @@ name = "pytest (cherrymountain app, plantevent)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider apps"
 additional_dependencies = [
-    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@1cb402b00927e27ab4f284b28aaa56bbbbc10397#subdirectory=src/python",
+    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@f09a74a89d372006cd6afaea8eda3da2816d4521#subdirectory=src/python",
     "Mako==1.4.3",
     "pydantic==2.14.3",
     "python-box==7.2.0",
