@@ -147,8 +147,8 @@ lists the hooks.
   hooks as the CI workflow (prek 0.5.10; the workflow runs on push to `main`
   and on `pull_request`).
 - **Schema validation.** Every phenix config is validated with
-  `check-jsonschema` 0.38.0 against sceptre-phenix's JSON Schemas. The schemas
-  are pinned by commit (`6cc94b2`), and `--base-uri` makes their `$ref`s
+  `check-jsonschema` 0.39.0 against sceptre-phenix's JSON Schemas. The schemas
+  are pinned by commit (`b7457b9`), and `--base-uri` makes their `$ref`s
   resolve at that commit. A `require-pattern` hook guards `apiVersion`,
   because the umbrella schema lets a file with a mistyped API group through
   unchecked.
@@ -2570,9 +2570,8 @@ brewhouse PLC serves OPC UA cannot fall back to it.
 
 **Version and build**
 
-- Pin FUXA exactly. The latest published Docker image is 1.3.5 and there is
-  no 1.3.6 tag, so `cm-fuxa` builds commit `b2972583` (server 1.3.6) from
-  source. The ci integration test runs the 1.3.5 image.
+- Pin FUXA exactly. `cm-fuxa` builds the v1.3.6 release (commit `56f97035`)
+  from source. The ci integration test runs the published 1.3.6 image.
 - The drivers (Modbus, OPC UA, S7, BACnet) are not baked into FUXA: they are
   optional npm packages, 92 MB for `modbus-serial`, `node-opcua`, `node-snap7`,
   and `node-bacnet`. The image build installs the four into
@@ -3370,7 +3369,7 @@ and raw stream, go after 7 days, and alerts, which an after-action review
 reads, stay 30. They are created before Filebeat makes the first index, because
 a policy only takes the indices made after it. `CM_WAZUH_RETENTION_DAYS`, if set, applies one value to both.
 The volumes are estimates; nothing has run on a VM, and what Malcolm's pruning
-settings do on 26.10.0 is unverified ([§19](#19-risks-and-open-questions)).
+settings do on 26.12.0 is unverified ([§19](#19-risks-and-open-questions)).
 
 **Excluded** as non-OSI-licensed: Security Onion 2.4 (Elastic License 2.0)
 and EMQX 5.9+ (BSL).
@@ -3779,7 +3778,7 @@ exists, and it never assumes a fixed `localhost` port.
 | Image | Base | Contents | Notes |
 |---|---|---|---|
 | `cm-openplc` | noble minbase | OpenPLC v4.3.2 runtime (native install) and the build toolchain (the runtime compiles uploads on the VM); the topology injects the provisioning script and unit | Program ZIPs are built outside the image by `plc/common/build_zip.sh` (the ci ZIP by `plc/plc-cellar/build_zip.sh`). No v3 image: the spike chose v4 |
-| `cm-fuxa` | noble minbase | Node 22, FUXA pinned by commit (there is no 1.3.6 tag), drivers installed into `server/node_modules` at build, where FUXA loads them from (`modbus-serial@8.0.19`, `node-opcua@2.149.0`, `node-snap7@1.0.9`, `node-bacnet@0.2.4`), `fuxa.service`, Wazuh agent; the topology injects the project-import script and its unit | Used by scada-fuxa and bas-fuxa |
+| `cm-fuxa` | noble minbase | Node 22, FUXA pinned by commit (the v1.3.6 release), drivers installed into `server/node_modules` at build, where FUXA loads them from (`modbus-serial@8.0.19`, `node-opcua@2.149.0`, `node-snap7@1.0.9`, `node-bacnet@0.2.4`), `fuxa.service`, Wazuh agent; the topology injects the project-import script and its unit | Used by scada-fuxa and bas-fuxa |
 | `cm-otsim` | noble minbase | Pinned `patsec/ot-sim` built from source (pyzmq built from source, C++ DNP3 module, the E2E DNP3 master, the Go toolchain download), HELICS, systemd unit; the app renders the nftables MGMT policy. BACpypes3 and pydantic sit in the venv of ot-sim's Python modules for the BACnet module, which the app injects ([§16](#16-new-and-extended-software)) | Replaces the prebuilt focal image, which has no service unit. One image for every ot-sim node, DNP3 included ([§12.3](#123-ot-sim-field-devices)) |
 | `cm-sim` | noble minbase, 16G | HELICS 3.6 + pyhelics, OpenDSSDirect.py (`~=0.8.4`), SimPy, cherrymountain_sim, cm-viz with its vendored three.js and `websockets` 15 ([§15.10](#1510-white-cell-3d-view-cm-viz)), chrony, nftables. The models do not use CoolProp or pvlib, and SciPy, PackMLpy, and `ht` are needed only by the tests ([§9.6](#96-implementation-status-and-validation)). Single-node OpenSearch 3.9 (ground truth, security plugin off) and Grafana 12 with the OpenSearch data source plugin, started only where the app injects `ground-truth.env` (sim-ctl in full and lite) | Built |
 | `cm-historian` | noble minbase | InfluxDB 2 OSS, Telegraf, Grafana, Mosquitto, Wazuh agent | |
@@ -4700,7 +4699,7 @@ lists everything that is left to do.
 | The CO₂ supply shutoff and the entry lockout rest on inputs and peers that hold their last value: plc-utilities' latch may miss a trip while rio-utilities is unreachable (the valve still closes in its wiring), and the brewhouse CIP circuit is not interlocked to the brewhouse entry permits (plc-brewhouse has no Modbus server for a peer read) | Open: the RIO heartbeat above; for the brewhouse, a peer path (a Modbus server on plc-brewhouse, or the permit bits mirrored by FUXA) or a hardwired CIP route interlock |
 | The confined-space lockout lives in the PLC: a stopped PLC, or a write straight to the RIO, bypasses it ([§6.8](#68-confined-space-entry-lockout)) | Accepted for the range; a real site adds mechanical isolation (LOTO). The RIO-direct path is visible to Suricata 9000110/9000140 and Zeek `Field_Host_Unknown` |
 | Suricata 7's `modbus: address` test misses a Write Single Coil at an exact address, so the single-coil life-safety rules match PDU bytes and see function 5 only ([§14](#14-blue-team-monitoring)) | Zeek's `Life_Safety_Write` covers Write Multiple Coils; recheck on Malcolm's Suricata 8.0.7 |
-| The retention settings are unverified on a VM: what Malcolm's index and pcap pruning do on 26.10.0 (`OPENSEARCH_INDEX_SIZE_PRUNE_LIMIT`, `MANAGE_PCAP_FILES`, and `ARKIME_FREESPACEG`, which its configurator writes from the settings files), the Wazuh archive volume under a scan, ground truth's growth over a week, and the historian records task with FUXA writing | Open, to check on the first VM run; the 72 h pcap target of M-21-31 does not fit the 64 GB Malcolm disk and is documented as a shortfall |
+| The retention settings are unverified on a VM: what Malcolm's index and pcap pruning do on 26.12.0 (`OPENSEARCH_INDEX_SIZE_PRUNE_LIMIT`, `MANAGE_PCAP_FILES`, and `ARKIME_FREESPACEG`, which its configurator writes from the settings files), the Wazuh archive volume under a scan, ground truth's growth over a week, and the historian records task with FUXA writing | Open, to check on the first VM run; the 72 h pcap target of M-21-31 does not fit the 64 GB Malcolm disk and is documented as a shortfall |
 | Per-session vendor approval and time-boxed WireGuard peers (IEC 62443-2-4) are not in the range | Excluded by the range owner; TOTP is an accepted risk ([§13](#13-vendor-remote-access)) |
 | The MGMT nftables policy must match the guest's own device, not the topology's interface name (`mgmt`), which no guest NIC carries, and allow the federate ports the HELICS broker assigns ([§10.1](#101-zones-and-conduits-purdue-model--isaiec-62443)) | Checked between two network namespaces with a real HELICS broker and federate. Open, for the first VM run: that the hook finds the device after `3_interfaces-start.sh` on every MGMT member, and that noble's `nft` takes `-D`. Open: pin each core's port (`--localport` in `cherrymountain_sim`, and in the ot-sim `io` module's config, which the phenix `ot-sim` app does not render) so the policy can name exact ports instead of 23407–23999 |
 | The Guacamole init SQL must be readable by the `postgres` container's own user ([§13](#13-vendor-remote-access)) | The app injects it 0644 (it holds a salted hash, no password). Checked against the postgres image's entrypoint source, and then by running the stack on its pinned images: the schema, the app's SQL, and the vendor SQL applied, and the technicians signed in with TOTP. The start script also applies the app's SQL at every start, so an init that was cut off is repaired. Open, for the first VM run: the same under systemd on dmz-jump |
@@ -5232,7 +5231,7 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
 - Repository tooling: prek <https://prek.j178.dev>; check-jsonschema
   <https://github.com/python-jsonschema/check-jsonschema>; the sceptre-phenix
   JSON Schemas at the pinned commit
-  <https://github.com/sandialabs/sceptre-phenix/tree/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas>;
+  <https://github.com/sandialabs/sceptre-phenix/tree/b7457b947086833bf4086489f2878d0c01b48055/schemas>;
   hadolint <https://github.com/hadolint/hadolint>; dclint
   <https://github.com/docker-compose-linter/docker-compose-linter>;
   `systemd-analyze`

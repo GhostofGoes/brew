@@ -232,7 +232,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 - **Pinned versions:** `OTSIM_REF=9dc33047ff9fb474e61c8931c7dac7bf98df38ef`
   (the commit the spike and the integration test built), `helics==3.6.1`, the
   `pyzmq` version ot-sim's package resolves, `bacpypes3==0.0.110`, and
-  `pydantic==2.11.7`.
+  `pydantic==2.14.3`.
 
 ## cm-openplc
 
@@ -283,9 +283,9 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   - The Wazuh agent, disabled ([Wazuh agent](#wazuh-agent)).
 - **Build:** the commands above, with `<name>` set to `cm-fuxa`.
 - **Used by:** `scada-fuxa` and `bas-fuxa` in lite and full; `scada-fuxa` in ci.
-- **Pinned versions:** Node.js `22.14.0` (tarball SHA-256
-  `69b09dba...e80437ec`, from nodejs.org's `SHASUMS256.txt`); FUXA commit
-  `b2972583b3d59525131c44e8b3214f55b74750fe` (server 1.3.6); plugins
+- **Pinned versions:** Node.js `22.23.5` (tarball SHA-256
+  `cdeb8670...63d240f8`, from nodejs.org's `SHASUMS256.txt`); FUXA commit
+  `56f9703520a5983b1d446c4e587e1c74ae2b97d7` (the v1.3.6 release); plugins
   `modbus-serial@8.0.19`, `node-opcua@2.149.0`, `node-snap7@1.0.9`, and
   `node-bacnet@0.2.4`. The other npm dependencies are installed with
   `npm install`, so they follow FUXA's lockfile only where it holds them, and the
@@ -315,7 +315,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 - **Used by:** `ot-svc`, `bas-bbmd`, and (as `cm-svc-protonuke.qc2`)
   `inet-traffic`.
 - **Pinned versions:** `bacpypes3==0.0.110` (the version of the BBMD spike),
-  `pydantic==2.11.7`, and the Wazuh agent (see
+  `pydantic==2.14.3`, and the Wazuh agent (see
   [Wazuh agent](#wazuh-agent)).
 
 ## Wazuh agent
@@ -342,7 +342,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Purpose:** the WireGuard gateway of the DMZ (`dmz-vpn`), the DNAT target of
   fw-edge for the vendor tunnel (DESIGN.md 13).
 - **Base:** the shared noble `minbase` image plus `wireguard-tools`, `gnupg`,
-  `python3`, `python3-pip` and pydantic 2.11.7 (pip), and `rsyslog`, 8 GB disk. It is the focal
+  `python3`, `python3-pip` and pydantic 2.14.3 (pip), and `rsyslog`, 8 GB disk. It is the focal
   `renewables/wind/plant/phenix-images/wireguard.yml` rebased on noble.
 - **Contents:**
   - `logrotate`, for the WireGuard peer event log (`/etc/logrotate.d/cm-wireguard`
@@ -363,7 +363,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Build:** the commands above, with `<name>` set to `cm-wireguard`.
 - **Used by:** `dmz-vpn`.
 - **Pinned versions:** the Wazuh agent `4.14.10-1`. `wireguard-tools` and
-  `python3-pip` follow noble; pydantic is pinned at 2.11.7 (noble's own is 1.10,
+  `python3-pip` follow noble; pydantic is pinned at 2.14.3 (noble's own is 1.10,
   which the range's scripts cannot use).
 
 ## cm-guacamole
@@ -371,7 +371,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Purpose:** the Guacamole jump host (`dmz-jump`): the one conduit from the DMZ
   into the EWS for vendor sessions, with TOTP and session recording (DESIGN.md 13).
 - **Base:** the shared noble `minbase` image plus Docker, `skopeo`, `openssl`,
-  `gnupg`, `python3`, `python3-pip` and pydantic 2.11.7 (pip), and `rsyslog`, 16 GB disk.
+  `gnupg`, `python3`, `python3-pip` and pydantic 2.14.3 (pip), and `rsyslog`, 16 GB disk.
 - **Contents:**
   - Docker Engine and the Compose plugin from Docker's APT repository.
   - Four container images as compressed on-disk copies under
@@ -413,10 +413,10 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   the rotating pcap files of Malcolm's capture container. The largest image.
 - **Base:** the shared noble `minbase` image plus Docker, Open vSwitch, `git`,
   `gnupg`, `skopeo`, `jq`, `openssl`, `apache2-utils`, `python3-pip` and pydantic
-  2.11.7 (pip), `python3-venv`, and `rsyslog`, 64 GB disk.
+  2.14.3 (pip), `python3-venv`, and `rsyslog`, 64 GB disk.
 - **Contents:**
   - Docker Engine and the Compose plugin from Docker's APT repository.
-  - Malcolm's own checkout at `/opt/malcolm` (the commit of the `v26.10.0` tag,
+  - Malcolm's own checkout at `/opt/malcolm` (the commit of the `v26.12.0` tag,
     checked, without `.git`), owned by uid 1000 (the user `malcolm`), and a venv
     `/opt/malcolm-venv` with the Python modules Malcolm's configurator and
     `auth_setup` need.
@@ -455,11 +455,11 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Build:** the commands above, with `<name>` set to `cm-malcolm`. The build
   downloads 7.4 GB from `ghcr.io` and needs the 64 GB disk.
 - **Used by:** `malcolm`.
-- **Pinned versions:** Malcolm `v26.10.0` (commit
-  `36bb3a61217b8555bb9fe8918acd3b45927a5458`), its images at `26.10.0`, Docker
+- **Pinned versions:** Malcolm `v26.12.0` (commit
+  `6a897d3eca92289235046fc04eddbf6ca38fdc3d`), its images at `26.12.0`, Docker
   `5:29.9.3-1~ubuntu.24.04~noble`, Compose plugin `5.7.0-1~ubuntu.24.04~noble`, and
-  in the venv `kubernetes==37.0.2`, `python-dotenv==1.2.4`, `pyyaml==6.0.3`,
-  `requests==2.34.2`, and `ruamel.yaml==0.19.1`.
+  in the venv `python-dotenv==1.2.4`, `pyyaml==6.0.3`, `requests==2.34.2`, and
+  `ruamel.yaml==0.19.1`.
 
 ## cm-wazuh
 
@@ -500,7 +500,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   kiosks (`hmi-brewhouse`, `hmi-packaging`), `corp-ws`, `vendor-ws`, and
   `soc-analyst` (DESIGN.md 11).
 - **Base:** the phenix `mingui` variant (xubuntu, root autologin) on noble, plus
-  `wireguard-tools`, `python3-pip` and pydantic 2.11.7 (pip), `gnupg`, and `rsyslog`, 24 GB disk.
+  `wireguard-tools`, `python3-pip` and pydantic 2.14.3 (pip), `gnupg`, and `rsyslog`, 24 GB disk.
 - **Contents:**
   - Chromium from the xtradeb PPA (`ppa:xtradeb/apps`), which builds the
     current release for noble against noble's own libraries. Ubuntu's
@@ -514,7 +514,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     `--disable-gpu`.
   - What the HMI kiosk needs from the image, and nothing more: `chromium` (above),
     and `python3` (3.12) for the app's `cm-kiosk` script, which uses the standard
-    library only (it does not depend on the pydantic 2.11.7 that the image
+    library only (it does not depend on the pydantic 2.14.3 that the image
     installs with pip for the range's other scripts). The script starts
     Chromium with `--remote-debugging-pipe` (no port) and signs in to FUXA as
     `operator` for it ([HMI kiosk](../apps/cherrymountain_apps/cherrymountain/README.md#hmi-kiosk)).
@@ -552,7 +552,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   the DMZ into L1 (DESIGN.md 12.4 and 13).
 - **Base:** the phenix `mingui` variant on noble, plus `xrdp`, `xorgxrdp`,
   `wireshark`, `tshark`, `mbpoll`, `polkitd`, `jq`, `python3-pip` and pydantic
-  2.11.7 (pip), `python3-venv`, `zip`, `unzip`, `gnupg`, and `rsyslog`, 28 GB disk.
+  2.14.3 (pip), `python3-venv`, `zip`, `unzip`, `gnupg`, and `rsyslog`, 28 GB disk.
 - **Contents:**
   - OpenPLC Editor 4.3.4, the Linux AppImage unpacked to `/opt/openplc-editor`
     (no FUSE) with a launcher that passes `--no-sandbox`.

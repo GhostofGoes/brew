@@ -276,7 +276,7 @@ buttons with `secureEnabled` on.
 
 ## Checked against FUXA source
 
-Checked against `frangoteam/FUXA` at `b2972583` (server 1.3.6), the commit the
+Checked against `frangoteam/FUXA` at `56f97035` (the v1.3.6 release), the commit the
 `cm-fuxa` image pins:
 
 - Project sections and how `setProject` stores them (`server/runtime/project`).
