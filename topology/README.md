@@ -22,7 +22,7 @@ do not apply it as `topology`.
 
 | Path | Contents | Read by |
 |---|---|---|
-| `phenix.yml`, `phenix-lite.yml`, `phenix-ci.yml` | The workflow of each variant (full, lite, ci) | `phenix workflow apply` |
+| `phenix.yml`, `phenix-lite.yml`, `phenix-ci.yml`, `phenix-ferrofire.yml` | The workflow of each variant (full, lite, ci, ferrofire) | `phenix workflow apply` |
 | `phenix-configs/` | The topologies and scenarios | `phenix workflow apply` |
 | `phenix-injects/` | The files that go onto the VMs. phenix copies the directory to `/phenix/injects/<name>` | `phenix workflow apply`, the `cherrymountain` app |
 | `plant/` | `plant.yaml`, the plant model, and the plantgen output for each variant | The `cherrymountain` app |

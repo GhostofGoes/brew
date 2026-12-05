@@ -1064,12 +1064,13 @@ def run_variant(variant: str, root: Path = m.ROOT) -> list[Finding]:
     return out
 
 
-def run_ci(root: Path = m.ROOT) -> list[Finding]:
-    """Light checks for the ci slice (its own flat CTRL VLAN, no firewalls)."""
+def run_ci(root: Path = m.ROOT, variant: str = "ci") -> list[Finding]:
+    """Light checks for a cellar slice (its own flat CTRL VLAN, no firewalls):
+    ``ci``, or ``ferrofire``, which is ci with another field device."""
     try:
-        v: m.Variant = m.load_variant("ci", root)
+        v: m.Variant = m.load_variant(variant, root)
     except (m.LoadError, KeyError) as exc:
-        return [_err("ci/load", str(exc))]
+        return [_err(f"{variant}/load", str(exc))]
     out: list[Finding] = []
     out += check_addresses(v)
     out += check_workflow(v, root)
@@ -1082,5 +1083,6 @@ def run_all(root: Path = m.ROOT) -> list[Finding]:
     out: list[Finding] = []
     for variant in ("full", "lite"):
         out += run_variant(variant, root)
-    out += run_ci(root)
+    for variant in plan.SLICES:
+        out += run_ci(root, variant)
     return out

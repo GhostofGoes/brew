@@ -11,11 +11,13 @@ from __future__ import annotations
 import ipaddress
 import json
 import math
+import xml.etree.ElementTree as ET
 from collections import defaultdict
 from typing import Any
 
 import yaml
 
+from plantgen import ferrofire
 from plantgen.allocate import (
     FUXA_MEMADDRESS,
     MASTER_FC,
@@ -60,6 +62,7 @@ def plant_checks(plant: Plant, alloc: Allocation) -> list[str]:
         bacnet_valid,
         external_writers,
         federates_hosted,
+        ferrofire_supported,
     ):
         errors += check(plant, alloc)
     return errors
@@ -67,7 +70,10 @@ def plant_checks(plant: Plant, alloc: Allocation) -> list[str]:
 
 def file_checks(plant: Plant, alloc: Allocation, files: dict[str, str]) -> list[str]:
     """Cross-checks of the rendered files against each other."""
-    errors = otsim_agrees(plant, alloc, files)
+    if plant.spec.field_device == "ferrofire":
+        errors = ferrofire_agrees(plant, alloc, files)
+    else:
+        errors = otsim_agrees(plant, alloc, files)
     errors += master_agrees(plant, alloc, files)
     errors += slave_agrees(plant, alloc, files)
     errors += fuxa_agrees(plant, alloc, files)
@@ -282,6 +288,89 @@ def ntp_hosts(plant: Plant, alloc: Allocation) -> list[str]:
         vlan = server.interfaces[src.interface].vlan
         if not reachable(plant, h, vlan):
             errs.append(f"ntp: {h} cannot reach {src.hostname} ({vlan})")
+    return errs
+
+
+def ferrofire_supported(plant: Plant, alloc: Allocation) -> list[str]:
+    """A ferrofire variant holds only what a ferrofire device serves as ot-sim
+    does (:func:`plantgen.ferrofire.unsupported`)."""
+    if plant.spec.field_device != "ferrofire":
+        return []
+    return ferrofire.unsupported(plant)
+
+
+def ferrofire_agrees(
+    plant: Plant, alloc: Allocation, files: dict[str, str]
+) -> list[str]:
+    """Read each rendered ferrofire ``config.xml`` and ``helics.json`` back.
+
+    Every Modbus tag of the host is served at its register of the map, with
+    the range that makes the register ``value * 10^scaling``. Every point is
+    filled from the HELICS key its federate publishes, and the JSON subscribes
+    to that key. Every writable point leaves through a command in the JSON
+    form to the endpoint of its federate, under the name the federate accepts.
+    """
+    doc: dict[str, Any] = json.loads(files["helics.json"])
+    accepted = {
+        name: set(f["accepted_updates"]) for name, f in doc["federates"].items()
+    }
+    endpoints = {name: f["endpoint"] for name, f in doc["federates"].items()}
+    errs: list[str] = []
+    for host in ferrofire.hosts(plant):
+        base = f"ferrofire/{host.name}"
+        fd = ET.fromstring(files[f"{base}/config.xml"]).find("field-device")
+        hjson: dict[str, Any] = json.loads(files[f"{base}/{ferrofire.HELICS_FILE}"])
+        if fd is None:
+            errs.append(f"ferrofire {host.name}: config.xml has no <field-device>")
+            continue
+        served: dict[str, tuple[str, int, float | None]] = {}
+        for space, element in ferrofire.ELEMENT.items():
+            for reg in fd.iterfind(f"comms/modbus-server/{element}"):
+                top = reg.findtext("max-value")
+                slope = None if top is None else MAX_REGISTER / float(top)
+                served[reg.findtext("tag", "")] = (
+                    space,
+                    int(reg.findtext("address", "-1")),
+                    slope,
+                )
+        keys = {
+            p.findtext("name", ""): p.findtext("key", "")
+            for p in fd.iterfind("helics/subscribe/*")
+        }
+        subscribed = {s["key"] for s in hjson["subscriptions"]}
+        targets = {e["name"]: e["destination"] for e in hjson["endpoints"]}
+        commands = {
+            p.findtext("name", ""): (c.findtext("endpoint", ""), c.findtext("format"))
+            for c in fd.iterfind("helics/command")
+            for p in c
+            if p.tag in {"analog", "binary"}
+        }
+        for t in plant.tags:
+            if t.device is None or t.rio != host.name or t.bacnet is not None:
+                continue
+            name = f"{t.device.name}.{t.point}"
+            want = alloc.tags[t.name]
+            slope = 10**t.scaling if is_analog(t.type) else None
+            if served.get(name) != (want.rio_space, want.rio_address, slope):
+                errs.append(
+                    f"ferrofire {host.name} {name}: serves {served.get(name)}, "
+                    f"map says {(want.rio_space, want.rio_address, slope)}"
+                )
+            if keys.get(name) != t.helics_key or t.helics_key not in subscribed:
+                errs.append(
+                    f"ferrofire {host.name} {name}: not fed from {t.helics_key}"
+                )
+            if not t.type.endswith("read-write"):
+                continue
+            fed = t.device.federate
+            endpoint, fmt = commands.get(name, ("", None))
+            if fmt != "json" or targets.get(endpoint) != endpoints.get(fed):
+                errs.append(
+                    f"ferrofire {host.name} {name}: "
+                    f"no JSON command to {endpoints.get(fed)}"
+                )
+            if name not in accepted.get(fed, set()):
+                errs.append(f"ferrofire {host.name} {name}: {fed} does not accept it")
     return errs
 
 

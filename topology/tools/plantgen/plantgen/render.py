@@ -61,7 +61,7 @@ FUXA_SEVERITY: dict[str, str] = {
 def render_all(plant: Plant, alloc: Allocation) -> dict[str, str]:
     """Every output file for the variant."""
     # Imported here: apps.py renders through this module's helpers.
-    from plantgen import apps  # noqa: PLC0415
+    from plantgen import apps, ferrofire  # noqa: PLC0415
 
     out = {
         "tags.json": _json(tags_doc(plant, alloc)),
@@ -69,9 +69,18 @@ def render_all(plant: Plant, alloc: Allocation) -> dict[str, str]:
         "registers.csv": registers_csv(plant, alloc),
         "alarms.json": _json(alarms_doc(plant, alloc)),
         "helics.json": _json(helics_doc(plant)),
-        "phenix/ot-sim.yaml": _yaml(plant, otsim_app(plant)),
-        "phenix/ntp.yaml": _yaml(plant, ntp_app(plant)),
     }
+    if plant.spec.field_device == "ferrofire":
+        # No ot-sim app block: each device gets its two files as they are.
+        for host in ferrofire.hosts(plant):
+            base = f"ferrofire/{host.name}"
+            out[f"{base}/config.xml"] = ferrofire.config_xml(plant, alloc, host)
+            out[f"{base}/{ferrofire.HELICS_FILE}"] = _json(
+                ferrofire.helics_json(plant, alloc, host)
+            )
+    else:
+        out["phenix/ot-sim.yaml"] = _yaml(plant, otsim_app(plant))
+    out["phenix/ntp.yaml"] = _yaml(plant, ntp_app(plant))
     out["phenix/cherrymountain.yaml"] = _yaml(plant, apps.cherrymountain_app(plant))
     if plant.spec.helics.app_block:
         out["phenix/helics.yaml"] = _yaml(plant, helics_app(plant))

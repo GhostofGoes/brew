@@ -117,7 +117,9 @@ Only cm-sim, cm-otsim, cm-openplc and cm-fuxa (the ci variant) have been built
 and booted for arm64, on an Apple Silicon Lima rig. A topology runs them with
 the arm64 hardware block: `cpu: host`, `virtio` drives with
 `inject_partition: 2`, `machine: virt`, and the AAVMF firmware. The Images
-workflow does not publish arm64 images yet.
+workflow does not publish arm64 images yet. The converter also has the rules
+for cm-ferrofire (the aarch64 rustup and HELICS downloads, with their
+checksums), which has not been built for arm64.
 
 ## The brand
 
@@ -233,6 +235,44 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   (the commit the spike and the integration test built), `helics==3.6.1`, the
   `pyzmq` version ot-sim's package resolves, `bacpypes3==0.0.110`, and
   `pydantic==2.11.7`.
+
+## cm-ferrofire
+
+- **Purpose:** a ferrofire field device: the remote I/O of the `ferrofire`
+  variant, which runs [ferrofire](https://github.com/adamsrnmsu/ferrofire) in
+  place of ot-sim (DESIGN.md 12.7). `ferrofire field-device` is one program
+  that speaks Modbus to the PLC and HELICS to the simulation.
+- **Base:** the shared noble `minbase` image, 10 GB disk. The build tools
+  (`build-essential`, `cmake`, `git`, `pkg-config`) and the Rust toolchain are
+  removed at the end. The binary needs only glibc.
+- **Contents:**
+  - `/usr/local/bin/ferrofire`, built from source with the default features at
+    one commit of upstream `main`. That commit has JSON commands (PR 49), and
+    no release has them yet: the `<format>json</format>` element that makes a
+    device send its writes in the form the plant model reads. The build stops
+    if the source does not have it.
+  - The HELICS shared library at `/opt/helics/lib64/libhelics.so`, with the
+    libzmq that it bundles. ferrofire does not link HELICS. It loads the
+    library at run time from `FERROFIRE_HELICS_LIB`, which the unit sets.
+  - `ferrofire.service`, which starts the device after `phenix.service` and
+    stays inactive until the topology injects `/etc/ferrofire/config.xml`
+    (with `helics.json` beside it). The device runs as a dynamic user with
+    `CAP_NET_BIND_SERVICE` alone, for Modbus on port 502. It writes its event
+    logs to `/var/log/ferrofire/`.
+- **Build:** the commands above, with `<name>` set to `cm-ferrofire`. The build
+  needs network access: it downloads rustup, the compiler that the commit's
+  `rust-toolchain.toml` names, the crates, and the HELICS release.
+- **Used by:** `rio-cellar` of the ferrofire variant.
+- **Pinned versions:** `FERROFIRE_REF=1bb62eacbb21599f3285d773561cb12ab07e915a`
+  (`adamsrnmsu/ferrofire` main, after v2026.12.2),
+  rustup 1.28.2 and the HELICS 3.7.1 shared release (both by SHA-256), and the
+  crates of the commit's `Cargo.lock`. The rest of the range runs HELICS
+  3.6.1, and the loopback test has run the device with both versions against a
+  3.6.1 broker. When a ferrofire release has JSON commands, build from its
+  glibc archive and drop the toolchain
+  ([FUTURE_WORK.md](../docs/FUTURE_WORK.md#upstream)).
+- **Not yet run:** this image is new. The Images workflow builds it for the
+  first time on the pull request that adds it, and no VM has booted it.
 
 ## cm-openplc
 

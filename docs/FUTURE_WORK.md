@@ -91,6 +91,16 @@ start.
 - An offline image build: pre-seed the Go toolchain the build downloads, or
   vendor the modules.
 
+**ferrofire** ([§12.7](DESIGN.md#127-ferrofire-field-devices-the-ferrofire-variant))
+
+- The ferrofire variant on a phenix host: the `cm-ferrofire` image boots, and
+  `ferrofire.service` runs under its hardening as a dynamic user and binds
+  port 502.
+- plc-cellar and scada-fuxa against the ferrofire device, with the values and
+  the writes that the ci variant shows on ot-sim.
+- What the federation does when the device stops, and how long a write shows
+  in the device before the federate publishes it back.
+
 **SOC and remote access** ([§13](DESIGN.md#13-vendor-remote-access),
 [§14](DESIGN.md#14-blue-team-monitoring))
 
@@ -330,6 +340,11 @@ Until these land, the derived phenix container installs the forked
   proposal).
 - **The e2e harness** entry for the ci slice, on the phenix fork's branch
   `ci-e2e-minimega`.
+- **ferrofire: a release with JSON commands.** The `<format>json</format>`
+  element of a field device's `<command>` is merged on upstream `main` (PR 49)
+  and is in no release yet. When a release has it, build `cm-ferrofire` from
+  that release's glibc archive and drop the Rust toolchain from the image
+  script ([§12.7](DESIGN.md#127-ferrofire-field-devices-the-ferrofire-variant)).
 - **Images:** `cm-otsim`, `cm-openplc`, and `cm-fuxa` are candidates for
   sceptre-phenix-images ([§15.7](DESIGN.md#157-images)).
 

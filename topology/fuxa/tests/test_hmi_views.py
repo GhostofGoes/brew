@@ -299,6 +299,12 @@ def test_the_ci_cellar_needs_only_the_fermenters() -> None:
     assert not any(n.startswith(("CEL.BBT", "CEL.PROFILE", "UTL.", "BH.")) for n in names)
 
 
+def test_the_ferrofire_variant_shares_the_ci_project() -> None:
+    """ferrofire is the ci slice with another field device under the PLC, so
+    FUXA sees the same tags and the topology injects the ci project."""
+    assert build_project("ferrofire") == build_project("ci")
+
+
 def test_input_boxes_get_the_layout_setting_fuxa_reads(built: tuple[str, str, dict[str, Any]]) -> None:
     """FUXA 1.3.6 reads ``layout.inputdialog`` with no default while it sets up
     an input box (fuxa-view.component.ts, onBindHtmlEvent)."""

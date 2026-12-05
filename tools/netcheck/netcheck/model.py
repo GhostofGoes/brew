@@ -362,6 +362,7 @@ WORKFLOW_FILES: dict[str, str] = {
     "full": "phenix.yml",
     "lite": "phenix-lite.yml",
     "ci": "phenix-ci.yml",
+    "ferrofire": "phenix-ferrofire.yml",
 }
 
 

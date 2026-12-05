@@ -27,6 +27,7 @@ FIXTURES: Path = HERE / "fixtures"
 #: variant -> (workflow file, topology file).
 VARIANTS: dict[str, tuple[str, str]] = {
     "ci": ("phenix-ci.yml", "topology-ci.yml"),
+    "ferrofire": ("phenix-ferrofire.yml", "topology-ferrofire.yml"),
     "full": ("phenix.yml", "topology-full.yml"),
 }
 

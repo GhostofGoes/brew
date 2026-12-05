@@ -33,6 +33,9 @@ from pydantic import BaseModel, ConfigDict
 
 #: The first bytes of a Git LFS pointer file.
 LFS_POINTER: Final[bytes] = b"version https://git-lfs"
+#: The variants that are the cellar slice: ci, and ferrofire, which is ci with
+#: another field device. They run the same PLC program.
+CELLAR_SLICES: Final[frozenset[str]] = frozenset({"ci", "ferrofire"})
 
 
 class SourceError(ValueError):
@@ -185,10 +188,11 @@ class Sources:
         return self.generated / "openplc" / program
 
     def program_zip(self, program: str) -> Path:
-        """The program ZIP: ``phenix-injects/openplc/<program>.zip`` for ci
-        (``plc/plc-cellar/build_zip.sh``), ``phenix-injects/openplc/<variant>/
-        <program>.zip`` for full and lite (``plc/common/build_zip.sh``)."""
-        sub: Path = Path("openplc") if self.variant == "ci" else Path("openplc") / self.variant
+        """The program ZIP: ``phenix-injects/openplc/<program>.zip`` for ci and
+        for ferrofire, which runs ci's program (``plc/plc-cellar/build_zip.sh``),
+        ``phenix-injects/openplc/<variant>/<program>.zip`` for full and lite
+        (``plc/common/build_zip.sh``)."""
+        sub: Path = Path("openplc") if self.variant in CELLAR_SLICES else Path("openplc") / self.variant
         path: Path = self.require(self.injects / sub / f"{program}.zip")
         with path.open("rb") as fh:
             if fh.read(len(LFS_POINTER)) == LFS_POINTER:

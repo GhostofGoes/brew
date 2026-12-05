@@ -518,6 +518,13 @@ A device has one of the three servers: Modbus on the racks and power devices,
 BACnet on the building controllers, DNP3 on `rtu-der`. `relay-main` also has a
 Telnet admin shell (port 23), reachable only from FIELD-PWR.
 
+The `ferrofire` variant runs one rack, `rio-cellar`, on
+[ferrofire](https://github.com/adamsrnmsu/ferrofire) in place of ot-sim, to
+compare the two. A ferrofire field device is one program that is the HELICS
+federate and the Modbus server together. It serves the same registers with the
+same bytes, so the PLC and FUXA do not change
+([The ferrofire variant](#the-ferrofire-variant)).
+
 ### Control
 
 Five OpenPLC v4 runtimes run Structured Text programs built from this
@@ -1146,22 +1153,23 @@ the scenario beside them.
 
 | Path | Contents |
 |---|---|
-| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 516 tags, 98 alarms) and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
-| `topology/tools/plantgen/` | Generator: tags, addresses, the ot-sim, ntp, soh, wireguard, helics, and cherrymountain app blocks, HELICS lists, OpenPLC, FUXA, BACnet, DNP3, and SCORCH inputs ([README](topology/tools/plantgen/README.md) documents every output) |
+| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 516 tags, 98 alarms) and the plantgen output under `topology/plant/generated/{ci,ferrofire,full,lite}/` |
+| `topology/tools/plantgen/` | Generator: tags, addresses, the ot-sim, ntp, soh, wireguard, helics, and cherrymountain app blocks, HELICS lists, OpenPLC, FUXA, BACnet, DNP3, and SCORCH inputs, and the config files of a ferrofire field device ([README](topology/tools/plantgen/README.md) documents every output) |
 | `sim/` | `cherrymountain_sim`: the weather, brewhouse, cellar, utilities, packaging, power (OpenDSS), and building federates, the sim-ctl event API, and an offline harness, with tests ([README](sim/README.md)) |
 | `topology/recipes/` | `fire-of-the-phenix.json`, the flagship recipe in BeerJSON; the batch engine brews from it |
 | `topology/phenix-ci.yml`, `topology/phenix-configs/{topology,scenario}-ci.yml` | Workflow, topology, and scenario for the ci variant |
+| `topology/phenix-ferrofire.yml`, `topology/phenix-configs/{topology,scenario}-ferrofire.yml` | Workflow, topology, and scenario for the ferrofire variant: the ci slice with rio-cellar on ferrofire |
 | `topology/phenix.yml`, `topology/phenix-lite.yml`, `topology/phenix-configs/` | Workflows for the full and lite variants; topology modules `topology-{core,soc,remote-access}.yml`, `topology-{full,lite}.yml` (they include the modules), and `scenario-{full,lite}.yml` |
 | `topology/phenix-injects/{ot-svc,bbmd,inet-traffic,vrouter,malcolm}/` | The network phase's injects: ot-svc DNS, syslog relay, and chrony hook; the `cm-bbmd` BACnet BBMD service; inet-traffic DNS; the VyOS settings script; malcolm's capture flow |
 | `topology/phenix-injects/otsim/` | `cm_otsim_bacnet.py`, the BACnet/IP server module of the building controllers, which the `cherrymountain` app injects and adds to their ot-sim config ([README](topology/phenix-injects/otsim/README.md)) |
 | `sync.py` | Embeds plantgen's per-variant app blocks into the scenarios and copies generated files into `topology/phenix-injects/`; aware of Git LFS pointers. It also copies the brand to the screens, writes `tokens.css`, and builds the Guacamole branding extension |
 | `tools/netcheck/` | Static check of the topology, scenario, and workflow against the IP plan and conduit matrix: every conduit and every default drop, with tests ([README](tools/netcheck/README.md)) |
 | `topology/phenix-injects/` | Files the ci scenario injects: federate units, OpenPLC and FUXA provisioning, generated copies |
-| `images/` | Image configs for every role but the routers and soc-purple (noble): `cm-sim`, `cm-otsim`, `cm-openplc`, `cm-fuxa`, `cm-svc`, `cm-desktop`, `cm-ews`, `cm-historian`, `cm-guacamole`, `cm-wireguard`, `cm-malcolm`, `cm-wazuh`, with [one README](images/README.md) that has a section per image (and one for the upstream `kali-purple`) |
+| `images/` | Image configs for every role but the routers and soc-purple (noble): `cm-sim`, `cm-otsim`, `cm-ferrofire`, `cm-openplc`, `cm-fuxa`, `cm-svc`, `cm-desktop`, `cm-ews`, `cm-historian`, `cm-guacamole`, `cm-wireguard`, `cm-malcolm`, `cm-wazuh`, with [one README](images/README.md) that has a section per image (and one for the upstream `kali-purple`) |
 | `plc/plc-cellar/` | The cellar PLC programs in Structured Text (`plc-cellar.st` for ci, `plc-cellar-plant.st` for full and lite), and the ci `build_zip.sh` |
 | `plc/plc-{brewhouse,packaging,utilities,power}/` | The other four PLC programs in Structured Text, built for full and lite by `plc/common/build_zip.sh` |
 | `plc/common/` | The per-variant PLC builder: alarm logic generated from `alarms.json`, strucpp, and the ZIPs under `topology/phenix-injects/openplc/<variant>/` ([README](plc/common/README.md)) |
-| `tests/integration/` | `ci_slice_docker.sh`: the cellar slice (ot-sim, OpenPLC v4.3.2, FUXA) in Docker, no KVM |
+| `tests/integration/` | `ci_slice_docker.sh`: the cellar slice (ot-sim, OpenPLC v4.3.2, FUXA) in Docker, no KVM. `ferrofire_loopback.sh`: the ferrofire field device with a HELICS broker and the real cellar federate, no Docker |
 | `tests/soc/` | Tests of the Wazuh rules, the Suricata rules and Zeek script, the vendor-path scripts, and that every script a scenario step runs is on its VM |
 | `tests/bacnet/` | The ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ sockets on loopback |
 | `brand/` | The brewery's mark, colors (`tokens.json`), and wallpaper, with the rules for using them ([README](brand/README.md)); `sync.py` copies them to every screen, and `tests/brand/` checks the scripts that apply them |
@@ -1206,6 +1214,33 @@ passwords for each experiment: FUXA's `admin` is `fuxa_password` and its
 `topology/phenix-injects/fuxa/fuxa.env` are what the ci topology injects; the app's
 rendered file replaces them when it runs, so they apply only to a ci experiment
 started without the app.
+
+### The ferrofire variant
+
+The same five VMs, with `rio-cellar` on
+[ferrofire](https://github.com/adamsrnmsu/ferrofire) in place of ot-sim
+([§12.7 of the design](docs/DESIGN.md#127-ferrofire-field-devices-the-ferrofire-variant)).
+The PLC program ZIP and the FUXA project are the ci ones. `rio-cellar` boots
+the `cm-ferrofire` image, so pull that image in place of `cm-otsim`:
+
+```shell
+cd /phenix/images
+for image in cm-sim cm-ferrofire cm-openplc cm-fuxa; do
+  oras pull "ghcr.io/ghostofgoes/brew/$image.qc2:latest"
+done
+```
+
+Apply it with its own branch and workflow. Stop the ci experiment first: the
+two use the same VLAN IDs, so only one of them can run.
+
+```shell
+docker exec phenix phenix workflow apply -b cherrymountain-ferrofire -c phenix-ferrofire.yml cherrymountain-brewery
+```
+
+FUXA is at the same address, and the passwords are in the same places. The
+variant has not run on a phenix host yet, and `cm-ferrofire` builds ferrofire
+from a commit of upstream `main`, because no release has the JSON commands that
+the plant model reads yet.
 
 ## Regenerate and test
 
@@ -1255,6 +1290,18 @@ that setpoints written through FUXA and Modbus land in the right `%MW` words and
 move the valves, that the alarm bits read correctly, and that the spunding outputs
 reach ot-sim. It also uploads two deliberately different `modbus_slave.json` files
 to pin down how the v4 runtime clamps and segments the holding registers.
+
+The ferrofire device has its own test, with no Docker. It needs a ferrofire
+binary that has JSON commands (set `FERROFIRE` to it) and takes less than a minute:
+
+```shell
+FERROFIRE=/path/to/ferrofire tests/integration/ferrofire_loopback.sh
+```
+
+It starts a HELICS broker, the real cellar federate, and the device on
+plantgen's own `config.xml`. Then it reads every register of `rio-cellar` and
+writes a glycol valve and a spunding setpoint as the PLC does. It passes only
+when the head pressure of the tank falls to the new setpoint.
 
 ## Lint
 

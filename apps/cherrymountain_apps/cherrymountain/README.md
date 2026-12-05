@@ -56,7 +56,7 @@ rest of the repository:
 |---|---|
 | `plant/plant.yaml` (through `tools/plantgen`) | Hosts, interfaces, roles, federates, northbound protocols |
 | `plant/generated/<variant>/` | `helics.json`, `openplc/<plc>/modbus_*.json`, `tags.json`, `registers.json` |
-| `phenix-injects/openplc/<program>.zip` (ci), `phenix-injects/openplc/<variant>/<program>.zip` (full, lite) | The program ZIPs that `plc/plc-cellar/build_zip.sh` and `plc/common/build_zip.sh` build (Git LFS; a pointer file fails pre-start with a message that says to run `git lfs pull`) |
+| `phenix-injects/openplc/<program>.zip` (ci and ferrofire, which run the same program), `phenix-injects/openplc/<variant>/<program>.zip` (full, lite) | The program ZIPs that `plc/plc-cellar/build_zip.sh` and `plc/common/build_zip.sh` build (Git LFS; a pointer file fails pre-start with a message that says to run `git lfs pull`) |
 | `fuxa/build_project.py` (with `recipes/fire-of-the-phenix.json` and `phenix-injects/brand/tokens.json`) | The FUXA project of each FUXA host (scada-fuxa, and bas-fuxa in full and lite), built for the variant. The builder takes the batch engine's parameters from the recipe and the frame's colors from the tokens |
 | `phenix-injects/openplc/`, `phenix-injects/fuxa/` | The provisioning scripts and units, injected as they are |
 | `phenix-injects/brand/`, `phenix-injects/grafana/` | The brewery's mark, icons, and colors (copies of `brand/` that `sync.py` keeps), and Grafana's image script. `brand.py` says which file goes where on which host |
@@ -70,7 +70,7 @@ App block:
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `variant` | name | required | plant.yaml variant (`ci`, `lite`, `full`) |
+| `variant` | name | required | plant.yaml variant (`ci`, `ferrofire`, `lite`, `full`) |
 | `sourceDir` | absolute path | `/phenix/topologies/cherrymountain-brewery` | The topology directory (`topology/` of this repository) |
 | `simCtl.hostname` | hostname | `sim-ctl` | HELICS root broker and event API host |
 | `simCtl.eventPort` | port | `8080` | Event API port inside sim-ctl |
@@ -107,6 +107,7 @@ Host metadata, selected by `type`:
 | `openplc` | `program` (the hostname), `northbound` (plant.yaml's: `modbus_slave`, `opcua`, `s7comm`), `opcua.port` (4840), `opcua.interface` (IF0), `opcua.debugMap`, `opcua.cycleTimeMs` (100), `s7comm.port` (102), `restPort` (8443), `compileTimeout` (900) | Program ZIP, `conf/modbus_master.json` and `modbus_slave.json` (plantgen), `conf/opcua.json` (from the compiled program's debug map) or `conf/s7comm.json`, `/etc/default/cm-openplc`, the provisioning script, unit, and boot hook |
 | `fuxa` | `role` (`scada`), `project` (built), `expectDevices` (every project device), `daq` (`auto`: InfluxDB when the app has a historian, else SQLite), `bucket` (the role), `port` (1881) | Project JSON, `mysettings.json` (secure mode, JWT secret, DAQ store, no Node-RED), `/etc/default/cm-fuxa` (the `admin` and `operator` passwords), the provisioning script, unit, and hook, `cm-export-fuxa`, and the brand: the tab icon, the mark, and `66-fuxa-brand.sh` with `FUXA_TITLE` ("CherryMountain Brewery SCADA" or "... BAS") |
 | `rio` | `telnet` (`interface` IF0, `port` 23, `banner` default) | Nothing, unless `telnet` is set: then the ot-sim `config.xml` the ot-sim app rendered gets the telnet module (relay-main). Checked otherwise (ot-sim devices of any role) |
+| `ferrofire` | none | Nothing: plantgen writes the device's `config.xml` and HELICS config, and the topology injects them. The app gives the node the `helics/federate` annotation (one federate), which the `ot-sim` app adds for an ot-sim device, so that the `helics` app counts it. Checked: the process `ferrofire field-device` and the Modbus listener (a remote I/O or field host of a variant with `field_device: ferrofire`) |
 | `sim-ctl` | `federates` (plant.yaml's for this host) | As `sim-federate` when it runs any. Where the ground-truth Grafana runs (`ground-truth.env`): its dashboard with the brand's series colors, and the brand's Grafana images and script |
 | `sim-federate` | `federates` (plant.yaml's for this host), `logLevel` (`INFO`) | `helics.json`, `/etc/cherrymountain/federates`, `/etc/default/cm-federate-<name>`, `cm-federate@.service`, `60-cm-federates.sh` |
 | `historian` | `interface` (IF0) | `/etc/default/cm-historian`, Telegraf, Mosquitto, Grafana data sources and dashboard, systemd drop-ins, `cm-historian-provision` and its unit and hook, `cm-export-historian`, and the brand's Grafana images and script (the plant dashboard's lines take the series colors of `brand/tokens.json`) |
@@ -500,17 +501,22 @@ cd apps
 python -m pytest
 ```
 
-The tests run every stage on two recorded experiments,
-`tests/fixtures/experiment-ci.json` and `experiment-full.json`.
+The tests run every stage on three recorded experiments,
+`tests/fixtures/experiment-ci.json`, `experiment-ferrofire.json`, and
+`experiment-full.json`.
 `tests/build_fixtures.py` records each from its variant's topology (with the
-included modules), scenario, and workflow (`phenix-ci.yml`, `phenix.yml`) and
-from `tests/fixtures/app-ci.yml` or `app-full.yml` (copies of the scenarios' own
+included modules), scenario, and workflow (`phenix-ci.yml`,
+`phenix-ferrofire.yml`, `phenix.yml`) and
+from `tests/fixtures/app-ci.yml`, `app-ferrofire.yml`, or `app-full.yml` (copies of the scenarios' own
 blocks; `test_fixtures.py` fails when one differs, or when a recorded experiment
 is not current). They read
 the real plantgen output, program ZIP, and FUXA builder from this repository.
 `test_chain.py` runs the real phenix user apps of each variant's scenario
 (`ot-sim`, this app, `helics`, `protonuke`, `wireguard`) in scenario order, as
 phenix does, through configure and two starts.
+`test_ferrofire.py` holds what the ferrofire variant changes: the recorded
+experiment differs from the ci one only at rio-cellar, the node gets its
+annotation and its SoH profile, and no ot-sim file is rendered for it.
 `fixtures/debug_map-plc-cellar.json` is the strucpp (`fcccfbdf`) debug map of
 the committed plc-cellar program, recorded to test the OPC UA config.
 `test_kiosk.py` runs `cm-kiosk` as a process against `fuxa_fake.py` (FUXA's

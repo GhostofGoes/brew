@@ -1,0 +1,248 @@
+# cm-ferrofire: ferrofire field devices (rio-cellar of the ferrofire variant)
+# Built from a noble minbase image with phenix image build. This is the stored
+# form of an image config (what `phenix config get image/cm-ferrofire` prints), so
+# the POSTBUILD_* scripts below are verbatim copies of the defaults that
+# `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL
+# script is specific to this image.
+#   phenix config create images/cm-ferrofire.yml
+#   phenix image build -o <dir> -c -x cm-ferrofire
+#   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-ferrofire.qc2
+# inject-miniexe adds miniccc, which SoH, cc, and SCORCH need (DESIGN.md 15.7).
+
+apiVersion: phenix.sandia.gov/v1
+kind: Image
+metadata:
+  name: cm-ferrofire
+spec:
+  compress: true
+  components:
+  - main
+  - restricted
+  - universe
+  - multiverse
+  format: qcow2
+  mirror: http://us.archive.ubuntu.com/ubuntu/
+  packages:
+  - ca-certificates
+  - chrony
+  - curl
+  - dbus
+  - ethtool
+  - init
+  - initramfs-tools
+  - iproute2
+  - iputils-ping
+  - isc-dhcp-client
+  - less
+  - linux-headers-generic
+  - linux-image-generic
+  - ncat
+  - net-tools
+  - netbase
+  - nftables
+  - openssh-server
+  - procps
+  - rsync
+  - ssh
+  - tcpdump
+  - tmux
+  - vim
+  - wget
+  release: noble
+  script_order:
+  - POSTBUILD_NO_ROOT_PASSWD
+  - POSTBUILD_PHENIX_HOSTNAME
+  - POSTBUILD_PHENIX_BASE
+  - INSTALL_FERROFIRE
+  - POSTBUILD_APT_CLEANUP
+  scripts:
+    INSTALL_FERROFIRE: |
+      # -------------------------------------------------- ferrofire ---------------------------------------------------
+      # ferrofire (https://github.com/adamsrnmsu/ferrofire) built from source at one
+      # pinned commit of upstream main (DESIGN.md 12.7). The plant needs a change
+      # that main has (PR 49) and no release has yet: a device's <command> can send
+      # its writes as JSON, the form the federates of cherrymountain_sim read. When
+      # a release has it, replace the build with the release's glibc archive
+      # (pinned by SHA-256) and drop the Rust toolchain from this script.
+      #
+      # The compiler is the one the commit names in rust-toolchain.toml; rustup
+      # installs it at the first cargo command. The build is the default feature
+      # set, the binary that upstream tests and ships.
+      #
+      # HELICS: ferrofire does not link libhelics. It loads the library at run time
+      # from FERROFIRE_HELICS_LIB, so the image carries the shared release that
+      # upstream tests against (it bundles its own libzmq and needs only glibc). The
+      # broker and the federates of the range run HELICS 3.6.1;
+      # tests/integration/ferrofire_loopback.sh has run this device with both.
+      export DEBIAN_FRONTEND=noninteractive
+      FERROFIRE_REPO=https://github.com/adamsrnmsu/ferrofire.git
+      FERROFIRE_REF=1bb62eacbb21599f3285d773561cb12ab07e915a
+      RUSTUP_VERSION=1.28.2
+      # From https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init.sha256
+      RUSTUP_SHA256=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c
+      HELICS_VERSION=3.7.1
+      # The pin of ferrofire's own docker/Dockerfile (Helics-shared-3.7.1-Linux-x86_64.tar.gz).
+      HELICS_SHA256=6f4ad54f1330ecdec951661be7c3851fa055febdf7cb9e6d3753cbff9b4d1a8d
+      apt-get update
+      apt-get install -y --no-install-recommends build-essential cmake git pkg-config
+
+      curl -fsSL -o /tmp/helics.tgz \
+        "https://github.com/GMLC-TDC/HELICS/releases/download/v$HELICS_VERSION/Helics-shared-$HELICS_VERSION-Linux-x86_64.tar.gz"
+      echo "$HELICS_SHA256  /tmp/helics.tgz" | sha256sum -c -
+      mkdir -p /opt/helics
+      tar -xzf /tmp/helics.tgz -C /opt/helics --strip-components=1
+      rm -f /tmp/helics.tgz
+      rm -rf /opt/helics/include /opt/helics/share /opt/helics/lib64/cmake /opt/helics/lib64/pkgconfig
+      test -r /opt/helics/lib64/libhelics.so
+
+      # The toolchain and the build tree are scratch and removed below.
+      export RUSTUP_HOME=/var/tmp/ferrofire-build/rustup CARGO_HOME=/var/tmp/ferrofire-build/cargo
+      mkdir -p /var/tmp/ferrofire-build
+      curl -fsSL -o /var/tmp/ferrofire-build/rustup-init \
+        "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/x86_64-unknown-linux-gnu/rustup-init"
+      echo "$RUSTUP_SHA256  /var/tmp/ferrofire-build/rustup-init" | sha256sum -c -
+      chmod +x /var/tmp/ferrofire-build/rustup-init
+      /var/tmp/ferrofire-build/rustup-init -y --no-modify-path --profile minimal --default-toolchain none
+      export PATH="$CARGO_HOME/bin:$PATH"
+
+      git clone "$FERROFIRE_REPO" /var/tmp/ferrofire-build/src
+      cd /var/tmp/ferrofire-build/src || exit 1
+      git checkout "$FERROFIRE_REF"
+      test "$(git rev-parse HEAD)" = "$FERROFIRE_REF"
+      # The change the plant needs: without it the device refuses its config.
+      grep -q '"json"' src/fd/helics.rs || { echo "this ferrofire has no JSON commands" >&2; exit 1; }
+      cargo build --release --locked --bin ferrofire
+      install -m 0755 target/release/ferrofire /usr/local/bin/ferrofire
+      ferrofire --version
+      ferrofire field-device --list-protocols | grep -q modbus-server \
+        || { echo "ferrofire has no Modbus server" >&2; exit 1; }
+
+      cd /
+      rm -rf /var/tmp/ferrofire-build /root/.cargo /root/.rustup
+      apt-get purge -y build-essential cmake git pkg-config
+      apt-get autoremove -y
+
+      # The service starts after phenix.service, so the startup scripts (network,
+      # NTP, the helics app's wait-for-broker script) have already run. The
+      # topology injects /etc/ferrofire/config.xml and the helics.json beside it;
+      # the unit stays inactive without the config. A device that the broker
+      # refuses exits, and the unit starts it again.
+      cat > /etc/systemd/system/ferrofire.service <<EOF
+      [Unit]
+      Description=ferrofire field device
+      After=network.target phenix.service
+      Wants=phenix.service
+      ConditionFileNotEmpty=/etc/ferrofire/config.xml
+      [Service]
+      Type=exec
+      Environment=FERROFIRE_HELICS_LIB=/opt/helics/lib64/libhelics.so
+      ExecStart=/usr/local/bin/ferrofire field-device --file /etc/ferrofire/config.xml
+      Restart=always
+      RestartSec=5
+      # The device keeps its log control socket in /run/ferrofire, and it writes
+      # the event log of each protocol (modbus-server.log) where it starts.
+      RuntimeDirectory=ferrofire
+      LogsDirectory=ferrofire
+      WorkingDirectory=/var/log/ferrofire
+      # Hardening, as the federate units have it (phenix-injects/sim). The device
+      # reads its two files and talks to the broker and to Modbus clients, so it
+      # runs as a dynamic user on a read-only tree. Two things differ from a
+      # locked-down default:
+      #   - CAP_NET_BIND_SERVICE: Modbus is on port 502.
+      #   - AF_NETLINK, and no MemoryDenyWriteExecute: HELICS lists the host's
+      #     interfaces with getifaddrs(), and the device loads libhelics at run
+      #     time (see the notes in cm-cellar.service).
+      DynamicUser=yes
+      AmbientCapabilities=CAP_NET_BIND_SERVICE
+      CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+      NoNewPrivileges=yes
+      PrivateTmp=yes
+      PrivateDevices=yes
+      ProtectSystem=strict
+      ProtectHome=yes
+      ProtectProc=invisible
+      ProcSubset=pid
+      ProtectKernelTunables=yes
+      ProtectKernelModules=yes
+      ProtectKernelLogs=yes
+      ProtectControlGroups=yes
+      ProtectClock=yes
+      ProtectHostname=yes
+      RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+      RestrictNamespaces=yes
+      RestrictRealtime=yes
+      RestrictSUIDSGID=yes
+      LockPersonality=yes
+      SystemCallArchitectures=native
+      SystemCallFilter=@system-service
+      SystemCallFilter=~@privileged
+      UMask=0077
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      mkdir -p /etc/systemd/system/multi-user.target.wants /etc/ferrofire
+      ln -sf /etc/systemd/system/ferrofire.service /etc/systemd/system/multi-user.target.wants/ferrofire.service
+    POSTBUILD_APT_CLEANUP: |
+      # --------------------------------------------------- Cleanup ----------------------------------------------------
+      apt clean || apt-get clean || echo "unable to clean apt cache"
+    POSTBUILD_NO_ROOT_PASSWD: |
+      # ---------------------------------------------- No Root Password ------------------------------------------------
+      sed -i 's/nullok_secure/nullok/' /etc/pam.d/common-auth
+      sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+      sed -i 's/#PermitEmptyPasswords no/PermitEmptyPasswords yes/' /etc/ssh/sshd_config
+      sed -i 's/PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+      sed -i 's/PermitEmptyPasswords no/PermitEmptyPasswords yes/' /etc/ssh/sshd_config
+      passwd -d root
+    POSTBUILD_PHENIX_BASE: |
+      # ----------------------------------------------------- Base -----------------------------------------------------
+      cat > /etc/systemd/system/miniccc.service <<EOF
+      [Unit]
+      Description=miniccc
+      [Service]
+      ExecStart=/opt/minimega/bin/miniccc -v=false -serial /dev/virtio-ports/cc -logfile /var/log/miniccc.log
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      cat > /etc/systemd/system/phenix.service <<EOF
+      [Unit]
+      Description=phenix startup service
+      After=network.target systemd-hostnamed.service
+      [Service]
+      Environment=LD_LIBRARY_PATH=/usr/local/lib
+      ExecStart=/usr/local/bin/phenix-start.sh
+      RemainAfterExit=true
+      StandardOutput=journal
+      Type=oneshot
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      mkdir -p /etc/systemd/system/multi-user.target.wants
+      ln -s /etc/systemd/system/miniccc.service /etc/systemd/system/multi-user.target.wants/miniccc.service
+      ln -s /etc/systemd/system/phenix.service /etc/systemd/system/multi-user.target.wants/phenix.service
+      mkdir -p /usr/local/bin
+      cat > /usr/local/bin/phenix-start.sh <<EOF
+      #!/bin/bash
+      for file in /etc/phenix/startup/*; do
+      	echo \$file
+      	bash \$file
+      done
+      EOF
+      chmod +x /usr/local/bin/phenix-start.sh
+      mkdir -p /etc/phenix/startup
+    POSTBUILD_PHENIX_HOSTNAME: |
+      # -------------------------------------------------- Hostname ----------------------------------------------------
+      echo "phenix" > /etc/hostname
+      sed -i 's/127.0.1.1 .*/127.0.1.1 phenix/' /etc/hosts
+      cat > /etc/motd <<EOF
+
+      ██████╗ ██╗  ██╗███████╗███╗  ██╗██╗██╗  ██╗
+      ██╔══██╗██║  ██║██╔════╝████╗ ██║██║╚██╗██╔╝
+      ██████╔╝███████║█████╗  ██╔██╗██║██║ ╚███╔╝
+      ██╔═══╝ ██╔══██║██╔══╝  ██║╚████║██║ ██╔██╗
+      ██║     ██║  ██║███████╗██║ ╚███║██║██╔╝╚██╗
+      ╚═╝     ╚═╝  ╚═╝╚══════╝╚═╝  ╚══╝╚═╝╚═╝  ╚═╝
+
+      EOF
+      echo "\nBuilt with phenix image on $(date)\n\n" >> /etc/motd
+  size: 10G
+  variant: minbase

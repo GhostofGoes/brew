@@ -95,7 +95,11 @@ BRIDGES: dict[str, str] = {
     "full": "cherrymtn",
     "lite": "cherrymtn-lite",
     "ci": "cherrymtn-ci",
+    "ferrofire": "cherrymtn-ff",
 }
+#: The variants that are the cellar slice (its own flat CTRL VLAN, no
+#: firewalls): ci, and ci with rio-cellar on ferrofire.
+SLICES: tuple[str, ...] = ("ci", "ferrofire")
 #: phenix's MaxBridgeNameLength: a bridge is a Linux interface.
 MAX_BRIDGE_NAME: int = 15
 

@@ -393,6 +393,16 @@ class RioHost(HostBase):
     telnet: Telnet | None = None
 
 
+class FerrofireHost(HostBase):
+    """A ferrofire field device (the cm-ferrofire image, DESIGN.md 12.7) in
+    place of an ot-sim remote I/O. plantgen writes its ``config.xml`` and
+    HELICS config, and the topology injects them, so no app renders them. The
+    device is a HELICS federate of its own: this app annotates the node, as
+    the ot-sim app annotates an ot-sim device, and checks it."""
+
+    type: Literal["ferrofire"]
+
+
 class EwsHost(HostBase):
     """The engineering workstation (cm-ews): the OpenPLC REST credentials for
     cm_plc_tool.py, in /etc/default/cm-ews (DESIGN.md 12.4)."""
@@ -482,6 +492,7 @@ HOST_TYPES: dict[str, type[HostBase]] = {
     "openplc": OpenPlcHost,
     "fuxa": FuxaHost,
     "rio": RioHost,
+    "ferrofire": FerrofireHost,
     "sim-ctl": SimCtlHost,
     "sim-federate": SimFederateHost,
     "historian": HistorianHost,
@@ -504,6 +515,7 @@ HostMetadata = Annotated[
     Annotated[OpenPlcHost, Tag("openplc")]
     | Annotated[FuxaHost, Tag("fuxa")]
     | Annotated[RioHost, Tag("rio")]
+    | Annotated[FerrofireHost, Tag("ferrofire")]
     | Annotated[SimCtlHost, Tag("sim-ctl")]
     | Annotated[SimFederateHost, Tag("sim-federate")]
     | Annotated[HistorianHost, Tag("historian")]

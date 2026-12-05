@@ -384,6 +384,10 @@ S7_DATA_BLOCKS: dict[str, tuple[int, bool]] = {
 OPCUA_NAMESPACE: int = 2
 FUXA_HOSTS: tuple[str, ...] = ("scada-fuxa", "bas-fuxa")
 VARIANTS: tuple[str, ...] = ("full", "lite")
+#: The variants that are the cellar slice: ci, and ferrofire, which is ci with
+#: another field device. Their tag lists are the same, so they share one
+#: project (``scada-fuxa-project.json``, built from ci's).
+CELLAR_SLICES: tuple[str, ...] = ("ci", "ferrofire")
 #: Gauges per generated device view: columns of label, value, and (for a tag
 #: the operator may write) an input box. An HMI station's screen is 1440x900
 #: and the menu takes 200 px of it, so a view is at most three columns across
@@ -1183,10 +1187,10 @@ def build_plant_project(variant: str, host: str) -> Project:
 
 
 def build_project(variant: str, host: str = "scada-fuxa") -> Project:
-    if variant != "ci":
+    if variant not in CELLAR_SLICES:
         return build_plant_project(variant, host)
     if host != "scada-fuxa":
-        raise SystemExit("the ci variant has only scada-fuxa")
+        raise SystemExit(f"the {variant} variant has only scada-fuxa")
     gen: Path = PLANT_GENERATED / variant
     plant: PlantTags = PlantTags.model_validate_json(
         (gen / "fuxa" / "scada-fuxa-tags.json").read_text(encoding="utf-8")
@@ -1216,7 +1220,7 @@ def render(project: Project) -> str:
 
 
 def output(variant: str, host: str) -> Path:
-    if variant == "ci":
+    if variant in CELLAR_SLICES:
         return HERE / "scada-fuxa-project.json"
     return HERE / variant / f"{host}-project.json"
 

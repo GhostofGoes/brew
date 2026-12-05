@@ -523,7 +523,7 @@ additional_dependencies = [
     "pydantic==2.14.3",
     "pyyaml==6.0.3",
 ]
-files = '^(sync\.py|topology/phenix-configs/scenario-[^/]*\.ya?ml|topology/plant/|topology/tools/plantgen/|plc/|topology/fuxa/|topology/recipes/|brand/|viz/cherrymountain_viz/web/brand/|topology/phenix-injects/(openplc|fuxa|brand|guacamole)/)'
+files = '^(sync\.py|topology/phenix-configs/scenario-[^/]*\.ya?ml|topology/plant/|topology/tools/plantgen/|plc/|topology/fuxa/|topology/recipes/|brand/|viz/cherrymountain_viz/web/brand/|topology/phenix-injects/(openplc|fuxa|brand|guacamole|ferrofire)/)'
 pass_filenames = false
 priority = "check"
 
