@@ -16,8 +16,8 @@
 # check fails. Every command runs under `timeout`.
 set -uo pipefail
 
-MALCOLM_TAG="${MALCOLM_TAG:-v26.10.0}"
-MALCOLM_SHA="${MALCOLM_SHA:-36bb3a61217b8555bb9fe8918acd3b45927a5458}"
+MALCOLM_TAG="${MALCOLM_TAG:-v26.12.0}"
+MALCOLM_SHA="${MALCOLM_SHA:-6a897d3eca92289235046fc04eddbf6ca38fdc3d}"
 IMAGE_TAG="${MALCOLM_TAG#v}"
 OS_HEAP="${OS_HEAP:-3g}"
 LS_HEAP="${LS_HEAP:-2g}"

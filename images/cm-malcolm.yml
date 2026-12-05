@@ -78,9 +78,9 @@ spec:
       # settings and loads the images into Docker (cm-load-images.service), so the same
       # image serves both sizing profiles (full 8 vCPU / 48 GB, slim 4 vCPU / 12 GB).
       export DEBIAN_FRONTEND=noninteractive
-      MALCOLM_TAG=v26.10.0
-      MALCOLM_SHA=36bb3a61217b8555bb9fe8918acd3b45927a5458
-      MALCOLM_IMAGE_TAG=26.10.0
+      MALCOLM_TAG=v26.12.0
+      MALCOLM_SHA=6a897d3eca92289235046fc04eddbf6ca38fdc3d
+      MALCOLM_IMAGE_TAG=26.12.0
       apt-get update
       apt-get install -y --no-install-recommends apache2-utils git gnupg jq openssl openvswitch-switch python3 python3-pip python3-venv rsyslog skopeo
       # pydantic 2 for the range's own scripts on this image (they run with the
@@ -118,7 +118,7 @@ spec:
       rm -rf /opt/malcolm/.git
       # The scripts need these in their Python (the malcolm-spike's finding).
       python3 -m venv /opt/malcolm-venv
-      /opt/malcolm-venv/bin/pip install --no-cache-dir "kubernetes==37.0.2" "python-dotenv==1.2.4" "pyyaml==6.0.3" "requests==2.34.2" "ruamel.yaml==0.19.1"
+      /opt/malcolm-venv/bin/pip install --no-cache-dir "python-dotenv==1.2.4" "pyyaml==6.0.3" "requests==2.34.2" "ruamel.yaml==0.19.1"
       chown -R 1000:1000 /opt/malcolm
 
       # The images stay on disk as compressed copies (about half the size Docker needs)
@@ -133,7 +133,7 @@ spec:
       done
 
       # The host settings of Malcolm's installer (its "system tweaks",
-      # scripts/installer/platforms/utils/linux_tweaks.py in 26.10.0), all of them.
+      # scripts/installer/platforms/utils/linux_tweaks.py in 26.12.0), all of them.
       # OpenSearch needs the map count, and valkey the overcommit setting: without
       # it a background save can fail when memory is short. The limits apply to
       # login sessions; the containers get theirs from the compose file.
