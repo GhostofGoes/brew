@@ -300,20 +300,20 @@ from the operator.
 ### Step 1. Install Luanti
 
 Get Luanti from the [downloads page](https://www.luanti.org/downloads/).
-Install the newest version. At the time of writing, it is 5.18.0. Clients from
-5.6 to 5.18 were tested with this server.
+Install the newest version. On 2026-12-20, it is 5.18.1. The server runs
+5.18.0. Clients from 5.6 to 5.18 were tested with it.
 
 #### Windows
 
 Luanti works on Windows 8, 8.1, 10, and 11.
 
-1. Download the [installer for 64-bit Windows](https://github.com/luanti-org/luanti/releases/download/5.18.0/luanti-5.18.0.exe).
+1. Download the [installer for 64-bit Windows](https://github.com/luanti-org/luanti/releases/download/5.18.1/luanti-5.18.1.exe).
 2. Open the downloaded file, and follow the steps of the installer.
 3. Start Luanti.
 
 If you cannot install programs on your computer, use the portable version:
 
-1. Download the [64-bit zip file](https://github.com/luanti-org/luanti/releases/download/5.18.0/luanti-5.18.0-win64.zip).
+1. Download the [64-bit zip file](https://github.com/luanti-org/luanti/releases/download/5.18.1/luanti-5.18.1-win64.zip).
 2. Extract the whole folder to your user folder or your desktop.
 3. Open the `bin` folder, and run `luanti.exe`.
 
@@ -325,8 +325,8 @@ Luanti needs macOS 12.3 or later.
    If it shows "Chip" with an Apple M name, your Mac has Apple silicon. If it
    shows "Processor" with an Intel name, your Mac has an Intel processor.
 2. Download the zip file for your Mac:
-   - [Apple silicon](https://github.com/luanti-org/luanti/releases/download/5.18.0/luanti_5.18.0_macos12.3_arm64.zip)
-   - [Intel](https://github.com/luanti-org/luanti/releases/download/5.18.0/luanti_5.18.0_macos12.3_x86_64.zip)
+   - [Apple silicon](https://github.com/luanti-org/luanti/releases/download/5.18.1/luanti_5.18.1_macos12.3_arm64.zip)
+   - [Intel](https://github.com/luanti-org/luanti/releases/download/5.18.1/luanti_5.18.1_macos12.3_x86_64.zip)
 3. Open the zip file. Move the Luanti app to the Applications folder.
 4. Open Luanti from the Applications folder.
 
