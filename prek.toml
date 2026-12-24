@@ -423,11 +423,12 @@ priority = "check"
 
 [[repos.hooks]]
 # The simulation models against hand calculations and published values, the
-# federates, the event API, and the offline federation (DESIGN.md 9.6). HELICS
-# itself is not needed: the tests run the federates without a broker. The tests
-# that run a PLC program as built (plc-power, and plc-brewhouse with the FUXA batch
-# engine in the loop) need Node, a built strucpp checkout, and g++ (the ones
-# plc/common/build_zip.sh uses) and skip without them.
+# federates, the event API, and the offline federation (DESIGN.md 9.6), and the
+# federates under a real broker (test_helics.py; keep `helics` at the
+# HELICS_VERSION of images/cm-sim.yml). The tests that run a PLC program as
+# built (plc-power, and plc-brewhouse with the FUXA batch engine in the loop)
+# need Node, a built strucpp checkout, and g++ (the ones plc/common/build_zip.sh
+# uses) and skip without them.
 id = "cm-sim-tests"
 groups = ["test"]
 name = "pytest (cherrymountain_sim)"
@@ -440,6 +441,7 @@ additional_dependencies = [
     "scipy==1.18.1",
     "packmlpy==1.0.0",
     "ht==1.2.0",
+    "helics==3.6.1",
     "pytest==9.2.0",
 ]
 files = '^(sim/|topology/plant/generated/|plc/|topology/fuxa/)'

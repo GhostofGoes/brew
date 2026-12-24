@@ -21,6 +21,8 @@ import importlib
 import json
 import logging
 import math
+import signal
+import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -782,8 +784,11 @@ def run(
     name: str = "cellar",
     broker_address: str | None = None,
     duration_s: float | None = None,
+    realtime: bool = True,
 ) -> None:
-    """Run a federate under HELICS (real-time mode) until end time."""
+    """Run a federate under HELICS until end time or SIGTERM: one federate
+    second per wall second, or as fast as the federation allows when
+    ``realtime`` is false (a soak test)."""
     import helics as h  # noqa: PLC0415 - optional dependency, imported lazily
 
     from cherrymountain_sim.groundtruth import TruthWriter  # noqa: PLC0415
@@ -804,9 +809,10 @@ def run(
     h.helicsFederateInfoSetTimeProperty(
         fi, h.HELICS_PROPERTY_TIME_PERIOD, fcfg.period_s
     )
-    h.helicsFederateInfoSetFlagOption(fi, h.HELICS_FLAG_REALTIME, True)
-    h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LAG, 1.0)
-    h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LEAD, 1.0)
+    if realtime:
+        h.helicsFederateInfoSetFlagOption(fi, h.HELICS_FLAG_REALTIME, True)
+        h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LAG, 1.0)
+        h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LEAD, 1.0)
     fed = h.helicsCreateCombinationFederate(name, fi)
 
     pubs = {
@@ -823,11 +829,20 @@ def run(
         for s in fcfg.subscriptions
     }
     ep = h.helicsFederateRegisterGlobalEndpoint(fed, fcfg.endpoint, "")
+    # The initial state goes out before the first step. A subscriber reads
+    # HELICS's own defaults until the first value arrives (true for a boolean,
+    # -1e49 for a number), and ot-sim serves those to the controllers.
+    h.helicsFederateEnterInitializingMode(fed)
+    _publish(h, pubs, logic.values())
     h.helicsFederateEnterExecutingMode(fed)
+    # Only now, because Python runs a handler between two bytecodes: a federate
+    # that still waits for the others inside the call above has to die at once.
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
     LOG.info("%s federate executing: %d pubs, %d subs", name, len(pubs), len(subs))
     t = 0.0
     try:
-        while t < end:
+        while t < end and not stop.is_set():
             t = h.helicsFederateRequestTime(fed, t + fcfg.period_s)
             for key, (sub, spec) in subs.items():
                 if h.helicsInputIsUpdated(sub):
@@ -851,11 +866,16 @@ def run(
             _publish(h, pubs, values)
             truth.record(logic, values)
     finally:
+        # HELICS first: until this federate has left, the others wait out the
+        # real-time lag at every step.
+        try:
+            h.helicsFederateDisconnect(fed)
+        except h.HelicsException as exc:
+            LOG.warning("%s: no clean disconnect: %s", name, exc)
         truth.close()
         close_api = getattr(getattr(logic, "api", None), "close", None)
         if close_api is not None:
             close_api()
-        h.helicsFederateDisconnect(fed)
         h.helicsFederateFree(fed)
         h.helicsCloseLibrary()
 
@@ -867,8 +887,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--federate", default="cellar", choices=sorted(FEDERATES))
     ap.add_argument("--broker-address", help="override the broker address")
     ap.add_argument("--duration", type=float, help="stop after this many seconds")
+    ap.add_argument(
+        "--no-realtime",
+        dest="realtime",
+        action="store_false",
+        help="run as fast as the federation allows (every federate needs it)",
+    )
     ap.add_argument("--log-level", default="INFO")
     args = ap.parse_args(argv)
     logging.basicConfig(level=args.log_level, format="%(asctime)s %(name)s %(message)s")
-    run(args.config, args.federate, args.broker_address, args.duration)
+    run(args.config, args.federate, args.broker_address, args.duration, args.realtime)
     return 0
