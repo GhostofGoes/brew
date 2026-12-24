@@ -107,9 +107,9 @@ def test_the_post_launch_stage_changes_nothing(experiment: dict[str, Any]) -> No
     assert json.loads(proc.stdout) == experiment
 
 
-def test_the_app_tests_and_the_ci_slice_use_one_phenix_apps_commit() -> None:
+def test_the_app_tests_the_ci_slice_and_the_guide_use_one_phenix_apps_commit() -> None:
     """The ci slice renders ot-sim with phenix-apps too, from the commit that
-    these tests ran against."""
+    these tests ran against, and the user guide names that commit."""
     repo: Path = Path(__file__).parents[4]
     hook = re.search(
         r"sceptre-phenix-apps@([0-9a-f]{40})#", (repo / "prek.toml").read_text()
@@ -119,8 +119,11 @@ def test_the_app_tests_and_the_ci_slice_use_one_phenix_apps_commit() -> None:
         (repo / "tests" / "integration" / "ci_slice_docker.sh").read_text(),
         re.MULTILINE,
     )
-    assert hook is not None and slice_pin is not None
-    assert hook[1] == slice_pin[1]
+    guide = re.search(
+        r"--build-arg APPS_REF=([0-9a-f]{40}) ", (repo / "USER_GUIDE.md").read_text()
+    )
+    assert hook is not None and slice_pin is not None and guide is not None
+    assert hook[1] == slice_pin[1] == guide[1]
 
 
 def readme_blocks() -> list[Any]:

@@ -140,6 +140,14 @@ clone of step 3.
      -t phenix:cherrymountain .
    ```
 
+   This build takes the newest commit of the apps branch. The tests of this
+   repository ran with one commit of it. If the app of the range fails with a
+   newer one, build again with this line added:
+
+   ```shell
+     --build-arg APPS_REF=4bde0bd0a79b9d279c43ad7015b2c043a19d19d7 \
+   ```
+
 2. Add the app of the range (`cherrymountain`) and its SCORCH component
    (`plantevent`) on top. SCORCH is the part of phenix that runs scripted
    scenarios.
