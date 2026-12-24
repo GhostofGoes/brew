@@ -1,5 +1,6 @@
 // Browser smoke test for cm-viz (run by test_browser.py):
 //   node browser_smoke.cjs <base URL> <URL of a stale frame> <URL without a frame>
+//     <URL of a frame without values>
 //
 // Loads each 3D scene and the SVG fallback in headless Chromium and checks that
 // WebGL came up, frames render, and the data binding works (the HUD shows the
@@ -12,6 +13,7 @@ const { chromium } = require('playwright');
 const base = process.argv[2];
 const staleBase = process.argv[3];
 const waitingBase = process.argv[4];
+const blankBase = process.argv[5];
 
 // A stale feed greys the page out and shows the NO DATA banner, and the
 // layout stays as it was (body.stale must not pick up the banner's styles).
@@ -58,6 +60,19 @@ async function checkWaiting(browser, path) {
   assert.equal(await page.locator('#stale').textContent(), 'NO DATA: sim-ctl snapshot unreachable: refused');
   assert.equal(await page.locator('#age').textContent(), 'no frame');
   assert.equal(await page.evaluate(() => window.__viz.last), null);
+  await page.close();
+}
+
+// A value that the snapshot does not have is unknown: it is neither a fault nor healthy.
+async function checkUnknown(browser, path, shown) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  for (const scene of ['power', 'cellar']) {
+    await page.goto(`${blankBase}/${path}?scene=${scene}`);
+    await page.waitForFunction(() => window.__viz && window.__viz.last, null, { timeout: 30000 });
+    const text = await page.locator(shown).textContent();
+    assert.match(text, /–/);
+    assert.doesNotMatch(text, /LOST|OPEN|DEAD|stopped|closed|normal|peak ?\$|healthy|silent/i, `${path} ${scene}`);
+  }
   await page.close();
 }
 
@@ -114,8 +129,10 @@ async function checkReconnect(browser, path) {
   await page.goto(`${link.url}/${path}`);
   await page.waitForFunction(() => window.__viz && window.__viz.stale === false, null, { timeout: 30000 });
   link.silence();
-  await page.waitForFunction(() => window.__viz.stale, null, { timeout: 15000 });
-  assert.match(await page.locator('#stale').textContent(), /no message from cm-viz for \d+ s/);
+  await page.waitForFunction(
+    () => window.__viz.stale && /no message from cm-viz for \d+ s/.test(document.getElementById('stale').textContent),
+    null, { timeout: 15000 },
+  );
   await page.waitForFunction(() => window.__viz.stale === false, null, { timeout: 30000 });
   await page.close();
   link.close();
@@ -171,6 +188,7 @@ async function check(browser, path, scene, extra) {
     await checkStale(browser, 'index.html');
     await checkStale(browser, 'svg.html');
     await Promise.all(['index.html', 'svg.html'].map((path) => checkWaiting(browser, path)));
+    await Promise.all([checkUnknown(browser, 'index.html', '#compare'), checkUnknown(browser, 'svg.html', '#drawing')]);
     await Promise.all(['index.html', 'svg.html'].map((path) => checkReconnect(browser, path)));
     await checkReload(browser);
     // The browser's own shortcuts leave the view alone, and the scene goes along to the

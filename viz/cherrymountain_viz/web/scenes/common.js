@@ -2,7 +2,7 @@
 // and flow arrows. Geometry is built in code; there are no binary assets.
 import * as THREE from 'three';
 
-export { fmt } from '../shared.js';
+export { flag, fmt } from '../shared.js';
 
 export const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 

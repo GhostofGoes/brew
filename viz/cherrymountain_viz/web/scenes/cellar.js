@@ -8,7 +8,7 @@
 // a constant stratification factor (DESIGN.md §8.3), not a dispersion model.
 import * as THREE from 'three';
 import {
-  basic, clamp, COLORS, fmt, GAS_STOPS, hex, lambert, makeLabel, Plume, pressureColor, ramp,
+  basic, clamp, COLORS, flag, fmt, GAS_STOPS, hex, lambert, makeLabel, Plume, pressureColor, ramp,
   TEMP_STOPS, tierColor,
 } from './common.js';
 
@@ -309,7 +309,7 @@ export function buildCellar() {
     rioMat.color.setHex(atRio === false ? COLORS.bad : atRio ? COLORS.ok : COLORS.off);
     panelLabel.draw([
       ['bas-vent relay → rio-cellar'],
-      [`${relay === false ? 'OPEN: carbonation inhibited' : 'closed: healthy'}`, relay === false ? '#ff6b5e' : '#5cc98a'],
+      [flag(relay, 'closed: healthy', 'OPEN: carbonation inhibited'), flag(relay, '#5cc98a', '#ff6b5e', COLORS.muted)],
     ]);
     glycolMat.color.copy(ramp(TEMP_STOPS, f.cellar.glycol_supply_f ?? 28));
   }

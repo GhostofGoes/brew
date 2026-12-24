@@ -42,6 +42,10 @@ MAWP_PSIG: float = 15.0
 CO2_TIERS: tuple[float, float, float] = (5000.0, 15000.0, 30000.0)
 #: The CO2 areas beyond the cellar, by bas-vent's sensor number (DESIGN.md §6.7).
 CO2_AREAS: dict[int, str] = {5: "bulk tank", 6: "filler", 7: "cold room"}
+#: BESS alarm limits: off-gas (ppm) and the critical cell temperature (°F), as
+#: plant.yaml alarms on them (DESIGN.md §7.3).
+BESS_OFFGAS_PPM: float = 50.0
+BESS_CELL_F: float = 140.0
 #: A finding that waits on a controller must hold this long (simulated s):
 #: the PLC and bas-vent react within a scan or two, the snapshot may catch the
 #: step in between, and a purge fan takes a few seconds to prove running.
@@ -168,6 +172,9 @@ class Power(BaseModel):
     bess_kw: float | None = None  # positive discharging
     bess_soc_pct: float | None = None
     bess_connected: bool | None = None
+    bess_fault: bool | None = None
+    bess_cell_temp_f: float | None = None  # the hottest cell
+    bess_offgas_ppm: float | None = None
     gen_running: bool | None = None
     gen_kw: float | None = None
     gen_fuel_pct: float | None = None
@@ -176,6 +183,8 @@ class Power(BaseModel):
     feeders: dict[str, bool] = Field(default_factory=dict)  # MSB breakers
     buses: dict[str, bool] = Field(default_factory=dict)
     loads: list[Load] = Field(default_factory=list)
+    #: What the main switchboard carries: the loads on its live buses, and those of
+    #: EP-1 only while the ATS has it on the normal side.
     load_kw: float = 0.0
     demand_kw: float | None = None
     peak_kw: float | None = None
@@ -392,6 +401,8 @@ def _power(r: _Values, load_buses: Mapping[str, str]) -> Power:
         for name in ("boiler", "pkg", "rtu")
         if f"power/msb.{name}_closed" in r.v
     }
+    emergency = r.flag("power/gen-ats.on_emergency")
+    on_msb = [ld for ld in loads if buses.get(ld.bus, True) and not (emergency and ld.bus == "ep1")]
     return Power(
         utility_ok=r.flag("power/gen-ats.utility_ok"),
         utility_breaker_closed=r.flag("power/relay-main.breaker_closed"),
@@ -404,15 +415,18 @@ def _power(r: _Values, load_buses: Mapping[str, str]) -> Power:
         bess_kw=r.num("power/bess-pcs.p_kw"),
         bess_soc_pct=r.num("power/bess-pcs.soc_pct"),
         bess_connected=r.flag("power/bess-pcs.connected"),
+        bess_fault=r.flag("power/bess-pcs.fault"),
+        bess_cell_temp_f=r.num("power/bess-pcs.cell_temp_f"),
+        bess_offgas_ppm=r.num("power/bess-pcs.offgas_ppm"),
         gen_running=r.flag("power/gen-ats.gen_running"),
         gen_kw=r.num("power/gen-ats.gen_kw"),
         gen_fuel_pct=r.num("power/gen-ats.fuel_pct"),
-        ats_on_emergency=r.flag("power/gen-ats.on_emergency"),
+        ats_on_emergency=emergency,
         ep1_kw=r.num("power/gen-ats.ep1_kw"),
         feeders=feeders,
         buses=buses,
         loads=loads,
-        load_kw=sum(ld.kw for ld in loads if buses.get(ld.bus, True)),
+        load_kw=sum(ld.kw for ld in on_msb),
         demand_kw=r.num("power/demand.kw"),
         peak_kw=r.num("power/demand.peak_kw"),
         onpeak=r.flag("power/tariff.onpeak"),
@@ -545,6 +559,16 @@ def findings(
                     text=f"CO2 release at {v.label}: {v.leak_gps:.0f} g/s",
                 )
             )
+    cell, offgas = power.bess_cell_temp_f or 0.0, power.bess_offgas_ppm or 0.0
+    if power.bess_fault or cell >= BESS_CELL_F or offgas >= BESS_OFFGAS_PPM:
+        out.append(
+            Finding(
+                level="alarm",
+                scene="power",
+                text=f"BESS {'fault' if power.bess_fault else 'failing'}: hottest cell "
+                f"{cell:,.0f} °F, off-gas {offgas:,.0f} ppm",
+            )
+        )
     if power.utility_ok is False:
         out.append(Finding(level="warn", scene="power", text="Utility service lost"))
     if power.ats_on_emergency:

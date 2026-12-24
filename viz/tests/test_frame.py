@@ -189,12 +189,33 @@ def test_outage_and_operator_view() -> None:
         )
     )
     assert f.power.ats_on_emergency and f.power.gen_running
-    assert f.power.load_kw == pytest.approx(1.0)  # the boiler's bus is dead
+    # The boiler's bus is dead, and the genset carries EP-1, not the switchboard.
+    assert f.power.load_kw == 0.0
     assert {x.scene for x in f.findings} == {"power"}
     op = operator_from_values(snapshot(), "test", frozen=True)
     assert op.frozen and op.co2_sensors_ppm == [2250.0] * 4
     assert op.vessel_pressure_psig["BBT201"] == pytest.approx(12.8)
     assert op.vessel_temp_f == {"FV101": 66.2, "BBT201": 34.0}
+
+
+def test_the_switchboard_does_not_carry_ep1_while_the_ats_is_on_emergency() -> None:
+    """The genset exercise: the utility is healthy and every bus is live."""
+    f = frame(snapshot(**{"power/gen-ats.on_emergency": True}))
+    assert f.power.load_kw == pytest.approx(80.0)
+
+
+def test_a_failing_battery_is_flagged() -> None:
+    v: dict[str, Value] = {
+        "power/bess-pcs.fault": False,
+        "power/bess-pcs.cell_temp_f": 84.0,
+        "power/bess-pcs.offgas_ppm": 0.0,
+    }
+    assert frame(snapshot(**v)).findings == []
+    f = frame(snapshot(**{**v, "power/bess-pcs.offgas_ppm": 55.0}))
+    assert [(x.level, x.scene) for x in f.findings] == [("alarm", "power")]
+    f = frame(snapshot(**{**v, "power/bess-pcs.fault": True, "power/bess-pcs.cell_temp_f": 900.0}))
+    assert f.power.bess_fault and f.power.bess_cell_temp_f == 900.0
+    assert "BESS fault: hottest cell 900 °F" in f.findings[0].text
 
 
 def test_an_empty_snapshot_still_builds() -> None:

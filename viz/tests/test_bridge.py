@@ -180,6 +180,7 @@ def test_local_source_scenarios(scenario: str, seconds: float, check: str) -> No
     else:
         assert f.power.ats_on_emergency and f.power.gen_running
         assert f.power.buses["boiler"] is False
+        assert f.power.ep1_kw and f.power.load_kw == 0.0  # the switchboard is dead
 
 
 def test_a_leak_at_the_bulk_tank_shows_and_its_horns_can_be_silenced() -> None:
@@ -214,6 +215,21 @@ def test_a_leak_at_the_bulk_tank_shows_and_its_horns_can_be_silenced() -> None:
     after(1.0)
     f, texts = after(HOLD_S + 1)
     assert f.cellar.air.horn_strobe is False and "horns and strobes are silent" in texts
+
+
+def test_a_battery_in_thermal_runaway_is_a_finding() -> None:
+    from cherrymountain_sim.federate import ScenarioEvent
+
+    src = LocalSource(GENERATED / "full" / "helics.json", fast_forward_s=10.0)
+    event = ScenarioEvent(type="bess-thermal", params={"action": "start"})
+    assert src.fed.feds["power"].dispatch_event(event)
+    while not src.fed.values["power/bess-pcs.fault"]:
+        assert src.fed.t < 900.0
+        src.advance_to(src.fed.t + 10.0)
+    src.publish()
+    f = src.frame()
+    assert f is not None and f.power.bess_fault
+    assert any(x.scene == "power" and x.text.startswith("BESS fault") for x in f.findings)
 
 
 def test_poller_survives_any_error_and_reports_it(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -105,9 +105,10 @@ function rowsCellar(f, op) {
     ['Carbonation inhibit', inhibit, '', false],
     ['CO₂ into the room', `${fmt(a.co2_into_room_gps, 1)} g/s`, NOT_MEASURED, false],
     both('Horns and strobes', (x) => flag(x, 'SOUNDING', 'silent'), a.horn_strobe, op?.horn_strobe),
-    [`CO₂ at ${a.areas.map((x) => x.name).join(' / ')}, ppm`, a.areas.map((x) => fmt(x.ppm)).join(' / '),
+    ...(a.areas.length ? [[
+      `CO₂ at ${a.areas.map((x) => x.name).join(' / ')}, ppm`, a.areas.map((x) => fmt(x.ppm)).join(' / '),
       op ? a.areas.map((x) => fmt(op.areas_ppm[x.name])).join(' / ') : null,
-      op && a.areas.some((x) => Math.abs(op.areas_ppm[x.name] - x.ppm) > 0.1 * x.ppm)],
+      op && a.areas.some((x) => Math.abs(op.areas_ppm[x.name] - x.ppm) > 0.1 * x.ppm)]] : []),
     both('Exhaust there', (x) => flag(x, 'on', 'off'), a.area_exhaust, op?.area_exhaust),
     both('CO₂ supply relay', (x) => flag(x, 'closed (healthy)', 'OPEN (shut off)'), a.shutoff_ok, op?.shutoff_ok),
   ];
@@ -129,16 +130,17 @@ function rowsFermenters(f, op) {
 function rowsPower(f) {
   const p = f.power;
   return [
-    ['Utility', p.utility_ok ? 'available' : 'LOST', '', false],
-    ['Main breaker', p.utility_breaker_closed ? 'closed' : 'OPEN', '', false],
-    ['ATS', p.ats_on_emergency ? 'EMERGENCY (genset)' : 'normal', '', false],
-    ['Genset', p.gen_running ? `running ${fmt(p.gen_kw)} kW` : 'stopped', '', false],
+    ['Utility', flag(p.utility_ok, 'available', 'LOST'), '', false],
+    ['Main breaker', flag(p.utility_breaker_closed, 'closed', 'OPEN'), '', false],
+    ['ATS', flag(p.ats_on_emergency, 'EMERGENCY (genset)', 'normal'), '', false],
+    ['Genset', flag(p.gen_running, `running ${fmt(p.gen_kw)} kW`, 'stopped'), '', false],
     ['PV', `${fmt(p.pv_kw)} kW (limit ${fmt(p.pv_limit_pct)} %)`, '', false],
-    ['BESS', `${fmt(p.bess_soc_pct)} % SoC, ${fmt(p.bess_kw)} kW`, '', false],
+    ['BESS', `${fmt(p.bess_soc_pct)} % SoC, ${fmt(p.bess_kw)} kW${p.bess_fault ? ' · FAULT' : ''}`, '', false],
+    ['BESS hottest cell / off-gas', `${fmt(p.bess_cell_temp_f)} °F / ${fmt(p.bess_offgas_ppm)} ppm`, '', false],
     ['Utility import', `${fmt(p.grid_kw)} kW`, '', false],
     ['Main bus load', `${fmt(p.load_kw)} kW`, '', false],
     ['Demand / month peak', `${fmt(p.demand_kw)} / ${fmt(p.peak_kw)} kW`, '', false],
-    ['Tariff', `${p.onpeak ? 'ON-PEAK' : 'off-peak'} $${fmt(p.rate_usd_kwh, 3)}/kWh`, '', false],
+    ['Tariff', `${flag(p.onpeak, 'ON-PEAK', 'off-peak')} $${fmt(p.rate_usd_kwh, 3)}/kWh`, '', false],
   ];
 }
 

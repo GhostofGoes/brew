@@ -12,7 +12,7 @@ export const fmt = (x, d = 0) => {
 };
 
 // The text for a flag. One that is missing from the snapshot is unknown, not false.
-export const flag = (x, yes, no) => (x === null || x === undefined ? '–' : x ? yes : no);
+export const flag = (x, yes, no, unknown = '–') => (x === null || x === undefined ? unknown : x ? yes : no);
 
 // The scene that ?scene= names, else the cellar.
 export function sceneFromUrl() {

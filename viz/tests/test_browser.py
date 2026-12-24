@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from cherrymountain_viz.frame import Frame
+from cherrymountain_viz.frame import Frame, build_frame
 from cherrymountain_viz.server import BackgroundServer
 from cherrymountain_viz.sources import LocalSource, StaticSource
 
@@ -48,26 +48,32 @@ class EmptySource:
 
 
 @pytest.fixture(scope="module")
-def urls() -> Iterator[tuple[str, str, str]]:
-    """Three servers: the bridge on the offline harness (co2-attack, so every
+def urls() -> Iterator[tuple[str, ...]]:
+    """Four servers: the bridge on the offline harness (co2-attack, so every
     panel has data), one whose only frame is that harness's first frame
-    marked stale (a snapshot that stopped advancing), and one without a frame.
+    marked stale (a snapshot that stopped advancing), one without a frame, and
+    one whose frame comes from a snapshot without any value.
     One federation only: OpenDSS is a process-wide singleton."""
     src = LocalSource(HELICS_FULL, scenario="co2-attack", speed=5.0, fast_forward_s=200.0)
     first = src.frame()
     assert first is not None
     stale = BackgroundServer(StaticSource(first.model_copy(update={"stale": True})))
     src.start()
-    servers = [BackgroundServer(src), stale, BackgroundServer(EmptySource())]
-    live, old, empty = (s.start() for s in servers)
-    yield live, old, empty
+    blank = build_frame({}, seq=1, source="t", sim_t_s=0, sim_time=None, sampled_wall_ms=0)
+    servers = [
+        BackgroundServer(src),
+        stale,
+        BackgroundServer(EmptySource()),
+        BackgroundServer(StaticSource(blank)),
+    ]
+    yield tuple(s.start() for s in servers)
     for s in servers:
         s.stop()
     src.stop.set()
 
 
 @pytest.mark.skipif(not _playwright_ok(), reason="node with the playwright package is needed")
-def test_every_scene_renders_with_data(urls: tuple[str, str, str]) -> None:
+def test_every_scene_renders_with_data(urls: tuple[str, ...]) -> None:
     node = shutil.which("node") or "node"
     run = subprocess.run(  # noqa: S603 - fixed argv
         [node, str(HERE / "browser_smoke.cjs"), *urls],
