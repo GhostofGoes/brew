@@ -252,7 +252,7 @@ name = "shellcheck (shell embedded in phenix images)"
 language = "python"
 entry = "python tools/lint/check_image_shell.py"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
     "shellcheck-py==0.11.0.1",
 ]
@@ -270,7 +270,7 @@ language = "python"
 entry = "python tools/lint/check_units.py"
 verbose = true
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
 ]
 files = '^(.*\.service|images/[^/]+\.ya?ml)$'
@@ -287,7 +287,7 @@ name = "netcheck (cherrymountain IP plan and conduits)"
 language = "python"
 entry = "python tools/netcheck/run_netcheck.py -q"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
 ]
 files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/|topology/phenix-injects/|tools/netcheck/)'
@@ -304,7 +304,7 @@ name = "pytest (netcheck, sync.py, BBMD service, VyOS script)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tools/netcheck/tests"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
@@ -357,7 +357,7 @@ language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tests/bacnet"
 additional_dependencies = [
     "bacpypes3==0.0.110",
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pytest==9.2.0",
     "pyzmq==27.3.0",
 ]
@@ -376,7 +376,7 @@ name = "pytest (SOC and remote access)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tests/soc"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
@@ -411,7 +411,7 @@ name = "pytest (plantgen)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider topology/tools/plantgen"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
@@ -432,7 +432,7 @@ name = "pytest (cherrymountain_sim)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider sim"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "simpy==4.1.2",
     "opendssdirect.py==0.8.4",
     "scipy==1.18.1",
@@ -455,7 +455,7 @@ name = "pytest (cm-viz)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider viz"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "websockets==15.0.1",
     "simpy==4.1.2",
     "opendssdirect.py==0.8.4",
@@ -478,7 +478,7 @@ entry = "python -m pytest -q -p no:cacheprovider apps"
 additional_dependencies = [
     "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@f09a74a89d372006cd6afaea8eda3da2816d4521#subdirectory=src/python",
     "Mako==1.4.3",
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "python-box==7.2.0",
     "pyyaml==6.0.3",
     "requests==2.34.2",
@@ -498,7 +498,7 @@ name = "FUXA projects are current (build_project.py --all --check)"
 language = "python"
 entry = "python topology/fuxa/build_project.py --all --check"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
 ]
 files = '^(topology/fuxa/|topology/plant/|topology/recipes/|brand/|topology/phenix-injects/brand/)'
 pass_filenames = false
@@ -518,7 +518,7 @@ name = "pytest (FUXA batch engine)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider topology/fuxa"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pytest==9.2.0",
 ]
 files = '^(topology/fuxa/|topology/recipes/|brand/|topology/phenix-injects/brand/|topology/plant/generated/|plc/plc-brewhouse/|sim/tests/st_engine\.py)'
@@ -535,7 +535,7 @@ name = "sync.py --check (generated blocks and copies)"
 language = "python"
 entry = "python sync.py --check"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
 ]
 files = '^(sync\.py|topology/phenix-configs/scenario-[^/]*\.ya?ml|topology/plant/|topology/tools/plantgen/|plc/|topology/fuxa/|topology/recipes/|brand/|viz/cherrymountain_viz/web/brand/|topology/phenix-injects/(openplc|fuxa|brand|guacamole)/)'

@@ -67,6 +67,24 @@ def test_every_image_with_a_pydantic_script_installs_pydantic_2(topology_nodes: 
     assert not missing, "images whose scripts import pydantic but that do not pip install pydantic 2: " + ", ".join(missing)
 
 
+def test_the_images_install_the_versions_that_the_hooks_test() -> None:
+    """The hooks in prek.toml run the injected scripts under these pins, so an image
+    that pins another version runs what no test ran."""
+    hooks: str = (ROOT / "prek.toml").read_text(encoding="utf-8")
+    drifted: list[str] = []
+    for package in ("pydantic", "bacpypes3"):
+        pins: set[str] = set(re.findall(rf'"{package}==([^"]+)"', hooks))
+        assert len(pins) == 1, f"prek.toml pins {package} at {sorted(pins)}"
+        installs: int = 0
+        for path in sorted(IMAGES.glob("*.yml")):
+            for version in re.findall(rf'"{package}==([^"]+)"', path.read_text(encoding="utf-8")):
+                installs += 1
+                if version not in pins:
+                    drifted.append(f"{path.name}: {package}=={version}, the hooks test {pins}")
+        assert installs, f"no image pins {package}"
+    assert not drifted, "; ".join(drifted)
+
+
 def _git(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=False)
 
