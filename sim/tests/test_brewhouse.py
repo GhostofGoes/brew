@@ -225,3 +225,101 @@ def test_the_knockout_cools_with_the_glycol_that_is_pumped(psig: float, share: f
     assert out == pytest.approx(expected.hot_out, abs=0.1)
     if share == 0.0:
         assert p.glycol_w == 0.0 and out == pytest.approx(hot)
+
+
+def test_a_mash_waits_for_the_kettle_to_be_knocked_out() -> None:
+    """MCC-1 open for 40 min in the first knockout: the second mash ran off into the
+    wort still in the kettle, the pump sent the mixture on to the fermenter, and the
+    count of the day's brews reached 8,820."""
+    fed = brewhouse()
+    knocked_out = 0.0
+    for second in range(12 * 3600):
+        hour = 4.5 + second / 3600.0
+        fed.apply_input("power/bus.mcc1.energized", 0.0 if 9.62 <= hour < 10.29 else 1.0)
+        fed.step(1.0)
+        knocked_out += fed.proc.wort_lpm / 60.0
+        assert not (fed.proc.wort_lpm > 0 and fed.proc.runoff_lpm > 0), "raw wort"
+    assert fed.proc.brews_completed == 2
+    assert knocked_out == pytest.approx(2 * fed.recipe.batch_l, rel=0.04)
+    assert fed.pilot.mlt_brew is None and fed.pilot.kettle_brew is None
+
+
+def write_for(fed: BrewhouseFederate, seconds: int, **commands: float) -> None:
+    """Drive the plant as a PLC does: write the commands each second."""
+    for _ in range(seconds):
+        for tag, value in commands.items():
+            fed.write(tag.replace("__", "."), value)
+        fed.step(1.0)
+
+
+def silence_the_plc(fed: BrewhouseFederate) -> None:
+    """The PLC stops: after HANDOFF_TIMEOUT_S the autopilot drives."""
+    assert not fed.autopilot
+    for _ in range(int(fed.HANDOFF_TIMEOUT_S) + 5):
+        fed.step(1.0)
+    assert fed.autopilot
+
+
+def brew_hours(fed: BrewhouseFederate, hours: float) -> float:
+    """Run on; the liters knocked out."""
+    out = 0.0
+    for _ in range(int(hours * 3600)):
+        fed.step(1.0)
+        out += fed.proc.wort_lpm / 60.0
+    return out
+
+
+def test_the_autopilot_goes_on_with_the_mash_a_plc_left() -> None:
+    """The next brew used to wait for the tun for ever."""
+    fed = brewhouse(auto_start=None)
+    write_for(fed, 1020, mill__run=1, mill__auger_run=1, mill__speed_sp_hz=50.0, hlt__steam_valve_pct=100.0)
+    write_for(fed, 700, mill__run=0, mill__auger_run=0, mill__speed_sp_hz=0.0)
+    write_for(fed, 524, mlt__strike_valve=1)
+    write_for(fed, 600, mlt__strike_valve=0, mlt__rake_run=1, hlt__steam_valve_pct=0.0)
+    grain = fed.proc.grain_kg
+    assert grain == pytest.approx(fed.recipe.grain_kg, rel=0.01)
+    silence_the_plc(fed)
+    assert fed.pilot.mlt_brew is not None and fed.pilot.mlt_brew.phase == "MASH_STEP"
+    fed.request_brews(1)
+    out = brew_hours(fed, 14)
+    assert fed.proc.brews_completed == 2
+    assert out == pytest.approx(2 * fed.recipe.batch_l, rel=0.04)
+
+
+def test_the_autopilot_boils_the_wort_a_plc_left() -> None:
+    """The next mash used to run off onto the old wort: 1,200 L of first wort, with
+    360 kg of extract, went to the drain with the spent grain."""
+    fed = brewhouse(auto_start=None)
+    p = fed.proc
+    p.kettle.liters, p.kettle.temp_c, p.kettle.plato = 1950.0, 94.0, 15.5
+    write_for(fed, 900, kettle__steam_valve_pct=80.0)
+    boiled = p.boil_min
+    assert boiled > 5.0
+    silence_the_plc(fed)
+    assert fed.pilot.kettle_brew is not None and fed.pilot.kettle_brew.phase == "BOIL"
+    assert p.boil_min > boiled, "the boil goes on where it was"
+    fed.request_brews(1)
+    out = brew_hours(fed, 14)
+    assert fed.proc.brews_completed == 2
+    assert out > 2 * 0.9 * fed.recipe.batch_l
+
+
+def test_a_takeover_with_nothing_in_the_vessels_starts_nothing() -> None:
+    fed = brewhouse(auto_start=None)
+    write_for(fed, 60, hlt__steam_valve_pct=10.0)
+    silence_the_plc(fed)
+    assert fed.pilot.mlt_brew is None and fed.pilot.kettle_brew is None
+    assert brew_hours(fed, 1) == 0.0 and fed.proc.brews_completed == 0
+
+
+def test_a_splash_of_wort_is_not_a_brew() -> None:
+    """A brew counts once a knockout has sent 500 L or more."""
+    fed = brewhouse(autopilot="off")
+    fed.proc.kettle.liters = 300.0
+    fed.commands.update({
+        "knockout.pump_run": True,
+        "knockout.to_fv_valve": True,
+        "knockout.pump_speed_pct": 100.0,
+    })
+    brew_hours(fed, 0.2)
+    assert fed.proc.kettle.liters == 0.0 and fed.proc.brews_completed == 0

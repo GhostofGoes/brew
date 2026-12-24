@@ -93,6 +93,8 @@ KETTLE_HEEL_PCT: float = 6.0
 DRAIN_LPM: float = 15.0 * LPM_PER_GPM
 TUN_RINSE_L: float = 3.0 * DRAIN_LPM
 KETTLE_RINSE_L: float = 5.0 * DRAIN_LPM
+#: Wort that a knockout must have sent to the cellar to count as a brew, L.
+KNOCKOUT_MIN_L: float = 500.0
 #: Wort that must have run off a mash before the brewer grains out, L.
 GRAIN_OUT_MIN_RUNOFF_L: float = 1000.0
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.brewhouse")
@@ -199,6 +201,7 @@ class Process(BaseModel):
     drain_lpm: float = 0.0
     drained_l: float = 0.0
     knocking_out: bool = False
+    knockout_l: float = 0.0  # wort sent to the cellar in this knockout
     brews_completed: int = 0
     #: α-acids in the kettle, mg/L each, with their effective boil minutes.
     hops: list[tuple[float, float]] = Field(default_factory=list)
@@ -317,14 +320,43 @@ class Autopilot:
         c["hlt.steam_valve_pct"] = _p_control(hlt_sp - p.hlt.temp_c, 25.0)
         if brew is not None:
             self._mlt(fed, brew, dt, strike_l)
-        kb = self.kettle_brew
-        if kb is not None:
-            self._kettle(fed, kb, dt)
+        if self.kettle_brew is not None:
+            self._kettle(fed, self.kettle_brew, dt)
         else:
             c["kettle.steam_valve_pct"] = 0.0
-            c["knockout.pump_run"] = False
-            c["knockout.to_fv_valve"] = False
-            c["knockout.o2_sp_slpm"] = 0.0
+        if self.kettle_brew is None or self.kettle_brew.phase != "KNOCKOUT":
+            c["knockout.pump_run"] = c["knockout.to_fv_valve"] = False
+            c["knockout.o2_sp_slpm"] = c["knockout.glycol_valve_pct"] = 0.0
+
+    def take_over(self, fed: BrewhouseFederate) -> None:
+        """Go on with the brews that a PLC left when it stopped, from what the
+        vessels hold. A mash rests again from its first step; what cannot go on
+        (liquor without grain, a mash whose wort has gone to the boil) is dumped."""
+        p = fed.proc
+        r = self.recipe
+        self.mlt_brew = self.kettle_brew = None
+        fed.auto.update(DEFAULT_COMMANDS)
+        if p.grain_kg > 0 and p.runoff_l <= 0:
+            struck = p.mlt.liters >= 0.95 * r.grain_kg * r.mash_ratio_l_kg
+            self.mlt_brew = Brew(phase="MASH_STEP" if struck else "MASH_IN")
+        elif p.grain_kg > 0 and p.kettle.liters < 2050.0 and p.boil_min <= 0:
+            self.mlt_brew = Brew(phase="LAUTER")
+            self.kettle_brew = Brew(phase="LAUTER")
+        elif p.mlt.liters > 0:
+            fed.grain_out()
+        if self.kettle_brew is None and p.kettle.level_pct > KETTLE_HEEL_PCT:
+            phase = "BOIL"
+            if p.knocking_out or self.whirlpool_dosed:
+                phase = "KNOCKOUT"
+            elif p.boil_min >= r.boil_minutes:
+                phase = "WHIRLPOOL"
+            self.kettle_brew = Brew(phase=phase)
+        LOG.warning(
+            "brewhouse: the PLC is silent; the autopilot goes on with the tun in %s"
+            " and the kettle in %s",
+            self.mlt_brew.phase if self.mlt_brew else "no brew",
+            self.kettle_brew.phase if self.kettle_brew else "no brew",
+        )
 
     def _mlt(
         self, fed: BrewhouseFederate, brew: Brew, dt: float, strike_l: float
@@ -366,7 +398,12 @@ class Autopilot:
                         brew.phase = "VORLAUF"
             case "VORLAUF":
                 c["mlt.rake_run"] = False
-                if brew.timer_s >= 10 * 60:
+                # The kettle may still hold the brew before: it is free once that
+                # brew has been knocked out.
+                kettle_free = (
+                    self.kettle_brew is None and p.kettle.level_pct <= KETTLE_HEEL_PCT
+                )
+                if brew.timer_s >= 10 * 60 and kettle_free:
                     brew.phase, brew.timer_s = "LAUTER", 0.0
                     self.kettle_brew = Brew(phase="LAUTER")
             case "LAUTER":
@@ -384,6 +421,7 @@ class Autopilot:
                     self.mlt_brew = None
                     if self.kettle_brew is not None:
                         self.kettle_brew.phase, self.kettle_brew.timer_s = "BOIL", 0.0
+                        p.boil_min = 0.0
 
     def _kettle(self, fed: BrewhouseFederate, kb: Brew, dt: float) -> None:
         c = fed.auto
@@ -397,8 +435,6 @@ class Autopilot:
                     else 0.0
                 )
             case "BOIL":
-                if kb.timer_s <= dt:
-                    p.boil_min = 0.0
                 c["kettle.steam_valve_pct"] = 75.0 if p.boiling else 100.0
                 for hop in self.recipe.hops:
                     key = f"{hop.name}@{hop.minutes}"
@@ -435,11 +471,8 @@ class Autopilot:
                 c["knockout.glycol_valve_pct"] = min(
                     max(1.5 * err + self.knockout_i, 0.0), 100.0
                 )
-                if p.kettle.level_pct <= 5.0:  # as plc-brewhouse: the rest is trub
-                    for key in ("knockout.pump_run", "knockout.to_fv_valve"):
-                        c[key] = False
-                    c["knockout.o2_sp_slpm"] = c["knockout.glycol_valve_pct"] = 0.0
-                    self.kettle_brew = None  # the plant dumps the trub (_knockout)
+                if p.kettle.level_pct <= 5.0:  # as plc-brewhouse: the rest is trub,
+                    self.kettle_brew = None  # and the plant dumps it (_knockout)
 
 
 def _p_control(err: float, gain: float) -> float:
@@ -466,6 +499,8 @@ class BrewhouseFederate(Federate):
     panel_pending_seen: int
     panel_pending_since: float
     panel_warned: bool
+    #: True while the autopilot drove the last step (a takeover adopts the brews).
+    pilot_drove: bool
 
     def __init__(self, cfg: FederateConfig, clock: SimClock | None = None) -> None:
         super().__init__(cfg, clock)
@@ -481,6 +516,7 @@ class BrewhouseFederate(Federate):
         self.panel_pending_seen = 0
         self.panel_pending_since = 0.0
         self.panel_warned = False
+        self.pilot_drove = True
 
     # -- control authority -------------------------------------------------------------
 
@@ -577,6 +613,20 @@ class BrewhouseFederate(Federate):
         p.compaction = 1.0
         p.runoff_l = 0.0
 
+    def _empty_kettle(self) -> None:
+        """What is left in the kettle goes to the drain; the kettle is free."""
+        p = self.proc
+        if p.knockout_l >= KNOCKOUT_MIN_L:
+            p.brews_completed += 1
+        p.knocking_out = False
+        p.knockout_l = 0.0
+        p.dump_l += p.kettle.liters + KETTLE_RINSE_L
+        p.kettle = Tank(capacity_l=p.kettle.capacity_l, temp_c=p.kettle.temp_c)
+        p.hops.clear()
+        p.boil_min = 0.0
+        self.pilot.hops_added.clear()
+        self.pilot.whirlpool_dosed = False
+
     def _brewer(self) -> None:
         """The brewer's manual jobs while a PLC runs the phases. No field point
         commands them, so the model does them when the plant's state calls for
@@ -644,7 +694,10 @@ class BrewhouseFederate(Federate):
         self._schedule()
         self._watch_panel()
         if self.autopilot:
+            if not self.pilot_drove:
+                self.pilot.take_over(self)
             self.pilot.step(self, wall_dt_s)
+        self.pilot_drove = self.autopilot
         p = self.proc
         dt = wall_dt_s
         powered = self.input("power/bus.mcc1.energized", 1.0) >= 0.5
@@ -841,18 +894,12 @@ class BrewhouseFederate(Federate):
         p.wort_lpm = out / dt * 60.0
         if p.wort_lpm > 0:
             p.knocking_out = True
+            p.knockout_l += out
         elif p.knocking_out and p.kettle.level_pct <= KETTLE_HEEL_PCT:
             # The knockout is over: count the brew and dump the heel (trub) to
             # the drain. plc-brewhouse stops the pump at 5 % of the kettle, so
             # a count that waited for an empty kettle never came with a PLC.
-            p.knocking_out = False
-            p.brews_completed += 1
-            p.dump_l += p.kettle.liters + KETTLE_RINSE_L
-            p.kettle = Tank(capacity_l=p.kettle.capacity_l, temp_c=p.kettle.temp_c)
-            p.hops.clear()
-            p.boil_min = 0.0
-            self.pilot.hops_added.clear()
-            self.pilot.whirlpool_dosed = False
+            self._empty_kettle()
         o2_sp = self.num("knockout.o2_sp_slpm") if p.wort_lpm > 0 else 0.0
         p.o2_slpm += (o2_sp - p.o2_slpm) * min(dt / 2.0, 1.0)
         if p.wort_lpm <= 0:
