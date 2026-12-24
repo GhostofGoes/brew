@@ -9,6 +9,7 @@ from the named scenario.
 from __future__ import annotations
 
 import ipaddress
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,26 @@ from pydantic import BaseModel, ConfigDict, Field
 
 #: The topology directory (this file is tools/netcheck/netcheck/model.py).
 ROOT: Path = Path(__file__).resolve().parents[3] / "topology"
+
+
+#: libyaml's loader reads the scenarios several times faster than the pure Python
+#: one, and gives the same documents. A PyYAML built without libyaml has no
+#: CSafeLoader.
+YAML_LOADER: Any = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+# A run traces every host pair and service through every rule, which reads the
+# same few hundred addresses and networks millions of times. The objects are
+# immutable, so one of each is enough.
+@cache
+def ip4(address: str) -> ipaddress.IPv4Address:
+    return ipaddress.IPv4Address(address)
+
+
+@cache
+def net4(network: str) -> ipaddress.IPv4Network:
+    """The network of ``a.b.c.d/len``, which may name a host in it."""
+    return ipaddress.IPv4Network(network, strict=False)
 
 
 class LoadError(Exception):
@@ -38,7 +59,7 @@ class Iface(BaseModel):
 
     @property
     def network(self) -> ipaddress.IPv4Network:
-        return ipaddress.IPv4Network(f"{self.address}/{self.mask}", strict=False)
+        return net4(f"{self.address}/{self.mask}")
 
 
 class Route(BaseModel):
@@ -211,7 +232,7 @@ class Topology(BaseModel):
 
 def read_yaml(path: Path) -> dict[str, Any]:
     try:
-        doc: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc: Any = yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER)
     except (OSError, yaml.YAMLError) as exc:
         raise LoadError(f"{path}: {exc}") from exc
     if not isinstance(doc, dict):
