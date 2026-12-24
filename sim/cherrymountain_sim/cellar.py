@@ -23,7 +23,11 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cherrymountain_sim.carbonation import BrightTank, equilibrium_volumes
+from cherrymountain_sim.carbonation import (
+    MOLAR_VOLUME_STP_L,
+    BrightTank,
+    equilibrium_volumes,
+)
 from cherrymountain_sim.fermentation import (
     ALE,
     CO2_PER_ETHANOL,
@@ -38,7 +42,7 @@ from cherrymountain_sim.fermentation import (
     pitch,
 )
 from cherrymountain_sim.relief import ReliefValve
-from cherrymountain_sim.thermal import JacketedVessel, Zone, c_to_f, f_to_c
+from cherrymountain_sim.thermal import JacketedVessel, Zone, c_to_f, f_to_c, glycol_flow
 from cherrymountain_sim.timebase import TimeBase
 
 LITERS_PER_BBL: float = 117.348
@@ -53,6 +57,9 @@ LITERS_PER_GAL: float = 3.78541
 #: The share of its equilibrium CO2 a racked beer still holds in the bright tank
 #: (a transfer under counter-pressure loses some; an assumption, not a measurement).
 RACK_CO2_KEPT: float = 0.8
+#: CO2 the hop port's purge valve passes, standard L/min (an assumption: a few
+#: port volumes in the 30 s purge).
+HOP_PURGE_SLPM: float = 50.0
 #: The strongest wort the gravity and kinetics formulas are used for, °P.
 MAX_WORT_PLATO: float = 25.0
 #: A fermenter that holds a brew stays the knockout target this long after its
@@ -95,6 +102,7 @@ class Environment(BaseModel):
     """Boundary conditions from other federates (or their defaults)."""
 
     glycol_supply_f: float = 28.0
+    glycol_psig: float = 30.0  # glycol supply pressure (0 with the pumps off)
     ambient_f: float = 68.0  # cellar room
     ambient_psia: float = 12.1
     knockout_gpm: float = 0.0  # wort arriving from the brewhouse
@@ -388,6 +396,9 @@ class Fermenter:
             for _ in range(n):
                 self.state = self.kinetics.step(self.state, t_k, sim_h / n)
 
+        flow = glycol_flow(self.env.glycol_psig)
+        for zone in self.vessel.zones:
+            zone.glycol_flow = flow
         jacket_w = self.vessel.step(
             wall_dt_s,
             heat_w,
@@ -450,6 +461,8 @@ class Cellar:
     transfer_gpm: float
     #: Wort that arrived with the fermenter full or none to take it, L.
     knockout_lost_l: float
+    #: The hop port's CO2 purge valve is open (the doser belongs to no vessel).
+    hop_purge: bool
 
     def __init__(
         self,
@@ -474,6 +487,7 @@ class Cellar:
         self.transfer = None
         self.transfer_gpm = 0.0
         self.knockout_lost_l = 0.0
+        self.hop_purge = False
         self._knockout_flowing = False
         for unit in units:
             init = (initial or {}).get(unit) or InitialState()
@@ -528,6 +542,7 @@ class Cellar:
             bbt.step(
                 wall_dt_s,
                 glycol_f=self.env.glycol_supply_f,
+                glycol_psig=self.env.glycol_psig,
                 ambient_f=self.env.ambient_f,
                 draw_gpm=self.env.beer_draw_gpm if unit == serving else 0.0,
                 supply_psig=self.env.co2_supply_psig,
@@ -637,23 +652,31 @@ class Cellar:
     @property
     def co2_vent_gps(self) -> float:
         """CO2 vented into the cellar room, g/s (to the building federate):
-        spunding, every relief valve, and scenario releases."""
+        spunding, every relief valve, the hop-port purge, and scenario releases."""
         fv_vent = sum(
             fv.fluxes.co2_vent_gps + fv.fluxes.psv_gps
             for fv in self.fermenters.values()
         )
         bbt_vent = sum(b.psv.vent_gps for b in self.bbts.values())
-        return fv_vent + bbt_vent + sum(lk.gps for lk in self.leaks)
+        purge = self.hop_purge_slpm / 60.0 / MOLAR_VOLUME_STP_L * CO2_G_PER_MOL
+        return fv_vent + bbt_vent + purge + sum(lk.gps for lk in self.leaks)
+
+    @property
+    def hop_purge_slpm(self) -> float:
+        """CO2 through the hop port's purge valve, standard L/min."""
+        return HOP_PURGE_SLPM if self.hop_purge and self.env.co2_supply_psig > 0 else 0.0
 
     @property
     def co2_draw_slpm(self) -> float:
-        """CO2 drawn from the supply by the bright tanks, standard L/min."""
-        return sum(b.co2_slpm for b in self.bbts.values())
+        """CO2 drawn from the supply by the bright tanks and the hop-port
+        purge, standard L/min."""
+        return sum(b.co2_slpm for b in self.bbts.values()) + self.hop_purge_slpm
 
     @property
     def glycol_load_kw(self) -> float:
         """Heat the jackets put into the glycol loop, kW (to utilities)."""
-        return sum(fv.fluxes.jacket_w for fv in self.fermenters.values()) / 1e3
+        fermenters = sum(fv.fluxes.jacket_w for fv in self.fermenters.values())
+        return (fermenters + sum(b.jacket_w for b in self.bbts.values())) / 1e3
 
 
 class Sensor:

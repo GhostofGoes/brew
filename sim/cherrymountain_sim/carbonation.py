@@ -33,7 +33,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from cherrymountain_sim.relief import ReliefValve, ReliefValveConfig
-from cherrymountain_sim.thermal import JacketedVessel, Zone, c_to_f, f_to_c
+from cherrymountain_sim.thermal import JacketedVessel, Zone, c_to_f, f_to_c, glycol_flow
 
 SEA_LEVEL_PSIA: float = 14.696
 PA_PER_PSI: float = 6894.757
@@ -138,6 +138,8 @@ class BrightTank:
     co2_valve_pct: float
     stone_slpm: float
     regulator_slpm: float
+    #: Heat the jacket put into the glycol loop in the last step, W.
+    jacket_w: float
     psv: ReliefValve
     #: Cleaned since it was last emptied (it matters while the tank is empty).
     clean: bool
@@ -186,6 +188,7 @@ class BrightTank:
         self.co2_valve_pct = 0.0
         self.stone_slpm = 0.0
         self.regulator_slpm = 0.0
+        self.jacket_w = 0.0
         self.psv = ReliefValve(self.cfg.relief)
         self.clean = True
 
@@ -302,6 +305,7 @@ class BrightTank:
         *,
         glycol_f: float,
         ambient_f: float,
+        glycol_psig: float = 30.0,
         draw_gpm: float = 0.0,
         supply_psig: float = 60.0,
         ambient_psia: float | None = None,
@@ -316,7 +320,8 @@ class BrightTank:
             self.liquid_l -= gone
         zone = self.vessel.zones[0]
         zone.liquid_kg = self.liquid_l * BEER_KG_PER_L
-        self.vessel.step(dt_s, 0.0, f_to_c(glycol_f), f_to_c(ambient_f))
+        zone.glycol_flow = glycol_flow(glycol_psig)
+        self.jacket_w = self.vessel.step(dt_s, 0.0, f_to_c(glycol_f), f_to_c(ambient_f))
         mol_per_vol = self.liquid_l / MOLAR_VOLUME_STP_L  # mol per 1 vol of CO2
         # Stone: gas the supply can push at its pressure.
         supply_ok = supply_psig + self.ambient_psia > self.pressure_psia + 1.0

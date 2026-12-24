@@ -38,6 +38,8 @@ PA_PER_PSI: float = 6894.757
 SHARED_TYPES: frozenset[str] = frozenset({"hop-doser", "transfer-panel", "gas-relay"})
 #: Device types modeled as fermenters.
 FERMENTER_TYPES: frozenset[str] = frozenset({"fv-zone", "fv-vessel"})
+#: The hop port's CO2 purge valve (CEL.DH.XV01).
+HOP_PURGE_CMD: str = "hopdoser.purge_valve"
 #: The bas-vent gas-detection relay, an input from the building federate.
 CO2_RELAY_INPUT: str = "building/vent.co2_relay_ok"
 #: Cellar autopilot (no PLC): the recipe's profile by kinetic hours since pitch
@@ -69,6 +71,8 @@ NOISE_SIGMA: dict[str, float] = {
 #: Subscription key -> (Environment field, multiplier).
 INPUT_BINDINGS: dict[str, tuple[str, float]] = {
     "utilities/glycol.supply_f": ("glycol_supply_f", 1.0),
+    "utilities/glycol.pump_psig": ("glycol_psig", 1.0),
+    "utilities/co2.supply_psig": ("co2_supply_psig", 1.0),
     "building/cellar.temp_f": ("ambient_f", 1.0),
     "weather/pressure.kpa": ("ambient_psia", 1000.0 / PA_PER_PSI),
     "brewhouse/knockout.gpm": ("knockout_gpm", 1.0),
@@ -542,6 +546,7 @@ class CellarFederate(Federate):
         if self.autopilot:
             self._autopilot()
         self.crew.step(self.t)
+        self.cellar.hop_purge = bool(self.commands.get(HOP_PURGE_CMD, False))
         self.cellar.step(wall_dt_s)
 
     def _autopilot(self) -> None:

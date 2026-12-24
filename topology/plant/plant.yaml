@@ -76,6 +76,12 @@ federates:
     # source federate is part of the variant; otherwise `default` is used.
     inputs:
       - { key: utilities/glycol.supply_f, type: double, units: degF, default: 28.0 }
+      # Glycol supply pressure: the flow through an open jacket valve follows it
+      # (none with the pumps off; the default is full flow).
+      - { key: utilities/glycol.pump_psig, type: double, units: psig, default: 30.0 }
+      # CO2 supply header pressure: the bright tanks' stones and top pressure
+      # draw on it, so a shutoff of the supply stops them.
+      - { key: utilities/co2.supply_psig, type: double, units: psig, default: 60.0, variants: [full, lite] }
       - { key: building/cellar.temp_f, type: double, units: degF, default: 68.0 }
       - { key: weather/pressure.kpa, type: double, units: kPa, default: 83.4 }
       - { key: brewhouse/knockout.gpm, type: double, units: gal/min, default: 0.0, variants: [full, lite] }

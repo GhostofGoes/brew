@@ -21,6 +21,7 @@ from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.packaging import STOP_SUPPLY, PackagingFederate
 from cherrymountain_sim.packml import State
 from cherrymountain_sim.timebase import TimeBase
+from cherrymountain_sim.utilities import GLYCOL_CP, UtilitiesFederate
 
 FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 CI: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "ci" / "helics.json"
@@ -447,3 +448,81 @@ def test_the_filler_holds_without_beer_and_runs_again_when_a_tank_is_on_line() -
     assert filler.pml.state == State.EXECUTE
     lf.run(300)
     assert pkg.bottles_total > held_at + 130
+
+
+# ---------------------------------------------------------------- the utilities it lives on
+
+
+def cellar_and_utilities() -> tuple[LocalFederation, CellarFederate, UtilitiesFederate]:
+    lf = LocalFederation(HelicsConfig.load(FULL), names=["cellar", "utilities"])
+    cel, utl = lf.feds["cellar"], lf.feds["utilities"]
+    assert isinstance(cel, CellarFederate) and isinstance(utl, UtilitiesFederate)
+    utl.settings = utl.settings.model_copy(update={"autopilot": "off"})
+    utl.commands.update({"glycol.pump_run": True, "glycol.pump_speed_pct": 70.0, "co2.main_valve": True})
+    utl.commands.update({"chiller.enable": True, "chiller.supply_sp_f": 28.0})
+    utl.apply_input("building/vent.co2_shutoff_ok", 1.0)
+    return lf, cel, utl
+
+
+def test_no_glycol_flow_cools_no_beer() -> None:
+    """The jackets kept cooling with the glycol pumps off, and the loop took a
+    smaller heat load than the tanks gave up when the pumps ran slow."""
+    lf, cel, utl = cellar_and_utilities()
+    cel.settings = cel.settings.model_copy(update={"autopilot": "off"})
+    fv = cel.cellar.fermenters["FV104"]
+    bbt = cel.cellar.bbts["BBT201"]
+    fv.set_valve("side", True)
+    bbt.write("valve", True)
+    lf.run(60)
+    full = fv.fluxes.jacket_w
+    assert full > 5000.0 and bbt.jacket_w > 1000.0
+    assert cel.output_value("glycol.load_kw") == pytest.approx((full + bbt.jacket_w) / 1e3)
+    # a quarter of full speed is half of the rated flow, and the loop gets that heat
+    utl.commands["glycol.pump_speed_pct"] = 25.0
+    lf.run(60)
+    assert fv.fluxes.jacket_w == pytest.approx(full / 2, rel=0.05)
+    load = float(lf.values["cellar/glycol.load_kw"])
+    lf.step()
+    pump, ambient = 1.5 * 0.25, 0.1 * ((75.0 - 32) / 1.8 - utl.gly.temp_c)
+    taken = 3.0 * 0.25 * GLYCOL_CP * (utl.gly.return_c - utl.gly.temp_c) / 1e3
+    assert taken == pytest.approx(load + pump + ambient, rel=0.01)
+    # pumps off: the valves are open and the beer warms
+    utl.commands["glycol.pump_run"] = False
+    lf.run(60)
+    assert fv.fluxes.jacket_w == 0.0 and bbt.jacket_w == 0.0
+    assert cel.output_value("glycol.load_kw") == 0.0
+    side = fv.zone_temp_f("side")
+    lf.run(600)
+    assert fv.valve("side") and fv.zone_temp_f("side") > side
+
+
+def test_a_closed_co2_supply_stops_the_stones_and_the_top_pressure() -> None:
+    """The bright tanks drew CO2 at 60 psig with the supply valve shut (DESIGN.md 6.7)."""
+    lf, cel, utl = cellar_and_utilities()
+    cel.apply_input("building/vent.co2_relay_ok", 1.0)
+    cel.apply_input("packaging/beer.draw_gpm", 4.4)
+    serving, cond = cel.cellar.bbts["BBT202"], cel.cellar.bbts["BBT201"]
+    lf.run(20)
+    head = serving.pressure_psia
+    assert cond.stone_slpm > 0.0 and serving.regulator_slpm > 0.0
+    utl.apply_input("building/vent.co2_shutoff_ok", 0.0)  # the shutoff relay trips
+    lf.run(60)
+    assert lf.values["utilities/co2.supply_psig"] == 0.0
+    assert cond.stone_slpm == 0.0 and serving.regulator_slpm == 0.0
+    assert cel.output_value("co2.draw_slpm") == 0.0
+    lf.run(2400)
+    assert serving.pressure_psia < head - 5.0  # the filler draws the head down
+
+
+def test_the_hop_port_purge_draws_co2_and_lets_it_into_the_room(fed: CellarFederate) -> None:
+    fed.step(1.0)
+    draw, vent = fed.cellar.co2_draw_slpm, fed.cellar.co2_vent_gps
+    fed.write("hopdoser.purge_valve", True)
+    fed.step(1.0)
+    assert fed.cellar.hop_purge_slpm == 50.0
+    others = sum(b.co2_slpm for b in fed.cellar.bbts.values())
+    assert fed.cellar.co2_draw_slpm == pytest.approx(others + 50.0) and draw >= 0.0
+    assert fed.cellar.co2_vent_gps - vent == pytest.approx(1.64, abs=0.1)
+    fed.apply_input("utilities/co2.supply_psig", 0.0)
+    fed.step(1.0)
+    assert fed.cellar.hop_purge_slpm == 0.0

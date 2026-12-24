@@ -464,7 +464,7 @@ class UtilitiesFederate(Federate):
         speed = self.num("glycol.pump_speed_pct") / 100.0 if running else 0.0
         g.pump_psig = 45.0 * speed**2
         q_in = (
-            self.input("cellar/glycol.load_kw", 5.0) * min(speed / 0.5, 1.0)
+            self.input("cellar/glycol.load_kw", 5.0)
             + self.input("brewhouse/glycol.load_kw", 0.0)
             + 1.5 * speed
             + 0.1 * ((amb_f - 32) / 1.8 - g.temp_c)
