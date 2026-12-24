@@ -32,8 +32,9 @@
       the shift's good bottles over its processed ones.
     - Conveyors run while the machine they feed executes and their jam eye is
       clear; the filler's product valve is open while it executes.
-    - The keg washer follows the line commands, and its wash-water heater
-      holds 170 degF.
+    - The keg washer follows the line commands. Its wash-water heater holds
+      170 degF while the washer is in use, and is off while it is Stopped or
+      Aborted or has not been read, so it does not heat all night.
   Alarms are generated from alarms.json by plcbuild.py at the ALARMS marker.
 
   Units: raw registers, PackML codes as-is, speeds in bottles/min x 10.
@@ -43,6 +44,7 @@ PROGRAM plc_packaging
   (* LOCATED_VARS: plcbuild.py splices the located variables and alarm instances here. *)
 
   VAR CONSTANT
+    STATE_UNREAD : UINT := 0;       (* Undefined: what a machine that has not been read shows *)
     STATE_STOPPED : UINT := 2;
     STATE_EXECUTE : UINT := 6;
     STATE_ABORTED : UINT := 9;
@@ -212,7 +214,10 @@ PROGRAM plc_packaging
   ELSIF PKG_KEG_TT01_PV >= KEG_WASH_OFF THEN
     keg_heat := FALSE;
   END_IF;
-  PKG_KEG_HS01_CMD := keg_heat;
+  PKG_KEG_HS01_CMD := keg_heat
+    AND PKG_KEG_PACKML_STATE <> STATE_UNREAD
+    AND PKG_KEG_PACKML_STATE <> STATE_STOPPED
+    AND PKG_KEG_PACKML_STATE <> STATE_ABORTED;
 
   (* ALARMS: plcbuild.py generates the alarm logic here. *)
 END_PROGRAM

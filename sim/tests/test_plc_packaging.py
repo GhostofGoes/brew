@@ -79,7 +79,8 @@ class Plc:
             self.keg_heat = True
         elif wash_f >= 175.0:
             self.keg_heat = False
-        out["kegger.heater"] = self.keg_heat
+        idle = (State.UNDEFINED, State.STOPPED, State.ABORTED)
+        out["kegger.heater"] = self.keg_heat and state("kegger") not in idle
         return out
 
 
@@ -387,6 +388,46 @@ def test_a_speed_that_dips_for_a_moment_costs_a_moment() -> None:
     assert filler.processed >= before + 29
 
 
+def test_the_wash_heater_holds_its_band_in_the_shift_and_is_off_after_it() -> None:
+    """The wash water read 160 degF whenever the heater was on. The PLC switches
+    it off at 175, so it drew 12 kW day and night."""
+    rig = Rig(BEFORE_SHIFT)
+    rig.no_random_jams()
+    rig.scan(3600)  # the shift, and time to heat the tank up
+    kw: list[float] = []
+    temps: list[float] = []
+    for _ in range(2 * 3600):
+        rig.scan(1)
+        kw.append(float(rig.fed.output_value("load.kegwasher.kw")) - 1.5)
+        temps.append(float(rig.fed.values()["packaging/kegger.wash_temp_f"]))
+    assert rig.state("kegger") == State.EXECUTE
+    assert 160.0 < min(temps) and max(temps) < 176.0
+    assert set(kw) == {0.0, 12.0}  # it cycles
+    assert 5.0 < sum(kw) / len(kw) < 8.0  # 250 h of the 450 h of shifts a year (DESIGN.md 7.2)
+    rig.plc.line_cmd = STOP
+    rig.scan(10)
+    assert rig.fed.heater is False
+    rig.scan(90)
+    assert rig.fed.output_value("load.kegwasher.kw") == 0.0
+
+
+def test_a_dead_packaging_bus_draws_nothing() -> None:
+    """The heater kept its 12 kW, and the line its base load, through an outage."""
+    rig = Rig()
+    rig.no_random_jams()
+    rig.start_line()
+    rig.scan(300)
+    hot = rig.fed.wash_f
+    assert rig.fed.heater and hot > 80.0
+    rig.fed.apply_input("power/bus.pkg.energized", 0.0)
+    rig.scan(1)
+    rig.fed.write("kegger.heater", True)
+    rig.scan(1)
+    loads = {k: v for k, v in rig.fed.values().items() if k.startswith("packaging/load.")}
+    assert loads == {"packaging/load.line.kw": 0.0, "packaging/load.kegwasher.kw": 0.0}
+    assert rig.fed.wash_f < hot
+
+
 # ---------------------------------------------------------------- the shift at the panel
 
 #: A Tuesday. The shift is 06:00 to 14:30, Monday to Friday.
@@ -607,6 +648,22 @@ def test_a_held_button_is_one_command_and_the_hmi_goes_first(st_packaging: st_en
     scan(13)  # not a PackML command
     scan(0)
     assert given[-2:] == [0, 0]
+
+
+def test_the_program_heats_the_wash_water_only_while_the_washer_is_in_use(
+    st_packaging: st_engine.CompiledPlc,
+) -> None:
+    plc = st_packaging.fresh()
+    heats: dict[int, int] = {}
+    for i, state in enumerate((State.UNDEFINED, State.STOPPED, State.ABORTED, State.EXECUTE, State.HELD)):
+        plc.set("PKG_KEG_TT01_PV", 1000)
+        plc.set("PKG_KEG_PACKML_STATE", int(state))
+        plc.scan(i * 100_000_000)
+        heats[state] = plc.get("PKG_KEG_HS01_CMD")
+    assert heats == {State.UNDEFINED: 0, State.STOPPED: 0, State.ABORTED: 0, State.EXECUTE: 1, State.HELD: 1}
+    plc.set("PKG_KEG_TT01_PV", 1750)
+    plc.scan(600_000_000)
+    assert plc.get("PKG_KEG_HS01_CMD") == 0
 
 
 class Counts:

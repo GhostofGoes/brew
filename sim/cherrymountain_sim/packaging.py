@@ -102,6 +102,23 @@ MIN_AIR_PSIG: float = 60.0
 FILLERS: frozenset[str] = frozenset({"filler", "kegger"})
 #: What the keg filler draws while it fills, gal/min (15.5 gal in 3 min).
 KEG_GPM: float = 15.5 / 3.0
+#: The keg washer's hot water (a notional machine): a 20 gal (75 L) tank with a
+#: 12 kW heater, of which a keg takes about a gallon that cold water replaces.
+#: At a keg every three minutes the heater runs a little over half the time,
+#: the 250 h/yr of DESIGN.md §7.2.
+WASH_HEATER_KW: float = 12.0
+WASH_TANK_L: float = 75.0
+WASH_KEG_L: float = 4.0
+WASH_KJ_PER_F: float = WASH_TANK_L * 4.186 / 1.8
+#: Heat the tank loses to the room, kW per °F over it (0.5 kW at 170 °F).
+WASH_LOSS_KW_PER_F: float = 0.005
+WASH_ROOM_F: float = 70.0
+WASH_COLD_F: float = 60.0
+#: Water boils at 202 °F at the site's pressure: the tank gets no hotter.
+WASH_BOIL_F: float = 202.0
+#: The thermostat of the wash water, as plc-packaging has it, °F.
+WASH_ON_F: float = 165.0
+WASH_OFF_F: float = 175.0
 BOTTLE_LINE: tuple[str, ...] = ("rinser", "filler", "coder", "labeler", "packer")
 
 
@@ -286,6 +303,7 @@ class PackagingFederate(Federate):
     shift_bottles: int
     product_open: bool
     heater: bool
+    wash_f: float
     shift_days: set[str]
     fill: FillRecord
     #: The code of the panel button the line operator holds down (0: none).
@@ -322,6 +340,7 @@ class PackagingFederate(Federate):
         self.shift_bottles = 0
         self.product_open = False
         self.heater = False
+        self.wash_f = WASH_ROOM_F
         self.shift_days = set()
         self.panel_cmd = 0
         self.panel_release_t = 0.0
@@ -496,6 +515,7 @@ class PackagingFederate(Federate):
         m = self.machines["kegger"]
         while True:
             if self._works(m) and m.one_done():
+                self.wash_f += (WASH_COLD_F - self.wash_f) * WASH_KEG_L / WASH_TANK_L
                 m.processed += 1
                 if self.rng.random() < m.spec.reject:
                     m.defective += 1
@@ -578,9 +598,12 @@ class PackagingFederate(Federate):
 
     def _operator(self) -> None:
         in_shift = self._shift()
-        powered = self.input("power/bus.pkg.energized", 1.0) >= 0.5
+        powered = self.powered
         self.product_open = in_shift and powered
-        self.heater = in_shift and powered
+        if not (in_shift and powered) or self.wash_f >= WASH_OFF_F:
+            self.heater = False
+        elif self.wash_f < WASH_ON_F:
+            self.heater = True
         for m in self.machines.values():
             st = m.pml.state
             if not in_shift or not powered:
@@ -651,9 +674,24 @@ class PackagingFederate(Federate):
         filler = self.machines["filler"]
         return self.supply_psia < LOW_BOWL_PSIA or filler.stop_reason == STOP_SUPPLY
 
+    @property
+    def powered(self) -> bool:
+        """The packaging bus (PP-PKG) is energized."""
+        return self.input("power/bus.pkg.energized", 1.0) >= 0.5
+
+    @property
+    def heater_kw(self) -> float:
+        """What the wash heater draws: nothing on a dead bus, whatever its command."""
+        return WASH_HEATER_KW if self.heater and self.powered else 0.0
+
+    def _wash(self, dt: float) -> None:
+        """The wash water's temperature: the heater against the loss to the room."""
+        kw = self.heater_kw - WASH_LOSS_KW_PER_F * (self.wash_f - WASH_ROOM_F)
+        self.wash_f = min(self.wash_f + kw * dt / WASH_KJ_PER_F, WASH_BOIL_F)
+
     def advance(self, wall_dt_s: float) -> None:
         """Run the line ``wall_dt_s`` seconds."""
-        powered = self.input("power/bus.pkg.energized", 1.0) >= 0.5
+        powered = self.powered
         if not powered:
             for m in self.machines.values():
                 if m.pml.state not in (State.ABORTED, State.ABORTING):
@@ -667,6 +705,7 @@ class PackagingFederate(Federate):
             self._recover()
         for m in self.machines.values():
             m.pml.step(wall_dt_s)
+        self._wash(wall_dt_s)
         self.env.run(until=self.env.now + wall_dt_s)
 
     # -- publications ------------------------------------------------------------------
@@ -709,7 +748,7 @@ class PackagingFederate(Federate):
             case "product_valve":
                 return self.product_open
             case "wash_temp_f":
-                return 160.0 if self.heater else 70.0
+                return self.wash_f
             case "heater":
                 return self.heater
             case "cmd":
@@ -750,6 +789,8 @@ class PackagingFederate(Federate):
             case "fill.under_mav":
                 return float(self.fill.under_mav)
             case "load.line.kw":
+                if not self.powered:
+                    return 0.0
                 kw = sum(
                     self.machines[n].spec.kw
                     for n in BOTTLE_LINE
@@ -757,7 +798,7 @@ class PackagingFederate(Federate):
                 )
                 return kw + (4.0 if running else 0.5)
             case "load.kegwasher.kw":
-                return (12.0 if self.heater else 0.0) + (1.5 if kegger.executing else 0.0)
+                return self.heater_kw + (1.5 if kegger.executing else 0.0)
         raise KeyError(f"no output {name}")
 
     def oee(self) -> dict[str, float]:
