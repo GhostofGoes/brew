@@ -291,6 +291,23 @@ def test_the_spunding_setpoint_moves_once_at_terminal_gravity(template: st_engin
     assert seen == [2410, 1310, 2410, 1310]
 
 
+def test_a_warm_setpoint_does_not_take_the_carbonation_target_with_it(template: st_engine.CompiledPlc) -> None:
+    """At 60 degF the stone can reach 1.6 vol. The program wrote that back over the
+    operator's target, which stayed there when the tank was cold again."""
+    b = Bench(template)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1, CEL_BBT201_AT01_PV=200, CEL_BBT201_PT01_PV=2000)
+    b.scan(610)  # the CO2 inhibit's release delay
+    assert b.plc.get("CEL_BBT201_FCV01_OUT") == 1000
+    b.scan(5, CEL_BBT201_TT01_SP=6000)
+    assert b.plc.get("CEL_BBT201_FCV01_OUT") == 0  # 2.0 vol is over what 60 degF can hold
+    assert b.plc.get("CEL_BBT201_PT01_SP") <= 2520
+    assert b.plc.get("CEL_BBT201_AT01_SP") == 260
+    b.scan(5, CEL_BBT201_TT01_SP=3400)
+    assert b.plc.get("CEL_BBT201_AT01_SP") == 260 and b.plc.get("CEL_BBT201_FCV01_OUT") == 1000
+    b.scan(2, CEL_BBT201_AT01_SP=900)
+    assert b.plc.get("CEL_BBT201_AT01_SP") == 350  # the operator's range still holds
+
+
 def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(template: st_engine.CompiledPlc) -> None:
     """Nine hours of the full plant's cellar with plc-cellar in control: before
     the profile, its fixed setpoints left every fermenter but FV-104 warm for

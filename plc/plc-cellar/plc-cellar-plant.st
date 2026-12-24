@@ -26,8 +26,9 @@
       more than HEAD_MARGIN above that pressure or at HEAD_MAX (0.5 psi under
       the 26.1 psia high-pressure alarm), so neither that alarm nor the 15 psig
       relief valve trips in normal running. A target whose equilibrium is above
-      HEAD_MAX - HEAD_MARGIN cannot be reached, so AT01.SP is clamped to the
-      most that can (VOL_MAX, solved from the same fit), and the HMI shows it.
+      HEAD_MAX - HEAD_MARGIN cannot be reached: the program works to the most
+      that can (VOL_MAX, solved from the same fit) and leaves the operator's
+      AT01.SP as it is, so the target stands again when the setpoint is colder.
     - BBT-202 feeds the bottling line: its outlet opens while it holds beer
   Shared equipment:
     - the cellar CO2 life-safety interlock (DESIGN.md 6.7): CEL.SYS.XS01.CO2_OK
@@ -493,7 +494,6 @@ PROGRAM plc_cellar
     VOL_PV := CEL_BBT201_AT01_PV, PSIA_PV := CEL_BBT201_PT01_PV,
     INHIBIT := CEL_SYS_XS01_CO2_INHIBIT);
   CEL_BBT201_PT01_SP := bbt201_carb.PSIA_SP;
-  CEL_BBT201_AT01_SP := MIN(CEL_BBT201_AT01_SP, bbt201_carb.VOL_MAX);
   CEL_BBT201_FCV01_OUT := bbt201_carb.VALVE;
   CEL_BBT201_XV01_CMD := FALSE;  (* BBT-201 is carbonating, not feeding *)
 
@@ -503,7 +503,6 @@ PROGRAM plc_cellar
     VOL_PV := CEL_BBT202_AT01_PV, PSIA_PV := CEL_BBT202_PT01_PV,
     INHIBIT := CEL_SYS_XS01_CO2_INHIBIT);
   CEL_BBT202_PT01_SP := bbt202_carb.PSIA_SP;
-  CEL_BBT202_AT01_SP := MIN(CEL_BBT202_AT01_SP, bbt202_carb.VOL_MAX);
   CEL_BBT202_FCV01_OUT := bbt202_carb.VALVE;
   CEL_BBT202_XV01_CMD := CEL_BBT202_LT01_PV > BBT_FEED_MIN_LEVEL;
 
