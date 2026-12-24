@@ -339,8 +339,10 @@ Then do these steps in order:
    docker exec phenix phenix config get experiment/cherrymountain-ci -o json -p | grep -A40 '"cherrymountain"'
    ```
 
-   Look for `"provisioned": "n/m"`. For each host, look for `provisioned`,
-   `pending`, `failed`, or `unreachable`.
+   Look for `"provisioned": "n/m"`. The two numbers are equal when every host
+   is ready. For each host, look for `provisioned`, `pending`, `failed`, or
+   `unreachable`. The app has nothing to examine on a `not-checked` host, and
+   does not count it.
 
 5. Make sure that the mirror option is set (`full`). This command must print
    `"dfDefault": "set"`:

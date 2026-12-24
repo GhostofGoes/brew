@@ -77,7 +77,8 @@ def test_post_start_records_pending_and_no_kpis(
     assert prov["sim-process"] == {"state": "provisioned"}
     assert prov["sim-ctl"] == {"state": "not-checked"}
     assert prov["rio-cellar"] == {"state": "not-checked"}
-    assert st["provisioned"] == "1/5"
+    # Only the hosts that have a unit to check count.
+    assert st["provisioned"] == "1/3"
     assert st["kpis"]["available"] is False
     assert "no tunnel to sim-ctl:8080" in st["kpis"]["reason"]
     assert (
@@ -148,7 +149,7 @@ def test_running_reads_kpis_through_the_tunnel(
     app = run_app("running")
     st = status(app)
     assert seen["url"] == "http://127.0.0.1:57571"
-    assert st["provisioned"] == "3/5"
+    assert st["provisioned"] == "3/3"
     k = st["kpis"]
     assert k["available"] is True
     assert k["batches"] == 2
@@ -201,7 +202,7 @@ def test_running_asks_only_the_hosts_not_provisioned_yet(
     patch_exec(monkeypatch, fake)
     st = status(run_app("running", exp=experiment))
     assert sorted(vm for vm, _ in fake.commands) == ["scada-fuxa", "sim-process"]
-    assert st["provisioned"] == "3/5"
+    assert st["provisioned"] == "3/3"
     assert st["provisioning"]["plc-cellar"] == {"state": "provisioned"}
 
     fake = FakeVms(active)
@@ -232,6 +233,23 @@ def test_post_start_never_fails_the_start(
     assert st["error"] == "ConnectionRefusedError"
     with pytest.raises(ConnectionRefusedError):
         run_app("running")
+
+
+def test_a_pass_that_can_look_clears_the_error_of_post_start(
+    run_app: RunApp,
+    mm: MagicMock,
+    experiment: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    experiment["status"]["apps"]["cherrymountain"] = {
+        "stage": "post-start",
+        "error": "ConnectionRefusedError",
+    }
+    patch_exec(monkeypatch, FakeVms({}))
+    mm.cc_tunnel_list.return_value = []
+    st = status(run_app("running"))
+    assert st["stage"] == "running"
+    assert "error" not in st
 
 
 def test_dry_run_observes_nothing(run_app: RunApp, mm: MagicMock) -> None:

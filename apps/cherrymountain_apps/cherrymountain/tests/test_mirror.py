@@ -185,7 +185,7 @@ def test_post_start_sets_df_default_on_every_cluster_host(
     assert rec["updated"]
     # The provisioning check of the stage still ran and recorded its own.
     assert status(app)["stage"] == "post-start"
-    assert status(app)["provisioned"] == "3/5"
+    assert status(app)["provisioned"] == "3/3"
 
 
 def test_every_target_gets_its_port_set(
@@ -365,7 +365,7 @@ def test_a_running_pass_that_fails_still_reports_provisioning(
     app = run_app("running", exp=with_mirror(experiment))
     assert record(app)["dfDefault"] == "incomplete"
     assert status(app)["stage"] == "running"
-    assert status(app)["provisioned"] == "3/5"
+    assert status(app)["provisioned"] == "3/3"
 
 
 # ------------------------------------------------------------------ the pieces

@@ -213,7 +213,8 @@ class CherryMountain(AppBase):
             if len(kept) != len(injects):
                 node["injections"] = kept
 
-    def _set_status(self, values: dict[str, Any]) -> None:
+    def _set_status(self, values: dict[str, Any], drop: str | None = None) -> None:
+        """Merge ``values`` into this app's status, without the key ``drop``."""
         status: Any = self.experiment.get("status")
         if not status:
             self.experiment["status"] = {}
@@ -227,6 +228,8 @@ class CherryMountain(AppBase):
             **(current.to_dict() if isinstance(current, Box) else current),
             **values,
         }
+        if drop is not None:
+            merged.pop(drop, None)
         apps[self.name] = merged
 
     def _exec(self, vm: str, cmd: str, timeout: float, grace: float) -> dict[str, Any]:
@@ -472,6 +475,9 @@ class CherryMountain(AppBase):
             config.sim_ctl.event_port,
             config.sim_ctl.timeout,
         )
+        # A host without a provisioning unit (a router, a field device) has
+        # nothing to wait for: counting it, a healthy range would never show n/n.
+        checked: int = sum(1 for c in checks.values() if c.state != "not-checked")
         done: int = sum(1 for c in checks.values() if c.state == "provisioned")
         self._set_status(
             {
@@ -481,12 +487,14 @@ class CherryMountain(AppBase):
                     name: c.model_dump(exclude_defaults=True)
                     for name, c in sorted(checks.items())
                 },
-                "provisioned": f"{done}/{len(checks)}",
+                "provisioned": f"{done}/{checked}",
                 "kpis": kpis.model_dump(),
-            }
+            },
+            # What a post-start that could not look has recorded.
+            drop="error",
         )
         logger.info(
-            f"{self.name}: {done} of {len(checks)} hosts provisioned; KPIs available: {kpis.available}"
+            f"{self.name}: {done} of {checked} hosts provisioned; KPIs available: {kpis.available}"
         )
 
     def _provisioned_before(self) -> set[str]:
