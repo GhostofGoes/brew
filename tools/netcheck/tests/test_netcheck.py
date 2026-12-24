@@ -214,7 +214,7 @@ def test_a_stale_dns_zone_is_caught(tree: Path) -> None:
 
 
 def test_a_mgmt_host_in_the_dns_zone_is_caught(tree: Path) -> None:
-    """Every zone can ask ot-svc, and MGMT is the simulation's back-plane."""
+    """Every plant zone can ask ot-svc, and MGMT is the simulation's back-plane."""
     hosts: Path = tree / "phenix-injects" / "ot-svc" / "plant.hosts"
     hosts.write_text(hosts.read_text() + "172.16.10.1 sim-ctl\n")
     assert has(run(tree), "plant.hosts", "sim-ctl", "MGMT")

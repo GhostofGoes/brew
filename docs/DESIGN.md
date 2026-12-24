@@ -2044,7 +2044,8 @@ notional design targets):
 - **Visibility is not containment.** Excluding MGMT from the mirror and
   hiding it in the SoH graph are visibility choices only. A compromised
   device controls its own nftables, so exercise rules treat MGMT as out of
-  bounds.
+  bounds. The plant's DNS on ot-svc has no name on MGMT either, because the DMZ
+  and every plant zone may ask it; `netcheck` keeps it so.
 
 ### 10.2 VLAN and IP plan
 
@@ -2543,11 +2544,12 @@ uploaded.
    uploads the ZIP (`POST /api/upload-file`, field `file`), polls
    `/api/compilation-status`, and calls `/api/start-plc`. `START:OK` does not
    prove the program loaded, so the script then polls `/api/status` for
-   `STATUS:RUNNING`. Right after an upload, `compilation-status` might still
-   report the previous build's `SUCCESS` or `FAILED` (unverified on a VM), which
-   would start the old program; the script and `cm_plc_tool.py` therefore accept
-   a final state only after this upload has shown a busy state, or after a
-   60-second grace. `cm_plc_tool.py --json` prints the outcome as one JSON
+   `STATUS:RUNNING`. The runtime sets `compilation-status` to `COMPILING`
+   before it answers an accepted upload (read in the source of v4.3.2), so the
+   state of the previous build cannot be taken for this one. As a guard against
+   a version that changes this order, the script and `cm_plc_tool.py` accept a
+   final state only after a busy state, or after a 60-second grace.
+   `cm_plc_tool.py --json` prints the outcome as one JSON
    object for scripted use.
 5. The runtime auto-starts the program on later boots (checked with a
    container restart only).
@@ -2969,7 +2971,10 @@ detected from session metadata and the EWS's logs, not from request contents
   deletes the shared `ridgeline-tech` account of earlier versions;
   `70-ews-vendor.sh` creates the EWS accounts and locks the shared `ridgeline`
   one. Every Guacamole login, recording, EWS session, and `cm-plc-tool` event
-  therefore names a person. Wazuh rules 100400–100402 key on the `ridgeline-`
+  therefore names a person: the tool takes the name from the account of its
+  process, and the SCORCH run starts it as the first technician. The event is a
+  record of honest use, not proof, because every local user of the EWS can write
+  such a line to syslog. Wazuh rules 100400–100402 key on the `ridgeline-`
   prefix, and 100403 alerts on a login as the shared account. vendor-ws's
   scripted session signs in as the first technician.
 - **MFA strength (accepted training-range risk).** TOTP is not
@@ -3759,13 +3764,18 @@ The runs in `scenario-full.yml`, by run number:
 | 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high`, pause 15m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap |
 | 4 | `packaging-shift` | soh | pcap (plc-packaging IF1, rio-packaging IF0), qos (50 ms and 1 % loss on plc-packaging's field link), plantevent jams of the labeler and the filler, pause 45m | remove qos, stop pcap |
 
-The `cc` validators run on the phenix host. Run 0's `break` step needs a
-terminal (`docker exec -it`), and its `expect-malcolm` step matches the start
-of a Suricata signature or Zeek notice name, because Malcolm indexes
-`rule.name` as a keyword. None of the runs has run on a range. Not in them
-yet: `loop` with `replace` to randomize event times and magnitudes, vmstats
-and hoststats, and a collector stage (OEE from InfluxDB), which are
-[future work](FUTURE_WORK.md#exercise-support). Validate the configs
+The `cc` validators run on the phenix host; `tests/soc` runs each one on output
+that must pass and on output that must fail. Run 0's `break` step waits without
+a time limit until somebody clicks **Exit** in its terminal on the run's page in
+the phenix UI, because `phenix ui` does the run and not the command that started
+it. In the scripted session, a session that the server ends before its 90 s are
+over fails the step. The session does not prove the login on the EWS (xrdp draws
+its error screen too); Wazuh rule 100402 in `expect-wazuh` does. The
+`expect-malcolm` step matches the start of a Suricata signature or Zeek notice
+name, because Malcolm indexes `rule.name` as a keyword. None of the runs has run
+on a range. Not in them yet: `loop` with `replace` to randomize event times and
+magnitudes, vmstats and hoststats, and a collector stage (OEE from InfluxDB),
+which are [future work](FUTURE_WORK.md#exercise-support). Validate the configs
 offline with `phenix-scorch-validate`.
 
 The `plantevent` component reaches the sim-ctl event API through the
@@ -4206,8 +4216,8 @@ a copy drifts or a brand color equals an alarm color.
 |---|---|---|---|
 | FUXA (scada-fuxa, bas-fuxa) | Header, menu with the mark, sign-in box, tab icon and title | The project's layout colors and logo, a header label, the layout's custom styles, an injected `favicon.ico` and mark, and `66-fuxa-brand.sh` for the page title (FUXA has no title setting) | Yes, in a FUXA 1.3.6 server (scada-fuxa) |
 | cm-viz | Page frame, mark, tab icon | The page's stylesheet reads `tokens.css`; colors that carry meaning are left alone | Yes |
-| Guacamole sign-in (dmz-jump) | Page, card, mark, name, Login button | A branding extension (`cherrymountain-brand.jar`), which `sync.py` builds and the compose file mounts | In part: the extension loaded when the stack ran on its pinned images (the web app listed it, and its translation returned the brewery's name), but the page was not looked at; its look was rendered from the web app's own CSS and the jar's files |
-| Grafana (historian, sim-ctl) | Logo, tab icon, sign-in background; dashboard lines in the chart colors | `cm-grafana-brand` replaces Grafana's image files at boot, because open-source Grafana has no logo setting; the app renders the dashboards with the colors | No: the script ran on the package's file tree |
+| Guacamole sign-in (dmz-jump) | Page, card, mark, name, Login button | A branding extension (`cherrymountain-brand.jar`), which `sync.py` builds and the compose file mounts | Yes, in the pinned containers: the sign-in, one-time-code, and TOTP enrollment pages. The colors of a focused field and of the enrollment page's links are set again in `brand.css`, because Guacamole's own are for a white page |
+| Grafana (historian, sim-ctl) | Logo, tab icon, sign-in background; dashboard lines in the chart colors | `cm-grafana-brand` replaces Grafana's image files at boot, because open-source Grafana has no logo setting; the app renders the dashboards with the colors | In part: the sign-in page and the menu in the `grafana/grafana:12.4.14` container, after the script ran there. The hosts install the package, on whose file tree the script ran |
 | Desktops (HMI stations, ews, corp-ws, vendor-ws, soc-analyst) | Wallpaper, launcher icon | `cm-brand-wallpaper` at login sets the wallpaper and keeps it against the image's default | No |
 | xrdp login screen (ews) | Title, screen and box colors, title bar, the mark | `cm-brand-xrdp` at boot sets five keys of `xrdp.ini`'s `[Globals]` section from `xrdp.conf`, which `sync.py` makes from the tokens; the mark is a 240x140 BMP, the format xrdp reads. The vendor's Guacamole session signs in with stored credentials and never shows this screen | No: the script ran on the `xrdp.ini` of noble's package (0.9.24) |
 
@@ -4692,8 +4702,7 @@ lists everything that is left to do.
 | Hardened systemd units are verified offline only | A seccomp emulation of the unit sandboxes checks them; it found that every HELICS federate died under `cm-federate@.service` (no `AF_NETLINK` for `getifaddrs`; `sched_setscheduler` and `mbind` are in the filtered `@resources`) and that `cm-bbmd.service` killed the BBMD at import (readline calls `setfsuid`), both fixed. A later review found four more of the kind, also fixed: `cm-wazuh-provision.service` filtered `setpriority`, which PAM calls in every `runuser`, and lacked the `@pkey` calls of the dashboard's Node 18 tool; `cm-guacamole.service` had no `HOME`, without which the Docker CLI under `ProtectHome` does not find its compose plugin; `fuxa.service` hid the directory where FUXA's OPC UA client keeps its certificates; and `cm-malcolm-provision` read `/proc/meminfo`, which `ProcSubset=pid` hides. The first VM run checks `DynamicUser` with `StateDirectory`, read-only paths, `MemoryDenyWriteExecute`, and `ProcSubset=pid` on `fuxa.service`, the federate units, and the Wazuh provisioning unit's Java tools at runtime, because `systemd-analyze` cannot |
 | `CM_REF` in `cm-sim` trails `sim/` changes (`OTSIM_REF` is pinned to the tested ot-sim `9dc33047`) | It did trail once: with that image the cellar and packaging federates stopped at their first step. `cm-sim` now records the tree ids of the two packages (`sim/cherrymountain_sim`, `viz/cherrymountain_viz`) at `CM_REF`, and a test fails from the commit after a change to either until the pin and the ids move (`tests/soc/test_image_python.py`) |
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |
-| Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `f4e4ceb`); whether `compilation-status` reports a stale `SUCCESS` right after an upload (the guard in §12.1 is in place either way); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; BACpypes3 with several `--bbmd` arguments; the OpenPLC upload accepting `debug_map.json` in the ZIP; the OPC UA namespace index 2 and the S7 tag types the full FUXA projects assume, against the range's own PLCs; the new SCORCH runs; and the five PLC programs in a runtime |
-| Script tests still missing | Open: `cm-load-images` and the ot-svc chrony and dnsmasq hooks have no tests (`cm-vyos-config.sh`, `cm_selftest_pcap.py`, and `cm-malcolm-provision`'s sid guard do) |
+| Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `f4e4ceb`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; the OpenPLC upload accepting `debug_map.json` in the ZIP; the OPC UA namespace index 2 and the S7 tag types the full FUXA projects assume, against the range's own PLCs; the new SCORCH runs; and the five PLC programs in a runtime |
 | plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; the month's peak, the last exercise day, and the rollover state are not retained across a PLC restart; the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, and nothing sets it yet; and the PLC sheds for its first scans after a start (its inputs read 0), then recloses the feeders 60 s apart |
 | rtu-der's DNP3 map exposes the relay-main breaker and MSB feeder commands (BO 0-3) and the site's own setpoints to the utility master, because plantgen maps every FIELD-PWR point | Detection (Suricata 9000138/9000139, Zeek `DNP3_Breaker_Command`); open: a utility-only FEP map in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config |
 | OpenPLC's `modbus_master` keeps the last input value on a lost RIO link (`error_handling: keep-last-value`), so an interlock input such as the cellar CO₂ relay holds its last state when rio-cellar is unreachable | Open: a RIO heartbeat point (a counter the RIO increments) that each PLC watches, failing its interlocks safe on a stale count ([§6.7](#67-cellar-co2-life-safety-interlock)) |

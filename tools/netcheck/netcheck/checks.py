@@ -1010,7 +1010,7 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
 def check_services(root: Path, v: m.Variant) -> list[Finding]:
     """ot-svc's DNS zone lists every plant address and none of MGMT.
 
-    Every zone can ask ot-svc, and MGMT is the back-plane of the simulation: it is out of
+    The DMZ and every plant zone can ask ot-svc, and MGMT is the back-plane of the simulation: it is out of
     bounds in an exercise, and a brewery's DNS would not know it (DESIGN.md 10.1)."""
     out: list[Finding] = []
     c: str = f"{v.name}/services"
