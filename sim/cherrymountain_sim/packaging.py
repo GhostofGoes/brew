@@ -201,8 +201,8 @@ SPECS: dict[str, MachineSpec] = {
 BUFFER_CAPACITY: int = 120
 #: Seconds a machine waits starved or blocked before it suspends.
 SUSPEND_AFTER_S: float = 5.0
-#: Seconds the line operator holds a button of the panel down. plc-packaging
-#: reads the panel about once a second (its Modbus poll of rio-packaging).
+#: Seconds the line operator holds a button of the panel down: a few steps of
+#: the federation, which passes the panel on to plc-packaging once a second.
 PANEL_PRESS_S: float = 3.0
 #: Seconds between two presses: the machines' states take a few seconds to show
 #: what the last one did (PLC scan, Modbus write, PackML transition, poll).

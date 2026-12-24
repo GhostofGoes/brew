@@ -18,9 +18,10 @@ comes from plantgen's ``tags.json``, the same table ot-sim and the PLC's
 
 An engine is anything with ``set``, ``get``, and ``scan``: the compiled ST of the
 program (``tests/st_engine.py``) or a Python model of it
-(``tests/plc_power_model.py``). The loop does not model the Modbus polling
-delay, so it runs one scan per federation step (the program's task runs every
-100 ms and its polls take about a second in the plant).
+(``tests/plc_power_model.py``). The loop runs one scan per federation step. In
+the plant the program scans and polls every 100 ms, but ot-sim passes values on
+once per step, the last one of each tag: a test of anything shorter than a step
+runs more scans itself (``tests/test_plc_packaging.py``).
 """
 
 from __future__ import annotations

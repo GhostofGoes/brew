@@ -126,8 +126,8 @@ class ControlPath:
         """One second of the whole plant: the federates, ten PLC scans, the engine."""
         self.lf.step(1.0)
         self.t += 1
-        # The RIO is polled about once a second (plcloop.py): the inputs are read before
-        # the last scan of the second and the outputs written after it.
+        # The RIO's values pass to and from the federation once a second (plcloop.py): the
+        # inputs are read before the last scan of the second and the outputs written after it.
         for k in range(SCANS_PER_SECOND - 1):
             self.plc.scan(round((self.t + k / SCANS_PER_SECOND) * 1e9))
         self.link.scan(self.lf.values, self.lf.feds, self.t + (SCANS_PER_SECOND - 1) / SCANS_PER_SECOND)
