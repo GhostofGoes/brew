@@ -4108,7 +4108,7 @@ WebGL, VNC, and low-CPU displays, and redraws only when a frame arrives. The
 gas layer is a picture of the room's one well-mixed value, not a dispersion
 model ([§8.3](#83-recommendation)); the page and `viz/README.md` say so.
 
-**Technology.** three.js 0.186.1 (MIT), vendored unmodified in the package
+**Technology.** three.js 0.187.0 (MIT), vendored unmodified in the package
 (`viz/cherrymountain_viz/web/vendor/three`, with its license; the npm tarball's
 SHA-256 is in `viz/README.md`), so the air-gapped range loads nothing from a
 CDN. The geometry is built in code; there are no binary assets. The bridge is

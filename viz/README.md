@@ -67,13 +67,13 @@ VNC, and low-CPU displays; it redraws only when a frame arrives.
 | `cherrymountain_viz/scenarios.py` | The offline scenarios: `none`, `co2-leak`, `co2-attack`, `spunding-attack`, `outage` |
 | `cherrymountain_viz/server.py` | One port: the page, the read-only `/ws`, `/frame.json`, `/healthz`; a CSP that allows nothing off the server |
 | `cherrymountain_viz/web/` | `index.html`, `app.js`, `scenes/{common,cellar,power}.js`, `svg.html`/`svg.js`, styles |
-| `cherrymountain_viz/web/vendor/three/` | three.js 0.186.1 (MIT, `LICENSE`), vendored unmodified from the npm tarball |
+| `cherrymountain_viz/web/vendor/three/` | three.js 0.187.0 (MIT, `LICENSE`), vendored unmodified from the npm tarball |
 | `cherrymountain_viz/web/brand/` | The brewery's mark (`icon.svg`, `icon-small.svg`), the tab icon (`favicon.ico`), and `tokens.css`: copies of `../brand/` and a file made from its `tokens.json`. Written by `../sync.py`, never by hand |
 | `tests/` | Frames, the server and its WebSocket, the sim-ctl source against the real event API, the scenarios; `test_browser.py` (marked `browser`) |
 | `tools/shoot.cjs`, `tools/screenshots.py` | Screenshots of the scenes with the offline harness |
 
-The vendored files match `three-0.186.1.tgz` from the npm registry (tarball
-SHA-256 `8cd068708ea44f2c73c944b1cead2ba2f0d5c15c8fc194e5700f4e4f4a033fe7`):
+The vendored files match `three-0.187.0.tgz` from the npm registry (tarball
+SHA-256 `ff540832ded0cfe919764d24a3d88f3e2a05f23303f876423e4f893841e90728`):
 `build/three.module.js`, `build/three.core.js`,
 `examples/jsm/controls/OrbitControls.js`, and `LICENSE`. To bump, replace them
 from the new tarball and run the browser test.
