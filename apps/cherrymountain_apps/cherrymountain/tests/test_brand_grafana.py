@@ -135,7 +135,10 @@ def test_the_ground_truth_dashboard_colors_each_federate(ctx: Context) -> None:
     ]
     assert events["type"] == "logs"
     assert "fieldConfig" not in events
-    # the dashboard the cm-sim image used to carry, query for query
+    # An event is a document with an `event` object, from any federate, and does
+    # not count as one of the periodic documents that show a federate is alive.
+    assert events["targets"][0]["query"] == "_exists_:event.id"
+    assert docs["targets"][0]["query"] == "NOT _exists_:event.id"
     assert docs["targets"][0]["bucketAggs"][0] == {
         "id": "2",
         "type": "terms",

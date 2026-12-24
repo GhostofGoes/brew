@@ -1002,7 +1002,8 @@ def grafana_dashboard(ctx: Context) -> dict[str, Any]:
 
 def ground_truth_dashboard(ctx: Context) -> dict[str, Any]:
     """The white cell's dashboard on sim-ctl (OpenSearch ground truth): documents per
-    federate, and the scenario events. It was a heredoc in the cm-sim image; it is
+    federate, and the scenario events, which have documents of their own
+    (``cherrymountain_sim.groundtruth``). It was a heredoc in the cm-sim image; it is
     rendered here so the federates' lines can take the brand's series colors from
     ``tokens.json`` (one color per federate of plant.yaml, ember first, the cycle
     starting over after the fifth)."""
@@ -1035,7 +1036,7 @@ def ground_truth_dashboard(ctx: Context) -> dict[str, Any]:
                 "targets": [
                     {
                         "refId": "A",
-                        "query": "*",
+                        "query": "NOT _exists_:event.id",
                         "metrics": [{"id": "1", "type": "count"}],
                         "bucketAggs": [
                             {
@@ -1064,7 +1065,7 @@ def ground_truth_dashboard(ctx: Context) -> dict[str, Any]:
                 "targets": [
                     {
                         "refId": "A",
-                        "query": "federate:weather AND _exists_:events",
+                        "query": "_exists_:event.id",
                         "metrics": [{"id": "1", "type": "logs"}],
                         "bucketAggs": [],
                         "timeField": "@timestamp",

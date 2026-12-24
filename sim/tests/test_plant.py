@@ -242,15 +242,96 @@ def test_truth_documents(full: HelicsConfig) -> None:
     fed = build(full, "cellar")
     writer = TruthWriter(None, "cellar", "full")
     wall = dt.datetime(2026, 11, 9, 23, 59, 30, tzinfo=dt.UTC)
-    index, doc = writer.document(fed, wall)
+    index, doc_id, doc = writer.document(fed, wall)
     # The wall clock dates the document and its index (the clock Malcolm and
     # Wazuh use); the simulated time rides along.
     assert index == "cherrymountain-truth-cellar-2026.11.09"
     assert doc["@timestamp"] == "2026-11-09T23:59:30+00:00"
     assert doc["sim_time"] == "2026-07-15T04:30:00-06:00"
     assert doc["federate"] == "cellar" and "fermenters" in doc
-    body = TruthWriter.bulk_body([(index, doc)]).decode().splitlines()
-    assert json.loads(body[0]) == {"index": {"_index": index}}
+    body = TruthWriter.bulk_body([(index, doc_id, doc)]).decode().splitlines()
+    assert json.loads(body[0]) == {"index": {"_index": index, "_id": doc_id}}
+
+
+def test_ground_truth_has_what_was_published_and_the_state_without_noise(
+    full: HelicsConfig,
+) -> None:
+    """``values`` are the readings the PLC got (each reading draws new noise),
+    and the noise-free temperatures and pressures are beside them."""
+    fed = build(full, "cellar")
+    for _ in range(3):
+        fed.step(1.0)
+    published = fed.values()
+    doc = TruthWriter(None, "cellar", "full").document(fed, values=published)[2]
+    assert doc["values"] == published
+    assert isinstance(fed, CellarFederate)
+    fv = fed.cellar.fermenters["FV102"]
+    truth = doc["fermenters"]["FV102"]
+    assert truth["temp_side_f"] == fv.zone_temp_f("side")
+    assert truth["temp_cone_f"] == fv.zone_temp_f("cone")
+    assert (
+        truth["pressure_psia"]
+        == fv.pressure_psia
+        != published["cellar/fv102.pressure_psia"]
+    )
+    bbt = doc["bright_tanks"]["BBT202"]
+    assert bbt["pressure_psia"] == fed.cellar.bbts["BBT202"].read("pressure_psia")
+    assert bbt["temp_f"] == pytest.approx(published["cellar/bbt202.temp_f"], abs=0.2)
+
+
+def test_every_event_is_recorded_by_all_who_take_part(full: HelicsConfig) -> None:
+    """One event of each kind through the API: the weather federate records that
+    it was accepted and its owner that it was applied, each in a document of its
+    own (the white cell's "Scenario events" panel). Only weather-step used to be
+    recorded."""
+    lf = LocalFederation(full)
+    weather = lf.feds["weather"]
+    assert isinstance(weather, WeatherFederate)
+    weather.api = EventApi("full", weather.vessels())
+    writers = {name: TruthWriter(None, name, "full") for name in lf.feds}
+    needed: dict[str, dict[str, object]] = {
+        "utility-breaker": {"action": "open"},
+        "co2-release": {"fv": "FV-102"},
+        "weather-step": {"delta_f": 10},
+        "co2-leak": {"zone": "tank"},
+    }
+    ids = {
+        kind: weather.api.accept({"event": kind, **needed.get(kind, {})}).id
+        for kind in EVENT_TARGETS
+    }
+    found: dict[tuple[str, str], set[str]] = {}
+    for _ in range(12):
+        lf.step()
+        for name, fed in lf.feds.items():
+            log, fed.event_log = fed.event_log, []
+            for record in log:
+                doc = writers[name].event_document(fed, record)[2]
+                assert (
+                    doc["federate"] == name and doc["event"]["target"] == record.target
+                )
+                key = (doc["event"]["id"], doc["event"]["type"])
+                found.setdefault(key, set()).add(f"{name} {doc['event']['state']}")
+    assert found == {
+        (ids[kind], kind): {"weather accepted", f"{target} applied"}
+        for kind, target in EVENT_TARGETS.items()
+    }
+
+
+def test_an_event_a_federate_cannot_use_is_recorded_as_dropped(
+    full: HelicsConfig,
+) -> None:
+    """A release at a vessel the plant does not have changes nothing: it used to
+    gas the cellar while no vessel showed a leak."""
+    fed = build(full, "cellar")
+    event = {"type": "co2-release", "params": {"fv": "FV-999"}, "id": "x"}
+    assert fed.handle_message(json.dumps({"event": event})) == []
+    fed.step(1.0)
+    assert [(r.state, r.event.id) for r in fed.event_log] == [("dropped", "x")]
+    assert fed.output_value("co2.vent_gps") < 5.0  # a release adds 40 g/s
+    event["params"] = {"fv": "fv-102"}
+    fed.handle_message(json.dumps({"event": event}))
+    fed.step(1.0)
+    assert fed.output_value("fv102.leak_gps") == 40.0
 
 
 def test_event_durations_accept_sane_values() -> None:

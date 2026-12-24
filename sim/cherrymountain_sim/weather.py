@@ -14,9 +14,9 @@ and ±10 °F, warmest in late September; it sets the CLT temperature and so the
 knockout heat exchanger's first stage.
 
 **Events.** The federate serves :mod:`cherrymountain_sim.simctl` and forwards
-each accepted event to its federate's endpoint. ``weather-step`` is applied
-here: the outdoor temperature steps by ``delta_f`` for ``duration`` seconds
-(0 holds it).
+each accepted event to its federate's endpoint, and records it for the ground
+truth. ``weather-step`` is applied here: the outdoor temperature steps by
+``delta_f`` for ``duration`` seconds (0 holds it).
 
 **Snapshot.** plantgen subscribes the federate to the KPI keys and to every
 key the 3D view needs (plant.yaml ``snapshot``). Each step it hands the event
@@ -34,7 +34,7 @@ import math
 import re
 import time
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from pydantic import BaseModel
 
@@ -243,6 +243,7 @@ class WeatherFederate(Federate):
         for ev in self.api.drain():
             scenario = ScenarioEvent(type=ev.event, params=ev.params, id=ev.id)
             self.last_event = json.dumps(ev.model_dump())
+            self.log_event(scenario, "accepted", ev.target)
             if ev.target == self.name:
                 self.dispatch_event(scenario)
             elif ev.target in self.peers:
@@ -250,6 +251,7 @@ class WeatherFederate(Federate):
                 self.outbox.append((self.peers[ev.target], payload))
             else:
                 LOG.warning("event %s: federate %s is not running", ev.event, ev.target)
+                self.log_event(scenario, "dropped", ev.target)
         self.seq += 1
         self.api.update(self.now.isoformat(), self.kpis(), self.state())
 
@@ -316,9 +318,3 @@ class WeatherFederate(Federate):
             case "event":
                 return self.last_event
         raise KeyError(f"no output {name}")
-
-    def truth(self) -> dict[str, Any]:
-        """Published values plus the event history."""
-        doc = super().truth()
-        doc["events"] = [e.model_dump() for e in self.events[-20:]]
-        return doc

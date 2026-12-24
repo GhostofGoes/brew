@@ -21,7 +21,7 @@ import importlib
 import json
 import logging
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
@@ -262,6 +262,21 @@ class ScenarioEvent(BaseModel):
     id: str = ""
 
 
+class EventRecord(BaseModel):
+    """What a federate did with a scenario event, for the ground truth
+    (:mod:`cherrymountain_sim.groundtruth`).
+
+    The weather federate records each event the API accepted (``accepted``),
+    and the federate that owns the event records that it changed its model
+    (``applied``) or could not use the event (``dropped``).
+    """
+
+    event: ScenarioEvent
+    state: Literal["accepted", "applied", "dropped"]
+    #: The federate that owns the event.
+    target: str
+
+
 class Federate:
     """Transport-free federate: inputs, writes, events, step, publications.
 
@@ -290,6 +305,8 @@ class Federate:
     external: int
     last_write_t: float | None
     events: list[ScenarioEvent]
+    #: Event records the ground-truth writer has not taken yet.
+    event_log: list[EventRecord]
     outbox: list[tuple[str, str]]
     peers: dict[str, str]
 
@@ -306,6 +323,7 @@ class Federate:
         self.external = 0
         self.last_write_t = None
         self.events = []
+        self.event_log = []
         self.outbox = []
         self.peers = {}  # other federates' endpoints, set by build()
 
@@ -353,15 +371,27 @@ class Federate:
         """Apply a scenario event; True when applied.
 
         A bad event (a value :meth:`on_event` cannot use) is logged with its
-        traceback and dropped, so it cannot stop the federate.
+        traceback and dropped, so it cannot stop the federate. Both outcomes go
+        to the ground truth.
         """
         try:
             self.on_event(event)
         except Exception:
             LOG.exception("%s: dropping event %s %s", self.name, event.type, event.params)
+            self.log_event(event, "dropped", self.name)
             return False
         self.events.append(event)
+        self.log_event(event, "applied", self.name)
         return True
+
+    def log_event(
+        self,
+        event: ScenarioEvent,
+        state: Literal["accepted", "applied", "dropped"],
+        target: str,
+    ) -> None:
+        """Keep an :class:`EventRecord` for the ground truth."""
+        self.event_log.append(EventRecord(event=event, state=state, target=target))
 
     def write(self, tag: str, value: Any) -> None:
         """Apply one write to ``<device>.<point>``.
@@ -676,7 +706,8 @@ class CellarFederate(Federate):
         return bool(cmd.get(f"{device}.{point}", False))
 
     def truth(self) -> dict[str, Any]:
-        """Published values plus each fermenter's kinetic state."""
+        """Published values, each fermenter's kinetic state, and the vessels'
+        temperatures and pressures without the noise of the published ones."""
         doc = super().truth()
         doc["sim_hours"] = self.cellar.sim_hours
         doc["fermenters"] = {
@@ -686,6 +717,9 @@ class CellarFederate(Federate):
                 "diacetyl": fv.state.diacetyl if fv.state else 0.0,
                 "co2_generated_g": fv.co2_generated_g,
                 "level_pct": fv.level_pct,
+                "temp_side_f": fv.zone_temp_f("side"),
+                "temp_cone_f": fv.zone_temp_f("cone"),
+                "pressure_psia": fv.pressure_psia,
             }
             for unit, fv in self.cellar.fermenters.items()
         }
@@ -694,6 +728,8 @@ class CellarFederate(Federate):
                 "level_pct": bbt.level_pct,
                 "co2_vol": bbt.co2_vol,
                 "on_line": bbt.outlet_open and bbt.liquid_l > 0,
+                "temp_f": bbt.read("temp_f"),
+                "pressure_psia": bbt.read("pressure_psia"),
             }
             for unit, bbt in self.cellar.bbts.items()
         }
@@ -725,6 +761,20 @@ def build(hcfg: HelicsConfig, name: str) -> Federate:
     fed = federate_class(name)(hcfg.federates[name], SimClock.of(hcfg.clock))
     fed.peers = {n: f.endpoint for n, f in hcfg.federates.items() if n != name}
     return fed
+
+
+def _publish(
+    h: Any, pubs: Mapping[str, tuple[Any, Publication]], values: Mapping[str, Value]
+) -> None:
+    """Publish every value (:meth:`Federate.values`) through HELICS."""
+    for key, (pub, spec) in pubs.items():
+        value = values[key]
+        if spec.type == "boolean":
+            h.helicsPublicationPublishBoolean(pub, bool(value))
+        elif spec.type == "string":
+            h.helicsPublicationPublishString(pub, str(value))
+        else:
+            h.helicsPublicationPublishDouble(pub, float(value))
 
 
 def run(
@@ -797,15 +847,9 @@ def run(
             for dest, payload in logic.outbox:
                 h.helicsEndpointSendBytesTo(ep, payload.encode(), dest)
             logic.outbox.clear()
-            for pub, spec in pubs.values():
-                value = typed(spec, logic.value(spec))
-                if spec.type == "boolean":
-                    h.helicsPublicationPublishBoolean(pub, bool(value))
-                elif spec.type == "string":
-                    h.helicsPublicationPublishString(pub, str(value))
-                else:
-                    h.helicsPublicationPublishDouble(pub, float(value))
-            truth.record(logic)
+            values = logic.values()
+            _publish(h, pubs, values)
+            truth.record(logic, values)
     finally:
         truth.close()
         close_api = getattr(getattr(logic, "api", None), "close", None)
