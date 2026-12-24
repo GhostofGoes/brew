@@ -18,7 +18,12 @@ from cherrymountain_sim.cellar import (
 from cherrymountain_sim.crew import CellarCrew, CrewSettings
 from cherrymountain_sim.federate import CellarFederate, HelicsConfig, build
 from cherrymountain_sim.local import LocalFederation
-from cherrymountain_sim.packaging import STOP_SUPPLY, PackagingFederate
+from cherrymountain_sim.packaging import (
+    BOTTLES_PER_BBL,
+    STOP_SUPPLY,
+    STOP_UTILITY,
+    PackagingFederate,
+)
 from cherrymountain_sim.packml import State
 from cherrymountain_sim.timebase import TimeBase
 
@@ -321,3 +326,57 @@ def test_the_filler_holds_without_beer_and_runs_again_when_a_tank_is_on_line() -
     assert filler.pml.state == State.EXECUTE
     lf.run(300)
     assert pkg.bottles_total > held_at + 130
+
+
+def _line_and(other: str) -> tuple[LocalFederation, PackagingFederate]:
+    """The packaging line, running its shift under its own operator, with one
+    other federate."""
+    lf = LocalFederation(HelicsConfig.load(FULL), names=[other, "packaging"])
+    pkg = lf.feds["packaging"]
+    assert isinstance(pkg, PackagingFederate)
+    pkg.clock = pkg.clock.model_copy(update={"start": pkg.clock.start.replace(hour=7)})
+    for machine in pkg.machines.values():
+        machine.next_jam = float("inf")
+    return lf, pkg
+
+
+def test_the_line_packages_no_more_beer_than_leaves_the_bright_tank() -> None:
+    """A run on a tank that goes empty: what the bottles and the kegs hold came
+    out of the tank, but for the bottles still on the line."""
+    lf, pkg = _line_and("cellar")
+    cel = lf.feds["cellar"]
+    assert isinstance(cel, CellarFederate)
+    serving = cel.cellar.bbts["BBT202"]
+    serving.draw(serving.liquid_l - 8 * BBL)
+    lf.run(3600)
+    assert serving.liquid_l == pytest.approx(0.0, abs=1.0) and cel.crew.to_filler_l == 0.0
+    packaged = float(lf.values["packaging/ttb.bbl"])
+    on_the_line = sum(b.level for b in pkg.buffers[2:]) / BOTTLES_PER_BBL
+    assert packaged <= 8.01
+    assert packaged + on_the_line == pytest.approx(8.0, abs=0.5 + 24 / BOTTLES_PER_BBL)  # a keg and a case begun
+
+
+def test_the_fillers_stop_when_the_co2_supply_is_shut() -> None:
+    """The fillers ran at full speed on a dead CO2 header, and went on venting
+    gas they could not have drawn into the filler area."""
+    lf, pkg = _line_and("utilities")
+    utl = lf.feds["utilities"]
+    # the building federate's relay: without it the bulk valve fails closed
+    utl.apply_input("building/vent.co2_shutoff_ok", 1.0)
+    utl.write("aircomp.enable", True)
+    utl.write("co2.main_valve", True)
+    lf.run(300)
+    assert float(lf.values["packaging/co2.draw_slpm"]) > 5.0
+    utl.write("co2.main_valve", False)
+    lf.run(60)
+    assert float(lf.values["utilities/co2.supply_psig"]) == 0.0
+    fillers = [pkg.machines[n] for n in ("filler", "kegger")]
+    assert all(m.pml.state == State.HELD and m.stop_reason == STOP_UTILITY for m in fillers)
+    assert float(lf.values["packaging/co2.draw_slpm"]) == 0.0
+    filled = [m.processed for m in fillers]
+    lf.run(60)
+    assert [m.processed for m in fillers] == filled
+    utl.write("co2.main_valve", True)
+    lf.run(120)
+    assert all(m.pml.state == State.EXECUTE for m in fillers)
+    assert float(lf.values["packaging/co2.draw_slpm"]) > 5.0

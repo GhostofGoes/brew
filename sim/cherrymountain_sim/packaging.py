@@ -7,8 +7,10 @@ exponential jam intervals (MTBF, in running time) and repair times (MTTR),
 and accumulation buffers between machines. A machine with no bottle upstream
 is starved and one with a full buffer downstream is blocked; either one
 suspends it, and it unsuspends when the cause clears. A jam holds it (an
-internal stop) until it is cleared. The filler takes BBT-202's pressure through its product valve
-and holds on a low bowl (DESIGN.md §6.6 #7).
+internal stop) until it is cleared. The filler and the keg filler take
+BBT-202's pressure, the filler through its product valve, and hold without it
+(DESIGN.md §6.6 #7). They also hold without CO2 for the counterpressure, and
+every machine holds without compressed air.
 
 The PLC (plc-packaging) commands each machine through its ``cmd`` register
 (PackTags CntrlCmd, applied when the value changes), its mode, and its speed.
@@ -59,11 +61,13 @@ LOG: logging.Logger = logging.getLogger("cherrymountain_sim.packaging")
 STOP_NONE: int = 0
 STOP_JAM: int = 10
 STOP_SUPPLY: int = 20
+#: No CO2 for the counterpressure, or no compressed air.
+STOP_UTILITY: int = 25
 STOP_STARVED: int = 30
 STOP_BLOCKED: int = 40
 STOP_OPERATOR: int = 50
 #: The causes a machine holds itself on, and unholds from once they are gone.
-SELF_CLEARING: frozenset[int] = frozenset({STOP_JAM, STOP_SUPPLY})
+SELF_CLEARING: frozenset[int] = frozenset({STOP_JAM, STOP_SUPPLY, STOP_UTILITY})
 #: Bottles per standard US beer barrel (3,968 oz / 12 oz).
 BOTTLES_PER_BBL: float = 3968.0 / 12.0
 #: Labeled net contents of a bottle, fl oz.
@@ -87,6 +91,17 @@ LOW_BOWL_PSIA: float = 18.0
 #: the filler held before the valve ever opened, and the PLC then kept the
 #: valve shut because the filler was not executing.
 BOWL_RESERVE_S: float = 10.0
+#: CO2 header pressure below which the filler and the keg filler cannot hold the
+#: counterpressure they fill against, psig (the header runs at 60, its alarm is
+#: at 40, and the bright tank's head is about 14).
+MIN_CO2_PSIG: float = 20.0
+#: Air header pressure below which the machines' cylinders do not work, psig (the
+#: header runs at 100 to 120 and its alarm is at 80).
+MIN_AIR_PSIG: float = 60.0
+#: The machines that take beer from the bright tank on line.
+FILLERS: frozenset[str] = frozenset({"filler", "kegger"})
+#: What the keg filler draws while it fills, gal/min (15.5 gal in 3 min).
+KEG_GPM: float = 15.5 / 3.0
 BOTTLE_LINE: tuple[str, ...] = ("rinser", "filler", "coder", "labeler", "packer")
 
 
@@ -388,8 +403,13 @@ class PackagingFederate(Federate):
         a command (its stop reason, STOP_NONE for nothing)."""
         if self.env.now < m.jammed_until:
             return STOP_JAM
-        if m.name == "filler" and self.supply_psia < LOW_BOWL_PSIA:
-            return STOP_SUPPLY
+        if self.input("utilities/air.psig", 100.0) < MIN_AIR_PSIG:
+            return STOP_UTILITY
+        if m.name in FILLERS:
+            if self.supply_psia < LOW_BOWL_PSIA:
+                return STOP_SUPPLY
+            if self.input("utilities/co2.supply_psig", 60.0) < MIN_CO2_PSIG:
+                return STOP_UTILITY
         return STOP_NONE
 
     def _works(self, m: Machine, starved: bool = False, blocked: bool = False) -> bool:
@@ -585,9 +605,9 @@ class PackagingFederate(Federate):
         the operator's line command): a starved or blocked machine unsuspends
         once it has a bottle to take or room to put one (its own sensors,
         PackML's Suspended), the line operator clears a jam and unholds the
-        machine once the jam's time is up, and the filler unholds from a low
-        bowl once the supply is back. A Hold or Suspend that was commanded (no
-        such stop reason) stays."""
+        machine once the jam's time is up, and a machine that held for want of
+        beer, CO2, or air unholds once that is back. A Hold or Suspend that was
+        commanded (stop reason STOP_OPERATOR) stays."""
         last = len(BOTTLE_LINE) - 1
         for m in self.machines.values():
             st = m.pml.state
@@ -692,22 +712,18 @@ class PackagingFederate(Federate):
         raise KeyError(f"no model value for {pub.key}")
 
     def output_value(self, name: str) -> Value:
-        """Outputs to utilities, the cellar, power, and sim-ctl."""
-        filler = self.machines["filler"]
-        bpm = (
-            filler.speed_sp
-            if filler.executing and filler.stop_reason == STOP_NONE
-            else 0.0
-        )
-        kegging = self.machines["kegger"].executing
+        """Outputs to utilities, the cellar, power, and sim-ctl. A filler draws
+        beer and CO2 only in the seconds it fills."""
+        filler, kegger = self.machines["filler"], self.machines["kegger"]
+        bpm = filler.speed_sp if filler.running else 0.0
         running = sum(1 for n in BOTTLE_LINE if self.machines[n].executing)
         match name:
             case "co2.draw_slpm":
-                return 0.25 * bpm + (2.0 if kegging else 0.0)
+                return 0.25 * bpm + (2.0 if kegger.running else 0.0)
             case "air.demand_scfm":
                 return 8.0 + 3.0 * running
             case "beer.draw_gpm":
-                return bpm * 12.0 / 128.0 + (15.5 / 3.0 if kegging else 0.0)
+                return bpm * 12.0 / 128.0 + (KEG_GPM if kegger.running else 0.0)
             case "line.state":
                 return float(int(filler.pml.state))
             case "line.bottles":
@@ -732,7 +748,7 @@ class PackagingFederate(Federate):
                 )
                 return kw + (4.0 if running else 0.5)
             case "load.kegwasher.kw":
-                return (12.0 if self.heater else 0.0) + (1.5 if kegging else 0.0)
+                return (12.0 if self.heater else 0.0) + (1.5 if kegger.executing else 0.0)
         raise KeyError(f"no output {name}")
 
     def oee(self) -> dict[str, float]:

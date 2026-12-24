@@ -25,6 +25,8 @@ from cherrymountain_sim.packaging import (
     STOP_JAM,
     STOP_OPERATOR,
     STOP_STARVED,
+    STOP_SUPPLY,
+    STOP_UTILITY,
     PackagingFederate,
     PackagingSettings,
 )
@@ -165,6 +167,47 @@ def test_a_low_supply_holds_the_filler_and_it_recovers() -> None:
     rig.scan(20)
     assert rig.state("filler") == State.EXECUTE
     assert rig.fed.product_open
+
+
+def test_the_keg_filler_fills_nothing_without_beer() -> None:
+    """The keg filler never read its supply: with BBT-202 empty it went on
+    counting kegs, and a shift packaged far more beer than left the tanks. A
+    supply lost in the middle of a keg stops that keg too."""
+    rig = Rig()
+    rig.no_random_jams()
+    rig.start_line()
+    kegger = rig.fed.machines["kegger"]
+    while kegger.processed < 2:
+        rig.scan(1)
+    rig.scan(90)  # half a keg
+    rig.fed.apply_input("cellar/beer.supply_psia", 0.0)
+    rig.scan(3600)
+    assert kegger.processed == 2
+    assert rig.state("kegger") == State.HELD and kegger.stop_reason == STOP_SUPPLY
+    assert rig.fed.output_value("beer.draw_gpm") == 0.0
+    rig.fed.apply_input("cellar/beer.supply_psia", 25.0)
+    rig.scan(80)
+    assert rig.state("kegger") == State.EXECUTE and kegger.processed == 2
+    rig.scan(20)
+    assert kegger.processed == 3  # the half that was missing
+
+
+def test_the_line_stops_without_compressed_air_and_starts_again() -> None:
+    """The header pressure was an input that nothing read."""
+    rig = Rig()
+    rig.no_random_jams()
+    rig.start_line()
+    rig.scan(120)
+    rig.fed.apply_input("utilities/air.psig", 55.0)
+    rig.scan(10)
+    assert all(rig.state(m) == State.HELD for m in MACHINES)
+    assert {m.stop_reason for m in rig.fed.machines.values()} == {STOP_UTILITY}
+    made = rig.fed.machines["filler"].processed
+    rig.scan(300)
+    assert rig.fed.machines["filler"].processed == made
+    rig.fed.apply_input("utilities/air.psig", 95.0)
+    rig.scan(20)
+    assert all(rig.state(m) == State.EXECUTE for m in MACHINES)
 
 
 def test_a_jam_clears_after_its_time_with_a_plc_in_control() -> None:
