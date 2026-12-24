@@ -79,6 +79,59 @@ def test_loss_of_detection_or_power_drops_both_relays(full: HelicsConfig) -> Non
     assert bld.values()["building/vent.co2_shutoff_ok"] == 0.0
 
 
+@pytest.mark.parametrize("cause", ["failed", "unpowered"])
+def test_a_dead_detection_panel_detects_nothing(full: HelicsConfig, cause: str) -> None:
+    """A panel that has failed, or that EP-1 does not power, went on reading the
+    rooms, raising tiers and (with EP-1 dead) sounding the horns. It now shows its
+    last readings and no tier. Loss of detection fails toward ventilation: the
+    fans are commanded on, and run while EP-1 is live."""
+    bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
+    bld.step(10.0)
+    ppm = [f"building/bas-vent.co2_{n}_ppm" for n in range(1, 8)]
+    before = [bld.values()[k] for k in ppm]
+    if cause == "failed":
+        _event(bld, "gas-detection", action="fail")
+    else:
+        bld.apply_input("power/bus.ep1.energized", False)
+    bld.apply_input("cellar/co2.vent_gps", 400.0)
+    _event(bld, "co2-leak", zone="tank", rate="high", duration=3600)
+    for _ in range(120):
+        bld.step(10.0)
+    assert bld.cel.co2_ppm > 30000.0 and bld.cel.areas["tank"].co2_ppm > 30000.0  # the rooms
+    vals = bld.values()
+    assert [vals[k] for k in ppm] == before
+    assert not any(vals[f"building/bas-vent.co2_tier_{n}"] for n in (1, 2, 3))
+    assert vals["building/bas-vent.co2_area_tier_1"] is False
+    assert vals["building/bas-vent.horn_strobe"] is False
+    assert vals["building/bas-vent.purge_fan_1"] is True and vals["building/bas-vent.area_exhaust"] is True
+    assert vals["building/bas-vent.purge_fan_1_status"] is (cause == "failed")
+    # The panel is back: it reads the rooms, and the horns sound at tier 3.
+    _event(bld, "gas-detection", action="restore")
+    bld.apply_input("power/bus.ep1.energized", True)
+    bld.step(10.0)
+    vals = bld.values()
+    assert vals["building/bas-vent.co2_tier_3"] is True and vals["building/bas-vent.horn_strobe"] is True
+
+
+def test_the_highest_sensor_trips_the_tiers(full: HelicsConfig) -> None:
+    """The panel compared the average reading: sensor 4 read up to 4 % over a tier
+    that was still off, with the relay healthy."""
+    bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
+    bld.apply_input("cellar/co2.vent_gps", 150.0)
+    for _ in range(3000):
+        bld.step(1.0)
+        vals = bld.values()
+        highest = max(float(vals[f"building/bas-vent.co2_{n}_ppm"]) for n in range(1, 5))
+        for n, limit in enumerate((5000.0, 15000.0, 30000.0), start=1):
+            assert vals[f"building/bas-vent.co2_tier_{n}"] is (highest >= limit)
+        if highest > 30000.0:
+            break
+    assert highest > 30000.0
+    assert vals["building/vent.co2_shutoff_ok"] == 0.0
+
+
 def test_supply_valve_is_hardwired_through_the_relay(full: HelicsConfig) -> None:
     """The valve's solenoid is powered through the relay: a PLC (or attacker)
     write of 1 opens it only while the relay is healthy, and the limit switch

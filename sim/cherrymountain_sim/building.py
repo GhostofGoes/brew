@@ -15,7 +15,7 @@ spunding valves of the cellar vent in pulses that a slower step would miss):
   ṁ_CO2/ρ_CO2 from the cellar federate and ρ_CO2 = 1.51 kg/m³ at the site's
   83.4 kPa and 68 °F (the sea-level 1.83 kg/m³ would be 22 % off). The four
   sensors sit low, so they read the well-mixed value times a stratification
-  factor (1.25) plus a per-sensor offset.
+  factor (1.25) and a per-sensor factor. The highest of the four decides.
 - **CO2 beyond the cellar** (Denver IFC 5307: every point of use and the
   supply tank area; DESIGN.md §6.7). Three more well-mixed areas with one
   low sensor each: the bulk tank and vaporizer room, the filler area (the
@@ -32,7 +32,10 @@ thermostat and defrost, the CO2 tiers (5,000 ppm starts the purge fans,
 horns and strobes, the two de-energize-to-trip relays (tier 2 in the cellar
 to rio-cellar; tier 3 anywhere, or loss of detection, to the CO2 supply
 shutoff on rio-utilities), and the kettle hood exhaust. A ``gas-detection``
-event fails the detection panel (both relays drop) or restores it.
+event fails the detection panel or restores it. A panel that has failed, or that
+EP-1 does not power, detects nothing: both relays drop, its readings stay where
+they were, its tiers and horns are off, and the purge fans and the area exhaust
+are commanded on (they run while EP-1 is live).
 A BACnet write to a point overrides the local logic for that point, as a
 priority-array write above the controller's own priority would, and a null
 write hands the point back: the ot-sim BACnet module sends one when the last
@@ -143,9 +146,20 @@ class Co2Area(BaseModel):
     exhaust_m3s: float
     background_gps: float = 0.0
     co2_ppm: float = 450.0
+    #: What the panel last read at the sensor, ppm.
+    sensed_ppm: float = 450.0 * STRATIFICATION
     tiers: tuple[bool, bool, bool] = (False, False, False)
     leak_gps: float = 0.0
     leak_until: float = -1.0
+
+
+def _tiers(sensed: float, was: tuple[bool, ...], live: bool) -> tuple[bool, bool, bool]:
+    """The alarm tiers at a reading, with their deadband (none from a dead panel)."""
+    on = [
+        live and (sensed >= limit or (w and sensed >= limit * (1.0 - CO2_TIER_DEADBAND)))
+        for limit, w in zip(CO2_TIERS, was, strict=True)
+    ]
+    return on[0], on[1], on[2]
 
 
 def default_areas() -> dict[str, Co2Area]:
@@ -168,6 +182,8 @@ class Cellar(BaseModel):
     """Cellar room and brewhouse ventilation."""
 
     co2_ppm: float = 800.0
+    #: What the panel last read low in the room, ppm (before the sensors' own factors).
+    sensed_ppm: float = 800.0 * STRATIFICATION
     temp_c: float = 19.0
     tiers: tuple[bool, bool, bool] = (False, False, False)
     purge: bool = False
@@ -381,13 +397,12 @@ class BuildingFederate(Federate):
         cel = self.cel
         s = self.settings
         g = self.input("cellar/co2.vent_gps", 0.0) / 1000.0 / RHO_CO2_SITE  # m3/s
-        sensed = cel.co2_ppm * STRATIFICATION
-        tiers = tuple(
-            sensed >= limit or (was and sensed >= limit * (1.0 - CO2_TIER_DEADBAND))
-            for limit, was in zip(CO2_TIERS, cel.tiers, strict=True)
-        )
-        cel.tiers = (tiers[0], tiers[1], tiers[2])
-        cel.purge = tiers[0] or (cel.purge and sensed >= PURGE_STOP_PPM)
+        live = self.detection_live
+        if live:
+            cel.sensed_ppm = cel.co2_ppm * STRATIFICATION
+        sensed = max(self.sensor_ppm(i) for i in range(1, len(SENSOR_OFFSETS) + 1))
+        cel.tiers = _tiers(sensed, cel.tiers, live)
+        cel.purge = not live or cel.tiers[0] or (cel.purge and sensed >= PURGE_STOP_PPM)
         self.local["bas-vent.purge_fan_1"] = cel.purge
         self.local["bas-vent.purge_fan_2"] = cel.purge
         fans = sum(
@@ -413,13 +428,13 @@ class BuildingFederate(Federate):
         exhaust (on at tier 1 in any area, off below 3,500 ppm everywhere),
         and the horns and strobes (tier 3 in any area, the cellar included)."""
         cel = self.cel
-        ep1 = self.bus("ep1")
+        live = self.detection_live
         supply = min(max(self.input("utilities/co2.supply_psig", LEAK_REF_PSIG), 0.0), 100.0)
         filler_gps = (
             self.input("packaging/co2.draw_slpm", 0.0) / 60.0 * CO2_G_PER_SL * FILLER_VENT_FRACTION
         )
         door = self.t < self.cold.door_until
-        exhaust = self.on("bas-vent.area_exhaust") and ep1
+        exhaust = self.on("bas-vent.area_exhaust") and self.bus("ep1")
         for name, a in cel.areas.items():
             if self.t >= a.leak_until:
                 a.leak_gps = 0.0
@@ -431,19 +446,25 @@ class BuildingFederate(Federate):
                 q += 0.3
             g = gps / 1000.0 / RHO_CO2_SITE
             a.co2_ppm += (g * 1e6 + q * (OUTDOOR_CO2_PPM - a.co2_ppm)) / a.volume_m3 * dt
-            sensed = a.co2_ppm * STRATIFICATION
-            tiers = tuple(
-                sensed >= limit or (was and sensed >= limit * (1.0 - CO2_TIER_DEADBAND))
-                for limit, was in zip(CO2_TIERS, a.tiers, strict=True)
-            )
-            a.tiers = (tiers[0], tiers[1], tiers[2])
+            if live:
+                a.sensed_ppm = a.co2_ppm * STRATIFICATION
+            a.tiers = _tiers(a.sensed_ppm, a.tiers, live)
         tier1 = any(a.tiers[0] for a in cel.areas.values())
-        cel.area_exhaust = tier1 or (
-            cel.area_exhaust
-            and any(a.co2_ppm * STRATIFICATION >= PURGE_STOP_PPM for a in cel.areas.values())
+        cel.area_exhaust = (
+            not live
+            or tier1
+            or (
+                cel.area_exhaust
+                and any(a.sensed_ppm >= PURGE_STOP_PPM for a in cel.areas.values())
+            )
         )
         self.local["bas-vent.area_exhaust"] = cel.area_exhaust
-        self.local["bas-vent.horn_strobe"] = self.tier3_anywhere and cel.detection_ok
+        self.local["bas-vent.horn_strobe"] = self.tier3_anywhere
+
+    @property
+    def detection_live(self) -> bool:
+        """The detection panel works: it is healthy and EP-1 powers it."""
+        return self.cel.detection_ok and self.bus("ep1")
 
     @property
     def tier3_anywhere(self) -> bool:
@@ -456,13 +477,13 @@ class BuildingFederate(Federate):
         energized only while no area is at tier 3, EP-1 powers the detection
         panel, and the panel is healthy (Denver IFC 5307: fail closed on loss
         of power or detection)."""
-        return not self.tier3_anywhere and self.bus("ep1") and self.cel.detection_ok
+        return not self.tier3_anywhere and self.detection_live
 
     # -- publications ------------------------------------------------------------------
 
     def sensor_ppm(self, i: int) -> float:
-        """Low-mounted CO2 sensor ``i`` (1-4)."""
-        return self.cel.co2_ppm * STRATIFICATION * SENSOR_OFFSETS[i - 1]
+        """What the panel reads at low-mounted CO2 sensor ``i`` (1-4)."""
+        return self.cel.sensed_ppm * SENSOR_OFFSETS[i - 1]
 
     def point_value(self, pub: Publication) -> Value:
         """A BACnet object value."""
@@ -474,7 +495,7 @@ class BuildingFederate(Federate):
             n = int(point.split("_")[1])
             area = next((a for a in self.cel.areas.values() if a.sensor == n), None)
             if area is not None:
-                return area.co2_ppm * STRATIFICATION
+                return area.sensed_ppm
             return self.sensor_ppm(n)
         if point.startswith("co2_tier_"):
             return self.cel.tiers[int(point[-1]) - 1]
@@ -510,11 +531,7 @@ class BuildingFederate(Federate):
                 # The gas-detection relay to rio-cellar is de-energize to trip: it
                 # drops at tier 2 (15,000 ppm) and when EP-1, which feeds the
                 # detection panel, is dead (DESIGN.md §6.6 #6).
-                return (
-                    1.0
-                    if (not self.cel.tiers[1]) and self.bus("ep1") and self.cel.detection_ok
-                    else 0.0
-                )
+                return 1.0 if self.detection_live and not self.cel.tiers[1] else 0.0
             case "vent.co2_shutoff_ok":
                 return 1.0 if self.shutoff_ok else 0.0
             case "load.rtu.kw":
