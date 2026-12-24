@@ -111,6 +111,33 @@ def test_utility_outage_and_return(power: PowerFederate) -> None:
     assert not power.grid.pv_connected  # IEEE 1547 return-to-service delay
 
 
+@pytest.mark.parametrize("cause", ["outage", "exercise"])
+def test_the_genset_stops_when_the_tank_is_empty(power: PowerFederate, cause: str) -> None:
+    """A dry tank stops the set. In an outage EP-1 goes dark and stays dark until the
+    utility returns; in an exercise the ATS puts EP-1 back on the utility."""
+    _load(power, 0.5)
+    power.step(1.0)
+    if cause == "outage":
+        power.handle_message(json.dumps({"event": {"type": "utility-breaker", "params": {"action": "open"}}}))
+    else:
+        power.write("gen-ats.gen_start", 1)
+    for _ in range(30):
+        power.step(1.0)
+    assert power.grid.gen_running and power.grid.on_emergency and power.energized["ep1"]
+    power.grid.fuel_pct = 0.0005
+    for _ in range(60):
+        power.step(1.0)
+    g = power.grid
+    assert g.fuel_pct == 0.0 and not g.gen_running and not g.exercising and power.gen_kw == 0.0
+    assert [r.kind for r in power.gen_runs] == ["emergency" if cause == "outage" else "exercise"]
+    assert power.energized["ep1"] is (cause == "exercise")
+    power.write("gen-ats.gen_start", 0)
+    power.handle_message(json.dumps({"event": {"type": "utility-breaker", "params": {"action": "close"}}}))
+    power.step(1.0)
+    power.step(1.0)
+    assert power.energized["ep1"] and not g.on_emergency and not g.gen_running
+
+
 def test_a_stopped_plc_leaves_the_site_on(power: PowerFederate) -> None:
     """OpenPLC writes 0 to every output when it stops or takes a program upload.
     Zero opens no breaker: the MSB and every feeder stay energized."""

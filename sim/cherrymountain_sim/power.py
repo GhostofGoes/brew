@@ -22,7 +22,8 @@ and a 300 s return-to-service delay), the BESS PCS (state of charge with
 95 % one-way efficiency, held between 10 % and 95 %; it runs while the
 utility's enable and the site's enable are both on), and the genset and ATS
 (start on utility loss, transfer about 10 s after it, retransfer after a
-120 s stable-source timer, 300 s cool-down).
+120 s stable-source timer, 300 s cool-down; it stops when the tank is empty,
+and EP-1 goes dark if the utility is still gone).
 
 **Genset exercise and records** (DESIGN.md §7.3, §18A). A remote start
 (``gen-ats.gen_start``, plc-power's weekly exercise) or a ``genset-exercise``
@@ -531,6 +532,9 @@ class PowerFederate(Federate):
         s = self.settings
         if g.exercise_until >= 0 and t >= g.exercise_until:
             g.exercise_until, g.load_bank_kw = -1.0, 0.0
+        if g.gen_running and g.fuel_pct <= 0:
+            # Out of fuel: the set stops, and EP-1 is dark unless the utility is there.
+            g.gen_running, g.exercising, g.gen_cooldown_s = False, False, -1.0
         if not msb:
             g.utility_back_s = -1.0
             g.exercising = False  # a real outage during a test is an outage
@@ -546,12 +550,14 @@ class PowerFederate(Federate):
         if g.on_emergency and not g.exercising:
             if g.utility_back_s < 0:
                 g.utility_back_s = t
-            if t - g.utility_back_s >= s.retransfer_s:
+            # The timer proves the utility before EP-1 leaves a good source; a
+            # set out of fuel is not one, so the ATS then goes back at once.
+            if t - g.utility_back_s >= s.retransfer_s or not g.gen_running:
                 g.on_emergency = False
-                g.gen_cooldown_s = t
+                g.gen_cooldown_s = t if g.gen_running else -1.0
         exercise = self.exercise_requested
-        if exercise:
-            if not g.gen_running and g.fuel_pct > 0:
+        if exercise and (g.gen_running or g.fuel_pct > 0):
+            if not g.gen_running:
                 g.gen_running, g.gen_start_s = True, t
             # NFPA 110 has the monthly test carry the emergency loads through
             # the transfer switch, so the ATS transfers EP-1 once the set is up.
