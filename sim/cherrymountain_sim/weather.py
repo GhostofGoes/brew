@@ -2,7 +2,9 @@
 
 **Weather.** The federate reads an EnergyPlus TMY3 EPW file (the Golden or
 Buckley stations named in DESIGN.md §8.3) when one is configured and present,
-and interpolates it hourly. The EPW station pressure is corrected from the
+and interpolates it hourly. The records are in the station's standard time
+(the file's LOCATION line), so in summer solar noon comes at 13:00 on the site's
+clock. The EPW station pressure is corrected from the
 station elevation to the site's 1,585 m with the barometric formula. Without
 an EPW file (they are not committed; DESIGN.md §20 asks to confirm their
 redistribution terms) it uses a synthetic Denver model: a seasonal and diurnal
@@ -131,11 +133,14 @@ class Epw:
 
     hours: list[float]
     samples: list[WeatherSample]
+    #: The station's standard time, which every record of the file is in.
+    zone: dt.timezone
 
     def __init__(self, path: Path, station_m: float, site_m: float) -> None:
         self.hours = []
         self.samples = []
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        self.zone = dt.timezone(dt.timedelta(hours=float(lines[0].split(",")[8])))
         for line in lines[8:]:
             f = line.split(",")
             if len(f) < 16:
@@ -159,8 +164,12 @@ class Epw:
 
     def at(self, when: dt.datetime) -> WeatherSample:
         """Linear interpolation between the bracketing hours."""
-        tt = when.timetuple()
-        h = (tt.tm_yday - 1) * 24 + when.hour + when.minute / 60
+        local = when.astimezone(self.zone)
+        # A TMY year has 365 days: 29 February reads the 28th again, and the days
+        # after it keep their date.
+        day = 28 if (local.month, local.day) == (2, 29) else local.day
+        doy = dt.date(2001, local.month, day).timetuple().tm_yday
+        h = (doy - 1) * 24 + local.hour + local.minute / 60
         i = bisect.bisect_right(self.hours, h) % len(self.hours)
         a, b = self.samples[i - 1], self.samples[i]
         span = (self.hours[i] - self.hours[i - 1]) % 8760 or 1.0

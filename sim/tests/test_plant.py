@@ -22,6 +22,7 @@ from cherrymountain_sim.simctl import EventRequest
 from cherrymountain_sim.tariff import Tariff
 from cherrymountain_sim.utilities import UtilitiesFederate, ph_of
 from cherrymountain_sim.weather import (
+    Epw,
     WeatherFederate,
     barometric_correction,
     groundwater_f,
@@ -227,6 +228,33 @@ def test_weather_models() -> None:
     assert groundwater_f(dt.datetime(2026, 9, 22)) > groundwater_f(
         dt.datetime(2026, 3, 22)
     )
+
+
+def test_an_epw_file_is_read_in_the_stations_standard_time(tmp_path: Path) -> None:
+    """EPW records are in standard time, and a TMY year has no 29 February. Read
+    with the site's summer clock, the sun stood highest at noon MDT, an hour early,
+    and after February of a leap year every day was the day after."""
+    lines = ["LOCATION,Golden-NREL,CO,USA,TMY3,724666,39.74,-105.18,-7.0,1829.0", *["header"] * 7]
+    day = dt.date(2001, 1, 1)
+    for n in range(365):
+        d = day + dt.timedelta(days=n)
+        for hour in range(1, 25):  # the sun is highest at 12:00, between hours 12 and 13
+            ghi = max(900.0 - 150.0 * abs(hour - 12.5), 0.0)
+            f = [1998, d.month, d.day, hour, 0, "?", d.day + 100 * d.month, 0, 40, 82100, 0, 0, 0, ghi, 0, 0]
+            lines.append(",".join(str(x) for x in f))
+    path = tmp_path / "golden.epw"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    epw = Epw(path, 1829.0, 1585.0)
+    july = dt.datetime.fromisoformat("2026-07-15T00:00:00-06:00")
+    hours = [july + dt.timedelta(minutes=30 * n) for n in range(48)]
+    peak = [t.hour + t.minute / 60 for t in hours if epw.at(t).ghi_wm2 == epw.at(july.replace(hour=13)).ghi_wm2]
+    assert sum(peak) / len(peak) == 13.0
+    assert max(epw.at(t).ghi_wm2 for t in hours) == epw.at(july.replace(hour=13)).ghi_wm2
+    # the synthetic "temperature" is the date: every date reads its own record
+    for text, date in [
+        ("2028-02-28", 228), ("2028-02-29", 228), ("2028-03-01", 301), ("2028-12-31", 1231), ("2026-12-31", 1231),
+    ]:
+        assert epw.at(dt.datetime.fromisoformat(f"{text}T12:00:00-07:00")).temp_c == date
 
 
 def test_glycol_holds_and_a_chiller_fault_warms_it(full: HelicsConfig) -> None:
