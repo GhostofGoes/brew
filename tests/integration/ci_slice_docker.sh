@@ -42,7 +42,7 @@ injects="${root}/topology/phenix-injects"
 # Pins (DESIGN.md 12.1 and spikes/fuxa say how they were chosen).
 OPENPLC_COMMIT=9fb5e1a29b574806f5aea3a4e78202c7a5d658ee   # runtime v4.3.2
 # The fork commit the app tests use too (prek.toml, cm-app-tests).
-PHENIX_APPS_COMMIT=f09a74a89d372006cd6afaea8eda3da2816d4521
+PHENIX_APPS_COMMIT=4bde0bd0a79b9d279c43ad7015b2c043a19d19d7
 OPENPLC_IMAGE=cm-openplc:v4.3.2
 OTSIM_IMAGE=cm-otsim:noble
 FUXA_IMAGE="${CM_FUXA_IMAGE:-frangoteam/fuxa:1.3.6}"

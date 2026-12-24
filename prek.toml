@@ -478,7 +478,7 @@ name = "pytest (cherrymountain app, plantevent)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider apps"
 additional_dependencies = [
-    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@f09a74a89d372006cd6afaea8eda3da2816d4521#subdirectory=src/python",
+    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@4bde0bd0a79b9d279c43ad7015b2c043a19d19d7#subdirectory=src/python",
     "Mako==1.4.3",
     "pydantic==2.14.4",
     "python-box==7.2.0",
@@ -487,7 +487,7 @@ additional_dependencies = [
     "pytest==9.2.0",
     "pytest-mock==3.17.0",
 ]
-files = '^(apps/|topology/plant/|topology/tools/plantgen/|topology/fuxa/|topology/recipes/|plc/|brand/|images/cm-sim\.yml|topology/phenix-injects/(openplc|otsim|fuxa|brand|grafana)/|topology/phenix-configs/)'
+files = '^(apps/|topology/plant/|topology/tools/plantgen/|topology/fuxa/|topology/recipes/|plc/|brand/|images/cm-sim\.yml|topology/phenix-injects/(openplc|otsim|fuxa|brand|grafana)/|topology/phenix-configs/|prek\.toml$|tests/integration/ci_slice_docker\.sh$)'
 pass_filenames = false
 priority = "check"
 
