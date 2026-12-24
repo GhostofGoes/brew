@@ -155,6 +155,50 @@ def test_host_header_must_be_loopback(host: str, status: int) -> None:
     serve_and(scenario)
 
 
+@pytest.mark.parametrize(
+    "headers",
+    [
+        b"Host: [\r\n",
+        b"Host: 127.0.0.1\r\nHost: 127.0.0.1\r\n",
+        b"Host: 127.0.0.1\r\nOrigin: http://[\r\n",
+        b"Host: 127.0.0.1\r\nOrigin: http://127.0.0.1\r\nOrigin: http://127.0.0.1\r\n",
+    ],
+)
+def test_malformed_host_and_origin_are_refused(
+    headers: bytes, caplog: pytest.LogCaptureFixture
+) -> None:
+    """They get the 403 of any other wrong one, not a 500 and a traceback."""
+    caplog.set_level(logging.INFO)
+
+    async def scenario(hub: Hub, port: int) -> None:
+        req = b"GET /ws HTTP/1.1\r\n" + headers + b"\r\n"
+        assert (await in_thread(raw_http, port, req))[0] == 403
+
+    serve_and(scenario)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_a_browser_keeps_the_files_and_asks_if_they_are_current() -> None:
+    async def scenario(hub: Hub, port: int) -> None:
+        async def get(path: str, extra: str = "") -> tuple[int, dict[str, str], bytes]:
+            req = f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n{extra}\r\n"
+            return await in_thread(raw_http, port, req.encode())
+
+        for path in ("/", "/vendor/three/three.core.js"):
+            status, full, body = await get(path)
+            assert status == 200 and body and full["cache-control"] == "no-cache"
+            status, again, body = await get(path, f'If-None-Match: "x", W/{full["etag"]}\r\n')
+            assert status == 304 and body == b"" and "content-length" not in again
+            # The browser puts these headers on its copy: the page's import map
+            # must still be allowed.
+            assert again["content-security-policy"] == full["content-security-policy"]
+            assert (await get(path, 'If-None-Match: "old"\r\n'))[0] == 200
+        for path in ("/frame.json", "/healthz", "/nope"):
+            assert (await get(path))[1]["cache-control"] == "no-store"
+
+    serve_and(scenario)
+
+
 def test_extra_allowed_hosts() -> None:
     async def main() -> None:
         hub = Hub()

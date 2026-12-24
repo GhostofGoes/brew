@@ -61,6 +61,31 @@ async function checkWaiting(browser, path) {
   await page.close();
 }
 
+// Every load after the first takes the files from the browser's own copy (the server
+// answers 304), and the 3D page still runs.
+async function checkReload(browser) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  let bytes = 0;
+  cdp.on('Network.loadingFinished', (e) => { bytes += e.encodedDataLength; });
+  const load = async () => {
+    bytes = 0;
+    await page.goto(`${base}/index.html`);
+    await page.waitForFunction(() => window.__viz && window.__viz.last && window.__viz.frames > 3, null, { timeout: 30000 });
+    return bytes;
+  };
+  const [first, second, third] = [await load(), await load(), await load()];
+  assert.ok(first > 2e6, `the first load brings three.js (${first} bytes)`);
+  assert.ok(second < 2e4 && third < 2e4, `the next ones do not (${second} and ${third} bytes)`);
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ first, second, third }));
+  await page.close();
+}
+
 // A TCP proxy to the server whose open connections can be silenced (nothing passes and
 // nothing closes) while new ones work: a tunnel whose far end went away and came back.
 async function proxy(target) {
@@ -147,6 +172,7 @@ async function check(browser, path, scene, extra) {
     await checkStale(browser, 'svg.html');
     await Promise.all(['index.html', 'svg.html'].map((path) => checkWaiting(browser, path)));
     await Promise.all(['index.html', 'svg.html'].map((path) => checkReconnect(browser, path)));
+    await checkReload(browser);
     // The browser's own shortcuts leave the view alone, and the scene goes along to the
     // other page.
     await check(browser, 'index.html', 'fermenters', async (page) => {

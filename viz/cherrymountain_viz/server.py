@@ -46,7 +46,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from websockets.asyncio.server import Server, ServerConnection, serve
-from websockets.datastructures import Headers
+from websockets.datastructures import Headers, MultipleValuesError
 from websockets.exceptions import ConnectionClosed, InvalidMessage
 from websockets.http11 import Request, Response, parse_headers, parse_line
 from websockets.protocol import CONNECTING, Protocol
@@ -277,14 +277,19 @@ async def produce(source: Source, hub: Hub, rate_hz: float) -> None:
 
 
 def response(
-    status: HTTPStatus, ctype: str, body: bytes, extra: Iterable[tuple[str, str]] = ()
+    status: HTTPStatus,
+    ctype: str,
+    body: bytes,
+    extra: Iterable[tuple[str, str]] = (),
+    *,
+    cache: str = "no-store",
 ) -> Response:
     """An HTTP reply with the security headers."""
     headers = Headers(
         [
             ("Content-Type", ctype),
             ("Content-Length", str(len(body))),
-            ("Cache-Control", "no-store"),
+            ("Cache-Control", cache),
             ("Connection", "close"),
             ("Content-Security-Policy", csp(body if ctype.startswith("text/html") else b"")),
             *SECURITY_HEADERS,
@@ -311,9 +316,11 @@ def _health(hub: Hub) -> Response:
     return response(status, "application/json", json.dumps(doc).encode())
 
 
-def _file(route: str, web: Path) -> Response:
+def _file(route: str, web: Path, held: str) -> Response:
     """A file under ``web/``; 404 for anything outside it, missing, or not a
-    valid file name (a NUL byte, a name the file system rejects)."""
+    valid file name (a NUL byte, a name the file system rejects). A browser
+    keeps the files and asks each time whether its copy is current (``held``,
+    its If-None-Match): 304 says so without sending three.js again."""
     try:
         root = web.resolve()
         target = (root / (route.lstrip("/") or "index.html")).resolve()
@@ -325,17 +332,25 @@ def _file(route: str, web: Path) -> Response:
     ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
     if ctype.startswith("text/") or ctype.endswith("javascript"):
         ctype += "; charset=utf-8"
-    return response(HTTPStatus.OK, ctype, body)
+    etag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
+    reply = response(HTTPStatus.OK, ctype, body, [("ETag", etag)], cache="no-cache")
+    if etag in (tag.strip().removeprefix("W/") for tag in held.split(",")):
+        # The headers stay those of the 200: a browser puts them on its copy, and
+        # a policy without the import map's hash would stop the 3D page.
+        reply.status_code, reply.reason_phrase = 304, HTTPStatus.NOT_MODIFIED.phrase
+        reply.body = b""
+        del reply.headers["Content-Length"]
+    return reply
 
 
-def http_reply(path: str, hub: Hub, web: Path = WEB) -> Response:
+def http_reply(path: str, hub: Hub, web: Path = WEB, held: str = "") -> Response:
     """Serve a file under ``web/``, ``/frame.json``, or ``/healthz``."""
     route = path.split("?", 1)[0]
     if route == "/frame.json":
         return response(HTTPStatus.OK, "application/json", hub.text.encode() or b"{}")
     if route == "/healthz":
         return _health(hub)
-    return _file(route, web)
+    return _file(route, web, held)
 
 
 def check_request(
@@ -344,19 +359,27 @@ def check_request(
     """The reply that refuses ``request``, or None to serve it."""
     if request.path.startswith(_BAD_METHOD):
         return _text(HTTPStatus.METHOD_NOT_ALLOWED, "only GET", [("Allow", "GET")])
-    host = request.headers.get("Host", "")
-    if _host_name(host) not in allowed_hosts:
+    try:
+        host = request.headers.get("Host", "")
+        named = _host_name(host)
+    except (ValueError, MultipleValuesError):  # "[", or two Host headers
+        return _text(HTTPStatus.FORBIDDEN, "bad Host header")
+    if named not in allowed_hosts:
         return _text(HTTPStatus.FORBIDDEN, "host not allowed")
     if request.path.split("?", 1)[0] != "/ws":
         return None
-    origin = request.headers.get("Origin")
     # A browser always sends Origin on a WebSocket; it must be this server.
     # Non-browser clients (scripts, tests) send none and cannot be used for a
     # cross-site read.
-    if origin is not None:
-        parts = urlsplit(origin)
-        if parts.scheme not in ("http", "https") or parts.netloc.lower() != host.lower():
-            return _text(HTTPStatus.FORBIDDEN, "origin not allowed")
+    try:
+        origin = request.headers.get("Origin")
+        parts = urlsplit(origin or "")
+    except (ValueError, MultipleValuesError):
+        return _text(HTTPStatus.FORBIDDEN, "bad Origin header")
+    if origin is not None and (
+        parts.scheme not in ("http", "https") or parts.netloc.lower() != host.lower()
+    ):
+        return _text(HTTPStatus.FORBIDDEN, "origin not allowed")
     if hub.clients >= MAX_CLIENTS:
         return _text(HTTPStatus.SERVICE_UNAVAILABLE, "too many viewers")
     return None
@@ -379,7 +402,8 @@ def make_server(
             return refused
         if request.path.split("?", 1)[0] == "/ws":
             return None  # continue with the WebSocket handshake
-        return http_reply(request.path, hub, web)
+        held = ", ".join(request.headers.get_all("If-None-Match"))
+        return http_reply(request.path, hub, web, held)
 
     return serve(
         hub.client,
