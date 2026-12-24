@@ -3,11 +3,11 @@
 A SimPy model stepped at 1 s inside the federate. Each machine (rinser,
 filler/crowner, date coder, labeler, case packer, keg washer/filler) has a
 :class:`~cherrymountain_sim.packml.PackMLMachine`, a nominal rate,
-exponential jam intervals (MTBF) and repair times (MTTR), and accumulation
-buffers between machines. A machine with no bottle upstream is starved and
-one with a full buffer downstream is blocked; either one suspends it, and it
-unsuspends when the cause clears. A jam holds it (an internal stop) until it
-is cleared. The filler takes BBT-202's pressure through its product valve
+exponential jam intervals (MTBF, in running time) and repair times (MTTR),
+and accumulation buffers between machines. A machine with no bottle upstream
+is starved and one with a full buffer downstream is blocked; either one
+suspends it, and it unsuspends when the cause clears. A jam holds it (an
+internal stop) until it is cleared. The filler takes BBT-202's pressure through its product valve
 and holds on a low bowl (DESIGN.md §6.6 #7).
 
 The PLC (plc-packaging) commands each machine through its ``cmd`` register
@@ -62,6 +62,8 @@ STOP_SUPPLY: int = 20
 STOP_STARVED: int = 30
 STOP_BLOCKED: int = 40
 STOP_OPERATOR: int = 50
+#: The causes a machine holds itself on, and unholds from once they are gone.
+SELF_CLEARING: frozenset[int] = frozenset({STOP_JAM, STOP_SUPPLY})
 #: Bottles per standard US beer barrel (3,968 oz / 12 oz).
 BOTTLES_PER_BBL: float = 3968.0 / 12.0
 #: Labeled net contents of a bottle, fl oz.
@@ -197,8 +199,14 @@ class Machine:
     defective: int
     stop_reason: int
     jammed_until: float
+    #: Seconds of work left until the machine jams. The time it stands does not
+    #: count: a night at rest used to jam every machine at the start of a shift.
     next_jam: float
     speed_sp: float
+    #: The part of the next bottle (or keg) that is done.
+    progress: float
+    #: It worked through the last second: in Execute, with nothing in its way.
+    running: bool
     wait_s: float
     #: Seconds the filler has run with its product valve shut.
     dry_s: float
@@ -215,6 +223,8 @@ class Machine:
         self.jammed_until = -1.0
         self.next_jam = rng.expovariate(1.0 / (spec.mtbf_min * 60))
         self.speed_sp = spec.rate_bpm
+        self.progress = 0.0
+        self.running = False
         self.wait_s = 0.0
         self.dry_s = 0.0
         self.last_cmd = 0
@@ -233,6 +243,16 @@ class Machine:
             return False
         if cmd in (Command.STOP, Command.ABORT):
             self.stop_reason = STOP_OPERATOR
+        return True
+
+    def one_done(self) -> bool:
+        """Do a second's work at the speed set now; True when that finishes a
+        bottle (or a keg). The speed counts second by second: a whole cycle timed
+        at its start kept the filler at a speed it was given for a moment."""
+        self.progress += self.speed_sp / 60.0
+        if self.progress < 1.0 - 1e-9:
+            return False
+        self.progress -= 1.0
         return True
 
 
@@ -320,7 +340,7 @@ class PackagingFederate(Federate):
             if int(value) != m.last_cmd and int(value) in Command._value2member_map_:
                 m.last_cmd = int(value)
                 if int(value):
-                    m.apply(Command(int(value)))
+                    self._command(m, Command(int(value)))
         elif point == "mode_cmd":
             if int(value) != m.last_mode and int(value) in Mode._value2member_map_:
                 try:
@@ -330,6 +350,17 @@ class PackagingFederate(Federate):
                     pass
         elif point == "speed_sp_bpm":
             m.speed_sp = min(max(float(value), 0.0), m.spec.rate_bpm * 1.1)
+
+    @staticmethod
+    def _command(m: Machine, cmd: Command) -> None:
+        """Give a machine a command from outside. A commanded Hold or Suspend is
+        the operator's, also on a machine that already held itself, so that
+        :meth:`_recover` does not undo it."""
+        took = m.apply(cmd)
+        if (cmd == Command.HOLD and m.pml.state in (State.HOLDING, State.HELD)) or (
+            cmd == Command.SUSPEND and took
+        ):
+            m.stop_reason = STOP_OPERATOR
 
     def on_event(self, event: ScenarioEvent) -> None:
         """``jam``: jam a machine for ``duration`` seconds."""
@@ -342,69 +373,85 @@ class PackagingFederate(Federate):
                 self._jam(m, float(event.params.get("duration", 300.0)))
 
     def _jam(self, m: Machine, seconds: float) -> None:
+        """Jam a machine. One that runs holds on it now; one that does not keeps
+        its state and its stop reason, and holds when it runs again before the
+        jam is cleared (:meth:`_works`)."""
         m.jammed_until = self.env.now + seconds
-        m.stop_reason = STOP_JAM
         if m.executing:
+            m.stop_reason = STOP_JAM
             m.apply(Command.HOLD)
 
     # -- SimPy processes ---------------------------------------------------------------
+
+    def _fault(self, m: Machine) -> int:
+        """What keeps a machine from running now, of the causes that clear without
+        a command (its stop reason, STOP_NONE for nothing)."""
+        if self.env.now < m.jammed_until:
+            return STOP_JAM
+        if m.name == "filler" and self.supply_psia < LOW_BOWL_PSIA:
+            return STOP_SUPPLY
+        return STOP_NONE
+
+    def _works(self, m: Machine, starved: bool = False, blocked: bool = False) -> bool:
+        """Whether a machine works through this second. It holds itself on a jam or
+        a lost supply, and suspends itself after a while starved or blocked."""
+        m.running = False
+        if not m.executing or m.speed_sp <= 0:
+            m.dry_s = 0.0
+            return False
+        if m.next_jam <= 0:
+            m.next_jam = self.rng.expovariate(1.0 / (m.spec.mtbf_min * 60))
+            self._jam(m, self.rng.expovariate(1.0 / (m.spec.mttr_min * 60)))
+            return False
+        cause = self._fault(m)
+        if m.name == "filler" and cause == STOP_NONE:
+            # A low supply holds the filler at once; a shut product valve leaves
+            # what the bowl holds.
+            m.dry_s = 0.0 if self.product_open else m.dry_s + 1.0
+            if m.dry_s >= BOWL_RESERVE_S:
+                cause = STOP_SUPPLY
+        if cause != STOP_NONE:
+            m.stop_reason = cause
+            m.apply(Command.HOLD)
+            return False
+        if m.dry_s > 0:
+            return False
+        if starved or blocked:
+            m.wait_s += 1.0
+            if m.wait_s >= SUSPEND_AFTER_S:
+                m.stop_reason = STOP_STARVED if starved else STOP_BLOCKED
+                m.apply(Command.SUSPEND)
+            return False
+        m.wait_s = 0.0
+        m.stop_reason = STOP_NONE
+        m.next_jam -= 1.0
+        m.running = True
+        return True
 
     def _run(self, m: Machine, i: int) -> Generator[simpy.Event, Any, None]:
         upstream = self.buffers[i]
         downstream = self.buffers[i + 1]
         while True:
-            if not m.executing or m.speed_sp <= 0:
-                yield self.env.timeout(1.0)
-                continue
-            if self.env.now >= m.next_jam:
-                m.next_jam = self.env.now + self.rng.expovariate(
-                    1.0 / (m.spec.mtbf_min * 60)
-                )
-                repair = self.rng.expovariate(1.0 / (m.spec.mttr_min * 60))
-                self._jam(m, repair)
-                continue
             starved = i > 0 and upstream.level < 1
             blocked = (
                 i < len(BOTTLE_LINE) - 1 and downstream.level >= downstream.capacity
             )
-            if m.name == "filler" and self.bowl_psia < LOW_BOWL_PSIA:
-                # A shut product valve leaves what the bowl holds; a low
-                # supply behind an open valve holds the filler at once.
-                m.dry_s += 1.0
-                if self.product_open or m.dry_s >= BOWL_RESERVE_S:
-                    m.stop_reason = STOP_SUPPLY
-                    m.apply(Command.HOLD)
-                    continue
-                yield self.env.timeout(1.0)
-                continue
-            m.dry_s = 0.0
-            if starved or blocked:
-                m.wait_s += 1.0
-                if m.wait_s >= SUSPEND_AFTER_S:
-                    m.stop_reason = STOP_STARVED if starved else STOP_BLOCKED
-                    m.apply(Command.SUSPEND)
-                yield self.env.timeout(1.0)
-                continue
-            m.wait_s = 0.0
-            m.stop_reason = STOP_NONE
-            yield self.env.timeout(60.0 / m.speed_sp)
-            if not m.executing:
-                continue
-            if i > 0:
-                yield upstream.get(1)
-            m.processed += 1
-            if self.rng.random() < m.spec.reject or (
-                m.name == "filler" and not self._fill_accepted()
-            ):
-                m.defective += 1
-                continue  # rejected bottles leave the line
-            if m.name == "packer":
-                self.bottles_total += 1
-                self.shift_bottles += 1
-                if self.bottles_total % 24 == 0:
-                    self.cases += 1
-            else:
-                yield downstream.put(1)
+            if self._works(m, starved, blocked) and m.one_done():
+                if i > 0:
+                    yield upstream.get(1)
+                m.processed += 1
+                if self.rng.random() < m.spec.reject or (
+                    m.name == "filler" and not self._fill_accepted()
+                ):
+                    m.defective += 1  # rejected bottles leave the line
+                elif m.name == "packer":
+                    self.bottles_total += 1
+                    self.shift_bottles += 1
+                    if self.bottles_total % 24 == 0:
+                        self.cases += 1
+                else:
+                    yield downstream.put(1)
+            yield self.env.timeout(1.0)
 
     def _fill_accepted(self) -> bool:
         """Fill one bottle; the fill-level inspector rejects an unreasonable
@@ -428,17 +475,13 @@ class PackagingFederate(Federate):
     def _kegger(self) -> Generator[simpy.Event, Any, None]:
         m = self.machines["kegger"]
         while True:
-            if not m.executing:
-                yield self.env.timeout(1.0)
-                continue
-            m.stop_reason = STOP_NONE  # it runs: whatever stopped it last is over
-            yield self.env.timeout(60.0 / m.spec.rate_bpm)
-            if m.executing:
+            if self._works(m) and m.one_done():
                 m.processed += 1
                 if self.rng.random() < m.spec.reject:
                     m.defective += 1
                 else:
                     self.kegs += 1
+            yield self.env.timeout(1.0)
 
     # -- the operator ------------------------------------------------------------------
 
@@ -558,13 +601,12 @@ class PackagingFederate(Federate):
                 blocked = i < last and self.buffers[i + 1].level >= self.buffers[i + 1].capacity
                 if not (starved or blocked):
                     m.apply(Command.UNSUSPEND)
-            elif st != State.HELD or self.env.now < m.jammed_until:
-                continue
-            elif m.stop_reason == STOP_JAM or (
-                m.stop_reason == STOP_SUPPLY and self.supply_psia >= LOW_BOWL_PSIA
-            ):
-                m.dry_s = 0.0
-                m.apply(Command.UNHOLD)
+            elif st == State.HELD and m.stop_reason in SELF_CLEARING:
+                cause = self._fault(m)
+                if cause == STOP_NONE:
+                    m.apply(Command.UNHOLD)
+                else:
+                    m.stop_reason = cause
 
     # -- dynamics ----------------------------------------------------------------------
 

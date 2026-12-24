@@ -23,6 +23,8 @@ from cherrymountain_sim.packaging import (
     PANEL_PAUSE_S,
     PANEL_PRESS_S,
     STOP_JAM,
+    STOP_OPERATOR,
+    STOP_STARVED,
     PackagingFederate,
     PackagingSettings,
 )
@@ -124,6 +126,11 @@ class Rig:
         """A machine's PackML state."""
         return self.fed.machines[machine].pml.state
 
+    def no_random_jams(self) -> None:
+        """Only the test jams a machine."""
+        for machine in self.fed.machines.values():
+            machine.next_jam = float("inf")
+
 
 def test_the_filler_runs_when_the_plc_opens_its_product_valve() -> None:
     """plc-packaging opens the product valve only once it reads the filler in
@@ -131,6 +138,7 @@ def test_the_filler_runs_when_the_plc_opens_its_product_valve() -> None:
     Execute, and the PLC then kept the valve shut because the filler was not
     executing: no bottle was ever filled with a PLC in control."""
     rig = Rig()
+    rig.no_random_jams()
     rig.start_line()
     assert not rig.fed.autopilot
     assert rig.state("filler") == State.EXECUTE
@@ -164,11 +172,9 @@ def test_a_jam_clears_after_its_time_with_a_plc_in_control() -> None:
     control nothing unheld the machine afterwards, and its neighbors stayed
     suspended: the line stopped for good at the first jam."""
     rig = Rig()
+    rig.no_random_jams()
     rig.start_line()
     rig.scan(600)
-    # No random jams during the test: only the event's.
-    for machine in rig.fed.machines.values():
-        machine.next_jam = float("inf")
     before = rig.fed.bottles_total
     assert before > 100
     event = ScenarioEvent(type="jam", params={"machine": "labeler", "duration": 120})
@@ -201,6 +207,97 @@ def test_a_commanded_hold_stays_held() -> None:
     assert rig.state("filler") == State.EXECUTE
 
 
+# ---------------------------------------------------------------- jams, holds, and speeds
+
+
+def _jam(rig: Rig, machine: str, seconds: float) -> None:
+    assert rig.fed.dispatch_event(
+        ScenarioEvent(type="jam", params={"machine": machine, "duration": seconds})
+    )
+
+
+def test_a_jam_of_a_suspended_machine_does_not_stop_the_line_for_good() -> None:
+    """A jam that reached a Suspended machine replaced the reason it was
+    suspended for, so nothing unsuspended it when bottles came again."""
+    rig = Rig()
+    rig.no_random_jams()
+    rig.start_line()
+    rig.scan(600)
+    rig.fed.apply_input("cellar/beer.supply_psia", 0.0)
+    rig.scan(300)
+    labeler = rig.fed.machines["labeler"]
+    assert rig.state("labeler") == State.SUSPENDED
+    _jam(rig, "labeler", 120)
+    rig.scan(10)
+    assert rig.state("labeler") == State.SUSPENDED and labeler.stop_reason == STOP_STARVED
+    rig.scan(300)
+    rig.fed.apply_input("cellar/beer.supply_psia", 25.0)
+    before = rig.fed.bottles_total
+    rig.scan(1200)
+    assert all(rig.state(m) == State.EXECUTE for m in MACHINES)
+    assert rig.fed.bottles_total > before + 500
+
+
+def test_a_jam_that_outlasts_an_acting_state_holds_the_machine() -> None:
+    """A machine that was Starting or Unholding when the jam came ran through
+    it with its jam alarm on."""
+    rig = Rig()
+    rig.no_random_jams()
+    rig.start_line()
+    rig.scan(120)
+    labeler = rig.fed.machines["labeler"]
+    _jam(rig, "labeler", 30)
+    while rig.state("labeler") != State.UNHOLDING:
+        rig.scan(1)
+    _jam(rig, "labeler", 300)
+    made = labeler.processed
+    rig.scan(200)
+    assert rig.state("labeler") == State.HELD and labeler.stop_reason == STOP_JAM
+    assert labeler.processed == made
+    rig.scan(120)
+    assert rig.state("labeler") == State.EXECUTE and labeler.processed > made
+
+
+def test_a_jam_does_not_release_a_commanded_hold() -> None:
+    """A Hold the operator commanded stays, whatever holds the machine by itself
+    during it or was holding it before."""
+    rig = Rig()
+    rig.no_random_jams()
+    rig.start_line()
+    rig.scan(120)
+    _jam(rig, "packer", 60)
+    rig.scan(10)
+    assert rig.state("packer") == State.HELD
+    rig.plc.line_cmd = int(Command.HOLD)
+    rig.scan(10)
+    _jam(rig, "labeler", 10)
+    rig.scan(300)
+    assert all(rig.state(m) == State.HELD for m in MACHINES)
+    assert {m.stop_reason for m in rig.fed.machines.values()} == {STOP_OPERATOR}
+    rig.plc.line_cmd = int(Command.UNHOLD)
+    rig.scan(30)
+    assert all(rig.state(m) == State.EXECUTE for m in MACHINES)
+
+
+def test_a_speed_that_dips_for_a_moment_costs_a_moment() -> None:
+    """The filler used to time a whole bottle at the speed it had when it
+    started it: five seconds at 0.1 bottles/min stopped it for ten minutes,
+    while it reported its new speed and drew beer."""
+    rig = Rig()
+    rig.no_random_jams()
+    rig.start_line()
+    rig.scan(300)
+    filler = rig.fed.machines["filler"]
+    rig.scan(1)
+    before = filler.processed
+    for _ in range(5):
+        rig.fed.write("filler.speed_sp_bpm", 0.1)
+        rig.fed.step(1.0)
+    assert filler.processed <= before + 1
+    rig.scan(60)
+    assert filler.processed >= before + 29
+
+
 # ---------------------------------------------------------------- the shift at the panel
 
 #: A Tuesday. The shift is 06:00 to 14:30, Monday to Friday.
@@ -216,6 +313,7 @@ def test_the_line_operator_starts_the_shift_at_the_panel() -> None:
     PLC only relays a command: nothing started the line. Now the line operator
     presses Reset and Start at the panel when the shift starts."""
     rig = Rig(BEFORE_SHIFT)
+    rig.no_random_jams()
     rig.scan(100)
     assert not rig.fed.autopilot and rig.fed.panel_operator
     assert all(rig.state(m) == State.STOPPED for m in MACHINES)
@@ -267,6 +365,7 @@ def test_a_line_started_from_the_hmi_outside_the_shift_is_left_running() -> None
     """The operator ends the shift they started: overtime started from the HMI
     is not theirs to stop."""
     rig = Rig("2026-07-14T16:00:00")
+    rig.no_random_jams()
     rig.start_line()
     rig.scan(900)
     assert rig.pressed == []
@@ -301,8 +400,7 @@ def test_with_no_reaction_time_the_operator_only_starts_and_ends_the_shift() -> 
 def test_after_a_power_cut_the_operator_clears_resets_and_starts_the_line() -> None:
     rig = Rig(IN_SHIFT)
     rig.scan(60)
-    for machine in rig.fed.machines.values():
-        machine.next_jam = float("inf")  # no random jam while the line starts again
+    rig.no_random_jams()  # none while the line starts again
     rig.fed.apply_input("power/bus.pkg.energized", 0.0)
     rig.scan(600)
     assert all(rig.state(m) == State.ABORTED for m in MACHINES)
