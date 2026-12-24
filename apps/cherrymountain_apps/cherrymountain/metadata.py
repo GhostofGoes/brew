@@ -366,8 +366,8 @@ class OpcUa(Closed):
     #: localhost endpoint refuses remote clients.
     interface: Interface = "IF0"
     #: Debug map of the compiled program, relative to the topology directory.
-    #: Without it the app reads ``debug_map.json`` from the program ZIP, then
-    #: from ``plc/<program>/debug_map.json``.
+    #: Without it the app reads ``debug_map.json`` from the program ZIP, where
+    #: plc/common/build_zip.sh puts it.
     debug_map: SafeRelPath | None = None
     cycle_time_ms: Annotated[int, Field(ge=10, le=60000)] = 100
 

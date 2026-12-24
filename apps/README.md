@@ -90,7 +90,6 @@ python3 -I cherrymountain_apps/cherrymountain/tests/build_fixtures.py
   `GET /api/v1/kpis` (see `cherrymountain/kpi.py` for the fields).
 - **Program ZIPs:** `topology/phenix-injects/openplc/<program>.zip` for ci and
   `topology/phenix-injects/openplc/<variant>/<program>.zip` for full and lite; an OPC UA
-  PLC also needs its compile's `debug_map.json`, inside the ZIP or at
-  `plc/<program>/debug_map.json`.
+  PLC also needs its compile's `debug_map.json` inside the ZIP.
 - **BBMD:** the topology injects `cm-bbmd.service` and its settings from
   `topology/phenix-injects/bbmd/`; the app only checks the BBMD hosts.

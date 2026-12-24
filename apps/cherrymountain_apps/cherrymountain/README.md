@@ -163,8 +163,6 @@ A fuller plant (excerpt):
     - hostname: plc-brewhouse
       metadata:
         type: openplc
-        opcua:
-          debugMap: plc/plc-brewhouse/debug_map.json
     - hostname: historian
       metadata:
         type: historian
@@ -493,8 +491,8 @@ blue team would take for an attack.
 | `plant.yaml plc host is not in the app's hosts; the app will not provision it` | Add the host with `type: openplc` (a warning). |
 | `metadata.northbound: differs from plant.yaml hosts.<host>.northbound` | Leave `northbound` out to use plant.yaml's. |
 | `phenix-injects/openplc/<program>.zip is a Git LFS pointer` | Run `git lfs pull` in the topology directory. |
-| `no debug map for <program>` | OPC UA needs the compiled program's `debug_map.json`, in the ZIP or at `plc/<program>/debug_map.json`, or set `opcua.debugMap`. |
-| warning `the <program> ZIP was built with other plugin configs than plant/generated/<variant>` | The ZIP was built for another variant (for example the ci ZIP in full). Rebuild it with `plc/<program>/build_zip.sh` for this variant. |
+| `no debug map for <program>` | OPC UA needs the compiled program's `debug_map.json`, which the full and lite ZIPs hold. Build the ZIP with `plc/common/build_zip.sh <program> --variant <variant>`, or set `opcua.debugMap` to a file in the topology directory. |
+| warning `the <program> ZIP was built with other plugin configs than plant/generated/<variant>` | The ZIP was built for another variant (for example the ci ZIP in full). Rebuild it for this variant: `plc/common/build_zip.sh <program> --variant <variant>`, or `plc/plc-cellar/build_zip.sh` for ci. |
 | `the debug map of <program> is not from the program in its ZIP` | Rebuild the ZIP and the debug map together. |
 | `<n> host(s) could not be rendered:` and a line per host | pre-start renders every host before failing; fix each listed input. |
 | status `unreachable` for a host | Its C2 client is not up yet; `running` checks again. |

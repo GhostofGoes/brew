@@ -169,9 +169,10 @@ def test_opcua_needs_every_tag_in_the_debug_map(
         render.render_openplc(ctx, "plc-cellar", host)
 
 
-def test_opcua_without_a_debug_map_says_where_it_looked(ctx: Context) -> None:
+def test_opcua_without_a_debug_map_names_the_build(ctx: Context) -> None:
+    """The ci ZIP has no debug map, since plc-cellar serves Modbus."""
     host = md(OpenPlcHost, {"type": "openplc", "northbound": "opcua"})
-    with pytest.raises(SourceError, match=r"plc/plc-cellar/debug_map\.json is missing"):
+    with pytest.raises(SourceError, match=r"has no debug_map\.json .* with plc/plc-cellar/build_zip\.sh"):
         render.render_openplc(ctx, "plc-cellar", host)
 
 

@@ -328,7 +328,7 @@ def test_a_zip_built_for_another_variant_warns(ctx: Context) -> None:
         "plc-cellar", ctx.sources.plc_conf_dir("plc-cellar")
     )
     if drift:
-        assert any("rebuild it for this variant" in line for line in lines)
+        assert any("rebuild it with plc/common/build_zip.sh plc-cellar --variant full" in line for line in lines)
     else:
         assert lines == []
 

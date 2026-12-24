@@ -333,7 +333,7 @@ def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injecti
         Injection(
             src=zip_path,
             dst=f"{OPENPLC_DIR}/{program}.zip",
-            description=f"{program} program ZIP (plc/{program}/build_zip.sh)",
+            description=f"{program} program ZIP ({src.zip_builder(program)})",
         )
     )
 
@@ -344,7 +344,7 @@ def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injecti
         # variables were compiled against these maps (DESIGN.md 12.6).
         logger.warning(
             f"{hostname}: the {program} ZIP was built with other plugin configs than "
-            f"plant/generated/{src.variant} ({', '.join(stale)}); rebuild it for this variant"
+            f"plant/generated/{src.variant} ({', '.join(stale)}); rebuild it with {src.zip_builder(program)}"
         )
     for plugin in ("modbus_master", "modbus_slave"):
         path: Path = plantgen_dir / f"{plugin}.json"
