@@ -95,6 +95,8 @@ CIP_ROOM_C: float = 20.0
 CIP_SUPPLY_TAU_S: float = 60.0
 #: Conductivity of plain rinse water, mS/cm: it carries no caustic or acid.
 CIP_WATER_MS: float = 0.5
+#: Each of the two CIP pumps while it runs (2 hp), kW.
+CIP_PUMP_KW: float = 1.5
 #: Records kept in the federate (ground truth carries them on).
 CIP_RECORDS: int = 20
 #: Boiler: ASME Section IV low-pressure steam, safety valve at the MAWP (psig).
@@ -761,6 +763,11 @@ class UtilitiesFederate(Federate):
                 return 12.0 if self.air.loaded else 3.5
             case "load.ro.kw":
                 return 4.0 if self.ro_running else 0.3
+            case "load.cip.kw":
+                if not self.bus("mcc1"):
+                    return 0.0
+                pumps = self.on("cip.supply_pump") + self.on("cip.return_pump")
+                return CIP_PUMP_KW * pumps
             # Compliance counters for the KPI API (DESIGN.md §18A): run totals.
             case "wastewater.inhibit_events":
                 return float(self.wwn.inhibit_events_total)

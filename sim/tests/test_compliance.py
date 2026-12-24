@@ -304,6 +304,21 @@ def test_the_cip_counts_are_run_totals(full: HelicsConfig) -> None:
     assert len(fed.cip.records) == CIP_RECORDS
 
 
+def test_the_cip_pumps_are_a_load_on_mcc1(full: HelicsConfig) -> None:
+    """The pumps draw power while they run, and stop with MCC-1: the federate follows
+    that bus (it used to ask for a bus it did not subscribe to, so they never did)."""
+    fed = _utilities(full)
+    _event(fed, "cip-panel", circuit="fv102")
+    assert "power/bus.mcc1.energized" in {s.key for s in fed.cfg.subscriptions}
+    assert fed.output_value("load.cip.kw") == 0.0
+    _cip_pumps(fed, True)
+    fed.step(1.0)
+    assert fed.output_value("load.cip.kw") == 3.0 and fed.cip.return_lpm > 0.0
+    fed.apply_input("power/bus.mcc1.energized", 0.0)
+    fed.step(1.0)
+    assert fed.output_value("load.cip.kw") == 0.0 and fed.cip.return_lpm == 0.0
+
+
 def test_cip_verification_record(full: HelicsConfig) -> None:
     """A caustic wash on FV-102 with steam, dosing, and both pumps is recorded
     and verified once the supply passes 160 °F, the return passes 40 mS/cm,

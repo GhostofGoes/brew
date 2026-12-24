@@ -313,9 +313,9 @@ def test_power_subscribes_to_every_load(full_files: dict[str, str]) -> None:
     keys = {s["key"] for s in power["subscriptions"]}
     for entry in power["loads"]:
         assert entry["key"] in keys
-    assert sum(e["rated_kw"] for e in power["loads"]) == 329  # §7.2
+    assert sum(e["rated_kw"] for e in power["loads"]) == 332  # §7.2
     utl = {s["key"] for s in doc["federates"]["utilities"]["subscriptions"]}
-    assert {"power/bus.boiler.energized", "power/bus.ep1.energized"} <= utl
+    assert {"power/bus.boiler.energized", "power/bus.ep1.energized", "power/bus.mcc1.energized"} <= utl
     assert checks.helics_closed(load(DEFAULT_PLANT, "full"), full_files) == []
     assert doc["clock"]["start"].startswith("2026-07-15T04:30")
     assert doc["ground_truth"]["endpoint"] == "http://172.16.10.1:9200"

@@ -225,7 +225,8 @@ loads:
   - { name: chiller, federate: utilities, bus: ep1, rated_kw: 22, default_kw: 12, desc: Glycol chiller (2 stages) and glycol pumps }
   - { name: air, federate: utilities, bus: msb, rated_kw: 12, default_kw: 3, desc: Air compressor (15 hp) }
   - { name: ro, federate: utilities, bus: msb, rated_kw: 4, desc: "RO skid, dosing, misc." }
-  - { name: mcc1, federate: brewhouse, bus: mcc1, rated_kw: 15, desc: "Mill, rake, wort and CIP pumps" }
+  - { name: cip, federate: utilities, bus: mcc1, rated_kw: 3, desc: CIP supply and return pumps }
+  - { name: mcc1, federate: brewhouse, bus: mcc1, rated_kw: 15, desc: "Mill, rake, and wort pumps" }
   - { name: line, federate: packaging, bus: pkg, rated_kw: 25, desc: Bottling line and conveyors }
   - { name: kegwasher, federate: packaging, bus: pkg, rated_kw: 12, desc: Keg washer heater }
   - { name: rtu, federate: building, bus: rtu, rated_kw: 12, default_kw: 4, desc: "Taproom RTU-1 (DX cooling, fan)" }

@@ -34,7 +34,7 @@ def _load(fed: PowerFederate, fraction: float) -> None:
 @pytest.mark.parametrize("fraction", [0.0, 0.5, 1.0])
 def test_voltages_within_range_a(power: PowerFederate, fraction: float) -> None:
     """MSB, MCC-1, LP-1 (208 V), and EP-1 stay within ±5 % from no load to the
-    329 kW nameplate (no PV, no battery)."""
+    332 kW nameplate (no PV, no battery)."""
     power.settings = power.settings.model_copy(update={"demand_target_kw": 1e6})
     power.grid.soc_pct = 50.0
     _load(power, fraction)
@@ -59,16 +59,16 @@ def test_voltages_within_range_a(power: PowerFederate, fraction: float) -> None:
     )
     for bus in ("msb", "mcc1", "lp1", "ep1"):
         assert RANGE_A[0] <= flow.v_pu[bus] <= RANGE_A[1], (bus, flow.v_pu[bus])
-    assert flow.p_kw == pytest.approx(329.0 * fraction, rel=0.03, abs=0.5)
+    assert flow.p_kw == pytest.approx(332.0 * fraction, rel=0.03, abs=0.5)
 
 
 def test_bess_shaves_the_peak(power: PowerFederate) -> None:
-    """With 329 kW of load and no sun the battery holds import near 240 kW."""
+    """With 332 kW of load and no sun the battery holds import near 240 kW."""
     power.grid.soc_pct = 80.0
     _load(power, 1.0)
     for _ in range(20):
         power.step(1.0)
-    assert power.grid.bess_kw == pytest.approx(89.0, abs=2.0)
+    assert power.grid.bess_kw == pytest.approx(92.0, abs=2.0)
     assert power.grid.p_kw == pytest.approx(240.0, abs=3.0)
 
 
