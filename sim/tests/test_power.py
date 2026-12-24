@@ -15,7 +15,7 @@ from cherrymountain_sim.power import (
     ClockRegisters,
     PowerFederate,
 )
-from cherrymountain_sim.tariff import Meter, Tariff
+from cherrymountain_sim.tariff import Meter, Tariff, holidays
 
 FULL: Path = (
     Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
@@ -223,6 +223,18 @@ def test_a_month_starts_with_none_of_the_old_months_demand() -> None:
     assert m.month_to_date_usd == pytest.approx(91.79)
 
 
+def test_the_on_peak_window_skips_the_tariffs_holidays() -> None:
+    """The eleven holidays of the utility's tariff book, checked on known dates. One
+    that falls on a weekend moves nothing: Friday 2026-07-03 is a billing weekday."""
+    days = sorted(holidays(2026))
+    assert [d.isoformat()[5:] for d in days] == [
+        "01-01", "01-19", "02-16", "05-25", "06-19", "07-04", "09-07", "10-05", "11-11", "11-26", "12-25",
+    ]  # fmt: skip
+    tariff = Tariff()
+    assert not any(tariff.onpeak(dt.datetime(d.year, d.month, d.day, 18)) for d in days)
+    assert tariff.onpeak(dt.datetime(2026, 7, 3, 18)) and tariff.onpeak(dt.datetime(2026, 11, 27, 18))
+
+
 @pytest.mark.parametrize(
     ("start", "load_kw", "soc", "bess_kw"),
     [
@@ -393,13 +405,13 @@ def test_clock_registers_under_time_compression(speedup: float) -> None:
 
 def test_clock_registers_agree_with_the_tariff_calendar() -> None:
     """The window the PLC derives from the registers (weekday 1 to 5, minute 1020
-    to 1259) is the window the meter bills (``Tariff.onpeak``), for every minute
+    to 1259, not a holiday) is the window the meter bills (``Tariff.onpeak``), for every minute
     of a leap year; the registers always fit 16 bits, to the last day (2149-06-06)."""
     tariff = Tariff()
     when = dt.datetime(2028, 1, 1, tzinfo=MDT)
     for _ in range(366 * 1440):
         regs = ClockRegisters.of(when)
-        derived = 1 <= regs.weekday <= 5 and 1020 <= regs.minute < 1260
+        derived = 1 <= regs.weekday <= 5 and 1020 <= regs.minute < 1260 and not regs.holiday
         assert derived == tariff.onpeak(when), when
         assert regs.weekday == (when.weekday() + 1) % 7
         assert regs.month == when.month

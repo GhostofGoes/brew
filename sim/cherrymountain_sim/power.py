@@ -42,7 +42,8 @@ into 15-minute demand, the monthly peak, and the SV-SGT bill.
 
 **Clock** (DESIGN.md §7.3, §9.4). The ATS controller's real-time clock is three
 16-bit registers on ``gen-ats`` (:class:`ClockRegisters`): the minute of the
-local day, the local date as days since 1970-01-01, and the calendar month. They
+local day, the local date as days since 1970-01-01, and the calendar month. A bit
+beside them says that the day is one of the tariff's holidays. They
 read the simulation clock (``clock.start`` plus the federate time times
 ``clock.speedup``), the same instant the meter bills with, so plc-power's
 on-peak window, brew-day reserve, monthly demand reset, and weekly exercise
@@ -89,7 +90,7 @@ from cherrymountain_sim.federate import (
     SimClock,
     Value,
 )
-from cherrymountain_sim.tariff import Meter
+from cherrymountain_sim.tariff import Meter, holidays
 
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.power")
 NOMINAL_V: float = 480.0
@@ -186,7 +187,7 @@ EPOCH_DATE: dt.date = dt.date(1970, 1, 1)
 
 
 class ClockRegisters(BaseModel):
-    """The ATS controller clock as its three 16-bit registers.
+    """The ATS controller clock as its three 16-bit registers and its holiday bit.
 
     ``day`` counts local calendar days since 1970-01-01, so it is monotonic
     (a reader detects a stopped or jumping clock from ``day * 1440 + minute``)
@@ -197,6 +198,7 @@ class ClockRegisters(BaseModel):
     minute: int
     day: int
     month: int
+    holiday: bool = False
 
     @classmethod
     def of(cls, when: dt.datetime) -> ClockRegisters:
@@ -205,6 +207,7 @@ class ClockRegisters(BaseModel):
             minute=when.hour * 60 + when.minute,
             day=(when.date() - EPOCH_DATE).days,
             month=when.month,
+            holiday=when.date() in holidays(when.year),
         )
 
     @property
@@ -764,6 +767,7 @@ class PowerFederate(Federate):
             "gen-ats.clock_min": regs.minute,
             "gen-ats.clock_day": regs.day,
             "gen-ats.clock_month": regs.month,
+            "gen-ats.clock_holiday": regs.holiday,
         }
         if tag not in values:
             raise KeyError(f"no model value for {pub.key}")

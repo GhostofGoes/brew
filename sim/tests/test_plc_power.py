@@ -109,6 +109,7 @@ class Rig:
         self.plc.set("PWR_GEN_KI01_PV", minute)
         self.plc.set("PWR_GEN_KI02_PV", day)
         self.plc.set("PWR_GEN_KI03_PV", month)
+        self.plc.set("PWR_GEN_XS01_PV", ClockRegisters.of(self.now).holiday)
         self.plc.scan(self.t_ns)
 
     def _clock(self) -> tuple[int, int, int]:
@@ -246,9 +247,19 @@ def test_the_on_peak_flag_is_the_tariffs_window(make_plc: Callable[[], PlcEngine
     assert seen_on == 10 * 240  # ten weekdays, four hours each
 
 
+def test_a_holiday_has_no_on_peak_window(make_plc: Callable[[], PlcEngine]) -> None:
+    """Thanksgiving 2026: no on-peak flag and no energy shift; the Friday after it is
+    an ordinary weekday."""
+    for day, onpeak in (("2026-11-26", 0), ("2026-11-27", 1)):
+        rig = Rig(make_plc(), f"{day}T18:00:00", import_x10=400)
+        rig.trust()
+        assert rig.get(ONPEAK) == onpeak and rig.get(DISPATCH) == 400 * onpeak
+
+
 def test_on_peak_flag_over_a_whole_year_with_the_model() -> None:
-    """The same agreement across 2027 with the Python model, read every 5 minutes
-    (both window edges are multiples of 5; the test above reads every minute)."""
+    """The same agreement across 2027 with the Python model, holidays included, read
+    every 5 minutes (both window edges are multiples of 5; the test above reads every
+    minute)."""
     tariff = Tariff()
     rig = Rig(model.PlcPowerModel(), "2027-01-01T00:00:00")
     rig.run(900, 300)
@@ -987,6 +998,7 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
         "PWR_GEN_ZS02_PV": 1, "PWR_MAIN_ZS01_PV": 1, "PWR_GEN_ZS01_PV": 0, "PWR_GEN_YS01_PV": 0,
         "PWR_BESS_EY01_PV": 700, "PWR_MAIN_JT01_PV": 300, "PWR_BESS_JT01_PV": 0,
         "PWR_MAIN_JQ01_PV": 300, "PWR_DMD_XS03_BREWDAY": 0, "PWR_GEN_LT01_PV": 850,
+        "PWR_GEN_XS01_PV": 0,
     }  # fmt: skip
     seen: dict[str, set[int]] = {name: set() for name in OUTPUTS}
     ats_start = ats_end = -1.0
@@ -1031,6 +1043,8 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
         if operator.random() < 0.001:
             ref.set(BESS_OFF, 1 - ref.get(BESS_OFF))
             st_plc.set(BESS_OFF, ref.get(BESS_OFF))
+        if operator.random() < 0.002:
+            state["PWR_GEN_XS01_PV"] ^= 1
         if operator.random() < 0.001:
             state["PWR_GEN_LT01_PV"] = operator.choice([0, 249, 250, 850])
         # The relay trips now and then; the operator presses Reset at any time.

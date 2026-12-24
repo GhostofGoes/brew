@@ -14,7 +14,7 @@
   - BESS dispatch, discharge positive. Priority 1, the monthly demand cap:
     discharge to hold the import under the cap. Priority 2, on-peak energy
     shift: discharge up to ONPEAK_KW (never more than the site imports) in the
-    SV-SGT window (weekdays 17:00-21:00), down to SOC_EMPTY, or down to the
+    SV-SGT window (weekdays except holidays, 17:00-21:00), down to SOC_EMPTY, or down to the
     brew-day reserve (PWR_DMD_EY01_SP) while XS03.BREWDAY says the next 05:00
     starts a brew day. Charge: the PV surplus, and from the grid overnight
     (21:00-05:00, off-peak) at RECHARGE_KW, never past the cap, at full rate
@@ -44,7 +44,8 @@
     never starts, and stops, during an outage or load shed.
 
   The schedule runs from the ATS controller's clock (PWR.GEN.KI01 to KI03: the
-  minute of the day, the date as days since 1970-01-01, the month). The PLC
+  minute of the day, the date as days since 1970-01-01, the month), and its
+  calendar says whether today is a tariff holiday (PWR.GEN.XS01). The PLC
   trusts the clock only while it is in range, moves forward by at most
   CLK_MAX_STEP minutes between readings, and changes at least every CLK_STALE;
   a reading that does not fit is not acted on (one scan of it is a torn read),
@@ -222,7 +223,8 @@ PROGRAM plc_power
   PWR_DMD_XS05_CLKOK := clk_ok;
 
   (* ---- the schedule, from the clock ------------------------------------------------------- *)
-  onpeak := clk_ok AND dow >= 1 AND dow <= 5 AND minute >= ONPEAK_START AND minute < ONPEAK_END;
+  onpeak := clk_ok AND dow >= 1 AND dow <= 5 AND NOT PWR_GEN_XS01_PV
+    AND minute >= ONPEAK_START AND minute < ONPEAK_END;
   PWR_DMD_XS01_ONPEAK := onpeak;
   overnight := clk_ok AND (minute >= ONPEAK_END OR minute < BREW_START);
   PWR_DMD_XS09_RESERVE := clk_ok AND PWR_DMD_XS03_BREWDAY AND minute >= RESERVE_DUE AND minute < BREW_START;

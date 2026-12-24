@@ -172,7 +172,8 @@ class PlcPowerModel:
         self._clock(v, time_ns)
         minute = v["PWR_GEN_KI01_PV"]
         dow = (v["PWR_GEN_KI02_PV"] + 4) % 7
-        onpeak = self.clk_ok and 1 <= dow <= 5 and ONPEAK_START <= minute < ONPEAK_END
+        workday = 1 <= dow <= 5 and not v["PWR_GEN_XS01_PV"]
+        onpeak = self.clk_ok and workday and ONPEAK_START <= minute < ONPEAK_END
         v["PWR_DMD_XS01_ONPEAK"] = int(onpeak)
         overnight = self.clk_ok and (minute >= ONPEAK_END or minute < BREW_START)
         v["PWR_DMD_XS09_RESERVE"] = int(

@@ -12,6 +12,10 @@ Service Co. of Colorado (EIA 15466):
   otherwise; off-peak $0.09927/kWh.
 - Fixed charge $91.79/month. Demand interval 15 minutes (the records leave it
   blank).
+- Holidays are not in the URDB records. The utility's tariff book makes on-peak
+  "weekdays except holidays" and names eleven of them (:func:`holidays`). It
+  gives no rule for a holiday that falls on a weekend, so none moves to a
+  weekday here.
 
 :class:`Meter` integrates the site's import power into 15-minute demand
 intervals, the monthly peak, TOU energy, and the month-to-date bill.
@@ -20,9 +24,37 @@ intervals, the monthly peak, TOU energy, and the month-to-date bill.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> dt.date:
+    """The ``n``-th ``weekday`` (0 = Monday) of a month."""
+    first = dt.date(year, month, 1)
+    return first + dt.timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+
+
+@functools.lru_cache(maxsize=8)
+def holidays(year: int) -> frozenset[dt.date]:
+    """The eleven holidays of the utility's electric tariff (COLO. PUC No. 8,
+    General Definitions), on which the on-peak window does not apply."""
+    return frozenset(
+        {
+            dt.date(year, 1, 1),
+            _nth_weekday(year, 1, 0, 3),  # Martin Luther King, Jr. Day
+            _nth_weekday(year, 2, 0, 3),  # Presidents' Day
+            _nth_weekday(year, 6, 0, 1) - dt.timedelta(days=7),  # Memorial Day
+            dt.date(year, 6, 19),  # Juneteenth
+            dt.date(year, 7, 4),
+            _nth_weekday(year, 9, 0, 1),  # Labor Day
+            _nth_weekday(year, 10, 0, 1),  # Frances Xavier Cabrini Day
+            dt.date(year, 11, 11),  # Veterans Day
+            _nth_weekday(year, 11, 3, 4),  # Thanksgiving Day
+            dt.date(year, 12, 25),
+        }
+    )
 
 
 class Tariff(BaseModel):
@@ -47,10 +79,11 @@ class Tariff(BaseModel):
         return month in self.summer_months
 
     def onpeak(self, when: dt.datetime) -> bool:
-        """Weekdays 17:00-21:00, all year (holidays are not modeled)."""
+        """Weekdays except holidays, 17:00-21:00, all year."""
         return (
             when.weekday() < 5
             and self.onpeak_start_hour <= when.hour < self.onpeak_end_hour
+            and when.date() not in holidays(when.year)
         )
 
     def energy_rate(self, when: dt.datetime) -> float:
