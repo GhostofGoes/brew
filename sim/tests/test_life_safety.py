@@ -132,6 +132,26 @@ def test_the_highest_sensor_trips_the_tiers(full: HelicsConfig) -> None:
     assert vals["building/vent.co2_shutoff_ok"] == 0.0
 
 
+def test_a_supply_leak_comes_out_of_the_bulk_tank(full: HelicsConfig) -> None:
+    """What a leak puts into a room leaves the header and the tank, so the header
+    pressure falls and the stones and the filler notice."""
+    lf = LocalFederation(full)
+    lf.run(60)
+    utl, bld = lf.feds["utilities"], lf.feds["building"]
+    assert isinstance(utl, UtilitiesFederate) and isinstance(bld, BuildingFederate)
+    drawn = ("cellar/co2.draw_slpm", "packaging/co2.draw_slpm")
+    before = utl.co2.supply_psig
+    _event(bld, "co2-leak", zone="tank", rate="high", duration=3600)
+    lf.run(3)
+    kg, vented = utl.co2.kg, 0.0
+    for _ in range(60):
+        lf.step(1.0)
+        kg -= sum(utl.input(k, 0.0) for k in drawn) / 60.0 * 1.977e-3
+        vented += 40.0 * bld.input("utilities/co2.supply_psig", 0.0) / 60.0 / 1000.0
+    assert utl.co2.valve_open and utl.co2.supply_psig < before - 15.0
+    assert kg - utl.co2.kg == pytest.approx(vented, rel=0.01)
+
+
 def test_supply_valve_is_hardwired_through_the_relay(full: HelicsConfig) -> None:
     """The valve's solenoid is powered through the relay: a PLC (or attacker)
     write of 1 opens it only while the relay is healthy, and the limit switch
@@ -169,7 +189,7 @@ def test_shutoff_stops_a_supply_leak_and_the_autopilot_latches(full: HelicsConfi
     bld = lf.feds["building"]
     assert isinstance(utl, UtilitiesFederate) and isinstance(bld, BuildingFederate)
     assert utl.co2.valve_open
-    _event(bld, "co2-leak", zone="filler", rate=400.0, duration=600)
+    _event(bld, "co2-leak", zone="filler", rate=400.0, duration=1800)  # a sheared pipe
     for _ in range(1800):
         lf.step(1.0)
         if not utl.co2.valve_open:
@@ -182,7 +202,7 @@ def test_shutoff_stops_a_supply_leak_and_the_autopilot_latches(full: HelicsConfi
     assert bld.cel.areas["filler"].co2_ppm * 1.25 < 27000.0
     assert lf.values["building/vent.co2_shutoff_ok"] == 1.0
     assert not utl.co2.valve_open  # still latched
-    lf.run(600)  # the leak's 600 s end, while the shutoff holds the supply closed
+    lf.run(600)  # the leak's 1800 s end, while the shutoff holds the supply closed
     lf.run(int(CO2_AUTO_RESET_S) + 30)
     assert utl.co2.valve_open and not utl.co2.latched
     assert utl.co2.shutoffs == 1  # the leak ended, so the reopened supply holds

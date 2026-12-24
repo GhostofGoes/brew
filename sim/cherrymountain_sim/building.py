@@ -24,7 +24,8 @@ spunding valves of the cellar vent in pulses that a slower step would miss):
   into the room), and the cold room with the draft system (a small background
   leak, and air exchange while the door is open). A ``co2-leak`` event opens a
   leak on the supply piping in one area; its flow follows the supply header
-  pressure, so the CO2 supply shutoff stops it.
+  pressure, so the CO2 supply shutoff stops it, and utilities draws it from the
+  header and the bulk tank.
 
 Each controller's local logic runs here, the way the BAS controllers would run
 it in their ot-sim logic module: RTU staging and economizer, the cold-room
@@ -533,6 +534,9 @@ class BuildingFederate(Federate):
                 # drops at tier 2 (15,000 ppm) and when EP-1, which feeds the
                 # detection panel, is dead (DESIGN.md §6.6 #6).
                 return 1.0 if self.detection_live and not self.cel.tiers[1] else 0.0
+            case "co2.leak_slpm":
+                gps = sum(a.leak_gps for a in self.cel.areas.values())
+                return gps / CO2_G_PER_SL * 60.0
             case "vent.co2_shutoff_ok":
                 return 1.0 if self.shutoff_ok else 0.0
             case "load.rtu.kw":

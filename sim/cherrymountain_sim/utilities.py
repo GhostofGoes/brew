@@ -505,6 +505,7 @@ class UtilitiesFederate(Federate):
         slpm = self.input("cellar/co2.draw_slpm", 0.0) + self.input(
             "packaging/co2.draw_slpm", 0.0
         )
+        leak = max(self.input("building/co2.leak_slpm", 0.0), 0.0)
         relay = self.co2_relay_ok
         c.relay_healthy_s = c.relay_healthy_s + dt if relay else 0.0
         if c.relay_was_ok and not relay:
@@ -516,8 +517,10 @@ class UtilitiesFederate(Federate):
         # Fail closed: the solenoid is powered through the relay contact.
         c.valve_open = self.on("co2.main_valve") and relay
         if c.valve_open and c.kg > 0.01 * c.capacity_kg:
+            # A leak on the piping flows with the header pressure that it lowers.
+            c.supply_psig = max(60.0 - 0.02 * slpm, 0.0) / (1.0 + 0.02 * leak / 60.0)
+            slpm += leak * c.supply_psig / 60.0
             c.kg = max(c.kg - slpm / 60.0 * CO2_KG_PER_SL * dt, 0.0)
-            c.supply_psig = max(60.0 - 0.02 * slpm, 0.0)
         else:
             c.supply_psig = max(c.supply_psig - 2.0 * dt, 0.0)
 
