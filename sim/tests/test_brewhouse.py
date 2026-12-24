@@ -141,3 +141,24 @@ def test_boiling_off_water_keeps_the_alpha_acids(day: BrewDay) -> None:
     boil_hops = [h.alpha * h.grams * 1000.0 for h in day.fed.recipe.hops if h.use == "boil"]
     one_brew = [0.0, boil_hops[0], sum(boil_hops)]
     assert levels == pytest.approx(one_brew * 2, rel=0.001)
+
+
+def test_a_command_out_of_range_does_no_more_than_a_full_one() -> None:
+    """A register holds up to 6553.5: written to the pump speed it ran the wort at 65
+    times full flow, and MCC-1 drew a gigawatt for it."""
+
+    def knock_out(speed: float) -> tuple[float, float]:
+        fed = brewhouse(autopilot="off")
+        fed.proc.kettle.liters, fed.proc.kettle.temp_c = 1800.0, 82.0
+        fed.write("knockout.pump_run", True)
+        fed.write("knockout.to_fv_valve", True)
+        fed.write("knockout.pump_speed_pct", speed)
+        fed.write("knockout.o2_sp_slpm", speed)
+        fed.write("mill.run", True)
+        fed.write("mill.speed_sp_hz", speed)
+        for _ in range(30):
+            fed.step(1.0)
+        assert fed.proc.mill_hz <= 60.0 and fed.proc.o2_slpm <= 20.0
+        return float(fed.output_value("knockout.gpm")), fed.mcc1_kw
+
+    assert knock_out(6553.5) == knock_out(100.0)

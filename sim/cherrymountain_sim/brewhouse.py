@@ -226,6 +226,10 @@ DEFAULT_COMMANDS: dict[str, Value] = {
     "panel.accepted": 0.0,
 }
 
+#: The most a numeric command does, where it is not a percentage: the drive's 60 Hz
+#: and the flow controller's 20 L/min (the ranges of plant.yaml).
+COMMAND_MAX: dict[str, float] = {"mill.speed_sp_hz": 60.0, "knockout.o2_sp_slpm": 20.0}
+
 
 class Brew(BaseModel):
     """One brew of a double batch, as the autopilot tracks it."""
@@ -486,8 +490,9 @@ class BrewhouseFederate(Federate):
         return self.commands.get(tag, DEFAULT_COMMANDS[tag])
 
     def num(self, tag: str) -> float:
-        """A numeric command, 0-100 % valves clamped."""
-        return float(self.cmd(tag))
+        """A numeric command as the equipment takes it: a valve does not open past
+        100 %, whatever a register holds (6553.5 fits one)."""
+        return min(max(float(self.cmd(tag)), 0.0), COMMAND_MAX.get(tag, 100.0))
 
     def on(self, tag: str) -> bool:
         """A binary command."""
