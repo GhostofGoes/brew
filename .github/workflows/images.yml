@@ -161,6 +161,7 @@ jobs:
             .github/actions
             images
             spikes/ci
+            tools/ci
           persist-credentials: false
 
       - name: Check out the image recipes
@@ -185,6 +186,14 @@ jobs:
           sudo docker image prune --all --force > /dev/null || true
           sudo modprobe nbd max_part=8 || true
           df -h /
+
+      # A warning, not a failure: phenix's branch moves on its own, and a default
+      # that changed there must not stop the monthly build.
+      - name: Compare the phenix defaults in the config
+        if: matrix.image != 'vyos'
+        run: |
+          python3 tools/ci/check_image_defaults.py phenix/src/go/api/image/constants.go "images/$IMAGE.yml" ||
+            echo "::warning file=images/$IMAGE.yml::the POSTBUILD_* scripts are not the defaults of this phenix"
 
       # The same three commands as the user guide and images/README.md,
       # with phenix on the runner instead of in its container.
