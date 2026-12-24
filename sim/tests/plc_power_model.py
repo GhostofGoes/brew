@@ -31,6 +31,8 @@ PV_SITE_LIMIT: Final[int] = 1000
 ONPEAK_START: Final[int] = 1020
 ONPEAK_END: Final[int] = 1260
 BREW_START: Final[int] = 300
+RESERVE_DUE: Final[int] = 180
+FUEL_LOW: Final[int] = 250
 ONPEAK_KW: Final[int] = 500
 RECHARGE_KW: Final[int] = 300
 CLK_GOOD_TICKS: Final[int] = 2
@@ -173,6 +175,11 @@ class PlcPowerModel:
         onpeak = self.clk_ok and 1 <= dow <= 5 and ONPEAK_START <= minute < ONPEAK_END
         v["PWR_DMD_XS01_ONPEAK"] = int(onpeak)
         overnight = self.clk_ok and (minute >= ONPEAK_END or minute < BREW_START)
+        v["PWR_DMD_XS09_RESERVE"] = int(
+            self.clk_ok
+            and bool(v["PWR_DMD_XS03_BREWDAY"])
+            and RESERVE_DUE <= minute < BREW_START
+        )
         self._month(v, time_ns)
         self._exercise(v, shed, dow, minute, time_ns)
         v["PWR_PV_JC01_SP"] = PV_SITE_LIMIT
@@ -191,6 +198,7 @@ class PlcPowerModel:
             self.outage_hold = False
         shed = outage or (bool(v["PWR_GEN_ZS01_PV"]) and self.outage_hold)
         v["PWR_DMD_XS02_SHED"] = int(shed)
+        v["PWR_DMD_XS08_SERVICE"] = v["PWR_GEN_ZS02_PV"] & v["PWR_MAIN_ZS01_PV"]
         return shed
 
     def _restore(self, v: defaultdict[str, int], shed: bool, time_ns: int) -> None:
@@ -271,6 +279,7 @@ class PlcPowerModel:
             self.ex_cmd = False
             self.ex_timer(False, EX_RUN_NS, time_ns)
         v["PWR_GEN_HS01_CMD"] = int(self.ex_cmd)
+        v["PWR_DMD_XS10_FUELLOW"] = int(v["PWR_GEN_LT01_PV"] < FUEL_LOW)
         v["PWR_DMD_XS04_EXERCISE"] = int(
             self.ex_cmd or (bool(v["PWR_GEN_ZS01_PV"]) and not self.outage_hold)
         )

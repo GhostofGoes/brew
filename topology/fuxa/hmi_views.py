@@ -956,7 +956,7 @@ def power(plant: Plant) -> Screen:
     c.label(1030, 712, "fuel %", size=10)
     c.number(1200, 712, "PWR.GEN.LT01.PV", digits=0, size=12)
     c.hbar(1030, 718, 170, 12, "PWR.GEN.LT01.PV", 0, 100, normal=(25, 100), color=MEDIA["hot"])
-    c.flags(1030, 742, "PWR.GEN.LT01.PV")
+    c.flags(1030, 742, "PWR.DMD.XS10.FUELLOW")
     status(c, 1030, 784, "Remote start (exercise)", "PWR.GEN.HS01.CMD")
 
     c.trend(20, 470, 480, 334, "Sources kW, last hour", [

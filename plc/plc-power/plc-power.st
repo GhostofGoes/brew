@@ -28,6 +28,9 @@
     overcurrent trip: the relay resets when a trip command is released, so the
     program gives one RESET_PULSE long, only while the relay is tripped and
     52-M is open already, and then clears the request.
+  - Bits the alarms use: XS08.SERVICE (the 480 V service is live, so a low
+    voltage means a sag and not an outage), XS09.RESERVE (from RESERVE_DUE to
+    05:00 on a brew day, when a low charge matters), and XS10.FUELLOW.
   - PV site limit: 100 % (the utility's limit is applied in the inverter).
   - Month-to-date peak demand from the meter's 15-minute demand, reset at the
     billing-month rollover. The meter's last interval at the rollover belongs
@@ -78,6 +81,8 @@ PROGRAM plc_power
     ONPEAK_START : DINT := 1020;    (* 17:00, minutes of the day (SV-SGT, weekdays) *)
     ONPEAK_END : DINT := 1260;      (* 21:00 *)
     BREW_START : DINT := 300;       (* 05:00, a brew day's first boil *)
+    RESERVE_DUE : DINT := 180;      (* 03:00: the recharge should be past the reserve *)
+    FUEL_LOW : UINT := 250;         (* 25 % *)
     ONPEAK_KW : DINT := 500;        (* 50 kW energy shift *)
     RECHARGE_KW : DINT := 300;      (* 30 kW overnight grid recharge *)
     ROLL_HOLD : TIME := T#16m;      (* one meter demand interval (15 min) and a margin *)
@@ -164,6 +169,7 @@ PROGRAM plc_power
   END_IF;
   shed := outage OR (PWR_GEN_ZS01_PV AND outage_hold);
   PWR_DMD_XS02_SHED := shed;
+  PWR_DMD_XS08_SERVICE := PWR_GEN_ZS02_PV AND PWR_MAIN_ZS01_PV;
   IF shed THEN
     stage := 0;
   END_IF;
@@ -219,6 +225,7 @@ PROGRAM plc_power
   onpeak := clk_ok AND dow >= 1 AND dow <= 5 AND minute >= ONPEAK_START AND minute < ONPEAK_END;
   PWR_DMD_XS01_ONPEAK := onpeak;
   overnight := clk_ok AND (minute >= ONPEAK_END OR minute < BREW_START);
+  PWR_DMD_XS09_RESERVE := clk_ok AND PWR_DMD_XS03_BREWDAY AND minute >= RESERVE_DUE AND minute < BREW_START;
   IF clk_ok THEN
     IF NOT month_known THEN
       last_month := month;                   (* the first trusted reading: no rollover *)
@@ -247,6 +254,7 @@ PROGRAM plc_power
     ex_timer(IN := FALSE, PT := EX_RUN);
   END_IF;
   PWR_GEN_HS01_CMD := ex_cmd;
+  PWR_DMD_XS10_FUELLOW := PWR_GEN_LT01_PV < FUEL_LOW;
   PWR_DMD_XS04_EXERCISE := ex_cmd OR (PWR_GEN_ZS01_PV AND NOT outage_hold);
 
   (* ---- PV ------------------------------------------------------------------------------- *)
