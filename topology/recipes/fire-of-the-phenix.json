@@ -27,9 +27,9 @@
             { "name": "Centennial", "form": "pellet", "alpha_acid": { "unit": "%", "value": 10 }, "amount": { "unit": "kg", "value": 1.36 }, "timing": { "use": "add_to_boil", "step": 1, "duration": { "unit": "min", "value": 10 } } },
             { "name": "Citra", "form": "pellet", "alpha_acid": { "unit": "%", "value": 12 }, "amount": { "unit": "kg", "value": 3.4 }, "timing": { "use": "add_to_boil", "step": 2, "duration": { "unit": "min", "value": 20 } } },
             { "name": "Simcoe", "form": "pellet", "alpha_acid": { "unit": "%", "value": 13 }, "amount": { "unit": "kg", "value": 3.4 }, "timing": { "use": "add_to_boil", "step": 2, "duration": { "unit": "min", "value": 20 } } },
-            { "name": "Citra", "form": "pellet", "alpha_acid": { "unit": "%", "value": 12 }, "amount": { "unit": "kg", "value": 9.07 }, "timing": { "use": "add_to_fermentation", "time": { "unit": "day", "value": 5 } } },
-            { "name": "Mosaic", "form": "pellet", "alpha_acid": { "unit": "%", "value": 12 }, "amount": { "unit": "kg", "value": 9.07 }, "timing": { "use": "add_to_fermentation", "time": { "unit": "day", "value": 5 } } },
-            { "name": "Simcoe", "form": "pellet", "alpha_acid": { "unit": "%", "value": 13 }, "amount": { "unit": "kg", "value": 9.07 }, "timing": { "use": "add_to_fermentation", "time": { "unit": "day", "value": 5 } } }
+            { "name": "Citra", "form": "pellet", "alpha_acid": { "unit": "%", "value": 12 }, "amount": { "unit": "kg", "value": 4.54 }, "timing": { "use": "add_to_fermentation", "time": { "unit": "day", "value": 5 } } },
+            { "name": "Mosaic", "form": "pellet", "alpha_acid": { "unit": "%", "value": 12 }, "amount": { "unit": "kg", "value": 4.54 }, "timing": { "use": "add_to_fermentation", "time": { "unit": "day", "value": 5 } } },
+            { "name": "Simcoe", "form": "pellet", "alpha_acid": { "unit": "%", "value": 13 }, "amount": { "unit": "kg", "value": 4.54 }, "timing": { "use": "add_to_fermentation", "time": { "unit": "day", "value": 5 } } }
           ],
           "culture_additions": [
             { "name": "American Ale (Chico)", "type": "ale", "form": "liquid", "amount": { "unit": "l", "value": 19 }, "attenuation": { "unit": "%", "value": 81 } }

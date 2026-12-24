@@ -12,6 +12,7 @@ from cherrymountain_sim import recipe
 
 #: The released BeerJSON schema, v1.0.2: its 21 files in one.
 SCHEMA: Path = Path(__file__).with_name("beerjson-1.0.2.json")
+KG_PER_LB: float = 0.45359237
 
 
 def test_the_recipe_is_valid_beerjson() -> None:
@@ -30,3 +31,11 @@ def test_the_recipe_is_valid_beerjson() -> None:
     assert [e.message for e in validator.iter_errors(doc)] == []
     del doc["beerjson"]["recipes"][0]["ingredients"]["fermentable_additions"][0]["yield"]
     assert list(validator.iter_errors(doc)), "the validator reads the nested files"
+
+
+def test_the_dry_hops_are_for_one_brew() -> None:
+    """2 lb/bbl of the recipe's own 15 bbl batch: the amounts were for the 30 bbl that
+    a fermenter takes from two brews, which made 4."""
+    r = recipe.load()
+    pounds = sum(h.grams for h in r.hops if h.use == "dry-hop") / 1000.0 / KG_PER_LB
+    assert pounds / (r.batch_l / recipe.LITERS_PER_BBL) == pytest.approx(2.0, abs=0.02)
