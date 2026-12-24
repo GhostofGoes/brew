@@ -13,6 +13,9 @@ It follows the server at the cm-fuxa pin (frangoteam/FUXA ``56f97035``):
 * A project import does not touch the users (``users.fuxap.db`` is opened once,
   at start-up).
 * ``GET /api/project`` answers any caller, the guest included.
+* ``GET /api/alarmsHistory`` reads ``start`` and ``end`` from the query and
+  answers with every alarm when they are missing (server/runtime/alarms). The
+  fake has it for administrators only.
 * With ``lifetime`` set, a token is a JWT (unsigned here) with ``iat`` and ``exp``
   claims, as ``jsonwebtoken`` makes them in server/api/auth/index.js
   ``buildAccessToken``; otherwise it is an opaque string.
@@ -61,6 +64,7 @@ class FakeFuxa:
             "admin": User(SEED_PASSWORD, -1, "Administrator Account")
         }
         self.project: dict[str, Any] | None = None
+        self.alarms: list[dict[str, Any]] = []
         self.tokens: dict[str, str] = {}
         self.user_posts: int = 0
         self.project_posts: int = 0
@@ -156,6 +160,11 @@ class FakeFuxa:
                         for n, u in fake.users.items()
                     ]
                     self._send(200, rows)
+                elif self.path == "/api/alarmsHistory":
+                    if not self._is_admin():
+                        self._unauthorized()
+                        return
+                    self._send(200, fake.alarms)
                 elif self.path == "/api/project":
                     if fake.project is None:
                         self._send(404)
