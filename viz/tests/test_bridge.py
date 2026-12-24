@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from websockets.asyncio.client import connect
 
-from cherrymountain_viz.frame import Frame, build_frame
+from cherrymountain_viz.frame import HOLD_S, Frame, build_frame
 from cherrymountain_viz.server import Hub, bound_port, csp, make_server, produce
 from cherrymountain_viz.sources import (
     NOT_STARTED,
@@ -180,6 +180,40 @@ def test_local_source_scenarios(scenario: str, seconds: float, check: str) -> No
     else:
         assert f.power.ats_on_emergency and f.power.gen_running
         assert f.power.buses["boiler"] is False
+
+
+def test_a_leak_at_the_bulk_tank_shows_and_its_horns_can_be_silenced() -> None:
+    """The co2-leak event of the user guide, in an area that is not the cellar:
+    the plant's horns sound, and a BACnet write stops them."""
+    from cherrymountain_sim.federate import ScenarioEvent
+
+    src = LocalSource(GENERATED / "full" / "helics.json", fast_forward_s=30.0)
+    leak = {"zone": "tank", "rate": "high", "duration": 3600}
+    building = src.fed.feds["building"]
+    assert building.dispatch_event(ScenarioEvent(type="co2-leak", params=leak))
+
+    def after(seconds: float) -> tuple[Frame, str]:
+        src.advance_to(src.fed.t + seconds)
+        src.publish()
+        f = src.frame()
+        assert f is not None
+        return f, " / ".join(x.text for x in f.findings)
+
+    for _ in range(300):
+        f, _ = after(5.0)
+        if f.cellar.air.horn_strobe:
+            break
+    air = f.cellar.air
+    assert air.horn_strobe and air.area_exhaust and not any(air.tiers)
+    assert air.areas[0].ppm >= 30000.0 and air.shutoff_ok is False
+    f, texts = after(HOLD_S + 1)
+    assert "CO2 at the bulk tank" in texts and "shutoff relay is open" in texts
+    assert "silent" not in texts
+    write = {"tag": "bas-vent.horn_strobe", "value": False}
+    assert building.handle_message(json.dumps(write))
+    after(1.0)
+    f, texts = after(HOLD_S + 1)
+    assert f.cellar.air.horn_strobe is False and "horns and strobes are silent" in texts
 
 
 def test_poller_survives_any_error_and_reports_it(monkeypatch: pytest.MonkeyPatch) -> None:

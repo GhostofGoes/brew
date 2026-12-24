@@ -1,6 +1,6 @@
 // cm-viz 2.5D fallback: the same frames as the 3D page, drawn as SVG and
 // redrawn only when a frame arrives (about 1 % of a core, no WebGL). Read only.
-import { $, esc, Feed, fmt, sceneFromUrl, showScene } from './shared.js';
+import { $, esc, Feed, flag, fmt, sceneFromUrl, showScene } from './shared.js';
 
 let scene = sceneFromUrl();
 const viz = (window.__viz = { ready: true, frames: 0, msgs: 0, last: null, stale: true, scene, renderer: 'svg', webgl: 0 });
@@ -61,7 +61,11 @@ function cellar(f, detail) {
   s += text(W - 420, 70, `Gas-detection relay ${relay}`, 'big', a.relay_ok === false ? '#ff6b5e' : '#5cc98a');
   s += text(W - 420, 92, `Well mixed ${fmt(a.co2_mixed_ppm)} ppm · into the room ${fmt(a.co2_into_room_gps, 1)} g/s`, 'small');
   const tier = a.tiers[2] ? 'Tier 3: evacuate' : a.tiers[1] ? 'Tier 2' : a.tiers[0] ? 'Tier 1' : 'Normal';
-  s += text(W - 420, 112, `Alarm: ${tier}`, '', a.tiers[1] ? '#ff6b5e' : '#e6e9ed');
+  s += text(W - 420, 112, `Alarm: ${tier} · horns and strobes ${flag(a.horn_strobe, 'SOUNDING', 'silent')}`, '', a.tiers[1] || a.horn_strobe ? '#ff6b5e' : '#e6e9ed');
+  a.areas.forEach((x, i) => {
+    s += text(W - 420 + i * 135, 134, `${x.name} ${fmt(x.ppm)} ppm`, '', tierColor(x.ppm));
+  });
+  s += text(W - 420, 152, `ppm in those areas · exhaust there ${flag(a.area_exhaust, 'on', 'off')} · CO₂ supply relay ${flag(a.shutoff_ok, 'closed', 'OPEN')}`, 'small');
   return `${s}</svg>`;
 }
 

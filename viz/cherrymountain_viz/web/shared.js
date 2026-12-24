@@ -11,6 +11,9 @@ export const fmt = (x, d = 0) => {
   return (r === 0 ? 0 : r).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
 };
 
+// The text for a flag. One that is missing from the snapshot is unknown, not false.
+export const flag = (x, yes, no) => (x === null || x === undefined ? '–' : x ? yes : no);
+
 // The scene that ?scene= names, else the cellar.
 export function sceneFromUrl() {
   const s = new URLSearchParams(location.search).get('scene');

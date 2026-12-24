@@ -111,6 +111,52 @@ def test_fans_overridden_during_a_release_are_flagged() -> None:
     assert any("CO2 release at FV-101" in t for t in texts)
 
 
+AREAS: dict[str, Value] = {
+    **{f"building/bas-vent.co2_{i}_ppm": 540.0 for i in (5, 6, 7)},
+    "building/bas-vent.horn_strobe": False,
+    "building/bas-vent.area_exhaust": False,
+    "building/bas-vent.co2_shutoff_ok": True,
+}
+
+
+def test_the_horns_are_what_the_plant_sounds_not_the_cellar_tiers() -> None:
+    """A BACnet write can silence them at tier 3, and tier 3 in another area
+    sounds them with the cellar in the clear."""
+    tier3 = {f"building/bas-vent.co2_tier_{i}": True for i in (1, 2, 3)}
+    f = frame(snapshot(**AREAS, **tier3))
+    assert f.cellar.air.tiers[2] and f.cellar.air.horn_strobe is False
+    assert any("horns and strobes are silent" in x.text for x in f.findings)
+    f = frame(snapshot(**{**AREAS, **tier3, "building/bas-vent.horn_strobe": True}))
+    assert f.cellar.air.horn_strobe and not any("silent" in x.text for x in f.findings)
+    assert frame(snapshot()).cellar.air.horn_strobe is None  # not in the snapshot: unknown
+
+
+def test_co2_beyond_the_cellar_is_shown_and_flagged() -> None:
+    f = frame(snapshot(**AREAS))
+    assert [(a.name, a.ppm) for a in f.cellar.air.areas] == [
+        ("bulk tank", 540.0),
+        ("filler", 540.0),
+        ("cold room", 540.0),
+    ]
+    assert f.findings == []
+    f = frame(snapshot(**{**AREAS, "building/bas-vent.co2_5_ppm": 34000.0}))
+    texts = " / ".join(x.text for x in f.findings)
+    assert "CO2 at the bulk tank is 34,000 ppm (tier 3: evacuate)" in texts
+    assert "area exhaust is commanded off" in texts and "horns and strobes are silent" in texts
+    f = frame(
+        snapshot(
+            **{
+                **AREAS,
+                "building/bas-vent.co2_6_ppm": 16000.0,
+                "building/bas-vent.area_exhaust": True,
+                "building/bas-vent.co2_shutoff_ok": False,
+            }
+        )
+    )
+    assert [x.level for x in f.findings] == ["warn", "warn"]
+    assert "filler" in f.findings[0].text and "shutoff relay is open" in f.findings[1].text
+
+
 def test_relief_lift_overpressure_and_defeated_inhibit() -> None:
     f = frame(
         snapshot(
@@ -207,3 +253,7 @@ def test_operator_view_carries_its_own_valves_and_fan_commands() -> None:
     assert op.glycol_valves == {"FV101": [True, False], "BBT201": [False]}
     assert op.carb_valve_pct == {"BBT201": 30.0}
     assert op.fans_commanded == [False, True]
+    assert op.horn_strobe is None and op.areas_ppm == {}
+    op = operator_from_values(snapshot(**AREAS), "test")
+    assert op.horn_strobe is False and op.area_exhaust is False and op.shutoff_ok
+    assert op.areas_ppm == {"bulk tank": 540.0, "filler": 540.0, "cold room": 540.0}

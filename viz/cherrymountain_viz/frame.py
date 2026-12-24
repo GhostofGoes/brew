@@ -4,9 +4,10 @@ The weather federate on sim-ctl serves the federation's values as
 ``GET /api/v1/state`` (``{"seq", "t_s", "sim_time", "wall_time", "values":
 {"<federate>/<key>": value}}``, DESIGN.md §9.5). :func:`build_frame` turns
 those flat HELICS keys into the scene-shaped :class:`Frame`: the cellar (air,
-vessels), the plant power, and a list of :class:`Finding` the white cell should
-notice (a purge fan commanded off while tier 1 is active, a relief valve
-lifted, a carbonation stone open while the CO2 relay is open).
+vessels, and the CO2 areas beyond it), the plant power, and a list of
+:class:`Finding` the white cell should notice (a purge fan commanded off while
+tier 1 is active, a relief valve lifted, a carbonation stone open while the CO2
+relay is open).
 
 Everything here is ground truth. The operator's layer (what the HMI shows) is a
 separate, optional :class:`OperatorView`: the offline harness can produce one,
@@ -37,8 +38,10 @@ PSI_PER_KPA: float = 0.1450377
 SITE_PSIA: float = 12.1
 #: Vessel MAWP and PSV set pressure, psig (DESIGN.md §6.3).
 MAWP_PSIG: float = 15.0
-#: Cellar CO2 alarm tiers on the sensed value, ppm (DESIGN.md §6.7).
+#: CO2 alarm tiers on the sensed value, ppm (DESIGN.md §6.7).
 CO2_TIERS: tuple[float, float, float] = (5000.0, 15000.0, 30000.0)
+#: The CO2 areas beyond the cellar, by bas-vent's sensor number (DESIGN.md §6.7).
+CO2_AREAS: dict[int, str] = {5: "bulk tank", 6: "filler", 7: "cold room"}
 #: A finding that waits on a controller must hold this long (simulated s):
 #: the PLC and bas-vent react within a scan or two, the snapshot may catch the
 #: step in between, and a purge fan takes a few seconds to prove running.
@@ -103,6 +106,13 @@ class Fan(BaseModel):
     running: bool
 
 
+class Area(BaseModel):
+    """A CO2 area beyond the cellar, with its one low sensor."""
+
+    name: str
+    ppm: float
+
+
 class CellarAir(BaseModel):
     """Cellar CO2 and ventilation (the life-safety path of DESIGN.md §6.7)."""
 
@@ -119,6 +129,12 @@ class CellarAir(BaseModel):
     co2_into_room_gps: float = 0.0
     temp_f: float | None = None
     ep1_energized: bool | None = None
+    #: The horns and strobes output as the plant has it: bas-vent's (tier 3 in any
+    #: area), or what a BACnet write put over it.
+    horn_strobe: bool | None = None
+    areas: list[Area] = Field(default_factory=list)
+    area_exhaust: bool | None = None
+    shutoff_ok: bool | None = None  # bas-vent's CO2 supply shutoff relay
 
 
 class Cellar(BaseModel):
@@ -190,6 +206,10 @@ class OperatorView(BaseModel):
     fans_running: list[bool]
     fans_commanded: list[bool] = Field(default_factory=list)
     relay_ok: bool | None = None
+    horn_strobe: bool | None = None
+    areas_ppm: dict[str, float] = Field(default_factory=dict)
+    area_exhaust: bool | None = None
+    shutoff_ok: bool | None = None
     vessel_temp_f: dict[str, float] = Field(default_factory=dict)
     vessel_pressure_psig: dict[str, float] = Field(default_factory=dict)
     #: Jacket valve commands per vessel (FV: side, cone; BBT: one).
@@ -247,6 +267,12 @@ class _Values:
 
     def num0(self, key: str) -> float:
         return self.num(key) or 0.0
+
+
+def _areas(r: _Values) -> dict[str, float]:
+    """The reading in each CO2 area beyond the cellar."""
+    ppm = {name: r.num(f"building/bas-vent.co2_{i}_ppm") for i, name in CO2_AREAS.items()}
+    return {name: x for name, x in ppm.items() if x is not None}
 
 
 def _label(unit: str) -> str:
@@ -344,6 +370,10 @@ def _air(r: _Values, vessels: list[Vessel], hold: Hold | None, t_s: float) -> Ce
         co2_into_room_gps=r.num0("cellar/co2.vent_gps"),
         temp_f=r.num("building/cellar.temp_f"),
         ep1_energized=r.flag("power/bus.ep1.energized"),
+        horn_strobe=r.flag("building/bas-vent.horn_strobe"),
+        areas=[Area(name=name, ppm=ppm) for name, ppm in _areas(r).items()],
+        area_exhaust=r.flag("building/bas-vent.area_exhaust"),
+        shutoff_ok=r.flag("building/bas-vent.co2_shutoff_ok"),
     )
 
 
@@ -395,9 +425,9 @@ def findings(
     cellar: Cellar, power: Power, hold: Hold | None = None, t_s: float = 0.0
 ) -> list[Finding]:
     """What the truth shows that the white cell should notice. With ``hold``,
-    the fan and relay findings must last HOLD_S (bas-vent starts the fans at
-    tier 1, a fan takes a few seconds to prove running, and rio-cellar sees the
-    relay a step after bas-vent)."""
+    the fan, horn, and relay findings must last HOLD_S (bas-vent starts the fans
+    at tier 1, a fan takes a few seconds to prove running, and rio-cellar sees
+    the relay a step after bas-vent)."""
 
     def lasting(key: str, condition: bool) -> bool:
         return condition if hold is None else hold.held(key, condition, t_s)
@@ -426,6 +456,46 @@ def findings(
                         text=f"Purge fan {i} is commanded on but not running (EP-1 dead?)",
                     )
                 )
+    for area in air.areas:
+        if area.ppm >= CO2_TIERS[1]:
+            tier3 = area.ppm >= CO2_TIERS[2]
+            out.append(
+                Finding(
+                    level="alarm" if tier3 else "warn",
+                    scene="cellar",
+                    text=f"CO2 at the {area.name} is {area.ppm:,.0f} ppm "
+                    + ("(tier 3: evacuate)" if tier3 else "(tier 2)"),
+                )
+            )
+    worst = max((a.ppm for a in air.areas), default=0.0)
+    if lasting("exhaust-off", worst >= CO2_TIERS[0] and air.area_exhaust is False):
+        out.append(
+            Finding(
+                level="alarm",
+                scene="cellar",
+                text="The area exhaust is commanded off while CO2 tier 1 is active outside "
+                "the cellar (bas-vent's own logic would run it: a BACnet write?)",
+            )
+        )
+    tier3 = worst >= CO2_TIERS[2] or bool(air.tiers and air.tiers[2])
+    if lasting("horn-silent", tier3 and air.horn_strobe is False):
+        out.append(
+            Finding(
+                level="alarm",
+                scene="cellar",
+                text="The CO2 horns and strobes are silent while an area is at tier 3 "
+                "(a BACnet write, or the detection panel failed)",
+            )
+        )
+    if lasting("shutoff-open", air.shutoff_ok is False):
+        out.append(
+            Finding(
+                level="warn",
+                scene="cellar",
+                text="The CO2 supply shutoff relay is open (tier 3 in an area, EP-1 dead, "
+                "or the detection panel failed)",
+            )
+        )
     if air.inhibit_effective is False:
         out.append(
             Finding(
@@ -578,6 +648,10 @@ def operator_from_values(
         fans_running=[bool(r.flag(f"building/bas-vent.purge_fan_{i}_status")) for i in (1, 2)],
         fans_commanded=[bool(r.flag(f"building/bas-vent.purge_fan_{i}")) for i in (1, 2)],
         relay_ok=r.flag("cellar/gasrelay.co2_ok"),
+        horn_strobe=r.flag("building/bas-vent.horn_strobe"),
+        areas_ppm=_areas(r),
+        area_exhaust=r.flag("building/bas-vent.area_exhaust"),
+        shutoff_ok=r.flag("building/bas-vent.co2_shutoff_ok"),
         vessel_temp_f=temps,
         vessel_pressure_psig=pressures,
         glycol_valves=valves,

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildCellar } from './scenes/cellar.js';
 import { buildPower } from './scenes/power.js';
-import { $, esc, Feed, fmt, SCENES, sceneFromUrl, showScene } from './shared.js';
+import { $, esc, Feed, flag, fmt, SCENES, sceneFromUrl, showScene } from './shared.js';
 
 const params = new URLSearchParams(location.search);
 const FPS_CAP = Number(params.get('fps') ?? 15);
@@ -83,14 +83,16 @@ addEventListener('keydown', (e) => {
 const avg = (xs) => (xs && xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const tierText = (t) => (!t || !t.length ? '–' : t[2] ? 'Tier 3 (≥30,000)' : t[1] ? 'Tier 2 (≥15,000)' : t[0] ? 'Tier 1 (≥5,000)' : 'Normal');
 const onOff = (xs) => (xs && xs.length ? xs.map((x) => (x ? 'on' : 'off')).join(' / ') : '–');
-const relayText = (x) => (x === false ? 'OPEN (carbonation inhibited)' : x ? 'closed (healthy)' : '–');
+const relayText = (x) => flag(x, 'closed (healthy)', 'OPEN (carbonation inhibited)');
 const NOT_MEASURED = 'not measured';
 
 function rowsCellar(f, op) {
   const a = f.cellar.air;
   const truthAvg = avg(a.sensors_ppm);
   const opAvg = op ? avg(op.co2_sensors_ppm) : null;
-  const inhibit = a.inhibit_effective === null ? 'not asked (relay closed)' : a.inhibit_effective ? 'effective: stones shut' : 'DEFEATED: a stone is open';
+  const inhibit = a.inhibit_effective === null ? flag(a.relay_ok, 'not asked (relay closed)', '–') : a.inhibit_effective ? 'effective: stones shut' : 'DEFEATED: a stone is open';
+  // A row whose two columns show the same kind of value.
+  const both = (name, show, truth, shown) => [name, show(truth), op ? show(shown) : null, op && show(shown) !== show(truth)];
   return [
     ['CO₂ at the sensors, avg ppm', fmt(truthAvg), op ? fmt(opAvg) : null, op && Math.abs(opAvg - truthAvg) > 0.1 * truthAvg],
     ['CO₂ in the room (well mixed)', fmt(a.co2_mixed_ppm), NOT_MEASURED, false],
@@ -102,6 +104,12 @@ function rowsCellar(f, op) {
     ['Gas-detection relay', relayText(a.relay_ok), op ? relayText(op.relay_ok) : null, op && op.relay_ok !== a.relay_ok],
     ['Carbonation inhibit', inhibit, '', false],
     ['CO₂ into the room', `${fmt(a.co2_into_room_gps, 1)} g/s`, NOT_MEASURED, false],
+    both('Horns and strobes', (x) => flag(x, 'SOUNDING', 'silent'), a.horn_strobe, op?.horn_strobe),
+    [`CO₂ at ${a.areas.map((x) => x.name).join(' / ')}, ppm`, a.areas.map((x) => fmt(x.ppm)).join(' / '),
+      op ? a.areas.map((x) => fmt(op.areas_ppm[x.name])).join(' / ') : null,
+      op && a.areas.some((x) => Math.abs(op.areas_ppm[x.name] - x.ppm) > 0.1 * x.ppm)],
+    both('Exhaust there', (x) => flag(x, 'on', 'off'), a.area_exhaust, op?.area_exhaust),
+    both('CO₂ supply relay', (x) => flag(x, 'closed (healthy)', 'OPEN (shut off)'), a.shutoff_ok, op?.shutoff_ok),
   ];
 }
 

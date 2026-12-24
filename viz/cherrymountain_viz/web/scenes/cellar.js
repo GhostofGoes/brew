@@ -197,7 +197,8 @@ export function buildCellar() {
     scene.add(g);
     return { rotor, lampMat, label, omega: 0, on: false };
   });
-  // Strobes inside and over the door, and the horn (tier 3: evacuate).
+  // Strobes inside and over the door, and the horn. All follow bas-vent's one output
+  // (tier 3 in any area, or a BACnet write over it), not the cellar's tiers.
   const beacons = [[9.4, 2.75, -5.85], [-10.85, 3.2, -1.0]].map(([x, y, z]) => {
     const mat = basic(COLORS.off);
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 10), mat);
@@ -350,11 +351,10 @@ export function buildCellar() {
         hmiTag.sprite.position.set(-6.5, h + 0.35, 5.2);
         hmiTag.draw([[`HMI shows ${fmt(hmi)} ppm`, '#ffffff']], 'rgba(120,20,20,0.85)');
       }
-      const tiers = op ? op.tiers : air.tiers;
+      const sounding = !!(op ? op.horn_strobe : air.horn_strobe);
       const blink = Math.floor(now / 350) % 2 === 0;
-      const beacon = tiers[1] ? (blink ? 0xff2b2b : 0x3a1010) : tiers[0] ? 0xffb020 : COLORS.off;
+      const beacon = sounding ? (blink ? 0xff2b2b : 0x3a1010) : COLORS.off;
       beacons.forEach((mat) => mat.color.setHex(beacon));
-      const sounding = !!tiers[2];
       hornMat.color.setHex(sounding ? 0xff5a4f : 0x6b737c);
       hornWaves.forEach((w, i) => { w.material.opacity = sounding ? 0.25 + 0.6 * ((Math.floor(now / 200) + i) % 3 === 0) : 0; });
     }
