@@ -6,9 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from cherrymountain_sim.brewhouse import (
-    BrewhouseFederate,
-)
+from cherrymountain_sim.brewhouse import BrewhouseFederate
+from cherrymountain_sim.brewing import counterflow
 from cherrymountain_sim.federate import HelicsConfig, build
 
 FULL: Path = (
@@ -162,3 +161,33 @@ def test_a_command_out_of_range_does_no_more_than_a_full_one() -> None:
         return float(fed.output_value("knockout.gpm")), fed.mcc1_kw
 
     assert knock_out(6553.5) == knock_out(100.0)
+
+
+@pytest.mark.parametrize(("psig", "share"), [(45.0, 1.0), (11.25, 1.0), (2.8125, 0.5), (0.0, 0.0)])
+def test_the_knockout_cools_with_the_glycol_that_is_pumped(psig: float, share: float) -> None:
+    """With the pumps stopped the second stage still trimmed the wort to pitching
+    temperature. Below half the pump speed the flow falls, and without a pump the
+    wort leaves as warm as the first stage left it."""
+    fed = brewhouse(autopilot="off")
+    fed.proc.kettle.liters, fed.proc.kettle.temp_c = 1800.0, 82.0
+    fed.commands.update({
+        "knockout.pump_run": True,
+        "knockout.to_fv_valve": True,
+        "knockout.pump_speed_pct": 70.0,
+        "knockout.glycol_valve_pct": 20.0,
+    })
+    fed.apply_input("utilities/glycol.pump_psig", psig)
+    fed.apply_input("utilities/glycol.supply_f", 28.0)
+    full = 0.2 * 100.0 / 60.0 * 1.03 * 3800.0  # W/K, the valve at 20 %
+    for _ in range(300):
+        fed.step(1.0)
+    p = fed.proc
+    assert p.wort_lpm > 0.0
+    hot, out = p.stage1_out_c, p.wort_out_c
+    cold = (28.0 - 32.0) / 1.8
+    c_wort = p.wort_lpm / 60.0 * 1.06 * 4000.0
+    expected = counterflow(hot, cold, c_wort, share * full, 15000.0)
+    assert p.glycol_w == pytest.approx(expected.duty_w, rel=0.01)
+    assert out == pytest.approx(expected.hot_out, abs=0.1)
+    if share == 0.0:
+        assert p.glycol_w == 0.0 and out == pytest.approx(hot)

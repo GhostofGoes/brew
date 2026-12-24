@@ -119,6 +119,7 @@ federates:
       - { key: drain.gpm, type: double, units: gal/min, desc: Brewhouse drain flow to wastewater }
       - { key: hood.heat_kw, type: double, units: kW, desc: Kettle vapor and heat released into the brewhouse (to building) }
       - { key: knockout.gpm, type: double, units: gal/min, desc: Wort flow to the fermenter at knockout (to cellar) }
+      - { key: knockout.plato, type: double, units: degP, desc: Strength of the kettle's wort (to cellar) }
       - { key: batch.phase, type: double, desc: Active ISA-88 phase number }
       - { key: batch.completed, type: double, desc: Brews knocked out since the start }
       - { key: batch.active, type: double, desc: Brews in progress }
@@ -128,6 +129,9 @@ federates:
       - { key: weather/ambient.temp_f, type: double, units: degF, default: 75.0 }
       - { key: utilities/steam.psig, type: double, units: psig, default: 15.0 }
       - { key: utilities/glycol.supply_f, type: double, units: degF, default: 28.0 }
+      # Glycol supply pressure: the flow through the knockout HX follows it (none
+      # with the pumps off; the default is full flow).
+      - { key: utilities/glycol.pump_psig, type: double, units: psig, default: 45.0 }
   utilities:
     host: sim-process
     period_s: 1.0

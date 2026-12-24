@@ -72,6 +72,7 @@ GRAIN_CP: float = 0.4 * WATER_CP
 STRIKE_LOSS_K: float = 1.0
 WORT_CP: float = 4000.0
 GLYCOL_CP: float = 3800.0
+GLYCOL_FULL_PSIG: float = 45.0  # glycol header with the pumps at full speed
 H_FG: float = 2.27e6  # J/kg, latent heat at about 95 °C
 KPA_PER_PSI: float = 6.894757
 #: Extract the grist releases into the mash liquor, kg per kg: malt yields about
@@ -853,10 +854,13 @@ class BrewhouseFederate(Federate):
         c_water = water / dt * WATER_CP
         s1 = counterflow(p.kettle.temp_c, p.clt.temp_c, c_wort, c_water, 36000.0)
         p.overflow_l += p.hlt.add(water, s1.cold_out)
-        # Stage 2: glycol trim.
+        # Stage 2: glycol trim. The valve passes its full flow from half the pump
+        # speed up (the header pressure follows its square), and none without a pump.
         gly_c = f_to_c(self.input("utilities/glycol.supply_f", 28.0))
+        psig = max(self.input("utilities/glycol.pump_psig", GLYCOL_FULL_PSIG), 0.0)
         c_gly = (
-            self.num("knockout.glycol_valve_pct")
+            min(math.sqrt(psig / GLYCOL_FULL_PSIG) / 0.5, 1.0)
+            * self.num("knockout.glycol_valve_pct")
             / 100
             * 100.0
             / 60.0
@@ -935,6 +939,8 @@ class BrewhouseFederate(Federate):
                 return (
                     p.wort_lpm / LPM_PER_GPM if self.on("knockout.to_fv_valve") else 0.0
                 )
+            case "knockout.plato":
+                return p.kettle.plato
             case "batch.phase":
                 return float(self.pilot.phase)
             case "batch.completed":
