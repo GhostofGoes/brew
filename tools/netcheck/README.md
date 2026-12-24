@@ -37,7 +37,7 @@ fail; `-q` hides them.
 | `scorch` | A run that names a component the scenario does not define, a `pcap` or `qos` component a run starts and never stops, a `soh` component with an unknown check, or one that asks for reachability tests without `network-config` (phenix skips them then) |
 | `apps` | App order (ot-sim, cherrymountain, helics), unknown hosts or interfaces in generated blocks, an incomplete `ntp` host list, routers that are not `client: ntp` |
 | `app-hosts` | The WireGuard addresses, ports, and AllowedIPs, and the mirror VLANs |
-| `services` | `plant.hosts` entries that differ from the plan |
+| `services` | `plant.hosts` entries that differ from the plan, or that show an address on MGMT |
 
 The conduit matrix is in `netcheck/conduits.py`. Edit it together with the
 `vrouter` rulesets in `scenario-full.yml` when a conduit changes, and

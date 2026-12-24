@@ -1008,7 +1008,10 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
 
 
 def check_services(root: Path, v: m.Variant) -> list[Finding]:
-    """ot-svc's DNS zone lists every host, and the BBMD config matches the plan."""
+    """ot-svc's DNS zone lists every plant address and none of MGMT.
+
+    Every zone can ask ot-svc, and MGMT is the back-plane of the simulation: it is out of
+    bounds in an exercise, and a brewery's DNS would not know it (DESIGN.md 10.1)."""
     out: list[Finding] = []
     c: str = f"{v.name}/services"
     inj: Path = root / "phenix-injects"
@@ -1021,8 +1024,14 @@ def check_services(root: Path, v: m.Variant) -> list[Finding]:
                 ip, *aliases = line.split()
                 for a in aliases:
                     entries[a] = ip
+        mgmt = ipaddress.ip_network(plan.VLANS["MGMT"].subnet)
+        for name, address in entries.items():
+            if ipaddress.ip_address(address) in mgmt:
+                out.append(_err(c, f"plant.hosts: {name} ({address}) is on MGMT, which the plant's DNS must not show"))
         for n in plan.nodes_for("full"):
             for nic in n.nics:
+                if nic.vlan == "MGMT":
+                    continue
                 key: str = n.name if nic is n.nics[0] else f"{n.name}-{nic.name.lower()}"
                 if entries.get(key) != nic.ip:
                     out.append(

@@ -213,6 +213,13 @@ def test_a_stale_dns_zone_is_caught(tree: Path) -> None:
     assert has(run(tree), "plant.hosts", "ews")
 
 
+def test_a_mgmt_host_in_the_dns_zone_is_caught(tree: Path) -> None:
+    """Every zone can ask ot-svc, and MGMT is the simulation's back-plane."""
+    hosts: Path = tree / "phenix-injects" / "ot-svc" / "plant.hosts"
+    hosts.write_text(hosts.read_text() + "172.16.10.1 sim-ctl\n")
+    assert has(run(tree), "plant.hosts", "sim-ctl", "MGMT")
+
+
 def test_a_missing_inject_is_caught(tree: Path) -> None:
     (tree / "phenix-injects" / "bbmd" / "cm_bbmd.py").unlink()
     assert has(run(tree), "missing phenix-injects/bbmd/cm_bbmd.py")
