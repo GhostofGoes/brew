@@ -518,10 +518,12 @@ class CellarFederate(Federate):
             raise KeyError(f"no writable point {device}.{point}")
 
     def on_event(self, event: ScenarioEvent) -> None:
-        """``co2-release``: a leak at a fermenter (DESIGN.md §15.6)."""
+        """``co2-release``: a leak at a fermenter or bright tank (DESIGN.md §15.6)."""
         super().on_event(event)
         if event.type == "co2-release":
-            unit = str(event.params.get("fv", "FV-102")).replace("-", "")
+            unit = str(event.params.get("fv", "FV-102")).replace("-", "").upper()
+            if unit not in self.cellar.fermenters and unit not in self.cellar.bbts:
+                raise KeyError(f"no vessel {unit}")
             rate = event.params.get("rate", "high")
             gps = {"low": 2.0, "medium": 10.0, "high": 40.0}.get(str(rate), None)
             gps = float(rate) if gps is None else gps

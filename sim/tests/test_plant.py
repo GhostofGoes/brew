@@ -5,6 +5,8 @@ from __future__ import annotations
 import datetime as dt
 import http.client
 import json
+import socket
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -12,13 +14,14 @@ from typing import Any, NamedTuple
 
 import pytest
 
+from cherrymountain_sim import packaging, simctl, utilities
 from cherrymountain_sim.building import BuildingFederate
-from cherrymountain_sim.federate import ClockConfig, HelicsConfig, build
+from cherrymountain_sim.federate import CellarFederate, ClockConfig, HelicsConfig, build
 from cherrymountain_sim.groundtruth import TruthWriter
 from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.plcloop import PlcEngine, PlcLink
 from cherrymountain_sim.power import PowerFederate
-from cherrymountain_sim.simctl import EventRequest
+from cherrymountain_sim.simctl import EVENT_TARGETS, EventApi, EventRequest
 from cherrymountain_sim.tariff import Tariff
 from cherrymountain_sim.utilities import UtilitiesFederate, ph_of
 from cherrymountain_sim.weather import (
@@ -295,9 +298,23 @@ def test_a_bad_event_or_message_does_not_stop_the_federate(
     assert len(fed.events) == 1
 
 
-def test_event_api_contract(full: HelicsConfig) -> None:
+def test_the_event_api_knows_the_plant(full: HelicsConfig) -> None:
+    """The lists the API checks an event against are the federates' own."""
+    circuits = {route.removeprefix("route_") for route in utilities.CIP_ROUTES}
+    assert set(simctl.CIP_CIRCUITS) == {*circuits, "none"}
+    assert set(simctl.JAM_MACHINES) == {*packaging.SPECS, "capper", "depalletizer"}
+    assert set(simctl.EVENT_PARAMS) == set(EVENT_TARGETS)
+    weather, cellar = build(full, "weather"), build(full, "cellar")
+    assert isinstance(weather, WeatherFederate) and isinstance(cellar, CellarFederate)
+    assert weather.vessels() == {*cellar.cellar.fermenters, *cellar.cellar.bbts}
+
+
+def test_event_api_contract(
+    full: HelicsConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """GET /api/v1/health, POST /api/v1/events and /events, GET /api/v1/kpis,
     and 400 for a bad event (apps/cherrymountain_apps/simctl.py contract)."""
+    monkeypatch.setattr(simctl, "CLIENT_TIMEOUT_S", 1.0)
     fed = build(full, "weather")
     assert isinstance(fed, WeatherFederate)
     fed.settings = fed.settings.model_copy(update={"event_api_port": 0})
@@ -344,9 +361,31 @@ def test_event_api_contract(full: HelicsConfig) -> None:
             {"event": "weather-step", "delta_f": 10, "duration": False},
             {"event": "weather-step", "delta_f": 10, "duration": "1h"},
             {"event": "weather-step", "delta_f": True},
+            {"event": "weather-step", "delta_f": 10, "duration": 10**400},
+            {"event": "co2-release", "fv": "FV-999"},
+            {"event": "co2-release", "fv": "FV-105"},
+            {"event": "co2-release", "fv": "banana"},
+            {"event": "co2-release", "fv": 5},
+            {"event": "co2-release", "fv": True},
+            {"event": "co2-release", "fv": {"a": 1}},
+            {"event": "co2-release", "fv": "FV-102", "durration": 30},
+            {"event": "jam", "machine": "labeller"},
+            {"event": "jam", "machine": ["labeler"]},
+            {"event": "cip-panel", "circuit": "fv-105"},
+            {"event": "cip-panel", "circuit": ["fv101"]},
+            {"event": "gas-detection", "x": float("nan")},
         ]
         for bad in bad_params:
-            assert call("/api/v1/events", bad)[0] == 400, bad
+            code, reply = call("/api/v1/events", bad)
+            assert code == 400 and reply["error"], bad
+        code, reply = call("/api/v1/events", {"event": "co2-release", "fv": "FV-999"})
+        assert "BBT201, BBT202, FV101, FV102, FV103, FV104" in str(reply["error"])
+        for good in (
+            {"event": "co2-release", "fv": "fv-103", "duration": 1},
+            {"event": "co2-release", "fv": "BBT201", "duration": 1},
+            {"event": "cip-panel", "circuit": "FV-101"},
+        ):
+            assert EventRequest.model_validate(good)
         fed.step(1.0)
         assert fed.outbox and fed.outbox[0][0] == "cellar/updates"
         assert fed.step_f == 15.0
@@ -358,6 +397,13 @@ def test_event_api_contract(full: HelicsConfig) -> None:
             "peak_demand_kw",
         }
         assert len(call("/api/v1/events")[1]["events"]) == 2
+        # A body that Python cannot nest, and one that never arrives whole.
+        req = urllib.request.Request(base + "/events", data=b"[" * 16000)
+        with pytest.raises(urllib.error.HTTPError, match="400"):
+            urllib.request.urlopen(req, timeout=5)
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+            sock.sendall(b"POST /events HTTP/1.1\r\nContent-Length: 100\r\n\r\n{")
+            assert sock.recv(100) == b""
         for bad in ("abc", "-1"):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             conn.putrequest("POST", "/api/v1/events")

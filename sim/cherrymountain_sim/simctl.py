@@ -34,6 +34,7 @@ import json
 import logging
 import math
 import queue
+import re
 import threading
 import time
 import uuid
@@ -59,6 +60,44 @@ EVENT_TARGETS: dict[str, str] = {
     "refrigerant-leak": "utilities",
     "bess-thermal": "power",
 }
+#: Event kind -> the parameters it takes.
+EVENT_PARAMS: dict[str, frozenset[str]] = {
+    "start-batch": frozenset({"recipe", "brews", "batch_id"}),
+    "utility-breaker": frozenset({"action"}),
+    "genset-exercise": frozenset({"action", "load_bank_kw", "duration"}),
+    "chiller-fault": frozenset({"action", "compressor"}),
+    "co2-release": frozenset({"fv", "rate", "duration"}),
+    "jam": frozenset({"machine", "duration"}),
+    "weather-step": frozenset({"delta_f", "duration"}),
+    "cip-panel": frozenset({"circuit"}),
+    "co2-leak": frozenset({"zone", "rate", "duration"}),
+    "gas-detection": frozenset({"action"}),
+    "refrigerant-leak": frozenset({"action", "rate"}),
+    "bess-thermal": frozenset({"action"}),
+}
+#: The circuits of the CIP panel (utilities.CIP_ROUTES) and "none".
+CIP_CIRCUITS: tuple[str, ...] = (
+    "bh",
+    "fv101",
+    "fv102",
+    "fv103",
+    "fv104",
+    "bbt201",
+    "bbt202",
+    "none",
+)
+#: The machines a jam can stop (packaging.SPECS), and the two other names the
+#: packaging federate takes for the rinser and the filler.
+JAM_MACHINES: tuple[str, ...] = (
+    "rinser",
+    "filler",
+    "coder",
+    "labeler",
+    "packer",
+    "kegger",
+    "depalletizer",
+    "capper",
+)
 #: The genset's nameplate, the most a load bank may add (DESIGN.md §7.1).
 GENSET_RATED_KW: float = 100.0
 #: Most events the history keeps.
@@ -70,6 +109,14 @@ MAX_DURATION_S: float = 24 * 3600.0
 #: ``GET /health`` reports ``stalled`` when the federate's last step is older
 #: than this (it steps every second), wall seconds.
 STALLED_AFTER_S: float = 10.0
+#: Seconds a client may take to send its request, or to read the reply.
+CLIENT_TIMEOUT_S: float = 10.0
+
+
+def _refuse_constant(name: str) -> float:
+    """``NaN`` and ``Infinity`` are Python's extension of JSON: no parameter can
+    use one, and a strict client could not read it back from ``GET /events``."""
+    raise ValueError(f"{name} is not JSON")
 
 
 def _check_duration(params: dict[str, Any], kind: str, *, zero_ok: bool = False) -> None:
@@ -87,13 +134,20 @@ def _check_duration(params: dict[str, Any], kind: str, *, zero_ok: bool = False)
     if (
         not isinstance(value, int | float)
         or isinstance(value, bool)
+        or value > MAX_DURATION_S  # before isfinite, which overflows on a huge int
         or not math.isfinite(value)
         or not (value >= 0 if zero_ok else value > 0)
-        or value > MAX_DURATION_S
     ):
         raise ValueError(
             f"{kind} duration is a number of seconds, {low} and at most {MAX_DURATION_S:.0f}"
         )
+
+
+def vessel(name: str) -> str | None:
+    """The cellar's unit id (``FV102``) for a vessel as an event names it
+    (``FV-102``, ``fv102``), or None for a name that cannot be a vessel."""
+    unit = name.upper().replace("-", "")
+    return unit if re.fullmatch(r"(FV|BBT)\d{3}", unit) else None
 
 
 class EventRequest(BaseModel):
@@ -110,6 +164,11 @@ class EventRequest(BaseModel):
                 f"unknown event {self.event!r}; know {sorted(EVENT_TARGETS)}"
             )
         p = self.params
+        takes = EVENT_PARAMS[self.event]
+        if unknown := sorted(set(p) - takes):
+            raise ValueError(
+                f"{self.event} does not take {', '.join(unknown)}; it takes {', '.join(sorted(takes))}"
+            )
         match self.event:
             case "utility-breaker":
                 if p.get("action") not in ("open", "close"):
@@ -137,7 +196,8 @@ class EventRequest(BaseModel):
                     raise ValueError("weather-step needs delta_f between -60 and 60")
                 _check_duration(p, "weather-step", zero_ok=True)
             case "co2-release":
-                if not p.get("fv"):
+                # Which vessels exist depends on the variant: EventApi.accept.
+                if not isinstance(p.get("fv"), str) or not vessel(p["fv"]):
                     raise ValueError("co2-release needs fv (for example FV-102)")
                 if p.get("rate", "high") not in ("low", "medium", "high"):
                     raise ValueError("co2-release rate is low, medium, or high")
@@ -160,7 +220,18 @@ class EventRequest(BaseModel):
                 if p.get("action", "start") not in ("start", "clear"):
                     raise ValueError("bess-thermal action is start or clear")
             case "jam":
+                if p.get("machine", "labeler") not in JAM_MACHINES:
+                    raise ValueError(f"jam machine is one of {', '.join(JAM_MACHINES)}")
                 _check_duration(p, "jam")
+            case "cip-panel":
+                circuit = p.get("circuit", "none")
+                if (
+                    not isinstance(circuit, str)
+                    or circuit.lower().replace("-", "") not in CIP_CIRCUITS
+                ):
+                    raise ValueError(
+                        f"cip-panel circuit is one of {', '.join(CIP_CIRCUITS)}"
+                    )
             case "chiller-fault":
                 if p.get("action", "fail") not in ("fail", "clear"):
                     raise ValueError("chiller-fault action is fail or clear")
@@ -240,6 +311,8 @@ class EventApi:
     """State shared between the HTTP threads and the federate."""
 
     variant: str
+    #: The cellar's vessels (``FV102``); empty: any that looks like one.
+    vessels: frozenset[str]
     pending: queue.Queue[AcceptedEvent]
     history: list[AcceptedEvent]
     kpis: Kpis
@@ -251,8 +324,11 @@ class EventApi:
     server: ThreadingHTTPServer | None
     thread: threading.Thread | None
 
-    def __init__(self, variant: str = "") -> None:
+    def __init__(
+        self, variant: str = "", vessels: frozenset[str] = frozenset()
+    ) -> None:
         self.variant = variant
+        self.vessels = vessels
         self.pending = queue.Queue()
         self.history = []
         self.kpis = Kpis()
@@ -291,6 +367,14 @@ class EventApi:
             req = EventRequest.model_validate(body)
         except ValidationError as exc:
             raise ValueError("; ".join(e["msg"] for e in exc.errors())) from None
+        if (
+            req.event == "co2-release"
+            and self.vessels
+            and vessel(req.params["fv"]) not in self.vessels
+        ):
+            raise ValueError(
+                f"co2-release fv is one of {', '.join(sorted(self.vessels))}"
+            )
         with self.lock:
             accepted = AcceptedEvent(
                 id=uuid.uuid4().hex[:12],
@@ -351,6 +435,7 @@ class EventApi:
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "cherrymountain-simctl/1"
+            timeout = CLIENT_TIMEOUT_S
 
             def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
                 LOG.debug("%s %s", self.address_string(), format % args)
@@ -395,10 +480,16 @@ class EventApi:
                     self._reply(413, {"error": "body too large"})
                     return
                 try:
-                    body = json.loads(self.rfile.read(length) or b"{}")
+                    body = json.loads(
+                        self.rfile.read(length) or b"{}",
+                        parse_constant=_refuse_constant,
+                    )
                     if not isinstance(body, dict):
                         raise ValueError("the body must be a JSON object")
                     accepted = api.accept(body)
+                except RecursionError:
+                    self._reply(400, {"error": "the body is nested too deeply"})
+                    return
                 except ValueError as exc:  # JSONDecodeError is a ValueError
                     self._reply(400, {"error": str(exc)})
                     return

@@ -31,6 +31,7 @@ import datetime as dt
 import json
 import logging
 import math
+import re
 import time
 from pathlib import Path
 from typing import Any, ClassVar
@@ -203,10 +204,18 @@ class WeatherFederate(Federate):
 
     def start_api(self, variant: str = "") -> int:
         """Serve the event API; returns the bound port."""
-        self.api = EventApi(variant)
+        self.api = EventApi(variant, self.vessels())
         return self.api.serve(
             self.settings.event_api_host, self.settings.event_api_port
         )
+
+    def vessels(self) -> frozenset[str]:
+        """The cellar's vessels in this variant (``FV102``), from the keys this
+        federate subscribes to."""
+        found = (
+            re.match(r"cellar/((?:fv|bbt)\d+)\.", s.key) for s in self.cfg.subscriptions
+        )
+        return frozenset(m[1].upper() for m in found if m)
 
     def _weather(self) -> WeatherSample:
         if self.epw is not None:
