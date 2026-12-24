@@ -21,6 +21,7 @@ import st_engine
 from cherrymountain_sim.federate import HelicsConfig, ScenarioEvent, SimClock, Value, build
 from cherrymountain_sim.packaging import (
     BOWL_RESERVE_S,
+    CONVEYORS,
     PANEL_PAUSE_S,
     PANEL_PRESS_S,
     SPECS,
@@ -387,6 +388,31 @@ def test_a_speed_that_dips_for_a_moment_costs_a_moment() -> None:
     assert filler.processed <= before + 1
     rig.scan(60)
     assert filler.processed >= before + 29
+
+
+def test_the_conveyor_eyes_show_where_the_bottles_wait() -> None:
+    """The eyes of three conveyors read the buffer of another one, so a jam of
+    the packer lit the empty conveyor behind it, and no jam eye ever made."""
+    eyes: dict[str, tuple[list[str], list[str]]] = {}
+    for machine in ("rinser", "filler", "coder", "labeler", "packer"):
+        rig = Rig()
+        rig.no_random_jams()
+        rig.start_line()
+        rig.scan(300)
+        _jam(rig, machine, 1200)
+        rig.scan(240)  # one buffer behind the jam is full, the next is not yet
+        values = rig.fed.values()
+        eyes[machine] = (
+            [c for c in CONVEYORS if values[f"packaging/{c}.accum_eye"]],
+            [c for c in CONVEYORS if values[f"packaging/{c}.jam_eye"]],
+        )
+    assert eyes == {
+        "rinser": ([], ["conv1"]),
+        "filler": ([], []),  # bottles wait in the block of rinser and filler
+        "coder": (["conv2"], ["conv2"]),
+        "labeler": (["conv2"], ["conv2"]),
+        "packer": (["conv3"], ["conv3"]),
+    }
 
 
 def test_the_wash_heater_holds_its_band_in_the_shift_and_is_off_after_it() -> None:

@@ -120,6 +120,18 @@ WASH_BOIL_F: float = 202.0
 WASH_ON_F: float = 165.0
 WASH_OFF_F: float = 175.0
 BOTTLE_LINE: tuple[str, ...] = ("rinser", "filler", "coder", "labeler", "packer")
+#: What the photo-eyes of a conveyor watch: the buffers on it (buffers[i] feeds
+#: BOTTLE_LINE[i]) and the machines it feeds. Conveyor 1 brings glass to the
+#: rinser, 2 runs from the filler past the date coder to the labeler, 3 from the
+#: labeler to the packer, and 4 takes the cases away. The model has no queue of
+#: glass and none of cases, so the accumulation eyes of 1 and 4 stay clear; the
+#: rinser and the filler are one block, with no eye between them.
+CONVEYORS: dict[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
+    "conv1": ((0,), ("rinser",)),
+    "conv2": ((2, 3), ("coder", "labeler")),
+    "conv3": ((4,), ("packer",)),
+    "conv4": ((5,), ()),
+}
 
 
 class MachineSpec(BaseModel):
@@ -716,14 +728,13 @@ class PackagingFederate(Federate):
     def point_value(self, pub: Publication) -> Value:
         """A rio-packaging point."""
         device, point = pub.device or "", pub.point or ""
-        if device.startswith("conv"):
-            i = int(device[-1])
-            buf = self.buffers[min(i, len(self.buffers) - 1)]
+        if device in CONVEYORS:
+            buffers, feeds = CONVEYORS[device]
             match point:
                 case "accum_eye":
-                    return buf.level > 0.8 * buf.capacity
+                    return any(self.buffers[i].level > 0.8 * BUFFER_CAPACITY for i in buffers)
                 case "jam_eye":
-                    return False
+                    return any(self.env.now < self.machines[n].jammed_until for n in feeds)
                 case "run":
                     return any(m.executing for m in self.machines.values())
         if device == "linepanel":

@@ -1944,21 +1944,21 @@ areas:
         model: conveyors
         devices:
           - { name: conv1, type: conveyor, zone: depal-rinser }
-          - { name: conv2, type: conveyor, zone: filler-coder }
+          - { name: conv2, type: conveyor, zone: filler-labeler }
           - { name: conv3, type: conveyor, zone: labeler-packer }
           - { name: conv4, type: conveyor, zone: packer-pallet }
         tags:
           - { id: LS01.PV, desc: Conveyor 1 (depalletizer to rinser) accumulation eye, io: conv1.accum_eye }
-          - { id: YA01.PV, desc: Conveyor 1 jam eye, io: conv1.jam_eye }
+          - { id: YA01.PV, desc: Conveyor 1 jam eye (at the rinser), io: conv1.jam_eye }
           - { id: HS01.CMD, desc: Conveyor 1 run command, io: conv1.run }
-          - { id: LS02.PV, desc: Conveyor 2 (filler to coder) accumulation eye, io: conv2.accum_eye }
-          - { id: YA02.PV, desc: Conveyor 2 jam eye, io: conv2.jam_eye }
+          - { id: LS02.PV, desc: Conveyor 2 (filler through the coder to the labeler) accumulation eye, io: conv2.accum_eye }
+          - { id: YA02.PV, desc: Conveyor 2 jam eye (at the coder and the labeler), io: conv2.jam_eye }
           - { id: HS02.CMD, desc: Conveyor 2 run command, io: conv2.run }
           - { id: LS03.PV, desc: Conveyor 3 (labeler to packer) accumulation eye, io: conv3.accum_eye }
-          - { id: YA03.PV, desc: Conveyor 3 jam eye, io: conv3.jam_eye }
+          - { id: YA03.PV, desc: Conveyor 3 jam eye (at the packer), io: conv3.jam_eye }
           - { id: HS03.CMD, desc: Conveyor 3 run command, io: conv3.run }
           - { id: LS04.PV, desc: Conveyor 4 (packer to palletizing) accumulation eye, io: conv4.accum_eye }
-          - { id: YA04.PV, desc: Conveyor 4 jam eye, io: conv4.jam_eye }
+          - { id: YA04.PV, desc: Conveyor 4 jam eye (no machine behind it), io: conv4.jam_eye }
           - { id: HS04.CMD, desc: Conveyor 4 run command, io: conv4.run }
 
       # Last in the area, so the panel's register follows the machines' and
