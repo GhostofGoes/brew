@@ -834,7 +834,7 @@ def utilities(plant: Plant) -> Screen:
     status(c, 930, 540, "Route verified", "UTL.CIP.XS02.ROUTE_OK")
     status(c, 930, 564, "Cellar permits CIP", "UTL.CIP.XS04.PV")
     status(c, 930, 588, "Transfer in progress", "UTL.CIP.XS03.PV")
-    status(c, 930, 612, "Held: return flow lost", "UTL.CIP.XA01.PV")
+    status(c, 930, 612, "Held: return flow or route lost", "UTL.CIP.XA01.PV")
     c.label(406, 762, "Circuit", size=11)
     c.entry(450, 747, "UTL.CIP.XC01.CIRCUIT", 0, 7, w=36, digits=0)
     for k, (text, value) in enumerate((("Start", 1), ("Hold", 2), ("Resume", 0), ("Abort", 3))):

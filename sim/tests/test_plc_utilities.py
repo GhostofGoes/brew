@@ -74,7 +74,7 @@ class Bench:
 
     @property
     def flow_lost(self) -> tuple[int, int]:
-        """The held-for-no-flow state and its alarm bit."""
+        """The held state (no return flow, or the route lost) and its alarm bit."""
         return self.plc.get("UTL_CIP_XA01_PV"), self.plc.get("UTL_CIP_XA01_ALM_STATE")
 
 
@@ -183,6 +183,93 @@ def test_a_start_without_a_route_is_dropped(template: st_engine.CompiledPlc) -> 
     assert b.step == 0 and b.plc.get("UTL_CIP_XC01_CMD") == 0
     b.scan(20, UTL_CIP_ZS02_PV=1)  # swinging the panel later must not start the wash
     assert b.step == 0
+
+
+def test_a_start_on_a_held_wash_leaves_it_held(template: st_engine.CompiledPlc) -> None:
+    """Start and Hold share one register. A refused start used to leave 0 there,
+    which is Resume, so the pumps of a held wash started again."""
+    b = Bench(template)
+    b.line_up()
+    b.command(START)
+    b.seconds(STEP_S + 60)
+    b.command(HOLD)
+    assert b.step == 2 and b.pumps == (0, 0)
+    b.command(START)
+    b.seconds(10)
+    assert b.pumps == (0, 0) and b.plc.get("UTL_CIP_XC01_CMD") == HOLD
+    b.command(RESUME)
+    assert b.step == 2 and b.pumps == (1, 1)
+    # nothing is left of the hold once the wash has ended
+    b.command(HOLD)
+    b.command(ABORT)
+    assert b.step == 0 and b.plc.get("UTL_CIP_XC01_CMD") == 0
+    b.command(START)
+    assert b.step == 1 and b.pumps == (1, 1)
+
+
+@pytest.mark.parametrize("lost", ["UTL_CIP_XS05_PV", "UTL_CIP_ZS02_PV"])
+def test_a_wash_that_loses_its_route_stays_held(template: st_engine.CompiledPlc, lost: str) -> None:
+    """An entry permit on the vessel, or a swung panel, used to hold the wash only
+    while it lasted: the pumps and the caustic started again on the next scan after
+    it, whenever that was, and nothing alarmed."""
+    b = Bench(template)
+    b.line_up()
+    b.command(START)
+    b.seconds(STEP_S + 60)
+    assert b.step == 2 and b.plc.get("UTL_CIP_XV01_CMD") == 1
+    b.seconds(3600, **{lost: 0})
+    assert b.pumps == (0, 0) and b.flow_lost == (1, 1)
+    b.seconds(60, **{lost: 1})
+    assert b.plc.get("UTL_CIP_XS02_ROUTE_OK") == 1
+    assert b.pumps == (0, 0) and b.plc.get("UTL_CIP_XV01_CMD") == 0 and b.flow_lost == (1, 1)
+    # the operator's Hold and Resume take it up again, but not while the route is lost
+    b.scan(2, **{lost: 0})
+    b.command(HOLD)
+    assert b.flow_lost == (0, 0)
+    b.command(RESUME)
+    assert b.pumps == (0, 0) and b.flow_lost == (1, 1)
+    b.scan(2, **{lost: 1})
+    b.command(HOLD)
+    b.command(RESUME)
+    assert b.step == 2 and b.pumps == (1, 1) and b.flow_lost == (0, 0)
+
+
+def test_a_cellar_transfer_only_pauses_a_wash(template: st_engine.CompiledPlc) -> None:
+    b = Bench(template)
+    b.line_up()
+    b.command(START)
+    b.seconds(60)
+    b.seconds(600, UTL_CIP_XS03_PV=1, UTL_CIP_XS04_PV=0)  # beer is being racked
+    assert b.step == 1 and b.pumps == (0, 0) and b.flow_lost == (0, 0)
+    b.seconds(1, UTL_CIP_XS03_PV=0, UTL_CIP_XS04_PV=1)
+    assert b.step == 1 and b.pumps == (1, 1)
+
+
+def test_the_selector_does_not_move_a_wash_to_another_circuit(template: st_engine.CompiledPlc) -> None:
+    """Writing another circuit number used to be enough to pump this wash's caustic
+    or acid into that vessel, with no start on it."""
+    b = Bench(template)
+    b.line_up()  # FV-101
+    b.scan(2, UTL_CIP_ZS06_PV=1, UTL_CIP_XS09_PV=1)  # BBT-201 could be washed too
+    b.command(START)
+    b.seconds(STEP_S + 60)
+    b.scan(2, UTL_CIP_XC01_CIRCUIT=6)
+    assert b.plc.get("UTL_CIP_XC01_CIRCUIT") == 2 and b.step == 2 and b.pumps == (1, 1)
+    # held in the acid step, because the panel was swung from FV-101 to BBT-201
+    b.seconds(2 * STEP_S)
+    assert b.step == 4
+    b.scan(2, UTL_CIP_ZS02_PV=0)
+    assert b.pumps == (0, 0)
+    b.scan(2, UTL_CIP_XC01_CIRCUIT=6)
+    b.command(HOLD)
+    b.command(RESUME)
+    b.scan(20)
+    assert b.pumps == (0, 0) and b.plc.get("UTL_CIP_XV02_CMD") == 0
+    # once that wash is aborted, the selector is free and a start takes the new circuit
+    b.command(ABORT)
+    b.scan(2, UTL_CIP_XC01_CIRCUIT=6)
+    b.command(START)
+    assert b.plc.get("UTL_CIP_XC01_CIRCUIT") == 6 and b.step == 1 and b.pumps == (1, 1)
 
 
 # -- the CO2 supply shutoff ---------------------------------------------------------

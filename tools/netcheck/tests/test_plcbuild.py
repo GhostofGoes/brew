@@ -127,7 +127,7 @@ def test_a_refused_cip_start_is_dropped() -> None:
     assert re.search(
         r"ELSIF UTL_CIP_XC01_CMD = CIP_CMD_START THEN\b.*?"
         r"IF \(cip_step = 0 OR cip_step = CIP_STEP_DONE\) AND UTL_CIP_XS02_ROUTE_OK THEN\s+"
-        r"cip_step := 1;\s+END_IF;\s+UTL_CIP_XC01_CMD := 0;\s+END_IF;",
+        r"cip_step := 1;\s+cip_circuit := UTL_CIP_XC01_CIRCUIT;\s+END_IF;\s+UTL_CIP_XC01_CMD := 0;",
         source,
         re.DOTALL,
     )
