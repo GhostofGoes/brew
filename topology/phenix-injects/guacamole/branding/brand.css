@@ -3,7 +3,8 @@
  * frame around the connection list). The colors are the custom properties of tokens.css,
  * which sync.py writes from brand/tokens.json; none is written here. Guacamole loads this
  * after its own CSS, so these rules override it. The selectors are those of the 1.6.0
- * templates (login.html) and styles (login/styles/, index/styles/, notification/styles/).
+ * templates (login.html) and styles (login/styles/, index/styles/, notification/styles/), and
+ * of its TOTP extension (styles/totp.css).
  */
 
 /* Sign-in: an ink page with a coal card, the mark above the name, an ember stripe on top. */
@@ -54,9 +55,24 @@ div.login-ui {
     border: 1px solid var(--cm-ash);
 }
 
+/* Guacamole turns the focused field white, which would leave the paper text unreadable. */
 .login-ui .login-dialog .login-fields input:focus {
+    background: var(--cm-ink);
+    color: var(--cm-paper);
     outline: none;
     border-color: var(--cm-flame);
+}
+
+/* "Authentication Code" in the empty TOTP field; the browser's own grey is too dark here. */
+.login-ui .login-dialog .login-fields input::placeholder {
+    color: var(--cm-paper);
+    opacity: 0.7;
+}
+
+/* "Show" and "Hide" for the key as text, on the page that enrolls a TOTP key. They are blue in Guacamole. */
+.login-ui .login-dialog .totp-show-details,
+.login-ui .login-dialog .totp-hide-details {
+    color: var(--cm-link);
 }
 
 /* The sign-in button is the primary button, in ember. */
