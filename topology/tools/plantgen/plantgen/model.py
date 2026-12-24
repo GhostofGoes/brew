@@ -489,7 +489,6 @@ class ClockSpec(Strict):
     """Simulation clock (DESIGN.md §9.4): ISO 8601 start with UTC offset."""
 
     start: str
-    timezone: str = "America/Denver"
     speedup: float = Field(default=1.0, ge=1.0)
 
 

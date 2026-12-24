@@ -182,7 +182,6 @@ class ClockConfig(BaseModel):
     """Simulation clock (DESIGN.md §9.4)."""
 
     start: str
-    timezone: str = "America/Denver"
     speedup: float = 1.0
 
 
