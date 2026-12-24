@@ -930,7 +930,7 @@ def power(plant: Plant) -> Screen:
         c.label(x, 424, name, size=11, color=INK, anchor="middle", bold=True)
         if cmd:
             c.state_circle(x + 20, 350, 4, cmd)
-            c.label(x + 28, 354, "close command", size=9)
+            c.label(x + 28, 354, "trip command", size=9)
 
     # -- the transfer switch, the generator, the emergency panel
     c.wire([(1010, bus), (1060, bus), (1060, 380)], main)

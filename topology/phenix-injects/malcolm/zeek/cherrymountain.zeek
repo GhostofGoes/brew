@@ -145,8 +145,8 @@ export {
 
     ## The engineering workstation, and the OpenPLC REST port.
     const ews_host: addr = 10.20.30.12 &redef;
-    ## rtu-der binary outputs that operate a breaker: 52-M and the boiler,
-    ## packaging, and RTU-1 feeders (plant/generated/full/dnp3/rtu-der.json).
+    ## rtu-der binary outputs that trip a breaker (1 opens it): 52-M and the
+    ## boiler, packaging, and RTU-1 feeders (plant/generated/full/dnp3/rtu-der.json).
     const dnp3_breaker_indexes: set[count] = { 0, 1, 2, 3 } &redef;
     ## The jump host whose RDP or SSH sessions to the EWS are vendor sessions,
     ## and how long after one a PLC change still counts as part of it.

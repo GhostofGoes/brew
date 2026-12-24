@@ -130,11 +130,11 @@ alert dnp3 ![192.0.2.10] any -> any any (msg:"CM DNP3 Direct Operate No Ack from
 # utility limit and the BESS utility dispatch, rtu-der AO 1 and 3; DESIGN.md 7.5),
 # a low-priority baseline event. A binary control (CROB, group 12) from
 # utility-derms is rarer: BO 4 and 5 enable the PV inverter and the BESS, and BO 0
-# to 3 close or open the main breaker and the MSB feeders, which the utility has
-# no business operating. 9000138 and 9000139 match a CROB on index 0 to 3 in the
-# reassembled application data, for the 1-byte (0x17) and 2-byte (0x28) index
-# qualifiers; Zeek's DNP3_Breaker_Command notice names the point whatever the
-# encoding. The two rules test the first object of a request only: a request with
+# to 3 trip the main breaker and the MSB feeders (1 opens, 0 lets go), which the
+# utility has no business operating. 9000138 and 9000139 match a CROB on index 0
+# to 3 in the reassembled application data, for the 1-byte (0x17) and 2-byte
+# (0x28) index qualifiers; Zeek's DNP3_Breaker_Command notice names the point
+# whatever the encoding. The two rules test the first object of a request only: a request with
 # two CROBs, the allowed BO 4 first and a breaker second, raises 9000137 alone here
 # (checked on Suricata 7.0.3), and Zeek's notice, which reads every object, is the
 # detection for it.

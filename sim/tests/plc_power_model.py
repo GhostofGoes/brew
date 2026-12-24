@@ -42,6 +42,7 @@ EX_DOW: Final[int] = 3
 EX_START: Final[int] = 600
 EX_END: Final[int] = 960
 EX_RUN_NS: Final[int] = 32 * 60 * NS
+IO_SETTLE_NS: Final[int] = 5 * NS
 
 
 class Ton:
@@ -80,6 +81,7 @@ class PlcPowerModel:
     vars: defaultdict[str, int]
     stage: int
     started: bool
+    io_ready: Ton
     outage_hold: bool
     stage_timer: Ton
     last_min: int
@@ -100,6 +102,7 @@ class PlcPowerModel:
         self.vars = defaultdict(int)
         self.stage = 3
         self.started = False
+        self.io_ready = Ton()
         self.outage_hold = False
         self.stage_timer = Ton()
         self.last_min = 0
@@ -137,7 +140,7 @@ class PlcPowerModel:
         v["PWR_DMD_JY01_SP"] = _clamp(v["PWR_DMD_JY01_SP"], 50, 600)
         v["PWR_DMD_EY01_SP"] = min(v["PWR_DMD_EY01_SP"], 100)
 
-        shed = self._outage(v)
+        shed = self._outage(v, time_ns)
         self._restore(v, shed, time_ns)
         self._clock(v, time_ns)
         minute = v["PWR_GEN_KI01_PV"]
@@ -154,9 +157,10 @@ class PlcPowerModel:
 
     # -- the program's sections --------------------------------------------------------
 
-    def _outage(self, v: defaultdict[str, int]) -> bool:
+    def _outage(self, v: defaultdict[str, int], time_ns: int) -> bool:
         """Load shed: an outage, or the ATS still on the genset after one."""
-        outage = not v["PWR_GEN_ZS02_PV"] or not v["PWR_MAIN_ZS01_PV"]
+        ready = self.io_ready(True, IO_SETTLE_NS, time_ns)
+        outage = ready and not (v["PWR_GEN_ZS02_PV"] and v["PWR_MAIN_ZS01_PV"])
         if outage:
             self.outage_hold = True
         elif not v["PWR_GEN_ZS01_PV"]:
@@ -172,10 +176,10 @@ class PlcPowerModel:
         if self.stage_timer(not shed and self.stage < 3, FEEDER_STAGE_NS, time_ns):
             self.stage += 1
             self.stage_timer(False, FEEDER_STAGE_NS, time_ns)
-        v["PWR_MAIN_HS01_CMD"] = 1
-        v["PWR_MAIN_HS02_CMD"] = int(self.stage >= 1)
-        v["PWR_MAIN_HS03_CMD"] = int(self.stage >= 2)
-        v["PWR_MAIN_HS04_CMD"] = int(self.stage >= 3)
+        v["PWR_MAIN_HS01_CMD"] = 0
+        v["PWR_MAIN_HS02_CMD"] = int(self.stage < 1)
+        v["PWR_MAIN_HS03_CMD"] = int(self.stage < 2)
+        v["PWR_MAIN_HS04_CMD"] = int(self.stage < 3)
 
     def _clock(self, v: defaultdict[str, int], time_ns: int) -> None:
         """Trust the ATS clock only while it is in range, advancing, and in step."""

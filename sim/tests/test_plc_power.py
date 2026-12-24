@@ -42,6 +42,8 @@ CLOCK_OK = "PWR_DMD_XS05_CLKOK"
 GEN_START = "PWR_GEN_HS01_CMD"
 DISPATCH = "PWR_BESS_JC01_SP"
 PEAK = "PWR_DMD_JY02_PV"
+#: The trip commands of the boiler, packaging, and RTU-1 feeders (1 opens, 0 no action).
+FEEDER_TRIPS: tuple[str, ...] = ("PWR_MAIN_HS02_CMD", "PWR_MAIN_HS03_CMD", "PWR_MAIN_HS04_CMD")
 OUTPUTS: tuple[str, ...] = (
     "PWR_MAIN_HS01_CMD", "PWR_MAIN_HS02_CMD", "PWR_MAIN_HS03_CMD", "PWR_MAIN_HS04_CMD",
     "PWR_PV_HS01_CMD", "PWR_PV_JC01_SP", "PWR_BESS_HS01_CMD", DISPATCH, GEN_START,
@@ -509,7 +511,7 @@ def test_an_exercise_transfer_is_not_a_load_shed(make_plc: Callable[[], PlcEngin
     plc.set("PWR_GEN_ZS01_PV", 1)
     rig.run(120)
     assert not rig.get(SHED) and rig.get(EXERCISE)
-    assert [rig.get(f"PWR_MAIN_HS0{i}_CMD") for i in (2, 3, 4)] == [1, 1, 1]
+    assert [rig.get(trip) for trip in FEEDER_TRIPS] == [0, 0, 0]
     plc.set("PWR_GEN_ZS01_PV", 0)
     plc.set("PWR_GEN_YS01_PV", 0)
     rig.run(10)
@@ -517,14 +519,14 @@ def test_an_exercise_transfer_is_not_a_load_shed(make_plc: Callable[[], PlcEngin
     plc.set("PWR_GEN_ZS02_PV", 0)  # a real outage
     rig.run(2)
     assert rig.get(SHED) and not rig.get(EXERCISE)
-    assert [rig.get(f"PWR_MAIN_HS0{i}_CMD") for i in (2, 3, 4)] == [0, 0, 0]
+    assert [rig.get(trip) for trip in FEEDER_TRIPS] == [1, 1, 1]
     plc.set("PWR_GEN_ZS01_PV", 1)  # the genset carries EP-1
     plc.set("PWR_GEN_YS01_PV", 1)
     rig.run(30)
     plc.set("PWR_GEN_ZS02_PV", 1)  # the utility is back; the ATS has not retransferred
     rig.run(200)
     assert rig.get(SHED) and not rig.get(EXERCISE)
-    assert [rig.get(f"PWR_MAIN_HS0{i}_CMD") for i in (2, 3, 4)] == [0, 0, 0]
+    assert [rig.get(trip) for trip in FEEDER_TRIPS] == [1, 1, 1]
     plc.set("PWR_GEN_ZS01_PV", 0)
     plc.set("PWR_GEN_YS01_PV", 0)
     rig.run(2)
@@ -532,8 +534,31 @@ def test_an_exercise_transfer_is_not_a_load_shed(make_plc: Callable[[], PlcEngin
     seen = []
     for _ in range(4):
         rig.run(61)
-        seen.append([rig.get(f"PWR_MAIN_HS0{i}_CMD") for i in (2, 3, 4)])
-    assert seen == [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 1, 1]]
+        seen.append([rig.get(trip) for trip in FEEDER_TRIPS])
+    assert seen == [[0, 1, 1], [0, 0, 1], [0, 0, 0], [0, 0, 0]]
+    assert rig.get("PWR_MAIN_HS01_CMD") == 0, "the PLC never trips 52-M itself"
+
+
+def test_a_start_on_a_healthy_grid_opens_no_breaker(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """The first scans run before the Modbus master has read the remote I/O, so
+    every input is 0, which looks like an outage. No breaker is tripped then or when
+    the healthy inputs arrive; an outage that is still there after the settling time
+    sheds as usual."""
+    plc = make_plc()
+    for t in range(4):
+        plc.scan(t * NS)
+        assert not plc.get(SHED) and not any(plc.get(trip) for trip in FEEDER_TRIPS)
+    plc.set("PWR_GEN_ZS02_PV", 1)
+    plc.set("PWR_MAIN_ZS01_PV", 1)
+    for t in range(4, 200):
+        plc.scan(t * NS)
+        assert not plc.get(SHED) and not any(plc.get(trip) for trip in FEEDER_TRIPS)
+    dark = make_plc()
+    for t in range(7):
+        dark.scan(t * NS)
+    assert dark.get(SHED) and all(dark.get(trip) for trip in FEEDER_TRIPS)
 
 
 def _ats_on(plc: PlcEngine, on: bool) -> None:
@@ -626,9 +651,9 @@ def test_the_exercise_waits_for_the_feeders_to_reclose(
     rig.run_until("2026-07-15T09:59:00")
     plc.set("PWR_GEN_ZS02_PV", 1)
     rig.run_until("2026-07-15T10:01:30")
-    assert rig.get(GEN_START) == 0 and rig.get("PWR_MAIN_HS04_CMD") == 0
+    assert rig.get(GEN_START) == 0 and rig.get("PWR_MAIN_HS04_CMD") == 1
     rig.run_until("2026-07-15T10:02:30")
-    assert rig.get("PWR_MAIN_HS04_CMD") == 1 and rig.get(GEN_START) == 1
+    assert rig.get("PWR_MAIN_HS04_CMD") == 0 and rig.get(GEN_START) == 1
 
 
 def test_the_exercise_stops_for_an_outage_and_does_not_resume(

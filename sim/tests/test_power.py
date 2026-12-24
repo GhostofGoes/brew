@@ -9,7 +9,12 @@ from pathlib import Path
 import pytest
 
 from cherrymountain_sim.federate import HelicsConfig, SimClock, build
-from cherrymountain_sim.power import RANGE_A, ClockRegisters, PowerFederate
+from cherrymountain_sim.power import (
+    AUTO_COMMANDS,
+    RANGE_A,
+    ClockRegisters,
+    PowerFederate,
+)
 from cherrymountain_sim.tariff import Meter, Tariff
 
 FULL: Path = (
@@ -104,6 +109,48 @@ def test_utility_outage_and_return(power: PowerFederate) -> None:
         power.step(1.0)
     assert not power.grid.on_emergency and power.energized["msb"]
     assert not power.grid.pv_connected  # IEEE 1547 return-to-service delay
+
+
+def test_a_stopped_plc_leaves_the_site_on(power: PowerFederate) -> None:
+    """OpenPLC writes 0 to every output when it stops or takes a program upload.
+    Zero opens no breaker: the MSB and every feeder stay energized."""
+    _load(power, 0.5)
+    for tag in AUTO_COMMANDS:
+        if "utility" not in tag:  # rtu-der writes those, not plc-power
+            power.write(tag, 0)
+    for _ in range(30):
+        power.step(1.0)
+    assert all(power.energized.values()), power.energized
+    assert power.values()["power/relay-main.breaker_closed"] is True
+
+
+@pytest.mark.parametrize("feeder", ["boiler", "pkg", "rtu"])
+def test_a_trip_command_holds_its_feeder_open(power: PowerFederate, feeder: str) -> None:
+    """1 opens one feeder and nothing else; 0 closes it again."""
+    for command, closed in ((1, False), (0, True)):
+        power.write(f"msb.{feeder}_trip", command)
+        power.step(1.0)
+        assert power.values()[f"power/msb.{feeder}_closed"] is closed
+        assert power.energized[feeder] is closed
+        assert all(on for bus, on in power.energized.items() if bus != feeder)
+
+
+def test_an_overcurrent_trip_stands_until_the_trip_command_is_released(
+    power: PowerFederate,
+) -> None:
+    """52-M's relay locks out: a write of 0 with nothing to release changes nothing,
+    and a trip command that comes and goes resets the relay and closes 52-M."""
+    power.grid.tripped = True
+    power.write("relay-main.trip", 0)
+    for _ in range(5):
+        power.step(1.0)
+    assert not power.energized["msb"]
+    power.write("relay-main.trip", 1)
+    power.step(1.0)
+    assert not power.energized["msb"]
+    power.write("relay-main.trip", 0)
+    power.step(1.0)
+    assert power.energized["msb"] and not power.grid.tripped
 
 
 def test_tariff_numbers_from_the_design() -> None:

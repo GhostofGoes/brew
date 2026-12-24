@@ -7,6 +7,10 @@
     RTU-1) are held open (load shed). When the utility is back, they reclose in
     stages, one every FEEDER_STAGE. An ATS transfer with a healthy utility is
     the weekly exercise (or a genset-exercise event), not an outage: no shed.
+    The breaker outputs are trip commands (1 opens and holds open, 0 does
+    nothing), so a stopped PLC, whose outputs all go to 0, opens no breaker.
+    For IO_SETTLE after a start the inputs are not read as an outage, so a
+    start on a healthy grid sheds nothing.
   - BESS dispatch, discharge positive. Priority 1, the monthly demand cap:
     discharge to hold the import under the cap. Priority 2, on-peak energy
     shift: discharge up to ONPEAK_KW (never more than the site imports) in the
@@ -72,10 +76,12 @@ PROGRAM plc_power
     EX_START : DINT := 600;         (* 10:00 *)
     EX_END : DINT := 960;           (* 16:00: the last start; EX_RUN ends before the 17:00 window *)
     EX_RUN : TIME := T#32m;         (* the exercise command, under load *)
+    IO_SETTLE : TIME := T#5s;       (* the remote I/O has been read by now *)
   END_VAR
 
   VAR
     started : BOOL := FALSE;
+    io_ready : TON;
     shed : BOOL;
     outage : BOOL;
     outage_hold : BOOL;             (* ATS still on the genset after a utility loss *)
@@ -127,7 +133,9 @@ PROGRAM plc_power
   PWR_DMD_EY01_SP := MIN(PWR_DMD_EY01_SP, 100);
 
   (* ---- outage ride-through and staged restoration ------------------------------------ *)
-  outage := NOT PWR_GEN_ZS02_PV OR NOT PWR_MAIN_ZS01_PV;
+  (* Before the first read the inputs are 0, which looks like an outage. *)
+  io_ready(IN := TRUE, PT := IO_SETTLE);
+  outage := io_ready.Q AND (NOT PWR_GEN_ZS02_PV OR NOT PWR_MAIN_ZS01_PV);
   IF outage THEN
     outage_hold := TRUE;
   ELSIF NOT PWR_GEN_ZS01_PV THEN
@@ -143,10 +151,11 @@ PROGRAM plc_power
     stage := stage + 1;
     stage_timer(IN := FALSE, PT := FEEDER_STAGE);
   END_IF;
-  PWR_MAIN_HS01_CMD := TRUE;                 (* 52-M stays closed; its relay trips it *)
-  PWR_MAIN_HS02_CMD := stage >= 1;           (* boiler first, the largest brew load *)
-  PWR_MAIN_HS03_CMD := stage >= 2;           (* packaging *)
-  PWR_MAIN_HS04_CMD := stage >= 3;           (* RTU-1 *)
+  (* Trip commands: TRUE opens and holds open, FALSE is no action. *)
+  PWR_MAIN_HS01_CMD := FALSE;                (* 52-M stays closed; its relay trips it *)
+  PWR_MAIN_HS02_CMD := stage < 1;            (* boiler first, the largest brew load *)
+  PWR_MAIN_HS03_CMD := stage < 2;            (* packaging *)
+  PWR_MAIN_HS04_CMD := stage < 3;            (* RTU-1 *)
 
   (* ---- the ATS controller's clock: trusted only while it is steady --------------------- *)
   minute := UINT_TO_DINT(PWR_GEN_KI01_PV);

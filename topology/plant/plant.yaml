@@ -477,14 +477,17 @@ device_types:
     demand_kw: { type: analog-read, scaling: 1 }
     breaker_closed: { type: binary-read }
     tripped: { type: binary-read }
-    close: { type: binary-read-write }
+    # The breaker commands are trip commands: 1 opens and holds open, 0 does
+    # nothing. OpenPLC writes 0 to every output when it stops or takes an upload
+    # (DESIGN.md 9.6), and a stopped PLC must not black out the site.
+    trip: { type: binary-read-write }
   msb-feeders:
     boiler_closed: { type: binary-read }
     pkg_closed: { type: binary-read }
     rtu_closed: { type: binary-read }
-    boiler_close: { type: binary-read-write }
-    pkg_close: { type: binary-read-write }
-    rtu_close: { type: binary-read-write }
+    boiler_trip: { type: binary-read-write }
+    pkg_trip: { type: binary-read-write }
+    rtu_trip: { type: binary-read-write }
   pv-inverter:
     p_kw: { type: analog-read, scaling: 1 }
     limit_pct: { type: analog-read, scaling: 1 }
@@ -2249,13 +2252,13 @@ areas:
             io: relay-main.tripped
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: main-breaker-trip }
-          - { id: HS01.CMD, desc: 52-M close command (0 opens), io: relay-main.close }
+          - { id: HS01.CMD, desc: "52-M trip command (1 opens and holds open, 0 no action)", io: relay-main.trip }
           - { id: ZS02.PV, desc: Boiler feeder closed, io: msb.boiler_closed }
           - { id: ZS03.PV, desc: Packaging feeder (PP-PKG) closed, io: msb.pkg_closed }
           - { id: ZS04.PV, desc: RTU-1 feeder closed, io: msb.rtu_closed }
-          - { id: HS02.CMD, desc: Boiler feeder close command, io: msb.boiler_close }
-          - { id: HS03.CMD, desc: Packaging feeder close command, io: msb.pkg_close }
-          - { id: HS04.CMD, desc: RTU-1 feeder close command, io: msb.rtu_close }
+          - { id: HS02.CMD, desc: "Boiler feeder trip command (1 opens and holds open, 0 no action)", io: msb.boiler_trip }
+          - { id: HS03.CMD, desc: "Packaging feeder trip command (1 opens and holds open, 0 no action)", io: msb.pkg_trip }
+          - { id: HS04.CMD, desc: "RTU-1 feeder trip command (1 opens and holds open, 0 no action)", io: msb.rtu_trip }
 
       - id: PV
         name: Rooftop PV (100 kWac)

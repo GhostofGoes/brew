@@ -14,7 +14,9 @@ OpenDSS: elements on a de-energized bus are disabled before the solve, because
 OpenDSS cannot solve an island without a source.
 
 **Devices.** relay-main (meter, 52-M, long-time overcurrent trip at 1,000 A
-for 10 s), the MSB feeder breakers, the PV inverter (power limit =
+for 10 s), the MSB feeder breakers (each follows a trip command: 1 opens and
+holds it open, 0 leaves it closed, because a stopped PLC writes 0; releasing
+52-M's trip command resets its relay), the PV inverter (power limit =
 min(site limit, utility limit); IEEE 1547 trip within 2 s of losing the MSB
 and a 300 s return-to-service delay), the BESS PCS (state of charge with
 95 % one-way efficiency, held between 10 % and 95 %), and the genset and ATS
@@ -110,10 +112,10 @@ LOAD_PF: dict[str, float] = {
 }
 
 AUTO_COMMANDS: dict[str, Value] = {
-    "relay-main.close": True,
-    "msb.boiler_close": True,
-    "msb.pkg_close": True,
-    "msb.rtu_close": True,
+    "relay-main.trip": False,
+    "msb.boiler_trip": False,
+    "msb.pkg_trip": False,
+    "msb.rtu_trip": False,
     "pv-inverter.enable": True,
     "pv-inverter.site_limit_pct": 100.0,
     "pv-inverter.utility_limit_pct": 100.0,
@@ -231,7 +233,7 @@ class Grid(BaseModel):
     utility_ok: bool = True
     tripped: bool = False
     overcurrent_s: float = 0.0
-    last_close: bool = True
+    last_trip_cmd: bool = False
     on_emergency: bool = False
     gen_running: bool = False
     gen_start_s: float = -1.0
@@ -462,17 +464,17 @@ class PowerFederate(Federate):
         g = self.grid
         dt = wall_dt_s
         t = self.t
-        close = self.on("relay-main.close")
-        if close and not g.last_close:
-            g.tripped = False  # a close command after an open resets the trip
-        g.last_close = close
-        main = close and not g.tripped
+        trip_cmd = self.on("relay-main.trip")
+        if g.last_trip_cmd and not trip_cmd:
+            g.tripped = False  # releasing the trip command resets the relay
+        g.last_trip_cmd = trip_cmd
+        main = not trip_cmd and not g.tripped
         msb = g.utility_ok and main
         e = self.energized
         e["msb"] = e["mcc1"] = e["lp1"] = msb
-        e["boiler"] = msb and self.on("msb.boiler_close")
-        e["pkg"] = msb and self.on("msb.pkg_close")
-        e["rtu"] = msb and self.on("msb.rtu_close")
+        e["boiler"] = msb and not self.on("msb.boiler_trip")
+        e["pkg"] = msb and not self.on("msb.pkg_trip")
+        e["rtu"] = msb and not self.on("msb.rtu_trip")
         self._ats(msb, t, dt)
         e["ep1"] = (msb and not g.on_emergency) or (g.on_emergency and g.gen_running)
         self._inverters(msb, t, dt)
@@ -482,9 +484,9 @@ class PowerFederate(Federate):
             {
                 "utility": g.utility_ok,
                 "main": main,
-                "fdr_boiler": self.on("msb.boiler_close"),
-                "fdr_pkg": self.on("msb.pkg_close"),
-                "fdr_rtu": self.on("msb.rtu_close"),
+                "fdr_boiler": not self.on("msb.boiler_trip"),
+                "fdr_pkg": not self.on("msb.pkg_trip"),
+                "fdr_rtu": not self.on("msb.rtu_trip"),
                 "ats_normal": not g.on_emergency,
                 "ats_emergency": g.on_emergency,
             },
@@ -713,11 +715,12 @@ class PowerFederate(Federate):
             "relay-main.i_a": g.amps,
             "relay-main.freq_hz": 60.0 if e["msb"] else 0.0,
             "relay-main.demand_kw": self.meter.last_demand_kw,
-            "relay-main.breaker_closed": self.on("relay-main.close") and not g.tripped,
+            "relay-main.breaker_closed": not self.on("relay-main.trip")
+            and not g.tripped,
             "relay-main.tripped": g.tripped,
-            "msb.boiler_closed": self.on("msb.boiler_close"),
-            "msb.pkg_closed": self.on("msb.pkg_close"),
-            "msb.rtu_closed": self.on("msb.rtu_close"),
+            "msb.boiler_closed": not self.on("msb.boiler_trip"),
+            "msb.pkg_closed": not self.on("msb.pkg_trip"),
+            "msb.rtu_closed": not self.on("msb.rtu_trip"),
             "pv-inverter.p_kw": g.pv_kw,
             "pv-inverter.limit_pct": min(
                 self.num("pv-inverter.site_limit_pct"),
