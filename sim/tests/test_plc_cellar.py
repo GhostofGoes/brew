@@ -9,6 +9,7 @@ The tests skip where the toolchain is not installed.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -343,6 +344,76 @@ def test_the_operator_can_stop_a_dose(template: st_engine.CompiledPlc) -> None:
     assert dose_scans(b, 100) == 0 and b.plc.get("CEL_DH_XS01_STEP") == 0
     b.plc.set("CEL_DH_XC01_CMD", 1)  # a new request is a new, whole dose
     assert dose_scans(b, 1200) == 600
+
+
+def violations(b: Bench) -> list[int]:
+    return [b.plc.get(f"CEL_ENTRY_XA0{n}_PV") for n in range(1, 7)]
+
+
+def test_a_write_to_a_locked_out_vessel_raises_its_violation(template: st_engine.CompiledPlc) -> None:
+    """An entered fermenter's spunding setpoint and the hop doser are locked out too,
+    but a write to them raised nothing."""
+    b = Bench(template)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1)
+    b.scan(610)
+    b.plc.set("CEL_DH_XC01_CMD", 1)
+    dose_scans(b, 400)
+    # a permit in the middle of a dose stops the dose and is no violation
+    b.plc.set("CEL_ENTRY_HS01_ENTRY", 1)
+    b.plc.set("CEL_ENTRY_HS02_ENTRY", 1)
+    b.scan(50)
+    assert b.plc.get("CEL_FV101_PCV01_SP") == 1210 and violations(b) == [0] * 6
+    b.scan(1, CEL_FV101_PCV01_SP=0)  # which shuts the valve that vents the head
+    b.scan(5)
+    assert violations(b) == [1, 0, 0, 0, 0, 0]
+    b.plc.set("CEL_ENTRY_HS01_ENTRY", 0)
+    b.scan(2)
+    assert violations(b) == [0] * 6
+    # the doser belongs to no vessel: every fermenter in entry alarms
+    b.plc.set("CEL_ENTRY_HS03_ENTRY", 1)
+    b.plc.set("CEL_ENTRY_HS05_ENTRY", 1)
+    b.scan(5, CEL_DH_XC01_CMD=0)
+    b.scan(1, CEL_DH_XV02_CMD=1)
+    b.scan(5)
+    assert violations(b) == [0, 1, 1, 0, 0, 0]
+
+
+def restarted(b: Bench, template: st_engine.CompiledPlc) -> Bench:
+    """The PLC after a stop and a start: every variable is back at its first value
+    but the ones declared VAR RETAIN, which the runtime carries over."""
+    kept = re.search(r"VAR RETAIN\n(.*?)END_VAR", b.plc.program.read_text(encoding="utf-8"), re.DOTALL)
+    assert kept is not None
+    names = [n.upper() for n in re.findall(r"^\s*(\w+)\s*:", kept.group(1), re.MULTILINE)]
+    assert names
+    new = Bench(template)
+    for name in names:
+        new.plc.set(name, b.plc.get(name))
+    return new
+
+
+def test_a_restart_of_the_plc_does_not_end_an_entry(template: st_engine.CompiledPlc) -> None:
+    """The permits and the violation alarms used to clear, and with them the
+    lockout of a vessel with a person in it."""
+    b = Bench(template)
+    b.scan(3)
+    b.plc.set("CEL_ENTRY_HS02_ENTRY", 1)
+    b.plc.set("CEL_ENTRY_HS05_ENTRY", 1)
+    b.scan(3)
+    b = restarted(b, template)
+    b.scan(1, CEL_FV102_TT01_PV=8000, CEL_BBT201_TT01_PV=8000)  # warm: both valves would open
+    b.scan(3)
+    assert [b.plc.get(f"CEL_ENTRY_XS0{n}_LOCKED") for n in range(1, 7)] == [0, 1, 0, 0, 1, 0]
+    assert b.plc.get("CEL_ENTRY_XS12_CIP_OK") == 0 and b.plc.get("CEL_ENTRY_XS11_CIP_OK") == 1
+    assert b.plc.get("CEL_FV102_TV01_CMD") == 0 and b.plc.get("CEL_BBT201_TV01_CMD") == 0
+    assert violations(b) == [0] * 6  # a start is no violation
+    b.scan(1, CEL_FV102_TV01_CMD=1)
+    b.scan(1)
+    b = restarted(b, template)
+    b.scan(3)
+    assert violations(b) == [0, 1, 0, 0, 0, 0]
+    b.plc.set("CEL_ENTRY_HS02_ENTRY", 0)
+    b.scan(2)
+    assert violations(b) == [0] * 6 and b.plc.get("CEL_ENTRY_XS02_LOCKED") == 0
 
 
 def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(template: st_engine.CompiledPlc) -> None:

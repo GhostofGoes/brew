@@ -963,7 +963,7 @@ alarm_rationale:
     response_time: 30m
   vessel-entry-violation:
     priority: critical
-    cause: "A write (HMI, EWS, or an attacker) or a phase start tried to drive a valve, steam, or motor output of a vessel locked out for confined-space entry"
+    cause: "A write (HMI, EWS, or an attacker) or a phase start tried to drive a valve, setpoint, steam, or motor output of a vessel locked out for confined-space entry"
     consequence: CO2, glycol, steam, hot water, or CIP chemical into a vessel with a person inside (29 CFR 1910.146)
     action: Confirm with the attendant that the entrant is out or safe, keep the lockout, and find who or what wrote the output
     response_time: 1m
@@ -1742,22 +1742,22 @@ areas:
           - { id: XS15.CIP_OK, desc: "BBT-201 CIP permitted, not in entry (peer status for plc-utilities)", type: binary-read }
           - { id: XS16.CIP_OK, desc: "BBT-202 CIP permitted, not in entry (peer status for plc-utilities)", type: binary-read }
           - id: XA01.PV
-            desc: FV-101 write to a locked-out valve during entry
+            desc: "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
           - id: XA02.PV
-            desc: FV-102 write to a locked-out valve during entry
+            desc: "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
           - id: XA03.PV
-            desc: FV-103 write to a locked-out valve during entry
+            desc: "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
           - id: XA04.PV
-            desc: FV-104 write to a locked-out valve during entry
+            desc: "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
