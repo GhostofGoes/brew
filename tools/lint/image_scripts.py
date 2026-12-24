@@ -17,8 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field
 #: Scripts with this prefix are phenix defaults, copied verbatim.
 VERBATIM_PREFIX: str = "POSTBUILD_"
 
+#: A service unit, or a drop-in of one (``<unit>.service.d/<name>.conf``).
 _UNIT_HEREDOC: re.Pattern[str] = re.compile(
-    r"^[ \t]*cat[ \t]*>[ \t]*/etc/systemd/system/(?P<name>[\w@.-]+\.service)"
+    r"^[ \t]*cat[ \t]*>[ \t]*/etc/systemd/system/(?P<name>[\w@.-]+\.service(?:\.d/[\w@.-]+\.conf)?)"
     r"[ \t]*<<[ \t]*(?P<quote>['\"]?)(?P<tag>\w+)(?P=quote)[ \t]*\n"
     r"(?P<body>.*?)\n(?P=tag)[ \t]*$",
     re.MULTILINE | re.DOTALL,
@@ -55,8 +56,9 @@ class Script(BaseModel):
 
 
 class Unit(BaseModel):
-    """A systemd unit written by a heredoc inside an image script."""
+    """A systemd unit, or a drop-in, written by a heredoc inside an image script."""
 
+    #: The path below ``/etc/systemd/system/``.
     name: str
     text: str
     script: str
@@ -83,7 +85,7 @@ def own_scripts(path: Path) -> list[Script]:
 
 
 def embedded_units(path: Path) -> list[Unit]:
-    """Return the systemd units that the image scripts write with a heredoc."""
+    """Return the units and drop-ins that the image scripts write with a heredoc."""
     units: list[Unit] = []
     for script in own_scripts(path):
         for match in _UNIT_HEREDOC.finditer(script.text):

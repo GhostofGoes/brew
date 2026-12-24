@@ -3,8 +3,9 @@
 
 Checks every ``*.service`` file given, and every service unit that a phenix
 Image config writes with a heredoc (``cat > /etc/systemd/system/x.service``).
-The verbatim ``POSTBUILD_*`` defaults of an image are skipped (see
-``image_scripts``).
+A drop-in that a config writes for a packaged unit (``x.service.d/y.conf``) is
+verified on a stub of that unit, and gets no exposure score. The verbatim
+``POSTBUILD_*`` defaults of an image are skipped (see ``image_scripts``).
 
 For each unit this runs:
 
@@ -131,15 +132,19 @@ def security(analyze: str, unit: Path, threshold: float) -> list[str]:
 def check_unit(
     analyze: str, name: str, text: str, origin: str, *, can_score: bool
 ) -> list[str]:
-    """Check one unit's text. ``origin`` prefixes each finding."""
+    """Check the text of one unit or drop-in. ``origin`` prefixes each finding."""
     findings: list[str] = []
+    # A drop-in is no unit of its own: verify its unit, which reads it.
+    unit_name, _, drop_in = name.partition(".d/")
     with tempfile.TemporaryDirectory() as tmp:
-        unit: Path = Path(tmp) / name
-        unit.write_text(text, encoding="utf-8")
-        for stub in EXTERNAL_UNITS - {name}:
+        unit: Path = Path(tmp) / unit_name
+        written: Path = Path(tmp) / name
+        written.parent.mkdir(exist_ok=True)
+        for stub in EXTERNAL_UNITS | {unit_name}:
             (Path(tmp) / stub).write_text(_STUB_UNIT, encoding="utf-8")
+        written.write_text(text, encoding="utf-8")
         findings.extend(f"{origin}: {line}" for line in verify(analyze, unit))
-        if can_score and name not in UPSTREAM_UNITS:
+        if can_score and not drop_in and name not in UPSTREAM_UNITS:
             limit: float = THRESHOLDS.get(name, DEFAULT_THRESHOLD)
             findings.extend(f"{origin}: {line}" for line in security(analyze, unit, limit))
     return findings
