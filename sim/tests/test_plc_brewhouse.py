@@ -116,6 +116,8 @@ class Plc:
             self.step_timer(False, 0.0)
             if self.active == 7:
                 self.boil_s = 0
+        elif cmd == 4 and 1 <= self.state <= 4:
+            self.state = 6
         elif cmd == 5 and self.state in (5, 6):
             self.state = self.active = 0
         running = self.state == 1
@@ -313,7 +315,7 @@ def test_a_plc_driven_brew_is_counted_and_leaves_the_vessels_empty(
     assert between["kettle_l"] == 0.0
     assert between["grain_kg"] == 0.0
     assert between["mlt_l"] == 0.0
-    assert rig.fed.proc.brews_completed == 2
+    assert rig.fed.proc.brews_completed == 2 and rig.fed.proc.brews_dumped == 0
     assert rig.fed.output_value("batch.active") == 0.0
 
 
@@ -336,6 +338,32 @@ def test_the_brewer_adds_the_hops_of_a_plc_driven_boil(
     rig, _first, _second, between = two_brews
     assert between["max_ibu"] > 5.0
     assert rig.fed.proc.hops == []  # dumped with the trub
+
+
+@pytest.mark.parametrize("last", ["MASH_STEP", "LAUTER", "BOIL"])
+def test_the_brew_after_an_abort_starts_in_clean_vessels(
+    last: str, two_brews: tuple[Rig, dict[str, float], dict[str, float], dict[str, float]]
+) -> None:
+    """Abort stops the phase and empties nothing. The next mash-in used to end at once
+    on the mash it found, or the next lauter topped up the old wort, which boiled again."""
+    _rig, normal, _second, _between = two_brews
+    rig = Rig()
+    for name in PHASES[: PHASES.index(last)]:
+        rig.run_phase(name)
+    rig.plc.phase, rig.plc.cmd = PHASES.index(last) + 1, 1
+    for _ in range(1800):
+        rig.scan()
+    rig.plc.cmd = 4  # Abort
+    for _ in range(600):
+        rig.scan()
+    proc = rig.fed.proc
+    assert proc.mlt.liters + proc.kettle.liters > 1000.0, "the crew waits: a brew may go on"
+    assert proc.brews_dumped == 0
+    after = rig.brew()
+    assert proc.brews_dumped == 1 and proc.brews_completed == 1
+    assert after["MASH_IN"] == pytest.approx(normal["MASH_IN"], rel=0.05)
+    assert after["LAUTER"] == pytest.approx(normal["LAUTER"], rel=0.05)
+    assert rig.fed.truth()["batch"]["brews_dumped"] == 1
 
 
 def test_an_interrupted_knockout_is_counted_once() -> None:

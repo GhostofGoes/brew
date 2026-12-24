@@ -97,6 +97,9 @@ KETTLE_RINSE_L: float = 5.0 * DRAIN_LPM
 KNOCKOUT_MIN_L: float = 500.0
 #: Wort that must have run off a mash before the brewer grains out, L.
 GRAIN_OUT_MIN_RUNOFF_L: float = 1000.0
+#: How long the mill must run beside an idle, full vessel before the brewer dumps
+#: it for the new brew, s (a short start of the mill is not one).
+ABORT_CLEAR_S: float = 120.0
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.brewhouse")
 #: The panel's request and accepted counters are 16-bit registers that wrap.
 PANEL_COUNTER_MODULUS: int = 65536
@@ -203,6 +206,8 @@ class Process(BaseModel):
     knocking_out: bool = False
     knockout_l: float = 0.0  # wort sent to the cellar in this knockout
     brews_completed: int = 0
+    #: Brews that stopped half way (an Abort) and went to the drain.
+    brews_dumped: int = 0
     #: α-acids in the kettle, mg/L each, with their effective boil minutes.
     hops: list[tuple[float, float]] = Field(default_factory=list)
 
@@ -501,6 +506,9 @@ class BrewhouseFederate(Federate):
     panel_warned: bool
     #: True while the autopilot drove the last step (a takeover adopts the brews).
     pilot_drove: bool
+    #: How long the mill has run beside an idle tun and an idle kettle, s.
+    tun_idle_s: float
+    kettle_idle_s: float
 
     def __init__(self, cfg: FederateConfig, clock: SimClock | None = None) -> None:
         super().__init__(cfg, clock)
@@ -517,6 +525,7 @@ class BrewhouseFederate(Federate):
         self.panel_pending_since = 0.0
         self.panel_warned = False
         self.pilot_drove = True
+        self.tun_idle_s = self.kettle_idle_s = 0.0
 
     # -- control authority -------------------------------------------------------------
 
@@ -627,7 +636,7 @@ class BrewhouseFederate(Federate):
         self.pilot.hops_added.clear()
         self.pilot.whirlpool_dosed = False
 
-    def _brewer(self) -> None:
+    def _brewer(self, dt: float) -> None:
         """The brewer's manual jobs while a PLC runs the phases. No field point
         commands them, so the model does them when the plant's state calls for
         them (the autopilot does its own):
@@ -635,7 +644,9 @@ class BrewhouseFederate(Federate):
         - the boil hop additions of the recipe, by the boil time left;
         - the whirlpool hops, when the PLC opens the hop doser;
         - graining out, once the mash has run off, the tun's valves are shut,
-          and the kettle is on steam for the boil.
+          and the kettle is on steam for the boil;
+        - dumping what an aborted brew left in the tun and the kettle, when the
+          mill grinds for the next one and nothing works on the vessel.
 
         Without them a PLC-driven brew leaves the spent grain in the tun, so
         the next mash-in ends at once on the level it finds there.
@@ -666,6 +677,30 @@ class BrewhouseFederate(Federate):
             and self.num("kettle.steam_valve_pct") >= 50.0
         ):
             self.grain_out()
+        milling = p.mill_hz > 1.0
+        tun_idle = tun_shut and not (
+            self.on("mlt.rake_run") or self.num("mlt.steam_valve_pct") > 0
+        )
+        kettle_idle = not (
+            self.num("kettle.steam_valve_pct") > 0
+            or self.on("kettle.whirlpool_valve")
+            or self.on("knockout.pump_run")
+        )
+        self.tun_idle_s = self.tun_idle_s + dt if milling and tun_idle else 0.0
+        self.kettle_idle_s = self.kettle_idle_s + dt if milling and kettle_idle else 0.0
+        tun_left = self.tun_idle_s >= ABORT_CLEAR_S and p.mlt.liters > 0
+        kettle_left = self.kettle_idle_s >= ABORT_CLEAR_S and p.kettle.liters > 0
+        if tun_left or kettle_left:
+            LOG.warning(
+                "brewhouse: dumping an aborted brew: %.0f L in the tun, %.0f L in the kettle",
+                p.mlt.liters if tun_left else 0.0,
+                p.kettle.liters if kettle_left else 0.0,
+            )
+            p.brews_dumped += 1
+        if tun_left:
+            self.grain_out()
+        if kettle_left:
+            self._empty_kettle()
 
     @property
     def ambient_kpa(self) -> float:
@@ -733,7 +768,7 @@ class BrewhouseFederate(Federate):
         self._kettle(dt, q_ktl, amb_c, boil_c)
         self._knockout(dt, powered)
         if not self.autopilot:
-            self._brewer()
+            self._brewer(wall_dt_s)
         p.steam_w = q_hlt + q_mlt + q_ktl
         # Dumps leave at what the floor drains take, an overflow as it comes.
         drained = min(p.dump_l, DRAIN_LPM / 60.0 * dt)
@@ -1040,6 +1075,7 @@ class BrewhouseFederate(Federate):
             },
             "boil_min": p.boil_min,
             "kettle_plato": p.kettle.plato,
+            "brews_dumped": p.brews_dumped,
             "overflow_l": p.overflow_l,
             "drained_l": p.drained_l,
             "ibu": self.ibu,
