@@ -88,6 +88,11 @@ BOILER_W: float = 196e3
 #: which goes to the drain. plc-brewhouse (KETTLE_EMPTY) and the autopilot stop
 #: the pump at 5 %.
 KETTLE_HEEL_PCT: float = 6.0
+#: The floor drains take 15 gal/min of what a vessel dumps, L/min. A grain-out
+#: rinses the tun for 3 minutes of that and a trub dump the kettle for 5.
+DRAIN_LPM: float = 15.0 * LPM_PER_GPM
+TUN_RINSE_L: float = 3.0 * DRAIN_LPM
+KETTLE_RINSE_L: float = 5.0 * DRAIN_LPM
 #: Wort that must have run off a mash before the brewer grains out, L.
 GRAIN_OUT_MIN_RUNOFF_L: float = 1000.0
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.brewhouse")
@@ -170,6 +175,7 @@ class Process(BaseModel):
     grain_kg: float = 0.0
     extract_kg: float = 0.0  # extract the grain bed can yield
     dissolved_kg: float = 0.0  # extract dissolved in the mash liquor
+    #: Liquor and wort run over a full vessel's rim since the start, L.
     overflow_l: float = 0.0
     mash: MashState = Field(default_factory=MashState)
     compaction: float = 1.0
@@ -188,7 +194,10 @@ class Process(BaseModel):
     glycol_w: float = 0.0
     steam_w: float = 0.0
     hood_w: float = 0.0
-    drain_s: float = 0.0
+    #: Dumped but still in the vessels, L; the drain flow now; and the total, L.
+    dump_l: float = 0.0
+    drain_lpm: float = 0.0
+    drained_l: float = 0.0
     knocking_out: bool = False
     brews_completed: int = 0
     #: α-acids in the kettle, mg/L each, with their effective boil minutes.
@@ -430,10 +439,7 @@ class Autopilot:
                     for key in ("knockout.pump_run", "knockout.to_fv_valve"):
                         c[key] = False
                     c["knockout.o2_sp_slpm"] = c["knockout.glycol_valve_pct"] = 0.0
-                    p.hops.clear()
-                    self.hops_added.clear()
-                    p.drain_s = 5 * 60.0  # trub dump and rinse
-                    self.kettle_brew = None
+                    self.kettle_brew = None  # the plant dumps the trub (_knockout)
 
 
 def _p_control(err: float, gain: float) -> float:
@@ -563,12 +569,13 @@ class BrewhouseFederate(Federate):
     def grain_out(self) -> None:
         """Spent grain out; the MLT is free."""
         p = self.proc
+        # What the grain does not hold back goes to the drain, with the rinse.
+        p.dump_l += max(p.mlt.liters - p.grain_kg * ABSORPTION_L_KG, 0.0) + TUN_RINSE_L
         p.mlt = Tank(capacity_l=p.mlt.capacity_l, temp_c=p.mlt.temp_c)
         p.grain_kg = p.extract_kg = p.dissolved_kg = 0.0
         p.mash = MashState()
         p.compaction = 1.0
         p.runoff_l = 0.0
-        p.drain_s = 3 * 60.0
 
     def _brewer(self) -> None:
         """The brewer's manual jobs while a PLC runs the phases. No field point
@@ -645,10 +652,11 @@ class BrewhouseFederate(Federate):
         amb_c = f_to_c(self.input("weather/ambient.temp_f", 75.0))
         water_c = f_to_c(self.input("weather/groundwater.temp_f", 58.0))
         boil_c = wort_boiling_point_c(self.ambient_kpa, p.kettle.plato)
+        overflow_before = p.overflow_l
         self._mill(dt, powered)
         # CLT: RO make-up at the groundwater temperature.
         if self.on("clt.fill_valve"):
-            p.clt.add(30.0 * LPM_PER_GPM / 60.0 * dt, water_c)
+            p.overflow_l += p.clt.add(30.0 * LPM_PER_GPM / 60.0 * dt, water_c)
         if self.on("hlt.fill_valve"):
             p.overflow_l += p.hlt.add(
                 p.clt.take(40.0 * LPM_PER_GPM / 60.0 * dt), p.clt.temp_c
@@ -674,7 +682,12 @@ class BrewhouseFederate(Federate):
         if not self.autopilot:
             self._brewer()
         p.steam_w = q_hlt + q_mlt + q_ktl
-        p.drain_s = max(p.drain_s - dt, 0.0)
+        # Dumps leave at what the floor drains take, an overflow as it comes.
+        drained = min(p.dump_l, DRAIN_LPM / 60.0 * dt)
+        p.dump_l -= drained
+        drained += p.overflow_l - overflow_before
+        p.drain_lpm = drained / dt * 60.0
+        p.drained_l += drained
 
     def _schedule(self) -> None:
         """Start the double batch at ``auto_start`` on brew days."""
@@ -730,13 +743,13 @@ class BrewhouseFederate(Federate):
                 p.mlt.liters += liters
                 p.mash = add_grist(p.mash, grist / (p.grain_kg + grist))
             else:
-                p.mlt.add(liters, strike_c)
+                p.overflow_l += p.mlt.add(liters, strike_c)
             p.grain_kg += grist
             p.extract_kg += grist * EXTRACT_POTENTIAL
         p.sparge_lpm = self.num("mlt.sparge_valve_pct") / 100 * 40.0
         sparge = p.hlt.take(p.sparge_lpm / 60.0 * dt)
         p.sparge_lpm = sparge / dt * 60.0
-        p.mlt.add(sparge, p.hlt.temp_c)
+        p.overflow_l += p.mlt.add(sparge, p.hlt.temp_c)
         if p.mlt.liters > 1.0:
             cap = p.mlt.liters * WATER_CP + p.grain_kg * GRAIN_CP
             p.mlt.temp_c += (q_w - 25.0 * (p.mlt.temp_c - amb_c)) / cap * dt
@@ -762,7 +775,7 @@ class BrewhouseFederate(Federate):
         p.runoff_l += out
         if out > 0:
             before_l = p.kettle.liters
-            p.kettle.add(out, p.mlt.temp_c, p.mlt.plato)
+            p.overflow_l += p.kettle.add(out, p.mlt.temp_c, p.mlt.plato)
             p.rescale_hops(before_l)
         rake = self.on("mlt.rake_run")
         if p.runoff_lpm > 0 and not rake:
@@ -834,8 +847,7 @@ class BrewhouseFederate(Federate):
             # a count that waited for an empty kettle never came with a PLC.
             p.knocking_out = False
             p.brews_completed += 1
-            if p.kettle.liters > 5.0:
-                p.drain_s = max(p.drain_s, 5 * 60.0)
+            p.dump_l += p.kettle.liters + KETTLE_RINSE_L
             p.kettle = Tank(capacity_l=p.kettle.capacity_l, temp_c=p.kettle.temp_c)
             p.hops.clear()
             p.boil_min = 0.0
@@ -932,7 +944,7 @@ class BrewhouseFederate(Federate):
             case "glycol.load_kw":
                 return p.glycol_w / 1e3
             case "drain.gpm":
-                return 15.0 if p.drain_s > 0 else 0.0  # rinse and trub dump
+                return p.drain_lpm / LPM_PER_GPM
             case "hood.heat_kw":
                 return p.hood_w / 1e3
             case "knockout.gpm":
@@ -981,6 +993,8 @@ class BrewhouseFederate(Federate):
             },
             "boil_min": p.boil_min,
             "kettle_plato": p.kettle.plato,
+            "overflow_l": p.overflow_l,
+            "drained_l": p.drained_l,
             "ibu": self.ibu,
             "mash_fermentability": p.mash.fermentability,
             "wort_boil_c": wort_boiling_point_c(self.ambient_kpa, p.kettle.plato),

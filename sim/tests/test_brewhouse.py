@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from cherrymountain_sim.brewhouse import BrewhouseFederate
+from cherrymountain_sim.brewhouse import (
+    ABSORPTION_L_KG,
+    H_FG,
+    KETTLE_RINSE_L,
+    TUN_RINSE_L,
+    BrewhouseFederate,
+)
 from cherrymountain_sim.brewing import counterflow
 from cherrymountain_sim.federate import HelicsConfig, build
 
@@ -45,6 +51,10 @@ class BrewDay:
         self.extract_in_kg = 0.0  # into the kettle
         self.alpha_mg: list[float] = []  # α-acids in the kettle, each boiling step
         self.cooled_mash_in = False
+        self.water_in_l = 0.0  # what the cold liquor tank took
+        self.evaporated_l = 0.0
+        self.drained_l = 0.0  # the drain output, summed
+        self.held_l = self._tanks()  # what the vessels held at the start
         phase, start_l, minutes, out_l = "", 0.0, 0.0, 0.0
         for _ in range(10 * 3600):
             p = fed.proc
@@ -57,6 +67,11 @@ class BrewDay:
                 self.extract_out_kg += before[1] + gained - p.dissolved_kg
                 self.extract_in_kg += p.kettle.liters * p.kettle.plato / 100.0 - kettle_kg
             out_l += p.wort_lpm / 60.0
+            self.water_in_l += 30.0 * 3.785411784 / 60.0 * fed.on("clt.fill_valve")
+            self.drained_l += float(fed.output_value("drain.gpm")) * 3.785411784 / 60.0
+            if p.boiling:  # the hood takes the vapor and 60 W/K off the kettle's wall
+                vapor_w = p.hood_w - 60.0 * (p.kettle.temp_c - (75.0 - 32.0) / 1.8)
+                self.evaporated_l += vapor_w / H_FG
             now = fed.pilot.kettle_brew.phase if fed.pilot.kettle_brew else ""
             if now == "BOIL":
                 if p.boiling and minutes == 0.0:
@@ -75,6 +90,10 @@ class BrewDay:
             phase = now
             if p.brews_completed == 2:
                 break
+
+    def _tanks(self) -> float:
+        p = self.fed.proc
+        return p.clt.liters + p.hlt.liters + p.mlt.liters + p.kettle.liters
 
 
 @pytest.fixture(scope="module")
@@ -96,6 +115,21 @@ def test_the_kettle_gets_the_extract_that_leaves_the_tun(day: BrewDay) -> None:
     """The transfer used to lose 18 % of it, and a yield of 1.0 hid the loss."""
     assert day.extract_out_kg > 2 * 250.0
     assert day.extract_in_kg == pytest.approx(day.extract_out_kg, rel=0.001)
+
+
+def test_the_water_of_a_brew_day_is_all_accounted_for(day: BrewDay) -> None:
+    """What the tanks take in leaves as wort, vapor, wet grain, or drain. The hot
+    liquor that ran over during a knockout, and what a tun held at its grain-out,
+    used to vanish: well over 1,300 L a day never reached the wastewater tank."""
+    p = day.fed.proc
+    assert p.overflow_l > 500.0
+    assert day.drained_l == pytest.approx(p.drained_l)
+    taken_in = day.water_in_l + day.extract_in_kg + 2 * (TUN_RINSE_L + KETTLE_RINSE_L)
+    wet_grain = 2 * day.fed.recipe.grain_kg * ABSORPTION_L_KG
+    left = sum(day.knocked_out) + day.evaporated_l + wet_grain + day.drained_l + p.dump_l
+    assert left + day._tanks() - day.held_l == pytest.approx(taken_in, rel=0.01)
+    truth = day.fed.truth()["batch"]
+    assert truth["overflow_l"] == p.overflow_l and truth["drained_l"] == p.drained_l
 
 
 def test_the_boil_evaporates_about_ten_percent_an_hour(day: BrewDay) -> None:
