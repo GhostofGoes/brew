@@ -203,3 +203,25 @@ def test_the_hlt_takes_no_cold_liquor_during_a_mash_in(template: st_engine.Compi
     b.finish()
     b.scan(2)
     assert b.plc.get("BH_HLT_XV01_CMD") == 1  # and fills again when the mash is in
+
+
+LAUTER: int = 6
+
+
+def test_the_lauter_sparges_a_covered_bed_and_stops_in_time(template: st_engine.CompiledPlc) -> None:
+    """The first wort runs off undiluted, the sparge keeps the bed covered, and it stops
+    before the kettle holds the recipe's 2,050 L (79.5 %), which ends the phase. A sparge
+    that ran to the end left a third of the liquor, and the extract in it, in the tun."""
+    b = Cold(template)
+    b.scan(2, BH_MLT_LT01_PV=554, BH_KTL_LT01_PV=0)
+    b.start(LAUTER)
+    assert b.plc.get("BH_MLT_FV01_OUT") == 600
+    assert b.plc.get("BH_MLT_FV02_OUT") == 0
+    b.scan(2, BH_MLT_LT01_PV=384, BH_KTL_LT01_PV=300)  # near the bed: sparge
+    assert b.plc.get("BH_MLT_FV02_OUT") == 600
+    b.scan(2, BH_KTL_LT01_PV=735)  # the tun holds the rest of the wort
+    assert b.plc.get("BH_MLT_FV02_OUT") == 0
+    b.scan(2, BH_KTL_LT01_PV=794)
+    assert b.plc.get("BH_BATCH_XS01_STATE") == RUNNING
+    b.scan(2, BH_KTL_LT01_PV=795)
+    assert b.plc.get("BH_BATCH_XS01_STATE") == 5

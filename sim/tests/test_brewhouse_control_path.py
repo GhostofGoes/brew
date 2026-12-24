@@ -88,6 +88,7 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     state = 0
     mash_alarm_s = 0
     mashed_in_f: list[float] = []  # the mash's temperature as each mash-in completes
+    boiled_plato: list[float] = []  # the wort's gravity as each boil completes
     for _ in range(14 * 3600):
         mash_alarm_s += int(cp.plc.get("BH_MLT_TT01_ALM_DEVIATION"))
         now = int(cp.plc.get("BH_BATCH_XS01_STATE"))
@@ -95,6 +96,8 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
             seen.append(int(cp.plc.get("ACTIVE")))
         if state == 1 and now == 5 and int(cp.plc.get("ACTIVE")) == 3:
             mashed_in_f.append(cp.bh.proc.mlt.temp_c * 1.8 + 32.0)
+        if state == 1 and now == 5 and int(cp.plc.get("ACTIVE")) == 7:
+            boiled_plato.append(cp.bh.proc.kettle.plato)
         state = now
         if cp.bh.proc.brews_completed == 1 and not first_wort:
             first_wort = {"liters": fv.liquid_l, "plato": fv.gravity_plato, "t": cp.t}
@@ -117,8 +120,13 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     assert cp.tag("BATCH.FV") == 1 and cp.tag("BATCH.FV_BREWS") == 2
     assert fv.filled and first_wort["liters"] > 1500.0
     assert 12.0 < first_wort["plato"] < 20.0
-    # the second brew topped the same fermenter up (a 30 bbl FV takes two 15 bbl brews)
-    assert fv.liquid_l == pytest.approx(fv.cfg.volume_l, rel=0.001)
+    # both boils end at the recipe's original gravity (they were 1.3 degP short)
+    og = cp.bh.recipe.og_plato
+    assert boiled_plato == pytest.approx([og, og], abs=0.5)
+    # the second brew topped the same fermenter up: two 15 bbl brews less the trub fill a
+    # 30 bbl FV to about 97 %. The kettle was filled to 85 %, and two brews overfilled it.
+    assert fv.liquid_l == pytest.approx(2 * cp.bh.recipe.batch_l, rel=0.04)
+    assert fv.liquid_l < fv.cfg.volume_l
     # the crew's tasks happened (the control system leaves them to people): hops went
     # in, the spent grain and the trub are out, so the second brew started clean
     assert cp.max_ibu > 40.0, "the boil and whirlpool hops went in"
@@ -133,8 +141,8 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     # every alarm of the engine is clear, and the PLC is back to Idle
     assert [cp.tag(f"BATCH.ALM_{k}") for k in ("TIMEOUT", "PLC", "REFUSED", "NOFV", "ENGINE")] == [0] * 5
     assert int(cp.plc.get("BH_BATCH_XS01_STATE")) == 0
-    # a double-brew day takes about 11 h (DESIGN.md 3.1), the second brew's mash-in about
-    # 3.5 to 4 h after the first's
+    # a double-brew day takes about 11.5 h (DESIGN.md 9.4): the engine runs the brews one
+    # after the other, the second brew's mash-in about 5.5 h after the first's
     assert 10 * 3600 < cp.t < 13 * 3600
 
 

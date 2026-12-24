@@ -1,0 +1,121 @@
+"""The brewhouse model: mass balances and the built-in operator (DESIGN.md 9.3)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from cherrymountain_sim.brewhouse import (
+    BrewhouseFederate,
+)
+from cherrymountain_sim.federate import HelicsConfig, build
+
+FULL: Path = (
+    Path(__file__).resolve().parents[2]
+    / "topology"
+    / "plant"
+    / "generated"
+    / "full"
+    / "helics.json"
+)
+
+
+def brewhouse(**sim: object) -> BrewhouseFederate:
+    """The brewhouse federate of the full variant, with sim settings overridden."""
+    cfg = HelicsConfig.load(FULL)
+    fc = cfg.federates["brewhouse"].model_copy(deep=True)
+    fc.sim = {**fc.sim, **sim}
+    fed = build(
+        cfg.model_copy(update={"federates": {**cfg.federates, "brewhouse": fc}}),
+        "brewhouse",
+    )
+    assert isinstance(fed, BrewhouseFederate)
+    return fed
+
+
+class BrewDay:
+    """The built-in operator's double-brew day, with the balances kept on the side."""
+
+    def __init__(self) -> None:
+        self.fed = fed = brewhouse()
+        #: Gravity, volume, and boil loss in percent per hour of each finished boil.
+        self.boils: list[tuple[float, float, float]] = []
+        self.knocked_out: list[float] = []  # liters of each brew
+        self.extract_out_kg = 0.0  # out of the tun
+        self.extract_in_kg = 0.0  # into the kettle
+        phase, start_l, minutes, out_l = "", 0.0, 0.0, 0.0
+        for _ in range(10 * 3600):
+            p = fed.proc
+            before = (p.grain_kg, p.dissolved_kg, p.mash.conversion, p.runoff_l)
+            kettle_kg = p.kettle.liters * p.kettle.plato / 100.0
+            fed.step(1.0)
+            p = fed.proc
+            if p.runoff_lpm > 0 and p.grain_kg > 0:
+                gained = max(p.mash.conversion - before[2], 0.0) * p.extract_kg
+                self.extract_out_kg += before[1] + gained - p.dissolved_kg
+                self.extract_in_kg += p.kettle.liters * p.kettle.plato / 100.0 - kettle_kg
+            out_l += p.wort_lpm / 60.0
+            now = fed.pilot.kettle_brew.phase if fed.pilot.kettle_brew else ""
+            if now == "BOIL":
+                if p.boiling and minutes == 0.0:
+                    start_l = p.kettle.liters
+                minutes += p.boiling / 60.0
+            if phase == "BOIL" and now != "BOIL":
+                lost = 100.0 * (start_l - p.kettle.liters) / start_l
+                self.boils.append((p.kettle.plato, p.kettle.liters, lost / minutes * 60.0))
+                minutes = 0.0
+            if phase == "KNOCKOUT" and now != "KNOCKOUT":
+                self.knocked_out.append(out_l)
+                out_l = 0.0
+            phase = now
+            if p.brews_completed == 2:
+                break
+
+
+@pytest.fixture(scope="module")
+def day() -> BrewDay:
+    return BrewDay()
+
+
+def test_the_wort_reaches_the_recipes_gravity_and_volume(day: BrewDay) -> None:
+    """Both brews end the boil at the recipe's original gravity and fill half a
+    fermenter: 15 bbl, less the trub that stays in the kettle."""
+    recipe = day.fed.recipe
+    assert [plato for plato, _, _ in day.boils] == pytest.approx(
+        [recipe.og_plato] * 2, abs=0.5
+    )
+    assert day.knocked_out == pytest.approx([recipe.batch_l] * 2, rel=0.04)
+
+
+def test_the_kettle_gets_the_extract_that_leaves_the_tun(day: BrewDay) -> None:
+    """The transfer used to lose 18 % of it, and a yield of 1.0 hid the loss."""
+    assert day.extract_out_kg > 2 * 250.0
+    assert day.extract_in_kg == pytest.approx(day.extract_out_kg, rel=0.001)
+
+
+def test_the_boil_evaporates_about_ten_percent_an_hour(day: BrewDay) -> None:
+    """DESIGN.md 9.3. The first boil shares the boiler with the second mash."""
+    first, second = (rate for _, _, rate in day.boils)
+    assert second == pytest.approx(10.0, abs=1.0)
+    assert 7.0 < first < second
+
+
+@pytest.mark.parametrize("minutes", [9, 30, 60])
+def test_the_grist_converts_whenever_it_arrives(minutes: int) -> None:
+    """Grist that arrived after the first had converted counted as converted, so
+    its extract was lost: a mash-in held half way made a wort of 9.4 °P."""
+    fed = brewhouse(autopilot="off")
+    recipe = fed.recipe
+    p = fed.proc
+    p.grist_kg = recipe.grain_kg
+    p.hlt.temp_c = fed.pilot.strike_c
+    strike_l = recipe.grain_kg * recipe.mash_ratio_l_kg
+    for second in range(minutes * 60):  # pulse the valve to spread the mash-in
+        fed.commands["mlt.strike_valve"] = p.mlt.liters < strike_l * second / (minutes * 60)
+        fed.step(1.0)
+    fed.commands["mlt.strike_valve"] = False
+    for _ in range(60 * 60):
+        fed.step(1.0)
+    assert p.grain_kg == pytest.approx(recipe.grain_kg, rel=0.01)
+    assert p.dissolved_kg == pytest.approx(p.extract_kg, rel=0.02)

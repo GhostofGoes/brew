@@ -84,8 +84,10 @@ PROGRAM plc_brewhouse
     MLT_VOLUME_L : UDINT := 3000;     (* 100 % on BH.MLT.LT01 *)
     GRIST_ML_PER_KG : UDINT := 700;   (* what a kilogram of grist takes up in the mash *)
     MASH_RAMP_ALLOW : TIME := T#15m;  (* a mash step may take this long to reach its temperature *)
-    KETTLE_FULL : UINT := 850;        (* 85 % *)
+    KETTLE_FULL : UINT := 795;        (* 79.5 %: the recipe's 2,050 L before the boil *)
     KETTLE_EMPTY : UINT := 50;        (* 5 % *)
+    SPARGE_LEVEL : UINT := 385;       (* 38.5 %: 400 L of liquor over the drained bed *)
+    SPARGE_STOP : UINT := 735;        (* kettle, 73.5 %: the tun holds the rest of the wort *)
     CLT_LOW : UINT := 600;
     CLT_HIGH : UINT := 900;
     HLT_LOW : UINT := 600;
@@ -327,9 +329,13 @@ PROGRAM plc_brewhouse
         BH_MLT_FV01_OUT := 300;
         timing := TRUE;
         complete := step_ms >= limit_ms;
-      6:  (* LAUTER: runoff and sparge; lower the rake when the bed packs *)
+      6:  (* LAUTER: run the first wort off, sparge to keep the bed covered, and
+             stop the sparge in time to leave no wort behind; lower the rake when
+             the bed packs *)
         BH_MLT_FV01_OUT := 600;
-        BH_MLT_FV02_OUT := 500;
+        IF BH_MLT_LT01_PV < SPARGE_LEVEL AND BH_KTL_LT01_PV < SPARGE_STOP THEN
+          BH_MLT_FV02_OUT := 600;
+        END_IF;
         BH_MLT_HS01_CMD := BH_MLT_PDT01_PV > BED_DP_HIGH;
         BH_MLT_SC01_OUT := 200;
         complete := BH_KTL_LT01_PV >= KETTLE_FULL;

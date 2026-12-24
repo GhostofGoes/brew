@@ -40,6 +40,7 @@ from pydantic import BaseModel, Field
 from cherrymountain_sim.brewing import (
     MashParams,
     MashState,
+    add_grist,
     c_to_f,
     counterflow,
     f_to_c,
@@ -73,18 +74,18 @@ WORT_CP: float = 4000.0
 GLYCOL_CP: float = 3800.0
 H_FG: float = 2.27e6  # J/kg, latent heat at about 95 °C
 KPA_PER_PSI: float = 6.894757
-#: Extract the grist releases into the mash liquor, kg per kg. Malt yields
-#: about 0.80 in the laboratory; the model's well-mixed lauter washes the grain
-#: bed out less completely than a real fly sparge, so this is calibrated so
-#: the kettle reaches the recipe's 16.1 °P after the boil.
-EXTRACT_POTENTIAL: float = 1.0
+#: Extract the grist releases into the mash liquor, kg per kg: malt yields about
+#: 0.80 in the laboratory, and the mash wins 84 % of that. The lauter leaves
+#: another 13 % in the tun, which comes to the recipe's 75 % brewhouse efficiency
+#: and its 16.1 °P at the end of the boil.
+EXTRACT_POTENTIAL: float = 0.673
 #: Liquor the spent grain holds back, L/kg.
 ABSORPTION_L_KG: float = 0.8
 #: Steam the 200 kW electric boiler can deliver, W.
 BOILER_W: float = 196e3
 #: Kettle level at or below which a knockout is over, %: what is left is trub,
-#: which goes to the drain. plc-brewhouse ends its KNOCKOUT phase at 5 %
-#: (KETTLE_EMPTY); the autopilot pumps down to 5 L.
+#: which goes to the drain. plc-brewhouse (KETTLE_EMPTY) and the autopilot stop
+#: the pump at 5 %.
 KETTLE_HEEL_PCT: float = 6.0
 #: Wort that must have run off a mash before the brewer grains out, L.
 GRAIN_OUT_MIN_RUNOFF_L: float = 1000.0
@@ -411,7 +412,7 @@ class Autopilot:
                 c["knockout.glycol_valve_pct"] = min(
                     max(1.5 * err + self.knockout_i, 0.0), 100.0
                 )
-                if p.kettle.liters <= 5.0:
+                if p.kettle.level_pct <= 5.0:  # as plc-brewhouse: the rest is trub
                     for key in ("knockout.pump_run", "knockout.to_fv_valve"):
                         c[key] = False
                     c["knockout.o2_sp_slpm"] = c["knockout.glycol_valve_pct"] = 0.0
@@ -712,6 +713,7 @@ class BrewhouseFederate(Federate):
                     + grist * GRAIN_CP * 18.3
                 ) / cap_new
                 p.mlt.liters += liters
+                p.mash = add_grist(p.mash, grist / (p.grain_kg + grist))
             else:
                 p.mlt.add(liters, strike_c)
             p.grain_kg += grist
@@ -731,14 +733,18 @@ class BrewhouseFederate(Federate):
         water_kg = max(p.mlt.liters, 1.0)
         p.mlt.plato = 100.0 * p.dissolved_kg / (water_kg + p.dissolved_kg)
         # Lauter runoff: valve-limited, no more than the free liquid. The wort
-        # leaves at the liquor's concentration.
+        # leaves at the liquor's concentration, and the kettle gets all of it: the
+        # water and the extract (a liter of wort counts as a kilogram here).
         free = max(p.mlt.liters - p.grain_kg * ABSORPTION_L_KG, 0.0)
+        extract = p.mlt.plato / 100.0
         p.runoff_lpm = min(
-            self.num("mlt.runoff_valve_pct") / 100 * 40.0, free / dt * 60
+            self.num("mlt.runoff_valve_pct") / 100 * 40.0,
+            free / (1.0 - extract) / dt * 60,
         )
-        out = p.mlt.take(p.runoff_lpm / 60.0 * dt)
+        out = p.runoff_lpm / 60.0 * dt
+        p.mlt.take(out * (1.0 - extract))
+        p.dissolved_kg -= out * extract
         p.runoff_l += out
-        p.dissolved_kg -= p.dissolved_kg * out / max(out + p.mlt.liters, 1.0)
         p.kettle.add(out, p.mlt.temp_c, p.mlt.plato)
         rake = self.on("mlt.rake_run")
         if p.runoff_lpm > 0 and not rake:

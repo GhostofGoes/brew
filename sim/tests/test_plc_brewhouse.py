@@ -22,15 +22,17 @@ from cherrymountain_sim.federate import HelicsConfig, Value, build
 
 FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 
-MILL_TIME: float = 300.0
+MILL_TIME: float = 1020.0
 VORLAUF_TIME: float = 600.0
 MASH_HOLD: float = 3600.0
 WHIRLPOOL_TIME: float = 1200.0
 HOP_DOSE_TIME: float = 30.0
 BOIL_MINUTES_X10: int = 600
 MASH_IN_LEVEL: int = 554  # 1,310 L of strike liquor on 503 kg of grist in the 3,000 L tun
-KETTLE_FULL: int = 850
+KETTLE_FULL: int = 795
 KETTLE_EMPTY: int = 50
+SPARGE_LEVEL: int = 385
+SPARGE_STOP: int = 735
 LEVEL_LOW: int = 600
 LEVEL_HIGH: int = 900
 BED_DP_HIGH: int = 120
@@ -192,7 +194,8 @@ class Plc:
                     complete = self.step_timer(True, VORLAUF_TIME)
                 case 6:
                     out["mlt.runoff_valve_pct"] = 600
-                    out["mlt.sparge_valve_pct"] = 500
+                    if raw("mlt.level_pct") < SPARGE_LEVEL and raw("kettle.level_pct") < SPARGE_STOP:
+                        out["mlt.sparge_valve_pct"] = 600
                     out["mlt.rake_run"] = raw("mlt.bed_dp_psi", 100) > BED_DP_HIGH
                     out["mlt.rake_speed_pct"] = 200
                     complete = raw("kettle.level_pct") >= KETTLE_FULL
@@ -293,8 +296,8 @@ def test_the_plc_heats_the_hlt_while_its_jacket_is_covered() -> None:
     rig = Rig()
     assert rig.fed.proc.hlt.level_pct > 50.0
     assert rig.fed.values()["brewhouse/hlt.low_level"] is True
-    rig.run_phase("MILL")
     start_f = float(rig.fed.values()["brewhouse/hlt.temp_f"])
+    rig.run_phase("MILL")
     assert rig.run_phase("HLT_HEAT", limit_s=2 * 3600.0) > 60.0
     assert float(rig.fed.values()["brewhouse/hlt.temp_f"]) > start_f + 20.0
     rig.fed.proc.hlt.liters = 0.1 * rig.fed.proc.hlt.capacity_l
