@@ -87,9 +87,8 @@ start.
 
 **ot-sim** ([§12.3](DESIGN.md#123-ot-sim-field-devices))
 
-- ot-sim and the BACnet module under `ot-sim.service` in a VM image, and COV.
-- An offline image build: pre-seed the Go toolchain the build downloads, or
-  vendor the modules.
+- ot-sim and the BACnet module under `ot-sim.service` in a VM image.
+- An offline image build: pre-seed the caches of the Go modules and of pip.
 
 **SOC and remote access** ([§13](DESIGN.md#13-vendor-remote-access),
 [§14](DESIGN.md#14-blue-team-monitoring))
@@ -136,9 +135,9 @@ start.
 
 **phenix, images, and operations** ([§15](DESIGN.md#15-phenix-integration))
 
-- Every image built on a phenix host. Watch the first build and the first boot
-  for services that start in the build chroot and for a wait on
-  `systemd-networkd-wait-online`.
+- Every image built on a phenix host (the Images workflow builds them on a
+  GitHub runner), and the first boot of each: watch it for a wait on the network
+  ([§19](DESIGN.md#19-risks-and-open-questions)).
 - The hardened systemd units: `DynamicUser` with `StateDirectory` (the federate
   units), `ProtectSystem=strict` with `ReadWritePaths` (`fuxa.service`,
   `cm-load-images`, `cm-malcolm-capture.service`, the Wazuh provisioning unit),
@@ -343,16 +342,22 @@ Until these land, the derived phenix container installs the forked
   `noble-security` and upgrade at the start of each `INSTALL_*` script (a kernel
   upgrade inside the build chroot needs a build to show that the image still
   boots), or list it as accepted.
-- **Pinned Python and npm dependencies.** ot-sim's Python dependencies (numpy,
-  pandas, pyzmq), cm-sim's (pydantic, SimPy, OpenDSSDirect's own), OpenPLC's
-  `requirements.txt`, and FUXA's npm tree past its lockfile (`npm ci` fails at
-  the pin, so the build uses `npm install`) float: two builds on different days
-  differ. A pip constraints file per image, taken from a build that works, and a
-  lockfile for FUXA would fix them.
-- **The ot-sim Go build.** `make install` builds all eight modules, and the
-  sunspec module's rule runs `go install github.com/atombender/go-jsonschema@latest`
-  and regenerates a source file, which is what pulls a newer Go toolchain. The
-  range uses four of the binaries; building only those needs neither.
+- **Pinned Python and npm dependencies.** cm-sim's Python dependencies
+  (pydantic, SimPy, OpenDSSDirect's own) and FUXA's npm tree past its lockfile
+  (`npm ci` fails at the pin, so the build uses `npm install`) float: two builds
+  on different days differ. A pip constraints list, as `cm-otsim`, `cm-openplc`,
+  and `cm-ews` have
+  ([images/README.md](../images/README.md#python-packages)), and a lockfile for
+  FUXA would fix them.
+- **SSH host keys and machine ids of the images.** They are made at build time,
+  so all VMs of one image share them, and the published images show them
+  ([§13](DESIGN.md#13-vendor-remote-access)). A fix removes the host keys at the
+  end of each build and runs `ssh-keygen -A` before `ssh.service` on the first
+  boot. An ordinary unit ordered before `ssh.socket` too makes an ordering
+  cycle, so it needs `DefaultDependencies=no`. For the machine id, empty
+  `/etc/machine-id` (never delete it) and remove `/var/lib/dbus/machine-id`,
+  from which systemd would take the old value back. It needs a booted VM to
+  prove: a host key that is missing leaves `ssh.service` dead.
 - **A check that FUXA's runtime runs.** `cm-fuxa-provision` reports a project POST
   that got no answer, but a later run finds the stored project and has no way to
   see a dead runtime: FUXA exposes device status only over its socket.
