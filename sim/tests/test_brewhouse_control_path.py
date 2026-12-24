@@ -88,6 +88,7 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     state = 0
     mash_alarm_s = 0
     mashed_in_f: list[float] = []  # the mash's temperature as each mash-in completes
+    lauter_from_l: list[float] = []  # what the kettle holds as each lauter starts
     boiled_plato: list[float] = []  # the wort's gravity as each boil completes
     for _ in range(14 * 3600):
         mash_alarm_s += int(cp.plc.get("BH_MLT_TT01_ALM_DEVIATION"))
@@ -96,6 +97,8 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
             seen.append(int(cp.plc.get("ACTIVE")))
         if state == 1 and now == 5 and int(cp.plc.get("ACTIVE")) == 3:
             mashed_in_f.append(cp.bh.proc.mlt.temp_c * 1.8 + 32.0)
+        if state == 0 and now == 1 and int(cp.plc.get("ACTIVE")) == 6:
+            lauter_from_l.append(cp.bh.proc.kettle.liters)
         if state == 1 and now == 5 and int(cp.plc.get("ACTIVE")) == 7:
             boiled_plato.append(cp.bh.proc.kettle.plato)
         state = now
@@ -120,9 +123,11 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     assert cp.tag("BATCH.FV") == 1 and cp.tag("BATCH.FV_BREWS") == 2
     assert fv.filled and first_wort["liters"] > 1500.0
     assert 12.0 < first_wort["plato"] < 20.0
-    # both boils end at the recipe's original gravity (they were 1.3 degP short)
+    # both boils end at the recipe's original gravity (they were 1.3 degP short), and the
+    # vorlauf left the kettle empty
     og = cp.bh.recipe.og_plato
     assert boiled_plato == pytest.approx([og, og], abs=0.5)
+    assert lauter_from_l == [0.0, 0.0]
     # the second brew topped the same fermenter up: two 15 bbl brews less the trub fill a
     # 30 bbl FV to about 97 %. The kettle was filled to 85 %, and two brews overfilled it.
     assert fv.liquid_l == pytest.approx(2 * cp.bh.recipe.batch_l, rel=0.04)

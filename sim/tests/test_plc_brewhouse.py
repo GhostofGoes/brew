@@ -190,7 +190,6 @@ class Plc:
                     on_temp = raw("mlt.temp_f") + 20 >= self.mlt_sp
                     complete = self.step_timer(on_temp, MASH_HOLD)
                 case 5:
-                    out["mlt.runoff_valve_pct"] = 300
                     complete = self.step_timer(True, VORLAUF_TIME)
                 case 6:
                     out["mlt.runoff_valve_pct"] = 600

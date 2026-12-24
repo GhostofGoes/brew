@@ -205,7 +205,18 @@ def test_the_hlt_takes_no_cold_liquor_during_a_mash_in(template: st_engine.Compi
     assert b.plc.get("BH_HLT_XV01_CMD") == 1  # and fills again when the mash is in
 
 
+VORLAUF: int = 5
 LAUTER: int = 6
+
+
+def test_the_vorlauf_leaves_the_kettle_alone(template: st_engine.CompiledPlc) -> None:
+    """The runoff valve leads to the kettle: VORLAUF opened it to 30 % and pumped 120 L
+    of cloudy first runnings over."""
+    b = Cold(template)
+    b.scan(2, BH_MLT_LT01_PV=554)
+    b.start(VORLAUF)
+    b.scan(50)
+    assert b.plc.get("BH_MLT_FV01_OUT") == 0
 
 
 def test_the_lauter_sparges_a_covered_bed_and_stops_in_time(template: st_engine.CompiledPlc) -> None:

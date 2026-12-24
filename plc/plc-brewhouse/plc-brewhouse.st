@@ -325,8 +325,9 @@ PROGRAM plc_brewhouse
         BH_MLT_XS01_ACTIVE := mash_at_temp OR mash_ramp.Q;
         timing := mash_at_temp;  (* the rest counts only at temperature *)
         complete := step_ms >= limit_ms;
-      5:  (* VORLAUF: recirculate until the runnings clear *)
-        BH_MLT_FV01_OUT := 300;
+      5:  (* VORLAUF: recirculate until the runnings clear. The recirculation loop
+             has no field point here: the runoff valve leads to the kettle, so it
+             stays shut *)
         timing := TRUE;
         complete := step_ms >= limit_ms;
       6:  (* LAUTER: run the first wort off, sparge to keep the bed covered, and
