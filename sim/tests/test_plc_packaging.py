@@ -35,6 +35,7 @@ from cherrymountain_sim.packaging import (
 )
 from cherrymountain_sim.packml import Command, State
 from cherrymountain_sim.plcloop import PlcLink
+from cherrymountain_sim.simctl import JAM_MACHINES, EventRequest
 
 FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 MACHINES: tuple[str, ...] = ("rinser", "filler", "coder", "labeler", "packer", "kegger")
@@ -306,6 +307,17 @@ def _jam(rig: Rig, machine: str, seconds: float) -> None:
     assert rig.fed.dispatch_event(
         ScenarioEvent(type="jam", params={"machine": machine, "duration": seconds})
     )
+
+
+def test_a_jam_names_a_machine_of_the_line() -> None:
+    """The event API and the federate took a jam of any name, and nothing
+    jammed for one the line does not have."""
+    fed = Rig().fed
+    for name in JAM_MACHINES:
+        EventRequest.model_validate({"event": "jam", "machine": name})
+        assert fed.dispatch_event(ScenarioEvent(type="jam", params={"machine": name}))
+    assert all(m.jammed_until > 0 for m in fed.machines.values())
+    assert not fed.dispatch_event(ScenarioEvent(type="jam", params={"machine": "conveyor3"}))
 
 
 def test_a_jam_of_a_suspended_machine_does_not_stop_the_line_for_good() -> None:

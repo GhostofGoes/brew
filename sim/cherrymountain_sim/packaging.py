@@ -409,14 +409,13 @@ class PackagingFederate(Federate):
             m.stop_reason = STOP_OPERATOR
 
     def on_event(self, event: ScenarioEvent) -> None:
-        """``jam``: jam a machine for ``duration`` seconds."""
+        """``jam``: jam a machine for ``duration`` seconds. A machine the line
+        does not have raises, and the event is logged as dropped."""
         super().on_event(event)
         if event.type == "jam":
             name = str(event.params.get("machine", "labeler"))
             name = {"capper": "filler", "depalletizer": "rinser"}.get(name, name)
-            m = self.machines.get(name)
-            if m is not None:
-                self._jam(m, float(event.params.get("duration", 300.0)))
+            self._jam(self.machines[name], float(event.params.get("duration", 300.0)))
 
     def _jam(self, m: Machine, seconds: float) -> None:
         """Jam a machine. One that runs holds on it now; one that does not keeps
