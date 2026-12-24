@@ -2545,8 +2545,9 @@ uploaded.
    `/api/compilation-status`, and calls `/api/start-plc`. `START:OK` does not
    prove the program loaded, so the script then polls `/api/status` for
    `STATUS:RUNNING`. The runtime sets `compilation-status` to `COMPILING`
-   before it answers an accepted upload (read in the source of v4.3.2), so the
-   state of the previous build cannot be taken for this one. As a guard against
+   before it answers an accepted upload (read in the source of v4.3.2, and
+   checked by `tests/integration/openplc_provision.sh`), so the state of the
+   previous build cannot be taken for this one. As a guard against
    a version that changes this order, the script and `cm_plc_tool.py` accept a
    final state only after a busy state, or after a 60-second grace.
    `cm_plc_tool.py --json` prints the outcome as one JSON
@@ -4405,7 +4406,9 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
 - **SOC tests (the `cm-soc-tests` hook).** The Wazuh decoders and rules against
   sample lines, the Suricata rules and the Zeek script against the topology's
   addresses (and against the pcaps when Suricata and Zeek are installed; CI
-  has neither, so those cases skip there), and the vendor-path scripts. One
+  has neither, so those cases skip there), the vendor-path scripts, the
+  validators of the SCORCH runs, `cm-load-images`, and the time and name servers
+  of ot-svc and inet-traffic. One
   test checks that every `cm-*` script a SoH test or SCORCH step of the full
   scenario runs on a VM is injected there by the topology or rendered by the
   app.

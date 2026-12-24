@@ -16,7 +16,8 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # systemd provides systemd-analyze and desktop-file-utils provides
 # desktop-file-validate. nodejs (18 in noble) runs the FUXA batch engine in the
-# cm-fuxa-batch-tests hook. The Docker CLI lets the hadolint-docker hook start
+# cm-fuxa-batch-tests hook, and dnsmasq-base checks the DNS configs in the
+# cm-soc-tests hook. The Docker CLI lets the hadolint-docker hook start
 # its container on the host's Docker daemon.
 # hadolint ignore=DL3008
 RUN export DEBIAN_FRONTEND=noninteractive \
