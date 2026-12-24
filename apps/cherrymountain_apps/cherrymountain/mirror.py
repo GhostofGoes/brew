@@ -152,15 +152,13 @@ def apply(
     shell: Shell,
     status: MirrorStatus,
     hosts: list[str],
-    previous: MirrorRecord | None,
     now: str,
 ) -> MirrorRecord:
     """Set ``options:df_default=false`` on every port of ``status`` on every host.
 
-    Safe to repeat: setting an option to the value it has changes nothing in
-    Open vSwitch, and a port that ``previous`` records as set on a host is not
-    sent again. A mirror app that ran again made new ports (new random names), so
-    those are set."""
+    Sent on every pass: setting an option to the value it has changes nothing in
+    Open vSwitch, and a mirror app that ran again made its ports again, under the
+    same names and without the option, so an earlier record proves nothing."""
     if not status.mirrors:
         return MirrorRecord(
             df_default="skipped",
@@ -175,19 +173,11 @@ def apply(
         )
     ports: dict[str, PortRecord] = {}
     for target, cfg in sorted(status.mirrors.items()):
-        done: dict[str, str] = (
-            previous.ports[cfg.mirror_name].hosts
-            if previous is not None and cfg.mirror_name in previous.ports
-            else {}
-        )
         ports[cfg.mirror_name] = PortRecord(
             target=target,
             bridge=cfg.mirror_bridge,
             hosts={
-                host: SET
-                if done.get(host) == SET
-                else set_on_host(shell, host, cfg.mirror_name)
-                for host in hosts
+                host: set_on_host(shell, host, cfg.mirror_name) for host in hosts
             },
         )
     everywhere: bool = all(

@@ -31,7 +31,7 @@ belongs to the process that starts the experiment:
 - A plain `phenix experiment start <name>` from the CLI does not. Pass
   `--honor-run-periodically` (the command then stays in the foreground until
   the experiment stops), or run the stage by hand:
-  `phenix experiment trigger running <name> cherrymountain`. Name the app:
+  `phenix experiment trigger <name> running cherrymountain`. Name the app:
   without it the command runs the `running` stage of every app, and the
   `scorch` app's is SCORCH run 0.
 
@@ -247,9 +247,9 @@ start. This app does it:
   does not answer, a missing port, or a dead minimega socket is logged and
   recorded, and the next `running` pass tries those again.
 - **Safe to repeat.** Setting an option to the value it has changes nothing in
-  Open vSwitch. A port that the status records as set on a host is not sent
-  again, so a settled experiment gets no commands from the `running` stage; a
-  mirror app that ran again made new ports (new random names), which are set.
+  Open vSwitch, so every `running` pass sends the command again, one per port and
+  host. It has to: a mirror app that ran again made its ports again, under the same
+  names and without the option.
 - **Nothing to do** without a `mirror` app (lite and ci), with it disabled, in a
   dry run, or when the mirror uses ERSPAN instead of GRE (`skipped`).
 

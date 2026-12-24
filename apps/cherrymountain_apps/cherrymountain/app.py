@@ -346,11 +346,10 @@ class CherryMountain(AppBase):
 
     def running(self) -> None:
         # Safe to repeat (runPeriodically, or `phenix experiment trigger
-        # running`): every check has a short timeout, and a VM or an event API
-        # that does not answer yet is a state in the status, not a failure.
-        # The mirror ports are tried again only where the status does not show
-        # the option set (a host that did not answer, or a mirror app that ran
-        # after this one in post-start).
+        # <experiment> running`): every check has a short timeout, and a VM or
+        # an event API that does not answer yet is a state in the status, not a
+        # failure. The mirror's option is set again too, since a mirror app that
+        # ran again made its ports without it.
         self._mirror_df_default("running")
         self._observe("running")
 
@@ -365,8 +364,7 @@ class CherryMountain(AppBase):
         disabled) and in a dry run. It never raises: phenix stops the experiment
         when a post-start stage fails, so a failure is logged and recorded, and the
         running stage tries again. Setting the option to the value it has changes
-        nothing in Open vSwitch, and a port the status records as set on a host is
-        not sent again, so repeating it is safe."""
+        nothing in Open vSwitch, so repeating it is safe."""
         if self.dryrun:
             return
         app: Any = self.extract_app("mirror")
@@ -375,7 +373,7 @@ class CherryMountain(AppBase):
         previous: mirror.MirrorRecord | None = self._previous_mirror_record()
         now: str = utils.utc_now().isoformat()
         try:
-            record: mirror.MirrorRecord = self._apply_df_default(app, previous, now)
+            record: mirror.MirrorRecord = self._apply_df_default(app, now)
         except Exception as ex:
             logger.warning(
                 f"{self.name}: {stage} could not set df_default on the mirror's GRE "
@@ -408,9 +406,7 @@ class CherryMountain(AppBase):
                 f"{' (' + record.reason + ')' if record.reason else ''}"
             )
 
-    def _apply_df_default(
-        self, app: Any, previous: mirror.MirrorRecord | None, now: str
-    ) -> mirror.MirrorRecord:
+    def _apply_df_default(self, app: Any, now: str) -> mirror.MirrorRecord:
         metadata: Any = app.get("metadata") or {}
         if mirror.uses_erspan(_plain(metadata)):
             return mirror.MirrorRecord(
@@ -431,7 +427,6 @@ class CherryMountain(AppBase):
             self._shell,
             mirror.MirrorStatus.model_validate(_plain(raw)),
             mirror.cluster_hosts(_plain(status.get("schedules") or {})),
-            previous,
             now,
         )
 
