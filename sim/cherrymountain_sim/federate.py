@@ -28,7 +28,15 @@ from typing import Any, ClassVar, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from cherrymountain_sim.carbonation import equilibrium_volumes, site_gauge_psig
-from cherrymountain_sim.cellar import LITERS_PER_BBL, Cellar, Environment, InitialState, Sensor
+from cherrymountain_sim.cellar import (
+    AUTO_CRASH_H,
+    FERMENT_F,
+    LITERS_PER_BBL,
+    Cellar,
+    Environment,
+    InitialState,
+    Sensor,
+)
 from cherrymountain_sim.crew import CellarCrew, CrewSettings
 from cherrymountain_sim.timebase import DEFAULT_COMPRESSION, TimeBase
 
@@ -46,7 +54,6 @@ CO2_RELAY_INPUT: str = "building/vent.co2_relay_ok"
 #: (§3.2, §9.4): ferment at 66 °F, free-rise to 70 °F for the diacetyl rest with
 #: the spunding valve sealed from day 4, cold crash to 34 °F from day 10.
 AUTO_REST_H: float = 96.0
-AUTO_CRASH_H: float = 240.0
 AUTO_HYST_F: float = 0.5
 AUTO_BBT_F: float = 34.0
 AUTO_CARB_VOL: float = 2.6
@@ -567,7 +574,7 @@ class CellarFederate(Federate):
                     fv.set_valve(zone, False)
                 continue
             age = fv.age_h
-            target = 66.0 if age < AUTO_REST_H else (70.0 if age < AUTO_CRASH_H else 34.0)
+            target = FERMENT_F if age < AUTO_REST_H else (70.0 if age < AUTO_CRASH_H else 34.0)
             for zone in ("side", "cone"):
                 temp = fv.zone_temp_f(zone)
                 if temp >= target + AUTO_HYST_F:

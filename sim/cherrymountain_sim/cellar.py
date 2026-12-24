@@ -60,6 +60,10 @@ RACK_CO2_KEPT: float = 0.8
 #: CO2 the hop port's purge valve passes, standard L/min (an assumption: a few
 #: port volumes in the 30 s purge).
 HOP_PURGE_SLPM: float = 50.0
+#: The recipe's fermentation temperature, °F, and the age at which its beer is
+#: crashed, kinetic hours (the autopilot's profile; the initial state follows it).
+FERMENT_F: float = 66.0
+AUTO_CRASH_H: float = 240.0
 #: The strongest wort the gravity and kinetics formulas are used for, °P.
 MAX_WORT_PLATO: float = 25.0
 #: A fermenter that holds a brew stays the knockout target this long after its
@@ -496,8 +500,13 @@ class Cellar:
             fv = Fermenter(unit, self.env, cfg, temp_f=init.temp_f)
             if init.phase == "fermenting":
                 fv.fill_and_pitch(init.temp_f)
-                if init.sim_hours > 0:
-                    fv.advance_kinetics(init.sim_hours, init.temp_f)
+                # Beer past the crash age fermented warm before it got to temp_f.
+                warm_h = min(init.sim_hours, AUTO_CRASH_H)
+                if warm_h < init.sim_hours:
+                    fv.advance_kinetics(warm_h, max(init.temp_f, FERMENT_F))
+                    fv.advance_kinetics(init.sim_hours - warm_h, init.temp_f)
+                elif warm_h > 0:
+                    fv.advance_kinetics(warm_h, init.temp_f)
                 if init.dry_hop_lb_per_bbl:
                     fv.dry_hop(init.dry_hop_lb_per_bbl)
             if init.spund_sp_psig is not None:

@@ -98,3 +98,20 @@ def test_initial_state_from_config(fed: CellarFederate) -> None:
     assert fvs["FV103"].state is not None and fvs["FV103"].state.hop_extract > 0
     assert fvs["FV104"].gravity_plato < 4.0
     assert fvs["FV101"].gravity_plato > fvs["FV102"].gravity_plato
+
+
+@pytest.mark.parametrize("variant", ["ci", "lite", "full"])
+def test_the_vessels_start_as_the_design_says(variant: str) -> None:
+    """The start table of DESIGN.md 9.4. The beer past its crash age fermented warm:
+    its whole history was run at the crash temperature, which left 35 g/L of ethanol
+    in a beer that has 49."""
+    path = HELICS_JSON.parents[1] / variant / "helics.json"
+    fed = CellarFederate(HelicsConfig.load(path).federates["cellar"])
+    table = {"FV102": 13.0, "FV103": 3.45, "FV104": 3.25}
+    for unit, plato in table.items():
+        fv = fed.cellar.fermenters.get(unit)
+        if fv is None or fv.state is None:
+            continue
+        assert fv.gravity_plato == pytest.approx(plato, abs=0.1)
+        if fv.age_h > 240.0:
+            assert fv.state.ethanol > 45.0
