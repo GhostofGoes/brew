@@ -97,6 +97,9 @@ class Meter(BaseModel):
     def add(self, t_s: float, when: dt.datetime, import_kw: float, dt_s: float) -> None:
         """Record ``dt_s`` seconds of net import (export earns nothing here)."""
         if when.month != self.month:
+            if self.month:
+                # The interval that is running belongs to the old month.
+                self._close(t_s, self.running_demand_kw(t_s))
             self.month = when.month
             self.month_peak_kw = self.month_energy_cost = self.month_kwh = 0.0
         kwh = max(import_kw, 0.0) * dt_s / 3600.0
@@ -107,13 +110,17 @@ class Meter(BaseModel):
             self.onpeak_kwh += kwh
         self.month_energy_cost += kwh * self.tariff.energy_rate(when)
         if t_s + dt_s - self.interval_start >= self.tariff.demand_interval_s:
-            self.last_demand_kw = (
-                self.interval_kwh * 3600.0 / self.tariff.demand_interval_s
+            self._close(
+                t_s + dt_s, self.interval_kwh * 3600.0 / self.tariff.demand_interval_s
             )
-            self.month_peak_kw = max(self.month_peak_kw, self.last_demand_kw)
-            self.run_peak_kw = max(self.run_peak_kw, self.last_demand_kw)
-            self.interval_kwh = 0.0
-            self.interval_start = t_s + dt_s
+
+    def _close(self, t_s: float, demand_kw: float) -> None:
+        """End the running interval at ``t_s`` with ``demand_kw`` and start the next."""
+        self.last_demand_kw = demand_kw
+        self.month_peak_kw = max(self.month_peak_kw, demand_kw)
+        self.run_peak_kw = max(self.run_peak_kw, demand_kw)
+        self.interval_kwh = 0.0
+        self.interval_start = t_s
 
     def running_demand_kw(self, t_s: float) -> float:
         """Demand the current interval is heading for (its average so far),

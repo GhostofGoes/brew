@@ -206,6 +206,23 @@ def test_meter_demand_and_bill() -> None:
     assert m.month_to_date_usd == pytest.approx(91.79 + energy + 200 * 36.80, rel=1e-6)
 
 
+def test_a_month_starts_with_none_of_the_old_months_demand() -> None:
+    """200 kW from 23:50 to midnight on July 31 and nothing after it: the demand
+    interval that is running at midnight is July's, whole, and August has no peak."""
+    m = Meter()
+    start = dt.datetime(2026, 7, 31, 23, 50)
+    peaks: dict[int, float] = {}
+    for i in range(0, 3600, 10):
+        now = start + dt.timedelta(seconds=i)
+        m.add(i, now, 200.0 if now.month == 7 else 0.0, 10.0)
+        peaks[now.month] = m.month_peak_kw
+        if i == 700:  # two minutes into August
+            assert m.last_demand_kw == pytest.approx(200.0)
+    assert peaks[8] == 0.0 and m.last_demand_kw == 0.0
+    assert m.run_peak_kw == pytest.approx(200.0)
+    assert m.month_to_date_usd == pytest.approx(91.79)
+
+
 @pytest.mark.parametrize(
     ("start", "load_kw", "soc", "bess_kw"),
     [
