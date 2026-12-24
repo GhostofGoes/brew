@@ -553,7 +553,10 @@ def test_state_snapshot_and_kpis_come_from_the_subscriptions(full: HelicsConfig)
     weather.settings = weather.settings.model_copy(update={"event_api_port": 0})
     port = weather.start_api("full")
     try:
-        lf.run(900)
+        lf.run(899)
+        # a subscription carries the publisher's value from the step before
+        co2_ppm = lf.values["building/cellar.co2_ppm"]
+        lf.run(1)
 
         def get(path: str) -> dict[str, Any]:
             url = f"http://127.0.0.1:{port}{path}"
@@ -567,7 +570,7 @@ def test_state_snapshot_and_kpis_come_from_the_subscriptions(full: HelicsConfig)
         assert state["sim_time"] == weather.clock.at(899.0).isoformat()
         assert subs <= set(values)
         assert "weather/ambient.temp_f" in values  # its own outputs too
-        assert values["building/cellar.co2_ppm"] == lf.values["building/cellar.co2_ppm"]
+        assert values["building/cellar.co2_ppm"] == co2_ppm
         kpis = get("/api/v1/kpis")
         assert kpis["energy_kwh"] > 0 and kpis["demand_kw"] > 0
         assert {"ttb_bbl_packaged", "cip_runs_verified", "genset_test_hours_year"} <= set(kpis)
