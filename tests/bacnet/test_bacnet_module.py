@@ -361,11 +361,11 @@ def test_write_property_multiple_takes_the_same_path() -> None:
 
         def request(obj: str, value: float) -> Any:
             return WritePropertyMultipleRequest(
-                listOfWriteAccessSpecs=[
+                listOfWriteAccessSpecifications=[
                     WriteAccessSpecification(
                         objectIdentifier=ObjectIdentifier(obj),
                         listOfProperties=[
-                            PropertyValue(propertyIdentifier="present-value", value=BacnetAny(Real(value)), priority=8)
+                            PropertyValue(propertyIdentifier="present-value", propertyValue=BacnetAny(Real(value)), priority=8)
                         ],
                     )
                 ],

@@ -231,7 +231,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   `rio-cellar`).
 - **Pinned versions:** `OTSIM_REF=9dc33047ff9fb474e61c8931c7dac7bf98df38ef`
   (the commit the spike and the integration test built), `helics==3.6.1`, the
-  `pyzmq` version ot-sim's package resolves, `bacpypes3==0.0.110`, and
+  `pyzmq` version ot-sim's package resolves, `bacpypes3==0.1.0`, and
   `pydantic==2.14.4`.
 
 ## cm-openplc
@@ -314,7 +314,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   /usr/local/bin/protonuke <dir>/cm-svc-protonuke.qc2`.
 - **Used by:** `ot-svc`, `bas-bbmd`, and (as `cm-svc-protonuke.qc2`)
   `inet-traffic`.
-- **Pinned versions:** `bacpypes3==0.0.110` (the version of the BBMD spike),
+- **Pinned versions:** `bacpypes3==0.1.0` (the version of `cm-otsim`),
   `pydantic==2.14.4`, and the Wazuh agent (see
   [Wazuh agent](#wazuh-agent)).
 
