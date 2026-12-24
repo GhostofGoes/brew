@@ -44,6 +44,7 @@ class BrewDay:
         self.knocked_out: list[float] = []  # liters of each brew
         self.extract_out_kg = 0.0  # out of the tun
         self.extract_in_kg = 0.0  # into the kettle
+        self.cooled_mash_in = False
         phase, start_l, minutes, out_l = "", 0.0, 0.0, 0.0
         for _ in range(10 * 3600):
             p = fed.proc
@@ -68,6 +69,8 @@ class BrewDay:
             if phase == "KNOCKOUT" and now != "KNOCKOUT":
                 self.knocked_out.append(out_l)
                 out_l = 0.0
+            if fed.on("mlt.strike_valve") and fed.on("hlt.fill_valve"):
+                self.cooled_mash_in = True
             phase = now
             if p.brews_completed == 2:
                 break
@@ -119,3 +122,9 @@ def test_the_grist_converts_whenever_it_arrives(minutes: int) -> None:
         fed.step(1.0)
     assert p.grain_kg == pytest.approx(recipe.grain_kg, rel=0.01)
     assert p.dissolved_kg == pytest.approx(p.extract_kg, rel=0.02)
+
+
+def test_the_hlt_takes_no_cold_liquor_while_the_mash_is_struck(day: BrewDay) -> None:
+    """The refill used to start inside the second mash-in and chill the last of its
+    strike liquor by 20 °C: the mash landed at 144 °F."""
+    assert not day.cooled_mash_in
