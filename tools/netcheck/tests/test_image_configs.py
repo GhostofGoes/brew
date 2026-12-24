@@ -8,7 +8,9 @@ wrong once.
 from __future__ import annotations
 
 import os
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,9 +20,72 @@ ROOT: Path = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools" / "lint"))
 
 import check_units  # noqa: E402
-from image_scripts import Unit, embedded_units  # noqa: E402
+from image_scripts import Unit, embedded_units, own_scripts  # noqa: E402
 
 CONFIGS: list[Path] = sorted((ROOT / "images").glob("cm-*.yml"))
+EWS: Path = ROOT / "images" / "cm-ews.yml"
+
+#: How electron-builder's AppRun finds its directory and starts the program.
+APPRUN: str = """#!/bin/bash
+set -e
+if [ -z "$APPDIR" ] ; then
+  path="$(dirname "$(readlink -f "$0")")"
+  while [[ "$path" != "" && ! -e "$path/$1" ]]; do
+    path=${path%/*}
+  done
+  APPDIR="$path"
+fi
+exec "$APPDIR/open-plc-editor" "$@"
+"""
+
+
+def _script(config: Path) -> str:
+    """The scripts of a config that are ours, without the comment lines."""
+    text: str = "\n".join(script.text for script in own_scripts(config))
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def _heredoc(text: str, target: str) -> str:
+    """What a script writes into ``target`` with a heredoc."""
+    match: re.Match[str] | None = re.search(
+        rf"^cat > {re.escape(target)} <<'EOF'\n(.*?)^EOF$", text, re.MULTILINE | re.DOTALL
+    )
+    assert match is not None, f"no heredoc writes {target}"
+    return match[1]
+
+
+# --- cm-ews: the OpenPLC Editor ----------------------------------------------
+
+
+def test_the_editor_launcher_starts_the_unpacked_program(tmp_path: Path) -> None:
+    """Without APPDIR, AppRun looked for a file --no-sandbox and started nothing."""
+    editor: Path = tmp_path / "openplc-editor"
+    editor.mkdir()
+    launcher: Path = tmp_path / "launcher"
+    text: str = "\n".join(script.text for script in own_scripts(EWS))
+    launcher.write_text(
+        _heredoc(text, "/usr/local/bin/openplc-editor").replace("/opt/openplc-editor", str(editor))
+    )
+    (editor / "AppRun").write_text(APPRUN)
+    (editor / "open-plc-editor").write_text('#!/bin/sh\necho "started: $*"\n')
+    for path in (launcher, editor / "AppRun", editor / "open-plc-editor"):
+        path.chmod(0o755)
+    environ: dict[str, str] = {k: v for k, v in os.environ.items() if k != "APPDIR"}
+    done = subprocess.run(
+        [str(launcher), "project.json"], capture_output=True, text=True, check=False, env=environ
+    )
+    assert (done.returncode, done.stdout) == (0, "started: --no-sandbox project.json\n"), done.stderr
+
+
+def test_an_unpacked_appimage_is_readable_for_every_account() -> None:
+    """--appimage-extract makes its directories 0700; the technicians are not root."""
+    unpacked: int = 0
+    for config in CONFIGS:
+        text: str = _script(config)
+        for match in re.finditer(r"--appimage-extract.*?^mv \S+ (\S+)$", text, re.MULTILINE | re.DOTALL):
+            unpacked += 1
+            assert f"\nchmod -R a+rX {match[1]}\n" in text[match.end() :], f"{config.name}: {match[1]}"
+    assert unpacked, "no config unpacks an AppImage"
 
 
 # --- the unit lint reads drop-ins --------------------------------------------

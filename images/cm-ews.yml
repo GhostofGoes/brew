@@ -83,8 +83,8 @@ spec:
       # asyncua, and xrdp for the vendor's Guacamole session. The topology injects the
       # vendor account setup (phenix-injects/ews/).
       export DEBIAN_FRONTEND=noninteractive
-      OPENPLC_EDITOR_VERSION=4.3.4
-      OPENPLC_EDITOR_SHA256=27718205309d7fe91a01d7b6d6a075768b13bb76fbaf236b6275a59dc124cdd2
+      OPENPLC_EDITOR_VERSION=4.3.5
+      OPENPLC_EDITOR_SHA256=cced27c878bdf992363cff4048a13a877c2f9adcb0676ca73ad54aabb357b4f4
       apt-get update
       apt-get install -y --no-install-recommends gnupg jq mbpoll polkitd python3 python3-pip python3-venv rsyslog tshark unzip wireshark xorgxrdp xrdp zip
       # pydantic 2 for the range's own scripts on this image (they run with the
@@ -153,11 +153,23 @@ spec:
       /tmp/openplc-editor.AppImage --appimage-extract > /dev/null
       mv /tmp/squashfs-root /opt/openplc-editor
       rm -f /tmp/openplc-editor.AppImage
+      # --appimage-extract makes every directory 0700 root, and the vendor's
+      # technicians have ordinary accounts.
+      chmod -R a+rX /opt/openplc-editor
+      # APPDIR: without it AppRun looks for its first argument next to itself, finds
+      # no file --no-sandbox, and starts /open-plc-editor, which does not exist.
       cat > /usr/local/bin/openplc-editor <<'EOF'
       #!/bin/sh
+      export APPDIR=/opt/openplc-editor
       exec /opt/openplc-editor/AppRun --no-sandbox "$@"
       EOF
       chmod 0755 /usr/local/bin/openplc-editor
+      runuser -u nobody -- test -x /opt/openplc-editor/open-plc-editor
+      runuser -u nobody -- test -r /opt/openplc-editor/resources/app.asar
+      if ldd /opt/openplc-editor/open-plc-editor | grep 'not found'; then
+        echo "the OpenPLC Editor lacks a shared library" >&2
+        exit 1
+      fi
       cat > /usr/share/applications/openplc-editor.desktop <<'EOF'
       [Desktop Entry]
       Type=Application
