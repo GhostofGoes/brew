@@ -139,9 +139,9 @@ federates:
       # The CO2 supply header pressure (to cellar and packaging) is the co2
       # device's supply_psig point (UTL.CO2.PT02.PV), published under the same
       # key, utilities/co2.supply_psig; an output too would publish it twice.
-      - { key: wastewater.inhibit_events, type: double, desc: "Wastewater discharges inhibited for pH (40 CFR 403.5), for the KPI API" }
-      - { key: cip.verified, type: double, desc: "CIP runs that met their verification limits, for the KPI API" }
-      - { key: cip.unverified, type: double, desc: "CIP runs logged but not verified, for the KPI API" }
+      - { key: wastewater.inhibit_events, type: double, desc: "Wastewater discharges inhibited for pH since the start (40 CFR 403.5), for the KPI API" }
+      - { key: cip.verified, type: double, desc: "CIP runs since the start that met their verification limits, for the KPI API" }
+      - { key: cip.unverified, type: double, desc: "CIP runs since the start logged but not verified, for the KPI API" }
     inputs:
       - { key: weather/ambient.temp_f, type: double, units: degF, default: 75.0 }
       - { key: weather/groundwater.temp_f, type: double, units: degF, default: 58.0 }

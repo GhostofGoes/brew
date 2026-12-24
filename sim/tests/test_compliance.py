@@ -25,6 +25,7 @@ from cherrymountain_sim.utilities import (
     CIP_MIN_CAUSTIC_F,
     CIP_MIN_CONTACT_S,
     CIP_MIN_RETURN_MS,
+    CIP_RECORDS,
     CIP_ROOM_C,
     CIP_WATER_MS,
     LPM_PER_GPM,
@@ -188,6 +189,28 @@ def _cip_pumps(fed: UtilitiesFederate, on: bool) -> None:
     fed.write("cip.return_pump", on)
 
 
+def test_an_inhibit_that_spans_midnight_stays_in_the_run_total(full: HelicsConfig) -> None:
+    """The KPI is the run's count. It used to be the day's, so it went back to 0 at
+    midnight, and the new day's record had inhibited time with no event."""
+    fed = _utilities(full, start="23:50")
+    fed.write("wwn.discharge_valve", True)
+    fed.wwn.base_mol = 0.05 * fed.wwn.liters
+    for _ in range(300):
+        fed.step(1.0)
+    assert fed.output_value("wastewater.inhibit_events") == 1.0
+    for _ in range(600):
+        fed.step(1.0)
+    rec = fed.truth()["wastewater"]
+    assert fed.now.hour == 0 and fed.wwn.inhibited
+    assert fed.output_value("wastewater.inhibit_events") == 1.0
+    assert rec["inhibit_events"] == 1 and rec["inhibited_s"] == pytest.approx(300.0, abs=2.0)
+    fed.wwn.base_mol = 0.0  # neutralized, then a second slug the same day
+    fed.step(1.0)
+    fed.wwn.base_mol = 0.05 * fed.wwn.liters
+    fed.step(1.0)
+    assert fed.output_value("wastewater.inhibit_events") == 2.0
+
+
 def test_plain_rinse_water_carries_no_chemical(full: HelicsConfig) -> None:
     """An hour of clean rinse leaves the tank neutral, whatever was dosed last. The
     water's own conductivity used to count as caustic, or as acid, and moved the tank
@@ -260,6 +283,25 @@ def test_an_unheated_cip_circuit_settles_at_room_temperature(full: HelicsConfig)
         fed.step(1.0)
         coldest = min(coldest, fed.cip.supply_c)
     assert coldest >= CIP_ROOM_C and fed.cip.supply_c == pytest.approx(CIP_ROOM_C, abs=0.1)
+
+
+def test_the_cip_counts_are_run_totals(full: HelicsConfig) -> None:
+    """The KPIs used to count the records kept, which are the last 20, so the totals
+    stopped growing and a verified wash went out of the count again."""
+    fed = _utilities(full)
+    _event(fed, "cip-panel", circuit="fv102")
+    counts: list[tuple[float, float]] = []
+    for run in range(CIP_RECORDS + 5):
+        acid = run < 3  # an acid wash of 11 minutes is verified, a short rinse is not
+        fed.write("cip.acid_dose", acid)
+        _cip_pumps(fed, True)
+        for _ in range(660 if acid else 60):
+            fed.step(1.0)
+        _cip_pumps(fed, False)
+        fed.step(1.0)
+        counts.append((fed.output_value("cip.verified"), fed.output_value("cip.unverified")))
+    assert counts[2] == (3.0, 0.0) and counts[-1] == (3.0, CIP_RECORDS + 2.0)
+    assert len(fed.cip.records) == CIP_RECORDS
 
 
 def test_cip_verification_record(full: HelicsConfig) -> None:

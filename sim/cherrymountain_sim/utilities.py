@@ -246,9 +246,11 @@ class Wastewater(BaseModel):
     discharge_ph_min: float = 14.0
     discharge_ph_max: float = 0.0
     #: Seconds the valve was commanded open while the pH was out of band (the
-    #: permissive held it shut), and how many times that began.
+    #: permissive held it shut), and how many times that began: today (an inhibit
+    #: that spans midnight counts on both days) and since the start.
     inhibited_s: float = 0.0
     inhibit_events: int = 0
+    inhibit_events_total: int = 0
     inhibited: bool = False
     samples: list[PhSample] = Field(default_factory=list)
 
@@ -280,6 +282,9 @@ class Cip(BaseModel):
     routes: dict[str, bool] = {}
     run: CipRecord | None = None
     records: list[CipRecord] = Field(default_factory=list)
+    #: Runs since the start; ``records`` keeps only the last ones.
+    verified_total: int = 0
+    unverified_total: int = 0
 
 
 def ph_of(base_molar: float, buffer_molar: float = 0.004) -> float:
@@ -606,6 +611,10 @@ class UtilitiesFederate(Federate):
                 )
             else:
                 r.verified = contact_ok and r.chemical != "none"
+            if r.verified:
+                c.verified_total += 1
+            else:
+                c.unverified_total += 1
             c.records.append(r)
             del c.records[:-CIP_RECORDS]
             c.run = None
@@ -617,7 +626,7 @@ class UtilitiesFederate(Federate):
         if day != w.day:
             w.day = day
             w.discharged_l_day = w.overflow_l_day = w.inhibited_s = 0.0
-            w.inhibit_events = 0
+            w.inhibit_events = int(w.inhibited)
             w.discharge_ph_min, w.discharge_ph_max = 14.0, 0.0
         drain_lpm = self.input("brewhouse/drain.gpm", 0.0) * LPM_PER_GPM
         drain_mol = drain_lpm * -0.0005  # brewhouse rinse and trub: slightly acid
@@ -649,6 +658,7 @@ class UtilitiesFederate(Federate):
             w.inhibited_s += dt
             if not w.inhibited:
                 w.inhibit_events += 1
+                w.inhibit_events_total += 1
         w.inhibited = inhibited
         # A full tank spills, and what spills takes its acid or caustic with it.
         spill = max(w.liters - w.capacity_l, 0.0)
@@ -751,13 +761,13 @@ class UtilitiesFederate(Federate):
                 return 12.0 if self.air.loaded else 3.5
             case "load.ro.kw":
                 return 4.0 if self.ro_running else 0.3
-            # Compliance counters for the KPI API (DESIGN.md §18A).
+            # Compliance counters for the KPI API (DESIGN.md §18A): run totals.
             case "wastewater.inhibit_events":
-                return float(self.wwn.inhibit_events)
+                return float(self.wwn.inhibit_events_total)
             case "cip.verified":
-                return float(sum(1 for r in self.cip.records if r.verified))
+                return float(self.cip.verified_total)
             case "cip.unverified":
-                return float(sum(1 for r in self.cip.records if not r.verified))
+                return float(self.cip.unverified_total)
         raise KeyError(f"no output {name}")
 
     def truth(self) -> dict[str, Any]:
