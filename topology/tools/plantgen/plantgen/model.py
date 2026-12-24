@@ -11,6 +11,7 @@ Two layers of models:
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import re
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -488,8 +489,16 @@ class ClockSpec(Strict):
     """Simulation clock (DESIGN.md §9.4): ISO 8601 start with UTC offset."""
 
     start: str
-    timezone: str = "America/Denver"
     speedup: float = Field(default=1.0, ge=1.0)
+
+    @field_validator("start")
+    @classmethod
+    def _has_an_offset(cls, value: str) -> str:
+        """The federates compare the start with times that have an offset, and
+        its local time drives the shifts, the tariff, and the sun."""
+        if dt.datetime.fromisoformat(value).utcoffset() is None:
+            raise ValueError(f"clock.start needs a UTC offset, for example {value}-06:00")
+        return value
 
 
 class VariantSpec(Strict):

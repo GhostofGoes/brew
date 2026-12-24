@@ -2727,7 +2727,7 @@ variants:
       end_time_s: 604800
     ground_truth: true
     # Summer weekday, 04:30 local, ahead of the 05:00 brew start (§9.4).
-    clock: &full-clock { start: "2026-07-15T04:30:00-06:00", timezone: America/Denver, speedup: 1 }
+    clock: &full-clock { start: "2026-07-15T04:30:00-06:00", speedup: 1 }
     sim: &full-sim
       compression: 48
       noise: true

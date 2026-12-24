@@ -87,7 +87,7 @@ and the docstring of `plantgen/allocate.py`. In short:
 {generator, variant,
  broker: {host, interface, address, core_type},
  end_time_s,
- clock?: {start, timezone, speedup},          # full and lite
+ clock?: {start, speedup},                    # full and lite; start has a UTC offset
  ground_truth?: {endpoint, index_base},       # when the variant has ground truth
  federates: {<name>: {
    host, period_s, endpoint,                  # endpoint is "<name>/updates"

@@ -185,10 +185,10 @@ class BrokerConfig(BaseModel):
 
 
 class ClockConfig(BaseModel):
-    """Simulation clock (DESIGN.md §9.4)."""
+    """Simulation clock (DESIGN.md §9.4). ``start`` has a UTC offset, which is
+    the plant's local time for the whole run; plantgen refuses one without."""
 
     start: str
-    timezone: str = "America/Denver"
     speedup: float = 1.0
 
 

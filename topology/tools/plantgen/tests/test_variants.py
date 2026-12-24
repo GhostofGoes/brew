@@ -9,12 +9,13 @@ from typing import Any
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from plantgen import checks
 from plantgen.allocate import allocate
 from plantgen.apps import bacnet_read_property
 from plantgen.cli import DEFAULT_PLANT, generate
-from plantgen.model import Plant, PlantError, load, load_file
+from plantgen.model import ClockSpec, Plant, PlantError, load, load_file
 from plantgen.render import render_all
 from plantgen.wgkeys import derive, public_key, x25519
 
@@ -319,6 +320,17 @@ def test_power_subscribes_to_every_load(full_files: dict[str, str]) -> None:
     assert checks.helics_closed(load(DEFAULT_PLANT, "full"), full_files) == []
     assert doc["clock"]["start"].startswith("2026-07-15T04:30")
     assert doc["ground_truth"]["endpoint"] == "http://172.16.10.1:9200"
+
+
+def test_the_clock_start_has_an_offset_and_no_second_time_zone() -> None:
+    """The start's offset is the one time zone of the simulation. A start without
+    an offset would stop every federate at its first comparison of times."""
+    start = "2026-07-15T04:30:00"
+    assert ClockSpec(start=f"{start}-06:00").start == f"{start}-06:00"
+    with pytest.raises(ValidationError, match="clock.start needs a UTC offset"):
+        ClockSpec(start=start)
+    with pytest.raises(ValidationError, match="Extra inputs"):
+        ClockSpec.model_validate({"start": f"{start}-06:00", "timezone": "Asia/Tokyo"})
 
 
 def test_helics_lists_are_closed_in_every_variant() -> None:
