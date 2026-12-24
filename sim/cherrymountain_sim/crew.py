@@ -87,6 +87,8 @@ class CellarCrew:
     cleans: int
     #: Fermenters that took wort before they were cleaned, with the count.
     dirty_fills: dict[str, int]
+    #: The transfer pump's bus is energized.
+    powered: bool
 
     def __init__(self, cellar: Cellar, settings: CrewSettings | None = None) -> None:
         self.cellar = cellar
@@ -97,6 +99,7 @@ class CellarCrew:
         self.dumped_l = 0.0
         self.cleans = 0
         self.dirty_fills = {}
+        self.powered = True
         self._flagged: set[str] = set()
 
     # -- what the vessels need ---------------------------------------------------------
@@ -148,8 +151,14 @@ class CellarCrew:
 
     # -- the work ----------------------------------------------------------------------
 
-    def step(self, t: float) -> None:
-        """Do the crew's work up to federate time ``t`` (before the cellar's step)."""
+    def step(self, t: float, powered: bool = True) -> None:
+        """Do the crew's work up to federate time ``t`` (before the cellar's step).
+
+        ``powered``: the transfer pump's bus is energized. A pump that loses it
+        stops, and the crew's switch, left in Hand, runs it again after."""
+        self.powered = powered
+        if self.cellar.transfer is not None:
+            self.cellar.transfer.gpm = self._pump_gpm
         self._watch_fills()
         if not self.settings.enabled:
             return
@@ -170,12 +179,16 @@ class CellarCrew:
             self.cleans += 1
             self.job = None
 
+    @property
+    def _pump_gpm(self) -> float:
+        return self.settings.pump_gpm if self.powered else 0.0
+
     def _start_pump(self, job: Job) -> None:
         leave = 0.0
         fv = self.cellar.fermenters.get(job.src)
         if fv is not None:
             leave = fv.liquid_l * self.settings.rack_leave_pct / 100.0
-        self.cellar.transfer = Transfer(src=job.src, dst=job.dst, gpm=self.settings.pump_gpm, leave_l=leave)
+        self.cellar.transfer = Transfer(src=job.src, dst=job.dst, gpm=self._pump_gpm, leave_l=leave)
         job.stage = "pump"
 
     def _finish_transfer(self, job: Job) -> None:
@@ -219,8 +232,8 @@ class CellarCrew:
 
     @property
     def pumping(self) -> bool:
-        """True while the crew runs the transfer pump in Hand."""
-        return self.route_set and self.cellar.transfer is not None and not self.cellar.transfer.done
+        """True while the crew runs the transfer pump in Hand, and it has power."""
+        return self.powered and self.route_set and self.cellar.transfer is not None and not self.cellar.transfer.done
 
     def truth(self) -> dict[str, Any]:
         """The crew's job and totals, and which empty vessels are clean."""

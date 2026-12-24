@@ -48,12 +48,13 @@ class Hands:
         self.cellar = cel
         self.crew = CellarCrew(cel, CrewSettings(**settings))  # type: ignore[arg-type]
         self.t = 0.0
+        self.powered = True
         self.jobs: list[str] = []
 
     def run(self, minutes: float) -> None:
         for _ in range(round(minutes * 60)):
             before = self.crew.job
-            self.crew.step(self.t)
+            self.crew.step(self.t, self.powered)
             job = self.crew.job
             if job is not None and before is None:
                 self.jobs.append(f"{job.kind} {job.src}")
@@ -126,6 +127,24 @@ def test_a_tank_takes_no_more_than_its_room() -> None:
 
 
 # ---------------------------------------------------------------- the crew
+
+
+def test_the_transfer_pump_stops_without_power_and_goes_on_after() -> None:
+    """The pump racked beer at 30 gal/min through an outage of its bus."""
+    h = Hands(cellar(FV104=READY, BBT202=InitialState(phase="serving", level_pct=70, co2_vol=2.6)))
+    h.run(20)
+    fv = h.cellar.fermenters["FV104"]
+    assert h.crew.pumping and h.cellar.transfer_gpm == pytest.approx(30.0)
+    left = fv.liquid_l
+    h.powered = False
+    h.run(30)
+    assert not h.crew.pumping and h.cellar.transfer_gpm == 0.0
+    assert fv.liquid_l == left and h.crew.route_set  # the hoses stay where they are
+    h.powered = True
+    h.run(1)
+    assert h.crew.pumping and fv.liquid_l < left
+    h.run(40)
+    assert not fv.filled and h.crew.truth()["racked_bbl"] == pytest.approx(27.9, abs=0.05)
 
 
 def test_the_crew_racks_a_ready_fermenter_dumps_it_and_cleans_it() -> None:
