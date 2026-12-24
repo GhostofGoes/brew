@@ -69,7 +69,7 @@ a scenario, and writes a JSON file of engineering values by FUXA tag name:
   its controller is doing), so they read 0. An alarm with a ``suppress`` bit that
   this file stages (the packaging jam alarms and ``PKG.LINE.XS01.RUN``) is 0 while that
   bit is 0, as in the PLC.
-- **utilities**: ``UTL.CIP.XA01.PV`` (the CIP held for lost return flow) is 0: no wash
+- **utilities**: ``UTL.CIP.XA01.PV`` (the CIP held: return flow or route lost) is 0: no wash
   is running at these moments.
   ``UTL.CO2.XS02.SHUTOFF`` (the CO2 supply shut off, latched) is 1 while the
   shutoff relay input ``UTL.CO2.XS01.CO2_OK`` is 0, as plc-utilities sets it.
@@ -332,7 +332,7 @@ def main() -> int:
             kind[tname] = "program"
     stage_packaging(src.fed.feds["packaging"], eng, kind, tags)
     stage_cellar(eng, kind, tags)
-    eng["UTL.CIP.XA01.PV"] = 0  # the CIP's return flow is held only in a wash, and none runs
+    eng["UTL.CIP.XA01.PV"] = 0  # the CIP is held only in a wash, and none runs
     kind["UTL.CIP.XA01.PV"] = "utilities"
     # plc-utilities latches the CO2 supply shut off while its shutoff relay input is open
     eng["UTL.CO2.XS02.SHUTOFF"] = 0 if eng.get("UTL.CO2.XS01.CO2_OK", 1) else 1

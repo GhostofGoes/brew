@@ -696,7 +696,8 @@ flowchart LR
     swing panel leaves the circuit, or when the vessel is locked out for entry
     (or plc-cellar, which says so, cannot be read). It stays held until the
     operator commands Hold and Resume, or Abort. A cellar transfer only pauses
-    it.
+    it. Either way the step then starts over, and the rest of the wash is a
+    verification record of its own.
   - The CIP temperature alarm is enabled only in the caustic step, the one
     that is heated: a healthy step is within 5 °F of the setpoint in about
     160 s, and the alarm comes after 4 minutes.
