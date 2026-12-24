@@ -16,7 +16,10 @@
     valve fails closed without the PLC; the PLC also drops its command and
     latches XS02.SHUTOFF, which only the operator's reset (XC01.RESET) clears,
     and only once the relay has been healthy for CO2_RESET_DELAY. The latch
-    arms the first time the relay is healthy, so a power-up is not a trip.
+    arms the first time the relay is healthy, so a power-up is not a trip. The
+    latch itself is co2_shutoff, which is retained: a restart of the PLC does not
+    reopen the supply, and XS02.SHUTOFF is only its copy, so a write to that coil
+    does not either.
   - Wastewater neutralization: caustic below pH 6.5, acid above pH 8.5 (each
     with hysteresis), and the discharge valve only between pH 6.0 and 9.0. No
     dosing in the first seconds after a start: until the remote I/O has been
@@ -88,6 +91,10 @@ PROGRAM plc_utilities
     co2_armed : BOOL := FALSE;
   END_VAR
 
+  VAR RETAIN
+    co2_shutoff : BOOL := FALSE;
+  END_VAR
+
   IF NOT started THEN
     UTL_CHL_TT01_SP := 280;      (* 28.0 degF *)
     UTL_GLY_PT01_SP := 300;      (* 30.0 psig *)
@@ -117,19 +124,19 @@ PROGRAM plc_utilities
 
   (* ---- CO2 supply shutoff (DESIGN.md 6.7) ------------------------------------------ *)
   co2_healthy(IN := UTL_CO2_XS01_CO2_OK, PT := CO2_RESET_DELAY);
-  IF co2_healthy.Q THEN
+  IF UTL_CO2_XS01_CO2_OK THEN
     co2_armed := TRUE;
-  END_IF;
-  IF co2_armed AND NOT UTL_CO2_XS01_CO2_OK THEN
-    UTL_CO2_XS02_SHUTOFF := TRUE;
+  ELSIF co2_armed THEN
+    co2_shutoff := TRUE;
   END_IF;
   IF UTL_CO2_XC01_RESET THEN
     IF co2_healthy.Q THEN
-      UTL_CO2_XS02_SHUTOFF := FALSE;
+      co2_shutoff := FALSE;
     END_IF;
     UTL_CO2_XC01_RESET := FALSE;
   END_IF;
-  UTL_CO2_XV01_CMD := UTL_CO2_XS01_CO2_OK AND NOT UTL_CO2_XS02_SHUTOFF;
+  UTL_CO2_XS02_SHUTOFF := co2_shutoff;
+  UTL_CO2_XV01_CMD := UTL_CO2_XS01_CO2_OK AND NOT co2_shutoff;
   UTL_RO_HS01_CMD := TRUE;
 
   (* ---- wastewater neutralization --------------------------------------------------- *)

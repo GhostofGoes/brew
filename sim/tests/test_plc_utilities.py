@@ -1,4 +1,4 @@
-"""plc-utilities' CIP sequence, in the program itself.
+"""plc-utilities' CIP sequence and CO2 shutoff latch, in the program itself.
 
 The full and lite plants' program (``plc/plc-utilities/plc-utilities.st``) is
 compiled by strucpp and g++ (``st_engine.py``) and scanned here with its inputs
@@ -6,6 +6,8 @@ set by hand. The tests skip where the toolchain is not installed.
 """
 
 from __future__ import annotations
+
+import json
 
 import pytest
 import st_engine
@@ -181,6 +183,63 @@ def test_a_start_without_a_route_is_dropped(template: st_engine.CompiledPlc) -> 
     assert b.step == 0 and b.plc.get("UTL_CIP_XC01_CMD") == 0
     b.scan(20, UTL_CIP_ZS02_PV=1)  # swinging the panel later must not start the wash
     assert b.step == 0
+
+
+# -- the CO2 supply shutoff ---------------------------------------------------------
+
+
+def _restarted(template: st_engine.CompiledPlc, plc: st_engine.CompiledPlc) -> st_engine.CompiledPlc:
+    """The program after a restart of the PLC: every variable at its initial value,
+    except the retained ones, which the runtime loads before the first scan."""
+    leaves = json.loads((plc.program.parents[1] / "gen" / "debug_map.json").read_text(encoding="utf-8"))["leaves"]
+    new = template.fresh()
+    for leaf in leaves:
+        if leaf.get("retain"):
+            name = leaf["path"].removeprefix(f"{st_engine.INSTANCE}.")
+            new.set(name, plc.get(name))
+    return new
+
+
+def _co2(b: Bench) -> tuple[int, int]:
+    """The shutoff latch and the supply valve's command."""
+    return b.plc.get("UTL_CO2_XS02_SHUTOFF"), b.plc.get("UTL_CO2_XV01_CMD")
+
+
+def test_the_co2_shutoff_latches_from_the_first_healthy_reading(template: st_engine.CompiledPlc) -> None:
+    """The latch used to arm only after the relay had been healthy for a minute, so a
+    trip before that reopened the supply by itself."""
+    b = Bench(template)
+    b.seconds(30)  # the relay has not been read yet: that is no trip
+    assert _co2(b) == (0, 0)
+    b.seconds(1, UTL_CO2_XS01_CO2_OK=1)
+    assert _co2(b) == (0, 1)
+    b.seconds(5, UTL_CO2_XS01_CO2_OK=0)  # tier 3
+    assert _co2(b) == (1, 0) and b.plc.get("UTL_CO2_XS02_ALM_STATE") == 1
+    b.seconds(30, UTL_CO2_XS01_CO2_OK=1)
+    assert _co2(b) == (1, 0)
+    b.scan(2, UTL_CO2_XC01_RESET=1)  # refused: healthy for 30 s only
+    assert _co2(b) == (1, 0) and b.plc.get("UTL_CO2_XC01_RESET") == 0
+    b.seconds(35)
+    assert _co2(b) == (1, 0)
+    b.scan(2, UTL_CO2_XC01_RESET=1)
+    assert _co2(b) == (0, 1)
+
+
+def test_only_the_reset_clears_the_co2_shutoff(template: st_engine.CompiledPlc) -> None:
+    """Neither a write to the latch's coil nor a restart of the PLC reopens the supply."""
+    b = Bench(template)
+    b.seconds(1, UTL_CO2_XS01_CO2_OK=1)
+    b.seconds(1, UTL_CO2_XS01_CO2_OK=0)
+    b.seconds(120, UTL_CO2_XS01_CO2_OK=1)
+    b.scan(1, UTL_CO2_XS02_SHUTOFF=0)
+    assert _co2(b) == (1, 0)
+    b.plc = _restarted(template, b.plc)
+    b.scan(3)
+    assert _co2(b) == (1, 0)
+    b.seconds(120, UTL_CO2_XS01_CO2_OK=1)
+    assert _co2(b) == (1, 0)
+    b.scan(2, UTL_CO2_XC01_RESET=1)
+    assert _co2(b) == (0, 1)
 
 
 def test_no_dosing_before_the_remote_io_has_been_read(template: st_engine.CompiledPlc) -> None:
