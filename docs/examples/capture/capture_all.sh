@@ -5,8 +5,9 @@
 #   FUXA_SERVER=... FUXA_PKG=... capture_all.sh [viz|fuxa|hmi|brand ...]
 #
 # With no argument it runs all four groups. Environment: FUXA_SERVER and
-# FUXA_PKG (required for fuxa and hmi), CM_ROOT, WORK, OUT, PYTHON, and
-# SHRINK_PYTHON (a Python with Pillow, for shrink_pngs.py; default PYTHON).
+# FUXA_PKG (required for fuxa and hmi), CM_ROOT, WORK, OUT, PYTHON,
+# SHRINK_PYTHON (a Python with Pillow, for shrink_pngs.py; default PYTHON), and
+# REMAKE_SNAPSHOTS=1 (after a change of the plant or the simulation).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -24,7 +25,7 @@ trap '"${RUN}" down 2>/dev/null || true' EXIT
 groups=("$@"); [ ${#groups[@]} -gt 0 ] || groups=(viz fuxa hmi brand)
 want() { local g; for g in "${groups[@]}"; do [ "$g" = "$1" ] && return 0; done; return 1; }
 
-snapshot() {  # SCENARIO -> ${SNAP}/SCENARIO.json (made once per run of this script)
+snapshot() {  # SCENARIO -> ${SNAP}/SCENARIO.json (kept between runs; REMAKE_SNAPSHOTS=1 makes it again)
   [ -s "${SNAP}/$1.json" ] && [ -z "${REMAKE_SNAPSHOTS:-}" ] || "${PY}" "${HERE}/fuxa_snapshot.py" "$1" "${SNAP}/$1.json"
 }
 
