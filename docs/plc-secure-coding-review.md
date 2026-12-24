@@ -33,6 +33,13 @@ A second pass took up the two things the first had left:
 | Practices 4 and 6 (PKG-5) | plc-packaging: the line's "bottles this shift", its rejects, and the shift OEE came from the machines' lifetime counters, which are 16 bits and never restart. After about four shifts the filler's counter wrapped, and the OEE read 100 % and then too low | The program adds up what each machine has counted since the last scan (a wrap allowed for) and starts the counts again when the line starts after four hours stopped | `sim/tests/test_plc_packaging.py` |
 | Practice 15 (UTL-8) | plc-utilities: before the first poll of the remote I/O the pH reads 0, which ran the caustic pump for the first scans after a start | No dosing for the first 5 s. plc-packaging waits the same 5 s before it counts bottles | `sim/tests/test_plc_utilities.py`, `sim/tests/test_plc_packaging.py` |
 
+A third pass, in December 2026, fixed these:
+
+| Finding | What was wrong | Fix | Tests |
+|---|---|---|---|
+| F1 (the CO2 shutoff) | plc-utilities: a restart, or one write to the coil, cleared the latch and reopened the supply | The latch is an internal `VAR RETAIN`, and `UTL.CO2.XS02.SHUTOFF` is its copy. It also arms on the first healthy reading, not after 60 s | `sim/tests/test_plc_utilities.py` |
+| - | plc-utilities: a held CIP wash started again by itself when the panel or the entry permit came back, and on a refused Start; a new circuit number moved a wash to another vessel | The lost route is latched like the lost flow (`UTL.CIP.XA01.PV`), a refused Start leaves a Hold in place, and a wash keeps its circuit | `sim/tests/test_plc_utilities.py` |
+
 Left as it is: for one scan before the first poll, plc-cellar writes the
 12 psig spunding setpoint to every fermenter (an input of 0 reads as beer at
 terminal gravity). A setpoint for one scan moves no valve.

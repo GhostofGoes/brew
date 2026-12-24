@@ -52,7 +52,7 @@ caption in the README says which.
   schedule and load-shed bits), read 0. The CO₂ supply's latched shutoff
   (`UTL.CO2.XS02.SHUTOFF`) is staged by plc-utilities' rule for one moment: it is 1
   while the shutoff relay input (`UTL.CO2.XS01.CO2_OK`) is 0. The CIP's
-  "held: return flow lost" (`UTL.CIP.XA01.PV`) is listed in the snapshot at 0, because
+  "held: return flow or route lost" (`UTL.CIP.XA01.PV`) is listed in the snapshot at 0, because
   no wash runs; it would read 0 without that, and the entry only makes it explicit.
 - **The bottling line** is also something the PLC computes (`plc-packaging.st`), so
   `fuxa_snapshot.py` applies the program's rules to the machines' values at the one
