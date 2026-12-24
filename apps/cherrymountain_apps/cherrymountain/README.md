@@ -40,7 +40,7 @@ belongs to the process that starts the experiment:
 | Stage | What it does |
 |---|---|
 | configure | Validates the metadata (strict Pydantic models), loads `plant.yaml` for `variant` through plantgen, and checks it against the topology: every plant host of the variant exists, and each of its interfaces has the plant.yaml name, address, prefix length, and VLAN. Annotates each sim node that runs federates with `helics/federate: [{broker: sim-ctl\|mgmt, fed-count: N}]`. Writes each host's `sohProfile` (processes, listeners, custom tests) into this app's host metadata, where phenix's soh app reads it |
-| pre-start | Validates again, then renders the files below into `<experiment dir>/cherrymountain/<host>/` and injects them. An injection replaces any other injection to the same destination, so a rendered file wins over a static one in the topology. `injections.json` lists what went where |
+| pre-start | Validates again, then renders the files below into `<experiment dir>/cherrymountain/<host>/` and injects them. An injection replaces any other injection to the same destination, so a rendered file wins over a static one in the topology. phenix keeps the injections of a start in the stored experiment, so this stage first removes the ones it made at the start before: a file that the settings no longer ask for does not stay on the VM. The static file it once replaced does not come back, so change settings in the scenario and run `phenix workflow apply`, which resets the topology. `injections.json` lists what went where |
 | post-start, running | Runs `systemctl is-active` for each host's provisioning units through cc (short timeouts; never blocks on a VM that has not booted) and reads the plant KPIs from the sim-ctl event API. Writes both to `status.apps.cherrymountain`. miniccc runs a command without a shell, so the check is the plain unit list. phenix stops the experiment when a post-start stage fails, so post-start records an error it cannot work around (`error: <type>` in the status) instead of failing; `running` reports it to its caller. When the scenario has a `mirror` app, both stages first set `options:df_default=false` on its GRE ports ([Mirror ports](#mirror-ports)) |
 | cleanup | Runs the export scripts on the FUXA hosts and the historian, and copies `fuxa-export.tar.gz` (alarm history from the API, plus FUXA's `_db` with the alarm and SQLite DAQ stores) and `influx-backup.tar.gz` to `<files>/cherrymountain/<start time>/<host>-<file>`: one folder per run, named from the run's start in UTC (`20261224T220000Z`), so the next stop does not replace it. The folders add up; delete the ones you do not need. A start that failed exports nothing, and a VM that does not exist is skipped. A failed export is logged and recorded, and does not fail the stage |
 
@@ -94,7 +94,7 @@ App block:
 | `wazuh.interface`, `wazuh.enrollmentPort` | interface, port | `IF0`, `1515` | Where agents enroll |
 | `wazuh.agents` | hostnames | `[]` | The hosts that run an agent and get the enrollment password: an explicit allowlist (plantgen writes it from plant.yaml `app.wazuh.agents`). Empty enrolls nobody |
 | `secrets.*` | string | generated | `openplcPassword`, `fuxaPassword`, `fuxaOperatorPassword`, `fuxaJwtSecret`, `influxPassword`, `influxToken`, `grafanaPassword`, `guacamolePassword`, `wazuhEnrollment`, `malcolmPassword`, `wazuhPassword`, `vendorGuacPassword`, `vendorTotpSecret` (Base32), `vendorEwsPassword` |
-| `wireguardKeys` | `generate` or `scenario` | `generate` | `generate` replaces the scenario's `wireguard` keys (plantgen's fixed-seed keys) with per-experiment ones at configure |
+| `wireguardKeys` | `generate` or `scenario` | `generate` | `generate` replaces the scenario's `wireguard` keys (plantgen's fixed-seed keys) with per-experiment ones, at configure and at every pre-start |
 | `verify.timeout`, `verify.clientGrace` | seconds | `15`, `5` | Per-check timeouts in post-start and running |
 | `verify.recheck` | `unprovisioned` or `all` | `unprovisioned` | Which hosts `running` asks again. A check sets minimega's cc filter, which is one per namespace, for a moment; a command that phenix's soh app or a SCORCH component sends from another process in that moment goes to the wrong VM. So by default a host is not asked again once it is `provisioned` (the state is then kept until the next start), and a settled plant gets no cc commands from this app. `all` asks every host on every pass. State of health is the check for a service that stops later |
 | `vendorTechnicians` | list of short names | `[akim, jdiaz]` | Ridgeline's technicians: each gets a named Guacamole account (`ridgeline-<name>`) with its own TOTP key and its own EWS account (DESIGN.md 13). The first is the one vendor-ws's scripted session signs in as |
@@ -324,11 +324,12 @@ services agree. Files that hold one are written and injected mode 0600.
   as before. The VMs keep a root-only copy either way
   (`/var/lib/cm-malcolm/admin-password`, `/var/lib/cm-wazuh/passwords.txt`), so
   the console path still works.
-- **WireGuard.** With `wireguardKeys: generate`, configure replaces each
+- **WireGuard.** With `wireguardKeys: generate`, the app replaces each
   `wireguard` host's private key with one kept in
   `<experiment dir>/cherrymountain/wireguard.json` (0600) and rewrites every
-  peer entry that named the old public key. The app must come before
-  `wireguard` in the scenario, as it does.
+  peer entry that named the old public key. The keys stay the same over
+  restarts; delete the file to get new ones at the next start. The app must come
+  before `wireguard` in the scenario, as it does.
 SoH test scripts never hold one: a check that needs one sources the root-only
 settings file on the VM. Errors and warnings name the host and field, never
 the value.

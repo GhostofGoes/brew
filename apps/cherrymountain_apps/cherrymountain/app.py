@@ -164,6 +164,11 @@ class CherryMountain(AppBase):
                     self.add_annotation(
                         name, "helics/federate", helics_annotation(ctx, count)
                     )
+                else:
+                    # One from an earlier start, when the host still ran a
+                    # federate, would make the broker wait for it.
+                    annotations: Any = self.require_node(name).get("annotations") or {}
+                    annotations.pop("helics/federate", None)
         # The ot-sim app annotates the devices it gives an I/O module. It gives
         # a BACnet controller none, so this app adds the module (pre-start) and
         # the annotation the helics app counts the federates from.
@@ -194,6 +199,19 @@ class CherryMountain(AppBase):
                 f"{hostname}: replacing the topology injection to {inject.dst}"
             )
         node["injections"] = [*kept, inject.as_phenix()]
+
+    def _drop_own_injections(self) -> None:
+        """Remove what this app injected at an earlier start. phenix keeps the
+        injections of a start in the stored experiment, so a file that the
+        settings no longer ask for would stay on its VM, such as the enrollment
+        password on a host that was taken out of ``wazuh.agents``."""
+        for node in self._nodes().values():
+            injects: list[Any] = node.get("injections") or []
+            kept: list[Any] = [
+                i for i in injects if not Path(str(i.get("src"))).is_relative_to(self.out_dir)
+            ]
+            if len(kept) != len(injects):
+                node["injections"] = kept
 
     def _set_status(self, values: dict[str, Any]) -> None:
         status: Any = self.experiment.get("status")
@@ -256,10 +274,16 @@ class CherryMountain(AppBase):
         config, sources = self._validate()
         ctx: Context = self._context(config, sources)
         self._annotate_federates(ctx)
+        # A stop and start does not run configure, and deleting wireguard.json
+        # rotates the keys at the next start, as it does for secrets.json.
+        self._rekey_wireguard(ctx)
         try:
             plan: dict[str, list[Injection]] = render_all(ctx)
         except SourceError as ex:
             raise AppError(f"{self.name} app: {ex}") from None
+        # After render_all: it finds the vendor's hosts by the ridgeline.env
+        # they are given, which on a restart is the one of the last start.
+        self._drop_own_injections()
         count: int = 0
         for hostname, injects in plan.items():
             for inject in injects:
@@ -271,20 +295,12 @@ class CherryMountain(AppBase):
         for hostname, md in self.hosts_md.items():
             if isinstance(md, RioHost):
                 node: Any = self.require_node(hostname)
-                # phenix keeps the injections of the last start in the stored
-                # experiment, so on a restart this app's own config.xml (from
-                # that start) comes first and the one the ot-sim app just
-                # rendered comes after it. Read the ot-sim app's: the last
-                # injection to config.xml that this app did not write.
-                sources: list[str] = [
-                    str(i.get("src"))
-                    for i in node.get("injections") or []
-                    if i.get("dst") == OTSIM_CONFIG
-                ]
-                fresh: list[str] = [
-                    s for s in sources if Path(s).parent != self.out_dir / hostname
-                ]
-                rendered: str | None = (fresh or sources or [None])[-1]
+                # The last one is the ot-sim app's of this start; this app's own
+                # of an earlier start is dropped above.
+                rendered: str | None = None
+                for i in node.get("injections") or []:
+                    if i.get("dst") == OTSIM_CONFIG:
+                        rendered = str(i.get("src"))
                 try:
                     extras: list[Injection] = render_otsim(ctx, hostname, md, rendered)
                 except SourceError as ex:

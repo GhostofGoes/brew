@@ -289,6 +289,62 @@ def test_every_ot_sim_device_keeps_one_config(chain: Chain) -> None:
             assert modules == expected, (chain.variant, name)
 
 
+def test_a_start_after_a_changed_setting_leaves_no_old_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """phenix keeps a start's injections in the stored experiment. Settings that
+    were edited there must take effect at the next start, or the MGMT policy
+    and the Wazuh enrollment password stay on hosts that should not have them."""
+    chain = Chain("full", tmp_path / "exp", monkeypatch)
+    own = str(chain.base_dir / "cherrymountain")
+    before = chain.injections()
+    md: Any = next(
+        a for a in chain.exp["spec"]["scenario"]["apps"] if a["name"] == "cherrymountain"
+    )["metadata"]
+    agent: str = md["wazuh"]["agents"].pop()
+    md["mgmt"] = {**(md.get("mgmt") or {}), "enabled": False}
+    chain._run("pre-start", monkeypatch)
+    chain.starts.append(chain.exp)
+    after = chain.injections()
+    assert "/etc/default/cm-wazuh-agent" in {dst for _, dst, _ in before[agent]}
+    assert "/etc/default/cm-wazuh-agent" not in {dst for _, dst, _ in after[agent]}
+    manifest: dict[str, list[str]] = json.loads(Path(own, "injections.json").read_text())
+    ours: dict[str, set[str]] = {
+        host: {dst for src, dst, _ in injects if src.startswith(own)}
+        for host, injects in after.items()
+    }
+    assert {h: d for h, d in ours.items() if d} == {h: set(d) for h, d in manifest.items()}
+    assert not any("/etc/cherrymountain/nftables-mgmt.nft" in d for d in ours.values())
+
+
+def wireguard_keys(chain: Chain) -> dict[str, str]:
+    """hostname -> the private key in the config the wireguard app rendered."""
+    keys: dict[str, str] = {}
+    for host in chain.app("wireguard")["hosts"]:
+        conf: str = (
+            chain.base_dir / "startup" / f"{host['hostname']}-wireguard.conf"
+        ).read_text()
+        keys[host["hostname"]] = re.findall(r"PrivateKey = (\S+)", conf)[0]
+    return keys
+
+
+def test_deleting_wireguard_json_rotates_the_keys_at_the_next_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stop and start runs pre-start only (DESIGN.md 15.9)."""
+    chain = Chain("full", tmp_path / "exp", monkeypatch)
+    store: Path = chain.base_dir / "cherrymountain" / "wireguard.json"
+    first = wireguard_keys(chain)
+    chain._run("pre-start", monkeypatch)
+    assert wireguard_keys(chain) == first
+    store.unlink()
+    chain._run("pre-start", monkeypatch)
+    second = wireguard_keys(chain)
+    assert json.loads(store.read_text()) == second
+    assert first.keys() == second.keys()
+    assert not set(first.values()) & set(second.values())
+
+
 def test_wireguard_renders_the_keys_this_app_generated(chain: Chain) -> None:
     """configure replaces the scenario's committed keys; the wireguard app,
     which runs later, renders them, and each peer still names the other end."""

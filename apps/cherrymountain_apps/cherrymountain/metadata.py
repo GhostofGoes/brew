@@ -290,7 +290,7 @@ class AppMetadata(Block):
     secrets: Secrets = Field(default_factory=Secrets)
     #: WireGuard keys of the scenario's ``wireguard`` app: ``generate`` replaces
     #: the committed (plantgen, fixed-seed) keys with per-experiment ones at
-    #: configure; ``scenario`` keeps them.
+    #: configure and pre-start; ``scenario`` keeps them.
     wireguard_keys: Literal["generate", "scenario"] = "generate"
     #: Ridgeline's technicians (DESIGN.md 13): each gets a named Guacamole
     #: account with its own TOTP key and a named EWS account, instead of one
