@@ -695,6 +695,31 @@ def test_a_utility_disable_stands_while_plc_power_runs(
     assert output() > 20.0
 
 
+def test_the_operator_resets_a_tripped_main_breaker(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine]
+) -> None:
+    """52-M trips on overcurrent and stays open. The Reset button on the Power view
+    closes it again, and plc-power brings the feeders back one a minute."""
+    plc = make_plc()
+    link = PlcLink("plc-power", plc, GENERATED / "full" / "tags.json")
+    lf = LocalFederation(full, ["power"], [link])
+    power = lf.feds["power"]
+    assert isinstance(power, PowerFederate)
+    feeders = ("boiler", "pkg", "rtu")
+    lf.run(20)
+    assert all(power.energized[b] for b in ("msb", *feeders))
+    power.grid.tripped = True
+    lf.run(60)
+    assert not power.energized["msb"] and power.grid.on_emergency
+    plc.set("PWR_DMD_XS07_RELAYRESET", 1)
+    lf.run(8)
+    assert power.energized["msb"] and not power.grid.tripped
+    assert not any(power.energized[b] for b in feeders)
+    lf.run(330)  # the ATS retransfer timer, then a minute for each feeder
+    assert all(power.energized[b] for b in feeders)
+    assert plc.get("PWR_DMD_XS07_RELAYRESET") == 0
+
+
 def test_a_genset_exercise_event_is_not_an_outage_to_plc_power(
     full: HelicsConfig, make_plc: Callable[[], PlcEngine]
 ) -> None:

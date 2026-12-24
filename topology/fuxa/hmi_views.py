@@ -867,6 +867,7 @@ def power(plant: Plant) -> Screen:
     c.switch(170, bus, main, r=10)
     c.label(170, bus + 30, "main 52-M", size=10, anchor="middle")
     c.flags(163, bus + 36, "PWR.MAIN.YA01.PV")
+    c.button(36, bus + 16, 90, 24, "Reset 52-M", "PWR.DMD.XS07.RELAYRESET", 1)
     c.label(600, bus - 12, "480 V main switchboard", size=11, color=INK, anchor="middle", bold=True)
     c.card(20, 46, 300, 180, "Service")
     c.number(140, 96, "PWR.MAIN.JT01.PV", digits=0, size=30)
@@ -897,6 +898,9 @@ def power(plant: Plant) -> Screen:
     row(c, 596, 170, "Cell temperature", "PWR.BESS.TT01.PV", 0, "°F", 150)
     row(c, 596, 192, "Off-gas", "PWR.BESS.AT01.PV", 0, "ppm", 150)
     status(c, 596, 214, "Fault", "PWR.BESS.YA01.PV")
+    status(c, 648, 64, "Held off", "PWR.DMD.XS06.BESSOFF")
+    c.button(712, 50, 32, 22, "Off", "PWR.DMD.XS06.BESSOFF", 1)
+    c.button(746, 50, 30, 22, "On", "PWR.DMD.XS06.BESSOFF", 0)
 
     # -- demand
     c.card(820, 46, 400, 180, "Demand")

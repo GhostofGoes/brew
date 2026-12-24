@@ -43,12 +43,17 @@ CLOCK_OK = "PWR_DMD_XS05_CLKOK"
 GEN_START = "PWR_GEN_HS01_CMD"
 DISPATCH = "PWR_BESS_JC01_SP"
 PEAK = "PWR_DMD_JY02_PV"
+BESS_OFF = "PWR_DMD_XS06_BESSOFF"
+BESS_ENABLE = "PWR_BESS_HS02_CMD"
+RELAY_RESET = "PWR_DMD_XS07_RELAYRESET"
+MAIN_TRIP = "PWR_MAIN_HS01_CMD"
 #: The trip commands of the boiler, packaging, and RTU-1 feeders (1 opens, 0 no action).
 FEEDER_TRIPS: tuple[str, ...] = ("PWR_MAIN_HS02_CMD", "PWR_MAIN_HS03_CMD", "PWR_MAIN_HS04_CMD")
 OUTPUTS: tuple[str, ...] = (
     "PWR_MAIN_HS01_CMD", "PWR_MAIN_HS02_CMD", "PWR_MAIN_HS03_CMD", "PWR_MAIN_HS04_CMD",
     "PWR_PV_JC01_SP", "PWR_BESS_HS02_CMD", DISPATCH, GEN_START,
     "PWR_DMD_JY01_SP", "PWR_DMD_EY01_SP", PEAK, ONPEAK, SHED, EXERCISE, CLOCK_OK,
+    BESS_OFF, RELAY_RESET,
 )  # fmt: skip
 
 
@@ -685,6 +690,55 @@ def test_a_start_on_a_healthy_grid_opens_no_breaker(
     assert dark.get(SHED) and all(dark.get(trip) for trip in FEEDER_TRIPS)
 
 
+# -- the operator's controls on the Power view ------------------------------------------------
+
+
+def test_the_operator_holds_the_battery_off(
+    make_plc: Callable[[], RestartablePlc],
+) -> None:
+    """Off takes the site's enable away at once and it stays away, over a restart
+    of the PLC too; On gives it back."""
+    rig = Rig(make_plc(), "2026-07-15T18:00:00")
+    rig.run(5)
+    assert rig.get(BESS_ENABLE) == 1
+    rig.plc.set(BESS_OFF, 1)
+    rig.scan()
+    assert rig.get(BESS_ENABLE) == 0
+    rig.restart()
+    for _ in range(30):
+        rig.scan()
+        assert rig.get(BESS_ENABLE) == 0 and rig.get(BESS_OFF) == 1
+    rig.plc.set(BESS_OFF, 0)
+    rig.scan()
+    assert rig.get(BESS_ENABLE) == 1
+
+
+def test_the_relay_reset_is_one_pulse_and_only_on_a_tripped_relay(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """On a healthy service the request is dropped and 52-M gets no trip command.
+    On a tripped relay it gives one trip pulse (the relay resets when the pulse
+    ends) and clears itself; a relay that does not reset gets no second pulse."""
+    plc = make_plc()
+    rig = Rig(plc, "2026-07-15T18:00:00")
+    rig.run(10)
+    plc.set(RELAY_RESET, 1)
+    for _ in range(10):
+        rig.scan()
+        assert rig.get(MAIN_TRIP) == 0 and rig.get(RELAY_RESET) == 0
+    plc.set("PWR_MAIN_YA01_PV", 1)
+    plc.set("PWR_MAIN_ZS01_PV", 0)
+    rig.run(60)
+    assert rig.get(MAIN_TRIP) == 0, "the PLC does not reset the relay by itself"
+    plc.set(RELAY_RESET, 1)
+    pulse = []
+    for _ in range(60):
+        rig.scan()
+        pulse.append(rig.get(MAIN_TRIP))
+    assert pulse[:3] == [1, 1, 1] and pulse[3:] == [0] * 57
+    assert rig.get(RELAY_RESET) == 0
+
+
 def _ats_on(plc: PlcEngine, on: bool) -> None:
     """Put the ATS on the genset (with the utility healthy) or back on the utility."""
     plc.set("PWR_GEN_YS01_PV", on)
@@ -870,6 +924,7 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
     every scan, and the run covers a month rollover, a Wednesday exercise, the
     on-peak window, outages, and every clock fault."""
     rng = random.Random(2026)
+    operator = random.Random(52)
     ref = model.PlcPowerModel()
     now = dt.datetime(2026, 6, 29, 20, 0)
     t_ns = 0
@@ -919,6 +974,14 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
             st_plc.set("PWR_DMD_JY01_SP", ref.get("PWR_DMD_JY01_SP"))
             ref.set("PWR_DMD_EY01_SP", rng.choice([0, 50, 80, 200]))
             st_plc.set("PWR_DMD_EY01_SP", ref.get("PWR_DMD_EY01_SP"))
+        if operator.random() < 0.001:
+            ref.set(BESS_OFF, 1 - ref.get(BESS_OFF))
+            st_plc.set(BESS_OFF, ref.get(BESS_OFF))
+        # The relay trips now and then; the operator presses Reset at any time.
+        state["PWR_MAIN_YA01_PV"] = int(operator.random() < 0.9 and not state["PWR_MAIN_ZS01_PV"])
+        if operator.random() < 0.01:
+            ref.set(RELAY_RESET, 1)
+            st_plc.set(RELAY_RESET, 1)
         outage = not state["PWR_GEN_ZS02_PV"] or not state["PWR_MAIN_ZS01_PV"]
         want_set = outage or bool(st_plc.get(GEN_START))
         if want_set and ats_start < 0:
@@ -943,5 +1006,6 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
     # The run exercised what it claims to.
     assert seen[ONPEAK] == {0, 1} and seen[SHED] == {0, 1} and seen[EXERCISE] == {0, 1}
     assert seen[CLOCK_OK] == {0, 1} and seen[GEN_START] == {0, 1}
+    assert seen[MAIN_TRIP] == {0, 1} and seen[BESS_ENABLE] == {0, 1}
     assert min(seen[DISPATCH]) < 0 < max(seen[DISPATCH])
     assert 0 in seen[PEAK] and max(seen[PEAK]) > 100

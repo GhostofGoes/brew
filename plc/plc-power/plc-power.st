@@ -23,6 +23,11 @@
     the PV inverter and one for the battery (PWR.PV.HS01, PWR.BESS.HS01), which
     this program only reads; the site's own enable for the battery is
     PWR.BESS.HS02, and the battery runs while both are on.
+  - Operator controls: XS06.BESSOFF holds the battery off line (the site's
+    enable is its inverse). XS07.RELAYRESET resets the 52-M relay after an
+    overcurrent trip: the relay resets when a trip command is released, so the
+    program gives one RESET_PULSE long, only while the relay is tripped and
+    52-M is open already, and then clears the request.
   - PV site limit: 100 % (the utility's limit is applied in the inverter).
   - Month-to-date peak demand from the meter's 15-minute demand, reset at the
     billing-month rollover. The meter's last interval at the rollover belongs
@@ -49,7 +54,8 @@
   cellar's compressed fermentation clock (CEL.CLK.KI01).
   Retained across a restart (VAR RETAIN; the runtime's store is turned on by
   retain.conf, plc/common/pack_zip.py): the month's peak, the month it belongs
-  to and a rollover hold that is running, and the day of the last exercise.
+  to and a rollover hold that is running, the day of the last exercise, and the
+  operator's battery hold (a restart must not bring a hot battery back on line).
   A new program starts without them. The setpoints and the brew-day flag go
   back to their defaults on every start.
   Alarms are generated from alarms.json by plcbuild.py at the ALARMS marker.
@@ -84,6 +90,7 @@ PROGRAM plc_power
     EX_END : DINT := 960;           (* 16:00: the last start; EX_RUN ends before the 17:00 window *)
     EX_RUN : TIME := T#32m;         (* the exercise command, under load *)
     IO_SETTLE : TIME := T#5s;       (* the remote I/O has been read by now *)
+    RESET_PULSE : TIME := T#3s;     (* the relay scans its trip command every second *)
   END_VAR
 
   VAR RETAIN
@@ -92,11 +99,13 @@ PROGRAM plc_power
     last_month : DINT;
     month_hold : BOOL;              (* the meter still shows the old month's demand *)
     ex_day : DINT;                  (* the day of the last exercise start *)
+    bess_off : BOOL;                (* PWR_DMD_XS06_BESSOFF is its copy *)
   END_VAR
 
   VAR
     started : BOOL := FALSE;
     io_ready : TON;
+    reset_timer : TON;
     shed : BOOL;
     outage : BOOL;
     outage_hold : BOOL;             (* ATS still on the genset after a utility loss *)
@@ -138,6 +147,7 @@ PROGRAM plc_power
   IF NOT started THEN
     PWR_DMD_JY01_SP := 250;          (* 250 kW monthly demand cap *)
     PWR_DMD_EY01_SP := 50;           (* 50 % before 05:00 on brew days *)
+    PWR_DMD_XS06_BESSOFF := bess_off;
     started := TRUE;
   END_IF;
   PWR_DMD_JY01_SP := LIMIT(50, PWR_DMD_JY01_SP, 600);
@@ -162,8 +172,14 @@ PROGRAM plc_power
     stage := stage + 1;
     stage_timer(IN := FALSE, PT := FEEDER_STAGE);
   END_IF;
+  (* The operator's reset of a tripped 52-M relay: one trip pulse, then released. *)
+  PWR_DMD_XS07_RELAYRESET := PWR_DMD_XS07_RELAYRESET AND PWR_MAIN_YA01_PV;
+  reset_timer(IN := PWR_DMD_XS07_RELAYRESET, PT := RESET_PULSE);
+  IF reset_timer.Q THEN
+    PWR_DMD_XS07_RELAYRESET := FALSE;
+  END_IF;
   (* Trip commands: TRUE opens and holds open, FALSE is no action. *)
-  PWR_MAIN_HS01_CMD := FALSE;                (* 52-M stays closed; its relay trips it *)
+  PWR_MAIN_HS01_CMD := PWR_DMD_XS07_RELAYRESET;  (* else 52-M stays closed; its relay trips it *)
   PWR_MAIN_HS02_CMD := stage < 1;            (* boiler first, the largest brew load *)
   PWR_MAIN_HS03_CMD := stage < 2;            (* packaging *)
   PWR_MAIN_HS04_CMD := stage < 3;            (* RTU-1 *)
@@ -237,7 +253,8 @@ PROGRAM plc_power
   PWR_PV_JC01_SP := PV_SITE_LIMIT;
 
   (* ---- BESS dispatch: demand cap, on-peak shift, PV surplus, overnight recharge ----------- *)
-  PWR_BESS_HS02_CMD := TRUE;
+  bess_off := PWR_DMD_XS06_BESSOFF;
+  PWR_BESS_HS02_CMD := NOT bess_off;
   soc := UINT_TO_DINT(PWR_BESS_EY01_PV);
   reserve := UINT_TO_DINT(PWR_DMD_EY01_SP) * 10;
   shift_floor := SOC_EMPTY;

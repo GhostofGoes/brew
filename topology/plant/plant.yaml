@@ -1096,7 +1096,7 @@ alarm_rationale:
     priority: high
     cause: Overcurrent or ground fault on the 480 V service
     consequence: The whole site is on the genset (EP-1 only)
-    action: Do not reclose before the fault is found; call the electrical contractor
+    action: Do not reclose before the fault is found; call the electrical contractor. Then press Reset 52-M on the Power view (the breaker closes again)
     response_time: 10m
   demand-high:
     priority: medium
@@ -1120,13 +1120,13 @@ alarm_rationale:
     priority: medium
     cause: Cooling fault, high ambient, or a failing cell heating in the BESS enclosure
     consequence: Accelerated aging; a cell near its limit can go into thermal runaway
-    action: Check the enclosure HVAC and the BMS cell report; reduce the dispatch or disable the BESS
+    action: Check the enclosure HVAC and the BMS cell report; press Off at the battery on the Power view if it does not cool
     response_time: 30m
   bess-cell-temp-critical:
     priority: high
     cause: A cell well above its limit (internal short, overcharge, or cooling lost)
     consequence: Thermal runaway is near (UL 9540A); the PCS trips the battery off line
-    action: Disable the BESS, keep people away from the enclosure, and follow the emergency response plan (NFPA 855)
+    action: Press Off at the battery on the Power view, keep people away from the enclosure, and follow the emergency response plan (NFPA 855)
     response_time: 5m
   bess-offgas:
     priority: critical
@@ -2361,6 +2361,8 @@ areas:
             type: binary-read
             alarms:
               - { kind: state, limit: 0, delay: 5m, rationale: power-clock-untrusted }
+          - { id: XS06.BESSOFF, desc: "Battery held off by the operator (the site enable is 0; kept over a PLC restart)", type: binary-read-write }
+          - { id: XS07.RELAYRESET, desc: "Reset the 52-M relay after an overcurrent trip (plc-power clears it when done)", type: binary-read-write }
 
   - id: FAC
     name: Facilities (building automation)

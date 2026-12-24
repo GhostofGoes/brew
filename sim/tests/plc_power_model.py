@@ -42,6 +42,7 @@ EX_START: Final[int] = 600
 EX_END: Final[int] = 960
 EX_RUN_NS: Final[int] = 32 * 60 * NS
 IO_SETTLE_NS: Final[int] = 5 * NS
+RESET_PULSE_NS: Final[int] = 3 * NS
 ROLL_HOLD_NS: Final[int] = 16 * 60 * NS
 #: The program's ``VAR RETAIN``: what a restart keeps.
 RETAINED: Final[tuple[str, ...]] = (
@@ -50,6 +51,7 @@ RETAINED: Final[tuple[str, ...]] = (
     "last_month",
     "month_hold",
     "ex_day",
+    "bess_off",
 )
 
 
@@ -90,6 +92,8 @@ class PlcPowerModel:
     stage: int
     started: bool
     io_ready: Ton
+    reset_timer: Ton
+    bess_off: bool
     outage_hold: bool
     stage_timer: Ton
     last_min: int
@@ -113,6 +117,8 @@ class PlcPowerModel:
         self.stage = 3
         self.started = False
         self.io_ready = Ton()
+        self.reset_timer = Ton()
+        self.bess_off = False
         self.outage_hold = False
         self.stage_timer = Ton()
         self.last_min = 0
@@ -154,6 +160,7 @@ class PlcPowerModel:
         if not self.started:
             v["PWR_DMD_JY01_SP"] = 250
             v["PWR_DMD_EY01_SP"] = 50
+            v["PWR_DMD_XS06_BESSOFF"] = int(self.bess_off)
             self.started = True
         v["PWR_DMD_JY01_SP"] = _clamp(v["PWR_DMD_JY01_SP"], 50, 600)
         v["PWR_DMD_EY01_SP"] = min(v["PWR_DMD_EY01_SP"], 100)
@@ -187,13 +194,16 @@ class PlcPowerModel:
         return shed
 
     def _restore(self, v: defaultdict[str, int], shed: bool, time_ns: int) -> None:
-        """Staged feeder restoration."""
+        """Staged feeder restoration and the operator's reset of the 52-M relay."""
         if shed:
             self.stage = 0
         if self.stage_timer(not shed and self.stage < 3, FEEDER_STAGE_NS, time_ns):
             self.stage += 1
             self.stage_timer(False, FEEDER_STAGE_NS, time_ns)
-        v["PWR_MAIN_HS01_CMD"] = 0
+        v["PWR_DMD_XS07_RELAYRESET"] &= v["PWR_MAIN_YA01_PV"]
+        if self.reset_timer(bool(v["PWR_DMD_XS07_RELAYRESET"]), RESET_PULSE_NS, time_ns):
+            v["PWR_DMD_XS07_RELAYRESET"] = 0
+        v["PWR_MAIN_HS01_CMD"] = v["PWR_DMD_XS07_RELAYRESET"]
         v["PWR_MAIN_HS02_CMD"] = int(self.stage < 1)
         v["PWR_MAIN_HS03_CMD"] = int(self.stage < 2)
         v["PWR_MAIN_HS04_CMD"] = int(self.stage < 3)
@@ -269,7 +279,8 @@ class PlcPowerModel:
         self, v: defaultdict[str, int], shed: bool, onpeak: bool, overnight: bool
     ) -> None:
         """BESS: demand cap, on-peak shift, PV surplus, overnight recharge."""
-        v["PWR_BESS_HS02_CMD"] = 1
+        self.bess_off = bool(v["PWR_DMD_XS06_BESSOFF"])
+        v["PWR_BESS_HS02_CMD"] = int(not self.bess_off)
         soc = v["PWR_BESS_EY01_PV"]
         reserve = v["PWR_DMD_EY01_SP"] * 10
         shift_floor = SOC_EMPTY
