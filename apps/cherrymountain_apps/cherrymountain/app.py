@@ -16,6 +16,9 @@ Stages:
 from __future__ import annotations
 
 import os
+import re
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar, Final
 
@@ -59,6 +62,18 @@ from .validation import (
 
 #: Where the cleanup exports land inside a VM before they are copied out.
 EXPORT_DIR: Final[str] = "/tmp/cm-export"
+#: Seconds before minimega is asked again for a VM it did not list.
+VM_RECHECK: Final[float] = 2.0
+
+
+def run_folder(start_time: str) -> str:
+    """``status.startTime`` as a folder name: UTC and without the colons, which
+    a Windows machine that downloads the files does not take."""
+    try:
+        started: datetime = datetime.fromisoformat(start_time)
+    except ValueError:
+        return re.sub(r"[^0-9A-Za-z.-]", "", start_time)
+    return started.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _plain(value: Any) -> Any:
@@ -552,11 +567,20 @@ class CherryMountain(AppBase):
             return
         if not config.export_on_cleanup or self.dryrun:
             return
+        # phenix also runs this stage when a start fails. It records the start
+        # time only once the VMs run and clears it after this stage, so without
+        # one there is no VM with data, and each export would wait for its VM.
+        started: str = str((self.experiment.get("status") or {}).get("startTime") or "")
+        if not started:
+            logger.info(f"{self.name}: the experiment never started; nothing to export")
+            return
         files: Path = Path(
             os.getenv("PHENIX_FILES_DIR")
             or Path(settings.PHENIX_DIR) / "images" / self.exp_name / "files"
         )
-        dest_dir: Path = files / "cherrymountain"
+        # A folder per run: the reset is a stop and a start, and the next stop
+        # must not replace the data of the run before it.
+        dest_dir: Path = files / "cherrymountain" / run_folder(started)
         exports: dict[str, str] = {}
         for name, md in sorted(self.hosts_md.items()):
             if isinstance(md, FuxaHost):
@@ -570,6 +594,14 @@ class CherryMountain(AppBase):
         self._set_status({"exports": exports})
         logger.info(f"Cleaned up user application: {self.name}")
 
+    def _vm_exists(self, vm: str) -> bool:
+        """Whether minimega has ``vm``. It is asked twice, since one miss is no
+        proof (phenix-apps' ``mm_cc_client_locate`` retries for the same reason)."""
+        if utils.mm_vm_uuid(self.mm, vm) is not None:
+            return True
+        time.sleep(VM_RECHECK)
+        return utils.mm_vm_uuid(self.mm, vm) is not None
+
     def _export(self, vm: str, script: str, artifact: str, dest_dir: Path) -> str:
         """Run an export script on ``vm`` and copy its artifact to Files.
 
@@ -578,6 +610,9 @@ class CherryMountain(AppBase):
         """
         dest: Path = dest_dir / f"{vm}-{artifact}"
         try:
+            if not self._vm_exists(vm):
+                logger.warning(f"{self.name}: no export from {vm}: no such VM")
+                return "skipped: no such VM"
             resp: dict[str, Any] = self._exec(
                 vm, f"/usr/local/bin/{script} {EXPORT_DIR}", 600.0, 30.0
             )

@@ -240,8 +240,22 @@ def test_dry_run_observes_nothing(run_app: RunApp, mm: MagicMock) -> None:
     mm.cc_tunnel_list.assert_not_called()
 
 
+@pytest.fixture
+def started(experiment: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The experiment as phenix gives it to the cleanup stage of a stop: the
+    start time is set, and minimega has the VMs."""
+    experiment["status"]["startTime"] = "2026-12-24T15:00:00-07:00"
+    monkeypatch.setattr("phenix_apps.common.utils.mm_vm_uuid", lambda mm, name: "uuid")
+    monkeypatch.setattr("cherrymountain_apps.cherrymountain.app.VM_RECHECK", 0.0)
+    return experiment
+
+
 def test_cleanup_exports_to_files(
-    run_app: RunApp, mm: MagicMock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    run_app: RunApp,
+    mm: MagicMock,
+    started: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setenv("PHENIX_FILES_DIR", str(tmp_path / "files"))
     ran: list[tuple[str, str]] = []
@@ -260,13 +274,56 @@ def test_cleanup_exports_to_files(
     )
     st = status(run_app("cleanup"))
     assert ran == [("scada-fuxa", "/usr/local/bin/cm-export-fuxa /tmp/cm-export")]
-    dest = str(tmp_path / "files" / "cherrymountain" / "scada-fuxa-fuxa-export.tar.gz")
+    folder = tmp_path / "files" / "cherrymountain"
+    dest = str(folder / "20261224T220000Z" / "scada-fuxa-fuxa-export.tar.gz")
     assert copied == [("scada-fuxa", "/tmp/cm-export/fuxa-export.tar.gz", dest)]
     assert st["exports"] == {"scada-fuxa": dest}
 
+    # The next run's stop writes beside it, not over it.
+    started["status"]["startTime"] = "2026-12-25T01:02:03Z"
+    again = status(run_app("cleanup"))["exports"]["scada-fuxa"]
+    assert again == str(folder / "20261225T010203Z" / "scada-fuxa-fuxa-export.tar.gz")
+
+
+def test_cleanup_of_a_start_that_failed_asks_no_vm(
+    run_app: RunApp,
+    mm: MagicMock,
+    experiment: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """phenix runs the cleanup stage when a start fails, and has then recorded
+    no start time. An export would wait 30 s for each VM that never ran."""
+    assert experiment["status"]["startTime"] == ""
+    calls: list[Any] = []
+    monkeypatch.setattr(CherryMountain, "_exec", lambda *a, **k: calls.append(a))
+    run_app("cleanup")
+    assert calls == []
+
+
+def test_cleanup_skips_a_vm_that_does_not_exist(
+    run_app: RunApp,
+    mm: MagicMock,
+    started: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(
+        "phenix_apps.common.utils.mm_vm_uuid", lambda mm, name: asked.append(name)
+    )
+    calls: list[Any] = []
+    monkeypatch.setattr(CherryMountain, "_exec", lambda *a, **k: calls.append(a))
+    st = status(run_app("cleanup"))
+    assert st["exports"] == {"scada-fuxa": "skipped: no such VM"}
+    assert asked == ["scada-fuxa", "scada-fuxa"]
+    assert calls == []
+
 
 def test_cleanup_failure_is_recorded_not_raised(
-    run_app: RunApp, mm: MagicMock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    run_app: RunApp,
+    mm: MagicMock,
+    started: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setenv("PHENIX_FILES_DIR", str(tmp_path / "files"))
     monkeypatch.setattr(CherryMountain, "_exec", lambda *a, **k: {"exitcode": 1})
@@ -277,17 +334,17 @@ def test_cleanup_failure_is_recorded_not_raised(
 def test_cleanup_never_fails_the_stop(
     run_app: RunApp,
     mm: MagicMock,
-    experiment: dict[str, Any],
+    started: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     """phenix ends its cleanup pass at the first app that fails, which would
     skip the cleanup of every app after this one. A stop whose inputs are gone
     (the topology directory was moved) exports nothing and says so."""
-    app_block(experiment)["metadata"]["sourceDir"] = str(tmp_path / "moved")
+    app_block(started)["metadata"]["sourceDir"] = str(tmp_path / "moved")
     calls: list[Any] = []
     monkeypatch.setattr(CherryMountain, "_exec", lambda *a, **k: calls.append(a))
-    st = status(run_app("cleanup", exp=experiment))
+    st = status(run_app("cleanup", exp=started))
     assert calls == []
     assert st["exports"] == {}
     assert st["exportError"] == "AppError"
@@ -296,13 +353,13 @@ def test_cleanup_never_fails_the_stop(
 def test_cleanup_can_be_turned_off(
     run_app: RunApp,
     mm: MagicMock,
-    experiment: dict[str, Any],
+    started: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app_block(experiment)["metadata"]["exportOnCleanup"] = False
+    app_block(started)["metadata"]["exportOnCleanup"] = False
     calls: list[Any] = []
     monkeypatch.setattr(CherryMountain, "_exec", lambda *a, **k: calls.append(a))
-    run_app("cleanup", exp=experiment)
+    run_app("cleanup", exp=started)
     assert calls == []
 
 

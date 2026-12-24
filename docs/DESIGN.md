@@ -3772,7 +3772,10 @@ The `plantevent` component reaches the sim-ctl event API through the
 autotunnel forward of `sim-ctl:8080`. The host port is random, and phenix's
 forwards API does not report it, so the component resolves it at the start of
 each stage with `cc tunnel list sim-ctl`. It opens a tunnel itself when none
-exists, and it never assumes a fixed `localhost` port.
+exists, and it never assumes a fixed `localhost` port. It posts only when
+`/api/v1/health` reports `ok`; it waits up to a minute for that
+(`health_timeout`) and then fails, because the API accepts events also while
+the simulation does not run.
 
 ### 15.7 Images
 
@@ -3915,7 +3918,8 @@ ground-truth indexes, Guacamole's recordings and TOTP enrollments, and any
 password a VM generated for itself. The retention settings of
 [§14](#14-blue-team-monitoring) and [§12.4](#124-historian-and-engineering-workstation)
 therefore bound one continuous run, not the life of the range; the cleanup
-stage's exports are what survives a stop. Keep the experiment directory: it
+stage's exports are what survives a stop, in one folder per run
+(`files/cherrymountain/<start time in UTC>/`). Keep the experiment directory: it
 holds `secrets.json`, `vendor.json`, and `wireguard.json`, so the app's
 passwords and keys stay the same across restarts; delete them to rotate. **TODO:** a `cm-reset`
 SCORCH run that clears the evidence stores without a restart.

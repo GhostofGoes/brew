@@ -828,8 +828,10 @@ docker exec phenix phenix experiment delete cherrymountain-lite    # remove it, 
   historian, the batch count of the batch engine, the Malcolm and Wazuh data,
   and the Guacamole recordings. The passwords stay. Export what you want to
   keep before you stop.
-- A stop writes its exports to
-  `/phenix/images/<experiment>/files/cherrymountain/`.
+- A stop writes its exports to a new folder in
+  `/phenix/images/<experiment>/files/cherrymountain/`, named from the start
+  time of the run (`20261224T220000Z`, in UTC). phenix does not remove these
+  folders. Delete the ones that you do not need.
 - After a `phenix experiment start` from the command line, the five-minute
   status refresh of the app does not run. Start with `workflow apply` or from
   the phenix page. As an alternative, refresh by hand:
