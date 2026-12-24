@@ -23,16 +23,19 @@
       not repeat. A command from the HMI in the same scan goes first. This is
       how the line's operator starts and stops the shift.
     - The line state and mode are the filler's (the line's constraint machine);
-      XS01.RUN is TRUE unless the line is Stopped (2) or Aborted (9), and it
-      suppresses the jam alarms (ISA-18.2 state-based suppression).
+      XS01.RUN is TRUE unless the line is Stopped (2) or Aborted (9) or has
+      not been read (0), and it suppresses the jam alarms (ISA-18.2 state-based
+      suppression).
     - The stop reason is the first machine, in line order, that is Held or
       Stopped with a jam.
     - The counts are the shift's: the filler's processed bottles and the rejects
       of every machine since the shift began. The machines' own counters are
       16 bits and never restart (they wrap after four shifts), so the program
-      adds up what each has counted since the last scan. A shift begins when the
-      line leaves Stopped or Aborted after SHIFT_GAP there (a stop in the
-      middle of a shift is minutes, the night is hours).
+      adds up what each has counted since the last scan (CounterStep). A
+      remote I/O that restarted shows 0 for everything, the machines' states
+      too, and is not counted from until it has been read again. A shift
+      begins when the line leaves Stopped or Aborted after SHIFT_GAP there (a
+      stop in the middle of a shift is minutes, the night is hours).
     - OEE is performance times quality: filler speed over the setpoint, times
       the shift's good bottles over its processed ones.
     - Conveyors run while the machine they feed executes and their jam eye is
@@ -44,6 +47,38 @@
 
   Units: raw registers, PackML codes as-is, speeds in bottles/min x 10.
 *)
+
+(* What one machine has counted since the last call. Its counter is 16 bits and
+   wraps. The first count read is only where the counting starts, and so is a
+   count further on than the line can have got: that is a counter that started
+   again at 0, not production. *)
+FUNCTION_BLOCK CounterStep
+  VAR_INPUT
+    PV : UINT;                 (* the machine's counter *)
+  END_VAR
+  VAR_OUTPUT
+    ADDED : UDINT;             (* counted since the last call *)
+  END_VAR
+  VAR CONSTANT
+    MOST : DINT := 2000;       (* over an hour of bottles: the I/O can be away that long *)
+  END_VAR
+  VAR
+    known : BOOL := FALSE;
+    last : UINT;
+    delta : DINT;
+  END_VAR
+  delta := UINT_TO_DINT(PV) - UINT_TO_DINT(last);
+  IF delta < 0 THEN
+    delta := delta + 65536;
+  END_IF;
+  IF known AND delta <= MOST THEN
+    ADDED := DINT_TO_UDINT(delta);
+  ELSE
+    ADDED := 0;
+  END_IF;
+  last := PV;
+  known := TRUE;
+END_FUNCTION_BLOCK
 
 PROGRAM plc_packaging
   (* LOCATED_VARS: plcbuild.py splices the located variables and alarm instances here. *)
@@ -62,7 +97,7 @@ PROGRAM plc_packaging
     KEG_WASH_ON : UINT := 1650;     (* 165.0 degF *)
     KEG_WASH_OFF : UINT := 1750;    (* 175.0 degF *)
     SHIFT_GAP : TIME := T#4h;       (* stopped this long, the next start is a new shift *)
-    IO_SETTLE : TIME := T#5s;       (* the remote I/O has been read by now *)
+    IO_SETTLE : TIME := T#5s;       (* once a machine is read, all of them have been by now *)
   END_VAR
 
   VAR
@@ -77,13 +112,12 @@ PROGRAM plc_packaging
     io_ready : TON;
     stopped_long : TON;
     new_shift : BOOL := FALSE;
-    delta : DINT;
-    last_processed : UINT;          (* the machines' counters at the last scan *)
-    last_rinser : UINT;
-    last_filler : UINT;
-    last_coder : UINT;
-    last_labeler : UINT;
-    last_packer : UINT;
+    filled : CounterStep;           (* the machines' counters *)
+    rinser_out : CounterStep;
+    filler_out : CounterStep;
+    coder_out : CounterStep;
+    labeler_out : CounterStep;
+    packer_out : CounterStep;
     shift_processed : UDINT := 0;   (* the shift's counts *)
     shift_defective : UDINT := 0;
     perf : REAL;
@@ -155,12 +189,13 @@ PROGRAM plc_packaging
   (* ---- line state, counts, stop reason ---------------------------------------------- *)
   PKG_LINE_PACKML_STATE := PKG_FILLER_PACKML_STATE;
   PKG_LINE_PACKML_MODE := PKG_FILLER_PACKML_MODE;
-  PKG_LINE_XS01_RUN := (PKG_LINE_PACKML_STATE <> STATE_STOPPED)
+  PKG_LINE_XS01_RUN := (PKG_LINE_PACKML_STATE <> STATE_UNREAD)
+    AND (PKG_LINE_PACKML_STATE <> STATE_STOPPED)
     AND (PKG_LINE_PACKML_STATE <> STATE_ABORTED);
-  (* The shift's counts: what each machine has counted since the last scan, its
-     16-bit counter's wrap allowed for. Nothing is counted until the remote I/O
-     has been read: the step from 0 to a machine's count is not production. *)
-  io_ready(IN := TRUE, PT := IO_SETTLE);
+  (* The shift's counts: what each machine has counted since the last scan. While
+     the remote I/O is not read the counters keep their last count, so what the
+     line made meanwhile is counted when it is back. *)
+  io_ready(IN := PKG_FILLER_PACKML_STATE <> STATE_UNREAD, PT := IO_SETTLE);
   stopped_long(IN := NOT PKG_LINE_XS01_RUN, PT := SHIFT_GAP);
   IF stopped_long.Q THEN
     new_shift := TRUE;
@@ -171,31 +206,16 @@ PROGRAM plc_packaging
     new_shift := FALSE;
   END_IF;
   IF io_ready.Q THEN
-    delta := UINT_TO_DINT(PKG_FILLER_PACKML_PROCESSED) - UINT_TO_DINT(last_processed);
-    IF delta < 0 THEN delta := delta + 65536; END_IF;
-    shift_processed := shift_processed + DINT_TO_UDINT(delta);
-    delta := UINT_TO_DINT(PKG_RINSER_PACKML_DEFECTIVE) - UINT_TO_DINT(last_rinser);
-    IF delta < 0 THEN delta := delta + 65536; END_IF;
-    shift_defective := shift_defective + DINT_TO_UDINT(delta);
-    delta := UINT_TO_DINT(PKG_FILLER_PACKML_DEFECTIVE) - UINT_TO_DINT(last_filler);
-    IF delta < 0 THEN delta := delta + 65536; END_IF;
-    shift_defective := shift_defective + DINT_TO_UDINT(delta);
-    delta := UINT_TO_DINT(PKG_CODER_PACKML_DEFECTIVE) - UINT_TO_DINT(last_coder);
-    IF delta < 0 THEN delta := delta + 65536; END_IF;
-    shift_defective := shift_defective + DINT_TO_UDINT(delta);
-    delta := UINT_TO_DINT(PKG_LABELER_PACKML_DEFECTIVE) - UINT_TO_DINT(last_labeler);
-    IF delta < 0 THEN delta := delta + 65536; END_IF;
-    shift_defective := shift_defective + DINT_TO_UDINT(delta);
-    delta := UINT_TO_DINT(PKG_PACKER_PACKML_DEFECTIVE) - UINT_TO_DINT(last_packer);
-    IF delta < 0 THEN delta := delta + 65536; END_IF;
-    shift_defective := shift_defective + DINT_TO_UDINT(delta);
+    filled(PV := PKG_FILLER_PACKML_PROCESSED);
+    rinser_out(PV := PKG_RINSER_PACKML_DEFECTIVE);
+    filler_out(PV := PKG_FILLER_PACKML_DEFECTIVE);
+    coder_out(PV := PKG_CODER_PACKML_DEFECTIVE);
+    labeler_out(PV := PKG_LABELER_PACKML_DEFECTIVE);
+    packer_out(PV := PKG_PACKER_PACKML_DEFECTIVE);
+    shift_processed := shift_processed + filled.ADDED;
+    shift_defective := shift_defective + rinser_out.ADDED + filler_out.ADDED
+      + coder_out.ADDED + labeler_out.ADDED + packer_out.ADDED;
   END_IF;
-  last_processed := PKG_FILLER_PACKML_PROCESSED;
-  last_rinser := PKG_RINSER_PACKML_DEFECTIVE;
-  last_filler := PKG_FILLER_PACKML_DEFECTIVE;
-  last_coder := PKG_CODER_PACKML_DEFECTIVE;
-  last_labeler := PKG_LABELER_PACKML_DEFECTIVE;
-  last_packer := PKG_PACKER_PACKML_DEFECTIVE;
   PKG_LINE_PACKML_PROCESSED := UDINT_TO_UINT(MIN(shift_processed, 65535));
   PKG_LINE_PACKML_DEFECTIVE := UDINT_TO_UINT(MIN(shift_defective, 65535));
   (* First-out: 1 rinser, 2 filler, 3 coder, 4 labeler, 5 packer, 6 keg; 0 none. *)
@@ -221,10 +241,11 @@ PROGRAM plc_packaging
   ELSE
     perf := 0.0;
   END_IF;
-  IF shift_processed > 0 AND shift_processed >= shift_defective THEN
-    quality := UDINT_TO_REAL(shift_processed - shift_defective) / UDINT_TO_REAL(shift_processed);
-  ELSE
+  IF shift_processed = 0 THEN
     quality := 1.0;   (* nothing filled yet this shift *)
+  ELSE
+    quality := UDINT_TO_REAL(shift_processed - MIN(shift_defective, shift_processed))
+      / UDINT_TO_REAL(shift_processed);
   END_IF;
   PKG_LINE_KQ01_OEE := REAL_TO_UINT(perf * quality * 1000.0);
 

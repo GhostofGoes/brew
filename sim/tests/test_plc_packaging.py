@@ -817,6 +817,7 @@ class Counts:
     def __init__(self, plc: st_engine.CompiledPlc) -> None:
         self.plc = plc.fresh()
         self.ns = 0
+        self.filled = 0
         self.line(self.STOPPED)
         self.scan(60)  # past the wait for the first I/O poll
 
@@ -835,10 +836,23 @@ class Counts:
         self.plc.set("PKG_FILLER_PACKML_STATE", state)
 
     def machines(self, filled: int, rejects: tuple[int, int, int, int, int] = (0, 0, 0, 0, 0)) -> None:
-        self.plc.set("PKG_FILLER_PACKML_PROCESSED", filled % 65536)
+        """The machines count up to these totals, a thousand bottles at a time."""
+        while self.filled < filled:
+            self.filled = min(self.filled + 1000, filled)
+            self.plc.set("PKG_FILLER_PACKML_PROCESSED", self.filled % 65536)
+            self.scan(2)
+        self.reject(rejects)
+
+    def reject(self, rejects: tuple[int, int, int, int, int]) -> None:
         for name, n in zip(self.REJECTERS, rejects, strict=True):
             self.plc.set(f"PKG_{name}_PACKML_DEFECTIVE", n % 65536)
         self.scan(2)
+
+    def registers(self, state: int, filled: int, rejects: tuple[int, int, int, int, int]) -> None:
+        """Whatever the remote I/O answers now."""
+        self.line(state)
+        self.plc.set("PKG_FILLER_PACKML_PROCESSED", filled)
+        self.reject(rejects)
 
     @property
     def shift(self) -> tuple[int, int, int]:
@@ -886,6 +900,7 @@ def test_the_first_read_of_the_machines_is_not_production(st_packaging: st_engin
     ns = 0
     for i in range(80):
         if i == 10:  # the first poll of rio-packaging
+            plc.set("PKG_FILLER_PACKML_STATE", Counts.EXECUTE)
             plc.set("PKG_FILLER_PACKML_PROCESSED", 41000)
             plc.set("PKG_LABELER_PACKML_DEFECTIVE", 900)
         plc.scan(ns)
@@ -894,3 +909,39 @@ def test_the_first_read_of_the_machines_is_not_production(st_packaging: st_engin
     plc.set("PKG_FILLER_PACKML_PROCESSED", 41030)
     plc.scan(ns)
     assert plc.get("PKG_LINE_PACKML_PROCESSED") == 30
+
+
+def test_a_restart_of_the_remote_io_or_the_machines_is_not_production(st_packaging: st_engine.CompiledPlc) -> None:
+    """Every fall of a counter was taken for a wrap. A restarted remote I/O
+    answers 0 until it has values, so the shift's counts jumped to 65535 and
+    stayed there."""
+    c = Counts(st_packaging)
+    c.plc.set("PKG_FILLER_PACKML_SPEED", 300)
+    c.line(c.EXECUTE)
+    c.machines(5000, (0, 10, 0, 40, 0))
+    assert c.shift == (5000, 50, 990)
+    c.registers(0, 0, (0, 0, 0, 0, 0))  # the I/O module restarted: nothing read yet
+    c.scan(100)
+    assert c.shift[:2] == (5000, 50) and c.plc.get("PKG_LINE_XS01_RUN") == 0
+    # its values come back one after the other, with 20 bottles made meanwhile
+    c.registers(c.EXECUTE, 0, (0, 0, 0, 0, 0))
+    c.registers(c.EXECUTE, 5020, (0, 10, 0, 0, 0))
+    c.reject((0, 10, 0, 41, 0))
+    c.scan(100)
+    assert c.shift[:2] == (5020, 51) and c.plc.get("PKG_LINE_XS01_RUN") == 1
+    # the machines themselves start again: their counters are at 0 for good
+    c.registers(c.EXECUTE, 0, (0, 0, 0, 0, 0))
+    c.scan(100)
+    assert c.shift[:2] == (5020, 51)
+    c.registers(c.EXECUTE, 10, (0, 0, 0, 1, 0))
+    assert c.shift[:2] == (5030, 52)
+
+
+def test_more_rejects_than_bottles_is_no_quality(st_packaging: st_engine.CompiledPlc) -> None:
+    """The labeler can reject last shift's bottles before this shift's filler
+    has made as many. The OEE read 100 % then."""
+    c = Counts(st_packaging)
+    c.plc.set("PKG_FILLER_PACKML_SPEED", 300)
+    c.line(c.EXECUTE)
+    c.machines(5, (0, 0, 0, 9, 0))
+    assert c.shift == (5, 9, 0)
