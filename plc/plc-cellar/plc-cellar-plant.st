@@ -302,7 +302,7 @@ PROGRAM plc_cellar
     BBT_FEED_MIN_LEVEL : UINT := 50;  (* 5 % *)
     CO2_RELEASE_DELAY : TIME := T#60s;  (* relay must be healthy this long *)
     DH_PURGE_TIME : TIME := T#30s;      (* hop-port CO2 purge before a dose *)
-    DH_DOSE_TIME : TIME := T#60s;       (* dose valve open *)
+    DH_DOSE_MS : UDINT := 60000;        (* dose valve open, 60 s in all *)
     SCAN_MS : UDINT := 100;           (* the task interval plcbuild.py sets (T#100ms) *)
     REST_MIN_MAX : UINT := 6000;      (* 100 h *)
   END_VAR
@@ -333,7 +333,7 @@ PROGRAM plc_cellar
     transfer_active : BOOL;
     dh_step : INT := 0;
     dh_purge : TON;
-    dh_dose : TON;
+    dose_ms : UDINT;           (* how long this dose's valve has been open *)
     fv_entry : BOOL;
   END_VAR
 
@@ -541,7 +541,9 @@ PROGRAM plc_cellar
 
   (* ---- dry-hop doser (DESIGN.md 6.3): the operator sets the dose request
      (CEL.DH.XC01.CMD); the PLC purges the hop port with CO2 for DH_PURGE_TIME,
-     doses for DH_DOSE_TIME, and clears the request. The CO2 interlock closes the
+     doses for DH_DOSE_MS, and clears the request. Withdrawing the request ends the
+     sequence at either step. A vessel entry stops a dose where it is, and the rest
+     of it (counted in scans) goes in after the entry. The CO2 interlock closes the
      purge and holds the sequence (the purge timer restarts) while it is set, so
      no CO2 goes into a cellar that is already at tier 2 (DESIGN.md 6.7). *)
   CASE dh_step OF
@@ -554,9 +556,12 @@ PROGRAM plc_cellar
         dh_step := 0;  (* the operator withdrew the request *)
       ELSIF dh_purge.Q THEN
         dh_step := 2;
+        dose_ms := 0;
       END_IF;
     2:
-      IF dh_dose.Q THEN
+      IF NOT CEL_DH_XC01_CMD THEN
+        dh_step := 0;
+      ELSIF dose_ms >= DH_DOSE_MS THEN
         dh_step := 0;
         CEL_DH_XC01_CMD := FALSE;
       END_IF;
@@ -566,7 +571,9 @@ PROGRAM plc_cellar
   CEL_DH_XV01_CMD := (dh_step = 1) AND NOT CEL_SYS_XS01_CO2_INHIBIT AND NOT fv_entry;
   dh_purge(IN := CEL_DH_XV01_CMD, PT := DH_PURGE_TIME);
   CEL_DH_XV02_CMD := dh_step = 2 AND NOT fv_entry;
-  dh_dose(IN := CEL_DH_XV02_CMD, PT := DH_DOSE_TIME);
+  IF CEL_DH_XV02_CMD THEN
+    dose_ms := dose_ms + SCAN_MS;
+  END_IF;
   CEL_DH_XS01_STEP := INT_TO_UINT(dh_step);
 
   (* ---- transfer panel and the peer status for plc-utilities (DESIGN.md 6.6 #4) *)
