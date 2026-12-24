@@ -54,7 +54,7 @@ def _heredoc(text: str, target: str) -> str:
     return match[1]
 
 
-# --- cm-ews: the OpenPLC Editor ----------------------------------------------
+# --- cm-ews: the OpenPLC Editor and the browser ------------------------------
 
 
 def test_the_editor_launcher_starts_the_unpacked_program(tmp_path: Path) -> None:
@@ -86,6 +86,16 @@ def test_an_unpacked_appimage_is_readable_for_every_account() -> None:
             unpacked += 1
             assert f"\nchmod -R a+rX {match[1]}\n" in text[match.end() :], f"{config.name}: {match[1]}"
     assert unpacked, "no config unpacks an AppImage"
+
+
+def test_the_default_browser_of_the_ews_is_chromium() -> None:
+    """noble's firefox and thunderbird are stubs for snaps that the image lacks."""
+    text: str = _script(EWS)
+    assert re.search(r"^apt-get purge -y firefox thunderbird$", text, re.MULTILINE)
+    assert "WebBrowser=chromium" in text
+    for defaults in ("/etc/xdg/xfce4/helpers.rc", "/etc/xdg/xdg-xubuntu/xfce4/helpers.rc"):
+        assert defaults in text
+    assert "x-www-browser gnome-www-browser" in text
 
 
 # --- the unit lint reads drop-ins --------------------------------------------
