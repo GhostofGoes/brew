@@ -34,11 +34,13 @@ INSTANCE: str = "INSTANCE0"
 HARNESS_HEAD: str = """\
 #include <cstdint>
 
+#include "debug_dispatch.hpp"
 #include "generated.hpp"
 
 using namespace strucpp;
 
-static Configuration_CONFIG0 g_config;
+// External linkage: generated_debug.cpp's tables point into it.
+Configuration_CONFIG0 g_config;
 
 // Constants (VAR CONSTANT) are listed in the debug map too; writing one is a no-op.
 template <class V> static void put(V &x, int64_t v) { x.set(static_cast<decltype(x.get())>(v)); }
@@ -61,6 +63,13 @@ void plc_set(int i, int64_t v) { slots[i].set(v); }
 void plc_scan(int64_t time_ns) {
     __CURRENT_TIME_NS = time_ns;
     g_config.INSTANCE0.run();
+}
+// The VAR RETAIN values, packed and restored by the code the runtime uses.
+int plc_retain_save(uint8_t *out, int cap) {
+    return static_cast<int>(retain::pack(out, cap, debug::handle_read, debug::handle_size));
+}
+int plc_retain_load(const uint8_t *blob, int len) {
+    return static_cast<int>(retain::unpack(blob, len, debug::handle_write, debug::handle_size));
 }
 }
 """
@@ -137,6 +146,10 @@ class CompiledPlc:
         self.lib.plc_set.argtypes = [ctypes.c_int, ctypes.c_int64]
         self.lib.plc_scan.restype = None
         self.lib.plc_scan.argtypes = [ctypes.c_int64]
+        self.lib.plc_retain_save.restype = ctypes.c_int
+        self.lib.plc_retain_save.argtypes = [ctypes.c_char_p, ctypes.c_int]
+        self.lib.plc_retain_load.restype = ctypes.c_int
+        self.lib.plc_retain_load.argtypes = [ctypes.c_char_p, ctypes.c_int]
         self.time_ns = 0
 
     @classmethod
@@ -182,7 +195,8 @@ class CompiledPlc:
                 "g++", "-std=c++17", "-O1", "-shared", "-fPIC", "-w",
                 f"-I{gen}",
                 f"-I{strucpp_dir() / 'src' / 'runtime' / 'include'}",
-                str(gen / "generated.cpp"), str(harness), "-o", str(lib),
+                str(gen / "generated.cpp"), str(gen / "generated_debug.cpp"),
+                str(harness), "-o", str(lib),
             ],
             "g++",
         )
@@ -195,9 +209,22 @@ class CompiledPlc:
         library per path, so each PLC gets its own copy of the file.
         """
         self.copies += 1
-        copy = self.lib_path.with_name(f"plc-{self.copies}.so")
+        copy = self.lib_path.with_name(f"{self.lib_path.stem}-{self.copies}.so")
         shutil.copy(self.lib_path, copy)
         return CompiledPlc(copy, self.names, self.program)
+
+    def restart(self) -> CompiledPlc:
+        """The PLC after a stop, a power cycle, or an upload of the same program: every
+        variable at its initial value except the ``VAR RETAIN`` ones, which the
+        runtime puts back before the first scan (``retain.conf``, pack_zip.py)."""
+        blob = ctypes.create_string_buffer(65536)
+        size = int(self.lib.plc_retain_save(blob, len(blob)))
+        plc = self.fresh()
+        if size:
+            result = int(plc.lib.plc_retain_load(blob.raw[:size], size))
+            if result:
+                raise RuntimeError(f"the retained values did not load (strucpp LoadResult {result})")
+        return plc
 
     def set(self, name: str, value: int | bool) -> None:
         """Set a variable (a located input, or operator memory)."""

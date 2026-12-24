@@ -450,7 +450,8 @@ def variant_program_md5(plc: str, variant: str) -> str:
 
 def check_variant_zips(v: Variant) -> list[str]:
     """Each committed full/lite program ZIP carries the program as assembled now
-    (``defines.h``), the generated plugin configs, and the debug map."""
+    (``defines.h``), the generated plugin configs, the debug map, and the file
+    that turns the runtime's retain store on."""
     problems: list[str] = []
     for plc in VARIANT_PLCS:
         source: str = "plc-cellar-plant.st" if plc == "plc-cellar" else f"{plc}.st"
@@ -473,9 +474,16 @@ def check_variant_zips(v: Variant) -> list[str]:
             continue
         with zipfile.ZipFile(zpath) as zf:
             names: set[str] = set(zf.namelist())
-            for need in ("generated.cpp", "generated.hpp", "generated_debug.cpp", "defines.h", "debug_map.json"):
+            for need in (
+                "generated.cpp",
+                "generated.hpp",
+                "generated_debug.cpp",
+                "defines.h",
+                "debug_map.json",
+                "retain.conf",
+            ):
                 if need not in names:
-                    problems.append(f"{rel(zpath)}: missing {need}")
+                    problems.append(f"{rel(zpath)}: missing {need}; {rebuild}")
             if "defines.h" in names and f'#define PROGRAM_MD5 "{want}"' not in zf.read("defines.h").decode():
                 problems.append(f"{rel(zpath)}: PROGRAM_MD5 is not the assembled program's ({want}); {rebuild}")
             for src in sorted((v.generated / "openplc" / plc).glob("*.json")):
