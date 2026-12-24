@@ -108,7 +108,7 @@ PROGRAM plc_brewhouse
     param_min : UINT;
     step_ms : UDINT := 0;             (* time the latched phase's step has run *)
     timing : BOOL;                    (* the step's time counts this scan *)
-    boil_tick : TON;
+    boil_ms : UDINT := 0;             (* time at the boil in the BOIL phase *)
     running : BOOL;
     complete : BOOL;
     clt_fill : BOOL;
@@ -217,7 +217,7 @@ PROGRAM plc_brewhouse
         BH_BATCH_XS01_STEP := 1;
         step_ms := 0;
         IF active = 7 THEN
-          BH_KTL_KI01_PV := 0;
+          boil_ms := 0;
         END_IF;
       END_IF;
     2:
@@ -270,11 +270,13 @@ PROGRAM plc_brewhouse
     BH_KTL_TB01_PV := REAL_TO_UINT(t_boil_f * 10.0);
   END_IF;
   BH_KTL_XS01_BOIL := BH_KTL_TB01_PV > 0 AND BH_KTL_TT01_PV + 5 >= BH_KTL_TB01_PV;
-  (* The boil timer: tenths of a minute while boiling in the BOIL phase. *)
-  boil_tick(IN := running AND active = 7 AND BH_KTL_XS01_BOIL AND NOT boil_tick.Q, PT := T#6s);
-  IF boil_tick.Q THEN
-    BH_KTL_KI01_PV := BH_KTL_KI01_PV + 1;
+  (* The boil timer counts the scans at the boil in the BOIL phase, like the timed
+     steps, so a dip below it costs its own length only. KI01 shows it in tenths of
+     a minute. *)
+  IF running AND active = 7 AND BH_KTL_XS01_BOIL THEN
+    boil_ms := boil_ms + SCAN_MS;
   END_IF;
+  BH_KTL_KI01_PV := UDINT_TO_UINT(boil_ms / 6000);
 
   (* ---- phase logic: outputs default off, the running phase turns its own on -------- *)
   BH_MILL_HS01_CMD := FALSE;
@@ -342,7 +344,7 @@ PROGRAM plc_brewhouse
         complete := BH_KTL_LT01_PV >= KETTLE_FULL;
       7:  (* BOIL *)
         BH_KTL_TV01_OUT := 800;
-        complete := BH_KTL_KI01_PV >= boil_x10;
+        complete := boil_ms >= UINT_TO_UDINT(boil_x10) * 6000;
       8:  (* WHIRLPOOL, with the hop stand dose at the start *)
         BH_KTL_XV01_CMD := TRUE;
         BH_KTL_XV02_CMD := step_ms < HOP_DOSE_MS;

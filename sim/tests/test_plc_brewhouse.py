@@ -87,20 +87,19 @@ class Plc:
     cmd: int
     state: int
     active: int
-    boil_ki: int
+    boil_s: int
     boil_point: int
     clt_fill: bool
     hlt_fill: bool
     step_timer: Ton
     hop_timer: Ton
-    boil_tick: Ton
 
     def __init__(self) -> None:
         self.hlt_sp, self.mlt_sp, self.ko_sp = 1680, 1520, 640
         self.phase = self.cmd = self.state = self.active = 0
-        self.boil_ki = self.boil_point = 0
+        self.boil_s = self.boil_point = 0
         self.clt_fill = self.hlt_fill = False
-        self.step_timer, self.hop_timer, self.boil_tick = Ton(), Ton(), Ton()
+        self.step_timer, self.hop_timer = Ton(), Ton()
 
     def scan(self, values: dict[str, Value]) -> dict[str, Value]:
         """One scan: read the field values, return every output."""
@@ -116,7 +115,7 @@ class Plc:
             self.active, self.state = self.phase, 1
             self.step_timer(False, 0.0)
             if self.active == 7:
-                self.boil_ki = 0
+                self.boil_s = 0
         elif cmd == 5 and self.state in (5, 6):
             self.state = self.active = 0
         running = self.state == 1
@@ -143,9 +142,8 @@ class Plc:
             t_k = 1.0 / (1.0 / 373.15 - 8.314 * math.log(p_kpa / 101.325) / 40660.0)
             self.boil_point = int(((t_k - 273.15) * 1.8 + 32.0 + 0.5) * 10.0)
         boil = self.boil_point > 0 and raw("kettle.temp_f") + 5 >= self.boil_point
-        tick = running and self.active == 7 and boil and not self.boil_tick.q
-        if self.boil_tick(tick, 6.0):
-            self.boil_ki += 1
+        if running and self.active == 7 and boil:
+            self.boil_s += 1
         # Phase logic: outputs default off.
         for point in (
             "mill.run",
@@ -200,7 +198,7 @@ class Plc:
                     complete = raw("kettle.level_pct") >= KETTLE_FULL
                 case 7:
                     out["kettle.steam_valve_pct"] = 800
-                    complete = self.boil_ki >= BOIL_MINUTES_X10
+                    complete = self.boil_s >= BOIL_MINUTES_X10 * 6
                 case 8:
                     out["kettle.whirlpool_valve"] = True
                     out["kettle.hop_doser"] = not self.hop_timer(True, HOP_DOSE_TIME)

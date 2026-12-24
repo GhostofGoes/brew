@@ -236,3 +236,37 @@ def test_the_lauter_sparges_a_covered_bed_and_stops_in_time(template: st_engine.
     assert b.plc.get("BH_BATCH_XS01_STATE") == RUNNING
     b.scan(2, BH_KTL_LT01_PV=795)
     assert b.plc.get("BH_BATCH_XS01_STATE") == 5
+
+
+BOIL: int = 7
+
+
+def boil_scans(template: st_engine.CompiledPlc, minutes: int, dip_every: int = 0) -> int:
+    """Scans that a BOIL of ``minutes`` takes, with one scan below the boiling point
+    in every ``dip_every``."""
+    b = Cold(template)
+    b.scan(2, BH_KTL_PT01_PV=1210)  # 83.4 kPa: the site's boiling point
+    boiling = b.plc.get("BH_KTL_TB01_PV")
+    b.scan(2, BH_KTL_TT01_PV=boiling - 100)
+    b.start(BOIL, param=minutes)
+    scans = 0
+    while b.plc.get("BH_BATCH_XS01_STATE") == RUNNING:
+        scans += 1
+        dip = dip_every and scans % dip_every == 0
+        b.scan(1, BH_KTL_TT01_PV=boiling - (100 if dip else 0))
+        assert scans < minutes * 1200, "the boil never ends"
+    assert b.plc.get("BH_KTL_KI01_PV") == minutes * 10
+    return scans
+
+
+def test_the_boil_takes_the_recipes_minutes(template: st_engine.CompiledPlc) -> None:
+    """The boil timer was a chain of 6 s timers, each of which lost two scans to its restart:
+    a 60 min boil took 62."""
+    assert boil_scans(template, 60) == pytest.approx(60 * 600, abs=10)
+
+
+def test_a_dip_below_the_boil_costs_its_own_length(template: st_engine.CompiledPlc) -> None:
+    """One scan below the boiling point every 5 s restarted the 6 s timer each time, so
+    a kettle that flickered at its boiling point boiled for ever."""
+    scans = boil_scans(template, 10, dip_every=50)
+    assert scans == pytest.approx(10 * 600 * 50 / 49, abs=10)
