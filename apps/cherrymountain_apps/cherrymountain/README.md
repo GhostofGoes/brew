@@ -93,7 +93,7 @@ App block:
 | `wazuh.manager` | hostname | `wazuh` | Wazuh manager; no `wazuh` block means no Wazuh files |
 | `wazuh.interface`, `wazuh.enrollmentPort` | interface, port | `IF0`, `1515` | Where agents enroll |
 | `wazuh.agents` | hostnames | `[]` | The hosts that run an agent and get the enrollment password: an explicit allowlist (plantgen writes it from plant.yaml `app.wazuh.agents`). Empty enrolls nobody |
-| `secrets.*` | string | generated | `openplcPassword`, `fuxaPassword`, `fuxaOperatorPassword`, `fuxaJwtSecret`, `influxPassword`, `influxToken`, `grafanaPassword`, `guacamolePassword`, `wazuhEnrollment`, `malcolmPassword`, `wazuhPassword`, `vendorGuacPassword`, `vendorTotpSecret` (Base32), `vendorEwsPassword` |
+| `secrets.*` | string | generated | `openplcPassword`, `fuxaPassword`, `fuxaOperatorPassword`, `fuxaJwtSecret`, `influxPassword`, `influxToken`, `grafanaPassword`, `guacamolePassword`, `wazuhEnrollment`, `malcolmPassword`, `wazuhPassword`, `vendorGuacPassword`, `vendorTotpSecret`, `vendorEwsPassword`; the rules are in [Credentials](#credentials) |
 | `wireguardKeys` | `generate` or `scenario` | `generate` | `generate` replaces the scenario's `wireguard` keys (plantgen's fixed-seed keys) with per-experiment ones, at configure and at every pre-start |
 | `verify.timeout`, `verify.clientGrace` | seconds | `15`, `5` | Per-check timeouts in post-start and running |
 | `verify.recheck` | `unprovisioned` or `all` | `unprovisioned` | Which hosts `running` asks again. A check sets minimega's cc filter, which is one per namespace, for a moment; a command that phenix's soh app or a SCORCH component sends from another process in that moment goes to the wrong VM. So by default a host is not asked again once it is `provisioned` (the state is then kept until the next start), and a settled plant gets no cc commands from this app. `all` asks every host on every pass. State of health is the check for a service that stops later |
@@ -277,6 +277,13 @@ once per experiment into `<experiment dir>/cherrymountain/secrets.json` (mode
 0600) and reused on restarts, so the VMs and their already-provisioned
 services agree. Files that hold one are written and injected mode 0600.
 
+A secret may use letters, digits, and `. _ ~ @ % + = : , -`. The service that
+gets it can be stricter: `influxPassword` has 8 to 72 characters,
+`vendorGuacPassword` and `vendorEwsPassword` have 8 to 128 letters, digits, and
+`. _ -`, `vendorTotpSecret` has 16 to 64 Base32 characters, and the web consoles'
+two are below. A value that breaks its rule is refused at configure, and so is a
+hand-edited `secrets.json` (delete the key to regenerate).
+
 - **Vendor persona.** `ridgeline.env` (per technician of `vendorTechnicians`:
   the Guacamole password and TOTP key and the EWS password; the first one's
   from `secrets.vendor*`, the others' kept in `<experiment dir>/cherrymountain/
@@ -307,9 +314,7 @@ services agree. Files that hold one are written and injected mode 0600.
   one also has one of `.+-`, because the Wazuh passwords tool takes only 8 to 64
   characters with an upper case letter, a lower case letter, a digit, and one of
   `.*+?-` (it also puts the password into an `eval`, so the app leaves out `*` and
-  `?`). A value set under `secrets` that breaks its rule is refused at
-  configure, and so is a hand-edited `secrets.json` (delete the key to
-  regenerate). Where they go:
+  `?`). Where they go:
   - Malcolm: for every node the topology gives `cm-malcolm-provision` (malcolm),
     `/etc/default/cm-malcolm-credentials` (0600, `MALCOLM_ADMIN_PASSWORD`),
     which only `cm-malcolm-provision.service` reads, after the topology's own

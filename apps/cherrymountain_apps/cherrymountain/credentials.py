@@ -18,14 +18,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
-from pydantic import BaseModel, SecretStr, field_validator
+from pydantic import BaseModel, SecretStr, ValidationInfo, field_validator
 
-from .metadata import (
-    WAZUH_PASSWORD_SYMBOLS,
-    Secrets,
-    malcolm_password_problem,
-    wazuh_password_problem,
-)
+from .metadata import SECRET_RULES, WAZUH_PASSWORD_SYMBOLS, Secrets
 
 #: Characters of entropy for generated values (token_urlsafe bytes).
 TOKEN_BYTES: Final[int] = 24
@@ -51,24 +46,16 @@ class RangeSecrets(BaseModel):
     vendor_totp_secret: SecretStr
     vendor_ews_password: SecretStr
 
-    @field_validator("wazuh_password")
+    @field_validator(*SECRET_RULES)
     @classmethod
-    def _wazuh_policy(cls, value: SecretStr) -> SecretStr:
+    def _service_rule(cls, value: SecretStr, info: ValidationInfo) -> SecretStr:
         # A stored value too: a hand-edited secrets.json must not reach the VM.
-        if wazuh_password_problem(value.get_secret_value()):
+        problem: str | None = SECRET_RULES[str(info.field_name)](
+            value.get_secret_value()
+        )
+        if problem:
             raise ValueError(
-                "wazuh_password in secrets.json does not meet the Wazuh password "
-                "policy; delete it to regenerate"
-            )
-        return value
-
-    @field_validator("malcolm_password")
-    @classmethod
-    def _malcolm_policy(cls, value: SecretStr) -> SecretStr:
-        if malcolm_password_problem(value.get_secret_value()):
-            raise ValueError(
-                "malcolm_password in secrets.json is not usable as the Malcolm "
-                "password; delete it to regenerate"
+                f"{info.field_name} in secrets.json: {problem}; delete it to regenerate"
             )
         return value
 

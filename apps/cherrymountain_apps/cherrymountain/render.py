@@ -160,8 +160,12 @@ def env_file(values: dict[str, str | int]) -> str:
                 f"environment value for {key} has a character the file cannot hold"
             )
         # Operator-set secrets are limited to shell-safe characters
-        # (metadata.SECRET_CHARS), so only spaces need quoting here.
-        lines.append(f'{key}="{text}"' if " " in text else f"{key}={text}")
+        # (metadata.SECRET_CHARS), so only a space and a tilde need quotes: the
+        # shell expands `~` at the start of a value and after a colon. Quoting
+        # every value would break cm_vendor_sql.py and cm_vendor_session.py,
+        # which read ridgeline.env without removing quotes.
+        quote: str = '"' if set(text) & {" ", "~"} else ""
+        lines.append(f"{key}={quote}{text}{quote}")
     return "\n".join(lines) + "\n"
 
 

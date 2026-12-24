@@ -14,6 +14,7 @@ strict mode, so ``"false"`` is not a bool and ``"502"`` is not a port.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Annotated, Any, ClassVar, Literal
 
 from phenix_apps.apps.scorch.app import Hostname, Interface, Name, Seconds
@@ -25,6 +26,7 @@ from pydantic import (
     Field,
     SecretStr,
     Tag,
+    ValidationInfo,
     field_validator,
 )
 from pydantic.alias_generators import to_camel
@@ -204,6 +206,48 @@ def malcolm_password_problem(value: str) -> str | None:
     return None
 
 
+#: InfluxDB's setup API refuses any other length.
+INFLUX_PASSWORD_LENGTH: tuple[int, int] = (8, 72)
+#: What cm_vendor_sql.py on dmz-jump takes for the vendor's passwords and TOTP
+#: key. With any other value the Guacamole stack does not start there.
+VENDOR_PASSWORD: re.Pattern[str] = re.compile(r"^[A-Za-z0-9._-]{8,128}$")
+VENDOR_TOTP: re.Pattern[str] = re.compile(r"^[A-Z2-7]{16,64}$")
+
+
+def influx_password_problem(value: str) -> str | None:
+    """Why ``value`` is not a password for InfluxDB, or None."""
+    low, high = INFLUX_PASSWORD_LENGTH
+    if not low <= len(value) <= high:
+        return f"the InfluxDB password must have {low} to {high} characters"
+    return None
+
+
+def vendor_password_problem(value: str) -> str | None:
+    """Why ``value`` is not a password for the vendor's accounts, or None."""
+    if not VENDOR_PASSWORD.fullmatch(value):
+        return "a vendor password must have 8 to 128 characters: letters, digits, and . _ -"
+    return None
+
+
+def vendor_totp_problem(value: str) -> str | None:
+    """Why ``value`` is not a TOTP key for the vendor's account, or None."""
+    if not VENDOR_TOTP.fullmatch(value):
+        return "the vendor TOTP key must be 16 to 64 Base32 characters (A to Z, 2 to 7)"
+    return None
+
+
+#: The rule of each service that is stricter than SECRET_CHARS, by field. It is
+#: checked here because the VM that refuses a value only says so in its journal.
+SECRET_RULES: dict[str, Callable[[str], str | None]] = {
+    "influx_password": influx_password_problem,
+    "malcolm_password": malcolm_password_problem,
+    "wazuh_password": wazuh_password_problem,
+    "vendor_guac_password": vendor_password_problem,
+    "vendor_ews_password": vendor_password_problem,
+    "vendor_totp_secret": vendor_totp_problem,
+}
+
+
 class Secrets(Closed):
     """Range-only credentials. Each one that is not set is generated once per
     experiment and kept in the experiment directory, never logged."""
@@ -217,24 +261,17 @@ class Secrets(Closed):
             )
         return value
 
-    @field_validator("wazuh_password")
+    @field_validator(*SECRET_RULES)
     @classmethod
-    def _wazuh_policy(cls, value: SecretStr | None) -> SecretStr | None:
-        problem: str | None = (
-            None if value is None else wazuh_password_problem(value.get_secret_value())
-        )
-        if problem:
-            raise ValueError(problem)
-        return value
-
-    @field_validator("malcolm_password")
-    @classmethod
-    def _malcolm_policy(cls, value: SecretStr | None) -> SecretStr | None:
-        problem: str | None = (
-            None if value is None else malcolm_password_problem(value.get_secret_value())
-        )
-        if problem:
-            raise ValueError(problem)
+    def _service_rule(
+        cls, value: SecretStr | None, info: ValidationInfo
+    ) -> SecretStr | None:
+        if value is not None:
+            problem: str | None = SECRET_RULES[str(info.field_name)](
+                value.get_secret_value()
+            )
+            if problem:
+                raise ValueError(problem)
         return value
 
     openplc_password: SecretStr | None = None

@@ -113,7 +113,7 @@ class SignInError(Exception):
 
 def read_env(path: Path) -> dict[str, str]:
     """KEY=VALUE lines of an /etc/default file (the app writes them, quoting a
-    value only when it has a space). A missing file is an empty one."""
+    value only when it has a space or a tilde). A missing file is an empty one."""
     values: dict[str, str] = {}
     try:
         text: str = path.read_text(encoding="utf-8")
