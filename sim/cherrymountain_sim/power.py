@@ -19,7 +19,8 @@ holds it open, 0 leaves it closed, because a stopped PLC writes 0; releasing
 52-M's trip command resets its relay), the PV inverter (power limit =
 min(site limit, utility limit); IEEE 1547 trip within 2 s of losing the MSB
 and a 300 s return-to-service delay), the BESS PCS (state of charge with
-95 % one-way efficiency, held between 10 % and 95 %), and the genset and ATS
+95 % one-way efficiency, held between 10 % and 95 %; it runs while the
+utility's enable and the site's enable are both on), and the genset and ATS
 (start on utility loss, transfer about 10 s after it, retransfer after a
 120 s stable-source timer, 300 s cool-down).
 
@@ -120,6 +121,7 @@ AUTO_COMMANDS: dict[str, Value] = {
     "pv-inverter.site_limit_pct": 100.0,
     "pv-inverter.utility_limit_pct": 100.0,
     "bess-pcs.enable": True,
+    "bess-pcs.site_enable": True,
     "bess-pcs.p_sp_kw": 0.0,
     "bess-pcs.utility_p_sp_kw": 0.0,
     "gen-ats.gen_start": False,
@@ -647,7 +649,8 @@ class PowerFederate(Federate):
             else self.num("bess-pcs.p_sp_kw")
         )
         self._bms(dt)
-        if not (g.bess_connected and self.on("bess-pcs.enable")) or g.bess_fault:
+        enabled = self.on("bess-pcs.enable") and self.on("bess-pcs.site_enable")
+        if not (g.bess_connected and enabled) or g.bess_fault:
             sp = 0.0
         sp = min(max(sp, -100.0), 100.0)
         if sp > 0 and g.soc_pct <= 10.0 or sp < 0 and g.soc_pct >= 95.0:

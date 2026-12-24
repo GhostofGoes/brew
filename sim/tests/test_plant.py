@@ -665,6 +665,36 @@ def test_a_simulated_week_under_the_plc_power_schedule(
     assert all(s.shed == 0 for s in samples[3:])
 
 
+@pytest.mark.parametrize("device", ["pv-inverter", "bess-pcs"])
+def test_a_utility_disable_stands_while_plc_power_runs(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine], device: str
+) -> None:
+    """The utility turns an inverter off once (rtu-der, DNP3 BO 4 or 5). plc-power
+    writes all its outputs on every scan, but the enable is not one of them, so the
+    inverter stays off until the utility turns it on again."""
+    clock = ClockConfig(start="2026-07-15T12:00:00-06:00", speedup=1.0)
+    config = full.model_copy(update={"clock": clock})
+    link = PlcLink("plc-power", make_plc(), GENERATED / "full" / "tags.json")
+    lf = LocalFederation(config, ["power"], [link])
+    power = lf.feds["power"]
+    assert isinstance(power, PowerFederate)
+    keys = {ld.name: ld.key for ld in power.cfg.loads}
+    lf.values |= {keys["boiler"]: 220.0, keys["chiller"]: 100.0, "weather/ghi.wm2": 400.0}
+
+    def output() -> float:
+        return power.grid.pv_kw if device == "pv-inverter" else power.grid.bess_kw
+
+    lf.run(20)
+    assert output() > 20.0  # PV in the sun, the battery holding the demand cap
+    power.write(f"{device}.enable", False)
+    for _ in range(60):
+        lf.step(1.0)
+        assert output() == 0.0
+    power.write(f"{device}.enable", True)
+    lf.run(5)
+    assert output() > 20.0
+
+
 def test_a_genset_exercise_event_is_not_an_outage_to_plc_power(
     full: HelicsConfig, make_plc: Callable[[], PlcEngine]
 ) -> None:

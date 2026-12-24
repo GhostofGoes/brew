@@ -198,6 +198,21 @@ def test_an_explicit_zero_kw_utility_dispatch_holds_the_bess(power: PowerFederat
     assert power.grid.bess_kw > 10.0
 
 
+@pytest.mark.parametrize("point", ["enable", "site_enable"])
+def test_the_battery_runs_only_while_both_enables_are_on(
+    power: PowerFederate, point: str
+) -> None:
+    """The utility and the site can each take the battery off line; a stopped
+    plc-power writes 0 to the site's enable."""
+    _load(power, 1.0)
+    power.step(1.0)
+    power.step(1.0)
+    assert power.grid.bess_kw > 10.0
+    power.write(f"bess-pcs.{point}", 0)
+    power.step(1.0)
+    assert power.grid.bess_kw == 0.0
+
+
 # -- the ATS controller clock (DESIGN.md §7.3, §9.4) --------------------------------------
 
 MDT: dt.timezone = dt.timezone(dt.timedelta(hours=-6))

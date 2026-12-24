@@ -168,7 +168,6 @@ class PlcPowerModel:
         overnight = self.clk_ok and (minute >= ONPEAK_END or minute < BREW_START)
         self._month(v, time_ns)
         self._exercise(v, shed, dow, minute, time_ns)
-        v["PWR_PV_HS01_CMD"] = 1
         v["PWR_PV_JC01_SP"] = PV_SITE_LIMIT
         self._dispatch(v, shed, onpeak, overnight)
         self._demand(v)
@@ -270,7 +269,7 @@ class PlcPowerModel:
         self, v: defaultdict[str, int], shed: bool, onpeak: bool, overnight: bool
     ) -> None:
         """BESS: demand cap, on-peak shift, PV surplus, overnight recharge."""
-        v["PWR_BESS_HS01_CMD"] = 1
+        v["PWR_BESS_HS02_CMD"] = 1
         soc = v["PWR_BESS_EY01_PV"]
         reserve = v["PWR_DMD_EY01_SP"] * 10
         shift_floor = SOC_EMPTY

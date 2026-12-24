@@ -20,7 +20,7 @@ from plantgen.allocate import (
     FUXA_MEMADDRESS,
     MASTER_FC,
     OTSIM_BASE,
-    READ_HOLDING_FC,
+    READ_ONLY_FC,
     SPACE_FOR_TYPE,
     Allocation,
     IecAddress,
@@ -40,8 +40,8 @@ from plantgen.model import (
 )
 
 #: modbus_master function code -> ot-sim space.
-FC_SPACE: dict[int, str] = {fc: space for space, fc in MASTER_FC.items()} | {
-    READ_HOLDING_FC: "holding"
+FC_SPACE: dict[int, str] = {
+    fc: space for table in (MASTER_FC, READ_ONLY_FC) for space, fc in table.items()
 }
 
 

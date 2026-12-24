@@ -492,7 +492,9 @@ device_types:
     p_kw: { type: analog-read, scaling: 1 }
     limit_pct: { type: analog-read, scaling: 1 }
     connected: { type: binary-read }
-    enable: { type: binary-read-write }
+    # The enables belong to the utility: rtu-der writes them (DNP3 BO 4 and 5)
+    # and plc-power only reads them, so a DERMS disable is not written back.
+    enable: { type: binary-read-write, written_by: rtu-der }
     site_limit_pct: { type: analog-read-write, scaling: 1 }
     utility_limit_pct: { type: analog-read-write, scaling: 1, written_by: rtu-der }
   bess-pcs:
@@ -500,7 +502,7 @@ device_types:
     soc_pct: { type: analog-read, scaling: 1 }
     connected: { type: binary-read }
     fault: { type: binary-read }
-    enable: { type: binary-read-write }
+    enable: { type: binary-read-write, written_by: rtu-der }
     p_sp_kw: { type: analog-read-write, scaling: 1, signed: true }
     utility_p_sp_kw: { type: analog-read-write, scaling: 1, signed: true, written_by: rtu-der }
     # Battery management (NFPA 855, UL 9540A): the hottest cell temperature and
@@ -508,6 +510,9 @@ device_types:
     # cell venting ahead of thermal runaway.
     cell_temp_f: { type: analog-read, scaling: 1 }
     offgas_ppm: { type: analog-read, scaling: 0 }
+    # The site's own enable, which plc-power writes. The battery runs only while
+    # both enables are on, so 0 (a stopped PLC too) takes it off line.
+    site_enable: { type: binary-read-write }
   gen-ats:
     gen_kw: { type: analog-read, scaling: 1 }
     ep1_kw: { type: analog-read, scaling: 1 }
@@ -2270,7 +2275,7 @@ areas:
           - { id: JT01.PV, desc: PV inverter output, io: pv-inverter.p_kw, units: kW, range: [0, 150] }
           - { id: JY01.PV, desc: PV active power limit in effect (min of site and utility), io: pv-inverter.limit_pct, units: "%", range: [0, 100] }
           - { id: ZS01.PV, desc: PV inverter connected (IEEE 1547), io: pv-inverter.connected }
-          - { id: HS01.CMD, desc: PV inverter enable, io: pv-inverter.enable }
+          - { id: HS01.CMD, desc: "PV inverter enable (DERMS through rtu-der; read only here)", io: pv-inverter.enable }
           - { id: JC01.SP, desc: PV site limit (plc-power), io: pv-inverter.site_limit_pct, units: "%", range: [0, 100] }
           - { id: JC02.SP, desc: PV utility limit (DERMS through rtu-der; read only here), io: pv-inverter.utility_limit_pct, units: "%", range: [0, 100] }
 
@@ -2295,7 +2300,7 @@ areas:
             io: bess-pcs.fault
             alarms:
               - { kind: state, limit: 1, delay: 1m, rationale: bess-fault }
-          - { id: HS01.CMD, desc: BESS enable, io: bess-pcs.enable }
+          - { id: HS01.CMD, desc: "BESS utility enable (DERMS through rtu-der; read only here)", io: bess-pcs.enable }
           - { id: JC01.SP, desc: BESS power setpoint (plc-power dispatch), io: bess-pcs.p_sp_kw, units: kW, range: [-100, 100] }
           - { id: JC02.SP, desc: BESS utility dispatch (DERMS through rtu-der; read only here), io: bess-pcs.utility_p_sp_kw, units: kW, range: [-100, 100] }
           - id: TT01.PV
@@ -2313,6 +2318,7 @@ areas:
             range: [0, 1000]
             alarms:
               - { kind: high, limit: 50.0, delay: 0s, rationale: bess-offgas }
+          - { id: HS02.CMD, desc: BESS site enable (plc-power), io: bess-pcs.site_enable }
 
       - id: GEN
         name: Standby genset (100 kW) and ATS

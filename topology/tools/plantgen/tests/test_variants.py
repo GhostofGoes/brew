@@ -14,7 +14,7 @@ from plantgen import checks
 from plantgen.allocate import allocate
 from plantgen.apps import bacnet_read_property
 from plantgen.cli import DEFAULT_PLANT, generate
-from plantgen.model import Plant, PlantError, load, load_file
+from plantgen.model import Plant, PlantError, PointSpec, load, load_file
 from plantgen.render import render_all
 from plantgen.wgkeys import derive, public_key, x25519
 
@@ -164,8 +164,8 @@ def test_fep_and_dnp3_master(full_files: dict[str, str]) -> None:
     for kind in ("ai", "ao", "bi", "bo"):
         idx = [p["index"] for p in dnp3["points"] if p["kind"] == kind]
         assert idx == list(range(len(idx))), kind
-    # msb + relay, pv-inverter, bess-pcs (with the BMS cell temperature and off-gas)
-    assert len(kinds) == 6 + 9 + 6 + 9
+    # msb + relay, pv-inverter, bess-pcs (with the BMS and the site's enable)
+    assert len(kinds) == 6 + 9 + 6 + 10
 
 
 # -- OpenPLC ------------------------------------------------------------------------
@@ -184,6 +184,33 @@ def test_externally_written_holding_registers_are_read_with_fc3(
     ]
     assert (16, "40001", "%QW100", 1) in blocks
     assert (3, "40002", "%IW108", 1) in blocks
+
+
+def test_externally_written_coils_are_read_with_fc1(full_files: dict[str, str]) -> None:
+    """rtu-der writes the inverter enables, so plc-power reads them (FC1) into
+    %IX and never writes them back with FC15. The site's own enable for the
+    battery, on the same coils, is still written."""
+    cfg = json.loads(full_files["openplc/plc-power/modbus_master.json"])
+    coils = {
+        d["name"]: [
+            (p["fc"], p["offset"], p["iec_location"][:3], p["len"])
+            for p in d["config"]["io_points"]
+            if p["fc"] in (1, 5, 15)
+        ]
+        for d in cfg
+    }
+    assert coils["pv-inverter"] == [(1, "1", "%IX", 1)]
+    assert coils["bess-pcs"] == [(1, "1", "%IX", 1), (15, "2", "%QX", 1)]
+    tags = {t["name"]: t for t in json.loads(full_files["tags.json"])["tags"]}
+    assert tags["PWR.PV.HS01.CMD"]["written_by"] == "rtu-der"
+    bo = [p["plant_tag"] for p in json.loads(full_files["dnp3/rtu-der.json"])["points"] if p["kind"] == "bo"]
+    assert bo[4:7] == ["PWR.PV.HS01.CMD", "PWR.BESS.HS01.CMD", "PWR.BESS.HS02.CMD"]
+
+
+@pytest.mark.parametrize("kind", ["analog-read", "binary-read"])
+def test_written_by_needs_a_point_a_host_can_write(kind: str) -> None:
+    with pytest.raises(ValueError, match="written_by applies"):
+        PointSpec.model_validate({"type": kind, "written_by": "rtu-der"})
 
 
 def test_opcua_and_s7_plcs_have_no_modbus_slave(full_files: dict[str, str]) -> None:

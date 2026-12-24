@@ -19,7 +19,10 @@
     starts a brew day. Charge: the PV surplus, and from the grid overnight
     (21:00-05:00, off-peak) at RECHARGE_KW, never past the cap, at full rate
     while a brew day is below its reserve. The utility's own dispatch (rtu-der)
-    overrides all this in the inverter.
+    overrides all this in the inverter. The utility also holds an enable for
+    the PV inverter and one for the battery (PWR.PV.HS01, PWR.BESS.HS01), which
+    this program only reads; the site's own enable for the battery is
+    PWR.BESS.HS02, and the battery runs while both are on.
   - PV site limit: 100 % (the utility's limit is applied in the inverter).
   - Month-to-date peak demand from the meter's 15-minute demand, reset at the
     billing-month rollover. The meter's last interval at the rollover belongs
@@ -231,11 +234,10 @@ PROGRAM plc_power
   PWR_DMD_XS04_EXERCISE := ex_cmd OR (PWR_GEN_ZS01_PV AND NOT outage_hold);
 
   (* ---- PV ------------------------------------------------------------------------------- *)
-  PWR_PV_HS01_CMD := TRUE;
   PWR_PV_JC01_SP := PV_SITE_LIMIT;
 
   (* ---- BESS dispatch: demand cap, on-peak shift, PV surplus, overnight recharge ----------- *)
-  PWR_BESS_HS01_CMD := TRUE;
+  PWR_BESS_HS02_CMD := TRUE;
   soc := UINT_TO_DINT(PWR_BESS_EY01_PV);
   reserve := UINT_TO_DINT(PWR_DMD_EY01_SP) * 10;
   shift_floor := SOC_EMPTY;

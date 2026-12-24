@@ -45,6 +45,8 @@ def test_tag_directions_and_scaling_come_from_the_tag_table() -> None:
     assert by_var["PWR_BESS_JT01_PV"].signed and by_var["PWR_BESS_JT01_PV"].scaling == 1
     assert by_var["PWR_BESS_JC02_SP"].direction == "in"  # written by rtu-der
     assert by_var["PWR_BESS_JC01_SP"].direction == "out"
+    assert by_var["PWR_BESS_HS01_CMD"].direction == "in"  # a coil rtu-der writes
+    assert by_var["PWR_BESS_HS02_CMD"].direction == "out"
     assert by_var["PWR_GEN_HS01_CMD"].target == "gen-ats.gen_start"
     assert not any(v.startswith("PWR_DMD_") for v in by_var)  # PLC memory
     assert not any("_ALM_" in v for v in by_var)
