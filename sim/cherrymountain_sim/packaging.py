@@ -605,6 +605,9 @@ class PackagingFederate(Federate):
         elif self.wash_f < WASH_ON_F:
             self.heater = True
         for m in self.machines.values():
+            # The operator takes over what the PLC left, and an OpenPLC that
+            # stops leaves 0 in every output: the machines' speeds too.
+            m.speed_sp = m.spec.rate_bpm
             st = m.pml.state
             if not in_shift or not powered:
                 if st not in (

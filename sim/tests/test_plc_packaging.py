@@ -23,6 +23,7 @@ from cherrymountain_sim.packaging import (
     BOWL_RESERVE_S,
     PANEL_PAUSE_S,
     PANEL_PRESS_S,
+    SPECS,
     STOP_JAM,
     STOP_OPERATOR,
     STOP_STARVED,
@@ -566,6 +567,25 @@ def test_the_built_in_operator_does_not_use_the_panel() -> None:
     rig.scan(600)
     assert rig.pressed == [] and rig.fed.truth()["packaging"]["operator"] == "none"
     assert all(rig.state(m) == State.STOPPED for m in MACHINES)
+
+
+def test_the_built_in_operator_gets_the_line_back_from_a_stopped_plc() -> None:
+    """OpenPLC writes 0 to every output when it stops. The operators took the
+    line back after the hand-off time, but left the machines at speed 0: the
+    line stood in Execute and filled nothing for the rest of the run."""
+    rig = Rig(IN_SHIFT)
+    rig.no_random_jams()
+    rig.scan(300)
+    zeros = [{"tag": tag, "value": 0} for tag in rig.plc.scan(rig.fed.values())]
+    rig.fed.handle_message(json.dumps(zeros))
+    made = rig.fed.bottles_total
+    for _ in range(int(rig.fed.HANDOFF_TIMEOUT_S)):
+        rig.fed.step(1.0)
+    assert rig.fed.bottles_total <= made + 1
+    for _ in range(1200):
+        rig.fed.step(1.0)
+    assert rig.fed.autopilot and rig.fed.bottles_total > made + 500
+    assert {n: m.speed_sp for n, m in rig.fed.machines.items()} == {n: s.rate_bpm for n, s in SPECS.items()}
 
 
 # ---------------------------------------------------------------- the program itself
