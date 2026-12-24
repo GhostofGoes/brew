@@ -37,7 +37,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="cm-viz", description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("--source", choices=("simctl", "local"), default="simctl")
     ap.add_argument(
-        "--simctl-url", default="http://127.0.0.1:8080", help="sim-ctl event API (source simctl)"
+        "--simctl-url", default="http://127.0.0.1:8081", help="sim-ctl event API (source simctl)"
     )
     ap.add_argument(
         "--helics",

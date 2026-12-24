@@ -26,7 +26,9 @@ It must not reach trainees, which is one more reason the server binds
 
 The server binds ``127.0.0.1`` by default: phenix's autotunnel forwards the
 guest port from ``127.0.0.1`` (DESIGN.md §15.3), and MGMT is not an exercise
-network.
+network. Its port is not 8080, because the HELICS root broker that phenix's
+helics app starts on the same host has its web server there, on every
+interface.
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.simctl")
 API: str = "/api/v1"
+DEFAULT_PORT: int = 8081
 #: Event kind -> the federate that applies it.
 EVENT_TARGETS: dict[str, str] = {
     "start-batch": "brewhouse",
@@ -462,7 +465,7 @@ class EventApi:
             state = self.state
         return state.model_dump()
 
-    def serve(self, host: str = "127.0.0.1", port: int = 8080) -> int:
+    def serve(self, host: str = "127.0.0.1", port: int = DEFAULT_PORT) -> int:
         """Start the HTTP server in a daemon thread; returns the bound port."""
         api = self
 

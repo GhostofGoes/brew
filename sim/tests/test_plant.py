@@ -26,6 +26,7 @@ from cherrymountain_sim.tariff import Tariff
 from cherrymountain_sim.utilities import UtilitiesFederate, ph_of
 from cherrymountain_sim.weather import (
     WeatherFederate,
+    WeatherSettings,
     barometric_correction,
     groundwater_f,
     standard_pressure_kpa,
@@ -388,6 +389,16 @@ def test_the_event_api_knows_the_plant(full: HelicsConfig) -> None:
     weather, cellar = build(full, "weather"), build(full, "cellar")
     assert isinstance(weather, WeatherFederate) and isinstance(cellar, CellarFederate)
     assert weather.vessels() == {*cellar.cellar.fermenters, *cellar.cellar.bbts}
+
+
+def test_the_event_api_leaves_8080_to_the_helics_broker(full: HelicsConfig) -> None:
+    """phenix's helics app starts the root broker with its web server on port 8080
+    of every interface of sim-ctl. The weather federate, on the same host, could
+    not bind it and would end before it joins the federation."""
+    fed = build(full, "weather")
+    assert isinstance(fed, WeatherFederate)
+    assert WeatherSettings().event_api_port == simctl.DEFAULT_PORT != 8080
+    assert fed.settings.event_api_port != 8080
 
 
 def test_event_api_contract(

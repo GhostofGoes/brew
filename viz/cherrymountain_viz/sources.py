@@ -116,7 +116,7 @@ class SimctlSource(threading.Thread):
 
     def __init__(
         self,
-        base_url: str = "http://127.0.0.1:8080",
+        base_url: str = "http://127.0.0.1:8081",
         *,
         poll_s: float = 0.5,
         timeout_s: float = 2.0,

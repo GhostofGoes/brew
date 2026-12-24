@@ -47,7 +47,7 @@ from cherrymountain_sim.federate import (
     SimClock,
     Value,
 )
-from cherrymountain_sim.simctl import EventApi, Kpis, State
+from cherrymountain_sim.simctl import DEFAULT_PORT, EventApi, Kpis, State
 
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.weather")
 G: float = 9.80665
@@ -65,7 +65,7 @@ class WeatherSettings(BaseModel):
     site_elevation_m: float = 1585.0
     event_api: bool = True
     event_api_host: str = "127.0.0.1"
-    event_api_port: int = 8080
+    event_api_port: int = DEFAULT_PORT
 
 
 class WeatherSample(BaseModel):
