@@ -914,7 +914,7 @@ alarm_rationale:
     priority: medium
     cause: Grain bed compacted (stuck mash) or runoff faster than the bed allows
     consequence: Runoff stops; long lauter and poor extract
-    action: Reduce runoff, raise the rake and cut the bed, then resume slowly
+    action: Check that the rake lowers and runs (the LAUTER phase starts it); if the pressure keeps rising, Hold the phase to stop the runoff
     response_time: 10m
   kettle-level-high:
     priority: high
