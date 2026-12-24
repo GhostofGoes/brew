@@ -317,7 +317,7 @@ Then do these steps in order:
    they were still starting. Run the checks again with this command:
 
    ```shell
-   docker exec phenix phenix experiment trigger running cherrymountain-ci soh
+   docker exec phenix phenix experiment trigger cherrymountain-ci running soh
    ```
 
 3. Make sure that the simulation runs (`lite` and `full`). Start the tunneler
@@ -837,7 +837,7 @@ docker exec phenix phenix experiment delete cherrymountain-lite    # remove it, 
 - After a `phenix experiment start` from the command line, the five-minute
   status refresh of the app does not run. Start with `workflow apply` or from
   the phenix page. As an alternative, refresh by hand:
-  `docker exec phenix phenix experiment trigger running <experiment> cherrymountain`.
+  `docker exec phenix phenix experiment trigger <experiment> running cherrymountain`.
 - The simulation ends after 7 days (24 hours in `ci`). For a longer exercise,
   stop and start the experiment.
 
