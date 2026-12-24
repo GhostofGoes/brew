@@ -44,6 +44,7 @@ class BrewDay:
         self.knocked_out: list[float] = []  # liters of each brew
         self.extract_out_kg = 0.0  # out of the tun
         self.extract_in_kg = 0.0  # into the kettle
+        self.alpha_mg: list[float] = []  # α-acids in the kettle, each boiling step
         self.cooled_mash_in = False
         phase, start_l, minutes, out_l = "", 0.0, 0.0, 0.0
         for _ in range(10 * 3600):
@@ -62,6 +63,7 @@ class BrewDay:
                 if p.boiling and minutes == 0.0:
                     start_l = p.kettle.liters
                 minutes += p.boiling / 60.0
+                self.alpha_mg.append(sum(mg for mg, _ in p.hops) * p.kettle.liters)
             if phase == "BOIL" and now != "BOIL":
                 lost = 100.0 * (start_l - p.kettle.liters) / start_l
                 self.boils.append((p.kettle.plato, p.kettle.liters, lost / minutes * 60.0))
@@ -128,3 +130,14 @@ def test_the_hlt_takes_no_cold_liquor_while_the_mash_is_struck(day: BrewDay) -> 
     """The refill used to start inside the second mash-in and chill the last of its
     strike liquor by 20 °C: the mash landed at 144 °F."""
     assert not day.cooled_mash_in
+
+
+def test_boiling_off_water_keeps_the_alpha_acids(day: BrewDay) -> None:
+    """The mass in the kettle changes only when hops go in."""
+    levels: list[float] = []
+    for mg in day.alpha_mg:
+        if not levels or mg != pytest.approx(levels[-1], rel=1e-4):
+            levels.append(mg)
+    boil_hops = [h.alpha * h.grams * 1000.0 for h in day.fed.recipe.hops if h.use == "boil"]
+    one_brew = [0.0, boil_hops[0], sum(boil_hops)]
+    assert levels == pytest.approx(one_brew * 2, rel=0.001)

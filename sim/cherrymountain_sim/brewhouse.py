@@ -193,6 +193,12 @@ class Process(BaseModel):
     #: α-acids in the kettle, mg/L each, with their effective boil minutes.
     hops: list[tuple[float, float]] = Field(default_factory=list)
 
+    def rescale_hops(self, liters_before: float) -> None:
+        """Keep the mass of the α-acids when the wort volume changes: boiling
+        off water concentrates them, wort that runs in dilutes them."""
+        ratio = liters_before / max(self.kettle.liters, 1.0)
+        self.hops = [(mg * ratio, t) for mg, t in self.hops]
+
 
 #: Command defaults: every writable rio-brewhouse point.
 DEFAULT_COMMANDS: dict[str, Value] = {
@@ -748,7 +754,10 @@ class BrewhouseFederate(Federate):
         p.mlt.take(out * (1.0 - extract))
         p.dissolved_kg -= out * extract
         p.runoff_l += out
-        p.kettle.add(out, p.mlt.temp_c, p.mlt.plato)
+        if out > 0:
+            before_l = p.kettle.liters
+            p.kettle.add(out, p.mlt.temp_c, p.mlt.plato)
+            p.rescale_hops(before_l)
         rake = self.on("mlt.rake_run")
         if p.runoff_lpm > 0 and not rake:
             p.compaction += 0.0006 * dt
@@ -784,7 +793,9 @@ class BrewhouseFederate(Federate):
             water = k.liters * (1 - k.plato / 100)
             extract = k.liters * k.plato / 100
             water = max(water - evap, 1.0)
+            before_l = k.liters
             k.liters = water + extract
+            p.rescale_hops(before_l)
             k.plato = 100.0 * extract / k.liters
             p.hood_w = evap * H_FG / dt
         if p.boiling:
