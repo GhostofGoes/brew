@@ -758,6 +758,33 @@ def test_a_stop_does_not_wait_for_the_command_before_it(st_packaging: st_engine.
     assert rig.states() == {State.ABORTED}
 
 
+def test_the_low_bowl_alarm_is_for_a_lost_supply_and_not_for_a_jam(st_packaging: st_engine.CompiledPlc) -> None:
+    """The operator got a low-bowl alarm for a jam of the filler, and none for
+    an empty BBT-202, because the switch went out with the filler's Hold."""
+    rig = CompiledRig(st_packaging, IN_SHIFT)
+    for m in rig.fed.machines.values():
+        m.next_jam = float("inf")
+    rig.scan(3)
+    rig.scan(6, hmi={0: RESET, 1: START})
+    rig.scan(120)
+    assert rig.fed.machines["filler"].pml.state == State.EXECUTE
+
+    def alarms() -> tuple[int, int]:
+        return rig.plc.get("PKG_FILLER_YA01_ALM_STATE"), rig.plc.get("PKG_FILLER_LSL01_ALM_STATE")
+
+    rig.fed.dispatch_event(ScenarioEvent(type="jam", params={"machine": "filler", "duration": 300}))
+    rig.scan(200)
+    assert alarms() == (1, 0)
+    rig.scan(200)
+    assert alarms() == (0, 0)
+    rig.fed.apply_input("cellar/beer.supply_psia", 0.0)
+    rig.scan(100)
+    assert alarms() == (0, 1)
+    rig.fed.apply_input("cellar/beer.supply_psia", 24.0)
+    rig.scan(30)
+    assert alarms() == (0, 0)
+
+
 def test_a_held_button_is_one_command_and_the_hmi_goes_first(st_packaging: st_engine.CompiledPlc) -> None:
     plc = st_packaging.fresh()
     given: list[int] = []
