@@ -206,6 +206,30 @@ def test_meter_demand_and_bill() -> None:
     assert m.month_to_date_usd == pytest.approx(91.79 + energy + 200 * 36.80, rel=1e-6)
 
 
+@pytest.mark.parametrize(
+    ("start", "load_kw", "soc", "bess_kw"),
+    [
+        ("2026-07-15T18:00:00-06:00", 20.0, 90.0, 20.0),  # on-peak: no export
+        ("2026-07-15T18:00:00-06:00", 200.0, 90.0, 50.0),
+        ("2026-07-15T18:00:00-06:00", 200.0, 50.0, 0.0),  # the reserve
+        ("2026-07-15T22:00:00-06:00", 40.0, 60.0, -30.0),  # the recharge starts at 21:00
+        ("2026-07-15T01:00:00-06:00", 235.0, 60.0, -5.0),  # and stays under the cap
+        ("2026-07-15T06:00:00-06:00", 40.0, 60.0, 0.0),
+    ],
+)
+def test_the_built_in_dispatch_has_the_limits_of_plc_power(
+    start: str, load_kw: float, soc: float, bess_kw: float
+) -> None:
+    """Before plc-power writes, the federate's own dispatch does not export in the
+    on-peak window and does not lift the import past the demand target at night."""
+    fed = _clocked(start)
+    fed.grid.soc_pct = soc
+    fed.apply_input(next(ld.key for ld in fed.cfg.loads if ld.name == "boiler"), load_kw)
+    for _ in range(5):
+        fed.step(1.0)
+    assert fed.grid.bess_kw == pytest.approx(bess_kw, abs=0.5)
+
+
 def test_an_explicit_zero_kw_utility_dispatch_holds_the_bess(power: PowerFederate) -> None:
     """A utility dispatch of 0 kW is a command, not "no command": it holds the
     BESS at 0 while the site would discharge, and the site dispatch resumes once

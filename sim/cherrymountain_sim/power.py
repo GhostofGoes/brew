@@ -54,8 +54,10 @@ model runs in wall time and only its calendar moves faster under ``speedup``.
 
 Until plc-power writes, a built-in controller does its job: feeders closed,
 inverters enabled, and the BESS dispatch of DESIGN.md §7.3 (hold 15-minute
-demand under the target, recharge overnight to the brew-day minimum, shift
-energy into the weekday 17:00-21:00 window, soak up PV surplus). Authority is
+demand under the target, soak up PV surplus, shift energy into the on-peak
+window without exporting it, and recharge from 21:00 to 05:00 without passing
+the target). It has no brew-day flag, so it always keeps plc-power's brew-day
+reserve (``bess_min_soc_pct``) out of the on-peak shift. Authority is
 per point: a point the PLC or the DER gateway has written follows the write.
 
 **BESS safety** (NFPA 855, UL 9540A; DESIGN.md §18A.3). The BMS reports the
@@ -701,15 +703,16 @@ class PowerFederate(Federate):
         g = self.grid
         s = self.settings
         now = self.now
+        cap = s.demand_target_kw - 10.0
         site_kw = g.p_kw + g.bess_kw  # import without the battery
-        if site_kw > s.demand_target_kw - 10.0 and g.soc_pct > 10.0:
-            return min(site_kw - (s.demand_target_kw - 10.0), 100.0)
+        if site_kw > cap and g.soc_pct > 10.0:
+            return min(site_kw - cap, 100.0)
         if site_kw < 0 and g.soc_pct < 95.0:  # PV surplus
             return max(site_kw, -100.0)
         if self.meter.tariff.onpeak(now) and g.soc_pct > s.bess_min_soc_pct:
-            return 50.0
-        if now.hour < 5 and g.soc_pct < 95.0:
-            return -30.0  # overnight off-peak recharge
+            return min(50.0, max(site_kw, 0.0))  # export earns nothing
+        if (now.hour >= 21 or now.hour < 5) and g.soc_pct < 95.0:
+            return -min(30.0, max(cap - site_kw, 0.0))  # overnight recharge
         return 0.0
 
     # -- publications ------------------------------------------------------------------
