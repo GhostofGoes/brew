@@ -90,12 +90,16 @@ spec:
       cmake --build build -j"$(nproc)" --target install
       ldconfig
 
-      # noble's golang-go is 1.22; a module dependency asks for Go 1.25 or later, so
-      # the go command downloads that toolchain (GOTOOLCHAIN=auto). The build has
-      # network access; an offline build must pre-seed the toolchain and the module
-      # cache in GOMODCACHE. Both caches are scratch and removed below.
-      export GOTOOLCHAIN=auto GOPATH=/var/tmp/otsim-go GOCACHE=/var/tmp/otsim-go/cache GOMODCACHE=/var/tmp/otsim-go/mod
-      make -C src/go install
+      # Only the four Go modules the range runs. `make install` would also build
+      # sunspec, whose rule installs go-jsonschema@latest and with it a newer Go
+      # toolchain. noble's own Go 1.22 builds these four, and GOTOOLCHAIN=local fails
+      # the build when one asks for a newer Go. An offline build must pre-seed the
+      # module cache in GOMODCACHE. Both caches are scratch and removed below.
+      export GOTOOLCHAIN=local GOPATH=/var/tmp/otsim-go GOCACHE=/var/tmp/otsim-go/cache GOMODCACHE=/var/tmp/otsim-go/mod
+      make -C src/go bin/ot-sim-cpu-module bin/ot-sim-modbus-module \
+        bin/ot-sim-logic-module bin/ot-sim-telnet-module
+      install -m 0755 src/go/bin/ot-sim-cpu-module src/go/bin/ot-sim-modbus-module \
+        src/go/bin/ot-sim-logic-module src/go/bin/ot-sim-telnet-module /usr/local/bin/
 
       # noble enforces PEP 668, so the Python modules (including the io module's
       # HELICS federate) live in a venv that the service puts first on PATH.
