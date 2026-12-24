@@ -6,6 +6,9 @@
 update.cooldown_days = 30
 minimum_prek_version = "0.5.10"
 default_language_version.python = "3.12"
+# `prek install` registers only pre-commit without this, and the check of the
+# commit message (conventional-pre-commit) would never run.
+default_install_hook_types = ["pre-commit", "commit-msg"]
 
 # This repository contains the CherryMountain Brewery range: phenix configs,
 # shell/Python injects, the simulation, tools, documentation, and generated
