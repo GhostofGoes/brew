@@ -7,11 +7,16 @@
     - The operator's line command (PKG.LINE.PACKML.CMD, PackML CntrlCmd: 1 Reset,
       2 Start, 3 Stop, 4 Hold, 5 Unhold, 6 Suspend, 7 Unsuspend, 8 Abort,
       9 Clear) is taken once and cleared, so a command is an edge, not a
-      level. It is held on every machine for CMD_SCANS scans and then zeroed:
-      the modbus_master plugin samples the outputs once per poll (100 ms, not
-      in step with the scan), so a one-scan pulse could fall between two
-      polls and never reach the machines. The mode command and speed setpoint
-      go to every machine every scan.
+      level. It is held on every machine for CMD_TIME and then zeroed. The
+      time is set by the slowest link to the machines: ot-sim's I/O module
+      sends the last value of each output once per federation step (1 s), so a
+      shorter pulse, or two commands in one second, could be written and
+      gone between two steps. For the same reason the outputs stay at zero for
+      CMD_TIME before the same command is given again (a machine acts on a
+      change), and a command given while another is out waits for it, the last
+      one given in place of an earlier one that waits. A Stop or an Abort does
+      not wait and cancels what does, but a Stop does not cut an Abort short.
+      The mode command and speed setpoint go to every machine every scan.
     - The operator panel at the filler (PKG.PANEL.HS01.PV) gives the same
       commands: the code of the button being pressed, 0 while none is. A press
       is one line command, taken when the code changes, so a held button does
@@ -51,7 +56,9 @@ PROGRAM plc_packaging
     STATE_HELD : UINT := 11;
     MODE_PRODUCTION : UINT := 1;
     SPEED_MAX : UINT := 600;        (* 60 bottles/min *)
-    CMD_SCANS : UINT := 5;          (* a command stays on the machines 0.5 s *)
+    CMD_STOP : UINT := 3;
+    CMD_ABORT : UINT := 8;
+    CMD_TIME : TIME := T#2s;        (* a command stays on the machines, and off before it repeats *)
     KEG_WASH_ON : UINT := 1650;     (* 165.0 degF *)
     KEG_WASH_OFF : UINT := 1750;    (* 175.0 degF *)
     SHIFT_GAP : TIME := T#4h;       (* stopped this long, the next start is a new shift *)
@@ -61,7 +68,11 @@ PROGRAM plc_packaging
   VAR
     started : BOOL := FALSE;
     cmd : UINT := 0;                (* the command the machines are being given *)
-    cmd_left : UINT := 0;           (* scans the command still stays on them *)
+    cmd_given : UINT := 0;          (* the command they were given last *)
+    cmd_next : UINT := 0;           (* the command that waits for its turn *)
+    cmd_new : UINT := 0;            (* the command taken in this scan *)
+    cmd_urgent : BOOL := FALSE;     (* it is a Stop or an Abort *)
+    cmd_timer : TON;                (* since cmd last changed *)
     panel_last : UINT := 0;         (* the panel's code at the last scan *)
     io_ready : TON;
     stopped_long : TON;
@@ -97,16 +108,32 @@ PROGRAM plc_packaging
     END_IF;
   END_IF;
 
-  (* ---- line command: CMD_SCANS scans to every machine, then cleared -------------------- *)
-  IF PKG_LINE_PACKML_CMD >= 1 AND PKG_LINE_PACKML_CMD <= 9 THEN
-    cmd := PKG_LINE_PACKML_CMD;
-    cmd_left := CMD_SCANS;
-  ELSIF cmd_left > 0 THEN
-    cmd_left := cmd_left - 1;
-  ELSE
-    cmd := 0;
-  END_IF;
+  (* ---- line command: CMD_TIME on every machine, then zero ---------------------------- *)
+  cmd_new := PKG_LINE_PACKML_CMD;
   PKG_LINE_PACKML_CMD := 0;
+  IF cmd_new > 9 THEN
+    cmd_new := 0;
+  END_IF;
+  cmd_urgent := cmd_new = CMD_ABORT OR (cmd_new = CMD_STOP AND cmd <> CMD_ABORT);
+  IF cmd_urgent THEN
+    cmd_next := 0;
+  END_IF;
+  IF cmd_new <> 0 AND cmd_new <> cmd THEN
+    cmd_next := cmd_new;
+  END_IF;
+  cmd_timer(IN := TRUE, PT := CMD_TIME);
+  IF cmd <> 0 AND (cmd_timer.Q OR (cmd_urgent AND cmd_new <> cmd)) THEN
+    cmd := 0;
+    cmd_timer(IN := FALSE, PT := CMD_TIME);
+    cmd_timer(IN := TRUE, PT := CMD_TIME);
+  END_IF;
+  IF cmd = 0 AND cmd_next <> 0 AND (cmd_next <> cmd_given OR cmd_timer.Q) THEN
+    cmd := cmd_next;
+    cmd_given := cmd_next;
+    cmd_next := 0;
+    cmd_timer(IN := FALSE, PT := CMD_TIME);
+    cmd_timer(IN := TRUE, PT := CMD_TIME);
+  END_IF;
   PKG_RINSER_PACKML_CMD := cmd;
   PKG_FILLER_PACKML_CMD := cmd;
   PKG_CODER_PACKML_CMD := cmd;

@@ -1,7 +1,7 @@
 """The packaging federate with a PLC in the loop.
 
-plc-packaging relays the operator's line command to every machine for one
-scan and opens the filler's product valve while the filler executes
+plc-packaging holds the operator's line command on every machine for two
+seconds and opens the filler's product valve while the filler executes
 (``plc/plc-packaging/plc-packaging.st``). The command comes from the HMI or
 from the operator panel at the filler, where the federate's line operator
 starts and stops the shift. These tests run the federate against a Python port
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -40,19 +41,45 @@ from cherrymountain_sim.simctl import JAM_MACHINES, EventRequest
 FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 MACHINES: tuple[str, ...] = ("rinser", "filler", "coder", "labeler", "packer", "kegger")
 LINE_SPEED_BPM: float = 30.0
+CMD_TIME_S: int = 2  # CMD_TIME in plc-packaging.st
+#: The program's scans in one step of the federation (100 ms, 1 s).
+SCANS_PER_SECOND: int = 10
 
 
 class Plc:
     """plc-packaging.st, one call of :meth:`scan` per 1 s federate step."""
 
     line_cmd: int
+    cmd: int
+    cmd_given: int
+    cmd_next: int
+    cmd_s: int
     panel_last: int
     keg_heat: bool
 
     def __init__(self) -> None:
         self.line_cmd = 0
+        self.cmd = self.cmd_given = self.cmd_next = self.cmd_s = 0
         self.panel_last = 0
         self.keg_heat = False
+
+    def _command(self) -> int:
+        """The command on the machines in this scan, from the line's register."""
+        new, self.line_cmd = self.line_cmd, 0
+        urgent = new == Command.ABORT or (new == Command.STOP and self.cmd != Command.ABORT)
+        if urgent:
+            self.cmd_next = 0
+        if new and new != self.cmd:
+            self.cmd_next = new
+        self.cmd_s += 1
+        if self.cmd and (self.cmd_s >= CMD_TIME_S or (urgent and new != self.cmd)):
+            self.cmd = self.cmd_s = 0
+        if not self.cmd and self.cmd_next and (
+            self.cmd_next != self.cmd_given or self.cmd_s >= CMD_TIME_S
+        ):
+            self.cmd = self.cmd_given = self.cmd_next
+            self.cmd_next = self.cmd_s = 0
+        return self.cmd
 
     def scan(self, values: dict[str, Value]) -> dict[str, Value]:
         """One scan: read the field values, return every output."""
@@ -65,7 +92,7 @@ class Plc:
             self.panel_last = panel
             if 1 <= panel <= 9 and self.line_cmd == 0:
                 self.line_cmd = panel
-        cmd, self.line_cmd = self.line_cmd, 0
+        cmd = self._command()
         out: dict[str, Value] = {}
         for machine in MACHINES:
             out[f"{machine}.cmd"] = float(cmd)
@@ -642,7 +669,9 @@ def st_packaging(tmp_path_factory: pytest.TempPathFactory) -> st_engine.Compiled
 
 class CompiledRig:
     """The packaging federate and the compiled program, joined by plantgen's tag
-    table: one scan per federate second (``plcloop.py``)."""
+    table (``plcloop.py``): ten scans of the program per federate second, of
+    which only the last one's outputs reach the federate. ot-sim's I/O module
+    does the same: it keeps the last value of a tag and sends it once a step."""
 
     def __init__(self, plc: st_engine.CompiledPlc, start: str) -> None:
         cfg = HelicsConfig.load(FULL)
@@ -652,12 +681,29 @@ class CompiledRig:
         self.plc = plc.fresh()
         self.link = PlcLink("plc-packaging", self.plc, FULL.parent / "tags.json")
         self.t = 0
+        #: The command the machines were given at each step of the federation.
+        self.given: list[int] = []
 
-    def scan(self, seconds: int = 1) -> None:
+    def scan(self, seconds: int = 1, hmi: dict[int, int] | None = None) -> None:
+        """Run some seconds. ``hmi`` holds the line commands the HMI writes in
+        the first of them, by the scan each one lands before."""
         for _ in range(seconds):
-            self.link.scan(self.fed.values(), {"packaging": self.fed}, float(self.t))
+            values = self.fed.values()
+            for k in range(SCANS_PER_SECOND):
+                if hmi and k in hmi:
+                    self.plc.set("PKG_LINE_PACKML_CMD", hmi[k])
+                last = k == SCANS_PER_SECOND - 1
+                self.link.scan(
+                    values, {"packaging": self.fed} if last else {}, self.t + k / SCANS_PER_SECOND
+                )
+            hmi = None
+            self.given.append(self.fed.machines["filler"].last_cmd)
             self.fed.step(1.0)
             self.t += 1
+
+    def commands(self) -> list[int]:
+        """The commands that reached the machines: every change to one."""
+        return [c for before, c in pairwise([0, *self.given]) if c and c != before]
 
     def states(self) -> set[State]:
         return {m.pml.state for m in self.fed.machines.values()}
@@ -674,6 +720,42 @@ def test_the_compiled_program_takes_the_panels_command(st_packaging: st_engine.C
     assert rig.plc.get("PKG_FILLER_XV01_CMD") == 1 and rig.plc.get("PKG_LINE_XS01_RUN") == 1
     rig.scan(900)
     assert rig.fed.bottles_total > 200
+
+
+@pytest.mark.parametrize("phase", range(SCANS_PER_SECOND))
+def test_a_line_command_reaches_the_machines_whenever_it_is_given(
+    st_packaging: st_engine.CompiledPlc, phase: int
+) -> None:
+    """The federation takes one value of each output a second. A command used
+    to stay on them for 0.6 s, so four in ten, a Stop too, fell between two
+    steps and nothing said so. Two commands in one second lost the first."""
+    rig = CompiledRig(st_packaging, SATURDAY)
+    rig.scan(3)
+    rig.scan(8, hmi={phase: RESET})
+    assert rig.commands() == [RESET] and rig.states() == {State.IDLE}
+    rig.scan(3, hmi={phase: STOP})
+    rig.scan(8, hmi={phase: STOP})  # as soon as the first is off: it comes again
+    assert rig.commands() == [RESET, STOP, STOP] and rig.states() == {State.STOPPED}
+    first = min(phase, SCANS_PER_SECOND - 2)
+    rig.scan(8, hmi={first: RESET, first + 1: START})
+    assert rig.commands()[3:] == [RESET, START]
+    assert all((State.IDLE, State.STARTING) in m.pml.history for m in rig.fed.machines.values())
+
+
+def test_a_stop_does_not_wait_for_the_command_before_it(st_packaging: st_engine.CompiledPlc) -> None:
+    """A Stop or an Abort goes out in the scan it is taken and cancels what
+    waits. A Stop does not cut an Abort short."""
+    abort, hold = int(Command.ABORT), int(Command.HOLD)
+    rig = CompiledRig(st_packaging, SATURDAY)
+    rig.scan(3)
+    rig.scan(6, hmi={0: RESET, 4: START, 9: STOP})
+    assert rig.commands()[-1] == STOP and START not in rig.commands()
+    rig.scan(6, hmi={0: RESET, 2: hold, 8: abort})
+    assert rig.commands()[-1] == abort and hold not in rig.commands()
+    rig.given.clear()
+    rig.scan(8, hmi={0: abort, 1: STOP})
+    assert rig.commands()[0] == abort
+    assert rig.states() == {State.ABORTED}
 
 
 def test_a_held_button_is_one_command_and_the_hmi_goes_first(st_packaging: st_engine.CompiledPlc) -> None:
@@ -693,13 +775,14 @@ def test_a_held_button_is_one_command_and_the_hmi_goes_first(st_packaging: st_en
         scan(START)
     for _ in range(10):
         scan(0)
-    # one command, on the machines for CMD_SCANS scans and one more, then gone
-    assert given == [0] * 3 + [START] * 6 + [0] * 44
+    # one command, on the machines for CMD_TIME, then gone
+    pulse = CMD_TIME_S * SCANS_PER_SECOND
+    assert given == [0] * 3 + [START] * pulse + [0] * (50 - pulse)
     assert plc.get("PKG_LINE_PACKML_CMD") == 0
     given.clear()
     scan(STOP, hmi=int(Command.HOLD))  # both in one scan
     assert given == [int(Command.HOLD)]
-    for _ in range(10):
+    for _ in range(pulse + 10):
         scan(STOP)
     assert STOP not in given  # the press was spent
     scan(0)
