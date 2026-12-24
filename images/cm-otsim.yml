@@ -73,7 +73,7 @@ spec:
       # BACpypes3 and pydantic, in the venv of ot-sim's Python modules (the same
       # pins as the BBMD service in cm-svc).
       export DEBIAN_FRONTEND=noninteractive
-      OTSIM_REF=9dc33047ff9fb474e61c8931c7dac7bf98df38ef
+      OTSIM_REF=15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da
       HELICS_VERSION=3.6.1
       apt-get update
       apt-get install -y --no-install-recommends \

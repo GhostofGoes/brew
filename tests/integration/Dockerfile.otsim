@@ -13,7 +13,7 @@
 #   docker build -f Dockerfile.otsim -t cm-otsim:noble tests/integration
 ARG BASE=ubuntu:24.04
 FROM ${BASE}
-ARG OTSIM_REF=9dc33047ff9fb474e61c8931c7dac7bf98df38ef
+ARG OTSIM_REF=15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da
 ENV DEBIAN_FRONTEND=noninteractive
 # The base image tag is the pin; noble's apt versions move with security fixes.
 # hadolint ignore=DL3008
