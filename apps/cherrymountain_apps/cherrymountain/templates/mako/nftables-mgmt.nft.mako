@@ -11,7 +11,7 @@
 #   - HELICS zmq to the broker (tcp ${broker_ports}) and from the broker to
 #     the federates' cores (tcp ${federate_ports}; the broker assigns each
 #     core a port counted up from just above its own, per host)
-#   - OpenSearch (tcp ${opensearch_port}) and NTP (udp 123) to sim-ctl
+#   - OpenSearch (tcp 9200) and NTP (udp 123) to sim-ctl
 # Everything else in or out of the MGMT interface is counted and dropped.
 
 table inet cm_mgmt
@@ -32,7 +32,7 @@ table inet cm_mgmt {
 % if hub:
 		ip saddr @peers icmp type echo-request accept
 		ip saddr @peers tcp dport { ${broker_ports} } accept
-		ip saddr @peers tcp dport ${opensearch_port} accept
+		ip saddr @peers tcp dport 9200 accept
 		ip saddr @peers udp dport 123 accept
 % endif
 		ip saddr @peers tcp dport ${federate_ports} accept
@@ -47,7 +47,7 @@ table inet cm_mgmt {
 % if not hub:
 		ip daddr ${hub_ip} icmp type echo-request accept
 		ip daddr ${hub_ip} tcp dport { ${broker_ports} } accept
-		ip daddr ${hub_ip} tcp dport ${opensearch_port} accept
+		ip daddr ${hub_ip} tcp dport 9200 accept
 		ip daddr ${hub_ip} udp dport 123 accept
 % endif
 		ip daddr @peers tcp dport ${federate_ports} accept

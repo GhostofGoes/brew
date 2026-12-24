@@ -114,7 +114,6 @@ class MgmtPolicy(Closed):
     #: broker ports. A range that starts above 23414 stops the federation.
     federate_port_min: Port = 23407
     federate_port_max: Port = 23999
-    opensearch_port: Port = 9200
     #: Hosts with a MGMT NIC that keep no policy.
     exclude: list[Hostname] = Field(default_factory=list)
 
@@ -141,7 +140,6 @@ class Historian(Closed):
     records_tags: Annotated[str, Field(pattern=r"^[^/\n]+$")] = (
         r"^(PKG\.(LINE|FILLER|KEG)\.PACKML\.(PROCESSED|DEFECTIVE)|CEL\.BBT20[12]\.LT01\.PV|CEL\.FV10[1-4]\.DT01\.PV)$"
     )
-    influx_port: Port = 8086
     grafana_port: Port = 3000
     mqtt_port: Port = 1883
     #: MQTT topic root of the PackTags/OEE publisher (ISA-95 path).
@@ -155,7 +153,6 @@ class Wazuh(Closed):
 
     manager: Hostname = "wazuh"
     interface: Interface = "IF0"
-    enrollment_port: Port = 1515
     #: Hosts that run an agent and get the enrollment password: an explicit
     #: allowlist (plant.yaml derives it from the conduits to the manager).
     #: Empty means none.
@@ -393,7 +390,6 @@ class OpenPlcHost(HostBase):
     northbound: Literal["modbus_slave", "opcua", "s7comm"] | None = None
     opcua: OpcUa = Field(default_factory=OpcUa)
     s7comm: S7Comm = Field(default_factory=S7Comm)
-    rest_port: Port = 8443
     compile_timeout: Annotated[int, Field(ge=60, le=7200)] = 900
 
 

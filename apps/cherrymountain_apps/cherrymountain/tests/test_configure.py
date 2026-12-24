@@ -131,8 +131,8 @@ def test_unknown_keys_warn_with_did_you_mean(
             "metadata.northbound: Input should be",
         ),
         (
-            lambda b: b["hosts"][3]["metadata"].update({"restPort": "8443"}),
-            "metadata.restPort: Input should be a valid integer",
+            lambda b: b["hosts"][3]["metadata"].update({"compileTimeout": "900"}),
+            "metadata.compileTimeout: Input should be a valid integer",
         ),
         (
             lambda b: b["hosts"].append(
@@ -143,6 +143,11 @@ def test_unknown_keys_warn_with_did_you_mean(
         (
             lambda b: b["metadata"].update({"mgmt": {"enabled": True, "ports": [1]}}),
             "metadata.mgmt.ports: unknown key",
+        ),
+        (
+            # influxd listens on its default port, whatever the clients are told.
+            lambda b: b["metadata"].update({"historian": {"influxPort": 9086}}),
+            "metadata.historian.influxPort: unknown key",
         ),
         (
             lambda b: b["metadata"].update({"simCtl": {"hostname": "sim-ctrl"}}),
@@ -157,6 +162,7 @@ def test_unknown_keys_warn_with_did_you_mean(
         "strict-int",
         "ghost-host",
         "closed-shape",
+        "dead-port",
         "bad-reference",
     ],
 )

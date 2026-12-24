@@ -47,6 +47,10 @@ TEMPLATES: Final[Path] = Path(__file__).parent / "templates"
 STARTUP: Final[str] = "/etc/phenix/startup"
 CONF_DIR: Final[str] = "/etc/cherrymountain"
 OPENPLC_DIR: Final[str] = "/opt/cherrymountain/openplc"
+#: Ports that the images leave at the service's own default. No option moves the
+#: service, so they are no metadata either.
+INFLUX_PORT: Final[int] = 8086
+OPENPLC_PORT: Final[int] = 8443
 #: plant.yaml northbound -> OpenPLC plugin.
 NORTHBOUND_PLUGIN: Final[dict[str, str]] = {
     "modbus": "modbus_slave",
@@ -414,7 +418,7 @@ def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injecti
             {
                 "OPENPLC_USER": OPENPLC_USER,
                 "OPENPLC_PASSWORD": ctx.creds.openplc_password.get_secret_value(),
-                "OPENPLC_PORT": md.rest_port,
+                "OPENPLC_PORT": OPENPLC_PORT,
                 "OPENPLC_COMPILE_TIMEOUT": md.compile_timeout,
                 "CM_PLC_ZIP": f"{OPENPLC_DIR}/{program}.zip",
                 "CM_PLC_CONF": f"{OPENPLC_DIR}/conf",
@@ -556,7 +560,7 @@ def fuxa_settings(ctx: Context, hostname: str, md: FuxaHost) -> dict[str, Any]:
         # TODO(verify): FUXA's InfluxDB 2 DAQ store keys against server/runtime/storage.
         settings["daqstore"] = {
             "type": "influxDB",
-            "url": f"http://{ctx.ip(hist_name, hist_md.interface)}:{ctx.app.historian.influx_port}",
+            "url": f"http://{ctx.ip(hist_name, hist_md.interface)}:{INFLUX_PORT}",
             "organization": ctx.app.historian.org,
             "bucket": md.bucket or md.role,
             "credentials": {"token": ctx.creds.influx_token.get_secret_value()},
@@ -854,7 +858,7 @@ def grafana_datasources(ctx: Context) -> dict[str, Any]:
                 "uid": f"cm-influx-{bucket}",
                 "type": "influxdb",
                 "access": "proxy",
-                "url": f"http://127.0.0.1:{h.influx_port}",
+                "url": f"http://127.0.0.1:{INFLUX_PORT}",
                 "isDefault": index == 0,
                 "jsonData": {
                     "version": "Flux",
@@ -1087,7 +1091,7 @@ def render_historian(ctx: Context, hostname: str, md: HistorianHost) -> list[Inj
         out / "cm-historian.env",
         env_file(
             {
-                "INFLUX_HOST": f"http://127.0.0.1:{h.influx_port}",
+                "INFLUX_HOST": f"http://127.0.0.1:{INFLUX_PORT}",
                 "INFLUX_ORG": h.org,
                 "INFLUX_TOKEN": ctx.creds.influx_token.get_secret_value(),
                 "INFLUX_PASSWORD": ctx.creds.influx_password.get_secret_value(),
@@ -1110,7 +1114,7 @@ def render_historian(ctx: Context, hostname: str, md: HistorianHost) -> list[Inj
         out / "telegraf.conf",
         mako(
             "telegraf.conf.mako",
-            influx_port=h.influx_port,
+            influx_port=INFLUX_PORT,
             org=h.org,
             bucket="oee" if "oee" in h.buckets else h.buckets[-1],
             mqtt_port=h.mqtt_port,
@@ -1783,7 +1787,6 @@ def render_wazuh(ctx: Context) -> dict[str, list[Injection]]:
             env_file(
                 {
                     "WAZUH_MANAGER": manager_ip,
-                    "WAZUH_ENROLLMENT_PORT": cfg.enrollment_port,
                     "WAZUH_AGENT_GROUP": group,
                     "WAZUH_REGISTRATION_PASSWORD": password,
                 }
@@ -1899,7 +1902,6 @@ def render_mgmt(ctx: Context) -> dict[str, list[Injection]]:
                 peers=peers,
                 broker_ports=broker_ports,
                 federate_ports=federate_ports,
-                opensearch_port=policy.opensearch_port,
             ),
         )
         # phenix does not rename the guest's NICs, so the topology's interface

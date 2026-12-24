@@ -130,8 +130,9 @@ def _error_problem(err: Any, hostname: str | None, prefix: str, raw: Any) -> Pro
             message="not a known host type",
             hint=hint,
         )
-    # Drop the discriminator tag pydantic adds to the location.
-    if loc and loc[0] in HOST_TYPES:
+    # Drop the discriminator tag pydantic adds to the location. The app block
+    # has none: there, "historian" is a key.
+    if hostname is not None and loc and loc[0] in HOST_TYPES:
         loc = loc[1:]
     field: str = _path([prefix, *loc]) if loc else prefix
     if kind == "missing":
@@ -380,7 +381,6 @@ def check_topology(
             )
 
 
-def check_references(
 def check_event_port(plant: Any, app: AppMetadata, problems: list[Problem]) -> None:
     """The app looks for the event API where the weather federate serves it."""
     served: Any = plant.spec.federate_sim.get("weather", {}).get("event_api_port")
@@ -395,6 +395,7 @@ def check_event_port(plant: Any, app: AppMetadata, problems: list[Problem]) -> N
         )
 
 
+def check_references(
     app: AppMetadata,
     hosts: dict[str, HostBase],
     nodes: dict[str, Any],
