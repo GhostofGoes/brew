@@ -61,6 +61,31 @@ def test_spunding_setpoint_above_mawp_is_held_by_the_psv() -> None:
     assert fv.co2_vented_g == pytest.approx(fv.psv.vented_g)  # spunding stayed shut
 
 
+def test_an_output_that_falls_to_zero_keeps_the_heads(full: HelicsConfig) -> None:
+    """OpenPLC writes 0 to every output when it stops. That read as a spunding
+    setpoint of 0 psia: FV-103 and FV-104 blew their 12 psig heads into the
+    cellar in one step. A setpoint at site pressure (the entry lockout's) still
+    vents a head."""
+    fed = build(full, "cellar")
+    assert isinstance(fed, CellarFederate)
+    fvs = {u: fed.cellar.fermenters[u] for u in ("FV103", "FV104")}
+    for unit, fv in fvs.items():
+        fed.write(f"{unit.lower()}.spund_sp_psia", AMBIENT_PSIA + 12.0)
+        assert fv.pressure_psia > 24.0
+    fed.step(1.0)
+    before = {u: fv.pressure_psia for u, fv in fvs.items()}
+    for _ in range(40):  # a stop and a start
+        for unit in fvs:
+            fed.write(f"{unit.lower()}.spund_sp_psia", 0)
+        fed.step(1.0)
+        assert not any(fv.spund_open for fv in fvs.values())
+    for unit, fv in fvs.items():
+        assert fv.pressure_psia == pytest.approx(before[unit], abs=0.5)
+    fed.write("fv103.spund_sp_psia", 12.1)
+    fed.step(1.0)
+    assert fvs["FV103"].pressure_psia == pytest.approx(12.1, abs=0.1)
+
+
 def test_forced_carbonation_stone_lifts_the_bbt_psv_into_the_room() -> None:
     """A stone forced fully open (the inhibit defeated) pressurizes the bright
     tank to the PSV, whose vent is counted in the CO2 the room receives."""

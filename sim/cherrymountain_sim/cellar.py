@@ -6,7 +6,7 @@ valve (wall time). See DESIGN.md §6.3, §9.3, and §9.4.
 
 Simplifications: the headspace is treated as CO2 (it is purged quickly by
 fermentation gas), dissolved CO2 is not tracked, and the spunding valve is
-an ideal relief at its setpoint.
+an ideal relief at its setpoint (shut when the setpoint is 0 psia).
 
 Every fermenter and bright tank also has a spring-loaded pressure-relief valve
 (PSV, :class:`cherrymountain_sim.relief.ReliefValve`) at the 15 psig MAWP. It
@@ -410,8 +410,10 @@ class Fermenter:
         self.gas_mol += co2_gps * wall_dt_s / CO2_G_PER_MOL
         self.co2_generated_g += co2_gps * wall_dt_s
         vent_g = 0.0
+        # A setpoint of 0 psia or less holds the valve shut, so an output that
+        # fell to 0 (a stopped OpenPLC) keeps the tank's gas; the PSV is the limit.
         sp = max(self.spund_sp_psia, self.env.ambient_psia)
-        if self.pressure_psia > sp:
+        if self.spund_sp_psia > 0 and self.pressure_psia > sp:
             excess = self.gas_mol - self.mol_at(sp)
             self.gas_mol -= excess
             vent_g = excess * CO2_G_PER_MOL

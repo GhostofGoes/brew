@@ -526,3 +526,19 @@ def test_the_hop_port_purge_draws_co2_and_lets_it_into_the_room(fed: CellarFeder
     fed.apply_input("utilities/co2.supply_psig", 0.0)
     fed.step(1.0)
     assert fed.cellar.hop_purge_slpm == 0.0
+
+
+def test_the_operator_puts_the_serving_tank_on_line(fed: CellarFederate) -> None:
+    """A PLC that stops writes 0 to the outlet valve; the built-in operator took the
+    cellar over 300 s later and left the filler without beer."""
+    serving = fed.cellar.bbts["BBT202"]
+    fed.write("bbt202.outlet_valve", 0)
+    fed.step(1.0)
+    assert not fed.autopilot and fed.cellar.beer_supply_psia == 0.0
+    for _ in range(310):
+        fed.step(1.0)
+    assert fed.autopilot and serving.outlet_open and fed.cellar.beer_supply_psia > 20.0
+    assert not fed.cellar.bbts["BBT201"].outlet_open
+    serving.draw(serving.liquid_l * 0.95)  # 3.5 % left
+    fed.step(1.0)
+    assert not serving.outlet_open

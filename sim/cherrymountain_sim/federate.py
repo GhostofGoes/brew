@@ -50,6 +50,9 @@ AUTO_CRASH_H: float = 240.0
 AUTO_HYST_F: float = 0.5
 AUTO_BBT_F: float = 34.0
 AUTO_CARB_VOL: float = 2.6
+#: The serving tank feeds the filler above this level, % (plc-cellar's
+#: BBT_FEED_MIN_LEVEL).
+AUTO_FEED_MIN_PCT: float = 5.0
 #: The stone closes this far above the target's equilibrium head pressure at
 #: the temperature setpoint (not the measured temperature, which swings with
 #: the glycol hysteresis), so gas that does not dissolve does not build up (psi).
@@ -552,8 +555,9 @@ class CellarFederate(Federate):
     def _autopilot(self) -> None:
         """What plc-cellar does, for runs without a PLC (DESIGN.md 9.6): glycol
         zones on/off around the recipe's setpoint for the fermentation stage,
-        spunding sealed from the diacetyl rest, bright tanks held at 34 °F, and
-        carbonation toward 2.6 vol, stopped while the CO2 relay is open (§6.7)
+        spunding sealed from the diacetyl rest, bright tanks held at 34 °F, the
+        serving tank's outlet open while it holds beer, and carbonation toward
+        2.6 vol, stopped while the CO2 relay is open (§6.7)
         and while the head is above :func:`carb_head_limit_psia` (so neither
         the high-pressure alarm nor the relief valve trips in normal running)."""
         ambient = self.cellar.env.ambient_psia
@@ -572,7 +576,9 @@ class CellarFederate(Federate):
                     fv.set_valve(zone, False)
             fv.spund_sp_psia = ambient + (12.0 if age >= AUTO_REST_H else 1.0)
         relay_ok = self.input(CO2_RELAY_INPUT, 0.0) >= 0.5
-        for bbt in self.cellar.bbts.values():
+        for unit, bbt in self.cellar.bbts.items():
+            serving = unit == self.crew.settings.serving
+            bbt.write("outlet_valve", serving and bbt.level_pct > AUTO_FEED_MIN_PCT)
             temp = float(bbt.read("temp_f"))
             if temp >= AUTO_BBT_F + AUTO_HYST_F:
                 bbt.write("valve", True)
