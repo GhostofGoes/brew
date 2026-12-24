@@ -456,7 +456,7 @@ language = "python"
 entry = "python -m pytest -q -p no:cacheprovider viz"
 additional_dependencies = [
     "pydantic==2.14.4",
-    "websockets==15.0.1",
+    "websockets==17.4",
     "simpy==4.1.2",
     "opendssdirect.py==0.9.4",
     "pytest==9.2.0",

@@ -4112,7 +4112,7 @@ model ([§8.3](#83-recommendation)); the page and `viz/README.md` say so.
 (`viz/cherrymountain_viz/web/vendor/three`, with its license; the npm tarball's
 SHA-256 is in `viz/README.md`), so the air-gapped range loads nothing from a
 CDN. The geometry is built in code; there are no binary assets. The bridge is
-Python (Pydantic frames, `websockets` 15).
+Python (Pydantic frames, `websockets` 17).
 
 **Data path.** The weather federate on sim-ctl subscribes to the snapshot keys
 (`plant.yaml` `snapshot`: the cellar vessels and relief valves, the cellar air
