@@ -1,6 +1,6 @@
 {
   "beerjson": {
-    "version": 1.0,
+    "version": 2.06,
     "recipes": [
       {
         "name": "Fire of the Phenix",
@@ -17,10 +17,10 @@
         },
         "ingredients": {
           "fermentable_additions": [
-            { "name": "2-Row Pale", "type": "grain", "color": { "unit": "Lovi", "value": 1.8 }, "amount": { "unit": "kg", "value": 442.6 } },
-            { "name": "Munich", "type": "grain", "color": { "unit": "Lovi", "value": 9 }, "amount": { "unit": "kg", "value": 30.2 } },
-            { "name": "Crystal 40L", "type": "grain", "color": { "unit": "Lovi", "value": 40 }, "amount": { "unit": "kg", "value": 15.1 } },
-            { "name": "Carapils", "type": "grain", "color": { "unit": "Lovi", "value": 1.5 }, "amount": { "unit": "kg", "value": 15.1 } }
+            { "name": "2-Row Pale", "type": "grain", "yield": { "fine_grind": { "unit": "%", "value": 80 } }, "color": { "unit": "Lovi", "value": 1.8 }, "amount": { "unit": "kg", "value": 442.6 } },
+            { "name": "Munich", "type": "grain", "yield": { "fine_grind": { "unit": "%", "value": 80 } }, "color": { "unit": "Lovi", "value": 9 }, "amount": { "unit": "kg", "value": 30.2 } },
+            { "name": "Crystal 40L", "type": "grain", "yield": { "fine_grind": { "unit": "%", "value": 80 } }, "color": { "unit": "Lovi", "value": 40 }, "amount": { "unit": "kg", "value": 15.1 } },
+            { "name": "Carapils", "type": "grain", "yield": { "fine_grind": { "unit": "%", "value": 80 } }, "color": { "unit": "Lovi", "value": 1.5 }, "amount": { "unit": "kg", "value": 15.1 } }
           ],
           "hop_additions": [
             { "name": "Columbus", "form": "pellet", "alpha_acid": { "unit": "%", "value": 15 }, "amount": { "unit": "kg", "value": 2.72 }, "timing": { "use": "add_to_boil", "step": 1, "duration": { "unit": "min", "value": 60 } } },
@@ -32,7 +32,7 @@
             { "name": "Simcoe", "form": "pellet", "alpha_acid": { "unit": "%", "value": 13 }, "amount": { "unit": "kg", "value": 9.07 }, "timing": { "use": "add_to_fermentation", "time": { "unit": "day", "value": 5 } } }
           ],
           "culture_additions": [
-            { "name": "American Ale (Chico)", "type": "ale", "form": "liquid", "attenuation": { "unit": "%", "value": 81 } }
+            { "name": "American Ale (Chico)", "type": "ale", "form": "liquid", "amount": { "unit": "l", "value": 19 }, "attenuation": { "unit": "%", "value": 81 } }
           ]
         },
         "mash": {
@@ -62,7 +62,7 @@
         "original_gravity": { "unit": "sg", "value": 1.066 },
         "final_gravity": { "unit": "sg", "value": 1.012 },
         "alcohol_by_volume": { "unit": "%", "value": 7.1 },
-        "ibu_estimate": { "method": "Tinseth", "value": 68 },
+        "ibu_estimate": { "method": "Tinseth", "value": { "unit": "IBUs", "value": 68 } },
         "color_estimate": { "unit": "SRM", "value": 7 }
       }
     ]

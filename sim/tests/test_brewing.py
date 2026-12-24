@@ -90,6 +90,7 @@ def test_recipe_meets_its_target_on_site() -> None:
     assert r.name == "Fire of the Phenix"
     assert r.ibu() == pytest.approx(68.0, abs=0.5)
     assert r.ibu(101.325) == pytest.approx(r.ibu() * 1.10, rel=0.02)
+    assert r.ibu_target == 68.0
     assert r.og_plato == pytest.approx(16.1, abs=0.1)
     assert [h.use for h in r.hops].count("dry-hop") == 3
 
