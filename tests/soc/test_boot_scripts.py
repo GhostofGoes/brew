@@ -1,0 +1,169 @@
+"""The boot scripts of the service hosts, on stand-ins for the programs they call: the loader of the
+container images (DESIGN.md 15.7), and the time and name services of ot-svc and inet-traffic (11)."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from soc_paths import INJECTS, node_ip, topology_nodes  # noqa: F401 (the fixture is used by name)
+
+#: /etc/chrony/chrony.conf as phenix's ntp app writes it for a server without a source of its own:
+#: its template src/go/tmpl/templates/chrony_linux.tmpl, rendered with Server true and no Source.
+PHENIX_CHRONY: str = """\
+# /etc/chrony/chrony.conf, configuration for chronyd; see chrony.conf(5) for help
+
+driftfile /var/lib/chrony/chrony.drift
+
+# Step the system clock if offset exceeds 1s, allowing stepping for ~10 min
+# to handle delayed server connectivity after VM startup.
+makestep 1.0 100
+
+# Enable kernel synchronization of the real-time clock (RTC).
+rtcsync
+
+# Specify directory for log files.
+logdir /var/log/chrony
+
+# Specify one or more NTP servers.
+
+# No upstream source; use local clock as time reference.
+local stratum 10
+
+# Allow NTP clients to access this server.
+allow all
+"""
+
+
+def run_with(stand_ins: dict[str, str], script: Path, tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    """Runs a script with the stand-ins (name: body in bash) first on the PATH. ``$CALLS`` is their log."""
+    programs: Path = tmp_path / "bin"
+    programs.mkdir(exist_ok=True)
+    for name, body in stand_ins.items():
+        (programs / name).write_text(f'#!/bin/bash\necho "{name} $*" >> "$CALLS"\n{body}\n')
+        (programs / name).chmod(0o755)
+    return subprocess.run(
+        ["bash", str(script)],
+        env={"PATH": f"{programs}:{os.environ['PATH']}", "CALLS": str(tmp_path / "calls"), **env},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def calls(tmp_path: Path) -> list[str]:
+    return (tmp_path / "calls").read_text().splitlines() if (tmp_path / "calls").is_file() else []
+
+
+# --- cm-load-images ---------------------------------------------------------------------
+
+#: A daemon that answers and holds the images named in $LOADED.
+DOCKER: str = 'case "$1" in image) grep -qxF -- "$3" "$LOADED" ;; esac'
+
+
+def load_images(tmp_path: Path, skopeo: str = "") -> subprocess.CompletedProcess[str]:
+    (tmp_path / "loaded").touch()
+    return run_with(
+        {"docker": DOCKER, "skopeo": skopeo},
+        INJECTS / "docker" / "cm-load-images",
+        tmp_path,
+        CM_IMAGES_LIST=str(tmp_path / "images.list"),
+        LOADED=str(tmp_path / "loaded"),
+    )
+
+
+def image_list(tmp_path: Path, *refs: str) -> list[Path]:
+    """images.list as the INSTALL scripts of the images write it, one ``REF DIRECTORY`` per line."""
+    directories: list[Path] = [tmp_path / f"image-{number}" for number in range(len(refs))]
+    for directory in directories:
+        directory.mkdir()
+    (tmp_path / "images.list").write_text("".join(f"{r} {d}\n" for r, d in zip(refs, directories, strict=True)))
+    return directories
+
+
+def test_every_listed_image_is_loaded_once(tmp_path: Path) -> None:
+    """An image that an interrupted boot already loaded is not copied again. The directories go,
+    because the disk has no room for both copies, and so does the list."""
+    one, two = image_list(tmp_path, "nginx:1", "guacamole/guacd:2")
+    (tmp_path / "loaded").write_text("nginx:1\n")
+    result = load_images(tmp_path)
+    assert result.returncode == 0, result.stderr
+    copies = [call for call in calls(tmp_path) if call.startswith("skopeo")]
+    assert copies == [f"skopeo copy --quiet dir:{two} docker-daemon:guacamole/guacd:2"]
+    assert not one.exists() and not two.exists()
+    assert not (tmp_path / "images.list").exists() and (tmp_path / "images.list.loaded").is_file()
+    assert "PASS" in result.stdout
+    assert load_images(tmp_path).returncode == 0, "the next boot has no list and nothing to do"
+
+
+@pytest.mark.parametrize("fault", ["the directory is missing", "the copy fails"])
+def test_a_failed_load_keeps_the_list(tmp_path: Path, fault: str) -> None:
+    """The unit then fails where an operator sees it, and the next boot tries again."""
+    (directory,) = image_list(tmp_path, "nginx:1")
+    if fault == "the directory is missing":
+        directory.rmdir()
+    result = load_images(tmp_path, skopeo="exit 1")
+    assert result.returncode != 0 and "PASS" not in result.stdout
+    assert (tmp_path / "images.list").is_file()
+    assert directory.exists() == (fault == "the copy fails")
+
+
+# --- ot-svc: chrony ---------------------------------------------------------------------
+
+
+def test_the_time_server_answers_the_plants_networks_only(tmp_path: Path) -> None:
+    conf: Path = tmp_path / "chrony.conf"
+    conf.write_text(PHENIX_CHRONY)
+    hook: Path = INJECTS / "ot-svc" / "60-ot-svc.sh"
+    assert run_with({"systemctl": ""}, hook, tmp_path, CM_CHRONY_CONF=str(conf)).returncode == 0
+    lines: list[str] = conf.read_text().splitlines()
+    assert "allow all" not in lines
+    assert [line for line in lines if line.startswith("allow")] == [
+        "allow 10.10.20.0/24",
+        "allow 10.20.0.0/16",
+        "allow 10.30.10.0/24",
+        "allow 10.40.10.0/24",
+    ]
+    assert "cmdallow 127.0.0.1" in lines and "local stratum 10" in lines
+    assert "systemctl restart --no-block chrony.service" in calls(tmp_path)
+
+    # A reboot without a new inject runs the hook on its own result.
+    before: str = conf.read_text()
+    assert run_with({"systemctl": ""}, hook, tmp_path, CM_CHRONY_CONF=str(conf)).returncode == 0
+    assert conf.read_text() == before
+    assert len([call for call in calls(tmp_path) if "chrony" in call]) == 1
+
+
+# --- ot-svc and inet-traffic: dnsmasq ---------------------------------------------------
+
+RESOLVERS: dict[str, str] = {
+    "ot-svc": "ot-svc/dnsmasq-plant.conf",
+    "inet-traffic": "inet-traffic/dnsmasq-public.conf",
+}
+
+
+@pytest.mark.parametrize("host", sorted(RESOLVERS))
+def test_a_resolver_listens_on_its_own_address(topology_nodes: dict[str, dict], host: str) -> None:  # noqa: F811
+    """With bind-interfaces, dnsmasq does not start on an address that the host does not have, and
+    a hosts file that is not there gives an empty zone."""
+    text: str = (INJECTS / RESOLVERS[host]).read_text()
+    assert re.findall(r"^listen-address=(.*)$", text, re.M) == [node_ip(topology_nodes, host)]
+    injected: dict[str, str] = {i["dst"]: i["src"] for i in topology_nodes[host]["injections"]}
+    assert any(src.endswith(RESOLVERS[host]) and dst.startswith("/etc/dnsmasq.d/") for dst, src in injected.items())
+    for hosts_file in re.findall(r"^addn-hosts=(.*)$", text, re.M):
+        assert hosts_file in injected
+
+
+@pytest.mark.skipif(shutil.which("dnsmasq") is None, reason="dnsmasq is not installed")
+@pytest.mark.parametrize("host", sorted(RESOLVERS))
+def test_dnsmasq_takes_the_configuration(host: str) -> None:
+    result = subprocess.run(
+        ["dnsmasq", "--test", f"--conf-file={INJECTS / RESOLVERS[host]}"], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert result.returncode == 0, result.stderr

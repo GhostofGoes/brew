@@ -22,7 +22,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN export DEBIAN_FRONTEND=noninteractive \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates curl desktop-file-utils git git-lfs gnupg nodejs \
+        ca-certificates curl desktop-file-utils dnsmasq-base git git-lfs gnupg nodejs \
         python3 python3-pip python3-venv systemd \
     && install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL -o /etc/apt/keyrings/docker.asc https://download.docker.com/linux/ubuntu/gpg \
