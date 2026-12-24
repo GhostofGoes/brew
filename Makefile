@@ -17,7 +17,7 @@ lint:
 	@prek run --all-files
 
 install-dev:
-	@command -v prek > /dev/null || pip install 'prek==0.5.11'
+	@prek validate-config prek.toml > /dev/null 2>&1 || pip install 'prek==0.5.11'
 	@prek install
 
 update-actions:
