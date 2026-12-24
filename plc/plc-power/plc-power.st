@@ -23,7 +23,9 @@
   - PV site limit: 100 % (the utility's limit is applied in the inverter).
   - Month-to-date peak demand from the meter's 15-minute demand, reset at the
     billing-month rollover. The meter's last interval at the rollover belongs
-    to the old month, so the peak ignores it for one demand interval.
+    to the old month, so the peak ignores the meter for ROLL_HOLD after it.
+    That is real time, as the meter's interval is, and a little more than one
+    interval, because the meter and the clock are read in separate polls.
   - Weekly genset exercise: Wednesday 10:00 to 16:00 (off-peak), the first
     moment the plant is on the utility with every feeder restored and the set
     at rest, one run per day, EX_RUN under load (30 minutes at 30 % of
@@ -42,9 +44,11 @@
   running exercise finishes on its own timer). The clock is local civil time
   with no daylight-saving shift, as in the simulation; it must not be the
   cellar's compressed fermentation clock (CEL.CLK.KI01).
-  Not retained across a PLC restart: the month's peak, the day of the last
-  exercise (a restart inside the window can exercise twice), and whether a
-  month rollover was seen.
+  Retained across a restart (VAR RETAIN; the runtime's store is turned on by
+  retain.conf, plc/common/pack_zip.py): the month's peak, the month it belongs
+  to and a rollover hold that is running, and the day of the last exercise.
+  A new program starts without them. The setpoints and the brew-day flag go
+  back to their defaults on every start.
   Alarms are generated from alarms.json by plcbuild.py at the ALARMS marker.
 
   Units: raw registers, engineering value x 10 (kW, kvar, V, %), INT where the
@@ -67,7 +71,7 @@ PROGRAM plc_power
     BREW_START : DINT := 300;       (* 05:00, a brew day's first boil *)
     ONPEAK_KW : DINT := 500;        (* 50 kW energy shift *)
     RECHARGE_KW : DINT := 300;      (* 30 kW overnight grid recharge *)
-    DEMAND_INTERVAL : DINT := 15;   (* minutes, the meter's demand interval *)
+    ROLL_HOLD : TIME := T#16m;      (* one meter demand interval (15 min) and a margin *)
     CLK_GOOD_TICKS : INT := 2;      (* steady minutes before the clock is trusted *)
     CLK_MAX_STEP : DINT := 60;      (* most minutes between two readings *)
     CLK_REJECT : TIME := T#10s;     (* readings that do not fit this long: a jump *)
@@ -77,6 +81,14 @@ PROGRAM plc_power
     EX_END : DINT := 960;           (* 16:00: the last start; EX_RUN ends before the 17:00 window *)
     EX_RUN : TIME := T#32m;         (* the exercise command, under load *)
     IO_SETTLE : TIME := T#5s;       (* the remote I/O has been read by now *)
+  END_VAR
+
+  VAR RETAIN
+    month_peak : UINT;              (* kW, the month to date; PWR_DMD_JY02_PV is its copy *)
+    month_known : BOOL;
+    last_month : DINT;
+    month_hold : BOOL;              (* the meter still shows the old month's demand *)
+    ex_day : DINT;                  (* the day of the last exercise start *)
   END_VAR
 
   VAR
@@ -103,13 +115,10 @@ PROGRAM plc_power
     clk_ok : BOOL;
     clk_reject_timer : TON;
     clk_stale_timer : TON;
-    month_known : BOOL;
-    last_month : DINT;
-    hold_until : DINT;              (* the peak ignores the meter until this minute *)
+    hold_timer : TON;
     onpeak : BOOL;
     overnight : BOOL;
     ex_cmd : BOOL;
-    ex_day : DINT;                  (* the day of the last exercise start *)
     ex_timer : TON;
     soc : DINT;                     (* % x 10 *)
     reserve : DINT;                 (* % x 10 *)
@@ -126,7 +135,6 @@ PROGRAM plc_power
   IF NOT started THEN
     PWR_DMD_JY01_SP := 250;          (* 250 kW monthly demand cap *)
     PWR_DMD_EY01_SP := 50;           (* 50 % before 05:00 on brew days *)
-    PWR_DMD_JY02_PV := 0;
     started := TRUE;
   END_IF;
   PWR_DMD_JY01_SP := LIMIT(50, PWR_DMD_JY01_SP, 600);
@@ -198,9 +206,13 @@ PROGRAM plc_power
       month_known := TRUE;
     ELSIF month <> last_month THEN
       last_month := month;
-      PWR_DMD_JY02_PV := 0;                  (* the billing month rolled over *)
-      hold_until := now_min + DEMAND_INTERVAL;
+      month_peak := 0;                       (* the billing month rolled over *)
+      month_hold := TRUE;
     END_IF;
+  END_IF;
+  hold_timer(IN := month_hold, PT := ROLL_HOLD);
+  IF hold_timer.Q THEN
+    month_hold := FALSE;
   END_IF;
 
   (* ---- weekly genset exercise ------------------------------------------------------------ *)
@@ -258,9 +270,10 @@ PROGRAM plc_power
 
   (* ---- demand tracking ---------------------------------------------------------------- *)
   demand_kw := PWR_MAIN_JQ01_PV / 10;
-  IF demand_kw > PWR_DMD_JY02_PV AND NOT (clk_ok AND now_min < hold_until) THEN
-    PWR_DMD_JY02_PV := demand_kw;
+  IF demand_kw > month_peak AND NOT month_hold THEN
+    month_peak := demand_kw;
   END_IF;
+  PWR_DMD_JY02_PV := month_peak;
 
   (* ALARMS: plcbuild.py generates the alarm logic here. *)
 END_PROGRAM

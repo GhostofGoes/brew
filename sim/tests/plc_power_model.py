@@ -33,7 +33,6 @@ ONPEAK_END: Final[int] = 1260
 BREW_START: Final[int] = 300
 ONPEAK_KW: Final[int] = 500
 RECHARGE_KW: Final[int] = 300
-DEMAND_INTERVAL: Final[int] = 15
 CLK_GOOD_TICKS: Final[int] = 2
 CLK_MAX_STEP: Final[int] = 60
 CLK_REJECT_NS: Final[int] = 10 * NS
@@ -43,6 +42,15 @@ EX_START: Final[int] = 600
 EX_END: Final[int] = 960
 EX_RUN_NS: Final[int] = 32 * 60 * NS
 IO_SETTLE_NS: Final[int] = 5 * NS
+ROLL_HOLD_NS: Final[int] = 16 * 60 * NS
+#: The program's ``VAR RETAIN``: what a restart keeps.
+RETAINED: Final[tuple[str, ...]] = (
+    "month_peak",
+    "month_known",
+    "last_month",
+    "month_hold",
+    "ex_day",
+)
 
 
 class Ton:
@@ -89,9 +97,11 @@ class PlcPowerModel:
     good_ticks: int
     clk_reject_timer: Ton
     clk_stale_timer: Ton
+    month_peak: int
     month_known: bool
     last_month: int
-    hold_until: int
+    month_hold: bool
+    hold_timer: Ton
     ex_cmd: bool
     ex_day: int
     ex_timer: Ton
@@ -110,9 +120,11 @@ class PlcPowerModel:
         self.good_ticks = 0
         self.clk_reject_timer = Ton()
         self.clk_stale_timer = Ton()
+        self.month_peak = 0
         self.month_known = False
         self.last_month = 0
-        self.hold_until = 0
+        self.month_hold = False
+        self.hold_timer = Ton()
         self.ex_cmd = False
         self.ex_day = 0
         self.ex_timer = Ton()
@@ -120,6 +132,13 @@ class PlcPowerModel:
         self.clk_ok = False
 
     # -- the engine interface (the same as st_engine.CompiledPlc) ---------------------
+
+    def restart(self) -> PlcPowerModel:
+        """The PLC after a restart: a cold start with the retained values put back."""
+        plc = PlcPowerModel()
+        for name in RETAINED:
+            setattr(plc, name, getattr(self, name))
+        return plc
 
     def set(self, name: str, value: int | bool) -> None:
         """Set a located input or operator memory."""
@@ -135,7 +154,6 @@ class PlcPowerModel:
         if not self.started:
             v["PWR_DMD_JY01_SP"] = 250
             v["PWR_DMD_EY01_SP"] = 50
-            v["PWR_DMD_JY02_PV"] = 0
             self.started = True
         v["PWR_DMD_JY01_SP"] = _clamp(v["PWR_DMD_JY01_SP"], 50, 600)
         v["PWR_DMD_EY01_SP"] = min(v["PWR_DMD_EY01_SP"], 100)
@@ -148,7 +166,7 @@ class PlcPowerModel:
         onpeak = self.clk_ok and 1 <= dow <= 5 and ONPEAK_START <= minute < ONPEAK_END
         v["PWR_DMD_XS01_ONPEAK"] = int(onpeak)
         overnight = self.clk_ok and (minute >= ONPEAK_END or minute < BREW_START)
-        self._month(v)
+        self._month(v, time_ns)
         self._exercise(v, shed, dow, minute, time_ns)
         v["PWR_PV_HS01_CMD"] = 1
         v["PWR_PV_JC01_SP"] = PV_SITE_LIMIT
@@ -209,17 +227,16 @@ class PlcPowerModel:
         self.clk_ok = fits and self.good_ticks >= CLK_GOOD_TICKS
         v["PWR_DMD_XS05_CLKOK"] = int(self.clk_ok)
 
-    def _month(self, v: defaultdict[str, int]) -> None:
-        """The billing-month rollover resets the peak (only on a trusted clock)."""
-        if not self.clk_ok:
-            return
+    def _month(self, v: defaultdict[str, int], time_ns: int) -> None:
+        """The billing-month rollover resets the peak (only on a trusted clock) and
+        holds it until the meter has closed an interval of the new month."""
         month = v["PWR_GEN_KI03_PV"]
-        if not self.month_known:
+        if self.clk_ok and not self.month_known:
             self.last_month, self.month_known = month, True
-        elif month != self.last_month:
-            self.last_month = month
-            v["PWR_DMD_JY02_PV"] = 0
-            self.hold_until = self.now_min + DEMAND_INTERVAL
+        elif self.clk_ok and month != self.last_month:
+            self.last_month, self.month_peak, self.month_hold = month, 0, True
+        if self.hold_timer(self.month_hold, ROLL_HOLD_NS, time_ns):
+            self.month_hold = False
 
     def _exercise(
         self, v: defaultdict[str, int], shed: bool, dow: int, minute: int, time_ns: int
@@ -281,9 +298,9 @@ class PlcPowerModel:
     def _demand(self, v: defaultdict[str, int]) -> None:
         """Month-to-date peak 15-minute demand."""
         demand_kw = v["PWR_MAIN_JQ01_PV"] // 10
-        holding = self.clk_ok and self.now_min < self.hold_until
-        if demand_kw > v["PWR_DMD_JY02_PV"] and not holding:
-            v["PWR_DMD_JY02_PV"] = demand_kw
+        if demand_kw > self.month_peak and not self.month_hold:
+            self.month_peak = demand_kw
+        v["PWR_DMD_JY02_PV"] = self.month_peak
 
 
 def _signed(raw: int) -> int:

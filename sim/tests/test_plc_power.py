@@ -20,6 +20,7 @@ import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol, cast
 
 import plc_power_model as model
 import pytest
@@ -51,6 +52,12 @@ OUTPUTS: tuple[str, ...] = (
 )  # fmt: skip
 
 
+class RestartablePlc(PlcEngine, Protocol):
+    """Both engines can be restarted: only the ``VAR RETAIN`` values survive."""
+
+    def restart(self) -> RestartablePlc: ...
+
+
 class Rig:
     """One PLC scanned against a simulated ATS clock and a few plant inputs."""
 
@@ -59,6 +66,7 @@ class Rig:
     t_ns: int
     clock_running: bool
     regs: tuple[int, int, int] | None
+    field: dict[str, int]
 
     def __init__(
         self, plc: PlcEngine, start: str, *, soc: int = 800, import_x10: int = 300
@@ -68,13 +76,23 @@ class Rig:
         self.t_ns = 0
         self.clock_running = True
         self.regs = None  # a raw override of (minute, day, month)
-        for name, value in {
+        self.field = {
             "PWR_GEN_ZS02_PV": 1,  # utility available at the ATS
             "PWR_MAIN_ZS01_PV": 1,  # 52-M closed
             "PWR_BESS_EY01_PV": soc,
             "PWR_MAIN_JT01_PV": import_x10,
-        }.items():
+        }
+        for name, value in self.field.items():
             plc.set(name, value)
+
+    def restart(self, down: dt.timedelta = dt.timedelta(seconds=30), **field: int) -> None:
+        """Stop the PLC for ``down`` and start it: a cold start with its retained
+        values, against the same field devices (``field`` adds to them)."""
+        self.plc = cast("RestartablePlc", self.plc).restart()
+        self.now += down
+        self.t_ns += int(down.total_seconds()) * NS
+        for name, value in (self.field | field).items():
+            self.plc.set(name, value)
 
     def scan(self, seconds: float = 1.0) -> None:
         """Advance ``seconds`` (the clock too, while it runs), then scan once."""
@@ -333,7 +351,8 @@ def test_a_fast_clock_is_followed_up_to_an_hour_per_reading(
 def test_the_peak_resets_at_the_month_rollover(make_plc: Callable[[], PlcEngine]) -> None:
     """The peak follows the meter's 15-minute demand; at the billing-month rollover it
     resets once, and the meter's last interval (the old month's, still on the register)
-    is ignored for one demand interval, then the peak follows the meter again."""
+    is ignored for one demand interval and a minute, then the peak follows the meter
+    again."""
     plc = make_plc()
     rig = Rig(plc, "2026-06-30T23:30:00")
     plc.set("PWR_MAIN_JQ01_PV", 2400)  # 240 kW, an interval of June's
@@ -346,7 +365,9 @@ def test_the_peak_resets_at_the_month_rollover(make_plc: Callable[[], PlcEngine]
     rig.run_until("2026-07-01T00:14:00", 10)
     assert rig.get(PEAK) == 0, "the old month's last interval is not July's"
     plc.set("PWR_MAIN_JQ01_PV", 1300)  # the first July interval: 130 kW
-    rig.run_until("2026-07-01T00:16:00", 10)
+    rig.run_until("2026-07-01T00:15:30", 10)
+    assert rig.get(PEAK) == 0, "the hold is longer than one interval: the polls are not in step"
+    rig.run_until("2026-07-01T00:17:00", 10)
     assert rig.get(PEAK) == 130
     plc.set("PWR_MAIN_JQ01_PV", 900)
     rig.run(3600, 10)
@@ -362,6 +383,109 @@ def test_the_peak_resets_at_a_year_rollover_too(make_plc: Callable[[], PlcEngine
     assert rig.get(PEAK) == 180
     rig.run_until("2027-01-01T00:01:00", 10)
     assert rig.get(PEAK) == 0
+
+
+def test_a_compressed_clock_does_not_carry_the_old_month_over(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """``clock.speedup`` moves the calendar, not the meter: at 60 times real time the
+    old month's interval stands on the register for 15 calendar hours into the new
+    month. It is not taken as the new month's demand."""
+    plc = make_plc()
+    rig = Rig(plc, "2026-07-31T12:00:00")
+    plc.set("PWR_MAIN_JQ01_PV", 2000)
+
+    def run(seconds: int) -> None:
+        for _ in range(seconds):
+            rig.now += dt.timedelta(seconds=59)  # and one more in scan()
+            rig.scan(1.0)
+
+    run(719)
+    assert rig.get(PEAK) == 200 and rig.now.month == 7
+    run(900)  # the meter's interval that the month ended in
+    assert rig.get(PEAK) == 0 and rig.now.month == 8
+    plc.set("PWR_MAIN_JQ01_PV", 300)
+    run(900)
+    assert rig.get(PEAK) == 30
+
+
+# -- what a restart keeps (VAR RETAIN) ---------------------------------------------------
+
+
+def test_the_months_peak_survives_a_restart(make_plc: Callable[[], PlcEngine]) -> None:
+    """The first scan after a restart publishes the peak again, a lower demand does
+    not lower it, and a higher one still raises it."""
+    plc = make_plc()
+    rig = Rig(plc, "2026-07-15T10:00:00")
+    plc.set("PWR_MAIN_JQ01_PV", 2400)
+    rig.trust()
+    assert rig.get(PEAK) == 240
+    rig.restart(PWR_MAIN_JQ01_PV=900)
+    rig.scan()
+    assert rig.get(PEAK) == 240
+    rig.run(300)
+    assert rig.get(PEAK) == 240
+    rig.plc.set("PWR_MAIN_JQ01_PV", 2600)
+    rig.scan()
+    assert rig.get(PEAK) == 260
+
+
+def test_a_month_that_ended_while_the_plc_was_down_resets_the_peak(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """The month the peak belongs to is retained too, so the first trusted reading
+    after a restart in the next month is a rollover, not a first reading."""
+    plc = make_plc()
+    rig = Rig(plc, "2026-07-31T23:30:00")
+    plc.set("PWR_MAIN_JQ01_PV", 2400)
+    rig.trust()
+    rig.restart(dt.timedelta(hours=2), PWR_MAIN_JQ01_PV=500)
+    rig.scan()
+    assert rig.get(PEAK) == 240, "the clock is not trusted yet"
+    rig.trust()
+    assert rig.get(PEAK) == 0
+    rig.run(17 * 60)
+    assert rig.get(PEAK) == 50
+
+
+def test_a_restart_just_after_the_rollover_keeps_the_hold(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """The old month's last interval is still on the meter's register when a PLC
+    restarts minutes after the rollover, and it is still not the new month's."""
+    plc = make_plc()
+    rig = Rig(plc, "2026-07-31T23:50:00")
+    plc.set("PWR_MAIN_JQ01_PV", 2400)
+    rig.trust()
+    rig.run_until("2026-08-01T00:05:00")
+    assert rig.get(PEAK) == 0
+    rig.restart(PWR_MAIN_JQ01_PV=2400)
+    rig.run_until("2026-08-01T00:14:59")
+    assert rig.get(PEAK) == 0
+    rig.plc.set("PWR_MAIN_JQ01_PV", 600)
+    rig.run(20 * 60)
+    assert rig.get(PEAK) == 60
+
+
+def test_a_restart_in_the_window_does_not_exercise_the_genset_twice(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """The day of the last exercise is retained: a PLC that restarts at noon on
+    Wednesday, after the 10:00 run, does not start the set again until next week."""
+    rig = Rig(make_plc(), "2026-07-15T09:57:00")
+    rig.trust()
+    rig.run_until("2026-07-15T10:05:00")
+    assert rig.get(GEN_START) == 1
+    rig.run_until("2026-07-15T12:00:00", 5)
+    rig.restart()
+    starts = 0
+    while rig.now < dt.datetime(2026, 7, 15, 17, 0):
+        rig.scan(5)
+        starts += rig.get(GEN_START)
+    assert starts == 0
+    rig.now = dt.datetime(2026, 7, 22, 9, 55)
+    rig.run_until("2026-07-22T10:10:00", 5)
+    assert rig.get(GEN_START) == 1
 
 
 def test_no_reset_on_an_untrusted_clock_and_one_when_it_returns(
