@@ -25,6 +25,7 @@ from cherrymountain_sim.utilities import (
     CIP_MIN_CAUSTIC_F,
     CIP_MIN_CONTACT_S,
     CIP_MIN_RETURN_MS,
+    CIP_ROOM_C,
     UtilitiesFederate,
 )
 
@@ -165,6 +166,38 @@ def test_wastewater_discharge_record(full: HelicsConfig) -> None:
     rec = fed.truth()["wastewater"]
     assert rec["permit_band"] == [6.0, 9.0] and rec["inhibit_events"] == 1
     assert rec["discharge_ph_min"] is not None
+
+
+def _utilities(full: HelicsConfig, start: str = "") -> UtilitiesFederate:
+    """The utilities federate with the PLC in control: only what a test writes runs."""
+    fed = build(full, "utilities")
+    assert isinstance(fed, UtilitiesFederate)
+    fed.settings = fed.settings.model_copy(update={"autopilot": "off"})
+    if start:
+        hour, minute = map(int, start.split(":"))
+        fed.clock = fed.clock.model_copy(
+            update={"start": fed.clock.start.replace(hour=hour, minute=minute)}
+        )
+    return fed
+
+
+def _cip_pumps(fed: UtilitiesFederate, on: bool) -> None:
+    fed.write("cip.supply_pump", on)
+    fed.write("cip.return_pump", on)
+
+
+def test_an_unheated_cip_circuit_settles_at_room_temperature(full: HelicsConfig) -> None:
+    """The flow used to take a fixed 15 kW, which cooled the water below freezing."""
+    fed = _utilities(full)
+    fed.apply_input("weather/ambient.temp_f", 10.0)  # the skid is indoors
+    _event(fed, "cip-panel", circuit="fv102")
+    _cip_pumps(fed, True)
+    fed.cip.supply_c = 60.0
+    coldest = fed.cip.supply_c
+    for _ in range(6 * 3600):
+        fed.step(1.0)
+        coldest = min(coldest, fed.cip.supply_c)
+    assert coldest >= CIP_ROOM_C and fed.cip.supply_c == pytest.approx(CIP_ROOM_C, abs=0.1)
 
 
 def test_cip_verification_record(full: HelicsConfig) -> None:

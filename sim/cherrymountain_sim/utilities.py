@@ -34,7 +34,11 @@ pH/conductivity mixing model, stepped at 1 s in wall time.
   the discharge point, the volume discharged today, hourly pH samples, and
   the time the valve was commanded while the pH was outside the permit band.
 - **CIP.** The supply solution's conductivity follows the dosed chemical; the
-  return lags it; return flow needs both pumps and a swing-panel route. Rinse
+  return lags it; return flow needs both pumps and a swing-panel route. The
+  caustic comes from a tank that the steam holds at 80 °C, so the supply is at
+  the 175 °F setpoint in about 3 minutes (the 60 kW heater alone would need 40);
+  with no steam through the valve there is no hot caustic. The water and the
+  acid come at room temperature. Rinse
   water returns to drain, carrying the residual chemical to wastewater. Each
   circuit run is logged as a verification record (circuit, chemical, peak
   temperature and return conductivity, proven-flow time; DESIGN.md §5.3).
@@ -77,10 +81,16 @@ CIP_ROUTES: tuple[str, ...] = (
 )
 #: CIP verification (DESIGN.md §5.3, §6.3): a caustic wash counts as verified
 #: when the supply reached this temperature and the return this conductivity
-#: (about 1.5 % NaOH) with flow proven for at least this long.
+#: (about 1.5 % NaOH) with flow proven for at least this long, over the whole
+#: run (the range's wash steps are compressed to 5 minutes each).
 CIP_MIN_CAUSTIC_F: float = 160.0
 CIP_MIN_RETURN_MS: float = 40.0
 CIP_MIN_CONTACT_S: float = 600.0
+#: The caustic tank the steam holds hot, the room the skid stands in, and how
+#: fast the supply takes the temperature of the tank it draws from.
+CIP_CAUSTIC_TANK_C: float = 80.0
+CIP_ROOM_C: float = 20.0
+CIP_SUPPLY_TAU_S: float = 60.0
 #: Records kept in the federate (ground truth carries them on).
 CIP_RECORDS: int = 20
 #: Boiler: ASME Section IV low-pressure steam, safety valve at the MAWP (psig).
@@ -253,7 +263,7 @@ class CipRecord(BaseModel):
 class Cip(BaseModel):
     """CIP skid."""
 
-    supply_c: float = 20.0
+    supply_c: float = CIP_ROOM_C
     supply_ms: float = 0.5
     return_ms: float = 0.5
     chem: int = 0  # +1 caustic, -1 acid: the chemical last dosed
@@ -408,7 +418,7 @@ class UtilitiesFederate(Federate):
         self._air(dt)
         self._co2(dt)
         self.ro_running = self.on("ro.run") and self.bus("msb")
-        self._cip(dt, amb_f)
+        self._cip(dt)
         self._wastewater(dt)
 
     def _operator(self) -> None:
@@ -521,7 +531,7 @@ class UtilitiesFederate(Federate):
         else:
             c.supply_psig = max(c.supply_psig - 2.0 * dt, 0.0)
 
-    def _cip(self, dt: float, amb_f: float) -> None:
+    def _cip(self, dt: float) -> None:
         c = self.cip
         if self.on("cip.caustic_dose"):
             c.chem, target = 1, 80.0
@@ -547,8 +557,13 @@ class UtilitiesFederate(Federate):
             * 60e3
             * min(self.blr.psig / 12.0, 1.0)
         )
-        loss = 300.0 * (c.supply_c - (amb_f - 32) / 1.8) + (15e3 if flowing else 0.0)
+        loss = (300.0 + (270.0 if flowing else 0.0)) * (c.supply_c - CIP_ROOM_C)
         c.supply_c += (q - loss) / (400.0 * WATER_CP) * dt
+        # The pumps draw from a tank: the caustic is hot while steam holds it (with
+        # the valve shut it only recirculates), the water and the acid are not.
+        if flowing and (q > 0 or not self.on("cip.caustic_dose")):
+            tank_c = CIP_CAUSTIC_TANK_C if self.on("cip.caustic_dose") else CIP_ROOM_C
+            c.supply_c += (tank_c - c.supply_c) * min(dt / CIP_SUPPLY_TAU_S, 1.0)
         self._cip_record(dt, route, flowing)
 
     def _cip_record(self, dt: float, route: str | None, flowing: bool) -> None:

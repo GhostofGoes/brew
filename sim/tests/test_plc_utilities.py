@@ -2,15 +2,24 @@
 
 The full and lite plants' program (``plc/plc-utilities/plc-utilities.st``) is
 compiled by strucpp and g++ (``st_engine.py``) and scanned here with its inputs
-set by hand. The tests skip where the toolchain is not installed.
+set by hand, and, for whole washes, in control of the utilities federate. The
+tests skip where the toolchain is not installed.
 """
 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 import st_engine
+
+from cherrymountain_sim.federate import HelicsConfig
+from cherrymountain_sim.local import LocalFederation
+from cherrymountain_sim.plcloop import PlcLink
+from cherrymountain_sim.utilities import CIP_MIN_CAUSTIC_F, CIP_ROOM_C, CIP_ROUTES, UtilitiesFederate
+
+GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full"
 
 SCAN_NS: int = 100_000_000  # the task interval: 100 ms
 START, HOLD, ABORT, RESUME = 1, 2, 3, 0
@@ -270,6 +279,78 @@ def test_the_selector_does_not_move_a_wash_to_another_circuit(template: st_engin
     b.scan(2, UTL_CIP_XC01_CIRCUIT=6)
     b.command(START)
     assert b.plc.get("UTL_CIP_XC01_CIRCUIT") == 6 and b.step == 1 and b.pumps == (1, 1)
+
+
+# -- the wash against the skid's model ----------------------------------------------
+
+
+class Skid:
+    """plc-utilities in control of the utilities federate, a scan a second."""
+
+    def __init__(self, template: st_engine.CompiledPlc, circuit: int = 2) -> None:
+        self.plc = template.fresh()
+        link = PlcLink("plc-utilities", self.plc, GENERATED / "tags.json")
+        self.lf = LocalFederation(HelicsConfig.load(GENERATED / "helics.json"), ["utilities"], [link])
+        fed = self.lf.feds["utilities"]
+        assert isinstance(fed, UtilitiesFederate)
+        self.fed = fed
+        name = CIP_ROUTES[circuit - 1].removeprefix("route_")
+        fed.handle_message(json.dumps({"event": {"type": "cip-panel", "params": {"circuit": name}}}))
+        # what plc-cellar's coils say (peer reads, not field points): CIP is permitted
+        for n in range(4, 11):
+            self.plc.set(f"UTL_CIP_XS{n:02d}_PV", 1)
+        self.lf.run(60)
+        self.plc.set("UTL_CIP_XC01_CIRCUIT", circuit)
+
+    def wash(self) -> tuple[dict[int, float], set[int]]:
+        """One wash from Start to done: the supply temperature (degF) at the end of
+        each step, and the steps in which the temperature deviation alarm was on."""
+        self.plc.set("UTL_CIP_XC01_CMD", START)
+        ends: dict[int, float] = {}
+        alarmed: set[int] = set()
+        for _ in range(6 * STEP_S + 60):
+            self.lf.step(1.0)
+            step = self.plc.get("UTL_CIP_XS01_STEP")
+            ends[step] = self.fed.cip.supply_c * 1.8 + 32
+            if self.plc.get("UTL_CIP_TT01_ALM_DEVIATION"):
+                alarmed.add(step)
+        assert list(ends) == [1, 2, 3, 4, 5, 6, DONE]
+        return ends, alarmed
+
+
+def test_a_wash_run_by_the_plc_is_hot_and_verified(template: st_engine.CompiledPlc) -> None:
+    """The skid's heater used to warm the supply by 14 degF in the caustic step, so
+    no wash the PLC ran could be verified, and the temperature alarm stood through
+    every one of its steps. Three in a row: a wash must not depend on the one before."""
+    skid = Skid(template)
+    room_f = CIP_ROOM_C * 1.8 + 32
+    for n in range(1, 4):
+        ends, alarmed = skid.wash()
+        assert alarmed == set()
+        assert ends[2] == pytest.approx(175.0, abs=2.0)
+        assert ends[1] == pytest.approx(room_f, abs=2.0)
+        assert ends[6] == pytest.approx(room_f, abs=2.0)  # sanitized cold
+        record = skid.fed.cip.records[-1]
+        assert record.verified and record.chemical == "caustic" and record.circuit == "fv101"
+        assert skid.fed.output_value("cip.verified") == n
+    assert skid.fed.output_value("cip.unverified") == 0
+    assert 6.0 <= skid.fed.ph <= 9.0
+
+
+@pytest.mark.parametrize("fault", ["boiler", "steam valve"])
+def test_a_wash_without_steam_alarms_and_is_not_verified(
+    template: st_engine.CompiledPlc, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    skid = Skid(template)
+    if fault == "boiler":
+        skid.fed.blr.low_water = True
+    else:
+        num = skid.fed.num
+        monkeypatch.setattr(skid.fed, "num", lambda tag: 0.0 if tag == "cip.steam_valve_pct" else num(tag))
+    ends, alarmed = skid.wash()
+    assert ends[2] < CIP_MIN_CAUSTIC_F and alarmed == {2}
+    assert not skid.fed.cip.records[-1].verified
+    assert (skid.fed.output_value("cip.verified"), skid.fed.output_value("cip.unverified")) == (0, 1)
 
 
 # -- the CO2 supply shutoff ---------------------------------------------------------

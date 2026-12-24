@@ -2165,8 +2165,10 @@ areas:
             io: cip.supply_f
             units: degF
             range: [32, 212]
+            # Only the caustic step is heated. It lasts 5 minutes, and a healthy
+            # one is at the setpoint in 3.
             alarms:
-              - { kind: deviation, setpoint: TT01.SP, limit: 5.0, delay: 5m, rationale: cip-temp-deviation, suppress: HS01.CMD }
+              - { kind: deviation, setpoint: TT01.SP, limit: 5.0, delay: 4m, rationale: cip-temp-deviation, suppress: XV01.CMD }
           - { id: AT01.PV, desc: CIP return conductivity, io: cip.return_cond_ms, units: mS/cm, range: [0, 200] }
           - { id: FT01.PV, desc: CIP return flow, io: cip.return_gpm, units: gal/min, range: [0, 100] }
           - { id: LT01.PV, desc: Caustic tank level, io: cip.caustic_level_pct, units: "%", range: [0, 100] }
