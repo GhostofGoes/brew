@@ -558,6 +558,33 @@ class BrewhouseFederate(Federate):
             self.batch_id = str(event.params.get("batch_id", ""))
             self.request_brews(int(event.params.get("brews", 2)))
 
+    @property
+    def phase(self) -> int:
+        """The most advanced active phase. While a PLC drives, its phase register has
+        no path to the federate, so this is the phase that the plant is in."""
+        return self.pilot.phase if self.autopilot else PHASES[self._plant_phase()]
+
+    def _plant_phase(self) -> str:
+        """The phase by what the vessels hold and what moves (CIP_READY never shows)."""
+        p = self.proc
+        if p.knocking_out:
+            return "KNOCKOUT"
+        in_the_tun = p.grain_kg > 0
+        boiling_up = self.num("kettle.steam_valve_pct") > 0 or not in_the_tun
+        if p.kettle.level_pct > KETTLE_HEEL_PCT and boiling_up:
+            dosed = self.pilot.whirlpool_dosed or self.on("kettle.whirlpool_valve")
+            return "WHIRLPOOL" if dosed else "BOIL"
+        if in_the_tun and p.runoff_l > 0:
+            return "LAUTER"
+        if self.on("mlt.strike_valve"):
+            return "MASH_IN"
+        if in_the_tun:  # the rake is down for the mash and up for the vorlauf
+            return "MASH_STEP" if p.rake_in < 15.0 else "VORLAUF"
+        if p.mill_hz > 1.0:
+            return "MILL"
+        # Milled grist waits for its liquor (a mash-in can leave a few kilograms).
+        return "HLT_HEAT" if p.grist_kg > 0.5 * self.recipe.grain_kg else "IDLE"
+
     # -- brew requests -----------------------------------------------------------------
 
     def request_brews(self, brews: int) -> None:
@@ -1036,7 +1063,7 @@ class BrewhouseFederate(Federate):
             case "knockout.plato":
                 return p.kettle.plato
             case "batch.phase":
-                return float(self.pilot.phase)
+                return float(self.phase)
             case "batch.completed":
                 return float(p.brews_completed)
             case "batch.active":
@@ -1065,7 +1092,7 @@ class BrewhouseFederate(Federate):
         doc = super().truth()
         p = self.proc
         doc["batch"] = {
-            "phase": self.pilot.phase,
+            "phase": self.phase,
             "batch_id": self.batch_id,
             "autopilot": self.autopilot,
             "panel": {

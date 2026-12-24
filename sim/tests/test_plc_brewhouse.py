@@ -234,6 +234,7 @@ class Rig:
     fed: BrewhouseFederate
     plc: Plc
     max_ibu: float
+    phases: list[float]  # the phases published, in order
 
     def __init__(self) -> None:
         fed = build(HelicsConfig.load(FULL), "brewhouse")
@@ -241,6 +242,7 @@ class Rig:
         self.fed = fed
         self.plc = Plc()
         self.max_ibu = 0.0
+        self.phases = []
 
     def scan(self) -> None:
         """One PLC scan and one federate step, as rio-brewhouse relays them."""
@@ -249,6 +251,9 @@ class Rig:
         assert len(self.fed.handle_message(message)) == len(writes)
         self.fed.step(1.0)
         self.max_ibu = max(self.max_ibu, self.fed.ibu)
+        phase = float(self.fed.output_value("batch.phase"))
+        if self.phases[-1:] != [phase]:
+            self.phases.append(phase)
 
     def run_phase(self, name: str, limit_s: float = 4 * 3600.0) -> float:
         """Start a phase and scan until it completes; its duration in seconds."""
@@ -384,3 +389,21 @@ def test_an_interrupted_knockout_is_counted_once() -> None:
     rig.run_phase("KNOCKOUT")
     assert rig.fed.proc.brews_completed == 1
     assert rig.fed.proc.kettle.liters == 0.0
+
+
+def test_the_published_phase_follows_a_plc_driven_brew(
+    two_brews: tuple[Rig, dict[str, float], dict[str, float], dict[str, float]],
+) -> None:
+    """The federate published the phase of its own operator, which is idle while a PLC
+    drives: 0 for whole brews, in the output and in the ground truth."""
+    rig, _first, _second, _between = two_brews
+    assert rig.phases[:10] == [float(n) for n in range(1, 10)] + [0.0]
+    assert rig.fed.pilot.phase == 0
+
+
+def test_the_ground_truth_names_the_phase_of_a_mash() -> None:
+    rig = Rig()
+    for name in PHASES[:3]:
+        rig.run_phase(name)
+    assert not rig.fed.autopilot
+    assert rig.fed.truth()["batch"]["phase"] == PHASES.index("MASH_STEP") + 1

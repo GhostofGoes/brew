@@ -84,6 +84,7 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     cellar = cp.lf.feds["cellar"]
     fv = cellar.cellar.fermenters["FV101"]  # type: ignore[attr-defined]
     seen: list[int] = []        # the phase of each Start the PLC took (state left Idle)
+    published: list[float] = [0.0]  # the phases the federate published, in order
     first_wort: dict[str, float] = {}
     state = 0
     mash_alarm_s = 0
@@ -92,6 +93,9 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     boiled_plato: list[float] = []  # the wort's gravity as each boil completes
     for _ in range(14 * 3600):
         mash_alarm_s += int(cp.plc.get("BH_MLT_TT01_ALM_DEVIATION"))
+        phase = float(cp.lf.values["brewhouse/batch.phase"])
+        if phase != published[-1]:
+            published.append(phase)
         now = int(cp.plc.get("BH_BATCH_XS01_STATE"))
         if state == 0 and now in (1, 5):
             seen.append(int(cp.plc.get("ACTIVE")))
@@ -112,6 +116,11 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
 
     # the ten phases of each brew, in order, with MASH_STEP once per recipe step
     assert seen == WHOLE_BREW + WHOLE_BREW
+    # the federate publishes the phase that the plant is in, for the ground truth, though no
+    # autopilot runs one (it said 0, idle, all day). The second brew finds the HLT hot.
+    one_brew = [float(n) for n in range(1, 10)]
+    assert published[:11] == [0.0, *one_brew, 0.0]
+    assert [n for n in published[11:] if n != 2.0] == [1.0, *one_brew[2:], 0.0]
     # the request was accepted (both brews) and the plant knows
     assert cp.bh.panel_requests == 2 and cp.bh.panel_accepted == 2 and cp.bh.panel_pending == 0
     assert cp.tag("BATCH.NUMBER") == 2 and cp.tag("BATCH.COMPLETED") == 2
