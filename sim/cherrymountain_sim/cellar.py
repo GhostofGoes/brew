@@ -527,6 +527,8 @@ class Cellar:
 
     def add_leak(self, unit: str, gps: float, seconds: float) -> None:
         """Start a CO2 release at ``unit`` (scenario event)."""
+        if unit not in self.fermenters and unit not in self.bbts:
+            raise KeyError(f"no vessel {unit}")
         self.leaks.append(Leak(unit=unit, gps=gps, remaining_s=seconds))
 
     def leak_gps(self, unit: str) -> float:

@@ -537,7 +537,7 @@ class CellarFederate(Federate):
         """``co2-release``: a leak at a fermenter (DESIGN.md §15.6)."""
         super().on_event(event)
         if event.type == "co2-release":
-            unit = str(event.params.get("fv", "FV-102")).replace("-", "")
+            unit = str(event.params.get("fv", "FV-102")).upper().replace("-", "")
             rate = event.params.get("rate", "high")
             gps = {"low": 2.0, "medium": 10.0, "high": 40.0}.get(str(rate), None)
             gps = float(rate) if gps is None else gps

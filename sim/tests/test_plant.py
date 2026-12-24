@@ -328,6 +328,7 @@ def test_event_durations_accept_sane_values() -> None:
     zero weather-step (hold the step until the next one)."""
     good: list[dict[str, object]] = [
         {"event": "co2-release", "fv": "FV-102", "duration": 30},
+        {"event": "co2-release", "fv": "bbt-202"},
         {"event": "jam", "duration": 86400},
         {"event": "jam", "machine": "filler", "duration": 12.5},
         {"event": "weather-step", "delta_f": -20, "duration": 0},
@@ -347,6 +348,7 @@ def test_a_bad_event_or_message_does_not_stop_the_federate(
     t0 = fed.t
     bad_payloads: list[str] = [
         json.dumps({"event": {"type": "co2-release", "params": {"fv": "FV-102", "duration": "ten"}}}),
+        json.dumps({"event": {"type": "co2-release", "params": {"fv": "FV-999"}}}),
         json.dumps({"event": 5}),
         json.dumps({"event": {"params": {}}}),
         json.dumps([5, "x", None]),
@@ -405,6 +407,9 @@ def test_event_api_contract(full: HelicsConfig) -> None:
             {"event": "start-batch", "recipe": "pilsner"},
             {"event": "start-batch", "brews": 0},
             {"event": "start-batch", "brews": "two"},
+            {"event": "co2-release", "fv": "FV-999"},
+            {"event": "co2-release", "fv": 5},
+            {"event": "co2-release", "fv": True},
             {"event": "co2-release", "fv": "FV-102", "duration": 0},
             {"event": "co2-release", "fv": "FV-102", "duration": "ten"},
             {"event": "co2-release", "fv": "FV-102", "duration": True},

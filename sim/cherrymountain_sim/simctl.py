@@ -59,6 +59,8 @@ EVENT_TARGETS: dict[str, str] = {
     "refrigerant-leak": "utilities",
     "bess-thermal": "power",
 }
+#: The vessels a co2-release can name (DESIGN.md §8.3), without the hyphen.
+CELLAR_VESSELS: frozenset[str] = frozenset({"FV101", "FV102", "FV103", "FV104", "BBT201", "BBT202"})
 #: The genset's nameplate, the most a load bank may add (DESIGN.md §7.1).
 GENSET_RATED_KW: float = 100.0
 #: Most events the history keeps.
@@ -137,8 +139,9 @@ class EventRequest(BaseModel):
                     raise ValueError("weather-step needs delta_f between -60 and 60")
                 _check_duration(p, "weather-step", zero_ok=True)
             case "co2-release":
-                if not p.get("fv"):
-                    raise ValueError("co2-release needs fv (for example FV-102)")
+                fv = p.get("fv")
+                if not isinstance(fv, str) or fv.upper().replace("-", "") not in CELLAR_VESSELS:
+                    raise ValueError("co2-release needs fv, FV-101 to FV-104, BBT-201, or BBT-202")
                 if p.get("rate", "high") not in ("low", "medium", "high"):
                     raise ValueError("co2-release rate is low, medium, or high")
                 _check_duration(p, "co2-release")
