@@ -177,6 +177,28 @@ def test_the_building_vents_as_much_co2_as_the_cellar_released(full: HelicsConfi
         assert fed.cel.co2_ppm - before == pytest.approx(rise, rel=0.01)
 
 
+def test_defrost_and_occupancy_writes_reach_the_equipment(full: HelicsConfig) -> None:
+    """A defrost command heated the coil but did not lock the compressor out, and
+    an occupancy command moved the setpoints but not the fan and the outdoor air."""
+    fed = build(full, "building")
+    assert isinstance(fed, BuildingFederate)
+    fed.clock = fed.clock.model_copy(update={"start": fed.clock.start.replace(hour=1)})
+    fed.apply_input("weather/ambient.temp_f", 60.0)
+    fed.step(10.0)
+    vals = fed.values()
+    assert vals["building/bas-rtu-taproom.econ_pct"] == 0.0 and not vals["building/bas-rtu-taproom.supply_fan"]
+    fed.write("bas-rtu-taproom.occ_mode", 1.0)
+    fed.write("bas-coldroom.defrost", True)
+    for _ in range(360 * 9 + 180):  # 9.5 h
+        fed.step(10.0)
+        assert not fed.values()["building/bas-coldroom.compressor"]
+        if fed.t == 60.0:
+            vals = fed.values()
+            assert vals["building/bas-rtu-taproom.supply_fan"] is True
+            assert vals["building/bas-rtu-taproom.econ_pct"] >= 20.0
+    assert fed.values()["building/bas-coldroom.room_temp_f"] > 42.0
+
+
 def test_taproom_and_cold_room_hold_setpoints(full: HelicsConfig) -> None:
     """On a hot afternoon RTU-1 holds the taproom near 74 °F and the cold room
     stays near 36 °F."""

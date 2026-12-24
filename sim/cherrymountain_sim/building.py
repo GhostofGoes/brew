@@ -8,8 +8,9 @@ spunding valves of the cellar vent in pulses that a slower step would miss):
   (1 − f)·Q_sol, with an RTU (two 17.5 kW DX stages, 40 kW gas heat,
   economizer, supply fan) and an occupancy-driven CO2 balance (taproom open
   11:00-22:00).
-- **Cold room 1R1C.** C·dT/dt = (T_o − T)/R + Q_door − Q_ref·u, with a
-  condensing-unit thermostat (±1.5 °F), four 20-minute defrosts a day, and
+- **Cold room 1R1C.** C·dT/dt = (T_b − T)/R + Q_door + Q_defrost − Q_ref·u, with
+  T_b = 20 °C (the room stands inside the conditioned building), a
+  condensing-unit thermostat (±1.5 °F), four 20-minute defrosts a day (1 kW), and
   random door openings while the taproom is open.
 - **Cellar CO2.** V·dC/dt = G_CO2·10⁶ + Q_vent·(C_out − C), with G_CO2 =
   ṁ_CO2/ρ_CO2 from the cellar federate and ρ_CO2 = 1.51 kg/m³ at the site's
@@ -318,9 +319,9 @@ class BuildingFederate(Federate):
         free = t_out < t - 3.0 and bool(loc["bas-rtu-taproom.cool_stage1"])
         dcv = min(max((tap.co2_ppm - 800.0) / 400.0, 0.0), 1.0) * 50.0
         loc["bas-rtu-taproom.econ_pct"] = (
-            (100.0 if free else 20.0 + dcv) if occ else 0.0
+            (100.0 if free else 20.0 + dcv) if mode == 1 else 0.0
         )
-        loc["bas-rtu-taproom.supply_fan"] = occ or any(
+        loc["bas-rtu-taproom.supply_fan"] = mode == 1 or any(
             bool(loc[k])
             for k in ("bas-rtu-taproom.cool_stage1", "bas-rtu-taproom.heat")
         )
@@ -378,8 +379,8 @@ class BuildingFederate(Federate):
         door = self.t < c.door_until
         if door:
             c.door_open_s += dt
-        defrost = now.hour % 6 == 0 and now.minute < 20
-        self.local["bas-coldroom.defrost"] = defrost
+        self.local["bas-coldroom.defrost"] = now.hour % 6 == 0 and now.minute < 20
+        defrost = self.on("bas-coldroom.defrost")  # the coil's heater, whoever starts it
         sp = f_to_c(self.num("bas-coldroom.setpoint_f"))
         band = 1.5 / 1.8
         want = c.temp_c > sp + band or (c.compressor and c.temp_c > sp - band)
@@ -388,7 +389,7 @@ class BuildingFederate(Federate):
         heat = c.ua * (20.0 - c.temp_c) + (
             c.ua_door * (20.0 - c.temp_c) if door else 0.0
         )
-        heat += 1000.0 if self.on("bas-coldroom.defrost") else 0.0
+        heat += 1000.0 if defrost else 0.0
         heat -= c.q_ref_w if c.compressor else 0.0
         c.temp_c += heat / c.capacity_j_k * dt
         _ = t_out  # the cold room sits inside the conditioned building
