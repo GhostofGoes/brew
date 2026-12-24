@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import struct
 import urllib.error
 from pathlib import Path
@@ -19,6 +20,12 @@ import pytest
 from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
 
 RIDGELINE: Path = INJECTS / "guacamole/ridgeline.env"
+
+#: What the user guide says its Modbus examples for the EWS read and write.
+MODBUS_EXAMPLES: dict[tuple[str, str, int], str] = {
+    ("10.20.10.12", "input", 101): "CEL.FV101.TT01.PV",
+    ("10.20.10.12", "holding", 114): "CEL.BBT201.TT01.SP",
+}
 
 
 def test_totp_matches_the_rfc_6238_vector() -> None:
@@ -200,6 +207,25 @@ def test_plc_tool_validates_the_target() -> None:
     assert cm_plc_tool.Plc(name="plc-cellar", host="10.20.10.12").base == "https://10.20.10.12:8443/api"
     with pytest.raises(ValueError):
         cm_plc_tool.Plc(name="plc-cellar", host="plc-cellar.example.com")
+
+
+def test_the_guides_modbus_examples_reach_the_values_they_name(repo: Path) -> None:
+    """A register that moved, or a setpoint that the PLC program writes itself on every scan (the
+    fermenters follow their profile), would make a person believe that the write path is broken."""
+    guide = (repo / "USER_GUIDE.md").read_text()
+    spaces = {"3": "input", "4": "holding"}
+    examples = {
+        (host, spaces[table], int(register))
+        for table, register, host in re.findall(r"mbpoll -m tcp -a 1 -0 -1 -t (\d) -r (\d+) ([\d.]+)", guide)
+    }
+    assert examples == set(MODBUS_EXAMPLES)
+    generated = json.loads((repo / "topology/plant/generated/full/registers.json").read_text())
+    registers = {(r["slave_space"], r["slave_pdu_address"]): r["tag"] for r in generated["registers"] if r["plc"] == "plc-cellar"}
+    for (_, space, address), tag in MODBUS_EXAMPLES.items():
+        assert registers[space, address] == tag
+    program = (repo / "plc/plc-cellar/plc-cellar-plant.st").read_text()
+    writes = re.findall(r"^\s*CEL_BBT201_TT01_SP := (.*);", program, re.M)
+    assert writes and all(value.isdigit() or "CEL_BBT201_TT01_SP" in value for value in writes), "not the operator's setpoint"
 
 
 def test_plc_tool_log_line_matches_the_wazuh_decoder() -> None:

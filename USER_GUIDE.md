@@ -642,7 +642,7 @@ it in two ways:
 |---|---|
 | PLC status | `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py status --plc plc-cellar --host 10.20.10.12` (expect `STATUS:RUNNING`) |
 | Read a Modbus value (fermenter 101 temperature. 6600 is 66.00 °F) | `mbpoll -m tcp -a 1 -0 -1 -t 3 -r 101 10.20.10.12` |
-| Write a Modbus setpoint | `mbpoll -m tcp -a 1 -0 -1 -t 4 -r 106 10.20.10.12 6400` |
+| Write a Modbus setpoint (bright tank 201 temperature. 3500 is 35.00 °F, and the start value is 3400) | `mbpoll -m tcp -a 1 -0 -1 -t 4 -r 114 10.20.10.12 3500` |
 | Read an OPC UA value from plc-brewhouse (1680 is 168.0 °F) | `/opt/ews-venv/bin/uaread -u opc.tcp://10.20.10.11:4840/openplc/opcua -n "ns=2;s=BH.HLT.TT01.PV"` |
 | Load a PLC program again | `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py upload --plc plc-cellar --host 10.20.10.12 --zip /opt/cherrymountain/ews/programs/plc-cellar.zip` (the PLC compiles for a few minutes) |
 | Read and command a BACnet point | The BAC0 example in [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md#check-it-on-a-running-range) |
@@ -772,14 +772,25 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2
 
 | Run | Name | What it does |
 |---:|---|---|
-| 0 | `vendor-maintenance` | A scripted vendor session uploads a PLC program again. The run makes sure that Wazuh and Malcolm saw it. Then it pauses for the analyst. Type `exit` to continue, which is why the run needs `-it` |
+| 0 | `vendor-maintenance` | A scripted vendor session uploads a PLC program again. The run makes sure that Wazuh and Malcolm saw it. Then it pauses for the analyst until someone ends the pause, as shown below |
 | 1 | `baseline-brew-day` | Requests a brew day and records its first half hour, with packet captures and exports |
 | 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads |
 | 3 | `cellar-co2-leak` | Releases CO₂ at a fermenter, and makes sure that the purge fans and the alarm operate |
 | 4 | `packaging-shift` | Jams packaging machines on a degraded field network |
 
 The command returns only when the run is done. Most runs take 30 to 45
-minutes.
+minutes. The phenix server does the run, and the command only shows its
+progress. **Ctrl+C in the command cancels the run on the server.**
+
+Run 0 stops at the step `analyst-review`, without a time limit. When the
+analyst is done, end the pause on the phenix page:
+
+1. Open `http://<host>:3000/scorch/cherrymountain-brewery`.
+2. In the run `vendor-maintenance`, click `analyst-review`. A terminal opens.
+   It is a shell in the phenix container, and you do not need it.
+3. Click **Exit**. The run continues and collects its evidence. If the button
+   says **Close**, another user opened the terminal first, and that user must
+   click **Exit**.
 
 ### Events by hand
 
@@ -958,7 +969,7 @@ The last command returns the checkout to the branch that it was on.
 | FUXA does not take a value or a button | In your own browser, you are not signed in. Sign in as `operator` ([step 9](#9-passwords)). On an operator station, the sign-in of the station did not work yet. `cat /run/cm-kiosk/status` on its console says why. The station keeps trying, and the SoH check `kiosk-operator-session` shows the same |
 | A brew does not start | Read **Status** on the Batch view. `start refused` names the cause: the brewhouse PLC is not idle (press **Reset**), a vessel has an entry permit, no fermenter is empty, or there is no link to the PLC. If the view shows nothing, run this on the scada-fuxa console: `journalctl -u fuxa \| grep cmBatchEngine` |
 | Malcolm shows no traffic | Run `cm-malcolm-health` on its console. If the status of the app does not say `"dfDefault": "set"` ([step 7](#7-wait-then-check-health)), set the option by hand: `docker exec minimega sh -c 'for p in $(ovs-vsctl --bare --columns=name find interface type=gre); do ovs-vsctl set interface "$p" options:df_default=false; done'` |
-| SCORCH run 0 fails at `analyst-review` | Run it with `docker exec -it` |
+| SCORCH run 0 does not continue after `analyst-review` | It waits for the analyst. End the pause on the phenix page ([Scripted runs](#scripted-runs)). `exit` in the shell of the command does nothing |
 
 ## Known limits
 
