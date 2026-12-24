@@ -4292,8 +4292,7 @@ sceptre-phenix-apps:
   was not built in the sandbox (proxy and disk); hadolint passes.
 - **Not yet run.** Historian, Guacamole, Wazuh, the HMI kiosk, and ground
   truth render and pass their tests, and their images exist
-  ([§15.7](#157-images)), but no VM has run them; `TODO(verify)` notes mark the
-  guesses.
+  ([§15.7](#157-images)), but no VM has run them.
 - **Per-experiment secrets.** Besides the service passwords, the app generates
   the vendor persona (`ridgeline.env`) and replaces the scenario's WireGuard
   keys at configure ([§13](#13-vendor-remote-access)).

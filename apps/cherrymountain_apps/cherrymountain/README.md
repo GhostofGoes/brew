@@ -440,7 +440,7 @@ with the five libraries a plain noble container lacked (`libopenh264-7`,
    on `Xvfb :99 -screen 0 1440x900x24`, with `KIOSK_*` tuning in the environment.
 4. Click Start with `DISPLAY=:99 xdotool mousemove 380 457 click 1` and read FUXA's
    log (`api-signin`, `Client connected with authenticated token`, `unauthorized
-   write attempt from guest`), the account icon (blue when signed in), and the
+   write attempt from guest`), the account icon (orange when signed in), and the
    engine tags with `GET /api/getTagValue` as `admin`.
 
 What it showed, with Chromium 156.0.8078.73 from the image's package, Python 3.12,
@@ -533,9 +533,9 @@ in [HMI kiosk](#hmi-kiosk).
   and pass their tests only, and the Guacamole stack ran once in containers
   outside a VM, with files rendered like the app's. The HMI kiosk's script ran against
   a real FUXA and the image's Chromium on a virtual display, not on its VM
-  ([HMI kiosk](#hmi-kiosk) lists what a first boot must still show). TODO(verify) notes
-  in `render.py` mark guesses: FUXA's InfluxDB DAQ store keys, the s7comm mapping
-  types beyond `int_output`/`int_input`, and the Guacamole schema version.
+  ([HMI kiosk](#hmi-kiosk) lists what a first boot must still show).
+- **S7 bit and memory mappings.** The `s7comm` plugin ran with the `int_output` and
+  `int_input` mappings only. The others follow the plugin's source.
 - The KPIs need `GET /api/v1/kpis` from the sim-ctl event API (the weather
   federate serves it in full and lite). Until it answers, and while its
   `GET /api/v1/health` does not report `ok` (the simulation has not started, or it

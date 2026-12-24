@@ -278,9 +278,9 @@ def s7comm_config(layout: dict[str, Any], port: int) -> dict[str, Any]:
     DB3 %MW, DB4 %IX, DB5 %QX, each from buffer 0. The bit images take one byte
     per eight bits (``DB4.DBX<byte>.<bit>``).
 
-    TODO(verify): the openplc-v4 spike exercised only ``int_output`` and
-    ``int_input``; the memory and bit mappings follow the v4.3.2 plugin source
-    (s7comm_config.c), not a run.
+    The mapping types are the ones in the v4.3.2 plugin's source
+    (s7comm_config.c). ``int_output`` and ``int_input`` ran in the openplc-v4
+    spike; the memory and bit mappings have not run.
     """
     qw: int = int(layout["holding_registers"]["qw_count"])
     iw: int = int(layout["input_registers"]["iw_count"])
@@ -557,7 +557,8 @@ def fuxa_settings(ctx: Context, hostname: str, md: FuxaHost) -> dict[str, Any]:
                 f"{hostname} sends DAQ to InfluxDB, but the app has no historian host"
             )
         hist_name, hist_md = next(iter(historians.items()))
-        # TODO(verify): FUXA's InfluxDB 2 DAQ store keys against server/runtime/storage.
+        # The keys that FUXA reads at the cm-fuxa pin
+        # (server/runtime/storage/influxdb/index.js).
         settings["daqstore"] = {
             "type": "influxDB",
             "url": f"http://{ctx.ip(hist_name, hist_md.interface)}:{INFLUX_PORT}",
@@ -1293,8 +1294,9 @@ def guacamole_sql(ctx: Context, md: GuacamoleHost, salt: bytes) -> str:
     """Connections and the range admin for Guacamole's PostgreSQL schema.
 
     Guacamole stores ``SHA-256(password + uppercase hex(salt))``, so only the
-    salted hash is written. Runs after the stock schema (initdb order 50).
-    TODO(verify): against the cm-guacamole image's pinned schema version.
+    salted hash is written. Runs after the stock schema (initdb order 50). It was
+    checked on the schema of Guacamole 1.6.0 in PostgreSQL 17, the versions that
+    cm-guacamole.yml pins.
     """
     password: str = ctx.creds.guacamole_password.get_secret_value()
     digest: str = hashlib.sha256((password + salt.hex().upper()).encode()).hexdigest()
