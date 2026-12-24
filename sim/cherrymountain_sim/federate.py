@@ -114,8 +114,8 @@ def carb_head_limit_psia(temp_sp_f: float, volumes: float, ambient_psia: float) 
 
 def carb_max_volumes(temp_sp_f: float) -> float:
     """The highest carbonation target the stone can reach at ``temp_sp_f``
-    without building past AUTO_CARB_HEAD_MAX_PSIA: plc-cellar clamps AT01.SP to
-    it (its Carbonation block's VOL_MAX)."""
+    without building past AUTO_CARB_HEAD_MAX_PSIA: plc-cellar carbonates to the
+    lower of it and AT01.SP (its Carbonation block's VOL_MAX)."""
     return equilibrium_volumes(
         temp_sp_f, AUTO_CARB_HEAD_MAX_PSIA - AUTO_CARB_HEAD_MARGIN_PSI
     )

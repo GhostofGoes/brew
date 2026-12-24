@@ -26,7 +26,7 @@ still works.
 | `utilities` | sim-process | 1 s | `utilities.py` | Glycol reservoir and two-stage chiller, steam boiler, air, bulk CO₂, RO, wastewater pH, CIP |
 | `packaging` | sim-process | 1 s | `packaging.py`, `packml.py` | SimPy bottling line and keg filler, PackML machines, jams, starve/block, filler bowl interlock, OEE |
 | `power` | sim-power | 1 s | `power.py`, `tariff.py` | OpenDSS 480 V feeder, breakers, ATS and genset island, PV and BESS (IEEE 1547 trip and return), SV-SGT meter and bill |
-| `building` | sim-building | 10 s | `building.py` | Taproom 3R2C with RTU-1 and CO₂, cold room 1R1C, cellar CO₂ mass balance, hood exhaust and MUA |
+| `building` | sim-building | 1 s | `building.py` | Taproom 3R2C with RTU-1 and CO₂, cold room 1R1C, cellar CO₂ mass balance, hood exhaust and MUA |
 
 **Control authority.** Until a PLC writes (the offline harness without a PLC, or a
 range whose PLC has not started), the
@@ -42,7 +42,8 @@ cellar's autopilot runs the recipe profile by kinetic hours since pitch
 (66 °F, 70 °F and sealed spunding from day 4, a 34 °F crash from day 10), holds
 the bright tanks at 34 °F, and carbonates toward 2.6 vol only while the CO2
 relay (`building/vent.co2_relay_ok`) is healthy; plc-cellar takes over on its
-first write.
+first write. It also opens the serving tank's outlet, which a stopped PLC leaves
+closed.
 
 **Who starts a brew day.** The `start-batch` event and the 05:00 schedule of a
 brew day are a request for brews (`brews`, default 2). With no PLC writing, the
@@ -91,7 +92,9 @@ crash a fermenter before it is racked (the built-in operator does from day 10,
 and plc-cellar's fermentation profile does after a three-hour rest). `crew: { enabled: false }` turns the crew off. The transfer panel's points
 show the work (`route_ok`, `pump_running`, `flow_gpm`), the ground truth has it
 under `crew` and `bright_tanks`, and `knockout_lost_bbl` counts wort that arrived
-with its fermenter full: a knockout keeps to the fermenter it started in.
+with its fermenter full: a knockout keeps to the fermenter it started in. A
+fermenter that waits for the second brew of a brew day ferments in real time and
+not at 48x, so the two brews make one batch (DESIGN.md §9.4).
 
 The filler's supply is `cellar/beer.supply_psia`: the head of the bright tank
 whose outlet is open and that holds beer, 0 otherwise. Without product the
@@ -163,7 +166,7 @@ than 0 and at most 86,400):
 | `chiller-fault` | `action`: `fail` (default) or `clear`; `compressor` 1 (default) or 2 | utilities |
 | `refrigerant-leak` | `action`: `leak` (default), `repair`, or `recharge`; `rate`: `low`, `medium` (default), `high` | utilities |
 | `cip-panel` | `circuit`: `bh`, `fv101` to `fv104`, `bbt201`, `bbt202`, or `none` (default for a direct POST; the `plantevent` component requires it) | utilities |
-| `co2-release` | `fv` (required, for example `FV-102`); `rate`: `low`, `medium`, `high` (default; 2, 10, 40 g/s); `duration` (default 600) | cellar |
+| `co2-release` | `fv` (required: `FV-101` to `FV-104`, `BBT-201`, or `BBT-202`); `rate`: `low`, `medium`, `high` (default; 2, 10, 40 g/s); `duration` (default 600) | cellar |
 | `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required); `rate` as above; `duration` (default 600) | building |
 | `gas-detection` | `action`: `fail` (default) or `restore` | building |
 | `jam` | `machine`: `rinser`, `filler`, `coder`, `labeler` (default), `packer`, `kegger` (`capper` and `depalletizer` are accepted as names for the filler and the rinser; the `plantevent` component offers those two, `rinser`, `filler`, `labeler`, and `packer`); `duration` (default 300) | packaging |
@@ -217,18 +220,18 @@ so `plant.yaml` is unchanged.
 | `test_carbonation.py` | Zahm-Nagel 10.2 psig (sea level) and 12.8 psig (site) for 2.6 vol at 34 °F, Henry's law within 6 % over 32-50 °F and 2.0-3.0 vol, BBT carbonation and serving |
 | `test_packml.py` | Transition table equals PackMLpy's, illegal commands refused, a 5,000-command fuzz and a packaging shift (jam, power loss) with legal transitions only, OEE |
 | `test_power.py` | MSB, MCC-1, LP-1, and EP-1 within ANSI C84.1 Range A from no load to 329 kW, BESS peak shaving, outage and return, the tariff's $19,140 per 50 kW-year, a monthly bill; the ATS clock registers at the default start, across a day, week, month, year, and leap-day boundary, with a fixed UTC offset, under 1x to 600x compression, and against `Tariff.onpeak` for every minute of a leap year |
-| `test_plant.py` | Cellar CO₂ steady state hand calculation, purge tiers and BACnet override, RTU and cold room, weather, glycol and a chiller fault, wastewater neutralization, a brew day, ground truth documents, the event API, all seven federates together for 20 minutes with an outage and a CO₂ release, and a simulated week with plc-power's program in the loop (on-peak discharge and overnight recharge, the demand reset at the month rollover, one genset exercise in the compliance log) |
+| `test_plant.py` | Cellar CO₂ steady state hand calculation, purge tiers and BACnet override, the room receiving what the vessels vent, RTU and cold room, weather, an EPW file's time zone and leap days, glycol and a chiller fault, wastewater neutralization, a brew day, ground truth documents, the event API, all seven federates together for 20 minutes with an outage and a CO₂ release, and a simulated week with plc-power's program in the loop (on-peak discharge and overnight recharge, the demand reset at the month rollover, one genset exercise in the compliance log) |
 | `test_plc_power.py` | plc-power's schedule: the clock trusted only when steady (stopped, jumping, torn, garbage, fast), the on-peak flag equal to the tariff window, the monthly demand reset, every BESS dispatch regime and its clock-free fallback, load shed versus an exercise transfer, the weekly exercise and what blocks it, the generated alarms, and the compiled ST against its Python model on 40,000 random scans |
 | `test_plcloop.py` | The PLC link of the offline federation: tag directions and register scaling from `tags.json`, and one step of read, scan, write |
 | `test_compliance.py` | The genset exercise under load and its log (33 kW EP-1 meets 30 % of nameplate; the everyday 15 kW does not until a 40 kW load bank is added; an outage during a test becomes an emergency run), the wastewater discharge record (a caustic slug is inhibited and logged, the discharge stays in 6.0-9.0), a verified caustic CIP record and an unverified rinse, fill-level rejects against the Handbook 133 MAV with the lot mean at or above 12 fl oz and the quarterly variance inside the TTB 0.5 %, and the event API's validation of `genset-exercise` |
-| `test_fermentation.py`, `test_thermal.py`, `test_timebase.py`, `test_federate.py` | The cellar slice's existing tests |
+| `test_fermentation.py`, `test_thermal.py`, `test_timebase.py`, `test_federate.py` | The cellar slice's existing tests, and the start state of every variant |
 | `test_plc_brewhouse.py` | Two brews driven by a port of plc-brewhouse's phases: the HLT heats while its jacket is covered, each brew is counted, the tun and kettle are empty between brews, the second mash-in takes as long as the first, the hops go in, and an interrupted knockout counts once |
 | `test_brewhouse_panel.py` | The panel's request counter and its accepted echo: the `start-batch` event and the 05:00 schedule go to the autopilot with no PLC and to the panel with one, the counters wrap at 16 bits, and a request nobody accepts is warned about, kept, and not adopted by the autopilot |
 | `test_brewhouse_control_path.py` | The whole control path offline: a `start-batch` event brews a double-brew day through the compiled plc-brewhouse, the FUXA batch engine script (run under Node), and the federates (about 11 h of plant time: the ten phases of each brew in order, both brews into one fermenter, the hops in), a request made while FUXA is down waits at the panel, and the 05:00 schedule starts the engine without an event |
 | `test_plc_packaging.py` | The line driven by a port of plc-packaging: the filler runs once the PLC opens its product valve, holds on a low supply and recovers, a jam clears after its time, and a commanded Hold stays. The line operator at the panel: the shift's start and end, a day without a shift, a line started outside the shift, a Stop during the shift (with and without a reaction time), and a power cut. The shift's start again, and one press being one command, against the compiled plc-packaging |
-| `test_plc_cellar.py` | plc-cellar's fermentation profile in the compiled program: the recipe and the first scan, the stage a start of the PLC finds for each fermenter, a fill through fermenting, rest, and crash, an emptied fermenter, a fermenter taken off the profile, the recipe's limits, and nine hours in control of the cellar federate with the crew, from a fill to a racked fermenter |
-| `test_cellar_flow.py` | Beer through the cellar: a transfer's rate and its two ends, racking's yeast and CO2, the crew's jobs and their order, a crew that is off, the ci slice, a knockout that keeps to one fermenter, wort into an uncleaned fermenter, the transfer panel's points, the beer line's pressure, and the filler holding without product and running again |
-| `test_life_safety.py` | The life-safety and equipment-safety points: the CO₂ supply shutoff at tier 3, CO₂ detection beyond the cellar, the chiller's refrigerant detector and charge record, the BESS cell temperature and off-gas detector, and the boiler's safety valve |
+| `test_plc_cellar.py` | plc-cellar's fermentation profile in the compiled program: the recipe and the first scan, the stage a start of the PLC finds for each fermenter, a fill through fermenting, rest, and crash, an emptied fermenter, a fermenter taken off the profile, the recipe's limits, a second brew on finished beer, the spunding setpoint's hysteresis, the carbonation target, one dose of hops with interruptions, the entry violations, a restart with an entry open, a double-brew day, and nine hours in control of the cellar federate with the crew, from a fill to a racked fermenter |
+| `test_cellar_flow.py` | Beer through the cellar: a transfer's rate and its two ends, racking's yeast and CO2, the crew's jobs and their order, a crew that is off, the ci slice, a knockout that keeps to one fermenter and goes where the batch engine reserves, a second brew that blends into a waiting first one, cooling and carbonation without glycol flow or CO₂ supply, wort into an uncleaned fermenter, the transfer panel's points, the beer line's pressure, and the filler holding without product and running again |
+| `test_life_safety.py` | The life-safety and equipment-safety points: the CO₂ supply shutoff at tier 3, CO₂ detection beyond the cellar, a dead detection panel, a supply leak that empties the header and the tank, the chiller's refrigerant detector and charge record, the BESS cell temperature and off-gas detector, and the boiler's safety valve |
 | `test_relief.py` | The vessels' pressure-relief valves and the per-vessel truth outputs |
 | `test_groundtruth.py` | The writer against a stand-in OpenSearch (template first, documents kept through an outage, rejected documents logged), boolean and float values whoever wrote the command, and the event API's `starting`, `ok`, and `stalled` health |
 

@@ -33,9 +33,17 @@ A second pass took up the two things the first had left:
 | Practices 4 and 6 (PKG-5) | plc-packaging: the line's "bottles this shift", its rejects, and the shift OEE came from the machines' lifetime counters, which are 16 bits and never restart. After about four shifts the filler's counter wrapped, and the OEE read 100 % and then too low | The program adds up what each machine has counted since the last scan (a wrap allowed for) and starts the counts again when the line starts after four hours stopped | `sim/tests/test_plc_packaging.py` |
 | Practice 15 (UTL-8) | plc-utilities: before the first poll of the remote I/O the pH reads 0, which ran the caustic pump for the first scans after a start | No dosing for the first 5 s. plc-packaging waits the same 5 s before it counts bottles | `sim/tests/test_plc_utilities.py`, `sim/tests/test_plc_packaging.py` |
 
-Left as it is: for one scan before the first poll, plc-cellar writes the
-12 psig spunding setpoint to every fermenter (an input of 0 reads as beer at
-terminal gravity). A setpoint for one scan moves no valve.
+A third pass, in December 2026, fixed these:
+
+| Finding | What was wrong | Fix | Tests |
+|---|---|---|---|
+| F1 (the cellar's entries) | plc-cellar: a restart ended every entry and cleared the violation alarms, and one write to the alarm bit cleared it | The permits and the latches are `VAR RETAIN` and restored on the first scan. `CEL.ENTRY.XAnn.PV` is a copy of the latch. A write to an entered fermenter's spunding setpoint or to the hop doser now raises the alarm too | `sim/tests/test_plc_cellar.py` |
+| F2 (the cellar) | Confirmed: a stop and an upload write 0 to every output. For plc-cellar that vented every sealed fermenter, because 0 psia is a setpoint below any head | The spunding valve is shut at a setpoint of 0. DESIGN §6.7 states what each stop does | `sim/tests/test_relief.py` |
+| - | plc-cellar: the density meter's noise at 5 °P switched the spunding setpoint back and forth, a warm setpoint overwrote the carbonation target, and an entry in the middle of a dry hop started the dose over | A 0.2 °P hysteresis, a target that stays the operator's, and a dose counted in open-valve time | `sim/tests/test_plc_cellar.py` |
+
+Left as it is, on purpose: until the first poll, plc-cellar writes the 12 psig
+spunding setpoint to every fermenter (an input of 0 reads as beer at terminal
+gravity). That shuts the valves and vents nothing.
 
 Everything else in this document is as the reviewer wrote it, and is security
 practice: it is the list for the future work.

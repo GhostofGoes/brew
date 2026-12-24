@@ -269,8 +269,9 @@ class BrightTank:
     def receive(self, liters: float, temp_f: float, co2_vol: float) -> float:
         """Beer arrives from a fermenter or another bright tank; returns the liters
         taken (the tank's room limits it). The beer mixes in, and the head keeps
-        its pressure: a transfer is made against the tank's counter-pressure with
-        the vent cracked."""
+        its pressure: a transfer is closed, with a gas line between the two tanks,
+        so the gas that the beer displaces goes back over the beer it came from
+        (from a fermenter, outdoors). None of it reaches the room."""
         taken = min(max(liters, 0.0), max(self.capacity_l - self.liquid_l, 0.0))
         if taken <= 0:
             return 0.0
@@ -285,8 +286,9 @@ class BrightTank:
         return taken
 
     def draw(self, liters: float) -> float:
-        """A transfer out to another tank; returns the liters taken. CO2 top
-        pressure pushes the beer, so the head keeps its pressure."""
+        """A transfer out to another tank; returns the liters taken. The gas that
+        the beer displaces there comes back here (see :meth:`receive`), so the head
+        keeps its pressure and the supply gives nothing."""
         taken = min(max(liters, 0.0), self.liquid_l)
         if taken <= 0:
             return 0.0
@@ -311,8 +313,9 @@ class BrightTank:
         ambient_psia: float | None = None,
     ) -> None:
         """Advance ``dt_s`` seconds (wall time). ``ambient_psia`` is the live
-        site pressure (the weather moves it): the regulator, the stone supply,
-        and the relief valve's set and reseat pressures are gauge values."""
+        site pressure (the weather moves it): the stone supply and the relief
+        valve's set and reseat pressures are gauge values. The serving regulator
+        holds an absolute pressure."""
         if ambient_psia is not None:
             self.ambient_psia = ambient_psia
         if draw_gpm > 0 and self.outlet_open and self.liquid_l > 0:

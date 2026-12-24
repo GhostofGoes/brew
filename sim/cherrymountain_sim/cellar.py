@@ -288,14 +288,16 @@ class Fermenter:
         self._set_liquid(new)
 
     def draw(self, liters: float) -> float:
-        """Racking: beer leaves through the racking arm; returns the liters taken."""
+        """Racking: beer leaves through the racking arm; returns the liters taken.
+        The headspace is a constant volume at any fill, so the head does not change."""
         taken = min(max(liters, 0.0), self.liquid_l)
         self._set_liquid(self.liquid_l - taken)
         return taken
 
     def dump(self) -> float:
         """Empty the vessel after racking: the yeast and trub left in the cone go
-        to the drain, and the vessel is open and dirty. Returns the liters dumped."""
+        to the drain, and the vessel is open and dirty. Its head is vented outdoors,
+        so the room gets none of it. Returns the liters dumped."""
         left = self.liquid_l
         self._set_liquid(0.0)
         self.state = None
