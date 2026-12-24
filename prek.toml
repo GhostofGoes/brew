@@ -568,7 +568,10 @@ id = "check-case-conflict"
 priority = "check"
 
 [[repos.hooks]]
+# Only at commit time: as a commit-msg hook it gets the path of git's message
+# file, which in a linked worktree starts with "../" and counts as illegal.
 id = "check-illegal-windows-names"
+stages = ["pre-commit"]
 priority = "check"
 
 [[repos.hooks]]
