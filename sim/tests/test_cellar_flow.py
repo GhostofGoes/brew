@@ -235,6 +235,132 @@ def test_a_knockout_keeps_to_its_fermenter_and_the_overflow_goes_to_the_drain() 
     assert cel.knockout_target == "FV102" and cel.fermenters["FV102"].filled
 
 
+def knock_out(cel: Cellar, bbl: float, gpm: float = 60.0) -> None:
+    """One brew's knockout of ``bbl`` barrels, and the minute after it."""
+    cel.env.knockout_gpm = gpm
+    for _ in range(round(bbl * 31.0 / gpm * 60)):
+        cel.step(1.0)
+    cel.env.knockout_gpm = 0.0
+    cel.step(60.0)
+
+
+def test_a_second_brew_brings_its_own_sugar_and_yeast() -> None:
+    """The first brew's concentrations used to hold for the whole vessel, so wort
+    that topped up fermented beer was fermented beer from the start."""
+    cel = cellar()
+    fv = cel.fermenters["FV101"]
+    fv.receive(15 * BBL, 64.0)
+    fv.advance_kinetics(200.0, 66.0)
+    first = fv.state
+    assert first is not None and fv.gravity_plato < 3.5 and first.ethanol > 45.0
+    fv.dry_hop(2.0)
+    dosed = fv.state
+    assert dosed is not None
+    fv.receive(15 * BBL, 64.0)
+    mixed = fv.state
+    assert mixed is not None
+    wort = fv.cfg.wort
+    assert mixed.ethanol == pytest.approx(first.ethanol / 2)
+    assert mixed.sugar == pytest.approx((first.sugar + wort.fermentable) / 2)
+    assert mixed.x_lag == pytest.approx((first.x_lag + 0.48 * fv.cfg.pitch_g_l) / 2)
+    assert mixed.hop_extract == pytest.approx(dosed.hop_extract / 2)
+    assert mixed.residual_offset == pytest.approx(dosed.residual_offset / 2)
+    assert fv.age_h == pytest.approx(100.0)
+    assert 9.0 < fv.gravity_plato < 10.5
+
+
+def test_the_wort_ferments_at_the_strength_it_arrives_with() -> None:
+    cel = cellar()
+    weak, water, strong = (cel.fermenters[u] for u in ("FV101", "FV102", "FV103"))
+    weak.receive(10 * BBL, 64.0, 10.0)
+    assert weak.gravity_plato == pytest.approx(10.0, abs=0.05)
+    water.receive(10 * BBL, 64.0, 0.0)
+    strong.receive(10 * BBL, 64.0, 18.0)
+    strong.receive(10 * BBL, 64.0, 14.0)
+    assert strong.gravity_plato == pytest.approx(16.0, abs=0.05)
+    for fv in (weak, water, strong):
+        fv.advance_kinetics(200.0, 66.0)
+    assert weak.gravity_plato == pytest.approx(10.0 * 3.1 / 16.1, abs=0.3)
+    assert water.gravity_plato == pytest.approx(0.0, abs=0.01)
+    assert water.state is not None and water.state.ethanol == 0.0
+    assert strong.state is not None and weak.state is not None
+    assert strong.state.ethanol > 1.4 * weak.state.ethanol > 30.0
+
+
+def test_hot_wort_kills_the_yeast_it_is_pitched_with() -> None:
+    """A knockout with no cooling (178 degF) used to arrive at 64 degF, and then
+    to ferment at the kinetics' upper temperature limit."""
+    cel = cellar()
+    cel.env.knockout_f = 178.0
+    knock_out(cel, 15.0)
+    fv = cel.fermenters["FV101"]
+    assert fv.zone_temp_f("side") == pytest.approx(178.0, abs=2.0)
+    for _ in range(12 * 60):
+        cel.step(60.0)
+    assert fv.state is not None and fv.state.ethanol == 0.0
+    assert fv.co2_generated_g == pytest.approx(0.0, abs=1.0)
+    assert fv.gravity_plato == pytest.approx(16.1, abs=0.05)
+
+
+@pytest.mark.parametrize("wait_h", [3.4, 5.4])
+def test_a_first_brew_waits_for_the_second_in_real_time(wait_h: float) -> None:
+    """At 48x the first brew of a brew day was finished beer when the second came,
+    3 to 6 h of brewhouse time later. One batch: it must end as one brewed at once."""
+    cel = Cellar(FVS, tb=TimeBase(compression=48.0), bbts=["BBT201", "BBT202"])
+    fv = cel.fermenters["FV101"]
+    knock_out(cel, 16.0)
+    for minute in range(round(wait_h * 60)):
+        cel.env.brews_active = 1.0 if minute >= 60 else 0.0  # the second mash is in after an hour
+        cel.step(60.0)
+    assert fv.gravity_plato > 15.5 and fv.age_h < wait_h + 0.5
+    knock_out(cel, 16.0)
+    cel.env.brews_active = 0.0
+    assert fv.level_pct == pytest.approx(100.0) and fv.gravity_plato > 15.5
+    whole = Cellar(["FV101"], tb=TimeBase(compression=48.0)).fermenters["FV101"]
+    whole.fill_and_pitch(64.0)
+    for _ in range(4 * 60):  # 8 days at 48x: the hold ended with the vessel full
+        cel.step(60.0)
+        whole.step(60.0, cel.tb)
+    assert fv.state is not None and whole.state is not None
+    assert fv.state.ethanol == pytest.approx(whole.state.ethanol, rel=0.02)
+    assert fv.gravity_plato == pytest.approx(whole.gravity_plato, abs=0.1)
+
+
+def test_a_single_brew_ferments_at_speed_once_no_other_is_coming() -> None:
+    cel = Cellar(FVS, tb=TimeBase(compression=48.0))
+    knock_out(cel, 15.0)
+    for _ in range(118):
+        cel.step(60.0)
+    assert cel.awaits_second_brew and cel.fermenters["FV101"].age_h < 2.5
+    for _ in range(62):
+        cel.step(60.0)
+    assert not cel.awaits_second_brew and cel.fermenters["FV101"].age_h > 40.0
+
+
+def test_a_knockout_goes_where_the_batch_engine_reserves(  # batch_engine.js, chooseFv
+) -> None:
+    # a half-full fermenter is the engine's for 12 h, and then it takes no more wort
+    cel = cellar()
+    knock_out(cel, 15.0)
+    for _ in range(11 * 60):
+        cel.step(60.0)
+    knock_out(cel, 1.0)
+    assert cel.knockout_target == "FV101" and not cel.fermenters["FV102"].filled
+    for _ in range(60):
+        cel.step(60.0)
+    knock_out(cel, 1.0)
+    assert cel.knockout_target == "FV102"
+    # nor does one that is being racked
+    cel.transfer = Transfer(src="FV102", dst="BBT201", leave_l=100.0)
+    knock_out(cel, 1.0)
+    assert cel.knockout_target == "FV103"
+    # one that is empty again keeps the reservation, whatever the lower numbers do
+    cel.fermenters["FV101"].dump()
+    cel.fermenters["FV103"].dump()
+    knock_out(cel, 1.0)
+    assert cel.knockout_target == "FV103" and not cel.fermenters["FV101"].filled
+
+
 def test_wort_into_a_fermenter_that_was_not_cleaned_is_counted() -> None:
     h = Hands(cellar(), enabled=False)
     h.cellar.fermenters["FV101"].clean = False

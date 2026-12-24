@@ -79,6 +79,11 @@ federates:
       - { key: building/cellar.temp_f, type: double, units: degF, default: 68.0 }
       - { key: weather/pressure.kpa, type: double, units: kPa, default: 83.4 }
       - { key: brewhouse/knockout.gpm, type: double, units: gal/min, default: 0.0, variants: [full, lite] }
+      # The wort as it arrives (BH.KO.TT02 is its temperature), and the brews
+      # still in the brewhouse, which a half-full fermenter waits for (§9.4).
+      - { key: brewhouse/knockout.wort_out_f, type: double, units: degF, default: 64.0, variants: [full, lite] }
+      - { key: brewhouse/knockout.plato, type: double, units: degP, default: 16.1, variants: [full, lite] }
+      - { key: brewhouse/batch.active, type: double, default: 0.0, variants: [full, lite] }
       # The bas-vent gas-detection relay (1 = healthy, 0 = tripped). It is
       # de-energize to trip, so it reads open (carbonation inhibited) until the
       # building federate first reports it. The ci variant has neither.
@@ -119,6 +124,7 @@ federates:
       - { key: drain.gpm, type: double, units: gal/min, desc: Brewhouse drain flow to wastewater }
       - { key: hood.heat_kw, type: double, units: kW, desc: Kettle vapor and heat released into the brewhouse (to building) }
       - { key: knockout.gpm, type: double, units: gal/min, desc: Wort flow to the fermenter at knockout (to cellar) }
+      - { key: knockout.plato, type: double, units: degP, desc: Strength of the kettle's wort (to cellar) }
       - { key: batch.phase, type: double, desc: Active ISA-88 phase number }
       - { key: batch.completed, type: double, desc: Brews knocked out since the start }
       - { key: batch.active, type: double, desc: Brews in progress }

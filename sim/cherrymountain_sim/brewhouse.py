@@ -910,6 +910,8 @@ class BrewhouseFederate(Federate):
                 return (
                     p.wort_lpm / LPM_PER_GPM if self.on("knockout.to_fv_valve") else 0.0
                 )
+            case "knockout.plato":
+                return p.kettle.plato
             case "batch.phase":
                 return float(self.pilot.phase)
             case "batch.completed":

@@ -71,6 +71,10 @@ INPUT_BINDINGS: dict[str, tuple[str, float]] = {
     "utilities/glycol.supply_f": ("glycol_supply_f", 1.0),
     "building/cellar.temp_f": ("ambient_f", 1.0),
     "weather/pressure.kpa": ("ambient_psia", 1000.0 / PA_PER_PSI),
+    "brewhouse/knockout.gpm": ("knockout_gpm", 1.0),
+    "brewhouse/knockout.wort_out_f": ("knockout_f", 1.0),
+    "brewhouse/knockout.plato": ("knockout_plato", 1.0),
+    "brewhouse/batch.active": ("brews_active", 1.0),
 }
 #: Federate name -> "module:Class" (imported lazily, see federate_class).
 FEDERATES: dict[str, str] = {
@@ -485,8 +489,6 @@ class CellarFederate(Federate):
         if key in INPUT_BINDINGS:
             attr, scale = INPUT_BINDINGS[key]
             setattr(env, attr, value * scale)
-        elif key == "brewhouse/knockout.gpm":
-            env.knockout_gpm = value
         elif key == "packaging/beer.draw_gpm":
             env.beer_draw_gpm = value
         elif key == CO2_RELAY_INPUT:
