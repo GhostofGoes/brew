@@ -180,6 +180,8 @@ async function check(browser, path, scene, extra) {
       await page.click('[data-view="operator"]');
       await page.waitForFunction(() => window.__viz.view === 'operator');
       assert.match(await page.locator('#banner').textContent(), /OPERATOR VIEW/);
+      await page.click('[data-scene="fermenters"]');
+      assert.match(await page.locator('#compare').textContent(), /\d % \(LT01\)/);
     });
     await check(browser, 'svg.html', 'power', async (page) => {
       assert.ok(await page.locator('#drawing svg').count() === 1);

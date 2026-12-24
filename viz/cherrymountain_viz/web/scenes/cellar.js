@@ -250,13 +250,14 @@ export function buildCellar() {
   function vesselLines(d, op) {
     const temp = op ? op.vessel_temp_f[d.id] : d.temp_f;
     const psig = op ? op.vessel_pressure_psig[d.id] : d.pressure_psig;
-    const fill = op && !d.level_measured ? 'fill ?' : `${fmt(d.level_pct)} % full`;
+    const fill = op && !d.level_measured ? 'fill ?' : `${fmt(op ? op.vessel_level_pct[d.id] : d.level_pct)} % full`;
     const lines = [[`${d.label}  ${fmt(temp, 1)} °F`], [`${fmt(psig, 1)} psig · ${fill}`]];
     if (detail === 'fermenters' && !op) {
       const valves = d.glycol_valves.map((x) => (x ? 'open' : 'shut')).join('/');
       lines.push([`glycol ${valves}${d.kind === 'fv' ? ` · spund SP ${fmt(d.spund_sp_psig, 1)}` : ` · ${fmt(d.co2_vol, 2)} vol`}`, COLORS.muted]);
     }
-    if (d.psv_lifted && !op) lines.push([`PSV LIFTED ${fmt(d.psv_gps, 1)} g/s`, '#ff6b5e']);
+    // The HMI knows that a relief valve lifted, not what it vents.
+    if (op ? op.psv_lifted[d.id] : d.psv_lifted) lines.push([`PSV LIFTED${op ? '' : ` ${fmt(d.psv_gps, 1)} g/s`}`, '#ff6b5e']);
     else if (d.leak_gps > 0 && !op) lines.push([`CO₂ LEAK ${fmt(d.leak_gps)} g/s`, '#ff6b5e']);
     else if (d.spund_gps > 0.05 && !op) lines.push([`spunding ${fmt(d.spund_gps, 2)} g/s`, '#9fd3ff']);
     else if (d.kind === 'bbt' && frame && (op ? op.relay_ok : frame.cellar.air.relay_ok) === false) {
@@ -276,11 +277,12 @@ export function buildCellar() {
       m.data = d;
       const temp = op ? op.vessel_temp_f[d.id] ?? d.temp_f : d.temp_f;
       const psig = op ? op.vessel_pressure_psig[d.id] ?? d.pressure_psig : d.pressure_psig;
-      m.tgt = { level: d.level_pct ?? 0, temp: temp ?? 60, psig: psig ?? 0 };
+      const level = op ? op.vessel_level_pct[d.id] ?? d.level_pct : d.level_pct;
+      m.tgt = { level: level ?? 0, temp: temp ?? 60, psig: psig ?? 0 };
       m.label.draw(vesselLines(d, op));
       const valves = op ? op.glycol_valves[d.id] ?? d.glycol_valves : d.glycol_valves;
       m.jackets.forEach((mat, i) => mat.color.setHex(valves[i] ? COLORS.glycol : COLORS.off));
-      m.psvMat.color.setHex(d.psv_lifted && !op ? COLORS.bad : COLORS.off);
+      m.psvMat.color.setHex((op ? op.psv_lifted[d.id] : d.psv_lifted) ? COLORS.bad : COLORS.off);
       if (m.carbMat) {
         const pct = (op ? op.carb_valve_pct[d.id] : d.carb_valve_pct) ?? 0;
         const relayOpen = (op ? op.relay_ok : f.cellar.air.relay_ok) === false;

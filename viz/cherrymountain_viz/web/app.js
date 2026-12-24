@@ -120,9 +120,13 @@ function rowsFermenters(f, op) {
     const opT = op ? op.vessel_temp_f[v.id] : null;
     const opP = op ? op.vessel_pressure_psig[v.id] : null;
     rows.push([`${v.label} temperature, °F`, fmt(v.temp_f, 1), op ? fmt(opT, 1) : null, op && Math.abs(opT - v.temp_f) > 1]);
-    rows.push([`${v.label} head, psig`, fmt(v.pressure_psig, 1) + (v.psv_lifted ? ' · PSV LIFTED' : ''), op ? fmt(opP, 1) : null,
-      op && Math.abs(opP - v.pressure_psig) > 0.5]);
-    rows.push([`${v.label} fill`, `${fmt(v.level_pct)} %`, v.level_measured ? (op ? `${fmt(v.level_pct)} % (LT01)` : null) : NOT_MEASURED, false]);
+    const lift = (x) => (x ? ' · PSV LIFTED' : '');
+    const opLift = !!op?.psv_lifted[v.id];
+    rows.push([`${v.label} head, psig`, fmt(v.pressure_psig, 1) + lift(v.psv_lifted), op ? fmt(opP, 1) + lift(opLift) : null,
+      op && (Math.abs(opP - v.pressure_psig) > 0.5 || opLift !== v.psv_lifted)]);
+    const opFill = op?.vessel_level_pct[v.id];
+    rows.push([`${v.label} fill`, `${fmt(v.level_pct)} %`, v.level_measured ? (op ? `${fmt(opFill)} % (LT01)` : null) : NOT_MEASURED,
+      op && v.level_measured && Math.abs(opFill - v.level_pct) > 1]);
   }
   return rows;
 }

@@ -221,6 +221,10 @@ class OperatorView(BaseModel):
     shutoff_ok: bool | None = None
     vessel_temp_f: dict[str, float] = Field(default_factory=dict)
     vessel_pressure_psig: dict[str, float] = Field(default_factory=dict)
+    #: Bright tanks only: a fermenter has no level transmitter.
+    vessel_level_pct: dict[str, float] = Field(default_factory=dict)
+    #: Each relief valve's lift contact.
+    psv_lifted: dict[str, bool] = Field(default_factory=dict)
     #: Jacket valve commands per vessel (FV: side, cone; BBT: one).
     glycol_valves: dict[str, list[bool]] = Field(default_factory=dict)
     #: Carbonation stone valve per bright tank, %.
@@ -321,7 +325,8 @@ def _vessels(r: _Values, ambient: float) -> list[Vessel]:
                         bool(r.flag(f"{base}-cone.valve")),
                     ],
                     spund_open=bool(r.flag(f"{base}.spund_open")),
-                    spund_sp_psig=None if sp is None else sp - ambient,
+                    # A setpoint of 0 psia is a command to keep the valve shut.
+                    spund_sp_psig=sp - ambient if sp else None,
                     spund_gps=r.num0(f"{base}.spund_gps"),
                     gravity_plato=r.num(f"{base}.gravity_plato"),
                     **common,
@@ -638,7 +643,7 @@ def operator_from_values(
     values: Mapping[str, Value], source: str, *, frozen: bool = False
 ) -> OperatorView:
     """The operator's view as the field devices publish it (what an honest HMI
-    shows): the sensors, tiers, fan status, the relay, the vessel readings."""
+    shows): the sensors, tiers, fan status, horns, relays, the vessel readings."""
     r = _Values(values)
     kpa = r.num("weather/pressure.kpa")
     ambient = kpa * PSI_PER_KPA if kpa else SITE_PSIA
@@ -646,6 +651,8 @@ def operator_from_values(
     pressures: dict[str, float] = {}
     valves: dict[str, list[bool]] = {}
     carb: dict[str, float] = {}
+    levels: dict[str, float] = {}
+    lifted: dict[str, bool] = {}
     for k in values:
         m = _VESSEL_RE.match(k)
         if not m:
@@ -656,6 +663,9 @@ def operator_from_values(
         if t is not None:
             temps[u.upper()] = t
         pressures[u.upper()] = r.num0(k) - ambient
+        lift = r.flag(f"cellar/{u}-psv.lifted")
+        if lift is not None:
+            lifted[u.upper()] = lift
         if fv:
             valves[u.upper()] = [
                 bool(r.flag(f"cellar/{u}-side.valve")),
@@ -664,6 +674,9 @@ def operator_from_values(
         else:
             valves[u.upper()] = [bool(r.flag(f"cellar/{u}.valve"))]
             carb[u.upper()] = r.num0(f"cellar/{u}.co2_valve_pct")
+            level = r.num(f"cellar/{u}.level_pct")
+            if level is not None:
+                levels[u.upper()] = level
     return OperatorView(
         source=source,
         frozen=frozen,
@@ -678,6 +691,8 @@ def operator_from_values(
         shutoff_ok=r.flag("building/bas-vent.co2_shutoff_ok"),
         vessel_temp_f=temps,
         vessel_pressure_psig=pressures,
+        vessel_level_pct=levels,
+        psv_lifted=lifted,
         glycol_valves=valves,
         carb_valve_pct=carb,
     )

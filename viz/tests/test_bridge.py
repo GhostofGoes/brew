@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from websockets.asyncio.client import connect
 
-from cherrymountain_viz.frame import HOLD_S, Frame, build_frame
+from cherrymountain_viz.frame import HOLD_S, MAWP_PSIG, Frame, build_frame
 from cherrymountain_viz.server import Hub, bound_port, csp, make_server, produce
 from cherrymountain_viz.sources import (
     NOT_STARTED,
@@ -164,6 +164,7 @@ def test_simctl_source_waits_for_the_first_step() -> None:
     ("scenario", "seconds", "check"),
     [
         ("co2-attack", 200, "attack"),
+        ("co2-leak", 300, "leak"),
         ("outage", 60, "outage"),
     ],
 )
@@ -177,10 +178,38 @@ def test_local_source_scenarios(scenario: str, seconds: float, check: str) -> No
         assert not any(fan.commanded for fan in f.cellar.air.fans)
         assert any(v.leak_gps == 40.0 for v in f.cellar.vessels)
         assert any("BACnet write" in n for n in f.notes)
+    elif check == "leak":
+        assert [v.leak_gps for v in f.cellar.vessels if v.label == "FV-102"] == [40.0]
+        assert f.cellar.air.tiers[0] and all(fan.running for fan in f.cellar.air.fans)
+        assert [x.text for x in f.findings] == ["CO2 release at FV-102: 40 g/s"]
+        assert not f.operator.frozen and f.operator.tiers == f.cellar.air.tiers
     else:
         assert f.power.ats_on_emergency and f.power.gen_running
         assert f.power.buses["boiler"] is False
         assert f.power.ep1_kw and f.power.load_kw == 0.0  # the switchboard is dead
+
+
+def test_the_spunding_attack_lifts_the_relief_valve_for_both_views() -> None:
+    """The rogue setpoint, with the head already near the relief valve's set pressure
+    (getting there takes most of an hour)."""
+    src = LocalSource(
+        GENERATED / "full" / "helics.json", scenario="spunding-attack", fast_forward_s=31.0
+    )  # the write is at 30 s
+    cellar = src.fed.feds["cellar"].cellar
+    fv = cellar.fermenters["FV102"]
+    fv.gas_mol = fv.mol_at(cellar.env.ambient_psia + 14.9)
+    for _ in range(300):
+        src.advance_to(src.fed.t + 1.0)
+        src.publish()
+        f = src.frame()
+        assert f is not None and f.operator is not None
+        vessel = next(v for v in f.cellar.vessels if v.id == "FV102")
+        if vessel.psv_lifted:
+            break
+    assert vessel.psv_lifted and vessel.psv_gps > 0 and f.operator.psv_lifted["FV102"]
+    assert vessel.spund_sp_psig is not None and vessel.spund_sp_psig > MAWP_PSIG
+    texts = " / ".join(x.text for x in f.findings)
+    assert "FV-102 relief valve lifted" in texts and "above the 15 psig MAWP" in texts
 
 
 def test_a_leak_at_the_bulk_tank_shows_and_its_horns_can_be_silenced() -> None:

@@ -218,6 +218,11 @@ def test_a_failing_battery_is_flagged() -> None:
     assert "BESS fault: hottest cell 900 °F" in f.findings[0].text
 
 
+def test_a_spunding_setpoint_of_zero_is_a_valve_kept_shut_not_a_pressure() -> None:
+    f = frame(snapshot(**{"cellar/fv101.spund_sp_psia": 0.0}))
+    assert f.cellar.vessels[0].spund_sp_psig is None and f.findings == []
+
+
 def test_an_empty_snapshot_still_builds() -> None:
     f = build_frame({}, seq=0, source="t", sim_t_s=0, sim_time=None, sampled_wall_ms=0)
     assert f.cellar.vessels == [] and f.power.loads == [] and f.findings == []
@@ -275,6 +280,10 @@ def test_operator_view_carries_its_own_valves_and_fan_commands() -> None:
     assert op.carb_valve_pct == {"BBT201": 30.0}
     assert op.fans_commanded == [False, True]
     assert op.horn_strobe is None and op.areas_ppm == {}
+    assert op.vessel_level_pct == {"BBT201": 90.0}  # a fermenter has no level point
+    assert op.psv_lifted == {"FV101": False, "BBT201": False}
+    op = operator_from_values(snapshot(**{"cellar/fv101-psv.lifted": True}), "test")
+    assert op.psv_lifted["FV101"]
     op = operator_from_values(snapshot(**AREAS), "test")
     assert op.horn_strobe is False and op.area_exhaust is False and op.shutoff_ok
     assert op.areas_ppm == {"bulk tank": 540.0, "filler": 540.0, "cold room": 540.0}
