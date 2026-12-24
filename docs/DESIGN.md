@@ -2743,8 +2743,9 @@ routed but ignored, and the start view opens instead.
   - `pydnp3` does not build on noble, so it is not installed. The C++ DNP3
     master (`ot-sim-e2e-dnp3-master`, built with `-DBUILD_E2E=ON`) replaces
     it.
-  - Pin `opendssdirect.py ~=0.8.4` for the OpenDSS federate. Version 0.9.x
-    fails with `Invalid terminal index (0)`.
+  - ot-sim's example OpenDSS federate needs `opendssdirect.py ~=0.8.4`: it
+    opens terminal 0, and version 0.9 fails with `Invalid terminal index
+    (0)`. The range's own power model does not do that and uses `~=0.9.4`.
   - The Go build downloads a newer Go toolchain (a dependency needs Go 1.25 or
     later), so an offline image build must pre-seed that toolchain or vendor
     the modules.

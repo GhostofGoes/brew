@@ -12,9 +12,8 @@ dependencies = ["pydantic>=2.7", "simpy>=4.1"]
 
 [project.optional-dependencies]
 helics = ["helics>=3.5"]
-# 0.9.x fails with "Invalid terminal index (0)" (DESIGN.md §12.3).
-power = ["opendssdirect.py~=0.8.4"]
-test = ["pytest>=8", "scipy>=1.11", "opendssdirect.py~=0.8.4", "packmlpy>=1.0", "ht>=1.0"]
+power = ["opendssdirect.py~=0.9.4"]
+test = ["pytest>=8", "scipy>=1.11", "opendssdirect.py~=0.9.4", "packmlpy>=1.0", "ht>=1.0"]
 
 [project.scripts]
 cherrymountain-sim = "cherrymountain_sim.federate:main"
