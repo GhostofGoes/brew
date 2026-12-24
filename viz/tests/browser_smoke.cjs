@@ -1,14 +1,17 @@
-// Browser smoke test for cm-viz (run by test_browser.py): node browser_smoke.cjs <base URL>
+// Browser smoke test for cm-viz (run by test_browser.py):
+//   node browser_smoke.cjs <base URL> <URL of a stale frame> <URL without a frame>
 //
 // Loads each 3D scene and the SVG fallback in headless Chromium and checks that
 // WebGL came up, frames render, and the data binding works (the HUD shows the
 // frame's simulated time, the side panel has rows, labels follow the scene).
 // Prints one JSON line per page; exits non-zero on the first failure.
 const assert = require('node:assert/strict');
+const net = require('node:net');
 const { chromium } = require('playwright');
 
 const base = process.argv[2];
 const staleBase = process.argv[3];
+const waitingBase = process.argv[4];
 
 // A stale feed greys the page out and shows the NO DATA banner, and the
 // layout stays as it was (body.stale must not pick up the banner's styles).
@@ -24,7 +27,7 @@ async function checkStale(browser, path) {
   );
   const banner = page.locator('#stale');
   assert.ok(await banner.isVisible(), 'the NO DATA banner shows');
-  assert.match(await banner.textContent(), /NO DATA/);
+  assert.match(await banner.textContent(), /NO DATA: the simulation snapshot has stopped advancing/);
   const bb = await banner.boundingBox();
   assert.ok(bb.width > 200 && bb.width < 900, `banner width ${bb.width}`);
   const body = await page.evaluate(() => {
@@ -45,6 +48,52 @@ async function checkStale(browser, path) {
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ path, stale_layout: 'ok' }));
   await page.close();
+}
+
+// Before the first frame the page says why it has nothing to show.
+async function checkWaiting(browser, path) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await page.goto(`${waitingBase}/${path}`);
+  await page.waitForFunction(() => !document.getElementById('stale').hidden, null, { timeout: 30000 });
+  assert.equal(await page.locator('#stale').textContent(), 'NO DATA: sim-ctl snapshot unreachable: refused');
+  assert.equal(await page.locator('#age').textContent(), 'no frame');
+  assert.equal(await page.evaluate(() => window.__viz.last), null);
+  await page.close();
+}
+
+// A TCP proxy to the server whose open connections can be silenced (nothing passes and
+// nothing closes) while new ones work: a tunnel whose far end went away and came back.
+async function proxy(target) {
+  const links = [];
+  const server = net.createServer((near) => {
+    const far = net.connect(Number(target.port), target.hostname);
+    const link = { silent: false };
+    links.push(link);
+    for (const [a, b] of [[near, far], [far, near]]) {
+      a.on('data', (d) => { if (!link.silent) b.write(d); });
+      a.on('close', () => { if (!link.silent) b.destroy(); });
+      a.on('error', () => {});
+    }
+  });
+  await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    silence: () => links.forEach((l) => { l.silent = true; }),
+    close: () => server.close(),
+  };
+}
+
+async function checkReconnect(browser, path) {
+  const link = await proxy(new URL(base));
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await page.goto(`${link.url}/${path}`);
+  await page.waitForFunction(() => window.__viz && window.__viz.stale === false, null, { timeout: 30000 });
+  link.silence();
+  await page.waitForFunction(() => window.__viz.stale, null, { timeout: 15000 });
+  assert.match(await page.locator('#stale').textContent(), /no message from cm-viz for \d+ s/);
+  await page.waitForFunction(() => window.__viz.stale === false, null, { timeout: 30000 });
+  await page.close();
+  link.close();
 }
 
 async function check(browser, path, scene, extra) {
@@ -96,6 +145,25 @@ async function check(browser, path, scene, extra) {
     });
     await checkStale(browser, 'index.html');
     await checkStale(browser, 'svg.html');
+    await Promise.all(['index.html', 'svg.html'].map((path) => checkWaiting(browser, path)));
+    await Promise.all(['index.html', 'svg.html'].map((path) => checkReconnect(browser, path)));
+    // The browser's own shortcuts leave the view alone, and the scene goes along to the
+    // other page.
+    await check(browser, 'index.html', 'fermenters', async (page) => {
+      await page.keyboard.press('Control+o');
+      await page.keyboard.press('Control+3');
+      assert.deepEqual(await page.evaluate(() => [window.__viz.view, window.__viz.scene]), ['truth', 'fermenters']);
+      await page.keyboard.press('3');
+      assert.equal(await page.evaluate(() => window.__viz.scene), 'power');
+      await page.click('.fallback');
+      await page.waitForFunction(() => window.__viz && window.__viz.renderer === 'svg' && window.__viz.last);
+      assert.equal(await page.evaluate(() => window.__viz.scene), 'power');
+      await page.click('[data-scene="fermenters"]');
+      assert.doesNotMatch(await page.locator('#drawing').textContent(), /-0\.0/);
+      await page.click('.fallback');
+      await page.waitForFunction(() => window.__viz && window.__viz.webgl && window.__viz.last);
+      assert.equal(await page.evaluate(() => window.__viz.scene), 'fermenters');
+    });
   } finally {
     await browser.close();
   }

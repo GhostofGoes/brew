@@ -7,8 +7,9 @@ DESIGN.md §15.10) reaches it:
   2.5D SVG fallback (``svg.html``), with the vendored three.js.
 - ``GET /ws``: a WebSocket that pushes the latest :class:`Frame` as JSON when
   it changes and at least once a second (a heartbeat, so a browser can tell a
-  quiet plant from a dead link). Anything a browser sends is read and dropped:
-  the view cannot write to the plant or to the event API.
+  quiet plant from a dead link). While there is no frame it pushes
+  ``{"status": "waiting", "problem": <why>}`` instead. Anything a browser sends is
+  read and dropped: the view cannot write to the plant or to the event API.
 - ``GET /frame.json``: the latest frame (for scripts).
 - ``GET /healthz``: 200 ``{"status": "ok"}`` while frames are fresh and the
   source is healthy, 503 with the reason otherwise (for SoH and ``curl``).
@@ -17,8 +18,12 @@ Requests are checked before anything is served: the ``Host`` header must name
 a loopback address or an allowed host (DNS rebinding), a WebSocket ``Origin``
 must be the same host and port as ``Host`` (cross-site reads), and at most
 :data:`MAX_CLIENTS` WebSockets are open at once. Any method but GET gets 405,
-an unknown or malformed path 404. Slow clients skip frames instead of
-queueing them.
+an unknown or malformed path 404.
+
+Frames for a client that reads slowly wait in the socket's buffers, and it skips
+frames once those are full. Each frame would then look fresh when it arrives (the
+page cannot see the time in transit), so the server pings every :data:`PING_S` and
+drops a client that does not answer within as long.
 """
 
 from __future__ import annotations
@@ -60,6 +65,10 @@ LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 MAX_CLIENTS: int = 32
 #: Re-send the latest frame at least this often (s), with a fresh send time.
 HEARTBEAT_S: float = 1.0
+#: Ping each client this often, and wait this long for its answer (s). The library's
+#: 20 s would let a stalled link hold frames for 40 s, and a link that died without a
+#: close would count against MAX_CLIENTS as long.
+PING_S: float = 5.0
 #: The path a non-GET request is given, so process_request can answer 405.
 _BAD_METHOD: str = "\x00method:"
 #: Security headers on every HTTP reply: no framing by another origin, no
@@ -70,6 +79,8 @@ SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
     ("X-Frame-Options", "SAMEORIGIN"),
     ("Referrer-Policy", "no-referrer"),
 )
+#: The reason when there is no frame and the source reports no problem.
+NO_FRAME: str = "no frame yet"
 _INLINE_SCRIPT: re.Pattern[bytes] = re.compile(rb"<script type=\"importmap\">(.*?)</script>", re.S)
 
 
@@ -163,6 +174,8 @@ class Hub:
     """Holds the latest frame text and wakes each client; read only."""
 
     text: str
+    #: What a client gets: the latest frame, or the status while there is none.
+    message: str
     seq: int
     stale: bool
     #: Why the source is unhealthy (a dead poller, an unreachable sim-ctl), or None.
@@ -173,6 +186,7 @@ class Hub:
 
     def __init__(self) -> None:
         self.text = ""
+        self.message = ""
         self.seq = -1
         self.stale = True
         self.problem = None
@@ -182,17 +196,26 @@ class Hub:
 
     def publish(self, text: str, seq: int, stale: bool, problem: str | None = None) -> None:
         """Make ``text`` the latest frame and wake every client."""
-        self.text, self.seq, self.stale, self.problem = text, seq, stale, problem
+        self.text, self.seq, self.stale = text, seq, stale
+        self._send(text, problem)
+
+    def wait(self, problem: str | None) -> None:
+        """There is no frame yet: tell every client why."""
+        status = {"status": "waiting", "problem": problem or NO_FRAME}
+        self._send(json.dumps(status), problem)
+
+    def _send(self, message: str, problem: str | None) -> None:
+        self.message, self.problem = message, problem
         for event in self.waiters:
             event.set()
 
     async def client(self, ws: ServerConnection) -> None:
-        """Send the latest frame whenever one is ready; ignore what arrives.
+        """Send the latest message whenever one is ready; ignore what arrives.
         Returns as soon as the client goes away, sent frame or not."""
         wake = asyncio.Event()
         self.waiters.add(wake)
         self.clients = len(self.waiters)
-        if self.text:
+        if self.message:
             wake.set()
         drain = asyncio.create_task(_ignore_input(ws))
         try:
@@ -203,7 +226,7 @@ class Hub:
                     woken.cancel()
                     break
                 wake.clear()
-                await ws.send(self.text)
+                await ws.send(self.message)
                 self.sent += 1
         except ConnectionClosed:
             pass
@@ -228,22 +251,25 @@ def _problem(source: Source) -> str | None:
 async def produce(source: Source, hub: Hub, rate_hz: float) -> None:
     """Push the source's latest frame to the hub when it changes (at most
     ``rate_hz``) and every HEARTBEAT_S, stamped with the send time; a frame is
-    sent as stale while the source reports a problem."""
-    last: tuple[int, bool, str | None] = (-1, False, None)
+    sent as stale, with the reason, while the source reports a problem."""
+    last: tuple[int, bool, str | None] | None = None
     last_sent = 0.0
     while True:
         frame = source.frame()
         problem = _problem(source)
         now = time.monotonic()
-        if frame is not None:
-            stale = frame.stale or problem is not None
-            key = (frame.seq, stale, problem)
-            if key != last or now - last_sent >= HEARTBEAT_S:
-                last, last_sent = key, now
-                out = frame.model_copy(update={"stale": stale, "sent_wall_ms": time.time() * 1000.0})
-                hub.publish(out.model_dump_json(), frame.seq, stale, problem)
-        elif problem != hub.problem:
-            hub.problem = problem
+        if frame is None:
+            key = (-1, True, problem)
+        else:
+            problem = problem or frame.problem
+            key = (frame.seq, frame.stale or problem is not None, problem)
+        if key != last or now - last_sent >= HEARTBEAT_S:
+            last, last_sent = key, now
+            if frame is None:
+                hub.wait(problem)
+            else:
+                sent = {"stale": key[1], "problem": problem, "sent_wall_ms": time.time() * 1000.0}
+                hub.publish(frame.model_copy(update=sent).model_dump_json(), *key)
         await asyncio.sleep(1.0 / rate_hz)
 
 
@@ -276,7 +302,7 @@ def _health(hub: Hub) -> Response:
     if hub.problem:
         doc: dict[str, Any] = {"status": "unhealthy", "reason": hub.problem, "seq": hub.seq}
     elif not hub.text:
-        doc = {"status": "waiting", "reason": "no frame yet"}
+        doc = {"status": "waiting", "reason": NO_FRAME}
     elif hub.stale:
         doc = {"status": "stale", "seq": hub.seq}
     else:
@@ -361,6 +387,9 @@ def make_server(
         port,
         process_request=process_request,
         max_size=4096,
+        ping_interval=PING_S,
+        ping_timeout=PING_S,
+        close_timeout=1.0,
         create_connection=_Connection,
     )
 

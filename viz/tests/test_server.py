@@ -221,12 +221,23 @@ class SickSource(StaticSource):
         return "the sim-ctl poller stopped"
 
 
+class EmptySource:
+    """A source that has no frame yet, and knows why."""
+
+    def frame(self) -> Frame | None:
+        return None
+
+    def health(self) -> str | None:
+        return "sim-ctl snapshot unreachable: refused"
+
+
 def test_an_unhealthy_source_makes_frames_stale_and_healthz_503() -> None:
     async def scenario(hub: Hub, port: int) -> None:
         task = asyncio.create_task(produce(SickSource(frame(9)), hub, 20.0))
         try:
             async with connect(f"ws://127.0.0.1:{port}/ws") as ws:
-                assert Frame.model_validate_json(await asyncio.wait_for(ws.recv(), 3)).stale
+                got = Frame.model_validate_json(await asyncio.wait_for(ws.recv(), 3))
+                assert got.stale and got.problem == "the sim-ctl poller stopped"
             req = b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
             status, _, body = await in_thread(raw_http, port, req)
             assert status == 503
@@ -237,5 +248,46 @@ def test_an_unhealthy_source_makes_frames_stale_and_healthz_503() -> None:
             }
         finally:
             task.cancel()
+
+    serve_and(scenario)
+
+
+def test_a_page_is_told_why_there_is_no_frame_yet() -> None:
+    """Before the first frame the reason goes out on the WebSocket too, not
+    only on /healthz, and with the heartbeat (the page opens a new socket when
+    nothing comes)."""
+
+    async def scenario(hub: Hub, port: int) -> None:
+        task = asyncio.create_task(produce(EmptySource(), hub, 20.0))
+        try:
+            async with connect(f"ws://127.0.0.1:{port}/ws") as ws:
+                for _ in range(2):
+                    assert json.loads(await asyncio.wait_for(ws.recv(), 3)) == {
+                        "status": "waiting",
+                        "problem": "sim-ctl snapshot unreachable: refused",
+                    }
+            req = b"GET /frame.json HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+            assert (await in_thread(raw_http, port, req))[2] == b"{}"
+        finally:
+            task.cancel()
+
+    serve_and(scenario)
+
+
+def test_a_client_that_stops_reading_is_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Frames wait in the socket for a client that does not read, and would look
+    fresh when they arrive, so one that answers no ping leaves soon."""
+    monkeypatch.setattr(srv, "PING_S", 0.2)
+
+    async def scenario(hub: Hub, port: int) -> None:
+        hub.publish(frame().model_dump_json(), 1, False)
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(
+                b"GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n"
+                b"Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+                b"Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n"
+            )
+            await until(lambda: hub.clients == 1)
+            await until(lambda: hub.clients == 0)
 
     serve_and(scenario)

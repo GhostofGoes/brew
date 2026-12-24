@@ -7,18 +7,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildCellar } from './scenes/cellar.js';
-import { fmt } from './scenes/common.js';
 import { buildPower } from './scenes/power.js';
+import { $, esc, Feed, fmt, SCENES, sceneFromUrl, showScene } from './shared.js';
 
 const params = new URLSearchParams(location.search);
 const FPS_CAP = Number(params.get('fps') ?? 15);
-// Grey out after this long without a message, or when the state is older
-// than this; the same 5 s after which the server marks a snapshot stale. The
-// server sends at least one message a second.
-const STALE_MS = 5000;
-const SCENES = ['cellar', 'fermenters', 'power'];
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // Test and measurement hooks (the Playwright smoke test reads them).
 const viz = (window.__viz = {
@@ -34,6 +27,7 @@ try {
 } catch (err) {
   viz.error = String(err);
   $('nogl').hidden = false;
+  $('nogl').querySelector('a').search = location.search; // the same scene there
   throw err;
 }
 renderer.setPixelRatio(Math.min(Number(params.get('dpr') ?? 1), 3));
@@ -50,7 +44,7 @@ const controls = new OrbitControls(camera, canvas);
 const worlds = { cellar: buildCellar(), power: buildPower() };
 const worldOf = (s) => (s === 'power' ? worlds.power : worlds.cellar);
 
-let current = SCENES.includes(params.get('scene')) ? params.get('scene') : 'cellar';
+let current = sceneFromUrl();
 let view = params.get('view') === 'operator' ? 'operator' : 'truth';
 
 function aim(s) {
@@ -65,10 +59,7 @@ function setScene(s) {
   viz.scene = s;
   worlds.cellar.setDetail(s);
   aim(s);
-  document.querySelectorAll('[data-scene]').forEach((b) => b.classList.toggle('on', b.dataset.scene === s));
-  const url = new URL(location.href);
-  url.searchParams.set('scene', s);
-  history.replaceState(null, '', url);
+  showScene(s);
   if (viz.last) applyFrame(viz.last);
 }
 
@@ -82,6 +73,7 @@ function setView(v) {
 document.querySelectorAll('[data-scene]').forEach((b) => b.addEventListener('click', () => setScene(b.dataset.scene)));
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return; // a shortcut of the browser
   const i = ['1', '2', '3'].indexOf(e.key);
   if (i >= 0) setScene(SCENES[i]);
   if (e.key === 'o') setView(view === 'truth' ? 'operator' : 'truth');
@@ -179,51 +171,6 @@ function applyFrame(f) {
   renderSide(f);
 }
 
-// Data age uses no browser wall clock: the frame's age when the server sent
-// it (both stamps come from the server host's clock) plus the time since it
-// arrived here, on this browser's monotonic clock. Clock skew between the
-// white cell's machine and sim-ctl does not matter.
-let lastMsgAt = 0;
-let ageAtSend = 0;
-const stateAgeMs = (now) => ageAtSend + (now - lastMsgAt);
-function connect() {
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onmessage = (ev) => {
-    lastMsgAt = performance.now();
-    viz.msgs += 1;
-    const f = JSON.parse(ev.data);
-    ageAtSend = Math.max(f.sent_wall_ms - f.sampled_wall_ms, 0);
-    applyFrame(f);
-  };
-  ws.onclose = () => setTimeout(connect, 1000);
-}
-
-function staleness(now) {
-  const f = viz.last;
-  const sinceMsg = lastMsgAt ? now - lastMsgAt : Infinity;
-  const stateAge = f ? stateAgeMs(now) : Infinity;
-  const stale = !f || f.stale || sinceMsg > STALE_MS || stateAge > STALE_MS;
-  viz.stale = stale;
-  document.body.classList.toggle('stale', stale);
-  const pill = $('age');
-  if (!f) {
-    pill.textContent = 'no frame';
-    pill.className = 'pill dead';
-  } else {
-    pill.textContent = `${fmt(stateAge / 1000, 1)} s old`;
-    pill.className = `pill ${stale ? 'dead' : stateAge > 2500 ? 'late' : 'fresh'}`;
-  }
-  const banner = $('stale');
-  banner.hidden = !stale || !f;
-  if (f && stale) {
-    banner.textContent = f.stale
-      ? 'NO DATA: the simulation snapshot has stopped advancing'
-      : sinceMsg > STALE_MS
-        ? `NO DATA: no message from cm-viz for ${fmt(sinceMsg / 1000)} s`
-        : `NO DATA: the state is ${fmt(stateAge / 1000)} s old`;
-  }
-}
-
 // -- animation ------------------------------------------------------------------------------
 let lastRender = performance.now();
 let fpsCount = 0;
@@ -235,7 +182,8 @@ function tick(now) {
   lastRender = now;
   const world = worldOf(current);
   world.tick(dt, now);
-  staleness(performance.now());
+  viz.stale = feed.show();
+  viz.msgs = feed.msgs;
   renderer.render(world.scene, camera);
   viz.frames += 1;
   viz.ready = true;
@@ -256,5 +204,5 @@ addEventListener('resize', () => {
 
 setScene(current);
 setView(view);
-connect();
+const feed = new Feed(applyFrame);
 requestAnimationFrame(tick);

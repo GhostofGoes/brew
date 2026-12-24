@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from cherrymountain_viz.frame import Frame
 from cherrymountain_viz.server import BackgroundServer
 from cherrymountain_viz.sources import LocalSource, StaticSource
 
@@ -36,33 +37,43 @@ def _playwright_ok() -> bool:
     return probe.returncode == 0
 
 
+class EmptySource:
+    """No frame yet, and a reason."""
+
+    def frame(self) -> Frame | None:
+        return None
+
+    def health(self) -> str | None:
+        return "sim-ctl snapshot unreachable: refused"
+
+
 @pytest.fixture(scope="module")
-def urls() -> Iterator[tuple[str, str]]:
-    """Two servers: the bridge on the offline harness (co2-attack, so every
-    panel has data), and one whose only frame is that harness's first frame
-    marked stale (a snapshot that stopped advancing). One federation only:
-    OpenDSS is a process-wide singleton."""
+def urls() -> Iterator[tuple[str, str, str]]:
+    """Three servers: the bridge on the offline harness (co2-attack, so every
+    panel has data), one whose only frame is that harness's first frame
+    marked stale (a snapshot that stopped advancing), and one without a frame.
+    One federation only: OpenDSS is a process-wide singleton."""
     src = LocalSource(HELICS_FULL, scenario="co2-attack", speed=5.0, fast_forward_s=200.0)
     first = src.frame()
     assert first is not None
     stale = BackgroundServer(StaticSource(first.model_copy(update={"stale": True})))
     src.start()
-    live = BackgroundServer(src)
-    yield live.start(), stale.start()
-    live.stop()
-    stale.stop()
+    servers = [BackgroundServer(src), stale, BackgroundServer(EmptySource())]
+    live, old, empty = (s.start() for s in servers)
+    yield live, old, empty
+    for s in servers:
+        s.stop()
     src.stop.set()
 
 
 @pytest.mark.skipif(not _playwright_ok(), reason="node with the playwright package is needed")
-def test_every_scene_renders_with_data(urls: tuple[str, str]) -> None:
-    base_url, stale_url = urls
+def test_every_scene_renders_with_data(urls: tuple[str, str, str]) -> None:
     node = shutil.which("node") or "node"
     run = subprocess.run(  # noqa: S603 - fixed argv
-        [node, str(HERE / "browser_smoke.cjs"), base_url, stale_url],
+        [node, str(HERE / "browser_smoke.cjs"), *urls],
         capture_output=True,
         text=True,
-        timeout=180,
+        timeout=300,
         check=False,
         cwd=HERE,
     )

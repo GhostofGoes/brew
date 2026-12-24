@@ -15,7 +15,14 @@ from websockets.asyncio.client import connect
 
 from cherrymountain_viz.frame import Frame, build_frame
 from cherrymountain_viz.server import Hub, bound_port, csp, make_server, produce
-from cherrymountain_viz.sources import LocalSource, SimctlSource, StaticSource
+from cherrymountain_viz.sources import (
+    NOT_STARTED,
+    STOPPED,
+    LocalSource,
+    SimctlSource,
+    StateSnapshot,
+    StaticSource,
+)
 
 GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated"
 
@@ -114,12 +121,43 @@ def test_simctl_source_reads_the_event_api_and_goes_stale() -> None:
         assert f.operator is None  # not connected in the range yet
         src.last_change -= 60.0  # the snapshot stopped advancing a minute ago
         src.poll_once()
-        assert src.frame() is not None and src.frame().stale  # type: ignore[union-attr]
+        f = src.frame()
+        assert f is not None and f.stale and f.problem == STOPPED
     finally:
         api.close()
     src2 = SimctlSource(f"http://127.0.0.1:{port}", timeout_s=0.5)
     src2.poll_once()  # nothing listens: no frame, no exception
     assert src2.frame() is None
+    src.poll_once()  # the last frame says why at once, not only after STALE_AFTER_S
+    f = src.frame()
+    assert f is not None and f.stale and "unreachable" in (f.problem or "")
+
+
+def test_a_federate_that_ended_makes_the_view_stale(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its values are the last ones it sent, however fresh the snapshot is."""
+    src = SimctlSource("http://127.0.0.1:9")
+    snap = StateSnapshot(seq=4, wall_time=time.time(), silent=["cellar"])
+    monkeypatch.setattr(src, "fetch", lambda: snap)
+    src.poll_once()
+    f = src.frame()
+    assert f is not None and f.stale and "no new values from cellar" in (f.problem or "")
+
+
+def test_simctl_source_waits_for_the_first_step() -> None:
+    """The weather federate serves its API before the federation starts. Its
+    empty state is not a plant with the utility lost: there is no frame, and
+    the source says why."""
+    from cherrymountain_sim.simctl import EventApi
+
+    api = EventApi("full")
+    port = api.serve("127.0.0.1", 0)
+    try:
+        src = SimctlSource(f"http://127.0.0.1:{port}")
+        src.poll_once()
+        assert src.frame() is None
+        assert src.health() == NOT_STARTED
+    finally:
+        api.close()
 
 
 @pytest.mark.parametrize(

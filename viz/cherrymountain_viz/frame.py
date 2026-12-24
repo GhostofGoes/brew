@@ -212,6 +212,8 @@ class Frame(BaseModel):
     sent_wall_ms: float = 0.0
     #: The source has stopped advancing (a stalled federate, a lost API).
     stale: bool = False
+    #: Why the frame is stale, for the NO DATA banner; None when nobody knows more.
+    problem: str | None = None
     speed: float = 1.0
     cellar: Cellar
     power: Power
@@ -502,6 +504,7 @@ def build_frame(
     load_buses: Mapping[str, str] | None = None,
     operator: OperatorView | None = None,
     stale: bool = False,
+    problem: str | None = None,
     speed: float = 1.0,
     hold: Hold | None = None,
     notes: list[str] | None = None,
@@ -527,6 +530,7 @@ def build_frame(
         sim_time=sim_time,
         sampled_wall_ms=sampled_wall_ms,
         stale=stale,
+        problem=problem,
         speed=speed,
         cellar=cellar,
         power=power,

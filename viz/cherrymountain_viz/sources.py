@@ -3,8 +3,10 @@
 - :class:`SimctlSource` (the range): polls the sim-ctl event API's
   ``GET /api/v1/state`` on ``127.0.0.1`` and builds a frame whenever the
   snapshot's ``seq`` moves. It never writes to the API. When the API stops
-  answering or the snapshot stops advancing, the last frame is re-sent marked
-  ``stale``, so the page greys out instead of looking healthy.
+  answering, the snapshot stops advancing, or a federate stops publishing, the
+  last frame is re-sent marked ``stale`` with the reason, so the page greys out
+  and says why instead of looking healthy. Before the simulation's first step
+  there is no frame.
 - :class:`LocalSource` (offline): runs every federate in-process with the
   offline harness (``cherrymountain_sim.local``, no HELICS), paced against the
   wall clock, and plays a scripted :mod:`~cherrymountain_viz.scenarios`
@@ -45,6 +47,9 @@ LOG: logging.Logger = logging.getLogger("cherrymountain_viz.sources")
 #: A snapshot older than this (wall seconds) is stale: the federate steps every
 #: second, so a few missed steps mean it stopped.
 STALE_AFTER_S: float = 5.0
+#: What a frame's ``problem`` says when the snapshot stops advancing.
+STOPPED: str = "the simulation snapshot has stopped advancing"
+NOT_STARTED: str = "the simulation has not started: sim-ctl's snapshot is still empty"
 
 
 class Source(Protocol):
@@ -68,6 +73,8 @@ class StateSnapshot(BaseModel):
     sim_time: str | None = None
     wall_time: float = 0.0
     variant: str = ""
+    #: Federates that stopped publishing: their values are the last ones they sent.
+    silent: list[str] = Field(default_factory=list)
     values: dict[str, float | bool | str] = Field(default_factory=dict)
 
 
@@ -110,6 +117,8 @@ class SimctlSource(threading.Thread):
     last_change: float
     last_ok: float
     last_error: str | None
+    #: The event API answers, but the simulation has not taken a step.
+    not_started: bool
     hold: Hold
     lock: threading.Lock
     stop: threading.Event
@@ -132,6 +141,7 @@ class SimctlSource(threading.Thread):
         self.last_change = 0.0
         self.last_ok = time.time()
         self.last_error = None
+        self.not_started = False
         self.hold = Hold()
         self.lock = threading.Lock()
         self.stop = threading.Event()
@@ -150,13 +160,25 @@ class SimctlSource(threading.Thread):
             # URLError, a timeout, http.client.IncompleteRead, a bad document...
             self.last_error = f"{type(exc).__name__}: {exc}"
             LOG.debug("snapshot fetch failed: %s", self.last_error)
-            self._mark_stale()
+            self._mark_stale(self._unreachable())
             return
         self.last_ok = now
         self.last_error = None
+        # The weather federate serves its API before the federation starts, with
+        # an empty state that no step has stamped yet.
+        self.not_started = snap.wall_time <= 0
+        if self.not_started:
+            self._mark_stale(NOT_STARTED)
+            return
         if snap.seq != self.last_seq:
             self.last_seq = snap.seq
             self.last_change = now
+            problem = STOPPED if now - snap.wall_time > STALE_AFTER_S else None
+            if snap.silent:
+                problem = (
+                    f"no new values from {', '.join(snap.silent)}: these are the last ones, "
+                    "and the federation needs a restart"
+                )
             frame = build_frame(
                 snap.values,
                 seq=snap.seq,
@@ -166,19 +188,23 @@ class SimctlSource(threading.Thread):
                 sim_time=snap.sim_time,
                 sampled_wall_ms=snap.wall_time * 1000.0,
                 load_buses=self.buses,
-                stale=now - snap.wall_time > STALE_AFTER_S,
+                stale=problem is not None,
+                problem=problem,
                 hold=self.hold,
                 notes=["Operator view: not connected in the range yet (FUXA beside this window)"],
             )
             with self.lock:
                 self.latest = frame
         elif now - self.last_change > STALE_AFTER_S:
-            self._mark_stale()
+            self._mark_stale(STOPPED)
 
-    def _mark_stale(self) -> None:
+    def _unreachable(self) -> str:
+        return f"sim-ctl snapshot unreachable: {self.last_error}"
+
+    def _mark_stale(self, problem: str) -> None:
         with self.lock:
-            if self.latest is not None and not self.latest.stale:
-                self.latest = self.latest.model_copy(update={"stale": True})
+            if self.latest is not None and self.latest.problem != problem:
+                self.latest = self.latest.model_copy(update={"stale": True, "problem": problem})
 
     def frame(self) -> Frame | None:
         """The latest frame."""
@@ -186,12 +212,13 @@ class SimctlSource(threading.Thread):
             return self.latest
 
     def health(self) -> str | None:
-        """The poller stopped, or sim-ctl has not answered for a while."""
+        """The poller stopped, sim-ctl has not answered for a while, or the
+        simulation has not started."""
         if self.ident is not None and not self.is_alive():
             return "the sim-ctl poller stopped"
         if self.last_error and time.time() - self.last_ok > STALE_AFTER_S:
-            return f"sim-ctl snapshot unreachable: {self.last_error}"
-        return None
+            return self._unreachable()
+        return NOT_STARTED if self.not_started else None
 
     def run(self) -> None:
         """Poll until stopped. Nothing but stop() ends the loop: an error in a
@@ -202,7 +229,7 @@ class SimctlSource(threading.Thread):
             except Exception as exc:  # noqa: BLE001 - keep polling
                 self.last_error = f"{type(exc).__name__}: {exc}"
                 LOG.exception("snapshot poll failed")
-                self._mark_stale()
+                self._mark_stale(self._unreachable())
             self.stop.wait(self.poll_s)
 
 
