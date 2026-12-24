@@ -433,7 +433,7 @@ class PowerFederate(Federate):
     def on_event(self, event: ScenarioEvent) -> None:
         """``utility-breaker`` opens or closes the utility source;
         ``genset-exercise`` starts (``action: start``, ``load_bank_kw``,
-        ``duration`` s) or stops a timed exercise under load."""
+        ``duration`` s under load) or stops a timed exercise."""
         super().on_event(event)
         g = self.grid
         if event.type == "utility-breaker":
@@ -454,7 +454,8 @@ class PowerFederate(Federate):
                 event.params.get("duration", self.settings.nfpa110_exercise_min_s)
             )
             g.load_bank_kw = min(max(bank, 0.0), self.settings.gen_rated_kw)
-            g.exercise_until = self.t + duration
+            # The duration is time under load, so the warm-up comes on top of it.
+            g.exercise_until = self.t + self.settings.exercise_warmup_s + duration
 
     # -- dynamics ----------------------------------------------------------------------
 
@@ -520,11 +521,20 @@ class PowerFederate(Federate):
         )
 
     @property
+    def bank_kw(self) -> float:
+        """What the load bank takes now: its setting during an exercise, held to
+        what EP-1 leaves of the nameplate (an automatic load bank's control)."""
+        g = self.grid
+        if not (g.gen_running and g.exercising):
+            return 0.0
+        return min(g.load_bank_kw, max(self.settings.gen_rated_kw - g.ep1_kw, 0.0))
+
+    @property
     def gen_kw(self) -> float:
         """What the genset carries: EP-1 and any load bank, while transferred."""
         g = self.grid
         if g.gen_running and g.on_emergency:
-            return g.ep1_kw + (g.load_bank_kw if g.exercising else 0.0)
+            return g.ep1_kw + self.bank_kw
         return 0.0
 
     def _ats(self, msb: bool, t: float, dt: float) -> None:
@@ -609,7 +619,7 @@ class PowerFederate(Federate):
                 g.run.loaded_s += dt
             g.run_kwh += kw * hours
             g.run.max_kw = max(g.run.max_kw, kw)
-            g.run.load_bank_kw = max(g.run.load_bank_kw, g.load_bank_kw)
+            g.run.load_bank_kw = max(g.run.load_bank_kw, self.bank_kw)
             return
         if g.run is not None:
             run = g.run
