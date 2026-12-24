@@ -748,7 +748,7 @@ class PowerFederate(Federate):
             "pv-inverter.connected": g.pv_connected,
             "bess-pcs.p_kw": g.bess_kw,
             "bess-pcs.soc_pct": g.soc_pct,
-            "bess-pcs.connected": g.bess_connected,
+            "bess-pcs.connected": g.bess_connected and not g.bess_fault,
             "bess-pcs.fault": g.bess_fault,
             "bess-pcs.cell_temp_f": g.cell_f,
             "bess-pcs.offgas_ppm": g.offgas_ppm,
