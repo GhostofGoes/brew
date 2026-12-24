@@ -642,6 +642,15 @@ class PackagingFederate(Federate):
         """Filler bowl pressure: the supply through the open product valve."""
         return self.supply_psia if self.product_open else 0.0
 
+    @property
+    def low_bowl(self) -> bool:
+        """The filler's product supply switch: no beer behind the product valve,
+        or a filler that ran dry behind a shut one. Not the bowl's pressure:
+        plc-packaging shuts the valve whenever the filler leaves Execute, so that
+        reads 0 in every jam, and one second after the beer is lost."""
+        filler = self.machines["filler"]
+        return self.supply_psia < LOW_BOWL_PSIA or filler.stop_reason == STOP_SUPPLY
+
     def advance(self, wall_dt_s: float) -> None:
         """Run the line ``wall_dt_s`` seconds."""
         powered = self.input("power/bus.pkg.energized", 1.0) >= 0.5
@@ -696,7 +705,7 @@ class PackagingFederate(Federate):
             case "bowl_psia":
                 return self.bowl_psia
             case "low_bowl":
-                return self.product_open and self.bowl_psia < LOW_BOWL_PSIA
+                return self.low_bowl
             case "product_valve":
                 return self.product_open
             case "wash_temp_f":

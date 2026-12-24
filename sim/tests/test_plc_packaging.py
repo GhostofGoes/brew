@@ -20,6 +20,7 @@ import st_engine
 
 from cherrymountain_sim.federate import HelicsConfig, ScenarioEvent, SimClock, Value, build
 from cherrymountain_sim.packaging import (
+    BOWL_RESERVE_S,
     PANEL_PAUSE_S,
     PANEL_PRESS_S,
     STOP_JAM,
@@ -190,6 +191,51 @@ def test_the_keg_filler_fills_nothing_without_beer() -> None:
     assert rig.state("kegger") == State.EXECUTE and kegger.processed == 2
     rig.scan(20)
     assert kegger.processed == 3  # the half that was missing
+
+
+def _low_bowl_s(rig: Rig, seconds: int) -> int:
+    """How many of the next seconds the low-bowl switch is made."""
+    made = 0
+    for _ in range(seconds):
+        rig.scan(1)
+        made += bool(rig.fed.values()["packaging/filler.low_bowl"])
+    return made
+
+
+def test_the_low_bowl_switch_shows_a_lost_supply_and_nothing_else() -> None:
+    """The switch read the bowl behind an open product valve. The filler held at
+    once, plc-packaging shut the valve, and the switch was back: its one-minute
+    alarm could not come. A jam or a stop downstream shuts the valve too, and
+    that is not a lost supply."""
+    rig = Rig()
+    rig.no_random_jams()
+    rig.start_line()
+    rig.scan(300)
+    rig.fed.apply_input("cellar/beer.supply_psia", 0.0)
+    assert _low_bowl_s(rig, 180) == 180
+    rig.fed.apply_input("cellar/beer.supply_psia", 25.0)
+    rig.scan(20)
+    assert rig.state("filler") == State.EXECUTE
+    _jam(rig, "filler", 300)
+    assert _low_bowl_s(rig, 400) == 0
+    _jam(rig, "packer", 1500)
+    assert _low_bowl_s(rig, 1600) == 0
+    assert (State.EXECUTE, State.SUSPENDING) in rig.fed.machines["filler"].pml.history
+
+
+def test_a_product_valve_that_stays_shut_makes_the_low_bowl_switch() -> None:
+    """The filler runs dry, holds, unholds on the good supply behind the valve,
+    and runs dry again. The switch stays made through all of it."""
+    rig = Rig(autopilot="off")
+    rig.no_random_jams()
+    rig.start_line()
+    rig.scan(60)
+    made: list[bool] = []
+    for _ in range(180):
+        rig.fed.write("filler.product_valve", False)
+        rig.fed.step(1.0)
+        made.append(bool(rig.fed.values()["packaging/filler.low_bowl"]))
+    assert made.index(True) <= BOWL_RESERVE_S and all(made[int(BOWL_RESERVE_S) :])
 
 
 def test_the_line_stops_without_compressed_air_and_starts_again() -> None:
