@@ -26,6 +26,8 @@ from cherrymountain_sim.utilities import (
     CIP_MIN_CONTACT_S,
     CIP_MIN_RETURN_MS,
     CIP_ROOM_C,
+    CIP_WATER_MS,
+    LPM_PER_GPM,
     UtilitiesFederate,
 )
 
@@ -184,6 +186,66 @@ def _utilities(full: HelicsConfig, start: str = "") -> UtilitiesFederate:
 def _cip_pumps(fed: UtilitiesFederate, on: bool) -> None:
     fed.write("cip.supply_pump", on)
     fed.write("cip.return_pump", on)
+
+
+def test_plain_rinse_water_carries_no_chemical(full: HelicsConfig) -> None:
+    """An hour of clean rinse leaves the tank neutral, whatever was dosed last. The
+    water's own conductivity used to count as caustic, or as acid, and moved the tank
+    out of the permit band. A rinse that still holds caustic does raise the pH."""
+    for chem in (1, -1):
+        fed = _utilities(full)
+        _event(fed, "cip-panel", circuit="fv102")
+        fed.cip.chem = chem
+        fed.wwn.liters = 0.0
+        _cip_pumps(fed, True)
+        for _ in range(3600):
+            fed.step(1.0)
+        assert fed.wwn.liters > 0.9 * fed.wwn.capacity_l
+        assert fed.ph == pytest.approx(7.0, abs=1e-6)
+    fed.cip.chem = 1
+    fed.cip.supply_ms = fed.cip.return_ms = 4.9
+    fed.wwn.liters, fed.wwn.base_mol = 100.0, 0.0
+    fed.step(60.0)
+    assert fed.cip.return_ms > CIP_WATER_MS and fed.ph > 8.0
+
+
+def test_a_full_neutralization_tank_spills_what_came_in(full: HelicsConfig) -> None:
+    """With the discharge shut, the tank's pH never passes that of the drain that
+    fills it, and the volume that did not fit is on record. The tank used to keep the
+    acid of the water it had spilled."""
+    fed = _utilities(full)
+    w = fed.wwn
+    w.liters = 0.0
+    fed.apply_input("brewhouse/drain.gpm", 40.0)
+    fed.step(1.0)
+    drain_ph = fed.ph
+    for _ in range(3 * 3600):
+        fed.step(1.0)
+    assert w.liters == w.capacity_l
+    assert drain_ph < 6.5 and fed.ph == pytest.approx(drain_ph, abs=1e-6)
+    came_in = 40.0 * LPM_PER_GPM / 60.0 * (3 * 3600 + 1)
+    assert w.overflow_l == pytest.approx(came_in - w.capacity_l, rel=1e-6)
+    assert fed.truth()["wastewater"]["overflow_l_day"] == pytest.approx(w.overflow_l_day, abs=0.1)
+
+
+def test_no_dosing_or_discharge_without_the_main_switchboard(full: HelicsConfig) -> None:
+    """The dosing pumps are on the MSB, and the discharge valve fails closed."""
+    fed = _utilities(full)
+    w = fed.wwn
+    w.base_mol = 0.05 * w.liters
+    fed.apply_input("power/bus.msb.energized", 0.0)
+    for tag in ("wwn.acid_pump", "wwn.discharge_valve"):
+        fed.write(tag, True)
+    for _ in range(600):
+        fed.step(1.0)
+    assert w.base_mol == 0.05 * w.liters and w.discharged_l == 0.0
+    w.base_mol = 0.0  # in the permit band, and still nothing leaves
+    fed.write("wwn.acid_pump", False)
+    fed.step(1.0)
+    assert w.discharged_l == 0.0
+    fed.apply_input("power/bus.msb.energized", 1.0)
+    fed.step(1.0)
+    assert w.discharged_l > 0.0
 
 
 def test_an_unheated_cip_circuit_settles_at_room_temperature(full: HelicsConfig) -> None:

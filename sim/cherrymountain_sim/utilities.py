@@ -31,8 +31,10 @@ pH/conductivity mixing model, stepped at 1 s in wall time.
   the pH through a buffered titration curve; caustic and acid dosing pumps and
   a discharge valve (permitted at pH 6.0-9.0). The tank keeps the record a
   POTW pretreatment permit asks for (DESIGN.md §18A): the pH range seen at
-  the discharge point, the volume discharged today, hourly pH samples, and
-  the time the valve was commanded while the pH was outside the permit band.
+  the discharge point, the volume discharged today, hourly pH samples, the
+  time the valve was commanded while the pH was outside the permit band, and
+  what a full tank spilled. The dosing pumps are on the MSB, and the discharge
+  valve fails closed without it.
 - **CIP.** The supply solution's conductivity follows the dosed chemical; the
   return lags it; return flow needs both pumps and a swing-panel route. The
   caustic comes from a tank that the steam holds at 80 °C, so the supply is at
@@ -91,6 +93,8 @@ CIP_MIN_CONTACT_S: float = 600.0
 CIP_CAUSTIC_TANK_C: float = 80.0
 CIP_ROOM_C: float = 20.0
 CIP_SUPPLY_TAU_S: float = 60.0
+#: Conductivity of plain rinse water, mS/cm: it carries no caustic or acid.
+CIP_WATER_MS: float = 0.5
 #: Records kept in the federate (ground truth carries them on).
 CIP_RECORDS: int = 20
 #: Boiler: ASME Section IV low-pressure steam, safety valve at the MAWP (psig).
@@ -234,8 +238,11 @@ class Wastewater(BaseModel):
     #: The permit band the discharge valve is permitted in (DESIGN.md §6.3).
     permit_low: float = 6.0
     permit_high: float = 9.0
+    #: What came in while the tank was full, and spilled to the floor drain.
+    overflow_l: float = 0.0
     day: str = ""
     discharged_l_day: float = 0.0
+    overflow_l_day: float = 0.0
     discharge_ph_min: float = 14.0
     discharge_ph_max: float = 0.0
     #: Seconds the valve was commanded open while the pH was out of band (the
@@ -264,8 +271,8 @@ class Cip(BaseModel):
     """CIP skid."""
 
     supply_c: float = CIP_ROOM_C
-    supply_ms: float = 0.5
-    return_ms: float = 0.5
+    supply_ms: float = CIP_WATER_MS
+    return_ms: float = CIP_WATER_MS
     chem: int = 0  # +1 caustic, -1 acid: the chemical last dosed
     caustic_pct: float = 80.0
     acid_pct: float = 80.0
@@ -540,7 +547,7 @@ class UtilitiesFederate(Federate):
             c.chem, target = -1, 20.0
             c.acid_pct = max(c.acid_pct - 0.0005 * dt, 0.0)
         else:
-            target = 0.5
+            target = CIP_WATER_MS
         c.supply_ms += (target - c.supply_ms) * min(dt / 90.0, 1.0)
         c.return_ms += (c.supply_ms - c.return_ms) * min(dt / 60.0, 1.0)
         route = next((r for r, on in c.routes.items() if on), None)
@@ -609,24 +616,26 @@ class UtilitiesFederate(Federate):
         day = self.now.date().isoformat()
         if day != w.day:
             w.day = day
-            w.discharged_l_day = w.inhibited_s = 0.0
+            w.discharged_l_day = w.overflow_l_day = w.inhibited_s = 0.0
             w.inhibit_events = 0
             w.discharge_ph_min, w.discharge_ph_max = 14.0, 0.0
         drain_lpm = self.input("brewhouse/drain.gpm", 0.0) * LPM_PER_GPM
         drain_mol = drain_lpm * -0.0005  # brewhouse rinse and trub: slightly acid
         if c.return_lpm > 0 and c.return_ms < 5.0:  # rinse water returns to drain
             drain_lpm += c.return_lpm
-            drain_mol += c.return_lpm * c.chem * c.return_ms / MS_PER_MOLAR
+            residual_ms = max(c.return_ms - CIP_WATER_MS, 0.0)
+            drain_mol += c.return_lpm * c.chem * residual_ms / MS_PER_MOLAR
         w.liters += drain_lpm / 60.0 * dt
         w.base_mol += drain_mol / 60.0 * dt
-        if self.on("wwn.caustic_pump"):
-            w.base_mol += 0.5 * dt  # 25 % NaOH at about 5 mL/s
-        if self.on("wwn.acid_pump"):
+        powered = self.bus("msb")
+        if self.on("wwn.caustic_pump") and powered:
+            w.base_mol += 0.5 * dt  # 25 % NaOH at about 63 mL/s (1 gal/min)
+        if self.on("wwn.acid_pump") and powered:
             w.base_mol -= 0.5 * dt
         ph = ph_of(w.base_mol / max(w.liters, 1.0))
         commanded = self.on("wwn.discharge_valve")
         permitted = w.permit_low <= ph <= w.permit_high
-        discharging = commanded and permitted and w.liters > 0
+        discharging = commanded and permitted and powered and w.liters > 0
         if discharging:
             out = min(30.0 * LPM_PER_GPM / 60.0 * dt, w.liters)
             w.base_mol -= w.base_mol * out / max(w.liters, 1.0)
@@ -641,7 +650,13 @@ class UtilitiesFederate(Federate):
             if not w.inhibited:
                 w.inhibit_events += 1
         w.inhibited = inhibited
-        w.liters = min(w.liters, w.capacity_l)
+        # A full tank spills, and what spills takes its acid or caustic with it.
+        spill = max(w.liters - w.capacity_l, 0.0)
+        if spill:
+            w.base_mol -= w.base_mol * spill / w.liters
+            w.liters = w.capacity_l
+            w.overflow_l += spill
+            w.overflow_l_day += spill
         if int(self.t) % 3600 == 0:
             w.samples.append(
                 PhSample(
@@ -755,6 +770,7 @@ class UtilitiesFederate(Federate):
             "co2_kg": self.co2.kg,
             "boiler_safety_lifts": self.blr.safety_lifts,
             "wastewater_discharged_l": w.discharged_l,
+            "wastewater_overflow_l": w.overflow_l,
             "autopilot": self.autopilot,
         }
         discharged = w.discharged_l_day > 0
@@ -763,6 +779,7 @@ class UtilitiesFederate(Federate):
             "day": w.day,
             "ph": round(self.ph, 2),
             "discharged_l_day": round(w.discharged_l_day, 1),
+            "overflow_l_day": round(w.overflow_l_day, 1),
             "discharge_ph_min": round(w.discharge_ph_min, 2) if discharged else None,
             "discharge_ph_max": round(w.discharge_ph_max, 2) if discharged else None,
             "inhibited_s": round(w.inhibited_s, 1),

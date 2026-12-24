@@ -2146,7 +2146,7 @@ areas:
           - { id: LSH01.PV, desc: Neutralization tank high-level switch, io: wwn.high_level }
           - { id: XV01.CMD, desc: Caustic dosing pump, io: wwn.caustic_pump }
           - { id: XV02.CMD, desc: Acid dosing pump, io: wwn.acid_pump }
-          - { id: XV03.CMD, desc: Discharge valve to the sewer (permitted at pH 6.0-9.0), io: wwn.discharge_valve }
+          - { id: XV03.CMD, desc: "Discharge valve to the sewer (permitted at pH 6.0-9.0; fails closed)", io: wwn.discharge_valve }
           - id: XS01.INHIBIT
             desc: Discharge inhibited (pH outside 6.0-9.0)
             type: binary-read
