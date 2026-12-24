@@ -104,6 +104,33 @@ spec:
       # noble enforces PEP 668, so the Python modules (including the io module's
       # HELICS federate) live in a venv that the service puts first on PATH.
       python3 -m venv /opt/otsim-venv
+      # The version of every package that pip puts in the venv below, so that two
+      # builds get the same ones: ot-sim itself holds only helics.
+      cat > /tmp/constraints.txt <<'EOF'
+      annotated-types==0.8.0
+      bacpypes3==0.1.0
+      certifi==2026.11.20
+      cffi==2.1.1
+      charset-normalizer==3.5.3
+      click==8.5.1
+      helics==3.6.1
+      idna==3.20
+      numpy==2.5.5
+      pandas==3.1.1
+      pycparser==3.12
+      pydantic==2.14.4
+      pydantic-core==2.50.5
+      python-dateutil==4.0.0
+      pyzmq==27.3.0
+      requests==2.34.2
+      strip-hints==0.2.0
+      typing-extensions==4.16.0
+      typing-inspection==0.4.5
+      tzdata==2026.6
+      urllib3==2.8.0
+      windpowerlib==0.2.2
+      EOF
+      export PIP_CONSTRAINT=/tmp/constraints.txt
       /opt/otsim-venv/bin/pip install --no-cache-dir "helics==$HELICS_VERSION"
       /opt/otsim-venv/bin/pip install --no-cache-dir src/python
       /opt/otsim-venv/bin/pip install --no-cache-dir "bacpypes3==0.1.0" "pydantic==2.14.4"
@@ -114,6 +141,8 @@ spec:
       PYZMQ_VERSION=$(/opt/otsim-venv/bin/python -c 'import zmq; print(zmq.__version__)')
       /opt/otsim-venv/bin/pip install --no-cache-dir --force-reinstall --no-deps \
         --no-binary pyzmq "pyzmq==$PYZMQ_VERSION"
+      unset PIP_CONSTRAINT
+      rm -f /tmp/constraints.txt
       # (vmdb2 runs these scripts with sh, which is dash: no bash builtins.)
       for bundled in /opt/otsim-venv/lib/python3*/site-packages/pyzmq.libs; do
         if [ -e "$bundled" ]; then
@@ -121,6 +150,8 @@ spec:
           exit 1
         fi
       done
+      # helics first: both ask for libzmq.so.5, and libhelics needs symbols that only
+      # its own copy exports.
       /opt/otsim-venv/bin/python -c 'import helics, zmq; print(helics.helicsGetVersion(), zmq.zmq_version())'
       # The BACnet module's own imports, isolated the way the CPU module runs it.
       /opt/otsim-venv/bin/python -I -c 'import bacpypes3, pydantic, zmq.asyncio; print(bacpypes3.__version__)'

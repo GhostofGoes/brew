@@ -29,9 +29,10 @@ RUN cmake -S src/c -B build-c && cmake --build build-c -j"$(nproc)" && cmake --i
     && make -C src/go bin/ot-sim-cpu-module bin/ot-sim-modbus-module bin/ot-sim-logic-module \
     && install -m 0755 src/go/bin/ot-sim-cpu-module src/go/bin/ot-sim-modbus-module src/go/bin/ot-sim-logic-module /usr/local/bin/
 RUN python3 -m venv /opt/otsim-venv \
-    && /opt/otsim-venv/bin/pip install --no-cache-dir /usr/local/src/ot-sim/src/python pydantic \
+    && /opt/otsim-venv/bin/pip install --no-cache-dir /usr/local/src/ot-sim/src/python \
+         "helics==3.6.1" "pydantic==2.14.4" "pyzmq==27.3.0" \
     && /opt/otsim-venv/bin/pip install --no-cache-dir --force-reinstall --no-deps \
-         --no-binary pyzmq pyzmq
+         --no-binary pyzmq "pyzmq==27.3.0"
 ENV PATH=/opt/otsim-venv/bin:${PATH}
 WORKDIR /opt/cm
 CMD ["sleep", "infinity"]

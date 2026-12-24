@@ -147,10 +147,29 @@ spec:
       done
       test "$(readlink -f /usr/bin/x-www-browser)" = "$(readlink -f /usr/bin/chromium)"
 
-      # Engineering tools in one venv. BAC0 brings its own BACpypes3; asyncua has the
-      # OPC UA command line tools (uals, uaread, uawrite, uacall).
+      # Engineering tools in one venv. BAC0 does not pin its BACpypes3, so the image
+      # does; asyncua has the OPC UA command line tools (uals, uaread, uawrite, uacall).
+      # The constraints hold what these four bring with them, so that two builds get
+      # the same packages.
       python3 -m venv /opt/ews-venv
-      /opt/ews-venv/bin/pip install --no-cache-dir "BAC0==2026.7.25" "pymodbus==3.16.2" "asyncua==2.1.0"
+      cat > /tmp/constraints.txt <<'EOF'
+      aiosqlite==0.22.1
+      anyio==4.16.0
+      cffi==2.1.1
+      colorama==0.4.6
+      cryptography==50.0.2
+      idna==3.20
+      pycparser==3.12
+      python-dateutil==4.0.0
+      python-dotenv==1.2.4
+      pytz==2026.6
+      sortedcontainers==2.4.0
+      typing-extensions==4.16.0
+      tzdata==2026.6
+      EOF
+      /opt/ews-venv/bin/pip install --no-cache-dir -c /tmp/constraints.txt \
+        "BAC0==2026.7.25" "bacpypes3==0.1.0" "pymodbus==3.16.2" "asyncua==2.1.0"
+      rm -f /tmp/constraints.txt
       for tool in mbpoll tshark; do
         command -v "$tool"
       done

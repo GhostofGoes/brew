@@ -77,7 +77,8 @@ def test_the_images_install_the_versions_that_the_hooks_test() -> None:
         assert len(pins) == 1, f"prek.toml pins {package} at {sorted(pins)}"
         installs: int = 0
         for path in sorted(IMAGES.glob("*.yml")):
-            for version in re.findall(rf'"{package}==([^"]+)"', path.read_text(encoding="utf-8")):
+            # On a pip line in quotes, in a constraints list without them.
+            for version in re.findall(rf"(?<![\w-]){package}==([\w.]+)", path.read_text(encoding="utf-8")):
                 installs += 1
                 if version not in pins:
                     drifted.append(f"{path.name}: {package}=={version}, the hooks test {pins}")

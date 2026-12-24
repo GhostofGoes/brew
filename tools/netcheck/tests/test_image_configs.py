@@ -2,7 +2,8 @@
 
 A build takes about 20 minutes and boots nothing, so a mistake in what a script
 writes into the image shows only on a running range. These tests hold what went
-wrong once.
+wrong once: the OpenPLC Editor's launcher, the default browser, packages that
+pip picks by itself, and drop-ins that the unit lint did not read.
 """
 
 from __future__ import annotations
@@ -96,6 +97,61 @@ def test_the_default_browser_of_the_ews_is_chromium() -> None:
     for defaults in ("/etc/xdg/xfce4/helpers.rc", "/etc/xdg/xdg-xubuntu/xfce4/helpers.rc"):
         assert defaults in text
     assert "x-www-browser gnome-www-browser" in text
+
+
+# --- pip: every version is ours, not that of the day of the build ------------
+
+_PIP: re.Pattern[str] = re.compile(r"\bpip3? install\b(?P<args>(?:[^\n]*\\\n)*[^\n]*)")
+_PINNED: re.Pattern[str] = re.compile(r"^[A-Za-z0-9._-]+==[0-9][\w.]*$")
+
+#: The configs with a constraints file, and a package that nothing else holds.
+CONSTRAINED: dict[str, str] = {"cm-ews": "cryptography", "cm-openplc": "flask", "cm-otsim": "numpy"}
+
+
+@pytest.mark.parametrize("name", sorted(CONSTRAINED))
+def test_a_constraints_file_holds_what_pip_adds_by_itself(name: str) -> None:
+    text: str = _script(ROOT / "images" / f"{name}.yml")
+    lines: list[str] = _heredoc(text, "/tmp/constraints.txt").split()
+    loose: list[str] = [line for line in lines if not _PINNED.match(line)]
+    assert not loose, f"{name}: not pinned: {loose}"
+    names: list[str] = [line.partition("==")[0] for line in lines]
+    assert names == sorted(set(names)), f"{name}: keep the list sorted, each package once"
+    assert CONSTRAINED[name] in names
+    # pip reads the file: with -c, or from the variable while the installs run.
+    before, _, after = text.partition("EOF\nexport PIP_CONSTRAINT=/tmp/constraints.txt\n")
+    if after:
+        installs, unset, rest = after.partition("\nunset PIP_CONSTRAINT\n")
+        assert unset, f"{name}: PIP_CONSTRAINT stays set for the scripts after this one"
+        assert "pip install" not in rest
+        assert "pip install" in installs or "install.sh" in installs
+    else:
+        assert re.search(r"/pip install [^\n]*-c /tmp/constraints\.txt ", before)
+
+
+def test_a_pin_on_a_pip_line_agrees_with_the_constraints() -> None:
+    """pip stops the build when they differ; this says so before the build."""
+    for name in CONSTRAINED:
+        text: str = _script(ROOT / "images" / f"{name}.yml")
+        held: dict[str, str] = dict(
+            line.split("==") for line in _heredoc(text, "/tmp/constraints.txt").split()
+        )
+        for match in _PIP.finditer(text):
+            for package, version in re.findall(r'"([A-Za-z0-9_.-]+)==([0-9][\w.]*)"', match["args"]):
+                assert held.get(package.lower(), version) == version, f"{name}: {package}"
+
+
+def test_the_bbmd_venv_names_every_package() -> None:
+    """cm-svc has no constraints file: its one pip line lists them all."""
+    text: str = _script(ROOT / "images" / "cm-svc.yml")
+    line: str = next(m["args"] for m in _PIP.finditer(text) if "bacpypes3" in m["args"])
+    assert set(re.findall(r'"([\w-]+)==', line)) == {
+        "bacpypes3",
+        "pydantic",
+        "annotated-types",
+        "pydantic-core",
+        "typing-extensions",
+        "typing-inspection",
+    }
 
 
 # --- the unit lint reads drop-ins --------------------------------------------
