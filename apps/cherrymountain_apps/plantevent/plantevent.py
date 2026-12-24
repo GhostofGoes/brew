@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Annotated, Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Final, Literal
 
 from phenix_apps.apps.scorch import ComponentBase
 from phenix_apps.apps.scorch.app import Hostname, MetadataBlock, Name, Seconds
@@ -20,7 +20,16 @@ from pydantic import AnyHttpUrl, Field
 from .. import simctl
 
 Port = Annotated[int, Field(ge=1, le=65535)]
-Vessel = Annotated[str, Field(pattern=r"^(FV|BBT)-\d{3}$")]
+#: The cellar's vessels in the full and lite variants (ci has no event API). The
+#: API takes any name, and a release at a vessel that does not exist has no source.
+Vessel = Literal["FV-101", "FV-102", "FV-103", "FV-104", "BBT-201", "BBT-202"]
+#: The event API's limits for ``duration``: at most one day, and 0 only where
+#: it means "hold". It refuses any other value, after earlier events went out.
+EventSeconds = Annotated[float, Field(gt=0, le=86400, allow_inf_nan=False)]
+HoldSeconds = Annotated[float, Field(ge=0, le=86400, allow_inf_nan=False)]
+
+#: Seconds between two health requests while the simulation does not run.
+HEALTH_POLL: Final[float] = 2.0
 
 
 class SimCtl(MetadataBlock):
@@ -63,7 +72,7 @@ class GensetExercise(MetadataBlock):
     #: A resistive load bank added to EP-1, up to the 100 kW nameplate.
     load_bank_kw: Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)] = 0.0
     #: Seconds of the exercise; the NFPA 110 monthly minimum is 30 minutes.
-    duration: Seconds = 1800.0
+    duration: EventSeconds = 1800.0
 
 
 class CipPanel(MetadataBlock):
@@ -90,7 +99,7 @@ class Co2Release(MetadataBlock):
     event: Literal["co2-release"]
     fv: Vessel
     rate: Literal["low", "medium", "high"] = "high"
-    duration: Seconds = 600.0
+    duration: EventSeconds = 600.0
 
 
 class Co2Leak(MetadataBlock):
@@ -102,7 +111,7 @@ class Co2Leak(MetadataBlock):
     event: Literal["co2-leak"]
     zone: Literal["tank", "filler", "draft"]
     rate: Literal["low", "medium", "high"] = "high"
-    duration: Seconds = 600.0
+    duration: EventSeconds = 600.0
 
 
 class GasDetection(MetadataBlock):
@@ -137,7 +146,7 @@ class Jam(MetadataBlock):
     machine: Literal[
         "depalletizer", "rinser", "filler", "capper", "labeler", "packer"
     ] = "labeler"
-    duration: Seconds = 300.0
+    duration: EventSeconds = 300.0
 
 
 class WeatherStep(MetadataBlock):
@@ -146,7 +155,7 @@ class WeatherStep(MetadataBlock):
     event: Literal["weather-step"]
     delta_f: Annotated[float, Field(ge=-60, le=60, allow_inf_nan=False)]
     #: Seconds until the weather player returns to its data; 0 holds the step.
-    duration: Seconds = 0.0
+    duration: HoldSeconds = 0.0
 
 
 Event = Annotated[
@@ -173,8 +182,11 @@ class PlantEventMetadata(MetadataBlock):
     events: Annotated[list[Event], Field(min_length=1)]
     #: Seconds to wait between two events.
     interval: Seconds = 0.0
-    #: Check GET /api/v1/health before the first event.
+    #: Wait until GET /api/v1/health shows a running simulation before the
+    #: first event, and post nothing when it does not within health_timeout.
     check_health: bool = True
+    #: Seconds check_health waits.
+    health_timeout: Seconds = 60.0
 
 
 class PlantEvent(ComponentBase):
@@ -212,6 +224,33 @@ class PlantEvent(ComponentBase):
         )
         return endpoint.url
 
+    def _wait_running(self, api: simctl.EventApi) -> None:
+        """Wait until the simulation runs, or fail before any event is posted.
+
+        The API accepts events while the federation has not started or has
+        stopped, so a stage that only posts would pass with nothing happening
+        in the plant. It waits instead of failing at the first reply, because a
+        short pause of the federation also reads as ``stalled``.
+        """
+        limit: float = self.config.health_timeout
+        deadline: float = time.monotonic() + limit
+        waiting: bool = False
+        while True:
+            try:
+                problem: str | None = simctl.not_running(api.health())
+            except simctl.ApiError as ex:
+                problem = str(ex)
+            if problem is None:
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"no event was posted: after {limit:g} s of waiting, {problem}"
+                )
+            if not waiting:
+                logger.info(f"waiting up to {limit:g} s for the simulation: {problem}")
+                waiting = True
+            time.sleep(min(HEALTH_POLL, max(deadline - time.monotonic(), 0.0)))
+
     def _run(self, stage: str) -> str:
         if self.dryrun:
             logger.info(f"dry run: not posting {len(self.config.events)} event(s)")
@@ -220,27 +259,30 @@ class PlantEvent(ComponentBase):
             self._endpoint(), self.config.sim_ctl.timeout
         )
         if self.config.check_health:
-            api.health()
+            self._wait_running(api)
         record: list[dict[str, Any]] = []
-        for index, event in enumerate(self.config.events):
-            if index and self.config.interval:
-                time.sleep(self.config.interval)
-            body: dict[str, Any] = event.model_dump(
-                mode="json", exclude_none=True, exclude=set(event.model_extra or {})
-            )
-            logger.info(
-                f"posting event {index + 1}/{len(self.config.events)}: {event.event}"
-            )
-            reply: Any = api.post_event(body)
-            record.append(
-                {
-                    "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "request": body,
-                    "reply": reply,
-                }
-            )
         out = self.base_dir / f"plantevent_{stage}.json"
-        out.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        try:
+            for index, event in enumerate(self.config.events):
+                if index and self.config.interval:
+                    time.sleep(self.config.interval)
+                body: dict[str, Any] = event.model_dump(
+                    mode="json", exclude_none=True, exclude=set(event.model_extra or {})
+                )
+                logger.info(
+                    f"posting event {index + 1}/{len(self.config.events)}: {event.event}"
+                )
+                reply: Any = api.post_event(body)
+                record.append(
+                    {
+                        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "request": body,
+                        "reply": reply,
+                    }
+                )
+        finally:
+            # Also when a later event fails: the earlier ones changed the plant.
+            out.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         logger.info(f"posted {len(record)} event(s); record in {out}")
         return f"posted {len(record)} event(s)"
 

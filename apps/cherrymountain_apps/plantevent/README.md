@@ -11,8 +11,8 @@ exe:    phenix-scorch-component-plantevent
 stages: configure, start, stop, cleanup
 ```
 
-Every stage it is listed in does the same thing: check the API's health, then
-post each entry of `events`, in order. For events at different points of a
+Every stage it is listed in does the same thing: wait until the simulation
+runs, then post each entry of `events`, in order. For events at different points of a
 run, define one `plantevent` component per point (see the examples).
 
 ## What you get
@@ -22,6 +22,7 @@ In the component's run folder
 
 ```
 plantevent_<stage>.json     each event posted: time, request body, and the API's reply
+                            (also when a later event failed the stage)
 <stage>-<UTC time>.json     the SCORCH status file (logs, and the error on failure)
 ```
 
@@ -60,9 +61,12 @@ plantevent_<stage>.json     each event posted: time, request body, and the API's
 | `sim_ctl.timeout` | seconds | no | `10` | Time to wait for each request |
 | `events` | list | yes | | Events to post, in order. At least one |
 | `interval` | seconds | no | `0` | Pause between two events |
-| `check_health` | bool | no | `true` | `GET /api/v1/health` before the first event |
+| `check_health` | bool | no | `true` | Before the first event, wait until `GET /api/v1/health` reports `status: ok`. The API also accepts events while the simulation has not started or has stopped, so without this check the stage passes and nothing happens in the plant |
+| `health_timeout` | seconds | no | `60` | How long `check_health` waits. Then the stage fails with the last status and posts nothing |
 
-Events (`event` selects the kind):
+Events (`event` selects the kind). A `duration` is in seconds, more than 0 and
+at most 86400 (one day); only `weather-step` takes 0. These are the API's own
+limits, so a value it would refuse fails before the first event goes out:
 
 | `event` | Fields | Meaning |
 |---|---|---|
@@ -70,7 +74,7 @@ Events (`event` selects the kind):
 | `utility-breaker` | `action`: `open` or `close` (required) | Utility outage and restoration |
 | `genset-exercise` | `action`: `start` (default) or `stop`, `load_bank_kw` (0-100, default 0), `duration` (default 1800 s, the NFPA 110 monthly minimum) | Exercise the standby genset under load; the run goes into the genset test log and the 40 CFR 60.4211(f) test hours |
 | `chiller-fault` | `compressor` (1 or 2, default 1), `action`: `fail` (default) or `clear` | Glycol chiller compressor fault |
-| `co2-release` | `fv` (`FV-102`, `BBT-201`; required), `rate`: `low`, `medium`, `high` (default), `duration` (default 600 s) | CO2 release into the cellar |
+| `co2-release` | `fv` (`FV-101` to `FV-104`, `BBT-201`, or `BBT-202`; required), `rate`: `low`, `medium`, `high` (default), `duration` (default 600 s) | CO2 release into the cellar |
 | `jam` | `machine` (`rinser`, `filler`, `labeler` (default), `packer`; `depalletizer` and `capper` are accepted and jam the rinser and the filler; the simulation's `coder` and `kegger` cannot be named here), `duration` (default 300 s) | Packaging jam |
 | `weather-step` | `delta_f` (-60 to 60, required), `duration` (default 0: hold) | Step the outside temperature |
 | `cip-panel` | `circuit`: `bh`, `fv101` .. `fv104`, `bbt201`, `bbt202`, or `none` (required) | Swing the CIP panel onto a circuit, as a cellar worker would before a CIP run |
@@ -180,8 +184,10 @@ runs).
 |---|---|
 | `no cc tunnel to sim-ctl:8080; is the VM's C2 client active, and does sim-ctl carry a phenix/startup-autotunnel entry for port 8080?` | `create_tunnel: false` and no tunnel exists. Wait for sim-ctl's C2 client, add the autotunnel entry, or allow the component to create the tunnel. |
 | `sim-ctl has no active C2 client, so no cc tunnel can reach it` | sim-ctl has not booted or miniccc is not running. Check `cc clients`. |
-| `GET /api/v1/health: ConnectionError` | The tunnel exists but nothing listens on port 8080 in sim-ctl. Check the event API service there. |
-| `POST /api/v1/events: HTTP 400` | The API refused the event: an unknown kind, or a parameter it cannot use. The component keeps the status code only, not the API's `{"error": ...}` reply. Check the event's fields against the table above, or post the body by hand to read the reason. |
+| `no event was posted: after 60 s of waiting, GET /api/v1/health: ConnectionError` | The tunnel exists but nothing listens on port 8080 in sim-ctl. Check the event API service there. |
+| `no event was posted: after 60 s of waiting, the simulation is starting` | The HELICS federation has not started: the broker still waits for a federate. Check the federates on the `sim-*` hosts, and raise `health_timeout` when they only need more time. |
+| `... the simulation is stalled, its last step was 73.5 s ago`, or another status | The simulation has stopped: see [sim/README.md](../../../sim/README.md). `check_health: false` posts anyway. |
+| `POST /api/v1/events: HTTP 400 (<reason>)` | The API refused the event, and the text in parentheses is its reason. The events before it are in `plantevent_<stage>.json`. |
 | `events.0: Input tag 'outage' found using 'event' does not match any of the expected tags` | Unknown event kind. Use one from the table above. |
 | warning `metadata warning for component '<name>': events.0.fvv: unknown key, ignored` | A misspelled field; it is not sent. Fix the key. |
 
@@ -190,5 +196,6 @@ runs).
 - The event API is part of `cherrymountain_sim` (the weather federate on
   sim-ctl serves it); the ci variant has no weather federate and so no API.
 - A tunnel the component creates stays open until sim-ctl's C2 client goes.
-- Events are posted once; there is no retry. Use SCORCH `loop` with `replace`
+- Each event is posted once; only the health check before the first one is
+  repeated. Use SCORCH `loop` with `replace`
   to repeat or randomize them.
