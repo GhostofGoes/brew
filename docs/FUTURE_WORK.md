@@ -261,8 +261,13 @@ start.
   relays before Wazuh listens is lost. TCP 514 on the conduit, the relay, and
   Wazuh's listener would hold it in the relay's queue.
 - **Fixed HELICS ports,** so the MGMT policy can name exact ports instead of
-  23407 to 23999: `--localport` in `cherrymountain_sim` and in the ot-sim `io`
-  module's config ([§19](DESIGN.md#19-risks-and-open-questions)).
+  23407 to 23999. A core needs both `--localport=<port>` and
+  `--brokerport=23404` in its init string: with the first alone, HELICS 3.6.1
+  no longer finds the broker. Three parts: plantgen gives each federate a port
+  in `helics.json`, distinct on a host that runs several; `cherrymountain_sim`
+  puts both options into the string; and the ot-sim `io` module gets them too,
+  for which the phenix `ot-sim` app renders no setting
+  ([§19](DESIGN.md#19-risks-and-open-questions)).
 - **Authentication on the ground truth:** OpenSearch security, and a token for
   the event API ([§15.9](DESIGN.md#159-operations)).
 - **Autotunnel forwards bound to `127.0.0.1`** in the fork's loop. They listen
@@ -316,6 +321,12 @@ Until these land, the derived phenix container installs the forked
   `feat-otsim-bacnet` of the phenix-apps fork.
 - **phenix `ot-sim` app:** render the `telnet` module, which the
   `cherrymountain` app injects today.
+- **HELICS: a federate that comes back.** Release 3.6.1 lets nobody join a
+  federation that executes, so one lost federate or I/O module costs a restart
+  of all of them ([§15.9](DESIGN.md#159-operations)). The phenix `helics` app
+  already passes `--disconnect_on_lost_connection` to a broker that has the
+  option, which 3.6.1 does not. When a release has it, test whether a late or
+  returning federate can join with it.
 - **phenix `mirror` app:** `df_default=false` on the GRE port and the
   capture-VM flow in `setupOVS` mode.
 - **phenix autotunnel:** the fork's loop (tunnels for experiments started from
