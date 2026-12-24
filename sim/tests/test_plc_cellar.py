@@ -276,6 +276,21 @@ def test_the_recipes_values_are_the_operators_within_limits(template: st_engine.
     assert 2800 <= b.setpoints(4)[0] <= 2830  # and no setpoint goes under the glycol at 28 degF
 
 
+def test_the_spunding_setpoint_moves_once_at_terminal_gravity(template: st_engine.CompiledPlc) -> None:
+    """The density meter's noise moved the valve between 1 and 12 psig, each time
+    venting an 11 psi head, while the beer passed 5 degP."""
+    b = Bench(template)
+    seen: list[int] = []
+    # a cold start reads 0 from every meter that has not been polled: the setpoint is
+    # the high one (it vents nothing), and a fermenting tank goes to 1 psig from there
+    for extract in [0.0, 9.6, *[5.02, 4.98] * 5, 5.19, 3.4, 5.2, 9.6]:
+        b.scan(2, CEL_FV103_DT01_PV=round(extract * 100))
+        sp = b.plc.get("CEL_FV103_PCV01_SP")
+        if not seen or seen[-1] != sp:
+            seen.append(sp)
+    assert seen == [2410, 1310, 2410, 1310]
+
+
 def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(template: st_engine.CompiledPlc) -> None:
     """Nine hours of the full plant's cellar with plc-cellar in control: before
     the profile, its fixed setpoints left every fermenter but FV-104 warm for

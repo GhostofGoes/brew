@@ -6,16 +6,16 @@
     - on/off glycol valve control with a 0.5 degF hysteresis half band on the
       side and cone zones (cooling only)
     - the spunding setpoint: 1 psig while the beer is fermenting, 12 psig once
-      the apparent extract falls below 5 degP (near terminal gravity), written
-      to the RIO as absolute pressure every scan
+      the apparent extract falls below 5 degP (near terminal gravity) and until
+      it is back at 5.2, written to the RIO as absolute pressure every scan
     - the fermentation profile (FermentProfile): while CEL.PROFILE.HSnn.AUTO is
       set, the program writes both temperature setpoints for the beer's stage,
       66 degF fermenting, 70 degF for the diacetyl rest, 34 degF for the crash
       (CEL.PROFILE.TC01 to TC03, the operator's), and shows the stage in
       KSnn.STAGE. The rest lasts KC01 minutes: 180, which is 144 h of
       fermentation on the range's 48x clock. With AUTO clear the setpoints are
-      the operator's. A crash raises the fermenter's temperature deviation
-      alarms until the beer is cold.
+      the operator's. The setpoint leads the beer down during a crash, so a
+      deviation alarm in a crash is a real fault.
   Per bright tank BBT-201 and BBT-202:
     - jacket glycol valve on/off control
     - the equilibrium head pressure for the carbonation target at the
@@ -67,6 +67,33 @@ FUNCTION_BLOCK GlycolZone
     VALVE := TRUE;
   ELSIF PV + HYST <= SP THEN
     VALVE := FALSE;
+  END_IF;
+END_FUNCTION_BLOCK
+
+(* The spunding setpoint of one fermenter: HIGH_SP once the beer is under
+   TERMINAL, LOW_SP again at TERMINAL + BAND. The band is wider than the density
+   meter's noise, so beer that passes TERMINAL slowly moves the valve once. A
+   meter that has not been read yet reads 0, which gives HIGH_SP: the tank keeps
+   its gas, and the relief valve is the limit (DESIGN.md 6.3). *)
+FUNCTION_BLOCK Spunding
+  VAR_INPUT
+    EXTRACT : UINT;            (* apparent extract, degP x 100 *)
+    TERMINAL : UINT;
+    LOW_SP : UINT;             (* psia x 100 *)
+    HIGH_SP : UINT;
+    BAND : UINT := 20;         (* 0.2 degP *)
+  END_VAR
+  VAR_OUTPUT
+    SP : UINT;
+  END_VAR
+  VAR
+    near_end : BOOL;
+  END_VAR
+  near_end := EXTRACT < TERMINAL OR (near_end AND EXTRACT < TERMINAL + BAND);
+  IF near_end THEN
+    SP := HIGH_SP;
+  ELSE
+    SP := LOW_SP;
   END_IF;
 END_FUNCTION_BLOCK
 
@@ -293,6 +320,10 @@ PROGRAM plc_cellar
     fv102_profile : FermentProfile;
     fv103_profile : FermentProfile;
     fv104_profile : FermentProfile;
+    fv101_spund : Spunding;
+    fv102_spund : Spunding;
+    fv103_spund : Spunding;
+    fv104_spund : Spunding;
     bbt201_zone : GlycolZone;
     bbt202_zone : GlycolZone;
     bbt201_carb : Carbonation;
@@ -427,41 +458,33 @@ PROGRAM plc_cellar
   CEL_FV101_TV01_CMD := fv101_side.VALVE;
   fv101_cone(PV := CEL_FV101_TT02_PV, SP := CEL_FV101_TT02_SP);
   CEL_FV101_TV02_CMD := fv101_cone.VALVE;
-  IF CEL_FV101_DT01_PV < TERMINAL_PLATO THEN
-    CEL_FV101_PCV01_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA;
-  ELSE
-    CEL_FV101_PCV01_SP := SPUND_LOW_PSIG + AMBIENT_PSIA;
-  END_IF;
+  fv101_spund(EXTRACT := CEL_FV101_DT01_PV, TERMINAL := TERMINAL_PLATO,
+    LOW_SP := SPUND_LOW_PSIG + AMBIENT_PSIA, HIGH_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA);
+  CEL_FV101_PCV01_SP := fv101_spund.SP;
 
   fv102_side(PV := CEL_FV102_TT01_PV, SP := CEL_FV102_TT01_SP);
   CEL_FV102_TV01_CMD := fv102_side.VALVE;
   fv102_cone(PV := CEL_FV102_TT02_PV, SP := CEL_FV102_TT02_SP);
   CEL_FV102_TV02_CMD := fv102_cone.VALVE;
-  IF CEL_FV102_DT01_PV < TERMINAL_PLATO THEN
-    CEL_FV102_PCV01_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA;
-  ELSE
-    CEL_FV102_PCV01_SP := SPUND_LOW_PSIG + AMBIENT_PSIA;
-  END_IF;
+  fv102_spund(EXTRACT := CEL_FV102_DT01_PV, TERMINAL := TERMINAL_PLATO,
+    LOW_SP := SPUND_LOW_PSIG + AMBIENT_PSIA, HIGH_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA);
+  CEL_FV102_PCV01_SP := fv102_spund.SP;
 
   fv103_side(PV := CEL_FV103_TT01_PV, SP := CEL_FV103_TT01_SP);
   CEL_FV103_TV01_CMD := fv103_side.VALVE;
   fv103_cone(PV := CEL_FV103_TT02_PV, SP := CEL_FV103_TT02_SP);
   CEL_FV103_TV02_CMD := fv103_cone.VALVE;
-  IF CEL_FV103_DT01_PV < TERMINAL_PLATO THEN
-    CEL_FV103_PCV01_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA;
-  ELSE
-    CEL_FV103_PCV01_SP := SPUND_LOW_PSIG + AMBIENT_PSIA;
-  END_IF;
+  fv103_spund(EXTRACT := CEL_FV103_DT01_PV, TERMINAL := TERMINAL_PLATO,
+    LOW_SP := SPUND_LOW_PSIG + AMBIENT_PSIA, HIGH_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA);
+  CEL_FV103_PCV01_SP := fv103_spund.SP;
 
   fv104_side(PV := CEL_FV104_TT01_PV, SP := CEL_FV104_TT01_SP);
   CEL_FV104_TV01_CMD := fv104_side.VALVE;
   fv104_cone(PV := CEL_FV104_TT02_PV, SP := CEL_FV104_TT02_SP);
   CEL_FV104_TV02_CMD := fv104_cone.VALVE;
-  IF CEL_FV104_DT01_PV < TERMINAL_PLATO THEN
-    CEL_FV104_PCV01_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA;
-  ELSE
-    CEL_FV104_PCV01_SP := SPUND_LOW_PSIG + AMBIENT_PSIA;
-  END_IF;
+  fv104_spund(EXTRACT := CEL_FV104_DT01_PV, TERMINAL := TERMINAL_PLATO,
+    LOW_SP := SPUND_LOW_PSIG + AMBIENT_PSIA, HIGH_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA);
+  CEL_FV104_PCV01_SP := fv104_spund.SP;
 
   (* ---- bright tanks --------------------------------------------------------------- *)
   bbt201_zone(PV := CEL_BBT201_TT01_PV, SP := CEL_BBT201_TT01_SP);
