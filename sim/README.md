@@ -24,7 +24,7 @@ still works.
 | `brewhouse` | sim-process | 1 s | `brewhouse.py`, `brewing.py`, `recipe.py` | Mill, CLT/HLT, mash (two-enzyme kinetics), lauter, kettle with the local wort boiling point and live Tinseth/mIBU bitterness, two-stage ε-NTU knockout HX, O₂ |
 | `cellar` | sim-process | 1 s (kinetics 48x) | `federate.py`, `cellar.py`, `fermentation.py`, `thermal.py`, `carbonation.py` | de Andrés-Toro fermentation, glycol jackets, spunding, knockout filling, bright tanks with Zahm-Nagel carbonation, CO₂ releases |
 | `utilities` | sim-process | 1 s | `utilities.py` | Glycol reservoir and two-stage chiller, steam boiler, air, bulk CO₂, RO, wastewater pH, CIP |
-| `packaging` | sim-process | 1 s | `packaging.py`, `packml.py` | SimPy bottling line and keg filler, PackML machines, jams, starve/block, filler bowl interlock, OEE |
+| `packaging` | sim-process | 1 s | `packaging.py`, `packml.py` | SimPy bottling line and keg filler, PackML machines, jams, starve/block, beer, CO₂, and air interlocks, keg wash water, OEE |
 | `power` | sim-power | 1 s | `power.py`, `tariff.py` | OpenDSS 480 V feeder, breakers, ATS and genset island, PV and BESS (IEEE 1547 trip and return), SV-SGT meter and bill |
 | `building` | sim-building | 10 s | `building.py` | Taproom 3R2C with RTU-1 and CO₂, cold room 1R1C, cellar CO₂ mass balance, hood exhaust and MUA |
 
@@ -71,8 +71,8 @@ command.
 - During the shift, when the line has stood Stopped, Aborted, or Idle for
   `operator_react_s` (sim setting, default 120; 0 turns this off): the same
   start sequence. After a power cut the time runs from the power's return.
-- Never: undo a Hold or a Suspend. A jam and a low bowl clear themselves, and a
-  commanded Hold is somebody's choice.
+- Never: undo a Hold or a Suspend. A jam, a low bowl, and lost CO2 or air clear
+  themselves, and a commanded Hold is somebody's choice.
 
 The ground truth has who commands the line (`packaging.operator`: `autopilot`,
 `panel`, or `none`) and the count of presses (`packaging.panel_presses`).
@@ -95,7 +95,13 @@ with its fermenter full: a knockout keeps to the fermenter it started in.
 
 The filler's supply is `cellar/beer.supply_psia`: the head of the bright tank
 whose outlet is open and that holds beer, 0 otherwise. Without product the
-filler holds on its low bowl and unholds when a tank is on line again.
+filler holds on its low bowl and unholds when a tank is on line again. The keg
+filler takes the same beer and does the same. Both also hold under 20 psig in the
+CO2 header, and every machine under 60 psig of compressed air. The low-bowl
+switch follows the beer line and the bowl, whatever else holds the filler.
+
+A machine's `stop_reason` is 10 for a jam, 20 for no product, 25 for no CO2 or
+air, 30 starved, 40 blocked, and 50 for a Hold or a Suspend somebody commanded.
 
 **What stays manual with a PLC in control.** A PLC writes field points; some
 jobs have none, so the model does them when the plant's state calls for them:
@@ -107,8 +113,8 @@ jobs have none, so the model does them when the plant's state calls for them:
   KNOCKOUT at 5 %). That is also when a brew is counted.
 - *Packaging.* A starved or blocked machine unsuspends once it has a bottle to
   take or room to put one, the line operator clears a jam and unholds the
-  machine when the jam's time is up, and the filler unholds from a low bowl
-  when the beer line has pressure again. The filler runs 10 s on what its bowl holds
+  machine when the jam's time is up, and the fillers unhold when the beer line
+  and the CO2 header have pressure again, and every machine when the air does. The filler runs 10 s on what its bowl holds
   with the product valve shut, which gives plc-packaging time to open the
   valve after it reads Execute. A Hold or Suspend that was commanded stays.
 
@@ -225,9 +231,9 @@ so `plant.yaml` is unchanged.
 | `test_plc_brewhouse.py` | Two brews driven by a port of plc-brewhouse's phases: the HLT heats while its jacket is covered, each brew is counted, the tun and kettle are empty between brews, the second mash-in takes as long as the first, the hops go in, and an interrupted knockout counts once |
 | `test_brewhouse_panel.py` | The panel's request counter and its accepted echo: the `start-batch` event and the 05:00 schedule go to the autopilot with no PLC and to the panel with one, the counters wrap at 16 bits, and a request nobody accepts is warned about, kept, and not adopted by the autopilot |
 | `test_brewhouse_control_path.py` | The whole control path offline: a `start-batch` event brews a double-brew day through the compiled plc-brewhouse, the FUXA batch engine script (run under Node), and the federates (about 11 h of plant time: the ten phases of each brew in order, both brews into one fermenter, the hops in), a request made while FUXA is down waits at the panel, and the 05:00 schedule starts the engine without an event |
-| `test_plc_packaging.py` | The line driven by a port of plc-packaging: the filler runs once the PLC opens its product valve, holds on a low supply and recovers, a jam clears after its time, and a commanded Hold stays. The line operator at the panel: the shift's start and end, a day without a shift, a line started outside the shift, a Stop during the shift (with and without a reaction time), and a power cut. The shift's start again, and one press being one command, against the compiled plc-packaging |
+| `test_plc_packaging.py` | The line driven by a port of plc-packaging: the filler runs once the PLC opens its product valve, holds on a low supply and recovers, a jam clears after its time, and a commanded Hold stays, through a jam or a lost supply too. The keg filler without beer, the line without air, the conveyors' eyes, the keg wash heater, a dead bus, and the built-in operator after a stopped PLC. The line operator at the panel: the shift's start and end, a day without a shift, a line started outside the shift, a Stop during the shift (with and without a reaction time), and a power cut. Against the compiled plc-packaging, ten scans per step: the shift's start again, one press being one command, a command at every scan of a step, a Stop before what waits, and the shift's counts through a counter's wrap and a restart of the I/O |
 | `test_plc_cellar.py` | plc-cellar's fermentation profile in the compiled program: the recipe and the first scan, the stage a start of the PLC finds for each fermenter, a fill through fermenting, rest, and crash, an emptied fermenter, a fermenter taken off the profile, the recipe's limits, and nine hours in control of the cellar federate with the crew, from a fill to a racked fermenter |
-| `test_cellar_flow.py` | Beer through the cellar: a transfer's rate and its two ends, racking's yeast and CO2, the crew's jobs and their order, a crew that is off, the ci slice, a knockout that keeps to one fermenter, wort into an uncleaned fermenter, the transfer panel's points, the beer line's pressure, and the filler holding without product and running again |
+| `test_cellar_flow.py` | Beer through the cellar: a transfer's rate and its two ends, racking's yeast and CO2, the crew's jobs and their order, a crew that is off, the ci slice, a knockout that keeps to one fermenter, wort into an uncleaned fermenter, the transfer panel's points, the beer line's pressure, the fillers holding without product or without CO2 and running again, the kegs' beer in the balance, and the transfer pump without power |
 | `test_life_safety.py` | The life-safety and equipment-safety points: the CO₂ supply shutoff at tier 3, CO₂ detection beyond the cellar, the chiller's refrigerant detector and charge record, the BESS cell temperature and off-gas detector, and the boiler's safety valve |
 | `test_relief.py` | The vessels' pressure-relief valves and the per-vessel truth outputs |
 | `test_groundtruth.py` | The writer against a stand-in OpenSearch (template first, documents kept through an outage, rejected documents logged), boolean and float values whoever wrote the command, and the event API's `starting`, `ok`, and `stalled` health |
@@ -256,7 +262,8 @@ and also runs the FUXA batch engine (`topology/fuxa/tests/engine_runner.mjs`, un
 against the PLC's registers once a second, as FUXA's OPC UA driver would hold them.
 What neither covers is the OpenPLC runtime: the
 image-table binding, the Modbus master's polling and its torn reads, and scan
-jitter. The loop scans once per federation step, not every 100 ms.
+jitter. The loop scans once per federation step, not every 100 ms;
+`tests/test_plc_packaging.py` and `tests/brewhouse_sil.py` add the other nine scans.
 
 ## Simplifications and tuned values
 
