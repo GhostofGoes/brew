@@ -1149,7 +1149,7 @@ the scenario beside them.
 | `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 516 tags, 98 alarms) and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
 | `topology/tools/plantgen/` | Generator: tags, addresses, the ot-sim, ntp, soh, wireguard, helics, and cherrymountain app blocks, HELICS lists, OpenPLC, FUXA, BACnet, DNP3, and SCORCH inputs ([README](topology/tools/plantgen/README.md) documents every output) |
 | `sim/` | `cherrymountain_sim`: the weather, brewhouse, cellar, utilities, packaging, power (OpenDSS), and building federates, the sim-ctl event API, and an offline harness, with tests ([README](sim/README.md)) |
-| `topology/recipes/` | `fire-of-the-phenix.json`, the flagship recipe in BeerJSON; the batch engine brews from it |
+| `topology/recipes/` | `fire-of-the-phenix.json`, the flagship recipe in BeerJSON; the batch engine and the simulation brew from it |
 | `topology/phenix-ci.yml`, `topology/phenix-configs/{topology,scenario}-ci.yml` | Workflow, topology, and scenario for the ci variant |
 | `topology/phenix.yml`, `topology/phenix-lite.yml`, `topology/phenix-configs/` | Workflows for the full and lite variants; topology modules `topology-{core,soc,remote-access}.yml`, `topology-{full,lite}.yml` (they include the modules), and `scenario-{full,lite}.yml` |
 | `topology/phenix-injects/{ot-svc,bbmd,inet-traffic,vrouter,malcolm}/` | The network phase's injects: ot-svc DNS, syslog relay, and chrony hook; the `cm-bbmd` BACnet BBMD service; inet-traffic DNS; the VyOS settings script; malcolm's capture flow |

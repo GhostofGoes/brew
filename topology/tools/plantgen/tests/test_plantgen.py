@@ -500,3 +500,13 @@ def test_a_peer_read_must_name_another_plcs_bit(tmp_path: Path) -> None:
 
     with pytest.raises(PlantError, match="another PLC"):
         allocate(load(write_plant(tmp_path, mutate), "full"))
+
+
+@pytest.mark.parametrize("variant", ["full", "lite"])
+def test_the_brewhouse_federate_gets_the_recipe_file(variant: str) -> None:
+    """helics.json carries the BeerJSON that the FUXA batch engine is built from; the
+    simulation brewed a copy in its package, so an edited recipe reached only FUXA."""
+    recipes = DEFAULT_PLANT.parents[1] / "recipes"
+    sim = json.loads(generate(DEFAULT_PLANT, variant)["helics.json"])["federates"]["brewhouse"]["sim"]
+    text = (recipes / f"{sim['recipe']}.json").read_text(encoding="utf-8")
+    assert sim["beerjson"] == json.loads(text)["beerjson"]

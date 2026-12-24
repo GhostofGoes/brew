@@ -172,7 +172,8 @@ phase's setpoints and parameter, command Start, wait for Complete, command Reset
 go on to the next. The recipe's numbers (grain bill, mash steps, boil and
 whirlpool minutes, temperatures) are read from `../recipes/fire-of-the-phenix.json`
 by the builder and embedded in the script, so changing the recipe and running
-`build_project.py` changes the brew. All batch state is in tags of FUXA's own
+`build_project.py` changes the brew; plantgen puts the same file into `helics.json`
+for the simulation, so regenerate both. All batch state is in tags of FUXA's own
 `FUXA Server` device (`BATCH.*`), which FUXA restores after a restart, so a FUXA
 restart resumes the batch where it was; the Batch view shows those tags.
 

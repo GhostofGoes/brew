@@ -2752,7 +2752,7 @@ variants:
         station_elevation_m: 1829
         site_elevation_m: 1585
       brewhouse:
-        recipe: fire-of-the-phenix
+        recipe: fire-of-the-phenix  # topology/recipes/<name>.json; plantgen adds its content
         auto_start: "05:00"
       utilities:
         seed: 11

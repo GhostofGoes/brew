@@ -475,6 +475,14 @@ def test_detects_unknown_suppression_tag(tmp_path: Path) -> None:
         generate(write_plant(tmp_path, data), "full")
 
 
+def test_detects_an_unknown_recipe(tmp_path: Path) -> None:
+    """A recipe that has no file is caught here, not on sim-process."""
+    data = raw()
+    data["variants"]["full"]["federate_sim"]["brewhouse"]["recipe"] = "no-such-beer"
+    with pytest.raises(PlantError, match=r"no-such-beer\.json"):
+        generate(write_plant(tmp_path, data), "full")
+
+
 def test_detects_unreachable_ntp_source(tmp_path: Path) -> None:
     """A FIELD-only device cannot use ot-svc as its NTP source."""
     data = raw()

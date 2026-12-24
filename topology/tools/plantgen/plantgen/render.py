@@ -8,6 +8,7 @@ import io
 import ipaddress
 import json
 import uuid
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -49,6 +50,9 @@ FUXA_NAMESPACE: uuid.UUID = uuid.uuid5(
 NORTHBOUND_PORT: dict[str, int] = {"modbus": 502, "opcua": 4840, "s7comm": 102}
 #: The federate whose sim settings are the variant's ``sim`` block.
 CELLAR: str = "cellar"
+#: The BeerJSON recipes: ``topology/recipes/<name>.json``. The FUXA builder reads
+#: the same files for the batch engine.
+RECIPES: Path = Path(__file__).resolve().parents[3] / "recipes"
 #: FUXA alarm severities for ISA-18.2 priorities.
 FUXA_SEVERITY: dict[str, str] = {
     "critical": "highhigh",
@@ -325,6 +329,21 @@ def _helics_type(tag_type: str) -> str:
     return "double" if is_analog(tag_type) else "boolean"
 
 
+def beerjson(name: str) -> dict[str, Any]:
+    """The ``beerjson`` object of a recipe, for the federate that brews it: the
+    simulation then follows the recipe file and not a copy in its package."""
+    path = RECIPES / f"{name}.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))["beerjson"]
+        doc["recipes"][0]
+    except (OSError, ValueError, LookupError, TypeError) as ex:
+        raise PlantError(
+            f"federate_sim recipe {name!r}: cannot read {path.name} in {RECIPES}"
+            f" ({type(ex).__name__}: {ex})"
+        ) from ex
+    return doc
+
+
 def helics_doc(plant: Plant) -> dict[str, Any]:
     """Explicit HELICS publication, subscription, and endpoint lists."""
     feds = plant.spec.federates
@@ -472,7 +491,9 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
                 },
             }
         else:
-            entry["sim"] = plant.spec.federate_sim.get(fname, {})
+            entry["sim"] = dict(plant.spec.federate_sim.get(fname, {}))
+            if "recipe" in entry["sim"]:
+                entry["sim"]["beerjson"] = beerjson(entry["sim"]["recipe"])
         doc["federates"][fname] = entry
     for fname, entry in doc["federates"].items():
         seen: set[str] = set()

@@ -28,7 +28,7 @@ do not apply it as `topology`.
 | `plant/` | `plant.yaml`, the plant model, and the plantgen output for each variant | The `cherrymountain` app |
 | `tools/plantgen/` | The generator that writes `plant/generated/` ([README](tools/plantgen/README.md)) | The `cherrymountain` app, which loads the plant model with it |
 | `fuxa/` | The builder of the FUXA projects, and the projects ([README](fuxa/README.md)) | The `cherrymountain` app, which builds each FUXA host's project |
-| `recipes/` | The recipe that the batch engine brews, in BeerJSON | The FUXA builder |
+| `recipes/` | The recipe that the batch engine and the simulation brew, in BeerJSON | The FUXA builder, plantgen |
 
 The `cherrymountain` app reads its part when an experiment starts, from the
 `sourceDir` of its metadata

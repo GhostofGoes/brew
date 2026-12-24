@@ -61,7 +61,7 @@ from cherrymountain_sim.federate import (
     Value,
 )
 from cherrymountain_sim.fermentation import sg_from_plato
-from cherrymountain_sim.recipe import Recipe, default
+from cherrymountain_sim.recipe import BUILT_IN, Recipe, default, parse
 
 LPM_PER_GPM: float = 3.785411784
 WATER_CP: float = 4180.0  # J/(kg K)
@@ -129,7 +129,21 @@ class BrewhouseSettings(BaseModel):
     auto_start: str | None = "05:00"
     brew_weekdays: list[int] = Field(default_factory=lambda: [0, 2])
     brews_per_day: int = 2
-    recipe: str = "fire-of-the-phenix"
+    recipe: str = BUILT_IN
+    #: The recipe itself: the ``beerjson`` object of topology/recipes/<recipe>.json,
+    #: which plantgen puts here.
+    beerjson: dict[str, Any] | None = None
+
+    def load_recipe(self) -> Recipe:
+        """The recipe to brew; the built-in copy stands in only for its own name."""
+        if self.beerjson is not None:
+            return parse(self.beerjson)
+        if self.recipe != BUILT_IN:
+            raise ValueError(
+                f"brewhouse: helics.json has no recipe document for {self.recipe!r}"
+            )
+        LOG.warning("brewhouse: no recipe in helics.json; using the built-in %s", BUILT_IN)
+        return default()
 
 
 class Tank(BaseModel):
@@ -344,7 +358,7 @@ class Autopilot:
         if p.grain_kg > 0 and p.runoff_l <= 0:
             struck = p.mlt.liters >= 0.95 * r.grain_kg * r.mash_ratio_l_kg
             self.mlt_brew = Brew(phase="MASH_STEP" if struck else "MASH_IN")
-        elif p.grain_kg > 0 and p.kettle.liters < 2050.0 and p.boil_min <= 0:
+        elif p.grain_kg > 0 and p.kettle.liters < r.pre_boil_l and p.boil_min <= 0:
             self.mlt_brew = Brew(phase="LAUTER")
             self.kettle_brew = Brew(phase="LAUTER")
         elif p.mlt.liters > 0:
@@ -412,15 +426,16 @@ class Autopilot:
                     brew.phase, brew.timer_s = "LAUTER", 0.0
                     self.kettle_brew = Brew(phase="LAUTER")
             case "LAUTER":
-                c["mlt.runoff_valve_pct"] = 70.0 if p.kettle.liters < 2050.0 else 0.0
+                full_l = r.pre_boil_l
+                c["mlt.runoff_valve_pct"] = 70.0 if p.kettle.liters < full_l else 0.0
                 free = p.mlt.liters - p.grain_kg * ABSORPTION_L_KG
                 c["mlt.sparge_valve_pct"] = (
-                    60.0 if free < 400.0 and p.kettle.liters < 1900.0 else 0.0
+                    60.0 if free < 400.0 and p.kettle.liters < full_l - 150.0 else 0.0
                 )
                 dp = fed.bed_dp_psi
                 c["mlt.rake_run"] = dp > 1.0 or (bool(c["mlt.rake_run"]) and dp > 0.6)
                 c["mlt.rake_speed_pct"] = 30.0 if c["mlt.rake_run"] else 0.0
-                if p.kettle.liters >= 2050.0:
+                if p.kettle.liters >= full_l:
                     c["mlt.runoff_valve_pct"] = c["mlt.sparge_valve_pct"] = 0.0
                     fed.grain_out()
                     self.mlt_brew = None
@@ -513,7 +528,7 @@ class BrewhouseFederate(Federate):
     def __init__(self, cfg: FederateConfig, clock: SimClock | None = None) -> None:
         super().__init__(cfg, clock)
         self.settings = BrewhouseSettings.model_validate(cfg.sim)
-        self.recipe = default()
+        self.recipe = self.settings.load_recipe()
         self.proc = Process()
         self.auto = dict(DEFAULT_COMMANDS)
         self.pilot = Autopilot(self.recipe)
