@@ -83,7 +83,7 @@ class Rig:
         self.clock_running = True
         self.regs = None  # a raw override of (minute, day, month)
         self.field = {
-            "PWR_GEN_ZS02_PV": 1,  # utility available at the ATS
+            "PWR_GEN_ZS02_PV": 1,  # utility service healthy
             "PWR_MAIN_ZS01_PV": 1,  # 52-M closed
             "PWR_BESS_EY01_PV": soc,
             "PWR_MAIN_JT01_PV": import_x10,

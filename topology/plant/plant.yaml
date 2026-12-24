@@ -2344,7 +2344,7 @@ areas:
             io: gen-ats.on_emergency
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: utility-outage, suppress: DMD.XS02.SHED }
-          - { id: ZS02.PV, desc: Utility source available at the ATS, io: gen-ats.utility_ok }
+          - { id: ZS02.PV, desc: "Utility service healthy (the 12.47 kV source, upstream of 52-M)", io: gen-ats.utility_ok }
           - { id: HS01.CMD, desc: Genset remote start (weekly exercise), io: gen-ats.gen_start }
           # The ATS controller's clock (device type gen-ats). plc-power schedules the
           # on-peak window, the 05:00 reserve, the monthly demand reset, and the

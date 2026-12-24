@@ -940,7 +940,7 @@ def power(plant: Plant) -> Screen:
     c.wire([(1010, bus), (1060, bus), (1060, 380)], main)
     c.rect(1010, 380, 150, 60, radius=4)
     c.label(1085, 398, "Transfer switch", size=11, color=INK, anchor="middle", bold=True)
-    status(c, 1022, 418, "utility available", "PWR.GEN.ZS02.PV")
+    status(c, 1022, 418, "utility service healthy", "PWR.GEN.ZS02.PV")
     status(c, 1022, 434, "on generator", "PWR.GEN.ZS01.PV")
     c.wire([(1085, 440), (1085, 500)])
     c.rect(1010, 500, 150, 50, radius=4)
