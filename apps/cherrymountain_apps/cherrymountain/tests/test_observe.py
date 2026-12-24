@@ -144,6 +144,7 @@ def test_running_reads_kpis_through_the_tunnel(
         }
 
     monkeypatch.setattr(simctl.EventApi, "kpis", kpis)
+    monkeypatch.setattr(simctl.EventApi, "health", lambda self: {"status": "ok"})
     app = run_app("running")
     st = status(app)
     assert seen["url"] == "http://127.0.0.1:57571"
@@ -351,6 +352,48 @@ def test_kpi_reader_reports_http_errors(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(simctl.EventApi, "kpis", boom)
     got = kpi.read(MagicMock(), "sim-ctl", 8080, 1.0)
     assert got.reason == "event API: GET /api/v1/kpis: HTTP 404"
+
+
+@pytest.mark.parametrize(
+    ("health", "sim_time", "reason"),
+    [
+        (
+            {"status": "starting", "sim_time": None, "step_age_s": None},
+            None,
+            "the simulation is starting",
+        ),
+        (
+            {"status": "stalled", "step_age_s": 95.0},
+            "2026-07-15T06:10:00-06:00",
+            "the simulation is stalled, its last step was 95.0 s ago",
+        ),
+    ],
+    ids=["starting", "stalled"],
+)
+def test_kpis_of_a_simulation_that_does_not_run_are_not_available(
+    monkeypatch: pytest.MonkeyPatch,
+    health: dict[str, Any],
+    sim_time: str | None,
+    reason: str,
+) -> None:
+    """The API answers with zeros before the first step and with the last
+    values after a stall: neither describes the plant now."""
+    monkeypatch.setattr(
+        simctl,
+        "resolve",
+        lambda *a, **k: simctl.Endpoint(
+            vm="sim-ctl", guest_port=8080, cluster_host="h", host="127.0.0.1", port=1
+        ),
+    )
+    monkeypatch.setattr(
+        simctl.EventApi,
+        "kpis",
+        lambda self: {"sim_time": sim_time, "batches_completed": 0, "energy_kwh": 0.0},
+    )
+    monkeypatch.setattr(simctl.EventApi, "health", lambda self: health)
+    got = kpi.read(MagicMock(), "sim-ctl", 8080, 1.0)
+    assert (got.available, got.reason, got.sim_time) == (False, reason, sim_time)
+    assert got.batches is None and got.compliance is None
 
 
 def test_kpis_json_round_trip() -> None:

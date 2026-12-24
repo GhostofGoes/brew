@@ -533,8 +533,9 @@ in [HMI kiosk](#hmi-kiosk).
   in `render.py` mark guesses: FUXA's InfluxDB DAQ store keys, the s7comm mapping
   types beyond `int_output`/`int_input`, and the Guacamole schema version.
 - The KPIs need `GET /api/v1/kpis` from the sim-ctl event API (the weather
-  federate serves it in full and lite); until it answers, the status says
-  `available: false` and why. Its compliance figures (TTB barrels, fill, CIP,
+  federate serves it in full and lite). Until it answers, and while its
+  `GET /api/v1/health` does not report `ok` (the simulation has not started, or it
+  stopped), the status says `available: false` and why. Its compliance figures (TTB barrels, fill, CIP,
   wastewater, and the genset's run and test hours that a `genset-exercise`
   event advances) go under `kpis.compliance`, with the test hours left under
   the 40 CFR 60.4211(f) cap.
