@@ -123,10 +123,12 @@ END_FUNCTION_BLOCK
    fermenting, and beer under it rests warm for REST_MIN minutes (counted in
    scans) and is then crashed. A reading must hold for SETTLE_MS before it ends
    a stage: a meter that drops out for a scan or a few seconds has not emptied
-   the vessel or finished the fermentation, and the stage it would end is one
-   the program cannot get back to. Beer the program has not followed from its
-   fill (after a start of the PLC) is taken as crashed when it is already cold,
-   and as starting its rest otherwise.
+   the vessel or finished the fermentation. Beer that rests or is crashed goes
+   back to fermenting when it reads REFILL or more for as long: a second brew has
+   gone in on top of it. REFILL is well above TERMINAL, so the meter's noise there
+   does not restart a rest. Beer the program has not followed from its fill (after
+   a start of the PLC) is taken as crashed when it is already cold, and as starting
+   its rest otherwise.
 
    The setpoint is one the vessel can follow, so that the deviation alarm means
    a fault and not a stage:
@@ -154,6 +156,7 @@ FUNCTION_BLOCK FermentProfile
     SCAN_MS : UDINT;           (* the task interval, ms *)
     EMPTY : UINT := 50;        (* under 0.5 degP the vessel is empty *)
     TERMINAL : UINT := 500;    (* under 5 degP the beer is near terminal gravity *)
+    REFILL : UINT := 700;      (* 7 degP or more in finished beer is new wort *)
     COLD : UINT := 6000;       (* under 60 degF the beer has been crashed *)
     SETTLE_MS : UDINT := 60000;  (* a reading ends a stage once it has held this long *)
     LEAD : UINT := 100;        (* on the way up the setpoint leads the beer by 1 degF *)
@@ -171,6 +174,7 @@ FUNCTION_BLOCK FermentProfile
     rest_ms : UDINT;           (* time in the rest so far *)
     empty_ms : UDINT;          (* how long the meter has read no extract *)
     terminal_ms : UDINT;       (* how long it has read under TERMINAL *)
+    refill_ms : UDINT;         (* how long it has read REFILL or more *)
     last_stage : UINT := 99;   (* the stage of the scan before; 99 before the first *)
     sp_now : REAL := 0.0;      (* the setpoint, degF x 100, between scans *)
     lead_sp : REAL;
@@ -186,6 +190,11 @@ FUNCTION_BLOCK FermentProfile
     terminal_ms := MIN(terminal_ms + SCAN_MS, SETTLE_MS);
   ELSE
     terminal_ms := 0;
+  END_IF;
+  IF EXTRACT >= REFILL THEN
+    refill_ms := MIN(refill_ms + SCAN_MS, SETTLE_MS);
+  ELSE
+    refill_ms := 0;
   END_IF;
   IF EXTRACT < EMPTY THEN
     (* Until the reading has held, the stage stays as it is (and a rest's clock
@@ -207,6 +216,8 @@ FUNCTION_BLOCK FermentProfile
       STAGE := 2;
       rest_ms := 0;
     END_IF;
+  ELSIF refill_ms >= SETTLE_MS THEN
+    STAGE := 1;
   ELSIF STAGE = 2 THEN
     IF rest_ms >= UINT_TO_UDINT(REST_MIN) * 60000 THEN
       STAGE := 3;

@@ -110,6 +110,27 @@ def test_a_fill_ferments_rests_for_its_minutes_and_is_crashed(template: st_engin
     assert b.stage(1) == CRASH  # it stays crashed until the vessel is empty
 
 
+def test_a_second_brew_on_top_of_finished_beer_ferments_again(template: st_engine.CompiledPlc) -> None:
+    """The stages went one way until the vessel was empty: a brew that topped up a
+    resting or crashed fermenter was crashed with its sugar still in it."""
+    b = Bench(template)
+    b.scan(3)
+    b.beer(3, 3.2, 68.0)
+    b.beer(4, 3.0, 50.0)
+    assert (b.stage(3), b.stage(4)) == (REST, CRASH)
+    for n in (3, 4):
+        b.beer(n, 9.6, 60.0)
+    b.scan(SETTLE - 10)
+    assert (b.stage(3), b.stage(4)) == (REST, CRASH)  # a reading that has not held yet
+    b.scan(10)
+    assert (b.stage(3), b.stage(4)) == (FERMENTING, FERMENTING)
+    assert b.setpoints(4) == (6100, 6100)  # up with the beer from here, not down to 34
+    # and the profile runs again from there
+    b.beer(4, 3.0, 66.0)
+    b.scan(SETTLE)
+    assert b.stage(4) == REST
+
+
 def test_the_crash_setpoint_falls_as_a_jacketed_tank_cools(template: st_engine.CompiledPlc) -> None:
     """A quarter of what is left to the glycol's 28 degF each hour, down to the
     crash temperature: 70 degF is 60.7 after an hour and 34 after eight."""
@@ -305,3 +326,41 @@ def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(te
     assert [alarm_s[n] for n in (1, 3, 4)] == [0, 0, 0]
     truth = fed.crew.truth()
     assert truth["racked_bbl"] >= 27.0 and truth["dirty_fills"] == {}
+
+
+@pytest.mark.parametrize("driver", ["autopilot", "plc-cellar"])
+def test_a_double_brew_day_makes_one_batch(template: st_engine.CompiledPlc, driver: str) -> None:
+    """Two brews of a brew day go into one fermenter 3 to 6 h apart, which is 6 to
+    12 days of fermentation at 48x. The batch used to end with the alcohol of one
+    brew, or stick at 9.6 degP in a vessel the profile had crashed."""
+    cfg = HelicsConfig.load(FULL / "helics.json")
+    cfg.federates["cellar"].sim["noise"] = False
+    fed = build(cfg, "cellar")
+    assert isinstance(fed, CellarFederate)
+    plc, scans = template.fresh(), 0
+    link = PlcLink("plc-cellar", plc, FULL / "tags.json")
+    plc.scan(0)
+    plc.set("CEL_PROFILE_KC01_SP", 36)  # 180 min of rest, at the 2 scans a second this test makes
+    fv = fed.cellar.fermenters["FV101"]
+    # knockouts at 0:00 and 5:40 (plc-brewhouse and the batch engine brew one after
+    # the other), 21 minutes each; the second mash is in 20 minutes after the first
+    second_brew = 340 * 60
+    full_at = 0.0
+    for second in range(0, 12 * 3600, 5):
+        flowing = second < 1260 or second_brew <= second < second_brew + 1260
+        fed.apply_input("brewhouse/knockout.gpm", 25.4 if flowing else 0.0)
+        fed.apply_input("brewhouse/batch.active", 1.0 if 2460 < second < second_brew + 1260 else 0.0)
+        if driver == "plc-cellar":
+            for _ in range(10):
+                scans += 1
+                plc.scan(scans * SCAN_NS)
+            link.scan(fed.values(), {"cellar": fed}, float(second))
+        fed.step(5.0)
+        if second == second_brew + 1260:
+            full_at = fv.gravity_plato
+            assert fv.level_pct > 99.0
+    assert fed.autopilot is (driver == "autopilot")
+    assert full_at > 15.5
+    assert fv.state is not None
+    assert fv.gravity_plato == pytest.approx(3.36, abs=0.15)
+    assert fv.state.ethanol == pytest.approx(46.7, rel=0.03)  # 5.9 % ABV, as one 30 bbl batch
