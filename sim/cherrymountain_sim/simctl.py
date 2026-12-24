@@ -222,7 +222,7 @@ class State(BaseModel):
 
     ``values`` maps HELICS keys (``building/cellar.co2_ppm``) to the last value
     received. A subscription carries the publisher's value from the previous
-    step (DESIGN.md §9.2), and the building federate publishes every 10 s.
+    step (DESIGN.md §9.2).
     ``seq`` counts the steps, and ``wall_time`` is the wall clock (Unix
     seconds) when the snapshot was taken, so a reader can tell a stalled
     federate from a quiet plant.

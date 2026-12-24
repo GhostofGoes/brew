@@ -208,7 +208,7 @@ federates:
       - { key: weather/clock.epoch_s, type: double, units: s, default: 0.0 }
   building:
     host: sim-building
-    period_s: 10.0
+    period_s: 1.0
     endpoint: updates
     outputs:
       - { key: cellar.temp_f, type: double, units: degF, desc: Cellar room temperature (to cellar) }

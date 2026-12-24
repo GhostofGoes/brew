@@ -154,6 +154,24 @@ def test_co2_relay_trips_at_tier_2_and_on_power_loss(full: HelicsConfig) -> None
     assert cel.values()["cellar/gasrelay.co2_ok"] is False
 
 
+def test_the_building_vents_as_much_co2_as_the_cellar_released(full: HelicsConfig) -> None:
+    """The spunding and relief valves vent in pulses of a second. A building that
+    steps every 10 s sampled them: it missed 9 pulses of 10, or took one for ten."""
+    assert full.federates["building"].period_s == full.federates["cellar"].period_s
+    for offset in range(10):
+        fed = build(full, "building")
+        assert isinstance(fed, BuildingFederate)
+        fed.settings = fed.settings.model_copy(update={"cellar_infiltration_m3s": 0.0})
+        period = round(full.federates["building"].period_s)
+        before = fed.cel.co2_ppm
+        for t in range(0, 1200):  # 20 g/s for 1 s of every 10
+            if t % period == 0:
+                fed.apply_input("cellar/co2.vent_gps", 20.0 if t % 10 == offset else 0.0)
+                fed.step(float(period))
+        rise = 120 * 20.0 / 1000.0 / 1.51 / fed.settings.cellar_volume_m3 * 1e6
+        assert fed.cel.co2_ppm - before == pytest.approx(rise, rel=0.01)
+
+
 def test_taproom_and_cold_room_hold_setpoints(full: HelicsConfig) -> None:
     """On a hot afternoon RTU-1 holds the taproom near 74 °F and the cold room
     stays near 36 °F."""

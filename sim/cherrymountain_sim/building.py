@@ -1,6 +1,7 @@
 """Building federate: taproom RTU-1, cold room, ventilation, cellar CO2 (§8).
 
-Low-order models from DESIGN.md §8.3, stepped every 10 s:
+Low-order models from DESIGN.md §8.3, stepped every second (the relief valves and
+spunding valves of the cellar vent in pulses that a slower step would miss):
 
 - **Taproom 3R2C.** C_a·dT_a/dt = (T_m − T_a)/R_am + (T_o − T_a)/R_ao + Q_hvac
   + Q_int + f·Q_sol and C_m·dT_m/dt = (T_a − T_m)/R_am + (T_o − T_m)/R_mo +
