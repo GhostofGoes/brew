@@ -3779,10 +3779,13 @@ spec:
   # CO2 leak (the purge fan and tier 1 are read back over BACnet from bas-fuxa, which needs
   # the ot-sim BACnet module), and a packaging shift with jams and an impaired field link.
   #
-  # The validators run on the phenix host and read the command's output on stdin; a
-  # validator that exits non-zero fails the step. Set PHENIX_SCORCH_HOST_VALIDATORS=0 to
-  # skip them. Timing: the program compile on the PLC takes several minutes, so `settle`
-  # waits before the status check.
+  # The validators run on the phenix host and read the command's output on stdin, which
+  # is there once: a second command in a validator reads nothing. A validator that exits
+  # non-zero fails the step. Set PHENIX_SCORCH_HOST_VALIDATORS=0 to skip them. tests/soc
+  # runs each one on output that must pass and on output that must fail.
+  # cc runs commands as root, so the steps on the EWS switch to the first technician's
+  # account: the events of cm_plc_tool.py then name a person. Timing: the program compile
+  # on the PLC takes several minutes, so `settle` waits before the status check.
   - name: scorch
     metadata:
       components:
@@ -3836,7 +3839,7 @@ spec:
             - type: exec
               args: python3 -I /usr/local/lib/cm-desktop/cm_vendor_session.py --hold 90
               wait: true
-              validator: "! grep -q '\"ok\":false' && grep -q '\"step\":\"sign-out\",\"ok\":true'"
+              validator: awk '/"ok":false/ { bad = 1 } /"step":"sign-out","ok":true/ { out = 1 } END { exit bad || !out }'
       - name: plc-reupload
         type: cc
         metadata:
@@ -3844,7 +3847,7 @@ spec:
           - hostname: ews
             start:
             - type: background
-              args: python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py upload --plc plc-cellar --host 10.20.10.12 --zip /opt/cherrymountain/ews/programs/plc-cellar.zip > /var/log/cm-plc-reupload.log 2>&1
+              args: . /etc/cherrymountain/ridgeline.env && runuser -u "$VENDOR_EWS_USER" -- python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py upload --plc plc-cellar --host 10.20.10.12 --zip /opt/cherrymountain/ews/programs/plc-cellar.zip > /var/log/cm-plc-reupload.log 2>&1
       - name: settle
         type: pause
         metadata:
@@ -3856,7 +3859,7 @@ spec:
           - hostname: ews
             start:
             - type: exec
-              args: python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py status --plc plc-cellar --host 10.20.10.12
+              args: . /etc/cherrymountain/ridgeline.env && runuser -u "$VENDOR_EWS_USER" -- python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py status --plc plc-cellar --host 10.20.10.12
               wait: true
               validator: grep -q 'STATUS:RUNNING'
       - name: expect-wazuh

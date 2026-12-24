@@ -9,6 +9,7 @@ fails the step with "command not found", which only a VM run would show.
 from __future__ import annotations
 
 import re
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,8 @@ from typing import Any
 import yaml
 
 from soc_paths import CONFIGS, INJECTS, ROOT, topology_nodes  # noqa: F401 - fixture
+
+import cm_vendor_session  # after soc_paths, which puts the injected scripts on the path
 
 #: A cm-* executable or library file under /usr/local, as a step names it.
 SCRIPT: re.Pattern[str] = re.compile(r"/usr/local/(?:s?bin|lib/cm-[\w-]+)/cm[-_][\w.-]+")
@@ -96,3 +99,99 @@ def test_the_scenario_captures_what_plantgen_lists() -> None:
         if c["type"] == "pcap"
     }
     assert captures == generated
+
+
+def _cc_commands() -> Iterator[tuple[str, str, dict[str, Any]]]:
+    """(component, hostname, command) of every ``cc`` command, of all stages and scenarios."""
+    for path in sorted(CONFIGS.glob("scenario-*.yml")):
+        for app in yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["apps"]:
+            for component in (app.get("metadata") or {}).get("components") or [] if app["name"] == "scorch" else []:
+                if component["type"] == "cc":
+                    for vm in component["metadata"]["vms"]:
+                        for stage in ("configure", "start", "stop", "cleanup"):
+                            for command in vm.get(stage) or []:
+                                yield component["name"], vm["hostname"], command
+
+
+def _session(**results: bool) -> str:
+    """The output of cm_vendor_session.py with these steps."""
+    return "".join(
+        cm_vendor_session.Step(time="2026-12-01T12:00:00Z", step=name.replace("_", "-"), ok=ok).model_dump_json() + "\n"
+        for name, ok in results.items()
+    )
+
+
+#: For each ``cc`` step with a validator: output that must pass, and outputs that must not. The lines are
+#: those the step's script or command prints.
+VALIDATED: dict[tuple[str, str], tuple[str, list[str]]] = {
+    ("verify-soc", "malcolm"): (
+        "HEALTHY: profile full, 512 packets on phenix in 3 s, 90 Zeek records and 12 Arkime sessions in the last 15 minutes\n",
+        ["UNHEALTHY: container malcolm-arkime-1 is not running\n"],
+    ),
+    ("verify-soc", "wazuh"): (
+        "HEALTHY: manager, indexer, Filebeat, and dashboard are up, and Filebeat reaches the indexer; 11 agents active\n",
+        ["UNHEALTHY: 3 active agents, 11 required\n"],
+    ),
+    ("vendor-tunnel", "vendor-ws"): (
+        "8RGpqXJ0JJxYqWvLcLwM0Zc1mZ3vN9cJbqWl7cS6rXk=\t1764590400\n",
+        ["8RGpqXJ0JJxYqWvLcLwM0Zc1mZ3vN9cJbqWl7cS6rXk=\t0\n"],
+    ),
+    ("vendor-session", "vendor-ws"): (
+        _session(tls_unverified=True, tunnel=True, sign_in=True, connection=True, session=True, sign_out=True),
+        [
+            _session(tls_unverified=True, tunnel=True, sign_in=True, connection=True, session=False, sign_out=True),
+            _session(tls_unverified=True, tunnel=True, sign_in=True, connection=True, session=True, sign_out=False),
+            _session(tls_unverified=True, tunnel=True, sign_in=True, connection=True, session=True),
+        ],
+    ),
+    ("plc-status", "ews"): (
+        '{"status":"STATUS:RUNNING\\n","switchPosition":"run"}\n',
+        ['{"status":"STATUS:STOPPED\\n","switchPosition":"run"}\n', '{"status":"STATUS:EMPTY\\n"}\n'],
+    ),
+    ("expect-wazuh", "wazuh"): (
+        "PASS: 100311 fired 1 time(s) in the last 30 minutes (rule 100311: a session)\n",
+        ["PASS: 100311 fired 1 time(s) in the last 30 minutes (rule 100311: a session)\nFAIL: 100402 did not fire in the last 30 minutes\n"],
+    ),
+    ("expect-malcolm", "malcolm"): (
+        'PASS: "CM session from dmz-jump to the EWS" found 2 time(s) in the last 30 minutes\n',
+        ['FAIL: "CM session from dmz-jump to the EWS" not found in the last 30 minutes\n'],
+    ),
+    ("check-on-genset", "plc-power"): (
+        "genset-running ats-emergency\n",
+        ["genset-stopped ats-normal\n", "genset-running ats-normal\n", "genset-stopped ats-emergency\n"],
+    ),
+    ("check-purge", "bas-fuxa"): ("ACTIVE\n", ["INACTIVE\n"]),
+}
+
+
+def _validate(validator: str, hostname: str, output: str, script: Path) -> bool:
+    """Runs a validator as the ``cc`` component of phenix-apps does: a file that bash runs on
+    the phenix host with the VM's name as its argument and the command's output on stdin."""
+    script.write_text(validator, encoding="utf-8")
+    return subprocess.run(["bash", str(script), hostname], input=output, text=True, timeout=30, check=False).returncode == 0
+
+
+def test_every_cc_validator_passes_good_output_and_fails_bad_output(tmp_path: Path) -> None:
+    """A wrong validator shows only on a range: it stops a run whose steps all worked, or lets
+    a failed step pass."""
+    checked: set[tuple[str, str]] = set()
+    for component, hostname, command in _cc_commands():
+        if "validator" not in command:
+            continue
+        step: tuple[str, str] = (component, hostname)
+        assert step in VALIDATED, f"{component} on {hostname} has a validator: add its sample output to VALIDATED"
+        good, bad = VALIDATED[step]
+        assert _validate(command["validator"], hostname, good, tmp_path / "v.sh"), f"{step} fails on: {good}"
+        for output in bad:
+            assert not _validate(command["validator"], hostname, output, tmp_path / "v.sh"), f"{step} passes on: {output}"
+        checked.add(step)
+    assert checked == set(VALIDATED), "samples of steps that no scenario has"
+
+
+def test_the_plc_tool_runs_as_a_technician() -> None:
+    """cc runs a command as root, and an event of cm_plc_tool.py names the account that ran it
+    (DESIGN.md 13), so a step has to switch to the vendor's account first."""
+    commands: list[str] = [c["args"] for _, _, c in _cc_commands() if "cm_plc_tool.py" in str(c.get("args"))]
+    assert commands
+    for command in commands:
+        assert re.search(r'runuser -u "\$VENDOR_EWS_USER" -- python3 -I \S+/cm_plc_tool\.py ', command), command
