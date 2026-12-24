@@ -48,11 +48,11 @@ jobs:
         # does not read PREK_SKIP when the command line has a --skip.
         run: |
           set -euo pipefail
-          mapfile -t skip < <(grep -oP '^id = "\Kcm-[^"]*-tests(?=")' prek.toml)
+          skip=()
           if [ "$GITHUB_REF" = refs/heads/main ]; then
-              skip+=(no-commit-to-branch)
+              skip+=(--skip=no-commit-to-branch)
           fi
-          .devcontainer/run.sh prek run --all-files --show-diff-on-failure "${skip[@]/#/--skip=}"
+          .devcontainer/run.sh prek run --all-files --show-diff-on-failure --no-group test "${skip[@]}"
 
   test:
     name: Test
@@ -74,8 +74,4 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Run the test hooks
-        run: |
-          set -euo pipefail
-          mapfile -t tests < <(grep -oP '^id = "\Kcm-[^"]*-tests(?=")' prek.toml)
-          test "${#tests[@]}" -gt 0
-          .devcontainer/run.sh prek run --all-files "${tests[@]}"
+        run: .devcontainer/run.sh prek run --all-files --group test

@@ -8,8 +8,8 @@ LABEL org.opencontainers.image.source="https://github.com/GhostofGoes/brew" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 
 # PREK_VERSION must be at least minimum_prek_version in prek.toml.
-ARG PREK_VERSION=0.5.10
-ARG UV_VERSION=0.13.7
+ARG PREK_VERSION=0.5.11
+ARG UV_VERSION=0.13.10
 ARG DOCKER_APT_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]

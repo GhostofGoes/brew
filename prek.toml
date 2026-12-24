@@ -4,7 +4,7 @@
 #:schema https://www.schemastore.org/prek.json
 
 update.cooldown_days = 30
-minimum_prek_version = "0.5.10"
+minimum_prek_version = "0.5.11"
 default_language_version.python = "3.12"
 # `prek install` registers only pre-commit without this, and the check of the
 # commit message (conventional-pre-commit) would never run.
@@ -31,7 +31,7 @@ check = 4
 # Lint GitHub Actions workflows for security issues.
 [[repos]]
 repo = "https://github.com/zizmorcore/zizmor-pre-commit"
-rev = "v1.32.0"
+rev = "v1.33.1"
 
 [[repos.hooks]]
 id = "zizmor"
@@ -216,15 +216,16 @@ exclude = '^topology/phenix-configs/(topology|scenario)[^/]*\.ya?ml$'
 priority = "check"
 
 # Dockerfiles: hadolint's official hook runs the hadolint image, so it needs
-# Docker locally and on the CI runner. The entry pins the image tag; the hook
-# default is the moving `latest`.
+# Docker locally and on the CI runner. The entry pins the image by digest; the
+# hook default is the moving `latest`. `prek update` changes only `rev`, so
+# change the entry by hand with it.
 [[repos]]
 repo = "https://github.com/hadolint/hadolint"
 rev = "v2.15.1"
 
 [[repos.hooks]]
 id = "hadolint-docker"
-entry = "ghcr.io/hadolint/hadolint:v2.15.1 hadolint"
+entry = "ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d hadolint"
 exclude = '^spikes/'
 priority = "check"
 
@@ -298,6 +299,7 @@ priority = "check"
 # findings), plus the tests of sync.py, the BBMD service, and the VyOS
 # post-boot script.
 id = "cm-netcheck-tests"
+groups = ["test"]
 name = "pytest (netcheck, sync.py, BBMD service, VyOS script)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tools/netcheck/tests"
@@ -315,6 +317,7 @@ priority = "check"
 # rules for each event, the registry tags, and the comparison of two commits
 # in a small git repository.
 id = "cm-ci-tests"
+groups = ["test"]
 name = "pytest (CI scripts)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tools/ci"
@@ -330,6 +333,7 @@ priority = "check"
 # ci configs, the guard against an architecture name left behind, and the UEFI
 # patch of the image build.
 id = "cm-arm64-tests"
+groups = ["test"]
 name = "pytest (arm64 image converter)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tools/arm64"
@@ -347,6 +351,7 @@ priority = "check"
 # commands and relinquishing, refused writes, Who-Is, and a Who-Is that a BBMD
 # forwarded. bacpypes3 is the version the cm-otsim image installs.
 id = "cm-bacnet-tests"
+groups = ["test"]
 name = "pytest (ot-sim BACnet module)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tests/bacnet"
@@ -366,6 +371,7 @@ priority = "check"
 # against Suricata itself where it is installed), and the scripts of the vendor path
 # (WireGuard watcher, Guacamole SQL, scripted session, EWS tool).
 id = "cm-soc-tests"
+groups = ["test"]
 name = "pytest (SOC and remote access)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tests/soc"
@@ -384,6 +390,7 @@ priority = "check"
 # 12.4.14 package, FUXA's page-title script, the Guacamole extension against the compose
 # pin, and what the topologies inject (see brand/README.md and each product's README).
 id = "cm-brand-tests"
+groups = ["test"]
 name = "pytest (brand on the screens)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tests/brand"
@@ -399,6 +406,7 @@ priority = "check"
 # plantgen's tests: register gaps, the three address conventions, owners,
 # rationalized alarms (and their deadbands), and the generated app blocks.
 id = "cm-plantgen-tests"
+groups = ["test"]
 name = "pytest (plantgen)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider topology/tools/plantgen"
@@ -419,6 +427,7 @@ priority = "check"
 # engine in the loop) need Node, a built strucpp checkout, and g++ (the ones
 # plc/common/build_zip.sh uses) and skip without them.
 id = "cm-sim-tests"
+groups = ["test"]
 name = "pytest (cherrymountain_sim)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider sim"
@@ -441,6 +450,7 @@ priority = "check"
 # offline harness's scenarios. The headless-browser test is marked `browser`
 # and runs separately (viz/README.md).
 id = "cm-viz-tests"
+groups = ["test"]
 name = "pytest (cm-viz)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider viz"
@@ -461,6 +471,7 @@ priority = "check"
 # (DESIGN.md 16), pinned by commit. The tests read plant.yaml, plantgen, the
 # FUXA builder, and the program ZIPs (Git LFS) from this repository.
 id = "cm-app-tests"
+groups = ["test"]
 name = "pytest (cherrymountain app, plantevent)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider apps"
@@ -502,6 +513,7 @@ priority = "check"
 # skipping them. The check that the simulator follows the compiled program also
 # needs strucpp and g++, and skips without them.
 id = "cm-fuxa-batch-tests"
+groups = ["test"]
 name = "pytest (FUXA batch engine)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider topology/fuxa"

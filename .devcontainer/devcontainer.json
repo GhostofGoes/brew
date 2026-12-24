@@ -19,7 +19,7 @@
   "mounts": [
     "source=brew-cache-devcontainer,target=/cache,type=volume"
   ],
-  "postCreateCommand": "prek install-hooks",
+  "postCreateCommand": "prek prepare-hooks",
   "customizations": {
     "vscode": {
       "extensions": [

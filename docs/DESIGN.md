@@ -144,7 +144,7 @@ Phase 0 spike kits or the integration test. [§17](#17-testing-and-validation)
 lists the hooks.
 
 - **Every check runs locally and in CI.** `prek run --all-files` runs the same
-  hooks as the CI workflow (prek 0.5.10; the workflow runs on push to `main`
+  hooks as the CI workflow (prek 0.5.11; the workflow runs on push to `main`
   and on `pull_request`).
 - **Schema validation.** Every phenix config is validated with
   `check-jsonschema` 0.39.0 against sceptre-phenix's JSON Schemas. The schemas
