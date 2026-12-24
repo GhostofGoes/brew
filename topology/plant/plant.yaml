@@ -2515,7 +2515,7 @@ soh:
     bbmd: { processes: [cm-bbmd] }
     hmi: { processes: [chromium] }
   host_profiles:
-    sim-ctl: { processes: [helics_broker], listeners: [":8080", ":8090", ":9200", ":3000"] }
+    sim-ctl: { processes: [helics_broker], listeners: [":8081", ":8090", ":9200", ":3000"] }
     ot-svc: { processes: [chronyd, dnsmasq, rsyslogd, cm-bbmd], listeners: [":53"] }
     inet-traffic: { processes: [protonuke, chronyd, dnsmasq], listeners: [":80", ":443"] }
     plc-brewhouse: { listeners: [":4840"] }
@@ -2747,6 +2747,10 @@ variants:
         epw: /opt/cherrymountain/weather/USA_CO_Golden-NREL.724666_TMY3.epw
         station_elevation_m: 1829
         site_elevation_m: 1585
+        # The app's simCtl.eventPort, plantevent's sim_ctl.port, and sim-ctl's
+        # autotunnel entry have the same port. Not 8080: the HELICS root broker
+        # on sim-ctl has its web server there.
+        event_api_port: 8081
       brewhouse:
         recipe: fire-of-the-phenix
         auto_start: "05:00"

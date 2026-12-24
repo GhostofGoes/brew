@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from phenix_apps.common.error import AppError
+from phenix_apps.common.logger import logger
 
 from cherrymountain_apps.cherrymountain import render
 from cherrymountain_apps.cherrymountain.metadata import (
@@ -29,7 +31,9 @@ from cherrymountain_apps.cherrymountain.tests.conftest import (
     ROOT,
     RunApp,
     app_block,
+    node,
 )
+from cherrymountain_apps.plantevent import plantevent
 
 FULL: dict[str, Any] = json.loads(
     (HERE / "fixtures" / "experiment-full.json").read_text()
@@ -257,7 +261,7 @@ def test_full_sim_ctl_runs_cm_viz_on_loopback(ctx: Context) -> None:
     assert isinstance(sim_ctl, SimCtlHost)
     injects = {i.dst: i for i in render.render_sim(ctx, "sim-ctl", sim_ctl)}
     values = env(Path(injects["/etc/default/cm-viz"].src))
-    assert values["CM_VIZ_SIMCTL_URL"] == "http://127.0.0.1:8080"
+    assert values["CM_VIZ_SIMCTL_URL"] == "http://127.0.0.1:8081"
     assert values["CM_VIZ_PORT"] == "8090"
     unit = Path(injects["/etc/systemd/system/cm-viz.service"].src).read_text()
     assert "--host 127.0.0.1" in unit
@@ -267,6 +271,34 @@ def test_full_sim_ctl_runs_cm_viz_on_loopback(ctx: Context) -> None:
     assert isinstance(proc, SimFederateHost)
     dsts = {i.dst for i in render.render_sim(ctx, "sim-process", proc)}
     assert "/etc/default/cm-viz" not in dsts
+
+
+def test_every_client_looks_for_the_event_api_where_it_is_served(
+    run_app: RunApp, full: dict[str, Any], ctx: Context
+) -> None:
+    """The weather federate serves the event API; cm-viz, the KPI reader,
+    plantevent, and the autotunnel entry of a white cell user are its clients.
+    The HELICS root broker's web server has 8080 on the same host."""
+    spec = ctx.sources.plant().spec
+    port: int = spec.federate_sim["weather"]["event_api_port"]
+    assert port != 8080
+    assert ctx.app.sim_ctl.event_port == port
+    assert plantevent.SimCtl().port == port
+    assert (
+        f"18080:{port}"
+        in node(full, "sim-ctl")["annotations"]["phenix/startup-autotunnel"]
+    )
+    app_block(full)["metadata"]["simCtl"] = {"eventPort": port + 1}
+    lines: list[str] = []
+    sink: int = logger.add(
+        lambda m: lines.append(str(m)), level="ERROR", format="{message}"
+    )
+    try:
+        with pytest.raises(AppError):
+            run_app("configure", exp=full)
+    finally:
+        logger.remove(sink)
+    assert "metadata.simCtl.eventPort: differs from plant.yaml" in "\n".join(lines)
 
 
 def test_full_mgmt_policy_covers_every_mgmt_member(ctx: Context) -> None:

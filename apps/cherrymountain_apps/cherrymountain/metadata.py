@@ -83,8 +83,11 @@ class SimCtl(Closed):
     """Where the sim-ctl event API runs (DESIGN.md 9.5)."""
 
     hostname: Hostname = "sim-ctl"
-    #: Guest port of the event API; the host port is looked up per call.
-    event_port: Port = 8080
+    #: Guest port of the event API; the host port is looked up per call. The
+    #: weather federate serves it on plant.yaml's
+    #: ``federate_sim.weather.event_api_port``, and configure fails when the two
+    #: differ. Not 8080: the HELICS broker's web server listens there.
+    event_port: Port = 8081
     #: Seconds to wait for one event API request.
     timeout: Seconds = 10.0
     #: Guest port of cm-viz, the white cell's 3D view (DESIGN.md 15.10), on

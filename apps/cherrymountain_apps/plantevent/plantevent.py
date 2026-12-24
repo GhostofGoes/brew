@@ -37,7 +37,7 @@ class SimCtl(MetadataBlock):
 
     hostname: Hostname = "sim-ctl"
     #: The API's port inside the VM; the host port is looked up per stage.
-    port: Port = 8080
+    port: Port = 8081
     #: Send to this URL instead of looking up the tunnel (a host-side relay).
     url: AnyHttpUrl | None = None
     #: Open a cc tunnel when none exists (phenix without the autotunnel loop).

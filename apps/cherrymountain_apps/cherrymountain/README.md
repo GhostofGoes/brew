@@ -73,7 +73,7 @@ App block:
 | `variant` | name | required | plant.yaml variant (`ci`, `lite`, `full`) |
 | `sourceDir` | absolute path | `/phenix/topologies/cherrymountain-brewery` | The topology directory (`topology/` of this repository) |
 | `simCtl.hostname` | hostname | `sim-ctl` | HELICS root broker and event API host |
-| `simCtl.eventPort` | port | `8080` | Event API port inside sim-ctl |
+| `simCtl.eventPort` | port | `8081` | Event API port inside sim-ctl. The weather federate serves it on plant.yaml's `federate_sim.weather.event_api_port`, and configure fails when the two differ. sim-ctl's autotunnel entry (`18080:8081` in `topology-core.yml`) and plantevent's `sim_ctl.port` need the same port. Not 8080: the HELICS broker's web server listens there |
 | `simCtl.timeout` | seconds | `10` | Event API request timeout |
 | `simCtl.vizPort` | port | `8090` | cm-viz, the white cell's 3D view, on 127.0.0.1 in sim-ctl (DESIGN.md 15.10) |
 | `mgmt.enabled` | bool | `true` | Inject the MGMT nftables policy |

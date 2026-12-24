@@ -28,8 +28,8 @@ plantevent_<stage>.json     each event posted: time, request body, and the API's
 
 ## Before you start
 
-- sim-ctl runs the event API on port 8080 (`cherrymountain_sim`), and its
-  topology node carries the autotunnel entry `"18080:8080"`
+- sim-ctl runs the event API on port 8081 (`cherrymountain_sim`), and its
+  topology node carries the autotunnel entry `"18080:8081"`
   (`phenix/startup-autotunnel`).
 - **The host port is not 18080.** 18080 is the forward's source port: the
   port `phenix-tunneler` opens on the machine of a user who runs it
@@ -38,7 +38,7 @@ plantevent_<stage>.json     each event posted: time, request body, and the API's
   listens on a random port in
   50000-64999 and picks a new one whenever the tunnel is re-created. The
   component runs on the phenix host, so it looks the port up at the start of every stage with
-  `cc tunnel list sim-ctl` (the row with `dst 127.0.0.1` and `dst port 8080`)
+  `cc tunnel list sim-ctl` (the row with `dst 127.0.0.1` and `dst port 8081`)
   and connects to it on the minimega host that serves sim-ctl (127.0.0.1 on the
   headnode). It never assumes a fixed port.
 - phenix's `GET /experiments/{exp}/vms/{vm}/forwards` cannot replace that
@@ -48,14 +48,14 @@ plantevent_<stage>.json     each event posted: time, request body, and the API's
   always there. Upstream phenix creates none for a CLI-started experiment and
   never re-creates one; with `create_tunnel: true` (the default) the
   component then opens one itself, the same way phenix does
-  (`cc tunnel sim-ctl <random port> 127.0.0.1 8080`), and later stages reuse it.
+  (`cc tunnel sim-ctl <random port> 127.0.0.1 8081`), and later stages reuse it.
 
 ## Metadata
 
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `sim_ctl.hostname` | hostname | no | `sim-ctl` | VM that runs the event API |
-| `sim_ctl.port` | port | no | `8080` | The API's port inside the VM |
+| `sim_ctl.port` | port | no | `8081` | The API's port inside the VM |
 | `sim_ctl.url` | URL | no | | Send to this URL instead of looking up the tunnel (for example a host-side relay) |
 | `sim_ctl.create_tunnel` | bool | no | `true` | Open a cc tunnel when none exists |
 | `sim_ctl.timeout` | seconds | no | `10` | Time to wait for each request |
@@ -182,9 +182,9 @@ runs).
 
 | Error | Cause and fix |
 |---|---|
-| `no cc tunnel to sim-ctl:8080; is the VM's C2 client active, and does sim-ctl carry a phenix/startup-autotunnel entry for port 8080?` | `create_tunnel: false` and no tunnel exists. Wait for sim-ctl's C2 client, add the autotunnel entry, or allow the component to create the tunnel. |
+| `no cc tunnel to sim-ctl:8081; is the VM's C2 client active, and does sim-ctl carry a phenix/startup-autotunnel entry for port 8081?` | `create_tunnel: false` and no tunnel exists. Wait for sim-ctl's C2 client, add the autotunnel entry, or allow the component to create the tunnel. |
 | `sim-ctl has no active C2 client, so no cc tunnel can reach it` | sim-ctl has not booted or miniccc is not running. Check `cc clients`. |
-| `no event was posted: after 60 s of waiting, GET /api/v1/health: ConnectionError` | The tunnel exists but nothing listens on port 8080 in sim-ctl. Check the event API service there. |
+| `no event was posted: after 60 s of waiting, GET /api/v1/health: ConnectionError` | The tunnel exists but nothing listens on port 8081 in sim-ctl. Check the event API service there. |
 | `no event was posted: after 60 s of waiting, the simulation is starting` | The HELICS federation has not started: the broker still waits for a federate. Check the federates on the `sim-*` hosts, and raise `health_timeout` when they only need more time. |
 | `... the simulation is stalled, its last step was 73.5 s ago`, or another status | The simulation has stopped: see [sim/README.md](../../../sim/README.md). `check_health: false` posts anyway. |
 | `POST /api/v1/events: HTTP 400 (<reason>)` | The API refused the event, and the text in parentheses is its reason. The events before it are in `plantevent_<stage>.json`. |

@@ -381,6 +381,20 @@ def check_topology(
 
 
 def check_references(
+def check_event_port(plant: Any, app: AppMetadata, problems: list[Problem]) -> None:
+    """The app looks for the event API where the weather federate serves it."""
+    served: Any = plant.spec.federate_sim.get("weather", {}).get("event_api_port")
+    if served is not None and served != app.sim_ctl.event_port:
+        problems.append(
+            Problem(
+                hostname=None,
+                field="metadata.simCtl.eventPort",
+                message=f"differs from plant.yaml variant {plant.variant}'s federate_sim.weather.event_api_port",
+                hint="give both the same port, and sim-ctl's autotunnel entry too",
+            )
+        )
+
+
     app: AppMetadata,
     hosts: dict[str, HostBase],
     nodes: dict[str, Any],

@@ -54,6 +54,7 @@ from .render import (
 from .sources import SourceError, Sources
 from .validation import (
     Problem,
+    check_event_port,
     check_references,
     check_topology,
     enforce,
@@ -136,6 +137,7 @@ class CherryMountain(AppBase):
                 )
             else:
                 check_topology(plant, parsed.hosts, nodes, problems)
+                check_event_port(plant, parsed.app, problems)
             check_references(parsed.app, parsed.hosts, nodes, problems)
         enforce(problems)
         if parsed.app is None or sources is None:  # enforce raised already

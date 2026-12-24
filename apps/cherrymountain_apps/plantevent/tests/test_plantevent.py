@@ -47,7 +47,7 @@ def test_defaults() -> None:
         config.sim_ctl.hostname,
         config.sim_ctl.port,
         config.sim_ctl.create_tunnel,
-    ) == ("sim-ctl", 8080, True)
+    ) == ("sim-ctl", 8081, True)
     assert config.events[0].model_dump() == {
         "event": "jam",
         "machine": "labeler",
@@ -213,10 +213,10 @@ def tunnels(*rows: list[str], host: str = "mm-head") -> list[dict[str, Any]]:
 def test_resolve_finds_the_random_host_port(monkeypatch: pytest.MonkeyPatch) -> None:
     mm = MagicMock()
     mm.cc_tunnel_list.return_value = tunnels(
-        ["1", "52424", "127.0.0.1", "3000"], ["2", "57571", "127.0.0.1", "8080"]
+        ["1", "52424", "127.0.0.1", "3000"], ["2", "57571", "127.0.0.1", "8081"]
     )
     monkeypatch.setattr(simctl, "is_headnode", lambda mm, host: True)
-    ep = simctl.resolve(mm, "sim-ctl", 8080, create=False)
+    ep = simctl.resolve(mm, "sim-ctl", 8081, create=False)
     assert (ep.host, ep.port, ep.cluster_host, ep.created) == (
         "127.0.0.1",
         57571,
@@ -231,17 +231,17 @@ def test_resolve_uses_the_compute_node_for_a_remote_vm(
 ) -> None:
     mm = MagicMock()
     mm.cc_tunnel_list.return_value = tunnels(
-        ["2", "61480", "127.0.0.1", "8080"], host="compute-3"
+        ["2", "61480", "127.0.0.1", "8081"], host="compute-3"
     )
     monkeypatch.setattr(simctl, "is_headnode", lambda mm, host: False)
-    assert simctl.resolve(mm, "sim-ctl", 8080).url == "http://compute-3:61480"
+    assert simctl.resolve(mm, "sim-ctl", 8081).url == "http://compute-3:61480"
 
 
 def test_resolve_without_tunnel_and_without_create_fails() -> None:
     mm = MagicMock()
     mm.cc_tunnel_list.return_value = tunnels(["1", "52424", "127.0.0.1", "3000"])
-    with pytest.raises(simctl.TunnelError, match="no cc tunnel to sim-ctl:8080"):
-        simctl.resolve(mm, "sim-ctl", 8080, create=False)
+    with pytest.raises(simctl.TunnelError, match="no cc tunnel to sim-ctl:8081"):
+        simctl.resolve(mm, "sim-ctl", 8081, create=False)
 
 
 def test_resolve_creates_a_tunnel_like_phenix(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -261,9 +261,9 @@ def test_resolve_creates_a_tunnel_like_phenix(monkeypatch: pytest.MonkeyPatch) -
         simctl.utils, "mm_cc_client_locate", lambda mm, vm, grace: ("uuid", "mm-head")
     )
     monkeypatch.setattr(simctl, "is_headnode", lambda mm, host: True)
-    ep = simctl.resolve(mm, "sim-ctl", 8080)
+    ep = simctl.resolve(mm, "sim-ctl", 8081)
     vm, src, host, dst = created[-1]
-    assert (vm, host, dst) == ("sim-ctl", "127.0.0.1", 8080)
+    assert (vm, host, dst) == ("sim-ctl", "127.0.0.1", 8081)
     assert simctl.PORT_BASE <= src < simctl.PORT_BASE + simctl.PORT_RANGE
     assert (ep.port, ep.created) == (src, True)
 
@@ -277,7 +277,7 @@ def test_resolve_without_c2_fails(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(simctl.utils, "mm_cc_client_locate", no_client)
     with pytest.raises(simctl.TunnelError, match="no active C2 client"):
-        simctl.resolve(mm, "sim-ctl", 8080)
+        simctl.resolve(mm, "sim-ctl", 8081)
 
 
 # ---------------------------------------------------------------- a stage
@@ -383,7 +383,7 @@ def test_start_posts_through_the_looked_up_port(
     api: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     mm = MagicMock()
-    mm.cc_tunnel_list.return_value = tunnels(["2", str(api), "127.0.0.1", "8080"])
+    mm.cc_tunnel_list.return_value = tunnels(["2", str(api), "127.0.0.1", "8081"])
     monkeypatch.setattr(simctl, "is_headnode", lambda mm, host: True)
     events = [
         {"event": "utility-breaker", "action": "open"},

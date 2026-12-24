@@ -1667,8 +1667,9 @@ names CoolProp, it is the reference value.
 ### 9.5 Scenario events and ground truth
 
 - **Event API.** The weather federate on `sim-ctl` serves a small HTTP API. It
-  binds `127.0.0.1:8080`, so it is reached only through the autotunnel's cc
-  tunnel, not over the MGMT plane. The `ci` variant has no event API. The
+  binds `127.0.0.1:8081`, so it is reached only through the autotunnel's cc
+  tunnel, not over the MGMT plane. (8080 is taken: the helics app starts the
+  root broker on `sim-ctl` with its web server there.) The `ci` variant has no event API. The
   SCORCH `plantevent` component calls it to inject operational events:
   - start a batch
   - open the utility breaker (outage)
@@ -3599,7 +3600,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
   | scada-fuxa | `["11881:1881"]` | FUXA |
   | bas-fuxa | `["11882:1881"]` | FUXA |
   | historian | `["13000:3000"]` | Grafana |
-  | sim-ctl | `["13001:3000", "18080:8080", "18090:8090", "19200:9200"]` | Grafana, event API (used by SCORCH `plantevent`), the cm-viz 3D view ([§15.10](#1510-white-cell-3d-view-cm-viz)), OpenSearch |
+  | sim-ctl | `["13001:3000", "18080:8081", "18090:8090", "19200:9200"]` | Grafana, event API (used by SCORCH `plantevent`), the cm-viz 3D view ([§15.10](#1510-white-cell-3d-view-cm-viz)), OpenSearch |
   | malcolm | `["18443:443"]` | Malcolm UI |
   | wazuh | `["18444:443"]` | Wazuh UI |
 
@@ -3770,7 +3771,7 @@ and hoststats, and a collector stage (OEE from InfluxDB), which are
 offline with `phenix-scorch-validate`.
 
 The `plantevent` component reaches the sim-ctl event API through the
-autotunnel forward of `sim-ctl:8080`. The host port is random, and phenix's
+autotunnel forward of `sim-ctl:8081`. The host port is random, and phenix's
 forwards API does not report it, so the component resolves it at the start of
 each stage with `cc tunnel list sim-ctl`. It opens a tunnel itself when none
 exists, and it never assumes a fixed `localhost` port. It posts only when
@@ -4011,7 +4012,7 @@ simulated time (`sim_time`), so it lines up with Wazuh and Malcolm directly.
   cell. **TODO:** bind the forwards to `127.0.0.1` in the fork's loop, so the
   tunneler and SSH are the only ways in.
 - The ground-truth OpenSearch (sim-ctl 9200, label 19200) runs with its
-  security plugin off, the event API (8080, label 18080) has no
+  security plugin off, the event API (8081, label 18080) has no
   authentication, and HELICS (zmq on 23404–23406 and the federate ports) has
   none either. All three are on MGMT, which no player zone routes to, and the
   per-host nftables MGMT policy limits who reaches them. They are accepted
@@ -4122,7 +4123,7 @@ Python (Pydantic frames, `websockets` 17).
 **Data path.** The weather federate on sim-ctl subscribes to the snapshot keys
 (`plant.yaml` `snapshot`: the cellar vessels and relief valves, the cellar air
 and ventilation, every power point and load, and the KPI keys; 191 in full and
-lite) and serves them as `GET /api/v1/state` on `127.0.0.1:8080`
+lite) and serves them as `GET /api/v1/state` on `127.0.0.1:8081`
 ([§9.5](#95-scenario-events-and-ground-truth)). Truth that no device measures
 comes from the cellar's per-vessel outputs (fill, spunding, PSV, and leak
 flows). `cm-viz` polls the snapshot twice a second, builds a frame (about

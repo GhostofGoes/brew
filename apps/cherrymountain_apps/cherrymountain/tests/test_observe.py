@@ -80,7 +80,7 @@ def test_post_start_records_pending_and_no_kpis(
     # Only the hosts that have a unit to check count.
     assert st["provisioned"] == "1/3"
     assert st["kpis"]["available"] is False
-    assert "no tunnel to sim-ctl:8080" in st["kpis"]["reason"]
+    assert "no tunnel to sim-ctl:8081" in st["kpis"]["reason"]
     assert (
         "sim-process",
         "systemctl is-active cm-federate@cellar.service cm-cellar.service",
@@ -124,7 +124,7 @@ def test_running_reads_kpis_through_the_tunnel(
             "Host": "phenix-host",
             "Header": ["id", "src port", "dst", "dst port"],
             "Tabular": [
-                ["1", "57571", "127.0.0.1", "8080"],
+                ["1", "57571", "127.0.0.1", "8081"],
                 ["2", "52424", "127.0.0.1", "3000"],
             ],
         }
@@ -403,11 +403,11 @@ def test_kpi_reader_reports_a_bad_reply(monkeypatch: pytest.MonkeyPatch) -> None
         simctl,
         "resolve",
         lambda *a, **k: simctl.Endpoint(
-            vm="sim-ctl", guest_port=8080, cluster_host="h", host="127.0.0.1", port=1
+            vm="sim-ctl", guest_port=8081, cluster_host="h", host="127.0.0.1", port=1
         ),
     )
     monkeypatch.setattr(simctl.EventApi, "kpis", lambda self: {"bottles_packaged": -4})
-    got = kpi.read(MagicMock(), "sim-ctl", 8080, 1.0)
+    got = kpi.read(MagicMock(), "sim-ctl", 8081, 1.0)
     assert got.available is False
     assert got.reason == "event API: the KPI reply has the wrong shape"
 
@@ -417,7 +417,7 @@ def test_kpi_reader_reports_http_errors(monkeypatch: pytest.MonkeyPatch) -> None
         simctl,
         "resolve",
         lambda *a, **k: simctl.Endpoint(
-            vm="sim-ctl", guest_port=8080, cluster_host="h", host="127.0.0.1", port=1
+            vm="sim-ctl", guest_port=8081, cluster_host="h", host="127.0.0.1", port=1
         ),
     )
 
@@ -425,7 +425,7 @@ def test_kpi_reader_reports_http_errors(monkeypatch: pytest.MonkeyPatch) -> None
         raise simctl.ApiError("GET /api/v1/kpis: HTTP 404")
 
     monkeypatch.setattr(simctl.EventApi, "kpis", boom)
-    got = kpi.read(MagicMock(), "sim-ctl", 8080, 1.0)
+    got = kpi.read(MagicMock(), "sim-ctl", 8081, 1.0)
     assert got.reason == "event API: GET /api/v1/kpis: HTTP 404"
 
 
@@ -457,7 +457,7 @@ def test_kpis_of_a_simulation_that_does_not_run_are_not_available(
         simctl,
         "resolve",
         lambda *a, **k: simctl.Endpoint(
-            vm="sim-ctl", guest_port=8080, cluster_host="h", host="127.0.0.1", port=1
+            vm="sim-ctl", guest_port=8081, cluster_host="h", host="127.0.0.1", port=1
         ),
     )
     monkeypatch.setattr(
@@ -466,7 +466,7 @@ def test_kpis_of_a_simulation_that_does_not_run_are_not_available(
         lambda self: {"sim_time": sim_time, "batches_completed": 0, "energy_kwh": 0.0},
     )
     monkeypatch.setattr(simctl.EventApi, "health", lambda self: health)
-    got = kpi.read(MagicMock(), "sim-ctl", 8080, 1.0)
+    got = kpi.read(MagicMock(), "sim-ctl", 8081, 1.0)
     assert (got.available, got.reason, got.sim_time) == (False, reason, sim_time)
     assert got.batches is None and got.compliance is None
 
