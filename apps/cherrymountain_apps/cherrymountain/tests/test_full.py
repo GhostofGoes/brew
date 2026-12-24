@@ -1,4 +1,4 @@
-"""The full variant: plant.yaml against the 43-node topology, and the
+"""The full variant: plant.yaml against the full topology, and the
 renderers whose inputs exist for it, the five PLC program ZIPs included. (The
 full FUXA projects are built here too; test_full_prestart.py renders every
 host in one pass.)"""
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +76,46 @@ def test_full_plant_matches_the_topology(run_app: RunApp, full: dict[str, Any]) 
         count = sum(1 for spec in plant.federates.values() if spec.host == host)
         assert value == [{"broker": "sim-ctl|mgmt", "fed-count": count}], host
     assert "sim-ctl" in annotations
+
+
+def test_soh_unit_checks_pass_only_for_an_active_unit(
+    run_app: RunApp, full: dict[str, Any], tmp_path: Path
+) -> None:
+    """phenix's custom tests look for the wanted text anywhere in the output
+    (strings.Contains), and "inactive" contains "active"."""
+    app = run_app("configure", exp=full)
+    checks = {
+        (host.hostname, test.name): test
+        for host in app.app.hosts
+        for test in (host.metadata.get("sohProfile") or {}).get("customTests") or []
+        if "is-active" in test.testScript
+    }
+    assert ("historian", "influxdb-provisioned") in checks
+    fake = tmp_path / "systemctl"
+    fake.write_text('#!/bin/sh\necho "$STATE"\n')
+    fake.chmod(0o755)
+    for name, test in checks.items():
+        for state in ("active", "inactive", "activating", "deactivating", "failed", "unknown"):
+            out = subprocess.run(
+                ["bash", "-c", test.testScript],
+                env={"PATH": f"{tmp_path}:/usr/bin:/bin", "STATE": state},
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout
+            assert (test.testStdout in out) is (state == "active"), (name, state)
+
+
+def test_a_sim_host_without_a_federate_loses_the_annotation(
+    run_app: RunApp, full: dict[str, Any]
+) -> None:
+    """phenix keeps the annotation of an earlier start in the stored experiment,
+    and the broker would wait for a federate that no host runs."""
+    stored = run_app("configure", exp=full).experiment.to_dict()
+    host = next(h for h in app_block(stored)["hosts"] if h["hostname"] == "sim-power")
+    host["metadata"]["federates"] = []
+    node = run_app("configure", exp=stored).extract_node("sim-power")
+    assert "helics/federate" not in (node.get("annotations") or {})
 
 
 def test_full_federate_count_includes_the_weather_federate_on_sim_ctl(

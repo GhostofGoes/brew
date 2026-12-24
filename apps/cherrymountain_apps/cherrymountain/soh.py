@@ -246,8 +246,10 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
         tests.append(
             _test(
                 "influxdb-provisioned",
-                "systemctl is-active cm-historian-provision.service\n",
-                "active",
+                # phenix looks for the wanted text anywhere in the output, and
+                # "inactive" contains "active"; no other state has this prefix.
+                'echo "state=$(systemctl is-active cm-historian-provision.service)"\n',
+                "state=active",
             )
         )
         for fuxa_md in ctx.hosts_of(FuxaHost).values():

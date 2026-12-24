@@ -1,4 +1,4 @@
-"""A whole pre-start render of the full variant: every host of the 43-node
+"""A whole pre-start render of the full variant: every host of the full
 topology, from the committed plantgen output, program ZIPs, and FUXA builder."""
 
 from __future__ import annotations
