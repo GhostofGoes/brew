@@ -8,11 +8,14 @@ tests skip (the ``cm-sim-tests`` hook installs it).
 from __future__ import annotations
 
 import json
+import re
 import signal
 import socket
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -78,6 +81,7 @@ class Federation:
 
     home: Path
     port: int
+    api: str
     config: Path
     procs: dict[str, subprocess.Popen[bytes]]
 
@@ -86,10 +90,21 @@ class Federation:
         self.port = free_port()
         self.procs = {}
         api_port = free_port()
+        self.api = f"http://127.0.0.1:{api_port}/api/v1"
         doc = json.loads(FULL.read_text(encoding="utf-8"))
         doc["ground_truth"] = None
         doc["federates"]["weather"]["sim"]["event_api_port"] = api_port
         self.config = home / "helics.json"
+        self.config.write_text(json.dumps(doc), encoding="utf-8")
+
+    def only(self, names: Sequence[str]) -> None:
+        """Take the other federates out of the plant."""
+        doc = json.loads(self.config.read_text(encoding="utf-8"))
+        doc["federates"] = {n: f for n, f in doc["federates"].items() if n in names}
+        for fed in doc["federates"].values():
+            fed["subscriptions"] = [
+                s for s in fed["subscriptions"] if s["key"].partition("/")[0] in names
+            ]
         self.config.write_text(json.dumps(doc), encoding="utf-8")
 
     def _start(self, name: str, *argv: str) -> None:
@@ -140,6 +155,23 @@ class Federation:
                 60,
                 f"executing {name}",
             )
+
+    def health(self) -> dict[str, Any]:
+        """``GET /health``."""
+        with urllib.request.urlopen(f"{self.api}/health", timeout=5) as resp:
+            doc: dict[str, Any] = json.loads(resp.read())
+            return doc
+
+    def post(self, event: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """``POST /events``: the status and the reply."""
+        req = urllib.request.Request(
+            f"{self.api}/events", data=json.dumps(event).encode()
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read())
 
     def close(self) -> None:
         """Kill whatever still runs."""
@@ -234,3 +266,46 @@ def test_sigterm_leaves_the_federation_and_ends_a_waiting_federate(
     assert federation.procs["cellar"].poll() is None
     # One more can come from the step in which utilities left.
     assert federation.log("cellar").count("forced Granted Time") <= forced + 1
+
+
+def test_a_lost_federate_and_a_lost_broker_show_in_health(
+    federation: Federation,
+) -> None:
+    """In real-time mode the federates go on without one that has gone, and
+    without the broker, on the last values they received. ``/health`` names the
+    silent ones, an event for one of them is refused, and a federate that starts
+    again is not let back in (HELICS 3.6.1)."""
+    names = ["weather", "utilities", "power"]
+    federation.only(names)
+    federation.broker(len(names))
+    for name in names:
+        federation.federate(name)
+    federation.wait_executing(names)
+    time.sleep(12.0)
+    assert federation.health()["status"] == "ok"
+    assert federation.post({"event": "utility-breaker", "action": "open"})[0] == 202
+
+    federation.procs["power"].kill()
+    health = wait_for(
+        lambda: (h := federation.health())["silent"] and h, 40, "silent power"
+    )
+    assert health["status"] == "degraded" and set(health["silent"]) == {"power"}
+    assert health["step_age_s"] < 10.0
+    code, reply = federation.post({"event": "utility-breaker", "action": "close"})
+    assert code == 503 and re.search(
+        r"power federate has sent nothing for \d+ s", reply["error"]
+    )
+    assert federation.post({"event": "chiller-fault"})[0] == 202
+
+    federation.federate("power", log="power-again")
+    assert federation.procs["power-again"].wait(40) != 0
+    assert "already in initialization mode" in federation.log("power-again")
+
+    federation.procs["broker"].kill()
+    health = wait_for(
+        lambda: "utilities" in (h := federation.health())["silent"] and h,
+        40,
+        "silent utilities",
+    )
+    assert health["status"] == "degraded"
+    assert federation.post({"event": "chiller-fault"})[0] == 503

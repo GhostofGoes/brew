@@ -21,7 +21,9 @@ truth. ``weather-step`` is applied here: the outdoor temperature steps by
 **Snapshot.** plantgen subscribes the federate to the KPI keys and to every
 key the 3D view needs (plant.yaml ``snapshot``). Each step it hands the event
 API the KPIs and a :class:`~cherrymountain_sim.simctl.State`: those inputs plus
-its own outputs, for ``GET /api/v1/kpis`` and ``GET /api/v1/state``.
+its own outputs, for ``GET /api/v1/kpis`` and ``GET /api/v1/state``, and the
+federates that have gone silent, for ``GET /api/v1/health``. The snapshot has
+keys of every other federate, so none can stop unnoticed.
 """
 
 from __future__ import annotations
@@ -253,7 +255,7 @@ class WeatherFederate(Federate):
                 LOG.warning("event %s: federate %s is not running", ev.event, ev.target)
                 self.log_event(scenario, "dropped", ev.target)
         self.seq += 1
-        self.api.update(self.now.isoformat(), self.kpis(), self.state())
+        self.api.update(self.now.isoformat(), self.kpis(), self.state(), self.silent())
 
     def state(self) -> State:
         """The snapshot for ``GET /api/v1/state``: every input, then this
@@ -267,6 +269,7 @@ class WeatherFederate(Federate):
             sim_time=self.now.isoformat(),
             wall_time=time.time(),
             variant=self.api.variant if self.api else "",
+            silent=sorted(self.silent()),
             values=values,
         )
 

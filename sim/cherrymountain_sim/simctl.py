@@ -4,8 +4,9 @@ A small HTTP API on sim-ctl through which the SCORCH ``plantevent`` component
 and the ``cherrymountain`` app inject scenario events and read plant KPIs.
 The contract is the one ``apps/cherrymountain_apps/simctl.py`` documents::
 
-    GET  /api/v1/health   -> 200 {"status": "ok" | "starting" | "stalled", ...}
-    POST /api/v1/events   {"event": <kind>, ...parameters} -> 202 JSON
+    GET  /api/v1/health   -> 200 {"status": "ok" | "starting" | "stalled" | "degraded", ...}
+    POST /api/v1/events   {"event": <kind>, ...parameters} -> 202 JSON, 400 for an event
+                          it cannot use, 503 when the federate it is for has gone silent
     POST /events          the same (short form)
     GET  /api/v1/events   -> 200 {"events": [...]} (accepted events, oldest first)
     GET  /api/v1/kpis     -> 200 plant KPIs
@@ -111,6 +112,10 @@ MAX_DURATION_S: float = 24 * 3600.0
 STALLED_AFTER_S: float = 10.0
 #: Seconds a client may take to send its request, or to read the reply.
 CLIENT_TIMEOUT_S: float = 10.0
+
+
+class TargetSilentError(RuntimeError):
+    """The federate that owns an event has stopped, so the event would be lost."""
 
 
 def _refuse_constant(name: str) -> float:
@@ -296,7 +301,9 @@ class State(BaseModel):
     step (DESIGN.md §9.2), and the building federate publishes every 10 s.
     ``seq`` counts the steps, and ``wall_time`` is the wall clock (Unix
     seconds) when the snapshot was taken, so a reader can tell a stalled
-    federate from a quiet plant.
+    federate from a quiet plant. ``silent`` names the federates that stopped
+    publishing: their values are the last ones they sent, however fresh
+    ``wall_time`` is.
     """
 
     seq: int = 0
@@ -304,6 +311,7 @@ class State(BaseModel):
     sim_time: str | None = None
     wall_time: float = 0.0
     variant: str = ""
+    silent: list[str] = Field(default_factory=list)
     values: dict[str, float | bool | str] = Field(default_factory=dict)
 
 
@@ -320,6 +328,8 @@ class EventApi:
     sim_time: str | None
     #: Wall clock (Unix seconds) of the federate's last step, None before the first.
     stepped_wall: float | None
+    #: Federates that stopped publishing -> seconds since their last value.
+    silent: dict[str, float]
     lock: threading.Lock
     server: ThreadingHTTPServer | None
     thread: threading.Thread | None
@@ -335,6 +345,7 @@ class EventApi:
         self.state = State(variant=variant)
         self.sim_time = None
         self.stepped_wall = None
+        self.silent = {}
         self.lock = threading.Lock()
         self.server = None
         self.thread = None
@@ -350,19 +361,28 @@ class EventApi:
             except queue.Empty:
                 return out
 
-    def update(self, sim_time: str, kpis: Kpis, state: State | None = None) -> None:
-        """Refresh the clock, the KPI snapshot, and (when given) the state."""
+    def update(
+        self,
+        sim_time: str,
+        kpis: Kpis,
+        state: State | None = None,
+        silent: dict[str, float] | None = None,
+    ) -> None:
+        """Refresh the clock, the KPI snapshot, the silent federates, and (when
+        given) the state."""
         with self.lock:
             self.sim_time = sim_time
             self.stepped_wall = time.time()
             self.kpis = kpis
+            self.silent = dict(silent or {})
             if state is not None:
                 self.state = state
 
     # -- HTTP side ---------------------------------------------------------------------
 
     def accept(self, body: dict[str, Any]) -> AcceptedEvent:
-        """Validate and queue an event; raises ValueError when invalid."""
+        """Validate and queue an event; raises ValueError when invalid, and
+        :class:`TargetSilentError` when its federate has stopped."""
         try:
             req = EventRequest.model_validate(body)
         except ValidationError as exc:
@@ -376,11 +396,17 @@ class EventApi:
                 f"co2-release fv is one of {', '.join(sorted(self.vessels))}"
             )
         with self.lock:
+            target = EVENT_TARGETS[req.event]
+            if target in self.silent:
+                raise TargetSilentError(
+                    f"the {target} federate has sent nothing for {self.silent[target]:.0f} s: "
+                    f"{req.event} would be lost"
+                )
             accepted = AcceptedEvent(
                 id=uuid.uuid4().hex[:12],
                 event=req.event,
                 params=req.params,
-                target=EVENT_TARGETS[req.event],
+                target=target,
                 received=self.sim_time or "",
             )
             self.history.append(accepted)
@@ -390,20 +416,26 @@ class EventApi:
         return accepted
 
     def health(self) -> dict[str, Any]:
-        """``GET /health`` reply. ``status`` is ``ok`` only while the federate
-        steps: ``starting`` until its first step (the HELICS federation has not
-        started, for example because the broker still waits for a federate),
-        and ``stalled`` when the last step is more than :data:`STALLED_AFTER_S`
-        old. The API itself answers in all three, so a 200 alone does not say
-        the plant is running."""
+        """``GET /health`` reply. ``status`` is ``ok`` only while the whole
+        federation steps: ``starting`` until this federate's first step (the
+        HELICS federation has not started, for example because the broker still
+        waits for a federate), ``stalled`` when its last step is more than
+        :data:`STALLED_AFTER_S` old, and ``degraded`` while a federate it
+        subscribes to has stopped publishing (``silent`` has the seconds since
+        each one's last value; all of them when the broker is lost). The API
+        itself answers in all four, so a 200 alone does not say the plant is
+        running."""
         with self.lock:
             stepped = self.stepped_wall
             sim_time = self.sim_time
+            silent = {name: round(age, 1) for name, age in sorted(self.silent.items())}
         age = None if stepped is None else max(time.time() - stepped, 0.0)
         if age is None:
             status = "starting"
         elif age > STALLED_AFTER_S:
             status = "stalled"
+        elif silent:
+            status = "degraded"
         else:
             status = "ok"
         return {
@@ -411,6 +443,7 @@ class EventApi:
             "variant": self.variant,
             "sim_time": sim_time,
             "step_age_s": None if age is None else round(age, 1),
+            "silent": silent,
         }
 
     def kpi_reply(self) -> dict[str, Any]:
@@ -487,6 +520,9 @@ class EventApi:
                     if not isinstance(body, dict):
                         raise ValueError("the body must be a JSON object")
                     accepted = api.accept(body)
+                except TargetSilentError as exc:
+                    self._reply(503, {"error": str(exc)})
+                    return
                 except RecursionError:
                     self._reply(400, {"error": "the body is nested too deeply"})
                     return

@@ -17,7 +17,8 @@ import pytest
 from cherrymountain_sim import simctl
 from cherrymountain_sim.federate import HelicsConfig, build
 from cherrymountain_sim.groundtruth import MAX_TRIES, TruthWriter, index_template
-from cherrymountain_sim.simctl import EventApi, Kpis
+from cherrymountain_sim.simctl import EventApi, Kpis, TargetSilentError
+from cherrymountain_sim.weather import WeatherFederate
 
 FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 
@@ -341,3 +342,40 @@ def test_health_tells_a_running_federate_from_a_waiting_one(
     monkeypatch.setattr(simctl.time, "time", lambda: now + simctl.STALLED_AFTER_S + 5.0)
     assert api.health()["status"] == "stalled"
     assert api.health()["step_age_s"] > simctl.STALLED_AFTER_S
+
+
+def test_health_names_the_federates_that_went_silent() -> None:
+    """HELICS lets the others run on without a federate that has gone. The
+    weather federate hears from every other one each period, so it reports the
+    quiet ones, and the API refuses an event nobody would receive."""
+    cfg = HelicsConfig.load(FULL)
+    fed = build(cfg, "weather")
+    assert isinstance(fed, WeatherFederate)
+    others = set(cfg.federates) - {"weather"}
+    assert {s.key.partition("/")[0] for s in fed.cfg.subscriptions} == others
+    fed.api = EventApi("full", fed.vessels())
+    fed.step(1.0)
+    assert fed.api.health()["status"] == "ok"  # offline: run() never set `heard`
+    fed.heard = dict.fromkeys(others, 0.0)
+    fed.peer_periods["building"] = 10.0
+    while fed.t < 60.0:
+        for name in others - {"power"}:
+            if fed.t % fed.peer_periods[name] == 0:
+                fed.heard[name] = fed.t
+        fed.step(1.0)
+        if fed.t == 5.0:
+            assert fed.api.health()["status"] == "ok"
+    health = fed.api.health()
+    assert health["status"] == "degraded" and set(health["silent"]) == {"power"}
+    assert fed.state().silent == ["power"]
+    with pytest.raises(
+        TargetSilentError, match="power federate has sent nothing for 59 s"
+    ):
+        fed.api.accept({"event": "utility-breaker", "action": "open"})
+    assert fed.api.accept({"event": "jam"}).target == "packaging"
+    fed.heard["power"] = fed.t
+    fed.step(1.0)
+    assert fed.api.health()["status"] == "ok"
+    assert (
+        fed.api.accept({"event": "utility-breaker", "action": "open"}).target == "power"
+    )

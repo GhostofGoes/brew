@@ -68,6 +68,10 @@ NOISE_SIGMA: dict[str, float] = {
     "pressure_psia": 0.01,
     "gravity_plato": 0.02,
 }
+#: A federate that has published nothing for three of its periods, and for at
+#: least this many federate seconds, counts as silent (Federate.silent). Every
+#: federate publishes each period, so a silent one has ended or is cut off.
+SILENT_AFTER_S: float = 10.0
 #: Subscription key -> (Environment field, multiplier).
 INPUT_BINDINGS: dict[str, tuple[str, float]] = {
     "utilities/glycol.supply_f": ("glycol_supply_f", 1.0),
@@ -311,6 +315,11 @@ class Federate:
     event_log: list[EventRecord]
     outbox: list[tuple[str, str]]
     peers: dict[str, str]
+    #: The other federates' periods, set by build() (seconds).
+    peer_periods: dict[str, float]
+    #: Federate this one subscribes to -> :attr:`t` when a value of it last
+    #: arrived. :func:`run` keeps it; it stays empty outside HELICS.
+    heard: dict[str, float]
 
     def __init__(self, cfg: FederateConfig, clock: SimClock | None = None) -> None:
         self.cfg = cfg
@@ -328,6 +337,8 @@ class Federate:
         self.event_log = []
         self.outbox = []
         self.peers = {}  # other federates' endpoints, set by build()
+        self.peer_periods = {}
+        self.heard = {}
 
     # -- inputs, writes, events --------------------------------------------------------
 
@@ -436,6 +447,18 @@ class Federate:
     def on_event(self, event: ScenarioEvent) -> None:
         """React to a scenario event (default: log it)."""
         LOG.info("%s: event %s %s", self.name, event.type, event.params)
+
+    def silent(self) -> dict[str, float]:
+        """Federates this one subscribes to that have stopped publishing, with
+        the seconds since their last value (see :data:`SILENT_AFTER_S`). HELICS
+        tells nobody: in real-time mode every other federate goes on with the
+        last values it received (DESIGN.md §15.9)."""
+        quiet = {name: self.t - last for name, last in self.heard.items()}
+        return {
+            name: age
+            for name, age in quiet.items()
+            if age > max(3.0 * self.peer_periods.get(name, 1.0), SILENT_AFTER_S)
+        }
 
     # -- time and values ---------------------------------------------------------------
 
@@ -761,7 +784,9 @@ def federate_class(name: str) -> type[Federate]:
 def build(hcfg: HelicsConfig, name: str) -> Federate:
     """Instantiate the named federate from a helics.json config."""
     fed = federate_class(name)(hcfg.federates[name], SimClock.of(hcfg.clock))
-    fed.peers = {n: f.endpoint for n, f in hcfg.federates.items() if n != name}
+    others = {n: f for n, f in hcfg.federates.items() if n != name}
+    fed.peers = {n: f.endpoint for n, f in others.items()}
+    fed.peer_periods = {n: f.period_s for n, f in others.items()}
     return fed
 
 
@@ -840,12 +865,14 @@ def run(
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     LOG.info("%s federate executing: %d pubs, %d subs", name, len(pubs), len(subs))
+    logic.heard = dict.fromkeys((key.partition("/")[0] for key in subs), 0.0)
     t = 0.0
     try:
         while t < end and not stop.is_set():
             t = h.helicsFederateRequestTime(fed, t + fcfg.period_s)
             for key, (sub, spec) in subs.items():
                 if h.helicsInputIsUpdated(sub):
+                    logic.heard[key.partition("/")[0]] = logic.t
                     if spec.type == "boolean":
                         logic.apply_input(key, h.helicsInputGetBoolean(sub))
                     elif spec.type == "string":
