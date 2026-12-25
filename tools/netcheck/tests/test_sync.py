@@ -139,7 +139,10 @@ def soh(variant: sync.Variant) -> sync.Variant:
 
 
 def test_the_soh_block_is_the_generated_and_the_hand_written_checks(soh: sync.Variant) -> None:
-    assert sync.sync_scenario(soh, check=True) != []
+    # The line names both files: an edit in the scenario belongs in the second one.
+    assert sync.sync_scenario(soh, check=True) == [
+        "scenario-t.yml: app soh differs from plant/generated/t/phenix/soh.yaml with plant/soh/t.yaml"
+    ]
     assert sync.sync_scenario(soh, check=False) == []
     md: dict = apps(soh)["soh"]["metadata"]
     assert md["testReachability"] == "off"

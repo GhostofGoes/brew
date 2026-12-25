@@ -346,7 +346,8 @@ def sync_scenario(v: Variant, check: bool) -> list[str]:
         if new_lines[start + 1 : end] == body:
             continue
         if check:
-            problems.append(f"{rel(v.scenario)}: app {name} differs from {rel(path)}")
+            also: str = f" with {rel(v.soh_overlay)}" if name == OVERLAY_APP else ""
+            problems.append(f"{rel(v.scenario)}: app {name} differs from {rel(path)}{also}")
         else:
             new_lines[start + 1 : end] = body
             print(f"embedded {rel(path)} -> {rel(v.scenario)}")
