@@ -4682,7 +4682,9 @@ is back. After that the step fails, and its last message names the state and the
 API, because a jam that the range made itself is part of what the trainees see.
 
 Run 5 ends as failed when nobody has reset the shutoff in its ten minutes. A latch that
-is set before the run stops it at the check in `configure`.
+is set before the run stops it at the check in `configure`. An outage that falls into the
+weekly genset exercise latches nothing, because the genset already carries EP-1, so the
+run then fails at its check of the latch.
 
 The `cc` validators run on the phenix host; `tests/soc` runs each one on output
 that must pass, and on wrong output and none at all, which must fail. Run 0's
@@ -5214,10 +5216,10 @@ age of the data, a ground-truth / operator-view toggle, and a side panel of
 truth beside the operator's values with findings computed from the truth: a
 purge fan commanded off while tier 1 is active, horns that are silent at
 tier 3, tier 2 or tier 3 in an area beyond the cellar or its exhaust commanded
-off, an open supply shutoff relay, a carbonation stone open while
-the CO₂ relay is open, a relief valve lifted, a spunding setpoint above the
-MAWP, a release at a vessel, a failing battery, a lost utility or an open main
-breaker. Findings that wait on a controller (a fan starting at tier 1, the
+off, an open supply shutoff relay, a dead battery in the CO₂ detection panel, a
+carbonation stone open while the CO₂ relay is open, a relief valve lifted, a
+spunding setpoint above the MAWP, a release at a vessel, a failing BESS, a lost
+utility or an open main breaker. Findings that wait on a controller (a fan starting at tier 1, the
 horns, a stone closing when the
 relay opens, rio-cellar seeing the relay) are reported only after 5 simulated
 seconds, so the snapshot catching the step between does not raise them. A value

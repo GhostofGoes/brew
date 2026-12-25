@@ -991,8 +991,11 @@ Things to know:
   the emergency panel loses its power again.
 - A battery that you replace during an outage helps only after the emergency panel has
   power again and has charged it.
-- The exercise of the generator on Wednesdays does not find the dead battery: the panel
-  is never without power in it.
+- The exercise of the generator (Wednesdays from 10:00, about half an hour) does not find
+  the dead battery: the panel is never without power in it. When the generator already
+  carries the panel, in that exercise and for two minutes after an outage, a new outage
+  does not shut off the supply. Run 5 then fails at its check of the shutoff. Start it
+  again after the exercise.
 - `restore` repairs a failed panel, and `battery-restore` a dead battery. After `fail`
   and `battery-fail`, post both.
 - Without a PLC, the simulation resets the supply by itself after ten minutes.
