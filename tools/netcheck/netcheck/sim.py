@@ -72,8 +72,8 @@ def _addr_match(spec: str | None, ip: str) -> bool:
     return ip4(ip) in net4(spec)
 
 
-def _proto_match(rule_proto: str, proto: str) -> bool:
-    if rule_proto in ("all", "any"):
+def _proto_match(rule_proto: str | None, proto: str) -> bool:
+    if rule_proto in (None, "all", "any"):
         return True
     if rule_proto == "tcp_udp":
         return proto in ("tcp", "udp")
