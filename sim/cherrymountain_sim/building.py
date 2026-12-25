@@ -362,7 +362,10 @@ class BuildingFederate(Federate):
         ) / tap.c_mass
         tap.t_air_c += dta * dt
         tap.t_mass_c += dtm * dt
-        tap.supply_air_c = t + (q / (1.5 * RHO_CP_AIR) if fan else 0.0)
+        # The unit blows room air, the outdoor air of the damper, and what the fan and the
+        # coils add. The 0.1 m³/s of q_oa leaks in through the doors, not the unit.
+        q_unit = q + (oa - 0.1) * RHO_CP_AIR * (t_out - t)
+        tap.supply_air_c = t + (q_unit / (1.5 * RHO_CP_AIR) if fan else 0.0)
         gen = self.people * 5.2e-6 * 1e6  # ppm·m3/s
         tap.co2_ppm += (gen + oa * (OUTDOOR_CO2_PPM - tap.co2_ppm)) / tap.volume_m3 * dt
         tap.power_kw = kw
