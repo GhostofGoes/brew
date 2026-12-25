@@ -12,6 +12,7 @@ from cherrymountain_sim.federate import HelicsConfig, SimClock, build
 from cherrymountain_sim.power import (
     AUTO_COMMANDS,
     RANGE_A,
+    TRIP_AMPS,
     ClockRegisters,
     PowerFederate,
 )
@@ -163,6 +164,37 @@ def test_a_trip_command_holds_its_feeder_open(power: PowerFederate, feeder: str)
         assert power.values()[f"power/msb.{feeder}_closed"] is closed
         assert power.energized[feeder] is closed
         assert all(on for bus, on in power.energized.items() if bus != feeder)
+
+
+@pytest.mark.parametrize(("amps", "trips"), [(780.0, False), (850.0, True)])
+def test_52m_trips_above_its_rating(power: PowerFederate, amps: float, trips: bool) -> None:
+    """The breaker and the switchboard are 800 A (DESIGN.md §7.2), and the relay let
+    1,000 A through them for good."""
+    power.auto["bess-pcs.enable"] = False
+    kw = 200.0
+    for _ in range(20):  # the boiler feeder's load that draws this current
+        power.apply_input(power.load_key["boiler"], kw)
+        power.step(0.001)
+        kw += (amps - power.grid.amps) * 0.8
+    assert power.grid.amps == pytest.approx(amps, abs=1.0)
+    for _ in range(9):
+        power.step(1.0)
+    assert not power.grid.tripped
+    for _ in range(600):
+        power.step(1.0)
+    assert power.grid.tripped is trips
+
+
+def test_the_plants_own_loads_stay_under_the_trip(power: PowerFederate) -> None:
+    """Every load at its rating, no sun, and the battery charging at full power:
+    DESIGN.md §7.3 says that nothing in the plant reaches 52-M's pickup."""
+    _load(power, 1.0)
+    power.write("bess-pcs.p_sp_kw", -100.0)
+    power.grid.soc_pct = 50.0
+    for _ in range(20):
+        power.step(1.0)
+    assert power.grid.bess_kw == pytest.approx(-100.0)
+    assert power.grid.amps == pytest.approx(540.0, abs=5.0) and power.grid.amps < TRIP_AMPS
 
 
 def test_an_overcurrent_trip_stands_until_the_trip_command_is_released(

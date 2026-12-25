@@ -13,8 +13,8 @@ The energized state of each bus comes from the breaker and ATS logic, not from
 OpenDSS: elements on a de-energized bus are disabled before the solve, because
 OpenDSS cannot solve an island without a source.
 
-**Devices.** relay-main (meter, 52-M, long-time overcurrent trip at 1,000 A
-for 10 s), the MSB feeder breakers (each follows a trip command: 1 opens and
+**Devices.** relay-main (meter, 52-M, one definite-time overcurrent trip: above
+800 A for 10 s), the MSB feeder breakers (each follows a trip command: 1 opens and
 holds it open, 0 leaves it closed, because a stopped PLC writes 0; releasing
 52-M's trip command resets its relay), the PV inverter (power limit =
 min(site limit, utility limit); IEEE 1547 trip within 2 s of losing the MSB
@@ -96,7 +96,9 @@ LOG: logging.Logger = logging.getLogger("cherrymountain_sim.power")
 NOMINAL_V: float = 480.0
 #: ANSI C84.1 Range A service voltage band (per unit).
 RANGE_A: tuple[float, float] = (0.95, 1.05)
-TRIP_AMPS: float = 1000.0
+#: 52-M's pickup: the rating of the breaker and of the switchboard behind it. The
+#: plant's own loads never reach it (DESIGN.md §7.3).
+TRIP_AMPS: float = 800.0
 TRIP_DELAY_S: float = 10.0
 #: Bus -> (OpenDSS bus, kV) for loads.
 BUS_KV: dict[str, float] = {
