@@ -959,9 +959,9 @@ alarm_rationale:
     response_time: 1m
   carbonation-inhibited:
     priority: medium
-    cause: Cellar CO2 at or above 15,000 ppm (bas-vent tier 2)
+    cause: Cellar CO2 at or above 15,000 ppm (bas-vent tier 2), or no CO2 detection (panel failed or EP-1 power lost)
     consequence: BBT carbonation is held until the room is safe
-    action: Confirm the purge fans are running and find the CO2 source before re-entry
+    action: Stay out until a CO2 reading is confirmed; check the purge fans and find the source, or restore the detection panel and EP-1
     response_time: 15m
   # -- packaging ------------------------------------------------------------------
   line-held:
