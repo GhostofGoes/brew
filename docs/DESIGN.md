@@ -1002,12 +1002,12 @@ only the valve is without power for that time. The supply header falls from 60 t
 about 35 psig, the filler holds only below 20, and the valve opens again by
 itself. The policy asks for that valve: one that closes on loss of power to the
 valve and to the gas detection. IFC §916.5 asks for standby or emergency power for
-a gas detection system, or for a trouble signal when its supply is interrupted,
-and gives no time. The 24 hours are the standby time of a fire alarm system's
-secondary supply in NFPA 72 (24 hours, then 5 minutes of alarm). NFPA 72 was not
-read for this, only extracts of articles about it, and that a CO₂ panel follows it
-is an **assumption**. So are the 48 hours. The 5 minutes and the trouble signal
-are not modeled.
+a gas detection system, or for a trouble signal when its supply is interrupted. It
+gives no time, and the code's general minimum for standby power is 2 hours. The 24
+hours are the standby time of a fire alarm system's secondary supply in NFPA 72
+(24 hours, then 5 minutes of alarm). NFPA 72 was not read for this, only extracts
+of articles about it, and that a CO₂ panel follows it is an **assumption**. So are
+the 48 hours. The 5 minutes and the trouble signal are not modeled.
 
 **Why plc-utilities, not the cellar relay path.** The valve is on
 rio-utilities and belongs to plc-utilities' I/O; plc-cellar has no output
@@ -1240,7 +1240,9 @@ flowchart TB
   the month reads 1 to 12. When 52-M opens, its relay still shows closed feeders
   or the overcurrent trip, so a status word of 0 says nothing about 52-M. Until a
   device has been read, plc-power keeps its last judgement: a healthy grid sheds
-  no load, and an outage goes on.
+  no load, and an outage goes on. The word is 0 as well when somebody opens all
+  four breakers at once. plc-power sees that outage about 10 s later, when the ATS
+  puts EP-1 on the genset outside the weekly exercise.
 - **Relay reset.** 52-M trips by itself above 800 A for 10 s and stays open
   (`PWR.MAIN.YA01`). The relay model is this one definite-time element, with no
   inverse-time curve and no instantaneous trip. The plant's own loads never
@@ -2998,7 +3000,8 @@ a loaded machine, so the times are long:
   alone. `STOPPED` is a stop by a person, an engineer or an attacker, and stays
   visible in SoH until somebody starts the program. The journal of the unit has a
   line for every start. A phenix host that is short of CPU could stall several PLCs
-  at once, so keep the host's load below its number of cores.
+  at once, so keep the host's load below its number of cores. The script was run against v4.3.2 in Docker, and the unit
+  under systemd 255 in a container with a stand-in for the runtime.
 - **A crash of the runtime's core repairs itself.** The remote I/O keeps the last
   commands until the web server has started the core and the program again: 17 to
   24 s, and about 90 s after three kills in a row. The outputs can read 0 for
@@ -4670,8 +4673,9 @@ SCORCH run that clears the evidence stores without a restart.
   point. What the PLCs do with these zeros was seen with the five compiled
   programs and the federates in one process: no CO₂ shutoff latches, plc-power
   opens no feeder, and the packaging line runs again in seconds. plc-cellar takes
-  each fermenter's stage from the beer that it now finds. A CIP wash in
-  progress is held, because its return flow and its route are gone.
+  each fermenter's stage from the beer that it now finds, and plc-brewhouse fills
+  its two liquor tanks to the top. A CIP wash in progress is held, because its
+  return flow and its route are gone.
 - *Stale values and quality.* Modbus has no quality flag. OpenPLC's master
   keeps the last input value on a lost RIO link (`keep-last-value`), and peer
   reads go to 0 (`set-to-zero`); FUXA keeps the last value of a BACnet tag
@@ -5137,7 +5141,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   image where they are installed (as in CI), the vendor-path scripts, the container
   stack of dmz-jump as its detections need it, the validators of the SCORCH runs,
   `cm-load-images`, `cm-openplc-provision` against a stand-in of the runtime's web
-  API, and the time and name servers of ot-svc and inet-traffic. One
+  API, `cm-openplc-watch`, and the time
+  and name servers of ot-svc and inet-traffic. One
   test checks that every `cm-*` script a SoH test or SCORCH step of the full
   scenario runs on a VM is injected there by the topology or rendered by the
   app.
@@ -5197,7 +5202,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   v4.3.2 and checks that it runs and what memory it took. For plc-power it adds
   stand-in field devices and checks that a stop writes 0 to every output, that
   the month's peak outlives a stop and a start, and that the program starts by
-  itself after a restart of the container.
+  itself after a restart of the container. It pauses plc-utilities for 3 s and
+  checks that `cm-openplc-watch` starts the program again.
 - **Runtime acceptance:** SoH passes on the full and lite variants. The first
   VM run must check that VyOS accepts the rulesets, the `cm-vyos-config.sh`
   post-boot script, `cm-bbmd` under systemd, and every SoH probe
@@ -5471,7 +5477,7 @@ lists everything that is left to do.
 | Beer moves through the cellar over days only through the simulated cellar crew, with limits | The cellar crew racks a finished, cold fermenter into BBT-201, moves bright beer from BBT-201 into BBT-202, and cleans what it emptied; the filler takes its supply from the beer line of the tank on line and holds on no product; a knockout keeps to one fermenter ([§9.6](#96-implementation-status-and-validation)). plc-cellar runs the fermentation profile, so beer is crashed with the PLC in control too ([§6.3](#63-areas-equipment-and-control-strategies)). Run offline: the whole plant for 54 h without PLCs (all four fermenters racked, 112 bbl, and 139 bbl put on line), and the cellar for 36 h under the compiled plc-cellar (the same four rackings). Limits: (1) the crew cleans by hand, and the CIP skid's circuits are run only from the HMI; (2) the line outruns the brewhouse (with bottles and kegs both running, a full tank lasts about 2 h of a shift, and two brew days make two tanks a week), so the filler waits for product most of the week. The profile leads each fermenter's setpoint ahead of the beer, so the fill, the rest, and the crash raise no temperature deviation alarm (36 h under the compiled program) |
 | With the PLCs in control, plc-packaging only relays an operator's command, so the shift needs an operator | The federate's line operator starts and stops the shift at the line's operator panel, through plc-packaging ([§9.6](#96-implementation-status-and-validation)), run offline against the compiled program. Open, for the first VM run: the path through rio-packaging's Modbus server. Brewing works the same way: with plc-brewhouse in control, `start-batch` and the 05:00 schedule request brews at the panel and the FUXA batch engine runs them ([§12.2](#122-fuxa-two-instances)) |
 | The batch engine has not met OpenPLC, and whether the phase timeouts (estimates) outlast the real phases is unknown | Open until a VM run. Each side was checked alone. Everything on FUXA's side ran in a real FUXA server ([topology/fuxa/README.md](../topology/fuxa/README.md#checked-against-fuxa-source)). On OpenPLC's side, an anonymous session of a Python client read all of plc-brewhouse's nodes and wrote its operator tags; the namespace index is 2, `UINT` is UInt16, and `BOOL` is Boolean (runtime v4.4.1 in Docker) |
-| A stall of about 1 s stops a PLC until somebody starts it, and a host that is short of CPU could stop several at once ([§12.1](#121-openplc-v4-runtime-v3-fallback)) | Open, not seen on a VM: keep the host's load below its number of cores, and start a PLC in `ERROR` with `cm_plc_tool.py start`. A timer in the guest could do it, but it would hide real faults |
+| A stall of about 1 s stops a PLC, and a host that is short of CPU could stop several at once ([§12.1](#121-openplc-v4-runtime-v3-fallback)) | Mitigated, not seen on a VM: `cm-openplc-watch.service` starts the program again after about half a minute. It does the same for a program that faults for another reason, an uploaded one included, so look for its lines in the journal of the PLC. Keep the host's load below its number of cores |
 | plc-packaging's S7 server is Snap7 1.4.3, in runtime v4.3.2 and in v4.4.1. CVE-2026-15105 (a crafted read request writes out of bounds; an exploit is published) is fixed only on the runtime's development branch (commit `5ff252e`). CVE-2026-51218 (a crafted write request overflows the heap and stops the server) and CVE-2026-138109 (the item count of a write request overflows the stack; an exploit is published) have no fix that was found | Open, for the range owner: accept them as weaknesses of the lab, or update at the first release that has the fixes. From other zones, only scada-fuxa and ews reach the port ([§10.3](#103-conduit-matrix-default-deny-stateful-logged)). v4.4.1 (tagged 2026-12-10) fixes none of them; it is worth taking for its OPC UA fixes once it is 30 days old, from 2027-01-09 |
 | A brew day needs an empty fermenter, and FV-101 is the one empty vessel at the start | The profile crashes a fermenter and the crew empties and cleans it, so later brew days find one. While none is empty the engine refuses a start with "no fermenter is empty" and keeps the request queued |
 | The Wazuh admin password from `secrets.json` rests on `wazuh-passwords-tool.sh -a -f <file>` replacing only the admin user's generated password, read from the tool's source (4.14) and not run | The script checks the sign-in afterwards and only warns; `passwords.txt` on the VM always holds what the tool set. Confirm on the first boot |
@@ -5789,8 +5795,8 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   <https://www.denvergov.org/content/dam/denvergov/Portals/678/documents/FPB/policydocuments/Carbon_Dioxide_(CO2)_Systems_Used_in_Beverage_Dispensing_Applications_Policy.pdf>;
   the CIRSA hazard alert that points to it:
   <https://www.cirsa.org/wp-content/uploads/2021/03/Hazard-Alert_Carbon-Dioxide-Beverage-Systems.pdf>
-- Standby power of gas detection: the text of IFC §916.5, in the Florida Building
-  Commission's review of the code changes:
+- Standby power of gas detection: the text of IFC §916.5, and the 2 hours, in
+  the Florida Building Commission's review of the code changes:
   <https://floridabuilding.org/FBC/commission/FBC_0618/Code_Mod/TC-with-Monograph/IFC/IFC-IBC-E.pdf>;
   the 24 hours and 5 minutes of NFPA 72 (a search extract of a course page; the
   standard was not read):

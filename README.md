@@ -1160,8 +1160,8 @@ the scenario beside them.
 | `plc/plc-cellar/` | The cellar PLC programs in Structured Text (`plc-cellar.st` for ci, `plc-cellar-plant.st` for full and lite), and the ci `build_zip.sh` |
 | `plc/plc-{brewhouse,packaging,utilities,power}/` | The other four PLC programs in Structured Text, built for full and lite by `plc/common/build_zip.sh` |
 | `plc/common/` | The per-variant PLC builder: alarm logic generated from `alarms.json`, strucpp, and the ZIPs under `topology/phenix-injects/openplc/<variant>/` ([README](plc/common/README.md)) |
-| `tests/integration/` | `ci_slice_docker.sh`: the cellar slice (ot-sim, OpenPLC v4.3.2, FUXA) in Docker, no KVM. `plc_zips.py`: every full PLC program loaded in OpenPLC, and what plc-power does on a stop and a restart. `phenix_image.sh`: the phenix image with the app, built and run in Docker. `dry_run.sh`: a dry-run start of every variant on the phenix image, in Docker |
-| `tests/soc/` | Tests of the Wazuh rules, the Suricata rules and Zeek script, the vendor-path scripts, the Guacamole stack, the SCORCH validators, the image loader, the OpenPLC provisioner, the plant's time and name servers, and that every script a scenario step runs is on its VM |
+| `tests/integration/` | `ci_slice_docker.sh`: the cellar slice (ot-sim, OpenPLC v4.3.2, FUXA) in Docker, no KVM. `plc_zips.py`: every full PLC program loaded in OpenPLC, what plc-power does on a stop and a restart, and the restart of a program that the watchdog stopped. `phenix_image.sh`: the phenix image with the app, built and run in Docker. `dry_run.sh`: a dry-run start of every variant on the phenix image, in Docker |
+| `tests/soc/` | Tests of the Wazuh rules, the Suricata rules and Zeek script, the vendor-path scripts, the Guacamole stack, the SCORCH validators, the image loader, the OpenPLC provisioner, the unit that starts a stopped PLC program again, the plant's time and name servers, and that every script a scenario step runs is on its VM |
 | `tests/bacnet/` | The ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ sockets on loopback |
 | `tests/otsim/` | ot-sim's I/O module with the image's patch under a real HELICS broker: how it leaves a federation |
 | `brand/` | The brewery's mark, colors (`tokens.json`), and wallpaper, with the rules for using them ([README](brand/README.md)); `sync.py` copies them to every screen, and `tests/brand/` checks the scripts that apply them |
@@ -1269,8 +1269,9 @@ move the valves, that the alarm bits read correctly, and that the spunding outpu
 reach ot-sim. It also uploads two deliberately different `modbus_slave.json` files
 to pin down how the v4 runtime clamps and segments the holding registers.
 
-A second Docker test loads every full PLC program in OpenPLC, and checks what
-plc-power does on a stop and a restart (some minutes, most of them the compiles):
+A second Docker test loads every full PLC program in OpenPLC. It checks what
+plc-power does on a stop and a restart, and that plc-utilities starts again after a
+watchdog stop (some minutes, most of them the compiles):
 
 ```shell
 python3 tests/integration/plc_zips.py
