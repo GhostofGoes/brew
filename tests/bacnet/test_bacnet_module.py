@@ -145,8 +145,8 @@ def test_a_value_helics_has_not_received_yet_is_no_measurement() -> None:
 
 
 def test_the_real_ot_sim_classes_agree_on_the_wire() -> None:
-    """With ot-sim's Python package installed (it is in the cm-otsim image,
-    not in CI), its own Pusher and Subscriber carry the module's messages."""
+    """With ot-sim's Python package installed (the cm-otsim image and the
+    cm-bacnet-tests hook have it), its own envelopes match the module's messages."""
     envelope = pytest.importorskip("otsim.msgbus.envelope")
     import json
 

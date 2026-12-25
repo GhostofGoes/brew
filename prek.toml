@@ -351,7 +351,8 @@ priority = "check"
 # The ot-sim BACnet module of the BAS controllers against a real BACpypes3
 # client and real ZeroMQ sockets on loopback: reads that follow the message bus,
 # commands and relinquishing, refused writes, Who-Is, and a Who-Is that a BBMD
-# forwarded. bacpypes3 is the version the cm-otsim image installs.
+# forwarded. bacpypes3 is the version the cm-otsim image installs. The envelope of a
+# message is compared with ot-sim's own, from the commit that the image builds.
 id = "cm-bacnet-tests"
 groups = ["test"]
 name = "pytest (ot-sim BACnet module)"
@@ -359,6 +360,7 @@ language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tests/bacnet"
 additional_dependencies = [
     "bacpypes3==0.1.0",
+    "otsim @ https://github.com/patsec/ot-sim/archive/9dc33047ff9fb474e61c8931c7dac7bf98df38ef.tar.gz#subdirectory=src/python",
     "pydantic==2.14.4",
     "pytest==9.2.0",
     "pyzmq==27.3.0",
@@ -370,8 +372,9 @@ priority = "check"
 [[repos.hooks]]
 # The SOC and remote-access checks: the Wazuh decoders and rules against sample log
 # lines, the Suricata rules and the Zeek script against the topology's addresses (and
-# against Suricata itself where it is installed), and the scripts of the vendor path
-# (WireGuard watcher, Guacamole SQL, scripted session, EWS tool).
+# against Suricata and Malcolm's Zeek image where they are installed, as in CI), and the
+# scripts of the vendor path (WireGuard watcher, Guacamole SQL, scripted session, EWS
+# tool).
 id = "cm-soc-tests"
 groups = ["test"]
 name = "pytest (SOC and remote access)"
@@ -381,6 +384,7 @@ additional_dependencies = [
     "pydantic==2.14.4",
     "pyyaml==6.0.3",
     "pytest==9.2.0",
+    "scapy==2.6.1",
 ]
 files = '^(tests/soc/|topology/phenix-injects/(wazuh|malcolm|wireguard|guacamole|desktop|ews)/|topology/phenix-configs/topology-)'
 pass_filenames = false
@@ -425,9 +429,10 @@ priority = "check"
 # The simulation models against hand calculations and published values, the
 # federates, the event API, and the offline federation (DESIGN.md 9.6). HELICS
 # itself is not needed: the tests run the federates without a broker. The tests
-# that run a PLC program as built (plc-power, and plc-brewhouse with the FUXA batch
-# engine in the loop) need Node, a built strucpp checkout, and g++ (the ones
-# plc/common/build_zip.sh uses) and skip without them.
+# that run a PLC program as built, and the check that the committed program ZIPs are
+# what build_zip.sh builds, need Node 22, a built strucpp checkout
+# (plc/common/build_zip.sh --toolchain), and g++, and skip without them. In CI a
+# skipped test fails (tools/ci/no_skips.py).
 id = "cm-sim-tests"
 groups = ["test"]
 name = "pytest (cherrymountain_sim)"
@@ -476,7 +481,7 @@ id = "cm-app-tests"
 groups = ["test"]
 name = "pytest (cherrymountain app, plantevent)"
 language = "python"
-entry = "python -m pytest -q -p no:cacheprovider apps"
+entry = "python -m pytest -q -p no:cacheprovider apps tests/integration"
 additional_dependencies = [
     "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@f09a74a89d372006cd6afaea8eda3da2816d4521#subdirectory=src/python",
     "Mako==1.4.3",
@@ -510,8 +515,8 @@ priority = "check"
 # The brewhouse batch engine (topology/fuxa/batch_engine.js, the script of the scada-fuxa
 # projects), run under Node against a stub of FUXA's script API and a simulator
 # of plc-brewhouse's handshake and the cellar's status, plus the builder's tests
-# for the Batch view, its tags, and its alarms. Node 18 or newer must be on PATH:
-# the CI runners have it, and with CI set a missing Node fails the tests instead of
+# for the Batch view, its tags, and its alarms. Node 22 must be on PATH (the dev
+# container has it), and with CI set a missing Node fails the tests instead of
 # skipping them. The check that the simulator follows the compiled program also
 # needs strucpp and g++, and skips without them.
 id = "cm-fuxa-batch-tests"
