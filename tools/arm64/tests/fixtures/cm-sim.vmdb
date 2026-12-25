@@ -162,6 +162,28 @@ steps:
       # repository's archive at CM_REF, with OpenDSSDirect.py (~=0.8.4, the `power`
       # extra; 0.9 fails with "Invalid terminal index (0)") and SimPy (a dependency).
       python3 -m venv /opt/cherrymountain/venv
+      # The version of every package that pip puts in the venv, so that two builds get
+      # the same ones: the two pyproject.toml files give ranges. A change to one of
+      # them may need another version here.
+      cat > /tmp/constraints.txt <<'EOF'
+      annotated-types==0.8.0
+      cffi==2.1.1
+      click==8.5.1
+      dss-python==0.15.7
+      dss-python-backend==0.14.5
+      helics==3.6.1
+      numpy==2.5.5
+      opendssdirect-py==0.9.4
+      pycparser==3.12
+      pydantic==2.14.4
+      pydantic-core==2.50.5
+      simpy==4.1.2
+      strip-hints==0.2.0
+      typing-extensions==4.16.0
+      typing-inspection==0.4.5
+      websockets==17.4
+      EOF
+      export PIP_CONSTRAINT=/tmp/constraints.txt
       /opt/cherrymountain/venv/bin/pip install --no-cache-dir "helics==$HELICS_VERSION"
       /opt/cherrymountain/venv/bin/pip install --no-cache-dir \
         "cherrymountain-sim[power] @ https://github.com/GhostofGoes/brew/archive/$CM_REF.tar.gz#subdirectory=sim"
@@ -170,6 +192,8 @@ steps:
       # at run time. The app injects its unit on sim-ctl only.
       /opt/cherrymountain/venv/bin/pip install --no-cache-dir "websockets==$WEBSOCKETS_VERSION" \
         "cherrymountain-viz @ https://github.com/GhostofGoes/brew/archive/$CM_REF.tar.gz#subdirectory=viz"
+      unset PIP_CONSTRAINT
+      rm -f /tmp/constraints.txt
       for exe in helics_broker helics_app helics_player helics_recorder; do
         ln -sf "/opt/cherrymountain/venv/bin/$exe" "/usr/local/bin/$exe"
       done

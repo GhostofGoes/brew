@@ -187,6 +187,9 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   `A8B2D9E04CD51FEF6AA2DB53BA81D99981191457`); Grafana `13.3.4` (repository key
   `B53AE77BADB630A683046005963FA27710458545`); `grafana-opensearch-datasource`
   `2.34.7`; `websockets==15.0.1`. OpenDSSDirect.py follows the package's `~=0.8.4`.
+  A constraints list in the script holds every package that pip puts in the venv. It
+  fits the ranges in `sim/pyproject.toml` and `viz/pyproject.toml` (a test checks
+  that), and the build stops when `CM_REF` names a commit with other ranges.
 - **Ground-truth timestamps** (`@timestamp`) are the wall clock, the same clock
   Malcolm and Wazuh stamp their records with; the simulated date and time is in
   `sim_time`. The dashboard opens on a two-day window around now.
