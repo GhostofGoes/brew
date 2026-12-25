@@ -478,6 +478,7 @@ class Autopilot:
                 c["mlt.rake_speed_pct"] = 30.0 if c["mlt.rake_run"] else 0.0
                 if p.kettle.liters >= full_l:
                     c["mlt.runoff_valve_pct"] = c["mlt.sparge_valve_pct"] = 0.0
+                    c["mlt.rake_run"], c["mlt.rake_speed_pct"] = False, 0.0
                     fed.grain_out()
                     self.mlt_brew = None
                     if self.kettle_brew is not None:
