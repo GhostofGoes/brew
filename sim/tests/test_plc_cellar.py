@@ -481,6 +481,24 @@ def test_only_an_empty_vessel_permits_cip(template: st_engine.CompiledPlc) -> No
     assert b.cip_ok() == [0] * 6
 
 
+def test_each_cip_permit_follows_the_readings_of_its_own_vessel(template: st_engine.CompiledPlc) -> None:
+    """A permit on a neighbor's density meter, level, or head pressure would let the
+    wash of a full vessel start because the other one is empty."""
+    b = Bench(template)
+    b.scan(700)
+    b.heads(12.1)
+    contents = [{f"CEL_{v}_{'LT01' if v.startswith('BBT') else 'DT01'}_PV": 900} for v in VESSELS]
+    for n, beer in enumerate(contents):
+        the_others = [int(k != n) for k in range(6)]
+        b.scan(2, **{f"CEL_{VESSELS[n]}_PT01_PV": 0})
+        assert b.cip_ok() == the_others
+        b.heads(12.1)
+        b.scan(2, **beer)
+        assert b.cip_ok() == the_others
+        b.scan(SETTLE + 1, **dict.fromkeys(beer, 0))
+        assert b.cip_ok() == [1] * 6
+
+
 def test_an_entry_permit_is_never_refused_or_dropped(template: st_engine.CompiledPlc) -> None:
     """The lockout only shuts things off, so it takes a permit whatever the vessel
     reads: full, under pressure, or with a transmitter that failed. Nothing but the
