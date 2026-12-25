@@ -15,10 +15,10 @@ phenix's ``GET /experiments/{exp}/vms/{vm}/forwards`` cannot replace the
 lookup: its ``srcPort`` is the label, and the host port is not in the JSON
 (``ClusterPort`` is tagged ``json:"-"`` in ``web/forward/forwardtypes``).
 
-When no tunnel exists (upstream phenix, which creates none for a
-CLI-started experiment and never re-creates one), :func:`resolve` can open
-one the way phenix does: ``cc tunnel <vm> <random port> 127.0.0.1 <guest
-port>``. Later lookups find and reuse it.
+phenix opens a tunnel once, when ``phenix ui`` starts the experiment. So none
+exists for a CLI-started experiment or after sim-ctl restarted. Then
+:func:`resolve` can open one the way phenix does: ``cc tunnel <vm> <random
+port> 127.0.0.1 <guest port>``. Later lookups find and reuse it.
 
 Event API contract (served by cherrymountain_sim on sim-ctl, DESIGN.md 9.5):
 

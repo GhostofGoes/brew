@@ -89,9 +89,8 @@ oras version                # install it from oras.land first if this fails
 
 ## 3. Get the code
 
-The range needs a fork of phenix (branch `ci-e2e-minimega`). Only that fork
-keeps the port forwards to the web pages of the VMs open for an experiment
-that you start from the command line.
+The range runs on a fork of phenix (branch `ci-e2e-minimega`), which has fixes
+that the official phenix does not have yet.
 
 Clone the fork into a work directory of your choice, for example your home
 directory. Step 4 builds phenix from that clone. Then clone this repository
@@ -397,9 +396,21 @@ own look.
 
 More about the tunneler and the phenix page:
 
-- The ports stay the same when a VM restarts. `phenix-tunneler list` (in a
-  second terminal) shows them. `phenix-tunneler move <id> <port>` moves a port
-  that something on your computer already uses.
+- `phenix-tunneler list` (in a second terminal) shows the ports.
+  `phenix-tunneler move <id> <port>` moves a port that something on your
+  computer already uses.
+- phenix opens each forward one time, when it starts the experiment. The
+  forward of a VM is gone after that VM restarts, and all forwards are gone
+  after phenix itself restarts. Add a forward again with the port of the table
+  above. For example, for scada-fuxa:
+
+  ```shell
+  docker exec phenix phenix vm forward add cherrymountain-lite scada-fuxa 1881 --source-port 11881
+  ```
+
+  The order is the experiment, the VM, and the port of the service in the VM,
+  which is 1881 for FUXA. [DESIGN.md §15.3](docs/DESIGN.md#153-topology-modules-and-variants)
+  lists the ports of the other VMs.
 - If you turned the phenix login on, add `--username <you>` to `serve`. Then
   run `phenix-tunneler activate <id>` one time for each forward in `list`.
 - To reach a different port of a VM, open the tile of the VM in the phenix
@@ -816,9 +827,12 @@ forward, the event API included. Keep the host on a network that you trust.
 ## Stop, reset, and clean up
 
 ```shell
-docker exec phenix phenix experiment stop cherrymountain-lite      # stop; exports FUXA history and an InfluxDB backup first
-docker exec phenix phenix experiment start cherrymountain-lite     # start again with a fresh plant and the same passwords
-docker exec phenix phenix experiment delete cherrymountain-lite    # remove it, passwords included
+# Stop. This exports the FUXA history and an InfluxDB backup first.
+docker exec phenix phenix experiment stop cherrymountain-lite
+# Start again with a fresh plant and the same passwords.
+docker exec phenix phenix workflow apply -b cherrymountain-lite -c phenix-lite.yml cherrymountain-brewery
+# Remove it, passwords included.
+docker exec phenix phenix experiment delete cherrymountain-lite
 ```
 
 - A stop and start gives a fresh plant. phenix builds the disk of every VM
@@ -830,9 +844,11 @@ docker exec phenix phenix experiment delete cherrymountain-lite    # remove it, 
   keep before you stop.
 - A stop writes its exports to
   `/phenix/images/<experiment>/files/cherrymountain/`.
-- After a `phenix experiment start` from the command line, the five-minute
-  status refresh of the app does not run. Start with `workflow apply` or from
-  the phenix page. As an alternative, refresh by hand:
+- Start with `workflow apply` or from the phenix page, and not with
+  `phenix experiment start`. That command opens no forwards to the web pages,
+  and the five-minute status refresh of the app does not run. If you used it,
+  add the forwards by hand ([step 8](#8-connect-from-your-own-computer)) and
+  refresh by hand:
   `docker exec phenix phenix experiment trigger running <experiment> cherrymountain`.
 - The simulation ends after 7 days (24 hours in `ci`). For a longer exercise,
   stop and start the experiment.
@@ -950,7 +966,7 @@ The last command returns the checkout to the branch that it was on.
 | An image build fails | Read the end of `/phenix/images/<name>.log` for the URL or package that failed, and try again. The builds download from Ubuntu, GitHub, PyPI, npm, and vendor repositories |
 | The VyOS build fails | It builds the rolling branch of VyOS, which is sometimes broken for a day. Pull the published `vyos.qc2` as an alternative ([step 5](#5-pull-the-vm-images)), or try later and keep a `vyos.qc2` that works |
 | `workflow apply` says that a second experiment cannot use the bridge or VLANs | A different variant is running. Stop it first |
-| `phenix-tunneler` lists nothing | The experiment is not running, or phenix is not the fork (the fork creates the forwards). Run `docker exec phenix phenix version` to see which phenix runs |
+| `phenix-tunneler` lists nothing, or a VM is missing | phenix opens the forwards after the last VM started, so wait until all VMs run. A forward is also missing when the agent in its VM did not answer within 5 minutes, when the VM or phenix restarted, and when the experiment was started with `phenix experiment start`. Add it again with `phenix vm forward add` ([step 8](#8-connect-from-your-own-computer)) |
 | A page does not answer on its local port | The service of that VM is still starting. Open the console of the VM and look at the service |
 | SoH fails on a PLC | On the console of the PLC, `journalctl -u cm-openplc-provision` shows the upload and the compile |
 | Nothing moves in FUXA | Run `curl -s http://localhost:18080/api/v1/health`. If it says `starting`, a part of the simulation did not join. On sim-ctl, read `/var/log/helics-root-broker.log`. On the device, run `journalctl -u ot-sim`. On each of the two, `nft list table inet cm_mgmt` shows whether the firewall of the simulation network drops packets |

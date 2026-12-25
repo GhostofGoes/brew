@@ -266,8 +266,8 @@ start.
   module's config ([§19](DESIGN.md#19-risks-and-open-questions)).
 - **Authentication on the ground truth:** OpenSearch security, and a token for
   the event API ([§15.9](DESIGN.md#159-operations)).
-- **Autotunnel forwards bound to `127.0.0.1`** in the fork's loop. They listen
-  on every interface of the host today.
+- **Autotunnel forwards bound to `127.0.0.1`.** They listen on every interface
+  of the host today. It needs a listen address for minimega's `cc tunnel`.
 - **A named OPC UA account for FUXA** in place of the anonymous operator
   session, if the range should not have that weakness.
 - **Wazuh:** the analysisd events-per-second limit on the manager, and
@@ -319,8 +319,11 @@ Until these land, the derived phenix container installs the forked
   `cherrymountain` app injects today.
 - **phenix `mirror` app:** `df_default=false` on the GRE port and the
   capture-VM flow in `setupOVS` mode.
-- **phenix autotunnel:** the fork's loop (tunnels for experiments started from
-  the CLI, re-created after a VM restart), and a way to read the host port.
+- **phenix autotunnel:** tunnels for experiments started from the CLI, opened
+  again after a VM or `phenix ui` restart, and a way to read the host port.
+  Commit `ce11c193` on the fork's branch `feat-coffee-follow-ups` does the
+  first two; `ci-e2e-minimega`, the branch that the range uses, does not have
+  it ([§15.3](DESIGN.md#153-topology-modules-and-variants)).
 - **phenix `vrouter` app:** rule logging, a syslog target, an NTP source for
   each router (on the fork's branch `fix-vrouter-ntp-label-interface`),
   filtering of router-local traffic, fractional netem loss, and an IPsec policy
