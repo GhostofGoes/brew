@@ -3,12 +3,15 @@ to the filler, and the knockout that keeps to one fermenter (crew.py, cellar.py)
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
 
 from cherrymountain_sim.carbonation import BrightTank, equilibrium_volumes
 from cherrymountain_sim.cellar import (
+    BREWS_PER_FV,
+    FILL_RESERVE_S,
     LITERS_PER_BBL,
     RACK_CO2_KEPT,
     Cellar,
@@ -383,6 +386,47 @@ def test_a_knockout_goes_where_the_batch_engine_reserves(  # batch_engine.js, ch
     cel.fermenters["FV103"].dump()
     knock_out(cel, 1.0)
     assert cel.knockout_target == "FV103" and not cel.fermenters["FV101"].filled
+
+
+#: What plc-brewhouse knocks out: two brews leave a fermenter just short of full.
+BREW_BBL: float = 14.8
+
+
+@pytest.mark.parametrize("gap_h", [2.9, 5.4])
+def test_a_third_brew_goes_to_the_next_fermenter(gap_h: float) -> None:
+    """Two brews do not quite fill a fermenter, so the third was sent after them,
+    and all but a few liters of it went to the drain beside three empty vessels."""
+    cel = cellar()
+    for brew in range(4):
+        knock_out(cel, BREW_BBL, 26.0)
+        assert cel.knockout_target == ("FV101" if brew < 2 else "FV102")
+        for _ in range(round(gap_h * 60)):
+            cel.step(60.0)
+    level = pytest.approx(2 * BREW_BBL / 30 * 100, abs=0.2)
+    assert [fv.level_pct for fv in cel.fermenters.values()] == [level, level, 0.0, 0.0]
+    assert cel.knockout_lost_l == 0.0
+
+
+@pytest.mark.parametrize("held", [0, 1])
+def test_a_knockout_that_is_held_goes_on_in_its_fermenter(held: int) -> None:
+    """Wort after a hold is the same brew: it does not count as the next one."""
+    cel = cellar()
+    for brew in range(3):
+        for part in (0.4, 0.6) if brew == held else (1.0,):
+            knock_out(cel, BREW_BBL * part, 26.0)
+            for _ in range(30):
+                cel.step(60.0)
+            assert cel.knockout_target == ("FV101" if brew < 2 else "FV102")
+        for _ in range(150):
+            cel.step(60.0)
+    assert cel.fermenters["FV101"].level_pct == pytest.approx(2 * BREW_BBL / 30 * 100, abs=0.3)
+    assert cel.knockout_lost_l == 0.0
+
+
+def test_the_cellar_reserves_by_the_batch_engines_numbers() -> None:
+    project = (FULL.parents[3] / "fuxa" / "full" / "scada-fuxa-project.json").read_text()
+    engine = {k: int(v) for k, v in re.findall(r'"(brews_per_fv|fv_reserve_s)\\": (\d+)', project)}
+    assert engine == {"brews_per_fv": BREWS_PER_FV, "fv_reserve_s": FILL_RESERVE_S}
 
 
 def test_wort_into_a_fermenter_that_was_not_cleaned_is_counted() -> None:

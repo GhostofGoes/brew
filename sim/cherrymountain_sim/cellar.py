@@ -69,8 +69,11 @@ MAX_WORT_PLATO: float = 25.0
 #: A fermenter that holds a brew stays the knockout target this long after its
 #: first wort: the batch engine's reservation (batch_engine.js, fv_reserve_s).
 FILL_RESERVE_S: float = 12 * 3600.0
+#: The brews that go into one fermenter: the batch engine's brews_per_fv.
+BREWS_PER_FV: int = 2
 #: With no brew in the brewhouse, a target that has had no wort for this long is
-#: not waiting for a second brew. The next mash is in well within it.
+#: not waiting for a second brew. The next mash is in well within it. Wort that
+#: comes sooner than this is the same brew, after a hold in its knockout.
 SECOND_BREW_GAP_S: float = 2 * 3600.0
 #: The kinetics of a fermenter that waits for its second brew.
 REAL_TIME: TimeBase = TimeBase(compression=1.0)
@@ -458,9 +461,10 @@ class Cellar:
     fermenters: dict[str, Fermenter]
     bbts: dict[str, BrightTank]
     leaks: list[Leak]
-    #: The fermenter that takes the wort, seconds since its first wort, and
-    #: seconds since the last wort of any knockout.
+    #: The fermenter that takes the wort, the brews it has had since it was empty,
+    #: seconds since its first wort, and seconds since the last wort of any knockout.
     knockout_target: str | None
+    fill_brews: int
     fill_s: float
     idle_s: float
     #: The transfer the pump is making (the crew sets and clears it).
@@ -490,6 +494,7 @@ class Cellar:
         self.bbts = {}
         self.leaks = []
         self.knockout_target = None
+        self.fill_brews = 0
         self.fill_s = 0.0
         self.idle_s = 0.0
         self.transfer = None
@@ -570,8 +575,9 @@ class Cellar:
 
     @property
     def filling(self) -> bool:
-        """True while the knockout target holds a brew and has room for another:
-        not full, not being racked, and its first wort not FILL_RESERVE_S ago."""
+        """True while the knockout target holds a brew and can take more wort: not
+        full, not being racked, its first wort not FILL_RESERVE_S ago, and its last
+        brew still to come or not over yet (a knockout that is held goes on in it)."""
         fv = self.fermenters.get(self.knockout_target or "")
         racked = self.transfer is not None and self.transfer.src == self.knockout_target
         return (
@@ -580,6 +586,7 @@ class Cellar:
             and fv.liquid_l < fv.cfg.volume_l
             and not racked
             and self.fill_s < FILL_RESERVE_S
+            and (self.fill_brews < BREWS_PER_FV or self.idle_s < SECOND_BREW_GAP_S)
         )
 
     @property
@@ -595,8 +602,8 @@ class Cellar:
 
     def _knockout(self, wall_dt_s: float) -> None:
         """Route knockout wort to a fermenter, as the batch engine reserves one
-        (batch_engine.js, chooseFv): the one it is filling or that is empty
-        again, else the first empty one.
+        (batch_engine.js, chooseFv): the one it is filling, up to BREWS_PER_FV
+        brews, or that is empty again, else the first empty one.
 
         The fermenter is chosen when a knockout starts and keeps the whole of
         it: wort that arrives once it is full goes to the drain. It must not
@@ -609,7 +616,7 @@ class Cellar:
         self.idle_s += wall_dt_s
         if gpm <= 0:
             return
-        self.idle_s = 0.0
+        new_brew = starting and self.idle_s >= SECOND_BREW_GAP_S
         target = self.knockout_target
         if starting and not (
             self.filling or (target is not None and not self.fermenters[target].filled)
@@ -618,13 +625,16 @@ class Cellar:
                 (u for u, fv in self.fermenters.items() if not fv.filled), None
             )
             self.knockout_target = target
+        self.idle_s = 0.0
         liters = gpm * LITERS_PER_GAL / 60.0 * wall_dt_s
         if target is None:
             self.knockout_lost_l += liters
             return
         fv = self.fermenters[target]
         if not fv.filled:
-            self.fill_s = 0.0
+            self.fill_s, self.fill_brews = 0.0, 1
+        elif new_brew:
+            self.fill_brews += 1
         room = max(fv.cfg.volume_l - fv.liquid_l, 0.0)
         fv.receive(min(liters, room), self.env.knockout_f, self.env.knockout_plato)
         self.knockout_lost_l += max(liters - room, 0.0)
