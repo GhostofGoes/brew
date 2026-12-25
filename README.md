@@ -827,7 +827,8 @@ The **Brewhouse** screen while the offline brewhouse runs wort off to the kettle
 gal/min). The phase bar reads "No phase" and "Idle" with the batch number at 0, because
 the phase, state, and batch number are PLC state. Vessel levels and temperatures come
 from the offline brewhouse (hot liquor 167.9 °F at 92.8 %, mash tun 167.2 °F with its
-setpoint at 152.0 °F, kettle 194.0 °F), and steam is 12.7 psig; the valve into the cold
+setpoint at 152.0 °F, kettle 194.0 °F, which boils at 202.8 °F by plc-brewhouse's
+formula for the air pressure), and steam is 12.7 psig; the valve into the cold
 liquor tank is labelled "RO in". The
 "Mash deviation alarm enabled" lamp is dark, which is PLC state too. The "Cold liquor
 high level" and "Hot liquor covers the steam jacket" lamps are lit; the second is the
@@ -884,27 +885,28 @@ plant uses more power than the PV makes, so none is left over to charge the batt
 The generator is stopped, and the transfer switch's "utility service healthy" lamp is
 lit. The boiler, packaging, and RTU-1 feeders are drawn closed with their "trip command"
 lamps dark (a 1 opens the breaker). What the power PLC computes reads 0: the month's
-peak demand, and the on-peak, load shed, brew day, exercise, clock-ok, battery held-off,
-and EP-1 no-power lamps are not staged, so the lamps are dark.
+peak demand, and the on-peak, brew day, exercise, clock-ok, battery held-off, and EP-1
+no-power lamps are not staged, so the lamps are dark. The load shed lamp is dark because
+the utility is there.
 
 ![The Cellar CO2 screen](docs/examples/fuxa-scada-cellar-co2.png)
 
 The **Cellar CO2** screen: the sensors, the tiers, and the building's own relay are read
 over BACnet/IP from the building federate's `bas-vent` point values, and the supply and
-the two PLC-side relays over Modbus TCP from plc-utilities and plc-cellar. It reads from where the CO₂ comes from
-to what the detection did, and it operates nothing. The **CO2 supply** card has the bulk
-tank (58.8 %, 300.0 psig), the header at 59.9 psig, and the shutoff valve open, with
-"Shut off (latched)" dark. The **cellar plan** has the CO₂ header along the wall, the
-four fermenters and two bright tanks, the four low sensors (513, 540, 529, and 550 ppm,
-each on a bar cut at 5,000, 15,000, and 30,000 ppm, with the fill in
-the first third), and the two purge fans in the wall. A ring around a fermenter marks a
-venting spunding valve. No fermenter has a ring here. The **ladder** on
-the right is "tier lamp, then what its relay does": all three tier lamps are dark,
-neither purge fan is running, "Carbonation inhibited" and "Horns and strobes" are dark,
-and the three relay lamps (the cellar relay as plc-cellar reads it, the shutoff relay as
-the building drives it, and as plc-utilities reads it) are lit, which is healthy. The
-other areas are below: the bulk tank (525 ppm), the filler (527), and the cold room
-(1,337), with tier 1 dark.
+the two PLC-side relays over Modbus TCP from plc-utilities and plc-cellar. It reads from
+where the CO₂ comes from to what the detection did, and it operates nothing. The **CO2
+supply** card has the bulk tank (58.8 %, 300.0 psig), the header at 59.9 psig, and the
+shutoff valve open, with "Shut off (latched)" dark. The **cellar plan** has the CO₂
+header along the wall, the four fermenters and two bright tanks, the four low sensors
+(513, 540, 529, and 550 ppm, each with a line to its place on a wall and a bar cut at
+5,000, 15,000, and 30,000 ppm, with the fill in the first third), and the two purge fans
+in the left wall. A ring around a fermenter marks a venting spunding valve. No fermenter
+has a ring here. The **ladder** on the right is "tier lamp, then what its relay does":
+all three tier lamps are dark, neither purge fan is running, "Carbonation inhibited" and
+"Horns and strobes" are dark, and the three relay lamps (the cellar relay as plc-cellar
+reads it, the shutoff relay as the building drives it, and as plc-utilities reads it)
+are lit, which is healthy. The other areas are below: the bulk tank (525 ppm), the
+filler (527), and the cold room (1,337), with tier 1 dark.
 
 ![The Cellar points table](docs/examples/fuxa-scada-cellar-points.png)
 
@@ -954,9 +956,9 @@ The brewhouse station: the range's `cm-kiosk` script ran Chromium in kiosk mode 
 port of the brewhouse PLC: a request was raised about half a minute earlier, and the
 phase bar is on Heat liquor, which reads Idle (step 0) because the engine has not
 started that phase at the PLC yet. The batch number is 1, with one request raised and
-accepted. The vessel values are the plant's at
-11:00 (see [Scenarios](#scenarios)). There is no window manager or desktop around it,
-so this is the browser only, not the VM's screen.
+accepted. The vessel values are the plant's at 11:00 (see [Scenarios](#scenarios)).
+There is no window manager or desktop around it, so this is the browser only, not the
+VM's screen.
 
 ### White-cell 3D view (cm-viz)
 
@@ -1006,16 +1008,15 @@ setpoint at 152.0 °F.
 ![Batch view with a brew running](docs/examples/fuxa-scenario-brew-day-batch.png)
 
 The **Batch** view while the real batch engine script, running in FUXA, takes a brew
-through the PLC handshake: batch FOP-0001 is Running in HLT_HEAT, phase 2 of 11, and
-the PLC's phase state is 0 (Idle), a few seconds after the Brewhouse picture: the engine
-has not started that phase at the PLC yet. The
-brewhouse PLC was the tests' port of its program (`topology/fuxa/tests/brewhouse_sim.mjs`) with
-4-second phases, and the panel's request counter was raised once, as the event does. The
-batch started at 09:17:29, and the picture was taken about 29 s later (the engine's
-heartbeat, 1798190278, is 09:17:58). "Phase started" still reads 09:17:32, the start of
-the mill phase, because the engine has not set up HLT_HEAT yet. The times are the
-machine's wall clock (UTC). The view lists the recipe's
-figures (grain bill 1,109 lb, strike water at 167 °F, saccharification at 152 °F for 60 min).
+through the PLC handshake: batch FOP-0001 is Running in MILL, phase 1 of 11, and the
+PLC's phase state is 5 (Complete), a few seconds after the Brewhouse picture. The engine
+sets up HLT_HEAT next. The brewhouse PLC was the tests' port of its program
+(`topology/fuxa/tests/brewhouse_sim.mjs`) with 4-second phases, and the panel's request
+counter was raised once, as the event does. The batch started at 11:46:14 and its first
+phase at 11:46:18, and the picture was taken about 29 s after the batch started (the
+engine's heartbeat, 1798199203, is 11:46:43). The times are the machine's wall clock
+(UTC). The view lists the recipe's figures (grain bill 1,109 lb, strike water at 167 °F,
+saccharification at 152 °F for 60 min).
 
 **utility-outage.**
 
@@ -1031,8 +1032,9 @@ service at 0.0 kW, 0.0 V, and 0.00 Hz, the PV and battery switches drawn open, t
 transfer switch with "on generator" lit beside its triangle flag and "utility service
 healthy" dark, the emergency panel EP-1 at 12.9 kW, and the one alarm that is on (the
 ATS on the emergency source). The generator's own card is under the alarm list.
-"Load shed" and the month's peak read 0, and the boiler, packaging, and RTU-1 feeders
-are drawn closed, because the power PLC that sheds them is not in the capture.
+"Load shed" is lit, and the boiler, packaging, and RTU-1 feeders are drawn open with
+their "trip command" lamps lit: the capture stages them by plc-power's rule for a lost
+utility. The month's peak reads 0, because no PLC ran.
 
 **cellar-co2-leak.** The `co2-release` event at FV-102 at 40 g/s, for an hour (the
 harness's `co2-leak`). The SCORCH run of this name releases for ten minutes: its
@@ -1123,7 +1125,8 @@ the other two. The line is Held, with a diamond flag under its state
 that the capture stages without the alarm's 10-minute delay. Its stop reason is 2, the
 filler, which is the first machine in line order that is jammed or Held. The shift's
 counts are 3,121 bottles and 28 rejected. The OEE dial reads 0 because the filler's
-speed is 0, and the conveyors' run commands are 0. The bell has no count: these
+speed is 0, and the conveyors' run commands are 0. The filler's product valve is shut,
+so its bowl reads the air, 12.1 psia. The bell has no count: these
 alarms are low priority, which it does not count.
 
 ![The packaging HMI station during the jam](docs/examples/hmi-packaging-station-jam.png)
