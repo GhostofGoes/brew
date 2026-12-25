@@ -463,13 +463,16 @@ finding to a design choice.
   - The first three are shares of an average brewery that uses 12 to 25 kWh/bbl, a
     fifth to two fifths of the median that the BA's own survey found for the class
     of this plant. "Smaller breweries have higher kWh/BBL numbers because their
-    smaller volumes do not offset the base energy" (BA energy manual), so in a small
-    brewery the same refrigeration is a smaller *share*.
-  - The microbrewery is measured, load by load, and closest in size. Of its
-    34 kWh/bbl, the glycol chiller takes 12.3, an ice bank and the cold liquor 1.2,
-    and four cold stores for lager, packaged beer, and the taproom 20.3.
-  - Older literature (Scheller et al. 2008, as cited) puts refrigeration as high as
-    44 %. Its source was not found.
+    smaller volumes do not offset the base energy" (BA energy manual). What a share
+    is depends on what else is in that base: in the microbrewery below it is cold
+    stores, and its share is the highest of all.
+  - The microbrewery is closest in size, and the only one with figures for single
+    loads (from submeters, equipment ratings, and estimates). Of its 34 kWh/bbl, the
+    glycol chiller takes 12.3, an ice bank and the cold liquor 1.2, and four cold
+    stores for lager, packaged beer, and the taproom 20.3.
+  - Older literature puts refrigeration as high as 44 %. The figure comes from
+    Scheller et al., *MBAA Technical Quarterly* 45(3), 2008, which was read only
+    through papers that cite it.
 - **Other end uses.** The Idaho Power tip sheet gives process 25 %, lighting 10 %,
   compressed air 9 %, HVAC 9 %, and other 10 %.
 - **Water ratio.** The BA 1,000–10,000 class median is 8.7 bbl of water
@@ -486,7 +489,7 @@ finding to a design choice.
   |---|---:|---:|
   | Electric boiler | 30.3 | 33.1 |
   | Lighting, plugs, office IT | 26.7 | 33.4 |
-  | Air compressor | 15.1 | 18.8 |
+  | Air compressor | 15.0 | 18.7 |
   | **Refrigeration:** glycol chiller and pumps 7.2, cold room 3.5 | **10.7** | **13.2** |
   | Taproom RTU | 6.0 | 7.5 |
   | OT and network racks | 5.6 | 7.0 |
@@ -496,8 +499,8 @@ finding to a design choice.
 
 - *Refrigeration in the range* is 10 to 11 % of the electricity, and 15 % without the
   electric boiler, which is gas-fired at most benchmark breweries. For each barrel
-  it is 11 to 13 kWh: more than at the average brewery of the literature, and a
-  third of the measured microbrewery's. The low share comes from what it is a share
+  it is 11 to 13 kWh: more than at the average brewery of the literature, and about
+  a third of the microbrewery's. The low share comes from what it is a share
   of: the boiler, the lighting of a taproom, and a compressor that runs unloaded day
   and night take 72 kWh/bbl. Of the 34 kWh/bbl of the microbrewery the range leaves
   out, for these reasons:
@@ -518,7 +521,8 @@ finding to a design choice.
   extrapolated, so this is an estimate and not a rating.
 - *The loads are not tuned to the benchmarks.* A physical parameter was changed only
   where a source or a calculation showed that it was wrong: the chiller's COP, the
-  room that heats the glycol piping, and the heat of the cold room's fans.
+  room that heats the glycol piping, the heat of the glycol pumps, and the heat of the
+  cold room's fans.
 
 ### 5.5 Threat context
 
@@ -821,7 +825,8 @@ flowchart LR
     sim settings `bottles_per_shift` and `kegs_per_shift`). The crew starts the
     line once there is beer on line. It loads no more glass and no more kegs than
     the order, so the keg machine suspends (starved) when its kegs are full, and
-    after the last bottle the crew stops the line, usually between 09:00 and 09:30.
+    after the last bottle the crew stops the line. With the jams of the model that
+    was between 08:45 and 09:15 in the offline runs.
     When beer runs out in between, the line waits for the next tank until the shift
     ends. A line that somebody starts after that has material for as long as there
     is beer.
@@ -987,10 +992,10 @@ The counts are the full variant's field points (`source: io` in
   - Carbonation inhibited (`CEL.SYS.XS01`, Medium) for the first minute: the CO₂
     relay releases 60 s after the first healthy report of a start
     ([§6.7](#67-cellar-co2-life-safety-interlock)).
-  - A machine jammed (`YA01`, Low), 15 times in the shift, for 10 seconds to
-    15 minutes: the random jams of the model ([§9.3](#93-models)).
+  - A machine jammed (`YA01`, Low), 10 times in the three hours that the line ran,
+    for 10 seconds to 8 minutes: the random jams of the model ([§9.3](#93-models)).
 
-  The line also stood for 3.5 h of its shift because BBT-202 had run empty. That is
+  The line also stood for a few minutes because BBT-202 had run empty. That is
   the status *waiting for beer* (`PKG.BEER.XS01.WAITING`) and no alarm. It lasts
   minutes while the cellar crew sets up the transfer from BBT-201, and hours when the
   beer there is not carbonated yet
@@ -1405,10 +1410,10 @@ flowchart TB
 | Load | Rated kW | What it does in a week with two double-brew days | July week, kWh | January week, kWh | MWh/yr |
 |---|---:|---|---:|---:|---:|
 | Electric steam boiler | 200 | About 570 kWh for a double-brew day, up to 188 kW; 90 to 105 kWh on every day, for the header's losses and the hot liquor tank | 1,733 | 1,888 | 94 |
-| Glycol chiller (2 stages) + pumps (EP-1) | 26 | The pumps run all the time, the stages for the jackets, the crashes, and the knockouts | 478 | 386 | 23 |
-| Bottling line + conveyors | 25 | Two packaging shifts, each for the beer of one double-brew day | 196 | 195 | 10 |
-| Keg washer heater | 12 | The same shifts | 36 | 36 | 2 |
-| Air compressor (15 hp) | 12 (input) | Loaded for 22% of the time, and 3.5 kW unloaded for the rest | 897 | 910 | 47 |
+| Glycol chiller (2 stages) + pumps (EP-1) | 26 | The pumps run all the time, the stages for the jackets, the crashes, and the knockouts | 476 | 385 | 22 |
+| Bottling line + conveyors | 25 | Two packaging shifts, each for the beer of one double-brew day | 195 | 197 | 10 |
+| Keg washer heater | 12 | The same shifts | 37 | 36 | 2 |
+| Air compressor (15 hp) | 12 (input) | Loaded for 22% of the time, and 3.5 kW unloaded for the rest | 896 | 897 | 47 |
 | Mill, rake, pumps (MCC-1) | 15 | Brew days; 0.6 kW of controls all the time | 133 | 133 | 7 |
 | CIP supply and return pumps (MCC-1) | 3 | Nothing: the simulated crew cleans by hand. 330 washes of 30 min would take 0.5 MWh a year | 0 | 0 | 0 |
 | Exhaust and makeup-air fans (purge fans on EP-1) | 6 | Boils and purge events | 18 | 18 | 1 |
@@ -1417,7 +1422,7 @@ flowchart TB
 | Lighting, plugs, office IT (LP-1) | 16 | 16 kW while the taproom is open (11:00–22:00), else 4 kW | 1,596 | 1,596 | 83 |
 | OT and network racks (EP-1) | 2 | Continuous | 336 | 336 | 18 |
 | RO skid, dosing, misc. | 4 | On demand, 6 h a week; 0.3 kW at rest | 72 | 72 | 4 |
-| **Total** | **336 nameplate** | | **6,292** | **5,908** | **about 318** |
+| **Total** | **336 nameplate** | | **6,291** | **5,896** | **about 318** |
 
 - **Where the figures come from.** Two offline runs of the whole plant on
   2026-12-25: the seven federates of the full variant in one process, one step a
@@ -1440,14 +1445,14 @@ flowchart TB
   | Beer | 3,120 bbl | 2,490 bbl |
   | Electricity | 318 MWh | 303 MWh |
   | Per barrel | 102 kWh/bbl | 122 kWh/bbl |
-  | Import from the utility | 208 MWh | 195 MWh |
+  | Import from the utility | 208 MWh | 194 MWh |
   | Bill ([§7.4](#74-utility-tariff-from-public-rates)) | $90k | $88k |
 
 - **Peaks.** The rated loads never run together. The highest demand over 15
-  minutes was 219 kW in these runs, where the built-in operator overlaps the two
+  minutes was 217 kW in these runs, where the built-in operator overlaps the two
   brews, and 201 kW on a day with two brews and a packaging shift with the PLCs in
-  control. Less the PV, the 219 kW were 178 kW in July and 205 kW in January. These
-  are the peaks the BESS shaves: it held the import at 170 kW in both
+  control. Less the PV, the highest was 175 kW in July and 204 kW in January.
+  These are the peaks the BESS shaves: it held the import at 170 kW in both
   ([§7.3](#73-power-control-plc-power)).
 - **Emergency panel.** EP-1's rated load is 37 kW (chiller and pumps 26, fans
   6, cold room 3, OT racks 2; `plant.yaml` `loads`), plus egress lighting. The
@@ -1608,24 +1613,24 @@ flowchart TB
 
   | Target | Billed peak, July sun | Billed peak, no sun | Discharge for the cap, no sun | Charge at 16:00, no sun |
   |---:|---:|---:|---|---|
-  | 150 kW | 140 kW | 191 kW | 184 min a day, up to 77 kW | empty (10 %), the next day 18 % |
-  | 160 kW | 150 kW | 184 kW | 172 min a day, up to 67 kW | empty (10 %), the next day 36 % |
+  | 150 kW | 140 kW | 190 kW | 184 min a day, up to 77 kW | empty (10 %), the next day 18 % |
+  | 160 kW | 150 kW | 184 kW | 173 min a day, up to 67 kW | empty (10 %), the next day 36 % |
   | 170 kW | 160 kW | 160 kW | 175 min a day, up to 57 kW | 20 %, the next day 52 % |
   | **180 kW** | 169 kW | 170 kW | 172 min a day, up to 47 kW | 38 %, the next day 67 % |
-  | 190 kW | 172 kW | 180 kW | 132 min a day, up to 37 kW | 52 %, the next day 81 % |
-  | 200 kW | 172 kW | 190 kW | 87 min a day, up to 27 kW | 62 %, the next day 90 % |
-  | 210 kW | 172 kW | 198 kW | 20 min a day, up to 17 kW | 66 %, the next day 94 % |
+  | 190 kW | 172 kW | 180 kW | 132 min a day, up to 37 kW | 52 %, the next day 80 % |
+  | 200 kW | 172 kW | 190 kW | 86 min a day, up to 27 kW | 62 %, the next day 90 % |
+  | 210 kW | 172 kW | 198 kW | 21 min a day, up to 17 kW | 66 %, the next day 94 % |
   | 220 kW | 172 kW | 201 kW | 1 min a day, up to 7 kW | 67 %, the next day 95 % |
 
-  - With the sun of that day the panels cover most of the peak, and from 180 kW on
-    the cap has no work.
+  - With the sun of that day the panels cover most of the peak: at 180 kW the cap
+    works for less than a minute, and from 190 kW on not at all.
   - At 150 and 160 kW a day without sun empties the battery before the second boil
     is over, and the month is billed more than at 180 kW.
   - 170 kW would hold too, and each 10 kW less is worth about $4,000 a year. It
     leaves half as much in the battery as 180 kW, and one day on which the battery
     runs empty costs more than three months of that saving: with every load 10 % higher
-    and the battery at 60 %, the cap failed at 170 kW (208 kW billed) and at 180 kW
-    (198 kW), and with a full battery it left 22 % and 38 %. So the default stays at
+    and the battery at 60 %, the cap failed at 170 kW (209 kW billed) and at 180 kW
+    (199 kW), and with a full battery it left 22 % and 38 %. So the default stays at
     180 kW. The operator can set a lower target on the Power view when the battery
     is full.
   - With no sun the energy shift then takes the battery down to its 10 %, as
@@ -1705,12 +1710,20 @@ Notes and disclosures:
   | EEAC | 122A, 2026-10-01 | $0.86/month |
   | RESA, CEPA, CEPR | 150, 151, 152 | 1 % + 1 % + 1.25 % of the bill |
 
+  The riders pay for purchased capacity (PCCA), demand-side management (DSMCA),
+  transmission (TCA), wildfire mitigation (WMA), transportation electrification
+  (TEPA), grid modernization (GMAC), energy assistance (EEAC), renewable energy
+  (RESA), and the state's clean energy plans (CEPA, CEPR).
   Franchise fees and taxes are left out, as they depend on the city. The ECA is
   set each quarter, and this one holds from October to December 2026.
-- **The rate case of 2026.** The commission's decision of 2026-08-24
-  (Proceeding 25AL-0494E, about $157 million a year over all customers) is in the
-  GRSA: 14.12 % from 2026-08-29, and 15.33 % from 2026-10-19 (Decision C26-0654).
-  The base rates did not change.
+- **The rate case of 2026** (Proceeding 25AL-0494E) is in the GRSA. The base rates on
+  the schedules' sheets did not change.
+  - Decision C26-0554 of 2026-08-24 raised the base revenue by $318 million a year
+    over all customers. $157 million of that is new, and the rest was in riders for
+    transmission before. The GRSA became 14.12 % on 2026-08-29.
+  - On rehearing (Decision C26-0654 of 2026-10-12) the commission valued the
+    transmission cost that moved from the riders higher, by about $28 million a year.
+    The GRSA became 15.33 % on 2026-10-19.
 - **Blend.** SV-SGT is a deliberate notional blend of two real schedules:
   - The demand charges and the fixed charge are those of Schedule SG, which a
     brewery of this size would be on. Its own energy charge, $0.03689/kWh at any
@@ -1734,12 +1747,12 @@ Notes and disclosures:
   for that to count.
 - **Effective cost.** Over the year of [§7.2](#72-loads-notional-checked-against-54)
   (four months like July, eight like January) the plant imports about 208 MWh of
-  its 315 MWh, and the PV covers the rest. (The table has 318 MWh, the mean of the
+  its 314 MWh, and the PV covers the rest. (The table has 318 MWh, the mean of the
   two seasons.) At a billed peak of 170 kW in every month, a load factor of 14 %,
   SV-SGT works out to about $90k/yr, or $0.43/kWh. Demand charges are 75 % of that.
   This is intentional: it makes peak shaving and load shifting economically visible
   in exercises. Each 50 kW of shaved peak saves about $20k/yr. Without the battery
-  those months would bill 178 and 205 kW, and the bill would be about $102k.
+  those months would bill 176 and 204 kW, and the bill would be about $102k.
 - **The same year on the real schedules.** All of Schedule SG, with its own energy
   charge, would cost about $76k. SV-SGT with SG's other demand charge would cost
   about $52k, because the plant imports little in the on-peak window: there the
@@ -2287,11 +2300,13 @@ names CoolProp, it is the reference value.
 **Glycol plant** (`utilities`)
 
 - Reservoir energy balance: m·c_p·dT/dt = ΣQ_jackets + Q_HX2 + Q_pump + Q_room
-  − Q_chiller. Q_room is what the reservoir and about 150 m of insulated piping
-  take from the cellar's air, 100 W for each kelvin (2.2 kW at 68 °F): they stand
-  indoors, so the weather does not change it.
-- The chiller stands outdoors, and its capacity and COP depend on the outdoor
-  temperature. The COP is 2.2 at 95 °F, with 0.045 more for each °F of cooler air,
+  − Q_chiller. Q_pump is what the glycol pumps draw, 2.2 kW at full speed and with
+  the cube of the speed below it. Q_room is what the reservoir and about 150 m of
+  insulated piping take from the cellar's air, 100 W for each kelvin (2.2 kW at
+  68 °F): they stand indoors, so the weather does not change it.
+- The chiller's compressors and its refrigerant detector are in the mechanical room,
+  and its air-cooled condenser is outdoors, so its capacity and COP depend on the
+  outdoor temperature. The COP is 2.2 at 95 °F, with 0.045 more for each °F of cooler air,
   up to 3.8 ([§5.4](#54-energy-benchmarks-used-to-check-the-loads)). Glycol uses a
   constant c_p of 3.8 kJ/(kg·K). CoolProp's `INCOMP::MPG[0.35]` gives about
   3.75 at 28 °F.
@@ -2549,8 +2564,8 @@ values:
 | Wastewater discharge record (40 CFR 403.5, POTW permit) | A pH 12 caustic slug with the discharge valve commanded is inhibited (120 s inhibited, 1 event), and so is one that is due although the controller has dropped its command; the discharge that follows stays inside 6.0–9.0; hourly samples accumulate; an inhibit across midnight is on both days' records and once in the KPI, which counts the run |
 | CIP verification record | A six-step wash run by the compiled plc-utilities reaches 174 °F and is verified, three times in a row, with 187 s of contact with the caustic and 187 s with the sanitizer (the limits are 150 and 120 s: [§6.3](#63-areas-equipment-and-control-strategies)); a wash that is held for 30 min in its caustic, paused by a transfer in its sanitizer, or loses MCC-1 for 5 min has one record, which is verified when the wash is done; one that is aborted, in a hold or out of it, or stands for an hour has one that is not; the same wash with the boiler tripped, or the steam valve stuck shut, alarms in the caustic step and is not verified; a wash that stops after its caustic and a 2 min rinse are logged and not verified |
 | Fill level (NIST HB 133 Table 2-6, 27 CFR 25.142(d)) | About 4,700 bottles in a shift: rejects below 11.5 fl oz under 1 %, lot mean at or above 12 fl oz, quarterly barrel-equivalent variance inside 0.5 %, packaged barrels per the 25.158 case table |
-| 24 h offline run | 2 brews, 4,758 bottles and 27 kegs, 170 kW billed peak; the shift's order was filled by about 09:30, and the line waited 0.1 h for beer |
-| 3.5 days offline, in July and in January | A day without a brew takes 696 and 641 kWh, a double-brew day with its packaging shift 711 and 715 kWh more; billed peak 170 kW in both ([§7.2](#72-loads-notional-checked-against-54)) |
+| 24 h offline run | 2 brews, 4,758 bottles and 27 kegs, 170 kW billed peak; the shift's order was filled at 08:53, and the line waited 0.1 h for beer |
+| 3.5 days offline, in July and in January | A day without a brew takes 696 and 640 kWh, a double-brew day with its packaging shift 711 and 709 kWh more; billed peak 170 kW in both ([§7.2](#72-loads-notional-checked-against-54)) |
 | 24 h under HELICS (3.6.1; the seven federates and a broker, each a process, on one machine; `--no-realtime`, so the day took 100 minutes; the building federate at 1 s) | All seven stepped to the end and exited with 0; no federate went silent; memory flat at 47 to 52 MB each (power 84 MB); 2 brews, 8,313 bottles, 166 kegs, 218 kW peak (the demand target was 250 kW then, and a packaging shift had no order), the bottles and kegs exactly as in an offline run of the same day. It says nothing about the real-time pacing or the ot-sim devices |
 
 The IBU check uses the published Tinseth formula; Brewtarget itself was not
@@ -4895,7 +4910,7 @@ The runs in `scenario-full.yml`, by run number:
 |---|---|---|---|---|
 | 0 | `vendor-maintenance` | soh (all checks), cc: Malcolm and Wazuh healthy | cc on vendor-ws: restart WireGuard, scripted Guacamole session; cc on ews: benign re-upload of plc-cellar's program, which stops the PLC and sets its outputs to 0 for the compile (the filler holds without beer until the cellar autopilot or the PLC opens BBT-202 again, [§9.6](#96-implementation-status-and-validation)); pause 8m (the compile); cc: plc-cellar `STATUS:RUNNING`; cc: `cm-wazuh-expect` and `cm-malcolm-expect` check the expected alerts; `break` (analyst review) | cc: collect the session log and the Wazuh alerts |
 | 1 | `baseline-brew-day` | soh (all checks), cc: Malcolm and Wazuh healthy | pcap (scada-fuxa IF0, plc-brewhouse IF0+IF1, rio-brewhouse IF0), plantevent `start-batch recipe=fire-of-the-phenix` (two brews, on top of the two that the plant asks for at 05:00 on Mondays and Wednesdays, [§9.6](#96-implementation-status-and-validation)), pause 30m (the start of a brew day: one brew takes five to six hours), soh (`network-config`, `custom-reachability`, `custom`) | plantevent `withdraw-batch`, stop pcap, cc: export FUXA alarm history and an InfluxDB backup / plantevent `withdraw-batch`, undo |
-| 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m. Nobody has to reset anything: the CO₂ supply is back when the genset carries EP-1, after about 10 s, and at the end of the run all feeders are closed and, in its shift, the packaging line runs again ([§6.7](#67-cellar-co2-life-safety-interlock)) | plantevent `utility-breaker close`, stop pcap / plantevent `utility-breaker close`, undo |
+| 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m. Nobody has to reset anything: the CO₂ supply is back when the genset carries EP-1, after about 10 s, and at the end of the run all feeders are closed and, if its shift still has bottles to fill, the packaging line runs again ([§6.7](#67-cellar-co2-life-safety-interlock)) | plantevent `utility-breaker close`, stop pcap / plantevent `utility-breaker close`, undo |
 | 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high` (10 minutes), pause 8m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap / undo |
 | 4 | `packaging-shift` | soh, cc on plc-packaging: Modbus reads of the filler's PackML state until it is Execute, for 20 minutes at most | pcap (plc-packaging IF1, rio-packaging IF0), qos (50 ms and 1 % loss on plc-packaging's field link), plantevent jams of the labeler and the filler, pause 45m | remove qos, stop pcap / undo |
 | 5 | `detection-battery` | soh, cc on plc-utilities: Modbus read of its own CO₂ shutoff latch (must be clear) and of the bulk valve's limit switch (must be open) | pcap (bas-fuxa IF0, plc-utilities IF0+IF1), plantevent `gas-detection battery-fail`, pause 10m (time to find the trouble lamp), cc on bas-fuxa: BACnet read of bas-vent's trouble contact, plantevent `utility-breaker open`, pause 15s, cc on plc-utilities: latched and closed, plantevent `utility-breaker close`, pause 10m (time to press Reset), cc on plc-utilities: clear and open ([§6.7](#67-cellar-co2-life-safety-interlock)) | plantevent `gas-detection battery-restore` and `utility-breaker close`, stop pcap / the same two events, undo |
@@ -4917,8 +4932,10 @@ to undo and the PLC finishes the upload alone. A test in `apps/` runs the real
 components of each run against a stand-in for minimega, ends the run after each
 step, and checks that nothing is left.
 
-Run 4 works only while the line runs: in its shift (06:00 to 14:30 on weekdays) and
-with beer in BBT-202 ([§9.6](#96-implementation-status-and-validation)). On a line
+Run 4 works only while the line runs: on weekdays from 06:00 until the shift's order
+is filled, at about 09:00 ([§6.3](#63-areas-equipment-and-control-strategies)), and
+with beer in BBT-202 ([§9.6](#96-implementation-status-and-validation)). Later in the
+day somebody has to start the line first, with Reset and Start. On a line
 that stands, the jams change nothing, so the run stops at the check in `configure`,
 before it changes anything. The line's own jams hold the filler for 4 % of the shift, for
 4 minutes on average (80 simulated shifts), and its operators clear them. So the check
@@ -6236,7 +6253,7 @@ figure rests on a secondary source, both are listed.
 | Brewers Association benchmarking tool and sustainability manuals | Energy, water, wastewater KPIs | <https://www.brewersassociation.org/> | BA members/public |
 | Brewers Association *Energy Usage, GHG Reduction, Efficiency and Load Management Manual* (E Source and EPA data) | Electric end-use shares, 12 to 22 kWh/bbl (§5.4) | <https://cdn.brewersassociation.org/wp-content/uploads/2017/05/Sustainability_Energy_Manual.pdf> | BA publication |
 | Galitsky et al., *Energy Efficiency Improvement and Cost Saving Opportunities for Breweries*, LBNL-50934 (2003) | Electric end uses of U.S. and U.K. breweries (§5.4) | <https://www.osti.gov/servlets/purl/819468> | U.S. government publication |
-| Peterson et al., *Frontiers in Sustainable Food Systems* (2022), doi 10.3389/fsufs.2022.1028520 | Measured electricity of a California microbrewery by end use (§5.4) | <https://www.frontiersin.org/articles/10.3389/fsufs.2022.1028520/full> | CC BY |
+| Peterson et al., *Frontiers in Sustainable Food Systems* (2022), doi 10.3389/fsufs.2022.1028520 | Electricity of a California microbrewery by end use, its Figure 2 (§5.4) | <https://www.frontiersin.org/articles/10.3389/fsufs.2022.1028520/full> | CC BY |
 | York YCAL air-cooled scroll chillers, form 150.67-EG1 (Johnson Controls, 2015) | EER by water and air temperature, glycol and altitude factors (§5.4, §9.3) | <https://ecochillers.net/wp-content/uploads/2023/07/ycal_chiller_specs.pdf> | Manufacturer's catalog |
 | BiboCombi keg washers and fillers (Bibotech); Premier Stainless two-station keg washers | Rates of semi-automatic keg machines: 20 to 24 and up to 24 kegs/h (§3.1) | <https://bibotech.eu/bibocombi/>, <https://www.premierstainless.com/multiple-station-keg-washers/> | Manufacturers' pages |
 | *Yours for Good Fermentables*, 2016-06-17, quoting the Brewers Association's economist on its survey | Draught share of small breweries (§3.1); the association's own article could not be read | <https://www.yoursforgoodfermentables.com/2016/06/buy-local-buy-good-and-buy-on-draft.html> | Blog |
@@ -6391,14 +6408,12 @@ figure rests on a secondary source, both are listed.
   F 5130.26, for a brewer liable for not more than $50,000 of beer tax in
   the previous year and expecting the same in the current year):
   <https://www.law.cornell.edu/cfr/text/27/25.297>
-- Colorado PUC, Xcel Energy time-of-use rates (Proceeding 24AL-0377E):
-  <https://puc.colorado.gov/press-release/colorado-public-utilities-commission-announces-new-xcel-energy-time-of-use-rates>;
-  the PUC bulletin "PUC Adopts Rules New Xcel Energy TOU, Proceeding No.
-  24AL-0377E" (on-peak 5–9 PM on non-holiday weekdays year-round, from 3–7
-  PM, for residential and small commercial customers):
-  <https://content.govdelivery.com/accounts/CODORA/bulletins/3e2cebe>
-- Colorado PUC newsletter, September 2026: the rate increase of Proceeding
-  25AL-0494E, effective 2026-08-29 (§7.4):
+- Colorado PUC, the 2026 rate case of the utility, Proceeding 25AL-0494E (§7.4):
+  Decision C26-0554, issued 2026-08-24 (the new base revenue, paragraph 177):
+  <https://www.dora.state.co.us/pls/efi/efi_p2_v2_demo.show_document?p_dms_document_id=1073664>;
+  Decision C26-0654, issued 2026-10-12 (on rehearing, paragraph 23):
+  <https://www.dora.state.co.us/pls/efi/efi_p2_v2_demo.show_document?p_dms_document_id=1076316>;
+  the PUC newsletter of September 2026 (in effect from 2026-08-29):
   <https://content.govdelivery.com/accounts/CODORA/bulletins/42a8336>
 - CIP practice: flow plate and proximity-switch route verification:
   <https://csidesigns.com/blog/articles/clean-in-place-how-cip-is-used-in-breweries>;

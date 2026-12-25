@@ -622,7 +622,7 @@ The plant also runs on a clock:
 - Brew days are Monday and Wednesday at 05:00.
 - The packaging shift is 06:00 to 14:30 on weekdays. It fills 4,800 bottles and
   27 kegs, one bright tank of beer, and then the line stops, after about three
-  and a half hours.
+  hours.
 - The power PLC exercises the generator on Wednesdays at 10:00.
 
 The cellar crew racks finished fermenters, keeps the serving tank filled, and
@@ -868,9 +868,9 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2
 |---:|---|---|---|
 | 0 | `vendor-maintenance` | A scripted vendor session uploads a PLC program again. The run makes sure that Wazuh and Malcolm saw it. Then it pauses for the analyst until someone ends the pause, as shown below | 8 min, then the analyst |
 | 1 | `baseline-brew-day` | Requests two brews and records their first half hour, with packet captures and exports. On Mondays and Wednesdays they come on top of the two brews of 05:00. At its end the run withdraws those of its brews that have not started. A brew that runs goes on | 30 min |
-| 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads. Nothing needs a reset afterwards. In its shift, the packaging line runs again within ten minutes after the utility returns | 20 min |
+| 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads. Nothing needs a reset afterwards. If its shift still has bottles to fill, the packaging line runs again within ten minutes after the utility returns | 20 min |
 | 3 | `cellar-co2-leak` | Releases CO₂ at a fermenter, and makes sure that the purge fans and the alarm operate | 8 min |
-| 4 | `packaging-shift` | Jams packaging machines on a degraded field network. Start it while the line runs (**Execute** on the Packaging screen). The line runs in its shift, from 06:00 to about 09:30 ([the clock of the plant](#operate-the-plant-scada-fuxa)), with beer in the serving tank and the CO₂ supply open. Later in the day, press **Reset** and **Start** on the Packaging screen first. If the line stands, for example for a jam of its own, the run waits for it, for 20 minutes at most (10 minutes if the line is stopped). Then it fails, says why, and has changed nothing | 45 min |
+| 4 | `packaging-shift` | Jams packaging machines on a degraded field network. Start it while the line runs (**Execute** on the Packaging screen). The line runs in its shift, on weekdays from 06:00 to about 09:00 ([the clock of the plant](#operate-the-plant-scada-fuxa)), with beer in the serving tank and the CO₂ supply open. Later in the day, press **Reset** and **Start** on the Packaging screen first. If the line stands, for example for a jam of its own, the run waits for it, for 20 minutes at most (10 minutes if the line is stopped). Then it fails, says why, and has changed nothing | 45 min |
 | 5 | `detection-battery` | Kills the battery of the CO₂ detection panel, then opens the utility breaker for a short time. The CO₂ supply shuts off, and an operator must reset it. See [A dead battery in the gas detection](#a-dead-battery-in-the-gas-detection) | 20 min |
 
 The command returns only when the run is done. That is the time of its waits, and
