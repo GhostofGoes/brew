@@ -58,6 +58,7 @@ spec:
   - POSTBUILD_PHENIX_HOSTNAME
   - POSTBUILD_PHENIX_BASE
   - INSTALL_SIM
+  - INSTALL_SSHD_HARDENING
   - POSTBUILD_APT_CLEANUP
   scripts:
     INSTALL_SIM: |
@@ -272,6 +273,24 @@ spec:
       # ground_truth_dashboard). The documents carry the wall clock in @timestamp and the
       # simulated time in sim_time, so it opens on the last day of the run.
       systemctl enable opensearch.service grafana-server.service
+    INSTALL_SSHD_HARDENING: |
+      # ------------------------------------------------ sshd hardening -------------------------------------------------
+      # DESIGN.md 15.7. POSTBUILD_NO_ROOT_PASSWD (a phenix default, kept verbatim) turns
+      # on root SSH logins with an empty password. The firewalls do not see traffic
+      # inside a zone, so every host of the same VLAN could become root here with it.
+      # sshd keeps the first value it reads and noble's sshd_config includes
+      # sshd_config.d/ before anything else, so this drop-in wins over the lines the
+      # default edits. The passwordless root console (VNC and cc) stays for the white
+      # cell. This script is the same in every image that is not on the vendor path.
+      install -d -m 0755 /etc/ssh/sshd_config.d
+      grep -q '^Include /etc/ssh/sshd_config.d/\*.conf' /etc/ssh/sshd_config
+      cat > /etc/ssh/sshd_config.d/00-cm-hardening.conf <<'EOF'
+      PermitRootLogin no
+      PermitEmptyPasswords no
+      EOF
+      install -d -m 0755 /run/sshd
+      ssh-keygen -A
+      /usr/sbin/sshd -t
     INSTALL_UPDATES: |
       # --------------------------------------------- Ubuntu update pockets ---------------------------------------------
       # The same script in every image config, and the first of script_order: it upgrades
