@@ -417,6 +417,7 @@ def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(te
     fed.apply_input("building/vent.co2_relay_ok", 1.0)  # the CO2 relay, so the tanks carbonate
     seen: dict[int, list[int]] = {n: [] for n in range(1, 5)}
     alarm_s: dict[int, int] = dict.fromkeys(range(1, 5), 0)
+    bright_alarm_s = 0
     ns = 0
     for second in range(9 * 3600):
         hour = fed.now.hour + fed.now.minute / 60
@@ -437,6 +438,7 @@ def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(te
             if not seen[n] or seen[n][-1] != stage:
                 seen[n].append(stage)
             alarm_s[n] += plc.get(f"CEL_FV10{n}_TT01_ALM_DEVIATION") + plc.get(f"CEL_FV10{n}_TT02_ALM_DEVIATION")
+        bright_alarm_s += sum(plc.get(f"CEL_BBT20{n}_TT01_ALM_DEVIATION") for n in (1, 2))
     assert fed.plc_driving and not fed.autopilot
     fvs = fed.cellar.fermenters
     # FV-104 was cold at the start: crashed, racked, and back to an empty vessel at 66 degF
@@ -454,6 +456,7 @@ def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(te
     # a fill, a rest, a crash, and an empty vessel: no fermenter on the profile was
     # ever 2 degF from its setpoint for the alarm's 15 minutes
     assert [alarm_s[n] for n in (1, 3, 4)] == [0, 0, 0]
+    assert bright_alarm_s == 0  # nor was a bright tank for its 90
     truth = fed.crew.truth()
     assert truth["racked_bbl"] >= 27.0 and truth["dirty_fills"] == {}
 

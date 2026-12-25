@@ -3,6 +3,7 @@ to the filler, and the knockout that keeps to one fermenter (crew.py, cellar.py)
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -463,6 +464,25 @@ def test_the_beer_line_has_pressure_only_with_a_tank_on_line(fed: CellarFederate
     assert truth["bright_tanks"]["BBT202"]["on_line"] is False
     assert truth["bright_tanks"]["BBT201"]["level_pct"] == pytest.approx(90.0)
     assert truth["crew"]["enabled"] is True and truth["knockout_lost_bbl"] == 0.0
+
+
+def test_a_racking_does_not_raise_the_conditioning_tanks_alarm(fed: CellarFederate) -> None:
+    """The crew racks beer of up to 40 degF into a tank that is held at 34. The
+    deviation alarm came up after 30 minutes, with the beer still on its way down."""
+    alarms = json.loads((FULL.parent / "alarms.json").read_text())["alarms"]
+    alarm = next(a for a in alarms if a["name"] == "CEL.BBT201.TT01.ALM_DEVIATION")
+    fv, bbt = fed.cellar.fermenters["FV104"], fed.cellar.bbts["BBT201"]
+    bbt.draw(bbt.liquid_l)
+    bbt.clean = True
+    for zone in fv.vessel.zones:
+        zone.temp_c = (50.0 - 32.0) / 1.8  # on its way through the crash
+    over_s = longest_s = 0.0
+    for _ in range(8 * 3600):
+        fed.step(1.0)
+        over_s = over_s + 1.0 if bbt.liquid_l > 0 and bbt.temp_f > 34.0 + alarm["limit"] else 0.0
+        longest_s = max(longest_s, over_s)
+    assert fed.crew.racked_l > 25 * BBL
+    assert longest_s < alarm["delay_s"]
 
 
 def test_the_transfer_panel_shows_what_the_crew_does(fed: CellarFederate) -> None:
