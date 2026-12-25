@@ -111,7 +111,7 @@ projects at pre-start, so these files are for review and for the `--check`.
 |---|---|---|
 | 1 | Overview | The whole plant at a glance, product moving left to right: the brewhouse vessels, the fermenters and bright tanks, the line's state and OEE, the utilities on scales, the power one-line, the cellar's CO2, and two trends. Nothing to operate; a click on a panel opens its area |
 | 2 | Brewhouse | The vessels as they stand, the phase of the batch across the top, steam along the bottom, the knockout to the cellar |
-| 2 | Cellar | The four fermenters and two bright tanks, the racking line and transfer pump, setpoints, the profile's stage |
+| 2 | Cellar | The four fermenters and two bright tanks, the racking line and transfer pump, setpoints, the profile's stage. Under them, a lamp for everything that keeps wort, beer, or a wash from a vessel, the fermenter selected for the knockout and for a dry hop, and the reason in words when an inlet is shut, the pump is not permitted, or a dose is refused |
 | 2 | Packaging | The line from glass to cases with each machine's PackML state, the line's commands, the keg line |
 | 2 | Utilities | Glycol, steam, air, CO2 supply, water, wastewater neutralization, and the CIP skid with its steps |
 | 2 | Power | The one-line diagram: service, switchboard, PV, battery, feeders, transfer switch, generator, demand |
@@ -213,7 +213,7 @@ the command and clears it):
 
 - **Start** adds one brew to the queue. It starts when the brewhouse PLC is Idle,
   neither brewhouse vessel is in confined-space entry, and a fermenter is empty
-  and lined up; otherwise the Status line says why and, after 10 s, the *Refused*
+  and ready for wort; otherwise the Status line says why and, after 10 s, the *Refused*
   alarm lights. The brew stays queued and starts when the cause clears.
 - **Hold** is taken at the next safe point: at once between phases, or by
   commanding Hold of the running PLC phase (every phase output off; a timed step
@@ -253,16 +253,23 @@ those that it takes for new ones, so it counts them from 0. A counter that shows
 like the one of the requests.
 Without a PLC the federate runs its own autopilot instead (`sim/README.md`).
 
-**Fermenters.** A fermenter is free when plc-cellar reports it empty (extract
-meter at 0) and lined up (not in entry). A brew does not start
-without one. Knockout then reserves it; if it was lost since the start, the batch
-waits in KNOCKOUT with the *Nofv* alarm after 10 min and the wort stays in the
-kettle. A brew day's two brews go into the same fermenter, which the view then
+**Fermenters.** A fermenter is free when its extract meter reads 0 and plc-cellar
+reports it ready for wort (`CEL.KO.XSnn.READY`: cleaned, the CIP line off it, nobody
+in it). A brew does not start without one. Knockout then reserves it, selects its
+knockout inlet at plc-cellar (`CEL.KO.XC01.SEL`, the one tag the engine writes there),
+and starts the phase once the limit switch says that the inlet is open. If the vessel
+was lost since the start, or the inlet does not open, the batch waits in KNOCKOUT with
+the *Nofv* alarm after 10 min and the wort stays in the kettle; the Status line says
+which of the two it is, and the Cellar view says what keeps an inlet shut. While the
+wort runs the engine writes the selection again when it is gone (a plc-cellar that
+restarts has none) or when somebody changed it. There is one exception: when the
+reserved fermenter may not take wort any more and the operator selects another that may,
+the rest of the brew goes there. The selection is cleared after the phase and after an
+Abort, and one that an operator makes outside a batch is left alone.
+
+A brew day's two brews go into the same fermenter, which the view then
 shows as full. A Reset between the brews keeps it reserved, and so does an Abort, except
-of a knockout, which leaves an unknown amount in it. The reservation is the engine's
-check and display: the wort goes where the cellar federate sends it (the fermenter it
-is already filling, else the first empty one), which is the same vessel unless a
-lower-numbered one is empty but in entry.
+of a knockout, which leaves an unknown amount in it.
 
 **Faults.** A phase that does not complete in its timeout holds the PLC phase,
 raises the *Timeout* alarm, and holds the batch. An outage does not use the timeout
@@ -288,7 +295,7 @@ alarm. Every hold names its cause on the Status line, and Restart or Abort clear
 it.
 
 `tests/` runs the generated script under Node (22 or newer) against a stub of
-FUXA's script API and a simulator of plc-brewhouse and the cellar's status:
+FUXA's script API and a simulator of plc-brewhouse and of plc-cellar's knockout inlets:
 
 ```shell
 python3 -m pytest topology/fuxa/tests         # from the repository root
@@ -296,8 +303,10 @@ python3 -m pytest topology/fuxa/tests         # from the repository root
 
 `test_batch_engine.py` runs one scenario a test (an unattended brew, a double brew day,
 Hold and Restart, Abort at every moment around a Start and while the PLC or its link
-does not answer, a phase that never completes, outages of every length in a phase, no fermenter at the start or at
-knockout, refused starts, an entry permit or another client's command around a Start,
+does not answer, a phase that never completes, outages of every length in a phase, no
+fermenter at the start or at knockout, an inlet that stays shut, a plc-cellar that
+restarts in a knockout, a knockout that the operator moves, refused starts, an entry
+permit or another client's command around a Start,
 a lost link, a PLC or FUXA restart, a panel counter that
 restarts or shows 0, a request while FUXA is down, a failing script),
 `test_batch_project.py` checks what the

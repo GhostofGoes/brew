@@ -193,31 +193,16 @@ start.
   that makes step 3 go on to step 6 would do it. A CIP circuit for the transfer
   lines (an eighth panel switch) is not modeled either
   ([§6.3](DESIGN.md#63-areas-equipment-and-control-strategies)).
-- **A status "locked, but not empty or not vented"** per cellar vessel, with a
-  Medium alarm and a text beside the lockout lamp. The entry lockout takes a
-  permit for a full or pressurized vessel, as it should, and the HMI only says
-  that nobody checks. Put the bits after the `ENTRY` unit
-  ([§6.8](DESIGN.md#68-confined-space-entry-lockout)).
 - **An alarm for a 52-M that a command opened.** The breaker's alarm is for the
   relay's overcurrent trip only. An opening of less than about 10 s, or one that
   comes again and again, raises no alarm, although plc-power may shed the feeders
   for it ([§7.3](DESIGN.md#73-power-control-plc-power)). It needs a bit of plc-power,
   after the last one of the `DMD` unit.
-- **A transfer permissive in plc-cellar.** Today a transfer withdraws the CIP
-  permit, so it holds a wash, and nothing does the reverse. It needs one
-  CIP-active bit per cellar vessel from plc-utilities (a peer read, FC1, in the
-  other direction than today's), a selector for the route (only the pump's
-  feedback says that a transfer runs), and a permissive output in series with
-  the pump's Hand starter: off while a vessel on the route is in CIP or in
-  entry, with an alarm when the pump runs without it. The simulated crew must
-  honor it. Put the new tags after the `ENTRY` unit: the SOC rules name
-  plc-cellar's coils by number
-  ([§6.6](DESIGN.md#66-cross-system-interactions)).
-- **Knockout inlets in plc-cellar.** One inlet valve per fermenter, closed while
-  the vessel is in entry, not cleaned, or in CIP. The cellar federate then skips
-  a closed inlet, so the wort goes where the batch engine reserved. Today the
-  engine only displays its choice, wort that arrives in a vessel in CIP stops the
-  wash and not the wort, and nothing checks that the vessel is clean
+- **An alarm "locked, but not empty or not vented"** per cellar vessel, Medium.
+  The entry lockout takes a permit for a full or pressurized vessel, as it should.
+  The Cellar view shows both lamps, the lockout and *empty and vented*
+  (`CEL.VSL.XSnn.EMPTY`), and nothing alarms when they disagree. Put the bits
+  after the last unit of the cellar
   ([§6.8](DESIGN.md#68-confined-space-entry-lockout)).
 - **Device logic in ot-sim `logic` blocks:** chiller staging, the BAS
   controllers' local interlocks, the PV limit, and the main relay's
@@ -240,7 +225,7 @@ start.
 - **plc-power:** set the brew-day flag (`PWR.DMD.XS03.BREWDAY`) from the
   batch schedule, because only the operator sets it today; shed loads within
   EP-1 on the generator ([§7.3](DESIGN.md#73-power-control-plc-power)).
-- **Alarm rationalization.** The 103 alarms are not yet at the 5/15/80 priority
+- **Alarm rationalization.** The 106 alarms are not yet at the 5/15/80 priority
   split, because only the important ones are rationalized
   ([§6.5](DESIGN.md#65-alarm-philosophy-isa-182)). The ci slice's hand-written
   plc-cellar program has on-delays only.
@@ -276,10 +261,10 @@ start.
 
 - **Brewer data.** Compare the ale's attenuation, the hop-creep rate, and the
   altitude derating with it ([§9.3](DESIGN.md#93-models)).
-- **A dose of hops that reaches the beer.** The hop doser has no selector for
-  the fermenter, so a dose of plc-cellar's sequence changes no vessel. It needs a
-  selector tag after the `ENTRY` unit, and the cellar federate to add the dose to
-  that fermenter ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
+- **A dry hop in every brew.** The recipe asks for one on day 5, and only the
+  operator orders it. The profile in plc-cellar, and the built-in operator, could
+  dose each fermenter when its extract nears the end
+  ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - **A `genset-fault` event** (the set does not start, or stops). Without it the
   alarm for a dark EP-1 (`PWR.DMD.XS11.EP1DEAD`) comes only when an outage runs
   the tank dry, after about 36 h ([§7.3](DESIGN.md#73-power-control-plc-power)).
