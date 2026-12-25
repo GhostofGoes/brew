@@ -187,14 +187,13 @@ start.
 - **PLC programs closer to their targets:** PID loops in plc-brewhouse (it
   uses proportional valves), a transfer sequence in plc-cellar, and the
   Beckhoff PackML port in plc-packaging ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
-- **plc-power:** retain the month's peak, the last exercise day, and the
-  rollover state across a restart; set the brew-day flag
-  (`PWR.DMD.XS03.BREWDAY`) that the demand reserve waits for; shed loads
-  within EP-1 on the generator ([§7.3](DESIGN.md#73-power-control-plc-power)).
+- **plc-power:** set the brew-day flag (`PWR.DMD.XS03.BREWDAY`) from the
+  batch schedule, because only the operator sets it today; shed loads within
+  EP-1 on the generator ([§7.3](DESIGN.md#73-power-control-plc-power)).
 - **The first scan of plc-cellar** writes a spunding setpoint before it has
   read its inputs, the one defect left from the
   [PLC review](plc-secure-coding-review.md).
-- **Alarm rationalization.** The 98 alarms are not yet at the 5/15/80 priority
+- **Alarm rationalization.** The 99 alarms are not yet at the 5/15/80 priority
   split, because only the important ones are rationalized
   ([§6.5](DESIGN.md#65-alarm-philosophy-isa-182)). The ci slice's hand-written
   plc-cellar program has on-delays only.
@@ -225,7 +224,7 @@ start.
   ([§9.3](DESIGN.md#93-models)).
 - **A grid-forming battery.** PV and the battery do not serve EP-1 in an
   outage ([§7.3](DESIGN.md#73-power-control-plc-power)).
-- **Tariff details:** holidays in the on-peak window, and riders
+- **Tariff details:** the riders
   ([§7.4](DESIGN.md#74-utility-tariff-from-open-data)).
 - **Fermentation curves as CSV** in the Fermentrack/iSpindel schema
   ([§9.5](DESIGN.md#95-scenario-events-and-ground-truth)).
@@ -287,9 +286,11 @@ start.
 - **Ground truth against Malcolm:** a script that reports each event as
   detected, late, or missed.
 - **Attack injects as SCORCH steps:** a rogue Modbus write from the DMZ, a
-  rewrite of a BBMD's table, a DNP3 breaker operate, and a PLC program change
-  through the vendor path. The range deploys no adversary tooling
-  ([§2](DESIGN.md#2-goals-and-non-goals)); Caldera with caldera-ot and business IT
+  rewrite of a BBMD's table, a DNP3 trip of the main breaker, and a PLC program
+  change through the vendor path. plc-power writes its trip commands four times
+  a second, so the breaker closes again at once after a single trip: an inject
+  has to repeat it, or stop plc-power first. The range deploys no adversary
+  tooling ([§2](DESIGN.md#2-goals-and-non-goals)); Caldera with caldera-ot and business IT
   (ERP, LIMS, a directory, mail) have their attach points and are not planned.
 
 ## The white cell's 3D view

@@ -744,8 +744,8 @@ The counts are the full variant's field points (`source: io` in
 - **Rationalization.** Each alarm has a cause, consequence, operator
   action, and time to respond. These are recorded in `plant.yaml` and
   generated into the FUXA alarm definitions.
-- **Current state.** The full variant has 98 rationalized alarms
-  (`alarms.json`): 16 Critical, 33 High, 28 Medium, and 21 Low. The Critical ones are all life safety: CO₂
+- **Current state.** The full variant has 99 rationalized alarms
+  (`alarms.json`): 16 Critical, 33 High, 29 Medium, and 21 Low. The Critical ones are all life safety: CO₂
   at 30,000 ppm (four cellar sensors and the three other areas), the BESS
   off-gas detector, and the eight confined-space entry violations. That is not yet the 5/15/80 target, because only
   the important alarms are rationalized so far ([future work](FUTURE_WORK.md#control-and-safety)).
@@ -1024,7 +1024,9 @@ flowchart TB
     (`PWR.BESS.TT01.PV`; Medium at 122 °F, High at 140 °F, where the PCS
     trips) and an enclosure off-gas detector (`PWR.BESS.AT01.PV`, Critical at
     50 ppm), the early warning UL 9540A testing is built around. A
-    `bess-thermal` event drives a failing cell toward thermal runaway.
+    `bess-thermal` event drives a failing cell toward thermal runaway. After
+    the trip the PCS reads disconnected. The operator can also take the battery
+    off line on the Power view (Off and On at the battery).
 
 ### 7.3 Power control (`plc-power`)
 
@@ -1038,28 +1040,52 @@ flowchart TB
   3. `plc-power` opens and holds open the boiler and packaging feeders and
      the RTU-1 breaker while the utility is lost or the ATS is still on the
      genset, so restoration can be staged. It has no EP-1 points and does not
-     shed loads within EP-1; the genset carries EP-1's 33 kW rated load.
+     shed loads within EP-1; the genset carries EP-1's 33 kW rated load. The
+     genset runs about 36 h at that load from the 85 % the tank starts at. An
+     alarm comes at 25 %, and at 0 % the set stops and EP-1 goes dark.
   4. When the utility returns, the ATS retransfers after its 120 s
      stable-source timer. PV and BESS reconnect after the IEEE 1547-2018
      enter-service intentional delay (clause 4.10.3, Table 39: 300 s by
      default, adjustable 0–600 s; the power federate uses 300 s). `plc-power`
      recloses the feeders one every 60 s (boiler, packaging, then RTU-1) to
      limit inrush.
+- **Trip commands.** The four breaker outputs (52-M and the three feeders,
+  `PWR.MAIN.HS01` to `HS04`) are trip commands: 1 opens the breaker and holds
+  it open, 0 does nothing. OpenPLC writes 0 to every output when it stops or
+  takes an upload ([§9.6](#96-implementation-status-and-validation)), so a
+  stopped plc-power opens no breaker. For the first 5 s of a start plc-power
+  does not read its inputs as an outage, because they are 0 until the first
+  Modbus poll. If plc-power stops during an outage, the feeders it held open
+  close, and the whole load comes back at once with the utility.
+- **Relay reset.** 52-M trips by itself above 1,000 A for 10 s and stays open
+  (`PWR.MAIN.YA01`). Reset 52-M on the Power view has plc-power give the relay
+  one 3 s trip command and release it, which resets the relay and closes the
+  breaker. plc-power never does this by itself, and drops the request when the
+  relay is not tripped.
 - **BESS dispatch (100 kW / 200 kWh, a 2-hour battery):**
   1. *Priority 1: monthly demand cap.* Demand is billed on the monthly
      peak at all hours, so the BESS holds 15-minute demand under a
-     configurable target (default 250 kW). It keeps at least 50% state of
-     charge (100 kWh) before 05:00 on brew days, recharging overnight from
-     the grid at off-peak rates (as built, only while `PWR.DMD.XS03.BREWDAY`
-     is set, and nothing sets it yet:
-     [§19](#19-risks-and-open-questions)).
-  2. *Priority 2: on-peak energy shift.* Any remaining energy discharges
-     during the 17:00–21:00 weekday window, typically about 50 kW across the
-     window when state of charge allows.
+     configurable target (default 250 kW). Every night from 21:00 to 05:00 it
+     recharges from the grid at off-peak rates, at 30 kW and never past the
+     target, so it is normally full by 05:00.
+  2. *Priority 2: on-peak energy shift.* Up to 50 kW, never more than the site
+     imports, discharges during the 17:00–21:00 weekday window, down to 10 %.
   3. PV charges the battery at midday when there is surplus.
+  4. *The brew-day flag* (`PWR.DMD.XS03.BREWDAY`) says that the next 05:00
+     starts a brew day. While it is set, the energy shift stops at the reserve
+     (`PWR.DMD.EY01.SP`, 50 %), and the recharge runs at up to 100 kW while the
+     battery is below it. The low-charge alarm is evaluated only then, from
+     03:00 to 05:00. The operator sets the flag on the Power view; no program
+     sets it ([§19](#19-risks-and-open-questions)).
 - **PV and utility limits.** The inverter applies
   `min(site_limit, utility_limit)`. The PLC writes the site limit, and the
   utility writes its limit through `rtu-der`.
+- **Enables.** The utility holds an enable for the PV inverter and one for the
+  battery (rtu-der BO 4 and 5). plc-power reads both and writes neither, so a
+  utility disable stands until the utility takes it back. The site has its own
+  enable for the battery (`PWR.BESS.HS02.CMD`), the inverse of the operator's
+  Off (`PWR.DMD.XS06.BESSOFF`). The battery runs only while both are on; a
+  stopped plc-power writes 0 to the site's, which takes it off line.
 - **Utility BESS dispatch.** A utility dispatch (rtu-der AO 3) overrides the
   site dispatch for 15 minutes after its last write, and an explicit 0 kW is a
   command (hold the battery idle), not "no command". rtu-der writes only when
@@ -1078,10 +1104,15 @@ flowchart TB
   exhaust temperature (the rest of NFPA 110's testing and records, and the
   summary it was read through, are in [§18A.5](#18a5-electrical-der-and-energy);
   the NFPA text itself was not read).
-  EP-1's rated load is 33 kW, so a brew-day exercise meets the 30 % rule and
-  an off-day exercise at about 15 kW does not. A `genset-exercise` event
-  ([§9.5](#95-scenario-events-and-ground-truth)) runs a timed test with a
-  load bank to make up the difference. The power federate logs every run
+  The weekly exercise meets the 30 minutes and not the 30 % load. EP-1's loads
+  add up to a 33 kW rating but do not run together: in a simulated brew day
+  EP-1 averages 6 to 22 kW over any 15 minutes, and about 15 to 18 kW in the
+  exercise. A `genset-exercise` event
+  ([§9.5](#95-scenario-events-and-ground-truth)) runs a timed test, its duration
+  counted under load, with a load bank to make up the difference (the bank
+  takes at most what EP-1 leaves of the 100 kW nameplate). A brewery without
+  one owes the annual supplemental test of
+  [§18A.5](#18a5-electrical-der-and-energy). The power federate logs every run
   (kind, loaded time, average and peak kW, whether it met the criteria) and
   the hour meter, including the calendar-year test hours that 40 CFR
   60.4211(f) caps at 100 for an emergency engine (50 of them may be
@@ -1108,7 +1139,7 @@ EIA ID 15466), effective 2026-01-01.
 Notes and disclosures:
 
 - **Values.** All values are copied as recorded in URDB, without riders or
-  adjustments.
+  adjustments. The holidays below are the one addition.
 - **Blend.** SV-SGT is a deliberate notional blend of two real schedules:
   - Schedule SG-TOU applies only to customers with demand under 50 kW
     (URDB `peakkwcapacitymax` = 50). A brewery peaking near 300 kW could
@@ -1127,9 +1158,19 @@ Notes and disclosures:
   non-holiday weekdays year-round, moved from 3–7 PM, for residential and
   small-commercial customers, announced for October 2025 and in effect from
   November 1, 2025. SG-TOU is that small-commercial schedule, which is why
-  its window is used. Holidays are not modeled.
+  its window is used.
+- **Holidays.** The URDB record has no holiday period, but the utility's own
+  tariff book (COLO. PUC No. 8 Electric) makes on-peak "weekdays except
+  holidays" and names eleven: New Year's Day, Martin Luther King Jr. Day,
+  Presidents' Day, Memorial Day, Juneteenth, Independence Day, Labor Day,
+  Frances Xavier Cabrini Day, Veterans Day, Thanksgiving, and Christmas. The
+  meter has no on-peak hours on them, and the ATS controller's calendar tells
+  plc-power (`PWR.GEN.XS01.PV`). The book has no rule for a holiday on a
+  weekend, so none moves to a weekday.
 - **Demand interval.** The URDB records leave the demand interval blank
   (`demandwindow` is null), so SV-SGT assumes the common 15-minute interval.
+  The interval that runs at the end of a month is closed there and counts in
+  the old month.
 - **Verification.** Both records were re-read through the URDB API on
   2026-11-09 (`api.openei.org/utility_rates`, `getpage=<id>`,
   `detail=full`) and match the table: SG's demand periods cover all 24 hours
@@ -1163,10 +1204,12 @@ CherryMountain's interconnection agreement uses **DNP3**:
   alternative is a utility-owned cellular modem at the DER gateway.
 
 **rtu-der DNP3 point map** (outstation 1024, master 1, TCP 20000; generated by
-plantgen as `topology/plant/generated/full/dnp3/rtu-der.json`). Analog values are the
-Modbus raw value, engineering value × 10^scale.
+plantgen as `topology/plant/generated/full/dnp3/rtu-der.json`). Analog values are
+engineering values in floating point (group 30 variation 6, group 40 variation 4),
+as `ot-sim` serves them: 12.3 kW is 12.3. The last column is the scale of the
+Modbus register behind the point, raw = value × 10^scale, and not of the DNP3 value.
 
-| Type | Index | Point (upstream device) | Plant tag | Scale |
+| Type | Index | Point (upstream device) | Plant tag | Modbus scale (upstream) |
 |---|---:|---|---|---:|
 | AI | 0 | Service real power, import positive (relay-main) | `PWR.MAIN.JT01.PV` | 1 |
 | AI | 1 | Service reactive power (relay-main) | `PWR.MAIN.JT02.PV` | 1 |
@@ -1188,12 +1231,13 @@ Modbus raw value, engineering value × 10^scale.
 | BI | 5 | PV inverter connected (pv-inverter) | `PWR.PV.ZS01.PV` | |
 | BI | 6 | BESS connected (bess-pcs) | `PWR.BESS.ZS01.PV` | |
 | BI | 7 | BESS PCS fault (bess-pcs) | `PWR.BESS.YA01.PV` | |
-| BO | 0 | **52-M close (0 opens)** (relay-main) | `PWR.MAIN.HS01.CMD` | |
-| BO | 1 | **Boiler feeder close** (relay-main) | `PWR.MAIN.HS02.CMD` | |
-| BO | 2 | **Packaging feeder close** (relay-main) | `PWR.MAIN.HS03.CMD` | |
-| BO | 3 | **RTU-1 feeder close** (relay-main) | `PWR.MAIN.HS04.CMD` | |
+| BO | 0 | **52-M trip (1 opens, 0 no action)** (relay-main) | `PWR.MAIN.HS01.CMD` | |
+| BO | 1 | **Boiler feeder trip** (relay-main) | `PWR.MAIN.HS02.CMD` | |
+| BO | 2 | **Packaging feeder trip** (relay-main) | `PWR.MAIN.HS03.CMD` | |
+| BO | 3 | **RTU-1 feeder trip** (relay-main) | `PWR.MAIN.HS04.CMD` | |
 | BO | 4 | PV inverter enable (pv-inverter) | `PWR.PV.HS01.CMD` | |
-| BO | 5 | BESS enable (bess-pcs) | `PWR.BESS.HS01.CMD` | |
+| BO | 5 | BESS utility enable (bess-pcs) | `PWR.BESS.HS01.CMD` | |
+| BO | 6 | BESS site enable (bess-pcs; plc-power's point) | `PWR.BESS.HS02.CMD` | |
 | AO | 0 | PV site limit, % (pv-inverter; plc-power's point) | `PWR.PV.JC01.SP` | 1 |
 | AO | 1 | **PV utility limit, %** (pv-inverter) | `PWR.PV.JC02.SP` | 1 |
 | AO | 2 | BESS power setpoint (bess-pcs; plc-power's dispatch) | `PWR.BESS.JC01.SP` | 1 |
@@ -1201,19 +1245,22 @@ Modbus raw value, engineering value × 10^scale.
 
 - **Expected utility operations.** The DERMS polls every input (Class 0) and
   writes AO 1 (curtailment) and AO 3 (dispatch); it may operate BO 4 and 5 (DER
-  enable, the IEEE 1547 permit to energize). Those are the baseline: Suricata
+  enable, the IEEE 1547 permit to energize), and a disable stands because no
+  other host writes them. Those are the baseline: Suricata
   sids 9000134 to 9000136 log an analog setpoint (object group 41) from
   utility-derms at priority 4, and sid 9000137 a binary control (group 12) at
   priority 3.
 - **Exposed but not expected.** The FEP maps the relay-main breaker and the
-  three MSB feeder commands (BO 0 to 3), and the site's own setpoints (AO 0
+  three MSB feeder commands (BO 0 to 3), and the site's own points (BO 6, AO 0
   and 2), because rtu-der is a second Modbus client of the FIELD-PWR devices and
-  plantgen maps every point of them. A utility CROB on BO 0 to 3 can open the
-  service or a feeder: Suricata sids 9000138 and 9000139 and the Zeek notice
+  plantgen maps every point of them. A utility CROB of 1 on BO 0 to 3 opens the
+  service or a feeder. While plc-power runs, it writes 0 again within its 250 ms
+  poll, so the breaker is open for a step of the power federate (1 s) or not at
+  all; repeated commands, or a stopped plc-power, keep it open. Suricata sids 9000138 and 9000139 and the Zeek notice
   `DNP3_Breaker_Command` alert on it from any host, and any control operation
   from a host other than utility-derms alerts at priority 1 (sids 9000130 to
-  9000133). Writes to AO 0 and 2 fight plc-power, which rewrites them every
-  scan. Restricting the FEP map to the utility points is
+  9000133). Writes to BO 6, AO 0, and AO 2 fight plc-power, which rewrites them
+  every poll. Restricting the FEP map to the utility points is
   [future work](FUTURE_WORK.md#network-and-the-ranges-own-security) ([§19](#19-risks-and-open-questions)).
 
 ## 8. Building automation
@@ -1742,7 +1789,7 @@ values:
 | Fire of the Phenix | 68.0 IBU on site, 74.9 IBU at sea level |
 | HX ε | 0.870 |
 | Zahm-Nagel | 12.8 psig on site; Henry's law within 6 % |
-| Feeder voltages | ANSI C84.1 Range A up to 329 kW; 0.984 pu at full load |
+| Feeder voltages | ANSI C84.1 Range A up to 329 kW: 0.980 pu at the MSB and 0.969 pu at LP-1 there with no battery, and 0.984 pu at the MSB with the battery holding the import at 240 kW |
 | BESS | Holds the import at about 240 kW |
 | Genset | Carries EP-1 at 10 s |
 | Peak shaving | $19,140 per 50 kW-year |
@@ -1750,7 +1797,7 @@ values:
 | Cellar CO₂ | 2627 ppm steady state at 1 g/s (3284 ppm sensed, below the purge stop); tiers clear 10 % below their limit |
 | Relief valves | A 30 psig spunding setpoint holds FV-102 between 13.5 and 15.5 psig with repeated lifts, all vented gas reaching the room; a forced stone lifts the BBT PSV; normal carbonation peaks at 25.4 psia (13.3 psig) at 2.6 vol and 25.6 psia at 2.8 and 3.0 vol over 6 h, never over the 26.1 psia alarm and with no lift (`test_relief.py`) |
 | KPI API | After 2.5 h offline: 2,376 bottles, 28 kegs, 221 kWh, 128 kW demand, 21.2 TTB barrels, 12.04 fl oz mean fill |
-| Genset exercise (NFPA 110, 40 CFR 60.4211(f)) | A remote start transfers EP-1 and runs 33 kW for 40 min: logged as an exercise that met 30 min at 30 % of nameplate; the everyday 15 kW does not until a 40 kW load bank is added; an outage during a test is logged as an emergency run; test hours accrue against the 100 h/yr cap |
+| Genset exercise (NFPA 110, 40 CFR 60.4211(f)) | With every EP-1 load set to its rating, a remote start runs 33 kW for 40 min and is logged as an exercise that met 30 min at 30 % of nameplate; the 15 to 18 kW EP-1 draws in the weekly exercise does not until a 40 kW load bank is added; an outage during a test is logged as an emergency run; test hours accrue against the 100 h/yr cap |
 | Wastewater discharge record (40 CFR 403.5, POTW permit) | A pH 12 caustic slug with the discharge valve commanded is inhibited (120 s inhibited, 1 event); the discharge that follows stays inside 6.0–9.0; hourly samples accumulate |
 | CIP verification record | A 60 min caustic wash on FV-102 is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min); a 2 min rinse is logged and not verified |
 | Fill level (NIST HB 133 Table 2-6, 27 CFR 25.142(d)) | 5,000+ bottles in a shift: rejects below 11.5 fl oz under 1 %, lot mean at or above 12 fl oz, quarterly barrel-equivalent variance inside 0.5 %, packaged barrels per the 25.158 case table |
@@ -1846,7 +1893,7 @@ run.
 - The live kettle IBU keeps rising through the whirlpool (72 to 86 IBU), above
   the recipe's 68 IBU stand-only estimate.
 - Beyond the sketch of [§12.6](#126-plant-tag-database), the `plant.yaml`
-  schema has signed `int16` points, `written_by` holding registers, alarm
+  schema has signed `int16` points, `written_by` holding registers and coils, alarm
   kinds `highhigh`, `lowlow`, and `state`, ISA-18.2 `suppress` bits, PACKML
   tags, and NTP role defaults.
 - The FUXA tags for OPC UA and S7 points have `address: null`. The
@@ -2503,7 +2550,8 @@ coordinates the machines' own PackML state machines (it is not the Beckhoff
 port) and holds a command on them for five scans, because the Modbus master
 samples its outputs once per poll. plc-power reads the ATS controller's clock
 (`PWR.GEN.KI01` to `KI03` on gen-ats: minute of the day, date, month) and
-schedules from it: the weekday 17:00-21:00 on-peak shift, the overnight and
+schedules from it: the weekday 17:00-21:00 on-peak shift (not on the tariff's
+holidays, which the clock flags in `PWR.GEN.XS01`), the overnight and
 brew-day recharge, the monthly demand reset, and a Wednesday 10:00 genset
 exercise that never runs during an outage or load shed. It trusts the clock
 only while it is in range and advancing, and falls back to demand-cap dispatch
@@ -2884,7 +2932,7 @@ exposed ranges and read 0.
 ### 12.6 Plant tag database
 
 `topology/plant/plant.yaml` is the single source of truth. It covers every area:
-44 hosts, 516 tags (`topology/plant/generated/full/tags.json`), and 98 rationalized alarms
+44 hosts, 524 tags (`topology/plant/generated/full/tags.json`), and 99 rationalized alarms
 ([§6.5](#65-alarm-philosophy-isa-182)). The sketch:
 
 ```yaml
@@ -4727,8 +4775,8 @@ lists everything that is left to do.
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |
 | Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `f4e4ceb`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; BACpypes3 with several `--bbmd` arguments; the OPC UA namespace index 2 and the S7 tag types the full FUXA projects assume, against the range's own PLCs; the new SCORCH runs; and the five PLC programs against their field devices |
 | Script tests still missing | Open: `cm-load-images` and the ot-svc chrony and dnsmasq hooks have no tests (`cm-vyos-config.sh`, `cm_selftest_pcap.py`, and `cm-malcolm-provision`'s sid guard do) |
-| plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; the month's peak, the last exercise day, and the rollover state are not retained across a PLC restart; the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, and nothing sets it yet; and the PLC sheds for its first scans after a start (its inputs read 0), then recloses the feeders 60 s apart |
-| rtu-der's DNP3 map exposes the relay-main breaker and MSB feeder commands (BO 0-3) and the site's own setpoints to the utility master, because plantgen maps every FIELD-PWR point | Detection (Suricata 9000138/9000139, Zeek `DNP3_Breaker_Command`); open: a utility-only FEP map in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config |
+| plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; and the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, which the operator does and no program |
+| rtu-der's DNP3 map exposes the trip commands of the relay-main breaker and the MSB feeders (BO 0-3) and the site's own setpoints to the utility master, because plantgen maps every FIELD-PWR point | Detection (Suricata 9000138/9000139, Zeek `DNP3_Breaker_Command`); open: a utility-only FEP map in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config |
 | OpenPLC's `modbus_master` keeps the last input value on a lost RIO link (`error_handling: keep-last-value`), so an interlock input such as the cellar CO₂ relay holds its last state when rio-cellar is unreachable | Open: a RIO heartbeat point (a counter the RIO increments) that each PLC watches, failing its interlocks safe on a stale count ([§6.7](#67-cellar-co2-life-safety-interlock)) |
 | The CO₂ supply shutoff and the entry lockout rest on inputs and peers that hold their last value: plc-utilities' latch may miss a trip while rio-utilities is unreachable (the valve still closes in its wiring), and the brewhouse CIP circuit is not interlocked to the brewhouse entry permits (plc-brewhouse has no Modbus server for a peer read) | Open: the RIO heartbeat above; for the brewhouse, a peer path (a Modbus server on plc-brewhouse, or the permit bits mirrored by FUXA) or a hardwired CIP route interlock |
 | The confined-space lockout lives in the PLC: a stopped PLC, or a write straight to the RIO, bypasses it ([§6.8](#68-confined-space-entry-lockout)) | Accepted for the range; a real site adds mechanical isolation (LOTO). The RIO-direct path is visible to Suricata 9000110/9000140 and Zeek `Field_Host_Unknown` |

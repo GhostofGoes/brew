@@ -539,6 +539,8 @@ What you can do:
 | Mark a vessel entry permit | `CEL.ENTRY.HS01.ENTRY` to `HS06`, `BH.ENTRY.HS01.ENTRY`, `HS02`. The Cellar and Brewhouse screens show which vessels are locked | Cellar points, Brewhouse points |
 | Reset the CO₂ supply shutoff after a gas alarm | Press **Reset** in the CO₂ supply panel (`UTL.CO2.XC01.RESET`). The PLC accepts it after the detection relay is healthy for 60 s | Utilities |
 | Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box. Use **Set** and **Clear** beside Brew day | Power |
+| Take the battery off line, or bring it back | Press **Off** or **On** beside the battery. The PLC remembers it over a restart | Power |
+| Close the main breaker after an overcurrent trip | Remove the cause, then press **Reset 52-M** | Power |
 
 The plant also runs on a clock:
 

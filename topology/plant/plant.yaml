@@ -2363,7 +2363,7 @@ areas:
           - { id: EY01.SP, desc: BESS minimum state of charge before 05:00 on brew days, type: analog-read-write, units: "%", range: [0, 100], scaling: 0 }
           - { id: XS01.ONPEAK, desc: "SV-SGT on-peak window (weekdays except holidays, 17:00-21:00)", type: binary-read }
           - { id: XS02.SHED, desc: Load shed active (large feeders held open), type: binary-read }
-          - { id: XS03.BREWDAY, desc: "Brew day scheduled (the next 05:00 starts one; the batch engine or an operator sets it)", type: binary-read-write }
+          - { id: XS03.BREWDAY, desc: "Brew day scheduled (the next 05:00 starts one; the operator sets it)", type: binary-read-write }
           - { id: XS04.EXERCISE, desc: "Genset exercise in progress (ATS on the genset, utility healthy)", type: binary-read }
           - id: XS05.CLKOK
             desc: "ATS clock trusted (in range, advancing, in step)"

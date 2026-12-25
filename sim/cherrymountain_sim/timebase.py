@@ -9,7 +9,9 @@ Rules:
   rate for the tank's current kinetic state, never multiplied by the
   compression factor.
 - Tank thermal and fluid dynamics run in wall time.
-- Recipe-time logic runs in sim time, read from ``cellar/clock.sim_hours``.
+- Nothing controls from ``cellar/clock.sim_hours``; the HMI shows it. The
+  built-in recipe controller counts kinetic hours since pitch, and plc-cellar's
+  profile follows gravity and a rest timer in plant time.
 """
 
 from __future__ import annotations
