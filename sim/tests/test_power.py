@@ -35,6 +35,20 @@ def power() -> PowerFederate:
     return fed
 
 
+def test_a_load_on_a_dead_bus_draws_nothing() -> None:
+    """In an outage the lighting, the air compressor, and the RO skid went on reporting
+    their load: cm-viz showed 16 kW of light on a panel with no power."""
+    config = HelicsConfig.load(FULL)
+    for load in config.federates["power"].loads:
+        name, output = load.key.split("/")
+        fed = build(config, name)
+        fed.apply_input(f"power/bus.{load.bus}.energized", 1.0)
+        fed.step(1.0)
+        fed.apply_input(f"power/bus.{load.bus}.energized", 0.0)
+        fed.step(1.0)
+        assert fed.output_value(output) == 0.0, f"{load.key} on {load.bus}"
+
+
 SECOND_THREAD: str = """
 import os, threading
 from cherrymountain_sim.power import DssFlow

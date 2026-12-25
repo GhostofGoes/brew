@@ -849,6 +849,8 @@ class UtilitiesFederate(Federate):
             case "load.boiler.kw":
                 return self.blr.power_kw
             case "load.chiller.kw":
+                if not self.bus("ep1"):
+                    return 0.0
                 speed = (
                     self.num("glycol.pump_speed_pct") / 100
                     if self.on("glycol.pump_run")
@@ -856,10 +858,12 @@ class UtilitiesFederate(Federate):
                 )
                 return self.gly.chiller_kw + 2.2 * speed**3
             case "load.air.kw":
-                if not self.on("aircomp.enable"):
+                if not (self.on("aircomp.enable") and self.bus("msb")):
                     return 0.0
                 return 12.0 if self.air.loaded else 3.5
             case "load.ro.kw":
+                if not self.bus("msb"):
+                    return 0.0
                 return 4.0 if self.ro_running else 0.3
             case "load.cip.kw":
                 if not self.bus("mcc1"):
