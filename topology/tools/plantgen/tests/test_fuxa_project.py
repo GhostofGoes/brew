@@ -1,4 +1,4 @@
-"""fuxa/build_project.py: the full and lite projects, as FUXA 1.3.5 reads them.
+"""fuxa/build_project.py: the full and lite projects, as FUXA 1.3.6 reads them.
 
 The expectations come from FUXA's source at the commit the cm-fuxa image pins:
 the Modbus driver alone applies ``divisor``; every driver applies a ``linear``
@@ -131,6 +131,18 @@ def test_fuxa_evaluated_alarms_keep_their_on_delay(bas: dict[str, Any]) -> None:
     assert seen, "some BAS alarms are delayed"
     high = next(a for a in bas["alarms"] if a["name"] == "FAC.VENT.AT01.ALM_HIGH")
     assert (high["high"]["min"], high["high"]["timedelay"]) == (15000.0, 30)
+
+
+def test_the_alarms_without_their_deadband_are_known() -> None:
+    """FUXA's alarms have no deadband, so the one alarms.json records is applied to the
+    alarms a PLC raises and to no alarm FUXA evaluates (DESIGN.md 6.5 names these)."""
+    records = json.loads((GENERATED / "full" / "alarms.json").read_text())["alarms"]
+    without: set[str] = {a["name"] for a in records if a.get("evaluator") == "fuxa" and a.get("deadband")}
+    assert without == {
+        "FAC.RTU1.TT01.ALM_HIGH",
+        "FAC.CR.TT01.ALM_HIGH",
+        *(f"FAC.VENT.AT0{n}.ALM_{level}" for n in range(1, 8) for level in ("HIGH", "HIGHHIGH")),
+    }
 
 
 def test_plc_alarm_bits_are_not_delayed_twice(scada: dict[str, Any]) -> None:

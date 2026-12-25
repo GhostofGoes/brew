@@ -655,7 +655,9 @@ def build_plant_alarm(alarm: PlantAlarm) -> dict[str, Any]:
     high and highhigh from the limit up, low and lowlow from it down, state at
     the limit. A PLC alarm bit carries its own on-delay, so FUXA adds none; an
     alarm FUXA evaluates has no PLC behind it, so FUXA applies the rationalized
-    on-delay (``timedelay``, in seconds). FUXA has no deadband."""
+    on-delay (``timedelay``, in seconds). A FUXA alarm has no deadband, so the one in
+    ``alarms.json`` is not applied to these. A FUXA tag can have one, but it would step
+    the displayed value and hold back the alarm by up to its size."""
     group: str = ".".join(alarm.name.split(".")[:2])
     built: dict[str, Any] = build_alarm(alarm)
     for level in ("highhigh", "high", "low", "info"):

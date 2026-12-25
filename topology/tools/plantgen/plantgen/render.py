@@ -886,7 +886,7 @@ def _selected(tags: list[Tag], patterns: list[str]) -> list[Tag]:
     return [t for t in tags if any(fnmatch.fnmatchcase(t.name, p) for p in patterns)]
 
 
-#: BACnet object types FUXA's BACnet driver writes (FUXA 1.3.5,
+#: BACnet object types FUXA's BACnet driver writes (FUXA 1.3.6,
 #: ``server/runtime/devices/bacnet``): for any other type its WriteProperty
 #: carries a NULL present value.
 FUXA_BACNET_WRITABLE: frozenset[str] = frozenset(
