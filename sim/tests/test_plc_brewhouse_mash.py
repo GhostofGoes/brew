@@ -326,6 +326,7 @@ def test_the_rake_runs_until_the_bed_is_open(template: st_engine.CompiledPlc) ->
 
 
 BOIL: int = 7
+WHIRLPOOL: int = 8
 
 
 def boil_scans(template: st_engine.CompiledPlc, minutes: int, dip_every: int = 0) -> int:
@@ -387,22 +388,28 @@ def test_a_write_to_any_output_of_an_entered_vessel_alarms(template: st_engine.C
             b.scan(2, **{f"BH_ENTRY_HS0{vessel}_ENTRY": 0})  # the end of the entry ends the alarm
 
 
-@pytest.mark.parametrize(("vessel", "phase"), [(MASH_TUN, MASH_STEP), (KETTLE, BOIL)], ids=["mash tun", "kettle"])
-def test_an_entry_shuts_the_steam_of_a_running_phase_at_once(
-    template: st_engine.CompiledPlc, vessel: int, phase: int
+@pytest.mark.parametrize(
+    ("vessel", "phases"),
+    [(MASH_TUN, (MASH_IN, MASH_STEP, LAUTER)), (KETTLE, (BOIL, WHIRLPOOL))],
+    ids=["mash tun", "kettle"],
+)
+def test_an_entry_shuts_the_outputs_of_a_running_phase_at_once(
+    template: st_engine.CompiledPlc, vessel: int, phases: tuple[int, ...]
 ) -> None:
     """The program holds the phase one scan after the permit. A steam valve that it left open
     until then would also look written, and raise the critical alarm on every such entry."""
-    b = Cold(template)
-    b.scan(2, BH_MLT_TT01_PV=1400)  # 12 degF under the setpoint: the mash asks for steam
-    b.start(phase)
-    steam = LOCKED[vessel][2]
-    assert b.plc.get(steam) > 0
-    b.scan(1, **{f"BH_ENTRY_HS0{vessel}_ENTRY": 1})
-    assert not any(b.plc.get(name) for name in LOCKED[vessel])
-    b.scan(5)
-    assert b.plc.get("BH_BATCH_XS01_STATE") == 3  # Held
-    assert b.plc.get("BH_ENTRY_XA01_PV") == 0 and b.plc.get("BH_ENTRY_XA02_PV") == 0
+    used: set[str] = set()
+    for phase in phases:
+        b = Cold(template)
+        b.scan(2, BH_MLT_TT01_PV=1400)  # 12 degF under the setpoint: the mash asks for steam
+        b.start(phase)
+        used |= {name for name in LOCKED[vessel] if b.plc.get(name)}
+        b.scan(1, **{f"BH_ENTRY_HS0{vessel}_ENTRY": 1})
+        assert not any(b.plc.get(name) for name in LOCKED[vessel]), phase
+        b.scan(5)
+        assert b.plc.get("BH_BATCH_XS01_STATE") == 3  # Held
+        assert b.plc.get("BH_ENTRY_XA01_PV") == 0 and b.plc.get("BH_ENTRY_XA02_PV") == 0, phase
+    assert used == set(LOCKED[vessel])  # between them the phases open every one
 
 
 class Knockout:
