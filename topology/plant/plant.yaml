@@ -2336,7 +2336,9 @@ areas:
             alarms:
               # The design target: plc-power's default for DMD.JY01.SP and the power
               # federate's demand_target_kw. The limit does not follow the operator's target.
-              - { kind: high, limit: 180.0, delay: 5m, rationale: demand-high }
+              # The battery holds the import 10 kW under it, so the deadband is less than that:
+              # the alarm ends when the battery takes the peak.
+              - { kind: high, limit: 180.0, deadband: 5.0, delay: 5m, rationale: demand-high }
           - { id: JT02.PV, desc: Service reactive power, io: relay-main.q_kvar, units: kvar, range: [-500, 500] }
           - id: ET01.PV
             desc: Service voltage, line to line

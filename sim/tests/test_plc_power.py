@@ -643,6 +643,22 @@ def test_bess_dispatch_falls_back_without_a_clock(
     assert _dispatch(make_plc, when, trusted=False, **state) == expected  # type: ignore[arg-type]
 
 
+def test_the_demand_alarm_ends_when_the_battery_takes_the_peak(
+    st_plc: st_engine.CompiledPlc,
+) -> None:
+    """The battery is off line for five minutes after an outage, so a boil raises the
+    alarm. The default deadband (15 kW) was more than the 10 kW by which the battery
+    then holds the import under the target, and the alarm stood until the boil ended."""
+    rig = Rig(st_plc, "2026-07-15T10:00:00", import_x10=2000)
+    rig.run(6 * 60)
+    assert rig.get("PWR_MAIN_JT01_ALM_HIGH")
+    held_x10 = 2000 - rig.get(DISPATCH)  # the import once the battery follows the dispatch
+    assert held_x10 == 1700
+    st_plc.set("PWR_MAIN_JT01_PV", held_x10)
+    rig.run(10)
+    assert not rig.get("PWR_MAIN_JT01_ALM_HIGH")
+
+
 # -- load shed, and the weekly exercise ---------------------------------------------------------
 
 
