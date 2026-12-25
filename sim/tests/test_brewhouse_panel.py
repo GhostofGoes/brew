@@ -183,6 +183,7 @@ def test_a_plc_that_comes_up_in_the_brew_day_gets_its_brews(full: HelicsConfig, 
     assert fed.autopilot and fed.pilot.queue == 1 and fed.pilot.mlt_brew is not None
     run_until(fed, "05:30", plc=True)
     assert fed.panel_requests == 2 and fed.panel_pending == 2
+    assert fed.proc.grist_kg < 10.0, "the batch engine mills the whole grain bill again"
     run_until(fed, "11:00", plc=True)
     assert fed.panel_requests == 2, "once"
     run_until(fed, "12:00", plc=False)

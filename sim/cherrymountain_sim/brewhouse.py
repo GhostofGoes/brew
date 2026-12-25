@@ -290,6 +290,8 @@ class Autopilot:
     whirlpool_dosed: bool
     hops_added: set[str]
     knockout_i: float
+    #: Grist in the case for the brew at the mill, kg.
+    milled_kg: float
 
     def __init__(self, recipe: Recipe) -> None:
         self.recipe = recipe
@@ -299,6 +301,7 @@ class Autopilot:
         self.whirlpool_dosed = False
         self.hops_added = set()
         self.knockout_i = 0.0
+        self.milled_kg = 0.0
 
     @property
     def strike_c(self) -> float:
@@ -325,11 +328,13 @@ class Autopilot:
         """True while a brew is at the mill or waits for its liquor, not in the tun yet."""
         return self.mlt_brew is not None and self.mlt_brew.phase in ("MILL", "HLT_HEAT")
 
-    def hand_over(self) -> int:
-        """Give up the brews that are not in the tun yet; returns how many."""
+    def hand_over(self, p: Process) -> int:
+        """Give up the brews that are not in the tun yet; returns how many. One that
+        was milled is milled again from the start, so its grist goes."""
         brews, self.queue = self.queue, 0
         if self.milling:
             self.mlt_brew = None
+            p.grist_kg = max(p.grist_kg - self.milled_kg, 0.0)
             brews += 1
         return brews
 
@@ -371,6 +376,7 @@ class Autopilot:
         if self.kettle_brew is None or self.kettle_brew.phase != "KNOCKOUT":
             c["knockout.pump_run"] = c["knockout.to_fv_valve"] = False
             c["knockout.o2_sp_slpm"] = c["knockout.glycol_valve_pct"] = 0.0
+        self.milled_kg = p.grist_kg
 
     def take_over(self, fed: BrewhouseFederate) -> None:
         """Go on with the brews that a PLC left when it stopped, from what the
@@ -820,7 +826,7 @@ class BrewhouseFederate(Federate):
             self.pilot.step(self, wall_dt_s)
         self.pilot_drove = self.autopilot
         self.plc_drove_s = 0.0 if self.autopilot else self.plc_drove_s + wall_dt_s
-        if self.plc_drove_s >= HAND_OVER_S and (brews := self.pilot.hand_over()):
+        if self.plc_drove_s >= HAND_OVER_S and (brews := self.pilot.hand_over(self.proc)):
             LOG.info("brewhouse: the PLC drives; the autopilot's waiting brews go to the panel")
             self.request_brews(brews)
         p = self.proc
