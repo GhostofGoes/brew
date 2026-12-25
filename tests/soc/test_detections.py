@@ -84,9 +84,6 @@ def test_the_tcp_rules_test_no_direction() -> None:
 def test_the_field_inventory_matches_the_topology(topology_nodes: dict[str, dict]) -> None:
     expected = {str(iface["address"]) for iface in field_interfaces(topology_nodes)}
     assert len(expected) == 17, expected
-    rule = next(line for line in rule_lines() if "sid:9000140;" in line)
-    negated = set(re.findall(r"!(\d+\.\d+\.\d+\.\d+)", rule))
-    assert negated == expected
     assert zeek_constant("field_inventory") == expected
 
 
@@ -106,6 +103,8 @@ def test_every_rule_names_its_hosts_and_its_port(topology_nodes: dict[str, dict]
     ctrl, bas = zone(topology_nodes, "plc-cellar"), zone(topology_nodes, "bas-fuxa")
     masters = [host(name, "IF1") for name in topology_nodes if name.startswith(("plc-", "rtu-"))]
     bbmds_only = (but(ot_svc, host("bas-bbmd")), "any", "47808")
+    fields = field_interfaces(topology_nodes)
+    new_hosts = {network(interface) for interface in fields} | {f"!{interface['address']}" for interface in fields}
     expected: dict[int, tuple[str, str, str]] = {
         9000110: (but(scada, ews, *masters), "any", "502"),
         9000111: (but(scada, ews), "any", "102"),
@@ -121,6 +120,7 @@ def test_every_rule_names_its_hosts_and_its_port(topology_nodes: dict[str, dict]
         **dict.fromkeys(range(9000134, 9000138), (derms, "any", "any")),
         9000138: ("any", "any", "any"),
         9000139: ("any", "any", "any"),
+        9000140: (f"[{','.join(new_hosts)}]", "any", "any"),
         9000141: (but(scada, ews), host("plc-brewhouse"), "4840"),
         9000142: (but(scada, ews), host("plc-brewhouse"), "4840"),
         9000143: ("any", host("relay-main"), "23"),
@@ -141,7 +141,6 @@ def test_every_rule_names_its_hosts_and_its_port(topology_nodes: dict[str, dict]
     for line in rule_lines():
         _action, _protocol, source, _any, _arrow, destination, port = line.partition(" (")[0].split()
         headers[int(SID.search(line)[1])] = [in_order(source), in_order(destination), in_order(port)]  # type: ignore[index]
-    del headers[9000140]  # the field inventory has a test of its own
     assert headers == {sid: [in_order(part) for part in parts] for sid, parts in expected.items()}
 
 
