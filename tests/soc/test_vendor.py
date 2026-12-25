@@ -14,6 +14,7 @@ from typing import ClassVar
 
 # First: soc_paths puts the directories of the injected scripts on sys.path.
 from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
+from test_boot_scripts import calls, run_with
 
 import cm_plc_tool
 import cm_vendor_session
@@ -133,6 +134,42 @@ def test_technicians_can_read_the_plc_credential() -> None:
     assert 'chgrp -- "$ENGINEERS" "$PLC_CREDENTIAL"' in hook and 'chmod 0640 "$PLC_CREDENTIAL"' in hook
     assert "PLC_CREDENTIAL=/etc/default/cm-ews" in hook
     assert str(cm_plc_tool.DEFAULT_SETTINGS) == "/etc/default/cm-ews"
+
+
+#: The programs of 70-ews-vendor.sh, on a file with the accounts of the EWS. chpasswd keeps its input.
+ACCOUNT_TOOLS: dict[str, str] = {
+    "id": 'grep -qx -- "${!#}" "$ACCOUNTS"',
+    "useradd": 'echo "${!#}" >> "$ACCOUNTS"',
+    "chpasswd": 'cat >> "$PASSWORDS"',
+    **dict.fromkeys(("usermod", "groupadd", "gpasswd", "chgrp", "systemctl"), ""),
+}
+
+
+@pytest.mark.parametrize("shared", [False, True], ids=["named-accounts", "shared-account"])
+def test_the_ews_gives_each_technician_the_login_of_their_connections(tmp_path: Path, shared: bool) -> None:
+    """The audit trail names a person only while each account has a password of its own and the shared
+    account of earlier versions is closed. A file without a roster can still ask for that account."""
+    settings = RIDGELINE.read_text()
+    if shared:
+        settings = re.sub(r"^VENDOR_TECH.*\n", "", settings, flags=re.M).replace("EWS_USER=ridgeline-akim", "EWS_USER=ridgeline")
+    hook = (INJECTS / "ews/70-ews-vendor.sh").read_text()
+    for path, text in (("/etc/cherrymountain/ridgeline.env", settings), ("/etc/default/cm-ews", "OPENPLC_USER=admin\n")):
+        assert f"={path}\n" in hook
+        local = tmp_path / Path(path).name
+        local.write_text(text)
+        hook = hook.replace(f"={path}\n", f"={local}\n")
+    (tmp_path / "hook").write_text(hook)
+    (tmp_path / "accounts").write_text("root\nridgeline\n")
+    files = {"ACCOUNTS": str(tmp_path / "accounts"), "PASSWORDS": str(tmp_path / "passwords")}
+    result = run_with(ACCOUNT_TOOLS, tmp_path / "hook", tmp_path, **files)
+    assert result.returncode == 0, result.stderr
+
+    technicians = cm_vendor_sql.Vendor.from_file(tmp_path / "ridgeline.env").technicians
+    assert (tmp_path / "passwords").read_text().splitlines() == [f"{t.ews_user}:{t.ews_password}" for t in technicians]
+    assert {t.ews_user for t in technicians} <= set((tmp_path / "accounts").read_text().split())
+    # An expiry date in the past also refuses a key; a locked password alone does not.
+    assert ("usermod --lock --expiredate 1 -- ridgeline" in calls(tmp_path)) != shared
+    assert (tmp_path / "cm-ews").stat().st_mode & 0o777 == 0o640
 
 
 def test_every_technician_has_a_named_account_and_own_totp() -> None:
