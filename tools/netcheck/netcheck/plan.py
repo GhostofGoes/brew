@@ -99,6 +99,9 @@ MIRRORED: tuple[str, ...] = (
     "DMZ",
 )
 
+#: The interface that the mirror app adds to malcolm (DESIGN.md 10.2).
+MIRROR_NIC: str = "mirror"
+
 #: The WireGuard tunnel network (not a VLAN).
 WG_SUBNET: str = "10.99.0.0/24"
 

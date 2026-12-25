@@ -104,6 +104,8 @@ class Variant(BaseModel):
     generated: Path
     copies: list[Copy] = []
     check_plc_zip: bool = False
+    #: Only of ci. netcheck compares the hosts of the others with their topology.
+    topology: Path | None = None
 
     @property
     def phenix_dir(self) -> Path:
@@ -116,7 +118,7 @@ class Variant(BaseModel):
 
 
 class _Strict(BaseModel):
-    """Part of the soh overlay: a key that is not listed is an error."""
+    """Part of the health checks: a key that is not listed is an error."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
@@ -171,6 +173,15 @@ class SohMetadata(_Strict):
     testReachability: str = ""  # noqa: N815
 
 
+class SohProfile(_Strict):
+    """The ``sohProfile`` that an app keeps with one of its hosts (``sohProfile`` there)."""
+
+    processes: list[str] = []
+    listeners: list[str] = []
+    customTests: list[CustomTest] = []  # noqa: N815
+    captureInterfaces: list[str] = []  # noqa: N815
+
+
 class SohOverlay(_Strict):
     """``topology/plant/soh/<variant>.yaml``."""
 
@@ -208,6 +219,7 @@ def variants() -> dict[str, Variant]:
             # app at pre-start; only ci injects statically.
             copies=_ci_copies(generated) if name == "ci" else [],
             check_plc_zip=name == "ci",
+            topology=CONFIGS / "topology-ci.yml" if name == "ci" else None,
         )
     return out
 
@@ -431,22 +443,58 @@ def sync_scenario(v: Variant, check: bool) -> list[str]:
             print(f"embedded {rel(path)} -> {rel(v.scenario)}")
     if not check and new_lines != lines:
         v.scenario.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
-    problems += check_order(v, "\n".join(new_lines) if not check else text)
+    problems += check_apps(v, "\n".join(new_lines) if not check else text)
     return problems
 
 
-def check_order(v: Variant, text: str) -> list[str]:
-    """ot-sim, cherrymountain, helics: the helics app counts the federate
-    annotations that the other two add."""
+def check_apps(v: Variant, text: str) -> list[str]:
+    """What phenix would take without a word: the order of the apps, and health checks
+    with a key or a host that does not exist."""
     try:
         doc: Any = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         return [f"{rel(v.scenario)}: {exc}"]
-    names: list[str] = [a["name"] for a in doc["spec"]["apps"]]
+    apps: list[dict[str, Any]] = doc["spec"]["apps"]
+    return [f"{rel(v.scenario)}: {p}" for p in check_order(apps) + check_soh(v, apps)]
+
+
+def check_order(apps: list[dict[str, Any]]) -> list[str]:
+    """ot-sim, cherrymountain, helics: the helics app counts the federate
+    annotations that the other two add."""
+    names: list[str] = [a["name"] for a in apps]
     idx: list[int] = [names.index(a) for a in APP_ORDER if a in names]
     if idx != sorted(idx):
-        return [f"{rel(v.scenario)}: apps must be ordered ot-sim, cherrymountain, helics"]
+        return ["apps must be ordered ot-sim, cherrymountain, helics"]
     return []
+
+
+def check_soh(v: Variant, apps: list[dict[str, Any]]) -> list[str]:
+    """The checks of the soh app and of each ``sohProfile``, wherever they come from."""
+    problems: list[str] = []
+
+    def validate(model: type[BaseModel], where: str, data: Any) -> None:
+        try:
+            model.model_validate(data)
+        except ValidationError as exc:
+            for error in exc.errors():
+                problems.append(f"{where}: {'.'.join(map(str, error['loc']))}: {error['msg']}")
+
+    for app in apps:
+        if app["name"] == OVERLAY_APP:
+            validate(SohMetadata, "soh", app.get("metadata") or {})
+        for host in app.get("hosts") or []:
+            profile: Any = (host.get("metadata") or {}).get("sohProfile")
+            if profile is not None:
+                validate(SohProfile, f"{app['name']} {host.get('hostname')} sohProfile", profile)
+    if v.topology is not None and not problems:
+        nodes: set[str] = {n["general"]["hostname"] for n in load_yaml(v.topology)["spec"]["nodes"]}
+        for app in (a for a in apps if a["name"] == OVERLAY_APP):
+            md: dict[str, Any] = app.get("metadata") or {}
+            named: set[str] = {h for key in SOH_HOST_MAPS for h in md.get(key) or {}}
+            for probe in md.get("testCustomReachability") or []:
+                named |= {probe["src"], probe["dst"].partition("|")[0]}
+            problems += [f"soh: no host {h} in {rel(v.topology)}" for h in sorted(named - nodes)]
+    return problems
 
 
 # --- file copies --------------------------------------------------------------

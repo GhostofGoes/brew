@@ -1049,8 +1049,16 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
                 out.append(_err(c, "dmz-vpn wireguard needs boot: true"))
     mirror: m.App | None = v.scenario.app("mirror")
     if mirror is not None:
+        # Anything else leaves Malcolm blind. The app adds the interface to the host, with
+        # the name that it reads here.
+        if [h.get("hostname") for h in mirror.hosts] != ["malcolm"]:
+            out.append(_err(c, "the mirror app must copy to malcolm, and to no other host"))
         for h in mirror.hosts:
             hmd: dict[str, Any] = h.get("metadata") or {}
+            if hmd.get("interface") != plan.MIRROR_NIC:
+                out.append(_err(c, f"mirror interface must be {plan.MIRROR_NIC}, where Malcolm captures"))
+            if hmd.get("setupOVS") is not True:
+                out.append(_err(c, "the mirror app needs setupOVS: true"))
             listed: list[str] = hmd.get("vlans") or []
             for vlan in listed:
                 if vlan not in plan.MIRRORED:
