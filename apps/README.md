@@ -20,7 +20,7 @@ subclass `ComponentBase`, `plantevent` with a Pydantic `metadata_model`.
 ```text
 apps/
 ├── Dockerfile                 phenix image with the executables
-├── pyproject.toml             package, entry points, ruff, mypy, pytest
+├── pyproject.toml             package, entry points, ruff, pytest
 └── cherrymountain_apps/
     ├── simctl.py              event API client and cc tunnel lookup (shared)
     ├── cherrymountain/        the app: metadata, validation, render, soh, kpi

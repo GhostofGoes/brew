@@ -116,6 +116,28 @@ def test_the_document_names_every_suite(document: str) -> None:
     assert [name for name in SUITES if f"`{name}`" not in text] == []
 
 
+def test_a_package_has_one_version_in_all_hooks() -> None:
+    """ty checks the code against the packages that it is tested with."""
+    versions: dict[str, set[str]] = {}
+    for hook in HOOKS.values():
+        for pin in hook.get("additional_dependencies", []):
+            versions.setdefault(re.split(r"==| @ ", pin)[0].lower(), set()).add(pin)
+    assert {name: pins for name, pins in versions.items() if len(pins) > 1} == {}
+
+
+def test_ty_checks_the_python_scripts_without_an_extension() -> None:
+    """ty finds a Python file by its extension, so the others have to be listed."""
+    ty = tomllib.loads((ROOT / "ty.toml").read_text())
+    listed = subprocess.run(
+        ["git", "grep", "-lIE", "^#!.*python", "--", ":!*.py", *(f":!{path}" for path in ty["src"]["exclude"])],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert set(listed.stdout.splitlines()) <= set(ty["src"]["include"])
+
+
 def test_the_bacnet_suite_has_the_ot_sim_of_the_image() -> None:
     image = (ROOT / "images" / "cm-otsim.yml").read_text()
     commit = re.search(r"^ *OTSIM_REF=([0-9a-f]{40})$", image, re.M)

@@ -32,10 +32,7 @@ test = [
     "pytest-mock>=3.14",
 ]
 dev = [
-    "mypy>=1.11",
     "ruff==0.17.6",
-    "types-PyYAML",
-    "types-requests",
 ]
 
 [project.scripts]
@@ -86,14 +83,3 @@ ignore = ["E501"]
 [tool.ruff.lint.isort]
 known-first-party = ["cherrymountain_apps"]
 known-third-party = ["phenix_apps"]
-
-[tool.mypy]
-python_version = "3.12"
-files = ["cherrymountain_apps"]
-warn_unused_ignores = true
-check_untyped_defs = true
-
-# phenix-apps ships no py.typed marker, and these have no stubs.
-[[tool.mypy.overrides]]
-module = ["phenix_apps.*", "box.*", "minimega.*", "mako.*", "plantgen.*"]
-ignore_missing_imports = true

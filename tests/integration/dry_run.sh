@@ -34,7 +34,8 @@ root=$(cd "${here}/../.." && pwd)
 # commit in its .github/e2e/minimega.ref. Move the two together.
 PHENIX_IMAGE="${CM_PHENIX_IMAGE:-ghcr.io/ghostofgoes/sceptre-phenix/phenix:ci-e2e-minimega@sha256:f96d6078f8217de7756b522447fb187ec72cea7abf26ac44fb8d5a6dd84f95fd}"
 MINIMEGA_IMAGE=ghcr.io/sandia-minimega/minimega:b5c533c@sha256:4eee1e32576da69fa14f35b6ea4102d63dd6cb47226a6da1b335558be9ea6950
-apps_commit="${CM_APPS_COMMIT:-$(sed -n 's/.*sceptre-phenix-apps@\([0-9a-f]\{40\}\)#.*/\1/p' "${root}/prek.toml")}"
+# Two hooks pin the same commit (tools/ci/tests); the first one is enough.
+apps_commit="${CM_APPS_COMMIT:-$(sed -n '/.*sceptre-phenix-apps@\([0-9a-f]\{40\}\)#.*/{s//\1/p;q;}' "${root}/prek.toml")}"
 
 # variant -> workflow file and branch name, as in USER_GUIDE.md
 declare -A workflow=([ci]=phenix-ci.yml [lite]=phenix-lite.yml [full]=phenix.yml)

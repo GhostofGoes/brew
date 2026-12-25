@@ -263,6 +263,41 @@ priority = "check"
 repo = "local"
 
 [[repos.hooks]]
+# Types of all Python in the repository but the spikes; the settings are in ty.toml.
+# Astral's own hook (ty-pre-commit) installs the packages of one project each time it
+# runs. Here there are several projects, and only prek installs. So the packages that
+# the code imports are listed, at the versions of the test hooks; ty.toml names those
+# that are left out. A change of one file, or its removal, can make another file wrong,
+# so ty checks everything on every commit (a second or two).
+id = "ty"
+name = "ty (Python types)"
+language = "python"
+entry = "ty check --no-progress"
+additional_dependencies = [
+    "ty==1.1.0",
+    "bacpypes3==0.1.0",
+    "helics==3.6.1",
+    "jsonschema==4.26.0",
+    "Mako==1.4.3",
+    "opendssdirect.py==0.9.4",
+    "otsim @ https://github.com/patsec/ot-sim/archive/15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da.tar.gz#subdirectory=src/python",
+    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@4bde0bd0a79b9d279c43ad7015b2c043a19d19d7#subdirectory=src/python",
+    "pydantic==2.14.4",
+    "pytest==9.2.0",
+    "pytest-mock==3.17.0",
+    "python-box==7.2.0",
+    "pyzmq==27.3.0",
+    "requests==2.34.2",
+    "scapy==2.6.1",
+    "simpy==4.1.2",
+    "types-PyYAML==6.0.12.20261122",
+    "websockets==17.4",
+]
+always_run = true
+pass_filenames = false
+priority = "check"
+
+[[repos.hooks]]
 # Shell embedded in phenix Image configs (spec.scripts). shellcheck comes from
 # shellcheck-py, so this needs nothing installed on the machine.
 id = "cm-image-shellcheck"
