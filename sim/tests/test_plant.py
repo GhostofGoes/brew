@@ -454,6 +454,7 @@ def test_event_api_contract(
             {"event": "weather-step", "delta_f": 10, "duration": "1h"},
             {"event": "weather-step", "delta_f": True},
             {"event": "weather-step", "delta_f": 10, "duration": 10**400},
+            {"event": "jam", "duration": -(10**400)},
             {"event": "co2-release", "fv": "FV-999"},
             {"event": "co2-release", "fv": "FV-105"},
             {"event": "co2-release", "fv": "banana"},

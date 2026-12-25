@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import queue
 import re
 import threading
@@ -139,12 +138,12 @@ def _check_duration(params: dict[str, Any], kind: str, *, zero_ok: bool = False)
         return
     value = params["duration"]
     low = "0 or more" if zero_ok else "more than 0"
+    # Comparisons only: NaN fails them, and math.isfinite overflows on a huge integer.
     if (
         not isinstance(value, int | float)
         or isinstance(value, bool)
-        or value > MAX_DURATION_S  # before isfinite, which overflows on a huge int
-        or not math.isfinite(value)
         or not (value >= 0 if zero_ok else value > 0)
+        or not value <= MAX_DURATION_S
     ):
         raise ValueError(
             f"{kind} duration is a number of seconds, {low} and at most {MAX_DURATION_S:.0f}"
@@ -425,7 +424,8 @@ class EventApi:
         waits for a federate), ``stalled`` when its last step is more than
         :data:`STALLED_AFTER_S` old, and ``degraded`` while a federate it
         subscribes to has stopped publishing (``silent`` has the seconds since
-        each one's last value; all of them when the broker is lost). The API
+        each one's last value; all of them when the broker is lost, or
+        stopped because a part was killed, DESIGN.md §15.9). The API
         itself answers in all four, so a 200 alone does not say the plant is
         running."""
         with self.lock:

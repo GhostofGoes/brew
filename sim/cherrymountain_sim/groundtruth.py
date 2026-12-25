@@ -351,6 +351,7 @@ class TruthWriter:
             return
         self.retry = []
         if state != "ok":
+            self.tries = 0
             LOG.warning(
                 "ground truth: %d documents refused: %s",
                 len(items),

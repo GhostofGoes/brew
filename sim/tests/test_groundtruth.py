@@ -257,7 +257,9 @@ def test_a_refused_batch_and_an_endless_temporary_error_are_given_up(
     writer = writer_for(opensearch.url)
     writer._flush()
     writer.record(fed)
-    opensearch.faults = [400]
+    opensearch.faults = [503, 400]
+    writer._flush()
+    assert writer.retry
     writer._flush()
     assert not writer.retry and not opensearch.docs
 
