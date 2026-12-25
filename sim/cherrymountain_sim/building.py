@@ -123,6 +123,9 @@ class Taproom(BaseModel):
     volume_m3: float = 1500.0
     supply_air_c: float = 23.0
     power_kw: float = 0.0
+    #: The thermostat's two calls for cooling. The compressors are the BACnet outputs.
+    cool_call1: bool = False
+    cool_call2: bool = False
 
 
 class ColdRoom(BaseModel):
@@ -308,23 +311,22 @@ class BuildingFederate(Federate):
             self.num("bas-rtu-taproom.heat_sp_f") - (0 if mode == 1 else 8)
         )
         t = tap.t_air_c
-        loc["bas-rtu-taproom.cool_stage1"] = t > cool_sp + 0.3 or (
-            bool(loc["bas-rtu-taproom.cool_stage1"]) and t > cool_sp - 0.3
-        )
-        loc["bas-rtu-taproom.cool_stage2"] = t > cool_sp + 1.1 or (
-            bool(loc["bas-rtu-taproom.cool_stage2"]) and t > cool_sp + 0.3
-        )
+        tap.cool_call1 = t > cool_sp + 0.3 or (tap.cool_call1 and t > cool_sp - 0.3)
+        tap.cool_call2 = t > cool_sp + 1.1 or (tap.cool_call2 and t > cool_sp + 0.3)
         loc["bas-rtu-taproom.heat"] = t < heat_sp - 0.3 or (
             bool(loc["bas-rtu-taproom.heat"]) and t < heat_sp + 0.3
         )
-        free = t_out < t - 3.0 and bool(loc["bas-rtu-taproom.cool_stage1"])
+        # Cool outdoor air does the first stage alone, and the second call then starts
+        # the first compressor.
+        free = mode == 1 and t_out < t - 3.0 and tap.cool_call1
+        loc["bas-rtu-taproom.cool_stage1"] = tap.cool_call2 if free else tap.cool_call1
+        loc["bas-rtu-taproom.cool_stage2"] = tap.cool_call2 and not free
         dcv = min(max((tap.co2_ppm - 800.0) / 400.0, 0.0), 1.0) * 50.0
         loc["bas-rtu-taproom.econ_pct"] = (
             (100.0 if free else 20.0 + dcv) if mode == 1 else 0.0
         )
-        loc["bas-rtu-taproom.supply_fan"] = mode == 1 or any(
-            bool(loc[k])
-            for k in ("bas-rtu-taproom.cool_stage1", "bas-rtu-taproom.heat")
+        loc["bas-rtu-taproom.supply_fan"] = (
+            mode == 1 or tap.cool_call1 or bool(loc["bas-rtu-taproom.heat"])
         )
         powered = self.bus("rtu")
         fan = self.on("bas-rtu-taproom.supply_fan") and powered

@@ -240,6 +240,26 @@ def test_defrost_and_occupancy_writes_reach_the_equipment(full: HelicsConfig) ->
     assert fed.values()["building/bas-coldroom.room_temp_f"] > 42.0
 
 
+@pytest.mark.parametrize(
+    ("outdoor_f", "zone_c", "damper", "compressors"),
+    [(64.0, 24.0, 100.0, 0), (64.0, 25.5, 100.0, 1), (90.0, 24.0, 20.0, 1), (90.0, 25.5, 20.0, 2)],
+)
+def test_the_economizer_takes_the_first_cooling_stage(
+    full: HelicsConfig, outdoor_f: float, zone_c: float, damper: float, compressors: int
+) -> None:
+    fed = build(full, "building")
+    assert isinstance(fed, BuildingFederate)
+    fed.write("bas-rtu-taproom.occ_mode", 1.0)
+    fed.apply_input("weather/ambient.temp_f", outdoor_f)
+    fed.tap.t_air_c, fed.tap.co2_ppm = zone_c, 500.0
+    fed.step(1.0)
+    vals = fed.values()
+    assert vals["building/bas-rtu-taproom.econ_pct"] == damper
+    stages = [vals[f"building/bas-rtu-taproom.cool_stage{n}"] for n in (1, 2)]
+    assert stages == [compressors >= 1, compressors == 2]
+    assert vals["building/bas-rtu-taproom.power_kw"] == pytest.approx(1.5 + 5.25 * compressors)
+
+
 def test_taproom_and_cold_room_hold_setpoints(full: HelicsConfig) -> None:
     """On a hot afternoon RTU-1 holds the taproom near 74 °F and the cold room
     stays near 36 °F."""
