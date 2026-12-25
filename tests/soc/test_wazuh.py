@@ -109,7 +109,7 @@ RULES_BY_ID: dict[int, Rule] = {r.id: r for r in RULES}
 #: A child of one is reported (and matched by decoded_as) under the parent's name.
 BUILTIN_DECODERS: dict[str, str] = {"kernel": r"^kernel"}
 #: The children Wazuh itself has under `kernel` (ruleset/decoders/0140-kernel_decoders.xml
-#: of 4.14.10), in file order: name, the type it gives the event, and its prematch as a
+#: of 4.14.11), in file order: name, the type it gives the event, and its prematch as a
 #: Python pattern (OS_Regex: `.` is a literal dot, `\.` any character, `\p` punctuation).
 #: Wazuh loads its own decoders first, so one of these takes a kernel line before the
 #: range's cm-fw-drop does. An event of type firewall is then only offered to rules of

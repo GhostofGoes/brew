@@ -328,7 +328,7 @@ same way, and none enables it:
 - The APT key is fetched and checked against Wazuh's published fingerprint
   (`0DCFCA5547B19D2A6099506096B3EE5F29111145`), and the repository is a deb822
   source with `Signed-By`.
-- The package is pinned to `4.14.10-1`, the version of the `cm-wazuh` manager. An
+- The package is pinned to `4.14.11-1`, the version of the `cm-wazuh` manager. An
   agent must not be newer than its manager, so change the two together.
 - The cherrymountain app's `80-cm-wazuh-agent.sh` points the agent at the manager
   and enrolls it (password enrollment, group = the node's `zone` label) at boot,
@@ -362,7 +362,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     with password logins off.
 - **Build:** the commands above, with `<name>` set to `cm-wireguard`.
 - **Used by:** `dmz-vpn`.
-- **Pinned versions:** the Wazuh agent `4.14.10-1`. `wireguard-tools` and
+- **Pinned versions:** the Wazuh agent `4.14.11-1`. `wireguard-tools` and
   `python3-pip` follow noble; pydantic is pinned at 2.14.4 (noble's own is 1.10,
   which the range's scripts cannot use).
 
@@ -490,7 +490,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Build:** the commands above, with `<name>` set to `cm-wazuh`.
 - **Used by:** `wazuh`.
 - **Pinned versions:** `wazuh-manager`, `wazuh-indexer`, `wazuh-dashboard`
-  `4.14.10-1`, Filebeat `7.10.2-2`, and the helper files of the 4.14 release by
+  `4.14.11-1`, Filebeat `7.10.2-2`, and the helper files of the 4.14 release by
   SHA-256 (`wazuh-certs-tool.sh`, `wazuh-passwords-tool.sh`, `filebeat.yml`,
   `wazuh-template.json`, `wazuh-filebeat-0.5.tar.gz`).
 
@@ -539,7 +539,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   for the protonuke app.
 - **Used by:** `hmi-brewhouse`, `hmi-packaging`, `corp-ws`, `vendor-ws`,
   `soc-analyst`.
-- **Pinned versions:** the Wazuh agent `4.14.10-1`. Chromium is not pinned: the
+- **Pinned versions:** the Wazuh agent `4.14.11-1`. Chromium is not pinned: the
   PPA carries only its newest build (`156.0.8078.73-1xtradeb1.2404.1` when the
   dependencies were checked with `apt-get -s`; the HMI kiosk's debugging pipe and
   sign-in were run against that build, from its two packages, on noble), and the
@@ -579,7 +579,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Used by:** `ews`.
 - **Pinned versions:** OpenPLC Editor `4.3.4` (SHA-256 `27718205...124cdd2`),
   `BAC0==2026.7.25`, `pymodbus==3.16.2`, `asyncua==2.1.0`, the Wazuh agent
-  `4.14.10-1` (Chromium as in `cm-desktop`). `opcua-client` is not used: its current release needs
+  `4.14.11-1` (Chromium as in `cm-desktop`). `opcua-client` is not used: its current release needs
   Python 3.14, and noble has 3.12.
 
 ## cm-historian
@@ -607,7 +607,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Pinned versions:** `influxdb2` and `influxdb2-cli` `2.9.1-1`, Telegraf
   `1.40.3-1`, Grafana `12.4.14` (the version the brand script was checked
   against), the Wazuh agent
-  `4.14.10-1`. Mosquitto follows noble (2.0.x).
+  `4.14.11-1`. Mosquitto follows noble (2.0.x).
 
 ## kali-purple (upstream)
 

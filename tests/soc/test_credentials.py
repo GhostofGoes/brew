@@ -5,7 +5,7 @@ VMs) working. No VM, Malcolm, or Wazuh runs here: the scripts run in a temporary
 directory against stand-ins for the tools they call.
 
 The Wazuh stand-in implements what ``wazuh-passwords-tool.sh`` 4.14 does with its
-arguments, from the pinned file (sha256 ``2d085fe9...``, ``packages.wazuh.com/4.14``):
+arguments, from the pinned file (sha256 ``1f95c33a...``, ``packages.wazuh.com/4.14``):
 
 * ``-a`` generates a password for every user; ``-f FILE`` then replaces the ones the
   file names (``passwords_readFileUsers``, the ``changeall`` branch), and the tool

@@ -93,7 +93,7 @@ MALCOLM_SERVICE_IMAGE: dict[str, str] = {
 #: (create_host_path: false, so a missing one fails `compose up`), by service.
 MALCOLM_BIND_SOURCES: dict[str, str] = {"valkey": "valkey", "postgres": "postgres", "netbox": "netbox/media"}
 
-#: The <client> block of the ossec.conf that the wazuh-agent 4.14.10 package writes at
+#: The <client> block of the ossec.conf that the wazuh-agent 4.14.11 package writes at
 #: install time, the line of its inventory settings that a grep for <groups> finds,
 #: and its log readers: where journalctl exists, the package's add_localfiles.sh adds
 #: a journald reader (and leaves out auth.log, syslog, and kern.log).
@@ -463,7 +463,7 @@ def test_archives_are_written_and_shipped() -> None:
 
 
 MANAGER_SCRIPT: Path = AGENT_SCRIPT.with_name("80-cm-wazuh-manager.sh")
-#: The <auth> block of the packaged manager ossec.conf (wazuh-manager 4.14.10-1).
+#: The <auth> block of the packaged manager ossec.conf (wazuh-manager 4.14.11-1).
 STOCK_MANAGER_CONF: str = """<ossec_config>
   <auth>
     <disabled>no</disabled>
