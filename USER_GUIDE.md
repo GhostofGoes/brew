@@ -657,7 +657,7 @@ fermenter, and ready for cleaning. Open the **Batch** view and sign in as
 - If a phase takes too long, or a PLC stops answering, the engine holds the
   batch and shows an alarm on the view. Correct the cause, then press
   **Restart** or **Abort**. The time without power in an outage does not count
-  against a phase.
+  against a phase, unless it is longer than the limit of the phase.
 - Do not write to the phase and command tags while a batch runs. The engine
   holds the batch if the PLC does something that the engine did not ask for.
 

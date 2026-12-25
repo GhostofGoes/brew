@@ -255,7 +255,8 @@ lower-numbered one is empty but in entry.
 **Faults.** A phase that does not complete in its timeout holds the PLC phase,
 raises the *Timeout* alarm, and holds the batch. An outage does not use the timeout
 up: the engine leaves out the time in which plc-power reports no 480 V service
-(`PWR.DMD.XS08.SERVICE`) or load shed (`PWR.DMD.XS02.SHED`). A PLC that does not
+(`PWR.DMD.XS08.SERVICE`) or load shed (`PWR.DMD.XS02.SHED`), up to once the timeout
+itself. A PLC that does not
 answer a command in 30 s, one that aborts or loses the phase, and a PLC link down for
 60 s also hold the batch (*PLC* alarm). A phase that the PLC holds by itself (an entry permit for a vessel
 it uses, or another client's Hold), also in the second in which it starts, holds the batch
