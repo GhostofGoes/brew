@@ -26,7 +26,7 @@ the autopilot had not mashed in: they go to the panel.
 
 Simplifications: grist and liquor mix instantly; the whirlpool cools the wort
 to its stand temperature with a 5-minute time constant (the operator's
-recirculation through the HX); the CLT refills from RO water at the
+recirculation through the HX); the CLT refills from the RO permeate tank at the
 groundwater temperature.
 """
 
@@ -93,6 +93,8 @@ BOILER_W: float = 196e3
 #: which goes to the drain. plc-brewhouse (KETTLE_EMPTY) and the autopilot stop
 #: the pump at 5 %.
 KETTLE_HEEL_PCT: float = 6.0
+#: What the open CLT fill valve passes, gal/min, as long as utilities has permeate.
+CLT_FILL_GPM: float = 30.0
 #: The floor drains take 15 gal/min of what a vessel dumps, L/min. A grain-out
 #: rinses the tun for 3 minutes of that and a trub dump the kettle for 5.
 DRAIN_LPM: float = 15.0 * LPM_PER_GPM
@@ -225,6 +227,8 @@ class Process(BaseModel):
     dump_l: float = 0.0
     drain_lpm: float = 0.0
     drained_l: float = 0.0
+    #: RO permeate the CLT takes now, gal/min.
+    ro_gpm: float = 0.0
     knocking_out: bool = False
     knockout_l: float = 0.0  # wort sent to the cellar in this knockout
     brews_completed: int = 0
@@ -838,9 +842,12 @@ class BrewhouseFederate(Federate):
         boil_c = wort_boiling_point_c(self.ambient_kpa, p.kettle.plato)
         overflow_before = p.overflow_l
         self._mill(dt, powered)
-        # CLT: RO make-up at the groundwater temperature.
+        # CLT: RO make-up at the groundwater temperature, as much as utilities has.
+        p.ro_gpm = 0.0
         if self.on("clt.fill_valve"):
-            p.overflow_l += p.clt.add(30.0 * LPM_PER_GPM / 60.0 * dt, water_c)
+            supply = max(self.input("utilities/ro.supply_gpm", CLT_FILL_GPM), 0.0)
+            p.ro_gpm = min(CLT_FILL_GPM, supply)
+            p.overflow_l += p.clt.add(p.ro_gpm * LPM_PER_GPM / 60.0 * dt, water_c)
         if self.on("hlt.fill_valve"):
             p.overflow_l += p.hlt.add(
                 p.clt.take(40.0 * LPM_PER_GPM / 60.0 * dt), p.clt.temp_c
@@ -1129,6 +1136,8 @@ class BrewhouseFederate(Federate):
                 return p.glycol_w / 1e3
             case "drain.gpm":
                 return p.drain_lpm / LPM_PER_GPM
+            case "ro.draw_gpm":
+                return p.ro_gpm
             case "hood.heat_kw":
                 return p.hood_w / 1e3
             case "knockout.gpm":

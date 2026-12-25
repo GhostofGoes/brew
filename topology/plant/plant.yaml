@@ -130,6 +130,7 @@ federates:
       - { key: steam.demand_kw, type: double, units: kW, desc: "Steam demand of the HLT, MLT, and kettle jackets (to the boiler)" }
       - { key: glycol.load_kw, type: double, units: kW, desc: Knockout HX stage-2 heat into the glycol loop (to utilities) }
       - { key: drain.gpm, type: double, units: gal/min, desc: Brewhouse drain flow to wastewater }
+      - { key: ro.draw_gpm, type: double, units: gal/min, desc: RO permeate that the cold liquor tank takes (from utilities) }
       - { key: hood.heat_kw, type: double, units: kW, desc: Kettle vapor and heat released into the brewhouse (to building) }
       - { key: knockout.gpm, type: double, units: gal/min, desc: Wort flow to the fermenter at knockout (to cellar) }
       - { key: knockout.plato, type: double, units: degP, desc: Strength of the kettle's wort (to cellar) }
@@ -145,6 +146,8 @@ federates:
       # Glycol supply pressure: the flow through the knockout HX follows it (none
       # with the pumps off; the default is full flow).
       - { key: utilities/glycol.pump_psig, type: double, units: psig, default: 45.0 }
+      # What the permeate tank can give: the cold liquor tank fills with no more.
+      - { key: utilities/ro.supply_gpm, type: double, units: gal/min, default: 30.0 }
   utilities:
     host: sim-process
     period_s: 1.0
@@ -153,6 +156,7 @@ federates:
       - { key: glycol.supply_f, type: double, units: degF, desc: Glycol supply temperature (to cellar and brewhouse) }
       - { key: steam.psig, type: double, units: psig, desc: Steam header pressure (to brewhouse) }
       - { key: air.psig, type: double, units: psig, desc: Compressed-air header pressure (to packaging) }
+      - { key: ro.supply_gpm, type: double, units: gal/min, desc: "RO permeate the storage tank can give; once it is empty, what the skid makes (to brewhouse)" }
       # The CO2 supply header pressure (to cellar and packaging) is the co2
       # device's supply_psig point (UTL.CO2.PT02.PV), published under the same
       # key, utilities/co2.supply_psig; an output too would publish it twice.
@@ -167,6 +171,7 @@ federates:
       - { key: brewhouse/glycol.load_kw, type: double, units: kW, default: 0.0 }
       - { key: brewhouse/steam.demand_kw, type: double, units: kW, default: 0.0 }
       - { key: brewhouse/drain.gpm, type: double, units: gal/min, default: 0.0 }
+      - { key: brewhouse/ro.draw_gpm, type: double, units: gal/min, default: 0.0 }
       - { key: packaging/co2.draw_slpm, type: double, units: L/min, default: 0.0 }
       - { key: building/co2.leak_slpm, type: double, units: L/min, default: 0.0 }
       - { key: packaging/air.demand_scfm, type: double, units: scfm, default: 10.0 }
@@ -459,6 +464,8 @@ device_types:
     conductivity_us: { type: analog-read, scaling: 0 }
     running: { type: binary-read }
     run: { type: binary-read-write }
+  permeate-tank:
+    level_pct: { type: analog-read, scaling: 1 }
   wastewater:
     level_pct: { type: analog-read, scaling: 1 }
     ph: { type: analog-read, scaling: 2 }
@@ -2186,7 +2193,7 @@ areas:
             alarms:
               - { kind: high, limit: 50.0, delay: 10m, rationale: ro-conductivity-high, suppress: YS01.PV }
           - { id: YS01.PV, desc: RO skid running, io: ro.running }
-          - { id: HS01.CMD, desc: RO skid run command, io: ro.run }
+          - { id: HS01.CMD, desc: "RO skid run command (on the permeate tank's level, UTL.PWT.LT01)", io: ro.run }
 
       - id: WWN
         name: Wastewater neutralization
@@ -2272,13 +2279,22 @@ areas:
           - { id: XS08.PV, desc: "FV-104 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS14.CIP_OK }
           - { id: XS09.PV, desc: "BBT-201 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS15.CIP_OK }
           - { id: XS10.PV, desc: "BBT-202 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS16.CIP_OK }
-          # Last in the unit and the area, so that it takes the next free coil and
-          # moves no other address.
+          # The last coil of the unit and the area, so that it moves no other address.
           - id: XA01.PV
             desc: "CIP held: return flow or route lost (the pumps stay off until Hold and Resume, or Abort)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: cip-no-return-flow }
+
+      # The RO skid fills this tank and the cold liquor tank draws from it. Last in
+      # the area, so that its register moves none of the others.
+      - id: PWT
+        name: RO permeate storage tank (1,000 gal)
+        model: permeate-tank
+        devices:
+          - { name: permeate, type: permeate-tank }
+        tags:
+          - { id: LT01.PV, desc: RO permeate tank level, io: permeate.level_pct, units: "%", range: [0, 100] }
 
   - id: PWR
     name: Electrical

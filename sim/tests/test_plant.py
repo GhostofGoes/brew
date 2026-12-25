@@ -15,6 +15,7 @@ from typing import Any, NamedTuple
 import pytest
 
 from cherrymountain_sim import packaging, simctl, utilities
+from cherrymountain_sim.brewhouse import BrewhouseFederate
 from cherrymountain_sim.building import BuildingFederate
 from cherrymountain_sim.federate import CellarFederate, ClockConfig, HelicsConfig, build
 from cherrymountain_sim.groundtruth import TruthWriter
@@ -410,6 +411,53 @@ def test_the_operator_empties_the_neutralization_tank_between_two_levels(full: H
         valve.append(fed.on("wwn.discharge_valve"))
     assert fed.wwn.discharged_l > 1000.0
     assert 2 <= sum(a != b for a, b in zip(valve, valve[1:], strict=False)) < 10
+
+
+def test_the_ro_skid_makes_what_a_brew_day_takes(full: HelicsConfig) -> None:
+    """The skid ran all day on every day, and the cold liquor tank filled at three
+    times what it makes. It now runs for the liters the brewhouse takes, and its
+    tank carries a double brew without running empty."""
+    lf = LocalFederation(full, ["brewhouse", "utilities"])
+    utl = lf.feds["utilities"]
+    assert isinstance(utl, UtilitiesFederate)
+    start_l = lowest_l = utl.ro_l
+    made_l = taken_l = 0.0
+    runs = 0
+    for _ in range(14 * 3600):
+        was_running = utl.ro_running
+        lf.step(1.0)
+        made_l += float(lf.values["utilities/ro.permeate_gpm"]) * utilities.LPM_PER_GPM / 60.0
+        taken_l += float(lf.values["brewhouse/ro.draw_gpm"]) * utilities.LPM_PER_GPM / 60.0
+        lowest_l = min(lowest_l, utl.ro_l)
+        runs += utl.ro_running and not was_running
+    assert taken_l > 5000.0
+    assert made_l - taken_l == pytest.approx(utl.ro_l - start_l, abs=5.0)
+    assert lowest_l > 0.2 * utilities.RO_TANK_L
+    assert not utl.ro_running and utl.ro_pct >= utilities.RO_START_PCT  # full again
+    assert runs <= 5
+
+
+def test_the_cold_liquor_tank_takes_no_water_without_permeate(full: HelicsConfig) -> None:
+    lf = LocalFederation(full, ["brewhouse", "utilities"])
+    brew, utl = lf.feds["brewhouse"], lf.feds["utilities"]
+    assert isinstance(brew, BrewhouseFederate) and isinstance(utl, UtilitiesFederate)
+
+    def filled_l(seconds: int, run: bool) -> float:
+        """What the cold liquor tank gains in this time, with its fill valve open."""
+        brew.write("clt.fill_valve", True)
+        utl.write("ro.run", run)
+        lf.run(3)
+        before = brew.proc.clt.liters
+        lf.run(seconds)
+        return brew.proc.clt.liters - before
+
+    brew.proc.clt.liters = 1000.0
+    minute_l = 10.0 * utilities.LPM_PER_GPM  # what the skid makes in one
+    assert filled_l(60, run=False) == pytest.approx(3 * minute_l, rel=0.01)
+    utl.ro_l = 0.0
+    assert filled_l(60, run=False) == 0.0
+    assert filled_l(60, run=True) == pytest.approx(minute_l, rel=0.05)
+    assert utl.ro_l < 2 * utilities.RO_TANK_MIN_L
 
 
 def test_brewhouse_brew_day(full: HelicsConfig) -> None:

@@ -6,10 +6,12 @@
     stages the compressors itself), and the glycol pump speed held on supply
     pressure by an integral controller. The header answers the pumps at once, but
     the remote I/O passes values on once a second, so the speed moves slowly.
-  - Steam, air, RO: enables and the boiler pressure setpoint (12 psig: the
+  - Steam and air: enables and the boiler pressure setpoint (12 psig: the
     boiler is an ASME Section IV unit with its safety valve at the 15 psig
     MAWP, DESIGN.md 18A.3). The boiler's low-water cutoff is a hardwired trip;
     the PLC also drops the enable.
+  - RO skid: on demand, by the level of the permeate tank that the cold liquor
+    tank draws from (UTL.PWT.LT01): on below RO_START, off at RO_STOP.
   - CO2 supply shutoff (DESIGN.md 6.7, Denver IFC 5307): UTL.CO2.XS01.CO2_OK is
     the bas-vent shutoff relay, hardwired and de-energize to trip (it drops at
     30,000 ppm in any area and when the detection panel has failed or its
@@ -64,6 +66,8 @@ PROGRAM plc_utilities
     PUMP_RATE : REAL := 0.02;         (* % x 10 per scan and psig x 10 of error: 2 % a second at 10 psig *)
     BOILER_SP : UINT := 120;          (* 12.0 psig, below the 15 psig safety valve *)
     CO2_RESET_DELAY : TIME := T#60s;  (* relay healthy this long before a reset *)
+    RO_START : UINT := 800;           (* 80 % *)
+    RO_STOP : UINT := 950;            (* 95 % *)
     PH_CAUSTIC_ON : UINT := 650;
     PH_CAUSTIC_OFF : UINT := 700;
     PH_ACID_ON : UINT := 850;
@@ -86,6 +90,7 @@ PROGRAM plc_utilities
     started : BOOL := FALSE;
     err : DINT;
     pump_speed : REAL := 800.0;       (* % x 10; 82 % holds 30 psig *)
+    ro_fill : BOOL;
     caustic_dose : BOOL;
     acid_dose : BOOL;
     discharge : BOOL;
@@ -159,7 +164,13 @@ PROGRAM plc_utilities
   END_IF;
   UTL_CO2_XS02_SHUTOFF := co2_shutoff;
   UTL_CO2_XV01_CMD := UTL_CO2_XS01_CO2_OK AND NOT co2_shutoff;
-  UTL_RO_HS01_CMD := TRUE;
+  (* A tank that has not been read yet shows 0 and starts the skid: it does no harm. *)
+  IF UTL_PWT_LT01_PV < RO_START THEN
+    ro_fill := TRUE;
+  ELSIF UTL_PWT_LT01_PV >= RO_STOP THEN
+    ro_fill := FALSE;
+  END_IF;
+  UTL_RO_HS01_CMD := ro_fill;
 
   (* ---- wastewater neutralization --------------------------------------------------- *)
   IF UTL_WWN_AT01_PV < PH_CAUSTIC_ON THEN

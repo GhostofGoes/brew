@@ -799,6 +799,7 @@ def utilities(plant: Plant) -> Screen:
     c.label(1088, 132, "running", size=10, color=INK)
     row(c, 1056, 180, "Product", "UTL.RO.FT01.PV", 1, "gal/min", 120)
     row(c, 1056, 204, "Conductivity", "UTL.RO.AT01.PV", 0, "µS/cm", 120)
+    row(c, 1056, 228, "Permeate tank", "UTL.PWT.LT01.PV", 0, "%", 120)
 
     c.card(20, 388, 360, 416, "Wastewater neutralization")
     c.rect(40, 440, 200, 150, radius=3)
