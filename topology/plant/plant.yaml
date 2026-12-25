@@ -1046,15 +1046,15 @@ alarm_rationale:
     response_time: 10m
   steam-pressure-low:
     priority: medium
-    cause: Boiler disabled, feeder open, or demand above 200 kW
+    cause: Boiler disabled, feeder open (as in an outage or a load shed), or demand above 200 kW
     consequence: Slow heating; the boil may not reach vigor
-    action: Check the boiler enable, its feeder breaker, and the steam demand
+    action: Check the boiler enable, its feeder breaker, and the steam demand; after an outage plc-power recloses the feeder
     response_time: 10m
   air-pressure-low:
     priority: medium
-    cause: Compressor off or failed, or a large leak
+    cause: Compressor off or failed, its 480 V supply dead (an outage), or a large leak
     consequence: Pneumatic valves and the bottling line stop
-    action: Check the compressor and the dryer; look for leaks
+    action: Check the supply, the compressor, and the dryer; look for leaks
     response_time: 10m
   co2-supply-low:
     priority: medium
