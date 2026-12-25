@@ -2479,7 +2479,7 @@
         {
           "id": "t_5400ad86-dd62-58b6-8767-888b12e199ee",
           "name": "CEL.ENTRY.XS11.CIP_OK",
-          "label": "FV-101 CIP permitted, not in entry (peer status for plc-utilities)",
+          "label": "FV-101 CIP permitted: empty and not in entry (peer status for plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 48,
@@ -2488,7 +2488,7 @@
         {
           "id": "t_a71afe80-b0e4-57b2-9de2-daa33a242790",
           "name": "CEL.ENTRY.XS12.CIP_OK",
-          "label": "FV-102 CIP permitted, not in entry (peer status for plc-utilities)",
+          "label": "FV-102 CIP permitted: empty and not in entry (peer status for plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 49,
@@ -2497,7 +2497,7 @@
         {
           "id": "t_5588551a-582c-59f9-94c2-5f04f3f08de5",
           "name": "CEL.ENTRY.XS13.CIP_OK",
-          "label": "FV-103 CIP permitted, not in entry (peer status for plc-utilities)",
+          "label": "FV-103 CIP permitted: empty and not in entry (peer status for plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 50,
@@ -2506,7 +2506,7 @@
         {
           "id": "t_e7e71593-5d8a-5397-81a9-32a5eee01ddc",
           "name": "CEL.ENTRY.XS14.CIP_OK",
-          "label": "FV-104 CIP permitted, not in entry (peer status for plc-utilities)",
+          "label": "FV-104 CIP permitted: empty and not in entry (peer status for plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 51,
@@ -2515,7 +2515,7 @@
         {
           "id": "t_42489712-58ca-5f78-990b-804937d6fa94",
           "name": "CEL.ENTRY.XS15.CIP_OK",
-          "label": "BBT-201 CIP permitted, not in entry (peer status for plc-utilities)",
+          "label": "BBT-201 CIP permitted: empty and not in entry (peer status for plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 52,
@@ -2524,7 +2524,7 @@
         {
           "id": "t_931f2419-0b9a-5f2d-b699-01850ae666c8",
           "name": "CEL.ENTRY.XS16.CIP_OK",
-          "label": "BBT-202 CIP permitted, not in entry (peer status for plc-utilities)",
+          "label": "BBT-202 CIP permitted: empty and not in entry (peer status for plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 53,
@@ -5088,7 +5088,7 @@
         {
           "id": "t_bb66ed69-9d1c-5bd1-af34-cb1ec46d7825",
           "name": "UTL.CIP.XS02.ROUTE_OK",
-          "label": "CIP route verified (the swing panel is on the circuit and the cellar permits it)",
+          "label": "CIP route verified (the swing panel is on the circuit, and the cellar has no transfer and permits the vessel)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 21,
@@ -5115,7 +5115,7 @@
         {
           "id": "t_b81a52be-1bac-5032-a2b8-252a34532fea",
           "name": "UTL.CIP.XS05.PV",
-          "label": "FV-101 not in entry (peer read from plc-cellar)",
+          "label": "FV-101 CIP permitted: empty and not in entry (peer read from plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 963,
@@ -5124,7 +5124,7 @@
         {
           "id": "t_a39f9670-06bf-57d7-9687-f6295cec828a",
           "name": "UTL.CIP.XS06.PV",
-          "label": "FV-102 not in entry (peer read from plc-cellar)",
+          "label": "FV-102 CIP permitted: empty and not in entry (peer read from plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 964,
@@ -5133,7 +5133,7 @@
         {
           "id": "t_c83c5da5-ad10-513b-a007-81a457cd8d15",
           "name": "UTL.CIP.XS07.PV",
-          "label": "FV-103 not in entry (peer read from plc-cellar)",
+          "label": "FV-103 CIP permitted: empty and not in entry (peer read from plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 965,
@@ -5142,7 +5142,7 @@
         {
           "id": "t_e6a41d07-a59d-5fb9-8f68-299f25feba68",
           "name": "UTL.CIP.XS08.PV",
-          "label": "FV-104 not in entry (peer read from plc-cellar)",
+          "label": "FV-104 CIP permitted: empty and not in entry (peer read from plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 966,
@@ -5151,7 +5151,7 @@
         {
           "id": "t_7a456c04-27f9-5574-922d-ce606076b02d",
           "name": "UTL.CIP.XS09.PV",
-          "label": "BBT-201 not in entry (peer read from plc-cellar)",
+          "label": "BBT-201 CIP permitted: empty and not in entry (peer read from plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 967,
@@ -5160,7 +5160,7 @@
         {
           "id": "t_61e2bde0-1082-57d3-b255-ca98285daecf",
           "name": "UTL.CIP.XS10.PV",
-          "label": "BBT-202 not in entry (peer read from plc-cellar)",
+          "label": "BBT-202 CIP permitted: empty and not in entry (peer read from plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 968,
@@ -5938,6 +5938,24 @@
           "type": "Bool",
           "memaddress": "000000",
           "address": 21,
+          "access": "read"
+        },
+        {
+          "id": "t_a5b1ed03-b13b-55e6-91f8-6da3cfdc730e",
+          "name": "PWR.DMD.XS11.EP1DEAD",
+          "label": "EP-1 without power (no utility service, and the genset does not carry it)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 22,
+          "access": "read"
+        },
+        {
+          "id": "t_f0e3e9b6-f023-58ee-9277-43dad111871b",
+          "name": "PWR.DMD.XS11.ALM_STATE",
+          "label": "EP-1 without power (no utility service, and the genset does not carry it): state alarm (high)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 23,
           "access": "read"
         }
       ]

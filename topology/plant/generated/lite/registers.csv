@@ -486,3 +486,5 @@ PWR.DMD.XS08.SERVICE,binary-read,,,,,,,,plc-power,%QX2.1,coil,1,17,000000,18,rea
 PWR.DMD.XS09.RESERVE,binary-read,,,,,,,,plc-power,%QX2.2,coil,1,18,000000,19,read
 PWR.DMD.XS10.FUELLOW,binary-read,,,,,,,,plc-power,%QX2.3,coil,1,19,000000,20,read
 PWR.DMD.XS10.ALM_STATE,binary-read,,,,,,,,plc-power,%QX2.4,coil,1,20,000000,21,read
+PWR.DMD.XS11.EP1DEAD,binary-read,,,,,,,,plc-power,%QX2.5,coil,1,21,000000,22,read
+PWR.DMD.XS11.ALM_STATE,binary-read,,,,,,,,plc-power,%QX2.6,coil,1,22,000000,23,read
