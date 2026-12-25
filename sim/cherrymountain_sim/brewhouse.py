@@ -1127,7 +1127,9 @@ class BrewhouseFederate(Federate):
         p.wort_lpm = (
             self.num("knockout.pump_speed_pct") / 100 * 120.0 if running else 0.0
         )
-        if not self.on("knockout.to_fv_valve"):
+        # With every knockout inlet in the cellar shut, the pump runs against a
+        # closed line and the wort stays in the kettle.
+        if not self.on("knockout.to_fv_valve") or self.input("cellar/knockout.path_open", 1.0) < 0.5:
             p.wort_lpm = 0.0
         out = p.kettle.take(p.wort_lpm / 60.0 * dt)
         p.wort_lpm = out / dt * 60.0

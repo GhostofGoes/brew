@@ -144,6 +144,9 @@ class BrightTank:
     psv: ReliefValve
     #: Cleaned since it was last emptied (it matters while the tank is empty).
     clean: bool
+    #: Drained and open to the room, for cleaning, until beer goes in again. The
+    #: top-pressure regulator is shut off meanwhile.
+    vented: bool
 
     def __init__(
         self,
@@ -192,6 +195,7 @@ class BrightTank:
         self.jacket_w = 0.0
         self.psv = ReliefValve(self.cfg.relief)
         self.clean = True
+        self.vented = phase == "empty"
 
     # -- state -------------------------------------------------------------------------
 
@@ -276,6 +280,7 @@ class BrightTank:
         taken = min(max(liters, 0.0), max(self.capacity_l - self.liquid_l, 0.0))
         if taken <= 0:
             return 0.0
+        self.vented = False
         head = self.pressure_psia
         total = self.liquid_l + taken
         zone = self.vessel.zones[0]
@@ -301,6 +306,14 @@ class BrightTank:
             self.co2_vol = 0.0
             self.clean = False
         return taken
+
+    def open_up(self) -> float:
+        """Drain what is left to the drain and blow the head down, outdoors, for
+        a cleaning; returns the liters drained."""
+        left = self.draw(self.liquid_l)
+        self.vented = True
+        self.gas_mol = self._mol_at(self.ambient_psia)
+        return left
 
     def step(
         self,
@@ -349,7 +362,9 @@ class BrightTank:
         self.gas_mol += stone_mol - dissolved_mol
         # Serving: the regulator holds top pressure from the supply.
         self.regulator_slpm = 0.0
-        if self.regulator_psia is not None and self.pressure_psia < self.regulator_psia:
+        if self.vented:
+            self.gas_mol = self._mol_at(self.ambient_psia)
+        elif self.regulator_psia is not None and self.pressure_psia < self.regulator_psia:
             need = self._mol_at(self.regulator_psia) - self.gas_mol
             cap = self.cfg.regulator_max_slpm / MOLAR_VOLUME_STP_L / 60.0 * dt_s
             add = min(need, cap) if supply_ok else 0.0

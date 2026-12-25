@@ -424,6 +424,25 @@ def test_nothing_turns_on_a_dead_bus() -> None:
     assert fed.mcc1_kw == 0.0
 
 
+def test_wort_stays_in_the_kettle_while_no_fermenter_takes_it() -> None:
+    """The cellar has no knockout inlet open. The pump runs, and nothing is lost."""
+    fed = brewhouse(autopilot="off")
+    fed.proc.kettle.liters = 1000.0
+    fed.commands.update({
+        "knockout.pump_run": True,
+        "knockout.to_fv_valve": True,
+        "knockout.pump_speed_pct": 70.0,
+    })
+    fed.apply_input("cellar/knockout.path_open", 0.0)
+    brew_hours(fed, 0.1)
+    assert fed.output_value("knockout.gpm") == 0.0
+    assert fed.proc.kettle.liters == 1000.0
+    fed.apply_input("cellar/knockout.path_open", 1.0)
+    brew_hours(fed, 0.1)
+    assert fed.output_value("knockout.gpm") > 0.0
+    assert fed.proc.kettle.liters < 900.0
+
+
 def test_a_splash_of_wort_is_not_a_brew() -> None:
     """A brew counts once a knockout has sent 500 L or more."""
     fed = brewhouse(autopilot="off")

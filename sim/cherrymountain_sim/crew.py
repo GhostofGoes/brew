@@ -11,11 +11,21 @@ does these jobs, so the model does them when the plant's state calls for them
   the serving tank is nearly empty.
 - **Clean** an emptied fermenter or the emptied conditioning tank by hand. The
   serving tank is topped up with the same beer and is not cleaned between fills.
+- **Drain** a bright tank for a wash: once the CIP line is on a tank that has
+  no more beer than its shut outlet leaves, open the drain and blow the head down.
+  plc-cellar permits the wash of a tank that is drained and vented, and no other.
 
 The crew does one job at a time. A transfer takes a set-up time (hoses, the
 swing panel) and then runs at the transfer pump's rate, with the pump in Hand
 at its local starter: plc-cellar gives the pump no command, and it reads the
 pump running as a transfer in progress, which withdraws the CIP permit.
+
+The pump's starter has a permissive relay (``CEL.ROUTE.XY01.CMD``) in series: the
+pump stands still in Hand too while plc-cellar does not permit the route. The
+crew waits for it at the pump. When it does not come for a while, they take the
+hoses off, do something else, and try that transfer again later. They plan no
+transfer and no cleaning by hand for a vessel that has the CIP line on it, and stop
+cleaning one that gets it.
 
 What the crew does not do: change a setpoint. A fermenter is ready when its
 beer is old enough and cold, so somebody (the built-in operator, or whoever
@@ -62,16 +72,26 @@ class CrewSettings(BaseModel):
     rack_leave_pct: float = Field(default=7.0, ge=0.0, le=50.0)
     #: The transfer pump's rate, gal/min.
     pump_gpm: float = Field(default=30.0, gt=0.0)
+    #: A bright tank with the CIP line on it is drained for the wash once it is down
+    #: to this level, %: just above the one at which plc-cellar shuts its outlet.
+    drain_below_pct: float = Field(default=6.0, ge=0.0, le=100.0)
+    #: Minutes to drain it and blow its head down.
+    drain_min: float = Field(default=10.0, ge=0.0)
+    #: Minutes the crew waits at a pump that is not permitted to run ...
+    permit_wait_min: float = Field(default=10.0, ge=0.0)
+    #: ... and minutes until they try that transfer again.
+    retry_min: float = Field(default=30.0, ge=0.0)
 
 
 class Job(BaseModel):
     """What the crew is doing."""
 
-    kind: Literal["rack", "to-filler", "clean"]
+    kind: Literal["rack", "to-filler", "clean", "drain"]
     src: str
     dst: str = ""
-    stage: Literal["setup", "pump", "clean"]
-    #: Federate seconds at which the set-up or the cleaning is over.
+    stage: Literal["setup", "pump", "clean", "drain"]
+    #: Federate seconds at which the set-up, the cleaning, or the draining is over,
+    #: or at which the crew gives a pump up that is not permitted to run.
     until_s: float = 0.0
 
 
@@ -89,6 +109,10 @@ class CellarCrew:
     dirty_fills: dict[str, int]
     #: The transfer pump's bus is energized.
     powered: bool
+    #: Transfers given up for want of the permissive, and the vessel to leave alone
+    #: until when (federate seconds).
+    refused: int
+    put_off: dict[str, float]
 
     def __init__(self, cellar: Cellar, settings: CrewSettings | None = None) -> None:
         self.cellar = cellar
@@ -100,6 +124,8 @@ class CellarCrew:
         self.cleans = 0
         self.dirty_fills = {}
         self.powered = True
+        self.refused = 0
+        self.put_off = {}
         self._flagged: set[str] = set()
 
     # -- what the vessels need ---------------------------------------------------------
@@ -136,15 +162,28 @@ class CellarCrew:
             return None  # no bright tanks to work with (the ci slice)
         setup = t + s.setup_min * 60.0
         clean = t + s.clean_min * 60.0
-        if serving.level_pct <= s.refill_below_pct and self.bright(cond):
+        washing = self.cellar.cip_on
+        for unit, bbt in self.cellar.bbts.items():
+            if unit in washing and not bbt.vented and bbt.level_pct <= s.drain_below_pct:
+                return Job(kind="drain", src=unit, stage="drain", until_s=t + s.drain_min * 60.0)
+        busy = washing | {unit for unit, until in self.put_off.items() if t < until}
+        if (
+            serving.level_pct <= s.refill_below_pct
+            and self.bright(cond)
+            and not {serving.unit, cond.unit} & busy
+        ):
             return Job(kind="to-filler", src=cond.unit, dst=serving.unit, stage="setup", until_s=setup)
-        if cond.liquid_l <= 0 and not cond.clean:
+        if cond.liquid_l <= 0 and not cond.clean and cond.unit not in washing:
             return Job(kind="clean", src=cond.unit, stage="clean", until_s=clean)
         for unit, fv in self.cellar.fermenters.items():
-            if not fv.filled and not fv.clean:
+            if not fv.filled and not fv.clean and unit not in washing:
                 return Job(kind="clean", src=unit, stage="clean", until_s=clean)
-        if cond.liquid_l <= 0 and cond.clean:
-            waiting = [(fv.age_h, unit) for unit, fv in self.cellar.fermenters.items() if self.ready(fv)]
+        if cond.liquid_l <= 0 and cond.clean and cond.unit not in washing:
+            waiting = [
+                (fv.age_h, unit)
+                for unit, fv in self.cellar.fermenters.items()
+                if self.ready(fv) and unit not in busy
+            ]
             if waiting:
                 return Job(kind="rack", src=max(waiting)[1], dst=cond.unit, stage="setup", until_s=setup)
         return None
@@ -165,15 +204,34 @@ class CellarCrew:
         if self.job is None:
             self.job = self._next(t)
             if self.job is not None:
+                bbt = self.cellar.bbts.get(self.job.src)
+                if self.job.kind == "clean" and bbt is not None:
+                    bbt.open_up()  # nobody opens a tank under pressure
                 LOG.info("cellar crew: %s %s%s", self.job.kind, self.job.src, f" to {self.job.dst}" if self.job.dst else "")
             return
         job = self.job
+        wait_s = self.settings.permit_wait_min * 60.0
         if job.stage == "setup":
             if t >= job.until_s:
                 self._start_pump(job)
+                job.until_s = t + wait_s
         elif job.stage == "pump":
             if self.cellar.transfer is None or self.cellar.transfer.done:
                 self._finish_transfer(job)
+            elif self.cellar.permitted:
+                job.until_s = t + wait_s
+            elif t >= job.until_s:
+                LOG.warning("cellar crew: %s to %s is not permitted; hoses off", job.src, job.dst)
+                self.refused += 1
+                self.put_off[job.src] = t + self.settings.retry_min * 60.0
+                self._finish_transfer(job)
+        elif job.stage == "drain":
+            if t >= job.until_s:
+                self.dumped_l += self.cellar.bbts[job.src].open_up()
+                self.job = None
+        elif job.src in self.cellar.cip_on:
+            LOG.info("cellar crew: %s is left to the CIP skid", job.src)
+            self.job = None
         elif t >= job.until_s:
             self._vessel_clean(job.src)
             self.cleans += 1
@@ -181,14 +239,15 @@ class CellarCrew:
 
     @property
     def _pump_gpm(self) -> float:
-        return self.settings.pump_gpm if self.powered else 0.0
+        return self.settings.pump_gpm if self.powered and self.cellar.permitted else 0.0
 
     def _start_pump(self, job: Job) -> None:
         leave = 0.0
         fv = self.cellar.fermenters.get(job.src)
         if fv is not None:
             leave = fv.liquid_l * self.settings.rack_leave_pct / 100.0
-        self.cellar.transfer = Transfer(src=job.src, dst=job.dst, gpm=self._pump_gpm, leave_l=leave)
+        self.cellar.transfer = Transfer(src=job.src, dst=job.dst, gpm=0.0, leave_l=leave)
+        self.cellar.transfer.gpm = self._pump_gpm
         job.stage = "pump"
 
     def _finish_transfer(self, job: Job) -> None:
@@ -232,8 +291,16 @@ class CellarCrew:
 
     @property
     def pumping(self) -> bool:
-        """True while the crew runs the transfer pump in Hand, and it has power."""
-        return self.powered and self.route_set and self.cellar.transfer is not None and not self.cellar.transfer.done
+        """True while the crew runs the transfer pump in Hand, and it has power and
+        the permissive."""
+        transfer = self.cellar.transfer
+        return (
+            self.powered
+            and self.route_set
+            and self.cellar.permitted
+            and transfer is not None
+            and not transfer.done
+        )
 
     def truth(self) -> dict[str, Any]:
         """The crew's job and totals, and which empty vessels are clean."""
@@ -246,6 +313,7 @@ class CellarCrew:
             "to_filler_bbl": round(self.to_filler_l / LITERS_PER_BBL, 2),
             "dumped_bbl": round(self.dumped_l / LITERS_PER_BBL, 2),
             "cleans": self.cleans,
+            "refused_transfers": self.refused,
             "dirty": sorted(u for u, v in vessels.items() if not v.clean and v.liquid_l <= 0),
             "ready_to_rack": sorted(u for u, fv in cellar.fermenters.items() if self.ready(fv)),
             "dirty_fills": dict(self.dirty_fills),

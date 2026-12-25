@@ -507,3 +507,22 @@ def test_the_knockout_goes_on_at_its_setpoint_after_an_outage(template: st_engin
     ko.give("power/bus.mcc1.energized", True)
     wort, _ = ko.run(300)
     assert min(wort) > 61.0
+
+
+def test_a_knockout_that_moves_no_wort_alarms(template: st_engine.CompiledPlc) -> None:
+    """Every inlet in the cellar is shut: the pump runs against a closed line. The phase
+    goes on waiting, and the alarm says so after a minute, not in the start of a knockout."""
+    ko = Knockout(template, late=0, water_f=58.7)
+    ko.run(300)
+    assert not ko.plc.get("BH_WORT_XA01_ALM_STATE")
+    ko.give("cellar/knockout.path_open", 0.0)
+    ko.run(50)
+    held = ko.fed.proc.kettle.liters
+    assert held > 1000.0 and not ko.plc.get("BH_WORT_XA01_ALM_STATE")
+    ko.run(20)
+    assert ko.plc.get("BH_WORT_XA01_ALM_STATE")
+    assert ko.plc.get("BH_BATCH_XS01_STATE") == RUNNING and ko.fed.proc.kettle.liters == held
+    ko.give("cellar/knockout.path_open", 1.0)
+    wort, _ = ko.run(120)
+    assert not ko.plc.get("BH_WORT_XA01_ALM_STATE")
+    assert ko.fed.proc.kettle.liters < held and min(wort) > 61.0

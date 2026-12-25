@@ -47,15 +47,29 @@ from cherrymountain_sim.timebase import DEFAULT_COMPRESSION, TimeBase
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim")
 PA_PER_PSI: float = 6894.757
 #: Shared cellar equipment with simple command feedback.
-SHARED_TYPES: frozenset[str] = frozenset({"hop-doser", "transfer-panel", "gas-relay"})
+SHARED_TYPES: frozenset[str] = frozenset(
+    {"hop-doser", "transfer-panel", "gas-relay", "cip-line", "transfer-route", "hop-manifold"}
+)
 #: Device types modeled as fermenters.
 FERMENTER_TYPES: frozenset[str] = frozenset({"fv-zone", "fv-vessel"})
-#: The hop port's CO2 purge valve (CEL.DH.XV01).
+#: The hop port's CO2 purge valve (CEL.DH.XV01) and the dose valve (XV02).
 HOP_PURGE_CMD: str = "hopdoser.purge_valve"
+HOP_DOSE_CMD: str = "hopdoser.dose_valve"
+#: The transfer pump's remote run command (CEL.XFER.HS01).
+PUMP_RUN_CMD: str = "transfer.pump_run"
 #: The bas-vent gas-detection relay, an input from the building federate.
 CO2_RELAY_INPUT: str = "building/vent.co2_relay_ok"
 #: MCC-1 feeds the crew's transfer pump.
 MCC1_INPUT: str = "power/bus.mcc1.energized"
+#: The utilities' CIP swing panel: which vessel the CIP line is on. The cellar has
+#: contacts of its own on it (CEL.VSL.ZSnn).
+CIP_LINE_INPUTS: dict[str, str] = {
+    f"utilities/cippanel.route_{unit.lower()}": unit
+    for unit in ("FV101", "FV102", "FV103", "FV104", "BBT201", "BBT202")
+}
+#: The wash that runs through that line, and the washes verified so far.
+CIP_FLOW_INPUT: str = "utilities/cip.return_flow"
+CIP_VERIFIED_INPUT: str = "utilities/cip.verified"
 #: Cellar autopilot (no PLC): the recipe's profile by kinetic hours since pitch
 #: (§3.2, §9.4): ferment at 66 °F, free-rise to 70 °F for the diacetyl rest with
 #: the spunding valve sealed from day 4, cold crash to 34 °F from day 10.
@@ -587,8 +601,8 @@ class CellarFederate(Federate):
             setattr(env, attr, value * scale)
         elif key == "packaging/beer.draw_gpm":
             env.beer_draw_gpm = value
-        elif key in (CO2_RELAY_INPUT, MCC1_INPUT):
-            pass  # read back from self.inputs: the gas-relay point, and the crew's step
+        elif key in (CO2_RELAY_INPUT, MCC1_INPUT, CIP_FLOW_INPUT, CIP_VERIFIED_INPUT, *CIP_LINE_INPUTS):
+            pass  # read back from self.inputs: a contact, the crew's step, or the wash
         else:
             LOG.warning("ignoring unknown input %s", key)
 
@@ -596,12 +610,25 @@ class CellarFederate(Federate):
         """Apply a subscription value (e.g. glycol supply temperature)."""
         super().apply_input(key, value)
         self._apply(self.cellar.env, key, float(value))
+        if key in CIP_LINE_INPUTS:
+            on = self.cellar.cip_on.add if float(value) >= 0.5 else self.cellar.cip_on.discard
+            on(CIP_LINE_INPUTS[key])
+        elif key == CIP_FLOW_INPUT:
+            self.cellar.cip_flow = float(value) >= 0.5
+        elif key == CIP_VERIFIED_INPUT:
+            self.cellar.cip_verified = float(value)
 
     def on_write(self, device: str, point: str, value: Any) -> None:
         """Apply one write to ``<device>.<point>``."""
         pub = self.devices[device]
         if pub.device_type == "bbt":
             self.cellar.bbts[pub.unit or ""].write(point, value)
+            return
+        if pub.device_type == "transfer-route" and point == "permit":
+            self.cellar.permit = bool(value)
+            return
+        if pub.device_type == "fv-inlet" and point == "valve":
+            self.cellar.fermenters[pub.zone or ""].inlet_open = bool(value)
             return
         if pub.device_type in SHARED_TYPES:
             return  # recorded in self.commands; point_value reads it back
@@ -637,10 +664,17 @@ class CellarFederate(Federate):
     def advance(self, wall_dt_s: float) -> None:
         """Advance the cellar model (the autopilot first, while it drives). The
         crew's hand work goes on whoever drives (crew.py)."""
+        self.cellar.built_in = self.autopilot
         if self.autopilot:
             self._autopilot()
         self.crew.step(self.t, self.input(MCC1_INPUT, 1.0) >= 0.5)
         self.cellar.hop_purge = bool(self.commands.get(HOP_PURGE_CMD, False))
+        self.cellar.hop_dose = bool(self.commands.get(HOP_DOSE_CMD, False))
+        self.cellar.hop_to = {
+            unit
+            for unit in self.cellar.fermenters
+            if self.commands.get(f"hopmanifold.{unit.lower()}", False)
+        }
         self.cellar.step(wall_dt_s)
 
     def _autopilot(self) -> None:
@@ -650,7 +684,9 @@ class CellarFederate(Federate):
         serving tank's outlet open while it holds beer, and carbonation toward
         2.6 vol, stopped while the CO2 relay is open (§6.7)
         and while the head is above :func:`carb_head_limit_psia` (so neither
-        the high-pressure alarm nor the relief valve trips in normal running)."""
+        the high-pressure alarm nor the relief valve trips in normal running).
+        The knockout inlets and the transfer permissive are the cellar model's
+        own while :attr:`Cellar.built_in` is set."""
         ambient = self.cellar.env.ambient_psia
         for fv in self.cellar.fermenters.values():
             if not fv.filled:
@@ -696,6 +732,8 @@ class CellarFederate(Federate):
         if name == "beer.tank_empty":
             serving = self.crew.serving
             return float(serving is not None and serving.level_pct <= BEER_LOW_PCT)
+        if name == "knockout.path_open":
+            return float(self.cellar.wort_path)
         unit, _, field = name.partition(".")
         if field in UNIT_OUTPUTS:
             return self._unit_output(unit.upper(), field)
@@ -727,6 +765,11 @@ class CellarFederate(Federate):
             # A relief valve's lift switch (DESIGN.md §6.3), in the PSV unit;
             # the device's zone names the vessel the valve sits on.
             return self.cellar.psv(pub.zone or "").open
+        if pub.device_type == "fv-inlet":
+            fv = self.cellar.fermenters[pub.zone or ""]
+            # The crew turns the key at the vessel when it is cleaned, and back when
+            # they empty it.
+            return fv.clean if point == "cleaned" else fv.inlet_open
         if pub.device_type in SHARED_TYPES:
             return self._shared(pub.device or "", point)
         if pub.device_type == "bbt":
@@ -756,16 +799,26 @@ class CellarFederate(Federate):
         return max(noisy, 0.0)  # registers are unsigned
 
     def _shared(self, device: str, point: str) -> Value:
-        """Dry-hop doser, transfer panel, and gas relay: commands and feedback.
+        """Dry-hop doser, transfer panel, CIP line, and gas relay: commands and
+        feedback.
 
         The hop port is closed unless a dose is in progress. The transfer
-        route is verified while the crew has the swing panel on a transfer, the
-        pump runs when the crew runs it in Hand or its run command is written,
-        and the flow is what the transfer in progress moves: a pump that runs
-        with no route open moves nothing.
+        route is verified while the crew has the swing panel on a transfer, and
+        the flow is what the transfer in progress moves. The pump runs when the
+        crew runs it in Hand or its run command is written, and either way only
+        with the permissive relay in its starter closed.
         """
         cmd = self.commands
+        cellar = self.cellar
+        end, _, unit = point.partition("_")
+        if end in ("from", "to"):  # a proximity switch of the transfer panel
+            route = cellar.transfer
+            return route is not None and unit.upper() == (route.src if end == "from" else route.dst)
+        if point.endswith("_clear"):  # energized while the CIP line is off the vessel
+            return point.removesuffix("_clear").upper() not in cellar.cip_on
         match point:
+            case "permit":
+                return cellar.permitted
             case "co2_ok":
                 # The bas-vent relay contact, hardwired into rio-cellar
                 # (DESIGN.md §6.7): healthy only while the building federate
@@ -776,7 +829,8 @@ class CellarFederate(Federate):
             case "route_ok":
                 return self.crew.route_set
             case "pump_running":
-                return self.crew.pumping or bool(cmd.get(f"{device}.pump_run", False))
+                remote = bool(cmd.get(PUMP_RUN_CMD, False)) and self.crew.powered
+                return self.crew.pumping or (remote and cellar.permitted)
             case "flow_gpm":
                 return self.cellar.transfer_gpm
         return bool(cmd.get(f"{device}.{point}", False))

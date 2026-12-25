@@ -60,6 +60,9 @@ RACK_CO2_KEPT: float = 0.8
 #: CO2 the hop port's purge valve passes, standard L/min (an assumption: the 150 L of
 #: the 3 minutes fill 195 L at the site's pressure, 2.2 times an 87 L doser).
 HOP_PURGE_SLPM: float = 50.0
+#: What the doser's open valve lets into the beer: the recipe's 2 lb/bbl for a
+#: 30 bbl batch in plc-cellar's 60 s dose.
+HOP_DOSE_LB_PER_S: float = 1.0
 #: The recipe's fermentation temperature, °F, and the age at which its beer is
 #: crashed, kinetic hours (the autopilot's profile; the initial state follows it).
 FERMENT_F: float = 66.0
@@ -195,6 +198,8 @@ class Fermenter:
     clean: bool
     #: Wort went in before the vessel was cleaned (this batch is at risk).
     dirty_fill: bool
+    #: The knockout inlet valve (CEL.KO.XVnn) is open.
+    inlet_open: bool
 
     def __init__(
         self,
@@ -241,6 +246,7 @@ class Fermenter:
         self.age_h = 0.0  # kinetic hours since pitch (the autopilot stages on it)
         self.clean = True
         self.dirty_fill = False
+        self.inlet_open = False
 
     # -- setup -------------------------------------------------------------------------
 
@@ -299,8 +305,9 @@ class Fermenter:
 
     def dump(self) -> float:
         """Empty the vessel after racking: the yeast and trub left in the cone go
-        to the drain, and the vessel is open and dirty. Its head is vented outdoors,
-        so the room gets none of it. Returns the liters dumped."""
+        to the drain, and the vessel is dirty, and open until the next wort (see
+        :meth:`step`). Its head is vented outdoors, so the room gets none of it.
+        Returns the liters dumped."""
         left = self.liquid_l
         self._set_liquid(0.0)
         self.state = None
@@ -439,7 +446,11 @@ class Fermenter:
         )
         self.gas_mol -= psv_g / CO2_G_PER_MOL
         floor = ambient - VACUUM_RELIEF_PSI
-        if self.pressure_psia < floor:  # vacuum relief admits air
+        if self.state is None:
+            # An empty vessel stands open to the room, so its head does not rise as
+            # it warms: plc-cellar takes the vented head for a sign that it is empty.
+            self.gas_mol = self.mol_at(ambient)
+        elif self.pressure_psia < floor:  # vacuum relief admits air
             self.gas_mol = self.mol_at(floor)
         self.co2_vented_g += vent_g + psv_g
         self.fluxes = Fluxes(
@@ -475,6 +486,19 @@ class Cellar:
     knockout_lost_l: float
     #: The hop port's CO2 purge valve is open (the doser belongs to no vessel).
     hop_purge: bool
+    #: The dose valve is open, and the fermenters whose hop manifold valve is.
+    hop_dose: bool
+    hop_to: set[str]
+    #: The built-in operator works the knockout inlets and the transfer
+    #: permissive, by plc-cellar's rules. False while a PLC does.
+    built_in: bool
+    #: The permissive relay in the transfer pump's starter, as a PLC set it.
+    permit: bool
+    #: The vessels the CIP line is on (the utilities' swing panel), whether the
+    #: wash returns, and the washes that were verified so far.
+    cip_on: set[str]
+    cip_flow: bool
+    cip_verified: float
 
     def __init__(
         self,
@@ -501,7 +525,15 @@ class Cellar:
         self.transfer_gpm = 0.0
         self.knockout_lost_l = 0.0
         self.hop_purge = False
+        self.hop_dose = False
+        self.hop_to = set()
+        self.built_in = True
+        self.permit = False
+        self.cip_on = set()
+        self.cip_flow = False
+        self.cip_verified = 0.0
         self._knockout_flowing = False
+        self._cip_counted = 0.0
         for unit in units:
             init = (initial or {}).get(unit) or InitialState()
             fv = Fermenter(unit, self.env, cfg, temp_f=init.temp_f)
@@ -550,8 +582,10 @@ class Cellar:
 
     def step(self, wall_dt_s: float) -> None:
         """Advance every vessel and the sim clock."""
+        self._wash()
         self._knockout(wall_dt_s)
         self._transfer(wall_dt_s)
+        self._dose(wall_dt_s)
         waiting = self.knockout_target if self.awaits_second_brew else None
         for unit, fv in self.fermenters.items():
             fv.step(wall_dt_s, REAL_TIME if unit == waiting else self.tb)
@@ -600,44 +634,113 @@ class Cellar:
             self.env.brews_active > 0 or self.idle_s < SECOND_BREW_GAP_S
         )
 
-    def _knockout(self, wall_dt_s: float) -> None:
-        """Route knockout wort to a fermenter, as the batch engine reserves one
-        (batch_engine.js, chooseFv): the one it is filling, up to BREWS_PER_FV
-        brews, or that is empty again, else the first empty one.
+    def takes_wort(self, unit: str) -> bool:
+        """True when nothing about the vessel itself speaks against wort: it was
+        cleaned, and the CIP line is not on it (plc-cellar's CEL.KO.XSnn)."""
+        return self.fermenters[unit].clean and unit not in self.cip_on
 
-        The fermenter is chosen when a knockout starts and keeps the whole of
-        it: wort that arrives once it is full goes to the drain. It must not
-        start a batch of its own in the next empty vessel.
+    def _choose(self) -> str | None:
+        """The built-in operator's fermenter for a knockout, as the batch engine
+        reserves one (batch_engine.js, chooseFv): the one it is filling, up to
+        BREWS_PER_FV brews, or that is empty again, else the first empty one."""
+        target = self.knockout_target
+        if (
+            target is not None
+            and self.takes_wort(target)
+            and (self.filling or not self.fermenters[target].filled)
+        ):
+            return target
+        return next(
+            (u for u, fv in self.fermenters.items() if not fv.filled and self.takes_wort(u)),
+            None,
+        )
+
+    @property
+    def wort_path(self) -> bool:
+        """True while wort from the brewhouse has somewhere to go: a knockout inlet
+        is open, or the built-in operator has a fermenter to open one for."""
+        if self.built_in and not self._knockout_flowing:
+            return self._choose() is not None
+        return any(fv.inlet_open for fv in self.fermenters.values())
+
+    def _knockout(self, wall_dt_s: float) -> None:
+        """Knockout wort goes into the fermenter whose inlet is open.
+
+        The built-in operator opens one when a knockout starts and keeps it open
+        for the whole of it: wort that arrives once the vessel is full goes to the
+        drain. It must not start a batch of its own in the next empty vessel.
         """
         gpm = self.env.knockout_gpm
         starting = gpm > 0 and not self._knockout_flowing
         self._knockout_flowing = gpm > 0
         self.fill_s += wall_dt_s
         self.idle_s += wall_dt_s
+        if self.built_in:
+            choice = self._choose() if starting else None
+            for unit, fv in self.fermenters.items():
+                fv.inlet_open = gpm > 0 and (
+                    unit == choice if starting else fv.inlet_open and self.takes_wort(unit)
+                )
         if gpm <= 0:
             return
         new_brew = starting and self.idle_s >= SECOND_BREW_GAP_S
-        target = self.knockout_target
-        if starting and not (
-            self.filling or (target is not None and not self.fermenters[target].filled)
-        ):
-            target = next(
-                (u for u, fv in self.fermenters.items() if not fv.filled), None
-            )
-            self.knockout_target = target
         self.idle_s = 0.0
         liters = gpm * LITERS_PER_GAL / 60.0 * wall_dt_s
-        if target is None:
+        inlets = [unit for unit, fv in self.fermenters.items() if fv.inlet_open]
+        if not inlets:
             self.knockout_lost_l += liters
             return
-        fv = self.fermenters[target]
-        if not fv.filled:
+        target = self.knockout_target
+        if target not in inlets:
+            target = inlets[0]
+        if target != self.knockout_target or not self.fermenters[target].filled:
             self.fill_s, self.fill_brews = 0.0, 1
         elif new_brew:
             self.fill_brews += 1
-        room = max(fv.cfg.volume_l - fv.liquid_l, 0.0)
-        fv.receive(min(liters, room), self.env.knockout_f, self.env.knockout_plato)
-        self.knockout_lost_l += max(liters - room, 0.0)
+        self.knockout_target = target
+        for unit in inlets:  # more than one only when somebody forced it
+            fv = self.fermenters[unit]
+            share = liters / len(inlets)
+            room = max(fv.cfg.volume_l - fv.liquid_l, 0.0)
+            fv.receive(min(share, room), self.env.knockout_f, self.env.knockout_plato)
+            self.knockout_lost_l += max(share - room, 0.0)
+
+    def _wash(self) -> None:
+        """A wash through the CIP line: the vessel is not clean while it runs, and
+        clean once the utilities verified it. One that was cut short leaves the
+        vessel for the crew to clean."""
+        verified = self.cip_verified > self._cip_counted
+        self._cip_counted = self.cip_verified
+        for unit in self.cip_on:
+            vessel = self.fermenters.get(unit) or self.bbts.get(unit)
+            if vessel is None:
+                continue
+            if self.cip_flow:
+                vessel.clean = False
+            if verified:
+                vessel.clean = True
+
+    def _dose(self, wall_dt_s: float) -> None:
+        """Hops from the doser's open valve into the fermenter that the manifold
+        leads to. With every manifold valve shut they stay in the doser."""
+        if not self.hop_dose:
+            return
+        beers = [
+            fv for unit, fv in self.fermenters.items() if unit in self.hop_to and fv.liquid_l > 0
+        ]
+        for fv in beers:
+            pounds = HOP_DOSE_LB_PER_S * wall_dt_s / len(beers)
+            fv.dry_hop(pounds / (fv.liquid_l / LITERS_PER_BBL))
+
+    @property
+    def permitted(self) -> bool:
+        """True while the permissive relay lets the transfer pump run: what the PLC
+        set, or the built-in operator's own look at the panel (a route is made, and
+        the CIP line is on neither of its vessels)."""
+        if not self.built_in:
+            return self.permit
+        t = self.transfer
+        return t is not None and not {t.src, t.dst} & self.cip_on
 
     def _transfer(self, wall_dt_s: float) -> None:
         """Move beer along the transfer in progress, at the pump's rate, until

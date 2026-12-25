@@ -382,11 +382,16 @@ def test_a_knockout_goes_where_the_batch_engine_reserves(  # batch_engine.js, ch
     cel.transfer = Transfer(src="FV102", dst="BBT201", leave_l=100.0)
     knock_out(cel, 1.0)
     assert cel.knockout_target == "FV103"
-    # one that is empty again keeps the reservation, whatever the lower numbers do
+    # one that is empty again keeps the reservation, whatever the lower numbers do ...
     cel.fermenters["FV101"].dump()
     cel.fermenters["FV103"].dump()
+    cel.fermenters["FV101"].clean = cel.fermenters["FV103"].clean = True
     knock_out(cel, 1.0)
     assert cel.knockout_target == "FV103" and not cel.fermenters["FV101"].filled
+    # ... unless it was not cleaned: no inlet opens on a dirty vessel
+    cel.fermenters["FV103"].dump()
+    knock_out(cel, 1.0)
+    assert cel.knockout_target == "FV101" and not cel.fermenters["FV103"].filled
 
 
 #: What plc-brewhouse knocks out: two brews leave a fermenter just short of full.
@@ -433,12 +438,174 @@ def test_the_cellar_reserves_by_the_batch_engines_numbers() -> None:
 def test_wort_into_a_fermenter_that_was_not_cleaned_is_counted() -> None:
     h = Hands(cellar(), enabled=False)
     h.cellar.fermenters["FV101"].clean = False
+    h.cellar.built_in = False  # plc-cellar keeps this inlet shut; somebody forced it open
+    h.cellar.fermenters["FV101"].inlet_open = True
     h.cellar.env.knockout_gpm = 60.0
     h.run(2)
     assert h.cellar.fermenters["FV101"].dirty_fill
     assert h.crew.truth()["dirty_fills"] == {"FV101": 1}
     h.run(2)
     assert h.crew.truth()["dirty_fills"] == {"FV101": 1}  # once per fill
+
+
+def test_wort_goes_where_an_inlet_is_open_and_nowhere_else() -> None:
+    """The cellar chose the fermenter itself, whatever plc-cellar did."""
+    cel = cellar()
+    cel.built_in = False
+    cel.env.knockout_gpm = 60.0
+    assert not cel.wort_path
+    cel.step(60.0)
+    assert cel.knockout_lost_l == pytest.approx(60 * 3.78541)  # what was in the line
+    cel.fermenters["FV103"].inlet_open = True
+    assert cel.wort_path
+    cel.step(60.0)
+    assert cel.knockout_target == "FV103" and cel.fermenters["FV103"].liquid_l == pytest.approx(60 * 3.78541)
+    cel.fermenters["FV102"].inlet_open = True  # two inlets share the wort
+    cel.step(60.0)
+    assert cel.fermenters["FV102"].liquid_l == pytest.approx(30 * 3.78541)
+    assert [u for u, fv in cel.fermenters.items() if fv.filled] == ["FV102", "FV103"]
+
+
+def test_the_built_in_operator_keeps_wort_out_of_a_vessel_in_a_wash() -> None:
+    cel = cellar()
+    cel.cip_on = {"FV101"}
+    knock_out(cel, 5.0)
+    assert cel.knockout_target == "FV102"
+    # the line goes on that one in the middle of a knockout: the rest goes to the next
+    cel.env.knockout_gpm = 60.0
+    cel.step(1.0)
+    cel.cip_on = {"FV102"}
+    cel.step(1.0)
+    assert not cel.wort_path  # the pump has nowhere to go ...
+    cel.env.knockout_gpm = 0.0
+    cel.step(1.0)
+    assert cel.wort_path  # ... until another inlet is open
+    knock_out(cel, 5.0)
+    assert cel.knockout_target == "FV101" and cel.fermenters["FV101"].liquid_l == pytest.approx(5 * BBL, rel=0.03)
+    for fv in cel.fermenters.values():
+        fv.clean = False
+    cel.cip_on = set()
+    cel.fill_brews = BREWS_PER_FV
+    cel.idle_s = 1e9
+    assert not cel.wort_path  # no fermenter may take wort
+
+
+# ---------------------------------------------------------------- the transfer permissive
+
+
+def test_the_crew_waits_at_the_pump_for_the_permissive_and_comes_back_later() -> None:
+    """The crew ran the pump in Hand whatever plc-cellar thought of the route."""
+    h = Hands(cellar(FV104=READY, BBT202=InitialState(phase="serving", level_pct=70, co2_vol=2.6)))
+    h.cellar.built_in = False  # a PLC has the relay, and it is off
+    fv = h.cellar.fermenters["FV104"]
+    full = fv.liquid_l
+    h.run(15)
+    assert h.crew.route_set and not h.crew.pumping and fv.liquid_l == full
+    h.run(10)  # they gave up after ten minutes, with the hoses off
+    assert not h.crew.route_set and h.crew.job is None and h.crew.truth()["refused_transfers"] == 1
+    h.run(20)
+    assert h.jobs == ["rack FV104"]
+    h.run(15)  # 30 minutes later they try again, and the relay is on by then
+    assert h.jobs == ["rack FV104"] * 2
+    h.cellar.permit = True
+    h.run(10)
+    assert h.crew.pumping and 0.5 * full < fv.liquid_l < full
+    h.cellar.permit = False  # it stops the pump in the middle, and lets it go on after
+    h.run(5)
+    left = fv.liquid_l
+    h.run(1)
+    assert fv.liquid_l == left and h.crew.route_set
+    h.cellar.permit = True
+    h.run(30)
+    assert not fv.filled and h.crew.truth()["racked_bbl"] == pytest.approx(27.9, abs=0.05)
+
+
+def test_the_crew_plans_nothing_for_a_vessel_with_the_cip_line_on_it() -> None:
+    h = Hands(cellar(FV103=READY, FV104=READY.model_copy(update={"sim_hours": 300})))
+    h.cellar.fermenters["FV101"].clean = False
+    h.cellar.cip_on = {"FV101", "FV104"}
+    h.run(60)
+    assert h.jobs[0] == "rack FV103"  # FV-104 is older, and FV-101 is dirty
+    h.cellar.cip_on = {"BBT201"}
+    assert h.cellar.bbts["BBT201"].liquid_l > 0
+    h.run(60)
+    assert not any("BBT201" in job for job in h.jobs)
+
+
+def test_the_crew_stops_cleaning_a_vessel_that_gets_the_cip_line() -> None:
+    """They start on a fermenter in the minute it is racked, so whoever washes it with the
+    CIP skid finds them at it. They stayed in it, and it was clean while caustic ran."""
+    h = Hands(cellar(FV103=READY))
+    fv = h.cellar.fermenters["FV101"]
+    fv.clean = False
+    h.run(10)
+    assert h.crew.job is not None and h.crew.job.src == "FV101"
+    h.cellar.cip_on = {"FV101"}
+    h.run(60)
+    assert not fv.clean and h.crew.cleans == 0
+    assert h.jobs[:2] == ["clean FV101", "rack FV103"]
+    h.cellar.cip_on = set()  # the wash was cut short: it is theirs again
+    h.run(120)
+    assert fv.clean
+
+
+# ---------------------------------------------------------------- the wash of a vessel
+
+
+def test_the_crew_drains_and_vents_a_bright_tank_for_its_wash() -> None:
+    """The serving tank shut its outlet with 5 % of beer in it under 11 psig of CO2, and
+    nobody ever emptied it."""
+    h = Hands(cellar(BBT202=InitialState(phase="serving", temp_f=34, level_pct=40, co2_vol=2.6)))
+    tank = h.cellar.bbts["BBT202"]
+    h.cellar.cip_on = {"BBT202"}
+    h.run(30)
+    assert h.jobs == [] and tank.level_pct > 39.0  # nobody drains good beer
+    tank.draw(tank.liquid_l - 0.05 * tank.capacity_l)
+    h.run(8)
+    assert tank.level_pct == pytest.approx(5.0) and tank.pressure_psia > 20.0
+    h.run(4)
+    assert h.jobs == ["drain BBT202"] and h.crew.job is None
+    assert tank.liquid_l == 0.0 and not tank.clean
+    h.run(60)
+    assert tank.pressure_psia == pytest.approx(12.1, abs=0.01)  # the regulator stays off
+    assert h.jobs == ["drain BBT202"]
+    # and with the line off again it takes beer, and the regulator gives it a head
+    h.cellar.cip_on = set()
+    tank.receive(BBL, 34.0, 2.6)
+    h.run(60)
+    assert tank.pressure_psia > 20.0
+
+
+def test_an_empty_fermenter_stands_vented_while_it_warms() -> None:
+    """The cold vessel was closed after its dump, so its head rose with the cellar's heat,
+    past the 0.6 psi that plc-cellar takes for vented."""
+    cel = cellar(FV104=READY)
+    fv = cel.fermenters["FV104"]
+    fv.dump()
+    for _ in range(24 * 60):
+        cel.step(60.0)
+    assert fv.zone_temp_f("side") > 60.0
+    assert fv.pressure_psia == pytest.approx(cel.env.ambient_psia)
+
+
+def test_a_verified_wash_cleans_a_vessel_and_one_cut_short_does_not() -> None:
+    cel = cellar(FV102=READY)
+    cel.fermenters["FV102"].dump()
+    for unit, vessel, before in (("FV101", cel.fermenters["FV101"], True), ("FV102", cel.fermenters["FV102"], False),
+                                 ("BBT201", cel.bbts["BBT201"], True)):
+        cel.cip_on = {unit}
+        cel.step(1.0)
+        assert vessel.clean is before  # the line alone does nothing
+        cel.cip_flow = True
+        cel.step(1.0)
+        assert not vessel.clean
+        cel.cip_flow = False
+        cel.step(1.0)
+        assert not vessel.clean
+        cel.cip_verified += 1
+        cel.step(1.0)
+        assert vessel.clean
+    assert cel.bbts["BBT202"].clean
 
 
 # ---------------------------------------------------------------- the federate
@@ -502,8 +669,12 @@ def test_the_transfer_panel_shows_what_the_crew_does(fed: CellarFederate) -> Non
         )
 
     assert panel() == (False, False, 0.0)
-    # a pump commanded to run with no route open moves nothing
+    # the permissive relay is in series with the starter: the run command alone does not
+    # run the pump, and a pump that runs with no route open moves nothing
     fed.write("transfer.pump_run", True)
+    fed.step(1.0)
+    assert panel() == (False, False, 0.0)
+    fed.write("xferroute.permit", True)
     fed.step(1.0)
     assert panel() == (False, True, 0.0)
     fed.write("transfer.pump_run", False)
@@ -653,6 +824,45 @@ def test_the_hop_port_purge_draws_co2_and_lets_it_into_the_room(fed: CellarFeder
     fed.apply_input("utilities/co2.supply_psig", 0.0)
     fed.step(1.0)
     assert fed.cellar.hop_purge_slpm == 0.0
+
+
+def test_a_dose_of_hops_reaches_the_fermenter_the_manifold_leads_to(fed: CellarFederate) -> None:
+    """A dose changed no vessel."""
+    fv = fed.cellar.fermenters
+    before = {u: v.state.hop_extract for u, v in fv.items() if v.state is not None}
+    assert set(before) == {"FV102", "FV103", "FV104"}
+    fed.write("hopdoser.dose_valve", True)
+    fed.step(1.0)
+    assert {u: fv[u].state.hop_extract for u in before} == pytest.approx(before, rel=0.01)  # type: ignore[union-attr]
+    fed.write("hopmanifold.fv102", True)
+    fed.write("hopmanifold.fv101", True)  # empty: nothing to dose there
+    for _ in range(60):
+        fed.step(1.0)
+    fed.write("hopdoser.dose_valve", False)
+    fed.step(1.0)
+    dosed = fv["FV102"]
+    assert dosed.state is not None and not fv["FV101"].filled
+    pounds = (dosed.state.hop_extract - before["FV102"]) / dosed.cfg.params.hop_creep_yield
+    assert pounds == pytest.approx(2.0, rel=0.03)  # lb/bbl, as the recipe's (test_recipe.py)
+    assert fv["FV104"].state.hop_extract <= before["FV104"]  # type: ignore[union-attr]
+
+
+def test_the_cellars_contacts_follow_the_cip_line_the_keys_and_the_hoses(fed: CellarFederate) -> None:
+    def bit(key: str) -> bool:
+        return bool(fed.values()[f"cellar/{key}"])
+
+    assert all(bit(f"cipline.{u}_clear") for u in ("fv101", "fv104", "bbt201", "bbt202"))
+    fed.apply_input("utilities/cippanel.route_bbt202", 1.0)
+    assert not bit("cipline.bbt202_clear") and bit("cipline.bbt201_clear")
+    fed.apply_input("utilities/cippanel.route_bbt202", 0.0)
+    assert bit("cipline.bbt202_clear")
+    assert bit("fv101-inlet.cleaned") and not bit("fv101-inlet.open")
+    fed.cellar.fermenters["FV101"].dump()
+    assert not bit("fv101-inlet.cleaned")
+    fed.write("fv103-inlet.valve", 1)
+    assert bit("fv103-inlet.open") and not bit("fv101-inlet.open")
+    fed.cellar.transfer = Transfer(src="FV104", dst="BBT201")
+    assert [bit(f"xferroute.{p}") for p in ("from_fv104", "to_bbt201", "from_bbt201", "to_bbt202")] == [1, 1, 0, 0]
 
 
 def test_the_operator_puts_the_serving_tank_on_line(fed: CellarFederate) -> None:
