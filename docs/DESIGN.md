@@ -1461,7 +1461,7 @@ upgrade for the office.
 
 | Space | Model |
 |---|---|
-| Taproom/office | 3R2C zone + RTU model (two DX stages, gas heat, economizer, fan) + occupancy-driven CO₂ balance |
+| Taproom/office | 3R2C zone + RTU model (two DX stages, gas heat, economizer, fan) + occupancy-driven CO₂ balance. When the outdoor air is cool enough, the economizer takes the first cooling stage alone and the second call starts one compressor |
 | Walk-in cold room | 1R1C + condensing-unit thermostat + defrost timer + door-open infiltration events |
 | Cellar | Well-mixed CO₂ balance driven by the CO₂ that is vented into the room (spunding, relief valves, the hop port's purge, scenario releases) |
 | Brewhouse | No room model: the kettle's heat sets the hood exhaust fan speed |
