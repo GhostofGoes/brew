@@ -618,6 +618,12 @@ def test_detects_an_alarm_that_cannot_work(tmp_path: Path, mutate: Mutation, mes
         generate(write_plant(tmp_path, data), "full")
 
 
+def test_the_bess_temperature_alarms_clear_close_to_their_limits(full: Plant) -> None:
+    """The span of the tag covers a runaway, so 1 % of it is no deadband for 122 °F."""
+    bess = [a for a in full.alarms if a.source == "PWR.BESS.TT01.PV"]
+    assert [(a.limit, a.deadband) for a in bess] == [(122.0, 4.0), (140.0, 4.0)]
+
+
 def test_detects_unreachable_ntp_source(tmp_path: Path) -> None:
     """A FIELD-only device cannot use ot-svc as its NTP source."""
     data = raw()

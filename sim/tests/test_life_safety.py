@@ -179,6 +179,19 @@ def test_bess_thermal_event_trips_the_pcs(full: HelicsConfig) -> None:
     assert pwr.values()["power/bess-pcs.fault"] is False
 
 
+def test_bess_cell_temperature_stays_in_the_range_of_its_tag(full: HelicsConfig) -> None:
+    """A runaway ends at 900 °F, and the tag of the BMS reading covers that."""
+    pytest.importorskip("opendssdirect")
+    tags = json.loads(FULL.with_name("tags.json").read_text(encoding="utf-8"))["tags"]
+    low, high = next(t["range"] for t in tags if t["name"] == "PWR.BESS.TT01.PV")
+    pwr = build(full, "power")
+    _event(pwr, "bess-thermal")
+    for _ in range(20):
+        pwr.step(60.0)
+        assert low <= pwr.values()["power/bess-pcs.cell_temp_f"] <= high
+    assert pwr.values()["power/bess-pcs.cell_temp_f"] == 900.0
+
+
 def test_boiler_header_stays_under_the_section_iv_safety_valve(full: HelicsConfig) -> None:
     """The Section IV boiler runs at 12 psig; a 30 psig setpoint write (a PLC
     fault or an attacker) is capped by the safety valve at the 15 psig MAWP,

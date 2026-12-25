@@ -2301,10 +2301,12 @@ areas:
             desc: BESS hottest cell temperature (BMS)
             io: bess-pcs.cell_temp_f
             units: degF
-            range: [0, 400]
+            # A cell in thermal runaway reads up to 900 degF. The deadband is set here,
+            # because the default (1 % of this span) is too wide for the two limits.
+            range: [0, 1000]
             alarms:
-              - { kind: high, limit: 122.0, delay: 1m, rationale: bess-cell-temp-high }
-              - { kind: highhigh, limit: 140.0, delay: 0s, rationale: bess-cell-temp-critical }
+              - { kind: high, limit: 122.0, deadband: 4.0, delay: 1m, rationale: bess-cell-temp-high }
+              - { kind: highhigh, limit: 140.0, deadband: 4.0, delay: 0s, rationale: bess-cell-temp-critical }
           - id: AT01.PV
             desc: "BESS enclosure off-gas detector (electrolyte vapor; NFPA 855, UL 9540A)"
             io: bess-pcs.offgas_ppm
