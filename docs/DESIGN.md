@@ -783,8 +783,9 @@ flowchart LR
     wash is verified with 2.5 minutes of caustic contact, then the acid, a rinse
     under 5 mS/cm, and 2 minutes of contact with the sanitizer. These stand for 10
     and 8 minutes, compressed four times like the steps; a whole wash has 3.1 minutes
-    of each. A wash whose pumps have stood for an hour is closed there and then: what
-    was left on the walls has dried, and a late Resume does not make it good.
+    of each. A wash whose pumps have stood for an hour is closed there and then, as not
+    verified: what was left on the walls has dried, and a late Resume does not make it
+    good.
   - The CIP temperature alarm is enabled only in the caustic step, the one
     that is heated: a healthy step is within 5 °F of the setpoint in about
     160 s, and the alarm comes after 4 minutes.

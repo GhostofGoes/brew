@@ -258,8 +258,9 @@ up: the engine leaves out the time in which plc-power reports no 480 V service
 (`PWR.DMD.XS08.SERVICE`) or load shed (`PWR.DMD.XS02.SHED`), so the limit moves by the
 length of the outage and by no more. The Status line shows that time. It is added up over
 the phase in `BATCH.DARK_S` and `BATCH.T_DARK`, which FUXA restores: a FUXA that restarts
-in an outage also counts the time it was away. While plc-power does not answer, the power
-is what it last was. At 2 h without power in one phase (`dark_max_s`), in one outage or in
+in an outage also counts the time it was away. The engine counts in a hold and without the
+link to plc-brewhouse too, because the PLC's phase can run on. While plc-power does not
+answer, the power is what it last was. At 2 h without power in one phase (`dark_max_s`), in one outage or in
 several, the same alarm holds the batch, with the reason "stood without power for too
 long": mash or wort that stood for hours is for the brewer to judge, and a power signal
 that somebody holds at "no power" does not turn the time limit off. Restart gives a held
