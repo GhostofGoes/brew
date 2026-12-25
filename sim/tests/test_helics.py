@@ -315,6 +315,42 @@ def test_a_lost_federate_shows_in_health_and_is_not_let_back_in(
     assert federation.procs["utilities"].wait(60) == EXIT_NO_REJOIN
 
 
+def test_a_federate_lost_while_the_federation_forms_does_not_retry(federation: Federation) -> None:
+    """The broker keeps the place of a federate that died before the federation ran,
+    and refuses the next one of that name. That ended with exit status 1, so its unit
+    tried again every 5 s for ever, and nothing said that the federation could not form
+    any more. The restart of DESIGN.md 15.9 forms it: all of them stop, and start again
+    on a new broker."""
+    names = ["utilities", "weather", "power"]
+    federation.only(names)
+    federation.broker(len(names))
+    for name in names[:2]:
+        federation.federate(name)
+        wait_for(
+            lambda n=name: f"registering federate {n}" in federation.log("broker"), 120, name
+        )
+    federation.procs["weather"].kill()
+    federation.procs["weather"].wait(10)
+    federation.federate("weather", log="weather-again")
+    assert federation.procs["weather-again"].wait(60) == EXIT_NO_REJOIN
+    said = federation.log("weather-again")
+    assert "duplicate federate name detected" in said
+    assert "only a restart of the whole federation helps" in said
+    federation.federate("power")
+    time.sleep(10.0)
+    for name in ("utilities", "power"):
+        assert "federate executing" not in federation.log(name), name
+        federation.procs[name].send_signal(signal.SIGTERM)
+        federation.procs[name].wait(10)
+    federation.procs["broker"].kill()
+    federation.procs["broker"].wait(10)
+    federation.port = free_port()
+    federation.broker(len(names))
+    for name in names:
+        federation.federate(name)
+    federation.wait_executing(names)
+
+
 def test_a_lost_broker_shows_in_health(federation: Federation) -> None:
     """The federates go on without it, each alone."""
     names = ["weather", "utilities"]
