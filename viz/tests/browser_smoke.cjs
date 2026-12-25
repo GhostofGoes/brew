@@ -75,6 +75,9 @@ async function checkLayout(browser, url) {
       ]);
     }, scene === 'power');
     assert.deepEqual(bad, [], `2.5D ${scene}`);
+    if (url === staleBase && scene === 'power') { // every bus is dead there, and only the genset runs
+      assert.equal(await page.locator('#drawing line.live').count(), 1);
+    }
   }
   await page.close();
 }
@@ -99,6 +102,8 @@ async function checkUnknown(browser, path, shown) {
     const text = await page.locator(shown).textContent();
     assert.match(text, /–/);
     assert.doesNotMatch(text, /LOST|OPEN|DEAD|stopped|closed|normal|peak ?\$|healthy|silent/i, `${path} ${scene}`);
+    const colored = await page.locator('#drawing text[style]').allTextContents(); // red or green
+    assert.deepEqual(colored, [], `${path} ${scene}`);
   }
   await page.close();
 }

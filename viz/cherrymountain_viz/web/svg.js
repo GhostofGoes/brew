@@ -63,7 +63,7 @@ function cellar(f, detail) {
   s += text(W - 390, 70, `Gas-detection relay ${flag(a.relay_ok, 'closed', 'OPEN: carbonation inhibited')}`, 'big', flag(a.relay_ok, '#5cc98a', '#ff6b5e', ''));
   s += text(W - 390, 92, `Well mixed ${fmt(a.co2_mixed_ppm)} ppm · into the room ${fmt(a.co2_into_room_gps, 1)} g/s`, 'small');
   const tier = !a.tiers.length ? '–' : a.tiers[2] ? 'Tier 3: evacuate' : a.tiers[1] ? 'Tier 2' : a.tiers[0] ? 'Tier 1' : 'Normal';
-  s += text(W - 390, 112, `Alarm: ${tier} · horns and strobes ${flag(a.horn_strobe, 'SOUNDING', 'silent')}`, '', a.tiers[1] || a.horn_strobe ? '#ff6b5e' : '#e6e9ed');
+  s += text(W - 390, 112, `Alarm: ${tier} · horns and strobes ${flag(a.horn_strobe, 'SOUNDING', 'silent')}`, '', a.tiers[1] || a.horn_strobe ? '#ff6b5e' : '');
   a.areas.forEach((x, i) => {
     s += text(W - 390 + i * 130, 134, `${x.name} ${fmt(x.ppm)}`, '', tierColor(x.ppm));
   });
@@ -77,22 +77,23 @@ function power(f) {
   const live = (b) => (b === false ? 'dead' : 'live');
   let s = `<svg viewBox="0 0 ${W} 520" xmlns="http://www.w3.org/2000/svg">`;
   const util = p.utility_ok && p.utility_breaker_closed;
+  const msb = p.buses.msb !== false; // a dead board feeds nothing and takes nothing
   s += `<line x1="40" y1="200" x2="340" y2="200" class="${util ? 'live' : 'dead'}" stroke-width="5"/>`;
-  s += text(40, 185, `Utility ${flag(p.utility_ok, '', 'LOST ')}· breaker ${flag(p.utility_breaker_closed, 'closed', 'OPEN')} · ${fmt(p.grid_kw)} kW`);
+  s += text(40, 185, `Utility ${flag(p.utility_ok, '', 'LOST ', '– ')}· breaker ${flag(p.utility_breaker_closed, 'closed', 'OPEN')} · ${fmt(p.grid_kw)} kW`);
   s += `<line x1="340" y1="200" x2="900" y2="200" class="${live(p.buses.msb)}" stroke-width="9"/>`;
   s += text(655, 185, `MSB ${p.buses.msb === false ? 'DEAD: no source' : `load ${fmt(p.load_kw)} kW`} · demand ${fmt(p.demand_kw)} kW`, '', p.buses.msb === false ? '#ff6b5e' : '');
-  s += `<line x1="420" y1="80" x2="420" y2="200" class="${p.pv_connected ? 'live' : 'dead'}" stroke-width="4"/>`;
+  s += `<line x1="420" y1="80" x2="420" y2="200" class="${live(!!p.pv_connected && msb)}" stroke-width="4"/>`;
   s += text(380, 70, `PV ${fmt(p.pv_kw)} kW (limit ${fmt(p.pv_limit_pct)} %)`);
-  s += `<line x1="640" y1="80" x2="640" y2="200" class="${p.bess_connected && !p.bess_fault ? 'live' : 'dead'}" stroke-width="4"/>`;
+  s += `<line x1="640" y1="80" x2="640" y2="200" class="${live(!!p.bess_connected && !p.bess_fault && msb)}" stroke-width="4"/>`;
   s += `<rect x="600" y="40" width="${0.8 * (p.bess_soc_pct ?? 0)}" height="14" fill="#4cc38a"/><rect x="600" y="40" width="80" height="14" fill="none" stroke="#aab4be"/>`;
   s += text(690, 52, `BESS ${fmt(p.bess_soc_pct)} % · ${p.bess_fault ? `FAULT, cell ${fmt(p.bess_cell_temp_f)} °F` : `${fmt(p.bess_kw)} kW`}`, '', p.bess_fault ? '#ff6b5e' : '');
-  s += `<line x1="900" y1="200" x2="990" y2="200" class="${p.ats_on_emergency ? 'dead' : 'live'}" stroke-width="5"/>`;
+  s += `<line x1="900" y1="200" x2="990" y2="200" class="${live(!p.ats_on_emergency && msb)}" stroke-width="5"/>`;
   s += `<line x1="1060" y1="80" x2="1060" y2="200" class="${p.gen_running ? 'live' : 'dead'}" stroke-width="5"/>`;
   s += text(960, 70, `Genset ${flag(p.gen_running, `RUNNING ${fmt(p.gen_kw)} kW`, 'stopped')}`, '', p.gen_running ? '#ffb020' : '');
   s += `<rect x="990" y="180" width="70" height="40" fill="#707a84"/>`;
-  s += text(1070, 214, `ATS ${flag(p.ats_on_emergency, 'EMERGENCY', 'normal')}`, '', p.ats_on_emergency ? '#ffb020' : '#5cc98a');
+  s += text(1070, 214, `ATS ${flag(p.ats_on_emergency, 'EMERGENCY', 'normal')}`, '', flag(p.ats_on_emergency, '#ffb020', '#5cc98a', ''));
   s += `<line x1="1025" y1="220" x2="1025" y2="330" class="${live(p.buses.ep1)}" stroke-width="5"/>`;
-  s += text(960, 350, `EP-1 ${fmt(p.ep1_kw)} kW`);
+  s += text(960, 350, `EP-1 ${p.buses.ep1 === false ? 'NO POWER' : `${fmt(p.ep1_kw)} kW`}`, '', p.buses.ep1 === false ? '#ff6b5e' : '');
   const buses = [...new Set(p.loads.map((l) => l.bus))].filter((b) => b !== 'ep1');
   buses.forEach((bus, i) => {
     const x = 360 + i * 105;
@@ -101,7 +102,7 @@ function power(f) {
     const dead = p.buses[bus] === false;
     s += text(x - 45, 350, `${bus.toUpperCase()} ${dead ? 'NO POWER' : `${fmt(kw)} kW`}`, 'small', dead ? '#ff6b5e' : '');
   });
-  s += text(40, 420, `${flag(p.onpeak, 'ON-PEAK', 'off-peak')} · $${fmt(p.rate_usd_kwh, 3)}/kWh · month $${fmt(p.cost_usd)}`, 'big', p.onpeak ? '#ff6b5e' : '#5cc98a');
+  s += text(40, 420, `${flag(p.onpeak, 'ON-PEAK', 'off-peak')} · $${fmt(p.rate_usd_kwh, 3)}/kWh · month $${fmt(p.cost_usd)}`, 'big', flag(p.onpeak, '#ff6b5e', '#5cc98a', ''));
   return `${s}</svg>`;
 }
 

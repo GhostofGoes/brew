@@ -173,29 +173,29 @@ export function buildPower() {
     const service = flag(p.utility_ok, flag(p.utility_breaker_closed, `import ${fmt(p.grid_kw)} kW`, 'BREAKER OPEN'), 'UTILITY LOST');
     labels.utility.draw([
       ['Utility · relay-main'],
-      [service, utilityLive ? COLORS.text : '#ff6b5e'],
+      [service, p.utility_ok === false || p.utility_breaker_closed === false ? '#ff6b5e' : COLORS.text],
       [`breaker ${flag(p.utility_breaker_closed, 'closed', 'open')}${p.utility_tripped ? ' (tripped)' : ''}`, COLORS.muted],
     ]);
     labels.pv.draw([['PV array'], [`${fmt(p.pv_kw)} kW`], [`limit ${fmt(p.pv_limit_pct)} % · ${fmt(p.ghi_wm2)} W/m²`, COLORS.muted]]);
-    const bessDir = (p.bess_kw ?? 0) > 0.5 ? 'discharging' : (p.bess_kw ?? 0) < -0.5 ? 'charging' : 'idle';
+    const bessDir = p.bess_kw === null ? '' : p.bess_kw > 0.5 ? 'discharging ' : p.bess_kw < -0.5 ? 'charging ' : 'idle ';
     labels.bess.draw([
       ['BESS'],
       [`SoC ${fmt(p.bess_soc_pct)} %`],
-      p.bess_fault ? [`FAULT · cell ${fmt(p.bess_cell_temp_f)} °F`, '#ff6b5e'] : [`${bessDir} ${fmt(Math.abs(p.bess_kw ?? 0))} kW`, COLORS.muted],
+      p.bess_fault ? [`FAULT · cell ${fmt(p.bess_cell_temp_f)} °F`, '#ff6b5e'] : [`${bessDir}${fmt(p.bess_kw === null ? null : Math.abs(p.bess_kw))} kW`, COLORS.muted],
     ]);
     labels.gen.draw([
       ['Genset'],
       [flag(p.gen_running, `RUNNING ${fmt(p.gen_kw)} kW`, 'stopped'), p.gen_running ? '#ffb020' : COLORS.muted],
       [`fuel ${fmt(p.gen_fuel_pct)} %`, COLORS.muted],
     ]);
-    labels.ats.draw([['ATS'], [flag(p.ats_on_emergency, 'EMERGENCY (genset)', 'normal (utility)'), emergency ? '#ffb020' : '#5cc98a']]);
+    labels.ats.draw([['ATS'], [flag(p.ats_on_emergency, 'EMERGENCY (genset)', 'normal (utility)'), flag(p.ats_on_emergency, '#ffb020', '#5cc98a', COLORS.muted)]]);
     labels.msb.draw([
       ['Main switchboard'],
       [msbLive ? `load ${fmt(p.load_kw)} kW · demand ${fmt(p.demand_kw)} kW` : 'DEAD: no source', msbLive ? COLORS.text : '#ff6b5e'],
     ]);
     labels.tariff.draw(
       [[flag(p.onpeak, 'ON-PEAK', 'off-peak'), '#ffffff'], [`$${fmt(p.rate_usd_kwh, 3)}/kWh`, '#ffffff'], [`month $${fmt(p.cost_usd)}`, '#dddddd']],
-      p.onpeak ? 'rgba(150,30,30,0.9)' : 'rgba(30,90,60,0.9)',
+      flag(p.onpeak, 'rgba(150,30,30,0.9)', 'rgba(30,90,60,0.9)', 'rgba(60,66,73,0.9)'),
     );
   }
 
