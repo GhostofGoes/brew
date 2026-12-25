@@ -312,6 +312,8 @@ def test_cleanup_of_a_start_that_failed_asks_no_vm(
     """phenix runs the cleanup stage when a start fails, and has then recorded
     no start time. An export would wait 30 s for each VM that never ran."""
     assert experiment["status"]["startTime"] == ""
+    # Also when the start failed late, with the VMs up: they hold no exercise.
+    monkeypatch.setattr("phenix_apps.common.utils.mm_vm_uuid", lambda mm, name: "uuid")
     calls: list[Any] = []
     monkeypatch.setattr(CherryMountain, "_exec", lambda *a, **k: calls.append(a))
     run_app("cleanup")

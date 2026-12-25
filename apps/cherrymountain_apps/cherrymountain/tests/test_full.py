@@ -277,13 +277,16 @@ def test_every_client_looks_for_the_event_api_where_it_is_served(
     run_app: RunApp, full: dict[str, Any], ctx: Context
 ) -> None:
     """The weather federate serves the event API; cm-viz, the KPI reader,
-    plantevent, and the autotunnel entry of a white cell user are its clients.
+    plantevent, and the autotunnel entry of a white cell user are its clients,
+    and the state of health looks for its listener.
     The HELICS root broker's web server has 8080 on the same host."""
-    spec = ctx.sources.plant().spec
-    port: int = spec.federate_sim["weather"]["event_api_port"]
+    plant = ctx.sources.plant()
+    port: int = plant.spec.federate_sim["weather"]["event_api_port"]
     assert port != 8080
     assert ctx.app.sim_ctl.event_port == port
     assert plantevent.SimCtl().port == port
+    listeners: list[str] = plant.file.soh.host_profiles["sim-ctl"].listeners
+    assert f":{port}" in listeners and ":8080" not in listeners
     assert (
         f"18080:{port}"
         in node(full, "sim-ctl")["annotations"]["phenix/startup-autotunnel"]
