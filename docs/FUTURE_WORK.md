@@ -377,7 +377,11 @@ Until these land, the derived phenix container installs the forked
   ([§15.9](DESIGN.md#159-operations)). The phenix
   `helics` app already passes `--disconnect_on_lost_connection` to a broker
   that has the option, which 3.6.1 does not. When a release has it, run
-  `sim/tests/test_helics.py` with it, and test both faults again.
+  `sim/tests/test_helics.py` with it, and test both faults again. HELICS pull
+  request 2912, merged on 2026-12-17 and in no release yet, lets a federate take its
+  place again. ot-sim has the settings for it at the pinned commit (`reentrant` and
+  `reconnectable`, off here); then take the note about the running federation out of
+  the patch in `images/cm-otsim.yml`.
 - **phenix `mirror` app:** `df_default=false` on the GRE port and the
   capture-VM flow in `setupOVS` mode.
 - **phenix autotunnel:** tunnels for experiments started from the CLI, opened
