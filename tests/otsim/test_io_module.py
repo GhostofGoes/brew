@@ -7,6 +7,7 @@ broker and two small federates run beside it, each as a process.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import random
 import re
@@ -22,12 +23,22 @@ from pathlib import Path
 
 import pytest
 
-helics = pytest.importorskip("helics", reason="helics is not installed")
-otsim = pytest.importorskip("otsim", reason="ot-sim's Python package is not installed")
+
+def installed(package: str) -> Path:
+    """The directory of a package, without an import: helics and pyzmq each bring a libzmq,
+    and tests/bacnet, which the hook runs in this process too, crashes with both loaded."""
+    spec = importlib.util.find_spec(package)
+    if spec is None or spec.origin is None:
+        pytest.skip(f"{package} is not installed", allow_module_level=True)
+    return Path(spec.origin).parent
+
+
+HELICS: Path = installed("helics")
+OTSIM: Path = installed("otsim")
 
 ROOT: Path = Path(__file__).resolve().parents[2]
 IMAGE: Path = ROOT / "images" / "cm-otsim.yml"
-BROKER: Path = Path(helics.__file__).parent / "install" / "bin" / "helics_broker"
+BROKER: Path = HELICS / "install" / "bin" / "helics_broker"
 #: util.ExitNoRestart of ot-sim's CPU module.
 EXIT_NO_RESTART: int = 101
 #: helics first, as ot-sim's own import order has it (both bring a libzmq).
@@ -88,7 +99,7 @@ def patched(tmp_path_factory: pytest.TempPathFactory) -> Path:
     assert found is not None, "images/cm-otsim.yml applies no patch"
     home = tmp_path_factory.mktemp("otsim")
     python = home / "src" / "python"
-    shutil.copytree(Path(otsim.__file__).parent, python / "otsim")
+    shutil.copytree(OTSIM, python / "otsim")
     # A real directory without a repository above it, or git apply skips the files.
     env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(home.parent)}
     subprocess.run(
