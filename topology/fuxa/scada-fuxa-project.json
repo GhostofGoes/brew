@@ -620,8 +620,8 @@
               "options": {
                 "updated": true,
                 "numeric": true,
-                "min": 20,
-                "max": 90,
+                "min": 20.0,
+                "max": 90.0,
                 "type": "number",
                 "selectOnClick": true
               }
@@ -648,8 +648,8 @@
               "options": {
                 "updated": true,
                 "numeric": true,
-                "min": 20,
-                "max": 90,
+                "min": 20.0,
+                "max": 90.0,
                 "type": "number",
                 "selectOnClick": true
               }
@@ -1189,8 +1189,8 @@
               "options": {
                 "updated": true,
                 "numeric": true,
-                "min": 20,
-                "max": 90,
+                "min": 20.0,
+                "max": 90.0,
                 "type": "number",
                 "selectOnClick": true
               }
@@ -1217,8 +1217,8 @@
               "options": {
                 "updated": true,
                 "numeric": true,
-                "min": 20,
-                "max": 90,
+                "min": 20.0,
+                "max": 90.0,
                 "type": "number",
                 "selectOnClick": true
               }
@@ -1758,8 +1758,8 @@
               "options": {
                 "updated": true,
                 "numeric": true,
-                "min": 20,
-                "max": 90,
+                "min": 20.0,
+                "max": 90.0,
                 "type": "number",
                 "selectOnClick": true
               }
@@ -1786,8 +1786,8 @@
               "options": {
                 "updated": true,
                 "numeric": true,
-                "min": 20,
-                "max": 90,
+                "min": 20.0,
+                "max": 90.0,
                 "type": "number",
                 "selectOnClick": true
               }
@@ -2327,8 +2327,8 @@
               "options": {
                 "updated": true,
                 "numeric": true,
-                "min": 20,
-                "max": 90,
+                "min": 20.0,
+                "max": 90.0,
                 "type": "number",
                 "selectOnClick": true
               }
@@ -2355,8 +2355,8 @@
               "options": {
                 "updated": true,
                 "numeric": true,
-                "min": 20,
-                "max": 90,
+                "min": 20.0,
+                "max": 90.0,
                 "type": "number",
                 "selectOnClick": true
               }

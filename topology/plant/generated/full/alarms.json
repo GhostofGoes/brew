@@ -1519,7 +1519,7 @@
       "off_delay_s": 0.0,
       "priority": "medium",
       "fuxa_severity": "low",
-      "cause": "Coincident boiler, chiller, and packaging load above the demand target",
+      "cause": "Import above 250 kW, the design demand target (not the target the operator sets), from a coincident boiler, chiller, and packaging load that the battery does not cover",
       "consequence": "A new monthly demand peak costs about $37 per kW in summer",
       "action": "Defer the next boil step or packaging start; check the BESS dispatch",
       "response_time_s": 900.0,

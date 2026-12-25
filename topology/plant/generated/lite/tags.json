@@ -308,7 +308,7 @@
       "units": "degF",
       "range": [
         32.0,
-        212.0
+        205.0
       ],
       "scaling": 1,
       "area": "BH",
@@ -604,7 +604,7 @@
       "units": "degF",
       "range": [
         32.0,
-        212.0
+        180.0
       ],
       "scaling": 1,
       "area": "BH",
@@ -2463,7 +2463,7 @@
       "units": "vol",
       "range": [
         0.0,
-        5.0
+        3.5
       ],
       "scaling": 2,
       "area": "CEL",
@@ -2690,7 +2690,7 @@
       "units": "vol",
       "range": [
         0.0,
-        5.0
+        3.5
       ],
       "scaling": 2,
       "area": "CEL",
@@ -3576,7 +3576,7 @@
       "desc": "Bottling line mode command",
       "type": "analog-read-write",
       "range": [
-        0.0,
+        1.0,
         3.0
       ],
       "scaling": 0,
@@ -5381,8 +5381,8 @@
       "type": "analog-read-write",
       "units": "degF",
       "range": [
-        0.0,
-        100.0
+        20.0,
+        40.0
       ],
       "scaling": 1,
       "area": "UTL",
@@ -6474,7 +6474,7 @@
       "units": "degF",
       "range": [
         32.0,
-        212.0
+        200.0
       ],
       "scaling": 1,
       "area": "UTL",
@@ -7519,8 +7519,8 @@
       "type": "analog-read-write",
       "units": "kW",
       "range": [
-        0.0,
-        1000.0
+        50.0,
+        600.0
       ],
       "scaling": 0,
       "area": "PWR",
