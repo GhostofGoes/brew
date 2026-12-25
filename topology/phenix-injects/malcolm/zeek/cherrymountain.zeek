@@ -58,8 +58,9 @@ export {
         PLC_Change_During_Vendor_Session,
         ## A Modbus coil write to a life-safety output from a host that is not
         ## its writer: the bulk CO2 supply valve, the CO2 shutoff reset, a
-        ## confined-space entry permit, or any PLC's RIO output image (coil 800
-        ## and up, which no supervisory host writes; DESIGN.md 6.3, 6.7).
+        ## confined-space entry permit, a valve or relay on rio-cellar that keeps
+        ## wort, beer, and hops off a vessel, or any PLC's RIO output image (coil
+        ## 800 and up, which no supervisory host writes; DESIGN.md 6.3, 6.6, 6.7).
         Life_Safety_Write,
         ## plc-utilities latched the CO2 supply shutoff (tier 3 or loss of gas
         ## detection; Denver IFC 5307), or the operator reset it.
@@ -68,6 +69,9 @@ export {
         ## plc-cellar found a locked-out output of a vessel under confined-space
         ## entry written (29 CFR 1910.146).
         Vessel_Entry_Violation,
+        ## The transfer pump runs without plc-cellar's permissive (DESIGN.md 6.6
+        ## #14): its relay, or the coil that drives it, was bypassed.
+        Transfer_Not_Permitted,
     };
 
     ## A range of coils on one Modbus server and the hosts that may write it.
@@ -116,7 +120,8 @@ export {
     ## the emergency source" as discrete input 10002 (plc-power polls it);
     ## plc-power's coil 10 is "load shed active", plc-utilities' coil 10 the CO2
     ## supply shutoff, and plc-cellar's coils 53 to 63 (odd) the entry
-    ## violations of FV-101 to BBT-202 (FUXA polls them).
+    ## violations of FV-101 to BBT-202 and coil 81 "the transfer pump runs without
+    ## its permissive" (FUXA polls them).
     const watched_bits: vector of WatchedBit = vector(
         [$server=10.20.16.23, $fc=2, $address=10002, $name="ats_on_emergency"],
         [$server=10.20.10.15, $fc=1, $address=10, $name="load_shed"],
@@ -126,12 +131,13 @@ export {
         [$server=10.20.10.12, $fc=1, $address=57, $name="entry_violation FV-103"],
         [$server=10.20.10.12, $fc=1, $address=59, $name="entry_violation FV-104"],
         [$server=10.20.10.12, $fc=1, $address=61, $name="entry_violation BBT-201"],
-        [$server=10.20.10.12, $fc=1, $address=63, $name="entry_violation BBT-202"]
+        [$server=10.20.10.12, $fc=1, $address=63, $name="entry_violation BBT-202"],
+        [$server=10.20.10.12, $fc=1, $address=81, $name="transfer_not_permitted"]
     ) &redef;
 
     ## Nobody: no supervisory host writes a RIO output image.
     const nobody: set[addr] = set() &redef;
-    ## Life-safety coils and their writers (cherrymountain.rules 9000170-9000173).
+    ## Life-safety coils and their writers (cherrymountain.rules 9000170-9000174).
     const watched_writes: vector of WatchedWrite = vector(
         [$server=10.20.14.10/32, $first=4, $last=4, $writers=set(10.20.14.1),
          $name="the bulk CO2 supply valve on rio-utilities"],
@@ -140,7 +146,9 @@ export {
         [$server=10.20.10.14/32, $first=12, $last=12, $writers=set(10.20.30.10),
          $name="the CO2 supply shutoff reset on plc-utilities"],
         [$server=10.20.10.12/32, $first=35, $last=40, $writers=set(10.20.30.10),
-         $name="a confined-space entry permit on plc-cellar"]
+         $name="a confined-space entry permit on plc-cellar"],
+        [$server=10.20.12.10/32, $first=16, $last=24, $writers=set(10.20.12.1),
+         $name="a knockout inlet, the transfer permissive, or a hop valve on rio-cellar"]
     ) &redef;
 
     ## The engineering workstation, and the OpenPLC REST port.
@@ -314,6 +322,14 @@ function bit_changed(c: connection, name: string, value: bool)
             return;
         note = Vessel_Entry_Violation;
         what = fmt("a locked-out output of %s was written during confined-space entry", name[16:]);
+        }
+    else if ( name == "transfer_not_permitted" )
+        {
+        # Only the rising edge: it clears when the pump stops.
+        if ( ! value )
+            return;
+        note = Transfer_Not_Permitted;
+        what = "the transfer pump runs without its permissive";
         }
     else
         {

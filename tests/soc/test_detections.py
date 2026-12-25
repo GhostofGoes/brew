@@ -137,6 +137,7 @@ def test_every_rule_names_its_hosts_and_its_port(topology_nodes: dict[str, dict]
         9000171: ("any", ctrl, "502"),
         9000172: (but(scada), host("plc-utilities"), "502"),
         9000173: (but(scada), host("plc-cellar"), "502"),
+        9000174: (but(host("plc-cellar", "IF1")), host("rio-cellar"), "502"),
     }
     headers: dict[int, list[str]] = {}
     for line in rule_lines():
@@ -180,7 +181,15 @@ def test_life_safety_addresses_match_plantgen(repo: Path) -> None:
     assert by_tag["PWR.DMD.XS02.SHED"]["slave_pdu_address"] == 10
     permits = [by_tag[f"CEL.ENTRY.HS0{n}.ENTRY"]["slave_pdu_address"] for n in range(1, 7)]
     assert permits == list(range(35, 41))
+    # What keeps wort, beer, and hops off a vessel, on the RIO: coils that follow each other.
+    route = [f"CEL.KO.XV0{n}.CMD" for n in range(1, 5)] + ["CEL.ROUTE.XY01.CMD"]
+    route += [f"CEL.DHS.XV0{n}.CMD" for n in range(1, 5)]
+    outputs = [by_tag[tag]["otsim_register"] for tag in route]
+    assert {by_tag[tag]["rio"] for tag in route} == {"rio-cellar"}
+    assert outputs == list(range(outputs[0], outputs[0] + len(route)))
     zeek = ZEEK.read_text()
+    bypassed = by_tag["CEL.ROUTE.XA01.PV"]["slave_pdu_address"]
+    assert f'$server=10.20.10.12, $fc=1, $address={bypassed}, $name="transfer_not_permitted"' in zeek
     for n in range(1, 7):
         address = by_tag[f"CEL.ENTRY.XA0{n}.PV"]["slave_pdu_address"]
         assert f"$server=10.20.10.12, $fc=1, $address={address}," in zeek
@@ -193,13 +202,19 @@ def test_life_safety_addresses_match_plantgen(repo: Path) -> None:
             ("10.20.10.0/24", "800", "65535", "nobody"),
             ("10.20.10.14/32", "12", "12", "set(10.20.30.10)"),
             ("10.20.10.12/32", str(permits[0]), str(permits[-1]), "set(10.20.30.10)"),
+            ("10.20.12.10/32", str(outputs[0]), str(outputs[-1]), "set(10.20.12.1)"),
         ]
     )
     # Suricata counts Modbus addresses from 1 (modbus-keyword.rst), and the ends of a
     # range are not in it. The RIO output image starts at %QX100.0, coil 800.
     assert by_tag["CEL.FV101.TV01.CMD"]["slave_pdu_address"] == 800
     reset = by_tag["UTL.CO2.XC01.RESET"]["slave_pdu_address"]
-    for sid, address in ((9000171, ">800"), (9000172, f"{reset + 1}"), (9000173, f"{permits[0]}<>{permits[-1] + 2}")):
+    for sid, address in (
+        (9000171, ">800"),
+        (9000172, f"{reset + 1}"),
+        (9000173, f"{permits[0]}<>{permits[-1] + 2}"),
+        (9000174, f"{outputs[0]}<>{outputs[-1] + 2}"),
+    ):
         rule = next(line for line in rule_lines() if f"sid:{sid};" in line)
         assert f"modbus: access write coils, address {address};" in rule, sid
 

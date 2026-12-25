@@ -49,7 +49,7 @@ EXPECTED_SIDS: frozenset[int] = frozenset(
         9000137, 9000138, 9000139,
         9000140, 9000141, 9000142, 9000143, 9000144, 9000150, 9000151, 9000160, 9000161, 9000162, 9000163, 9000164,
         9000165,
-        9000170, 9000171, 9000172, 9000173,
+        9000170, 9000171, 9000172, 9000173, 9000174,
     }
 )
 #: What the Zeek pcap must raise (the notice types of cherrymountain.zeek that need no TLS).
@@ -70,6 +70,7 @@ EXPECTED_NOTICES: frozenset[str] = frozenset(
         "CherryMountain::CO2_Supply_Shutoff",
         "CherryMountain::CO2_Supply_Shutoff_Reset",
         "CherryMountain::Vessel_Entry_Violation",
+        "CherryMountain::Transfer_Not_Permitted",
         "CherryMountain::PLC_Change_During_Vendor_Session",
     }
 )
@@ -216,7 +217,8 @@ def suricata_pcap(path: Path) -> None:
     # Life-safety coils (DESIGN.md 6.3, 6.7): the CO2 valve on rio-utilities from a
     # rogue host and from plc-utilities (quiet); a PLC's RIO output image (plc-utilities
     # coil 804, the CO2 valve); the CO2 shutoff reset and an entry permit from the EWS,
-    # and both from scada-fuxa (quiet).
+    # and both from scada-fuxa (quiet); the transfer permissive on rio-cellar from the EWS,
+    # and all of that RIO's coils from plc-cellar (quiet).
     b.tcp("10.20.14.99", "10.20.14.10", 502, mbap(4, bytes([5]) + struct.pack(">HH", 4, 0xFF00)), b"")
     b.tcp("10.20.14.1", "10.20.14.10", 502, mbap(4, bytes([15]) + struct.pack(">HHBB", 0, 8, 1, 0x10)), b"")
     b.tcp("10.20.30.10", "10.20.10.14", 502, mbap(5, bytes([5]) + struct.pack(">HH", 804, 0xFF00)), b"")
@@ -224,6 +226,8 @@ def suricata_pcap(path: Path) -> None:
     b.tcp("10.20.30.10", "10.20.10.14", 502, mbap(6, bytes([5]) + struct.pack(">HH", 12, 0xFF00)), b"")
     b.tcp("10.20.30.12", "10.20.10.12", 502, mbap(7, bytes([5]) + struct.pack(">HH", 36, 0x0000)), b"")
     b.tcp("10.20.30.10", "10.20.10.12", 502, mbap(7, bytes([5]) + struct.pack(">HH", 36, 0xFF00)), b"")
+    b.tcp("10.20.30.12", "10.20.12.10", 502, mbap(8, bytes([5]) + struct.pack(">HH", 20, 0xFF00)), b"")
+    b.tcp("10.20.12.1", "10.20.12.10", 502, mbap(8, bytes([15]) + struct.pack(">HHB", 0, 25, 4) + bytes(4)), b"")
     # S7comm: a write and a PLC stop from the wrong hosts.
     write_var: bytes = s7(0x05, bytes.fromhex("01120a10020001000184000000") + bytes.fromhex("000400"))
     b.tcp("10.10.20.11", "10.20.10.13", 102, write_var)
@@ -296,10 +300,10 @@ def suricata_pcap(path: Path) -> None:
 
 
 def coil_writes_pcap(path: Path) -> dict[int, set[int]]:
-    """Coil writes at the edges of what 9000171 to 9000173 watch, one session each, from
+    """Coil writes at the edges of what 9000171 to 9000174 watch, one session each, from
     the EWS (which 9000110 allows) and from scada-fuxa. Returns the sids to expect by
     source port."""
-    utilities, cellar = "10.20.10.14", "10.20.10.12"
+    utilities, cellar, rio_cellar = "10.20.10.14", "10.20.10.12", "10.20.12.10"
     b: Builder = Builder()
     expected: dict[int, set[int]] = {}
 
@@ -334,6 +338,14 @@ def coil_writes_pcap(path: Path) -> dict[int, set[int]]:
         (cellar, many(30, 6), {9000173}),
         (cellar, many(30, 20), {9000173}),
         (cellar, many(41, 3), set()),
+        # What keeps wort, beer, and hops off a cellar vessel is coils 16 to 24 of its RIO.
+        (rio_cellar, one(15), set()),
+        (rio_cellar, one(16), {9000174}),
+        (rio_cellar, one(24), {9000174}),
+        (rio_cellar, one(25), set()),
+        (rio_cellar, many(0, 16), set()),
+        (rio_cellar, many(0, 17), {9000174}),
+        (rio_cellar, many(25, 3), set()),
         # Reads of the same coils are normal.
         (utilities, mbap(1, bytes([1]) + struct.pack(">HH", 0, 16)), set()),
         (cellar, mbap(1, bytes([1]) + struct.pack(">HH", 0, 64)), set()),
@@ -344,6 +356,8 @@ def coil_writes_pcap(path: Path) -> dict[int, set[int]]:
     for server, request in ((utilities, one(12)), (utilities, many(8, 5)), (cellar, one(36)), (cellar, many(35, 6))):
         b.tcp("10.20.30.10", server, 502, request)
         expected[b.port] = set()
+    b.tcp("10.20.12.1", rio_cellar, 502, many(0, 25))    # what plc-cellar sends once a second
+    expected[b.port] = set()
     wrpcap(str(path), b.packets)
     return expected
 
@@ -546,14 +560,18 @@ def zeek_pcap(path: Path) -> None:
     b.modbus_poll("10.20.16.1", "10.20.16.23", 2, 10001, 3, [b"\x05", b"\x05", b"\x07", b"\x07", b"\x05"])
     b.modbus_poll("10.20.30.10", "10.20.10.15", 1, 0, 16, [b"\x00\x00", b"\x00\x04", b"\x00\x00"])
     # plc-utilities' coil 10 (the CO2 supply shutoff) goes 0, 1, 0; plc-cellar's coil 55
-    # (an entry violation on FV-102) goes 0, 1.
+    # (an entry violation on FV-102) goes 0, 1, and its coil 81 (the transfer pump runs
+    # without its permissive) 0, 1, 0.
     b.modbus_poll("10.20.30.10", "10.20.10.14", 1, 0, 16, [b"\x00\x00", b"\x00\x04", b"\x00\x00"])
     b.modbus_poll("10.20.30.10", "10.20.10.12", 1, 48, 16, [b"\x00\x00", b"\x80\x00"])
+    b.modbus_poll("10.20.30.10", "10.20.10.12", 1, 72, 16, [b"\x00\x00", b"\x00\x02", b"\x00\x00"])
     # Life-safety writes: the CO2 valve from a rogue host on FIELD-UTL, and an entry
-    # permit cleared from the EWS (from scada-fuxa it is quiet).
+    # permit cleared from the EWS (from scada-fuxa it is quiet), and the transfer permissive
+    # forced on at rio-cellar.
     b.tcp("10.20.14.99", "10.20.14.10", 502, mbap(4, bytes([5]) + struct.pack(">HH", 4, 0xFF00)), b"")
     b.tcp("10.20.30.12", "10.20.10.12", 502, mbap(7, bytes([15]) + struct.pack(">HHBB", 35, 6, 1, 0x00)), b"")
     b.tcp("10.20.30.10", "10.20.10.12", 502, mbap(7, bytes([15]) + struct.pack(">HHBB", 35, 6, 1, 0x3F)), b"")
+    b.tcp("10.20.12.99", "10.20.12.10", 502, mbap(8, bytes([5]) + struct.pack(">HH", 20, 0xFF00)), b"")
     # A DNP3 CROB from utility-derms on rtu-der BO 1 (the boiler feeder's trip).
     crob: bytes = bytes([0x41, 0x01]) + struct.pack("<II", 100, 100) + bytes([0x00])
     b.tcp(

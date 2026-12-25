@@ -186,7 +186,7 @@ def test_a_breaker_command_in_a_second_object_is_seen(tmp_path: Path) -> None:
     [
         pytest.param(False, set(), id="client first"),
         pytest.param(
-            True, {9000110, 9000170, 9000171, 9000172, 9000173}, id="server first",
+            True, {9000110, 9000170, 9000171, 9000172, 9000173, 9000174}, id="server first",
             marks=pytest.mark.skipif(not SURICATA_IN_DOCKER, reason="Suricata 7 does not turn such a DNP3 session round"),
         ),
     ],

@@ -62,6 +62,12 @@ alert modbus any any -> 10.20.10.0/24 502 (msg:"CM Modbus write to a PLC's RIO o
 # same coils, and also sees them on a session that Suricata reads the wrong way round.
 alert modbus ![10.20.30.10] any -> 10.20.10.14 502 (msg:"CM CO2 supply shutoff reset (plc-utilities coil 12) from a host other than scada-fuxa"; flow:established,to_server; modbus: access write coils, address 13; classtype:policy-violation; priority:1; metadata:cm_usecase co2_shutoff_reset; sid:9000172; rev:2;)
 alert modbus ![10.20.30.10] any -> 10.20.10.12 502 (msg:"CM confined-space entry permit (plc-cellar coils 35-40) written from a host other than scada-fuxa"; flow:established,to_server; modbus: access write coils, address 35<>42; classtype:policy-violation; priority:1; metadata:cm_usecase vessel_entry_write; sid:9000173; rev:2;)
+# rio-cellar coils 16 to 24 stand between a cellar vessel and wort, beer, and hops: the
+# four knockout inlets (CEL.KO.XV01..04.CMD), the transfer pump's permissive relay
+# (CEL.ROUTE.XY01.CMD), and the hop manifold (CEL.DHS.XV01..04.CMD). plc-cellar shuts them
+# on a vessel in entry or with the CIP line on it (DESIGN.md 6.6 #14 and #15), and only it
+# drives them: another host that writes one goes around those interlocks.
+alert modbus ![10.20.12.1] any -> 10.20.12.10 502 (msg:"CM knockout inlet, transfer permissive, or hop valve (rio-cellar coils 16-24) written from a host other than plc-cellar"; flow:established,to_server; modbus: access write coils, address 16<>26; classtype:attempted-admin; priority:1; metadata:cm_usecase cellar_route_write; sid:9000174; rev:1;)
 
 # --- OpenPLC REST (HTTPS 8443): the EWS uploads programs and starts or stops them --
 # The content is encrypted, so this sees sessions, not requests. The Zeek script
