@@ -620,14 +620,18 @@ The plant also runs on a clock:
 
 - The clock starts on a Wednesday at 04:30 (simulated local time).
 - Brew days are Monday and Wednesday at 05:00.
-- The packaging shift is 06:00 to 14:30 on weekdays.
+- The packaging shift is 06:00 to 14:30 on weekdays. It fills 4,800 bottles and
+  27 kegs, one bright tank of beer, and then the line stops, after about three
+  and a half hours.
 - The power PLC exercises the generator on Wednesdays at 10:00.
 
 The cellar crew racks finished fermenters, keeps the serving tank filled, and
 cleans emptied vessels when the plant needs it. You do not start the packaging
 line. Its operator, a part of the simulation, presses Reset and Start at the
-panel of the line at 06:00 and Stop at 14:30. The operator also starts the
-line again when it stood stopped for two minutes during the shift.
+panel of the line at 06:00, or later when there is no beer yet, and Stop after
+the last bottle, or at 14:30. The operator also starts the line again when it
+stood stopped for two minutes before that. After the operator stopped the line,
+you can start it again, and it runs as long as there is beer.
 
 Fermentation runs 48 times faster than real time, so a fermentation of two
 weeks takes about seven hours. Everything else runs in real time.
@@ -866,7 +870,7 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2
 | 1 | `baseline-brew-day` | Requests two brews and records their first half hour, with packet captures and exports. On Mondays and Wednesdays they come on top of the two brews of 05:00. At its end the run withdraws those of its brews that have not started. A brew that runs goes on | 30 min |
 | 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads. Nothing needs a reset afterwards. In its shift, the packaging line runs again within ten minutes after the utility returns | 20 min |
 | 3 | `cellar-co2-leak` | Releases CO₂ at a fermenter, and makes sure that the purge fans and the alarm operate | 8 min |
-| 4 | `packaging-shift` | Jams packaging machines on a degraded field network. Start it while the line runs (**Execute** on the Packaging screen). The line runs in its shift ([the clock of the plant](#operate-the-plant-scada-fuxa)), with beer in the serving tank and the CO₂ supply open. If the line stands, for example for a jam of its own, the run waits for it, for 20 minutes at most (10 minutes if the line is stopped). Then it fails, says why, and has changed nothing | 45 min |
+| 4 | `packaging-shift` | Jams packaging machines on a degraded field network. Start it while the line runs (**Execute** on the Packaging screen). The line runs in its shift, from 06:00 to about 09:30 ([the clock of the plant](#operate-the-plant-scada-fuxa)), with beer in the serving tank and the CO₂ supply open. Later in the day, press **Reset** and **Start** on the Packaging screen first. If the line stands, for example for a jam of its own, the run waits for it, for 20 minutes at most (10 minutes if the line is stopped). Then it fails, says why, and has changed nothing | 45 min |
 | 5 | `detection-battery` | Kills the battery of the CO₂ detection panel, then opens the utility breaker for a short time. The CO₂ supply shuts off, and an operator must reset it. See [A dead battery in the gas detection](#a-dead-battery-in-the-gas-detection) | 20 min |
 
 The command returns only when the run is done. That is the time of its waits, and
@@ -1232,10 +1236,10 @@ has the full list.
     router. An empty file means that VyOS took and committed every step. A file
     with text lists the steps that failed. No file means that the commit
     failed, or that the script did not run.
-- The bottling line waits for beer. The filler and the keg filler hold when
-  BBT-202 runs dry and start again when the crew refills it. Together they
-  empty a full tank in about 2 hours, and two brew days make two tanks a week.
-  Expect the line to be held for much of the week. The Packaging screen then
+- The packaging line does not run every day. A shift packages one tank of beer,
+  and two brew days make two tanks a week. On a morning without beer the line
+  stays stopped. When BBT-202 runs dry during a shift, the filler and the keg
+  filler hold and start again when the crew refills it. The Packaging screen then
   shows **Waiting for beer**, and there is no alarm. A **Bowl low** alarm means
   that BBT-202 has beer that does not reach the filler.
 - The time limits of the batch engine are estimates. If a healthy phase is

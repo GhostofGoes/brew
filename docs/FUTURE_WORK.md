@@ -267,13 +267,11 @@ start.
   ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - **A `genset-fault` event** (the set does not start, or stops). Without it the
   alarm for a dark EP-1 (`PWR.DMD.XS11.EP1DEAD`) comes only when an outage runs
-  the tank dry, after about 36 h ([§7.3](DESIGN.md#73-power-control-plc-power)).
+  the tank dry, after about 32 h ([§7.3](DESIGN.md#73-power-control-plc-power)).
 - **An `msb-fault` event** (a current above 800 A). Without it 52-M's overcurrent
   trip never acts ([§7.3](DESIGN.md#73-power-control-plc-power)).
 - **A grid-forming battery.** PV and the battery do not serve EP-1 in an
   outage ([§7.3](DESIGN.md#73-power-control-plc-power)).
-- **Tariff details:** the riders
-  ([§7.4](DESIGN.md#74-utility-tariff-from-open-data)).
 - **Fermentation curves as CSV** in the Fermentrack/iSpindel schema
   ([§9.5](DESIGN.md#95-scenario-events-and-ground-truth)).
 - **Weather files.** The EPW files are not committed; confirm their
