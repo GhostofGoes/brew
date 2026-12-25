@@ -568,6 +568,8 @@ class BuildingFederate(Federate):
                     1.0 if self.on("bas-coldroom.defrost") else 0.3
                 )
             case "load.fans.kw":
+                if not self.bus("ep1"):
+                    return 0.0
                 ex = self.num("bas-vent.exhaust_pct") / 100
                 purge = sum(
                     0.75
