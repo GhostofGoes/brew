@@ -539,8 +539,6 @@ open which connection, with which login, password, and TOTP key.
   outside a VM, with files rendered like the app's. The HMI kiosk's script ran against
   a real FUXA and the image's Chromium on a virtual display, not on its VM
   ([HMI kiosk](#hmi-kiosk) lists what a first boot must still show).
-- **S7 bit and memory mappings.** The `s7comm` plugin ran with the `int_output` and
-  `int_input` mappings only. The others follow the plugin's source.
 - The KPIs need `GET /api/v1/kpis` from the sim-ctl event API (the weather
   federate serves it in full and lite). Until it answers, and while its
   `GET /api/v1/health` does not report `ok` (the simulation has not started, or it

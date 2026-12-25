@@ -280,8 +280,7 @@ def s7comm_config(layout: dict[str, Any], port: int) -> dict[str, Any]:
     per eight bits (``DB4.DBX<byte>.<bit>``).
 
     The mapping types are the ones in the v4.3.2 plugin's source
-    (s7comm_config.c). ``int_output`` and ``int_input`` ran in the openplc-v4
-    spike; the memory and bit mappings have not run.
+    (s7comm_config.c). All five ran with the program of plc-packaging.
     """
     qw: int = int(layout["holding_registers"]["qw_count"])
     iw: int = int(layout["input_registers"]["iw_count"])

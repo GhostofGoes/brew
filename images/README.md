@@ -290,7 +290,11 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   programs on the VM, so the toolchain stays.
 - **Contents:**
   - `openplc-runtime` cloned to `/opt/openplc-runtime` and installed with
-    `install.sh --native`.
+    `install.sh --native`, after a patch of its S7 plugin (`s7comm_plugin.cpp`):
+    without it a `WORD`, `INT`, or `REAL` that a client writes is answered OK and is
+    not stored (DESIGN.md 12.1). The build fails when the patch no longer applies.
+    `tests/integration/test_openplc_s7.py` reads the commit and the patch from the image
+    config and tests the plugin they give, so run it after a change to either.
   - `openplc-runtime.service`, in the place of the unit that `install.sh`
     writes when it finds systemd (on the runner of the Images workflow it does,
     in the phenix container it does not).

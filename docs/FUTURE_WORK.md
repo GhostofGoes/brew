@@ -68,11 +68,10 @@ start.
 
 **FUXA and the HMI stations** ([§12.2](DESIGN.md#122-fuxa-two-instances))
 
-- FUXA writing the batch engine's tags to plc-brewhouse over OPC UA, and whether
-  the phase timeouts outlast the real phases. OpenPLC's side was checked with
-  another client: an anonymous session may write them, and the namespace index and
-  the tag types are the ones the project assumes
-  ([§19](DESIGN.md#19-risks-and-open-questions)).
+- The batch engine with the program of plc-brewhouse over OPC UA, and whether the
+  phase timeouts outlast the real phases. In Docker a FUXA server wrote each of the
+  engine's tags to that program ([§12.2](DESIGN.md#122-fuxa-two-instances)), but no
+  batch ran there.
 - FUXA reading the BAS controllers through the BBMDs, and the null value the
   BACnet module sends on a relinquish.
 - The trends with FUXA's InfluxDB store: the first hour of a trend
@@ -422,7 +421,9 @@ Until these land, the derived phenix container installs the forked
   ([§16](DESIGN.md#16-new-and-extended-software)).
 - **OpenPLC runtime:** a release with commit `5ff252e`, which bounds Snap7's reply
   to a read request, and a fix of the two write requests that crash it
-  ([§19](DESIGN.md#19-risks-and-open-questions)).
+  ([§19](DESIGN.md#19-risks-and-open-questions)). When a release also counts the size of
+  an S7 request in elements, the patch in `images/cm-openplc.yml` goes
+  ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
 - **FUXA: a scaled value that lands one count low.** The Modbus driver cuts the scaled
   value to an integer instead of rounding it, so 20.4 written with a divisor of 100
   becomes 20.39. Reported on 2026-12-25

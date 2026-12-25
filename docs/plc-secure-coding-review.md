@@ -42,9 +42,9 @@ stay until it is back
 ([DESIGN.md §12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)). "Configure the
 RIO to hold on master loss" would not help, because the 0s arrive as normal writes.
 Of the runtime behavior that the review could not see, these were checked in Docker
-too: an OPC UA or S7 write to an operator's tag reaches the program, a read-only
-OPC UA node refuses a write, and an S7 write to a mapped input is accepted and then
-overwritten by the next poll. A third pass, in December 2026, fixed these:
+too: an OPC UA or S7 write to an operator's tag reaches the program (over S7 with the
+image's patch), a read-only OPC UA node refuses a write, and an S7 write to a mapped
+input is accepted and then overwritten by the next poll. A third pass, in December 2026, fixed these:
 
 | Finding | What was wrong | Fix | Tests |
 |---|---|---|---|

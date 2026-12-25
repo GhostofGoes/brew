@@ -36,6 +36,8 @@ then `sync.py` (it copies the project into `topology/phenix-injects/fuxa/`).
 - **Device `plc-cellar`:** Modbus TCP to `10.20.10.12`, unit 1, polled every
   second, with the 61 generated tags. Addresses are 1-based, as FUXA expects
   (it subtracts 1), and analog values use FUXA's `divisor` (raw / 100).
+  `socketReuse` makes a write wait for the poll, because OpenPLC's Modbus server
+  answers only the first of two requests that arrive together.
 - **View `Cellar`:** the [Cellar graphic](#the-process-graphics) with the four
   fermenters: side and cone temperature and their setpoints (writable), the
   glycol jackets, head pressure and the spunding valve, extract, a flag for
@@ -368,6 +370,9 @@ Checked against `frangoteam/FUXA` at `56f97035` (the v1.3.6 release), the commit
 - Modbus tag fields, memory areas, and the 1-based `address`
   (`server/runtime/devices/modbus`). The Modbus TCP port is read from an
   `address:port` suffix and defaults to 502, so the `port` property is unused.
+  With `socketReuse` set to `ReuseSerial` a poll and a write take the same lock, one
+  for each address. FUXA found its PLCs again with it after a restart of the PLC, a cut
+  of the link, a start before the PLC, and a new import of the project.
 - Alarm records and their `ackmode` keys (`float`, `ackactive`, `ackpassive`),
   as the runtime compares them (`server/runtime/alarms`), and `timedelay` in
   seconds.
@@ -375,7 +380,9 @@ Checked against `frangoteam/FUXA` at `56f97035` (the v1.3.6 release), the commit
   `scale` with `mode: linear` by `device-utils.js` for every driver.
 - The S7 address forms and types (`WORD`, `INT`, `BOOL`) in
   `server/runtime/devices/s7`, and what a 1 or 0 written to a bit becomes in
-  the Modbus, OPC UA, S7, and BACnet drivers.
+  the Modbus, OPC UA, S7, and BACnet drivers. The S7 driver reads a data block as bytes
+  (`DBRead`) and writes a tag as one element of its type (`WriteMultiVars`), so good
+  values on a view do not show that a write arrives.
 - The BACnet driver writes `REAL` to analog objects and `ENUMERATED` to
   binary objects at priority 16, and a NULL to any other type.
 - `POST /api/signin`, `POST /api/users` (body `{params: {...}}`, `info` a JSON
@@ -481,9 +488,10 @@ ran FUXA with `--userDir`, so its `_images` was in the user directory.
 devices and tags, so a layout-only change (as the brand is) does not reach a FUXA that
 was provisioned before it: redeploy the experiment, or POST the project by hand.
 
-TODO(verify): writing a setpoint from the `html_input` gauge in the browser.
-The write path itself is checked: `tests/integration/ci_slice_docker.sh` calls
-FUXA's `POST /api/setTagValue` for `CEL.FV101.TT01.SP` (60.0), and FUXA multiplies
+Writing from a view was checked in a browser, signed in as `operator`, against the
+real program of plc-packaging in Docker: the buttons and the speed box of the
+Packaging view and the boxes of "Packaging points". `tests/integration/ci_slice_docker.sh`
+calls FUXA's `POST /api/setTagValue` for `CEL.FV101.TT01.SP` (60.0), and FUXA multiplies
 by the divisor and writes holding register 104 (`%MW0`) on a live OpenPLC v4.3.2.
 `%MW0` to `%MW7` are holding registers 104 to 111: v4 serves `%MW` right after the
 `%QW` segment, whose length is `qw_count` in `modbus_slave.json`.

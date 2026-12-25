@@ -3503,6 +3503,18 @@ a loaded machine, so the times are long:
   stays open and the open sessions hang. After the next start, plc-brewhouse's
   server answered 9 to 27 s later than the status said `RUNNING`, and a connected
   client then recovered by itself. v4.4.0 fixes this.
+- **The S7 server needs a patch.** Snap7 gives the `s7comm` plugin the size of a
+  request in elements of the type that the client names, and the address of a bit in
+  bits. The plugin of v4.3.2 takes both for bytes. A client that wrote a `WORD`, an
+  `INT`, or a `REAL` got an OK and nothing was stored, one that read it got 0, and a
+  bit was looked for at another address. FUXA reads the data blocks as bytes and writes
+  a tag as one `WORD`, so the values of plc-packaging were right on its screens and the
+  operator's buttons did nothing. The `cm-openplc` build patches the plugin
+  ([images/README.md](../images/README.md#cm-openplc)): a request that is answered OK is
+  done, whatever its type, and one that goes past the end of a block is refused whole.
+  The fault is in the server and every S7 client meets it, so FUXA is left as it is.
+  v4.4.1 and the development branch of December 2026 have the same file, so the patch
+  stays with an update; a version that it does not fit fails the image build.
 
 **Memory.** With all four plugins (`modbus_master`, `modbus_slave`, `opcua`,
 `s7comm`) running and a program of three variables, the container used 161 MiB
@@ -3612,13 +3624,28 @@ brewhouse PLC serves OPC UA cannot fall back to it.
   - OPC UA: the node id string.
   - S7: `DB<n>.DBW<byte>`, or `DB<n>.DBX<byte>.<bit>` for a bit.
   - Modbus: a 1-based address plus `memaddress` 400000, 300000, 100000, or 0.
+    `socketReuse: ReuseSerial` on the device makes a write wait for the poll. FUXA
+    otherwise sends it while the poll waits for a reply, and OpenPLC's Modbus server
+    answers only the first of two requests that arrive together: in Docker, 6 of 337
+    writes timed out and were not stored, and none of 740 with the setting.
   - BACnet: `<type>-<instance>`, with `memaddress` set to the remote device
     instance.
 - **Verified in the spike:** FUXA's own OPC UA, S7, Modbus TCP, and BACnet
   drivers read live values from the OpenPLC v4 plugins and a BACpypes3
-  responder. FUXA's process RSS was 174 MB with four devices polling at 1 s.
+  responder. The spike wrote nothing over S7, and so it did not find the fault of the
+  S7 server ([§12.1](#121-openplc-v4-runtime-v3-fallback)). FUXA's process RSS was
+  174 MB with four devices polling at 1 s.
   A posted project's views were seen rendered in a browser against FUXA 1.3.6 ([topology/fuxa/README.md](../topology/fuxa/README.md#the-brand-on-fuxas-screens)).
   Not done: a 10-minute memory soak.
+- **Every tag that an operator may write, checked in Docker.** A FUXA 1.3.6 server with
+  the generated projects wrote each one, over S7, OPC UA, Modbus, and BACnet, and
+  another client read it back at the PLC (the five full programs on OpenPLC, with the
+  offline simulation as their field) or at the BACnet module. On the packaging views, in
+  a browser, Reset, Start, Stop, Hold, Unhold, the mode, and the speed reached the
+  simulated line. Some values change after they arrive, as meant: the program clears a
+  command that it has taken, limits a setpoint to its range, and writes a fermenter's
+  setpoints itself while that fermenter's profile is on. FUXA cuts a Modbus value to a
+  whole register, so a setpoint with two decimals can arrive 0.01 low (2.55 vol as 2.54).
 
 **scada-fuxa (process)**
 
@@ -4979,7 +5006,7 @@ the simulation does not run.
 
 | Image | Base | Contents | Notes |
 |---|---|---|---|
-| `cm-openplc` | noble minbase | OpenPLC v4.3.2 runtime (native install) and the build toolchain (the runtime compiles uploads on the VM); the topology injects the provisioning script and unit | Program ZIPs are built outside the image by `plc/common/build_zip.sh` (the ci ZIP by `plc/plc-cellar/build_zip.sh`). No v3 image: the spike chose v4 |
+| `cm-openplc` | noble minbase | OpenPLC v4.3.2 runtime (native install, with a patch of its S7 server) and the build toolchain (the runtime compiles uploads on the VM); the topology injects the provisioning script and unit | Program ZIPs are built outside the image by `plc/common/build_zip.sh` (the ci ZIP by `plc/plc-cellar/build_zip.sh`). No v3 image: the spike chose v4 |
 | `cm-fuxa` | noble minbase | Node 22, FUXA pinned by commit (the v1.3.6 release), drivers installed into `server/node_modules` at build, where FUXA loads them from (`modbus-serial@8.0.25`, `node-opcua@2.190.0`, `node-snap7@1.0.9`, `node-bacnet@0.2.4`), `fuxa.service`, Wazuh agent; the topology injects the project-import script and its unit | Used by scada-fuxa and bas-fuxa |
 | `cm-otsim` | noble minbase | Pinned `patsec/ot-sim` built from source (pyzmq built from source, C++ DNP3 module, the E2E DNP3 master, the four Go modules the range runs), HELICS, systemd unit; the app renders the nftables MGMT policy. BACpypes3 and pydantic sit in the venv of ot-sim's Python modules for the BACnet module, which the app injects ([§16](#16-new-and-extended-software)) | Replaces the prebuilt focal image, which has no service unit. One image for every ot-sim node, DNP3 included ([§12.3](#123-ot-sim-field-devices)) |
 | `cm-sim` | noble minbase, 16G | HELICS 3.6 + pyhelics, OpenDSSDirect.py (`~=0.9.4`), SimPy, cherrymountain_sim, cm-viz with its vendored three.js and `websockets` 17 ([§15.10](#1510-white-cell-3d-view-cm-viz)), chrony, nftables. The models do not use CoolProp or pvlib, and SciPy, PackMLpy, and `ht` are needed only by the tests ([§9.6](#96-implementation-status-and-validation)). Single-node OpenSearch 3.10 (ground truth, security plugin off) and Grafana 13 with the OpenSearch data source plugin, started only where the app injects `ground-truth.env` (sim-ctl in full and lite) | Built |
@@ -5706,9 +5733,8 @@ sceptre-phenix-apps:
   for scada-fuxa and bas-fuxa (every device type, the process graphics, a
   generated table per device, the PLC alarm bits and FUXA's own BACnet alarms).
   They import into a real FUXA 1.3.6 and show values from a stand-in plant
-  ([docs/examples/capture](examples/capture/README.md)); against the range's
-  own PLCs, the OPC UA namespace index and the S7 tag types they assume are
-  unverified.
+  ([docs/examples/capture](examples/capture/README.md)) and from the range's own PLC
+  programs in Docker ([§12.2](#122-fuxa-two-instances)).
 - **HELICS federate count.** The SoH check counts distinct peers on the broker
   port: one per host that runs a federate (a real HELICS 3.6.1 broker keeps
   one connection per core), 16 in full and lite. It cannot see one of the four
@@ -5775,7 +5801,10 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   cover. The hook installs phenix-apps from the fork the range runs on, pinned
   by commit, because it is not on PyPI. It also runs `tests/integration`, which
   compares the ot-sim config that the Docker test writes with the one of the
-  phenix `ot-sim` app.
+  phenix `ot-sim` app. Where git and g++ exist, it also builds OpenPLC's S7 plugin at
+  the commit that the image pins, with the image's patch, and speaks S7 to it: reads
+  and writes of every type, alone and several in one request, single bits, and requests
+  past the end of a block.
 - **Batch engine tests (the `cm-fuxa-batch-tests` hook).** `topology/fuxa/tests` runs
   the engine script, as the builder put it into the project, under Node against
   a stub of FUXA's script API and a port of plc-brewhouse's handshake, one
@@ -5891,7 +5920,9 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   stand-in field devices and checks that a stop writes 0 to every output, that
   the month's peak outlives a stop and a start, and that the program starts by
   itself after a restart of the container. It pauses plc-utilities for 3 s and
-  checks that `cm-openplc-watch` starts the program again.
+  checks that `cm-openplc-watch` starts the program again. For plc-packaging it builds
+  the S7 plugin with the image's patch and checks that a command, a mode, and a speed
+  written over S7, as FUXA writes them, reach the filler.
 - **Runtime acceptance:** SoH passes on the full and lite variants. The first
   VM run must check that VyOS accepts the rulesets, the `cm-vyos-config.sh`
   post-boot script, `cm-bbmd` under systemd, and every SoH probe
@@ -6144,7 +6175,7 @@ lists everything that is left to do.
 | Hardened systemd units are verified offline only | A seccomp emulation of the unit sandboxes checks them; it found that every HELICS federate died under `cm-federate@.service` (no `AF_NETLINK` for `getifaddrs`; `sched_setscheduler` and `mbind` are in the filtered `@resources`) and that `cm-bbmd.service` killed the BBMD at import (readline calls `setfsuid`), both fixed. A later review found four more of the kind, also fixed: `cm-wazuh-provision.service` filtered `setpriority`, which PAM calls in every `runuser`, and lacked the `@pkey` calls of the dashboard's Node 18 tool; `cm-guacamole.service` had no `HOME`, without which the Docker CLI under `ProtectHome` does not find its compose plugin; `fuxa.service` hid the directory where FUXA's OPC UA client keeps its certificates; and `cm-malcolm-provision` read `/proc/meminfo`, which `ProcSubset=pid` hides. The first VM run checks `DynamicUser` with `StateDirectory`, read-only paths, `MemoryDenyWriteExecute`, and `ProcSubset=pid` on `fuxa.service`, the federate units, and the Wazuh provisioning unit's Java tools at runtime, because `systemd-analyze` cannot |
 | `CM_REF` in `cm-sim` trails `sim/` changes (`OTSIM_REF` is pinned to ot-sim `15ce846f`) | It did trail once: with that image the cellar and packaging federates stopped at their first step. `cm-sim` now records the tree ids of the two packages (`sim/cherrymountain_sim`, `viz/cherrymountain_viz`) at `CM_REF`, and a test fails from the commit after a change to either until the pin and the ids move (`tests/soc/test_image_python.py`) |
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |
-| Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `d1fa8ec0`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; FUXA itself against the range's own OPC UA and S7 servers; the new SCORCH runs; and the five PLC programs against their field devices |
+| Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `d1fa8ec0`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; the new SCORCH runs; and the five PLC programs against their field devices |
 | plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; and the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, which the operator does and no program |
 | The phenix `ot-sim` app gives the utility's DNP3 master every register of FIELD-PWR, the trips of 52-M and of the feeders and the site's own setpoints among them | plantgen lists only the utility's points, and the `cherrymountain` app takes the others out of both ends and of the gateway's Modbus clients ([§7.5](#75-utility-der-link)). Tests fail when one comes back, and the start fails when the numbers of the two apps differ. An attempt alerts (Suricata 9000138, 9000139, and 9000144, Zeek `DNP3_Control_Outside_Map`). Open, upstream: the choice in the `ot-sim` app itself |
 | OpenPLC's `modbus_master` keeps the last input value on a lost RIO link (`error_handling: keep-last-value`), so an interlock input such as the cellar CO₂ relay holds its last state when rio-cellar is unreachable | Open: a RIO heartbeat point (a counter the RIO increments) that each PLC watches, failing its interlocks safe on a stale count ([§6.7](#67-cellar-co2-life-safety-interlock)) |
