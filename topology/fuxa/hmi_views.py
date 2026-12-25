@@ -403,7 +403,7 @@ def brewhouse(plant: Plant) -> Screen:
     # -- steam along the bottom, a branch to each jacket
     c.label(24, 418, "steam", size=10)
     row(c, 60, 418, "", "UTL.STM.PT01.PV", 1, "psig", 70)
-    for x, tag, top in ((338, "BH.HLT.TV01.OUT", 270), (540, "BH.MLT.TV01.OUT", 290), (760, "BH.KTL.TV01.OUT", 290)):
+    for x, tag, top in ((338, "BH.HLT.TV01.OUT", 270), (540, "BH.MLT.TV01.OUT", 286), (760, "BH.KTL.TV01.OUT", 286)):
         c.pipe_run([(x, 428), (x, top)], "steam", 3, flow=tag, above=1)
         c.valve(x, 400, tag, size=6, vertical=True, above=1)
         c.hbar(x + 14, 396, 50, 8, tag, 0, 100, color=MEDIA["hot"])
@@ -475,7 +475,8 @@ def cellar(plant: Plant) -> Screen:
             c.pipe_run([(cx, 352), (cx, 388)], "beer", 3)
         c.pipe_run([(84, 388), (784, 388), (784, 300), (812, 300)], "beer", flow="CEL.XFER.YS01.PV")
         c.pipe_run([(932, 330), (1008, 330)], "beer")
-        c.pipe_run([(1128, 330), (1214, 330)], "beer", flow="CEL.BBT202.XV01.CMD")
+        # The tank's valve is open whenever it holds beer; beer flows while the filler takes it.
+        c.pipe_run([(1128, 330), (1214, 330)], "beer", flow="PKG.FILLER.XV01.CMD")
     for i, fv in enumerate(FVS):
         _fermenter(c, 34 + i * 182, 100, fv, i + 1, whole)
 
@@ -585,12 +586,12 @@ def _fermenter(c: Canvas, x: float, y: float, fv: str, n: int, whole: bool) -> N
     c.label(x + w + 22, y + 22, "°F", size=9, anchor="middle")
     c.scale(x + w + 17, y + 30, 10, 150, f"{t}.TT01.PV", 30.0, 80.0, setpoint=f"{t}.TT01.SP")
     c.label(x + w + 52, y + 22, "psia", size=9, anchor="middle")
-    c.scale(x + w + 47, y + 30, 10, 150, f"{t}.PT01.PV", 12.0, 30.0, normal=(13.0, 26.1))
+    c.scale(x + w + 47, y + 30, 10, 150, f"{t}.PT01.PV", 11.0, 30.0, normal=(11.6, 26.1))
     c.number(x + w + 64, y + 196, f"{t}.PT01.PV", digits=1, size=11)
     c.flags(x + w + 40, y + 204, f"{t}.PT01.PV")
-    c.state_circle(x + w + 52, y + 8, 4, f"{t}.ZSO01.PV", on=MEDIA["co2"])
+    c.state_circle(x + w + 52, y + 8, 4, f"{t}.ZSO01.PV")
     # setpoints
-    base: float = y + h + cone + 54
+    base: float = y + h + cone + 57
     c.label(x - 8, base, "set  side", size=9)
     # a number box keeps about 15 px for its spin buttons: 54 px shows "65.2"
     c.entry(x + 30, base - 15, f"{t}.TT01.SP", w=54, digits=1)
@@ -776,7 +777,7 @@ def utilities(plant: Plant) -> Screen:
     c.card(410, 46, 200, 330, "Steam")
     c.tank(440, 84, 110, 120)
     c.label(495, 120, "Boiler", size=12, color=INK, anchor="middle", bold=True)
-    c.state_circle(495, 148, 10, "UTL.STM.YS01.PV", on=MEDIA["hot"])
+    c.state_circle(495, 148, 10, "UTL.STM.YS01.PV")
     c.label(495, 178, "firing", size=9, anchor="middle")
     c.gauge(446, 264, 12, 80, "UTL.STM.PT01.PV", 0, 30, normal=(10, 16), digits=1, unit="psig", caption="Pressure",
             setpoint="UTL.STM.PC01.SP")
@@ -841,7 +842,7 @@ def utilities(plant: Plant) -> Screen:
         c.label(x, 456, CIP_STEPS[n], size=9, anchor="middle")
     c.pipe_run([(460, 620), (460, 648), (1200, 648)], "cip", 5, flow="UTL.CIP.HS01.CMD")
     c.pipe_run([(1200, 700), (406, 700)], "cip", 5, flow="UTL.CIP.HS02.CMD")
-    for k, (name, tag, medium) in enumerate((("Caustic", "UTL.CIP.LT01.PV", "cip"), ("Acid/sanitizer", "UTL.CIP.LT02.PV", "hot"))):
+    for k, (name, tag, medium) in enumerate((("Caustic", "UTL.CIP.LT01.PV", "cip"), ("Acid/sanitizer", "UTL.CIP.LT02.PV", "cip"))):
         x = 420 + k * 110
         vessel(c, x, 500, 80, 120, tag, medium)
         c.label(x + 40, 492, name, size=11, color=INK, anchor="middle", bold=True)
@@ -929,8 +930,8 @@ def power(plant: Plant) -> Screen:
     row(c, 596, 192, "Off-gas", "PWR.BESS.AT01.PV", 0, "ppm", 150)
     status(c, 596, 214, "Fault", "PWR.BESS.YA01.PV")
     status(c, 648, 64, "Held off", "PWR.DMD.XS06.BESSOFF")
-    c.button(712, 50, 32, 22, "Off", "PWR.DMD.XS06.BESSOFF", 1)
-    c.button(746, 50, 30, 22, "On", "PWR.DMD.XS06.BESSOFF", 0)
+    c.button(712, 49, 32, 24, "Off", "PWR.DMD.XS06.BESSOFF", 1)
+    c.button(746, 49, 30, 24, "On", "PWR.DMD.XS06.BESSOFF", 0)
 
     # -- demand
     c.card(820, 46, 400, 180, "Demand")
@@ -1011,9 +1012,20 @@ def power(plant: Plant) -> Screen:
 
 #: The CO2 tiers, ppm: a sensor's bar is cut at them.
 CO2_STEPS: tuple[float, ...] = (0.0, 5000.0, 15000.0, 30000.0)
-#: The cellar's plan: the room's size, and where the vessels stand in it.
+#: The cellar's plan: the room's size.
 ROOM_W: int = 610
 ROOM_H: int = 350
+#: The low sensors on the plan, in the places the white cell's 3D cellar has them
+#: (``viz/.../scenes/cellar.js``): each one's mark on the wall, the way its line
+#: takes between two vessels, and the corner of its reading.
+CO2_SENSORS: tuple[tuple[tuple[int, int], str, tuple[int, int]], ...] = (
+    ((117, 10), "V164", (60, 164)),
+    ((307, 10), "V164", (236, 164)),
+    ((10, 287), "H60", (60, 250)),
+    ((500, 10), "V164", (412, 164)),
+)
+#: The purge fans in the plan's left wall: how far down it each one is.
+PURGE_FANS: tuple[int, int] = (196, 326)
 
 
 def _co2_sensor(c: Canvas, x: float, y: float, caption: str, tag: str, w: float = 166) -> None:
@@ -1029,12 +1041,15 @@ def _co2_sensor(c: Canvas, x: float, y: float, caption: str, tag: str, w: float 
 def _co2_room(c: Canvas, x: float, y: float) -> None:
     """The cellar as a room seen from above: the CO2 header along the wall, the
     vessels (a ring around one that is venting, a flag at one whose relief valve
-    lifted), the four low sensors where they hang, and the purge fans in the
-    wall. The vessels' own points are plc-cellar's: the building's HMI does not
+    lifted), the four low sensors with a line to where each one hangs, and the
+    purge fans in the wall. The vessels' own points are plc-cellar's: the building's HMI does not
     have them and draws the vessels alone."""
     c.rect(x, y, ROOM_W, ROOM_H, fill=WHITE, stroke=INK, width=3)
     c.label(x + 4, y - 8, "Cellar, from above. CO2 is heavier than air: it pools at the floor, where the sensors hang.",
             size=10)
+    for (wx, wy), way, _ in CO2_SENSORS:
+        c.path(f"M{x + wx:g} {y + wy:g} {way[0]}{(x if way[0] == 'H' else y) + int(way[1:]):g}", stroke=DIM, width=1)
+        c.path(f"M{x + wx:g} {y + wy:g} m-4 0 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0", fill=INK)
     process: bool = c.has("CEL.FV101.ZSO01.PV", "UTL.CO2.ZSO01.PV")
     if process:
         c.pipe_run([(x + 2, y + 24), (x + 556, y + 24)], "co2", 4, flow="UTL.CO2.ZSO01.PV")
@@ -1057,13 +1072,15 @@ def _co2_room(c: Canvas, x: float, y: float) -> None:
         c.label(cx, y + 108, f"BBT-20{j + 1}", size=9, color=INK, anchor="middle", bold=True)
         if process:
             c.flags(cx + 20, y + 66, f"CEL.PSV.ZSH0{j + 5}.PV")
-    for i, (sx, sy) in enumerate(((12, 166), (188, 166), (364, 166), (188, 258))):
+    for i, (_, _, (sx, sy)) in enumerate(CO2_SENSORS):
         _co2_sensor(c, x + sx, y + sy, f"CO2 sensor {i + 1}", f"FAC.VENT.AT0{i + 1}.PV")
-    for k, fy in enumerate((y + 214, y + 300)):
-        c.label(x + ROOM_W - 6, fy - 24, f"purge fan {k + 1}", size=10, color=INK, anchor="end")
-        c.fan(x + ROOM_W, fy, f"FAC.VENT.FAN0{k + 1}.PV", r=16)
-        c.path(f"M{x + ROOM_W + 20:g} {fy:g} L{x + ROOM_W + 31:g} {fy:g}", stroke=DIM, width=2)
-        c.arrow(x + ROOM_W + 37, fy, "right", color=DIM, size=5)
+    for k, fan in enumerate(PURGE_FANS):
+        fy: float = y + fan
+        c.label(x + 21, fy - 2, "purge", size=10, color=INK)
+        c.label(x + 21, fy + 10, f"fan {k + 1}", size=10, color=INK)
+        c.fan(x, fy, f"FAC.VENT.FAN0{k + 1}.PV", r=16)
+        c.path(f"M{x - 20:g} {fy:g} L{x - 31:g} {fy:g}", stroke=DIM, width=2)
+        c.arrow(x - 37, fy, "left", color=DIM, size=5)
     if process:
         c.label(x + 4, y + ROOM_H + 16,
                 "A ring around a fermenter: its spunding valve is venting. A flag at a vessel: its relief valve lifted.",
@@ -1161,7 +1178,7 @@ def co2(plant: Plant) -> Screen:
     c.label(36, 414, "relay has been healthy for 60 s.", size=10)
     c.link(30, 386, 170, 36, VIEW_ID["Utilities"], "Utilities")
 
-    _co2_room(c, 250, 76)
+    _co2_room(c, 262, 76)
 
     c.card(900, 50, 320, 392, "What the detection has done")
     c.label(916, 88, "A tier trips when any one cellar sensor reaches it.", size=10)
@@ -1206,10 +1223,10 @@ def building(plant: Plant) -> Screen:
     c.label(447, 112, "Rooftop unit RTU-1", size=12, color=INK, anchor="middle", bold=True)
     c.fan(370, 156, "FAC.RTU1.FAN01.CMD", r=16)
     c.label(370, 190, "supply fan", size=9, anchor="middle", color=INK)
-    c.state_circle(432, 156, 9, "FAC.RTU1.CMP01.CMD", on=MEDIA["glycol"])
-    c.state_circle(460, 156, 9, "FAC.RTU1.CMP02.CMD", on=MEDIA["glycol"])
+    c.state_circle(432, 156, 9, "FAC.RTU1.CMP01.CMD")
+    c.state_circle(460, 156, 9, "FAC.RTU1.CMP02.CMD")
     c.label(446, 190, "cooling 1, 2", size=9, anchor="middle", color=INK)
-    c.state_circle(522, 156, 9, "FAC.RTU1.HTR01.CMD", on=MEDIA["hot"])
+    c.state_circle(522, 156, 9, "FAC.RTU1.HTR01.CMD")
     c.label(522, 190, "heat", size=9, anchor="middle", color=INK)
     c.label(346, 222, "Supply air", size=11, color=INK)
     c.number(470, 222, "FAC.RTU1.TT02.PV", digits=1, size=12)
@@ -1247,7 +1264,7 @@ def building(plant: Plant) -> Screen:
     row(c, 940, 236, "Makeup air discharge", "FAC.VENT.TT01.PV", 1, "°F", 200)
 
     # -- the cellar, with its sensors and fans
-    _co2_room(c, 20, 404)
+    _co2_room(c, 60, 404)
     c.card(690, 380, 530, 430, "Cellar CO2: what the detection has done")
     c.label(706, 418, "A tier trips when any one cellar sensor reaches it.", size=10)
     _co2_ladder(c, 706, 450, operate=True)
