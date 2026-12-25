@@ -267,6 +267,17 @@
     <group>cm_vendor,cm_ews,</group>
   </rule>
 
+  <!-- ===== Root over SSH, on any host with an agent ===== -->
+
+  <!-- The images refuse it (INSTALL_SSHD_HARDENING, DESIGN.md 15.7), so a login means that
+       somebody undid the setting. No firewall sees a login from a host of the same zone. -->
+  <rule id="100404" level="12">
+    <if_sid>5715</if_sid>
+    <user>^root$</user>
+    <description>Root signed in over SSH from $(srcip): the images refuse root logins, so the host's sshd settings were changed.</description>
+    <group>cm_lateral_movement,</group>
+  </rule>
+
   <!-- ===== OpenPLC program upload and start or stop from the EWS ===== -->
 
   <rule id="100410" level="3">
