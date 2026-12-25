@@ -32,8 +32,8 @@ ci variant were built for arm64 and that the variant "came up healthy on them
 under burger (20 checks ok)"; the text that it added to
 [images/README.md](../images/README.md) named an Apple Silicon machine. burger is
 another tool, so this was not a run of phenix. There is no log, no list of the 20
-checks, and no topology for arm64 in this repository, nobody has repeated the run,
-and the four image configs have changed since.
+checks, no topology for arm64, and no second run in this repository, and the four
+image configs have changed since.
 
 | Phase | Status | Left to do |
 |---|---|---|
