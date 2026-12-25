@@ -468,7 +468,8 @@ Until these land, the derived phenix container installs the forked
 - **FUXA's next release.** Move the pin when a tag after v1.3.6 is out
   ([§12.2](DESIGN.md#122-fuxa-two-instances)). It brings the OPC UA driver that
   monitors failed tags again and a lockfile that `npm ci` accepts, so the image can use
-  `npm ci` for the server. Its BACnet driver also writes multi-state objects: test a
+  `npm ci` for the server. Then drop the `npm update` line of `cm-fuxa.yml` if the new
+  lockfile holds at least those versions. Its BACnet driver also writes multi-state objects: test a
   write of the occupancy mode, then add the type to `FUXA_BACNET_WRITABLE` in
   `plantgen/render.py`. Move Node.js at the same time, before its 22 line ends on
   2027-04-30; FUXA 1.3.6 with the four drivers also ran on Node 24.22.3.

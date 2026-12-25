@@ -97,6 +97,10 @@ spec:
       # node-opcua are newer than the versions FUXA's plugin manager lists (8.0.19,
       # 2.149.0): up to 2.169 the OPC UA client leaks sockets (CVE-2026-68904).
       npm install --no-audit --no-fund --before="$NPM_BEFORE" modbus-serial@8.0.25 node-opcua@2.187.34 node-snap7@1.0.9 node-bacnet@0.2.4
+      # FUXA's lockfile holds these at versions with known flaws. One of them lets a
+      # guest fill the server's memory over one WebSocket (CVE-2026-69185).
+      npm update --no-audit --no-fund --before="$NPM_BEFORE" socket.io-parser engine.io socket.io-adapter ws body-parser
+      test "$(node -p 'require("./node_modules/socket.io-parser/package.json").version')" = 4.2.7
       npm prune --omit=dev
       rm -rf /opt/fuxa/.git /opt/fuxa/server/test /root/.npm
 

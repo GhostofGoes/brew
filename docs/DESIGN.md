@@ -5324,9 +5324,9 @@ lists everything that is left to do.
 | node-opcua, node-snap7, node-bacnet, modbus-serial (FUXA's drivers) | MIT, MIT, MIT, ISC |
 | Snap7 (inside node-snap7, and in OpenPLC's S7 server) | LGPL-3.0 |
 | Node.js (scada-fuxa, bas-fuxa) | MIT |
-| Docker Engine, containerd, Compose (soc-malcolm, dmz-jump) | Apache-2.0 each |
+| Docker Engine, containerd, Compose (malcolm, dmz-jump) | Apache-2.0 each |
 | Wireshark and tshark (ews) | GPL-2.0-or-later |
-| Filebeat 7.10.2 (Wazuh's package on soc-wazuh) | Apache-2.0 |
+| Filebeat 7.10.2 (Wazuh's package on wazuh) | Apache-2.0 |
 | ot-sim (`patsec/ot-sim`) | GPL-3.0 |
 | phenix, sceptre-phenix-apps, sceptre-bennu | GPL-3.0 |
 | HELICS / pyhelics | BSD-3-Clause |

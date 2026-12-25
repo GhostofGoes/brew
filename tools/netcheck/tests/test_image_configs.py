@@ -200,6 +200,15 @@ def test_a_pip_line_without_a_constraints_list_names_every_package() -> None:
     assert {"cm-svc: bacpypes3", "cm-malcolm: python-dotenv", "cm-ews: pydantic"} <= set(seen)
 
 
+def test_fuxa_updates_the_packages_with_known_flaws() -> None:
+    """The versions in the lockfile of FUXA 1.3.6 let a guest fill the server's memory."""
+    text: str = _script(ROOT / "images" / "cm-fuxa.yml")
+    update: re.Match[str] | None = re.search(r'npm update [^\n]*--before="\$NPM_BEFORE" ([^\n]+)', text)
+    assert update is not None
+    assert {"socket.io-parser", "engine.io", "ws"} <= set(update[1].split())
+    assert text.index("node-bacnet@") < update.start() < text.index("npm prune")
+
+
 # --- the unit lint reads drop-ins --------------------------------------------
 
 DROP_IN: str = """    INSTALL_X: |
