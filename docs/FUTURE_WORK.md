@@ -356,12 +356,13 @@ Until these land, the derived phenix container installs the forked
 - **SSH host keys and machine ids of the images.** They are made at build time,
   so all VMs of one image share them, and the published images show them
   ([§13](DESIGN.md#13-vendor-remote-access)). A fix removes the host keys at the
-  end of each build and runs `ssh-keygen -A` before `ssh.service` on the first
-  boot. An ordinary unit ordered before `ssh.socket` too makes an ordering
-  cycle, so it needs `DefaultDependencies=no`. For the machine id, empty
-  `/etc/machine-id` (never delete it) and remove `/var/lib/dbus/machine-id`,
-  from which systemd would take the old value back. It needs a booted VM to
-  prove: a host key that is missing leaves `ssh.service` dead.
+  end of each build and runs `ssh-keygen -A` on the first boot, in a unit that
+  `ssh.service` requires and that is ordered before it. Do not order that unit
+  before `ssh.socket` too: it makes an ordering cycle, and systemd then drops
+  `sockets.target`. For the machine id, empty `/etc/machine-id` (never delete
+  it) and remove `/var/lib/dbus/machine-id`, from which systemd would take the
+  old value back. It needs a booted VM to prove: a host key that is missing
+  leaves `ssh.service` dead.
 - **A check that FUXA's runtime runs.** `cm-fuxa-provision` reports a project POST
   that got no answer, but a later run finds the stored project and has no way to
   see a dead runtime: FUXA exposes device status only over its socket.

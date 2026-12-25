@@ -2773,7 +2773,7 @@ routed but ignored, and the start view opens instead.
   1 s and 2 s). The BACnet module calls a value stale after 150 s, so a missing
   patch would not put its steady points in fault. The ot-sim commit that the
   range used before (`9dc33047`) also logged every value, about 1.7 GB a day on
-  each device.
+  a device with 76 tags.
 - **CPU API.** Bound to `127.0.0.1:9101` on every device
   ([§10.1](#101-zones-and-conduits-purdue-model--isaiec-62443)).
 - **Configs.** The phenix `ot-sim` app generates
@@ -4400,11 +4400,12 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
 - **BACnet module tests (the `cm-bacnet-tests` hook).** `tests/bacnet` runs
   the ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ
   sockets on loopback: values that follow the message bus, commands at several
-  priorities and relinquishing, every refused write, stale values, Who-Is, and
-  a Who-Is forwarded by a BBMD. The app's `test_bacnet.py` checks that the
-  module loads every `bacnet` element the app renders. Run once by hand: the
-  whole loop with a HELICS broker, the building federate, and ot-sim's own I/O
-  module ([topology/phenix-injects/otsim/README.md](../topology/phenix-injects/otsim/README.md)).
+  priorities and relinquishing, every refused write, stale values, COV
+  subscriptions, Who-Is, and a Who-Is forwarded by a BBMD. The app's
+  `test_bacnet.py` checks that the module loads every `bacnet` element the app
+  renders. Run once by hand: the whole loop with a HELICS broker, the building
+  federate, and ot-sim's own I/O module
+  ([topology/phenix-injects/otsim/README.md](../topology/phenix-injects/otsim/README.md)).
 - **Brand tests (the `cm-brand-tests` hook).** `tests/brand` runs the brand
   scripts of the screens that cannot be booted here against stand-ins, and
   checks what the topologies inject ([§15.11](#1511-brand)).
@@ -4743,7 +4744,7 @@ lists everything that is left to do.
 | `vendor-ws` brings its WireGuard tunnel up at boot (`boot: true`), so the tunnel rules 100201, 100204, and 100205 fire at every experiment start | Decided by the range owner: the tunnel stays up from boot. Expect those three rules at every experiment start; set `boot: false` on vendor-ws to change it |
 | FUXA writes to plc-brewhouse through an anonymous OPC UA session, which the app's OPC UA profile gives the operator role (the runtime's default for an anonymous session is viewer, so FUXA could not write at all) | Decided by the range owner: kept, as many plants run. Any host that reaches port 4840 can write the brewhouse's tags, and the conduit matrix limits who can. A named OPC UA account for FUXA would close it |
 | Chromium on the desktops comes from the third-party xtradeb PPA, pinned to `chromium*` (Debian 13's package no longer installs on noble, and Ubuntu's is a snap) | Decided by the range owner: Chromium stays. The HMI stations' kiosk supervisor (`cm-kiosk`, [§15.9](#159-operations)) signs the operator in by driving Chromium over its remote-debugging pipe, which is the one sign-in path seen working against a real FUXA server; Firefox has no such pipe, so Firefox ESR would mean writing and proving that sign-in again. The cost is one third-party source at image build time, limited by the pin to `chromium*`, and none at run time: a built image carries the browser |
-| Two image-build risks: no `policy-rc.d` stops package scripts from starting daemons in the build chroot, and `systemd-networkd-wait-online` is not masked as the images repository masks it (a possible two-minute boot delay) | Checked in the logs of the twelve image builds: `systemctl` sees the chroot and ignores every start, so no `policy-rc.d` is needed. On noble, neither `systemd-networkd` nor its wait-online unit is enabled in the images. The two desktops enable `NetworkManager-wait-online`, and NetworkManager leaves their wired NICs alone by noble's default. No image has booted on a phenix host yet: if a boot waits, mask the unit in that `INSTALL_*` |
+| Two image-build risks: no `policy-rc.d` stops package scripts from starting daemons in the build chroot, and `systemd-networkd-wait-online` is not masked as the images repository masks it (a possible two-minute boot delay) | Checked in the logs of the twelve image builds: `systemctl` sees the chroot and ignores every start that a package script asks for, so no `policy-rc.d` is needed. On noble, neither `systemd-networkd` nor its wait-online unit is enabled in the images. The two desktops enable `NetworkManager-wait-online`, and NetworkManager leaves their wired NICs alone by noble's default. No image has booted on a phenix host yet: if a boot waits, mask the unit in that `INSTALL_*` |
 | Ground truth is stamped with the wall clock, with the simulated time beside it, because simulated timestamps left the dashboard empty by default | Decided in review; change `groundtruth.py`'s timestamp to use simulated time |
 
 ## 20. Licensing

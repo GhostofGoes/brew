@@ -214,8 +214,8 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   outstation), and the utility DNP3 master.
 - **Base:** the shared noble `minbase` image plus the ot-sim build
   dependencies, 10 GB disk. At the end `cmake`, `git`, Go, `g++`, and the
-  `-dev` packages are purged. `gcc`, `make`, and `pip` stay, and so do
-  `libczmq4`, `libzmq5`, and `libxml2`.
+  `-dev` packages of the libraries are purged. `gcc` with `libc6-dev`, `make`,
+  and `pip` stay, and so do `libczmq4`, `libzmq5`, and `libxml2`.
 - **Contents:**
   - ot-sim built from source and installed under `/usr/local`, with the recipe
     the `otsim-noble` spike verified (DESIGN.md 12.3): the C message bus, the

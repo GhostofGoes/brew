@@ -175,9 +175,10 @@ spec:
       done
       install -d -m 0755 /usr/local/lib/cm-ews /etc/cherrymountain /opt/cherrymountain/ews/programs
 
-      # OpenPLC Editor: the Linux AppImage, unpacked so it needs no FUSE. Electron's
-      # sandbox needs a setuid helper, so the launcher passes --no-sandbox (the range
-      # desktops log in as root).
+      # OpenPLC Editor: the Linux AppImage, unpacked so it needs no FUSE. The launcher
+      # turns off Electron's sandbox (--no-sandbox): Electron refuses to start with it
+      # as root, the console's account, and for the technicians it needs a setuid
+      # helper, which the unpacked copy does not have.
       curl -fsSL -o /tmp/openplc-editor.AppImage "https://github.com/Autonomy-Logic/openplc-editor/releases/download/v$OPENPLC_EDITOR_VERSION/OpenPLC.Editor-$OPENPLC_EDITOR_VERSION.AppImage"
       echo "$OPENPLC_EDITOR_SHA256  /tmp/openplc-editor.AppImage" | sha256sum -c -
       chmod 0755 /tmp/openplc-editor.AppImage
