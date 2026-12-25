@@ -15,7 +15,7 @@
 # base, replace the tag and the digest here. The fork needs no waiting time
 # (.github/CONTRIBUTING.md). Another base is a build argument:
 #   docker build --build-arg PHENIX_IMAGE=<image> -t cherrymountain-phenix apps
-ARG PHENIX_IMAGE=ghcr.io/sandialabs/sceptre-phenix/phenix:v2026.12.02@sha256:071642f3f60e609f7d87f89fdd297f1e3a99dc427ab0737e483ce6b73f69fc40
+ARG PHENIX_IMAGE=ghcr.io/ghostofgoes/sceptre-phenix/phenix:sha-2d2ffa1@sha256:26a0a1e8dc6c3c1220da581916953992c65b3aa889da4dcfbba471876b0147a8
 FROM ${PHENIX_IMAGE}
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
