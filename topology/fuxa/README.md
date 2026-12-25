@@ -142,8 +142,7 @@ Packaging screens by name.
 - **A value comes with its range.** A measurement with limits is a scale: the
   normal band, each alarm limit of `alarms.json` as a mark, a pointer at the
   value, a hollow marker at the setpoint. A quantity (a level, a charge, a
-  valve's opening) is a fill; a vessel's level fills the vessel's own shape. The
-  15-minute demand has a marker at the operator's target, which its alarm follows.
+  valve's opening) is a fill; a vessel's level fills the vessel's own shape.
   A CO2 reading is a bar cut into equal parts at the three tiers (5,000,
   15,000, 30,000 ppm), each part filling as the reading goes through it: on
   one straight scale to 30,000 ppm the first tier would be a sixth of the bar
@@ -247,10 +246,10 @@ without one. Knockout then reserves it; if it was lost since the start, the batc
 waits in KNOCKOUT with the *Nofv* alarm after 10 min and the wort stays in the
 kettle. A brew day's two brews go into the same fermenter, which the view then
 shows as full. A Reset between the brews keeps it reserved, and so does an Abort, except
-of a knockout, which leaves an unknown amount in it. The reservation is the engine's check and display: the wort goes
-where the cellar federate sends it (the fermenter it is already filling, else
-the first empty one), which is the same vessel unless a lower-numbered one is
-empty but in entry.
+of a knockout, which leaves an unknown amount in it. The reservation is the engine's
+check and display: the wort goes where the cellar federate sends it (the fermenter it
+is already filling, else the first empty one), which is the same vessel unless a
+lower-numbered one is empty but in entry.
 
 **Faults.** A phase that does not complete in its timeout holds the PLC phase,
 raises the *Timeout* alarm, and holds the batch; so do a PLC that does not answer

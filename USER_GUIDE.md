@@ -560,8 +560,7 @@ How to read a screen:
   all the alarms.
 - A scale shows where a value is. The shaded band is the normal range, and a
   line across the band is an alarm limit. The black pointer is the value, and
-  the hollow triangle on the left is the setpoint. On the bar of the 15-minute
-  demand, the hollow triangle above the bar is the demand target.
+  the hollow triangle on the left is the setpoint.
 - A CO₂ sensor has a bar with marks at the three tiers (5,000, 15,000, and
   30,000 ppm). Each third fills while the reading goes through it, so a bar
   that reaches the first mark is at tier 1.
@@ -606,7 +605,7 @@ What you can do:
 | Change the speed of the line | Use the **Speed setpoint** box | Packaging |
 | Mark a vessel entry permit | `CEL.ENTRY.HS01.ENTRY` to `HS06`, `BH.ENTRY.HS01.ENTRY`, `HS02`. The Cellar and Brewhouse screens show which vessels are locked | Cellar points, Brewhouse points |
 | Reset the CO₂ supply shutoff after a gas alarm | Press **Reset** in the CO₂ supply panel (`UTL.CO2.XC01.RESET`). The PLC accepts it after the detection relay is healthy for 60 s | Utilities |
-| Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box (50 to 600). The demand alarm follows the target. Use **Set** and **Clear** beside Brew day | Power |
+| Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box (50 to 600). The demand alarm and the band on the bar stay at 250 kW, the design target. Use **Set** and **Clear** beside Brew day | Power |
 | Take the battery off line, or bring it back | Press **Off** or **On** beside the battery. The PLC remembers it over a restart | Power |
 | Close the main breaker after an overcurrent trip | Remove the cause, then press **Reset 52-M** | Power |
 
