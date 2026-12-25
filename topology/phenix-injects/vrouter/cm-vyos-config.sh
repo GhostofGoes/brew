@@ -9,8 +9,8 @@
 #   fw-ot:          take time from ot-svc (the app gives every router the same
 #                   NTP server, the one of the first router that has one)
 #   fw-edge, util-rtr: IKEv2 for the utility IPsec conduit. phenix v2026.12.02 and
-#                   later set it themselves, and this changes nothing there; an
-#                   older phenix also accepts the deprecated IKEv1
+#                   later set it themselves, and this changes nothing there; the
+#                   routers of an older phenix also accept the deprecated IKEv1
 #   fw-edge:        an IPsec policy match on the utility DNP3 rule (any rule whose
 #                   source is utility-derms), so a plaintext packet that spoofs
 #                   192.0.2.10 from INET is dropped (DESIGN.md 10.1)

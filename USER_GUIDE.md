@@ -405,7 +405,7 @@ More about the tunneler and the phenix page:
   above. For example, for scada-fuxa:
 
   ```shell
-  docker exec phenix phenix vm forward add cherrymountain-lite scada-fuxa 1881 --source-port 11881
+  docker exec phenix phenix vm forward add cherrymountain-ci scada-fuxa 1881 --source-port 11881
   ```
 
   The order is the experiment, the VM, and the port of the service in the VM,
@@ -830,6 +830,7 @@ forward, the event API included. Keep the host on a network that you trust.
 # Stop. This exports the FUXA history and an InfluxDB backup first.
 docker exec phenix phenix experiment stop cherrymountain-lite
 # Start again with a fresh plant and the same passwords.
+# For a different variant, use its apply line of step 6.
 docker exec phenix phenix workflow apply -b cherrymountain-lite -c phenix-lite.yml cherrymountain-brewery
 # Remove it, passwords included.
 docker exec phenix phenix experiment delete cherrymountain-lite
