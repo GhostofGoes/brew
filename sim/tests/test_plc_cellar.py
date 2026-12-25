@@ -639,3 +639,35 @@ def test_a_double_brew_day_makes_one_batch(template: st_engine.CompiledPlc, driv
     assert fv.state is not None
     assert fv.gravity_plato == pytest.approx(3.36, abs=0.15)
     assert fv.state.ethanol == pytest.approx(46.7, rel=0.03)  # 5.9 % ABV, as one 30 bbl batch
+
+
+@pytest.mark.parametrize("plc_runs", [True, False], ids=["plc-running", "plc-stopped"])
+def test_a_rogue_spunding_setpoint_lasts_only_without_the_plc(template: st_engine.CompiledPlc, plc_runs: bool) -> None:
+    """The README's rogue Modbus master writes 30 psig to FV-102's spunding setpoint once a
+    minute. A running plc-cellar writes its own setpoint back within a second, and the
+    vessel never notices; the picture's plant has no PLC."""
+    fed = build(HelicsConfig.load(FULL / "helics.json"), "cellar")
+    assert isinstance(fed, CellarFederate)
+    plc, ns = template.fresh(), 0
+    link = PlcLink("plc-cellar", plc, FULL / "tags.json")
+    fv = fed.cellar.fermenters["FV102"]
+    high_s = 0
+    peak_psia = 0.0
+    for second in range(1800):
+        if plc_runs:
+            for _ in range(9):
+                plc.scan(ns)
+                ns += SCAN_NS
+            link.scan(fed.values(), {"cellar": fed}, ns / 1e9)
+            ns += SCAN_NS
+        if second % 60 == 30:  # after the PLC's own write of this second
+            fed.write("fv102.spund_sp_psia", 42.1)
+        fed.step(1.0)
+        high_s += fv.spund_sp_psia > 27.1
+        peak_psia = max(peak_psia, fv.pressure_psia)
+    if plc_runs:
+        assert high_s == 30  # one step for each of the 30 writes
+        assert peak_psia < 14.1  # under 2 psig
+    else:
+        assert high_s == 1770
+        assert peak_psia > 21.1  # over 9 psig, and rising
