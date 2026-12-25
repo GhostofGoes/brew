@@ -938,9 +938,12 @@ does this by itself:
 - If a program crashes, or a VM of the simulation restarts, all parts start again. The
   plant continues from the state that it had. The values stand still for about half a
   minute.
-- If a VM does not come back, the others start again without it after 2 minutes.
+- If a VM does not come back, the others start again without it after 2 minutes. The
+  devices keep the last values of the missing part.
 - If you stop a part with `systemctl stop`, it stays stopped and the others continue.
   `systemctl start` brings it back.
+- A part that was away comes back as it was when it left, and its simulated clock stays
+  behind the others by that time. If this is a problem, use `--fresh` (see below).
 - After four restarts within an hour, the range waits for you. Find the cause first.
 
 Use these commands on the console of sim-ctl:

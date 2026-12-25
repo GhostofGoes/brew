@@ -3459,6 +3459,9 @@ routed but ignored, and the start view opens instead.
   patch would not put its steady points in fault. The ot-sim commit that the
   range used before (`9dc33047`) also logged every value, about 1.7 GB a day on
   a device with 76 tags.
+  The patched module sends no value that has not come yet, either. HELICS reads true
+  and -1e49 for a value that nobody publishes, which would be every CO₂ tier and the
+  horn at bas-vent while a federation runs without sim-building.
 - **Leaving the federation.** The same patch makes the I/O module leave the HELICS
   federation at SIGTERM, and keeps a restarted one from joining a running
   federation. The CPU module does not start it itself: it starts the member process of
@@ -4504,8 +4507,8 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     `helics-federates-steady`: each keeps its process for 45 s, so one that
     starts again and again, or stays down, fails ([§15.9](#159-operations))
   - `helics-federation-whole` on sim-ctl: within four minutes, every member that
-    `helics.json` names is in the federation, and nothing is wrong with it. It
-    says how often the federation has formed again
+    `helics.json` names has started its federate for this federation, and nothing is
+    wrong with it. It says how often the federation has formed again
   - `simulation-running` on sim-ctl: the event API says `ok` within four
     minutes, so the federation has formed and no federate is silent
   - the historian's InfluxDB provisioned, and fresh points in each bucket
@@ -4901,10 +4904,10 @@ SCORCH run that clears the evidence stores without a restart.
   |---|---|
   | A federate or an I/O module crashed or was killed | A new federation at once |
   | The VM of a member, or its whole service, started again | A new federation when it is back |
-  | A VM is off, or cut off from sim-ctl | The others wait 2 minutes for it, and then form a federation without it. When it is back, they form one with it |
+  | A VM is off, or cut off from sim-ctl | The others wait 2 minutes for it, and then form a federation without it. The devices keep the last values of a federate that is missing. When it is back, they form one with it |
   | Somebody stopped a member (`systemctl stop`) | Nothing: the others run on. A new federation when it is started again. A stop within 30 s of the start of a federation, and one that did not end cleanly, count as a loss |
   | The broker ended | A new federation at once |
-  | The coordinator ended | Nothing: systemd starts it again, and it finds the broker and the members |
+  | The coordinator ended | Nothing: systemd starts it again, and it finds the broker and the members. When the broker ended meanwhile, it forms a new federation |
   | sim-ctl started again | A new federation when the members are back |
 
   - **The plant goes on where it was.** Each sim federate saves its state every 10 s,
@@ -4913,10 +4916,14 @@ SCORCH run that clears the evidence stores without a restart.
     that was killed comes back up to 10 s behind the others. The ot-sim devices keep
     their last values the whole time, because only the I/O module ends, so the PLCs see
     points that stand still and not zeros. The PLCs write their outputs in every cycle, so
-    those arrive afterward. A command from bas-fuxa to a BACnet controller goes out once,
-    and one given in the pause is lost. The simulated clock stands still too, and is
-    behind by that much from then on. The state is on the disk of the VM, so a new start
-    of the experiment begins with a new plant, as ever.
+    those arrive afterward. A command from bas-fuxa to a BACnet controller goes out once.
+    One given in the pause, or in the last 10 s before the building federate was killed,
+    is lost, although the controller shows it. The simulated clock stands still too, and
+    is behind by that much from then on. A federate that was away for longer, stopped or
+    with its VM off, comes back with the state and the clock of the moment it left, so its
+    `sim_time`, its tariff, and its calendar stay behind the others' by that long. Only a
+    restart with `--fresh` puts all of them on one clock again. The state is on the disk
+    of the VM, so a new start of the experiment begins with a new plant, as ever.
   - **It does not go round in circles.** The second restart within an hour waits until
     1 minute after the first, the third 5 minutes, and the fourth 15 minutes. After four,
     the coordinator leaves the federation as it is, until somebody runs
@@ -4942,7 +4949,10 @@ SCORCH run that clears the evidence stores without a restart.
   its container, its Modbus registers kept their values during the restart and moved again
   after 20 to 27 s, also after a kill of the broker. Nothing of this has run on the
   range's VMs. `sim/tests/test_federation.py` and `tests/otsim` run a small federation of
-  the kind.
+  the kind. What the PLCs make of the pause was seen with the five compiled programs, the
+  batch engine, and the federates in one process: with a pause of 25 s every 8 minutes
+  through five hours of a brew day, and one every 47 s through a utility outage, the
+  same alarms came as without a pause, and the batches went on.
 - *Restarting the federation by hand.* On sim-ctl:
 
   ```sh
@@ -4952,7 +4962,8 @@ SCORCH run that clears the evidence stores without a restart.
   ```
 
   `restart` takes every member that is there, stopped ones not, and also clears the limit
-  above. It ends with 0 when all are in. A SCORCH run does the same with a `cc` step on
+  above. It ends with 0 when each of them has started its federate; the values move some
+  seconds later. A SCORCH run does the same with a `cc` step on
   sim-ctl. Do not start the broker by hand, and do not use
   `90-helics-broker.sh` for it. A stop and a new start of the experiment also gives a
   fresh plant, and a fresh range with it: the evidence stores start empty.
@@ -4960,7 +4971,9 @@ SCORCH run that clears the evidence stores without a restart.
   For `--fresh`, end the brew day first. On the Batch view, press
   **Abort** if a batch runs, and wait for *Aborted*. Then press **Reset**, which also
   empties the queue, and wait for *Idle*. The plant then starts from its initial state and
-  the clock from `clock.start`, while the PLCs keep their own state. plc-cellar takes each
+  the clock from `clock.start`, also for a member that is away and comes back later, while
+  the PLCs keep their own state and the BACnet controllers the commands of bas-fuxa, which
+  the new plant does not know until they are given again. plc-cellar takes each
   fermenter's stage from the beer that it now finds, and plc-brewhouse fills its two liquor
   tanks to the top. A batch that nobody ended goes on in its phase over the empty
   vessels of the new plant. In the mash-in it goes on with plain water, is
@@ -5435,8 +5448,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
 - **ot-sim module tests (the `cm-bacnet-tests` hook).** `tests/otsim` runs ot-sim's
   I/O module, with the patch of the image, beside two federates and a real HELICS
   broker: a stop, a stop while it waits for the others, a kill and a new start, a
-  start without a broker, an error in a step, and a kill under `cm-federation`, which
-  brings it back. `tests/bacnet` runs the ot-sim BACnet module against a real
+  start without a broker, an error in a step, a value that nobody publishes, and a kill
+  under `cm-federation`, which brings it back. `tests/bacnet` runs the ot-sim BACnet module against a real
   BACpypes3 client and real ZeroMQ sockets on loopback: values that follow the message bus, commands at several
   priorities and relinquishing, every refused write, stale values, COV
   subscriptions, Who-Is, and a Who-Is forwarded by a BBMD. The app's
