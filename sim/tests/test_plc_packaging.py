@@ -683,7 +683,7 @@ def test_the_shifts_order_is_one_bright_tank() -> None:
 def test_a_shift_ends_when_its_order_is_filled(plc: bool) -> None:
     """The rinser gets no more glass than the shift's order and the keg washer no more
     kegs. When the last bottle is packed the crew stops the line, hours before the shift
-    is over, and does not start it again that day."""
+    is over, and does not start it again that day. The next day has an order of its own."""
     rig = Rig(BEFORE_SHIFT, bottles_per_shift=600, kegs_per_shift=4)
     rig.no_random_jams()
     step = rig.scan if plc else lambda n: [rig.fed.step(1.0) for _ in range(n)]
@@ -700,6 +700,13 @@ def test_a_shift_ends_when_its_order_is_filled(plc: bool) -> None:
     step(3600)
     assert all(rig.state(m) == State.STOPPED for m in MACHINES)
     assert rig.pressed == ([RESET, START, STOP] if plc else [])
+    elapsed = dt.timedelta(seconds=rig.fed.t)
+    start = dt.datetime.fromisoformat(BEFORE_SHIFT) + dt.timedelta(days=1)
+    rig.fed.clock = rig.fed.clock.model_copy(update={"start": start - elapsed})
+    step(2 * 60 + 34 * 60)
+    assert machines["rinser"].processed == 1200 and machines["kegger"].processed == 8
+    assert all(rig.state(m) == State.STOPPED for m in MACHINES)
+    assert rig.pressed == ([RESET, START, STOP] * 2 if plc else [])
 
 
 def test_the_line_runs_again_for_whoever_starts_it_after_the_order() -> None:
@@ -715,21 +722,41 @@ def test_the_line_runs_again_for_whoever_starts_it_after_the_order() -> None:
     assert rig.pressed == [RESET, START, STOP]
 
 
-def test_the_shift_starts_when_there_is_beer_on_line() -> None:
+@pytest.mark.parametrize("plc", [True, False], ids=["panel", "built-in"])
+def test_the_shift_starts_when_there_is_beer_on_line(plc: bool) -> None:
     """Nobody starts the line on an empty bright tank. It starts once a tank is on line,
     waits for the next one if that runs out, and is stopped at the end of the shift."""
     rig = Rig("2026-07-14T14:10:00")
+    step = rig.scan if plc else lambda n: [rig.fed.step(1.0) for _ in range(n)]
     rig.fed.apply_input("cellar/beer.tank_empty", 1.0)
-    rig.scan(300)
+    step(300)
     assert rig.pressed == [] and all(rig.state(m) == State.STOPPED for m in MACHINES)
     rig.fed.apply_input("cellar/beer.tank_empty", 0.0)
-    rig.scan(60)
-    assert rig.pressed == [RESET, START] and rig.state("filler") == State.EXECUTE
+    step(60)
+    assert rig.pressed == ([RESET, START] if plc else []) and rig.state("filler") == State.EXECUTE
     rig.fed.apply_input("cellar/beer.tank_empty", 1.0)
-    rig.scan(300)
-    assert rig.pressed == [RESET, START] and rig.state("filler") != State.STOPPED
-    rig.scan(600)
-    assert rig.pressed == [RESET, START, STOP]
+    step(300)
+    assert rig.pressed == ([RESET, START] if plc else []) and rig.state("filler") != State.STOPPED
+    step(600)
+    assert rig.pressed == ([RESET, START, STOP] if plc else [])
+    assert all(rig.state(m) == State.STOPPED for m in MACHINES)
+
+
+def test_a_line_that_the_built_in_operator_takes_over_keeps_its_order() -> None:
+    """The PLC stops on a morning without beer, when the crew has nothing to stop at the
+    end. The built-in operator that starts the line later fills the order and no more."""
+    rig = Rig(BEFORE_SHIFT, bottles_per_shift=60, kegs_per_shift=1)
+    rig.no_random_jams()
+    rig.fed.apply_input("cellar/beer.tank_empty", 1.0)
+    rig.scan(5 * 60)
+    for _ in range(int(rig.fed.HANDOFF_TIMEOUT_S) + 10):
+        rig.fed.step(1.0)
+    assert rig.fed.autopilot and rig.pressed == []
+    rig.fed.apply_input("cellar/beer.tank_empty", 0.0)
+    for _ in range(20 * 60):
+        rig.fed.step(1.0)
+    assert rig.fed.shift_glass == 60 and rig.fed.shift_kegs == 1
+    assert all(rig.state(m) == State.STOPPED for m in MACHINES)
 
 
 def test_nobody_starts_the_line_on_a_day_without_a_shift() -> None:
