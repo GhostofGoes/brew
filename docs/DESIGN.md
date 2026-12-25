@@ -1315,13 +1315,13 @@ flowchart TB
 
   | Target | Billed peak, July sun | Billed peak, no sun | Discharge for the cap, no sun | Charge at 17:00, no sun |
   |---:|---:|---:|---|---|
-  | 180 kW | 169 kW | 170 kW | 173 min a day, up to 75 kW | 35 %, the next day 65 % |
-  | 190 kW | 172 kW | 180 kW | 114 min a day, up to 65 kW | 50 %, the next day 79 % |
-  | 200 kW | 172 kW | 190 kW | 56 min a day, up to 55 kW | 59 %, the next day 87 % |
-  | 210 kW | 172 kW | 199 kW | 32 min a day, up to 45 kW | 63 %, the next day 91 % |
+  | 180 kW | 169 kW | 170 kW | 174 min a day, up to 56 kW | 38 %, the next day 67 % |
+  | 190 kW | 172 kW | 180 kW | 109 min a day, up to 46 kW | 52 %, the next day 81 % |
+  | 200 kW | 172 kW | 190 kW | 50 min a day, up to 36 kW | 61 %, the next day 89 % |
+  | 210 kW | 172 kW | 199 kW | 26 min a day, up to 26 kW | 64 %, the next day 93 % |
 
   With the sun of that day the panels cover most of the peak: at 180 kW the cap
-  has 16 minutes of work a day, and at 210 kW none. With no sun the energy shift
+  has 2 minutes of work a day, and from 190 kW on none. With no sun the energy shift
   then takes the battery down to its 10 %, as intended, and the night fills it.
 - **PV and utility limits.** The inverter applies
   `min(site_limit, utility_limit)`. The PLC writes the site limit, and the
