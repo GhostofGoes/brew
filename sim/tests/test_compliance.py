@@ -50,8 +50,8 @@ def _event(fed: PowerFederate | UtilitiesFederate, kind: str, **params: object) 
 def test_genset_exercise_runs_under_load_and_is_logged(full: HelicsConfig) -> None:
     """A remote start (plc-power's weekly exercise) transfers EP-1 to the set,
     so the test runs under load, and the run is logged with its hours. With
-    EP-1 at its 33 kW rated load the 30 % of nameplate NFPA 110 asks for is
-    met; the hour meter and the calendar-year test hours advance."""
+    every EP-1 load at its rating (33 kW, more than the plant draws) the 30 %
+    of nameplate NFPA 110 asks for is met; the hour meter and the calendar-year test hours advance."""
     pytest.importorskip("opendssdirect")
     fed = build(full, "power")
     assert isinstance(fed, PowerFederate)
@@ -94,18 +94,19 @@ def test_genset_exercise_event_with_a_load_bank(full: HelicsConfig) -> None:
     assert isinstance(fed, PowerFederate)
     for ld in fed.cfg.loads:
         fed.apply_input(ld.key, 12.0 if ld.name == "chiller" else 1.0)
-    _event(fed, "genset-exercise", duration=1900)  # 30 min loaded plus warm-up
-    for _ in range(1900 + 10):
+    _event(fed, "genset-exercise")  # 30 minutes under load, after the warm-up
+    for _ in range(1800 + 20):
         fed.step(1.0)
     assert not fed.grid.exercising and fed.gen_runs == []  # still cooling down
     for _ in range(300):
         fed.step(1.0)
     run = fed.gen_runs[-1]
     assert run.kind == "exercise" and run.nfpa110_duration_ok
+    assert run.loaded_s == pytest.approx(1800.0, abs=2.0)
     assert not run.nfpa110_load_ok and run.avg_kw < 30.0
 
-    _event(fed, "genset-exercise", duration=1900, load_bank_kw=40)
-    for _ in range(1900 + 310):
+    _event(fed, "genset-exercise", duration=1800, load_bank_kw=40)
+    for _ in range(1800 + 320):
         fed.step(1.0)
     run = fed.gen_runs[-1]
     assert run.load_bank_kw == 40.0 and run.nfpa110_load_ok
@@ -119,6 +120,22 @@ def test_genset_exercise_event_with_a_load_bank(full: HelicsConfig) -> None:
         fed.step(1.0)
     assert fed.grid.on_emergency and not fed.grid.exercising
     assert fed.grid.run is not None and fed.grid.run.kind == "emergency"
+
+
+def test_the_load_bank_never_takes_the_set_past_its_nameplate(full: HelicsConfig) -> None:
+    """A bank set to 100 kW beside EP-1's 33 kW takes the 67 kW that are left, and
+    the log records what it took."""
+    pytest.importorskip("opendssdirect")
+    fed = build(full, "power")
+    assert isinstance(fed, PowerFederate)
+    for ld in fed.cfg.loads:
+        fed.apply_input(ld.key, ld.rated_kw)
+    _event(fed, "genset-exercise", duration=60, load_bank_kw=100)
+    for _ in range(400):
+        fed.step(1.0)
+    run = fed.gen_runs[-1]
+    assert run.max_kw == pytest.approx(100.0)
+    assert run.load_bank_kw == pytest.approx(67.0, abs=0.5)
 
 
 def test_genset_exercise_event_validation() -> None:

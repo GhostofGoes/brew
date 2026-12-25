@@ -230,8 +230,9 @@ class PointSpec(Strict):
     """One point of an ot-sim device type.
 
     ``signed`` points are int16 registers (two's complement) instead of uint16.
-    ``written_by`` names the host that writes a holding register (for example
-    the DER gateway); the owning PLC then only reads it (FC3 into ``%IW``).
+    ``written_by`` names the host that writes a holding register or a coil (for
+    example the DER gateway); the owning PLC then only reads it (FC3 into
+    ``%IW``, FC1 into ``%IX``).
     ``bacnet`` makes the point a BACnet object instead of a Modbus register.
     """
 
@@ -243,8 +244,8 @@ class PointSpec(Strict):
 
     @model_validator(mode="after")
     def _check(self) -> PointSpec:
-        if self.written_by and self.type != "analog-read-write":
-            raise ValueError("written_by applies to analog-read-write points only")
+        if self.written_by and not self.type.endswith("-read-write"):
+            raise ValueError("written_by applies to points a host can write only")
         if self.bacnet:
             allowed = BACNET_OBJECTS[self.bacnet.object_type][0]
             if self.type not in allowed:
@@ -488,7 +489,6 @@ class ClockSpec(Strict):
     """Simulation clock (DESIGN.md §9.4): ISO 8601 start with UTC offset."""
 
     start: str
-    timezone: str = "America/Denver"
     speedup: float = Field(default=1.0, ge=1.0)
 
 

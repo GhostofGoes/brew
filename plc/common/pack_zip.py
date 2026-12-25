@@ -9,11 +9,13 @@ Layout (verified against OpenPLC runtime v4.3.2, ``scripts/compile.sh`` and
     strucpp_runtime/include/**                          strucpp runtime headers
     conf/<plugin>.json                                  one file per plugin
     debug_map.json                                      strucpp debug map (when given)
+    retain.conf                                         turns the retain store on
 
 The ci plc-cellar ZIP has its own copy of this script (plc/plc-cellar/), which
-writes no debug map. The runtime ignores files it does not compile, and the
-cherrymountain app reads ``debug_map.json`` from the ZIP for the OPC UA config
-(TODO(verify): that the v4.3.2 upload accepts the extra entry on a VM).
+writes no debug map and no ``retain.conf`` (its program retains nothing). The
+runtime ignores files it does not compile, and the cherrymountain app reads
+``debug_map.json`` from the ZIP for the OPC UA config (the v4.3.2 container
+accepts the extra entry).
 
 Entries are sorted and carry a fixed timestamp and mode, so the same inputs
 always give the same ZIP. Called by ``build_zip.sh``.
@@ -43,6 +45,12 @@ GENERATED_FILES: tuple[str, ...] = ("generated.cpp", "generated.hpp", "generated
 #: (modbus_slave from plantgen, or opcua/s7comm from the cherrymountain app at
 #: pre-start) is optional here.
 REQUIRED_CONF: tuple[str, ...] = ("modbus_master.json",)
+#: The runtime keeps a program's ``VAR RETAIN`` values only while the uploaded
+#: ZIP has this file at its root; an upload without it deletes the PLC's copy.
+#: An empty path is the runtime's own file (/var/lib/openplc-runtime/retain.bin
+#: on the cm-openplc image). The values load before the first scan, and a new
+#: program (another PROGRAM_MD5) starts without them.
+RETAIN_CONF: str = "enabled=1\npath=\nflush_seconds=1\n"
 #: The repository's check-added-large-files limit.
 MAX_ZIP_BYTES: int = 4096 * 1024
 
@@ -79,6 +87,7 @@ def collect(inputs: PackInputs) -> dict[str, bytes]:
     debug_map: Path = inputs.generated / "debug_map.json"
     if debug_map.is_file():
         entries["debug_map.json"] = debug_map.read_bytes()
+    entries["retain.conf"] = RETAIN_CONF.encode()
     return dict(sorted(entries.items()))
 
 

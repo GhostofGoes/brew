@@ -20,6 +20,7 @@ import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol, cast
 
 import plc_power_model as model
 import pytest
@@ -42,11 +43,25 @@ CLOCK_OK = "PWR_DMD_XS05_CLKOK"
 GEN_START = "PWR_GEN_HS01_CMD"
 DISPATCH = "PWR_BESS_JC01_SP"
 PEAK = "PWR_DMD_JY02_PV"
+BESS_OFF = "PWR_DMD_XS06_BESSOFF"
+BESS_ENABLE = "PWR_BESS_HS02_CMD"
+RELAY_RESET = "PWR_DMD_XS07_RELAYRESET"
+MAIN_TRIP = "PWR_MAIN_HS01_CMD"
+#: The trip commands of the boiler, packaging, and RTU-1 feeders (1 opens, 0 no action).
+FEEDER_TRIPS: tuple[str, ...] = ("PWR_MAIN_HS02_CMD", "PWR_MAIN_HS03_CMD", "PWR_MAIN_HS04_CMD")
 OUTPUTS: tuple[str, ...] = (
     "PWR_MAIN_HS01_CMD", "PWR_MAIN_HS02_CMD", "PWR_MAIN_HS03_CMD", "PWR_MAIN_HS04_CMD",
-    "PWR_PV_HS01_CMD", "PWR_PV_JC01_SP", "PWR_BESS_HS01_CMD", DISPATCH, GEN_START,
+    "PWR_PV_JC01_SP", "PWR_BESS_HS02_CMD", DISPATCH, GEN_START,
     "PWR_DMD_JY01_SP", "PWR_DMD_EY01_SP", PEAK, ONPEAK, SHED, EXERCISE, CLOCK_OK,
+    BESS_OFF, RELAY_RESET,
+    "PWR_DMD_XS08_SERVICE", "PWR_DMD_XS09_RESERVE", "PWR_DMD_XS10_FUELLOW",
 )  # fmt: skip
+
+
+class RestartablePlc(PlcEngine, Protocol):
+    """Both engines can be restarted: only the ``VAR RETAIN`` values survive."""
+
+    def restart(self) -> RestartablePlc: ...
 
 
 class Rig:
@@ -57,6 +72,7 @@ class Rig:
     t_ns: int
     clock_running: bool
     regs: tuple[int, int, int] | None
+    field: dict[str, int]
 
     def __init__(
         self, plc: PlcEngine, start: str, *, soc: int = 800, import_x10: int = 300
@@ -66,13 +82,23 @@ class Rig:
         self.t_ns = 0
         self.clock_running = True
         self.regs = None  # a raw override of (minute, day, month)
-        for name, value in {
-            "PWR_GEN_ZS02_PV": 1,  # utility available at the ATS
+        self.field = {
+            "PWR_GEN_ZS02_PV": 1,  # utility service healthy
             "PWR_MAIN_ZS01_PV": 1,  # 52-M closed
             "PWR_BESS_EY01_PV": soc,
             "PWR_MAIN_JT01_PV": import_x10,
-        }.items():
+        }
+        for name, value in self.field.items():
             plc.set(name, value)
+
+    def restart(self, down: dt.timedelta = dt.timedelta(seconds=30), **field: int) -> None:
+        """Stop the PLC for ``down`` and start it: a cold start with its retained
+        values, against the same field devices (``field`` adds to them)."""
+        self.plc = cast("RestartablePlc", self.plc).restart()
+        self.now += down
+        self.t_ns += int(down.total_seconds()) * NS
+        for name, value in (self.field | field).items():
+            self.plc.set(name, value)
 
     def scan(self, seconds: float = 1.0) -> None:
         """Advance ``seconds`` (the clock too, while it runs), then scan once."""
@@ -83,6 +109,7 @@ class Rig:
         self.plc.set("PWR_GEN_KI01_PV", minute)
         self.plc.set("PWR_GEN_KI02_PV", day)
         self.plc.set("PWR_GEN_KI03_PV", month)
+        self.plc.set("PWR_GEN_XS01_PV", ClockRegisters.of(self.now).holiday)
         self.plc.scan(self.t_ns)
 
     def _clock(self) -> tuple[int, int, int]:
@@ -220,9 +247,19 @@ def test_the_on_peak_flag_is_the_tariffs_window(make_plc: Callable[[], PlcEngine
     assert seen_on == 10 * 240  # ten weekdays, four hours each
 
 
+def test_a_holiday_has_no_on_peak_window(make_plc: Callable[[], PlcEngine]) -> None:
+    """Thanksgiving 2026: no on-peak flag and no energy shift; the Friday after it is
+    an ordinary weekday."""
+    for day, onpeak in (("2026-11-26", 0), ("2026-11-27", 1)):
+        rig = Rig(make_plc(), f"{day}T18:00:00", import_x10=400)
+        rig.trust()
+        assert rig.get(ONPEAK) == onpeak and rig.get(DISPATCH) == 400 * onpeak
+
+
 def test_on_peak_flag_over_a_whole_year_with_the_model() -> None:
-    """The same agreement across 2027 with the Python model, read every 5 minutes
-    (both window edges are multiples of 5; the test above reads every minute)."""
+    """The same agreement across 2027 with the Python model, holidays included, read
+    every 5 minutes (both window edges are multiples of 5; the test above reads every
+    minute)."""
     tariff = Tariff()
     rig = Rig(model.PlcPowerModel(), "2027-01-01T00:00:00")
     rig.run(900, 300)
@@ -331,7 +368,8 @@ def test_a_fast_clock_is_followed_up_to_an_hour_per_reading(
 def test_the_peak_resets_at_the_month_rollover(make_plc: Callable[[], PlcEngine]) -> None:
     """The peak follows the meter's 15-minute demand; at the billing-month rollover it
     resets once, and the meter's last interval (the old month's, still on the register)
-    is ignored for one demand interval, then the peak follows the meter again."""
+    is ignored for one demand interval and a minute, then the peak follows the meter
+    again."""
     plc = make_plc()
     rig = Rig(plc, "2026-06-30T23:30:00")
     plc.set("PWR_MAIN_JQ01_PV", 2400)  # 240 kW, an interval of June's
@@ -344,7 +382,9 @@ def test_the_peak_resets_at_the_month_rollover(make_plc: Callable[[], PlcEngine]
     rig.run_until("2026-07-01T00:14:00", 10)
     assert rig.get(PEAK) == 0, "the old month's last interval is not July's"
     plc.set("PWR_MAIN_JQ01_PV", 1300)  # the first July interval: 130 kW
-    rig.run_until("2026-07-01T00:16:00", 10)
+    rig.run_until("2026-07-01T00:15:30", 10)
+    assert rig.get(PEAK) == 0, "the hold is longer than one interval: the polls are not in step"
+    rig.run_until("2026-07-01T00:17:00", 10)
     assert rig.get(PEAK) == 130
     plc.set("PWR_MAIN_JQ01_PV", 900)
     rig.run(3600, 10)
@@ -360,6 +400,109 @@ def test_the_peak_resets_at_a_year_rollover_too(make_plc: Callable[[], PlcEngine
     assert rig.get(PEAK) == 180
     rig.run_until("2027-01-01T00:01:00", 10)
     assert rig.get(PEAK) == 0
+
+
+def test_a_compressed_clock_does_not_carry_the_old_month_over(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """``clock.speedup`` moves the calendar, not the meter: at 60 times real time the
+    old month's interval stands on the register for 15 calendar hours into the new
+    month. It is not taken as the new month's demand."""
+    plc = make_plc()
+    rig = Rig(plc, "2026-07-31T12:00:00")
+    plc.set("PWR_MAIN_JQ01_PV", 2000)
+
+    def run(seconds: int) -> None:
+        for _ in range(seconds):
+            rig.now += dt.timedelta(seconds=59)  # and one more in scan()
+            rig.scan(1.0)
+
+    run(719)
+    assert rig.get(PEAK) == 200 and rig.now.month == 7
+    run(900)  # the meter's interval that the month ended in
+    assert rig.get(PEAK) == 0 and rig.now.month == 8
+    plc.set("PWR_MAIN_JQ01_PV", 300)
+    run(900)
+    assert rig.get(PEAK) == 30
+
+
+# -- what a restart keeps (VAR RETAIN) ---------------------------------------------------
+
+
+def test_the_months_peak_survives_a_restart(make_plc: Callable[[], PlcEngine]) -> None:
+    """The first scan after a restart publishes the peak again, a lower demand does
+    not lower it, and a higher one still raises it."""
+    plc = make_plc()
+    rig = Rig(plc, "2026-07-15T10:00:00")
+    plc.set("PWR_MAIN_JQ01_PV", 2400)
+    rig.trust()
+    assert rig.get(PEAK) == 240
+    rig.restart(PWR_MAIN_JQ01_PV=900)
+    rig.scan()
+    assert rig.get(PEAK) == 240
+    rig.run(300)
+    assert rig.get(PEAK) == 240
+    rig.plc.set("PWR_MAIN_JQ01_PV", 2600)
+    rig.scan()
+    assert rig.get(PEAK) == 260
+
+
+def test_a_month_that_ended_while_the_plc_was_down_resets_the_peak(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """The month the peak belongs to is retained too, so the first trusted reading
+    after a restart in the next month is a rollover, not a first reading."""
+    plc = make_plc()
+    rig = Rig(plc, "2026-07-31T23:30:00")
+    plc.set("PWR_MAIN_JQ01_PV", 2400)
+    rig.trust()
+    rig.restart(dt.timedelta(hours=2), PWR_MAIN_JQ01_PV=500)
+    rig.scan()
+    assert rig.get(PEAK) == 240, "the clock is not trusted yet"
+    rig.trust()
+    assert rig.get(PEAK) == 0
+    rig.run(17 * 60)
+    assert rig.get(PEAK) == 50
+
+
+def test_a_restart_just_after_the_rollover_keeps_the_hold(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """The old month's last interval is still on the meter's register when a PLC
+    restarts minutes after the rollover, and it is still not the new month's."""
+    plc = make_plc()
+    rig = Rig(plc, "2026-07-31T23:50:00")
+    plc.set("PWR_MAIN_JQ01_PV", 2400)
+    rig.trust()
+    rig.run_until("2026-08-01T00:05:00")
+    assert rig.get(PEAK) == 0
+    rig.restart(PWR_MAIN_JQ01_PV=2400)
+    rig.run_until("2026-08-01T00:14:59")
+    assert rig.get(PEAK) == 0
+    rig.plc.set("PWR_MAIN_JQ01_PV", 600)
+    rig.run(20 * 60)
+    assert rig.get(PEAK) == 60
+
+
+def test_a_restart_in_the_window_does_not_exercise_the_genset_twice(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """The day of the last exercise is retained: a PLC that restarts at noon on
+    Wednesday, after the 10:00 run, does not start the set again until next week."""
+    rig = Rig(make_plc(), "2026-07-15T09:57:00")
+    rig.trust()
+    rig.run_until("2026-07-15T10:05:00")
+    assert rig.get(GEN_START) == 1
+    rig.run_until("2026-07-15T12:00:00", 5)
+    rig.restart()
+    starts = 0
+    while rig.now < dt.datetime(2026, 7, 15, 17, 0):
+        rig.scan(5)
+        starts += rig.get(GEN_START)
+    assert starts == 0
+    rig.now = dt.datetime(2026, 7, 22, 9, 55)
+    rig.run_until("2026-07-22T10:10:00", 5)
+    assert rig.get(GEN_START) == 1
 
 
 def test_no_reset_on_an_untrusted_clock_and_one_when_it_returns(
@@ -509,7 +652,7 @@ def test_an_exercise_transfer_is_not_a_load_shed(make_plc: Callable[[], PlcEngin
     plc.set("PWR_GEN_ZS01_PV", 1)
     rig.run(120)
     assert not rig.get(SHED) and rig.get(EXERCISE)
-    assert [rig.get(f"PWR_MAIN_HS0{i}_CMD") for i in (2, 3, 4)] == [1, 1, 1]
+    assert [rig.get(trip) for trip in FEEDER_TRIPS] == [0, 0, 0]
     plc.set("PWR_GEN_ZS01_PV", 0)
     plc.set("PWR_GEN_YS01_PV", 0)
     rig.run(10)
@@ -517,14 +660,14 @@ def test_an_exercise_transfer_is_not_a_load_shed(make_plc: Callable[[], PlcEngin
     plc.set("PWR_GEN_ZS02_PV", 0)  # a real outage
     rig.run(2)
     assert rig.get(SHED) and not rig.get(EXERCISE)
-    assert [rig.get(f"PWR_MAIN_HS0{i}_CMD") for i in (2, 3, 4)] == [0, 0, 0]
+    assert [rig.get(trip) for trip in FEEDER_TRIPS] == [1, 1, 1]
     plc.set("PWR_GEN_ZS01_PV", 1)  # the genset carries EP-1
     plc.set("PWR_GEN_YS01_PV", 1)
     rig.run(30)
     plc.set("PWR_GEN_ZS02_PV", 1)  # the utility is back; the ATS has not retransferred
     rig.run(200)
     assert rig.get(SHED) and not rig.get(EXERCISE)
-    assert [rig.get(f"PWR_MAIN_HS0{i}_CMD") for i in (2, 3, 4)] == [0, 0, 0]
+    assert [rig.get(trip) for trip in FEEDER_TRIPS] == [1, 1, 1]
     plc.set("PWR_GEN_ZS01_PV", 0)
     plc.set("PWR_GEN_YS01_PV", 0)
     rig.run(2)
@@ -532,8 +675,80 @@ def test_an_exercise_transfer_is_not_a_load_shed(make_plc: Callable[[], PlcEngin
     seen = []
     for _ in range(4):
         rig.run(61)
-        seen.append([rig.get(f"PWR_MAIN_HS0{i}_CMD") for i in (2, 3, 4)])
-    assert seen == [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 1, 1]]
+        seen.append([rig.get(trip) for trip in FEEDER_TRIPS])
+    assert seen == [[0, 1, 1], [0, 0, 1], [0, 0, 0], [0, 0, 0]]
+    assert rig.get("PWR_MAIN_HS01_CMD") == 0, "the PLC never trips 52-M itself"
+
+
+def test_a_start_on_a_healthy_grid_opens_no_breaker(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """The first scans run before the Modbus master has read the remote I/O, so
+    every input is 0, which looks like an outage. No breaker is tripped then or when
+    the healthy inputs arrive; an outage that is still there after the settling time
+    sheds as usual."""
+    plc = make_plc()
+    for t in range(4):
+        plc.scan(t * NS)
+        assert not plc.get(SHED) and not any(plc.get(trip) for trip in FEEDER_TRIPS)
+    plc.set("PWR_GEN_ZS02_PV", 1)
+    plc.set("PWR_MAIN_ZS01_PV", 1)
+    for t in range(4, 200):
+        plc.scan(t * NS)
+        assert not plc.get(SHED) and not any(plc.get(trip) for trip in FEEDER_TRIPS)
+    dark = make_plc()
+    for t in range(7):
+        dark.scan(t * NS)
+    assert dark.get(SHED) and all(dark.get(trip) for trip in FEEDER_TRIPS)
+
+
+# -- the operator's controls on the Power view ------------------------------------------------
+
+
+def test_the_operator_holds_the_battery_off(
+    make_plc: Callable[[], RestartablePlc],
+) -> None:
+    """Off takes the site's enable away at once and it stays away, over a restart
+    of the PLC too; On gives it back."""
+    rig = Rig(make_plc(), "2026-07-15T18:00:00")
+    rig.run(5)
+    assert rig.get(BESS_ENABLE) == 1
+    rig.plc.set(BESS_OFF, 1)
+    rig.scan()
+    assert rig.get(BESS_ENABLE) == 0
+    rig.restart()
+    for _ in range(30):
+        rig.scan()
+        assert rig.get(BESS_ENABLE) == 0 and rig.get(BESS_OFF) == 1
+    rig.plc.set(BESS_OFF, 0)
+    rig.scan()
+    assert rig.get(BESS_ENABLE) == 1
+
+
+def test_the_relay_reset_is_one_pulse_and_only_on_a_tripped_relay(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """On a healthy service the request is dropped and 52-M gets no trip command.
+    On a tripped relay it gives one trip pulse (the relay resets when the pulse
+    ends) and clears itself; a relay that does not reset gets no second pulse."""
+    plc = make_plc()
+    rig = Rig(plc, "2026-07-15T18:00:00")
+    rig.run(10)
+    plc.set(RELAY_RESET, 1)
+    for _ in range(10):
+        rig.scan()
+        assert rig.get(MAIN_TRIP) == 0 and rig.get(RELAY_RESET) == 0
+    plc.set("PWR_MAIN_YA01_PV", 1)
+    plc.set("PWR_MAIN_ZS01_PV", 0)
+    rig.run(60)
+    assert rig.get(MAIN_TRIP) == 0, "the PLC does not reset the relay by itself"
+    plc.set(RELAY_RESET, 1)
+    pulse = []
+    for _ in range(60):
+        rig.scan()
+        pulse.append(rig.get(MAIN_TRIP))
+    assert pulse[:3] == [1, 1, 1] and pulse[3:] == [0] * 57
+    assert rig.get(RELAY_RESET) == 0
 
 
 def _ats_on(plc: PlcEngine, on: bool) -> None:
@@ -626,9 +841,9 @@ def test_the_exercise_waits_for_the_feeders_to_reclose(
     rig.run_until("2026-07-15T09:59:00")
     plc.set("PWR_GEN_ZS02_PV", 1)
     rig.run_until("2026-07-15T10:01:30")
-    assert rig.get(GEN_START) == 0 and rig.get("PWR_MAIN_HS04_CMD") == 0
+    assert rig.get(GEN_START) == 0 and rig.get("PWR_MAIN_HS04_CMD") == 1
     rig.run_until("2026-07-15T10:02:30")
-    assert rig.get("PWR_MAIN_HS04_CMD") == 1 and rig.get(GEN_START) == 1
+    assert rig.get("PWR_MAIN_HS04_CMD") == 0 and rig.get(GEN_START) == 1
 
 
 def test_the_exercise_stops_for_an_outage_and_does_not_resume(
@@ -711,6 +926,59 @@ def test_outage_alarm_is_for_outages_not_exercises(st_plc: st_engine.CompiledPlc
     assert rig.get("PWR_GEN_ZS01_ALM_STATE")  # an outage
 
 
+def test_the_low_voltage_alarm_is_for_a_sag_not_an_outage(
+    st_plc: st_engine.CompiledPlc,
+) -> None:
+    """440 V with the service live raises the low-voltage alarm after its minute. A
+    lost utility, or an open 52-M, reads 0 V and has its own alarms, not this one."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00")
+    st_plc.set("PWR_MAIN_ET01_PV", 4800)
+    rig.run(120)
+    assert not rig.get("PWR_MAIN_ET01_ALM_LOW")
+    st_plc.set("PWR_MAIN_ET01_PV", 4400)
+    rig.run(70)
+    assert rig.get("PWR_MAIN_ET01_ALM_LOW")
+    st_plc.set("PWR_MAIN_ET01_PV", 4800)
+    rig.run(10)
+    assert not rig.get("PWR_MAIN_ET01_ALM_LOW")
+    for dead in ("PWR_GEN_ZS02_PV", "PWR_MAIN_ZS01_PV"):
+        st_plc.set(dead, 0)
+        st_plc.set("PWR_MAIN_ET01_PV", 0)
+        for _ in range(300):
+            rig.scan()
+            assert not rig.get("PWR_MAIN_ET01_ALM_LOW"), dead
+        st_plc.set(dead, 1)
+        st_plc.set("PWR_MAIN_ET01_PV", 4800)
+        rig.run(10)
+
+
+@pytest.mark.parametrize(("brewday", "soc", "alarm"), [(1, 400, True), (1, 600, False), (0, 100, False)])
+def test_the_low_charge_alarm_is_for_a_reserve_that_is_due(
+    st_plc: st_engine.CompiledPlc, brewday: int, soc: int, alarm: bool
+) -> None:
+    """The battery is meant to run down in the evening, so a low charge is an alarm
+    only when the reserve is due: a brew day, from 03:00 to its start at 05:00."""
+    rig = Rig(st_plc, "2026-07-14T16:00:00", soc=soc)
+    st_plc.set("PWR_DMD_XS03_BREWDAY", brewday)
+    hours: set[int] = set()
+    while rig.now < dt.datetime(2026, 7, 15, 9, 0):
+        rig.scan(30)
+        if rig.get("PWR_BESS_EY01_ALM_LOW"):
+            hours.add(rig.now.hour)
+    assert hours == ({3, 4} if alarm else set())
+
+
+def test_low_fuel_raises_an_alarm(st_plc: st_engine.CompiledPlc) -> None:
+    """Under 25 % for a minute; the start of the program does not count."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00")
+    st_plc.set("PWR_GEN_LT01_PV", 250)
+    rig.run(120)
+    assert not rig.get("PWR_DMD_XS10_ALM_STATE")
+    st_plc.set("PWR_GEN_LT01_PV", 249)
+    rig.run(70)
+    assert rig.get("PWR_DMD_XS10_ALM_STATE")
+
+
 # -- the program against its model --------------------------------------------------------------
 
 
@@ -721,6 +989,7 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
     every scan, and the run covers a month rollover, a Wednesday exercise, the
     on-peak window, outages, and every clock fault."""
     rng = random.Random(2026)
+    operator = random.Random(52)
     ref = model.PlcPowerModel()
     now = dt.datetime(2026, 6, 29, 20, 0)
     t_ns = 0
@@ -728,7 +997,8 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
     state: dict[str, int] = {
         "PWR_GEN_ZS02_PV": 1, "PWR_MAIN_ZS01_PV": 1, "PWR_GEN_ZS01_PV": 0, "PWR_GEN_YS01_PV": 0,
         "PWR_BESS_EY01_PV": 700, "PWR_MAIN_JT01_PV": 300, "PWR_BESS_JT01_PV": 0,
-        "PWR_MAIN_JQ01_PV": 300, "PWR_DMD_XS03_BREWDAY": 0,
+        "PWR_MAIN_JQ01_PV": 300, "PWR_DMD_XS03_BREWDAY": 0, "PWR_GEN_LT01_PV": 850,
+        "PWR_GEN_XS01_PV": 0,
     }  # fmt: skip
     seen: dict[str, set[int]] = {name: set() for name in OUTPUTS}
     ats_start = ats_end = -1.0
@@ -770,6 +1040,18 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
             st_plc.set("PWR_DMD_JY01_SP", ref.get("PWR_DMD_JY01_SP"))
             ref.set("PWR_DMD_EY01_SP", rng.choice([0, 50, 80, 200]))
             st_plc.set("PWR_DMD_EY01_SP", ref.get("PWR_DMD_EY01_SP"))
+        if operator.random() < 0.001:
+            ref.set(BESS_OFF, 1 - ref.get(BESS_OFF))
+            st_plc.set(BESS_OFF, ref.get(BESS_OFF))
+        if operator.random() < 0.002:
+            state["PWR_GEN_XS01_PV"] ^= 1
+        if operator.random() < 0.001:
+            state["PWR_GEN_LT01_PV"] = operator.choice([0, 249, 250, 850])
+        # The relay trips now and then; the operator presses Reset at any time.
+        state["PWR_MAIN_YA01_PV"] = int(operator.random() < 0.9 and not state["PWR_MAIN_ZS01_PV"])
+        if operator.random() < 0.01:
+            ref.set(RELAY_RESET, 1)
+            st_plc.set(RELAY_RESET, 1)
         outage = not state["PWR_GEN_ZS02_PV"] or not state["PWR_MAIN_ZS01_PV"]
         want_set = outage or bool(st_plc.get(GEN_START))
         if want_set and ats_start < 0:
@@ -794,5 +1076,7 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
     # The run exercised what it claims to.
     assert seen[ONPEAK] == {0, 1} and seen[SHED] == {0, 1} and seen[EXERCISE] == {0, 1}
     assert seen[CLOCK_OK] == {0, 1} and seen[GEN_START] == {0, 1}
+    assert seen[MAIN_TRIP] == {0, 1} and seen[BESS_ENABLE] == {0, 1}
+    assert seen["PWR_DMD_XS09_RESERVE"] == {0, 1} and seen["PWR_DMD_XS10_FUELLOW"] == {0, 1}
     assert min(seen[DISPATCH]) < 0 < max(seen[DISPATCH])
     assert 0 in seen[PEAK] and max(seen[PEAK]) > 100

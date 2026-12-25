@@ -50,13 +50,14 @@ start.
 
 **PLCs** ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback))
 
-- The full and lite programs in an OpenPLC runtime.
-- That a stop or an upload writes 0 to every output, as it did with the pinned
-  runtime in a container ([§6.7](DESIGN.md#67-cellar-co2-life-safety-interlock)),
-  and that the retained values come back after a restart.
-- A VM reboot, the program starting by itself on a later boot, and the memory
-  of a full-size compile (161 MiB steady and 361 MiB at the peak for a
-  three-variable program).
+- The full and lite programs against their field devices. In Docker all five
+  full programs load and run
+  ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)); plc-brewhouse ran
+  without the OPC UA config that the app adds.
+- A VM reboot: the program starting by itself, and the retained values, which
+  are on the VM's disk. A container restart keeps both.
+- That a stop zeroes the outputs at the real devices, as it does in Docker
+  ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - The autopilot hand-off: a running PLC writes its outputs every cycle, so no
   PLC heartbeat tag is used ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - The line operator's path through rio-packaging's Modbus server.
@@ -215,11 +216,10 @@ start.
   machines before a conveyor whose accumulation eye is made, and bring them back
   when it clears. Every machine runs at the one line setpoint today, and
   starves or blocks ([§6.3](DESIGN.md#63-areas-equipment-and-control-strategies)).
-- **plc-power:** retain the month's peak, the last exercise day, and the
-  rollover state across a restart; set the brew-day flag
-  (`PWR.DMD.XS03.BREWDAY`) that the demand reserve waits for; shed loads
-  within EP-1 on the generator ([§7.3](DESIGN.md#73-power-control-plc-power)).
-- **Alarm rationalization.** The 98 alarms are not yet at the 5/15/80 priority
+- **plc-power:** set the brew-day flag (`PWR.DMD.XS03.BREWDAY`) from the
+  batch schedule, because only the operator sets it today; shed loads within
+  EP-1 on the generator ([§7.3](DESIGN.md#73-power-control-plc-power)).
+- **Alarm rationalization.** The 99 alarms are not yet at the 5/15/80 priority
   split, because only the important ones are rationalized
   ([§6.5](DESIGN.md#65-alarm-philosophy-isa-182)). The ci slice's hand-written
   plc-cellar program has on-delays only.
@@ -252,7 +252,7 @@ start.
   that fermenter ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - **A grid-forming battery.** PV and the battery do not serve EP-1 in an
   outage ([§7.3](DESIGN.md#73-power-control-plc-power)).
-- **Tariff details:** holidays in the on-peak window, and riders
+- **Tariff details:** the riders
   ([§7.4](DESIGN.md#74-utility-tariff-from-open-data)).
 - **Fermentation curves as CSV** in the Fermentrack/iSpindel schema
   ([§9.5](DESIGN.md#95-scenario-events-and-ground-truth)).
@@ -314,9 +314,13 @@ start.
 - **Ground truth against Malcolm:** a script that reports each event as
   detected, late, or missed.
 - **Attack injects as SCORCH steps:** a rogue Modbus write from the DMZ, a
-  rewrite of a BBMD's table, a DNP3 breaker operate, and a PLC program change
-  through the vendor path. The range deploys no adversary tooling
-  ([§2](DESIGN.md#2-goals-and-non-goals)); Caldera with caldera-ot and business IT
+  rewrite of a BBMD's table, a DNP3 trip of the main breaker, and a PLC program
+  change through the vendor path. plc-power writes its trip commands four times
+  a second, so 52-M closes again after one second at most. That second is enough
+  to shed the feeders for one to three minutes; to hold a breaker open, an inject
+  has to repeat the trip or stop plc-power first
+  ([§7.5](DESIGN.md#75-utility-der-link)). The range deploys no adversary
+  tooling ([§2](DESIGN.md#2-goals-and-non-goals)); Caldera with caldera-ot and business IT
   (ERP, LIMS, a directory, mail) have their attach points and are not planned.
 
 ## The white cell's 3D view
@@ -412,10 +416,10 @@ practices themselves, in the review's order of importance:
 - **State that survives a restart and an outside write** (practices 10, 15,
   20). plc-brewhouse's entry permits and violation latches are plain coils: a
   restart clears them, and one Modbus write clears the latch. Keep each in an
-  internal, retained variable and publish a copy, as plc-cellar does, and as
-  plc-utilities does with the CO₂ shutoff latch. A permit in the cellar outlives
-  a restart, but it is the operator's own coil, so one Modbus write still ends
-  it (detected, not prevented).
+  internal, retained variable and publish a copy, as plc-cellar, plc-utilities,
+  and plc-power do ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)). A
+  permit in the cellar outlives a restart, but it is the operator's own coil, so
+  one Modbus write still ends it (detected, not prevented).
 - **Timeouts and permissives in the PLC, not the HMI** (practices 3, 12). A
   brewhouse phase that waits on a process value has no PLC timeout, and the
   knockout's destination check is in the batch engine.

@@ -497,19 +497,24 @@ device_types:
     demand_kw: { type: analog-read, scaling: 1 }
     breaker_closed: { type: binary-read }
     tripped: { type: binary-read }
-    close: { type: binary-read-write }
+    # The breaker commands are trip commands: 1 opens and holds open, 0 does
+    # nothing. OpenPLC writes 0 to every output when it stops or takes an upload
+    # (DESIGN.md 9.6), and a stopped PLC must not black out the site.
+    trip: { type: binary-read-write }
   msb-feeders:
     boiler_closed: { type: binary-read }
     pkg_closed: { type: binary-read }
     rtu_closed: { type: binary-read }
-    boiler_close: { type: binary-read-write }
-    pkg_close: { type: binary-read-write }
-    rtu_close: { type: binary-read-write }
+    boiler_trip: { type: binary-read-write }
+    pkg_trip: { type: binary-read-write }
+    rtu_trip: { type: binary-read-write }
   pv-inverter:
     p_kw: { type: analog-read, scaling: 1 }
     limit_pct: { type: analog-read, scaling: 1 }
     connected: { type: binary-read }
-    enable: { type: binary-read-write }
+    # The enables belong to the utility: rtu-der writes them (DNP3 BO 4 and 5)
+    # and plc-power only reads them, so a DERMS disable is not written back.
+    enable: { type: binary-read-write, written_by: rtu-der }
     site_limit_pct: { type: analog-read-write, scaling: 1 }
     utility_limit_pct: { type: analog-read-write, scaling: 1, written_by: rtu-der }
   bess-pcs:
@@ -517,7 +522,7 @@ device_types:
     soc_pct: { type: analog-read, scaling: 1 }
     connected: { type: binary-read }
     fault: { type: binary-read }
-    enable: { type: binary-read-write }
+    enable: { type: binary-read-write, written_by: rtu-der }
     p_sp_kw: { type: analog-read-write, scaling: 1, signed: true }
     utility_p_sp_kw: { type: analog-read-write, scaling: 1, signed: true, written_by: rtu-der }
     # Battery management (NFPA 855, UL 9540A): the hottest cell temperature and
@@ -525,6 +530,9 @@ device_types:
     # cell venting ahead of thermal runaway.
     cell_temp_f: { type: analog-read, scaling: 1 }
     offgas_ppm: { type: analog-read, scaling: 0 }
+    # The site's own enable, which plc-power writes. The battery runs only while
+    # both enables are on, so 0 (a stopped PLC too) takes it off line.
+    site_enable: { type: binary-read-write }
   gen-ats:
     gen_kw: { type: analog-read, scaling: 1 }
     ep1_kw: { type: analog-read, scaling: 1 }
@@ -543,6 +551,8 @@ device_types:
     clock_min: { type: analog-read, scaling: 0 }
     clock_day: { type: analog-read, scaling: 0 }
     clock_month: { type: analog-read, scaling: 0 }
+    # The controller's calendar holds the tariff's holidays.
+    clock_holiday: { type: binary-read }
 
   # -- building automation (BACnet objects, DESIGN.md §8.1) -------------------
   # Units are BACnet engineering-unit names. Outputs are commandable.
@@ -1108,7 +1118,7 @@ alarm_rationale:
     priority: high
     cause: Overcurrent or ground fault on the 480 V service
     consequence: The whole site is on the genset (EP-1 only)
-    action: Do not reclose before the fault is found; call the electrical contractor
+    action: Do not reclose before the fault is found; call the electrical contractor. Then press Reset 52-M on the Power view (the breaker closes again)
     response_time: 10m
   demand-high:
     priority: medium
@@ -1132,13 +1142,13 @@ alarm_rationale:
     priority: medium
     cause: Cooling fault, high ambient, or a failing cell heating in the BESS enclosure
     consequence: Accelerated aging; a cell near its limit can go into thermal runaway
-    action: Check the enclosure HVAC and the BMS cell report; reduce the dispatch or disable the BESS
+    action: Check the enclosure HVAC and the BMS cell report; press Off at the battery on the Power view if it does not cool
     response_time: 30m
   bess-cell-temp-critical:
     priority: high
     cause: A cell well above its limit (internal short, overcharge, or cooling lost)
     consequence: Thermal runaway is near (UL 9540A); the PCS trips the battery off line
-    action: Disable the BESS, keep people away from the enclosure, and follow the emergency response plan (NFPA 855)
+    action: Press Off at the battery on the Power view, keep people away from the enclosure, and follow the emergency response plan (NFPA 855)
     response_time: 5m
   bess-offgas:
     priority: critical
@@ -1148,10 +1158,16 @@ alarm_rationale:
     response_time: 1m
   bess-soc-low:
     priority: low
-    cause: Discharge for peak shaving or energy shift without enough recharge
-    consequence: Too little energy to cap the next brew-day peak
-    action: Check the overnight recharge schedule and the dispatch settings
-    response_time: 4h
+    cause: The overnight recharge did not bring the battery to 50 % two hours before a brew day starts (evaluated only then)
+    consequence: Too little energy to cap the brew-day peak
+    action: Check that the battery is not held off or limited by the utility, and that the site load leaves room under the demand target
+    response_time: 1h
+  genset-fuel-low:
+    priority: medium
+    cause: A long outage, or many test runs without a refill
+    consequence: The set stops when the tank is empty and EP-1 (glycol, CO2 detection, racks) goes dark; at full EP-1 load 25 % is about 10 hours
+    action: Order fuel; shed what EP-1 can do without
+    response_time: 1h
   power-clock-untrusted:
     priority: medium
     cause: The ATS controller clock stopped, jumped, or reads out of range, or the power federate is not publishing it
@@ -2261,7 +2277,7 @@ areas:
             units: V
             range: [0, 600]
             alarms:
-              - { kind: low, limit: 456.0, delay: 1m, rationale: voltage-low, suppress: ZS01.PV }
+              - { kind: low, limit: 456.0, delay: 1m, rationale: voltage-low, suppress: DMD.XS08.SERVICE }
           - { id: IT01.PV, desc: "Service current, phase A", io: relay-main.i_a, units: A, range: [0, 1200] }
           - { id: ST01.PV, desc: Service frequency, io: relay-main.freq_hz, units: Hz, range: [0, 70] }
           - { id: JQ01.PV, desc: 15-minute demand (meter), io: relay-main.demand_kw, units: kW, range: [0, 1000] }
@@ -2271,13 +2287,13 @@ areas:
             io: relay-main.tripped
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: main-breaker-trip }
-          - { id: HS01.CMD, desc: 52-M close command (0 opens), io: relay-main.close }
+          - { id: HS01.CMD, desc: "52-M trip command (1 opens and holds open, 0 no action)", io: relay-main.trip }
           - { id: ZS02.PV, desc: Boiler feeder closed, io: msb.boiler_closed }
           - { id: ZS03.PV, desc: Packaging feeder (PP-PKG) closed, io: msb.pkg_closed }
           - { id: ZS04.PV, desc: RTU-1 feeder closed, io: msb.rtu_closed }
-          - { id: HS02.CMD, desc: Boiler feeder close command, io: msb.boiler_close }
-          - { id: HS03.CMD, desc: Packaging feeder close command, io: msb.pkg_close }
-          - { id: HS04.CMD, desc: RTU-1 feeder close command, io: msb.rtu_close }
+          - { id: HS02.CMD, desc: "Boiler feeder trip command (1 opens and holds open, 0 no action)", io: msb.boiler_trip }
+          - { id: HS03.CMD, desc: "Packaging feeder trip command (1 opens and holds open, 0 no action)", io: msb.pkg_trip }
+          - { id: HS04.CMD, desc: "RTU-1 feeder trip command (1 opens and holds open, 0 no action)", io: msb.rtu_trip }
 
       - id: PV
         name: Rooftop PV (100 kWac)
@@ -2289,7 +2305,7 @@ areas:
           - { id: JT01.PV, desc: PV inverter output, io: pv-inverter.p_kw, units: kW, range: [0, 150] }
           - { id: JY01.PV, desc: PV active power limit in effect (min of site and utility), io: pv-inverter.limit_pct, units: "%", range: [0, 100] }
           - { id: ZS01.PV, desc: PV inverter connected (IEEE 1547), io: pv-inverter.connected }
-          - { id: HS01.CMD, desc: PV inverter enable, io: pv-inverter.enable }
+          - { id: HS01.CMD, desc: "PV inverter enable (DERMS through rtu-der; read only here)", io: pv-inverter.enable }
           - { id: JC01.SP, desc: PV site limit (plc-power), io: pv-inverter.site_limit_pct, units: "%", range: [0, 100] }
           - { id: JC02.SP, desc: PV utility limit (DERMS through rtu-der; read only here), io: pv-inverter.utility_limit_pct, units: "%", range: [0, 100] }
 
@@ -2307,14 +2323,14 @@ areas:
             units: "%"
             range: [0, 100]
             alarms:
-              - { kind: low, limit: 50.0, delay: 15m, rationale: bess-soc-low }
+              - { kind: low, limit: 50.0, delay: 15m, rationale: bess-soc-low, suppress: DMD.XS09.RESERVE }
           - { id: ZS01.PV, desc: BESS connected (IEEE 1547), io: bess-pcs.connected }
           - id: YA01.PV
             desc: BESS PCS fault
             io: bess-pcs.fault
             alarms:
               - { kind: state, limit: 1, delay: 1m, rationale: bess-fault }
-          - { id: HS01.CMD, desc: BESS enable, io: bess-pcs.enable }
+          - { id: HS01.CMD, desc: "BESS utility enable (DERMS through rtu-der; read only here)", io: bess-pcs.enable }
           - { id: JC01.SP, desc: BESS power setpoint (plc-power dispatch), io: bess-pcs.p_sp_kw, units: kW, range: [-100, 100] }
           - { id: JC02.SP, desc: BESS utility dispatch (DERMS through rtu-der; read only here), io: bess-pcs.utility_p_sp_kw, units: kW, range: [-100, 100] }
           - id: TT01.PV
@@ -2332,6 +2348,7 @@ areas:
             range: [0, 1000]
             alarms:
               - { kind: high, limit: 50.0, delay: 0s, rationale: bess-offgas }
+          - { id: HS02.CMD, desc: BESS site enable (plc-power), io: bess-pcs.site_enable }
 
       - id: GEN
         name: Standby genset (100 kW) and ATS
@@ -2349,7 +2366,7 @@ areas:
             io: gen-ats.on_emergency
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: utility-outage, suppress: DMD.XS02.SHED }
-          - { id: ZS02.PV, desc: Utility source available at the ATS, io: gen-ats.utility_ok }
+          - { id: ZS02.PV, desc: "Utility service healthy (the 12.47 kV source, upstream of 52-M)", io: gen-ats.utility_ok }
           - { id: HS01.CMD, desc: Genset remote start (weekly exercise), io: gen-ats.gen_start }
           # The ATS controller's clock (device type gen-ats). plc-power schedules the
           # on-peak window, the 05:00 reserve, the monthly demand reset, and the
@@ -2357,6 +2374,7 @@ areas:
           - { id: KI01.PV, desc: "ATS controller clock, minute of the local day", io: gen-ats.clock_min, units: min, range: [0, 1439] }
           - { id: KI02.PV, desc: "ATS controller clock, local date (days since 1970-01-01)", io: gen-ats.clock_day, units: d, range: [0, 65535] }
           - { id: KI03.PV, desc: "ATS controller clock, calendar month", io: gen-ats.clock_month, units: mo, range: [1, 12] }
+          - { id: XS01.PV, desc: "ATS controller calendar: a tariff holiday (no on-peak window)", io: gen-ats.clock_holiday }
 
       - id: DMD
         name: Demand and tariff logic (SV-SGT)
@@ -2365,15 +2383,24 @@ areas:
           - { id: JY01.SP, desc: Monthly demand cap target, type: analog-read-write, units: kW, range: [0, 1000], scaling: 0 }
           - { id: JY02.PV, desc: Month-to-date peak 15-minute demand, type: analog-read, units: kW, range: [0, 1000], scaling: 0 }
           - { id: EY01.SP, desc: BESS minimum state of charge before 05:00 on brew days, type: analog-read-write, units: "%", range: [0, 100], scaling: 0 }
-          - { id: XS01.ONPEAK, desc: SV-SGT on-peak window (weekdays 17:00-21:00), type: binary-read }
+          - { id: XS01.ONPEAK, desc: "SV-SGT on-peak window (weekdays except holidays, 17:00-21:00)", type: binary-read }
           - { id: XS02.SHED, desc: Load shed active (large feeders held open), type: binary-read }
-          - { id: XS03.BREWDAY, desc: "Brew day scheduled (the next 05:00 starts one; the batch engine or an operator sets it)", type: binary-read-write }
+          - { id: XS03.BREWDAY, desc: "Brew day scheduled (the next 05:00 starts one; the operator sets it)", type: binary-read-write }
           - { id: XS04.EXERCISE, desc: "Genset exercise in progress (ATS on the genset, utility healthy)", type: binary-read }
           - id: XS05.CLKOK
             desc: "ATS clock trusted (in range, advancing, in step)"
             type: binary-read
             alarms:
               - { kind: state, limit: 0, delay: 5m, rationale: power-clock-untrusted }
+          - { id: XS06.BESSOFF, desc: "Battery held off by the operator (the site enable is 0; kept over a PLC restart)", type: binary-read-write }
+          - { id: XS07.RELAYRESET, desc: "Reset the 52-M relay after an overcurrent trip (plc-power clears it when done)", type: binary-read-write }
+          - { id: XS08.SERVICE, desc: "480 V service live (utility healthy and 52-M closed)", type: binary-read }
+          - { id: XS09.RESERVE, desc: "Brew-day battery reserve due (brew day set, 03:00 to 05:00)", type: binary-read }
+          - id: XS10.FUELLOW
+            desc: "Genset fuel under 25 %"
+            type: binary-read
+            alarms:
+              - { kind: state, limit: 1, delay: 1m, rationale: genset-fuel-low }
 
   - id: FAC
     name: Facilities (building automation)
@@ -2749,7 +2776,7 @@ variants:
       end_time_s: 604800
     ground_truth: true
     # Summer weekday, 04:30 local, ahead of the 05:00 brew start (§9.4).
-    clock: &full-clock { start: "2026-07-15T04:30:00-06:00", timezone: America/Denver, speedup: 1 }
+    clock: &full-clock { start: "2026-07-15T04:30:00-06:00", speedup: 1 }
     sim: &full-sim
       compression: 48
       noise: true

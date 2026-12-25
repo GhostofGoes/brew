@@ -69,9 +69,10 @@ and the docstring of `plantgen/allocate.py`. In short:
   are `uint16`, or `int16` for points marked `signed`.
 - **OpenPLC `modbus_master`** reads the RIO into `%IX100.0`, `%QX100.0`,
   `%IW100`, and `%QW100`, using the ot-sim literal numbers as PDU offsets. A
-  holding register another host writes (`written_by`, for example the utility
-  limit `rtu-der` sets on the PV inverter) is read with FC3 into the next
-  `%IW` word, so the PLC never overwrites it.
+  holding register or a coil another host writes (`written_by`, for example the
+  utility limit and the enable `rtu-der` sets on the PV inverter) is read with
+  FC3 into the next `%IW` word, or with FC1 into the next `%IX` bit, so the PLC
+  never overwrites it.
 - **OpenPLC `modbus_slave`** (v4.3.2): holding registers are `%QW`, then
   `%MW` at `qw_count`, then `%MD` and `%ML`. The `buffer_mapping` counts are
   tight, so the runtime clamps nothing.
@@ -87,7 +88,7 @@ and the docstring of `plantgen/allocate.py`. In short:
 {generator, variant,
  broker: {host, interface, address, core_type},
  end_time_s,
- clock?: {start, timezone, speedup},          # full and lite
+ clock?: {start, speedup},                    # full and lite; start has a UTC offset
  ground_truth?: {endpoint, index_base},       # when the variant has ground truth
  federates: {<name>: {
    host, period_s, endpoint,                  # endpoint is "<name>/updates"
@@ -332,7 +333,8 @@ slice it has:
   tag's `source` in `tags.json` is `peer`. plc-utilities reads plc-cellar's
   transfer and CIP-permit bits this way (DESIGN.md 6.6 #4).
 - Device-type points may be `signed` (int16), `written_by` another host (read
-  with FC3), or `bacnet` objects. A device type is all BACnet or all Modbus.
+  with FC3 or FC1), or `bacnet` objects. A device type is all BACnet or all
+  Modbus.
 - Host roles: `sim`, `rio`, `field` (other Modbus field devices), `bas`, `fep`,
   `dnp3-master`, `plc` (with `northbound` `modbus`, `opcua`, or `s7comm`),
   `scada` (FUXA, with a `fuxa` source list), and infrastructure roles used for

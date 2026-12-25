@@ -595,35 +595,37 @@ class Sample(NamedTuple):
     exercise_flag: int
     feeders_closed: bool
     shed: int
+    low_charge_alarm: int
 
 
 def _brewery_loads(now: dt.datetime) -> dict[str, float]:
     """A brewery week, kW by load: brew days Monday, Wednesday, and Friday from 05:00
-    to 15:30 (steam, MCC-1, the chiller at full stage and the fans, so EP-1 carries its
-    33 kW); packaging shifts Tuesday and Thursday and with Monday's brew (a coincident
+    to 15:30 (steam, MCC-1, and one chiller stage, so EP-1 carries about 18 kW, as in a
+    run of the whole federation); packaging shifts Tuesday and Thursday and with Monday's brew (a coincident
     peak); the everyday base on every other hour."""
     minute = now.hour * 60 + now.minute
     brew = now.weekday() in (0, 2, 4) and 5 * 60 <= minute < 15 * 60 + 30
     pack = (now.weekday() in (1, 3) and 6 <= now.hour < 14) or (brew and now.weekday() == 0)
     return {
         "boiler": 200.0 if brew else 0.0,
-        "mcc1": 15.0 if brew else 0.0,
-        "chiller": 22.0 if brew else 12.0,
+        "mcc1": 31.0 if brew else 0.0,
+        "chiller": 10.0 if brew else 12.0,
         "air": 12.0 if brew else 3.0,
         "ro": 4.0 if brew else 0.0,
         "line": 25.0 if pack else 0.0,
         "kegwasher": 12.0 if pack else 0.0,
         "rtu": 12.0 if brew else 4.0,
-        "coldroom": 3.0 if brew else 1.5,
-        "fans": 6.0 if brew else 3.0,
+        "coldroom": 2.5 if brew else 1.5,
+        "fans": 3.5 if brew else 3.0,
         "lighting": 5.0,
         "otracks": 2.0,
     }
 
 
 def _brew_day_ahead(now: dt.datetime) -> bool:
-    """What the batch engine sets: the next brew day (Monday, Wednesday, Friday, from
-    05:00 to 15:30) is today before it ends, or tomorrow from noon today."""
+    """What the operator sets on the Power view (no program sets it): the next brew day
+    (Monday, Wednesday, Friday, from 05:00 to 15:30) is today before it ends, or
+    tomorrow from noon today."""
     minute = now.hour * 60 + now.minute
     today = now.weekday() in (0, 2, 4) and minute < 15 * 60 + 30
     tomorrow = (now.weekday() + 1) % 7 in (0, 2, 4) and minute >= 12 * 60
@@ -661,6 +663,7 @@ def _run_week(full: HelicsConfig, plc: PlcEngine) -> tuple[list[Sample], PowerFe
                 exercise_flag=plc.get("PWR_DMD_XS04_EXERCISE"),
                 feeders_closed=all(power.energized[b] for b in ("boiler", "pkg", "rtu")),
                 shed=plc.get("PWR_DMD_XS02_SHED"),
+                low_charge_alarm=plc.get("PWR_BESS_EY01_ALM_LOW"),
             )
         )
     return samples, power
@@ -680,8 +683,11 @@ def test_a_simulated_week_under_the_plc_power_schedule(
     - the PLC's month-to-date peak resets at the billing-month rollover, once, and
       follows the meter's monthly peak on either side of it;
     - the genset is exercised once, Wednesday 10:00, 30 minutes under load, recorded as an
-      exercise run that meets the NFPA 110 criteria (a brew day: EP-1 at 33 kW), and the
-      boiler, packaging, and RTU feeders stay closed through it.
+      exercise run that meets the NFPA 110 duration and not its 30 % load (EP-1 carries
+      18 kW of the 30 kW it asks for, a brew day too), and the
+      boiler, packaging, and RTU feeders stay closed through it;
+    - the low-charge alarm stays off all week (the compiled program computes it), though
+      the battery is under its 50 % limit for a good part of every weekday.
     """
     samples, power = _run_week(full, make_plc())
     tariff = Tariff()
@@ -737,8 +743,8 @@ def test_a_simulated_week_under_the_plc_power_schedule(
     assert [r.kind for r in runs] == ["exercise"]
     run = runs[0]
     assert dt.datetime.fromisoformat(run.started) == dt.datetime.fromisoformat("2026-07-01T10:00:00-06:00")
-    assert run.loaded_s >= 1800.0 and run.nfpa110_duration_ok and run.nfpa110_load_ok
-    assert run.avg_kw == pytest.approx(33.0, abs=0.5)
+    assert run.loaded_s >= 1800.0 and run.nfpa110_duration_ok and not run.nfpa110_load_ok
+    assert run.avg_kw == pytest.approx(18.0, abs=0.5)
     assert 0.5 < power.grid.gen_test_hours_year < 1.0
     window = [s for s in samples if "2026-07-01T10:00" <= s.now.isoformat() < "2026-07-01T10:40"]
     assert window and all(s.feeders_closed and s.shed == 0 for s in window)
@@ -746,6 +752,92 @@ def test_a_simulated_week_under_the_plc_power_schedule(
     starts = [b.now for a, b in zip(samples, samples[1:]) if b.exercise_cmd and not a.exercise_cmd]
     assert starts == [dt.datetime.fromisoformat("2026-07-01T10:01:00-06:00")]  # a step after it began
     assert all(s.shed == 0 for s in samples[3:])
+    assert sum(s.soc_pct < 50.0 for s in samples) > 1000
+    assert not any(s.low_charge_alarm for s in samples)
+
+
+@pytest.mark.parametrize("device", ["pv-inverter", "bess-pcs"])
+def test_a_utility_disable_stands_while_plc_power_runs(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine], device: str
+) -> None:
+    """The utility turns an inverter off once (rtu-der, DNP3 BO 4 or 5). plc-power
+    writes all its outputs on every scan, but the enable is not one of them, so the
+    inverter stays off until the utility turns it on again."""
+    clock = ClockConfig(start="2026-07-15T12:00:00-06:00", speedup=1.0)
+    config = full.model_copy(update={"clock": clock})
+    link = PlcLink("plc-power", make_plc(), GENERATED / "full" / "tags.json")
+    lf = LocalFederation(config, ["power"], [link])
+    power = lf.feds["power"]
+    assert isinstance(power, PowerFederate)
+    keys = {ld.name: ld.key for ld in power.cfg.loads}
+    lf.values |= {keys["boiler"]: 220.0, keys["chiller"]: 100.0, "weather/ghi.wm2": 400.0}
+
+    def output() -> float:
+        return power.grid.pv_kw if device == "pv-inverter" else power.grid.bess_kw
+
+    lf.run(20)
+    assert output() > 20.0  # PV in the sun, the battery holding the demand cap
+    power.write(f"{device}.enable", False)
+    for _ in range(60):
+        lf.step(1.0)
+        assert output() == 0.0
+    power.write(f"{device}.enable", True)
+    lf.run(5)
+    assert output() > 20.0
+
+
+def test_the_operator_resets_a_tripped_main_breaker(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine]
+) -> None:
+    """52-M trips on overcurrent and stays open. The Reset button on the Power view
+    closes it again, and plc-power brings the feeders back one a minute."""
+    plc = make_plc()
+    link = PlcLink("plc-power", plc, GENERATED / "full" / "tags.json")
+    lf = LocalFederation(full, ["power"], [link])
+    power = lf.feds["power"]
+    assert isinstance(power, PowerFederate)
+    feeders = ("boiler", "pkg", "rtu")
+    lf.run(20)
+    assert all(power.energized[b] for b in ("msb", *feeders))
+    power.grid.tripped = True
+    lf.run(60)
+    assert not power.energized["msb"] and power.grid.on_emergency
+    plc.set("PWR_DMD_XS07_RELAYRESET", 1)
+    lf.run(8)
+    assert power.energized["msb"] and not power.grid.tripped
+    assert not any(power.energized[b] for b in feeders)
+    lf.run(330)  # the ATS retransfer timer, then a minute for each feeder
+    assert all(power.energized[b] for b in feeders)
+    assert plc.get("PWR_DMD_XS07_RELAYRESET") == 0
+
+
+@pytest.mark.parametrize("point", ["relay-main.trip", "msb.boiler_trip"])
+def test_a_single_rogue_trip_lasts_one_step(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine], point: str
+) -> None:
+    """One DNP3 trip that lands between two writes of plc-power opens the breaker for
+    a step. A feeder comes straight back. After 52-M, plc-power has seen an outage: it
+    sheds the three feeders and closes them one a minute (DESIGN.md 7.5)."""
+    clock = ClockConfig(start="2026-07-16T12:00:00-06:00", speedup=1.0)
+    config = full.model_copy(update={"clock": clock})
+    link = PlcLink("plc-power", make_plc(), GENERATED / "full" / "tags.json")
+    lf = LocalFederation(config, ["power"], [link])
+    power = lf.feds["power"]
+    assert isinstance(power, PowerFederate)
+    feeders = ("boiler", "pkg", "rtu")
+    lf.run(20)
+    link.scan(lf.values, lf.feds, lf.t)
+    power.write(point, True)
+    power.step(1.0)
+    lf.values.update(power.values())
+    lf.t += 1.0
+    assert not power.energized["boiler"]
+    lf.run(1)
+    assert power.energized["msb"]
+    outage = point == "relay-main.trip"
+    assert [power.energized[b] for b in feeders] == [not outage] * 3
+    lf.run(200)
+    assert all(power.energized[b] for b in feeders)
 
 
 def test_a_genset_exercise_event_is_not_an_outage_to_plc_power(

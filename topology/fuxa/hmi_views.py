@@ -867,6 +867,7 @@ def power(plant: Plant) -> Screen:
     c.switch(170, bus, main, r=10)
     c.label(170, bus + 30, "main 52-M", size=10, anchor="middle")
     c.flags(163, bus + 36, "PWR.MAIN.YA01.PV")
+    c.button(36, bus + 16, 90, 24, "Reset 52-M", "PWR.DMD.XS07.RELAYRESET", 1)
     c.label(600, bus - 12, "480 V main switchboard", size=11, color=INK, anchor="middle", bold=True)
     c.card(20, 46, 300, 180, "Service")
     c.number(140, 96, "PWR.MAIN.JT01.PV", digits=0, size=30)
@@ -897,6 +898,9 @@ def power(plant: Plant) -> Screen:
     row(c, 596, 170, "Cell temperature", "PWR.BESS.TT01.PV", 0, "°F", 150)
     row(c, 596, 192, "Off-gas", "PWR.BESS.AT01.PV", 0, "ppm", 150)
     status(c, 596, 214, "Fault", "PWR.BESS.YA01.PV")
+    status(c, 648, 64, "Held off", "PWR.DMD.XS06.BESSOFF")
+    c.button(712, 50, 32, 22, "Off", "PWR.DMD.XS06.BESSOFF", 1)
+    c.button(746, 50, 30, 22, "On", "PWR.DMD.XS06.BESSOFF", 0)
 
     # -- demand
     c.card(820, 46, 400, 180, "Demand")
@@ -930,13 +934,13 @@ def power(plant: Plant) -> Screen:
         c.label(x, 424, name, size=11, color=INK, anchor="middle", bold=True)
         if cmd:
             c.state_circle(x + 20, 350, 4, cmd)
-            c.label(x + 28, 354, "close command", size=9)
+            c.label(x + 28, 354, "trip command", size=9)
 
     # -- the transfer switch, the generator, the emergency panel
     c.wire([(1010, bus), (1060, bus), (1060, 380)], main)
     c.rect(1010, 380, 150, 60, radius=4)
     c.label(1085, 398, "Transfer switch", size=11, color=INK, anchor="middle", bold=True)
-    status(c, 1022, 418, "utility available", "PWR.GEN.ZS02.PV")
+    status(c, 1022, 418, "utility service healthy", "PWR.GEN.ZS02.PV")
     status(c, 1022, 434, "on generator", "PWR.GEN.ZS01.PV")
     c.wire([(1085, 440), (1085, 500)])
     c.rect(1010, 500, 150, 50, radius=4)
@@ -952,7 +956,7 @@ def power(plant: Plant) -> Screen:
     c.label(1030, 712, "fuel %", size=10)
     c.number(1200, 712, "PWR.GEN.LT01.PV", digits=0, size=12)
     c.hbar(1030, 718, 170, 12, "PWR.GEN.LT01.PV", 0, 100, normal=(25, 100), color=MEDIA["hot"])
-    c.flags(1030, 742, "PWR.GEN.LT01.PV")
+    c.flags(1030, 742, "PWR.DMD.XS10.FUELLOW")
     status(c, 1030, 784, "Remote start (exercise)", "PWR.GEN.HS01.CMD")
 
     c.trend(20, 470, 480, 334, "Sources kW, last hour", [

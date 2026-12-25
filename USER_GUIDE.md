@@ -539,6 +539,8 @@ What you can do:
 | Mark a vessel entry permit | `CEL.ENTRY.HS01.ENTRY` to `HS06`, `BH.ENTRY.HS01.ENTRY`, `HS02`. The Cellar and Brewhouse screens show which vessels are locked | Cellar points, Brewhouse points |
 | Reset the CO₂ supply shutoff after a gas alarm | Press **Reset** in the CO₂ supply panel (`UTL.CO2.XC01.RESET`). The PLC accepts it after the detection relay is healthy for 60 s | Utilities |
 | Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box. Use **Set** and **Clear** beside Brew day | Power |
+| Take the battery off line, or bring it back | Press **Off** or **On** beside the battery. The PLC remembers it over a restart | Power |
+| Close the main breaker after an overcurrent trip | Remove the cause, then press **Reset 52-M** | Power |
 
 The plant also runs on a clock:
 
@@ -981,7 +983,8 @@ has the full list.
 - Some parts ran for real outside a VM:
   - The batch engine, its view, and the operator sign-in, in a FUXA server.
   - The BACnet controllers, against BACnet clients.
-  - Every PLC program, through the compiler.
+  - Every PLC program, through the compiler, and the five full ones in the PLC
+    runtime (in Docker, without the real field devices).
   - The first-boot setup of Malcolm and its capture containers, on a stand-in
     for the mirror.
   - The Guacamole stack.

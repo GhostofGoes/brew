@@ -1146,7 +1146,7 @@ the scenario beside them.
 
 | Path | Contents |
 |---|---|
-| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 516 tags, 98 alarms) and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
+| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 524 tags, 99 alarms) and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
 | `topology/tools/plantgen/` | Generator: tags, addresses, the ot-sim, ntp, soh, wireguard, helics, and cherrymountain app blocks, HELICS lists, OpenPLC, FUXA, BACnet, DNP3, and SCORCH inputs ([README](topology/tools/plantgen/README.md) documents every output) |
 | `sim/` | `cherrymountain_sim`: the weather, brewhouse, cellar, utilities, packaging, power (OpenDSS), and building federates, the sim-ctl event API, and an offline harness, with tests ([README](sim/README.md)) |
 | `topology/recipes/` | `fire-of-the-phenix.json`, the flagship recipe in BeerJSON; the batch engine and the simulation brew from it |
@@ -1161,7 +1161,7 @@ the scenario beside them.
 | `plc/plc-cellar/` | The cellar PLC programs in Structured Text (`plc-cellar.st` for ci, `plc-cellar-plant.st` for full and lite), and the ci `build_zip.sh` |
 | `plc/plc-{brewhouse,packaging,utilities,power}/` | The other four PLC programs in Structured Text, built for full and lite by `plc/common/build_zip.sh` |
 | `plc/common/` | The per-variant PLC builder: alarm logic generated from `alarms.json`, strucpp, and the ZIPs under `topology/phenix-injects/openplc/<variant>/` ([README](plc/common/README.md)) |
-| `tests/integration/` | `ci_slice_docker.sh`: the cellar slice (ot-sim, OpenPLC v4.3.2, FUXA) in Docker, no KVM |
+| `tests/integration/` | `ci_slice_docker.sh`: the cellar slice (ot-sim, OpenPLC v4.3.2, FUXA) in Docker, no KVM. `plc_zips.py`: every full PLC program loaded in OpenPLC, and what plc-power does on a stop and a restart |
 | `tests/soc/` | Tests of the Wazuh rules, the Suricata rules and Zeek script, the vendor-path scripts, the SCORCH validators, the image loader, the plant's time and name servers, and that every script a scenario step runs is on its VM |
 | `tests/bacnet/` | The ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ sockets on loopback |
 | `brand/` | The brewery's mark, colors (`tokens.json`), and wallpaper, with the rules for using them ([README](brand/README.md)); `sync.py` copies them to every screen, and `tests/brand/` checks the scripts that apply them |
@@ -1255,6 +1255,13 @@ that setpoints written through FUXA and Modbus land in the right `%MW` words and
 move the valves, that the alarm bits read correctly, and that the spunding outputs
 reach ot-sim. It also uploads two deliberately different `modbus_slave.json` files
 to pin down how the v4 runtime clamps and segments the holding registers.
+
+A second Docker test loads every full PLC program in OpenPLC, and checks what
+plc-power does on a stop and a restart (some minutes, most of them the compiles):
+
+```shell
+python3 tests/integration/plc_zips.py
+```
 
 ## Lint
 

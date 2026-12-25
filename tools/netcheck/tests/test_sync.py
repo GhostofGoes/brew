@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -181,3 +182,24 @@ def test_a_bad_zip_is_not_taken_for_a_pointer(
     assert not sync.is_lfs_pointer(bad)
     with pytest.raises(Exception, match="zip"):
         sync.check_zip(variant)
+
+
+@pytest.mark.parametrize("left_out", [None, "retain.conf"])
+def test_a_program_zip_without_the_retain_config_is_reported(
+    variant: sync.Variant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left_out: str | None
+) -> None:
+    """Without retain.conf the runtime forgets every VAR RETAIN value on a restart, and
+    nothing else would show it."""
+    program: Path = tmp_path / "plc" / "plc-power" / "plc-power.st"
+    program.parent.mkdir(parents=True)
+    program.write_text("")
+    zpath: Path = tmp_path / "openplc" / variant.name / "plc-power.zip"
+    zpath.parent.mkdir(parents=True)
+    with zipfile.ZipFile(zpath, "w") as zf:
+        for name in {"generated.cpp", "debug_map.json", "retain.conf"} - {left_out}:
+            zf.writestr(name, "")
+    monkeypatch.setattr(sync, "INJECTS", tmp_path)
+    monkeypatch.setattr(sync, "VARIANT_PLCS", ("plc-power",))
+    monkeypatch.setattr(sync, "variant_program_md5", lambda plc, name: "0" * 32)
+    problems: list[str] = sync.check_variant_zips(variant)
+    assert any("missing retain.conf" in p for p in problems) == (left_out is not None), problems

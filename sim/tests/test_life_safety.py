@@ -239,6 +239,7 @@ def test_bess_thermal_event_trips_the_pcs(full: HelicsConfig) -> None:
     vals = pwr.values()
     assert vals["power/bess-pcs.cell_temp_f"] < 100.0
     assert vals["power/bess-pcs.fault"] is False
+    assert vals["power/bess-pcs.connected"] is True
     _event(pwr, "bess-thermal")
     for _ in range(150):
         pwr.step(1.0)
@@ -247,9 +248,11 @@ def test_bess_thermal_event_trips_the_pcs(full: HelicsConfig) -> None:
     assert vals["power/bess-pcs.offgas_ppm"] > 50.0
     assert vals["power/bess-pcs.fault"] is True
     assert vals["power/bess-pcs.p_kw"] == 0.0
+    assert vals["power/bess-pcs.connected"] is False  # the PCS opened
     _event(pwr, "bess-thermal", action="clear")
     pwr.step(1.0)
     assert pwr.values()["power/bess-pcs.fault"] is False
+    assert pwr.values()["power/bess-pcs.connected"] is True
 
 
 def test_boiler_header_stays_under_the_section_iv_safety_valve(full: HelicsConfig) -> None:

@@ -14,12 +14,16 @@ OpenDSS: elements on a de-energized bus are disabled before the solve, because
 OpenDSS cannot solve an island without a source.
 
 **Devices.** relay-main (meter, 52-M, long-time overcurrent trip at 1,000 A
-for 10 s), the MSB feeder breakers, the PV inverter (power limit =
+for 10 s), the MSB feeder breakers (each follows a trip command: 1 opens and
+holds it open, 0 leaves it closed, because a stopped PLC writes 0; releasing
+52-M's trip command resets its relay), the PV inverter (power limit =
 min(site limit, utility limit); IEEE 1547 trip within 2 s of losing the MSB
 and a 300 s return-to-service delay), the BESS PCS (state of charge with
-95 % one-way efficiency, held between 10 % and 95 %), and the genset and ATS
+95 % one-way efficiency, held between 10 % and 95 %; it runs while the
+utility's enable and the site's enable are both on), and the genset and ATS
 (start on utility loss, transfer about 10 s after it, retransfer after a
-120 s stable-source timer, 300 s cool-down).
+120 s stable-source timer, 300 s cool-down; it stops when the tank is empty,
+and EP-1 goes dark if the utility is still gone).
 
 **Genset exercise and records** (DESIGN.md §7.3, §18A). A remote start
 (``gen-ats.gen_start``, plc-power's weekly exercise) or a ``genset-exercise``
@@ -38,7 +42,8 @@ into 15-minute demand, the monthly peak, and the SV-SGT bill.
 
 **Clock** (DESIGN.md §7.3, §9.4). The ATS controller's real-time clock is three
 16-bit registers on ``gen-ats`` (:class:`ClockRegisters`): the minute of the
-local day, the local date as days since 1970-01-01, and the calendar month. They
+local day, the local date as days since 1970-01-01, and the calendar month. A bit
+beside them says that the day is one of the tariff's holidays. They
 read the simulation clock (``clock.start`` plus the federate time times
 ``clock.speedup``), the same instant the meter bills with, so plc-power's
 on-peak window, brew-day reserve, monthly demand reset, and weekly exercise
@@ -50,8 +55,10 @@ model runs in wall time and only its calendar moves faster under ``speedup``.
 
 Until plc-power writes, a built-in controller does its job: feeders closed,
 inverters enabled, and the BESS dispatch of DESIGN.md §7.3 (hold 15-minute
-demand under the target, recharge overnight to the brew-day minimum, shift
-energy into the weekday 17:00-21:00 window, soak up PV surplus). Authority is
+demand under the target, soak up PV surplus, shift energy into the on-peak
+window without exporting it, and recharge from 21:00 to 05:00 without passing
+the target). It has no brew-day flag, so it always keeps plc-power's brew-day
+reserve (``bess_min_soc_pct``) out of the on-peak shift. Authority is
 per point: a point the PLC or the DER gateway has written follows the write.
 
 **BESS safety** (NFPA 855, UL 9540A; DESIGN.md §18A.3). The BMS reports the
@@ -83,7 +90,7 @@ from cherrymountain_sim.federate import (
     SimClock,
     Value,
 )
-from cherrymountain_sim.tariff import Meter
+from cherrymountain_sim.tariff import Meter, holidays
 
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.power")
 NOMINAL_V: float = 480.0
@@ -110,14 +117,15 @@ LOAD_PF: dict[str, float] = {
 }
 
 AUTO_COMMANDS: dict[str, Value] = {
-    "relay-main.close": True,
-    "msb.boiler_close": True,
-    "msb.pkg_close": True,
-    "msb.rtu_close": True,
+    "relay-main.trip": False,
+    "msb.boiler_trip": False,
+    "msb.pkg_trip": False,
+    "msb.rtu_trip": False,
     "pv-inverter.enable": True,
     "pv-inverter.site_limit_pct": 100.0,
     "pv-inverter.utility_limit_pct": 100.0,
     "bess-pcs.enable": True,
+    "bess-pcs.site_enable": True,
     "bess-pcs.p_sp_kw": 0.0,
     "bess-pcs.utility_p_sp_kw": 0.0,
     "gen-ats.gen_start": False,
@@ -179,7 +187,7 @@ EPOCH_DATE: dt.date = dt.date(1970, 1, 1)
 
 
 class ClockRegisters(BaseModel):
-    """The ATS controller clock as its three 16-bit registers.
+    """The ATS controller clock as its three 16-bit registers and its holiday bit.
 
     ``day`` counts local calendar days since 1970-01-01, so it is monotonic
     (a reader detects a stopped or jumping clock from ``day * 1440 + minute``)
@@ -190,6 +198,7 @@ class ClockRegisters(BaseModel):
     minute: int
     day: int
     month: int
+    holiday: bool = False
 
     @classmethod
     def of(cls, when: dt.datetime) -> ClockRegisters:
@@ -198,6 +207,7 @@ class ClockRegisters(BaseModel):
             minute=when.hour * 60 + when.minute,
             day=(when.date() - EPOCH_DATE).days,
             month=when.month,
+            holiday=when.date() in holidays(when.year),
         )
 
     @property
@@ -231,7 +241,7 @@ class Grid(BaseModel):
     utility_ok: bool = True
     tripped: bool = False
     overcurrent_s: float = 0.0
-    last_close: bool = True
+    last_trip_cmd: bool = False
     on_emergency: bool = False
     gen_running: bool = False
     gen_start_s: float = -1.0
@@ -428,7 +438,7 @@ class PowerFederate(Federate):
     def on_event(self, event: ScenarioEvent) -> None:
         """``utility-breaker`` opens or closes the utility source;
         ``genset-exercise`` starts (``action: start``, ``load_bank_kw``,
-        ``duration`` s) or stops a timed exercise under load."""
+        ``duration`` s under load) or stops a timed exercise."""
         super().on_event(event)
         g = self.grid
         if event.type == "utility-breaker":
@@ -449,7 +459,8 @@ class PowerFederate(Federate):
                 event.params.get("duration", self.settings.nfpa110_exercise_min_s)
             )
             g.load_bank_kw = min(max(bank, 0.0), self.settings.gen_rated_kw)
-            g.exercise_until = self.t + duration
+            # The duration is time under load, so the warm-up comes on top of it.
+            g.exercise_until = self.t + self.settings.exercise_warmup_s + duration
 
     # -- dynamics ----------------------------------------------------------------------
 
@@ -462,17 +473,17 @@ class PowerFederate(Federate):
         g = self.grid
         dt = wall_dt_s
         t = self.t
-        close = self.on("relay-main.close")
-        if close and not g.last_close:
-            g.tripped = False  # a close command after an open resets the trip
-        g.last_close = close
-        main = close and not g.tripped
+        trip_cmd = self.on("relay-main.trip")
+        if g.last_trip_cmd and not trip_cmd:
+            g.tripped = False  # releasing the trip command resets the relay
+        g.last_trip_cmd = trip_cmd
+        main = not trip_cmd and not g.tripped
         msb = g.utility_ok and main
         e = self.energized
         e["msb"] = e["mcc1"] = e["lp1"] = msb
-        e["boiler"] = msb and self.on("msb.boiler_close")
-        e["pkg"] = msb and self.on("msb.pkg_close")
-        e["rtu"] = msb and self.on("msb.rtu_close")
+        e["boiler"] = msb and not self.on("msb.boiler_trip")
+        e["pkg"] = msb and not self.on("msb.pkg_trip")
+        e["rtu"] = msb and not self.on("msb.rtu_trip")
         self._ats(msb, t, dt)
         e["ep1"] = (msb and not g.on_emergency) or (g.on_emergency and g.gen_running)
         self._inverters(msb, t, dt)
@@ -482,9 +493,9 @@ class PowerFederate(Federate):
             {
                 "utility": g.utility_ok,
                 "main": main,
-                "fdr_boiler": self.on("msb.boiler_close"),
-                "fdr_pkg": self.on("msb.pkg_close"),
-                "fdr_rtu": self.on("msb.rtu_close"),
+                "fdr_boiler": not self.on("msb.boiler_trip"),
+                "fdr_pkg": not self.on("msb.pkg_trip"),
+                "fdr_rtu": not self.on("msb.rtu_trip"),
                 "ats_normal": not g.on_emergency,
                 "ats_emergency": g.on_emergency,
             },
@@ -515,11 +526,20 @@ class PowerFederate(Federate):
         )
 
     @property
+    def bank_kw(self) -> float:
+        """What the load bank takes now: its setting during an exercise, held to
+        what EP-1 leaves of the nameplate (an automatic load bank's control)."""
+        g = self.grid
+        if not (g.gen_running and g.exercising):
+            return 0.0
+        return min(g.load_bank_kw, max(self.settings.gen_rated_kw - g.ep1_kw, 0.0))
+
+    @property
     def gen_kw(self) -> float:
         """What the genset carries: EP-1 and any load bank, while transferred."""
         g = self.grid
         if g.gen_running and g.on_emergency:
-            return g.ep1_kw + (g.load_bank_kw if g.exercising else 0.0)
+            return g.ep1_kw + self.bank_kw
         return 0.0
 
     def _ats(self, msb: bool, t: float, dt: float) -> None:
@@ -527,6 +547,9 @@ class PowerFederate(Federate):
         s = self.settings
         if g.exercise_until >= 0 and t >= g.exercise_until:
             g.exercise_until, g.load_bank_kw = -1.0, 0.0
+        if g.gen_running and g.fuel_pct <= 0:
+            # Out of fuel: the set stops, and EP-1 is dark unless the utility is there.
+            g.gen_running, g.exercising, g.gen_cooldown_s = False, False, -1.0
         if not msb:
             g.utility_back_s = -1.0
             g.exercising = False  # a real outage during a test is an outage
@@ -542,12 +565,14 @@ class PowerFederate(Federate):
         if g.on_emergency and not g.exercising:
             if g.utility_back_s < 0:
                 g.utility_back_s = t
-            if t - g.utility_back_s >= s.retransfer_s:
+            # The timer proves the utility before EP-1 leaves a good source; a
+            # set out of fuel is not one, so the ATS then goes back at once.
+            if t - g.utility_back_s >= s.retransfer_s or not g.gen_running:
                 g.on_emergency = False
-                g.gen_cooldown_s = t
+                g.gen_cooldown_s = t if g.gen_running else -1.0
         exercise = self.exercise_requested
-        if exercise:
-            if not g.gen_running and g.fuel_pct > 0:
+        if exercise and (g.gen_running or g.fuel_pct > 0):
+            if not g.gen_running:
                 g.gen_running, g.gen_start_s = True, t
             # NFPA 110 has the monthly test carry the emergency loads through
             # the transfer switch, so the ATS transfers EP-1 once the set is up.
@@ -599,7 +624,7 @@ class PowerFederate(Federate):
                 g.run.loaded_s += dt
             g.run_kwh += kw * hours
             g.run.max_kw = max(g.run.max_kw, kw)
-            g.run.load_bank_kw = max(g.run.load_bank_kw, g.load_bank_kw)
+            g.run.load_bank_kw = max(g.run.load_bank_kw, self.bank_kw)
             return
         if g.run is not None:
             run = g.run
@@ -645,7 +670,8 @@ class PowerFederate(Federate):
             else self.num("bess-pcs.p_sp_kw")
         )
         self._bms(dt)
-        if not (g.bess_connected and self.on("bess-pcs.enable")) or g.bess_fault:
+        enabled = self.on("bess-pcs.enable") and self.on("bess-pcs.site_enable")
+        if not (g.bess_connected and enabled) or g.bess_fault:
             sp = 0.0
         sp = min(max(sp, -100.0), 100.0)
         if sp > 0 and g.soc_pct <= 10.0 or sp < 0 and g.soc_pct >= 95.0:
@@ -680,15 +706,16 @@ class PowerFederate(Federate):
         g = self.grid
         s = self.settings
         now = self.now
+        cap = s.demand_target_kw - 10.0
         site_kw = g.p_kw + g.bess_kw  # import without the battery
-        if site_kw > s.demand_target_kw - 10.0 and g.soc_pct > 10.0:
-            return min(site_kw - (s.demand_target_kw - 10.0), 100.0)
+        if site_kw > cap and g.soc_pct > 10.0:
+            return min(site_kw - cap, 100.0)
         if site_kw < 0 and g.soc_pct < 95.0:  # PV surplus
             return max(site_kw, -100.0)
         if self.meter.tariff.onpeak(now) and g.soc_pct > s.bess_min_soc_pct:
-            return 50.0
-        if now.hour < 5 and g.soc_pct < 95.0:
-            return -30.0  # overnight off-peak recharge
+            return min(50.0, max(site_kw, 0.0))  # export earns nothing
+        if (now.hour >= 21 or now.hour < 5) and g.soc_pct < 95.0:
+            return -min(30.0, max(cap - site_kw, 0.0))  # overnight recharge
         return 0.0
 
     # -- publications ------------------------------------------------------------------
@@ -713,11 +740,12 @@ class PowerFederate(Federate):
             "relay-main.i_a": g.amps,
             "relay-main.freq_hz": 60.0 if e["msb"] else 0.0,
             "relay-main.demand_kw": self.meter.last_demand_kw,
-            "relay-main.breaker_closed": self.on("relay-main.close") and not g.tripped,
+            "relay-main.breaker_closed": not self.on("relay-main.trip")
+            and not g.tripped,
             "relay-main.tripped": g.tripped,
-            "msb.boiler_closed": self.on("msb.boiler_close"),
-            "msb.pkg_closed": self.on("msb.pkg_close"),
-            "msb.rtu_closed": self.on("msb.rtu_close"),
+            "msb.boiler_closed": not self.on("msb.boiler_trip"),
+            "msb.pkg_closed": not self.on("msb.pkg_trip"),
+            "msb.rtu_closed": not self.on("msb.rtu_trip"),
             "pv-inverter.p_kw": g.pv_kw,
             "pv-inverter.limit_pct": min(
                 self.num("pv-inverter.site_limit_pct"),
@@ -726,7 +754,7 @@ class PowerFederate(Federate):
             "pv-inverter.connected": g.pv_connected,
             "bess-pcs.p_kw": g.bess_kw,
             "bess-pcs.soc_pct": g.soc_pct,
-            "bess-pcs.connected": g.bess_connected,
+            "bess-pcs.connected": g.bess_connected and not g.bess_fault,
             "bess-pcs.fault": g.bess_fault,
             "bess-pcs.cell_temp_f": g.cell_f,
             "bess-pcs.offgas_ppm": g.offgas_ppm,
@@ -739,6 +767,7 @@ class PowerFederate(Federate):
             "gen-ats.clock_min": regs.minute,
             "gen-ats.clock_day": regs.day,
             "gen-ats.clock_month": regs.month,
+            "gen-ats.clock_holiday": regs.holiday,
         }
         if tag not in values:
             raise KeyError(f"no model value for {pub.key}")
