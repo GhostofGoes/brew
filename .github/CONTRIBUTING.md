@@ -14,6 +14,7 @@ describes how to propose a change and what a change must pass before it merges.
   - [Dev container](#dev-container)
   - [Generated files](#generated-files)
   - [Companion repositories](#companion-repositories)
+- [Updating Dependencies](#updating-dependencies)
 - [Updating Actions](#updating-actions)
 - [License](#license)
 
@@ -194,6 +195,31 @@ The `cm-*` image configs are only in this repository, in
 `images/`, and the Images workflow builds each one. Do not copy
 them to the images repository. A change goes there only when it changes an
 image that the images repository already has (VyOS, Kali Purple).
+
+## Updating Dependencies
+
+A dependency moves only to a release that is at least 21 days old. A faulty or a
+hijacked release is usually found in that time. The rule holds for every pin:
+Python and npm packages, hooks, actions, container images, downloaded files, Go
+modules, packages from a vendor's APT repository, and commits (the date of the
+commit counts).
+
+There is no waiting time for:
+
+- the `sceptre-*` repositories, the repositories of `sandialabs`, minimega, and
+  Malcolm;
+- a release that fixes a high or critical vulnerability, or a critical defect
+  that affects this project. Name the CVE or the defect in the commit message;
+- packages from the repositories of a stable distribution itself (`apt upgrade`
+  on an Ubuntu LTS release).
+
+A pin that is younger does not move back.
+
+`prek update` and Dependabot wait 21 days (`update.cooldown_days` in
+`prek.toml`, `cooldown` in [`dependabot.yml`](dependabot.yml)). Dependabot does not
+wait for a security update. prek has no exception for one repository, so give it on
+the command line: `prek update --repo <url> --cooldown-days 0`. pip and npm take
+the date as `--uploaded-prior-to` and `--before`.
 
 ## Updating Actions
 

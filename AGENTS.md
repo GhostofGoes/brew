@@ -2,7 +2,8 @@
 
 Instructions for AI coding agents that work in this repository. Read
 [CONTRIBUTING.md](.github/CONTRIBUTING.md) for the branch, commit, and pull
-request rules.
+request rules. Before you change a version, a digest, or a commit that is pinned,
+read [Updating Dependencies](.github/CONTRIBUTING.md#updating-dependencies) there.
 
 ## Repository
 
