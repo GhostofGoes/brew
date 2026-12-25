@@ -2113,7 +2113,7 @@ static routes are set in topology `network.routes`:
 | utility-derms (192.0.2.10) → rtu-der (10.20.15.10) | TCP 20000 (DNP3) | fw-edge, fw-ot | DER telemetry and control |
 | dmz-jump → ews | TCP 3389 (RDP), 22 | fw-ot | Vendor sessions via Guacamole |
 | HMI → scada-fuxa, bas-fuxa | TCP 1881 | fw-ot | Operator HMI |
-| HMI → historian | TCP 3000 | fw-ot | Read-only Grafana |
+| HMI → historian | TCP 3000 | fw-ot | Grafana's anonymous viewer: it cannot change a dashboard, but its data source can write ([FUTURE_WORK.md](FUTURE_WORK.md#network-and-the-ranges-own-security)) |
 | scada-fuxa → plc-brewhouse | TCP 4840 (OPC UA) | fw-ot | SCADA polling |
 | scada-fuxa → plc-packaging | TCP 102 (S7comm) | fw-ot | SCADA polling |
 | scada-fuxa → plc-cellar, plc-utilities, plc-power | TCP 502 (Modbus) | fw-ot | SCADA polling |
@@ -2815,7 +2815,15 @@ routed but ignored, and the start view opens instead.
   store writes a tag's name (the measurement is the tag's id and the field is
   `value`). They first filtered on `tag`, which FUXA does not write, and returned
   nothing: checked against FUXA's source and an InfluxDB 2.9.1 holding points
-  written by FUXA's own module; not run in Grafana.
+  written by FUXA's own module, and run in Grafana 13.3.4 as the anonymous viewer
+  against an InfluxDB 2.10.1 holding points with the same tags; not run with FUXA
+  writing. The task's query, run by hand, copied the last values into `records`;
+  the schedule itself has not fired.
+- It stays on InfluxDB 2, although InfluxDB 3 Core is the vendor's current version:
+  InfluxDB 3 does not support Flux, which the dashboard's queries and the records
+  task are written in, and it has no Flux tasks. The vendor keeps Flux in
+  maintenance mode and still supports it for 2.x. A move would mean rewriting the
+  queries in SQL or InfluxQL and replacing the task.
 - Telegraf runs `mqtt_consumer` for PackTags, plus host metrics. It retries a
   broker that is not up yet instead of exiting, which would stop the host metrics
   too.
@@ -3815,6 +3823,13 @@ exists, and it never assumes a fixed `localhost` port.
   and neither locks nor blanks.
   The other images keep the default root SSH; they sit behind `fw-ot`, which
   passes TCP 22 only from `dmz-jump` to `ews`.
+- **Updates.** debootstrap installs from noble's release pocket (April 2024) alone, and
+  the phenix Image config has no field for another one. So `INSTALL_UPDATES`, the first
+  script of every config and the same text in each, adds `noble-updates` and
+  `noble-security`, upgrades, and removes the release kernel and the firmware for
+  physical devices. The packages are those of the day of the build. Universe packages can
+  stay without a fix: those of `xrdp` (`cm-ews`) and `mosquitto` (`cm-historian`) are
+  published only through Ubuntu Pro ([FUTURE_WORK.md](FUTURE_WORK.md#images-and-builds)).
 - **Upstreaming.** Generic images (`cm-otsim`, `cm-openplc`, `cm-fuxa`) are
   candidates for upstreaming to sceptre-phenix-images.
 - **Documentation and lint.** `images/README.md` has one section per
@@ -4207,14 +4222,16 @@ a copy drifts or a brand color equals an alarm color.
 | FUXA (scada-fuxa, bas-fuxa) | Header, menu with the mark, sign-in box, tab icon and title | The project's layout colors and logo, a header label, the layout's custom styles, an injected `favicon.ico` and mark, and `66-fuxa-brand.sh` for the page title (FUXA has no title setting) | Yes, in a FUXA 1.3.6 server (scada-fuxa) |
 | cm-viz | Page frame, mark, tab icon | The page's stylesheet reads `tokens.css`; colors that carry meaning are left alone | Yes |
 | Guacamole sign-in (dmz-jump) | Page, card, mark, name, Login button | A branding extension (`cherrymountain-brand.jar`), which `sync.py` builds and the compose file mounts | In part: the extension loaded when the stack ran on its pinned images (the web app listed it, and its translation returned the brewery's name), but the page was not looked at; its look was rendered from the web app's own CSS and the jar's files |
-| Grafana (historian, sim-ctl) | Logo, tab icon, sign-in background; dashboard lines in the chart colors | `cm-grafana-brand` replaces Grafana's image files at boot, because open-source Grafana has no logo setting; the app renders the dashboards with the colors | No: the script ran on the package's file tree |
+| Grafana (historian, sim-ctl) | Logo, tab icon, sign-in background; dashboard lines in the chart colors | `cm-grafana-brand` replaces Grafana's image files at boot, because open-source Grafana has no logo setting; the app renders the dashboards with the colors | In part: in Grafana 13.3.4 in a container the mark showed in the menu and on the sign-in page, and the series colors on the plant dashboard; not on a VM |
 | Desktops (HMI stations, ews, corp-ws, vendor-ws, soc-analyst) | Wallpaper, launcher icon | `cm-brand-wallpaper` at login sets the wallpaper and keeps it against the image's default | No |
 | xrdp login screen (ews) | Title, screen and box colors, title bar, the mark | `cm-brand-xrdp` at boot sets five keys of `xrdp.ini`'s `[Globals]` section from `xrdp.conf`, which `sync.py` makes from the tokens; the mark is a 240x140 BMP, the format xrdp reads. The vendor's Guacamole session signs in with stored credentials and never shows this screen | No: the script ran on the `xrdp.ini` of noble's package (0.9.24) |
 
 Malcolm, Wazuh, the OpenPLC runtime, and InfluxDB keep their own look. The
 name an authenticator app shows for the vendor's one-time code is the brewery's
 too (`TOTP_ISSUER` in the Guacamole compose file). Not branded: Grafana's tab
-title, which the open-source edition cannot change.
+title, which the open-source edition cannot change, the text "Welcome to Grafana"
+on its sign-in page, and the "Powered by Grafana" footer that kiosk mode shows with
+Grafana's own logo.
 
 ## 16. New and extended software
 

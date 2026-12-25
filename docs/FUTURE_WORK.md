@@ -78,8 +78,10 @@ start.
 - The kiosk script on a kiosk VM.
 - The historian's panels and records task with FUXA writing: the queries now
   filter on `name`, the tag key FUXA's store writes (checked against FUXA's
-  source and an InfluxDB 2.9.1 with points written by FUXA's own module), and
-  have not run in Grafana
+  source and an InfluxDB 2.9.1 with points written by FUXA's own module). The
+  panels have run in Grafana 13.3.4, and the task's query by hand, with points of
+  the same shape but not with FUXA writing, and the task's daily schedule has not
+  fired
   ([§12.4](DESIGN.md#124-historian-and-engineering-workstation)).
 - `fuxa.service` with `XDG_CONFIG_HOME` under systemd: FUXA's OPC UA client then
   keeps its certificates in FUXA's data directory (checked in an emulation of the
@@ -149,7 +151,8 @@ start.
 - The boot times of each layer, which are estimates.
 - The brand on Guacamole, Grafana, the desktops, and xrdp as it looks on the
   screen. It was checked offline; Guacamole's extension also loaded in a run of
-  the stack, where nobody looked at the page
+  the stack, where nobody looked at the page, and Grafana's mark, sign-in page, and
+  series colors were seen in a container (13.3.4), not on a VM
   ([§15.11](DESIGN.md#1511-brand)).
 - Once the `cherrymountain` app has run on a VM, drop the static simulation,
   OpenPLC, and FUXA injects from `topology-ci.yml`.
@@ -247,8 +250,10 @@ start.
   ([§14](DESIGN.md#14-blue-team-monitoring)).
 - **Scoped InfluxDB tokens.** One all-access operator token serves both FUXA
   servers, Telegraf, and Grafana, and Grafana's anonymous viewer can send any
-  Flux, writes included: the "read-only Grafana" conduit from the HMI zone is not
-  read-only, and bas-fuxa holds full control of the historian. Have
+  Flux, writes included: the Grafana conduit from the HMI zone is not
+  read-only, and bas-fuxa holds full control of the historian. Since Grafana 13.1
+  that viewer could also run SQL expressions, which were a way to run code on the
+  host (CVE-2026-142621, fixed in 13.3.4); the images turn that feature off. Have
   `cm-historian-provision` create a read token for Grafana and write tokens per
   bucket, or accept it as a weakness of the range and say so in
   [§13](DESIGN.md#13-vendor-remote-access).
@@ -335,20 +340,49 @@ Until these land, the derived phenix container installs the forked
 
 ## Images and builds
 
-- **The Ubuntu update pockets.** Every image is built from noble's release
-  pocket alone, so its base packages are those of April 2024: on the EWS, which
-  the vendor reaches on SSH and RDP, `openssh-server` 1:9.6p1-3ubuntu13
-  (CVE-2024-6387 is fixed in 13.3), `xrdp` 0.9.24-4, and kernel 6.8.0-31. That is
-  not one of the range's intended weaknesses. Either add `noble-updates` and
-  `noble-security` and upgrade at the start of each `INSTALL_*` script (a kernel
-  upgrade inside the build chroot needs a build to show that the image still
-  boots), or list it as accepted.
+- **`xrdp` on the EWS has no public security fixes.** The images upgrade from
+  `noble-updates` and `noble-security`, but `xrdp` is in universe: Ubuntu publishes
+  its fixes for noble only through Ubuntu Pro (`0.9.24-4ubuntu0.1+esm2`), and the
+  public package stays at `0.9.24-4ubuntu0.1`. On 2026-12-24 Ubuntu's tracker listed 20
+  CVEs that only the Pro package fixes, several of them reachable before sign-in
+  (CVE-2025-68670 and CVE-2026-33689 among them), and 44 more that it had not yet
+  assessed. The vendor path reaches this service through `dmz-jump`, and it is not one
+  of the range's intended weaknesses. Either list it as accepted, build `xrdp` 0.10.7 or
+  later from source, or build the EWS with Ubuntu Pro (a Pro token must not end up in a
+  published image).
+- **Other universe packages without public fixes.** On 2026-12-24 noble still had its
+  release version of `mosquitto` (2.0.18-1build3, `cm-historian`, where it listens on
+  every address): CVE-2024-3935 and CVE-2024-10525 are fixed only in Ubuntu Pro, and
+  CVE-2024-8376 (a client crashes the broker) has no fix from Ubuntu. The Mosquitto
+  project's own PPA has 2.1.4 for noble. `wireshark` and `tshark` (4.2.2-1.1build3,
+  `cm-ews`) have no update either, and they parse whatever capture a user opens.
+  Accept them, or install these from their projects.
+- **The first boot of an upgraded image.** `INSTALL_UPDATES` ran in a chroot on the
+  package set of `cm-wireguard`, and left one kernel (6.8.0-163) with its initramfs. No
+  finished image has booted with the upgrade yet. Boot one image of the first build on
+  the phenix host before you replace the others: a push to `main` publishes the new
+  images as `latest`.
+- **os-prober in the phenix template.** The grub step of phenix's image template sees
+  the disks of the build host, so the grub menu of any image it builds can name the
+  host's system and wait 10 s at each boot. `INSTALL_UPDATES` turns os-prober off for the
+  images here. The setting belongs in `src/go/tmpl/templates/vmdb.tmpl` of the phenix
+  fork, before its grub step.
+- **Guacamole's Java.** The 1.6.0 image, the newest release, carries Temurin 21.0.7 and
+  Tomcat 9.0.106 of June 2025. That Java has CVE-2026-114938 (remote code execution),
+  which needs a CPU with AVX-512 VBMI. phenix's default CPU model, Broadwell, has none,
+  and the compose file turns AVX-512 off for this Java (`CATALINA_OPTS`). Move to 1.6.1
+  when it is released, and drop the setting when its Java has the fix.
+- **containerd 2.4.4.** It is a security release that Docker's APT repository did not
+  have on 2026-12-25. Move the pin in `cm-guacamole` and `cm-malcolm` when it does.
+- **Ubuntu 26.04.** The phenix image builder can build `resolute`, but Wazuh 4.14
+  does not list it as supported, Malcolm's documents name only 24.04, and ot-sim has not
+  been compiled with its GCC 15 and CMake 4 or run on its Python 3.14. Look at it again
+  with the move to Wazuh 5. noble has standard support until 2029.
 - **Pinned Python and npm dependencies.** ot-sim's Python dependencies (numpy,
-  pandas, pyzmq), cm-sim's (pydantic, SimPy, OpenDSSDirect's own), OpenPLC's
-  `requirements.txt`, and FUXA's npm tree past its lockfile (`npm ci` fails at
-  the pin, so the build uses `npm install`) float: two builds on different days
-  differ. A pip constraints file per image, taken from a build that works, and a
-  lockfile for FUXA would fix them.
+  pandas, pyzmq), OpenPLC's `requirements.txt`, and FUXA's npm tree past its
+  lockfile (`npm ci` fails at the pin, so the build uses `npm install`) float:
+  two builds on different days differ. A pip constraints file per image, as
+  `cm-sim` has, and a lockfile for FUXA would fix them.
 - **The ot-sim Go build.** `make install` builds all eight modules, and the
   sunspec module's rule runs `go install github.com/atombender/go-jsonschema@latest`
   and regenerates a source file, which is what pulls a newer Go toolchain. The
