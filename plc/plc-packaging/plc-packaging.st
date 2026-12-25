@@ -27,6 +27,12 @@
       XS01.RUN is TRUE unless the line is Stopped (2) or Aborted (9) or has
       not been read (0), and it suppresses the jam alarms (ISA-18.2 state-based
       suppression).
+    - The line waits for beer (PKG.BEER.XS01.WAITING) while the low-level switch
+      of BBT-202 says that the tank is empty (BEER.LSL01) and the filler has no
+      supply. That is no fault: the cellar puts the next beer on line. The low bowl
+      and the held line alarm only while beer is due (XS02.DUE): the line runs and
+      does not wait. A tank that holds beer that does not arrive still alarms, and so
+      does a lost switch, which reads "not empty".
     - The stop reason is the first machine, in line order, that is Held or
       Stopped with a jam.
     - The counts are the shift's: the filler's processed bottles and the rejects
@@ -193,6 +199,8 @@ PROGRAM plc_packaging
   PKG_LINE_XS01_RUN := (PKG_LINE_PACKML_STATE <> STATE_UNREAD)
     AND (PKG_LINE_PACKML_STATE <> STATE_STOPPED)
     AND (PKG_LINE_PACKML_STATE <> STATE_ABORTED);
+  PKG_BEER_XS01_WAITING := PKG_LINE_XS01_RUN AND PKG_BEER_LSL01_PV AND PKG_FILLER_LSL01_PV;
+  PKG_BEER_XS02_DUE := PKG_LINE_XS01_RUN AND NOT PKG_BEER_XS01_WAITING;
   (* The shift's counts: what each machine has counted since the last scan. While
      the remote I/O is not read the counters keep their last count, so what the
      line made meanwhile is counted when it is back. *)

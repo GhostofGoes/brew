@@ -64,6 +64,10 @@ AUTO_CARB_VOL: float = 2.6
 #: The serving tank feeds the filler above this level, % (plc-cellar's
 #: BBT_FEED_MIN_LEVEL).
 AUTO_FEED_MIN_PCT: float = 5.0
+#: The serving tank's low-level switch, wired to the packaging line, makes at this
+#: level, %: above the one at which its outlet shuts, so a tank whose beer is used up
+#: always reads empty.
+BEER_LOW_PCT: float = 6.0
 #: The stone closes this far above the target's equilibrium head pressure at
 #: the temperature setpoint (not the measured temperature, which swings with
 #: the glycol hysteresis), so gas that does not dissolve does not build up (psi).
@@ -687,6 +691,9 @@ class CellarFederate(Federate):
             return self.cellar.co2_draw_slpm
         if name == "beer.supply_psia":
             return self.cellar.beer_supply_psia
+        if name == "beer.tank_empty":
+            serving = self.crew.serving
+            return float(serving is not None and serving.level_pct <= BEER_LOW_PCT)
         unit, _, field = name.partition(".")
         if field in UNIT_OUTPUTS:
             return self._unit_output(unit.upper(), field)
