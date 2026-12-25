@@ -112,7 +112,7 @@ from typing import Any
 ROOT: Path = Path(os.environ.get("CM_ROOT") or Path(__file__).resolve().parents[3])
 sys.path[:0] = [str(ROOT / "viz"), str(ROOT / "sim")]
 
-from cherrymountain_sim.carbonation import SEA_LEVEL_PSIA, zahm_nagel_psig  # noqa: E402
+from cherrymountain_sim.carbonation import zahm_nagel_psig  # noqa: E402
 from cherrymountain_sim.federate import AUTO_BBT_F, AUTO_CARB_VOL  # noqa: E402
 from cherrymountain_sim.packaging import AMBIENT_PSIA  # noqa: E402
 from cherrymountain_viz.scenarios import SCENARIOS, Step  # noqa: E402
@@ -283,7 +283,7 @@ def stage_cellar(eng: dict[str, Any], kind: dict[str, str], tags: dict[str, Any]
     put("CEL.SYS.XS01.CO2_INHIBIT", 0 if eng.get("CEL.SYS.XS01.CO2_OK", 0) else 1)
     for unit in ("BBT201", "BBT202"):  # the Carbonation block's head pressure at equilibrium
         psig = zahm_nagel_psig(eng[f"CEL.{unit}.TT01.SP"], eng[f"CEL.{unit}.AT01.SP"])
-        put(f"CEL.{unit}.PT01.SP", round(psig + SEA_LEVEL_PSIA, 2))
+        put(f"CEL.{unit}.PT01.SP", round(psig + 14.7, 2))  # the block's sea-level pressure
     # plc-utilities reads these from plc-cellar over the network.
     put("UTL.CIP.XS03.PV", transfer)
     put("UTL.CIP.XS04.PV", 1 - transfer)
