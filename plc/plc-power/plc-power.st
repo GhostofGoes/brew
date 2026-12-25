@@ -168,15 +168,15 @@ PROGRAM plc_power
   (* ---- outage ride-through and staged restoration ------------------------------------ *)
   (* A device that has not been read shows 0 everywhere, which looks like an outage.
      The ATS controller's month is never 0. The relay's status word is not 0 when
-     52-M opens: the feeders are closed then, or it shows its overcurrent trip. Once
-     this program has shed them the word can be 0, and the judgement stands. When all
-     four are opened at once it is 0 too: then EP-1 goes to the genset, and not for
-     the weekly exercise. *)
+     52-M opens: the feeders are closed then, or it shows its overcurrent trip. While
+     this program holds a feeder open, a 0 can be real and counts as an open 52-M.
+     When all four are opened at once it is 0 too: then EP-1 goes to the genset, and
+     not for the weekly exercise. *)
   io_ready(IN := PWR_GEN_KI03_PV > 0, PT := IO_SETTLE);
   IF io_ready.Q THEN
     utility_lost := NOT PWR_GEN_ZS02_PV;
   END_IF;
-  IF PWR_MAIN_ZS01_PV OR PWR_MAIN_YA01_PV OR PWR_MAIN_ZS02_PV OR PWR_MAIN_ZS03_PV OR PWR_MAIN_ZS04_PV THEN
+  IF PWR_MAIN_ZS01_PV OR PWR_MAIN_YA01_PV OR PWR_MAIN_ZS02_PV OR PWR_MAIN_ZS03_PV OR PWR_MAIN_ZS04_PV OR stage < 3 THEN
     main_open := NOT PWR_MAIN_ZS01_PV;
   ELSIF io_ready.Q AND PWR_GEN_ZS01_PV AND NOT ex_cmd THEN
     main_open := TRUE;

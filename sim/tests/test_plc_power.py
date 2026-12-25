@@ -800,6 +800,24 @@ def test_an_outage_with_all_four_breakers_open_is_one(make_plc: Callable[[], Plc
     assert not rig.get(SHED) and closed[0] > closed[1] > closed[2] > 0
 
 
+@pytest.mark.parametrize("seconds", [5, 90, 150])
+def test_a_second_opening_of_the_main_breaker_sheds_again(
+    make_plc: Callable[[], PlcEngine], seconds: int
+) -> None:
+    """52-M opens again while the feeders are still held open after the first time. With
+    every breaker open the relay's status word is 0, as it is before anybody has read the
+    relay. The shed must not wait for the next feeder to close on the dead bus."""
+    rig = Rig(make_plc(), "2026-07-15T08:00:00")
+    rig.trust()
+    for closed, wait in ((0, 60), (1, seconds), (0, 2)):
+        rig.plc.set("PWR_MAIN_ZS01_PV", closed)
+        rig.run(wait)
+    assert rig.get(SHED) and all(rig.get(trip) for trip in FEEDER_TRIPS)
+    rig.plc.set("PWR_MAIN_ZS01_PV", 1)
+    rig.run(200)
+    assert not rig.get(SHED) and not any(rig.get(trip) for trip in FEEDER_TRIPS)
+
+
 # -- the operator's controls on the Power view ------------------------------------------------
 
 
