@@ -2442,7 +2442,7 @@ none of the range's Suricata rules, no NetBox, and no file scanning.
 - **`ci`** (the cellar slice: sim-ctl, sim-process, rio-cellar,
   plc-cellar, scada-fuxa): 5 VMs, 7 vCPUs, about 8 GB.
   - Its sizes are its own: sim-ctl 1/2 with no ground-truth OpenSearch (2/6
-    in full), sim-process 2/2 (1/1 in full), and scada-fuxa 2/2 as in full.
+    in full), sim-process 2/2 (1/2 in full), and scada-fuxa 2/2 (2/4 in full).
   - scada-fuxa and plc-cellar share one flat CTRL VLAN, with no firewall.
   - FUXA DAQ goes to its built-in SQLite, since there is no historian.
   - It needs `/dev/kvm` on the runner, with 1.75× vCPU overcommit on a
@@ -3455,6 +3455,8 @@ brew/
 ├── sync.py                         # embeds plantgen blocks in the scenarios, copies generated files into topology/phenix-injects/
 ├── tools/netcheck/                 # static check of the IP plan and conduit matrix
 ├── tools/lint/                     # image-script and systemd-unit lint helpers (run by prek)
+├── tools/ci/                       # scripts of the Images workflow
+├── tools/arm64/                    # builds an image config for an arm64 phenix host (§15.7)
 ├── tests/{integration,soc,bacnet,brand}/ # CI-slice and render checks; SOC detection, Wazuh, vendor-access, and WireGuard tests; the ot-sim BACnet module's tests; the brand on each screen
 ├── brand/                          # the brewery's mark, colors, and wallpaper (§15.11)
 ├── spikes/                         # spike kits (bacnet, bbmd, fuxa, malcolm, otsim-noble, serial, vyos-ipsec, autotunnel, thehive) and their CI images (ci); openplc-v4 and viz3d are retired
@@ -3821,6 +3823,11 @@ exists, and it never assumes a fixed `localhost` port.
   in instead. protonuke is added the same way, to a copy of `cm-svc`
   (`cm-svc-protonuke.qc2`, for inet-traffic) and to `cm-desktop` (corp-ws and
   vendor-ws).
+- **arm64.** `tools/arm64/build.sh` builds a config of `images/` for an arm64
+  phenix host. Only the four images of the ci variant (`cm-sim`, `cm-otsim`,
+  `cm-openplc`, `cm-fuxa`) were built and booted that way, and the Images
+  workflow does not publish them. The topologies here are for amd64
+  ([images/README.md](../images/README.md)).
 - **Root access.** Range images follow the repo convention of a passwordless
   root console (`POSTBUILD_NO_ROOT_PASSWD`, a phenix default kept verbatim),
   which also turns on root SSH with an empty password. The hosts on the vendor
