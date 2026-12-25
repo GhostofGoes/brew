@@ -410,6 +410,45 @@ def test_a_jam_does_not_release_a_commanded_hold() -> None:
     assert all(rig.state(m) == State.EXECUTE for m in MACHINES)
 
 
+def test_a_commanded_suspend_stays_on_a_machine_that_suspended_itself() -> None:
+    """The coder is out of bottles when the operator suspends the line. It used to
+    run again with the next bottle, while the rest of the line stood."""
+    rig = Rig()
+    rig.no_random_jams()
+    rig.start_line()
+    rig.scan(300)
+    rig.fed.apply_input("cellar/beer.supply_psia", 0.0)
+    rig.scan(60)
+    coder = rig.fed.machines["coder"]
+    assert rig.state("coder") == State.SUSPENDED and coder.stop_reason == STOP_STARVED
+    rig.plc.line_cmd = int(Command.SUSPEND)
+    rig.scan(5)
+    rig.fed.apply_input("cellar/beer.supply_psia", 25.0)
+    rig.scan(120)
+    assert rig.fed.buffers[2].level > 0
+    assert rig.state("coder") == State.SUSPENDED and coder.stop_reason == STOP_OPERATOR
+    rig.plc.line_cmd = int(Command.UNSUSPEND)
+    rig.scan(10)
+    assert rig.state("coder") == State.EXECUTE
+
+
+def test_a_machine_jams_when_its_running_time_is_up() -> None:
+    """Every machine, the keg filler too: it holds for the repair and runs again."""
+    rig = Rig()
+    rig.no_random_jams()
+    rig.start_line()
+    rig.scan(120)
+    for machine in rig.fed.machines.values():
+        machine.next_jam = 30.0
+    rig.scan(28)
+    assert all((State.EXECUTE, State.HOLDING) not in m.pml.history for m in rig.fed.machines.values())
+    rig.scan(120)
+    assert all((State.EXECUTE, State.HOLDING) in m.pml.history for m in rig.fed.machines.values())
+    assert all(m.next_jam > 0.0 for m in rig.fed.machines.values())
+    rig.scan(3600)
+    assert all((State.HELD, State.UNHOLDING) in m.pml.history for m in rig.fed.machines.values())
+
+
 def test_a_speed_that_dips_for_a_moment_costs_a_moment() -> None:
     """The filler used to time a whole bottle at the speed it had when it
     started it: five seconds at 0.1 bottles/min stopped it for ten minutes,

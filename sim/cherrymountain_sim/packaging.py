@@ -216,6 +216,12 @@ _LINE_STEPS: tuple[tuple[frozenset[State], Command], ...] = (
 _AT_REST: frozenset[State] = frozenset(
     {State.STOPPED, State.STOPPING, State.ABORTED, State.ABORTING}
 )
+#: The commands that keep a machine waiting until the operator releases it, and
+#: the states they are for.
+_COMMANDED_REST: dict[Command, tuple[State, State]] = {
+    Command.HOLD: (State.HOLDING, State.HELD),
+    Command.SUSPEND: (State.SUSPENDING, State.SUSPENDED),
+}
 
 
 class PackagingSettings(BaseModel):
@@ -400,12 +406,10 @@ class PackagingFederate(Federate):
     @staticmethod
     def _command(m: Machine, cmd: Command) -> None:
         """Give a machine a command from outside. A commanded Hold or Suspend is
-        the operator's, also on a machine that already held itself, so that
-        :meth:`_recover` does not undo it."""
-        took = m.apply(cmd)
-        if (cmd == Command.HOLD and m.pml.state in (State.HOLDING, State.HELD)) or (
-            cmd == Command.SUSPEND and took
-        ):
+        the operator's, also on a machine that already held or suspended itself,
+        so that :meth:`_recover` does not undo it."""
+        m.apply(cmd)
+        if m.pml.state in _COMMANDED_REST.get(cmd, ()):
             m.stop_reason = STOP_OPERATOR
 
     def on_event(self, event: ScenarioEvent) -> None:
