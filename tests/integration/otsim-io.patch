@@ -27,6 +27,9 @@ diff --git a/src/python/otsim/io/io.py b/src/python/otsim/io/io.py
 +    self.executing = True
 +
 +
+@@ -208 +225 @@
+-      if not tag: continue
++      if not tag or v is None: continue
 @@ -298,0 +316,6 @@
 +  # HELICS 3.6.1 lets nobody join a federation twice or late, and when it refuses one
 +  # in a running federation, the broker drops the federate that joined first.
@@ -63,3 +66,12 @@ diff --git a/src/python/otsim/io/io.py b/src/python/otsim/io/io.py
 -      device.thread.join()
 +  for device in leaving:
 +    device.thread.join(5)
+diff --git a/src/python/otsim/helics_helper/__init__.py b/src/python/otsim/helics_helper/__init__.py
+--- a/src/python/otsim/helics_helper/__init__.py
++++ b/src/python/otsim/helics_helper/__init__.py
+@@ -485,2 +485,3 @@
+-            # after the first read keep the value until HELICS has a new one.
+-            if self.values.recv.get(s.name) is not None and not h.helicsInputIsUpdated(sub):
++            # keep the value until HELICS has a new one. Before the first one, HELICS
++            # reads true and -1e49: leave it None.
++            if not h.helicsInputIsUpdated(sub):

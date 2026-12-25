@@ -264,7 +264,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   `helics==3.6.1`, `bacpypes3==0.1.1`, and `pydantic==2.14.4`. A constraints
   list in the script holds every other package that pip puts in the venv
   ([Python packages](#python-packages)).
-- **Patched:** the I/O module, in four ways (`tests/otsim/` runs it with a broker):
+- **Patched:** the I/O module, in five ways (`tests/otsim/` runs it with a broker):
   - It sends every value on each HELICS step (`FULL_STATUS_STEPS = 1`). At this
     commit it would send an unchanged value only on every 60th step, and a Modbus
     write that the simulation refuses would read back as accepted until then
@@ -275,6 +275,8 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
     and so does `cm-federation`, which starts the module, before each new federation.
   - It ends when its HELICS thread fails. ot-sim keeps the process, and `cm-federation`
     would not see that the device is lost.
+  - It sends no value that has not come yet. HELICS reads true and -1e49 for one that
+    nobody publishes, for example after a federation formed without a VM that is gone.
 
 ## cm-openplc
 

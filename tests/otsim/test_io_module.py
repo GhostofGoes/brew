@@ -55,6 +55,16 @@ def fail(self, data, ts):
 io.IO.action_subscriptions = fail
 sys.exit(io.main())
 """
+#: The same module, which prints what it sends to the other modules of the device.
+OPEN_MODULE: str = """
+import helics, sys
+from otsim.io import io
+def push(self, topic, env):
+    for point in env["contents"].get("measurements", []):
+        print("sent", point["tag"], point["value"], flush=True)
+io.Pusher.push = push
+sys.exit(io.main())
+"""
 #: Publishes the time under its own name and prints what it reads from the other.
 PEER: str = """
 import sys, helics as h
@@ -367,6 +377,26 @@ def test_a_module_whose_federate_failed_ends(federation: Federation) -> None:
     assert "a step failed" in federation.log("io")
     time.sleep(10)  # it took its leave: the queue of a lost one would be full by now
     federation.values_pass()
+
+
+def test_a_value_that_nobody_publishes_does_not_reach_the_device(
+    federation: Federation,
+) -> None:
+    """A federation that formed without the VM of a federate. HELICS reads true and -1e49
+    for the values of that one, and the device has to keep the last ones it got."""
+    gone = "".join(
+        f"<subscription><key>gone/{typ}</key><type>{typ}</type><tag>{typ}</tag></subscription>"
+        for typ in ("boolean", "double")
+    )
+    config = federation.config.read_text(encoding="utf-8")
+    federation.config.write_text(config.replace("</io>", f"{gone}</io>"), encoding="utf-8")
+    federation.broker(3)
+    federation.peers()
+    federation.io(program=OPEN_MODULE)
+    wait_for(lambda: federation.log("io").count("sent a0 ") >= 3, "values at the device")
+    said = federation.log("io").splitlines()
+    assert {line.split()[1] for line in said if line.startswith("sent ")} == {"a0"}
+    assert "-1e+49" not in federation.log("io")
 
 
 def test_a_module_without_a_broker_ends_to_be_started_again(
