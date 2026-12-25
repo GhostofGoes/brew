@@ -445,8 +445,8 @@ def findings(
 ) -> list[Finding]:
     """What the truth shows that the white cell should notice. With ``hold``,
     the fan, horn, and relay findings must last HOLD_S (bas-vent starts the fans
-    at tier 1, a fan takes a few seconds to prove running, and rio-cellar sees
-    the relay a step after bas-vent)."""
+    at tier 1 or with a failed gas detection, a fan takes a few seconds to prove
+    running, and rio-cellar sees the relay a step after bas-vent)."""
 
     def lasting(key: str, condition: bool) -> bool:
         return condition if hold is None else hold.held(key, condition, t_s)
@@ -454,17 +454,22 @@ def findings(
     out: list[Finding] = []
     air = cellar.air
     tier1 = bool(air.tiers and air.tiers[0])
+    # The relay opens at tier 2 and with a failed panel, on which no tier can come on.
+    # bas-vent runs the purge fans then too: nothing watches the room.
+    failed = air.relay_ok is False and not tier1
+    purge = tier1 or failed
     for i, fan in enumerate(air.fans, 1):
-        off = lasting(f"fan{i}-off", tier1 and not fan.commanded)
-        stopped = lasting(f"fan{i}-stopped", tier1 and fan.commanded and not fan.running)
-        if tier1:
+        off = lasting(f"fan{i}-off", purge and not fan.commanded)
+        stopped = lasting(f"fan{i}-stopped", purge and fan.commanded and not fan.running)
+        if purge:
             if off:
                 out.append(
                     Finding(
                         level="alarm",
                         scene="cellar",
-                        text=f"Purge fan {i} is commanded off while CO2 tier 1 is "
-                        "active (bas-vent's own logic would run it: a BACnet write?)",
+                        text=f"Purge fan {i} is commanded off while "
+                        + ("CO2 tier 1 is active" if tier1 else "the gas detection has failed")
+                        + " (bas-vent's own logic would run it: a BACnet write?)",
                     )
                 )
             elif stopped:
