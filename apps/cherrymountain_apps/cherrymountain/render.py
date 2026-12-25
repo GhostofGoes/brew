@@ -920,7 +920,7 @@ def fermenter_overrides(
             "tokens.json has fewer chart series colors than the cellar has fermenters"
         )
     return [
-        brand.line_color(rf"\.{fv}\.{sensor}\.PV", colors[i], dashed=sensor in dashed)
+        brand.line_color(rf"/\.{fv}\.{sensor}\.PV/", colors[i], dashed=sensor in dashed)
         for i, fv in enumerate(FERMENTERS)
         for sensor in sensors
     ]
