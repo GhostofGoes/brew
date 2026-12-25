@@ -153,6 +153,20 @@ def unread(given: dict[str, Any], used: dict[str, Any], path: str = "") -> Itera
 
 
 @pytest.mark.parametrize("variant", ["ci", "full", "lite"])
+def test_every_subscription_is_one_the_federate_knows(
+    variant: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The cellar logged 'ignoring unknown input' each second for the MCC-1 bus, which
+    its crew uses, and nobody finds a real warning among 86,000 a day."""
+    config = HelicsConfig.load(HELICS_JSON.parents[1] / variant / "helics.json")
+    for name, fcfg in config.federates.items():
+        fed = build(config, name)
+        for sub in fcfg.subscriptions:
+            fed.apply_input(sub.key, "" if sub.type == "string" else 1.0)
+    assert [r.getMessage() for r in caplog.records if "unknown" in r.getMessage()] == []
+
+
+@pytest.mark.parametrize("variant", ["ci", "full", "lite"])
 def test_every_sim_setting_of_plant_yaml_is_one_the_federate_reads(variant: str) -> None:
     """A federate ignores a setting it does not know, because an older cm-sim image
     must run a newer helics.json. So a misspelled one leaves the model on its default,

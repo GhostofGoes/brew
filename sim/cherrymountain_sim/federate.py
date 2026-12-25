@@ -52,6 +52,8 @@ FERMENTER_TYPES: frozenset[str] = frozenset({"fv-zone", "fv-vessel"})
 HOP_PURGE_CMD: str = "hopdoser.purge_valve"
 #: The bas-vent gas-detection relay, an input from the building federate.
 CO2_RELAY_INPUT: str = "building/vent.co2_relay_ok"
+#: MCC-1 feeds the crew's transfer pump.
+MCC1_INPUT: str = "power/bus.mcc1.energized"
 #: Cellar autopilot (no PLC): the recipe's profile by kinetic hours since pitch
 #: (§3.2, §9.4): ferment at 66 °F, free-rise to 70 °F for the diacetyl rest with
 #: the spunding valve sealed from day 4, cold crash to 34 °F from day 10.
@@ -575,8 +577,8 @@ class CellarFederate(Federate):
             setattr(env, attr, value * scale)
         elif key == "packaging/beer.draw_gpm":
             env.beer_draw_gpm = value
-        elif key == CO2_RELAY_INPUT:
-            pass  # the gas-relay point reads it back from self.inputs
+        elif key in (CO2_RELAY_INPUT, MCC1_INPUT):
+            pass  # read back from self.inputs: the gas-relay point, and the crew's step
         else:
             LOG.warning("ignoring unknown input %s", key)
 
@@ -627,7 +629,7 @@ class CellarFederate(Federate):
         crew's hand work goes on whoever drives (crew.py)."""
         if self.autopilot:
             self._autopilot()
-        self.crew.step(self.t, self.input("power/bus.mcc1.energized", 1.0) >= 0.5)
+        self.crew.step(self.t, self.input(MCC1_INPUT, 1.0) >= 0.5)
         self.cellar.hop_purge = bool(self.commands.get(HOP_PURGE_CMD, False))
         self.cellar.step(wall_dt_s)
 
