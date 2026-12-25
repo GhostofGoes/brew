@@ -8,6 +8,7 @@ tests skip (the ``cm-sim-tests`` hook installs it).
 from __future__ import annotations
 
 import json
+import random
 import re
 import signal
 import socket
@@ -56,16 +57,18 @@ h.helicsFederateDisconnect(fed)
 
 
 def free_port() -> int:
-    """A free TCP port that has a free one after it (the broker takes both)."""
+    """The first of 32 free TCP ports in a row: the broker takes two, and each
+    federate one of the next. They are below 32768, where Linux begins to hand
+    ports to whoever asks for any, so nobody takes one in the meantime."""
     while True:
-        with socket.socket() as first, socket.socket() as second:
-            first.bind(("127.0.0.1", 0))
-            port: int = first.getsockname()[1]
-            try:
-                second.bind(("127.0.0.1", port + 1))
-            except (OSError, OverflowError):
-                continue
-            return port
+        port = random.randrange(20000, 32000)
+        try:
+            for used in range(port, port + 32):
+                with socket.socket() as probe:
+                    probe.bind(("127.0.0.1", used))
+        except OSError:
+            continue
+        return port
 
 
 def wait_for(check: Callable[[], Any], seconds: float, what: str) -> Any:
