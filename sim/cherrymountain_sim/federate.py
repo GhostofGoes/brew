@@ -775,7 +775,7 @@ class CellarFederate(Federate):
         doc["fermenters"] = {
             unit: {
                 "gravity_plato": fv.gravity_plato,
-                "abv": fv.cfg.wort.abv(fv.state.ethanol) if fv.state else 0.0,
+                "abv": fv.wort.abv_by_gravity(fv.gravity_plato) if fv.state else 0.0,
                 "diacetyl": fv.state.diacetyl if fv.state else 0.0,
                 "co2_generated_g": fv.co2_generated_g,
                 "level_pct": fv.level_pct,

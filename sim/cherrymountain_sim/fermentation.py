@@ -346,6 +346,13 @@ class Wort(Frozen):
         """Alcohol by volume (%) from ethanol concentration (g/L)."""
         return 100.0 * ethanol / ETHANOL_G_PER_L
 
+    def abv_by_gravity(self, plato: float) -> float:
+        """Alcohol by volume (%) of this wort fermented down to ``plato`` apparent
+        extract, by Balling's formula: what a brewery works out for the label."""
+        real = 0.1808 * self.og_plato + 0.8192 * plato
+        abw = (self.og_plato - real) / (2.0665 - 0.010665 * self.og_plato)
+        return self.abv(abw / 100.0 * sg_from_plato(plato) * WATER_G_PER_L)
+
 
 def _sg_ethanol(abw: float) -> float:
     """SG of an ethanol-water solution at ``abw`` % w/w (fit for 0-8%)."""
