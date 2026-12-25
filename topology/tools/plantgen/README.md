@@ -14,7 +14,9 @@ python -m plantgen --check            # fail if any committed variant is stale
 python -m pytest                      # unit and consistency tests
 ```
 
-`--out DIR` writes one variant somewhere else (it needs `--variant`).
+`--out DIR` writes one variant somewhere else (it needs `--variant`). A run
+deletes every file of the output directory that it does not write, so `DIR` must
+be new, empty, or an earlier plantgen output; plantgen refuses any other.
 
 ## Variants
 

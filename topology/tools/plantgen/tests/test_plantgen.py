@@ -438,11 +438,28 @@ def test_check_fails_on_stale_or_extra_files(
 def test_generate_writes_and_prunes(tmp_path: Path) -> None:
     """Generation writes every file and removes stale ones."""
     out = tmp_path / "ci"
-    (out / "old").mkdir(parents=True)
+    assert main(["--variant", "ci", "--out", str(out)]) == 0
+    (out / "old").mkdir()
     (out / "old" / "gone.txt").write_text("x", encoding="utf-8")
     assert main(["--variant", "ci", "--out", str(out)]) == 0
     assert not (out / "old").exists()
     assert main(["--check", "--variant", "ci", "--out", str(out)]) == 0
+
+
+@pytest.mark.parametrize("tags", [None, "{}\n", "[]\n", "not json\n"])
+def test_out_does_not_prune_somebody_elses_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], tags: str | None
+) -> None:
+    """A wrong --out must not delete what is there."""
+    notes = tmp_path / "sub" / "notes.txt"
+    notes.parent.mkdir()
+    notes.write_text("keep me", encoding="utf-8")
+    if tags is not None:
+        (tmp_path / "tags.json").write_text(tags, encoding="utf-8")
+    assert main(["--variant", "ci", "--out", str(tmp_path)]) == 2
+    assert "did not write" in capsys.readouterr().err
+    assert notes.read_text(encoding="utf-8") == "keep me"
+    assert not (tmp_path / "registers.json").exists()
 
 
 def test_alarm_deadbands_and_off_delays(tmp_path: Path) -> None:
