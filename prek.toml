@@ -89,6 +89,18 @@ args = [
 exclude = '^(spikes|tests)/'
 priority = "check"
 
+# Python lint of the packages that have a ruff configuration in their
+# pyproject.toml. ruff takes the settings from there, so `files` names those
+# packages: a file outside them would get ruff's defaults.
+[[repos]]
+repo = "https://github.com/astral-sh/ruff-pre-commit"
+rev = "v0.17.6"
+
+[[repos.hooks]]
+id = "ruff-check"
+files = '^(apps|sim|viz|tools/netcheck|topology/tools/plantgen)/'
+priority = "check"
+
 # Validate YAML style and structure.
 [[repos]]
 repo = "https://github.com/adrienverge/yamllint.git"
@@ -143,7 +155,8 @@ priority = "check"
 # `--base-uri` makes the `$ref`s to defs.schema.json resolve at the same commit:
 # the schemas' `$id` points at `main`, which would otherwise pull defs from main.
 # To update, change the commit in every URL below, run `prek run --all-files`,
-# and fix what the newer schemas report.
+# and fix what the newer schemas report. The commit follows the phenix that the
+# range runs on, so it can be newer than the cooldown allows.
 [[repos]]
 repo = "https://github.com/python-jsonschema/check-jsonschema"
 rev = "0.39.0"

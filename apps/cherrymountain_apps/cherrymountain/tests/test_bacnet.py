@@ -31,7 +31,7 @@ from cherrymountain_apps.cherrymountain.tests.conftest import ROOT, RunApp, node
 from cherrymountain_apps.cherrymountain.tests.test_full import ctx, full  # noqa: F401 - fixtures
 
 sys.path.insert(0, str(ROOT / "phenix-injects" / "otsim"))
-import cm_otsim_bacnet  # noqa: E402 - the module the app injects
+import cm_otsim_bacnet  # the module the app injects
 
 BAS: tuple[str, ...] = ("bas-rtu-taproom", "bas-coldroom", "bas-vent")
 CONFIG: str = "/etc/ot-sim/config.xml"
@@ -45,7 +45,7 @@ def config_of(exp: dict[str, Any], hostname: str) -> ET.Element:
     """The config.xml that ends up on ``hostname``."""
     sources: list[str] = [i["src"] for i in node(exp, hostname)["injections"] if i["dst"] == CONFIG]
     assert len(sources) == 1, (hostname, sources)
-    return ET.fromstring(Path(sources[0]).read_text())  # noqa: S314 - our own file
+    return ET.fromstring(Path(sources[0]).read_text())
 
 
 class Chain:
@@ -95,7 +95,8 @@ def test_bacnet_controllers_get_the_io_and_bacnet_modules(chain: Chain) -> None:
         assert modules["bacnet"] == (
             "/opt/otsim-venv/bin/python -I /usr/local/lib/cm-otsim/cm_otsim_bacnet.py {{config_file}}"
         )
-        assert len(root.findall("io")) == 1 and len(root.findall("bacnet")) == 1
+        assert len(root.findall("io")) == 1
+        assert len(root.findall("bacnet")) == 1
         # What the ot-sim app rendered is still there.
         assert root.findtext("message-bus/pull-endpoint") == "tcp://127.0.0.1:1234"
         assert root.findtext("cpu/api/endpoint") == "127.0.0.1:9101"
@@ -116,7 +117,7 @@ def test_the_io_element_is_what_the_ot_sim_app_renders_for_a_modbus_device(chain
         }
         theirs: Any = lxml.etree.Element("io")
         Infrastructure(mappings).io_module_xml(theirs, otsim["metadata"]["infrastructure"], devices)
-        want: ET.Element = ET.fromstring(lxml.etree.tostring(theirs))  # noqa: S314 - our own text
+        want: ET.Element = ET.fromstring(lxml.etree.tostring(theirs))
         ours: ET.Element = config_of(chain.cherrymountain, host).find("io")  # type: ignore[assignment]
 
         def subscriptions(io_element: ET.Element) -> list[tuple[str | None, ...]]:
@@ -166,7 +167,8 @@ def test_the_module_accepts_every_rendered_config(chain: Chain) -> None:
         assert {o.tag for o in config.objects if o.commandable} == sent
         for obj in config.objects:
             if obj.type == "multi-state-value":
-                assert obj.states and obj.minimum is None
+                assert obj.states
+                assert obj.minimum is None
 
 
 def test_the_occupancy_mode_and_a_setpoint_as_rendered(chain: Chain) -> None:
