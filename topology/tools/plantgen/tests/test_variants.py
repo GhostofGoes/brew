@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import json
+import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +55,17 @@ def test_committed_outputs_are_current(variant: str) -> None:
     assert have == set(files)
     for rel, text in files.items():
         assert (root / rel).read_text(encoding="utf-8") == text, rel
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_cellar_clock_register_covers_the_run(variant: str) -> None:
+    """ot-sim keeps the low 16 bits of a value that is too large, so the clock of
+    a one-week run would start again near 0."""
+    plant = load(DEFAULT_PLANT, variant)
+    clock = plant.tag("CEL.CLK.KI01.PV")
+    end_h = plant.spec.helics.end_time_s / 3600 * plant.spec.sim.compression
+    assert clock.range is not None and clock.range[1] >= end_h
+    assert end_h * 10**clock.scaling <= 65535
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -356,6 +369,22 @@ def test_helics_lists_are_closed_in_every_variant() -> None:
         assert checks.helics_closed(plant, files) == [], variant
 
 
+def test_written_points_carry_the_range_of_their_tag(full_files: dict[str, str]) -> None:
+    """``update_ranges`` holds a write to what the equipment takes. A code (a
+    PackML command, the panel's counter) and a bit have none."""
+    feds = json.loads(full_files["helics.json"])["federates"]
+    for fed in feds.values():
+        assert set(fed["update_ranges"]) <= set(fed["accepted_updates"])
+    brewhouse, power = feds["brewhouse"]["update_ranges"], feds["power"]["update_ranges"]
+    assert brewhouse["knockout.pump_speed_pct"] == [0.0, 100.0]
+    assert brewhouse["mill.speed_sp_hz"] == [0.0, 60.0]
+    assert "panel.accepted" not in brewhouse and "knockout.pump_run" not in brewhouse
+    assert power["bess-pcs.p_sp_kw"] == [-100.0, 100.0]
+    assert set(feds["packaging"]["update_ranges"]) == {
+        f"{m}.speed_sp_bpm" for m in ("filler", "rinser", "coder", "labeler", "packer")
+    }
+
+
 def test_detects_unpublished_subscription(
     full: Plant, full_files: dict[str, str]
 ) -> None:
@@ -524,6 +553,140 @@ def test_detects_an_unknown_recipe(tmp_path: Path) -> None:
         generate(write_plant(tmp_path, data), "full")
 
 
+Mutation = Callable[[dict[str, Any]], object]
+
+
+def _tag(data: dict[str, Any], area: str, unit: str, tag: str) -> dict[str, Any]:
+    """One tag of the raw plant.yaml data, for mutation."""
+    units = next(a for a in data["areas"] if a["id"] == area)["units"]
+    tags = next(u for u in units if u["id"] == unit)["tags"]
+    return next(t for t in tags if t["id"] == tag)
+
+
+def _alarm(data: dict[str, Any], area: str, unit: str, tag: str, kind: str) -> dict[str, Any]:
+    alarms = _tag(data, area, unit, tag)["alarms"]
+    return next(a for a in alarms if a["kind"] == kind)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d["hosts"]["scada-fuxa"]["fuxa"][4].update(host="plc-powr"), "unknown host 'plc-powr'"),
+        (
+            lambda d: d["hosts"]["scada-fuxa"]["fuxa"][5]["tags"].append("FAC.VNET.*"),
+            "'FAC.VNET.*' matches no tag of bas-vent",
+        ),
+        (lambda d: d["hosts"]["historian"]["interfaces"]["IF0"].update(vlan="OSP"), "unknown VLAN 'OSP'"),
+        (lambda d: d["hosts"]["plc-power"]["interfaces"]["IF0"].update(vlan="OSP"), "unknown VLAN 'OSP'"),
+        (lambda d: d["soh"]["conduits"][0].update(src="hmi-brewhuose"), "unknown host 'hmi-brewhuose'"),
+        (lambda d: d["soh"]["conduits"][0].update(dst="scada-fuxxa"), "unknown host 'scada-fuxxa'"),
+        (lambda d: d["soh"]["skip_hosts"].append("fw-edgy"), "unknown host 'fw-edgy'"),
+        (lambda d: d["soh"]["host_profiles"].update({"ot-scv": {}}), "unknown host 'ot-scv'"),
+        (lambda d: d["soh"]["profiles"].update({"scda": {}}), "unknown role 'scda'"),
+        (
+            lambda d: d["scorch"]["captures"]["cellar-co2-leak"].append("bas-vnet|IF0"),
+            "unknown host 'bas-vnet'",
+        ),
+        (
+            lambda d: d["variants"]["full"]["app"]["wazuh"]["agents"].append("historain"),
+            "unknown host 'historain'",
+        ),
+        (
+            lambda d: d["federates"]["cellar"]["outputs"][0].update(variants=["ci", "full", "lite", "light"]),
+            "unknown variant 'light'",
+        ),
+        (
+            lambda d: d["variants"]["full"]["federate_sim"].update({"utility": {}}),
+            "unknown federate 'utility'",
+        ),
+        (
+            lambda d: d["variants"]["full"]["sim"]["initial_state"].update({"FV140": {"phase": "empty"}}),
+            "unknown unit 'FV140'",
+        ),
+        (lambda d: d["variants"]["full"]["areas"].append("PWN"), "PWN"),
+    ],
+)
+def test_detects_a_misspelled_name(tmp_path: Path, mutate: Mutation, message: str) -> None:
+    """A renderer leaves out what a variant lacks, so a name that exists nowhere
+    must be an error: a whole PLC could be missing from the SCADA tags."""
+    data = raw()
+    mutate(data)
+    with pytest.raises(PlantError, match=re.escape(message)):
+        generate(write_plant(tmp_path, data), "full")
+
+
+def test_a_name_of_another_variant_is_no_error(tmp_path: Path) -> None:
+    """ci lacks most hosts; their conduits, sources, and captures are left out."""
+    data = raw()
+    assert "bas-vent" not in data["variants"]["ci"]["hosts"]
+    generate(write_plant(tmp_path, data), "ci")
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda d: _tag(d, "CEL", "FV101", "TT01.SP").update(scaling=1),
+            "CEL.FV101.TT01.SP has another scaling or unit than CEL.FV101.TT01.PV",
+        ),
+        (
+            lambda d: _tag(d, "CEL", "FV101", "TT01.SP").update(units="degC"),
+            "CEL.FV101.TT01.SP has another scaling or unit than CEL.FV101.TT01.PV",
+        ),
+        (
+            lambda d: _alarm(d, "CEL", "FV101", "TT01.PV", "deviation").update(deadband=2.5),
+            "deadband 2.5 never lets it clear",
+        ),
+        (
+            lambda d: _alarm(d, "PWR", "BESS", "TT01.PV", "high").update(deadband=900),
+            "deadband 900.0 never lets it clear",
+        ),
+        (
+            lambda d: _alarm(d, "UTL", "WWN", "AT01.PV", "low").update(deadband=8.5),
+            "deadband 8.5 never lets it clear",
+        ),
+        (
+            lambda d: _alarm(d, "UTL", "WWN", "AT01.PV", "low").update(limit=9.5),
+            "alarms of UTL.WWN.AT01.PV: low limit 9.5 is not below the high limit 9.0",
+        ),
+        (
+            lambda d: _alarm(d, "PWR", "BESS", "TT01.PV", "highhigh").update(limit=100),
+            "alarms of PWR.BESS.TT01.PV: high limit 122.0 is not below the highhigh limit 100.0",
+        ),
+        (
+            lambda d: d["alarm_rationale"].update(spare=dict(d["alarm_rationale"]["fv-temp-high"])),
+            "alarm_rationale.spare: no alarm uses it",
+        ),
+    ],
+)
+def test_detects_an_alarm_that_cannot_work(tmp_path: Path, mutate: Mutation, message: str) -> None:
+    """The PLC compares raw registers and clears at the limit less the deadband."""
+    data = raw()
+    mutate(data)
+    with pytest.raises(PlantError, match=re.escape(message)):
+        generate(write_plant(tmp_path, data), "full")
+
+
+def test_the_bess_temperature_alarms_clear_close_to_their_limits(full: Plant) -> None:
+    """The span of the tag covers a runaway, so 1 % of it is no deadband for 122 °F."""
+    bess = [a for a in full.alarms if a.source == "PWR.BESS.TT01.PV"]
+    assert [(a.limit, a.deadband) for a in bess] == [(122.0, 4.0), (140.0, 4.0)]
+
+
+def test_every_routed_wazuh_agent_is_probed(full: Plant, full_files: dict[str, str]) -> None:
+    """State of Health sees an agent host that cannot reach the manager: its events
+    and enrollment ports, from plantgen's checks or the hand-written ones."""
+    by_hand = (DEFAULT_PLANT.parent / "soh" / "full.yaml").read_text(encoding="utf-8")
+    probes: set[tuple[str, int]] = set()
+    for text in (full_files["phenix/soh.yaml"], by_hand):
+        for p in yaml.safe_load(text)["metadata"]["testCustomReachability"]:
+            if p["dst"].startswith("wazuh|"):
+                probes.add((p["src"], p["port"]))
+    for agent in full.spec.app["wazuh"]["agents"]:
+        if all(i.vlan != "SOC" for i in full.hosts[agent].interfaces.values()):
+            assert {(agent, 1514), (agent, 1515)} <= probes
+
+
 def test_detects_unreachable_ntp_source(tmp_path: Path) -> None:
     """A FIELD-only device cannot use ot-svc as its NTP source."""
     data = raw()
@@ -552,17 +715,21 @@ def test_cherrymountain_app_block_matches_the_app_fixtures(variant: str) -> None
     hosts = {h["hostname"]: h["metadata"]["type"] for h in app["hosts"]}
     assert hosts["sim-ctl"] == "sim-ctl" and hosts["scada-fuxa"] == "fuxa"
     assert set(hosts) <= set(plant.hosts)
+    # The app has no lite fixture: lite is the full block without the SOC and the DMZ.
+    base = "full" if variant == "lite" else variant
     fixture = (
         DEFAULT_PLANT.parents[2]
         / "apps"
         / "cherrymountain_apps"
-        / (f"cherrymountain/tests/fixtures/app-{variant}.yml")
+        / (f"cherrymountain/tests/fixtures/app-{base}.yml")
     )
-    if fixture.exists():
-        want = yaml.safe_load(fixture.read_text(encoding="utf-8"))
-        assert app["metadata"] == want["metadata"]
-        got = {h["hostname"]: h["metadata"] for h in app["hosts"]}
-        assert got == {h["hostname"]: h["metadata"] for h in want["hosts"]}
+    want = yaml.safe_load(fixture.read_text(encoding="utf-8"))
+    want_hosts = {h["hostname"]: h["metadata"] for h in want["hosts"]}
+    if variant == "lite":
+        want["metadata"]["variant"] = "lite"
+        del want["metadata"]["wazuh"], want_hosts["wazuh"], want_hosts["dmz-jump"]
+    assert app["metadata"] == want["metadata"]
+    assert {h["hostname"]: h["metadata"] for h in app["hosts"]} == want_hosts
 
 
 # -- truth outputs, relief valves, and the ground-truth snapshot ---------------

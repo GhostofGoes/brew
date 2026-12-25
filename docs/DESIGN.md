@@ -1574,6 +1574,12 @@ flowchart LR
 - **Naming.** Device keys follow the phenix `ot-sim` app's convention:
   `<federate>/<device>.<point>`, with writes to the `<federate>/updates`
   endpoint.
+- **Written values.** ot-sim forwards whatever a register holds, up to
+  6553.5 for a percentage. A federate holds a written setpoint or speed to the
+  range that `plant.yaml` gives its tag (`update_ranges` in `helics.json`), as
+  a drive or a valve positioner does, and the point reads back the held value.
+  A code without units (a PackML command) passes unchanged, and the model
+  ignores one it does not know.
 - **Explicit subscriptions.** HELICS has no wildcard subscriptions, so
   plantgen enumerates every key.
 - **Loop latency.** The process → power → "bus energized" loop carries a
@@ -1737,8 +1743,9 @@ names CoolProp, it is the reference value.
   still shows as lifted for that step.
 - The vented CO₂ goes into the cellar room, so the building federate's CO₂
   balance and the [§6.7](#67-cellar-co2-life-safety-interlock) interlock see
-  it. A 30 psig spunding setpoint on an active FV makes the PSV lift every few
-  minutes; a stone forced open on a BBT lifts it within the hour.
+  it. A spunding setpoint above the MAWP on an active FV (the tag's range ends
+  at 40 psia, 27.9 psig) makes the PSV lift every few minutes; a stone forced
+  open on a BBT lifts it within the hour.
 
 **Glycol plant** (`utilities`)
 
@@ -3880,8 +3887,9 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
   - `plantgen` emits per-variant app blocks for the apps whose hosts differ:
     `ot-sim`, `cherrymountain`, `helics`, `ntp`, `wireguard` (full only), and
     the generated part of `soh`. `sync.py` embeds them in the scenarios between
-    `sync:begin` and `sync:end` markers. `mirror` and `wireguard` are absent
-    from lite.
+    `sync:begin` and `sync:end` markers, and adds the hand-written checks of
+    `topology/plant/soh/<variant>.yaml` to `soh`. `mirror` and `wireguard` are
+    absent from lite.
 - **Boot order.** Builder device order is boot order, and `delay: c2`
   enforces readiness:
   1. firewalls and routers (isp-rtr first, because the `vrouter` app reuses the
@@ -4708,8 +4716,9 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   without HELICS, are in [§9.6](#96-implementation-status-and-validation). A
   24 h HELICS soak has not run.
 - **plantgen consistency (the `cm-plantgen-tests` hook):** no register gaps,
-  all three address formats agree, every tag has an owner, every alarm is
-  rationalized and has its deadband, and `cm-sync-check` fails when the
+  all three address formats agree, every tag has an owner, every host, VLAN,
+  and other name that plant.yaml refers to exists, every alarm is rationalized,
+  has its deadband, and can clear, and `cm-sync-check` fails when the
   committed output, the scenario blocks, or a program ZIP is stale.
   `cm-fuxa-check` fails when a committed FUXA project is not what
   `build_project.py` builds.

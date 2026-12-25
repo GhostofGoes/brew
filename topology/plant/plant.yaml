@@ -267,7 +267,9 @@ device_types:
     spund_sp_psia: { type: analog-read-write, scaling: 2 }
     spund_open: { type: binary-read }
   sim-clock:
-    sim_hours: { type: analog-read, scaling: 1 }
+    # Whole hours: with one decimal the register would wrap at 6,553 h, day 6 of
+    # a one-week run at 48x.
+    sim_hours: { type: analog-read, scaling: 0 }
   # -- brewhouse (rio-brewhouse) ----------------------------------------------
   mill:
     silo_level_pct: { type: analog-read, scaling: 1 }
@@ -987,9 +989,9 @@ alarm_rationale:
     response_time: 1m
   carbonation-inhibited:
     priority: medium
-    cause: Cellar CO2 at or above 15,000 ppm (bas-vent tier 2)
+    cause: Cellar CO2 at or above 15,000 ppm (bas-vent tier 2), or no CO2 detection (panel failed or EP-1 power lost)
     consequence: BBT carbonation is held until the room is safe
-    action: Confirm the purge fans are running and find the CO2 source before re-entry
+    action: Stay out until a CO2 reading is confirmed; check the purge fans and find the source, or restore the detection panel and EP-1
     response_time: 15m
   # -- packaging ------------------------------------------------------------------
   line-held:
@@ -1396,7 +1398,7 @@ areas:
           - { id: XI03.ACCEPTED, desc: "Accepted-request counter sent to the panel (the program forwards XC02)", io: panel.accepted, range: [0, 65535] }
 
       # Confined-space entry of the mash/lauter tun and the kettle (29 CFR
-      # 1910.146, DESIGN.md 6.3): the permit bit locks out the vessel's steam,
+      # 1910.146, DESIGN.md 6.8): the permit bit locks out the vessel's steam,
       # water, rake, and whirlpool outputs, holds any phase that uses it, and
       # XAnn alarms when a write or a phase start tries to drive one.
       - id: ENTRY
@@ -1430,7 +1432,7 @@ areas:
         devices:
           - { name: clock, type: sim-clock }
         tags:
-          - { id: KI01.PV, desc: Cellar simulation clock (compressed fermentation time), io: clock.sim_hours, units: h, range: [0, 6553] }
+          - { id: KI01.PV, desc: Cellar simulation clock (compressed fermentation time), io: clock.sim_hours, units: h, range: [0, 65535] }
 
       - id: FV101
         name: FV-101
@@ -1737,7 +1739,7 @@ areas:
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: psv-lifted }
 
-      # Confined-space entry (29 CFR 1910.146, DESIGN.md 6.3). The entry
+      # Confined-space entry (29 CFR 1910.146, DESIGN.md 6.8). The entry
       # supervisor sets a vessel's permit bit (HSnn.ENTRY) from the HMI when the
       # permit is issued; plc-cellar then locks out the vessel's glycol, CO2,
       # and outlet valves, vents its head to atmosphere, withdraws its CIP
@@ -2234,7 +2236,7 @@ areas:
           # a lost peer reads 0, so the CIP permit fails safe.
           - { id: XS03.PV, desc: Cellar transfer in progress (peer read from plc-cellar), peer: CEL.XFER.XS01.ACTIVE }
           - { id: XS04.PV, desc: Cellar circuits permit CIP (peer read from plc-cellar), peer: CEL.XFER.XS02.CIP_PERMIT }
-          # Per vessel: not locked out for confined-space entry (DESIGN.md 6.3).
+          # Per vessel: not locked out for confined-space entry (DESIGN.md 6.8).
           # A lost peer reads 0, so CIP into that vessel fails safe.
           - { id: XS05.PV, desc: FV-101 not in entry (peer read from plc-cellar), peer: CEL.ENTRY.XS11.CIP_OK }
           - { id: XS06.PV, desc: FV-102 not in entry (peer read from plc-cellar), peer: CEL.ENTRY.XS12.CIP_OK }
@@ -2337,10 +2339,12 @@ areas:
             desc: BESS hottest cell temperature (BMS)
             io: bess-pcs.cell_temp_f
             units: degF
-            range: [0, 400]
+            # A cell in thermal runaway reads up to 900 degF. The deadband is set here,
+            # because the default (1 % of this span) is too wide for the two limits.
+            range: [0, 1000]
             alarms:
-              - { kind: high, limit: 122.0, delay: 1m, rationale: bess-cell-temp-high }
-              - { kind: highhigh, limit: 140.0, delay: 0s, rationale: bess-cell-temp-critical }
+              - { kind: high, limit: 122.0, deadband: 4.0, delay: 1m, rationale: bess-cell-temp-high }
+              - { kind: highhigh, limit: 140.0, deadband: 4.0, delay: 0s, rationale: bess-cell-temp-critical }
           - id: AT01.PV
             desc: "BESS enclosure off-gas detector (electrolyte vapor; NFPA 855, UL 9540A)"
             io: bess-pcs.offgas_ppm
@@ -2606,6 +2610,8 @@ soh:
     - { src: scada-fuxa, dst: wazuh, port: 1514, desc: Wazuh agent }
     - { src: historian, dst: wazuh, port: 1514, desc: Wazuh agent }
     - { src: ews, dst: wazuh, port: 1514, desc: Wazuh agent }
+    - { src: ot-svc, dst: wazuh, port: 1514, desc: Wazuh agent }
+    - { src: ot-svc, dst: wazuh, port: 1515, desc: Wazuh agent enrollment }
     - { src: hmi-brewhouse, dst: wazuh, port: 1514, desc: Wazuh agent }
     - { src: bas-fuxa, dst: wazuh, port: 1514, desc: Wazuh agent }
     - { src: dmz-jump, dst: wazuh, port: 1514, desc: Wazuh agent }

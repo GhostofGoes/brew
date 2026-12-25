@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from cherrymountain_sim.federate import CellarFederate, HelicsConfig
+from cherrymountain_sim.federate import CellarFederate, HelicsConfig, build
 
 HELICS_JSON: Path = (
     Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "ci" / "helics.json"
@@ -73,6 +75,19 @@ def test_writes_through_updates_endpoint(fed: CellarFederate) -> None:
     assert fed.handle_message("not json") == []
 
 
+def test_a_write_is_held_to_the_range_of_its_tag(config: HelicsConfig) -> None:
+    """plantgen lists the range beside the accepted writes; a write past it reads
+    back as the end of the range, and one without a range as it came."""
+    ranges = {"fv101.spund_sp_psia": (0.0, 40.0)}
+    fed = CellarFederate(config.federates["cellar"].model_copy(update={"update_ranges": ranges}))
+    for written, held in ((655.35, 40.0), (24.1, 24.1), (0.0, 0.0), (-5.0, 0.0)):
+        fed.write("fv101.spund_sp_psia", written)
+        assert fed.values()["cellar/fv101.spund_sp_psia"] == held
+        assert fed.cellar.fermenters["FV101"].spund_sp_psia == held
+    fed.write("fv102.spund_sp_psia", 655.35)
+    assert fed.values()["cellar/fv102.spund_sp_psia"] == 655.35
+
+
 def test_open_valve_cools_zone(fed: CellarFederate) -> None:
     """Commanding the side glycol valve pulls the side zone down."""
     t0 = fed.cellar.fermenters["FV101"].zone_temp_f("side")
@@ -115,3 +130,25 @@ def test_the_vessels_start_as_the_design_says(variant: str) -> None:
         assert fv.gravity_plato == pytest.approx(plato, abs=0.1)
         if fv.age_h > 240.0:
             assert fv.state.ethanol > 45.0
+
+
+def unread(given: dict[str, Any], used: dict[str, Any], path: str = "") -> Iterator[str]:
+    """The settings of ``given`` that the settings model did not take."""
+    for key, value in given.items():
+        if key not in used:
+            yield f"{path}{key}"
+        elif isinstance(value, dict):
+            yield from unread(value, used[key], f"{path}{key}.")
+
+
+@pytest.mark.parametrize("variant", ["ci", "full", "lite"])
+def test_every_sim_setting_of_plant_yaml_is_one_the_federate_reads(variant: str) -> None:
+    """A federate ignores a setting it does not know, because an older cm-sim image
+    must run a newer helics.json. So a misspelled one leaves the model on its default,
+    and only this test sees it."""
+    config = HelicsConfig.load(HELICS_JSON.parents[1] / variant / "helics.json")
+    for name, cfg in config.federates.items():
+        settings = build(config, name).settings
+        assert not list(unread(cfg.sim, settings.model_dump())), name
+        if cfg.sim:
+            assert list(unread({**cfg.sim, "demand_traget_kw": 1}, settings.model_dump())) == ["demand_traget_kw"]

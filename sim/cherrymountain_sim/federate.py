@@ -179,6 +179,9 @@ class FederateConfig(BaseModel):
     period_s: float = 1.0
     endpoint: str
     accepted_updates: list[str]
+    #: ``"<device>.<point>"`` -> the lowest and highest value the equipment
+    #: takes: the ``range`` of the written tag in plant.yaml.
+    update_ranges: dict[str, tuple[float, float]] = Field(default_factory=dict)
     publications: list[Publication]
     subscriptions: list[Subscription] = Field(default_factory=list)
     input_defaults: dict[str, float] = Field(default_factory=dict)
@@ -389,6 +392,10 @@ class Federate:
         Any other value must be a finite number or a boolean; the models read
         commands with ``float()`` and ``bool()``, so anything else would stop
         the federate at its next step instead of here.
+
+        A number outside the tag's range acts as the nearest end of it, and
+        reads back so: a register holds up to 6553.5 %, but a drive or a valve
+        does not go past 100 %.
         """
         device, _, point = tag.partition(".")
         if device not in self.devices:
@@ -398,6 +405,9 @@ class Federate:
             return
         if not isinstance(value, bool | int | float) or not math.isfinite(value):
             raise ValueError(f"{tag}: a write must be a finite number or a boolean")
+        if tag in self.cfg.update_ranges:
+            low, high = self.cfg.update_ranges[tag]
+            value = min(max(value, low), high)
         self.commands[tag] = value
         self.external += 1
         self.last_write_t = self.t

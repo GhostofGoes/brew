@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import tempfile
 from collections.abc import Sequence
@@ -11,9 +12,9 @@ from pathlib import Path
 from plantgen.allocate import allocate
 from plantgen.checks import file_checks, plant_checks
 from plantgen.model import PlantError, load, load_file
-from plantgen.render import render_all
+from plantgen.render import GENERATOR, render_all
 
-#: The repository root (this file is tools/plantgen/plantgen/cli.py).
+#: The topology directory (this file is tools/plantgen/plantgen/cli.py in it).
 TOPOLOGY_DIR: Path = Path(__file__).resolve().parents[3]
 DEFAULT_PLANT: Path = TOPOLOGY_DIR / "plant" / "plant.yaml"
 
@@ -46,6 +47,20 @@ def write(files: dict[str, str], out_dir: Path) -> None:
         path = out_dir / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def replaceable(out_dir: Path) -> bool:
+    """Whether :func:`write` may prune ``out_dir``: it is new, empty, or holds
+    plantgen's own output."""
+    if not out_dir.exists():
+        return True
+    if not out_dir.is_dir():
+        return False
+    try:
+        tags = json.loads((out_dir / "tags.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return not any(out_dir.iterdir())
+    return isinstance(tags, dict) and tags.get("generator") == GENERATOR
 
 
 def diff(expected: Path, committed: Path) -> list[str]:
@@ -81,7 +96,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument(
         "--out",
         type=Path,
-        help="output directory for one variant (default: "
+        help="output directory for one variant, new, empty, or written by "
+        "plantgen before: any other file in it is deleted (default: "
         "<plant dir>/generated/<variant>)",
     )
     ap.add_argument(
@@ -102,6 +118,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
     else:
         variants = [args.variant]
+    if args.out is not None and not args.check and not replaceable(args.out):
+        print(
+            f"plantgen: {args.out} holds files that plantgen did not write, and they "
+            "would be deleted; give --out a new or empty directory",
+            file=sys.stderr,
+        )
+        return 2
     status = 0
     for variant in variants:
         out_dir: Path = args.out or plant_path.parent / "generated" / variant

@@ -14,7 +14,9 @@ python -m plantgen --check            # fail if any committed variant is stale
 python -m pytest                      # unit and consistency tests
 ```
 
-`--out DIR` writes one variant somewhere else (it needs `--variant`).
+`--out DIR` writes one variant somewhere else (it needs `--variant`). A run
+deletes every file of the output directory that it does not write, so `DIR` must
+be new, empty, or an earlier plantgen output; plantgen refuses any other.
 
 ## Variants
 
@@ -57,7 +59,8 @@ and every file starts with or carries `generator` and `variant`.
 
 The `phenix/*.yaml` files are complete app entries (`name`, `metadata`,
 `hosts`) that `sync.py` embeds verbatim into
-`topology/phenix-configs/scenario-<variant>.yml`.
+`topology/phenix-configs/scenario-<variant>.yml` (`soh` with the hand-written
+checks added, below).
 
 ### Addressing conventions
 
@@ -93,6 +96,7 @@ and the docstring of `plantgen/allocate.py`. In short:
  federates: {<name>: {
    host, period_s, endpoint,                  # endpoint is "<name>/updates"
    accepted_updates: ["<device>.<point>", ...],
+   update_ranges: {"<device>.<point>": [low, high]},   # written tags with units
    publications: [{key, type, units, tag?, unit?, device?, device_type?, zone?, point?, output?}],
    subscriptions: [{key, type, units}],
    input_defaults: {<key>: value},            # inputs whose publisher is not in the variant
@@ -110,7 +114,10 @@ Keys follow the phenix ot-sim app: `<federate>/<device>.<point>` for device
 points, `<federate>/<output>` for other outputs. Loads
 (`plant.yaml` `loads`) add `<federate>/load.<name>.kw` publications, matching
 power subscriptions, and `power/bus.<bus>.energized` publications that each
-load's federate subscribes to. `unit_outputs` add `<federate>/<unit>.<key>`
+load's federate subscribes to. `update_ranges` holds the `range` of each written
+tag that has units: the federate holds a write to it, because a register takes
+values that the equipment does not. A written tag without units is a code or a
+counter, and has no entry. `unit_outputs` add `<federate>/<unit>.<key>`
 publications (unit id in lower case, `cellar/fv101.level_pct`), and `snapshot`
 adds subscriptions to the snapshot federate (below). `federate_count` counts the sim federates plus
 one I/O federate per HELICS-backed field host; the `cherrymountain` app uses it
@@ -278,7 +285,8 @@ dmz-jump, wazuh, the BBMD hosts), else derived from its role: `sim` →
 `fep`/`dnp3-master` → `rio`, `plc` → `openplc`, `scada` → `fuxa`, `historian`
 → `historian`, `ews` → `ews`. The shapes are the app's metadata models
 (`apps/cherrymountain_apps/cherrymountain/metadata.py`); the tests compare the
-block with the app's `app-<variant>.yml` fixtures.
+ci and full blocks with the app's `app-ci.yml` and `app-full.yml` fixtures, and
+the lite block with the full one less `wazuh` and `dmz-jump`.
 
 ### `phenix/soh.yaml`
 
@@ -289,7 +297,10 @@ to its field devices, each FUXA to what it polls on its northbound port or with 
 BACnet ReadProperty UDP probe, the FEP to its upstream devices, the DNP3 master
 to the FEP) plus the conduits listed under `soh.conduits`. Flows with a host
 outside the variant are dropped. Processes, listeners, and containers come
-from per-role profiles and per-host additions in plant.yaml.
+from per-role profiles and per-host additions in plant.yaml. `sync.py` adds the
+checks that are written by hand (blocked paths, services, more conduits) from
+`topology/plant/soh/<variant>.yaml`, and fails when that file repeats an entry of
+this one.
 
 ### `phenix/wireguard.yaml`
 
@@ -359,12 +370,18 @@ slice it has:
 `plantgen` runs these on every generation, and the tests run them on every
 variant ([DESIGN.md §17](../../../docs/DESIGN.md#17-testing-and-validation)):
 
+- Every name that plant.yaml refers to exists in it (hosts, VLANs, areas, units,
+  federates, variants, and roles), and every FUXA tag pattern matches a tag. The
+  whole file counts, because a variant leaves out what it does not have.
 - Unique tag names; every tag has an owner (a PLC, or the BACnet controller);
   every field point is bound to exactly one tag.
 - Analog ranges fit `uint16` (or `int16` for signed points) after scaling.
 - Every alarm is rationalized (priority, cause, consequence, action, response
   time), has a limit inside its range, at most one alarm per kind per tag,
-  and an existing suppression bit of the same owner.
+  and an existing suppression bit of the same owner. It can clear: the limit
+  less the deadband is inside the range. The limits of one tag are in order
+  (lowlow, low, high, highhigh), a setpoint has the scaling and unit of its PV,
+  and every `alarm_rationale` entry is used.
 - No register gaps in any block; ot-sim, modbus_master, modbus_slave, and
   FUXA addresses agree, each re-derived from the rendered files; BACnet
   instances agree between the app block, the FUXA tags, and the object table.

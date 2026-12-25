@@ -180,19 +180,34 @@ END_CONFIGURATION
 """
 
 
-def assigned(source: str, var: str) -> bool:
-    return re.search(rf"^\s*{re.escape(var)}\s*:=", source, re.MULTILINE) is not None
+def without_comments(source: str) -> str:
+    """The source as strucpp reads it: ``(* *)`` comments can hold others, and
+    ``//`` comments out the rest of a line."""
+    inner: str = r"\(\*(?:(?!\(\*|\*\)).)*\*\)"
+    found: int = 1
+    while found:
+        source, found = re.subn(inner, "", source, flags=re.DOTALL)
+    return re.sub(r"//.*", "", source)
+
+
+def assigned(statements: str, var: str) -> bool:
+    """Whether a statement assigns ``var``, wherever it is on its line and in any
+    case. ``statements`` has no comments and no VAR sections, whose initial
+    values look the same."""
+    return re.search(rf"(?<![\w.]){re.escape(var)}\s*:=", statements, re.IGNORECASE) is not None
 
 
 def check(source: str, located: dict[str, Located], tags: dict[str, Tag], alarms: list[Alarm]) -> list[str]:
     """Problems in the hand-written program (before the alarm logic is added)."""
     problems: list[str] = []
+    source = without_comments(source)
+    statements: str = VAR_SECTION.sub("", source)
     for m in re.finditer(r"^\s*SCAN_MS\s*:\s*\w+\s*:=\s*(\d+)\s*;", source, re.MULTILINE):
         if int(m.group(1)) != SCAN_MS:
             problems.append(f"SCAN_MS is {m.group(1)}, but the task interval is {SCAN_MS} ms")
     alarm_bits: set[str] = {st_name(a.name) for a in alarms}
     for name in sorted(alarm_bits):
-        if assigned(source, name):
+        if assigned(statements, name):
             problems.append(f"{name}: alarm bits are generated; the program must not assign them")
     by_st: dict[str, Tag] = {st_name(t.name): t for t in tags.values()}
     for var in located.values():
@@ -201,7 +216,7 @@ def check(source: str, located: dict[str, Located], tags: dict[str, Tag], alarms
         rio_out: bool = bool(re.fullmatch(r"%Q[XW]1\d\d(\.\d)?", var.iec))
         tag: Tag | None = by_st.get(var.name)
         computed: bool = tag is not None and tag.source == "plc" and tag.type in ("analog-read", "binary-read")
-        if (rio_out or computed) and not assigned(source, var.name):
+        if (rio_out or computed) and not assigned(statements, var.name):
             kind: str = "RIO output" if rio_out else "PLC-computed tag"
             problems.append(f"{var.name}: {kind} is never assigned")
     return problems
@@ -222,7 +237,7 @@ def name_collisions(full: str) -> list[str]:
     identifiers are case-insensitive, so ``CMD_SCANS`` and ``cmd_scans`` are one
     name, and strucpp refuses the program."""
     problems: list[str] = []
-    text: str = re.sub(r"\(\*.*?\*\)", "", full, flags=re.DOTALL)
+    text: str = without_comments(full)
     for unit in POU.finditer(text):
         seen: dict[str, str] = {}
         for section in VAR_SECTION.finditer(unit.group(3)):

@@ -1073,7 +1073,7 @@ counts 8 alarms, the four sensors' high and critical alarms.
 
 **Rogue Modbus master (spunding).** A host on FIELD-CEL writes a 30 psig spunding
 setpoint to FV-102 every minute, above the 15 psig relief limit (the harness's
-`spunding-attack`).
+`spunding-attack`). The positioner holds it at the top of its range, 27.9 psig.
 
 ![Fermenters scene during the spunding attack](docs/examples/viz-fermenters-psv-lift.png)
 
@@ -1083,7 +1083,7 @@ lifted, venting 25 g/s into the cellar, and the findings that name the setpoint.
 ![Cellar view during the spunding attack](docs/examples/fuxa-scenario-spunding-attack-cellar.png)
 
 The **Cellar** screen of the same moment, with the alarm list open over the trends:
-FV-102's spunding setpoint at 42.1 psia (30 psig) and its head pressure at 27.1 psia,
+FV-102's spunding setpoint at 40.0 psia (27.9 psig) and its head pressure at 27.1 psia,
 with the triangle flag beside the pressure scale and the high-pressure alarm in the
 list. The stage lamps show FV-102 fermenting, FV-103 resting, and FV-104 crashing, and
 FV-101 empty. The staged temperature setpoints follow the profile's rule: FV-102 at
@@ -1146,7 +1146,7 @@ the scenario beside them.
 
 | Path | Contents |
 |---|---|
-| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 524 tags, 99 alarms) and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
+| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 524 tags, 99 alarms), the hand-written State of Health checks (`soh/{full,lite}.yaml`), and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
 | `topology/tools/plantgen/` | Generator: tags, addresses, the ot-sim, ntp, soh, wireguard, helics, and cherrymountain app blocks, HELICS lists, OpenPLC, FUXA, BACnet, DNP3, and SCORCH inputs ([README](topology/tools/plantgen/README.md) documents every output) |
 | `sim/` | `cherrymountain_sim`: the weather, brewhouse, cellar, utilities, packaging, power (OpenDSS), and building federates, the sim-ctl event API, and an offline harness, with tests ([README](sim/README.md)) |
 | `topology/recipes/` | `fire-of-the-phenix.json`, the flagship recipe in BeerJSON; the batch engine and the simulation brew from it |
@@ -1237,7 +1237,7 @@ python tools/netcheck/run_netcheck.py                        # IP plan, conduit 
 python topology/fuxa/build_project.py --all --check          # FUXA projects are current
 python plc/plc-cellar/assemble.py                            # PLC program matches alarms.json and the I/O map
 plc/plc-cellar/build_zip.sh --check                          # the committed ZIP is a fresh build (needs Node 22+)
-(cd tests/integration && python -m pytest)                   # ot-sim hand-render equals the phenix app
+(cd tests/integration && python -m pytest)                   # ot-sim hand-render equals the phenix app; checks of the Docker test
 ```
 
 `assemble.py --iec2c <path>` also compiles the PLC program with matiec.
@@ -1367,8 +1367,9 @@ it matters):
   and soc-purple's `kali-purple` (inet-traffic's `cm-svc-protonuke` is a copy of
   `cm-svc`). None has been built on a phenix host yet.
 - **Generated blocks.** `ot-sim`, `cherrymountain`, `helics`, `ntp`, and
-  `wireguard` come from plantgen through `sync.py`; the soh checks of plantgen
-  are merged into the hand-written ones.
+  `wireguard` come from plantgen through `sync.py`. The `soh` block is
+  plantgen's checks and the hand-written ones of `topology/plant/soh/`, which
+  `sync.py` puts together.
 
 ## Applying the full design
 
