@@ -1045,8 +1045,10 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
                         f"dmz-vpn peer AllowedIPs must be the vendor tunnel address only, found {sorted(peers_srv)}",
                     )
                 )
-            if srv.get("boot") is not True:
-                out.append(_err(c, "dmz-vpn wireguard needs boot: true"))
+            for host, md in hosts.items():
+                # Without it phenix writes wg0.conf and leaves the tunnel down.
+                if md.get("boot") is not True:
+                    out.append(_err(c, f"{host} wireguard needs boot: true"))
     mirror: m.App | None = v.scenario.app("mirror")
     if mirror is not None:
         # Anything else leaves Malcolm blind. The app adds the interface to the host, with
