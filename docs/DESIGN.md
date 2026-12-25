@@ -30,7 +30,7 @@ phenix host.
 | 0: Spikes | **Done.** Ten spikes are go; the TheHive case-management spike is a no, with DFIR-IRIS deferred to [future work](FUTURE_WORK.md#soc-case-management-with-dfir-iris) | Nothing. What each spike left untested is in its row of [§18](#18-implementation-roadmap) |
 | 1: Network | **Built, checked statically.** The topology modules, the firewall rulesets, the services on ot-svc, both BBMDs, the post-boot VyOS script, and the SoH probes. `netcheck` compares all of it with the conduit matrix | The VM run: every conduit and every blocked path under SoH, and the VyOS script on VyOS |
 | 2: Simulation | **Built, run offline.** `plant.yaml`, plantgen, the seven federates, ground truth, and the offline harness ([§9.6](#96-implementation-status-and-validation)). A simulated brewer, cellar crew, and line operator do the hand work, so beer moves from the brewhouse to the filler over days. The whole plant ran offline for 54 simulated hours | The ot-sim `logic` blocks, and a 24 h soak under HELICS |
-| 3: Control | **Built, run offline.** All five PLC programs and their full and lite ZIPs, with the alarm logic generated from `alarms.json`, the hardwired CO₂ interlock ([§6.7](#67-cellar-co2-life-safety-interlock)), the peer reads, the fermentation profile, and the packaging line's operator panel. All five run in the tests as compiled programs: four against the federates, and plc-utilities (its CIP sequence) with its inputs set by hand. The scada-fuxa and bas-fuxa projects are generated, with a process graphic for each area, each run in a real FUXA server against a stand-in plant ([topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)); the batch engine brews a double-brew day unattended in the offline federation and ran in a real FUXA server against a stand-in PLC, with the operator sign-in and the kiosk's automatic sign-in. The `cherrymountain` app provisions the PLCs, FUXA, the historian, and the kiosks | The full and lite programs in an OpenPLC runtime, plc-utilities against the federates, and FUXA writing to plc-brewhouse over OPC UA |
+| 3: Control | **Built, run offline.** All five PLC programs and their full and lite ZIPs, with the alarm logic generated from `alarms.json`, the hardwired CO₂ interlock ([§6.7](#67-cellar-co2-life-safety-interlock)), the peer reads, the fermentation profile, and the packaging line's operator panel. All five run in the tests as compiled programs against the federates. The scada-fuxa and bas-fuxa projects are generated, with a process graphic for each area, each run in a real FUXA server against a stand-in plant ([topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)); the batch engine brews a double-brew day unattended in the offline federation and ran in a real FUXA server against a stand-in PLC, with the operator sign-in and the kiosk's automatic sign-in. The `cherrymountain` app provisions the PLCs, FUXA, the historian, and the kiosks | The full and lite programs in an OpenPLC runtime, and FUXA writing to plc-brewhouse over OPC UA |
 | 4: Power and BAS | **Built, run offline.** The power and building federates. `plc-power` does load shed, staged restoration, and BESS dispatch, and schedules the on-peak shift, the recharge, the monthly demand reset, and the weekly genset exercise from the ATS controller's clock ([§12.1](#121-openplc-v4-runtime-v3-fallback)). The BAS controllers serve BACnet through the ot-sim BACnet module in this repository ([§16](#16-new-and-extended-software)), tested against BACpypes3 and BAC0 clients | The outage and CO₂ scenarios on a VM, and FUXA reading the controllers through the BBMDs |
 | 5: SOC and remote access | **Built, run in part outside a VM.** Images and boot provisioning for Malcolm, Wazuh, WireGuard, Guacamole, and the desktops; the Suricata rules (checked on Suricata 7.0.3, 8.0.2, and Malcolm's 8.0.7), the Zeek script (checked in Malcolm's Zeek image), and the Wazuh rules (checked in Wazuh 4.14.1 logtest), each with tests; per-experiment vendor and WireGuard secrets. Later reviews of both configurations against the source and documentation of Malcolm 26.10.0 and Wazuh 4.14.10 changed them ([§14](#14-blue-team-monitoring)). Malcolm's provisioning and its capture containers then ran for real outside a VM (all 40 Suricata rules on 8.0.7, all 16 Zeek notices, and Arkime's sessions from the rotated pcap, on a stand-in for the mirror port), and so did the Guacamole stack; the Wazuh changes ran through the offline evaluator and an emulation of the unit's sandbox, not in logtest | Everything on a VM and under systemd: the mirror's feed into Malcolm, with Logstash, NetBox, and Strelka, which no run started; the Wazuh first-boot setup, the agents, and syslog; and the vendor's path end to end |
 | 6: Polish | **Started.** `cm-viz`, the white cell's 3D view, built and tested offline ([§15.10](#1510-white-cell-3d-view-cm-viz)); `plantevent` and the four plant-driving SCORCH runs ([§15.6](#156-scorch-pipelines)); the operations runbook ([§15.9](#159-operations)); the brand on every screen ([§15.11](#1511-brand)); nine test suites in prek and CI | The Builder package, an e2e run on a VM, cm-viz in the range with its operator-view relay, and the upstream pull requests (the ot-sim BACnet module and the `ot-sim` app's support for it are on fork branches) |
@@ -667,11 +667,11 @@ flowchart LR
     ([§6.7](#67-cellar-co2-life-safety-interlock)).
   - Water: an RO skid (permeate flow, conductivity) and a carbon filter.
   - Wastewater neutralization: a tank with pH, caustic and acid dosing
-    pumps, and a discharge valve.
-  - CIP skid: caustic, acid/sanitizer, and hot water tanks; supply and
-    return pumps; a steam heater; conductivity and temperature; a return
-    flow switch; swing-panel proximity switches. Circuits: brewhouse,
-    FV-101…104, BBT-201/202, transfer lines.
+    pumps, and a discharge valve that fails closed.
+  - CIP skid: a caustic tank held hot by steam, water and acid/sanitizer
+    tanks at room temperature; supply and return pumps (on MCC-1);
+    conductivity and temperature; a return flow switch; swing-panel
+    proximity switches. Seven circuits: brewhouse, FV-101…104, BBT-201/202.
 - **Control:**
   - Chiller staging on glycol supply temperature (setpoint 28 °F).
   - Glycol pump pressure control.
@@ -683,14 +683,24 @@ flowchart LR
   - The chiller's refrigerant detector (R-410A, 45 lb charge; High alarm at the
     1,000 ppm exposure limit) and, in ground truth, its charge record
     ([§18A.3](#18a3-life-safety-fire-and-equipment)).
-  - Wastewater: pH is dosed toward 7. The discharge valve is permitted
-    only while pH is within 6.0–9.0.
+  - Wastewater: caustic is dosed below pH 6.5 until 7.0, and acid above 8.5
+    until 8.0. The discharge valve is permitted only while pH is within
+    6.0–9.0.
   - CIP sequence: pre-rinse → caustic (about 175 °F / 80 °C, 1.5–2%) →
-    rinse → acid (periodic, for example weekly) → rinse → sanitize (PAA,
-    ambient). The route must be verified first, and the return flow must be
-    proven within 30 s of the pumps starting. A wash without it is held with
-    its pumps off and alarms (`UTL.CIP.XA01.PV`) until the operator commands
-    Hold and Resume, or Abort.
+    rinse → acid → rinse → sanitize (PAA, ambient). As built, every wash has
+    all six steps, the acid one too, and each takes 5 minutes (compressed for
+    the range). The route must be verified first. The wash keeps the circuit
+    it was started on: the selector is written back until the wash ends.
+  - A wash is held with its pumps off, and alarms (`UTL.CIP.XA01.PV`), when
+    the return flow is not proven within 30 s of the pumps starting, when the
+    swing panel leaves the circuit, or when the vessel is locked out for entry
+    (or plc-cellar, which says so, cannot be read). It stays held until the
+    operator commands Hold and Resume, or Abort. A cellar transfer only pauses
+    it. Either way the step then starts over, and the rest of the wash is a
+    verification record of its own.
+  - The CIP temperature alarm is enabled only in the caustic step, the one
+    that is heated: a healthy step is within 5 °F of the setpoint in about
+    160 s, and the alarm comes after 4 minutes.
   - A peer interlock with `plc-cellar` uses Modbus reads
     ([§6.6](#66-cross-system-interactions)).
 
@@ -868,7 +878,8 @@ carbonation inhibit, with a second relay:
    once the relay has been healthy for 60 s. The policy's 30,000 ppm tier is
    latching, which this provides at the shutoff. The latch arms the first
    time the relay is healthy after the PLC starts, so a power-up is not a
-   trip.
+   trip. The latch is an internal, retained variable, and the tag is its copy:
+   neither a restart of the PLC nor a write to the tag reopens the supply.
 
 **Why plc-utilities, not the cellar relay path.** The valve is on
 rio-utilities and belongs to plc-utilities' I/O; plc-cellar has no output
@@ -975,13 +986,14 @@ flowchart TB
 | Keg washer heater | 12 | About 250 h/yr | 3 |
 | Air compressor (15 hp) | 12 (input) | Cycling, about 25% | 26 |
 | Mill, rake, pumps (MCC-1) | 15 | Brew days, about 40% | 6 |
+| CIP supply and return pumps (MCC-1) | 3 | About 330 washes of 30 min | 0.5 |
 | Exhaust and makeup-air fans (purge fans on EP-1) | 6 | Brew days and purge events, about 1,200 h | 7 |
 | Taproom RTU, DX cooling (gas heat) | 12 | About 1,400 full-load-equivalent hours | 17 |
 | Cold room condensing unit, incl. defrost and evaporator fans (EP-1) | 3 | About 50% | 13 |
 | Lighting, plugs, office IT (LP-1) | 16 | About 30% | 42 |
 | OT and network racks (EP-1) | 2 | Continuous | 18 |
 | RO skid, dosing, misc. | 4 | About 2,000 h | 8 |
-| **Total** | **329 nameplate** | | **about 370** (≈150 kWh/bbl) |
+| **Total** | **332 nameplate** | | **about 370** (≈150 kWh/bbl) |
 
 - **Peaks.** A brew day with no packaging peaks near 300 kW (boiler,
   chiller, MCC, fans, air, HVAC, base loads). Brew days are scheduled away
@@ -1414,7 +1426,7 @@ flowchart LR
 
 | Federate | Host | Step | Publishes (examples) | Subscribes (examples) |
 |---|---|---|---|---|
-| `weather` | sim-ctl | 1 s (the weather itself changes each minute) | `weather/ambient.temp_f`, `weather/ghi.wm2`, `weather/pressure.kpa` | The KPI keys and the 3D view's keys (`plant.yaml` `snapshot`; 191 in full and lite), served as `GET /api/v1/state` and `/kpis` ([§9.5](#95-scenario-events-and-ground-truth)) |
+| `weather` | sim-ctl | 1 s (the weather itself changes each minute) | `weather/ambient.temp_f`, `weather/ghi.wm2`, `weather/pressure.kpa` | The KPI keys and the 3D view's keys (`plant.yaml` `snapshot`; 192 in full and lite), served as `GET /api/v1/state` and `/kpis` ([§9.5](#95-scenario-events-and-ground-truth)) |
 | `brewhouse` | sim-process | 1 s | `brewhouse/<device>.<point>`, `brewhouse/load.mcc1.kw` | `brewhouse/updates` (endpoint), `power/bus.mcc1.energized`, `weather/pressure.kpa` |
 | `cellar` | sim-process | 1 s (kinetics compressed; exported fluxes real-time-equivalent, [§9.4](#94-time-and-initial-state)) | `cellar/fv101-side.temp_f`, `cellar/co2.vent_gps`, `cellar/clock.sim_hours` | `cellar/updates`, `utilities/glycol.supply_f`, `weather/pressure.kpa` |
 | `utilities` | sim-process | 1 s | `utilities/glycol.supply_f`, `utilities/load.boiler.kw`, `utilities/load.chiller.kw` | `utilities/updates`, `weather/ambient.temp_f` |
@@ -1579,8 +1591,15 @@ names CoolProp, it is the reference value.
 
 - Lumped first-order models with tank volumes, mass balances, and
   pH/conductivity mixing.
+- The neutralization tank is on the plant's drains and on the MSB: without
+  that bus the dosing pumps stop and the discharge valve closes. What does not
+  fit in a full tank spills, with its share of the acid or caustic, and is on
+  record.
 - CIP is a sequence model with temperature, conductivity, and flow, driven
-  by PLC commands.
+  by PLC commands. The caustic comes from a tank that steam holds at 80 °C, so
+  the supply takes its temperature in about 3 minutes. With the steam valve
+  shut or the boiler out it does not get there, and the wash is not verified.
+  Rinse water and acid come at room temperature, 20 °C.
 
 **Bottling** (`packaging`)
 
@@ -1741,7 +1760,7 @@ values:
 | Fire of the Phenix | 68.0 IBU on site, 74.9 IBU at sea level |
 | HX ε | 0.870 |
 | Zahm-Nagel | 12.8 psig on site; Henry's law within 6 % |
-| Feeder voltages | ANSI C84.1 Range A up to 329 kW; 0.984 pu at full load |
+| Feeder voltages | ANSI C84.1 Range A up to 332 kW; 0.980 pu at the main switchboard at full load |
 | BESS | Holds the import at about 240 kW |
 | Genset | Carries EP-1 at 10 s |
 | Peak shaving | $19,140 per 50 kW-year |
@@ -1750,8 +1769,8 @@ values:
 | Relief valves | A 30 psig spunding setpoint holds FV-102 between 13.5 and 15.5 psig with repeated lifts, all vented gas reaching the room; a forced stone lifts the BBT PSV; normal carbonation peaks at 25.4 psia (13.3 psig) at 2.6 vol and 25.6 psia at 2.8 and 3.0 vol over 6 h, never over the 26.1 psia alarm and with no lift (`test_relief.py`) |
 | KPI API | After 2.5 h offline: 2,376 bottles, 28 kegs, 221 kWh, 128 kW demand, 21.2 TTB barrels, 12.04 fl oz mean fill |
 | Genset exercise (NFPA 110, 40 CFR 60.4211(f)) | A remote start transfers EP-1 and runs 33 kW for 40 min: logged as an exercise that met 30 min at 30 % of nameplate; the everyday 15 kW does not until a 40 kW load bank is added; an outage during a test is logged as an emergency run; test hours accrue against the 100 h/yr cap |
-| Wastewater discharge record (40 CFR 403.5, POTW permit) | A pH 12 caustic slug with the discharge valve commanded is inhibited (120 s inhibited, 1 event); the discharge that follows stays inside 6.0–9.0; hourly samples accumulate |
-| CIP verification record | A 60 min caustic wash on FV-102 is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min); a 2 min rinse is logged and not verified |
+| Wastewater discharge record (40 CFR 403.5, POTW permit) | A pH 12 caustic slug with the discharge valve commanded is inhibited (120 s inhibited, 1 event); the discharge that follows stays inside 6.0–9.0; hourly samples accumulate; an inhibit across midnight is on both days' records and once in the KPI, which counts the run |
+| CIP verification record | A six-step wash run by the compiled plc-utilities reaches 174 °F and is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min over the wash), three times in a row; the same wash with the boiler tripped, or the steam valve stuck shut, alarms in the caustic step and is not verified; a 2 min rinse is logged and not verified |
 | Fill level (NIST HB 133 Table 2-6, 27 CFR 25.142(d)) | 5,000+ bottles in a shift: rejects below 11.5 fl oz under 1 %, lot mean at or above 12 fl oz, quarterly barrel-equivalent variance inside 0.5 %, packaged barrels per the 25.158 case table |
 | 12 h offline run | 2 brews, 14,327 bottles, 227 kW peak |
 
@@ -4141,7 +4160,7 @@ Python (Pydantic frames, `websockets` 17).
 
 **Data path.** The weather federate on sim-ctl subscribes to the snapshot keys
 (`plant.yaml` `snapshot`: the cellar vessels and relief valves, the cellar air
-and ventilation, every power point and load, and the KPI keys; 191 in full and
+and ventilation, every power point and load, and the KPI keys; 192 in full and
 lite) and serves them as `GET /api/v1/state` on `127.0.0.1:8080`
 ([§9.5](#95-scenario-events-and-ground-truth)). Truth that no device measures
 comes from the cellar's per-vessel outputs (fill, spunding, PSV, and leak
@@ -4197,7 +4216,7 @@ bucket through a cc tunnel and hands the operator's values to the page.
 browsers. About 2.2 MB of static files (three.js unminified) load once per
 browser: a later load asks with the files' ETags, gets 304 replies, and moves a
 few kB. Frames are about 16 to 32 kbit/s per viewer. The weather federate
-gains 191 subscriptions. sim-ctl stays 2 vCPU / 6 GB, and the host-fit budget
+gains 192 subscriptions. sim-ctl stays 2 vCPU / 6 GB, and the host-fit budget
 ([§11](#11-node-inventory-and-resources)) is unchanged. No `cm-desktop` change:
 the spike found that a range desktop needs `--enable-unsafe-swiftshader` to
 render WebGL at all, but it recommends against an in-range renderer, and the
@@ -4216,7 +4235,7 @@ second load transfers, and that no two texts of the 2.5D drawing overlap. `viz/t
 renders the documented views from the real federates.
 
 **Not done yet** ([FUTURE_WORK.md](FUTURE_WORK.md#the-white-cells-3d-view)). The phenix run of the spike plan (the view through a real
-cc tunnel, frame age at the 95th percentile, the effect of the 191
+cc tunnel, frame age at the 95th percentile, the effect of the 192
 subscriptions on the federation's timing over an hour), the operator-view
 relay (phase 2), replay from the ground-truth OpenSearch, and a brewhouse
 scene.
@@ -4419,8 +4438,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   plc-power against its model, plc-brewhouse with the FUXA batch engine
   through a double-brew day, plc-cellar's fermentation profile in control of
   the cellar federate, plc-packaging's shift start, and plc-utilities' CIP
-  sequence with inputs set by hand. plc-brewhouse and plc-packaging also run
-  as Python ports of their phases.
+  sequence, in control of the utilities federate and with inputs set by hand.
+  plc-brewhouse and plc-packaging also run as Python ports of their phases.
 - **SOC tests (the `cm-soc-tests` hook).** The Wazuh decoders and rules against
   sample lines, the Suricata rules and the Zeek script against the topology's
   addresses (and against the pcaps when Suricata and Zeek are installed; CI
@@ -4695,7 +4714,7 @@ lists everything that is left to do.
 | Risk | Mitigation |
 |---|---|
 | A stopped or faulted OpenPLC v4 runtime may drive every output to 0, where this design assumes the remote I/O keeps the last commands ([§6.7](#67-cellar-co2-life-safety-interlock)). OpenPLC's `docs/ARCHITECTURE.md` (watchdog) says a stop writes 0 to all `%Q` and pushes it in a final I/O cycle. For plc-power, 0 on `PWR.MAIN.HS01.CMD` opens the main breaker ([the PLC review](plc-secure-coding-review.md), F2) | Unverified either way: read in the runtime's documentation, not run. Check it on the first VM run (stop plc-power, read 52-M). If it is so, make 0 the safe state of every command or have the remote I/O hold on a lost master, and correct §6.7 |
-| The PLC programs have no security layer: no practice of the Top 20 Secure PLC Coding Practices is met by all of them. For example, a PLC restart or one Modbus write clears the entry permits, the entry-violation latches, and the CO₂ shutoff latch ([the PLC review](plc-secure-coding-review.md), F1) | Open: the review's findings are the list for [future work](FUTURE_WORK.md#plc-programs-that-follow-the-top-20-secure-plc-coding-practices); the plain defects it found are fixed |
+| The PLC programs have no security layer: no practice of the Top 20 Secure PLC Coding Practices is met by all of them. For example, a PLC restart or one Modbus write clears the entry permits and the entry-violation latches ([the PLC review](plc-secure-coding-review.md), F1) | Open: the review's findings are the list for [future work](FUTURE_WORK.md#plc-programs-that-follow-the-top-20-secure-plc-coding-practices); the plain defects it found are fixed |
 | OpenPLC v4 has no documented unattended ST → ZIP path, and plugin configs live inside the ZIP | Headless `build_zip.sh` with strucpp pinned; `generated_debug.cpp` required; configs in `conf/`; OPC UA configs derived from the debug map (§12.1). v3 fallback retired. Open: VM reboot, and the memory of a full-size compile (161 MiB steady, 361 MiB peak for a three-variable program) |
 | FUXA project JSON schema is undocumented and changes between releases | Pin the version; generate from a skeleton exported by that version. `cm-fuxa-check` keeps the projects current in CI; the import is tested by hand in a real FUXA (the Docker integration test, [§17](#17-testing-and-validation)) |
 | Three Modbus addressing conventions | `plantgen` single source; CI gap/mismatch checks |

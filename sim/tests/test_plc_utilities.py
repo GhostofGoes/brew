@@ -1,14 +1,25 @@
-"""plc-utilities' CIP sequence, in the program itself.
+"""plc-utilities' CIP sequence and CO2 shutoff latch, in the program itself.
 
 The full and lite plants' program (``plc/plc-utilities/plc-utilities.st``) is
 compiled by strucpp and g++ (``st_engine.py``) and scanned here with its inputs
-set by hand. The tests skip where the toolchain is not installed.
+set by hand, and, for whole washes, in control of the utilities federate. The
+tests skip where the toolchain is not installed.
 """
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 import st_engine
+
+from cherrymountain_sim.federate import HelicsConfig
+from cherrymountain_sim.local import LocalFederation
+from cherrymountain_sim.plcloop import PlcLink
+from cherrymountain_sim.utilities import CIP_MIN_CAUSTIC_F, CIP_ROOM_C, CIP_ROUTES, UtilitiesFederate
+
+GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full"
 
 SCAN_NS: int = 100_000_000  # the task interval: 100 ms
 START, HOLD, ABORT, RESUME = 1, 2, 3, 0
@@ -72,7 +83,7 @@ class Bench:
 
     @property
     def flow_lost(self) -> tuple[int, int]:
-        """The held-for-no-flow state and its alarm bit."""
+        """The held state (no return flow, or the route lost) and its alarm bit."""
         return self.plc.get("UTL_CIP_XA01_PV"), self.plc.get("UTL_CIP_XA01_ALM_STATE")
 
 
@@ -181,6 +192,222 @@ def test_a_start_without_a_route_is_dropped(template: st_engine.CompiledPlc) -> 
     assert b.step == 0 and b.plc.get("UTL_CIP_XC01_CMD") == 0
     b.scan(20, UTL_CIP_ZS02_PV=1)  # swinging the panel later must not start the wash
     assert b.step == 0
+
+
+def test_a_start_on_a_held_wash_leaves_it_held(template: st_engine.CompiledPlc) -> None:
+    """Start and Hold share one register. A refused start used to leave 0 there,
+    which is Resume, so the pumps of a held wash started again."""
+    b = Bench(template)
+    b.line_up()
+    b.command(START)
+    b.seconds(STEP_S + 60)
+    b.command(HOLD)
+    assert b.step == 2 and b.pumps == (0, 0)
+    b.command(START)
+    b.seconds(10)
+    assert b.pumps == (0, 0) and b.plc.get("UTL_CIP_XC01_CMD") == HOLD
+    b.command(RESUME)
+    assert b.step == 2 and b.pumps == (1, 1)
+    # nothing is left of the hold once the wash has ended
+    b.command(HOLD)
+    b.command(ABORT)
+    assert b.step == 0 and b.plc.get("UTL_CIP_XC01_CMD") == 0
+    b.command(START)
+    assert b.step == 1 and b.pumps == (1, 1)
+
+
+@pytest.mark.parametrize("lost", ["UTL_CIP_XS05_PV", "UTL_CIP_ZS02_PV"])
+def test_a_wash_that_loses_its_route_stays_held(template: st_engine.CompiledPlc, lost: str) -> None:
+    """An entry permit on the vessel, or a swung panel, used to hold the wash only
+    while it lasted: the pumps and the caustic started again on the next scan after
+    it, whenever that was, and nothing alarmed."""
+    b = Bench(template)
+    b.line_up()
+    b.command(START)
+    b.seconds(STEP_S + 60)
+    assert b.step == 2 and b.plc.get("UTL_CIP_XV01_CMD") == 1
+    b.seconds(3600, **{lost: 0})
+    assert b.pumps == (0, 0) and b.flow_lost == (1, 1)
+    b.seconds(60, **{lost: 1})
+    assert b.plc.get("UTL_CIP_XS02_ROUTE_OK") == 1
+    assert b.pumps == (0, 0) and b.plc.get("UTL_CIP_XV01_CMD") == 0 and b.flow_lost == (1, 1)
+    # the operator's Hold and Resume take it up again, but not while the route is lost
+    b.scan(2, **{lost: 0})
+    b.command(HOLD)
+    assert b.flow_lost == (0, 0)
+    b.command(RESUME)
+    assert b.pumps == (0, 0) and b.flow_lost == (1, 1)
+    b.scan(2, **{lost: 1})
+    b.command(HOLD)
+    b.command(RESUME)
+    assert b.step == 2 and b.pumps == (1, 1) and b.flow_lost == (0, 0)
+
+
+def test_a_cellar_transfer_only_pauses_a_wash(template: st_engine.CompiledPlc) -> None:
+    b = Bench(template)
+    b.line_up()
+    b.command(START)
+    b.seconds(60)
+    b.seconds(600, UTL_CIP_XS03_PV=1, UTL_CIP_XS04_PV=0)  # beer is being racked
+    assert b.step == 1 and b.pumps == (0, 0) and b.flow_lost == (0, 0)
+    b.seconds(1, UTL_CIP_XS03_PV=0, UTL_CIP_XS04_PV=1)
+    assert b.step == 1 and b.pumps == (1, 1)
+
+
+def test_the_selector_does_not_move_a_wash_to_another_circuit(template: st_engine.CompiledPlc) -> None:
+    """Writing another circuit number used to be enough to pump this wash's caustic
+    or acid into that vessel, with no start on it."""
+    b = Bench(template)
+    b.line_up()  # FV-101
+    b.scan(2, UTL_CIP_ZS06_PV=1, UTL_CIP_XS09_PV=1)  # BBT-201 could be washed too
+    b.command(START)
+    b.seconds(STEP_S + 60)
+    b.scan(2, UTL_CIP_XC01_CIRCUIT=6)
+    assert b.plc.get("UTL_CIP_XC01_CIRCUIT") == 2 and b.step == 2 and b.pumps == (1, 1)
+    # held in the acid step, because the panel was swung from FV-101 to BBT-201
+    b.seconds(2 * STEP_S)
+    assert b.step == 4
+    b.scan(2, UTL_CIP_ZS02_PV=0)
+    assert b.pumps == (0, 0)
+    b.scan(2, UTL_CIP_XC01_CIRCUIT=6)
+    b.command(HOLD)
+    b.command(RESUME)
+    b.scan(20)
+    assert b.pumps == (0, 0) and b.plc.get("UTL_CIP_XV02_CMD") == 0
+    # once that wash is aborted, the selector is free and a start takes the new circuit
+    b.command(ABORT)
+    b.scan(2, UTL_CIP_XC01_CIRCUIT=6)
+    b.command(START)
+    assert b.plc.get("UTL_CIP_XC01_CIRCUIT") == 6 and b.step == 1 and b.pumps == (1, 1)
+
+
+# -- the wash against the skid's model ----------------------------------------------
+
+
+class Skid:
+    """plc-utilities in control of the utilities federate, a scan a second."""
+
+    def __init__(self, template: st_engine.CompiledPlc, circuit: int = 2) -> None:
+        self.plc = template.fresh()
+        link = PlcLink("plc-utilities", self.plc, GENERATED / "tags.json")
+        self.lf = LocalFederation(HelicsConfig.load(GENERATED / "helics.json"), ["utilities"], [link])
+        fed = self.lf.feds["utilities"]
+        assert isinstance(fed, UtilitiesFederate)
+        self.fed = fed
+        name = CIP_ROUTES[circuit - 1].removeprefix("route_")
+        fed.handle_message(json.dumps({"event": {"type": "cip-panel", "params": {"circuit": name}}}))
+        # what plc-cellar's coils say (peer reads, not field points): CIP is permitted
+        for n in range(4, 11):
+            self.plc.set(f"UTL_CIP_XS{n:02d}_PV", 1)
+        self.lf.run(60)
+        self.plc.set("UTL_CIP_XC01_CIRCUIT", circuit)
+
+    def wash(self) -> tuple[dict[int, float], set[int]]:
+        """One wash from Start to done: the supply temperature (degF) at the end of
+        each step, and the steps in which the temperature deviation alarm was on."""
+        self.plc.set("UTL_CIP_XC01_CMD", START)
+        ends: dict[int, float] = {}
+        alarmed: set[int] = set()
+        for _ in range(6 * STEP_S + 60):
+            self.lf.step(1.0)
+            step = self.plc.get("UTL_CIP_XS01_STEP")
+            ends[step] = self.fed.cip.supply_c * 1.8 + 32
+            if self.plc.get("UTL_CIP_TT01_ALM_DEVIATION"):
+                alarmed.add(step)
+        assert list(ends) == [1, 2, 3, 4, 5, 6, DONE]
+        return ends, alarmed
+
+
+def test_a_wash_run_by_the_plc_is_hot_and_verified(template: st_engine.CompiledPlc) -> None:
+    """The skid's heater used to warm the supply by 14 degF in the caustic step, so
+    no wash the PLC ran could be verified, and the temperature alarm stood through
+    every one of its steps. Three in a row: a wash must not depend on the one before."""
+    skid = Skid(template)
+    room_f = CIP_ROOM_C * 1.8 + 32
+    for n in range(1, 4):
+        ends, alarmed = skid.wash()
+        assert alarmed == set()
+        assert ends[2] == pytest.approx(175.0, abs=2.0)
+        assert ends[1] == pytest.approx(room_f, abs=2.0)
+        assert ends[6] == pytest.approx(room_f, abs=2.0)  # sanitized cold
+        record = skid.fed.cip.records[-1]
+        assert record.verified and record.chemical == "caustic" and record.circuit == "fv101"
+        assert skid.fed.output_value("cip.verified") == n
+    assert skid.fed.output_value("cip.unverified") == 0
+    assert 6.0 <= skid.fed.ph <= 9.0
+
+
+@pytest.mark.parametrize("fault", ["boiler", "steam valve"])
+def test_a_wash_without_steam_alarms_and_is_not_verified(
+    template: st_engine.CompiledPlc, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    skid = Skid(template)
+    if fault == "boiler":
+        skid.fed.blr.low_water = True
+    else:
+        num = skid.fed.num
+        monkeypatch.setattr(skid.fed, "num", lambda tag: 0.0 if tag == "cip.steam_valve_pct" else num(tag))
+    ends, alarmed = skid.wash()
+    assert ends[2] < CIP_MIN_CAUSTIC_F and alarmed == {2}
+    assert not skid.fed.cip.records[-1].verified
+    assert (skid.fed.output_value("cip.verified"), skid.fed.output_value("cip.unverified")) == (0, 1)
+
+
+# -- the CO2 supply shutoff ---------------------------------------------------------
+
+
+def _restarted(template: st_engine.CompiledPlc, plc: st_engine.CompiledPlc) -> st_engine.CompiledPlc:
+    """The program after a restart of the PLC: every variable at its initial value,
+    except the retained ones, which the runtime loads before the first scan."""
+    leaves = json.loads((plc.program.parents[1] / "gen" / "debug_map.json").read_text(encoding="utf-8"))["leaves"]
+    new = template.fresh()
+    for leaf in leaves:
+        if leaf.get("retain"):
+            name = leaf["path"].removeprefix(f"{st_engine.INSTANCE}.")
+            new.set(name, plc.get(name))
+    return new
+
+
+def _co2(b: Bench) -> tuple[int, int]:
+    """The shutoff latch and the supply valve's command."""
+    return b.plc.get("UTL_CO2_XS02_SHUTOFF"), b.plc.get("UTL_CO2_XV01_CMD")
+
+
+def test_the_co2_shutoff_latches_from_the_first_healthy_reading(template: st_engine.CompiledPlc) -> None:
+    """The latch used to arm only after the relay had been healthy for a minute, so a
+    trip before that reopened the supply by itself."""
+    b = Bench(template)
+    b.seconds(30)  # the relay has not been read yet: that is no trip
+    assert _co2(b) == (0, 0)
+    b.seconds(1, UTL_CO2_XS01_CO2_OK=1)
+    assert _co2(b) == (0, 1)
+    b.seconds(5, UTL_CO2_XS01_CO2_OK=0)  # tier 3
+    assert _co2(b) == (1, 0) and b.plc.get("UTL_CO2_XS02_ALM_STATE") == 1
+    b.seconds(30, UTL_CO2_XS01_CO2_OK=1)
+    assert _co2(b) == (1, 0)
+    b.scan(2, UTL_CO2_XC01_RESET=1)  # refused: healthy for 30 s only
+    assert _co2(b) == (1, 0) and b.plc.get("UTL_CO2_XC01_RESET") == 0
+    b.seconds(35)
+    assert _co2(b) == (1, 0)
+    b.scan(2, UTL_CO2_XC01_RESET=1)
+    assert _co2(b) == (0, 1)
+
+
+def test_only_the_reset_clears_the_co2_shutoff(template: st_engine.CompiledPlc) -> None:
+    """Neither a write to the latch's coil nor a restart of the PLC reopens the supply."""
+    b = Bench(template)
+    b.seconds(1, UTL_CO2_XS01_CO2_OK=1)
+    b.seconds(1, UTL_CO2_XS01_CO2_OK=0)
+    b.seconds(120, UTL_CO2_XS01_CO2_OK=1)
+    b.scan(1, UTL_CO2_XS02_SHUTOFF=0)
+    assert _co2(b) == (1, 0)
+    b.plc = _restarted(template, b.plc)
+    b.scan(3)
+    assert _co2(b) == (1, 0)
+    b.seconds(120, UTL_CO2_XS01_CO2_OK=1)
+    assert _co2(b) == (1, 0)
+    b.scan(2, UTL_CO2_XC01_RESET=1)
+    assert _co2(b) == (0, 1)
 
 
 def test_no_dosing_before_the_remote_io_has_been_read(template: st_engine.CompiledPlc) -> None:

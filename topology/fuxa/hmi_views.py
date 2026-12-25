@@ -826,7 +826,7 @@ def utilities(plant: Plant) -> Screen:
     c.label(720, 728, "return pump", size=9, anchor="middle")
     c.label(1196, 636, "to the vessel", size=9, anchor="end")
     c.label(1196, 722, "back from the vessel", size=9, anchor="end")
-    c.gauge(680, 510, 12, 90, "UTL.CIP.TT01.PV", 60, 200, normal=(150, 170), digits=0, unit="°F", caption="Supply",
+    c.gauge(680, 510, 12, 90, "UTL.CIP.TT01.PV", 60, 200, normal=(170, 180), digits=0, unit="°F", caption="Supply",
             setpoint="UTL.CIP.TT01.SP")
     c.gauge(760, 510, 12, 90, "UTL.CIP.AT01.PV", 0, 100, digits=0, unit="mS/cm", caption="Return")
     c.gauge(840, 510, 12, 90, "UTL.CIP.FT01.PV", 0, 100, digits=0, unit="gal/min", caption="Return flow")
@@ -834,7 +834,7 @@ def utilities(plant: Plant) -> Screen:
     status(c, 930, 540, "Route verified", "UTL.CIP.XS02.ROUTE_OK")
     status(c, 930, 564, "Cellar permits CIP", "UTL.CIP.XS04.PV")
     status(c, 930, 588, "Transfer in progress", "UTL.CIP.XS03.PV")
-    status(c, 930, 612, "Held: return flow lost", "UTL.CIP.XA01.PV")
+    status(c, 930, 612, "Held: return flow or route lost", "UTL.CIP.XA01.PV")
     c.label(406, 762, "Circuit", size=11)
     c.entry(450, 747, "UTL.CIP.XC01.CIRCUIT", 0, 7, w=36, digits=0)
     for k, (text, value) in enumerate((("Start", 1), ("Hold", 2), ("Resume", 0), ("Abort", 3))):

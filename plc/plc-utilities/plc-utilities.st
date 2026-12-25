@@ -16,19 +16,27 @@
     valve fails closed without the PLC; the PLC also drops its command and
     latches XS02.SHUTOFF, which only the operator's reset (XC01.RESET) clears,
     and only once the relay has been healthy for CO2_RESET_DELAY. The latch
-    arms the first time the relay is healthy, so a power-up is not a trip.
+    arms the first time the relay is healthy, so a power-up is not a trip. The
+    latch itself is co2_shutoff, which is retained: a restart of the PLC does not
+    reopen the supply, and XS02.SHUTOFF is only its copy, so a write to that coil
+    does not either.
   - Wastewater neutralization: caustic below pH 6.5, acid above pH 8.5 (each
     with hysteresis), and the discharge valve only between pH 6.0 and 9.0. No
     dosing in the first seconds after a start: until the remote I/O has been
     read the pH is 0, which is not a reading.
   - CIP: route verification, then pre-rinse, caustic, rinse, acid, rinse,
     sanitize. A start (XC01.CMD 1) is taken only while idle or done and with
-    the route verified; a refused start is dropped, not kept for later. A
-    circuit number above 7 is no circuit: it is set to 0, which has no route.
+    the route verified; a refused start is dropped, not kept for later, and a
+    held wash stays held. A circuit number above 7 is no circuit: it is set to 0,
+    which has no route. The circuit is the one selected at the start: a wash
+    writes it back to the selector until it ends.
     A wash whose return pump runs for 30 s without the return flow switch
     making is held and stays held (XA01.PV, an alarm): the hold stops the
-    pumps, so the flow could never prove itself again. The operator finds the
-    cause, then commands Hold and Resume to try again, or Abort. The
+    pumps, so the flow could never prove itself again. So is a wash whose swing
+    panel leaves the circuit or whose vessel is locked out for entry, because
+    nobody expects the pumps to start when the panel or the permit comes back.
+    The operator finds the cause, then commands Hold and Resume to try again, or
+    Abort. A cellar transfer only pauses a wash. The
     cellar circuits also need plc-cellar's CIP permit, read
     peer to peer (CEL.XFER.XS02.CIP_PERMIT into UTL.CIP.XS04.PV, which reads 0
     when plc-cellar is unreachable, so CIP fails safe; DESIGN.md 6.6 #4). A cellar vessel locked out
@@ -83,9 +91,16 @@ PROGRAM plc_utilities
     cip_vessel_ok : BOOL;
     cip_flow_t : TON;
     cip_flow_lost : BOOL := FALSE;
+    cip_route_lost : BOOL := FALSE;
+    cip_held : BOOL := FALSE;         (* held by the operator's command *)
+    cip_circuit : UINT := 0;          (* the circuit of the wash in progress *)
     io_ready : TON;
     co2_healthy : TON;
     co2_armed : BOOL := FALSE;
+  END_VAR
+
+  VAR RETAIN
+    co2_shutoff : BOOL := FALSE;
   END_VAR
 
   IF NOT started THEN
@@ -117,19 +132,19 @@ PROGRAM plc_utilities
 
   (* ---- CO2 supply shutoff (DESIGN.md 6.7) ------------------------------------------ *)
   co2_healthy(IN := UTL_CO2_XS01_CO2_OK, PT := CO2_RESET_DELAY);
-  IF co2_healthy.Q THEN
+  IF UTL_CO2_XS01_CO2_OK THEN
     co2_armed := TRUE;
-  END_IF;
-  IF co2_armed AND NOT UTL_CO2_XS01_CO2_OK THEN
-    UTL_CO2_XS02_SHUTOFF := TRUE;
+  ELSIF co2_armed THEN
+    co2_shutoff := TRUE;
   END_IF;
   IF UTL_CO2_XC01_RESET THEN
     IF co2_healthy.Q THEN
-      UTL_CO2_XS02_SHUTOFF := FALSE;
+      co2_shutoff := FALSE;
     END_IF;
     UTL_CO2_XC01_RESET := FALSE;
   END_IF;
-  UTL_CO2_XV01_CMD := UTL_CO2_XS01_CO2_OK AND NOT UTL_CO2_XS02_SHUTOFF;
+  UTL_CO2_XS02_SHUTOFF := co2_shutoff;
+  UTL_CO2_XV01_CMD := UTL_CO2_XS01_CO2_OK AND NOT co2_shutoff;
   UTL_RO_HS01_CMD := TRUE;
 
   (* ---- wastewater neutralization --------------------------------------------------- *)
@@ -154,7 +169,12 @@ PROGRAM plc_utilities
   UTL_WWN_XV03_CMD := (NOT UTL_WWN_XS01_INHIBIT) AND (UTL_WWN_LT01_PV > WWN_DISCHARGE_MIN_LEVEL);
 
   (* ---- CIP --------------------------------------------------------------------------- *)
-  (* Circuits: 1 brewhouse, 2-5 FV-101..104, 6-7 BBT-201/202 (swing panels ZS01..ZS07). *)
+  (* Circuits: 1 brewhouse, 2-5 FV-101..104, 6-7 BBT-201/202 (swing panels ZS01..ZS07).
+     The selector cannot move a wash in progress to another circuit: that vessel has
+     had none of the steps before, and nobody has started a wash on it. *)
+  IF cip_step >= 1 AND cip_step <= 6 THEN
+    UTL_CIP_XC01_CIRCUIT := cip_circuit;
+  END_IF;
   CASE UTL_CIP_XC01_CIRCUIT OF
     1: cip_panel_ok := UTL_CIP_ZS01_PV;
     2: cip_panel_ok := UTL_CIP_ZS02_PV;
@@ -188,11 +208,16 @@ PROGRAM plc_utilities
   ELSIF UTL_CIP_XC01_CMD = CIP_CMD_START THEN
     (* A start that is refused (a wash in progress, or no verified route) is
        dropped. Left pending, it would start a wash by itself later: when the
-       running one ends, or when someone swings a panel. *)
+       running one ends, or when someone swings a panel. It took the place of a
+       Hold in the same register, and 0 is Resume, so the Hold is put back. *)
     IF (cip_step = 0 OR cip_step = CIP_STEP_DONE) AND UTL_CIP_XS02_ROUTE_OK THEN
       cip_step := 1;
+      cip_circuit := UTL_CIP_XC01_CIRCUIT;
     END_IF;
     UTL_CIP_XC01_CMD := 0;
+    IF cip_held THEN
+      UTL_CIP_XC01_CMD := CIP_CMD_HOLD;
+    END_IF;
   END_IF;
   (* The return pump has run for CIP_FLOW_PROVE and the flow switch has not made:
      the return flow is lost. That is latched, because the hold it causes stops the
@@ -202,13 +227,22 @@ PROGRAM plc_utilities
   IF cip_flow_t.Q THEN
     cip_flow_lost := TRUE;
   END_IF;
+  (* The panel has left the circuit, or the vessel is locked out for entry (or
+     plc-cellar cannot be read): latched too, so that the pumps do not start by
+     themselves when it comes back. *)
+  IF NOT cip_panel_ok OR NOT cip_vessel_ok THEN
+    cip_route_lost := TRUE;
+  END_IF;
   IF cip_step = 0 OR cip_step = CIP_STEP_DONE OR UTL_CIP_XC01_CMD = CIP_CMD_HOLD THEN
     cip_flow_lost := FALSE;
+    cip_route_lost := FALSE;
   END_IF;
-  UTL_CIP_XA01_PV := cip_flow_lost;
-  (* Hold on command, or when the route or the return flow is lost. *)
-  cip_hold := (UTL_CIP_XC01_CMD = CIP_CMD_HOLD) OR (NOT UTL_CIP_XS02_ROUTE_OK) OR cip_flow_lost;
+  UTL_CIP_XA01_PV := cip_flow_lost OR cip_route_lost;
+  (* Hold on command, when the return flow or the route is lost, or while the
+     cellar moves beer (a pause: the wash goes on when the transfer ends). *)
+  cip_hold := (UTL_CIP_XC01_CMD = CIP_CMD_HOLD) OR (NOT UTL_CIP_XS02_ROUTE_OK) OR UTL_CIP_XA01_PV;
   cip_wash := cip_step >= 1 AND cip_step <= 6;
+  cip_held := cip_wash AND UTL_CIP_XC01_CMD = CIP_CMD_HOLD;
   IF cip_step <> cip_last_step THEN
     cip_timer(IN := FALSE, PT := CIP_STEP_TIME);  (* restart the step timer *)
     cip_last_step := cip_step;

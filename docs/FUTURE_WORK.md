@@ -50,8 +50,7 @@ start.
 
 **PLCs** ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback))
 
-- The full and lite programs in an OpenPLC runtime, and plc-utilities against
-  the federates (its CIP sequence ran with its inputs set by hand).
+- The full and lite programs in an OpenPLC runtime.
 - What a stopped or faulted runtime does to its outputs. If it drives them to
   0, make 0 the safe state of every command or have the remote I/O hold on a
   lost master, and correct [§6.7](DESIGN.md#67-cellar-co2-life-safety-interlock)
@@ -180,6 +179,11 @@ start.
   UA only. It needs a peer path (a Modbus server on plc-brewhouse, or the
   permit bits mirrored by FUXA) or a hardwired route interlock
   ([§6.8](DESIGN.md#68-confined-space-entry-lockout)).
+- **An acid step only when it is due.** Breweries run it now and then, for
+  example weekly, and `plc-utilities` runs it in every wash. An operator tag
+  that makes step 3 go on to step 6 would do it. A CIP circuit for the transfer
+  lines (an eighth panel switch) is not modeled either
+  ([§6.3](DESIGN.md#63-areas-equipment-and-control-strategies)).
 - **Device logic in ot-sim `logic` blocks:** chiller staging, the BAS
   controllers' local interlocks, the PV limit, and the main relay's
   overcurrent trip. The first three run in the federates today
@@ -297,7 +301,7 @@ start.
 From [§15.10](DESIGN.md#1510-white-cell-3d-view-cm-viz):
 
 - **The run in the range:** the view through a real cc tunnel, the frame age,
-  and what its 191 subscriptions do to the federation's timing over an hour.
+  and what its 192 subscriptions do to the federation's timing over an hour.
 - **The operator-view relay:** a relay on the phenix host that reads the
   historian's `scada` bucket and fills the operator layer.
 - **Replay** from the ground-truth OpenSearch, and **a brewhouse scene.**
@@ -383,9 +387,10 @@ a defined start) and have no security layer on top: no practice is met by all
 of them. The plain defects the review found are fixed; what is left is the
 practices themselves, in the review's order of importance:
 - **State that survives a restart and an outside write** (practices 10, 15,
-  20). The entry permits, the entry-violation latches, and the CO₂ shutoff
-  latch are plain coils: a restart clears them, and one Modbus write clears
-  them. Keep each in an internal, retained variable and publish a copy.
+  20). The entry permits and the entry-violation latches are plain coils: a
+  restart clears them, and one Modbus write clears them. Keep each in an
+  internal, retained variable and publish a copy, as plc-utilities does with the
+  CO₂ shutoff latch.
 - **What a stopped PLC does to its outputs** (practice 15). Unverified, and
   it may be the opposite of what [§6.7](DESIGN.md#67-cellar-co2-life-safety-interlock)
   assumes ([§19](DESIGN.md#19-risks-and-open-questions)).

@@ -25,6 +25,10 @@ from cherrymountain_sim.utilities import (
     CIP_MIN_CAUSTIC_F,
     CIP_MIN_CONTACT_S,
     CIP_MIN_RETURN_MS,
+    CIP_RECORDS,
+    CIP_ROOM_C,
+    CIP_WATER_MS,
+    LPM_PER_GPM,
     UtilitiesFederate,
 )
 
@@ -165,6 +169,154 @@ def test_wastewater_discharge_record(full: HelicsConfig) -> None:
     rec = fed.truth()["wastewater"]
     assert rec["permit_band"] == [6.0, 9.0] and rec["inhibit_events"] == 1
     assert rec["discharge_ph_min"] is not None
+
+
+def _utilities(full: HelicsConfig, start: str = "") -> UtilitiesFederate:
+    """The utilities federate with the PLC in control: only what a test writes runs."""
+    fed = build(full, "utilities")
+    assert isinstance(fed, UtilitiesFederate)
+    fed.settings = fed.settings.model_copy(update={"autopilot": "off"})
+    if start:
+        hour, minute = map(int, start.split(":"))
+        fed.clock = fed.clock.model_copy(
+            update={"start": fed.clock.start.replace(hour=hour, minute=minute)}
+        )
+    return fed
+
+
+def _cip_pumps(fed: UtilitiesFederate, on: bool) -> None:
+    fed.write("cip.supply_pump", on)
+    fed.write("cip.return_pump", on)
+
+
+def test_an_inhibit_that_spans_midnight_stays_in_the_run_total(full: HelicsConfig) -> None:
+    """The KPI is the run's count. It used to be the day's, so it went back to 0 at
+    midnight, and the new day's record had inhibited time with no event."""
+    fed = _utilities(full, start="23:50")
+    fed.write("wwn.discharge_valve", True)
+    fed.wwn.base_mol = 0.05 * fed.wwn.liters
+    for _ in range(300):
+        fed.step(1.0)
+    assert fed.output_value("wastewater.inhibit_events") == 1.0
+    for _ in range(600):
+        fed.step(1.0)
+    rec = fed.truth()["wastewater"]
+    assert fed.now.hour == 0 and fed.wwn.inhibited
+    assert fed.output_value("wastewater.inhibit_events") == 1.0
+    assert rec["inhibit_events"] == 1 and rec["inhibited_s"] == pytest.approx(300.0, abs=2.0)
+    fed.wwn.base_mol = 0.0  # neutralized, then a second slug the same day
+    fed.step(1.0)
+    fed.wwn.base_mol = 0.05 * fed.wwn.liters
+    fed.step(1.0)
+    assert fed.output_value("wastewater.inhibit_events") == 2.0
+
+
+def test_plain_rinse_water_carries_no_chemical(full: HelicsConfig) -> None:
+    """An hour of clean rinse leaves the tank neutral, whatever was dosed last. The
+    water's own conductivity used to count as caustic, or as acid, and moved the tank
+    out of the permit band. A rinse that still holds caustic does raise the pH."""
+    for chem in (1, -1):
+        fed = _utilities(full)
+        _event(fed, "cip-panel", circuit="fv102")
+        fed.cip.chem = chem
+        fed.wwn.liters = 0.0
+        _cip_pumps(fed, True)
+        for _ in range(3600):
+            fed.step(1.0)
+        assert fed.wwn.liters > 0.9 * fed.wwn.capacity_l
+        assert fed.ph == pytest.approx(7.0, abs=1e-6)
+    fed.cip.chem = 1
+    fed.cip.supply_ms = fed.cip.return_ms = 4.9
+    fed.wwn.liters, fed.wwn.base_mol = 100.0, 0.0
+    fed.step(60.0)
+    assert fed.cip.return_ms > CIP_WATER_MS and fed.ph > 8.0
+
+
+def test_a_full_neutralization_tank_spills_what_came_in(full: HelicsConfig) -> None:
+    """With the discharge shut, the tank's pH never passes that of the drain that
+    fills it, and the volume that did not fit is on record. The tank used to keep the
+    acid of the water it had spilled."""
+    fed = _utilities(full)
+    w = fed.wwn
+    w.liters = 0.0
+    fed.apply_input("brewhouse/drain.gpm", 40.0)
+    fed.step(1.0)
+    drain_ph = fed.ph
+    for _ in range(3 * 3600):
+        fed.step(1.0)
+    assert w.liters == w.capacity_l
+    assert drain_ph < 6.5 and fed.ph == pytest.approx(drain_ph, abs=1e-6)
+    came_in = 40.0 * LPM_PER_GPM / 60.0 * (3 * 3600 + 1)
+    assert w.overflow_l == pytest.approx(came_in - w.capacity_l, rel=1e-6)
+    assert fed.truth()["wastewater"]["overflow_l_day"] == pytest.approx(w.overflow_l_day, abs=0.1)
+
+
+def test_no_dosing_or_discharge_without_the_main_switchboard(full: HelicsConfig) -> None:
+    """The dosing pumps are on the MSB, and the discharge valve fails closed."""
+    fed = _utilities(full)
+    w = fed.wwn
+    w.base_mol = 0.05 * w.liters
+    fed.apply_input("power/bus.msb.energized", 0.0)
+    for tag in ("wwn.acid_pump", "wwn.discharge_valve"):
+        fed.write(tag, True)
+    for _ in range(600):
+        fed.step(1.0)
+    assert w.base_mol == 0.05 * w.liters and w.discharged_l == 0.0
+    w.base_mol = 0.0  # in the permit band, and still nothing leaves
+    fed.write("wwn.acid_pump", False)
+    fed.step(1.0)
+    assert w.discharged_l == 0.0
+    fed.apply_input("power/bus.msb.energized", 1.0)
+    fed.step(1.0)
+    assert w.discharged_l > 0.0
+
+
+def test_an_unheated_cip_circuit_settles_at_room_temperature(full: HelicsConfig) -> None:
+    """The flow used to take a fixed 15 kW, which cooled the water below freezing."""
+    fed = _utilities(full)
+    fed.apply_input("weather/ambient.temp_f", 10.0)  # the skid is indoors
+    _event(fed, "cip-panel", circuit="fv102")
+    _cip_pumps(fed, True)
+    fed.cip.supply_c = 60.0
+    coldest = fed.cip.supply_c
+    for _ in range(6 * 3600):
+        fed.step(1.0)
+        coldest = min(coldest, fed.cip.supply_c)
+    assert coldest >= CIP_ROOM_C and fed.cip.supply_c == pytest.approx(CIP_ROOM_C, abs=0.1)
+
+
+def test_the_cip_counts_are_run_totals(full: HelicsConfig) -> None:
+    """The KPIs used to count the records kept, which are the last 20, so the totals
+    stopped growing and a verified wash went out of the count again."""
+    fed = _utilities(full)
+    _event(fed, "cip-panel", circuit="fv102")
+    counts: list[tuple[float, float]] = []
+    for run in range(CIP_RECORDS + 5):
+        acid = run < 3  # an acid wash of 11 minutes is verified, a short rinse is not
+        fed.write("cip.acid_dose", acid)
+        _cip_pumps(fed, True)
+        for _ in range(660 if acid else 60):
+            fed.step(1.0)
+        _cip_pumps(fed, False)
+        fed.step(1.0)
+        counts.append((fed.output_value("cip.verified"), fed.output_value("cip.unverified")))
+    assert counts[2] == (3.0, 0.0) and counts[-1] == (3.0, CIP_RECORDS + 2.0)
+    assert len(fed.cip.records) == CIP_RECORDS
+
+
+def test_the_cip_pumps_are_a_load_on_mcc1(full: HelicsConfig) -> None:
+    """The pumps draw power while they run, and stop with MCC-1: the federate follows
+    that bus (it used to ask for a bus it did not subscribe to, so they never did)."""
+    fed = _utilities(full)
+    _event(fed, "cip-panel", circuit="fv102")
+    assert "power/bus.mcc1.energized" in {s.key for s in fed.cfg.subscriptions}
+    assert fed.output_value("load.cip.kw") == 0.0
+    _cip_pumps(fed, True)
+    fed.step(1.0)
+    assert fed.output_value("load.cip.kw") == 3.0 and fed.cip.return_lpm > 0.0
+    fed.apply_input("power/bus.mcc1.energized", 0.0)
+    fed.step(1.0)
+    assert fed.output_value("load.cip.kw") == 0.0 and fed.cip.return_lpm == 0.0
 
 
 def test_cip_verification_record(full: HelicsConfig) -> None:

@@ -139,9 +139,9 @@ federates:
       # The CO2 supply header pressure (to cellar and packaging) is the co2
       # device's supply_psig point (UTL.CO2.PT02.PV), published under the same
       # key, utilities/co2.supply_psig; an output too would publish it twice.
-      - { key: wastewater.inhibit_events, type: double, desc: "Wastewater discharges inhibited for pH (40 CFR 403.5), for the KPI API" }
-      - { key: cip.verified, type: double, desc: "CIP runs that met their verification limits, for the KPI API" }
-      - { key: cip.unverified, type: double, desc: "CIP runs logged but not verified, for the KPI API" }
+      - { key: wastewater.inhibit_events, type: double, desc: "Wastewater discharges inhibited for pH since the start (40 CFR 403.5), for the KPI API" }
+      - { key: cip.verified, type: double, desc: "CIP runs since the start that met their verification limits, for the KPI API" }
+      - { key: cip.unverified, type: double, desc: "CIP runs since the start logged but not verified, for the KPI API" }
     inputs:
       - { key: weather/ambient.temp_f, type: double, units: degF, default: 75.0 }
       - { key: weather/groundwater.temp_f, type: double, units: degF, default: 58.0 }
@@ -225,7 +225,8 @@ loads:
   - { name: chiller, federate: utilities, bus: ep1, rated_kw: 22, default_kw: 12, desc: Glycol chiller (2 stages) and glycol pumps }
   - { name: air, federate: utilities, bus: msb, rated_kw: 12, default_kw: 3, desc: Air compressor (15 hp) }
   - { name: ro, federate: utilities, bus: msb, rated_kw: 4, desc: "RO skid, dosing, misc." }
-  - { name: mcc1, federate: brewhouse, bus: mcc1, rated_kw: 15, desc: "Mill, rake, wort and CIP pumps" }
+  - { name: cip, federate: utilities, bus: mcc1, rated_kw: 3, desc: CIP supply and return pumps }
+  - { name: mcc1, federate: brewhouse, bus: mcc1, rated_kw: 15, desc: "Mill, rake, and wort pumps" }
   - { name: line, federate: packaging, bus: pkg, rated_kw: 25, desc: Bottling line and conveyors }
   - { name: kegwasher, federate: packaging, bus: pkg, rated_kw: 12, desc: Keg washer heater }
   - { name: rtu, federate: building, bus: rtu, rated_kw: 12, default_kw: 4, desc: "Taproom RTU-1 (DX cooling, fan)" }
@@ -1067,9 +1068,9 @@ alarm_rationale:
     response_time: 15m
   cip-no-return-flow:
     priority: medium
-    cause: A closed valve or a wrong hose on the circuit, a tripped pump, or a failed flow switch
+    cause: A closed valve or a wrong hose on the circuit, a tripped pump, or a failed flow switch; or the swing panel left the circuit, the vessel was locked out for entry, or plc-cellar could not be read
     consequence: The wash is held with its pumps stopped; the vessel is not clean and stays out of use
-    action: Check the circuit's valves, hoses, and pumps; then Hold and Resume, or Abort the wash
+    action: Check the circuit's valves, hoses, and pumps, the swing panel, and the vessel's entry permit; then Hold and Resume, or Abort the wash
     response_time: 15m
   cip-temp-deviation:
     priority: low
@@ -2146,7 +2147,7 @@ areas:
           - { id: LSH01.PV, desc: Neutralization tank high-level switch, io: wwn.high_level }
           - { id: XV01.CMD, desc: Caustic dosing pump, io: wwn.caustic_pump }
           - { id: XV02.CMD, desc: Acid dosing pump, io: wwn.acid_pump }
-          - { id: XV03.CMD, desc: Discharge valve to the sewer (permitted at pH 6.0-9.0), io: wwn.discharge_valve }
+          - { id: XV03.CMD, desc: "Discharge valve to the sewer (permitted at pH 6.0-9.0; fails closed)", io: wwn.discharge_valve }
           - id: XS01.INHIBIT
             desc: Discharge inhibited (pH outside 6.0-9.0)
             type: binary-read
@@ -2165,8 +2166,10 @@ areas:
             io: cip.supply_f
             units: degF
             range: [32, 212]
+            # Only the caustic step is heated. It lasts 5 minutes, and a healthy
+            # one is at the setpoint in 3.
             alarms:
-              - { kind: deviation, setpoint: TT01.SP, limit: 5.0, delay: 5m, rationale: cip-temp-deviation, suppress: HS01.CMD }
+              - { kind: deviation, setpoint: TT01.SP, limit: 5.0, delay: 4m, rationale: cip-temp-deviation, suppress: XV01.CMD }
           - { id: AT01.PV, desc: CIP return conductivity, io: cip.return_cond_ms, units: mS/cm, range: [0, 200] }
           - { id: FT01.PV, desc: CIP return flow, io: cip.return_gpm, units: gal/min, range: [0, 100] }
           - { id: LT01.PV, desc: Caustic tank level, io: cip.caustic_level_pct, units: "%", range: [0, 100] }
@@ -2185,11 +2188,11 @@ areas:
           - { id: ZS06.PV, desc: Swing panel on BBT-201, io: cippanel.route_bbt201 }
           - { id: ZS07.PV, desc: Swing panel on BBT-202, io: cippanel.route_bbt202 }
           - { id: TT01.SP, desc: CIP supply temperature setpoint, type: analog-read-write, units: degF, range: [32, 212], scaling: 1 }
-          # Circuits: 1 brewhouse, 2-5 FV-101..104, 6-7 BBT-201/202, 8 transfer
-          # lines. Steps: 0 idle, 1 pre-rinse, 2 caustic, 3 rinse, 4 acid,
-          # 5 rinse, 6 sanitize, 7 done.
+          # Circuits: 1 brewhouse, 2-5 FV-101..104, 6-7 BBT-201/202. Steps: 0
+          # idle, 1 pre-rinse, 2 caustic, 3 rinse, 4 acid, 5 rinse, 6 sanitize,
+          # 7 done.
           - { id: XC01.CIRCUIT, desc: "CIP circuit selected (1 to 7; 0 none)", type: analog-read-write, range: [0, 7], scaling: 0 }
-          - { id: XC01.CMD, desc: "CIP sequence command (1 start, 2 hold, 3 abort)", type: analog-read-write, range: [0, 3], scaling: 0 }
+          - { id: XC01.CMD, desc: "CIP sequence command (0 run or resume, 1 start, 2 hold, 3 abort)", type: analog-read-write, range: [0, 3], scaling: 0 }
           - { id: XS01.STEP, desc: CIP sequence step, type: analog-read, range: [0, 7], scaling: 0 }
           - { id: XS02.ROUTE_OK, desc: "CIP route verified (the swing panel is on the circuit and the cellar permits it)", type: binary-read }
           # Peer reads of plc-cellar's coils (DESIGN.md 6.6 #4), FC1 over CTRL into %IX120.0 up;
@@ -2207,7 +2210,7 @@ areas:
           # Last in the unit and the area, so that it takes the next free coil and
           # moves no other address.
           - id: XA01.PV
-            desc: "CIP held: return flow lost (the pumps stay off until Hold and Resume, or Abort)"
+            desc: "CIP held: return flow or route lost (the pumps stay off until Hold and Resume, or Abort)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: cip-no-return-flow }

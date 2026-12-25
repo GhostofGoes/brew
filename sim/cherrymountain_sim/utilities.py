@@ -31,10 +31,16 @@ pH/conductivity mixing model, stepped at 1 s in wall time.
   the pH through a buffered titration curve; caustic and acid dosing pumps and
   a discharge valve (permitted at pH 6.0-9.0). The tank keeps the record a
   POTW pretreatment permit asks for (DESIGN.md §18A): the pH range seen at
-  the discharge point, the volume discharged today, hourly pH samples, and
-  the time the valve was commanded while the pH was outside the permit band.
+  the discharge point, the volume discharged today, hourly pH samples, the
+  time the valve was commanded while the pH was outside the permit band, and
+  what a full tank spilled. The dosing pumps are on the MSB, and the discharge
+  valve fails closed without it.
 - **CIP.** The supply solution's conductivity follows the dosed chemical; the
-  return lags it; return flow needs both pumps and a swing-panel route. Rinse
+  return lags it; return flow needs both pumps and a swing-panel route. The
+  caustic comes from a tank that the steam holds at 80 °C, so the supply is at
+  the 175 °F setpoint in about 3 minutes (the 60 kW heater alone would need 40);
+  with no steam through the valve there is no hot caustic. The water and the
+  acid come at room temperature. Rinse
   water returns to drain, carrying the residual chemical to wastewater. Each
   circuit run is logged as a verification record (circuit, chemical, peak
   temperature and return conductivity, proven-flow time; DESIGN.md §5.3).
@@ -77,10 +83,20 @@ CIP_ROUTES: tuple[str, ...] = (
 )
 #: CIP verification (DESIGN.md §5.3, §6.3): a caustic wash counts as verified
 #: when the supply reached this temperature and the return this conductivity
-#: (about 1.5 % NaOH) with flow proven for at least this long.
+#: (about 1.5 % NaOH) with flow proven for at least this long, over the whole
+#: run (the range's wash steps are compressed to 5 minutes each).
 CIP_MIN_CAUSTIC_F: float = 160.0
 CIP_MIN_RETURN_MS: float = 40.0
 CIP_MIN_CONTACT_S: float = 600.0
+#: The caustic tank the steam holds hot, the room the skid stands in, and how
+#: fast the supply takes the temperature of the tank it draws from.
+CIP_CAUSTIC_TANK_C: float = 80.0
+CIP_ROOM_C: float = 20.0
+CIP_SUPPLY_TAU_S: float = 60.0
+#: Conductivity of plain rinse water, mS/cm: it carries no caustic or acid.
+CIP_WATER_MS: float = 0.5
+#: Each of the two CIP pumps while it runs (2 hp), kW.
+CIP_PUMP_KW: float = 1.5
 #: Records kept in the federate (ground truth carries them on).
 CIP_RECORDS: int = 20
 #: Boiler: ASME Section IV low-pressure steam, safety valve at the MAWP (psig).
@@ -224,14 +240,19 @@ class Wastewater(BaseModel):
     #: The permit band the discharge valve is permitted in (DESIGN.md §6.3).
     permit_low: float = 6.0
     permit_high: float = 9.0
+    #: What came in while the tank was full, and spilled to the floor drain.
+    overflow_l: float = 0.0
     day: str = ""
     discharged_l_day: float = 0.0
+    overflow_l_day: float = 0.0
     discharge_ph_min: float = 14.0
     discharge_ph_max: float = 0.0
     #: Seconds the valve was commanded open while the pH was out of band (the
-    #: permissive held it shut), and how many times that began.
+    #: permissive held it shut), and how many times that began: today (an inhibit
+    #: that spans midnight counts on both days) and since the start.
     inhibited_s: float = 0.0
     inhibit_events: int = 0
+    inhibit_events_total: int = 0
     inhibited: bool = False
     samples: list[PhSample] = Field(default_factory=list)
 
@@ -253,9 +274,9 @@ class CipRecord(BaseModel):
 class Cip(BaseModel):
     """CIP skid."""
 
-    supply_c: float = 20.0
-    supply_ms: float = 0.5
-    return_ms: float = 0.5
+    supply_c: float = CIP_ROOM_C
+    supply_ms: float = CIP_WATER_MS
+    return_ms: float = CIP_WATER_MS
     chem: int = 0  # +1 caustic, -1 acid: the chemical last dosed
     caustic_pct: float = 80.0
     acid_pct: float = 80.0
@@ -263,6 +284,9 @@ class Cip(BaseModel):
     routes: dict[str, bool] = {}
     run: CipRecord | None = None
     records: list[CipRecord] = Field(default_factory=list)
+    #: Runs since the start; ``records`` keeps only the last ones.
+    verified_total: int = 0
+    unverified_total: int = 0
 
 
 def ph_of(base_molar: float, buffer_molar: float = 0.004) -> float:
@@ -408,7 +432,7 @@ class UtilitiesFederate(Federate):
         self._air(dt)
         self._co2(dt)
         self.ro_running = self.on("ro.run") and self.bus("msb")
-        self._cip(dt, amb_f)
+        self._cip(dt)
         self._wastewater(dt)
 
     def _operator(self) -> None:
@@ -521,7 +545,7 @@ class UtilitiesFederate(Federate):
         else:
             c.supply_psig = max(c.supply_psig - 2.0 * dt, 0.0)
 
-    def _cip(self, dt: float, amb_f: float) -> None:
+    def _cip(self, dt: float) -> None:
         c = self.cip
         if self.on("cip.caustic_dose"):
             c.chem, target = 1, 80.0
@@ -530,7 +554,7 @@ class UtilitiesFederate(Federate):
             c.chem, target = -1, 20.0
             c.acid_pct = max(c.acid_pct - 0.0005 * dt, 0.0)
         else:
-            target = 0.5
+            target = CIP_WATER_MS
         c.supply_ms += (target - c.supply_ms) * min(dt / 90.0, 1.0)
         c.return_ms += (c.supply_ms - c.return_ms) * min(dt / 60.0, 1.0)
         route = next((r for r, on in c.routes.items() if on), None)
@@ -547,8 +571,13 @@ class UtilitiesFederate(Federate):
             * 60e3
             * min(self.blr.psig / 12.0, 1.0)
         )
-        loss = 300.0 * (c.supply_c - (amb_f - 32) / 1.8) + (15e3 if flowing else 0.0)
+        loss = (300.0 + (270.0 if flowing else 0.0)) * (c.supply_c - CIP_ROOM_C)
         c.supply_c += (q - loss) / (400.0 * WATER_CP) * dt
+        # The pumps draw from a tank: the caustic is hot while steam holds it (with
+        # the valve shut it only recirculates), the water and the acid are not.
+        if flowing and (q > 0 or not self.on("cip.caustic_dose")):
+            tank_c = CIP_CAUSTIC_TANK_C if self.on("cip.caustic_dose") else CIP_ROOM_C
+            c.supply_c += (tank_c - c.supply_c) * min(dt / CIP_SUPPLY_TAU_S, 1.0)
         self._cip_record(dt, route, flowing)
 
     def _cip_record(self, dt: float, route: str | None, flowing: bool) -> None:
@@ -584,6 +613,10 @@ class UtilitiesFederate(Federate):
                 )
             else:
                 r.verified = contact_ok and r.chemical != "none"
+            if r.verified:
+                c.verified_total += 1
+            else:
+                c.unverified_total += 1
             c.records.append(r)
             del c.records[:-CIP_RECORDS]
             c.run = None
@@ -594,24 +627,26 @@ class UtilitiesFederate(Federate):
         day = self.now.date().isoformat()
         if day != w.day:
             w.day = day
-            w.discharged_l_day = w.inhibited_s = 0.0
-            w.inhibit_events = 0
+            w.discharged_l_day = w.overflow_l_day = w.inhibited_s = 0.0
+            w.inhibit_events = int(w.inhibited)
             w.discharge_ph_min, w.discharge_ph_max = 14.0, 0.0
         drain_lpm = self.input("brewhouse/drain.gpm", 0.0) * LPM_PER_GPM
         drain_mol = drain_lpm * -0.0005  # brewhouse rinse and trub: slightly acid
         if c.return_lpm > 0 and c.return_ms < 5.0:  # rinse water returns to drain
             drain_lpm += c.return_lpm
-            drain_mol += c.return_lpm * c.chem * c.return_ms / MS_PER_MOLAR
+            residual_ms = max(c.return_ms - CIP_WATER_MS, 0.0)
+            drain_mol += c.return_lpm * c.chem * residual_ms / MS_PER_MOLAR
         w.liters += drain_lpm / 60.0 * dt
         w.base_mol += drain_mol / 60.0 * dt
-        if self.on("wwn.caustic_pump"):
-            w.base_mol += 0.5 * dt  # 25 % NaOH at about 5 mL/s
-        if self.on("wwn.acid_pump"):
+        powered = self.bus("msb")
+        if self.on("wwn.caustic_pump") and powered:
+            w.base_mol += 0.5 * dt  # 25 % NaOH at about 63 mL/s (1 gal/min)
+        if self.on("wwn.acid_pump") and powered:
             w.base_mol -= 0.5 * dt
         ph = ph_of(w.base_mol / max(w.liters, 1.0))
         commanded = self.on("wwn.discharge_valve")
         permitted = w.permit_low <= ph <= w.permit_high
-        discharging = commanded and permitted and w.liters > 0
+        discharging = commanded and permitted and powered and w.liters > 0
         if discharging:
             out = min(30.0 * LPM_PER_GPM / 60.0 * dt, w.liters)
             w.base_mol -= w.base_mol * out / max(w.liters, 1.0)
@@ -625,8 +660,15 @@ class UtilitiesFederate(Federate):
             w.inhibited_s += dt
             if not w.inhibited:
                 w.inhibit_events += 1
+                w.inhibit_events_total += 1
         w.inhibited = inhibited
-        w.liters = min(w.liters, w.capacity_l)
+        # A full tank spills, and what spills takes its acid or caustic with it.
+        spill = max(w.liters - w.capacity_l, 0.0)
+        if spill:
+            w.base_mol -= w.base_mol * spill / w.liters
+            w.liters = w.capacity_l
+            w.overflow_l += spill
+            w.overflow_l_day += spill
         if int(self.t) % 3600 == 0:
             w.samples.append(
                 PhSample(
@@ -721,13 +763,18 @@ class UtilitiesFederate(Federate):
                 return 12.0 if self.air.loaded else 3.5
             case "load.ro.kw":
                 return 4.0 if self.ro_running else 0.3
-            # Compliance counters for the KPI API (DESIGN.md §18A).
+            case "load.cip.kw":
+                if not self.bus("mcc1"):
+                    return 0.0
+                pumps = self.on("cip.supply_pump") + self.on("cip.return_pump")
+                return CIP_PUMP_KW * pumps
+            # Compliance counters for the KPI API (DESIGN.md §18A): run totals.
             case "wastewater.inhibit_events":
-                return float(self.wwn.inhibit_events)
+                return float(self.wwn.inhibit_events_total)
             case "cip.verified":
-                return float(sum(1 for r in self.cip.records if r.verified))
+                return float(self.cip.verified_total)
             case "cip.unverified":
-                return float(sum(1 for r in self.cip.records if not r.verified))
+                return float(self.cip.unverified_total)
         raise KeyError(f"no output {name}")
 
     def truth(self) -> dict[str, Any]:
@@ -740,6 +787,7 @@ class UtilitiesFederate(Federate):
             "co2_kg": self.co2.kg,
             "boiler_safety_lifts": self.blr.safety_lifts,
             "wastewater_discharged_l": w.discharged_l,
+            "wastewater_overflow_l": w.overflow_l,
             "autopilot": self.autopilot,
         }
         discharged = w.discharged_l_day > 0
@@ -748,6 +796,7 @@ class UtilitiesFederate(Federate):
             "day": w.day,
             "ph": round(self.ph, 2),
             "discharged_l_day": round(w.discharged_l_day, 1),
+            "overflow_l_day": round(w.overflow_l_day, 1),
             "discharge_ph_min": round(w.discharge_ph_min, 2) if discharged else None,
             "discharge_ph_max": round(w.discharge_ph_max, 2) if discharged else None,
             "inhibited_s": round(w.inhibited_s, 1),

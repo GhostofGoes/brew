@@ -35,9 +35,9 @@ devices behind them; none has run in a range. All five are also built and run sc
 by scan in the sim tests: plc-power against the federates' power model
 (`sim/tests/test_plc_power.py`, `test_plant.py`), plc-brewhouse against the
 brewhouse federate and the FUXA batch engine
-(`test_brewhouse_control_path.py`), plc-cellar and plc-packaging against their
-federates (`test_plc_cellar.py`, `test_plc_packaging.py`), and plc-utilities' CIP
-sequence with its inputs set by hand (`test_plc_utilities.py`)
+(`test_brewhouse_control_path.py`), and plc-cellar, plc-packaging, and
+plc-utilities against their federates (`test_plc_cellar.py`,
+`test_plc_packaging.py`, `test_plc_utilities.py`)
 (`sim/README.md`, `topology/fuxa/README.md`).
 
 ```shell
