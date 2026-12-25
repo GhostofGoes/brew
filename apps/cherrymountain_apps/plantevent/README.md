@@ -81,7 +81,7 @@ limits, so a value it would refuse fails before the first event goes out:
 | `weather-step` | `delta_f` (-60 to 60, required), `duration` (default 0: hold) | Step the outside temperature |
 | `cip-panel` | `circuit`: `bh`, `fv101` .. `fv104`, `bbt201`, `bbt202`, or `none` (required) | Swing the CIP panel onto a circuit, as a cellar worker would before a CIP run |
 | `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required), `rate`: `low`, `medium`, `high` (default), `duration` (default 600 s) | CO2 leak on the supply piping at the bulk tank, the filler, or the cold room and draft system; at 30,000 ppm the supply shutoff closes the bulk valve and the leak stops. At `high`, the bulk tank and the cold room get there within about three minutes. The filler area is a large hall and needs about 19 minutes, so give it a `duration` of 1800. A `low` leak stays in tier 1 |
-| `gas-detection` | `action`: `fail` (default) or `restore` | Fail the gas-detection panel: both relays drop (carbonation inhibited, CO2 supply shut off) |
+| `gas-detection` | `action`: `fail` (default), `restore`, `battery-fail`, or `battery-restore` | Fail the gas-detection panel: both relays drop (carbonation inhibited, CO2 supply shut off). `battery-fail` kills only its standby battery: the panel works, with its trouble signal on, until EP-1 loses power, and then both relays drop, also for the 10 s of a transfer to the genset (at once, if EP-1 has no power). An operator has to reset the CO2 supply after each such loss. `battery-restore` fits a new, empty battery, which EP-1 charges. `restore` does not repair the battery, nor `battery-restore` the panel |
 | `refrigerant-leak` | `action`: `leak` (default), `repair`, or `recharge`; `rate`: `low`, `medium` (default), `high` | Chiller refrigerant leak; `recharge` tops it off and writes the charge record with its leak rate |
 | `bess-thermal` | `action`: `start` (default) or `clear` | A BESS cell heats toward thermal runaway: the BMS trips the PCS, then the off-gas detector alarms |
 
@@ -140,6 +140,36 @@ runs:
     start: [outage-open]
     stop: [outage-close]
     cleanup: [outage-close]
+```
+
+An outage ten minutes after the battery of the CO2 detection panel died. The CO2 supply
+shuts off, and it stays shut off until an operator resets it. `outage-end` ends both
+faults. Run 5 (`detection-battery`) of the full scenario is such an outage, with checks.
+
+```yaml
+components:
+  - name: outage-dead-battery
+    type: plantevent
+    metadata:
+      interval: 600
+      events:
+        - event: gas-detection
+          action: battery-fail
+        - event: utility-breaker
+          action: open
+  - name: outage-end
+    type: plantevent
+    metadata:
+      events:
+        - event: gas-detection
+          action: battery-restore
+        - event: utility-breaker
+          action: close
+runs:
+  - configure: []
+    start: [outage-dead-battery]
+    stop: [outage-end]
+    cleanup: [outage-end]
 ```
 
 A monthly genset exercise with a 30 kW load bank (NFPA 110 asks for 30 % of

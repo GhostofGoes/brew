@@ -7,7 +7,7 @@ package with three executables:
 | Executable | What | README |
 |---|---|---|
 | `phenix-app-cherrymountain` | User app: validates the scenario against `topology/plant/plant.yaml`, renders and injects every per-host file, watches provisioning and plant KPIs, exports data at cleanup | [cherrymountain_apps/cherrymountain/README.md](cherrymountain_apps/cherrymountain/README.md) |
-| `phenix-scorch-component-plantevent` | SCORCH component: posts operational events (batch, outage, genset exercise, chiller fault, CO2 release and leak, gas-detection failure, refrigerant leak, BESS thermal event, jam, CIP panel, weather step) to the sim-ctl event API | [cherrymountain_apps/plantevent/README.md](cherrymountain_apps/plantevent/README.md) |
+| `phenix-scorch-component-plantevent` | SCORCH component: posts operational events (batch, outage, genset exercise, chiller fault, CO2 release and leak, gas-detection failure or its dead battery, refrigerant leak, BESS thermal event, jam, CIP panel, weather step) to the sim-ctl event API | [cherrymountain_apps/plantevent/README.md](cherrymountain_apps/plantevent/README.md) |
 | `phenix-scorch-component-undo` | SCORCH component: in `cleanup`, clears the `qos` impairments and stops the `pcap` captures of its run, which `phenix experiment scorch --cleanup` needs after a run is canceled | [cherrymountain_apps/undo/README.md](cherrymountain_apps/undo/README.md) |
 
 All follow [sceptre-phenix-apps](https://github.com/sandialabs/sceptre-phenix-apps):

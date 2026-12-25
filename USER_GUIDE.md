@@ -606,7 +606,7 @@ What you can do:
 | Keep the packaging line stopped during its shift | Press **Hold**, and **Unhold** to release it. A **Stop** lasts about two minutes, because the operator of the line starts the line again | Packaging |
 | Change the speed of the line | Use the **Speed setpoint** box | Packaging |
 | Mark a vessel entry permit | `CEL.ENTRY.HS01.ENTRY` to `HS06`, `BH.ENTRY.HS01.ENTRY`, `HS02`. The Cellar and Brewhouse screens show which vessels are locked. Locked does not mean that the vessel is empty, vented, or safe to enter: the PLC takes a permit for a full vessel too | Cellar points, Brewhouse points |
-| Reset the CO₂ supply shutoff after a gas alarm or a failure of the gas detection | Press **Reset** in the CO₂ supply panel (`UTL.CO2.XC01.RESET`). The PLC accepts it after the detection relay is healthy for 60 s. An outage needs no reset: the detection has a battery for 24 hours, and the supply opens again when the generator runs | Utilities |
+| Reset the CO₂ supply shutoff after a gas alarm or a failure of the gas detection | Press **Reset** in the CO₂ supply panel (`UTL.CO2.XC01.RESET`). The PLC accepts it after the detection relay is healthy for 60 s. An outage needs no reset: the detection has a battery for 24 hours, and the supply opens again when the generator runs. If the supply is shut off after a short outage, the battery of the detection is dead: look at the lamp of the detection panel on the **Building** screen of bas-fuxa | Utilities |
 | Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box (50 to 600; 180 at the start). The demand alarm and the band on the bar stay at 180 kW, the design target. Use **Set** and **Clear** beside Brew day | Power |
 | Take the battery off line, or bring it back | Press **Off** or **On** beside the battery. The PLC remembers it over a restart | Power |
 | Close the main breaker after an overcurrent trip | Remove the cause, then press **Reset 52-M** | Power |
@@ -672,7 +672,8 @@ building. It shows the taproom with its rooftop unit, the cold room, and the
 brewhouse hood. It shows the cellar from above with its four CO₂ sensors and
 two purge fans. Beside the cellar are the three CO₂ tiers with what each one
 does. The buttons for the purge fans and the horns are there too, with the
-sensors of the other areas. You read it like the screens of the plant
+sensors of the other areas and one lamp for a trouble of the CO₂ detection panel. That
+lamp has no alarm, so look at it at the start of a shift. You read it like the screens of the plant
 ([Operate the plant](#operate-the-plant-scada-fuxa)), and **Building points**
 lists every tag.
 
@@ -861,6 +862,7 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2
 | 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads. Nothing needs a reset afterwards. In its shift, the packaging line runs again within ten minutes after the utility returns | 20 min |
 | 3 | `cellar-co2-leak` | Releases CO₂ at a fermenter, and makes sure that the purge fans and the alarm operate | 8 min |
 | 4 | `packaging-shift` | Jams packaging machines on a degraded field network. Start it while the line runs (**Execute** on the Packaging screen). The line runs in its shift ([the clock of the plant](#operate-the-plant-scada-fuxa)), with beer in the serving tank and the CO₂ supply open. If the line stands, for example for a jam of its own, the run waits for it, for 20 minutes at most (10 minutes if the line is stopped). Then it fails, says why, and has changed nothing | 45 min |
+| 5 | `detection-battery` | Kills the battery of the CO₂ detection panel, then opens the utility breaker for a short time. The CO₂ supply shuts off, and an operator must reset it. See [A dead battery in the gas detection](#a-dead-battery-in-the-gas-detection) | 20 min |
 
 The command returns only when the run is done. That is the time of its waits, and
 the time for the checks and the exports. The phenix server does the run, and the
@@ -868,7 +870,7 @@ command only shows its progress. **Ctrl+C in the command cancels the run on the
 server.**
 
 A run that ends or fails undoes its changes itself. A canceled run does not, because
-phenix then runs no other step of it. After you cancel run 1, 2, 3, or 4, run its
+phenix then runs no other step of it. After you cancel one of the runs 1 to 5, run its
 cleanup stage alone:
 
 ```shell
@@ -878,8 +880,9 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2 -
 The **Cleanup** button of the run on its page in the phenix UI does the same. If
 phenix says that the SCORCH app is already running, wait some seconds and try again. The
 cleanup stage withdraws the brews that have not started (run 1), closes the utility
-breaker (run 2), removes the impairment of the field network (run 4), and stops the
-packet captures. The CO₂ release and the jams end by themselves after ten minutes at
+breaker (runs 2 and 5), gives the detection panel a new battery (run 5), removes the
+impairment of the field network (run 4), and stops the packet captures. The CO₂ release
+and the jams end by themselves after ten minutes at
 most. A brew of run 1 that runs already is finished, about six hours after its start. To
 end it at once, press **Abort** and then **Reset** on the Batch view. That dumps the brew
 and removes all other brews from the queue.
@@ -932,6 +935,67 @@ attempt.
 
 Then compare what occurred (cm-viz, ground truth) with what the trainees saw
 (FUXA, Malcolm, Wazuh).
+
+### A dead battery in the gas detection
+
+This exercise trains the reset of the CO₂ supply, and it shows whether somebody looks at
+a lamp that has no alarm. Run 5 does all of it in `full`. In `lite`, and at your own
+pace, post the events by hand (`api` is the address from
+[Events by hand](#events-by-hand)).
+
+1. Kill the battery. The packaging line and the carbonation go on as before.
+
+   ```shell
+   curl -s -X POST -d '{"event":"gas-detection","action":"battery-fail"}' $api/events
+   ```
+
+   Only one thing changes: on the **Building** screen of bas-fuxa, the lamp **Battery
+   dead, supply lost, or panel failed** lights. There is no alarm. The fault stays until
+   you end it. Wait as long as you want.
+2. Open the utility breaker.
+
+   ```shell
+   curl -s -X POST -d '{"event":"utility-breaker","action":"open"}' $api/events
+   ```
+
+   - After about 3 s the CO₂ supply is shut off and latched, and the carbonation is
+     inhibited. Each has an alarm. No tier is on, because no sensor saw CO₂.
+   - After about 10 s the generator carries the emergency panel, and the detection works
+     again. The supply stays shut off, and its pressure goes to 0 in half a minute.
+   - The carbonation comes back by itself about 75 s after the start of the outage.
+3. The operator makes sure that no area has CO₂, and then presses **Reset** in the CO₂
+   supply panel of **Utilities**. The PLC refuses it during the first 75 s of the outage.
+   Until the reset, the packaging line cannot fill, also after the utility is back. The
+   lamp on **Building** tells the operator why the detection failed.
+4. Close the breaker (`"action":"close"`). The line runs again about six minutes later,
+   if the supply is open.
+5. Replace the battery.
+
+   ```shell
+   curl -s -X POST -d '{"event":"gas-detection","action":"battery-restore"}' $api/events
+   ```
+
+   The lamp goes out. The new battery is empty and needs 48 hours for a full charge. Wait
+   for a minute before you open the breaker again: that charge carries the detection for
+   30 s.
+
+Things to know:
+
+- Run 5 waits ten minutes after step 1, so that somebody can find the lamp. It closes the
+  breaker less than a minute after it opened it, and then waits ten minutes for the reset.
+  When nobody reset the supply, the last check fails, and the run ends as failed. The run
+  replaces the battery and closes the breaker also then. It does not reset the supply.
+- Run 5 does not start its faults when the supply is already shut off. Reset it first.
+- While the battery is dead, each outage shuts off the supply again, that of run 2 too.
+  An outage that lasts longer than the fuel of the generator does it a second time, when
+  the emergency panel loses its power again.
+- A battery that you replace during an outage helps only after the emergency panel has
+  power again and has charged it.
+- The exercise of the generator on Wednesdays does not find the dead battery: the panel
+  is never without power in it.
+- `restore` repairs a failed panel, and `battery-restore` a dead battery. After `fail`
+  and `battery-fail`, post both.
+- Without a PLC, the simulation resets the supply by itself after ten minutes.
 
 ### When a part of the simulation stops
 

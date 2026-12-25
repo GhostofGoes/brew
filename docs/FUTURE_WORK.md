@@ -154,7 +154,7 @@ start.
   app started ([§15.9](DESIGN.md#159-operations)).
 - The `df_default` command's path through minimega on a cluster
   ([§15.9](DESIGN.md#159-operations)).
-- The outage and CO₂ scenarios, SCORCH runs 1 to 4, a canceled run and its
+- The outage and CO₂ scenarios, SCORCH runs 1 to 5, a canceled run and its
   `--cleanup`, and an e2e run.
 - The boot times of each layer, which are estimates.
 - The brand on the desktops and on xrdp as it looks on the screen. It was

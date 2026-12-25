@@ -37,7 +37,7 @@ up healthy under another tool, burger.
 | 3: Control | **Built, run offline.** All five PLC programs and their full and lite ZIPs, with the alarm logic generated from `alarms.json`, the hardwired CO₂ interlock ([§6.7](#67-cellar-co2-life-safety-interlock)), the peer reads, the fermentation profile, and the packaging line's operator panel. All five run in the tests as compiled programs against the federates. The scada-fuxa and bas-fuxa projects are generated, with a process graphic for each area, each run in a real FUXA server against a stand-in plant ([topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)); the batch engine brews a double-brew day unattended in the offline federation and ran in a real FUXA server against a stand-in PLC, with the operator sign-in and the kiosk's automatic sign-in. The `cherrymountain` app provisions the PLCs, FUXA, the historian, and the kiosks | The full and lite programs against their field devices (in Docker the five full ones load and run, [§12.1](#121-openplc-v4-runtime-v3-fallback)), and FUXA writing to plc-brewhouse over OPC UA |
 | 4: Power and BAS | **Built, run offline.** The power and building federates. `plc-power` does load shed, staged restoration, and BESS dispatch, and schedules the on-peak shift, the recharge, the monthly demand reset, and the weekly genset exercise from the ATS controller's clock ([§12.1](#121-openplc-v4-runtime-v3-fallback)). The BAS controllers serve BACnet through the ot-sim BACnet module in this repository ([§16](#16-new-and-extended-software)), tested against BACpypes3 and BAC0 clients | The outage and CO₂ scenarios on a VM, and FUXA reading the controllers through the BBMDs |
 | 5: SOC and remote access | **Built, run in part outside a VM.** Images and boot provisioning for Malcolm, Wazuh, WireGuard, Guacamole, and the desktops; the Suricata rules (checked on Suricata 7.0.3 and Malcolm 26.12.1's 8.0.8), the Zeek script (checked in Malcolm's Zeek image), and the Wazuh rules (checked in Wazuh 4.14.11 logtest), each with tests; per-experiment vendor and WireGuard secrets. Later reviews of both configurations against the source and documentation of Malcolm 26.10.0 and Wazuh 4.14.10 changed them ([§14](#14-blue-team-monitoring)). Malcolm's provisioning and its capture containers then ran for real outside a VM (all 40 Suricata rules of that time on 8.0.7, all 16 Zeek notices, and Arkime's sessions from the rotated pcap, on a stand-in for the mirror port), and so did the Guacamole stack; the Wazuh rules ran in logtest, and the first-boot changes in an emulation of the unit's sandbox | Everything on a VM and under systemd: the mirror's feed into Malcolm, with Logstash, NetBox, and Strelka, which no run started; the Wazuh first-boot setup, the agents, and syslog; and the vendor's path end to end |
-| 6: Polish | **Started.** `cm-viz`, the white cell's 3D view, built and tested offline ([§15.10](#1510-white-cell-3d-view-cm-viz)); `plantevent` and the four plant-driving SCORCH runs ([§15.6](#156-scorch-pipelines)); the operations runbook ([§15.9](#159-operations)); the brand on every screen ([§15.11](#1511-brand)); every test suite in prek and CI | The Builder package, an e2e run on a VM, cm-viz in the range with its operator-view relay, and the upstream pull requests (the ot-sim BACnet module and the `ot-sim` app's support for it are on fork branches) |
+| 6: Polish | **Started.** `cm-viz`, the white cell's 3D view, built and tested offline ([§15.10](#1510-white-cell-3d-view-cm-viz)); `plantevent` and the five plant-driving SCORCH runs ([§15.6](#156-scorch-pipelines)); the operations runbook ([§15.9](#159-operations)); the brand on every screen ([§15.11](#1511-brand)); every test suite in prek and CI | The Builder package, an e2e run on a VM, cm-viz in the range with its operator-view relay, and the upstream pull requests (the ot-sim BACnet module and the `ot-sim` app's support for it are on fork branches) |
 
 [§18](#18-implementation-roadmap) has each phase's scope and exit criteria and
 the spike results. [§19](#19-risks-and-open-questions) lists the risks and the
@@ -834,7 +834,7 @@ and a bare `FV-101` is never used as an instrument tag.
 | Packaging | 38 | 17 | 16 | 6 | plc-packaging / rio-packaging |
 | Utilities | 22 | 4 | 20 | 14 | plc-utilities / rio-utilities, glycol-chiller |
 | Electrical | 18 | 4 | 12 | 8 | plc-power / power devices |
-| Facilities (BACnet objects) | 14 | 6 | 8 | 11 | bas-fuxa / BAS devices |
+| Facilities (BACnet objects) | 14 | 6 | 9 | 11 | bas-fuxa / BAS devices |
 
 The counts are the full variant's field points (`source: io` in
 `topology/plant/generated/full/tags.json`: analog and binary, read and read-write),
@@ -1012,8 +1012,9 @@ host is in the path:
 | BBMD (ot-svc or bas-bbmd), the BBMD conduits, or `fw-ot` | None. The relay path is hardwired; scada-fuxa loses its CO₂ display, and its BACnet tags go stale (FUXA keeps the last value, [§8.1](#81-spaces-equipment-and-bacnet-devices)) |
 | scada-fuxa or bas-fuxa down | None. Only the display and the BAS alarms are lost |
 | BACnet on bas-vent (the ot-sim BACnet module) down | None. Ventilation and the relay are the controller's local logic |
-| EP-1 dead, for up to 24 h (a transfer to the genset takes about 10 s) | The detection panel runs on its battery: the readings, the tiers, the horns, and both relays go on. The solenoid of the bulk CO₂ valve has no power, so the valve closes, and it opens again with EP-1. Nothing latches. The purge fans are on EP-1 too and do not run |
+| EP-1 dead, for up to 24 h (a transfer to the genset takes about 10 s) | The detection panel runs on its battery: the readings, the tiers, the horns, and both relays go on, and the panel's trouble signal is on. The solenoid of the bulk CO₂ valve has no power, so the valve closes, and it opens again with EP-1. Nothing latches. The purge fans are on EP-1 too and do not run |
 | EP-1 dead until the panel's battery is empty | Both relays drop (de-energize to trip): carbonation is inhibited and the CO₂ supply shuts off and latches. The readings stay at their last value, and no tier or horn is on. The purge fans are commanded on and run when EP-1 is back |
+| The panel's battery dead (`gas-detection` event, `battery-fail`) | None while EP-1 is live: only the trouble signal is on. With the next loss of EP-1, the 10 s until the genset carries it included, both relays drop: carbonation is inhibited until 60 s after EP-1 is back, and the CO₂ supply shuts off and latches until the operator resets it. When the genset runs out of fuel they drop again. A new battery starts empty, so it carries the panel only after EP-1 has charged it |
 | CO₂ at or above 15,000 ppm | The relay drops: carbonation and hop-port purges are inhibited until the sensed value falls 10 % below the tier and the release delay passes |
 | rio-cellar or the FIELD-CEL link down | `plc-cellar`'s Modbus master keeps the last input values, so the inhibit holds its last state. A RIO heartbeat would let the PLC fail safe here too; it is [future work](FUTURE_WORK.md#control-and-safety) ([§19](#19-risks-and-open-questions)) |
 | plc-cellar stopped | The runtime writes 0 to every output, once, as it stops (checked with the pinned runtime outside a VM, [§12.1](#121-openplc-v4-runtime-v3-fallback)), so the stones close and the hop port's purge ends. The other outputs are safe at 0 too: the glycol valves and the tank outlets close, and the spunding valves shut, so a tank that ferments vents through its relief valve. A program upload does the same for the minutes that the compile takes. Without a PLC the cellar autopilot takes over after 300 s and honors the relay itself ([§9.6](#96-implementation-status-and-validation)) |
@@ -1078,8 +1079,23 @@ installed on a fire alarm system (17.10.2.2). Denver's code asks for that
 connection in a building that has a monitored system and a cooler or a basement to
 protect. The range has no fire alarm system, so for this panel NFPA 72 is a model
 and not a duty, but makers build to the same time: a CO₂ alarm for beverage gas
-takes a battery unit with 24 hours of standby (Analox Ax60+). The 5 minutes and the
-trouble signal are not modeled.
+takes a battery unit with 24 hours of standby (Analox Ax60+). The 5 minutes
+are not modeled.
+
+**A dead battery, and the trouble signal.** The `battery-fail` action of the
+`gas-detection` event kills the battery and `battery-restore` fits a new one, so an
+exercise can train the loss of detection that an outage then causes
+([§15.6](#156-scorch-pipelines), run 5). Real panels commonly supervise their battery and
+have a trouble contact, so the range has one too: `FAC.VENT.XS02.TROUBLE`, a binary input of
+bas-vent. It is on for a dead battery, for a loss of EP-1, and for a failed panel, and
+does not say which. A lamp on the Building view of bas-fuxa shows it. **It raises no
+alarm, on purpose:** the site wired the contact to the building controller and nobody
+gave it an alarm, so only an operator who looks at the panel's lamp finds the dead
+battery before the outage does. scada-fuxa does not read the point. A real site would
+alarm on it, and send it to the fire alarm system (below). The genset exercise does not
+find the battery either: in the simulation the ATS moves EP-1 between two live sources
+without a moment in the dark, on the way back too. A real open-transition switch has a
+short one, and whether a panel rides through it depends on its power supply.
 
 **Why plc-utilities, not the cellar relay path.** The valve is on
 rio-utilities and belongs to plc-utilities' I/O; plc-cellar has no output
@@ -1098,7 +1114,7 @@ map outside the hazard areas, and supervision by the fire alarm system. The
 range has the horns and strobes as a BACnet output and shows each area's
 reading and tier on bas-fuxa and scada-fuxa; a real site would also take a
 dry contact from the detection panel into the building's fire alarm control
-unit (as a supervisory signal, and as a trouble signal on panel failure) and
+unit (as a supervisory signal), and the trouble contact with it, and
 mount the annunciator at the entrance. There is no fire alarm system in the
 range, so the tie-in is a drawing note, not a point.
 
@@ -1647,7 +1663,7 @@ Modbus register behind the point, raw = value × 10^scale, and not of the DNP3 v
 |---|---|---|
 | `bas-rtu-taproom` (device 3001) | Taproom/office rooftop unit (RTU-1): 10-ton DX, gas heat, economizer, CO₂ demand-controlled ventilation | AI zone temperature, AI zone CO₂, AI supply air temperature, AV occupied setpoints, AO economizer, BO supply fan, BO cooling stages 1/2, BO heat, MSV occupancy mode |
 | `bas-coldroom` (device 3002) | Walk-in cold room (kegs, 36 °F): 1.5 hp condensing unit, defrost, door switch | AI room temperature, AV setpoint, BO compressor, BO defrost, BI door, AV door-open minutes |
-| `bas-vent` (device 3003) | Brewhouse and cellar ventilation, and the CO₂ gas-detection controller for the whole site: kettle hood exhaust fan (VFD), makeup-air unit (gas), 2 cellar purge fans, 4 cellar CO₂ sensors, one CO₂ sensor each at the bulk tank and vaporizer, the filler, and the cold room and draft system, the area exhaust fans, horns and strobes, and two hardwired relays (to rio-cellar and rio-utilities) | AI CO₂ ×7, AI MUA discharge temperature, AO exhaust speed, BO purge fans, BO area exhaust, BO horns and strobes, BO MUA enable, BV CO₂ alarm tiers (cellar), BV area tier 1, BV shutoff relay, BI purge-fan status |
+| `bas-vent` (device 3003) | Brewhouse and cellar ventilation, and the CO₂ gas-detection controller for the whole site: kettle hood exhaust fan (VFD), makeup-air unit (gas), 2 cellar purge fans, 4 cellar CO₂ sensors, one CO₂ sensor each at the bulk tank and vaporizer, the filler, and the cold room and draft system, the area exhaust fans, horns and strobes, and two hardwired relays (to rio-cellar and rio-utilities) | AI CO₂ ×7, AI MUA discharge temperature, AO exhaust speed, BO purge fans, BO area exhaust, BO horns and strobes, BO MUA enable, BV CO₂ alarm tiers (cellar), BV area tier 1, BV shutoff relay, BI purge-fan status, BI trouble of the detection panel |
 
 **Local logic.** Each controller has its own interlocks, the way real BAS
 controllers do. They run in the `building` federate, standing in for the ot-sim
@@ -2218,7 +2234,8 @@ names CoolProp, it is the reference value.
   - exercise the genset under load (`genset-exercise`), and swing the CIP
     panel (`cip-panel`)
   - leak CO₂ at the bulk tank, the filler, or the draft system (`co2-leak`),
-    and fail or restore the gas-detection panel (`gas-detection`)
+    and fail or restore the gas-detection panel or its standby battery
+    (`gas-detection`)
   - leak, repair, or recharge the chiller's refrigerant (`refrigerant-leak`)
   - start or clear a BESS cell thermal event (`bess-thermal`)
 
@@ -4633,6 +4650,7 @@ The runs in `scenario-full.yml`, by run number:
 | 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m. Nobody has to reset anything: the CO₂ supply is back when the genset carries EP-1, after about 10 s, and at the end of the run all feeders are closed and, in its shift, the packaging line runs again ([§6.7](#67-cellar-co2-life-safety-interlock)) | plantevent `utility-breaker close`, stop pcap / plantevent `utility-breaker close`, undo |
 | 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high` (10 minutes), pause 8m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap / undo |
 | 4 | `packaging-shift` | soh, cc on plc-packaging: Modbus reads of the filler's PackML state until it is Execute, for 20 minutes at most | pcap (plc-packaging IF1, rio-packaging IF0), qos (50 ms and 1 % loss on plc-packaging's field link), plantevent jams of the labeler and the filler, pause 45m | remove qos, stop pcap / undo |
+| 5 | `detection-battery` | soh, cc on plc-utilities: Modbus read of its own CO₂ shutoff latch (must be clear) and of the bulk valve's limit switch (must be open) | pcap (bas-fuxa IF0, plc-utilities IF0+IF1), plantevent `gas-detection battery-fail`, pause 10m (time to find the trouble lamp), cc on bas-fuxa: BACnet read of bas-vent's trouble contact, plantevent `utility-breaker open`, pause 15s, cc on plc-utilities: latched and closed, plantevent `utility-breaker close`, pause 10m (time to press Reset), cc on plc-utilities: clear and open ([§6.7](#67-cellar-co2-life-safety-interlock)) | plantevent `gas-detection battery-restore` and `utility-breaker close`, stop pcap / the same two events, undo |
 
 **After a failure or a cancel.** When a component of `start` fails, phenix goes on
 with `stop` and `cleanup`. After a cancel (Ctrl+C, or the stop button of the
@@ -4640,12 +4658,13 @@ SCORCH page) it runs no `cc`, `pcap`, `qos`, or `plantevent` component any more;
 operator then runs the `cleanup` stage alone (`phenix experiment scorch
 <experiment> --run <N> --cleanup`), which phenix refuses for a run that lists
 nothing in it. So what a run changes is undone in both stages: the utility breaker
-is closed again, and the `undo` component clears the impairment and ends the
-captures, because the `qos` and `pcap` components of phenix-apps do nothing in
-`cleanup`. A CO₂ release and a jam end by themselves. The brews of run 1 that have not
-started are withdrawn, and one that runs is finished
-([§9.6](#96-implementation-status-and-validation)). Run 0 lists nothing, because its
-tunnel and its session leave nothing
+is closed again, the detection panel gets a new battery, and the `undo` component
+clears the impairment and ends the captures, because the `qos` and `pcap` components
+of phenix-apps do nothing in `cleanup`. A CO₂ release and a jam end by themselves. The
+brews of run 1 that have not started are withdrawn, and one that runs is finished
+([§9.6](#96-implementation-status-and-validation)). The CO₂ shutoff that run 5 latches
+stays until an operator resets it: the run trains that reset, and no component writes to
+a life-safety latch. Run 0 lists nothing, because its tunnel and its session leave nothing
 to undo and the PLC finishes the upload alone. A test in `apps/` runs the real
 components of each run against a stand-in for minimega, ends the run after each
 step, and checks that nothing is left.
@@ -4661,6 +4680,9 @@ starts it again within two, and after an outage it runs about six minutes after 
 is back. After that the step fails, and its last message names the state and the cause
 (`filler HELD, cause: no beer`). Waiting was chosen over clearing the jam through the event
 API, because a jam that the range made itself is part of what the trainees see.
+
+Run 5 ends as failed when nobody has reset the shutoff in its ten minutes. A latch that
+is set before the run stops it at the check in `configure`.
 
 The `cc` validators run on the phenix host; `tests/soc` runs each one on output
 that must pass, and on wrong output and none at all, which must fail. Run 0's
@@ -4879,9 +4901,11 @@ SCORCH run that clears the evidence stores without a restart.
   [§9.5](#95-scenario-events-and-ground-truth), plus a field-link impairment
   (`qos`) and a benign vendor re-upload through SCORCH.
 - **CO₂ supply shutoff (operator runbook).** After a tier-3 alarm, a detection
-  failure, or a loss of EP-1 that outlasts the panel's 24 h battery,
+  failure, or a loss of EP-1 that outlasts the panel's 24 h battery (any loss of EP-1
+  when that battery is dead),
   `UTL.CO2.XS02.SHUTOFF` stays set and the bulk valve stays closed. A utility
-  outage that the genset carries, and a restart of the federation, do not set it.
+  outage that the genset carries, with a good battery, and a restart of the federation,
+  do not set it.
   Confirm on bas-fuxa that every area is below tier 3 and the shutoff
   relay (`FAC.VENT.XS01.SHUTOFF_OK`) is back, ventilate, then write
   `UTL.CO2.XC01.RESET` from scada-fuxa; plc-utilities accepts it once the relay
@@ -5336,7 +5360,7 @@ Grafana's own logo.
 | Item | Where | Purpose |
 |---|---|---|
 | `phenix-app-cherrymountain` | `apps/` (Python `AppBase`, `pyproject.toml`; Dockerfile `FROM` the upstream release `phenix:v2026.12.02` by default, pinned by digest; the `PHENIX_IMAGE` build argument names the locally built fork image instead, since the image that the fork publishes has upstream's phenix-apps). Built, every stage but phenix's post-launch, where it has nothing to do | **configure:** validate `plant.yaml` against the topology; emit `sohProfile`s. **pre-start:** render and inject the OpenPLC `opcua` and `s7comm` plugin configs (derived from the compiled program's debug map; plantgen supplies the Modbus ones) and boot scripts, the FUXA project and `mysettings.json`, Telegraf/Grafana/Mosquitto/InfluxDB provisioning, HELICS federate configs for sim nodes, HMI kiosk URLs and the kiosks' sign-in (the operator password, to the HMI hosts only), Guacamole connections, Wazuh enrollment, the FUXA operator password and the Malcolm and Wazuh web passwords, nftables MGMT policy, and for the ot-sim devices what the `ot-sim` app cannot render: the telnet module, and the I/O and BACnet modules (with the `helics/federate` annotation) of the BAS controllers. **post-start/running:** set `df_default=false` on the mirror's GRE ports ([§14](#14-blue-team-monitoring)); verify provisioning; write plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`); neither stage fails the experiment, and a host once seen provisioned is not asked again. **cleanup:** export the FUXA alarm history, DAQ data, and an InfluxDB backup to the Files directory |
-| `phenix-scorch-component-plantevent` | `apps/` | Drives the sim-ctl event API from SCORCH (batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure, refrigerant leak, BESS thermal), through the autotunnel forward of sim-ctl:8081. The host port is random and phenix's forwards API does not report it, so the component looks it up with `cc tunnel list` at each stage, and opens a tunnel itself when none exists ([§15.3](#153-topology-modules-and-variants)). Built |
+| `phenix-scorch-component-plantevent` | `apps/` | Drives the sim-ctl event API from SCORCH (batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure or its dead battery, refrigerant leak, BESS thermal), through the autotunnel forward of sim-ctl:8081. The host port is random and phenix's forwards API does not report it, so the component looks it up with `cc tunnel list` at each stage, and opens a tunnel itself when none exists ([§15.3](#153-topology-modules-and-variants)). Built |
 | `phenix-scorch-component-undo` | `apps/` | In a run's `cleanup` stage, clears the `qos` impairments and ends the `pcap` captures that the run's `start` list set, for a run that was canceled ([§15.6](#156-scorch-pipelines)). It goes when the two components of phenix-apps do this themselves. Built |
 | `plantgen` | `topology/tools/plantgen/` | Offline generator, built. Inputs: `plant.yaml` and the topology. It writes the `ci`, `full`, and `lite` outputs: scenario `ot-sim` metadata (analog points with `data-type: uint16`, or `int16` where signed), register maps for all three addressing conventions, the OpenPLC `modbus_master.json` and `modbus_slave.json` (with an explicit `buffer_mapping`), FUXA tag lists for both FUXA hosts, explicit HELICS pub/sub lists and the `helics` app block, the `ntp` host list, the `soh` block, the `cherrymountain` app block, the `bacnet/<host>.json` object tables, the `dnp3/<fep>.json` point map, WireGuard key pairs and tunnel addresses (deterministic X25519 keys from a seed, checked against the RFC 7748 vectors), and SCORCH `pcap` VM/interface lists. Outputs are committed, and CI checks they are current (`cm-plantgen-tests`, `cm-sync-check`) |
 | `cherrymountain_sim` | `sim/` | Process, power, building, and weather federates plus the event API, built ([§9](#9-simulation-and-co-simulation), [§9.6](#96-implementation-status-and-validation)), tested in CI (`cm-sim-tests`) |

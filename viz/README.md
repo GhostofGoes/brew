@@ -32,7 +32,8 @@ data age, greying out with the reason when the feed stops (5 s without a
 message, a state more than 5 s old, a snapshot no longer advancing, a silent
 federate, an unhealthy source, or no frame yet), a
 frame-rate cap, and a side panel of truth beside the operator's values with
-findings such as "purge fan commanded off while tier 1 is active" (held for
+findings such as "purge fan commanded off while tier 1 is active" or a dead
+battery in the CO₂ detection panel (held for
 5 simulated seconds where a controller has to react first). A value that the
 snapshot does not have shows as a dash. The server sends a
 message at least once a second, and the page connects again after 10 s without

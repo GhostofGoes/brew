@@ -116,7 +116,7 @@ projects at pre-start, so these files are for review and for the `--check`.
 | 2 | Utilities | Glycol, steam, air, CO2 supply, water, wastewater neutralization, and the CIP skid with its steps |
 | 2 | Power | The one-line diagram: service, switchboard, PV, battery, feeders, transfer switch, generator, demand |
 | 2 | Cellar CO2 | Where the CO2 comes from, what is read, and what the detection did: the supply and its shutoff valve, the cellar from above (a ring around a fermenter that is venting, a flag at a relief valve that lifted, each sensor on a bar cut at the three tiers, the purge fans), each tier with what its relay does and whether it happened, the other areas' sensors, and the last hour (read only) |
-| 2 | Building (bas-fuxa) | The building as a plan: taproom and RTU-1, cold room, the brewhouse hood, and the cellar's plan and tiers as on Cellar CO2, here with the buttons for the purge fans and the horns |
+| 2 | Building (bas-fuxa) | The building as a plan: taproom and RTU-1, cold room, the brewhouse hood, and the cellar's plan and tiers as on Cellar CO2, here with the buttons for the purge fans and the horns and the trouble lamp of the detection panel |
 | 3, 4 | Batch, `... points` | The batch's controls; every tag of a controller |
 
 A screen is 1,240 by 820 px: an HMI station's 1440x900 display less the menu
