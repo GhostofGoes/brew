@@ -520,6 +520,25 @@ def test_the_crew_waits_at_the_pump_for_the_permissive_and_comes_back_later() ->
     assert not fv.filled and h.crew.truth()["racked_bbl"] == pytest.approx(27.9, abs=0.05)
 
 
+def test_the_built_in_operator_stops_a_transfer_when_the_cip_line_goes_on_its_vessels() -> None:
+    """Without a PLC the relay follows the same rule: no beer to or from a vessel that
+    somebody swings the CIP panel to in the middle of a transfer."""
+    h = Hands(cellar(FV104=READY, BBT202=InitialState(phase="serving", level_pct=70, co2_vol=2.6)))
+    fv = h.cellar.fermenters["FV104"]
+    h.run(12)  # ten minutes for the hoses
+    transfer = h.cellar.transfer
+    assert h.crew.pumping and transfer is not None and transfer.dst == "BBT201"
+    for unit in ("FV104", "BBT201"):
+        h.cellar.cip_on = {unit}
+        h.run(1)
+        left = fv.liquid_l
+        h.run(2)
+        assert not h.crew.pumping and fv.liquid_l == left > 0, unit
+        h.cellar.cip_on = {"FV102", "BBT202"}  # not on the route
+        h.run(2)
+        assert h.crew.pumping and fv.liquid_l < left, unit
+
+
 def test_the_crew_plans_nothing_for_a_vessel_with_the_cip_line_on_it() -> None:
     h = Hands(cellar(FV103=READY, FV104=READY.model_copy(update={"sim_hours": 300})))
     h.cellar.fermenters["FV101"].clean = False
