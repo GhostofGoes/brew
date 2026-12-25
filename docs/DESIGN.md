@@ -4593,7 +4593,7 @@ Python (Pydantic frames, `websockets` 17).
 
 **Data path.** The weather federate on sim-ctl subscribes to the snapshot keys
 (`plant.yaml` `snapshot`: the cellar vessels and relief valves, the cellar air
-and ventilation, every power point and load, and the KPI keys; 192 in full and
+and ventilation, every power point and load, and the KPI keys; 194 in full and
 lite) and serves them as `GET /api/v1/state` on `127.0.0.1:8081`
 ([§9.5](#95-scenario-events-and-ground-truth)). Truth that no device measures
 comes from the cellar's per-vessel outputs (fill, spunding, PSV, and leak
@@ -4649,7 +4649,7 @@ bucket through a cc tunnel and hands the operator's values to the page.
 browsers. About 2.2 MB of static files (three.js unminified) load once per
 browser: a later load asks with the files' ETags, gets 304 replies, and moves a
 few kB. Frames are about 16 to 32 kbit/s per viewer. The weather federate
-gains 192 subscriptions. sim-ctl stays 2 vCPU / 6 GB, and the host-fit budget
+gains 194 subscriptions. sim-ctl stays 2 vCPU / 6 GB, and the host-fit budget
 ([§11](#11-node-inventory-and-resources)) is unchanged. No `cm-desktop` change:
 the spike found that a range desktop needs `--enable-unsafe-swiftshader` to
 render WebGL at all, but it recommends against an in-range renderer, and the

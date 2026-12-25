@@ -349,7 +349,7 @@ start.
 From [§15.10](DESIGN.md#1510-white-cell-3d-view-cm-viz):
 
 - **The run in the range:** the view through a real cc tunnel, the frame age,
-  and what its 192 subscriptions do to the federation's timing over an hour.
+  and what its 194 subscriptions do to the federation's timing over an hour.
 - **The operator-view relay:** a relay on the phenix host that reads the
   historian's `scada` bucket and fills the operator layer.
 - **Replay** from the ground-truth OpenSearch, and **a brewhouse scene.**
