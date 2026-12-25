@@ -296,7 +296,8 @@ class CherryMountain(AppBase):
                 count += 1
         # The ot-sim app ran before this one, so its config.xml injections exist:
         # add the modules it cannot render (telnet; I/O and BACnet for a BAS
-        # controller) where a device needs them.
+        # controller) where a device needs them, and take the points that are not
+        # the utility's from the DER gateway.
         for hostname, md in self.hosts_md.items():
             if isinstance(md, RioHost):
                 node: Any = self.require_node(hostname)

@@ -307,7 +307,7 @@ def test_the_health_check_looks_for_processes_that_an_ot_sim_device_runs(chain: 
 def test_every_ot_sim_device_keeps_one_config(chain: Chain) -> None:
     """A device with the telnet module (relay-main) and a BACnet controller
     get this app's copy of the ot-sim app's config.xml with the modules that
-    app cannot render; the others get the ot-sim app's own."""
+    app cannot render; the others run the modules of the ot-sim app's own."""
     cm: dict[str, Any] = {
         h["hostname"]: h["metadata"] for h in chain.app("cherrymountain")["hosts"]
     }
@@ -367,6 +367,49 @@ def test_every_federate_is_a_member_of_the_federation(chain: Chain) -> None:
     named += [f["federate_name"] for f in helics["io_federates"].values()]
     assert sorted(members) == sorted(named)
     assert len(members) == helics["federate_count"]
+
+
+#: The outputs of the utility on the DER gateway (DESIGN.md 7.5): type, DNP3 index, tag.
+UTILITY_OUTPUTS: Final[set[tuple[str | None, str | None, str | None]]] = {
+    ("binary", "4", "pv-inverter.enable"),
+    ("binary", "5", "bess-pcs.enable"),
+    ("analog", "1", "pv-inverter.utility_limit_pct"),
+    ("analog", "3", "bess-pcs.utility_p_sp_kw"),
+}
+
+
+def test_a_dnp3_command_reaches_the_points_of_the_utility_only(chain: Chain) -> None:
+    """The ot-sim app gives the DER gateway every register of the power devices, so a
+    DNP3 command could trip the main breaker. Neither the outstation nor the Modbus
+    clients behind it know such a point now, and the DERMS has none to operate. What
+    stays has the index and the register that the ot-sim app gave it."""
+
+    def points(station: ET.Element, direction: str) -> set[tuple[str | None, str | None, str | None]]:
+        return {(p.get("type"), p.findtext("address"), p.findtext("tag")) for p in station.iter(direction)}
+
+    def registers(root: ET.Element) -> set[tuple[str | None, str | None, str | None, str | None]]:
+        return {
+            (client.findtext("endpoint"), r.get("type"), r.findtext("address"), r.findtext("tag"))
+            for client in root.findall("modbus[@mode='client']")
+            for r in client.findall("register")
+        }
+
+    for name, element in (("rtu-der", "outstation"), ("utility-derms", "master")):
+        if name not in chain.nodes():
+            assert chain.variant == "ci"
+            continue
+        (config,) = [src for src, dst, _ in chain.injections()[name] if dst == OTSIM_CONFIG]
+        root, own = ET.parse(config).getroot(), ET.parse(chain.base_dir / "ot-sim" / f"{name}.xml").getroot()
+        (station,), (own_station,) = list(root.iter(element)), list(own.iter(element))
+        assert points(station, "output") == UTILITY_OUTPUTS, (chain.variant, name)
+        assert points(station, "input") == points(own_station, "input"), (chain.variant, name)
+        assert ("binary", "0", "relay-main.trip") in points(own_station, "output"), "the ot-sim app leaves it out itself"
+        assert registers(root) <= registers(own)
+        if name == "rtu-der":
+            writable = {tag for _, kind, _, tag in registers(root) if kind in ("coil", "holding")}
+            assert writable == {tag for _, _, tag in UTILITY_OUTPUTS}
+            readable = {tag for _, _, tag in points(station, "input")}
+            assert {tag for *_, tag in registers(root)} == writable | readable
 
 
 def test_a_start_after_a_changed_setting_leaves_no_old_file(

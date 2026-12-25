@@ -642,12 +642,38 @@ def test_full_restart_reads_the_config_the_ot_sim_app_just_rendered(
             *(bas.get("injections") or []),
             {"src": str(rendered), "dst": "/etc/ot-sim/config.xml"},
         ]
-    app = run_app("pre-start", exp=full)
-    injects = [
-        i
-        for i in app.require_node("relay-main").injections
-        if i["dst"] == "/etc/ot-sim/config.xml"
+    # The DER gateway and its master have the points of the DNP3 map in it, and here one
+    # that is the site's.
+    gateway = ROOT / "plant" / "generated" / "full" / "dnp3" / "rtu-der.json"
+    kinds = {kind: names for names, kind in render.DNP3_KINDS.items()}
+    points = [
+        (*kinds[p["kind"]], p["index"], p["tag"]) for p in json.loads(gateway.read_text())["points"]
     ]
-    assert [i["src"] for i in injects] == [str(stale)]
+    for host, station in (("rtu-der", "outstation"), ("utility-derms", "master")):
+        rendered, last = base / "ot-sim" / f"{host}.xml", base / "cherrymountain" / host / "old.xml"
+        last.parent.mkdir(parents=True)
+        for path, extra in ((rendered, [("output", "binary", 0, "relay-main.trip")]), (last, [])):
+            listed = "".join(
+                f'<{way} type="{kind}"><address>{index}</address><tag>{tag}</tag></{way}>'
+                for way, kind, index, tag in points + extra
+            )
+            path.write_text(f"<ot-sim><dnp3><{station}>{listed}</{station}></dnp3></ot-sim>")
+        gate = node(full, host)
+        gate["injections"] = [
+            *(gate.get("injections") or []),
+            {"src": str(last), "dst": "/etc/ot-sim/config.xml"},
+            {"src": str(rendered), "dst": "/etc/ot-sim/config.xml"},
+        ]
+    app = run_app("pre-start", exp=full)
+
+    def configs(host: str) -> list[str]:
+        injections = app.require_node(host).injections
+        return [i["src"] for i in injections if i["dst"] == "/etc/ot-sim/config.xml"]
+
+    for host in ("rtu-der", "utility-derms"):
+        (config_xml,) = configs(host)
+        tags = [e.text for e in ET.parse(config_xml).getroot().iter("tag")]
+        assert tags == [tag for *_, tag in points]
+    assert configs("relay-main") == [str(stale)]
     root = ET.fromstring(stale.read_text())
     assert [m.get("name") for m in root.find("cpu")] == ["backplane", "modbus", "telnet"]  # type: ignore[union-attr]

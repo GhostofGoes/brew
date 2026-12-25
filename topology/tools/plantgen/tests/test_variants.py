@@ -194,12 +194,28 @@ def test_fep_and_dnp3_master(full_files: dict[str, str]) -> None:
         "connected_rtus": ["rtu-der"],
     }
     dnp3 = json.loads(full_files["dnp3/rtu-der.json"])
-    kinds = [p["kind"] for p in dnp3["points"]]
-    for kind in ("ai", "ao", "bi", "bo"):
+    for kind, count in (("ai", 12), ("bi", 8)):  # every measurement and state, no gap
         idx = [p["index"] for p in dnp3["points"] if p["kind"] == kind]
-        assert idx == list(range(len(idx))), kind
-    # msb + relay, pv-inverter, bess-pcs (with the BMS and the site's enable)
-    assert len(kinds) == 6 + 9 + 6 + 10
+        assert idx == list(range(count)), kind
+
+
+@pytest.mark.parametrize("variant", ["full", "lite"])
+def test_the_utility_operates_its_own_points_and_no_others(variant: str) -> None:
+    """The map listed every output of the power devices, so a DNP3 command could trip the
+    main breaker or a feeder, or write a setpoint of plc-power's (DESIGN.md 7.5). The four
+    outputs of the utility keep the index they had: the detections and the DERMS name it."""
+    files = generate(DEFAULT_PLANT, variant)
+    points = json.loads(files["dnp3/rtu-der.json"])["points"]
+    outputs = {(p["kind"], p["index"]): p["plant_tag"] for p in points if p["kind"] in ("ao", "bo")}
+    assert outputs == {
+        ("bo", 4): "PWR.PV.HS01.CMD",
+        ("bo", 5): "PWR.BESS.HS01.CMD",
+        ("ao", 1): "PWR.PV.JC02.SP",
+        ("ao", 3): "PWR.BESS.JC02.SP",
+    }
+    # What plc-power writes, the utility cannot.
+    tags = {t["name"]: t for t in json.loads(files["tags.json"])["tags"]}
+    assert all(tags[name]["written_by"] == "rtu-der" for name in outputs.values())
 
 
 # -- OpenPLC ------------------------------------------------------------------------
@@ -237,8 +253,6 @@ def test_externally_written_coils_are_read_with_fc1(full_files: dict[str, str]) 
     assert coils["bess-pcs"] == [(1, "1", "%IX", 1), (15, "2", "%QX", 1)]
     tags = {t["name"]: t for t in json.loads(full_files["tags.json"])["tags"]}
     assert tags["PWR.PV.HS01.CMD"]["written_by"] == "rtu-der"
-    bo = [p["plant_tag"] for p in json.loads(full_files["dnp3/rtu-der.json"])["points"] if p["kind"] == "bo"]
-    assert bo[4:7] == ["PWR.PV.HS01.CMD", "PWR.BESS.HS01.CMD", "PWR.BESS.HS02.CMD"]
 
 
 @pytest.mark.parametrize("kind", ["analog-read", "binary-read"])

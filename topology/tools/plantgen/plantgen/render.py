@@ -1148,8 +1148,11 @@ DNP3_KIND: dict[str, str] = {
 def dnp3_doc(plant: Plant, alloc: Allocation, fep: Host) -> dict[str, Any]:
     """DNP3 points an ot-sim FEP serves, numbered the way the phenix app does.
 
-    The FEP serves every register of its upstream devices, in upstream order
-    then device and point order, numbered from 0 per kind (ai, ao, bi, bo).
+    The phenix app numbers every register of the upstream devices, in upstream order
+    then device and point order, from 0 per kind (ai, ao, bi, bo). An output that the
+    FEP does not write (``written_by``) belongs to the PLC: it keeps its number and is
+    left out, and the ``cherrymountain`` app takes it out of the FEP's ot-sim config,
+    so no DNP3 command can operate it (DESIGN.md §7.5).
     """
     counters = dict.fromkeys(DNP3_KIND.values(), 0)
     points = []
@@ -1159,18 +1162,21 @@ def dnp3_doc(plant: Plant, alloc: Allocation, fep: Host) -> dict[str, Any]:
         for dev in rio_devices(plant, up):
             for point in plant.device_types[dev.type].values():
                 kind = DNP3_KIND[point.type]
+                index = counters[kind]
+                counters[kind] += 1
+                if is_writable(point.type) and point.written_by != fep.name:
+                    continue
                 tag = _bound_tag(plant, dev.name, point.name)
                 points.append(
                     {
                         "kind": kind,
-                        "index": counters[kind],
+                        "index": index,
                         "tag": f"{dev.name}.{point.name}",
                         "plant_tag": tag.name if tag else None,
                         "upstream": up,
                         "scaling": point.scaling,
                     }
                 )
-                counters[kind] += 1
     dnp = fep.dnp3 or Dnp3Endpoint()
     return {
         "generator": GENERATOR,

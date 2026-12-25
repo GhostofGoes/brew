@@ -1649,13 +1649,70 @@ def add_member(config_xml: str, coordinator: str) -> str:
     return ET.tostring(root, encoding="unicode") + "\n"
 
 
+# ------------------------------------------------------------ ot-sim DNP3 point map
+
+#: The ot-sim element and type of a DNP3 point -> its kind in ``dnp3/<fep>.json``.
+DNP3_KINDS: Final[dict[tuple[str, str | None], str]] = {
+    ("input", "analog"): "ai",
+    ("input", "binary"): "bi",
+    ("output", "analog"): "ao",
+    ("output", "binary"): "bo",
+}
+
+
+def dnp3_feps(ctx: Context, hostname: str) -> list[str]:
+    """The front-end processors whose DNP3 map ``hostname`` serves (itself) or
+    polls (a DNP3 master)."""
+    hosts: Any = ctx.sources.plant().hosts
+    planned: Any = hosts.get(hostname)
+    if planned is None or planned.role not in ("fep", "dnp3-master"):
+        return []
+    if planned.role == "fep":
+        return [hostname]
+    return [name for name in planned.upstream if name in hosts]
+
+
+def keep_mapped_points(config_xml: str, points: list[dict[str, Any]]) -> str:
+    """config.xml with only ``points`` (of plantgen's ``dnp3/<fep>.json``).
+
+    The ot-sim app gives a front-end processor every register of the devices it
+    polls. The ones that are not in the map go from its DNP3 outstation (or from
+    the master that polls it), so no command reaches them, and from its Modbus
+    clients, which write a register only when they have it. The others keep their
+    index and their address. Idempotent."""
+    root: ET.Element = ET.fromstring(config_xml)
+    mapped: set[tuple[str, str, int]] = {(p["tag"], p["kind"], int(p["index"])) for p in points}
+    tags: set[str] = {tag for tag, _, _ in mapped}
+    kept: set[tuple[str, str, int]] = set()
+    for station in [*root.iter("outstation"), *root.iter("master")]:
+        for point in [e for e in station if e.tag in ("input", "output")]:
+            tag: str = point.findtext("tag", "")
+            if tag in tags:
+                kept.add((tag, DNP3_KINDS[point.tag, point.get("type")], int(point.findtext("address", ""))))
+            else:
+                station.remove(point)
+    if kept != mapped:
+        raise SourceError(f"the ot-sim app numbers these DNP3 points otherwise: {sorted(kept ^ mapped)}")
+    for client in root.findall("modbus[@mode='client']"):
+        for register in [r for r in client.findall("register") if r.findtext("tag") not in tags]:
+            client.remove(register)
+    ET.indent(root)
+    return ET.tostring(root, encoding="unicode") + "\n"
+
+
 def render_otsim(ctx: Context, hostname: str, md: RioHost, rendered: str | None) -> list[Injection]:
-    """What this app adds to an ot-sim device that the ot-sim app cannot
-    render: the member process of the I/O module, the telnet module, and for a BACnet
-    controller the I/O and BACnet modules. ``rendered`` is the config.xml the ot-sim
-    app injected."""
+    """What this app changes on an ot-sim device because the ot-sim app cannot
+    render it: the member process of the I/O module, the telnet module, for a BACnet
+    controller the I/O and BACnet modules, and for the DER gateway and its DNP3 master
+    the utility's points only. ``rendered`` is the config.xml the ot-sim app injected."""
     bacnet: bool = bacnet_endpoint(ctx, hostname) is not None
+    feps: list[str] = dnp3_feps(ctx, hostname)
     if rendered is None:
+        if feps:
+            raise SourceError(
+                "the ot-sim app injected no config.xml for this DNP3 device; "
+                "the scenario must list ot-sim before cherrymountain"
+            )
         if bacnet:
             raise SourceError(
                 "the ot-sim app injected no config.xml for this BACnet device; "
@@ -1666,6 +1723,10 @@ def render_otsim(ctx: Context, hostname: str, md: RioHost, rendered: str | None)
     text: str = Path(rendered).read_text(encoding="utf-8")
     added: list[str] = []
     injects: list[Injection] = []
+    if feps:
+        points = [p for fep in feps for p in ctx.sources.generated_json("dnp3", f"{fep}.json")["points"]]
+        text = keep_mapped_points(text, points)
+        added.append("the points of the DNP3 map only")
     if md.telnet is not None:
         endpoint: str = f"{ctx.ip(hostname, md.telnet.interface)}:{md.telnet.port}"
         text = add_telnet(text, endpoint, md.telnet.banner)
