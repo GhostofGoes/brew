@@ -24,7 +24,7 @@
 #   CM_EXTRA_CA       PEM bundle of a TLS-inspecting egress proxy; builds a CA-aware base
 #                     image, with --network host and this shell's proxy settings
 #   CM_PREFIX         prefix of the names of the containers, volumes, and images
-#   CM_KEEP=1         leave them
+#   CM_KEEP=1         leave them until the next run
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -57,17 +57,21 @@ for v in "${variants[@]}"; do
 done
 [[ ${apps_commit} =~ ^[0-9a-f]{40}$ ]] || die "no commit of sceptre-phenix-apps in prek.toml"
 
+remove_containers() {
+  docker rm -f "${phenix}" "${minimega}" >/dev/null 2>&1 || true
+  docker volume rm "${prefix}-minimega" "${prefix}-images" >/dev/null 2>&1 || true
+}
 cleanup() {
   local rc=$?
   rm -rf "${work}"
   if [ "${CM_KEEP:-0}" != 1 ]; then
-    docker rm -f "${phenix}" "${minimega}" >/dev/null 2>&1 || true
-    docker volume rm "${prefix}-minimega" "${prefix}-images" >/dev/null 2>&1 || true
+    remove_containers
     docker image rm -f "${image}" "${image}-apps" "${image}-ca" >/dev/null 2>&1 || true
   fi
   if [ "${rc}" = 0 ]; then log PASS; else log "FAILED rc=${rc}"; fi
 }
 trap cleanup EXIT
+remove_containers  # what CM_KEEP=1 or a killed run left
 
 # --- the phenix image, with the fork's apps and the range's ------------------
 base="${PHENIX_IMAGE}"
