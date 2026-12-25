@@ -3,9 +3,12 @@
     python shrink_pngs.py FILE.png ...
 
 FUXA's and the kiosk's screens are flat colors and gray text, so a 256-color
-palette (no dithering) looks the same and takes about 40 % of the bytes. The
-size and every pixel's place are unchanged. The cm-viz pictures are 3D scenes
-and stay in full color.
+palette (no dithering) looks the same and takes about 40 % of the bytes. The size
+and every pixel's place are unchanged. The colors that cover the most pixels keep
+their exact value: a lamp or an alarm flag has few pixels in a picture of gray text,
+and a plain median cut turned a blue lamp gray. Only the edges of the text and of the
+shapes share what is left of the palette. The cm-viz pictures are 3D scenes and stay
+in full color.
 """
 
 from __future__ import annotations
@@ -15,15 +18,46 @@ from pathlib import Path
 
 from PIL import Image
 
+Color = tuple[int, int, int]
+#: Palette entries for the exact colors; the rest is for the edges.
+EXACT: int = 176
+
+
+def palette_of(counts: dict[Color, int]) -> list[Color]:
+    """At most 256 colors: the most used ones, and a median cut of the others."""
+    ranked: list[Color] = sorted(counts, key=lambda c: (-counts[c], c))
+    exact, others = ranked[:EXACT], ranked[EXACT:]
+    if len(ranked) <= 256:
+        return ranked
+    strip = Image.new("RGB", (len(others), 1))
+    strip.putdata(others)
+    cut = strip.quantize(colors=256 - EXACT, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    flat: list[int] = (cut.getpalette() or [])[: 3 * (256 - EXACT)]
+    return exact + [(flat[k], flat[k + 1], flat[k + 2]) for k in range(0, len(flat) - 2, 3)]
+
+
+def shrink(im: Image.Image) -> Image.Image:
+    """The picture with a palette, each pixel in the nearest color of it."""
+    rgb = im.convert("RGB")
+    counts: dict[Color, int] = {c: n for n, c in rgb.getcolors(maxcolors=1 << 24) or []}
+    palette: list[Color] = palette_of(counts)
+    place: dict[Color, int] = {c: n for n, c in reversed(list(enumerate(palette)))}
+    for c in counts:
+        if c not in place:
+            place[c] = min(range(len(palette)), key=lambda n: sum((a - b) ** 2 for a, b in zip(c, palette[n], strict=True)))
+    raw: bytes = rgb.tobytes()
+    out = Image.frombytes("P", rgb.size, bytes(place[c] for c in zip(raw[::3], raw[1::3], raw[2::3], strict=True)))
+    out.putpalette([v for c in palette for v in c])
+    return out
+
 
 def main(argv: list[str]) -> int:
     """Re-save each file in place."""
     for name in argv[1:]:
         path = Path(name)
         with Image.open(path) as im:
-            im.convert("RGB").quantize(
-                colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE
-            ).save(path, optimize=True)
+            small = shrink(im)
+        small.save(path, optimize=True)
         print(f"{path.name}: {path.stat().st_size} bytes")
     return 0
 
