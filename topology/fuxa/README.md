@@ -241,7 +241,7 @@ read.
 Without a PLC the federate runs its own autopilot instead (`sim/README.md`).
 
 **Fermenters.** A fermenter is free when plc-cellar reports it empty (extract
-meter at 0) and lined up (not in entry, CIP permitted). A brew does not start
+meter at 0) and lined up (not in entry). A brew does not start
 without one. Knockout then reserves it; if it was lost since the start, the batch
 waits in KNOCKOUT with the *Nofv* alarm after 10 min and the wort stays in the
 kettle. A brew day's two brews go into the same fermenter, which the view then

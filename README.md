@@ -904,11 +904,12 @@ other areas are below: the bulk tank (525 ppm), the filler (561), and the cold r
 The **Cellar points** table, one row for each `plc-cellar` tag, with the same values. The
 table continues in a second band below the three columns (the page scrolls), with the
 lockouts, CIP permits, and profile tags, and the picture is tall enough to show both.
-No entry permit is set, so the lockout lamps are dark and every vessel is CIP
-permitted. The profile rows show the stages (FV-101 1, FV-102 and FV-103 3, FV-104 0)
-and the temperature setpoints the capture stages from them: 65.20, 44.31, 38.38, and
-41.57 °F, the same for a fermenter's side and cone. The profile's own settings are 66,
-70, and 34 °F and 180 min.
+No entry permit is set, so the lockout lamps are dark. The picture is older than the
+rule that only an empty vessel is CIP permitted, so all six of those lamps are lit; with
+the rule, only those of FV-104 and BBT-202 are. The profile rows show the stages (FV-101
+1, FV-102 and FV-103 3, FV-104 0) and the temperature setpoints the capture stages from
+them: 65.20, 44.31, 38.38, and 41.57 °F, the same for a fermenter's side and cone. The
+profile's own settings are 66, 70, and 34 °F and 180 min.
 
 ![The sign-in dialog](docs/examples/fuxa-scada-sign-in.png)
 
@@ -1144,7 +1145,7 @@ the scenario beside them.
 
 | Path | Contents |
 |---|---|
-| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 526 tags, 101 alarms), the hand-written State of Health checks (`soh/{full,lite}.yaml`), and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
+| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 528 tags, 101 alarms), the hand-written State of Health checks (`soh/{full,lite}.yaml`), and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
 | `topology/tools/plantgen/` | Generator: tags, addresses, the ot-sim, ntp, soh, wireguard, helics, and cherrymountain app blocks, HELICS lists, OpenPLC, FUXA, BACnet, DNP3, and SCORCH inputs ([README](topology/tools/plantgen/README.md) documents every output) |
 | `sim/` | `cherrymountain_sim`: the weather, brewhouse, cellar, utilities, packaging, power (OpenDSS), and building federates, the sim-ctl event API, and an offline harness, with tests ([README](sim/README.md)) |
 | `topology/recipes/` | `fire-of-the-phenix.json`, the flagship recipe in BeerJSON; the batch engine and the simulation brew from it |

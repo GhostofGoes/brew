@@ -340,12 +340,13 @@ finding to a design choice.
 ### 5.3 Best practices encoded
 
 - **CIP route verification.** Before CIP starts, swing-panel proximity
-  switches must prove the route. A return-flow switch proves the circuit is
-  complete. A product transfer withdraws the CIP permit of the cellar's
-  circuits, which stops both CIP pumps. The other direction, a vessel in CIP
-  that blocks a product transfer into it, is not built
-  ([§6.6](#66-cross-system-interactions)). Every cycle records its parameters
-  (time, temperature, conductivity, flow) as a verification record.
+  switches must prove the route, and a cellar vessel must be empty. A
+  return-flow switch proves the circuit is complete. A product transfer
+  withdraws the CIP permit of the cellar's circuits, which stops both CIP
+  pumps. The other direction, a vessel in CIP that blocks a product transfer
+  into it, is not built ([§6.6](#66-cross-system-interactions)). Every cycle
+  records its parameters (time, temperature, conductivity, flow) as a
+  verification record.
 - **CO₂ life safety.** OSHA's permissible exposure limit (PEL) is 5,000 ppm
   as an 8-hour time-weighted average (TWA; 29 CFR 1910.1000 Table Z-1, which
   sets no STEL). The NIOSH short-term exposure limit (STEL) is 30,000 ppm
@@ -662,6 +663,12 @@ flowchart LR
   - A transfer (the pump's run feedback) withdraws the CIP permit. The transfer
     pump itself runs in Hand and no PLC blocks it, so nothing stops a transfer
     into a vessel in CIP or in entry ([§6.6](#66-cross-system-interactions)).
+  - Each vessel has a CIP permit of its own (`CEL.ENTRY.XS11..XS16.CIP_OK`): it
+    is empty and not in entry. A fermenter is empty in the profile's stage 0. A
+    bright tank is empty at 5 % or less, the level at which its outlet closes.
+    Every input reads 0 until the first poll and after a restart of the RIO,
+    which would look like an empty vessel, so a head pressure of 5 psia or less
+    (no vessel has one) gives no permit.
   - Confined-space entry lockout per vessel ([§6.8](#68-confined-space-entry-lockout)).
 
 **Packaging**
@@ -750,11 +757,11 @@ flowchart LR
     it was started on: the selector is written back until the wash ends.
   - A wash is held with its pumps off, and alarms (`UTL.CIP.XA01.PV`), when
     the return flow is not proven within 30 s of the pumps starting, when the
-    swing panel leaves the circuit, or when the vessel is locked out for entry
-    (or plc-cellar, which says so, cannot be read). It stays held until the
-    operator commands Hold and Resume, or Abort. A cellar transfer only pauses
-    it. Either way the step then starts over, and the rest of the wash is a
-    verification record of its own.
+    swing panel leaves the circuit, or when the vessel is no longer empty or
+    is locked out for entry (or plc-cellar, which says so, cannot be read). It
+    stays held until the operator commands Hold and Resume, or Abort. A cellar
+    transfer only pauses it. Either way the step then starts over, and the
+    rest of the wash is a verification record of its own.
   - The CIP temperature alarm is enabled only in the caustic step, the one
     that is heated: a healthy step is within 5 °F of the setpoint in about
     160 s, and the alarm comes after 4 minutes.
@@ -812,7 +819,7 @@ The counts are the full variant's field points (`source: io` in
   action, and time to respond. These are recorded in `plant.yaml` and
   generated into the FUXA alarm definitions.
 - **Current state.** The full variant has 101 rationalized alarms
-  (`alarms.json`): 16 Critical, 34 High, 29 Medium, and 22 Low. The Critical ones are all life safety: CO₂
+  (`alarms.json`): 16 Critical, 35 High, 29 Medium, and 22 Low. The Critical ones are all life safety: CO₂
   at 30,000 ppm (four cellar sensors and the three other areas), the BESS
   off-gas detector, and the eight confined-space entry violations. That is not yet the 5/15/80 target, because only
   the important alarms are rationalized so far ([future work](FUTURE_WORK.md#control-and-safety)).
@@ -884,10 +891,10 @@ isolated demos.
 
 | # | From → to | Mechanism | Observable effect |
 |---|---|---|---|
-| 1 | Brewhouse → cellar | ISA-88 unit-to-unit transfer at knockout. The FUXA batch engine reserves a fermenter that is empty and not in entry. Nothing checks that it is clean or that no CIP runs in it, and plc-cellar confirms nothing. The simulation routes the wort by the same order (the fermenter that is being filled, for two brews, else the first empty one), without the permits ([§9.4](#94-time-and-initial-state)) | Batch waits if no FV is ready |
+| 1 | Brewhouse → cellar | ISA-88 unit-to-unit transfer at knockout. The FUXA batch engine reserves a fermenter that is empty and not in entry. Nothing checks that it is clean or that no CIP runs in it, and plc-cellar confirms nothing; wort that arrives in a vessel in CIP ends its CIP permit, and the wash is held. The simulation routes the wort by the same order (the fermenter that is being filled, for two brews, else the first empty one), without the permits ([§9.4](#94-time-and-initial-state)) | Batch waits if no FV is ready |
 | 2 | Brewhouse → utilities | Steam demand (mash, boil); HLT/CLT draw; glycol load spike at knockout (HX stage 2) | Boiler kW swings; chiller stages up |
 | 3 | Cellar ↔ utilities | Glycol demand from the jackets of the fermenters and bright tanks; CO₂ draw for purge and carbonation; CIP requests. Back: the glycol supply's temperature and pressure set the jackets' cooling, and the CO₂ supply pressure drives the stones | Glycol supply temperature rises during a crash; a stopped glycol pump lets the beer warm; a closed CO₂ supply ends carbonation |
-| 4 | Utilities ↔ cellar | plc-utilities reads the CIP-permit and transfer status from plc-cellar over peer Modbus (east–west L1 traffic) | CIP blocked during a transfer. The reverse is not built: plc-cellar reads no CIP status, and a transfer into a vessel in CIP or in entry is neither blocked nor alarmed ([future work](FUTURE_WORK.md#control-and-safety)) |
+| 4 | Utilities ↔ cellar | plc-utilities reads the CIP-permit and transfer status from plc-cellar over peer Modbus (east–west L1 traffic) | CIP blocked during a transfer, and into a vessel that is not empty or is in entry. The reverse is not built: plc-cellar reads no CIP status, and a transfer into a vessel in CIP or in entry is not blocked ([future work](FUTURE_WORK.md#control-and-safety)) |
 | 5 | Cellar → building | Fermentation CO₂ vented by spunding and blow-off, and by the vessels' relief valves, into the cellar room (CO₂ mass balance) | bas-vent purge fans start; alarms at 15,000 ppm |
 | 6 | BAS → cellar (life safety) and BAS → SCADA (display) | The bas-vent gas-detection relay is hardwired into rio-cellar (`CEL.SYS.XS01.CO2_OK`); `plc-cellar` inhibits carbonation while it is open. scada-fuxa only reads the CO₂ objects from bas-vent over BACnet, discovering it through the BBMDs ([§10.4](#104-protocol-map)) | Carbonation inhibited at ≥15,000 ppm or on loss of detection; the process HMI shows the state. See [§6.7](#67-cellar-co2-life-safety-interlock) |
 | 6a | BAS → utilities (life safety) | bas-vent's second gas-detection relay, the CO₂ supply shutoff relay, is hardwired into rio-utilities (`UTL.CO2.XS01.CO2_OK`) and in series with the bulk CO₂ valve's solenoid; plc-utilities latches `UTL.CO2.XS02.SHUTOFF` | The bulk CO₂ supply closes at 30,000 ppm in any area or on loss of detection, and a leak on the supply piping stops. See [§6.7](#67-cellar-co2-life-safety-interlock) |
@@ -1028,11 +1035,13 @@ models the part a control system can enforce:
   BBT-202 on plc-cellar, `BH.ENTRY.HS01.ENTRY` (MLT) and `HS02.ENTRY` (kettle)
   on plc-brewhouse. `XSnn.LOCKED` shows the lockout.
 - **Lockout.** plc-cellar holds the vessel's glycol valves closed, the bright
-  tanks' carbonation stone at 0 and outlet closed, sets a fermenter's
-  spunding setpoint to ambient (head vented), and holds the dry-hop doser
-  while any fermenter is entered. Its per-vessel `CEL.ENTRY.XS1n.CIP_OK` goes
-  to 0; plc-utilities reads all six over CTRL (`UTL.CIP.XS05..XS10.PV`, a lost
-  peer reads 0) and will not run CIP into that vessel. plc-brewhouse holds the
+  tanks' carbonation stone at 0 and outlet closed, sets a fermenter's spunding
+  setpoint to ambient (head vented), and holds the dry-hop doser while any
+  fermenter is entered. Its per-vessel `CEL.ENTRY.XS1n.CIP_OK`, which is 1
+  only for an empty vessel
+  ([§6.3](#63-areas-equipment-and-control-strategies)), goes to 0;
+  plc-utilities reads all six over CTRL (`UTL.CIP.XS05..XS10.PV`, a lost peer
+  reads 0) and will not run CIP into that vessel. plc-brewhouse holds the
   vessel's steam, water, runoff, rake, whirlpool, and hop outputs off, puts a
   running phase that uses the vessel into Holding, and refuses Start or
   Restart of one.
@@ -1053,12 +1062,26 @@ models the part a control system can enforce:
   upload of a new program begins without them, so the entry supervisor checks
   the permits after an upload. plc-brewhouse retains nothing: a restart ends its
   two entries.
-- **Limits.** The lockout is in the PLC: with a PLC stopped or bypassed
+- **Limits.** The lockout does not check that the vessel is empty or vented. It
+  takes every permit and drops none, whatever the vessel reads: refusing one
+  would leave the outputs of a vessel with a person in it unlocked, and a failed
+  transmitter would be enough. So `XSnn.LOCKED` means that the outputs are
+  locked, and not that the vessel is ready for entry; that is the permit
+  program's to test. The lockout vents a fermenter's head. It does not vent a
+  bright tank's, which keeps its pressure when it is emptied, and nothing in the
+  range blows it down ([future work](FUTURE_WORK.md#control-and-safety)).
+
+  The lockout is in the PLC: with a PLC stopped or bypassed
   (writes straight to the RIO), nothing locks the valves; a real site isolates
   them mechanically (LOTO, 29 CFR 1910.147) as well. Two ways into a cellar
   vessel are outside the lockout: the transfer pump, which the crew runs in
   Hand, and the wort line. A transfer or a knockout into an entered vessel is
-  neither blocked nor alarmed. The batch engine reserves no fermenter in entry,
+  neither blocked nor alarmed. One into a vessel in CIP is not blocked either,
+  but it ends the vessel's CIP permit, because the vessel is no longer empty:
+  a fermenter's with the first wort that its density meter reads, a bright
+  tank's above 5 %. The wash is then held, with its alarm. A fermenter has no
+  level transmitter, so one whose density meter reads 0 for a minute counts as
+  empty, with beer in it or not. The batch engine reserves no fermenter in entry,
   but it does not route the wort: with two empty fermenters and a permit on the
   lower one, the simulation still fills the lower one
   ([future work](FUTURE_WORK.md#control-and-safety)). CIP circuit 1 (brewhouse)
@@ -1170,7 +1193,9 @@ flowchart TB
      genset, so restoration can be staged. It has no EP-1 points and does not
      shed loads within EP-1; the genset carries EP-1's 33 kW rated load. The
      genset runs about 36 h at that load from the 85 % the tank starts at. An
-     alarm comes at 25 %, and at 0 % the set stops and EP-1 goes dark.
+     alarm comes at 25 %, and at 0 % the set stops and EP-1 goes dark. The same
+     happens when the set does not start. EP-1 without a live source for 30 s
+     raises a High alarm (`PWR.DMD.XS11.EP1DEAD`); the 10 s of a transfer do not.
   4. When the utility returns, the ATS retransfers after its 120 s
      stable-source timer. PV and BESS reconnect after the IEEE 1547-2018
      enter-service intentional delay (clause 4.10.3, Table 39: 300 s by
@@ -1185,8 +1210,12 @@ flowchart TB
   does not read its inputs as an outage, because they are 0 until the first
   Modbus poll. If plc-power stops during an outage, the feeders it held open
   close, and the whole load comes back at once with the utility.
-- **Relay reset.** 52-M trips by itself above 1,000 A for 10 s and stays open
-  (`PWR.MAIN.YA01`). Reset 52-M on the Power view has plc-power give the relay
+- **Relay reset.** 52-M trips by itself above 800 A for 10 s and stays open
+  (`PWR.MAIN.YA01`). The relay model is this one definite-time element, with no
+  inverse-time curve and no instantaneous trip. The plant's own loads never
+  reach it: every load at its rating, with the battery charging at 100 kW, is
+  about 540 A. In a normal exercise `YA01`, DNP3 BI 1, and Reset 52-M therefore
+  stay idle. Reset 52-M on the Power view has plc-power give the relay
   one 3 s trip command and release it, which resets the relay and closes the
   breaker. plc-power never does this by itself, and drops the request when the
   relay is not tripped.
@@ -1382,8 +1411,9 @@ Modbus register behind the point, raw = value × 10^scale, and not of the DNP3 v
   sids 9000134 to 9000136 log an analog setpoint (object group 41) from
   utility-derms at priority 4, and sid 9000137 a binary control (group 12) at
   priority 3.
-- **Exposed but not expected.** The FEP maps the relay-main breaker and the
-  three MSB feeder commands (BO 0 to 3), and the site's own points (BO 6, AO 0
+- **Exposed but not expected.** The FEP maps the relay-main breaker (BO 0) and
+  the three feeder commands (BO 1 to 3: boiler, PP-PKG, and RTU-1's breaker on
+  LP-1), and the site's own points (BO 6, AO 0
   and 2), because rtu-der is a second Modbus client of the FIELD-PWR devices and
   plantgen maps every point of them. A utility CROB of 1 on BO 0 to 3 opens the
   service or a feeder. While plc-power runs, it writes 0 again within its 250 ms
@@ -3306,7 +3336,7 @@ exposed ranges and read 0.
 ### 12.6 Plant tag database
 
 `topology/plant/plant.yaml` is the single source of truth. It covers every area:
-44 hosts, 526 tags (`topology/plant/generated/full/tags.json`), and 101 rationalized alarms
+44 hosts, 528 tags (`topology/plant/generated/full/tags.json`), and 101 rationalized alarms
 ([§6.5](#65-alarm-philosophy-isa-182)). The sketch:
 
 ```yaml
@@ -3806,7 +3836,7 @@ explainable events):
     the `fw-ot` logs.
 - DNP3 control operations: from anything other than utility-derms (priority
   1); from utility-derms, analog setpoints and DER enables are the baseline,
-  and a CROB on the main breaker or an MSB feeder alerts
+  and a CROB on the relay-main breaker (BO 0) or a feeder (BO 1 to 3) alerts
   ([§7.5](#75-utility-der-link)). The rules fire on Suricata 7.0.3 and
   Malcolm 26.12.0's 8.0.8 (`tests/soc`); stock `suricata.yaml` disables the
   Modbus and DNP3 parsers, which Malcolm enables by default.
@@ -5360,10 +5390,10 @@ lists everything that is left to do.
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |
 | Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `d1fa8ec0`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; FUXA itself against the range's own OPC UA and S7 servers; the new SCORCH runs; and the five PLC programs against their field devices |
 | plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; and the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, which the operator does and no program |
-| rtu-der's DNP3 map exposes the trip commands of the relay-main breaker and the MSB feeders (BO 0-3) and the site's own setpoints to the utility master, because plantgen maps every FIELD-PWR point | Detection (Suricata 9000138/9000139, Zeek `DNP3_Breaker_Command`); open: a utility-only FEP map in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config |
+| rtu-der's DNP3 map exposes the trip commands of the relay-main breaker (BO 0) and the three feeders (BO 1 to 3: boiler, PP-PKG, and RTU-1's breaker on LP-1) and the site's own setpoints to the utility master, because plantgen maps every FIELD-PWR point | Detection (Suricata 9000138/9000139, Zeek `DNP3_Breaker_Command`); open: a utility-only FEP map in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config |
 | OpenPLC's `modbus_master` keeps the last input value on a lost RIO link (`error_handling: keep-last-value`), so an interlock input such as the cellar CO₂ relay holds its last state when rio-cellar is unreachable | Open: a RIO heartbeat point (a counter the RIO increments) that each PLC watches, failing its interlocks safe on a stale count ([§6.7](#67-cellar-co2-life-safety-interlock)) |
 | The CO₂ supply shutoff and the entry lockout rest on inputs and peers that hold their last value: plc-utilities' latch may miss a trip while rio-utilities is unreachable (the valve still closes in its wiring), and the brewhouse CIP circuit is not interlocked to the brewhouse entry permits (plc-brewhouse has no Modbus server for a peer read) | Open: the RIO heartbeat above; for the brewhouse, a peer path (a Modbus server on plc-brewhouse, or the permit bits mirrored by FUXA) or a hardwired CIP route interlock |
-| No PLC blocks a cellar transfer or a knockout into a vessel that is in CIP or in entry, and none alarms it ([§6.6](#66-cross-system-interactions), [§6.8](#68-confined-space-entry-lockout)) | Open: the transfer permissive and the knockout inlets of [future work](FUTURE_WORK.md#control-and-safety) |
+| No PLC blocks a cellar transfer or a knockout into a vessel that is in CIP or in entry. One into a vessel in CIP holds the wash; one into a vessel in entry is not alarmed ([§6.6](#66-cross-system-interactions), [§6.8](#68-confined-space-entry-lockout)) | Open: the transfer permissive and the knockout inlets of [future work](FUTURE_WORK.md#control-and-safety) |
 | The confined-space lockout lives in the PLC: a stopped PLC, or a write straight to the RIO, bypasses it ([§6.8](#68-confined-space-entry-lockout)) | Accepted for the range; a real site adds mechanical isolation (LOTO). The RIO-direct path is visible to Suricata 9000110/9000140 and Zeek `Field_Host_Unknown` |
 | Suricata can read a TCP session that was open before it started the wrong way round, and then its Modbus rules see no write on it ([§14](#14-blue-team-monitoring)) | Accepted: Zeek's `Life_Safety_Write` covers the life-safety coils (`tests/soc`). A session that is opened later is not affected |
 | The range stays on Wazuh 4.14, and Wazuh 5.0 is out (2026-12-15) ([§14](#14-blue-team-monitoring)) | Open, for the range owner: 5.0 is a new deployment, not an upgrade. 4.14 still gets fixes (4.14.12 came after 5.0.0), and no end date for it was found, so look at it at each dependency review |
