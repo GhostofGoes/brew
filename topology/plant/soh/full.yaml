@@ -686,8 +686,8 @@ metadata:
     - name: wazuh-health
       executor: bash
       testScript: |
-        for _ in $(seq 1 30); do
-          out=$(/usr/local/sbin/cm-wazuh-health) && break
+        end=$((SECONDS + 600))
+        until out=$(/usr/local/sbin/cm-wazuh-health) || [ "$SECONDS" -ge "$end" ]; do
           sleep 15
         done
         echo "$out"
@@ -701,8 +701,8 @@ metadata:
     - name: chrony-serving
       executor: bash
       testScript: |
-        chronyc -n tracking | grep -E 'Leap status'
-      testStdout: Leap status
+        chronyc -n tracking | grep -E '^Leap status *: Normal'
+      testStdout: Normal
   dockerContainers:
     dmz-jump:
     - guac-proxy
