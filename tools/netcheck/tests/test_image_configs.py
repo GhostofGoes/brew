@@ -175,18 +175,29 @@ def test_a_pin_on_a_pip_line_agrees_with_the_constraints() -> None:
                 assert held.get(package.lower(), version) == version, f"{name}: {package}"
 
 
-def test_the_bbmd_venv_names_every_package() -> None:
-    """cm-svc has no constraints file: its one pip line lists them all."""
-    text: str = _script(ROOT / "images" / "cm-svc.yml")
-    line: str = next(m["args"] for m in _PIP.finditer(text) if "bacpypes3" in m["args"])
-    assert set(re.findall(r'"([\w-]+)==', line)) == {
-        "bacpypes3",
-        "pydantic",
-        "annotated-types",
-        "pydantic-core",
-        "typing-extensions",
-        "typing-inspection",
-    }
+_PYDANTIC: set[str] = {"pydantic", "annotated-types", "pydantic-core", "typing-extensions", "typing-inspection"}
+_REQUESTS: set[str] = {"requests", "certifi", "charset-normalizer", "idna", "urllib3"}
+#: A pip line without a constraints list, by the package it is there for, and all that it installs.
+PIP_LINES: dict[str, set[str]] = {
+    "bacpypes3": {"bacpypes3"} | _PYDANTIC,
+    "python-dotenv": {"python-dotenv", "ruamel.yaml"} | _REQUESTS,
+    "pydantic": _PYDANTIC,
+}
+
+
+def test_a_pip_line_without_a_constraints_list_names_every_package() -> None:
+    seen: list[str] = []
+    for path in sorted((ROOT / "images").glob("cm-*.yml")):
+        text: str = _script(path)
+        constrained: str = "".join(re.findall(r"export PIP_CONSTRAINT=.*?unset PIP_CONSTRAINT", text, re.S))
+        for match in _PIP.finditer(text):
+            args: str = match["args"]
+            if match[0] in constrained or "-c /tmp/constraints.txt" in args:
+                continue
+            names: list[str] = re.findall(r'"([\w.-]+)==[\w.]+"', args)
+            seen.append(f"{path.stem}: {names[0]}")
+            assert set(names) == PIP_LINES[names[0]], path.name
+    assert {"cm-svc: bacpypes3", "cm-malcolm: python-dotenv", "cm-ews: pydantic"} <= set(seen)
 
 
 # --- the unit lint reads drop-ins --------------------------------------------

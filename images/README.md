@@ -369,7 +369,8 @@ The `INSTALL_*` scripts of `cm-otsim`, `cm-openplc`, `cm-ews`, and `cm-sim` writ
 constraints list to `/tmp/constraints.txt`: one line for each package that a
 venv gets, those that come along with another package included. Without it two
 builds on different days differ, because ot-sim, BAC0, asyncua, and OpenPLC's
-requirements files pin little. `cm-svc` has one pip line, which names them all.
+requirements files pin little. The pip lines without a list (`cm-svc`, `cm-malcolm`'s
+venv, and the system Pydantic of five images) name every package themselves.
 The lists were resolved for Python 3.12 on amd64 and arm64.
 
 To move a package, change its line and let `uv pip compile --python-version 3.12`
