@@ -606,27 +606,30 @@ def soh_health_test(script: str) -> dict[str, str]:
 def test_the_soh_health_test_waits_for_a_slow_start(tmp_path: Path, script: str) -> None:
     """phenix SoH runs a custom test once (only a C2RetryError is retried, and a failed
     expectation is not one), and c2Timeout is how long it waits for the answer. So
-    the test waits itself: it asks again until the SIEM is healthy, for less than
-    c2Timeout, and prints the last answer either way."""
+    the test waits itself: it asks again until the SIEM is healthy, for ten minutes by
+    the clock (a health check of a starting SIEM can take a minute by itself), and
+    prints the last answer either way."""
     test = soh_health_test(script)
+    assert "SECONDS + 600" in test["testScript"] and "sleep 15" in test["testScript"]
     body = test["testScript"].replace(f"/usr/local/sbin/{script}", str(tmp_path / "health"))
-    body = body.replace("sleep 15", "sleep 0")
+    body = body.replace("sleep 15", "sleep 0").replace("SECONDS + 600", "SECONDS + 2")
     counter = tmp_path / "count"
     (tmp_path / "health").write_text(
-        f'#!/bin/sh\nn=$(cat {counter} 2>/dev/null || echo 0); n=$((n + 1)); echo $n > {counter}\n'
+        f'#!/bin/sh\nn=$(cat {counter} 2>/dev/null || echo 0); n=$((n + 1)); echo $n > {counter}\nsleep "$TAKES"\n'
         'if [ "$n" -ge "$HEALTHY_AT" ]; then echo "HEALTHY: up"; else echo "UNHEALTHY: try $n"; exit 1; fi\n'
     )
     (tmp_path / "health").chmod(0o755)
-    for healthy_at, tries, passes in ((3, 3, True), (99, 30, False)):
+    for healthy_at, takes, tries, passes in ((3, 0, {3}, True), (99, 1, {1, 2, 3}, False)):
         counter.unlink(missing_ok=True)
-        ran = subprocess.run(["bash", "-c", body], env={**os.environ, "HEALTHY_AT": str(healthy_at)}, capture_output=True, text=True, check=False, timeout=60)
-        assert int(counter.read_text()) == tries
+        env = {**os.environ, "HEALTHY_AT": str(healthy_at), "TAKES": str(takes)}
+        ran = subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True, check=False, timeout=60)
+        assert int(counter.read_text()) in tries
         ok = subprocess.run(["bash", "-c", test["validateStdout"]], input=ran.stdout, capture_output=True, text=True, check=False)
         assert (ok.returncode == 0) == passes, ran.stdout
-    # 30 tries 15 s apart stay inside the 15 minutes SoH waits for the answer.
+    # The ten minutes, and the check that runs when they end, stay inside SoH's wait.
     scenario = yaml.safe_load((CONFIGS / "scenario-full.yml").read_text(encoding="utf-8"))
     soh = next(app for app in scenario["spec"]["apps"] if app["name"] == "soh")
-    assert soh["metadata"]["c2Timeout"] == "15m" and "seq 1 30" in test["testScript"] and "sleep 15" in test["testScript"]
+    assert soh["metadata"]["c2Timeout"] == "15m"
 
 
 def profile_for(tmp_path: Path, pages: str, page_size: str = "4096", profile: str = "auto") -> subprocess.CompletedProcess[str]:
