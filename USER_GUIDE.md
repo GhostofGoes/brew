@@ -794,7 +794,14 @@ Wazuh is at `https://localhost:18444`, user `admin` with `wazuh_password`.
 - Expect firewall alerts (`cm_firewall`, rules 100100 to 100104) about ten
   minutes after a start, and again in the vendor-maintenance run. The state
   of health check tries every blocked path on purpose, and the firewalls log
-  each try.
+  each try. The check raises none of the range's own alerts in Malcolm.
+- A vendor session outside 06:00 to 19:00 on weekdays is a level 10 alert
+  (rules 100204, 100205, 100305, and 100306). The hours are in UTC, the zone of
+  every VM: in Denver that is midnight to 13:00 in summer. To use the hours of
+  your own zone, set `CM_WAZUH_TZ` in
+  `topology/phenix-injects/wazuh/cm-wazuh.env` (for example `America/Denver`)
+  before you start the range. To use other hours, change the `<time>` and
+  `<weekday>` options in `cherrymountain_rules.xml` in the same directory.
 
 The SOC has two desktops:
 
