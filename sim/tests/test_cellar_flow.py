@@ -587,6 +587,22 @@ def test_no_glycol_flow_cools_no_beer() -> None:
     assert fv.valve("side") and fv.zone_temp_f("side") > side
 
 
+@pytest.mark.parametrize("speed", [40.0, 10.0, 2.0, 0.1])
+def test_a_slower_glycol_pump_makes_no_peak_in_the_return_temperature(speed: float) -> None:
+    """The load of the old flow over the new one read as hot glycol for a step."""
+    lf, cel, utl = cellar_and_utilities()
+    cel.settings = cel.settings.model_copy(update={"autopilot": "off"})
+    cel.cellar.fermenters["FV104"].set_valve("side", True)
+    cel.cellar.bbts["BBT201"].write("valve", True)
+    lf.run(60)
+    utl.commands["glycol.pump_speed_pct"] = speed
+    seen: list[float] = []
+    for _ in range(60):
+        lf.step()
+        seen.append(utl.gly.return_c)
+    assert max(seen) == pytest.approx(seen[-1], abs=0.5) and seen[-1] < 10.0
+
+
 def test_a_closed_co2_supply_stops_the_stones_and_the_top_pressure() -> None:
     """The bright tanks drew CO2 at 60 psig with the supply valve shut (DESIGN.md 6.7)."""
     lf, cel, utl = cellar_and_utilities()
