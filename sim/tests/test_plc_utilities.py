@@ -18,6 +18,7 @@ from cherrymountain_sim.federate import HelicsConfig
 from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.plcloop import PlcLink
 from cherrymountain_sim.utilities import (
+    BOILER_MAWP_PSIG,
     CIP_MIN_CAUSTIC_F,
     CIP_ROOM_C,
     CIP_ROUTES,
@@ -98,12 +99,13 @@ def test_a_wash_with_return_flow_runs_its_six_steps(template: st_engine.Compiled
     assert b.plc.get("UTL_CIP_XS02_ROUTE_OK") == 1
     b.command(START)
     assert b.step == 1 and b.pumps == (1, 1)
-    seen: list[int] = [b.step]
+    seen: dict[int, set[tuple[int, int]]] = {}  # the caustic valve, and the acid and sanitizer valve
     for _ in range(6 * STEP_S + 20):
+        seen.setdefault(b.step, set()).add((b.plc.get("UTL_CIP_XV01_CMD"), b.plc.get("UTL_CIP_XV02_CMD")))
         b.seconds(1)
-        if b.step != seen[-1]:
-            seen.append(b.step)
-    assert seen == [1, 2, 3, 4, 5, 6, DONE]
+    assert list(seen) == [1, 2, 3, 4, 5, 6, DONE]
+    # caustic, then acid, then sanitizer, with water alone before, between, and after them
+    assert seen == {n: {(int(n == 2), int(n in (4, 6)))} for n in seen}
     assert b.pumps == (0, 0) and b.pump_stops == 1 and b.flow_lost == (0, 0)
 
 
@@ -222,6 +224,29 @@ def test_a_start_on_a_held_wash_leaves_it_held(template: st_engine.CompiledPlc) 
     assert b.step == 0 and b.plc.get("UTL_CIP_XC01_CMD") == 0
     b.command(START)
     assert b.step == 1 and b.pumps == (1, 1)
+
+
+@pytest.mark.parametrize("circuit", range(1, 8))
+def test_a_circuit_needs_its_own_panel_and_its_own_vessels_permit(
+    template: st_engine.CompiledPlc, circuit: int
+) -> None:
+    """A route that is proven by the permit of the tank beside it sends hot caustic to
+    the person in this one."""
+    b = Bench(template)
+    panels = {n: f"UTL_CIP_ZS0{n}_PV" for n in range(1, 8)}
+    permits = {n: f"UTL_CIP_XS{n + 3:02d}_PV" for n in range(2, 8)}  # of the cellar's six vessels
+    cellar = "UTL_CIP_XS04_PV"  # no transfer in the cellar
+    everything = [*panels.values(), *permits.values(), cellar]
+    b.scan(2, UTL_CIP_XC01_CIRCUIT=circuit, **dict.fromkeys(everything, 1))
+    assert b.plc.get("UTL_CIP_XS02_ROUTE_OK") == 1
+    needed: list[str] = []
+    for name in everything:
+        b.scan(1, **{name: 0})
+        if not b.plc.get("UTL_CIP_XS02_ROUTE_OK"):
+            needed.append(name)
+        b.scan(1, **{name: 1})
+    # the brewhouse has no vessel of the cellar in its circuit
+    assert needed == [panels[circuit], *([permits[circuit], cellar] if circuit > 1 else [])]
 
 
 @pytest.mark.parametrize("lost", ["UTL_CIP_XS05_PV", "UTL_CIP_ZS02_PV"])
@@ -359,6 +384,35 @@ def test_a_wash_without_steam_alarms_and_is_not_verified(
     assert ends[2] < CIP_MIN_CAUSTIC_F and alarmed == {2}
     assert not skid.fed.cip.records[-1].verified
     assert (skid.fed.output_value("cip.verified"), skid.fed.output_value("cip.unverified")) == (0, 1)
+
+
+# -- steam, the chiller, and the wastewater ------------------------------------------
+
+
+def test_the_boiler_stays_under_its_safety_valve_and_the_chiller_runs(template: st_engine.CompiledPlc) -> None:
+    """A setpoint over the 15 psig of the safety valve vents steam for good, and with the
+    chiller off every tank in the cellar warms up. Nobody but the program sets either,
+    so a value that somebody else wrote is gone in the next scan."""
+    b = Bench(template)
+    for _ in range(2):
+        # the burner goes on to a psi over its setpoint
+        assert 0 < b.plc.get("UTL_STM_PC01_SP") / 10 < BOILER_MAWP_PSIG - 1
+        assert b.plc.get("UTL_CHL_HS01_CMD") == 1
+        b.scan(1, UTL_STM_PC01_SP=300, UTL_CHL_HS01_CMD=0)
+
+
+@pytest.mark.parametrize(
+    ("ph", "level", "opened"),
+    [(6.0, 50, 1), (7.0, 50, 1), (9.0, 50, 1), (5.9, 50, 0), (9.1, 50, 0), (12.0, 50, 0), (7.0, 10, 0)],
+)
+def test_the_wastewater_goes_out_only_inside_its_permit(
+    template: st_engine.CompiledPlc, ph: float, level: int, opened: int
+) -> None:
+    """The permit's band is pH 6.0 to 9.0: the caustic of a wash waits in the tank until the
+    dosing has neutralized it, and does not go to the sewer."""
+    b = Bench(template)
+    b.scan(3, UTL_WWN_AT01_PV=round(ph * 100), UTL_WWN_LT01_PV=level * 10)
+    assert b.plc.get("UTL_WWN_XV03_CMD") == opened
 
 
 # -- the glycol pumps ----------------------------------------------------------------
