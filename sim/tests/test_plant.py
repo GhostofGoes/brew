@@ -97,6 +97,42 @@ def test_a_write_that_is_not_a_number_is_dropped(
     assert fed.t == 2 * period
 
 
+@pytest.mark.parametrize(
+    "name", ["brewhouse", "cellar", "utilities", "packaging", "power", "building"]
+)
+def test_a_write_past_the_range_acts_as_the_end_of_it(full: HelicsConfig, name: str) -> None:
+    """A 16-bit register holds 6553.5 % for a pump speed, and the cube law made a
+    gigawatt of that on MCC-1: the main breaker tripped and the plant went dark.
+    No equipment goes past the range of its tag, so no output of the plant does
+    either."""
+    cfg = full.federates[name]
+    assert cfg.update_ranges
+
+    def outputs(past: float) -> dict[str, object]:
+        fed = build(full, name)
+        for tag in cfg.accepted_updates:
+            if tag in cfg.update_ranges:
+                low, high = cfg.update_ranges[tag]
+                fed.write(tag, high + past if past >= 0.0 else low + past)
+            else:
+                fed.write(tag, 1)  # every pump runs, every valve is open
+        for _ in range(10):
+            fed.step(cfg.period_s)
+        return fed.values()
+
+    assert outputs(6453.5) == outputs(0.0)
+    assert outputs(-6553.5) == outputs(-1e-9)
+
+
+def test_a_code_out_of_range_is_not_the_nearest_code(full: HelicsConfig) -> None:
+    """PackML commands end at 9 (Clear): a write of 65535 clears nothing."""
+    assert "filler.cmd" not in full.federates["packaging"].update_ranges
+    fed = build(full, "packaging")
+    fed.write("filler.cmd", 8)  # Abort
+    fed.write("filler.cmd", 65535)
+    assert fed.value(fed.devices["filler"].model_copy(update={"point": "cmd"})) == 8.0
+
+
 def test_a_null_write_hands_a_point_back_to_the_controller(full: HelicsConfig) -> None:
     """The BACnet module sends a null value when the last command on a point is
     relinquished (the form ot-sim's I/O module passes on): the controller's own

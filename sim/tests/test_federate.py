@@ -73,6 +73,19 @@ def test_writes_through_updates_endpoint(fed: CellarFederate) -> None:
     assert fed.handle_message("not json") == []
 
 
+def test_a_write_is_held_to_the_range_of_its_tag(config: HelicsConfig) -> None:
+    """plantgen lists the range beside the accepted writes; a write past it reads
+    back as the end of the range, and one without a range as it came."""
+    ranges = {"fv101.spund_sp_psia": (0.0, 40.0)}
+    fed = CellarFederate(config.federates["cellar"].model_copy(update={"update_ranges": ranges}))
+    for written, held in ((655.35, 40.0), (24.1, 24.1), (0.0, 0.0), (-5.0, 0.0)):
+        fed.write("fv101.spund_sp_psia", written)
+        assert fed.values()["cellar/fv101.spund_sp_psia"] == held
+        assert fed.cellar.fermenters["FV101"].spund_sp_psia == held
+    fed.write("fv102.spund_sp_psia", 655.35)
+    assert fed.values()["cellar/fv102.spund_sp_psia"] == 655.35
+
+
 def test_open_valve_cools_zone(fed: CellarFederate) -> None:
     """Commanding the side glycol valve pulls the side zone down."""
     t0 = fed.cellar.fermenters["FV101"].zone_temp_f("side")

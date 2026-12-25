@@ -354,6 +354,7 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
     for fname, fed in plant.federates.items():
         pubs = []
         writes = []
+        limits: dict[str, list[float]] = {}
         for dev in plant.devices:
             if dev.federate != fname:
                 continue
@@ -374,6 +375,11 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
                 )
                 if is_writable(point.type):
                     writes.append(f"{dev.name}.{point.name}")
+                    # A tag without units is a code or a counter. Its model
+                    # ignores a code it does not know, where the end of the
+                    # range is a valid one (PackML command 9 is Clear).
+                    if tag and tag.range and tag.units:
+                        limits[writes[-1]] = list(tag.range)
         for out in fed.outputs:
             if out.variants is not None and plant.variant not in out.variants:
                 continue
@@ -433,6 +439,7 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
             "period_s": fed.period_s,
             "endpoint": f"{fname}/{fed.endpoint}",
             "accepted_updates": writes,
+            "update_ranges": limits,
             "publications": pubs,
             "subscriptions": subs,
             "input_defaults": defaults,

@@ -329,6 +329,22 @@ def test_helics_lists_are_closed_in_every_variant() -> None:
         assert checks.helics_closed(plant, files) == [], variant
 
 
+def test_written_points_carry_the_range_of_their_tag(full_files: dict[str, str]) -> None:
+    """``update_ranges`` holds a write to what the equipment takes. A code (a
+    PackML command, the panel's counter) and a bit have none."""
+    feds = json.loads(full_files["helics.json"])["federates"]
+    for fed in feds.values():
+        assert set(fed["update_ranges"]) <= set(fed["accepted_updates"])
+    brewhouse, power = feds["brewhouse"]["update_ranges"], feds["power"]["update_ranges"]
+    assert brewhouse["knockout.pump_speed_pct"] == [0.0, 100.0]
+    assert brewhouse["mill.speed_sp_hz"] == [0.0, 60.0]
+    assert "panel.accepted" not in brewhouse and "knockout.pump_run" not in brewhouse
+    assert power["bess-pcs.p_sp_kw"] == [-100.0, 100.0]
+    assert set(feds["packaging"]["update_ranges"]) == {
+        f"{m}.speed_sp_bpm" for m in ("filler", "rinser", "coder", "labeler", "packer")
+    }
+
+
 def test_detects_unpublished_subscription(
     full: Plant, full_files: dict[str, str]
 ) -> None:
