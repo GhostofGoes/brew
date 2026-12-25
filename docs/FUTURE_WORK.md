@@ -511,19 +511,23 @@ Until these land, the derived phenix container installs the forked
 
 ## Sources still to read
 
-[§18A](DESIGN.md#18a-regulatory-and-standards-context) rests on secondary sources for
-these, and cites no clause of them: the NFPA texts (110 among them), ASHRAE
-15, 62.1, and 90.1, CGA G-6.5 (edition not verified), ASME Section VIII U-1(c)(2)
-(whether the 15 psig unitanks are in its scope), TTB Ruling 2020-2, the CDPHE
-stormwater permit COR900000, and the water-supply rules. Also open there: the
-ethanol emissions and the generator's APEN determination, the CIP tank sizes
-against Tier II reporting, the 2026 NEC (the code notes are from the 2023
-edition), whether Denver's CO₂ policy of 2020 applies under its 2025 fire code, and
-the CIRCIA final rule, which was under review at the White House in October 2026
-and was not found published on 2026-12-25. NIST's draft of SP 800-82 Rev. 4
-(September 2026) is unread too. The ST programs and FUXA screens of rsb-lab
+[§18A](DESIGN.md#18a-regulatory-and-standards-context) rests on other sources for
+these, and says so in the row: NFPA 855, most of NFPA 110, ASHRAE 15, 62.1, and 90.1
+(the 2021 mechanical and energy codes were read in their place), CGA G-6.5 (6th
+edition, December 2025), and ASME Section VIII U-1(c)(2) (whether the 15 psig unitanks
+are in its scope; the Brewers Association reads it as over 15 psi). Also open there:
+the rules for a well, the 2026 NEC (the code notes are from the 2023 edition, and the
+size of the main breaker from that of 2017), and the CIRCIA final rule, which was under
+review at the White House in October 2026 and was not in the Federal Register on
+2026-12-25. Of NIST's draft of SP 800-82 Rev. 4 (September 2026) only §2.5 was read,
+and the range has not been checked against it. The ST programs and FUXA screens of rsb-lab
 ([§21.6](DESIGN.md#216-prior-art-ics-ranges-and-testbeds)) have not been reviewed for
 reuse.
+
+For these values of the simulation, sources were looked for and none was found, so they
+are assumptions or tuned: the flow of the hop port's purge (50 L/min), the share of its
+CO₂ that a racked beer keeps (80 %), the hot water a keg takes from the washer's tank
+(4 L), and the rate of hop creep. A brewery's own measurements would replace them.
 
 ## Evaluated, not scheduled
 
