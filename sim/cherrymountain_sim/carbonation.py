@@ -11,7 +11,8 @@ The fit is really about the absolute pressure over the beer, so on site
 difference (14.696 - 12.1 ≈ 2.6 psi): 2.6 vol at 34 °F is about 10.2 psig at
 sea level and about 12.8 psig on site.
 
-**Cross-check.** The fit's provenance is unconfirmed, so :func:`henry_volumes`
+**Cross-check.** Who made the fit was not found. The tests hold it to rows of Zahm and
+Nagel's own chart (within 0.04 volumes from 32 to 45 °F), and :func:`henry_volumes`
 computes the same equilibrium from Henry's law, k_H(298.15 K) = 0.034
 mol·kg⁻¹·bar⁻¹ with a van 't Hoff temperature dependence (d ln k_H / d(1/T) =
 2400 K, Sander 2015). One "volume" is one liter of CO2 at 0 °C and 1 atm per

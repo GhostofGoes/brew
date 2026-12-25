@@ -87,7 +87,7 @@ class KineticParams(Frozen):
     temp_shift_k: float = 0.0  # ale adaptation shift (see module docstring)
     t_min_k: float = 281.15  # validated range, 8 °C
     t_max_k: float = 297.15  # validated range, 24 °C
-    # Hop creep (DESIGN.md §9.3): no published constants, so these are tuned.
+    # Hop creep (DESIGN.md §9.3): no published constants were found, so these are tuned.
     hop_creep_k_ref: float = 0.02  # 1/h at hop_creep_t_ref_k
     hop_creep_t_ref_k: float = 292.04  # 66 °F
     hop_creep_q10: float = 2.0
