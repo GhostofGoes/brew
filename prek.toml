@@ -381,7 +381,7 @@ entry = "python -m pytest -q -p no:cacheprovider tools/ci"
 additional_dependencies = [
     "pytest==9.2.0",
 ]
-files = '^(tools/ci/|prek\.toml$|README\.md$|docs/DESIGN\.md$|\.devcontainer/|\.github/|images/|tests/integration/|spikes/ci/)'
+files = '^(tools/ci/|prek\.toml$|ty\.toml$|README\.md$|docs/DESIGN\.md$|\.devcontainer/|\.github/|images/|tests/integration/|spikes/ci/)'
 pass_filenames = false
 priority = "check"
 
@@ -550,7 +550,7 @@ additional_dependencies = [
     "opendssdirect.py==0.9.4",
     "pytest==9.2.0",
 ]
-files = '^(viz/|\.devcontainer/Dockerfile$)'
+files = '^(viz/|sim/cherrymountain_sim/|topology/plant/generated/|topology/recipes/|\.devcontainer/Dockerfile$)'
 pass_filenames = false
 priority = "browser"
 

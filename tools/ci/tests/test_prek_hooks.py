@@ -49,6 +49,8 @@ READERS: dict[str, tuple[str, ...]] = {
     ),
     "topology/phenix.yml": ("cm-netcheck-tests", "cm-app-tests"),
     "topology/plant/generated/full/registers.json": ("cm-soc-tests", "cm-sim-tests", "cm-fuxa-batch-tests"),
+    # The browser test shows the plant of the offline harness, not a recorded one.
+    "topology/plant/generated/full/helics.json": ("cm-sim-tests", "cm-viz-tests", "cm-viz-browser-tests"),
     "topology/recipes/fire-of-the-phenix.json": (
         "cm-plantgen-tests",
         "cm-sim-tests",
@@ -58,7 +60,12 @@ READERS: dict[str, tuple[str, ...]] = {
     ),
     "topology/fuxa/build_project.py": ("cm-plantgen-tests", "cm-sim-tests", "cm-app-tests", "cm-fuxa-batch-tests"),
     # The batch engine's tests run the brewhouse model and the compiled program.
-    "sim/cherrymountain_sim/brewhouse.py": ("cm-fuxa-batch-tests", "cm-netcheck-tests", "cm-viz-tests"),
+    "sim/cherrymountain_sim/brewhouse.py": (
+        "cm-fuxa-batch-tests",
+        "cm-netcheck-tests",
+        "cm-viz-tests",
+        "cm-viz-browser-tests",
+    ),
     "sim/tests/st_engine.py": ("cm-sim-tests", "cm-fuxa-batch-tests"),
     "sim/cherrymountain_sim/simctl.py": ("cm-app-tests", "cm-viz-tests"),
     "apps/cherrymountain_apps/cherrymountain/soh.py": ("cm-soc-tests",),
@@ -67,6 +74,7 @@ READERS: dict[str, tuple[str, ...]] = {
     "USER_GUIDE.md": ("cm-soc-tests", "cm-app-tests"),
     # The rules that this file and its neighbors check, and the pins of the SOC suite.
     "prek.toml": ("cm-ci-tests", "cm-soc-tests"),
+    "ty.toml": ("cm-ci-tests",),
     ".devcontainer/run.sh": ("cm-ci-tests",),
     # test_image_packages.py compares its Node and Docker CLI with those of the images.
     ".devcontainer/Dockerfile": ("cm-ci-tests", "cm-netcheck-tests"),
