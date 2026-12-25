@@ -49,7 +49,7 @@ def run() -> int:
     lab.versions()
     try:
         lab.create_experiment(HERE / "topology.yml", HERE / "scenario.yml")
-        start_out: str = lab.start_cli()
+        lab.start_cli()
         lab.wait_running(*ROUTERS, "rtu-der", "utility-derms", timeout_s=180)
         for vm in ROUTERS:
             lab.wait_cc_vm(vm, timeout_s=900)
