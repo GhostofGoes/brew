@@ -794,9 +794,9 @@ def test_a_stop_does_not_wait_for_the_command_before_it(st_packaging: st_engine.
     rig = CompiledRig(st_packaging, SATURDAY)
     rig.scan(3)
     rig.scan(6, hmi={0: RESET, 4: START, 9: STOP})
-    assert rig.commands()[-1] == STOP and START not in rig.commands()
+    assert rig.commands() == [STOP]  # in the same second, so the Reset never reaches the machines
     rig.scan(6, hmi={0: RESET, 2: hold, 8: abort})
-    assert rig.commands()[-1] == abort and hold not in rig.commands()
+    assert rig.commands() == [STOP, abort]
     rig.given.clear()
     rig.scan(8, hmi={0: abort, 1: STOP})
     assert rig.commands()[0] == abort
@@ -805,9 +805,8 @@ def test_a_stop_does_not_wait_for_the_command_before_it(st_packaging: st_engine.
 
 @pytest.mark.parametrize("urgent", [STOP, int(Command.ABORT)], ids=["stop", "abort"])
 def test_a_stop_goes_out_in_its_own_scan(st_packaging: st_engine.CompiledPlc, urgent: int) -> None:
-    """The machines of the test above take one command a second, so it sees the order and not
-    the time: a Stop that waited two seconds for the command before it passed. An Abort is
-    for a hand in the machine and cannot wait that long."""
+    """An Abort is for a hand in the machine: it cannot wait out the two seconds of the
+    command before it. The test above sees whole seconds, and this one sees the scan."""
     plc = st_packaging.fresh()
     given: list[int] = []
     for scan in range(15):
