@@ -1217,7 +1217,7 @@ alarm_rationale:
   demand-high:
     priority: medium
     cause: The battery does not hold the import at the demand target that the operator set. It is empty, held off, faulted, or commanded by the utility, or a coincident boiler, chiller, and packaging load is more than it can cover
-    consequence: A new monthly demand peak costs about $37 per kW in summer
+    consequence: A new monthly demand peak costs about $38 per kW in summer
     action: Defer the next boil step or packaging start; check the BESS dispatch
     response_time: 15m
   demand-target-changed:
