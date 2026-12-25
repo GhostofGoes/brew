@@ -141,6 +141,8 @@ def test_the_vessels_start_as_the_design_says(variant: str) -> None:
         assert fv.gravity_plato == pytest.approx(plato, abs=0.1)
         if fv.age_h > 240.0:
             assert fv.state.ethanol > 45.0
+            # the recipe's 7.1 %. The kinetics' own ethanol would say 6.1 %.
+            assert fed.truth()["fermenters"][unit]["abv"] == pytest.approx(7.1, abs=0.3)
 
 
 def unread(given: dict[str, Any], used: dict[str, Any], path: str = "") -> Iterator[str]:
