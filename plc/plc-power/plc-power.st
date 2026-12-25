@@ -30,7 +30,9 @@
     52-M is open already, and then clears the request.
   - Bits the alarms use: XS08.SERVICE (the 480 V service is live, so a low
     voltage means a sag and not an outage), XS09.RESERVE (from RESERVE_DUE to
-    05:00 on a brew day, when a low charge matters), and XS10.FUELLOW.
+    05:00 on a brew day, when a low charge matters), XS10.FUELLOW, and
+    XS11.EP1DEAD (neither the service nor the genset carries EP-1; it is also 1
+    for the 10 s of a transfer, which the alarm's delay leaves out).
   - PV site limit: 100 % (the utility's limit is applied in the inverter).
   - Month-to-date peak demand from the meter's 15-minute demand, reset at the
     billing-month rollover. The meter's last interval at the rollover belongs
@@ -171,6 +173,11 @@ PROGRAM plc_power
   shed := outage OR (PWR_GEN_ZS01_PV AND outage_hold);
   PWR_DMD_XS02_SHED := shed;
   PWR_DMD_XS08_SERVICE := PWR_GEN_ZS02_PV AND PWR_MAIN_ZS01_PV;
+  (* The ATS stays on the emergency side when the set runs dry, so EP-1 has the
+     genset only while the ATS is there and the set runs. The ATS controller's month
+     is never 0: with a 0 there it has not been read, and says nothing. *)
+  PWR_DMD_XS11_EP1DEAD := PWR_GEN_KI03_PV > 0 AND (outage OR PWR_GEN_ZS01_PV)
+    AND NOT (PWR_GEN_ZS01_PV AND PWR_GEN_YS01_PV);
   IF shed THEN
     stage := 0;
   END_IF;

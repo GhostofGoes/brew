@@ -200,6 +200,9 @@ class PlcPowerModel:
         shed = outage or (bool(v["PWR_GEN_ZS01_PV"]) and self.outage_hold)
         v["PWR_DMD_XS02_SHED"] = int(shed)
         v["PWR_DMD_XS08_SERVICE"] = v["PWR_GEN_ZS02_PV"] & v["PWR_MAIN_ZS01_PV"]
+        on_genset = v["PWR_GEN_ZS01_PV"] and v["PWR_GEN_YS01_PV"]
+        off_service = v["PWR_GEN_KI03_PV"] > 0 and (outage or v["PWR_GEN_ZS01_PV"])
+        v["PWR_DMD_XS11_EP1DEAD"] = int(bool(off_service) and not on_genset)
         return shed
 
     def _restore(self, v: defaultdict[str, int], shed: bool, time_ns: int) -> None:

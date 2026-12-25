@@ -1086,6 +1086,45 @@ def test_the_operator_resets_a_tripped_main_breaker(
     assert plc.get("PWR_DMD_XS07_RELAYRESET") == 0
 
 
+@pytest.mark.parametrize("fuel_pct", [85.0, 0.0, 0.02])
+def test_plc_power_knows_when_ep1_is_dark(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine], fuel_pct: float
+) -> None:
+    """A genset test and an outage with a full tank, an empty one, and one that runs
+    dry in the outage. The PLC's bit follows the panel in each, and so it is up for
+    longer than its alarm's 30 s only when EP-1 is without power."""
+    plc = make_plc()
+    link = PlcLink("plc-power", plc, GENERATED / "full" / "tags.json")
+    lf = LocalFederation(full, ["power"], [link])
+    power = lf.feds["power"]
+    assert isinstance(power, PowerFederate)
+    for ld in power.cfg.loads:
+        power.apply_input(ld.key, ld.rated_kw)
+    dark: list[bool] = []
+    said: list[int] = []
+
+    def run(seconds: int, event: dict[str, object]) -> int:
+        power.handle_message(json.dumps({"event": event}))
+        for _ in range(seconds):
+            lf.step(1.0)
+            dark.append(not power.energized["ep1"])
+            said.append(plc.get("PWR_DMD_XS11_EP1DEAD"))
+        return sum(said[-seconds:])
+
+    lf.run(20)
+    assert run(120, {"type": "genset-exercise", "params": {"duration": 30}}) == 0
+    power.grid.fuel_pct = fuel_pct
+    seconds = run(300, {"type": "utility-breaker", "params": {"action": "open"}})
+    if fuel_pct > 1.0:
+        assert 5 <= seconds <= 12  # the transfer
+    else:
+        assert seconds > 200 and said[-1] == 1 and dark[-1]
+    run(300, {"type": "utility-breaker", "params": {"action": "close"}})
+    assert said[-1] == 0 and not dark[-1]
+    late = [i for i in range(1, len(dark)) if said[i] not in (dark[i], dark[i - 1])]
+    assert late == []  # the PLC reads the devices a second later
+
+
 @pytest.mark.parametrize("point", ["relay-main.trip", "msb.boiler_trip"])
 def test_a_single_rogue_trip_lasts_one_step(
     full: HelicsConfig, make_plc: Callable[[], PlcEngine], point: str

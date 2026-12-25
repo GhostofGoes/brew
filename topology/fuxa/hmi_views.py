@@ -961,6 +961,7 @@ def power(plant: Plant) -> Screen:
     c.label(1085, 520, "Emergency panel EP-1", size=11, color=INK, anchor="middle", bold=True)
     c.number(1090, 540, "PWR.GEN.JT02.PV", digits=0, size=13)
     c.label(1092, 540, "kW", size=9)
+    status(c, 1022, 572, "no power", "PWR.DMD.XS11.EP1DEAD")
     c.wire([(1160, 410), (1200, 410), (1200, 600)], "PWR.GEN.YS01.PV")
     c.card(1010, 600, 210, 204, "Generator")
     c.state_circle(1040, 640, 10, "PWR.GEN.YS01.PV")

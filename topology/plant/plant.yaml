@@ -1120,7 +1120,7 @@ alarm_rationale:
   utility-outage:
     priority: high
     cause: Utility feeder lost (Summit Valley Power) or the main breaker opened
-    consequence: Brewhouse and packaging stop; EP-1 runs on the genset
+    consequence: Brewhouse and packaging stop; EP-1 runs on the genset as long as it has fuel
     action: Confirm the genset carries EP-1; hold the large feeders open until the utility returns
     response_time: 5m
   main-breaker-trip:
@@ -1177,6 +1177,12 @@ alarm_rationale:
     consequence: The set stops when the tank is empty and EP-1 (glycol, CO2 detection, racks) goes dark; at full EP-1 load 25 % is about 10 hours
     action: Order fuel; shed what EP-1 can do without
     response_time: 1h
+  ep1-dead:
+    priority: high
+    cause: The utility is lost or 52-M is open, and the genset did not start, stopped, or ran out of fuel
+    consequence: Glycol, the cold room, the purge fans, and the OT racks have no power, and CO2 detection has at most its own battery
+    action: Fuel and start the set by hand, or call the generator contractor; keep people out of the cellar until the purge fans have power again
+    response_time: 5m
   power-clock-untrusted:
     priority: medium
     cause: The ATS controller clock stopped, jumped, or reads out of range, or the power federate is not publishing it
@@ -2429,6 +2435,13 @@ areas:
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 1m, rationale: genset-fuel-low }
+          # Last in the unit and the area, so that it takes the next free coil and
+          # moves no other address. A transfer to the genset takes about 10 s.
+          - id: XS11.EP1DEAD
+            desc: "EP-1 without power (no utility service, and the genset does not carry it)"
+            type: binary-read
+            alarms:
+              - { kind: state, limit: 1, delay: 30s, rationale: ep1-dead }
 
   - id: FAC
     name: Facilities (building automation)
