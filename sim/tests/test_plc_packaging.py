@@ -788,7 +788,7 @@ def test_a_line_command_reaches_the_machines_whenever_it_is_given(
 
 
 def test_a_stop_does_not_wait_for_the_command_before_it(st_packaging: st_engine.CompiledPlc) -> None:
-    """A Stop or an Abort goes out in the scan it is taken and cancels what
+    """A Stop or an Abort cuts the command before it short and cancels what
     waits. A Stop does not cut an Abort short."""
     abort, hold = int(Command.ABORT), int(Command.HOLD)
     rig = CompiledRig(st_packaging, SATURDAY)
@@ -803,6 +803,21 @@ def test_a_stop_does_not_wait_for_the_command_before_it(st_packaging: st_engine.
     assert rig.states() == {State.ABORTED}
 
 
+@pytest.mark.parametrize("urgent", [STOP, int(Command.ABORT)], ids=["stop", "abort"])
+def test_a_stop_goes_out_in_its_own_scan(st_packaging: st_engine.CompiledPlc, urgent: int) -> None:
+    """The machines of the test above take one command a second, so it sees the order and not
+    the time: a Stop that waited two seconds for the command before it passed. An Abort is
+    for a hand in the machine and cannot wait that long."""
+    plc = st_packaging.fresh()
+    given: list[int] = []
+    for scan in range(15):
+        if scan in (5, 10):  # the second half a second after the first
+            plc.set("PKG_LINE_PACKML_CMD", RESET if scan == 5 else urgent)
+        plc.scan(scan * 100_000_000)
+        given.append(plc.get("PKG_FILLER_PACKML_CMD"))
+    assert given == [0] * 5 + [RESET] * 5 + [urgent] * 5
+
+
 def test_the_last_command_given_is_the_last_to_reach_the_machines(st_packaging: st_engine.CompiledPlc) -> None:
     """Hold, Unhold, and Hold again within the time the first is out: the second
     Hold was dropped as a repeat, and the Unhold that waited ran the line."""
@@ -815,6 +830,35 @@ def test_the_last_command_given_is_the_last_to_reach_the_machines(st_packaging: 
     rig.scan(1, hmi={0: hold, 5: unhold})
     rig.scan(20, hmi={2: hold})
     assert rig.commands()[-1] == hold and filler.state == State.HELD
+
+
+def test_the_product_valve_and_the_conveyors_are_on_only_in_execute(st_packaging: st_engine.CompiledPlc) -> None:
+    """A product valve that is open while the filler is Held or Aborted pours beer on the
+    floor, and a conveyor that runs on into a jam breaks the bottles that it brings."""
+    plc = st_packaging.fresh()
+    conveyors = {n: f"PKG_CONV_HS0{n}_CMD" for n in range(1, 5)}
+    valve = "PKG_FILLER_XV01_CMD"
+    # the outputs that stop with each machine
+    driven = {"RINSER": [conveyors[1]], "FILLER": [valve], "CODER": [conveyors[2]], "LABELER": [],
+              "PACKER": [conveyors[3], conveyors[4]], "KEG": []}
+    scans = 0
+
+    def off(state: State, **inputs: int) -> list[str]:
+        """The outputs that are off with every machine in ``state``, but for ``inputs``."""
+        nonlocal scans
+        for name, value in ({f"PKG_{machine}_PACKML_STATE": int(state) for machine in driven} | inputs).items():
+            plc.set(name, value)
+        plc.scan(scans * 100_000_000)
+        scans += 1
+        return [name for name in (valve, *conveyors.values()) if not plc.get(name)]
+
+    for state in State:
+        assert off(state) == ([] if state == State.EXECUTE else [valve, *conveyors.values()]), state.name
+    for machine, stopped in driven.items():
+        assert off(State.EXECUTE, **{f"PKG_{machine}_PACKML_STATE": int(State.HELD)}) == stopped, machine
+    for n, conveyor in conveyors.items():
+        assert off(State.EXECUTE, **{f"PKG_CONV_YA0{n}_PV": 1}) == [conveyor]
+        assert off(State.EXECUTE, **{f"PKG_CONV_YA0{n}_PV": 0}) == []
 
 
 def test_the_low_bowl_alarm_is_for_a_lost_supply_and_not_for_a_jam(st_packaging: st_engine.CompiledPlc) -> None:
