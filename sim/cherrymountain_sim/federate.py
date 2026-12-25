@@ -73,6 +73,9 @@ AUTO_CARB_HEAD_MARGIN_PSI: float = 0.5
 #: 15 psig relief valve. A target whose equilibrium needs more than
 #: AUTO_CARB_HEAD_MAX_PSIA - margin is unreachable; plc-cellar alarms on it.
 AUTO_CARB_HEAD_MAX_PSIA: float = 25.6
+#: The stone closes in proportion over this much head below its limit, psi, so it
+#: settles at the flow the beer absorbs.
+AUTO_CARB_HEAD_BAND_PSI: float = 1.0
 #: Per-vessel truth outputs (``<unit>.<name>``, plant.yaml ``unit_outputs``):
 #: values no transmitter measures, for ground truth and the 3D view.
 UNIT_OUTPUTS: frozenset[str] = frozenset({"level_pct", "spund_gps", "psv_gps", "leak_gps"})
@@ -668,8 +671,9 @@ class CellarFederate(Federate):
             target = min(AUTO_CARB_VOL, carb_max_volumes(AUTO_BBT_F))
             short = target - float(bbt.read("co2_vol"))
             head_limit = carb_head_limit_psia(AUTO_BBT_F, target, ambient)
-            stone = relay_ok and float(bbt.read("pressure_psia")) < head_limit
-            bbt.write("co2_valve_pct", min(max(short * 200.0, 0.0), 100.0) if stone else 0.0)
+            head_room = head_limit - float(bbt.read("pressure_psia"))
+            stone_pct = min(short * 200.0, head_room / AUTO_CARB_HEAD_BAND_PSI * 100.0)
+            bbt.write("co2_valve_pct", min(max(stone_pct, 0.0), 100.0) if relay_ok else 0.0)
 
     def output_value(self, name: str) -> Value:
         """Federate outputs: CO2 vented, glycol load, CO2 drawn, and the

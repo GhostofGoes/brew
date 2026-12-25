@@ -101,6 +101,10 @@ END_FUNCTION_BLOCK
 
 (* Carbonation for one bright tank. *)
 FUNCTION_BLOCK Carbonation
+  VAR CONSTANT
+    HEAD_FILTER : REAL := 0.01;
+    VOL_BAND : REAL := 0.05;
+  END_VAR
   VAR_INPUT
     TEMP_SP : UINT;            (* temperature setpoint, degF x 100 *)
     VOL_SP : UINT;             (* target, vol x 100 *)
@@ -109,6 +113,7 @@ FUNCTION_BLOCK Carbonation
     INHIBIT : BOOL;            (* cellar CO2 interlock *)
     HEAD_MARGIN : UINT := 50;  (* stone closes 0.5 psi above equilibrium, psi x 100 *)
     HEAD_MAX : UINT := 2560;   (* and never above 25.6 psia, psia x 100 *)
+    HEAD_BAND : UINT := 100;   (* the stone closes in proportion over the last 1.0 psi, psi x 100 *)
   END_VAR
   VAR_OUTPUT
     PSIA_SP : UINT;            (* equilibrium head pressure, psia x 100 *)
@@ -120,6 +125,10 @@ FUNCTION_BLOCK Carbonation
     vol : REAL;
     psig_sea_level : REAL;
     shortfall : REAL;
+    head : REAL;               (* head pressure without the transmitter's noise, psia x 100 *)
+    head_room : REAL;          (* what is left to the head limit, psi x 100 *)
+    at_limit : BOOL;
+    at_target : BOOL;
     qa : REAL;
     qb : REAL;
     qc : REAL;
@@ -137,12 +146,27 @@ FUNCTION_BLOCK Carbonation
   psig_sea_level := -16.6999 - 0.0101059 * temp_f + 0.00116512 * temp_f * temp_f
     + 0.173354 * temp_f * vol + 4.24267 * vol - 0.0684226 * vol * vol;
   PSIA_SP := REAL_TO_UINT(LIMIT(0.0, (psig_sea_level + 14.7) * 100.0, 4000.0));
-  (* 100 % at 0.5 vol or more short of the target, closed at the target. *)
+  (* The head limit closes the valve in proportion, so that the stone settles at the
+     flow the beer absorbs: a limit alone moved it between 0 and 100 % every few
+     seconds. Beer that is nearly done absorbs less than the valve can pass, so a
+     stone that closed at the limit opens again a tenth of the band under it.
+     (HEAD_FILTER: a 10 s time constant at the 100 ms scan.) *)
+  IF INHIBIT OR head <= 0.0 THEN
+    head := UINT_TO_REAL(PSIA_PV);
+  ELSE
+    head := head + HEAD_FILTER * (UINT_TO_REAL(PSIA_PV) - head);
+  END_IF;
+  head_room := UINT_TO_REAL(MIN(PSIA_SP + HEAD_MARGIN, HEAD_MAX)) - head;
+  at_limit := head_room <= 0.0 OR (at_limit AND head_room < UINT_TO_REAL(HEAD_BAND) / 10.0);
+  (* 100 % at 0.5 vol or more short of the target, closed at the target and until the
+     beer is VOL_BAND short of it again: finished beer loses a little all the time. *)
   shortfall := vol - UINT_TO_REAL(VOL_PV) / 100.0;
-  IF INHIBIT OR shortfall <= 0.0 OR PSIA_PV >= MIN(PSIA_SP + HEAD_MARGIN, HEAD_MAX) THEN
+  at_target := shortfall <= 0.0 OR (at_target AND shortfall < VOL_BAND);
+  IF INHIBIT OR at_limit OR at_target THEN
     VALVE := 0;
   ELSE
-    VALVE := REAL_TO_UINT(LIMIT(0.0, shortfall * 2000.0, 1000.0));
+    VALVE := REAL_TO_UINT(LIMIT(0.0,
+      MIN(shortfall * 2000.0, head_room / UINT_TO_REAL(HEAD_BAND) * 1000.0), 1000.0));
   END_IF;
 END_FUNCTION_BLOCK
 
