@@ -901,7 +901,7 @@ isolated demos.
 | 7 | BBT → packaging | Product supply and BBT pressure gate the filler and the keg filler | Both hold on low BBT pressure |
 | 8 | Building ↔ process | Ambient and room temperatures change jacket heat gain and chiller COP; brewhouse heat and vapor load the makeup-air unit | Summer afternoons stress the glycol plant |
 | 9 | Process + building → power | Every motor, heater, and compressor publishes kW to the power model | Feeder loading, demand peaks |
-| 10 | Power → process + building | De-energized buses stop equipment. The ATS feeds the emergency panel EP-1 (glycol, cold room, CO₂/vent, network) from the genset | Outage: brewhouse stops, cellar protected |
+| 10 | Power → process + building | De-energized buses stop equipment. The ATS feeds the emergency panel EP-1 (glycol, cold room, CO₂/vent, network) from the genset | Outage: brewhouse stops, cellar protected. The CO₂ supply valve is closed for the seconds until the genset carries EP-1 ([§6.7](#67-cellar-co2-life-safety-interlock)) |
 | 11 | Utility ↔ power | DERMS reads PV and BESS over DNP3 and sends curtailment and dispatch; the tariff drives peak shaving | Curtailment visible at the inverter |
 | 12 | Weather → building, PV, utilities | Weather federate (Denver TMY3) | Diurnal PV, HVAC, and chiller cycles |
 | 13 | CIP and brewhouse drains → wastewater | Effluent volume and pH into the neutralization tank | Dosing pumps run; discharge inhibited when pH is out of band |
@@ -920,8 +920,8 @@ host is in the path:
 2. **Carbonation inhibit (hardwired relay, plc-cellar logic).** bas-vent's
    gas-detection relay output is wired to a rio-cellar discrete input,
    `CEL.SYS.XS01.CO2_OK`. The relay is **de-energize to trip**: it is closed
-   (TRUE) only while the sensed CO₂ is below tier 2 (15,000 ppm) and EP-1, which
-   powers the detection panel, is live. `plc-cellar` sets
+   (TRUE) only while the sensed CO₂ is below tier 2 (15,000 ppm) and the
+   detection panel works and has power (EP-1 or its battery). `plc-cellar` sets
    `CEL.SYS.XS01.CO2_INHIBIT` whenever the contact is open and then forces both
    BBT carbonation valves (`FCV01.OUT`) to 0 and the hop-port CO₂ purge valve
    closed, holding a dry-hop sequence (operator request `CEL.DH.XC01.CMD`: a
@@ -945,7 +945,8 @@ host is in the path:
 | BBMD (ot-svc or bas-bbmd), the BBMD conduits, or `fw-ot` | None. The relay path is hardwired; scada-fuxa loses its CO₂ display, and its BACnet tags go stale (FUXA keeps the last value, [§8.1](#81-spaces-equipment-and-bacnet-devices)) |
 | scada-fuxa or bas-fuxa down | None. Only the display and the BAS alarms are lost |
 | BACnet on bas-vent (the ot-sim BACnet module) down | None. Ventilation and the relay are the controller's local logic |
-| EP-1 dead (detection panel unpowered) | Both relays drop (de-energize to trip): carbonation is inhibited and the CO₂ supply shuts off. The readings stay at their last value, and no tier or horn is on. The purge fans are on EP-1 too: they are commanded on and do not run |
+| EP-1 dead, for up to 24 h (a transfer to the genset takes about 10 s) | The detection panel runs on its battery: the readings, the tiers, the horns, and both relays go on. The solenoid of the bulk CO₂ valve has no power, so the valve closes, and it opens again with EP-1. Nothing latches. The purge fans are on EP-1 too and do not run |
+| EP-1 dead until the panel's battery is empty | Both relays drop (de-energize to trip): carbonation is inhibited and the CO₂ supply shuts off and latches. The readings stay at their last value, and no tier or horn is on. The purge fans are commanded on and run when EP-1 is back |
 | CO₂ at or above 15,000 ppm | The relay drops: carbonation and hop-port purges are inhibited until the sensed value falls 10 % below the tier and the release delay passes |
 | rio-cellar or the FIELD-CEL link down | `plc-cellar`'s Modbus master keeps the last input values, so the inhibit holds its last state. A RIO heartbeat would let the PLC fail safe here too; it is [future work](FUTURE_WORK.md#control-and-safety) ([§19](#19-risks-and-open-questions)) |
 | plc-cellar stopped | The runtime writes 0 to every output, once, as it stops (checked with the pinned runtime outside a VM, [§12.1](#121-openplc-v4-runtime-v3-fallback)), so the stones close and the hop port's purge ends. The other outputs are safe at 0 too: the glycol valves and the tank outlets close, and the spunding valves shut, so a tank that ferments vents through its relief valve. A program upload does the same for the minutes that the compile takes. Without a PLC the cellar autopilot takes over after 300 s and honors the relay itself ([§9.6](#96-implementation-status-and-validation)) |
@@ -972,19 +973,40 @@ carbonation inhibit, with a second relay:
 2. **Shutoff relay (hardwired, de-energize to trip).** bas-vent's second relay
    output is wired to a rio-utilities discrete input, `UTL.CO2.XS01.CO2_OK`,
    *and* in series with the solenoid of the bulk CO₂ main valve
-   (`UTL.CO2.XV01.CMD`). It is closed only while no area is at tier 3, EP-1
-   powers the detection panel, and the panel is healthy. When it opens, the
-   valve closes whatever any PLC commands: the fail-closed part is in the
-   wiring, not in software. The valve's limit switch (`UTL.CO2.ZSO01.PV`)
-   reports the real position.
+   (`UTL.CO2.XV01.CMD`). It is closed only while no area is at tier 3 and the
+   detection panel is healthy and has power. When it opens, the valve closes
+   whatever any PLC commands: the fail-closed part is in the wiring, not in
+   software. EP-1 feeds the solenoid, so the valve also closes while EP-1 is
+   dark. The valve's limit switch (`UTL.CO2.ZSO01.PV`) reports the real
+   position.
 3. **Latch and reset (plc-utilities).** plc-utilities drops its command and
    latches `UTL.CO2.XS02.SHUTOFF` (High alarm) when the relay opens; only the
    operator's reset (`UTL.CO2.XC01.RESET`, from scada-fuxa) clears it, and only
    once the relay has been healthy for 60 s. The policy's 30,000 ppm tier is
    latching, which this provides at the shutoff. The latch arms the first
    time the relay is healthy after the PLC starts, so a power-up is not a
-   trip. The latch is an internal, retained variable, and the tag is its copy:
-   neither a restart of the PLC nor a write to the tag reopens the supply.
+   trip. Nor is a restart of rio-utilities: ot-sim answers 0 for every point
+   until the simulation sends the first values. While the bulk tank's pressure
+   and level and the wastewater pH all read 0, which they never do together in
+   the plant, an open relay disarms the latch until the relay is healthy again.
+   The valve is closed all that time. The latch is an internal, retained
+   variable, and the tag is its copy: neither a restart of the PLC nor a write to
+   the tag reopens the supply.
+
+**Standby battery of the detection panel.** The panel is on EP-1, and its battery
+carries it for 24 hours. EP-1 charges an empty battery in 48 hours. Without a
+battery, the 10 s until the genset carries EP-1 would be a loss of detection, and
+every outage would latch the CO₂ supply shut until an operator resets it. With it,
+only the valve is without power for that time. The supply header falls from 60 to
+about 35 psig, the filler holds only below 20, and the valve opens again by
+itself. The policy asks for that valve: one that closes on loss of power to the
+valve and to the gas detection. IFC §916.5 asks for standby or emergency power for
+a gas detection system, or for a trouble signal when its supply is interrupted,
+and gives no time. The 24 hours are the standby time of a fire alarm system's
+secondary supply in NFPA 72 (24 hours, then 5 minutes of alarm). NFPA 72 was not
+read for this, only extracts of articles about it, and that a CO₂ panel follows it
+is an **assumption**. So are the 48 hours. The 5 minutes and the trouble signal
+are not modeled.
 
 **Why plc-utilities, not the cellar relay path.** The valve is on
 rio-utilities and belongs to plc-utilities' I/O; plc-cellar has no output
@@ -1007,8 +1029,9 @@ unit (as a supervisory signal, and as a trouble signal on panel failure) and
 mount the annunciator at the entrance. There is no fire alarm system in the
 range, so the tie-in is a drawing note, not a point.
 
-**Simulation.** The building federate computes the relay state (tier 2 clear
-and EP-1 energized) and publishes `building/vent.co2_relay_ok`; the cellar
+**Simulation.** The building federate computes the relay state (tier 2 clear,
+and the panel healthy with EP-1 or a charge in its battery) and publishes
+`building/vent.co2_relay_ok`; the cellar
 federate republishes it as rio-cellar's `gasrelay.co2_ok` point. A crash of
 the bas-vent ot-sim process therefore does not drop the relay, which a real
 controller failure would: a documented simplification. In the `ci` variant
@@ -1206,10 +1229,17 @@ flowchart TB
   `PWR.MAIN.HS01` to `HS04`) are trip commands: 1 opens the breaker and holds
   it open, 0 does nothing. OpenPLC writes 0 to every output when it stops or
   takes an upload ([§9.6](#96-implementation-status-and-validation)), so a
-  stopped plc-power opens no breaker. For the first 5 s of a start plc-power
-  does not read its inputs as an outage, because they are 0 until the first
-  Modbus poll. If plc-power stops during an outage, the feeders it held open
-  close, and the whole load comes back at once with the utility.
+  stopped plc-power opens no breaker. If plc-power stops during an outage, the
+  feeders it held open close, and the whole load comes back at once with the
+  utility.
+- **Inputs that have not been read.** They are 0 before the first Modbus poll,
+  and after a restart of gen-ats or relay-main until the simulation sends the
+  first values. That looks like an outage, and it is not taken for one. The month
+  of the ATS controller is never 0, so plc-power believes the ATS from 5 s after
+  the month reads 1 to 12. When 52-M opens, its relay still shows closed feeders
+  or the overcurrent trip, so a status word of 0 says nothing about 52-M. Until a
+  device has been read, plc-power keeps its last judgement: a healthy grid sheds
+  no load, and an outage goes on.
 - **Relay reset.** 52-M trips by itself above 800 A for 10 s and stays open
   (`PWR.MAIN.YA01`). The relay model is this one definite-time element, with no
   inverse-time curve and no instantaneous trip. The plant's own loads never
@@ -1420,7 +1450,9 @@ Modbus register behind the point, raw = value × 10^scale, and not of the DNP3 v
   poll, so the breaker is open for a step of the power federate (1 s) or not at
   all. For a feeder that is the whole effect. For 52-M it is not: plc-power takes
   the second without it for an outage, holds the three feeders open, and recloses
-  them one every 60 s, and PV and the battery stay off for 300 s. Repeated
+  them one every 60 s, and PV and the battery stay off for 300 s. The CO₂ supply
+  valve closes for that second and opens again
+  ([§6.7](#67-cellar-co2-life-safety-interlock)). Repeated
   commands, or a stopped plc-power, keep a breaker open. Suricata sids 9000138
   and 9000139 and the Zeek notice `DNP3_Breaker_Command` alert on it from any
   host, and any control operation from a host other than utility-derms alerts at
@@ -2938,10 +2970,12 @@ uploaded.
 `VAR RETAIN` variables every second and restores them before the first scan. It
 drops them when the program's MD5 changes, so a new program starts from its
 defaults, and the store is on the VM's disk, which a new start of the phenix
-experiment rebuilds. Three programs keep something:
+experiment rebuilds. Three programs keep something, and plc-brewhouse and
+plc-packaging keep nothing:
 
-- plc-power: the month's peak and its month, the day of the last genset
-  exercise, and the operator's battery hold.
+- plc-power: the month's peak and its month, the hold of a month change while the
+  meter still shows the old month's demand, the day of the last genset exercise,
+  and the operator's battery hold.
 - plc-cellar: the entry permits and the violation latches
   ([§6.8](#68-confined-space-entry-lockout)).
 - plc-utilities: the CO₂ shutoff latch
@@ -2954,11 +2988,16 @@ a loaded machine, so the times are long:
   takes 10 periods of the 100 ms task. A runtime that was paused for 0.6 s went on;
   pauses of 1.5, 4, and 12 s ended, all but one, with every output at 0 and the
   state `ERROR`. (v4.4.1 restarted in a safe mode without the program after 4 s.)
-  Nothing in the range starts it again: the provisioner runs at boot, and SoH
-  only reports it. `start-plc` does, for example `cm_plc_tool.py start` on `ews`.
-  So does a restart of the runtime (31 s here), the way in ci, which has no `ews`.
-  A phenix host that is short of CPU could do this to several PLCs at once, so
-  keep the host's load below its number of cores.
+  The runtime does not start the program again. `cm-openplc-watch.service` on
+  each PLC does: it asks for the status every 10 s and calls `start-plc` after
+  two readings of `ERROR`, because the runtime says `ERROR` for a moment too
+  while its core starts. The outputs are thus 0 for about half a minute. A
+  program that faults again waits 10 s, 20 s, 40 s, and up to 10 minutes for its
+  next start, until it has run for 10 minutes. The unit leaves every other state
+  alone. `STOPPED` is a stop by a person, an engineer or an attacker, and stays
+  visible in SoH until somebody starts the program. The journal of the unit has a
+  line for every start. A phenix host that is short of CPU could stall several PLCs
+  at once, so keep the host's load below its number of cores.
 - **A crash of the runtime's core repairs itself.** The remote I/O keeps the last
   commands until the web server has started the core and the program again: 17 to
   24 s, and about 90 s after three kills in a row. The outputs can read 0 for
@@ -4220,6 +4259,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
          udpPacketBase64: "gQoAEQEEAAUBDAwCAAu7GU0="}   # the same read through fw-ot
     hostProcesses:                 # map: hostname -> process patterns (pgrep -f)
       rio-cellar: [ot-sim-cpu-module, ot-sim-modbus-module]
+      plc-cellar: [cm-openplc-watch]
       scada-fuxa: ["^FUXA"]        # FUXA renames its process once it listens
       sim-ctl: [helics_broker]
     hostListeners:
@@ -4239,7 +4279,9 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
   - OpenPLC `/api/status` reports `STATUS:RUNNING`: the check signs in with
     the range credentials from the root-only `/etc/default/cm-openplc` (sent
     on stdin) and queries `https://127.0.0.1:8443/api/status` with `-k`, so a
-    program that stopped after provisioning fails it
+    program that stopped after provisioning fails it. The process check covers
+    `cm-openplc-watch`, which starts a program again after a watchdog stop
+    ([§12.1](#121-openplc-v4-runtime-v3-fallback))
   - FUXA `/api/project` contains every device in `FUXA_EXPECT_DEVICES` (signed
     in with the range password from `/etc/default/cm-fuxa`); checked against a
     FUXA 1.3.5 container. A second check signs in as `operator`
@@ -4320,7 +4362,7 @@ The runs in `scenario-full.yml`, by run number:
 |---|---|---|---|---|
 | 0 | `vendor-maintenance` | soh (all checks), cc: Malcolm and Wazuh healthy | cc on vendor-ws: restart WireGuard, scripted Guacamole session; cc on ews: benign re-upload of plc-cellar's program, which stops the PLC and sets its outputs to 0 for the compile (the filler holds without beer until the cellar autopilot or the PLC opens BBT-202 again, [§9.6](#96-implementation-status-and-validation)); pause 8m (the compile); cc: plc-cellar `STATUS:RUNNING`; cc: `cm-wazuh-expect` and `cm-malcolm-expect` check the expected alerts; `break` (analyst review) | cc: collect the session log and the Wazuh alerts |
 | 1 | `baseline-brew-day` | soh (all checks), cc: Malcolm and Wazuh healthy | pcap (scada-fuxa IF0, plc-brewhouse IF0+IF1, rio-brewhouse IF0), plantevent `start-batch recipe=fire-of-the-phenix`, pause 30m (the start of a brew day: one brew takes five to six hours), soh (`network-config`, `custom-reachability`, `custom`) | stop pcap, cc: export FUXA alarm history and an InfluxDB backup |
-| 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m | stop pcap |
+| 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m. Nobody has to reset anything: the CO₂ supply is back when the genset carries EP-1, after about 10 s, and at the end of the run all feeders are closed and the packaging line runs again ([§6.7](#67-cellar-co2-life-safety-interlock)) | stop pcap |
 | 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high` (10 minutes), pause 8m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap |
 | 4 | `packaging-shift` | soh | pcap (plc-packaging IF1, rio-packaging IF0), qos (50 ms and 1 % loss on plc-packaging's field link), plantevent jams of the labeler and the filler, pause 45m | remove qos, stop pcap |
 
@@ -4536,9 +4578,11 @@ SCORCH run that clears the evidence stores without a restart.
 - Abnormal injects available now: the plant events of
   [§9.5](#95-scenario-events-and-ground-truth), plus a field-link impairment
   (`qos`) and a benign vendor re-upload through SCORCH.
-- **CO₂ supply shutoff (operator runbook).** After a tier-3 alarm or a
-  detection failure, `UTL.CO2.XS02.SHUTOFF` stays set and the bulk valve stays
-  closed. Confirm on bas-fuxa that every area is below tier 3 and the shutoff
+- **CO₂ supply shutoff (operator runbook).** After a tier-3 alarm, a detection
+  failure, or a loss of EP-1 that outlasts the panel's 24 h battery,
+  `UTL.CO2.XS02.SHUTOFF` stays set and the bulk valve stays closed. A utility
+  outage that the genset carries, and a restart of the federation, do not set it.
+  Confirm on bas-fuxa that every area is below tier 3 and the shutoff
   relay (`FAC.VENT.XS01.SHUTOFF_OK`) is back, ventilate, then write
   `UTL.CO2.XC01.RESET` from scada-fuxa; plc-utilities accepts it once the relay
   has been healthy for 60 s. A reset from the EWS alerts (Suricata 9000172).
@@ -4586,8 +4630,15 @@ SCORCH run that clears the evidence stores without a restart.
     executes. It also takes the refused one's goodbye for that of the federate
     that had joined first, and drops that one. More tries cost nobody else.
 
+  A federation that is still forming is no better. The broker keeps the place of
+  a federate that was killed, refuses the one that is started again with
+  `duplicate federate name detected`, and waits for the lost one for good: health
+  stays `starting`. A restart of the broker alone does not help either, because
+  the federates that joined the old one do not join the new one.
+
   So a federate that failed in a running federation, or was refused, ends with
-  exit status 3, and its unit does not start it again. Do not restart one
+  exit status 3, and its unit does not start it again. If that is the weather
+  federate, the event API and the ground truth end with it. Do not restart one
   federate, one `ot-sim.service`, or one of their VMs by hand either. The image patches
   ot-sim's I/O module to do the same: once it has joined, also when the federation
   does not run yet, it does not try again after the CPU module or systemd has started
@@ -4613,6 +4664,11 @@ SCORCH run that clears the evidence stores without a restart.
   The plant then starts from its initial state and the clock from
   `clock.start`, while the PLCs keep their own state. This order was checked
   with a real broker and three federates on one machine, not on the range's VMs.
+  From its start until the federation runs, a field device serves 0 for every
+  point. What the PLCs do with these zeros was seen with the five compiled
+  programs and the federates in one process: no CO₂ shutoff latches, plc-power
+  opens no feeder, and the packaging line runs again in seconds. A CIP wash in
+  progress is held, because its return flow is gone, and its panel is empty.
 - *Stale values and quality.* Modbus has no quality flag. OpenPLC's master
   keeps the last input value on a lost RIO link (`keep-last-value`), and peer
   reads go to 0 (`set-to-zero`); FUXA keeps the last value of a BACnet tag
@@ -5261,7 +5317,7 @@ reach a plant like this, and the row says why.
 |---|---|---|
 | 29 CFR 1910.1000 Table Z-1; NIOSH | CO₂ PEL 5,000 ppm TWA (no OSHA STEL); NIOSH REL 5,000 ppm TWA and 30,000 ppm STEL; IDLH 40,000 ppm | Modeled: the alarm tiers ([§5.3](#53-best-practices-encoded), [§6.7](#67-cellar-co2-life-safety-interlock)) |
 | 2021 IFC §5307.3 (Colorado DFPC adopts the 2021 IFC unamended) | For an insulated liquid CO₂ beverage system over 100 lb indoors: ventilation or gas detection with sensors within 12 in of the floor, a supervisory alarm at 5,000 ppm and a local alarm at 30,000 ppm | Modeled in the cellar: four low-mounted sensors, purge fans at 5,000 ppm, alarms at 15,000 and 30,000 ppm |
-| Denver Fire Department policy *IFC 5307* (effective 2020-06-15; Denver's amended §5307, with NFPA 55 Chapter 13; written for an earlier fire code, and whether it still applies under Denver's 2025 code was not confirmed) | Alarm set points of **5,000 ppm TWA (self-resetting), 15,000 ppm (latching), 30,000 ppm (latching)**; detectors 12–24 in above the floor at every point of use and supply tank area; exhaust within 12 in of the floor at 1 cfm/ft², negative pressure, held under 5,000 ppm; at 30,000 ppm, strobes and horns, **an automatic system shutoff valve that fails closed on loss of power or detection**, evacuation, and an annunciator and graphic map outside the hazard area; signage; construction permits over 100 lb, a separate compressed-gas permit at 686 lb of CO₂ (1,100 lb liquid), an engineered foundation and permit for bulk tanks over 2,000 lb; annual operational permit and inspection; relief valves piped outdoors; hydrostatic test dates on tanks | Modeled: the three tiers, the sensor height, the carbonation inhibit at 15,000 ppm, the **automatic fail-closed supply shutoff** at 30,000 ppm (a hardwired relay in series with the bulk valve's solenoid, latched in plc-utilities until an operator reset), **detection at the bulk tank and vaporizer, the filler, and the cold room and draft system** with the same tiers, the area exhaust, and the horns and strobes ([§6.7](#67-cellar-co2-life-safety-interlock)). Documented: the annunciator with its graphic map and the fire-alarm tie-in (the range has no fire alarm system), latching of tiers 2 and 3 at the detection panel itself (the BAS tiers self-clear with a 10 % deadband; the latch is at the shutoff and in FUXA's acknowledged alarms), signage, and permits |
+| Denver Fire Department policy *IFC 5307* (effective 2020-06-15; Denver's amended §5307, with NFPA 55 Chapter 13; written for an earlier fire code, and whether it still applies under Denver's 2025 code was not confirmed) | Alarm set points of **5,000 ppm TWA (self-resetting), 15,000 ppm (latching), 30,000 ppm (latching)**; detectors 12–24 in above the floor at every point of use and supply tank area; exhaust within 12 in of the floor at 1 cfm/ft², negative pressure, held under 5,000 ppm; at 30,000 ppm, strobes and horns, **an automatic system shutoff valve that fails closed on loss of power or detection**, evacuation, and an annunciator and graphic map outside the hazard area; signage; construction permits over 100 lb, a separate compressed-gas permit at 686 lb of CO₂ (1,100 lb liquid), an engineered foundation and permit for bulk tanks over 2,000 lb; annual operational permit and inspection; relief valves piped outdoors; hydrostatic test dates on tanks | Modeled: the three tiers, the sensor height, the carbonation inhibit at 15,000 ppm, the **automatic fail-closed supply shutoff** at 30,000 ppm (a hardwired relay in series with the bulk valve's solenoid, latched in plc-utilities until an operator reset; the valve also closes, without a latch, while its supply EP-1 is dead, and the detection has a battery), **detection at the bulk tank and vaporizer, the filler, and the cold room and draft system** with the same tiers, the area exhaust, and the horns and strobes ([§6.7](#67-cellar-co2-life-safety-interlock)). Documented: the annunciator with its graphic map and the fire-alarm tie-in (the range has no fire alarm system), latching of tiers 2 and 3 at the detection panel itself (the BAS tiers self-clear with a 10 % deadband; the latch is at the shutoff and in FUXA's acknowledged alarms), signage, and permits |
 | 29 CFR 1910.146 | Fermenters, bright tanks, the mash tun, and the kettle are permit-required confined spaces when CO₂ or oxygen deficiency can be present: a written program, an entry permit signed by the entry supervisor, an attendant, atmospheric testing in the order oxygen, flammables, toxics, rescue arrangements, and canceled permits kept one year | Modeled in part: a per-vessel entry permit bit on plc-cellar and plc-brewhouse locks out the vessel's CO₂, glycol, steam, outlet, and CIP, and a Critical alarm latches when a locked output is written ([§6.8](#68-confined-space-entry-lockout)). The written program, permit, attendant, testing, and rescue are Documented. The CO₂ readings an attendant would log are Recorded |
 | 29 CFR 1910.147 | Lockout/tagout procedures for servicing, training, and an annual inspection of each procedure, certified | Documented. PackML's Maintenance mode is the nearest control-system feature ([§6.3](#63-areas-equipment-and-control-strategies)) |
 | 29 CFR 1910.212; 1910.28 | Point-of-operation and nip-point guarding on the mill, conveyors, filler, and labeler; fall protection at 4 ft on the fermenter platforms and stair landings | Documented; packaging jam photo-eyes are Modeled |
@@ -5394,7 +5450,8 @@ lists everything that is left to do.
 | plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; and the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, which the operator does and no program |
 | rtu-der's DNP3 map exposes the trip commands of the relay-main breaker (BO 0) and the three feeders (BO 1 to 3: boiler, PP-PKG, and RTU-1's breaker on LP-1) and the site's own setpoints to the utility master, because plantgen maps every FIELD-PWR point | Detection (Suricata 9000138/9000139, Zeek `DNP3_Breaker_Command`); open: a utility-only FEP map in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config |
 | OpenPLC's `modbus_master` keeps the last input value on a lost RIO link (`error_handling: keep-last-value`), so an interlock input such as the cellar CO₂ relay holds its last state when rio-cellar is unreachable | Open: a RIO heartbeat point (a counter the RIO increments) that each PLC watches, failing its interlocks safe on a stale count ([§6.7](#67-cellar-co2-life-safety-interlock)) |
-| The CO₂ supply shutoff and the entry lockout rest on inputs and peers that hold their last value: plc-utilities' latch may miss a trip while rio-utilities is unreachable (the valve still closes in its wiring), and the brewhouse CIP circuit is not interlocked to the brewhouse entry permits (plc-brewhouse has no Modbus server for a peer read) | Open: the RIO heartbeat above; for the brewhouse, a peer path (a Modbus server on plc-brewhouse, or the permit bits mirrored by FUXA) or a hardwired CIP route interlock |
+| The CO₂ supply shutoff and the entry lockout rest on inputs and peers that hold their last value: plc-utilities' latch may miss a trip while rio-utilities is unreachable or restarts (the valve still closes in its wiring), and the brewhouse CIP circuit is not interlocked to the brewhouse entry permits (plc-brewhouse has no Modbus server for a peer read) | Open: the RIO heartbeat above; for the brewhouse, a peer path (a Modbus server on plc-brewhouse, or the permit bits mirrored by FUXA) or a hardwired CIP route interlock |
+| The gas-detection panel's battery is an assumption: 24 hours of standby, as NFPA 72 asks of a fire alarm system, and 48 hours to charge it ([§6.7](#67-cellar-co2-life-safety-interlock)) | Accepted: both are settings of the building federate (`detection_battery_h`, `detection_recharge_h`), and only a loss of EP-1 that lasts a day, such as an outage beyond the genset's fuel, reaches the end of the battery |
 | No PLC blocks a cellar transfer or a knockout into a vessel that is in CIP or in entry. One into a vessel in CIP holds the wash; one into a vessel in entry is not alarmed ([§6.6](#66-cross-system-interactions), [§6.8](#68-confined-space-entry-lockout)) | Open: the transfer permissive and the knockout inlets of [future work](FUTURE_WORK.md#control-and-safety) |
 | The confined-space lockout lives in the PLC: a stopped PLC, or a write straight to the RIO, bypasses it ([§6.8](#68-confined-space-entry-lockout)) | Accepted for the range; a real site adds mechanical isolation (LOTO). The RIO-direct path is visible to Suricata 9000110/9000140 and Zeek `Field_Host_Unknown` |
 | Suricata can read a TCP session that was open before it started the wrong way round, and then its Modbus rules see no write on it ([§14](#14-blue-team-monitoring)) | Accepted: Zeek's `Life_Safety_Write` covers the life-safety coils (`tests/soc`). A session that is opened later is not affected |
@@ -5729,6 +5786,12 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   <https://www.denvergov.org/content/dam/denvergov/Portals/678/documents/FPB/policydocuments/Carbon_Dioxide_(CO2)_Systems_Used_in_Beverage_Dispensing_Applications_Policy.pdf>;
   the CIRSA hazard alert that points to it:
   <https://www.cirsa.org/wp-content/uploads/2021/03/Hazard-Alert_Carbon-Dioxide-Beverage-Systems.pdf>
+- Standby power of gas detection: the text of IFC §916.5, in the Florida Building
+  Commission's review of the code changes:
+  <https://floridabuilding.org/FBC/commission/FBC_0618/Code_Mod/TC-with-Monograph/IFC/IFC-IBC-E.pdf>;
+  the 24 hours and 5 minutes of NFPA 72 (a search extract of a course page; the
+  standard was not read):
+  <https://www.electricallicenserenewal.com/Electrical-Continuing-Education-Courses/NEC-Content.php?sectionID=1778>
 - Denver's 2025 Building and Fire Code adoption (2025-06-13; 2024 I-codes with
   the 2021 IECC):
   <https://www.denvergov.org/Government/Agencies-Departments-Offices/Agencies-Departments-Offices-Directory/Community-Planning-and-Development/Building-Codes-Policies-and-Guides/Building-and-Fire-Code-Adoption-Process>

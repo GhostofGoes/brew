@@ -292,8 +292,8 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
     and `unzip` for the provisioning script. The build fails if `install.sh` did
     not produce the runtime, the S7comm plugin, or one of the four venvs.
   - `/var/lib/cm-openplc`, `/opt/cherrymountain/openplc`, and
-    `/var/lib/openplc-runtime`. The program ZIP, the plugin configs, and
-    `cm-openplc-provision` are injected by the topology.
+    `/var/lib/openplc-runtime`. The program ZIP, the plugin configs,
+    `cm-openplc-provision`, and `cm-openplc-watch` are injected by the topology.
 - **Build:** the commands above, with `<name>` set to `cm-openplc`. The
   program ZIPs are built separately (`plc/common/build_zip.sh --all` for full
   and lite, `plc/plc-cellar/build_zip.sh` for ci).

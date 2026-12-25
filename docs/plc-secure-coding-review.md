@@ -32,11 +32,12 @@ A second pass took up the two things the first had left:
 | Finding | What was wrong | Fix | Tests |
 |---|---|---|---|
 | Practices 4 and 6 (PKG-5) | plc-packaging: the line's "bottles this shift", its rejects, and the shift OEE came from the machines' lifetime counters, which are 16 bits and never restart. After about four shifts the filler's counter wrapped, and the OEE read 100 % and then too low | The program adds up what each machine has counted since the last scan (a wrap allowed for) and starts the counts again when the line starts after four hours stopped | `sim/tests/test_plc_packaging.py` |
-| Practice 15 (UTL-8) | plc-utilities: before the first poll of the remote I/O the pH reads 0, which ran the caustic pump for the first scans after a start | No dosing for the first 5 s. plc-packaging waits the same 5 s before it counts bottles | `sim/tests/test_plc_utilities.py`, `sim/tests/test_plc_packaging.py` |
+| Practice 15 (UTL-8) | plc-utilities: before the first poll of the remote I/O the pH reads 0, which ran the caustic pump for the first scans after a start | No dosing while the pH reads 0. plc-packaging waits 5 s before it counts bottles | `sim/tests/test_plc_utilities.py`, `sim/tests/test_plc_packaging.py` |
 
 F2 is confirmed, on OpenPLC v4.3.2 in Docker: a stop, a program upload, and an
 orderly end of the service write 0 to every output. So does a watchdog fault,
-which a stall of about 1 s causes; after a crash of the runtime the last commands
+which a stall of about 1 s causes (`cm-openplc-watch.service` on each PLC then
+starts the program again); after a crash of the runtime the last commands
 stay until it is back
 ([DESIGN.md §12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)). "Configure the
 RIO to hold on master loss" would not help, because the 0s arrive as normal writes.
@@ -55,6 +56,7 @@ overwritten by the next poll. A third pass, in December 2026, fixed these:
 | - | plc-utilities and plc-cellar: the wastewater discharge valve at one tank level, and the carbonation valves at their head limit, opened and shut hundreds of times an hour | Two levels for the discharge (25 % and 15 %), and a carbonation valve that closes in proportion near the limit | `sim/tests/test_plc_utilities.py`, `sim/tests/test_plc_cellar.py` |
 | Practice 7 (PKG-1) | plc-packaging: every change of the line command went to the machines at once and stayed for 0.6 s, so commands in quick succession overwrote each other, and four in ten fell between two steps of the simulation | A command stays for 2 s, and off for 2 s before the same one repeats. One given meanwhile waits, and a Stop or an Abort goes out at once | `sim/tests/test_plc_packaging.py` |
 | F6 (part, PKG-3) | plc-packaging: the keg wash heater stayed on for good when `TT01` read 0 | It is on only while the keg washer is not Stopped or Aborted and has been read. A `TT01` stuck at 0 still heats through a shift | `sim/tests/test_plc_packaging.py` |
+| - | plc-utilities and plc-power: a restart of the remote I/O, which serves 0 until the simulation answers, latched the CO2 shutoff and opened the three feeders | Zeros that the plant never shows together are an I/O that has not been read: they disarm the latch and leave the last judgement of the grid in place | `sim/tests/test_plc_utilities.py`, `sim/tests/test_plc_power.py` |
 | - | plc-packaging: a restart of the remote I/O or of the machines put the shift's counts at 65535 | A counter that starts again at 0 is a new base, and nothing is counted while the I/O reads 0 | `sim/tests/test_plc_packaging.py` |
 | F2 (plc-power) | A stop opened the main breaker and the three feeders, because 0 on a close command opens | The four outputs are trip commands (1 opens, 0 does nothing). [DESIGN.md §9.6](DESIGN.md#96-implementation-status-and-validation) says what a stop does for each PLC | `sim/tests/test_plc_power.py`, `tests/integration/plc_zips.py` |
 | F7 (part), Practice 8 | Seven setpoints had a range on the HMI that was wider than the limits in the PLC, so an operator could enter a value that the PLC then changed without a message | The tag's range is now the PLC's limit for `BH.HLT.TT01.SP` (32 to 205), `BH.MLT.TT01.SP` (32 to 180), `CEL.BBT20n.AT01.SP` (0 to 3.5), `PKG.LINE.PACKML.MODE_CMD` (1 to 3), `UTL.CHL.TT01.SP` (20 to 40), `UTL.CIP.TT01.SP` (32 to 200), and `PWR.DMD.JY01.SP` (50 to 600). The table under Practice 8 has the old ranges | `sim/tests/test_plc_setpoints.py` |
