@@ -9,11 +9,13 @@ fails the step with "command not found", which only a VM run would show.
 from __future__ import annotations
 
 import csv
+import itertools
 import re
 import socket
 import struct
 import subprocess
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -169,7 +171,10 @@ VALIDATED: dict[tuple[str, str], tuple[str, list[str]]] = {
         ["genset-stopped ats-normal\n", "genset-running ats-normal\n", "genset-stopped ats-emergency\n"],
     ),
     ("check-purge", "bas-fuxa"): ("ACTIVE\n", ["INACTIVE\n"]),
-    ("line-running", "plc-packaging"): ("filler EXECUTE\n", ["filler STOPPED\n", "filler HELD\n", "filler 0\n"]),
+    ("line-running", "plc-packaging"): (
+        "waiting for the line: filler HELD, cause: a jam\nfiller EXECUTE\n",
+        ["The packaging line did not run for 5 minutes (filler STOPPED, cause: a command)\n", "filler EXECUTE\nfiller HELD\n"],
+    ),
 }
 
 
@@ -198,31 +203,79 @@ def test_every_cc_validator_passes_good_output_and_fails_bad_output(tmp_path: Pa
     assert checked == set(VALIDATED), "samples of steps that no scenario has"
 
 
-@pytest.mark.parametrize(("state", "printed"), [(6, "filler EXECUTE"), (2, "filler STOPPED"), (11, "filler HELD"), (9, "filler 9")])
-def test_the_line_check_reads_the_state_of_the_filler(state: int, printed: str) -> None:
-    """The step runs as it stands in the scenario, against a stand-in for rio-packaging that answers
-    only the request for the point that the register map gives the filler's state."""
-    (args,) = [c["args"] for name, _, c in _cc_commands() if name == "line-running"]
+def _check_the_line(answers: list[tuple[int, int]], tmp_path: Path, *shorter: tuple[str, str]) -> tuple[str, subprocess.CompletedProcess[str]]:
+    """The output of the ``line-running`` step, and its validator's verdict on it. The step runs as
+    it stands in the scenario, with no pause between two looks and the limits that ``shorter``
+    replaces, against a stand-in for rio-packaging: it answers only the request for the points that the register map gives the filler's state and
+    stop reason, with one answer after the other, the last one for ever."""
+    (step,) = [c for name, _, c in _cc_commands() if name == "line-running"]
     with (ROOT / "topology/plant/generated/full/registers.csv").open(encoding="utf-8") as registers:
-        (row,) = [r for r in csv.DictReader(registers) if r["tag"] == "PKG.FILLER.PACKML.STATE"]
+        rows = {r["tag"]: r for r in csv.DictReader(registers)}
+    row, reason = rows["PKG.FILLER.PACKML.STATE"], rows["PKG.FILLER.PACKML.STOP_REASON"]
     nodes: dict[str, dict] = {n["general"]["hostname"]: n for n in yaml.safe_load((CONFIGS / "topology-core.yml").read_text())["spec"]["nodes"]}
     remote: str = nodes[row["rio"]]["network"]["interfaces"][0]["address"]
-    request: bytes = struct.pack(">HHHBBHH", 1, 0, 6, 1, int(row["master_fc"]), int(row["master_offset"]), 1)
+    points: int = int(reason["master_offset"]) - int(row["master_offset"]) + 1
+    request: bytes = struct.pack(">HHHBBHH", 1, 0, 6, 1, int(row["master_fc"]), int(row["master_offset"]), points)
 
     def answer(server: socket.socket) -> None:
-        connection, _ = server.accept()
-        with connection:
-            if connection.recv(64) == request:
-                connection.sendall(struct.pack(">HHHBBBH", 1, 0, 5, 1, request[7], 2, state))
+        for connection_number in itertools.count():
+            connection, _ = server.accept()
+            with connection:
+                if connection.recv(64) == request:
+                    state, cause = answers[min(connection_number, len(answers) - 1)]
+                    data: bytes = struct.pack(f">{points}H", state, *[0] * (points - 2), cause)
+                    connection.sendall(struct.pack(">HHHBBB", 1, 0, 3 + len(data), 1, request[7], len(data)) + data)
 
     with socket.create_server(("127.0.0.1", 0)) as server:
-        thread = threading.Thread(target=answer, args=(server,), daemon=True)
-        thread.start()
-        target: str = f'("{remote}",502)'
-        assert target in args
-        command: str = args.replace(target, f'("127.0.0.1",{server.getsockname()[1]})')
+        threading.Thread(target=answer, args=(server,), daemon=True).start()
+        command: str = step["args"]
+        for old, new in (
+            (f'("{remote}", 502)', f'("127.0.0.1", {server.getsockname()[1]})'),
+            ("time.sleep(10)", "time.sleep(0.01)"),
+            *shorter,
+        ):
+            assert command.count(old) == 1, old
+            command = command.replace(old, new)
         result = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=30, check=False)
-    assert result.stdout.strip() == printed, result.stderr
+    assert result.returncode == 0, result.stderr
+    (tmp_path / "v.sh").write_text(step["validator"], encoding="utf-8")
+    verdict = subprocess.run(
+        ["bash", str(tmp_path / "v.sh"), "plc-packaging"], input=result.stdout, capture_output=True, text=True, timeout=30, check=False
+    )
+    return result.stdout, verdict
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [[(6, 0)], [(11, 10)] * 5 + [(12, 10), (6, 0)], [(5, 40)] * 3 + [(6, 0)], [(2, 50)] * 3 + [(15, 0), (4, 0), (3, 0), (6, 0)]],
+    ids=["runs", "jammed", "blocked by a jam behind it", "started again by its operator"],
+)
+def test_the_line_check_waits_until_the_filler_runs(answers: list[tuple[int, int]], tmp_path: Path) -> None:
+    """The filler stands at one moment of the shift in 23, for the line's own jams alone, and the
+    run failed then."""
+    output, verdict = _check_the_line(answers, tmp_path)
+    assert output.splitlines()[-1] == "filler EXECUTE"
+    assert verdict.returncode == 0, verdict.stderr
+
+
+@pytest.mark.parametrize(
+    ("answers", "says"),
+    [
+        ([(11, 10)], "filler HELD, cause: a jam"),
+        ([(11, 20)], "filler HELD, cause: no beer"),
+        ([(2, 50)], "filler STOPPED, cause: a command"),
+        ([(9, 0)], "filler ABORTED, cause: none"),
+    ],
+)
+def test_the_line_check_fails_with_the_cause_when_the_line_stays_down(answers: list[tuple[int, int]], says: str, tmp_path: Path) -> None:
+    began: float = time.monotonic()
+    output, verdict = _check_the_line(answers, tmp_path, ("else 1200", "else 1.5"), ("(300 if", "(0.3 if"))
+    assert output.splitlines()[0] == f"waiting for the line: {says}"
+    assert len(output.splitlines()) == 2, "one line for each state"
+    assert verdict.returncode == 1
+    assert verdict.stderr.startswith("The packaging line did not run for 0 minutes (") and says in verdict.stderr
+    if answers[0][0] == 11:
+        assert time.monotonic() - began >= 1.5, "a jam gets the long wait"
 
 
 def test_the_plc_tool_runs_as_a_technician() -> None:

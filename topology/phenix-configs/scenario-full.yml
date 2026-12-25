@@ -4073,6 +4073,10 @@ spec:
             interface: IF0
       # The state of the filler, which is the state of the line. On a line that is stopped or
       # waits for beer the jams stop nothing, and the run would record 45 minutes of that and pass.
+      # The line's own jams hold it for some minutes at a time (99 of 100 are over within 20), and
+      # its people clear them, so the step waits: 20 minutes, or 5 for a line that is stopped, which
+      # its operator starts again within 2 in the shift. Its last line says how it ended, and the
+      # validator shows it.
       - name: line-running
         type: cc
         metadata:
@@ -4080,9 +4084,37 @@ spec:
           - hostname: plc-packaging
             configure:
             - type: exec
-              args: "python3 -c 'import socket,struct;s=socket.create_connection((\"10.20.13.10\",502),5);s.sendall(struct.pack(\">HHHBBHH\",1,0,6,1,4,30001,1));n=struct.unpack(\">H\",s.recv(64)[9:11])[0];print(\"filler\",{2:\"STOPPED\",5:\"SUSPENDED\",6:\"EXECUTE\",11:\"HELD\"}.get(n,n))'"
+              args: |
+                python3 -c '
+                import socket, struct, time
+                STATES = {2: "STOPPED", 5: "SUSPENDED", 6: "EXECUTE", 9: "ABORTED", 11: "HELD"}
+                CAUSES = {10: "a jam", 20: "no beer", 25: "no CO2 or air", 30: "no bottles from the rinser",
+                          40: "no room for its bottles", 50: "a command"}
+                begin, before = time.monotonic(), None
+                while True:
+                    with socket.create_connection(("10.20.13.10", 502), 5) as rio:
+                        rio.sendall(struct.pack(">HHHBBHH", 1, 0, 6, 1, 4, 30001, 6))
+                        points = struct.unpack(">6H", rio.recv(64)[9:21])
+                    state = "filler " + str(STATES.get(points[0], points[0]))
+                    if points[0] == 6:
+                        break
+                    state += ", cause: " + CAUSES.get(points[5], "none")
+                    waited = time.monotonic() - begin
+                    if waited >= (300 if points[0] in (2, 9) else 1200):
+                        state = "The packaging line did not run for %d minutes (%s)" % (waited / 60, state)
+                        break
+                    if state != before:
+                        print("waiting for the line:", state)
+                    before = state
+                    time.sleep(10)
+                print(state)
+                '
               wait: true
-              validator: grep -q '^filler EXECUTE$'
+              validator: |
+                last=$(tail -n 1)
+                [ "$last" = "filler EXECUTE" ] && exit 0
+                echo "${last:-The check of the packaging line printed nothing}. The line runs from 06:00 to 14:30 on weekdays, with beer in BBT-202." >&2
+                exit 1
       - name: labeler-jam
         type: plantevent
         metadata:
