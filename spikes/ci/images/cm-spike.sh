@@ -16,7 +16,7 @@ systemctl enable openvswitch-switch.service || true
 # BACnet BBMD spike: BACpypes3 for the BBMDs, the device 3003 responder and
 # the Who-Is client, in a virtualenv so the Debian packages stay untouched.
 python3 -m venv /opt/bacnet
-/opt/bacnet/bin/pip install --no-cache-dir bacpypes3==0.1.0
+/opt/bacnet/bin/pip install --no-cache-dir bacpypes3==0.1.1
 /opt/bacnet/bin/python -c 'import bacpypes3'
 
 python3 --version

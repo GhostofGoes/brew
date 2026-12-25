@@ -123,7 +123,7 @@ spec:
       # The scripts need these in their Python (the malcolm-spike's finding).
       python3 -m venv /opt/malcolm-venv
       /opt/malcolm-venv/bin/pip install --no-cache-dir "python-dotenv==1.2.4" "ruamel.yaml==0.19.1" \
-        "requests==2.34.2" "certifi==2026.11.20" "charset-normalizer==3.5.3" "idna==3.20" "urllib3==2.8.0"
+        "requests==2.34.2" "certifi==2026.11.20" "charset-normalizer==3.5.3" "idna==3.21" "urllib3==2.8.1"
       chown -R 1000:1000 /opt/malcolm
 
       # The images stay on disk as compressed copies (about half the size Docker needs)

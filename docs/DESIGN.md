@@ -1728,7 +1728,7 @@ installed brewery BAS look like, and the BBMDs are the attack surface and
 detection opportunity of [§5.5](#55-threat-context) and
 [§14](#14-blue-team-monitoring). BACnet/SC is the upgrade a real site would
 plan, and the range is the place to show why. BACpypes3 has a BACnet/SC stack
-since 0.2.0 (2026-12-15; the range pins 0.1.0), so showing it would need no other
+since 0.2.0 (2026-12-15; the range pins 0.1.1), so showing it would need no other
 library. The RTU's CO₂ demand-controlled
 ventilation, economizer, and occupancy schedule are the control features the
 commercial energy code requires of such a unit. Denver keeps the 2021 IECC: an

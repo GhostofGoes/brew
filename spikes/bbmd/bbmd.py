@@ -4,7 +4,7 @@
 Usage (the BDT lists every BBMD, this one included):
   bbmd.py --name bbmd-ops --instance 9001 --address 10.20.30.5/24:47808 \
       --bbmd 10.20.30.5:47808 10.20.60.5:47808
-Install: pip install bacpypes3==0.1.0
+Install: pip install bacpypes3==0.1.1
 
 Entries without a mask behave as /32: the sender unicasts the Forwarded-NPDU
 to the peer, and the peer rebroadcasts it on its own subnet (two-hop). That is

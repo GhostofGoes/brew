@@ -184,18 +184,18 @@ spec:
       # fetches them to build pyzmq and ot-sim's package.
       cat > /tmp/constraints.txt <<'EOF'
       annotated-types==0.8.0
-      bacpypes3==0.1.0
+      bacpypes3==0.1.1
       certifi==2026.11.20
       cffi==2.1.1
       charset-normalizer==3.5.3
       click==8.5.1
-      cython==3.3.1
+      cython==3.3.2
       helics==3.6.1
-      idna==3.20
+      idna==3.21
       ninja==1.13.2
       numpy==2.5.5
       packaging==26.4
-      pandas==3.1.1
+      pandas==3.1.2
       pathspec==1.1.1
       pycparser==3.12
       pydantic==2.14.4
@@ -209,13 +209,13 @@ spec:
       typing-extensions==4.16.0
       typing-inspection==0.4.5
       tzdata==2026.6
-      urllib3==2.8.0
+      urllib3==2.8.1
       windpowerlib==0.2.2
       EOF
       export PIP_CONSTRAINT=/tmp/constraints.txt
       /opt/otsim-venv/bin/pip install --no-cache-dir "helics==$HELICS_VERSION"
       /opt/otsim-venv/bin/pip install --no-cache-dir src/python
-      /opt/otsim-venv/bin/pip install --no-cache-dir "bacpypes3==0.1.0" "pydantic==2.14.4"
+      /opt/otsim-venv/bin/pip install --no-cache-dir "bacpypes3==0.1.1" "pydantic==2.14.4"
       # The pyzmq wheel bundles its own libzmq, which collides with the one HELICS
       # bundles: the io module segfaults, and a lost io module does not come back (see
       # the patch above). Rebuild the same pyzmq version from source so it links the

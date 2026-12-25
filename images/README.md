@@ -261,7 +261,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   FIELD-PWR devices, rtu-der, utility-derms, and the bas-* devices (ci:
   `rio-cellar`).
 - **Pinned versions:** `OTSIM_REF=15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da`,
-  `helics==3.6.1`, `bacpypes3==0.1.0`, and `pydantic==2.14.4`. A constraints
+  `helics==3.6.1`, `bacpypes3==0.1.1`, and `pydantic==2.14.4`. A constraints
   list in the script holds every other package that pip puts in the venv
   ([Python packages](#python-packages)).
 - **Patched:** the I/O module, in three ways (`tests/otsim/` runs it with a broker):
@@ -364,7 +364,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   /opt/minimega/bin/protonuke <dir>/cm-svc-protonuke.qc2`.
 - **Used by:** `ot-svc`, `bas-bbmd`, and (as `cm-svc-protonuke.qc2`)
   `inet-traffic`.
-- **Pinned versions:** `bacpypes3==0.1.0` (the version of `cm-otsim`),
+- **Pinned versions:** `bacpypes3==0.1.1` (the version of `cm-otsim`),
   `pydantic==2.14.4` with the four packages it brings, and the Wazuh agent (see
   [Wazuh agent](#wazuh-agent)).
 
@@ -651,7 +651,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Build:** the commands above, with `<name>` set to `cm-ews`.
 - **Used by:** `ews`.
 - **Pinned versions:** OpenPLC Editor `4.3.5` (SHA-256 `cced27c8...57b4f4`),
-  `BAC0==2026.7.25` with `bacpypes3==0.1.0`, `pymodbus==3.16.2`,
+  `BAC0==2026.7.25` with `bacpypes3==0.1.1`, `pymodbus==3.16.3`,
   `asyncua==2.1.0`, and what these bring
   ([Python packages](#python-packages)), the Wazuh agent
   `4.14.11-1` (Chromium as in `cm-desktop`). `opcua-client` is not used: its current release needs

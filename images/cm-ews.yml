@@ -159,8 +159,8 @@ spec:
       anyio==4.16.0
       cffi==2.1.1
       colorama==0.4.6
-      cryptography==50.0.2
-      idna==3.20
+      cryptography==51.0.1
+      idna==3.21
       pycparser==3.12
       python-dateutil==4.0.0
       python-dotenv==1.2.4
@@ -170,7 +170,7 @@ spec:
       tzdata==2026.6
       EOF
       /opt/ews-venv/bin/pip install --no-cache-dir -c /tmp/constraints.txt \
-        "BAC0==2026.7.25" "bacpypes3==0.1.0" "pymodbus==3.16.2" "asyncua==2.1.0"
+        "BAC0==2026.7.25" "bacpypes3==0.1.1" "pymodbus==3.16.3" "asyncua==2.1.0"
       rm -f /tmp/constraints.txt
       for tool in mbpoll tshark; do
         command -v "$tool"

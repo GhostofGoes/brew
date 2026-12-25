@@ -78,7 +78,7 @@ spec:
       # and bas-bbmd only. The venv path is what the unit runs. After the first two,
       # the packages that pydantic brings.
       python3 -m venv /opt/bacnet
-      /opt/bacnet/bin/pip install --no-cache-dir "bacpypes3==0.1.0" "pydantic==2.14.4" \
+      /opt/bacnet/bin/pip install --no-cache-dir "bacpypes3==0.1.1" "pydantic==2.14.4" \
         "annotated-types==0.8.0" "pydantic-core==2.50.5" \
         "typing-extensions==4.16.0" "typing-inspection==0.4.5"
       /opt/bacnet/bin/python -c "import bacpypes3, pydantic; print(bacpypes3.__file__)"

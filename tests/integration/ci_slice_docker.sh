@@ -104,7 +104,7 @@ if [ ! -x "${work}/venv/bin/python" ]; then
 fi
 py="${work}/venv/bin/python"
 timeout 600 "${work}/venv/bin/pip" install -q --disable-pip-version-check \
-  'pymodbus==3.16.2' 'requests==2.34.2' 'pyyaml==6.0.3' 'pydantic==2.14.4' 'pytest==9.2.0' >/dev/null
+  'pymodbus==3.16.3' 'requests==2.34.2' 'pyyaml==6.0.3' 'pydantic==2.14.4' 'pytest==9.2.0' >/dev/null
 render_mode=app
 if [ -d "${phenix_apps}/src/python" ] \
   && timeout 600 "${work}/venv/bin/pip" install -q --disable-pip-version-check "${phenix_apps}/src/python" >/dev/null 2>&1 \
