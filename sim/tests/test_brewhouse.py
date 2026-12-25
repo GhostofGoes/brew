@@ -293,6 +293,23 @@ def write_for(fed: BrewhouseFederate, seconds: int, **commands: float) -> None:
         fed.step(1.0)
 
 
+def test_the_grist_of_an_aborted_brew_goes_into_the_next_one() -> None:
+    """A brew aborted after its milling left its grist in the case, the next one milled a
+    whole bill on top, and half of the two stayed for good: the ground truth then said
+    HLT_HEAT whenever the brewhouse stood idle."""
+    fed = brewhouse(autopilot="off")
+    bill = fed.recipe.grain_kg
+    mill: dict[str, float] = {"mill.run": True, "mill.auger_run": True, "mill.speed_sp_hz": 50.0}
+    write_for(fed, 1010, **mill)
+    silo = fed.proc.silo_kg
+    assert fed.proc.grist_kg == pytest.approx(bill, rel=0.03)
+    write_for(fed, 600, **{"mill.run": False, "mill.auger_run": False})  # aborted: nothing runs
+    write_for(fed, 1010, **mill)
+    assert fed.proc.grist_kg <= 1.03 * bill and silo - fed.proc.silo_kg < 0.03 * bill
+    write_for(fed, 700, **{"mill.run": False, "mill.auger_run": False, "mlt.strike_valve": True})
+    assert fed.proc.grist_kg < 0.05 * bill
+
+
 def silence_the_plc(fed: BrewhouseFederate) -> None:
     """The PLC stops: after HANDOFF_TIMEOUT_S the autopilot drives."""
     assert not fed.autopilot
