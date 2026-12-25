@@ -51,6 +51,8 @@ class BrewDay:
         self.extract_in_kg = 0.0  # into the kettle
         self.alpha_mg: list[float] = []  # α-acids in the kettle, each boiling step
         self.cooled_mash_in = False
+        self.sparge_f: list[float] = []  # the liquor's temperature, each second of a sparge
+        self.hlt_low = False  # the low-level switch dropped
         self.water_in_l = 0.0  # what the cold liquor tank took
         self.evaporated_l = 0.0
         self.drained_l = 0.0  # the drain output, summed
@@ -87,6 +89,9 @@ class BrewDay:
                 out_l = 0.0
             if fed.on("mlt.strike_valve") and fed.on("hlt.fill_valve"):
                 self.cooled_mash_in = True
+            if p.sparge_lpm > 0:
+                self.sparge_f.append(p.hlt.temp_c * 1.8 + 32.0)
+            self.hlt_low |= not fed.values()["brewhouse/hlt.low_level"]
             phase = now
             if p.brews_completed == 2:
                 break
@@ -163,6 +168,14 @@ def test_the_hlt_takes_no_cold_liquor_while_the_mash_is_struck(day: BrewDay) -> 
     """The refill used to start inside the second mash-in and chill the last of its
     strike liquor by 20 °C: the mash landed at 144 °F."""
     assert not day.cooled_mash_in
+
+
+def test_the_sparge_liquor_stays_hot(day: BrewDay) -> None:
+    """The refill opened in the middle of the first sparge and rinsed the grain with
+    liquor of 141 °F. The rest before it now fills the tank."""
+    assert len(day.sparge_f) > 1000
+    assert min(day.sparge_f) > 163.0
+    assert not day.hlt_low
 
 
 def test_boiling_off_water_keeps_the_alpha_acids(day: BrewDay) -> None:

@@ -555,7 +555,8 @@ flowchart LR
     boiling point. That point is the water saturation temperature at the
     measured ambient pressure plus about 0.5 °F of elevation from dissolved
     extract. Hop addition prompts and the whirlpool doser run on boil time.
-  - Knockout: the stage-2 glycol valve trims wort to 64 °F, and O₂ flow is
+  - Knockout: the stage-2 glycol valve holds the wort at 64 °F (an integral
+    controller, steady with a reading that is up to 3 s old), and O₂ flow is
     ratioed to wort flow.
 - **ISA-88 phases:** `MILL`, `HLT_HEAT`, `MASH_IN`, `MASH_STEP`, `VORLAUF`,
   `LAUTER`, `BOIL`, `WHIRLPOOL`, `KNOCKOUT`, `CIP_READY`.
@@ -564,7 +565,8 @@ flowchart LR
   takes the liquor in liters as its parameter (1,310 L for the 503 kg grain
   bill) and fills the tun to the level the liquor and the grist come to
   (0.7 L/kg of grist, in the 3,000 L tun: 55.4 %). The HLT takes no cold liquor
-  while it runs. The strike temperature is Palmer's ([§9.3](#93-models)) plus
+  while it runs, and none during the sparge, which it would cool by some 30 °F:
+  it fills between the two. The strike temperature is Palmer's ([§9.3](#93-models)) plus
   1 K for what the pipe and the tun take, which the simulation takes from the
   liquor too. Both mashes of a double-brew day then land within 1 °F under the
   152 °F setpoint, the side the jacket can correct.

@@ -95,6 +95,7 @@ class Plc:
     hlt_fill: bool
     sparge: bool
     rake: bool
+    ko_valve: float
     step_timer: Ton
     hop_timer: Ton
 
@@ -103,6 +104,7 @@ class Plc:
         self.phase = self.cmd = self.state = self.active = 0
         self.boil_s = self.boil_point = 0
         self.clt_fill = self.hlt_fill = self.sparge = self.rake = False
+        self.ko_valve = 0.0
         self.step_timer, self.hop_timer = Ton(), Ton()
 
     def scan(self, values: dict[str, Value]) -> dict[str, Value]:
@@ -125,6 +127,8 @@ class Plc:
         elif cmd == 5 and self.state in (5, 6):
             self.state = self.active = 0
         running = self.state == 1
+        if self.active != 9:
+            self.ko_valve = 0.0
         out: dict[str, int | bool] = {}
         # Liquor tanks, whatever the phase.
         clt, hlt = raw("clt.level_pct"), raw("hlt.level_pct")
@@ -137,7 +141,7 @@ class Plc:
             self.hlt_fill = True
         elif hlt >= LEVEL_HIGH:
             self.hlt_fill = False
-        out["hlt.fill_valve"] = self.hlt_fill and clt > 100 and not (running and self.active == 3)
+        out["hlt.fill_valve"] = self.hlt_fill and clt > 100 and self.active not in (3, 6, 7, 8, 9)
         # BH.HLT.LSL01: steam only while the jacket is covered.
         out["hlt.steam_valve_pct"] = (
             pvalve(self.hlt_sp, raw("hlt.temp_f"), 20) if bit("hlt.low_level") else 0
@@ -215,9 +219,9 @@ class Plc:
                 case 9:
                     out["knockout.pump_run"] = out["knockout.to_fv_valve"] = True
                     out["knockout.pump_speed_pct"] = 700
-                    out["knockout.glycol_valve_pct"] = pvalve(
-                        raw("knockout.wort_out_f"), self.ko_sp, 40
-                    )
+                    warm = raw("knockout.wort_out_f") - self.ko_sp
+                    self.ko_valve = max(0.0, min(self.ko_valve + 0.5 * warm, 1000.0))
+                    out["knockout.glycol_valve_pct"] = round(self.ko_valve)
                     out["knockout.o2_sp_slpm"] = min(raw("knockout.wort_gpm") * 2, 1000)
                     complete = raw("kettle.level_pct") <= KETTLE_EMPTY
                 case _:

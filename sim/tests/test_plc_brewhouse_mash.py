@@ -1,4 +1,4 @@
-"""plc-brewhouse's mash-in, mash step, and deviation alarm, in the program itself.
+"""plc-brewhouse's mash-in, mash step, deviation alarm, and knockout, in the program itself.
 
 ``plc/plc-brewhouse/plc-brewhouse.st`` is compiled by strucpp and g++
 (``st_engine.py``) and scanned here with the mash tun's temperature set by
@@ -7,8 +7,17 @@ hand. The tests skip where the toolchain is not installed.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 import st_engine
+
+from cherrymountain_sim.brewhouse import BrewhouseFederate
+from cherrymountain_sim.federate import HelicsConfig
+from cherrymountain_sim.local import LocalFederation
+from cherrymountain_sim.plcloop import PlcLink
+
+GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full"
 
 SCAN_NS: int = 100_000_000  # the task interval: 100 ms
 MASH_STEP: int = 4
@@ -190,19 +199,31 @@ def test_the_mash_in_takes_the_recipes_strike_liquor(template: st_engine.Compile
     assert b.mash_in_ends_at(hi=901) <= 900
 
 
-def test_the_hlt_takes_no_cold_liquor_during_a_mash_in(template: st_engine.CompiledPlc) -> None:
+@pytest.mark.parametrize("phase", [MASH_IN, 6, 9], ids=["mash in", "lauter", "knockout"])
+def test_the_hlt_takes_no_cold_liquor_while_hot_liquor_is_drawn(
+    template: st_engine.CompiledPlc, phase: int
+) -> None:
     """A refill that started while the strike liquor was drawn chilled the last
-    of it by 15 degF."""
+    of it by 15 degF, and one during the sparge by 34 degF. The knockout brings warm
+    water, which ran over when the tank was full."""
     b = Cold(template)
     b.scan(5, BH_CLT_LT01_PV=800, BH_HLT_LT01_PV=500)  # the HLT is low: it fills
     assert b.plc.get("BH_HLT_XV01_CMD") == 1
-    b.start(MASH_IN)
+    b.scan(2, BH_KTL_LT01_PV=500)  # wort in the kettle, or the knockout ends at once
+    b.start(phase)
     assert b.plc.get("BH_HLT_XV01_CMD") == 0
     b.scan(50)
     assert b.plc.get("BH_HLT_XV01_CMD") == 0
+    b.scan(50, BH_BATCH_XC01_CMD=2)  # held: the rest of the liquor is still to come
+    assert b.plc.get("BH_BATCH_XS01_STATE") == 3
+    assert b.plc.get("BH_HLT_XV01_CMD") == 0
     b.finish()
     b.scan(2)
-    assert b.plc.get("BH_HLT_XV01_CMD") == 1  # and fills again when the mash is in
+    assert b.plc.get("BH_HLT_XV01_CMD") == 1  # and fills again when the phase is over
+    for other in (1, 2, 4, 5):  # MILL, HLT_HEAT, MASH_STEP, VORLAUF
+        b.start(other)
+        assert b.plc.get("BH_HLT_XV01_CMD") == 1
+        b.finish()
 
 
 VORLAUF: int = 5
@@ -289,3 +310,29 @@ def test_a_dip_below_the_boil_costs_its_own_length(template: st_engine.CompiledP
     a kettle that flickered at its boiling point boiled for ever."""
     scans = boil_scans(template, 10, dip_every=50)
     assert scans == pytest.approx(10 * 600 * 50 / 49, abs=10)
+
+
+@pytest.mark.parametrize("late", [0, 3])
+def test_the_knockout_holds_the_wort_at_its_setpoint(template: st_engine.CompiledPlc, late: int) -> None:
+    """The glycol valve followed the error with a gain of 40 % per degF. With the wort's
+    reading 2 s old, it went from shut to 44 % and back for the whole knockout."""
+    plc = template.fresh()
+    link = PlcLink("plc-brewhouse", st_engine.LateInput(plc, "BH_KO_TT02_PV", late), GENERATED / "tags.json")
+    lf = LocalFederation(HelicsConfig.load(GENERATED / "helics.json"), ["brewhouse"], [link])
+    fed = lf.feds["brewhouse"]
+    assert isinstance(fed, BrewhouseFederate)
+    fed.proc.kettle.liters, fed.proc.kettle.temp_c = 1900.0, 93.0
+    lf.run(3)
+    plc.set("BH_BATCH_XC01_PHASE", 9)
+    lf.run(1)
+    plc.set("BH_BATCH_XC01_CMD", START)
+    lf.run(300)
+    wort: list[float] = []
+    valve: list[float] = []
+    for _ in range(600):
+        lf.step(1.0)
+        wort.append(float(lf.values["brewhouse/knockout.wort_out_f"]))
+        valve.append(plc.get("BH_KO_TV01_OUT") / 10)
+    assert plc.get("BH_BATCH_XS01_STATE") == RUNNING
+    assert 63.0 < min(wort) and max(wort) < 65.0
+    assert max(abs(b - a) for a, b in zip(valve, valve[1:], strict=False)) < 1.0
