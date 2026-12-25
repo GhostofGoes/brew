@@ -402,7 +402,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Pinned versions:** Docker `5:29.10.1-1~ubuntu.24.04~noble`, Compose plugin
   `5.8.0-1~ubuntu.24.04~noble`, containerd `2.4.2-4~ubuntu.24.04~noble`,
   `guacamole/guacd:1.6.0`, `guacamole/guacamole:1.6.0`,
-  `postgres:17.11-alpine`, `nginx:1.30.6-alpine`,
+  `postgres:17.12-alpine`, `nginx:1.30.9-alpine`,
   and the Guacamole JDBC schema from `guacamole-auth-jdbc-1.6.0.tar.gz`
   (SHA-256 `97bc5fd3...a7039366`). The images are tags, not digests.
 

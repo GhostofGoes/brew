@@ -62,3 +62,11 @@ def test_the_remote_access_topology_injects_the_extension_to_the_mounted_path() 
     injects = {i["dst"]: i for i in node["injections"]}
     jar = injects["/opt/cherrymountain/guacamole/cherrymountain-brand.jar"]
     assert jar["src"] == PREFIX + "guacamole/cherrymountain-brand.jar" and jar["permissions"] == "0644"
+
+
+def test_the_image_carries_the_containers_the_compose_file_names() -> None:
+    """The jump host has no internet, so a container image that the build did not save cannot start."""
+    build: str = (ROOT / "images" / "cm-guacamole.yml").read_text()
+    found = re.search(r"for ref in (.+?); do", build)
+    assert found is not None
+    assert sorted(found.group(1).split()) == sorted(s["image"] for s in COMPOSE["services"].values())

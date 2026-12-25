@@ -107,7 +107,7 @@ spec:
       # The images stay on disk as compressed copies until the first boot.
       install -d -m 0755 /etc/cherrymountain /var/lib/cm-guacamole/images /usr/local/lib/cm-guacamole
       : > /etc/cherrymountain/images.list
-      for ref in guacamole/guacd:1.6.0 guacamole/guacamole:1.6.0 postgres:17.11-alpine nginx:1.30.6-alpine; do
+      for ref in guacamole/guacd:1.6.0 guacamole/guacamole:1.6.0 postgres:17.12-alpine nginx:1.30.9-alpine; do
         dir="/var/lib/cm-guacamole/images/$(printf '%s' "$ref" | tr '/:' '__')"
         skopeo copy --retry-times 3 --override-os linux --override-arch amd64 "docker://docker.io/$ref" "dir:$dir"
         printf '%s %s\n' "$ref" "$dir" >> /etc/cherrymountain/images.list
