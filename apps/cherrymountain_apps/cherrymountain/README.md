@@ -544,4 +544,7 @@ in [HMI kiosk](#hmi-kiosk).
 - A federate that the topology still starts with its own unit (the ci slice's
   `cm-cellar.service`) is left to that unit; the status check accepts either.
 - The HELICS federate-count SoH check counts distinct peers connected to the
-  broker port, an approximation of the federate count.
+  broker port, an approximation of the federate count. Two more checks cover what
+  it cannot see: `helics-federates-steady` (each federate of the host keeps its
+  process for 45 s) and `simulation-running` (the event API's health is `ok`
+  within four minutes, so no federate is silent).

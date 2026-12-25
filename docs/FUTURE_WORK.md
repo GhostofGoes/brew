@@ -325,10 +325,12 @@ Until these land, the derived phenix container installs the forked
   `cherrymountain` app injects today.
 - **HELICS: a federate that comes back.** Release 3.6.1 lets nobody join a
   federation that executes, so one lost federate or I/O module costs a restart
-  of all of them ([§15.9](DESIGN.md#159-operations)). The phenix `helics` app
-  already passes `--disconnect_on_lost_connection` to a broker that has the
-  option, which 3.6.1 does not. When a release has it, test whether a late or
-  returning federate can join with it.
+  of all of them. Two more faults belong in a report: a refused joiner makes the
+  broker drop the core that registered first, and a killed core makes it stop
+  all traffic after about 45 s ([§15.9](DESIGN.md#159-operations)). The phenix
+  `helics` app already passes `--disconnect_on_lost_connection` to a broker
+  that has the option, which 3.6.1 does not. When a release has it, run
+  `sim/tests/test_helics.py` with it, and test both faults again.
 - **phenix `mirror` app:** `df_default=false` on the GRE port and the
   capture-VM flow in `setupOVS` mode.
 - **phenix autotunnel:** the fork's loop (tunnels for experiments started from

@@ -19,8 +19,10 @@ still works.
 A federate needs a HELICS broker that expects as many federates as will join
 (`helics_broker -f <n>`), and starts when all of them are there. It publishes its
 state once before the first step, steps in real time, and leaves the federation
-on SIGTERM (`systemctl stop`) or at helics.json's `end_time_s`. One that left a
-running federation is not let back in: see "Failure modes" in
+on SIGTERM (`systemctl stop`) or at helics.json's `end_time_s`. One that failed in
+a running federation, or was refused by it, ends with exit status 3 (any other
+error is 1): do not start it again, because each refused start costs the
+federation another federate. See "Failure modes" in
 [DESIGN.md §15.9](../docs/DESIGN.md#159-operations). `--no-realtime` drops the
 real-time pacing, so a federation in which every federate has it runs as fast as
 the machine allows.
@@ -252,7 +254,7 @@ so `plant.yaml` is unchanged.
 | `test_life_safety.py` | The life-safety and equipment-safety points: the CO₂ supply shutoff at tier 3, CO₂ detection beyond the cellar, the chiller's refrigerant detector and charge record, the BESS cell temperature and off-gas detector, and the boiler's safety valve |
 | `test_relief.py` | The vessels' pressure-relief valves and the per-vessel truth outputs |
 | `test_groundtruth.py` | The writer against a stand-in OpenSearch (template first, documents kept through an outage and a temporary error, each stored once, rejected documents logged), boolean and float values whoever wrote the command, and the event API's `starting`, `ok`, `stalled`, and `degraded` health |
-| `test_helics.py` | Federates as processes under a real HELICS broker (skipped without the `helics` package): the first values a subscriber reads, the end time, `systemctl stop`'s SIGTERM during a run and while the federation still forms, and a lost federate and a lost broker in `/health` |
+| `test_helics.py` | Federates as processes under a real HELICS broker (skipped without the `helics` package): the first values a subscriber reads, the end time, `systemctl stop`'s SIGTERM during a run and while the federation still forms, a lost federate and a lost broker in `/health`, and what a federate that comes back does to the others |
 
 ## A PLC in the offline federation
 

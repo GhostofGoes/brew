@@ -1758,7 +1758,7 @@ power (OpenDSS, the tariff, and the BESS and genset), and building. It also has
 a ground-truth writer and an offline harness (`cherrymountain-local`) that runs
 every federate without HELICS. `sim/tests/test_helics.py` runs the federates as
 processes under a real HELICS 3.6.1 broker: the start and the end of a
-federation, SIGTERM, and a lost federate and broker. The tests in `sim/` and
+federation, SIGTERM, a lost federate that comes back, and a lost broker. The tests in `sim/` and
 `topology/tools/plantgen/` (both run in CI) check the models against hand calculations and published
 values:
 
@@ -3720,8 +3720,8 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     federate, 16 in full and lite (the four sim nodes and the twelve ot-sim
     devices with an I/O module, the BAS controllers included)
   - each federate of a sim node by its own process, and
-    `helics-federates-steady`: none of them started again during 45 s, as one
-    that the federation refuses does ([§15.9](#159-operations))
+    `helics-federates-steady`: each keeps its process for 45 s, so one that
+    starts again and again, or stays down, fails ([§15.9](#159-operations))
   - `simulation-running` on sim-ctl: the event API says `ok` within four
     minutes, so the federation has formed and no federate is silent
   - the historian's InfluxDB provisioned, and fresh points in each bucket
@@ -4006,15 +4006,26 @@ SCORCH run that clears the evidence stores without a restart.
   MGMT network), the federation goes on by itself. When the process has ended,
   restart the federation.
 - *A federate that ends does not come back.* This holds for a
-  `cm-federate@<name>` and for the I/O module of an ot-sim device. systemd, or
-  ot-sim's CPU module, starts it again, and the broker refuses it with
-  `already in initialization mode` (or `duplicate federate name detected`) for
-  the rest of the run, because HELICS 3.6.1 lets nobody join a federation that
-  executes. The other federates run on without it: its points stand still, and
-  writes and events for it are lost. A lost federate shows as `degraded` in
-  `/api/v1/health` and fails `helics-federates-steady`. A lost I/O module shows
-  in the federate count of SoH and in the device's `ot-sim` journal, because it
-  publishes nothing that the weather federate could miss. The pyzmq rebuild
+  `cm-federate@<name>` and for the I/O module of an ot-sim device. What happens
+  to the others depends on how it ended (seen with HELICS 3.6.1 and three or
+  four federates on one machine):
+  - It left the federation (an error in the federate, `systemctl stop`): the
+    others run on. Its points stand still, and writes and events for it are lost.
+  - It was killed, or its VM was lost: the broker waits about 45 s for it, and
+    then passes no value between any of the others.
+  - It is started again: the broker refuses it with
+    `already in initialization mode`, because nobody can join a federation that
+    executes. It also takes the refused one's goodbye for that of the federate
+    that had joined first, and drops that one, at each try.
+
+  So a federate that failed in a running federation, or was refused, ends with
+  exit status 3, and its unit does not start it again. Do not restart one
+  federate, one `ot-sim.service`, or one of their VMs by hand either. ot-sim's
+  CPU module does start its I/O module again, so a lost I/O module costs more
+  than its own device. A lost federate shows as `degraded` in `/api/v1/health`
+  and fails `helics-federates-steady`. A lost I/O module shows in the federate
+  count of SoH and in the device's `ot-sim` journal, because it publishes nothing
+  that the weather federate could miss. The pyzmq rebuild
   ([§12.3](#123-ot-sim-field-devices)) removes the known cause for the I/O
   modules.
 - *Restarting the federation.* `phenix experiment restart` is the simple path,
