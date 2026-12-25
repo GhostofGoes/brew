@@ -164,7 +164,7 @@ class PlcPowerModel:
         """Run the program once at scan-cycle time ``time_ns``."""
         v = self.vars
         if not self.started:
-            v["PWR_DMD_JY01_SP"] = 250
+            v["PWR_DMD_JY01_SP"] = 180
             v["PWR_DMD_EY01_SP"] = 50
             v["PWR_DMD_XS06_BESSOFF"] = int(self.bess_off)
             self.started = True

@@ -1097,6 +1097,52 @@ def test_a_simulated_week_under_the_plc_power_schedule(
     assert not any(s.low_charge_alarm for s in samples)
 
 
+#: What the plant drew with two brews and a packaging shift on one day, kW by quarter
+#: hour from 05:00: a Wednesday of all seven federates with the five compiled PLCs and
+#: the FUXA batch engine in control.
+COINCIDENT_DAY_KW: tuple[int, ...] = (
+    74, 49, 147, 147, 169, 84, 107, 54, 54, 46, 58, 57, 58, 111, 201, 197,
+    209, 179, 178, 57, 54, 72, 44, 40, 60, 50, 50, 83, 119, 78, 75, 72,
+    73, 75, 65, 115, 184, 187, 187, 185, 183, 52, 70, 91, 59, 44, 46, 43,
+    39, 44, 44, 41, 41, 39, 41, 41, 39, 39, 39, 39, 39, 41, 39, 41,
+    39, 41, 40, 39, 20, 22, 20, 22, 22, 20, 27, 22, 24, 25, 22, 23,
+    22, 22, 23, 20, 23, 24, 20, 21, 21, 21, 20, 20, 21, 22, 144, 142,
+)  # fmt: skip
+
+
+def test_the_demand_cap_has_work_and_energy_on_a_day_without_sun(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine]
+) -> None:
+    """The default target was 250 kW, above every hour of a day with two brews and a
+    packaging shift, so the battery never discharged for the cap. It now holds both
+    boils under the target with no sun, and has charge left when the 17:00 shift
+    starts: from the 60 % that a run begins with, and more so on the next day, which
+    begins full."""
+    clock = ClockConfig(start="2026-07-15T05:00:00-06:00", speedup=1.0)
+    plc = make_plc()
+    lf = LocalFederation(full.model_copy(update={"clock": clock}), ["power"], [PlcLink("plc-power", plc, GENERATED / "full" / "tags.json")])
+    power = lf.feds["power"]
+    assert isinstance(power, PowerFederate)
+    boiler = next(ld.key for ld in power.cfg.loads if ld.name == "boiler")
+    for ld in power.cfg.loads:
+        lf.values[ld.key] = 0.0
+    capped_kwh = 0.0
+    soc: dict[int, float] = {}
+    for minute in range(2 * 1440):
+        lf.values[boiler] = float(COINCIDENT_DAY_KW[minute // 15 % 96])
+        lf.step(60.0)
+        soc[minute + 1] = power.grid.soc_pct
+        if minute < 12 * 60:
+            capped_kwh += max(power.grid.bess_kw, 0.0) / 60.0
+    target = plc.get("PWR_DMD_JY01_SP")
+    assert target == power.settings.demand_target_kw
+    assert power.meter.run_peak_kw < target < max(COINCIDENT_DAY_KW)
+    assert capped_kwh > 20.0
+    assert soc[12 * 60] > 30.0  # 17:00
+    assert soc[24 * 60] == pytest.approx(95.0, abs=1.0)
+    assert soc[36 * 60] > 60.0
+
+
 @pytest.mark.parametrize("device", ["pv-inverter", "bess-pcs"])
 def test_a_utility_disable_stands_while_plc_power_runs(
     full: HelicsConfig, make_plc: Callable[[], PlcEngine], device: str

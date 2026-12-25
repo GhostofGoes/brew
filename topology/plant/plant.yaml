@@ -1145,7 +1145,7 @@ alarm_rationale:
     response_time: 10m
   demand-high:
     priority: medium
-    cause: Import above 250 kW, the design demand target (not the target the operator sets), from a coincident boiler, chiller, and packaging load that the battery does not cover
+    cause: Import above 180 kW, the design demand target (not the target the operator sets), from a coincident boiler, chiller, and packaging load that the battery does not cover
     consequence: A new monthly demand peak costs about $37 per kW in summer
     action: Defer the next boil step or packaging start; check the BESS dispatch
     response_time: 15m
@@ -2336,7 +2336,7 @@ areas:
             alarms:
               # The design target: plc-power's default for DMD.JY01.SP and the power
               # federate's demand_target_kw. The limit does not follow the operator's target.
-              - { kind: high, limit: 250.0, delay: 5m, rationale: demand-high }
+              - { kind: high, limit: 180.0, delay: 5m, rationale: demand-high }
           - { id: JT02.PV, desc: Service reactive power, io: relay-main.q_kvar, units: kvar, range: [-500, 500] }
           - id: ET01.PV
             desc: Service voltage, line to line
@@ -2890,7 +2890,7 @@ variants:
         shift_start: "06:00"
         shift_end: "14:30"
       power:
-        demand_target_kw: 250
+        demand_target_kw: 180  # as the default in plc-power and the JT01 alarm limit
         bess_min_soc_pct: 50
       building:
         seed: 13
