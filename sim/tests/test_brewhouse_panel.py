@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from cherrymountain_sim.brewhouse import (
+    HAND_OVER_S,
     PANEL_ACK_WARN_S,
     PANEL_COUNTER_MODULUS,
     BrewhouseFederate,
@@ -161,6 +162,45 @@ def test_the_brew_day_schedule_presses_the_panel_too(full: HelicsConfig) -> None
     for _ in range(int(40 * 60 / 10)):
         alone.step(10.0)
     assert alone.pilot.queue >= 1 and alone.panel_requests == 0
+
+
+def run_until(fed: BrewhouseFederate, hhmm: str, plc: bool) -> None:
+    """Step to a time of the day, with or without a PLC."""
+    while fed.now.strftime("%H:%M") != hhmm:
+        if plc:
+            plc_writes(fed)
+        fed.step(10.0)
+
+
+@pytest.mark.parametrize("silent_until", ["05:01", "05:10"])
+def test_a_plc_that_comes_up_in_the_brew_day_gets_its_brews(full: HelicsConfig, silent_until: str) -> None:
+    """Silent at 05:00, so the autopilot takes the day's brews. They stayed in its queue
+    when the PLC came up: the batch engine never saw them, and the autopilot brewed them
+    when the PLC next fell silent, a day later too."""
+    fed = brewhouse(full, brews_per_day=2)
+    run_until(fed, "04:50", plc=True)
+    run_until(fed, silent_until, plc=False)
+    assert fed.autopilot and fed.pilot.queue == 1 and fed.pilot.mlt_brew is not None
+    run_until(fed, "05:30", plc=True)
+    assert fed.panel_requests == 2 and fed.panel_pending == 2
+    run_until(fed, "11:00", plc=True)
+    assert fed.panel_requests == 2, "once"
+    run_until(fed, "12:00", plc=False)
+    assert fed.autopilot and fed.pilot.queue == 0 and fed.pilot.mlt_brew is None
+    assert fed.proc.mill_hz == 0.0 and fed.panel_pending == 2
+
+
+def test_writes_that_soon_stop_leave_the_autopilot_its_brews(full: HelicsConfig) -> None:
+    fed = brewhouse(full, brews_per_day=2)
+    run_until(fed, "05:10", plc=False)
+    for _ in range(int((HAND_OVER_S - fed.HANDOFF_TIMEOUT_S) / 10) - 2):
+        plc_writes(fed)
+        fed.step(10.0)
+    run_until(fed, "05:50", plc=False)
+    assert fed.autopilot and fed.pilot.queue == 1 and fed.pilot.mlt_brew is not None
+    assert fed.panel_requests == 0
+    run_until(fed, "23:00", plc=False)
+    assert fed.proc.brews_completed == 2
 
 
 def test_the_autopilot_setting_on_keeps_the_event_with_the_autopilot(full: HelicsConfig) -> None:

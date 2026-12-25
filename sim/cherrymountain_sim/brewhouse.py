@@ -21,7 +21,8 @@ accepted (``panel.accepted``, written back through the PLC). A request nobody
 accepts (the engine's host is down) stays at the panel: it is counted, logged
 after :data:`PANEL_ACK_WARN_S`, and kept in the ground truth, and the engine
 takes it when it returns. Nothing is dropped, and the autopilot does not adopt
-it.
+it. The other way, a PLC that has driven for :data:`HAND_OVER_S` gets the brews that
+the autopilot had not mashed in: they go to the panel.
 
 Simplifications: grist and liquor mix instantly; the whirlpool cools the wort
 to its stand temperature with a 5-minute time constant (the operator's
@@ -110,6 +111,9 @@ PANEL_COUNTER_MODULUS: int = 65536
 #: Federate seconds a panel request may wait for the batch engine before the
 #: federate logs that nobody has accepted it.
 PANEL_ACK_WARN_S: float = 300.0
+#: Federate seconds of PLC control after which the autopilot's waiting brews are the
+#: batch engine's. A stray write holds the autopilot off for 300 s and costs it none.
+HAND_OVER_S: float = 900.0
 #: ISA-88 phase numbers (plant.yaml BH.BATCH.XC01.PHASE).
 PHASES: dict[str, int] = {
     "IDLE": 0,
@@ -316,6 +320,19 @@ class Autopilot:
         """Queue ``brews`` brews."""
         self.queue += brews
 
+    @property
+    def milling(self) -> bool:
+        """True while a brew is at the mill or waits for its liquor, not in the tun yet."""
+        return self.mlt_brew is not None and self.mlt_brew.phase in ("MILL", "HLT_HEAT")
+
+    def hand_over(self) -> int:
+        """Give up the brews that are not in the tun yet; returns how many."""
+        brews, self.queue = self.queue, 0
+        if self.milling:
+            self.mlt_brew = None
+            brews += 1
+        return brews
+
     def step(self, fed: BrewhouseFederate, dt: float) -> None:
         """Set the commands for this step."""
         c = fed.auto
@@ -362,7 +379,7 @@ class Autopilot:
         dumped. A brew of its own that was not in the tun yet starts again."""
         p = fed.proc
         r = self.recipe
-        if self.mlt_brew is not None and self.mlt_brew.phase in ("MILL", "HLT_HEAT"):
+        if self.milling:
             self.queue += 1  # a single write can take the brewhouse from the autopilot
         self.mlt_brew = self.kettle_brew = None
         fed.auto.update(DEFAULT_COMMANDS)
@@ -535,6 +552,8 @@ class BrewhouseFederate(Federate):
     panel_warned: bool
     #: True while the autopilot drove the last step (a takeover adopts the brews).
     pilot_drove: bool
+    #: How long the PLC has driven, s.
+    plc_drove_s: float
     #: How long the mill has run beside an idle tun and an idle kettle, s.
     tun_idle_s: float
     kettle_idle_s: float
@@ -554,6 +573,7 @@ class BrewhouseFederate(Federate):
         self.panel_pending_since = 0.0
         self.panel_warned = False
         self.pilot_drove = True
+        self.plc_drove_s = 0.0
         self.tun_idle_s = self.kettle_idle_s = 0.0
 
     # -- control authority -------------------------------------------------------------
@@ -799,6 +819,10 @@ class BrewhouseFederate(Federate):
                 self.pilot.take_over(self)
             self.pilot.step(self, wall_dt_s)
         self.pilot_drove = self.autopilot
+        self.plc_drove_s = 0.0 if self.autopilot else self.plc_drove_s + wall_dt_s
+        if self.plc_drove_s >= HAND_OVER_S and (brews := self.pilot.hand_over()):
+            LOG.info("brewhouse: the PLC drives; the autopilot's waiting brews go to the panel")
+            self.request_brews(brews)
         p = self.proc
         dt = wall_dt_s
         powered = self.powered
