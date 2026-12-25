@@ -202,6 +202,20 @@ def test_a_new_battery_starts_empty_and_charges(full: HelicsConfig) -> None:
     assert held in (60, 61)
 
 
+def test_a_battery_replaced_in_the_step_it_died_is_empty_too(full: HelicsConfig) -> None:
+    """Two events can reach the federate between two steps: the charge of the dead battery
+    does not come back with the new one, and the ground truth never shows one in a dead one."""
+    bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
+    bld.step(1.0)
+    _event(bld, "gas-detection", action="battery-fail")
+    assert bld.truth()["building"]["co2_detection_battery_h"] == 0.0
+    _event(bld, "gas-detection", action="battery-restore")
+    bld.apply_input("power/bus.ep1.energized", False)
+    bld.step(1.0)
+    assert _relays(bld) == (0.0, 0.0)
+
+
 @pytest.mark.parametrize("first", ["restore", "battery-restore"])
 def test_the_panel_and_its_battery_are_repaired_apart(full: HelicsConfig, first: str) -> None:
     """The relays need the panel, and the trouble contact both."""

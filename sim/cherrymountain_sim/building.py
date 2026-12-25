@@ -294,6 +294,9 @@ class BuildingFederate(Federate):
             action = str(event.params.get("action", "fail"))
             if action.startswith("battery-"):
                 self.cel.battery_ok = action == "battery-restore"
+                if not self.cel.battery_ok:
+                    # At once, so that a new battery in the same step is empty too.
+                    self.cel.battery_h = 0.0
             else:
                 self.cel.detection_ok = action == "restore"
 
@@ -431,7 +434,6 @@ class BuildingFederate(Federate):
     def _detection_battery(self, dt: float) -> None:
         """The detection panel's battery runs down while EP-1 is dead."""
         if not self.cel.battery_ok:
-            self.cel.battery_h = 0.0
             return
         s = self.settings
         full = s.detection_battery_h
@@ -514,7 +516,7 @@ class BuildingFederate(Federate):
     @property
     def detection_trouble(self) -> bool:
         """The panel's trouble contact: the panel has failed, its battery is dead, or
-        EP-1 does not feed it (IFC 916.5 asks for the signal; DESIGN.md §6.7)."""
+        EP-1 does not feed it (DESIGN.md §6.7)."""
         return not (self.cel.detection_ok and self.cel.battery_ok and self.bus("ep1"))
 
     @property
