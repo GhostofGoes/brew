@@ -8,12 +8,17 @@ fails the step with "command not found", which only a VM run would show.
 
 from __future__ import annotations
 
+import csv
 import re
+import socket
+import struct
 import subprocess
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 from soc_paths import CONFIGS, INJECTS, ROOT, topology_nodes  # noqa: F401 - fixture
@@ -154,13 +159,17 @@ VALIDATED: dict[tuple[str, str], tuple[str, list[str]]] = {
     ),
     ("expect-malcolm", "malcolm"): (
         'PASS: "CM session from dmz-jump to the EWS" found 2 time(s) in the last 30 minutes\n',
-        ['FAIL: "CM session from dmz-jump to the EWS" not found in the last 30 minutes\n'],
+        [
+            'FAIL: "CM session from dmz-jump to the EWS" not found in the last 30 minutes\n',
+            'SKIP: "CM session from dmz-jump to the EWS" (the slim profile does not run Suricata)\n',
+        ],
     ),
     ("check-on-genset", "plc-power"): (
         "genset-running ats-emergency\n",
         ["genset-stopped ats-normal\n", "genset-running ats-normal\n", "genset-stopped ats-emergency\n"],
     ),
     ("check-purge", "bas-fuxa"): ("ACTIVE\n", ["INACTIVE\n"]),
+    ("line-running", "plc-packaging"): ("filler EXECUTE\n", ["filler STOPPED\n", "filler HELD\n", "filler 0\n"]),
 }
 
 
@@ -182,10 +191,38 @@ def test_every_cc_validator_passes_good_output_and_fails_bad_output(tmp_path: Pa
         assert step in VALIDATED, f"{component} on {hostname} has a validator: add its sample output to VALIDATED"
         good, bad = VALIDATED[step]
         assert _validate(command["validator"], hostname, good, tmp_path / "v.sh"), f"{step} fails on: {good}"
-        for output in bad:
-            assert not _validate(command["validator"], hostname, output, tmp_path / "v.sh"), f"{step} passes on: {output}"
+        # "" is what a command gives that does not start.
+        for output in ("", *bad):
+            assert not _validate(command["validator"], hostname, output, tmp_path / "v.sh"), f"{step} passes on: {output!r}"
         checked.add(step)
     assert checked == set(VALIDATED), "samples of steps that no scenario has"
+
+
+@pytest.mark.parametrize(("state", "printed"), [(6, "filler EXECUTE"), (2, "filler STOPPED"), (11, "filler HELD"), (9, "filler 9")])
+def test_the_line_check_reads_the_state_of_the_filler(state: int, printed: str) -> None:
+    """The step runs as it stands in the scenario, against a stand-in for rio-packaging that answers
+    only the request for the point that the register map gives the filler's state."""
+    (args,) = [c["args"] for name, _, c in _cc_commands() if name == "line-running"]
+    with (ROOT / "topology/plant/generated/full/registers.csv").open(encoding="utf-8") as registers:
+        (row,) = [r for r in csv.DictReader(registers) if r["tag"] == "PKG.FILLER.PACKML.STATE"]
+    nodes: dict[str, dict] = {n["general"]["hostname"]: n for n in yaml.safe_load((CONFIGS / "topology-core.yml").read_text())["spec"]["nodes"]}
+    remote: str = nodes[row["rio"]]["network"]["interfaces"][0]["address"]
+    request: bytes = struct.pack(">HHHBBHH", 1, 0, 6, 1, int(row["master_fc"]), int(row["master_offset"]), 1)
+
+    def answer(server: socket.socket) -> None:
+        connection, _ = server.accept()
+        with connection:
+            if connection.recv(64) == request:
+                connection.sendall(struct.pack(">HHHBBBH", 1, 0, 5, 1, request[7], 2, state))
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        thread = threading.Thread(target=answer, args=(server,), daemon=True)
+        thread.start()
+        target: str = f'("{remote}",502)'
+        assert target in args
+        command: str = args.replace(target, f'("127.0.0.1",{server.getsockname()[1]})')
+        result = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=30, check=False)
+    assert result.stdout.strip() == printed, result.stderr
 
 
 def test_the_plc_tool_runs_as_a_technician() -> None:
