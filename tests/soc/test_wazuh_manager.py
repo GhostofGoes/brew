@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -90,3 +91,22 @@ def test_the_tenth_drop_of_a_source_is_a_scan(manager: str, host: str, prefix: s
 
     assert fired(manager, [line(second, "10.99.0.2") for second in range(10, 22)]) == [drop] * 9 + [scan] + [drop] * 2
     assert fired(manager, [line(second, f"10.99.0.{second % 2 + 2}") for second in range(10, 22)]) == [drop] * 12
+
+
+def test_the_approved_window_is_in_the_managers_zone(manager: str) -> None:
+    """The line carries a time of its own, 12:00, and the rules do not read it. The last test of
+    the file: it moves the manager's clock face to noon and to midnight."""
+    peer_up = "Nov  9 12:00:03 dmz-vpn cm-wg-watch: event=peer_up interface=wg0 peer=7bqjO1NU endpoint=198.51.100.10:51820"
+    for wanted_hour in (12, 0):
+        offset = (wanted_hour - datetime.now(timezone.utc).hour + 12) % 24 - 12
+        local = datetime.now(timezone(timedelta(hours=offset)))
+        zone = f"/usr/share/zoneinfo/Etc/GMT{-offset:+d}"  # the names of these zones have the sign turned round
+        restart = f"ln -sf {zone} /etc/localtime; while pkill -x wazuh-analysisd; do sleep 1; done; /var/ossec/bin/wazuh-analysisd" + WAIT
+        moved = subprocess.run(["docker", "exec", manager, "bash", "-c", restart], capture_output=True, text=True, timeout=300, check=False)
+        assert moved.returncode == 0, moved.stdout + moved.stderr
+        weekend = local.weekday() >= 5
+        expected = {100205} if weekend else {100201}
+        if wanted_hour == 0:
+            expected = {100204, 100205} if weekend else {100204}
+        (rule,) = fired(manager, [peer_up])
+        assert rule in expected, f"{local:%A %H:%M} in {zone}"

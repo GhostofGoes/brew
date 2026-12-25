@@ -1,5 +1,6 @@
 """The boot scripts of the service hosts, on stand-ins for the programs they call: the loader of the
-container images (DESIGN.md 15.7), and the time and name services of ot-svc and inet-traffic (11)."""
+container images (DESIGN.md 15.7), the time and name services of ot-svc and inet-traffic (11), and the
+time zone of the Wazuh manager (14)."""
 
 from __future__ import annotations
 
@@ -138,6 +139,42 @@ def test_the_time_server_answers_the_plants_networks_only(tmp_path: Path) -> Non
     assert run_with({"systemctl": ""}, hook, tmp_path, CM_CHRONY_CONF=str(conf)).returncode == 0
     assert conf.read_text() == before
     assert len([call for call in calls(tmp_path) if "chrony" in call]) == 1
+
+
+# --- wazuh: the zone of the vendor's approved window --------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("setting", "timedatectl", "zone_calls"),
+    [
+        (None, "", []),
+        ("UTC", "", []),
+        ("America/Denver", "", ["timedatectl set-timezone America/Denver", "systemctl try-restart --no-block wazuh-manager.service"]),
+        ("Mars/Olympus", "exit 1", ["timedatectl set-timezone Mars/Olympus"]),
+    ],
+)
+def test_the_window_of_the_vendor_rules_has_a_zone(tmp_path: Path, setting: str | None, timedatectl: str, zone_calls: list[str]) -> None:
+    """The rules go by the manager's local time, which it reads when it starts. phenix sets UTC at
+    every boot, and the manager can be up before the hook. A zone that does not exist costs the
+    window its hours, not the range its SIEM."""
+    env: Path = tmp_path / "cm-wazuh"
+    if setting is None:
+        shutil.copy(INJECTS / "wazuh" / "cm-wazuh.env", env)
+    else:
+        env.write_text(f"CM_WAZUH_TZ={setting}\n")
+    result = run_with({"systemctl": "", "timedatectl": timedatectl}, INJECTS / "wazuh" / "65-wazuh.sh", tmp_path, CM_WAZUH_ENV=str(env))
+    assert result.returncode == 0, result.stderr
+    assert calls(tmp_path) == [
+        *zone_calls,
+        "systemctl daemon-reload",
+        "systemctl enable --now --no-block cm-wazuh-provision.service",
+    ]
+    assert ("WARNING" in result.stderr) == bool(timedatectl)
+
+
+def test_the_wazuh_vm_gets_its_settings_file(topology_nodes: dict[str, dict]) -> None:  # noqa: F811
+    injected: dict[str, str] = {i["dst"]: i["src"] for i in topology_nodes["wazuh"]["injections"]}
+    assert injected["/etc/default/cm-wazuh"].endswith("/wazuh/cm-wazuh.env")
 
 
 # --- ot-svc and inet-traffic: dnsmasq ---------------------------------------------------
