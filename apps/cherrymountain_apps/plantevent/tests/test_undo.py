@@ -8,8 +8,10 @@ for minimega and for the plant that keeps what is impaired, captured, and open.
 from __future__ import annotations
 
 import io
+import itertools
 import json
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +22,6 @@ from phenix_apps.apps.scorch.pcap import pcap
 from phenix_apps.apps.scorch.qos.qos import QoS
 
 from cherrymountain_apps.plantevent.plantevent import PlantEvent
-from cherrymountain_apps.undo.undo import Undo
 
 REPO: Path = Path(__file__).parents[4]
 SCENARIO: Path = REPO / "topology" / "phenix-configs" / "scenario-full.yml"
@@ -33,7 +34,6 @@ COMPONENTS: dict[str, Callable[[], ComponentBase]] = {
     "qos": QoS,
     "pcap": pcap.PCAP,
     "plantevent": PlantEvent,
-    "undo": Undo,
 }
 SCORCH: dict[str, Any] = next(
     app
@@ -48,34 +48,60 @@ class Range:
     """What a run can leave behind, with minimega's commands that change it."""
 
     def __init__(self) -> None:
-        self.impaired: set[tuple[str, int]] = set()
-        self.captured: set[tuple[str, int]] = set()
+        #: (VM, interface) -> the qos of the interface, as ``vm info`` shows it
+        self.qos: dict[tuple[str, int], dict[str, str]] = {}
+        #: capture ID -> (interface, file)
+        self.captures: dict[str, tuple[str, str]] = {}
         self.breaker_open: bool = False
         self.brews: list[str] = []
         self.battery_dead: bool = False
         self.events: list[str] = []
+        self.ids: Iterator[int] = itertools.count()
 
-    def qos_add_loss(self, vm: str, interface: int, loss: float) -> None:
-        self.impaired.add((vm, interface))
+    def vm_info(self) -> list[dict[str, Any]]:
+        shown: dict[str, list[str]] = {}
+        for (vm, interface), qos in self.qos.items():
+            text: str = " ".join(f"{key} {value}" for key, value in qos.items())
+            shown.setdefault(vm, []).append(f"{interface}: {text}")
+        return [
+            {
+                "Host": "head",
+                "Header": ["name", "qos"],
+                "Tabular": [[vm, f"[{', '.join(qos)}]"] for vm, qos in shown.items()],
+            }
+        ]
+
+    def qos_add_loss(self, vm: str, interface: int, loss: str) -> None:
+        self.qos.setdefault((vm, interface), {})["loss"] = loss
 
     def qos_add_delay(self, vm: str, interface: int, delay: str) -> None:
-        self.impaired.add((vm, interface))
+        self.qos.setdefault((vm, interface), {})["delay"] = delay
 
     def clear_qos(self, vm: str, interface: int) -> None:
-        self.impaired.discard((vm, interface))
+        self.qos.pop((vm, interface), None)
+
+    def echo(self, text: str) -> list[dict[str, str]]:
+        return [{"Host": "head", "Response": text}]
+
+    def capture(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "Host": "head",
+                "Header": ["interface", "id", "path"],
+                "Tabular": [[vm, id_, path] for id_, (vm, path) in self.captures.items()],
+            }
+        ]
 
     def capture_pcap_filter(self, bpf: str) -> None: ...
 
     def capture_pcap_snaplen(self, snaplen: int) -> None: ...
 
     def capture_pcap_vm(self, vm: str, interface: int, path: str) -> None:
-        self.captured.add((vm, interface))
+        self.captures[str(next(self.ids))] = (f"{vm}:{interface}", path)
         Path(path).touch()
 
-    def capture_pcap_delete_vm(self, vm: str, interface: int) -> None:
-        if (vm, interface) not in self.captured:
-            raise RuntimeError(f"no capture on interface {interface} of VM {vm}")
-        self.captured.remove((vm, interface))
+    def capture_pcap_delete_id(self, id_: str) -> None:
+        del self.captures[id_]
 
     def post(self, event: dict[str, Any]) -> dict[str, Any]:
         self.events.append(event["event"])
@@ -92,12 +118,15 @@ class Range:
     @property
     def left(self) -> list[Any]:
         events: list[str] = ["utility breaker"] * self.breaker_open + ["dead battery"] * self.battery_dead
-        return [*self.impaired, *self.captured, *events, *self.brews]
+        return [*self.qos, *self.captures.values(), *events, *self.brews]
 
 
 @pytest.fixture
 def plant(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Range:
     state = Range()
+    # Of somebody else, on interfaces that packaging-shift uses too
+    state.captures["ui"] = ("plc-packaging:1", "/phenix/images/ui.pcap")
+    state.qos["rio-packaging", 0] = {"rate": "10mbit"}
     monkeypatch.setenv("PHENIX_FILES_DIR", str(tmp_path))
     monkeypatch.setattr(ComponentBase, "mm", property(lambda self: state), raising=False)
     monkeypatch.setattr(pcap.PCAP, "_check_commands_available", lambda self: None)
@@ -121,6 +150,8 @@ def run_stage(
     component's name as arguments, the experiment on stdin."""
     experiment: dict[str, Any] = json.loads(EXPERIMENT.read_text(encoding="utf-8"))
     experiment["spec"]["scenario"]["apps"] = [SCORCH]
+    # qos keeps the record of what it set there
+    experiment["spec"]["baseDir"] = os.environ["PHENIX_FILES_DIR"]
     for name in names:
         if TYPES[name] not in COMPONENTS:
             continue
@@ -133,33 +164,32 @@ runs = pytest.mark.parametrize("run", range(len(RUNS)), ids=[r["name"] for r in 
 
 
 @runs
-def test_a_canceled_run_is_undone_by_its_cleanup_stage(
+def test_the_cleanup_stage_alone_undoes_a_run(
     run: int, plant: Range, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """phenix runs no stop component of a canceled run; ``--cleanup`` runs cleanup alone, and
+    """``phenix experiment scorch --cleanup``, for a run that phenix did not end itself. It
     refuses a run without cleanup components."""
+    before: list[Any] = plant.left
     for steps in range(len(RUNS[run]["start"]) + 1):
         run_stage(monkeypatch, run, "start", RUNS[run]["start"][:steps])
-        if plant.left:
+        if plant.left != before:
             run_stage(monkeypatch, run, "cleanup", RUNS[run].get("cleanup") or [])
-        assert plant.left == [], f"canceled after {RUNS[run]['start'][:steps]}"
+        assert plant.left == before, f"ended after {RUNS[run]['start'][:steps]}"
 
 
 @runs
-def test_a_failed_run_is_undone_by_its_stop_stage(
+def test_a_run_that_fails_or_is_canceled_is_undone_by_its_stop_stage(
     run: int, plant: Range, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A component that fails ends the start stage, and phenix goes on with stop and cleanup."""
-    first: int = next(
-        (i for i, name in enumerate(RUNS[run]["start"]) if TYPES[name] == "pcap"), -1
-    )
-    for steps in range(first + 1, len(RUNS[run]["start"]) + 1):
+    """A failure and a cancel end the start stage, and phenix goes on with stop and cleanup."""
+    before: list[Any] = plant.left
+    for steps in range(len(RUNS[run]["start"]) + 1):
         run_stage(monkeypatch, run, "start", RUNS[run]["start"][:steps])
         run_stage(monkeypatch, run, "stop", RUNS[run]["stop"])
-        assert plant.left == [], f"failed after {RUNS[run]['start'][:steps]}"
+        assert plant.left == before, f"ended after {RUNS[run]['start'][:steps]}"
         # The captures and the qos are gone already: that is not an error.
         run_stage(monkeypatch, run, "cleanup", RUNS[run].get("cleanup") or [])
-        assert plant.left == []
+        assert plant.left == before
 
 
 def test_the_tests_see_what_the_runs_change(
@@ -167,47 +197,8 @@ def test_the_tests_see_what_the_runs_change(
 ) -> None:
     for run in range(len(RUNS)):
         run_stage(monkeypatch, run, "start", RUNS[run]["start"])
-    assert plant.impaired == {("plc-packaging", 1)}
-    assert len(plant.captured) > 4
+    assert plant.qos["plc-packaging", 1] == {"loss": "1.0", "delay": "50ms"}
+    assert len(plant.captures) > 4
     assert plant.events.count("utility-breaker") == 4  # two runs open it and close it
     assert plant.battery_dead  # the run's stop stage has the new battery
     assert plant.brews == ["baseline-brew-day"] * 2
-
-
-def undo(monkeypatch: pytest.MonkeyPatch, plant: Range, **broken: str) -> None:
-    """The cleanup of packaging-shift with minimega commands that fail."""
-
-    def fail(text: str) -> Any:
-        def call(*args: Any) -> None:
-            raise RuntimeError(text)
-
-        return call
-
-    run: int = [r["name"] for r in RUNS].index("packaging-shift")
-    run_stage(monkeypatch, run, "start", RUNS[run]["start"])
-    for command, text in broken.items():
-        monkeypatch.setattr(plant, command, fail(text))
-    run_stage(monkeypatch, run, "cleanup", ["undo"])
-
-
-def test_a_command_that_fails_fails_the_stage_after_the_others_ran(
-    plant: Range, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with pytest.raises(RuntimeError, match="qos on plc-packaging interface 1: socket closed"):
-        undo(monkeypatch, plant, clear_qos="socket closed")
-    assert plant.captured == set()
-
-
-def test_a_capture_that_cannot_be_stopped_fails_the_stage(
-    plant: Range, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with pytest.raises(RuntimeError, match="pcap on rio-packaging interface 0: socket closed"):
-        undo(monkeypatch, plant, capture_pcap_delete_vm="socket closed")
-    assert plant.impaired == set()
-
-
-def test_a_dry_run_undoes_nothing(plant: Range, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PHENIX_DRYRUN", "true")
-    plant.impaired.add(("plc-packaging", 1))
-    run_stage(monkeypatch, 4, "cleanup", ["undo"])
-    assert plant.left == [("plc-packaging", 1)]

@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cherrymountain-phenix-apps"
 version = "0.1.0"
-description = "phenix-app-cherrymountain and the plantevent and undo SCORCH components for the CherryMountain Brewery topology"
+description = "phenix-app-cherrymountain and the plantevent SCORCH component for the CherryMountain Brewery topology"
 readme = "README.md"
 requires-python = ">=3.12,<4"
 license = {text = "AGPL-3.0-only"}
@@ -38,7 +38,6 @@ dev = [
 [project.scripts]
 phenix-app-cherrymountain = "cherrymountain_apps.cherrymountain.__main__:main"
 phenix-scorch-component-plantevent = "cherrymountain_apps.plantevent.plantevent:main"
-phenix-scorch-component-undo = "cherrymountain_apps.undo.undo:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

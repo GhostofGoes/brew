@@ -4217,12 +4217,10 @@ spec:
           events:
           - event: gas-detection
             action: battery-restore
-      # phenix runs no stop component after a run is canceled (Ctrl+C). What a run changes is
-      # therefore undone in `stop`, for a run that fails, and in `cleanup`, which
-      # `phenix experiment scorch --cleanup` runs alone. qos and pcap do nothing in cleanup, so
-      # this component clears the impairments and stops the captures of its run there.
-      - name: undo
-        type: undo
+      # What a run changes is undone in `stop` and again in `cleanup`. phenix runs both when the
+      # run fails or is canceled (Ctrl+C) in `start`. It runs `cleanup` alone when that happens
+      # in `configure`, and for `phenix experiment scorch --cleanup`. A component whose `stop`
+      # did the work has nothing left to do in `cleanup`.
       runs:
       - name: vendor-maintenance
         configure:
@@ -4254,7 +4252,7 @@ spec:
         - export-plant-data
         cleanup:
         - brew-withdraw
-        - undo
+        - pcap-baseline-brew-day
       - name: utility-outage
         configure:
         - health-check
@@ -4270,7 +4268,7 @@ spec:
         - pcap-utility-outage
         cleanup:
         - outage-close
-        - undo
+        - pcap-utility-outage
       - name: cellar-co2-leak
         configure:
         - health-check
@@ -4282,7 +4280,7 @@ spec:
         stop:
         - pcap-cellar-co2-leak
         cleanup:
-        - undo
+        - pcap-cellar-co2-leak
       - name: packaging-shift
         configure:
         - health-check
@@ -4296,7 +4294,8 @@ spec:
         - field-impairment
         - pcap-packaging-shift
         cleanup:
-        - undo
+        - field-impairment
+        - pcap-packaging-shift
       - name: detection-battery
         configure:
         - health-check
@@ -4319,4 +4318,4 @@ spec:
         cleanup:
         - battery-replaced
         - outage-close
-        - undo
+        - pcap-detection-battery

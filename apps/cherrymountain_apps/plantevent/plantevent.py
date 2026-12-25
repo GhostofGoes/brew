@@ -212,18 +212,17 @@ class PlantEvent(ComponentBase):
         ComponentBase.__init__(self, "plantevent")
         self.execute_stage()
 
-    # phenix-apps types the stages as ``-> None``, but execute_stage records what they
-    # return in the status file of the component.
-    def configure(self) -> str:  # ty: ignore[incompatible-method-override]
+    # execute_stage records what a stage returns in the status file of the component.
+    def configure(self) -> str:
         return self._run("configure")
 
-    def start(self) -> str:  # ty: ignore[incompatible-method-override]
+    def start(self) -> str:
         return self._run("start")
 
-    def stop(self) -> str:  # ty: ignore[incompatible-method-override]
+    def stop(self) -> str:
         return self._run("stop")
 
-    def cleanup(self) -> str:  # ty: ignore[incompatible-method-override]
+    def cleanup(self) -> str:
         return self._run("cleanup")
 
     def _endpoint(self) -> str:

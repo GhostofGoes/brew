@@ -282,7 +282,7 @@ additional_dependencies = [
     "Mako==1.4.3",
     "opendssdirect.py==0.9.4",
     "otsim @ https://github.com/patsec/ot-sim/archive/15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da.tar.gz#subdirectory=src/python",
-    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@4bde0bd0a79b9d279c43ad7015b2c043a19d19d7#subdirectory=src/python",
+    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@fbbc31ad3e1843bfdcdd0a4b3e58d736e4153cd2#subdirectory=src/python",
     "pydantic==2.14.4",
     "pytest==9.2.0",
     "pytest-mock==3.17.0",
@@ -565,7 +565,7 @@ name = "pytest (cherrymountain app, SCORCH components)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider apps tests/integration"
 additional_dependencies = [
-    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@4bde0bd0a79b9d279c43ad7015b2c043a19d19d7#subdirectory=src/python",
+    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@fbbc31ad3e1843bfdcdd0a4b3e58d736e4153cd2#subdirectory=src/python",
     "Mako==1.4.3",
     "pydantic==2.14.4",
     "python-box==7.2.0",

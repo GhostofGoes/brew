@@ -64,7 +64,6 @@ for stage in configure pre-start; do
   done
 done
 command -v phenix-scorch-component-plantevent > /dev/null
-command -v phenix-scorch-component-undo > /dev/null
 python3 - <<'PY'
 import json
 import os
