@@ -83,6 +83,9 @@ TTB_NET_CONTENTS_TOLERANCE_PCT: float = 0.5
 #: Half-barrel kegs (27 CFR 25.156(a): a keg over 2 % above its rated capacity
 #: is taxed on the actual quantity; the model fills to rating).
 BBL_PER_KEG: float = 0.5
+#: The air pressure at the site (5,200 ft), psia: what an open bowl's absolute
+#: transmitter reads.
+AMBIENT_PSIA: float = 12.1
 #: Filler bowl pressure below which the filler holds, psia.
 LOW_BOWL_PSIA: float = 18.0
 #: Seconds the filler runs on what its bowl holds while the product valve is
@@ -679,15 +682,16 @@ class PackagingFederate(Federate):
 
     @property
     def bowl_psia(self) -> float:
-        """Filler bowl pressure: the supply through the open product valve."""
-        return self.supply_psia if self.product_open else 0.0
+        """Filler bowl pressure: the supply through the open product valve, and
+        the air around it with the valve shut or no beer behind it."""
+        return max(self.supply_psia, AMBIENT_PSIA) if self.product_open else AMBIENT_PSIA
 
     @property
     def low_bowl(self) -> bool:
         """The filler's product supply switch: no beer behind the product valve,
         or a filler that ran dry behind a shut one. Not the bowl's pressure:
         plc-packaging shuts the valve whenever the filler leaves Execute, so that
-        reads 0 in every jam, and one second after the beer is lost."""
+        reads the air in every jam, and one second after the beer is lost."""
         filler = self.machines["filler"]
         return self.supply_psia < LOW_BOWL_PSIA or filler.stop_reason == STOP_SUPPLY
 
