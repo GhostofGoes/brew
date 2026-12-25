@@ -1,7 +1,7 @@
 # Linux tool set for the prek hooks of this repository, the same as CI uses.
 # .devcontainer/run.sh tags the image with the hash of this file, so every
 # input to the image must be in this file (there is no COPY).
-FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 
 LABEL org.opencontainers.image.source="https://github.com/GhostofGoes/brew" \
       org.opencontainers.image.description="Linux tools for the prek hooks of the CherryMountain Brewery range" \
