@@ -174,16 +174,18 @@ needs from here. The repository holds these parts:
 
 ### Companion repositories
 
-The range runs on phenix, and it needs changes to phenix that are not upstream
-yet. Those changes are in forks:
+The range runs on phenix and minimega, and it needs changes to both that are not
+upstream yet. Those changes are in forks:
 
 | Repository | What the range takes from it |
 |---|---|
-| [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix) | phenix itself, with the changes that the range needs |
-| [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps) | The phenix apps that the range runs on. `prek.toml` pins a commit of it for the hooks that test the `cherrymountain` app |
+| [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix), branch `brew` | phenix itself, with the changes that the range needs |
+| [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps), branch `brew` | The phenix apps that the range runs on. They are in the image of the phenix fork, and `prek.toml` pins the same commit for the hooks that test the `cherrymountain` app |
+| [minimega](https://github.com/GhostofGoes/minimega), branch `brew` | minimega, which runs the VMs, and its agent `miniccc` |
 | [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes of the two images that are not `cm-*` images: VyOS and Kali Purple. The `cm-*` image configs are only in this repository ([`images/`](images/README.md)) |
 
-The [user guide](USER_GUIDE.md) names the branch of each one.
+[DESIGN.md §16](docs/DESIGN.md#16-new-and-extended-software) says what each branch
+`brew` adds. The [user guide](USER_GUIDE.md) starts the pinned images of the forks.
 
 ### History
 
@@ -225,8 +227,8 @@ done
 ```
 
 The published images already have `miniccc`, and `cm-desktop` and
-`cm-svc-protonuke` have `protonuke`. Both programs come from the minimega
-commit that the phenix fork pins. The user guide lists the images of each
+`cm-svc-protonuke` have `protonuke`. Both programs come from the commit of the minimega
+fork that the phenix fork pins. The user guide lists the images of each
 variant and the tags, and says what to do when your minimega is another version
 ([step 5](USER_GUIDE.md#5-pull-the-vm-images)).
 
@@ -1200,7 +1202,7 @@ the scenario beside them.
 | `tools/arm64/` | Builds an image config for an arm64 phenix host, with tests ([images/README.md](images/README.md)) |
 | `tools/ci/` | The scripts of the CI workflows, with tests: one selects the images of a run, one compares the phenix defaults in the image configs with phenix, and a pytest plugin makes a skipped test fail. Also the tests of the rules in `prek.toml` |
 | `spikes/` | Phase 0 spike kits, each with its go/no-go result ([summary](spikes/README.md)) |
-| `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` and `undo` SCORCH components, each with its own `README.md`, with tests ([README](apps/README.md)) |
+| `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` SCORCH component, each with its own `README.md`, with tests ([README](apps/README.md)) |
 
 ## The ci variant
 
@@ -1225,7 +1227,7 @@ docker exec phenix phenix workflow apply -b cherrymountain-ci -c phenix-ci.yml c
 Reach FUXA with `phenix-tunneler` at `http://localhost:11881`
 ([USER_GUIDE.md](USER_GUIDE.md#8-connect-from-your-own-computer)). On the phenix
 host itself the forward listens on a random port: find it with
-`cc tunnel list scada-fuxa` (the row with `dst port 1881`). The `cherrymountain` app generates the range
+`phenix vm forward list cherrymountain-ci scada-fuxa` (the column `LISTENS ON`). The `cherrymountain` app generates the range
 passwords for each experiment: FUXA's `admin` is `fuxa_password` and its
 `operator` (the account that may write values, which the HMI stations sign in with by themselves) is `fuxa_operator_password` in
 `<experiment directory>/cherrymountain/secrets.json`. The fixed ones in
@@ -1252,7 +1254,7 @@ Checks (all must pass; `prek run --all-files` covers lint and hygiene):
 ```shell
 (cd topology/tools/plantgen && python -m plantgen --check && python -m pytest)
 (cd sim && python -m pytest)                                 # model validation and the offline federation
-(cd apps && python -m pytest)                                # the cherrymountain app and the SCORCH components (needs phenix-apps, see apps/README.md)
+(cd apps && python -m pytest)                                # the cherrymountain app and its SCORCH component (needs phenix-apps, see apps/README.md)
 (cd viz && python -m pytest)                                 # cm-viz: frames, server, and the sim-ctl source
 (cd viz && python -m pytest -m browser)                      # cm-viz's pages in headless Chromium (needs Playwright)
 python -m pytest tests/soc                                   # SOC detections, vendor-path scripts, and the scripts scenario steps run
@@ -1392,19 +1394,17 @@ it matters):
   `cm-bbmd.service` under systemd, and that every SoH probe passes. BBMD rule 2
   (the device's I-Am to FUXA) and the syslog flows send no reply, so they have no
   SoH probe and only `netcheck` checks them. BBMD rule 3 is optional (DESIGN 10.3).
-- **The vrouter templates cannot do four things the design wants,** so
+- **The vrouter templates cannot do three things the design wants,** so
   `topology/phenix-injects/vrouter/cm-vyos-config.sh` does them after boot, delivered by a
   topology `commands` entry (a `cc exec`): rule logging (`default-log` on every
-  ruleset), the syslog target for Wazuh, fw-ot's NTP server (ot-svc), and an
-  IPsec match on fw-edge's utility rule. It also sets IKEv2, which phenix does
-  itself since v2026.12.02.
+  ruleset), the syslog target for Wazuh, and an IPsec match on fw-edge's utility rule.
   The script is unverified on VyOS: it has run only against a stand-in
   that defines VyOS's commands as shell aliases, as VyOS does. It is injected into the
   image's persistence path, where the boot hook runs `*.script` files, and it
   waits for the boot commit.
-- **phenix issues to report upstream.** The vrouter app keeps the NTP address
-  of the first router that has one and uses it for every later router (so
-  isp-rtr comes first in the topology, and the script fixes fw-ot's source);
+- **phenix issues to report upstream.** The vrouter app of the official phenix keeps
+  the NTP address of the first router that has one and uses it for every later router
+  (the fork's branch `brew` has the fix);
   the rendered rulesets filter only `forward`, so traffic to a router's own
   address (IKE, SSH) is never filtered; rules have no `log` field and no IPsec
   match; and netem `loss` is an integer percent (the design and files use 1
@@ -1412,12 +1412,11 @@ it matters):
 - **Malcolm upload pipeline.** A pcap in `pcap/upload` reaches OpenSearch only
   with the four fixes of the malcolm spike; `cm-malcolm-provision` applies them
   at the first boot (DESIGN 14), which has not run in a VM.
-- **Mirror.** The `cherrymountain` app sets `df_default=false` on the mirror's
-  GRE ports after each start, until the mirror app does it itself (its status
-  says `dfDefault: set`). The OpenFlow capture flow is added by
-  `cm-malcolm-capture.service`, which the injected startup hook
-  `topology/phenix-injects/malcolm/99-zz-capture-flow.sh` starts, until the mirror app
-  does it (DESIGN.md 14).
+- **Mirror.** The mirror app of the fork makes the GRE ports with `df_default=false`,
+  and adds the OpenFlow capture flow in malcolm at boot. `cm-malcolm-capture.service`,
+  which the injected startup hook
+  `topology/phenix-injects/malcolm/99-zz-capture-flow.sh` starts, sets that flow again
+  when Open vSwitch restarts (DESIGN.md 14).
 - **Images.** Every image the full topology names has a config in
   `images/` except two prebuilt ones from sceptre-phenix-images: `vyos`
   and soc-purple's `kali-purple` (inet-traffic's `cm-svc-protonuke` is a copy of
@@ -1450,9 +1449,8 @@ docker exec phenix phenix workflow apply -b cherrymountain-lite -c phenix-lite.y
 
 Reach the web UIs with `phenix-tunneler`, which gives each startup autotunnel
 (DESIGN.md 15.3) a fixed port on your own computer; the user guide has the
-table. On the phenix host the forwards use random ports: look one up with
-`cc tunnel list <vm>` each time (phenix's forwards API reports only the
-tunneler's port).
+table. On the phenix host the forwards use random ports, which stay the same until the
+experiment stops: look one up with `phenix vm forward list <experiment> <vm>`.
 
 Each variant has its own bridge, and only one variant can run at a time: they
 use the same VLAN IDs.

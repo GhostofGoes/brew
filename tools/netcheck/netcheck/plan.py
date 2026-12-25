@@ -305,9 +305,7 @@ _FIELD_NODES: list[Node] = [
 ]
 
 NODES: tuple[Node, ...] = (
-    # 1. Firewalls and routers. isp-rtr is first because the vrouter app keeps
-    # the NTP address of the first router that has one for every later router
-    # (see the README), and the INET-side address is the right one for most.
+    # 1. Firewalls and routers.
     _rtr("isp-rtr", "Router", "inet", "ShadeCast Cable edge router (the internet); netem on the WAN legs", [("INET", ISP_RTR_INET_IP), ("VENDOR", ISP_RTR_VENDOR_IP)], ()),
     _rtr("util-rtr", "Router", "inet", "Summit Valley Power router, IPsec peer of fw-edge", [("INET", UTIL_RTR_INET_IP), ("UTIL", "192.0.2.1")], (Route(destination="0.0.0.0/0", next=ISP_RTR_INET_IP),)),
     _rtr("fw-edge", "Firewall", "edge", "IT/Internet firewall: NAT, WireGuard DNAT, IPsec to util-rtr", [("INET", FW_EDGE_INET_IP), ("CORP", "10.10.10.1"), ("DMZ", FW_EDGE_DMZ_IP)], (Route(destination="0.0.0.0/0", next=ISP_RTR_INET_IP), *(Route(destination=r.destination, next=FW_OT_DMZ_IP) for r in OT_ROUTES))),

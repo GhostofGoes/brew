@@ -54,9 +54,8 @@ The conduit matrix is in `netcheck/conduits.py`. Edit it together with the
 - It does not run VyOS, minimega, or any service. Flows that send no reply
   (syslog, IKE and ESP) are checked statically only, and the WireGuard tunnel
   is checked only through its configuration.
-- The router settings that `cm-vyos-config.sh` applies after boot (drop logging
-  and the syslog target, fw-ot's NTP source, and the IPsec match on the utility
-  DNP3 rule) are not modeled.
+- The router settings that `cm-vyos-config.sh` applies after boot (drop logging,
+  the syslog target, and the IPsec match on the utility DNP3 rule) are not modeled.
 
 ## Layout
 

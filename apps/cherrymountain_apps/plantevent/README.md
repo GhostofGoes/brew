@@ -35,20 +35,17 @@ plantevent_<stage>.json     each event posted: time, request body, and the API's
   port `phenix-tunneler` opens on the machine of a user who runs it
   (`phenix-tunneler serve http://<phenix host>:3000`), from where the traffic
   goes through `phenix ui` to the tunnel. On the phenix host itself, minimega
-  listens on a random port in
-  50000-64999 and picks a new one whenever the tunnel is re-created. The
+  listens on a random port in 50000-64999. The
   component runs on the phenix host, so it looks the port up at the start of every stage with
   `cc tunnel list sim-ctl` (the row with `dst 127.0.0.1` and `dst port 8081`)
   and connects to it on the minimega host that serves sim-ctl (127.0.0.1 on the
   headnode). It never assumes a fixed port.
-- phenix's `GET /experiments/{exp}/vms/{vm}/forwards` cannot replace that
-  lookup: its `srcPort` is the annotation label, and the host port is not in
-  the reply.
-- phenix opens the tunnel once, when `phenix ui` starts the experiment
-  (`workflow apply` or the phenix page). There is none for an experiment that
-  `phenix experiment start` started, or after sim-ctl restarted. With
-  `create_tunnel: true` (the default) the
-  component then opens one itself, the same way phenix does
+- To see the port yourself, run
+  `phenix vm forward list <experiment> sim-ctl` (the column `LISTENS ON`).
+- `phenix ui` opens the tunnel when sim-ctl's C2 client is active, and opens it
+  again on the same port after sim-ctl restarted. If there is no tunnel, for
+  example because `phenix ui` does not run, the component opens one itself
+  (`create_tunnel: true`, the default), the same way phenix does
   (`cc tunnel sim-ctl <random port> 127.0.0.1 8081`), and later stages reuse it.
 
 ## Metadata

@@ -4,21 +4,22 @@ phenix's ``phenix/startup-autotunnel`` annotation forwards guest ports of
 sim-ctl to the host through ``cc tunnel``. The annotation's first number is
 the forward's source port: the port ``phenix-tunneler`` opens on the machine
 of a user who runs it, not a port on the phenix host. There minimega listens
-on a random port in 50000-64999, which changes whenever the tunnel is
-re-created (the ``autotunnel`` spike, DESIGN.md 15.3). This code runs on the
+on a random port in 50000-64999, which phenix keeps until the experiment stops
+(the ``autotunnel`` spike, DESIGN.md 15.3). This code runs on the
 phenix host, so every caller looks the port up per run with ``cc tunnel list
 <vm>`` (the row with ``dst 127.0.0.1`` and ``dst port <guest port>``, column
 ``src port``) and connects to the minimega host that serves the VM: 127.0.0.1
 when that is the headnode, as phenix itself does.
 
-phenix's ``GET /experiments/{exp}/vms/{vm}/forwards`` cannot replace the
-lookup: its ``srcPort`` is the label, and the host port is not in the JSON
-(``ClusterPort`` is tagged ``json:"-"`` in ``web/forward/forwardtypes``).
+phenix also reports the host port (``clusterPort`` in ``GET
+/experiments/{exp}/vms/{vm}/forwards``), but only for its own forwards and only
+while ``phenix ui`` runs. minimega knows every tunnel.
 
-phenix opens a tunnel once, when ``phenix ui`` starts the experiment. So none
-exists for a CLI-started experiment or after sim-ctl restarted. Then
-:func:`resolve` can open one the way phenix does: ``cc tunnel <vm> <random
-port> 127.0.0.1 <guest port>``. Later lookups find and reuse it.
+``phenix ui`` opens the tunnel when sim-ctl's C2 client is active, and opens it
+again after sim-ctl restarted. When there is none (``phenix ui`` does not run, or
+sim-ctl has no annotation for the port), :func:`resolve` can open one the way
+phenix does: ``cc tunnel <vm> <random port> 127.0.0.1 <guest port>``. Later lookups
+find and reuse it.
 
 Event API contract (served by cherrymountain_sim on sim-ctl, DESIGN.md 9.5):
 

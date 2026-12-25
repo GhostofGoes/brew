@@ -3031,16 +3031,17 @@ on `999.202611082315`:
   TCP 20000, and a DNP3 link-status frame cross the tunnel, and a capture on
   the host tap of the router's WAN NIC shows only ESP. (A capture inside the
   router also shows decrypted copies, so it is not evidence.)
-- The suite is the template's: AES-256 with SHA-1, and Diffie-Hellman group 2,
-  VyOS's default, because the template sets no group. That is weak by today's
-  standards ([§19](#19-risks-and-open-questions)).
+- That SHA-1 suite, with Diffie-Hellman group 2 (VyOS's default), was the one of the
+  phenix of the spike. The phenix of the range
+  ([§16](#16-new-and-extended-software)) sets `key-exchange ikev2`, AES-256,
+  SHA-256, and group 19 in the IKE and ESP groups when both ends are VyOS routers
+  of the experiment. The dry run checks that this is in the rendered configuration
+  of both routers ([§17](#17-testing-and-validation)). No VyOS router has run it yet.
 - phenix up to v2026.11.12 writes the IKE proposal under `esp-group IKE-1W`
   and sets no `key-exchange`. This build commits those lines anyway, but the
   IKE group has no proposal, so the peers negotiate defaults, and it accepts
-  the deprecated IKEv1. Since v2026.12.02 the template writes the proposal
-  under `ike-group` and sets `key-exchange ikev2`, and the fork does too. The
-  post-boot script below still sets `ikev2`, for an older phenix; on a newer
-  one that changes nothing.
+  the deprecated IKEv1. The official v2026.12.02 and later have the fix for that,
+  and still use SHA-1 and group 2.
 - Current rolling images name NICs in PCI slot order (vyos-1x
   `canonical_sort_key`), which matches phenix's `eth<index>`: the first
   topology interface was `eth0`.
@@ -3057,13 +3058,11 @@ default drop through the static routes, NAT, IPsec, and these rulesets
 ([§17](#17-testing-and-validation)).
 
 - **Router settings the templates cannot render.** phenix's vrouter templates
-  cannot log a rule, set a syslog target, give fw-ot its own NTP source, or
-  match an IPsec policy.
-  `topology/phenix-injects/vrouter/cm-vyos-config.sh` does all four after boot. A
+  cannot log a rule, set a syslog target, or match an IPsec policy.
+  `topology/phenix-injects/vrouter/cm-vyos-config.sh` does all three after boot. A
   topology `commands` entry (a `cc exec`) runs it once per boot. It turns on
-  `default-log` for every ruleset, sends the router logs to Wazuh, points fw-ot
-  at ot-svc, requires IPsec on fw-edge's utility DNP3 rule, and, for a phenix
-  older than v2026.12.02, sets IKEv2. `--dry-run` makes the changes, prints
+  `default-log` for every ruleset of the two firewalls, sends their logs to Wazuh,
+  and requires IPsec on fw-edge's utility DNP3 rule. `--dry-run` makes the changes, prints
   `compare`, and discards them. `tools/netcheck/tests/test_vyos_config.py` runs
   the script against a stand-in VyOS shell (the commands per router, the
   run-once marker, the dry run, and the failure paths).
@@ -3078,14 +3077,13 @@ default drop through the static routes, NAT, IPsec, and these rulesets
     or while another session holds the lock. Changes and the commit now go to
     the programs behind the aliases (`my_set`, `my_delete`, `my_commit`), whose
     exit status tells whether VyOS took them. `cli-shell-api sessionChanged`
-    tells a session with nothing to commit (isp-rtr, and every router after a
+    tells a session with nothing to commit (isp-rtr and util-rtr, and every router after a
     reboot), which counts as done. After a failed commit the script saves
     nothing, writes no marker, and exits 1, so the next miniccc connect tries
     again. The stand-in defines aliases with the same shape. Still not run on
     a VyOS VM.
-- **Boot order.** isp-rtr boots first, because the vrouter app reuses the NTP
-  address of the first router that has one for every router. The script then
-  fixes fw-ot's source.
+- **NTP.** Each router takes the time from its own server in the `ntp` app: fw-ot
+  from ot-svc, and the other three from inet-traffic.
 - **Router-local traffic is unfiltered.** The rendered rulesets filter only the
   `forward` chain, so traffic to a router's own address (IKE, SSH, the routers'
   own NTP and syslog) is not filtered. `netcheck` reports it as `local`.
@@ -4140,15 +4138,17 @@ point for future adversary-emulation scenarios.
   1. **An OpenFlow flow in the capture VM.** The stock in-guest bridge
      (`phenix`) delivers only the first flooded frames to the capture port,
      because it learns the mirrored MACs on the `sniffer` port and then drops
-     frames for them. `cm-malcolm-capture.service` (enabled at boot by
-     `99-zz-capture-flow.sh`) runs
-     `ovs-ofctl add-flow phenix priority=1000,in_port=sniffer,actions=output:phenix`
-     and brings the `phenix` link up.
+     frames for them. The app's `setupOVS` script adds the flow
+     `priority=1000,in_port=sniffer,actions=output:phenix` one time, at boot, and
+     brings the `phenix` link up. Open vSwitch loses the flow when it restarts, so
+     `cm-malcolm-capture.service` (enabled at boot by `99-zz-capture-flow.sh`) sets
+     the same flow, and sets it again after each restart of Open vSwitch.
   2. **`options:df_default=false` on the host's GRE port.** The mirror's GRE
      packets carry the don't-fragment bit, so any frame that no longer fits the
      1500-byte underlay after the 42 bytes of GRE is dropped silently. With
      the option set, a 100 Mbit/s iperf3 run had 0.00% loss. Raising the MTU
-     to 9000 did not help.
+     to 9000 did not help. The mirror app sets the option in the command that adds
+     the port, on every cluster host, so there is no port without it.
   3. **Mirrored frames carry an 802.1Q tag.** Zeek and Malcolm handle it, but
      a pcap filter such as `icmp` or `tcp port 5201` does not match tagged
      frames without `vlan and`.
@@ -4239,18 +4239,9 @@ point for future adversary-emulation scenarios.
      `vm.max_map_count=524288` and `vm.overcommit_memory=1`, which valkey needs
      for its background saves.
 
-  Item 2 belongs in the mirror app, and item 1 in `setupOVS`
-  ([§16](#16-new-and-extended-software)). Until the mirror app does
-  item 2, the `cherrymountain` app does: in post-start it reads the port names
-  the mirror app recorded (`status.apps.mirror.mirrors.<target>.mirrorName`) and
-  runs `ovs-vsctl set interface <port> options:df_default=false` through
-  minimega on every cluster host of the experiment, for this experiment's ports
-  only. It records the result in `status.apps.cherrymountain.mirror`
-  (`dfDefault`: `set`, `incomplete`, `waiting`, or `skipped`), never fails the
-  stage, and its `running` stage sets the option again at every pass: a host may
-  not have answered, and a mirror app that ran again made its ports without it. The
-  `mirror` app is listed before `cherrymountain` in the scenario for this:
-  phenix runs a stage's apps in list order, and the status must exist first.
+  Items 1 and 2 are in the `mirror` app of the range's phenix apps
+  ([§16](#16-new-and-extended-software)). The official app has neither: with it,
+  Malcolm loses every mirrored frame of full size.
 - **The pcap upload pipeline works.** The full pipeline ran in the spike (run
   42547389340): a pcap dropped in `pcap/upload` reached OpenSearch as Zeek logs
   (modbus, dnp3, bacnet, and the rest) and Suricata alerts 142 s later, with
@@ -4588,7 +4579,7 @@ brew/
 │   ├── fuxa/                       # FUXA project builder (build_project.py) and the scada-fuxa and bas-fuxa projects it writes
 │   └── recipes/fire-of-the-phenix.json # BeerJSON
 ├── images/                         # Image configs (cm-*.yml) and README; the Images workflow builds them, or phenix image build
-├── apps/                           # cherrymountain_apps: the cherrymountain phenix app (with its script, systemd, and template files, which include the historian and federate units), the plantevent and undo SCORCH components, simctl.py
+├── apps/                           # cherrymountain_apps: the cherrymountain phenix app (with its script, systemd, and template files, which include the historian and federate units), the plantevent SCORCH component, simctl.py
 ├── sim/                            # cherrymountain_sim federates package and tests
 ├── viz/                            # cherrymountain_viz: cm-viz, the white cell's 3D view, and its tests
 ├── plc/<plc>/                      # the five PLC programs in Structured Text; plc/plc-cellar/ also builds the ci ZIP (topology/phenix-injects/openplc/plc-cellar.zip, LFS)
@@ -4645,7 +4636,7 @@ topology that borrows from it:
 | `startup` | core | Hostnames, interfaces, routes, DNS (ot-svc) |
 | `ntp` | core | **App mode, no `ntp-server` label.** The label switches the app to a legacy mode that ignores per-host settings. `defaultSource` is ot-svc (IF0), and every host is listed, generated by plantgen. Servers (`server: chronyd`): ot-svc (OT zones and DMZ), sim-ctl (MGMT-only field devices), inet-traffic (internet side, CORP, fw-edge). Linux clients use `client: chrony` with the matching `source`, except soc-purple, whose image runs ntpsec (`client: ntp`); VyOS uses `client: ntp`, the only client type vrouters accept |
 | `serial` | core | Stretch goal, **go** after the `serial` spike: RS-485 Modbus RTU between rio-utilities and glycol-chiller over a `type: serial` interface. The app bridges a pty to UDP multicast with `socat`, and the pty and `socat` came up at boot with no manual step. Raw echo worked both ways. **ot-sim's own Modbus RTU master and server run over it** (`<serial>` blocks, no ot-sim change, [§12.3](#123-ot-sim-field-devices)): the master logged 0 errors in about 680 polls at a 1 s period and 9600 baud, 300 loopback reads gave 0 errors, and a write on the master's side reached the server's holding register. The link has no baud-rate pacing and no collisions, so loss and timing say nothing about a real RS-485 bus. Two readers on one pty steal each other's bytes, so guest scripts must own the device. **phenix PR #130** (a `serial` app with QEMU `pci-serial` devices on chardev sockets, bridged by one `socat` on the host) carries the same traffic, but its link does not survive a VM redeploy: after `vm kill` the host `socat` exits and nothing restarts it, and the restarted VM did not register its C2 client within 420 s (not isolated). Its `socat -d -d -d -d` logs 4.4 MB per 5 minutes. The design stays on the current serial app until PR #130 gets a reconnect fix ([§19](#19-risks-and-open-questions)); the spike's patch is `spikes/serial/pr130-serial.patch` |
-| `vrouter` | core | VyOS on fw-edge, fw-ot, isp-rtr, util-rtr: ACL rulesets implementing [§10.3](#103-conduit-matrix-default-deny-stateful-logged) (stateful); SNAT and DNAT on fw-edge; IPsec fw-edge ↔ util-rtr (phenix's rendered config commits at boot; see [§10.3](#103-conduit-matrix-default-deny-stateful-logged) and [§19](#19-risks-and-open-questions)); netem emulators on WAN legs (integer loss percent only). Static routes come from topology `network.routes`, which the vrouter templates render. OSPF is supported by phenix but deliberately not used. The templates cannot log, set a syslog target, match an IPsec policy, or give fw-ot its own NTP source, so `cm-vyos-config.sh` does those after boot, and isp-rtr boots first because the app reuses the first router's NTP address for every router ([§10.3](#103-conduit-matrix-default-deny-stateful-logged), [§16](#16-new-and-extended-software)). Router interfaces are `eth0`, `eth1`, … |
+| `vrouter` | core | VyOS on fw-edge, fw-ot, isp-rtr, util-rtr: ACL rulesets implementing [§10.3](#103-conduit-matrix-default-deny-stateful-logged) (stateful); SNAT and DNAT on fw-edge; IPsec fw-edge ↔ util-rtr (phenix's rendered config commits at boot; see [§10.3](#103-conduit-matrix-default-deny-stateful-logged) and [§19](#19-risks-and-open-questions)); netem emulators on WAN legs (integer loss percent only). Static routes come from topology `network.routes`, which the vrouter templates render. OSPF is supported by phenix but deliberately not used. The templates cannot log, set a syslog target, or match an IPsec policy, so `cm-vyos-config.sh` does those after boot ([§10.3](#103-conduit-matrix-default-deny-stateful-logged), [§16](#16-new-and-extended-software)). Router interfaces are `eth0`, `eth1`, … |
 | `tap` | core optional | Not used in the default scenarios. phenix taps live in a network namespace (with a veth /30 and masquerade for `externalAccess`), so they don't give the host a route to VMs. Host access to white-cell services uses `phenix/startup-autotunnel` instead ([§15.3](#153-topology-modules-and-variants)). A dev-only scenario may add a tap with `externalAccess` on MGMT for package mirrors |
 | `soh` | core optional | [§15.4](#154-state-of-health) |
 | `scorch` | core optional | [§15.6](#156-scorch-pipelines) |
@@ -4723,8 +4714,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     absent from lite.
 - **Boot order.** Builder device order is boot order, and `delay: c2`
   enforces readiness:
-  1. firewalls and routers (isp-rtr first, because the `vrouter` app reuses the
-     first router's NTP address for every router)
+  1. firewalls and routers
   2. sim-ctl
   3. sim-* federates
   4. field devices (delay on sim-ctl)
@@ -4741,7 +4731,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
   forwards API reports it as `srcPort`. **It is not a listening port on the
   phenix host.** There, minimega listens on a random port in 50000–64999
   (`forwardPortBase` in phenix's `web/forward/forward.go`), which the forwards
-  API's JSON hides.
+  API reports as `clusterPort`.
 
   | Node | Entries (tunneler port:guest port) | Purpose |
   |---|---|---|
@@ -4766,25 +4756,25 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     <id>` once for each (`createLocalListener` in `tunneler/server.go`). The
     `sport` values are therefore chosen above 10000, unique across the range,
     and away from ports a workstation commonly uses.
-  - **How tools on the phenix host reach them.** Only `cc tunnel list <vm>`
-    gives the host port: the row with `dst 127.0.0.1` and `dst port <guest
-    port>`, column `src port`. phenix's `GET /experiments/{exp}/vms/{vm}/forwards`
-    lists the forwards, but its `srcPort` is the tunneler's port, so it cannot
-    replace that lookup. Tools must look the port up each run, because each new
-    tunnel gets another one. The `plantevent` component and the
-    `cherrymountain` app do this with `cc tunnel list`, and open a tunnel when
-    none exists.
-  - **Lifecycle.** The `startup` app asks for each tunnel once, in post-start,
-    which runs after the last delayed VM started. It waits up to 5 minutes for
-    the VM's C2 client. Only `phenix ui` opens tunnels, so an experiment that
-    `workflow apply` or the phenix page starts gets them, and one that `phenix
-    experiment start` starts gets none. Nothing opens a tunnel again: it is
-    gone after `vm kill` and `vm start` or a guest reboot, and `phenix ui`
-    forgets every forward when it restarts. The fork (`ci-e2e-minimega` at
-    `017eb19e`) and upstream (v2026.12.21) behave the same, except that the
-    fork logs why it opened no tunnel.
-  - **Adding a tunnel by hand.** With phenix v2026.12.02 or later, and with
-    `phenix ui` running:
+  - **How tools on the phenix host reach them.** `phenix vm forward list
+    <experiment> <vm>` shows the host and the port in the column `LISTENS ON`
+    (`clusterHost` and `clusterPort` with `-o json`, and in
+    `GET /experiments/{exp}/vms/{vm}/forwards`). It needs a running `phenix ui`.
+    minimega's `cc tunnel list <vm>` shows every tunnel: the row with
+    `dst 127.0.0.1` and `dst port <guest port>`, column `src port`. The
+    `plantevent` component and the `cherrymountain` app read that list, and open a
+    tunnel when none exists. The port is random, so a tool looks it up for each
+    start of the experiment.
+  - **Lifecycle.** `phenix ui` looks at the forwards of every running experiment
+    each 10 seconds and after each VM action, also when `phenix experiment start`
+    started the experiment. It opens a tunnel when the VM runs and its C2 client
+    is active. After a VM restart, a redeploy, or a guest reboot it opens the tunnel
+    again on the same host port. The status of a forward is `active`, `waiting`
+    (for the VM or its client), or `retrying` (phenix could not open it, and tries
+    again after 5 seconds, then after longer and longer delays of 2 minutes at
+    most). After a restart of `phenix ui`, it takes over the tunnels of the
+    annotations.
+  - **Adding a forward by hand:**
 
     ```shell
     docker exec phenix phenix vm forward add <experiment> <vm> <guest port> --source-port <tunneler port>
@@ -4792,16 +4782,15 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     ```
 
     A forward made this way belongs to `global-admin`, so the tunneler handles
-    it as it handles those of `bot`. "Create port forward" on the phenix page
-    does the same.
-  - **The loop that the fork had.** Until December 2026 the fork's branch had a
-    loop in `phenix ui` that also served CLI-started experiments and opened
-    tunnels again after a restart. The `autotunnel` spike tested that loop, on
-    commits that the branch no longer holds
-    ([§17](#17-testing-and-validation)). Its successor is commit `ce11c193` on
-    the fork's unmerged branch `feat-coffee-follow-ups`, which also keeps the
-    host port when it opens a tunnel again
-    ([§16](#16-new-and-extended-software)).
+    it as it handles those of `bot`. **Port forward** on the phenix page
+    does the same. `phenix ui` keeps such a forward open too, but it forgets it
+    when it restarts.
+  - **Which phenix.** This is the behavior of the range's phenix
+    ([§16](#16-new-and-extended-software)). The official one (v2026.12.21) opens
+    each tunnel once, after a start through `phenix ui`, and does not open a lost
+    one again. The `autotunnel` spike tested an older loop of the fork
+    ([§17](#17-testing-and-validation)). The present one has unit tests and has not
+    run with a VM of the range.
 - **VyOS access.** White-cell access to the VyOS nodes uses VNC and cc.
   `vrouter/enable-ssh` isn't used, because the routers have no management
   NIC.
@@ -4916,9 +4905,9 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
 | Need | Mechanism | Output |
 |---|---|---|
 | Ad-hoc capture during an exercise | UI tap click or `phenix vm capture start` | `.pcap` in the experiment Files tab |
-| Repeatable per-run captures | SCORCH `pcap` (OVS, no guest agent; listed per VM interface; needs tshark tools on the head node, which the phenix container has), `convert_to_json: true` with a `filebeat.inputs` entry on the component, and `filebeat` with `enabled: true` and `output.elasticsearch` in the scorch app → Filebeat → host Elasticsearch. No scenario sets this up, and the guide does not start Elasticsearch: run `docker compose up -d es kibana` in the fork's `docker` directory first (it takes up to half of the host's memory). `pcap` start and stop end only the captures on the interfaces that it lists, so an ad hoc capture on another interface can run at the same time. Start resets minimega's capture filter and snaplen for the experiment | SCORCH run folder, and Kibana if it runs |
+| Repeatable per-run captures | SCORCH `pcap` (OVS, no guest agent; listed per VM interface; needs tshark tools on the head node, which the phenix container has), `convert_to_json: true` with a `filebeat.inputs` entry on the component, and `filebeat` with `enabled: true` and `output.elasticsearch` in the scorch app → Filebeat → host Elasticsearch. No scenario sets this up, and the guide does not start Elasticsearch: run `docker compose up -d es kibana` in the fork's `docker` directory first (it takes up to half of the host's memory). `pcap` ends only the captures that it started, so an ad hoc capture can run at the same time. Start resets minimega's capture filter and snaplen for the experiment | SCORCH run folder, and Kibana if it runs |
 | In-guest view (e.g., the IPsec endpoint) | SCORCH `tcpdump` | SCORCH run folder |
-| Continuous NSM | `mirror` app → Malcolm. Needs the capture-VM flow (`cm-malcolm-capture.service`, which the topology injects) and `df_default=false` on the host GRE port (the `cherrymountain` app's post-start), or frames are lost ([§14](#14-blue-team-monitoring)). Mirrored frames are 802.1Q-tagged, so ad hoc filters need `vlan and` | Zeek/Suricata/Arkime in Malcolm |
+| Continuous NSM | `mirror` app → Malcolm. Needs the capture-VM flow and `df_default=false` on the host GRE port, or frames are lost. The range's `mirror` app sets both ([§14](#14-blue-team-monitoring)). Mirrored frames are 802.1Q-tagged, so ad hoc filters need `vlan and` | Zeek/Suricata/Arkime in Malcolm |
 | Offline analysis of a saved pcap (for example a SCORCH capture) | Copy it into Malcolm's `pcap/upload`, which needs the four pipeline setup steps of [§14](#14-blue-team-monitoring) | Zeek/Suricata/Arkime in Malcolm |
 | Flow overview | Netflow tab (non-default bridge `cherrymtn`) | UI |
 | Topology traffic graph | SoH `packetCapture` (capture scenario only; monitor VMs join MGMT) | SoH Network Volume graph |
@@ -4931,28 +4920,31 @@ The runs in `scenario-full.yml`, by run number:
 | # | Run | Configure | Start | Stop / cleanup |
 |---|---|---|---|---|
 | 0 | `vendor-maintenance` | soh (all checks), cc: Malcolm and Wazuh healthy | cc on vendor-ws: restart WireGuard, scripted Guacamole session; cc on ews: benign re-upload of plc-cellar's program, which stops the PLC and sets its outputs to 0 for the compile (the filler holds without beer until the cellar autopilot or the PLC opens BBT-202 again, [§9.6](#96-implementation-status-and-validation)); pause 8m (the compile); cc: plc-cellar `STATUS:RUNNING`; cc: `cm-wazuh-expect` and `cm-malcolm-expect` check the expected alerts; `break` (analyst review) | cc: collect the session log and the Wazuh alerts |
-| 1 | `baseline-brew-day` | soh (all checks), cc: Malcolm and Wazuh healthy | pcap (scada-fuxa IF0, plc-brewhouse IF0+IF1, rio-brewhouse IF0), plantevent `start-batch recipe=fire-of-the-phenix` (two brews, on top of the two that the plant asks for at 05:00 on Mondays and Wednesdays, [§9.6](#96-implementation-status-and-validation)), pause 30m (the start of a brew day: one brew takes five to six hours), soh (`network-config`, `custom-reachability`, `custom`) | plantevent `withdraw-batch`, stop pcap, cc: export FUXA alarm history and an InfluxDB backup / plantevent `withdraw-batch`, undo |
-| 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m. Nobody has to reset anything: the CO₂ supply is back when the genset carries EP-1, after about 10 s, and at the end of the run all feeders are closed and, if its shift still has bottles to fill, the packaging line runs again ([§6.7](#67-cellar-co2-life-safety-interlock)) | plantevent `utility-breaker close`, stop pcap / plantevent `utility-breaker close`, undo |
-| 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high` (10 minutes), pause 8m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap / undo |
-| 4 | `packaging-shift` | soh, cc on plc-packaging: Modbus reads of the filler's PackML state until it is Execute, for 20 minutes at most | pcap (plc-packaging IF1, rio-packaging IF0), qos (50 ms and 1 % loss on plc-packaging's field link), plantevent jams of the labeler and the filler, pause 45m | remove qos, stop pcap / undo |
-| 5 | `detection-battery` | soh, cc on plc-utilities: Modbus read of its own CO₂ shutoff latch (must be clear) and of the bulk valve's limit switch (must be open) | pcap (bas-fuxa IF0, plc-utilities IF0+IF1), plantevent `gas-detection battery-fail`, pause 10m (time to find the trouble lamp), cc on bas-fuxa: BACnet read of bas-vent's trouble contact, plantevent `utility-breaker open`, pause 15s, cc on plc-utilities: latched and closed, plantevent `utility-breaker close`, pause 10m (time to press Reset), cc on plc-utilities: clear and open ([§6.7](#67-cellar-co2-life-safety-interlock)) | plantevent `gas-detection battery-restore` and `utility-breaker close`, stop pcap / the same two events, undo |
+| 1 | `baseline-brew-day` | soh (all checks), cc: Malcolm and Wazuh healthy | pcap (scada-fuxa IF0, plc-brewhouse IF0+IF1, rio-brewhouse IF0), plantevent `start-batch recipe=fire-of-the-phenix` (two brews, on top of the two that the plant asks for at 05:00 on Mondays and Wednesdays, [§9.6](#96-implementation-status-and-validation)), pause 30m (the start of a brew day: one brew takes five to six hours), soh (`network-config`, `custom-reachability`, `custom`) | plantevent `withdraw-batch`, stop pcap, cc: export FUXA alarm history and an InfluxDB backup / plantevent `withdraw-batch`, stop pcap |
+| 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m. Nobody has to reset anything: the CO₂ supply is back when the genset carries EP-1, after about 10 s, and at the end of the run all feeders are closed and, if its shift still has bottles to fill, the packaging line runs again ([§6.7](#67-cellar-co2-life-safety-interlock)) | plantevent `utility-breaker close`, stop pcap / plantevent `utility-breaker close`, stop pcap |
+| 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high` (10 minutes), pause 8m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap / stop pcap |
+| 4 | `packaging-shift` | soh, cc on plc-packaging: Modbus reads of the filler's PackML state until it is Execute, for 20 minutes at most | pcap (plc-packaging IF1, rio-packaging IF0), qos (50 ms and 1 % loss on plc-packaging's field link), plantevent jams of the labeler and the filler, pause 45m | remove qos, stop pcap / remove qos, stop pcap |
+| 5 | `detection-battery` | soh, cc on plc-utilities: Modbus read of its own CO₂ shutoff latch (must be clear) and of the bulk valve's limit switch (must be open) | pcap (bas-fuxa IF0, plc-utilities IF0+IF1), plantevent `gas-detection battery-fail`, pause 10m (time to find the trouble lamp), cc on bas-fuxa: BACnet read of bas-vent's trouble contact, plantevent `utility-breaker open`, pause 15s, cc on plc-utilities: latched and closed, plantevent `utility-breaker close`, pause 10m (time to press Reset), cc on plc-utilities: clear and open ([§6.7](#67-cellar-co2-life-safety-interlock)) | plantevent `gas-detection battery-restore` and `utility-breaker close`, stop pcap / the same |
 
-**After a failure or a cancel.** When a component of `start` fails, phenix goes on
-with `stop` and `cleanup`. After a cancel (Ctrl+C, or the stop button of the
-SCORCH page) it runs no `cc`, `pcap`, `qos`, or `plantevent` component any more; an
-operator then runs the `cleanup` stage alone (`phenix experiment scorch
-<experiment> --run <N> --cleanup`), which phenix refuses for a run that lists
-nothing in it. So what a run changes is undone in both stages: the utility breaker
-is closed again, the detection panel gets a new battery, and the `undo` component
-clears the impairment and ends the captures, because the `qos` and `pcap` components
-of phenix-apps do nothing in `cleanup`. A CO₂ release and a jam end by themselves. The
-brews of run 1 that have not started are withdrawn, and one that runs is finished
-([§9.6](#96-implementation-status-and-validation)). The CO₂ shutoff that run 5 latches
-stays until an operator resets it: the run trains that reset, and no component writes to
-a life-safety latch. Run 0 lists nothing, because its tunnel and its session leave nothing
-to undo and the PLC finishes the upload alone. A test in `apps/` runs the real
-components of each run against a stand-in for minimega, ends the run after each
-step, and checks that nothing is left.
+**After a failure or a cancel.** When a component of `start` fails, or an operator
+cancels the run (Ctrl+C, or the stop button of the SCORCH page), phenix goes on with
+`stop` and then `cleanup`. After a cancel the two have 4 minutes in all, and a stop of
+the experiment waits for them. A failure in `configure` runs only `cleanup`, and so does
+`phenix experiment scorch <experiment> --run <N> --cleanup`, which is for a run that
+phenix itself did not end or whose cleanup failed. phenix refuses it for a run that
+lists nothing in `cleanup`. So what a run changes is undone in both stages, and the
+second one changes nothing when the first one worked: the utility breaker is closed
+again, the detection panel gets a new battery, `qos` takes its impairment back, and
+`pcap` ends its captures. Both do so also in `cleanup`, and touch nothing that another
+program set ([§16](#16-new-and-extended-software)). A CO₂ release and a jam end by
+themselves. The brews of run 1 that have not started are withdrawn, and one that runs is
+finished ([§9.6](#96-implementation-status-and-validation)). The CO₂ shutoff that run 5
+latches stays until an operator resets it: the run trains that reset, and no component
+writes to a life-safety latch. Run 0 lists nothing, because its tunnel and its session
+leave nothing to undo and the PLC finishes the upload alone. A test in `apps/` runs the
+real components of each run against a stand-in for minimega, ends the run after each
+step, and checks that nothing is left and that a capture and an impairment of somebody
+else are still there. phenix's own handling of a cancel has not run with this range.
 
 Run 4 works only while the line runs: on weekdays from 06:00 until the shift's order
 is filled, at about 09:00 ([§6.3](#63-areas-equipment-and-control-strategies)), and
@@ -4994,9 +4986,9 @@ which are [future work](FUTURE_WORK.md#exercise-support). Validate the configs
 offline with `phenix-scorch-validate`.
 
 The `plantevent` component reaches the sim-ctl event API through the
-autotunnel forward of `sim-ctl:8081`. The host port is random, and phenix's
-forwards API does not report it, so the component resolves it at the start of
-each stage with `cc tunnel list sim-ctl`. It opens a tunnel itself when none
+autotunnel forward of `sim-ctl:8081`. The host port is random, so the component
+resolves it at the start of each stage with `cc tunnel list sim-ctl`, which also works
+when `phenix ui` does not run. It opens a tunnel itself when none
 exists, and it never assumes a fixed `localhost` port. It posts only when
 `/api/v1/health` reports `ok`; it waits up to a minute for that
 (`health_timeout`) and then fails, because the API accepts events also while
@@ -5131,14 +5123,10 @@ builds and publishes every image config and `vyos`, so a range host pulls them
 `cm-sim` after a change to the `sim/` or `viz/` package (move `CM_REF` and the two tree ids first) and the PLC ZIPs after a
 `plant.yaml` change (`plc/common/build_zip.sh --all`).
 
-**Mirror option on the host.** The `cherrymountain` app sets
-`options:df_default=false` on the mirror's GRE ports after every start
-([§14](#14-blue-team-monitoring)); without it, full-size frames are lost. If
-`status.apps.cherrymountain.mirror.dfDefault` is not `set`, trigger the app's
-`running` stage or set the option by hand in the minimega container
-([USER_GUIDE.md](../USER_GUIDE.md#troubleshooting)). **TODO(verify):** the command's path through
-minimega (`shell` on the headnode, `mesh send <host> shell` elsewhere) follows
-phenix-apps' own helper and has not run on a cluster.
+**Mirror option on the host.** Without `options:df_default=false` on the mirror's GRE
+ports, full-size frames are lost ([§14](#14-blue-team-monitoring)). The `mirror` app sets
+it when it adds a port. To look at it, run this in the minimega container of each cluster
+host: `ovs-vsctl --columns=name,options find interface type=gre`.
 
 **Boot-time budget.** The SoH app waits `startupDelay: 10m` and `c2Timeout:
 15m`. The boot order ([§15.3](#153-topology-modules-and-variants)) puts the
@@ -5368,7 +5356,7 @@ SCORCH run that clears the evidence stores without a restart.
 **Time synchronization.** One NTP hierarchy: `inet-traffic` is the public stand-in
 for the internet zones; `ot-svc` serves the OT zones and the DMZ; `sim-ctl`
 serves the MGMT-only field devices; the routers take time from those through
-the `ntp` app and `cm-vyos-config.sh` ([§15.2](#152-apps)). All three
+the `ntp` app ([§15.2](#152-apps)). All three
 servers run from their VM clocks (no upstream), so the range agrees with
 itself, not with the real world. Guacamole's TOTP needs dmz-jump and the
 vendor's laptop within 30 s of each other: both follow the hierarchy
@@ -5401,16 +5389,16 @@ lines up with Wazuh and Malcolm directly.
 
 - The autotunnel forwards listen on the phenix host on random ports
   (50000–64999). minimega's tunnel listens on `:<port>`, every interface of the
-  host (`net.Listen("tcp", ":<port>")` in `internal/minitunnel/minitunnel.go`,
-  minimega `b5c533c`), so anyone
+  host, because phenix gives it no address, so anyone
   who can reach the host can reach FUXA, Grafana, Malcolm, Wazuh, the
   ground-truth OpenSearch (no authentication), and the event API (no
   authentication). The phenix UI has no login in the Docker deployment
   either, and `phenix-tunneler` carries the same forwards through it. Run the
   host on a trusted network or firewall those ports and the UI to the white
   cell. **TODO:** bind the forwards to `127.0.0.1`, so the tunneler and SSH are
-  the only ways in. minimega opens the listener, and `cc tunnel` takes no
-  listen address, so this is a change in minimega.
+  the only ways in. The range's minimega can do it
+  (`cc tunnel <vm> 127.0.0.1:<port> ...`). phenix does not use that yet, so what is
+  left is a change in phenix.
 - The ground-truth OpenSearch (sim-ctl 9200, label 19200) runs with its
   security plugin off, the event API (8081, label 18080) has no
   authentication, and HELICS (zmq on 23404, 23405, and the federate ports) and the
@@ -5559,7 +5547,7 @@ app where the weather federate runs, so full and lite, not ci) binds
 ([§15.3](#153-topology-modules-and-variants)): the white cell opens
 `http://localhost:18090` through `phenix-tunneler` on its own machine, whose
 browser renders with that machine's GPU. On the phenix host, the port comes
-from `cc tunnel list sim-ctl`, reached as `localhost` (the `Host` check below
+from `phenix vm forward list <experiment> sim-ctl`, reached as `localhost` (the `Host` check below
 refuses the host's address). Nothing new listens on MGMT or any range network,
 and netcheck's conduit matrix is unchanged.
 
@@ -5654,9 +5642,8 @@ Grafana's own logo.
 
 | Item | Where | Purpose |
 |---|---|---|
-| `phenix-app-cherrymountain` | `apps/` (Python `AppBase`, `pyproject.toml`; Dockerfile `FROM` the upstream release `phenix:v2026.12.02` by default, pinned by digest; the `PHENIX_IMAGE` build argument names the locally built fork image instead, since the image that the fork publishes has upstream's phenix-apps). Built, every stage but phenix's post-launch, where it has nothing to do | **configure:** validate `plant.yaml` against the topology; emit `sohProfile`s. **pre-start:** render and inject the OpenPLC `opcua` and `s7comm` plugin configs (derived from the compiled program's debug map; plantgen supplies the Modbus ones) and boot scripts, the FUXA project and `mysettings.json`, Telegraf/Grafana/Mosquitto/InfluxDB provisioning, HELICS federate configs for sim nodes, HMI kiosk URLs and the kiosks' sign-in (the operator password, to the HMI hosts only), Guacamole connections, Wazuh enrollment, the FUXA operator password and the Malcolm and Wazuh web passwords, nftables MGMT policy, and for the ot-sim devices what the `ot-sim` app cannot render: the telnet module, and the I/O and BACnet modules (with the `helics/federate` annotation) of the BAS controllers. **post-start/running:** set `df_default=false` on the mirror's GRE ports ([§14](#14-blue-team-monitoring)); verify provisioning; write plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`); neither stage fails the experiment, and a host once seen provisioned is not asked again. **cleanup:** export the FUXA alarm history, DAQ data, and an InfluxDB backup to the Files directory |
-| `phenix-scorch-component-plantevent` | `apps/` | Drives the sim-ctl event API from SCORCH (batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure or its dead battery, refrigerant leak, BESS thermal), through the autotunnel forward of sim-ctl:8081. The host port is random and phenix's forwards API does not report it, so the component looks it up with `cc tunnel list` at each stage, and opens a tunnel itself when none exists ([§15.3](#153-topology-modules-and-variants)). Built |
-| `phenix-scorch-component-undo` | `apps/` | In a run's `cleanup` stage, clears the `qos` impairments and ends the `pcap` captures that the run's `start` list set, for a run that was canceled ([§15.6](#156-scorch-pipelines)). It goes when the two components of phenix-apps do this themselves. Built |
+| `phenix-app-cherrymountain` | `apps/` (Python `AppBase`, `pyproject.toml`; Dockerfile `FROM` the image that the fork's branch `brew` publishes, pinned by digest; the `PHENIX_IMAGE` build argument names another base). Built, every stage but phenix's post-launch, where it has nothing to do | **configure:** validate `plant.yaml` against the topology; emit `sohProfile`s. **pre-start:** render and inject the OpenPLC `opcua` and `s7comm` plugin configs (derived from the compiled program's debug map; plantgen supplies the Modbus ones) and boot scripts, the FUXA project and `mysettings.json`, Telegraf/Grafana/Mosquitto/InfluxDB provisioning, HELICS federate configs for sim nodes, HMI kiosk URLs and the kiosks' sign-in (the operator password, to the HMI hosts only), Guacamole connections, Wazuh enrollment, the FUXA operator password and the Malcolm and Wazuh web passwords, nftables MGMT policy, and for the ot-sim devices what the `ot-sim` app cannot render: the telnet module, and the I/O and BACnet modules (with the `helics/federate` annotation) of the BAS controllers. **post-start/running:** verify provisioning; write plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`); neither stage fails the experiment, and a host once seen provisioned is not asked again. **cleanup:** export the FUXA alarm history, DAQ data, and an InfluxDB backup to the Files directory |
+| `phenix-scorch-component-plantevent` | `apps/` | Drives the sim-ctl event API from SCORCH (batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure or its dead battery, refrigerant leak, BESS thermal), through the autotunnel forward of sim-ctl:8081. The host port is random, so the component looks it up with `cc tunnel list` at each stage, and opens a tunnel itself when none exists ([§15.3](#153-topology-modules-and-variants)). Built |
 | `plantgen` | `topology/tools/plantgen/` | Offline generator, built. Inputs: `plant.yaml` and the topology. It writes the `ci`, `full`, and `lite` outputs: scenario `ot-sim` metadata (analog points with `data-type: uint16`, or `int16` where signed), register maps for all three addressing conventions, the OpenPLC `modbus_master.json` and `modbus_slave.json` (with an explicit `buffer_mapping`), FUXA tag lists for both FUXA hosts, explicit HELICS pub/sub lists and the `helics` app block, the `ntp` host list, the `soh` block, the `cherrymountain` app block, the `bacnet/<host>.json` object tables, the `dnp3/<fep>.json` point map, WireGuard key pairs and tunnel addresses (deterministic X25519 keys from a seed, checked against the RFC 7748 vectors), and SCORCH `pcap` VM/interface lists. Outputs are committed, and CI checks they are current (`cm-plantgen-tests`, `cm-sync-check`) |
 | `cherrymountain_sim` | `sim/` | Process, power, building, and weather federates plus the event API, built ([§9](#9-simulation-and-co-simulation), [§9.6](#96-implementation-status-and-validation)), tested in CI (`cm-sim-tests`) |
 | `cm-viz` | `viz/` | The white cell's 3D view of ground truth: a Python bridge from the sim-ctl snapshot to a read-only WebSocket, and a three.js page with three scenes and an SVG fallback ([§15.10](#1510-white-cell-3d-view-cm-viz)); tested in CI (`cm-viz-tests`) and in headless Chromium (`-m browser`) |
@@ -5664,9 +5651,7 @@ Grafana's own logo.
 | `cm-federation` (`cm_federation.py`) | `topology/phenix-injects/sim/` (standard library) | Forms the HELICS federation again when a member was lost: the coordinator on sim-ctl, and the member process in front of each federate and I/O module ([§15.9](#159-operations)). The `cherrymountain` app injects it. HELICS pull request 2912 would make most of it unnecessary ([future work](FUTURE_WORK.md#upstream)). Tested in CI with a real broker (`cm-sim-tests`, `cm-bacnet-tests`) |
 | **ot-sim BACnet module** (`cm_otsim_bacnet.py`) | `topology/phenix-injects/otsim/` (BACpypes3 and pyzmq; [README](../topology/phenix-injects/otsim/README.md)) | A BACnet/IP server for the BAS controllers, built in this repository with no fork of ot-sim. The ot-sim CPU module starts it from `config.xml`, and it speaks ot-sim's message bus directly. It maps AI/AO/AV/BI/BO/BV/MSV objects to message-bus tags. Outputs, and value objects that take writes, have a priority array: a command overrides the controller's own logic in the building federate, and relinquishing the last priority sends a null value that hands the point back. Every other write answers `write-access-denied` (BACpypes3 alone accepts any). It answers Who-Is, including one a BBMD forwarded (a unicast I-Am to the client), ReadProperty, ReadPropertyMultiple, and WriteProperty; an object without a fresh value reports a fault. FUXA calls no SubscribeCOV. No BBMD in the module: the BBMDs are separate services ([§11](#11-node-inventory-and-resources)). Built and tested against a real BACpypes3 client, BAC0, and, on loopback, a HELICS broker with the building federate and ot-sim's own I/O module; not run on a VM. A version for upstream ot-sim is on a fork branch ([§19](#19-risks-and-open-questions)) |
 | BBMD service (`cm-bbmd`) | `topology/phenix-injects/bbmd/` (BACpypes3) | A small BACpypes3 BBMD with a configurable BDT and listen prefix, run as `cm-bbmd.service` on ot-svc (`/0` prefix) and bas-bbmd. Based on the `bbmd` spike's `bbmd.py`. Its settings are static topology injects, not rendered by the app. Built; not yet run under systemd |
-| phenix `mirror` app follow-up (upstream) | `sandialabs/sceptre-phenix-apps` | In `setupOVS` mode, set `options:df_default=false` on the host's GRE port and add the capture-VM flow `in_port=sniffer,actions=output:phenix` (then `ip link set phenix up`). Until it lands, the `cherrymountain` app sets the option and `cm-malcolm-capture.service`, which the topology injects, adds the flow ([§14](#14-blue-team-monitoring)) |
-| phenix autotunnel loop (upstream) | `sandialabs/sceptre-phenix` | A loop in `phenix ui` that opens the tunnels of every experiment, including CLI-started ones, and opens them again after a VM or `phenix ui` restart. Neither upstream nor the fork's `ci-e2e-minimega` has one today; commit `ce11c193` on the fork's branch `feat-coffee-follow-ups` does ([§15.3](#153-topology-modules-and-variants)). It also needs a way to read the host port (the forwards API reports only the annotation label) |
-| phenix `vrouter` app limitations (upstream) | `sandialabs/sceptre-phenix` | Found while building the network. (1) The app keeps the NTP address of the first router that has one and uses it for every later router, so isp-rtr comes first in the topology and `cm-vyos-config.sh` sets fw-ot's source; the fork's unmerged branch `fix-vrouter-ntp-label-interface` gives each router its own. (2) The rendered rulesets filter only the `forward` chain, so traffic to a router's own address (IKE, SSH, NTP, syslog) is never filtered. (3) Rules have no `log` field, so `cm-vyos-config.sh` turns on `default-log`. (4) netem `loss` is an integer percent (the design wants 0.1 %, the files use 1). (5) Rules have no IPsec policy match (`ipsec match-ipsec-in`), so a rule for traffic that should arrive only through a tunnel also passes a spoofed plaintext packet; `cm-vyos-config.sh` adds it to the utility DNP3 rule. Until these merge, the script and the topology order work around them. The fork's unmerged branch `feat-vrouter-config-list` lets a scenario give the vrouter app VyOS commands of its own, which could replace most of the script. (6) The IPsec template sets no Diffie-Hellman group and uses SHA-1. It needs `ike-group` and `esp-group` proposals with `hash sha256`, and `dh-group 19`. `cm-vyos-config.sh` does not set them: it runs on each router by itself, and one that failed would leave the utility link down. (Two strongSwan 5.9.13 peers in Docker had no tunnel while only one had the new proposals, and had one again when the second got them.) The IKE group fixes are in phenix since v2026.12.02 ([§10.3](#103-conduit-matrix-default-deny-stateful-logged)) |
+| phenix `vrouter` app limitations (upstream) | `sandialabs/sceptre-phenix` | Found while building the network, and open in the range's phenix too. (1) The rendered rulesets filter only the `forward` chain, so traffic to a router's own address (IKE, SSH, NTP, syslog) is never filtered. (2) Rules have no `log` field, so `cm-vyos-config.sh` turns on `default-log`. (3) netem `loss` is an integer percent (the design wants 0.1 %, the files use 1). (4) Rules have no IPsec policy match (`ipsec match-ipsec-in`), so a rule for traffic that should arrive only through a tunnel also passes a spoofed plaintext packet; `cm-vyos-config.sh` adds it to the utility DNP3 rule. The fork's unmerged branch `feat-vrouter-config-list` lets a scenario give the vrouter app VyOS commands of its own, which could replace the script |
 | phenix PR #130 follow-up (upstream) | `sandialabs/sceptre-phenix` (PR 130, `activeshadow:serial-app`) | Reconnect the host `socat` when a VM is redeployed (after `vm kill` it exits and is never restarted), lower the `-d -d -d -d` log volume (4.4 MB per 5 minutes), and see whether a restarted VM registers its C2 client with a newer minimega: up to release 3.4.0, minimega did not dial the guest agent again for a new QEMU of the same VM (fixed in `7b0d0d4`, 2026-12-19, #1872). That is the likely cause of what the spike saw, and it is not proved. The design stays on the current serial app until then ([§15.2](#152-apps)) |
 | `sync.py` and `netcheck` | `sync.py`, `tools/netcheck/` | `sync.py` embeds plantgen's app blocks in the scenarios, copies generated files into `topology/phenix-injects/`, and checks them (LFS-pointer aware). `netcheck` traces every §10.3 conduit and default drop statically ([§17](#17-testing-and-validation)). Built |
 | Repository lint hooks | `tools/lint/` | prek hooks that run `systemd-analyze` on units and shellcheck on shell embedded in image YAML ([§17](#17-testing-and-validation)) |
@@ -5676,11 +5661,31 @@ Grafana's own logo.
 | Image configs | `images/` | [§15.7](#157-images) |
 | SoH protocol probes (proposal) | `sandialabs/sceptre-phenix` | Optional upstream proposal: first-class Modbus/BACnet/OPC UA SoH checks, replacing the scripted custom tests |
 
-Until the upstream changes merge, the derived phenix container installs
-forked `sceptre-phenix-apps` (the phenix Dockerfile's `APPS_REPO` and
-`APPS_BRANCH` build arguments), and the range runs on the phenix fork, whose
-branch `ci-e2e-minimega` has fixes that upstream does not have yet. The upstream
-changes still to make are listed in
+**The forks that the range runs on.** Each of the three has a branch `brew` with what
+the range needs and upstream does not have yet:
+
+| Fork | Based on | What `brew` adds |
+|---|---|---|
+| [`GhostofGoes/sceptre-phenix`](https://github.com/GhostofGoes/sceptre-phenix) | The fork's branch `ci-e2e-minimega`, which is upstream `main` with fixes. One of them: a canceled SCORCH run still does its `stop` and `cleanup` ([§15.6](#156-scorch-pipelines)) | Port forwards that stay open over a restart of a VM or of `phenix ui`, with their status and host port ([§15.3](#153-topology-modules-and-variants)). SHA-256 and Diffie-Hellman group 19 for IPsec between VyOS routers, and an NTP server for each router ([§10.3](#103-conduit-matrix-default-deny-stateful-logged)). Image builds that keep the system of the build host out of the boot menu. An image and a Compose file that take the apps and the minimega of the other two branches |
+| [`GhostofGoes/sceptre-phenix-apps`](https://github.com/GhostofGoes/sceptre-phenix-apps) | The fork's branch `ci-e2e-minimega`, which is upstream `main` with fixes | `qos`, `pcap`, and `tcpdump` undo exactly what they did, in `stop` and in `cleanup` ([§15.6](#156-scorch-pipelines)). The `mirror` app sets `df_default=false` on its ports and the capture flow in the capture VM ([§14](#14-blue-team-monitoring)) |
+| [`GhostofGoes/minimega`](https://github.com/GhostofGoes/minimega) | Upstream `master` | Checks of what a guest sends to the command and control (`cc`) server and its tunnels, because a guest can be hostile. Fixes for cases in which the agent (`miniccc`) hung or did not connect again. A cc filter that belongs to the connection that set it, so two programs do not send commands to each other's VMs. An address to listen on for `cc tunnel`. Fixes for taps, bridges, captures, and file transfers |
+
+- **How they move.** Nothing moves a branch by itself. A person rebases it on its base,
+  and drops what the base has taken. `.github/BREW_BRANCH.md` in the phenix and the
+  minimega fork has the steps. A rebase takes the old commits off the branch, so the
+  range names images by digest and the apps by commit, and never the branch.
+- **Where the pins are.** The phenix image is in `apps/Dockerfile`, and it contains
+  phenix, the apps, and minimega's Python library. The minimega image is in
+  `USER_GUIDE.md` (step 4) and `tests/integration/dry_run.sh`. The commit of the apps is
+  in `prek.toml` and `tests/integration/ci_slice_docker.sh`. The dry run fails when the
+  phenix image has another one ([§17](#17-testing-and-validation)).
+- **What has run.** The dry run starts every variant on the phenix and the minimega of
+  the forks, without a VM. The forks have their own unit tests, and their tests with
+  VMs use other experiments. No phenix host has run this range on them: the port forwards, the
+  IPsec suite, the mirror, a canceled run, and `miniccc` have not been seen with a VM of
+  the range.
+
+The upstream changes still to make are listed in
 [FUTURE_WORK.md](FUTURE_WORK.md#upstream).
 
 **`cherrymountain` app metadata validation.** The app follows the pattern of
@@ -5869,8 +5874,10 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   The Dry run workflow starts all three variants with
   `phenix experiment start --dry-run` on the phenix image of the fork
   (`tests/integration/dry_run.sh`): phenix checks and stores every config, and every
-  app runs its stages, but no VM starts. It runs when the topology, an app, or the pin
-  of phenix-apps changes. The Spikes workflow runs the VM spikes on
+  app runs its stages, but no VM starts. The script also reads the NTP servers and the
+  IPsec suite in the router configurations that phenix rendered, and it fails when the
+  phenix-apps of the image are not the pinned commit. It runs when the topology, an app,
+  or the pin of phenix-apps changes. The Spikes workflow runs the VM spikes on
   GitHub-hosted runners with KVM, on a push that changes `spikes/` or by hand
   ([spikes/README.md](../spikes/README.md)). The Images workflow builds the VM
   images on the same runners and publishes them to GHCR, on a push to `main`
@@ -5934,7 +5941,7 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   - Negative tests (blocked paths stay blocked) use `cc` checks. Flows that send
     no reply (syslog, IKE/ESP) are checked by `netcheck` only, statically.
 - **e2e CI** (the `.github/e2e/topologies.json` harness on the phenix fork's
-  unmerged branch `ci-e2e-minimega`): an entry for the `ci` slice. Its
+  branches `ci-e2e-minimega` and `brew`): an entry for the `ci` slice. Its
   checks:
   - ot-sim CPU module running
   - OpenPLC status running
@@ -5973,8 +5980,8 @@ TheHive case-management spike, a no, is in
 | BACnet | Go: the module scope holds | FUXA connect needs a Who-Is ([§8.1](#81-spaces-equipment-and-bacnet-devices)) | The ot-sim BACnet module on a VM (it is tested offline, COV included, [§16](#16-new-and-extended-software)) |
 | BBMD | Go, with more ACL rules than assumed. Round 2: a real FUXA 1.3.5 reads device 3003 through the BBMDs behind the stateful ACL, on VyOS and on a Linux router | BBMD nodes and rules ([§10.3](#103-conduit-matrix-default-deny-stateful-logged), [§10.4](#104-protocol-map), [§11](#11-node-inventory-and-resources)); rule 3 is optional; the `broadcastAddress` alternative ([§8.1](#81-spaces-equipment-and-bacnet-devices)) | BBMD on `ot-svc` itself under systemd, foreign-device registration, FUXA on the BAS side |
 | Malcolm | Go. Capture works with two fixes. Round 2: a pcap in `pcap/upload` reaches OpenSearch as Zeek logs and Suricata alerts in 142 s with four setup steps | Capture requirements and the upload setup ([§14](#14-blue-team-monitoring)), sizing with both profiles ([§11](#11-node-inventory-and-resources)) | A real `cm-malcolm` VM with live capture, NetBox, Strelka |
-| IPsec + DNP3 through VyOS | Go, using phenix as is. The build is VyOS rolling | Image and conduit notes ([§10.3](#103-conduit-matrix-default-deny-stateful-logged), [§15.7](#157-images)) | ot-sim DNP3 across the tunnel (a link-status stub was used) |
-| Autotunnel | Go, with the fork's loop of November 2026, which its branch no longer has ([§15.3](#153-topology-modules-and-variants)). Host ports are random. Round 2: with that loop, a CLI-started experiment gets its tunnels, which survive a `phenix ui` restart | Annotations, port lookup with `cc tunnel list` ([§15.3](#153-topology-modules-and-variants), [§15.6](#156-scorch-pipelines)) | `vm restart` through the UI |
+| IPsec + DNP3 through VyOS | Go, using phenix as is. The build is VyOS rolling | Image and conduit notes ([§10.3](#103-conduit-matrix-default-deny-stateful-logged), [§15.7](#157-images)) | ot-sim DNP3 across the tunnel (a link-status stub was used), and the SHA-256 suite of the range's phenix |
+| Autotunnel | Go, with the fork's loop of November 2026. The range's phenix has a newer one ([§15.3](#153-topology-modules-and-variants)). Host ports are random. Round 2: with that loop, a CLI-started experiment gets its tunnels, which survive a `phenix ui` restart | Annotations, port lookup with `cc tunnel list` ([§15.3](#153-topology-modules-and-variants), [§15.6](#156-scorch-pipelines)) | `vm restart` through the UI, and the newer loop |
 | Serial (stretch) | Go. Round 2: ot-sim's own Modbus RTU runs over the current serial app (0 errors in about 680 polls). PR #130's app works until a VM is redeployed | `serial` app row ([§15.2](#152-apps)), ot-sim serial note ([§12.3](#123-ot-sim-field-devices)) | PR #130 after a reconnect fix; the missing C2 client after a redeploy |
 | 3D view (viz3d) | Go, locally: three.js renders with no GPU (SwiftShader, llvmpipe) when Chromium opts in, and the federates drive it through a WebSocket bridge. Built as `cm-viz` | The snapshot endpoint, the PSV model, vessel truth outputs, real KPIs, `cm-viz` and its autotunnel ([§9.5](#95-scenario-events-and-ground-truth), [§15.10](#1510-white-cell-3d-view-cm-viz)) | The phenix run: a real cc tunnel, frame age, and federation timing with the new subscriptions |
 
@@ -6157,10 +6164,10 @@ lists everything that is left to do.
 | Hop creep rate is tuned; altitude derating uses literature activation energies | Labeled as tuned or derived in the model docs; compare with brewer data if available |
 | Malcolm RAM (48 GB) on a smaller host than the 512 GB the full variant is sized for | The node can go down to 32 GB, the floor Malcolm recommends, or to 24 GB, its stated minimum, where the full profile uses a 6 GB OpenSearch heap; `lite` variant; the slim profile of about 4 vCPU / 12 GB (§11). Evidence: live Zeek 2.5 GiB, live Suricata 0.55 GiB, OpenSearch 3.8 GiB at a 3 GB heap; the trimmed upload pipeline with Suricata 8.4 GiB of containers; Logstash at 3 GB, NetBox, and Strelka unmeasured |
 | Malcolm's pcap upload pipeline fails silently when its setup is wrong, and no real `cm-malcolm` VM has run with the mirror's feed | The `cm-malcolm` boot and provisioning script creates `zeek/custom/__load__.zeek`, sets `PCAP_PIPELINE_VERBOSITY` in `upload-common.env`, waits for every processor's subscription before the first pcap, and custom Suricata rules use sids of 9000101 and up (§14). The capture containers ran on a stand-in for the mirror port; run `cm-malcolm-health` in the real VM, which asks for Zeek records and Arkime sessions, before relying on it |
-| Mirror capture loses frames without two fixes (the capture-VM flow, `df_default=false` on the GRE port) | Requirements in §14. The cm-malcolm boot script adds the flow and the `cherrymountain` app sets the option after every start; the mirror app follow-up (§16) would take both over |
+| Mirror capture loses frames without two fixes (the capture-VM flow, `df_default=false` on the GRE port) | Requirements in §14. The `mirror` app of the range's phenix apps sets both, and a unit in cm-malcolm sets the flow again when Open vSwitch restarts (§16). Not yet seen with a VM of the range |
 | `fromScenario` copies hosts wholesale; workflow maps one experiment per branch | Per-variant app blocks from plantgen; variants applied with `-b`; fixed config names (§15.1, §15.3) |
 | ntp app label mode overrides per-host settings | App mode only, every host listed (§15.2) |
-| VyOS is a moving rolling build, not 1.5, and phenix's IPsec template had an `esp-group` typo up to v2026.11.12 | Record the build used; run phenix v2026.12.02 or later (or the fork), whose template writes the `ike-group` with IKEv2. The rendered config commits at boot with an AES-256/SHA-1 SA. **Accepted for now:** the template sets no Diffie-Hellman group, so VyOS uses group 2 (1024-bit), which RFC 8247 says IKEv2 should not use, and `pfs enable` inherits it. Group 19 and SHA-256 belong in the template, where both routers get them before the first boot ([§16](#16-new-and-extended-software)) |
+| VyOS is a moving rolling build, not 1.5, and the IPsec template of the official phenix is weak: SHA-1 and Diffie-Hellman group 2 (1024-bit), which RFC 8247 says IKEv2 should not use | Record the build used. The range's phenix sets IKEv2, SHA-256, and group 19 (§10.3, §16). Open: that configuration has not run on a VyOS router. The spike's SA was AES-256/SHA-1 |
 | VyOS NIC ordering (seen in the fork's wind-plant CI) | Use a current rolling build, which orders NICs by PCI slot to match phenix's `eth<index>`, without the old NIC patch; SoH `startupDelay` |
 | ot-sim build on noble needs `pyzmq` built from source (the wheel's libzmq collides with HELICS's and segfaults the I/O module) and must not run `make install` for the Go modules (it fetches a tool and a Go toolchain at their latest versions) | Both are in the image recipe (§12.3); an offline build must pre-seed the Go module cache |
 | FUXA secure-mode provisioning needs sign-in and a password change before project import | Boot script flow in §12.2, verified unattended. The project upload must include the FuxaServer device |
@@ -6169,9 +6176,9 @@ lists everything that is left to do.
 | MGMT plane bypasses segmentation | nftables per device (allowing ICMP, HELICS, OpenSearch, and NTP to sim-ctl); no default route; ot-sim CPU API on localhost; exercise rules. Mirror exclusion is visibility only |
 | The BACnet module is new code, and the phenix `ot-sim` app renders nothing for a BACnet controller | The `cherrymountain` app adds the module and the I/O module to the controllers' config; both are tested offline ([§16](#16-new-and-extended-software)). Open, for the first VM run: the module under `ot-sim.service`, FUXA reading it through the BBMDs, and the null value it sends on a relinquish passing through the VM's ot-sim build. A version of the module for upstream ot-sim is on the `feat-bacnet-module` branch of the ot-sim fork, with the `ot-sim` app's rendering for it on the `feat-otsim-bacnet` branch of the phenix-apps fork. Before the range can use it in place of this one, two things have to follow: its settings are child elements, not attributes, and it reports a relinquish with an `override-tag` (1 while a command is in force, 0 after) instead of a null value |
 | FUXA's BACnet driver (node-bacnet 0.2.4) sends its Who-Is to the device's `broadcastAddress` property, or to `255.255.255.255` when it is unset, so scada-fuxa cannot reach BAS devices through `fw-ot` on its own | The `bbmd` spike ran a real FUXA 1.3.5 through the BBMDs on VyOS and on a Linux router. A BBMD on ot-svc and one on bas-bbmd, each BDT listing the other, with `/0` listening on the OPS side, and three more ACL rules: rule 2 is required, and rule 3 is optional unless devices send unsolicited I-Ams (§10.3). A host cannot run both FUXA and a BBMD. The range owner decided to keep the BBMDs and the `bas-bbmd` VM (44 VMs today). Alternatives, not used: set `broadcastAddress` to each device's IP (a unicast Who-Is, no BBMD, one FUXA device per BACnet device), or host the BAS BBMD in a device's BACnet module (no extra VM, untested). FUXA reports "connected" on any first I-Am, so health checks read a tag value. plantgen omits `broadcastAddress` on scada-fuxa (§8.1) |
-| phenix opens each autotunnel once, at a start through `phenix ui`. A CLI-started experiment gets none, and a VM or `phenix ui` restart loses them. This is so upstream and on the fork's `ci-e2e-minimega`, whose loop is gone since December 2026 | Start with `workflow apply` or from the phenix page, and add a lost forward with `phenix vm forward add` (§15.3). Merging the fork's `ce11c193` would bring a loop back. Host ports are random and phenix's forwards API does not report them, so tools look them up with `cc tunnel list` (§15.3) |
+| The official phenix opens each autotunnel once and does not open a lost one again. The range depends on the loop of its fork (§15.3) | `phenix vm forward list` shows the status and the host port of each forward. With another phenix, start with `workflow apply` or from the phenix page, and add a lost forward with `phenix vm forward add` |
 | Serial: the socat link has no baud pacing, so loss and timing say nothing about a real RS-485 bus. phenix PR #130's QEMU-socket serial app fails when a VM is redeployed ([§15.2](#152-apps)) | Stay on the current serial app, which carries ot-sim's own Modbus RTU. PR #130 needs the fixes of its row in [§16](#16-new-and-extended-software) first; the spike's patch, `spikes/serial/pr130-serial.patch`, applies only up to the fork's commit `afbcba70` and has to be ported before it is used again. Modbus TCP remains the fallback |
-| The phenix `vrouter` app cannot log, set a syslog target, match an IPsec policy, or give each router its own NTP source; it filters only the `forward` chain; it takes only integer netem loss | `cm-vyos-config.sh` does the first four after boot, isp-rtr boots first, the 1 % loss replaces 0.1 %, and `netcheck` reports router-local traffic as unfiltered. Upstream follow-ups in §16. The script is unverified on VyOS until a VM run |
+| The phenix `vrouter` app cannot log, set a syslog target, or match an IPsec policy; it filters only the `forward` chain; it takes only integer netem loss | `cm-vyos-config.sh` does the first three after boot, the 1 % loss replaces 0.1 %, and `netcheck` reports router-local traffic as unfiltered. Upstream follow-ups in §16. The script is unverified on VyOS until a VM run |
 | Hardened systemd units are verified offline only | A seccomp emulation of the unit sandboxes checks them; it found that every HELICS federate died under `cm-federate@.service` (no `AF_NETLINK` for `getifaddrs`; `sched_setscheduler` and `mbind` are in the filtered `@resources`) and that `cm-bbmd.service` killed the BBMD at import (readline calls `setfsuid`), both fixed. A later review found four more of the kind, also fixed: `cm-wazuh-provision.service` filtered `setpriority`, which PAM calls in every `runuser`, and lacked the `@pkey` calls of the dashboard's Node 18 tool; `cm-guacamole.service` had no `HOME`, without which the Docker CLI under `ProtectHome` does not find its compose plugin; `fuxa.service` hid the directory where FUXA's OPC UA client keeps its certificates; and `cm-malcolm-provision` read `/proc/meminfo`, which `ProcSubset=pid` hides. The first VM run checks `DynamicUser` with `StateDirectory`, read-only paths, `MemoryDenyWriteExecute`, and `ProcSubset=pid` on `fuxa.service`, the federate units, and the Wazuh provisioning unit's Java tools at runtime, because `systemd-analyze` cannot |
 | `CM_REF` in `cm-sim` trails `sim/` changes (`OTSIM_REF` is pinned to ot-sim `15ce846f`) | It did trail once: with that image the cellar and packaging federates stopped at their first step. `cm-sim` now records the tree ids of the two packages (`sim/cherrymountain_sim`, `viz/cherrymountain_viz`) at `CM_REF`, and a test fails from the commit after a change to either until the pin and the ids move (`tests/soc/test_image_python.py`) |
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |

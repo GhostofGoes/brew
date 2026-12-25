@@ -42,7 +42,9 @@ start.
   vyconf backend) take the paths and tell a failure, the syslog target,
   `default-log`, the IPsec match on the utility's DNP3 rule, and whether
   fw-ot's first commit finishes inside the 10 minute wait on 1 vCPU.
-- ot-sim DNP3 across the IPsec tunnel (the spike used a link-status stub).
+- The IPsec tunnel with the suite of the range's phenix (IKEv2, AES-256, SHA-256, and
+  Diffie-Hellman group 19), and ot-sim DNP3 across it. The spike ran SHA-1 and group 2,
+  and used a link-status stub.
 - The MGMT nftables hook finds the guest's device on every MGMT member, and
   noble's `nft` takes `-D`.
 - `cm-bbmd` under systemd on ot-svc and bas-bbmd, foreign-device registration,
@@ -151,10 +153,12 @@ start.
   coordinator, and a whole VM, and see the plant go on. The unit runs the broker in its
   own sandbox from the second federation on, and has to find the one that the `helics`
   app started ([§15.9](DESIGN.md#159-operations)).
-- The `df_default` command's path through minimega on a cluster
-  ([§15.9](DESIGN.md#159-operations)).
-- The outage and CO₂ scenarios, SCORCH runs 1 to 5, a canceled run and its
-  `--cleanup`, and an e2e run.
+- The three forks with the range's own VMs
+  ([§16](DESIGN.md#16-new-and-extended-software)): a port forward after the restart of
+  its VM and of `phenix ui`, the mirror's port with `df_default=false` on each cluster
+  host, and `miniccc` after a lost connection.
+- The outage and CO₂ scenarios, SCORCH runs 1 to 5, a canceled run (its captures, its
+  impairment, and the breaker have to be undone within four minutes), and an e2e run.
 - The boot times of each layer, which are estimates.
 - The brand on the desktops and on xrdp as it looks on the screen. It was
   checked offline ([§15.11](DESIGN.md#1511-brand)).
@@ -312,7 +316,9 @@ start.
 - **Authentication on the ground truth:** OpenSearch security, and a token for
   the event API ([§15.9](DESIGN.md#159-operations)).
 - **Autotunnel forwards bound to `127.0.0.1`.** They listen on every interface
-  of the host today. It needs a listen address for minimega's `cc tunnel`.
+  of the host today. The range's minimega takes a listen address in `cc tunnel`, and
+  phenix has to use it ([§15.9](DESIGN.md#159-operations)). In a cluster, `phenix ui`
+  connects to the port on the VM's own host, so the address has to be a setting.
 - **A named OPC UA account for FUXA** in place of the anonymous operator
   session, if the range should not have that weakness.
 - **A move to Wazuh 5.** It is a new deployment
@@ -369,9 +375,10 @@ From [§15.10](DESIGN.md#1510-white-cell-3d-view-cm-viz):
 
 ## Upstream
 
-Until these land, the derived phenix container installs the forked
-`sceptre-phenix-apps` and the range runs on the phenix fork
-([§16](DESIGN.md#16-new-and-extended-software) has each change in full).
+The range runs on the branch `brew` of its forks of phenix, the phenix apps, and
+minimega, and [§16](DESIGN.md#16-new-and-extended-software) says what each branch adds.
+Bring those changes upstream, and go back to the official release when it has them all.
+These are open too:
 
 - **ot-sim: the BACnet module.** A version for upstream is on the fork branch
   `feat-bacnet-module`; the phenix `ot-sim` app's support for it is on
@@ -399,24 +406,15 @@ Until these land, the derived phenix container installs the forked
 - **A federate that hangs.** `cm-federation` sees a process that ended and a host that is
   gone, not a federate that stands still in a process that lives. The weather federate
   knows which ones are silent (`/api/v1/health`), and the coordinator could ask it.
-- **phenix `mirror` app:** `df_default=false` on the GRE port and the
-  capture-VM flow in `setupOVS` mode.
-- **phenix-apps `qos` and `pcap`:** a `cleanup` stage that does what their `stop` does
-  and accepts that nothing is left, so that `phenix experiment scorch --cleanup` works
-  with them. Then the `undo` component goes ([§15.6](DESIGN.md#156-scorch-pipelines)).
-- **phenix autotunnel:** tunnels for experiments started from the CLI, opened
-  again after a VM or `phenix ui` restart, and a way to read the host port.
-  Commit `ce11c193` on the fork's branch `feat-coffee-follow-ups` does the
-  first two; `ci-e2e-minimega`, the branch that the range uses, does not have
-  it ([§15.3](DESIGN.md#153-topology-modules-and-variants)).
-- **phenix `vrouter` app:** rule logging, a syslog target, an NTP source for
-  each router (on the fork's branch `fix-vrouter-ntp-label-interface`),
-  filtering of router-local traffic, fractional netem loss, an IPsec policy
-  match, and a Diffie-Hellman group (19) with SHA-256 for the tunnel, which runs
-  on VyOS's default group 2 today. Run the `vyos-ipsec` spike with it. The fork's branch `feat-vrouter-config-list` lets a scenario add its
-  own VyOS commands, which could replace most of `cm-vyos-config.sh`.
+- **phenix `vrouter` app:** rule logging, a syslog target, filtering of router-local
+  traffic, fractional netem loss, and an IPsec policy match. The fork's branch
+  `feat-vrouter-config-list` lets a scenario add its own VyOS commands, which could
+  replace `cm-vyos-config.sh`. Run the `vyos-ipsec` spike with the branch `brew`, to see
+  its SHA-256 suite on two routers.
+- **The `autotunnel` spike with the branch `brew`.** It tests a VM restart, a guest
+  reboot, a late VM, and a start from the CLI, and it has not run with the present loop.
 - **phenix serial app (PR 130):** reconnect the host's `socat` when a VM is
-  redeployed, and run the redeploy again with a minimega that has `7b0d0d4`, the
+  redeployed, and run the redeploy again: the range's minimega has `7b0d0d4`, the
   likely fix of the C2 client that did not come back
   ([§16](DESIGN.md#16-new-and-extended-software)).
 - **OpenPLC runtime:** a release with commit `5ff252e`, which bounds Snap7's reply
@@ -436,8 +434,8 @@ Until these land, the derived phenix container installs the forked
   runtime has the fault. Take the pin out when a release of OpenDSSDirect.py has a fix.
 - **SoH probes** for Modbus, BACnet, and OPC UA as first-class checks (a
   proposal).
-- **The e2e harness** entry for the ci slice, on the phenix fork's branch
-  `ci-e2e-minimega`.
+- **The e2e harness** entry for the ci slice, on the phenix fork's branches
+  `ci-e2e-minimega` and `brew`.
 - **Images:** `cm-otsim`, `cm-openplc`, and `cm-fuxa` are candidates for
   sceptre-phenix-images ([§15.7](DESIGN.md#157-images)).
 
@@ -453,11 +451,6 @@ Until these land, the derived phenix container installs the forked
   finished image has booted with the upgrade yet. Boot one image of the first build on
   the phenix host before you replace the others: a push to `main` publishes the new
   images as `latest`.
-- **os-prober in the phenix template.** The grub step of phenix's image template sees
-  the disks of the build host, so the grub menu of any image it builds can name the
-  host's system and wait 10 s at each boot. `INSTALL_UPDATES` turns os-prober off for the
-  images here. The setting belongs in `src/go/tmpl/templates/vmdb.tmpl` of the phenix
-  fork, before its grub step.
 - **Guacamole's Java.** The 1.6.0 image, the newest release, carries Temurin 21.0.7 and
   Tomcat 9.0.106 of June 2025. That Java has CVE-2026-114938 (remote code execution),
   which needs a CPU with AVX-512 VBMI. phenix's default CPU model, Broadwell, has none,

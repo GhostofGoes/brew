@@ -34,9 +34,11 @@ describes the range and lists what each directory holds.
   documentation as separate commits.
 - Every `*.zip` is in Git LFS. Run `git lfs pull` before the hooks: without the
   program ZIPs, some tests fail for a reason that is not your change.
-- The range runs on forks of phenix, of its apps, and of its image recipes.
-  They are other repositories, and `prek.toml` pins a commit of the apps
-  repository for the hooks that test the `cherrymountain` app
+- The range runs on forks of phenix, of its apps, of minimega, and of the image
+  recipes. They are other repositories. `prek.toml` pins a commit of the apps
+  repository for the hooks that test the `cherrymountain` app, `apps/Dockerfile` pins
+  the phenix image, and `tests/integration/dry_run.sh` and `USER_GUIDE.md` pin the
+  minimega image
   ([Companion repositories](.github/CONTRIBUTING.md#companion-repositories)).
   When a change here makes that pin stale, say so. Do not skip the hook.
 - The `cm-*` image configs are only in `images/`. Do not copy

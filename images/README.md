@@ -64,7 +64,8 @@ oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest
 - A published image already has `miniccc`. `cm-desktop` also has `protonuke`,
   and `cm-svc-protonuke.qc2` is published too: the copy of `cm-svc` with
   `protonuke` that inet-traffic runs. The workflow builds both programs from
-  the minimega commit that the phenix fork pins (`.github/e2e/minimega.ref`).
+  the commit of the minimega fork that the phenix fork pins
+  (`.github/e2e/minimega.ref`).
   A minimega of another version logs a warning about `miniccc` and still accepts
   the VM. If a VM does not report, put the copy of your minimega into the image
   with the `inject-miniexe` command below, while no VM runs from the image.

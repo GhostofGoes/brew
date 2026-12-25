@@ -114,7 +114,7 @@ In the range, `cm-viz.service` on sim-ctl runs
 `python -m cherrymountain_viz --source simctl`. Open it at
 `http://localhost:18090` with `phenix-tunneler` running
 ([USER_GUIDE.md](../USER_GUIDE.md#8-connect-from-your-own-computer)); on the
-phenix host itself, find the host port with `cc tunnel list sim-ctl` (guest
+phenix host itself, find the host port with `phenix vm forward list <experiment> sim-ctl` (guest
 port 8090), as for Grafana and the event API.
 
 ## Tests
