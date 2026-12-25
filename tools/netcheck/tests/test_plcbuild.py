@@ -60,6 +60,41 @@ def test_two_names_that_differ_only_by_case_are_refused() -> None:
     assert plcbuild.name_collisions(full) == []
 
 
+def program_checks(body: str) -> list[str]:
+    """plcbuild's problems with a program of one RIO output and one alarm bit."""
+    located = plcbuild.parse_located("  XV01_CMD AT %QX100.0 : BOOL;\n  TT01_ALM_HIGH AT %QX200.0 : BOOL;\n")
+    alarm = plcbuild.Alarm(name="TT01.ALM_HIGH", source="TT01.PV", kind="high", limit=1.0, delay_s=0.0)
+    source = f"PROGRAM p\n  VAR\n    XV01_CMD : BOOL := FALSE;\n  END_VAR\n{body}\nEND_PROGRAM\n"
+    return plcbuild.check(source, located, {}, [alarm])
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["  XV01_CMD := run;", "  xv01_cmd := run;", "  IF run THEN XV01_CMD := TRUE; END_IF;"],
+)
+def test_an_assignment_counts_in_any_case_and_place(body: str) -> None:
+    assert program_checks(body) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["", "  (* XV01_CMD := run; *)", "  (* off for now:\n  XV01_CMD := run;\n  *)", "  valve.XV01_CMD := run;"],
+)
+def test_an_output_that_no_statement_assigns_is_refused(body: str) -> None:
+    """The PLC would hold it at 0. An initial value is no assignment."""
+    assert program_checks(body) == ["XV01_CMD: RIO output is never assigned"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["  TT01_ALM_HIGH := FALSE;", "  x := 1; TT01_ALM_HIGH := FALSE;", "  IF run THEN TT01_Alm_High := FALSE; END_IF;"],
+)
+def test_a_program_must_not_assign_an_alarm_bit(body: str) -> None:
+    assert program_checks(f"  XV01_CMD := run;\n{body}") == [
+        "TT01_ALM_HIGH: alarm bits are generated; the program must not assign them"
+    ]
+
+
 def test_a_scan_count_must_use_the_task_interval() -> None:
     source: str = BREWHOUSE.replace(f"SCAN_MS : UDINT := {plcbuild.SCAN_MS};", "SCAN_MS : UDINT := 250;")
     assert source != BREWHOUSE
