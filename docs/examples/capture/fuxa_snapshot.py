@@ -57,7 +57,8 @@ a scenario, and writes a JSON file of engineering values by FUXA tag name:
   differ from a truncating runtime by 0.1 %.
 - **cellar**: what plc-cellar computes that one moment shows: the transfer is active
   when the transfer pump runs (``CEL.XFER.YS01.PV``) and the CIP permit is its
-  opposite; no entry permit is set, so every vessel's ``CIP_OK`` is 1; the carbonation
+  opposite; no entry permit is set, so a vessel's ``CIP_OK`` is 1 when it is empty (a
+  fermenter in profile stage 0, a bright tank at 5 % or less); the carbonation
   inhibit is 1 while the gas relay is open and 0 while it is closed (the PLC holds it
   for a delay after the relay closes, and the moments captured here are long past
   that); and plc-utilities's peer copies of these (``UTL.CIP.XS03`` to ``XS10``) take
@@ -215,6 +216,7 @@ def stage_packaging(
 PROFILE_FERMENT_F, PROFILE_REST_F, PROFILE_CRASH_F = 66.0, 70.0, 34.0
 PROFILE_LEAD_F, PROFILE_CRASH_BELOW_F = 1.0, 1.5
 PROFILE_LIMITS_F = (20.0, 90.0)
+CIP_EMPTY_PCT = 5.0  # BBT_FEED_MIN_LEVEL
 
 
 def profile_setpoint(stage: int, beer_f: float) -> float:
@@ -250,14 +252,17 @@ def stage_cellar(eng: dict[str, Any], kind: dict[str, str], tags: dict[str, Any]
     transfer = int(bool(eng.get("CEL.XFER.YS01.PV", 0)))  # the panel's own button is never pressed
     put("CEL.XFER.XS01.ACTIVE", transfer)
     put("CEL.XFER.XS02.CIP_PERMIT", 1 - transfer)
-    for n in range(11, 17):  # no entry permit is set, so no vessel is locked and every one may be cleaned
-        put(f"CEL.ENTRY.XS{n}.CIP_OK", 1)
+    # no entry permit is set, so an empty vessel may be cleaned
+    empty = [int(eng[f"CEL.PROFILE.KS0{n}.STAGE"] == 0) for n in range(1, 5)]
+    empty += [int(eng[f"CEL.{unit}.LT01.PV"] <= CIP_EMPTY_PCT) for unit in ("BBT201", "BBT202")]
+    for n, ok in enumerate(empty, start=1):
+        put(f"CEL.ENTRY.XS1{n}.CIP_OK", ok)
     put("CEL.SYS.XS01.CO2_INHIBIT", 0 if eng.get("CEL.SYS.XS01.CO2_OK", 0) else 1)
     # plc-utilities reads these from plc-cellar over the network.
     put("UTL.CIP.XS03.PV", transfer)
     put("UTL.CIP.XS04.PV", 1 - transfer)
-    for n in range(5, 11):
-        put(f"UTL.CIP.XS{n:02d}.PV", 1)
+    for n, ok in enumerate(empty, start=5):
+        put(f"UTL.CIP.XS{n:02d}.PV", ok)
 
 
 def main() -> int:

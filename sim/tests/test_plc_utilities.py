@@ -71,7 +71,7 @@ class Bench:
             UTL_CIP_XC01_CIRCUIT=circuit,
             **{f"UTL_CIP_ZS0{circuit}_PV": 1},
             UTL_CIP_XS04_PV=1,  # the cellar permits CIP
-            **{f"UTL_CIP_XS{circuit + 3:02d}_PV": 1},  # the vessel is not in entry
+            **{f"UTL_CIP_XS{circuit + 3:02d}_PV": 1},  # the vessel is empty and not in entry
             UTL_CIP_FS01_PV=int(flow),
         )
 
@@ -190,12 +190,15 @@ def test_a_number_that_is_no_circuit_selects_none(template: st_engine.CompiledPl
     assert b.step == 1 and b.pumps == (1, 1)
 
 
-def test_a_start_without_a_route_is_dropped(template: st_engine.CompiledPlc) -> None:
+@pytest.mark.parametrize("missing", ["UTL_CIP_ZS02_PV", "UTL_CIP_XS05_PV"])
+def test_a_start_without_a_route_is_dropped(template: st_engine.CompiledPlc, missing: str) -> None:
+    """The panel is not on the circuit, or the vessel is not empty (or in entry)."""
     b = Bench(template)
-    b.scan(2, UTL_CIP_XC01_CIRCUIT=2, UTL_CIP_XS04_PV=1, UTL_CIP_XS05_PV=1)  # the panel is not on it
+    b.line_up()
+    b.scan(2, **{missing: 0})
     b.command(START)
     assert b.step == 0 and b.plc.get("UTL_CIP_XC01_CMD") == 0
-    b.scan(20, UTL_CIP_ZS02_PV=1)  # swinging the panel later must not start the wash
+    b.scan(20, **{missing: 1})  # swinging the panel later must not start the wash
     assert b.step == 0
 
 

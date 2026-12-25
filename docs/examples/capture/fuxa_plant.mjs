@@ -161,14 +161,12 @@ for (const [name, port] of MODBUS.filter(([n]) => device(n))) {
   console.log('modbus up', name, '127.0.0.1:' + port);
 }
 
-// The batch engine reads three things of each fermenter from plc-cellar.
+// The batch engine reads two things of each fermenter from plc-cellar.
 function cellarLive(tag, raw) {
   const m = /^CEL\.FV10([1-4])\.DT01\.PV$/.exec(tag.name);
   if (m) { return Math.round(cellar.fv[Number(m[1]) - 1].extract * factor(tag)); }
   const l = /^CEL\.ENTRY\.XS0([1-4])\.LOCKED$/.exec(tag.name);
   if (l) { return cellar.fv[Number(l[1]) - 1].locked ? 1 : 0; }
-  const c = /^CEL\.ENTRY\.XS1([1-4])\.CIP_OK$/.exec(tag.name);
-  if (c) { return cellar.fv[Number(c[1]) - 1].cipOk ? 1 : 0; }
   return raw;
 }
 

@@ -22,6 +22,7 @@ FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "gener
 SCAN_NS: int = 100_000_000  # the task interval: 100 ms
 SETTLE: int = 600  # scans a reading must hold before it ends a stage (60 s)
 EMPTY, FERMENTING, REST, CRASH = 0, 1, 2, 3
+VESSELS: tuple[str, ...] = ("FV101", "FV102", "FV103", "FV104", "BBT201", "BBT202")  # as the permits
 
 
 @pytest.fixture(scope="module")
@@ -56,6 +57,16 @@ class Bench:
             2,
             **{f"CEL_FV10{n}_DT01_PV": round(extract * 100), f"CEL_FV10{n}_TT01_PV": round(temp_f * 100)},
         )
+
+    def heads(self, psia: float) -> None:
+        """What every vessel's head pressure transmitter reads."""
+        self.scan(2, **{f"CEL_{v}_PT01_PV": round(psia * 100) for v in VESSELS})
+
+    def locked(self) -> list[int]:
+        return [self.plc.get(f"CEL_ENTRY_XS0{n}_LOCKED") for n in range(1, 7)]
+
+    def cip_ok(self) -> list[int]:
+        return [self.plc.get(f"CEL_ENTRY_XS1{n}_CIP_OK") for n in range(1, 7)]
 
     def stage(self, n: int) -> int:
         return self.plc.get(f"CEL_PROFILE_KS0{n}_STAGE")
@@ -421,15 +432,17 @@ def test_a_restart_of_the_plc_does_not_end_an_entry(template: st_engine.Compiled
     """The permits and the violation alarms used to clear, and with them the
     lockout of a vessel with a person in it."""
     b = Bench(template)
-    b.scan(3)
+    b.heads(12.1)
     b.plc.set("CEL_ENTRY_HS02_ENTRY", 1)
     b.plc.set("CEL_ENTRY_HS05_ENTRY", 1)
     b.scan(3)
     b.restart()
     b.scan(1, CEL_FV102_TT01_PV=8000, CEL_BBT201_TT01_PV=8000)  # warm: both valves would open
     b.scan(3)
-    assert [b.plc.get(f"CEL_ENTRY_XS0{n}_LOCKED") for n in range(1, 7)] == [0, 1, 0, 0, 1, 0]
-    assert b.plc.get("CEL_ENTRY_XS12_CIP_OK") == 0 and b.plc.get("CEL_ENTRY_XS11_CIP_OK") == 1
+    assert b.locked() == [0, 1, 0, 0, 1, 0]
+    assert b.cip_ok() == [0] * 6  # no head pressure read yet, so no vessel is known to be empty
+    b.heads(12.1)
+    assert b.cip_ok() == [1, 0, 1, 1, 0, 1]
     assert b.plc.get("CEL_FV102_TV01_CMD") == 0 and b.plc.get("CEL_BBT201_TV01_CMD") == 0
     assert violations(b) == [0] * 6  # a start is no violation
     b.scan(1, CEL_FV102_TV01_CMD=1)
@@ -440,6 +453,55 @@ def test_a_restart_of_the_plc_does_not_end_an_entry(template: st_engine.Compiled
     b.plc.set("CEL_ENTRY_HS02_ENTRY", 0)
     b.scan(2)
     assert violations(b) == [0] * 6 and b.plc.get("CEL_ENTRY_XS02_LOCKED") == 0
+
+
+def test_only_an_empty_vessel_permits_cip(template: st_engine.CompiledPlc) -> None:
+    """The permit was off only during an entry, so a wash ran hot caustic into 3,500 L
+    of beer. It needs an empty vessel, and a reading that says so."""
+    b = Bench(template)
+    b.scan(700)
+    assert b.cip_ok() == [0] * 6  # every input is 0: not read yet, and not empty
+    b.heads(12.1)
+    assert b.cip_ok() == [1] * 6
+    b.beer(1, 0.6, 66.0)  # the first wort of a knockout
+    b.beer(2, 12.8, 66.0)
+    b.beer(4, 2.9, 34.0)
+    b.scan(2, CEL_BBT201_LT01_PV=900, CEL_BBT202_LT01_PV=51)
+    assert b.cip_ok() == [0, 0, 1, 0, 0, 0]
+    b.beer(4, 0.0, 34.0)  # the density meter drops out ...
+    b.scan(SETTLE - 10)
+    assert b.cip_ok()[3] == 0
+    b.scan(10)  # ... or the vessel was racked: known after a minute
+    b.scan(2, CEL_BBT202_LT01_PV=50)  # what the closed outlet leaves in the tank
+    assert b.cip_ok() == [0, 0, 1, 1, 0, 1]
+    b.heads(24.0)  # a bright tank keeps its head when it is emptied, and may be washed
+    assert b.cip_ok() == [0, 0, 1, 1, 0, 1]
+    # rio-cellar restarted: it answers 0 for everything, beer or not
+    b.scan(700, **{f"CEL_{v}_PT01_PV": 0 for v in VESSELS}, CEL_FV102_DT01_PV=0, CEL_BBT201_LT01_PV=0)
+    assert b.cip_ok() == [0] * 6
+
+
+def test_an_entry_permit_is_never_refused_or_dropped(template: st_engine.CompiledPlc) -> None:
+    """The lockout only shuts things off, so it takes a permit whatever the vessel
+    reads: full, under pressure, or with a transmitter that failed. Nothing but the
+    entry supervisor ends it."""
+    b = Bench(template)
+    b.scan(3)
+    b.heads(22.6)
+    b.beer(2, 12.8, 66.0)
+    b.scan(2, CEL_BBT201_LT01_PV=900, CEL_BBT202_PT01_PV=0)
+    b.scan(2, **{f"CEL_ENTRY_HS0{n}_ENTRY": 1 for n in range(1, 7)})
+    assert b.locked() == [1] * 6 and b.cip_ok() == [0] * 6
+    b.beer(1, 14.0, 64.0)  # a knockout went into it
+    b.scan(700)
+    b.heads(0.0)
+    b.scan(700)
+    assert b.locked() == [1] * 6
+    b.restart()
+    b.scan(700)
+    assert b.locked() == [1] * 6 and violations(b) == [0] * 6
+    b.scan(2, CEL_ENTRY_HS05_ENTRY=0)
+    assert b.locked() == [1, 1, 1, 1, 0, 1]
 
 
 def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(template: st_engine.CompiledPlc) -> None:
@@ -495,6 +557,9 @@ def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(te
     assert bright_alarm_s == 0  # nor was a bright tank for its 90
     truth = fed.crew.truth()
     assert truth["racked_bbl"] >= 27.0 and truth["dirty_fills"] == {}
+    # the emptied FV-104 may be washed, and a fermenter with beer in it may not
+    assert not fvs["FV104"].filled
+    assert (plc.get("CEL_ENTRY_XS14_CIP_OK"), plc.get("CEL_ENTRY_XS12_CIP_OK")) == (1, 0)
 
 
 @pytest.mark.parametrize("driver", ["autopilot", "plc-cellar"])
