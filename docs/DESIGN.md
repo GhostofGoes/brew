@@ -3769,9 +3769,11 @@ The `cc` validators run on the phenix host; `tests/soc` runs each one on output
 that must pass and on output that must fail. Run 0's `break` step waits without
 a time limit until somebody clicks **Exit** in its terminal on the run's page in
 the phenix UI, because `phenix ui` does the run and not the command that started
-it. In the scripted session, a session that the server ends before its 90 s are
-over fails the step. The session does not prove the login on the EWS (xrdp draws
-its error screen too); Wazuh rule 100402 in `expect-wazuh` does. The
+it. The `vendor-session` step fails when the server ends the session before its
+90 s are over. It does not prove the login on the EWS (xrdp draws its error
+screen too); Wazuh rule 100402 in `expect-wazuh` does. The `plc-status` step also
+reads the upload's log for the start of the new program, because the runtime
+keeps the old one running when it rejects an upload. The
 `expect-malcolm` step matches the start of a Suricata signature or Zeek notice
 name, because Malcolm indexes `rule.name` as a keyword. None of the runs has run
 on a range. Not in them yet: `loop` with `replace` to randomize event times and

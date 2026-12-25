@@ -3785,7 +3785,9 @@ spec:
   # runs each one on output that must pass and on output that must fail.
   # cc runs commands as root, so the steps on the EWS switch to the first technician's
   # account: the events of cm_plc_tool.py then name a person. Timing: the program compile
-  # on the PLC takes several minutes, so `settle` waits before the status check.
+  # on the PLC takes several minutes, so `settle` waits before the status check. That check
+  # also reads the upload's log for the start of the new program, because the PLC keeps the
+  # old one running when it rejects an upload.
   - name: scorch
     metadata:
       components:
@@ -3859,7 +3861,7 @@ spec:
           - hostname: ews
             start:
             - type: exec
-              args: . /etc/cherrymountain/ridgeline.env && runuser -u "$VENDOR_EWS_USER" -- python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py status --plc plc-cellar --host 10.20.10.12
+              args: grep event=plc_start /var/log/cm-plc-reupload.log && . /etc/cherrymountain/ridgeline.env && runuser -u "$VENDOR_EWS_USER" -- python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py status --plc plc-cellar --host 10.20.10.12
               wait: true
               validator: grep -q 'STATUS:RUNNING'
       - name: expect-wazuh

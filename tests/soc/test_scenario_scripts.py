@@ -195,3 +195,17 @@ def test_the_plc_tool_runs_as_a_technician() -> None:
     assert commands
     for command in commands:
         assert re.search(r'runuser -u "\$VENDOR_EWS_USER" -- python3 -I \S+/cm_plc_tool\.py ', command), command
+
+
+def test_a_failed_upload_fails_the_status_step(tmp_path: Path) -> None:
+    """The upload runs in the background, so only its log says how it ended. After an upload that the
+    runtime rejects, the old program still runs, and the status alone looks right."""
+    commands: dict[str, str] = {name: c["args"] for name, _, c in _cc_commands() if name in ("plc-reupload", "plc-status")}
+    log: str = commands["plc-reupload"].rpartition(" > ")[2].split()[0]
+    script: str = commands["plc-status"].replace(log, str(tmp_path / "log"))
+    script = script.replace("/etc/cherrymountain/ridgeline.env", str(INJECTS / "guacamole/ridgeline.env"))
+    for last_event, passes in (("plc_failed", False), ("plc_start", True)):
+        event: str = "event={} plc=plc-cellar host=10.20.10.12 user=ridgeline-akim\n"
+        (tmp_path / "log").write_text(event.format("plc_upload") + event.format(last_event))
+        result = subprocess.run(["bash", "-c", f"runuser() {{ :; }}\n{script}"], timeout=30, check=False)
+        assert (result.returncode == 0) == passes, last_event
