@@ -2241,15 +2241,15 @@ run.
 - The filler's supply is the beer line (`cellar/beer.supply_psia`): the head of
   the bright tank whose outlet is open and that holds beer, and 0 otherwise. The
   bowl's own pressure (`PKG.FILLER.PT01.PV`, absolute) reads the air, 12.1 psia, with
-  the product valve shut. A filler without product holds on its low bowl and unholds when a tank is on
-  line again, and the keg filler does the same. Both also hold while the CO₂
-  header is under 20 psig, and every machine while the compressed air is under
-  60 psig (stop reason 25). The low-bowl switch (`PKG.FILLER.LSL01.PV`) reads
-  the beer line and the bowl, whatever else holds the filler, so its alarm
-  comes with a lost supply and not with a jam. BBT-202's low-level switch
-  (`cellar/beer.tank_empty`) makes at 6 %, above the 5 % at which plc-cellar shuts
-  the outlet: with it made, the lost supply is a wait for beer and not an alarm
-  ([§6.5](#65-alarm-philosophy-isa-182)).
+  the product valve shut. A filler without product holds on its low bowl and
+  unholds when a tank is on line again, and the keg filler does the same. Both
+  also hold while the CO₂ header is under 20 psig, and every machine while the
+  compressed air is under 60 psig (stop reason 25). The low-bowl switch
+  (`PKG.FILLER.LSL01.PV`) reads the beer line and the bowl, whatever else holds
+  the filler, so its alarm comes with a lost supply and not with a jam. BBT-202's
+  low-level switch (`cellar/beer.tank_empty`) makes at 6 %, above the 5 % at which
+  plc-cellar shuts the outlet: with it made, the lost supply is a wait for beer and
+  not an alarm ([§6.5](#65-alarm-philosophy-isa-182)).
 - **A PLC that stops writes 0 to every output.** OpenPLC v4.3.2 does it on a
   `stop-plc`, on a program upload (the PLC is stopped before the compile and
   stays stopped until it is started), on an orderly end of the service, and
