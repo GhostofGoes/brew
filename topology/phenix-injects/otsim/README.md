@@ -132,7 +132,7 @@ async def main():
     async with BAC0.start(ip="10.20.30.12/24") as bacnet:
         print(await bacnet.read("10.30.10.22 analogInput 1 presentValue"))         # cellar CO2 sensor 1, ppm
         await bacnet._write("10.30.10.22 binaryOutput 1 presentValue active - 8")  # purge fan 1 on, priority 8
-        await asyncio.sleep(15)                                                    # one building-federate step is 10 s
+        await asyncio.sleep(15)                                                    # the command reaches the fan, and its status comes back
         print(await bacnet.read("10.30.10.22 binaryInput 1 presentValue"))         # fan 1 status: active
         await bacnet._write("10.30.10.22 binaryOutput 1 presentValue null - 8")    # give the fan back
 

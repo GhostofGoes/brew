@@ -598,7 +598,8 @@ flowchart LR
 
     A reading ends a stage only once it has held for a minute, so a density
     meter that drops out for a few seconds does not empty a vessel or end a
-    fermentation. The four recipe values are the operator's, within the setpoint limits.
+    fermentation. Beer in stage 2 or 3 that reads 7 °P or more for a minute goes
+    back to stage 1: a brew has gone in on top of it. The four recipe values are the operator's, within the setpoint limits.
     With `AUTO` clear, the fermenter's setpoints are the operator's again. Beer
     the program did not see being filled (after a start of the PLC) is taken as
     crashed when it is under 60 °F and as starting its rest otherwise, so a
@@ -619,9 +620,9 @@ flowchart LR
     written spunding setpoint cannot move: a setpoint above the MAWP ends in
     repeated lifts and rising room CO₂, not unbounded vessel pressure.
   - The dry-hop sequence purges with CO₂ before dosing. The dose is 60 s of open
-    dose valve, counted while it is open, so an entry or a CO₂ inhibit in the
-    middle holds the rest of it and does not start it over. Withdrawing the
-    request ends the sequence.
+    dose valve, counted while it is open, so an entry in the middle holds the
+    rest of it and does not start it over. The CO₂ inhibit holds the purge, not
+    the dose, which uses no CO₂. Withdrawing the request ends the sequence.
   - Cold crash ramp rate is limited so the glycol plant isn't overloaded.
   - BBT carbonation targets volumes computed from temperature and absolute
     pressure ([§9.3](#93-models)). The stone closes while the head is more
@@ -793,7 +794,7 @@ isolated demos.
 
 | # | From → to | Mechanism | Observable effect |
 |---|---|---|---|
-| 1 | Brewhouse → cellar | ISA-88 unit-to-unit transfer at knockout. The FUXA batch engine reserves a fermenter that is empty, not in entry, and not in CIP. Nothing checks that it is clean, and plc-cellar confirms nothing. The simulation routes the wort by the same order (the fermenter that is being filled, else the first empty one), without the permits ([§9.4](#94-time-and-initial-state)) | Batch waits if no FV is ready |
+| 1 | Brewhouse → cellar | ISA-88 unit-to-unit transfer at knockout. The FUXA batch engine reserves a fermenter that is empty and not in entry. Nothing checks that it is clean or that no CIP runs in it, and plc-cellar confirms nothing. The simulation routes the wort by the same order (the fermenter that is being filled, else the first empty one), without the permits ([§9.4](#94-time-and-initial-state)) | Batch waits if no FV is ready |
 | 2 | Brewhouse → utilities | Steam demand (mash, boil); HLT/CLT draw; glycol load spike at knockout (HX stage 2) | Boiler kW swings; chiller stages up |
 | 3 | Cellar ↔ utilities | Glycol demand from the jackets of the fermenters and bright tanks; CO₂ draw for purge and carbonation; CIP requests. Back: the glycol supply's temperature and pressure set the jackets' cooling, and the CO₂ supply pressure drives the stones | Glycol supply temperature rises during a crash; a stopped glycol pump lets the beer warm; a closed CO₂ supply ends carbonation |
 | 4 | Utilities ↔ cellar | plc-utilities reads the CIP-permit and transfer status from plc-cellar over peer Modbus (east–west L1 traffic) | CIP blocked during a transfer. The reverse is not built: plc-cellar reads no CIP status, and a transfer into a vessel in CIP or in entry is neither blocked nor alarmed ([future work](FUTURE_WORK.md#control-and-safety)) |
@@ -854,7 +855,7 @@ host is in the path:
 | CO₂ at or above 30,000 ppm in any area (cellar, bulk tank, filler, cold room) | The shutoff relay drops: the bulk CO₂ valve closes through its solenoid, and plc-utilities latches the shutoff until the operator resets it with the relay healthy for 60 s. A leak on the supply piping stops as the header bleeds down |
 | Gas-detection panel failed (`gas-detection` event) | Both relays drop: carbonation is inhibited and the CO₂ supply shuts off (loss of detection fails closed). The readings stay at their last value, and no tier or horn is on. The purge fans and the area exhaust run, because nothing watches the rooms |
 | rio-utilities or the FIELD-UTL link down | The valve still closes on a trip (its solenoid is on the relay, not the RIO); plc-utilities keeps the last input values, so its latch may not set. The same RIO heartbeat would close this gap ([§19](#19-risks-and-open-questions)) |
-| plc-utilities stopped, or a rogue write of 1 to the valve's coil | A stop writes 0 to every output, so the CO₂ valve closes, and the glycol pumps, the chiller, the boiler, and the air compressor stop, until the utilities autopilot takes over after 300 s. None for the trip: the solenoid has no power while the relay is open. The write is detected (Suricata 9000170/9000171, Zeek `Life_Safety_Write`, [§14](#14-blue-team-monitoring)). Without a PLC the utilities autopilot latches the same way and reopens 600 s after the relay is healthy |
+| plc-utilities stopped, or a rogue write of 1 to the valve's coil | None for the trip: the solenoid has no power while the relay is open. A stop writes 0 to every output, so the CO₂ valve closes, and the glycol pumps, the chiller, the boiler, and the air compressor stop, until the utilities autopilot takes over after 300 s. The write is detected (Suricata 9000170/9000171, Zeek `Life_Safety_Write`, [§14](#14-blue-team-monitoring)). Without a PLC the utilities autopilot latches the same way and reopens 600 s after the relay is healthy |
 
 **CO₂ supply shutoff at tier 3 (Denver IFC 5307 §IV.A.4.b, §8.c.ii).** The
 policy wants an automatic shutoff of the CO₂ supply at 30,000 ppm that fails
@@ -1704,10 +1705,9 @@ names CoolProp, it is the reference value.
     be finished beer when the second arrives. So the kinetics of the knockout
     target run at 1× until the vessel is full, until no brew is left in the
     brewhouse and none has arrived for 2 h, or until 12 h after its first wort.
-    A double batch then ends at the strength of one
-    proper batch, with the autopilot and with plc-cellar in control
-    (`test_cellar_flow.py`, `test_plc_cellar.py`). In the ci variant no brewhouse
-    federate says that a second brew is coming, and only the 2 h apply.
+    A double batch then ends at the strength of one proper batch, with the
+    autopilot and with plc-cellar in control (`test_cellar_flow.py`,
+    `test_plc_cellar.py`).
 - **Where the wort goes.** The knockout target is the fermenter that is being
   filled, else the lowest-numbered empty one, which is the batch engine's order
   too. A brew arrives at the knockout's temperature and at the kettle's
