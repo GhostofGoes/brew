@@ -165,7 +165,7 @@ def overview(plant: Plant) -> Screen:
         c.number(x + 24, 150, f"CEL.{bbt}.LT01.PV", digits=0, size=14, anchor="middle")
         c.number(x + 24, 170, f"CEL.{bbt}.AT01.PV", digits=1, size=11, anchor="middle", bold=False)
         c.flags(x + 8, 244, f"CEL.{bbt}.PT01.PV")
-    c.pipe_run([(838, 200), (864, 200)], "beer", 4, flow="CEL.BBT202.XV01.CMD")
+    c.pipe_run([(838, 200), (864, 200)], "beer", 4, flow="PKG.FILLER.XV01.CMD")
     c.arrow(868, 200)
     c.label(446, 300, "°F and °P in a fermenter; level % and CO2 volumes in a bright tank", size=9)
     status(c, 446, 322, "Transfer running", "CEL.XFER.YS01.PV")
@@ -250,7 +250,7 @@ def overview(plant: Plant) -> Screen:
     for i in range(4):
         c.gauge(50 + i * 62, 620, 12, 126, f"FAC.VENT.AT0{i + 1}.PV", 0, 35000, normal=(0, 5000), digits=0,
                 unit="", caption=f"Sensor {i + 1}")
-    c.label(140, 782, "ppm; marks at 5,000, 15,000, and 30,000", size=9, anchor="middle")
+    c.label(140, 782, "ppm; band to 5,000, marks at 15,000 and 30,000", size=9, anchor="middle")
     c.fan(318, 630, "FAC.VENT.FAN01.PV")
     c.fan(356, 630, "FAC.VENT.FAN02.PV")
     c.label(337, 660, "purge fans", size=10, anchor="middle")
@@ -475,7 +475,8 @@ def cellar(plant: Plant) -> Screen:
             c.pipe_run([(cx, 352), (cx, 388)], "beer", 3)
         c.pipe_run([(84, 388), (784, 388), (784, 300), (812, 300)], "beer", flow="CEL.XFER.YS01.PV")
         c.pipe_run([(932, 330), (1008, 330)], "beer")
-        # The tank's valve is open whenever it holds beer; beer flows while the filler takes it.
+        # The tank's valve is open whenever it holds beer: the pipe moves while the bottle
+        # filler takes beer. The keg filler's draw has no valve or flow tag to show it by.
         c.pipe_run([(1128, 330), (1214, 330)], "beer", flow="PKG.FILLER.XV01.CMD")
     for i, fv in enumerate(FVS):
         _fermenter(c, 34 + i * 182, 100, fv, i + 1, whole)
@@ -489,7 +490,7 @@ def cellar(plant: Plant) -> Screen:
             _bright_tank(c, 812 + j * 196, 110, bbt)
         c.valve(1166, 330, "CEL.BBT202.XV01.CMD")
         c.arrow(1224, 330)
-        c.label(1214, 316, "to the filler", size=10, anchor="end")
+        c.label(1214, 316, "to the bottle filler", size=10, anchor="end")
 
     c.trend(20, 520, 500, 284, "Fermenters °F, last hour", [
         (f"CEL.{fv}.TT01.PV", fv[2:], color) for fv, color in zip(FVS, FV_COLORS, strict=True)
@@ -1015,16 +1016,18 @@ CO2_STEPS: tuple[float, ...] = (0.0, 5000.0, 15000.0, 30000.0)
 #: The cellar's plan: the room's size.
 ROOM_W: int = 610
 ROOM_H: int = 350
-#: The low sensors on the plan, in the places the white cell's 3D cellar has them
-#: (``viz/.../scenes/cellar.js``): each one's mark on the wall, the way its line
-#: takes between two vessels, and the corner of its reading.
+#: The low sensors on the plan, on the walls where the white cell's 3D cellar has
+#: them (``viz/.../scenes/cellar.js``): each one's mark on the wall, the way its line
+#: takes between two vessels, and the corner of its reading. Sensor 1 hangs behind
+#: FV-101 there, and is drawn in the gap beside it.
 CO2_SENSORS: tuple[tuple[tuple[int, int], str, tuple[int, int]], ...] = (
     ((117, 10), "V164", (60, 164)),
     ((307, 10), "V164", (236, 164)),
     ((10, 287), "H60", (60, 250)),
-    ((500, 10), "V164", (412, 164)),
+    ((416, 10), "V164", (412, 164)),
 )
-#: The purge fans in the plan's left wall: how far down it each one is.
+#: The purge fans in the plan's left wall, with sensor 3 between them as in the 3D
+#: cellar: how far down it each one is (not to scale).
 PURGE_FANS: tuple[int, int] = (196, 326)
 
 
