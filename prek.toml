@@ -310,14 +310,15 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tools/(netcheck|lint)/|images/cm-[^/]+\.yml$|sync\.py$|brand/|topology/phenix-injects/(bbmd|vrouter|guacamole)/)'
+files = '^(tools/(netcheck|lint)/|images/cm-[^/]+\.yml$|tests/integration/Dockerfile\.otsim$|spikes/serial/build_otsim\.sh$|sync\.py$|brand/|topology/phenix-injects/(bbmd|vrouter|guacamole)/)'
 pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
-# The script that selects the images of a run of the Images workflow: the
-# rules for each event, the registry tags, and the comparison of two commits
-# in a small git repository.
+# The scripts of the Images workflow. The one that selects the images of a run:
+# the rules for each event, the registry tags, and the comparison of two commits
+# in a small git repository. The one that compares the phenix defaults in the
+# image configs with phenix: its parser, on a small example.
 id = "cm-ci-tests"
 groups = ["test"]
 name = "pytest (CI scripts)"

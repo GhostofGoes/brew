@@ -3,7 +3,8 @@
 A build takes about 20 minutes and boots nothing, so a mistake in what a script
 writes into the image shows only on a running range. These tests hold what went
 wrong once: the OpenPLC Editor's launcher, the default browser, packages that
-pip picks by itself, and drop-ins that the unit lint did not read.
+pip picks by itself, and drop-ins that the unit lint did not read. They also hold
+the ot-sim of the integration test to the one of the image.
 """
 
 from __future__ import annotations
@@ -97,6 +98,30 @@ def test_the_default_browser_of_the_ews_is_chromium() -> None:
     for defaults in ("/etc/xdg/xfce4/helpers.rc", "/etc/xdg/xdg-xubuntu/xfce4/helpers.rc"):
         assert defaults in text
     assert "x-www-browser gnome-www-browser" in text
+
+
+# --- cm-otsim: the same ot-sim everywhere ------------------------------------
+
+
+def test_the_integration_test_builds_the_ot_sim_of_the_image() -> None:
+    """The same commit, patch, and versions, or the test proves another ot-sim.
+    The serial spike builds the commit too, but no Python, so it needs no patch."""
+    image: str = _script(ROOT / "images" / "cm-otsim.yml")
+    dockerfile: str = (ROOT / "tests" / "integration" / "Dockerfile.otsim").read_text(encoding="utf-8")
+    spike: str = (ROOT / "spikes" / "serial" / "build_otsim.sh").read_text(encoding="utf-8")
+    refs: list[list[str]] = [
+        re.findall(r"^\s*(?:ARG )?OTSIM_REF=\D*?([0-9a-f]{40})\b", text, re.MULTILINE)
+        for text in (image, dockerfile, spike)
+    ]
+    assert len(refs[0]) == 1 and refs[0] == refs[1] == refs[2], refs
+    for text in (image, dockerfile):
+        assert "sed -i 's/^FULL_STATUS_STEPS = 60$/FULL_STATUS_STEPS = 1/'" in text
+        assert "grep -qx 'FULL_STATUS_STEPS = 1'" in text
+    held: dict[str, str] = dict(line.split("==") for line in _heredoc(image, "/tmp/constraints.txt").split())
+    pins: list[tuple[str, str]] = re.findall(r'"([\w.-]+)==([\w.]+)"', dockerfile)
+    assert {package for package, _ in pins} == {"helics", "pydantic", "pyzmq"}
+    for package, version in pins:
+        assert held[package] == version, f"Dockerfile.otsim: {package}"
 
 
 # --- pip: every version is ours, not that of the day of the build ------------
