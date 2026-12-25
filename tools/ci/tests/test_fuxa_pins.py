@@ -12,6 +12,7 @@ ROOT: Path = Path(__file__).resolve().parents[3]
 IMAGE: str = (ROOT / "images" / "cm-fuxa.yml").read_text(encoding="utf-8")
 SLICE: str = (ROOT / "tests" / "integration" / "ci_slice_docker.sh").read_text(encoding="utf-8")
 CONTAINER: str = (ROOT / ".devcontainer" / "Dockerfile").read_text(encoding="utf-8")
+ARM64: str = (ROOT / "tools" / "arm64" / "arm64_image.py").read_text(encoding="utf-8")
 NODE: str = r"(?m)^ *(?:ARG )?NODE_VERSION=([\d.]+)$"
 
 
@@ -33,8 +34,11 @@ def test_the_integration_test_installs_the_modbus_driver_of_the_image() -> None:
 
 def test_the_test_hooks_run_on_the_node_of_the_image() -> None:
     """The batch engine's tests run it on the Node.js that runs it in the range."""
+    sha256: str = one(r"NODE_SHA256=(\w+)", IMAGE)
     assert one(NODE, CONTAINER) == one(NODE, IMAGE)
-    assert one(r"NODE_SHA256_AMD64=(\w+)", CONTAINER) == one(r"NODE_SHA256=(\w+)", IMAGE)
+    assert one(r"NODE_SHA256_AMD64=(\w+)", CONTAINER) == sha256
+    # tools/arm64 replaces the hash of the x64 tarball with the one of the arm64 tarball.
+    assert one(r"NODE_SHA256_ARM64=(\w+)", CONTAINER) == one(rf'"{sha256}",\s+"(\w+)"', ARM64)
 
 
 @pytest.mark.parametrize(
