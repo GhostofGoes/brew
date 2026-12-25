@@ -5,7 +5,8 @@
 #   one ST file --strucpp (pinned)--> generated.cpp / .hpp / generated_debug.cpp
 #   + defines.h (PROGRAM_MD5) + strucpp runtime headers + conf/*.json  --> ZIP
 #
-# Output: topology/phenix-injects/openplc/plc-cellar.zip (a Git LFS file). The runtime
+# Output: topology/phenix-injects/openplc/plc-cellar.zip (a Git LFS file), and the
+# program's debug map for the app's tests (fixtures/debug_map-plc-cellar.json). The runtime
 # (v4.3.x is strucpp based) compiles the C++ on the PLC at upload time, so the
 # ZIP holds sources, not binaries. The build is reproducible: the same inputs
 # give the same bytes (pack_zip.py fixes timestamps and entry order).
@@ -83,6 +84,11 @@ node "${here}/gen_program.mjs" "${STRUCPP_DIR}" "${program}" "${work}/gen" "${md
 
 target="${out}"
 [ "${check}" = 0 ] || target="${work}/plc-cellar.zip"
+# The app's tests read the debug map of this program, which the ZIP does not carry.
+fixture="${root}/apps/cherrymountain_apps/cherrymountain/tests/fixtures/debug_map-plc-cellar.json"
+if [ "${check}" = 0 ] && [ -z "${OUT:-}" ]; then
+  cp "${work}/gen/debug_map.json" "${fixture}"
+fi
 python3 -I "${here}/pack_zip.py" \
   --generated "${work}/gen" \
   --runtime-include "${STRUCPP_DIR}/src/runtime/include" \
