@@ -2992,6 +2992,16 @@ spec:
         proto: tcp
         port: 1515
         wait: 5m
+      - src: ot-svc
+        dst: wazuh|IF0
+        proto: tcp
+        port: 1514
+        wait: 5m
+      - src: ot-svc
+        dst: wazuh|IF0
+        proto: tcp
+        port: 1515
+        wait: 5m
       - src: hmi-brewhouse
         dst: wazuh|IF0
         proto: tcp
@@ -3665,8 +3675,8 @@ spec:
         - name: chrony-serving
           executor: bash
           testScript: |
-            chronyc -n tracking | grep -E 'Leap status'
-          testStdout: Leap status
+            chronyc -n tracking | grep -E '^Leap status *: Normal'
+          testStdout: Normal
       hostProcesses:
         inet-traffic:
         - protonuke

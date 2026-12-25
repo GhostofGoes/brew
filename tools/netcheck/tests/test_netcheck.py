@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from conftest import edit_yaml, node_of, ruleset, vrouter_host
 
 from netcheck import checks, conduits, plan
@@ -272,6 +275,28 @@ def test_a_probe_with_the_packet_of_another_protocol_is_caught(tree: Path) -> No
 
     edit_yaml(scenario(tree), swap)
     assert has(run(tree), "'udp', 53", "udpPacketBase64 is not the packet of its conduit")
+
+
+@pytest.mark.parametrize("variant", ["full", "lite"])
+@pytest.mark.parametrize(("leap", "passes"), [("Normal", True), ("Not synchronised", False)])
+def test_the_chrony_check_needs_a_synchronized_clock(
+    repo: Path, tmp_path: Path, variant: str, leap: str, passes: bool
+) -> None:
+    """chronyc prints the `Leap status` label in every state."""
+    chronyc: Path = tmp_path / "chronyc"
+    chronyc.write_text(f"#!/bin/sh\necho 'Stratum         : 10'\necho 'Leap status     : {leap}'\n")
+    chronyc.chmod(0o755)
+    doc: dict[str, Any] = yaml.safe_load(scenario(repo / "topology", variant).read_text())
+    soh = next(a for a in doc["spec"]["apps"] if a["name"] == "soh")["metadata"]
+    test = next(t for t in soh["hostCustomTests"]["ot-svc"] if t["name"] == "chrony-serving")
+    out: str = subprocess.run(
+        ["bash", "-c", test["testScript"]],
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+    assert (test["testStdout"] in out) is passes
 
 
 def test_a_stale_dns_zone_is_caught(tree: Path) -> None:
