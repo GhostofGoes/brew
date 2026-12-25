@@ -63,8 +63,8 @@ if want fuxa; then
 
   # baseline-brew-day: the real batch engine brewing against the stand-in brewhouse PLC.
   # The values are the plant's at 11:00; the phase, step, and batch tags are the
-  # brewhouse PLC port's. A phase takes about 18 s, so both pictures, taken 25 s
-  # after the request, show the brew in its first two phases.
+  # brewhouse PLC port's. The first phase takes about half a minute, so the two
+  # pictures, taken from 25 s after the request, show the brew in its first two phases.
   "${RUN}" up scada "${SNAP}/midday.json" live | tail -1
   sleep 12
   curl -sS "http://127.0.0.1:18181/request?n=1" > /dev/null

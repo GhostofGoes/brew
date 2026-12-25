@@ -48,13 +48,17 @@ caption in the README says which.
   state alarm bit is 1 when the simulated value is past its limit in `alarms.json`
   (the PLC's on-delay is not applied; a jam alarm stays 0 while the line is Stopped
   or Aborted, and the low-bowl and line-held alarms also while it waits for beer, as in
-  the PLC). Low and deviation alarms, and everything else a PLC
-  program would compute (batch state, the CIP step, entry permits, the power PLC's
-  schedule and load-shed bits), read 0. The CO₂ supply's latched shutoff
+  the PLC). Low and deviation alarms, and everything else a PLC program would compute
+  (batch state, the CIP step, entry permits, the power PLC's schedule bits), read 0.
+  Three results are staged from the PLC programs' formulas: the kettle's boiling point
+  (`BH.KTL.TB01.PV`), from the air pressure; each bright tank's head pressure at
+  equilibrium (`CEL.BBTnnn.PT01.SP`), from its two setpoints; and the load shed of an
+  outage (`PWR.DMD.XS02.SHED` with the boiler, packaging, and RTU-1 feeders held
+  open), which is on while the utility is lost. The CO₂ supply's latched shutoff
   (`UTL.CO2.XS02.SHUTOFF`) is staged by plc-utilities' rule for one moment: it is 1
-  while the shutoff relay input (`UTL.CO2.XS01.CO2_OK`) is 0. The CIP's
-  "held: return flow or route lost" (`UTL.CIP.XA01.PV`) is listed in the snapshot at 0, because
-  no wash runs; it would read 0 without that, and the entry only makes it explicit.
+  while the shutoff relay input (`UTL.CO2.XS01.CO2_OK`) is 0. The CIP's "held: return
+  flow or route lost" (`UTL.CIP.XA01.PV`) is listed in the snapshot at 0, because no
+  wash runs; it would read 0 without that, and the entry only makes it explicit.
 - **The bottling line** is also something the PLC computes (`plc-packaging.st`), so
   `fuxa_snapshot.py` applies the program's rules to the machines' values at the one
   moment of the snapshot. The line's state and mode are the filler's. The line's run
@@ -73,15 +77,16 @@ caption in the README says which.
   speed over the line's speed setpoint (at most 1) times the share of the shift's
   processed bottles that are good (1 while none are counted), in percent to 0.1. A conveyor runs when the machine it
   feeds is Executing and its jam eye is clear, and the filler's product valve is open
-  while the filler Executes; these replace the simulation's own values, which do not
-  follow the machines. The keg washer's heater is off while the keg line is Stopped or
-  Aborted, and otherwise on under 165 °F and off from 175 °F; between the two the PLC
-  keeps its last state, which one moment cannot show, so that value stays the
-  simulation's. The line's mode command is 1 (production), where
-  the program starts it. What this simplifies: the speed is one reading,
-  and the PLC sees it every scan; the PLC's `REAL` to integer step may truncate where
-  this rounds, so the OEE can differ by 0.1 %; and the line-held alarm (10-minute
-  on-delay) is on whenever the line is Held and does not wait for beer.
+  while the filler Executes, with the bowl at the air's 12.1 psia otherwise; these
+  replace the simulation's own values, which do not follow the machines. The keg
+  washer's heater is off while the keg line is Stopped or Aborted, and otherwise on
+  under 165 °F and off from 175 °F; between the two the PLC keeps its last state,
+  which one moment cannot show, so that value stays the simulation's. The line's mode
+  command is 1 (production), where the program starts it. What this simplifies: the
+  speed is one reading, and the PLC sees it every scan; the PLC's `REAL` to integer
+  step may truncate where this rounds, so the OEE can differ by 0.1 %; and the
+  line-held alarm (10-minute on-delay) is on whenever the line is Held and does not
+  wait for beer.
 - **The cellar's transfer, entry, and CO₂ bits** are staged the same way
   (`fuxa_snapshot.py`, header): the transfer is active when its pump runs and the CIP
   permit is its opposite; no entry permit is set, so every empty vessel may be cleaned; and
@@ -90,20 +95,21 @@ caption in the README says which.
 - **The brew** is not staged. The Brewhouse and Batch pictures of `baseline-brew-day`
   and the brewhouse HMI station come from a run with `fuxa_run.sh up ... live`. The
   plant's values are those of 11:00, and the batch engine takes the tests' port of the
-  brewhouse PLC (`topology/fuxa/tests/brewhouse_sim.mjs`) through its phases against them, so
-  the phase bar, the batch counters, and the Batch view are live and the vessel
-  values are not a brew's. A phase takes about 18 s. The batch engine passes the
-  strike liquor in liters as the MASH_IN phase's parameter (`BH.BATCH.XC03.PARAM`,
-  1310 while phase 3 runs, for the default recipe), and plc-brewhouse fills the mash
-  tun to a level computed from it (554, or 55.4 %). Neither is staged: the pictures
-  are taken in the first two phases, before MASH_IN, and the stand-in serves the
-  plant's mash tun level (36.4 %), which no phase moves.
-- Unless a caption says otherwise the plant is at 11:00 on its first Wednesday
+  brewhouse PLC (`topology/fuxa/tests/brewhouse_sim.mjs`) through its phases against
+  them, so the phase bar, the batch counters, and the Batch view are live and the vessel
+  values are not that brew's. The first phase takes about half a minute. The batch
+  engine passes the strike liquor in liters as the MASH_IN phase's parameter
+  (`BH.BATCH.XC03.PARAM`, 1310 while phase 3 runs, for the default recipe), and
+  plc-brewhouse fills the mash tun to a level computed from it (554, or 55.4 %). Neither
+  is staged: the pictures are taken in the first two phases, before MASH_IN, and the
+  stand-in serves the plant's mash tun level (42.5 %), which no phase moves.
+- Unless a caption says otherwise the plant is at 11:00:30 on its first Wednesday
   (simulated time) with nothing injected; the packaging pictures are from 08:00, when
   the line has beer to fill. A trend holds only what FUXA stored since it started,
-  a few seconds to a minute, not an hour. The FUXA and HMI pictures are saved with a
-  256-color palette to keep the files small (2.7 MB of pictures become 1.0 MB, and
-  at most 0.06 % of a picture's pixels change visibly, on the edges of text).
+  a few seconds to a few minutes, not an hour. The FUXA and HMI pictures are saved with a
+  256-color palette to keep the files small (2.7 MB of pictures become 1.0 MB). A color
+  that fills an area keeps its exact value, and at most 0.06 % of a picture's pixels
+  change visibly, on the edges of text and shapes.
 
 ## Needs
 

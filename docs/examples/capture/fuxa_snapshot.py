@@ -34,45 +34,53 @@ a scenario, and writes a JSON file of engineering values by FUXA tag name:
   (Stopped) or 9 (Aborted). The line waits for beer (``PKG.BEER.XS01.WAITING``) while
   it runs, BBT-202's low-level switch is made, and the filler's bowl is low; beer is
   due (``XS02.DUE``) while it runs and does not wait. The line's counts are the
-  shift's (the PLC adds up, wrap-safe, what the filler has processed and what the
-  five bottling machines have rejected since the shift began; the keg line is not
-  in the defective count). The packaging federate's ``shift_bottles`` is the packer's
-  good bottles since the shift began, which is not the filler's processed count, so
-  it cannot be staged as one. The offline machines' counters start at 0 at 04:30 and
-  the line runs only in its 06:00 shift, so each counter already is a count
-  since the shift began: the staged counts are the filler's processed count and the
-  sum of the five defective counts, and this file stops unless ``shift_bottles``
-  equals the packer's total (it does while no bottle was packed before the shift
-  began). The stop reason is the first of rinser, filler, coder, labeler, packer, and
-  keg that is jammed or Held (1 to 6, else 0); the shift OEE is the filler's speed
-  over the line's speed setpoint (at most 1) times the good share of the shift's
-  processed bottles (1 while none are processed), in percent to 0.1; a conveyor runs
-  when the machine it feeds is Executing and its jam eye is clear; the filler's product
-  valve is open while the filler Executes; the keg washer's heater is off
-  while the keg line is Stopped or Aborted, and otherwise on under 165 degF and off
-  from 175 degF (between the two it depends on the heater's last state, so that value
-  stays the simulation's). The line's mode command is 1 (production), the
-  program's starting value, and its command register is 0, because a command is
-  cleared on the scan after it is taken. The conveyor and valve values replace the
-  simulation's, which do not follow the machines' states. The speed is one reading
-  (the PLC sees it every scan), and REAL_TO_UINT is taken as rounding, so the OEE can
-  differ from a truncating runtime by 0.1 %.
+  shift's (the PLC adds up, wrap-safe, what the filler has processed and what the five
+  bottling machines have rejected since the shift began; the keg line is not in the
+  defective count). The packaging federate's ``shift_bottles`` is the packer's good
+  bottles since the shift began, which is not the filler's processed count, so it
+  cannot be staged as one. The offline machines' counters start at 0 at 04:30 and the
+  line runs only in its 06:00 shift, so each counter already is a count since the
+  shift began: the staged counts are the filler's processed count and the sum of the
+  five defective counts, and this file stops unless ``shift_bottles`` equals the
+  packer's total (it does while no bottle was packed before the shift began). The stop
+  reason is the first of rinser, filler, coder, labeler, packer, and keg that is
+  jammed or Held (1 to 6, else 0); the shift OEE is the filler's speed over the line's
+  speed setpoint (at most 1) times the good share of the shift's processed bottles (1
+  while none are processed), in percent to 0.1; a conveyor runs when the machine it
+  feeds is Executing and its jam eye is clear; the filler's product valve is open
+  while the filler Executes, and the bowl reads the air (12.1 psia) otherwise; the keg
+  washer's heater is off while the keg line is Stopped or Aborted, and otherwise on
+  under 165 degF and off from 175 degF (between the two it depends on the heater's
+  last state, so that value stays the simulation's). The line's mode command is 1
+  (production), the program's starting value, and its command register is 0, because a
+  command is cleared on the scan after it is taken. The conveyor and valve values
+  replace the simulation's, which do not follow the machines' states. The speed is one
+  reading (the PLC sees it every scan), and REAL_TO_UINT is taken as rounding, so the
+  OEE can differ from a truncating runtime by 0.1 %.
 - **cellar**: what plc-cellar computes that one moment shows: the transfer is active
   when the transfer pump runs (``CEL.XFER.YS01.PV``) and the CIP permit is its
   opposite; no entry permit is set, so a vessel's ``CIP_OK`` is 1 when it is empty (a
-  fermenter in profile stage 0, a bright tank at 5 % or less); the carbonation
-  inhibit is 1 while the gas relay is open and 0 while it is closed (the PLC holds it
-  for a delay after the relay closes, and the moments captured here are long past
-  that); and plc-utilities's peer copies of these (``UTL.CIP.XS03`` to ``XS10``) take
-  the same values. The entry permits themselves (``HS0n.ENTRY``, ``XS0n.LOCKED``)
-  stay 0.
+  fermenter in profile stage 0, a bright tank at 5 % or less); the carbonation inhibit
+  is 1 while the gas relay is open and 0 while it is closed (the PLC holds it for a
+  delay after the relay closes, and the moments captured here are long past that);
+  each bright tank's head pressure at equilibrium (``PT01.SP``) is the ``Carbonation``
+  block's, from the tank's two setpoints; and plc-utilities's peer copies of these
+  bits (``UTL.CIP.XS03`` to ``XS10``) take the same values. The entry permits
+  themselves (``HS0n.ENTRY``, ``XS0n.LOCKED``) stay 0.
 - **alarm**: a PLC alarm bit (``source: plc`` in plantgen's tag list) of kind high,
   highhigh, or state is 1 when its alarm's source value is past the limit in
   ``alarms.json``. The PLC's on-delay and deadband are not applied, and the low and
-  deviation alarms are not staged (they depend on the PLC's delays and on what
-  its controller is doing), so they read 0. An alarm with a ``suppress`` bit that
-  this file stages (the packaging alarms: ``PKG.LINE.XS01.RUN`` and
-  ``PKG.BEER.XS02.DUE``) is 0 while that bit is 0, as in the PLC.
+  deviation alarms are not staged (they depend on the PLC's delays and on what its
+  controller is doing), so they read 0. An alarm with a ``suppress`` bit that this
+  file stages (``PKG.LINE.XS01.RUN`` and ``PKG.BEER.XS02.DUE`` for the packaging
+  alarms, ``PWR.DMD.XS02.SHED`` for the transfer switch's) is 0 while that bit is 0,
+  as in the PLC.
+- **brewhouse**: the kettle's boiling point (``BH.KTL.TB01.PV``) is what plc-brewhouse
+  computes from the air pressure ``BH.KTL.PT01.PV``.
+- **power**: while the utility is lost (``PWR.GEN.ZS02.PV`` is 0), load shed is active
+  and the boiler, packaging, and RTU-1 feeders are held open (trip command 1, breaker
+  open), as in plc-power's outage ride-through. With the utility there they keep the
+  simulation's values and load shed is 0.
 - **utilities**: ``UTL.CIP.XA01.PV`` (the CIP held: return flow or route lost) is 0: no wash
   is running at these moments.
   ``UTL.CO2.XS02.SHUTOFF`` (the CO2 supply shut off, latched) is 1 while the
@@ -94,6 +102,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -103,7 +112,9 @@ from typing import Any
 ROOT: Path = Path(os.environ.get("CM_ROOT") or Path(__file__).resolve().parents[3])
 sys.path[:0] = [str(ROOT / "viz"), str(ROOT / "sim")]
 
+from cherrymountain_sim.carbonation import SEA_LEVEL_PSIA, zahm_nagel_psig  # noqa: E402
 from cherrymountain_sim.federate import AUTO_BBT_F, AUTO_CARB_VOL  # noqa: E402
+from cherrymountain_sim.packaging import AMBIENT_PSIA  # noqa: E402
 from cherrymountain_viz.scenarios import SCENARIOS, Step  # noqa: E402
 from cherrymountain_viz.sources import LocalSource  # noqa: E402
 
@@ -215,9 +226,9 @@ def stage_packaging(
         put(f"PKG.CONV.HS0{n}.CMD", int(executing and not get(f"PKG.CONV.YA0{n}.PV")))
     if get("PKG.FILLER.PACKML.STATE") == STATE_EXECUTE:
         put("PKG.FILLER.XV01.CMD", 1)
-    else:  # the product valve is shut, and the bowl reads 0 behind it
+    else:  # the product valve is shut, and the bowl reads the air
         put("PKG.FILLER.XV01.CMD", 0)
-        put("PKG.FILLER.PT01.PV", 0.0)
+        put("PKG.FILLER.PT01.PV", AMBIENT_PSIA)
     wash = get("PKG.KEG.TT01.PV")
     if get("PKG.KEG.PACKML.STATE") in (STATE_STOPPED, STATE_ABORTED):
         put("PKG.KEG.HS01.CMD", 0)
@@ -270,11 +281,37 @@ def stage_cellar(eng: dict[str, Any], kind: dict[str, str], tags: dict[str, Any]
     for n, ok in enumerate(empty, start=1):
         put(f"CEL.ENTRY.XS1{n}.CIP_OK", ok)
     put("CEL.SYS.XS01.CO2_INHIBIT", 0 if eng.get("CEL.SYS.XS01.CO2_OK", 0) else 1)
+    for unit in ("BBT201", "BBT202"):  # the Carbonation block's head pressure at equilibrium
+        psig = zahm_nagel_psig(eng[f"CEL.{unit}.TT01.SP"], eng[f"CEL.{unit}.AT01.SP"])
+        put(f"CEL.{unit}.PT01.SP", round(psig + SEA_LEVEL_PSIA, 2))
     # plc-utilities reads these from plc-cellar over the network.
     put("UTL.CIP.XS03.PV", transfer)
     put("UTL.CIP.XS04.PV", 1 - transfer)
     for n, ok in enumerate(empty, start=5):
         put(f"UTL.CIP.XS{n:02d}.PV", ok)
+
+
+def stage_brewhouse(eng: dict[str, Any], kind: dict[str, str], tags: dict[str, Any]) -> None:
+    """Stage the boiling point plc-brewhouse computes from the kettle's air pressure."""
+    kpa = eng["BH.KTL.PT01.PV"] * 6.89476
+    boil_k = 1.0 / (1.0 / 373.15 - 8.314 * math.log(kpa / 101.325) / 40660.0)
+    assert "BH.KTL.TB01.PV" in tags
+    eng["BH.KTL.TB01.PV"] = round((boil_k - 273.15) * 1.8 + 32.0 + 0.5, 1)  # 0.5 degF for the wort
+    kind["BH.KTL.TB01.PV"] = "brewhouse"
+
+
+def stage_power(eng: dict[str, Any], kind: dict[str, str], tags: dict[str, Any]) -> None:
+    """Stage the load shed of plc-power: without the utility it holds the boiler,
+    packaging, and RTU-1 feeders open."""
+    shed = 0 if eng["PWR.GEN.ZS02.PV"] else 1
+    values = {"PWR.DMD.XS02.SHED": shed}
+    if shed:
+        for feeder in ("02", "03", "04"):
+            values |= {f"PWR.MAIN.HS{feeder}.CMD": 1, f"PWR.MAIN.ZS{feeder}.PV": 0}
+    for name, value in values.items():
+        assert name in tags, name
+        eng[name] = value
+        kind[name] = "power"
 
 
 def main() -> int:
@@ -351,6 +388,8 @@ def main() -> int:
             kind[tname] = "program"
     stage_packaging(src.fed.feds["packaging"], eng, kind, tags)
     stage_cellar(eng, kind, tags)
+    stage_brewhouse(eng, kind, tags)
+    stage_power(eng, kind, tags)
     eng["UTL.CIP.XA01.PV"] = 0  # the CIP is held only in a wash, and none runs
     kind["UTL.CIP.XA01.PV"] = "utilities"
     # plc-utilities latches the CO2 supply shut off while its shutoff relay input is open
@@ -370,7 +409,7 @@ def main() -> int:
                 on = pv >= lim
             case _:
                 continue
-        if on and kind.get(a.get("suppress", "")) == "packaging" and not eng[a["suppress"]]:
+        if on and a.get("suppress") in eng and not eng[a["suppress"]]:
             on = False  # the PLC holds the alarm off while its suppress bit is 0
         eng[bit] = int(on)
         kind[bit] = "alarm"
@@ -388,7 +427,7 @@ def main() -> int:
             sort_keys=True,
         )
     )
-    counts = {k: sum(1 for v in kind.values() if v == k) for k in ("sim", "profile", "autopilot", "program", "packaging", "cellar", "utilities", "alarm")}
+    counts = {k: sum(1 for v in kind.values() if v == k) for k in ("sim", "profile", "autopilot", "program", "packaging", "cellar", "brewhouse", "power", "utilities", "alarm")}
     print(f"{name}: {len(eng)} of {len(tags)} tags, {counts}, at {src.fed.t:.0f} s", file=sys.stderr)
     return 0
 
