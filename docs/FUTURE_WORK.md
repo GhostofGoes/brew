@@ -403,7 +403,8 @@ Until these land, the derived phenix container installs the forked
   likely fix of the C2 client that did not come back
   ([§16](DESIGN.md#16-new-and-extended-software)).
 - **OpenPLC runtime:** a release with commit `5ff252e`, which bounds Snap7's reply
-  to a read request ([§19](DESIGN.md#19-risks-and-open-questions)).
+  to a read request, and a fix of the two write requests that crash it
+  ([§19](DESIGN.md#19-risks-and-open-questions)).
 - **SoH probes** for Modbus, BACnet, and OPC UA as first-class checks (a
   proposal).
 - **The e2e harness** entry for the ci slice, on the phenix fork's branch
