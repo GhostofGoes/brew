@@ -130,8 +130,9 @@ start.
   and a recorded RDP session. The stack itself ran on the four pinned images with
   the unmodified start script: first boot, the schema and both SQL files,
   password and TOTP sign-in through nginx, the branding, and a second boot that
-  changed nothing. The scripted session (`cm_vendor_session.py`) held a telnet
-  screen that repaints all the time, whose messages arrive in fragments.
+  changed nothing. The scripted session (`cm_vendor_session.py`) held an RDP
+  session on noble's xrdp in a container, without Xfce and without a recording,
+  and failed when that session was ended early.
 - SCORCH run 0 from start to end, with its `analyst-review` pause ended in the
   UI ([§15.6](DESIGN.md#156-scorch-pipelines)).
 
