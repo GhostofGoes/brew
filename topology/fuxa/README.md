@@ -143,6 +143,9 @@ Packaging screens by name.
   normal band, each alarm limit of `alarms.json` as a mark, a pointer at the
   value, a hollow marker at the setpoint. A quantity (a level, a charge, a
   valve's opening) is a fill; a vessel's level fills the vessel's own shape.
+  The band over the demand bar is a fill too: it goes up to the target that the
+  operator set, as the limit of the demand alarm does, and a tick on it marks
+  the design value.
   A CO2 reading is a bar cut into equal parts at the three tiers (5,000,
   15,000, 30,000 ppm), each part filling as the reading goes through it: on
   one straight scale to 30,000 ppm the first tier would be a sixth of the bar

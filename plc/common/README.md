@@ -9,6 +9,7 @@ The ci slice's plc-cellar ZIP keeps its own builder in `plc/plc-cellar/`.
 | `plcbuild.py` | Splices `located_vars.st` and the alarm instances into `plc/<plc>/<program>.st`, generates the alarm logic from `alarms.json`, checks the program, and writes one compilable ST file |
 | `cm_alarm.st` | `CmAlarm`, the alarm function block: deadband, on-delay, off-delay, suppression |
 | `cm_approach.st` | `CmApproach`, for a deviation alarm with an `approach`: its on-delay starts over with each step of the value toward the setpoint, and while the vessel fills. Only in a program that has such an alarm (plc-cellar, for the bright tanks) |
+| `cm_follow_alarm.st` | `CmFollowAlarm`, a high alarm whose limit is a setpoint: a change of the setpoint does not reset it. Only in a program that has such an alarm (plc-power, for the demand target) |
 | `gen_program.mjs` | Compiles with strucpp (pinned) and writes the C++ sources and `debug_map.json` |
 | `pack_zip.py` | Packs the ZIP reproducibly (sorted entries, fixed timestamps), with the `retain.conf` that keeps `VAR RETAIN` values |
 | `zipdiff.py` | Compares two ZIPs by entries, for `--check` |
@@ -55,7 +56,8 @@ Each program has two marker comments, one `LOCATED_VARS` in the `PROGRAM`
 header and one `ALARMS` in its body. `plcbuild.py` fails when:
 
 - the program assigns an alarm bit (they are generated from `alarms.json`, with
-  the limit, deadband, on-delay, off-delay, suppression bit, and approach of each alarm,
+  the limit or setpoint, deadband, on-delay, off-delay, suppression bit, and approach of each
+  alarm,
   so the PLC and the FUXA alarm list cannot drift; DESIGN.md 6.5);
 - a RIO output (`%QX100.0` and up, `%QW100` and up) is never assigned; or
 - a PLC-computed tag (a plant.yaml tag without `io` whose type is

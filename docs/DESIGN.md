@@ -859,8 +859,8 @@ The counts are the full variant's field points (`source: io` in
 - **Rationalization.** Each alarm has a cause, consequence, operator
   action, and time to respond. These are recorded in `plant.yaml` and
   generated into the FUXA alarm definitions.
-- **Current state.** The full variant has 102 rationalized alarms
-  (`alarms.json`): 16 Critical, 35 High, 29 Medium, and 22 Low. The Critical ones are all life safety: CO₂
+- **Current state.** The full variant has 103 rationalized alarms
+  (`alarms.json`): 16 Critical, 35 High, 29 Medium, and 23 Low. The Critical ones are all life safety: CO₂
   at 30,000 ppm (four cellar sensors and the three other areas), the BESS
   off-gas detector, and the eight confined-space entry violations. That is not yet the 5/15/80 target, because only
   the important alarms are rationalized so far ([future work](FUTURE_WORK.md#control-and-safety)).
@@ -874,9 +874,10 @@ The counts are the full variant's field points (`source: io` in
   - A vessel's relief valve lifted (its lift switch): High, at once.
   - Glycol supply above 34 °F: High. The reservoir stays cold when its pumps
     stop, so a supply pressure below 10 psig for a minute is High too.
-  - Site import above the design demand target (the default of
-    `PWR.DMD.JY01.SP`) for 5 minutes: Medium. The limit does not follow the
-    target that is set, so nobody can silence the alarm with a higher one.
+  - Site import above the demand target that the operator set
+    (`PWR.DMD.JY01.SP`) for 5 minutes: Medium. A target that is not the design
+    value: Low, at once, so nobody can silence the first alarm unseen with a
+    higher target ([§7.3](#73-power-control-plc-power)).
   - Wastewater discharge inhibited: Medium.
   - Bottling line held more than 10 minutes: Low.
 - **An ordinary day.** A brew day of the full plant without an event, with the
@@ -933,6 +934,12 @@ The counts are the full variant's field points (`source: io` in
 
   When the jacket works again, the alarm stays until the beer is within 1.5 °F of its
   setpoint.
+- **A limit that follows a setpoint.** A high alarm of a PLC can have a `setpoint` in
+  plant.yaml; its limit is then that tag, plus `limit`. Only the demand alarm has one.
+  The `CmFollowAlarm` block keeps a change of the setpoint from resetting the alarm: a
+  lower setpoint counts at once, a higher one for the way back only after it has stood
+  for the on-delay. The alarm never comes on while the value is within the setpoint of
+  that moment.
 - **Alarms FUXA evaluates.** The 18 alarms on values of the building controllers
   have no PLC to raise them, so FUXA compares the value itself (`evaluator:
   fuxa`). It applies the limit and the on-delay and no deadband or off-delay,
@@ -1414,11 +1421,9 @@ flowchart TB
 - **BESS dispatch (100 kW / 200 kWh, a 2-hour battery):**
   1. *Priority 1: monthly demand cap.* Demand is billed on the monthly
      peak at all hours, so the BESS holds 15-minute demand under a
-     configurable target (default 180 kW), at 10 kW less than it. Every night
-     from 21:00 to 05:00 it recharges from the grid at off-peak rates, at 30 kW
-     and never past the target, so it is normally full by 05:00. The demand
-     alarm and the bands on the graphics stay at the default, which they name
-     the design target: they do not follow the target that the operator sets.
+     configurable target (default 180 kW, the design value), at 10 kW less than
+     it. Every night from 21:00 to 05:00 it recharges from the grid at off-peak
+     rates, at 30 kW and never past the target, so it is normally full by 05:00.
   2. *Priority 2: on-peak energy shift.* Up to 50 kW, never more than the site
      imports, discharges during the 17:00–21:00 weekday window, down to 10 %.
   3. PV charges the battery at midday when there is surplus.
@@ -1428,6 +1433,21 @@ flowchart TB
      battery is below it. The low-charge alarm is evaluated only then, from
      03:00 to 05:00. The operator sets the flag on the Power view; no program
      sets it ([§19](#19-risks-and-open-questions)).
+- **Demand alarms.** *Demand above the target* (`PWR.MAIN.JT01`, Medium) comes when the
+  import has been above the target of the moment for 5 minutes, whatever the reason: the
+  battery is empty, held off, not back yet after an outage, or commanded or disabled by
+  the utility, or the load is more than it can cover. It clears 5 kW under the target,
+  because the battery holds 10 kW under it. *The demand target is not the design value*
+  (`PWR.DMD.XS12.OFFDESIGN`, Low) comes at once, whoever changed the target, and stays
+  until a minute after it is back. A target of 600 kW takes the battery off the peak
+  and keeps the first alarm away, so the second is the one that tells of it. A target
+  written up and down hides neither
+  ([§6.5](#65-alarm-philosophy-isa-182)). A restart of plc-power sets the design value
+  again, as it does every setpoint: a changed target is meant for a day, and the design
+  value is the one that the battery can hold. On the graphics the band over the demand
+  bar goes up to the target, and a tick marks the design value. A write to the target
+  from a host other than scada-fuxa, the EWS, a PLC, or rtu-der also raises Suricata's
+  9000110, as a write to any setpoint of a Modbus PLC does.
 - **Choice of the 180 kW target.** One Wednesday in July with two brews and a
   packaging shift was run offline on 2026-12-25: the seven federates, with the
   five compiled PLC programs and the FUXA batch engine in control. The plant drew
@@ -3406,7 +3426,8 @@ brewhouse PLC serves OPC UA cannot fall back to it.
     *Brewhouse*); a test holds this.
   - **Values in context.** A measurement with limits is a scale with the
     alarm limits of `alarms.json` as marks and a marker at the setpoint; a
-    level fills its vessel's shape. A fermenter has no level transmitter, so
+    level fills its vessel's shape. The band over the demand bar moves with the
+    target that the operator set. A fermenter has no level transmitter, so
     its color shows what it holds: empty, then wort that turns to beer as the
     extract falls.
   - **Controls.** A box or a button is drawn only for a tag the plant model
@@ -3649,7 +3670,7 @@ exposed ranges and read 0.
 ### 12.6 Plant tag database
 
 `topology/plant/plant.yaml` is the single source of truth. It covers every area:
-44 hosts, 533 tags (`topology/plant/generated/full/tags.json`), and 102 rationalized alarms
+44 hosts, 534 tags (`topology/plant/generated/full/tags.json`), and 103 rationalized alarms
 ([§6.5](#65-alarm-philosophy-isa-182)). The sketch:
 
 ```yaml

@@ -45,7 +45,8 @@ caption in the README says which.
   where it rose to when the beer cools, and a fill follows the wort down. The bright
   tanks' setpoints are the targets of the offline cellar's built-in operator, and the
   other setpoints are the numbers the PLC programs start with. A high, high-high, or
-  state alarm bit is 1 when the simulated value is past its limit in `alarms.json`
+  state alarm bit is 1 when the simulated value is past its limit in `alarms.json`, or
+  past the setpoint that is its limit
   (the PLC's on-delay is not applied; a jam alarm stays 0 while the line is Stopped
   or Aborted, and the low-bowl and line-held alarms also while it waits for beer, as in
   the PLC). Low and deviation alarms, and everything else a PLC program would compute

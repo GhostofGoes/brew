@@ -563,6 +563,8 @@ How to read a screen:
   line across the scale, at an end of the band or outside it, is an alarm
   limit. The black pointer is the value, and the hollow triangle on the left is
   the setpoint.
+- The band above the bar of the 15-minute demand goes up to the demand target
+  that is set. The small tick on the band is the design value of the target.
 - A CO₂ sensor has a bar with marks at the three tiers (5,000, 15,000, and
   30,000 ppm). Each third fills while the reading goes through it, so a bar
   that reaches the first mark is at tier 1.
@@ -607,7 +609,7 @@ What you can do:
 | Change the speed of the line | Use the **Speed setpoint** box | Packaging |
 | Mark a vessel entry permit | `CEL.ENTRY.HS01.ENTRY` to `HS06`, `BH.ENTRY.HS01.ENTRY`, `HS02`. The Cellar and Brewhouse screens show which vessels are locked. Locked does not mean that the vessel is empty, vented, or safe to enter: the PLC takes a permit for a full vessel too | Cellar points, Brewhouse points |
 | Reset the CO₂ supply shutoff after a gas alarm or a failure of the gas detection | Press **Reset** in the CO₂ supply panel (`UTL.CO2.XC01.RESET`). The PLC accepts it after the detection relay is healthy for 60 s. An outage needs no reset: the detection has a battery for 24 hours, and the supply opens again when the generator runs. If the supply is shut off after a short outage, the battery of the detection is dead: look at the lamp of the detection panel on the **Building** screen of bas-fuxa | Utilities |
-| Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box (50 to 600; 180 at the start). The demand alarm and the band on the bar stay at 180 kW, the design target. Use **Set** and **Clear** beside Brew day | Power |
+| Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box (50 to 600; 180, the design value, at the start and after a restart of the PLC). The alarm **Demand above the target** and the band on the bar follow it. While the target is not 180, the low alarm **The demand target is not the design value** stands. Set the target back after the day. If nobody changed it on purpose, set it back at once and report it. Use **Set** and **Clear** beside Brew day | Power |
 | Take the battery off line, or bring it back | Press **Off** or **On** beside the battery. The PLC remembers it over a restart | Power |
 | Close the main breaker after an overcurrent trip | Remove the cause, then press **Reset 52-M** | Power |
 

@@ -263,8 +263,12 @@ One entry per alarm: `name` (the alarm bit tag `<AREA>.<UNIT>.<INSTR>.ALM_<KIND>
 `source`, `kind` (`deviation`, `high`, `low`, `highhigh`, `lowlow`, `state`),
 `limit`, `units`, `setpoint`, `delay_s`, `deadband`, `off_delay_s`, `priority`, `fuxa_severity`, `cause`,
 `consequence`, `action`, `response_time_s`, `plc`, `plc_iec`, `fuxa_tag_id`,
-`text`, and when set `suppress` (a bit that suppresses the alarm while it is 0,
-for ISA-18.2 state-based suppression), `approach`, and `fill` (below). `deadband` is the hysteresis in
+`text` (plant.yaml `text`, default the tag's description and the kind), and when set
+`suppress` (a bit that suppresses the alarm while it is 0,
+for ISA-18.2 state-based suppression), `approach`, and `fill` (below). `setpoint` is the
+tag that a `deviation` alarm
+compares with. A PLC's `high` alarm can have one too: its limit is then the setpoint plus
+`limit`, and moves with it (`setpoint` is null for a fixed limit). `deadband` is the hysteresis in
 engineering units (plant.yaml `deadband`, default 1 % of the tag's range span
 and at most a quarter of a deviation limit; 0 for `state`), and `off_delay_s`
 holds the alarm after its condition clears (plant.yaml `off_delay`, default 0).
