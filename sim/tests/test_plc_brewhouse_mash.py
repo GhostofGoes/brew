@@ -242,12 +242,13 @@ VORLAUF: int = 5
 LAUTER: int = 6
 
 
-@pytest.mark.parametrize("end", ["knockout", "abort", "next brew"])
+@pytest.mark.parametrize("end", ["knockout", "restart", "abort", "next brew"])
 def test_the_hlt_keeps_room_for_the_warm_water_of_the_knockout(
     template: st_engine.CompiledPlc, end: str
 ) -> None:
     """A refill during the sparge chilled the bed by 34 degF. One in a wait between two
-    phases, for a fermenter that was not free, sent a cubic meter of hot water over."""
+    phases, for a fermenter that was not free, sent a cubic meter of hot water over, and
+    so did one after a restart of the PLC in that wait."""
     b = Cold(template)
     b.scan(5, BH_CLT_LT01_PV=800, BH_HLT_LT01_PV=500, BH_KTL_LT01_PV=500)
     b.start(LAUTER)
@@ -263,9 +264,12 @@ def test_the_hlt_keeps_room_for_the_warm_water_of_the_knockout(
     b.scan(3, BH_KTL_LT01_PV=800)  # the kettle is full: the lauter completes
     assert b.plc.get("BH_BATCH_XS01_STATE") == 5
     b.scan(2, BH_BATCH_XC01_CMD=5)  # the engine resets each phase
+    if end == "restart":
+        b.plc = b.plc.restart()
+        b.scan(2, BH_CLT_LT01_PV=800, BH_HLT_LT01_PV=500, BH_KTL_LT01_PV=800)
     b.scan(6000)  # and waits ten minutes
     assert b.plc.get("BH_HLT_XV01_CMD") == 0
-    if end == "knockout":
+    if end in ("knockout", "restart"):
         b.start(9)
         b.scan(50)
         assert b.plc.get("BH_HLT_XV01_CMD") == 0
@@ -275,6 +279,21 @@ def test_the_hlt_keeps_room_for_the_warm_water_of_the_knockout(
     else:
         b.start(1)
     assert b.plc.get("BH_HLT_XV01_CMD") == 1
+
+
+def test_the_hlt_fills_for_the_sparge_and_no_further(template: st_engine.CompiledPlc) -> None:
+    """Filled to 90 % after the mash-in, it had no room for the first knockout's warm water:
+    440 L of hot liquor ran over on every brew day."""
+    b = Cold(template)
+    b.scan(5, BH_CLT_LT01_PV=800, BH_HLT_LT01_PV=500)
+    b.start(4)  # MASH_STEP
+    for level, valve in ((740, 1), (750, 0), (610, 0), (590, 1)):
+        b.scan(2, BH_HLT_LT01_PV=level)
+        assert b.plc.get("BH_HLT_XV01_CMD") == valve, level
+    b.finish()
+    for level, valve in ((800, 1), (900, 0)):  # no brew: to the top, for the next strike
+        b.scan(2, BH_HLT_LT01_PV=level)
+        assert b.plc.get("BH_HLT_XV01_CMD") == valve, level
 
 
 def test_the_vorlauf_leaves_the_kettle_alone(template: st_engine.CompiledPlc) -> None:

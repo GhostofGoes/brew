@@ -529,7 +529,8 @@ class Autopilot:
                 c["knockout.pump_speed_pct"] = 80.0
                 c["knockout.o2_sp_slpm"] = 1.0
                 err = c_to_f(p.wort_out_c) - 64.0
-                self.knockout_i = min(max(self.knockout_i + 0.1 * err * dt, 0.0), 100.0)
+                if p.wort_lpm > 0:  # with no wort the reading stands, as in plc-brewhouse
+                    self.knockout_i = min(max(self.knockout_i + 0.1 * err * dt, 0.0), 100.0)
                 c["knockout.glycol_valve_pct"] = min(
                     max(1.5 * err + self.knockout_i, 0.0), 100.0
                 )

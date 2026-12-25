@@ -145,6 +145,26 @@ def test_the_hot_liquor_tank_has_room_for_the_first_knockout(day: BrewDay) -> No
     assert day.ran_over_l[0] < 100.0
 
 
+def test_the_operators_knockout_goes_on_at_its_setpoint_after_an_outage() -> None:
+    """The glycol valve went on opening while the wort pump had no power, as plc-brewhouse's
+    did: the wort then came back at 51 degF."""
+    fed = brewhouse()
+    running_s = 0
+    while running_s < 60:
+        fed.step(1.0)
+        running_s += fed.proc.wort_lpm > 0
+    fed.apply_input("power/bus.mcc1.energized", 0.0)
+    for _ in range(600):
+        fed.step(1.0)
+    fed.apply_input("power/bus.mcc1.energized", 1.0)
+    wort_f: list[float] = []
+    for _ in range(300):
+        fed.step(1.0)
+        if fed.proc.wort_lpm > 0:
+            wort_f.append(fed.proc.wort_out_c * 1.8 + 32.0)
+    assert len(wort_f) > 250 and min(wort_f) > 61.0
+
+
 def test_the_boil_evaporates_about_ten_percent_an_hour(day: BrewDay) -> None:
     """DESIGN.md 9.3. The first boil shares the boiler with the second mash."""
     first, second = (rate for _, _, rate in day.boils)

@@ -577,9 +577,9 @@ flowchart LR
   bill) and fills the tun to the level the liquor and the grist come to
   (0.7 L/kg of grist, in the 3,000 L tun: 55.4 %). The HLT takes no cold liquor
   while it runs, and none during the sparge, which it would cool by some 30 °F:
-  it fills between the two. From the start of the lauter to the end of the
-  knockout the valve stays shut, so that the tank has room for the warm water of
-  the wort cooler. The strike temperature is Palmer's ([§9.3](#93-models)) plus
+  it fills between the two, to 75 % and not to 90 %. From the start of the lauter
+  to the end of the knockout the valve stays shut, also after a restart of the
+  PLC. Both leave the tank room for the warm water of the wort cooler. The strike temperature is Palmer's ([§9.3](#93-models)) plus
   1 K for what the pipe and the tun take, which the simulation takes from the
   liquor too. Both mashes of a double-brew day then land within 1 °F under the
   152 °F setpoint, the side the jacket can correct.
@@ -1102,8 +1102,8 @@ models the part a control system can enforce:
   output, so a restart does not end an entry. `XAnn.PV` is a copy of the
   latch: a write of 0 to it does not clear the alarm. The first start after an
   upload of a new program begins without them, so the entry supervisor checks
-  the permits after an upload. plc-brewhouse retains nothing: a restart ends its
-  two entries.
+  the permits after an upload. plc-brewhouse does not retain its permits: a restart ends
+  its two entries.
 - **Limits.** The lockout does not check that the vessel is empty or vented. It
   takes every permit and drops none, whatever the vessel reads: refusing one
   would leave the outputs of a vessel with a person in it unlocked, and a failed
@@ -3035,8 +3035,8 @@ uploaded.
 `VAR RETAIN` variables every second and restores them before the first scan. It
 drops them when the program's MD5 changes, so a new program starts from its
 defaults, and the store is on the VM's disk, which a new start of the phenix
-experiment rebuilds. Three programs keep something, and plc-brewhouse and
-plc-packaging keep nothing:
+experiment rebuilds. Four programs keep something, and plc-packaging keeps
+nothing:
 
 - plc-power: the month's peak and its month, the hold of a month change while the
   meter still shows the old month's demand, the day of the last genset exercise,
@@ -3045,6 +3045,10 @@ plc-packaging keep nothing:
   ([§6.8](#68-confined-space-entry-lockout)).
 - plc-utilities: the CO₂ shutoff latch
   ([§6.7](#67-cellar-co2-life-safety-interlock)).
+- plc-brewhouse: that a brew is between its lauter and the end of its knockout,
+  so the hot liquor tank's fill valve stays shut
+  ([§6.3](#63-areas-equipment-and-control-strategies)). It does not keep the
+  phase.
 
 **A stall, a crash, and OPC UA after a stop.** Measured in Docker with v4.3.2, on
 a loaded machine, so the times are long:
@@ -4756,7 +4760,8 @@ SCORCH run that clears the evidence stores without a restart.
   From its start until the federation runs, a field device serves 0 for every
   point. What the PLCs do with these zeros was seen with the five compiled
   programs and the federates in one process: no CO₂ shutoff latches, plc-power
-  opens no feeder, and the packaging line runs again in seconds. plc-cellar takes
+  opens no feeder (only while it still holds one open after an outage does it
+  count the zeros as an open 52-M, shed again, and start the restoration over), and the packaging line runs again in seconds. plc-cellar takes
   each fermenter's stage from the beer that it now finds, and plc-brewhouse fills
   its two liquor tanks to the top. A CIP wash in progress is held, because its
   return flow and its route are gone.
