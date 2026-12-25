@@ -49,6 +49,8 @@ RELAY_RESET = "PWR_DMD_XS07_RELAYRESET"
 MAIN_TRIP = "PWR_MAIN_HS01_CMD"
 #: The trip commands of the boiler, packaging, and RTU-1 feeders (1 opens, 0 no action).
 FEEDER_TRIPS: tuple[str, ...] = ("PWR_MAIN_HS02_CMD", "PWR_MAIN_HS03_CMD", "PWR_MAIN_HS04_CMD")
+#: Their status, beside 52-M's own in the status word of its relay.
+FEEDERS: tuple[str, ...] = ("PWR_MAIN_ZS02_PV", "PWR_MAIN_ZS03_PV", "PWR_MAIN_ZS04_PV")
 OUTPUTS: tuple[str, ...] = (
     "PWR_MAIN_HS01_CMD", "PWR_MAIN_HS02_CMD", "PWR_MAIN_HS03_CMD", "PWR_MAIN_HS04_CMD",
     "PWR_PV_JC01_SP", "PWR_BESS_HS02_CMD", DISPATCH, GEN_START,
@@ -71,6 +73,7 @@ class Rig:
     now: dt.datetime
     t_ns: int
     clock_running: bool
+    relay_read: bool
     regs: tuple[int, int, int] | None
     field: dict[str, int]
 
@@ -81,6 +84,7 @@ class Rig:
         self.now = dt.datetime.fromisoformat(start)
         self.t_ns = 0
         self.clock_running = True
+        self.relay_read = True  # the 52-M relay shows the feeders
         self.regs = None  # a raw override of (minute, day, month)
         self.field = {
             "PWR_GEN_ZS02_PV": 1,  # utility service healthy
@@ -110,6 +114,8 @@ class Rig:
         self.plc.set("PWR_GEN_KI02_PV", day)
         self.plc.set("PWR_GEN_KI03_PV", month)
         self.plc.set("PWR_GEN_XS01_PV", ClockRegisters.of(self.now).holiday)
+        for closed, trip in zip(FEEDERS, FEEDER_TRIPS, strict=True):
+            self.plc.set(closed, self.relay_read and not self.plc.get(trip))
         self.plc.scan(self.t_ns)
 
     def _clock(self) -> tuple[int, int, int]:
@@ -685,8 +691,8 @@ def test_a_start_on_a_healthy_grid_opens_no_breaker(
 ) -> None:
     """The first scans run before the Modbus master has read the remote I/O, so
     every input is 0, which looks like an outage. No breaker is tripped then or when
-    the healthy inputs arrive; an outage that is still there after the settling time
-    sheds as usual."""
+    the healthy inputs arrive; an outage that the ATS reports at the start sheds
+    after the settling time."""
     plc = make_plc()
     for t in range(4):
         plc.scan(t * NS)
@@ -696,10 +702,76 @@ def test_a_start_on_a_healthy_grid_opens_no_breaker(
     for t in range(4, 200):
         plc.scan(t * NS)
         assert not plc.get(SHED) and not any(plc.get(trip) for trip in FEEDER_TRIPS)
+    # All inputs at 0 for 7 s stood for the outage here. That is a remote I/O which
+    # nobody has read: in an outage the ATS controller still shows its month.
     dark = make_plc()
+    dark.set("PWR_GEN_KI03_PV", 7)
+    dark.set("PWR_MAIN_ZS01_PV", 1)
     for t in range(7):
         dark.scan(t * NS)
     assert dark.get(SHED) and all(dark.get(trip) for trip in FEEDER_TRIPS)
+
+
+@pytest.mark.parametrize("first", ["the relay", "the ATS", "both"])
+def test_a_restart_of_the_field_devices_sheds_no_load(
+    make_plc: Callable[[], PlcEngine], first: str
+) -> None:
+    """ot-sim answers 0 for every point from its start until the simulation sends the
+    first values. That used to read as an outage, so each restart of the simulation
+    opened the boiler, packaging, and RTU-1 feeders for up to three minutes."""
+    rig = Rig(make_plc(), "2026-07-15T08:00:00")
+    rig.trust()
+
+    def relay(read: bool) -> None:
+        rig.relay_read = read
+        rig.plc.set("PWR_MAIN_ZS01_PV", read)
+
+    def ats(read: bool) -> None:
+        rig.regs = None if read else (0, 0, 0)
+        rig.plc.set("PWR_GEN_ZS02_PV", read)
+
+    def check(seconds: int) -> None:
+        for _ in range(seconds):
+            rig.scan()
+            assert not rig.get(SHED) and not any(rig.get(trip) for trip in FEEDER_TRIPS)
+
+    if first != "the ATS":
+        relay(False)
+        check(20 if first == "the relay" else 0)
+    ats(False)
+    check(20)
+    relay(False)
+    check(60)
+    ats(True)
+    check(20 if first == "the ATS" else 0)
+    relay(True)
+    check(200)
+    rig.plc.set("PWR_GEN_ZS02_PV", 0)  # and a real outage sheds on the next scan
+    rig.scan()
+    assert rig.get(SHED) and all(rig.get(trip) for trip in FEEDER_TRIPS)
+    rig.plc.set("PWR_GEN_ZS02_PV", 1)
+    rig.run(300)
+    assert not any(rig.get(trip) for trip in FEEDER_TRIPS)
+    rig.plc.set("PWR_MAIN_ZS01_PV", 0)  # so does an open 52-M
+    rig.run(60)  # with its three feeders open too, the relay's status word is 0
+    assert rig.get(SHED) and all(rig.get(trip) for trip in FEEDER_TRIPS)
+
+
+def test_an_outage_outlives_a_restart_of_the_field_devices(make_plc: Callable[[], PlcEngine]) -> None:
+    """The feeders stay open until the ATS or the relay says that the outage is over."""
+    rig = Rig(make_plc(), "2026-07-15T08:00:00")
+    rig.trust()
+    rig.plc.set("PWR_GEN_ZS02_PV", 0)
+    rig.run(10)
+    rig.regs, rig.relay_read = (0, 0, 0), False
+    rig.plc.set("PWR_MAIN_ZS01_PV", 0)
+    rig.run(120)
+    assert rig.get(SHED) and all(rig.get(trip) for trip in FEEDER_TRIPS)
+    rig.regs, rig.relay_read = None, True
+    rig.plc.set("PWR_GEN_ZS02_PV", 1)
+    rig.plc.set("PWR_MAIN_ZS01_PV", 1)
+    rig.run(200)
+    assert not rig.get(SHED) and not any(rig.get(trip) for trip in FEEDER_TRIPS)
 
 
 # -- the operator's controls on the Power view ------------------------------------------------
@@ -1064,11 +1136,14 @@ def test_a_restart_of_the_ats_controller_does_not_say_that_ep1_is_dead(st_plc: s
 def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> None:
     """Both run 40,000 scans of the same random plant: a clock that runs, freezes,
     jumps, tears, or reads garbage; the utility and the ATS (a small model of
-    each); load, battery, meter, and operator inputs. Every output agrees on
-    every scan, and the run covers a month rollover, a Wednesday exercise, the
-    on-peak window, outages, and every clock fault."""
+    each); load, battery, meter, and operator inputs; and field devices that
+    restart and read 0. Every output agrees on every scan, and the run covers a
+    month rollover, a Wednesday exercise, the on-peak window, outages, and every
+    clock fault."""
     rng = random.Random(2026)
     operator = random.Random(52)
+    devices = random.Random(20)
+    unread = {"PWR_MAIN_": 0, "PWR_GEN_": 0}  # the scans that a restarted device has left
     ref = model.PlcPowerModel()
     now = dt.datetime(2026, 6, 29, 20, 0)
     t_ns = 0
@@ -1141,12 +1216,17 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
             ats_start = -1.0
         state["PWR_GEN_YS01_PV"] = int(ats_start >= 0 and state["PWR_GEN_LT01_PV"] > 0)
         state["PWR_GEN_ZS01_PV"] = int(ats_start >= 0 and t_ns / NS - ats_start >= 9)
+        for n in range(3):
+            state[f"PWR_GEN_KI0{n + 1}_PV"] = reading[n] & 0xFFFF
+        for closed, trip in zip(FEEDERS, FEEDER_TRIPS, strict=True):
+            state[closed] = 1 - st_plc.get(trip)
+        for device, left in unread.items():
+            unread[device] = max(left - 1, 0)
+            if devices.random() < 0.0005:
+                unread[device] = devices.randint(1, 60)
         for engine in (ref, st_plc):
             for name, value in state.items():
-                engine.set(name, value)
-            engine.set("PWR_GEN_KI01_PV", reading[0] & 0xFFFF)
-            engine.set("PWR_GEN_KI02_PV", reading[1] & 0xFFFF)
-            engine.set("PWR_GEN_KI03_PV", reading[2] & 0xFFFF)
+                engine.set(name, 0 if any(n and name.startswith(d) for d, n in unread.items()) else value)
             engine.scan(t_ns)
         for name in OUTPUTS:
             got, want = st_plc.get(name), ref.get(name)
