@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -30,6 +33,32 @@ def power() -> PowerFederate:
     fed = build(HelicsConfig.load(FULL), "power")
     assert isinstance(fed, PowerFederate)
     return fed
+
+
+SECOND_THREAD: str = """
+import os, threading
+from cherrymountain_sim.power import DssFlow
+flow = DssFlow({"brewhouse": "mcc1"})
+os.environ.update({f"CM_TEST_{n}": "x" * 50 for n in range(500)})  # glibc moves the environment
+buses = dict.fromkeys(("msb", "lp1", "ep1", "mcc1"), True)
+solve = lambda: print(round(flow.solve(buses, {}, {"brewhouse": 40.0}, 0.0, 0.0, False).p_kw))
+thread = threading.Thread(target=solve)
+thread.start()
+thread.join()
+"""
+
+
+def test_a_second_thread_may_solve_the_circuit() -> None:
+    """cm-viz's offline mode loads OpenDSS in one thread and solves in another. With no
+    locale set, that ended the process with a segmentation fault: the library read the
+    environment where it was at its load, and numpy's import had moved it since."""
+    pytest.importorskip("opendssdirect")
+    env = {k: v for k, v in os.environ.items() if k != "LANG" and not k.startswith("LC_")}
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    run = subprocess.run(  # noqa: S603 - fixed argv
+        [sys.executable, "-c", SECOND_THREAD], env=env, capture_output=True, text=True, timeout=120, check=False
+    )
+    assert (run.returncode, run.stdout.strip()) == (0, "40"), run.stderr
 
 
 def _load(fed: PowerFederate, fraction: float) -> None:

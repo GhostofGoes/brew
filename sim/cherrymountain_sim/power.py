@@ -75,9 +75,12 @@ battery off line; ``action: clear`` stands the event down (a replaced module).
 
 from __future__ import annotations
 
+import ctypes
 import datetime as dt
+import itertools
 import logging
 import math
+import sys
 from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel
@@ -100,6 +103,8 @@ RANGE_A: tuple[float, float] = (0.95, 1.05)
 #: plant's own loads never reach it (DESIGN.md §7.3).
 TRIP_AMPS: float = 800.0
 TRIP_DELAY_S: float = 10.0
+#: The environment array of :func:`_pin_environment`, kept for the life of the process.
+_PINNED: list[ctypes.Array[ctypes.c_void_p]] = []
 #: Bus -> (OpenDSS bus, kV) for loads.
 BUS_KV: dict[str, float] = {
     "msb": 0.48,
@@ -289,6 +294,27 @@ class Flow(BaseModel):
     v_pu: dict[str, float]
 
 
+def _pin_environment() -> None:
+    """Put the process's environment in an array that is never moved or freed.
+
+    OpenDSS is Free Pascal: at its load it keeps the address of the environment, and
+    each further thread that calls it first reads the locale there. glibc before 2.41
+    frees the array when a new variable needs a larger one, and numpy adds a variable
+    in the middle of OpenDSSDirect's import. So with the array on the heap (Python
+    puts it there when no locale is set), the first call from a second thread read
+    freed memory: cm-viz's offline mode ended with a segmentation fault.
+    """
+    if _PINNED or not sys.platform.startswith("linux"):
+        return
+    environ = ctypes.c_void_p.in_dll(ctypes.CDLL(None), "environ")
+    if not environ.value:
+        return
+    entries = ctypes.cast(environ, ctypes.POINTER(ctypes.c_void_p))
+    count = next(n for n in itertools.count() if not entries[n])
+    _PINNED.append((ctypes.c_void_p * (count + 1))(*entries[:count]))  # the last one stays null
+    environ.value = ctypes.addressof(_PINNED[0])
+
+
 class DssFlow:
     """The plant circuit in OpenDSS (OpenDSSDirect.py ~=0.9.4)."""
 
@@ -296,6 +322,7 @@ class DssFlow:
     loads: dict[str, str]
 
     def __init__(self, loads: dict[str, str]) -> None:
+        _pin_environment()  # before the library loads
         import opendssdirect as dss  # noqa: PLC0415 - optional, imported lazily
 
         self.dss = dss
