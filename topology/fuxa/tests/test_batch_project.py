@@ -29,8 +29,9 @@ def test_scada_fuxa_gets_the_engine_script(scada: dict[str, Any]) -> None:
     assert script["name"] == "cmBatchEngine"
     assert re.fullmatch(r"[A-Za-z_$][\w$]*", script["name"])  # FUXA makes it a function name
     assert script["mode"] == "SERVER" and script["sync"] is False and script["parameters"] == []
-    # FUXA's scheduler (server/runtime/scripts/index.js) runs `interval` scripts every N s
-    assert script["scheduling"] == {"mode": "interval", "interval": 1}
+    # FUXA's scheduler (server/runtime/scripts/index.js isToRun) looks once a second and runs
+    # an `interval` script when more than N s have passed: N = 1 misses about every second look
+    assert script["scheduling"] == {"mode": "interval", "interval": 0.5}
     assert script["id"].startswith("s_")
     assert "__CFG__" not in script["code"] and "const CFG = {" in script["code"]
     assert script["code"].count("const CFG") == 1

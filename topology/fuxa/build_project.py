@@ -644,7 +644,13 @@ class BatchTiming(BaseModel):
     handshake_s: int = 30
     #: Repeat a command the PLC did not take after this long.
     retry_s: int = 6
-    #: No answer from the PLC for this long holds a running batch.
+    #: FUXA has a changed state tag on its disk within this long: its own device is
+    #: polled every second, and server/runtime/storage/sqlite/currentstorage.js
+    #: writes every 5 s (and not when FUXA stops).
+    store_s: int = 8
+    #: No answer from the PLC for this long holds a running batch. The time starts
+    #: when FUXA drops the tag values: at once when the connection closes, but only
+    #: 40 to 60 s after a PLC that goes silent (the OPC UA session has to time out).
     comms_s: int = 60
     #: A start that is refused this long raises its alarm.
     refuse_grace_s: int = 10
@@ -658,6 +664,9 @@ class BatchTiming(BaseModel):
     max_queue: int = 16
     #: More new panel requests than this means the counter restarted.
     max_pending: int = 64
+    #: A panel counter that reads 0 restarted only if it does so for this long: a
+    #: RIO or a PLC that has just started also shows 0, until its first good read.
+    counter_zero_s: int = 60
     #: Consecutive failed runs of the script that raise its alarm.
     error_alarm: int = 3
 
@@ -964,7 +973,9 @@ def batch_config(recipe: BatchRecipe) -> dict[str, Any]:
 
 def batch_script(recipe: BatchRecipe) -> dict[str, Any]:
     """The engine as a FUXA server script: run every second by FUXA's scheduler
-    (``scheduling.mode`` ``interval``, in seconds)."""
+    (``scheduling.mode`` ``interval``, in seconds). FUXA looks once a second and
+    runs a script when *more* than its interval has passed, so an interval of 1
+    skips about every second look: half a second runs it at each one."""
     source: str = BATCH_ENGINE_JS.read_text(encoding="utf-8")
     marker: str = "const CFG = __CFG__;"
     if source.count(marker) != 1:
@@ -976,7 +987,7 @@ def batch_script(recipe: BatchRecipe) -> dict[str, Any]:
         "code": source.replace(marker, f"const CFG = {config};"),
         "sync": False,
         "parameters": [],
-        "scheduling": {"mode": "interval", "interval": 1},
+        "scheduling": {"mode": "interval", "interval": 0.5},
         "mode": "SERVER",
     }
 
