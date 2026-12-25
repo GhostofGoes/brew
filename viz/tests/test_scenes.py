@@ -38,7 +38,7 @@ class Line(BaseModel):
 
 
 class Label(BaseModel):
-    """A label's lines and its box on a screen of 1600x900."""
+    """A label's lines and its box in the window."""
 
     lines: list[Line]
     x: tuple[float, float]
@@ -49,10 +49,11 @@ class Job(NamedTuple):
     scene: str
     frame: Frame
     view: str = "truth"
+    size: tuple[int, int] = (1600, 900)
 
 
 def labels(*jobs: Job) -> list[list[Label]]:
-    sent = [{"scene": j.scene, "view": j.view, "frame": j.frame.model_dump()} for j in jobs]
+    sent = [{**j._asdict(), "frame": j.frame.model_dump()} for j in jobs]
     run = subprocess.run(  # noqa: S603 - fixed argv
         [NODE or "node", str(Path(__file__).with_name("scene_labels.mjs"))],
         input=json.dumps(sent),
@@ -113,18 +114,21 @@ def test_every_label_can_be_read(scene: str) -> None:
             assert not hit, f"{a.lines[0].text} and {b.lines[0].text}"
 
 
+@pytest.mark.parametrize(
+    "size", [(1280, 720), (1440, 900), (1600, 900), (1920, 950), (1920, 1080)], ids=str
+)
 @pytest.mark.parametrize("scene", ["cellar", "fermenters", "power"])
-def test_no_label_is_under_a_panel_or_cut_by_the_edge(scene: str) -> None:
+def test_no_label_is_under_a_panel_or_cut_by_the_edge(scene: str, size: tuple[int, int]) -> None:
     css = (WEB / "style.css").read_text()
     side = re.search(r"\.side \{ top: (\d+)px; right: (\d+)px; width: (\d+)px", css)
     assert side is not None
     top, right, width = map(int, side.groups())
     covered = {
-        "side panel": ((1600 - right - width, 1600), (top, 900)),
+        "side panel": ((size[0] - right - width, size[0]), (top, size[1])),
         # Its box is as large as its text: this is with "offline harness · full".
         "clock panel": ((0, 323), (top, 145)),
     }
-    for found in labels(Job(scene, plant()), Job(scene, attack())):
+    for found in labels(Job(scene, plant(), size=size), Job(scene, attack(), size=size)):
         for label in found:
             name = label.lines[0].text
             for panel, (x, y) in covered.items():
@@ -134,23 +138,25 @@ def test_no_label_is_under_a_panel_or_cut_by_the_edge(scene: str) -> None:
 
 
 def test_a_fan_that_is_off_is_red_only_while_it_should_run() -> None:
-    """bas-vent runs the purge fans from tier 1, and an operator can command them. The
-    operator's view goes by the HMI's own tiers."""
+    """bas-vent runs the purge fans from tier 1 and when the detection panel has failed
+    (its relay is open and no tier is on), and an operator can command them. The
+    operator's view goes by the HMI's own tiers and relay."""
     f = plant()
     f.operator = OperatorView(
         source="test", co2_sensors_ppm=[900.0] * 4, tiers=[False] * 3, fans_running=[False] * 2
     )
     air = f.cellar.air
     jobs: dict[str, tuple[Job, list[str]]] = {}
-    for name, commanded, running, tier1, shown in (
-        ("healthy", False, False, False, ["off", MUTED]),
-        ("on", True, True, False, ["running", GREEN]),
-        ("overridden", False, False, True, ["off", RED]),
-        ("no power", True, False, False, ["commanded, stopped", RED]),
+    for name, commanded, running, tier1, relay_ok, shown in (
+        ("healthy", False, False, False, True, ["off", MUTED]),
+        ("on", True, True, False, True, ["running", GREEN]),
+        ("overridden", False, False, True, True, ["off", RED]),
+        ("panel failed", False, False, False, False, ["off", RED]),
+        ("no power", True, False, False, True, ["commanded, stopped", RED]),
     ):
         for fan in air.fans:
             fan.commanded, fan.running = commanded, running
-        air.tiers = [tier1, False, False]
+        air.tiers, air.relay_ok = [tier1, False, False], relay_ok
         jobs[name] = (Job("cellar", f.model_copy(deep=True)), shown)
     jobs["replay"] = (Job("cellar", jobs["overridden"][0].frame, "operator"), ["off", MUTED])
     got = labels(*(job for job, _ in jobs.values()))

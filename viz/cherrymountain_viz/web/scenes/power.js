@@ -213,7 +213,7 @@ export function buildPower() {
 
   return {
     scene,
-    cameras: { power: { pos: [6, 20, 21], target: [5.5, 0, -0.5] } },
+    cameras: { power: { pos: [6, 20, 21], target: [5.5, 0, -2] } },
     apply,
     tick,
   };

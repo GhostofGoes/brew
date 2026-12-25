@@ -298,20 +298,21 @@ export function buildCellar() {
       sensors[i].mat.color.setHex(tierColor(ppm));
       sensors[i].label.draw([[`CO₂-${i + 1}`], [`${fmt(ppm)} ppm`, hex(tierColor(ppm))]]);
     });
-    const tier1 = (op ? op.tiers : air.tiers)[0];
+    const relay = op ? op.relay_ok : air.relay_ok;
+    // bas-vent runs the fans from tier 1, and when the detection panel has failed: then
+    // no tier is on, but the relay is open. At other times, off is healthy.
+    const needed = (op ? op.tiers : air.tiers)[0] || relay === false;
     const running = op ? op.fans_running : air.fans.map((x) => x.running);
     running.forEach((on, i) => {
       if (!fans[i]) return;
       fans[i].on = on;
       const cmd = op ? op.fans_commanded?.[i] : air.fans[i]?.commanded;
-      // Off is healthy until tier 1, when bas-vent should run the fans.
-      const wrong = !on && (cmd || tier1);
+      const wrong = !on && (cmd || needed);
       fans[i].label.draw([
         [`Purge fan ${i + 1}`],
         [on ? 'running' : cmd ? 'commanded, stopped' : 'off', on ? '#5cc98a' : wrong ? '#ff6b5e' : COLORS.muted],
       ]);
     });
-    const relay = op ? op.relay_ok : air.relay_ok;
     relayMat.color.setHex(relay === false ? COLORS.bad : relay ? COLORS.ok : COLORS.off);
     // In the operator view both lamps show what the HMI shows.
     const atRio = op ? op.relay_ok : air.relay_at_rio;
