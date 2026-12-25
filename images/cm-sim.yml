@@ -53,6 +53,7 @@ spec:
   - wget
   release: noble
   script_order:
+  - INSTALL_UPDATES
   - POSTBUILD_NO_ROOT_PASSWD
   - POSTBUILD_PHENIX_HOSTNAME
   - POSTBUILD_PHENIX_BASE
@@ -80,13 +81,13 @@ spec:
       CM_VIZ_TREE=73ff5b5f28906d27d4cfaf7a04b9385158b8c4aa
       HELICS_VERSION=3.6.1
       WEBSOCKETS_VERSION=15.0.1
-      OPENSEARCH_VERSION=3.9.0
+      OPENSEARCH_VERSION=3.10.1
       OPENSEARCH_KEY_FINGERPRINT=A8B2D9E04CD51FEF6AA2DB53BA81D99981191457
       GRAFANA_KEY_FINGERPRINT=B53AE77BADB630A683046005963FA27710458545
       # The version cm-grafana-brand was checked against (it replaces image files by
       # name). Grafana's repository keeps its older versions.
-      GRAFANA_VERSION=12.4.14
-      OPENSEARCH_PLUGIN_VERSION=2.34.4
+      GRAFANA_VERSION=13.3.4
+      OPENSEARCH_PLUGIN_VERSION=2.34.7
       apt-get update
       apt-get install -y --no-install-recommends gnupg jq logrotate python3 python3-venv python3-pip
       # The HELICS broker and federate logs (/var/log/helics-*.log, the helics app's
@@ -109,6 +110,28 @@ spec:
       # repository's archive at CM_REF, with OpenDSSDirect.py (~=0.8.4, the `power`
       # extra; 0.9 fails with "Invalid terminal index (0)") and SimPy (a dependency).
       python3 -m venv /opt/cherrymountain/venv
+      # The version of every package that pip puts in the venv, so that two builds get
+      # the same ones: the two pyproject.toml files give ranges. A change to one of
+      # them may need another version here.
+      cat > /tmp/constraints.txt <<'EOF'
+      annotated-types==0.8.0
+      cffi==2.1.1
+      click==8.5.1
+      dss-python==0.15.7
+      dss-python-backend==0.14.5
+      helics==3.6.1
+      numpy==2.5.5
+      opendssdirect-py==0.9.4
+      pycparser==3.12
+      pydantic==2.14.4
+      pydantic-core==2.50.5
+      simpy==4.1.2
+      strip-hints==0.2.0
+      typing-extensions==4.16.0
+      typing-inspection==0.4.5
+      websockets==17.4
+      EOF
+      export PIP_CONSTRAINT=/tmp/constraints.txt
       /opt/cherrymountain/venv/bin/pip install --no-cache-dir "helics==$HELICS_VERSION"
       /opt/cherrymountain/venv/bin/pip install --no-cache-dir \
         "cherrymountain-sim[power] @ https://github.com/GhostofGoes/brew/archive/$CM_REF.tar.gz#subdirectory=sim"
@@ -117,6 +140,8 @@ spec:
       # at run time. The app injects its unit on sim-ctl only.
       /opt/cherrymountain/venv/bin/pip install --no-cache-dir "websockets==$WEBSOCKETS_VERSION" \
         "cherrymountain-viz @ https://github.com/GhostofGoes/brew/archive/$CM_REF.tar.gz#subdirectory=viz"
+      unset PIP_CONSTRAINT
+      rm -f /tmp/constraints.txt
       for exe in helics_broker helics_app helics_player helics_recorder; do
         ln -sf "/opt/cherrymountain/venv/bin/$exe" "/usr/local/bin/$exe"
       done
@@ -192,7 +217,8 @@ spec:
       EOF
       # The white cell reaches Grafana only through the host's cc tunnel
       # (DESIGN.md 15.3), so it serves an anonymous read-only view; the admin
-      # password, when the app sets one, comes from the ground-truth file.
+      # password, when the app sets one, comes from the ground-truth file. SQL
+      # expressions are off, as on the historian (cm-historian.yml says why).
       cat > /etc/systemd/system/grafana-server.service.d/10-cm-ground-truth.conf <<'EOF'
       [Unit]
       ConditionPathExists=/etc/cherrymountain/ground-truth.env
@@ -206,6 +232,7 @@ spec:
       Environment=GF_ANALYTICS_CHECK_FOR_UPDATES=false
       Environment=GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
       Environment=GF_NEWS_NEWS_FEED_ENABLED=false
+      Environment=GF_FEATURE_TOGGLES_sqlExpressions=false
       Environment=GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/cherrymountain/cm-ground-truth.json
       EOF
       # OpenSearch 3 dropped the Elasticsearch-compatible version override, so
@@ -245,6 +272,41 @@ spec:
       # ground_truth_dashboard). The documents carry the wall clock in @timestamp and the
       # simulated time in sim_time, so it opens on the last day of the run.
       systemctl enable opensearch.service grafana-server.service
+    INSTALL_UPDATES: |
+      # --------------------------------------------- Ubuntu update pockets ---------------------------------------------
+      # The same script in every image config, and the first of script_order: it upgrades
+      # before another script edits a file that a package owns. debootstrap installs from
+      # one suite, the release pocket (April 2024), so add -updates and -security from the
+      # mirror that it wrote and upgrade from them. Each later apt-get in the build, the
+      # grub step of vmdb2 included, takes its packages from these pockets too.
+      export DEBIAN_FRONTEND=noninteractive
+      read -r kind mirror suite components < /etc/apt/sources.list
+      test "$kind" = deb
+      test "$suite" = "$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)"
+      test -n "$components"
+      cat > /etc/apt/sources.list.d/ubuntu.sources <<EOF
+      Types: deb
+      URIs: $mirror
+      Suites: $suite $suite-updates $suite-security
+      Components: $components
+      Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+      EOF
+      echo '# The Ubuntu sources are in /etc/apt/sources.list.d/ubuntu.sources' > /etc/apt/sources.list
+      apt-get update
+      # The kernel package depends on linux-firmware: 475 MB, and about 660 MB after an
+      # upgrade, for physical devices. A VM uses none of it, and this empty package of the
+      # update pocket takes its place.
+      apt-get install -y --no-install-recommends linux-firmware-minimal
+      apt-get dist-upgrade -y
+      # The upgrade puts the new kernel next to the one of the release pocket, and APT keeps
+      # the two newest kernels. Remove the old one, so that grub has one kernel to boot.
+      apt-get -o APT::Protect-Kernels=false autoremove --purge -y
+      test "$(find /boot -maxdepth 1 -name 'vmlinuz-*' | wc -l)" -eq 1
+      apt-get clean
+      # The grub step sees the disks of the build host. Without this, os-prober puts the
+      # host's system in the boot menu, and grub then shows that menu for 10 s at each boot.
+      install -d -m 0755 /etc/default/grub.d
+      echo GRUB_DISABLE_OS_PROBER=true > /etc/default/grub.d/90-cm-no-os-prober.cfg
     POSTBUILD_APT_CLEANUP: |
       # --------------------------------------------------- Cleanup ----------------------------------------------------
       apt clean || apt-get clean || echo "unable to clean apt cache"

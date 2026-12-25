@@ -56,6 +56,7 @@ spec:
   - wget
   release: noble
   script_order:
+  - INSTALL_UPDATES
   - POSTBUILD_NO_ROOT_PASSWD
   - POSTBUILD_PHENIX_HOSTNAME
   - POSTBUILD_PHENIX_BASE
@@ -71,11 +72,13 @@ spec:
       export DEBIAN_FRONTEND=noninteractive
       INFLUX_KEY_FINGERPRINT=24C975CBA61A024EE1B631787C3D57159FC2F927
       GRAFANA_KEY_FINGERPRINT=B53AE77BADB630A683046005963FA27710458545
-      INFLUXDB_VERSION=2.9.1-1
-      TELEGRAF_VERSION=1.40.3-1
+      INFLUXDB_VERSION=2.10.1-1
+      # The CLI has its own releases: none for InfluxDB 2.10.
+      INFLUX_CLI_VERSION=2.9.1-1
+      TELEGRAF_VERSION=1.40.4-1
       # The version cm-grafana-brand was checked against (it replaces image files by
       # name). Grafana's repository keeps its older versions.
-      GRAFANA_VERSION=12.4.14
+      GRAFANA_VERSION=13.3.4
       apt-get update
       apt-get install -y --no-install-recommends gnupg jq mosquitto mosquitto-clients python3 rsyslog
 
@@ -108,7 +111,7 @@ spec:
       Pin-Priority: 1001
       EOF
       apt-get update
-      apt-get install -y --no-install-recommends "influxdb2=$INFLUXDB_VERSION" "influxdb2-cli=$INFLUXDB_VERSION" "telegraf=$TELEGRAF_VERSION" grafana
+      apt-get install -y --no-install-recommends "influxdb2=$INFLUXDB_VERSION" "influxdb2-cli=$INFLUX_CLI_VERSION" "telegraf=$TELEGRAF_VERSION" grafana
       influx version
       telegraf --version
 
@@ -116,7 +119,9 @@ spec:
       # HMI -> historian TCP 3000, read-only), with the plant dashboard as the home
       # page. The admin password comes from /etc/default/cm-historian, through the
       # cherrymountain app's drop-in. The VMs have no internet: no plugin downloads,
-      # update checks, or news feed.
+      # update checks, or news feed. SQL expressions are off: Grafana 13 lets the
+      # anonymous viewer run them, they were a way to run code on the host
+      # (CVE-2026-142621), and no panel uses them.
       install -d -m 0755 /etc/systemd/system/grafana-server.service.d
       cat > /etc/systemd/system/grafana-server.service.d/10-cm-anonymous.conf <<'EOF'
       [Service]
@@ -129,6 +134,7 @@ spec:
       Environment=GF_ANALYTICS_CHECK_FOR_UPDATES=false
       Environment=GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
       Environment=GF_NEWS_NEWS_FEED_ENABLED=false
+      Environment=GF_FEATURE_TOGGLES_sqlExpressions=false
       EOF
       install -d -o grafana -g grafana -m 0755 /var/lib/grafana/dashboards/cherrymountain
       # Mosquitto's packaged mosquitto.conf sets the persistence file and directory, and the
@@ -163,6 +169,41 @@ spec:
       apt-get update
       apt-get install -y --no-install-recommends "wazuh-agent=$WAZUH_VERSION"
       systemctl disable wazuh-agent.service
+    INSTALL_UPDATES: |
+      # --------------------------------------------- Ubuntu update pockets ---------------------------------------------
+      # The same script in every image config, and the first of script_order: it upgrades
+      # before another script edits a file that a package owns. debootstrap installs from
+      # one suite, the release pocket (April 2024), so add -updates and -security from the
+      # mirror that it wrote and upgrade from them. Each later apt-get in the build, the
+      # grub step of vmdb2 included, takes its packages from these pockets too.
+      export DEBIAN_FRONTEND=noninteractive
+      read -r kind mirror suite components < /etc/apt/sources.list
+      test "$kind" = deb
+      test "$suite" = "$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)"
+      test -n "$components"
+      cat > /etc/apt/sources.list.d/ubuntu.sources <<EOF
+      Types: deb
+      URIs: $mirror
+      Suites: $suite $suite-updates $suite-security
+      Components: $components
+      Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+      EOF
+      echo '# The Ubuntu sources are in /etc/apt/sources.list.d/ubuntu.sources' > /etc/apt/sources.list
+      apt-get update
+      # The kernel package depends on linux-firmware: 475 MB, and about 660 MB after an
+      # upgrade, for physical devices. A VM uses none of it, and this empty package of the
+      # update pocket takes its place.
+      apt-get install -y --no-install-recommends linux-firmware-minimal
+      apt-get dist-upgrade -y
+      # The upgrade puts the new kernel next to the one of the release pocket, and APT keeps
+      # the two newest kernels. Remove the old one, so that grub has one kernel to boot.
+      apt-get -o APT::Protect-Kernels=false autoremove --purge -y
+      test "$(find /boot -maxdepth 1 -name 'vmlinuz-*' | wc -l)" -eq 1
+      apt-get clean
+      # The grub step sees the disks of the build host. Without this, os-prober puts the
+      # host's system in the boot menu, and grub then shows that menu for 10 s at each boot.
+      install -d -m 0755 /etc/default/grub.d
+      echo GRUB_DISABLE_OS_PROBER=true > /etc/default/grub.d/90-cm-no-os-prober.cfg
     POSTBUILD_APT_CLEANUP: |
       # --------------------------------------------------- Cleanup ----------------------------------------------------
       apt clean || apt-get clean || echo "unable to clean apt cache"

@@ -619,7 +619,7 @@ def tokens_css() -> str:
 
 
 #: The size of the SVG Grafana ships as its sign-in page background (g8_login_dark.svg in
-#: 12.4.14): its login page draws it at its own size, top center, behind the sign-in box.
+#: 13.3.4): its login page draws it at its own size, top center, behind the sign-in box.
 GRAFANA_LOGIN_BACKGROUND_SIZE: tuple[int, int] = (2261, 1272)
 
 

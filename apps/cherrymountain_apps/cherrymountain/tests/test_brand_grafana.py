@@ -103,7 +103,7 @@ def test_the_plant_dashboard_draws_each_fermenter_in_a_series_color(
     got = lines(temps)
     assert len(got) == 8  # side and cone of four fermenters
     for i, fv in enumerate(render.FERMENTERS):
-        side, cone = got[rf"\.{fv}\.TT01\.PV"], got[rf"\.{fv}\.TT02\.PV"]
+        side, cone = got[rf"/\.{fv}\.TT01\.PV/"], got[rf"/\.{fv}\.TT02\.PV/"]
         assert side["color"] == cone["color"] == SERIES[i]  # one color per fermenter
         assert not side["dashed"]
         assert cone["dashed"]
