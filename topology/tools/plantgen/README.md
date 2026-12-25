@@ -54,7 +54,7 @@ and every file starts with or carries `generator` and `variant`.
 | `openplc/<plc>/located_vars.st` | ci | Located-variable declarations for the PLC program |
 | `fuxa/<host>-tags.json` | ci | FUXA devices and tags, one file per FUXA host (scada-fuxa, bas-fuxa) |
 | `bacnet/<host>.json` | BACnet controllers | Object table of one ot-sim BACnet module |
-| `dnp3/<fep>.json` | FEPs | DNP3 point map the FEP outstation serves |
+| `dnp3/<fep>.json` | FEPs | DNP3 point map the FEP outstation serves: every input, and the outputs that are the FEP's to write |
 | `scorch/pcap.yaml` | `scorch: true` | SCORCH `pcap` component VM lists per run |
 
 The `phenix/*.yaml` files are complete app entries (`name`, `metadata`,
@@ -214,7 +214,12 @@ tag (`bas-vent.co2_1_ppm`), and `helics_key` the federate key.
 ```
 
 The numbering replicates the phenix app: upstream devices in order, then device
-and point order, from 0 per kind. ot-sim scales analog points by
+and point order, from 0 per kind. An output that the FEP does not write
+(`written_by`) keeps its number and is not in the list, so the numbers have gaps:
+it is a command of a PLC, and no DNP3 master may operate it
+([DESIGN.md §7.5](../../../docs/DESIGN.md#75-utility-der-link)). The phenix app gives
+the FEP every point; the `cherrymountain` app takes the unlisted ones out of the
+config of the FEP and of its master. ot-sim scales analog points by
 `10^-scaling` on the Modbus side, so DNP3 analogs carry engineering values.
 
 ### `fuxa/<host>-tags.json`

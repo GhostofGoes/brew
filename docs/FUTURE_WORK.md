@@ -199,6 +199,11 @@ start.
   permit for a full or pressurized vessel, as it should, and the HMI only says
   that nobody checks. Put the bits after the `ENTRY` unit
   ([§6.8](DESIGN.md#68-confined-space-entry-lockout)).
+- **An alarm for a 52-M that a command opened.** The breaker's alarm is for the
+  relay's overcurrent trip only. An opening of less than about 10 s, or one that
+  comes again and again, raises no alarm, although plc-power may shed the feeders
+  for it ([§7.3](DESIGN.md#73-power-control-plc-power)). It needs a bit of plc-power,
+  after the last one of the `DMD` unit.
 - **A transfer permissive in plc-cellar.** Today a transfer withdraws the CIP
   permit, so it holds a wash, and nothing does the reverse. It needs one
   CIP-active bit per cellar vessel from plc-utilities (a peer read, FC1, in the
@@ -293,10 +298,6 @@ start.
 
 ## Network and the range's own security
 
-- **A utility-only DNP3 map on rtu-der.** The map exposes the main breaker,
-  the feeder commands, and the site's own setpoints to the utility master.
-  Restrict it in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config
-  ([§7.5](DESIGN.md#75-utility-der-link)).
 - **Syslog from the hosts that have no Wazuh agent.** The relay on ot-svc and
   its conduit are there (what it receives goes to Wazuh and not into ot-svc's own
   log files), and nothing forwards to it: the PLC and ot-sim images
@@ -341,6 +342,10 @@ start.
   without Filebeat, and token enrollment on port 1517. A 4.14 agent sends a 5.0
   manager no file integrity events, so the agent of every image that has one
   ([list](../images/README.md#wazuh-agent)) moves too.
+- **Detections around the DER gateway** ([§7.5](DESIGN.md#75-utility-der-link)): a
+  rule for a DNP3 restart (functions 13 and 14), which no rule names, and one for a
+  Modbus write from rtu-der to relay-main, which 9000110 lets pass because rtu-der
+  writes to the inverter and the battery.
 - **Wazuh:** the analysisd events-per-second limit on the manager, and
   detection of a PLC program change from the EWS that does not go through
   `cm_plc_tool` (an auditd `execve` rule, or a rule on OpenPLC's REST paths).
@@ -362,11 +367,11 @@ start.
   detected, late, or missed.
 - **Attack injects as SCORCH steps:** a rogue Modbus write from the DMZ, a
   rewrite of a BBMD's table, a DNP3 trip of the main breaker, and a PLC program
-  change through the vendor path. plc-power writes its trip commands four times
-  a second, so 52-M closes again after one second at most. That second is enough
-  to shed the feeders for one to three minutes; to hold a breaker open, an inject
-  has to repeat the trip or stop plc-power first
-  ([§7.5](DESIGN.md#75-utility-der-link)). The range deploys no adversary
+  change through the vendor path. rtu-der refuses the DNP3 trip, so that inject is
+  a probe for the SOC and moves nothing. An inject that opens 52-M needs a Modbus
+  write to relay-main from FIELD-PWR, and has to hold it for 3 s or more:
+  plc-power writes its trip commands four times a second, and it rides through a
+  shorter opening ([§7.5](DESIGN.md#75-utility-der-link)). The range deploys no adversary
   tooling ([§2](DESIGN.md#2-goals-and-non-goals)); Caldera with caldera-ot and business IT
   (ERP, LIMS, a directory, mail) have their attach points and are not planned.
 
@@ -390,7 +395,9 @@ Until these land, the derived phenix container installs the forked
   `feat-bacnet-module`; the phenix `ot-sim` app's support for it is on
   `feat-otsim-bacnet` of the phenix-apps fork.
 - **phenix `ot-sim` app:** render the `telnet` module, which the
-  `cherrymountain` app injects today.
+  `cherrymountain` app injects today, and let a FEP serve a choice of its upstream
+  registers. Today it serves all, and the `cherrymountain` app takes out the ones
+  that are not the utility's.
 - **HELICS: a federate that comes back.** Release 3.6.1 lets nobody join a
   federation that executes, so one lost federate or I/O module costs a new federation
   of all of them. `cm-federation` forms it by itself, with a pause of about half a minute

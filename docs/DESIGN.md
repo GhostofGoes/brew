@@ -481,7 +481,9 @@ broadcast management devices (BBMDs) that carry discovery across `fw-ot`
 ([§10.3](#103-conduit-matrix-default-deny-stateful-logged)) can forward
 broadcasts between zones, and their broadcast distribution tables (BDTs) can
 be rewritten over the network. [§14](#14-blue-team-monitoring) treats that as
-an attack surface and a detection opportunity.
+an attack surface and a detection opportunity. The utility's DNP3 link is no such
+exposure. It carries the utility's own four controls of the PV inverter and the
+battery, and no command of the brewery ([§7.5](#75-utility-der-link)).
 
 ## 6. Process design
 
@@ -1335,6 +1337,29 @@ flowchart TB
      default, adjustable 0–600 s; the power federate uses 300 s). `plc-power`
      recloses the feeders one every 60 s (boiler, packaging, then RTU-1) to
      limit inrush.
+- **A short opening of 52-M is no outage.** When 52-M opens and closes again in
+  less than 3 s, plc-power leaves the feeders closed, and the loads have power again
+  with the breaker. The bus is dead while it is open, so what runs stops for that
+  time, and plc-power orders 0 kW from the battery. PV and the battery then
+  stay off for their 300 s, as after an outage: that is their own rule, and plc-power
+  does not change it. An opening is an outage, with the shed and the staged
+  restoration above:
+  - when it has lasted 3 s;
+  - at once, when the relay shows its overcurrent trip, which does not close
+    again by itself;
+  - at once, when it is the third in a row with less than 60 s between them, so a
+    breaker that opens again and again does not switch the whole load each time;
+  - at once, when plc-power finds it at its start or sees it in the first minute
+    after that, because it does not know what went before.
+
+  A loss of the utility itself is an outage at once, however short. No feeder
+  closes while 52-M is open. The ATS works by its own times: it starts the
+  genset when EP-1 has been without the utility for about 2 s, and the set then
+  runs its cool-down. In a simulated brew day with all five programs, an opening
+  of 1 s left the feeders closed and the brew went on; one of 8 s opened them for
+  one to three minutes. No alarm came in either case: `PWR.MAIN.YA01` is for the
+  relay's own trip, and the outage alarm comes when the ATS transfers after 10 s
+  ([future work](FUTURE_WORK.md#control-and-safety)).
 - **Trip commands.** The four breaker outputs (52-M and the three feeders,
   `PWR.MAIN.HS01` to `HS04`) are trip commands: 1 opens the breaker and holds
   it open, 0 does nothing. OpenPLC writes 0 to every output when it stops or
@@ -1350,7 +1375,7 @@ flowchart TB
   or the overcurrent trip, so a status word of 0 says nothing about 52-M. Until a
   device has been read, plc-power keeps its last judgement: a healthy grid sheds
   no load, and an outage goes on. While plc-power holds a feeder open itself, the 0
-  can be real, so it counts as an open 52-M and the shed starts again. The word is 0
+  can be real, so it counts as an open 52-M, and after 3 s the shed starts again. The word is 0
   as well when somebody opens all four breakers at once. plc-power sees that outage about 10 s later, when the ATS
   puts EP-1 on the genset outside the weekly exercise.
 - **Relay reset.** 52-M trips by itself above 800 A for 10 s and stays open
@@ -1560,16 +1585,9 @@ Modbus register behind the point, raw = value × 10^scale, and not of the DNP3 v
 | BI | 5 | PV inverter connected (pv-inverter) | `PWR.PV.ZS01.PV` | |
 | BI | 6 | BESS connected (bess-pcs) | `PWR.BESS.ZS01.PV` | |
 | BI | 7 | BESS PCS fault (bess-pcs) | `PWR.BESS.YA01.PV` | |
-| BO | 0 | **52-M trip (1 opens, 0 no action)** (relay-main) | `PWR.MAIN.HS01.CMD` | |
-| BO | 1 | **Boiler feeder trip** (relay-main) | `PWR.MAIN.HS02.CMD` | |
-| BO | 2 | **Packaging feeder trip** (relay-main) | `PWR.MAIN.HS03.CMD` | |
-| BO | 3 | **RTU-1 feeder trip** (relay-main) | `PWR.MAIN.HS04.CMD` | |
 | BO | 4 | PV inverter enable (pv-inverter) | `PWR.PV.HS01.CMD` | |
 | BO | 5 | BESS utility enable (bess-pcs) | `PWR.BESS.HS01.CMD` | |
-| BO | 6 | BESS site enable (bess-pcs; plc-power's point) | `PWR.BESS.HS02.CMD` | |
-| AO | 0 | PV site limit, % (pv-inverter; plc-power's point) | `PWR.PV.JC01.SP` | 1 |
 | AO | 1 | **PV utility limit, %** (pv-inverter) | `PWR.PV.JC02.SP` | 1 |
-| AO | 2 | BESS power setpoint (bess-pcs; plc-power's dispatch) | `PWR.BESS.JC01.SP` | 1 |
 | AO | 3 | **BESS utility dispatch, kW** (bess-pcs) | `PWR.BESS.JC02.SP` | 1 |
 
 - **Expected utility operations.** The DERMS polls every input (Class 0) and
@@ -1579,25 +1597,46 @@ Modbus register behind the point, raw = value × 10^scale, and not of the DNP3 v
   sids 9000134 to 9000136 log an analog setpoint (object group 41) from
   utility-derms at priority 4, and sid 9000137 a binary control (group 12) at
   priority 3.
-- **Exposed but not expected.** The FEP maps the relay-main breaker (BO 0) and
-  the three feeder commands (BO 1 to 3: boiler, PP-PKG, and RTU-1's breaker on
-  LP-1), and the site's own points (BO 6, AO 0
-  and 2), because rtu-der is a second Modbus client of the FIELD-PWR devices and
-  plantgen maps every point of them. A utility CROB of 1 on BO 0 to 3 opens the
-  service or a feeder. While plc-power runs, it writes 0 again within its 250 ms
-  poll, so the breaker is open for a step of the power federate (1 s) or not at
-  all. For a feeder that is the whole effect. For 52-M it is not: plc-power takes
-  the second without it for an outage, holds the three feeders open, and recloses
-  them one every 60 s, and PV and the battery stay off for 300 s. The CO₂ supply
-  valve closes for that second and opens again
-  ([§6.7](#67-cellar-co2-life-safety-interlock)). Repeated
-  commands, or a stopped plc-power, keep a breaker open. Suricata sids 9000138
-  and 9000139 and the Zeek notice `DNP3_Breaker_Command` alert on it from any
-  host, and any control operation from a host other than utility-derms alerts at
-  priority 1 (sids 9000130 to 9000133). Writes to BO 6, AO 0, and AO 2 fight
-  plc-power, which rewrites them every poll. Restricting the FEP map to the
-  utility points is
-  [future work](FUTURE_WORK.md#network-and-the-ranges-own-security) ([§19](#19-risks-and-open-questions)).
+- **The brewery's own commands are not in the map.** The trips of 52-M and of the
+  three feeders (BO 0 to 3), the site's enable of the battery (BO 6), and
+  plc-power's setpoints for the PV and the battery (AO 0 and 2) are missing from the
+  table. Their numbers stay free, because the phenix `ot-sim` app counts every
+  register of the devices, and the utility's points keep theirs. An output is in
+  the map only when `plant.yaml` gives it to the gateway (`written_by: rtu-der`).
+  The others are in neither the outstation nor the gateway's Modbus clients, so no
+  DNP3 command operates them, whoever sends it ([§12.3](#123-ot-sim-field-devices)).
+- **What rtu-der answers.** Seen on 2026-12-25 with this config in the DNP3 module
+  and the Modbus module of ot-sim `15ce846f`, the commit of the range's image, and
+  three Modbus servers in the place of the devices. The outstation serves a map with
+  gaps: the static data has BO 4 and 5 and AO 1 and 3 under their numbers. A Select
+  or a Direct Operate of any other index gets status 12 (out of range), an Operate
+  after such a Select status 2 (no select), and a Direct Operate without
+  acknowledgment no answer. None of these writes a register. In a request with
+  an allowed and a refused point, the allowed one is operated.
+- **Attempts are still an alert.** Suricata sids 9000138 and 9000139 (a CROB on any
+  index but 4 and 5) and 9000144 (a setpoint on any index but 1 and 3) fire from
+  any host, at priority 2: nothing in the plant changes, but nobody who runs the
+  DERMS as agreed sends one. The Zeek notice `DNP3_Control_Outside_Map` names the
+  binary outputs. Any control operation from a host other than utility-derms
+  alerts at priority 1 (sids 9000130 to 9000133). The limits of these rules are in
+  [§14](#14-blue-team-monitoring).
+- **What the utility can still do.** It can take the PV and the battery off line,
+  curtail the PV to 0 %, and order the battery to charge or discharge up to its
+  rating for 15 minutes a write. A DNP3 cold restart (function 13) does more: ot-sim
+  writes 0 to the four outputs and does not answer for 3 minutes (seen in the same
+  test), so the PV and the battery stay off line until the DERMS enables them again.
+  No rule alerts on a restart from utility-derms
+  ([future work](FUTURE_WORK.md#network-and-the-ranges-own-security)).
+- **What can still open a breaker.** The `utility-breaker` event
+  ([§9.5](#95-scenario-events-and-ground-truth)) takes the utility away. A trip
+  needs a Modbus write to relay-main: from plc-power, or from another host on
+  FIELD-PWR, rtu-der's own shell included. plc-power writes its trip commands four
+  times a second, so a single foreign write opens a breaker for one step of the
+  power federate (1 s) or not at all. plc-power rides through that
+  ([§7.3](#73-power-control-plc-power)); PV and the battery stay off for 300 s, and
+  the CO₂ supply valve closes for the second
+  ([§6.7](#67-cellar-co2-life-safety-interlock)). To hold a breaker open, the writer
+  has to repeat the trip or stop plc-power first.
 
 ## 8. Building automation
 
@@ -3477,6 +3516,10 @@ routed but ignored, and the start view opens instead.
   - Device types come from a custom `infrastructures: brewery:` map
     generated from `plant.yaml`.
   - Every device is HELICS-backed, which the app requires for fd-servers.
+  - The app gives a FEP and its DNP3 master every register of the devices behind
+    it. The `cherrymountain` app takes the ones out that are not in plantgen's
+    `dnp3/rtu-der.json` ([§7.5](#75-utility-der-link)). If the ot-sim app numbers
+    a point otherwise than that file, the start fails.
 - **Local logic.** OEM-style logic is meant to run in each device's ot-sim
   `logic` module:
   - glycol-chiller compressor staging
@@ -4083,11 +4126,17 @@ explainable events):
     the permitted ones; the firewall drops of the others reach Wazuh through
     the `fw-ot` logs.
 - DNP3 control operations: from anything other than utility-derms (priority
-  1); from utility-derms, analog setpoints and DER enables are the baseline,
-  and a CROB on the relay-main breaker (BO 0) or a feeder (BO 1 to 3) alerts
-  ([§7.5](#75-utility-der-link)). The rules fire on Suricata 7.0.3 and
+  1); from utility-derms, analog setpoints and DER enables are the baseline.
+  A control of a point that the utility does not have, the trip of 52-M for
+  example, is refused by rtu-der and alerts as an attempt (priority 2, from any
+  host; [§7.5](#75-utility-der-link)). The rules fire on Suricata 7.0.3 and
   Malcolm 26.12.1's 8.0.8 (`tests/soc`); stock `suricata.yaml` disables the
-  Modbus and DNP3 parsers, which Malcolm enables by default.
+  Modbus and DNP3 parsers, which Malcolm enables by default. **Known gaps:** the
+  Suricata rules test the first point of each object of a request. Zeek's
+  `DNP3_Control_Outside_Map` tests every point of a CROB, but the DNP3 parser of
+  Zeek 9.0.2 does not know an analog setpoint in a request and reads nothing more
+  of that connection. After the first dispatch of a session, Suricata is the only
+  detection there.
 - A vendor WireGuard or Guacamole session outside an approved window: 06:00 to
   19:00 on weekdays in the plant's local time (America/Denver), daylight saving time
   included. phenix sets every VM to UTC at boot, so `65-wazuh.sh` sets the zone of the
@@ -4842,7 +4891,8 @@ SCORCH run that clears the evidence stores without a restart.
   something wrote a locked output: get the entrant out, keep the lockout, and
   hand the time to the SOC (Zeek `Vessel_Entry_Violation`). **Attack injects (TODO, out of scope by
   [§2](#2-goals-and-non-goals)):** a rogue Modbus write from the DMZ, a BDT
-  rewrite of a BBMD, a DNP3 breaker CROB, and a PLC program change through the
+  rewrite of a BBMD, a DNP3 control outside the utility's map (rtu-der refuses it,
+  so only the SOC sees it), and a PLC program change through the
   vendor path; each has a detection in [§14](#14-blue-team-monitoring) and
   would be a SCORCH `cc` step on vendor-ws or dmz-jump.
 - **Ground truth against Malcolm (TODO):** a comparison script on the host
@@ -4987,8 +5037,8 @@ SCORCH run that clears the evidence stores without a restart.
   point. What the PLCs do with these zeros was seen with the five compiled
   programs and the federates in one process: no CO₂ shutoff latches, plc-power
   opens no feeder (only while it still holds one open after an outage does it
-  count the zeros as an open 52-M, shed again, and start the restoration over),
-  and the packaging line runs again in seconds. A CIP wash in progress is held, because
+  count the zeros as an open 52-M, and after 3 s of them shed again and start the
+  restoration over), and the packaging line runs again in seconds. A CIP wash in progress is held, because
   its return flow and its route are gone.
 - *Stale values and quality.* Modbus has no quality flag. OpenPLC's master
   keeps the last input value on a lost RIO link (`keep-last-value`), and peer
@@ -5301,6 +5351,7 @@ Grafana's own logo.
 | `sync.py` and `netcheck` | `sync.py`, `tools/netcheck/` | `sync.py` embeds plantgen's app blocks in the scenarios, copies generated files into `topology/phenix-injects/`, and checks them (LFS-pointer aware). `netcheck` traces every §10.3 conduit and default drop statically ([§17](#17-testing-and-validation)). Built |
 | Repository lint hooks | `tools/lint/` | prek hooks that run `systemd-analyze` on units and shellcheck on shell embedded in image YAML ([§17](#17-testing-and-validation)) |
 | phenix `ot-sim` app: BACnet support (optional upstream) | `sandialabs/sceptre-phenix-apps` | The app knows only Modbus and DNP3: for a host with only a `bacnet` block it renders no I/O module and sets no `helics/federate` annotation. Until it supports per-host `bacnet: {interface: IF0:47808, instance: N, devices: [...]}` and `bacnet:` point attributes, the `cherrymountain` app adds the I/O module, the BACnet module, and the annotation for those hosts (`render_otsim`), and a test fails when the upstream app starts to render them. Rendering for the upstream version of the BACnet module is on the `feat-otsim-bacnet` branch of the phenix-apps fork ([§19](#19-risks-and-open-questions)) |
+| phenix `ot-sim` app: a choice of the points of a FEP (optional upstream) | `sandialabs/sceptre-phenix-apps` | The app gives a FEP every register of its upstream devices, and its code has a TODO for a choice. Until then plantgen writes the choice (`dnp3/<fep>.json`) and the `cherrymountain` app applies it to the config (`keep_mapped_points`) |
 | phenix `ot-sim` app: telnet support (optional upstream) | `sandialabs/sceptre-phenix-apps`; banner in `patsec/ot-sim` | Generate the `telnet` module config, which the `cherrymountain` app injects until then. Optionally add an SEL-style banner to ot-sim's banner map |
 | Image configs | `images/` | [§15.7](#157-images) |
 | SoH protocol probes (proposal) | `sandialabs/sceptre-phenix` | Optional upstream proposal: first-class Modbus/BACnet/OPC UA SoH checks, replacing the scripted custom tests |
@@ -5793,7 +5844,7 @@ lists everything that is left to do.
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |
 | Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `d1fa8ec0`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; FUXA itself against the range's own OPC UA and S7 servers; the new SCORCH runs; and the five PLC programs against their field devices |
 | plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; and the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, which the operator does and no program |
-| rtu-der's DNP3 map exposes the trip commands of the relay-main breaker (BO 0) and the three feeders (BO 1 to 3: boiler, PP-PKG, and RTU-1's breaker on LP-1) and the site's own setpoints to the utility master, because plantgen maps every FIELD-PWR point | Detection (Suricata 9000138/9000139, Zeek `DNP3_Breaker_Command`); open: a utility-only FEP map in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config |
+| The phenix `ot-sim` app gives the utility's DNP3 master every register of FIELD-PWR, the trips of 52-M and of the feeders and the site's own setpoints among them | plantgen lists only the utility's points, and the `cherrymountain` app takes the others out of both ends and of the gateway's Modbus clients ([§7.5](#75-utility-der-link)). Tests fail when one comes back, and the start fails when the numbers of the two apps differ. An attempt alerts (Suricata 9000138, 9000139, and 9000144, Zeek `DNP3_Control_Outside_Map`). Open, upstream: the choice in the `ot-sim` app itself |
 | OpenPLC's `modbus_master` keeps the last input value on a lost RIO link (`error_handling: keep-last-value`), so an interlock input such as the cellar CO₂ relay holds its last state when rio-cellar is unreachable | Open: a RIO heartbeat point (a counter the RIO increments) that each PLC watches, failing its interlocks safe on a stale count ([§6.7](#67-cellar-co2-life-safety-interlock)) |
 | The CO₂ supply shutoff and the entry lockout rest on inputs and peers that hold their last value: plc-utilities' latch may miss a trip while rio-utilities is unreachable or restarts (the valve still closes in its wiring), and the brewhouse CIP circuit is not interlocked to the brewhouse entry permits (plc-brewhouse has no Modbus server for a peer read) | Open: the RIO heartbeat above; for the brewhouse, a peer path (a Modbus server on plc-brewhouse, or the permit bits mirrored by FUXA) or a hardwired CIP route interlock |
 | The gas-detection panel's battery has the 24 hours of standby and the 48 hours of charging that NFPA 72 asks of a fire alarm system. No rule was found that asks them of a CO₂ panel that stands alone ([§6.7](#67-cellar-co2-life-safety-interlock)) | Accepted: both are settings of the building federate (`detection_battery_h`, `detection_recharge_h`), and only a loss of EP-1 that lasts a day, such as an outage beyond the genset's fuel, reaches the end of the battery |

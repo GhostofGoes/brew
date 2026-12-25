@@ -926,6 +926,10 @@ three minutes at `tank` and `draft`. At `filler`, in the large hall, it takes ab
 minutes: give it a `duration` of 1800. A `low` leak stays in the first alarm tier
 everywhere.
 
+Use `utility-breaker` for a power outage. The DNP3 link of the utility cannot open a
+breaker of the brewery: the gateway refuses the command, and Malcolm shows the
+attempt.
+
 Then compare what occurred (cm-viz, ground truth) with what the trainees saw
 (FUXA, Malcolm, Wazuh).
 

@@ -586,8 +586,8 @@ through a 500 kVA transformer to the 480 V switchboard, with 100 kW of rooftop
 PV, a 100 kW / 200 kWh battery, and a 100 kW standby generator behind a
 transfer switch. The other federates send their loads each second, and an outage
 really takes their power away. `plc-power` limits demand and exercises the
-generator. The utility, Summit Valley Power, polls and commands the site's
-energy resources through `rtu-der` by DNP3, over an IPsec tunnel between its
+generator. The utility, Summit Valley Power, polls the site and commands its PV and
+its battery, and nothing else, through `rtu-der` by DNP3, over an IPsec tunnel between its
 router and the brewery's edge firewall.
 
 ```mermaid
@@ -675,8 +675,8 @@ The SOC sees the plant two ways. Malcolm captures a mirror of the OT, building,
 and DMZ networks and runs Zeek with ICS protocol parsers, Suricata, and Arkime
 over it. Wazuh collects logs from agents on the servers and workstations and, by
 syslog, from the firewalls and from the relay on `ot-svc`. Both carry rules written
-for this plant: a write to a life-safety point, a breaker command from an
-unexpected host, a vessel-entry violation, each step of the vendor's path.
+for this plant: a write to a life-safety point, a DNP3 command that is not the
+utility's to give, a vessel-entry violation, each step of the vendor's path.
 `soc-analyst` is the analyst's desktop, with both consoles a click away, and
 `soc-purple` is a Kali Purple workstation with Wireshark, Suricata,
 [PEAT](https://github.com/sandialabs/PEAT), and
