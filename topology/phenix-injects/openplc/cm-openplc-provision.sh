@@ -125,10 +125,9 @@ sys.exit(0 if isinstance(doc, dict) and doc.get("UploadFileFail", "missing") == 
 ' || { log "FAIL: upload rejected"; exit 1; }
 
 log "polling compilation-status (timeout ${TIMEOUT}s)"
-# Right after an upload the status may still be the previous build's SUCCESS or
-# FAILED (unverified on v4.3.2; a re-provision after a failed start would hit
-# it). A final state counts only once this upload has shown a busy state, or
-# after STALE_GRACE seconds, longer than any compile takes.
+# v4.3.2 clears the previous build's status before it answers the upload. The
+# guard is for a runtime that does not: a final state counts only once this
+# upload has shown a busy state, or after STALE_GRACE seconds.
 STALE_GRACE="${OPENPLC_STALE_GRACE:-60}"
 start=$(date +%s)
 seen_busy=0

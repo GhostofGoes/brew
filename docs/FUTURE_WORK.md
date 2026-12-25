@@ -50,17 +50,15 @@ start.
 
 **PLCs** ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback))
 
-- The full and lite programs in an OpenPLC runtime, and plc-utilities against
-  the federates (its CIP sequence ran with its inputs set by hand).
-- What a stopped or faulted runtime does to its outputs. If it drives them to
-  0, make 0 the safe state of every command or have the remote I/O hold on a
-  lost master, and correct [§6.7](DESIGN.md#67-cellar-co2-life-safety-interlock)
-  ([§19](DESIGN.md#19-risks-and-open-questions)).
-- A VM reboot, the program starting by itself on a later boot, and the memory
-  of a full-size compile (161 MiB steady and 361 MiB at the peak for a
-  three-variable program).
-- Whether `compilation-status` reports the build before it right after an
-  upload.
+- The full and lite programs against their field devices, and plc-utilities
+  against the federates (its CIP sequence ran with its inputs set by hand). In
+  Docker all five full programs load and run
+  ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)); plc-brewhouse ran
+  without the OPC UA config that the app adds.
+- A VM reboot: the program starting by itself, and the retained values, which
+  are on the VM's disk. A container restart keeps both.
+- That a stop zeroes the outputs at the real devices, as it does in Docker
+  ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - The autopilot hand-off: a running PLC writes its outputs every cycle, so no
   PLC heartbeat tag is used ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - The line operator's path through rio-packaging's Modbus server.
@@ -388,10 +386,8 @@ practices themselves, in the review's order of importance:
 - **State that survives a restart and an outside write** (practices 10, 15,
   20). The entry permits, the entry-violation latches, and the CO₂ shutoff
   latch are plain coils: a restart clears them, and one Modbus write clears
-  them. Keep each in an internal, retained variable and publish a copy.
-- **What a stopped PLC does to its outputs** (practice 15). Unverified, and
-  it may be the opposite of what [§6.7](DESIGN.md#67-cellar-co2-life-safety-interlock)
-  assumes ([§19](DESIGN.md#19-risks-and-open-questions)).
+  them. Keep each in an internal, retained variable and publish a copy, as
+  plc-power does ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
 - **Timeouts and permissives in the PLC, not the HMI** (practices 3, 12). A
   brewhouse phase that waits on a process value has no PLC timeout, and the
   knockout's destination check is in the batch engine.

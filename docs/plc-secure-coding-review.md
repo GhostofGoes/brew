@@ -33,6 +33,15 @@ A second pass took up the two things the first had left:
 | Practices 4 and 6 (PKG-5) | plc-packaging: the line's "bottles this shift", its rejects, and the shift OEE came from the machines' lifetime counters, which are 16 bits and never restart. After about four shifts the filler's counter wrapped, and the OEE read 100 % and then too low | The program adds up what each machine has counted since the last scan (a wrap allowed for) and starts the counts again when the line starts after four hours stopped | `sim/tests/test_plc_packaging.py` |
 | Practice 15 (UTL-8) | plc-utilities: before the first poll of the remote I/O the pH reads 0, which ran the caustic pump for the first scans after a start | No dosing for the first 5 s. plc-packaging waits the same 5 s before it counts bottles | `sim/tests/test_plc_utilities.py`, `sim/tests/test_plc_packaging.py` |
 
+F2 is confirmed, on OpenPLC v4.3.2 in Docker: a stop, a program upload, and an
+orderly end of the service write 0 to every output. For plc-power (F2 and part of
+F1's restart finding, practices 10 and 15):
+
+| Finding | What was wrong | Fix | Tests |
+|---|---|---|---|
+| F2 (plc-power) | A stop opened the main breaker and the three feeders, because 0 on a close command opens | The four outputs are trip commands (1 opens, 0 does nothing). [DESIGN.md §9.6](DESIGN.md#96-implementation-status-and-validation) says what a stop does for each PLC | `sim/tests/test_plc_power.py`, `tests/integration/plc_zips.py` |
+| PWR-2 | plc-power read its inputs of 0 at a start as an outage, opened the feeders, and closed them 60 s apart. The month's peak, the exercise day, and the rollover state were lost | It ignores the inputs until they have been read. The three values are `VAR RETAIN`, and the ZIPs turn on the runtime's store (an unlocated variable is kept over a stop, a start, and a container restart; a new program starts without it) | `sim/tests/test_plc_power.py`, `tests/integration/plc_zips.py` |
+
 Left as it is: for one scan before the first poll, plc-cellar writes the
 12 psig spunding setpoint to every fermenter (an input of 0 reads as beer at
 terminal gravity). A setpoint for one scan moves no valve.

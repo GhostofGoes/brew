@@ -134,10 +134,9 @@ class Runtime:
 
     #: Seconds between compilation-status polls.
     POLL_S: float = 5.0
-    #: Right after an upload, compilation-status may still report the previous
-    #: build's SUCCESS or FAILED (unverified on v4.3.2). A final state counts only
-    #: once the runtime has shown a busy state for this upload, or after this
-    #: grace, which is longer than any compile can be.
+    #: v4.3.2 clears the previous build's status before it answers the upload.
+    #: This guard is for a runtime that does not: a final state counts only once
+    #: the runtime has shown a busy state for this upload, or after this grace.
     STALE_GRACE_S: float = 60.0
 
     def wait_compiled(self, timeout: float) -> None:

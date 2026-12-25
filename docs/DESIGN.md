@@ -834,11 +834,12 @@ host is in the path:
 | EP-1 dead (detection panel unpowered) | Both relays drop (de-energize to trip): carbonation is inhibited and the CO₂ supply shuts off. The purge fans are on EP-1 too and stop |
 | CO₂ at or above 15,000 ppm | The relay drops: carbonation and hop-port purges are inhibited until the sensed value falls 10 % below the tier and the release delay passes |
 | rio-cellar or the FIELD-CEL link down | `plc-cellar`'s Modbus master keeps the last input values, so the inhibit holds its last state. A RIO heartbeat would let the PLC fail safe here too; it is [future work](FUTURE_WORK.md#control-and-safety) ([§19](#19-risks-and-open-questions)) |
-| plc-cellar stopped | Its outputs stop updating; rio-cellar keeps the last commands (unverified: the runtime may write 0 to its outputs when it stops, [§19](#19-risks-and-open-questions)). Without a PLC the cellar autopilot takes over after 300 s and honors the relay itself ([§9.6](#96-implementation-status-and-validation)) |
+| plc-cellar stopped | The runtime writes 0 to every output as it stops ([§9.6](#96-implementation-status-and-validation)), so carbonation stops and the hop-port purges shut: the safe state. After 300 s without a PLC the cellar autopilot takes over and honors the relay itself |
 | CO₂ at or above 30,000 ppm in any area (cellar, bulk tank, filler, cold room) | The shutoff relay drops: the bulk CO₂ valve closes through its solenoid, and plc-utilities latches the shutoff until the operator resets it with the relay healthy for 60 s. A leak on the supply piping stops as the header bleeds down |
 | Gas-detection panel failed (`gas-detection` event) | Both relays drop: carbonation is inhibited and the CO₂ supply shuts off (loss of detection fails closed) |
 | rio-utilities or the FIELD-UTL link down | The valve still closes on a trip (its solenoid is on the relay, not the RIO); plc-utilities keeps the last input values, so its latch may not set. The same RIO heartbeat would close this gap ([§19](#19-risks-and-open-questions)) |
-| plc-utilities stopped, or a rogue write of 1 to the valve's coil | None for the trip: the solenoid has no power while the relay is open. The write is detected (Suricata 9000170/9000171, Zeek `Life_Safety_Write`, [§14](#14-blue-team-monitoring)). Without a PLC the utilities autopilot latches the same way and reopens 600 s after the relay is healthy |
+| plc-utilities stopped | The runtime writes 0 to the valve's coil as it stops, so the bulk CO₂ valve closes and the supply header bleeds down within a minute ([§9.6](#96-implementation-status-and-validation)). After 300 s without a PLC the utilities autopilot opens it again, unless it has latched a shutoff: it latches the same way as the PLC and reopens 600 s after the relay is healthy |
+| A rogue write of 1 to the valve's coil | None for the trip: the solenoid has no power while the relay is open. The write is detected (Suricata 9000170/9000171, Zeek `Life_Safety_Write`, [§14](#14-blue-team-monitoring)) |
 
 **CO₂ supply shutoff at tier 3 (Denver IFC 5307 §IV.A.4.b, §8.c.ii).** The
 policy wants an automatic shutoff of the CO₂ supply at 30,000 ppm that fails
@@ -1807,8 +1808,24 @@ run.
   the bright tank whose outlet is open and that holds beer, and 0 otherwise. A
   filler without product holds on its low bowl and unholds when a tank is on
   line again.
-- Built-in operators (the `autopilot` setting) run the brewhouse, utilities,
-  and packaging while no PLC is writing. They hand over on the first write
+- **A PLC that stops writes 0 to every output.** OpenPLC v4.3.2 does it on a
+  `stop-plc`, on a program upload (the PLC is stopped before the compile and
+  stays stopped until it is started), on an orderly end of the service, and
+  after a watchdog fault: it sets every `%Q` to 0 and gives the plugins 500 ms
+  to send that (`plc_state_manager.cpp`, `plc_outputs_off`; seen in Docker with
+  `tests/integration/plc_zips.py`). A PLC that loses its power or its network
+  sends nothing, and its last commands stay. What the 0s do, from the
+  simulation:
+
+  | PLC | When its outputs go to 0 |
+  |---|---|
+  | plc-brewhouse | Steam, pumps, and valves close and the phase in progress stops where it is |
+  | plc-cellar | The glycol valves shut, carbonation and the hop-port purges stop, BBT-202's outlet shuts and the filler loses its beer, and the spunding valves shut (a setpoint of 0 psia means closed), so a sealed tank keeps its head |
+  | plc-packaging | The machines' speed setpoints read 0 and the line stops |
+  | plc-utilities | The glycol pumps, chillers, boiler, and air compressor stop and the bulk CO₂ valve closes: the CO₂ header is empty in a minute, and in 290 s the steam falls from 13 to 9.5 psig and the air from 110 to 66 psig |
+  | plc-power | No breaker moves, because 0 is "no trip" ([§7.3](#73-power-control-plc-power)). The PV limit reads 0 %, so the PV stops, and the battery goes off line. Nobody takes over: that lasts until plc-power runs again |
+- Built-in operators (the `autopilot` setting) run the brewhouse, cellar,
+  utilities, and packaging while no PLC is writing. They hand over on the first write
   and take control back after 300 federate seconds without one (a stopped
   PLC, or a one-off write from another host). This relies on a running PLC's
   writes reaching the federate continuously, which both halves do according to
@@ -2521,6 +2538,8 @@ uploaded.
    - `defines.h`, with the real `PROGRAM_MD5`
    - `strucpp_runtime/include/`
    - `conf/<plugin>.json` for each plugin
+   - `retain.conf`, which turns on the runtime's store for `VAR RETAIN`
+     variables (the ZIPs of all five PLCs; the ci slice's has none)
 
    Without `generated_debug.cpp`, `start-plc` answers `START:OK` but the
    program never loads (`undefined symbol ...debug_array_count`, and the
@@ -2543,21 +2562,30 @@ uploaded.
    uploads the ZIP (`POST /api/upload-file`, field `file`), polls
    `/api/compilation-status`, and calls `/api/start-plc`. `START:OK` does not
    prove the program loaded, so the script then polls `/api/status` for
-   `STATUS:RUNNING`. Right after an upload, `compilation-status` might still
-   report the previous build's `SUCCESS` or `FAILED` (unverified on a VM), which
-   would start the old program; the script and `cm_plc_tool.py` therefore accept
-   a final state only after this upload has shown a busy state, or after a
-   60-second grace. `cm_plc_tool.py --json` prints the outcome as one JSON
-   object for scripted use.
+   `STATUS:RUNNING`. The runtime clears the state of the previous build before
+   it answers the upload (`webserver/app.py`, `_handle_upload_file`), so
+   `compilation-status` cannot report an old `SUCCESS`. The script and
+   `cm_plc_tool.py` still accept a final state only after this upload has shown
+   a busy state, or after a 60-second grace: a guard that costs nothing.
+   `cm_plc_tool.py --json` prints the outcome as one JSON object for scripted
+   use. **An upload stops the PLC**, and its outputs read 0 until the new
+   program runs ([§9.6](#96-implementation-status-and-validation)).
 5. The runtime auto-starts the program on later boots (checked with a
    container restart only).
 
+**What a restart keeps.** With `retain.conf` in the ZIP the runtime stores the
+`VAR RETAIN` variables every second and restores them before the first scan. It
+drops them when the program's MD5 changes, so a new program starts from its
+defaults, and the store is on the VM's disk, which a new start of the phenix
+experiment rebuilds. plc-power keeps the month's peak and its month, the day of
+the last genset exercise, and the operator's battery hold.
+
 **Memory.** With all four plugins (`modbus_master`, `modbus_slave`, `opcua`,
-`s7comm`) running, the container used 161 MiB at steady state. Its cgroup peak
-since boot, which includes the first compile, was 361 MiB. The test program had
-three variables, so a brewhouse-size compile is unmeasured. The runtime's
-`compile.sh` caps parallel jobs at the smaller of `nproc - 1` and the RAM in
-GB.
+`s7comm`) running and a program of three variables, the container used 161 MiB
+at steady state. The compile sets the peak: the five full programs took 275 to
+350 MiB with three compile jobs at a time (`tests/integration/plc_zips.py`), so
+a PLC VM of 1 GB has room. The runtime's `compile.sh` caps parallel jobs at the
+smaller of `nproc - 1` and the RAM in GB.
 
 **v3 fallback.** The spike found v4 can be provisioned unattended, so v3 is
 retired. For reference, the pattern would have been GRFICSv3's: bake
@@ -3752,7 +3780,7 @@ The runs in `scenario-full.yml`, by run number:
 
 | # | Run | Configure | Start | Stop / cleanup |
 |---|---|---|---|---|
-| 0 | `vendor-maintenance` | soh (all checks), cc: Malcolm and Wazuh healthy | cc on vendor-ws: restart WireGuard, scripted Guacamole session; cc on ews: benign re-upload of plc-cellar's program; pause 8m (the compile); cc: plc-cellar `STATUS:RUNNING`; cc: `cm-wazuh-expect` and `cm-malcolm-expect` check the expected alerts; `break` (analyst review) | cc: collect the session log and the Wazuh alerts |
+| 0 | `vendor-maintenance` | soh (all checks), cc: Malcolm and Wazuh healthy | cc on vendor-ws: restart WireGuard, scripted Guacamole session; cc on ews: benign re-upload of plc-cellar's program; pause 8m (the compile, with the PLC stopped and its outputs at 0, [§9.6](#96-implementation-status-and-validation)); cc: plc-cellar `STATUS:RUNNING`; cc: `cm-wazuh-expect` and `cm-malcolm-expect` check the expected alerts; `break` (analyst review) | cc: collect the session log and the Wazuh alerts |
 | 1 | `baseline-brew-day` | soh (all checks), cc: Malcolm and Wazuh healthy | pcap (scada-fuxa IF0, plc-brewhouse IF0+IF1, rio-brewhouse IF0), plantevent `start-batch recipe=fire-of-the-phenix`, pause 30m (the start of a brew day: one brew takes five to six hours), soh (`network-config`, `custom-reachability`, `custom`) | stop pcap, cc: export FUXA alarm history and an InfluxDB backup |
 | 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m | stop pcap |
 | 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high`, pause 15m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap |
@@ -4408,9 +4436,9 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   images on the same runners and publishes them to GHCR, on a push to `main`
   that changes an image config, one time each month, or by hand; a pull request
   that changes a config builds it and publishes nothing. `tools/ci/select_images.py`
-  selects the images of a run (the `cm-ci-tests` hook tests it). Three checks do not run in CI and
-  are run by hand: the Docker integration test (`tests/integration/ci_slice_docker.sh`, minutes and
-  a Docker daemon), `build_zip.sh --check` (Node and strucpp; `cm-sync-check`
+  selects the images of a run (the `cm-ci-tests` hook tests it). Four checks do not run in CI and
+  are run by hand: the two Docker tests in `tests/integration/` (`ci_slice_docker.sh` and
+  `plc_zips.py`: minutes and a Docker daemon), `build_zip.sh --check` (Node and strucpp; `cm-sync-check`
   covers the program MD5 and plugin configs without them), and the pcap
   replays through Suricata and Zeek.
 - **Repository checks:** `prek run --all-files` locally and in the Lint
@@ -4441,6 +4469,12 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   reach ot-sim. It also uploads two deliberately different `modbus_slave.json`
   files to pin down the clamp and segment rules in
   [§12.5](#125-addressing-conventions-high-off-by-one-risk).
+- **PLC programs (full variant, Docker, no KVM).**
+  `tests/integration/plc_zips.py` loads each of the five full ZIPs in OpenPLC
+  v4.3.2 and checks that it runs and what memory it took. For plc-power it adds
+  stand-in field devices and checks that a stop writes 0 to every output, that
+  the month's peak outlives a stop and a start, and that the program starts by
+  itself after a restart of the container.
 - **Runtime acceptance:** SoH passes on the full and lite variants. The first
   VM run must check that VyOS accepts the rulesets, the `cm-vyos-config.sh`
   post-boot script, `cm-bbmd` under systemd, and every SoH probe
@@ -4662,9 +4696,9 @@ lists everything that is left to do.
 
 | Risk | Mitigation |
 |---|---|
-| A stopped or faulted OpenPLC v4 runtime may drive every output to 0, where this design assumes the remote I/O keeps the last commands ([§6.7](#67-cellar-co2-life-safety-interlock)). OpenPLC's `docs/ARCHITECTURE.md` (watchdog) says a stop writes 0 to all `%Q` and pushes it in a final I/O cycle. For plc-power, 0 on `PWR.MAIN.HS01.CMD` opens the main breaker ([the PLC review](plc-secure-coding-review.md), F2) | Unverified either way: read in the runtime's documentation, not run. Check it on the first VM run (stop plc-power, read 52-M). If it is so, make 0 the safe state of every command or have the remote I/O hold on a lost master, and correct §6.7 |
+| OpenPLC v4 writes 0 to every output when it stops, on a program upload as well ([§9.6](#96-implementation-status-and-validation)). An output whose 0 is not safe is then a hazard: plc-power's breaker commands were close commands, so a stop opened the main breaker | Seen in Docker on v4.3.2. The breaker outputs are trip commands now ([§7.3](#73-power-control-plc-power)); keep 0 the safe value of every new output. Open: confirm it at the field devices on the first VM run |
 | The PLC programs have no security layer: no practice of the Top 20 Secure PLC Coding Practices is met by all of them. For example, a PLC restart or one Modbus write clears the entry permits, the entry-violation latches, and the CO₂ shutoff latch ([the PLC review](plc-secure-coding-review.md), F1) | Open: the review's findings are the list for [future work](FUTURE_WORK.md#plc-programs-that-follow-the-top-20-secure-plc-coding-practices); the plain defects it found are fixed |
-| OpenPLC v4 has no documented unattended ST → ZIP path, and plugin configs live inside the ZIP | Headless `build_zip.sh` with strucpp pinned; `generated_debug.cpp` required; configs in `conf/`; OPC UA configs derived from the debug map (§12.1). v3 fallback retired. Open: VM reboot, and the memory of a full-size compile (161 MiB steady, 361 MiB peak for a three-variable program) |
+| OpenPLC v4 has no documented unattended ST → ZIP path, and plugin configs live inside the ZIP | Headless `build_zip.sh` with strucpp pinned; `generated_debug.cpp` required; configs in `conf/`; OPC UA configs derived from the debug map (§12.1). v3 fallback retired. All five full programs load and run in Docker (`tests/integration/plc_zips.py`). Open: a VM reboot |
 | FUXA project JSON schema is undocumented and changes between releases | Pin the version; generate from a skeleton exported by that version. `cm-fuxa-check` keeps the projects current in CI; the import is tested by hand in a real FUXA (the Docker integration test, [§17](#17-testing-and-validation)) |
 | Three Modbus addressing conventions | `plantgen` single source; CI gap/mismatch checks |
 | ot-sim is published as a focal image without a service unit | Rebuild on noble (`cm-otsim`) |
@@ -4691,7 +4725,7 @@ lists everything that is left to do.
 | Hardened systemd units are verified offline only | A seccomp emulation of the unit sandboxes checks them; it found that every HELICS federate died under `cm-federate@.service` (no `AF_NETLINK` for `getifaddrs`; `sched_setscheduler` and `mbind` are in the filtered `@resources`) and that `cm-bbmd.service` killed the BBMD at import (readline calls `setfsuid`), both fixed. A later review found four more of the kind, also fixed: `cm-wazuh-provision.service` filtered `setpriority`, which PAM calls in every `runuser`, and lacked the `@pkey` calls of the dashboard's Node 18 tool; `cm-guacamole.service` had no `HOME`, without which the Docker CLI under `ProtectHome` does not find its compose plugin; `fuxa.service` hid the directory where FUXA's OPC UA client keeps its certificates; and `cm-malcolm-provision` read `/proc/meminfo`, which `ProcSubset=pid` hides. The first VM run checks `DynamicUser` with `StateDirectory`, read-only paths, `MemoryDenyWriteExecute`, and `ProcSubset=pid` on `fuxa.service`, the federate units, and the Wazuh provisioning unit's Java tools at runtime, because `systemd-analyze` cannot |
 | `CM_REF` in `cm-sim` trails `sim/` changes (`OTSIM_REF` is pinned to the tested ot-sim `9dc33047`) | It did trail once: with that image the cellar and packaging federates stopped at their first step. `cm-sim` now records the tree ids of the two packages (`sim/cherrymountain_sim`, `viz/cherrymountain_viz`) at `CM_REF`, and a test fails from the commit after a change to either until the pin and the ids move (`tests/soc/test_image_python.py`) |
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |
-| Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `f4e4ceb`); whether `compilation-status` reports a stale `SUCCESS` right after an upload (the guard in §12.1 is in place either way); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; BACpypes3 with several `--bbmd` arguments; the OpenPLC upload accepting `debug_map.json` in the ZIP; the OPC UA namespace index 2 and the S7 tag types the full FUXA projects assume, against the range's own PLCs; the new SCORCH runs; and the five PLC programs in a runtime |
+| Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `f4e4ceb`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; BACpypes3 with several `--bbmd` arguments; the OPC UA namespace index 2 and the S7 tag types the full FUXA projects assume, against the range's own PLCs; the new SCORCH runs; and the five PLC programs against their field devices |
 | Script tests still missing | Open: `cm-load-images` and the ot-svc chrony and dnsmasq hooks have no tests (`cm-vyos-config.sh`, `cm_selftest_pcap.py`, and `cm-malcolm-provision`'s sid guard do) |
 | plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; the month's peak, the last exercise day, and the rollover state are not retained across a PLC restart; the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, and nothing sets it yet; and the PLC sheds for its first scans after a start (its inputs read 0), then recloses the feeders 60 s apart |
 | rtu-der's DNP3 map exposes the relay-main breaker and MSB feeder commands (BO 0-3) and the site's own setpoints to the utility master, because plantgen maps every FIELD-PWR point | Detection (Suricata 9000138/9000139, Zeek `DNP3_Breaker_Command`); open: a utility-only FEP map in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config |
