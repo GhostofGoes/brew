@@ -869,8 +869,8 @@ The counts are the full variant's field points (`source: io` in
   about 4 minutes after the utility is back (plc-power sheds the boiler's feeder
   and recloses it first). They follow from the outage, and their texts say so. A
   brew waits and goes on by itself: the mill counts grist only while it turns, a
-  rest or a boil counts only at its temperature, and the batch engine's time limits
-  stand still in the outage and the load shed
+  rest or a boil counts only at its temperature, and an outage and its load shed
+  stretch the batch engine's time limits, at most to twice their length
   ([§12.2](#122-fuxa-two-instances)).
 - **Deadband and off-delay.** Every alarm carries a deadband (hysteresis in
   engineering units; plant.yaml `deadband`, default 1 % of the tag's range span
@@ -2954,7 +2954,8 @@ rest, the boil, and the whirlpool stand; 0 keeps the program's default), and
 it forwards the engine's accepted-request count to the brewhouse panel
 (`XC02` to `XI03`). Its timed steps count the scans they run, so a hold keeps
 the time already served; the mill runs 2 s per kg (17 minutes for the 503 kg
-grain bill at the simulated mill's rate); and the HLT gets steam only while its
+grain bill at the simulated mill's rate), counted only while its running feedback
+is on; and the HLT gets steam only while its
 low-level switch is made, the fail-safe sense. plc-cellar runs one
 fermentation profile (the ferment, diacetyl-rest, and crash setpoints, for each
 fermenter whose `CEL.PROFILE.HSnn.AUTO` is on) and two fixed spunding steps, and has no
@@ -3245,7 +3246,7 @@ brewhouse PLC serves OPC UA cannot fall back to it.
     reports a fermenter empty and lined up; it holds the batch with an alarm
     on a phase timeout, an unanswered command, or a lost PLC link. The time in
     which plc-power reports no 480 V service, or load shed, does not count
-    against a phase. An Abort ends
+    against a phase, up to once the phase's own limit. An Abort ends
     when the PLC is Idle, however long the PLC takes to accept it. Brews come
     from the **Batch** view (Start, Hold, Restart, Abort, Reset) or from the
     brewhouse panel's request counter, which the brew schedule and the
@@ -4754,9 +4755,10 @@ SCORCH run that clears the evidence stores without a restart.
   modules.
 - *Restarting the federation.* A stop and a new start of the experiment is the
   simple path, and it is a fresh range: the evidence stores start empty. To keep them,
-  restart only the federation. If a batch runs, end it first: press **Abort** and
-  then **Reset** on the Batch view, and wait for *Idle*. Every federate has to leave
-  before the first one comes back:
+  restart only the federation. End the brew day first. On the Batch view, press
+  **Abort** if a batch runs, and wait for *Aborted*. Then press **Reset**, which also
+  empties the queue, and wait for *Idle*. Every federate has to leave before the
+  first one comes back:
   1. On every sim node: `systemctl stop 'cm-federate@*'` (`cm-cellar` in ci).
      On every ot-sim device: `systemctl stop ot-sim`.
   2. On sim-ctl, end the broker (`pkill helics_broker`) and start it again with
@@ -4775,10 +4777,12 @@ SCORCH run that clears the evidence stores without a restart.
   and the packaging line runs again in seconds. plc-cellar takes each fermenter's
   stage from the beer that it now finds, and plc-brewhouse fills its two liquor
   tanks to the top. A CIP wash in progress is held, because its return flow and
-  its route are gone. A batch that nobody ended goes on over empty vessels until its
-  phase times out, one to two hours later, and the two brews of the new
-  05:00 wait behind it. The Abort that it then needs empties that queue too, so
-  press **Start** twice after it.
+  its route are gone. A batch that nobody ended goes on in its phase over the empty
+  vessels of the new plant. From the mash-in it brews plain water, is reported as
+  complete, and leaves the water in FV-101 under the next brew. In the mash rest or
+  the boil it times out one to two hours later and holds the queue, in which the old
+  day's brew stands before the two of the new 05:00. An Abort then empties the queue
+  too, so press **Reset**, and **Start** once for each brew.
 - *Stale values and quality.* Modbus has no quality flag. OpenPLC's master
   keeps the last input value on a lost RIO link (`keep-last-value`), and peer
   reads go to 0 (`set-to-zero`); FUXA keeps the last value of a BACnet tag
