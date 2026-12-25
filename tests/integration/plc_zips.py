@@ -12,8 +12,9 @@ program cannot check offline:
 
 - ``stop-plc`` writes 0 to every output on the field devices, and that opens no
   breaker (DESIGN.md 9.6);
-- the month's peak demand (``VAR RETAIN``) is still there after a stop and a start;
-- after ``docker restart`` the program starts by itself, with the same peak.
+- the month's peak demand and the operator's battery hold (``VAR RETAIN``) are
+  still there after a stop and a start;
+- after ``docker restart`` the program starts by itself, with both.
 
 Needs Docker, curl, and Python 3.12. The compiles take a few minutes in all:
 
@@ -23,6 +24,7 @@ Needs Docker, curl, and Python 3.12. The compiles take a few minutes in all:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import socketserver
@@ -36,7 +38,9 @@ import zipfile
 from pathlib import Path
 
 HERE: Path = Path(__file__).resolve().parent
-ZIPS: Path = HERE.parent.parent / "topology" / "phenix-injects" / "openplc" / "full"
+TOPOLOGY: Path = HERE.parent.parent / "topology"
+ZIPS: Path = TOPOLOGY / "phenix-injects" / "openplc" / "full"
+REGISTERS: Path = TOPOLOGY / "plant" / "generated" / "full" / "registers.csv"
 IMAGE: str = os.environ.get("CM_OPENPLC_IMAGE", "ghcr.io/autonomy-logic/openplc-runtime:v4.3.2")
 PLCS: list[str] = ["plc-brewhouse", "plc-cellar", "plc-packaging", "plc-power", "plc-utilities"]
 RIO_PORT: int = 1502
@@ -162,35 +166,54 @@ class Plc:
         files = "/sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory/memory.max_usage_in_bytes"
         return int(self.shell(f"cat {files} 2>/dev/null || true").split()[0]) / 2**20
 
-    def holding(self, address: int) -> int:
+    def modbus(self, fc: int, address: int, value: int) -> bytes:
+        """One request to the PLC's own Modbus server; the data of the reply."""
         code = (
             "import socket,struct;s=socket.create_connection(('127.0.0.1',502),5);"
-            f"s.sendall(struct.pack('>HHHBBHH',1,0,6,1,3,{address},1));print(struct.unpack('>H',s.recv(64)[9:11])[0])"
+            f"s.sendall(struct.pack('>HHHBBHH',1,0,6,1,{fc},{address},{value}));print(s.recv(64)[9:].hex())"
         )
-        return int(self.shell(f'python3 -c "{code}"'))
+        return bytes.fromhex(self.shell(f'python3 -c "{code}"').strip())
+
+    def peak_kw(self) -> int:
+        return int.from_bytes(self.modbus(3, slave_address("PWR.DMD.JY02.PV"), 1), "big")
+
+    def battery_held_off(self) -> bool:
+        """The operator's hold is set, and the site's enable at the inverter is 0."""
+        hold = self.modbus(1, slave_address("PWR.DMD.XS06.BESSOFF"), 1)[0] & 1
+        return bool(hold) and self.written()["bess-pcs"]["2"] == 0
 
 
-def power_checks(plc: Plc, names: list[str], peak_register: int) -> None:
-    """The stop, the retained peak, and the start after a reboot of the container."""
+def slave_address(tag: str) -> int:
+    """A tag's address on its PLC's own Modbus server."""
+    with REGISTERS.open(encoding="utf-8", newline="") as f:
+        return next(int(row["slave_pdu_address"]) for row in csv.DictReader(f) if row["tag"] == tag)
+
+
+def power_checks(plc: Plc, names: list[str]) -> None:
+    """The stop, the retained values, and the start after a reboot of the container."""
     time.sleep(10)
     on = plc.written()
     check(on["pv-inverter"]["40001"] == 1000 and on["bess-pcs"]["2"] == 1, "plc-power writes its outputs")
     check([on["relay-main"][str(i)] for i in (1, 2, 3, 4)] == [0, 0, 0, 0], "it trips no breaker on a healthy service")
-    check(plc.holding(peak_register) == PEAK_KW, f"the month's peak is {PEAK_KW} kW")
+    check(plc.peak_kw() == PEAK_KW, f"the month's peak is {PEAK_KW} kW")
+    plc.modbus(5, slave_address("PWR.DMD.XS06.BESSOFF"), 0xFF00)
+    time.sleep(3)
+    check(plc.battery_held_off(), "the operator's Off takes the battery off line")
     plc.api("stop-plc", "-H", plc.token())
     time.sleep(3)
     check(not any(v for dev in plc.written().values() for v in dev.values()), "stop-plc writes 0 to every output")
     plc.shell(f"echo 0 > {RIO_DEMAND}")
     plc.api("start-plc", "-H", plc.token())
     time.sleep(8)
-    check(plc.running() and plc.holding(peak_register) == PEAK_KW, "the peak is kept over a stop and a start")
+    check(plc.running() and plc.peak_kw() == PEAK_KW, "the peak is kept over a stop and a start")
+    check(plc.battery_held_off(), "and so is the battery hold, though the stop wrote 0 to its bit")
     time.sleep(3)
     run("docker", "restart", plc.box)
     plc.rio(names, demand=0)
     plc.api("version")
     time.sleep(15)
     check(plc.running(), "the program starts by itself after a restart of the container")
-    check(plc.holding(peak_register) == PEAK_KW, "with the peak it had")
+    check(plc.peak_kw() == PEAK_KW and plc.battery_held_off(), "with the peak and the battery hold it had")
 
 
 def main() -> None:
@@ -218,9 +241,7 @@ def main() -> None:
                 peak = plc.peak_mib()
                 check(peak < args.max_mb, f"RUNNING after {time.monotonic() - started:.0f} s, peak memory {peak:.0f} MiB")
                 if name == "plc-power":
-                    with zipfile.ZipFile(program) as z:
-                        slave = json.loads(z.read("conf/modbus_slave.json"))
-                    power_checks(plc, names, slave["buffer_mapping"]["holding_registers"]["qw_count"] + 1)
+                    power_checks(plc, names)
         finally:
             run("docker", "rm", "-f", plc.box)
     print("PASS")
