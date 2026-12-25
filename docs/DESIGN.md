@@ -1240,8 +1240,9 @@ flowchart TB
   the month reads 1 to 12. When 52-M opens, its relay still shows closed feeders
   or the overcurrent trip, so a status word of 0 says nothing about 52-M. Until a
   device has been read, plc-power keeps its last judgement: a healthy grid sheds
-  no load, and an outage goes on. The word is 0 as well when somebody opens all
-  four breakers at once. plc-power sees that outage about 10 s later, when the ATS
+  no load, and an outage goes on. While plc-power holds a feeder open itself, the 0
+  can be real, so it counts as an open 52-M and the shed starts again. The word is 0
+  as well when somebody opens all four breakers at once. plc-power sees that outage about 10 s later, when the ATS
   puts EP-1 on the genset outside the weekly exercise.
 - **Relay reset.** 52-M trips by itself above 800 A for 10 s and stays open
   (`PWR.MAIN.YA01`). The relay model is this one definite-time element, with no
@@ -2999,9 +3000,10 @@ a loaded machine, so the times are long:
   next start, until it has run for 10 minutes. The unit leaves every other state
   alone. `STOPPED` is a stop by a person, an engineer or an attacker, and stays
   visible in SoH until somebody starts the program. The journal of the unit has a
-  line for every start. A phenix host that is short of CPU could stall several PLCs
-  at once, so keep the host's load below its number of cores. The script was run against v4.3.2 in Docker, and the unit
-  under systemd 255 in a container with a stand-in for the runtime.
+  line for every start. The script was run against v4.3.2 in Docker, and the unit
+  under systemd 255 in a container with a stand-in for the runtime. A phenix host
+  that is short of CPU could stall several PLCs at once, so keep the host's load
+  below its number of cores.
 - **A crash of the runtime's core repairs itself.** The remote I/O keeps the last
   commands until the web server has started the core and the program again: 17 to
   24 s, and about 90 s after three kills in a row. The outputs can read 0 for
