@@ -94,10 +94,12 @@ jobs:
       - name: Pull the images of the detection tests
         run: |
           set -euo pipefail
+          malcolm=$(sed -n 's/^ *MALCOLM_IMAGE_TAG=//p' images/cm-malcolm.yml)
           wazuh=$(sed -n 's/.*WAZUH_VERSION=\([0-9.]*\)-.*/\1/p' images/cm-wazuh.yml | head -n 1)
+          test -n "$malcolm"
           test -n "$wazuh"
-          { sed -n 's/^[A-Z_]*IMAGE: str = "\(ghcr\.io.*\)"$/\1/p' tests/soc/test_detection_traffic.py
-            echo "wazuh/wazuh-manager:$wazuh"; } | xargs -n 1 docker pull --quiet
+          printf '%s\n' "ghcr.io/idaholab/malcolm/suricata:$malcolm" "ghcr.io/idaholab/malcolm/zeek:$malcolm" \
+            "wazuh/wazuh-manager:$wazuh" | xargs -n 1 docker pull --quiet
       - name: Run the test hooks
         env:
           DEVCONTAINER_CACHE_DIR: ${{ runner.temp }}/devcontainer-cache
