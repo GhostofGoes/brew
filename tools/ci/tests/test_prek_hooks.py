@@ -1,0 +1,102 @@
+"""The test hooks of prek.toml: which suite runs for which path, and where it is named.
+
+prek runs a hook on a commit when a changed file matches the hook's ``files``. A suite
+that reads a file from outside its own directory needs that path in ``files`` too, or a
+change there breaks the suite with no sign before CI.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT: Path = Path(__file__).resolve().parents[3]
+HOOKS: dict[str, dict[str, Any]] = {
+    hook["id"]: hook
+    for repo in tomllib.loads((ROOT / "prek.toml").read_text())["repos"]
+    if repo["repo"] == "local"
+    for hook in repo["hooks"]
+}
+SUITES: list[str] = [name for name in HOOKS if re.fullmatch(r"cm-[a-z0-9-]+-tests", name)]
+
+#: A path, and the suites that read it. Not every reader is listed, only those that a
+#: narrower filter once missed or that are easy to overlook.
+READERS: dict[str, tuple[str, ...]] = {
+    # The image configs carry the package set, the services, and the pinned versions.
+    "images/cm-svc.yml": ("cm-netcheck-tests", "cm-soc-tests", "cm-ci-tests", "cm-arm64-tests"),
+    "images/README.md": ("cm-soc-tests", "cm-ci-tests"),
+    "tools/lint/check_units.py": ("cm-netcheck-tests",),
+    # test_plcbuild.py assembles the PLC programs.
+    "plc/common/plcbuild.py": ("cm-netcheck-tests", "cm-sim-tests", "cm-fuxa-batch-tests", "cm-app-tests"),
+    "plc/plc-cellar/plc-cellar-plant.st": ("cm-soc-tests", "cm-netcheck-tests"),
+    # The injected files, which sync.py and the image checks read as a whole.
+    "topology/phenix-injects/malcolm/zeek/cherrymountain.zeek": ("cm-netcheck-tests", "cm-soc-tests"),
+    "topology/phenix-injects/ot-svc/dnsmasq-plant.conf": ("cm-netcheck-tests", "cm-soc-tests"),
+    "topology/phenix-injects/ews/68-xrdp-brand.sh": ("cm-brand-tests", "cm-soc-tests", "cm-app-tests"),
+    "topology/phenix-injects/brand/tokens.json": ("cm-sim-tests", "cm-fuxa-batch-tests", "cm-app-tests"),
+    "viz/cherrymountain_viz/web/brand/tokens.css": ("cm-netcheck-tests", "cm-viz-tests"),
+    "topology/phenix-injects/openplc/full/plc-power.zip": ("cm-sim-tests", "cm-app-tests"),
+    "topology/phenix-configs/scenario-full.yml": ("cm-netcheck-tests", "cm-soc-tests", "cm-app-tests"),
+    "topology/phenix.yml": ("cm-netcheck-tests", "cm-app-tests"),
+    "topology/plant/generated/full/registers.json": ("cm-soc-tests", "cm-sim-tests", "cm-fuxa-batch-tests"),
+    "topology/recipes/fire-of-the-phenix.json": (
+        "cm-plantgen-tests",
+        "cm-sim-tests",
+        "cm-viz-tests",
+        "cm-fuxa-batch-tests",
+        "cm-app-tests",
+    ),
+    "topology/fuxa/build_project.py": ("cm-plantgen-tests", "cm-sim-tests", "cm-app-tests", "cm-fuxa-batch-tests"),
+    # The batch engine's tests run the brewhouse model and the compiled program.
+    "sim/cherrymountain_sim/brewhouse.py": ("cm-fuxa-batch-tests", "cm-netcheck-tests", "cm-viz-tests"),
+    "sim/tests/st_engine.py": ("cm-sim-tests", "cm-fuxa-batch-tests"),
+    "sim/cherrymountain_sim/simctl.py": ("cm-app-tests", "cm-viz-tests"),
+    "apps/cherrymountain_apps/cherrymountain/soh.py": ("cm-soc-tests",),
+    "apps/cherrymountain_apps/cherrymountain/tests/fixtures/app-full.yml": ("cm-plantgen-tests",),
+    "tests/integration/render_otsim.py": ("cm-app-tests",),
+    "USER_GUIDE.md": ("cm-soc-tests", "cm-app-tests"),
+    # The rules that this file and its neighbors check, and the pins of the SOC suite.
+    "prek.toml": ("cm-ci-tests", "cm-soc-tests"),
+    ".devcontainer/run.sh": ("cm-ci-tests",),
+    ".github/workflows/images.yml": ("cm-ci-tests",),
+    "README.md": ("cm-ci-tests",),
+    "docs/DESIGN.md": ("cm-ci-tests",),
+}
+
+
+@pytest.mark.parametrize("path", READERS)
+def test_a_change_runs_the_suites_that_read_the_file(path: str) -> None:
+    assert (ROOT / path).is_file()
+    runs = {name for name in SUITES if re.search(HOOKS[name]["files"], path)}
+    assert set(READERS[path]) <= runs, f"not run for {path}: {sorted(set(READERS[path]) - runs)}"
+
+
+@pytest.mark.parametrize("name", SUITES)
+def test_a_suite_runs_for_its_own_directories(name: str) -> None:
+    directories = [arg for arg in HOOKS[name]["entry"].split()[1:] if (ROOT / arg).is_dir()]
+    assert directories, f"{name} names no directory of tests"
+    for directory in directories:
+        assert re.search(HOOKS[name]["files"], f"{directory}/test_x.py"), f"{name} does not run for {directory}/"
+
+
+def test_the_test_group_is_the_suites() -> None:
+    """The Test job of CI selects the group, the Lint job every hook outside it."""
+    assert {name for name, hook in HOOKS.items() if "test" in hook.get("groups", [])} == set(SUITES)
+
+
+@pytest.mark.parametrize("document", ["README.md", "docs/DESIGN.md"])
+def test_the_document_names_every_suite(document: str) -> None:
+    text = (ROOT / document).read_text()
+    assert [name for name in SUITES if f"`{name}`" not in text] == []
+
+
+def test_the_bacnet_suite_has_the_ot_sim_of_the_image() -> None:
+    image = (ROOT / "images" / "cm-otsim.yml").read_text()
+    commit = re.search(r"^ *OTSIM_REF=([0-9a-f]{40})$", image, re.M)
+    assert commit is not None
+    dependencies = "\n".join(HOOKS["cm-bacnet-tests"]["additional_dependencies"])
+    assert f"/patsec/ot-sim/archive/{commit[1]}.tar.gz#" in dependencies

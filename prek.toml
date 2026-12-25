@@ -311,8 +311,8 @@ priority = "check"
 
 [[repos.hooks]]
 # netcheck's own tests (they break the configs on purpose and expect the
-# findings), plus the tests of sync.py, the BBMD service, and the VyOS
-# post-boot script.
+# findings), plus the tests of sync.py, the BBMD service, the VyOS post-boot
+# script, the image configs, and the lint of the units they write.
 id = "cm-netcheck-tests"
 groups = ["test"]
 name = "pytest (netcheck, sync.py, BBMD service, VyOS script)"
@@ -323,14 +323,15 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tools/netcheck/|sync\.py$|brand/|topology/phenix-injects/(bbmd|vrouter|guacamole)/)'
+files = '^(tools/(netcheck|lint)/|images/cm-[^/]+\.yml$|tests/integration/Dockerfile\.otsim$|spikes/serial/build_otsim\.sh$|sync\.py$|brand/|plc/|sim/cherrymountain_sim/|viz/cherrymountain_viz/web/brand/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|phenix-injects/|plant/|fuxa/|recipes/|tools/plantgen/))'
 pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
-# The script that selects the images of a run of the Images workflow: the
-# rules for each event, the registry tags, and the comparison of two commits
-# in a small git repository.
+# The script that selects the images of a run of the Images workflow (the rules for
+# each event, the registry tags, and the comparison of two commits in a small git
+# repository), the plugin that makes a skipped test fail in CI, and the rules of this
+# file: which suite runs for which path, and that the documents name every suite.
 id = "cm-ci-tests"
 groups = ["test"]
 name = "pytest (CI scripts)"
@@ -339,7 +340,7 @@ entry = "python -m pytest -q -p no:cacheprovider tools/ci"
 additional_dependencies = [
     "pytest==9.2.0",
 ]
-files = '^(tools/ci/|\.github/workflows/images\.yml$|images/cm-[^/]+\.yml$)'
+files = '^(tools/ci/|prek\.toml$|README\.md$|docs/DESIGN\.md$|\.devcontainer/|\.github/|images/|tests/integration/|spikes/ci/)'
 pass_filenames = false
 priority = "check"
 
@@ -399,7 +400,7 @@ additional_dependencies = [
     "pytest==9.2.0",
     "scapy==2.6.1",
 ]
-files = '^(tests/soc/|topology/phenix-injects/(wazuh|malcolm|wireguard|guacamole|desktop|ews)/|topology/phenix-configs/topology-)'
+files = '^(tests/soc/|prek\.toml$|images/|apps/cherrymountain_apps/cherrymountain/|topology/(phenix-configs|phenix-injects|plant/generated)/|plc/plc-cellar/plc-cellar-plant\.st$|USER_GUIDE\.md$)'
 pass_filenames = false
 priority = "check"
 
@@ -417,7 +418,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(brand/|tests/brand/|sync\.py$|topology/phenix-injects/(brand|desktop|grafana|fuxa|guacamole)/|topology/phenix-configs/topology-|images/cm-(desktop|ews)\.yml|viz/cherrymountain_viz/web/)'
+files = '^(brand/|tests/brand/|sync\.py$|topology/phenix-injects/(brand|desktop|ews|grafana|fuxa|guacamole)/|topology/phenix-configs/topology-|images/cm-(desktop|ews|guacamole|historian|sim)\.yml|viz/cherrymountain_viz/web/)'
 pass_filenames = false
 priority = "check"
 
@@ -434,7 +435,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(topology/tools/plantgen/|topology/plant/)'
+files = '^(topology/tools/plantgen/|topology/plant/|topology/recipes/|topology/fuxa/|topology/phenix-injects/brand/|brand/|apps/cherrymountain_apps/cherrymountain/tests/fixtures/)'
 pass_filenames = false
 priority = "check"
 
@@ -460,7 +461,7 @@ additional_dependencies = [
     "ht==1.2.0",
     "pytest==9.2.0",
 ]
-files = '^(sim/|topology/plant/generated/|plc/|topology/fuxa/)'
+files = '^(sim/|topology/plant/generated/|topology/recipes/|plc/|topology/fuxa/|topology/phenix-injects/(openplc|brand)/|topology/phenix-configs/scenario-full\.yml$)'
 pass_filenames = false
 priority = "check"
 
@@ -481,7 +482,7 @@ additional_dependencies = [
     "opendssdirect.py==0.9.4",
     "pytest==9.2.0",
 ]
-files = '^(viz/|sim/|brand/|topology/plant/generated/)'
+files = '^(viz/|sim/|brand/|topology/plant/generated/|topology/recipes/)'
 pass_filenames = false
 priority = "check"
 
@@ -505,7 +506,7 @@ additional_dependencies = [
     "pytest==9.2.0",
     "pytest-mock==3.17.0",
 ]
-files = '^(apps/|topology/plant/|topology/tools/plantgen/|topology/fuxa/|topology/recipes/|plc/|brand/|images/cm-sim\.yml|topology/phenix-injects/(openplc|otsim|fuxa|brand|grafana)/|topology/phenix-configs/)'
+files = '^(apps/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|phenix-injects/|plant/|fuxa/|recipes/|tools/plantgen/)|plc/|brand/|images/cm-sim\.yml|sim/cherrymountain_sim/|prek\.toml$|USER_GUIDE\.md$|tests/integration/)'
 pass_filenames = false
 priority = "check"
 
@@ -541,7 +542,7 @@ additional_dependencies = [
     "pydantic==2.14.4",
     "pytest==9.2.0",
 ]
-files = '^(topology/fuxa/|topology/recipes/|brand/|topology/phenix-injects/brand/|topology/plant/generated/|plc/plc-brewhouse/|sim/tests/st_engine\.py)'
+files = '^(topology/fuxa/|topology/recipes/|brand/|topology/phenix-injects/brand/|topology/plant/generated/|plc/(common|plc-brewhouse)/|sim/)'
 pass_filenames = false
 priority = "check"
 
