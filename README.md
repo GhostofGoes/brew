@@ -1020,7 +1020,9 @@ ATS on the emergency source). The generator's own card is under the alarm list.
 "Load shed" and the month's peak read 0, and the boiler, packaging, and RTU-1 feeders
 are drawn closed, because the power PLC that sheds them is not in the capture.
 
-**cellar-co2-leak.** The `co2-release` event at FV-102 at 40 g/s.
+**cellar-co2-leak.** The `co2-release` event at FV-102 at 40 g/s, for an hour (the
+harness's `co2-leak`). The SCORCH run of this name releases for ten minutes: its
+sensors peak near 10,000 ppm, and tier 1 clears about 15 minutes after the start.
 
 ![Cellar scene during the leak](docs/examples/viz-cellar-co2-leak.png)
 
@@ -1072,7 +1074,9 @@ counts 8 alarms, the four sensors' high and critical alarms.
 
 **Rogue Modbus master (spunding).** A host on FIELD-CEL writes a 30 psig spunding
 setpoint to FV-102 every minute, above the 15 psig relief limit (the harness's
-`spunding-attack`). The positioner holds it at the top of its range, 27.9 psig.
+`spunding-attack`). The positioner holds it at the top of its range, 27.9 psig. No PLC
+runs in the harness. On the range a running plc-cellar writes its own setpoint back
+within a second and nothing happens, so the attack needs the PLC stopped or displaced.
 
 ![Fermenters scene during the spunding attack](docs/examples/viz-fermenters-psv-lift.png)
 
@@ -1175,7 +1179,7 @@ the scenario beside them.
 | `tools/arm64/` | Builds an image config for an arm64 phenix host, with tests ([images/README.md](images/README.md)) |
 | `tools/ci/` | The scripts of the CI workflows, with tests: one selects the images of a run, one compares the phenix defaults in the image configs with phenix, and a pytest plugin makes a skipped test fail. Also the tests of the rules in `prek.toml` |
 | `spikes/` | Phase 0 spike kits, each with its go/no-go result ([summary](spikes/README.md)) |
-| `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` SCORCH component, each with its own `README.md`, with tests ([README](apps/README.md)) |
+| `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` and `undo` SCORCH components, each with its own `README.md`, with tests ([README](apps/README.md)) |
 
 ## The ci variant
 

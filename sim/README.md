@@ -193,7 +193,7 @@ than 0 and at most 86,400):
 | `refrigerant-leak` | `action`: `leak` (default), `repair`, or `recharge`; `rate`: `low`, `medium` (default), `high` | utilities |
 | `cip-panel` | `circuit`: `bh`, `fv101` to `fv104`, `bbt201`, `bbt202`, or `none` (default for a direct POST; the `plantevent` component requires it) | utilities |
 | `co2-release` | `fv` (required: a fermenter or bright tank of the variant, for example `FV-102`; case and hyphen do not matter); `rate`: `low`, `medium`, `high` (default; 2, 10, 40 g/s); `duration` (default 600) | cellar |
-| `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required); `rate` as above; `duration` (default 600) | building |
+| `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required); `rate` as above; `duration` (default 600). At `high`, `tank` and `draft` reach the supply shutoff at 30,000 ppm within about three minutes; `filler`, with its large exhaust, stays under 20,000 ppm and never does | building |
 | `gas-detection` | `action`: `fail` (default) or `restore` | building |
 | `jam` | `machine`: `rinser`, `filler`, `coder`, `labeler` (default), `packer`, `kegger` (`capper` and `depalletizer` are accepted as names for the filler and the rinser; the `plantevent` component offers those two, `rinser`, `filler`, `labeler`, and `packer`); `duration` (default 300) | packaging |
 | `weather-step` | `delta_f` -60 to 60 (required); `duration` (default 0: hold until the next step) | weather |

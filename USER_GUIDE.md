@@ -160,8 +160,8 @@ clone of step 3.
      --build-arg APPS_REF=4bde0bd0a79b9d279c43ad7015b2c043a19d19d7 \
    ```
 
-2. Add the app of the range (`cherrymountain`) and its SCORCH component
-   (`plantevent`) on top. SCORCH is the part of phenix that runs scripted
+2. Add the app of the range (`cherrymountain`) and its SCORCH components
+   (`plantevent` and `undo`) on top. SCORCH is the part of phenix that runs scripted
    scenarios.
 
    ```shell
@@ -852,15 +852,32 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2
 | Run | Name | What it does | Waits |
 |---:|---|---|---|
 | 0 | `vendor-maintenance` | A scripted vendor session uploads a PLC program again. The run makes sure that Wazuh and Malcolm saw it. Then it pauses for the analyst until someone ends the pause, as shown below | 8 min, then the analyst |
-| 1 | `baseline-brew-day` | Requests a brew day and records its first half hour, with packet captures and exports | 30 min |
+| 1 | `baseline-brew-day` | Requests two brews and records their first half hour, with packet captures and exports. The brews go on after the run. On Mondays and Wednesdays they come on top of the two brews of 05:00 | 30 min |
 | 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads. Nothing needs a reset afterwards. In its shift, the packaging line runs again within ten minutes after the utility returns | 20 min |
 | 3 | `cellar-co2-leak` | Releases CO₂ at a fermenter, and makes sure that the purge fans and the alarm operate | 8 min |
-| 4 | `packaging-shift` | Jams packaging machines on a degraded field network | 45 min |
+| 4 | `packaging-shift` | Jams packaging machines on a degraded field network. Start it while the line runs (**Execute** on the Packaging screen). The line runs in its shift ([the clock of the plant](#operate-the-plant-scada-fuxa)), with beer in the serving tank and the CO₂ supply open. If it does not run, a check fails the run before it changes anything | 45 min |
 
 The command returns only when the run is done. That is the time of its waits, and
 the time for the checks and the exports. The phenix server does the run, and the
 command only shows its progress. **Ctrl+C in the command cancels the run on the
 server.**
+
+A run that ends or fails undoes its changes itself. A canceled run does not, because
+phenix then runs no other step of it. After you cancel run 1, 2, 3, or 4, run its
+cleanup stage alone:
+
+```shell
+docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2 --cleanup
+```
+
+The **Cleanup** button of the run on its page in the phenix UI does the same. If
+phenix says that the run is executing, wait some seconds and try again. The
+cleanup stage closes the utility breaker (run 2), removes the impairment of the
+field network (run 4), and stops the packet captures. The CO₂ release and the jams
+end by themselves after ten minutes at most. The brews that run 1 requested go on in
+every case. **Abort** on the Batch view ends them, with all other brews in the queue.
+Run 0 changes nothing that needs a cleanup, and its upload goes on to its end in the
+PLC.
 
 Run 0 stops at the step `analyst-review`, without a time limit. When the
 analyst is done, end the pause on the phenix page:

@@ -79,7 +79,7 @@ limits, so a value it would refuse fails before the first event goes out:
 | `jam` | `machine` (`rinser`, `filler`, `labeler` (default), `packer`; `depalletizer` and `capper` are accepted and jam the rinser and the filler; the simulation's `coder` and `kegger` cannot be named here), `duration` (default 300 s) | Packaging jam |
 | `weather-step` | `delta_f` (-60 to 60, required), `duration` (default 0: hold) | Step the outside temperature |
 | `cip-panel` | `circuit`: `bh`, `fv101` .. `fv104`, `bbt201`, `bbt202`, or `none` (required) | Swing the CIP panel onto a circuit, as a cellar worker would before a CIP run |
-| `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required), `rate`: `low`, `medium`, `high` (default), `duration` (default 600 s) | CO2 leak on the supply piping at the bulk tank, the filler, or the cold room and draft system; at 30,000 ppm the supply shutoff closes the bulk valve and the leak stops |
+| `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required), `rate`: `low`, `medium`, `high` (default), `duration` (default 600 s) | CO2 leak on the supply piping at the bulk tank, the filler, or the cold room and draft system; at 30,000 ppm the supply shutoff closes the bulk valve and the leak stops. At `high`, the bulk tank and the cold room get there within about three minutes. The filler area never does: its exhaust holds a `high` leak near 8,400 ppm after 10 minutes and under 20,000 ppm at any length, so it runs its full time |
 | `gas-detection` | `action`: `fail` (default) or `restore` | Fail the gas-detection panel: both relays drop (carbonation inhibited, CO2 supply shut off) |
 | `refrigerant-leak` | `action`: `leak` (default), `repair`, or `recharge`; `rate`: `low`, `medium` (default), `high` | Chiller refrigerant leak; `recharge` tops it off and writes the charge record with its leak rate |
 | `bess-thermal` | `action`: `start` (default) or `clear` | A BESS cell heats toward thermal runaway: the BMS trips the PCS, then the off-gas detector alarms |
@@ -107,7 +107,10 @@ runs:
     cleanup: []
 ```
 
-A utility outage: open the breaker at the start, close it at the stop.
+A utility outage: open the breaker at the start, close it at the stop. phenix runs
+no `stop` component after a run is canceled, so the breaker is also closed in
+`cleanup`, which `phenix experiment scorch --cleanup` runs alone. To close a closed
+breaker changes nothing.
 
 ```yaml
 components:
@@ -127,7 +130,7 @@ runs:
   - configure: []
     start: [outage-open]
     stop: [outage-close]
-    cleanup: []
+    cleanup: [outage-close]
 ```
 
 A monthly genset exercise with a 30 kW load bank (NFPA 110 asks for 30 % of

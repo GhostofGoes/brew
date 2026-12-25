@@ -1044,8 +1044,12 @@ The three other areas are well-mixed volumes: the tank room, the filler area
 leak trickle, and air exchange with the door open). A `co2-leak` event opens a
 leak on the supply piping in one of them. Its flow follows the supply header
 pressure, which it lowers (a high leak takes the header from 60 to about
-43 psig), and comes out of the bulk tank. So the shutoff stops it. A leak
-upstream of the valve (the tank itself) is not modeled.
+43 psig), and comes out of the bulk tank. So the shutoff stops it, where it trips: a
+high leak (40 g/s, the largest) reaches 30,000 ppm in the tank room and the cold room
+within about three minutes. The exhaust of the filler area holds the same leak near
+8,400 ppm after ten minutes and under 20,000 ppm at any length, so there it runs its
+time with tier 1 or 2 alone. A leak upstream of the valve (the tank itself) is not
+modeled.
 
 ### 6.8 Confined-space entry lockout
 
@@ -4027,7 +4031,7 @@ brew/
 │   ├── fuxa/                       # FUXA project builder (build_project.py) and the scada-fuxa and bas-fuxa projects it writes
 │   └── recipes/fire-of-the-phenix.json # BeerJSON
 ├── images/                         # Image configs (cm-*.yml) and README; the Images workflow builds them, or phenix image build
-├── apps/                           # cherrymountain_apps: the cherrymountain phenix app (with its script, systemd, and template files, which include the historian and federate units), the plantevent SCORCH component, simctl.py
+├── apps/                           # cherrymountain_apps: the cherrymountain phenix app (with its script, systemd, and template files, which include the historian and federate units), the plantevent and undo SCORCH components, simctl.py
 ├── sim/                            # cherrymountain_sim federates package and tests
 ├── viz/                            # cherrymountain_viz: cm-viz, the white cell's 3D view, and its tests
 ├── plc/<plc>/                      # the five PLC programs in Structured Text; plc/plc-cellar/ also builds the ci ZIP (topology/phenix-injects/openplc/plc-cellar.zip, LFS)
@@ -4367,14 +4371,33 @@ The runs in `scenario-full.yml`, by run number:
 | # | Run | Configure | Start | Stop / cleanup |
 |---|---|---|---|---|
 | 0 | `vendor-maintenance` | soh (all checks), cc: Malcolm and Wazuh healthy | cc on vendor-ws: restart WireGuard, scripted Guacamole session; cc on ews: benign re-upload of plc-cellar's program, which stops the PLC and sets its outputs to 0 for the compile (the filler holds without beer until the cellar autopilot or the PLC opens BBT-202 again, [§9.6](#96-implementation-status-and-validation)); pause 8m (the compile); cc: plc-cellar `STATUS:RUNNING`; cc: `cm-wazuh-expect` and `cm-malcolm-expect` check the expected alerts; `break` (analyst review) | cc: collect the session log and the Wazuh alerts |
-| 1 | `baseline-brew-day` | soh (all checks), cc: Malcolm and Wazuh healthy | pcap (scada-fuxa IF0, plc-brewhouse IF0+IF1, rio-brewhouse IF0), plantevent `start-batch recipe=fire-of-the-phenix`, pause 30m (the start of a brew day: one brew takes five to six hours), soh (`network-config`, `custom-reachability`, `custom`) | stop pcap, cc: export FUXA alarm history and an InfluxDB backup |
-| 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m. Nobody has to reset anything: the CO₂ supply is back when the genset carries EP-1, after about 10 s, and at the end of the run all feeders are closed and, in its shift, the packaging line runs again ([§6.7](#67-cellar-co2-life-safety-interlock)) | stop pcap |
-| 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high` (10 minutes), pause 8m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap |
-| 4 | `packaging-shift` | soh | pcap (plc-packaging IF1, rio-packaging IF0), qos (50 ms and 1 % loss on plc-packaging's field link), plantevent jams of the labeler and the filler, pause 45m | remove qos, stop pcap |
+| 1 | `baseline-brew-day` | soh (all checks), cc: Malcolm and Wazuh healthy | pcap (scada-fuxa IF0, plc-brewhouse IF0+IF1, rio-brewhouse IF0), plantevent `start-batch recipe=fire-of-the-phenix` (two brews, on top of the two that the plant asks for at 05:00 on Mondays and Wednesdays, [§9.6](#96-implementation-status-and-validation)), pause 30m (the start of a brew day: one brew takes five to six hours), soh (`network-config`, `custom-reachability`, `custom`) | stop pcap, cc: export FUXA alarm history and an InfluxDB backup / undo |
+| 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m. Nobody has to reset anything: the CO₂ supply is back when the genset carries EP-1, after about 10 s, and at the end of the run all feeders are closed and, in its shift, the packaging line runs again ([§6.7](#67-cellar-co2-life-safety-interlock)) | plantevent `utility-breaker close`, stop pcap / plantevent `utility-breaker close`, undo |
+| 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high` (10 minutes), pause 8m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap / undo |
+| 4 | `packaging-shift` | soh, cc on plc-packaging: Modbus read of the filler's PackML state, which must be Execute | pcap (plc-packaging IF1, rio-packaging IF0), qos (50 ms and 1 % loss on plc-packaging's field link), plantevent jams of the labeler and the filler, pause 45m | remove qos, stop pcap / undo |
+
+**After a failure or a cancel.** When a component of `start` fails, phenix goes on
+with `stop` and `cleanup`. After a cancel (Ctrl+C, or the stop button of the
+SCORCH page) it runs no `cc`, `pcap`, `qos`, or `plantevent` component any more; an
+operator then runs the `cleanup` stage alone (`phenix experiment scorch
+<experiment> --run <N> --cleanup`), which phenix refuses for a run that lists
+nothing in it. So what a run changes is undone in both stages: the utility breaker
+is closed again, and the `undo` component clears the impairment and ends the
+captures, because the `qos` and `pcap` components of phenix-apps do nothing in
+`cleanup`. A CO₂ release and a jam end by themselves, and the requested brews go on
+by design. Run 0 lists nothing, because its tunnel and its session leave nothing
+to undo and the PLC finishes the upload alone. A test in `apps/` runs the real
+components of each run against a stand-in for minimega, ends the run after each
+step, and checks that nothing is left.
+
+Run 4 works only while the line runs: in its shift (06:00 to 14:30 on weekdays) and
+with beer in BBT-202 ([§9.6](#96-implementation-status-and-validation)). On a line
+that stands, the jams change nothing, so the run stops at the check in `configure`,
+before it changes anything.
 
 The `cc` validators run on the phenix host; `tests/soc` runs each one on output
-that must pass and on output that must fail. Run 0's `break` step waits without
-a time limit until somebody clicks **Exit** in its terminal on the run's page in
+that must pass, and on wrong output and none at all, which must fail. Run 0's `break`
+step waits without a time limit until somebody clicks **Exit** in its terminal on the run's page in
 the phenix UI, because `phenix ui` does the run and not the command that started
 it. The `vendor-session` step fails when the server ends the session before its
 90 s are over. It does not prove the login on the EWS (xrdp draws its error
@@ -4956,6 +4979,7 @@ Grafana's own logo.
 |---|---|---|
 | `phenix-app-cherrymountain` | `apps/` (Python `AppBase`, `pyproject.toml`; Dockerfile `FROM` the upstream release `phenix:v2026.12.02` by default, pinned by digest; the `PHENIX_IMAGE` build argument names the locally built fork image instead, since the image that the fork publishes has upstream's phenix-apps). Built, every stage but phenix's post-launch, where it has nothing to do | **configure:** validate `plant.yaml` against the topology; emit `sohProfile`s. **pre-start:** render and inject the OpenPLC `opcua` and `s7comm` plugin configs (derived from the compiled program's debug map; plantgen supplies the Modbus ones) and boot scripts, the FUXA project and `mysettings.json`, Telegraf/Grafana/Mosquitto/InfluxDB provisioning, HELICS federate configs for sim nodes, HMI kiosk URLs and the kiosks' sign-in (the operator password, to the HMI hosts only), Guacamole connections, Wazuh enrollment, the FUXA operator password and the Malcolm and Wazuh web passwords, nftables MGMT policy, and for the ot-sim devices what the `ot-sim` app cannot render: the telnet module, and the I/O and BACnet modules (with the `helics/federate` annotation) of the BAS controllers. **post-start/running:** set `df_default=false` on the mirror's GRE ports ([§14](#14-blue-team-monitoring)); verify provisioning; write plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`); neither stage fails the experiment, and a host once seen provisioned is not asked again. **cleanup:** export the FUXA alarm history, DAQ data, and an InfluxDB backup to the Files directory |
 | `phenix-scorch-component-plantevent` | `apps/` | Drives the sim-ctl event API from SCORCH (batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure, refrigerant leak, BESS thermal), through the autotunnel forward of sim-ctl:8081. The host port is random and phenix's forwards API does not report it, so the component looks it up with `cc tunnel list` at each stage, and opens a tunnel itself when none exists ([§15.3](#153-topology-modules-and-variants)). Built |
+| `phenix-scorch-component-undo` | `apps/` | In a run's `cleanup` stage, clears the `qos` impairments and ends the `pcap` captures that the run's `start` list set, for a run that was canceled ([§15.6](#156-scorch-pipelines)). It goes when the two components of phenix-apps do this themselves. Built |
 | `plantgen` | `topology/tools/plantgen/` | Offline generator, built. Inputs: `plant.yaml` and the topology. It writes the `ci`, `full`, and `lite` outputs: scenario `ot-sim` metadata (analog points with `data-type: uint16`, or `int16` where signed), register maps for all three addressing conventions, the OpenPLC `modbus_master.json` and `modbus_slave.json` (with an explicit `buffer_mapping`), FUXA tag lists for both FUXA hosts, explicit HELICS pub/sub lists and the `helics` app block, the `ntp` host list, the `soh` block, the `cherrymountain` app block, the `bacnet/<host>.json` object tables, the `dnp3/<fep>.json` point map, WireGuard key pairs and tunnel addresses (deterministic X25519 keys from a seed, checked against the RFC 7748 vectors), and SCORCH `pcap` VM/interface lists. Outputs are committed, and CI checks they are current (`cm-plantgen-tests`, `cm-sync-check`) |
 | `cherrymountain_sim` | `sim/` | Process, power, building, and weather federates plus the event API, built ([§9](#9-simulation-and-co-simulation), [§9.6](#96-implementation-status-and-validation)), tested in CI (`cm-sim-tests`) |
 | `cm-viz` | `viz/` | The white cell's 3D view of ground truth: a Python bridge from the sim-ctl snapshot to a read-only WebSocket, and a three.js page with three scenes and an SVG fallback ([§15.10](#1510-white-cell-3d-view-cm-viz)); tested in CI (`cm-viz-tests`) and in headless Chromium (`-m browser`) |
@@ -5095,7 +5119,7 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   the BBMD service, and the VyOS post-boot script. It models the rules phenix
   renders, not VyOS behavior.
 - **App tests (the `cm-app-tests` hook).** The `cherrymountain` app and
-  `plantevent` in `apps/`; [§16](#16-new-and-extended-software) says what they
+  the SCORCH components in `apps/`; [§16](#16-new-and-extended-software) says what they
   cover. The hook installs phenix-apps from the fork the range runs on, pinned
   by commit, because it is not on PyPI. It also runs `tests/integration`, which
   compares the ot-sim config that the Docker test writes with the one of the

@@ -2,23 +2,24 @@
 
 The topology's own phenix software
 ([DESIGN.md 16](../docs/DESIGN.md#16-new-and-extended-software)), one Python
-package with two executables:
+package with three executables:
 
 | Executable | What | README |
 |---|---|---|
 | `phenix-app-cherrymountain` | User app: validates the scenario against `topology/plant/plant.yaml`, renders and injects every per-host file, watches provisioning and plant KPIs, exports data at cleanup | [cherrymountain_apps/cherrymountain/README.md](cherrymountain_apps/cherrymountain/README.md) |
 | `phenix-scorch-component-plantevent` | SCORCH component: posts operational events (batch, outage, genset exercise, chiller fault, CO2 release and leak, gas-detection failure, refrigerant leak, BESS thermal event, jam, CIP panel, weather step) to the sim-ctl event API | [cherrymountain_apps/plantevent/README.md](cherrymountain_apps/plantevent/README.md) |
+| `phenix-scorch-component-undo` | SCORCH component: in `cleanup`, clears the `qos` impairments and stops the `pcap` captures of its run, which `phenix experiment scorch --cleanup` needs after a run is canceled | [cherrymountain_apps/undo/README.md](cherrymountain_apps/undo/README.md) |
 
-Both follow [sceptre-phenix-apps](https://github.com/sandialabs/sceptre-phenix-apps):
+All follow [sceptre-phenix-apps](https://github.com/sandialabs/sceptre-phenix-apps):
 the app subclasses `AppBase` (stage on argv, experiment JSON on stdin, the
-updated experiment on stdout, JSON logs on stderr), and the component
-subclasses `ComponentBase` with a Pydantic `metadata_model`.
+updated experiment on stdout, JSON logs on stderr), and the components
+subclass `ComponentBase`, `plantevent` with a Pydantic `metadata_model`.
 
 ## Layout
 
 ```text
 apps/
-├── Dockerfile                 phenix image with both executables
+├── Dockerfile                 phenix image with the executables
 ├── pyproject.toml             package, entry points, ruff, mypy, pytest
 └── cherrymountain_apps/
     ├── simctl.py              event API client and cc tunnel lookup (shared)
@@ -26,7 +27,8 @@ apps/
     │   ├── brand.py           which brand file goes where on a FUXA or Grafana host
     │   ├── templates/         scripts, systemd units, .desktop, Mako configs
     │   └── tests/             stage tests on the recorded ci experiment
-    └── plantevent/            the SCORCH component and its tests
+    ├── plantevent/            the SCORCH component that posts events, and its tests
+    └── undo/                  the SCORCH component for `cleanup`, and its tests
 ```
 
 The scripts, units, and `.desktop` file in `templates/` are plain files, so the
