@@ -344,9 +344,9 @@ finding to a design choice.
   return-flow switch proves the circuit is complete. A product transfer
   withdraws the CIP permit of the cellar's circuits, which stops both CIP
   pumps. The other direction, a vessel in CIP that blocks a product transfer
-  into it, is not built ([§6.6](#66-cross-system-interactions)). Every cycle
-  records its parameters (time, temperature, conductivity, flow) as a
-  verification record.
+  into it, is not built ([§6.6](#66-cross-system-interactions)). Every wash has
+  one verification record, with its times, temperature, conductivity, and flow,
+  however often it was held ([§6.3](#63-areas-equipment-and-control-strategies)).
 - **CO₂ life safety.** OSHA's permissible exposure limit (PEL) is 5,000 ppm
   as an 8-hour time-weighted average (TWA; 29 CFR 1910.1000 Table Z-1, which
   sets no STEL). The NIOSH short-term exposure limit (STEL) is 30,000 ppm
@@ -771,10 +771,20 @@ flowchart LR
     swing panel leaves the circuit, or when the vessel is no longer empty or
     is locked out for entry (or plc-cellar, which says so, cannot be read). It
     stays held until the operator commands Hold and Resume, or Abort. A cellar
-    transfer only pauses it. Either way the step then starts over, and the
-    rest of the wash is a verification record of its own, which goes on from
-    what the wash had proven before. A caustic wash that stopped before four
-    minutes of its sanitizer is recorded as not verified.
+    transfer only pauses it. Either way the step then starts over.
+  - One wash is one verification record, from its Start until it is done or
+    aborted: a lamp on the skid (`UTL.CIP.YL01`) is on for as long, in a hold
+    too, and tells the people in the cellar and the simulation the same. The
+    record adds the times of flow and of contact up over the holds and pauses. A
+    second counts as contact only when the return flow is proven, the return has at
+    least 40 mS/cm of caustic (about 0.75 % NaOH, half of the tank's strength), and
+    the supply is at 160 °F or more; for the acid and the sanitizer, 10 mS/cm. No
+    second of a pause counts: the spray stands, and the walls drain and cool. The
+    wash is verified with 2.5 minutes of caustic contact, then the acid, a rinse
+    under 5 mS/cm, and 2 minutes of contact with the sanitizer. These stand for 10
+    and 8 minutes, compressed four times like the steps; a whole wash has 3.1 minutes
+    of each. A wash whose pumps have stood for an hour is closed there and then: what
+    was left on the walls has dried, and a late Resume does not make it good.
   - The CIP temperature alarm is enabled only in the caustic step, the one
     that is heated: a healthy step is within 5 °F of the setpoint in about
     160 s, and the alarm comes after 4 minutes.
@@ -812,13 +822,13 @@ and a bare `FV-101` is never used as an instrument tag.
 | Brewhouse | 21 | 11 | 6 | 10 | plc-brewhouse / rio-brewhouse |
 | Cellar | 28 | 6 | 14 | 15 | plc-cellar / rio-cellar |
 | Packaging | 38 | 17 | 16 | 6 | plc-packaging / rio-packaging |
-| Utilities | 22 | 4 | 20 | 13 | plc-utilities / rio-utilities, glycol-chiller |
+| Utilities | 22 | 4 | 20 | 14 | plc-utilities / rio-utilities, glycol-chiller |
 | Electrical | 18 | 4 | 12 | 8 | plc-power / power devices |
 | Facilities (BACnet objects) | 14 | 6 | 8 | 11 | bas-fuxa / BAS devices |
 
 The counts are the full variant's field points (`source: io` in
 `topology/plant/generated/full/tags.json`: analog and binary, read and read-write),
-328 in all. The plant tag database (`plant.yaml`,
+329 in all. The plant tag database (`plant.yaml`,
 [§12.6](#126-plant-tag-database)) is authoritative.
 
 ### 6.5 Alarm philosophy (ISA-18.2)
@@ -841,8 +851,8 @@ The counts are the full variant's field points (`source: io` in
     OSHA PEL, purge fans running) for a minute: Low, so the operator knows the
     cellar is above the PEL before it is an emergency.
   - FV temperature more than 2 °F from setpoint for 15 minutes: High. A bright
-    tank has 90 minutes (Medium), because a racking fills it with beer of up to
-    40 °F and it takes more than an hour to bring that near its 34 °F.
+    tank has 30 minutes (Medium), which do not run while it fills or cools (see
+    *Warm beer in a cold tank* below).
   - A vessel's relief valve lifted (its lift switch): High, at once.
   - Glycol supply above 34 °F: High. The reservoir stays cold when its pumps
     stop, so a supply pressure below 10 psig for a minute is High too.
@@ -873,7 +883,7 @@ The counts are the full variant's field points (`source: io` in
   a boil counts only at its temperature. A kettle stays within 0.5 °F of its boil for
   about 14 minutes without steam, so a ten-minute outage in the boil costs evaporation
   (15.6 instead of 16.0 °P) and no time. An outage and its load shed stretch the batch
-  engine's time limits, at most to twice their length
+  engine's time limits by as long as they last
   ([§12.2](#122-fuxa-two-instances)).
 - **Deadband and off-delay.** Every alarm carries a deadband (hysteresis in
   engineering units; plant.yaml `deadband`, default 1 % of the tag's range span
@@ -884,6 +894,26 @@ The counts are the full variant's field points (`source: io` in
   the deadband, on-delay, off-delay, suppression), so the PLCs and FUXA's alarm
   list cannot drift. The ci slice's hand-written plc-cellar program has
   on-delays only.
+- **Warm beer in a cold tank.** A racking fills a bright tank with beer of up to
+  40 °F, and its jacket takes an hour and a half to bring a full tank near its 34 °F: a
+  deviation, and no fault. The alarm's delay therefore depends on the cause
+  (plant.yaml `approach` and `fill`, the `CmApproach` block of plcbuild.py). It
+  starts over while the level goes up, and each time the beer has come another
+  0.5 °F nearer to its setpoint. A tank that cools slower than 1 °F an hour, holds
+  its temperature, or warms makes no such step, and alarms 30 minutes after the last
+  one. A full tank at 36 °F loses 2.4 °F an hour, and 1.7 with glycol 2.5 °F too
+  warm. The cellar model with the compiled plc-cellar gives these times:
+
+  | Case | The alarm comes |
+  |---|---|
+  | Racking of 40 °F beer into BBT-201, glycol at 28.0, 29.5, and 30.5 °F | Not at all (88, 104, and 119 min over the limit) |
+  | The jacket valve sticks shut 5, 20, or 40 min into the cool-down | 25, 30, and 21 min after the fault |
+  | The glycol pumps stop 5, 20, or 40 min into the cool-down | 25, 30, and 21 min after they stop |
+  | The jacket valve sticks shut on a cold tank | 30 min after the reading has passed 36 °F. It takes a full tank about 15 h to warm that far |
+  | The glycol pumps stop for 3 h with a cold tank | Not from the tank, which warms by 0.5 °F. The glycol's own pressure alarm comes after a minute |
+
+  When the jacket works again, the alarm stays until the beer is within 1.5 °F of its
+  setpoint.
 - **Alarms FUXA evaluates.** The 18 alarms on values of the building controllers
   have no PLC to raise them, so FUXA compares the value itself (`evaluator:
   fuxa`). It applies the limit and the on-delay and no deadband or off-delay,
@@ -899,8 +929,8 @@ The counts are the full variant's field points (`source: io` in
 - **The batch engine's alarms.** Its five alarms (`BATCH.ALM_*`) are defined in
   `topology/fuxa/build_project.py` with the script that raises them, not in
   `plant.yaml`, and are not in the counts above. Three are High (a phase timed
-  out, the PLC did not answer, the script fails), one Medium (wort waits for a
-  fermenter), and one Low (a start is refused).
+  out or stood without power for too long, the PLC did not answer, the script
+  fails), one Medium (wort waits for a fermenter), and one Low (a start is refused).
 - **Shelving and suppression.** Shelving is allowed. State-based
   suppression applies; for example, packaging alarms are suppressed while
   the line is Stopped (the alarm's `suppress` bit is 0). The low bowl and the
@@ -2101,7 +2131,7 @@ names CoolProp, it is the reference value.
   `GET /api/v1/kpis` (batches, bottles, energy,
   demand, and the compliance figures of [§18A](#18a-regulatory-and-standards-context):
   TTB barrels, mean fill and under-fill rejects, inhibited wastewater
-  discharges, verified and unverified CIP runs, genset hours and test hours),
+  discharges, verified and unverified CIP washes, genset hours and test hours),
   which the `cherrymountain` app reads, and `GET /api/v1/state`, the
   ground-truth snapshot for the white cell's 3D view
   ([§15.10](#1510-white-cell-3d-view-cm-viz)). Both are built from the weather
@@ -2181,7 +2211,7 @@ values:
 | KPI API | After 2.5 h offline (an hour into the shift): 1,447 bottles, 19 kegs, 247 kWh, 39 kW demand, 13.9 TTB barrels, 12.04 fl oz mean fill |
 | Genset exercise (NFPA 110, 40 CFR 60.4211(f)) | With every EP-1 load set to its rating, a remote start runs 33 kW for 40 min and is logged as an exercise that met 30 min at 30 % of nameplate; the 15 to 18 kW EP-1 draws in the weekly exercise does not until a 40 kW load bank is added; an outage during a test is logged as an emergency run; test hours accrue against the 100 h/yr cap |
 | Wastewater discharge record (40 CFR 403.5, POTW permit) | A pH 12 caustic slug with the discharge valve commanded is inhibited (120 s inhibited, 1 event), and so is one that is due although the controller has dropped its command; the discharge that follows stays inside 6.0–9.0; hourly samples accumulate; an inhibit across midnight is on both days' records and once in the KPI, which counts the run |
-| CIP verification record | A six-step wash run by the compiled plc-utilities reaches 174 °F and is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min over the wash, and at its end a rinse under 5 mS/cm and 4 min of sanitizer), three times in a row; the same wash with the boiler tripped, or the steam valve stuck shut, alarms in the caustic step and is not verified; a wash that stops after its caustic and a 2 min rinse are logged and not verified |
+| CIP verification record | A six-step wash run by the compiled plc-utilities reaches 174 °F and is verified, three times in a row, with 187 s of contact with the caustic and 187 s with the sanitizer (the limits are 150 and 120 s: [§6.3](#63-areas-equipment-and-control-strategies)); a wash that is held for 30 min in its caustic, paused by a transfer in its sanitizer, or loses MCC-1 for 5 min has one record, which is verified when the wash is done; one that is aborted, in a hold or out of it, or stands for an hour has one that is not; the same wash with the boiler tripped, or the steam valve stuck shut, alarms in the caustic step and is not verified; a wash that stops after its caustic and a 2 min rinse are logged and not verified |
 | Fill level (NIST HB 133 Table 2-6, 27 CFR 25.142(d)) | 5,000+ bottles in a shift: rejects below 11.5 fl oz under 1 %, lot mean at or above 12 fl oz, quarterly barrel-equivalent variance inside 0.5 %, packaged barrels per the 25.158 case table |
 | 12 h offline run | 2 brews, 8,415 bottles and 97 kegs, 170 kW billed peak; the line stood without beer for about 3.5 of its 8.5 h |
 | 7 days offline, a week in July and one in January | 4 brews and 6,602 and 6,113 kWh of load, billed peak 170 kW in both ([§7.2](#72-loads-notional-checked-against-54)) |
@@ -3251,7 +3281,9 @@ brewhouse PLC serves OPC UA cannot fall back to it.
     reports a fermenter empty and lined up; it holds the batch with an alarm
     on a phase timeout, an unanswered command, or a lost PLC link. The time in
     which plc-power reports no 480 V service, or load shed, does not count
-    against a phase, up to once the phase's own limit. An Abort ends
+    against a phase: an outage of 5 minutes moves its limit by 5 minutes. A phase
+    that has stood without power for 2 hours, in one outage or in several, is held
+    with the same alarm and a reason of its own. An Abort ends
     when the PLC is Idle, however long the PLC takes to accept it. Brews come
     from the **Batch** view (Start, Hold, Restart, Abort, Reset) or from the
     brewhouse panel's request counter, which the brew schedule and the
@@ -3461,7 +3493,7 @@ exposed ranges and read 0.
 ### 12.6 Plant tag database
 
 `topology/plant/plant.yaml` is the single source of truth. It covers every area:
-44 hosts, 532 tags (`topology/plant/generated/full/tags.json`), and 102 rationalized alarms
+44 hosts, 533 tags (`topology/plant/generated/full/tags.json`), and 102 rationalized alarms
 ([§6.5](#65-alarm-philosophy-isa-182)). The sketch:
 
 ```yaml
@@ -5216,8 +5248,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   the engine script, as the builder put it into the project, under Node against
   a stub of FUXA's script API and a port of plc-brewhouse's handshake, one
   scenario a test (an unattended brew, a double-brew day, Hold, Restart, Abort, a
-  phase timeout, no fermenter at the start or at knockout, refused starts, an
-  entry permit or another client around a Start, a lost link, PLC and FUXA
+  phase timeout, outages in a phase, no fermenter at the start or at knockout, refused
+  starts, an entry permit or another client around a Start, a lost link, PLC and FUXA
   restarts, a request while FUXA is down, a failing script). Where strucpp and
   g++ exist, `test_plc_port.py` holds that port to the compiled program scan by
   scan. The same hook runs the builder's tests of

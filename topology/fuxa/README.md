@@ -255,8 +255,15 @@ lower-numbered one is empty but in entry.
 **Faults.** A phase that does not complete in its timeout holds the PLC phase,
 raises the *Timeout* alarm, and holds the batch. An outage does not use the timeout
 up: the engine leaves out the time in which plc-power reports no 480 V service
-(`PWR.DMD.XS08.SERVICE`) or load shed (`PWR.DMD.XS02.SHED`), up to once the timeout
-itself. A PLC that does not
+(`PWR.DMD.XS08.SERVICE`) or load shed (`PWR.DMD.XS02.SHED`), so the limit moves by the
+length of the outage and by no more. The Status line shows that time. It is added up over
+the phase in `BATCH.DARK_S` and `BATCH.T_DARK`, which FUXA restores: a FUXA that restarts
+in an outage also counts the time it was away. While plc-power does not answer, the power
+is what it last was. At 2 h without power in one phase (`dark_max_s`), in one outage or in
+several, the same alarm holds the batch, with the reason "stood without power for too
+long": mash or wort that stood for hours is for the brewer to judge, and a power signal
+that somebody holds at "no power" does not turn the time limit off. Restart gives a held
+phase a new clock. A PLC that does not
 answer a command in 30 s, one that aborts or loses the phase, and a PLC link down for
 60 s also hold the batch (*PLC* alarm). A phase that the PLC holds by itself (an entry permit for a vessel
 it uses, or another client's Hold), also in the second in which it starts, holds the batch
@@ -276,7 +283,7 @@ python3 -m pytest topology/fuxa/tests         # from the repository root
 
 `test_batch_engine.py` runs one scenario a test (an unattended brew, a double brew day,
 Hold and Restart, Abort at every moment around a Start and while the PLC or its link
-does not answer, a phase that never completes, an outage in the boil, no fermenter at the start or at
+does not answer, a phase that never completes, outages of every length in a phase, no fermenter at the start or at
 knockout, refused starts, an entry permit or another client's command around a Start,
 a lost link, a PLC or FUXA restart, a panel counter that
 restarts or shows 0, a request while FUXA is down, a failing script),
@@ -418,7 +425,8 @@ for the fermenters' status. Seen there:
   of it is the wait for FUXA's disk (`store_s`).
 - Knockout reserves FV-101 from the real Modbus reads, and the second brew goes
   into the same fermenter.
-- FUXA restores all 21 state tags after it is stopped in the boil and started
+- FUXA restores all state tags (21 then; `DARK_S` and `T_DARK`, which are stored the
+  same way, came later) after it is stopped in the boil and started
   again, and the batch goes on without a second Start of the boil. In a brew during
   which FUXA was killed five times at random moments and started again within seconds,
   the PLC got each phase's Start and Reset exactly once.

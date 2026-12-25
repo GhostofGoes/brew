@@ -601,7 +601,7 @@ What you can do:
 | Change the fermentation profile for every fermenter | `CEL.PROFILE.TC01.SP` (fermenting, 66), `TC02.SP` (rest, 70), `TC03.SP` (crash, 34), `KC01.SP` (rest minutes, 180) | Cellar points |
 | Brew | Press the **Start** button ([Brew a batch](#brew-a-batch)) | Batch |
 | Run one brewhouse phase by hand, only while the Batch view says Idle | `BH.BATCH.XC01.PHASE` (1 to 10), then `BH.BATCH.XC01.CMD` (1 start, 2 hold, 3 restart, 4 abort, 5 reset) | Brewhouse points |
-| Start a cleaning (CIP) circuit | Type the circuit (1 to 7) in **Circuit**, then press **Start**. **Hold**, **Resume**, and **Abort** are beside it (`UTL.CIP.XC01.CIRCUIT` and `XC01.CMD`). The start is refused while the cellar vessel of the circuit is not empty, or is locked for entry. A wash takes 30 minutes and keeps its circuit until it ends. If its return flow is not proven in 30 s, its panel or entry permit changes, or beer or wort goes into its vessel, the wash is held with its pumps off (**Held: return flow or route lost**, an alarm). Correct the route, then press **Hold** and **Resume**, or press **Abort** when there is beer or wort in the vessel | Utilities |
+| Start a cleaning (CIP) circuit | Type the circuit (1 to 7) in **Circuit**, then press **Start**. **Hold**, **Resume**, and **Abort** are beside it (`UTL.CIP.XC01.CIRCUIT` and `XC01.CMD`). The start is refused while the cellar vessel of the circuit is not empty, or is locked for entry. A wash takes 30 minutes and keeps its circuit until it ends. If its return flow is not proven in 30 s, its panel or entry permit changes, or beer or wort goes into its vessel, the wash is held with its pumps off (**Held: return flow or route lost**, an alarm). Correct the route, then press **Hold** and **Resume**, or press **Abort** when there is beer or wort in the vessel. A wash that stands for more than an hour is recorded as not verified: press **Abort**, and start it again | Utilities |
 | Start or stop the packaging line outside its shift | Press **Reset**, then **Start**. Press **Stop** to stop it (`PKG.LINE.PACKML.CMD` 1, 2, 3) | Packaging |
 | Keep the packaging line stopped during its shift | Press **Hold**, and **Unhold** to release it. A **Stop** lasts about two minutes, because the operator of the line starts the line again | Packaging |
 | Change the speed of the line | Use the **Speed setpoint** box | Packaging |
@@ -659,7 +659,9 @@ fermenter, and ready for cleaning. Open the **Batch** view and sign in as
 - If a phase takes too long, or a PLC stops answering, the engine holds the
   batch and shows an alarm on the view. Correct the cause, then press
   **Restart** or **Abort**. The time without power in an outage does not count
-  against a phase, unless it is longer than the limit of the phase.
+  against a phase. When a phase has stood without power for 2 hours in all, the
+  engine holds the batch, and **Status** says so. Judge the mash or the wort
+  before you press **Restart**.
 - Do not write to the phase and command tags while a batch runs. The engine
   holds the batch if the PLC does something that the engine did not ask for.
 

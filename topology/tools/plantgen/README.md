@@ -259,7 +259,7 @@ One entry per alarm: `name` (the alarm bit tag `<AREA>.<UNIT>.<INSTR>.ALM_<KIND>
 `limit`, `units`, `setpoint`, `delay_s`, `deadband`, `off_delay_s`, `priority`, `fuxa_severity`, `cause`,
 `consequence`, `action`, `response_time_s`, `plc`, `plc_iec`, `fuxa_tag_id`,
 `text`, and when set `suppress` (a bit that suppresses the alarm while it is 0,
-for ISA-18.2 state-based suppression). `deadband` is the hysteresis in
+for ISA-18.2 state-based suppression), `approach`, and `fill` (below). `deadband` is the hysteresis in
 engineering units (plant.yaml `deadband`, default 1 % of the tag's range span
 and at most a quarter of a deviation limit; 0 for `state`), and `off_delay_s`
 holds the alarm after its condition clears (plant.yaml `off_delay`, default 0).
@@ -352,6 +352,11 @@ slice it has:
   NTP and SoH.
 - Alarms may name `suppress`, a bit in the same unit (`XS01.ACTIVE`), area
   (`LINE.XS01.RUN`), or by full name.
+- A `deviation` alarm of a PLC may have an `approach`, in units of its tag: the `delay`
+  starts over each time the value has come this much nearer to its setpoint, so the alarm
+  waits for a tank that cools at `approach` per `delay` or faster, and for no other. With
+  `fill`, a level tag in % of the same unit, the delay also starts over while the level
+  goes up (DESIGN.md 6.5).
 - The `range` of a setpoint that an operator writes is what its PLC holds it to. FUXA's
   input boxes take their limits from it, and `sim/tests/test_plc_setpoints.py` compares it
   with the compiled PLC programs.
@@ -381,7 +386,8 @@ variant ([DESIGN.md §17](../../../docs/DESIGN.md#17-testing-and-validation)):
 - Analog ranges fit `uint16` (or `int16` for signed points) after scaling.
 - Every alarm is rationalized (priority, cause, consequence, action, response
   time), has a limit inside its range, at most one alarm per kind per tag,
-  and an existing suppression bit of the same owner. It can clear: the limit
+  and an existing suppression bit of the same owner. An `approach` is a step inside
+  the limit, and its `fill` a level of the same owner. It can clear: the limit
   less the deadband is inside the range. The limits of one tag are in order
   (lowlow, low, high, highhigh), a setpoint has the scaling and unit of its PV,
   and every `alarm_rationale` entry is used.
