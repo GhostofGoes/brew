@@ -24,12 +24,7 @@ spec:
   # placeholder
   # sync:end helics
   # sync:begin soh overlay
-  - name: soh
-    metadata:
-      testReachability: 'off'
-      hostListeners:
-        a:
-        - ':1'
+  # placeholder
   # sync:end soh
 """
 
@@ -58,6 +53,23 @@ metadata:
     dst: b|IF0
     proto: tcp
     port: 1
+    wait: 5m
+"""
+
+#: The checks written by hand, plant/soh/t.yaml.
+OVERLAY = """name: soh
+metadata:
+  hostListeners:
+    a:
+    - ':9'
+  hostServices:
+    a:
+    - chrony
+  testCustomReachability:
+  - src: b
+    dst: a|IF0
+    proto: tcp
+    port: 7
     wait: 5m
 """
 
@@ -117,18 +129,87 @@ def test_a_block_without_a_marker_is_reported(variant: sync.Variant) -> None:
     ]
 
 
-def test_soh_is_merged_not_replaced(variant: sync.Variant) -> None:
+@pytest.fixture
+def soh(variant: sync.Variant) -> sync.Variant:
+    """A variant whose soh block has both sources."""
     (variant.phenix_dir / "soh.yaml").write_text(SOH)
-    assert sync.sync_scenario(variant, check=True) != []
-    assert sync.sync_scenario(variant, check=False) == []
-    soh: dict = apps(variant)["soh"]["metadata"]
-    assert soh["hostListeners"] == {"a": [":1", ":2"], "b": [":3"]}
-    assert soh["testCustomReachability"][0]["dst"] == "b|IF0"
-    # Merging again changes nothing.
-    assert sync.sync_scenario(variant, check=True) == []
-    before: str = variant.scenario.read_text()
+    variant.soh_overlay.parent.mkdir()
+    variant.soh_overlay.write_text(OVERLAY)
+    return variant
+
+
+def test_the_soh_block_is_the_generated_and_the_hand_written_checks(soh: sync.Variant) -> None:
+    assert sync.sync_scenario(soh, check=True) != []
+    assert sync.sync_scenario(soh, check=False) == []
+    md: dict = apps(soh)["soh"]["metadata"]
+    assert md["testReachability"] == "off"
+    assert md["hostListeners"] == {"a": [":1", ":2", ":9"], "b": [":3"]}
+    assert md["hostServices"] == {"a": ["chrony"]}
+    assert [r["dst"] for r in md["testCustomReachability"]] == ["b|IF0", "a|IF0"]
+    # Syncing again changes nothing.
+    assert sync.sync_scenario(soh, check=True) == []
+    before: str = soh.scenario.read_text()
+    sync.sync_scenario(soh, check=False)
+    assert soh.scenario.read_text() == before
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("testReachability: 'off'", "testReachability: 'full'"),
+        ("port: 1\n", "port: 2\n"),
+        (SOH[SOH.index(":\n  - src: a") :], ": []\n"),
+        ("    - ':2'\n", ""),
+    ],
+    ids=["a changed setting", "a changed port", "a removed conduit", "a removed listener"],
+)
+def test_a_changed_soh_check_replaces_the_old_one(soh: sync.Variant, old: str, new: str) -> None:
+    """The scenario used to keep what plantgen wrote before: the old value of a
+    setting, and the probe of a port that is no longer open."""
+    sync.sync_scenario(soh, check=False)
+    text: str = SOH.replace(old, new)
+    assert text != SOH
+    (soh.phenix_dir / "soh.yaml").write_text(text)
+    assert sync.sync_scenario(soh, check=True) != []
+    assert sync.sync_scenario(soh, check=False) == []
+    got: dict = apps(soh)["soh"]["metadata"]
+    want: dict = yaml.safe_load(text)["metadata"]
+    assert got["testReachability"] == want["testReachability"]
+    assert got["hostListeners"]["a"] == [*want["hostListeners"]["a"], ":9"]
+    hand: list = yaml.safe_load(OVERLAY)["metadata"]["testCustomReachability"]
+    assert got["testCustomReachability"] == [*want["testCustomReachability"], *hand]
+
+
+@pytest.mark.parametrize(
+    ("line", "named"),
+    [
+        ("  testReachability: 'off'\n", "testReachability"),
+        ("  hostListeners:\n    b:\n    - ':3'\n", "hostListeners b :3"),
+        (SOH[SOH.index("  testCustomReachability") :], "testCustomReachability a -> b|IF0 tcp/1"),
+    ],
+)
+def test_a_hand_written_check_may_not_repeat_a_generated_one(
+    soh: sync.Variant, line: str, named: str
+) -> None:
+    """Such a copy would stay in the scenario after plant.yaml changes."""
+    soh.soh_overlay.write_text("name: soh\nmetadata:\n" + line)
+    problems: list[str] = sync.sync_scenario(soh, check=True)
+    assert len(problems) == 1
+    assert problems[0].endswith(f"plant/soh/t.yaml repeats what plantgen writes: {named}")
+
+
+@pytest.mark.parametrize("check", [True, False])
+def test_an_app_that_plantgen_no_longer_writes_is_reported(
+    variant: sync.Variant, check: bool
+) -> None:
+    """The range would go on running it. sync.py does not delete it by itself."""
+    (variant.phenix_dir / "ot-sim.yaml").write_text(OTSIM)
     sync.sync_scenario(variant, check=False)
-    assert variant.scenario.read_text() == before
+    (variant.phenix_dir / "ot-sim.yaml").unlink()
+    problems: list[str] = sync.sync_scenario(variant, check=check)
+    assert len(problems) == 1
+    assert "app ot-sim is embedded, but plantgen emits no" in problems[0]
+    assert "ot-sim" in apps(variant)
 
 
 def test_app_order_is_checked(variant: sync.Variant) -> None:
@@ -181,3 +262,29 @@ def test_a_bad_zip_is_not_taken_for_a_pointer(
     assert not sync.is_lfs_pointer(bad)
     with pytest.raises(Exception, match="zip"):
         sync.check_zip(variant)
+
+
+@pytest.mark.parametrize("broken", ["zip", "yaml"])
+def test_a_damaged_input_is_a_line_and_the_other_checks_run(
+    variant: sync.Variant,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    broken: str,
+) -> None:
+    """The traceback of one bad file hid the state of everything after it."""
+    if broken == "zip":
+        variant.check_plc_zip = True
+        named: str = "plc-cellar.zip"
+        (tmp_path / named).write_bytes(b"PK not really")
+        monkeypatch.setattr(sync, "PLC_ZIP", tmp_path / named)
+    else:
+        named = "plant/generated/t/phenix/ntp.yaml"
+        (tmp_path / named).write_text("name: ntp\nhosts: [\n")
+    monkeypatch.setattr(sync, "variants", lambda: {"t": variant})
+    monkeypatch.setattr(sync, "sync_brand", lambda check: ["the brand was checked"])
+    assert sync.main(["--check"]) == 1
+    fails: list[str] = capsys.readouterr().err.splitlines()
+    assert len(fails) == 2
+    assert fails[0].startswith("FAIL: ") and named in fails[0]
+    assert fails[1] == "FAIL: the brand was checked"
