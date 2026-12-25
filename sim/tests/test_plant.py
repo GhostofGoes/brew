@@ -728,6 +728,35 @@ def test_the_operator_resets_a_tripped_main_breaker(
     assert plc.get("PWR_DMD_XS07_RELAYRESET") == 0
 
 
+@pytest.mark.parametrize("point", ["relay-main.trip", "msb.boiler_trip"])
+def test_a_single_rogue_trip_lasts_one_step(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine], point: str
+) -> None:
+    """One DNP3 trip that lands between two writes of plc-power opens the breaker for
+    a step. A feeder comes straight back. After 52-M, plc-power has seen an outage: it
+    sheds the three feeders and closes them one a minute (DESIGN.md 7.5)."""
+    clock = ClockConfig(start="2026-07-16T12:00:00-06:00", speedup=1.0)
+    config = full.model_copy(update={"clock": clock})
+    link = PlcLink("plc-power", make_plc(), GENERATED / "full" / "tags.json")
+    lf = LocalFederation(config, ["power"], [link])
+    power = lf.feds["power"]
+    assert isinstance(power, PowerFederate)
+    feeders = ("boiler", "pkg", "rtu")
+    lf.run(20)
+    link.scan(lf.values, lf.feds, lf.t)
+    power.write(point, True)
+    power.step(1.0)
+    lf.values.update(power.values())
+    lf.t += 1.0
+    assert not power.energized["boiler"]
+    lf.run(1)
+    assert power.energized["msb"]
+    outage = point == "relay-main.trip"
+    assert [power.energized[b] for b in feeders] == [not outage] * 3
+    lf.run(200)
+    assert all(power.energized[b] for b in feeders)
+
+
 def test_a_genset_exercise_event_is_not_an_outage_to_plc_power(
     full: HelicsConfig, make_plc: Callable[[], PlcEngine]
 ) -> None:

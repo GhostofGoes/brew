@@ -288,8 +288,10 @@ start.
 - **Attack injects as SCORCH steps:** a rogue Modbus write from the DMZ, a
   rewrite of a BBMD's table, a DNP3 trip of the main breaker, and a PLC program
   change through the vendor path. plc-power writes its trip commands four times
-  a second, so the breaker closes again at once after a single trip: an inject
-  has to repeat it, or stop plc-power first. The range deploys no adversary
+  a second, so 52-M closes again after one second at most. That second is enough
+  to shed the feeders for one to three minutes; to hold a breaker open, an inject
+  has to repeat the trip or stop plc-power first
+  ([§7.5](DESIGN.md#75-utility-der-link)). The range deploys no adversary
   tooling ([§2](DESIGN.md#2-goals-and-non-goals)); Caldera with caldera-ot and business IT
   (ERP, LIMS, a directory, mail) have their attach points and are not planned.
 

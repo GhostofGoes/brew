@@ -1256,11 +1256,15 @@ Modbus register behind the point, raw = value × 10^scale, and not of the DNP3 v
   plantgen maps every point of them. A utility CROB of 1 on BO 0 to 3 opens the
   service or a feeder. While plc-power runs, it writes 0 again within its 250 ms
   poll, so the breaker is open for a step of the power federate (1 s) or not at
-  all; repeated commands, or a stopped plc-power, keep it open. Suricata sids 9000138 and 9000139 and the Zeek notice
-  `DNP3_Breaker_Command` alert on it from any host, and any control operation
-  from a host other than utility-derms alerts at priority 1 (sids 9000130 to
-  9000133). Writes to BO 6, AO 0, and AO 2 fight plc-power, which rewrites them
-  every poll. Restricting the FEP map to the utility points is
+  all. For a feeder that is the whole effect. For 52-M it is not: plc-power takes
+  the second without it for an outage, holds the three feeders open, and recloses
+  them one every 60 s, and PV and the battery stay off for 300 s. Repeated
+  commands, or a stopped plc-power, keep a breaker open. Suricata sids 9000138
+  and 9000139 and the Zeek notice `DNP3_Breaker_Command` alert on it from any
+  host, and any control operation from a host other than utility-derms alerts at
+  priority 1 (sids 9000130 to 9000133). Writes to BO 6, AO 0, and AO 2 fight
+  plc-power, which rewrites them every poll. Restricting the FEP map to the
+  utility points is
   [future work](FUTURE_WORK.md#network-and-the-ranges-own-security) ([§19](#19-risks-and-open-questions)).
 
 ## 8. Building automation
