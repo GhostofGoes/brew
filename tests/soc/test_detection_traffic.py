@@ -205,6 +205,22 @@ def test_the_include_keeps_the_rest_of_the_stream_section(tmp_path: Path) -> Non
     assert "stream.memcap" in values and "stream.reassembly.depth" in values
 
 
+@needs_suricata
+def test_a_health_check_raises_no_alert_and_hides_no_vendor_session(tmp_path: Path) -> None:
+    """SCORCH run 0 starts with the health check, and the vendor's session follows at once.
+    The probes open the same ports without a byte: an alert on one of them would also use up
+    the one alert in 5 minutes that the session gets."""
+    plain, pcap = tmp_path / "t.pcap", tmp_path / "mirrored.pcap"
+    detection_pcaps.after_health_check_pcap(plain, minutes=3, vendor=True)
+    detection_pcaps.mirrored(plain, pcap)
+    events = suricata_events(pcap, tmp_path / "log")
+    assert sorted((int(event["alert"]["signature_id"]), event["dest_ip"], event["dest_port"]) for event in events) == [
+        (9000151, "10.20.10.12", 8443),
+        (9000161, "10.10.20.11", 443),
+        (9000163, "10.20.30.12", 3389),
+    ]
+
+
 def zeek_notices(pcap: Path, work: Path) -> list[dict[str, str]]:
     """The notices the range's script raises on ``pcap`` in Malcolm's Zeek image, one
     dictionary of the log's fields for each."""
@@ -266,3 +282,18 @@ def test_a_plc_change_is_tied_to_the_vendor_session(tmp_path: Path, open_minutes
     raised = {notice["note"] for notice in zeek_notices(tmp_path / "t.pcap", tmp_path / "log")}
     assert "CherryMountain::PLC_Program_Upload_Suspected" in raised
     assert ("CherryMountain::PLC_Change_During_Vendor_Session" in raised) == correlated
+
+
+@needs_zeek
+@pytest.mark.parametrize(("minutes", "vendor"), [(3, True), (90, False)], ids=["the vendor, soon after", "the engineer, later"])
+def test_a_health_check_is_not_a_vendor_session(tmp_path: Path, minutes: int, vendor: bool) -> None:
+    """The probes open RDP and SSH from dmz-jump and the REST port of every PLC, without a
+    byte. They were a vendor session and five PLC changes: the notice of a real change in the
+    next 10 minutes was suppressed, and an upload of the brewery's own engineer in the next
+    two hours was put down to the vendor."""
+    detection_pcaps.after_health_check_pcap(tmp_path / "t.pcap", minutes, vendor)
+    notices = zeek_notices(tmp_path / "t.pcap", tmp_path / "log")
+    expected = {("CherryMountain::PLC_Program_Upload_Suspected", "10.20.10.12")}
+    if vendor:
+        expected.add(("CherryMountain::PLC_Change_During_Vendor_Session", "10.20.10.12"))
+    assert {(notice["note"], notice["id.resp_h"]) for notice in notices} == expected

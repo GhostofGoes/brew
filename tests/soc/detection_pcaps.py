@@ -24,6 +24,7 @@ protocol level (full TCP sessions, DNP3 link CRCs); it is no model of the plant.
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import struct
 import sys
@@ -550,6 +551,44 @@ def vendor_session_pcap(path: Path, open_minutes: int, upload_minute: int) -> No
             packet(True, "A", 1002 + 10 * minute, 5002)
         if minute == upload_minute:
             b.tcp(ews, "10.20.10.12", 8443, b"A" * 90000)
+    wrpcap(str(path), b.packets)
+
+
+def health_check(b: Builder) -> None:
+    """The reachability probes of the state of health check (scenario-full.yml), as miniccc
+    makes them: a TCP connection that it closes without a byte, or one UDP datagram.
+    vendor-ws reaches dmz-jump through the tunnel, with its tunnel address."""
+    addresses: dict[str, list[ipaddress.IPv4Interface]] = {"vendor-ws": [ipaddress.IPv4Interface("10.99.0.2/32")]}
+    for name in ("core", "soc", "remote-access"):
+        topology = yaml.safe_load((CONFIGS / f"topology-{name}.yml").read_text(encoding="utf-8"))
+        for node in topology["spec"]["nodes"]:
+            interfaces = [i for i in node["network"]["interfaces"] if i.get("address")]
+            addresses.setdefault(
+                node["general"]["hostname"], [ipaddress.IPv4Interface(f"{i['address']}/{i['mask']}") for i in interfaces]
+            )
+    scenario = yaml.safe_load((CONFIGS / "scenario-full.yml").read_text(encoding="utf-8"))
+    soh = next(app for app in scenario["spec"]["apps"] if app["name"] == "soh")
+    for probe in soh["metadata"]["testCustomReachability"]:
+        target = addresses[probe["dst"].partition("|")[0]][0]
+        own = addresses[probe["src"]]
+        source = next((a for a in own if a.network == target.network), own[0])
+        if probe["proto"] == "tcp":
+            b.tcp(str(source.ip), str(target.ip), probe["port"])
+        else:
+            b.port += 1
+            b.udp(str(source.ip), str(target.ip), base64.b64decode(probe["udpPacketBase64"]), dport=probe["port"], sport=b.port)
+
+
+def after_health_check_pcap(path: Path, minutes: int, vendor: bool) -> None:
+    """A health check, and ``minutes`` later an upload to plc-cellar from the EWS: by the
+    vendor, over the whole vendor path, or by the brewery's own engineer."""
+    b: Builder = Builder()
+    health_check(b)
+    b.now += 60 * minutes
+    if vendor:
+        b.tcp("10.99.0.2", "10.10.20.11", 443, b"x" * 200)
+        b.tcp("10.10.20.11", "10.20.30.12", 3389, b"x" * 200)
+    b.tcp("10.20.30.12", "10.20.10.12", 8443, b"A" * 90000)
     wrpcap(str(path), b.packets)
 
 

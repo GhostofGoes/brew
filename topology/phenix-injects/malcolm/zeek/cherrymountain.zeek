@@ -423,13 +423,15 @@ event dnp3_crob(c: connection, is_orig: bool, control_code: count, count8: count
 # the end of the last one. A PLC REST session from the EWS during one, or within
 # vendor_window after it, is a PLC change made through the vendor path, whether or
 # not cm_plc_tool.py logged it. A session can stay open for longer than the window.
-global open_vendor_sessions: set[string];
+# Only connections in which the client sent data count: the state of health check opens
+# one to each of these ports and closes it without a byte.
+global open_vendor_sessions: table[string] of conn_id;
 global last_vendor_session: time = double_to_time(0.0);
 
 event new_connection(c: connection)
     {
     if ( c$id$orig_h == jump_host && c$id$resp_h == ews_host && c$id$resp_p in vendor_ports )
-        add open_vendor_sessions[c$uid];
+        open_vendor_sessions[c$uid] = c$id;
     }
 
 event connection_state_remove(c: connection)
@@ -437,12 +439,14 @@ event connection_state_remove(c: connection)
     if ( c$uid in open_vendor_sessions )
         {
         delete open_vendor_sessions[c$uid];
-        last_vendor_session = network_time();
+        if ( c$orig$size > 0 )
+            last_vendor_session = network_time();
         }
-    if ( c$id$resp_p != plc_rest_port || c$id$orig_h != ews_host )
+    if ( c$id$resp_p != plc_rest_port || c$id$orig_h != ews_host || c$orig$size == 0 )
         return;
-    if ( |open_vendor_sessions| > 0 )
-        last_vendor_session = network_time();
+    for ( uid, id in open_vendor_sessions )
+        if ( connection_exists(id) && lookup_connection(id)$orig$size > 0 )
+            last_vendor_session = network_time();
     if ( time_to_double(last_vendor_session) == 0.0 || network_time() - last_vendor_session > vendor_window )
         return;
     NOTICE([$note=PLC_Change_During_Vendor_Session, $conn=c,
