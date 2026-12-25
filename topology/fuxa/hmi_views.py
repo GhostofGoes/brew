@@ -224,7 +224,7 @@ def overview(plant: Plant) -> Screen:
         c.label(x, 456, cap, size=11, color=INK, anchor="middle", bold=True)
         c.number(x + 12, 480, tag, digits=0, size=15)
         c.label(x + 14, 480, "kW", size=9)
-    c.hbar(646, 520, 150, 10, "PWR.MAIN.JQ01.PV", 0, 600, setpoint="PWR.DMD.JY01.SP")
+    c.hbar(646, 520, 150, 10, "PWR.MAIN.JQ01.PV", 0, 400, normal=(0, 250))
     c.label(646, 546, "15-minute demand", size=10)
     c.number(796, 546, "PWR.MAIN.JQ01.PV", digits=0, size=12)
     c.hbar(850, 520, 110, 10, "PWR.BESS.EY01.PV", 0, 100, normal=(50, 100), color=LIVE)
@@ -918,8 +918,8 @@ def power(plant: Plant) -> Screen:
 
     # -- demand
     c.card(820, 46, 400, 180, "Demand")
-    c.label(840, 84, "15-minute demand, kW (the marker is the demand target)", size=10)
-    c.hbar(840, 98, 360, 14, "PWR.MAIN.JQ01.PV", 0, 600, setpoint="PWR.DMD.JY01.SP")
+    c.label(840, 84, "15-minute demand, kW (the band ends at 250 kW, the design target)", size=10)
+    c.hbar(840, 98, 360, 14, "PWR.MAIN.JQ01.PV", 0, 400, normal=(0, 250))
     c.number(900, 138, "PWR.MAIN.JQ01.PV", digits=0, size=18)
     c.flags(908, 124, "PWR.MAIN.JQ01.PV")
     c.label(950, 138, "Target kW", size=11)

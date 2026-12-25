@@ -910,27 +910,24 @@ def test_clock_alarm_does_not_fire_at_a_normal_start(st_plc: st_engine.CompiledP
     assert rig.get(CLOCK_OK)
 
 
-def test_the_demand_alarm_follows_the_operators_target(st_plc: st_engine.CompiledPlc) -> None:
-    """The alarm means that the import is above the target in force, not above the
-    default one: a raised target silences it, a lowered one brings it, and it clears
-    at the import where the battery holds the cap, 10 kW under the target."""
-    alarm = "PWR_MAIN_JT01_ALM_HIGH"
+def test_the_demand_alarm_stands_at_the_design_target(st_plc: st_engine.CompiledPlc) -> None:
+    """Its limit is the target that plc-power starts with. An operator, or an attacker,
+    who raises the target does not silence it, and who lowers it does not bring it."""
+    records = json.loads((GENERATED / "full" / "alarms.json").read_text(encoding="utf-8"))["alarms"]
+    limit_kw = next(a["limit"] for a in records if a["name"] == "PWR.MAIN.JT01.ALM_HIGH")
     rig = Rig(st_plc, "2026-07-15T08:00:00")
     rig.trust()
+    assert rig.get("PWR_DMD_JY01_SP") == limit_kw
 
     def after(target_kw: int, import_kw: float, seconds: int) -> int:
         st_plc.set("PWR_DMD_JY01_SP", target_kw)
         st_plc.set("PWR_MAIN_JT01_PV", round(import_kw * 10))  # the relay's register, x10
         rig.run(seconds)
-        return rig.get(alarm)
+        return rig.get("PWR_MAIN_JT01_ALM_HIGH")
 
-    assert not after(300, 280, 6 * 60)
-    assert not after(300, 310, 4 * 60)  # its 5-minute on-delay
-    assert after(300, 310, 2 * 60)
-    assert after(300, 297, 60)  # inside the deadband
-    assert not after(300, 290, 60)
-    assert after(200, 210, 6 * 60)
-    assert not after(200, 190, 60)
+    assert not after(50, limit_kw - 10, 6 * 60)
+    assert not after(600, limit_kw + 10, 4 * 60)  # its 5-minute on-delay
+    assert after(600, limit_kw + 10, 2 * 60)
 
 
 def test_outage_alarm_is_for_outages_not_exercises(st_plc: st_engine.CompiledPlc) -> None:

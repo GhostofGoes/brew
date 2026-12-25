@@ -154,21 +154,23 @@ def test_an_input_box_takes_what_the_range_of_its_tag_allows(built: tuple[str, s
 
 
 @pytest.mark.parametrize("name", ["Overview", "Power"])
-def test_the_demand_bar_marks_the_operators_target(name: str) -> None:
-    """The demand alarm follows the target that the operator sets, so the bar marks that
-    target, on the scale of the fill, and draws no fixed limit."""
-    tags: dict[str, dict[str, Any]] = {t["name"]: t for t in plant_tags("full", "scada-fuxa").values()}
+def test_the_demand_band_ends_at_the_limit_of_the_demand_alarm(name: str) -> None:
+    """Both stand at the design target and do not follow the target that the operator
+    sets, so the words beside them give the number and do not say "the target"."""
+    load_builder()
+    import hmi_kit  # the builder put fuxa/ on the path
+
+    alarm = next(a for a in alarms("full") if a["name"] == "PWR.MAIN.JT01.ALM_HIGH")
     view = next(v for v in build_project("full")["hmi"]["views"] if v["name"] == name)
-    moves: dict[str, dict[str, Any]] = {
-        i["name"]: a["options"] for i in view["items"].values() for a in i["property"].get("actions", [])
-        if a["type"] == "moveByTags"
-    }
-    fill, mark = moves["PWR.MAIN.JQ01.PV fill"], moves["PWR.DMD.JY01.SP mark"]
-    assert (mark["valueMin"], mark["valueMax"]) == (fill["valueMin"], fill["valueMax"])
-    assert mark["axis"] == "x" and mark["positionMax"] - mark["positionMin"] == pytest.approx(
-        fill["positionMax"] - fill["positionMin"])
-    low, high = tags["PWR.DMD.JY01.SP"]["range"]
-    assert fill["valueMin"] <= low and high <= fill["valueMax"]
+    (fill,) = [i for i in view["items"].values() if i["name"] == "PWR.MAIN.JQ01.PV fill"]
+    move: dict[str, Any] = fill["property"]["actions"][0]["options"]
+    width: float = (move["positionMax"] - move["positionMin"]) * alarm["limit"] / move["valueMax"]
+    bands: list[str] = re.findall(rf'width="([\d.]+)" height="4" rx="0" fill="{hmi_kit.BAND}"', view["svgcontent"])
+    assert any(float(band) == pytest.approx(width, rel=1e-4) for band in bands), bands
+    if name == "Power":
+        assert f'the band ends at {alarm["limit"]:g} kW, the design target' in view["svgcontent"]
+    assert f'above {alarm["limit"]:g} kW' in alarm["cause"]
+    assert "not the target the operator sets" in alarm["cause"]
 
 
 def test_the_process_scada_operates_nothing_in_the_building() -> None:

@@ -692,26 +692,6 @@ def test_a_name_of_another_variant_is_no_error(tmp_path: Path) -> None:
             "alarms of PWR.BESS.TT01.PV: high limit 122.0 is not below the highhigh limit 100.0",
         ),
         (
-            lambda d: _alarm(d, "PWR", "MAIN", "JT01.PV", "high").update(setpoint="DMD.JY09.SP"),
-            "setpoint PWR.DMD.JY09.SP is not an analog tag of the same PLC",
-        ),
-        (
-            lambda d: _alarm(d, "PWR", "MAIN", "JT01.PV", "high").update(setpoint="UTL.GLY.PT01.SP"),
-            "setpoint UTL.GLY.PT01.SP is not an analog tag of the same PLC",
-        ),
-        (
-            lambda d: _alarm(d, "PWR", "MAIN", "JT01.PV", "high").update(setpoint="DMD.EY01.SP"),
-            "PWR.DMD.EY01.SP has another unit or a finer scaling than PWR.MAIN.JT01.PV",
-        ),
-        (
-            lambda d: _alarm(d, "PWR", "MAIN", "JT01.PV", "high").update(limit=5000),
-            "limit 5600.0 outside range",
-        ),
-        (
-            lambda d: _alarm(d, "PWR", "DMD", "XS05.CLKOK", "state").update(setpoint="DMD.JY01.SP"),
-            "only a high or low alarm of a PLC can follow a setpoint",
-        ),
-        (
             lambda d: d["alarm_rationale"].update(spare=dict(d["alarm_rationale"]["fv-temp-high"])),
             "alarm_rationale.spare: no alarm uses it",
         ),
