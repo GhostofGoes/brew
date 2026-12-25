@@ -85,6 +85,7 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     fv = cellar.cellar.fermenters["FV101"]  # type: ignore[attr-defined]
     seen: list[int] = []        # the phase of each Start the PLC took (state left Idle)
     first_wort: dict[str, float] = {}
+    kettle_plato: list[float] = []  # the strength of the wort while it is knocked out
     state = 0
     mash_alarm_s = 0
     mashed_in_f: list[float] = []  # the mash's temperature as each mash-in completes
@@ -96,6 +97,8 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
         if state == 1 and now == 5 and int(cp.plc.get("ACTIVE")) == 3:
             mashed_in_f.append(cp.bh.proc.mlt.temp_c * 1.8 + 32.0)
         state = now
+        if cp.bh.proc.wort_lpm > 0:
+            kettle_plato.append(cp.bh.proc.kettle.plato)
         if cp.bh.proc.brews_completed == 1 and not first_wort:
             first_wort = {"liters": fv.liquid_l, "plato": fv.gravity_plato, "t": cp.t}
         if cp.tag("BATCH.STATE") == COMPLETE and cp.bh.proc.brews_completed == 2:
@@ -117,8 +120,12 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     assert cp.tag("BATCH.FV") == 1 and cp.tag("BATCH.FV_BREWS") == 2
     assert fv.filled and first_wort["liters"] > 1500.0
     assert 12.0 < first_wort["plato"] < 20.0
+    assert first_wort["plato"] == pytest.approx(kettle_plato[0], abs=0.1), "at the kettle's strength"
     # the second brew topped the same fermenter up (a 30 bbl FV takes two 15 bbl brews)
     assert fv.liquid_l == pytest.approx(fv.cfg.volume_l, rel=0.001)
+    # and the first was still wort then, 6 h on: it waited for the second in real time
+    both = (kettle_plato[0] + kettle_plato[-1]) / 2
+    assert fv.gravity_plato == pytest.approx(both, abs=0.5)
     # the crew's tasks happened (the control system leaves them to people): hops went
     # in, the spent grain and the trub are out, so the second brew started clean
     assert cp.max_ibu > 40.0, "the boil and whirlpool hops went in"

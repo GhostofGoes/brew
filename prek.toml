@@ -583,7 +583,10 @@ id = "check-case-conflict"
 priority = "check"
 
 [[repos.hooks]]
+# Not on commit-msg: in a linked worktree the message file is outside the
+# checkout, and the hook refuses the ".." in its path.
 id = "check-illegal-windows-names"
+stages = ["pre-commit"]
 priority = "check"
 
 [[repos.hooks]]

@@ -22,6 +22,7 @@ from cherrymountain_sim.simctl import EventRequest
 from cherrymountain_sim.tariff import Tariff
 from cherrymountain_sim.utilities import UtilitiesFederate, ph_of
 from cherrymountain_sim.weather import (
+    Epw,
     WeatherFederate,
     barometric_correction,
     groundwater_f,
@@ -41,8 +42,9 @@ def full() -> HelicsConfig:
 def test_cellar_co2_steady_state_hand_calc(full: HelicsConfig) -> None:
     """V·dC/dt = G·1e6 + Q·(C_out - C): 1 g/s of CO2 at ρ = 1.51 kg/m³ into
     0.3 m³/s of exhaust and infiltration settles at 420 + 6.62e-4/0.3·1e6 =
-    2,627 ppm; the sensors read 1.25x (3,284 ppm), below the 3,500 ppm purge
-    stop, so normal venting never cycles tier 1."""
+    2,627 ppm. The panel acts on its highest sensor, which reads 1.25 x 1.04 of
+    that (3,415 ppm), below the 3,500 ppm purge stop, so normal venting never
+    cycles tier 1 and purge fans that run stop again."""
     fed = build(full, "building")
     assert isinstance(fed, BuildingFederate)
     fed.commands["bas-vent.purge_fan_1"] = False  # hold the fans off
@@ -52,6 +54,10 @@ def test_cellar_co2_steady_state_hand_calc(full: HelicsConfig) -> None:
         fed.step(10.0)
     assert fed.cel.co2_ppm == pytest.approx(420 + 1e-3 / 1.51 / 0.3 * 1e6, rel=0.01)
     assert fed.values()["building/bas-vent.co2_tier_1"] is False
+    assert fed.values()["building/bas-vent.co2_4_ppm"] == pytest.approx(3415, rel=0.01)
+    fed.cel.purge = True
+    fed.step(10.0)
+    assert fed.cel.purge is False
 
 
 def test_purge_fans_start_at_tier_1(full: HelicsConfig) -> None:
@@ -154,6 +160,46 @@ def test_co2_relay_trips_at_tier_2_and_on_power_loss(full: HelicsConfig) -> None
     assert cel.values()["cellar/gasrelay.co2_ok"] is False
 
 
+def test_the_building_vents_as_much_co2_as_the_cellar_released(full: HelicsConfig) -> None:
+    """The spunding and relief valves vent in pulses of a second. A building that
+    steps every 10 s sampled them: it missed 9 pulses of 10, or took one for ten."""
+    assert full.federates["building"].period_s == full.federates["cellar"].period_s
+    for offset in range(10):
+        fed = build(full, "building")
+        assert isinstance(fed, BuildingFederate)
+        fed.settings = fed.settings.model_copy(update={"cellar_infiltration_m3s": 0.0})
+        period = round(full.federates["building"].period_s)
+        before = fed.cel.co2_ppm
+        for t in range(0, 1200):  # 20 g/s for 1 s of every 10
+            if t % period == 0:
+                fed.apply_input("cellar/co2.vent_gps", 20.0 if t % 10 == offset else 0.0)
+                fed.step(float(period))
+        rise = 120 * 20.0 / 1000.0 / 1.51 / fed.settings.cellar_volume_m3 * 1e6
+        assert fed.cel.co2_ppm - before == pytest.approx(rise, rel=0.01)
+
+
+def test_defrost_and_occupancy_writes_reach_the_equipment(full: HelicsConfig) -> None:
+    """A defrost command heated the coil but did not lock the compressor out, and
+    an occupancy command moved the setpoints but not the fan and the outdoor air."""
+    fed = build(full, "building")
+    assert isinstance(fed, BuildingFederate)
+    fed.clock = fed.clock.model_copy(update={"start": fed.clock.start.replace(hour=1)})
+    fed.apply_input("weather/ambient.temp_f", 60.0)
+    fed.step(10.0)
+    vals = fed.values()
+    assert vals["building/bas-rtu-taproom.econ_pct"] == 0.0 and not vals["building/bas-rtu-taproom.supply_fan"]
+    fed.write("bas-rtu-taproom.occ_mode", 1.0)
+    fed.write("bas-coldroom.defrost", True)
+    for _ in range(360 * 9 + 180):  # 9.5 h
+        fed.step(10.0)
+        assert not fed.values()["building/bas-coldroom.compressor"]
+        if fed.t == 60.0:
+            vals = fed.values()
+            assert vals["building/bas-rtu-taproom.supply_fan"] is True
+            assert vals["building/bas-rtu-taproom.econ_pct"] >= 20.0
+    assert fed.values()["building/bas-coldroom.room_temp_f"] > 42.0
+
+
 def test_taproom_and_cold_room_hold_setpoints(full: HelicsConfig) -> None:
     """On a hot afternoon RTU-1 holds the taproom near 74 °F and the cold room
     stays near 36 °F."""
@@ -182,6 +228,33 @@ def test_weather_models() -> None:
     assert groundwater_f(dt.datetime(2026, 9, 22)) > groundwater_f(
         dt.datetime(2026, 3, 22)
     )
+
+
+def test_an_epw_file_is_read_in_the_stations_standard_time(tmp_path: Path) -> None:
+    """EPW records are in standard time, and a TMY year has no 29 February. Read
+    with the site's summer clock, the sun stood highest at noon MDT, an hour early,
+    and after February of a leap year every day was the day after."""
+    lines = ["LOCATION,Golden-NREL,CO,USA,TMY3,724666,39.74,-105.18,-7.0,1829.0", *["header"] * 7]
+    day = dt.date(2001, 1, 1)
+    for n in range(365):
+        d = day + dt.timedelta(days=n)
+        for hour in range(1, 25):  # the sun is highest at 12:00, between hours 12 and 13
+            ghi = max(900.0 - 150.0 * abs(hour - 12.5), 0.0)
+            f = [1998, d.month, d.day, hour, 0, "?", d.day + 100 * d.month, 0, 40, 82100, 0, 0, 0, ghi, 0, 0]
+            lines.append(",".join(str(x) for x in f))
+    path = tmp_path / "golden.epw"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    epw = Epw(path, 1829.0, 1585.0)
+    july = dt.datetime.fromisoformat("2026-07-15T00:00:00-06:00")
+    hours = [july + dt.timedelta(minutes=30 * n) for n in range(48)]
+    peak = [t.hour + t.minute / 60 for t in hours if epw.at(t).ghi_wm2 == epw.at(july.replace(hour=13)).ghi_wm2]
+    assert sum(peak) / len(peak) == 13.0
+    assert max(epw.at(t).ghi_wm2 for t in hours) == epw.at(july.replace(hour=13)).ghi_wm2
+    # the synthetic "temperature" is the date: every date reads its own record
+    for text, date in [
+        ("2028-02-28", 228), ("2028-02-29", 228), ("2028-03-01", 301), ("2028-12-31", 1231), ("2026-12-31", 1231),
+    ]:
+        assert epw.at(dt.datetime.fromisoformat(f"{text}T12:00:00-07:00")).temp_c == date
 
 
 def test_glycol_holds_and_a_chiller_fault_warms_it(full: HelicsConfig) -> None:
@@ -255,6 +328,7 @@ def test_event_durations_accept_sane_values() -> None:
     zero weather-step (hold the step until the next one)."""
     good: list[dict[str, object]] = [
         {"event": "co2-release", "fv": "FV-102", "duration": 30},
+        {"event": "co2-release", "fv": "bbt-202"},
         {"event": "jam", "duration": 86400},
         {"event": "jam", "machine": "filler", "duration": 12.5},
         {"event": "weather-step", "delta_f": -20, "duration": 0},
@@ -274,6 +348,7 @@ def test_a_bad_event_or_message_does_not_stop_the_federate(
     t0 = fed.t
     bad_payloads: list[str] = [
         json.dumps({"event": {"type": "co2-release", "params": {"fv": "FV-102", "duration": "ten"}}}),
+        json.dumps({"event": {"type": "co2-release", "params": {"fv": "FV-999"}}}),
         json.dumps({"event": 5}),
         json.dumps({"event": {"params": {}}}),
         json.dumps([5, "x", None]),
@@ -332,6 +407,9 @@ def test_event_api_contract(full: HelicsConfig) -> None:
             {"event": "start-batch", "recipe": "pilsner"},
             {"event": "start-batch", "brews": 0},
             {"event": "start-batch", "brews": "two"},
+            {"event": "co2-release", "fv": "FV-999"},
+            {"event": "co2-release", "fv": 5},
+            {"event": "co2-release", "fv": True},
             {"event": "co2-release", "fv": "FV-102", "duration": 0},
             {"event": "co2-release", "fv": "FV-102", "duration": "ten"},
             {"event": "co2-release", "fv": "FV-102", "duration": True},
@@ -475,7 +553,10 @@ def test_state_snapshot_and_kpis_come_from_the_subscriptions(full: HelicsConfig)
     weather.settings = weather.settings.model_copy(update={"event_api_port": 0})
     port = weather.start_api("full")
     try:
-        lf.run(900)
+        lf.run(899)
+        # a subscription carries the publisher's value from the step before
+        co2_ppm = lf.values["building/cellar.co2_ppm"]
+        lf.run(1)
 
         def get(path: str) -> dict[str, Any]:
             url = f"http://127.0.0.1:{port}{path}"
@@ -489,7 +570,7 @@ def test_state_snapshot_and_kpis_come_from_the_subscriptions(full: HelicsConfig)
         assert state["sim_time"] == weather.clock.at(899.0).isoformat()
         assert subs <= set(values)
         assert "weather/ambient.temp_f" in values  # its own outputs too
-        assert values["building/cellar.co2_ppm"] == lf.values["building/cellar.co2_ppm"]
+        assert values["building/cellar.co2_ppm"] == co2_ppm
         kpis = get("/api/v1/kpis")
         assert kpis["energy_kwh"] > 0 and kpis["demand_kw"] > 0
         assert {"ttb_bbl_packaged", "cip_runs_verified", "genset_test_hours_year"} <= set(kpis)

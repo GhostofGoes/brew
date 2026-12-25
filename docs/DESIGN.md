@@ -333,9 +333,11 @@ finding to a design choice.
 
 - **CIP route verification.** Before CIP starts, swing-panel proximity
   switches must prove the route. A return-flow switch proves the circuit is
-  complete. A hard interlock blocks product transfer into any vessel or line
-  that is in CIP. Every cycle records its parameters (time, temperature,
-  conductivity, flow) as a verification record.
+  complete. A product transfer withdraws the CIP permit of the cellar's
+  circuits, which stops both CIP pumps. The other direction, a vessel in CIP
+  that blocks a product transfer into it, is not built
+  ([§6.6](#66-cross-system-interactions)). Every cycle records its parameters
+  (time, temperature, conductivity, flow) as a verification record.
 - **CO₂ life safety.** OSHA's permissible exposure limit (PEL) is 5,000 ppm
   as an 8-hour time-weighted average (TWA; 29 CFR 1910.1000 Table Z-1, which
   sets no STEL). The NIOSH short-term exposure limit (STEL) is 30,000 ppm
@@ -596,21 +598,31 @@ flowchart LR
 
     A reading ends a stage only once it has held for a minute, so a density
     meter that drops out for a few seconds does not empty a vessel or end a
-    fermentation. The four recipe values are the operator's, within the setpoint limits.
+    fermentation. Beer in stage 2 or 3 that reads 7 °P or more for a minute goes
+    back to stage 1: a brew has gone in on top of it. The four recipe values are the operator's, within the setpoint limits.
     With `AUTO` clear, the fermenter's setpoints are the operator's again. Beer
     the program did not see being filled (after a start of the PLC) is taken as
     crashed when it is under 60 °F and as starting its rest otherwise, so a
     restart during a rest repeats it, and one early in a crash warms the beer
     for another rest. The ci program has no profile.
   - The spunding setpoint is 1 psig while the beer ferments and steps to
-    12 psig once the extract falls below 5 °P, near terminal gravity. Setpoints are stored as absolute pressure (12 psig on site ≈
-    24.1 psia) and displayed as gauge pressure.
+    12 psig once the extract falls below 5 °P, near terminal gravity. It goes
+    back to 1 psig at 5.2 °P, so the meter's noise does not vent the head again
+    and again. A meter that has not been read yet reads 0, so after a start
+    every setpoint is 12 psig until the first poll: the valves stay shut and
+    vent nothing. Setpoints are stored as absolute pressure (12 psig on site ≈
+    24.1 psia) and displayed as gauge pressure. A setpoint of 0 (what a stopped
+    runtime leaves in the register) also shuts the valve: the head is then the
+    relief valve's to hold.
   - Vessels are rated 15 psig MAWP, and mechanical relief valves are set
     at 15 psig. A PSV pops at 15 psig, vents CO₂ into the cellar room at up to
     25 g/s, and reseats at 13.5 psig (10 % blowdown). It is the limit a
     written spunding setpoint cannot move: a setpoint above the MAWP ends in
     repeated lifts and rising room CO₂, not unbounded vessel pressure.
-  - The dry-hop sequence purges with CO₂ before dosing.
+  - The dry-hop sequence purges with CO₂ before dosing. The dose is 60 s of open
+    dose valve, counted while it is open, so an entry in the middle holds the
+    rest of it and does not start it over. The CO₂ inhibit holds the purge, not
+    the dose, which uses no CO₂. Withdrawing the request ends the sequence.
   - Cold crash ramp rate is limited so the glycol plant isn't overloaded.
   - BBT carbonation targets volumes computed from temperature and absolute
     pressure ([§9.3](#93-models)). The stone closes while the head is more
@@ -618,10 +630,14 @@ flowchart LR
     setpoint (not the measured temperature, which swings with the glycol
     hysteresis), and never lets it build past 25.6 psia: 0.5 psi under the
     26.1 psia bbt-pressure-high alarm and about 1.5 psi under the PSV. A target
-    that would need more is clamped to the most that is reachable (2.62 vol at
-    34 °F, 2.73 at 32 °F), and AT01.SP shows the clamp. Normal carbonation
+    that would need more is worked to the most that is reachable (2.62 vol at
+    34 °F, 2.73 at 32 °F). AT01.SP keeps the operator's target, and the computed
+    head setpoint (PT01.SP) shows what the program works to, so a target comes
+    back when the tank is cold again. Normal carbonation
     therefore trips neither the alarm nor the PSV.
-  - Transfers are blocked while the source or destination is in CIP.
+  - A transfer (the pump's run feedback) withdraws the CIP permit. The transfer
+    pump itself runs in Hand and no PLC blocks it, so nothing stops a transfer
+    into a vessel in CIP or in entry ([§6.6](#66-cross-system-interactions)).
   - Confined-space entry lockout per vessel ([§6.8](#68-confined-space-entry-lockout)).
 
 **Packaging**
@@ -788,12 +804,12 @@ isolated demos.
 
 | # | From → to | Mechanism | Observable effect |
 |---|---|---|---|
-| 1 | Brewhouse → cellar | ISA-88 unit-to-unit transfer at knockout. The FUXA batch engine reserves the FV, and plc-cellar confirms the FV is clean, empty, and lined up | Batch waits if no FV is ready; route interlock |
+| 1 | Brewhouse → cellar | ISA-88 unit-to-unit transfer at knockout. The FUXA batch engine reserves a fermenter that is empty and not in entry. Nothing checks that it is clean or that no CIP runs in it, and plc-cellar confirms nothing. The simulation routes the wort by the same order (the fermenter that is being filled, else the first empty one), without the permits ([§9.4](#94-time-and-initial-state)) | Batch waits if no FV is ready |
 | 2 | Brewhouse → utilities | Steam demand (mash, boil); HLT/CLT draw; glycol load spike at knockout (HX stage 2) | Boiler kW swings; chiller stages up |
-| 3 | Cellar → utilities | Glycol demand from jacket valves; CO₂ draw for purge and carbonation; CIP requests | Glycol supply temperature rises during a crash |
-| 4 | Utilities ↔ cellar | plc-utilities reads the CIP-permit and transfer status from plc-cellar over peer Modbus (east–west L1 traffic) | CIP blocked during a transfer and vice versa |
+| 3 | Cellar ↔ utilities | Glycol demand from the jackets of the fermenters and bright tanks; CO₂ draw for purge and carbonation; CIP requests. Back: the glycol supply's temperature and pressure set the jackets' cooling, and the CO₂ supply pressure drives the stones | Glycol supply temperature rises during a crash; a stopped glycol pump lets the beer warm; a closed CO₂ supply ends carbonation |
+| 4 | Utilities ↔ cellar | plc-utilities reads the CIP-permit and transfer status from plc-cellar over peer Modbus (east–west L1 traffic) | CIP blocked during a transfer. The reverse is not built: plc-cellar reads no CIP status, and a transfer into a vessel in CIP or in entry is neither blocked nor alarmed ([future work](FUTURE_WORK.md#control-and-safety)) |
 | 5 | Cellar → building | Fermentation CO₂ vented by spunding and blow-off, and by the vessels' relief valves, into the cellar room (CO₂ mass balance) | bas-vent purge fans start; alarms at 15,000 ppm |
-| 6 | BAS → cellar (life safety) and BAS → SCADA (display) | The bas-vent gas-detection relay is hardwired into rio-cellar (`CEL.SYS.XS01.CO2_OK`); `plc-cellar` inhibits carbonation while it is open. scada-fuxa only reads the CO₂ objects from bas-vent over BACnet, discovering it through the BBMDs ([§10.4](#104-protocol-map)) | Carbonation inhibited at ≥15,000 ppm or on loss of detection power; the process HMI shows the state. See [§6.7](#67-cellar-co2-life-safety-interlock) |
+| 6 | BAS → cellar (life safety) and BAS → SCADA (display) | The bas-vent gas-detection relay is hardwired into rio-cellar (`CEL.SYS.XS01.CO2_OK`); `plc-cellar` inhibits carbonation while it is open. scada-fuxa only reads the CO₂ objects from bas-vent over BACnet, discovering it through the BBMDs ([§10.4](#104-protocol-map)) | Carbonation inhibited at ≥15,000 ppm or on loss of detection; the process HMI shows the state. See [§6.7](#67-cellar-co2-life-safety-interlock) |
 | 6a | BAS → utilities (life safety) | bas-vent's second gas-detection relay, the CO₂ supply shutoff relay, is hardwired into rio-utilities (`UTL.CO2.XS01.CO2_OK`) and in series with the bulk CO₂ valve's solenoid; plc-utilities latches `UTL.CO2.XS02.SHUTOFF` | The bulk CO₂ supply closes at 30,000 ppm in any area or on loss of detection, and a leak on the supply piping stops. See [§6.7](#67-cellar-co2-life-safety-interlock) |
 | 7 | BBT → packaging | Product supply and BBT pressure gate the filler | Filler holds on low BBT pressure |
 | 8 | Building ↔ process | Ambient and room temperatures change jacket heat gain and chiller COP; brewhouse heat and vapor load the makeup-air unit | Summer afternoons stress the glycol plant |
@@ -810,9 +826,10 @@ uses the BAS controller's own logic and a hardwired contact, and no supervisory
 host is in the path:
 
 1. **Detection and ventilation (bas-vent, local).** The four low-mounted
-   sensors feed bas-vent's controller logic. At 5,000 ppm it starts both purge
-   fans itself ([§8.1](#81-spaces-equipment-and-bacnet-devices)); the alarm
-   tiers are 5,000 / 15,000 / 30,000 ppm ([§5.3](#53-best-practices-encoded)).
+   sensors feed bas-vent's controller logic, which acts on the highest of the
+   four. At 5,000 ppm it starts both purge fans itself
+   ([§8.1](#81-spaces-equipment-and-bacnet-devices)); the alarm tiers are
+   5,000 / 15,000 / 30,000 ppm ([§5.3](#53-best-practices-encoded)).
 2. **Carbonation inhibit (hardwired relay, plc-cellar logic).** bas-vent's
    gas-detection relay output is wired to a rio-cellar discrete input,
    `CEL.SYS.XS01.CO2_OK`. The relay is **de-energize to trip**: it is closed
@@ -821,7 +838,7 @@ host is in the path:
    `CEL.SYS.XS01.CO2_INHIBIT` whenever the contact is open and then forces both
    BBT carbonation valves (`FCV01.OUT`) to 0 and the hop-port CO₂ purge valve
    closed, holding a dry-hop sequence (operator request `CEL.DH.XC01.CMD`: a
-   30 s CO₂ purge, then a 60 s dose) in its purge step. The inhibit clears
+   30 s CO₂ purge at 50 L/min, then a 60 s dose) in its purge step. The inhibit clears
    only after the contact has been closed again for a release delay (60 s), so
    a tier that chatters does not cycle the carbonation stones.
    **Startup:** the contact reads open until the building federate first
@@ -841,14 +858,14 @@ host is in the path:
 | BBMD (ot-svc or bas-bbmd), the BBMD conduits, or `fw-ot` | None. The relay path is hardwired; scada-fuxa loses its CO₂ display, and its BACnet tags go stale (FUXA keeps the last value, [§8.1](#81-spaces-equipment-and-bacnet-devices)) |
 | scada-fuxa or bas-fuxa down | None. Only the display and the BAS alarms are lost |
 | BACnet on bas-vent (the ot-sim BACnet module) down | None. Ventilation and the relay are the controller's local logic |
-| EP-1 dead (detection panel unpowered) | Both relays drop (de-energize to trip): carbonation is inhibited and the CO₂ supply shuts off. The purge fans are on EP-1 too and stop |
+| EP-1 dead (detection panel unpowered) | Both relays drop (de-energize to trip): carbonation is inhibited and the CO₂ supply shuts off. The readings stay at their last value, and no tier or horn is on. The purge fans are on EP-1 too: they are commanded on and do not run |
 | CO₂ at or above 15,000 ppm | The relay drops: carbonation and hop-port purges are inhibited until the sensed value falls 10 % below the tier and the release delay passes |
 | rio-cellar or the FIELD-CEL link down | `plc-cellar`'s Modbus master keeps the last input values, so the inhibit holds its last state. A RIO heartbeat would let the PLC fail safe here too; it is [future work](FUTURE_WORK.md#control-and-safety) ([§19](#19-risks-and-open-questions)) |
-| plc-cellar stopped | Its outputs stop updating; rio-cellar keeps the last commands (unverified: the runtime may write 0 to its outputs when it stops, [§19](#19-risks-and-open-questions)). Without a PLC the cellar autopilot takes over after 300 s and honors the relay itself ([§9.6](#96-implementation-status-and-validation)) |
+| plc-cellar stopped | The runtime writes 0 to every output, once, as it stops (checked with the pinned runtime outside a VM, [§12.1](#121-openplc-v4-runtime-v3-fallback)), so the stones close and the hop port's purge ends. The other outputs are safe at 0 too: the glycol valves and the tank outlets close, and the spunding valves shut, so a tank that ferments vents through its relief valve. A program upload does the same for the minutes that the compile takes. Without a PLC the cellar autopilot takes over after 300 s and honors the relay itself ([§9.6](#96-implementation-status-and-validation)) |
 | CO₂ at or above 30,000 ppm in any area (cellar, bulk tank, filler, cold room) | The shutoff relay drops: the bulk CO₂ valve closes through its solenoid, and plc-utilities latches the shutoff until the operator resets it with the relay healthy for 60 s. A leak on the supply piping stops as the header bleeds down |
-| Gas-detection panel failed (`gas-detection` event) | Both relays drop: carbonation is inhibited and the CO₂ supply shuts off (loss of detection fails closed) |
+| Gas-detection panel failed (`gas-detection` event) | Both relays drop: carbonation is inhibited and the CO₂ supply shuts off (loss of detection fails closed). The readings stay at their last value, and no tier or horn is on. The purge fans and the area exhaust run, because nothing watches the rooms |
 | rio-utilities or the FIELD-UTL link down | The valve still closes on a trip (its solenoid is on the relay, not the RIO); plc-utilities keeps the last input values, so its latch may not set. The same RIO heartbeat would close this gap ([§19](#19-risks-and-open-questions)) |
-| plc-utilities stopped, or a rogue write of 1 to the valve's coil | None for the trip: the solenoid has no power while the relay is open. The write is detected (Suricata 9000170/9000171, Zeek `Life_Safety_Write`, [§14](#14-blue-team-monitoring)). Without a PLC the utilities autopilot latches the same way and reopens 600 s after the relay is healthy |
+| plc-utilities stopped, or a rogue write of 1 to the valve's coil | None for the trip: the solenoid has no power while the relay is open. A stop writes 0 to every output, so the CO₂ valve closes, and the glycol pumps, the chiller, the boiler, and the air compressor stop, until the utilities autopilot takes over after 300 s. The write is detected (Suricata 9000170/9000171, Zeek `Life_Safety_Write`, [§14](#14-blue-team-monitoring)). Without a PLC the utilities autopilot latches the same way and reopens 600 s after the relay is healthy |
 
 **CO₂ supply shutoff at tier 3 (Denver IFC 5307 §IV.A.4.b, §8.c.ii).** The
 policy wants an automatic shutoff of the CO₂ supply at 30,000 ppm that fails
@@ -913,9 +930,10 @@ republishes as rio-utilities' `co2relay.co2_ok` and uses to gate the valve.
 The three other areas are well-mixed volumes: the tank room, the filler area
 (the filler vents half the CO₂ it draws into it), and the cold room (a draft
 leak trickle, and air exchange with the door open). A `co2-leak` event opens a
-leak on the supply piping in one of them; its flow follows the supply header
-pressure, so the shutoff stops it, and a leak upstream of the valve (the tank
-itself) is not modeled.
+leak on the supply piping in one of them. Its flow follows the supply header
+pressure, which it lowers (a high leak takes the header from 60 to about
+43 psig), and comes out of the bulk tank. So the shutoff stops it. A leak
+upstream of the valve (the tank itself) is not modeled.
 
 ### 6.8 Confined-space entry lockout
 
@@ -940,14 +958,29 @@ models the part a control system can enforce:
 - **Violation alarm (Critical).** Each program leaves every locked-out output
   off at the end of a scan, so a locked output found on at the top of the
   next one was written in between, through the PLC's Modbus or OPC UA server
-  (an HMI, the EWS, or an attacker). That, or a refused phase start, latches
-  `XAnn.PV` until the entry ends. Zeek raises `Vessel_Entry_Violation` when it
-  sees the bit go to 1 in FUXA's polls, and Suricata 9000173 and Zeek's
-  `Life_Safety_Write` flag a permit written from a host other than
-  scada-fuxa (clearing a permit unlocks an occupied vessel).
+  (an HMI, the EWS, or an attacker). For a fermenter the outputs are its glycol
+  valves, its spunding setpoint, and the hop doser; the doser belongs to no
+  vessel, so a write to it alarms every fermenter in entry. A write, or a
+  refused phase start, latches `XAnn.PV` until the entry ends. Zeek raises
+  `Vessel_Entry_Violation` when it sees the bit go to 1 in FUXA's polls, and
+  Suricata 9000173 and Zeek's `Life_Safety_Write` flag a permit written from a
+  host other than scada-fuxa (clearing a permit unlocks an occupied vessel).
+- **A restart.** plc-cellar keeps the permits and the violation latches in
+  retained variables, and its first scan restores them before it drives an
+  output, so a restart does not end an entry. `XAnn.PV` is a copy of the
+  latch: a write of 0 to it does not clear the alarm. The first start after an
+  upload of a new program begins without them, so the entry supervisor checks
+  the permits after an upload. plc-brewhouse retains nothing: a restart ends its
+  two entries.
 - **Limits.** The lockout is in the PLC: with a PLC stopped or bypassed
   (writes straight to the RIO), nothing locks the valves; a real site isolates
-  them mechanically (LOTO, 29 CFR 1910.147) as well. CIP circuit 1 (brewhouse)
+  them mechanically (LOTO, 29 CFR 1910.147) as well. Two ways into a cellar
+  vessel are outside the lockout: the transfer pump, which the crew runs in
+  Hand, and the wort line. A transfer or a knockout into an entered vessel is
+  neither blocked nor alarmed. The batch engine reserves no fermenter in entry,
+  but it does not route the wort: with two empty fermenters and a permit on the
+  lower one, the simulation still fills the lower one
+  ([future work](FUTURE_WORK.md#control-and-safety)). CIP circuit 1 (brewhouse)
   is not interlocked to the brewhouse permits, because plc-brewhouse serves OPC
   UA only and plc-utilities has no peer path to it ([§19](#19-risks-and-open-questions);
   [future work](FUTURE_WORK.md#control-and-safety)).
@@ -1324,7 +1357,7 @@ upgrade for the office.
 |---|---|
 | Taproom/office | 3R2C zone + RTU model (two DX stages, gas heat, economizer, fan) + occupancy-driven CO₂ balance |
 | Walk-in cold room | 1R1C + condensing-unit thermostat + defrost timer + door-open infiltration events |
-| Cellar | Well-mixed CO₂ balance driven by the CO₂ the tanks vent into the room (spunding, relief valves, scenario releases) |
+| Cellar | Well-mixed CO₂ balance driven by the CO₂ that is vented into the room (spunding, relief valves, the hop port's purge, scenario releases) |
 | Brewhouse | No room model: the kettle's heat sets the hood exhaust fan speed |
 | Bulk CO₂ tank and vaporizer, filler area, cold room and draft system | Well-mixed CO₂ volumes, one low sensor each, fed by leaks and the filler's vented CO₂ ([§6.7](#67-cellar-co2-life-safety-interlock)) |
 
@@ -1334,10 +1367,18 @@ and T_o the outdoor temperature. The taproom 3R2C zone:
 - C_a·dT_a/dt = (T_m − T_a)/R_am + (T_o − T_a)/R_ao + Q_hvac + Q_int + f·Q_sol
 - C_m·dT_m/dt = (T_a − T_m)/R_am + (T_o − T_m)/R_mo + (1 − f)·Q_sol
 
-Cold room: C·dT/dt = (T_o − T)/R + Q_door − Q_ref·u
+Cold room: C·dT/dt = (T_b − T)/R + Q_door + Q_defrost − Q_ref·u. The room
+stands inside the conditioned building, so T_b is 20 °C and the weather does not
+load it. Q_defrost is 1 kW, and the compressor is off while a defrost runs.
 
 Cellar CO₂ (ppm): V·dC/dt = G_CO₂(t)·10⁶ + Q_vent·(C_out − C)
 
+- Transfers add nothing to the room. Bright-tank transfers are closed, with a
+  gas line between the two tanks. The gas that a racking displaces and the
+  head of a fermenter that is dumped (about 1.4 kg) go outdoors through the
+  vent line, as they do in a brewery: one 27 bbl displacement let into the room
+  would pass tier 1. A fermenter's headspace is a constant 900 L at any fill,
+  which is a simplification.
 - G_CO₂ is in m³/s, converted from the cellar federate's mass flow
   (`cellar/co2.vent_gps`, [§9.3](#93-models)): G_CO₂ = ṁ_CO₂ / ρ_CO₂.
 - ρ_CO₂ is the site density, about 1.51 kg/m³ at 83.4 kPa and 68 °F. The
@@ -1349,8 +1390,9 @@ Cellar CO₂ (ppm): V·dC/dt = G_CO₂(t)·10⁶ + Q_vent·(C_out − C)
 **Weather.** The weather federate reads the EnergyPlus-distributed
 `USA_CO_Golden-NREL.724666_TMY3.epw` or
 `USA_CO_Denver-Aurora-Buckley.AFB.724695_TMY3.epw` file, when one is
-configured, with its own EPW reader. The files are not committed, so without
-one the federate synthesizes Denver weather.
+configured, with its own EPW reader. The records are in standard time, so the
+reader converts the site's clock with the time zone in the file. The files are
+not committed, so without one the federate synthesizes Denver weather.
 
 - The EPW station elevations differ from the site: Golden is at 1,829 m
   (mean 82.1 kPa) and Buckley at 1,726 m (82.7 kPa).
@@ -1428,11 +1470,11 @@ flowchart LR
 |---|---|---|---|---|
 | `weather` | sim-ctl | 1 s (the weather itself changes each minute) | `weather/ambient.temp_f`, `weather/ghi.wm2`, `weather/pressure.kpa` | The KPI keys and the 3D view's keys (`plant.yaml` `snapshot`; 192 in full and lite), served as `GET /api/v1/state` and `/kpis` ([§9.5](#95-scenario-events-and-ground-truth)) |
 | `brewhouse` | sim-process | 1 s | `brewhouse/<device>.<point>`, `brewhouse/load.mcc1.kw` | `brewhouse/updates` (endpoint), `power/bus.mcc1.energized`, `weather/pressure.kpa` |
-| `cellar` | sim-process | 1 s (kinetics compressed; exported fluxes real-time-equivalent, [§9.4](#94-time-and-initial-state)) | `cellar/fv101-side.temp_f`, `cellar/co2.vent_gps`, `cellar/clock.sim_hours` | `cellar/updates`, `utilities/glycol.supply_f`, `weather/pressure.kpa` |
+| `cellar` | sim-process | 1 s (kinetics compressed; exported fluxes real-time-equivalent, [§9.4](#94-time-and-initial-state)) | `cellar/fv101-side.temp_f`, `cellar/co2.vent_gps`, `cellar/clock.sim_hours` | `cellar/updates`, `utilities/glycol.supply_f`, `utilities/glycol.pump_psig`, `utilities/co2.supply_psig`, `brewhouse/knockout.*`, `weather/pressure.kpa` |
 | `utilities` | sim-process | 1 s | `utilities/glycol.supply_f`, `utilities/load.boiler.kw`, `utilities/load.chiller.kw` | `utilities/updates`, `weather/ambient.temp_f` |
 | `packaging` | sim-process | 1 s | `packaging/line.state`, `packaging/load.line.kw` | `packaging/updates`, `cellar/beer.supply_psia` |
 | `power` | sim-power | 1 s | `power/<device>.<point>`, `power/bus.ep1.energized` | each `<fed>/load.<feeder>.kw` (enumerated by plantgen), `power/updates`, `weather/ghi.wm2` |
-| `building` | sim-building | 10 s | `building/<device>.<point>`, `building/load.rtu.kw` | `building/updates`, `cellar/co2.vent_gps`, `weather/ambient.temp_f`, `weather/ghi.wm2` |
+| `building` | sim-building | 1 s | `building/<device>.<point>`, `building/load.rtu.kw` | `building/updates`, `cellar/co2.vent_gps`, `weather/ambient.temp_f`, `weather/ghi.wm2` |
 | ot-sim `io` | each field device | Real-time HELICS federate (no tunable step; ot-sim `start-time`/`end-time`/`real-time` settings) | protocol writes → `<fed>/updates` | `<fed>/<device>.<point>` |
 
 - **Naming.** Device keys follow the phenix `ot-sim` app's convention:
@@ -1543,15 +1585,29 @@ names CoolProp, it is the reference value.
     production time of the 11 °C and 13 °C isothermal runs. The 10⁻⁴ value
     (de Andrés-Toro's) reproduces both (0.21 and 0.22 ppm), and the Table 4
     test checks it. The consumption rate k_dm = 1.13864×10⁻³ is as printed.
-  - The model was fitted to lager fermentations, so its ale behavior at
-    18–20 °C is approximate. Tune it so attenuation from 16.1 °P to about
-    3 °P completes in about 5–6 days at 66–70 °F.
+  - The model was fitted to lager fermentations. For this ale the rates are
+    taken 6.5 K below the beer's temperature, limited to the model's 8–24 °C,
+    with an ale pitch of 2.5 g/L. Attenuation from 16.1 °P to about 3 °P then
+    takes 5 to 6 days at a constant 66, 68, or 70 °F
+    (`test_ale_attenuation_timing`). A step from 66 to 70 °F in the middle kills
+    so much of the yeast that the model stops near 4 °P; the free rise of a real
+    tank is slow enough to avoid that. Above 40 °C the yeast dies.
+  - *A second brew blends into the first* by volume: heat, sugar, yeast,
+    ethanol, and age. Blending alone leaves the batch short, because on the 48×
+    clock the first brew is a week old when the second arrives
+    ([§9.4](#94-time-and-initial-state)).
 - **Hop creep:** a first-order sugar source after dry hopping,
   dS/dt += k_hc(T)·dose·D_remaining, tuned to give 0.2–0.5 °P of extra
-  attenuation over 3–5 days, with a matching rise in CO₂, pressure, and
-  diacetyl. No published rate constants exist, so the value is tuned.
+  attenuation over 3–5 days. No published rate constants exist, so the value is
+  tuned. The rise in CO₂ and pressure is small, about a quarter of what the same
+  sugar gives earlier: near terminal gravity the model's own ethanol term
+  f = 1 − E/(0.5·S₀) is about 0.1, and it holds for the hops' sugar too. The
+  hops add almost no diacetyl.
 - **Jackets:** each zone follows m·c_p·dT/dt = Q_ferm − U·A·(T − T_gly)·u_valve,
-  with a dimple-jacket U of about 150–400 W/m²K.
+  with a dimple-jacket U of about 150–400 W/m²K. The heat a jacket takes follows
+  the glycol's flow, min(√(P/45 psig)/0.5, 1) of the full amount: all of it down to
+  a quarter of the pump's design pressure, and none with the pumps off. The sum
+  over the fermenters and the bright tanks is the cellar's load on the chiller.
 
 **Carbonation** (`cellar`)
 
@@ -1662,15 +1718,29 @@ names CoolProp, it is the reference value.
     autopilot stages on kinetic hours since pitch. `cellar/clock.sim_hours`
     (`CEL.CLK.KI01.PV`) is published for the HMI only: neither plc-cellar
     nor the FUXA batch engine reads it.
+  - *A fermenter that waits for its second brew runs in real time.* The two
+    knockouts of a brew day are 3.4 h (the brewhouse autopilot) to 5.7 h
+    (plc-brewhouse) apart, a week or more on the 48× clock: the first brew would
+    be finished beer when the second arrives. So the kinetics of the knockout
+    target run at 1× until the vessel is full, until no brew is left in the
+    brewhouse and none has arrived for 2 h, or until 12 h after its first wort.
+    A double batch then ends at the strength of one proper batch, with the
+    autopilot and with plc-cellar in control (`test_cellar_flow.py`,
+    `test_plc_cellar.py`).
+- **Where the wort goes.** The knockout target is the fermenter that is being
+  filled, else the lowest-numbered empty one, which is the batch engine's order
+  too. A brew arrives at the knockout's temperature and at the kettle's
+  strength. Wort that finds no room goes to the drain, and the ground truth
+  counts it (`knockout_lost_bbl`).
 - **Staggered initial state.** The plant starts mid-production, so every
   phase is visible within the first two hours of `experiment start`:
 
 | Vessel | Initial state |
 |---|---|
 | FV-101 | Clean and empty, reserved for today's knockout (brew day starts 05:00 sim-time) |
-| FV-102 | Fermentation day 2 (about 10 °P, active CO₂) |
-| FV-103 | Day 5, dry hop in progress (hop creep) |
-| FV-104 | Cold crash ramping to 34 °F |
+| FV-102 | Fermentation day 2 (about 13 °P, active CO₂) |
+| FV-103 | Day 5 (about 3.5 °P), dry hop in progress (hop creep) |
+| FV-104 | Day 11 (about 3.3 °P, 49 g/L ethanol), cold crash ramping to 34 °F |
 | BBT-201 | Carbonating to 2.6 vol |
 | BBT-202 | On line to the filler, 70 % full (the packaging shift starts at 06:00, 90 minutes after the default start) |
 
@@ -1765,7 +1835,7 @@ values:
 | Genset | Carries EP-1 at 10 s |
 | Peak shaving | $19,140 per 50 kW-year |
 | PackML | Matches PackMLpy's table; 5000-command fuzz |
-| Cellar CO₂ | 2627 ppm steady state at 1 g/s (3284 ppm sensed, below the purge stop); tiers clear 10 % below their limit |
+| Cellar CO₂ | 2627 ppm steady state at 1 g/s (3415 ppm at the highest sensor, below the purge stop); tiers clear 10 % below their limit |
 | Relief valves | A 30 psig spunding setpoint holds FV-102 between 13.5 and 15.5 psig with repeated lifts, all vented gas reaching the room; a forced stone lifts the BBT PSV; normal carbonation peaks at 25.4 psia (13.3 psig) at 2.6 vol and 25.6 psia at 2.8 and 3.0 vol over 6 h, never over the 26.1 psia alarm and with no lift (`test_relief.py`) |
 | KPI API | After 2.5 h offline: 2,376 bottles, 28 kegs, 221 kWh, 128 kW demand, 21.2 TTB barrels, 12.04 fl oz mean fill |
 | Genset exercise (NFPA 110, 40 CFR 60.4211(f)) | A remote start transfers EP-1 and runs 33 kW for 40 min: logged as an exercise that met 30 min at 30 % of nameplate; the everyday 15 kW does not until a 40 kW load bank is added; an outage during a test is logged as an emergency run; test hours accrue against the 100 h/yr cap |
@@ -1845,6 +1915,15 @@ run.
   70 °F with the spunding valve sealed from day 4, then a 34 °F crash from day
   10; it holds the bright tanks at 34 °F and carbonates them toward 2.6 vol
   only while the CO₂ relay is healthy ([§6.7](#67-cellar-co2-life-safety-interlock)).
+  It keeps BBT-201's outlet closed and BBT-202's open while that tank holds more
+  than 5 %, as plc-cellar does.
+- **A stop or an upload of plc-cellar's program** writes 0 to its outputs. The
+  jackets, the stones, and the tank outlets close, the spunding valves shut, and
+  the filler holds without beer. The sealed fermenters keep their heads. The
+  autopilot takes over after 300 s, and the program itself when it runs again.
+- The hop doser belongs to no fermenter: its purge draws 50 L/min from the CO₂
+  supply into the room, and a dose changes no beer. Only FV-103's dose at the
+  start is in the model ([future work](FUTURE_WORK.md#simulation)).
 - The live kettle IBU keeps rising through the whirlpool (72 to 86 IBU), above
   the recipe's 68 IBU stand-only estimate.
 - Beyond the sketch of [§12.6](#126-plant-tag-database), the `plant.yaml`
@@ -3778,7 +3857,7 @@ The runs in `scenario-full.yml`, by run number:
 
 | # | Run | Configure | Start | Stop / cleanup |
 |---|---|---|---|---|
-| 0 | `vendor-maintenance` | soh (all checks), cc: Malcolm and Wazuh healthy | cc on vendor-ws: restart WireGuard, scripted Guacamole session; cc on ews: benign re-upload of plc-cellar's program; pause 8m (the compile); cc: plc-cellar `STATUS:RUNNING`; cc: `cm-wazuh-expect` and `cm-malcolm-expect` check the expected alerts; `break` (analyst review) | cc: collect the session log and the Wazuh alerts |
+| 0 | `vendor-maintenance` | soh (all checks), cc: Malcolm and Wazuh healthy | cc on vendor-ws: restart WireGuard, scripted Guacamole session; cc on ews: benign re-upload of plc-cellar's program, which stops the PLC and sets its outputs to 0 for the compile (the filler holds without beer until the cellar autopilot or the PLC opens BBT-202 again, [§9.6](#96-implementation-status-and-validation)); pause 8m (the compile); cc: plc-cellar `STATUS:RUNNING`; cc: `cm-wazuh-expect` and `cm-malcolm-expect` check the expected alerts; `break` (analyst review) | cc: collect the session log and the Wazuh alerts |
 | 1 | `baseline-brew-day` | soh (all checks), cc: Malcolm and Wazuh healthy | pcap (scada-fuxa IF0, plc-brewhouse IF0+IF1, rio-brewhouse IF0), plantevent `start-batch recipe=fire-of-the-phenix`, pause 30m (the start of a brew day: one brew takes five to six hours), soh (`network-config`, `custom-reachability`, `custom`) | stop pcap, cc: export FUXA alarm history and an InfluxDB backup |
 | 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m | stop pcap |
 | 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high`, pause 15m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap |
@@ -4713,13 +4792,13 @@ lists everything that is left to do.
 
 | Risk | Mitigation |
 |---|---|
-| A stopped or faulted OpenPLC v4 runtime may drive every output to 0, where this design assumes the remote I/O keeps the last commands ([§6.7](#67-cellar-co2-life-safety-interlock)). OpenPLC's `docs/ARCHITECTURE.md` (watchdog) says a stop writes 0 to all `%Q` and pushes it in a final I/O cycle. For plc-power, 0 on `PWR.MAIN.HS01.CMD` opens the main breaker ([the PLC review](plc-secure-coding-review.md), F2) | Unverified either way: read in the runtime's documentation, not run. Check it on the first VM run (stop plc-power, read 52-M). If it is so, make 0 the safe state of every command or have the remote I/O hold on a lost master, and correct §6.7 |
-| The PLC programs have no security layer: no practice of the Top 20 Secure PLC Coding Practices is met by all of them. For example, a PLC restart or one Modbus write clears the entry permits and the entry-violation latches ([the PLC review](plc-secure-coding-review.md), F1) | Open: the review's findings are the list for [future work](FUTURE_WORK.md#plc-programs-that-follow-the-top-20-secure-plc-coding-practices); the plain defects it found are fixed |
+| A stop of the OpenPLC v4 runtime, a program upload, and a SIGTERM write 0 to every output and push it in a final I/O cycle, so 0 must be the safe value of every command ([§6.7](#67-cellar-co2-life-safety-interlock)). For plc-power, 0 on `PWR.MAIN.HS01.CMD` opens the main breaker ([the PLC review](plc-secure-coding-review.md), F2) | Checked with the pinned runtime (v4.3.2) in a container, not on a VM. plc-cellar's outputs are safe at 0: a spunding setpoint of 0 shuts the valve ([§6.3](#63-areas-equipment-and-control-strategies)). Open: confirm it on the first VM run (stop plc-power, read 52-M) |
+| The PLC programs have no security layer: no practice of the Top 20 Secure PLC Coding Practices is met by all of them. For example, a PLC restart or one Modbus write clears the brewhouse's entry permits, and one Modbus write ends an entry permit in the cellar ([the PLC review](plc-secure-coding-review.md), F1) | Open: the review's findings are the list for [future work](FUTURE_WORK.md#plc-programs-that-follow-the-top-20-secure-plc-coding-practices); the plain defects it found are fixed |
 | OpenPLC v4 has no documented unattended ST → ZIP path, and plugin configs live inside the ZIP | Headless `build_zip.sh` with strucpp pinned; `generated_debug.cpp` required; configs in `conf/`; OPC UA configs derived from the debug map (§12.1). v3 fallback retired. Open: VM reboot, and the memory of a full-size compile (161 MiB steady, 361 MiB peak for a three-variable program) |
 | FUXA project JSON schema is undocumented and changes between releases | Pin the version; generate from a skeleton exported by that version. `cm-fuxa-check` keeps the projects current in CI; the import is tested by hand in a real FUXA (the Docker integration test, [§17](#17-testing-and-validation)) |
 | Three Modbus addressing conventions | `plantgen` single source; CI gap/mismatch checks |
 | ot-sim is published as a focal image without a service unit | Rebuild on noble (`cm-otsim`) |
-| de Andrés-Toro parameters are lager-fitted (μ_e0 typo resolved in §9.3) | Tune ale behavior to target attenuation; unit test on μ_e0 |
+| de Andrés-Toro parameters are lager-fitted (μ_e0 typo resolved in §9.3) | Done: the ale's rates are shifted 6.5 K and tested against the target attenuation (`test_ale_attenuation_timing`); unit test on μ_e0. Open: a comparison with brewer data |
 | Fermentation time compression could distort coupled physics | Time-base rules in §9.4: compressed kinetics, real-time-equivalent fluxes |
 | Hop creep rate is tuned; altitude derating uses literature activation energies | Labeled as tuned or derived in the model docs; compare with brewer data if available |
 | Malcolm RAM (48 GB) on a smaller host than the 512 GB the full variant is sized for | The node can go down to 32 GB, the floor Malcolm recommends, or to 24 GB, its stated minimum, where the full profile uses a 6 GB OpenSearch heap; `lite` variant; the slim profile of about 4 vCPU / 12 GB (§11). Evidence: live Zeek 2.5 GiB, live Suricata 0.55 GiB, OpenSearch 3.8 GiB at a 3 GB heap; the trimmed upload pipeline with Suricata 8.4 GiB of containers; Logstash at 3 GB, NetBox, and Strelka unmeasured |
@@ -4747,6 +4826,7 @@ lists everything that is left to do.
 | rtu-der's DNP3 map exposes the relay-main breaker and MSB feeder commands (BO 0-3) and the site's own setpoints to the utility master, because plantgen maps every FIELD-PWR point | Detection (Suricata 9000138/9000139, Zeek `DNP3_Breaker_Command`); open: a utility-only FEP map in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config |
 | OpenPLC's `modbus_master` keeps the last input value on a lost RIO link (`error_handling: keep-last-value`), so an interlock input such as the cellar CO₂ relay holds its last state when rio-cellar is unreachable | Open: a RIO heartbeat point (a counter the RIO increments) that each PLC watches, failing its interlocks safe on a stale count ([§6.7](#67-cellar-co2-life-safety-interlock)) |
 | The CO₂ supply shutoff and the entry lockout rest on inputs and peers that hold their last value: plc-utilities' latch may miss a trip while rio-utilities is unreachable (the valve still closes in its wiring), and the brewhouse CIP circuit is not interlocked to the brewhouse entry permits (plc-brewhouse has no Modbus server for a peer read) | Open: the RIO heartbeat above; for the brewhouse, a peer path (a Modbus server on plc-brewhouse, or the permit bits mirrored by FUXA) or a hardwired CIP route interlock |
+| No PLC blocks a cellar transfer or a knockout into a vessel that is in CIP or in entry, and none alarms it ([§6.6](#66-cross-system-interactions), [§6.8](#68-confined-space-entry-lockout)) | Open: the transfer permissive and the knockout inlets of [future work](FUTURE_WORK.md#control-and-safety) |
 | The confined-space lockout lives in the PLC: a stopped PLC, or a write straight to the RIO, bypasses it ([§6.8](#68-confined-space-entry-lockout)) | Accepted for the range; a real site adds mechanical isolation (LOTO). The RIO-direct path is visible to Suricata 9000110/9000140 and Zeek `Field_Host_Unknown` |
 | Suricata 7's `modbus: address` test misses a Write Single Coil at an exact address, so the single-coil life-safety rules match PDU bytes and see function 5 only ([§14](#14-blue-team-monitoring)) | Zeek's `Life_Safety_Write` covers Write Multiple Coils; recheck on Malcolm's Suricata 8.0.7 |
 | The retention settings are unverified on a VM: what Malcolm's index and pcap pruning do on 26.12.0 (`OPENSEARCH_INDEX_SIZE_PRUNE_LIMIT`, `MANAGE_PCAP_FILES`, and `ARKIME_FREESPACEG`, which its configurator writes from the settings files), the Wazuh archive volume under a scan, ground truth's growth over a week, and the historian records task with FUXA writing | Open, to check on the first VM run; the 72 h pcap target of M-21-31 does not fit the 64 GB Malcolm disk and is documented as a shortfall |

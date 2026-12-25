@@ -39,10 +39,13 @@ A third pass, in December 2026, fixed these:
 |---|---|---|---|
 | F1 (the CO2 shutoff) | plc-utilities: a restart, or one write to the coil, cleared the latch and reopened the supply | The latch is an internal `VAR RETAIN`, and `UTL.CO2.XS02.SHUTOFF` is its copy. It also arms on the first healthy reading, not after 60 s | `sim/tests/test_plc_utilities.py` |
 | - | plc-utilities: a held CIP wash started again by itself when the panel or the entry permit came back, and on a refused Start; a new circuit number moved a wash to another vessel | The lost route is latched like the lost flow (`UTL.CIP.XA01.PV`), a refused Start leaves a Hold in place, and a wash keeps its circuit | `sim/tests/test_plc_utilities.py` |
+| F1 (the cellar's entries) | plc-cellar: a restart ended every entry and cleared the violation alarms, and one write to the alarm bit cleared it | The permits and the latches are `VAR RETAIN` and restored on the first scan. `CEL.ENTRY.XAnn.PV` is a copy of the latch. A write to an entered fermenter's spunding setpoint or to the hop doser now raises the alarm too | `sim/tests/test_plc_cellar.py` |
+| F2 (the cellar) | Confirmed: a stop and an upload write 0 to every output. For plc-cellar that vented every sealed fermenter, because 0 psia is a setpoint below any head | The spunding valve is shut at a setpoint of 0. DESIGN §6.7 states what each stop does | `sim/tests/test_relief.py` |
+| - | plc-cellar: the density meter's noise at 5 °P switched the spunding setpoint back and forth, a warm setpoint overwrote the carbonation target, and an entry in the middle of a dry hop started the dose over | A 0.2 °P hysteresis, a target that stays the operator's, and a dose counted in open-valve time | `sim/tests/test_plc_cellar.py` |
 
-Left as it is: for one scan before the first poll, plc-cellar writes the
-12 psig spunding setpoint to every fermenter (an input of 0 reads as beer at
-terminal gravity). A setpoint for one scan moves no valve.
+Left as it is, on purpose: until the first poll, plc-cellar writes the 12 psig
+spunding setpoint to every fermenter (an input of 0 reads as beer at terminal
+gravity). That shuts the valves and vents nothing.
 
 Everything else in this document is as the reviewer wrote it, and is security
 practice: it is the list for the future work.

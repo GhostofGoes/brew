@@ -33,7 +33,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from cherrymountain_sim.relief import ReliefValve, ReliefValveConfig
-from cherrymountain_sim.thermal import JacketedVessel, Zone, c_to_f, f_to_c
+from cherrymountain_sim.thermal import JacketedVessel, Zone, c_to_f, f_to_c, glycol_flow
 
 SEA_LEVEL_PSIA: float = 14.696
 PA_PER_PSI: float = 6894.757
@@ -138,6 +138,8 @@ class BrightTank:
     co2_valve_pct: float
     stone_slpm: float
     regulator_slpm: float
+    #: Heat the jacket put into the glycol loop in the last step, W.
+    jacket_w: float
     psv: ReliefValve
     #: Cleaned since it was last emptied (it matters while the tank is empty).
     clean: bool
@@ -186,6 +188,7 @@ class BrightTank:
         self.co2_valve_pct = 0.0
         self.stone_slpm = 0.0
         self.regulator_slpm = 0.0
+        self.jacket_w = 0.0
         self.psv = ReliefValve(self.cfg.relief)
         self.clean = True
 
@@ -266,8 +269,9 @@ class BrightTank:
     def receive(self, liters: float, temp_f: float, co2_vol: float) -> float:
         """Beer arrives from a fermenter or another bright tank; returns the liters
         taken (the tank's room limits it). The beer mixes in, and the head keeps
-        its pressure: a transfer is made against the tank's counter-pressure with
-        the vent cracked."""
+        its pressure: a transfer is closed, with a gas line between the two tanks,
+        so the gas that the beer displaces goes back over the beer it came from
+        (from a fermenter, outdoors). None of it reaches the room."""
         taken = min(max(liters, 0.0), max(self.capacity_l - self.liquid_l, 0.0))
         if taken <= 0:
             return 0.0
@@ -282,8 +286,9 @@ class BrightTank:
         return taken
 
     def draw(self, liters: float) -> float:
-        """A transfer out to another tank; returns the liters taken. CO2 top
-        pressure pushes the beer, so the head keeps its pressure."""
+        """A transfer out to another tank; returns the liters taken. The gas that
+        the beer displaces there comes back here (see :meth:`receive`), so the head
+        keeps its pressure and the supply gives nothing."""
         taken = min(max(liters, 0.0), self.liquid_l)
         if taken <= 0:
             return 0.0
@@ -302,13 +307,15 @@ class BrightTank:
         *,
         glycol_f: float,
         ambient_f: float,
+        glycol_psig: float = 30.0,
         draw_gpm: float = 0.0,
         supply_psig: float = 60.0,
         ambient_psia: float | None = None,
     ) -> None:
         """Advance ``dt_s`` seconds (wall time). ``ambient_psia`` is the live
-        site pressure (the weather moves it): the regulator, the stone supply,
-        and the relief valve's set and reseat pressures are gauge values."""
+        site pressure (the weather moves it): the stone supply and the relief
+        valve's set and reseat pressures are gauge values. The serving regulator
+        holds an absolute pressure."""
         if ambient_psia is not None:
             self.ambient_psia = ambient_psia
         if draw_gpm > 0 and self.outlet_open and self.liquid_l > 0:
@@ -316,7 +323,8 @@ class BrightTank:
             self.liquid_l -= gone
         zone = self.vessel.zones[0]
         zone.liquid_kg = self.liquid_l * BEER_KG_PER_L
-        self.vessel.step(dt_s, 0.0, f_to_c(glycol_f), f_to_c(ambient_f))
+        zone.glycol_flow = glycol_flow(glycol_psig)
+        self.jacket_w = self.vessel.step(dt_s, 0.0, f_to_c(glycol_f), f_to_c(ambient_f))
         mol_per_vol = self.liquid_l / MOLAR_VOLUME_STP_L  # mol per 1 vol of CO2
         # Stone: gas the supply can push at its pressure.
         supply_ok = supply_psig + self.ambient_psia > self.pressure_psia + 1.0

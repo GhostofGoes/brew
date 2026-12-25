@@ -76,9 +76,20 @@ federates:
     # source federate is part of the variant; otherwise `default` is used.
     inputs:
       - { key: utilities/glycol.supply_f, type: double, units: degF, default: 28.0 }
+      # Glycol supply pressure: the flow through an open jacket valve follows it
+      # (none with the pumps off; the default is full flow).
+      - { key: utilities/glycol.pump_psig, type: double, units: psig, default: 30.0 }
+      # CO2 supply header pressure: the bright tanks' stones and top pressure
+      # draw on it, so a shutoff of the supply stops them.
+      - { key: utilities/co2.supply_psig, type: double, units: psig, default: 60.0, variants: [full, lite] }
       - { key: building/cellar.temp_f, type: double, units: degF, default: 68.0 }
       - { key: weather/pressure.kpa, type: double, units: kPa, default: 83.4 }
       - { key: brewhouse/knockout.gpm, type: double, units: gal/min, default: 0.0, variants: [full, lite] }
+      # The wort as it arrives (BH.KO.TT02 is its temperature), and the brews
+      # still in the brewhouse, which a half-full fermenter waits for (§9.4).
+      - { key: brewhouse/knockout.wort_out_f, type: double, units: degF, default: 64.0, variants: [full, lite] }
+      - { key: brewhouse/knockout.plato, type: double, units: degP, default: 16.1, variants: [full, lite] }
+      - { key: brewhouse/batch.active, type: double, default: 0.0, variants: [full, lite] }
       # The bas-vent gas-detection relay (1 = healthy, 0 = tripped). It is
       # de-energize to trip, so it reads open (carbonation inhibited) until the
       # building federate first reports it. The ci variant has neither.
@@ -119,6 +130,7 @@ federates:
       - { key: drain.gpm, type: double, units: gal/min, desc: Brewhouse drain flow to wastewater }
       - { key: hood.heat_kw, type: double, units: kW, desc: Kettle vapor and heat released into the brewhouse (to building) }
       - { key: knockout.gpm, type: double, units: gal/min, desc: Wort flow to the fermenter at knockout (to cellar) }
+      - { key: knockout.plato, type: double, units: degP, desc: Strength of the kettle's wort (to cellar) }
       - { key: batch.phase, type: double, desc: Active ISA-88 phase number }
       - { key: batch.completed, type: double, desc: Brews knocked out since the start }
       - { key: batch.active, type: double, desc: Brews in progress }
@@ -151,6 +163,7 @@ federates:
       - { key: brewhouse/steam.demand_kw, type: double, units: kW, default: 0.0 }
       - { key: brewhouse/drain.gpm, type: double, units: gal/min, default: 0.0 }
       - { key: packaging/co2.draw_slpm, type: double, units: L/min, default: 0.0 }
+      - { key: building/co2.leak_slpm, type: double, units: L/min, default: 0.0 }
       - { key: packaging/air.demand_scfm, type: double, units: scfm, default: 10.0 }
       # The bas-vent CO2 supply shutoff relay (1 = healthy, 0 = tripped). It is
       # de-energize to trip and wired in series with the valve's solenoid, so
@@ -196,11 +209,12 @@ federates:
       - { key: weather/clock.epoch_s, type: double, units: s, default: 0.0 }
   building:
     host: sim-building
-    period_s: 10.0
+    period_s: 1.0
     endpoint: updates
     outputs:
       - { key: cellar.temp_f, type: double, units: degF, desc: Cellar room temperature (to cellar) }
       - { key: cellar.co2_ppm, type: double, units: ppm, desc: "Cellar room CO2, well mixed" }
+      - { key: co2.leak_slpm, type: double, units: L/min, desc: Leak on the CO2 supply piping at 60 psig (to utilities) }
       - { key: vent.co2_relay_ok, type: double, desc: "bas-vent gas-detection relay to rio-cellar: 1 below CO2 tier 2 with EP-1 powered, else 0 (to cellar)" }
       - { key: vent.co2_shutoff_ok, type: double, desc: "bas-vent CO2 supply shutoff relay to rio-utilities: 1 while every area is below tier 3 (30,000 ppm) and detection is powered and healthy, else 0 (to utilities)" }
     inputs:
@@ -952,7 +966,7 @@ alarm_rationale:
     response_time: 30m
   vessel-entry-violation:
     priority: critical
-    cause: "A write (HMI, EWS, or an attacker) or a phase start tried to drive a valve, steam, or motor output of a vessel locked out for confined-space entry"
+    cause: "A write (HMI, EWS, or an attacker) or a phase start tried to drive a valve, setpoint, steam, or motor output of a vessel locked out for confined-space entry"
     consequence: CO2, glycol, steam, hot water, or CIP chemical into a vessel with a person inside (29 CFR 1910.146)
     action: Confirm with the attendant that the entrant is out or safe, keep the lockout, and find who or what wrote the output
     response_time: 1m
@@ -1731,22 +1745,22 @@ areas:
           - { id: XS15.CIP_OK, desc: "BBT-201 CIP permitted, not in entry (peer status for plc-utilities)", type: binary-read }
           - { id: XS16.CIP_OK, desc: "BBT-202 CIP permitted, not in entry (peer status for plc-utilities)", type: binary-read }
           - id: XA01.PV
-            desc: FV-101 write to a locked-out valve during entry
+            desc: "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
           - id: XA02.PV
-            desc: FV-102 write to a locked-out valve during entry
+            desc: "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
           - id: XA03.PV
-            desc: FV-103 write to a locked-out valve during entry
+            desc: "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
           - id: XA04.PV
-            desc: FV-104 write to a locked-out valve during entry
+            desc: "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }

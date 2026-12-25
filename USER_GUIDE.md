@@ -644,7 +644,7 @@ it in two ways:
 | Read a Modbus value (fermenter 101 temperature. 6600 is 66.00 °F) | `mbpoll -m tcp -a 1 -0 -1 -t 3 -r 101 10.20.10.12` |
 | Write a Modbus setpoint (bright tank 201 temperature. 3500 is 35.00 °F, and the start value is 3400) | `mbpoll -m tcp -a 1 -0 -1 -t 4 -r 114 10.20.10.12 3500` |
 | Read an OPC UA value from plc-brewhouse (1680 is 168.0 °F) | `/opt/ews-venv/bin/uaread -u opc.tcp://10.20.10.11:4840/openplc/opcua -n "ns=2;s=BH.HLT.TT01.PV"` |
-| Load a PLC program again | `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py upload --plc plc-cellar --host 10.20.10.12 --zip /opt/cherrymountain/ews/programs/plc-cellar.zip` (the PLC compiles for a few minutes) |
+| Load a PLC program again | `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py upload --plc plc-cellar --host 10.20.10.12 --zip /opt/cherrymountain/ews/programs/plc-cellar.zip` (the PLC compiles for a few minutes. It is stopped for that time, with all its outputs at 0: cooling and carbonation stop, and the filler holds without beer. After 5 minutes the built-in operator takes over until the program runs) |
 | Read and command a BACnet point | The BAC0 example in [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md#check-it-on-a-running-range) |
 
 | PLC | Address | Protocol to SCADA |

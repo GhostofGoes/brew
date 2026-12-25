@@ -9,6 +9,7 @@ The tests skip where the toolchain is not installed.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -108,6 +109,27 @@ def test_a_fill_ferments_rests_for_its_minutes_and_is_crashed(template: st_engin
     b.beer(1, 2.8, 34.0)
     b.scan(3000)
     assert b.stage(1) == CRASH  # it stays crashed until the vessel is empty
+
+
+def test_a_second_brew_on_top_of_finished_beer_ferments_again(template: st_engine.CompiledPlc) -> None:
+    """The stages went one way until the vessel was empty: a brew that topped up a
+    resting or crashed fermenter was crashed with its sugar still in it."""
+    b = Bench(template)
+    b.scan(3)
+    b.beer(3, 3.2, 68.0)
+    b.beer(4, 3.0, 50.0)
+    assert (b.stage(3), b.stage(4)) == (REST, CRASH)
+    for n in (3, 4):
+        b.beer(n, 9.6, 60.0)
+    b.scan(SETTLE - 10)
+    assert (b.stage(3), b.stage(4)) == (REST, CRASH)  # a reading that has not held yet
+    b.scan(10)
+    assert (b.stage(3), b.stage(4)) == (FERMENTING, FERMENTING)
+    assert b.setpoints(4) == (6100, 6100)  # up with the beer from here, not down to 34
+    # and the profile runs again from there
+    b.beer(4, 3.0, 66.0)
+    b.scan(SETTLE)
+    assert b.stage(4) == REST
 
 
 def test_the_crash_setpoint_falls_as_a_jacketed_tank_cools(template: st_engine.CompiledPlc) -> None:
@@ -255,6 +277,145 @@ def test_the_recipes_values_are_the_operators_within_limits(template: st_engine.
     assert 2800 <= b.setpoints(4)[0] <= 2830  # and no setpoint goes under the glycol at 28 degF
 
 
+def test_the_spunding_setpoint_moves_once_at_terminal_gravity(template: st_engine.CompiledPlc) -> None:
+    """The density meter's noise moved the valve between 1 and 12 psig, each time
+    venting an 11 psi head, while the beer passed 5 degP."""
+    b = Bench(template)
+    seen: list[int] = []
+    # a cold start reads 0 from every meter that has not been polled: the setpoint is
+    # the high one (it vents nothing), and a fermenting tank goes to 1 psig from there
+    for extract in [0.0, 9.6, *[5.02, 4.98] * 5, 5.19, 3.4, 5.2, 9.6]:
+        b.scan(2, CEL_FV103_DT01_PV=round(extract * 100))
+        sp = b.plc.get("CEL_FV103_PCV01_SP")
+        if not seen or seen[-1] != sp:
+            seen.append(sp)
+    assert seen == [2410, 1310, 2410, 1310]
+
+
+def test_a_warm_setpoint_does_not_take_the_carbonation_target_with_it(template: st_engine.CompiledPlc) -> None:
+    """At 60 degF the stone can reach 1.6 vol. The program wrote that back over the
+    operator's target, which stayed there when the tank was cold again."""
+    b = Bench(template)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1, CEL_BBT201_AT01_PV=200, CEL_BBT201_PT01_PV=2000)
+    b.scan(610)  # the CO2 inhibit's release delay
+    assert b.plc.get("CEL_BBT201_FCV01_OUT") == 1000
+    b.scan(5, CEL_BBT201_TT01_SP=6000)
+    assert b.plc.get("CEL_BBT201_FCV01_OUT") == 0  # 2.0 vol is over what 60 degF can hold
+    assert b.plc.get("CEL_BBT201_PT01_SP") <= 2520
+    assert b.plc.get("CEL_BBT201_AT01_SP") == 260
+    b.scan(5, CEL_BBT201_TT01_SP=3400)
+    assert b.plc.get("CEL_BBT201_AT01_SP") == 260 and b.plc.get("CEL_BBT201_FCV01_OUT") == 1000
+    b.scan(2, CEL_BBT201_AT01_SP=900)
+    assert b.plc.get("CEL_BBT201_AT01_SP") == 350  # the operator's range still holds
+
+
+def dose_scans(b: Bench, scans: int) -> int:
+    """Scans of the next ``scans`` with the dose valve open."""
+    open_ = 0
+    for _ in range(scans):
+        b.scan()
+        open_ += b.plc.get("CEL_DH_XV02_CMD")
+    return open_
+
+
+def test_an_entry_in_the_middle_of_a_dose_does_not_add_hops(template: st_engine.CompiledPlc) -> None:
+    """The dose timer started over after an entry held it: up to twice the hops."""
+    b = Bench(template)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1)
+    b.scan(610)
+    b.plc.set("CEL_DH_XC01_CMD", 1)
+    first = dose_scans(b, 300 + 450)  # a 30 s purge and most of the dose
+    assert 440 <= first <= 450 and b.plc.get("CEL_DH_XS01_STEP") == 2
+    b.plc.set("CEL_ENTRY_HS02_ENTRY", 1)
+    assert dose_scans(b, 1200) == 0
+    b.plc.set("CEL_ENTRY_HS02_ENTRY", 0)
+    rest = dose_scans(b, 1200)
+    assert first + rest == 600
+    assert b.plc.get("CEL_DH_XC01_CMD") == 0 and b.plc.get("CEL_DH_XS01_STEP") == 0
+
+
+def test_the_operator_can_stop_a_dose(template: st_engine.CompiledPlc) -> None:
+    b = Bench(template)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1)
+    b.scan(610)
+    b.plc.set("CEL_DH_XC01_CMD", 1)
+    assert dose_scans(b, 400) > 0
+    b.plc.set("CEL_DH_XC01_CMD", 0)
+    assert dose_scans(b, 100) == 0 and b.plc.get("CEL_DH_XS01_STEP") == 0
+    b.plc.set("CEL_DH_XC01_CMD", 1)  # a new request is a new, whole dose
+    assert dose_scans(b, 1200) == 600
+
+
+def violations(b: Bench) -> list[int]:
+    return [b.plc.get(f"CEL_ENTRY_XA0{n}_PV") for n in range(1, 7)]
+
+
+def test_a_write_to_a_locked_out_vessel_raises_its_violation(template: st_engine.CompiledPlc) -> None:
+    """An entered fermenter's spunding setpoint and the hop doser are locked out too,
+    but a write to them raised nothing."""
+    b = Bench(template)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1)
+    b.scan(610)
+    b.plc.set("CEL_DH_XC01_CMD", 1)
+    dose_scans(b, 400)
+    # a permit in the middle of a dose stops the dose and is no violation
+    b.plc.set("CEL_ENTRY_HS01_ENTRY", 1)
+    b.plc.set("CEL_ENTRY_HS02_ENTRY", 1)
+    b.scan(50)
+    assert b.plc.get("CEL_FV101_PCV01_SP") == 1210 and violations(b) == [0] * 6
+    b.scan(1, CEL_FV101_PCV01_SP=0)  # which shuts the valve that vents the head
+    b.scan(5)
+    assert violations(b) == [1, 0, 0, 0, 0, 0]
+    b.plc.set("CEL_ENTRY_HS01_ENTRY", 0)
+    b.scan(2)
+    assert violations(b) == [0] * 6
+    # the doser belongs to no vessel: every fermenter in entry alarms
+    b.plc.set("CEL_ENTRY_HS03_ENTRY", 1)
+    b.plc.set("CEL_ENTRY_HS05_ENTRY", 1)
+    b.scan(5, CEL_DH_XC01_CMD=0)
+    b.scan(1, CEL_DH_XV02_CMD=1)
+    b.scan(5)
+    assert violations(b) == [0, 1, 1, 0, 0, 0]
+
+
+def restarted(b: Bench, template: st_engine.CompiledPlc) -> Bench:
+    """The PLC after a stop and a start: every variable is back at its first value
+    but the ones declared VAR RETAIN, which the runtime carries over."""
+    kept = re.search(r"VAR RETAIN\n(.*?)END_VAR", b.plc.program.read_text(encoding="utf-8"), re.DOTALL)
+    assert kept is not None
+    names = [n.upper() for n in re.findall(r"^\s*(\w+)\s*:", kept.group(1), re.MULTILINE)]
+    assert names
+    new = Bench(template)
+    for name in names:
+        new.plc.set(name, b.plc.get(name))
+    return new
+
+
+def test_a_restart_of_the_plc_does_not_end_an_entry(template: st_engine.CompiledPlc) -> None:
+    """The permits and the violation alarms used to clear, and with them the
+    lockout of a vessel with a person in it."""
+    b = Bench(template)
+    b.scan(3)
+    b.plc.set("CEL_ENTRY_HS02_ENTRY", 1)
+    b.plc.set("CEL_ENTRY_HS05_ENTRY", 1)
+    b.scan(3)
+    b = restarted(b, template)
+    b.scan(1, CEL_FV102_TT01_PV=8000, CEL_BBT201_TT01_PV=8000)  # warm: both valves would open
+    b.scan(3)
+    assert [b.plc.get(f"CEL_ENTRY_XS0{n}_LOCKED") for n in range(1, 7)] == [0, 1, 0, 0, 1, 0]
+    assert b.plc.get("CEL_ENTRY_XS12_CIP_OK") == 0 and b.plc.get("CEL_ENTRY_XS11_CIP_OK") == 1
+    assert b.plc.get("CEL_FV102_TV01_CMD") == 0 and b.plc.get("CEL_BBT201_TV01_CMD") == 0
+    assert violations(b) == [0] * 6  # a start is no violation
+    b.scan(1, CEL_FV102_TV01_CMD=1)
+    b.scan(1)
+    b = restarted(b, template)
+    b.scan(3)
+    assert violations(b) == [0, 1, 0, 0, 0, 0]
+    b.plc.set("CEL_ENTRY_HS02_ENTRY", 0)
+    b.scan(2)
+    assert violations(b) == [0] * 6 and b.plc.get("CEL_ENTRY_XS02_LOCKED") == 0
+
+
 def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(template: st_engine.CompiledPlc) -> None:
     """Nine hours of the full plant's cellar with plc-cellar in control: before
     the profile, its fixed setpoints left every fermenter but FV-104 warm for
@@ -305,3 +466,41 @@ def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(te
     assert [alarm_s[n] for n in (1, 3, 4)] == [0, 0, 0]
     truth = fed.crew.truth()
     assert truth["racked_bbl"] >= 27.0 and truth["dirty_fills"] == {}
+
+
+@pytest.mark.parametrize("driver", ["autopilot", "plc-cellar"])
+def test_a_double_brew_day_makes_one_batch(template: st_engine.CompiledPlc, driver: str) -> None:
+    """Two brews of a brew day go into one fermenter 3 to 6 h apart, which is 6 to
+    12 days of fermentation at 48x. The batch used to end with the alcohol of one
+    brew, or stick at 9.6 degP in a vessel the profile had crashed."""
+    cfg = HelicsConfig.load(FULL / "helics.json")
+    cfg.federates["cellar"].sim["noise"] = False
+    fed = build(cfg, "cellar")
+    assert isinstance(fed, CellarFederate)
+    plc, scans = template.fresh(), 0
+    link = PlcLink("plc-cellar", plc, FULL / "tags.json")
+    plc.scan(0)
+    plc.set("CEL_PROFILE_KC01_SP", 36)  # 180 min of rest, at the 2 scans a second this test makes
+    fv = fed.cellar.fermenters["FV101"]
+    # knockouts at 0:00 and 5:40 (plc-brewhouse and the batch engine brew one after
+    # the other), 21 minutes each; the second mash is in 20 minutes after the first
+    second_brew = 340 * 60
+    full_at = 0.0
+    for second in range(0, 12 * 3600, 5):
+        flowing = second < 1260 or second_brew <= second < second_brew + 1260
+        fed.apply_input("brewhouse/knockout.gpm", 25.4 if flowing else 0.0)
+        fed.apply_input("brewhouse/batch.active", 1.0 if 2460 < second < second_brew + 1260 else 0.0)
+        if driver == "plc-cellar":
+            for _ in range(10):
+                scans += 1
+                plc.scan(scans * SCAN_NS)
+            link.scan(fed.values(), {"cellar": fed}, float(second))
+        fed.step(5.0)
+        if second == second_brew + 1260:
+            full_at = fv.gravity_plato
+            assert fv.level_pct > 99.0
+    assert fed.autopilot is (driver == "autopilot")
+    assert full_at > 15.5
+    assert fv.state is not None
+    assert fv.gravity_plato == pytest.approx(3.36, abs=0.15)
+    assert fv.state.ethanol == pytest.approx(46.7, rel=0.03)  # 5.9 % ABV, as one 30 bbl batch

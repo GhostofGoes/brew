@@ -28,7 +28,15 @@ from typing import Any, ClassVar, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from cherrymountain_sim.carbonation import equilibrium_volumes, site_gauge_psig
-from cherrymountain_sim.cellar import LITERS_PER_BBL, Cellar, Environment, InitialState, Sensor
+from cherrymountain_sim.cellar import (
+    AUTO_CRASH_H,
+    FERMENT_F,
+    LITERS_PER_BBL,
+    Cellar,
+    Environment,
+    InitialState,
+    Sensor,
+)
 from cherrymountain_sim.crew import CellarCrew, CrewSettings
 from cherrymountain_sim.timebase import DEFAULT_COMPRESSION, TimeBase
 
@@ -38,16 +46,20 @@ PA_PER_PSI: float = 6894.757
 SHARED_TYPES: frozenset[str] = frozenset({"hop-doser", "transfer-panel", "gas-relay"})
 #: Device types modeled as fermenters.
 FERMENTER_TYPES: frozenset[str] = frozenset({"fv-zone", "fv-vessel"})
+#: The hop port's CO2 purge valve (CEL.DH.XV01).
+HOP_PURGE_CMD: str = "hopdoser.purge_valve"
 #: The bas-vent gas-detection relay, an input from the building federate.
 CO2_RELAY_INPUT: str = "building/vent.co2_relay_ok"
 #: Cellar autopilot (no PLC): the recipe's profile by kinetic hours since pitch
 #: (§3.2, §9.4): ferment at 66 °F, free-rise to 70 °F for the diacetyl rest with
 #: the spunding valve sealed from day 4, cold crash to 34 °F from day 10.
 AUTO_REST_H: float = 96.0
-AUTO_CRASH_H: float = 240.0
 AUTO_HYST_F: float = 0.5
 AUTO_BBT_F: float = 34.0
 AUTO_CARB_VOL: float = 2.6
+#: The serving tank feeds the filler above this level, % (plc-cellar's
+#: BBT_FEED_MIN_LEVEL).
+AUTO_FEED_MIN_PCT: float = 5.0
 #: The stone closes this far above the target's equilibrium head pressure at
 #: the temperature setpoint (not the measured temperature, which swings with
 #: the glycol hysteresis), so gas that does not dissolve does not build up (psi).
@@ -69,8 +81,14 @@ NOISE_SIGMA: dict[str, float] = {
 #: Subscription key -> (Environment field, multiplier).
 INPUT_BINDINGS: dict[str, tuple[str, float]] = {
     "utilities/glycol.supply_f": ("glycol_supply_f", 1.0),
+    "utilities/glycol.pump_psig": ("glycol_psig", 1.0),
+    "utilities/co2.supply_psig": ("co2_supply_psig", 1.0),
     "building/cellar.temp_f": ("ambient_f", 1.0),
     "weather/pressure.kpa": ("ambient_psia", 1000.0 / PA_PER_PSI),
+    "brewhouse/knockout.gpm": ("knockout_gpm", 1.0),
+    "brewhouse/knockout.wort_out_f": ("knockout_f", 1.0),
+    "brewhouse/knockout.plato": ("knockout_plato", 1.0),
+    "brewhouse/batch.active": ("brews_active", 1.0),
 }
 #: Federate name -> "module:Class" (imported lazily, see federate_class).
 FEDERATES: dict[str, str] = {
@@ -96,8 +114,8 @@ def carb_head_limit_psia(temp_sp_f: float, volumes: float, ambient_psia: float) 
 
 def carb_max_volumes(temp_sp_f: float) -> float:
     """The highest carbonation target the stone can reach at ``temp_sp_f``
-    without building past AUTO_CARB_HEAD_MAX_PSIA: plc-cellar clamps AT01.SP to
-    it (its Carbonation block's VOL_MAX)."""
+    without building past AUTO_CARB_HEAD_MAX_PSIA: plc-cellar carbonates to the
+    lower of it and AT01.SP (its Carbonation block's VOL_MAX)."""
     return equilibrium_volumes(
         temp_sp_f, AUTO_CARB_HEAD_MAX_PSIA - AUTO_CARB_HEAD_MARGIN_PSI
     )
@@ -485,8 +503,6 @@ class CellarFederate(Federate):
         if key in INPUT_BINDINGS:
             attr, scale = INPUT_BINDINGS[key]
             setattr(env, attr, value * scale)
-        elif key == "brewhouse/knockout.gpm":
-            env.knockout_gpm = value
         elif key == "packaging/beer.draw_gpm":
             env.beer_draw_gpm = value
         elif key == CO2_RELAY_INPUT:
@@ -521,7 +537,7 @@ class CellarFederate(Federate):
         """``co2-release``: a leak at a fermenter (DESIGN.md §15.6)."""
         super().on_event(event)
         if event.type == "co2-release":
-            unit = str(event.params.get("fv", "FV-102")).replace("-", "")
+            unit = str(event.params.get("fv", "FV-102")).upper().replace("-", "")
             rate = event.params.get("rate", "high")
             gps = {"low": 2.0, "medium": 10.0, "high": 40.0}.get(str(rate), None)
             gps = float(rate) if gps is None else gps
@@ -540,13 +556,15 @@ class CellarFederate(Federate):
         if self.autopilot:
             self._autopilot()
         self.crew.step(self.t)
+        self.cellar.hop_purge = bool(self.commands.get(HOP_PURGE_CMD, False))
         self.cellar.step(wall_dt_s)
 
     def _autopilot(self) -> None:
         """What plc-cellar does, for runs without a PLC (DESIGN.md 9.6): glycol
         zones on/off around the recipe's setpoint for the fermentation stage,
-        spunding sealed from the diacetyl rest, bright tanks held at 34 °F, and
-        carbonation toward 2.6 vol, stopped while the CO2 relay is open (§6.7)
+        spunding sealed from the diacetyl rest, bright tanks held at 34 °F, the
+        serving tank's outlet open while it holds beer, and carbonation toward
+        2.6 vol, stopped while the CO2 relay is open (§6.7)
         and while the head is above :func:`carb_head_limit_psia` (so neither
         the high-pressure alarm nor the relief valve trips in normal running)."""
         ambient = self.cellar.env.ambient_psia
@@ -556,7 +574,7 @@ class CellarFederate(Federate):
                     fv.set_valve(zone, False)
                 continue
             age = fv.age_h
-            target = 66.0 if age < AUTO_REST_H else (70.0 if age < AUTO_CRASH_H else 34.0)
+            target = FERMENT_F if age < AUTO_REST_H else (70.0 if age < AUTO_CRASH_H else 34.0)
             for zone in ("side", "cone"):
                 temp = fv.zone_temp_f(zone)
                 if temp >= target + AUTO_HYST_F:
@@ -565,7 +583,9 @@ class CellarFederate(Federate):
                     fv.set_valve(zone, False)
             fv.spund_sp_psia = ambient + (12.0 if age >= AUTO_REST_H else 1.0)
         relay_ok = self.input(CO2_RELAY_INPUT, 0.0) >= 0.5
-        for bbt in self.cellar.bbts.values():
+        for unit, bbt in self.cellar.bbts.items():
+            serving = unit == self.crew.settings.serving
+            bbt.write("outlet_valve", serving and bbt.level_pct > AUTO_FEED_MIN_PCT)
             temp = float(bbt.read("temp_f"))
             if temp >= AUTO_BBT_F + AUTO_HYST_F:
                 bbt.write("valve", True)

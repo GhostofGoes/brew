@@ -51,10 +51,9 @@ start.
 **PLCs** ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback))
 
 - The full and lite programs in an OpenPLC runtime.
-- What a stopped or faulted runtime does to its outputs. If it drives them to
-  0, make 0 the safe state of every command or have the remote I/O hold on a
-  lost master, and correct [§6.7](DESIGN.md#67-cellar-co2-life-safety-interlock)
-  ([§19](DESIGN.md#19-risks-and-open-questions)).
+- That a stop or an upload writes 0 to every output, as it did with the pinned
+  runtime in a container ([§6.7](DESIGN.md#67-cellar-co2-life-safety-interlock)),
+  and that the retained values come back after a restart.
 - A VM reboot, the program starting by itself on a later boot, and the memory
   of a full-size compile (161 MiB steady and 361 MiB at the peak for a
   three-variable program).
@@ -184,6 +183,20 @@ start.
   that makes step 3 go on to step 6 would do it. A CIP circuit for the transfer
   lines (an eighth panel switch) is not modeled either
   ([§6.3](DESIGN.md#63-areas-equipment-and-control-strategies)).
+- **A transfer permissive in plc-cellar.** Today a transfer withdraws the CIP
+  permit, and nothing does the reverse. It needs one CIP-active bit per cellar
+  vessel from plc-utilities (a peer read, FC1, in the other direction than
+  today's), a selector for the route (only the pump's feedback says that a
+  transfer runs), and a permissive output in series with the pump's Hand
+  starter: off while a vessel on the route is in CIP or in entry, with an alarm
+  when the pump runs without it. The simulated crew must honor it. Put the new
+  tags after the `ENTRY` unit: the SOC rules name plc-cellar's coils by number
+  ([§6.6](DESIGN.md#66-cross-system-interactions)).
+- **Knockout inlets in plc-cellar.** One inlet valve per fermenter, closed while
+  the vessel is in entry, not cleaned, or in CIP. The cellar federate then skips
+  a closed inlet, so the wort goes where the batch engine reserved. Today the
+  engine only displays its choice, and nothing checks that the vessel is clean
+  ([§6.8](DESIGN.md#68-confined-space-entry-lockout)).
 - **Device logic in ot-sim `logic` blocks:** chiller staging, the BAS
   controllers' local interlocks, the PV limit, and the main relay's
   overcurrent trip. The first three run in the federates today
@@ -195,9 +208,6 @@ start.
   rollover state across a restart; set the brew-day flag
   (`PWR.DMD.XS03.BREWDAY`) that the demand reserve waits for; shed loads
   within EP-1 on the generator ([§7.3](DESIGN.md#73-power-control-plc-power)).
-- **The first scan of plc-cellar** writes a spunding setpoint before it has
-  read its inputs, the one defect left from the
-  [PLC review](plc-secure-coding-review.md).
 - **Alarm rationalization.** The 98 alarms are not yet at the 5/15/80 priority
   split, because only the important ones are rationalized
   ([§6.5](DESIGN.md#65-alarm-philosophy-isa-182)). The ci slice's hand-written
@@ -223,10 +233,12 @@ start.
 
 ## Simulation
 
-- **Ale fermentation.** The model is fitted to lager. Tune it so attenuation
-  from 16.1 to about 3 °P takes 5 to 6 days at 66 to 70 °F, and compare the
-  hop-creep rate and the altitude derating with brewer data
-  ([§9.3](DESIGN.md#93-models)).
+- **Brewer data.** Compare the ale's attenuation, the hop-creep rate, and the
+  altitude derating with it ([§9.3](DESIGN.md#93-models)).
+- **A dose of hops that reaches the beer.** The hop doser has no selector for
+  the fermenter, so a dose of plc-cellar's sequence changes no vessel. It needs a
+  selector tag after the `ENTRY` unit, and the cellar federate to add the dose to
+  that fermenter ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - **A grid-forming battery.** PV and the battery do not serve EP-1 in an
   outage ([§7.3](DESIGN.md#73-power-control-plc-power)).
 - **Tariff details:** holidays in the on-peak window, and riders
@@ -387,13 +399,12 @@ a defined start) and have no security layer on top: no practice is met by all
 of them. The plain defects the review found are fixed; what is left is the
 practices themselves, in the review's order of importance:
 - **State that survives a restart and an outside write** (practices 10, 15,
-  20). The entry permits and the entry-violation latches are plain coils: a
-  restart clears them, and one Modbus write clears them. Keep each in an
-  internal, retained variable and publish a copy, as plc-utilities does with the
-  CO₂ shutoff latch.
-- **What a stopped PLC does to its outputs** (practice 15). Unverified, and
-  it may be the opposite of what [§6.7](DESIGN.md#67-cellar-co2-life-safety-interlock)
-  assumes ([§19](DESIGN.md#19-risks-and-open-questions)).
+  20). plc-brewhouse's entry permits and violation latches are plain coils: a
+  restart clears them, and one Modbus write clears the latch. Keep each in an
+  internal, retained variable and publish a copy, as plc-cellar does, and as
+  plc-utilities does with the CO₂ shutoff latch. A permit in the cellar outlives
+  a restart, but it is the operator's own coil, so one Modbus write still ends
+  it (detected, not prevented).
 - **Timeouts and permissives in the PLC, not the HMI** (practices 3, 12). A
   brewhouse phase that waits on a process value has no PLC timeout, and the
   knockout's destination check is in the batch engine.
