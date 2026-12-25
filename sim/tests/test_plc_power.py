@@ -792,9 +792,10 @@ def test_an_outage_outlives_a_restart_of_the_field_devices(make_plc: Callable[[]
 
 def test_an_outage_with_all_four_breakers_open_is_one(make_plc: Callable[[], PlcEngine]) -> None:
     """Somebody who opens 52-M and the three feeders at once, through the relay or
-    rtu-der, leaves the same 0 in the relay's status word as a relay that has not been
-    read. EP-1 on the genset tells the two apart. Without that the site was dark and the
-    Power view said "genset exercise", with no load shed and no outage alarm."""
+    plc-power, leaves the same 0 in the relay's status word as a relay that has not been
+    read. EP-1 on the genset tells the two apart, at once: the ATS has waited its 10 s.
+    Without that the site was dark and the Power view said "genset exercise", with no
+    load shed and no outage alarm."""
     rig = Rig(make_plc(), "2026-07-15T08:00:00")
     rig.trust()
     rig.relay_read = False
@@ -802,8 +803,9 @@ def test_an_outage_with_all_four_breakers_open_is_one(make_plc: Callable[[], Plc
     rig.run(10)
     rig.plc.set("PWR_GEN_YS01_PV", 1)
     rig.plc.set("PWR_GEN_ZS01_PV", 1)
-    rig.run(60)
-    assert rig.get(SHED) and not rig.get(EXERCISE) and all(rig.get(trip) for trip in FEEDER_TRIPS)
+    for _ in range(60):
+        rig.scan()
+        assert rig.get(SHED) and not rig.get(EXERCISE) and all(rig.get(trip) for trip in FEEDER_TRIPS)
     rig.relay_read = True  # 52-M is closed again, and the feeders follow one by one
     rig.plc.set("PWR_MAIN_ZS01_PV", 1)
     rig.run(120)
@@ -844,22 +846,161 @@ def test_a_field_restart_during_the_restoration_sheds_and_recovers(
         assert not rig.get(SHED) and not any(rig.get(trip) for trip in FEEDER_TRIPS)
 
 
-@pytest.mark.parametrize("seconds", [5, 90, 150])
+@pytest.mark.parametrize("seconds", [5, 58, 90, 150])
 def test_a_second_opening_of_the_main_breaker_sheds_again(
     make_plc: Callable[[], PlcEngine], seconds: int
 ) -> None:
     """52-M opens again while the feeders are still held open after the first time. With
     every breaker open the relay's status word is 0, as it is before anybody has read the
-    relay. The shed must not wait for the next feeder to close on the dead bus."""
+    relay. The shed comes after the 3 s that every opening has, and no feeder closes on the
+    dead bus in them."""
     rig = Rig(make_plc(), "2026-07-15T08:00:00")
     rig.trust()
-    for closed, wait in ((0, 60), (1, seconds), (0, 2)):
+    for closed, wait in ((0, 60), (1, seconds)):
         rig.plc.set("PWR_MAIN_ZS01_PV", closed)
         rig.run(wait)
+    before = [rig.get(trip) for trip in FEEDER_TRIPS]
+    rig.plc.set("PWR_MAIN_ZS01_PV", 0)
+    for _ in range(3):
+        rig.scan()
+        assert [rig.get(trip) for trip in FEEDER_TRIPS] == before
+    rig.scan()
     assert rig.get(SHED) and all(rig.get(trip) for trip in FEEDER_TRIPS)
     rig.plc.set("PWR_MAIN_ZS01_PV", 1)
     rig.run(200)
     assert not rig.get(SHED) and not any(rig.get(trip) for trip in FEEDER_TRIPS)
+
+
+# -- short openings of 52-M ----------------------------------------------------------------------
+
+
+def _open_main(rig: Rig, seconds: float) -> bool:
+    """Open 52-M for ``seconds``, polled four times a second, and close it again. True if
+    plc-power took that for an outage: the shed bit, or a feeder that it moved."""
+    shed = False
+    before = [rig.get(trip) for trip in FEEDER_TRIPS]
+    rig.plc.set("PWR_MAIN_ZS01_PV", 0)
+    for _ in range(round(seconds * 4)):
+        rig.scan(0.25)
+        assert not rig.get("PWR_DMD_XS08_SERVICE") and rig.get("PWR_DMD_XS11_EP1DEAD")
+        assert rig.get(DISPATCH) == 0  # no order to a battery on a dead bus
+        shed = shed or bool(rig.get(SHED)) or [rig.get(trip) for trip in FEEDER_TRIPS] != before
+    rig.plc.set("PWR_MAIN_ZS01_PV", 1)
+    return shed
+
+
+@pytest.mark.parametrize(("seconds", "outage"), [(0.25, False), (1, False), (2.75, False), (3.5, True), (8, True)])
+def test_a_short_opening_of_the_main_breaker_is_no_outage(
+    make_plc: Callable[[], PlcEngine], seconds: float, outage: bool
+) -> None:
+    """One opening of a second used to shed the three feeders and to close them again
+    after 1, 2, and 3 minutes. The battery gets its next order as soon as the bus is back."""
+    rig = Rig(make_plc(), "2026-07-15T22:00:00", import_x10=300)
+    rig.trust()
+    assert rig.get(DISPATCH) == -300  # the overnight recharge
+    assert _open_main(rig, seconds) is outage
+    rig.scan(0.25)
+    assert not rig.get(SHED) and rig.get(DISPATCH) == -300
+    assert [rig.get(trip) for trip in FEEDER_TRIPS] == [int(outage)] * 3
+    seen = []
+    for _ in range(3):
+        rig.run(60.5, 0.25)
+        seen.append([rig.get(trip) for trip in FEEDER_TRIPS])
+    assert seen == ([[0, 1, 1], [0, 0, 1], [0, 0, 0]] if outage else [[0, 0, 0]] * 3)
+
+
+def test_a_breaker_that_opens_again_and_again_sheds_the_load(make_plc: Callable[[], PlcEngine]) -> None:
+    """Somebody trips 52-M for one second of every two. Each opening is short, and without
+    a count every motor and the boiler would start again every two seconds. The third is an
+    outage, and the load stays off for as long as it goes on and a minute more."""
+    rig = Rig(make_plc(), "2026-07-15T08:00:00")
+    rig.trust()
+    shed = []
+    for _ in range(60):
+        shed.append(_open_main(rig, 1))
+        rig.run(1, 0.25)
+        assert all(rig.get(trip) == shed[-1] for trip in FEEDER_TRIPS)
+    assert shed == [False] * 2 + [True] * 58
+    rig.run(58, 0.25)
+    assert all(rig.get(trip) for trip in FEEDER_TRIPS)
+    rig.run(2, 0.25)
+    assert [rig.get(trip) for trip in FEEDER_TRIPS] == [0, 1, 1]
+    assert not _open_main(rig, 1) and [rig.get(trip) for trip in FEEDER_TRIPS] == [0, 1, 1]
+    rig.run(200)
+    for _ in range(5):  # one a minute stays below the count
+        assert not _open_main(rig, 1)
+        rig.run(61, 0.25)
+
+
+def test_a_short_opening_starts_the_minute_of_the_next_feeder_again(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """An opening in the middle of the restoration opens no feeder that has closed, and
+    none closes during it, on a dead bus, or right after it."""
+    rig = Rig(make_plc(), "2026-07-15T08:00:00")
+    rig.trust()
+    assert _open_main(rig, 10)
+    rig.run(119, 0.25)
+    assert [rig.get(trip) for trip in FEEDER_TRIPS] == [0, 1, 1]
+    assert not _open_main(rig, 2.5)
+    rig.run(59, 0.25)
+    assert [rig.get(trip) for trip in FEEDER_TRIPS] == [0, 1, 1]
+    rig.run(2, 0.25)
+    assert [rig.get(trip) for trip in FEEDER_TRIPS] == [0, 0, 1]
+
+
+def test_an_overcurrent_trip_is_an_outage_at_once(make_plc: Callable[[], PlcEngine]) -> None:
+    """The relay does not close 52-M again by itself, and more than 800 A opened it: the
+    load must not come back all at once with the operator's Reset."""
+    rig = Rig(make_plc(), "2026-07-15T08:00:00")
+    rig.trust()
+    rig.plc.set("PWR_MAIN_YA01_PV", 1)
+    rig.plc.set("PWR_MAIN_ZS01_PV", 0)
+    rig.scan(0.25)
+    assert rig.get(SHED) and all(rig.get(trip) for trip in FEEDER_TRIPS)
+    rig.plc.set(RELAY_RESET, 1)
+    rig.run(3, 0.25)
+    assert rig.get(MAIN_TRIP) == 1
+    rig.scan(0.25)
+    assert rig.get(MAIN_TRIP) == 0
+    rig.plc.set("PWR_MAIN_YA01_PV", 0)
+    rig.plc.set("PWR_MAIN_ZS01_PV", 1)
+    rig.run(59, 0.25)
+    assert not rig.get(SHED) and all(rig.get(trip) for trip in FEEDER_TRIPS)
+
+
+@pytest.mark.parametrize("still_open", [True, False])
+def test_a_restart_of_the_plc_in_the_middle_of_an_opening(
+    make_plc: Callable[[], RestartablePlc], still_open: bool
+) -> None:
+    """A restart takes longer than a short opening, so one that is still there is an
+    outage at once. If 52-M is closed again, the restart sheds nothing."""
+    rig = Rig(make_plc(), "2026-07-15T08:00:00")
+    rig.trust()
+    rig.plc.set("PWR_MAIN_ZS01_PV", 0)
+    rig.run(1, 0.25)
+    rig.restart(dt.timedelta(seconds=8), **{feeder: 1 for feeder in FEEDERS}, PWR_MAIN_ZS01_PV=not still_open)
+    for _ in range(40):
+        rig.scan(0.25)
+        assert bool(rig.get(SHED)) is still_open
+        assert all(bool(rig.get(trip)) is still_open for trip in FEEDER_TRIPS)
+
+
+@pytest.mark.parametrize(("seconds", "stops"), [(2, False), (4, True)])
+def test_a_short_opening_does_not_end_the_weekly_exercise(
+    make_plc: Callable[[], PlcEngine], seconds: float, stops: bool
+) -> None:
+    rig = Rig(make_plc(), "2026-07-15T09:57:00")
+    rig.trust()
+    rig.run_until("2026-07-15T10:05:00")
+    _ats_on(rig.plc, True)
+    rig.scan()
+    assert rig.get(GEN_START) == 1
+    rig.plc.set("PWR_MAIN_ZS01_PV", 0)
+    rig.run(seconds, 0.25)
+    rig.plc.set("PWR_MAIN_ZS01_PV", 1)
+    rig.run(5, 0.25)
+    assert bool(rig.get(GEN_START)) is bool(rig.get(EXERCISE)) is (not stops)
 
 
 # -- the operator's controls on the Power view ------------------------------------------------

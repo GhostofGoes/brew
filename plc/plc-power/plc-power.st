@@ -7,6 +7,9 @@
     RTU-1) are held open (load shed). When the utility is back, they reclose in
     stages, one every FEEDER_STAGE. An ATS transfer with a healthy utility is
     the weekly exercise (or a genset-exercise event), not an outage: no shed.
+    An opening of 52-M that is shorter than RIDE_THROUGH is no outage either: the
+    feeders stay closed. The relay's overcurrent trip is one at once, and so is the
+    third opening (MAX_OPENINGS) with less than FEEDER_STAGE between them.
     The breaker outputs are trip commands (1 opens and holds open, 0 does
     nothing), so a stopped PLC, whose outputs all go to 0, opens no breaker.
     A remote I/O that has not been read is no outage: before the first poll, and
@@ -79,6 +82,8 @@ PROGRAM plc_power
 
   VAR CONSTANT
     FEEDER_STAGE : TIME := T#60s;   (* between feeder recloses after an outage *)
+    RIDE_THROUGH : TIME := T#3s;    (* a shorter opening of 52-M is no outage *)
+    MAX_OPENINGS : INT := 3;        (* this many openings, less than FEEDER_STAGE apart, are one *)
     CAP_MARGIN : DINT := 100;       (* 10 kW below the cap *)
     BESS_MAX : DINT := 1000;        (* 100 kW *)
     SOC_EMPTY : DINT := 100;        (* 10 % *)
@@ -120,6 +125,11 @@ PROGRAM plc_power
     shed : BOOL;
     utility_lost : BOOL := FALSE;   (* as last read from the ATS *)
     main_open : BOOL := FALSE;      (* as last read from the 52-M relay *)
+    was_open : BOOL := FALSE;
+    openings : INT := 3;            (* of 52-M in a row. MAX_OPENINGS at a start: an opening that
+                                       outlasts a restart of the PLC was not short *)
+    open_timer : TON;
+    closed_timer : TON;
     outage : BOOL;
     outage_hold : BOOL;             (* ATS still on the genset after a utility loss *)
     stage : INT := 3;               (* feeders reclosed so far after an outage *)
@@ -181,8 +191,20 @@ PROGRAM plc_power
     main_open := NOT PWR_MAIN_ZS01_PV;
   ELSIF io_ready.Q AND PWR_GEN_ZS01_PV AND NOT ex_cmd THEN
     main_open := TRUE;
+    openings := MAX_OPENINGS;                (* the ATS has waited longer than RIDE_THROUGH *)
   END_IF;
-  outage := utility_lost OR main_open;
+  (* A short opening of 52-M is ridden through. It does not come back by itself after its
+     overcurrent trip, and a breaker that opens again and again is not left to the loads. *)
+  closed_timer(IN := NOT main_open, PT := FEEDER_STAGE);
+  IF closed_timer.Q THEN
+    openings := 0;
+  END_IF;
+  IF main_open AND NOT was_open THEN
+    openings := MIN(openings + 1, MAX_OPENINGS);
+  END_IF;
+  was_open := main_open;
+  open_timer(IN := main_open, PT := RIDE_THROUGH);
+  outage := utility_lost OR (main_open AND (open_timer.Q OR PWR_MAIN_YA01_PV OR openings >= MAX_OPENINGS));
   IF outage THEN
     outage_hold := TRUE;
   ELSIF NOT PWR_GEN_ZS01_PV THEN
@@ -194,12 +216,13 @@ PROGRAM plc_power
   (* The ATS stays on the emergency side when the set runs dry, so EP-1 has the
      genset only while the ATS is there and the set runs. The ATS controller's month
      is never 0: with a 0 there it has not been read, and says nothing. *)
-  PWR_DMD_XS11_EP1DEAD := PWR_GEN_KI03_PV > 0 AND (outage OR PWR_GEN_ZS01_PV)
+  PWR_DMD_XS11_EP1DEAD := PWR_GEN_KI03_PV > 0 AND (utility_lost OR main_open OR PWR_GEN_ZS01_PV)
     AND NOT (PWR_GEN_ZS01_PV AND PWR_GEN_YS01_PV);
   IF shed THEN
     stage := 0;
   END_IF;
-  stage_timer(IN := (NOT shed) AND stage < 3, PT := FEEDER_STAGE);
+  (* No feeder closes on a dead bus, so an opening of 52-M starts the minute again. *)
+  stage_timer(IN := (NOT shed) AND (NOT main_open) AND stage < 3, PT := FEEDER_STAGE);
   IF stage_timer.Q THEN
     stage := stage + 1;
     stage_timer(IN := FALSE, PT := FEEDER_STAGE);
@@ -317,8 +340,8 @@ PROGRAM plc_power
     charge := MAX(charge, MIN(recharge_rate, MAX(cap - site_import, 0)));
   END_IF;
   dispatch := discharge - charge;
-  IF shed THEN
-    dispatch := 0;  (* the inverters are disconnected during an outage *)
+  IF shed OR main_open THEN
+    dispatch := 0;  (* the inverters are disconnected while the bus is dead *)
   END_IF;
   PWR_BESS_JC01_SP := DINT_TO_INT(dispatch);
 

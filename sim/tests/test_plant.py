@@ -8,16 +8,23 @@ import json
 import socket
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import pytest
 
 from cherrymountain_sim import packaging, simctl, utilities
 from cherrymountain_sim.brewhouse import BrewhouseFederate
 from cherrymountain_sim.building import BuildingFederate
-from cherrymountain_sim.federate import CellarFederate, ClockConfig, HelicsConfig, build
+from cherrymountain_sim.federate import (
+    CellarFederate,
+    ClockConfig,
+    Federate,
+    HelicsConfig,
+    Value,
+    build,
+)
 from cherrymountain_sim.groundtruth import TruthWriter
 from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.plcloop import PlcEngine, PlcLink
@@ -1245,33 +1252,148 @@ def test_plc_power_knows_when_ep1_is_dark(
     assert late == []  # the PLC reads the devices a second later
 
 
+class Rogue:
+    """Another Modbus client on FIELD-PWR that writes a trip after plc-power's own write in
+    the seconds of ``at``, so that the breaker is open in those steps."""
+
+    point: str
+    at: set[int]
+
+    def __init__(self, point: str) -> None:
+        self.point = point
+        self.at = set()
+
+    def scan(self, values: Mapping[str, Value], feds: Mapping[str, Federate], t_s: float) -> None:
+        if round(t_s) in self.at:
+            feds["power"].write(self.point, True)
+
+
+def _attacked(full: HelicsConfig, plc: PlcEngine, point: str) -> tuple[LocalFederation, PowerFederate, Rogue]:
+    """The power federate with plc-power and a :class:`Rogue`, on a sunny noon with the
+    boiler on, so that the PV runs and the battery holds the demand cap. plc-power has run
+    for more than a minute: before that it takes every opening of 52-M for an outage."""
+    clock = ClockConfig(start="2026-07-16T12:00:00-06:00", speedup=1.0)
+    rogue = Rogue(point)
+    link = PlcLink("plc-power", plc, GENERATED / "full" / "tags.json")
+    lf = LocalFederation(full.model_copy(update={"clock": clock}), ["power"], [link, cast("PlcLink", rogue)])
+    power = lf.feds["power"]
+    assert isinstance(power, PowerFederate)
+    keys = {ld.name: ld.key for ld in power.cfg.loads}
+    lf.values |= {keys["boiler"]: 220.0, keys["chiller"]: 60.0, "weather/ghi.wm2": 400.0}
+    lf.run(90)
+    assert power.grid.pv_kw > 20.0 and power.grid.bess_kw > 20.0
+    return lf, power, rogue
+
+
+FEEDER_BUSES: tuple[str, ...] = ("boiler", "pkg", "rtu")
+
+
 @pytest.mark.parametrize("point", ["relay-main.trip", "msb.boiler_trip"])
 def test_a_single_rogue_trip_lasts_one_step(
     full: HelicsConfig, make_plc: Callable[[], PlcEngine], point: str
 ) -> None:
-    """One DNP3 trip that lands between two writes of plc-power opens the breaker for
-    a step. A feeder comes straight back. After 52-M, plc-power has seen an outage: it
-    sheds the three feeders and closes them one a minute (DESIGN.md 7.5)."""
-    clock = ClockConfig(start="2026-07-16T12:00:00-06:00", speedup=1.0)
-    config = full.model_copy(update={"clock": clock})
-    link = PlcLink("plc-power", make_plc(), GENERATED / "full" / "tags.json")
-    lf = LocalFederation(config, ["power"], [link])
-    power = lf.feds["power"]
-    assert isinstance(power, PowerFederate)
-    feeders = ("boiler", "pkg", "rtu")
-    lf.run(20)
-    link.scan(lf.values, lf.feds, lf.t)
-    power.write(point, True)
-    power.step(1.0)
-    lf.values.update(power.values())
-    lf.t += 1.0
-    assert not power.energized["boiler"]
-    lf.run(1)
-    assert power.energized["msb"]
-    outage = point == "relay-main.trip"
-    assert [power.energized[b] for b in feeders] == [not outage] * 3
+    """One Modbus trip that lands between two writes of plc-power opens the breaker for a
+    step, and the load is back in the next one (DESIGN.md 7.3). After 52-M the PV and the
+    battery still wait their 300 s (IEEE 1547), and take up the demand cap again."""
+    plc = make_plc()
+    lf, power, rogue = _attacked(full, plc, point)
+    rogue.at = {round(lf.t)}
+    main = point == "relay-main.trip"
+    lf.step(1.0)
+    assert not power.energized["boiler"] and power.energized["pkg"] is not main
+    orders: list[int] = []
+    for second in range(320):
+        lf.step(1.0)
+        assert all(power.energized.values()) and not plc.get("PWR_DMD_XS02_SHED"), second
+        orders.append(plc.get("PWR_BESS_JC01_SP"))
+        if main and second < 299:
+            assert power.grid.pv_kw == power.grid.bess_kw == 0.0
+    assert orders[0] == 0 and all(order > 0 for order in orders[1:])  # no load, no order
+    assert power.grid.pv_kw > 20.0 and power.grid.bess_kw > 20.0
+    assert not power.gen_runs and not power.grid.gen_running
+
+
+@pytest.mark.parametrize(("seconds", "outage"), [(2, False), (5, True), (15, True)])
+def test_a_longer_opening_of_the_main_breaker_is_an_outage(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine], seconds: int, outage: bool
+) -> None:
+    """plc-power leaves the feeders closed for the first 3 s. After a longer opening it
+    closes them one a minute; after one of 15 s it waits for the ATS to go back first."""
+    plc = make_plc()
+    lf, power, rogue = _attacked(full, plc, "relay-main.trip")
+    rogue.at = set(range(round(lf.t), round(lf.t) + seconds))
+    lf.run(seconds)
+    assert not power.energized["msb"] and bool(plc.get("PWR_DMD_XS02_SHED")) is outage
+    transferred = seconds > 10
+    assert power.grid.on_emergency is transferred is power.energized["ep1"]
+    back: dict[str, int] = {}
+    for second in range(400):
+        lf.step(1.0)
+        assert power.energized["msb"]
+        for bus in FEEDER_BUSES:
+            if power.energized[bus]:
+                back.setdefault(bus, second)
+    first = 60 + 120 * transferred
+    expected = {bus: first + 60 * n if outage else 0 for n, bus in enumerate(FEEDER_BUSES)}
+    assert {bus: pytest.approx(at, abs=3) for bus, at in expected.items()} == back
+
+
+def test_a_loss_of_the_utility_is_an_outage_at_once(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine]
+) -> None:
+    """The ride-through is for 52-M alone: the ATS reports the utility itself."""
+    plc = make_plc()
+    lf, power, _ = _attacked(full, plc, "relay-main.trip")
+    for action in ("open", "close"):
+        power.handle_message(json.dumps({"event": {"type": "utility-breaker", "params": {"action": action}}}))
+        lf.step(1.0)
+    lf.step(1.0)
+    assert power.energized["msb"] and not any(power.energized[bus] for bus in FEEDER_BUSES)
     lf.run(200)
-    assert all(power.energized[b] for b in feeders)
+    assert all(power.energized[bus] for bus in FEEDER_BUSES)
+
+
+def test_repeated_trips_of_the_main_breaker_take_the_load_off(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine]
+) -> None:
+    """52-M opens for one second of every two. From the third opening on the feeders stay
+    open, and the boiler is back a minute after the last one."""
+    plc = make_plc()
+    lf, power, rogue = _attacked(full, plc, "relay-main.trip")
+    start = round(lf.t)
+    rogue.at = set(range(start, start + 60, 2))
+    starts = []  # the seconds in which the boiler has power again
+    for second in range(60):
+        lf.step(1.0)
+        if power.energized["boiler"]:
+            starts.append(second)
+    assert starts == [1, 3]
+    lf.run(55)
+    assert power.energized["msb"] and not any(power.energized[bus] for bus in FEEDER_BUSES)
+    lf.run(8)
+    assert power.energized["boiler"] and not power.energized["pkg"]
+    lf.run(125)
+    assert all(power.energized[bus] for bus in FEEDER_BUSES)
+
+
+def test_a_short_opening_leaves_an_exercise_running(
+    full: HelicsConfig, make_plc: Callable[[], PlcEngine]
+) -> None:
+    """EP-1 is on the genset, so it does not notice, and the ATS stays there until the
+    test is over. The record says that an outage fell into the run."""
+    plc = make_plc()
+    lf, power, rogue = _attacked(full, plc, "relay-main.trip")
+    power.handle_message(json.dumps({"event": {"type": "genset-exercise", "params": {"duration": 120}}}))
+    lf.run(60)
+    assert power.grid.exercising
+    rogue.at = {round(lf.t)}
+    for _ in range(60):
+        lf.step(1.0)
+        assert power.energized["ep1"] and power.grid.on_emergency
+        assert not plc.get("PWR_DMD_XS02_SHED") and plc.get("PWR_DMD_XS04_EXERCISE")
+    lf.run(400)
+    assert not power.grid.on_emergency and not plc.get("PWR_DMD_XS04_EXERCISE")
+    assert [run.kind for run in power.gen_runs] == ["emergency"]
 
 
 def test_a_genset_exercise_event_is_not_an_outage_to_plc_power(

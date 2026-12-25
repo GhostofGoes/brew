@@ -23,6 +23,8 @@ NS: Final[int] = 1_000_000_000
 
 #: The ST's constants (``VAR CONSTANT``), in the units the ST uses.
 FEEDER_STAGE_NS: Final[int] = 60 * NS
+RIDE_THROUGH_NS: Final[int] = 3 * NS
+MAX_OPENINGS: Final[int] = 3
 CAP_MARGIN: Final[int] = 100
 BESS_MAX: Final[int] = 1000
 SOC_EMPTY: Final[int] = 100
@@ -96,6 +98,10 @@ class PlcPowerModel:
     io_ready: Ton
     utility_lost: bool
     main_open: bool
+    was_open: bool
+    openings: int
+    open_timer: Ton
+    closed_timer: Ton
     reset_timer: Ton
     bess_off: bool
     outage_hold: bool
@@ -123,6 +129,10 @@ class PlcPowerModel:
         self.io_ready = Ton()
         self.utility_lost = False
         self.main_open = False
+        self.was_open = False
+        self.openings = MAX_OPENINGS
+        self.open_timer = Ton()
+        self.closed_timer = Ton()
         self.reset_timer = Ton()
         self.bess_off = False
         self.outage_hold = False
@@ -196,7 +206,8 @@ class PlcPowerModel:
     def _outage(self, v: defaultdict[str, int], time_ns: int) -> bool:
         """Load shed: an outage, or the ATS still on the genset after one. The last
         judgement stands while a device has not been read (all its inputs are 0). With a
-        feeder held open the relay's 0 can be real, so it counts as an open 52-M."""
+        feeder held open the relay's 0 can be real, so it counts as an open 52-M. A short
+        opening of 52-M is no outage, unless the relay tripped or it is the third in a row."""
         ats_read = self.io_ready(v["PWR_GEN_KI03_PV"] > 0, IO_SETTLE_NS, time_ns)
         if ats_read:
             self.utility_lost = not v["PWR_GEN_ZS02_PV"]
@@ -205,7 +216,15 @@ class PlcPowerModel:
             self.main_open = not v["PWR_MAIN_ZS01_PV"]
         elif ats_read and v["PWR_GEN_ZS01_PV"] and not self.ex_cmd:
             self.main_open = True  # all four breakers are open
-        outage = self.utility_lost or self.main_open
+            self.openings = MAX_OPENINGS
+        if self.closed_timer(not self.main_open, FEEDER_STAGE_NS, time_ns):
+            self.openings = 0
+        if self.main_open and not self.was_open:
+            self.openings = min(self.openings + 1, MAX_OPENINGS)
+        self.was_open = self.main_open
+        long = self.open_timer(self.main_open, RIDE_THROUGH_NS, time_ns)
+        real = long or bool(v["PWR_MAIN_YA01_PV"]) or self.openings >= MAX_OPENINGS
+        outage = self.utility_lost or (self.main_open and real)
         if outage:
             self.outage_hold = True
         elif not v["PWR_GEN_ZS01_PV"]:
@@ -214,7 +233,9 @@ class PlcPowerModel:
         v["PWR_DMD_XS02_SHED"] = int(shed)
         v["PWR_DMD_XS08_SERVICE"] = v["PWR_GEN_ZS02_PV"] & v["PWR_MAIN_ZS01_PV"]
         on_genset = v["PWR_GEN_ZS01_PV"] and v["PWR_GEN_YS01_PV"]
-        off_service = v["PWR_GEN_KI03_PV"] > 0 and (outage or v["PWR_GEN_ZS01_PV"])
+        off_service = v["PWR_GEN_KI03_PV"] > 0 and (
+            self.utility_lost or self.main_open or v["PWR_GEN_ZS01_PV"]
+        )
         v["PWR_DMD_XS11_EP1DEAD"] = int(bool(off_service) and not on_genset)
         return shed
 
@@ -222,7 +243,8 @@ class PlcPowerModel:
         """Staged feeder restoration and the operator's reset of the 52-M relay."""
         if shed:
             self.stage = 0
-        if self.stage_timer(not shed and self.stage < 3, FEEDER_STAGE_NS, time_ns):
+        restoring = not shed and not self.main_open and self.stage < 3
+        if self.stage_timer(restoring, FEEDER_STAGE_NS, time_ns):
             self.stage += 1
             self.stage_timer(False, FEEDER_STAGE_NS, time_ns)
         v["PWR_DMD_XS07_RELAYRESET"] &= v["PWR_MAIN_YA01_PV"]
@@ -327,7 +349,7 @@ class PlcPowerModel:
                 rate = BESS_MAX
             charge = max(charge, min(rate, max(cap - site_import, 0)))
         dispatch = discharge - charge
-        if shed:
+        if shed or self.main_open:
             dispatch = 0
         v["PWR_BESS_JC01_SP"] = dispatch
 
