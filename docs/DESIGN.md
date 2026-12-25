@@ -3888,7 +3888,7 @@ brew/
 ├── tools/lint/                     # image-script and systemd-unit lint helpers (run by prek)
 ├── tools/ci/                       # scripts of the Images workflow
 ├── tools/arm64/                    # builds an image config for an arm64 phenix host (§15.7)
-├── tests/{integration,soc,bacnet,brand}/ # CI-slice and render checks; SOC detection, Wazuh, vendor-access, and WireGuard tests; the ot-sim BACnet module's tests; the brand on each screen
+├── tests/{integration,soc,bacnet,otsim,brand}/ # CI-slice and render checks; SOC detection, Wazuh, vendor-access, and WireGuard tests; the tests of ot-sim's BACnet and I/O modules; the brand on each screen
 ├── brand/                          # the brewery's mark, colors, and wallpaper (§15.11)
 ├── spikes/                         # spike kits (bacnet, bbmd, fuxa, malcolm, otsim-noble, serial, vyos-ipsec, autotunnel, thehive) and their CI images (ci); openplc-v4 and viz3d are retired
 └── .yamllint-block-style.yml       # block-style rule for phenix YAML
@@ -4343,10 +4343,10 @@ what to check, and how to run an exercise.
 
 **Host prerequisites** ([USER_GUIDE.md §2](../USER_GUIDE.md#2-prepare-the-host)).
 The full variant is sized for a host with 32 or more cores and 512 GB RAM: its VMs take 160 GB (69 GB for lite;
-[§11](#11-node-inventory-and-resources)) and the phenix fork
+[§11](#11-node-inventory-and-resources)). The host runs the phenix fork
 ([§16](#16-new-and-extended-software)). Image storage:
-twelve qcow2 images of 8 to 64 GB virtual size; compressed they take roughly
-40 GB, and each running VM adds a copy-on-write overlay that grows with its
+fourteen published qcow2 images of 8 to 64 GB virtual size; compressed they take
+about 32 GB (December 2026), and each running VM adds a copy-on-write overlay that grows with its
 writes (Malcolm and Wazuh the most), so keep about 150 GB free; the `kali-purple`
 image is one more, 80 GB virtual. **Host fit:** the full variant asks 68 vCPUs (2.1×
 overcommit on 32 cores; most nodes idle) and 160 GB, under a third of the
@@ -4393,8 +4393,10 @@ health script again every 15 s, for up to 10 minutes, and prints the last
 answer. A PLC that is still compiling when its test runs fails that pass; run
 SoH again.
 
-**Reset between exercises.** `phenix experiment stop` then `start` gives a
-fresh range. phenix runs every node as a snapshot (`snapshot` defaults to
+**Reset between exercises.** A stop and a new start, with `phenix workflow apply` or
+on the phenix page, give a fresh range. (`phenix experiment start` and `restart` run
+outside the web server, so they open no forwards and the app's five-minute refresh
+does not run.) phenix runs every node as a snapshot (`snapshot` defaults to
 true, `setDefaults` in `types/version/v1/node.go`), and at each start it makes
 a new overlay from the image and injects the files again
 (`minimega_script.tmpl`). So every start is a first boot: the federates begin
@@ -4486,8 +4488,8 @@ SCORCH run that clears the evidence stores without a restart.
   that the weather federate could miss. The pyzmq rebuild
   ([§12.3](#123-ot-sim-field-devices)) removes the known cause for the I/O
   modules.
-- *Restarting the federation.* `phenix experiment restart` is the simple path,
-  and it is a fresh range: the evidence stores start empty. To keep them,
+- *Restarting the federation.* A stop and a new start of the experiment is the
+  simple path, and it is a fresh range: the evidence stores start empty. To keep them,
   restart only the federation. Every federate has to leave before the first one
   comes back:
   1. On every sim node: `systemctl stop 'cm-federate@*'` (`cm-cellar` in ci).
@@ -5118,7 +5120,7 @@ reach a plant like this, and the row says why.
 | Rule | What it requires of a brewery like this | Range |
 |---|---|---|
 | 26 U.S.C. 5051(a)(2); 27 CFR 25.152 | Federal excise at $3.50/bbl on the first 60,000 bbl for a brewer producing not more than 2,000,000 bbl a year (no end date since Pub. L. 116-260); the general rate is $18/bbl. The brewer's notice, bond, and bonded premises of Part 25 come with it | Documented. The tax estimate is in [§5.3](#53-best-practices-encoded) |
-| 27 CFR 25.292, 25.293 | Daily records of materials, beer produced, bottled, racked, removed taxpaid and tax-free, returned, lost, destroyed, and tests of measuring devices, with daily summaries | Recorded in part: the packaging federate's bottle, case, and keg counts and the batch counts; FUXA's daily production report is the record ([§12.2](#122-fuxa-two-instances)). Materials, losses, and returns are not modeled |
+| 27 CFR 25.292, 25.293 | Daily records of materials, beer produced, bottled, racked, removed taxpaid and tax-free, returned, lost, destroyed, and tests of measuring devices, with daily summaries | Recorded in part: the packaging federate's bottle, case, and keg counts and the batch counts; FUXA's daily production report is to be the record once it is built ([§12.2](#122-fuxa-two-instances)). Materials, losses, and returns are not modeled |
 | 27 CFR 25.297 | Brewer's Report of Operations, quarterly for a brewer owing not more than $50,000 a year | Documented |
 | 27 CFR 25.300 | Records kept at the brewery, available in business hours, for not less than three years (TTB may add three); data-processing copies elsewhere must be retrievable within five business days | Recorded: the historian's `records` bucket keeps a daily copy of the packaging counts, rejects, BBT levels, and fermenter extract for three years, while the raw buckets keep 30 days ([§12.4](#124-historian-and-engineering-workstation)) |
 | 27 CFR 25.142, 25.156, 25.157, 25.158 | Bottle marks (brewer, net contents, nature, place); net contents exact except for good-commercial-practice filling variation, and the quarterly barrel equivalent within 0.5 %; a keg more than 2 % over its rating taxed on the actual quantity; bottled beer computed from the case table (24 × 12 fl oz = 0.07258 bbl) to five decimals | Modeled and Recorded: the fill-level model, the quarterly variance, and the TTB barrel figures ([§9.6](#96-implementation-status-and-validation)) |
@@ -5245,7 +5247,7 @@ lists everything that is left to do.
 | Risk | Mitigation |
 |---|---|
 | OpenPLC v4 writes 0 to every output when it stops, on a program upload as well ([§9.6](#96-implementation-status-and-validation)). An output whose 0 is not safe is then a hazard: plc-power's breaker commands were close commands, so a stop opened the main breaker | Seen in Docker on v4.3.2. The breaker outputs are trip commands now ([§7.3](#73-power-control-plc-power)); keep 0 the safe value of every new output. Open: confirm it at the field devices on the first VM run |
-| The PLC programs have no security layer: no practice of the Top 20 Secure PLC Coding Practices is met by all of them. For example, a PLC restart or one Modbus write clears the brewhouse's entry permits, and one Modbus write ends an entry permit in the cellar ([the PLC review](plc-secure-coding-review.md), F1) | Open: the review's findings are the list for [future work](FUTURE_WORK.md#plc-programs-that-follow-the-top-20-secure-plc-coding-practices); the plain defects it found are fixed |
+| The PLC programs have no security layer: no practice of the Top 20 Secure PLC Coding Practices is met by all of them. For example, a PLC restart or one anonymous OPC UA write clears the brewhouse's entry permits, and one Modbus write ends an entry permit in the cellar ([the PLC review](plc-secure-coding-review.md), F1) | Open: the review's findings are the list for [future work](FUTURE_WORK.md#plc-programs-that-follow-the-top-20-secure-plc-coding-practices); the plain defects it found are fixed |
 | OpenPLC v4 has no documented unattended ST → ZIP path, and plugin configs live inside the ZIP | Headless `build_zip.sh` with strucpp pinned; `generated_debug.cpp` required; configs in `conf/`; OPC UA configs derived from the debug map (§12.1). v3 fallback retired. All five full programs load and run in Docker (`tests/integration/plc_zips.py`). Open: a VM reboot |
 | FUXA project JSON schema is undocumented and changes between releases | Pin the version; generate from a skeleton exported by that version. `cm-fuxa-check` keeps the projects current in CI; the import is tested by hand in a real FUXA (the Docker integration test, [§17](#17-testing-and-validation)) |
 | Three Modbus addressing conventions | `plantgen` single source; CI gap/mismatch checks |
@@ -5273,7 +5275,7 @@ lists everything that is left to do.
 | Hardened systemd units are verified offline only | A seccomp emulation of the unit sandboxes checks them; it found that every HELICS federate died under `cm-federate@.service` (no `AF_NETLINK` for `getifaddrs`; `sched_setscheduler` and `mbind` are in the filtered `@resources`) and that `cm-bbmd.service` killed the BBMD at import (readline calls `setfsuid`), both fixed. A later review found four more of the kind, also fixed: `cm-wazuh-provision.service` filtered `setpriority`, which PAM calls in every `runuser`, and lacked the `@pkey` calls of the dashboard's Node 18 tool; `cm-guacamole.service` had no `HOME`, without which the Docker CLI under `ProtectHome` does not find its compose plugin; `fuxa.service` hid the directory where FUXA's OPC UA client keeps its certificates; and `cm-malcolm-provision` read `/proc/meminfo`, which `ProcSubset=pid` hides. The first VM run checks `DynamicUser` with `StateDirectory`, read-only paths, `MemoryDenyWriteExecute`, and `ProcSubset=pid` on `fuxa.service`, the federate units, and the Wazuh provisioning unit's Java tools at runtime, because `systemd-analyze` cannot |
 | `CM_REF` in `cm-sim` trails `sim/` changes (`OTSIM_REF` is pinned to ot-sim `15ce846f`) | It did trail once: with that image the cellar and packaging federates stopped at their first step. `cm-sim` now records the tree ids of the two packages (`sim/cherrymountain_sim`, `viz/cherrymountain_viz`) at `CM_REF`, and a test fails from the commit after a change to either until the pin and the ids move (`tests/soc/test_image_python.py`) |
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |
-| Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `f4e4ceb`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; FUXA itself against the range's own OPC UA and S7 servers; the new SCORCH runs; and the five PLC programs against their field devices |
+| Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `d1fa8ec0`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; FUXA itself against the range's own OPC UA and S7 servers; the new SCORCH runs; and the five PLC programs against their field devices |
 | plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; and the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, which the operator does and no program |
 | rtu-der's DNP3 map exposes the trip commands of the relay-main breaker and the MSB feeders (BO 0-3) and the site's own setpoints to the utility master, because plantgen maps every FIELD-PWR point | Detection (Suricata 9000138/9000139, Zeek `DNP3_Breaker_Command`); open: a utility-only FEP map in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config |
 | OpenPLC's `modbus_master` keeps the last input value on a lost RIO link (`error_handling: keep-last-value`), so an interlock input such as the cellar CO₂ relay holds its last state when rio-cellar is unreachable | Open: a RIO heartbeat point (a counter the RIO increments) that each PLC watches, failing its interlocks safe on a stale count ([§6.7](#67-cellar-co2-life-safety-interlock)) |

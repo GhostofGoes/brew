@@ -9,8 +9,8 @@ the review" says a finding was reproduced and fixed. Bringing the programs into 
 with the practices is future work
 ([FUTURE_WORK.md](FUTURE_WORK.md#plc-programs-that-follow-the-top-20-secure-plc-coding-practices)).
 
-File and line references are to the tree at commit `d5520d1`, before the fixes
-below; `git show d5520d1:<path>` shows a cited line.
+File and line references are to the tree at commit `aa1685a6`, before the fixes
+below; `git show aa1685a6:<path>` shows a cited line.
 
 ## Since the review
 
