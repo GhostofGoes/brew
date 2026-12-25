@@ -32,7 +32,7 @@ describes how to propose a change and what a change must pass before it merges.
     git remote add upstream https://github.com/GhostofGoes/brew.git
     ```
 
-4. **Install the Hooks**: Install the dev tooling and register the git hooks once:
+4. **Install the Hooks**: Install the dev tooling and register the git hooks once. It installs prek with [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/), or with pip in an active virtual environment (Debian and Ubuntu do not let pip install into the system Python):
     ```bash
     make install-dev
     ```
