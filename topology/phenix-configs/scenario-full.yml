@@ -4082,6 +4082,12 @@ spec:
         type: pause
         metadata:
           duration: 45m
+      # phenix runs no stop component after a run is canceled (Ctrl+C). What a run changes is
+      # therefore undone in `stop`, for a run that fails, and in `cleanup`, which
+      # `phenix experiment scorch --cleanup` runs alone. qos and pcap do nothing in cleanup, so
+      # this component clears the impairments and stops the captures of its run there.
+      - name: undo
+        type: undo
       runs:
       - name: vendor-maintenance
         configure:
@@ -4110,6 +4116,8 @@ spec:
         stop:
         - pcap-baseline-brew-day
         - export-plant-data
+        cleanup:
+        - undo
       - name: utility-outage
         configure:
         - health-check
@@ -4121,7 +4129,11 @@ spec:
         - outage-close
         - outage-restore
         stop:
+        - outage-close
         - pcap-utility-outage
+        cleanup:
+        - outage-close
+        - undo
       - name: cellar-co2-leak
         configure:
         - health-check
@@ -4132,6 +4144,8 @@ spec:
         - check-purge
         stop:
         - pcap-cellar-co2-leak
+        cleanup:
+        - undo
       - name: packaging-shift
         configure:
         - health-check
@@ -4144,3 +4158,5 @@ spec:
         stop:
         - field-impairment
         - pcap-packaging-shift
+        cleanup:
+        - undo
