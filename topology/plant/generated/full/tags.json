@@ -2422,7 +2422,7 @@
     },
     {
       "name": "CEL.BBT201.FCV01.OUT",
-      "desc": "BBT-201 carbonation CO2 flow valve position",
+      "desc": "BBT-201 carbonation CO2 valve position",
       "type": "analog-read-write",
       "units": "%",
       "range": [
@@ -2473,7 +2473,7 @@
     },
     {
       "name": "CEL.BBT201.PT01.SP",
-      "desc": "BBT-201 equilibrium head pressure for the target (computed, absolute)",
+      "desc": "BBT-201 equilibrium head pressure (for the target; computed, absolute)",
       "type": "analog-read",
       "units": "psia",
       "range": [
@@ -2649,7 +2649,7 @@
     },
     {
       "name": "CEL.BBT202.FCV01.OUT",
-      "desc": "BBT-202 carbonation CO2 flow valve position",
+      "desc": "BBT-202 carbonation CO2 valve position",
       "type": "analog-read-write",
       "units": "%",
       "range": [
@@ -2700,7 +2700,7 @@
     },
     {
       "name": "CEL.BBT202.PT01.SP",
-      "desc": "BBT-202 equilibrium head pressure for the target (computed, absolute)",
+      "desc": "BBT-202 equilibrium head pressure (for the target; computed, absolute)",
       "type": "analog-read",
       "units": "psia",
       "range": [
@@ -3458,7 +3458,7 @@
     },
     {
       "name": "CEL.PROFILE.TC01.SP",
-      "desc": "Profile temperature while the beer ferments",
+      "desc": "Profile temperature while fermenting",
       "type": "analog-read-write",
       "units": "degF",
       "range": [
@@ -3473,7 +3473,7 @@
     },
     {
       "name": "CEL.PROFILE.TC02.SP",
-      "desc": "Profile temperature of the diacetyl rest",
+      "desc": "Profile temperature, diacetyl rest",
       "type": "analog-read-write",
       "units": "degF",
       "range": [
@@ -3488,7 +3488,7 @@
     },
     {
       "name": "CEL.PROFILE.TC03.SP",
-      "desc": "Profile temperature of the crash",
+      "desc": "Profile temperature, crash",
       "type": "analog-read-write",
       "units": "degF",
       "range": [
@@ -8313,7 +8313,7 @@
     },
     {
       "name": "FAC.VENT.TT01.PV",
-      "desc": "Makeup-air unit discharge temperature",
+      "desc": "Makeup-air discharge temperature",
       "type": "analog-read",
       "units": "degF",
       "range": [
