@@ -216,6 +216,39 @@ def test_full_kiosk_soh_checks_match_the_browser_and_the_session(ctx: Context) -
     assert password not in json.dumps(profile)
 
 
+def test_full_fuxa_soh_check_matches_a_running_fuxa(ctx: Context, tmp_path: Path) -> None:
+    """FUXA's server/main.js sets ``process.title`` to FUXA once it listens, and node
+    writes that over its command line, which is what ``pgrep -f`` reads."""
+    import shutil
+    import subprocess
+
+    from cherrymountain_apps.cherrymountain import soh
+
+    node: str | None = shutil.which("node")
+    if node is None or shutil.which("pgrep") is None:
+        pytest.skip("needs node and pgrep")
+    main_js: Path = tmp_path / "opt" / "fuxa" / "server" / "main.js"
+    main_js.parent.mkdir(parents=True)
+    main_js.write_text("process.title = 'FUXA'; console.log('up'); setInterval(() => {}, 60000);")
+    server = subprocess.Popen([node, str(main_js)], stdout=subprocess.PIPE, text=True)
+    try:
+        assert server.stdout is not None
+        assert server.stdout.readline() == "up\n"
+        for host in ("scada-fuxa", "bas-fuxa"):
+            fuxa = ctx.hosts[host]
+            assert isinstance(fuxa, FuxaHost)
+            profile = soh.profile(ctx, host, fuxa)
+            assert profile is not None
+            (pattern,) = profile["processes"]
+            found = subprocess.run(["pgrep", "-f", "--", pattern], capture_output=True, text=True, check=False)
+            assert str(server.pid) in found.stdout.split(), pattern
+    finally:
+        server.kill()
+        server.wait()
+        assert server.stdout is not None
+        server.stdout.close()
+
+
 def test_full_the_operator_password_goes_only_to_fuxa_and_the_kiosks(ctx: Context) -> None:
     """Every file the app injects that holds the FUXA operator password, by host:
     the FUXA hosts' provisioning settings, which set the account up, and the

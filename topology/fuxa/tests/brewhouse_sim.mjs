@@ -9,8 +9,10 @@
 //    command traces against the compiled program.
 //  - plc-cellar: the status the engine reads of each fermenter.
 //  - the brewhouse panel: the request counter and the engine's accepted echo.
-//  - how FUXA sees them: OPC UA values arrive through a subscription polled once
-//    a second, so a read shows the last poll, never the write just made.
+//  - how FUXA sees them: OPC UA values arrive through a subscription (sampled and
+//    published once a second) that FUXA polls once a second, so a read shows the PLC
+//    as it was `readLag` polls ago, never the write just made. On a real FUXA 1.3.6 a
+//    Start showed 1.7 to 4 s after it was written.
 
 import { opcuaRead, opcuaWrite } from './fuxa_stub.mjs';
 
@@ -186,6 +188,9 @@ export class Plant {
     this.cellar = new Cellar();
     this.plcLinkUp = true;
     this.requests = 0;                  // the panel's request counter
+    this.rioUp = true;                  // off: the PLC has no value of its RIO yet and shows 0
+    this.readLag = options.readLag ?? 2;
+    this.polls = [];                    // the last polls of the PLC, oldest first
     this.routeTo = null;                // () => the fermenter the knockout valves are lined to
     this.knockoutCounted = false;
     this.shownPlc = new Map();
@@ -213,7 +218,7 @@ export class Plant {
       case 'BH.BATCH.XI01.BATCH': return r.batch;
       case 'BH.BATCH.XC03.PARAM': return r.param;
       case 'BH.BATCH.XC02.ACCEPTED': return r.accepted;
-      case 'BH.BATCH.XI02.REQUESTS': return this.requests;
+      case 'BH.BATCH.XI02.REQUESTS': return this.rioUp ? this.requests : 0;
       case 'BH.ENTRY.XS01.LOCKED': return this.plc.lockM;
       case 'BH.ENTRY.XS02.LOCKED': return this.plc.lockK;
       case 'BH.HLT.TT01.SP': return r.hlt;
@@ -276,11 +281,11 @@ export class Plant {
     }
   }
 
-  /** FUXA's poll: each OPC UA and Modbus tag shows what the device holds now. */
+  /** FUXA's poll: a Modbus tag shows what the device holds now, an OPC UA tag lags. */
   poll(names) {
-    for (const name of names.plc) {
-      this.shownPlc.set(name, this.plcLive(name));
-    }
+    this.polls.push(new Map(names.plc.map((name) => [name, this.plcLive(name)])));
+    while (this.polls.length > this.readLag + 1) { this.polls.shift(); }
+    this.shownPlc = this.polls[0];
     for (const name of names.cellar) {
       this.shownCellar.set(name, this.cellarLive(name));
     }

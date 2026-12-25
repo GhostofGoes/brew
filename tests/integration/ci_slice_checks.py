@@ -162,6 +162,21 @@ class Fuxa:
         )
         r.raise_for_status()
 
+    def listed_alarms(self) -> list[str]:
+        """The names in FUXA's alarm list, as a client that never signed in sees it."""
+        r: requests.Response = requests.get(f"{self.base}/api/alarms", timeout=10)
+        r.raise_for_status()
+        return [a["name"].split("^")[0] for a in (r.json() if r.text else [])]
+
+    def acknowledge_all(self, signed_in: bool) -> int:
+        """The HTTP status FUXA answers to an acknowledgement of every alarm."""
+        return requests.post(
+            f"{self.base}/api/alarmack",
+            json={"params": None},
+            headers=self.headers if signed_in else {},
+            timeout=10,
+        ).status_code
+
 
 def wait_until(pred: Callable[[], bool], timeout_s: float, step_s: float = 0.5) -> bool:
     """Poll ``pred`` until true or ``timeout_s`` elapses."""
@@ -508,6 +523,15 @@ def fault(ctx: Ctx, res: Results) -> None:
         ok and [t for t, v in fx.items() if v] == [hi.tag],
         "FUXA alarm tag",
         f"FUXA set: {[t for t, v in fx.items() if v]}",
+    )
+    # -- who may acknowledge: the alarm's own permission (FUXA's Operator group) ------
+    ok = wait_until(lambda: hi.tag in fuxa.listed_alarms(), 10)
+    res.check(ok, "a guest sees the alarm", f"/api/alarms without a token: {fuxa.listed_alarms()}")
+    guest, admin = fuxa.acknowledge_all(signed_in=False), fuxa.acknowledge_all(signed_in=True)
+    res.check(
+        (guest, admin) == (401, 200),
+        "a guest cannot acknowledge the alarm",
+        f"/api/alarmack: HTTP {guest} without a token, {admin} for the administrator",
     )
 
 

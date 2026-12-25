@@ -229,12 +229,21 @@ start.
 - **A daily production report** from scada-fuxa (a PDF with the barrels
   packaged), which is also the TTB record of record
   ([§12.2](DESIGN.md#122-fuxa-two-instances), [§12.4](DESIGN.md#124-historian-and-engineering-workstation)).
+  FUXA 1.3.6 makes scheduled PDF reports from a section of the project, which the
+  builder can write. Open are the barrels, which need a calculated tag, and whether
+  a report can read the InfluxDB store.
 - **A PackTags and OEE publisher** that sends MQTT to the historian's
   Mosquitto. Telegraf already subscribes.
-- **Alarm shelving** (ISA-18.2) as a FUXA server script: a timed shelve,
+- **Alarm shelving** (ISA-18.2) with a FUXA server script: a timed shelve,
   logged to the historian ([§15.9](DESIGN.md#159-operations)).
 - **Stale values marked on the HMI:** FUXA tags that show the age of their
-  last update. Nothing marks a value as stale today.
+  last update. Nothing marks a value as stale today. A server script can read the
+  time of each device's last poll (`$getDevice(name, true).lastReadTimestamp()`) and
+  write its age to a tag of FUXA's own server device for the views; that is an age
+  per device, not per value. It does not show an OPC UA server that went silent: FUXA
+  keeps the last values until the session times out, 40 to 60 s later. A counter that
+  plc-brewhouse increments every second would show that at once, to the views and to
+  the batch engine.
 - **Grafana dashboards** for energy (kWh/bbl), the month's demand cost, and
   glycol health. Only the starter `cm-plant` dashboard exists.
 - **The Batch view shows `NaN`** in its numbers for about 9 s after FUXA
@@ -370,12 +379,19 @@ Until these land, the derived phenix container installs the forked
   upgrade inside the build chroot needs a build to show that the image still
   boots), or list it as accepted.
 - **Pinned Python and npm dependencies.** cm-sim's Python dependencies
-  (pydantic, SimPy, OpenDSSDirect's own) and FUXA's npm tree past its lockfile
-  (`npm ci` fails at the pin, so the build uses `npm install`) float: two builds
-  on different days differ. A pip constraints list, as `cm-otsim`, `cm-openplc`,
-  and `cm-ews` have
-  ([images/README.md](../images/README.md#python-packages)), and a lockfile for
-  FUXA would fix them.
+  (pydantic, SimPy, OpenDSSDirect's own) float: two builds on different days
+  differ. A pip constraints list, as `cm-otsim`, `cm-openplc`, and `cm-ews` have
+  ([images/README.md](../images/README.md#python-packages)), would fix it. FUXA's
+  npm packages resolve as of a fixed date (`NPM_BEFORE` in `cm-fuxa.yml`), so that
+  image does not float, but the drivers' own dependencies have no integrity hashes
+  in the repository.
+- **FUXA's next release.** Move the pin when a tag after v1.3.6 is out
+  ([§12.2](DESIGN.md#122-fuxa-two-instances)). It brings the OPC UA driver that
+  monitors failed tags again and a lockfile that `npm ci` accepts, so the image can use
+  `npm ci` for the server. Its BACnet driver also writes multi-state objects: test a
+  write of the occupancy mode, then add the type to `FUXA_BACNET_WRITABLE` in
+  `plantgen/render.py`. Move Node.js at the same time, before its 22 line ends on
+  2027-04-30; FUXA 1.3.6 with the four drivers also ran on Node 24.22.3.
 - **HELICS 3.7.** Its Python wheel is not out (3.6.1 is the newest on PyPI). Test
   it when it is: 3.7.1 limits the symbols that its bundled ZeroMQ exports, which
   may end the source build of pyzmq in `cm-otsim`. ot-sim's `setup.py` has to
@@ -390,9 +406,6 @@ Until these land, the derived phenix container installs the forked
   it) and remove `/var/lib/dbus/machine-id`, from which systemd would take the
   old value back. It needs a booted VM to prove: a host key that is missing
   leaves `ssh.service` dead.
-- **A check that FUXA's runtime runs.** `cm-fuxa-provision` reports a project POST
-  that got no answer, but a later run finds the stored project and has no way to
-  see a dead runtime: FUXA exposes device status only over its socket.
 
 ## Sources still to read
 

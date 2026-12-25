@@ -45,6 +45,7 @@ OPENPLC_COMMIT=9fb5e1a29b574806f5aea3a4e78202c7a5d658ee   # runtime v4.3.2
 PHENIX_APPS_COMMIT=4bde0bd0a79b9d279c43ad7015b2c043a19d19d7
 OPENPLC_IMAGE=cm-openplc:v4.3.2
 OTSIM_IMAGE=cm-otsim:noble
+# The release images/cm-fuxa.yml builds.
 FUXA_IMAGE="${CM_FUXA_IMAGE:-frangoteam/fuxa:1.3.6}"
 NET=cm-ci-slice
 SUBNET=10.20.0.0/16
@@ -212,11 +213,11 @@ log "uploading plc-cellar.zip with openplc_provision.sh"
 provision_plc "${injects}/openplc/plc-cellar.zip"
 
 wait_http "http://${FUXA_IP}:1881/api/version" 120
-log "installing FUXA's Modbus driver (modbus-serial 8.0.19) with the admin API, as spikes/fuxa/install_plugins.sh does"
+log "installing FUXA's Modbus driver (modbus-serial 8.0.25) with the admin API, as spikes/fuxa/install_plugins.sh does"
 token=$(curl -sS -m 20 -H 'Content-Type: application/json' -d '{"username":"admin","password":"123456"}' \
   "http://${FUXA_IP}:1881/api/signin" | "${py}" -I -c 'import json,sys; print(json.load(sys.stdin)["data"]["token"])')
 # The last key is the runtime-install flag, spelled as FUXA's plugins API expects.
-plugin='{"params":{"name":"modbus-serial","module":"./modbus","type":"Modbus","version":"8.0.19","group":"connection-device","dinamic":true}}' # codespell:ignore dinamic
+plugin='{"params":{"name":"modbus-serial","module":"./modbus","type":"Modbus","version":"8.0.25","group":"connection-device","dinamic":true}}' # codespell:ignore dinamic
 code=$(curl -sS -m 600 -o "${work}/logs/fuxa-plugin.out" -w '%{http_code}' -H 'Content-Type: application/json' \
   -H "x-access-token: ${token}" -d "${plugin}" "http://${FUXA_IP}:1881/api/plugins")
 [ "${code}" = 200 ] || die "FUXA plugin install HTTP ${code}: $(cat "${work}/logs/fuxa-plugin.out")"

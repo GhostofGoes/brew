@@ -496,7 +496,7 @@ class Canvas(ViewBuilder):
     def flag(self, x: float, y: float, alarm: Alarm) -> None:
         """An alarm flag at (x, y): hidden until its alarm is active. The alarm's
         text is the flag's tooltip."""
-        if alarm["fuxa_tag_id"] not in {t.id for t in self.tags.values()}:
+        if alarm["fuxa_tag_id"] not in {*(t.id for t in self.tags.values()), *self.internal.values()}:
             return
         color, digit, ink = ALARM_LEVELS[alarm["priority"]]
         s: int = FLAG

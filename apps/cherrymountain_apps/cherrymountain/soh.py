@@ -198,7 +198,8 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
         )
         tests += _modbus_tests(ctx, hostname, md)
     elif isinstance(md, FuxaHost):
-        processes.append("/opt/fuxa/server/main.js")
+        # FUXA sets process.title once it listens, which replaces its command line.
+        processes.append("^FUXA")
         listeners.append(f":{md.port}")
         tests.append(
             _test(

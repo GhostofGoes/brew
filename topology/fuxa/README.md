@@ -85,7 +85,16 @@ projects at pre-start, so these files are for review and for the `--check`.
 - **Alarms.** The four plant priorities map to FUXA's four levels (critical
   to `highhigh`). Every level but the lowest must be acknowledged. A PLC alarm
   bit carries its own on-delay; an alarm FUXA evaluates on a BACnet value gets
-  the rationalized on-delay as `timedelay`. FUXA has no deadband.
+  the rationalized on-delay as `timedelay`, and no deadband, because FUXA's alarms
+  have none. (Its tags do, but a tag's deadband steps the displayed value and can hold
+  the alarm back: [DESIGN.md 6.5](../../docs/DESIGN.md#65-alarm-philosophy-isa-182).)
+- **Who may acknowledge.** Every alarm carries `permission: 2`, FUXA's Operator
+  group: everyone sees the alarm, `operator` and `admin` can acknowledge it, and
+  FUXA answers 401 to anyone else. Without it FUXA takes an acknowledgement from a
+  client that never signed in.
+- **Connection status.** FUXA's own `FUXA Server` device holds one tag per device
+  (`<device> Connection Status`: 0 off, 3 late, 5 on), as FUXA's editor makes them.
+  `cm-fuxa-provision` reads them to see that the runtime polls.
 
 ## The process graphics
 
@@ -119,7 +128,9 @@ Packaging screens by name.
   the priority's number: 1 square (critical), 2 triangle (high), 3 inverted
   triangle (medium), 4 diamond (low). A flag stands beside the value its alarm
   watches and is hidden until the alarm is active; the alarm's text is its
-  tooltip. Every alarm of a project has a flag on a graphic.
+  tooltip. Every alarm of a project has a flag on a graphic; the batch engine's
+  five are in the Batch panel of Brewhouse. (The Batch view, a level 3 table, shows
+  those five as plain red lamps too.)
 - **Media have their own muted colors** (`MEDIA` in `hmi_kit.py`), used for
   what is in a vessel or a pipe and for nothing else.
 - **Running is filled, stopped is hollow**, in one "live" blue. A fan that
@@ -166,7 +177,10 @@ To see a change, build the projects and run the capture scripts' FUXA
 The scada-fuxa project of `full` and `lite` (not ci, which has no brewhouse, and
 not bas-fuxa) carries one server script, `cmBatchEngine`, from `batch_engine.js`,
 and a **Batch** view after Brewhouse ([DESIGN.md
-12.2](../../docs/DESIGN.md#122-fuxa-two-instances)). The script runs every second and
+12.2](../../docs/DESIGN.md#122-fuxa-two-instances)). The script runs every second (its
+interval is 0.5 s, because FUXA looks once a second and runs a script when *more* than
+the interval has passed), and only an administrator can run it by hand
+(`permission: 128`). It
 sequences the ten phases of plc-brewhouse, one brew after another: set the
 phase's setpoints and parameter, command Start, wait for Complete, command Reset,
 go on to the next. The recipe's numbers (grain bill, mash steps, boil and
@@ -175,7 +189,12 @@ by the builder and embedded in the script, so changing the recipe and running
 `build_project.py` changes the brew; plantgen puts the same file into `helics.json`
 for the simulation, so regenerate both. All batch state is in tags of FUXA's own
 `FUXA Server` device (`BATCH.*`), which FUXA restores after a restart, so a FUXA
-restart resumes the batch where it was; the Batch view shows those tags.
+restart resumes the batch where it was; the Batch view shows those tags. FUXA writes
+them to its disk every 5 s and not when it stops, so the engine sends a Start or a Reset
+only when the step before it is 8 s old (`store_s`): what FUXA restores then never
+trails the PLC by a phase. This costs about 16 s a phase. A button pressed in the last
+seconds before FUXA stops can be lost with it, so look at the Status line after a
+restart.
 
 **Operator, on the Batch view** (the buttons write `BATCH.CMD`; the engine takes
 the command and clears it):
@@ -189,8 +208,11 @@ the command and clears it):
   keeps the time it has served). **Restart** continues from Held, and is refused
   while a vessel is in entry.
 - **Abort** aborts the PLC phase, resets it, empties the queue, and ends the batch
-  *Aborted* (the simulation's brewer dumps what the vessels hold when the next brew
-  mills); **Reset** acknowledges a Complete or Aborted batch, clears the queue
+  *Aborted* when the PLC is Idle (the simulation's brewer dumps what the vessels
+  hold when the next brew mills). While the PLC does not take the command, or its link
+  is down, the batch stays *Aborting* with the *PLC* alarm and the engine keeps trying.
+  Abort also stops a phase someone started at the PLC by hand, which the Status line
+  shows as one outside a batch. **Reset** acknowledges a Complete or Aborted batch, clears the queue
   and the engine's alarms, and resets the PLC.
 
 **Unattended.** The `start-batch` plantevent (SCORCH `baseline-brew-day`) reaches
@@ -199,7 +221,12 @@ the brewhouse federate, which counts a request at the panel
 The engine queues every new count, writes the count it has taken to
 `BH.BATCH.XC02.ACCEPTED` (the PLC copies it back to the panel's
 `BH.BATCH.XI03.ACCEPTED`), and starts the brew when the brewhouse is ready, so a
-request made while FUXA is down waits at the panel and is taken when it is back.
+request made while FUXA is down waits at the panel and is taken when it is back. A new
+FUXA, with nothing restored, takes the accepted count from the PLC, so it does not brew
+old requests again; only when the PLC is new as well does it take the panel's whole
+count for new brews. A counter that shows 0 is the panel's restart only after 60 s
+(`counter_zero_s`): a PLC or a RIO that has just started shows 0 until its first good
+read.
 Without a PLC the federate runs its own autopilot instead (`sim/README.md`).
 
 **Fermenters.** A fermenter is free when plc-cellar reports it empty (extract
@@ -215,7 +242,10 @@ empty but in entry.
 **Faults.** A phase that does not complete in its timeout holds the PLC phase,
 raises the *Timeout* alarm, and holds the batch; so do a PLC that does not answer
 a command in 30 s, one that aborts or loses the phase, and a PLC link down for
-60 s (*PLC* alarm). A script that fails three runs in a row raises the *Engine*
+60 s (*PLC* alarm). The 60 s start when FUXA drops the PLC's values: at once when the
+connection closes, but for a PLC or a network that goes silent only when the OPC UA
+session times out, 40 to 60 s later, so that hold comes after about 100 to 120 s. A
+script that fails three runs in a row raises the *Engine*
 alarm. Every hold names its cause on the Status line, and Restart or Abort clears
 it.
 
@@ -226,10 +256,12 @@ FUXA's script API and a simulator of plc-brewhouse and the cellar's status:
 python3 -m pytest topology/fuxa/tests         # from the repository root
 ```
 
-`test_batch_engine.py` runs 25 scenarios (an unattended brew, a double brew day,
-Hold and Restart, Abort, a phase that never completes, no fermenter at the start
-or at knockout, refused starts, a lost link, a PLC or FUXA restart, a request
-while FUXA is down, a failing script), `test_batch_project.py` checks what the
+`test_batch_engine.py` runs 37 scenarios (an unattended brew, a double brew day,
+Hold and Restart, Abort at every moment around a Start and while the PLC or its link
+does not answer, a phase that never completes, no fermenter at the start or at
+knockout, refused starts, a lost link, a PLC or FUXA restart, a panel counter that
+restarts or shows 0, a request while FUXA is down, a failing script),
+`test_batch_project.py` checks what the
 builder writes, and
 `test_brand.py` checks the frame and the process views against `brand/tokens.json`, and
 `test_plc_port.py` holds the simulator's handshake to plc-brewhouse's compiled
@@ -313,14 +345,25 @@ Checked against `frangoteam/FUXA` at `56f97035` (the v1.3.6 release), the commit
   (`devices/fuxaserver/index.js` `load`). The OPC UA driver turns a written value
   into an integer before applying the linear scale (`devices/opcua/index.js`
   `setValue`: `_toValue`, then `tagRawCalculator`), so the engine writes whole
-  degrees.
+  degrees, and so must an operator: 60.7 entered in a box becomes 60.0. An input box has
+  no setting that refuses decimals, so the graphic and the points table say "whole
+  degrees" beside those setpoints. The fix is upstream (scale first, then convert).
+  A setpoint written over Modbus can land one count low (20.4 becomes 20.39), because
+  that driver cuts the scaled value to an integer instead of rounding it.
+- Restored tags reach the disk late: `storage/sqlite/currentstorage.js` writes its
+  queue every 5 s, and `close` does not write what is left.
+- Alarm permissions: `runtime/alarms/index.js` (`setAlarmAck`) and `runtime/index.js`
+  (`checkPermission`). On a 1.3.6 server with `permission: 2` on every alarm, a guest
+  saw the alarms and got 401 for an acknowledgement; `operator` and `admin` got 200.
 - Layout and brand: `NavigationSettings.logo` is the menu's image (`sidenav.component.ts`
   `setLayout` copies it, the template shows it instead of the title), a header `label`
   item takes its text from `property.text` (`loadHeaderItems`), `layout.customStyles` is
   appended as a `<style>` (`applyCustomCss`), the header's account icon is colored
   `rgb(59, 144, 255)` inline once someone signed in (`home.component.html`), `index.html`
   names the page `FUXA` and links `favicon.ico`, and `server/_images` is served at `/_images`
-  without sign-in (`main.js`).
+  without sign-in (`main.js`). The layout's `mode: fix`, `type: inline`, `alarms: fix`, and
+  `zoom: enabled` are keys of the enums in `client/src/app/_models/hmi.ts`, which the client
+  compares by key.
 - The views' items, in FUXA 1.3.6's client (`client/src/app/gauges`) and then in
   a browser on a real server: values and their digits (`gauge-base`
   `getDigits` returns nothing for 0), semaphores, shapes with `ranges` and with
@@ -342,11 +385,7 @@ plant's, and the capture run's). On lite and full the store is InfluxDB 2
 (`mysettings.json` `daqstore`), which has not been run: if FUXA cannot read the
 hour back from it, a trend starts empty when its view opens and fills from then on.
 
-TODO(verify): layout enum spellings. Navigation `mode: fix` and `type: inline`
-follow the demo project (enum keys). The header `alarms: fix` and the layout
-`zoom: enabled` follow the same convention but no sample confirms them.
-
-The batch engine and its Batch view were run once by hand in a real FUXA server
+The batch engine and its Batch view were run by hand in a real FUXA server
 (1.3.6 at the pinned commit, with the `node-opcua` and `modbus-serial` drivers),
 not in CI: the generated full scada-fuxa project was imported through
 `POST /api/project` with only the two device addresses changed, against an OPC UA
@@ -356,11 +395,17 @@ for the fermenters' status. Seen there:
 - FUXA runs the script, and a request at the panel counter becomes a batch that
   goes through all eleven phase runs, with the setpoints and the parameter
   arriving at the PLC as the registers the tests expect (167 F as 1670).
-- The script's hand-over to the PLC costs about 10 s a phase run, 2 min a brew.
+- The script's hand-over to the PLC costs about 23 s a phase run, 4 min a brew: most
+  of it is the wait for FUXA's disk (`store_s`).
 - Knockout reserves FV-101 from the real Modbus reads, and the second brew goes
   into the same fermenter.
 - FUXA restores all 21 state tags after it is stopped in the boil and started
-  again, and the batch goes on without a second Start of the boil.
+  again, and the batch goes on without a second Start of the boil. In a brew during
+  which FUXA was killed five times at random moments and started again within seconds,
+  the PLC got each phase's Start and Reset exactly once.
+- An Abort given in the second after a Start stops the phase and leaves the PLC Idle.
+- When the PLC's server goes away, the *PLC* alarm holds the batch, and its flag
+  shows on the Brewhouse graphic.
 - The Batch view renders in Chromium, and Start, Hold, Restart, Abort, and Reset
   each reach the engine and the PLC. That run found the buttons dead as first
   generated (see `ViewBuilder.button`) and the view too short for its last line.
@@ -383,9 +428,6 @@ ran FUXA with `--userDir`, so its `_images` was in the user directory.
 devices and tags, so a layout-only change (as the brand is) does not reach a FUXA that
 was provisioned before it: redeploy the experiment, or POST the project by hand.
 
-TODO(verify): alarm records omit `permission` and `permissionRoles`. Confirm
-all signed-in users see the alarms with `secureEnabled` on.
-
 TODO(verify): writing a setpoint from the `html_input` gauge in the browser.
 The write path itself is checked: `tests/integration/ci_slice_docker.sh` calls
 FUXA's `POST /api/setTagValue` for `CEL.FV101.TT01.SP` (60.0), and FUXA multiplies
@@ -393,5 +435,5 @@ by the divisor and writes holding register 104 (`%MW0`) on a live OpenPLC v4.3.2
 `%MW0` to `%MW7` are holding registers 104 to 111: v4 serves `%MW` right after the
 `%QW` segment, whose length is `qw_count` in `modbus_slave.json`.
 
-TODO(verify): the `plc-cellar` tags' `access: read` in the plantgen file is
-ignored here, because FUXA does not use it.
+FUXA does not use the `access` of a tag in the plantgen file. The builder does: it
+draws a box or a button only for a `read-write` tag.

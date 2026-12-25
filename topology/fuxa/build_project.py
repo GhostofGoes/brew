@@ -31,6 +31,7 @@ import json
 import math
 import sys
 import textwrap
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -68,6 +69,10 @@ __all__ = [
 ]
 
 FUXA_PROJECT_VERSION: str = "1.01"
+#: FUXA's user groups, as the bits of a permission (client/src/app/_models/user.ts).
+#: cm-fuxa-provision puts the operator account in the Operator group.
+OPERATOR_GROUP: int = 2
+ADMIN_GROUP: int = 128
 PROJECT_NAME: str = "cherrymountain-ci"
 FERMENTERS: tuple[str, ...] = ("FV101", "FV102", "FV103", "FV104")
 
@@ -301,12 +306,18 @@ def build_alarm(alarm: PlantAlarm) -> dict[str, Any]:
 
     The PLC applies the alarm on-delay (alarms.json ``delay_s``), so FUXA's own
     delay is 0 and it only samples the bit once a second.
+
+    ``permission`` keeps the guest (whoever opened /home without signing in) from
+    acknowledging: its low byte names the groups that may acknowledge an alarm, its
+    high byte those that may see it, and an empty byte means anyone
+    (server/runtime/index.js ``checkPermission``). So everyone sees the alarm, and the
+    operator and the administrator acknowledge it.
     """
     unit: str = alarm.name.split(".")[1]  # FV101
     group: str = f"FV-{unit[2:]}"
     return {
         "name": alarm.name,
-        "property": {"variableId": alarm.fuxa_tag_id},
+        "property": {"variableId": alarm.fuxa_tag_id, "permission": OPERATOR_GROUP},
         "highhigh": sub_property(alarm.fuxa_severity, "highhigh", alarm.text, group),
         "high": sub_property(alarm.fuxa_severity, "high", alarm.text, group),
         "low": sub_property(alarm.fuxa_severity, "low", alarm.text, group),
@@ -321,7 +332,8 @@ def build_alarm(alarm: PlantAlarm) -> dict[str, Any]:
 
 class ServerTag(BaseModel):
     """A tag of FUXA's own ``FuxaServer`` device (``type`` ``number`` or
-    ``string``, set by the batch engine script or the Batch view)."""
+    ``string``): set by the batch engine script or the Batch view, or by FUXA with
+    the connection status of a device (``sysType`` and ``memaddress``)."""
 
     id: str
     name: str
@@ -329,11 +341,14 @@ class ServerTag(BaseModel):
     type: Literal["number", "string"]
     init: str
     description: str
+    memaddress: str | None = None
+    sysType: int | None = None
     daq: TagDaq
 
 
 class ServerDevice(BaseModel):
-    """The ``FuxaServer`` device, with the batch engine's tags."""
+    """The ``FuxaServer`` device, with the connection status tags and the batch
+    engine's tags."""
 
     id: str
     name: str
@@ -342,6 +357,43 @@ class ServerDevice(BaseModel):
     property: dict[str, Any]
     polling: int
     tags: dict[str, ServerTag]
+
+
+#: ``TagSystemTypeEnum.deviceConnectionStatus`` (server/runtime/devices/fuxaserver).
+CONNECTION_STATUS: int = 1
+FUXA_SERVER_ID: str = "0"
+
+
+def connection_tags(devices: Iterable[FuxaDevice]) -> list[ServerTag]:
+    """One tag per device that FUXA keeps at the device's connection status: 0 off,
+    3 late, 5 on (server/runtime/devices/device.js ``ConnectionStatusEnum``), as FUXA's
+    editor makes them. cm-fuxa-provision reads them to see that the runtime polls."""
+    return [
+        ServerTag(
+            id=uid("t_", f"fuxa-server/{d.name}/connection"),
+            name=f"{d.name} Connection Status",
+            label=f"{d.name} Connection Status",
+            type="number",
+            init="",
+            description=f"FUXA's connection to {d.name} (0 off, 3 late, 5 on)",
+            memaddress=d.id,
+            sysType=CONNECTION_STATUS,
+            daq=TagDaq(enabled=False),
+        )
+        for d in devices
+    ]
+
+
+def server_device(tags: Iterable[ServerTag]) -> ServerDevice:
+    return ServerDevice(
+        id=FUXA_SERVER_ID,
+        name="FUXA Server",
+        enabled=True,
+        type="FuxaServer",
+        property={},
+        polling=1000,
+        tags={t.id: t for t in tags},
+    )
 
 
 class Project(BaseModel):
@@ -502,6 +554,13 @@ def view_name(device: str) -> str:
     return device.removeprefix("plc-").capitalize()
 
 
+def whole_units_only(dev: PlantDevice, tag: PlantTag) -> bool:
+    """True for a setpoint whose decimals FUXA loses: its OPC UA driver makes a
+    written value an integer before it applies the scale (devices/opcua/index.js
+    ``setValue``), and an input box has no setting that refuses decimals."""
+    return dev.type == "OPCUA" and tag.access == "read-write" and (tag.divisor or 1) > 1
+
+
 def build_device_view(
     dev: PlantDevice, tags: dict[str, PlantTag], taken: frozenset[str] = frozenset()
 ) -> dict[str, Any]:
@@ -525,6 +584,9 @@ def build_device_view(
         title = f"{title} points"
     vb: ViewBuilder = ViewBuilder(tags, width=width, height=height)
     vb.text(LEFT, 28, f"{title}: {dev.name}", size=18, bold=True)
+    if any(whole_units_only(dev, t) for t in shown):
+        vb.text(LEFT, 46, "Enter a temperature setpoint in whole degrees: FUXA drops the decimals it writes to this PLC.",
+                size=11)
     for i, tag in enumerate(shown):
         column: int = i // VIEW_ROWS
         x0: int = LEFT + (column % VIEW_COLUMNS) * VIEW_COLUMN
@@ -593,7 +655,9 @@ def build_plant_alarm(alarm: PlantAlarm) -> dict[str, Any]:
     high and highhigh from the limit up, low and lowlow from it down, state at
     the limit. A PLC alarm bit carries its own on-delay, so FUXA adds none; an
     alarm FUXA evaluates has no PLC behind it, so FUXA applies the rationalized
-    on-delay (``timedelay``, in seconds). FUXA has no deadband."""
+    on-delay (``timedelay``, in seconds). A FUXA alarm has no deadband, so the one in
+    ``alarms.json`` is not applied to these. A FUXA tag can have one, but it would step
+    the displayed value and hold back the alarm by up to its size."""
     group: str = ".".join(alarm.name.split(".")[:2])
     built: dict[str, Any] = build_alarm(alarm)
     for level in ("highhigh", "high", "low", "info"):
@@ -621,7 +685,6 @@ BATCH_SCRIPT_NAME: str = "cmBatchEngine"
 BATCH_RECIPE_CODE: str = "FOP"
 #: The tag that tells the builder the brewhouse PLC (and so the engine) is there.
 BATCH_PLC_STATE_TAG: str = "BH.BATCH.XS01.STATE"
-FUXA_SERVER_ID: str = "0"
 #: What the strike liquor loses to the pipe and the tun between the HLT and the
 #: grist (K). The simulation takes the same from the liquor
 #: (sim/cherrymountain_sim/brewhouse.py, STRIKE_LOSS_K), and a test holds the two equal.
@@ -644,7 +707,13 @@ class BatchTiming(BaseModel):
     handshake_s: int = 30
     #: Repeat a command the PLC did not take after this long.
     retry_s: int = 6
-    #: No answer from the PLC for this long holds a running batch.
+    #: FUXA has a changed state tag on its disk within this long: its own device is
+    #: polled every second, and server/runtime/storage/sqlite/currentstorage.js
+    #: writes every 5 s (and not when FUXA stops).
+    store_s: int = 8
+    #: No answer from the PLC for this long holds a running batch. The time starts
+    #: when FUXA drops the tag values: at once when the connection closes, but only
+    #: 40 to 60 s after a PLC that goes silent (the OPC UA session has to time out).
     comms_s: int = 60
     #: A start that is refused this long raises its alarm.
     refuse_grace_s: int = 10
@@ -658,6 +727,9 @@ class BatchTiming(BaseModel):
     max_queue: int = 16
     #: More new panel requests than this means the counter restarted.
     max_pending: int = 64
+    #: A panel counter that reads 0 restarted only if it does so for this long: a
+    #: RIO or a PLC that has just started also shows 0, until its first good read.
+    counter_zero_s: int = 60
     #: Consecutive failed runs of the script that raise its alarm.
     error_alarm: int = 3
 
@@ -964,7 +1036,12 @@ def batch_config(recipe: BatchRecipe) -> dict[str, Any]:
 
 def batch_script(recipe: BatchRecipe) -> dict[str, Any]:
     """The engine as a FUXA server script: run every second by FUXA's scheduler
-    (``scheduling.mode`` ``interval``, in seconds)."""
+    (``scheduling.mode`` ``interval``, in seconds). FUXA looks once a second and
+    runs a script when *more* than its interval has passed, so an interval of 1
+    skips about every second look: half a second runs it at each one.
+    FUXA lets any client, signed in or not, run a script that has no ``permission``
+    (POST /api/runscript) and read any tag in its name, so this one names the
+    Administrator group. The scheduler does not ask for a permission."""
     source: str = BATCH_ENGINE_JS.read_text(encoding="utf-8")
     marker: str = "const CFG = __CFG__;"
     if source.count(marker) != 1:
@@ -976,8 +1053,9 @@ def batch_script(recipe: BatchRecipe) -> dict[str, Any]:
         "code": source.replace(marker, f"const CFG = {config};"),
         "sync": False,
         "parameters": [],
-        "scheduling": {"mode": "interval", "interval": 1},
+        "scheduling": {"mode": "interval", "interval": 0.5},
         "mode": "SERVER",
+        "permission": ADMIN_GROUP,
     }
 
 
@@ -986,32 +1064,23 @@ def batch_tag_ids() -> dict[str, str]:
     return {t.name: uid("t_", f"fuxa-server/{t.name}") for t in BATCH_TAGS}
 
 
-def batch_server_device(recipe: BatchRecipe) -> ServerDevice:
-    """The ``FuxaServer`` device with the engine's tags. Restored tags keep the
+def batch_server_tags(recipe: BatchRecipe) -> list[ServerTag]:
+    """The engine's tags on the ``FuxaServer`` device. Restored tags keep the
     batch state across a FUXA restart (FUXA stores them as current values);
     historian tags also go to the DAQ store."""
     ids: dict[str, str] = batch_tag_ids()
-    tags: dict[str, ServerTag] = {}
-    for t in BATCH_TAGS:
-        init: str = recipe.name if t.key == "recipe" else ("0" if t.kind == "number" else "")
-        tags[ids[t.name]] = ServerTag(
+    return [
+        ServerTag(
             id=ids[t.name],
             name=t.name,
             label=t.label,
             type=t.kind,
-            init=init,
+            init=recipe.name if t.key == "recipe" else ("0" if t.kind == "number" else ""),
             description=t.label,
             daq=TagDaq(enabled=t.historian, changed=t.historian, interval=60, restored=t.persist),
         )
-    return ServerDevice(
-        id=FUXA_SERVER_ID,
-        name="FUXA Server",
-        enabled=True,
-        type="FuxaServer",
-        property={},
-        polling=1000,
-        tags=tags,
-    )
+        for t in BATCH_TAGS
+    ]
 
 
 #: The engine's own alarms: (tag key, FUXA severity, text). ISA-18.2 priority:
@@ -1023,6 +1092,18 @@ BATCH_ALARMS: tuple[tuple[str, str, str], ...] = (
     ("alm_nofv", "low", "Knockout is waiting for a fermenter that is empty and lined up: the wort stays in the kettle"),
     ("alm_refused", "info", "A batch start is refused (brewhouse not Idle, a vessel in entry, or no fermenter empty and lined up): clear the cause, or Reset to drop the queue"),
 )
+
+
+def batch_alarm_records() -> list[dict[str, Any]]:
+    """The engine's alarms in the form of ``alarms.json``, for the flags on the
+    Brewhouse graphic (plant.yaml does not have them: no controller raises them)."""
+    ids: dict[str, str] = batch_tag_ids()
+    names: dict[str, str] = {t.key: t.name for t in BATCH_TAGS}
+    priority: dict[str, str] = {"high": "high", "low": "medium", "info": "low"}
+    return [
+        {"name": names[key], "fuxa_tag_id": ids[names[key]], "priority": priority[severity], "text": text}
+        for key, severity, text in BATCH_ALARMS
+    ]
 
 
 def build_batch_alarms() -> list[dict[str, Any]]:
@@ -1128,10 +1209,17 @@ def graphics_plant(plant: PlantTags, gen: Path) -> hmi_views.Plant:
     by_source: dict[str, list[dict[str, Any]]] = {}
     for alarm in json.loads((gen / "alarms.json").read_text(encoding="utf-8"))["alarms"]:
         by_source.setdefault(alarm["source"], []).append(alarm)
+    tags: dict[str, PlantTag] = {t.name: t for d in plant.devices for t in d.tags}
+    internal: dict[str, str] = {}
+    if BATCH_PLC_STATE_TAG in tags:
+        internal = batch_tag_ids()
+        for alarm in batch_alarm_records():
+            by_source[alarm["name"]] = [alarm]
     return hmi_views.Plant(
-        tags={t.name: t for d in plant.devices for t in d.tags},
+        tags=tags,
         alarms=by_source,
         devices={t.name: d.name for d in plant.devices for t in d.tags},
+        internal=internal,
     )
 
 
@@ -1150,9 +1238,8 @@ def build_plant_project(variant: str, host: str) -> Project:
     trended: frozenset[str] = frozenset(line["id"] for chart in charts for line in chart["lines"])
     hand_laid: frozenset[str] = frozenset(v["name"] for v in views)
     views += [build_device_view(d, tags, hand_laid) for d in plant.devices]
-    devices: dict[str, FuxaDevice | ServerDevice] = {
-        d.id: d for d in (convert_plant_device(d, trended) for d in plant.devices)
-    }
+    polled: list[FuxaDevice] = [convert_plant_device(d, trended) for d in plant.devices]
+    server_tags: list[ServerTag] = connection_tags(polled)
     project_alarms: list[dict[str, Any]] = [
         build_plant_alarm(a) for a in alarms.alarms if a.fuxa_tag_id in ids
     ]
@@ -1164,7 +1251,7 @@ def build_plant_project(variant: str, host: str) -> Project:
         recipe: BatchRecipe = load_batch_recipe()
         brewhouse: int = next((i for i, v in enumerate(views) if v["name"] == "Brewhouse"), -1)
         views.insert(brewhouse + 1, build_batch_view(recipe))
-        devices[FUXA_SERVER_ID] = batch_server_device(recipe)
+        server_tags = batch_server_tags(recipe) + server_tags
         project_alarms += build_batch_alarms()
         scripts.append(batch_script(recipe))
     names: list[str] = [v["name"] for v in views]
@@ -1175,7 +1262,7 @@ def build_plant_project(variant: str, host: str) -> Project:
     return Project(
         name=f"cherrymountain-{variant}-{host}",
         hmi={"layout": build_plant_layout(views), "views": views},
-        devices=devices,
+        devices={d.id: d for d in (*polled, server_device(server_tags))},
         alarms=project_alarms,
         charts=charts,
         scripts=scripts,
@@ -1204,7 +1291,7 @@ def build_project(variant: str, host: str = "scada-fuxa") -> Project:
     device: FuxaDevice = convert_device(plant.devices[0])
     return Project(
         hmi={"layout": build_layout(screen.view["id"]), "views": [screen.view]},
-        devices={device.id: device},
+        devices={d.id: d for d in (device, server_device(connection_tags([device])))},
         alarms=[build_alarm(a) for a in alarms.alarms],
         charts=screen.charts,
     )

@@ -16,6 +16,10 @@ It follows the server at the cm-fuxa pin (frangoteam/FUXA ``56f97035``):
 * ``GET /api/alarmsHistory`` reads ``start`` and ``end`` from the query and
   answers with every alarm when they are missing (server/runtime/alarms). The
   fake has it for administrators only.
+* ``GET /api/getTagValue?ids=[...]`` is for administrators (server/api/command/index.js).
+  A value carries ``ts``, the time its device was last polled; FUXA polls its own device
+  every second. An id no running device has, as when the runtime did not start, gets a
+  null value and no ``ts``.
 * With ``lifetime`` set, a token is a JWT (unsigned here) with ``iat`` and ``exp``
   claims, as ``jsonwebtoken`` makes them in server/api/auth/index.js
   ``buildAccessToken``; otherwise it is an opaque string.
@@ -32,6 +36,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Final
+from urllib.parse import parse_qs, urlsplit
 
 #: server/api/jwt-helper.js adminGroups.
 ADMIN_GROUPS: Final[tuple[int, int]] = (-1, 255)
@@ -71,6 +76,12 @@ class FakeFuxa:
         #: Make the server treat this user as an administrator whatever its
         #: groups say (a FUXA that had no group check).
         self.always_admin: set[str] = set()
+        #: The runtime polls its devices. When False it is stopped where it was
+        #: (``last_poll``), or, with ``last_poll`` None, never started.
+        self.polls: bool = True
+        self.last_poll: int | None = None
+        #: A project import starts a runtime that was stopped.
+        self.import_restarts: bool = True
         #: Answer every POST /api/users with HTTP 500.
         self.refuse_users: bool = False
         self.server: ThreadingHTTPServer | None = None
@@ -170,6 +181,8 @@ class FakeFuxa:
                         self._send(404)
                     else:
                         self._send(200, fake.project)
+                elif self.path.startswith("/api/getTagValue?"):
+                    self._tag_values()
                 else:
                     self._send(404)
 
@@ -185,6 +198,7 @@ class FakeFuxa:
                         return
                     fake.project_posts += 1
                     fake.project = body
+                    fake.polls = fake.polls or fake.import_restarts
                     self._send(200)
                 else:
                     self._send(404)
@@ -221,6 +235,26 @@ class FakeFuxa:
                             "token": token,
                         },
                     },
+                )
+
+            def _tag_values(self) -> None:
+                if not self._is_admin():
+                    self._unauthorized()
+                    return
+                ids: Any = json.loads(parse_qs(urlsplit(self.path).query)["ids"][0])
+                if fake.polls:
+                    fake.last_poll = max(int(time.time() * 1000), (fake.last_poll or 0) + 1)
+                devices: Any = (fake.project or {}).get("devices", {}).values()
+                known: set[str] = {t for d in devices for t in d.get("tags", {})}
+                live: bool = fake.last_poll is not None
+                self._send(
+                    200,
+                    [
+                        {"id": i, "value": 5, "ts": fake.last_poll}
+                        if live and i in known
+                        else {"id": i, "value": None}
+                        for i in ids
+                    ],
                 )
 
             def _users(self, body: Any) -> None:

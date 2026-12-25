@@ -121,10 +121,12 @@ class Rig {
   /** FUXA stops (the engine stops running) and starts again `after` seconds later. */
   async restartFuxa({ restore = true, down = 0, restoreAfter = 2 } = {}) {
     this.up = false;
+    this.server.stop();
     await this.run(down);
     delete global.__cmBatch;
     this.server.boot();
-    this.plant.shownPlc.clear();
+    this.plant.polls = [];
+    this.plant.shownPlc = new Map();
     this.plant.shownCellar.clear();
     this.engine = compileScript(this.script);
     this.restoreAt = restore ? this.t + restoreAfter : null;
@@ -220,7 +222,7 @@ export const scenarios = {
       await r.until(() => r.plc.active === 4 && r.plc.reg.state === 1, 4 * HOUR, 'the first mash step');
       await r.run(120);
       r.press('hold');
-      await r.until(() => r.state === HELD && r.plc.reg.state === 3, 60, 'the phase to be held');
+      await r.until(() => r.tag('BATCH.STATE_TEXT') === 'Held' && r.plc.reg.state === 3, 60, 'the phase to be held');
       assert.equal(r.tag('BATCH.REASON'), 1);
       assert.match(r.status, /held/i);
       const before = r.plc.starts.length;
@@ -243,9 +245,24 @@ export const scenarios = {
       r.plant.request(1);
       await r.until(() => r.plc.active === 1, 600, 'milling');
       r.press('hold');
-      await r.until(() => r.state === HELD && r.plc.reg.state === 3, 120, 'the PLC phase to be held');
+      await r.until(() => r.tag('BATCH.STATE_TEXT') === 'Held' && r.plc.reg.state === 3, 120, 'the PLC phase to be held');
       r.press('restart');
       await r.until(() => r.state === RUNNING, 60, 'the restart');
+      await r.until(() => r.state === COMPLETE, 8 * HOUR, 'the batch to complete');
+      assert.deepEqual(r.phases(), WHOLE_BREW);
+    });
+  },
+
+  // A Hold pressed while a phase is about to start is taken before the Start is sent.
+  async hold_before_the_start_command(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(1);
+      await r.until(() => r.tag('BATCH.STEP') === 2, 60, 'the START step');
+      r.press('hold');
+      await r.run(30);
+      assert.equal(r.state, HELD);
+      assert.deepEqual(r.plc.commands, [], 'no Start reached the PLC');
+      r.press('restart');
       await r.until(() => r.state === COMPLETE, 8 * HOUR, 'the batch to complete');
       assert.deepEqual(r.phases(), WHOLE_BREW);
     });
@@ -279,12 +296,114 @@ export const scenarios = {
     });
   },
 
+  // Abort in the seconds around a Start: FUXA still shows the PLC as Idle although it
+  // runs the phase. Aborted must mean that the PLC is Idle.
+  async abort_right_after_a_start(project) {
+    for (const readLag of [1, 2, 4]) {
+      for (let wait = 0; wait <= readLag + 2; wait += 1) {
+        await using(project, { readLag }, async (r) => {
+          const at = `Abort ${wait} s after the Start, read lag ${readLag} s`;
+          r.plant.request(1);
+          await r.until(() => r.plant.log.some(([tag]) => tag === 'BH.BATCH.XC01.CMD'), 120, 'the Start');
+          await r.run(wait);
+          r.press('abort');
+          await r.until(() => r.state === ABORTED, 60, `the abort (${at})`);
+          assert.equal(r.plc.reg.state, 0, at);
+          await r.run(120);
+          assert.equal(r.plc.reg.state, 0, `${at}: nothing runs afterwards`);
+          assert.deepEqual(r.plc.commands, [1, 4, 5], at);
+          assert.equal(r.alarms().PLC, 0, at);
+        });
+      }
+    }
+  },
+
+  // The PLC does not take the Abort for a while (the writes are refused): the batch
+  // stays Aborting with the alarm, and ends Aborted only when the PLC is Idle.
+  async abort_waits_until_the_plc_takes_it(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(1);
+      await r.until(() => r.plc.active === 7 && r.plc.reg.state === 1, 8 * HOUR, 'the boil');
+      r.plant.plcWritable.delete('BH.BATCH.XC01.CMD');
+      r.press('abort');
+      await r.run(45);
+      assert.equal(r.plc.reg.state, 1);
+      assert.equal(r.tag('BATCH.STATE_TEXT'), 'Aborting');
+      assert.equal(r.alarms().PLC, 1);
+      r.plant.plcWritable.add('BH.BATCH.XC01.CMD');
+      await r.until(() => r.state === ABORTED, 60, 'the abort');
+      assert.equal(r.plc.reg.state, 0);
+      assert.deepEqual(r.plc.commands.slice(-2), [4, 5]);
+      r.press('reset');
+      await r.run(3);
+      assert.equal(r.state, IDLE);
+      assert.equal(r.alarms().PLC, 0);
+    });
+  },
+
+  // An Abort pressed while the PLC link is down is not lost, and does not turn into a
+  // hold that a Restart would carry on from: it is done when the link is back.
+  async abort_during_a_link_outage(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(1);
+      await r.until(() => r.plc.active === 7 && r.plc.reg.state === 1, 8 * HOUR, 'the boil');
+      r.plant.plcLinkUp = false;
+      await r.run(5);
+      r.press('abort');
+      await r.run(120);
+      assert.equal(r.tag('BATCH.STATE_TEXT'), 'Aborting');
+      assert.equal(r.alarms().PLC, 1);
+      assert.match(r.status, /no PLC link/);
+      r.plant.plcLinkUp = true;
+      await r.until(() => r.state === ABORTED, 60, 'the abort');
+      assert.equal(r.plc.reg.state, 0);
+      // the same for a batch the outage has already held
+      r.press('reset');
+      await r.run(5);
+      r.press('start');
+      await r.until(() => r.plc.active === 2 && r.plc.reg.state === 1, HOUR, 'the HLT heating');
+      r.plant.plcLinkUp = false;
+      await r.run(90);
+      assert.equal(r.state, HELD);
+      r.press('abort');
+      await r.run(30);
+      assert.equal(r.tag('BATCH.STATE_TEXT'), 'Aborting');
+      r.plant.plcLinkUp = true;
+      await r.until(() => r.state === ABORTED, 60, 'the second abort');
+      assert.equal(r.plc.reg.state, 0);
+    });
+  },
+
+  // A phase started at the PLC by hand, with no batch: the status says so, and Abort
+  // stops it without calling the last batch aborted.
+  async abort_stops_a_phase_outside_a_batch(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(1);
+      await r.until(() => r.state === COMPLETE, 8 * HOUR, 'the batch to complete');
+      await r.run(10);
+      r.plc.reg.phase = 2;
+      r.plc.reg.cmd = 1;                               // someone starts HLT_HEAT on Brewhouse points
+      await r.run(10);
+      assert.equal(r.plc.reg.state, 1);
+      assert.match(r.status, /outside a batch/);
+      r.press('reset');
+      await r.run(10);
+      assert.match(r.status, /^Idle.*outside a batch/, 'a Reset does not hide it');
+      r.press('abort');
+      await r.until(() => r.plc.reg.state === 0, 60, 'the abort');
+      await r.run(10);
+      assert.equal(r.state, IDLE);
+      assert.equal(r.status, 'Idle');
+      assert.equal(r.tag('BATCH.COMPLETED'), 1);
+    });
+  },
+
   // A phase that never completes: an alarm and a held batch, not a silent stall.
   async phase_timeout_raises_the_alarm(project) {
     await using(project, {}, async (r) => {
       r.plc.hang.add(4);
       r.plant.request(1);
-      await r.until(() => r.state === HELD && r.plc.reg.state === 3, 6 * HOUR, 'the timeout');
+      await r.until(() => r.tag('BATCH.STATE_TEXT') === 'Held' && r.plc.reg.state === 3, 6 * HOUR, 'the timeout');
       assert.equal(r.plc.active, 4);
       assert.equal(r.alarms().TIMEOUT, 1);
       assert.equal(r.tag('BATCH.REASON'), 2);
@@ -381,6 +500,28 @@ export const scenarios = {
     });
   },
 
+  // A fermenter that was emptied (and is the first choice again) starts a new count: the
+  // next brew day fills it with two brews, not with one.
+  async an_emptied_fermenter_takes_two_brews_again(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(2);
+      await r.until(() => r.tag('BATCH.COMPLETED') === 2, 16 * HOUR, 'the first brew day');
+      assert.equal(r.tag('BATCH.FV_NAME'), 'FV-101 (full)');
+      r.plant.cellar.fv[0].extract = 0.0;              // racked and cleaned; the others hold beer
+      r.plant.request(2);
+      await r.until(() => r.tag('BATCH.COMPLETED') === 3, 9 * HOUR, 'the third brew');
+      assert.equal(r.tag('BATCH.FV_BREWS'), 1);
+      assert.equal(r.tag('BATCH.FV_NAME'), 'FV-101');
+      // an extract the cellar does not report is not an empty fermenter
+      await r.until(() => r.tag('BATCH.WAITING') === 0 && r.plc.active === 8, 9 * HOUR, 'the whirlpool');
+      r.plant.cellar.fv[0].extract = null;
+      await r.until(() => r.tag('BATCH.COMPLETED') === 4, 9 * HOUR, 'the fourth brew');
+      assert.equal(r.tag('BATCH.FV'), 1);
+      assert.equal(r.tag('BATCH.FV_BREWS'), 2);
+      assert.equal(r.tag('BATCH.FV_NAME'), 'FV-101 (full)');
+    });
+  },
+
   // A start is refused while the brewhouse is not Idle: nothing is sent, an alarm
   // follows, and the brew starts once the PLC is idle.
   async start_refused_when_not_idle(project) {
@@ -444,6 +585,7 @@ export const scenarios = {
       assert.equal(r.plc.commands.length, sent);
       assert.equal(r.plc.violation.mlt, false, 'no PLC violation alarm');
       r.plc.lockM = false;
+      await r.run(5);                                  // until FUXA shows it
       r.press('restart');
       await r.until(() => r.state === RUNNING, 60, 'the restart');
       await r.until(() => r.state === COMPLETE, 8 * HOUR, 'the batch to complete');
@@ -471,6 +613,28 @@ export const scenarios = {
       assert.equal(r.alarms().PLC, 0);
       await r.until(() => r.state === COMPLETE, 8 * HOUR, 'the batch to complete');
       assert.equal(r.phases().filter((n) => n === 6).length, 1, 'the lauter was held and restarted, not started twice');
+    });
+  },
+
+  // A Hold pressed during an outage is answered by the hold of the outage: one Restart
+  // carries on, the batch is not held a second time.
+  async hold_during_a_link_outage(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(1);
+      await r.until(() => r.plc.active === 6 && r.plc.reg.state === 1, 6 * HOUR, 'the lauter');
+      r.plant.plcLinkUp = false;
+      await r.run(5);
+      r.press('hold');
+      await r.run(90);
+      assert.equal(r.state, HELD);
+      assert.equal(r.tag('BATCH.REASON'), 7);
+      r.plant.plcLinkUp = true;
+      await r.run(10);
+      r.press('restart');
+      await r.run(30);
+      assert.equal(r.state, RUNNING);
+      assert.equal(r.plc.reg.state, 1);
+      assert.ok(!r.plc.commands.includes(2), 'no Hold reached the PLC');
     });
   },
 
@@ -522,6 +686,45 @@ export const scenarios = {
     });
   },
 
+  // FUXA stops at any second around the end of a phase. What it has on its disk is up to
+  // 6 s old, and still the batch goes on by itself and runs every phase once.
+  async fuxa_stop_at_the_end_of_a_phase(project) {
+    for (let after = 0; after <= 24; after += 3) {
+      await using(project, {}, async (r) => {
+        r.plant.request(1);
+        await r.until(() => r.plc.active === 2 && r.plc.reg.state === 5, 4 * HOUR, 'HLT_HEAT to complete');
+        await r.run(after);
+        await r.restartFuxa({ restore: true, down: 20 });
+        await r.until(() => r.state === COMPLETE, 9 * HOUR, `the batch to complete (stopped ${after} s after the phase)`);
+        assert.deepEqual(r.phases(), WHOLE_BREW, `stopped ${after} s after the phase`);
+        assert.equal(r.alarms().PLC, 0);
+      });
+    }
+  },
+
+  // FUXA stops at any second after an Abort at the end of a phase. What it has on its disk
+  // may be older than the Abort, but once the PLC is Idle the batch does not go on.
+  async fuxa_stop_after_an_abort(project) {
+    let idle = 0;
+    for (let after = 2; after <= 24; after += 2) {
+      await using(project, {}, async (r) => {
+        r.plant.request(1);
+        await r.until(() => r.plc.active === 2 && r.plc.reg.state === 5, 4 * HOUR, 'HLT_HEAT to complete');
+        await r.until(() => r.tag('BATCH.STEP') === 4, 60, 'the RESET step');
+        await r.run(4);
+        r.press('abort');
+        await r.run(after);
+        if (r.plc.reg.state !== 0) { return; }
+        idle += 1;
+        await r.restartFuxa({ restore: true, down: 5 });
+        await r.run(120);
+        assert.equal(r.state, ABORTED, `stopped ${after} s after the Abort`);
+        assert.deepEqual(r.phases(), [1, 2], `stopped ${after} s after the Abort`);
+      });
+    }
+    assert.ok(idle > 0, 'some stops came after the abort was done');
+  },
+
   // A first boot: nothing was stored, the tags stay null, and the engine starts them at 0.
   async first_boot_initialises_the_state(project) {
     await using(project, {}, async (r) => {
@@ -534,6 +737,24 @@ export const scenarios = {
       r.plant.request(1);
       await r.until(() => r.state === COMPLETE, 8 * HOUR, 'the batch to complete');
     });
+  },
+
+  // A new FUXA (redeployed, or its database is lost) beside a PLC that has served three
+  // requests: what was accepted before is not brewed again, a request made since is.
+  async a_new_fuxa_takes_over_the_accepted_count(project) {
+    for (const waiting of [0, 1]) {
+      await using(project, {}, async (r) => {
+        r.plant.requests = 3;
+        r.plc.reg.accepted = 3;
+        await r.restartFuxa({ restore: false, down: 5 });
+        r.plant.request(waiting);
+        await r.run(60);
+        assert.equal(r.tag('BATCH.NUMBER'), waiting, `${waiting} request(s) outstanding`);
+        assert.equal(r.tag('BATCH.QUEUE'), 0);
+        assert.equal(r.tag('BATCH.REQUESTS_HANDLED'), 3 + waiting);
+        assert.equal(r.plant.pending, 0);
+      });
+    }
   },
 
   // The brew-day request arrives while FUXA is down: it stays counted at the panel, the
@@ -568,6 +789,53 @@ export const scenarios = {
       r.plant.request(1);                              // and the next request is taken
       await r.until(() => r.state === COMPLETE && r.tag('BATCH.COMPLETED') === 2, 8 * HOUR, 'the next batch');
     });
+  },
+
+  // A PLC or a RIO that has just started shows the counter as 0 until its first good read:
+  // what was requested before is not brewed again.
+  async a_counter_that_shows_0_for_a_moment_brews_nothing(project) {
+    for (const [zero, plcRestarts] of [[2, true], [30, true], [30, false]]) {
+      await using(project, {}, async (r) => {
+        r.plant.requests = 5;
+        r.plc.reg.accepted = 5;
+        await r.restartFuxa({ restore: false, down: 0 });
+        await r.run(30);
+        assert.equal(r.tag('BATCH.REQUESTS_HANDLED'), 5);
+        if (plcRestarts) { r.plc.power(); }
+        r.plant.rioUp = false;
+        await r.run(zero);
+        r.plant.rioUp = true;
+        await r.run(120);
+        assert.equal(r.tag('BATCH.NUMBER'), 0, `0 for ${zero} s`);
+        assert.equal(r.tag('BATCH.QUEUE'), 0);
+        assert.equal(r.plc.reg.accepted, 5);
+        r.plant.request(1);                            // and a new request is one brew
+        await r.run(60);
+        assert.equal(r.tag('BATCH.NUMBER'), 1);
+        assert.equal(r.tag('BATCH.QUEUE'), 0);
+      });
+    }
+  },
+
+  // The federation restarts, so the panel really counts from 0 again (DESIGN.md 15.9): the
+  // next brew day is brewed whole, also when it asks for as many brews as were handled.
+  async a_counter_that_restarts_at_0_loses_no_request(project) {
+    for (const [before, zero, brews] of [[2, 90, 2], [2, 600, 2], [1, 90, 2], [5, 0, 2]]) {
+      await using(project, {}, async (r) => {
+        r.plant.requests = before;
+        r.plc.reg.accepted = before;
+        await r.restartFuxa({ restore: false, down: 0 });
+        await r.run(30);
+        r.plant.requests = 0;
+        await r.run(zero);
+        r.plant.request(brews);
+        await r.run(60);
+        const what = `${before} handled, 0 for ${zero} s, then ${brews} requested`;
+        assert.equal(r.tag('BATCH.NUMBER') + r.tag('BATCH.QUEUE'), brews, what);
+        assert.equal(r.tag('BATCH.REQUESTS_HANDLED'), brews, what);
+        assert.equal(r.plant.pending, 0, what);
+      });
+    }
   },
 
   // FUXA runs interval scripts without waiting for the run before: a second run

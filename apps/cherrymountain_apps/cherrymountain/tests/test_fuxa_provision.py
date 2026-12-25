@@ -58,7 +58,19 @@ def project_file(tmp_path: Path, tags: int = 1) -> Path:
                     "d1": {
                         "name": "plc-cellar",
                         "tags": {f"t{i}": {"name": f"T{i}"} for i in range(tags)},
-                    }
+                    },
+                    "0": {
+                        "name": "FUXA Server",
+                        "type": "FuxaServer",
+                        "tags": {
+                            "s1": {
+                                "id": "s1",
+                                "name": "plc-cellar Connection Status",
+                                "sysType": 1,
+                                "memaddress": "d1",
+                            }
+                        },
+                    },
                 }
             }
         )
@@ -151,6 +163,48 @@ def test_a_second_run_changes_nothing(run: Run, fuxa: FakeFuxa) -> None:
     assert (fuxa.user_posts, fuxa.project_posts) == posts
     assert "already in place" in again.stdout
     assert "already imported" in again.stdout
+
+
+def test_the_devices_that_answer_are_in_the_journal(run: Run) -> None:
+    for _ in ("import", "re-run"):
+        proc = run()
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert "device connections: plc-cellar on\n" in proc.stdout
+
+
+@pytest.mark.parametrize("last_poll", [None, 1_700_000_000_000])
+def test_an_import_into_a_dead_runtime_fails(
+    run: Run, fuxa: FakeFuxa, last_poll: int | None
+) -> None:
+    """FUXA serves the project it has stored whether or not its runtime runs."""
+    fuxa.polls = fuxa.import_restarts = False
+    fuxa.last_poll = last_poll
+    proc = run()
+    assert fuxa.project is not None
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert "the runtime polls nothing" in proc.stdout
+    assert "PASS: project" not in proc.stdout
+
+
+def test_a_dead_runtime_gets_its_project_again(run: Run, fuxa: FakeFuxa) -> None:
+    """A project import restarts the runtime, so a re-run does not report a stored
+    project as working when nothing polls the devices."""
+    assert run().returncode == 0
+    fuxa.polls = False
+    again = run()
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert fuxa.project_posts == 2
+    assert "the runtime polls nothing: posting it again" in again.stdout
+
+
+def test_a_project_without_status_tags_is_still_imported(
+    run: Run, tmp_path: Path
+) -> None:
+    plain: Path = tmp_path / "plain.json"
+    plain.write_text(json.dumps({"devices": {"d1": {"name": "plc-cellar", "tags": {}}}}))
+    proc = run(FUXA_PROJECT=str(plain))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "cannot see whether the runtime polls" in proc.stdout
 
 
 def test_a_project_reimport_leaves_the_operator_alone(
