@@ -280,9 +280,10 @@ class Canvas(ViewBuilder):
 
     def number(self, x: float, y: float, tag_name: str, digits: int = 1, unit: str = "",
                size: int = 14, anchor: str = "end", bold: bool = True, color: str = INK) -> None:
-        """A measured value, right-aligned so a column of them lines up. FUXA
-        takes 0 digits as "not set" and shows the tag's own rounding (up to two
-        decimals), so a scaled value asked for with 0 digits is shown with one."""
+        """A measured value, right-aligned so a column of them lines up. A scaled
+        value asked for with 0 digits is shown with one. FUXA takes the number 0 as
+        "not set" and shows the tag's own rounding (up to two decimals), but reads
+        the text "0", which is also what its editor stores."""
         if digits == 0 and tag_name in self.tags and (self.tags[tag_name].divisor or 1) > 1:
             digits = 1
         key: str = self.key("number", tag_name, float(x), float(y))
@@ -299,7 +300,7 @@ class Canvas(ViewBuilder):
             "events": [],
             "variableId": self.tid(tag_name),
             "ranges": [{"type": OUTPUT_UNIT, "min": 0, "max": 0, "text": unit, "textId": "",
-                        "fractionDigits": digits}],
+                        "fractionDigits": digits or "0"}],
         })
 
     def _semaphore(self, cx: float, cy: float, r: float, name: str, tag_name: str,
@@ -615,7 +616,8 @@ class Canvas(ViewBuilder):
                    ranges=[{"min": -FAR, "max": above, "stroke": RULE}, {"min": above + 1.0e-6, "max": FAR, "stroke": live}])
         if source:
             name, limit = source
-            self.shape("path", {**style, "stroke": CLEAR}, f"{name} dead behind {tag_name}", tag_name=name,
+            over: Json = {**style, "stroke": CLEAR, "stroke-width": width + 1}  # no dark edge shows
+            self.shape("path", over, f"{name} dead behind {tag_name}", tag_name=name,
                        ranges=[{"min": -FAR, "max": limit, "stroke": RULE}, {"min": limit + 1.0e-6, "max": FAR, "stroke": CLEAR}])
 
     def pipe_run(self, points: list[tuple[float, float]], medium: str, width: float = 5,
