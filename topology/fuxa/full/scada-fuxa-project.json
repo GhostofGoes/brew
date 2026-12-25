@@ -47915,11 +47915,11 @@
         "t_eb08d792-cea0-549e-992e-1c7d09aeea12": {
           "id": "t_eb08d792-cea0-549e-992e-1c7d09aeea12",
           "name": "UTL.CO2.XV01.CMD",
-          "label": "CO2 main supply valve (fail closed; its solenoid is wired through the shutoff relay)",
+          "label": "CO2 main supply valve (fail closed; its solenoid is on EP-1, through the shutoff relay)",
           "type": "Bool",
           "memaddress": "000000",
           "address": "805",
-          "description": "CO2 main supply valve (fail closed; its solenoid is wired through the shutoff relay)",
+          "description": "CO2 main supply valve (fail closed; its solenoid is on EP-1, through the shutoff relay)",
           "daq": {
             "enabled": false,
             "changed": false,
