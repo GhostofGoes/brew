@@ -59,8 +59,14 @@ a scenario, and writes a JSON file of engineering values by FUXA tag name:
   OEE can differ from a truncating runtime by 0.1 %.
 - **cellar**: what plc-cellar computes that one moment shows: the transfer is active
   when the transfer pump runs (``CEL.XFER.YS01.PV``) and the CIP permit is its
-  opposite; no entry permit is set, so a vessel's ``CIP_OK`` is 1 when it is empty (a
-  fermenter in profile stage 0, a bright tank at 5 % or less); the carbonation inhibit
+  opposite; a vessel is empty (``CEL.VSL.XSnn.EMPTY``) when its density meter or its
+  level reads none and its head is vented (the PLC holds that for a minute); no entry
+  permit is set, so a vessel's ``CIP_OK`` is 1 when it is empty and its knockout inlet
+  is shut; a fermenter may take wort (``CEL.KO.XSnn.READY``) when it is cleaned, the
+  CIP line is off it, and it is empty or in profile stage 1; the selected fermenter is
+  the one whose inlet the offline cellar has open, and none otherwise; the reason of
+  the transfer permissive follows from the panel's switches; no dry hop is requested;
+  the carbonation inhibit
   is 1 while the gas relay is open and 0 while it is closed (the PLC holds it for a
   delay after the relay closes, and the moments captured here are long past that);
   each bright tank's head pressure at equilibrium (``PT01.SP``) is the ``Carbonation``
@@ -243,7 +249,7 @@ def stage_packaging(
 PROFILE_FERMENT_F, PROFILE_REST_F, PROFILE_CRASH_F = 66.0, 70.0, 34.0
 PROFILE_LEAD_F, PROFILE_CRASH_BELOW_F = 1.0, 1.5
 PROFILE_LIMITS_F = (20.0, 90.0)
-CIP_EMPTY_PCT = 5.0  # BBT_FEED_MIN_LEVEL
+NO_EXTRACT_P, NO_LEVEL_PCT, VENTED_PSIA = 0.49, 0.5, 12.7  # VesselEmpty
 
 
 def profile_setpoint(stage: int, beer_f: float) -> float:
@@ -279,11 +285,26 @@ def stage_cellar(eng: dict[str, Any], kind: dict[str, str], tags: dict[str, Any]
     transfer = int(bool(eng.get("CEL.XFER.YS01.PV", 0)))  # the panel's own button is never pressed
     put("CEL.XFER.XS01.ACTIVE", transfer)
     put("CEL.XFER.XS02.CIP_PERMIT", 1 - transfer)
+    vessels = [(f"FV10{n}", "DT01", NO_EXTRACT_P) for n in range(1, 5)]
+    vessels += [(unit, "LT01", NO_LEVEL_PCT) for unit in ("BBT201", "BBT202")]
+    empty = [
+        int(eng[f"CEL.{unit}.{meter}.PV"] <= none and eng[f"CEL.{unit}.PT01.PV"] <= VENTED_PSIA)
+        for unit, meter, none in vessels
+    ]
+    inlets = [n for n in range(1, 5) if eng[f"CEL.KO.ZSO0{n}.PV"]]
     # no entry permit is set, so an empty vessel may be cleaned
-    empty = [int(eng[f"CEL.PROFILE.KS0{n}.STAGE"] == 0) for n in range(1, 5)]
-    empty += [int(eng[f"CEL.{unit}.LT01.PV"] <= CIP_EMPTY_PCT) for unit in ("BBT201", "BBT202")]
-    for n, ok in enumerate(empty, start=1):
+    permits = [int(ok and n not in inlets) for n, ok in enumerate(empty, start=1)]
+    for n, (is_empty, ok) in enumerate(zip(empty, permits, strict=True), start=1):
+        put(f"CEL.VSL.XS0{n}.EMPTY", is_empty)
         put(f"CEL.ENTRY.XS1{n}.CIP_OK", ok)
+    for n in range(1, 5):
+        may = eng[f"CEL.KO.HS0{n}.CLEANED"] and eng[f"CEL.VSL.ZS0{n}.CLEAR"]
+        put(f"CEL.KO.XS0{n}.READY", int(bool(may) and (empty[n - 1] or eng[f"CEL.PROFILE.KS0{n}.STAGE"] == 1)))
+    put("CEL.KO.XC01.SEL", inlets[0] if inlets else 0)
+    put("CEL.KO.KS01.WHY", int(bool(inlets)))
+    route = any(eng[f"CEL.ROUTE.ZS0{n}.PV"] for n in range(1, 8))
+    put("CEL.ROUTE.KS01.WHY", (1 if eng["CEL.ROUTE.XY01.CMD"] else 4) if route else 0)
+    put("CEL.DHS.KS01.WHY", 0)
     put("CEL.SYS.XS01.CO2_INHIBIT", 0 if eng.get("CEL.SYS.XS01.CO2_OK", 0) else 1)
     for unit in ("BBT201", "BBT202"):  # the Carbonation block's head pressure at equilibrium
         psig = zahm_nagel_psig(eng[f"CEL.{unit}.TT01.SP"], eng[f"CEL.{unit}.AT01.SP"])
@@ -291,7 +312,7 @@ def stage_cellar(eng: dict[str, Any], kind: dict[str, str], tags: dict[str, Any]
     # plc-utilities reads these from plc-cellar over the network.
     put("UTL.CIP.XS03.PV", transfer)
     put("UTL.CIP.XS04.PV", 1 - transfer)
-    for n, ok in enumerate(empty, start=5):
+    for n, ok in enumerate(permits, start=5):
         put(f"UTL.CIP.XS{n:02d}.PV", ok)
 
 

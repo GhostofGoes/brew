@@ -12,9 +12,9 @@
 //
 // With --live-batch the brewhouse's batch handshake (phase, command, state,
 // step, request counter) is the tests' port of plc-brewhouse's program
-// (topology/fuxa/tests/brewhouse_sim.mjs), with 4 s phases, and the fermenter status on
-// plc-cellar comes from the tests' cellar model; that is what the real batch
-// engine in the project talks to.
+// (topology/fuxa/tests/brewhouse_sim.mjs), with 4 s phases, and the fermenter status and
+// the knockout inlets on plc-cellar come from the tests' cellar model; that is what the
+// real batch engine in the project talks to.
 //
 //   node fuxa_plant.mjs --root DIR --fuxa DIR --pkg DIR --project FILE
 //                       --snapshot FILE [--live-batch] [--control 18181]
@@ -59,7 +59,7 @@ const factor = (tag) => {
 const boolType = (tag) => tag.type === 'Bool' || tag.type === 'Boolean';
 
 // The batch handshake (--live-batch), as in the tests.
-let plc = null; let cellar = null; let requests = 0; let knockoutFv = 0;
+let plc = null; let cellar = null; let requests = 0;
 const liveTags = {};
 if (live) {
   const { BrewhousePlc, Cellar } = await import(root + '/topology/fuxa/tests/brewhouse_sim.mjs');
@@ -149,6 +149,7 @@ for (const [name, port] of MODBUS.filter(([n]) => device(n))) {
   };
   const write = (table, addr, value) => {
     const tag = byAddr.get(table + ':' + addr);
+    if (cellar && tag && tag.name === 'CEL.KO.XC01.SEL') { cellar.sel = value; }
     if (tag) { store(tag, boolType(tag) ? (value ? 1 : 0) : (tag.type === 'Int16' && value > 32767 ? value - 65536 : value)); }
   };
   const vector = {
@@ -164,12 +165,15 @@ for (const [name, port] of MODBUS.filter(([n]) => device(n))) {
   console.log('modbus up', name, '127.0.0.1:' + port);
 }
 
-// The batch engine reads two things of each fermenter from plc-cellar.
+// What the batch engine reads of each fermenter from plc-cellar, and the selection that it
+// writes there, with what the Cellar view shows of it.
 function cellarLive(tag, raw) {
   const m = /^CEL\.FV10([1-4])\.DT01\.PV$/.exec(tag.name);
   if (m) { return Math.round(cellar.fv[Number(m[1]) - 1].extract * factor(tag)); }
-  const l = /^CEL\.ENTRY\.XS0([1-4])\.LOCKED$/.exec(tag.name);
-  if (l) { return cellar.fv[Number(l[1]) - 1].locked ? 1 : 0; }
+  const k = /^CEL\.KO\.(XS|ZSO|XV)0([1-4])\.(READY|PV|CMD)$/.exec(tag.name);
+  if (k) { return (k[1] === 'XS' ? cellar.ready(Number(k[2])) : cellar.open === Number(k[2])) ? 1 : 0; }
+  if (tag.name === 'CEL.KO.XC01.SEL') { return cellar.sel; }
+  if (tag.name === 'CEL.KO.KS01.WHY') { return cellar.open ? 1 : (cellar.sel ? 2 : 0); }
   return raw;
 }
 
@@ -262,8 +266,10 @@ if (bdev) {
 if (process.argv.includes('--snapshot')) { loadSnapshot(arg('snapshot')); }
 if (plc) {
   setInterval(() => {
-    plc.scan(0.1, (n) => { if (n === 9) { const i = cellar.fv.findIndex((f) => f.extract < 0.5 && !f.locked); knockoutFv = i + 1; } });
-    if (plc.reg.state === 1 && plc.active === 9 && knockoutFv > 0 && plc.elapsed > 1000) { cellar.fill(knockoutFv); }
+    cellar.scan();
+    plc.wortPath = cellar.open > 0;
+    plc.scan(0.1);
+    if (plc.reg.state === 1 && plc.active === 9 && cellar.open > 0 && plc.elapsed > 1000) { cellar.fill(cellar.open); }
   }, 100);
 }
 

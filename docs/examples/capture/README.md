@@ -90,7 +90,10 @@ caption in the README says which.
   wait for beer.
 - **The cellar's transfer, entry, and CO₂ bits** are staged the same way
   (`fuxa_snapshot.py`, header): the transfer is active when its pump runs and the CIP
-  permit is its opposite; no entry permit is set, so every empty vessel may be cleaned; and
+  permit is its opposite; a vessel is empty when its density meter or its level reads
+  none and its head is vented; no entry permit is set, so every empty vessel may be
+  cleaned; which fermenter may take wort, and the reasons beside the knockout, the
+  transfer, and the dry hop, follow from the same values and the panels' switches; and
   the carbonation inhibit follows the gas relay (open means inhibited). The copies
   of these that plc-utilities reads from plc-cellar take the same values.
 - **The brew** is not staged. The Brewhouse and Batch pictures of `baseline-brew-day`
