@@ -121,6 +121,10 @@ REFRIG_LEAK_TRIGGER_PCT: float = 30.0
 REFRIG_LEAK_RATES: dict[str, float] = {"low": 1.0, "medium": 20.0, "high": 2880.0}
 G_PER_LB: float = 453.59237
 WWN_SAMPLES: int = 48
+#: The built-in operator starts the discharge above the first share of the tank and
+#: ends it at the second, as plc-utilities does.
+WWN_DISCHARGE_HIGH: float = 0.25
+WWN_DISCHARGE_LOW: float = 0.15
 
 #: Command defaults: every writable point, as the autopilot leaves them.
 AUTO_COMMANDS: dict[str, Value] = {
@@ -244,6 +248,8 @@ class Wastewater(BaseModel):
     #: The permit band the discharge valve is permitted in (DESIGN.md §6.3).
     permit_low: float = 6.0
     permit_high: float = 9.0
+    #: The operator is emptying the tank (from WWN_DISCHARGE_HIGH to _LOW).
+    emptying: bool = False
     #: What came in while the tank was full, and spilled to the floor drain.
     overflow_l: float = 0.0
     day: str = ""
@@ -446,9 +452,11 @@ class UtilitiesFederate(Federate):
         a = self.auto
         a["wwn.caustic_pump"] = ph < 6.5
         a["wwn.acid_pump"] = ph > 7.5
-        a["wwn.discharge_valve"] = (
-            w.permit_low <= ph <= w.permit_high and w.liters > 0.3 * w.capacity_l
+        level = w.liters / w.capacity_l
+        w.emptying = w.permit_low <= ph <= w.permit_high and (
+            level > WWN_DISCHARGE_HIGH or (w.emptying and level > WWN_DISCHARGE_LOW)
         )
+        a["wwn.discharge_valve"] = w.emptying
         # The CO2 supply shutoff latches: the operator reopens the valve only
         # once the relay has been healthy for CO2_AUTO_RESET_S (DESIGN.md §6.7).
         a["co2.main_valve"] = not self.co2.latched

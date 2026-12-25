@@ -22,7 +22,8 @@
     reopen the supply, and XS02.SHUTOFF is only its copy, so a write to that coil
     does not either.
   - Wastewater neutralization: caustic below pH 6.5, acid above pH 8.5 (each
-    with hysteresis), and the discharge valve only between pH 6.0 and 9.0. No
+    with hysteresis), and the discharge valve only between pH 6.0 and 9.0, from
+    25 % of the tank down to 15 %. No
     dosing in the first seconds after a start: until the remote I/O has been
     read the pH is 0, which is not a reading.
   - CIP: route verification, then pre-rinse, caustic, rinse, acid, rinse,
@@ -66,7 +67,8 @@ PROGRAM plc_utilities
     PH_ACID_OFF : UINT := 800;
     PH_PERMIT_LOW : UINT := 600;
     PH_PERMIT_HIGH : UINT := 900;
-    WWN_DISCHARGE_MIN_LEVEL : UINT := 200;   (* 20 % *)
+    WWN_DISCHARGE_HIGH : UINT := 250; (* the discharge starts above 25 % ... *)
+    WWN_DISCHARGE_LOW : UINT := 150;  (* ... and empties the tank to 15 % *)
     CIP_STEP_TIME : TIME := T#300s;   (* each wash step, compressed for the range *)
     CIP_FLOW_PROVE : TIME := T#30s;   (* the return flow switch makes within this of the pumps starting *)
     CIP_CIRCUITS : UINT := 7;
@@ -84,6 +86,7 @@ PROGRAM plc_utilities
     pump_speed : REAL := 800.0;       (* % x 10; 82 % holds 30 psig *)
     caustic_dose : BOOL;
     acid_dose : BOOL;
+    discharge : BOOL;
     cip_step : INT := 0;
     cip_last_step : INT := 0;
     cip_hold : BOOL;
@@ -170,7 +173,14 @@ PROGRAM plc_utilities
   UTL_WWN_XV01_CMD := caustic_dose;
   UTL_WWN_XV02_CMD := acid_dose;
   UTL_WWN_XS01_INHIBIT := (UTL_WWN_AT01_PV < PH_PERMIT_LOW) OR (UTL_WWN_AT01_PV > PH_PERMIT_HIGH);
-  UTL_WWN_XV03_CMD := (NOT UTL_WWN_XS01_INHIBIT) AND (UTL_WWN_LT01_PV > WWN_DISCHARGE_MIN_LEVEL);
+  (* Between two levels: at one level the valve followed every small inflow. The
+     inhibit ends the discharge: it starts again above WWN_DISCHARGE_HIGH. *)
+  IF UTL_WWN_XS01_INHIBIT OR UTL_WWN_LT01_PV <= WWN_DISCHARGE_LOW THEN
+    discharge := FALSE;
+  ELSIF UTL_WWN_LT01_PV > WWN_DISCHARGE_HIGH THEN
+    discharge := TRUE;
+  END_IF;
+  UTL_WWN_XV03_CMD := discharge;
 
   (* ---- CIP --------------------------------------------------------------------------- *)
   (* Circuits: 1 brewhouse, 2-5 FV-101..104, 6-7 BBT-201/202 (swing panels ZS01..ZS07).

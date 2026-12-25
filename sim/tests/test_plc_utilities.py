@@ -440,6 +440,40 @@ def test_only_the_reset_clears_the_co2_shutoff(template: st_engine.CompiledPlc) 
     assert _co2(b) == (0, 1)
 
 
+def test_a_small_inflow_does_not_move_the_discharge_valve(template: st_engine.CompiledPlc) -> None:
+    """The valve opened and closed at one level, 20 %: it followed every liter that a
+    rinse or a drain brought in, hundreds of times an hour."""
+    plc = template.fresh()
+    link = PlcLink("plc-utilities", plc, GENERATED / "tags.json")
+    lf = LocalFederation(HelicsConfig.load(GENERATED / "helics.json"), ["utilities"], [link])
+    lf.feds["utilities"].apply_input("brewhouse/drain.gpm", 2.0)
+    valve: list[int] = []
+    level: list[float] = []
+    for _ in range(5 * 3600):
+        lf.step(1.0)
+        valve.append(plc.get("UTL_WWN_XV03_CMD"))
+        level.append(float(lf.values["utilities/wwn.level_pct"]))
+    settled = level[3600:]
+    assert min(settled) == pytest.approx(15.0, abs=0.5) and max(settled) == pytest.approx(25.0, abs=0.5)
+    assert 2 <= sum(a != b for a, b in zip(valve, valve[1:], strict=False)) < 10
+
+
+def test_the_ph_shuts_the_discharge_valve_at_any_level(template: st_engine.CompiledPlc) -> None:
+    b = Bench(template)
+    b.scan(2, UTL_WWN_AT01_PV=700, UTL_WWN_LT01_PV=260)
+    assert b.plc.get("UTL_WWN_XV03_CMD") == 1
+    b.scan(2, UTL_WWN_LT01_PV=200)
+    assert b.plc.get("UTL_WWN_XV03_CMD") == 1  # the tank is still being emptied
+    b.scan(2, UTL_WWN_AT01_PV=590)
+    assert b.plc.get("UTL_WWN_XV03_CMD") == 0 and b.plc.get("UTL_WWN_XS01_INHIBIT") == 1
+    b.scan(2, UTL_WWN_AT01_PV=700)
+    assert b.plc.get("UTL_WWN_XV03_CMD") == 0  # it does not open again by itself under 25 %
+    b.scan(2, UTL_WWN_LT01_PV=260)
+    assert b.plc.get("UTL_WWN_XV03_CMD") == 1
+    b.scan(2, UTL_WWN_LT01_PV=150)
+    assert b.plc.get("UTL_WWN_XV03_CMD") == 0
+
+
 def test_no_dosing_before_the_remote_io_has_been_read(template: st_engine.CompiledPlc) -> None:
     """The pH reads 0 until the first poll of rio-utilities, which used to run
     the caustic pump for the first scans after every start."""
