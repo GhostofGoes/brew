@@ -18,7 +18,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-CM_ROOT=${CM_ROOT:-$(cd "${HERE}/../../.." && pwd)}
+CM_ROOT=${CM_ROOT:-$(cd "${HERE}/../.." && pwd)}
 WORK=${WORK:-/tmp/cm-examples}
 : "${FUXA_SERVER:?set FUXA_SERVER}" "${FUXA_PKG:?set FUXA_PKG}"
 PY=${PYTHON:-python3}

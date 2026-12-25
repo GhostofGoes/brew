@@ -109,7 +109,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-ROOT: Path = Path(os.environ.get("CM_ROOT") or Path(__file__).resolve().parents[3])
+ROOT: Path = Path(os.environ.get("CM_ROOT") or Path(__file__).resolve().parents[2])
 sys.path[:0] = [str(ROOT / "viz"), str(ROOT / "sim")]
 
 from cherrymountain_sim.carbonation import zahm_nagel_psig  # noqa: E402

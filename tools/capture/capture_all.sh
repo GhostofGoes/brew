@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Take every screenshot of the Examples section into OUT (default: the
-# docs/examples directory above this one). See README.md in this directory.
+# docs/examples directory of the repository). See README.md in this directory.
 #
 #   FUXA_SERVER=... FUXA_PKG=... capture_all.sh [viz|fuxa|hmi|brand ...]
 #
@@ -11,10 +11,10 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-export CM_ROOT=${CM_ROOT:-$(cd "${HERE}/../../.." && pwd)}
+export CM_ROOT=${CM_ROOT:-$(cd "${HERE}/../.." && pwd)}
 export WORK=${WORK:-/tmp/cm-examples}
 export PYTHONDONTWRITEBYTECODE=1
-OUT=${OUT:-$(cd "${HERE}/.." && pwd)}
+OUT=${OUT:-${CM_ROOT}/docs/examples}
 PY=${PYTHON:-python3}
 SNAP="${WORK}/snapshots"
 RUN="${HERE}/fuxa_run.sh"

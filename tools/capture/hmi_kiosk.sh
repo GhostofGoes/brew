@@ -14,7 +14,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-CM_ROOT=${CM_ROOT:-$(cd "${HERE}/../../.." && pwd)}
+CM_ROOT=${CM_ROOT:-$(cd "${HERE}/../.." && pwd)}
 WORK=${WORK:-/tmp/cm-examples}
 PORT=${FUXA_PORT:-11881}
 OPERATOR_PW=${OPERATOR_PW:-Oper8tor-example-pw}

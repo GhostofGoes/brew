@@ -138,8 +138,8 @@ caption in the README says which.
 
 ```shell
 export FUXA_SERVER=/path/to/FUXA/server FUXA_PKG=/path/to/pkg
-docs/examples/capture/capture_all.sh            # all four groups
-docs/examples/capture/capture_all.sh viz        # or one: viz, fuxa, hmi, brand
+tools/capture/capture_all.sh            # all four groups
+tools/capture/capture_all.sh viz        # or one: viz, fuxa, hmi, brand
 ```
 
 Environment: `OUT` (where the PNGs go; default `docs/examples/`), `WORK` (scratch;

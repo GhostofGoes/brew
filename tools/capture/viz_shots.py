@@ -26,7 +26,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-ROOT: Path = Path(os.environ.get("CM_ROOT") or Path(__file__).resolve().parents[3])
+ROOT: Path = Path(os.environ.get("CM_ROOT") or Path(__file__).resolve().parents[2])
 VIZ: Path = ROOT / "viz"
 sys.path[:0] = [str(VIZ), str(ROOT / "sim")]
 
