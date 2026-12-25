@@ -78,7 +78,7 @@
         "ix_bits": 968
       },
       "input_registers": {
-        "iw_count": 121
+        "iw_count": 122
       }
     },
     "plc-power": {
@@ -6296,6 +6296,63 @@
       "scada_access": "read"
     },
     {
+      "tag": "PKG.BEER.LSL01.PV",
+      "type": "binary-read",
+      "units": null,
+      "scaling": null,
+      "rio": "rio-packaging",
+      "rio_space": "discrete",
+      "otsim_register": 10016,
+      "master_fc": 2,
+      "master_offset": 10016,
+      "plc": "plc-packaging",
+      "plc_iec": "%IX101.7",
+      "slave_space": "discrete",
+      "slave_read_fc": 2,
+      "slave_pdu_address": 815,
+      "fuxa_memaddress": "100000",
+      "fuxa_address": 816,
+      "scada_access": "read"
+    },
+    {
+      "tag": "PKG.BEER.XS01.WAITING",
+      "type": "binary-read",
+      "units": null,
+      "scaling": null,
+      "rio": null,
+      "rio_space": null,
+      "otsim_register": null,
+      "master_fc": null,
+      "master_offset": null,
+      "plc": "plc-packaging",
+      "plc_iec": "%QX1.1",
+      "slave_space": "coil",
+      "slave_read_fc": 1,
+      "slave_pdu_address": 9,
+      "fuxa_memaddress": "000000",
+      "fuxa_address": 10,
+      "scada_access": "read"
+    },
+    {
+      "tag": "PKG.BEER.XS02.DUE",
+      "type": "binary-read",
+      "units": null,
+      "scaling": null,
+      "rio": null,
+      "rio_space": null,
+      "otsim_register": null,
+      "master_fc": null,
+      "master_offset": null,
+      "plc": "plc-packaging",
+      "plc_iec": "%QX1.2",
+      "slave_space": "coil",
+      "slave_read_fc": 1,
+      "slave_pdu_address": 10,
+      "fuxa_memaddress": "000000",
+      "fuxa_address": 11,
+      "scada_access": "read"
+    },
+    {
       "tag": "UTL.CHL.TT01.PV",
       "type": "analog-read",
       "units": "degF",
@@ -8098,6 +8155,25 @@
       "slave_pdu_address": 22,
       "fuxa_memaddress": "000000",
       "fuxa_address": 23,
+      "scada_access": "read"
+    },
+    {
+      "tag": "UTL.PWT.LT01.PV",
+      "type": "analog-read",
+      "units": "%",
+      "scaling": 1,
+      "rio": "rio-utilities",
+      "rio_space": "input",
+      "otsim_register": 30018,
+      "master_fc": 4,
+      "master_offset": 30018,
+      "plc": "plc-utilities",
+      "plc_iec": "%IW121",
+      "slave_space": "input",
+      "slave_read_fc": 4,
+      "slave_pdu_address": 121,
+      "fuxa_memaddress": "300000",
+      "fuxa_address": 122,
       "scada_access": "read"
     },
     {

@@ -52,7 +52,7 @@ VAR
   UTL_RO_AT01_PV AT %IW113 : UINT; (* RO permeate conductivity, uS/cm, x1 *)
   UTL_RO_AT01_ALM_HIGH AT %QX1.5 : BOOL; (* RO permeate conductivity: high alarm (low) *)
   UTL_RO_YS01_PV AT %IX101.2 : BOOL; (* RO skid running *)
-  UTL_RO_HS01_CMD AT %QX100.5 : BOOL; (* RO skid run command *)
+  UTL_RO_HS01_CMD AT %QX100.5 : BOOL; (* RO skid run command (on the permeate tank's level, UTL.PWT.LT01) *)
   UTL_WWN_LT01_PV AT %IW114 : UINT; (* Neutralization tank level, %, x10 *)
   UTL_WWN_LT01_ALM_HIGH AT %QX1.6 : BOOL; (* Neutralization tank level: high alarm (medium) *)
   UTL_WWN_AT01_PV AT %IW115 : UINT; (* Neutralization tank pH, pH, x100 *)
@@ -98,4 +98,5 @@ VAR
   UTL_CIP_XS10_PV AT %IX120.7 : BOOL; (* BBT-202 CIP permitted: empty and not in entry (peer read from plc-cellar) *)
   UTL_CIP_XA01_PV AT %QX2.5 : BOOL; (* CIP held: return flow or route lost (the pumps stay off until Hold and Resume, or Abort) *)
   UTL_CIP_XA01_ALM_STATE AT %QX2.6 : BOOL; (* CIP held: return flow or route lost (the pumps stay off until Hold and Resume, or Abort): state alarm (medium) *)
+  UTL_PWT_LT01_PV AT %IW121 : UINT; (* RO permeate tank level, %, x10 *)
 END_VAR

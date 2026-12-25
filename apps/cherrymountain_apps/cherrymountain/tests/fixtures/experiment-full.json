@@ -3543,6 +3543,11 @@
                     }
                   }
                 },
+                "beer-supply": {
+                  "tank_empty": {
+                    "type": "binary-read"
+                  }
+                },
                 "chiller": {
                   "supply_f": {
                     "type": "analog-read",
@@ -3830,6 +3835,15 @@
                   },
                   "route_bbt202": {
                     "type": "binary-read"
+                  }
+                },
+                "permeate-tank": {
+                  "level_pct": {
+                    "type": "analog-read",
+                    "modbus": {
+                      "data-type": "uint16",
+                      "scaling": 1
+                    }
                   }
                 },
                 "relay-meter": {
@@ -4566,6 +4580,11 @@
                       "name": "packaging/linepanel",
                       "type": "line-panel",
                       "endpoint": "updates"
+                    },
+                    {
+                      "name": "packaging/beersupply",
+                      "type": "beer-supply",
+                      "endpoint": "updates"
                     }
                   ]
                 }
@@ -4621,6 +4640,11 @@
                     {
                       "name": "utilities/cippanel",
                       "type": "cip-panel",
+                      "endpoint": "updates"
+                    },
+                    {
+                      "name": "utilities/permeate",
+                      "type": "permeate-tank",
                       "endpoint": "updates"
                     }
                   ]

@@ -5185,6 +5185,39 @@
       "helics_key": "packaging/linepanel.cmd"
     },
     {
+      "name": "PKG.BEER.LSL01.PV",
+      "desc": "BBT-202 empty (its low-level switch, wired to the line)",
+      "type": "binary-read",
+      "area": "PKG",
+      "unit": "BEER",
+      "source": "io",
+      "plc": "plc-packaging",
+      "rio": "rio-packaging",
+      "federate": "packaging",
+      "device": "beersupply",
+      "device_type": "beer-supply",
+      "point": "tank_empty",
+      "helics_key": "packaging/beersupply.tank_empty"
+    },
+    {
+      "name": "PKG.BEER.XS01.WAITING",
+      "desc": "The line waits for beer (BBT-202 is empty and the filler has no supply)",
+      "type": "binary-read",
+      "area": "PKG",
+      "unit": "BEER",
+      "source": "plc",
+      "plc": "plc-packaging"
+    },
+    {
+      "name": "PKG.BEER.XS02.DUE",
+      "desc": "The line should have beer: it runs and does not wait for any (alarm suppression)",
+      "type": "binary-read",
+      "area": "PKG",
+      "unit": "BEER",
+      "source": "plc",
+      "plc": "plc-packaging"
+    },
+    {
       "name": "UTL.CHL.TT01.PV",
       "desc": "Glycol supply temperature",
       "type": "analog-read",
@@ -5987,7 +6020,7 @@
     },
     {
       "name": "UTL.RO.HS01.CMD",
-      "desc": "RO skid run command",
+      "desc": "RO skid run command (on the permeate tank's level, UTL.PWT.LT01)",
       "type": "binary-read-write",
       "area": "UTL",
       "unit": "RO",
@@ -6639,6 +6672,27 @@
       "source": "plc",
       "plc": "plc-utilities",
       "generated": true
+    },
+    {
+      "name": "UTL.PWT.LT01.PV",
+      "desc": "RO permeate tank level",
+      "type": "analog-read",
+      "units": "%",
+      "range": [
+        0.0,
+        100.0
+      ],
+      "scaling": 1,
+      "area": "UTL",
+      "unit": "PWT",
+      "source": "io",
+      "plc": "plc-utilities",
+      "rio": "rio-utilities",
+      "federate": "utilities",
+      "device": "permeate",
+      "device_type": "permeate-tank",
+      "point": "level_pct",
+      "helics_key": "utilities/permeate.level_pct"
     },
     {
       "name": "PWR.MAIN.JT01.PV",
