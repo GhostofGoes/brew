@@ -170,6 +170,20 @@ class Cold:
         raise AssertionError("the mash-in did not complete")
 
 
+def test_the_grist_counts_only_while_the_mill_turns(template: st_engine.CompiledPlc) -> None:
+    """The mill has no power in an outage: ten minutes of it in the milling used to
+    end the phase on time with a third of the grain, and gave a 6 degP wort."""
+    b = Cold(template)
+    b.start(1, 100)  # 100 kg at 0.5 kg/s: 200 s
+    b.scan(1000, BH_MILL_YS01_PV=1)
+    b.scan(3000, BH_MILL_YS01_PV=0)
+    assert b.plc.get("BH_BATCH_XS01_STATE") == RUNNING and b.plc.get("BH_MILL_HS01_CMD")
+    b.scan(980, BH_MILL_YS01_PV=1)
+    assert b.plc.get("BH_BATCH_XS01_STATE") == RUNNING
+    b.scan(30)
+    assert b.plc.get("BH_BATCH_XS01_STATE") == 5
+
+
 @pytest.mark.parametrize("reading", [700, 300, 0])
 def test_the_overfill_switch_stops_the_cold_liquor_fill(template: st_engine.CompiledPlc, reading: int) -> None:
     """The switch is there for the day that the level transmitter reads low. The program looked

@@ -204,6 +204,23 @@ def test_a_request_made_while_fuxa_is_down_waits_at_the_panel(
     assert int(cp.plc.get("BH_BATCH_XI03_ACCEPTED")) == 2
 
 
+def test_an_outage_in_the_milling_costs_time_and_no_grain(path: ControlPath) -> None:
+    """The SCORCH run ``utility-outage`` (ten minutes) while the first brew mills."""
+    cp = path
+    cp.run(40)
+    cp.event("start-batch")
+    cp.until(lambda: cp.bh.proc.mill_hz > 1.0, 120, "the mill to turn")
+    started = cp.t
+    cp.run(5 * 60)
+    cp.lf.values["power/bus.mcc1.energized"] = 0.0
+    cp.run(10 * 60)
+    assert cp.bh.proc.mill_hz == 0.0
+    cp.lf.values["power/bus.mcc1.energized"] = 1.0
+    cp.until(lambda: int(cp.plc.get("ACTIVE")) == 2, 20 * 60, "the end of the milling")
+    assert cp.bh.proc.grist_kg == pytest.approx(cp.bh.recipe.grain_kg, rel=0.02)
+    assert cp.t - started == pytest.approx(10 * 60 + 2 * cp.bh.recipe.grain_kg, abs=60)
+
+
 def test_the_brew_day_schedule_starts_the_engine_without_an_event(
     full: HelicsConfig, plc_template: st_engine.CompiledPlc, project: Path
 ) -> None:

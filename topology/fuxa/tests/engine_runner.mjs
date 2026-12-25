@@ -6,7 +6,8 @@
 //
 // One JSON object per line on stdin, one JSON reply per line on stdout:
 //   {"op": "init", "project": path, "writable": [PLC tag names], "t": epoch seconds}
-//   {"op": "tick", "t": epoch seconds, "plc": {tag: value}, "cellar": {tag: value}}
+//   {"op": "tick", "t": epoch seconds, "plc": {tag: value}, "cellar": {tag: value},
+//       "power": {tag: value} (optional)}
 //       -> {"result": "ok", "writes": [[tag, value]], "tags": {FUXA Server tag: value}}
 //   {"op": "set", "tag": FUXA Server tag, "value": v}      (the Batch view's buttons)
 //   {"op": "restart", "restore": bool}                     (FUXA restarts)
@@ -14,7 +15,7 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 import { Clock, Fuxa, ServerDevice, compileScript, opcuaRead, opcuaWrite } from './fuxa_stub.mjs';
 
-let clock, fuxa, server, script, engine, plcValues, cellarValues, writes, writable;
+let clock, fuxa, server, script, engine, plcValues, cellarValues, powerValues, writes, writable;
 const logs = [];
 const realLog = console.log;
 console.log = (...args) => { logs.push(args.join(' ')); };
@@ -53,6 +54,7 @@ function init(msg) {
   fuxa = new Fuxa();
   plcValues = new Map();
   cellarValues = new Map();
+  powerValues = new Map();
   writes = [];
   writable = new Set(msg.writable);
   const devices = Object.values(project.devices);
@@ -63,6 +65,7 @@ function init(msg) {
   fuxa.add(server);
   fuxa.add(device(byName('plc-brewhouse'), plcValues, (n) => writable.has(n), true));
   fuxa.add(device(byName('plc-cellar'), cellarValues, () => false, false));
+  fuxa.add(device(byName('plc-power'), powerValues, () => false, false));
   fuxa.install();
   script = project.scripts.find((s) => s.name === 'cmBatchEngine');
   engine = compileScript(script);
@@ -88,6 +91,7 @@ async function handle(msg) {
       clock.ms = msg.t * 1000;
       load(plcValues, msg.plc);
       load(cellarValues, msg.cellar);
+      load(powerValues, msg.power ?? {});
       writes = [];
       logs.length = 0;
       const result = await engine();

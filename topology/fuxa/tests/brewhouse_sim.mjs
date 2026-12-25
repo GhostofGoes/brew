@@ -7,7 +7,8 @@
 //    What the process does inside a phase is reduced to how long the phase runs
 //    (see DURATIONS) and whether it can complete. test_plc_port.py runs the same
 //    command traces against the compiled program.
-//  - plc-cellar: the status the engine reads of each fermenter.
+//  - plc-cellar: the status the engine reads of each fermenter;
+//  - plc-power: whether the 480 V service is live and whether load is shed.
 //  - the brewhouse panel: the request counter and the engine's accepted echo.
 //  - how FUXA sees them: OPC UA values arrive through a subscription (sampled and
 //    published once a second) that FUXA polls once a second, so a read shows the PLC
@@ -183,6 +184,7 @@ export class Plant {
   constructor(options = {}) {
     this.plc = new BrewhousePlc(options.durations);
     this.cellar = new Cellar();
+    this.power = { 'PWR.DMD.XS08.SERVICE': true, 'PWR.DMD.XS02.SHED': false };
     this.plcLinkUp = true;
     this.requests = 0;                  // the panel's request counter
     this.rioUp = true;                  // off: the PLC has no value of its RIO yet and shows 0
@@ -319,6 +321,14 @@ export class Plant {
         const v = plant.shownCellar.get(tags.get(id).name);
         return v === undefined ? null : v;
       },
+      write: () => false,
+    };
+  }
+
+  powerDevice(tags) {
+    return {
+      name: 'plc-power', tags, up: () => true,
+      read: (id) => this.power[tags.get(id).name] ?? null,
       write: () => false,
     };
   }
