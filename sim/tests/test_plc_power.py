@@ -54,7 +54,7 @@ OUTPUTS: tuple[str, ...] = (
     "PWR_PV_JC01_SP", "PWR_BESS_HS02_CMD", DISPATCH, GEN_START,
     "PWR_DMD_JY01_SP", "PWR_DMD_EY01_SP", PEAK, ONPEAK, SHED, EXERCISE, CLOCK_OK,
     BESS_OFF, RELAY_RESET,
-    "PWR_DMD_XS08_SERVICE", "PWR_DMD_XS09_RESERVE", "PWR_DMD_XS10_FUELLOW",
+    "PWR_DMD_XS08_SERVICE", "PWR_DMD_XS09_RESERVE", "PWR_DMD_XS10_FUELLOW", "PWR_DMD_XS11_EP1DEAD",
 )  # fmt: skip
 
 
@@ -999,6 +999,64 @@ def test_low_fuel_raises_an_alarm(st_plc: st_engine.CompiledPlc) -> None:
     assert rig.get("PWR_DMD_XS10_ALM_STATE")
 
 
+@pytest.mark.parametrize("opened", ["PWR_GEN_ZS02_PV", "PWR_MAIN_ZS01_PV"])
+def test_ep1_without_power_raises_an_alarm(st_plc: st_engine.CompiledPlc, opened: str) -> None:
+    """A genset that did not start, or ran dry, left EP-1 dark with nothing but the
+    low-fuel alarm, or with an alarm that says that EP-1 runs on the genset."""
+    alarm = "PWR_DMD_XS11_ALM_STATE"
+    rig = Rig(st_plc, "2026-07-15T08:00:00")
+    for _ in range(120):
+        rig.scan()
+        assert not rig.get(alarm)  # a start of the PLC
+    _ats_on(st_plc, True)
+    rig.run(60)
+    assert not rig.get(alarm)  # an exercise
+    _ats_on(st_plc, False)
+    st_plc.set(opened, 0)
+    rig.run(10)
+    _ats_on(st_plc, True)
+    rig.run(600)
+    assert not rig.get(alarm)  # an outage: EP-1 was dark for the 10 s of the transfer
+    st_plc.set("PWR_GEN_YS01_PV", 0)  # out of fuel; the ATS stays where it is
+    rig.run(25)
+    assert not rig.get(alarm)
+    rig.run(10)
+    assert rig.get(alarm) and rig.get("PWR_GEN_ZS01_ALM_STATE")
+    st_plc.set(opened, 1)
+    _ats_on(st_plc, False)
+    rig.run(5)
+    assert not rig.get(alarm)
+    st_plc.set(opened, 0)  # the next outage, and the set does not start
+    rig.run(25)
+    assert not rig.get(alarm)
+    rig.run(10)
+    assert rig.get(alarm) and not rig.get("PWR_GEN_ZS01_ALM_STATE")
+
+
+def test_unread_inputs_do_not_say_that_ep1_is_dead(st_plc: st_engine.CompiledPlc) -> None:
+    """Every input is 0 until the first poll, which looks like a dead EP-1."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00")
+    for name in ("PWR_GEN_ZS02_PV", "PWR_MAIN_ZS01_PV"):
+        st_plc.set(name, 0)
+    for _ in range(4):
+        rig.scan()
+        assert not rig.get("PWR_DMD_XS11_EP1DEAD")
+
+
+def test_a_restart_of_the_ats_controller_does_not_say_that_ep1_is_dead(st_plc: st_engine.CompiledPlc) -> None:
+    """It answers 0 for every point until the simulation writes it again: in an
+    outage, too, that is no word about the genset."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00")
+    rig.run(20)
+    st_plc.set("PWR_GEN_ZS02_PV", 0)
+    _ats_on(st_plc, True)
+    rig.run(60)
+    rig.regs = (0, 0, 0)
+    _ats_on(st_plc, False)
+    rig.run(120)
+    assert not rig.get("PWR_DMD_XS11_EP1DEAD") and not rig.get("PWR_DMD_XS11_ALM_STATE")
+
+
 # -- the program against its model --------------------------------------------------------------
 
 
@@ -1080,7 +1138,7 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
             ats_end = t_ns / NS
         if ats_end >= 0 and t_ns / NS - ats_end > 120:
             ats_start = -1.0
-        state["PWR_GEN_YS01_PV"] = int(ats_start >= 0)
+        state["PWR_GEN_YS01_PV"] = int(ats_start >= 0 and state["PWR_GEN_LT01_PV"] > 0)
         state["PWR_GEN_ZS01_PV"] = int(ats_start >= 0 and t_ns / NS - ats_start >= 9)
         for engine in (ref, st_plc):
             for name, value in state.items():
@@ -1098,5 +1156,6 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
     assert seen[CLOCK_OK] == {0, 1} and seen[GEN_START] == {0, 1}
     assert seen[MAIN_TRIP] == {0, 1} and seen[BESS_ENABLE] == {0, 1}
     assert seen["PWR_DMD_XS09_RESERVE"] == {0, 1} and seen["PWR_DMD_XS10_FUELLOW"] == {0, 1}
+    assert seen["PWR_DMD_XS11_EP1DEAD"] == {0, 1}
     assert min(seen[DISPATCH]) < 0 < max(seen[DISPATCH])
     assert 0 in seen[PEAK] and max(seen[PEAK]) > 100
