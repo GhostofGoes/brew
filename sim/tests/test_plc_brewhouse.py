@@ -96,6 +96,7 @@ class Plc:
     sparge: bool
     rake: bool
     ko_valve: float
+    wort_due: bool
     step_timer: Ton
     hop_timer: Ton
 
@@ -105,6 +106,7 @@ class Plc:
         self.boil_s = self.boil_point = 0
         self.clt_fill = self.hlt_fill = self.sparge = self.rake = False
         self.ko_valve = 0.0
+        self.wort_due = False
         self.step_timer, self.hop_timer = Ton(), Ton()
 
     def scan(self, values: dict[str, Value]) -> dict[str, Value]:
@@ -141,7 +143,12 @@ class Plc:
             self.hlt_fill = True
         elif hlt >= LEVEL_HIGH:
             self.hlt_fill = False
-        out["hlt.fill_valve"] = self.hlt_fill and clt > 100 and self.active not in (3, 6, 7, 8, 9)
+        if self.active == 6 and self.state < 5:
+            self.wort_due = True
+        elif self.state == 6 or self.active == 1 or (self.active == 9 and self.state == 5):
+            self.wort_due = False
+        filling = self.hlt_fill and clt > 100 and not self.wort_due
+        out["hlt.fill_valve"] = filling and self.active not in (3, 6, 7, 8, 9)
         # BH.HLT.LSL01: steam only while the jacket is covered.
         out["hlt.steam_valve_pct"] = (
             pvalve(self.hlt_sp, raw("hlt.temp_f"), 20) if bit("hlt.low_level") else 0
