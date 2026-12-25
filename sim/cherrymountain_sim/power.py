@@ -312,6 +312,7 @@ def _pin_environment() -> None:
     entries = ctypes.cast(environ, ctypes.POINTER(ctypes.c_void_p))
     count = next(n for n in itertools.count() if not entries[n])
     _PINNED.append((ctypes.c_void_p * (count + 1))(*entries[:count]))  # the last one stays null
+    ctypes.pythonapi.Py_IncRef(ctypes.py_object(_PINNED[0]))  # nor at the interpreter's end
     environ.value = ctypes.addressof(_PINNED[0])
 
 
