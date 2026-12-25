@@ -3944,6 +3944,16 @@
           "access": "read"
         },
         {
+          "id": "t_5a611576-4bda-56f3-b897-140e6b269cca",
+          "name": "PKG.KEG.YA01.ALM_STATE",
+          "label": "Keg washer/filler jammed: state alarm (low)",
+          "type": "Bool",
+          "address": null,
+          "variable": "PKG_KEG_YA01_ALM_STATE",
+          "plc_iec": "%QX1.0",
+          "access": "read"
+        },
+        {
           "id": "t_480d2e8f-e285-5500-9d54-ad14a04dd9f2",
           "name": "PKG.KEG.HS01.CMD",
           "label": "Keg wash heater command",

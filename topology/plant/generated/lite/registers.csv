@@ -308,6 +308,7 @@ PKG.KEG.PACKML.DEFECTIVE,analog-read,,0,rio-packaging,input,30035,4,30035,plc-pa
 PKG.KEG.PACKML.STOP_REASON,analog-read,,0,rio-packaging,input,30036,4,30036,plc-packaging,%IW135,input,4,135,300000,136,read
 PKG.KEG.TT01.PV,analog-read,degF,1,rio-packaging,input,30037,4,30037,plc-packaging,%IW136,input,4,136,300000,137,read
 PKG.KEG.YA01.PV,binary-read,,,rio-packaging,discrete,10007,2,10007,plc-packaging,%IX100.6,discrete,2,806,100000,807,read
+PKG.KEG.YA01.ALM_STATE,binary-read,,,,,,,,plc-packaging,%QX1.0,coil,1,8,000000,9,read
 PKG.KEG.HS01.CMD,binary-read-write,,,rio-packaging,coil,2,15,2,plc-packaging,%QX100.1,coil,1,801,000000,802,read
 PKG.KEG.PACKML.CMD,analog-read-write,,0,rio-packaging,holding,40016,16,40016,plc-packaging,%QW115,holding,3,115,400000,116,read
 PKG.KEG.PACKML.MODE_CMD,analog-read-write,,0,rio-packaging,holding,40017,16,40017,plc-packaging,%QW116,holding,3,116,400000,117,read

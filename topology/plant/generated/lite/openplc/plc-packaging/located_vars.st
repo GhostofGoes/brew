@@ -80,6 +80,7 @@ VAR
   PKG_KEG_PACKML_STOP_REASON AT %IW135 : UINT; (* Keg washer/filler stop reason, None, x1 *)
   PKG_KEG_TT01_PV AT %IW136 : UINT; (* Keg wash water temperature, degF, x10 *)
   PKG_KEG_YA01_PV AT %IX100.6 : BOOL; (* Keg washer/filler jammed *)
+  PKG_KEG_YA01_ALM_STATE AT %QX1.0 : BOOL; (* Keg washer/filler jammed: state alarm (low) *)
   PKG_KEG_HS01_CMD AT %QX100.1 : BOOL; (* Keg wash heater command *)
   PKG_KEG_PACKML_CMD AT %QW115 : UINT; (* Keg washer/filler PackML command (CntrlCmd), None, x1 *)
   PKG_KEG_PACKML_MODE_CMD AT %QW116 : UINT; (* Keg washer/filler mode command, None, x1 *)

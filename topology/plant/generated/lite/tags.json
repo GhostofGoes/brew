@@ -4914,7 +4914,20 @@
       "device": "kegger",
       "device_type": "keg-machine",
       "point": "jammed",
-      "helics_key": "packaging/kegger.jammed"
+      "helics_key": "packaging/kegger.jammed",
+      "alarms": [
+        "PKG.KEG.YA01.ALM_STATE"
+      ]
+    },
+    {
+      "name": "PKG.KEG.YA01.ALM_STATE",
+      "desc": "Keg washer/filler jammed: state alarm (low)",
+      "type": "binary-read",
+      "area": "PKG",
+      "unit": "KEG",
+      "source": "plc",
+      "plc": "plc-packaging",
+      "generated": true
     },
     {
       "name": "PKG.KEG.HS01.CMD",
