@@ -196,10 +196,13 @@ class PlcPowerModel:
     def _outage(self, v: defaultdict[str, int], time_ns: int) -> bool:
         """Load shed: an outage, or the ATS still on the genset after one. The last
         judgement stands while a device has not been read (all its inputs are 0)."""
-        if self.io_ready(v["PWR_GEN_KI03_PV"] > 0, IO_SETTLE_NS, time_ns):
+        ats_read = self.io_ready(v["PWR_GEN_KI03_PV"] > 0, IO_SETTLE_NS, time_ns)
+        if ats_read:
             self.utility_lost = not v["PWR_GEN_ZS02_PV"]
         if any(v[f"PWR_MAIN_{tag}_PV"] for tag in ("ZS01", "YA01", "ZS02", "ZS03", "ZS04")):
             self.main_open = not v["PWR_MAIN_ZS01_PV"]
+        elif ats_read and v["PWR_GEN_ZS01_PV"] and not self.ex_cmd:
+            self.main_open = True  # all four breakers are open
         outage = self.utility_lost or self.main_open
         if outage:
             self.outage_hold = True
