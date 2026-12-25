@@ -465,8 +465,8 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Build:** the commands above, with `<name>` set to `cm-guacamole`. The build
   needs internet for Docker Hub, Docker's APT repository, and archive.apache.org.
 - **Used by:** `dmz-jump`.
-- **Pinned versions:** Docker `5:29.10.1-1~ubuntu.24.04~noble`, Compose plugin
-  `5.8.0-1~ubuntu.24.04~noble`, containerd `2.4.2-4~ubuntu.24.04~noble`,
+- **Pinned versions:** Docker `5:29.10.2-1~ubuntu.24.04~noble`, Compose plugin
+  `5.8.1-1~ubuntu.24.04~noble`, containerd `2.4.2-4~ubuntu.24.04~noble`,
   `guacamole/guacd:1.6.0`, `guacamole/guacamole:1.6.0`,
   `postgres:17.12-alpine`, `nginx:1.30.9-alpine`,
   and the Guacamole JDBC schema from `guacamole-auth-jdbc-1.6.0.tar.gz`
@@ -525,7 +525,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Used by:** `malcolm`.
 - **Pinned versions:** Malcolm `v26.12.0` (commit
   `6a897d3eca92289235046fc04eddbf6ca38fdc3d`), its images at `26.12.0`, Docker
-  `5:29.10.1-1~ubuntu.24.04~noble`, Compose plugin `5.8.0-1~ubuntu.24.04~noble`,
+  `5:29.10.2-1~ubuntu.24.04~noble`, Compose plugin `5.8.1-1~ubuntu.24.04~noble`,
   containerd `2.4.2-4~ubuntu.24.04~noble`, and in the venv `python-dotenv==1.2.4`,
   `requests==2.34.2`, and `ruamel.yaml==0.19.1`.
 
