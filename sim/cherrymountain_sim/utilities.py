@@ -258,9 +258,12 @@ class Wastewater(BaseModel):
     overflow_l_day: float = 0.0
     discharge_ph_min: float = 14.0
     discharge_ph_max: float = 0.0
-    #: Seconds the valve was commanded open while the pH was out of band (the
-    #: permissive held it shut), and how many times that began: today (an inhibit
-    #: that spans midnight counts on both days) and since the start.
+    #: Seconds that a discharge was due while the pH was out of band, and how many
+    #: times that began: today (an inhibit that spans midnight counts on both days) and
+    #: since the start. Due means that the valve is commanded open, or that the level
+    #: calls for it: the controllers drop their command while the pH is out of band. A
+    #: discharge that the pH cut short stays due down to the level where it would end.
+    discharge_due: bool = False
     inhibited_s: float = 0.0
     inhibit_events: int = 0
     inhibit_events_total: int = 0
@@ -675,7 +678,10 @@ class UtilitiesFederate(Federate):
             w.discharged_l_day += out
             w.discharge_ph_min = min(w.discharge_ph_min, ph)
             w.discharge_ph_max = max(w.discharge_ph_max, ph)
-        inhibited = commanded and not permitted
+        level = w.liters / w.capacity_l
+        held = w.discharge_due and not permitted and level > WWN_DISCHARGE_LOW
+        w.discharge_due = commanded or level > WWN_DISCHARGE_HIGH or held
+        inhibited = w.discharge_due and not permitted
         if inhibited:
             w.inhibited_s += dt
             if not w.inhibited:

@@ -228,6 +228,32 @@ def test_an_inhibit_that_spans_midnight_stays_in_the_run_total(full: HelicsConfi
     assert fed.output_value("wastewater.inhibit_events") == 2.0
 
 
+@pytest.mark.parametrize("level", [0.4, 0.2])
+def test_an_inhibit_counts_although_the_controller_shuts_the_valve(
+    full: HelicsConfig, level: float
+) -> None:
+    """plc-utilities and the built-in operator drop their command as soon as the pH leaves
+    the band, so a slug that held the discharge for minutes was on record as one second,
+    or not at all. A discharge that the slug cut short counts below the start level too."""
+    fed = build(full, "utilities")
+    assert isinstance(fed, UtilitiesFederate)
+    w = fed.wwn
+    w.liters = 0.3 * w.capacity_l
+    fed.step(1.0)
+    assert fed.on("wwn.discharge_valve")
+    w.liters = level * w.capacity_l
+    w.base_mol = 0.05 * w.liters
+    seconds = 0
+    while fed.ph > w.permit_high or not seconds:
+        fed.step(1.0)
+        seconds += 1
+    assert seconds > 60 and not fed.on("wwn.discharge_valve")
+    assert w.inhibit_events == 1 and w.inhibited_s == pytest.approx(seconds, abs=2.0)
+    w.liters, w.base_mol = 0.1 * w.capacity_l, 0.05 * w.liters
+    fed.step(1.0)
+    assert w.inhibit_events == 1  # nothing to discharge, so nothing is held back
+
+
 def test_plain_rinse_water_carries_no_chemical(full: HelicsConfig) -> None:
     """An hour of clean rinse leaves the tank neutral, whatever was dosed last. The
     water's own conductivity used to count as caustic, or as acid, and moved the tank
