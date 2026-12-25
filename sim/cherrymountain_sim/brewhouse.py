@@ -349,15 +349,20 @@ class Autopilot:
 
     def take_over(self, fed: BrewhouseFederate) -> None:
         """Go on with the brews that a PLC left when it stopped, from what the
-        vessels hold. A mash rests again from its first step; what cannot go on
-        (liquor without grain, a mash whose wort has gone to the boil) is dumped."""
+        vessels hold. A mash rests again in the step that it is warm enough for; what
+        cannot go on (liquor without grain, a mash whose wort has gone to the boil) is
+        dumped. A brew of its own that was not in the tun yet starts again."""
         p = fed.proc
         r = self.recipe
+        if self.mlt_brew is not None and self.mlt_brew.phase in ("MILL", "HLT_HEAT"):
+            self.queue += 1  # a single write can take the brewhouse from the autopilot
         self.mlt_brew = self.kettle_brew = None
         fed.auto.update(DEFAULT_COMMANDS)
         if p.grain_kg > 0 and p.runoff_l <= 0:
-            struck = p.mlt.liters >= 0.95 * r.grain_kg * r.mash_ratio_l_kg
-            self.mlt_brew = Brew(phase="MASH_STEP" if struck else "MASH_IN")
+            self.mlt_brew = Brew(phase="MASH_IN")
+            if p.mlt.liters >= 0.95 * r.grain_kg * r.mash_ratio_l_kg:
+                warm = sum(p.mlt.temp_c > step.temp_c - 1.0 for step in r.mash)
+                self.mlt_brew = Brew(phase="MASH_STEP", mash_step=max(warm - 1, 0))
         elif p.grain_kg > 0 and p.kettle.liters < r.pre_boil_l and p.boil_min <= 0:
             self.mlt_brew = Brew(phase="LAUTER")
             self.kettle_brew = Brew(phase="LAUTER")
@@ -406,7 +411,7 @@ class Autopilot:
                 c["mlt.rake_run"] = True
                 c["mlt.rake_speed_pct"] = 20.0
                 if not brew.on_temp:  # the step time starts on temperature
-                    brew.on_temp = abs(err) < 1.0
+                    brew.on_temp = err < 1.0  # nothing cools a mash that is warmer
                     brew.timer_s = 0.0
                 if brew.timer_s >= step.minutes * 60:
                     brew.mash_step += 1

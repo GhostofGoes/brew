@@ -304,6 +304,25 @@ def test_the_autopilot_boils_the_wort_a_plc_left() -> None:
     assert out > 2 * 0.9 * fed.recipe.batch_l
 
 
+@pytest.mark.parametrize("hour", [0.55, 2.45, 3.9])
+def test_a_single_write_costs_no_brew_of_the_day(hour: float) -> None:
+    """One write from any host stops the autopilot for 300 s. While it milled, that lost
+    the brew. A mash that it had already heated to the mash-out waited half a day to cool
+    to the first step again."""
+    fed = brewhouse()
+    knocked_out = 0.0
+    for second in range(12 * 3600):
+        if second == int(hour * 3600):
+            assert fed.pilot.mlt_brew is not None
+            assert fed.pilot.mlt_brew.phase == ("VORLAUF" if hour == 2.45 else "MILL")
+            fed.write("knockout.glycol_valve_pct", 0.0)
+            assert not fed.autopilot
+        fed.step(1.0)
+        knocked_out += fed.proc.wort_lpm / 60.0
+    assert fed.proc.brews_completed == 2
+    assert knocked_out == pytest.approx(2 * fed.recipe.batch_l, rel=0.04)
+
+
 def test_a_takeover_with_nothing_in_the_vessels_starts_nothing() -> None:
     fed = brewhouse(auto_start=None)
     write_for(fed, 60, hlt__steam_valve_pct=10.0)
