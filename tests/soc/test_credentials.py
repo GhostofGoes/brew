@@ -19,6 +19,7 @@ Whether the real tool and a real indexer behave so is what the first boot shows.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import stat
@@ -41,61 +42,76 @@ def malcolm_script() -> str:
 
 def credentials_block() -> str:
     """The credentials step of cm-malcolm-provision, cut out of the script."""
-    m = re.search(r"^password=\"\$\{MALCOLM_ADMIN_PASSWORD:-\}\"\n.*?^htpasswd_hash=.*?\n", malcolm_script(), re.MULTILINE | re.DOTALL)
+    m = re.search(r"^password=\"\$\{MALCOLM_ADMIN_PASSWORD:-\}\"\n.*?^chown [^\n]* \"\$auth_settings\"\n", malcolm_script(), re.MULTILINE | re.DOTALL)
     assert m is not None
     return m.group(0)
 
 
-#: openssl and htpasswd as the step calls them: the password comes on stdin, and a
-#: stand-in prints a value that holds it, so the test can tell which one was hashed.
+#: openssl and chown as the step calls them. The test does not run as root, so chown only
+#: says what it was asked for.
 OPENSSL: str = """#!/bin/sh
 case "$1" in
   rand) printf '%s\\n' 'aB3/+=cD4eF5gH6iJ7kL8mN9oP0qR1sT2uV3wX4yZ5' ;;
-  passwd) pw=$(cat); printf 'hash6:%s\\n' "$pw" ;;
   *) exit 1 ;;
 esac
 """
-HTPASSWD: str = """#!/bin/sh
-pw=$(cat)
-printf 'malcolm:hashB-%s\\n' "$pw"
+CHOWN: str = """#!/bin/sh
+echo "chown $*"
 """
 
 
 def run_credentials(tmp: Path, password: str | None) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp / "bin"
     bin_dir.mkdir(exist_ok=True)
-    for name, body in (("openssl", OPENSSL), ("htpasswd", HTPASSWD)):
+    for name, body in (("openssl", OPENSSL), ("chown", CHOWN)):
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
-    (tmp / "state").mkdir(exist_ok=True)
+    for name in ("state", "tmp"):
+        (tmp / name).mkdir(exist_ok=True)
     script = (
         "set -euo pipefail\n"
         'log() { echo "cm-malcolm-provision: $*"; }\n'
-        f"STATE={tmp / 'state'}\n"
+        f"STATE={tmp / 'state'}\nMALCOLM_UID=1000\n"
         + credentials_block()
-        + 'echo "password_hash=${password_hash}"\necho "htpasswd_hash=${htpasswd_hash}"\n'
+        + f'cp "$auth_settings" "{tmp}/settings.json"\necho "mode $(stat -c %a "$auth_settings")"\n'
     )
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "TMPDIR": str(tmp / "tmp")}
     env.pop("MALCOLM_ADMIN_PASSWORD", None)
     if password is not None:
         env["MALCOLM_ADMIN_PASSWORD"] = password
     return subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=False, timeout=30)
 
 
+def sign_in_settings(tmp: Path) -> dict[str, str]:
+    """What the settings file for Malcolm's configurator held."""
+    data = json.loads((tmp / "settings.json").read_text())
+    assert set(data) == {"configuration"}
+    return data["configuration"]
+
+
 def test_malcolm_uses_the_apps_password_and_keeps_the_console_copy(tmp_path: Path) -> None:
     app_password = "Kx9qT2mW7vLb4NcR8dEf1ZpA"
     proc = run_credentials(tmp_path, app_password)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    # Both hashes are of the app's password, and it is in no log line.
-    assert f"password_hash=hash6:{app_password}" in proc.stdout
-    assert f"htpasswd_hash=hashB-{app_password}" in proc.stdout
-    log = "\n".join(line for line in proc.stdout.splitlines() if line.startswith("cm-malcolm-provision:"))
-    assert app_password not in log
-    assert "generated the admin password" not in log
+    assert sign_in_settings(tmp_path) == {
+        "authMode": "basic", "authAdminUsername": "malcolm",
+        "authAdminPassword": app_password, "authArkimePasswordSecret": app_password,
+    }
+    # The password is in no log line.
+    assert app_password not in proc.stdout + proc.stderr
+    assert "generated the admin password" not in proc.stdout
     # The documented console path: /var/lib/cm-malcolm/admin-password, root only.
     copy = tmp_path / "state" / "admin-password"
     assert copy.read_text() == app_password + "\n"
     assert stat.S_IMODE(copy.stat().st_mode) == 0o600
+
+
+def test_the_settings_file_with_the_password_is_private_and_goes_away(tmp_path: Path) -> None:
+    proc = run_credentials(tmp_path, "Kx9qT2mW7vLb4NcR8dEf1ZpA")
+    # The configurator runs as uid 1000 and must read it, and nobody else may.
+    assert re.search(rf"^chown 1000:1000 {tmp_path}/tmp/\S+\.json$", proc.stdout, re.MULTILINE)
+    assert "mode 600" in proc.stdout
+    assert not list((tmp_path / "tmp").iterdir()), "the script must delete it however it ends"
 
 
 def test_malcolm_without_the_app_generates_a_password_as_before(tmp_path: Path) -> None:
@@ -104,26 +120,62 @@ def test_malcolm_without_the_app_generates_a_password_as_before(tmp_path: Path) 
     # openssl rand -base64 24 | tr -d '/+=' | cut -c1-20
     generated = "aB3cD4eF5gH6iJ7kL8mN"
     assert (tmp_path / "state" / "admin-password").read_text() == generated + "\n"
-    assert f"password_hash=hash6:{generated}" in proc.stdout
+    assert sign_in_settings(tmp_path)["authAdminPassword"] == generated
     assert "generated the admin password" in proc.stdout
-    assert generated not in "\n".join(line for line in proc.stdout.splitlines() if "cm-malcolm-provision:" in line)
+    assert generated not in proc.stdout + proc.stderr
 
 
-@pytest.mark.parametrize("password", ["Sh0rt.1", "A" * 73], ids=["too-short", "too-long-for-bcrypt"])
-def test_malcolm_refuses_a_password_it_cannot_hash(tmp_path: Path, password: str) -> None:
+@pytest.mark.parametrize("password", ["Sh0rt.1", "A" * 129], ids=["too-short", "too-long"])
+def test_malcolm_refuses_a_password_that_its_configurator_would(tmp_path: Path, password: str) -> None:
+    """scripts/malcolm_auth.py: PASSWORD_MIN_LEN and PASSWORD_MAX_LEN."""
     proc = run_credentials(tmp_path, password)
     assert proc.returncode == 1
-    assert "must have 8 to 72 characters" in proc.stdout
+    assert "must have 8 to 128 characters" in proc.stdout
     assert password not in proc.stdout + proc.stderr
     assert not (tmp_path / "state" / "admin-password").exists()
 
 
-def test_malcolm_passes_the_password_to_auth_setup_in_a_form_a_dash_cannot_break() -> None:
-    """argparse takes ``--opt -value`` for an option and then complains that the
-    option has no argument; ``--opt=value`` takes any value."""
-    script = malcolm_script()
-    assert '--auth-arkime-password="$password"' in script
-    assert not re.search(r'--auth-arkime-password\s+"', script)
+def test_malcolm_gets_the_password_as_it_is_and_never_as_an_argument(tmp_path: Path) -> None:
+    password = "-dash \"quote\" back\\slash $HOME #x"
+    assert run_credentials(tmp_path, password).returncode == 0
+    assert sign_in_settings(tmp_path)["authAdminPassword"] == password
+    # `ps` shows a command's arguments to every user. printf is a builtin of bash.
+    uses = [line.strip() for line in malcolm_script().splitlines() if re.search(r'\$\{?password\b(?!:)', line)]
+    assert uses
+    assert all(line.startswith(("printf ", "(umask 077 && printf ", "if [ ", "elif [ ")) for line in uses), uses
+
+
+def sign_in_step(tmp: Path, configurator: str) -> subprocess.CompletedProcess[str]:
+    """Run the step that gives the settings file to Malcolm, with a stand-in for its script."""
+    m = re.search(r"^as_malcolm env [^\n]*configure --auth .*?^grep [^\n]*\n", malcolm_script(), re.MULTILINE | re.DOTALL)
+    assert m is not None
+    (tmp / "nginx").mkdir()
+    (tmp / "settings.json").write_text("{}")
+    script = (
+        "set -euo pipefail\nVENV=/venv\n"
+        'log() { echo "$*"; }\n'
+        f'as_malcolm() {{ shift 2; echo "$*"; {configurator}; }}\n'
+        f'auth_settings="{tmp}/settings.json"\n' + m.group(0)
+    )
+    return subprocess.run(["bash", "-c", script], cwd=tmp, capture_output=True, text=True, check=False, timeout=30)
+
+
+def test_malcolms_configurator_sets_the_sign_in(tmp_path: Path) -> None:
+    """Malcolm 26.12.1 took the ``--auth-*`` arguments out of ``auth_setup``. Its configurator
+    reads the account from a settings file and, with ``--auth``, changes nothing else."""
+    proc = sign_in_step(tmp_path, "echo 'malcolm:$6$x' > nginx/htpasswd")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout.split("--import-malcolm-config-file ")[0].split() == [
+        "./scripts/configure", "--auth", "--non-interactive", "--settings-scope", "auth",
+    ]
+    assert not (tmp_path / "settings.json").exists()
+    assert not re.search(r"^\s*(as_malcolm )?[^#\n]*auth_setup", malcolm_script(), re.MULTILINE)
+
+
+def test_malcolm_without_a_web_account_stops_the_provisioning(tmp_path: Path) -> None:
+    """The unit runs again after a failure, but not once it has written `provisioned`."""
+    proc = sign_in_step(tmp_path, ": > nginx/htpasswd")
+    assert (proc.returncode, proc.stdout.splitlines()[-1]) == (1, "FAIL: Malcolm's configurator did not write the web account")
 
 
 def environment_files(unit: Path) -> list[str]:

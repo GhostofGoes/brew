@@ -17,8 +17,8 @@
 # check fails. Every command runs under `timeout`.
 set -uo pipefail
 
-MALCOLM_TAG="${MALCOLM_TAG:-v26.12.0}"
-MALCOLM_SHA="${MALCOLM_SHA:-6a897d3eca92289235046fc04eddbf6ca38fdc3d}"
+MALCOLM_TAG="${MALCOLM_TAG:-v26.12.1}"
+MALCOLM_SHA="${MALCOLM_SHA:-867f02d798c140964834546708b0aa86ed286e1b}"
 IMAGE_TAG="${MALCOLM_TAG#v}"
 OS_HEAP="${OS_HEAP:-3g}"
 LS_HEAP="${LS_HEAP:-2g}"
@@ -170,12 +170,15 @@ RULES
 grep -h "JAVA_OPTS" config/opensearch.env config/logstash.env >"$EV/heap-settings.txt"
 
 timeout 300 python3 -m venv "$WORK-mvenv" && timeout 300 "$WORK-mvenv/bin/pip" install -q ruamel.yaml python-dotenv kubernetes requests pyyaml
-PW=$(openssl passwd -6 spike-pass)
-PATH="$WORK-mvenv/bin:$PATH" timeout 300 ./scripts/auth_setup --auth-noninteractive --auth-method basic \
-  --auth-admin-username malcolm --auth-admin-password-openssl "$PW" --auth-arkime-password spike-pass \
-  --auth-generate-webcerts --auth-generate-opensearch-internal-creds --auth-generate-netbox-passwords \
-  --auth-generate-valkey-password --auth-generate-postgres-password -f docker-compose.yml >"$EV/auth_setup.out" 2>&1
-check "auth_setup produced the credentials and certificates" "$([ -s .opensearch.primary.curlrc ] && echo true || echo false)" "$(tail -3 "$EV/auth_setup.out")"
+# Malcolm 26.12.1 took the --auth-* arguments out of auth_setup: the account comes from a settings file.
+# The certificates and the internal passwords are made in the same run, because there are none yet.
+AUTH=$(mktemp --suffix=.json)
+printf '%s' spike-pass | jq -Rs '{configuration: {authMode: "basic", authAdminUsername: "malcolm",
+  authAdminPassword: ., authArkimePasswordSecret: .}}' >"$AUTH"
+PATH="$WORK-mvenv/bin:$PATH" timeout 300 ./scripts/configure --auth --non-interactive \
+  --settings-scope auth --import-malcolm-config-file "$AUTH" >"$EV/auth_setup.out" 2>&1
+rm -f "$AUTH"
+check "the configurator produced the credentials and certificates" "$([ -s .opensearch.primary.curlrc ] && echo true || echo false)" "$(tail -3 "$EV/auth_setup.out")"
 touch htadmin/metadata nginx/htpasswd nginx/nginx_ldap.conf .opensearch.secondary.curlrc
 mkdir -p opensearch pcap/upload pcap/processed zeek-logs/upload zeek-logs/processed zeek-logs/current zeek-logs/extract_files zeek-logs/live suricata-logs
 timeout 300 docker run --rm -v "$PWD/opensearch:/out" --user root --entrypoint bash \

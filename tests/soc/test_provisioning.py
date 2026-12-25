@@ -4,7 +4,7 @@
 No VM, Malcolm, or Wazuh runs here. Each test pins one thing that the upstream
 source decides and that broke, or would break, the first boot:
 
-* Malcolm 26.12.0 (``scripts/control.py``, ``docker-compose.yml``, ``config/*.env.example``),
+* Malcolm 26.12.1 (``scripts/control.py``, ``docker-compose.yml``, ``config/*.env.example``),
 * Wazuh 4.14 (``wazuh-passwords-tool.sh``, the agent package's ``ossec.conf``),
 * Filebeat 7.10.2 (the keystore lives in ``path.data``, ``/var/lib/filebeat``),
 * systemd (a ``ReadWritePaths=`` entry that does not exist fails the unit).
@@ -32,7 +32,7 @@ WAZUH: Path = INJECTS / "wazuh"
 IMAGES: Path = ROOT / "images"
 AGENT_SCRIPT: Path = ROOT / "apps/cherrymountain_apps/cherrymountain/templates/scripts/80-cm-wazuh-agent.sh"
 
-#: The env file of Malcolm 26.12.0 that defines each variable cm-malcolm-provision
+#: The env file of Malcolm 26.12.1 that defines each variable cm-malcolm-provision
 #: sets on top of the configurator's output (config/<file>.env.example). Compose reads
 #: a service's env files in order and the last one wins, so a variable set in any
 #: other file is overridden by the blank or default value here. A variable Malcolm
@@ -44,31 +44,36 @@ MALCOLM_ENV_HOME: dict[str, str] = {
     "PCAP_ROTATE_MINUTES": "pcap-capture",
     "SURICATA_UPDATE_SOURCES": "suricata",
 }
-#: Every setting Malcolm 26.12.0's configurator knows: the keys of
+#: Every setting Malcolm 26.12.1's configurator knows: the keys of
 #: `scripts/configure --non-interactive --configure --defaults --dry-run
-#: --export-malcolm-config-file`. It takes a settings file with an unknown key
-#: without complaint and ignores the key, so a misspelt setting would go unnoticed.
+#: --export-malcolm-config-file`. It only warns about an unknown key
+#: and goes on without it, so a misspelt setting would go unnoticed at the first boot.
 MALCOLM_SETTINGS: frozenset[str] = frozenset(
     """
-    arkimeAllowWiseConfig arkimeExposeWise arkimeFreeSpaceG arkimeManagePCAP arkimeWiseUrl autoArkime
-    autoFreq autoOui autoSuricata autoZeek autoZeekCommunityID auxFwAide auxFwAuditlog auxFwCPU auxFwDf
-    auxFwDisk auxFwKmsg auxFwMem auxFwNetwork auxFwSystemd auxFwThermal captureLiveNetworkTraffic
-    captureStats cleanUpOldArtifacts cleanUpOldIndices containerNetworkName dashboardsDarkMode
-    dashboardsUrl exposeFilebeatTcp exposeLogstash exposeOpenSearch exposeSFTP
-    extraTags extractedFileMaxPercentThreshold extractedFileMaxSizeThreshold
-    fileCarveHttpServeEncryptKey fileCarveHttpServer fileCarveHttpServerZip fileCarveMode
-    filePreserveMode fileScanRuleUpdate filebeatTcpDefaults filebeatTcpLogFormat
-    filebeatTcpParseDropField filebeatTcpParseSourceField filebeatTcpParseTargetField filebeatTcpTag
-    filescanLogDir imageArch indexDir indexManagementHistoryInWeeks indexManagementHotWarm
-    indexManagementOptimizationTimePeriod indexManagementOptimizeSessionSegments indexManagementPolicy
-    indexManagementReplicas indexManagementSpiDataRetention indexPruneNameSort indexPruneThreshold
-    indexSnapshotDir liveArkime liveArkimeCompressionLevel liveArkimeCompressionType liveArkimeNodeHost
-    liveSuricata liveZeek logstashHost logstashNetBoxEnrichedDatasets lsMemory lsWorkers malSysPruneLogs
-    malSysPrunePcap malcolmIcs malcolmProfile malcolmRestartPolicy netboxAutoPopulate
-    netboxAutoPopulateSubnetFilter netboxLogstashAutoCreatePrefix netboxLogstashEnrich netboxMode
-    netboxSiteName netboxSslVerify netboxUrl nginxResolverIpv4 nginxResolverIpv6 nginxSSL openPortsSelection
-    opensearchPrimaryMode opensearchPrimarySslVerify opensearchPrimaryUrl opensearchSecondaryMode
-    opensearchSecondarySslVerify opensearchSecondaryUrl osMemory pcapDir pcapFilter pcapIface
+    arkimeAllowWiseConfig arkimeExposeWise arkimeFreeSpaceG arkimeManagePCAP arkimeWiseUrl
+    authAdminUsername authArkimePasswordSecret authArkimeWisePin authKeycloakBootstrapPassword
+    authKeycloakBootstrapUser authKeycloakClientId authKeycloakClientSecret authKeycloakRealm
+    authKeycloakRedirectUri authKeycloakSslVerify authKeycloakUrl authLdapStartTls authMode
+    authRequireGroup authRequireRole authRoleBasedAccess autoArkime autoFreq autoOui autoSuricata
+    autoZeek autoZeekCommunityID auxFwAide auxFwAuditlog auxFwCPU auxFwDf auxFwDisk auxFwKmsg auxFwMem
+    auxFwNetwork auxFwSystemd auxFwThermal captureLiveNetworkTraffic captureStats cleanUpOldArtifacts
+    cleanUpOldIndices containerNetworkName dashboardsDarkMode dashboardsUrl exposeFilebeatTcp
+    exposeLogstash exposeOpenSearch exposeSFTP extraTags extractedFileMaxPercentThreshold
+    extractedFileMaxSizeThreshold fileCarveHttpServeEncryptKey fileCarveHttpServer
+    fileCarveHttpServerZip fileCarveMode filePreserveMode fileScanRuleUpdate filebeatMainLogs
+    filebeatTcpDefaults filebeatTcpLogFormat filebeatTcpParseDropField filebeatTcpParseSourceField
+    filebeatTcpParseTargetField filebeatTcpTag filescanLogDir indexDir indexManagementHistoryInWeeks
+    indexManagementHotWarm indexManagementOptimizationTimePeriod indexManagementOptimizeSessionSegments
+    indexManagementPolicy indexManagementReplicas indexManagementSpiDataRetention indexPruneNameSort
+    indexPruneThreshold indexSnapshotDir liveArkime liveArkimeCompressionLevel liveArkimeCompressionType
+    liveArkimeNodeHost liveSuricata liveZeek logstashHost logstashNetBoxEnrichedDatasets lsMemory
+    lsWorkers malSysPruneLogs malSysPrunePcap malcolmIcs malcolmProfile malcolmRestartPolicy
+    netboxAutoPopulate netboxAutoPopulateSubnetFilter netboxLogstashAutoCreatePrefix
+    netboxLogstashEnrich netboxMode netboxSiteName netboxSslVerify netboxToken netboxUrl
+    nginxResolverIpv4 nginxResolverIpv6 nginxSSL openPortsSelection opensearchPrimaryMode
+    opensearchPrimaryPassword opensearchPrimarySslVerify opensearchPrimaryUrl opensearchPrimaryUsername
+    opensearchSecondaryMode opensearchSecondaryPassword opensearchSecondarySslVerify
+    opensearchSecondaryUrl opensearchSecondaryUsername osMemory pcapDir pcapFilter pcapIface
     pcapNetSniff pcapNodeName pcapTcpDump pipelineEnabled pipelineScanners pipelineWorkers
     processGroupId processUserId reachbackRequestAcl remoteMalcolmHost reverseDns runtimeBin
     secondaryDocumentStore suricataDisableSids suricataLogDir suricataRuleUpdate syslogTcpPort
@@ -78,7 +83,7 @@ MALCOLM_SETTINGS: frozenset[str] = frozenset(
     zeekLogDir zeekPullIntelligenceFeeds
     """.split()
 )
-#: The image of each compose service of Malcolm 26.12.0 that a profile starts
+#: The image of each compose service of Malcolm 26.12.1 that a profile starts
 #: (ghcr.io/idaholab/malcolm/<image>).
 MALCOLM_SERVICE_IMAGE: dict[str, str] = {
     "opensearch": "opensearch", "dashboards-helper": "dashboards-helper", "dashboards": "dashboards",
@@ -89,7 +94,7 @@ MALCOLM_SERVICE_IMAGE: dict[str, str] = {
     "strelka-backend": "strelka-backend", "strelka-frontend": "strelka-frontend",
     "strelka-manager": "strelka-manager", "freq": "freq", "netbox": "netbox", "postgres": "postgresql",
 }
-#: Bind-mount sources of Malcolm 26.12.0's compose file that are not in its checkout
+#: Bind-mount sources of Malcolm 26.12.1's compose file that are not in its checkout
 #: (create_host_path: false, so a missing one fails `compose up`), by service.
 MALCOLM_BIND_SOURCES: dict[str, str] = {"valkey": "valkey", "postgres": "postgres", "netbox": "netbox/media"}
 
@@ -144,7 +149,8 @@ def test_malcolm_variables_go_to_the_env_file_that_defines_them() -> None:
 
 
 def test_malcolm_scripts_run_with_the_docker_group() -> None:
-    """scripts/control.py runs `docker info` before auth_setup and raises when it fails."""
+    """The configurator stores some settings with a tool in a container, and scripts/control.py
+    stops when `docker info` fails."""
     body = re.search(r"^as_malcolm\(\) \{\n(.*?)^\}", provision(), re.MULTILINE | re.DOTALL)
     assert body is not None
     assert "--clear-groups" not in body.group(1)
@@ -172,7 +178,7 @@ def malcolm_services(profile: str) -> list[str]:
 @pytest.mark.parametrize("profile", ["full", "slim"])
 def test_malcolm_settings_are_ones_the_configurator_knows(profile: str) -> None:
     settings = malcolm_settings(profile)
-    assert not set(settings) - MALCOLM_SETTINGS, "the configurator ignores an unknown key without a word"
+    assert not set(settings) - MALCOLM_SETTINGS, "the configurator only warns about an unknown key"
     # The provisioning script hands the configurator this file, and the topology injects it.
     assert 'settings="${SRC}/malcolm-config-${profile}.yaml"' in provision()
     assert "./scripts/configure \\\n  --non-interactive --configure --skip-splash --import-malcolm-config-file" in provision()
@@ -311,7 +317,7 @@ def test_the_heaps_follow_the_memory_of_the_vm(tmp_path: Path) -> None:
 
 
 def test_the_image_has_the_host_settings_of_malcolms_installer() -> None:
-    """The sysctl values of Malcolm 26.12.0's installer
+    """The sysctl values of Malcolm 26.12.1's installer
     (scripts/installer/platforms/utils/linux_tweaks.py)."""
     build = (IMAGES / "cm-malcolm.yml").read_text(encoding="utf-8")
     block = build[build.index("/etc/sysctl.d/99-cm-malcolm.conf") : build.index("/etc/security/limits.d/99-cm-malcolm.conf")]

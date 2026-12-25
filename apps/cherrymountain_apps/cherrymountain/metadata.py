@@ -173,9 +173,8 @@ SECRET_CHARS: re.Pattern[str] = re.compile(r"[A-Za-z0-9._~@%+=:,-]+")
 WAZUH_PASSWORD_CHARS: re.Pattern[str] = re.compile(r"[A-Za-z0-9_.+-]+")
 WAZUH_PASSWORD_SYMBOLS: str = ".+-"
 WAZUH_PASSWORD_LENGTH: tuple[int, int] = (8, 64)
-#: Malcolm's web password (``htpasswd -B``, bcrypt, takes 72 bytes at most;
-#: Malcolm's own limits are 8 to 128).
-MALCOLM_PASSWORD_LENGTH: tuple[int, int] = (8, 72)
+#: Malcolm's own limits for its web password.
+MALCOLM_PASSWORD_LENGTH: tuple[int, int] = (8, 128)
 
 
 def wazuh_password_problem(value: str) -> str | None:

@@ -106,7 +106,7 @@ start.
   Zeek notices (all 16 that need no TLS session) fired in Malcolm's own 26.10.0
   containers, Suricata 8.0.7 with `cm-suricata.yaml`, on re-tagged test traffic replayed into a stand-in
   for the mirror port. What was changed since then, the pickup of open sessions
-  included, ran on pcap files with 26.12.0's Suricata and Zeek.
+  included, ran on pcap files with 26.12.1's Suricata and Zeek.
 - What the mirror delivers: one VLAN tag per direction of a routed flow
   (`tcpdump -e -nn -i phenix vlan`). The stand-in was a veth pair, not Open
   vSwitch's port.
@@ -126,7 +126,7 @@ start.
   reader removed: each event once, from the files.
 - The agents and syslog into Wazuh, `cm-wazuh-provision`'s second run, and the
   admin password that `wazuh-passwords-tool.sh` sets.
-- The retention settings: Malcolm's prune limits on 26.12.0, the Wazuh archive
+- The retention settings: Malcolm's prune limits on 26.12.1, the Wazuh archive
   volume under a scan (the disk is 32 GB now), and ground truth's growth over a
   week.
 - Guacamole under systemd, and the vendor's path end to end with a real tunnel
@@ -475,21 +475,17 @@ Until these land, the derived phenix container installs the forked
   does not list it as supported, Malcolm's documents name only 24.04, and ot-sim has not
   been compiled with its GCC 15 and CMake 4 or run on its Python 3.14. Look at it again
   with the move to Wazuh 5. noble has standard support until 2029.
-- **Malcolm 26.12.1 and later** remove the `--auth-*` arguments that
-  `cm-malcolm-provision` passes to `auth_setup`, so the sign-in step fails with them.
-  Before the next Malcolm update, write `authMode`, `authAdminUsername`,
-  `authAdminPassword`, and `authArkimePasswordSecret` to a settings file that only
-  root can read, import it with `./scripts/configure --auth --non-interactive
-  --settings-scope auth --import-malcolm-config-file <file>`, delete the file, and
-  take `imageArch` out of the settings (from the 26.12.1 release notes and source;
-  not tried).
+- **Suricata 8.0.9 in Malcolm.** Malcolm 26.12.1, the newest release on 2026-12-25,
+  holds Suricata 8.0.8. Suricata 8.0.9 (2026-12-15) closes ways to crash the sensor
+  and to hide a session from it, and corrects its DNP3 parser. Take the first Malcolm release that
+  has it: Malcolm has no waiting time.
 - **FUXA's npm packages.** They resolve as of a fixed date (`NPM_BEFORE` in
   `cm-fuxa.yml`), so the image does not float, but the drivers' own dependencies
   have no integrity hashes in the repository.
 - **FUXA's next release.** Move the pin when a tag after v1.3.6 is out
   ([§12.2](DESIGN.md#122-fuxa-two-instances)). It brings the OPC UA driver that
   monitors failed tags again and a lockfile that `npm ci` accepts, so the image can use
-  `npm ci` for the server. Then drop the `npm update` line of `cm-fuxa.yml` if the new
+  `npm ci` for the server. Then drop the two `npm update` lines of `cm-fuxa.yml` if the new
   lockfile holds at least those versions. Its BACnet driver also writes multi-state objects: test a
   write of the occupancy mode, then add the type to `FUXA_BACNET_WRITABLE` in
   `plantgen/render.py`. Move Node.js at the same time, before its 22 line ends on

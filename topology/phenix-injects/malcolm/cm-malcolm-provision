@@ -58,10 +58,10 @@ set_env() {
 }
 
 # as_malcolm CMD...: run a command as the unprivileged user Malcolm's scripts need. The
-# unit hides /home (ProtectHome=yes), so HOME is the private /tmp. Every Malcolm script
-# (scripts/control.py, auth_setup included) runs `docker info` first and stops with
-# "requires docker" when that fails, so the command keeps the docker group, as
-# cm-malcolm.service does. The scripts also refuse a root login name, which a root
+# unit hides /home (ProtectHome=yes), so HOME is the private /tmp. Malcolm's configurator
+# stores some settings with a tool in a container (an account for alert mail is one), and
+# scripts/control.py stops when `docker info` fails, so the command keeps the docker group,
+# as cm-malcolm.service does. The scripts also refuse a root login name, which a root
 # shell would pass on in USER and LOGNAME.
 as_malcolm() {
   setpriv --reuid="${MALCOLM_UID}" --regid="${MALCOLM_UID}" --groups="${DOCKER_GROUP}" \
@@ -161,9 +161,9 @@ password="${MALCOLM_ADMIN_PASSWORD:-}"
 if [ -z "$password" ]; then
   password=$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-20)
   log "generated the admin password"
-elif [ "${#password}" -lt 8 ] || [ "${#password}" -gt 72 ]; then
-  # Malcolm wants 8 or more characters, and htpasswd -B (bcrypt) takes 72 at most.
-  log "FAIL: MALCOLM_ADMIN_PASSWORD must have 8 to 72 characters"
+elif [ "${#password}" -lt 8 ] || [ "${#password}" -gt 128 ]; then
+  # Malcolm's own limits.
+  log "FAIL: MALCOLM_ADMIN_PASSWORD must have 8 to 128 characters"
   exit 1
 else
   log "the admin password is MALCOLM_ADMIN_PASSWORD (the app's secrets.json malcolm_password)"
@@ -172,10 +172,14 @@ fi
 # password came.
 (umask 077 && printf '%s\n' "$password" > "${STATE}/admin-password")
 log "the admin password is in ${STATE}/admin-password"
-password_hash=$(printf '%s' "$password" | openssl passwd -6 -stdin)
-# Non-interactive auth_setup writes nginx/htpasswd only from this bcrypt hash; without it
-# the file stays empty and nobody can sign in to the web UI.
-htpasswd_hash=$(printf '%s' "$password" | htpasswd -niB malcolm | cut -d: -f2)
+# Malcolm's configurator takes the sign-in from a settings file only. The file is for the user
+# malcolm alone and goes away with this script. jq quotes the password and gets it on its
+# standard input: `ps` shows what a command gets as an argument.
+auth_settings=$(mktemp --suffix=.json)
+trap 'rm -f "$auth_settings"' EXIT
+printf '%s' "$password" | jq -Rs '{configuration: {authMode: "basic", authAdminUsername: "malcolm",
+  authAdminPassword: ., authArkimePasswordSecret: .}}' > "$auth_settings"
+chown "${MALCOLM_UID}:${MALCOLM_UID}" "$auth_settings"
 # The directories Malcolm's own `scripts/start` creates before `compose up`
 # (boundPathsToCreate in scripts/control.py). cm-malcolm-start calls compose itself,
 # and the compose file binds them with create_host_path: false: without ./valkey
@@ -185,14 +189,12 @@ mkdir -p opensearch/nodes opensearch-backup pcap/processed pcap/upload/tmp/spool
   zeek-logs/upload zeek-logs/processed zeek-logs/current zeek-logs/extract_files/filescan zeek-logs/live/spool \
   suricata-logs/live filescan-logs nginx/ca-trust netbox/media postgres valkey
 chown -R "${MALCOLM_UID}:${MALCOLM_UID}" "${MALCOLM_DIR}"
-# Malcolm's scripts refuse to run as root.
-as_malcolm env "PATH=${VENV}/bin:${PATH}" ./scripts/auth_setup \
-  --auth-noninteractive --auth-method basic \
-  --auth-admin-username malcolm --auth-admin-password-openssl "$password_hash" --auth-admin-password-htpasswd "$htpasswd_hash" \
-  --auth-arkime-password="$password" \
-  --auth-generate-webcerts --auth-generate-opensearch-internal-creds \
-  --auth-generate-netbox-passwords --auth-generate-valkey-password \
-  --auth-generate-postgres-password -f docker-compose.yml
+# The first run of the configurator made the certificates and the internal passwords. This
+# one changes only the sign-in (`--auth`).
+as_malcolm env "PATH=${VENV}/bin:${PATH}" ./scripts/configure --auth --non-interactive \
+  --settings-scope auth --import-malcolm-config-file "$auth_settings"
+rm -f "$auth_settings"
+grep -q '^malcolm:' nginx/htpasswd || { log "FAIL: Malcolm's configurator did not write the web account"; exit 1; }
 as_malcolm touch htadmin/metadata nginx/nginx_ldap.conf .opensearch.secondary.curlrc
 # Starting a subset of the services leaves the OpenSearch keystore uncreated. The image is
 # the one that the checkout's compose file starts, which the VM image holds; a release

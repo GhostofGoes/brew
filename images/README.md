@@ -481,16 +481,16 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   feed (DESIGN.md 14): Zeek and Suricata read the port live, and Arkime indexes
   the rotating pcap files of Malcolm's capture container. The largest image.
 - **Base:** the shared noble `minbase` image plus Docker, Open vSwitch, `git`,
-  `gnupg`, `skopeo`, `jq`, `openssl`, `apache2-utils`, `python3-pip` and pydantic
+  `gnupg`, `skopeo`, `jq`, `openssl`, `python3-pip` and pydantic
   2.14.4 (pip), `python3-venv`, and `rsyslog`, 64 GB disk.
 - **Contents:**
   - Docker Engine and the Compose plugin from Docker's APT repository.
-  - Malcolm's own checkout at `/opt/malcolm` (the commit of the `v26.12.0` tag,
+  - Malcolm's own checkout at `/opt/malcolm` (the commit of the `v26.12.1` tag,
     checked, without `.git`), owned by uid 1000 (the user `malcolm`), and a venv
-    `/opt/malcolm-venv` with the Python modules Malcolm's configurator and
-    `auth_setup` need.
+    `/opt/malcolm-venv` with the Python modules Malcolm's configurator
+    needs.
   - The 22 Malcolm images of the full profile as compressed on-disk copies under
-    `/var/lib/cm-malcolm/images`, 7.6 GB, loaded into Docker at the first
+    `/var/lib/cm-malcolm/images`, 7.7 GB, loaded into Docker at the first
     boot by `cm-load-images.service`. One image serves both sizing profiles: the
     full profile (8 vCPU, 48 GB in the topology, 24 GB at the least) and the slim
     profile (4 vCPU / 12 GB) differ in their settings file
@@ -516,17 +516,19 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     sessions that were open before Suricata started) and sets one Zeek worker
     (DESIGN.md 14). The capture
     unit adds the OpenFlow flow (`in_port=sniffer,actions=output:phenix`) and
-    brings the `phenix` port up (DESIGN.md 14). The web password of the user
+    brings the `phenix` port up (DESIGN.md 14). The configurator then sets the web account from a
+    settings file that only it can read and that goes away again
+    (`scripts/configure --auth`). The web password of the user
     `malcolm` comes from the cherrymountain app (`malcolm_password` in the
     experiment's `secrets.json`, injected root-only as
     `/etc/default/cm-malcolm-credentials`, which only the provisioning unit
     reads); without the app the first boot generates one. Either way it is in
     `/var/lib/cm-malcolm/admin-password` on the VM.
 - **Build:** the commands above, with `<name>` set to `cm-malcolm`. The build
-  downloads 7.6 GB from `ghcr.io` and needs the 64 GB disk.
+  downloads 7.7 GB from `ghcr.io` and needs the 64 GB disk.
 - **Used by:** `malcolm`.
-- **Pinned versions:** Malcolm `v26.12.0` (commit
-  `6a897d3eca92289235046fc04eddbf6ca38fdc3d`), its images at `26.12.0`, Docker
+- **Pinned versions:** Malcolm `v26.12.1` (commit
+  `867f02d798c140964834546708b0aa86ed286e1b`), its images at `26.12.1`, Docker
   `5:29.10.2-1~ubuntu.24.04~noble`, Compose plugin `5.8.1-1~ubuntu.24.04~noble`,
   containerd `2.4.2-4~ubuntu.24.04~noble`, and in the venv `python-dotenv==1.2.4`,
   `requests==2.34.2`, and `ruamel.yaml==0.19.1`.
