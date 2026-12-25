@@ -4486,8 +4486,9 @@ SCORCH run that clears the evidence stores without a restart.
   So a federate that failed in a running federation, or was refused, ends with
   exit status 3, and its unit does not start it again. Do not restart one
   federate, one `ot-sim.service`, or one of their VMs by hand either. The image patches
-  ot-sim's I/O module to do the same: when the CPU module or systemd starts it
-  again, it does not try to join, and the CPU module leaves it. After a restart of
+  ot-sim's I/O module to do the same: once it has joined, also when the federation
+  does not run yet, it does not try again after the CPU module or systemd has started
+  it again, and the CPU module leaves it. After a restart of
   the whole service the device serves zeros, because no values come. Only a VM
   that boots again still makes the refused try. A lost federate shows as `degraded` in `/api/v1/health`
   and fails `helics-federates-steady`. A lost I/O module shows in the federate

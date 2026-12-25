@@ -95,89 +95,55 @@ spec:
       #    lost federate, and at 1000 messages it passes no value between any of the
       #    others (DESIGN.md 15.9). Leave the federation first.
       # 3. The CPU module starts a dead module again, and HELICS 3.6.1 lets nobody join a
-      #    running federation: the refused try makes the broker drop the federate that
-      #    joined first. Do not try, until the service was stopped (RuntimeDirectory= below).
+      #    federation twice, nor a running one: the refused try makes the broker drop the
+      #    federate that joined first. Do not try, until the service was stopped
+      #    (RuntimeDirectory= below).
+      # phenix drops the blank lines of these scripts, so the patch has no context lines.
       # tests/integration/otsim-io.patch is a copy for the ci integration image.
-      git apply <<'EOF'
+      git apply --unidiff-zero <<'EOF'
       diff --git a/src/python/otsim/io/io.py b/src/python/otsim/io/io.py
       --- a/src/python/otsim/io/io.py
       +++ b/src/python/otsim/io/io.py
-      @@ -1,6 +1,6 @@
-       from __future__ import annotations
-
+      @@ -3 +3 @@
       -import json, signal, sys, threading, typing
       +import json, os, signal, sys, threading, typing
-
-       import otsim.msgbus.envelope as envelope
-       import xml.etree.ElementTree as ET
-      @@ -15,7 +15,11 @@ from otsim.msgbus.subscriber import Subscriber
-
-
-       # A status message carries every subscribed value on each Nth step.
+      @@ -18 +18,5 @@
       -FULL_STATUS_STEPS = 60
       +FULL_STATUS_STEPS = 1
       +
-      +# This file exists once a device of the service was in a running federation.
+      +# This file exists once a device of the service has joined a federation.
       +# systemd keeps it over a restart of the service and removes it at a stop.
       +JOINED = os.path.join(os.environ.get('RUNTIME_DIRECTORY', ''), 'joined-federation')
-
-
-       class IO(HelicsFederate):
-      @@ -81,6 +85,9 @@ class IO(HelicsFederate):
-           # what ended the HELICS thread, if it failed
-           self.error: typing.Optional[Exception] = None
-
+      @@ -83,0 +88,3 @@
       +    # whether the federation runs with this federate in it
       +    self.executing = False
       +
-           start = el.findtext('start-time', default=1)
-           end   = el.findtext('end-time',   default=3600)
-
-      @@ -168,6 +175,15 @@ class IO(HelicsFederate):
-           self.thread.start()
-
-
+      @@ -146,0 +154,4 @@
+      +    # From here on the broker knows the name, and refuses another federate with it.
+      +    if os.path.isabs(JOINED):
+      +      open(JOINED, 'w').close()
+      +
+      @@ -170,0 +182,6 @@
       +  def enter_execution_mode(self: IO):
       +    super().enter_execution_mode()
       +
       +    self.executing = True
       +
-      +    if os.path.isabs(JOINED):
-      +      open(JOINED, 'w').close()
       +
-      +
-         def run_helics(self: IO):
-           try:
-             self.run()
-      @@ -296,6 +312,12 @@ def main():
-           print('no config file provided')
-           sys.exit(1)
-
-      +  # HELICS 3.6.1 lets nobody join a running federation, and the broker drops the
-      +  # federate that joined first when it refuses one. So do not try.
+      @@ -298,0 +316,6 @@
+      +  # HELICS 3.6.1 lets nobody join a federation twice or late, and when it refuses one
+      +  # in a running federation, the broker drops the federate that joined first.
       +  if os.path.isabs(JOINED) and os.path.exists(JOINED):
-      +    print('not joining the running federation again: restart the federation', flush=True)
+      +    print('not joining the federation again: restart the federation', flush=True)
       +    sys.exit(101) # the CPU module does not start it again
       +
-         tree = ET.parse(sys.argv[1])
-
-         root = tree.getroot()
-      @@ -333,6 +355,7 @@ def main():
-           waiter.set()
-
-         signal.signal(signal.SIGINT, handler)
+      @@ -335,0 +359 @@
       +  signal.signal(signal.SIGTERM, handler)
-
-         # A reentrant federate can join again after the CPU module restarted the
-         # module, so when its HELICS thread fails, exit to be restarted. The restart
-      @@ -349,14 +372,16 @@ def main():
-
-         stopped = failed()
-
+      @@ -352 +376,2 @@
       -  # The restart takes down every device, so all of them leave the federation.
       +  # Every device leaves the federation. The broker keeps the messages for a
       +  # federate that ends without this, and at 1000 of them it stops all the others.
-         # Disconnecting a healthy device's federate ends its HELICS thread.
+      @@ -354,3 +379,4 @@
       -  if stopped:
       -    for device in devices:
       -      device.disconnect()
@@ -185,14 +151,11 @@ spec:
       +
       +  for device in leaving:
       +    device.disconnect()
-
+      @@ -358,2 +384,2 @@
       -    for device in devices:
       -      device.thread.join()
       +  for device in leaving:
       +    device.thread.join(5)
-
-         for device in devices:
-           device.stop()
       EOF
       git submodule update --init --recursive
       # The DNP3 build downloads opendnp3 3.1.2 release archives from GitHub.
@@ -301,8 +264,8 @@ spec:
       ExecStart=/usr/local/bin/ot-sim-cpu-module /etc/ot-sim/config.xml
       Restart=always
       RestartSec=5
-      # Here the I/O module notes that it was in a running federation, which it cannot
-      # join again. A stop of the unit removes the note, and a restart keeps it.
+      # Here the I/O module notes that it has joined a federation, which it cannot join
+      # again. A stop of the unit removes the note, and a restart keeps it.
       RuntimeDirectory=ot-sim
       RuntimeDirectoryPreserve=restart
       # Hardening. The modules bind Modbus on port 502, so CAP_NET_BIND_SERVICE

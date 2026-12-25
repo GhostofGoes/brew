@@ -270,8 +270,8 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
     write that the simulation refuses would read back as accepted until then
     (DESIGN.md 12.3).
   - It leaves the HELICS federation at SIGTERM (`systemctl stop ot-sim`).
-  - It does not try to join a running federation again (DESIGN.md 15.9). The unit's
-    `RuntimeDirectory` holds the note that it was in one; `systemctl stop` removes it.
+  - It does not try to join a federation again (DESIGN.md 15.9). The unit's
+    `RuntimeDirectory` holds the note that it has joined one; `systemctl stop` removes it.
 
 ## cm-openplc
 

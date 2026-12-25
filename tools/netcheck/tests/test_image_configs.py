@@ -123,7 +123,7 @@ def test_the_integration_test_builds_the_ot_sim_of_the_image() -> None:
     ]
     assert len(refs[0]) == 1 and refs[0] == refs[1] == refs[2], refs
     patch: re.Match[str] | None = re.search(
-        r"^git apply <<'EOF'\n(.*?)^EOF$",
+        r"^git apply --unidiff-zero <<'EOF'\n(.*?)^EOF$",
         "\n".join(script.text for script in own_scripts(ROOT / "images" / "cm-otsim.yml")),
         re.DOTALL | re.MULTILINE,
     )
@@ -131,7 +131,7 @@ def test_the_integration_test_builds_the_ot_sim_of_the_image() -> None:
     assert patch[1] == (ROOT / "tests" / "integration" / "otsim-io.patch").read_text(
         encoding="utf-8"
     )
-    assert "apply /tmp/otsim-io.patch" in dockerfile
+    assert "apply --unidiff-zero /tmp/otsim-io.patch" in dockerfile
     held: dict[str, str] = dict(
         line.split("==") for line in _heredoc(image, "/tmp/constraints.txt").split()
     )
@@ -250,6 +250,17 @@ def test_the_projects_fit_in_the_requests_that_fuxa_takes() -> None:
     projects: list[Path] = sorted((ROOT / "topology" / "fuxa").glob("*/*-fuxa-project.json"))
     assert projects
     assert all(2 * path.stat().st_size < int(limit[1]) * 1_000_000 for path in projects)
+
+
+@pytest.mark.parametrize("config", CONFIGS, ids=lambda path: path.stem)
+def test_no_file_of_a_build_script_needs_its_blank_lines(config: Path) -> None:
+    """phenix drops them before it runs the scripts, and a patch without them is corrupt.
+    Only the login message has some, for the looks."""
+    for script in own_scripts(config):
+        for start, _, body in re.findall(
+            r"^(.*<<-?\s*(['\"]?)EOF\2.*)\n(.*?)^EOF$", script.text, re.MULTILINE | re.DOTALL
+        ):
+            assert "/etc/motd" in start or "\n\n" not in "\n" + body, f"{script.name}: {start}"
 
 
 # --- the unit lint reads drop-ins --------------------------------------------
