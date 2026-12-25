@@ -17,7 +17,7 @@ from it, but every frame still carries the truth: the toggle is a convenience
 for the white cell, not a confidentiality boundary.
 
 Findings that wait on a controller's reaction (a purge fan starting at tier 1,
-a carbonation stone closing when the relay opens) are reported only once they
+the horns, a carbonation stone closing when the relay opens) are reported only once they
 have held for :data:`HOLD_S` simulated seconds, given a :class:`Hold` that
 remembers across frames; without one, :func:`build_frame` reports at once.
 
@@ -42,8 +42,8 @@ MAWP_PSIG: float = 15.0
 CO2_TIERS: tuple[float, float, float] = (5000.0, 15000.0, 30000.0)
 #: The CO2 areas beyond the cellar, by bas-vent's sensor number (DESIGN.md §6.7).
 CO2_AREAS: dict[int, str] = {5: "bulk tank", 6: "filler", 7: "cold room"}
-#: BESS alarm limits: off-gas (ppm) and the critical cell temperature (°F), as
-#: plant.yaml alarms on them (DESIGN.md §7.3).
+#: BESS alarm limits (DESIGN.md §7.2): off-gas in ppm, and the cell temperature in °F
+#: at which the PCS trips.
 BESS_OFFGAS_PPM: float = 50.0
 BESS_CELL_F: float = 140.0
 #: A finding that waits on a controller must hold this long (simulated s):

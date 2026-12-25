@@ -22,29 +22,35 @@ page. The white cell's browser reaches it through the autotunnel.
 
 | Scene | What it shows |
 |---|---|
-| Cellar CO₂ | The room, the four low CO₂ sensors (tier colors), the gas layer from the sensed ppm, the HMI's layer as a dashed outline when it disagrees, the purge fans (spinning only when they really run), strobes and the tier-3 horn, bas-vent's gas-detection relay and the rio-cellar contact, the carbonation inhibit lamps, and leak plumes |
+| Cellar CO₂ | The room, the four low CO₂ sensors (tier colors), the gas layer from the sensed ppm, the HMI's layer as a dashed outline when it disagrees, the purge fans (spinning only when they really run), the horns and strobes as the plant drives them, bas-vent's gas-detection relay and the rio-cellar contact, the carbonation inhibit lamps, and leak plumes; in the side panel also the bulk tank, filler, and cold room readings, their exhaust, and the CO₂ supply shutoff relay |
 | Fermenters | The same room, closer: fill and temperature color per vessel (a fermenter's fill is truth only: no transmitter), the head-pressure band against the 15 psig MAWP, glycol jacket valves, spunding vents, and relief-valve (PSV) lifts with their vent plume |
-| Plant power | Utility, T-1, and the main breaker; PV and its inverter; the BESS with its state of charge; the main switchboard and each bus's loads; the genset, the ATS, and EP-1; the tariff window. Chevrons move with the power flow and grey out on a dead bus |
+| Plant power | Utility, T-1, and the main breaker; PV and its inverter; the BESS with its state of charge and its fault; the main switchboard and each bus's loads; the genset, the ATS, and EP-1; the tariff window. Chevrons move with the power flow and grey out on a dead bus |
 
 Common to all: a scene switcher (keys 1-3), a ground-truth / operator-view
 toggle (key `o`), the simulated time and the cellar's 48× kinetic clock, the
-data age with greying out when the feed stops (5 s without a message, a state
-more than 5 s old, a snapshot no longer advancing, or an unhealthy source), a
+data age, greying out with the reason when the feed stops (5 s without a
+message, a state more than 5 s old, a snapshot no longer advancing, a silent
+federate, an unhealthy source, or no frame yet), a
 frame-rate cap, and a side panel of truth beside the operator's values with
 findings such as "purge fan commanded off while tier 1 is active" (held for
-5 simulated seconds where a controller has to react first). The server sends a
-frame at least once a second, and the data age is computed from the server's
+5 simulated seconds where a controller has to react first). A value that the
+snapshot does not have shows as a dash. The server sends a
+message at least once a second, and the page connects again after 10 s without
+one. The data age is computed from the server's
 own timestamps plus the time since arrival, so clock skew between the browser
-and sim-ctl does not matter.
+and sim-ctl does not matter; the time a message spends on the way is not in it.
 
 The server serves GET only (405 otherwise), checks `Host` against the loopback
 names and any `--allow-host` (DNS rebinding) and a WebSocket's `Origin` against
 `Host` (cross-site reads), allows 32 viewers, and reports a dead or failing
-poller on `/healthz` (503).
+poller on `/healthz` (503). A browser keeps the page's files and asks with their
+ETags whether they are current, so only its first load moves the 2.2 MB of
+three.js.
 
 The operator layer comes from the frame's `operator` field. The operator
-toggle draws everything it can from that layer (readings, sensors, tiers, jacket
-and carbonation valves, fan commands and status, the relay), but every frame
+toggle draws everything it can from that layer (readings, sensors, tiers, the
+bright tanks' level, relief valve lifts, jacket and carbonation valves, the
+horns, fan commands and status, the relays), but every frame
 still carries the truth: the toggle is a convenience view, not a
 confidentiality boundary. The offline
 harness fills it (the published field values, which a scenario can freeze to
@@ -56,7 +62,8 @@ reads the historian through a cc tunnel is
 Page options: `?scene=cellar|fermenters|power`, `?view=truth|operator`,
 `?fps=N` (default 15, `0` uncapped), `?dpr=N` (pixel ratio, default 1), `?aa=1`
 (antialiasing). `svg.html` is the 2.5D fallback for browsers without WebGL,
-VNC, and low-CPU displays; it redraws only when a frame arrives.
+VNC, and low-CPU displays; it redraws only when a frame arrives, and has no
+operator toggle and no side panel.
 
 ## Files
 
@@ -66,7 +73,7 @@ VNC, and low-CPU displays; it redraws only when a frame arrives.
 | `cherrymountain_viz/sources.py` | `SimctlSource` (the range: polls `GET /api/v1/state`), `LocalSource` (offline: every federate in-process with a scripted scenario), `StaticSource` (tests) |
 | `cherrymountain_viz/scenarios.py` | The offline scenarios: `none`, `co2-leak`, `co2-attack`, `spunding-attack`, `outage` |
 | `cherrymountain_viz/server.py` | One port: the page, the read-only `/ws`, `/frame.json`, `/healthz`; a CSP that allows nothing off the server |
-| `cherrymountain_viz/web/` | `index.html`, `app.js`, `scenes/{common,cellar,power}.js`, `svg.html`/`svg.js`, styles |
+| `cherrymountain_viz/web/` | `index.html`, `app.js`, `scenes/{common,cellar,power}.js`, `svg.html`/`svg.js`, styles, and `shared.js` (what both pages use: the feed, its age, number formats; it must not import three.js) |
 | `cherrymountain_viz/web/vendor/three/` | three.js 0.187.0 (MIT, `LICENSE`), vendored unmodified from the npm tarball |
 | `cherrymountain_viz/web/brand/` | The brewery's mark (`icon.svg`, `icon-small.svg`), the tab icon (`favicon.ico`), and `tokens.css`: copies of `../brand/` and a file made from its `tokens.json`. Written by `../sync.py`, never by hand |
 | `tests/` | Frames, the server and its WebSocket, the sim-ctl source against the real event API, the scenarios; `test_browser.py` (marked `browser`) |
@@ -113,10 +120,10 @@ port 8090), as for Grafana and the event API.
 
 ```shell
 python -m pytest -q                 # the fast suite (prek's cm-viz-tests)
-python -m pytest -q -m browser      # headless Chromium: each scene gets WebGL and data
+python -m pytest -q -m browser      # headless Chromium: WebGL, data, lost feeds, layout
 python tools/screenshots.py OUTDIR  # the documented screenshots (deviceScaleFactor 2)
 ```
 
 The browser test needs Node with the `playwright` package and its Chromium; it
-takes about 10 s and is skipped when they are missing. CI does not install
+takes one to two minutes and is skipped when they are missing. CI does not install
 them, so it runs where they are (it is not in prek).
