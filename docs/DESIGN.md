@@ -4349,8 +4349,9 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   without HELICS, are in [§9.6](#96-implementation-status-and-validation). A
   24 h HELICS soak has not run.
 - **plantgen consistency (the `cm-plantgen-tests` hook):** no register gaps,
-  all three address formats agree, every tag has an owner, every alarm is
-  rationalized and has its deadband, and `cm-sync-check` fails when the
+  all three address formats agree, every tag has an owner, every host, VLAN,
+  and other name that plant.yaml refers to exists, every alarm is rationalized,
+  has its deadband, and can clear, and `cm-sync-check` fails when the
   committed output, the scenario blocks, or a program ZIP is stale.
   `cm-fuxa-check` fails when a committed FUXA project is not what
   `build_project.py` builds.
