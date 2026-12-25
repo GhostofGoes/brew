@@ -717,9 +717,13 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   install at first boot without a network; an image built without it tries to
   pull images from the internet at every start and never finishes in the range.
 - **Used by:** `soc-purple` in the full variant.
-- **Pinned versions:** upstream's: PEAT `v2026.9.2` by sha256, parseus `main`
-  (not pinned), Elasticsearch, Kibana, and Logstash `8.19.5` in parseus's
-  bundle. Kali is a rolling release, so two builds differ.
+- **Pinned versions:** upstream's: PEAT `v2026.9.2` by sha256. Kali is a rolling
+  release, so two builds differ.
+- **Not pinned, on purpose: parseus.** Each `make kali-purple-bundle` takes the newest
+  commit of parseus's `main` branch, because the recipe's `PARSEUS_REF` is `main` and the
+  range does not set it. The range's owner decided so: it is an exception from the pins of
+  the other images. Elasticsearch, Kibana, and Logstash come with it, in the versions
+  that parseus names (`8.19.5` in December 2026).
 
 ## Apps
 

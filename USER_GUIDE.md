@@ -1166,6 +1166,10 @@ of container images with the Docker of the host. With these in the VM image,
 parseus installs at first boot without a network. The range has no network to
 the internet.
 
+The build takes the newest version of parseus. This is on purpose, so do not set
+`PARSEUS_REF`. Two builds can thus have different versions. Keep a copy of a
+`kali-purple.qc2` that works.
+
 ```shell
 sudo apt install -y make
 docker cp minimega:/opt/minimega/bin/miniccc /phenix/
