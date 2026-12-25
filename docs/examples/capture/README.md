@@ -15,7 +15,7 @@ caption in the README says which.
 | `fuxa_run.sh` | Starts the plant and a real FUXA 1.3.6 server, then runs the range's own `cm-fuxa-provision.sh` (admin password, operator account, project import) |
 | `fuxa_shots.cjs` | Playwright: opens FUXA views (optionally with the alarm list or the sign-in dialog open) and takes the picture |
 | `hmi_kiosk.sh` | Runs the range's own `cm-kiosk` with Chromium in kiosk mode on an Xvfb display of 1440x900 and takes the display |
-| `shrink_pngs.py` | Saves the FUXA and HMI pictures with a 256-color palette (about 40 % of the bytes; needs Pillow) |
+| `shrink_pngs.py` | Saves the FUXA and HMI pictures with a 256-color palette (about a third of the bytes; needs Pillow) |
 
 ## Where the values come from
 
@@ -107,9 +107,9 @@ caption in the README says which.
   (simulated time) with nothing injected; the packaging pictures are from 08:00, when
   the line has beer to fill. A trend holds only what FUXA stored since it started,
   a few seconds to a few minutes, not an hour. The FUXA and HMI pictures are saved with a
-  256-color palette to keep the files small (2.7 MB of pictures become 1.0 MB). A color
-  that fills an area keeps its exact value, and at most 0.06 % of a picture's pixels
-  change visibly, on the edges of text and shapes.
+  256-color palette to keep the files small (the 17 FUXA pictures go from 3.2 MB to
+  1.0 MB). A color that fills an area keeps its exact value, and at most 0.07 % of a
+  picture's pixels change visibly, on the edges of text and shapes.
 
 ## Needs
 

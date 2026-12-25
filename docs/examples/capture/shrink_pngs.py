@@ -3,7 +3,7 @@
     python shrink_pngs.py FILE.png ...
 
 FUXA's and the kiosk's screens are flat colors and gray text, so a 256-color
-palette (no dithering) looks the same and takes about 40 % of the bytes. The size
+palette (no dithering) looks the same and takes about a third of the bytes. The size
 and every pixel's place are unchanged. A color that fills an area keeps its exact
 value, however small the area is: a lit lamp or an alarm flag has few pixels in a
 picture of gray text, and a plain median cut turned blue lamps gray and yellow flags

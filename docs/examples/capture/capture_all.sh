@@ -43,7 +43,8 @@ if want fuxa; then
   for s in midday co2-attack spunding-attack outage packaging-run packaging-jam; do snapshot "$s"; done
 
   # A graphic's pointers and fills move for about 9 s after the view opens, and its
-  # trends load FUXA's stored history a little later, so every view waits 10 s or more.
+  # trends load FUXA's stored history a little later, so a view waits 10 s or more.
+  # The points table needs less, and the two pictures of the brew would miss its phase.
 
   # The plant at 11:00 on a working day, nothing injected.
   "${RUN}" up scada "${SNAP}/midday.json" | tail -1
