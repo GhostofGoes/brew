@@ -143,6 +143,24 @@ def test_signed_points_are_int16(full_files: dict[str, str]) -> None:
     assert "PWR_BESS_JT01_PV AT %IW109 : INT;" in st
 
 
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_every_register_has_the_scaling_of_its_point(variant: str) -> None:
+    """plc-power and FUXA divide the powers of the meter and the battery by ten. A device
+    that served them in whole kW would show 80 kW of import as 8."""
+    plant = load(DEFAULT_PLANT, variant)
+    app = yaml.safe_load(render_all(plant, allocate(plant))["phenix/ot-sim.yaml"])
+    source = load_file(DEFAULT_PLANT).device_types
+    served = app["metadata"]["infrastructures"]["brewery"]
+    assert served
+    for device, points in served.items():
+        want = {
+            name: {"data-type": "int16" if p.signed else "uint16", "scaling": p.scaling}
+            for name, p in source[device].items()
+            if p.type.startswith("analog") and p.bacnet is None
+        }
+        assert {name: p["modbus"] for name, p in points.items() if "modbus" in p} == want, device
+
+
 def test_bacnet_host_metadata(full_files: dict[str, str]) -> None:
     """BAS controllers carry the proposed bacnet host metadata (§16)."""
     app = yaml.safe_load(full_files["phenix/ot-sim.yaml"])
