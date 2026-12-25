@@ -83,6 +83,22 @@ VLANS: dict[str, Vlan] = {
     )
 }
 
+#: The VLANs that the mirror app copies to Malcolm (DESIGN.md 14): the plant's and the
+#: DMZ, not the corporate and outside networks.
+MIRRORED: tuple[str, ...] = (
+    "OPS",
+    "HMI",
+    "CTRL",
+    "FIELD-BH",
+    "FIELD-CEL",
+    "FIELD-PKG",
+    "FIELD-UTL",
+    "FIELD-PWR",
+    "DERLINK",
+    "BAS",
+    "DMZ",
+)
+
 #: The WireGuard tunnel network (not a VLAN).
 WG_SUBNET: str = "10.99.0.0/24"
 

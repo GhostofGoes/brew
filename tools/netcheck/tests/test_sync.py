@@ -190,7 +190,12 @@ def test_a_changed_soh_check_replaces_the_old_one(soh: sync.Variant, old: str, n
         ("  testReachability: 'off'\n", "testReachability"),
         ("  hostListeners:\n    b:\n    - ':3'\n", "hostListeners b :3"),
         (SOH[SOH.index("  testCustomReachability") :], "testCustomReachability a -> b|IF0 tcp/1"),
+        (
+            SOH[SOH.index("  testCustomReachability") :].replace("5m", "7m"),
+            "testCustomReachability a -> b|IF0 tcp/1",
+        ),
     ],
+    ids=["a setting", "a listener", "a probe", "a probe with another wait"],
 )
 def test_a_hand_written_check_may_not_repeat_a_generated_one(
     soh: sync.Variant, line: str, named: str
@@ -200,6 +205,46 @@ def test_a_hand_written_check_may_not_repeat_a_generated_one(
     problems: list[str] = sync.sync_scenario(soh, check=True)
     assert len(problems) == 1
     assert problems[0].endswith(f"plant/soh/t.yaml repeats what plantgen writes: {named}")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "named"),
+    [
+        ("metadata:", "meta_data:", "meta_data"),
+        ("hostServices:", "hostService:", "metadata.hostService"),
+        ("    a:\n    - chrony\n", "", "metadata.hostServices"),
+        ("    wait: 5m\n", "    waits: 5m\n", "metadata.testCustomReachability.0.waits"),
+        (OVERLAY[OVERLAY.index(":\n  - src") :], ":\n", "metadata.testCustomReachability"),
+        (
+            "  testCustomReachability:",
+            "  hostCustomTests:\n    a:\n    - name: t\n      testScript: 'true'\n"
+            "      validateStdut: 'true'\n  testCustomReachability:",
+            "metadata.hostCustomTests.a.0.validateStdut",
+        ),
+    ],
+    ids=["no metadata", "a key", "an empty map", "a probe's key", "an empty list", "a test's key"],
+)
+def test_a_misspelled_hand_written_check_is_reported(
+    soh: sync.Variant, old: str, new: str, named: str
+) -> None:
+    """phenix ignores a key that it does not know, so the check would be gone and the
+    State of Health green."""
+    text: str = OVERLAY.replace(old, new)
+    assert text != OVERLAY
+    soh.soh_overlay.write_text(text)
+    problems: list[str] = sync.sync_scenario(soh, check=False)
+    assert len(problems) == 1
+    assert "plant/soh/t.yaml: " in problems[0] and f"{named}: " in problems[0]
+    assert "soh" not in apps(soh)  # the region is not written
+
+
+def test_a_lost_overlay_does_not_empty_the_scenario(soh: sync.Variant) -> None:
+    sync.sync_scenario(soh, check=False)
+    before: str = soh.scenario.read_text()
+    soh.soh_overlay.unlink()
+    problems: list[str] = sync.sync_scenario(soh, check=False)
+    assert len(problems) == 1 and "missing plant/soh/t.yaml" in problems[0]
+    assert soh.scenario.read_text() == before
 
 
 @pytest.mark.parametrize("check", [True, False])
