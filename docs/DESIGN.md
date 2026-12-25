@@ -2877,10 +2877,11 @@ a loaded machine, so the times are long:
 
 - **A stall of about 1 s stops the PLC.** The runtime's watchdog acts when one scan
   takes 10 periods of the 100 ms task. A runtime that was paused for 0.6 s went on;
-  pauses of 1.5, 4, and 12 s each ended with every output at 0 and the state
-  `ERROR`. (v4.4.1 restarted in a safe mode without the program after 4 s.)
+  pauses of 1.5, 4, and 12 s ended, all but one, with every output at 0 and the
+  state `ERROR`. (v4.4.1 restarted in a safe mode without the program after 4 s.)
   Nothing in the range starts it again: the provisioner runs at boot, and SoH
   only reports it. `start-plc` does, for example `cm_plc_tool.py start` on `ews`.
+  So does a restart of the runtime (31 s here), the way in ci, which has no `ews`.
   A phenix host that is short of CPU could do this to several PLCs at once, so
   keep the host's load below its number of cores.
 - **A crash of the runtime's core repairs itself.** The remote I/O keeps the last
