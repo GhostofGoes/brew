@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Annotated, Any, ClassVar, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 from phenix_apps.apps.scorch import ComponentBase
 from phenix_apps.apps.scorch.app import Hostname, MetadataBlock, Name, Seconds
@@ -204,23 +204,26 @@ class PlantEventMetadata(MetadataBlock):
 class PlantEvent(ComponentBase):
     """Posts operational events to the sim-ctl event API."""
 
-    metadata_model: ClassVar[type[PlantEventMetadata]] = PlantEventMetadata
-    config: PlantEventMetadata
+    metadata_model = PlantEventMetadata
+    # execute_stage parses it with metadata_model before it runs a stage.
+    config: PlantEventMetadata  # ty: ignore[incompatible-mutable-override]
 
     def __init__(self) -> None:
         ComponentBase.__init__(self, "plantevent")
         self.execute_stage()
 
-    def configure(self) -> str:
+    # phenix-apps types the stages as ``-> None``, but execute_stage records what they
+    # return in the status file of the component.
+    def configure(self) -> str:  # ty: ignore[incompatible-method-override]
         return self._run("configure")
 
-    def start(self) -> str:
+    def start(self) -> str:  # ty: ignore[incompatible-method-override]
         return self._run("start")
 
-    def stop(self) -> str:
+    def stop(self) -> str:  # ty: ignore[incompatible-method-override]
         return self._run("stop")
 
-    def cleanup(self) -> str:
+    def cleanup(self) -> str:  # ty: ignore[incompatible-method-override]
         return self._run("cleanup")
 
     def _endpoint(self) -> str:

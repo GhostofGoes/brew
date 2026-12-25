@@ -109,7 +109,7 @@ def _parse_request(
     becomes a request for ``_BAD_METHOD + method`` (answered 405) instead of an
     error that drops the connection and logs a traceback."""
     try:
-        line: bytes = yield from parse_line(read_line)
+        line: bytes | bytearray = yield from parse_line(read_line)
     except EOFError as exc:
         raise EOFError("connection closed while reading HTTP request line") from exc
     try:
@@ -140,6 +140,7 @@ class _Protocol(ServerProtocol):
                 self.parser = self.discard()
                 next(self.parser)
                 yield
+                return  # the discarding parser took over, so nothing resumes this one
             self.events.append(request)
             if request.path.startswith(_BAD_METHOD):
                 # A refused method: its body (if any) is not WebSocket data.
@@ -391,7 +392,7 @@ def make_server(
     port: int,
     web: Path = WEB,
     allowed_hosts: Iterable[str] = (),
-) -> serve:
+) -> Server:
     """The websockets server object (not yet started). ``allowed_hosts`` adds
     names a browser may use in ``Host`` besides the loopback ones."""
     allowed = LOOPBACK_HOSTS | {h.lower() for h in allowed_hosts}

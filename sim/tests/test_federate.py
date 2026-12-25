@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
 from cherrymountain_sim import __version__
 from cherrymountain_sim.federate import CellarFederate, HelicsConfig, build
@@ -55,7 +56,7 @@ def test_publishes_every_listed_key(fed: CellarFederate, config: HelicsConfig) -
     assert "cellar/co2.vent_gps" in values and "cellar/clock.sim_hours" in values
     for pub in config.federates["cellar"].publications:
         v = values[pub.key]
-        assert isinstance(v, bool) if pub.type == "boolean" else v >= 0.0
+        assert isinstance(v, bool) if pub.type == "boolean" else float(v) >= 0.0
 
 
 def test_fv101_temperature_changes(fed: CellarFederate) -> None:
@@ -188,7 +189,7 @@ def test_every_sim_setting_of_plant_yaml_is_one_the_federate_reads(variant: str)
     and only this test sees it."""
     config = HelicsConfig.load(HELICS_JSON.parents[1] / variant / "helics.json")
     for name, cfg in config.federates.items():
-        settings = build(config, name).settings
+        settings: BaseModel = vars(build(config, name))["settings"]  # each has its own model
         assert not list(unread(cfg.sim, settings.model_dump())), name
         if cfg.sim:
             assert list(unread({**cfg.sim, "demand_traget_kw": 1}, settings.model_dump())) == ["demand_traget_kw"]

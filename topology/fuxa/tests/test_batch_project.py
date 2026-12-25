@@ -82,7 +82,9 @@ def test_only_scada_fuxa_with_the_brewhouse_gets_it() -> None:
 
 
 def test_the_script_config_names_only_tags_the_project_has(scada: dict[str, Any]) -> None:
-    config = json.loads(re.search(r"const CFG = (\{.*?\n\});", scada["scripts"][0]["code"], re.S).group(1))
+    found = re.search(r"const CFG = (\{.*?\n\});", scada["scripts"][0]["code"], re.S)
+    assert found is not None
+    config = json.loads(found[1])
     names = {t["name"] for t in all_tags(scada).values()}
     assert set(config["names"].values()) <= names
     assert len(set(config["names"].values())) == len(config["names"])  # one logical name each

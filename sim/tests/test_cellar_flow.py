@@ -51,7 +51,7 @@ class Hands:
 
     def __init__(self, cel: Cellar, **settings: float | bool | str) -> None:
         self.cellar = cel
-        self.crew = CellarCrew(cel, CrewSettings(**settings))  # type: ignore[arg-type]
+        self.crew = CellarCrew(cel, CrewSettings.model_validate(settings))
         self.t = 0.0
         self.powered = True
         self.jobs: list[str] = []
@@ -454,7 +454,7 @@ def fed() -> CellarFederate:
 def test_the_beer_line_has_pressure_only_with_a_tank_on_line(fed: CellarFederate) -> None:
     serving = fed.cellar.bbts["BBT202"]
     assert fed.output_value("beer.supply_psia") == pytest.approx(serving.pressure_psia)
-    assert fed.values()["cellar/beer.supply_psia"] > 20.0
+    assert float(fed.values()["cellar/beer.supply_psia"]) > 20.0
     serving.write("outlet_valve", False)  # plc-cellar closes it under 5 %
     assert fed.output_value("beer.supply_psia") == 0.0
     serving.write("outlet_valve", True)
@@ -638,7 +638,7 @@ def test_the_packaging_line_is_told_that_the_serving_tank_is_empty(fed: CellarFe
     serving.write("outlet_valve", True)
     serving.draw(serving.liquid_l - 0.055 * serving.capacity_l)
     assert fed.output_value("beer.tank_empty") == 1.0
-    assert fed.output_value("beer.supply_psia") > 20.0
+    assert float(fed.output_value("beer.supply_psia")) > 20.0
 
 
 def test_the_hop_port_purge_draws_co2_and_lets_it_into_the_room(fed: CellarFederate) -> None:

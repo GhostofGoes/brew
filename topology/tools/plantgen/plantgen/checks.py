@@ -362,17 +362,18 @@ def no_gaps(plant: Plant, alloc: Allocation) -> list[str]:
     blocks: dict[tuple[str, str, str], list[int]] = defaultdict(list)
     for a in alloc.tags.values():
         block = "io" if a.tag.device else "mem"
-        plc_host = plant.hosts.get(a.tag.plc or "")
+        plc = a.tag.plc or ""
+        plc_host = plant.hosts.get(plc)
         if plc_host is not None and plc_host.northbound != "modbus":
-            blocks[
-                (a.tag.plc or "", f"{a.plc_iec.area}{a.plc_iec.size}", block)
-            ].append(a.plc_iec.index)
+            blocks[(plc, f"{a.plc_iec.area}{a.plc_iec.size}", block)].append(
+                a.plc_iec.index
+            )
             continue
-        blocks[(a.tag.plc, f"{a.plc_iec.area}{a.plc_iec.size}", block)].append(
+        blocks[(plc, f"{a.plc_iec.area}{a.plc_iec.size}", block)].append(
             a.plc_iec.index
         )
-        blocks[(a.tag.plc, f"slave-{a.slave_space}", block)].append(a.slave_address)
-        blocks[(a.tag.plc, f"fuxa-{a.fuxa_memaddress}", block)].append(a.fuxa_address)
+        blocks[(plc, f"slave-{a.slave_space}", block)].append(a.slave_address)
+        blocks[(plc, f"fuxa-{a.fuxa_memaddress}", block)].append(a.fuxa_address)
     for (plc, kind, block), idx in blocks.items():
         if not _contiguous(idx):
             errs.append(f"{plc} {kind} ({block}): addresses have gaps or duplicates")

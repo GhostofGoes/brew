@@ -377,7 +377,7 @@ def _ruleset_shape(c: str, host: str, rs: m.Ruleset) -> list[Finding]:
             )
         if r.protocol not in ("tcp", "udp"):
             out.append(_err(c, f"{who} rule {r.id}: protocol {r.protocol} is not tcp or udp"))
-        dst: dict[str, Any] = r.destination or {}
+        dst: m.Match = r.destination or {}
         if not dst.get("address") or not dst.get("port"):
             out.append(_err(c, f"{who} rule {r.id}: needs a destination address and port"))
         if not r.description:
@@ -421,7 +421,7 @@ def check_flows(v: m.Variant) -> list[Finding]:
     c: str = f"{v.name}/flows"
     net: Net = Net(v.topology)
     names: set[str] = set(net.nodes)
-    expected: set[tuple[str, str, str, int]] = conduits.expected_flows(v.name)
+    expected: set[tuple[str, str, conduits.Proto, int]] = conduits.expected_flows(v.name)
     hosts: list[str] = [n.hostname for n in v.topology.nodes if not n.is_router]
     router_srcs: set[str] = {s for (s, _, _, _) in expected if net.nodes[s].is_router}
     services: list[conduits.Service] = _service_set()

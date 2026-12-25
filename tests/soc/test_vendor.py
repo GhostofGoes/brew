@@ -6,11 +6,14 @@ import base64
 import hashlib
 import json
 import re
+import socket
+import ssl
 import struct
 import urllib.error
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import ClassVar, cast
 
 # First: soc_paths puts the directories of the injected scripts on sys.path.
 from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
@@ -22,6 +25,8 @@ import cm_vendor_sql
 import pytest
 
 RIDGELINE: Path = INJECTS / "guacamole/ridgeline.env"
+#: For the calls that reach no server.
+TLS: ssl.SSLContext = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 #: What the user guide says its Modbus examples for the EWS read and write.
 MODBUS_EXAMPLES: dict[tuple[str, str, int], str] = {
@@ -87,13 +92,20 @@ class FakeSocket:
         self.sent += data
 
 
+def web_socket(sock: object) -> cm_vendor_session.WebSocket:
+    """The script's client on a stand-in for its socket, with the handshake behind it."""
+    ws = object.__new__(cm_vendor_session.WebSocket)
+    ws.sock = cast(socket.socket, sock)
+    ws.buffer = b""
+    return ws
+
+
 def test_client_frames_are_masked_and_decode_back() -> None:
-    client = object.__new__(cm_vendor_session.WebSocket)
-    client.sock = FakeSocket()  # type: ignore[assignment]
-    client.buffer = b""
+    sock = FakeSocket()
+    client = web_socket(sock)
     message = encode = cm_vendor_session.encode_instruction("sync", "13276008").encode()
     client.send(0x1, message)
-    frame = client.sock.sent  # type: ignore[attr-defined]
+    frame = sock.sent
     assert frame[0] == 0x81  # FIN and text
     assert frame[1] & 0x80, "client frames must be masked"
     server = object.__new__(cm_vendor_session.WebSocket)
@@ -102,11 +114,10 @@ def test_client_frames_are_masked_and_decode_back() -> None:
 
 
 def test_a_long_frame_uses_the_extended_length() -> None:
-    client = object.__new__(cm_vendor_session.WebSocket)
-    client.sock = FakeSocket()  # type: ignore[assignment]
-    client.buffer = b""
+    sock = FakeSocket()
+    client = web_socket(sock)
     client.send(0x1, b"x" * 70000)
-    frame = client.sock.sent  # type: ignore[attr-defined]
+    frame = sock.sent
     assert frame[1] & 0x7F == 127
     assert struct.unpack(">Q", frame[2:10])[0] == 70000
 
@@ -278,7 +289,7 @@ class FakeRuntime(cm_plc_tool.Runtime):
     STALE_GRACE_S = 3600.0
 
     def __init__(self, replies: list[str]) -> None:
-        super().__init__(cm_plc_tool.Plc(name="plc-cellar", host="10.20.10.12"), None)  # type: ignore[arg-type]
+        super().__init__(cm_plc_tool.Plc(name="plc-cellar", host="10.20.10.12"), cm_plc_tool.Settings(OPENPLC_PASSWORD="range-only"))
         self.replies: list[str] = replies
         self.polls: int = 0
 
@@ -339,9 +350,7 @@ def test_a_timeout_mid_frame_does_not_desync_the_reader() -> None:
     big = b"4.sync,8.12345678;" * 10  # 180 bytes: a 16-bit length field
     frame1 = bytes([0x81, 126]) + struct.pack(">H", len(big)) + big
     frame2 = bytes([0x81, 5]) + b"0.,1.;"[:5]
-    ws = object.__new__(cm_vendor_session.WebSocket)
-    ws.buffer = b""
-    ws.sock = ChunkedSocket([frame1[:3], None, frame1[3:50], None, frame1[50:] + frame2])  # type: ignore[assignment]
+    ws = web_socket(ChunkedSocket([frame1[:3], None, frame1[3:50], None, frame1[50:] + frame2]))
     with pytest.raises(TimeoutError):
         ws.receive()
     with pytest.raises(TimeoutError):
@@ -358,10 +367,7 @@ def server_frame(first: int, payload: bytes) -> bytes:
 
 
 def reader(chunks: list[bytes | None]) -> cm_vendor_session.WebSocket:
-    ws = object.__new__(cm_vendor_session.WebSocket)
-    ws.buffer = b""
-    ws.sock = ChunkedSocket(chunks)  # type: ignore[assignment]
-    return ws
+    return web_socket(ChunkedSocket(chunks))
 
 
 def test_a_message_in_fragments_is_read_as_one() -> None:
@@ -438,7 +444,7 @@ def hold(monkeypatch: pytest.MonkeyPatch, messages: list[tuple[int, bytes]], sec
 
     monkeypatch.setattr(cm_vendor_session, "WebSocket", ScriptedSocket)
     monkeypatch.setattr(cm_vendor_session, "time", clock)
-    return cm_vendor_session.hold_session("https://10.10.20.11", "t", "postgresql", "1", seconds, None)  # type: ignore[arg-type]
+    return cm_vendor_session.hold_session("https://10.10.20.11", "t", "postgresql", "1", seconds, TLS)
 
 
 def test_a_session_that_the_server_ends_early_fails(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -463,7 +469,7 @@ def refusing_server(monkeypatch: pytest.MonkeyPatch, used: set[str], status: int
     def request_json(url: str, context: object, data: dict[str, str]) -> dict[str, str]:
         codes.append(data["guac-totp"])
         if status != 400 or codes[-1] in used:
-            raise urllib.error.HTTPError(url, status, "", None, None)  # type: ignore[arg-type]
+            raise urllib.error.HTTPError(url, status, "", Message(), None)
         return {"authToken": "token"}
 
     monkeypatch.setattr(cm_vendor_session, "request_json", request_json)
@@ -477,7 +483,7 @@ def test_a_used_code_is_not_sent_again(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = Clock(3010.0)
     monkeypatch.setattr(cm_vendor_session, "time", clock)
     codes = refusing_server(monkeypatch, {cm_vendor_session.totp(vendor.VENDOR_TOTP_SECRET, 3010.0)})
-    assert cm_vendor_session.sign_in("https://10.10.20.11", vendor, None) == {"authToken": "token"}  # type: ignore[arg-type]
+    assert cm_vendor_session.sign_in("https://10.10.20.11", vendor, TLS) == {"authToken": "token"}
     assert codes == [cm_vendor_session.totp(vendor.VENDOR_TOTP_SECRET, at) for at in (3010.0, 3030.0)]
     assert clock.now == 3032.0
 
@@ -486,7 +492,7 @@ def test_a_wrong_password_is_tried_once(monkeypatch: pytest.MonkeyPatch) -> None
     codes = refusing_server(monkeypatch, set(), status=403)
     vendor = cm_vendor_session.Vendor.from_file(RIDGELINE)
     with pytest.raises(PermissionError):
-        cm_vendor_session.sign_in("https://10.10.20.11", vendor, None)  # type: ignore[arg-type]
+        cm_vendor_session.sign_in("https://10.10.20.11", vendor, TLS)
     assert len(codes) == 1
 
 

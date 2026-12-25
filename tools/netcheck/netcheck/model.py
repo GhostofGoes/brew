@@ -75,6 +75,10 @@ class Injection(BaseModel):
     permissions: str | None = None
 
 
+#: What a rule asks of one end of a flow.
+Match = dict[Literal["address", "port"], Any]
+
+
 # The vrouter app's settings forbid unknown keys. phenix drops a misspelled key
 # without a word, and a key that it does know but this model does not (`srcPort`,
 # `secret`) changes what the checks assume about the router.
@@ -87,8 +91,8 @@ class Rule(BaseModel):
     protocol: str | None = None
     description: str | None = None
     stateful: bool = False
-    source: dict[Literal["address", "port"], Any] | None = None
-    destination: dict[Literal["address", "port"], Any] | None = None
+    source: Match | None = None
+    destination: Match | None = None
 
 
 class Ruleset(BaseModel):

@@ -13,7 +13,7 @@ import json
 import socket
 import sys
 import xml.etree.ElementTree as ET
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 
@@ -138,7 +138,7 @@ class Lab:
 
 
 @contextlib.asynccontextmanager
-async def lab(stale: float = 30.0) -> AsyncIterator[Lab]:
+async def lab(stale: float = 30.0) -> AsyncGenerator[Lab]:
     import zmq  # noqa: PLC0415
     import zmq.asyncio  # noqa: PLC0415
     from bacpypes3.app import Application  # noqa: PLC0415

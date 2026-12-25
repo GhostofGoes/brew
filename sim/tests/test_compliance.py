@@ -12,7 +12,7 @@ from typing import ClassVar
 
 import pytest
 
-from cherrymountain_sim.federate import HelicsConfig, build
+from cherrymountain_sim.federate import HelicsConfig, Value, build
 from cherrymountain_sim.packaging import (
     BBL_PER_CASE_24X12,
     LABELED_FLOZ,
@@ -335,7 +335,7 @@ def test_the_cip_counts_are_run_totals(full: HelicsConfig) -> None:
     """The KPIs used to count the records kept, which are the last 20, so the totals
     stopped growing and a verified wash went out of the count again."""
     fed = _utilities(full)
-    counts: list[tuple[float, float]] = []
+    counts: list[tuple[Value, Value]] = []
     for run in range(CIP_RECORDS + 6):  # by hand, and each on another circuit than the one before
         _event(fed, "cip-panel", circuit=("fv101", "fv102")[run % 2])
         acid = run < 3  # an acid wash of 11 minutes is verified, a short rinse is not

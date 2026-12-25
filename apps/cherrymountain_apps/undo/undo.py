@@ -27,7 +27,8 @@ class Undo(ComponentBase):
         ComponentBase.__init__(self, "undo")
         self.execute_stage()
 
-    def cleanup(self) -> str:
+    # execute_stage records what a stage returns; phenix-apps types it as ``-> None``.
+    def cleanup(self) -> str:  # ty: ignore[incompatible-method-override]
         if self.dryrun:
             return "dry run"
         scorch: Any = self.extract_app("scorch").metadata

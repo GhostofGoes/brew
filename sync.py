@@ -279,7 +279,7 @@ def find_regions(lines: list[str]) -> dict[str, tuple[int, int]]:
                 raise ValueError(f"sync:begin {b['name']} inside sync:begin {open_name}")
             open_name, start = b["name"], idx
         elif e:
-            if open_name != e["name"]:
+            if open_name is None or open_name != e["name"]:
                 raise ValueError(f"sync:end {e['name']} does not close sync:begin {open_name}")
             regions[open_name] = (start, idx)
             open_name = None

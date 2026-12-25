@@ -63,7 +63,7 @@ def test_shutoff_relay_drops_at_tier_3_in_any_area(full: HelicsConfig) -> None:
         if bld.cel.areas["tank"].tiers[2]:
             break
     vals = bld.values()
-    assert vals["building/bas-vent.co2_5_ppm"] >= 30000.0
+    assert float(vals["building/bas-vent.co2_5_ppm"]) >= 30000.0
     assert vals["building/bas-vent.co2_area_tier_1"] is True
     assert vals["building/bas-vent.area_exhaust"] is True
     assert vals["building/bas-vent.horn_strobe"] is True
@@ -98,7 +98,7 @@ def test_the_detection_panel_goes_on_through_a_transfer_to_the_genset(full: Heli
     for _ in range(1200):
         bld.step(1.0)
     vals = bld.values()
-    assert vals["building/bas-vent.co2_5_ppm"] > 30000.0 and vals["building/bas-vent.horn_strobe"] is True
+    assert float(vals["building/bas-vent.co2_5_ppm"]) > 30000.0 and vals["building/bas-vent.horn_strobe"] is True
     assert _relays(bld) == (1.0, 0.0)  # a leak in the dark still trips
     assert vals["building/bas-vent.area_exhaust"] is True  # commanded; the fans wait for EP-1
 
@@ -541,7 +541,7 @@ def test_bess_thermal_event_trips_the_pcs(full: HelicsConfig) -> None:
     assert isinstance(pwr, PowerFederate)
     pwr.step(1.0)
     vals = pwr.values()
-    assert vals["power/bess-pcs.cell_temp_f"] < 100.0
+    assert float(vals["power/bess-pcs.cell_temp_f"]) < 100.0
     assert vals["power/bess-pcs.fault"] is False
     assert vals["power/bess-pcs.connected"] is True
     _event(pwr, "bess-thermal")
@@ -553,8 +553,8 @@ def test_bess_thermal_event_trips_the_pcs(full: HelicsConfig) -> None:
     for _ in range(90):
         pwr.step(1.0)
     vals = pwr.values()
-    assert vals["power/bess-pcs.cell_temp_f"] > 176.0
-    assert vals["power/bess-pcs.offgas_ppm"] > 50.0
+    assert float(vals["power/bess-pcs.cell_temp_f"]) > 176.0
+    assert float(vals["power/bess-pcs.offgas_ppm"]) > 50.0
     assert vals["power/bess-pcs.fault"] is True
     assert vals["power/bess-pcs.p_kw"] == 0.0
     assert vals["power/bess-pcs.connected"] is False  # the PCS opened
@@ -572,7 +572,7 @@ def test_bess_cell_temperature_stays_in_the_range_of_its_tag(full: HelicsConfig)
     _event(pwr, "bess-thermal")
     for _ in range(20):
         pwr.step(60.0)
-        assert low <= pwr.values()["power/bess-pcs.cell_temp_f"] <= high
+        assert low <= float(pwr.values()["power/bess-pcs.cell_temp_f"]) <= high
     assert pwr.values()["power/bess-pcs.cell_temp_f"] == 900.0
 
 

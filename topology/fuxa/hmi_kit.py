@@ -652,7 +652,7 @@ class Canvas(ViewBuilder):
 
     # -- controls ----------------------------------------------------------------------
 
-    def button(self, x: float, y: float, w: float, h: float, text: str, tag_name: str, value: int) -> None:  # type: ignore[override]
+    def button(self, x: float, y: float, w: float, h: float, text: str, tag_name: str, value: int) -> None:
         """A button that writes ``value`` to a tag (see ``ViewBuilder.button``
         for why the group is written the way a saved button is)."""
         self.writable(tag_name)

@@ -19,18 +19,31 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from netcheck.model import Iface, IpsecSite, NatRule, Rule, Ruleset, TNode, Topology, ip4, net4
+from netcheck.model import (
+    Iface,
+    IpsecSite,
+    Match,
+    NatRule,
+    Rule,
+    Ruleset,
+    TNode,
+    Topology,
+    ip4,
+    net4,
+)
 
 IPv4 = ipaddress.IPv4Address
 IPv4Net = ipaddress.IPv4Network
 
 MAX_HOPS: int = 16
 
+Result = Literal["allowed", "dropped", "no-route", "loop", "local"]
+
 
 class Verdict(BaseModel):
     """The outcome of tracing one flow."""
 
-    result: Literal["allowed", "dropped", "no-route", "loop", "local"]
+    result: Result
     #: Nodes the packet visited, source first.
     path: list[str] = Field(default_factory=list)
     #: Routers whose forward filter accepted the packet, in order.
@@ -94,15 +107,15 @@ def rule_matches(
         return False
     if not _proto_match(rule.protocol, proto):
         return False
-    s: dict[str, object] = rule.source or {}
-    d: dict[str, object] = rule.destination or {}
-    if not _addr_match(s.get("address"), src):  # type: ignore[arg-type]
+    s: Match = rule.source or {}
+    d: Match = rule.destination or {}
+    if not _addr_match(s.get("address"), src):
         return False
-    if s.get("port") and int(s["port"]) != sport:  # type: ignore[call-overload]
+    if s.get("port") and int(s["port"]) != sport:
         return False
-    if not _addr_match(d.get("address"), dst):  # type: ignore[arg-type]
+    if not _addr_match(d.get("address"), dst):
         return False
-    return not (d.get("port") and int(d["port"]) != dport)  # type: ignore[call-overload]
+    return not (d.get("port") and int(d["port"]) != dport)
 
 
 def eval_ruleset(
@@ -208,9 +221,9 @@ def trace(
     dst: str = dst_ip
     dp: int = dport
 
-    def done(result: str, detail: str = "", final: TNode | None = None) -> Verdict:
+    def done(result: Result, detail: str = "", final: TNode | None = None) -> Verdict:
         return Verdict(
-            result=result,  # type: ignore[arg-type]
+            result=result,
             path=path,
             firewalls=firewalls,
             detail=detail,

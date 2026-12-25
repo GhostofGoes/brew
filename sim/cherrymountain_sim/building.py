@@ -551,7 +551,7 @@ class BuildingFederate(Federate):
                 return area.sensed_ppm
             return self.sensor_ppm(n)
         if point.startswith("co2_tier_"):
-            return self.cel.tiers[int(point[-1]) - 1]
+            return self.cel.tiers[int(point.removeprefix("co2_tier_")) - 1]
         if point == "co2_area_tier_1":
             return any(a.tiers[0] for a in self.cel.areas.values())
         if point == "co2_shutoff_ok":

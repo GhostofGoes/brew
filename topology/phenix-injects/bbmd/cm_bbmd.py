@@ -118,7 +118,7 @@ def block_readline() -> None:
     SIGSYS before it binds its port. The BBMD has no console, and BACpypes3
     runs without readline when the import fails.
     """
-    sys.modules.setdefault("readline", None)  # type: ignore[arg-type]
+    sys.modules.setdefault("readline", None)  # ty: ignore[no-matching-overload]  # None: no such module
 
 
 async def serve(config: BbmdConfig) -> None:

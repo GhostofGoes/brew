@@ -192,6 +192,7 @@ class RegisterRow(BaseModel):
     def of(cls, a: TagAddress) -> RegisterRow:
         """Build the row for one allocated tag."""
         t = a.tag
+        assert t.plc is not None  # allocate() gives only a PLC's tags an address
         return cls(
             tag=t.name,
             type=t.type,
@@ -519,11 +520,11 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
         devs = rio_devices(plant, rio.name)
         if not devs:
             continue
-        subs = []
+        keys = []
         sends = []
         for dev in devs:
             for point in plant.device_types[dev.type].values():
-                subs.append(f"{dev.topic}.{point.name}")
+                keys.append(f"{dev.topic}.{point.name}")
                 if is_writable(point.type):
                     sends.append(
                         {
@@ -533,7 +534,7 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
                     )
         doc["io_federates"][rio.name] = {
             "federate_name": rio.name,
-            "subscriptions": subs,
+            "subscriptions": keys,
             "endpoint": f"{rio.name}/updates" if sends else None,
             "sends": sends,
         }
@@ -1008,7 +1009,11 @@ def fuxa_doc(plant: Plant, alloc: Allocation, scada: Host) -> dict[str, Any]:
                 ttype = "Int16" if t.signed else "UInt16"
             else:
                 ttype = "Bool"
-            entry = {"id": fuxa_id(t.name), "name": t.name, "label": t.desc}
+            entry: dict[str, Any] = {
+                "id": fuxa_id(t.name),
+                "name": t.name,
+                "label": t.desc,
+            }
             if northbound == "modbus":
                 entry |= {
                     "type": ttype,

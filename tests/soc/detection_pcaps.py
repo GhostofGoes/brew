@@ -31,7 +31,10 @@ import sys
 from pathlib import Path
 
 import yaml
-from scapy.all import IP, TCP, UDP, Dot1Q, Ether, Raw, rdpcap, wrpcap  # type: ignore[import-untyped]
+from scapy.layers.inet import IP, TCP, UDP
+from scapy.layers.l2 import Dot1Q, Ether
+from scapy.packet import Raw
+from scapy.utils import rdpcap, wrpcap
 
 CONFIGS: Path = Path(__file__).resolve().parents[2] / "topology" / "phenix-configs"
 #: The vendor's tunnel address reaches dmz-jump from dmz-vpn, a host on the DMZ: the
@@ -430,9 +433,9 @@ def mirror_plan() -> dict[ipaddress.IPv4Network, int]:
         for node in topology["spec"]["nodes"]:
             for iface in node["network"]["interfaces"]:
                 if iface.get("vlan") in vlans and iface.get("address"):
-                    network = ipaddress.ip_network(f"{iface['address']}/{iface['mask']}", strict=False)
+                    network = ipaddress.IPv4Network(f"{iface['address']}/{iface['mask']}", strict=False)
                     plan[network] = 100 + vlans.index(iface["vlan"])
-    plan[ipaddress.ip_network(TUNNEL[0])] = 100 + vlans.index(TUNNEL[1])
+    plan[ipaddress.IPv4Network(TUNNEL[0])] = 100 + vlans.index(TUNNEL[1])
     return plan
 
 

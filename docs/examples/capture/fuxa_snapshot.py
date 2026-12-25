@@ -113,7 +113,7 @@ ROOT: Path = Path(os.environ.get("CM_ROOT") or Path(__file__).resolve().parents[
 sys.path[:0] = [str(ROOT / "viz"), str(ROOT / "sim")]
 
 from cherrymountain_sim.carbonation import zahm_nagel_psig  # noqa: E402
-from cherrymountain_sim.federate import AUTO_BBT_F, AUTO_CARB_VOL  # noqa: E402
+from cherrymountain_sim.federate import AUTO_BBT_F, AUTO_CARB_VOL, CellarFederate  # noqa: E402
 from cherrymountain_sim.packaging import AMBIENT_PSIA  # noqa: E402
 from cherrymountain_viz.scenarios import SCENARIOS, Step  # noqa: E402
 from cherrymountain_viz.sources import LocalSource  # noqa: E402
@@ -353,6 +353,7 @@ def main() -> int:
             eng[tname] = (1 if v else 0) if isinstance(v, bool) else float(v)
             kind[tname] = "sim"
     cellar = src.fed.feds["cellar"]
+    assert isinstance(cellar, CellarFederate)
     for n in (1, 2, 3, 4):
         extract = eng.get(f"CEL.FV10{n}.DT01.PV", 0.0)
         side = eng.get(f"CEL.FV10{n}.TT01.PV", 0.0)

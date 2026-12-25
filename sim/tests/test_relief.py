@@ -128,8 +128,8 @@ def test_federate_publishes_lift_switch_and_vessel_truth(full: HelicsConfig) -> 
     cel.step(1.0)
     values = cel.values()
     assert values["cellar/fv102-psv.lifted"] is True
-    assert values["cellar/fv102.psv_gps"] > 0
-    assert values["cellar/co2.vent_gps"] >= values["cellar/fv102.psv_gps"]
+    assert float(values["cellar/fv102.psv_gps"]) > 0
+    assert float(values["cellar/co2.vent_gps"]) >= float(values["cellar/fv102.psv_gps"])
     assert cel.truth()["relief_valves"]["FV102"]["lifts"] == 1
 
     cel.handle_message(

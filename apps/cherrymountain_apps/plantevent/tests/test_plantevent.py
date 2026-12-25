@@ -336,7 +336,7 @@ class StandIn(BaseHTTPRequestHandler):
         StandIn.posted.append(body)
         self._reply(202, {"id": f"ev-{len(StandIn.posted)}", "accepted": True})
 
-    def log_message(self, *args: Any) -> None:
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         pass
 
 

@@ -35,7 +35,7 @@ class Starting(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server: Starting
+    server: Starting  # ty: ignore[incompatible-mutable-override]  # no other server has it
 
     def do_GET(self) -> None:
         if self.path == "/health":
@@ -58,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def log_message(self, *args: object) -> None:
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         pass
 
 

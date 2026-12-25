@@ -99,6 +99,8 @@ class CherryMountain(AppBase):
         HistorianHost: "cm-historian-provision.service",
     }
 
+    app: Box  # AppBase exits when the scenario does not have the app
+
     def __init__(self, name: str, stage: str, dryrun: bool = False) -> None:
         super().__init__(name, stage, dryrun)
         self.out_dir: Path = Path(self.exp_dir) / "cherrymountain"

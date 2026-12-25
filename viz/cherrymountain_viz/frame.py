@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -304,7 +304,7 @@ def _vessels(r: _Values, ambient: float) -> list[Vessel]:
         base = f"cellar/{u}"
         psia = r.num(f"{base}.pressure_psia")
         sp = r.num(f"{base}.spund_sp_psia")
-        common = {
+        common: dict[str, Any] = {
             "id": u.upper(),
             "label": _label(u.upper()),
             "pressure_psig": None if psia is None else psia - ambient,

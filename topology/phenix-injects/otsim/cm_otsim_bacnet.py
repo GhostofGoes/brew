@@ -422,12 +422,12 @@ def build_object(point: Point) -> Any:
         "binary-value": binary.BinaryValueObject,
         "multi-state-value": multistate.MultiStateValueObject,
     }
-    base: type = plain[config.type]
+    base: Any = plain[config.type]  # Any: a type checker cannot follow a base chosen at run time
     if config.commandable and not issubclass(base, Commandable):
         # A value object that takes commands gets a priority array too.
         base = type(f"{base.__name__}Cmd", (Commandable, base), {})
 
-    class Guarded(base):  # type: ignore[misc, valid-type]
+    class Guarded(base):
         """``base`` that asks its point before a write and tells it after."""
 
         _cm_point: Point
@@ -484,10 +484,10 @@ def _attr_name(obj: Any, attr: Any) -> str:
     return str(obj._property_identifier_class(attr).attr)  # noqa: SLF001
 
 
-def _read_only(base: type) -> type:
+def _read_only(base: Any) -> type:
     """``base`` (the Device or Network Port object) refusing every write."""
 
-    class ReadOnly(base):  # type: ignore[misc, valid-type]
+    class ReadOnly(base):
         async def write_property(
             self, attr: Any, value: Any, index: int | None = None, priority: int | None = None
         ) -> None:

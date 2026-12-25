@@ -24,7 +24,7 @@ import importlib.util
 import json
 import sys
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path
 from types import ModuleType
 from typing import Any, ClassVar, Final
@@ -41,7 +41,7 @@ class SourceError(ValueError):
 
 
 @contextlib.contextmanager
-def no_bytecode() -> Iterator[None]:
+def no_bytecode() -> Generator[None]:
     """Import without writing ``__pycache__``. The app runs as root in the
     phenix container and imports plantgen and the FUXA builder from the
     topology directory, which is the user's Git checkout on the host: bytecode
@@ -130,7 +130,7 @@ class Sources:
         return self._plantgen_path()
 
     @contextlib.contextmanager
-    def _plantgen_path(self) -> Iterator[None]:
+    def _plantgen_path(self) -> Generator[None]:
         path: str = str(self.root / "tools" / "plantgen")
         added: bool = path not in sys.path
         if added:

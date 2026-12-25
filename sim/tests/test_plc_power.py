@@ -20,7 +20,7 @@ import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol, cast
+from typing import NotRequired, Protocol, TypedDict, cast
 
 import plc_power_model as model
 import pytest
@@ -545,6 +545,15 @@ def test_the_peak_is_not_reset_at_startup(make_plc: Callable[[], PlcEngine]) -> 
 # -- BESS dispatch ---------------------------------------------------------------------------
 
 
+class DispatchState(TypedDict):
+    """The state of the site that a dispatch case sets."""
+
+    soc: int
+    import_x10: int
+    brewday: NotRequired[bool]
+    reserve: NotRequired[int]
+
+
 def _dispatch(
     make_plc: Callable[[], PlcEngine],
     when: str,
@@ -618,10 +627,10 @@ THU_PRE_BREW = "2026-07-16T03:00:00"
     ],
 )  # fmt: skip
 def test_bess_dispatch_priorities(
-    make_plc: Callable[[], PlcEngine], when: str, state: dict[str, int | bool], expected: int
+    make_plc: Callable[[], PlcEngine], when: str, state: DispatchState, expected: int
 ) -> None:
     """The dispatch in each regime of DESIGN.md 7.3 (kW x 10, discharge positive)."""
-    assert _dispatch(make_plc, when, **state) == expected  # type: ignore[arg-type]
+    assert _dispatch(make_plc, when, **state) == expected
 
 
 @pytest.mark.parametrize(
@@ -637,10 +646,10 @@ def test_bess_dispatch_priorities(
     ],
 )  # fmt: skip
 def test_bess_dispatch_falls_back_without_a_clock(
-    make_plc: Callable[[], PlcEngine], when: str, state: dict[str, int | bool], expected: int
+    make_plc: Callable[[], PlcEngine], when: str, state: DispatchState, expected: int
 ) -> None:
     """The conservative fallback on an untrusted clock."""
-    assert _dispatch(make_plc, when, trusted=False, **state) == expected  # type: ignore[arg-type]
+    assert _dispatch(make_plc, when, trusted=False, **state) == expected
 
 
 def test_the_demand_alarm_ends_when_the_battery_takes_the_peak(

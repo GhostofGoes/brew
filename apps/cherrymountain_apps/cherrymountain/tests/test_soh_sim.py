@@ -141,6 +141,7 @@ def test_full_checks_each_federate_and_the_whole_simulation(
         assert ("simulation-running" in tests) is (host == "sim-ctl")
         assert ("helics-federation-whole" in tests) is (host == "sim-ctl")
     check = {t.name: t for t in host_md(app, "sim-ctl").sohProfile.customTests}["simulation-running"]
+    assert app.config is not None
     port = app.config.sim_ctl.event_port
     assert f"http://127.0.0.1:{port}/api/v1/health" in check.testScript
 

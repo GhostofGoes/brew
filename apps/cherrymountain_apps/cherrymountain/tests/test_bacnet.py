@@ -41,6 +41,13 @@ def app_named(exp: dict[str, Any], name: str) -> dict[str, Any]:
     return next(a for a in exp["spec"]["scenario"]["apps"] if a["name"] == name)
 
 
+def element(root: ET.Element, tag: str) -> ET.Element:
+    """The child of ``root`` with this tag, which has to be there."""
+    found: ET.Element | None = root.find(tag)
+    assert found is not None
+    return found
+
+
 def config_of(exp: dict[str, Any], hostname: str) -> ET.Element:
     """The config.xml that ends up on ``hostname``."""
     sources: list[str] = [i["src"] for i in node(exp, hostname)["injections"] if i["dst"] == CONFIG]
@@ -76,7 +83,7 @@ def test_the_ot_sim_app_alone_leaves_a_bacnet_controller_without_io(chain: Chain
     this fails, and the rendering here can go."""
     for host in BAS:
         root: ET.Element = config_of(chain.otsim, host)
-        assert [m.get("name") for m in root.find("cpu").findall("module")] == ["backplane"]  # type: ignore[union-attr]
+        assert [m.get("name") for m in element(root, "cpu").findall("module")] == ["backplane"]
         assert root.find("io") is None
         assert "helics/federate" not in (node(chain.otsim, host).get("annotations") or {})
     # A Modbus device, for contrast, has both.
@@ -88,7 +95,7 @@ def test_bacnet_controllers_get_the_io_and_bacnet_modules(chain: Chain) -> None:
     for host in BAS:
         root: ET.Element = config_of(chain.cherrymountain, host)
         modules: dict[str | None, str | None] = {
-            m.get("name"): m.text for m in root.find("cpu").findall("module")  # type: ignore[union-attr]
+            m.get("name"): m.text for m in element(root, "cpu").findall("module")
         }
         assert list(modules) == ["backplane", "i/o", "bacnet"]
         assert modules["i/o"] == (
@@ -111,7 +118,7 @@ def test_the_io_element_is_what_the_ot_sim_app_renders_for_a_modbus_device(chain
     settings equal those of a device the ot-sim app rendered."""
     otsim: dict[str, Any] = app_named(chain.cherrymountain, "ot-sim")
     mappings: dict[str, Any] = otsim["metadata"]["infrastructures"]
-    reference: ET.Element = config_of(chain.otsim, "rio-cellar").find("io")  # type: ignore[assignment]
+    reference: ET.Element = element(config_of(chain.otsim, "rio-cellar"), "io")
     for host in BAS:
         host_md: dict[str, Any] = next(h for h in otsim["hosts"] if h["hostname"] == host)["metadata"]
         devices: dict[str, Any] = {
@@ -121,7 +128,7 @@ def test_the_io_element_is_what_the_ot_sim_app_renders_for_a_modbus_device(chain
         theirs: Any = lxml.etree.Element("io")
         Infrastructure(mappings).io_module_xml(theirs, otsim["metadata"]["infrastructure"], devices)
         want: ET.Element = ET.fromstring(lxml.etree.tostring(theirs))
-        ours: ET.Element = config_of(chain.cherrymountain, host).find("io")  # type: ignore[assignment]
+        ours: ET.Element = element(config_of(chain.cherrymountain, host), "io")
 
         def subscriptions(io_element: ET.Element) -> list[tuple[str | None, ...]]:
             return [
@@ -163,7 +170,7 @@ def test_the_module_accepts_every_rendered_config(chain: Chain) -> None:
             (o["object_type"], o["instance"], o["name"], o["tag"], o["commandable"]) for o in table["objects"]
         ]
         # Every object has a value to follow, and every command has a way out.
-        io_element: ET.Element = root.find("io")  # type: ignore[assignment]
+        io_element: ET.Element = element(root, "io")
         subscribed: set[str | None] = {s.findtext("tag") for s in io_element.findall("subscription")}
         sent: set[str | None] = {t.text for t in io_element.iter("tag") if t.get("key")}
         assert {o.tag for o in config.objects} == subscribed
@@ -229,7 +236,9 @@ def test_a_bacnet_controller_without_an_ot_sim_config_fails_pre_start(ctx: Conte
     with pytest.raises(SourceError, match="ot-sim before cherrymountain"):
         render.render_otsim(ctx, "bas-vent", md, None)
     # A device that needs nothing from this app still gets nothing.
-    assert render.render_otsim(ctx, "rio-cellar", ctx.hosts["rio-cellar"], None) == []  # type: ignore[arg-type]
+    cellar: Any = ctx.hosts["rio-cellar"]
+    assert isinstance(cellar, RioHost)
+    assert render.render_otsim(ctx, "rio-cellar", cellar, None) == []
 
 
 def test_soh_checks_the_modules_and_the_listener(run_app: RunApp, full: dict[str, Any]) -> None:  # noqa: F811

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,7 @@ EXPERIMENT: Path = (
     / "apps/cherrymountain_apps/cherrymountain/tests/fixtures/experiment-full.json"
 )
 #: The components that change something outside the VMs. The others wait, check, or copy files.
-COMPONENTS: dict[str, type[ComponentBase]] = {
+COMPONENTS: dict[str, Callable[[], ComponentBase]] = {
     "qos": QoS,
     "pcap": pcap.PCAP,
     "plantevent": PlantEvent,

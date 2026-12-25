@@ -21,7 +21,7 @@ import pytest
 import st_engine
 from brewhouse_sil import ROOT, ControlPath, skip_reason
 
-from cherrymountain_sim.federate import HelicsConfig
+from cherrymountain_sim.federate import CellarFederate, HelicsConfig
 
 WHY: str | None = skip_reason()
 pytestmark = pytest.mark.skipif(WHY is not None, reason=WHY or "")
@@ -81,7 +81,8 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     assert cp.bh.pilot.queue == 0 and cp.bh.panel_pending == 2
 
     cellar = cp.lf.feds["cellar"]
-    fv = cellar.cellar.fermenters["FV101"]  # type: ignore[attr-defined]
+    assert isinstance(cellar, CellarFederate)
+    fv = cellar.cellar.fermenters["FV101"]
     seen: list[int] = []        # the phase of each Start the PLC took (state left Idle)
     published: list[float] = [0.0]  # the phases the federate published, in order
     first_wort: dict[str, float] = {}

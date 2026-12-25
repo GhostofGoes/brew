@@ -16,10 +16,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from soc_paths import INJECTS, ROOT
+from soc_paths import INJECTS, image_pin
 from test_wazuh import samples
 
-VERSION: str = re.search(r"WAZUH_VERSION=([\d.]+)-", (ROOT / "images" / "cm-wazuh.yml").read_text())[1]  # type: ignore[index]
+VERSION: str = image_pin("cm-wazuh.yml", r"WAZUH_VERSION=([\d.]+)-")
 IMAGE: str = f"wazuh/wazuh-manager:{VERSION}"
 
 pytestmark = pytest.mark.skipif(

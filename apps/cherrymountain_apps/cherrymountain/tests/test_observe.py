@@ -4,6 +4,7 @@ the sim-ctl event API faked."""
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -22,9 +23,9 @@ class FakeVms:
     (cmd/miniccc/commands.go), so every word after ``systemctl is-active`` is
     a unit name and gets a line of output."""
 
-    def __init__(self, states: dict[str, str | dict[str, str]]) -> None:
+    def __init__(self, states: Mapping[str, str | dict[str, str]]) -> None:
         #: vm -> one state for every unit, or a state per unit (others inactive).
-        self.states: dict[str, str | dict[str, str]] = states
+        self.states: Mapping[str, str | dict[str, str]] = states
         self.commands: list[tuple[str, str]] = []
 
     def __call__(

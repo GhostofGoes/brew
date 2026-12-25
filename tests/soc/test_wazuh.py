@@ -415,8 +415,9 @@ def test_a_blocked_attempt_on_every_control_system_service_is_an_alert() -> None
 def test_the_agents_files_have_iso_timestamps_in_the_samples() -> None:
     """rsyslog on Ubuntu 24.04 writes auth.log, syslog, kern.log, and Guacamole's file with
     an ISO 8601 timestamp; VyOS and cm_wg_watch.py write the short form."""
-    programs = {SYSLOG.match(line)["program"] for _wanted, line in samples() if line.startswith("20")}  # type: ignore[index]
-    assert programs == {"kernel", "guacamole", "guacd", "sshd", "xrdp-sesman", "cm-plc-tool"}
+    parsed = [SYSLOG.match(line) for _wanted, line in samples() if line.startswith("20")]
+    programs = {match["program"] for match in parsed if match}
+    assert all(parsed) and programs == {"kernel", "guacamole", "guacd", "sshd", "xrdp-sesman", "cm-plc-tool"}
 
 
 def test_every_vendor_rule_has_a_sample() -> None:

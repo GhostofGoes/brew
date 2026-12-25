@@ -9,8 +9,10 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 import pytest
+from cherrymountain_sim.federate import CellarFederate
 from websockets.asyncio.client import connect
 
 from cherrymountain_viz.frame import HOLD_S, MAWP_PSIG, Frame, build_frame
@@ -208,7 +210,9 @@ def test_the_spunding_attack_lifts_the_relief_valve_for_both_views() -> None:
     src = LocalSource(
         GENERATED / "full" / "helics.json", scenario="spunding-attack", fast_forward_s=31.0
     )  # the write is at 30 s
-    cellar = src.fed.feds["cellar"].cellar
+    fed = src.fed.feds["cellar"]
+    assert isinstance(fed, CellarFederate)
+    cellar = fed.cellar
     fv = cellar.fermenters["FV102"]
     fv.gas_mol = fv.mol_at(cellar.env.ambient_psia + 14.9)
     for _ in range(300):
@@ -300,11 +304,11 @@ def test_poller_survives_any_error_and_reports_it(monkeypatch: pytest.MonkeyPatc
     real_build = sources.build_frame
     builds = {"n": 0}
 
-    def flaky_build(*args: object, **kwargs: object) -> Frame:
+    def flaky_build(*args: Any, **kwargs: Any) -> Frame:
         builds["n"] += 1
         if builds["n"] == 1:
             raise ValueError("a bug past the fetch")
-        return real_build(*args, **kwargs)  # type: ignore[arg-type]
+        return real_build(*args, **kwargs)
 
     monkeypatch.setattr(src, "fetch", fetch)
     monkeypatch.setattr(sources, "build_frame", flaky_build)
@@ -320,7 +324,8 @@ def test_poller_survives_any_error_and_reports_it(monkeypatch: pytest.MonkeyPatc
         assert src.is_alive()
         problem = src.health()
         assert problem is not None and "IncompleteRead" in problem
-        assert src.frame() is not None and src.frame().stale  # type: ignore[union-attr]
+        last = src.frame()
+        assert last is not None and last.stale
     finally:
         src.stop.set()
         src.join(5)

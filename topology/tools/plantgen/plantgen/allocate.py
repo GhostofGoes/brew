@@ -333,12 +333,16 @@ def master_blocks(alloc: Allocation, rio: str) -> list[MasterBlock]:
     blocks: list[MasterBlock] = []
     for space in ("discrete", "input", "coil", "holding"):
         regs = sorted(
-            (r for r in alloc.rio_registers[rio] if r.space == space and r.tag),
-            key=lambda r: r.address,
+            (
+                (r, r.tag)
+                for r in alloc.rio_registers[rio]
+                if r.space == space and r.tag
+            ),
+            key=lambda pair: pair[0].address,
         )
-        for reg in regs:
+        for reg, tag in regs:
             fc = (READ_ONLY_FC if reg.read_only else MASTER_FC)[space]
-            iec = alloc.tags[reg.tag.name].plc_iec  # type: ignore[union-attr]
+            iec = alloc.tags[tag.name].plc_iec
             last = blocks[-1] if blocks else None
             if (
                 last is not None

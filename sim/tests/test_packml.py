@@ -97,7 +97,7 @@ def test_packaging_shift_is_legal_and_produces() -> None:
             fed.apply_input("power/bus.pkg.energized", True)
         fed.step(1.0)
     assert fed.bottles_total > 3000
-    assert fed.output_value("beer.draw_gpm") > 0
+    assert float(fed.output_value("beer.draw_gpm")) > 0
     for m in fed.machines.values():
         assert all(legal(s, d) for s, d in m.pml.history), m.name
     labeler = fed.machines["labeler"].pml.history

@@ -86,11 +86,15 @@ class Recipe(BaseModel):
         pre = 1.0 + (og - 1.0) * 0.91
         return (og + pre) / 2.0
 
-    def ibu(self, ambient_kpa: float = SITE_KPA, method: str = "hosom") -> float:
+    def ibu(
+        self,
+        ambient_kpa: float = SITE_KPA,
+        method: Literal["hosom", "malowicki"] = "hosom",
+    ) -> float:
         """Recipe bitterness at an ambient pressure (Tinseth plus mIBU)."""
         g = self.average_gravity
         boil_c = wort_boiling_point_c(ambient_kpa, plato_from_sg(g))
-        ratio = isomerization_rate_ratio(boil_c, method)  # type: ignore[arg-type]
+        ratio = isomerization_rate_ratio(boil_c, method)
         total = 0.0
         for h in self.hops:
             if h.use == "boil":
@@ -141,7 +145,9 @@ def parse(beerjson: dict[str, Any]) -> Recipe:
     hops = []
     for h in ing["hop_additions"]:
         timing = h["timing"]
-        use = "dry-hop" if timing["use"] == "add_to_fermentation" else "boil"
+        use: Literal["boil", "whirlpool", "dry-hop"] = (
+            "dry-hop" if timing["use"] == "add_to_fermentation" else "boil"
+        )
         temp = None
         # BeerJSON has no whirlpool use: an addition tied to a boil step named
         # "whirlpool" is a hop stand at that step's temperature.
@@ -158,7 +164,7 @@ def parse(beerjson: dict[str, Any]) -> Recipe:
                 name=h["name"],
                 alpha=_value(h["alpha_acid"]) / 100.0,
                 grams=_to_kg(h["amount"]) * 1000.0,
-                use=use,  # type: ignore[arg-type]
+                use=use,
                 minutes=_to_min(timing["duration"]) if "duration" in timing else 0.0,
                 temp_c=temp,
             )

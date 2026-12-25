@@ -53,7 +53,7 @@ def test_prestart_injects_every_ci_host(run_app: RunApp) -> None:
 
 def test_rendered_files_replace_static_topology_injections(run_app: RunApp) -> None:
     app = run_app("pre-start")
-    dsts = [i.dst for i in app.extract_node("plc-cellar").injections]
+    dsts = [i.dst for i in app.require_node("plc-cellar").injections]
     assert len(dsts) == len(set(dsts))
     env = injections(app, "plc-cellar")["/etc/default/cm-openplc"]
     assert env.src.startswith(str(app.out_dir))

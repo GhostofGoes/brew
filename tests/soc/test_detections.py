@@ -141,7 +141,9 @@ def test_every_rule_names_its_hosts_and_its_port(topology_nodes: dict[str, dict]
     headers: dict[int, list[str]] = {}
     for line in rule_lines():
         _action, _protocol, source, _any, _arrow, destination, port = line.partition(" (")[0].split()
-        headers[int(SID.search(line)[1])] = [in_order(source), in_order(destination), in_order(port)]  # type: ignore[index]
+        sid = SID.search(line)
+        assert sid is not None, line
+        headers[int(sid[1])] = [in_order(source), in_order(destination), in_order(port)]
     assert headers == {sid: [in_order(part) for part in parts] for sid, parts in expected.items()}
 
 

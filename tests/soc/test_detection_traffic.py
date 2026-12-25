@@ -23,14 +23,14 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from soc_paths import INJECTS, ROOT, dnp3_outputs
+from soc_paths import INJECTS, ROOT, dnp3_outputs, image_pin
 
 scapy = pytest.importorskip("scapy")
 import detection_pcaps  # noqa: E402
 
 MALCOLM: Path = INJECTS / "malcolm"
 #: The release of the sensor VM, so that the rules are tested in what the range runs.
-MALCOLM_TAG: str = re.search(r"MALCOLM_IMAGE_TAG=(\S+)", (ROOT / "images" / "cm-malcolm.yml").read_text())[1]  # type: ignore[index]
+MALCOLM_TAG: str = image_pin("cm-malcolm.yml", r"MALCOLM_IMAGE_TAG=(\S+)")
 SURICATA_IMAGE: str = f"ghcr.io/idaholab/malcolm/suricata:{MALCOLM_TAG}"
 ZEEK_IMAGE: str = f"ghcr.io/idaholab/malcolm/zeek:{MALCOLM_TAG}"
 RULES: Path = MALCOLM / "cherrymountain.rules"

@@ -76,6 +76,7 @@ def test_purge_fans_start_at_tier_1(full: HelicsConfig) -> None:
     """A CO2 release trips tier 1 (5,000 ppm), the purge fans run, and the
     room recovers once the release stops."""
     fed = build(full, "building")
+    assert isinstance(fed, BuildingFederate)
     fed.apply_input("cellar/co2.vent_gps", 40.0)
     for _ in range(60):
         fed.step(10.0)
@@ -126,7 +127,7 @@ def test_a_write_past_the_range_acts_as_the_end_of_it(full: HelicsConfig, name: 
     cfg = full.federates[name]
     assert cfg.update_ranges
 
-    def outputs(past: float) -> dict[str, object]:
+    def outputs(past: float) -> dict[str, Value]:
         fed = build(full, name)
         for tag in cfg.accepted_updates:
             if tag in cfg.update_ranges:
@@ -191,6 +192,7 @@ def test_co2_relay_trips_at_tier_2_and_without_detection(full: HelicsConfig) -> 
     republishes it as the rio-cellar discrete input that plc-cellar's carbonation
     interlock reads."""
     bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
     assert bld.values()["building/vent.co2_relay_ok"] == 1.0
     bld.apply_input("cellar/co2.vent_gps", 400.0)
     while not bld.cel.tiers[1]:
@@ -250,8 +252,8 @@ def test_defrost_and_occupancy_writes_reach_the_equipment(full: HelicsConfig) ->
         if fed.t == 60.0:
             vals = fed.values()
             assert vals["building/bas-rtu-taproom.supply_fan"] is True
-            assert vals["building/bas-rtu-taproom.econ_pct"] >= 20.0
-    assert fed.values()["building/bas-coldroom.room_temp_f"] > 42.0
+            assert float(vals["building/bas-rtu-taproom.econ_pct"]) >= 20.0
+    assert float(fed.values()["building/bas-coldroom.room_temp_f"]) > 42.0
 
 
 @pytest.mark.parametrize(
@@ -280,9 +282,9 @@ def test_the_economizer_takes_the_first_cooling_stage(
     assert vals["building/bas-rtu-taproom.power_kw"] == pytest.approx(1.5 + 5.25 * compressors)
     # The unit blows the outdoor air that the damper lets in, plus the fan's heat.
     if damper == 100.0:
-        assert vals["building/bas-rtu-taproom.supply_air_f"] < outdoor_f + 3.0
+        assert float(vals["building/bas-rtu-taproom.supply_air_f"]) < outdoor_f + 3.0
     if compressors:
-        assert vals["building/bas-rtu-taproom.supply_air_f"] < vals["building/bas-rtu-taproom.zone_temp_f"] - 5.0
+        assert float(vals["building/bas-rtu-taproom.supply_air_f"]) < float(vals["building/bas-rtu-taproom.zone_temp_f"]) - 5.0
 
 
 def test_the_fans_draw_nothing_with_their_bus_dead(full: HelicsConfig) -> None:
@@ -305,7 +307,7 @@ def test_the_defrost_heater_is_off_with_its_bus_dead(full: HelicsConfig) -> None
         fed = build(full, "building")
         assert isinstance(fed, BuildingFederate)
         fed.clock = fed.clock.model_copy(update={"start": fed.clock.start.replace(hour=hour, minute=0)})
-        fed.rng.random = lambda: 1.0  # type: ignore[method-assign]  # nobody opens the door
+        fed.rng.random = lambda: 1.0  # nobody opens the door
         fed.apply_input("power/bus.ep1.energized", 0.0)
         before = fed.cold.temp_c
         for _ in range(110):
@@ -326,9 +328,9 @@ def test_taproom_and_cold_room_hold_setpoints(full: HelicsConfig) -> None:
     for _ in range(int(6 * 3600 / 10)):
         fed.step(10.0)
     vals = fed.values()
-    assert 72.0 < vals["building/bas-rtu-taproom.zone_temp_f"] < 77.0
-    assert 33.0 < vals["building/bas-coldroom.room_temp_f"] < 39.5
-    assert vals["building/load.rtu.kw"] > 1.0
+    assert 72.0 < float(vals["building/bas-rtu-taproom.zone_temp_f"]) < 77.0
+    assert 33.0 < float(vals["building/bas-coldroom.room_temp_f"]) < 39.5
+    assert float(vals["building/load.rtu.kw"]) > 1.0
 
 
 def test_weather_models() -> None:
@@ -389,7 +391,7 @@ def test_glycol_holds_and_a_chiller_fault_warms_it(full: HelicsConfig) -> None:
     )
     for _ in range(3 * 3600):
         fed.step(1.0)
-    assert fed.output_value("glycol.supply_f") > 34.0
+    assert float(fed.output_value("glycol.supply_f")) > 34.0
     assert fed.values()["utilities/chiller.fault"] is True
 
 
@@ -397,6 +399,7 @@ def test_wastewater_is_neutralized(full: HelicsConfig) -> None:
     """A caustic dump raises the pH; the dosing brings it back into 6-9 and the
     discharge runs."""
     fed = build(full, "utilities")
+    assert isinstance(fed, UtilitiesFederate)
     fed.wwn.base_mol = 0.05 * fed.wwn.liters  # 0.05 M NaOH
     assert ph_of(0.05) > 11
     for _ in range(2 * 3600):
@@ -478,7 +481,7 @@ def test_brewhouse_brew_day(full: HelicsConfig) -> None:
     for _ in range(10 * 3600):
         fed.step(1.0)
         steam.append(float(fed.output_value("steam.demand_kw")))
-        if fed.output_value("knockout.gpm") > 0:
+        if float(fed.output_value("knockout.gpm")) > 0:
             knockout.append(float(fed.values()["brewhouse/knockout.wort_out_f"]))
     assert fed.output_value("batch.completed") == 2.0
     assert not fed.rake_running and fed.mcc1_kw == pytest.approx(0.6)  # the controls
@@ -616,7 +619,7 @@ def test_an_event_a_federate_cannot_use_is_recorded_as_dropped(
     assert fed.handle_message(json.dumps({"event": event})) == []
     fed.step(1.0)
     assert [(r.state, r.event.id) for r in fed.event_log] == [("dropped", "x")]
-    assert fed.output_value("co2.vent_gps") < 5.0  # a release adds 40 g/s
+    assert float(fed.output_value("co2.vent_gps")) < 5.0  # a release adds 40 g/s
     event["params"] = {"fv": "fv-102"}
     fed.handle_message(json.dumps({"event": event}))
     fed.step(1.0)
@@ -707,7 +710,7 @@ def test_event_api_contract(
 
         def call(
             path: str, body: dict[str, object] | None = None
-        ) -> tuple[int, dict[str, object]]:
+        ) -> tuple[int, dict[str, Any]]:
             data = json.dumps(body).encode() if body is not None else None
             req = urllib.request.Request(
                 base + path, data=data, method="POST" if data else "GET"
@@ -832,9 +835,9 @@ def test_whole_federation_offline(full: HelicsConfig) -> None:
             ),
         )
     )
-    co2_before = lf.values["building/cellar.co2_ppm"]
+    co2_before = float(lf.values["building/cellar.co2_ppm"])
     lf.run(600)
-    assert lf.values["building/cellar.co2_ppm"] > co2_before + 2000
+    assert float(lf.values["building/cellar.co2_ppm"]) > co2_before + 2000
     assert lf.values["power/bus.ep1.energized"] is True
     assert lf.values["power/bus.boiler.energized"] is False
     assert lf.values["power/gen-ats.on_emergency"] is True
@@ -844,6 +847,7 @@ def test_autopilot_takes_back_control_when_writes_stop(full: HelicsConfig) -> No
     """The brewhouse hands over on a PLC write and takes control back after
     HANDOFF_TIMEOUT_S federate seconds without another write."""
     fed = build(full, "brewhouse")
+    assert isinstance(fed, BrewhouseFederate)
     assert fed.autopilot
     tag = next(iter(fed.cfg.accepted_updates))
     fed.handle_message(json.dumps([{"tag": tag, "value": 0}]))

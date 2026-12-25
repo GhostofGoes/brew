@@ -62,7 +62,7 @@ class Plant:
 
     def running(self) -> tuple[int, bool]:
         """The line's PackML state, and whether the header has the CO2 that filling needs."""
-        return self.plcs["plc-packaging"].get("PKG_LINE_PACKML_STATE"), self.fed.values["utilities/co2.supply_psig"] > 50.0
+        return self.plcs["plc-packaging"].get("PKG_LINE_PACKML_STATE"), float(self.fed.values["utilities/co2.supply_psig"]) > 50.0
 
 
 @pytest.mark.skipif(bool(st_engine.toolchain_gap()), reason=f"compiled ST unavailable: {st_engine.toolchain_gap()}")
@@ -87,13 +87,13 @@ def test_the_utility_outage_run_leaves_nothing_to_reset(tmp_path: Path) -> None:
             if seen == ["open"]:  # the outage stopped the line, and the genset carries EP-1
                 assert plant.running() != (EXECUTE, True)
                 assert plant.plcs["plc-power"].get("PWR_GEN_ZS01_PV") == 1
-                bottles = plant.fed.values["packaging/line.bottles"]
+                bottles = float(plant.fed.values["packaging/line.bottles"])
                 plant.down_s = 0
     assert seen == ["open", "close"]
     assert plant.running() == (EXECUTE, True)
     assert plant.latched_s == 0
     assert [plant.plcs["plc-power"].get(f"PWR_MAIN_ZS0{n}_PV") for n in range(1, 5)] == [1] * 4
-    assert plant.fed.values["packaging/line.bottles"] > bottles + 50
+    assert float(plant.fed.values["packaging/line.bottles"]) > bottles + 50
     # The packaging-shift run, started when the utility is back, waits longer than the filler stands.
     (check,) = (c for kind, c in scorch_steps("packaging-shift", "configure") if kind == "cc")
     limit = re.search(r"now - stopped >= (\d+)", check["vms"][0]["configure"][0]["args"])

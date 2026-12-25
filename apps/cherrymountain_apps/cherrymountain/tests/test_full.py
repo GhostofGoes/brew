@@ -121,7 +121,7 @@ def test_a_sim_host_without_a_federate_loses_the_annotation(
     stored = run_app("configure", exp=full).experiment.to_dict()
     host = next(h for h in app_block(stored)["hosts"] if h["hostname"] == "sim-power")
     host["metadata"]["federates"] = []
-    node = run_app("configure", exp=stored).extract_node("sim-power")
+    node = run_app("configure", exp=stored).require_node("sim-power")
     assert "helics/federate" not in (node.get("annotations") or {})
 
 
@@ -598,7 +598,7 @@ def test_full_relay_main_gets_the_telnet_module(ctx: Context, tmp_path: Path) ->
     text = Path(inject.src).read_text()
     assert text.startswith("<ot-sim>")
     root = ET.fromstring(text)
-    assert [m.get("name") for m in root.find("cpu")] == ["backplane", "telnet"]  # type: ignore[union-attr]
+    assert [m.get("name") for m in root.findall("cpu/module")] == ["backplane", "telnet"]
     assert root.findtext("telnet/endpoint") == "10.20.16.20:23"
     assert render.add_telnet(text, "10.20.16.20:23", "default").count("<telnet") == 1
     assert render.render_otsim(ctx, "relay-main", md, None) == []
@@ -676,7 +676,7 @@ def test_full_restart_reads_the_config_the_ot_sim_app_just_rendered(
         assert tags == [tag for *_, tag in points]
     assert configs("relay-main") == [str(stale)]
     root = ET.fromstring(stale.read_text())
-    assert [m.get("name") for m in root.find("cpu")] == ["backplane", "modbus", "telnet"]  # type: ignore[union-attr]
+    assert [m.get("name") for m in root.findall("cpu/module")] == ["backplane", "modbus", "telnet"]
 
 
 @pytest.mark.parametrize(("host", "station"), [("rtu-der", "outstation"), ("utility-derms", "master")])
