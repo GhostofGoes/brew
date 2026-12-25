@@ -1220,6 +1220,7 @@ python topology/fuxa/build_project.py --all                  # rebuild the FUXA 
 python sync.py                                               # ... and copy it (run again after build_project.py)
 plc/plc-cellar/build_zip.sh                                  # rebuild the ci OpenPLC program ZIP (needs Node 22+)
 plc/common/build_zip.sh --all                                # rebuild the full and lite PLC ZIPs (needs Node 22+)
+python -I apps/cherrymountain_apps/cherrymountain/tests/build_fixtures.py  # record the app tests' experiments again
 ```
 
 Checks (all must pass; `prek run --all-files` covers lint and hygiene):
