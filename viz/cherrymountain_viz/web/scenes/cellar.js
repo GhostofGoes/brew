@@ -124,7 +124,8 @@ export function buildCellar() {
       lamp.position.set(0, legH + 0.25, R + 0.05);
       g.add(lamp);
     }
-    const label = makeLabel(340, 150, 3.2);
+    // Not wider than the distance to the next vessel.
+    const label = kind === 'fv' ? makeLabel(400, 150, 3.76) : makeLabel(330, 150, 3.1);
     label.sprite.position.set(0, top + 1.1, 0);
     g.add(label.sprite);
     scene.add(g);
@@ -145,9 +146,9 @@ export function buildCellar() {
     };
     vessels.set(id, v);
   }
-  ['FV101', 'FV102', 'FV103', 'FV104'].forEach((id, i) => makeVessel(id, -8 + i * 3.8, -2.6, FV, 'fv'));
-  makeVessel('BBT201', 6.9, -3.6, BBT, 'bbt');
-  makeVessel('BBT202', 9.2, -3.6, BBT, 'bbt');
+  ['FV101', 'FV102', 'FV103', 'FV104'].forEach((id, i) => makeVessel(id, -8.2 + i * 3.8, -2.6, FV, 'fv'));
+  makeVessel('BBT201', 6.6, -3.6, BBT, 'bbt');
+  makeVessel('BBT202', 9.7, -3.6, BBT, 'bbt');
 
   // -- CO2: the layer (truth), the HMI's layer (outline), sensors -----------------
   const gasMat = basic(0x8fd0ff, { transparent: true, opacity: 0, depthWrite: false });
@@ -191,8 +192,8 @@ export function buildCellar() {
     const lampMat = basic(COLORS.off);
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), lampMat);
     lamp.position.set(0.05, 0.85, 0);
-    const label = makeLabel(220, 60, 1.9);
-    label.sprite.position.set(0.9, 1.5, 0);
+    const label = makeLabel(240, 60, 3.24);
+    label.sprite.position.set(0.9, 1.7, 0);
     g.add(ring, rotor, lamp, label.sprite);
     scene.add(g);
     return { rotor, lampMat, label, omega: 0, on: false };
@@ -232,14 +233,14 @@ export function buildCellar() {
   rioLamp.position.set(-7.2, 2.05, -5.73);
   const wire = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.04, 0.04), basic(0xd9b54a));
   wire.position.set(-7.9, 2.1, -5.74);
-  const panelLabel = makeLabel(320, 96, 2.6);
-  panelLabel.sprite.position.set(-7.9, 3.25, -5.6);
+  const panelLabel = makeLabel(420, 96, 3.9);
+  panelLabel.sprite.position.set(-8.4, 3.25, -5.6);
   scene.add(panel, relayLamp, rio, rioLamp, wire, panelLabel.sprite);
 
   // -- cameras -------------------------------------------------------------------
   const cameras = {
-    cellar: { pos: [5, 13, 19.5], target: [2.8, 1.2, -1.2] },
-    fermenters: { pos: [2.6, 7.0, 15.5], target: [2.6, 2.3, -3.0] },
+    cellar: { pos: [5.4, 13, 19.5], target: [3.2, 1.2, -1.2] },
+    fermenters: { pos: [3.75, 7.3, 17.0], target: [3.75, 2.3, -3.0] },
   };
 
   // -- per frame -----------------------------------------------------------------
@@ -254,7 +255,7 @@ export function buildCellar() {
     const lines = [[`${d.label}  ${fmt(temp, 1)} °F`], [`${fmt(psig, 1)} psig · ${fill}`]];
     if (detail === 'fermenters' && !op) {
       const valves = d.glycol_valves.map((x) => (x ? 'open' : 'shut')).join('/');
-      lines.push([`glycol ${valves}${d.kind === 'fv' ? ` · spund SP ${fmt(d.spund_sp_psig, 1)}` : ` · ${fmt(d.co2_vol, 2)} vol`}`, COLORS.muted]);
+      lines.push([`glycol ${valves}${d.kind === 'fv' ? ` · spund SP ${fmt(d.spund_sp_psig, 1)} psig` : ` · ${fmt(d.co2_vol, 2)} vol`}`, COLORS.muted]);
     }
     // The HMI knows that a relief valve lifted, not what it vents.
     if (op ? op.psv_lifted[d.id] : d.psv_lifted) lines.push([`PSV LIFTED${op ? '' : ` ${fmt(d.psv_gps, 1)} g/s`}`, '#ff6b5e']);
@@ -297,12 +298,18 @@ export function buildCellar() {
       sensors[i].mat.color.setHex(tierColor(ppm));
       sensors[i].label.draw([[`CO₂-${i + 1}`], [`${fmt(ppm)} ppm`, hex(tierColor(ppm))]]);
     });
+    const tier1 = (op ? op.tiers : air.tiers)[0];
     const running = op ? op.fans_running : air.fans.map((x) => x.running);
     running.forEach((on, i) => {
       if (!fans[i]) return;
       fans[i].on = on;
       const cmd = op ? op.fans_commanded?.[i] : air.fans[i]?.commanded;
-      fans[i].label.draw([[`Purge fan ${i + 1}`], [on ? 'running' : cmd ? 'commanded, stopped' : 'off', on ? '#5cc98a' : '#ff6b5e']]);
+      // Off is healthy until tier 1, when bas-vent should run the fans.
+      const wrong = !on && (cmd || tier1);
+      fans[i].label.draw([
+        [`Purge fan ${i + 1}`],
+        [on ? 'running' : cmd ? 'commanded, stopped' : 'off', on ? '#5cc98a' : wrong ? '#ff6b5e' : COLORS.muted],
+      ]);
     });
     const relay = op ? op.relay_ok : air.relay_ok;
     relayMat.color.setHex(relay === false ? COLORS.bad : relay ? COLORS.ok : COLORS.off);
@@ -350,7 +357,7 @@ export function buildCellar() {
       if (differs) {
         const h = layerHeight(hmi);
         hmiEdges.scale.y = h;
-        hmiTag.sprite.position.set(-6.5, h + 0.35, 5.2);
+        hmiTag.sprite.position.set(-3.5, h + 0.35, 5.2);
         hmiTag.draw([[`HMI shows ${fmt(hmi)} ppm`, '#ffffff']], 'rgba(120,20,20,0.85)');
       }
       const sounding = !!(op ? op.horn_strobe : air.horn_strobe);

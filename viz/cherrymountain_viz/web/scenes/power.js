@@ -108,7 +108,7 @@ export function buildPower() {
     if (bus === 'ep1') {
       const line = new FlowLine([[12.5, 3.3], [12.5, 7.5]], { y: Y, count: 5 });
       scene.add(line.group);
-      entry = { line, label: label(scene, [12.5, 2.6, 8.6], 260, 150, 0.15, 5), x: 12.5 };
+      entry = { line, label: label(scene, [11.4, 2.6, 8.6], 260, 150, 0.15, 5), x: 12.5 };
     } else {
       const x = FEEDER_X[bus] ?? 7.5;
       const line = new FlowLine([[x, -2.8], [x, 6.5]], { y: Y, count: 7 });
@@ -122,7 +122,7 @@ export function buildPower() {
 
   const labels = {
     utility: label(scene, [-12, 3.6, -3]),
-    pv: label(scene, [-6.5, 3.4, -9.5]),
+    pv: label(scene, [-4.5, 3.4, -9.5]),
     bess: label(scene, [2.5, 3.6, -9]),
     gen: label(scene, [12.5, 3.6, -9]),
     ats: label(scene, [8.6, 3.0, -1.6], 260, 80, 0.16, 2),
