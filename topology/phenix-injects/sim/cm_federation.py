@@ -108,7 +108,7 @@ def listener(port: int) -> int | None:
     inodes: set[str] = set()
     for table in ("tcp", "tcp6"):
         with contextlib.suppress(OSError):
-            for line in Path("/proc/net", table).read_text().splitlines()[1:]:
+            for line in Path("/proc/self/net", table).read_text().splitlines()[1:]:
                 field = line.split()
                 if field[3] == "0A" and int(field[1].rpartition(":")[2], 16) == port:
                     inodes.add(f"socket:[{field[9]}]")
@@ -172,6 +172,14 @@ class Broker:
         except OSError:
             return False
         return stat.rpartition(")")[2].split()[0] != "Z"
+
+    def identity(self) -> str:
+        """Which process it is, also when a later one has the same number."""
+        try:
+            stat = Path(f"/proc/{self.pid}/stat").read_text()
+        except OSError:
+            return ""
+        return f"{self.pid} started at {stat.rpartition(')')[2].split()[19]}"
 
     async def replace(self, count: int) -> None:
         """Kill the broker and start the next. It is killed: one that waits for a lost
@@ -267,13 +275,9 @@ class Coordinator:
 
     # -- what survives a restart of this service, or of sim-ctl ------------------------
 
-    @staticmethod
-    def _boot() -> str:
-        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-
     def save(self) -> None:
         doc = {
-            "boot": self._boot(),
+            "broker": self.broker.identity(),
             "generation": self.generation,
             "expected": self.expected,
             "complete": self.complete,
@@ -308,8 +312,9 @@ class Coordinator:
                     self._peer(name).gone = time.monotonic()
         if not old:
             self.generation = 1
-        elif old["boot"] != self._boot():
-            self.problems.append("sim-ctl started again")
+        elif old["broker"] != self.broker.identity():
+            # Its federation is a new one, and the members are still in the last.
+            self.problems.append("sim-ctl or its broker started again")
         self.phase = "forming"
         self._whole()
         self.save()

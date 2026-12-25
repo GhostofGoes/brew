@@ -334,6 +334,9 @@ class FakeBroker:
     def alive(self) -> bool:
         return True
 
+    def identity(self) -> str:
+        return "1 started at 100"
+
     async def replace(self, count: int) -> None:
         self.counts.append(count)
 
@@ -494,9 +497,9 @@ def test_a_member_of_an_old_federation_is_told_to_end(tmp_path: Path) -> None:
     Members(tmp_path)
     state = tmp_path / "state.json"
     doc = json.loads(state.read_text(encoding="utf-8"))
-    state.write_text(json.dumps({**doc, "boot": "another"}), encoding="utf-8")
+    state.write_text(json.dumps({**doc, "broker": "1 started at 99"}), encoding="utf-8")
     members = Members(tmp_path, names=())
-    assert members.it.problems == ["sim-ctl started again"]
+    assert members.it.problems == ["sim-ctl or its broker started again"]
     for name in "abc":
         members.asks(name, running=1)
     members.tick()
