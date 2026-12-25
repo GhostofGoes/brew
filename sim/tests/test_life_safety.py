@@ -142,6 +142,130 @@ def test_loss_of_detection_or_power_drops_both_relays(full: HelicsConfig) -> Non
     assert _relays(bld) == (0.0, 0.0)
 
 
+def _trouble(bld: Federate) -> object:
+    """The trouble contact of the detection panel, on bas-vent."""
+    return bld.values()["building/bas-vent.detection_trouble"]
+
+
+def test_a_dead_battery_shows_only_when_ep1_is_lost(full: HelicsConfig) -> None:
+    """The panel works on EP-1 with a dead battery, so only its trouble contact tells of
+    it. The next loss of EP-1, however short, is then a loss of detection."""
+    bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
+    bld.step(1.0)
+    assert _trouble(bld) is False
+    _event(bld, "gas-detection", action="battery-fail")
+    for _ in range(600):
+        bld.step(1.0)
+        assert _relays(bld) == (1.0, 1.0)
+    vals = bld.values()
+    assert vals["building/bas-vent.purge_fan_1"] is False and vals["building/bas-vent.area_exhaust"] is False
+    assert _trouble(bld) is True
+    truth = bld.truth()["building"]
+    assert truth["co2_detection_battery_ok"] is False and truth["co2_detection_battery_h"] == 0.0
+    assert truth["co2_detection_ok"] is True
+    bld.apply_input("power/bus.ep1.energized", False)
+    bld.step(1.0)
+    assert _relays(bld) == (0.0, 0.0)
+    bld.apply_input("power/bus.ep1.energized", True)
+    bld.step(1.0)
+    assert _relays(bld) == (1.0, 1.0) and _trouble(bld) is True
+
+
+def test_a_new_battery_starts_empty_and_charges(full: HelicsConfig) -> None:
+    """The repair ends the trouble. The battery then charges on EP-1 as an empty one does:
+    two minutes of charge carry the panel for one. Fitted while EP-1 is dead, it holds
+    nothing yet. To restore a battery that works leaves its charge."""
+    bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
+    _event(bld, "gas-detection", action="battery-restore")
+    bld.step(1.0)
+    assert bld.cel.battery_h == 24.0
+    _event(bld, "gas-detection", action="battery-fail")
+    bld.apply_input("power/bus.ep1.energized", False)
+    bld.step(1.0)
+    _event(bld, "gas-detection", action="battery-restore")
+    for _ in range(60):
+        bld.step(1.0)
+        assert _relays(bld) == (0.0, 0.0)
+    bld.apply_input("power/bus.ep1.energized", True)
+    for _ in range(120):
+        bld.step(1.0)
+    assert _relays(bld) == (1.0, 1.0) and _trouble(bld) is False
+    assert bld.truth()["building"]["co2_detection_battery_ok"] is True
+    assert bld.cel.battery_h == pytest.approx(60.0 / 3600.0)
+    bld.apply_input("power/bus.ep1.energized", False)
+    held = 0
+    while _relays(bld) == (1.0, 1.0):
+        bld.step(1.0)
+        held += 1
+    assert held in (60, 61)
+
+
+@pytest.mark.parametrize("first", ["restore", "battery-restore"])
+def test_the_panel_and_its_battery_are_repaired_apart(full: HelicsConfig, first: str) -> None:
+    """The relays need the panel, and the trouble contact both."""
+    bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
+    _event(bld, "gas-detection", action="battery-fail")
+    _event(bld, "gas-detection", action="fail")
+    bld.step(1.0)
+    assert _relays(bld) == (0.0, 0.0) and _trouble(bld) is True
+    _event(bld, "gas-detection", action=first)
+    bld.step(1.0)
+    healthy = 1.0 if first == "restore" else 0.0
+    assert _relays(bld) == (healthy, healthy) and _trouble(bld) is True
+    _event(bld, "gas-detection", action="restore" if first == "battery-restore" else "battery-restore")
+    bld.step(1.0)
+    assert _relays(bld) == (1.0, 1.0) and _trouble(bld) is False
+
+
+@pytest.mark.parametrize("cause", ["the panel failed", "EP-1 is lost"])
+def test_the_trouble_contact_tells_of_the_panel_and_its_supply(full: HelicsConfig, cause: str) -> None:
+    """It is on for a failed panel, and while the panel runs on its battery."""
+    bld = build(full, "building")
+    bld.step(1.0)
+    assert _trouble(bld) is False
+    if cause == "EP-1 is lost":
+        bld.apply_input("power/bus.ep1.energized", False)
+    else:
+        _event(bld, "gas-detection", action="fail")
+    bld.step(1.0)
+    assert _trouble(bld) is True
+    bld.apply_input("power/bus.ep1.energized", True)
+    _event(bld, "gas-detection", action="restore")
+    bld.step(1.0)
+    assert _trouble(bld) is False
+
+
+def test_an_outage_with_a_dead_battery_latches_the_supply_without_a_plc(full: HelicsConfig) -> None:
+    """The utilities autopilot latches as plc-utilities does, at the transfer to the genset
+    and again when the genset's fuel ends, and opens the valve 10 minutes after the relay
+    is healthy. A genset exercise has no moment without EP-1, so it does not find the
+    battery."""
+    lf = LocalFederation(full)
+    bld, utl, power = lf.feds["building"], lf.feds["utilities"], lf.feds["power"]
+    assert isinstance(utl, UtilitiesFederate) and isinstance(power, PowerFederate)
+    lf.run(5)
+    _event(bld, "gas-detection", action="battery-fail")
+    _event(power, "genset-exercise", action="start", duration=60)
+    lf.run(400)
+    assert power.gen_runs and power.gen_runs[-1].kind == "exercise"
+    assert utl.co2.shutoffs == 0 and utl.co2.valve_open
+    _event(power, "utility-breaker", action="open")
+    lf.run(60)
+    assert power.grid.on_emergency and utl.co2.latched and utl.co2.shutoffs == 1
+    assert _relays(bld) == (1.0, 1.0) and not utl.co2.valve_open
+    power.grid.fuel_pct = 0.0
+    lf.run(60)
+    assert _relays(bld) == (0.0, 0.0) and utl.co2.shutoffs == 2
+    _event(power, "utility-breaker", action="close")
+    lf.run(CO2_AUTO_RESET_S - 10)
+    assert _relays(bld) == (1.0, 1.0) and utl.co2.latched and not utl.co2.valve_open
+    lf.run(30)
+    assert not utl.co2.latched and utl.co2.valve_open and utl.co2.shutoffs == 2
+
+
 @pytest.mark.parametrize("cause", ["failed", "unpowered"])
 def test_a_dead_detection_panel_detects_nothing(full: HelicsConfig, cause: str) -> None:
     """A panel that has failed, or that has no power (EP-1 is dead and the battery
@@ -480,7 +604,9 @@ def test_the_boiler_does_not_fire_without_water_or_power(full: HelicsConfig, cau
         ({"event": "co2-leak"}, "zone"),
         ({"event": "co2-leak", "zone": "cellar"}, "zone"),
         ({"event": "co2-leak", "zone": "tank", "rate": "huge"}, "rate"),
-        ({"event": "gas-detection", "action": "reset"}, "fail or restore"),
+        ({"event": "gas-detection", "action": "reset"}, "fail, restore, battery-fail, battery-restore"),
+        ({"event": "gas-detection", "action": ["battery-fail"]}, "battery-fail"),
+        ({"event": "gas-detection", "action": "battery-fail", "duration": 60}, "does not take duration"),
         ({"event": "refrigerant-leak", "action": "vent"}, "leak, repair, or recharge"),
         ({"event": "bess-thermal", "action": "stop"}, "start or clear"),
     ],
@@ -494,6 +620,8 @@ def test_new_events_are_accepted() -> None:
     for body in (
         {"event": "co2-leak", "zone": "draft", "rate": "low", "duration": 300},
         {"event": "gas-detection"},
+        {"event": "gas-detection", "action": "battery-fail"},
+        {"event": "gas-detection", "action": "battery-restore"},
         {"event": "refrigerant-leak", "rate": "low"},
         {"event": "bess-thermal"},
     ):

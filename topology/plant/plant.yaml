@@ -623,6 +623,8 @@ device_types:
     co2_shutoff_ok: { type: binary-read, bacnet: { object_type: binary-value } }
     horn_strobe: { type: binary-read-write, bacnet: { object_type: binary-output } }
     area_exhaust: { type: binary-read-write, bacnet: { object_type: binary-output } }
+    # The trouble contact of the CO2 detection panel (DESIGN.md 6.7).
+    detection_trouble: { type: binary-read, bacnet: { object_type: binary-input } }
 
 # Hosts that own tags or appear in generated app blocks. Interface names
 # and addresses follow DESIGN.md §10.2 (IF0, IF1, ... in zone order; the
@@ -1007,7 +1009,7 @@ alarm_rationale:
     response_time: 1m
   carbonation-inhibited:
     priority: medium
-    cause: Cellar CO2 at or above 15,000 ppm (bas-vent tier 2), or no CO2 detection (panel failed, or its battery ran out in a long loss of EP-1)
+    cause: Cellar CO2 at or above 15,000 ppm (bas-vent tier 2), or no CO2 detection (panel failed, or EP-1 lost with its battery dead or empty)
     consequence: BBT carbonation is held until the room is safe
     action: Stay out until a CO2 reading is confirmed; check the purge fans and find the source, or restore the detection panel and EP-1
     response_time: 15m
@@ -1082,9 +1084,9 @@ alarm_rationale:
     response_time: 30m
   co2-supply-shutoff:
     priority: high
-    cause: "CO2 at 30,000 ppm in an area (cellar, bulk tank, filler, or cold room), or the gas detection failed or ran out of battery; the bas-vent shutoff relay dropped"
+    cause: "CO2 at 30,000 ppm in an area (cellar, bulk tank, filler, or cold room), or the gas detection failed, or lost EP-1 with its battery dead or empty; the bas-vent shutoff relay dropped"
     consequence: The bulk CO2 supply is closed (fail closed, latched); no carbonation, purging, or counterpressure filling until it is reset
-    action: Evacuate per tier 3, find and stop the release, restore detection, then reset the shutoff from the HMI once every area is clear
+    action: Evacuate per tier 3, find and stop the release, restore detection (the Building view shows a trouble of its panel), then reset the shutoff from the HMI once every area is clear
     response_time: 5m
   co2-tank-low:
     priority: low
@@ -2629,6 +2631,8 @@ areas:
           - { id: XS01.SHUTOFF_OK, desc: "CO2 supply shutoff relay energized (every area below 30,000 ppm, detection healthy)", io: bas-vent.co2_shutoff_ok }
           - { id: XA01.CMD, desc: "CO2 horns and strobes (tier 3 in any area)", io: bas-vent.horn_strobe }
           - { id: FAN03.CMD, desc: "CO2 area exhaust fans (bulk tank, filler, cold room)", io: bas-vent.area_exhaust }
+          # No alarm, on purpose: an operator has to look at the Building view to find it.
+          - { id: XS02.TROUBLE, desc: "CO2 detection panel trouble (standby battery dead, EP-1 lost, or panel failed)", io: bas-vent.detection_trouble }
 
 # State of health (DESIGN.md §15.4). plantgen derives the PLC-to-field,
 # FUXA-to-PLC/BACnet, FEP, and DNP3 flows; the conduits below are the other

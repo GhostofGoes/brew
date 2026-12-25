@@ -582,6 +582,7 @@ def test_every_event_is_recorded_by_all_who_take_part(full: HelicsConfig) -> Non
         ("utilities", "cip-panel", {"circuit": "bh"}),
         ("building", "co2-leak", {"zone": "tank", "rate": "high", "duration": 240}),
         ("building", "gas-detection", {"action": "fail"}),
+        ("building", "gas-detection", {"action": "battery-fail"}),
         ("utilities", "refrigerant-leak", {"rate": "high"}),
         ("power", "bess-thermal", {"action": "start"}),
     ],

@@ -35,10 +35,12 @@ horns and strobes, the two de-energize-to-trip relays (tier 2 in the cellar
 to rio-cellar; tier 3 anywhere, or loss of detection, to the CO2 supply
 shutoff on rio-utilities), and the kettle hood exhaust. The detection panel is on
 EP-1 and has a standby battery, so it goes on through a transfer to the genset. A
-``gas-detection`` event fails the panel or restores it. A panel that has failed, or
-that has neither EP-1 nor a charge in its battery, detects nothing: both relays
-drop, its readings stay where they were, its tiers and horns are off, and the purge
-fans and the area exhaust are commanded on (they run while EP-1 is live).
+``gas-detection`` event fails the panel or its battery, or restores it. A panel that
+has failed, or that has neither EP-1 nor a charge in its battery, detects nothing:
+both relays drop, its readings stay where they were, its tiers and horns are off, and
+the purge fans and the area exhaust are commanded on (they run while EP-1 is live).
+With a dead battery the panel works until EP-1 is lost, for a second or a day, and
+only its trouble contact tells of it.
 A BACnet write to a point overrides the local logic for that point, as a
 priority-array write above the controller's own priority would, and a null
 write hands the point back: the ot-sim BACnet module sends one when the last
@@ -215,6 +217,8 @@ class Cellar(BaseModel):
     detection_ok: bool = True
     #: What the panel's standby battery still carries, h.
     battery_h: float = 0.0
+    #: The battery takes and gives a charge. A dead one holds none.
+    battery_ok: bool = True
 
 
 class BuildingFederate(Federate):
@@ -276,7 +280,8 @@ class BuildingFederate(Federate):
         """``co2-leak`` opens a leak on the CO2 supply piping in one area
         (``zone``: tank, filler, or draft; ``rate``: low, medium, high, or g/s;
         ``duration`` s, default 600); ``gas-detection`` fails (``action:
-        fail``) or restores the detection panel."""
+        fail``) or restores the detection panel, or its standby battery
+        (``battery-fail``, ``battery-restore``). A new battery starts empty."""
         super().on_event(event)
         if event.type == "co2-leak":
             area = self.cel.areas[str(event.params.get("zone", "tank"))]
@@ -286,7 +291,11 @@ class BuildingFederate(Federate):
             seconds = float(event.params.get("duration", 600.0))
             area.leak_gps, area.leak_until = gps, self.t + seconds
         elif event.type == "gas-detection":
-            self.cel.detection_ok = event.params.get("action", "fail") == "restore"
+            action = str(event.params.get("action", "fail"))
+            if action.startswith("battery-"):
+                self.cel.battery_ok = action == "battery-restore"
+            else:
+                self.cel.detection_ok = action == "restore"
 
     @property
     def occupied(self) -> bool:
@@ -421,6 +430,9 @@ class BuildingFederate(Federate):
 
     def _detection_battery(self, dt: float) -> None:
         """The detection panel's battery runs down while EP-1 is dead."""
+        if not self.cel.battery_ok:
+            self.cel.battery_h = 0.0
+            return
         s = self.settings
         full = s.detection_battery_h
         rate = full / s.detection_recharge_h if self.bus("ep1") else -1.0
@@ -500,6 +512,12 @@ class BuildingFederate(Federate):
         return self.cel.detection_ok and (self.bus("ep1") or self.cel.battery_h > 0.0)
 
     @property
+    def detection_trouble(self) -> bool:
+        """The panel's trouble contact: the panel has failed, its battery is dead, or
+        EP-1 does not feed it (IFC 916.5 asks for the signal; DESIGN.md §6.7)."""
+        return not (self.cel.detection_ok and self.cel.battery_ok and self.bus("ep1"))
+
+    @property
     def tier3_anywhere(self) -> bool:
         """Tier 3 (30,000 ppm) in the cellar or in any other area."""
         return self.cel.tiers[2] or any(a.tiers[2] for a in self.cel.areas.values())
@@ -536,6 +554,8 @@ class BuildingFederate(Federate):
             return any(a.tiers[0] for a in self.cel.areas.values())
         if point == "co2_shutoff_ok":
             return self.shutoff_ok
+        if point == "detection_trouble":
+            return self.detection_trouble
         ep1 = self.bus("ep1")
         values: dict[str, Value] = {
             "bas-rtu-taproom.zone_temp_f": c_to_f(self.tap.t_air_c),
@@ -614,6 +634,7 @@ class BuildingFederate(Federate):
                 for name, a in self.cel.areas.items()
             },
             "co2_detection_ok": self.cel.detection_ok,
+            "co2_detection_battery_ok": self.cel.battery_ok,
             "co2_detection_battery_h": round(self.cel.battery_h, 2),
             "co2_shutoff_relay_ok": self.shutoff_ok,
             "taproom_people": self.people,

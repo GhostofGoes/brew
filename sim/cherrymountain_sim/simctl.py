@@ -92,6 +92,13 @@ CIP_CIRCUITS: tuple[str, ...] = (
     "bbt202",
     "none",
 )
+#: What a gas-detection event does to the panel or to its standby battery.
+GAS_DETECTION_ACTIONS: tuple[str, ...] = (
+    "fail",
+    "restore",
+    "battery-fail",
+    "battery-restore",
+)
 #: The machines a jam can stop (packaging.SPECS), and the two other names the
 #: packaging federate takes for the rinser and the filler.
 JAM_MACHINES: tuple[str, ...] = (
@@ -219,8 +226,10 @@ class EventRequest(BaseModel):
                     raise ValueError("co2-leak rate is low, medium, or high")
                 _check_duration(p, "co2-leak")
             case "gas-detection":
-                if p.get("action", "fail") not in ("fail", "restore"):
-                    raise ValueError("gas-detection action is fail or restore")
+                if p.get("action", "fail") not in GAS_DETECTION_ACTIONS:
+                    raise ValueError(
+                        f"gas-detection action is one of {', '.join(GAS_DETECTION_ACTIONS)}"
+                    )
             case "refrigerant-leak":
                 if p.get("action", "leak") not in ("leak", "repair", "recharge"):
                     raise ValueError("refrigerant-leak action is leak, repair, or recharge")

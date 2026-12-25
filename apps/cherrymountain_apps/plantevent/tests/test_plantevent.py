@@ -33,7 +33,7 @@ REPO: Path = Path(__file__).parents[4]
 
 
 def test_readme_has_examples() -> None:
-    assert len(readme_components(README, "plantevent")) == 6
+    assert len(readme_components(README, "plantevent")) == 8
 
 
 @pytest.mark.parametrize(
@@ -82,6 +82,7 @@ def test_the_life_safety_events_match_the_sim_api() -> None:
             "events": [
                 {"event": "co2-leak", "zone": "tank"},
                 {"event": "gas-detection"},
+                {"event": "gas-detection", "action": "battery-fail"},
                 {"event": "refrigerant-leak", "action": "recharge"},
                 {"event": "bess-thermal"},
             ]
@@ -91,6 +92,7 @@ def test_the_life_safety_events_match_the_sim_api() -> None:
     assert [e.model_dump() for e in config.events] == [
         {"event": "co2-leak", "zone": "tank", "rate": "high", "duration": 600.0},
         {"event": "gas-detection", "action": "fail"},
+        {"event": "gas-detection", "action": "battery-fail"},
         {"event": "refrigerant-leak", "action": "recharge", "rate": "medium"},
         {"event": "bess-thermal", "action": "start"},
     ]

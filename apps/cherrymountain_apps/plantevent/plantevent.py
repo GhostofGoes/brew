@@ -125,10 +125,12 @@ class Co2Leak(MetadataBlock):
 
 class GasDetection(MetadataBlock):
     """Fail or restore the gas-detection panel: both de-energize-to-trip relays
-    drop, so carbonation is inhibited and the CO2 supply shuts off."""
+    drop, so carbonation is inhibited and the CO2 supply shuts off. Or fail or
+    restore its standby battery: the panel works until EP-1 is lost, then the
+    relays drop (DESIGN.md 6.7)."""
 
     event: Literal["gas-detection"]
-    action: Literal["fail", "restore"] = "fail"
+    action: Literal["fail", "restore", "battery-fail", "battery-restore"] = "fail"
 
 
 class RefrigerantLeak(MetadataBlock):
