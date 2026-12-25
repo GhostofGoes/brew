@@ -659,6 +659,8 @@ def packaging(plant: Plant) -> Screen:
     c.valve(440, 200, "PKG.FILLER.XV01.CMD")
     row(c, 150, 190, "", "PKG.FILLER.PT01.PV", 1, "psia in the bowl", 90)
     status(c, 300, 226, "Bowl low: no beer", "PKG.FILLER.LSL01.PV")
+    status(c, 530, 192, "Waiting for beer", "PKG.BEER.XS01.WAITING")
+    status(c, 530, 216, "BBT-202 empty", "PKG.BEER.LSL01.PV")
 
     # -- the machines, joined by conveyors that move while they run
     machines: tuple[tuple[str, str], ...] = (("RINSER", "Rinser"), ("FILLER", "Filler/crowner"),

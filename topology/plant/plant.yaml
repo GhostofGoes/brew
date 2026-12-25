@@ -72,6 +72,7 @@ federates:
       - { key: glycol.load_kw, type: double, units: kW, desc: Jacket heat load on the glycol loop (to utilities) }
       - { key: co2.draw_slpm, type: double, units: L/min, desc: CO2 drawn for BBT carbonation and purges (to utilities), variants: [full, lite] }
       - { key: beer.supply_psia, type: double, units: psia, desc: "Pressure in the beer line to the filler: the head of the bright tank on line, 0 with none (to packaging)", variants: [full, lite] }
+      - { key: beer.tank_empty, type: double, desc: "Low-level switch of the tank that feeds the filler, wired to rio-packaging: 1 at 6 % and under, else 0 (to packaging)", variants: [full, lite] }
     # Inputs from other federates. A subscription is generated only when the
     # source federate is part of the variant; otherwise `default` is used.
     inputs:
@@ -197,6 +198,7 @@ federates:
       - { key: fill.under_mav, type: double, desc: "Bottles rejected below the maximum allowable variation, for the KPI API" }
     inputs:
       - { key: cellar/beer.supply_psia, type: double, units: psia, default: 25.0 }
+      - { key: cellar/beer.tank_empty, type: double, default: 0.0 }
       - { key: utilities/air.psig, type: double, units: psig, default: 100.0 }
       - { key: utilities/co2.supply_psig, type: double, units: psig, default: 60.0 }
   power:
@@ -403,6 +405,11 @@ device_types:
   # starts the shift here, stops it, and starts a stopped line again.
   line-panel:
     cmd: { type: analog-read, scaling: 0 }
+  # The low-level switch of the bright tank that feeds the filler, wired to
+  # rio-packaging. It makes on an empty tank: a lost signal reads "not empty", and
+  # no alarm is suppressed on it.
+  beer-supply:
+    tank_empty: { type: binary-read }
   keg-machine:
     state: { type: analog-read, scaling: 0 }
     mode: { type: analog-read, scaling: 0 }
@@ -1009,9 +1016,9 @@ alarm_rationale:
     response_time: 15m
   filler-bowl-low:
     priority: medium
-    cause: BBT pressure or level low, or the product valve closed
+    cause: BBT-202 holds beer that does not reach the filler (its pressure is low, its outlet or the product valve is closed)
     consequence: Short fills and foaming; rejects at fill-level inspection
-    action: Check BBT-202 pressure and level and the filler product valve
+    action: Check BBT-202's pressure and outlet valve and the filler product valve
     response_time: 5m
   machine-jam:
     priority: low
@@ -1862,7 +1869,7 @@ areas:
             range: [0, 17]
             scaling: 0
             alarms:
-              - { kind: state, limit: 11, delay: 10m, rationale: line-held }
+              - { kind: state, limit: 11, delay: 10m, rationale: line-held, suppress: BEER.XS02.DUE }
           - { id: PACKML.MODE, desc: Bottling line PackML mode (UnitModeCurrent), type: analog-read, range: [0, 3], scaling: 0 }
           - { id: PACKML.CMD, desc: Bottling line PackML command (CntrlCmd), type: analog-read-write, range: [0, 9], scaling: 0 }
           - { id: PACKML.MODE_CMD, desc: Bottling line mode command, type: analog-read-write, range: [1, 3], scaling: 0 }
@@ -1895,7 +1902,7 @@ areas:
             desc: Filler bowl low (product supply)
             io: filler.low_bowl
             alarms:
-              - { kind: state, limit: 1, delay: 1m, rationale: filler-bowl-low, suppress: LINE.XS01.RUN }
+              - { kind: state, limit: 1, delay: 1m, rationale: filler-bowl-low, suppress: BEER.XS02.DUE }
           - { id: XV01.CMD, desc: Filler product valve (from BBT-202), io: filler.product_valve }
           - { id: PACKML.CMD, desc: Filler PackML command (CntrlCmd), io: filler.cmd, range: [0, 9] }
           - { id: PACKML.MODE_CMD, desc: Filler PackML mode command (UnitMode), io: filler.mode_cmd, range: [0, 3] }
@@ -2037,6 +2044,18 @@ areas:
           - { name: linepanel, type: line-panel }
         tags:
           - { id: HS01.PV, desc: "Line command at the operator panel (CntrlCmd while a button is pressed, else 0)", io: linepanel.cmd, range: [0, 9] }
+
+      # Beer from the cellar. An empty BBT-202 is not a fault: the line waits until
+      # the cellar crew puts the next beer on line. Last in the area, as the panel is.
+      - id: BEER
+        name: Beer supply from the cellar
+        model: beer-supply
+        devices:
+          - { name: beersupply, type: beer-supply }
+        tags:
+          - { id: LSL01.PV, desc: "BBT-202 empty (its low-level switch, wired to the line)", io: beersupply.tank_empty }
+          - { id: XS01.WAITING, desc: "The line waits for beer (BBT-202 is empty and the filler has no supply)", type: binary-read }
+          - { id: XS02.DUE, desc: "The line should have beer: it runs and does not wait for any (alarm suppression)", type: binary-read }
 
   - id: UTL
     name: Utilities

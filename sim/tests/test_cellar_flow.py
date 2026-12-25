@@ -621,6 +621,19 @@ def test_a_closed_co2_supply_stops_the_stones_and_the_top_pressure() -> None:
     assert serving.pressure_psia < head - 5.0  # the filler draws the head down
 
 
+def test_the_packaging_line_is_told_that_the_serving_tank_is_empty(fed: CellarFederate) -> None:
+    """Before plc-cellar shuts the outlet at 5 %, so that the line never sees a tank
+    that seems to have beer and gives none."""
+    serving = fed.cellar.bbts["BBT202"]
+    assert fed.output_value("beer.tank_empty") == 0.0
+    serving.write("outlet_valve", False)
+    assert fed.output_value("beer.tank_empty") == 0.0  # a shut valve is a fault, not a wait
+    serving.write("outlet_valve", True)
+    serving.draw(serving.liquid_l - 0.055 * serving.capacity_l)
+    assert fed.output_value("beer.tank_empty") == 1.0
+    assert fed.output_value("beer.supply_psia") > 20.0
+
+
 def test_the_hop_port_purge_draws_co2_and_lets_it_into_the_room(fed: CellarFederate) -> None:
     fed.step(1.0)
     draw, vent = fed.cellar.co2_draw_slpm, fed.cellar.co2_vent_gps

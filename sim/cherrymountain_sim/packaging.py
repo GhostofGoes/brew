@@ -742,6 +742,8 @@ class PackagingFederate(Federate):
                     return any(m.executing for m in self.machines.values())
         if device == "linepanel":
             return float(self.panel_cmd)
+        if device == "beersupply":  # the cellar's switch, wired to the line's I/O
+            return self.input("cellar/beer.tank_empty", 0.0) >= 0.5
         m = self.machines[device]
         match point:
             case "state":

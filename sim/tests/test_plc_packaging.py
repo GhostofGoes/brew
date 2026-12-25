@@ -887,6 +887,47 @@ def test_the_low_bowl_alarm_is_for_a_lost_supply_and_not_for_a_jam(st_packaging:
     assert alarms() == (0, 0)
 
 
+def test_an_empty_bright_tank_is_a_wait_and_not_an_alarm(st_packaging: st_engine.CompiledPlc) -> None:
+    """The bowl-low and the line-held alarms stood through every hour in which the
+    cellar had no beer ready, a normal part of the week. A tank that has beer that
+    does not arrive is the fault they are for, and a lost level switch reads as one."""
+    rig = CompiledRig(st_packaging, IN_SHIFT)
+    for m in rig.fed.machines.values():
+        m.next_jam = float("inf")
+    rig.scan(3)
+    rig.scan(6, hmi={0: RESET, 1: START})
+    rig.scan(120)
+
+    def shows() -> tuple[int, int, int]:
+        """The waiting status, and the low bowl's and the held line's alarms."""
+        return (
+            rig.plc.get("PKG_BEER_XS01_WAITING"),
+            rig.plc.get("PKG_FILLER_LSL01_ALM_STATE"),
+            rig.plc.get("PKG_LINE_PACKML_ALM_STATE"),
+        )
+
+    def supply(psia: float, empty: float) -> None:
+        rig.fed.apply_input("cellar/beer.supply_psia", psia)
+        rig.fed.apply_input("cellar/beer.tank_empty", empty)
+
+    supply(24.0, 1.0)  # the last of the tank still runs
+    rig.scan(120)
+    assert shows() == (0, 0, 0) and rig.fed.machines["filler"].pml.state == State.EXECUTE
+    supply(0.0, 1.0)
+    for _ in range(15 * 60):
+        rig.scan(1)
+        assert shows()[1:] == (0, 0)
+    assert shows()[0] == 1 and rig.fed.machines["filler"].pml.state == State.HELD
+    supply(0.0, 0.0)  # the tank has beer now, and it does not come
+    rig.scan(90)
+    assert shows() == (0, 1, 0)
+    rig.scan(10 * 60)
+    assert shows() == (0, 1, 1)
+    supply(24.0, 0.0)
+    rig.scan(60)
+    assert shows() == (0, 0, 0) and rig.fed.machines["filler"].pml.state == State.EXECUTE
+
+
 def test_a_held_button_is_one_command_and_the_hmi_goes_first(st_packaging: st_engine.CompiledPlc) -> None:
     plc = st_packaging.fresh()
     given: list[int] = []
