@@ -440,9 +440,10 @@ additional_dependencies = [
     "scipy==1.18.1",
     "packmlpy==1.0.0",
     "ht==1.2.0",
+    "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(sim/|topology/plant/generated/|plc/|topology/fuxa/)'
+files = '^(sim/|topology/plant/generated/|plc/|topology/fuxa/|topology/phenix-configs/scenario-full\.yml$)'
 pass_filenames = false
 priority = "check"
 

@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from cherrymountain_sim.building import BuildingFederate
 from cherrymountain_sim.federate import Federate, HelicsConfig, build
@@ -27,6 +28,7 @@ from cherrymountain_sim.utilities import (
 FULL: Path = (
     Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 )
+SCENARIO: Path = Path(__file__).resolve().parents[2] / "topology" / "phenix-configs" / "scenario-full.yml"
 
 
 @pytest.fixture(scope="module")
@@ -220,3 +222,27 @@ def test_new_events_are_accepted() -> None:
         {"event": "bess-thermal"},
     ):
         EventRequest.model_validate(body)
+
+
+def test_the_scorch_run_looks_at_the_purge_while_it_runs(full: HelicsConfig) -> None:
+    """The cellar-co2-leak run of scenario-full.yml releases CO2, waits, and reads bas-vent's
+    purge-fan status and tier 1. Both clear soon after the release ends, so the wait must
+    end well before that: the read is still true two minutes later than planned."""
+    apps = yaml.safe_load(SCENARIO.read_text(encoding="utf-8"))["spec"]["apps"]
+    scorch = next(app for app in apps if app["name"] == "scorch")["metadata"]
+    steps = {step["name"]: step for step in scorch["components"]}
+    run = next(run for run in scorch["runs"] if run["name"] == "cellar-co2-leak")
+    order = run["start"]
+    assert order[order.index("co2-release") :] == ["co2-release", "co2-spread", "check-purge"]
+    release = dict(steps["co2-release"]["metadata"]["events"][0])
+    pause = steps["co2-spread"]["metadata"]["duration"]
+    assert pause.endswith("m")
+    federation = LocalFederation(full)
+    federation.run(5.0)
+    _event(federation.feds["cellar"], release.pop("event"), **release)
+    federation.run(60.0 * int(pause[:-1]))
+    for _ in range(120):
+        vals = federation.feds["building"].values()
+        assert vals["building/bas-vent.co2_tier_1"] is True, federation.t
+        assert vals["building/bas-vent.purge_fan_1_status"] is True, federation.t
+        federation.step(1.0)

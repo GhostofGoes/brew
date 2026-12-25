@@ -4000,10 +4000,11 @@ spec:
             fv: FV-102
             rate: high
             duration: 600
+      # Inside the release (10 minutes): the purge fans clear the cellar soon after it.
       - name: co2-spread
         type: pause
         metadata:
-          duration: 15m
+          duration: 8m
       - name: check-purge
         type: cc
         metadata:
