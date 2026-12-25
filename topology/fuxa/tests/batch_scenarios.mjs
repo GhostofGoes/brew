@@ -543,14 +543,32 @@ export const scenarios = {
       assert.equal(r.alarms().NOFV, 1, 'the alarm after ten minutes');
       assert.equal(r.state, RUNNING);
       assert.equal(r.plc.starts.filter((x) => x.n === 9).length, 0, 'no knockout without a fermenter');
-      // FV-103 is emptied (and FV-101 is in entry): the knockout goes to FV-103
+      // FV-101 is emptied and somebody goes in: an empty fermenter, and not a free one
+      r.plant.cellar.fv[0].extract = 0.0;
       r.plant.cellar.entry(1, true);
+      await r.run(60);
+      assert.equal(r.tag('BATCH.WAITING'), 1, 'a fermenter in entry is not reserved');
+      // FV-103 is emptied: the knockout goes there
       r.plant.cellar.fv[2].extract = 0.0;
       await r.until(() => r.tag('BATCH.WAITING') === 0 && r.plc.active === 9, 120, 'the knockout');
       assert.equal(r.tag('BATCH.FV'), 3);
       assert.equal(r.alarms().NOFV, 0);
       await r.until(() => r.state === COMPLETE, 2 * HOUR, 'the batch to complete');
       assert.equal(r.plant.cellar.fv[2].extract, 16.1);
+    });
+  },
+
+  // The fermenter that has the first brew of the day is the one for the second, but the
+  // engine does not reserve it with a person in it.
+  async the_fermenter_of_the_day_in_entry_takes_no_second_brew(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(2);
+      await r.until(() => r.tag('BATCH.COMPLETED') === 1, 9 * HOUR, 'the first brew');
+      assert.equal(r.tag('BATCH.FV'), 1);
+      r.plant.cellar.entry(1, true);
+      r.plant.cellar.fv[2].extract = 0.0;
+      await r.until(() => r.tag('BATCH.COMPLETED') === 2, 9 * HOUR, 'the second brew');
+      assert.equal(r.tag('BATCH.FV'), 3);
     });
   },
 
