@@ -95,19 +95,38 @@ def urls() -> Iterator[tuple[str, ...]]:
     src.stop.set()
 
 
-@pytest.mark.skipif(not _playwright_ok(), reason="node with the playwright package is needed")
-def test_every_scene_renders_with_data(urls: tuple[str, ...]) -> None:
+needs_browser = pytest.mark.skipif(not _playwright_ok(), reason="node with the playwright package is needed")
+
+
+def _smoke(urls: tuple[str, ...], results: Path, **env: str) -> subprocess.CompletedProcess[str]:
     node = shutil.which("node") or "node"
-    shutil.rmtree(RESULTS, ignore_errors=True)
-    run = subprocess.run(  # noqa: S603 - fixed argv
+    return subprocess.run(  # noqa: S603 - fixed argv
         [node, str(HERE / "browser_smoke.cjs"), *urls],
         capture_output=True,
         text=True,
-        timeout=600,
+        timeout=720,  # the script gives up after 540 s, and then takes its pictures
         check=False,
         cwd=HERE,
-        env={**os.environ, "CM_BROWSER_RESULTS": str(RESULTS)},
+        env={**os.environ, "CM_BROWSER_RESULTS": str(results), **env},
     )
+
+
+@needs_browser
+def test_every_scene_renders_with_data(urls: tuple[str, ...]) -> None:
+    shutil.rmtree(RESULTS, ignore_errors=True)
+    run = _smoke(urls, RESULTS)
     assert run.returncode == 0, run.stdout + run.stderr
     assert run.stdout.count('"webgl":2') + run.stdout.count('"webgl":1') >= 4
     assert run.stdout.count('"stale_layout":"ok"') == 2
+
+
+@needs_browser
+def test_a_run_that_does_not_end_leaves_a_picture_and_the_console(tmp_path: Path) -> None:
+    """A page that hangs holds the script for ever. When only the time limit above ended it,
+    CI had nothing to show."""
+    page = "data:text/html,<script>console.log('no frame comes')</script>"
+    run = _smoke((page,) * 4, tmp_path, CM_BROWSER_DEADLINE_MS="15000")
+    assert run.returncode == 1
+    failure = (tmp_path / "failure.txt").read_text()
+    assert "not done after 15 s" in failure and "log: no frame comes" in failure
+    assert (tmp_path / "page-1.png").stat().st_size > 0

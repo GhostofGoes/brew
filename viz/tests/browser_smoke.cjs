@@ -21,6 +21,9 @@ const blankBase = process.argv[5];
 
 // For one wait of any kind. Every wait ends as soon as its condition is true.
 const TIMEOUT = 60000;
+// For all of it. page.evaluate waits for ever on a page that hangs, and test_browser.py
+// can only kill this script, which leaves no picture. So it has to end by itself first.
+const DEADLINE = Number(process.env.CM_BROWSER_DEADLINE_MS || 540000);
 // Without a GPU the browser draws WebGL on the CPU. At the full size and rate that takes
 // more than four CPUs, and a click then waits behind the drawing. The page's own options
 // make it a tenth of that; the panels and the texts are the same.
@@ -229,6 +232,10 @@ async function check(browser, path, scene, extra) {
 
 (async () => {
   const browser = await chromium.launch();
+  const late = setTimeout(() => {
+    const error = new Error(`not done after ${DEADLINE / 1000} s`);
+    keepEvidence(browser, error).finally(() => { console.error(error); process.exit(1); });
+  }, DEADLINE);
   try {
     for (const scene of ['cellar', 'fermenters', 'power']) {
       await check(browser, 'index.html', scene, async (page, r) => {
@@ -290,6 +297,7 @@ async function check(browser, path, scene, extra) {
     await keepEvidence(browser, e);
     throw e;
   } finally {
+    clearTimeout(late);
     await browser.close();
   }
 })().catch((e) => { console.error(e); process.exit(1); });
