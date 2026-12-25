@@ -457,7 +457,7 @@ class Coordinator:
         recent = [
             r["time"]
             for r in self.restarts
-            if not r["by_hand"] and now - r["time"] < WINDOW_S
+            if r["counts"] and now - r["time"] < WINDOW_S
         ]
         if len(recent) >= len(self.pauses_s):
             self.held = True
@@ -494,9 +494,7 @@ class Coordinator:
         self.phase = "stopping"
         if by_hand:
             self.held = False
-            self.restarts = [
-                {**r, "by_hand": True} for r in self.restarts
-            ]  # they no longer count
+            self.restarts = [{**r, "counts": False} for r in self.restarts]
         self.restarts.append(
             {
                 "time": time.time(),
@@ -504,6 +502,8 @@ class Coordinator:
                 "ended": self.generation,
                 "reason": reason,
                 "by_hand": by_hand,
+                # For the limit. A restart by hand ends the count of those before it.
+                "counts": not by_hand,
             }
         )
         for peer in self.peers.values():

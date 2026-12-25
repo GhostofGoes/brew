@@ -434,6 +434,9 @@ def test_restarts_are_further_and_further_apart_and_end(
     # A person has found the cause.
     members.restart()
     assert members.it.generation == 6
+    # The ones before no longer count for the limit, and the record of them stays true.
+    by_hand = [r["by_hand"] for r in members.it.status()["restarts"]]
+    assert by_hand == [False, False, False, False, True]
     members.asks("b")
     members.tick()
     assert members.it.generation == 7
