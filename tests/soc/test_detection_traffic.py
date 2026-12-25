@@ -1,7 +1,7 @@
 """Run the synthetic traffic through Suricata and Zeek (DESIGN.md 14), where they are installed.
 
-Skipped when scapy, Suricata, or Docker with Malcolm's images is missing, so the prek
-hook skips it. Run it by hand on a machine that has them:
+Skipped when scapy, Suricata, or Docker with Malcolm's images is missing. CI has them all.
+To run it by hand:
 
     pip install scapy
     docker pull ghcr.io/idaholab/malcolm/suricata:26.12.0

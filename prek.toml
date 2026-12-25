@@ -439,7 +439,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(README\.md$|docs/DESIGN\.md$|topology/tools/plantgen/|topology/plant/|topology/recipes/|topology/fuxa/|topology/phenix-injects/brand/|brand/|apps/cherrymountain_apps/cherrymountain/tests/fixtures/)'
+files = '^(README\.md$|docs/DESIGN\.md$|topology/tools/plantgen/|topology/plant/|topology/phenix-configs/scenario-|topology/recipes/|topology/fuxa/|topology/phenix-injects/brand/|brand/|apps/cherrymountain_apps/cherrymountain/tests/fixtures/)'
 pass_filenames = false
 priority = "check"
 

@@ -41,7 +41,12 @@ READERS: dict[str, tuple[str, ...]] = {
     "topology/phenix-injects/brand/tokens.json": ("cm-sim-tests", "cm-fuxa-batch-tests", "cm-app-tests"),
     "viz/cherrymountain_viz/web/brand/tokens.css": ("cm-netcheck-tests", "cm-viz-tests"),
     "topology/phenix-injects/openplc/full/plc-power.zip": ("cm-sim-tests", "cm-app-tests"),
-    "topology/phenix-configs/scenario-full.yml": ("cm-netcheck-tests", "cm-soc-tests", "cm-app-tests"),
+    "topology/phenix-configs/scenario-full.yml": (
+        "cm-plantgen-tests",
+        "cm-netcheck-tests",
+        "cm-soc-tests",
+        "cm-app-tests",
+    ),
     "topology/phenix.yml": ("cm-netcheck-tests", "cm-app-tests"),
     "topology/plant/generated/full/registers.json": ("cm-soc-tests", "cm-sim-tests", "cm-fuxa-batch-tests"),
     "topology/recipes/fire-of-the-phenix.json": (
