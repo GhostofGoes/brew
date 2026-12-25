@@ -78,9 +78,10 @@ done
 echo "simulation-bad ${{reply}}"
 """
 
-#: Every federate of the host keeps its process. One that the federation refuses
-#: ends within seconds, and systemd starts it again, so a look at the process
-#: list finds it most of the time. cm-<name>.service is the ci topology's unit.
+#: Every federate of the host keeps its process. One that fails before the
+#: federation has formed ends within seconds, and systemd starts it again, so a
+#: look at the process list finds it most of the time. One that the running
+#: federation lost stays down. cm-<name>.service is the ci topology's unit.
 FEDERATES_STEADY: Final[str] = """\
 pids() {{ for f in {names}; do echo "$f $(systemctl show -P MainPID "cm-federate@$f.service" "cm-$f.service" | sort -n | tail -1)"; done; }}
 before=$(pids); sleep 45; after=$(pids)

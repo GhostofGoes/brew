@@ -72,6 +72,11 @@ NOISE_SIGMA: dict[str, float] = {
 #: least this many federate seconds, counts as silent (Federate.silent). Every
 #: federate publishes each period, so a silent one has ended or is cut off.
 SILENT_AFTER_S: float = 10.0
+#: Exit status of a federate that failed in a running federation, or that a
+#: running federation refused. Its unit does not start it again
+#: (RestartPreventExitStatus): HELICS 3.6.1 lets nobody back in, and each refused
+#: start also makes the broker drop the federate that had joined first.
+EXIT_NO_REJOIN: int = 3
 #: Subscription key -> (Environment field, multiplier).
 INPUT_BINDINGS: dict[str, tuple[str, float]] = {
     "utilities/glycol.supply_f": ("glycol_supply_f", 1.0),
@@ -790,6 +795,10 @@ def build(hcfg: HelicsConfig, name: str) -> Federate:
     return fed
 
 
+class NoRejoinError(RuntimeError):
+    """This federate has no place in the running federation any more."""
+
+
 def _publish(
     h: Any, pubs: Mapping[str, tuple[Any, Publication]], values: Mapping[str, Value]
 ) -> None:
@@ -813,7 +822,8 @@ def run(
 ) -> None:
     """Run a federate under HELICS until end time or SIGTERM: one federate
     second per wall second, or as fast as the federation allows when
-    ``realtime`` is false (a soak test)."""
+    ``realtime`` is false (a soak test). Raises :class:`NoRejoinError` when
+    another try cannot help, and any other error when it can."""
     import helics as h  # noqa: PLC0415 - optional dependency, imported lazily
 
     from cherrymountain_sim.groundtruth import TruthWriter  # noqa: PLC0415
@@ -838,7 +848,12 @@ def run(
         h.helicsFederateInfoSetFlagOption(fi, h.HELICS_FLAG_REALTIME, True)
         h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LAG, 1.0)
         h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LEAD, 1.0)
-    fed = h.helicsCreateCombinationFederate(name, fi)
+    try:
+        fed = h.helicsCreateCombinationFederate(name, fi)
+    except h.HelicsException as exc:
+        if "already in initialization mode" in str(exc):
+            raise NoRejoinError(f"the running federation refused {name}") from exc
+        raise
 
     pubs = {
         p.key: (
@@ -892,6 +907,8 @@ def run(
             values = logic.values()
             _publish(h, pubs, values)
             truth.record(logic, values)
+    except Exception as exc:
+        raise NoRejoinError(f"{name} failed in the running federation") from exc
     finally:
         # HELICS first: until this federate has left, the others wait out the
         # real-time lag at every step.
@@ -923,5 +940,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--log-level", default="INFO")
     args = ap.parse_args(argv)
     logging.basicConfig(level=args.log_level, format="%(asctime)s %(name)s %(message)s")
-    run(args.config, args.federate, args.broker_address, args.duration, args.realtime)
+    try:
+        run(args.config, args.federate, args.broker_address, args.duration, args.realtime)
+    except NoRejoinError:
+        LOG.exception("only a restart of the whole federation helps (DESIGN.md 15.9)")
+        return EXIT_NO_REJOIN
     return 0

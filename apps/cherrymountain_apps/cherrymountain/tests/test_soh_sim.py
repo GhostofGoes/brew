@@ -94,6 +94,22 @@ def test_full_checks_each_federate_and_the_whole_simulation(
     assert f"http://127.0.0.1:{port}/api/v1/health" in check.testScript
 
 
+def test_no_unit_starts_a_federate_again_that_lost_its_place() -> None:
+    """HELICS refuses it, and drops another federate at each try. The simulation
+    ends with the exit status that both units name."""
+    repo = Path(__file__).parents[4]
+    source = (repo / "sim" / "cherrymountain_sim" / "federate.py").read_text(encoding="utf-8")
+    found = re.search(r"^EXIT_NO_REJOIN: int = (\d+)$", source, re.MULTILINE)
+    assert found is not None
+    for unit in (
+        SYSTEMD / "cm-federate@.service",
+        repo / "topology" / "phenix-injects" / "sim" / "cm-cellar.service",
+    ):
+        lines = unit.read_text(encoding="utf-8").splitlines()
+        assert "Restart=on-failure" in lines, unit
+        assert f"RestartPreventExitStatus={found[1]}" in lines, unit
+
+
 def test_ci_checks_the_static_cellar_unit(run_app: RunApp) -> None:
     """The ci topology still injects cm-cellar.service, and has no event API."""
     app = run_app("configure")

@@ -22,6 +22,8 @@ from typing import Any
 
 import pytest
 
+from cherrymountain_sim.federate import EXIT_NO_REJOIN
+
 helics = pytest.importorskip("helics", reason="helics is not installed")
 
 FULL: Path = (
@@ -152,7 +154,7 @@ class Federation:
         for name in names:
             wait_for(
                 lambda n=name: "federate executing" in self.log(n),
-                60,
+                120,
                 f"executing {name}",
             )
 
@@ -268,24 +270,30 @@ def test_sigterm_leaves_the_federation_and_ends_a_waiting_federate(
     assert federation.log("cellar").count("forced Granted Time") <= forced + 1
 
 
-def test_a_lost_federate_and_a_lost_broker_show_in_health(
+def test_a_lost_federate_shows_in_health_and_is_not_let_back_in(
     federation: Federation,
 ) -> None:
-    """In real-time mode the federates go on without one that has gone, and
-    without the broker, on the last values they received. ``/health`` names the
-    silent ones, an event for one of them is refused, and a federate that starts
-    again is not let back in (HELICS 3.6.1)."""
-    names = ["weather", "utilities", "power"]
+    """In real-time mode the federates go on without one that has left, on the last
+    values they received. ``/health`` names it, and an event for it is refused.
+    HELICS 3.6.1 lets nobody join a running federation, and the broker takes the
+    refused one's goodbye for that of the federate that joined first. When this
+    test fails there with a newer HELICS, DESIGN.md 15.9 can change too."""
+    names = ["utilities", "weather", "power"]
     federation.only(names)
     federation.broker(len(names))
-    for name in names:
+    federation.federate("utilities")
+    wait_for(
+        lambda: "registering federate utilities" in federation.log("broker"),
+        120,
+        "first federate",
+    )
+    for name in names[1:]:
         federation.federate(name)
     federation.wait_executing(names)
-    time.sleep(12.0)
-    assert federation.health()["status"] == "ok"
+    wait_for(lambda: federation.health()["status"] == "ok", 40, "running plant")
     assert federation.post({"event": "utility-breaker", "action": "open"})[0] == 202
 
-    federation.procs["power"].kill()
+    federation.procs["power"].send_signal(signal.SIGTERM)
     health = wait_for(
         lambda: (h := federation.health())["silent"] and h, 40, "silent power"
     )
@@ -296,16 +304,26 @@ def test_a_lost_federate_and_a_lost_broker_show_in_health(
         r"power federate has sent nothing for \d+ s", reply["error"]
     )
     assert federation.post({"event": "chiller-fault"})[0] == 202
+    assert federation.procs["utilities"].poll() is None
 
     federation.federate("power", log="power-again")
-    assert federation.procs["power-again"].wait(40) != 0
+    assert federation.procs["power-again"].wait(60) == EXIT_NO_REJOIN
     assert "already in initialization mode" in federation.log("power-again")
+    assert federation.procs["utilities"].wait(60) == EXIT_NO_REJOIN
 
+
+def test_a_lost_broker_shows_in_health(federation: Federation) -> None:
+    """The federates go on without it, each alone."""
+    names = ["weather", "utilities"]
+    federation.only(names)
+    federation.broker(len(names))
+    for name in names:
+        federation.federate(name)
+    federation.wait_executing(names)
+    wait_for(lambda: federation.health()["status"] == "ok", 40, "running plant")
     federation.procs["broker"].kill()
     health = wait_for(
-        lambda: "utilities" in (h := federation.health())["silent"] and h,
-        40,
-        "silent utilities",
+        lambda: (h := federation.health())["silent"] and h, 40, "silent utilities"
     )
-    assert health["status"] == "degraded"
+    assert health["status"] == "degraded" and set(health["silent"]) == {"utilities"}
     assert federation.post({"event": "chiller-fault"})[0] == 503
