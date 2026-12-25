@@ -134,21 +134,17 @@ def alarm_call(idx: int, alarm: Alarm, located: dict[str, Located], tags: dict[s
     bit: str = st_name(alarm.name)
     lim: int = raw(alarm.limit, scaling)
     db: int = raw(alarm.deadband, scaling)
-    value: str = "" if alarm.kind == "state" else as_dint(src)
-    if alarm.setpoint is not None:
-        # The limit is counted from the setpoint, brought to the counts of the source.
-        sp: str = as_dint(located[st_name(alarm.setpoint)])
-        finer: int = scaling - tags[alarm.setpoint].scaling
-        value = f"({value} - {sp}{f' * {10**finer}' if finer else ''})"
     match alarm.kind:
         case "high" | "highhigh":
-            on, clear = f"{value} > {lim}", f"{value} <= {lim - db}"
+            on, clear = f"{as_dint(src)} > {lim}", f"{as_dint(src)} <= {lim - db}"
         case "low" | "lowlow":
-            on, clear = f"{value} < {lim}", f"{value} >= {lim + db}"
+            on, clear = f"{as_dint(src)} < {lim}", f"{as_dint(src)} >= {lim + db}"
         case "deviation":
             if alarm.setpoint is None:
                 raise ValueError(f"{alarm.name}: deviation alarm without a setpoint")
-            on, clear = f"ABS{value} > {lim}", f"ABS{value} <= {lim - db}"
+            sp: Located = located[st_name(alarm.setpoint)]
+            err: str = f"ABS({as_dint(src)} - {as_dint(sp)})"
+            on, clear = f"{err} > {lim}", f"{err} <= {lim - db}"
         case "state":
             if src.iec_type == "BOOL":
                 on = src.name if alarm.limit else f"NOT {src.name}"

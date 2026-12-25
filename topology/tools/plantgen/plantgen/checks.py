@@ -270,18 +270,6 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
         if math.isnan(a.limit):
             errs.append(f"{where}: missing limit")
         src = plant.tag(a.source)
-        limits_at = [a.limit]
-        if a.setpoint is not None and a.kind != "deviation":
-            if a.kind == "state" or not a.has_bit:
-                errs.append(f"{where}: only a high or low alarm of a PLC can follow a setpoint")
-                continue
-            sp = plant.tag(a.setpoint) if a.setpoint in names else None
-            if sp is None or sp.range is None or sp.owner != src.owner:
-                errs.append(f"{where}: setpoint {a.setpoint} is not an analog tag of the same PLC")
-                continue
-            if sp.units != src.units or sp.scaling > src.scaling:
-                errs.append(f"{where}: {a.setpoint} has another unit or a finer scaling than {a.source}")
-            limits_at = [end + a.limit for end in sp.range]  # the limit moves this far
         if a.kind == "deviation":
             if not a.setpoint or a.setpoint not in names:
                 errs.append(f"{where}: deviation needs an existing setpoint tag")
@@ -303,12 +291,12 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
                 errs.append(f"{where}: a bit's state alarm limit must be 0 or 1")
         elif not is_analog(src.type):
             errs.append(f"{where}: {a.kind} alarms need an analog source")
-        elif src.range and not all(src.range[0] <= n <= src.range[1] for n in limits_at):
-            errs.append(f"{where}: limit {limits_at[-1]} outside range {src.range}")
+        elif src.range and not src.range[0] <= a.limit <= src.range[1]:
+            errs.append(f"{where}: limit {a.limit} outside range {src.range}")
         elif src.range and not (
-            src.range[0] <= min(limits_at) - a.deadband
+            src.range[0] <= a.limit - a.deadband
             if a.kind in ("high", "highhigh")
-            else max(limits_at) + a.deadband <= src.range[1]
+            else a.limit + a.deadband <= src.range[1]
         ):
             errs.append(f"{where}: deadband {a.deadband} never lets it clear")
         if a.suppress is not None:
@@ -326,8 +314,7 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
         seen[key] = a.name
     limits: dict[str, dict[str, float]] = defaultdict(dict)
     for a in plant.alarms:
-        if a.setpoint is None:
-            limits[a.source][a.kind] = a.limit
+        limits[a.source][a.kind] = a.limit
     for source, by_kind in limits.items():
         have = [k for k in ("lowlow", "low", "high", "highhigh") if k in by_kind]
         for below, above in itertools.pairwise(have):
