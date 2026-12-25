@@ -3,9 +3,10 @@
 //   node scene_labels.mjs < [{"scene": ..., "view": ..., "size": [width, height], "frame": ...}, ...]
 //
 // It builds the real scenes on a canvas that only records what is written on it, sends
-// them the frame, and looks through the camera that app.js uses. Prints one JSON list
+// them the frame, and looks through the camera that app.js uses. Prints one JSON object
 // per job: for each label its lines (text, color, the pixels it takes) and its box on
-// the screen.
+// the screen, and for each lamp (a mesh whose name ends in " lamp") its color, its center
+// on the screen, and if a vessel's contents hide it.
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 
@@ -66,7 +67,23 @@ function labels({ scene: name, view, size: [width, height], frame }) {
       y: [y - (o.scale.y * zoom) / 2, y + (o.scale.y * zoom) / 2],
     });
   });
-  return found;
+  const lamps = [];
+  const ray = new THREE.Raycaster();
+  ray.camera = camera; // a sprite asks for it
+  world.scene.traverseVisible((o) => {
+    if (!o.isMesh || !o.name.endsWith(' lamp')) return;
+    const at = o.getWorldPosition(new THREE.Vector3());
+    ray.set(camera.position, at.clone().sub(camera.position).normalize());
+    ray.far = camera.position.distanceTo(at) - 0.3;
+    const solid = ray.intersectObjects(world.scene.children, true)
+      .some(({ object: x }) => x.isMesh && x.visible && x.material.opacity === 1);
+    at.project(camera);
+    lamps.push({
+      name: o.name, color: `#${o.material.color.getHexString()}`, hidden: solid,
+      x: (1 + at.x) * (width / 2), y: (1 - at.y) * (height / 2),
+    });
+  });
+  return { labels: found, lamps };
 }
 
 console.log(JSON.stringify(JSON.parse(readFileSync(0, 'utf8')).map(labels)));

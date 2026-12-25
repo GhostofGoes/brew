@@ -26,6 +26,7 @@ NODE: str | None = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="node (22 or later) is needed")
 
 GREEN, MUTED, RED = "#5cc98a", "#9aa4ae", "#ff6b5e"
+AMBER, OFF = "#ffb020", "#555b62"  # COLORS.warn and COLORS.off of common.js
 
 
 class Line(BaseModel):
@@ -45,6 +46,23 @@ class Label(BaseModel):
     y: tuple[float, float]
 
 
+class Lamp(BaseModel):
+    """A lamp of the scene: its center in the window, and if something hides it."""
+
+    name: str
+    color: str
+    hidden: bool
+    x: float
+    y: float
+
+
+class Found(BaseModel):
+    """What the page shows for a job."""
+
+    labels: list[Label]
+    lamps: list[Lamp]
+
+
 class Job(NamedTuple):
     scene: str
     frame: Frame
@@ -52,7 +70,7 @@ class Job(NamedTuple):
     size: tuple[int, int] = (1600, 900)
 
 
-def labels(*jobs: Job) -> list[list[Label]]:
+def scenes(*jobs: Job) -> list[Found]:
     sent = [{**j._asdict(), "frame": j.frame.model_dump()} for j in jobs]
     run = subprocess.run(  # noqa: S603 - fixed argv
         [NODE or "node", str(Path(__file__).with_name("scene_labels.mjs"))],
@@ -62,7 +80,11 @@ def labels(*jobs: Job) -> list[list[Label]]:
         check=False,
     )
     assert run.returncode == 0, run.stderr
-    return [[Label.model_validate(x) for x in found] for found in json.loads(run.stdout)]
+    return [Found.model_validate(found) for found in json.loads(run.stdout)]
+
+
+def labels(*jobs: Job) -> list[list[Label]]:
+    return [found.labels for found in scenes(*jobs)]
 
 
 def plant() -> Frame:
@@ -142,6 +164,31 @@ def test_no_label_is_under_a_panel_or_cut_by_the_edge(scene: str, size: tuple[in
                 assert not (overlap(label.x, x) and overlap(label.y, y)), f"{name}: {panel}"
             # In the Fermenters scene, some of the room is out of sight.
             assert label.x[0] >= 0 or label.x[1] <= 0, f"{name}: left edge"
+
+
+@pytest.mark.parametrize("scene", ["cellar", "fermenters"])
+def test_every_sensor_lamp_can_be_seen(scene: str) -> None:
+    """The first sensor's was behind the beer in FV-102, and the third sensor's own label
+    covered it."""
+    for found in scenes(Job(scene, plant()), Job(scene, attack())):
+        lamps = [x for x in found.lamps if x.name.startswith("CO2-")]
+        assert len(lamps) == 4
+        for lamp in lamps:
+            if lamp.x < 0:
+                continue  # in the Fermenters scene, some of the room is out of sight
+            assert not lamp.hidden, lamp.name
+            for label in found.labels:
+                covers = label.x[0] < lamp.x < label.x[1] and label.y[0] < lamp.y < label.y[1]
+                assert not covers, f"{lamp.name}: {label.lines[0].text}"
+
+
+def test_a_carbonation_lamp_is_amber_only_while_the_stone_runs() -> None:
+    """The controller leaves a shut valve at some thousandths of a percent."""
+    f = plant()
+    bbts = [v for v in f.cellar.vessels if v.kind == "bbt"]
+    bbts[0].carb_valve_pct, bbts[1].carb_valve_pct = 5.8, 0.0047
+    colors = {x.name: x.color for x in scenes(Job("cellar", f))[0].lamps}
+    assert (colors["BBT201 carbonation lamp"], colors["BBT202 carbonation lamp"]) == (AMBER, OFF)
 
 
 def test_a_fan_that_is_off_is_red_only_while_it_should_run() -> None:
