@@ -537,11 +537,12 @@ flowchart LR
   - Mash step-temperature control on jacket steam (proportional as built),
     with ramp/soak segments taken from the recipe.
   - Lauter (as built): the runoff valve stays at 60 %. The sparge valve opens
-    to 60 % while the tun is below 38.5 %, which keeps about 400 L over the
-    grain, and closes for good once the kettle is at 73.5 %. The phase ends at
-    79.5 % in the kettle, the recipe's 2,050 L before the boil. The rake is
-    lowered and runs when the bed's differential pressure is above 1.2 psi. A runoff
-    controlled against that pressure and a sparge balanced to the runoff flow are
+    to 60 % when the tun falls below 37.5 % and shuts at 39.5 %, which keeps
+    about 400 L over the grain, and it stays shut once the kettle is at 73.5 %.
+    The phase ends at 79.5 % in the kettle, the recipe's 2,050 L before the
+    boil. The rake comes down and runs when the bed's differential pressure
+    rises above 1.2 psi, until it is below 0.8 psi. A runoff controlled against
+    that pressure and a sparge balanced to the runoff flow are
     [future work](FUTURE_WORK.md#control-and-safety).
   - Kettle: boil vigor held through steam valve position. Boil is detected
     when temperature plateaus within 0.5 °F of the computed local *wort*
@@ -1475,6 +1476,13 @@ names CoolProp, it is the reference value.
   and Block (2020), *Beverages* 6(4):60, is used to check the trends with
   temperature and liquor-to-grist ratio.
 
+**Lauter** (`brewhouse`)
+
+- The bed's differential pressure is proportional to the runoff and to how far
+  the bed has packed, which grows while the wort runs with the rake up and falls
+  while it cuts. The wort has 2 psi of head over the bed, so a bed that nobody
+  rakes slows the runoff after about an hour.
+
 **Boil and whirlpool** (`brewhouse`)
 
 - Evaporation: ṁ_evap = (Q_steam − Q_loss)/h_fg, about 10% per hour at the
@@ -1828,7 +1836,8 @@ run.
   and packaging while no PLC is writing. They hand over on the first write
   and take control back after 300 federate seconds without one (a stopped
   PLC, or a one-off write from another host); the brewhouse's goes on with the
-  brew it finds in the vessels. This relies on a running PLC's
+  brew it finds in the vessels, and mills again for one that it had not mashed
+  in. This relies on a running PLC's
   writes reaching the federate continuously, which both halves do according to
   their source: OpenPLC v4.3.2's `modbus_master` plugin writes every write point
   (FC 15/16) every cycle it is due, with no change detection
@@ -1844,7 +1853,7 @@ run.
   70 °F with the spunding valve sealed from day 4, then a 34 °F crash from day
   10; it holds the bright tanks at 34 °F and carbonates them toward 2.6 vol
   only while the CO₂ relay is healthy ([§6.7](#67-cellar-co2-life-safety-interlock)).
-- The live kettle IBU keeps rising after the boil: about 44 at its end, 75 at the
+- The live kettle IBU keeps rising after the boil: about 44 at its end, 74 at the
   end of the whirlpool stand, and 93 when the last of the wort leaves the kettle,
   above the recipe's 68 IBU stand-only estimate.
 - Beyond the sketch of [§12.6](#126-plant-tag-database), the `plant.yaml`

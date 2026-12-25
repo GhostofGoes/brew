@@ -16,7 +16,7 @@ from cherrymountain_sim.federate import HelicsConfig, build
 GENERATED: Path = (
     Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated"
 )
-#: The released BeerJSON schema, v1.0.2: its 21 files in one.
+#: The released BeerJSON schema, v1.0.2: its 20 files in one.
 SCHEMA: Path = Path(__file__).with_name("beerjson-1.0.2.json")
 KG_PER_LB: float = 0.45359237
 
