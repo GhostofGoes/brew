@@ -215,7 +215,7 @@
     <group>cm_vendor,cm_guacamole,cm_vendor_session,</group>
   </rule>
 
-  <!-- A recording is written while its session runs, so a modification is normal; deleting one destroys evidence. -->
+  <!-- Deleting a recording destroys evidence. Its growth raises no event: the agent does not check it (agent-conf/dmz.conf). -->
   <rule id="100314" level="12">
     <if_sid>553</if_sid>
     <field name="file">^/var/lib/cm-guacamole/recordings/</field>

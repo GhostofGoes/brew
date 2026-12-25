@@ -426,6 +426,17 @@ def test_every_agent_sends_its_authentication_log() -> None:
             assert "/var/log/auth.log" in agent_localfiles(group, agent), agent
     # dmz-vpn's kernel log is in syslog too: both would alert twice for one drop.
     assert "/var/log/syslog" not in agent_localfiles("dmz", "dmz-vpn")
+def test_a_recording_that_grows_is_not_an_alert() -> None:
+    """guacd writes a recording for as long as the session runs. A check of the size, the
+    time, or a checksum reports every write as a change (Wazuh's rule 550, level 7)."""
+    root = ET.fromstring(f"<root>{(WAZUH / 'agent-conf' / 'dmz.conf').read_text()}</root>")
+    directories = next(d for d in root.iter("directories") if (d.text or "").strip() == "/var/lib/cm-guacamole/recordings")
+    assert directories.get("realtime") == "yes"
+    assert directories.get("check_all") == "no"  # the default is every check
+    checked = {name for name, value in directories.items() if name.startswith("check_") and value == "yes"}
+    assert checked == {"check_perm", "check_owner", "check_group", "check_inode"}
+
+
     assert "/var/log/kern.log" in agent_localfiles("dmz", "dmz-vpn")
     assert "/var/log/syslog" in agent_localfiles("ops", "ews")
 
