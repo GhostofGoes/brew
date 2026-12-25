@@ -1029,9 +1029,9 @@ alarm_rationale:
     response_time: 15m
   knockout-no-flow:
     priority: medium
-    cause: No knockout inlet is open in the cellar (none selected, the selected one held shut, or plc-cellar stopped), or a blocked line
-    consequence: The wort pump runs against a closed line and the brew stays in the kettle
-    action: Check the knockout inlets on the Cellar view and that plc-cellar runs; Hold the phase if it lasts, and Resume it once an inlet is open
+    cause: No knockout inlet is open in the cellar (none selected, the selected one held shut, or plc-cellar stopped), the pump has no power, or a blocked line
+    consequence: The brew stays in the kettle, and a wort pump that has power runs against a closed line
+    action: Check the knockout inlets on the Cellar view, that plc-cellar runs, and that MCC-1 has power; Hold the batch if it lasts, and Restart it once an inlet is open
     response_time: 5m
   # -- cellar conditioning --------------------------------------------------------
   bbt-pressure-high:
@@ -1068,7 +1068,7 @@ alarm_rationale:
     priority: medium
     cause: The selected fermenter is in entry, has the CIP line on it, was not cleaned, or still holds beer; or the valve or its limit switch failed
     consequence: The brew stays in the kettle, where hot wort gains bitterness and color
-    action: Read the reason on the Cellar view and clear it (end the entry, swing the CIP line off, clean the vessel and turn its key), or select another fermenter that is ready
+    action: Read the reason on the Cellar view and clear it (end the entry, swing the CIP line off, clean the vessel and turn its key), or select another fermenter that is empty and ready
     response_time: 10m
   carbonation-inhibited:
     priority: medium
