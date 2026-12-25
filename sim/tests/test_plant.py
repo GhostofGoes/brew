@@ -462,8 +462,10 @@ def test_the_cold_liquor_tank_takes_no_water_without_permeate(full: HelicsConfig
 
 def test_brewhouse_brew_day(full: HelicsConfig) -> None:
     """The autopilot runs a double brew: knockout at 64 °F, steam within the
-    200 kW boiler, two brews completed by mid-afternoon."""
+    200 kW boiler, two brews completed by mid-afternoon, and no motor left running
+    after them (the rake turned in the empty tun until the next brew day)."""
     fed = build(full, "brewhouse")
+    assert isinstance(fed, BrewhouseFederate)
     knockout: list[float] = []
     steam: list[float] = []
     for _ in range(10 * 3600):
@@ -472,6 +474,7 @@ def test_brewhouse_brew_day(full: HelicsConfig) -> None:
         if fed.output_value("knockout.gpm") > 0:
             knockout.append(float(fed.values()["brewhouse/knockout.wort_out_f"]))
     assert fed.output_value("batch.completed") == 2.0
+    assert not fed.rake_running and fed.mcc1_kw == pytest.approx(0.6)  # the controls
     assert max(steam) <= 200.0
     tail = knockout[len(knockout) // 4 :]
     assert sum(tail) / len(tail) == pytest.approx(64.0, abs=1.0)
