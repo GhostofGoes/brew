@@ -8280,7 +8280,7 @@
                           "type": "exec",
                           "args": "/usr/local/sbin/cm-wazuh-expect --since 30 --export /var/lib/cm-wazuh/vendor-maintenance-alerts.jsonl 100201,100204,100205 100301,100305,100306 100311 100313 100402 100411",
                           "wait": true,
-                          "validator": "! grep -q '^FAIL'"
+                          "validator": "awk '/^PASS/ { ok = 1 } /^FAIL/ { bad = 1 } END { exit bad || !ok }'"
                         }
                       ]
                     }
@@ -8299,7 +8299,7 @@
                           "type": "exec",
                           "args": "/usr/local/sbin/cm-malcolm-expect --since 30 \"CM WireGuard handshake initiation\" \"CM vendor tunnel address reached the Guacamole login\" \"CM session from dmz-jump to the EWS\" \"CM OpenPLC REST session from the EWS\" CherryMountain::PLC_REST_From_EWS CherryMountain::PLC_Program_Upload_Suspected CherryMountain::PLC_Change_During_Vendor_Session",
                           "wait": true,
-                          "validator": "! grep -q '^FAIL'"
+                          "validator": "awk '/^PASS/ { ok = 1 } /^FAIL/ { bad = 1 } END { exit bad || !ok }'"
                         }
                       ]
                     }
@@ -8587,6 +8587,25 @@
                 }
               },
               {
+                "name": "line-running",
+                "type": "cc",
+                "metadata": {
+                  "vms": [
+                    {
+                      "hostname": "plc-packaging",
+                      "configure": [
+                        {
+                          "type": "exec",
+                          "args": "python3 -c 'import socket,struct;s=socket.create_connection((\"10.20.13.10\",502),5);s.sendall(struct.pack(\">HHHBBHH\",1,0,6,1,4,30001,1));n=struct.unpack(\">H\",s.recv(64)[9:11])[0];print(\"filler\",{2:\"STOPPED\",5:\"SUSPENDED\",6:\"EXECUTE\",11:\"HELD\"}.get(n,n))'",
+                          "wait": true,
+                          "validator": "grep -q '^filler EXECUTE$'"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
                 "name": "labeler-jam",
                 "type": "plantevent",
                 "metadata": {
@@ -8625,6 +8644,10 @@
                 "metadata": {
                   "duration": "45m"
                 }
+              },
+              {
+                "name": "undo",
+                "type": "undo"
               }
             ],
             "runs": [
@@ -8663,6 +8686,9 @@
                 "stop": [
                   "pcap-baseline-brew-day",
                   "export-plant-data"
+                ],
+                "cleanup": [
+                  "undo"
                 ]
               },
               {
@@ -8679,7 +8705,12 @@
                   "outage-restore"
                 ],
                 "stop": [
+                  "outage-close",
                   "pcap-utility-outage"
+                ],
+                "cleanup": [
+                  "outage-close",
+                  "undo"
                 ]
               },
               {
@@ -8695,12 +8726,16 @@
                 ],
                 "stop": [
                   "pcap-cellar-co2-leak"
+                ],
+                "cleanup": [
+                  "undo"
                 ]
               },
               {
                 "name": "packaging-shift",
                 "configure": [
-                  "health-check"
+                  "health-check",
+                  "line-running"
                 ],
                 "start": [
                   "pcap-packaging-shift",
@@ -8711,6 +8746,9 @@
                 "stop": [
                   "field-impairment",
                   "pcap-packaging-shift"
+                ],
+                "cleanup": [
+                  "undo"
                 ]
               }
             ]
