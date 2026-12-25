@@ -1610,7 +1610,9 @@ areas:
             units: degF
             range: [20, 90]
             alarms:
-              - { kind: deviation, setpoint: TT01.SP, limit: 2.0, delay: 30m, rationale: bbt-temp-deviation }
+              # The crew racks beer of up to 40 degF into BBT-201, which takes more than an
+              # hour to bring it within 2 degF of 34.
+              - { kind: deviation, setpoint: TT01.SP, limit: 2.0, delay: 90m, rationale: bbt-temp-deviation }
           - id: PT01.PV
             desc: BBT-201 head pressure (absolute)
             io: bbt201.pressure_psia
@@ -1640,7 +1642,7 @@ areas:
             units: degF
             range: [20, 90]
             alarms:
-              - { kind: deviation, setpoint: TT01.SP, limit: 2.0, delay: 30m, rationale: bbt-temp-deviation }
+              - { kind: deviation, setpoint: TT01.SP, limit: 2.0, delay: 90m, rationale: bbt-temp-deviation }
           - id: PT01.PV
             desc: BBT-202 head pressure (absolute)
             io: bbt202.pressure_psia
