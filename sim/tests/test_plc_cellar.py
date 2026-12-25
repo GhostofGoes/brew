@@ -357,6 +357,30 @@ def test_each_vessel_is_cooled_and_spunded_by_its_own_instruments(template: st_e
         assert spunding == [1310 if m == meter else 2410 for m in meters]
 
 
+def test_each_bright_tank_is_carbonated_by_its_own_instruments(template: st_engine.CompiledPlc) -> None:
+    """A stone on the other tank's CO2 meter carbonates this one past its target, and one on
+    the other tank's pressure transmitter fills the head until the relief valve lifts."""
+    b = Bench(template)
+    co2, head = (tuple(f"CEL_BBT20{n}_{tag}_PV" for n in (1, 2)) for tag in ("AT01", "PT01"))
+
+    def open_stones() -> list[int]:
+        return [n for n in (1, 2) if b.plc.get(f"CEL_BBT20{n}_FCV01_OUT")]
+
+    b.scan(3)
+    b.scan(610, CEL_SYS_XS01_CO2_OK=1, **dict.fromkeys(co2, 260), **dict.fromkeys(head, 2000))
+    assert open_stones() == []  # both at their target
+    for n in (1, 2):
+        b.scan(2, **{co2[n - 1]: 200})
+        assert open_stones() == [n]
+        b.scan(2, **{co2[n - 1]: 260})
+    b.scan(2, **dict.fromkeys(co2, 200))
+    for n in (1, 2):
+        assert open_stones() == [1, 2]
+        b.scan(600, **{head[n - 1]: 2600})  # over the most that a stone may build
+        assert open_stones() == [3 - n]
+        b.scan(600, **{head[n - 1]: 2000})
+
+
 def test_a_warm_setpoint_does_not_take_the_carbonation_target_with_it(template: st_engine.CompiledPlc) -> None:
     """At 60 degF the stone can reach 1.6 vol. The program wrote that back over the
     operator's target, which stayed there when the tank was cold again."""
