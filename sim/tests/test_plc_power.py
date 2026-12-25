@@ -1323,6 +1323,51 @@ def test_a_target_changed_in_an_excess_never_brings_a_false_demand_alarm(
     assert ends[290] == (1, 1) and ends[-1] == (0, 1)
 
 
+def test_a_short_excess_after_a_raised_target_is_no_demand_alarm(st_plc: st_engine.CompiledPlc) -> None:
+    """The target is raised two minutes into an excess, and the battery holds the new
+    one. A load that starts takes the import over it for 3 seconds, until the battery
+    follows: the 5 minutes over the old target do not bring the alarm, also when the
+    operator changes the target once more. An excess of 5 minutes over the higher
+    target does, on time."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00")
+    seen = _alarms(rig, 120, import_kw=DESIGN + 20)
+    seen += _alarms(rig, 150, target_kw=DESIGN + 40, import_kw=DESIGN + 30)
+    seen += _alarms(rig, 60, target_kw=DESIGN + 50, import_kw=DESIGN + 40)
+    for _ in range(8):
+        seen += _alarms(rig, 3, import_kw=DESIGN + 60)
+        seen += _alarms(rig, 57, import_kw=DESIGN + 40)
+    assert not any(over for over, _ in seen)
+    assert not any(over for over, _ in _alarms(rig, 60, target_kw=DESIGN, import_kw=DESIGN - 10))
+    seen = _alarms(rig, 60, import_kw=DESIGN + 60) + _alarms(rig, 250, target_kw=DESIGN + 20)
+    assert not seen[295][0] and seen[-1][0]
+
+
+def test_a_raised_target_ends_the_demand_alarm_of_an_import_within_it(st_plc: st_engine.CompiledPlc) -> None:
+    """The operator raises the target 3 kW over the import. The deadband holds an alarm
+    when the import falls, and not when the target that it is judged by goes over it."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00", soc=50)
+    assert _alarms(rig, 310, import_kw=DESIGN + 20)[-1] == (1, 0)
+    assert set(_alarms(rig, 60, import_kw=DESIGN - 4)) == {(1, 0)}
+    assert _alarms(rig, 5, import_kw=DESIGN - 5)[-1] == (0, 0)
+    assert _alarms(rig, 310, import_kw=DESIGN + 20)[-1] == (1, 0)
+    ends = _alarms(rig, 310, target_kw=DESIGN + 23)
+    assert ends[290] == (1, 1) and ends[-1] == (0, 1)
+    assert not any(over for over, _ in _alarms(rig, 900))
+
+
+@pytest.mark.parametrize("high_s", [50, 20])
+def test_a_target_that_goes_up_and_down_over_the_old_one_ends_no_demand_alarm(
+    st_plc: st_engine.CompiledPlc, high_s: int
+) -> None:
+    """The alarm stands. An attacker writes 600 kW and a target in turn that is over the
+    old one and under the import: the lower of the two is what counts."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00", soc=50)
+    assert _alarms(rig, 310, import_kw=DESIGN + 50)[-1] == (1, 0)
+    for _ in range(20):
+        assert all(over for over, _ in _alarms(rig, high_s, target_kw=600))
+        assert all(over for over, _ in _alarms(rig, 60 - high_s, target_kw=DESIGN + 20))
+
+
 def test_the_demand_alarm_waits_for_the_relay_and_ends_in_an_outage(
     st_plc: st_engine.CompiledPlc,
 ) -> None:

@@ -1209,6 +1209,31 @@ def test_the_demand_alarms_with_the_battery_in_the_loop(
     assert (st_plc.get("PWR_MAIN_JT01_ALM_HIGH"), st_plc.get("PWR_DMD_XS12_ALM_STATE")) == alarms
 
 
+def test_only_the_targets_alarm_tells_of_a_fluttering_target_with_a_charged_battery(
+    full: HelicsConfig, st_plc: st_engine.CompiledPlc
+) -> None:
+    """An attacker writes 600 kW and gives the design value back for 10 seconds every 5
+    minutes. A charged battery then holds the design value each time, so the demand alarm
+    clears before its 5 minutes, while the 15-minute demand is far over the design value."""
+    clock = ClockConfig(start="2026-07-15T08:00:00-06:00", speedup=1.0)
+    link = PlcLink("plc-power", st_plc, GENERATED / "full" / "tags.json")
+    lf = LocalFederation(full.model_copy(update={"clock": clock}), ["power"], [link])
+    power = lf.feds["power"]
+    assert isinstance(power, PowerFederate)
+    for ld in power.cfg.loads:
+        lf.values[ld.key] = float(DEMAND_DESIGN + 60) if ld.name == "boiler" else 0.0
+    power.grid.soc_pct = 95.0
+    lf.run(60)
+    kwh = 0.0
+    for second in range(900):
+        st_plc.set("PWR_DMD_JY01_SP", 600 if second % 300 < 290 else DEMAND_DESIGN)
+        lf.run(1)
+        kwh += power.grid.p_kw / 3600.0
+        assert not st_plc.get("PWR_MAIN_JT01_ALM_HIGH")
+        assert second < 1 or st_plc.get("PWR_DMD_XS12_ALM_STATE")
+    assert kwh * 4 > DEMAND_DESIGN + 50
+
+
 @pytest.mark.parametrize("device", ["pv-inverter", "bess-pcs"])
 def test_a_utility_disable_stands_while_plc_power_runs(
     full: HelicsConfig, make_plc: Callable[[], PlcEngine], device: str
