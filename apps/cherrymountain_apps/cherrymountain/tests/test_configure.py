@@ -51,6 +51,7 @@ def test_configure_writes_soh_profiles(run_app: RunApp) -> None:
     app = run_app("configure")
     plc = host_md(app, "plc-cellar").sohProfile
     assert plc.listeners == [":8443", ":502"]
+    assert plc.processes == ["cm-openplc-watch"]
     names = [t.name for t in plc.customTests]
     assert names == ["openplc-program-running", "modbus-read-rio-cellar"]
     modbus = plc.customTests[1]

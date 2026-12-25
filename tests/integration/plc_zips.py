@@ -16,6 +16,12 @@ program cannot check offline:
   still there after a stop and a start;
 - after ``docker restart`` the program starts by itself, with both.
 
+plc-utilities is made to stand still for three seconds, as a VM without its CPU:
+
+- the runtime's watchdog stops the program, and nothing in the runtime starts it again;
+- ``cm-openplc-watch`` (``topology/phenix-injects/openplc``) does, but it leaves a
+  program alone that ``stop-plc`` stopped (DESIGN.md 12.1).
+
 Needs Docker, curl, and Python 3.12. The compiles take a few minutes in all:
 
     python3 tests/integration/plc_zips.py [plc ...] [--max-mb 512]
@@ -40,6 +46,7 @@ from pathlib import Path
 HERE: Path = Path(__file__).resolve().parent
 TOPOLOGY: Path = HERE.parent.parent / "topology"
 ZIPS: Path = TOPOLOGY / "phenix-injects" / "openplc" / "full"
+WATCH: Path = ZIPS.parent / "cm-openplc-watch.sh"
 REGISTERS: Path = TOPOLOGY / "plant" / "generated" / "full" / "registers.csv"
 IMAGE: str = os.environ.get("CM_OPENPLC_IMAGE", "ghcr.io/autonomy-logic/openplc-runtime:v4.3.2")
 PLCS: list[str] = ["plc-brewhouse", "plc-cellar", "plc-packaging", "plc-power", "plc-utilities"]
@@ -47,8 +54,12 @@ RIO_PORT: int = 1502
 RIO_STATE: str = "/tmp/cm-rio.json"  # noqa: S108 - inside the container
 RIO_DEMAND: str = "/tmp/cm-demand"  # noqa: S108 - the meter's demand register
 PEAK_KW: int = 123
-#: What the field devices read beside the demand: a healthy utility, 52-M closed.
-RIO_INPUTS: dict[str, dict[str, int]] = {"relay-main": {"10001": 1}, "gen-ats": {"10003": 1}}
+#: What the field devices read beside the demand: 52-M and its feeders closed, a healthy
+#: utility, and the ATS controller's month.
+RIO_INPUTS: dict[str, dict[str, int]] = {
+    "relay-main": {"10001": 1, "10003": 1, "10004": 1, "10005": 1},
+    "gen-ats": {"10003": 1, "30006": 7},
+}
 
 
 # -- the field devices, inside the container ------------------------------------------
@@ -130,7 +141,8 @@ class Plc:
     def __init__(self, plc: str) -> None:
         self.box = f"cm-zip-{plc}"
         run("docker", "rm", "-f", self.box)
-        run("docker", "run", "-d", "--name", self.box, "--cap-add", "sys_nice", "-v", f"{HERE}:/cm:ro", IMAGE)
+        mounts = ("-v", f"{HERE}:/cm:ro", "-v", f"{WATCH}:/cm-openplc-watch:ro")
+        run("docker", "run", "-d", "--name", self.box, "--cap-add", "sys_nice", *mounts, IMAGE)
 
     @property
     def ip(self) -> str:
@@ -151,8 +163,18 @@ class Plc:
         self.api("version")
         run("bash", str(HERE / "openplc_provision.sh"), PLC=self.ip, ZIP=str(program))
 
+    def status(self) -> str:
+        return json.loads(self.api("status", "-H", self.token()))["status"].strip().removeprefix("STATUS:")
+
     def running(self) -> bool:
-        return "STATUS:RUNNING" in self.api("status", "-H", self.token())
+        return self.status() == "RUNNING"
+
+    def becomes(self, status: str, seconds: float) -> bool:
+        """Whether the runtime says ``status`` within ``seconds``."""
+        deadline = time.monotonic() + seconds
+        while (now := self.status()) != status and time.monotonic() < deadline:
+            time.sleep(2)
+        return now == status
 
     def rio(self, names: list[str], demand: int) -> None:
         self.shell(f"echo {demand} > {RIO_DEMAND}")
@@ -216,6 +238,22 @@ def power_checks(plc: Plc, names: list[str]) -> None:
     check(plc.peak_kw() == PEAK_KW and plc.battery_held_off(), "with the peak and the battery hold it had")
 
 
+def watch_checks(plc: Plc) -> None:
+    """A PLC that stood still, with and without the watch, and a stop by hand."""
+    run("docker", "update", "--cpuset-cpus", "0", plc.box)  # a PLC's VM has one CPU
+    run("docker", "pause", plc.box)
+    time.sleep(3)
+    run("docker", "unpause", plc.box)
+    check(plc.becomes("ERROR", 60), "the watchdog stops the program of a PLC that stood still for 3 s")
+    time.sleep(45)
+    check(plc.status() == "ERROR", "nothing in the runtime starts it again")
+    run("docker", "exec", "-d", "-e", "OPENPLC_PASSWORD=cm-spike-pass", plc.box, "bash", "/cm-openplc-watch")
+    check(plc.becomes("RUNNING", 90), "cm-openplc-watch does")
+    plc.api("stop-plc", "-H", plc.token())
+    time.sleep(45)
+    check(plc.status() == "STOPPED", "a program that stop-plc stopped stays stopped")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("plcs", nargs="*", default=PLCS)
@@ -242,6 +280,8 @@ def main() -> None:
                 check(peak < args.max_mb, f"RUNNING after {time.monotonic() - started:.0f} s, peak memory {peak:.0f} MiB")
                 if name == "plc-power":
                     power_checks(plc, names)
+                if name == "plc-utilities":
+                    watch_checks(plc)
         finally:
             run("docker", "rm", "-f", plc.box)
     print("PASS")
