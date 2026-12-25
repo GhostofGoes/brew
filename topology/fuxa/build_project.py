@@ -732,6 +732,9 @@ class BatchTiming(BaseModel):
     comms_s: int = 60
     #: A start that is refused this long raises its alarm.
     refuse_grace_s: int = 10
+    #: A phase that has stood without power for this long in all, in one outage or in
+    #: several, is held with an alarm. Up to it, its time limit moves by the time it stood.
+    dark_max_s: int = 2 * 3600
     #: A knockout waiting this long for a fermenter raises its alarm.
     nofv_alarm_s: int = 600
     #: A fermenter reserved for a brew day stays reserved this long.
@@ -854,7 +857,9 @@ def _batch_tags() -> tuple[BatchTag, ...]:
         num("t_phase", "T_PHASE", "Phase start (Unix s)", True),
         num("t_step", "T_STEP", "Step start (Unix s)", True),
         num("t_fv", "T_FV", "First knockout into the reserved fermenter (Unix s)", True),
-        num("alm_timeout", "ALM_TIMEOUT", "Alarm: a phase timed out and the batch is held", True, True),
+        num("dark_s", "DARK_S", "Time the phase has stood without power (s)", True, True),
+        num("t_dark", "T_DARK", "Last second without power (Unix s, 0 with power)", True),
+        num("alm_timeout", "ALM_TIMEOUT", "Alarm: a phase timed out, or stood without power for too long, and the batch is held", True, True),
         num("alm_plc", "ALM_PLC", "Alarm: the brewhouse PLC did not answer, lost, or aborted the phase", True, True),
         num("alm_refused", "ALM_REFUSED", "Alarm: a batch start was refused", True, True),
         num("alm_nofv", "ALM_NOFV", "Alarm: no fermenter is ready for knockout", True, True),
@@ -1102,7 +1107,7 @@ def batch_server_tags(recipe: BatchRecipe) -> list[ServerTag]:
 #: The engine's own alarms: (tag key, FUXA severity, text). ISA-18.2 priority:
 #: High for what holds a batch, Medium for wort waiting, Low for a refused start.
 BATCH_ALARMS: tuple[tuple[str, str, str], ...] = (
-    ("alm_timeout", "high", "A batch phase did not complete in time and the batch is held: check the phase's equipment, then Restart or Abort"),
+    ("alm_timeout", "high", "A batch phase did not complete in time, or stood without power for 2 hours, and the batch is held (the Status line says which): check the phase's equipment, or the power and the wort, then Restart or Abort"),
     ("alm_plc", "high", "The brewhouse PLC did not answer, lost, or aborted a batch phase: check plc-brewhouse, then Restart or Abort"),
     ("alm_engine", "high", "The batch engine script is failing: see the FUXA log"),
     ("alm_nofv", "low", "Knockout is waiting for a fermenter that is empty and lined up: the wort stays in the kettle"),

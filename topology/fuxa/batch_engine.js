@@ -46,7 +46,7 @@ const IDLE = 0, RUNNING = 1, HELD_ST = 2, COMPLETE = 3, ABORTED = 4;
 const PREP = 1, START = 2, RUN = 3, RESET = 4, FVWAIT = 5, HOLDING = 6, HELD = 7,
   RESTARTING = 8, ABORTING = 9, ABORT_RESET = 10;
 const W_OPERATOR = 1, W_TIMEOUT = 2, W_HANDSHAKE = 3, W_PLC_HELD = 4, W_PLC_ABORT = 5,
-  W_PLC_LOST = 6, W_LINK = 7, W_NOFV = 10, W_NOT_IDLE = 11, W_LOCKOUT = 12,
+  W_PLC_LOST = 6, W_LINK = 7, W_POWER = 8, W_NOFV = 10, W_NOT_IDLE = 11, W_LOCKOUT = 12,
   W_NEEDS_RESET = 13, W_NO_LINK = 14, W_ABORTED = 15, W_ENTRY_HOLD = 16, W_START_NOFV = 17;
 // The PLC's phase states and commands (plc-brewhouse.st).
 const P_IDLE = 0, P_RUNNING = 1, P_HOLDING = 2, P_HELD = 3, P_RESTARTING = 4,
@@ -62,6 +62,7 @@ const WHY_TEXT = {
   5: 'the brewhouse PLC aborted the phase',
   6: 'the brewhouse PLC lost the phase (restarted?)',
   7: 'the brewhouse PLC link is down',
+  8: 'the phase stood without power for too long',
   10: 'waiting for a fermenter that is empty and lined up',
   11: 'start refused: the brewhouse is not Idle',
   12: 'start refused: a brewhouse vessel is in entry',
@@ -74,15 +75,16 @@ const WHY_TEXT = {
 // The state that persists (restored by FUXA), as logical name -> tag.
 const PERSIST = ['st', 'step', 'seq_ix', 'resume', 'why', 'number', 'completed', 'queue',
   'handled', 'fv', 'fv_brews', 'hold_req', 't_batch', 't_phase', 't_step', 't_fv',
+  'dark_s', 't_dark',
   'alm_timeout', 'alm_plc', 'alm_refused', 'alm_nofv', 'alm_engine'];
 
 // A project POST replaces this script and keeps the Node process, and so `global`: raise
 // VERSION when a member below or a name in CFG.names changes, or the new engine works
 // with the old one's object.
-const VERSION = 2;
+const VERSION = 3;
 const G = global.__cmBatch && global.__cmBatch.v === VERSION ? global.__cmBatch : (global.__cmBatch = {
   v: VERSION, t0: Date.now(), ids: null, busy: 0, lastOk: Date.now(), cmdT: 0, cmdCode: 0,
-  refuseT: 0, zeroT: 0, seen: false, errors: 0, logged: {}, dark: { phase: 0, s: 0, at: 0 },
+  refuseT: 0, zeroT: 0, seen: false, errors: 0, logged: {},
 });
 const log = (msg) => console.log('[cmBatchEngine] ' + msg);
 const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
@@ -149,6 +151,8 @@ async function tick(now) {
     S.st = st; S.step = step; S.t_step = now;
     if (why !== undefined) { S.why = why; }
   };
+  // The clock of a phase starts over, with no time without power on its account.
+  const startClock = () => { S.t_phase = now; S.dark_s = 0; S.t_dark = 0; };
   // Any hold also answers a Hold that is still waiting to be taken.
   const hold = (why, resumeStep) => { S.hold_req = 0; S.resume = resumeStep; to(HELD_ST, HELD, why); };
   const fault = (why, alarm, resumeStep) => {
@@ -193,7 +197,7 @@ async function tick(now) {
       to(COMPLETE, 0, 0);
       log('batch ' + S.number + ' complete');
     } else {
-      S.t_phase = now;                                  // the view names the next phase from here on
+      startClock();                                     // the view names the next phase from here on
       to(RUNNING, PREP);
     }
   };
@@ -323,7 +327,7 @@ async function tick(now) {
     S.queue -= 1;
     S.number += 1;
     S.seq_ix = 0; S.hold_req = 0; S.resume = 0;
-    S.t_batch = now; S.t_phase = now;
+    S.t_batch = now; startClock();
     to(RUNNING, PREP, 0);
     log('batch ' + S.number + ' starts, queue ' + S.queue);
   }
@@ -378,7 +382,7 @@ async function tick(now) {
       }
     }
     if (ready) {
-      S.t_phase = now;
+      startClock();
       if (ph.n === 9) {
         to(RUNNING, FVWAIT);
         fvWait();                                       // so the wait and its reason show at once
@@ -397,7 +401,7 @@ async function tick(now) {
       // An empty fermenter has no brew yet, also when it is the one of the last brew day.
       if (n !== S.fv || fvEmpty(n)) { S.fv = n; S.fv_brews = 0; S.t_fv = now; }
       S.alm_nofv = 0; S.why = 0;
-      S.t_phase = now;
+      startClock();
       to(RUNNING, START);
       log('fermenter FV-10' + n + ' reserved for batch ' + S.number);
     } else {
@@ -454,15 +458,16 @@ async function tick(now) {
   }
 
   /** How long this phase has stood without power, s. In an outage nothing mills, pumps,
-   *  or heats, and in the load shed after it the boiler has no feeder: neither counts
-   *  against the phase. It adds at most the phase's own limit, so a signal that stands
-   *  at "no power" does not turn the limit off, and a brew that stood for hours waits
-   *  for the operator. (`global`: a restart of FUXA in the phase forgets it.) */
-  function darkSeconds(limit) {
-    if (G.dark.phase !== S.t_phase) { G.dark = { phase: S.t_phase, s: 0, at: now }; }
-    if (flag(get('service')) === false || flag(get('shed')) === true) { G.dark.s += now - G.dark.at; }
-    G.dark.at = now;
-    return Math.min(G.dark.s, limit);
+   *  or heats, and in the load shed after it the boiler has no feeder: the phase's clock
+   *  stands for as long, and not longer. The account is in tags: `t_dark` is the last tick
+   *  without power, so that an engine that starts again in the outage counts the time it
+   *  was away too. While plc-power does not answer, the power is what it was. */
+  function darkSeconds() {
+    const service = flag(get('service')), shed = flag(get('shed'));
+    const unread = service === null || shed === null;
+    if (S.t_dark > 0) { S.dark_s += Math.max(now - S.t_dark, 0); }
+    S.t_dark = service === false || shed === true || (unread && S.t_dark > 0) ? now : 0;
+    return S.dark_s;
   }
 
   async function runPhase(ph) {
@@ -471,13 +476,22 @@ async function tick(now) {
         to(RUNNING, RESET);
         break;
       case P_RUNNING:
-        if (now - S.t_phase - darkSeconds(ph.timeout_s) > ph.timeout_s) {
-          // Time out into an alarm and a held batch: the PLC phase goes to Held
-          // (every phase output off) and the operator decides.
-          log(ph.label + ' did not complete in ' + ph.timeout_s + ' s');
-          S.alm_timeout = 1; S.resume = RUN;
-          await plcCmd(C_HOLD);
-          to(HELD_ST, HOLDING, W_TIMEOUT);
+        {
+          const dark = darkSeconds();
+          // The time without power has a limit of its own: mash or wort that stood for
+          // hours is for the brewer to judge, and a power signal that somebody holds at
+          // "no power" must not turn the time limit off.
+          const why = dark > T.dark_max_s ? W_POWER
+            : (now - S.t_phase - dark > ph.timeout_s ? W_TIMEOUT : 0);
+          if (why) {
+            // An alarm and a held batch: the PLC phase goes to Held (every phase
+            // output off) and the operator decides.
+            log(ph.label + (why === W_POWER ? ' stood without power for ' + dark + ' s'
+              : ' did not complete in ' + ph.timeout_s + ' s and ' + dark + ' s without power'));
+            S.alm_timeout = 1; S.resume = RUN;
+            await plcCmd(C_HOLD);
+            to(HELD_ST, HOLDING, why);
+          }
         }
         break;
       case P_HOLDING: case P_HELD:
@@ -527,7 +541,7 @@ async function tick(now) {
   async function restarting() {
     switch (P.state) {
       case P_RUNNING:
-        S.t_phase = now; to(RUNNING, RUN, 0);
+        startClock(); to(RUNNING, RUN, 0);
         break;
       case P_COMPLETE:
         to(RUNNING, RESET, 0);
@@ -593,6 +607,7 @@ async function tick(now) {
         + ' (' + (S.seq_ix + 1) + ' of ' + SEQ.length + ')';
       if (S.step === RUN && S.t_phase) {
         status += ', ' + Math.max(0, Math.round((now - S.t_phase) / 60)) + ' min in the phase';
+        if (S.dark_s >= 60) { status += ', ' + Math.round(S.dark_s / 60) + ' of them without power'; }
       }
     } else if (S.st === COMPLETE) {
       status = 'Batch ' + id + ' complete';

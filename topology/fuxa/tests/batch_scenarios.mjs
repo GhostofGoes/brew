@@ -533,7 +533,7 @@ export const scenarios = {
       await r.until(() => r.tag('BATCH.PHASE_NAME') === 'BOIL', 8 * HOUR, 'the boil');
       await r.run(60);
       delete global.__cmBatch.v;
-      delete global.__cmBatch.dark;
+      delete global.__cmBatch.logged;
       delete global.__cmBatch.ids.service;
       await r.run(600);
       assert.equal(r.tag('BATCH.ALM_ENGINE'), 0);
@@ -545,8 +545,7 @@ export const scenarios = {
   },
 
   // An outage in the boil: neither it nor the load shed after it counts against the phase,
-  // but a phase that hangs with the power on still times out, and so does one with no
-  // power for longer than its own limit (or with a signal that somebody holds there).
+  // but a phase that hangs with the power on still times out.
   async an_outage_does_not_count_against_the_phase(project) {
     await using(project, {}, async (r) => {
       const { power } = r.plant;
@@ -564,12 +563,133 @@ export const scenarios = {
       assert.equal(r.alarms().TIMEOUT, 0);
       await r.until(() => r.tag('BATCH.STATE_TEXT') === 'Held', 120, 'the timeout of the boil, 2 h with the power on');
       assert.equal(r.tag('BATCH.REASON'), 2);
+      assert.equal(r.alarms().TIMEOUT, 1);
+    });
+  },
+
+  // The limit of a phase moves by the length of the outage: 5 minutes without power give the
+  // phase 5 minutes more, and not its limit once more.
+  async an_outage_moves_the_limit_by_its_length(project) {
+    const limits = [];
+    for (const outage of [0, 5 * 60, 20 * 60]) {
+      await using(project, {}, async (r) => {
+        r.plc.hang.add(7);
+        r.plant.request(1);
+        await r.untilStart(7, 600);
+        const start = r.tag('BATCH.T_PHASE');
+        r.plant.power['PWR.DMD.XS08.SERVICE'] = false;
+        await r.run(outage);
+        r.plant.power['PWR.DMD.XS08.SERVICE'] = true;
+        await r.until(() => r.state === HELD, 4 * HOUR, 'the timeout');
+        assert.equal(r.tag('BATCH.REASON'), 2);
+        limits.push(r.clock.seconds - start);
+        assert.ok(Math.abs(r.tag('BATCH.DARK_S') - outage) <= 1);
+      });
+    }
+    const [plain, ...others] = limits;
+    assert.ok(Math.abs(others[0] - plain - 5 * 60) <= 2, `5 min: ${others[0] - plain} s more`);
+    assert.ok(Math.abs(others[1] - plain - 20 * 60) <= 2, `20 min: ${others[1] - plain} s more`);
+  },
+
+  // Many short outages in one phase, or a long one: the time without power is added up over
+  // the phase, and at 2 h (dark_max_s) it holds the batch with an alarm that says why. That
+  // is also the end of a signal that somebody holds at "no power".
+  async a_phase_without_power_for_hours_is_held(project) {
+    await using(project, {}, async (r) => {
+      const { power } = r.plant;
+      r.plc.hang.add(7);
+      r.plant.request(1);
+      await r.untilStart(7, 60);
+      let t = 0;
+      for (; r.state === RUNNING && t < 4 * HOUR; t += 1) {
+        power['PWR.DMD.XS08.SERVICE'] = t % 660 >= 600;   // 10 minutes without in every 11
+        await r.run(1);
+      }
+      assert.ok(Math.abs(t - (2 * HOUR + 12 * 60)) <= 15, `held after ${t} s`);
+      await r.run(10);
+      assert.equal(r.tag('BATCH.REASON'), 8);
+      assert.equal(r.alarms().TIMEOUT, 1);
+      assert.match(r.status, /without power for too long/);
+      assert.equal(r.plc.reg.state, 3, 'the PLC phase is held (outputs off)');
+      // the operator restarts it in an outage: a new clock, and the same limit
       power['PWR.DMD.XS08.SERVICE'] = false;
       r.press('restart');
       await r.until(() => r.state === RUNNING, 60, 'the restart');
-      await r.run(4 * HOUR - 120);
+      assert.equal(r.alarms().TIMEOUT, 0);
+      await r.run(2 * HOUR - 60);
       assert.equal(r.state, RUNNING);
-      await r.until(() => r.state === HELD, 240, 'the timeout at twice the limit');
+      await r.until(() => r.state === HELD, 120, 'the limit of the time without power');
+      assert.equal(r.tag('BATCH.REASON'), 8);
+    });
+  },
+
+  // A short phase used to be held as "timed out" in an outage of 40 minutes, because the
+  // time without power counted only up to the phase's own limit.
+  async a_short_phase_waits_for_the_power(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(1);
+      await r.untilStart(8, 300);                      // the whirlpool: 20 of its 35 minutes' limit
+      r.plc.hang.add(8);                               // nothing turns without power
+      r.plant.power['PWR.DMD.XS08.SERVICE'] = false;
+      await r.run(1.5 * HOUR);
+      assert.equal(r.state, RUNNING);
+      assert.match(r.status, /90 of them without power/);
+      r.plant.power['PWR.DMD.XS08.SERVICE'] = true;
+      r.plc.hang.delete(8);
+      await r.until(() => r.state === COMPLETE, 3 * HOUR, 'the batch to complete');
+      assert.equal(r.tag('BATCH.ALM_TIMEOUT'), 0);
+      assert.equal(r.tag('BATCH.DARK_S'), 0, 'the next phase starts with no time on its account');
+    });
+  },
+
+  // FUXA stops and starts in the outage, and once more after it: the time without power is
+  // in tags, with the time FUXA was away. `global` had it, so the phase timed out early.
+  async a_fuxa_restart_keeps_the_time_without_power(project) {
+    await using(project, {}, async (r) => {
+      const { power } = r.plant;
+      r.plc.hang.add(7);
+      r.plant.request(1);
+      await r.untilStart(7, 600);
+      const start = r.tag('BATCH.T_PHASE');
+      power['PWR.DMD.XS08.SERVICE'] = false;
+      await r.run(900);
+      await r.restartFuxa({ down: 240 });
+      await r.run(660);                                // 30 min without power
+      assert.ok(Math.abs(r.tag('BATCH.DARK_S') - 1800) <= 6, `${r.tag('BATCH.DARK_S')} s`);
+      power['PWR.DMD.XS08.SERVICE'] = true;
+      await r.run(300);
+      await r.restartFuxa({ down: 60 });
+      await r.run(60);
+      assert.ok(Math.abs(r.tag('BATCH.DARK_S') - 1800) <= 6, `${r.tag('BATCH.DARK_S')} s`);
+      await r.until(() => r.state === HELD, 4 * HOUR, 'the timeout');
+      assert.equal(r.tag('BATCH.REASON'), 2);
+      const boil = 2 * HOUR;                           // PhaseSpec: 60 min and the 60 of the boil
+      assert.ok(Math.abs(r.clock.seconds - start - boil - 1800) <= 10, `${r.clock.seconds - start} s`);
+    });
+  },
+
+  // plc-power does not answer: the power is what it last said, in an outage and out of one.
+  async no_reading_of_the_power_changes_nothing(project) {
+    await using(project, {}, async (r) => {
+      const { power } = r.plant;
+      const readings = Object.keys(power);
+      r.plc.hang.add(7);
+      r.plant.request(1);
+      await r.untilStart(7, 600);
+      const lost = () => { for (const name of readings) { power[name] = null; } };
+      lost();
+      await r.run(600);
+      assert.equal(r.tag('BATCH.DARK_S'), 0);
+      power['PWR.DMD.XS08.SERVICE'] = false;
+      power['PWR.DMD.XS02.SHED'] = true;
+      await r.run(300);
+      lost();
+      await r.run(600);
+      assert.ok(Math.abs(r.tag('BATCH.DARK_S') - 900) <= 1);
+      power['PWR.DMD.XS08.SERVICE'] = true;
+      power['PWR.DMD.XS02.SHED'] = false;
+      await r.run(600);
+      assert.ok(Math.abs(r.tag('BATCH.DARK_S') - 900) <= 1);
     });
   },
 
