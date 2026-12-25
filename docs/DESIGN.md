@@ -937,9 +937,9 @@ The counts are the full variant's field points (`source: io` in
 - **A limit that follows a setpoint.** A high alarm of a PLC can have a `setpoint` in
   plant.yaml; its limit is then that tag, plus `limit`. Only the demand alarm has one.
   The `CmFollowAlarm` block keeps a change of the setpoint from resetting the alarm: a
-  lower setpoint counts at once, a higher one for the way back only after it has stood
-  for the on-delay. The alarm never comes on while the value is within the setpoint of
-  that moment.
+  lower setpoint counts at once, a higher one for the way back only when no lower one was
+  set for the on-delay. Until then a short excess over the higher one does not bring the
+  alarm. It never comes on while the value is within the setpoint of that moment.
 - **Alarms FUXA evaluates.** The 18 alarms on values of the building controllers
   have no PLC to raise them, so FUXA compares the value itself (`evaluator:
   fuxa`). It applies the limit and the on-delay and no deadband or off-delay,
@@ -1441,13 +1441,15 @@ flowchart TB
   (`PWR.DMD.XS12.OFFDESIGN`, Low) comes at once, whoever changed the target, and stays
   until a minute after it is back. A target of 600 kW takes the battery off the peak
   and keeps the first alarm away, so the second is the one that tells of it. A target
-  written up and down hides neither
-  ([§6.5](#65-alarm-philosophy-isa-182)). A restart of plc-power sets the design value
-  again, as it does every setpoint: a changed target is meant for a day, and the design
-  value is the one that the battery can hold. On the graphics the band over the demand
-  bar goes up to the target, and a tick marks the design value. A write to the target
-  from a host other than scada-fuxa, the EWS, a PLC, or rtu-der also raises Suricata's
-  9000110, as a write to any setpoint of a Modbus PLC does.
+  written up and down does not reset the first alarm while the import stays over the
+  lower one ([§6.5](#65-alarm-philosophy-isa-182)). But a charged battery brings the
+  import back under the lower one each time, and then only the second alarm stands. A
+  restart of plc-power sets the design value again, as it does every setpoint: a changed
+  target is meant for a day, and the design value is the one that the battery can hold.
+  On the graphics the band over the demand bar goes up to the target, and a tick marks
+  the design value. A write to the target from a host other than scada-fuxa, the EWS, a
+  PLC, or rtu-der also raises Suricata's 9000110, as a write to any setpoint of a Modbus
+  PLC does.
 - **Choice of the 180 kW target.** One Wednesday in July with two brews and a
   packaging shift was run offline on 2026-12-25: the seven federates, with the
   five compiled PLC programs and the FUXA batch engine in control. The plant drew

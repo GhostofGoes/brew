@@ -56,9 +56,8 @@ Each program has two marker comments, one `LOCATED_VARS` in the `PROGRAM`
 header and one `ALARMS` in its body. `plcbuild.py` fails when:
 
 - the program assigns an alarm bit (they are generated from `alarms.json`, with
-  the limit or setpoint, deadband, on-delay, off-delay, suppression bit, and approach of each
-  alarm,
-  so the PLC and the FUXA alarm list cannot drift; DESIGN.md 6.5);
+  the limit or setpoint, deadband, on-delay, off-delay, suppression bit, and approach
+  of each alarm, so the PLC and the FUXA alarm list cannot drift; DESIGN.md 6.5);
 - a RIO output (`%QX100.0` and up, `%QW100` and up) is never assigned; or
 - a PLC-computed tag (a plant.yaml tag without `io` whose type is
   `analog-read` or `binary-read`) is never assigned.
