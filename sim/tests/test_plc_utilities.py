@@ -401,6 +401,13 @@ def test_a_stopped_glycol_pump_raises_an_alarm(
 # -- the CO2 supply shutoff ---------------------------------------------------------
 
 
+#: What rio-utilities reads beside the relay while the simulation runs: the bulk tank's
+#: pressure and level, and the wastewater pH.
+READ: dict[str, int] = {"UTL_CO2_PT01_PV": 3000, "UTL_CO2_LT01_PV": 599, "UTL_WWN_AT01_PV": 700}
+#: ... and what it answers from a restart until the simulation sends the first values.
+UNREAD: dict[str, int] = {name: 0 for name in ("UTL_CO2_XS01_CO2_OK", *READ)}
+
+
 def _co2(b: Bench) -> tuple[int, int]:
     """The shutoff latch and the supply valve's command."""
     return b.plc.get("UTL_CO2_XS02_SHUTOFF"), b.plc.get("UTL_CO2_XV01_CMD")
@@ -412,7 +419,7 @@ def test_the_co2_shutoff_latches_from_the_first_healthy_reading(template: st_eng
     b = Bench(template)
     b.seconds(30)  # the relay has not been read yet: that is no trip
     assert _co2(b) == (0, 0)
-    b.seconds(1, UTL_CO2_XS01_CO2_OK=1)
+    b.seconds(1, UTL_CO2_XS01_CO2_OK=1, **READ)
     assert _co2(b) == (0, 1)
     b.seconds(5, UTL_CO2_XS01_CO2_OK=0)  # tier 3
     assert _co2(b) == (1, 0) and b.plc.get("UTL_CO2_XS02_ALM_STATE") == 1
@@ -429,7 +436,7 @@ def test_the_co2_shutoff_latches_from_the_first_healthy_reading(template: st_eng
 def test_only_the_reset_clears_the_co2_shutoff(template: st_engine.CompiledPlc) -> None:
     """Neither a write to the latch's coil nor a restart of the PLC reopens the supply."""
     b = Bench(template)
-    b.seconds(1, UTL_CO2_XS01_CO2_OK=1)
+    b.seconds(1, UTL_CO2_XS01_CO2_OK=1, **READ)
     b.seconds(1, UTL_CO2_XS01_CO2_OK=0)
     b.seconds(120, UTL_CO2_XS01_CO2_OK=1)
     b.scan(1, UTL_CO2_XS02_SHUTOFF=0)
@@ -441,6 +448,38 @@ def test_only_the_reset_clears_the_co2_shutoff(template: st_engine.CompiledPlc) 
     assert _co2(b) == (1, 0)
     b.scan(2, UTL_CO2_XC01_RESET=1)
     assert _co2(b) == (0, 1)
+
+
+@pytest.mark.parametrize("late_s", [0, 3])
+def test_a_restart_of_the_remote_io_is_no_co2_trip(template: st_engine.CompiledPlc, late_s: int) -> None:
+    """ot-sim answers 0 for every point from its start until the simulation sends the
+    first values, and the first state of the relay can come after them. That latched the
+    CO2 supply shut on each restart of the simulation."""
+    b = Bench(template)
+    b.seconds(60, UTL_CO2_XS01_CO2_OK=1, **READ)
+    assert _co2(b) == (0, 1)
+    b.scan(1, **UNREAD)
+    assert _co2(b) == (0, 0)  # closed at once: the relay may be open
+    b.seconds(60)
+    assert _co2(b) == (0, 0)
+    assert b.plc.get("UTL_WWN_XV01_CMD") == 0  # nor does it dose caustic on a pH of 0
+    b.seconds(late_s, **READ)
+    b.seconds(1, UTL_CO2_XS01_CO2_OK=1)
+    assert _co2(b) == (0, 1)
+    b.scan(1, UTL_CO2_XS01_CO2_OK=0)  # a real trip after it latches in the same scan
+    assert _co2(b) == (1, 0)
+    # The latch outlives a restart of the remote I/O.
+    b.seconds(60, **UNREAD)
+    b.seconds(120, UTL_CO2_XS01_CO2_OK=1, **READ)
+    assert _co2(b) == (1, 0)
+
+
+@pytest.mark.parametrize("dead", sorted(READ))
+def test_one_dead_transmitter_does_not_disarm_the_co2_shutoff(template: st_engine.CompiledPlc, dead: str) -> None:
+    b = Bench(template)
+    b.seconds(1, UTL_CO2_XS01_CO2_OK=1, **READ | {dead: 0})
+    b.scan(1, UTL_CO2_XS01_CO2_OK=0)
+    assert _co2(b) == (1, 0)
 
 
 def test_a_small_inflow_does_not_move_the_discharge_valve(template: st_engine.CompiledPlc) -> None:

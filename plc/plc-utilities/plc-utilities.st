@@ -12,20 +12,21 @@
     the PLC also drops the enable.
   - CO2 supply shutoff (DESIGN.md 6.7, Denver IFC 5307): UTL.CO2.XS01.CO2_OK is
     the bas-vent shutoff relay, hardwired and de-energize to trip (it drops at
-    30,000 ppm in any area and on loss of detection power or the detection
-    panel). The valve's solenoid is wired through the same contact, so the
-    valve fails closed without the PLC; the PLC also drops its command and
+    30,000 ppm in any area and when the detection panel has failed or its
+    battery is empty). The valve's solenoid is wired through the same contact, so
+    the valve fails closed without the PLC; the PLC also drops its command and
     latches XS02.SHUTOFF, which only the operator's reset (XC01.RESET) clears,
     and only once the relay has been healthy for CO2_RESET_DELAY. The latch
-    arms the first time the relay is healthy, so a power-up is not a trip. The
-    latch itself is co2_shutoff, which is retained: a restart of the PLC does not
-    reopen the supply, and XS02.SHUTOFF is only its copy, so a write to that coil
-    does not either.
+    arms the first time the relay is healthy, so a power-up is not a trip. A
+    remote I/O that restarted answers 0 for everything until the simulation runs
+    again: that is no trip either, and it disarms the latch until the relay is
+    healthy again. The latch itself is co2_shutoff, which is retained: a restart
+    of the PLC does not reopen the supply, and XS02.SHUTOFF is only its copy, so
+    a write to that coil does not either.
   - Wastewater neutralization: caustic below pH 6.5, acid above pH 8.5 (each
     with hysteresis), and the discharge valve only between pH 6.0 and 9.0, from
-    25 % of the tank down to 15 %. No
-    dosing in the first seconds after a start: until the remote I/O has been
-    read the pH is 0, which is not a reading.
+    25 % of the tank down to 15 %. No dosing at pH 0, which is not a reading: the
+    remote I/O has not been read yet.
   - CIP: route verification, then pre-rinse, caustic, rinse, acid, rinse,
     sanitize. A start (XC01.CMD 1) is taken only while idle or done and with
     the route verified; a refused start is dropped, not kept for later, and a
@@ -74,7 +75,6 @@ PROGRAM plc_utilities
     CIP_STEP_TIME : TIME := T#300s;   (* each wash step, compressed for the range *)
     CIP_FLOW_PROVE : TIME := T#30s;   (* the return flow switch makes within this of the pumps starting *)
     CIP_CIRCUITS : UINT := 7;
-    IO_SETTLE : TIME := T#5s;         (* the remote I/O has been read by now *)
     CIP_HEAT_GAIN : DINT := 20;       (* % x 10 per degF x 10 of error *)
     CIP_CMD_START : UINT := 1;
     CIP_CMD_HOLD : UINT := 2;
@@ -102,7 +102,7 @@ PROGRAM plc_utilities
     cip_route_lost : BOOL := FALSE;
     cip_held : BOOL := FALSE;         (* held by the operator's command *)
     cip_circuit : UINT := 0;          (* the circuit of the wash in progress *)
-    io_ready : TON;
+    io_unread : BOOL;                 (* rio-utilities has no values yet *)
     co2_healthy : TON;
     co2_armed : BOOL := FALSE;
   END_VAR
@@ -140,9 +140,14 @@ PROGRAM plc_utilities
   UTL_AIR_HS01_CMD := TRUE;
 
   (* ---- CO2 supply shutoff (DESIGN.md 6.7) ------------------------------------------ *)
+  (* The tank's pressure and level and the wastewater pH are not all 0 in the plant.
+     One of them alone can be: an empty tank, or a transmitter that failed. *)
+  io_unread := UTL_CO2_PT01_PV = 0 AND UTL_CO2_LT01_PV = 0 AND UTL_WWN_AT01_PV = 0;
   co2_healthy(IN := UTL_CO2_XS01_CO2_OK, PT := CO2_RESET_DELAY);
   IF UTL_CO2_XS01_CO2_OK THEN
     co2_armed := TRUE;
+  ELSIF io_unread THEN
+    co2_armed := FALSE;   (* the first values can come before the first state of the relay *)
   ELSIF co2_armed THEN
     co2_shutoff := TRUE;
   END_IF;
@@ -167,8 +172,7 @@ PROGRAM plc_utilities
   ELSIF UTL_WWN_AT01_PV <= PH_ACID_OFF THEN
     acid_dose := FALSE;
   END_IF;
-  io_ready(IN := TRUE, PT := IO_SETTLE);
-  IF NOT io_ready.Q THEN
+  IF UTL_WWN_AT01_PV = 0 THEN
     caustic_dose := FALSE;
     acid_dose := FALSE;
   END_IF;

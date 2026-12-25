@@ -9,8 +9,10 @@
     the weekly exercise (or a genset-exercise event), not an outage: no shed.
     The breaker outputs are trip commands (1 opens and holds open, 0 does
     nothing), so a stopped PLC, whose outputs all go to 0, opens no breaker.
-    For IO_SETTLE after a start the inputs are not read as an outage, so a
-    start on a healthy grid sheds nothing.
+    A remote I/O that has not been read is no outage: before the first poll, and
+    after a restart of a field device, which answers 0 until the simulation runs
+    again, the last judgement stands. So neither a start on a healthy grid nor a
+    restart of the simulation sheds load.
   - BESS dispatch, discharge positive. Priority 1, the monthly demand cap:
     discharge to hold the import under the cap. Priority 2, on-peak energy
     shift: discharge up to ONPEAK_KW (never more than the site imports) in the
@@ -97,7 +99,7 @@ PROGRAM plc_power
     EX_START : DINT := 600;         (* 10:00 *)
     EX_END : DINT := 960;           (* 16:00: the last start; EX_RUN ends before the 17:00 window *)
     EX_RUN : TIME := T#32m;         (* the exercise command, under load *)
-    IO_SETTLE : TIME := T#5s;       (* the remote I/O has been read by now *)
+    IO_SETTLE : TIME := T#5s;       (* the ATS's inputs and registers are of the same poll by now *)
     RESET_PULSE : TIME := T#3s;     (* the relay scans its trip command every second *)
   END_VAR
 
@@ -115,6 +117,8 @@ PROGRAM plc_power
     io_ready : TON;
     reset_timer : TON;
     shed : BOOL;
+    utility_lost : BOOL := FALSE;   (* as last read from the ATS *)
+    main_open : BOOL := FALSE;      (* as last read from the 52-M relay *)
     outage : BOOL;
     outage_hold : BOOL;             (* ATS still on the genset after a utility loss *)
     stage : INT := 3;               (* feeders reclosed so far after an outage *)
@@ -162,9 +166,18 @@ PROGRAM plc_power
   PWR_DMD_EY01_SP := MIN(PWR_DMD_EY01_SP, 100);
 
   (* ---- outage ride-through and staged restoration ------------------------------------ *)
-  (* Before the first read the inputs are 0, which looks like an outage. *)
-  io_ready(IN := TRUE, PT := IO_SETTLE);
-  outage := io_ready.Q AND (NOT PWR_GEN_ZS02_PV OR NOT PWR_MAIN_ZS01_PV);
+  (* A device that has not been read shows 0 everywhere, which looks like an outage.
+     The ATS controller's month is never 0. The relay's status word is not 0 when
+     52-M opens: the feeders are closed then, or it shows its overcurrent trip. Once
+     this program has shed them the word can be 0, and the judgement stands. *)
+  io_ready(IN := PWR_GEN_KI03_PV > 0, PT := IO_SETTLE);
+  IF io_ready.Q THEN
+    utility_lost := NOT PWR_GEN_ZS02_PV;
+  END_IF;
+  IF PWR_MAIN_ZS01_PV OR PWR_MAIN_YA01_PV OR PWR_MAIN_ZS02_PV OR PWR_MAIN_ZS03_PV OR PWR_MAIN_ZS04_PV THEN
+    main_open := NOT PWR_MAIN_ZS01_PV;
+  END_IF;
+  outage := utility_lost OR main_open;
   IF outage THEN
     outage_hold := TRUE;
   ELSIF NOT PWR_GEN_ZS01_PV THEN
