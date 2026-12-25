@@ -177,7 +177,8 @@ lists the hooks.
   sceptre-phenix-apps ([§16](#16-new-and-extended-software)).
 - **Python style.** All project code uses Pydantic models where a dataclass or
   record fits, type annotations on every non-local variable (module,
-  class, and instance attributes), and `pathlib` for paths.
+  class, and instance attributes), and `pathlib` for paths. The types are checked
+  with ty 1.1.0, with one configuration for all of it (`ty.toml`).
 
 **Non-goals (attach points are noted for later)**
 
@@ -5587,6 +5588,9 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
     messages, and hygiene checks.
   - `ruff check` on the packages whose `pyproject.toml` configures it (`apps/`,
     `sim/`, `viz/`, `tools/netcheck`, and plantgen).
+  - `ty check` on all Python but the spikes: the packages, the injected scripts, the
+    tools, and the tests. The hook installs the packages that the code imports, in the
+    versions of the test hooks, so a run needs no network.
   - `check-jsonschema` against the sceptre-phenix schemas, one hook per kind
     (Topology, Scenario, Workflow, Image, and a catch-all), plus the
     `require-pattern` guard on `apiVersion`.

@@ -1320,7 +1320,8 @@ tests/integration/dry_run.sh            # or: tests/integration/dry_run.sh ci
 - **shell:** shellcheck at style level on scripts, including extensionless
   ones, and on the shell embedded in `images/*.yml`.
 - **Python:** `ruff check` on the packages whose `pyproject.toml` configures it
-  (`apps/`, `sim/`, `viz/`, `tools/netcheck`, and plantgen).
+  (`apps/`, `sim/`, `viz/`, `tools/netcheck`, and plantgen), and `ty` checks the types
+  of all Python but the spikes (`ty.toml`).
 - **YAML:** block style for phenix YAML. Only empty `{}` and `[]` may use flow
   syntax. JSON that phenix injects verbatim is exempt.
 - **Docker and desktop files:** hadolint, dclint, and `desktop-file-validate`

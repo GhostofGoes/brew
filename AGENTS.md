@@ -159,4 +159,4 @@ container (command "Dev Containers: Reopen in Container").
   install it in a workflow step.
 - In CI a skipped test fails (`tools/ci/no_skips.py`). When a test needs a new tool,
   add the tool to the Dockerfile. When it needs a new Python package, add the package
-  to the `additional_dependencies` of its hook.
+  to the `additional_dependencies` of its hook and of the `ty` hook, which checks the types.

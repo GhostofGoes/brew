@@ -144,9 +144,15 @@ The hooks that check phenix configs fetch the pinned sceptre-phenix JSON
 Schemas over HTTPS on first use and cache them. See the comments in
 `prek.toml`.
 
+The `ty` hook checks the types of all Python but the spikes, with one configuration
+(`ty.toml`). Fix a finding with the right type. Where that cannot be done, an ignore
+names the rule and says why: `# ty: ignore[invalid-assignment]  # the reason`. The hook
+installs the packages that the code imports, in the versions of the test hooks; a test
+fails when they differ.
+
 In CI a skipped test fails ([`tools/ci/no_skips.py`](../tools/ci/no_skips.py)), so a
 new tool of a test also goes into the Dockerfile of the dev container, and a new Python
-package into the `additional_dependencies` of the hook.
+package into the `additional_dependencies` of the test's hook and of the `ty` hook.
 
 Some tests are not hooks, because they need Docker, a browser, or a phenix
 host. The [README](../README.md#regenerate-and-test) lists them and the
