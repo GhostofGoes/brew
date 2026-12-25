@@ -184,13 +184,17 @@ jobs:
             spikes
           persist-credentials: false
 
+      - name: Name the month
+        id: month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
       - name: Restore the image
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: out/vyos.qc2
           # The month rebuilds the rolling release monthly.
-          key: cm-image-vyos-${{ hashFiles('spikes/ci/build_image.sh') }}-${{ needs.plan.outputs.images-ref }}-${{ needs.plan.outputs.phenix-ref }}
+          key: cm-image-vyos-${{ hashFiles('spikes/ci/build_image.sh') }}-${{ needs.plan.outputs.images-ref }}-${{ needs.plan.outputs.phenix-ref }}-${{ steps.month.outputs.month }}
 
       - name: Check out the image recipes
         if: steps.cache.outputs.cache-hit != 'true'
