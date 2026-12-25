@@ -655,16 +655,32 @@ flowchart LR
   - PackML modes: Production, Maintenance, and Manual (PackTag
     `UnitModeCurrent`). Time spent in each state, per mode, feeds the OEE
     calculation.
-  - Line speed follows accumulation, and the line starves or blocks
-    correctly.
+  - The machines run at one speed setpoint, and the line starves or blocks
+    correctly: a machine without bottles before it or room after it suspends.
+    A line speed that follows the accumulation eyes is
+    [future work](FUTURE_WORK.md#control-and-safety).
+  - Photo-eyes: conveyor 1 brings glass to the rinser, 2 runs from the filler
+    past the date coder to the labeler, 3 from the labeler to the packer, and
+    4 takes the cases away. A conveyor's accumulation eye makes when a buffer
+    on it is over 80 % full, and its jam eye while a machine it feeds is
+    jammed; `plc-packaging` stops the conveyor on the jam eye. The model has no
+    queue of glass or of cases, so the accumulation eyes of 1 and 4 stay
+    clear, and the jam eye of 4 does too.
   - PackTags: `ProdProcessedCount`, `ProdDefectiveCount`, state, current
     speed, and stop reason.
   - The line's counts and its OEE are the shift's. A machine's own counters
     are 16 bits and never restart, so `plc-packaging` adds up what each has
     counted since the last scan and starts again when the line starts after
-    four hours stopped. As built, the shift OEE is performance times quality
-    (filler speed over its setpoint, times good bottles over processed).
-  - The filler is interlocked to BBT pressure and product supply.
+    four hours stopped. A counter that starts again at 0 is a new base and not
+    production, and nothing is counted while a restarted remote I/O reads 0. As
+    built, the shift OEE is performance times quality (filler speed over its
+    setpoint, times good bottles over processed).
+  - The filler is interlocked to BBT pressure and product supply. The keg
+    filler has no valve or switch of its own on the PLC: like the filler, it
+    holds in the simulation without beer or CO₂.
+  - The keg washer's water is held at 165 to 175 °F by its 12 kW heater while
+    the washer is in use, and the heater is off while it is stopped. It takes
+    about half an hour of the shift to get there.
 
 **Utilities**
 
@@ -811,7 +827,7 @@ isolated demos.
 | 5 | Cellar → building | Fermentation CO₂ vented by spunding and blow-off, and by the vessels' relief valves, into the cellar room (CO₂ mass balance) | bas-vent purge fans start; alarms at 15,000 ppm |
 | 6 | BAS → cellar (life safety) and BAS → SCADA (display) | The bas-vent gas-detection relay is hardwired into rio-cellar (`CEL.SYS.XS01.CO2_OK`); `plc-cellar` inhibits carbonation while it is open. scada-fuxa only reads the CO₂ objects from bas-vent over BACnet, discovering it through the BBMDs ([§10.4](#104-protocol-map)) | Carbonation inhibited at ≥15,000 ppm or on loss of detection; the process HMI shows the state. See [§6.7](#67-cellar-co2-life-safety-interlock) |
 | 6a | BAS → utilities (life safety) | bas-vent's second gas-detection relay, the CO₂ supply shutoff relay, is hardwired into rio-utilities (`UTL.CO2.XS01.CO2_OK`) and in series with the bulk CO₂ valve's solenoid; plc-utilities latches `UTL.CO2.XS02.SHUTOFF` | The bulk CO₂ supply closes at 30,000 ppm in any area or on loss of detection, and a leak on the supply piping stops. See [§6.7](#67-cellar-co2-life-safety-interlock) |
-| 7 | BBT → packaging | Product supply and BBT pressure gate the filler | Filler holds on low BBT pressure |
+| 7 | BBT → packaging | Product supply and BBT pressure gate the filler and the keg filler | Both hold on low BBT pressure |
 | 8 | Building ↔ process | Ambient and room temperatures change jacket heat gain and chiller COP; brewhouse heat and vapor load the makeup-air unit | Summer afternoons stress the glycol plant |
 | 9 | Process + building → power | Every motor, heater, and compressor publishes kW to the power model | Feeder loading, demand peaks |
 | 10 | Power → process + building | De-energized buses stop equipment. The ATS feeds the emergency panel EP-1 (glycol, cold room, CO₂/vent, network) from the genset | Outage: brewhouse stops, cellar protected |
@@ -1661,9 +1677,12 @@ names CoolProp, it is the reference value.
 
 - A SimPy model stepped at 1 s inside the federate.
 - Each machine has a PackML state machine, a nominal rate, MTBF/MTTR jam
-  distributions, and accumulation buffers. The state machine is a custom
-  synchronous implementation that uses PackMLpy's transition table. The filler
-  takes BBT pressure as an input.
+  distributions, and accumulation buffers. The time to the next jam is running
+  time, so a line that stands does not jam. The state machine is a custom
+  synchronous implementation that uses PackMLpy's transition table.
+- The filler and the keg filler take BBT pressure and the CO₂ header's pressure
+  as inputs, and every machine takes the compressed air's. The keg washer has a
+  75 L hot water tank that its heater warms and each keg cools.
 - Produces bottle and case counts, rejects, and state times for OEE.
 
 **Power** (`power`)
@@ -1837,12 +1856,12 @@ values:
 | PackML | Matches PackMLpy's table; 5000-command fuzz |
 | Cellar CO₂ | 2627 ppm steady state at 1 g/s (3415 ppm at the highest sensor, below the purge stop); tiers clear 10 % below their limit |
 | Relief valves | A 30 psig spunding setpoint holds FV-102 between 13.5 and 15.5 psig with repeated lifts, all vented gas reaching the room; a forced stone lifts the BBT PSV; normal carbonation peaks at 25.4 psia (13.3 psig) at 2.6 vol and 25.6 psia at 2.8 and 3.0 vol over 6 h, never over the 26.1 psia alarm and with no lift (`test_relief.py`) |
-| KPI API | After 2.5 h offline: 2,376 bottles, 28 kegs, 221 kWh, 128 kW demand, 21.2 TTB barrels, 12.04 fl oz mean fill |
+| KPI API | After 2.5 h offline (an hour into the shift): 1,446 bottles, 19 kegs, 167 kWh, 38 kW demand, 13.9 TTB barrels, 12.04 fl oz mean fill |
 | Genset exercise (NFPA 110, 40 CFR 60.4211(f)) | A remote start transfers EP-1 and runs 33 kW for 40 min: logged as an exercise that met 30 min at 30 % of nameplate; the everyday 15 kW does not until a 40 kW load bank is added; an outage during a test is logged as an emergency run; test hours accrue against the 100 h/yr cap |
 | Wastewater discharge record (40 CFR 403.5, POTW permit) | A pH 12 caustic slug with the discharge valve commanded is inhibited (120 s inhibited, 1 event); the discharge that follows stays inside 6.0–9.0; hourly samples accumulate; an inhibit across midnight is on both days' records and once in the KPI, which counts the run |
 | CIP verification record | A six-step wash run by the compiled plc-utilities reaches 174 °F and is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min over the wash), three times in a row; the same wash with the boiler tripped, or the steam valve stuck shut, alarms in the caustic step and is not verified; a 2 min rinse is logged and not verified |
 | Fill level (NIST HB 133 Table 2-6, 27 CFR 25.142(d)) | 5,000+ bottles in a shift: rejects below 11.5 fl oz under 1 %, lot mean at or above 12 fl oz, quarterly barrel-equivalent variance inside 0.5 %, packaged barrels per the 25.158 case table |
-| 12 h offline run | 2 brews, 14,327 bottles, 227 kW peak |
+| 12 h offline run | 2 brews, 8,440 bottles and 99 kegs, 214 kW peak; the line stood without beer for about 3.4 of its 8.5 h |
 
 The IBU check uses the published Tinseth formula; Brewtarget itself was not
 run.
@@ -1895,13 +1914,18 @@ run.
 - The filler's supply is the beer line (`cellar/beer.supply_psia`): the head of
   the bright tank whose outlet is open and that holds beer, and 0 otherwise. A
   filler without product holds on its low bowl and unholds when a tank is on
-  line again.
+  line again, and the keg filler does the same. Both also hold while the CO₂
+  header is under 20 psig, and every machine while the compressed air is under
+  60 psig (stop reason 25). The low-bowl switch (`PKG.FILLER.LSL01.PV`) reads
+  the beer line and the bowl, whatever else holds the filler, so its alarm
+  comes with a lost supply and not with a jam.
 - Built-in operators (the `autopilot` setting) run the brewhouse, utilities,
   and packaging while no PLC is writing. They hand over on the first write
   and take control back after 300 federate seconds without one (a stopped
-  PLC, or a one-off write from another host). This relies on a running PLC's
-  writes reaching the federate continuously, which both halves do according to
-  their source: OpenPLC v4.3.2's `modbus_master` plugin writes every write point
+  PLC, or a one-off write from another host). An OpenPLC that stops writes 0
+  to its outputs, so the packaging operator also puts the machines' speeds
+  back. The hand-over relies on a running PLC's writes reaching the federate
+  continuously, which both halves do according to their source: OpenPLC v4.3.2's `modbus_master` plugin writes every write point
   (FC 15/16) every cycle it is due, with no change detection
   (`modbus_master_plugin.py`; `plant.yaml` `poll_ms` sets the cycle: 100 ms
   on plc-brewhouse, plc-cellar, and plc-packaging, 250 ms on plc-utilities
@@ -2582,10 +2606,13 @@ fermentation profile (the ferment, diacetyl-rest, and crash setpoints, for each
 fermenter whose `CEL.PROFILE.HSnn.AUTO` is on) and two fixed spunding steps, and has no
 transfer sequence beyond the peer status bits. plc-packaging
 coordinates the machines' own PackML state machines (it is not the Beckhoff
-port) and holds a command on them for five scans, because the Modbus master
-samples its outputs once per poll. plc-power reads the ATS controller's clock
-(`PWR.GEN.KI01` to `KI03` on gen-ats: minute of the day, date, month) and
-schedules from it: the weekday 17:00-21:00 on-peak shift, the overnight and
+port) and holds a command on them for two seconds, because ot-sim passes only
+the last value of an output on to the simulation, once a second: a shorter one
+could be written and cleared between two steps. A command given meanwhile
+waits its turn, the last one given taking the place of one that waits, and a
+Stop or an Abort goes out at once. plc-power reads the
+ATS controller's clock (`PWR.GEN.KI01` to `KI03` on gen-ats: minute of the day,
+date, month) and schedules from it: the weekday 17:00-21:00 on-peak shift, the overnight and
 brew-day recharge, the monthly demand reset, and a Wednesday 10:00 genset
 exercise that never runs during an outage or load shed. It trusts the clock
 only while it is in range and advancing, and falls back to demand-cap dispatch
@@ -4838,7 +4865,7 @@ lists everything that is left to do.
 | The ci topology still injects the static sim, OpenPLC, and FUXA files beside the app's rendered ones ([§16](#16-new-and-extended-software)) | The app replaces an injection to the same destination, and `60-cm-federates.sh` leaves the federate to the static `cm-cellar.service`; the app's status check accepts either unit. Open: drop the static injects from `topology-ci.yml` once the app has run on a VM |
 | Every start is a first boot: phenix runs each node as a snapshot and builds its disk again from the image ([§15.9](#159-operations)) | By design of phenix. Consequences to plan for: Malcolm loads its container images on every start (10 to 15 minutes), the retention settings bound one continuous run, and whatever a VM stores is lost at a stop unless the cleanup stage exports it |
 | The simulation ends after `end_time_s`: 7 days in full and lite, 24 hours in ci. ot-sim's I/O modules finalize then and do not rejoin | Decided by the range owner: kept as the length of one exercise. Stop and start the experiment for a longer run, or raise it in `plant.yaml` |
-| Beer moves through the cellar over days only through the simulated cellar crew, with limits | The cellar crew racks a finished, cold fermenter into BBT-201, moves bright beer from BBT-201 into BBT-202, and cleans what it emptied; the filler takes its supply from the beer line of the tank on line and holds on no product; a knockout keeps to one fermenter ([§9.6](#96-implementation-status-and-validation)). plc-cellar runs the fermentation profile, so beer is crashed with the PLC in control too ([§6.3](#63-areas-equipment-and-control-strategies)). Run offline: the whole plant for 54 h without PLCs (all four fermenters racked, 112 bbl, and 139 bbl put on line), and the cellar for 36 h under the compiled plc-cellar (the same four rackings). Limits: (1) the crew cleans by hand, and the CIP skid's circuits are run only from the HMI; (2) the line outruns the brewhouse (a tank lasts about 3.5 h of a shift and two brew days make two tanks a week), so the filler waits for product most of the week. The profile leads each fermenter's setpoint ahead of the beer, so the fill, the rest, and the crash raise no temperature deviation alarm (36 h under the compiled program) |
+| Beer moves through the cellar over days only through the simulated cellar crew, with limits | The cellar crew racks a finished, cold fermenter into BBT-201, moves bright beer from BBT-201 into BBT-202, and cleans what it emptied; the filler takes its supply from the beer line of the tank on line and holds on no product; a knockout keeps to one fermenter ([§9.6](#96-implementation-status-and-validation)). plc-cellar runs the fermentation profile, so beer is crashed with the PLC in control too ([§6.3](#63-areas-equipment-and-control-strategies)). Run offline: the whole plant for 54 h without PLCs (all four fermenters racked, 112 bbl, and 139 bbl put on line), and the cellar for 36 h under the compiled plc-cellar (the same four rackings). Limits: (1) the crew cleans by hand, and the CIP skid's circuits are run only from the HMI; (2) the line outruns the brewhouse (with bottles and kegs both running, a full tank lasts about 2 h of a shift, and two brew days make two tanks a week), so the filler waits for product most of the week. The profile leads each fermenter's setpoint ahead of the beer, so the fill, the rest, and the crash raise no temperature deviation alarm (36 h under the compiled program) |
 | With the PLCs in control, plc-packaging only relays an operator's command, so the shift needs an operator | The federate's line operator starts and stops the shift at the line's operator panel, through plc-packaging ([§9.6](#96-implementation-status-and-validation)), run offline against the compiled program. Open, for the first VM run: the path through rio-packaging's Modbus server. Brewing works the same way: with plc-brewhouse in control, `start-batch` and the 05:00 schedule request brews at the panel and the FUXA batch engine runs them ([§12.2](#122-fuxa-two-instances)) |
 | The batch engine has not met OpenPLC: whether its OPC UA server lets FUXA's session write the command, phase, parameter, accepted-count, and setpoint tags, and whether the phase timeouts (estimates) outlast the real phases | Open until a VM run. Everything on FUXA's side ran in a real FUXA server ([topology/fuxa/README.md](../topology/fuxa/README.md#checked-against-fuxa-source)) |
 | A brew day needs an empty fermenter, and FV-101 is the one empty vessel at the start | The profile crashes a fermenter and the crew empties and cleans it, so later brew days find one. While none is empty the engine refuses a start with "no fermenter is empty" and keeps the request queued |

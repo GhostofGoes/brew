@@ -61,6 +61,11 @@ EVENT_TARGETS: dict[str, str] = {
 }
 #: The vessels a co2-release can name (DESIGN.md §8.3), without the hyphen.
 CELLAR_VESSELS: frozenset[str] = frozenset({"FV101", "FV102", "FV103", "FV104", "BBT201", "BBT202"})
+#: The machines a jam can name (packaging.py; the last two are other names for
+#: the filler and the rinser).
+JAM_MACHINES: tuple[str, ...] = (
+    "rinser", "filler", "coder", "labeler", "packer", "kegger", "capper", "depalletizer",
+)
 #: The genset's nameplate, the most a load bank may add (DESIGN.md §7.1).
 GENSET_RATED_KW: float = 100.0
 #: Most events the history keeps.
@@ -163,6 +168,8 @@ class EventRequest(BaseModel):
                 if p.get("action", "start") not in ("start", "clear"):
                     raise ValueError("bess-thermal action is start or clear")
             case "jam":
+                if p.get("machine", "labeler") not in JAM_MACHINES:
+                    raise ValueError(f"jam machine is one of {', '.join(JAM_MACHINES)}")
                 _check_duration(p, "jam")
             case "chiller-fault":
                 if p.get("action", "fail") not in ("fail", "clear"):

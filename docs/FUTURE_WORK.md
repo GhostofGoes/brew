@@ -204,6 +204,10 @@ start.
 - **PLC programs closer to their targets:** PID loops in plc-brewhouse (it
   uses proportional valves), a transfer sequence in plc-cellar, and the
   Beckhoff PackML port in plc-packaging ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
+- **A line speed that follows accumulation** in plc-packaging: slow the
+  machines before a conveyor whose accumulation eye is made, and bring them back
+  when it clears. Every machine runs at the one line setpoint today, and
+  starves or blocks ([§6.3](DESIGN.md#63-areas-equipment-and-control-strategies)).
 - **plc-power:** retain the month's peak, the last exercise day, and the
   rollover state across a restart; set the brew-day flag
   (`PWR.DMD.XS03.BREWDAY`) that the demand reserve waits for; shed loads

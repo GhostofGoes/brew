@@ -991,10 +991,10 @@ has the full list.
   - The drops of the firewalls reach Wazuh. The script that turns the logging
     of the routers on never ran on VyOS. `cat /tmp/cm-vyos-config.done` on a
     router shows an empty file when the script took every step.
-- The bottling line waits for beer. The filler holds when BBT-202 runs dry
-  and starts again when the crew refills it. The line empties a tank in about
-  3.5 hours, and two brew days make two tanks a week. Expect the line to be
-  held for much of the week.
+- The bottling line waits for beer. The filler and the keg filler hold when
+  BBT-202 runs dry and start again when the crew refills it. Together they
+  empty a full tank in about 2 hours, and two brew days make two tanks a week.
+  Expect the line to be held for much of the week.
 - The time limits of the batch engine are estimates. If a healthy phase is
   held for "phase timed out", press **Restart**, and tell us which phase.
 

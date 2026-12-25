@@ -46,9 +46,10 @@ a scenario, and writes a JSON file of engineering values by FUXA tag name:
   over the line's speed setpoint (at most 1) times the good share of the shift's
   processed bottles (1 while none are processed), in percent to 0.1; a conveyor runs
   when the machine it feeds is Executing and its jam eye is clear; the filler's product
-  valve is open while the filler Executes; the keg washer's heater is on under 165 degF
-  and off from 175 degF (between the two it depends on the heater's last state, so that
-  value stays the simulation's). The line's mode command is 1 (production), the
+  valve is open while the filler Executes; the keg washer's heater is off
+  while the keg line is Stopped or Aborted, and otherwise on under 165 degF and off
+  from 175 degF (between the two it depends on the heater's last state, so that value
+  stays the simulation's). The line's mode command is 1 (production), the
   program's starting value, and its command register is 0, because a command is
   cleared on the scan after it is taken. The conveyor and valve values replace the
   simulation's, which do not follow the machines' states. The speed is one reading
@@ -198,14 +199,16 @@ def stage_packaging(
     put("PKG.LINE.PACKML.STOP_REASON", reason)
     speed_sp = get("PKG.LINE.PACKML.SPEED_SP")
     perf = min(get("PKG.FILLER.PACKML.SPEED") / speed_sp, 1.0) if speed_sp > 0 else 0.0
-    quality = (processed - defective) / processed if processed > 0 and processed >= defective else 1.0
+    quality = (processed - min(defective, processed)) / processed if processed > 0 else 1.0
     put("PKG.LINE.KQ01.OEE", round(perf * quality * 1000.0) / 10.0)
     for n, machine in ((1, "RINSER"), (2, "CODER"), (3, "PACKER"), (4, "PACKER")):
         executing = get(f"PKG.{machine}.PACKML.STATE") == STATE_EXECUTE
         put(f"PKG.CONV.HS0{n}.CMD", int(executing and not get(f"PKG.CONV.YA0{n}.PV")))
     put("PKG.FILLER.XV01.CMD", int(get("PKG.FILLER.PACKML.STATE") == STATE_EXECUTE))
     wash = get("PKG.KEG.TT01.PV")
-    if wash < KEG_WASH_ON_F or wash >= KEG_WASH_OFF_F:
+    if get("PKG.KEG.PACKML.STATE") in (STATE_STOPPED, STATE_ABORTED):
+        put("PKG.KEG.HS01.CMD", 0)
+    elif wash < KEG_WASH_ON_F or wash >= KEG_WASH_OFF_F:
         put("PKG.KEG.HS01.CMD", int(wash < KEG_WASH_ON_F))
 
 

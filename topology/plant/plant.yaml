@@ -1819,8 +1819,8 @@ areas:
           - { id: PACKML.CMD, desc: Bottling line PackML command (CntrlCmd), type: analog-read-write, range: [0, 9], scaling: 0 }
           - { id: PACKML.MODE_CMD, desc: Bottling line mode command, type: analog-read-write, range: [0, 3], scaling: 0 }
           - { id: PACKML.SPEED_SP, desc: Bottling line speed setpoint (MachSpeed), type: analog-read-write, units: bottles/min, range: [0, 60], scaling: 1 }
-          - { id: PACKML.PROCESSED, desc: Bottles filled this shift (wraps at 65535), type: analog-read, range: [0, 65535], scaling: 0 }
-          - { id: PACKML.DEFECTIVE, desc: Bottles rejected this shift (wraps at 65535), type: analog-read, range: [0, 65535], scaling: 0 }
+          - { id: PACKML.PROCESSED, desc: Bottles filled this shift (holds at 65535), type: analog-read, range: [0, 65535], scaling: 0 }
+          - { id: PACKML.DEFECTIVE, desc: Bottles rejected this shift (holds at 65535), type: analog-read, range: [0, 65535], scaling: 0 }
           - { id: PACKML.STOP_REASON, desc: Line stop reason (first-out machine), type: analog-read, range: [0, 99], scaling: 0 }
           - { id: KQ01.OEE, desc: Shift OEE, type: analog-read, units: "%", range: [0, 100], scaling: 1 }
           - { id: XS01.RUN, desc: Line not Stopped or Aborted (alarm suppression), type: binary-read }
@@ -1959,21 +1959,21 @@ areas:
         model: conveyors
         devices:
           - { name: conv1, type: conveyor, zone: depal-rinser }
-          - { name: conv2, type: conveyor, zone: filler-coder }
+          - { name: conv2, type: conveyor, zone: filler-labeler }
           - { name: conv3, type: conveyor, zone: labeler-packer }
           - { name: conv4, type: conveyor, zone: packer-pallet }
         tags:
           - { id: LS01.PV, desc: Conveyor 1 (depalletizer to rinser) accumulation eye, io: conv1.accum_eye }
-          - { id: YA01.PV, desc: Conveyor 1 jam eye, io: conv1.jam_eye }
+          - { id: YA01.PV, desc: Conveyor 1 jam eye (at the rinser), io: conv1.jam_eye }
           - { id: HS01.CMD, desc: Conveyor 1 run command, io: conv1.run }
-          - { id: LS02.PV, desc: Conveyor 2 (filler to coder) accumulation eye, io: conv2.accum_eye }
-          - { id: YA02.PV, desc: Conveyor 2 jam eye, io: conv2.jam_eye }
+          - { id: LS02.PV, desc: Conveyor 2 (filler through the coder to the labeler) accumulation eye, io: conv2.accum_eye }
+          - { id: YA02.PV, desc: Conveyor 2 jam eye (at the coder and the labeler), io: conv2.jam_eye }
           - { id: HS02.CMD, desc: Conveyor 2 run command, io: conv2.run }
           - { id: LS03.PV, desc: Conveyor 3 (labeler to packer) accumulation eye, io: conv3.accum_eye }
-          - { id: YA03.PV, desc: Conveyor 3 jam eye, io: conv3.jam_eye }
+          - { id: YA03.PV, desc: Conveyor 3 jam eye (at the packer), io: conv3.jam_eye }
           - { id: HS03.CMD, desc: Conveyor 3 run command, io: conv3.run }
           - { id: LS04.PV, desc: Conveyor 4 (packer to palletizing) accumulation eye, io: conv4.accum_eye }
-          - { id: YA04.PV, desc: Conveyor 4 jam eye, io: conv4.jam_eye }
+          - { id: YA04.PV, desc: Conveyor 4 jam eye (no machine behind it), io: conv4.jam_eye }
           - { id: HS04.CMD, desc: Conveyor 4 run command, io: conv4.run }
 
       # Last in the area, so the panel's register follows the machines' and

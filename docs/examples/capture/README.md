@@ -72,9 +72,10 @@ caption in the README says which.
   processed bottles that are good (1 while none are counted), in percent to 0.1. A conveyor runs when the machine it
   feeds is Executing and its jam eye is clear, and the filler's product valve is open
   while the filler Executes; these replace the simulation's own values, which do not
-  follow the machines. The keg washer's heater is on under 165 °F and off from 175 °F;
-  between the two the PLC keeps its last state, which one moment cannot show, so
-  that value stays the simulation's. The line's mode command is 1 (production), where
+  follow the machines. The keg washer's heater is off while the keg line is Stopped or
+  Aborted, and otherwise on under 165 °F and off from 175 °F; between the two the PLC
+  keeps its last state, which one moment cannot show, so that value stays the
+  simulation's. The line's mode command is 1 (production), where
   the program starts it. What this simplifies: the speed is one reading,
   and the PLC sees it every scan; the PLC's `REAL` to integer step may truncate where
   this rounds, so the OEE can differ by 0.1 %; and the line-held alarm (10-minute

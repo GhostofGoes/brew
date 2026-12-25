@@ -416,6 +416,8 @@ def test_event_api_contract(full: HelicsConfig) -> None:
             {"event": "co2-release", "fv": "FV-102", "duration": 86401},
             {"event": "jam", "machine": "filler", "duration": -5},
             {"event": "jam", "duration": None},
+            {"event": "jam", "machine": "conveyor3"},
+            {"event": "jam", "machine": ["filler"]},
             {"event": "jam", "duration": float("nan")},
             {"event": "jam", "duration": 1e9},
             {"event": "weather-step", "delta_f": 10, "duration": -1},

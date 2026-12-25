@@ -28,6 +28,8 @@ MILL_KG_PER_S: float = 0.6 * 50.0 / 60.0
 O2_MG_PER_L: float = 1430.0
 O2_UPTAKE: float = 0.6
 LITERS_PER_GALLON: float = 3.785411784
+#: The step of ot-sim's HELICS federate (HelicsFederate.step_time in ot-sim).
+OTSIM_STEP_S: float = 1.0
 
 
 def constant(name: str) -> int:
@@ -51,10 +53,10 @@ def test_two_names_that_differ_only_by_case_are_refused() -> None:
     strucpp refused the program."""
     full, problems = plcbuild.assemble("plc-packaging", "full")
     assert problems == []
-    broken: str = full.replace("cmd_left : UINT := 0;", "cmd_scans : UINT := 0;")
+    broken: str = full.replace("cmd_next : UINT := 0;", "cmd_time : UINT := 0;")
     assert broken != full
     assert plcbuild.name_collisions(broken) == [
-        "plc_packaging: cmd_scans is declared twice (as CMD_SCANS and cmd_scans: identifiers ignore case)"
+        "plc_packaging: cmd_time is declared twice (as CMD_TIME and cmd_time: identifiers ignore case)"
     ]
     # A function block's own names do not collide with the program's.
     assert plcbuild.name_collisions(full) == []
@@ -103,13 +105,14 @@ def test_hlt_steam_needs_the_low_level_switch_made() -> None:
 
 
 @pytest.mark.parametrize("variant", plcbuild.VARIANTS)
-def test_a_packaging_command_outlasts_two_polls_of_its_rio(variant: str) -> None:
-    """The modbus_master plugin samples the outputs once per poll, out of step
-    with the scan, so a command pulse must span at least two polls or it can
-    fall between them and never reach the machines."""
+def test_a_packaging_command_outlasts_a_step_of_the_federation(variant: str) -> None:
+    """ot-sim's I/O module keeps the last value of each output and sends it once
+    per step of the federation, and the modbus_master plugin samples the outputs
+    once per poll, out of step with the scan. A command must span a step and two
+    polls, or it can come and go between two steps and never reach the machines."""
     source: str = (ROOT / "plc" / "plc-packaging" / "plc-packaging.st").read_text(encoding="utf-8")
-    m: re.Match[str] | None = re.search(r"^\s*CMD_SCANS\s*:\s*UINT\s*:=\s*(\d+)\s*;", source, re.MULTILINE)
-    assert m is not None and "cmd_left := CMD_SCANS;" in source
+    m: re.Match[str] | None = re.search(r"^\s*CMD_TIME\s*:\s*TIME\s*:=\s*T#(\d+)s\s*;", source, re.MULTILINE)
+    assert m is not None and "cmd_timer(IN := TRUE, PT := CMD_TIME);" in source
     master: list[dict[str, Any]] = json.loads(
         (plcbuild.GENERATED / variant / "openplc" / "plc-packaging" / "modbus_master.json").read_text()
     )
@@ -117,7 +120,9 @@ def test_a_packaging_command_outlasts_two_polls_of_its_rio(variant: str) -> None
         p["cycle_time_ms"] for dev in master for p in dev["config"]["io_points"] if p["fc"] == 16
     ]
     assert polls, "plc-packaging writes holding registers to its RIO"
-    assert int(m.group(1)) * plcbuild.SCAN_MS >= 2 * max(polls)
+    helics: HelicsConfig = HelicsConfig.load(plcbuild.GENERATED / variant / "helics.json")
+    steps_ms: float = 1000.0 * max(helics.federates["packaging"].period_s, OTSIM_STEP_S)
+    assert int(m.group(1)) * 1000 >= steps_ms + 2 * max(polls)
 
 
 def test_a_refused_cip_start_is_dropped() -> None:

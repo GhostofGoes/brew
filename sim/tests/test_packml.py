@@ -109,3 +109,23 @@ def test_packaging_shift_is_legal_and_produces() -> None:
     # before its start for as long as it ran
     kegger = fed.machines["kegger"]
     assert kegger.executing and kegger.stop_reason == 0
+
+
+def test_a_machine_jams_by_the_time_it_works_not_by_the_calendar() -> None:
+    """The time to a machine's next jam kept running while the machine stood:
+    after a night, and already in the 90 minutes before the first shift, almost
+    every machine of the line jammed in the first minute it ran."""
+    cfg = HelicsConfig.load(FULL).federates["packaging"]
+    jams = 0
+    for seed in range(8):
+        fed = PackagingFederate(cfg.model_copy(update={"sim": cfg.sim | {"seed": seed}}))
+        assert fed.now.strftime("%H:%M") == "04:30"
+        before = {n: m.next_jam for n, m in fed.machines.items()}
+        for _ in range(90 * 60):
+            fed.step(1.0)
+        assert {n: m.next_jam for n, m in fed.machines.items()} == before
+        for _ in range(5 * 60):
+            fed.step(1.0)
+        jams += sum((State.EXECUTE, State.HOLDING) in m.pml.history for m in fed.machines.values())
+    # 5 minutes over each MTBF adds up to 0.15 jams a start
+    assert jams <= 3
