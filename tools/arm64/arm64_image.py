@@ -40,10 +40,10 @@ PER_IMAGE: dict[str, list[tuple[str, str]]] = {
             "git xz-utils python3 build-essential libsqlite3-dev",
             "git xz-utils python3 python3-setuptools build-essential libsqlite3-dev",
         ),
-        # https://nodejs.org/dist/v22.24.0/SHASUMS256.txt, node-v22.24.0-linux-arm64.tar.xz
+        # https://nodejs.org/dist/v24.24.0/SHASUMS256.txt, node-v24.24.0-linux-arm64.tar.xz
         (
-            "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2",
-            "2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152",
+            "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17",
+            "1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31",
         ),
     ],
 }

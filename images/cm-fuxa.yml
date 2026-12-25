@@ -62,12 +62,12 @@ spec:
   scripts:
     INSTALL_FUXA: |
       # ------------------------------------------------------ FUXA ----------------------------------------------------
-      # Node 22 and one pinned FUXA commit with the driver plugins baked in, so the
+      # Node 24 and one pinned FUXA commit with the driver plugins baked in, so the
       # range runs offline (DESIGN.md 12.2). The commit is the v1.3.6 release tag.
       export DEBIAN_FRONTEND=noninteractive
-      NODE_VERSION=22.24.0
-      # From https://nodejs.org/dist/v22.24.0/SHASUMS256.txt (node-v22.24.0-linux-x64.tar.xz).
-      NODE_SHA256=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+      NODE_VERSION=24.24.0
+      # From https://nodejs.org/dist/v24.24.0/SHASUMS256.txt (node-v24.24.0-linux-x64.tar.xz).
+      NODE_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
       FUXA_REF=56f9703520a5983b1d446c4e587e1c74ae2b97d7
       # What no lockfile holds, npm resolves as of this date and not as of the build.
       # The second date is for ws alone: its fix is newer than the waiting time.
