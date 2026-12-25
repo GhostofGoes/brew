@@ -22,8 +22,12 @@
 #   utility-derms 192.0.2.10
 
 # --- Modbus and S7comm writes: only scada-fuxa, the EWS, a PLC, or rtu-der ---------
+# 9000110 names port 502, the only one on which Suricata looks for Modbus. A session that
+# was open before Suricata started (stream.midstream in cm-suricata.yaml) can be read
+# the wrong way round, and without the port the echo of a PLC's own write to its RIO
+# would alert as a write from the RIO.
 
-alert modbus ![10.20.30.10,10.20.30.12,10.20.11.1,10.20.12.1,10.20.13.1,10.20.14.1,10.20.16.1,10.20.16.2] any -> any any (msg:"CM Modbus write from a host other than scada-fuxa, the EWS, a PLC, or rtu-der"; flow:established,to_server; modbus: access write; classtype:policy-violation; priority:1; metadata:cm_usecase modbus_write; sid:9000110; rev:1;)
+alert modbus ![10.20.30.10,10.20.30.12,10.20.11.1,10.20.12.1,10.20.13.1,10.20.14.1,10.20.16.1,10.20.16.2] any -> any 502 (msg:"CM Modbus write from a host other than scada-fuxa, the EWS, a PLC, or rtu-der"; flow:established,to_server; modbus: access write; classtype:policy-violation; priority:1; metadata:cm_usecase modbus_write; sid:9000110; rev:2;)
 alert tcp ![10.20.30.10,10.20.30.12] any -> any 102 (msg:"CM S7comm Write Var from a host other than scada-fuxa or the EWS"; flow:established,to_server; content:"|03 00|"; depth:2; content:"|32 01|"; offset:7; depth:2; content:"|05|"; offset:17; depth:1; classtype:policy-violation; priority:1; metadata:cm_usecase s7_write; sid:9000111; rev:1;)
 alert tcp ![10.20.30.12] any -> any 102 (msg:"CM S7comm download, PLC control, or PLC stop from a host other than the EWS"; flow:established,to_server; content:"|03 00|"; depth:2; content:"|32 01|"; offset:7; depth:2; pcre:"/^.{17}[\x1a\x1b\x1c\x28\x29]/s"; classtype:policy-violation; priority:1; metadata:cm_usecase s7_control; sid:9000112; rev:1;)
 

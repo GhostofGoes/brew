@@ -118,6 +118,32 @@ def test_every_rule_fires_on_mirrored_traffic(tmp_path: Path) -> None:
 
 
 @needs_suricata
+def test_the_rules_fire_on_sessions_that_were_open_before_suricata(tmp_path: Path) -> None:
+    """Malcolm is up 10 to 15 minutes after the pollers, which keep one TCP session open.
+    Only 9000143 needs the handshake: it matches the SYN itself."""
+    plain, mirror, pcap = (tmp_path / name for name in ("t.pcap", "mirrored.pcap", "open.pcap"))
+    detection_pcaps.suricata_pcap(plain)
+    detection_pcaps.mirrored(plain, mirror)
+    detection_pcaps.without_handshakes(mirror, pcap)
+    fired = sids(suricata_events(pcap, tmp_path / "log"))
+    assert detection_pcaps.EXPECTED_SIDS - fired == {9000143}
+
+
+@needs_suricata
+@pytest.mark.parametrize("server_first", [False, True])
+def test_normal_polling_on_an_open_session_is_quiet(tmp_path: Path, server_first: bool) -> None:
+    """When the first packet Suricata sees of a session is an answer, it takes the server
+    for the client: a PLC's echo of a write is then a write from the PLC. Such a session
+    also hides a Modbus or S7comm attack from Suricata, not a DNP3 one."""
+    plain, pcap = tmp_path / "t.pcap", tmp_path / "mirrored.pcap"
+    detection_pcaps.open_sessions_pcap(plain, server_first)
+    detection_pcaps.mirrored(plain, pcap)
+    fired = sids(suricata_events(pcap, tmp_path / "log"))
+    assert fired - {9000171} == {9000137, 9000138}
+    assert server_first or 9000171 in fired
+
+
+@needs_suricata
 def test_the_include_keeps_the_rest_of_the_stream_section(tmp_path: Path) -> None:
     """A nested `stream:` in an included file replaces the section Malcolm wrote (its
     memory caps and checksum setting); the dotted keys of cm-suricata.yaml do not."""
@@ -125,6 +151,7 @@ def test_the_include_keeps_the_rest_of_the_stream_section(tmp_path: Path) -> Non
     values = dict(line.split(" = ", 1) for line in dump.splitlines() if " = " in line)
     assert values["vlan.use-for-tracking"] == "false"
     assert values["stream.async-oneside"] == "true"
+    assert values["stream.midstream"] == "true"
     assert "stream.memcap" in values and "stream.reassembly.depth" in values
 
 
@@ -168,3 +195,11 @@ def test_a_bacnet_write_is_seen_after_the_device_spoke_first(tmp_path: Path) -> 
     expected = detection_pcaps.bacnet_device_first_pcap(tmp_path / "t.pcap")
     notices = zeek_notices(tmp_path / "t.pcap", tmp_path / "log")
     assert {(notice["note"], notice["src"], notice["dst"]) for notice in notices} == expected
+
+
+@needs_zeek
+def test_zeek_sees_the_attacks_on_open_sessions(tmp_path: Path) -> None:
+    """The cover for the sessions that Suricata reads the wrong way round."""
+    detection_pcaps.open_sessions_pcap(tmp_path / "t.pcap", server_first=True)
+    raised = {notice["note"] for notice in zeek_notices(tmp_path / "t.pcap", tmp_path / "log")}
+    assert raised == {"CherryMountain::Life_Safety_Write", "CherryMountain::DNP3_Breaker_Command"}

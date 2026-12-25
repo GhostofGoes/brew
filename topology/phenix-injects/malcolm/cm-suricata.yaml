@@ -21,3 +21,8 @@
 # a flow. Zeek keys a connection on addresses and ports alone and needs neither setting.
 vlan.use-for-tracking: false
 stream.async-oneside: true
+#
+# Malcolm is up 10 to 15 minutes after the pollers (FUXA, the PLCs, utility-derms), and
+# they keep one TCP session open. Suricata's default ignores a session whose handshake it
+# did not see, for the life of the session, and with it every write on that session.
+stream.midstream: true

@@ -306,7 +306,7 @@ def test_the_suricata_include_is_installed_and_sets_single_values() -> None:
     malcolm = next(n for n in soc["spec"]["nodes"] if n["general"]["hostname"] == "malcolm")
     assert any(i["dst"] == "/opt/cherrymountain/malcolm/cm-suricata.yaml" for i in malcolm["injections"])
     settings = yaml.safe_load((MALCOLM / "cm-suricata.yaml").read_text().split("---", 1)[1])
-    assert settings == {"vlan.use-for-tracking": False, "stream.async-oneside": True}
+    assert settings == {"vlan.use-for-tracking": False, "stream.async-oneside": True, "stream.midstream": True}
 
 
 def test_expect_skips_signatures_on_the_slim_profile(tmp_path: Path) -> None:

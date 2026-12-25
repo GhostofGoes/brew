@@ -134,6 +134,19 @@ class Builder:
         self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="FA", seq=ack, ack=seq + 1))
         self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq + 1, ack=ack + 1))
 
+    def open_session(self, client: str, server: str, dport: int, messages: list[tuple[str, bytes]]) -> None:
+        """Messages of a session that was open before the capture began: no handshake and
+        no close. Each message is ("request" or "answer", payload)."""
+        self.port += 1
+        seq, ack = 1000, 5000
+        for kind, payload in messages:
+            if kind == "request":
+                self.add(ethernet() / IP(src=client, dst=server) / TCP(sport=self.port, dport=dport, flags="PA", seq=seq, ack=ack) / Raw(payload))
+                seq += len(payload)
+            else:
+                self.add(ethernet() / IP(src=server, dst=client) / TCP(sport=dport, dport=self.port, flags="PA", seq=ack, ack=seq) / Raw(payload))
+                ack += len(payload)
+
     def modbus_poll(self, src: str, dst: str, function: int, start: int, quantity: int, answers: list[bytes]) -> None:
         """One TCP session with a read per answer, so that a watched bit can change between reads."""
         self.port += 1
@@ -317,6 +330,44 @@ def mirrored(source: Path, path: Path) -> tuple[int, int]:
         kept.append(frame)
     wrpcap(str(path), kept)
     return len(kept), dropped
+
+
+def without_handshakes(source: Path, path: Path) -> None:
+    """Write ``source`` as a sensor sees it that started after its sessions did."""
+    wrpcap(str(path), [packet for packet in rdpcap(str(source)) if not (TCP in packet and "S" in packet[TCP].flags)])
+
+
+def open_sessions_pcap(path: Path, server_first: bool) -> None:
+    """Sessions that were open before the capture began, as the pollers' are when Malcolm
+    comes up. ``server_first`` makes the first packet of each an answer. Two carry normal
+    traffic: a PLC that writes its RIO every scan, and a command from scada-fuxa. Two carry
+    an attack after some polls: coil 804 of plc-utilities, written over scada-fuxa's
+    session, and a CROB on BO 2 over utility-derms' session."""
+    b: Builder = Builder()
+    poll: list[tuple[str, bytes]] = [
+        ("request", mbap(1, bytes([2]) + struct.pack(">HH", 0, 8))),
+        ("answer", mbap(1, bytes([2, 1, 0]))),
+    ]
+    scan: list[tuple[str, bytes]] = [
+        ("request", mbap(2, bytes([15]) + struct.pack(">HHBB", 0, 8, 1, 0x10))),
+        ("answer", mbap(2, bytes([15]) + struct.pack(">HH", 0, 8))),
+    ]
+    link: list[tuple[str, bytes]] = [
+        ("request", dnp3_frame(0xC4, 4, 3, bytes.fromhex("c1c1013c0206"))),
+        ("answer", dnp3_frame(0x44, 3, 4, bytes.fromhex("c1c1810000"))),
+    ]
+    crob: bytes = bytes.fromhex("c1c1050c01170102" + "4101") + struct.pack("<II", 100, 100) + b"\x00"
+
+    def coil(address: int) -> list[tuple[str, bytes]]:
+        write: bytes = mbap(3, bytes([5]) + struct.pack(">HH", address, 0xFF00))
+        return [("request", write), ("answer", write)]
+
+    skip: int = 1 if server_first else 0
+    b.open_session("10.20.11.1", "10.20.11.10", 502, ((poll + scan) * 3)[skip:])
+    b.open_session("10.20.30.10", "10.20.10.12", 502, (poll * 3 + coil(20))[skip:])
+    b.open_session("10.20.30.10", "10.20.10.14", 502, (poll * 3 + coil(804))[skip:])
+    b.open_session("192.0.2.10", "10.20.15.10", 20000, (link * 3 + [("request", dnp3_frame(0xC4, 4, 3, crob))])[skip:])
+    wrpcap(str(path), b.packets)
 
 
 def zeek_pcap(path: Path) -> None:
