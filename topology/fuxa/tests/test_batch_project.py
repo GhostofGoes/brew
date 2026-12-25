@@ -73,6 +73,16 @@ def test_every_device_has_its_connection_status_tag(variant: str, host: str) -> 
         assert not tag["daq"]["restored"]  # an old status must not pass for a live one
 
 
+@pytest.mark.parametrize("variant", ["full", "lite", "ci"])
+def test_a_write_over_modbus_waits_for_the_poll(variant: str) -> None:
+    """OpenPLC's Modbus server answers one of two requests that arrive together. FUXA takes
+    turns only with this setting (server/runtime/devices/modbus/index.js socketMutex), and
+    the lock is per address."""
+    devices = [d["property"] for d in build_project(variant)["devices"].values() if d["type"] == "ModbusTCP"]
+    assert devices and all(d["socketReuse"] == "ReuseSerial" for d in devices)
+    assert len({d["address"] for d in devices}) == len(devices)
+
+
 def test_only_scada_fuxa_with_the_brewhouse_gets_it() -> None:
     assert build_project("full", "bas-fuxa")["scripts"] == []
     assert build_project("lite", "bas-fuxa")["scripts"] == []

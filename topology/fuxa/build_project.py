@@ -136,14 +136,23 @@ def convert_tag(tag: PlantTag) -> FuxaTag:
     )
 
 
+def modbus_property(dev: PlantDevice) -> dict[str, Any]:
+    """The connection of a Modbus TCP device. FUXA sends a write while its poll waits
+    for a reply, unless ``socketReuse`` is "ReuseSerial": then one waits for the other.
+    OpenPLC's Modbus server answers only the first of two requests that arrive
+    together, so a setpoint or a command of the operator could get lost."""
+    return dev.property | {
+        "port": str(dev.property.get("port", 502)),
+        "slaveid": str(dev.property.get("slaveid", 1)),
+        "socketReuse": "ReuseSerial",
+    }
+
+
 def convert_device(dev: PlantDevice) -> FuxaDevice:
-    props: dict[str, Any] = dict(dev.property)
-    props["port"] = str(props.get("port", 502))
-    props["slaveid"] = str(props.get("slaveid", 1))
     return FuxaDevice(
         id=uid("d_", dev.name),
         name=dev.name,
-        property=props,
+        property=modbus_property(dev),
         type=dev.type,
         polling=dev.polling,
         tags={t.id: convert_tag(t) for t in dev.tags},
@@ -548,14 +557,10 @@ def convert_plant_tag(dev: PlantDevice, tag: PlantTag, trended: frozenset[str] =
 
 
 def convert_plant_device(dev: PlantDevice, trended: frozenset[str] = frozenset()) -> FuxaDevice:
-    props: dict[str, Any] = dict(dev.property)
-    if dev.type == "ModbusTCP":
-        props["port"] = str(props.get("port", 502))
-        props["slaveid"] = str(props.get("slaveid", 1))
     return FuxaDevice(
         id=uid("d_", dev.name),
         name=dev.name,
-        property=props,
+        property=modbus_property(dev) if dev.type == "ModbusTCP" else dict(dev.property),
         type=dev.type,
         polling=dev.polling,
         tags={t.id: convert_plant_tag(dev, t, trended) for t in dev.tags},
