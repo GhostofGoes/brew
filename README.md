@@ -395,7 +395,8 @@ The range is a real control system around a simulated plant. Physics runs in
 HELICS federates, ot-sim devices present it as field I/O, OpenPLC programs
 control it, and FUXA supervises it. Around that sit the network's zones and
 firewalls, the blue team's sensors, the vendor's way in, and the white cell's
-tools. phenix builds and runs all of it from the files in this folder.
+tools. phenix builds and runs all of it from the files in
+[topology/](topology/README.md).
 
 ```mermaid
 flowchart TB
@@ -452,10 +453,11 @@ packaging, and utilities on `sim-process`, the electrical system on
 `sim-power`, the building on `sim-building`, and weather on `sim-ctl`, which
 also runs the broker. They exchange what couples a real plant: loads go to the
 power model, bus state comes back, the cellar's CO₂ goes to the building, and
-glycol and CO₂ supply reach the cellar and the bottling line. Fermentation runs
-48 times faster than real time, and everything else is real time. A simulated
-brewer, cellar crew, and line operator do the hand work that no PLC point
-covers. The federates sit on the MGMT network, which is not part of the brewery.
+glycol and CO₂ reach the cellar, CO₂ and air the bottling line, and steam and
+glycol the brewhouse. Fermentation runs 48 times faster than real time, and
+everything else is real time. A simulated brewer, cellar crew, and line operator
+do the hand work that no PLC point covers. The federates sit on the MGMT network,
+which is not part of the brewery.
 
 ```mermaid
 flowchart LR
@@ -473,7 +475,8 @@ flowchart LR
   BLD["building<br/>sim-building"]
   BH -- "knockout wort" --> CEL
   CEL -- "beer line" --> PKG
-  UTL -- "glycol, CO2, air" --> CEL
+  UTL -- "glycol, CO2" --> CEL
+  UTL -- "steam, glycol" --> BH
   UTL -- "CO2, air" --> PKG
   CEL -- "CO2 into the room" --> BLD
   PROC -- "load kW" --> PWR
@@ -492,7 +495,8 @@ and generator controller for power, and three building controllers. Each device
 is a HELICS federate on its MGMT side and a protocol server on its plant side:
 Modbus TCP for the process and power devices, BACnet/IP for the building (a
 module written for this range), and DNP3 on `rtu-der`, the gateway the utility
-polls. A write travels the same path back to the federate. The field networks
+polls. `rtu-der` is no federate: it reads the power devices over Modbus. A write
+travels the same path back to the federate. The field networks
 are islands, so only a rack's own PLC can reach it.
 
 ```mermaid

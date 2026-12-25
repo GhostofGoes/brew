@@ -48,7 +48,7 @@ current head of the fork, so the job is not part of the default set
 
 These kits were removed once the range's own code and tests replaced them. Their
 decisions and measurements are in DESIGN.md, and the kits themselves are in the
-history of this repository (last present in commit `9cf6dea`).
+history of this repository (last present in commit `543293a1`).
 
 | Spike | Decision | Replaced by |
 |---|---|---|

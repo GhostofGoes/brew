@@ -60,7 +60,7 @@ You need one machine with these properties:
   about 80 GB of memory. `full` is sized for a host with 32 or more cores and
   512 GB.
 - Disk: about 150 GB free under `/phenix` for all images and the running VMs.
-  The four `ci` images need about 20 GB.
+  `ci` needs about 20 GB: a download of about 7 GB, and room for the running VMs.
 - Software: Docker with the Compose plugin, Git, [Git LFS](https://git-lfs.com/),
   and [oras](https://oras.land/docs/installation). oras pulls the VM images
   from the registry.
@@ -183,9 +183,13 @@ clone of step 3.
      minimega:
        image: ghcr.io/sandia-minimega/minimega:$MM
    EOF
-   docker compose up -d
+   docker compose up -d phenix minimega
    docker exec phenix phenix experiment apps
    ```
+
+The file of the fork also describes Elasticsearch and Kibana. The range does not
+use them, and Elasticsearch takes up to half of the host's memory, so the command
+names the two containers to start.
 
 The last command must list `cherrymountain`, `ot-sim`, `helics`, `mirror`,
 `wireguard`, and `protonuke`. The phenix web page is now at
@@ -1025,7 +1029,7 @@ Without this image, leave soc-purple out ([step 2](#2-prepare-the-host)).
 | SoH fails on a PLC | On the console of the PLC, `journalctl -u cm-openplc-provision` shows the upload and the compile |
 | A PLC stopped by itself, and all its outputs are 0 | The PLC runtime stops its program when the VM stands still for about one second. This can occur when the host has too little CPU. Nothing starts the PLC again. On `ews`, run `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py start --plc plc-cellar --host 10.20.10.12` with the name and the address of the PLC. `ci` has no `ews`: there, run `systemctl restart openplc-runtime` on the console of the PLC, and the program starts by itself within about a minute. If it occurs again, give the range more CPU or run a smaller variant |
 | Nothing moves in FUXA | Run `curl -s http://localhost:18080/api/v1/health`. If it says `starting`, a part of the simulation did not join. On sim-ctl, read `/var/log/helics-root-broker.log`. On the device, run `journalctl -u ot-sim`. On each of the two, `nft list table inet cm_mgmt` shows whether the firewall of the simulation network drops packets |
-| The health check of the event API says `degraded`, or the values of one device stand still | A part of the simulation stopped. It cannot join again, and a try to start it again stops another part, so do not restart one service or one VM of the simulation. Stop the experiment and start it again: `docker exec phenix phenix experiment restart <experiment>`. This deletes the logs and the evidence in the VMs. To keep them, restart only the simulation ([DESIGN.md §15.9](docs/DESIGN.md#159-operations), "Restarting the federation"). To find the part, read `silent` in the reply of the health check: the one with the most seconds stopped first. If all have about the same number, a device or the broker on sim-ctl stopped. For a device, run `journalctl -u ot-sim` on its console: `already in initialization mode` means that the simulation refused the device |
+| The health check of the event API says `degraded`, or the values of one device stand still | A part of the simulation stopped. It cannot join again, and a try to start it again stops another part, so do not restart one service or one VM of the simulation. Stop the experiment (`docker exec phenix phenix experiment stop <experiment>`) and start it again with `workflow apply` ([step 6](#6-start-the-range)) or from the phenix page. Do not use `phenix experiment restart`: like `start`, it opens no forwards. This deletes the logs and the evidence in the VMs. To keep them, restart only the simulation ([DESIGN.md §15.9](docs/DESIGN.md#159-operations), "Restarting the federation"). To find the part, read `silent` in the reply of the health check: the one with the most seconds stopped first. If all have about the same number, a device or the broker on sim-ctl stopped. For a device, run `journalctl -u ot-sim` on its console: `already in initialization mode` means that the simulation refused the device |
 | bas-fuxa shows no values | On a `bas-*` console, `journalctl -u ot-sim \| grep bacnet-server` must say "first values from the message bus". [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md) has more |
 | FUXA does not take a value or a button | In your own browser, you are not signed in. Sign in as `operator` ([step 9](#9-passwords)). On an operator station, the sign-in of the station did not work yet. `cat /run/cm-kiosk/status` on its console says why. The station keeps trying, and the SoH check `kiosk-operator-session` shows the same |
 | A brew does not start | Read **Status** on the Batch view. `start refused` names the cause: the brewhouse PLC is not idle (press **Reset**), a vessel has an entry permit, no fermenter is empty, or there is no link to the PLC. If the view shows nothing, run this on the scada-fuxa console: `journalctl -u fuxa \| grep cmBatchEngine` |

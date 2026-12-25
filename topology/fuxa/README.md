@@ -249,7 +249,7 @@ script that fails three runs in a row raises the *Engine*
 alarm. Every hold names its cause on the Status line, and Restart or Abort clears
 it.
 
-`tests/` runs the generated script under Node (18 or newer) against a stub of
+`tests/` runs the generated script under Node (22 or newer) against a stub of
 FUXA's script API and a simulator of plc-brewhouse and the cellar's status:
 
 ```shell
@@ -410,9 +410,9 @@ for the fermenters' status. Seen there:
   each reach the engine and the PLC. That run found the buttons dead as first
   generated (see `ViewBuilder.button`) and the view too short for its last line.
 
-TODO(verify): still open on the first boot of the range: that OpenPLC's OPC UA
-server lets FUXA's session write the plc-brewhouse command, phase, parameter,
-accepted-count, and setpoint tags; and that the phase timeouts, which are
+TODO(verify): still open on the first boot of the range: FUXA's own session against
+OpenPLC's OPC UA server (an anonymous session of another client wrote the
+plc-brewhouse tags in Docker, DESIGN.md 19); and that the phase timeouts, which are
 estimates, are longer than the real phases. (The buttons do work for the signed-in
 `operator` with `secureEnabled` on: the HMI kiosk's script signed in, and Start
 and Abort reached the engine, in a real FUXA 1.3.6 with the image's Chromium; see

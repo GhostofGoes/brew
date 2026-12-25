@@ -322,7 +322,7 @@ start.
   syslog of VyOS and ot-svc with rsyslog and an agent on the manager's host; and
   rewrite `cm-wazuh-provision` and the enrollment for its new paths, the indexer
   without Filebeat, and token enrollment on port 1517. A 4.14 agent sends a 5.0
-  manager no file integrity events, so the agents of all nine images move too.
+  manager no file integrity events, so the agent of every image that has one moves too.
 - **Wazuh:** the analysisd events-per-second limit on the manager, and
   detection of a PLC program change from the EWS that does not go through
   `cm_plc_tool` (an auditd `execve` rule, or a rule on OpenPLC's REST paths).
@@ -518,7 +518,7 @@ of them. The plain defects the review found are fixed; what is left is the
 practices themselves, in the review's order of importance:
 - **State that survives a restart and an outside write** (practices 10, 15,
   20). plc-brewhouse's entry permits and violation latches are plain coils: a
-  restart clears them, and one Modbus write clears the latch. Keep each in an
+  restart clears them, and one OPC UA write ends a permit. Keep each in an
   internal, retained variable and publish a copy, as plc-cellar, plc-utilities,
   and plc-power do ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)). A
   permit in the cellar outlives a restart, but it is the operator's own coil, so
