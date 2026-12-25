@@ -215,7 +215,8 @@ the command and clears it):
 - **Hold** is taken at the next safe point: at once between phases, or by
   commanding Hold of the running PLC phase (every phase output off; a timed step
   keeps the time it has served). A Hold pressed while the batch restarts is taken as
-  soon as the phase runs. **Restart** continues from Held, and is refused
+  soon as the phase runs. **Restart** continues from Held (after a restart of the
+  PLC it runs the whole phase again: the time served is lost), and is refused
   while a vessel is in entry.
 - **Abort** aborts the PLC phase, resets it, empties the queue, and ends the batch
   *Aborted* when the PLC is Idle (the simulation's brewer dumps what the vessels
@@ -252,9 +253,11 @@ is already filling, else the first empty one), which is the same vessel unless a
 lower-numbered one is empty but in entry.
 
 **Faults.** A phase that does not complete in its timeout holds the PLC phase,
-raises the *Timeout* alarm, and holds the batch; so do a PLC that does not answer
-a command in 30 s, one that aborts or loses the phase, and a PLC link down for
-60 s (*PLC* alarm). A phase that the PLC holds by itself (an entry permit for a vessel
+raises the *Timeout* alarm, and holds the batch. An outage does not use the timeout
+up: the engine leaves out the time in which plc-power reports no 480 V service
+(`PWR.DMD.XS08.SERVICE`) or load shed (`PWR.DMD.XS02.SHED`). A PLC that does not
+answer a command in 30 s, one that aborts or loses the phase, and a PLC link down for
+60 s also hold the batch (*PLC* alarm). A phase that the PLC holds by itself (an entry permit for a vessel
 it uses, or another client's Hold), also in the second in which it starts, holds the batch
 too. The 60 s start when FUXA drops the PLC's values: at once when the
 connection closes, but for a PLC or a network that goes silent only when the OPC UA
@@ -272,7 +275,7 @@ python3 -m pytest topology/fuxa/tests         # from the repository root
 
 `test_batch_engine.py` runs one scenario a test (an unattended brew, a double brew day,
 Hold and Restart, Abort at every moment around a Start and while the PLC or its link
-does not answer, a phase that never completes, no fermenter at the start or at
+does not answer, a phase that never completes, an outage in the boil, no fermenter at the start or at
 knockout, refused starts, an entry permit or another client's command around a Start,
 a lost link, a PLC or FUXA restart, a panel counter that
 restarts or shows 0, a request while FUXA is down, a failing script),

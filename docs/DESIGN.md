@@ -772,7 +772,8 @@ flowchart LR
     is locked out for entry (or plc-cellar, which says so, cannot be read). It
     stays held until the operator commands Hold and Resume, or Abort. A cellar
     transfer only pauses it. Either way the step then starts over, and the
-    rest of the wash is a verification record of its own.
+    rest of the wash is a verification record of its own. A caustic wash that
+    stopped before the end of its sanitizer is recorded as not verified.
   - The CIP temperature alarm is enabled only in the caustic step, the one
     that is heated: a healthy step is within 5 °F of the setpoint in about
     160 s, and the alarm comes after 4 minutes.
@@ -866,7 +867,11 @@ The counts are the full variant's field points (`source: io` in
 - **An outage.** The low steam and low air alarms (Medium) come up about 5 minutes
   into it, because the boiler and the compressor have no 480 V supply, and clear
   about 4 minutes after the utility is back (plc-power sheds the boiler's feeder
-  and recloses it first). They follow from the outage, and their texts say so.
+  and recloses it first). They follow from the outage, and their texts say so. A
+  brew waits and goes on by itself: the mill counts grist only while it turns, a
+  rest or a boil counts only at its temperature, and the batch engine's time limits
+  stand still in the outage and the load shed
+  ([§12.2](#122-fuxa-two-instances)).
 - **Deadband and off-delay.** Every alarm carries a deadband (hysteresis in
   engineering units; plant.yaml `deadband`, default 1 % of the tag's range span
   and at most a quarter of a deviation limit) and an off-delay (`off_delay`,
@@ -2172,7 +2177,7 @@ values:
 | KPI API | After 2.5 h offline (an hour into the shift): 1,447 bottles, 19 kegs, 247 kWh, 39 kW demand, 13.9 TTB barrels, 12.04 fl oz mean fill |
 | Genset exercise (NFPA 110, 40 CFR 60.4211(f)) | With every EP-1 load set to its rating, a remote start runs 33 kW for 40 min and is logged as an exercise that met 30 min at 30 % of nameplate; the 15 to 18 kW EP-1 draws in the weekly exercise does not until a 40 kW load bank is added; an outage during a test is logged as an emergency run; test hours accrue against the 100 h/yr cap |
 | Wastewater discharge record (40 CFR 403.5, POTW permit) | A pH 12 caustic slug with the discharge valve commanded is inhibited (120 s inhibited, 1 event), and so is one that is due although the controller has dropped its command; the discharge that follows stays inside 6.0–9.0; hourly samples accumulate; an inhibit across midnight is on both days' records and once in the KPI, which counts the run |
-| CIP verification record | A six-step wash run by the compiled plc-utilities reaches 174 °F and is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min over the wash), three times in a row; the same wash with the boiler tripped, or the steam valve stuck shut, alarms in the caustic step and is not verified; a 2 min rinse is logged and not verified |
+| CIP verification record | A six-step wash run by the compiled plc-utilities reaches 174 °F and is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min over the wash, and at its end a rinse under 5 mS/cm and 4 min of sanitizer), three times in a row; the same wash with the boiler tripped, or the steam valve stuck shut, alarms in the caustic step and is not verified; a wash that stops after its caustic and a 2 min rinse are logged and not verified |
 | Fill level (NIST HB 133 Table 2-6, 27 CFR 25.142(d)) | 5,000+ bottles in a shift: rejects below 11.5 fl oz under 1 %, lot mean at or above 12 fl oz, quarterly barrel-equivalent variance inside 0.5 %, packaged barrels per the 25.158 case table |
 | 12 h offline run | 2 brews, 8,415 bottles and 97 kegs, 170 kW billed peak; the line stood without beer for about 3.5 of its 8.5 h |
 | 7 days offline, a week in July and one in January | 4 brews and 6,756 and 6,260 kWh of load, billed peak 170 kW in both ([§7.2](#72-loads-notional-checked-against-54)) |
@@ -3238,7 +3243,9 @@ brewhouse PLC serves OPC UA cannot fall back to it.
     (`BATCH.*`), so a FUXA restart resumes the batch. It starts a brew only
     when the PLC is Idle, no brewhouse vessel is in entry, and plc-cellar
     reports a fermenter empty and lined up; it holds the batch with an alarm
-    on a phase timeout, an unanswered command, or a lost PLC link. An Abort ends
+    on a phase timeout, an unanswered command, or a lost PLC link. The time in
+    which plc-power reports no 480 V service, or load shed, does not count
+    against a phase. An Abort ends
     when the PLC is Idle, however long the PLC takes to accept it. Brews come
     from the **Batch** view (Start, Hold, Restart, Abort, Reset) or from the
     brewhouse panel's request counter, which the brew schedule and the
@@ -4747,8 +4754,9 @@ SCORCH run that clears the evidence stores without a restart.
   modules.
 - *Restarting the federation.* A stop and a new start of the experiment is the
   simple path, and it is a fresh range: the evidence stores start empty. To keep them,
-  restart only the federation. Every federate has to leave before the first one
-  comes back:
+  restart only the federation. If a batch runs, end it first: press **Abort** and
+  then **Reset** on the Batch view, and wait for *Idle*. Every federate has to leave
+  before the first one comes back:
   1. On every sim node: `systemctl stop 'cm-federate@*'` (`cm-cellar` in ci).
      On every ot-sim device: `systemctl stop ot-sim`.
   2. On sim-ctl, end the broker (`pkill helics_broker`) and start it again with
@@ -4763,10 +4771,14 @@ SCORCH run that clears the evidence stores without a restart.
   point. What the PLCs do with these zeros was seen with the five compiled
   programs and the federates in one process: no CO₂ shutoff latches, plc-power
   opens no feeder (only while it still holds one open after an outage does it
-  count the zeros as an open 52-M, shed again, and start the restoration over), and the packaging line runs again in seconds. plc-cellar takes
-  each fermenter's stage from the beer that it now finds, and plc-brewhouse fills
-  its two liquor tanks to the top. A CIP wash in progress is held, because its
-  return flow and its route are gone.
+  count the zeros as an open 52-M, shed again, and start the restoration over),
+  and the packaging line runs again in seconds. plc-cellar takes each fermenter's
+  stage from the beer that it now finds, and plc-brewhouse fills its two liquor
+  tanks to the top. A CIP wash in progress is held, because its return flow and
+  its route are gone. A batch that nobody ended goes on over empty vessels until its
+  phase times out, one to two hours later, and the two brews of the new
+  05:00 wait behind it. The Abort that it then needs empties that queue too, so
+  press **Start** twice after it.
 - *Stale values and quality.* Modbus has no quality flag. OpenPLC's master
   keeps the last input value on a lost RIO link (`keep-last-value`), and peer
   reads go to 0 (`set-to-zero`); FUXA keeps the last value of a BACnet tag
