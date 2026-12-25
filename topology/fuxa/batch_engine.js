@@ -189,6 +189,7 @@ async function tick(now) {
       to(COMPLETE, 0, 0);
       log('batch ' + S.number + ' complete');
     } else {
+      S.t_phase = now;                                  // the view names the next phase from here on
       to(RUNNING, PREP);
     }
   };
@@ -318,7 +319,7 @@ async function tick(now) {
     S.queue -= 1;
     S.number += 1;
     S.seq_ix = 0; S.hold_req = 0; S.resume = 0;
-    S.t_batch = now;
+    S.t_batch = now; S.t_phase = now;
     to(RUNNING, PREP, 0);
     log('batch ' + S.number + ' starts, queue ' + S.queue);
   }

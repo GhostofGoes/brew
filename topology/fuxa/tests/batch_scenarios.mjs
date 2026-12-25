@@ -163,7 +163,16 @@ export const scenarios = {
   async full_unattended_sequence(project) {
     await using(project, {}, async (r) => {
       r.plant.request(1);
-      await r.until(() => r.state === COMPLETE, 8 * HOUR, 'the batch to complete');
+      // The view names a phase and its start together: the start was the last phase's until
+      // the setpoints of the next one had been read back.
+      const first = {};
+      await r.until(() => {
+        const name = r.tag('BATCH.PHASE_NAME');
+        if (name && !(name in first)) { first[name] = Date.parse(r.tag('BATCH.PHASE_STARTED')); }
+        return r.state === COMPLETE;
+      }, 8 * HOUR, 'the batch to complete');
+      const starts = Object.values(first);
+      assert.ok(starts.length > 8 && starts.every((t, i) => i === 0 || t > starts[i - 1]), JSON.stringify(first));
       assert.deepEqual(r.phases(), WHOLE_BREW);
       const s = r.plc.starts;
       // the recipe's parameters reach the PLC: grain kg, strike liters, mash minutes, boil, whirlpool
