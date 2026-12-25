@@ -14,6 +14,7 @@ strict mode, so ``"false"`` is not a bool and ``"502"`` is not a port.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Annotated, Any, ClassVar, Literal
 
 from phenix_apps.apps.scorch.app import Hostname, Interface, Name, Seconds
@@ -25,6 +26,7 @@ from pydantic import (
     Field,
     SecretStr,
     Tag,
+    ValidationInfo,
     field_validator,
 )
 from pydantic.alias_generators import to_camel
@@ -81,8 +83,11 @@ class SimCtl(Closed):
     """Where the sim-ctl event API runs (DESIGN.md 9.5)."""
 
     hostname: Hostname = "sim-ctl"
-    #: Guest port of the event API; the host port is looked up per call.
-    event_port: Port = 8080
+    #: Guest port of the event API; the host port is looked up per call. The
+    #: weather federate serves it on plant.yaml's
+    #: ``federate_sim.weather.event_api_port``, and configure fails when the two
+    #: differ. Not 8080: the HELICS broker's web server listens there.
+    event_port: Port = 8081
     #: Seconds to wait for one event API request.
     timeout: Seconds = 10.0
     #: Guest port of cm-viz, the white cell's 3D view (DESIGN.md 15.10), on
@@ -109,7 +114,6 @@ class MgmtPolicy(Closed):
     #: broker ports. A range that starts above 23414 stops the federation.
     federate_port_min: Port = 23407
     federate_port_max: Port = 23999
-    opensearch_port: Port = 9200
     #: Hosts with a MGMT NIC that keep no policy.
     exclude: list[Hostname] = Field(default_factory=list)
 
@@ -136,7 +140,6 @@ class Historian(Closed):
     records_tags: Annotated[str, Field(pattern=r"^[^/\n]+$")] = (
         r"^(PKG\.(LINE|FILLER|KEG)\.PACKML\.(PROCESSED|DEFECTIVE)|CEL\.BBT20[12]\.LT01\.PV|CEL\.FV10[1-4]\.DT01\.PV)$"
     )
-    influx_port: Port = 8086
     grafana_port: Port = 3000
     mqtt_port: Port = 1883
     #: MQTT topic root of the PackTags/OEE publisher (ISA-95 path).
@@ -150,7 +153,6 @@ class Wazuh(Closed):
 
     manager: Hostname = "wazuh"
     interface: Interface = "IF0"
-    enrollment_port: Port = 1515
     #: Hosts that run an agent and get the enrollment password: an explicit
     #: allowlist (plant.yaml derives it from the conduits to the manager).
     #: Empty means none.
@@ -204,6 +206,48 @@ def malcolm_password_problem(value: str) -> str | None:
     return None
 
 
+#: InfluxDB's setup API refuses any other length.
+INFLUX_PASSWORD_LENGTH: tuple[int, int] = (8, 72)
+#: What cm_vendor_sql.py on dmz-jump takes for the vendor's passwords and TOTP
+#: key. With any other value the Guacamole stack does not start there.
+VENDOR_PASSWORD: re.Pattern[str] = re.compile(r"^[A-Za-z0-9._-]{8,128}$")
+VENDOR_TOTP: re.Pattern[str] = re.compile(r"^[A-Z2-7]{16,64}$")
+
+
+def influx_password_problem(value: str) -> str | None:
+    """Why ``value`` is not a password for InfluxDB, or None."""
+    low, high = INFLUX_PASSWORD_LENGTH
+    if not low <= len(value) <= high:
+        return f"the InfluxDB password must have {low} to {high} characters"
+    return None
+
+
+def vendor_password_problem(value: str) -> str | None:
+    """Why ``value`` is not a password for the vendor's accounts, or None."""
+    if not VENDOR_PASSWORD.fullmatch(value):
+        return "a vendor password must have 8 to 128 characters: letters, digits, and . _ -"
+    return None
+
+
+def vendor_totp_problem(value: str) -> str | None:
+    """Why ``value`` is not a TOTP key for the vendor's account, or None."""
+    if not VENDOR_TOTP.fullmatch(value):
+        return "the vendor TOTP key must be 16 to 64 Base32 characters (A to Z, 2 to 7)"
+    return None
+
+
+#: The rule of each service that is stricter than SECRET_CHARS, by field. It is
+#: checked here because the VM that refuses a value only says so in its journal.
+SECRET_RULES: dict[str, Callable[[str], str | None]] = {
+    "influx_password": influx_password_problem,
+    "malcolm_password": malcolm_password_problem,
+    "wazuh_password": wazuh_password_problem,
+    "vendor_guac_password": vendor_password_problem,
+    "vendor_ews_password": vendor_password_problem,
+    "vendor_totp_secret": vendor_totp_problem,
+}
+
+
 class Secrets(Closed):
     """Range-only credentials. Each one that is not set is generated once per
     experiment and kept in the experiment directory, never logged."""
@@ -217,24 +261,17 @@ class Secrets(Closed):
             )
         return value
 
-    @field_validator("wazuh_password")
+    @field_validator(*SECRET_RULES)
     @classmethod
-    def _wazuh_policy(cls, value: SecretStr | None) -> SecretStr | None:
-        problem: str | None = (
-            None if value is None else wazuh_password_problem(value.get_secret_value())
-        )
-        if problem:
-            raise ValueError(problem)
-        return value
-
-    @field_validator("malcolm_password")
-    @classmethod
-    def _malcolm_policy(cls, value: SecretStr | None) -> SecretStr | None:
-        problem: str | None = (
-            None if value is None else malcolm_password_problem(value.get_secret_value())
-        )
-        if problem:
-            raise ValueError(problem)
+    def _service_rule(
+        cls, value: SecretStr | None, info: ValidationInfo
+    ) -> SecretStr | None:
+        if value is not None:
+            problem: str | None = SECRET_RULES[str(info.field_name)](
+                value.get_secret_value()
+            )
+            if problem:
+                raise ValueError(problem)
         return value
 
     openplc_password: SecretStr | None = None
@@ -290,7 +327,7 @@ class AppMetadata(Block):
     secrets: Secrets = Field(default_factory=Secrets)
     #: WireGuard keys of the scenario's ``wireguard`` app: ``generate`` replaces
     #: the committed (plantgen, fixed-seed) keys with per-experiment ones at
-    #: configure; ``scenario`` keeps them.
+    #: configure and pre-start; ``scenario`` keeps them.
     wireguard_keys: Literal["generate", "scenario"] = "generate"
     #: Ridgeline's technicians (DESIGN.md 13): each gets a named Guacamole
     #: account with its own TOTP key and a named EWS account, instead of one
@@ -329,8 +366,8 @@ class OpcUa(Closed):
     #: localhost endpoint refuses remote clients.
     interface: Interface = "IF0"
     #: Debug map of the compiled program, relative to the topology directory.
-    #: Without it the app reads ``debug_map.json`` from the program ZIP, then
-    #: from ``plc/<program>/debug_map.json``.
+    #: Without it the app reads ``debug_map.json`` from the program ZIP, where
+    #: plc/common/build_zip.sh puts it.
     debug_map: SafeRelPath | None = None
     cycle_time_ms: Annotated[int, Field(ge=10, le=60000)] = 100
 
@@ -353,7 +390,6 @@ class OpenPlcHost(HostBase):
     northbound: Literal["modbus_slave", "opcua", "s7comm"] | None = None
     opcua: OpcUa = Field(default_factory=OpcUa)
     s7comm: S7Comm = Field(default_factory=S7Comm)
-    rest_port: Port = 8443
     compile_timeout: Annotated[int, Field(ge=60, le=7200)] = 900
 
 

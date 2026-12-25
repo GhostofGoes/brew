@@ -40,11 +40,13 @@ check them as they are injected. Values reach them through rendered
 docker build -t cherrymountain-phenix apps
 ```
 
-By default the image is `FROM ghcr.io/sandialabs/sceptre-phenix/phenix:main`,
-pinned by digest. It already has phenix-apps and every dependency, so the
-package installs with `--no-deps`. DESIGN.md 16 runs the range on the phenix
-fork, built with the forked sceptre-phenix-apps (`APPS_REPO`, `APPS_BRANCH`).
-Build that image first, then name it with the `PHENIX_IMAGE` build argument
+By default the image is `FROM` the upstream release
+`ghcr.io/sandialabs/sceptre-phenix/phenix:v2026.12.02`, pinned by digest. It already
+has phenix-apps and every dependency, so the package installs with `--no-deps`.
+DESIGN.md 16 runs the range on the phenix fork, built with the forked
+sceptre-phenix-apps (`APPS_REPO`, `APPS_BRANCH`). The image that the fork publishes
+has the phenix-apps of sandialabs' `main` instead, so it does not replace this build.
+Build the image first, then name it with the `PHENIX_IMAGE` build argument
 (a locally built image has no registry digest to pin):
 
 ```shell
@@ -52,7 +54,10 @@ docker build --build-arg PHENIX_IMAGE=phenix:cherrymountain \
   -t cherrymountain-phenix apps
 ```
 
-[USER_GUIDE.md](../USER_GUIDE.md) has the whole sequence. The package needs
+[tests/integration/phenix_image.sh](../tests/integration/phenix_image.sh) builds the
+image and runs the app's `configure` and `pre-start` stages in it, on the default base
+or on the one in `PHENIX_IMAGE`. The phenix image workflow runs it for each change of
+`apps/`. [USER_GUIDE.md](../USER_GUIDE.md) has the whole sequence. The package needs
 nothing from the fork: where the fork has a helper upstream lacks
 (`utils.is_headnode`), the package falls back.
 
@@ -85,12 +90,11 @@ python3 -I cherrymountain_apps/cherrymountain/tests/build_fixtures.py
 - **Scenario order:** `ot-sim`, `cherrymountain`, `helics`; and, where the scenario
   has one, `mirror` before `cherrymountain`, so the mirror's GRE ports are recorded
   when this app's post-start sets `df_default=false` on them.
-- **Event API** (cherrymountain_sim on sim-ctl, guest port 8080):
+- **Event API** (cherrymountain_sim on sim-ctl, guest port 8081):
   `GET /api/v1/health`, `POST /api/v1/events` (`{"event": <kind>, ...}`), and
   `GET /api/v1/kpis` (see `cherrymountain/kpi.py` for the fields).
 - **Program ZIPs:** `topology/phenix-injects/openplc/<program>.zip` for ci and
   `topology/phenix-injects/openplc/<variant>/<program>.zip` for full and lite; an OPC UA
-  PLC also needs its compile's `debug_map.json`, inside the ZIP or at
-  `plc/<program>/debug_map.json`.
+  PLC also needs its compile's `debug_map.json` inside the ZIP.
 - **BBMD:** the topology injects `cm-bbmd.service` and its settings from
   `topology/phenix-injects/bbmd/`; the app only checks the BBMD hosts.

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -83,8 +84,46 @@ def test_failure_exits_nonzero_and_logs_json(experiment: dict[str, Any]) -> None
     assert any("metadata.type: not a known host type" in m for m in messages)
 
 
-def test_unknown_stage_is_refused(experiment: dict[str, Any]) -> None:
-    assert run_cli("start", experiment).returncode == 2
+def test_an_unknown_stage_passes_the_experiment_through(
+    experiment: dict[str, Any],
+) -> None:
+    """phenix runs every stage of every app, so a stage that phenix adds later
+    must pass through an app that does not know it: the experiment comes back
+    unchanged, with a warning and no error."""
+    proc = run_cli("start", experiment)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == experiment
+    logs = [json.loads(line) for line in proc.stderr.splitlines()]
+    assert any(
+        entry["level"] == "WARNING" and "Unknown stage 'start'" in entry["msg"]
+        for entry in logs
+    )
+
+
+def test_the_post_launch_stage_changes_nothing(experiment: dict[str, Any]) -> None:
+    """phenix has a post-launch stage, and this app has no work in it."""
+    proc = run_cli("post-launch", experiment)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == experiment
+
+
+def test_the_app_tests_the_ci_slice_and_the_guide_use_one_phenix_apps_commit() -> None:
+    """The ci slice renders ot-sim with phenix-apps too, from the commit that
+    these tests ran against, and the user guide names that commit."""
+    repo: Path = Path(__file__).parents[4]
+    hook = re.search(
+        r"sceptre-phenix-apps@([0-9a-f]{40})#", (repo / "prek.toml").read_text()
+    )
+    slice_pin = re.search(
+        r"^PHENIX_APPS_COMMIT=([0-9a-f]{40})$",
+        (repo / "tests" / "integration" / "ci_slice_docker.sh").read_text(),
+        re.MULTILINE,
+    )
+    guide = re.search(
+        r"--build-arg APPS_REF=([0-9a-f]{40}) ", (repo / "USER_GUIDE.md").read_text()
+    )
+    assert hook is not None and slice_pin is not None and guide is not None
+    assert hook[1] == slice_pin[1] == guide[1]
 
 
 def readme_blocks() -> list[Any]:

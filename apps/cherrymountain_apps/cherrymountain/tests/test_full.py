@@ -1,4 +1,4 @@
-"""The full variant: plant.yaml against the 43-node topology, and the
+"""The full variant: plant.yaml against the full topology, and the
 renderers whose inputs exist for it, the five PLC program ZIPs included. (The
 full FUXA projects are built here too; test_full_prestart.py renders every
 host in one pass.)"""
@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from phenix_apps.common.error import AppError
+from phenix_apps.common.logger import logger
 
 from cherrymountain_apps.cherrymountain import render
 from cherrymountain_apps.cherrymountain.metadata import (
@@ -28,7 +31,9 @@ from cherrymountain_apps.cherrymountain.tests.conftest import (
     ROOT,
     RunApp,
     app_block,
+    node,
 )
+from cherrymountain_apps.plantevent import plantevent
 
 FULL: dict[str, Any] = json.loads(
     (HERE / "fixtures" / "experiment-full.json").read_text()
@@ -75,6 +80,46 @@ def test_full_plant_matches_the_topology(run_app: RunApp, full: dict[str, Any]) 
         count = sum(1 for spec in plant.federates.values() if spec.host == host)
         assert value == [{"broker": "sim-ctl|mgmt", "fed-count": count}], host
     assert "sim-ctl" in annotations
+
+
+def test_soh_unit_checks_pass_only_for_an_active_unit(
+    run_app: RunApp, full: dict[str, Any], tmp_path: Path
+) -> None:
+    """phenix's custom tests look for the wanted text anywhere in the output
+    (strings.Contains), and "inactive" contains "active"."""
+    app = run_app("configure", exp=full)
+    checks = {
+        (host.hostname, test.name): test
+        for host in app.app.hosts
+        for test in (host.metadata.get("sohProfile") or {}).get("customTests") or []
+        if "is-active" in test.testScript
+    }
+    assert ("historian", "influxdb-provisioned") in checks
+    fake = tmp_path / "systemctl"
+    fake.write_text('#!/bin/sh\necho "$STATE"\n')
+    fake.chmod(0o755)
+    for name, test in checks.items():
+        for state in ("active", "inactive", "activating", "deactivating", "failed", "unknown"):
+            out = subprocess.run(
+                ["bash", "-c", test.testScript],
+                env={"PATH": f"{tmp_path}:/usr/bin:/bin", "STATE": state},
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout
+            assert (test.testStdout in out) is (state == "active"), (name, state)
+
+
+def test_a_sim_host_without_a_federate_loses_the_annotation(
+    run_app: RunApp, full: dict[str, Any]
+) -> None:
+    """phenix keeps the annotation of an earlier start in the stored experiment,
+    and the broker would wait for a federate that no host runs."""
+    stored = run_app("configure", exp=full).experiment.to_dict()
+    host = next(h for h in app_block(stored)["hosts"] if h["hostname"] == "sim-power")
+    host["metadata"]["federates"] = []
+    node = run_app("configure", exp=stored).extract_node("sim-power")
+    assert "helics/federate" not in (node.get("annotations") or {})
 
 
 def test_full_federate_count_includes_the_weather_federate_on_sim_ctl(
@@ -216,7 +261,7 @@ def test_full_sim_ctl_runs_cm_viz_on_loopback(ctx: Context) -> None:
     assert isinstance(sim_ctl, SimCtlHost)
     injects = {i.dst: i for i in render.render_sim(ctx, "sim-ctl", sim_ctl)}
     values = env(Path(injects["/etc/default/cm-viz"].src))
-    assert values["CM_VIZ_SIMCTL_URL"] == "http://127.0.0.1:8080"
+    assert values["CM_VIZ_SIMCTL_URL"] == "http://127.0.0.1:8081"
     assert values["CM_VIZ_PORT"] == "8090"
     unit = Path(injects["/etc/systemd/system/cm-viz.service"].src).read_text()
     assert "--host 127.0.0.1" in unit
@@ -226,6 +271,37 @@ def test_full_sim_ctl_runs_cm_viz_on_loopback(ctx: Context) -> None:
     assert isinstance(proc, SimFederateHost)
     dsts = {i.dst for i in render.render_sim(ctx, "sim-process", proc)}
     assert "/etc/default/cm-viz" not in dsts
+
+
+def test_every_client_looks_for_the_event_api_where_it_is_served(
+    run_app: RunApp, full: dict[str, Any], ctx: Context
+) -> None:
+    """The weather federate serves the event API; cm-viz, the KPI reader,
+    plantevent, and the autotunnel entry of a white cell user are its clients,
+    and the state of health looks for its listener.
+    The HELICS root broker's web server has 8080 on the same host."""
+    plant = ctx.sources.plant()
+    port: int = plant.spec.federate_sim["weather"]["event_api_port"]
+    assert port != 8080
+    assert ctx.app.sim_ctl.event_port == port
+    assert plantevent.SimCtl().port == port
+    listeners: list[str] = plant.file.soh.host_profiles["sim-ctl"].listeners
+    assert f":{port}" in listeners and ":8080" not in listeners
+    assert (
+        f"18080:{port}"
+        in node(full, "sim-ctl")["annotations"]["phenix/startup-autotunnel"]
+    )
+    app_block(full)["metadata"]["simCtl"] = {"eventPort": port + 1}
+    lines: list[str] = []
+    sink: int = logger.add(
+        lambda m: lines.append(str(m)), level="ERROR", format="{message}"
+    )
+    try:
+        with pytest.raises(AppError):
+            run_app("configure", exp=full)
+    finally:
+        logger.remove(sink)
+    assert "metadata.simCtl.eventPort: differs from plant.yaml" in "\n".join(lines)
 
 
 def test_full_mgmt_policy_covers_every_mgmt_member(ctx: Context) -> None:
@@ -255,7 +331,7 @@ def test_a_zip_built_for_another_variant_warns(ctx: Context) -> None:
         "plc-cellar", ctx.sources.plc_conf_dir("plc-cellar")
     )
     if drift:
-        assert any("rebuild it for this variant" in line for line in lines)
+        assert any("rebuild it with plc/common/build_zip.sh plc-cellar --variant full" in line for line in lines)
     else:
         assert lines == []
 

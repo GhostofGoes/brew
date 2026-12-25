@@ -28,6 +28,8 @@ from .metadata import (
 )
 from .render import (
     BACNET_PROCESSES,
+    INFLUX_PORT,
+    OPENPLC_PORT,
     Context,
     bacnet_endpoint,
     fuxa_daq,
@@ -179,7 +181,7 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
     tests: list[dict[str, str]] = []
 
     if isinstance(md, OpenPlcHost):
-        listeners.append(f":{md.rest_port}")
+        listeners.append(f":{OPENPLC_PORT}")
         nb: str = northbound(ctx, hostname, md)
         if nb == "modbus_slave":
             listeners.append(":502")
@@ -190,7 +192,7 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
         tests.append(
             _test(
                 "openplc-program-running",
-                OPENPLC_RUNNING.format(port=md.rest_port),
+                OPENPLC_RUNNING.format(port=OPENPLC_PORT),
                 "STATUS:RUNNING",
             )
         )
@@ -242,12 +244,14 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
             processes.append("cherrymountain_sim")
     elif isinstance(md, HistorianHost):
         h = ctx.app.historian
-        listeners += [f":{h.influx_port}", f":{h.grafana_port}", f":{h.mqtt_port}"]
+        listeners += [f":{INFLUX_PORT}", f":{h.grafana_port}", f":{h.mqtt_port}"]
         tests.append(
             _test(
                 "influxdb-provisioned",
-                "systemctl is-active cm-historian-provision.service\n",
-                "active",
+                # phenix looks for the wanted text anywhere in the output, and
+                # "inactive" contains "active"; no other state has this prefix.
+                'echo "state=$(systemctl is-active cm-historian-provision.service)"\n',
+                "state=active",
             )
         )
         for fuxa_md in ctx.hosts_of(FuxaHost).values():

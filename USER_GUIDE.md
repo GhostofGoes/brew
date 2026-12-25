@@ -140,6 +140,14 @@ clone of step 3.
      -t phenix:cherrymountain .
    ```
 
+   This build takes the newest commit of the apps branch. The tests of this
+   repository ran with one commit of it. If the app of the range fails with a
+   newer one, build again with this line added:
+
+   ```shell
+     --build-arg APPS_REF=4bde0bd0a79b9d279c43ad7015b2c043a19d19d7 \
+   ```
+
 2. Add the app of the range (`cherrymountain`) and its SCORCH component
    (`plantevent`) on top. SCORCH is the part of phenix that runs scripted
    scenarios.
@@ -317,7 +325,7 @@ Then do these steps in order:
    they were still starting. Run the checks again with this command:
 
    ```shell
-   docker exec phenix phenix experiment trigger running cherrymountain-ci soh
+   docker exec phenix phenix experiment trigger cherrymountain-ci running soh
    ```
 
 3. Make sure that the simulation runs (`lite` and `full`). Start the tunneler
@@ -339,8 +347,10 @@ Then do these steps in order:
    docker exec phenix phenix config get experiment/cherrymountain-ci -o json -p | grep -A40 '"cherrymountain"'
    ```
 
-   Look for `"provisioned": "n/m"`. For each host, look for `provisioned`,
-   `pending`, `failed`, or `unreachable`.
+   Look for `"provisioned": "n/m"`. The two numbers are equal when every host
+   is ready. For each host, look for `provisioned`, `pending`, `failed`, or
+   `unreachable`. The app has nothing to examine on a `not-checked` host, and
+   does not count it.
 
 5. Make sure that the mirror option is set (`full`). This command must print
    `"dfDefault": "set"`:
@@ -841,12 +851,14 @@ docker exec phenix phenix experiment delete cherrymountain-lite    # remove it, 
   historian, the batch count of the batch engine, the Malcolm and Wazuh data,
   and the Guacamole recordings. The passwords stay. Export what you want to
   keep before you stop.
-- A stop writes its exports to
-  `/phenix/images/<experiment>/files/cherrymountain/`.
+- A stop writes its exports to a new folder in
+  `/phenix/images/<experiment>/files/cherrymountain/`, named from the start
+  time of the run (`20261224T220000Z`, in UTC). phenix does not remove these
+  folders. Delete the ones that you do not need.
 - After a `phenix experiment start` from the command line, the five-minute
   status refresh of the app does not run. Start with `workflow apply` or from
   the phenix page. As an alternative, refresh by hand:
-  `docker exec phenix phenix experiment trigger running <experiment> cherrymountain`.
+  `docker exec phenix phenix experiment trigger <experiment> running cherrymountain`.
 - The simulation ends after 7 days (24 hours in `ci`). For a longer exercise,
   stop and start the experiment.
 

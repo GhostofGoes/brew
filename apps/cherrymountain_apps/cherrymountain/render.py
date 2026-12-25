@@ -47,6 +47,10 @@ TEMPLATES: Final[Path] = Path(__file__).parent / "templates"
 STARTUP: Final[str] = "/etc/phenix/startup"
 CONF_DIR: Final[str] = "/etc/cherrymountain"
 OPENPLC_DIR: Final[str] = "/opt/cherrymountain/openplc"
+#: Ports that the images leave at the service's own default. No option moves the
+#: service, so they are no metadata either.
+INFLUX_PORT: Final[int] = 8086
+OPENPLC_PORT: Final[int] = 8443
 #: plant.yaml northbound -> OpenPLC plugin.
 NORTHBOUND_PLUGIN: Final[dict[str, str]] = {
     "modbus": "modbus_slave",
@@ -160,8 +164,12 @@ def env_file(values: dict[str, str | int]) -> str:
                 f"environment value for {key} has a character the file cannot hold"
             )
         # Operator-set secrets are limited to shell-safe characters
-        # (metadata.SECRET_CHARS), so only spaces need quoting here.
-        lines.append(f'{key}="{text}"' if " " in text else f"{key}={text}")
+        # (metadata.SECRET_CHARS), so only a space and a tilde need quotes: the
+        # shell expands `~` at the start of a value and after a colon. Quoting
+        # every value would break cm_vendor_sql.py and cm_vendor_session.py,
+        # which read ridgeline.env without removing quotes.
+        quote: str = '"' if set(text) & {" ", "~"} else ""
+        lines.append(f"{key}={quote}{text}{quote}")
     return "\n".join(lines) + "\n"
 
 
@@ -270,9 +278,9 @@ def s7comm_config(layout: dict[str, Any], port: int) -> dict[str, Any]:
     DB3 %MW, DB4 %IX, DB5 %QX, each from buffer 0. The bit images take one byte
     per eight bits (``DB4.DBX<byte>.<bit>``).
 
-    TODO(verify): the openplc-v4 spike exercised only ``int_output`` and
-    ``int_input``; the memory and bit mappings follow the v4.3.2 plugin source
-    (s7comm_config.c), not a run.
+    The mapping types are the ones in the v4.3.2 plugin's source
+    (s7comm_config.c). ``int_output`` and ``int_input`` ran in the openplc-v4
+    spike; the memory and bit mappings have not run.
     """
     qw: int = int(layout["holding_registers"]["qw_count"])
     iw: int = int(layout["input_registers"]["iw_count"])
@@ -325,7 +333,7 @@ def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injecti
         Injection(
             src=zip_path,
             dst=f"{OPENPLC_DIR}/{program}.zip",
-            description=f"{program} program ZIP (plc/{program}/build_zip.sh)",
+            description=f"{program} program ZIP ({src.zip_builder(program)})",
         )
     )
 
@@ -336,7 +344,7 @@ def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injecti
         # variables were compiled against these maps (DESIGN.md 12.6).
         logger.warning(
             f"{hostname}: the {program} ZIP was built with other plugin configs than "
-            f"plant/generated/{src.variant} ({', '.join(stale)}); rebuild it for this variant"
+            f"plant/generated/{src.variant} ({', '.join(stale)}); rebuild it with {src.zip_builder(program)}"
         )
     for plugin in ("modbus_master", "modbus_slave"):
         path: Path = plantgen_dir / f"{plugin}.json"
@@ -410,7 +418,7 @@ def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injecti
             {
                 "OPENPLC_USER": OPENPLC_USER,
                 "OPENPLC_PASSWORD": ctx.creds.openplc_password.get_secret_value(),
-                "OPENPLC_PORT": md.rest_port,
+                "OPENPLC_PORT": OPENPLC_PORT,
                 "OPENPLC_COMPILE_TIMEOUT": md.compile_timeout,
                 "CM_PLC_ZIP": f"{OPENPLC_DIR}/{program}.zip",
                 "CM_PLC_CONF": f"{OPENPLC_DIR}/conf",
@@ -549,10 +557,11 @@ def fuxa_settings(ctx: Context, hostname: str, md: FuxaHost) -> dict[str, Any]:
                 f"{hostname} sends DAQ to InfluxDB, but the app has no historian host"
             )
         hist_name, hist_md = next(iter(historians.items()))
-        # TODO(verify): FUXA's InfluxDB 2 DAQ store keys against server/runtime/storage.
+        # The keys that FUXA reads at the cm-fuxa pin
+        # (server/runtime/storage/influxdb/index.js).
         settings["daqstore"] = {
             "type": "influxDB",
-            "url": f"http://{ctx.ip(hist_name, hist_md.interface)}:{ctx.app.historian.influx_port}",
+            "url": f"http://{ctx.ip(hist_name, hist_md.interface)}:{INFLUX_PORT}",
             "organization": ctx.app.historian.org,
             "bucket": md.bucket or md.role,
             "credentials": {"token": ctx.creds.influx_token.get_secret_value()},
@@ -850,7 +859,7 @@ def grafana_datasources(ctx: Context) -> dict[str, Any]:
                 "uid": f"cm-influx-{bucket}",
                 "type": "influxdb",
                 "access": "proxy",
-                "url": f"http://127.0.0.1:{h.influx_port}",
+                "url": f"http://127.0.0.1:{INFLUX_PORT}",
                 "isDefault": index == 0,
                 "jsonData": {
                     "version": "Flux",
@@ -1083,7 +1092,7 @@ def render_historian(ctx: Context, hostname: str, md: HistorianHost) -> list[Inj
         out / "cm-historian.env",
         env_file(
             {
-                "INFLUX_HOST": f"http://127.0.0.1:{h.influx_port}",
+                "INFLUX_HOST": f"http://127.0.0.1:{INFLUX_PORT}",
                 "INFLUX_ORG": h.org,
                 "INFLUX_TOKEN": ctx.creds.influx_token.get_secret_value(),
                 "INFLUX_PASSWORD": ctx.creds.influx_password.get_secret_value(),
@@ -1106,7 +1115,7 @@ def render_historian(ctx: Context, hostname: str, md: HistorianHost) -> list[Inj
         out / "telegraf.conf",
         mako(
             "telegraf.conf.mako",
-            influx_port=h.influx_port,
+            influx_port=INFLUX_PORT,
             org=h.org,
             bucket="oee" if "oee" in h.buckets else h.buckets[-1],
             mqtt_port=h.mqtt_port,
@@ -1780,7 +1789,6 @@ def render_wazuh(ctx: Context) -> dict[str, list[Injection]]:
             env_file(
                 {
                     "WAZUH_MANAGER": manager_ip,
-                    "WAZUH_ENROLLMENT_PORT": cfg.enrollment_port,
                     "WAZUH_AGENT_GROUP": group,
                     "WAZUH_REGISTRATION_PASSWORD": password,
                 }
@@ -1896,7 +1904,6 @@ def render_mgmt(ctx: Context) -> dict[str, list[Injection]]:
                 peers=peers,
                 broker_ports=broker_ports,
                 federate_ports=federate_ports,
-                opensearch_port=policy.opensearch_port,
             ),
         )
         # phenix does not rename the guest's NICs, so the topology's interface

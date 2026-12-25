@@ -31,7 +31,7 @@ belongs to the process that starts the experiment:
 - A plain `phenix experiment start <name>` from the CLI does not. Pass
   `--honor-run-periodically` (the command then stays in the foreground until
   the experiment stops), or run the stage by hand:
-  `phenix experiment trigger running <name> cherrymountain`. Name the app:
+  `phenix experiment trigger <name> running cherrymountain`. Name the app:
   without it the command runs the `running` stage of every app, and the
   `scorch` app's is SCORCH run 0.
 
@@ -40,9 +40,9 @@ belongs to the process that starts the experiment:
 | Stage | What it does |
 |---|---|
 | configure | Validates the metadata (strict Pydantic models), loads `plant.yaml` for `variant` through plantgen, and checks it against the topology: every plant host of the variant exists, and each of its interfaces has the plant.yaml name, address, prefix length, and VLAN. Annotates each sim node that runs federates with `helics/federate: [{broker: sim-ctl\|mgmt, fed-count: N}]`. Writes each host's `sohProfile` (processes, listeners, custom tests) into this app's host metadata, where phenix's soh app reads it |
-| pre-start | Validates again, then renders the files below into `<experiment dir>/cherrymountain/<host>/` and injects them. An injection replaces any other injection to the same destination, so a rendered file wins over a static one in the topology. `injections.json` lists what went where |
-| post-start, running | Runs `systemctl is-active` for each host's provisioning units through cc (short timeouts; never blocks on a VM that has not booted) and reads the plant KPIs from the sim-ctl event API. Writes both to `status.apps.cherrymountain`. miniccc runs a command without a shell, so the check is the plain unit list. phenix stops the experiment when a post-start stage fails, so post-start records an error it cannot work around (`error: <type>` in the status) instead of failing; `running` reports it to its caller. When the scenario has a `mirror` app, both stages first set `options:df_default=false` on its GRE ports ([Mirror ports](#mirror-ports)) |
-| cleanup | Runs the export scripts on the FUXA hosts and the historian, and copies `fuxa-export.tar.gz` (alarm history from the API, plus FUXA's `_db` with the alarm and SQLite DAQ stores) and `influx-backup.tar.gz` to `<files>/cherrymountain/<host>-<file>`. A failed export is logged and recorded, and does not fail the stage |
+| pre-start | Validates again, then renders the files below into `<experiment dir>/cherrymountain/<host>/` and injects them. An injection replaces any other injection to the same destination, so a rendered file wins over a static one in the topology. phenix keeps the injections of a start in the stored experiment, so this stage first removes the ones it made at the start before: a file that the settings no longer ask for does not stay on the VM. The static file it once replaced does not come back, so change settings in the scenario and run `phenix workflow apply`, which resets the topology. `injections.json` lists what went where |
+| post-start, running | Runs `systemctl is-active` for each host's provisioning units through cc (short timeouts; never blocks on a VM that has not booted) and reads the plant KPIs from the sim-ctl event API. Writes both to `status.apps.cherrymountain`. miniccc runs a command without a shell, so the check is the plain unit list. phenix stops the experiment when a post-start stage fails, so post-start records an error it cannot work around (`error: <type>` in the status, until a later pass succeeds) instead of failing; `running` reports it to its caller. When the scenario has a `mirror` app, both stages first set `options:df_default=false` on its GRE ports ([Mirror ports](#mirror-ports)) |
+| cleanup | Runs the export scripts on the FUXA hosts and the historian, and copies `fuxa-export.tar.gz` (alarm history from the API, plus FUXA's `_db` with the alarm and SQLite DAQ stores) and `influx-backup.tar.gz` to `<files>/cherrymountain/<start time>/<host>-<file>`: one folder per run, named from the run's start in UTC (`20261224T220000Z`), so the next stop does not replace it. The folders add up; delete the ones you do not need. A start that failed before phenix recorded its start time exports nothing, and a VM that does not exist is skipped. A failed export is logged and recorded, and does not fail the stage |
 
 ## Inputs it reads
 
@@ -73,14 +73,13 @@ App block:
 | `variant` | name | required | plant.yaml variant (`ci`, `lite`, `full`) |
 | `sourceDir` | absolute path | `/phenix/topologies/cherrymountain-brewery` | The topology directory (`topology/` of this repository) |
 | `simCtl.hostname` | hostname | `sim-ctl` | HELICS root broker and event API host |
-| `simCtl.eventPort` | port | `8080` | Event API port inside sim-ctl |
+| `simCtl.eventPort` | port | `8081` | Event API port inside sim-ctl. The weather federate serves it on plant.yaml's `federate_sim.weather.event_api_port`, and configure fails when the two differ. sim-ctl's autotunnel entry (`18080:8081` in `topology-core.yml`) and plantevent's `sim_ctl.port` need the same port. Not 8080: the HELICS broker's web server listens there |
 | `simCtl.timeout` | seconds | `10` | Event API request timeout |
 | `simCtl.vizPort` | port | `8090` | cm-viz, the white cell's 3D view, on 127.0.0.1 in sim-ctl (DESIGN.md 15.10) |
 | `mgmt.enabled` | bool | `true` | Inject the MGMT nftables policy |
 | `mgmt.interface` | interface | `mgmt` | The topology's name of the MGMT interface. It is not the guest's device name (phenix does not rename NICs): the startup hook finds the device by the host's MGMT address |
 | `mgmt.brokerPorts` | ports | `[23404, 23405, 23406]` | HELICS broker ports on sim-ctl |
 | `mgmt.federatePortMin`, `mgmt.federatePortMax` | ports | `23407`, `23999` | HELICS federate core ports, which the broker connects back to. Nothing pins them: the broker assigns each core one, counted up per host from just above its own ports (23414 in HELICS 3.6), so keep the range starting right after the broker ports |
-| `mgmt.opensearchPort` | port | `9200` | Ground-truth OpenSearch on sim-ctl |
 | `mgmt.exclude` | hostnames | `[]` | MGMT members that keep no policy |
 | `historian.org` | name | `cherrymountain` | InfluxDB organization |
 | `historian.buckets` | names | `[scada, bas, oee]` | InfluxDB buckets |
@@ -88,13 +87,13 @@ App block:
 | `historian.recordsBucket` | name | `records` | The TTB records bucket (DESIGN.md 12.4): a daily InfluxDB task copies the last value of each `recordsTags` series from `scada` into it; empty turns it off |
 | `historian.recordsRetentionHours` | integer | `26280` (3 years) | The records bucket's retention (27 CFR 25.300, C.R.S. 44-3-503(6)) |
 | `historian.recordsTags` | Flux regular expression | packaging counts and rejects, BBT levels, fermenter extract | The tag names copied into the records bucket |
-| `historian.influxPort`, `grafanaPort`, `mqttPort` | ports | `8086`, `3000`, `1883` | Historian services |
+| `historian.grafanaPort`, `historian.mqttPort` | ports | `3000`, `1883` | Historian services. Another port also needs another conduit in `plant.yaml` and, for Grafana, another autotunnel entry; the same is true of a FUXA host's `port`. InfluxDB stays on 8086 |
 | `historian.mqttTopicRoot` | topic | `cherrymountain/frontrange` | PackTags topic root |
 | `wazuh.manager` | hostname | `wazuh` | Wazuh manager; no `wazuh` block means no Wazuh files |
-| `wazuh.interface`, `wazuh.enrollmentPort` | interface, port | `IF0`, `1515` | Where agents enroll |
+| `wazuh.interface` | interface | `IF0` | The manager's interface, where agents enroll (TCP 1515) |
 | `wazuh.agents` | hostnames | `[]` | The hosts that run an agent and get the enrollment password: an explicit allowlist (plantgen writes it from plant.yaml `app.wazuh.agents`). Empty enrolls nobody |
-| `secrets.*` | string | generated | `openplcPassword`, `fuxaPassword`, `fuxaOperatorPassword`, `fuxaJwtSecret`, `influxPassword`, `influxToken`, `grafanaPassword`, `guacamolePassword`, `wazuhEnrollment`, `malcolmPassword`, `wazuhPassword`, `vendorGuacPassword`, `vendorTotpSecret` (Base32), `vendorEwsPassword` |
-| `wireguardKeys` | `generate` or `scenario` | `generate` | `generate` replaces the scenario's `wireguard` keys (plantgen's fixed-seed keys) with per-experiment ones at configure |
+| `secrets.*` | string | generated | `openplcPassword`, `fuxaPassword`, `fuxaOperatorPassword`, `fuxaJwtSecret`, `influxPassword`, `influxToken`, `grafanaPassword`, `guacamolePassword`, `wazuhEnrollment`, `malcolmPassword`, `wazuhPassword`, `vendorGuacPassword`, `vendorTotpSecret`, `vendorEwsPassword`; the rules are in [Credentials](#credentials) |
+| `wireguardKeys` | `generate` or `scenario` | `generate` | `generate` replaces the scenario's `wireguard` keys (plantgen's fixed-seed keys) with per-experiment ones, at configure and at every pre-start |
 | `verify.timeout`, `verify.clientGrace` | seconds | `15`, `5` | Per-check timeouts in post-start and running |
 | `verify.recheck` | `unprovisioned` or `all` | `unprovisioned` | Which hosts `running` asks again. A check sets minimega's cc filter, which is one per namespace, for a moment; a command that phenix's soh app or a SCORCH component sends from another process in that moment goes to the wrong VM. So by default a host is not asked again once it is `provisioned` (the state is then kept until the next start), and a settled plant gets no cc commands from this app. `all` asks every host on every pass. State of health is the check for a service that stops later |
 | `vendorTechnicians` | list of short names | `[akim, jdiaz]` | Ridgeline's technicians: each gets a named Guacamole account (`ridgeline-<name>`) with its own TOTP key and its own EWS account (DESIGN.md 13). The first is the one vendor-ws's scripted session signs in as |
@@ -104,7 +103,7 @@ Host metadata, selected by `type`:
 
 | `type` | Fields (defaults) | Renders |
 |---|---|---|
-| `openplc` | `program` (the hostname), `northbound` (plant.yaml's: `modbus_slave`, `opcua`, `s7comm`), `opcua.port` (4840), `opcua.interface` (IF0), `opcua.debugMap`, `opcua.cycleTimeMs` (100), `s7comm.port` (102), `restPort` (8443), `compileTimeout` (900) | Program ZIP, `conf/modbus_master.json` and `modbus_slave.json` (plantgen), `conf/opcua.json` (from the compiled program's debug map) or `conf/s7comm.json`, `/etc/default/cm-openplc`, the provisioning script, unit, and boot hook |
+| `openplc` | `program` (the hostname), `northbound` (plant.yaml's: `modbus_slave`, `opcua`, `s7comm`), `opcua.port` (4840), `opcua.interface` (IF0), `opcua.debugMap`, `opcua.cycleTimeMs` (100), `s7comm.port` (102), `compileTimeout` (900) | Program ZIP, `conf/modbus_master.json` and `modbus_slave.json` (plantgen), `conf/opcua.json` (from the compiled program's debug map) or `conf/s7comm.json`, `/etc/default/cm-openplc`, the provisioning script, unit, and boot hook |
 | `fuxa` | `role` (`scada`), `project` (built), `expectDevices` (every project device), `daq` (`auto`: InfluxDB when the app has a historian, else SQLite), `bucket` (the role), `port` (1881) | Project JSON, `mysettings.json` (secure mode, JWT secret, DAQ store, no Node-RED), `/etc/default/cm-fuxa` (the `admin` and `operator` passwords), the provisioning script, unit, and hook, `cm-export-fuxa`, and the brand: the tab icon, the mark, and `66-fuxa-brand.sh` with `FUXA_TITLE` ("CherryMountain Brewery SCADA" or "... BAS") |
 | `rio` | `telnet` (`interface` IF0, `port` 23, `banner` default) | Nothing, unless `telnet` is set: then the ot-sim `config.xml` the ot-sim app rendered gets the telnet module (relay-main). Checked otherwise (ot-sim devices of any role) |
 | `sim-ctl` | `federates` (plant.yaml's for this host) | As `sim-federate` when it runs any. Where the ground-truth Grafana runs (`ground-truth.env`): its dashboard with the brand's series colors, and the brand's Grafana images and script |
@@ -164,8 +163,6 @@ A fuller plant (excerpt):
     - hostname: plc-brewhouse
       metadata:
         type: openplc
-        opcua:
-          debugMap: plc/plc-brewhouse/debug_map.json
     - hostname: historian
       metadata:
         type: historian
@@ -195,17 +192,18 @@ A fuller plant (excerpt):
 {
   "stage": "running",
   "updated": "2026-11-09T01:00:00+00:00",
-  "provisioned": "4/5",
+  "provisioned": "11/12",
   "provisioning": {"plc-cellar": {"state": "provisioned"}, "scada-fuxa": {"state": "pending", "detail": "cm-fuxa-provision.service=activating"}},
   "kpis": {"available": true, "batches": 2, "bottles": 3968, "packaged_bbl": 13.0, "energy_kwh": 120.0, "kwh_per_bbl": 9.23, "demand_kw": 88.5}
 }
 ```
 
 Host states: `provisioned`, `pending`, `failed`, `unreachable` (no C2 client
-yet), `not-checked` (no provisioning unit). After cleanup, `exports` maps each
-host to the exported file, or to `failed: <error type>`. With a `mirror` app in
-the scenario the status also has a `mirror` entry
-([Mirror ports](#mirror-ports)).
+yet), `not-checked` (no provisioning unit). `provisioned` counts the hosts that
+have a unit to check (12 in full and lite, 3 in ci), so a ready range shows
+`12/12`. After cleanup, `exports` maps each host to the exported file, to
+`failed: <error type>`, or to `skipped: no such VM`. With a `mirror` app in the
+scenario the status also has a `mirror` entry ([Mirror ports](#mirror-ports)).
 
 Read it from the stored experiment:
 
@@ -246,9 +244,9 @@ start. This app does it:
   does not answer, a missing port, or a dead minimega socket is logged and
   recorded, and the next `running` pass tries those again.
 - **Safe to repeat.** Setting an option to the value it has changes nothing in
-  Open vSwitch. A port that the status records as set on a host is not sent
-  again, so a settled experiment gets no commands from the `running` stage; a
-  mirror app that ran again made new ports (new random names), which are set.
+  Open vSwitch, so every `running` pass sends the command again, one per port and
+  host. It has to: a mirror app that ran again made its ports again, under the same
+  names and without the option.
 - **Nothing to do** without a `mirror` app (lite and ci), with it disabled, in a
   dry run, or when the mirror uses ERSPAN instead of GRE (`skipped`).
 
@@ -275,6 +273,13 @@ Range-only. A value set under `secrets` wins; every other one is generated
 once per experiment into `<experiment dir>/cherrymountain/secrets.json` (mode
 0600) and reused on restarts, so the VMs and their already-provisioned
 services agree. Files that hold one are written and injected mode 0600.
+
+A secret may use letters, digits, and `. _ ~ @ % + = : , -`. The service that
+gets it can be stricter: `influxPassword` has 8 to 72 characters,
+`vendorGuacPassword` and `vendorEwsPassword` have 8 to 128 letters, digits, and
+`. _ -`, `vendorTotpSecret` has 16 to 64 Base32 characters, and the web consoles'
+two are below. A value that breaks its rule is refused at configure, and so is a
+hand-edited `secrets.json` (delete the key to regenerate).
 
 - **Vendor persona.** `ridgeline.env` (per technician of `vendorTechnicians`:
   the Guacamole password and TOTP key and the EWS password; the first one's
@@ -306,9 +311,7 @@ services agree. Files that hold one are written and injected mode 0600.
   one also has one of `.+-`, because the Wazuh passwords tool takes only 8 to 64
   characters with an upper case letter, a lower case letter, a digit, and one of
   `.*+?-` (it also puts the password into an `eval`, so the app leaves out `*` and
-  `?`). A value set under `secrets` that breaks its rule is refused at
-  configure, and so is a hand-edited `secrets.json` (delete the key to
-  regenerate). Where they go:
+  `?`). Where they go:
   - Malcolm: for every node the topology gives `cm-malcolm-provision` (malcolm),
     `/etc/default/cm-malcolm-credentials` (0600, `MALCOLM_ADMIN_PASSWORD`),
     which only `cm-malcolm-provision.service` reads, after the topology's own
@@ -323,11 +326,12 @@ services agree. Files that hold one are written and injected mode 0600.
   as before. The VMs keep a root-only copy either way
   (`/var/lib/cm-malcolm/admin-password`, `/var/lib/cm-wazuh/passwords.txt`), so
   the console path still works.
-- **WireGuard.** With `wireguardKeys: generate`, configure replaces each
+- **WireGuard.** With `wireguardKeys: generate`, the app replaces each
   `wireguard` host's private key with one kept in
   `<experiment dir>/cherrymountain/wireguard.json` (0600) and rewrites every
-  peer entry that named the old public key. The app must come before
-  `wireguard` in the scenario, as it does.
+  peer entry that named the old public key. The keys stay the same over
+  restarts; delete the file to get new ones at the next start. The app must come
+  before `wireguard` in the scenario, as it does.
 SoH test scripts never hold one: a check that needs one sources the root-only
 settings file on the VM. Errors and warnings name the host and field, never
 the value.
@@ -436,7 +440,7 @@ with the five libraries a plain noble container lacked (`libopenh264-7`,
    on `Xvfb :99 -screen 0 1440x900x24`, with `KIOSK_*` tuning in the environment.
 4. Click Start with `DISPLAY=:99 xdotool mousemove 380 457 click 1` and read FUXA's
    log (`api-signin`, `Client connected with authenticated token`, `unauthorized
-   write attempt from guest`), the account icon (blue when signed in), and the
+   write attempt from guest`), the account icon (orange when signed in), and the
    engine tags with `GET /api/getTagValue` as `admin`.
 
 What it showed, with Chromium 156.0.8078.73 from the image's package, Python 3.12,
@@ -487,8 +491,8 @@ blue team would take for an attack.
 | `plant.yaml plc host is not in the app's hosts; the app will not provision it` | Add the host with `type: openplc` (a warning). |
 | `metadata.northbound: differs from plant.yaml hosts.<host>.northbound` | Leave `northbound` out to use plant.yaml's. |
 | `phenix-injects/openplc/<program>.zip is a Git LFS pointer` | Run `git lfs pull` in the topology directory. |
-| `no debug map for <program>` | OPC UA needs the compiled program's `debug_map.json`, in the ZIP or at `plc/<program>/debug_map.json`, or set `opcua.debugMap`. |
-| warning `the <program> ZIP was built with other plugin configs than plant/generated/<variant>` | The ZIP was built for another variant (for example the ci ZIP in full). Rebuild it with `plc/<program>/build_zip.sh` for this variant. |
+| `no debug map for <program>` | OPC UA needs the compiled program's `debug_map.json`, which the full and lite ZIPs hold. Build the ZIP with `plc/common/build_zip.sh <program> --variant <variant>`, or set `opcua.debugMap` to a file in the topology directory. |
+| warning `the <program> ZIP was built with other plugin configs than plant/generated/<variant>` | The ZIP was built for another variant (for example the ci ZIP in full). Rebuild it for this variant: `plc/common/build_zip.sh <program> --variant <variant>`, or `plc/plc-cellar/build_zip.sh` for ci. |
 | `the debug map of <program> is not from the program in its ZIP` | Rebuild the ZIP and the debug map together. |
 | `<n> host(s) could not be rendered:` and a line per host | pre-start renders every host before failing; fix each listed input. |
 | status `unreachable` for a host | Its C2 client is not up yet; `running` checks again. |
@@ -529,12 +533,13 @@ in [HMI kiosk](#hmi-kiosk).
   and pass their tests only, and the Guacamole stack ran once in containers
   outside a VM, with files rendered like the app's. The HMI kiosk's script ran against
   a real FUXA and the image's Chromium on a virtual display, not on its VM
-  ([HMI kiosk](#hmi-kiosk) lists what a first boot must still show). TODO(verify) notes
-  in `render.py` mark guesses: FUXA's InfluxDB DAQ store keys, the s7comm mapping
-  types beyond `int_output`/`int_input`, and the Guacamole schema version.
+  ([HMI kiosk](#hmi-kiosk) lists what a first boot must still show).
+- **S7 bit and memory mappings.** The `s7comm` plugin ran with the `int_output` and
+  `int_input` mappings only. The others follow the plugin's source.
 - The KPIs need `GET /api/v1/kpis` from the sim-ctl event API (the weather
-  federate serves it in full and lite); until it answers, the status says
-  `available: false` and why. Its compliance figures (TTB barrels, fill, CIP,
+  federate serves it in full and lite). Until it answers, and while its
+  `GET /api/v1/health` does not report `ok` (the simulation has not started, or it
+  or a part of it stopped), the status says `available: false` and why. Its compliance figures (TTB barrels, fill, CIP,
   wastewater, and the genset's run and test hours that a `genset-exercise`
   event advances) go under `kpis.compliance`, with the test hours left under
   the 40 CFR 60.4211(f) cap.

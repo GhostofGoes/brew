@@ -15,12 +15,13 @@ import os
 import shutil
 import stat
 import subprocess
+import tarfile
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from cherrymountain_apps.cherrymountain import soh
+from cherrymountain_apps.cherrymountain import render, soh
 from cherrymountain_apps.cherrymountain.tests.conftest import ROOT
 from cherrymountain_apps.cherrymountain.tests.fuxa_fake import (
     SEED_PASSWORD,
@@ -308,3 +309,37 @@ def test_soh_check_catches_an_account_that_can_use_the_users_api(
 def test_provisioning_script_is_executable_and_keeps_its_shebang() -> None:
     assert SCRIPT.read_text().startswith("#!/usr/bin/env bash\n")
     assert stat.S_IMODE(SCRIPT.stat().st_mode) & 0o111
+
+
+def test_the_cleanup_export_gets_the_whole_alarm_history(
+    run: Run, fuxa: FakeFuxa, tmp_path: Path
+) -> None:
+    """cm-export-fuxa signs in and writes FUXA's answer into the archive, and
+    neither the password nor the token is an argument of a command."""
+    fuxa.users["admin"].password = ADMIN_PASSWORD
+    fuxa.alarms = [{"name": "CEL.FV101.TT01^H", "ontime": 1}]
+    settings: Path = tmp_path / "cm-fuxa"
+    settings.write_text(f"FUXA_URL={fuxa.url}\nFUXA_ADMIN_PASSWORD={ADMIN_PASSWORD}\n")
+    script: Path = tmp_path / "cm-export-fuxa"
+    script.write_text(
+        render.template("scripts", "cm-export-fuxa")
+        .read_text()
+        .replace("/etc/default/cm-fuxa\n", f"{settings}\n")
+    )
+    proc = subprocess.run(
+        ["bash", str(script), str(tmp_path / "out")],
+        env={**run.env, "FUXA_DIR": str(tmp_path / "no-fuxa")},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    with tarfile.open(tmp_path / "out" / "fuxa-export.tar.gz") as tar:
+        member = tar.extractfile("export/alarms-history.json")
+        assert member is not None
+        assert json.load(member) == fuxa.alarms
+    argv: str = run.argv_log.read_text()
+    assert f"{fuxa.url}/api/alarmsHistory" in argv
+    assert ADMIN_PASSWORD not in argv
+    assert not [token for token in fuxa.tokens if token in argv]

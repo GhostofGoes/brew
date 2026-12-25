@@ -1851,8 +1851,9 @@ names CoolProp, it is the reference value.
 ### 9.5 Scenario events and ground truth
 
 - **Event API.** The weather federate on `sim-ctl` serves a small HTTP API. It
-  binds `127.0.0.1:8080`, so it is reached only through the autotunnel's cc
-  tunnel, not over the MGMT plane. The `ci` variant has no event API. The
+  binds `127.0.0.1:8081`, so it is reached only through the autotunnel's cc
+  tunnel, not over the MGMT plane. (8080 is taken: the helics app starts the
+  root broker on `sim-ctl` with its web server there.) The `ci` variant has no event API. The
   SCORCH `plantevent` component calls it to inject operational events:
   - start a batch
   - open the utility breaker (outage)
@@ -3270,7 +3271,7 @@ the design keeps committed values out of running experiments where it can:
 |---|---|---|
 | OpenPLC, FUXA (admin, operator, and JWT `secretCode`), InfluxDB, Grafana, Guacamole admin, Wazuh enrollment, and the web passwords of Malcolm (`malcolm`) and the Wazuh dashboard (`admin`) | Generated per experiment by the `cherrymountain` app (`secrets.json`, 0600); rendered files replace the static injects. The Malcolm and Wazuh passwords reach their VMs in root-only files that only the provisioning units read; the Wazuh one is generated inside what `wazuh-passwords-tool.sh` accepts (8 to 64 characters of letters, digits, and `.+-`, with one of each class) | None committed for full and lite. The ci slice's static `fuxa.env`, `openplc.env`, and `mysettings.json` hold fixed values, used only when the ci topology runs without the app (the Docker integration test) |
 | Vendor persona (per technician: Guacamole password, TOTP key, EWS password) | Generated per experiment (the first technician's in `secrets.json`, the others' in `vendor.json`, 0600) and rendered as `ridgeline.env` for dmz-jump, ews, and vendor-ws | The committed `topology/phenix-injects/guacamole/ridgeline.env` is a fallback for runs without the app |
-| WireGuard private keys | Generated per experiment at configure | The scenario's fixed-seed keys are public in the repository and are replaced unless `wireguardKeys: scenario` |
+| WireGuard private keys | Generated per experiment, at configure and again at a start that finds no `wireguard.json` | The scenario's fixed-seed keys are public in the repository and are replaced unless `wireguardKeys: scenario` |
 | FUXA seed password `123456` | FUXA's own default | Changed by the provisioning script on first boot |
 | SSH host keys and the machine id | Made once, when an image is built | The images are public, so the private host keys are too, and every VM of one image has the same keys and machine id. Accepted for the range: no client that it configures checks a host key, and no service in it goes by the machine id. A fix has to run before `ssh.service` on the first boot, and needs a booted VM to prove it |
 | OpenSearch (ground truth), the event API, HELICS | No authentication | MGMT only, reached from the host through cc tunnels ([§15.3](#153-topology-modules-and-variants)); out of bounds for exercises |
@@ -3416,7 +3417,8 @@ point for future adversary-emulation scenarios.
   minimega on every cluster host of the experiment, for this experiment's ports
   only. It records the result in `status.apps.cherrymountain.mirror`
   (`dfDefault`: `set`, `incomplete`, `waiting`, or `skipped`), never fails the
-  stage, and its `running` stage tries again any host that did not answer. The
+  stage, and its `running` stage sets the option again at every pass: a host may
+  not have answered, and a mirror app that ran again made its ports without it. The
   `mirror` app is listed before `cherrymountain` in the scenario for this:
   phenix runs a stage's apps in list order, and the status must exist first.
 - **The pcap upload pipeline works.** The full pipeline ran in the spike (run
@@ -3853,7 +3855,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
   | scada-fuxa | `["11881:1881"]` | FUXA |
   | bas-fuxa | `["11882:1881"]` | FUXA |
   | historian | `["13000:3000"]` | Grafana |
-  | sim-ctl | `["13001:3000", "18080:8080", "18090:8090", "19200:9200"]` | Grafana, event API (used by SCORCH `plantevent`), the cm-viz 3D view ([§15.10](#1510-white-cell-3d-view-cm-viz)), OpenSearch |
+  | sim-ctl | `["13001:3000", "18080:8081", "18090:8090", "19200:9200"]` | Grafana, event API (used by SCORCH `plantevent`), the cm-viz 3D view ([§15.10](#1510-white-cell-3d-view-cm-viz)), OpenSearch |
   | malcolm | `["18443:443"]` | Malcolm UI |
   | wazuh | `["18444:443"]` | Wazuh UI |
 
@@ -4031,10 +4033,13 @@ which are [future work](FUTURE_WORK.md#exercise-support). Validate the configs
 offline with `phenix-scorch-validate`.
 
 The `plantevent` component reaches the sim-ctl event API through the
-autotunnel forward of `sim-ctl:8080`. The host port is random, and phenix's
+autotunnel forward of `sim-ctl:8081`. The host port is random, and phenix's
 forwards API does not report it, so the component resolves it at the start of
 each stage with `cc tunnel list sim-ctl`. It opens a tunnel itself when none
-exists, and it never assumes a fixed `localhost` port.
+exists, and it never assumes a fixed `localhost` port. It posts only when
+`/api/v1/health` reports `ok`; it waits up to a minute for that
+(`health_timeout`) and then fails, because the API accepts events also while
+the simulation does not run.
 
 ### 15.7 Images
 
@@ -4181,7 +4186,8 @@ ground-truth indexes, Guacamole's recordings and TOTP enrollments, and any
 password a VM generated for itself. The retention settings of
 [§14](#14-blue-team-monitoring) and [§12.4](#124-historian-and-engineering-workstation)
 therefore bound one continuous run, not the life of the range; the cleanup
-stage's exports are what survives a stop. Keep the experiment directory: it
+stage's exports are what survives a stop, in one folder per run
+(`files/cherrymountain/<start time in UTC>/`). Keep the experiment directory: it
 holds `secrets.json`, `vendor.json`, and `wireguard.json`, so the app's
 passwords and keys stay the same across restarts; delete them to rotate. **TODO:** a `cm-reset`
 SCORCH run that clears the evidence stores without a restart.
@@ -4272,7 +4278,7 @@ simulated time (`sim_time`), so it lines up with Wazuh and Malcolm directly.
   cell. **TODO:** bind the forwards to `127.0.0.1` in the fork's loop, so the
   tunneler and SSH are the only ways in.
 - The ground-truth OpenSearch (sim-ctl 9200, label 19200) runs with its
-  security plugin off, the event API (8080, label 18080) has no
+  security plugin off, the event API (8081, label 18080) has no
   authentication, and HELICS (zmq on 23404–23406 and the federate ports) has
   none either. All three are on MGMT, which no player zone routes to, and the
   per-host nftables MGMT policy limits who reaches them. They are accepted
@@ -4395,7 +4401,7 @@ Python (Pydantic frames, `websockets` 17).
 **Data path.** The weather federate on sim-ctl subscribes to the snapshot keys
 (`plant.yaml` `snapshot`: the cellar vessels and relief valves, the cellar air
 and ventilation, every power point and load, and the KPI keys; 192 in full and
-lite) and serves them as `GET /api/v1/state` on `127.0.0.1:8080`
+lite) and serves them as `GET /api/v1/state` on `127.0.0.1:8081`
 ([§9.5](#95-scenario-events-and-ground-truth)). Truth that no device measures
 comes from the cellar's per-vessel outputs (fill, spunding, PSV, and leak
 flows). `cm-viz` polls the snapshot twice a second, builds a frame (about
@@ -4502,8 +4508,8 @@ title, which the open-source edition cannot change.
 
 | Item | Where | Purpose |
 |---|---|---|
-| `phenix-app-cherrymountain` | `apps/` (Python `AppBase`, `pyproject.toml`; Dockerfile `FROM ghcr.io/sandialabs/sceptre-phenix/phenix:main` by default, pinned by digest; the `PHENIX_IMAGE` build argument names the locally built fork image instead). Built, all five stages | **configure:** validate `plant.yaml` against the topology; emit `sohProfile`s. **pre-start:** render and inject the OpenPLC `opcua` and `s7comm` plugin configs (derived from the compiled program's debug map; plantgen supplies the Modbus ones) and boot scripts, the FUXA project and `mysettings.json`, Telegraf/Grafana/Mosquitto/InfluxDB provisioning, HELICS federate configs for sim nodes, HMI kiosk URLs and the kiosks' sign-in (the operator password, to the HMI hosts only), Guacamole connections, Wazuh enrollment, the FUXA operator password and the Malcolm and Wazuh web passwords, nftables MGMT policy, and for the ot-sim devices what the `ot-sim` app cannot render: the telnet module, and the I/O and BACnet modules (with the `helics/federate` annotation) of the BAS controllers. **post-start/running:** set `df_default=false` on the mirror's GRE ports ([§14](#14-blue-team-monitoring)); verify provisioning; write plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`); neither stage fails the experiment, and a host once seen provisioned is not asked again. **cleanup:** export the FUXA alarm history, DAQ data, and an InfluxDB backup to the Files directory |
-| `phenix-scorch-component-plantevent` | `apps/` | Drives the sim-ctl event API from SCORCH (batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure, refrigerant leak, BESS thermal), through the autotunnel forward of sim-ctl:8080. The host port is random and phenix's forwards API does not report it, so the component looks it up with `cc tunnel list` at each stage, and opens a tunnel itself when none exists ([§15.3](#153-topology-modules-and-variants)). Built |
+| `phenix-app-cherrymountain` | `apps/` (Python `AppBase`, `pyproject.toml`; Dockerfile `FROM` the upstream release `phenix:v2026.12.02` by default, pinned by digest; the `PHENIX_IMAGE` build argument names the locally built fork image instead, since the image that the fork publishes has upstream's phenix-apps). Built, every stage but phenix's post-launch, where it has nothing to do | **configure:** validate `plant.yaml` against the topology; emit `sohProfile`s. **pre-start:** render and inject the OpenPLC `opcua` and `s7comm` plugin configs (derived from the compiled program's debug map; plantgen supplies the Modbus ones) and boot scripts, the FUXA project and `mysettings.json`, Telegraf/Grafana/Mosquitto/InfluxDB provisioning, HELICS federate configs for sim nodes, HMI kiosk URLs and the kiosks' sign-in (the operator password, to the HMI hosts only), Guacamole connections, Wazuh enrollment, the FUXA operator password and the Malcolm and Wazuh web passwords, nftables MGMT policy, and for the ot-sim devices what the `ot-sim` app cannot render: the telnet module, and the I/O and BACnet modules (with the `helics/federate` annotation) of the BAS controllers. **post-start/running:** set `df_default=false` on the mirror's GRE ports ([§14](#14-blue-team-monitoring)); verify provisioning; write plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`); neither stage fails the experiment, and a host once seen provisioned is not asked again. **cleanup:** export the FUXA alarm history, DAQ data, and an InfluxDB backup to the Files directory |
+| `phenix-scorch-component-plantevent` | `apps/` | Drives the sim-ctl event API from SCORCH (batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure, refrigerant leak, BESS thermal), through the autotunnel forward of sim-ctl:8081. The host port is random and phenix's forwards API does not report it, so the component looks it up with `cc tunnel list` at each stage, and opens a tunnel itself when none exists ([§15.3](#153-topology-modules-and-variants)). Built |
 | `plantgen` | `topology/tools/plantgen/` | Offline generator, built. Inputs: `plant.yaml` and the topology. It writes the `ci`, `full`, and `lite` outputs: scenario `ot-sim` metadata (analog points with `data-type: uint16`, or `int16` where signed), register maps for all three addressing conventions, the OpenPLC `modbus_master.json` and `modbus_slave.json` (with an explicit `buffer_mapping`), FUXA tag lists for both FUXA hosts, explicit HELICS pub/sub lists and the `helics` app block, the `ntp` host list, the `soh` block, the `cherrymountain` app block, the `bacnet/<host>.json` object tables, the `dnp3/<fep>.json` point map, WireGuard key pairs and tunnel addresses (deterministic X25519 keys from a seed, checked against the RFC 7748 vectors), and SCORCH `pcap` VM/interface lists. Outputs are committed, and CI checks they are current (`cm-plantgen-tests`, `cm-sync-check`) |
 | `cherrymountain_sim` | `sim/` | Process, power, building, and weather federates plus the event API, built ([§9](#9-simulation-and-co-simulation), [§9.6](#96-implementation-status-and-validation)), tested in CI (`cm-sim-tests`) |
 | `cm-viz` | `viz/` | The white cell's 3D view of ground truth: a Python bridge from the sim-ctl snapshot to a read-only WebSocket, and a three.js page with three scenes and an SVG fallback ([§15.10](#1510-white-cell-3d-view-cm-viz)); tested in CI (`cm-viz-tests`) and in headless Chromium (`-m browser`) |
@@ -4558,21 +4564,22 @@ sceptre-phenix-apps:
   program ZIP with `debug_map.json`, built by `plc/common/` and committed in
   `topology/phenix-injects/openplc/full/` and `lite/`. The BBMD config is static
   topology injects, not rendered by the app.
-- **Tests.** 302 (270 of the app, 32 of `plantevent`), run on the recorded
+- **Tests.** 362 (296 of the app, 66 of `plantevent`), run on the recorded
   `ci` and `full` experiments. A test fails when a recorded experiment differs
   from what the committed topology, scenario, and workflow give
   (`build_fixtures.py` re-records them), one renders every host of the full
   variant in a single pre-start pass, and the chain tests run the real
   phenix-apps `ot-sim`, `helics`, `protonuke`, and `wireguard` apps around this
-  one in scenario order, on every variant and over two starts. The Docker image
-  was not built in the sandbox (proxy and disk); hadolint passes.
+  one in scenario order, on every variant and over two starts.
+  `tests/integration/phenix_image.sh` builds the Docker image and runs the configure
+  and pre-start stages of the full experiment in it. It passed on the default base and
+  on the fork's published image.
 - **Not yet run.** Historian, Guacamole, Wazuh, the HMI kiosk, and ground
   truth render and pass their tests, and their images exist
-  ([§15.7](#157-images)), but no VM has run them; `TODO(verify)` notes mark the
-  guesses.
+  ([§15.7](#157-images)), but no VM has run them.
 - **Per-experiment secrets.** Besides the service passwords, the app generates
   the vendor persona (`ridgeline.env`) and replaces the scenario's WireGuard
-  keys at configure ([§13](#13-vendor-remote-access)).
+  keys ([§13](#13-vendor-remote-access)).
 - **FUXA projects.** `topology/fuxa/build_project.py` builds the full and lite projects
   for scada-fuxa and bas-fuxa (every device type, the process graphics, a
   generated table per device, the PLC alarm bits and FUXA's own BACnet alarms).
@@ -4694,7 +4701,9 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   images on the same runners and publishes them to GHCR, on a push to `main`
   that changes an image config, one time each month, or by hand; a pull request
   that changes a config builds it and publishes nothing. `tools/ci/select_images.py`
-  selects the images of a run (the `cm-ci-tests` hook tests it). Four checks do not run in CI and
+  selects the images of a run (the `cm-ci-tests` hook tests it). The phenix image
+  workflow builds `apps/Dockerfile` and runs the app in the image, on a change of
+  `apps/`. Four checks do not run in CI and
   are run by hand: the two Docker tests in `tests/integration/` (`ci_slice_docker.sh` and
   `plc_zips.py`: minutes and a Docker daemon), `build_zip.sh --check` (Node and strucpp; `cm-sync-check`
   covers the program MD5 and plugin configs without them), and the pcap
@@ -4996,7 +5005,7 @@ lists everything that is left to do.
 | The MGMT nftables policy must match the guest's own device, not the topology's interface name (`mgmt`), which no guest NIC carries, and allow the federate ports the HELICS broker assigns ([§10.1](#101-zones-and-conduits-purdue-model--isaiec-62443)) | Checked between two network namespaces with a real HELICS broker and federate. Open, for the first VM run: that the hook finds the device after `3_interfaces-start.sh` on every MGMT member, and that noble's `nft` takes `-D`. Open: pin each core's port (`--localport` in `cherrymountain_sim`, and in the ot-sim `io` module's config, which the phenix `ot-sim` app does not render) so the policy can name exact ports instead of 23407–23999 |
 | The Guacamole init SQL must be readable by the `postgres` container's own user ([§13](#13-vendor-remote-access)) | The app injects it 0644 (it holds a salted hash, no password). Checked against the postgres image's entrypoint source, and then by running the stack on its pinned images: the schema, the app's SQL, and the vendor SQL applied, and the technicians signed in with TOTP. The start script also applies the app's SQL at every start, so an init that was cut off is repaired. Open, for the first VM run: the same under systemd on dmz-jump |
 | A technician must be able to run `cm_plc_tool.py` in their own EWS session | The EWS hook puts each `ridgeline-<name>` account in the group `cm-engineers`, which may read `/etc/default/cm-ews`. A sudo rule was rejected: the tool would send the credential, and any root-readable file, to a host the caller names |
-| phenix schedules the app's `running` stage (`runPeriodically: 5m`, emitted by plantgen) only when the experiment starts through `workflow apply` or the UI | After a CLI `phenix experiment start`, run `phenix experiment trigger running <experiment> cherrymountain` |
+| phenix schedules the app's `running` stage (`runPeriodically: 5m`, emitted by plantgen) only when the experiment starts through `workflow apply` or the UI | After a CLI `phenix experiment start`, run `phenix experiment trigger <experiment> running cherrymountain` |
 | The ci topology still injects the static sim, OpenPLC, and FUXA files beside the app's rendered ones ([§16](#16-new-and-extended-software)) | The app replaces an injection to the same destination, and `60-cm-federates.sh` leaves the federate to the static `cm-cellar.service`; the app's status check accepts either unit. Open: drop the static injects from `topology-ci.yml` once the app has run on a VM |
 | Every start is a first boot: phenix runs each node as a snapshot and builds its disk again from the image ([§15.9](#159-operations)) | By design of phenix. Consequences to plan for: Malcolm loads its container images on every start (10 to 15 minutes), the retention settings bound one continuous run, and whatever a VM stores is lost at a stop unless the cleanup stage exports it |
 | The simulation ends after `end_time_s`: 7 days in full and lite, 24 hours in ci. ot-sim's I/O modules finalize then and do not rejoin | Decided by the range owner: kept as the length of one exercise. Stop and start the experiment for a longer run, or raise it in `plant.yaml` |

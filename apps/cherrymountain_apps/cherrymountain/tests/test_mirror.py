@@ -33,7 +33,8 @@ from cherrymountain_apps.cherrymountain.tests.test_observe import (
 )
 
 EXP: str = "cherrymountain-ci"
-#: The mirror app's port names: 15 random characters.
+#: A port name as the mirror app makes it: 15 characters of a hash of the
+#: experiment and the target, so a port made again has the same name.
 PORT: str = "kQ7xT2mLb9NcR4d"
 OTHER_EXPERIMENT_PORT: str = "Zz9yY8xX7wW6vV5"
 BRIDGE: str = "cherrymtn"
@@ -185,7 +186,7 @@ def test_post_start_sets_df_default_on_every_cluster_host(
     assert rec["updated"]
     # The provisioning check of the stage still ran and recorded its own.
     assert status(app)["stage"] == "post-start"
-    assert status(app)["provisioned"] == "3/5"
+    assert status(app)["provisioned"] == "3/3"
 
 
 def test_every_target_gets_its_port_set(
@@ -206,16 +207,19 @@ def test_every_target_gets_its_port_set(
         assert minimega.df_default(host, "Qw3eR4tY5uI6oP7") == "false"
 
 
-def test_repeating_the_step_sends_nothing_again(
+def test_a_port_made_again_under_its_name_is_set_again(
     run_app: RunApp, experiment: dict[str, Any], minimega: FakeMinimega
 ) -> None:
-    """A second pass over the same run (the running stage, or a re-triggered
-    post-start) finds every port recorded as set."""
+    """A mirror app that runs again deletes its ports and adds them under the
+    same names, without the option. The status still records them as set, so the
+    running stage cannot go by it."""
     first = run_app("post-start", exp=with_mirror(experiment))
     sent = list(minimega.commands)
     assert len(sent) == 2
+    for host in ("head", "node2"):
+        minimega.ovs[host][PORT] = {"remote_ip": "172.30.255.254"}
     again = run_app("running", exp=first.experiment.to_dict())
-    assert minimega.commands == sent
+    assert minimega.commands == sent + sent
     assert record(again) == record(first) | {"updated": record(again)["updated"]}
     assert minimega.df_default("head") == minimega.df_default("node2") == "false"
 
@@ -304,11 +308,14 @@ def test_a_host_that_does_not_answer_is_recorded_and_running_sets_it_later(
     assert minimega.df_default("head") == "false"
     # The stage did not fail: its other work is in the status.
     assert status(app)["stage"] == "post-start"
-    # The host answers now: running sends the command to it only.
+    # The host answers now.
     minimega.unreachable.clear()
     minimega.commands.clear()
     later = run_app("running", exp=app.experiment.to_dict())
-    assert minimega.commands == [f"namespace {EXP} mesh send node2 shell {SET_COMMAND}"]
+    assert minimega.commands == [
+        f"namespace {EXP} shell {SET_COMMAND}",
+        f"namespace {EXP} mesh send node2 shell {SET_COMMAND}",
+    ]
     assert record(later)["dfDefault"] == "set"
     assert minimega.df_default("node2") == "false"
 
@@ -365,7 +372,7 @@ def test_a_running_pass_that_fails_still_reports_provisioning(
     app = run_app("running", exp=with_mirror(experiment))
     assert record(app)["dfDefault"] == "incomplete"
     assert status(app)["stage"] == "running"
-    assert status(app)["provisioned"] == "3/5"
+    assert status(app)["provisioned"] == "3/3"
 
 
 # ------------------------------------------------------------------ the pieces

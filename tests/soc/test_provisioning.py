@@ -718,7 +718,7 @@ def run_agent_script(tmp_path: Path, group: str) -> str:
         conf.write_text(STOCK_AGENT_CONF)
     env_file = tmp_path / "agent.env"
     env_file.write_text(
-        f"WAZUH_MANAGER=10.40.10.11\nWAZUH_ENROLLMENT_PORT=1515\nWAZUH_AGENT_GROUP={group}\nWAZUH_REGISTRATION_PASSWORD=secret\n"
+        f"WAZUH_MANAGER=10.40.10.11\nWAZUH_AGENT_GROUP={group}\nWAZUH_REGISTRATION_PASSWORD=secret\n"
     )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)

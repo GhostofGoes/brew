@@ -161,7 +161,6 @@ start.
   `build_zip.sh --check`, the pcap replays through Suricata and Zeek, the
   compiled-program tests (they need Node, strucpp, and g++), and cm-viz's
   browser test ([§17](DESIGN.md#17-testing-and-validation)).
-- **The derived phenix Docker image**, which has not been built.
 - **Brewtarget** as a second check of the IBU model, which is compared with
   the published Tinseth formula only.
 

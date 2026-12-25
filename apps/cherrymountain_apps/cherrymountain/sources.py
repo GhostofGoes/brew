@@ -199,9 +199,16 @@ class Sources:
             raise SourceError(f"{self.rel(path)} is not a ZIP file")
         return path
 
+    def zip_builder(self, program: str) -> str:
+        """The command that builds the program's ZIP for this variant, from the
+        root of the repository."""
+        if self.variant == "ci":
+            return "plc/plc-cellar/build_zip.sh"
+        return f"plc/common/build_zip.sh {program} --variant {self.variant}"
+
     def debug_map(self, program: str, explicit: str | None = None) -> DebugMap:
         """The compiled program's debug map: an explicit path, else
-        ``debug_map.json`` in the program ZIP, else ``plc/<program>/debug_map.json``."""
+        ``debug_map.json`` in the program ZIP."""
         data: Any = None
         where: str = ""
         if explicit is not None:
@@ -213,16 +220,10 @@ class Sources:
                     data = json.loads(zf.read("debug_map.json"))
                     where = f"{self.rel(self.program_zip(program))}:debug_map.json"
             if data is None:
-                path = self.root / "plc" / program / "debug_map.json"
-                if not path.is_file():
-                    raise SourceError(
-                        f"no debug map for {program}: the program ZIP has no debug_map.json "
-                        f"and plc/{program}/debug_map.json is missing (the OPC UA config "
-                        "addresses variables by their debug-array index)"
-                    )
-                data, where = (
-                    json.loads(path.read_text(encoding="utf-8")),
-                    self.rel(path),
+                raise SourceError(
+                    f"no debug map for {program}: the program ZIP has no debug_map.json "
+                    "(the OPC UA config addresses variables by their debug-array "
+                    f"index); build the ZIP with {self.zip_builder(program)}"
                 )
         try:
             return DebugMap.parse(data)

@@ -16,6 +16,9 @@ Stages:
 from __future__ import annotations
 
 import os
+import re
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar, Final
 
@@ -51,6 +54,7 @@ from .render import (
 from .sources import SourceError, Sources
 from .validation import (
     Problem,
+    check_event_port,
     check_references,
     check_topology,
     enforce,
@@ -59,6 +63,18 @@ from .validation import (
 
 #: Where the cleanup exports land inside a VM before they are copied out.
 EXPORT_DIR: Final[str] = "/tmp/cm-export"
+#: Seconds before minimega is asked again for a VM it did not list.
+VM_RECHECK: Final[float] = 2.0
+
+
+def run_folder(start_time: str) -> str:
+    """``status.startTime`` as a folder name: UTC and without the colons, which
+    a Windows machine that downloads the files does not take."""
+    try:
+        started: datetime = datetime.fromisoformat(start_time)
+    except ValueError:
+        return re.sub(r"[^0-9A-Za-z.-]", "", start_time)
+    return started.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _plain(value: Any) -> Any:
@@ -121,6 +137,7 @@ class CherryMountain(AppBase):
                 )
             else:
                 check_topology(plant, parsed.hosts, nodes, problems)
+                check_event_port(plant, parsed.app, problems)
             check_references(parsed.app, parsed.hosts, nodes, problems)
         enforce(problems)
         if parsed.app is None or sources is None:  # enforce raised already
@@ -149,6 +166,11 @@ class CherryMountain(AppBase):
                     self.add_annotation(
                         name, "helics/federate", helics_annotation(ctx, count)
                     )
+                else:
+                    # One from an earlier start, when the host still ran a
+                    # federate, would make the broker wait for it.
+                    annotations: Any = self.require_node(name).get("annotations") or {}
+                    annotations.pop("helics/federate", None)
         # The ot-sim app annotates the devices it gives an I/O module. It gives
         # a BACnet controller none, so this app adds the module (pre-start) and
         # the annotation the helics app counts the federates from.
@@ -180,7 +202,21 @@ class CherryMountain(AppBase):
             )
         node["injections"] = [*kept, inject.as_phenix()]
 
-    def _set_status(self, values: dict[str, Any]) -> None:
+    def _drop_own_injections(self) -> None:
+        """Remove what this app injected at an earlier start. phenix keeps the
+        injections of a start in the stored experiment, so a file that the
+        settings no longer ask for would stay on its VM, such as the enrollment
+        password on a host that was taken out of ``wazuh.agents``."""
+        for node in self._nodes().values():
+            injects: list[Any] = node.get("injections") or []
+            kept: list[Any] = [
+                i for i in injects if not Path(str(i.get("src"))).is_relative_to(self.out_dir)
+            ]
+            if len(kept) != len(injects):
+                node["injections"] = kept
+
+    def _set_status(self, values: dict[str, Any], drop: str | None = None) -> None:
+        """Merge ``values`` into this app's status, without the key ``drop``."""
         status: Any = self.experiment.get("status")
         if not status:
             self.experiment["status"] = {}
@@ -194,6 +230,8 @@ class CherryMountain(AppBase):
             **(current.to_dict() if isinstance(current, Box) else current),
             **values,
         }
+        if drop is not None:
+            merged.pop(drop, None)
         apps[self.name] = merged
 
     def _exec(self, vm: str, cmd: str, timeout: float, grace: float) -> dict[str, Any]:
@@ -241,10 +279,16 @@ class CherryMountain(AppBase):
         config, sources = self._validate()
         ctx: Context = self._context(config, sources)
         self._annotate_federates(ctx)
+        # A stop and start does not run configure, and deleting wireguard.json
+        # rotates the keys at the next start, as it does for secrets.json.
+        self._rekey_wireguard(ctx)
         try:
             plan: dict[str, list[Injection]] = render_all(ctx)
         except SourceError as ex:
             raise AppError(f"{self.name} app: {ex}") from None
+        # After render_all: it finds the vendor's hosts by the ridgeline.env
+        # they are given, which on a restart is the one of the last start.
+        self._drop_own_injections()
         count: int = 0
         for hostname, injects in plan.items():
             for inject in injects:
@@ -256,20 +300,12 @@ class CherryMountain(AppBase):
         for hostname, md in self.hosts_md.items():
             if isinstance(md, RioHost):
                 node: Any = self.require_node(hostname)
-                # phenix keeps the injections of the last start in the stored
-                # experiment, so on a restart this app's own config.xml (from
-                # that start) comes first and the one the ot-sim app just
-                # rendered comes after it. Read the ot-sim app's: the last
-                # injection to config.xml that this app did not write.
-                sources: list[str] = [
-                    str(i.get("src"))
-                    for i in node.get("injections") or []
-                    if i.get("dst") == OTSIM_CONFIG
-                ]
-                fresh: list[str] = [
-                    s for s in sources if Path(s).parent != self.out_dir / hostname
-                ]
-                rendered: str | None = (fresh or sources or [None])[-1]
+                # The last one is the ot-sim app's of this start; this app's own
+                # of an earlier start is dropped above.
+                rendered: str | None = None
+                for i in node.get("injections") or []:
+                    if i.get("dst") == OTSIM_CONFIG:
+                        rendered = str(i.get("src"))
                 try:
                     extras: list[Injection] = render_otsim(ctx, hostname, md, rendered)
                 except SourceError as ex:
@@ -312,11 +348,10 @@ class CherryMountain(AppBase):
 
     def running(self) -> None:
         # Safe to repeat (runPeriodically, or `phenix experiment trigger
-        # running`): every check has a short timeout, and a VM or an event API
-        # that does not answer yet is a state in the status, not a failure.
-        # The mirror ports are tried again only where the status does not show
-        # the option set (a host that did not answer, or a mirror app that ran
-        # after this one in post-start).
+        # <experiment> running`): every check has a short timeout, and a VM or
+        # an event API that does not answer yet is a state in the status, not a
+        # failure. The mirror's option is set again too, since a mirror app that
+        # ran again made its ports without it.
         self._mirror_df_default("running")
         self._observe("running")
 
@@ -331,8 +366,7 @@ class CherryMountain(AppBase):
         disabled) and in a dry run. It never raises: phenix stops the experiment
         when a post-start stage fails, so a failure is logged and recorded, and the
         running stage tries again. Setting the option to the value it has changes
-        nothing in Open vSwitch, and a port the status records as set on a host is
-        not sent again, so repeating it is safe."""
+        nothing in Open vSwitch, so repeating it is safe."""
         if self.dryrun:
             return
         app: Any = self.extract_app("mirror")
@@ -341,7 +375,7 @@ class CherryMountain(AppBase):
         previous: mirror.MirrorRecord | None = self._previous_mirror_record()
         now: str = utils.utc_now().isoformat()
         try:
-            record: mirror.MirrorRecord = self._apply_df_default(app, previous, now)
+            record: mirror.MirrorRecord = self._apply_df_default(app, now)
         except Exception as ex:
             logger.warning(
                 f"{self.name}: {stage} could not set df_default on the mirror's GRE "
@@ -374,9 +408,7 @@ class CherryMountain(AppBase):
                 f"{' (' + record.reason + ')' if record.reason else ''}"
             )
 
-    def _apply_df_default(
-        self, app: Any, previous: mirror.MirrorRecord | None, now: str
-    ) -> mirror.MirrorRecord:
+    def _apply_df_default(self, app: Any, now: str) -> mirror.MirrorRecord:
         metadata: Any = app.get("metadata") or {}
         if mirror.uses_erspan(_plain(metadata)):
             return mirror.MirrorRecord(
@@ -397,7 +429,6 @@ class CherryMountain(AppBase):
             self._shell,
             mirror.MirrorStatus.model_validate(_plain(raw)),
             mirror.cluster_hosts(_plain(status.get("schedules") or {})),
-            previous,
             now,
         )
 
@@ -441,6 +472,9 @@ class CherryMountain(AppBase):
             config.sim_ctl.event_port,
             config.sim_ctl.timeout,
         )
+        # A host without a provisioning unit (a router, a field device) has
+        # nothing to wait for: counting it, a healthy range would never show n/n.
+        checked: int = sum(1 for c in checks.values() if c.state != "not-checked")
         done: int = sum(1 for c in checks.values() if c.state == "provisioned")
         self._set_status(
             {
@@ -450,12 +484,14 @@ class CherryMountain(AppBase):
                     name: c.model_dump(exclude_defaults=True)
                     for name, c in sorted(checks.items())
                 },
-                "provisioned": f"{done}/{len(checks)}",
+                "provisioned": f"{done}/{checked}",
                 "kpis": kpis.model_dump(),
-            }
+            },
+            # What a post-start that could not look has recorded.
+            drop="error",
         )
         logger.info(
-            f"{self.name}: {done} of {len(checks)} hosts provisioned; KPIs available: {kpis.available}"
+            f"{self.name}: {done} of {checked} hosts provisioned; KPIs available: {kpis.available}"
         )
 
     def _provisioned_before(self) -> set[str]:
@@ -552,11 +588,20 @@ class CherryMountain(AppBase):
             return
         if not config.export_on_cleanup or self.dryrun:
             return
+        # phenix also runs this stage when a start fails. It records the start
+        # time only once the VMs run and clears it after this stage, so without
+        # one there is no VM with data, and each export would wait for its VM.
+        started: str = str((self.experiment.get("status") or {}).get("startTime") or "")
+        if not started:
+            logger.info(f"{self.name}: the experiment never started; nothing to export")
+            return
         files: Path = Path(
             os.getenv("PHENIX_FILES_DIR")
             or Path(settings.PHENIX_DIR) / "images" / self.exp_name / "files"
         )
-        dest_dir: Path = files / "cherrymountain"
+        # A folder per run: the reset is a stop and a start, and the next stop
+        # must not replace the data of the run before it.
+        dest_dir: Path = files / "cherrymountain" / run_folder(started)
         exports: dict[str, str] = {}
         for name, md in sorted(self.hosts_md.items()):
             if isinstance(md, FuxaHost):
@@ -570,6 +615,14 @@ class CherryMountain(AppBase):
         self._set_status({"exports": exports})
         logger.info(f"Cleaned up user application: {self.name}")
 
+    def _vm_exists(self, vm: str) -> bool:
+        """Whether minimega has ``vm``. It is asked twice, since one miss is no
+        proof (phenix-apps' ``mm_cc_client_locate`` retries for the same reason)."""
+        if utils.mm_vm_uuid(self.mm, vm) is not None:
+            return True
+        time.sleep(VM_RECHECK)
+        return utils.mm_vm_uuid(self.mm, vm) is not None
+
     def _export(self, vm: str, script: str, artifact: str, dest_dir: Path) -> str:
         """Run an export script on ``vm`` and copy its artifact to Files.
 
@@ -578,6 +631,9 @@ class CherryMountain(AppBase):
         """
         dest: Path = dest_dir / f"{vm}-{artifact}"
         try:
+            if not self._vm_exists(vm):
+                logger.warning(f"{self.name}: no export from {vm}: no such VM")
+                return "skipped: no such VM"
             resp: dict[str, Any] = self._exec(
                 vm, f"/usr/local/bin/{script} {EXPORT_DIR}", 600.0, 30.0
             )

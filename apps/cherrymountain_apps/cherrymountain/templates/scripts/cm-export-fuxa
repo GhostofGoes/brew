@@ -15,17 +15,16 @@ work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 
 mkdir -p "${out}" "${work}/export"
-# The sign-in body goes on stdin, so the password never appears on a command line.
+# The sign-in body and the token go on stdin, so neither appears on a command line.
 token=$(CM_PASS="${FUXA_ADMIN_PASSWORD:-}" python3 -c '
 import json, os
 print(json.dumps({"username": "admin", "password": os.environ["CM_PASS"]}))' \
   | curl -sS -m 20 -H 'Content-Type: application/json' --data-binary @- \
     "${FUXA}/api/signin" 2>/dev/null \
   | python3 -c 'import json,sys; print(json.load(sys.stdin).get("data", {}).get("token", ""))' 2>/dev/null || true)
-end=$(( $(date +%s) * 1000 ))
-query=$(printf '{"start":0,"end":%s}' "${end}")
-if [ -n "${token}" ] && curl -fsS -m 120 -G -H "x-access-token: ${token}" \
-  --data-urlencode "query=${query}" "${FUXA}/api/alarmsHistory" -o "${work}/export/alarms-history.json"; then
+# Without a start and an end, FUXA answers with the whole history.
+if [ -n "${token}" ] && printf 'x-access-token: %s\n' "${token}" \
+  | curl -fsS -m 120 -H @- "${FUXA}/api/alarmsHistory" -o "${work}/export/alarms-history.json"; then
   echo "cm-export-fuxa: alarm history exported from the API"
 else
   echo "cm-export-fuxa: alarm history API did not answer; the _db copy still has it" >&2

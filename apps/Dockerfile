@@ -7,15 +7,16 @@
 #
 # The base image already ships phenix-apps (AppBase, ComponentBase) and every
 # Python dependency of this package, so it installs with --no-deps. The default
-# base is upstream phenix:main, pinned by digest; to move it, resolve the digest
-# of the tag and replace it here.
+# base is the upstream release v2026.12.02, pinned by digest: the first one whose
+# vrouter app gives VyOS an IKE proposal, without which the range's IPsec tunnel does
+# not come up. To move it, resolve the digest of the tag and replace both here.
 #
-# The range runs on the phenix fork (the autotunnel loop, DESIGN.md 15.3 and
-# 16), which is built locally and has no registry digest. Name that image with
-# the build argument:
+# The range runs on the phenix fork (DESIGN.md 16). The fork's published image has
+# the phenix-apps of sandialabs' main, not the fork's, so the range builds its own
+# base. Name that image with the build argument:
 #   docker build --build-arg PHENIX_IMAGE=phenix:cherrymountain \
 #     -t cherrymountain-phenix apps
-ARG PHENIX_IMAGE=ghcr.io/sandialabs/sceptre-phenix/phenix:main@sha256:0e725dc3b7e0097e28e04cd12a267792203225f6280910f8a10bb8230fbb560f
+ARG PHENIX_IMAGE=ghcr.io/sandialabs/sceptre-phenix/phenix:v2026.12.02@sha256:071642f3f60e609f7d87f89fdd297f1e3a99dc427ab0737e483ce6b73f69fc40
 FROM ${PHENIX_IMAGE}
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
