@@ -297,6 +297,11 @@ spec:
         proto: static
         type: ethernet
         vlan: INET
+      # The way back to utility-derms, which takes its time from this VM. isp-rtr
+      # has no route to the utility network, so that vendor-ws does not reach it.
+      routes:
+      - destination: 192.0.2.0/24
+        next: 203.0.113.3
     type: VirtualMachine
   - general:
       description: BAS BBMD (BACpypes3); its BDT lists itself and ot-svc

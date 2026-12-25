@@ -876,7 +876,8 @@ def check_apps(v: m.Variant) -> list[Finding]:
 def _check_ntp(c: str, v: m.Variant, ntp: m.App, names: set[str]) -> list[Finding]:
     out: list[Finding] = []
     listed: dict[str, dict[str, Any]] = {h["hostname"]: h.get("metadata") or {} for h in ntp.hosts}
-    node_by: dict[str, m.TNode] = {n.hostname: n for n in v.topology.nodes}
+    net: Net = Net(v.topology)
+    node_by: dict[str, m.TNode] = net.nodes
     default: dict[str, Any] = (ntp.metadata or {}).get("defaultSource") or {}
     if default.get("hostname") not in names:
         out.append(_err(c, "ntp defaultSource host is not in the topology"))
@@ -891,10 +892,23 @@ def _check_ntp(c: str, v: m.Variant, ntp: m.App, names: set[str]) -> list[Findin
         if not md.get("client") and not md.get("server"):
             out.append(_err(c, f"ntp: {hn} has neither client nor server"))
         src: dict[str, Any] = md.get("source") or {}
-        if src.get("hostname"):
-            tgt: m.TNode | None = node_by.get(src["hostname"])
-            if tgt is None or tgt.iface(src.get("interface", "")) is None:
-                out.append(_err(c, f"ntp: {hn} source {src} is not a topology host and interface"))
+        if not src.get("hostname"):
+            # phenix gives a client without a source the default one.
+            src = default if md.get("client") else {}
+        if not src:
+            continue
+        tgt: m.TNode | None = node_by.get(src.get("hostname", ""))
+        nic: m.Iface | None = tgt.iface(src.get("interface", "")) if tgt else None
+        if tgt is None or nic is None:
+            out.append(_err(c, f"ntp: {hn} source {src} is not a topology host and interface"))
+            continue
+        # No conduit covers a client on the internet side, so its path is checked here.
+        fwd, rev = flow(net, hn, tgt.hostname, "udp", 123, dst_ip=nic.address)
+        if fwd.result != "allowed":
+            out.append(_err(c, f"ntp: {hn} cannot reach {tgt.hostname} ({fwd.detail})"))
+        elif rev is None or rev.result not in ("allowed", "local"):
+            why: str = rev.detail if rev else "no reply"
+            out.append(_err(c, f"ntp: the reply of {tgt.hostname} does not reach {hn} ({why})"))
     return out
 
 

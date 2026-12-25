@@ -207,6 +207,24 @@ def test_a_wrong_ipsec_peer_is_caught(tree: Path) -> None:
     assert has(run(tree), "util-rtr", "IPsec remote")
 
 
+def test_an_ntp_reply_without_a_route_is_caught(tree: Path) -> None:
+    def no_route(doc: dict[str, Any]) -> None:
+        del node_of(doc, "inet-traffic")["network"]["routes"]
+
+    edit_yaml(tree / "phenix-configs" / "topology-core.yml", no_route)
+    assert has(run(tree), "ntp: the reply of inet-traffic does not reach utility-derms", "isp-rtr")
+
+
+def test_an_ntp_source_behind_a_firewall_is_caught(tree: Path) -> None:
+    def wrong_source(doc: dict[str, Any]) -> None:
+        app = next(a for a in doc["spec"]["apps"] if a["name"] == "ntp")
+        host = next(h for h in app["hosts"] if h["hostname"] == "corp-ws")
+        host["metadata"]["source"] = {"hostname": "ot-svc", "interface": "IF0"}
+
+    edit_yaml(scenario(tree), wrong_source)
+    assert has(run(tree), "ntp: corp-ws cannot reach ot-svc", "FROM-CORP")
+
+
 def test_a_stale_dns_zone_is_caught(tree: Path) -> None:
     hosts: Path = tree / "phenix-injects" / "ot-svc" / "plant.hosts"
     hosts.write_text(hosts.read_text().replace("10.20.30.12 ews", "10.20.30.99 ews"))
