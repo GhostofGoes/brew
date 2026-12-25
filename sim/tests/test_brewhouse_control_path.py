@@ -5,8 +5,10 @@ presses the brewhouse panel's request counter; the plc-brewhouse program (its ST
 compiled by strucpp and g++) carries the counter to the FUXA batch engine (the script of the
 generated project, run under Node) over the OPC UA values; the engine accepts it,
 sequences the ten ISA-88 phases through the PLC's command registers, and the PLC's
-outputs drive the federate. No autopilot runs. This is the Phase 3 exit criterion,
-"a full brew-day batch runs unattended", as far as it can be shown without VMs.
+outputs drive the federate. plc-cellar's program runs too: the engine selects the
+fermenter there, and it opens that vessel's knockout inlet. No autopilot runs. This is
+the Phase 3 exit criterion, "a full brew-day batch runs unattended", as far as it can be
+shown without VMs.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from pathlib import Path
 
 import pytest
 import st_engine
-from brewhouse_sil import ROOT, ControlPath, skip_reason
+from brewhouse_sil import ROOT, SELECTOR, ControlPath, skip_reason, variable
 
 from cherrymountain_sim.federate import CellarFederate, HelicsConfig
 
@@ -36,6 +38,12 @@ COMPLETE: int = 3
 def plc_template(tmp_path_factory: pytest.TempPathFactory) -> st_engine.CompiledPlc:
     """plc-brewhouse's ST, compiled once; each test cold-starts its own PLC."""
     return st_engine.CompiledPlc.build("plc-brewhouse", "full", tmp_path_factory.mktemp("plc-brewhouse"))
+
+
+@pytest.fixture(scope="module")
+def cellar_template(tmp_path_factory: pytest.TempPathFactory) -> st_engine.CompiledPlc:
+    """plc-cellar's ST, compiled once: the knockout inlets are its."""
+    return st_engine.CompiledPlc.build("plc-cellar", "full", tmp_path_factory.mktemp("plc-cellar"))
 
 
 @pytest.fixture(scope="module")
@@ -60,8 +68,13 @@ def full() -> HelicsConfig:
 
 
 @pytest.fixture()
-def path(full: HelicsConfig, plc_template: st_engine.CompiledPlc, project: Path) -> Iterator[ControlPath]:
-    cp = ControlPath(full, plc_template.fresh(), project)
+def path(
+    full: HelicsConfig,
+    plc_template: st_engine.CompiledPlc,
+    cellar_template: st_engine.CompiledPlc,
+    project: Path,
+) -> Iterator[ControlPath]:
+    cp = ControlPath(full, plc_template.fresh(), cellar_template.fresh(), project)
     try:
         yield cp
     finally:
@@ -163,6 +176,8 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     # 30 bbl FV to about 97 %. The kettle was filled to 85 %, and two brews overfilled it.
     assert fv.liquid_l == pytest.approx(2 * cp.bh.recipe.batch_l, rel=0.04)
     assert fv.liquid_l < fv.cfg.volume_l
+    # none of it to the drain: the pump stops before the inlet shuts, twice
+    assert cellar.cellar.knockout_lost_l == 0.0  # type: ignore[attr-defined]
     # and the first was still wort then, 6 h on: it waited for the second in real time
     both = (kettle_plato[0] + kettle_plato[-1]) / 2
     assert fv.gravity_plato == pytest.approx(both, abs=0.5)
@@ -242,12 +257,15 @@ def test_an_outage_in_the_milling_costs_time_and_no_grain(path: ControlPath) -> 
 
 
 def test_the_brew_day_schedule_starts_the_engine_without_an_event(
-    full: HelicsConfig, plc_template: st_engine.CompiledPlc, project: Path
+    full: HelicsConfig,
+    plc_template: st_engine.CompiledPlc,
+    cellar_template: st_engine.CompiledPlc,
+    project: Path,
 ) -> None:
     """05:00 on a brew day presses the panel; the engine starts the brew on its own."""
     cfg = full.model_copy(deep=True)
     cfg.federates["brewhouse"].sim["auto_start"] = "05:00"
-    cp = ControlPath(cfg, plc_template.fresh(), project)
+    cp = ControlPath(cfg, plc_template.fresh(), cellar_template.fresh(), project)
     try:
         cp.run(31 * 60)                            # the clock starts at 04:30
         assert cp.bh.now.hour == 5 and not cp.bh.autopilot
@@ -256,3 +274,60 @@ def test_the_brew_day_schedule_starts_the_engine_without_an_event(
         assert cp.tag("BATCH.STATE") == 1 and cp.tag("BATCH.QUEUE") == 1
     finally:
         cp.close()
+
+
+def test_a_knockout_whose_inlet_is_shut_waits_in_the_kettle_and_goes_on(path: ControlPath) -> None:
+    """The wort goes only where plc-cellar has an inlet open. Three times in one knockout it
+    has none: that PLC restarts, stops for a while, and finds the CIP line on the vessel."""
+    cp = path
+    cp.run(40)
+    cp.event("start-batch", brews=1)
+    cellar = cp.lf.feds["cellar"]
+    fv = cellar.cellar.fermenters["FV101"]  # type: ignore[attr-defined]
+    cp.until(lambda: cp.bh.proc.wort_lpm > 0.0, 8 * 3600, "the knockout")
+    assert int(cp.cellar_plc.get(variable(SELECTOR))) == 1
+    assert int(cp.plc.get("BH_WORT_XA01_ALM_STATE")) == 0
+
+    def waits(seconds: int) -> None:
+        """The wort stays in the kettle, and none of it is lost, for this long."""
+        cp.run(5)
+        held = cp.bh.proc.kettle.liters
+        assert cp.bh.proc.wort_lpm == 0.0 and held > 500.0
+        cp.run(seconds)
+        assert cp.bh.proc.kettle.liters == pytest.approx(held, abs=1.0)
+        assert int(cp.plc.get("ACTIVE")) == 9 and cp.tag("BATCH.STATE") == 1
+
+    def goes_on() -> None:
+        cp.until(lambda: cp.bh.proc.wort_lpm > 0.0, 60, "the wort to move again")
+        cp.run(4 * 60)
+        assert int(cp.plc.get("BH_WORT_XA01_ALM_STATE")) == 0
+
+    cp.run(4 * 60)
+    # a restart: no selection is retained, and the engine gives it again
+    cp.stop_cellar_plc()
+    waits(10)
+    cp.start_cellar_plc()
+    assert int(cp.cellar_plc.get(variable(SELECTOR))) == 0
+    goes_on()
+    # a stop: the pump that moves nothing is alarmed at the brewhouse
+    cp.stop_cellar_plc()
+    waits(90)
+    assert int(cp.plc.get("BH_WORT_XA01_ALM_STATE")) == 1
+    cp.start_cellar_plc()
+    goes_on()
+    # the CIP line on the vessel: the alarm at plc-cellar and the engine say why
+    cp.lf.values["utilities/cippanel.route_fv101"] = 1.0
+    waits(90)
+    assert int(cp.cellar_plc.get("CEL_KO_XA01_ALM_STATE")) == 1
+    assert int(cp.cellar_plc.get("CEL_KO_KS01_WHY")) == 4
+    assert int(cp.plc.get("BH_WORT_XA01_ALM_STATE")) == 1
+    assert "inlet" in cp.tag("BATCH.STATUS")
+    cp.lf.values["utilities/cippanel.route_fv101"] = 0.0
+    goes_on()
+    assert int(cp.cellar_plc.get("CEL_KO_XA01_ALM_STATE")) == 0
+    # and the brew ends as any other: all of the wort is in the one fermenter
+    cp.until(lambda: cp.tag("BATCH.STATE") == COMPLETE, 2 * 3600, "the end of the brew")
+    assert fv.liquid_l == pytest.approx(cp.bh.recipe.batch_l, rel=0.05)
+    cp.run(5)
+    assert int(cp.cellar_plc.get(variable(SELECTOR))) == 0
+    assert not any(cp.cellar_plc.get(f"CEL_KO_ZSO0{n}_PV") for n in range(1, 5))

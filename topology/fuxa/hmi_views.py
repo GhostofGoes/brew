@@ -53,6 +53,21 @@ CIP_STEPS: dict[int, str] = {
     0: "Idle", 1: "Pre-rinse", 2: "Caustic wash", 3: "Rinse", 4: "Acid wash", 5: "Rinse",
     6: "Sanitize", 7: "Done",
 }
+#: What plc-cellar says of the knockout inlet, the transfer permissive, and the dry hop
+#: (the codes are in plant.yaml: KS01.WHY of CEL.KO, CEL.ROUTE, and CEL.DHS).
+INLET: dict[int, str] = {
+    0: "no fermenter selected", 1: "inlet open", 2: "inlet opening", 3: "shut: vessel in entry",
+    4: "shut: CIP line on the vessel", 5: "shut: vessel not cleaned", 6: "shut: beer in the vessel",
+}
+ROUTE: dict[int, str] = {
+    0: "no hose connected", 1: "pump permitted", 2: "not permitted: route not complete",
+    3: "not permitted: vessel in entry", 4: "not permitted: CIP line on a vessel",
+}
+DOSE: dict[int, str] = {
+    0: "no dose requested", 1: "dose runs", 2: "dose done", 3: "request withdrawn",
+    4: "held: entry, CIP line, or CO2 relay", 5: "refused: select a fermenter", 6: "refused: vessel in entry",
+    7: "refused: CIP line on the vessel", 8: "refused: no beer in the vessel",
+}
 OCCUPANCY: dict[int, str] = {1: "Occupied", 2: "Unoccupied", 3: "Standby"}
 #: What a fermenter holds, from its extract: nothing, then wort that turns to
 #: beer as the extract falls (degrees Plato).
@@ -393,7 +408,8 @@ def brewhouse(plant: Plant) -> Screen:
     c.flags(1112, 290, "BH.KO.TT02.PV")
     c.valve(1150, 250, "BH.KO.XV01.CMD")
     c.arrow(1222, 250)
-    c.label(1212, 236, "to a fermenter", size=10, anchor="end")
+    c.word(1212, 236, "CEL.KO.XC01.SEL", {0: "to no fermenter", **{n: f"to FV-10{n}" for n in range(1, 5)}},
+           size=10, anchor="end", bold=False)
     c.number(1166, 286, "BH.KO.FT01.PV", digits=0, size=14)
     c.label(1168, 286, "gal/min", size=9)
     c.number(1166, 308, "BH.KO.AT01.PV", digits=1, size=12)
@@ -426,9 +442,10 @@ def brewhouse(plant: Plant) -> Screen:
     row(c, 646, 562, "Oxygen", "BH.KO.FT02.PV", 1, "L/min", 220)
     row(c, 646, 586, "Rake height", "BH.MLT.ZT01.PV", 1, "in", 220)
     row(c, 646, 610, "Barometric pressure", "BH.KTL.PT01.PV", 1, "psia", 220)
-    status(c, 646, 648, "Mash deviation alarm enabled", "BH.MLT.XS01.ACTIVE")
-    status(c, 646, 672, "Cold liquor high level", "BH.CLT.LSH01.PV")
-    status(c, 646, 696, "Hot liquor covers the steam jacket", "BH.HLT.LSL01.PV")
+    status(c, 646, 632, "Knockout pump runs, no wort moves", "BH.WORT.XA01.PV")
+    status(c, 646, 654, "Mash deviation alarm enabled", "BH.MLT.XS01.ACTIVE")
+    status(c, 646, 676, "Cold liquor high level", "BH.CLT.LSH01.PV")
+    status(c, 646, 698, "Hot liquor covers the steam jacket", "BH.HLT.LSL01.PV")
     status(c, 646, 720, "Kettle high level", "BH.KTL.LSH01.PV")
     status(c, 646, 752, "Mash tun locked for entry", "BH.ENTRY.XS01.LOCKED")
     c.flags(820, 741, "BH.ENTRY.XA01.PV")
@@ -495,27 +512,18 @@ def cellar(plant: Plant) -> Screen:
         c.arrow(1224, 330)
         c.label(1214, 316, "to the bottle filler", size=10, anchor="end")
 
-    c.trend(20, 520, 500, 284, "Fermenters °F, last hour", [
+    # Beside the vessels' interlocks the two trends stand over each other.
+    boxes: tuple[tuple[float, float, float, float], ...] = (
+        ((20, 520, 330, 138), (20, 666, 330, 138)) if whole else ((20, 520, 500, 284), (530, 520, 350, 284)))
+    c.trend(*boxes[0], "Beer °F, last hour", [
         (f"CEL.{fv}.TT01.PV", fv[2:], color) for fv, color in zip(FVS, FV_COLORS, strict=True)
     ])
-    c.trend(530, 520, 350, 284, "Extract °P, last hour", [
+    c.trend(*boxes[1], "Extract °P, last hour", [
         (f"CEL.{fv}.DT01.PV", fv[2:], color) for fv, color in zip(FVS, FV_COLORS, strict=True)
     ])
     if whole:
-        c.card(890, 520, 330, 284, "Safety and transfer")
-        status(c, 906, 558, "CO2 relay healthy", "CEL.SYS.XS01.CO2_OK")
-        status(c, 906, 582, "Carbonation inhibited", "CEL.SYS.XS01.CO2_INHIBIT")
-        status(c, 906, 606, "Transfer route verified", "CEL.XFER.ZS01.PV")
-        status(c, 906, 630, "CIP permitted (no transfer)", "CEL.XFER.XS02.CIP_PERMIT")
-        c.label(906, 672, "Relief valve lifted", size=10)
-        c.label(906, 722, "Locked for entry (empty and vented: not checked)", size=10)
-        for k, name in enumerate((*FVS, *BBTS)):
-            x: float = 918 + k * 50
-            c.label(x, 778, name.replace("FV", "").replace("BBT", ""), size=9, anchor="middle")
-            c.state_circle(x, 690, 6, f"CEL.PSV.ZSH0{k + 1}.PV")
-            c.flags(x + 9, 678, f"CEL.PSV.ZSH0{k + 1}.PV")
-            c.state_circle(x, 740, 6, f"CEL.ENTRY.XS0{k + 1}.LOCKED")
-            c.flags(x + 9, 728, f"CEL.ENTRY.XA0{k + 1}.PV")
+        _interlocks(c)
+        _lineup(c)
     else:
         _legend(c, 790, 90)
         c.card(890, 520, 330, 284, "This plant")
@@ -523,6 +531,64 @@ def cellar(plant: Plant) -> Screen:
         c.label(906, 578, "Set a side or cone temperature in the", size=11)
         c.label(906, 596, "box under its fermenter.", size=11)
     return c.screen(VIEW_ID["Cellar"])
+
+
+def _interlocks(c: Canvas) -> None:
+    """What stands between each vessel and wort, beer, CIP, and hops: a lamp for each."""
+    c.card(360, 520, 520, 284, "Vessels")
+    names: tuple[str, ...] = (*FVS, *BBTS)
+    column: list[float] = [590.0 + k * 50 for k in range(len(names))]
+    for x, name in zip(column, names, strict=True):
+        c.label(x, 538, name.replace("FV", "").replace("BBT", ""), size=10, anchor="middle", bold=True)
+    # the caption, the tag of vessel n, how many of the vessels have it, and its alarm
+    lamps: tuple[tuple[str, str, int, str], ...] = (
+        ("Relief valve lifted", "CEL.PSV.ZSH0{n}.PV", 6, "CEL.PSV.ZSH0{n}.PV"),
+        ("Locked for entry", "CEL.ENTRY.XS0{n}.LOCKED", 6, "CEL.ENTRY.XA0{n}.PV"),
+        ("Empty and vented", "CEL.VSL.XS0{n}.EMPTY", 6, ""),
+        ("CIP line off the vessel", "CEL.VSL.ZS0{n}.CLEAR", 6, ""),
+        ("Cleaned", "CEL.KO.HS0{n}.CLEANED", 4, ""),
+        ("May take wort", "CEL.KO.XS0{n}.READY", 4, ""),
+        ("Knockout inlet open", "CEL.KO.ZSO0{n}.PV", 4, ""),
+        ("Hop manifold valve open", "CEL.DHS.XV0{n}.CMD", 4, ""),
+        ("Transfer from", "CEL.ROUTE.ZS0{n}.PV", 5, ""),
+    )
+    for i, (caption, tag, count, alarm) in enumerate(lamps):
+        y: float = 564 + i * 25
+        c.label(376, y, caption, size=11, color=INK)
+        for n, x in enumerate(column[:count], start=1):
+            c.state_circle(x, y - 4, 6, tag.format(n=n))
+            if alarm:
+                c.flags(x + 9, y - 16, alarm.format(n=n))
+    c.label(376, 789, "Transfer to", size=11, color=INK)
+    for x, tag in zip(column[4:], ("CEL.ROUTE.ZS06.PV", "CEL.ROUTE.ZS07.PV"), strict=True):
+        c.state_circle(x, 785, 6, tag)
+
+
+def _lineup(c: Canvas) -> None:
+    """The three things that need a fermenter or a route: what is selected, what
+    plc-cellar makes of it, and why it refuses."""
+    c.card(890, 520, 330, 284, "Knockout, transfer, dry hop")
+    c.label(906, 562, "Knockout into fermenter (1 to 4)", size=11, color=INK)
+    c.entry(1090, 547, "CEL.KO.XC01.SEL", w=40, digits=0)
+    c.word(906, 582, "CEL.KO.KS01.WHY", INLET, size=12)
+    c.flags(1100, 572, "CEL.KO.XA01.PV")
+    c.path("M906 594 L1204 594", stroke=RULE, width=1)
+    status(c, 906, 614, "Transfer route complete", "CEL.XFER.ZS01.PV")
+    status(c, 1070, 614, "Pump permissive", "CEL.ROUTE.XY01.CMD")
+    c.word(906, 636, "CEL.ROUTE.KS01.WHY", ROUTE, size=12)
+    c.flags(1140, 626, "CEL.ROUTE.XA01.PV")
+    status(c, 906, 658, "CIP permitted (no transfer)", "CEL.XFER.XS02.CIP_PERMIT")
+    c.path("M906 670 L1204 670", stroke=RULE, width=1)
+    c.label(906, 692, "Dry hop into (1 to 4)", size=11, color=INK)
+    c.entry(1026, 677, "CEL.DHS.XC01.SEL", w=40, digits=0)
+    c.button(1076, 675, 60, 26, "Dose", "CEL.DH.XC01.CMD", 1)
+    c.button(1142, 675, 62, 26, "Stop", "CEL.DH.XC01.CMD", 0)
+    c.word(906, 716, "CEL.DHS.KS01.WHY", DOSE, size=12)
+    status(c, 906, 738, "CO2 purge", "CEL.DH.XV01.CMD")
+    status(c, 1070, 738, "Doser runs", "CEL.DH.XV02.CMD")
+    c.path("M906 750 L1204 750", stroke=RULE, width=1)
+    status(c, 906, 772, "CO2 relay healthy", "CEL.SYS.XS01.CO2_OK")
+    status(c, 906, 794, "Carbonation inhibited", "CEL.SYS.XS01.CO2_INHIBIT")
 
 
 def _legend(c: Canvas, x: float, y: float) -> None:
@@ -562,6 +628,8 @@ def _fermenter(c: Canvas, x: float, y: float, fv: str, n: int, whole: bool) -> N
     cx: float = x + w / 2
     t: str = f"CEL.{fv}"
     c.pipe_run([(cx, 74), (cx, y + 4)], "wort", width=4)
+    if whole:
+        c.valve(cx, 87, f"CEL.KO.ZSO0{n}.PV", size=6, vertical=True)
     c.unitank(x, y, w, h, cone)
     c.shape("path", {"d": c.unitank_outline(x, y, w, h, cone), "fill": BODY, "stroke": INK, "stroke-width": 1.5},
             f"{fv} contents", tag_name=f"{t}.DT01.PV",
@@ -863,7 +931,7 @@ def utilities(plant: Plant) -> Screen:
     c.gauge(760, 510, 12, 90, "UTL.CIP.AT01.PV", 0, 100, digits=0, unit="mS/cm", caption="Return")
     c.gauge(840, 510, 12, 90, "UTL.CIP.FT01.PV", 0, 100, digits=0, unit="gal/min", caption="Return flow")
     status(c, 930, 516, "Return flow proven", "UTL.CIP.FS01.PV")
-    status(c, 930, 540, "Route verified (cellar vessel empty)", "UTL.CIP.XS02.ROUTE_OK")
+    status(c, 930, 540, "Route verified (vessel empty and vented)", "UTL.CIP.XS02.ROUTE_OK")
     status(c, 930, 564, "Cellar permits CIP (no transfer)", "UTL.CIP.XS04.PV")
     status(c, 930, 588, "Transfer in progress", "UTL.CIP.XS03.PV")
     status(c, 930, 612, "Held: return flow or route lost", "UTL.CIP.XA01.PV")

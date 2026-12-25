@@ -43,8 +43,6 @@ class Rig {
     this.fuxa.add(this.plant.cellarDevice(cellarTags));
     this.fuxa.add(this.plant.powerDevice(tagMap(byName('plc-power'))));
     this.fuxa.install();
-    // The knockout valves are lined to the fermenter the engine reserved.
-    this.plant.routeTo = () => this.tag('BATCH.FV');
     this.script = project.scripts.find((s) => s.name === 'cmBatchEngine');
     this.engine = compileScript(this.script);
     this.up = true;                     // FUXA (the engine's host) is running
@@ -197,6 +195,8 @@ export const scenarios = {
       assert.equal(r.tag('BATCH.FV'), 1);
       assert.equal(r.plc.knockoutFv, 1);
       assert.equal(r.plant.cellar.fv[0].extract, 16.1);
+      // its inlet was selected once, and the selection cleared once
+      assert.deepEqual(r.plant.cellar.selections, [1, 0]);
       assert.match(r.status, /complete/i);
     });
   },
@@ -743,7 +743,7 @@ export const scenarios = {
     });
   },
 
-  // No fermenter that is empty and lined up: the wort waits in the kettle, then goes.
+  // No fermenter that is ready for wort: it waits in the kettle, then goes.
   async no_fermenter_waits_then_proceeds(project) {
     await using(project, {}, async (r) => {
       r.plant.request(1);
@@ -763,6 +763,15 @@ export const scenarios = {
       r.plant.cellar.entry(1, true);
       await r.run(60);
       assert.equal(r.tag('BATCH.WAITING'), 1, 'a fermenter in entry is not reserved');
+      r.plant.cellar.entry(1, false);
+      r.plant.cellar.fv[0].clean = false;
+      await r.run(60);
+      assert.equal(r.tag('BATCH.WAITING'), 1, 'nor one that was not cleaned');
+      r.plant.cellar.fv[0].clean = true;
+      r.plant.cellar.fv[0].washing = true;
+      await r.run(60);
+      assert.equal(r.tag('BATCH.WAITING'), 1, 'nor one with the CIP line on it');
+      assert.deepEqual(r.plant.cellar.selections, [], 'and no inlet is selected');
       // FV-103 is emptied: the knockout goes there
       r.plant.cellar.fv[2].extract = 0.0;
       await r.until(() => r.tag('BATCH.WAITING') === 0 && r.plc.active === 9, 120, 'the knockout');
@@ -787,7 +796,120 @@ export const scenarios = {
     });
   },
 
-  // A start is refused while no fermenter is empty and lined up: the brewhouse is
+  // The knockout starts only once the inlet is open: a valve that does not open, or that
+  // plc-cellar holds shut, keeps the wort in the kettle, and the operator is told.
+  async an_inlet_that_stays_shut_holds_the_knockout(project) {
+    await using(project, {}, async (r) => {
+      r.plant.cellar.stuck = true;
+      r.plant.request(1);
+      await r.until(() => r.tag('BATCH.REASON') === 18, 9 * HOUR, 'the wait for the inlet');
+      assert.equal(r.plant.cellar.sel, 1);
+      assert.equal(r.tag('BATCH.FV_NAME'), 'FV-101, inlet shut');
+      assert.match(r.status, /inlet .* not open/);
+      assert.equal(r.alarms().NOFV, 0, 'not yet');
+      await r.run(11 * 60);
+      assert.equal(r.alarms().NOFV, 1);
+      assert.equal(r.plc.starts.filter((x) => x.n === 9).length, 0, 'no pump against a closed line');
+      r.plant.cellar.stuck = false;
+      await r.until(() => r.plc.active === 9, 60, 'the knockout');
+      assert.equal(r.alarms().NOFV, 0);
+      await r.until(() => r.state === COMPLETE, 2 * HOUR, 'the batch to complete');
+      assert.equal(r.plant.cellar.sel, 0);
+    });
+  },
+
+  // plc-cellar restarts in the middle of a knockout, with FUXA up and just after a restart
+  // of FUXA: it has no selection then, and its inlets are shut until the engine writes one.
+  async a_cellar_plc_that_restarts_gets_its_selection_again(project) {
+    for (const fuxaToo of [false, true]) {
+      await using(project, {}, async (r) => {
+        r.plant.request(1);
+        await r.until(() => r.plc.active === 9 && r.plc.elapsed > 300000, 9 * HOUR, 'a knockout');
+        if (fuxaToo) { await r.restartFuxa({ down: 5 }); }
+        r.plant.cellar.linkUp = false;
+        r.plant.cellar.sel = 0;
+        await r.run(60);
+        assert.equal(r.plant.cellar.open, 0);
+        assert.equal(r.tag('BATCH.REASON'), 18, 'the view says that the wort waits');
+        const stood = r.plc.elapsed;
+        r.plant.cellar.linkUp = true;
+        await r.run(5);
+        assert.equal(r.plant.cellar.open, 1);
+        assert.equal(r.tag('BATCH.REASON'), 0);
+        assert.ok(r.plc.elapsed - stood < 6000, 'the brew went on from where it stood');
+        await r.until(() => r.state === COMPLETE, 2 * HOUR, 'the batch to complete');
+        assert.equal(r.tag('BATCH.FV'), 1);
+        assert.equal(r.plant.cellar.sel, 0);
+        assert.deepEqual(r.phases(), WHOLE_BREW);
+      });
+    }
+  },
+
+  // The selection is the engine's while it knocks out. Somebody else's lasts a second,
+  // unless the engine's fermenter was lost: then the operator sends the rest elsewhere.
+  async the_operator_moves_a_knockout_only_when_its_fermenter_is_lost(project) {
+    await using(project, {}, async (r) => {
+      r.plant.cellar.empty(3);
+      r.plant.request(1);
+      await r.until(() => r.plc.active === 9 && r.plc.elapsed > 300000, 9 * HOUR, 'a knockout');
+      r.plant.cellar.sel = 2;                          // FV-102 ferments: it may take wort too
+      await r.run(3);
+      assert.equal(r.plant.cellar.sel, 1);
+      r.plant.cellar.entry(1, true);                   // somebody is in FV-101
+      await r.run(60);
+      assert.equal(r.tag('BATCH.REASON'), 18);
+      assert.equal(r.tag('BATCH.FV'), 1);
+      r.plant.cellar.sel = 4;                          // resting beer: it may not take wort
+      await r.run(3);
+      assert.equal(r.plant.cellar.sel, 1);
+      r.plant.cellar.sel = 3;
+      await r.run(3);
+      assert.equal(r.tag('BATCH.FV'), 3);
+      assert.equal(r.plant.cellar.open, 3);
+      await r.until(() => r.state === COMPLETE, 2 * HOUR, 'the batch to complete');
+      assert.equal(r.tag('BATCH.FV'), 3);
+      assert.equal(r.tag('BATCH.FV_BREWS'), 1);
+      assert.equal(r.plant.cellar.sel, 0);
+    });
+  },
+
+  // An aborted knockout shuts the inlet. A selection that the operator makes outside a
+  // batch, for a phase run by hand at the PLC, stays.
+  // The pump runs on for a second after its phase is complete. With its inlet shut by
+  // then, the wort in the line went to the drain at the end of every brew.
+  async the_inlet_shuts_only_when_the_knockout_pump_has_stopped(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(1);
+      await r.until(() => r.plc.active === 9 && r.plc.reg.state === 5, 9 * HOUR, 'the end of a knockout');
+      assert.equal(r.plant.cellar.sel, 1);
+      await r.run(3);
+      assert.equal(r.plc.reg.state, 5, 'the engine has not reset the phase yet');
+      assert.equal(r.plant.cellar.sel, 1);
+      await r.until(() => r.plc.reg.state === 0, 60, 'the reset');
+      await r.run(5);
+      assert.equal(r.plant.cellar.sel, 0);
+      assert.equal(r.plant.cellar.open, 0);
+    });
+  },
+
+  async the_inlet_shuts_after_an_abort_and_a_hand_selection_stays(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(1);
+      await r.until(() => r.plc.active === 9 && r.plc.elapsed > 300000, 9 * HOUR, 'a knockout');
+      r.press('abort');
+      await r.until(() => r.state === ABORTED, 60, 'the abort');
+      await r.run(3);
+      assert.equal(r.plant.cellar.sel, 0);
+      r.plant.cellar.sel = 1;
+      await r.run(120);
+      assert.equal(r.plant.cellar.sel, 1);
+      r.press('reset');
+      await r.run(120);
+      assert.equal(r.plant.cellar.sel, 1);
+    });
+  },
+
+  // A start is refused while no fermenter is empty and ready for wort: the brewhouse is
   // not touched, the request stays queued, and the brew starts when one is free.
   async start_refused_without_a_fermenter(project) {
     await using(project, {}, async (r) => {
@@ -801,7 +923,11 @@ export const scenarios = {
       assert.equal(r.tag('BATCH.REASON'), 17);
       assert.equal(r.alarms().REFUSED, 1);
       assert.match(r.status, /refused.*fermenter/i);
-      r.plant.cellar.fv[3].extract = 0.0;              // FV-104 is emptied and cleaned
+      r.plant.cellar.empty(4);
+      r.plant.cellar.fv[3].clean = false;              // FV-104 is emptied, and not cleaned yet
+      await r.run(60);
+      assert.equal(r.state, IDLE);
+      r.plant.cellar.fv[3].clean = true;
       await r.until(() => r.state === RUNNING, 60, 'the start');
       assert.equal(r.alarms().REFUSED, 0);
       await r.until(() => r.state === COMPLETE, 10 * HOUR, 'the batch to complete');

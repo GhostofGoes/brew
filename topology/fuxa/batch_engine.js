@@ -17,13 +17,15 @@
 //   queue    brews from the Batch view (Start) and from the brewhouse panel, less those
 //            withdrawn at the panel before they started
 //   start    refused unless the brewhouse PLC is Idle, no vessel is in entry, and
-//            a fermenter is empty and lined up (a brewer does not mash in with
-//            nowhere to send the wort)
+//            plc-cellar has a fermenter ready for wort: empty, cleaned, nobody in it,
+//            and the CIP line off it (a brewer does not mash in with nowhere to send
+//            the wort)
 //   per phase  PREP (setpoints, phase parameter, phase number) -> START (command
 //            1) -> RUN (wait for Complete, with a timeout) -> RESET (command 5);
 //            both commands wait until FUXA has stored the step (timing.store_s)
-//   KNOCKOUT first reserves a fermenter that plc-cellar reports empty and lined up,
-//            and waits with an alarm if that one was lost since the start
+//   KNOCKOUT first reserves a fermenter that plc-cellar reports ready, selects its
+//            knockout inlet there, and waits until that is open, with an alarm if it
+//            takes long; the selection stands through the phase and is cleared after
 //   Hold / Restart / Abort from the Batch view, a timeout held with an alarm;
 //            Abort ends only when the PLC is Idle, and also stops a phase that
 //            was started at the PLC by hand
@@ -48,7 +50,8 @@ const PREP = 1, START = 2, RUN = 3, RESET = 4, FVWAIT = 5, HOLDING = 6, HELD = 7
   RESTARTING = 8, ABORTING = 9, ABORT_RESET = 10;
 const W_OPERATOR = 1, W_TIMEOUT = 2, W_HANDSHAKE = 3, W_PLC_HELD = 4, W_PLC_ABORT = 5,
   W_PLC_LOST = 6, W_LINK = 7, W_POWER = 8, W_NOFV = 10, W_NOT_IDLE = 11, W_LOCKOUT = 12,
-  W_NEEDS_RESET = 13, W_NO_LINK = 14, W_ABORTED = 15, W_ENTRY_HOLD = 16, W_START_NOFV = 17;
+  W_NEEDS_RESET = 13, W_NO_LINK = 14, W_ABORTED = 15, W_ENTRY_HOLD = 16, W_START_NOFV = 17,
+  W_INLET = 18;
 // The PLC's phase states and commands (plc-brewhouse.st).
 const P_IDLE = 0, P_RUNNING = 1, P_HOLDING = 2, P_HELD = 3, P_RESTARTING = 4,
   P_COMPLETE = 5, P_ABORTED = 6;
@@ -64,13 +67,14 @@ const WHY_TEXT = {
   6: 'the brewhouse PLC lost the phase (restarted?)',
   7: 'the brewhouse PLC link is down',
   8: 'the phase stood without power for too long',
-  10: 'waiting for a fermenter that is empty and lined up',
+  10: 'waiting for a fermenter that is ready for wort',
   11: 'start refused: the brewhouse is not Idle',
   12: 'start refused: a brewhouse vessel is in entry',
   13: 'start refused: the last batch needs a Reset',
   14: 'start refused: no link to the brewhouse PLC',
   16: 'held: a brewhouse vessel is in entry',
-  17: 'start refused: no fermenter is empty and lined up',
+  17: 'start refused: no fermenter is empty and ready for wort',
+  18: 'the knockout inlet of the fermenter is not open (the Cellar view says why)',
 };
 
 // The state that persists (restored by FUXA), as logical name -> tag.
@@ -87,6 +91,7 @@ const G = global.__cmBatch && global.__cmBatch.v === VERSION ? global.__cmBatch 
   v: VERSION, t0: Date.now(), ids: null, busy: 0, lastOk: Date.now(), cmdT: 0, cmdCode: 0,
   refuseT: 0, zeroT: 0, seen: false, errors: 0, logged: {},
   backZeroT: 0, back: { count: 0, at: 0 },
+  sel: 0, empty: {},
 });
 // The panel counters the engine has handled: null until it knows what was handled before it.
 const HANDLED = ['handled', 'withdrawn_handled'];
@@ -285,6 +290,7 @@ async function tick(now) {
   } else if (!withdrawing) {
     await startIfQueued();
   }
+  await inletSelection();
   await publish();
 
   // ================================================================ operator
@@ -385,7 +391,7 @@ async function tick(now) {
     }
     switch (S.step) {
       case PREP: await prep(ph); break;
-      case FVWAIT: fvWait(); break;
+      case FVWAIT: await fvWait(); break;
       case START: await startPhase(ph); break;
       case RUN: await runPhase(ph); break;
       case RESET: await resetPhase(); break;
@@ -416,7 +422,7 @@ async function tick(now) {
       startClock();
       if (ph.n === 9) {
         to(RUNNING, FVWAIT);
-        fvWait();                                       // so the wait and its reason show at once
+        await fvWait();                                 // so the wait and its reason show at once
       } else {
         to(RUNNING, START);
       }
@@ -425,41 +431,81 @@ async function tick(now) {
     }
   }
 
-  function fvWait() {
+  async function fvWait() {
     if (anyLock()) { hold(W_ENTRY_HOLD, FVWAIT); return; }
     const n = chooseFv();
     if (n) {
+      if (n !== S.fv) { log('fermenter FV-10' + n + ' reserved for batch ' + S.number); }
       // An empty fermenter has no brew yet, also when it is the one of the last brew day.
       if (n !== S.fv || fvEmpty(n)) { S.fv = n; S.fv_brews = 0; S.t_fv = now; }
-      S.alm_nofv = 0; S.why = 0;
-      startClock();
-      to(RUNNING, START);
-      log('fermenter FV-10' + n + ' reserved for batch ' + S.number);
-    } else {
-      S.why = W_NOFV;
-      if (now - S.t_step >= T.nofv_alarm_s) { S.alm_nofv = 1; }
+      await selectInlet(n);
+      if (fvOpen(n)) {
+        S.alm_nofv = 0; S.why = 0;
+        startClock();
+        to(RUNNING, START);
+        return;
+      }
     }
+    S.why = n ? W_INLET : W_NOFV;
+    if (now - S.t_step >= T.nofv_alarm_s) { S.alm_nofv = 1; }
   }
 
   function fvEmpty(n) {
     const extract = num(get('fv' + n + '_extract'));
     return extract !== null && extract < T.empty_plato;
   }
+  // plc-cellar's word that the vessel may take wort: cleaned, the CIP line off it, nobody
+  // in it, and empty or still fermenting.
+  function fvReady(n) { return flag(get('fv' + n + '_ready')) === true; }
+  function fvOpen(n) { return flag(get('fv' + n + '_open')) === true; }
 
-  // A fermenter plc-cellar reports empty (extract meter at 0) and lined up (not in
-  // entry), or the one this brew day already fills. The CIP permit is no part of it:
-  // that bit is off from the first wort on, and the day's second brew goes in on top.
+  // An empty fermenter that plc-cellar reports ready, or the one this brew day already
+  // fills: the day's second brew goes in on top.
   function chooseFv() {
-    const lined = (n) => flag(get('fv' + n + '_lock')) === false;
-    if (S.fv > 0 && lined(S.fv)) {
+    if (S.fv > 0 && fvReady(S.fv)) {
       const filling = S.fv_brews > 0 && S.fv_brews < T.brews_per_fv && S.t_fv > 0
         && now - S.t_fv < T.fv_reserve_s;
       if (fvEmpty(S.fv) || filling) { return S.fv; }
     }
     for (let n = 1; n <= CFG.fermenters; n += 1) {
-      if (fvEmpty(n) && lined(n)) { return n; }
+      if (fvEmpty(n) && fvReady(n)) { return n; }
     }
     return 0;
+  }
+
+  async function selectInlet(n) {
+    G.sel = n;
+    if (num(get('ko_sel')) !== n) { await put('ko_sel', n); }
+  }
+
+  // The selection at plc-cellar while the knockout runs, and its end. A plc-cellar that
+  // restarted has none, so it is written again. When the reserved fermenter may not take
+  // wort any more, the operator may send the rest of the brew to another that may.
+  // Outside a knockout the selection is the operator's: only our own is cleared.
+  async function inletSelection() {
+    const ph = SEQ[S.seq_ix];
+    const sel = num(get('ko_sel'));
+    const knockout = (S.st === RUNNING || S.st === HELD_ST) && ph && ph.n === 9 && S.fv > 0;
+    // What was empty before its inlet could open: wort is in it a second later.
+    for (let n = 1; n <= CFG.fermenters; n += 1) {
+      const known = sel !== null && num(get('fv' + n + '_extract')) !== null;
+      if (known && (sel !== n || !(n in G.empty))) { G.empty[n] = fvEmpty(n); }
+    }
+    if (knockout && sel === S.fv) { G.sel = sel; }      // ours, also after a restart of FUXA
+    // The inlet stays open until the finished phase is reset: the pump stops first.
+    if (knockout) {
+      if (S.step === START || S.step === RUN || S.step === HOLDING || S.step === RESTARTING) {
+        if (sel > 0 && sel !== S.fv && !fvReady(S.fv) && fvReady(sel)) {
+          log('batch ' + S.number + ' goes on into FV-10' + sel + ', which the operator selected');
+          S.fv = sel; S.fv_brews = G.empty[sel] ? 0 : 1; S.t_fv = now;
+        }
+        await selectInlet(S.fv);
+      }
+      return;
+    }
+    if (G.sel && sel !== null) {
+      if (sel === G.sel) { await put('ko_sel', 0); } else { G.sel = 0; }
+    }
   }
 
   // FUXA writes restored tags to its disk about every 5 s, and not when it stops. A Start
@@ -523,6 +569,8 @@ async function tick(now) {
             S.alm_timeout = 1; S.resume = RUN;
             await plcCmd(C_HOLD);
             to(HELD_ST, HOLDING, why);
+          } else if (ph.n === 9) {
+            S.why = fvOpen(S.fv) ? 0 : W_INLET;           // the wort waits in the kettle
           }
         }
         break;
@@ -659,6 +707,7 @@ async function tick(now) {
     // until the next knockout reserves another.
     let fvName = 'none';
     if (S.fv > 0) { fvName = 'FV-10' + S.fv + (S.fv_brews >= T.brews_per_fv ? ' (full)' : ''); }
+    if (S.fv > 0 && ph && ph.n === 9) { fvName += fvOpen(S.fv) ? ', inlet open' : ', inlet shut'; }
     const out = {
       state_text: stateText, status, id, recipe: CFG.recipe.name,
       phase: ph ? ph.n : 0, phase_name: ph ? ph.label : '',

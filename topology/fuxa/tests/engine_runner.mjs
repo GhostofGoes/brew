@@ -5,7 +5,7 @@
 // script once, as FUXA's scheduler does, and answers with the writes it made.
 //
 // One JSON object per line on stdin, one JSON reply per line on stdout:
-//   {"op": "init", "project": path, "writable": [PLC tag names], "t": epoch seconds}
+//   {"op": "init", "project": path, "writable": [tag names of either PLC], "t": epoch seconds}
 //   {"op": "tick", "t": epoch seconds, "plc": {tag: value}, "cellar": {tag: value},
 //       "power": {tag: value} (optional)}
 //       -> {"result": "ok", "writes": [[tag, value]], "tags": {FUXA Server tag: value}}
@@ -64,7 +64,7 @@ function init(msg) {
   })));
   fuxa.add(server);
   fuxa.add(device(byName('plc-brewhouse'), plcValues, (n) => writable.has(n), true));
-  fuxa.add(device(byName('plc-cellar'), cellarValues, () => false, false));
+  fuxa.add(device(byName('plc-cellar'), cellarValues, (n) => writable.has(n), false));
   fuxa.add(device(byName('plc-power'), powerValues, () => false, false));
   fuxa.install();
   script = project.scripts.find((s) => s.name === 'cmBatchEngine');

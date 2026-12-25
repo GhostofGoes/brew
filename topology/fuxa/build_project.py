@@ -900,12 +900,14 @@ BATCH_PLANT_TAGS: dict[str, str] = {
     "sp_ko": "BH.KO.TT02.SP",
     "service": "PWR.DMD.XS08.SERVICE",
     "shed": "PWR.DMD.XS02.SHED",
+    "ko_sel": "CEL.KO.XC01.SEL",
 }
-#: What plc-cellar reports of each fermenter: the extract meter (0 when empty)
-#: and the entry lockout.
+#: What plc-cellar reports of each fermenter: the extract meter (0 when empty),
+#: whether it may take wort, and the limit switch of its knockout inlet.
 BATCH_FV_TAGS: dict[str, str] = {
     "fv{n}_extract": "CEL.FV10{n}.DT01.PV",
-    "fv{n}_lock": "CEL.ENTRY.XS0{n}.LOCKED",
+    "fv{n}_ready": "CEL.KO.XS0{n}.READY",
+    "fv{n}_open": "CEL.KO.ZSO0{n}.PV",
 }
 
 
@@ -1113,8 +1115,8 @@ BATCH_ALARMS: tuple[tuple[str, str, str], ...] = (
     ("alm_timeout", "high", "A batch phase did not complete in time, or stood without power for 2 hours, and the batch is held (the Status line says which): check the phase's equipment, or the power and the wort, then Restart or Abort"),
     ("alm_plc", "high", "The brewhouse PLC did not answer, lost, or aborted a batch phase: check plc-brewhouse, then Restart or Abort"),
     ("alm_engine", "high", "The batch engine script is failing: see the FUXA log"),
-    ("alm_nofv", "low", "Knockout is waiting for a fermenter that is empty and lined up: the wort stays in the kettle"),
-    ("alm_refused", "info", "A batch start is refused (brewhouse not Idle, a vessel in entry, or no fermenter empty and lined up): clear the cause, or Reset to drop the queue"),
+    ("alm_nofv", "low", "Knockout is waiting for a fermenter, or for its inlet to open: the wort stays in the kettle; the Cellar view shows what each fermenter lacks"),
+    ("alm_refused", "info", "A batch start is refused (brewhouse not Idle, a vessel in entry, or no fermenter empty and ready for wort): clear the cause, or Reset to drop the queue"),
 )
 
 

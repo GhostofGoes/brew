@@ -484,6 +484,32 @@ def test_a_fill_moves_through_its_whole_span(built: tuple[str, str, dict[str, An
     assert moves >= 4
 
 
+@pytest.mark.parametrize("variant", ["full", "lite"])
+def test_the_cellar_says_why_wort_beer_or_hops_wait(variant: str) -> None:
+    """Every code by which plc-cellar explains a shut inlet, a pump without its
+    permissive, or a refused dose is a text on the Cellar, and what can be done about
+    them is there too: the two selections, and the request for a dose."""
+    view = next(v for v in build_project(variant)["hmi"]["views"] if v["name"] == "Cellar")
+    names: set[str] = {i["name"] for i in view["items"].values()}
+    by_id = plant_tags(variant, "scada-fuxa")
+    records = {t["name"]: t for t in by_id.values()}
+    for unit in ("KO", "ROUTE", "DHS"):
+        tag = f"CEL.{unit}.KS01.WHY"
+        lowest, highest = records[tag]["range"]
+        shown = {int(name.partition("=")[2].split()[0]) for name in names if name.startswith(f"{tag}=")}
+        assert shown == set(range(int(lowest), int(highest) + 1)), tag
+    controls: set[str] = {
+        by_id[i["property"]["variableId"]]["name"]
+        for i in view["items"].values()
+        if i["type"] in ("svg-ext-html_button", "svg-ext-html_input")
+    }
+    assert {"CEL.KO.XC01.SEL", "CEL.DHS.XC01.SEL", "CEL.DH.XC01.CMD"} <= controls
+    for n in range(1, 5):
+        assert {f"CEL.KO.XS0{n}.READY", f"CEL.KO.ZSO0{n}.PV", f"CEL.KO.HS0{n}.CLEANED"} <= names
+    for n in range(1, 7):
+        assert {f"CEL.VSL.XS0{n}.EMPTY", f"CEL.VSL.ZS0{n}.CLEAR"} <= names
+
+
 def test_the_ci_cellar_needs_only_the_fermenters() -> None:
     """The ci plant has plc-cellar's fermenters and nothing else: the Cellar
     still draws, without the bright tanks and the profile."""
