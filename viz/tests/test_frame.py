@@ -111,6 +111,52 @@ def test_fans_overridden_during_a_release_are_flagged() -> None:
     assert any("CO2 release at FV-101" in t for t in texts)
 
 
+AREAS: dict[str, Value] = {
+    **{f"building/bas-vent.co2_{i}_ppm": 540.0 for i in (5, 6, 7)},
+    "building/bas-vent.horn_strobe": False,
+    "building/bas-vent.area_exhaust": False,
+    "building/bas-vent.co2_shutoff_ok": True,
+}
+
+
+def test_the_horns_are_what_the_plant_sounds_not_the_cellar_tiers() -> None:
+    """A BACnet write can silence them at tier 3, and tier 3 in another area
+    sounds them with the cellar in the clear."""
+    tier3 = {f"building/bas-vent.co2_tier_{i}": True for i in (1, 2, 3)}
+    f = frame(snapshot(**AREAS, **tier3))
+    assert f.cellar.air.tiers[2] and f.cellar.air.horn_strobe is False
+    assert any("horns and strobes are silent" in x.text for x in f.findings)
+    f = frame(snapshot(**{**AREAS, **tier3, "building/bas-vent.horn_strobe": True}))
+    assert f.cellar.air.horn_strobe and not any("silent" in x.text for x in f.findings)
+    assert frame(snapshot()).cellar.air.horn_strobe is None  # not in the snapshot: unknown
+
+
+def test_co2_beyond_the_cellar_is_shown_and_flagged() -> None:
+    f = frame(snapshot(**AREAS))
+    assert [(a.name, a.ppm) for a in f.cellar.air.areas] == [
+        ("bulk tank", 540.0),
+        ("filler", 540.0),
+        ("cold room", 540.0),
+    ]
+    assert f.findings == []
+    f = frame(snapshot(**{**AREAS, "building/bas-vent.co2_5_ppm": 34000.0}))
+    texts = " / ".join(x.text for x in f.findings)
+    assert "CO2 at the bulk tank is 34,000 ppm (tier 3: evacuate)" in texts
+    assert "area exhaust is commanded off" in texts and "horns and strobes are silent" in texts
+    f = frame(
+        snapshot(
+            **{
+                **AREAS,
+                "building/bas-vent.co2_6_ppm": 16000.0,
+                "building/bas-vent.area_exhaust": True,
+                "building/bas-vent.co2_shutoff_ok": False,
+            }
+        )
+    )
+    assert [x.level for x in f.findings] == ["warn", "warn"]
+    assert "filler" in f.findings[0].text and "shutoff relay is open" in f.findings[1].text
+
+
 def test_relief_lift_overpressure_and_defeated_inhibit() -> None:
     f = frame(
         snapshot(
@@ -143,12 +189,40 @@ def test_outage_and_operator_view() -> None:
         )
     )
     assert f.power.ats_on_emergency and f.power.gen_running
-    assert f.power.load_kw == pytest.approx(1.0)  # the boiler's bus is dead
+    # The boiler's bus is dead, and the genset carries EP-1, not the switchboard.
+    assert f.power.load_kw == 0.0
     assert {x.scene for x in f.findings} == {"power"}
     op = operator_from_values(snapshot(), "test", frozen=True)
     assert op.frozen and op.co2_sensors_ppm == [2250.0] * 4
     assert op.vessel_pressure_psig["BBT201"] == pytest.approx(12.8)
     assert op.vessel_temp_f == {"FV101": 66.2, "BBT201": 34.0}
+
+
+def test_the_switchboard_does_not_carry_ep1_while_the_ats_is_on_emergency() -> None:
+    """The genset exercise: the utility is healthy and every bus is live."""
+    f = frame(snapshot(**{"power/gen-ats.on_emergency": True}))
+    assert f.power.load_kw == pytest.approx(80.0)
+
+
+def test_a_failing_battery_is_flagged() -> None:
+    v: dict[str, Value] = {
+        "power/bess-pcs.fault": False,
+        "power/bess-pcs.cell_temp_f": 84.0,
+        "power/bess-pcs.offgas_ppm": 0.0,
+    }
+    assert frame(snapshot(**v)).findings == []
+    for early in ({"power/bess-pcs.offgas_ppm": 55.0}, {"power/bess-pcs.cell_temp_f": 145.0}):
+        f = frame(snapshot(**{**v, **early}))
+        assert [(x.level, x.scene) for x in f.findings] == [("alarm", "power")]
+    f = frame(snapshot(**{**v, "power/bess-pcs.fault": True, "power/bess-pcs.cell_temp_f": 900.0}))
+    assert f.power.bess_fault and f.power.bess_cell_temp_f == 900.0
+    assert "BESS fault: hottest cell 900 °F" in f.findings[0].text
+
+
+@pytest.mark.parametrize("psia", [0.0, -1.0])
+def test_a_spunding_setpoint_of_zero_is_a_valve_kept_shut_not_a_pressure(psia: float) -> None:
+    f = frame(snapshot(**{"cellar/fv101.spund_sp_psia": psia}))
+    assert f.cellar.vessels[0].spund_sp_psig is None and f.findings == []
 
 
 def test_an_empty_snapshot_still_builds() -> None:
@@ -207,3 +281,11 @@ def test_operator_view_carries_its_own_valves_and_fan_commands() -> None:
     assert op.glycol_valves == {"FV101": [True, False], "BBT201": [False]}
     assert op.carb_valve_pct == {"BBT201": 30.0}
     assert op.fans_commanded == [False, True]
+    assert op.horn_strobe is None and op.areas_ppm == {}
+    assert op.vessel_level_pct == {"BBT201": 90.0}  # a fermenter has no level point
+    assert op.psv_lifted == {"FV101": False, "BBT201": False}
+    op = operator_from_values(snapshot(**{"cellar/fv101-psv.lifted": True}), "test")
+    assert op.psv_lifted["FV101"]
+    op = operator_from_values(snapshot(**AREAS), "test")
+    assert op.horn_strobe is False and op.area_exhaust is False and op.shutoff_ok
+    assert op.areas_ppm == {"bulk tank": 540.0, "filler": 540.0, "cold room": 540.0}

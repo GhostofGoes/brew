@@ -8,7 +8,7 @@
 // a constant stratification factor (DESIGN.md §8.3), not a dispersion model.
 import * as THREE from 'three';
 import {
-  basic, clamp, COLORS, fmt, GAS_STOPS, hex, lambert, makeLabel, Plume, pressureColor, ramp,
+  basic, clamp, COLORS, flag, fmt, GAS_STOPS, hex, lambert, makeLabel, Plume, pressureColor, ramp,
   TEMP_STOPS, tierColor,
 } from './common.js';
 
@@ -197,7 +197,8 @@ export function buildCellar() {
     scene.add(g);
     return { rotor, lampMat, label, omega: 0, on: false };
   });
-  // Strobes inside and over the door, and the horn (tier 3: evacuate).
+  // Strobes inside and over the door, and the horn. All follow bas-vent's one output
+  // (tier 3 in any area, or a BACnet write over it), not the cellar's tiers.
   const beacons = [[9.4, 2.75, -5.85], [-10.85, 3.2, -1.0]].map(([x, y, z]) => {
     const mat = basic(COLORS.off);
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 10), mat);
@@ -249,13 +250,14 @@ export function buildCellar() {
   function vesselLines(d, op) {
     const temp = op ? op.vessel_temp_f[d.id] : d.temp_f;
     const psig = op ? op.vessel_pressure_psig[d.id] : d.pressure_psig;
-    const fill = op && !d.level_measured ? 'fill ?' : `${fmt(d.level_pct)} % full`;
+    const fill = op && !d.level_measured ? 'fill ?' : `${fmt(op ? op.vessel_level_pct[d.id] : d.level_pct)} % full`;
     const lines = [[`${d.label}  ${fmt(temp, 1)} °F`], [`${fmt(psig, 1)} psig · ${fill}`]];
     if (detail === 'fermenters' && !op) {
       const valves = d.glycol_valves.map((x) => (x ? 'open' : 'shut')).join('/');
       lines.push([`glycol ${valves}${d.kind === 'fv' ? ` · spund SP ${fmt(d.spund_sp_psig, 1)}` : ` · ${fmt(d.co2_vol, 2)} vol`}`, COLORS.muted]);
     }
-    if (d.psv_lifted && !op) lines.push([`PSV LIFTED ${fmt(d.psv_gps, 1)} g/s`, '#ff6b5e']);
+    // The HMI knows that a relief valve lifted, not what it vents.
+    if (op ? op.psv_lifted[d.id] : d.psv_lifted) lines.push([`PSV LIFTED${op ? '' : ` ${fmt(d.psv_gps, 1)} g/s`}`, '#ff6b5e']);
     else if (d.leak_gps > 0 && !op) lines.push([`CO₂ LEAK ${fmt(d.leak_gps)} g/s`, '#ff6b5e']);
     else if (d.spund_gps > 0.05 && !op) lines.push([`spunding ${fmt(d.spund_gps, 2)} g/s`, '#9fd3ff']);
     else if (d.kind === 'bbt' && frame && (op ? op.relay_ok : frame.cellar.air.relay_ok) === false) {
@@ -275,11 +277,12 @@ export function buildCellar() {
       m.data = d;
       const temp = op ? op.vessel_temp_f[d.id] ?? d.temp_f : d.temp_f;
       const psig = op ? op.vessel_pressure_psig[d.id] ?? d.pressure_psig : d.pressure_psig;
-      m.tgt = { level: d.level_pct ?? 0, temp: temp ?? 60, psig: psig ?? 0 };
+      const level = op ? op.vessel_level_pct[d.id] ?? d.level_pct : d.level_pct;
+      m.tgt = { level: level ?? 0, temp: temp ?? 60, psig: psig ?? 0 };
       m.label.draw(vesselLines(d, op));
       const valves = op ? op.glycol_valves[d.id] ?? d.glycol_valves : d.glycol_valves;
       m.jackets.forEach((mat, i) => mat.color.setHex(valves[i] ? COLORS.glycol : COLORS.off));
-      m.psvMat.color.setHex(d.psv_lifted && !op ? COLORS.bad : COLORS.off);
+      m.psvMat.color.setHex((op ? op.psv_lifted[d.id] : d.psv_lifted) ? COLORS.bad : COLORS.off);
       if (m.carbMat) {
         const pct = (op ? op.carb_valve_pct[d.id] : d.carb_valve_pct) ?? 0;
         const relayOpen = (op ? op.relay_ok : f.cellar.air.relay_ok) === false;
@@ -308,7 +311,7 @@ export function buildCellar() {
     rioMat.color.setHex(atRio === false ? COLORS.bad : atRio ? COLORS.ok : COLORS.off);
     panelLabel.draw([
       ['bas-vent relay → rio-cellar'],
-      [`${relay === false ? 'OPEN: carbonation inhibited' : 'closed: healthy'}`, relay === false ? '#ff6b5e' : '#5cc98a'],
+      [flag(relay, 'closed: healthy', 'OPEN: carbonation inhibited'), flag(relay, '#5cc98a', '#ff6b5e', COLORS.muted)],
     ]);
     glycolMat.color.copy(ramp(TEMP_STOPS, f.cellar.glycol_supply_f ?? 28));
   }
@@ -350,11 +353,10 @@ export function buildCellar() {
         hmiTag.sprite.position.set(-6.5, h + 0.35, 5.2);
         hmiTag.draw([[`HMI shows ${fmt(hmi)} ppm`, '#ffffff']], 'rgba(120,20,20,0.85)');
       }
-      const tiers = op ? op.tiers : air.tiers;
+      const sounding = !!(op ? op.horn_strobe : air.horn_strobe);
       const blink = Math.floor(now / 350) % 2 === 0;
-      const beacon = tiers[1] ? (blink ? 0xff2b2b : 0x3a1010) : tiers[0] ? 0xffb020 : COLORS.off;
+      const beacon = sounding ? (blink ? 0xff2b2b : 0x3a1010) : COLORS.off;
       beacons.forEach((mat) => mat.color.setHex(beacon));
-      const sounding = !!tiers[2];
       hornMat.color.setHex(sounding ? 0xff5a4f : 0x6b737c);
       hornWaves.forEach((w, i) => { w.material.opacity = sounding ? 0.25 + 0.6 * ((Math.floor(now / 200) + i) % 3 === 0) : 0; });
     }

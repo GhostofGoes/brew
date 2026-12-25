@@ -2,13 +2,9 @@
 // and flow arrows. Geometry is built in code; there are no binary assets.
 import * as THREE from 'three';
 
-export const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+export { flag, fmt } from '../shared.js';
 
-export const fmt = (x, d = 0) => {
-  if (x === null || x === undefined || Number.isNaN(Number(x))) return '–';
-  const r = Number(Number(x).toFixed(d));
-  return (r === 0 ? 0 : r).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
-};
+export const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
 export const lambert = (color, extra = {}) => new THREE.MeshLambertMaterial({ color, ...extra });
 export const basic = (color, extra = {}) => new THREE.MeshBasicMaterial({ color, ...extra });

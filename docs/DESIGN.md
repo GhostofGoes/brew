@@ -4097,31 +4097,43 @@ and rendered by the white cell's own browser. `cm-viz` (`viz/`) is that view.
 
 | Scene | Contents |
 |---|---|
-| Cellar CO₂ ([§6.7](#67-cellar-co2-life-safety-interlock)) | The room; the four low sensors in tier colors; a gas layer whose height and color follow the sensed ppm; the HMI's layer as a dashed outline when it disagrees with the truth; the purge fans, which spin only when they really run; strobes and the tier-3 horn; bas-vent's relay and the rio-cellar contact; the BBTs' carbonation-inhibit lamps; leak plumes |
+| Cellar CO₂ ([§6.7](#67-cellar-co2-life-safety-interlock)) | The room; the four low sensors in tier colors; a gas layer whose height and color follow the sensed ppm; the HMI's layer as a dashed outline when it disagrees with the truth; the purge fans, which spin only when they really run; the horns and strobes, as bas-vent's output drives them; bas-vent's relay and the rio-cellar contact; the BBTs' carbonation-inhibit lamps; leak plumes. In the side panel: the readings at the bulk tank, the filler, and the cold room, their exhaust, and the CO₂ supply shutoff relay |
 | Fermenters ([§6.3](#63-areas-equipment-and-control-strategies)) | Fill (truth only for FVs) and temperature color; the head-pressure band against the 15 psig MAWP; glycol jacket valves and the glycol header tinted by supply temperature; spunding vents; PSV lifts with a vent plume; the CO₂ inhibit on the BBTs |
-| Plant power ([§7](#7-electrical-distribution-and-energy)) | Utility, T-1, and relay-main's breaker; PV and its curtailment; the BESS state of charge and charge or discharge; the MSB with each bus's loads; the genset, the ATS position, EP-1; the tariff window. Chevrons move along each conductor with the flow and grey out on a dead bus |
+| Plant power ([§7](#7-electrical-distribution-and-energy)) | Utility, T-1, and relay-main's breaker; PV and its curtailment; the BESS state of charge, charge or discharge, and fault with its hottest cell; the MSB with each bus's loads; the genset, the ATS position, EP-1; the tariff window. Chevrons move along each conductor with the flow and grey out on a dead bus |
 
 Every scene has the simulated time and the cellar's 48× kinetic clock, the
 age of the data, a ground-truth / operator-view toggle, and a side panel of
 truth beside the operator's values with findings computed from the truth: a
-purge fan commanded off while tier 1 is active, a carbonation stone open while
+purge fan commanded off while tier 1 is active, horns that are silent at
+tier 3, tier 2 or tier 3 in an area beyond the cellar or its exhaust commanded
+off, an open supply shutoff relay, a carbonation stone open while
 the CO₂ relay is open, a relief valve lifted, a spunding setpoint above the
-MAWP, a release at a vessel, a lost utility or an open main breaker. Findings
-that wait on a controller (a fan starting at tier 1, a stone closing when the
+MAWP, a release at a vessel, a failing battery, a lost utility or an open main
+breaker. Findings that wait on a controller (a fan starting at tier 1, the
+horns, a stone closing when the
 relay opens, rio-cellar seeing the relay) are reported only after 5 simulated
-seconds, so the snapshot catching the step between does not raise them. The
-view greys out and says why when no message has arrived for 5 s, the state is
-more than 5 s old, the snapshot stopped advancing, or the source is unhealthy
-(the same 5 s after which cm-viz marks a snapshot stale). The server sends a
-frame at least once a second; the state's age is the server's own send time
-minus its sample time plus the time since the message arrived, so the white
-cell's clock does not need to agree with sim-ctl's. Rendering is capped at 15 frames per second
-by default. `svg.html` draws the same frames in 2.5D for browsers without
-WebGL, VNC, and low-CPU displays, and redraws only when a frame arrives. The
+seconds, so the snapshot catching the step between does not raise them. A value
+that the snapshot does not have shows as a dash, not as a fault.
+
+The view greys out and says why when no message has arrived for 5 s, the state
+is more than 5 s old, the snapshot stopped advancing, a federate went silent,
+or the source is unhealthy (the same 5 s after which cm-viz marks a snapshot
+stale). While there is no frame at all, `/ws` sends the reason instead
+(`{"status": "waiting", "problem": ...}`): sim-ctl does not answer, or the
+federation has not taken its first step. The server sends a message at least
+once a second, and a page that gets none for 10 s opens a new connection; the
+server drops a viewer that does not answer a ping (every 5 s) within 5 s. The
+state's age is the server's own send time minus its sample time plus the time
+since the message arrived, so the white cell's clock does not need to agree
+with sim-ctl's. It leaves out the time that a message spends on the way.
+Rendering is capped at 15 frames per second by default. `svg.html` draws the
+same frames in 2.5D for browsers without WebGL, VNC, and low-CPU displays, and
+redraws only when a frame arrives; it has the clocks, the data age, and the
+findings, but no operator toggle and no side panel. The
 gas layer is a picture of the room's one well-mixed value, not a dispersion
 model ([§8.3](#83-recommendation)); the page and `viz/README.md` say so.
 
-**Technology.** three.js 0.186.1 (MIT), vendored unmodified in the package
+**Technology.** three.js 0.187.0 (MIT), vendored unmodified in the package
 (`viz/cherrymountain_viz/web/vendor/three`, with its license; the npm tarball's
 SHA-256 is in `viz/README.md`), so the air-gapped range loads nothing from a
 CDN. The geometry is built in code; there are no binary assets. The bridge is
@@ -4161,7 +4173,8 @@ nothing off the server (`connect-src 'self'`) and an `X-Frame-Options` that
 stops other origins framing it; a `Host` check (loopback names only, plus any
 `--allow-host`) that defeats DNS rebinding; a WebSocket `Origin` check (the
 same host and port as `Host`) that stops another site's page reading frames
-through the white cell's browser; at most 32 open WebSockets; 405 for any
+through the white cell's browser, both answering 403, also to a header that is
+malformed or comes twice; at most 32 open WebSockets; 405 for any
 method but GET and 404 for any path outside the page; and a header on every
 page saying it is not to be shown to
 trainees without a white-cell decision (a walk-down inject, the debrief). The
@@ -4172,9 +4185,9 @@ exposure, as for Grafana and the event API.
 in the range; the page says so and FUXA, through its own autotunnel, goes in a
 window beside it. The offline harness fills the layer with the published field
 values and can freeze them, which is how the screenshots show a replayed HMI.
-The operator toggle draws the vessel readings, jacket valves, carbonation
-valves, CO₂ sensors and tiers, fan commands and status, and the relay from
-that layer. It is a convenience for the white cell, not a confidentiality
+The operator toggle draws the vessel readings, the bright tanks' level, relief
+valve lifts, jacket valves, carbonation valves, CO₂ sensors and tiers in every
+area, the horns, fan commands and status, and the relays from that layer. It is a convenience for the white cell, not a confidentiality
 boundary: every frame carries the truth.
 Phase 2 ([future work](FUTURE_WORK.md#the-white-cells-3d-view)): a relay on the phenix host that reads the historian's `scada`
 bucket through a cc tunnel and hands the operator's values to the page.
@@ -4182,7 +4195,8 @@ bucket through a cc tunnel and hands the operator's values to the page.
 **Resources.** `cm-viz` is capped at 256 MiB and half a core
 (`MemoryMax`, `CPUQuota`); the spike measured under 1 % of a core for 20
 browsers. About 2.2 MB of static files (three.js unminified) load once per
-browser; frames are about 16 to 32 kbit/s per viewer. The weather federate
+browser: a later load asks with the files' ETags, gets 304 replies, and moves a
+few kB. Frames are about 16 to 32 kbit/s per viewer. The weather federate
 gains 191 subscriptions. sim-ctl stays 2 vCPU / 6 GB, and the host-fit budget
 ([§11](#11-node-inventory-and-resources)) is unchanged. No `cm-desktop` change:
 the spike found that a range desktop needs `--enable-unsafe-swiftshader` to
@@ -4196,7 +4210,9 @@ WebSocket that ignores input; `SimctlSource` against the real event API,
 including staleness; and the offline scenarios. `test_browser.py` (marked
 `browser`, run with `pytest -m browser` where Node and Playwright are
 installed; not in CI) loads every scene in headless Chromium and checks the
-WebGL context, frame rendering, and the data binding. `viz/tools/screenshots.py`
+WebGL context, frame rendering, the data binding, the banner's reason with a
+stale, a missing, and a silenced feed, the new connection after that, what a
+second load transfers, and that no two texts of the 2.5D drawing overlap. `viz/tools/screenshots.py`
 renders the documented views from the real federates.
 
 **Not done yet** ([FUTURE_WORK.md](FUTURE_WORK.md#the-white-cells-3d-view)). The phenix run of the spike plan (the view through a real

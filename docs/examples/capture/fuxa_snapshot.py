@@ -79,12 +79,11 @@ a scenario, and writes a JSON file of engineering values by FUXA tag name:
   parameter is the batch engine's own, which it hands to the stand-in's port of the
   brewhouse PLC; see ``fuxa_plant.mjs``.)
 
-    python fuxa_snapshot.py SCENARIO OUT.json [--root DIR]
+    python fuxa_snapshot.py SCENARIO OUT.json
 
 Scenarios are the viz scenarios (none, co2-leak, co2-attack, spunding-attack,
-outage) and the ones below. ``--root`` is the repository root
-(CM_ROOT, else this file's place in the tree). Needs the repo's sim and
-viz packages importable.
+outage) and the ones below. The repository root is CM_ROOT, else this file's
+place in the tree.
 """
 
 from __future__ import annotations
