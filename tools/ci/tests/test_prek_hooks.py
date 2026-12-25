@@ -105,9 +105,14 @@ def test_every_test_file_is_in_a_suite() -> None:
     assert [path for path in files if not path.startswith(covered)] == []
 
 
-def test_the_test_group_is_the_suites() -> None:
-    """The Test job of CI selects the group, the Lint job every hook outside it."""
-    assert {name for name, hook in HOOKS.items() if "test" in hook.get("groups", [])} == set(SUITES)
+def test_every_suite_is_in_the_group_of_one_ci_job() -> None:
+    """The Test and Browser jobs of CI select a group each, the Lint job every hook outside them."""
+    groups = {name: hook["groups"] for name, hook in HOOKS.items() if "groups" in hook}
+    assert set(groups) == set(SUITES)
+    assert {tuple(names) for names in groups.values()} == {("test",), ("browser",)}
+    commands = re.findall(r"run\.sh prek run (.*)", (ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    selected = [re.findall(r"--(?:no-)?group \w+", command) for command in commands]
+    assert selected == [["--no-group test", "--no-group browser"], ["--group test"], ["--group browser"]]
 
 
 @pytest.mark.parametrize("document", ["README.md", "docs/DESIGN.md"])

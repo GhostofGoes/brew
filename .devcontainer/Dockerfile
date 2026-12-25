@@ -17,6 +17,8 @@ ARG NODE_SHA256_AMD64=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88d
 ARG NODE_SHA256_ARM64=2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152
 # From Docker's own repository, the same version as in images/cm-malcolm.yml.
 ARG DOCKER_CLI_VERSION=5:29.10.2-1~ubuntu.24.04~noble
+# Playwright fixes the build of Chromium that it drives, so this is the version of both.
+ARG PLAYWRIGHT_VERSION=1.65.2
 ARG DOCKER_APT_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -26,13 +28,16 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # container on the host's Docker daemon. The test hooks need the others: g++
 # builds the compiled PLC programs, dnsmasq-base and nftables check the injected
 # configs, jq and procps (pgrep) run the injected scripts, and suricata loads
-# the detection rules.
+# the detection rules. fonts-dejavu-core and the lib* packages are for Chromium:
+# the layout test of cm-viz's pages needs a font, and DejaVu Sans is a wide one.
 # hadolint ignore=DL3008
 RUN export DEBIAN_FRONTEND=noninteractive \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates curl desktop-file-utils dnsmasq-base g++ git git-lfs gnupg jq \
-        libcap2-bin nftables procps python3 python3-pip python3-venv suricata systemd xz-utils \
+        ca-certificates curl desktop-file-utils dnsmasq-base fonts-dejavu-core g++ git git-lfs gnupg jq \
+        libasound2t64 libatk-bridge2.0-0t64 libcap2-bin libgbm1 libnss3 libxcomposite1 libxdamage1 \
+        libxfixes3 libxkbcommon0 libxrandr2 nftables procps python3 python3-pip python3-venv \
+        suricata systemd xz-utils \
     && install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL -o /etc/apt/keyrings/docker.asc https://download.docker.com/linux/ubuntu/gpg \
     && test "$(gpg --show-keys --fingerprint /etc/apt/keyrings/docker.asc | awk 'NR == 2 { gsub(/ /, ""); print }')" = "$DOCKER_APT_FINGERPRINT" \
@@ -59,6 +64,13 @@ RUN case "$(dpkg --print-architecture)" in \
     && echo "${node_sha256}  /tmp/node.tar.xz" | sha256sum -c - \
     && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 --no-same-owner \
     && rm /tmp/node.tar.xz
+
+# cm-viz's browser test loads its pages in headless Chromium.
+ENV NODE_PATH=/usr/local/lib/node_modules \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+RUN npm install -g --ignore-scripts "playwright@${PLAYWRIGHT_VERSION}" \
+    && playwright install --only-shell chromium \
+    && npm cache clean --force
 
 RUN pip install --no-cache-dir --break-system-packages "prek==${PREK_VERSION}" "uv==${UV_VERSION}" \
     && git lfs install --system \

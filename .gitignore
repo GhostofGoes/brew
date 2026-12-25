@@ -12,6 +12,7 @@ __pycache__/
 
 # Python and Node tooling
 .pytest_cache/
+/viz/test-results/
 *.egg-info/
 node_modules/
 

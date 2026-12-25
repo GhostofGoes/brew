@@ -2,8 +2,10 @@ name: CI
 
 # Every check is a prek hook (prek.toml), and the hooks run in the dev container
 # (.devcontainer/), the same image as `make container-lint`. The hooks are split
-# into two jobs so that a lint finding and a failed test show up apart: a hook
-# whose id is `cm-<name>-tests` is a test suite, and every other hook is lint.
+# into jobs so that a lint finding and a failed test show up apart: a hook whose
+# id is `cm-<name>-tests` is a test suite, and every other hook is lint. The test
+# that needs a browser has a job of its own: it needs nothing that the Test job
+# prepares, and it has the machine's CPUs for itself.
 on:
   push:
     branches: [main]
@@ -56,7 +58,7 @@ jobs:
           if [ "$GITHUB_REF" = refs/heads/main ]; then
               skip+=(--skip=no-commit-to-branch)
           fi
-          .devcontainer/run.sh prek run --all-files --show-diff-on-failure --no-group test "${skip[@]}"
+          .devcontainer/run.sh prek run --all-files --show-diff-on-failure --no-group test --no-group browser "${skip[@]}"
 
   test:
     name: Test
@@ -106,3 +108,33 @@ jobs:
           # A skipped test fails, because prek does not show the skips of a hook that passes.
           PYTEST_PLUGINS: tools.ci.no_skips
         run: .devcontainer/run.sh prek run --all-files --group test
+
+  browser:
+    name: Browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Load the pages of cm-viz in Chromium
+        env:
+          # A skipped test fails: the browser is missing from the dev container.
+          PYTEST_PLUGINS: tools.ci.no_skips
+        run: .devcontainer/run.sh prek run --all-files --group browser
+      - name: Keep the pictures and console of the pages that failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-test
+          path: viz/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

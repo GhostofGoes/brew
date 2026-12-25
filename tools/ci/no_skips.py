@@ -1,8 +1,9 @@
 """A pytest plugin for CI: a skipped test fails.
 
 prek hides the output of a hook that passes, so a test that skips because a tool is
-missing looks the same as a test that ran. The Test job of ``.github/workflows/ci.yml``
-loads this plugin into every test hook, and each skip then counts as a failure::
+missing looks the same as a test that ran. The Test and Browser jobs of
+``.github/workflows/ci.yml`` load this plugin into every test hook, and each skip then
+counts as a failure::
 
     PYTEST_PLUGINS=tools.ci.no_skips CI=true .devcontainer/run.sh prek run --all-files --group test
 

@@ -5,9 +5,13 @@
 // Loads each 3D scene and the SVG fallback in headless Chromium and checks that
 // WebGL came up, frames render, and the data binding works (the HUD shows the
 // frame's simulated time, the side panel has rows, labels follow the scene).
-// Prints one JSON line per page; exits non-zero on the first failure.
+// Prints one JSON line per page; exits non-zero on the first failure. Then
+// CM_BROWSER_RESULTS (a directory) gets a picture of every page that was open, what
+// each of them wrote to its console, and the error.
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const net = require('node:net');
+const path = require('node:path');
 const { chromium } = require('playwright');
 
 const base = process.argv[2];
@@ -15,17 +19,48 @@ const staleBase = process.argv[3];
 const waitingBase = process.argv[4];
 const blankBase = process.argv[5];
 
+// For one wait of any kind. Every wait ends as soon as its condition is true.
+const TIMEOUT = 60000;
+// Without a GPU the browser draws WebGL on the CPU. At the full size and rate that takes
+// more than four CPUs, and a click then waits behind the drawing. The page's own options
+// make it a tenth of that; the panels and the texts are the same.
+const LIGHT = 'dpr=0.5&fps=5';
+const consoles = new Map(); // page -> what it wrote
+
+async function openPage(browser) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  page.setDefaultTimeout(TIMEOUT);
+  const lines = [];
+  consoles.set(page, lines);
+  page.on('console', (m) => lines.push(`${m.type()}: ${m.text()}`));
+  page.on('pageerror', (e) => lines.push(`page error: ${e.stack || e}`));
+  return page;
+}
+
+async function keepEvidence(browser, error) {
+  const out = process.env.CM_BROWSER_RESULTS;
+  if (!out) return;
+  fs.mkdirSync(out, { recursive: true });
+  const report = [String(error.stack || error)];
+  const pages = browser.contexts().flatMap((context) => context.pages());
+  for (const [n, page] of pages.entries()) {
+    report.push('', `page-${n + 1}.png: ${page.url()}`, ...(consoles.get(page) || []));
+    await page.screenshot({ path: path.join(out, `page-${n + 1}.png`) })
+      .catch((e) => report.push(`no picture: ${e.message.split('\n')[0]}`));
+  }
+  fs.writeFileSync(path.join(out, 'failure.txt'), `${report.join('\n')}\n`);
+}
+
 // A stale feed greys the page out and shows the NO DATA banner, and the
 // layout stays as it was (body.stale must not pick up the banner's styles).
 async function checkStale(browser, path) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const page = await openPage(browser);
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(`${staleBase}/${path}?scene=cellar`);
+  await page.goto(`${staleBase}/${path}?scene=cellar&${LIGHT}`);
   await page.waitForFunction(
     () => window.__viz && window.__viz.last && window.__viz.stale === true
       && document.body.classList.contains('stale'),
-    null, { timeout: 30000 },
   );
   const banner = page.locator('#stale');
   assert.ok(await banner.isVisible(), 'the NO DATA banner shows');
@@ -55,10 +90,10 @@ async function checkStale(browser, path) {
 // No text of the 2.5D drawing covers another or leaves the drawing, and in the one-line
 // diagram no conductor crosses a text.
 async function checkLayout(browser, url) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const page = await openPage(browser);
   for (const scene of ['cellar', 'fermenters', 'power']) {
     await page.goto(`${url}/svg.html?scene=${scene}`);
-    await page.waitForFunction(() => window.__viz && window.__viz.last, null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__viz && window.__viz.last);
     const bad = await page.evaluate((lines) => {
       const svg = document.querySelector('#drawing svg');
       const inner = (el, grow) => { // a text's box without its empty rim, a line's with its stroke
@@ -86,9 +121,9 @@ async function checkLayout(browser, url) {
 
 // Before the first frame the page says why it has nothing to show.
 async function checkWaiting(browser, path) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  await page.goto(`${waitingBase}/${path}`);
-  await page.waitForFunction(() => !document.getElementById('stale').hidden, null, { timeout: 30000 });
+  const page = await openPage(browser);
+  await page.goto(`${waitingBase}/${path}?${LIGHT}`);
+  await page.waitForFunction(() => !document.getElementById('stale').hidden);
   assert.equal(await page.locator('#stale').textContent(), 'NO DATA: sim-ctl snapshot unreachable: refused');
   assert.equal(await page.locator('#age').textContent(), 'no frame');
   assert.equal(await page.evaluate(() => window.__viz.last), null);
@@ -97,10 +132,10 @@ async function checkWaiting(browser, path) {
 
 // A value that the snapshot does not have is unknown: it is neither a fault nor healthy.
 async function checkUnknown(browser, path, shown) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const page = await openPage(browser);
   for (const scene of ['power', 'cellar']) {
-    await page.goto(`${blankBase}/${path}?scene=${scene}`);
-    await page.waitForFunction(() => window.__viz && window.__viz.last, null, { timeout: 30000 });
+    await page.goto(`${blankBase}/${path}?scene=${scene}&${LIGHT}`);
+    await page.waitForFunction(() => window.__viz && window.__viz.last);
     const text = await page.locator(shown).textContent();
     assert.match(text, /–/);
     assert.doesNotMatch(text, /LOST|OPEN|DEAD|stopped|closed|normal|peak ?\$|healthy|silent/i, `${path} ${scene}`);
@@ -113,7 +148,7 @@ async function checkUnknown(browser, path, shown) {
 // Every load after the first takes the files from the browser's own copy (the server
 // answers 304), and the 3D page still runs.
 async function checkReload(browser) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const page = await openPage(browser);
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -123,8 +158,8 @@ async function checkReload(browser) {
   cdp.on('Network.loadingFinished', (e) => { bytes += e.encodedDataLength; });
   const load = async () => {
     bytes = 0;
-    await page.goto(`${base}/index.html`);
-    await page.waitForFunction(() => window.__viz && window.__viz.last && window.__viz.frames > 3, null, { timeout: 30000 });
+    await page.goto(`${base}/index.html?${LIGHT}`);
+    await page.waitForFunction(() => window.__viz && window.__viz.last && window.__viz.frames > 3);
     return bytes;
   };
   const [first, second, third] = [await load(), await load(), await load()];
@@ -159,33 +194,32 @@ async function proxy(target) {
 
 async function checkReconnect(browser, path) {
   const link = await proxy(new URL(base));
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  await page.goto(`${link.url}/${path}`);
-  await page.waitForFunction(() => window.__viz && window.__viz.stale === false, null, { timeout: 30000 });
+  const page = await openPage(browser);
+  await page.goto(`${link.url}/${path}?${LIGHT}`);
+  await page.waitForFunction(() => window.__viz && window.__viz.stale === false);
   link.silence();
   await page.waitForFunction(
     () => window.__viz.stale && /no message from cm-viz for \d+ s/.test(document.getElementById('stale').textContent),
-    null, { timeout: 15000 },
   );
-  await page.waitForFunction(() => window.__viz.stale === false, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__viz.stale === false);
   await page.close();
   link.close();
 }
 
 async function check(browser, path, scene, extra) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, bypassCSP: false });
+  const page = await openPage(browser);
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto(`${base}/${path}?scene=${scene}`);
-  await page.waitForFunction(() => window.__viz && window.__viz.last && window.__viz.frames > 3, null, { timeout: 30000 });
+  await page.goto(`${base}/${path}?scene=${scene}&${LIGHT}`);
+  // Live, not only loaded: a busy machine can be 5 s late with a message for a moment.
+  await page.waitForFunction(() => window.__viz && window.__viz.last && window.__viz.frames > 3 && window.__viz.stale === false);
   const r = await page.evaluate(() => ({
     webgl: window.__viz.webgl, renderer: window.__viz.renderer, frames: window.__viz.frames,
-    scene: window.__viz.scene, simTime: window.__viz.last.sim_time, stale: window.__viz.stale,
+    scene: window.__viz.scene, simTime: window.__viz.last.sim_time,
     shown: document.getElementById('simtime').textContent,
   }));
   assert.equal(r.scene, scene);
-  assert.equal(r.stale, false);
   assert.equal(r.shown, r.simTime.replace('T', ' ').slice(0, 19), 'the HUD shows the frame time');
   await extra(page, r);
   assert.deepEqual(errors, []);
@@ -204,9 +238,13 @@ async function check(browser, path, scene, extra) {
         assert.ok(rows >= (scene === 'fermenters' ? 6 : 8), `side panel rows for ${scene}: ${rows}`);
         const title = await page.locator('#side-title').textContent();
         assert.equal(title.startsWith('Plant power'), scene === 'power');
-        // The rendered canvas is not blank.
-        const png = await page.locator('#scene').screenshot();
-        assert.ok(png.length > 20000, `canvas image ${png.length} bytes`);
+        // The drawing itself, without the panels over it. WebGL keeps a frame only until
+        // it is shown, so this looks on every animation frame until it catches one.
+        await page.waitForFunction(() => {
+          const small = new OffscreenCanvas(128, 72).getContext('2d', { willReadFrequently: true });
+          small.drawImage(document.getElementById('scene'), 0, 0, 128, 72);
+          return new Set(new Uint32Array(small.getImageData(0, 0, 128, 72).data.buffer)).size > 100;
+        });
       });
     }
     // The view toggle redraws from the operator's values.
@@ -248,6 +286,9 @@ async function check(browser, path, scene, extra) {
       await page.waitForFunction(() => window.__viz && window.__viz.webgl && window.__viz.last);
       assert.equal(await page.evaluate(() => window.__viz.scene), 'fermenters');
     });
+  } catch (e) {
+    await keepEvidence(browser, e);
+    throw e;
   } finally {
     await browser.close();
   }

@@ -1,15 +1,21 @@
-"""Headless Chromium smoke test of the page (marked ``browser``; not in prek).
+"""Headless Chromium smoke test of the page (marked ``browser``).
 
 Runs the bridge on the offline harness and ``browser_smoke.cjs`` against it:
-each scene must get a WebGL context, render frames, and bind the data. Needs
-Node and the ``playwright`` package with its Chromium (``require('playwright')``
-must work). Run it with::
+each scene must get a WebGL context, render frames, and bind the data. When it
+fails, ``viz/test-results/`` has a picture and the console of every open page. The
+``cm-viz-browser-tests`` hook runs it in the dev container, which has Node.js,
+Playwright, and Chromium::
+
+    make container-run CMD='prek run --all-files cm-viz-browser-tests'
+
+Where ``require('playwright')`` works in Node.js, this runs it too::
 
     cd viz && python -m pytest -m browser
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -22,6 +28,7 @@ from cherrymountain_viz.server import BackgroundServer
 from cherrymountain_viz.sources import LocalSource, StaticSource
 
 HERE: Path = Path(__file__).resolve().parent
+RESULTS: Path = HERE.parent / "test-results"
 HELICS_FULL: Path = HERE.parents[1] / "topology" / "plant" / "generated" / "full" / "helics.json"
 
 pytestmark = pytest.mark.browser
@@ -91,6 +98,7 @@ def urls() -> Iterator[tuple[str, ...]]:
 @pytest.mark.skipif(not _playwright_ok(), reason="node with the playwright package is needed")
 def test_every_scene_renders_with_data(urls: tuple[str, ...]) -> None:
     node = shutil.which("node") or "node"
+    shutil.rmtree(RESULTS, ignore_errors=True)
     run = subprocess.run(  # noqa: S603 - fixed argv
         [node, str(HERE / "browser_smoke.cjs"), *urls],
         capture_output=True,
@@ -98,6 +106,7 @@ def test_every_scene_renders_with_data(urls: tuple[str, ...]) -> None:
         timeout=600,
         check=False,
         cwd=HERE,
+        env={**os.environ, "CM_BROWSER_RESULTS": str(RESULTS)},
     )
     assert run.returncode == 0, run.stdout + run.stderr
     assert run.stdout.count('"webgl":2') + run.stdout.count('"webgl":1') >= 4

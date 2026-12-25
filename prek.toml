@@ -31,6 +31,7 @@ fix-whitespace = 1
 fix-eof = 2
 fix-actions = 3
 check = 4
+browser = 5
 
 # Lint GitHub Actions workflows for security issues.
 [[repos]]
@@ -515,7 +516,7 @@ priority = "check"
 # cm-viz, the white cell's 3D view: frames from snapshots, the server and its
 # read-only WebSocket, the sim-ctl source against the event API, and the
 # offline harness's scenarios. The headless-browser test is marked `browser`
-# and runs separately (viz/README.md).
+# and is the next hook.
 id = "cm-viz-tests"
 groups = ["test"]
 name = "pytest (cm-viz)"
@@ -531,6 +532,27 @@ additional_dependencies = [
 files = '^(viz/|sim/|brand/|topology/plant/generated/|topology/recipes/)'
 pass_filenames = false
 priority = "check"
+
+[[repos.hooks]]
+# The pages of cm-viz in headless Chromium. Node.js, Playwright, and the browser come
+# from the dev container; without them the test skips, and CI makes a skip a failure.
+# It has a group for a CI job of its own, and a level of its own because Chromium draws
+# WebGL on the CPU: next to the suites that compile programs, it would wait for them.
+id = "cm-viz-browser-tests"
+groups = ["browser"]
+name = "pytest (cm-viz in a browser)"
+language = "python"
+entry = "python -m pytest -q -p no:cacheprovider viz -m browser"
+additional_dependencies = [
+    "pydantic==2.14.4",
+    "websockets==17.4",
+    "simpy==4.1.2",
+    "opendssdirect.py==0.9.4",
+    "pytest==9.2.0",
+]
+files = '^(viz/|\.devcontainer/Dockerfile$)'
+pass_filenames = false
+priority = "browser"
 
 [[repos.hooks]]
 # The cherrymountain phenix app and the SCORCH components. They need
