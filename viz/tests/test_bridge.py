@@ -133,6 +133,19 @@ def test_simctl_source_reads_the_event_api_and_goes_stale() -> None:
     assert f is not None and f.stale and "unreachable" in (f.problem or "")
 
 
+@pytest.mark.parametrize(("age_s", "problem"), [(0.0, None), (60.0, STOPPED)])
+def test_the_first_snapshot_of_a_stopped_plant_is_stale(
+    monkeypatch: pytest.MonkeyPatch, age_s: float, problem: str | None
+) -> None:
+    """A view that starts after the federation has ended has no older snapshot to
+    compare with: only the age of the first one shows that its values are not live."""
+    src = SimctlSource("http://127.0.0.1:9")
+    monkeypatch.setattr(src, "fetch", lambda: StateSnapshot(seq=4, wall_time=time.time() - age_s))
+    src.poll_once()
+    f = src.frame()
+    assert f is not None and f.problem == problem and f.stale is (problem is not None)
+
+
 def test_a_federate_that_ended_makes_the_view_stale(monkeypatch: pytest.MonkeyPatch) -> None:
     """Its values are the last ones it sent, however fresh the snapshot is."""
     src = SimctlSource("http://127.0.0.1:9")
