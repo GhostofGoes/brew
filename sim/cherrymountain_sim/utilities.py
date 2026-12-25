@@ -165,8 +165,9 @@ class Glycol(BaseModel):
     mass_kg: float = 1800.0
     temp_c: float = -2.2
     return_c: float = 0.0
-    #: The flow of the last step, kg/s: the one the users' load was computed with.
-    flow_kg_s: float = 0.0
+    #: The flow of the last two steps, kg/s, the older first: a new pressure comes back
+    #: as the users' load two steps later.
+    flows_kg_s: tuple[float, float] = (0.0, 0.0)
     stage1: bool = False
     stage2: bool = False
     failed: set[int] = set()
@@ -506,11 +507,12 @@ class UtilitiesFederate(Federate):
             + 0.1 * ((amb_f - 32) / 1.8 - g.temp_c)
         )
         g.temp_c += (q_in - q_chill) * 1e3 / (g.mass_kg * GLYCOL_CP) * dt
-        # The users' load comes from the flow of the step before. With no flow the
-        # glycol stands in the return line, and the reading stays.
-        if g.flow_kg_s > 0:
-            g.return_c = g.temp_c + q_in * 1e3 / (g.flow_kg_s * GLYCOL_CP)
-        g.flow_kg_s = 3.0 * speed
+        # The load is divided by the flow it was computed with. With no flow the glycol
+        # stands in the return line, and the reading stays.
+        flow_kg_s, last_kg_s = g.flows_kg_s
+        if flow_kg_s > 0:
+            g.return_c = g.temp_c + q_in * 1e3 / (max(flow_kg_s, 0.1) * GLYCOL_CP)
+        g.flows_kg_s = (last_kg_s, 3.0 * speed)
 
     def _steam(self, dt: float) -> None:
         b = self.blr
