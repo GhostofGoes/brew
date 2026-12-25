@@ -98,7 +98,9 @@ and the docstring of `plantgen/allocate.py`. In short:
    ambient_psia,
    loads?: [{name, bus, rated_kw, key, desc}],   # power only
    sim: {...}}},                              # cellar: compression, noise, seed, initial_state;
-                                              # others: the variant's federate_sim entry
+                                              # others: the variant's federate_sim entry;
+                                              # brewhouse: also `beerjson`, the content of
+                                              # topology/recipes/<recipe>.json
  io_federates: {<field host>: {federate_name, subscriptions, endpoint, sends: [{tag, endpoint}]}},
  federate_count}
 ```

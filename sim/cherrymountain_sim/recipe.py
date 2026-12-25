@@ -1,10 +1,11 @@
 """The "Fire of the Phenix" recipe (DESIGN.md §3.2) and its BeerJSON file.
 
-The recipe lives at ``topology/recipes/fire-of-the-phenix.json`` as BeerJSON 1.0. This
-module reads the parts the simulation uses (batch size, gravities, mash
-steps, hop schedule, fermentation temperatures) and computes the bitterness
-with the altitude derating, so the tests can show that the recipe meets its
-68 IBU target on site and would overshoot it at sea level.
+The recipe lives at ``topology/recipes/fire-of-the-phenix.json`` as BeerJSON.
+plantgen puts it into the brewhouse's settings in helics.json, so the simulation
+and the FUXA batch engine brew from the same file. This module reads the parts
+the simulation uses (batch size, gravities, mash steps, boil, hop schedule) and
+computes the bitterness with the altitude derating, so the tests can show that
+the recipe meets its 68 IBU target on site and would overshoot it at sea level.
 """
 
 from __future__ import annotations
@@ -24,7 +25,9 @@ from cherrymountain_sim.brewing import (
 )
 from cherrymountain_sim.fermentation import plato_from_sg, sg_from_plato
 
-#: topology/recipes/fire-of-the-phenix.json from the topology directory.
+#: The name of the built-in recipe (:func:`default`), as ``federate_sim`` spells it.
+BUILT_IN: str = "fire-of-the-phenix"
+#: Its file in a checkout. An installed package has none.
 RECIPE_PATH: Path = (
     Path(__file__).resolve().parents[2]
     / "topology"
@@ -63,6 +66,7 @@ class Recipe(BaseModel):
     og_plato: float = 16.1
     fg_plato: float = 3.1
     ibu_target: float = 68.0
+    pre_boil_l: float = 2050.0
     boil_minutes: float = 60.0
     grain_kg: float = 503.0
     mash_ratio_l_kg: float = 2.6
@@ -125,8 +129,12 @@ def _to_min(node: dict[str, Any]) -> float:
 
 def load(path: Path = RECIPE_PATH) -> Recipe:
     """Read the first recipe of a BeerJSON file."""
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    r = doc["beerjson"]["recipes"][0]
+    return parse(json.loads(path.read_text(encoding="utf-8"))["beerjson"])
+
+
+def parse(beerjson: dict[str, Any]) -> Recipe:
+    """Read the first recipe of a ``beerjson`` object."""
+    r = beerjson["recipes"][0]
     ing = r["ingredients"]
     grain = sum(_to_kg(f["amount"]) for f in ing["fermentable_additions"])
     boil_steps = r["boil"].get("boil_steps", [])
@@ -164,7 +172,8 @@ def load(path: Path = RECIPE_PATH) -> Recipe:
         batch_l=batch,
         og_plato=plato_from_sg(_value(r["original_gravity"])),
         fg_plato=plato_from_sg(_value(r["final_gravity"])),
-        ibu_target=_value(r["ibu_estimate"]),
+        ibu_target=_value(r["ibu_estimate"]["value"]),
+        pre_boil_l=_to_l(r["boil"]["pre_boil_size"]),
         boil_minutes=_to_min(r["boil"]["boil_time"]),
         grain_kg=grain,
         mash_ratio_l_kg=infusion / grain,
@@ -183,9 +192,8 @@ def load(path: Path = RECIPE_PATH) -> Recipe:
 
 
 def default() -> Recipe:
-    """The committed recipe, or the built-in copy when the file is absent."""
-    if RECIPE_PATH.exists():
-        return load(RECIPE_PATH)
+    """The built-in copy of Fire of the Phenix, for a run whose helics.json carries
+    no recipe. It has no dry hops: nothing in the brewhouse uses them."""
     return Recipe(
         mash=[
             MashStep(name="Saccharification", temp_c=66.7, minutes=60),

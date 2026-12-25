@@ -203,3 +203,89 @@ def test_the_hlt_takes_no_cold_liquor_during_a_mash_in(template: st_engine.Compi
     b.finish()
     b.scan(2)
     assert b.plc.get("BH_HLT_XV01_CMD") == 1  # and fills again when the mash is in
+
+
+VORLAUF: int = 5
+LAUTER: int = 6
+
+
+def test_the_vorlauf_leaves_the_kettle_alone(template: st_engine.CompiledPlc) -> None:
+    """The runoff valve leads to the kettle: VORLAUF opened it to 30 % and pumped 120 L
+    of cloudy first runnings over."""
+    b = Cold(template)
+    b.scan(2, BH_MLT_LT01_PV=554)
+    b.start(VORLAUF)
+    b.scan(50)
+    assert b.plc.get("BH_MLT_FV01_OUT") == 0
+
+
+def test_the_lauter_sparges_a_covered_bed_and_stops_in_time(template: st_engine.CompiledPlc) -> None:
+    """The first wort runs off undiluted, the sparge keeps the bed covered, and it stops
+    before the kettle holds the recipe's 2,050 L (79.5 %), which ends the phase. A sparge
+    that ran to the end left a third of the liquor, and the extract in it, in the tun."""
+    b = Cold(template)
+    b.scan(2, BH_MLT_LT01_PV=554, BH_KTL_LT01_PV=0)
+    b.start(LAUTER)
+    assert b.plc.get("BH_MLT_FV01_OUT") == 600
+    assert b.plc.get("BH_MLT_FV02_OUT") == 0
+    b.scan(2, BH_MLT_LT01_PV=374, BH_KTL_LT01_PV=300)  # near the bed: sparge
+    assert b.plc.get("BH_MLT_FV02_OUT") == 600
+    b.scan(2, BH_MLT_LT01_PV=394)  # a band, or the valve cycles every few seconds
+    assert b.plc.get("BH_MLT_FV02_OUT") == 600
+    b.scan(2, BH_MLT_LT01_PV=395)
+    assert b.plc.get("BH_MLT_FV02_OUT") == 0
+    b.scan(2, BH_MLT_LT01_PV=375)
+    assert b.plc.get("BH_MLT_FV02_OUT") == 0
+    b.scan(2, BH_MLT_LT01_PV=374)
+    assert b.plc.get("BH_MLT_FV02_OUT") == 600
+    b.scan(2, BH_KTL_LT01_PV=735)  # the tun holds the rest of the wort
+    assert b.plc.get("BH_MLT_FV02_OUT") == 0
+    b.scan(2, BH_KTL_LT01_PV=794)
+    assert b.plc.get("BH_BATCH_XS01_STATE") == RUNNING
+    b.scan(2, BH_KTL_LT01_PV=795)
+    assert b.plc.get("BH_BATCH_XS01_STATE") == 5
+
+
+def test_the_rake_runs_until_the_bed_is_open(template: st_engine.CompiledPlc) -> None:
+    """Without a band the rake started 486 times in one lauter, for a second each time,
+    and never came down: it takes 160 s to reach the bed."""
+    b = Cold(template)
+    b.scan(2, BH_MLT_LT01_PV=554, BH_KTL_LT01_PV=300, BH_MLT_PDT01_PV=60)
+    b.start(LAUTER)
+    for dp, runs in ((120, 0), (121, 1), (100, 1), (80, 1), (79, 0), (120, 0)):
+        b.scan(2, BH_MLT_PDT01_PV=dp)
+        assert b.plc.get("BH_MLT_HS01_CMD") == runs, dp
+
+
+BOIL: int = 7
+
+
+def boil_scans(template: st_engine.CompiledPlc, minutes: int, dip_every: int = 0) -> int:
+    """Scans that a BOIL of ``minutes`` takes, with one scan below the boiling point
+    in every ``dip_every``."""
+    b = Cold(template)
+    b.scan(2, BH_KTL_PT01_PV=1210)  # 83.4 kPa: the site's boiling point
+    boiling = b.plc.get("BH_KTL_TB01_PV")
+    b.scan(2, BH_KTL_TT01_PV=boiling - 100)
+    b.start(BOIL, param=minutes)
+    scans = 0
+    while b.plc.get("BH_BATCH_XS01_STATE") == RUNNING:
+        scans += 1
+        dip = dip_every and scans % dip_every == 0
+        b.scan(1, BH_KTL_TT01_PV=boiling - (100 if dip else 0))
+        assert scans < minutes * 1200, "the boil never ends"
+    assert b.plc.get("BH_KTL_KI01_PV") == minutes * 10
+    return scans
+
+
+def test_the_boil_takes_the_recipes_minutes(template: st_engine.CompiledPlc) -> None:
+    """The boil timer was a chain of 6 s timers, each of which lost two scans to its restart:
+    a 60 min boil took 62."""
+    assert boil_scans(template, 60) == pytest.approx(60 * 600, abs=10)
+
+
+def test_a_dip_below_the_boil_costs_its_own_length(template: st_engine.CompiledPlc) -> None:
+    """One scan below the boiling point every 5 s restarted the 6 s timer each time, so
+    a kettle that flickered at its boiling point boiled for ever."""
+    scans = boil_scans(template, 10, dip_every=50)
+    assert scans == pytest.approx(10 * 600 * 50 / 49, abs=10)

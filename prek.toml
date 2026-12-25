@@ -57,6 +57,7 @@ args = [
 exclude = { glob = [
     "**/*.DSS",
     "**/*.dss",
+    "sim/tests/beerjson-*.json",
     "viz/cherrymountain_viz/web/vendor/**",
 ] }
 priority = "check"
@@ -418,7 +419,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(topology/tools/plantgen/|topology/plant/)'
+files = '^(topology/tools/plantgen/|topology/plant/|topology/recipes/)'
 pass_filenames = false
 priority = "check"
 
@@ -428,7 +429,8 @@ priority = "check"
 # itself is not needed: the tests run the federates without a broker. The tests
 # that run a PLC program as built (plc-power, and plc-brewhouse with the FUXA batch
 # engine in the loop) need Node, a built strucpp checkout, and g++ (the ones
-# plc/common/build_zip.sh uses) and skip without them.
+# plc/common/build_zip.sh uses) and skip without them. jsonschema validates the
+# recipe against the BeerJSON schema.
 id = "cm-sim-tests"
 groups = ["test"]
 name = "pytest (cherrymountain_sim)"
@@ -441,9 +443,10 @@ additional_dependencies = [
     "scipy==1.18.1",
     "packmlpy==1.0.0",
     "ht==1.2.0",
+    "jsonschema==4.26.0",
     "pytest==9.2.0",
 ]
-files = '^(sim/|topology/plant/generated/|plc/|topology/fuxa/)'
+files = '^(sim/|topology/plant/generated/|topology/recipes/|plc/|topology/fuxa/)'
 pass_filenames = false
 priority = "check"
 

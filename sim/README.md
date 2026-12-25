@@ -113,7 +113,9 @@ jobs have none, so the model does them when the plant's state calls for them:
   and the whirlpool hops when the PLC opens the hop doser, grains out once the
   mash has run off and the kettle is on steam for the boil, and dumps the trub
   left in the kettle when a knockout stops at or below 6 % (plc-brewhouse ends
-  KNOCKOUT at 5 %). That is also when a brew is counted.
+  KNOCKOUT at 5 %). That is also when a brew is counted. When a new brew mills and
+  a vessel still holds an aborted one, standing idle, the brewer sends it to the
+  drain two minutes into the milling (`brews_dumped` in the ground truth).
 - *Packaging.* A starved or blocked machine unsuspends once it has a bottle to
   take or room to put one, the line operator clears a jam and unholds the
   machine when the jam's time is up, the fillers unhold when the beer line and
@@ -224,6 +226,8 @@ so `plant.yaml` is unchanged.
 | Test | Check |
 |---|---|
 | `test_brewing.py` | Boiling points (94.6 °C water, 94.9 °C wort at 83.4 kPa), strike water, Tinseth against the Brewtarget/brewday formula (20.73 IBU reference), altitude derating (0.698 Hosom, 0.643 Malowicki), the recipe's 68.0 IBU on site vs 74.9 at sea level, ε-NTU hand calculations and `ht`, mash fermentability trend |
+| `test_recipe.py` | The recipe file: valid BeerJSON 1.0.2 (`beerjson-1.0.2.json` is the released schema in one file; needs `jsonschema`), 2 lb/bbl of dry hops, the built-in copy equal to it, and the brewhouse federate brewing what `helics.json` carries |
+| `test_brewhouse.py` | The brewhouse model on its own: a day of the built-in operator (the recipe's gravity and volume at the end of each boil, the balance of water, the strike liquor not chilled), the evaporation rate, commands above what the equipment can do, the knockout with the glycol pumps slowed and off, the operator taking over a brew where the PLC left it (or its own, after a single write), a packed bed that slows the runoff, and a dead MCC-1 |
 | `test_carbonation.py` | Zahm-Nagel 10.2 psig (sea level) and 12.8 psig (site) for 2.6 vol at 34 °F, Henry's law within 6 % over 32-50 °F and 2.0-3.0 vol, BBT carbonation and serving |
 | `test_packml.py` | Transition table equals PackMLpy's, illegal commands refused, a 5,000-command fuzz and a packaging shift (jam, power loss) with legal transitions only, OEE |
 | `test_power.py` | MSB, MCC-1, LP-1, and EP-1 within ANSI C84.1 Range A from no load to 332 kW, BESS peak shaving, outage and return, the tariff's $19,140 per 50 kW-year, a monthly bill; the ATS clock registers at the default start, across a day, week, month, year, and leap-day boundary, with a fixed UTC offset, under 1x to 600x compression, and against `Tariff.onpeak` for every minute of a leap year |
@@ -232,9 +236,10 @@ so `plant.yaml` is unchanged.
 | `test_plcloop.py` | The PLC link of the offline federation: tag directions and register scaling from `tags.json`, and one step of read, scan, write |
 | `test_compliance.py` | The genset exercise under load and its log (33 kW EP-1 meets 30 % of nameplate; the everyday 15 kW does not until a 40 kW load bank is added; an outage during a test becomes an emergency run), the wastewater discharge record (a caustic slug is inhibited and logged, the discharge stays in 6.0-9.0, an inhibit across midnight, clean rinse water, a full tank, a dead MSB), a verified caustic CIP record and an unverified rinse, the run totals and the CIP pumps' load, fill-level rejects against the Handbook 133 MAV with the lot mean at or above 12 fl oz and the quarterly variance inside the TTB 0.5 %, and the event API's validation of `genset-exercise` |
 | `test_fermentation.py`, `test_thermal.py`, `test_timebase.py`, `test_federate.py` | The cellar slice's existing tests, and the start state of every variant |
-| `test_plc_brewhouse.py` | Two brews driven by a port of plc-brewhouse's phases: the HLT heats while its jacket is covered, each brew is counted, the tun and kettle are empty between brews, the second mash-in takes as long as the first, the hops go in, and an interrupted knockout counts once |
+| `test_plc_brewhouse.py` | Two brews driven by a port of plc-brewhouse's phases: the HLT heats while its jacket is covered, each brew is counted, the tun and kettle are empty between brews, the second mash-in takes as long as the first, the hops go in, an interrupted knockout counts once, an aborted brew is cleared out before the next one, and the published phase follows the plant |
+| `test_plc_brewhouse_mash.py` | The compiled plc-brewhouse, phase by phase: the mash deviation alarm, the strike liquor of the mash-in and no cold liquor into the HLT meanwhile, the vorlauf that leaves the kettle alone, the lauter's sparge and rake rules and its end, and the boil timer counted in scans |
 | `test_brewhouse_panel.py` | The panel's request counter and its accepted echo: the `start-batch` event and the 05:00 schedule go to the autopilot with no PLC and to the panel with one, the counters wrap at 16 bits, and a request nobody accepts is warned about, kept, and not adopted by the autopilot |
-| `test_brewhouse_control_path.py` | The whole control path offline: a `start-batch` event brews a double-brew day through the compiled plc-brewhouse, the FUXA batch engine script (run under Node), and the federates (about 11 h of plant time: the ten phases of each brew in order, both brews into one fermenter, the hops in), a request made while FUXA is down waits at the panel, and the 05:00 schedule starts the engine without an event |
+| `test_brewhouse_control_path.py` | The whole control path offline: a `start-batch` event brews a double-brew day through the compiled plc-brewhouse, the FUXA batch engine script (run under Node), and the federates (about 11.5 h of plant time: the ten phases of each brew in order, both brews into one fermenter, the hops in, the recipe's gravity at the end of each boil), a request made while FUXA is down waits at the panel, and the 05:00 schedule starts the engine without an event |
 | `test_plc_packaging.py` | The line driven by a port of plc-packaging: the filler runs once the PLC opens its product valve, holds on a low supply and recovers, a jam clears after its time, and a commanded Hold stays, through a jam or a lost supply too. The keg filler without beer, the line without air, the conveyors' eyes, the keg wash heater, a dead bus, and the built-in operator after a stopped PLC. The line operator at the panel: the shift's start and end, a day without a shift, a line started outside the shift, a Stop during the shift (with and without a reaction time), and a power cut. Against the compiled plc-packaging, ten scans per step: the shift's start again, one press being one command, a command at every scan of a step, a Stop before what waits, and the shift's counts through a counter's wrap and a restart of the I/O |
 | `test_plc_utilities.py` | plc-utilities in the compiled program: the CIP sequence and everything that holds it (no return flow, a lost route, a transfer, a refused start, the circuit selector), whole washes in control of the utilities federate, with steam (verified) and without (alarm, not verified), the CO₂ shutoff latch through a trip, a refused reset, a write, and a restart, and no dosing before the first poll |
 | `test_plc_cellar.py` | plc-cellar's fermentation profile in the compiled program: the recipe and the first scan, the stage a start of the PLC finds for each fermenter, a fill through fermenting, rest, and crash, an emptied fermenter, a fermenter taken off the profile, the recipe's limits, a second brew on finished beer, the spunding setpoint's hysteresis, the carbonation target, one dose of hops with interruptions, the entry violations, a restart with an entry open, a double-brew day, and nine hours in control of the cellar federate with the crew, from a fill to a racked fermenter |
@@ -272,11 +277,17 @@ jitter. The loop scans once per federation step, not every 100 ms;
 
 ## Simplifications and tuned values
 
-- Mash enzyme constants and the brewhouse extract yield are tuned, not fitted
-  (the well-mixed lauter washes the bed out less completely than a fly sparge,
-  so the yield constant is calibrated to reach 16 °P). The live kettle IBU
-  keeps isomerizing through the whirlpool and knockout, so it ends above the
-  recipe's stand-only 68 IBU estimate.
+- Mash enzyme constants and the brewhouse extract yield are tuned, not fitted.
+  The grain's yield constant (0.673 kg/kg) is 84 % of the 0.80 that malt yields in
+  the laboratory; the well-mixed lauter leaves another 13 % in the bed. So 73 %
+  reaches the kettle (the recipe counts on 75 %): 2,050 L at 14.4 °P before the
+  boil and about 1,840 L at 16 °P after it. Two brews fill a fermenter to about 97 %.
+- A liter of wort counts as a kilogram in the balances. The vorlauf's
+  recirculation has no field point, so the phase is a wait and the runoff valve
+  stays shut.
+- The live kettle IBU keeps isomerizing through the whirlpool and knockout, so
+  it ends above the recipe's stand-only 68 IBU estimate: about 44 at the end of
+  the boil, 74 after the whirlpool, and 93 when the last wort leaves.
 - The chiller's OEM staging runs in the utilities federate, because the
   chiller's points expose stage status, not stage commands.
 - CO₂ is a bulk tank with a regulator; there is no recovery plant.

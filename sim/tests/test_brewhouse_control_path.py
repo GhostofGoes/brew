@@ -84,21 +84,39 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     cellar = cp.lf.feds["cellar"]
     fv = cellar.cellar.fermenters["FV101"]  # type: ignore[attr-defined]
     seen: list[int] = []        # the phase of each Start the PLC took (state left Idle)
+    published: list[float] = [0.0]  # the phases the federate published, in order
     first_wort: dict[str, float] = {}
     kettle_plato: list[float] = []  # the strength of the wort while it is knocked out
     state = 0
     mash_alarm_s = 0
     mashed_in_f: list[float] = []  # the mash's temperature as each mash-in completes
+    lauter_from_l: list[float] = []  # what the kettle holds as each lauter starts
+    boiled_plato: list[float] = []  # the wort's gravity as each boil completes
+    sparge: list[int] = [0]  # the sparge valve in the lauters, in order
+    rake: list[int] = [0]  # and the rake
+    rake_in = 30.0  # the lowest that it came
     for _ in range(14 * 3600):
         mash_alarm_s += int(cp.plc.get("BH_MLT_TT01_ALM_DEVIATION"))
+        phase = float(cp.lf.values["brewhouse/batch.phase"])
+        if phase != published[-1]:
+            published.append(phase)
         now = int(cp.plc.get("BH_BATCH_XS01_STATE"))
         if state == 0 and now in (1, 5):
             seen.append(int(cp.plc.get("ACTIVE")))
         if state == 1 and now == 5 and int(cp.plc.get("ACTIVE")) == 3:
             mashed_in_f.append(cp.bh.proc.mlt.temp_c * 1.8 + 32.0)
+        if state == 0 and now == 1 and int(cp.plc.get("ACTIVE")) == 6:
+            lauter_from_l.append(cp.bh.proc.kettle.liters)
+        if state == 1 and now == 5 and int(cp.plc.get("ACTIVE")) == 7:
+            boiled_plato.append(cp.bh.proc.kettle.plato)
         state = now
         if cp.bh.proc.wort_lpm > 0:
             kettle_plato.append(cp.bh.proc.kettle.plato)
+        if int(cp.plc.get("ACTIVE")) == 6:
+            for seen_so_far, tag in ((sparge, "BH_MLT_FV02_OUT"), (rake, "BH_MLT_HS01_CMD")):
+                if int(cp.plc.get(tag)) != seen_so_far[-1]:
+                    seen_so_far.append(int(cp.plc.get(tag)))
+            rake_in = min(rake_in, cp.bh.proc.rake_in)
         if cp.bh.proc.brews_completed == 1 and not first_wort:
             first_wort = {"liters": fv.liquid_l, "plato": fv.gravity_plato, "t": cp.t}
         if cp.tag("BATCH.STATE") == COMPLETE and cp.bh.proc.brews_completed == 2:
@@ -109,6 +127,11 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
 
     # the ten phases of each brew, in order, with MASH_STEP once per recipe step
     assert seen == WHOLE_BREW + WHOLE_BREW
+    # the federate publishes the phase that the plant is in, for the ground truth, though no
+    # autopilot runs one (it said 0, idle, all day). The second brew finds the HLT hot.
+    one_brew = [float(n) for n in range(1, 10)]
+    assert published[:11] == [0.0, *one_brew, 0.0]
+    assert [n for n in published[11:] if n != 2.0] == [1.0, *one_brew[2:], 0.0]
     # the request was accepted (both brews) and the plant knows
     assert cp.bh.panel_requests == 2 and cp.bh.panel_accepted == 2 and cp.bh.panel_pending == 0
     assert cp.tag("BATCH.NUMBER") == 2 and cp.tag("BATCH.COMPLETED") == 2
@@ -121,8 +144,19 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     assert fv.filled and first_wort["liters"] > 1500.0
     assert 12.0 < first_wort["plato"] < 20.0
     assert first_wort["plato"] == pytest.approx(kettle_plato[0], abs=0.1), "at the kettle's strength"
-    # the second brew topped the same fermenter up (a 30 bbl FV takes two 15 bbl brews)
-    assert fv.liquid_l == pytest.approx(fv.cfg.volume_l, rel=0.001)
+    # both boils end at the recipe's original gravity (they were 1.3 degP short), and the
+    # vorlauf left the kettle empty
+    og = cp.bh.recipe.og_plato
+    assert boiled_plato == pytest.approx([og, og], abs=0.5)
+    assert lauter_from_l == [0.0, 0.0]
+    # the lauter does not cycle its valve and motor: the sparge switched 1,500 times a day
+    # and the rake started every few seconds, too briefly to come down to the bed
+    assert 0 < sparge.count(600) <= 20
+    assert 0 < rake.count(1) <= 10 and rake_in < 10.0
+    # the second brew topped the same fermenter up: two 15 bbl brews less the trub fill a
+    # 30 bbl FV to about 97 %. The kettle was filled to 85 %, and two brews overfilled it.
+    assert fv.liquid_l == pytest.approx(2 * cp.bh.recipe.batch_l, rel=0.04)
+    assert fv.liquid_l < fv.cfg.volume_l
     # and the first was still wort then, 6 h on: it waited for the second in real time
     both = (kettle_plato[0] + kettle_plato[-1]) / 2
     assert fv.gravity_plato == pytest.approx(both, abs=0.5)
@@ -140,8 +174,8 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     # every alarm of the engine is clear, and the PLC is back to Idle
     assert [cp.tag(f"BATCH.ALM_{k}") for k in ("TIMEOUT", "PLC", "REFUSED", "NOFV", "ENGINE")] == [0] * 5
     assert int(cp.plc.get("BH_BATCH_XS01_STATE")) == 0
-    # a double-brew day takes about 11 h (DESIGN.md 3.1), the second brew's mash-in about
-    # 3.5 to 4 h after the first's
+    # a double-brew day takes about 11.5 h (DESIGN.md 9.4): the engine runs the brews one
+    # after the other, the second brew's mash-in about 5.5 h after the first's
     assert 10 * 3600 < cp.t < 13 * 3600
 
 

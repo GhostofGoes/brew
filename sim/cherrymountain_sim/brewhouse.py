@@ -40,6 +40,7 @@ from pydantic import BaseModel, Field
 from cherrymountain_sim.brewing import (
     MashParams,
     MashState,
+    add_grist,
     c_to_f,
     counterflow,
     f_to_c,
@@ -60,7 +61,7 @@ from cherrymountain_sim.federate import (
     Value,
 )
 from cherrymountain_sim.fermentation import sg_from_plato
-from cherrymountain_sim.recipe import Recipe, default
+from cherrymountain_sim.recipe import BUILT_IN, Recipe, default, parse
 
 LPM_PER_GPM: float = 3.785411784
 WATER_CP: float = 4180.0  # J/(kg K)
@@ -71,23 +72,38 @@ GRAIN_CP: float = 0.4 * WATER_CP
 STRIKE_LOSS_K: float = 1.0
 WORT_CP: float = 4000.0
 GLYCOL_CP: float = 3800.0
+GLYCOL_FULL_PSIG: float = 45.0  # glycol header with the pumps at full speed
 H_FG: float = 2.27e6  # J/kg, latent heat at about 95 °C
 KPA_PER_PSI: float = 6.894757
-#: Extract the grist releases into the mash liquor, kg per kg. Malt yields
-#: about 0.80 in the laboratory; the model's well-mixed lauter washes the grain
-#: bed out less completely than a real fly sparge, so this is calibrated so
-#: the kettle reaches the recipe's 16.1 °P after the boil.
-EXTRACT_POTENTIAL: float = 1.0
+#: Extract the grist releases into the mash liquor, kg per kg: malt yields about
+#: 0.80 in the laboratory, and the mash wins 84 % of that. The lauter leaves
+#: another 13 % in the tun, so 73 % reaches the kettle (the recipe counts on 75 %),
+#: which makes its 16.1 °P at the end of the boil.
+EXTRACT_POTENTIAL: float = 0.673
 #: Liquor the spent grain holds back, L/kg.
 ABSORPTION_L_KG: float = 0.8
+#: Differential pressure of the loose grain bed, psi per L/min of runoff, and the
+#: head that the wort has over it, psi: a packed bed passes no more than that drives.
+BED_PSI_PER_LPM: float = 0.025
+BED_HEAD_PSI: float = 2.0
 #: Steam the 200 kW electric boiler can deliver, W.
 BOILER_W: float = 196e3
 #: Kettle level at or below which a knockout is over, %: what is left is trub,
-#: which goes to the drain. plc-brewhouse ends its KNOCKOUT phase at 5 %
-#: (KETTLE_EMPTY); the autopilot pumps down to 5 L.
+#: which goes to the drain. plc-brewhouse (KETTLE_EMPTY) and the autopilot stop
+#: the pump at 5 %.
 KETTLE_HEEL_PCT: float = 6.0
+#: The floor drains take 15 gal/min of what a vessel dumps, L/min. A grain-out
+#: rinses the tun for 3 minutes of that and a trub dump the kettle for 5.
+DRAIN_LPM: float = 15.0 * LPM_PER_GPM
+TUN_RINSE_L: float = 3.0 * DRAIN_LPM
+KETTLE_RINSE_L: float = 5.0 * DRAIN_LPM
+#: Wort that a knockout must have sent to the cellar to count as a brew, L.
+KNOCKOUT_MIN_L: float = 500.0
 #: Wort that must have run off a mash before the brewer grains out, L.
 GRAIN_OUT_MIN_RUNOFF_L: float = 1000.0
+#: How long the mill must run beside an idle, full vessel before the brewer dumps
+#: it for the new brew, s (a short start of the mill is not one).
+ABORT_CLEAR_S: float = 120.0
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.brewhouse")
 #: The panel's request and accepted counters are 16-bit registers that wrap.
 PANEL_COUNTER_MODULUS: int = 65536
@@ -117,7 +133,21 @@ class BrewhouseSettings(BaseModel):
     auto_start: str | None = "05:00"
     brew_weekdays: list[int] = Field(default_factory=lambda: [0, 2])
     brews_per_day: int = 2
-    recipe: str = "fire-of-the-phenix"
+    recipe: str = BUILT_IN
+    #: The recipe itself: the ``beerjson`` object of topology/recipes/<recipe>.json,
+    #: which plantgen puts here.
+    beerjson: dict[str, Any] | None = None
+
+    def load_recipe(self) -> Recipe:
+        """The recipe to brew; the built-in copy stands in only for its own name."""
+        if self.beerjson is not None:
+            return parse(self.beerjson)
+        if self.recipe != BUILT_IN:
+            raise ValueError(
+                f"brewhouse: helics.json has no recipe document for {self.recipe!r}"
+            )
+        LOG.warning("brewhouse: no recipe in helics.json; using the built-in %s", BUILT_IN)
+        return default()
 
 
 class Tank(BaseModel):
@@ -168,6 +198,7 @@ class Process(BaseModel):
     grain_kg: float = 0.0
     extract_kg: float = 0.0  # extract the grain bed can yield
     dissolved_kg: float = 0.0  # extract dissolved in the mash liquor
+    #: Liquor and wort run over a full vessel's rim since the start, L.
     overflow_l: float = 0.0
     mash: MashState = Field(default_factory=MashState)
     compaction: float = 1.0
@@ -186,11 +217,23 @@ class Process(BaseModel):
     glycol_w: float = 0.0
     steam_w: float = 0.0
     hood_w: float = 0.0
-    drain_s: float = 0.0
+    #: Dumped but still in the vessels, L; the drain flow now; and the total, L.
+    dump_l: float = 0.0
+    drain_lpm: float = 0.0
+    drained_l: float = 0.0
     knocking_out: bool = False
+    knockout_l: float = 0.0  # wort sent to the cellar in this knockout
     brews_completed: int = 0
+    #: Brews that stopped half way (an Abort) and went to the drain.
+    brews_dumped: int = 0
     #: α-acids in the kettle, mg/L each, with their effective boil minutes.
     hops: list[tuple[float, float]] = Field(default_factory=list)
+
+    def rescale_hops(self, liters_before: float) -> None:
+        """Keep the mass of the α-acids when the wort volume changes: boiling
+        off water concentrates them, wort that runs in dilutes them."""
+        ratio = liters_before / max(self.kettle.liters, 1.0)
+        self.hops = [(mg * ratio, t) for mg, t in self.hops]
 
 
 #: Command defaults: every writable rio-brewhouse point.
@@ -218,6 +261,10 @@ DEFAULT_COMMANDS: dict[str, Value] = {
     #: The batch engine's accepted-request count, forwarded by the PLC.
     "panel.accepted": 0.0,
 }
+
+#: The most a numeric command does, where it is not a percentage: the drive's 60 Hz
+#: and the flow controller's 20 L/min (the ranges of plant.yaml).
+COMMAND_MAX: dict[str, float] = {"mill.speed_sp_hz": 60.0, "knockout.o2_sp_slpm": 20.0}
 
 
 class Brew(BaseModel):
@@ -280,8 +327,11 @@ class Autopilot:
         c["clt.fill_valve"] = p.clt.level_pct < 70.0 or (
             p.clt.level_pct < 95.0 and bool(c["clt.fill_valve"])
         )
-        c["hlt.fill_valve"] = p.hlt.level_pct < 40.0 or (
-            p.hlt.level_pct < 60.0 and bool(c["hlt.fill_valve"])
+        # No cold liquor while the strike liquor is drawn: it would chill the mash.
+        mashing_in = self.mlt_brew is not None and self.mlt_brew.phase == "MASH_IN"
+        c["hlt.fill_valve"] = not mashing_in and (
+            p.hlt.level_pct < 40.0
+            or (p.hlt.level_pct < 60.0 and bool(c["hlt.fill_valve"]))
         )
         hlt_sp = f_to_c(168.0)
         if self.mlt_brew is None and self.queue > 0:
@@ -293,14 +343,48 @@ class Autopilot:
         c["hlt.steam_valve_pct"] = _p_control(hlt_sp - p.hlt.temp_c, 25.0)
         if brew is not None:
             self._mlt(fed, brew, dt, strike_l)
-        kb = self.kettle_brew
-        if kb is not None:
-            self._kettle(fed, kb, dt)
+        if self.kettle_brew is not None:
+            self._kettle(fed, self.kettle_brew, dt)
         else:
             c["kettle.steam_valve_pct"] = 0.0
-            c["knockout.pump_run"] = False
-            c["knockout.to_fv_valve"] = False
-            c["knockout.o2_sp_slpm"] = 0.0
+        if self.kettle_brew is None or self.kettle_brew.phase != "KNOCKOUT":
+            c["knockout.pump_run"] = c["knockout.to_fv_valve"] = False
+            c["knockout.o2_sp_slpm"] = c["knockout.glycol_valve_pct"] = 0.0
+
+    def take_over(self, fed: BrewhouseFederate) -> None:
+        """Go on with the brews that a PLC left when it stopped, from what the
+        vessels hold. A mash rests again in the step that it is warm enough for; what
+        cannot go on (liquor without grain, a mash whose wort has gone to the boil) is
+        dumped. A brew of its own that was not in the tun yet starts again."""
+        p = fed.proc
+        r = self.recipe
+        if self.mlt_brew is not None and self.mlt_brew.phase in ("MILL", "HLT_HEAT"):
+            self.queue += 1  # a single write can take the brewhouse from the autopilot
+        self.mlt_brew = self.kettle_brew = None
+        fed.auto.update(DEFAULT_COMMANDS)
+        if p.grain_kg > 0 and p.runoff_l <= 0:
+            self.mlt_brew = Brew(phase="MASH_IN")
+            if p.mlt.liters >= 0.95 * r.grain_kg * r.mash_ratio_l_kg:
+                warm = sum(p.mlt.temp_c > step.temp_c - 1.0 for step in r.mash)
+                self.mlt_brew = Brew(phase="MASH_STEP", mash_step=max(warm - 1, 0))
+        elif p.grain_kg > 0 and p.kettle.liters < r.pre_boil_l and p.boil_min <= 0:
+            self.mlt_brew = Brew(phase="LAUTER")
+            self.kettle_brew = Brew(phase="LAUTER")
+        elif p.mlt.liters > 0:
+            fed.grain_out()
+        if self.kettle_brew is None and p.kettle.level_pct > KETTLE_HEEL_PCT:
+            phase = "BOIL"
+            if p.knocking_out or self.whirlpool_dosed:
+                phase = "KNOCKOUT"
+            elif p.boil_min >= r.boil_minutes:
+                phase = "WHIRLPOOL"
+            self.kettle_brew = Brew(phase=phase)
+        LOG.warning(
+            "brewhouse: the PLC is silent; the autopilot goes on with the tun in %s"
+            " and the kettle in %s",
+            self.mlt_brew.phase if self.mlt_brew else "no brew",
+            self.kettle_brew.phase if self.kettle_brew else "no brew",
+        )
 
     def _mlt(
         self, fed: BrewhouseFederate, brew: Brew, dt: float, strike_l: float
@@ -331,7 +415,7 @@ class Autopilot:
                 c["mlt.rake_run"] = True
                 c["mlt.rake_speed_pct"] = 20.0
                 if not brew.on_temp:  # the step time starts on temperature
-                    brew.on_temp = abs(err) < 1.0
+                    brew.on_temp = err < 1.0  # nothing cools a mash that is warmer
                     brew.timer_s = 0.0
                 if brew.timer_s >= step.minutes * 60:
                     brew.mash_step += 1
@@ -342,24 +426,32 @@ class Autopilot:
                         brew.phase = "VORLAUF"
             case "VORLAUF":
                 c["mlt.rake_run"] = False
-                if brew.timer_s >= 10 * 60:
+                # The kettle may still hold the brew before: it is free once that
+                # brew has been knocked out.
+                kettle_free = (
+                    self.kettle_brew is None and p.kettle.level_pct <= KETTLE_HEEL_PCT
+                )
+                if brew.timer_s >= 10 * 60 and kettle_free:
                     brew.phase, brew.timer_s = "LAUTER", 0.0
                     self.kettle_brew = Brew(phase="LAUTER")
             case "LAUTER":
-                c["mlt.runoff_valve_pct"] = 70.0 if p.kettle.liters < 2050.0 else 0.0
+                full_l = r.pre_boil_l
+                c["mlt.runoff_valve_pct"] = 70.0 if p.kettle.liters < full_l else 0.0
                 free = p.mlt.liters - p.grain_kg * ABSORPTION_L_KG
+                cover_l = 430.0 if c["mlt.sparge_valve_pct"] else 370.0
                 c["mlt.sparge_valve_pct"] = (
-                    60.0 if free < 400.0 and p.kettle.liters < 1900.0 else 0.0
+                    60.0 if free < cover_l and p.kettle.liters < full_l - 150.0 else 0.0
                 )
                 dp = fed.bed_dp_psi
                 c["mlt.rake_run"] = dp > 1.0 or (bool(c["mlt.rake_run"]) and dp > 0.6)
                 c["mlt.rake_speed_pct"] = 30.0 if c["mlt.rake_run"] else 0.0
-                if p.kettle.liters >= 2050.0:
+                if p.kettle.liters >= full_l:
                     c["mlt.runoff_valve_pct"] = c["mlt.sparge_valve_pct"] = 0.0
                     fed.grain_out()
                     self.mlt_brew = None
                     if self.kettle_brew is not None:
                         self.kettle_brew.phase, self.kettle_brew.timer_s = "BOIL", 0.0
+                        p.boil_min = 0.0
 
     def _kettle(self, fed: BrewhouseFederate, kb: Brew, dt: float) -> None:
         c = fed.auto
@@ -373,8 +465,6 @@ class Autopilot:
                     else 0.0
                 )
             case "BOIL":
-                if kb.timer_s <= dt:
-                    p.boil_min = 0.0
                 c["kettle.steam_valve_pct"] = 75.0 if p.boiling else 100.0
                 for hop in self.recipe.hops:
                     key = f"{hop.name}@{hop.minutes}"
@@ -411,14 +501,8 @@ class Autopilot:
                 c["knockout.glycol_valve_pct"] = min(
                     max(1.5 * err + self.knockout_i, 0.0), 100.0
                 )
-                if p.kettle.liters <= 5.0:
-                    for key in ("knockout.pump_run", "knockout.to_fv_valve"):
-                        c[key] = False
-                    c["knockout.o2_sp_slpm"] = c["knockout.glycol_valve_pct"] = 0.0
-                    p.hops.clear()
-                    self.hops_added.clear()
-                    p.drain_s = 5 * 60.0  # trub dump and rinse
-                    self.kettle_brew = None
+                if p.kettle.level_pct <= 5.0:  # as plc-brewhouse: the rest is trub,
+                    self.kettle_brew = None  # and the plant dumps it (_knockout)
 
 
 def _p_control(err: float, gain: float) -> float:
@@ -445,11 +529,16 @@ class BrewhouseFederate(Federate):
     panel_pending_seen: int
     panel_pending_since: float
     panel_warned: bool
+    #: True while the autopilot drove the last step (a takeover adopts the brews).
+    pilot_drove: bool
+    #: How long the mill has run beside an idle tun and an idle kettle, s.
+    tun_idle_s: float
+    kettle_idle_s: float
 
     def __init__(self, cfg: FederateConfig, clock: SimClock | None = None) -> None:
         super().__init__(cfg, clock)
         self.settings = BrewhouseSettings.model_validate(cfg.sim)
-        self.recipe = default()
+        self.recipe = self.settings.load_recipe()
         self.proc = Process()
         self.auto = dict(DEFAULT_COMMANDS)
         self.pilot = Autopilot(self.recipe)
@@ -460,6 +549,8 @@ class BrewhouseFederate(Federate):
         self.panel_pending_seen = 0
         self.panel_pending_since = 0.0
         self.panel_warned = False
+        self.pilot_drove = True
+        self.tun_idle_s = self.kettle_idle_s = 0.0
 
     # -- control authority -------------------------------------------------------------
 
@@ -476,8 +567,9 @@ class BrewhouseFederate(Federate):
         return self.commands.get(tag, DEFAULT_COMMANDS[tag])
 
     def num(self, tag: str) -> float:
-        """A numeric command, 0-100 % valves clamped."""
-        return float(self.cmd(tag))
+        """A numeric command as the equipment takes it: a valve does not open past
+        100 %, whatever a register holds (6553.5 fits one)."""
+        return min(max(float(self.cmd(tag)), 0.0), COMMAND_MAX.get(tag, 100.0))
 
     def on(self, tag: str) -> bool:
         """A binary command."""
@@ -490,6 +582,33 @@ class BrewhouseFederate(Federate):
             # simctl checks the recipe (the plant has one) and the brew count.
             self.batch_id = str(event.params.get("batch_id", ""))
             self.request_brews(int(event.params.get("brews", 2)))
+
+    @property
+    def phase(self) -> int:
+        """The most advanced active phase. While a PLC drives, its phase register has
+        no path to the federate, so this is the phase that the plant is in."""
+        return self.pilot.phase if self.autopilot else PHASES[self._plant_phase()]
+
+    def _plant_phase(self) -> str:
+        """The phase by what the vessels hold and what moves (CIP_READY never shows)."""
+        p = self.proc
+        if p.knocking_out:
+            return "KNOCKOUT"
+        in_the_tun = p.grain_kg > 0
+        boiling_up = self.num("kettle.steam_valve_pct") > 0 or not in_the_tun
+        if p.kettle.level_pct > KETTLE_HEEL_PCT and boiling_up:
+            dosed = self.pilot.whirlpool_dosed or self.on("kettle.whirlpool_valve")
+            return "WHIRLPOOL" if dosed else "BOIL"
+        if in_the_tun and p.runoff_l > 0:
+            return "LAUTER"
+        if self.on("mlt.strike_valve"):
+            return "MASH_IN"
+        if in_the_tun:  # the rake is down for the mash and up for the vorlauf
+            return "MASH_STEP" if p.rake_in < 15.0 else "VORLAUF"
+        if p.mill_hz > 1.0:
+            return "MILL"
+        # Milled grist waits for its liquor (a mash-in can leave a few kilograms).
+        return "HLT_HEAT" if p.grist_kg > 0.5 * self.recipe.grain_kg else "IDLE"
 
     # -- brew requests -----------------------------------------------------------------
 
@@ -547,14 +666,29 @@ class BrewhouseFederate(Federate):
     def grain_out(self) -> None:
         """Spent grain out; the MLT is free."""
         p = self.proc
+        # What the grain does not hold back goes to the drain, with the rinse.
+        p.dump_l += max(p.mlt.liters - p.grain_kg * ABSORPTION_L_KG, 0.0) + TUN_RINSE_L
         p.mlt = Tank(capacity_l=p.mlt.capacity_l, temp_c=p.mlt.temp_c)
         p.grain_kg = p.extract_kg = p.dissolved_kg = 0.0
         p.mash = MashState()
         p.compaction = 1.0
         p.runoff_l = 0.0
-        p.drain_s = 3 * 60.0
 
-    def _brewer(self) -> None:
+    def _empty_kettle(self) -> None:
+        """What is left in the kettle goes to the drain; the kettle is free."""
+        p = self.proc
+        if p.knockout_l >= KNOCKOUT_MIN_L:
+            p.brews_completed += 1
+        p.knocking_out = False
+        p.knockout_l = 0.0
+        p.dump_l += p.kettle.liters + KETTLE_RINSE_L
+        p.kettle = Tank(capacity_l=p.kettle.capacity_l, temp_c=p.kettle.temp_c)
+        p.hops.clear()
+        p.boil_min = 0.0
+        self.pilot.hops_added.clear()
+        self.pilot.whirlpool_dosed = False
+
+    def _brewer(self, dt: float) -> None:
         """The brewer's manual jobs while a PLC runs the phases. No field point
         commands them, so the model does them when the plant's state calls for
         them (the autopilot does its own):
@@ -562,7 +696,9 @@ class BrewhouseFederate(Federate):
         - the boil hop additions of the recipe, by the boil time left;
         - the whirlpool hops, when the PLC opens the hop doser;
         - graining out, once the mash has run off, the tun's valves are shut,
-          and the kettle is on steam for the boil.
+          and the kettle is on steam for the boil;
+        - dumping what an aborted brew left in the tun and the kettle, when the
+          mill grinds for the next one and nothing works on the vessel.
 
         Without them a PLC-driven brew leaves the spent grain in the tun, so
         the next mash-in ends at once on the level it finds there.
@@ -593,6 +729,30 @@ class BrewhouseFederate(Federate):
             and self.num("kettle.steam_valve_pct") >= 50.0
         ):
             self.grain_out()
+        milling = p.mill_hz > 1.0
+        tun_idle = tun_shut and not (
+            self.on("mlt.rake_run") or self.num("mlt.steam_valve_pct") > 0
+        )
+        kettle_idle = not (
+            self.num("kettle.steam_valve_pct") > 0
+            or self.on("kettle.whirlpool_valve")
+            or self.on("knockout.pump_run")
+        )
+        self.tun_idle_s = self.tun_idle_s + dt if milling and tun_idle else 0.0
+        self.kettle_idle_s = self.kettle_idle_s + dt if milling and kettle_idle else 0.0
+        tun_left = self.tun_idle_s >= ABORT_CLEAR_S and p.mlt.liters > 0
+        kettle_left = self.kettle_idle_s >= ABORT_CLEAR_S and p.kettle.liters > 0
+        if tun_left or kettle_left:
+            LOG.warning(
+                "brewhouse: dumping an aborted brew: %.0f L in the tun, %.0f L in the kettle",
+                p.mlt.liters if tun_left else 0.0,
+                p.kettle.liters if kettle_left else 0.0,
+            )
+            p.brews_dumped += 1
+        if tun_left:
+            self.grain_out()
+        if kettle_left:
+            self._empty_kettle()
 
     @property
     def ambient_kpa(self) -> float:
@@ -600,11 +760,21 @@ class BrewhouseFederate(Federate):
         return self.input("weather/pressure.kpa", 83.4)
 
     @property
+    def powered(self) -> bool:
+        """Whether MCC-1, which feeds the brewhouse's motors, is live."""
+        return self.input("power/bus.mcc1.energized", 1.0) >= 0.5
+
+    @property
+    def rake_running(self) -> bool:
+        """The rake turns when it is commanded and has power."""
+        return self.on("mlt.rake_run") and self.powered
+
+    @property
     def bed_dp_psi(self) -> float:
         """False-bottom differential pressure."""
         if self.proc.grain_kg <= 0:
             return 0.0
-        return 0.025 * self.proc.runoff_lpm * self.proc.compaction
+        return BED_PSI_PER_LPM * self.proc.runoff_lpm * self.proc.compaction
 
     @property
     def ibu(self) -> float:
@@ -621,18 +791,22 @@ class BrewhouseFederate(Federate):
         self._schedule()
         self._watch_panel()
         if self.autopilot:
+            if not self.pilot_drove:
+                self.pilot.take_over(self)
             self.pilot.step(self, wall_dt_s)
+        self.pilot_drove = self.autopilot
         p = self.proc
         dt = wall_dt_s
-        powered = self.input("power/bus.mcc1.energized", 1.0) >= 0.5
+        powered = self.powered
         steam = min(max(self.input("utilities/steam.psig", 15.0) / 12.0, 0.0), 1.0)
         amb_c = f_to_c(self.input("weather/ambient.temp_f", 75.0))
         water_c = f_to_c(self.input("weather/groundwater.temp_f", 58.0))
         boil_c = wort_boiling_point_c(self.ambient_kpa, p.kettle.plato)
+        overflow_before = p.overflow_l
         self._mill(dt, powered)
         # CLT: RO make-up at the groundwater temperature.
         if self.on("clt.fill_valve"):
-            p.clt.add(30.0 * LPM_PER_GPM / 60.0 * dt, water_c)
+            p.overflow_l += p.clt.add(30.0 * LPM_PER_GPM / 60.0 * dt, water_c)
         if self.on("hlt.fill_valve"):
             p.overflow_l += p.hlt.add(
                 p.clt.take(40.0 * LPM_PER_GPM / 60.0 * dt), p.clt.temp_c
@@ -656,9 +830,14 @@ class BrewhouseFederate(Federate):
         self._kettle(dt, q_ktl, amb_c, boil_c)
         self._knockout(dt, powered)
         if not self.autopilot:
-            self._brewer()
+            self._brewer(wall_dt_s)
         p.steam_w = q_hlt + q_mlt + q_ktl
-        p.drain_s = max(p.drain_s - dt, 0.0)
+        # Dumps leave at what the floor drains take, an overflow as it comes.
+        drained = min(p.dump_l, DRAIN_LPM / 60.0 * dt)
+        p.dump_l -= drained
+        drained += p.overflow_l - overflow_before
+        p.drain_lpm = drained / dt * 60.0
+        p.drained_l += drained
 
     def _schedule(self) -> None:
         """Start the double batch at ``auto_start`` on brew days."""
@@ -712,14 +891,15 @@ class BrewhouseFederate(Federate):
                     + grist * GRAIN_CP * 18.3
                 ) / cap_new
                 p.mlt.liters += liters
+                p.mash = add_grist(p.mash, grist / (p.grain_kg + grist))
             else:
-                p.mlt.add(liters, strike_c)
+                p.overflow_l += p.mlt.add(liters, strike_c)
             p.grain_kg += grist
             p.extract_kg += grist * EXTRACT_POTENTIAL
         p.sparge_lpm = self.num("mlt.sparge_valve_pct") / 100 * 40.0
         sparge = p.hlt.take(p.sparge_lpm / 60.0 * dt)
         p.sparge_lpm = sparge / dt * 60.0
-        p.mlt.add(sparge, p.hlt.temp_c)
+        p.overflow_l += p.mlt.add(sparge, p.hlt.temp_c)
         if p.mlt.liters > 1.0:
             cap = p.mlt.liters * WATER_CP + p.grain_kg * GRAIN_CP
             p.mlt.temp_c += (q_w - 25.0 * (p.mlt.temp_c - amb_c)) / cap * dt
@@ -730,17 +910,26 @@ class BrewhouseFederate(Federate):
         # Plato of the liquor: dissolved extract over liquor water plus extract.
         water_kg = max(p.mlt.liters, 1.0)
         p.mlt.plato = 100.0 * p.dissolved_kg / (water_kg + p.dissolved_kg)
-        # Lauter runoff: valve-limited, no more than the free liquid. The wort
-        # leaves at the liquor's concentration.
+        # Lauter runoff: valve-limited, no more than the bed passes and than the free
+        # liquid. The wort leaves at the liquor's concentration, and the kettle gets
+        # all of it: the water and the extract (a liter of wort counts as a kilogram
+        # here).
         free = max(p.mlt.liters - p.grain_kg * ABSORPTION_L_KG, 0.0)
+        extract = p.mlt.plato / 100.0
         p.runoff_lpm = min(
-            self.num("mlt.runoff_valve_pct") / 100 * 40.0, free / dt * 60
+            self.num("mlt.runoff_valve_pct") / 100 * 40.0,
+            free / (1.0 - extract) / dt * 60,
+            BED_HEAD_PSI / (BED_PSI_PER_LPM * p.compaction),
         )
-        out = p.mlt.take(p.runoff_lpm / 60.0 * dt)
+        out = p.runoff_lpm / 60.0 * dt
+        p.mlt.take(out * (1.0 - extract))
+        p.dissolved_kg -= out * extract
         p.runoff_l += out
-        p.dissolved_kg -= p.dissolved_kg * out / max(out + p.mlt.liters, 1.0)
-        p.kettle.add(out, p.mlt.temp_c, p.mlt.plato)
-        rake = self.on("mlt.rake_run")
+        if out > 0:
+            before_l = p.kettle.liters
+            p.overflow_l += p.kettle.add(out, p.mlt.temp_c, p.mlt.plato)
+            p.rescale_hops(before_l)
+        rake = self.rake_running
         if p.runoff_lpm > 0 and not rake:
             p.compaction += 0.0006 * dt
         elif rake:
@@ -775,7 +964,9 @@ class BrewhouseFederate(Federate):
             water = k.liters * (1 - k.plato / 100)
             extract = k.liters * k.plato / 100
             water = max(water - evap, 1.0)
+            before_l = k.liters
             k.liters = water + extract
+            p.rescale_hops(before_l)
             k.plato = 100.0 * extract / k.liters
             p.hood_w = evap * H_FG / dt
         if p.boiling:
@@ -802,19 +993,12 @@ class BrewhouseFederate(Federate):
         p.wort_lpm = out / dt * 60.0
         if p.wort_lpm > 0:
             p.knocking_out = True
+            p.knockout_l += out
         elif p.knocking_out and p.kettle.level_pct <= KETTLE_HEEL_PCT:
             # The knockout is over: count the brew and dump the heel (trub) to
             # the drain. plc-brewhouse stops the pump at 5 % of the kettle, so
             # a count that waited for an empty kettle never came with a PLC.
-            p.knocking_out = False
-            p.brews_completed += 1
-            if p.kettle.liters > 5.0:
-                p.drain_s = max(p.drain_s, 5 * 60.0)
-            p.kettle = Tank(capacity_l=p.kettle.capacity_l, temp_c=p.kettle.temp_c)
-            p.hops.clear()
-            p.boil_min = 0.0
-            self.pilot.hops_added.clear()
-            self.pilot.whirlpool_dosed = False
+            self._empty_kettle()
         o2_sp = self.num("knockout.o2_sp_slpm") if p.wort_lpm > 0 else 0.0
         p.o2_slpm += (o2_sp - p.o2_slpm) * min(dt / 2.0, 1.0)
         if p.wort_lpm <= 0:
@@ -828,10 +1012,13 @@ class BrewhouseFederate(Federate):
         c_water = water / dt * WATER_CP
         s1 = counterflow(p.kettle.temp_c, p.clt.temp_c, c_wort, c_water, 36000.0)
         p.overflow_l += p.hlt.add(water, s1.cold_out)
-        # Stage 2: glycol trim.
+        # Stage 2: glycol trim. The valve passes its full flow from half the pump
+        # speed up (the header pressure follows its square), and none without a pump.
         gly_c = f_to_c(self.input("utilities/glycol.supply_f", 28.0))
+        psig = max(self.input("utilities/glycol.pump_psig", GLYCOL_FULL_PSIG), 0.0)
         c_gly = (
-            self.num("knockout.glycol_valve_pct")
+            min(math.sqrt(psig / GLYCOL_FULL_PSIG) / 0.5, 1.0)
+            * self.num("knockout.glycol_valve_pct")
             / 100
             * 100.0
             / 60.0
@@ -876,7 +1063,7 @@ class BrewhouseFederate(Federate):
             "mlt.runoff_gpm": p.runoff_lpm / LPM_PER_GPM,
             "mlt.sparge_gpm": p.sparge_lpm / LPM_PER_GPM,
             "mlt.rake_height_in": p.rake_in,
-            "mlt.rake_running": self.on("mlt.rake_run"),
+            "mlt.rake_running": self.rake_running,
             "kettle.temp_f": c_to_f(p.kettle.temp_c),
             "kettle.level_pct": p.kettle.level_pct,
             "kettle.ambient_psia": self.ambient_kpa / KPA_PER_PSI,
@@ -903,7 +1090,7 @@ class BrewhouseFederate(Federate):
             case "glycol.load_kw":
                 return p.glycol_w / 1e3
             case "drain.gpm":
-                return 15.0 if p.drain_s > 0 else 0.0  # rinse and trub dump
+                return p.drain_lpm / LPM_PER_GPM
             case "hood.heat_kw":
                 return p.hood_w / 1e3
             case "knockout.gpm":
@@ -913,7 +1100,7 @@ class BrewhouseFederate(Federate):
             case "knockout.plato":
                 return p.kettle.plato
             case "batch.phase":
-                return float(self.pilot.phase)
+                return float(self.phase)
             case "batch.completed":
                 return float(p.brews_completed)
             case "batch.active":
@@ -926,10 +1113,12 @@ class BrewhouseFederate(Federate):
     def mcc1_kw(self) -> float:
         """MCC-1 electrical load: mill, auger, rake, wort pump, controls."""
         p = self.proc
+        if not self.powered:
+            return 0.0
         kw = 0.6
         kw += 7.5 * min(p.mill_hz / 60.0, 1.0)
         kw += 1.5 if p.mill_hz > 1 and self.on("mill.auger_run") else 0.0
-        kw += 2.2 if self.on("mlt.rake_run") else 0.0
+        kw += 2.2 if self.rake_running else 0.0
         kw += (
             3.7 * (self.num("knockout.pump_speed_pct") / 100) ** 3
             if p.wort_lpm > 0
@@ -942,7 +1131,7 @@ class BrewhouseFederate(Federate):
         doc = super().truth()
         p = self.proc
         doc["batch"] = {
-            "phase": self.pilot.phase,
+            "phase": self.phase,
             "batch_id": self.batch_id,
             "autopilot": self.autopilot,
             "panel": {
@@ -952,6 +1141,9 @@ class BrewhouseFederate(Federate):
             },
             "boil_min": p.boil_min,
             "kettle_plato": p.kettle.plato,
+            "brews_dumped": p.brews_dumped,
+            "overflow_l": p.overflow_l,
+            "drained_l": p.drained_l,
             "ibu": self.ibu,
             "mash_fermentability": p.mash.fermentability,
             "wort_boil_c": wort_boiling_point_c(self.ambient_kpa, p.kettle.plato),

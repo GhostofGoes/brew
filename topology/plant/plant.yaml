@@ -140,6 +140,9 @@ federates:
       - { key: weather/ambient.temp_f, type: double, units: degF, default: 75.0 }
       - { key: utilities/steam.psig, type: double, units: psig, default: 15.0 }
       - { key: utilities/glycol.supply_f, type: double, units: degF, default: 28.0 }
+      # Glycol supply pressure: the flow through the knockout HX follows it (none
+      # with the pumps off; the default is full flow).
+      - { key: utilities/glycol.pump_psig, type: double, units: psig, default: 45.0 }
   utilities:
     host: sim-process
     period_s: 1.0
@@ -925,7 +928,7 @@ alarm_rationale:
     priority: medium
     cause: Grain bed compacted (stuck mash) or runoff faster than the bed allows
     consequence: Runoff stops; long lauter and poor extract
-    action: Reduce runoff, raise the rake and cut the bed, then resume slowly
+    action: Check that the rake lowers and runs (the LAUTER phase starts it); if the pressure keeps rising, Hold the phase to stop the runoff
     response_time: 10m
   kettle-level-high:
     priority: high
@@ -2765,7 +2768,7 @@ variants:
         station_elevation_m: 1829
         site_elevation_m: 1585
       brewhouse:
-        recipe: fire-of-the-phenix
+        recipe: fire-of-the-phenix  # topology/recipes/<name>.json; plantgen adds its content
         auto_start: "05:00"
       utilities:
         seed: 11

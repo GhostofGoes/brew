@@ -268,6 +268,20 @@ def _peak(t: float, opt: float, width: float) -> float:
     return math.exp(-(((t - opt) / width) ** 2))
 
 
+def add_grist(st: MashState, share: float) -> MashState:
+    """Mix raw grist into the mash: ``share`` of the grain now in the tun is new.
+    It brings its own starch and enzymes, so it converts whenever it arrives."""
+    old = 1.0 - share
+    return MashState(
+        starch=st.starch * old + share,
+        gelatinized=st.gelatinized * old,
+        dextrin=st.dextrin * old,
+        sugar=st.sugar * old,
+        alpha=st.alpha * old + share,
+        beta=st.beta * old + share,
+    )
+
+
 def mash_step(st: MashState, temp_c: float, dt_min: float, p: MashParams) -> MashState:
     """Advance the mash ``dt_min`` minutes at ``temp_c`` (explicit Euler)."""
     gel = (

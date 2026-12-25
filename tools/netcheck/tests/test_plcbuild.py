@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "sim"))
 import plcbuild  # noqa: E402 - a sibling script, not a package
 from cherrymountain_sim import brewhouse  # noqa: E402
 from cherrymountain_sim.federate import HelicsConfig, build  # noqa: E402
-from cherrymountain_sim.recipe import default as default_recipe  # noqa: E402
+from cherrymountain_sim.recipe import load as load_recipe  # noqa: E402
 
 PLCS: tuple[str, ...] = ("plc-brewhouse", "plc-cellar", "plc-packaging", "plc-utilities", "plc-power")
 BREWHOUSE: str = (ROOT / "plc" / "plc-brewhouse" / "plc-brewhouse.st").read_text(encoding="utf-8")
@@ -75,7 +75,7 @@ def test_the_mill_phase_mills_the_grain_bill() -> None:
     simulated mill's throughput it must deliver the recipe's grain, and not
     more than the mash tun takes."""
     milled_kg: float = constant("MILL_MS") / 1000.0 * MILL_KG_PER_S
-    grain_kg: float = default_recipe().grain_kg
+    grain_kg: float = load_recipe().grain_kg
     assert grain_kg <= milled_kg <= 1.05 * grain_kg
 
 

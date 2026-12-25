@@ -172,7 +172,8 @@ phase's setpoints and parameter, command Start, wait for Complete, command Reset
 go on to the next. The recipe's numbers (grain bill, mash steps, boil and
 whirlpool minutes, temperatures) are read from `../recipes/fire-of-the-phenix.json`
 by the builder and embedded in the script, so changing the recipe and running
-`build_project.py` changes the brew. All batch state is in tags of FUXA's own
+`build_project.py` changes the brew; plantgen puts the same file into `helics.json`
+for the simulation, so regenerate both. All batch state is in tags of FUXA's own
 `FUXA Server` device (`BATCH.*`), which FUXA restores after a restart, so a FUXA
 restart resumes the batch where it was; the Batch view shows those tags.
 
@@ -188,7 +189,8 @@ the command and clears it):
   keeps the time it has served). **Restart** continues from Held, and is refused
   while a vessel is in entry.
 - **Abort** aborts the PLC phase, resets it, empties the queue, and ends the batch
-  *Aborted*; **Reset** acknowledges a Complete or Aborted batch, clears the queue
+  *Aborted* (the simulation's brewer dumps what the vessels hold when the next brew
+  mills); **Reset** acknowledges a Complete or Aborted batch, clears the queue
   and the engine's alarms, and resets the PLC.
 
 **Unattended.** The `start-batch` plantevent (SCORCH `baseline-brew-day`) reaches
