@@ -137,7 +137,7 @@ prek installs the hook tools itself (Python, Node). These hooks need something o
 | `desktop-file-validate` (`.desktop` files) | `desktop-file-validate` | `sudo apt-get install desktop-file-utils` |
 | `cm-fuxa-batch-tests` (FUXA batch engine) | Node 22 or newer | [Node.js](https://nodejs.org/) |
 | `cm-sim-tests`, `cm-fuxa-batch-tests` (compiled PLC programs) | Node 22 or newer, g++, and strucpp; without them the tests skip | `plc/common/build_zip.sh --toolchain` builds strucpp |
-| `cm-soc-tests`, `cm-app-tests` (injected scripts and rules) | `jq`, `nft`, and `suricata`; without them the tests skip | `sudo apt-get install jq nftables suricata` |
+| `cm-soc-tests`, `cm-app-tests` (injected scripts and rules) | `jq`, `nft`, `suricata`, and `dnsmasq`; without them the tests skip | `sudo apt-get install jq nftables suricata dnsmasq-base` |
 
 The hooks that check phenix configs fetch the pinned sceptre-phenix JSON
 Schemas over HTTPS on first use and cache them. See the comments in

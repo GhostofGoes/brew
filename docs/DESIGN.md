@@ -4866,7 +4866,9 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
 - **App tests (the `cm-app-tests` hook).** The `cherrymountain` app and
   `plantevent` in `apps/`; [§16](#16-new-and-extended-software) says what they
   cover. The hook installs phenix-apps from the fork the range runs on, pinned
-  by commit, because it is not on PyPI.
+  by commit, because it is not on PyPI. It also runs `tests/integration`, which
+  compares the ot-sim config that the Docker test writes with the one of the
+  phenix `ot-sim` app.
 - **Batch engine tests (the `cm-fuxa-batch-tests` hook).** `topology/fuxa/tests` runs
   the engine script, as the builder put it into the project, under Node against
   a stub of FUXA's script API and a port of plc-brewhouse's handshake: 25
