@@ -446,14 +446,21 @@ finding to a design choice.
 - **Water ratio.** The BA 1,000–10,000 class median is 8.7 bbl of water
   per bbl of beer (IQR 6.2–12.1, n=89). Best-practice large breweries reach
   about 3.5–5.
-- *Design target:* about 150 kWh/bbl, all-electric with steam from an
-  electric boiler. That is near the low end of the peer-median equivalent.
-  - It gives about 370 MWh/yr and an average load of about 42 kW, with
-    brew-day peaks near 300 kW before peak shaving
-    ([§7.2](#72-loads-notional-checked-against-54)).
-  - Excluding the electric boiler, which is gas-fired at most benchmark
-    breweries, refrigeration is about 45% of electricity. That is
-    consistent with the 37–44% literature.
+- *What the range uses,* all-electric with steam from an electric boiler:
+  about 340 MWh/yr and an average load of about 39 kW, measured over two
+  simulated weeks ([§7.2](#72-loads-notional-checked-against-54)).
+  - Those weeks have two double-brew days each. That is 108 kWh/bbl at about
+    3,100 bbl/yr. At the 2,500 bbl/yr of [§3.1](#31-site-and-capacity) it would
+    be about 130 kWh/bbl, because most of the loads do not follow the brews.
+    Both are below the peer-median equivalent.
+  - Refrigeration (the glycol chiller with its pumps, and the cold room) is 10%
+    of the electricity. Without the electric boiler, which is gas-fired at most
+    benchmark breweries, it is 14%, far below the 37–44% of the literature: the
+    model's insulated vessels and its cold room gain little heat. Lighting, and
+    an air compressor that runs unloaded day and night, take 39% instead.
+  - The loads are not tuned to the benchmarks. Larger heat gains would also move
+    the chiller's staging, the length of a cold crash, and what the genset
+    carries.
 
 ### 5.5 Threat context
 
@@ -1150,27 +1157,38 @@ flowchart TB
 
 ### 7.2 Loads (notional, checked against [§5.4](#54-energy-benchmarks-used-to-check-the-loads))
 
-| Load | Rated kW | Assumed duty | Annual MWh |
-|---|---:|---|---:|
-| Electric steam boiler | 200 | About 83 double-brew days × 11 h at about 55% average, plus CIP steam | 115 |
-| Glycol chiller (2 stages) + pumps (EP-1) | 22 | Continuous, staged, about 55% of rated on average | 106 |
-| Bottling line + conveyors | 25 | About 450 h/yr of packaging shifts (06:00–14:30) | 9 |
-| Keg washer heater | 12 | About 250 h/yr | 3 |
-| Air compressor (15 hp) | 12 (input) | Cycling, about 25% | 26 |
-| Mill, rake, pumps (MCC-1) | 15 | Brew days, about 40% | 6 |
-| CIP supply and return pumps (MCC-1) | 3 | About 330 washes of 30 min | 0.5 |
-| Exhaust and makeup-air fans (purge fans on EP-1) | 6 | Brew days and purge events, about 1,200 h | 7 |
-| Taproom RTU, DX cooling (gas heat) | 12 | About 1,400 full-load-equivalent hours | 17 |
-| Cold room condensing unit, incl. defrost and evaporator fans (EP-1) | 3 | About 50% | 13 |
-| Lighting, plugs, office IT (LP-1) | 16 | About 30% | 42 |
-| OT and network racks (EP-1) | 2 | Continuous | 18 |
-| RO skid, dosing, misc. | 4 | About 2,000 h | 8 |
-| **Total** | **332 nameplate** | | **about 370** (≈150 kWh/bbl) |
+| Load | Rated kW | What it does in a simulated week | July week, kWh | January week, kWh | MWh/yr |
+|---|---:|---|---:|---:|---:|
+| Electric steam boiler | 200 | Two double-brew days, up to 188 kW; 90 to 105 kWh on a day without a brew, for the header's losses and the hot liquor tank | 1,882 | 2,038 | 102 |
+| Glycol chiller (2 stages) + pumps (EP-1) | 22 | The pumps run all the time, the stages for the jackets, the crashes, and the knockouts | 534 | 350 | 23 |
+| Bottling line + conveyors | 25 | Five packaging shifts (06:00–14:30), as long as there is beer | 353 | 354 | 18 |
+| Keg washer heater | 12 | The same shifts | 125 | 125 | 7 |
+| Air compressor (15 hp) | 12 (input) | Loaded for 23% of the time, and 3.5 kW unloaded for the rest | 923 | 923 | 48 |
+| Mill, rake, pumps (MCC-1) | 15 | Brew days; 0.6 kW of controls all the time | 133 | 133 | 7 |
+| CIP supply and return pumps (MCC-1) | 3 | Nothing: the simulated crew cleans by hand. 330 washes of 30 min would take 0.5 MWh a year | 0 | 0 | 0 |
+| Exhaust and makeup-air fans (purge fans on EP-1) | 6 | Boils and purge events | 18 | 18 | 1 |
+| Taproom RTU, DX cooling (gas heat) | 12 | Cooling in July, in January the fan only | 596 | 129 | 19 |
+| Cold room condensing unit, incl. defrost and evaporator fans (EP-1) | 3 | Cycles on the room temperature | 186 | 186 | 10 |
+| Lighting, plugs, office IT (LP-1) | 16 | 16 kW while the taproom is open (11:00–22:00), else 4 kW | 1,596 | 1,596 | 83 |
+| OT and network racks (EP-1) | 2 | Continuous | 336 | 336 | 18 |
+| RO skid, dosing, misc. | 4 | On demand, 6 h a week; 0.3 kW at rest | 74 | 74 | 4 |
+| **Total** | **332 nameplate** | | **6,756** | **6,260** | **about 340** |
 
-- **Peaks.** A brew day with no packaging peaks near 300 kW (boiler,
-  chiller, MCC, fans, air, HVAC, base loads). Brew days are scheduled away
-  from packaging shifts where possible, but a coincident day peaks near
-  330 kW. These are the peaks the BESS shaves.
+- **Where the figures come from.** Two offline runs of the whole plant on
+  2026-12-25: the seven federates of the full variant in one process, one step a
+  second, under their built-in operators (no PLC). Each covers seven days from a
+  Wednesday at 04:30 (2026-07-15 and 2026-01-14) and starts as in
+  [§9.4](#94-time-and-initial-state), with the synthetic weather and not the EPW
+  file. Brews are on Monday and Wednesday, two on each day. The yearly figure is
+  the mean of the two weeks, 365/7 times, so it stands for 104 double-brew days,
+  and not for the 83 of [§3.1](#31-site-and-capacity).
+- **Peaks.** The rated loads never run together. The highest demand comes on the
+  Wednesday, when the bottling line runs beside two brews: at most 256 kW over 15
+  minutes with the built-in operator, which overlaps the brews, and 209 kW with
+  the PLCs in control. Less the PV, the 256 kW were 215 kW in the July week and
+  240 kW in the January week. These are the peaks the BESS shaves: it held the
+  import at 170 kW in both
+  ([§7.3](#73-power-control-plc-power)).
 - **Emergency panel.** EP-1's rated load is 33 kW (chiller and pumps 22, fans
   6, cold room 3, OT racks 2; `plant.yaml` `loads`), plus egress lighting. The
   100 kW genset leaves margin for compressor starting. The model puts the whole
@@ -1367,17 +1385,21 @@ Notes and disclosures:
   SV-SGT keeps the January values, and the model (`tariff.py`) uses them.
 - **Blend.** SV-SGT is a deliberate notional blend of two real schedules:
   - Schedule SG-TOU applies only to customers with demand under 50 kW
-    (URDB `peakkwcapacitymax` = 50). A brewery peaking near 300 kW could
+    (URDB `peakkwcapacitymax` = 50). A brewery that peaks at 170 kW could
     not take it. Only its TOU energy window and energy rates are used.
   - Not used: SG's own energy charge ($0.04771/kWh) and SG-TOU's flat
     demand charge ($1.71/kW).
   - The SG-TOU energy rates are priced for a small-customer schedule,
     while SV-SGT also carries SG's demand charges.
-- **Effective cost.** At the brewery's low load factor (14–17%), SV-SGT
-  works out to roughly $0.38–0.43/kWh, or about $140–160k/yr for 370 MWh
-  at a 250–300 kW monthly peak. Demand charges are about 70% of that. This
-  is intentional: it makes peak shaving and load shifting economically
-  visible in exercises. Each 50 kW of shaved peak saves about $19k/yr.
+- **Effective cost.** Over a year like the two weeks of
+  [§7.2](#72-loads-notional-checked-against-54) (four months like the July week,
+  eight like the January week) the plant imports about 228 MWh of its 340 MWh,
+  and the PV covers the rest. At a billed peak of 170 kW in every month, a load
+  factor of 15%, SV-SGT works out to about $90k/yr, or $0.40/kWh. Demand charges
+  are 72% of that. This is intentional: it makes peak shaving and load shifting
+  economically visible in exercises. Each 50 kW of shaved peak saves about
+  $19k/yr. Without the battery those weeks would bill 215 and 240 kW, about $23k
+  a year more in demand charges.
 - **Window.** The 17:00–21:00 weekday window matches the Colorado PUC's
   Xcel time-of-use decision (Proceeding 24AL-0377E): on-peak 5–9 PM on
   non-holiday weekdays year-round, moved from 3–7 PM, for residential and
@@ -2145,13 +2167,14 @@ values:
 | PackML | Matches PackMLpy's table; 5000-command fuzz |
 | Cellar CO₂ | 2627 ppm steady state at 1 g/s (3415 ppm at the highest sensor, below the purge stop); tiers clear 10 % below their limit |
 | Relief valves | A 30 psig spunding setpoint holds FV-102 between 13.5 and 15.5 psig with repeated lifts, all vented gas reaching the room; a forced stone lifts the BBT PSV; normal carbonation peaks at 25.4 psia (13.3 psig) at 2.6 vol and 25.6 psia at 2.8 and 3.0 vol over 6 h, never over the 26.1 psia alarm and with no lift (`test_relief.py`) |
-| KPI API | After 2.5 h offline (an hour into the shift): 1,446 bottles, 19 kegs, 167 kWh, 38 kW demand, 13.9 TTB barrels, 12.04 fl oz mean fill |
+| KPI API | After 2.5 h offline (an hour into the shift): 1,447 bottles, 19 kegs, 247 kWh, 39 kW demand, 13.9 TTB barrels, 12.04 fl oz mean fill |
 | Genset exercise (NFPA 110, 40 CFR 60.4211(f)) | With every EP-1 load set to its rating, a remote start runs 33 kW for 40 min and is logged as an exercise that met 30 min at 30 % of nameplate; the 15 to 18 kW EP-1 draws in the weekly exercise does not until a 40 kW load bank is added; an outage during a test is logged as an emergency run; test hours accrue against the 100 h/yr cap |
 | Wastewater discharge record (40 CFR 403.5, POTW permit) | A pH 12 caustic slug with the discharge valve commanded is inhibited (120 s inhibited, 1 event), and so is one that is due although the controller has dropped its command; the discharge that follows stays inside 6.0–9.0; hourly samples accumulate; an inhibit across midnight is on both days' records and once in the KPI, which counts the run |
 | CIP verification record | A six-step wash run by the compiled plc-utilities reaches 174 °F and is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min over the wash), three times in a row; the same wash with the boiler tripped, or the steam valve stuck shut, alarms in the caustic step and is not verified; a 2 min rinse is logged and not verified |
 | Fill level (NIST HB 133 Table 2-6, 27 CFR 25.142(d)) | 5,000+ bottles in a shift: rejects below 11.5 fl oz under 1 %, lot mean at or above 12 fl oz, quarterly barrel-equivalent variance inside 0.5 %, packaged barrels per the 25.158 case table |
-| 12 h offline run | 2 brews, 8,415 bottles and 97 kegs, 216 kW peak; the line stood without beer for about 3.5 of its 8.5 h |
-| 24 h under HELICS (3.6.1; the seven federates and a broker, each a process, on one machine; `--no-realtime`, so the day took 100 minutes; the building federate at 1 s) | All seven stepped to the end and exited with 0; no federate went silent; memory flat at 47 to 52 MB each (power 84 MB); 2 brews, 8,313 bottles, 166 kegs, 218 kW peak, the bottles and kegs exactly as in an offline run of the same day. It says nothing about the real-time pacing or the ot-sim devices |
+| 12 h offline run | 2 brews, 8,415 bottles and 97 kegs, 170 kW billed peak; the line stood without beer for about 3.5 of its 8.5 h |
+| 7 days offline, a week in July and one in January | 4 brews and 6,756 and 6,260 kWh of load, billed peak 170 kW in both ([§7.2](#72-loads-notional-checked-against-54)) |
+| 24 h under HELICS (3.6.1; the seven federates and a broker, each a process, on one machine; `--no-realtime`, so the day took 100 minutes; the building federate at 1 s) | All seven stepped to the end and exited with 0; no federate went silent; memory flat at 47 to 52 MB each (power 84 MB); 2 brews, 8,313 bottles, 166 kegs, 218 kW peak (the demand target was 250 kW then), the bottles and kegs exactly as in an offline run of the same day. It says nothing about the real-time pacing or the ot-sim devices |
 
 The IBU check uses the published Tinseth formula; Brewtarget itself was not
 run.
@@ -5420,7 +5443,7 @@ reach a plant like this, and the row says why.
 | NFPA 110 (read through the Minnesota Department of Health summary of the 2010 edition) | Weekly inspection; monthly exercise of a diesel set for at least 30 minutes at not less than 30 % of nameplate kW or the manufacturer's exhaust temperature; an annual supplemental load test (50 % for 30 minutes, then 75 % for 60 minutes) when the monthly load falls short; monthly transfer-switch operation; written records of inspections, tests, exercising, and repairs (8.3.4) | Modeled and Recorded: the exercise under load and the run log ([§7.3](#73-power-control-plc-power)) |
 | IEEE 1547-2018, IEEE 1547.1-2020, UL 1741 SB (September 2021) | Cease to energize within 2 s of an island; enter-service delay; ride-through; a communications interface; certification to SB where the jurisdiction requires it | Modeled ([§7.3](#73-power-control-plc-power), [§7.5](#75-utility-der-link)) |
 | 4 CCR 723-3 Rules 3853, 3855, 3857 | Level 1 for inverter systems up to 25 kW AC; Level 2 fast track above that, up to 2 MW on a 5–15 kV line (3 MW near a substation); certification to IEEE 1547-2018 and UL 1741 (UL 1741 SA was the transitional listing); commissioning tests per IEEE 1547.1 | Documented: 100 kW of PV and 100 kW of BESS go through Level 2 |
-| 4 CCR 723-3 Rule 3664 | Net metering for an investor-owned utility's customer up to 120 % of average annual consumption and the service entrance capacity; monthly 1:1 credit carryover; annual true-up at the utility's average hourly incremental cost. The statute behind it allows retail distributed generation up to 200 % of the expected annual consumption (C.R.S. 40-2-124(1)(a)(VIII)); the rule has 200 % only for the shares of a multi-unit property (3664(i)) | Modeled in part: the meter counts export as zero revenue ([§9.3](#93-models)); the 100 kWac array is well under the stricter 120 % of a 370 MWh/yr load. The model has no cap of its own |
+| 4 CCR 723-3 Rule 3664 | Net metering for an investor-owned utility's customer up to 120 % of average annual consumption and the service entrance capacity; monthly 1:1 credit carryover; annual true-up at the utility's average hourly incremental cost. The statute behind it allows retail distributed generation up to 200 % of the expected annual consumption (C.R.S. 40-2-124(1)(a)(VIII)); the rule has 200 % only for the shares of a multi-unit property (3664(i)) | Modeled in part: the meter counts export as zero revenue ([§9.3](#93-models)); the 100 kWac array is well under the stricter 120 % of a 340 MWh/yr load. The model has no cap of its own |
 | NFPA 855, UL 9540 | See [§18A.3](#18a3-life-safety-fire-and-equipment) | Documented |
 | NERC CIP | Applies to Bulk Electric System facilities: transmission at 100 kV or higher and generation over 20 MVA (75 MVA aggregate), with behind-the-meter generation excluded when its net capacity to the BES is 75 MVA or less (BES definition, Inclusion I2, Exclusion E2) | N/A: a 480 V retail customer with 0.2 MW of DER. The utility DERMS link ([§7.5](#75-utility-der-link)) is a distribution matter |
 | Energize Denver (Ordinance 21-1310, passed 2021-11-22; rules V6 adopted August 2026) | Buildings of 5,000 sq ft and over: 25,000 sq ft and larger benchmark annually by June 1 in ENERGY STAR Portfolio Manager and meet EUI targets; 5,000–24,999 sq ft meet prescriptive options | Documented: at about 18,000 sq ft the brewery is in the prescriptive class. The revenue meter, PV, and HVAC points carry the data benchmarking would use |
