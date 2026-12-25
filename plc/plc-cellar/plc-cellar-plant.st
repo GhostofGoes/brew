@@ -189,8 +189,8 @@ END_FUNCTION_BLOCK
    back to fermenting when it reads REFILL or more for as long: a second brew has
    gone in on top of it. REFILL is well above TERMINAL, so the meter's noise there
    does not restart a rest. Beer the program has not followed from its fill (after
-   a start of the PLC) is taken as crashed when it is already cold, and as starting
-   its rest otherwise.
+   a start of the PLC or of the remote I/O) is taken as crashed when it is already
+   cold, and as starting its rest otherwise.
 
    The setpoint is one the vessel can follow, so that the deviation alarm means
    a fault and not a stage:
@@ -260,8 +260,10 @@ FUNCTION_BLOCK FermentProfile
   END_IF;
   IF EXTRACT < EMPTY THEN
     (* Until the reading has held, the stage stays as it is (and a rest's clock
-       waits): this may be the meter, not the vessel. *)
-    IF empty_ms >= SETTLE_MS THEN
+       waits): this may be the meter, not the vessel. With the probe at 0 too the
+       remote I/O has not been read: it restarted, and what it reads next is beer
+       that the program has not followed (DESIGN.md 15.9). *)
+    IF empty_ms >= SETTLE_MS OR TEMP = 0 THEN
       STAGE := 0;
     END_IF;
   ELSIF STAGE = 0 THEN
