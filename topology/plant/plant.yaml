@@ -1068,7 +1068,7 @@ alarm_rationale:
   air-pressure-low:
     priority: medium
     cause: Compressor off or failed, its 480 V supply dead (an outage), or a large leak
-    consequence: Pneumatic valves and the bottling line stop
+    consequence: The filler holds under 90 psig, and under 60 psig the other machines and the pneumatic valves stop
     action: Check the supply, the compressor, and the dryer; look for leaks
     response_time: 10m
   co2-supply-low:
@@ -2162,7 +2162,7 @@ areas:
             units: psig
             range: [0, 150]
             alarms:
-              - { kind: low, limit: 80.0, delay: 1m, rationale: air-pressure-low, suppress: HS01.CMD }
+              - { kind: low, limit: 90.0, delay: 1m, rationale: air-pressure-low, suppress: HS01.CMD }
           - { id: YS01.PV, desc: Air compressor running, io: aircomp.running }
           - { id: YA01.PV, desc: Air dryer fault, io: aircomp.dryer_fault }
           - { id: HS01.CMD, desc: Air compressor enable, io: aircomp.enable }

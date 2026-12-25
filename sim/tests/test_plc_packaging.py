@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 import st_engine
+import yaml
 
 from cherrymountain_sim.federate import (
     HelicsConfig,
@@ -30,6 +31,8 @@ from cherrymountain_sim.packaging import (
     AMBIENT_PSIA,
     BOWL_RESERVE_S,
     CONVEYORS,
+    FILLER_AIR_PSIG,
+    MIN_CO2_PSIG,
     PANEL_PAUSE_S,
     PANEL_PRESS_S,
     SPECS,
@@ -46,8 +49,10 @@ from cherrymountain_sim.plcloop import PlcLink
 from cherrymountain_sim.simctl import JAM_MACHINES, EventRequest
 
 FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
+PLANT: Path = FULL.parents[2] / "plant.yaml"
 MACHINES: tuple[str, ...] = ("rinser", "filler", "coder", "labeler", "packer", "kegger")
 LINE_SPEED_BPM: float = 30.0
+COMPRESSOR_LOAD_PSIG: float = 100.0  # utilities.py starts the compressor here
 CMD_TIME_S: int = 2  # CMD_TIME in plc-packaging.st
 #: The program's scans in one step of the federation (100 ms, 1 s).
 SCANS_PER_SECOND: int = 10
@@ -310,6 +315,48 @@ def test_the_line_stops_without_compressed_air_and_starts_again() -> None:
     rig.fed.apply_input("utilities/air.psig", 95.0)
     rig.scan(20)
     assert all(rig.state(m) == State.EXECUTE for m in MACHINES)
+
+
+@pytest.mark.parametrize(
+    ("header", "holds", "runs", "held"),
+    [
+        ("air.psig", 88.0, 92.0, {"filler"}),
+        ("air.psig", 58.0, 92.0, set(MACHINES)),
+        ("co2.supply_psig", 23.0, 27.0, {"filler", "kegger"}),
+    ],
+)
+def test_a_machine_holds_below_the_pressure_its_manual_asks_for(
+    header: str, holds: float, runs: float, held: set[str]
+) -> None:
+    """The filler's cylinders need more air than the other machines' do: it ran on at
+    60 psig, where its maker asks for 90. It ran on at 20 psig of CO2 too, and its manual
+    asks for 25 to counter-pressure a bottle."""
+    rig = Rig()
+    rig.no_random_jams()
+    rig.start_line()
+    rig.scan(120)
+    rig.fed.apply_input(f"utilities/{header}", holds)
+    rig.scan(5)
+    assert {m for m in MACHINES if rig.state(m) == State.HELD} == held
+    assert {rig.fed.machines[m].stop_reason for m in held} == {STOP_UTILITY}
+    rig.fed.apply_input(f"utilities/{header}", runs)
+    rig.scan(30)
+    assert all(rig.state(m) == State.EXECUTE for m in MACHINES)
+
+
+def test_a_header_is_in_alarm_when_it_holds_a_machine() -> None:
+    """The air header's low alarm was at 80 psig, 10 psi under what holds the filler."""
+    plant = yaml.safe_load(PLANT.read_text(encoding="utf-8"))
+    limits = {
+        tag["io"]: alarm["limit"]
+        for area in plant["areas"]
+        for unit in area["units"]
+        for tag in unit["tags"]
+        for alarm in tag.get("alarms", [])
+        if alarm["kind"] == "low"
+    }
+    assert FILLER_AIR_PSIG <= limits["aircomp.header_psig"] < COMPRESSOR_LOAD_PSIG
+    assert MIN_CO2_PSIG <= limits["co2.supply_psig"]
 
 
 def test_a_jam_clears_after_its_time_with_a_plc_in_control() -> None:

@@ -112,8 +112,9 @@ not at 48x, so the two brews make one batch (DESIGN.md §9.4).
 The filler's supply is `cellar/beer.supply_psia`: the head of the bright tank
 whose outlet is open and that holds beer, 0 otherwise. Without product the
 filler holds on its low bowl and unholds when a tank is on line again. The keg
-filler takes the same beer and does the same. Both also hold under 20 psig in the
-CO2 header, and every machine under 60 psig of compressed air. The low-bowl
+filler takes the same beer and does the same. Both also hold under 25 psig in the
+CO2 header. The filler holds under 90 psig of compressed air, and every other machine
+under 60 (DESIGN.md §9.6 has the sources). The low-bowl
 switch follows the beer line and the bowl, whatever else holds the filler.
 `cellar/beer.tank_empty` is the serving tank's low-level switch, wired to the
 packaging I/O: plc-packaging shows a wait for beer while it is made, and an alarm

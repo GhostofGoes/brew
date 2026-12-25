@@ -95,19 +95,23 @@ LOW_BOWL_PSIA: float = 18.0
 #: valve shut because the filler was not executing.
 BOWL_RESERVE_S: float = 10.0
 #: CO2 header pressure below which the filler and the keg filler cannot hold the
-#: counterpressure they fill against, psig (the header runs at 60, its alarm is
-#: at 40, and the bright tank's head is about 14).
-MIN_CO2_PSIG: float = 20.0
-#: Air header pressure below which the machines' cylinders do not work, psig (the
-#: header runs at 100 to 120 and its alarm is at 80).
+#: counterpressure they fill against, psig: what the manual of a 24 to 36 bottle/min
+#: filler asks for at the machine (Meheen M4/M6, DESIGN.md §21.4). The header runs at
+#: 60, its alarm is at 40, and the bright tank's head is about 14.
+MIN_CO2_PSIG: float = 25.0
+#: Air header pressure below which a machine's cylinders do not work, psig: a keg
+#: washer's valves need 60 (Premier Stainless), and a filler needs 90 (Wild Goose
+#: Meheen). The header runs at 100 to 120, and its low alarm is at 90 too.
 MIN_AIR_PSIG: float = 60.0
+FILLER_AIR_PSIG: float = 90.0
 #: The machines that take beer from the bright tank on line.
 FILLERS: frozenset[str] = frozenset({"filler", "kegger"})
 #: What the keg filler draws while it fills, gal/min (15.5 gal in 3 min).
 KEG_GPM: float = 15.5 / 3.0
-#: The keg washer's hot water (a notional machine): a 20 gal (75 L) tank with a
-#: 12 kW heater, of which a keg takes about a gallon that cold water replaces.
-#: At a keg every three minutes the heater runs a little over half the time.
+#: The keg washer's hot water: a 20 gal (75 L) tank, as washers of this size have
+#: (DESIGN.md §9.3), with a 12 kW heater. A keg takes about a gallon of it, which cold
+#: water replaces (an assumption: the makers give the water of the whole cycle). At a
+#: keg every three minutes the heater runs a little over half the time.
 WASH_HEATER_KW: float = 12.0
 WASH_TANK_L: float = 75.0
 WASH_KEG_L: float = 4.0
@@ -439,7 +443,8 @@ class PackagingFederate(Federate):
         a command (its stop reason, STOP_NONE for nothing)."""
         if self.env.now < m.jammed_until:
             return STOP_JAM
-        if self.input("utilities/air.psig", 100.0) < MIN_AIR_PSIG:
+        air_psig = FILLER_AIR_PSIG if m.name == "filler" else MIN_AIR_PSIG
+        if self.input("utilities/air.psig", 100.0) < air_psig:
             return STOP_UTILITY
         if m.name in FILLERS:
             if self.supply_psia < LOW_BOWL_PSIA:
