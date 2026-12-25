@@ -157,7 +157,7 @@ PROGRAM plc_power
   END_VAR
 
   IF NOT started THEN
-    PWR_DMD_JY01_SP := 250;          (* 250 kW monthly demand cap *)
+    PWR_DMD_JY01_SP := 180;          (* 180 kW monthly demand cap *)
     PWR_DMD_EY01_SP := 50;           (* 50 % before 05:00 on brew days *)
     PWR_DMD_XS06_BESSOFF := bess_off;
     started := TRUE;

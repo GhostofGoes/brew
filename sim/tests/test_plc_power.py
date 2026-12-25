@@ -216,10 +216,10 @@ def test_exercise_window_ends_before_the_on_peak_window() -> None:
 
 
 def test_cold_start_loads_the_design_defaults(make_plc: Callable[[], PlcEngine]) -> None:
-    """The first scan sets the cap (250 kW) and the 50 % reserve and clears the peak."""
+    """The first scan sets the cap (180 kW) and the 50 % reserve and clears the peak."""
     plc = make_plc()
     plc.scan(0)
-    assert (plc.get("PWR_DMD_JY01_SP"), plc.get("PWR_DMD_EY01_SP"), plc.get(PEAK)) == (250, 50, 0)
+    assert (plc.get("PWR_DMD_JY01_SP"), plc.get("PWR_DMD_EY01_SP"), plc.get(PEAK)) == (180, 50, 0)
 
 
 def test_the_clock_is_trusted_after_two_steady_minutes(
@@ -594,26 +594,26 @@ THU_PRE_BREW = "2026-07-16T03:00:00"
         (WED_EVENING, {"soc": 500, "import_x10": 900, "brewday": True}, 0),
         (WED_EVENING, {"soc": 300, "import_x10": 900, "brewday": False}, 500),
         (WED_EVENING, {"soc": 700, "import_x10": 900, "brewday": True, "reserve": 80}, 0),
-        # Priority 1, the demand cap (250 kW less a 10 kW margin), at any hour.
-        ("2026-07-15T10:00:00", {"soc": 800, "import_x10": 2600}, 200),
+        # Priority 1, the demand cap (180 kW less a 10 kW margin), at any hour.
+        ("2026-07-15T10:00:00", {"soc": 800, "import_x10": 1900}, 200),
         ("2026-07-15T10:00:00", {"soc": 800, "import_x10": 4000}, 1000),
         ("2026-07-15T10:00:00", {"soc": 100, "import_x10": 4000}, 0),
-        (WED_EVENING, {"soc": 800, "import_x10": 2500}, 500),  # shift beats a small shave
-        (WED_EVENING, {"soc": 800, "import_x10": 3000}, 600),  # shave beats the shift
+        (WED_EVENING, {"soc": 800, "import_x10": 1800}, 500),  # shift beats a small shave
+        (WED_EVENING, {"soc": 800, "import_x10": 2300}, 600),  # shave beats the shift
         # PV surplus is stored at any hour.
         ("2026-07-15T12:00:00", {"soc": 500, "import_x10": -600}, -600),
         ("2026-07-15T12:00:00", {"soc": 950, "import_x10": -600}, 0),
         # Overnight (21:00 to 05:00) grid recharge at 30 kW, never past the cap.
         (WED_NIGHT, {"soc": 500, "import_x10": 300}, -300),
         (WED_NIGHT, {"soc": 950, "import_x10": 300}, 0),
-        (WED_NIGHT, {"soc": 500, "import_x10": 2350}, -50),
-        (WED_NIGHT, {"soc": 500, "import_x10": 2450}, 50),  # over the cap: the shave wins
+        (WED_NIGHT, {"soc": 500, "import_x10": 1650}, -50),
+        (WED_NIGHT, {"soc": 500, "import_x10": 1750}, 50),  # over the cap: the shave wins
         ("2026-07-15T12:00:00", {"soc": 500, "import_x10": 300}, 0),  # not by day
         # A brew day below its reserve before 05:00 charges at full rate.
         (THU_PRE_BREW, {"soc": 300, "import_x10": 300, "brewday": True}, -1000),
         (THU_PRE_BREW, {"soc": 300, "import_x10": 300}, -300),
         (THU_PRE_BREW, {"soc": 600, "import_x10": 300, "brewday": True}, -300),
-        (THU_PRE_BREW, {"soc": 300, "import_x10": 2000, "brewday": True}, -400),
+        (THU_PRE_BREW, {"soc": 300, "import_x10": 1300, "brewday": True}, -400),
         ("2026-07-16T05:00:00", {"soc": 300, "import_x10": 300, "brewday": True}, 0),
     ],
 )  # fmt: skip
@@ -632,7 +632,7 @@ def test_bess_dispatch_priorities(
         (WED_NIGHT, {"soc": 500, "import_x10": 300}, 0),
         (THU_PRE_BREW, {"soc": 300, "import_x10": 300, "brewday": True}, 0),
         # ... but the demand cap and the PV surplus are the clock-free priorities.
-        (WED_EVENING, {"soc": 800, "import_x10": 3000}, 600),
+        (WED_EVENING, {"soc": 800, "import_x10": 2300}, 600),
         (WED_EVENING, {"soc": 500, "import_x10": -600}, -600),
     ],
 )  # fmt: skip

@@ -161,7 +161,7 @@ calcvoltagebases
 class PowerSettings(BaseModel):
     """Power sim settings (helics.json ``sim``)."""
 
-    demand_target_kw: float = 250.0
+    demand_target_kw: float = 180.0
     bess_min_soc_pct: float = 50.0
     bess_soc_pct: float = 60.0
     retransfer_s: float = 120.0

@@ -72,13 +72,13 @@ def test_voltages_within_range_a(power: PowerFederate, fraction: float) -> None:
 
 
 def test_bess_shaves_the_peak(power: PowerFederate) -> None:
-    """With 332 kW of load and no sun the battery holds import near 240 kW."""
+    """With 220 kW of load and no sun the battery holds import near 170 kW."""
     power.grid.soc_pct = 80.0
-    _load(power, 1.0)
+    _load(power, 0.6625)
     for _ in range(20):
         power.step(1.0)
-    assert power.grid.bess_kw == pytest.approx(92.0, abs=2.0)
-    assert power.grid.p_kw == pytest.approx(240.0, abs=3.0)
+    assert power.grid.bess_kw == pytest.approx(50.0, abs=2.0)
+    assert power.grid.p_kw == pytest.approx(170.0, abs=3.0)
 
 
 def test_utility_outage_and_return(power: PowerFederate) -> None:
@@ -277,10 +277,10 @@ def test_the_on_peak_window_skips_the_tariffs_holidays() -> None:
     ("start", "load_kw", "soc", "bess_kw"),
     [
         ("2026-07-15T18:00:00-06:00", 20.0, 90.0, 20.0),  # on-peak: no export
-        ("2026-07-15T18:00:00-06:00", 200.0, 90.0, 50.0),
-        ("2026-07-15T18:00:00-06:00", 200.0, 50.0, 0.0),  # the reserve
+        ("2026-07-15T18:00:00-06:00", 150.0, 90.0, 50.0),
+        ("2026-07-15T18:00:00-06:00", 150.0, 50.0, 0.0),  # the reserve
         ("2026-07-15T22:00:00-06:00", 40.0, 60.0, -30.0),  # the recharge starts at 21:00
-        ("2026-07-15T01:00:00-06:00", 235.0, 60.0, -5.0),  # and stays under the cap
+        ("2026-07-15T01:00:00-06:00", 165.0, 60.0, -5.0),  # and stays under the cap
         ("2026-07-15T06:00:00-06:00", 40.0, 60.0, 0.0),
     ],
 )
