@@ -279,15 +279,15 @@ metadata:
     - ^FUXA
     bas-rtu-taproom:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
+    - cm_otsim_bacnet.py
     - ot-sim-io-module
     bas-coldroom:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
+    - cm_otsim_bacnet.py
     - ot-sim-io-module
     bas-vent:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
+    - cm_otsim_bacnet.py
     - ot-sim-io-module
     sim-ctl:
     - cherrymountain_sim

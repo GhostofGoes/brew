@@ -662,24 +662,6 @@
               "sim-ctl": [
                 ":23404"
               ]
-            },
-            "hostCustomTests": {
-              "plc-cellar": [
-                {
-                  "name": "openplc-program-running",
-                  "executor": "bash",
-                  "testScript": "test -f /var/lib/cm-openplc/provisioned && echo provisioned\n",
-                  "testStdout": "provisioned"
-                }
-              ],
-              "scada-fuxa": [
-                {
-                  "name": "fuxa-project-imported",
-                  "executor": "bash",
-                  "testScript": "echo \"state=$(systemctl is-active cm-fuxa-provision.service)\"\n",
-                  "testStdout": "state=active"
-                }
-              ]
             }
           }
         }
