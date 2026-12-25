@@ -193,7 +193,7 @@ class Plc:
                 case 1:
                     out["mill.run"] = out["mill.auger_run"] = True
                     out["mill.speed_sp_hz"] = 500
-                    complete = self.step_timer(True, MILL_TIME)
+                    complete = self.step_timer(bit("mill.running"), MILL_TIME)
                 case 2:
                     complete = raw("hlt.temp_f") + 10 >= self.hlt_sp and hlt >= LEVEL_LOW
                 case 3:

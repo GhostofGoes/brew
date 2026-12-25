@@ -884,6 +884,8 @@ BATCH_PLANT_TAGS: dict[str, str] = {
     "sp_hlt": "BH.HLT.TT01.SP",
     "sp_mlt": "BH.MLT.TT01.SP",
     "sp_ko": "BH.KO.TT02.SP",
+    "service": "PWR.DMD.XS08.SERVICE",
+    "shed": "PWR.DMD.XS02.SHED",
 }
 #: What plc-cellar reports of each fermenter: the extract meter (0 when empty)
 #: and the entry lockout.

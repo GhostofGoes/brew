@@ -41,6 +41,7 @@ class Rig {
     this.fuxa.add(this.server);
     this.fuxa.add(this.plant.plcDevice(plcTags));
     this.fuxa.add(this.plant.cellarDevice(cellarTags));
+    this.fuxa.add(this.plant.powerDevice(tagMap(byName('plc-power'))));
     this.fuxa.install();
     // The knockout valves are lined to the fermenter the engine reserved.
     this.plant.routeTo = () => this.tag('BATCH.FV');
@@ -511,6 +512,28 @@ export const scenarios = {
       await r.until(() => r.state === RUNNING, 60, 'the restart');
       assert.equal(r.alarms().TIMEOUT, 0);
       await r.until(() => r.state === COMPLETE, 8 * HOUR, 'the batch to complete');
+    });
+  },
+
+  // An outage in the boil: neither it nor the load shed after it counts against the phase,
+  // but a phase that hangs with the power on still times out.
+  async an_outage_does_not_count_against_the_phase(project) {
+    await using(project, {}, async (r) => {
+      const { power } = r.plant;
+      r.plc.hang.add(7);
+      r.plant.request(1);
+      await r.untilStart(7, 240);                      // 4 minutes into the boil
+      power['PWR.DMD.XS08.SERVICE'] = false;
+      await r.run(3 * HOUR);
+      power['PWR.DMD.XS08.SERVICE'] = true;
+      power['PWR.DMD.XS02.SHED'] = true;               // plc-power holds the boiler's feeder open
+      await r.run(3 * 60);
+      power['PWR.DMD.XS02.SHED'] = false;
+      await r.run(6900);
+      assert.equal(r.state, RUNNING);
+      assert.equal(r.alarms().TIMEOUT, 0);
+      await r.until(() => r.state === HELD, 120, 'the timeout of the boil, 2 h with the power on');
+      assert.equal(r.tag('BATCH.REASON'), 2);
     });
   },
 

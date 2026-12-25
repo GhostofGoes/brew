@@ -78,7 +78,7 @@ const PERSIST = ['st', 'step', 'seq_ix', 'resume', 'why', 'number', 'completed',
 
 const G = global.__cmBatch || (global.__cmBatch = {
   t0: Date.now(), ids: null, busy: 0, lastOk: Date.now(), cmdT: 0, cmdCode: 0,
-  refuseT: 0, zeroT: 0, seen: false, errors: 0, logged: {},
+  refuseT: 0, zeroT: 0, seen: false, errors: 0, logged: {}, dark: { phase: 0, s: 0, at: 0 },
 });
 const log = (msg) => console.log('[cmBatchEngine] ' + msg);
 const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
@@ -448,13 +448,23 @@ async function tick(now) {
     if (now - S.t_step > T.handshake_s) { fault(W_HANDSHAKE, 'alm_plc', PREP); }
   }
 
+  /** How long this phase has stood without power, s. In an outage nothing mills, pumps,
+   *  or heats, and in the load shed after it the boiler has no feeder: neither counts
+   *  against the phase. (`global`: a restart of FUXA in the phase forgets it.) */
+  function darkSeconds() {
+    if (G.dark.phase !== S.t_phase) { G.dark = { phase: S.t_phase, s: 0, at: now }; }
+    if (flag(get('service')) === false || flag(get('shed')) === true) { G.dark.s += now - G.dark.at; }
+    G.dark.at = now;
+    return G.dark.s;
+  }
+
   async function runPhase(ph) {
     switch (P.state) {
       case P_COMPLETE:
         to(RUNNING, RESET);
         break;
       case P_RUNNING:
-        if (now - S.t_phase > ph.timeout_s) {
+        if (now - S.t_phase - darkSeconds() > ph.timeout_s) {
           // Time out into an alarm and a held batch: the PLC phase goes to Held
           // (every phase output off) and the operator decides.
           log(ph.label + ' did not complete in ' + ph.timeout_s + ' s');

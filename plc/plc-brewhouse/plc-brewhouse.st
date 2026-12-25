@@ -14,7 +14,8 @@
   Aborted to Idle. The phase in force is latched at Start. A timed step (mill,
   mash rest, vorlauf, whirlpool and its hop dose) counts only the scans it
   runs, so a hold keeps the time already served and a restart finishes the
-  rest: nothing is milled, rested, or dosed twice.
+  rest: nothing is milled, rested, or dosed twice. The mill's time counts only
+  while the mill turns, and a mash rest only at its temperature.
 
   The batch engine also writes the phase parameter BH.BATCH.XC03.PARAM, latched
   at Start like the phase (ISA-88 formal parameters are fixed for a phase run):
@@ -339,7 +340,7 @@ PROGRAM plc_brewhouse
         BH_MILL_HS01_CMD := TRUE;
         BH_MILL_HS02_CMD := TRUE;
         BH_MILL_SC01_SP := 500;
-        timing := TRUE;
+        timing := BH_MILL_YS01_PV;  (* no grist without the mill: an outage, a trip *)
         complete := step_ms >= limit_ms;
       2:  (* HLT_HEAT: the HLT loop runs anyway; done at temperature and level *)
         complete := BH_HLT_TT01_PV + 10 >= BH_HLT_TT01_SP AND BH_HLT_LT01_PV >= HLT_LOW;
