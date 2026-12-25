@@ -473,8 +473,8 @@ Until these land, the derived phenix container installs the forked
   enough on 2026-12-31. It makes an address wait 5 s to 5 minutes after a wrong
   password, so test `cm-openplc-provision.sh`, `cm-openplc-watch.sh`, and
   `cm_plc_tool.py` with it first. It does not have the Snap7 fixes
-  ([Upstream](#upstream)). Wazuh 4.14.12 (2026-12-21) is old enough on 2027-01-11 and
-  lists no security fix.
+  ([Upstream](#upstream)). Wazuh 4.14.12 (2026-12-21) is old enough on 2027-01-11. Its
+  notes call no fix a high or critical one.
 - **containerd 2.4.4.** It fixes GHSA-mg9q-2m7w-vv47 (high), and Docker's APT
   repository did not have it on 2026-12-25. Move the pin in `cm-guacamole` and
   `cm-malcolm` when it does.
@@ -487,7 +487,7 @@ Until these land, the derived phenix container installs the forked
   and to hide a session from it, and corrects its DNP3 parser. Take the first Malcolm release that
   has it: Malcolm has no waiting time.
 - **FUXA's npm packages.** They resolve as of a fixed date (`NPM_BEFORE` in
-  `cm-fuxa.yml`), so the image does not float, but the drivers' own dependencies
+  `cm-fuxa.yml`, and `WS_BEFORE` for `ws`), so the image does not float, but the drivers' own dependencies
   have no integrity hashes in the repository.
 - **FUXA's next release.** Move the pin when a tag after v1.3.6 is out
   ([§12.2](DESIGN.md#122-fuxa-two-instances)). It brings the OPC UA driver that
