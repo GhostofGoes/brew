@@ -34,7 +34,7 @@ KNOWN_OPTIONS: frozenset[str] = frozenset(
     }
 )
 SYSLOG: re.Pattern[str] = re.compile(
-    r"^(?P<month>\w{3}) +(?P<day>\d+) (?P<clock>[\d:]+) (?P<hostname>\S+) (?P<program>[^\s:\[]+)(?:\[\d+\])?: (?P<message>.*)$"
+    r"^(?:\w{3} +\d+ [\d:]+|\d{4}-\d\d-\d\dT[\d:.]+\+\d\d:\d\d) (?P<hostname>\S+) (?P<program>[^\s:\[]+)(?:\[\d+\])?: (?P<message>.*)$"
 )
 
 
@@ -337,6 +337,13 @@ def test_sample_fires_its_rule(wanted: list[int], line: str) -> None:
     event = decode(line)
     fired = evaluate(event)
     assert fired in wanted, f"{wanted} expected, {fired} fired; decoder {event.decoder}, fields {event.fields}"
+
+
+def test_the_agents_files_have_iso_timestamps_in_the_samples() -> None:
+    """rsyslog on Ubuntu 24.04 writes auth.log, syslog, kern.log, and Guacamole's file with
+    an ISO 8601 timestamp; VyOS and cm_wg_watch.py write the short form."""
+    programs = {SYSLOG.match(line)["program"] for _wanted, line in samples() if line.startswith("20")}  # type: ignore[index]
+    assert programs == {"kernel", "guacamole", "guacd", "sshd", "xrdp-sesman", "cm-plc-tool"}
 
 
 def test_every_vendor_rule_has_a_sample() -> None:
