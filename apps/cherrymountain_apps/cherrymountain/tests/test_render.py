@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import re
 import shutil
 import stat
 import subprocess
@@ -197,6 +198,32 @@ def test_s7comm_config_sizes_follow_the_slave_layout(ctx: Context) -> None:
         sys.modules.pop(spec.name, None)
     assert numbers == {area: db for area, (db, _) in builder.S7_DATA_BLOCKS.items()}
     assert doc["server"]["port"] == 102
+    # Each block is its own image: a setpoint that FUXA writes to MW must not land on
+    # an output. The names are the ones in the plugin's s7comm_config.c.
+    images = {b["description"]: b["mapping"] for b in doc["data_blocks"]}
+    assert images == {
+        area: {"type": kind, "start_buffer": 0}
+        for area, kind in (
+            ("QW", "int_output"),
+            ("IW", "int_input"),
+            ("MW", "int_memory"),
+            ("IX", "bool_input"),
+            ("QX", "bool_output"),
+        )
+    }
+
+
+@pytest.mark.parametrize(("bits", "size"), [(800, 100), (801, 101), (808, 101), (0, 1)])
+def test_an_s7_block_holds_the_last_bits_of_its_image(bits: int, size: int) -> None:
+    """A block that is a byte short refuses the reads of the last points, up to seven of them."""
+    layout = {
+        "holding_registers": {"qw_count": 0, "mw_count": 0},
+        "input_registers": {"iw_count": 0},
+        "discrete_inputs": {"ix_bits": bits},
+        "coils": {"qx_bits": bits},
+    }
+    blocks = render.s7comm_config(layout, 102)["data_blocks"]
+    assert [b["size_bytes"] for b in blocks if b["description"] in ("IX", "QX")] == [size] * 2
 
 
 # ---------------------------------------------------------------- historian and FUXA DAQ
@@ -237,6 +264,8 @@ def test_historian_files(ctx: Context) -> None:
     # (runtime/storage/influxdb/index.js); nothing it writes is called `tag`.
     assert "r.name =~" in task
     assert "r.tag" not in task
+    # A day's record is how the day ended, not how it began.
+    assert "|> aggregateWindow(every: 1d, fn: last, createEmpty: false)" in task
     queries = [t["query"] for panel in render.grafana_dashboard(ctx)["panels"] for t in panel.get("targets", [])]
     fuxa = [q for q in queries if 'bucket: "scada"' in q]
     assert fuxa
@@ -403,6 +432,35 @@ def test_mgmt_federate_ports_cover_what_helics_assigns(ctx: Context) -> None:
     for injects in render.render_mgmt(ctx).values():
         rules = Path(by_dst(injects)["/etc/cherrymountain/nftables-mgmt.nft"].src).read_text()
         assert f"tcp dport {policy.federate_port_min}-{policy.federate_port_max} accept" in rules
+
+
+def test_the_mgmt_policy_lets_in_nothing_that_it_does_not_name(ctx: Context) -> None:
+    """MGMT passes every firewall of the plant. A host that an attacker holds must not get
+    from it to the federates, which hold the process, and so each rule that accepts names
+    the members (or the hub), and what no rule names is dropped."""
+    general = {
+        "iifname != $mgmt_if accept",
+        "oifname != $mgmt_if accept",
+        "ct state established,related accept",
+        "meta l4proto ipv6-icmp accept",
+        "ct state invalid drop",
+    }
+    hub = render.mgmt_members(ctx)["sim-ctl"]
+    plan = render.render_mgmt(ctx)
+    assert len(plan) >= 3
+    for host, injects in plan.items():
+        rules = Path(by_dst(injects)["/etc/cherrymountain/nftables-mgmt.nft"].src).read_text()
+        for hook, sides in (
+            ("input", ("ip saddr @peers ",)),
+            ("output", ("ip daddr @peers ", f"ip daddr {hub} ")),
+        ):
+            chain = re.search(rf"chain {hook} \{{(.*?)\n\t\}}", rules, re.DOTALL)
+            assert chain is not None, host
+            head, *body, last = [line.strip() for line in chain[1].strip().splitlines()]
+            assert head == f"type filter hook {hook} priority filter; policy accept;", host
+            assert last == "counter drop", (host, hook)
+            open_to_all = [r for r in body if r not in general and not r.startswith(sides)]
+            assert open_to_all == [], (host, hook)
 
 
 #: Stand-ins for ip and nft: ip prints $FAKE_IP_OUTPUT, nft records its arguments.
