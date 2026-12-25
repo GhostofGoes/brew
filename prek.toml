@@ -383,7 +383,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tests/soc/|topology/phenix-injects/(wazuh|malcolm|wireguard|guacamole|desktop|ews|docker|ot-svc|inet-traffic)/|topology/phenix-configs/(topology|scenario)-|USER_GUIDE\.md$)'
+files = '^(tests/soc/|topology/phenix-injects/(wazuh|malcolm|wireguard|guacamole|desktop|ews|docker|ot-svc|inet-traffic)/|topology/phenix-configs/(topology|scenario)-|plc/plc-cellar/plc-cellar-plant\.st$|topology/plant/generated/full/registers\.json$|USER_GUIDE\.md$)'
 pass_filenames = false
 priority = "check"
 
