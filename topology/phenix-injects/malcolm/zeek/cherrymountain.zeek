@@ -184,29 +184,30 @@ event bacnet_apdu_header(c: connection, is_orig: bool, bvlc_function: count,
                          pdu_type: count, pdu_service: count, invoke_id: count,
                          result_code: count)
     {
-    # Only requests count. The ICSNPP analyzer reports both directions.
-    if ( ! is_orig )
-        return;
-
-    local src = c$id$orig_h;
+    # The sender of the packet, not of the connection: BACnet/IP uses UDP 47808 on both
+    # ends, so Zeek's originator is whichever host spoke first, and a device that answers
+    # a Who-Is with a unicast I-Am speaks before the host that writes to it. A device's
+    # reply has none of the functions, nor the PDU type, tested below.
+    local src = is_orig ? c$id$orig_h : c$id$resp_h;
+    local dst = is_orig ? c$id$resp_h : c$id$orig_h;
 
     if ( bvlc_function in bbmd_management_functions && src !in bbmd_hosts )
-        NOTICE([$note=BACnet_BBMD_Management, $conn=c,
-                $msg=fmt("%s from %s to %s (only the BBMDs manage the BDT)", bvlc_name(bvlc_function), src, c$id$resp_h),
-                $identifier=cat(src, c$id$resp_h, bvlc_function),
+        NOTICE([$note=BACnet_BBMD_Management, $conn=c, $src=src, $dst=dst,
+                $msg=fmt("%s from %s to %s (only the BBMDs manage the BDT)", bvlc_name(bvlc_function), src, dst),
+                $identifier=cat(src, dst, bvlc_function),
                 $suppress_for=5min]);
 
     if ( bvlc_function == bvlc_forwarded_npdu && src !in bbmd_hosts )
-        NOTICE([$note=BACnet_Forwarded_NPDU_Unexpected, $conn=c,
-                $msg=fmt("Forwarded-NPDU from %s to %s, which is not a BBMD", src, c$id$resp_h),
-                $identifier=cat(src, c$id$resp_h, "forwarded"),
+        NOTICE([$note=BACnet_Forwarded_NPDU_Unexpected, $conn=c, $src=src, $dst=dst,
+                $msg=fmt("Forwarded-NPDU from %s to %s, which is not a BBMD", src, dst),
+                $identifier=cat(src, dst, "forwarded"),
                 $suppress_for=5min]);
 
     if ( pdu_type == apdu_confirmed_request && pdu_service in write_services && src !in bacnet_writers )
-        NOTICE([$note=BACnet_Write_Unexpected, $conn=c,
+        NOTICE([$note=BACnet_Write_Unexpected, $conn=c, $src=src, $dst=dst,
                 $msg=fmt("BACnet %s from %s to %s",
-                         pdu_service == 15 ? "WriteProperty" : "WritePropertyMultiple", src, c$id$resp_h),
-                $identifier=cat(src, c$id$resp_h, "write"),
+                         pdu_service == 15 ? "WriteProperty" : "WritePropertyMultiple", src, dst),
+                $identifier=cat(src, dst, "write"),
                 $suppress_for=5min]);
     }
 
@@ -418,23 +419,30 @@ event dnp3_crob(c: connection, is_orig: bool, control_code: count, count8: count
     }
 
 # ---------------------------------------------------------------- vendor session correlation
-# The last time a vendor session (dmz-jump to the EWS on RDP or SSH) was seen. A
-# PLC REST session from the EWS within vendor_window of it is a PLC change made
-# through the vendor path, whether or not cm_plc_tool.py logged it.
+# The open vendor sessions (dmz-jump to the EWS on RDP or SSH), by connection uid, and
+# the end of the last one. A PLC REST session from the EWS during one, or within
+# vendor_window after it, is a PLC change made through the vendor path, whether or
+# not cm_plc_tool.py logged it. A session can stay open for longer than the window.
+global open_vendor_sessions: set[string];
 global last_vendor_session: time = double_to_time(0.0);
 
 event new_connection(c: connection)
     {
     if ( c$id$orig_h == jump_host && c$id$resp_h == ews_host && c$id$resp_p in vendor_ports )
-        last_vendor_session = network_time();
+        add open_vendor_sessions[c$uid];
     }
 
 event connection_state_remove(c: connection)
     {
-    if ( c$id$orig_h == jump_host && c$id$resp_h == ews_host && c$id$resp_p in vendor_ports )
+    if ( c$uid in open_vendor_sessions )
+        {
+        delete open_vendor_sessions[c$uid];
         last_vendor_session = network_time();
+        }
     if ( c$id$resp_p != plc_rest_port || c$id$orig_h != ews_host )
         return;
+    if ( |open_vendor_sessions| > 0 )
+        last_vendor_session = network_time();
     if ( time_to_double(last_vendor_session) == 0.0 || network_time() - last_vendor_session > vendor_window )
         return;
     NOTICE([$note=PLC_Change_During_Vendor_Session, $conn=c,

@@ -99,7 +99,8 @@ start.
 - The Wazuh rules on live traffic. The Suricata rules (all 40) and the Zeek
   notices (all 16 that need no TLS session) fired in Malcolm's own 26.10.0 containers, Suricata 8.0.7
   with `cm-suricata.yaml`, on re-tagged test traffic replayed into a stand-in
-  for the mirror port.
+  for the mirror port. What was changed since then, the pickup of open sessions
+  included, ran on pcap files with 26.12.0's Suricata and Zeek.
 - What the mirror delivers: one VLAN tag per direction of a routed flow
   (`tcpdump -e -nn -i phenix vlan`). The stand-in was a veth pair, not Open
   vSwitch's port.
@@ -110,16 +111,13 @@ start.
   to the capture port. Malcolm's interface tweak turns offloading off on the
   capture port only; if large merged segments show up in the pcap, turn GRO off on
   the mirror NIC in `cm-malcolm-capture`.
-- The Wazuh fixes that came from reading the 4.14.10 source, in `wazuh-logtest`
-  and on the manager: the `[cm-wg-drop]` prefix after a day of uptime, rule
-  100104 counting by group, `cm-wazuh-selftest` without `-q`, the password tool
-  under the unit's capabilities, and `filebeat test output` in `cm-wazuh-health`.
+- The Wazuh fixes that came from reading the 4.14.10 source and that logtest does
+  not show: the password tool under the unit's capabilities, and `filebeat test
+  output` in `cm-wazuh-health`.
 - The Wazuh first-boot setup under systemd with the corrected system-call filter
   (`runuser` and the dashboard's Node tool ran under an emulation of it), the
   dashboard's sign-in after the password tool, and the agents with their journald
   reader removed: each event once, from the files.
-- Whether a recording that grows during a session raises Wazuh's own rule 550
-  (level 7) on dmz-jump for every change.
 - The agents and syslog into Wazuh, `cm-wazuh-provision`'s second run, and the
   admin password that `wazuh-passwords-tool.sh` sets.
 - The retention settings: Malcolm's prune limits on 26.12.0, the Wazuh archive
@@ -159,9 +157,9 @@ start.
   federation itself has not run for a day ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - **A 10-minute memory soak of FUXA** ([§12.2](DESIGN.md#122-fuxa-two-instances)).
 - **Tests that CI does not run:** the Docker integration test of the ci slice,
-  `build_zip.sh --check`, the pcap replays through Suricata and Zeek, the
-  compiled-program tests (they need Node, strucpp, and g++), and cm-viz's
-  browser test ([§17](DESIGN.md#17-testing-and-validation)).
+  `build_zip.sh --check`, the pcap replays through Suricata and Zeek, the log
+  samples in a Wazuh manager, the compiled-program tests (they need Node, strucpp,
+  and g++), and cm-viz's browser test ([§17](DESIGN.md#17-testing-and-validation)).
 - **Brewtarget** as a second check of the IBU model, which is compared with
   the published Tinseth formula only.
 
@@ -275,7 +273,8 @@ start.
   Restrict it in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config
   ([§7.5](DESIGN.md#75-utility-der-link)).
 - **Syslog from the hosts that have no Wazuh agent.** The relay on ot-svc and
-  its conduit are there, and nothing forwards to it: the PLC and ot-sim images
+  its conduit are there (what it receives goes to Wazuh and not into ot-svc's own
+  log files), and nothing forwards to it: the PLC and ot-sim images
   have no rsyslog, and the others send through their agent
   ([§14](DESIGN.md#14-blue-team-monitoring)).
 - **Scoped InfluxDB tokens.** One all-access operator token serves both FUXA
@@ -302,6 +301,13 @@ start.
   of the host today. It needs a listen address for minimega's `cc tunnel`.
 - **A named OPC UA account for FUXA** in place of the anonymous operator
   session, if the range should not have that weakness.
+- **A move to Wazuh 5.** It is a new deployment
+  ([§14](DESIGN.md#14-blue-team-monitoring)): rewrite the decoders and rules in 5.0's
+  format, and the frequency rules 100104 and 100106 as Alerting monitors; take the
+  syslog of VyOS and ot-svc with rsyslog and an agent on the manager's host; and
+  rewrite `cm-wazuh-provision` and the enrollment for its new paths, the indexer
+  without Filebeat, and token enrollment on port 1517. A 4.14 agent sends a 5.0
+  manager no file integrity events, so the agents of all nine images move too.
 - **Wazuh:** the analysisd events-per-second limit on the manager, and
   detection of a PLC program change from the EWS that does not go through
   `cm_plc_tool` (an auditd `execve` rule, or a rule on OpenPLC's REST paths).
@@ -383,6 +389,14 @@ Until these land, the derived phenix container installs the forked
   `noble-security` and upgrade at the start of each `INSTALL_*` script (a kernel
   upgrade inside the build chroot needs a build to show that the image still
   boots), or list it as accepted.
+- **Malcolm 26.12.1 and later** remove the `--auth-*` arguments that
+  `cm-malcolm-provision` passes to `auth_setup`, so the sign-in step fails with them.
+  Before the next Malcolm update, write `authMode`, `authAdminUsername`,
+  `authAdminPassword`, and `authArkimePasswordSecret` to a settings file that only
+  root can read, import it with `./scripts/configure --auth --non-interactive
+  --settings-scope auth --import-malcolm-config-file <file>`, delete the file, and
+  take `imageArch` out of the settings (from the 26.12.1 release notes and source;
+  not tried).
 - **Pinned Python and npm dependencies.** cm-sim's Python dependencies
   (pydantic, SimPy, OpenDSSDirect's own) float: two builds on different days
   differ. A pip constraints list, as `cm-otsim`, `cm-openplc`, and `cm-ews` have

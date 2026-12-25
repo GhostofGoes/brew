@@ -70,6 +70,12 @@ EXPECTED_NOTICES: frozenset[str] = frozenset(
 )
 
 
+def ethernet() -> Ether:
+    """An Ethernet header with fixed addresses. Without them scapy looks up a route and a
+    neighbor for every packet, and a pcap takes minutes instead of a second."""
+    return Ether(src="02:00:00:00:00:01", dst="02:00:00:00:00:02")
+
+
 def crc_dnp(data: bytes) -> bytes:
     crc: int = 0
     for byte in data:
@@ -102,7 +108,7 @@ class Builder:
         self.packets.append(packet)
 
     def udp(self, src: str, dst: str, payload: bytes, dport: int = 47808, sport: int = 47808) -> None:
-        self.add(Ether() / IP(src=src, dst=dst) / UDP(sport=sport, dport=dport) / Raw(payload))
+        self.add(ethernet() / IP(src=src, dst=dst) / UDP(sport=sport, dport=dport) / Raw(payload))
 
     def tcp(self, src: str, dst: str, dport: int, request: bytes = b"", response: bytes = b"", sport: int | None = None) -> None:
         """A full session: handshake, one request, one answer, close."""
@@ -110,42 +116,55 @@ class Builder:
             self.port += 1
             sport = self.port
         seq, ack = 1000, 5000
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="S", seq=seq))
-        self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="SA", seq=ack, ack=seq + 1))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="S", seq=seq))
+        self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="SA", seq=ack, ack=seq + 1))
         seq += 1
         ack += 1
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq, ack=ack))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq, ack=ack))
         for i in range(0, len(request), 1400):
             chunk: bytes = request[i : i + 1400]
-            self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="PA", seq=seq, ack=ack) / Raw(chunk))
+            self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="PA", seq=seq, ack=ack) / Raw(chunk))
             seq += len(chunk)
-            self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="A", seq=ack, ack=seq))
+            self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="A", seq=ack, ack=seq))
         if response:
-            self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="PA", seq=ack, ack=seq) / Raw(response))
+            self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="PA", seq=ack, ack=seq) / Raw(response))
             ack += len(response)
-            self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq, ack=ack))
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="FA", seq=seq, ack=ack))
-        self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="FA", seq=ack, ack=seq + 1))
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq + 1, ack=ack + 1))
+            self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq, ack=ack))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="FA", seq=seq, ack=ack))
+        self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="FA", seq=ack, ack=seq + 1))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq + 1, ack=ack + 1))
+
+    def open_session(self, client: str, server: str, dport: int, messages: list[tuple[str, bytes]]) -> None:
+        """Messages of a session that was open before the capture began: no handshake and
+        no close. Each message is ("request" or "answer", payload)."""
+        self.port += 1
+        seq, ack = 1000, 5000
+        for kind, payload in messages:
+            if kind == "request":
+                self.add(ethernet() / IP(src=client, dst=server) / TCP(sport=self.port, dport=dport, flags="PA", seq=seq, ack=ack) / Raw(payload))
+                seq += len(payload)
+            else:
+                self.add(ethernet() / IP(src=server, dst=client) / TCP(sport=dport, dport=self.port, flags="PA", seq=ack, ack=seq) / Raw(payload))
+                ack += len(payload)
 
     def modbus_poll(self, src: str, dst: str, function: int, start: int, quantity: int, answers: list[bytes]) -> None:
         """One TCP session with a read per answer, so that a watched bit can change between reads."""
         self.port += 1
         sport: int = self.port
         seq, ack = 1000, 5000
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="S", seq=seq))
-        self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=502, dport=sport, flags="SA", seq=ack, ack=seq + 1))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="S", seq=seq))
+        self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=502, dport=sport, flags="SA", seq=ack, ack=seq + 1))
         seq += 1
         ack += 1
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="A", seq=seq, ack=ack))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="A", seq=seq, ack=ack))
         for tid, data in enumerate(answers, start=1):
             request: bytes = struct.pack(">HHHBBHH", tid, 0, 6, 1, function, start, quantity)
-            self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="PA", seq=seq, ack=ack) / Raw(request))
+            self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="PA", seq=seq, ack=ack) / Raw(request))
             seq += len(request)
             response: bytes = struct.pack(">HHHBBB", tid, 0, 3 + len(data), 1, function, len(data)) + data
-            self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=502, dport=sport, flags="PA", seq=ack, ack=seq) / Raw(response))
+            self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=502, dport=sport, flags="PA", seq=ack, ack=seq) / Raw(response))
             ack += len(response)
-            self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="A", seq=seq, ack=ack))
+            self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="A", seq=seq, ack=ack))
 
 
 def mbap(tid: int, pdu: bytes) -> bytes:
@@ -165,6 +184,11 @@ WRITE_PROPERTY: bytes = bytes.fromhex("810a001901040005020f0c0100000119553e91013
 WRITE_PROPERTY_MULTIPLE: bytes = bytes.fromhex("810a001901040005021 00c0100000119553e91013f".replace(" ", ""))
 FORWARDED_NPDU: bytes = bytes.fromhex("81040012") + bytes([10, 20, 30, 10, 0xBA, 0xC0]) + bytes.fromhex("0120ffff00ff1008")
 WHO_IS: bytes = bytes.fromhex("810b000c0120ffff00ff1008")
+
+
+I_AM: bytes = bytes.fromhex("810a00150100" + "1000c40200001622" + "05c49100220104")
+#: The WriteProperty above with a destination network in the NPDU, which moves the APDU.
+ROUTED_WRITE: bytes = bytes.fromhex("810a001a" + "012400050101ff") + WRITE_PROPERTY[6:]
 
 
 def FORWARDED_WRITE(original: bytes) -> bytes:  # noqa: N802 (reads like the constants)
@@ -262,6 +286,77 @@ def suricata_pcap(path: Path) -> None:
     wrpcap(str(path), b.packets)
 
 
+def coil_writes_pcap(path: Path) -> dict[int, set[int]]:
+    """Coil writes at the edges of what 9000171 to 9000173 watch, one session each, from
+    the EWS (which 9000110 allows) and from scada-fuxa. Returns the sids to expect by
+    source port."""
+    utilities, cellar = "10.20.10.14", "10.20.10.12"
+    b: Builder = Builder()
+    expected: dict[int, set[int]] = {}
+
+    def one(first: int) -> bytes:
+        return mbap(1, bytes([5]) + struct.pack(">HH", first, 0))
+
+    def many(first: int, count: int) -> bytes:
+        data: bytes = bytes((count + 7) // 8)
+        return mbap(1, bytes([15]) + struct.pack(">HHB", first, count, len(data)) + data)
+
+    cases: list[tuple[str, bytes, set[int]]] = [
+        # The RIO output image starts at coil 800.
+        (utilities, one(799), set()),
+        (utilities, one(800), {9000171}),
+        (utilities, many(792, 8), set()),
+        (utilities, many(796, 16), {9000171}),
+        # The CO2 shutoff reset is coil 12.
+        (utilities, one(11), set()),
+        (utilities, one(12), {9000172}),
+        (utilities, one(13), set()),
+        (utilities, many(8, 4), set()),
+        (utilities, many(8, 5), {9000172}),
+        (utilities, many(13, 3), set()),
+        # ... also as the second request of one segment.
+        (utilities, mbap(1, bytes([3]) + struct.pack(">HH", 0, 1)) + one(12), {9000172}),
+        # The entry permits are coils 35 to 40.
+        (cellar, one(34), set()),
+        (cellar, one(35), {9000173}),
+        (cellar, one(40), {9000173}),
+        (cellar, one(41), set()),
+        (cellar, many(30, 5), set()),
+        (cellar, many(30, 6), {9000173}),
+        (cellar, many(30, 20), {9000173}),
+        (cellar, many(41, 3), set()),
+        # Reads of the same coils are normal.
+        (utilities, mbap(1, bytes([1]) + struct.pack(">HH", 0, 16)), set()),
+        (cellar, mbap(1, bytes([1]) + struct.pack(">HH", 0, 64)), set()),
+    ]
+    for server, request, alerts in cases:
+        b.tcp("10.20.30.12", server, 502, request)
+        expected[b.port] = alerts
+    for server, request in ((utilities, one(12)), (utilities, many(8, 5)), (cellar, one(36)), (cellar, many(35, 6))):
+        b.tcp("10.20.30.10", server, 502, request)
+        expected[b.port] = set()
+    wrpcap(str(path), b.packets)
+    return expected
+
+
+def two_breaker_requests_pcap(path: Path) -> tuple[int, int]:
+    """Two DNP3 requests from utility-derms in which BO 4, a DER enable that is allowed,
+    hides a breaker behind it: BO 2 in a second object, and BO 3 as the second point of
+    one object. Returns their source ports."""
+    crob: bytes = bytes([0x41, 0x01]) + struct.pack("<II", 100, 100) + bytes([0x00])
+    head: bytes = bytes([0xC1, 0xC1, 5])
+    b: Builder = Builder()
+    ports: list[int] = []
+    for request in (
+        head + bytes([0x0C, 0x01, 0x17, 0x01, 0x04]) + crob + bytes([0x0C, 0x01, 0x17, 0x01, 0x02]) + crob,
+        head + bytes([0x0C, 0x01, 0x17, 0x02, 0x04]) + crob + bytes([0x03]) + crob,
+    ):
+        b.tcp("192.0.2.10", "10.20.15.10", 20000, dnp3_frame(0xC4, 4, 3, request))
+        ports.append(b.port)
+    wrpcap(str(path), b.packets)
+    return ports[0], ports[1]
+
+
 def mirror_plan() -> dict[ipaddress.IPv4Network, int]:
     """Network -> a VLAN number, for the VLANs the mirror app listens on
     (scenario-full.yml) with the subnets the topologies give them. The numbers are
@@ -308,6 +403,59 @@ def mirrored(source: Path, path: Path) -> tuple[int, int]:
     return len(kept), dropped
 
 
+def without_handshakes(source: Path, path: Path, server_first: bool = False) -> None:
+    """Write ``source`` as a sensor sees it that started after its sessions did. With
+    ``server_first``, the first packet of each session is an acknowledgment of the server."""
+    out: list = []
+    seen: set[tuple[str, int, str, int]] = set()
+    for packet in rdpcap(str(source)):
+        if TCP in packet:
+            ip, tcp = packet[IP], packet[TCP]
+            if "S" in tcp.flags:
+                continue
+            session = (ip.src, tcp.sport, ip.dst, tcp.dport)
+            if server_first and session not in seen:  # a session's first packet left is the client's
+                ack = ethernet() / IP(src=ip.dst, dst=ip.src) / TCP(sport=tcp.dport, dport=tcp.sport, flags="A", seq=tcp.ack, ack=tcp.seq)
+                ack.time = packet.time
+                out.append(ack)
+            seen |= {session, (ip.dst, tcp.dport, ip.src, tcp.sport)}
+        out.append(packet)
+    wrpcap(str(path), out)
+
+
+def open_sessions_pcap(path: Path, server_first: bool) -> None:
+    """Sessions that were open before the capture began, as the pollers' are when Malcolm
+    comes up. ``server_first`` makes the first packet of each an answer. Two carry normal
+    traffic: a PLC that writes its RIO every scan, and a command from scada-fuxa. Two carry
+    an attack after some polls: coil 804 of plc-utilities, written over scada-fuxa's
+    session, and a CROB on BO 2 over utility-derms' session."""
+    b: Builder = Builder()
+    poll: list[tuple[str, bytes]] = [
+        ("request", mbap(1, bytes([2]) + struct.pack(">HH", 0, 8))),
+        ("answer", mbap(1, bytes([2, 1, 0]))),
+    ]
+    scan: list[tuple[str, bytes]] = [
+        ("request", mbap(2, bytes([15]) + struct.pack(">HHBB", 0, 8, 1, 0x10))),
+        ("answer", mbap(2, bytes([15]) + struct.pack(">HH", 0, 8))),
+    ]
+    link: list[tuple[str, bytes]] = [
+        ("request", dnp3_frame(0xC4, 4, 3, bytes.fromhex("c1c1013c0206"))),
+        ("answer", dnp3_frame(0x44, 3, 4, bytes.fromhex("c1c1810000"))),
+    ]
+    crob: bytes = bytes.fromhex("c1c1050c01170102" + "4101") + struct.pack("<II", 100, 100) + b"\x00"
+
+    def coil(address: int) -> list[tuple[str, bytes]]:
+        write: bytes = mbap(3, bytes([5]) + struct.pack(">HH", address, 0xFF00))
+        return [("request", write), ("answer", write)]
+
+    skip: int = 1 if server_first else 0
+    b.open_session("10.20.11.1", "10.20.11.10", 502, ((poll + scan) * 3)[skip:])
+    b.open_session("10.20.30.10", "10.20.10.12", 502, (poll * 3 + coil(20))[skip:])
+    b.open_session("10.20.30.10", "10.20.10.14", 502, (poll * 3 + coil(804))[skip:])
+    b.open_session("192.0.2.10", "10.20.15.10", 20000, (link * 3 + [("request", dnp3_frame(0xC4, 4, 3, crob))])[skip:])
+    wrpcap(str(path), b.packets)
+
+
 def zeek_pcap(path: Path) -> None:
     b: Builder = Builder()
     read_3: bytes = mbap(3, bytes([3]) + struct.pack(">HH", 0, 4))
@@ -351,6 +499,57 @@ def zeek_pcap(path: Path) -> None:
         20000,
         dnp3_frame(0xC4, 4, 3, bytes([0xC1, 0xC1, 5, 0x0C, 0x01, 0x17, 0x01, 0x01]) + crob),
     )
+    wrpcap(str(path), b.packets)
+
+
+def bacnet_device_first_pcap(path: Path) -> set[tuple[str, str, str]]:
+    """Devices that speak before the host that writes to them. BACnet/IP uses UDP 47808 on
+    both ends, and a device answers a Who-Is with a unicast I-Am, so Zeek takes the device
+    for the originator of the connection. Returns the notices to expect, as (type, source,
+    destination): scada-fuxa only reads, and bas-fuxa may write."""
+    b: Builder = Builder()
+    for host, device in (("10.20.30.10", "10.30.10.21"), ("10.20.30.10", "10.30.10.22"), ("10.20.30.10", "10.30.10.5"), ("10.30.10.10", "10.30.10.22")):
+        b.udp(host, "255.255.255.255", WHO_IS)
+        b.udp(device, host, I_AM)
+    b.udp("10.20.30.10", "10.30.10.21", WRITE_PROPERTY)
+    b.udp("10.20.30.10", "10.30.10.22", ROUTED_WRITE)
+    b.udp("10.20.30.10", "10.30.10.5", bytes.fromhex("81010004"))
+    b.udp("10.30.10.10", "10.30.10.22", WRITE_PROPERTY)
+    wrpcap(str(path), b.packets)
+    return {
+        ("CherryMountain::BACnet_Write_Unexpected", "10.20.30.10", "10.30.10.21"),
+        ("CherryMountain::BACnet_Write_Unexpected", "10.20.30.10", "10.30.10.22"),
+        ("CherryMountain::BACnet_BBMD_Management", "10.20.30.10", "10.30.10.5"),
+    }
+
+
+def vendor_session_pcap(path: Path, open_minutes: int, upload_minute: int) -> None:
+    """A vendor's RDP session from dmz-jump to the EWS, with traffic every minute for
+    ``open_minutes``, and a program upload from the EWS ``upload_minute`` after its start."""
+    b: Builder = Builder()
+    start: float = b.now
+    jump, ews, sport = "10.10.20.11", "10.20.30.12", 45000
+
+    def packet(client: bool, flags: str, seq: int, ack: int, data: bytes = b"") -> None:
+        ends = IP(src=jump, dst=ews) / TCP(sport=sport, dport=3389) if client else IP(src=ews, dst=jump) / TCP(sport=3389, dport=sport)
+        ends[TCP].flags, ends[TCP].seq, ends[TCP].ack = flags, seq, ack
+        b.add(ethernet() / ends / Raw(data) if data else ethernet() / ends)
+
+    packet(True, "S", 1000, 0)
+    packet(False, "SA", 5000, 1001)
+    packet(True, "A", 1001, 5001)
+    for minute in range(1, max(open_minutes, upload_minute) + 1):
+        b.now = start + 60 * minute
+        # The plant's polling, which moves Zeek's clock on when the session is over.
+        b.udp("10.20.30.10", "10.30.10.22", READ_PROPERTY)
+        if minute <= open_minutes:
+            packet(True, "PA", 991 + 10 * minute, 5001, b"x" * 10)
+        if minute == open_minutes:
+            packet(True, "FA", 1001 + 10 * minute, 5001)
+            packet(False, "FA", 5001, 1002 + 10 * minute)
+            packet(True, "A", 1002 + 10 * minute, 5002)
+        if minute == upload_minute:
+            b.tcp(ews, "10.20.10.12", 8443, b"A" * 90000)
     wrpcap(str(path), b.packets)
 
 

@@ -8,7 +8,7 @@
 #   phenix image build -o <dir> -c -x cm-malcolm
 #   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-malcolm.qc2
 # inject-miniexe adds miniccc, which SoH, cc, and SCORCH need (DESIGN.md 15.7).
-# The build downloads 7.4 GB of container images (the 22 of the full profile, compressed).
+# The build downloads 7.6 GB of container images (the 22 of the full profile, compressed).
 
 apiVersion: phenix.sandia.gov/v1
 kind: Image
@@ -118,7 +118,7 @@ spec:
       rm -rf /opt/malcolm/.git
       # The scripts need these in their Python (the malcolm-spike's finding).
       python3 -m venv /opt/malcolm-venv
-      /opt/malcolm-venv/bin/pip install --no-cache-dir "python-dotenv==1.2.4" "pyyaml==6.0.3" "requests==2.34.2" "ruamel.yaml==0.19.1"
+      /opt/malcolm-venv/bin/pip install --no-cache-dir "python-dotenv==1.2.4" "requests==2.34.2" "ruamel.yaml==0.19.1"
       chown -R 1000:1000 /opt/malcolm
 
       # The images stay on disk as compressed copies (about half the size Docker needs)
@@ -180,7 +180,7 @@ spec:
       # because an agent must not be newer than its manager. The cherrymountain app's
       # 80-cm-wazuh-agent.sh points it at the manager and enrolls it at boot, so the
       # service stays disabled here.
-      WAZUH_VERSION=4.14.10-1
+      WAZUH_VERSION=4.14.11-1
       WAZUH_KEY_FINGERPRINT=0DCFCA5547B19D2A6099506096B3EE5F29111145
       install -d -m 0755 /etc/apt/keyrings
       curl -fsSL -o /etc/apt/keyrings/wazuh.asc https://packages.wazuh.com/key/GPG-KEY-WAZUH

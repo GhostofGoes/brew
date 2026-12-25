@@ -52,6 +52,16 @@ def test_every_rule_has_a_message_and_a_use_case() -> None:
         assert "metadata:cm_usecase" in line, line[:80]
 
 
+def test_the_tcp_rules_test_no_direction() -> None:
+    """`to_server` never matches on a session that was open before Suricata started and
+    whose first packet came from the server. The header names the server's port instead."""
+    rules = [line for line in rule_lines() if line.startswith("alert tcp") and "established" in line]
+    assert rules
+    for rule in rules:
+        assert "flow:established;" in rule, rule[:90]
+        assert re.search(r"-> \S+ (\d+|\[\d+,\d+\]) \(", rule), rule[:90]
+
+
 def test_the_field_inventory_matches_the_topology(topology_nodes: dict[str, dict]) -> None:
     expected = field_inventory(topology_nodes)
     assert len(expected) == 17, expected
@@ -118,9 +128,13 @@ def test_life_safety_addresses_match_plantgen(repo: Path) -> None:
     assert '$server=10.20.10.15, $fc=1, $address=10, $name="load_shed"' in zeek
     assert '$server=10.20.10.14, $fc=1, $address=10, $name="co2_shutoff"' in zeek
     assert "$first=35, $last=40" in zeek and "$first=12, $last=12" in zeek
-    rules = RULES.read_text()
-    assert 'content:"|05 00 0c|"' in rules  # coil 12
-    assert "byte_test:1,>=,35,9; byte_test:1,<=,40,9;" in rules
+    # Suricata counts Modbus addresses from 1 (modbus-keyword.rst), and the ends of a
+    # range are not in it. The RIO output image starts at %QX100.0, coil 800.
+    assert by_tag["CEL.FV101.TV01.CMD"]["slave_pdu_address"] == 800
+    reset = by_tag["UTL.CO2.XC01.RESET"]["slave_pdu_address"]
+    for sid, address in ((9000171, ">800"), (9000172, f"{reset + 1}"), (9000173, f"{permits[0]}<>{permits[-1] + 2}")):
+        rule = next(line for line in rule_lines() if f"sid:{sid};" in line)
+        assert f"modbus: access write coils, address {address};" in rule, sid
 
 
 def test_the_dnp3_master_is_the_utility_derms_address(repo: Path) -> None:

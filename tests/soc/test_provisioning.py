@@ -93,7 +93,7 @@ MALCOLM_SERVICE_IMAGE: dict[str, str] = {
 #: (create_host_path: false, so a missing one fails `compose up`), by service.
 MALCOLM_BIND_SOURCES: dict[str, str] = {"valkey": "valkey", "postgres": "postgres", "netbox": "netbox/media"}
 
-#: The <client> block of the ossec.conf that the wazuh-agent 4.14.10 package writes at
+#: The <client> block of the ossec.conf that the wazuh-agent 4.14.11 package writes at
 #: install time, the line of its inventory settings that a grep for <groups> finds,
 #: and its log readers: where journalctl exists, the package's add_localfiles.sh adds
 #: a journald reader (and leaves out auth.log, syslog, and kern.log).
@@ -306,7 +306,7 @@ def test_the_suricata_include_is_installed_and_sets_single_values() -> None:
     malcolm = next(n for n in soc["spec"]["nodes"] if n["general"]["hostname"] == "malcolm")
     assert any(i["dst"] == "/opt/cherrymountain/malcolm/cm-suricata.yaml" for i in malcolm["injections"])
     settings = yaml.safe_load((MALCOLM / "cm-suricata.yaml").read_text().split("---", 1)[1])
-    assert settings == {"vlan.use-for-tracking": False, "stream.async-oneside": True}
+    assert settings == {"vlan.use-for-tracking": False, "stream.async-oneside": True, "stream.midstream": True}
 
 
 def test_expect_skips_signatures_on_the_slim_profile(tmp_path: Path) -> None:
@@ -463,7 +463,7 @@ def test_archives_are_written_and_shipped() -> None:
 
 
 MANAGER_SCRIPT: Path = AGENT_SCRIPT.with_name("80-cm-wazuh-manager.sh")
-#: The <auth> block of the packaged manager ossec.conf (wazuh-manager 4.14.10-1).
+#: The <auth> block of the packaged manager ossec.conf (wazuh-manager 4.14.11-1).
 STOCK_MANAGER_CONF: str = """<ossec_config>
   <auth>
     <disabled>no</disabled>
@@ -606,27 +606,30 @@ def soh_health_test(script: str) -> dict[str, str]:
 def test_the_soh_health_test_waits_for_a_slow_start(tmp_path: Path, script: str) -> None:
     """phenix SoH runs a custom test once (only a C2RetryError is retried, and a failed
     expectation is not one), and c2Timeout is how long it waits for the answer. So
-    the test waits itself: it asks again until the SIEM is healthy, for less than
-    c2Timeout, and prints the last answer either way."""
+    the test waits itself: it asks again until the SIEM is healthy, for ten minutes by
+    the clock (a health check of a starting SIEM can take a minute by itself), and
+    prints the last answer either way."""
     test = soh_health_test(script)
+    assert "SECONDS + 600" in test["testScript"] and "sleep 15" in test["testScript"]
     body = test["testScript"].replace(f"/usr/local/sbin/{script}", str(tmp_path / "health"))
-    body = body.replace("sleep 15", "sleep 0")
+    body = body.replace("sleep 15", "sleep 0").replace("SECONDS + 600", "SECONDS + 2")
     counter = tmp_path / "count"
     (tmp_path / "health").write_text(
-        f'#!/bin/sh\nn=$(cat {counter} 2>/dev/null || echo 0); n=$((n + 1)); echo $n > {counter}\n'
+        f'#!/bin/sh\nn=$(cat {counter} 2>/dev/null || echo 0); n=$((n + 1)); echo $n > {counter}\nsleep "$TAKES"\n'
         'if [ "$n" -ge "$HEALTHY_AT" ]; then echo "HEALTHY: up"; else echo "UNHEALTHY: try $n"; exit 1; fi\n'
     )
     (tmp_path / "health").chmod(0o755)
-    for healthy_at, tries, passes in ((3, 3, True), (99, 30, False)):
+    for healthy_at, takes, tries, passes in ((3, 0, {3}, True), (99, 1, {1, 2, 3}, False)):
         counter.unlink(missing_ok=True)
-        ran = subprocess.run(["bash", "-c", body], env={**os.environ, "HEALTHY_AT": str(healthy_at)}, capture_output=True, text=True, check=False, timeout=60)
-        assert int(counter.read_text()) == tries
+        env = {**os.environ, "HEALTHY_AT": str(healthy_at), "TAKES": str(takes)}
+        ran = subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True, check=False, timeout=60)
+        assert int(counter.read_text()) in tries
         ok = subprocess.run(["bash", "-c", test["validateStdout"]], input=ran.stdout, capture_output=True, text=True, check=False)
         assert (ok.returncode == 0) == passes, ran.stdout
-    # 30 tries 15 s apart stay inside the 15 minutes SoH waits for the answer.
+    # The ten minutes, and the check that runs when they end, stay inside SoH's wait.
     scenario = yaml.safe_load((CONFIGS / "scenario-full.yml").read_text(encoding="utf-8"))
     soh = next(app for app in scenario["spec"]["apps"] if app["name"] == "soh")
-    assert soh["metadata"]["c2Timeout"] == "15m" and "seq 1 30" in test["testScript"] and "sleep 15" in test["testScript"]
+    assert soh["metadata"]["c2Timeout"] == "15m"
 
 
 def profile_for(tmp_path: Path, pages: str, page_size: str = "4096", profile: str = "auto") -> subprocess.CompletedProcess[str]:

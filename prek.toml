@@ -372,9 +372,10 @@ priority = "check"
 [[repos.hooks]]
 # The SOC and remote-access checks: the Wazuh decoders and rules against sample log
 # lines, the Suricata rules and the Zeek script against the topology's addresses (and
-# against Suricata itself where it is installed), and the scripts of the vendor path
-# (WireGuard watcher, Guacamole SQL, scripted session, EWS tool), and the boot scripts
-# of the service hosts (container images, chrony, dnsmasq).
+# in Wazuh itself where Docker has its image, and in Suricata and Zeek where it has
+# Malcolm's images and Python has scapy), the scripts of the vendor path (WireGuard
+# watcher, Guacamole SQL, scripted session, EWS tool), and the boot scripts of the
+# service hosts (container images, chrony, dnsmasq).
 id = "cm-soc-tests"
 groups = ["test"]
 name = "pytest (SOC and remote access)"
@@ -385,7 +386,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tests/soc/|topology/phenix-injects/(wazuh|malcolm|wireguard|guacamole|desktop|ews|docker|ot-svc|inet-traffic)/|topology/phenix-configs/(topology|scenario)-|plc/plc-cellar/plc-cellar-plant\.st$|topology/plant/generated/full/registers\.json$|USER_GUIDE\.md$)'
+files = '^(tests/soc/|topology/phenix-injects/|topology/phenix-configs/(topology|scenario)-|images/cm-[^/]+\.yml$|apps/cherrymountain_apps/cherrymountain/(render\.py$|templates/scripts/)|plc/plc-cellar/plc-cellar-plant\.st$|topology/plant/generated/full/(registers\.json$|phenix/|scorch/)|USER_GUIDE\.md$|prek\.toml$)'
 pass_filenames = false
 priority = "check"
 
@@ -445,9 +446,10 @@ additional_dependencies = [
     "packmlpy==1.0.0",
     "ht==1.2.0",
     "jsonschema==4.26.0",
+    "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(sim/|topology/plant/generated/|topology/recipes/|plc/|topology/fuxa/)'
+files = '^(sim/|topology/plant/generated/|topology/recipes/|plc/|topology/fuxa/|topology/phenix-configs/scenario-full\.yml$)'
 pass_filenames = false
 priority = "check"
 

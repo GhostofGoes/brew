@@ -28,3 +28,11 @@
 100411|Nov  9 12:00:13 ews cm-plc-tool: event=plc_upload plc=plc-cellar host=10.20.10.12 user=ridgeline-akim
 100412|Nov  9 12:00:14 ews cm-plc-tool: event=plc_start plc=plc-cellar host=10.20.10.12 user=ridgeline-akim
 100413|Nov  9 12:00:15 ews cm-plc-tool: event=plc_failed plc=plc-cellar host=10.20.10.12 user=ridgeline-akim
+# What an agent reads from a file that rsyslog writes on Ubuntu 24.04 (auth.log, syslog,
+# kern.log, and Guacamole's containers.log) has an ISO 8601 timestamp.
+100105|2026-11-09T12:00:03.123456+00:00 dmz-vpn kernel: [86455.100000] [cm-wg-drop]IN=wg0 OUT=eth0 MAC= SRC=10.99.0.2 DST=10.20.30.12 LEN=60 TOS=0x00 PREC=0x00 TTL=63 ID=4245 DF PROTO=TCP SPT=40002 DPT=3389 WINDOW=64240 RES=0x00 SYN URGP=0
+100301,100305,100306|2026-11-09T12:00:06.123456+00:00 phenix guacamole[1234]: 12:00:06.123 [http-nio-8080-exec-3] INFO  o.a.g.event.EventLoggingListener - User "ridgeline-akim" (authenticated by "postgresql") successfully authenticated from [10.99.0.2, 172.18.0.5].
+100311|2026-11-09T12:00:09.123456+00:00 phenix guacd[1]: guacd[1]: INFO:	Creating new client for protocol "rdp"
+100400|2026-11-09T12:00:10.123456+00:00 ews sshd[2222]: Accepted password for ridgeline-akim from 10.10.20.11 port 51234 ssh2
+100402|2026-11-09T12:00:12.123456+00:00 ews xrdp-sesman[512]: pam_unix(xrdp-sesman:session): session opened for user ridgeline-akim(uid=1001) by (uid=0)
+100411|2026-11-09T12:00:13.123456+00:00 ews cm-plc-tool: event=plc_upload plc=plc-cellar host=10.20.10.12 user=ridgeline-akim

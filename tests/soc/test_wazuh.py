@@ -34,7 +34,7 @@ KNOWN_OPTIONS: frozenset[str] = frozenset(
     }
 )
 SYSLOG: re.Pattern[str] = re.compile(
-    r"^(?P<month>\w{3}) +(?P<day>\d+) (?P<clock>[\d:]+) (?P<hostname>\S+) (?P<program>[^\s:\[]+)(?:\[\d+\])?: (?P<message>.*)$"
+    r"^(?:\w{3} +\d+ [\d:]+|\d{4}-\d\d-\d\dT[\d:.]+\+\d\d:\d\d) (?P<hostname>\S+) (?P<program>[^\s:\[]+)(?:\[\d+\])?: (?P<message>.*)$"
 )
 
 
@@ -109,7 +109,7 @@ RULES_BY_ID: dict[int, Rule] = {r.id: r for r in RULES}
 #: A child of one is reported (and matched by decoded_as) under the parent's name.
 BUILTIN_DECODERS: dict[str, str] = {"kernel": r"^kernel"}
 #: The children Wazuh itself has under `kernel` (ruleset/decoders/0140-kernel_decoders.xml
-#: of 4.14.10), in file order: name, the type it gives the event, and its prematch as a
+#: of 4.14.11), in file order: name, the type it gives the event, and its prematch as a
 #: Python pattern (OS_Regex: `.` is a literal dot, `\.` any character, `\p` punctuation).
 #: Wazuh loads its own decoders first, so one of these takes a kernel line before the
 #: range's cm-fw-drop does. An event of type firewall is then only offered to rules of
@@ -339,10 +339,17 @@ def test_sample_fires_its_rule(wanted: list[int], line: str) -> None:
     assert fired in wanted, f"{wanted} expected, {fired} fired; decoder {event.decoder}, fields {event.fields}"
 
 
+def test_the_agents_files_have_iso_timestamps_in_the_samples() -> None:
+    """rsyslog on Ubuntu 24.04 writes auth.log, syslog, kern.log, and Guacamole's file with
+    an ISO 8601 timestamp; VyOS and cm_wg_watch.py write the short form."""
+    programs = {SYSLOG.match(line)["program"] for _wanted, line in samples() if line.startswith("20")}  # type: ignore[index]
+    assert programs == {"kernel", "guacamole", "guacd", "sshd", "xrdp-sesman", "cm-plc-tool"}
+
+
 def test_every_vendor_rule_has_a_sample() -> None:
     sampled = {rule for wanted, _ in samples() for rule in wanted}
     # Rules that need more than one log line, or a file integrity event, have no sample.
-    exempt = {100100, 100104, 100200, 100204, 100205, 100300, 100304, 100305, 100306, 100310, 100313, 100314, 100410}
+    exempt = {100100, 100104, 100106, 100200, 100204, 100205, 100300, 100304, 100305, 100306, 100310, 100313, 100314, 100410}
     missing = {r.id for r in RULES} - sampled - exempt
     assert not missing, f"no sample for rules {sorted(missing)}"
 
@@ -389,6 +396,15 @@ def test_the_scan_rule_counts_every_firewall_drop() -> None:
     assert all(order.index(r.id) < order.index(100104) for r in counted), "a cm_firewall rule is defined after 100104"
 
 
+def test_a_scan_through_the_vendor_tunnel_has_its_own_alert() -> None:
+    """dmz-vpn's drops are not in cm_firewall, so 100104 does not count them."""
+    drop, scan = RULES_BY_ID[100105], RULES_BY_ID[100106]
+    assert "cm_firewall" not in "".join(drop.values("group"))
+    assert scan.values("if_matched_sid") == ["100105"]
+    assert scan.frequency == 10 and "same_source_ip" in scan.options
+    assert scan.level >= drop.level  # the summary must not be the weaker alert
+
+
 AGENT_GROUPS: dict[str, tuple[str, ...]] = {
     "ops": ("scada-fuxa", "historian", "ews", "ot-svc"),
     "hmi": ("hmi-brewhouse", "hmi-packaging"),
@@ -417,6 +433,17 @@ def test_agent_conf_files_are_well_formed() -> None:
     assert {p.stem for p in (WAZUH / "agent-conf").glob("*.conf")} == set(AGENT_GROUPS)
 
 
+def test_a_recording_that_grows_is_not_an_alert() -> None:
+    """guacd writes a recording for as long as the session runs. A check of the size, the
+    time, or a checksum reports every write as a change (Wazuh's rule 550, level 7)."""
+    root = ET.fromstring(f"<root>{(WAZUH / 'agent-conf' / 'dmz.conf').read_text()}</root>")
+    directories = next(d for d in root.iter("directories") if (d.text or "").strip() == "/var/lib/cm-guacamole/recordings")
+    assert directories.get("realtime") == "yes"
+    assert directories.get("check_all") == "no"  # the default is every check
+    checked = {name for name, value in directories.items() if name.startswith("check_") and value == "yes"}
+    assert checked == {"check_perm", "check_owner", "check_group", "check_inode"}
+
+
 def test_every_agent_sends_its_authentication_log() -> None:
     """Sign-ins reach the manager from auth.log: the enrollment hook removes the
     journald reader the agent package configures (the same lines twice otherwise),
@@ -428,6 +455,21 @@ def test_every_agent_sends_its_authentication_log() -> None:
     assert "/var/log/syslog" not in agent_localfiles("dmz", "dmz-vpn")
     assert "/var/log/kern.log" in agent_localfiles("dmz", "dmz-vpn")
     assert "/var/log/syslog" in agent_localfiles("ops", "ews")
+
+
+def test_ot_svc_does_not_relay_what_its_agent_sends() -> None:
+    """Both paths end at the manager, so a sign-in on ot-svc would alert twice. A message
+    from another host goes to Wazuh and not into ot-svc's own auth.log, for the same reason."""
+    assert "/var/log/auth.log" in agent_localfiles("ops", "ot-svc")
+    relay = re.sub(r"(?m)^\s*#.*$", "", (INJECTS / "ot-svc" / "rsyslog-relay.conf").read_text())
+    ruleset = re.search(r'ruleset\(name="relay"\) \{(.*?)\n\}', relay, re.S)
+    assert ruleset and 'type="omfwd"' in ruleset[1]
+    outside = relay.replace(ruleset[0], "")
+    assert "omfwd" not in outside
+    assert 'input(type="imudp" port="514" ruleset="relay")' in outside
+    own = re.search(r"if not \((.*?)\) then \{\s*call relay\s*\}", outside, re.S)
+    assert own and outside.count("call relay") == 1
+    assert set(re.findall(r'\$syslogfacility-text == "(\w+)"', own[1])) == {"auth", "authpriv"}
 
 
 def test_syslog_is_taken_from_the_three_senders_only() -> None:

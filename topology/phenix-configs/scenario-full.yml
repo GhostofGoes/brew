@@ -1350,8 +1350,8 @@ spec:
             # c2Timeout is only how long SoH waits for the answer. Malcolm needs 10 to 15
             # minutes after its boot, so the test itself waits, for up to 10 minutes.
             testScript: |
-              for _ in $(seq 1 30); do
-                out=$(/usr/local/sbin/cm-malcolm-health) && break
+              end=$((SECONDS + 600))
+              until out=$(/usr/local/sbin/cm-malcolm-health) || [ "$SECONDS" -ge "$end" ]; do
                 sleep 15
               done
               echo "$out"
@@ -3661,8 +3661,8 @@ spec:
         - name: wazuh-health
           executor: bash
           testScript: |
-            for _ in $(seq 1 30); do
-              out=$(/usr/local/sbin/cm-wazuh-health) && break
+            end=$((SECONDS + 600))
+            until out=$(/usr/local/sbin/cm-wazuh-health) || [ "$SECONDS" -ge "$end" ]; do
               sleep 15
             done
             echo "$out"
@@ -4016,10 +4016,11 @@ spec:
             fv: FV-102
             rate: high
             duration: 600
+      # Inside the release (10 minutes): the purge fans clear the cellar soon after it.
       - name: co2-spread
         type: pause
         metadata:
-          duration: 15m
+          duration: 8m
       - name: check-purge
         type: cc
         metadata:

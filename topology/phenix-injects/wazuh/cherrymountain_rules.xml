@@ -61,12 +61,12 @@
     <group>cm_firewall,</group>
   </rule>
 
-  <!-- Counts every firewall drop, whichever rule above it ended at: if_matched_sid
-       100100 would count only the drops that end at 100100 itself, and a drop at
-       fw-edge (100103) or on a control-system port (100101) never does. With no if_sid,
-       Wazuh makes this rule a child of every rule of the group that is defined above
-       it, so it must stay below them. ignore: one alert a minute; the packets in
-       between alert as their own rule. -->
+  <!-- Counts every drop at fw-ot and fw-edge, whichever rule above it ended at (100106
+       counts dmz-vpn's): if_matched_sid 100100 would count only the drops that end at
+       100100 itself, and a drop at fw-edge (100103) or on a control-system port
+       (100101) never does. With no if_sid, Wazuh makes this rule a child of every rule
+       of the group that is defined above it, so it must stay below them. ignore: one
+       alert a minute; the packets in between alert as their own rule. -->
   <rule id="100104" level="10" frequency="10" timeframe="60" ignore="60">
     <if_matched_group>cm_firewall</if_matched_group>
     <same_source_ip />
@@ -80,6 +80,14 @@
     <hostname>^dmz-vpn$</hostname>
     <description>dmz-vpn refused to forward vendor tunnel traffic ($(srcip) to $(dstip) $(protocol)/$(dstport)): the vendor peer may reach dmz-jump on TCP 443 only.</description>
     <group>cm_vendor,cm_wireguard,cm_blocked_conduit,</group>
+  </rule>
+
+  <!-- The scan alert for the vendor tunnel, as 100104 is for the firewalls. -->
+  <rule id="100106" level="12" frequency="10" timeframe="60" ignore="60">
+    <if_matched_sid>100105</if_matched_sid>
+    <same_source_ip />
+    <description>dmz-vpn refused ten packets from vendor tunnel address $(srcip) in a minute (a scan through the tunnel).</description>
+    <group>cm_vendor,cm_wireguard,cm_scan,</group>
   </rule>
 
   <!-- ===== Vendor WireGuard tunnel (dmz-vpn) ===== -->
@@ -215,7 +223,7 @@
     <group>cm_vendor,cm_guacamole,cm_vendor_session,</group>
   </rule>
 
-  <!-- A recording is written while its session runs, so a modification is normal; deleting one destroys evidence. -->
+  <!-- Deleting a recording destroys evidence. Its growth raises no event: the agent does not check it (agent-conf/dmz.conf). -->
   <rule id="100314" level="12">
     <if_sid>553</if_sid>
     <field name="file">^/var/lib/cm-guacamole/recordings/</field>
