@@ -286,6 +286,77 @@ def suricata_pcap(path: Path) -> None:
     wrpcap(str(path), b.packets)
 
 
+def coil_writes_pcap(path: Path) -> dict[int, set[int]]:
+    """Coil writes at the edges of what 9000171 to 9000173 watch, one session each, from
+    the EWS (which 9000110 allows) and from scada-fuxa. Returns the sids to expect by
+    source port."""
+    utilities, cellar = "10.20.10.14", "10.20.10.12"
+    b: Builder = Builder()
+    expected: dict[int, set[int]] = {}
+
+    def one(first: int) -> bytes:
+        return mbap(1, bytes([5]) + struct.pack(">HH", first, 0))
+
+    def many(first: int, count: int) -> bytes:
+        data: bytes = bytes((count + 7) // 8)
+        return mbap(1, bytes([15]) + struct.pack(">HHB", first, count, len(data)) + data)
+
+    cases: list[tuple[str, bytes, set[int]]] = [
+        # The RIO output image starts at coil 800.
+        (utilities, one(799), set()),
+        (utilities, one(800), {9000171}),
+        (utilities, many(792, 8), set()),
+        (utilities, many(796, 16), {9000171}),
+        # The CO2 shutoff reset is coil 11.
+        (utilities, one(10), set()),
+        (utilities, one(11), {9000172}),
+        (utilities, one(12), set()),
+        (utilities, many(8, 3), set()),
+        (utilities, many(8, 4), {9000172}),
+        (utilities, many(12, 4), set()),
+        # ... also as the second request of one segment.
+        (utilities, mbap(1, bytes([3]) + struct.pack(">HH", 0, 1)) + one(11), {9000172}),
+        # The entry permits are coils 35 to 40.
+        (cellar, one(34), set()),
+        (cellar, one(35), {9000173}),
+        (cellar, one(40), {9000173}),
+        (cellar, one(41), set()),
+        (cellar, many(30, 5), set()),
+        (cellar, many(30, 6), {9000173}),
+        (cellar, many(30, 20), {9000173}),
+        (cellar, many(41, 3), set()),
+        # Reads of the same coils are normal.
+        (utilities, mbap(1, bytes([1]) + struct.pack(">HH", 0, 16)), set()),
+        (cellar, mbap(1, bytes([1]) + struct.pack(">HH", 0, 64)), set()),
+    ]
+    for server, request, alerts in cases:
+        b.tcp("10.20.30.12", server, 502, request)
+        expected[b.port] = alerts
+    for server, request in ((utilities, one(11)), (utilities, many(8, 4)), (cellar, one(36)), (cellar, many(35, 6))):
+        b.tcp("10.20.30.10", server, 502, request)
+        expected[b.port] = set()
+    wrpcap(str(path), b.packets)
+    return expected
+
+
+def two_breaker_requests_pcap(path: Path) -> tuple[int, int]:
+    """Two DNP3 requests from utility-derms in which BO 4, a DER enable that is allowed,
+    hides a breaker behind it: BO 2 in a second object, and BO 3 as the second point of
+    one object. Returns their source ports."""
+    crob: bytes = bytes([0x41, 0x01]) + struct.pack("<II", 100, 100) + bytes([0x00])
+    head: bytes = bytes([0xC1, 0xC1, 5])
+    b: Builder = Builder()
+    ports: list[int] = []
+    for request in (
+        head + bytes([0x0C, 0x01, 0x17, 0x01, 0x04]) + crob + bytes([0x0C, 0x01, 0x17, 0x01, 0x02]) + crob,
+        head + bytes([0x0C, 0x01, 0x17, 0x02, 0x04]) + crob + bytes([0x03]) + crob,
+    ):
+        b.tcp("192.0.2.10", "10.20.15.10", 20000, dnp3_frame(0xC4, 4, 3, request))
+        ports.append(b.port)
+    wrpcap(str(path), b.packets)
+    return ports[0], ports[1]
+
+
 def mirror_plan() -> dict[ipaddress.IPv4Network, int]:
     """Network -> a VLAN number, for the VLANs the mirror app listens on
     (scenario-full.yml) with the subnets the topologies give them. The numbers are

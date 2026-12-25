@@ -118,6 +118,26 @@ def test_every_rule_fires_on_mirrored_traffic(tmp_path: Path) -> None:
 
 
 @needs_suricata
+def test_the_life_safety_rules_match_their_coils_and_no_others(tmp_path: Path) -> None:
+    """Suricata counts Modbus addresses from 1, so a rule names the coil's PDU address + 1."""
+    expected = detection_pcaps.coil_writes_pcap(tmp_path / "t.pcap")
+    fired: dict[int, set[int]] = {port: set() for port in expected}
+    for event in suricata_events(tmp_path / "t.pcap", tmp_path / "log"):
+        fired[event["src_port"]].add(int(event["alert"]["signature_id"]))
+    assert fired == expected
+
+
+@needs_suricata
+def test_a_breaker_command_in_a_second_object_is_seen(tmp_path: Path) -> None:
+    """The rules test every object of a DNP3 request, and the first point of each."""
+    second_object, second_point = detection_pcaps.two_breaker_requests_pcap(tmp_path / "t.pcap")
+    fired: dict[int, set[int]] = {second_object: set(), second_point: set()}
+    for event in suricata_events(tmp_path / "t.pcap", tmp_path / "log"):
+        fired[event["src_port"]].add(int(event["alert"]["signature_id"]))
+    assert fired == {second_object: {9000137, 9000138}, second_point: {9000137}}
+
+
+@needs_suricata
 def test_the_rules_fire_on_sessions_that_were_open_before_suricata(tmp_path: Path) -> None:
     """Malcolm is up 10 to 15 minutes after the pollers, which keep one TCP session open.
     Only 9000143 needs the handshake: it matches the SYN itself."""
@@ -203,3 +223,12 @@ def test_zeek_sees_the_attacks_on_open_sessions(tmp_path: Path) -> None:
     detection_pcaps.open_sessions_pcap(tmp_path / "t.pcap", server_first=True)
     raised = {notice["note"] for notice in zeek_notices(tmp_path / "t.pcap", tmp_path / "log")}
     assert raised == {"CherryMountain::Life_Safety_Write", "CherryMountain::DNP3_Breaker_Command"}
+
+
+@needs_zeek
+def test_zeek_sees_a_breaker_command_anywhere_in_a_request(tmp_path: Path) -> None:
+    """The cover for the point that the Suricata rules do not see."""
+    detection_pcaps.two_breaker_requests_pcap(tmp_path / "t.pcap")
+    notices = zeek_notices(tmp_path / "t.pcap", tmp_path / "log")
+    assert {notice["note"] for notice in notices} == {"CherryMountain::DNP3_Breaker_Command"}
+    assert [output for output in ("output 2", "output 3") if any(output in notice["msg"] for notice in notices)] == ["output 2", "output 3"]

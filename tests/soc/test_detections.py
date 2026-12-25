@@ -118,9 +118,13 @@ def test_life_safety_addresses_match_plantgen(repo: Path) -> None:
     assert '$server=10.20.10.15, $fc=1, $address=10, $name="load_shed"' in zeek
     assert '$server=10.20.10.14, $fc=1, $address=9, $name="co2_shutoff"' in zeek
     assert "$first=35, $last=40" in zeek and "$first=11, $last=11" in zeek
-    rules = RULES.read_text()
-    assert 'content:"|05 00 0b|"' in rules  # coil 11
-    assert "byte_test:1,>=,35,9; byte_test:1,<=,40,9;" in rules
+    # Suricata counts Modbus addresses from 1 (modbus-keyword.rst), and the ends of a
+    # range are not in it. The RIO output image starts at %QX100.0, coil 800.
+    assert by_tag["CEL.FV101.TV01.CMD"]["slave_pdu_address"] == 800
+    reset = by_tag["UTL.CO2.XC01.RESET"]["slave_pdu_address"]
+    for sid, address in ((9000171, ">800"), (9000172, f"{reset + 1}"), (9000173, f"{permits[0]}<>{permits[-1] + 2}")):
+        rule = next(line for line in rule_lines() if f"sid:{sid};" in line)
+        assert f"modbus: access write coils, address {address};" in rule, sid
 
 
 def test_the_dnp3_master_is_the_utility_derms_address(repo: Path) -> None:
