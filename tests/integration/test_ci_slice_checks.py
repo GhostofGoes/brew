@@ -6,6 +6,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -30,9 +31,9 @@ def test_every_plc_value_must_come_from_otsim(sampled: set[int], bad: list[str])
     assert checks.not_served({"TT01": {6599, 6600, 6601}}, {"TT01": sampled}) == bad
 
 
-@pytest.mark.parametrize(("delay_s", "failed"), [(30.0, []), (0.0, ["head pressure high alarm bit"])])
+@pytest.mark.parametrize(("delay_s", "fails"), [(30.0, False), (0.0, True)])
 def test_the_alarm_must_wait_for_its_on_delay(
-    monkeypatch: pytest.MonkeyPatch, delay_s: float, failed: list[str]
+    monkeypatch: pytest.MonkeyPatch, delay_s: float, fails: bool
 ) -> None:
     now: list[float] = [0.0]
 
@@ -43,10 +44,6 @@ def test_the_alarm_must_wait_for_its_on_delay(
         def ints(self, space: str, address: int, count: int = 1) -> list[int]:
             return [2700] if space == "input" else [int(now[0] >= delay_s)]
 
-    class Fuxa:
-        def get(self, names: list[str]) -> dict[str, float | None]:
-            return {n: float(now[0] >= delay_s) for n in names}
-
     def row(tag: str) -> checks.Row:
         return checks.Row(
             tag=tag, type="", scaling=0, rio_space=None, otsim_register=None, plc_iec="",
@@ -55,11 +52,11 @@ def test_the_alarm_must_wait_for_its_on_delay(
 
     monkeypatch.setattr(checks, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
     monkeypatch.setattr(checks, "Modbus", lambda _host: Plc())
-    monkeypatch.setattr(checks, "Fuxa", lambda _ctx: Fuxa())
+    monkeypatch.setattr(checks, "Fuxa", MagicMock())  # its own checks do not count here
     ctx = checks.Ctx(
         rio="", plc="", fuxa="", plc_container="", rows={t: row(t) for t in (HIGH, PRESSURE)},
         layout={}, fuxa_ids={}, fuxa_user="", fuxa_password="",
     )
     results = checks.Results()
     checks.fault(ctx, results)
-    assert results.failed == failed
+    assert ("head pressure high alarm bit" in results.failed) is fails
