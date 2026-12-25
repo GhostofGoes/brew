@@ -109,7 +109,10 @@ def test_utility_outage_and_return(power: PowerFederate) -> None:
             {"event": {"type": "utility-breaker", "params": {"action": "close"}}}
         )
     )
-    for _ in range(int(power.settings.retransfer_s) + 5):
+    for _ in range(int(power.settings.retransfer_s) - 5):
+        power.step(1.0)
+    assert power.grid.on_emergency  # the utility has to prove itself first
+    for _ in range(10):
         power.step(1.0)
     assert not power.grid.on_emergency and power.energized["msb"]
     assert not power.grid.pv_connected  # IEEE 1547 return-to-service delay
@@ -326,6 +329,34 @@ def test_the_battery_runs_only_while_both_enables_are_on(
     power.write(f"bess-pcs.{point}", 0)
     power.step(1.0)
     assert power.grid.bess_kw == 0.0
+
+
+@pytest.mark.parametrize(
+    ("soc_pct", "command_kw", "bess_kw"),
+    [(10.5, 50.0, 50.0), (10.0, 50.0, 0.0), (94.5, -50.0, -50.0), (95.0, -50.0, 0.0)],
+)
+def test_the_battery_stops_at_10_and_at_95_percent(
+    power: PowerFederate, soc_pct: float, command_kw: float, bess_kw: float
+) -> None:
+    """The PCS has its own limits: a rogue dispatch cannot run the battery flat."""
+    _load(power, 1.0)
+    power.write("bess-pcs.p_sp_kw", command_kw)
+    power.grid.soc_pct = soc_pct
+    power.step(1.0)
+    assert power.grid.bess_kw == bess_kw
+
+
+@pytest.mark.parametrize(("site_pct", "utility_pct"), [(100.0, 30.0), (30.0, 100.0)])
+def test_the_lower_pv_limit_holds(power: PowerFederate, site_pct: float, utility_pct: float) -> None:
+    """plc-power and the utility each have a limit. A site limit of 100 % must not
+    undo the utility's curtailment, nor the other way round."""
+    power.apply_input("weather/ghi.wm2", 900.0)
+    power.step(1.0)
+    assert power.grid.pv_kw > 60.0
+    power.write("pv-inverter.site_limit_pct", site_pct)
+    power.write("pv-inverter.utility_limit_pct", utility_pct)
+    power.step(1.0)
+    assert power.grid.pv_kw == pytest.approx(30.0)
 
 
 # -- the ATS controller clock (DESIGN.md §7.3, §9.4) --------------------------------------

@@ -329,6 +329,20 @@ def test_values_keep_their_type_when_a_plc_writes(name: str) -> None:
     check()
 
 
+def test_the_event_api_listens_on_loopback_only() -> None:
+    """It starts leaks and outages without a login. Exercise staff reach it through
+    phenix's tunnel; no host of the range may (DESIGN.md §15.3)."""
+    fed = build(HelicsConfig.load(FULL), "weather")
+    assert isinstance(fed, WeatherFederate)
+    fed.settings.event_api_port = 0
+    assert fed.start_api("full") > 0
+    assert fed.api is not None and fed.api.server is not None
+    try:
+        assert fed.api.server.server_address[0] == "127.0.0.1"
+    finally:
+        fed.api.close()
+
+
 def test_health_tells_a_running_federate_from_a_waiting_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

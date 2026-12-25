@@ -141,6 +141,56 @@ def test_the_highest_sensor_trips_the_tiers(full: HelicsConfig) -> None:
     assert vals["building/vent.co2_shutoff_ok"] == 0.0
 
 
+@pytest.mark.parametrize("room", ["cellar", "tank"])
+def test_the_exhaust_runs_from_tier_1_until_the_air_is_clear(full: HelicsConfig, room: str) -> None:
+    """The purge fans (cellar) and the area exhaust (the other rooms) start at 5,000 ppm
+    and stop below 3,500 ppm. A later start leaves people in tier 1 without ventilation,
+    and one limit for both would start and stop the fans every few minutes."""
+    bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
+    sensors, fan = ((1, 2, 3, 4), "purge_fan_1") if room == "cellar" else ((5,), "area_exhaust")
+    if room == "tank":
+        _event(bld, "co2-leak", zone="tank", rate="medium", duration=300)
+    seen: set[bool] = set()
+    running = False
+    for second in range(3600):
+        bld.apply_input("cellar/co2.vent_gps", 60.0 if room == "cellar" and second < 300 else 0.0)
+        bld.step(1.0)
+        vals = bld.values()
+        ppm = max(float(vals[f"building/bas-vent.co2_{n}_ppm"]) for n in sensors)
+        running = ppm >= 5000.0 or (running and ppm >= 3500.0)
+        assert vals[f"building/bas-vent.{fan}"] is running, (second, ppm)
+        seen.add(running)
+    assert seen == {False, True} and not running
+
+
+def test_the_purge_fans_need_ep1(full: HelicsConfig) -> None:
+    """While EP-1 is dark nothing clears the cellar: the fans that bas-vent commands on
+    move no air."""
+    ppm: dict[bool, float] = {}
+    for live in (True, False):
+        bld = build(full, "building")
+        assert isinstance(bld, BuildingFederate)
+        bld.cel.co2_ppm = 20000.0
+        bld.apply_input("power/bus.ep1.energized", live)
+        for _ in range(600):
+            bld.step(1.0)
+        vals = bld.values()
+        assert vals["building/bas-vent.purge_fan_1"] is True
+        assert vals["building/bas-vent.purge_fan_1_status"] is live
+        ppm[live] = bld.cel.co2_ppm
+    assert ppm[True] < 0.5 * ppm[False]
+
+
+def test_the_makeup_air_starts_with_the_kettle_hood(full: HelicsConfig) -> None:
+    """Without it the hood's exhaust pulls the building under the outside pressure."""
+    bld = build(full, "building")
+    for heat_kw, runs in ((0.0, False), (60.0, True), (0.0, False)):
+        bld.apply_input("brewhouse/hood.heat_kw", heat_kw)
+        bld.step(1.0)
+        assert bld.values()["building/bas-vent.mua_enable"] is runs
+
+
 def test_a_supply_leak_comes_out_of_the_bulk_tank(full: HelicsConfig) -> None:
     """What a leak puts into a room leaves the header and the tank, so the header
     pressure falls and the stones and the filler notice."""
@@ -255,6 +305,11 @@ def test_bess_thermal_event_trips_the_pcs(full: HelicsConfig) -> None:
     _event(pwr, "bess-thermal")
     for _ in range(150):
         pwr.step(1.0)
+        if pwr.grid.bess_fault:
+            break
+    assert 140.0 <= pwr.grid.cell_f < 142.0 and pwr.grid.offgas_ppm == 0.0
+    for _ in range(90):
+        pwr.step(1.0)
     vals = pwr.values()
     assert vals["power/bess-pcs.cell_temp_f"] > 176.0
     assert vals["power/bess-pcs.offgas_ppm"] > 50.0
@@ -294,6 +349,25 @@ def test_boiler_header_stays_under_the_section_iv_safety_valve(full: HelicsConfi
         utl.step(1.0)
     assert utl.blr.psig == BOILER_MAWP_PSIG
     assert utl.truth()["utilities"]["boiler_safety_lifts"] >= 1
+
+
+@pytest.mark.parametrize("cause", ["low water", "a tripped feeder"])
+def test_the_boiler_does_not_fire_without_water_or_power(full: HelicsConfig, cause: str) -> None:
+    """The low-water cutoff is a hardwired trip (DESIGN.md §6.3): a PLC or an attacker
+    that enables the boiler does not fire it dry."""
+    utl = build(full, "utilities")
+    assert isinstance(utl, UtilitiesFederate)
+    utl.apply_input("brewhouse/steam.demand_kw", 100.0)
+    for stopped in (False, True, False):
+        if cause == "low water":
+            _event(utl, "low-water", action="trip" if stopped else "clear")
+        else:
+            utl.apply_input("power/bus.boiler.energized", not stopped)
+        utl.write("boiler.enable", True)
+        utl.write("boiler.pressure_sp_psig", 12.0)
+        for _ in range(10):
+            utl.step(1.0)
+        assert (utl.blr.power_kw == 0.0) is stopped
 
 
 @pytest.mark.parametrize(
