@@ -395,8 +395,7 @@ The range is a real control system around a simulated plant. Physics runs in
 HELICS federates, ot-sim devices present it as field I/O, OpenPLC programs
 control it, and FUXA supervises it. Around that sit the network's zones and
 firewalls, the blue team's sensors, the vendor's way in, and the white cell's
-tools. phenix builds and runs all of it from the files in
-[topology/](topology/README.md).
+tools. phenix builds and runs all of it from the files in this repository.
 
 ```mermaid
 flowchart TB

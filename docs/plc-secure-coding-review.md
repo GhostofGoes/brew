@@ -10,7 +10,8 @@ with the practices is future work
 ([FUTURE_WORK.md](FUTURE_WORK.md#plc-programs-that-follow-the-top-20-secure-plc-coding-practices)).
 
 File and line references are to the tree at commit `aa1685a6`, before the fixes
-below; `git show aa1685a6:<path>` shows a cited line.
+below; `git show aa1685a6:<path>` shows a cited line. That commit has no `topology/` or
+`docs/` directory (drop the prefix), and `images/` was `phenix-images/`.
 
 ## Since the review
 
