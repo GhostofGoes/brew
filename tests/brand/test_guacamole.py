@@ -70,3 +70,11 @@ def test_the_image_carries_the_containers_the_compose_file_names() -> None:
     found = re.search(r"for ref in (.+?); do", build)
     assert found is not None
     assert sorted(found.group(1).split()) == sorted(s["image"] for s in COMPOSE["services"].values())
+
+
+def test_guacamoles_java_stays_off_avx_512() -> None:
+    """The Java of the 1.6.0 image (21.0.7) has CVE-2026-114938. A newer image may have a fixed
+    Java: then look, and drop the setting with this test."""
+    service: dict[str, Any] = COMPOSE["services"]["guacamole"]
+    assert service["image"] == "guacamole/guacamole:1.6.0"
+    assert "-XX:UseAVX=2" in service["environment"]["CATALINA_OPTS"].split()
