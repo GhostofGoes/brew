@@ -5043,9 +5043,10 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
 - **SOC tests (the `cm-soc-tests` hook).** The Wazuh decoders and rules against
   sample lines, the Suricata rules and the Zeek script against the topology's
   addresses, and against synthetic traffic in Suricata and in Malcolm's Zeek
-  image where they are installed (as in CI), the vendor-path scripts, the
-  validators of the SCORCH runs, `cm-load-images`, and the time and name servers
-  of ot-svc and inet-traffic. One
+  image where they are installed (as in CI), the vendor-path scripts, the container
+  stack of dmz-jump as its detections need it, the validators of the SCORCH runs,
+  `cm-load-images`, `cm-openplc-provision` against a stand-in of the runtime's web
+  API, and the time and name servers of ot-svc and inet-traffic. One
   test checks that every `cm-*` script a SoH test or SCORCH step of the full
   scenario runs on a VM is injected there by the topology or rendered by the
   app.
