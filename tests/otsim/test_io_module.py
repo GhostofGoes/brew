@@ -50,8 +50,10 @@ while True:
     t = h.helicsFederateRequestTime(fed, t + 0.5)
     h.helicsPublicationPublishDouble(pub, t)
     if h.helicsInputIsUpdated(sub):
-        print(h.helicsInputGetDouble(sub), flush=True)
+        print("value", h.helicsInputGetDouble(sub), flush=True)
 """
+#: So many inputs fill the broker's queue for a lost module within seconds.
+MANY: int = 160
 
 
 def free_port() -> int:
@@ -78,7 +80,11 @@ def wait_for(check: Callable[[], bool], what: str, seconds: float = 40) -> None:
 @pytest.fixture(scope="session")
 def patched(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The directory of an ot-sim package with the patch of the image."""
-    found = re.search(r"^ *git apply <<'EOF'\n(.*?)^ *EOF$", IMAGE.read_text(encoding="utf-8"), re.DOTALL | re.MULTILINE)
+    # phenix drops the blank lines of a build script. A patch that needs them is corrupt.
+    script = re.sub(r"\n\s*(?=\n)", "", IMAGE.read_text(encoding="utf-8"))
+    found = re.search(
+        r"^ *git (apply [^\n]*)<<'EOF'\n(.*?)^ *EOF$", script, re.DOTALL | re.MULTILINE
+    )
     assert found is not None, "images/cm-otsim.yml applies no patch"
     home = tmp_path_factory.mktemp("otsim")
     python = home / "src" / "python"
@@ -86,9 +92,16 @@ def patched(tmp_path_factory: pytest.TempPathFactory) -> Path:
     # A real directory without a repository above it, or git apply skips the files.
     env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(home.parent)}
     subprocess.run(
-        ["git", "apply", "-"], cwd=home, env=env, check=True, input=textwrap.dedent(found[1]), text=True
+        ["git", *found[1].split(), "-"],
+        cwd=home,
+        env=env,
+        check=True,
+        input=textwrap.dedent(found[2]),
+        text=True,
     )
-    assert "\nFULL_STATUS_STEPS = 1\n" in (python / "otsim" / "io" / "io.py").read_text(encoding="utf-8")
+    assert "\nFULL_STATUS_STEPS = 1\n" in (python / "otsim" / "io" / "io.py").read_text(
+        encoding="utf-8"
+    )
     return python
 
 
@@ -103,29 +116,52 @@ class Federation:
         self.run.mkdir()
         self.procs: list[subprocess.Popen[bytes]] = []
         self.config = home / "config.xml"
+        self.configure()
+
+    def configure(self, inputs: int = 1) -> None:
+        """The module reads the value of peer ``a``, ``inputs`` times."""
+        reads = "".join(
+            f"<subscription><key>a</key><type>double</type><tag>a{n}</tag></subscription>"
+            for n in range(inputs)
+        )
         self.config.write_text(
             f"""<ot-sim><io name="io">
                  <broker-endpoint>tcp://127.0.0.1:{self.port}</broker-endpoint>
                  <federate-name>rio</federate-name>
-                 <subscription><key>a</key><type>double</type><tag>a</tag></subscription>
+                 {reads}
                </io></ot-sim>""",
             encoding="utf-8",
         )
 
     def start(self, log: str, *argv: str, **env: str) -> subprocess.Popen[bytes]:
         with (self.home / log).open("wb") as out:
-            proc = subprocess.Popen(argv, stdout=out, stderr=subprocess.STDOUT, env={**os.environ, **env})
+            proc = subprocess.Popen(
+                argv, stdout=out, stderr=subprocess.STDOUT, env={**os.environ, **env}
+            )
         self.procs.append(proc)
         return proc
 
     def broker(self, count: int) -> None:
-        self.start("broker", str(BROKER), f"-f{count}", f"--port={self.port}", "--ipv4", "--loglevel=connections")
+        self.start(
+            "broker",
+            str(BROKER),
+            f"-f{count}",
+            f"--port={self.port}",
+            "--ipv4",
+            "--loglevel=connections",
+        )
 
     def peers(self) -> None:
-        for name, other in (("a", "b"), ("b", "a")):
-            self.start(name, sys.executable, "-c", PEER, name, other, str(self.port))
-            # One after the other: the broker drops the first one when it refuses another.
-            wait_for(lambda name=name: name in self.log("broker"), f"peer {name}")
+        # One after the other: the broker drops the first one when it refuses another.
+        self.peer("a", "b")
+        self.peer("b", "a")
+
+    def peer(self, name: str, other: str) -> None:
+        self.start(name, sys.executable, "-c", PEER, name, other, str(self.port))
+        wait_for(
+            lambda: f"registering federate {name}(" in self.log("broker"),
+            f"peer {name}",
+        )
 
     def io(self, log: str = "io") -> subprocess.Popen[bytes]:
         return self.start(
@@ -137,12 +173,22 @@ class Federation:
 
     def log(self, name: str) -> str:
         path = self.home / name
-        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        return (
+            path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        )
 
     def values_pass(self) -> None:
-        """Both peers read new values of the other one."""
-        before = {name: len(self.log(name)) for name in "ab"}
-        wait_for(lambda: all(len(self.log(n)) > before[n] + 8 for n in "ab"), "values between the peers", 15)
+        """Both peers read new values of the other one. (HELICS logs there too.)"""
+
+        def read(name: str) -> int:
+            return self.log(name).count("\nvalue ")
+
+        before = {name: read(name) for name in "ab"}
+        wait_for(
+            lambda: all(read(n) >= before[n] + 3 for n in "ab"),
+            "values between the peers",
+            10,
+        )
 
 
 @pytest.fixture
@@ -157,26 +203,70 @@ def federation(tmp_path: Path, patched: Path) -> Iterator[Federation]:
 def test_sigterm_leaves_the_running_federation(federation: Federation) -> None:
     """Without the goodbye the broker queues for the lost one until it is full, and
     then passes nothing between the others."""
+    federation.configure(MANY)
     federation.broker(3)
     federation.peers()
     io = federation.io()
-    wait_for(lambda: "entered execution mode" in federation.log("io"), "running federation")
+    wait_for(
+        lambda: "entered execution mode" in federation.log("io"), "running federation"
+    )
     federation.values_pass()
     assert "got disconnect" not in federation.log("broker")
     io.send_signal(signal.SIGTERM)
     assert io.wait(9) == 0, "the CPU module kills it after 10 s"
-    wait_for(lambda: "got disconnect" in federation.log("broker"), "goodbye at the broker", 5)
+    wait_for(
+        lambda: "got disconnect" in federation.log("broker"), "goodbye at the broker", 5
+    )
+    time.sleep(10)  # the queue of a lost one would be full by now: the next test
     federation.values_pass()
 
 
-def test_sigterm_ends_a_module_that_waits_for_the_others(federation: Federation) -> None:
+def test_a_killed_module_stops_the_values_of_the_others(federation: Federation) -> None:
+    """What the goodbye is for, and that ``values_pass`` can tell."""
+    federation.configure(MANY)
+    federation.broker(3)
+    federation.peers()
+    io = federation.io()
+    wait_for(
+        lambda: "entered execution mode" in federation.log("io"), "running federation"
+    )
+    federation.values_pass()
+    io.kill()
+    time.sleep(10)
+    with pytest.raises(AssertionError, match="no values between the peers"):
+        federation.values_pass()
+
+
+def test_sigterm_ends_a_module_that_waits_for_the_others(
+    federation: Federation,
+) -> None:
     federation.broker(2)
     io = federation.io()
-    wait_for(lambda: "entering execution mode" in federation.log("io"), "waiting module")
+    wait_for(
+        lambda: "entering execution mode" in federation.log("io"), "waiting module"
+    )
     time.sleep(1)
     io.send_signal(signal.SIGTERM)
     io.wait(9)
-    assert not list(federation.run.iterdir()), "it was in no running federation"
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGKILL])
+def test_a_module_that_ends_before_the_federation_runs_does_not_join_again(
+    federation: Federation, sig: signal.Signals
+) -> None:
+    """The broker knows its name already. The CPU module tried until the federation
+    ran, and then the refused try cost the federate that had joined first."""
+    federation.broker(3)
+    federation.peer("a", "b")
+    io = federation.io()
+    wait_for(
+        lambda: "entering execution mode" in federation.log("io"), "waiting module"
+    )
+    io.send_signal(sig)
+    io.wait(9)
+    assert federation.io("again").wait(20) == EXIT_NO_RESTART
+    federation.peer("b", "a")
+    federation.values_pass()
 
 
 def test_a_killed_module_does_not_try_to_join_again(federation: Federation) -> None:
@@ -184,7 +274,9 @@ def test_a_killed_module_does_not_try_to_join_again(federation: Federation) -> N
     federation.broker(3)
     federation.peers()
     io = federation.io()
-    wait_for(lambda: bool(list(federation.run.iterdir())), "note of the running federation")
+    wait_for(
+        lambda: "entered execution mode" in federation.log("io"), "running federation"
+    )
     io.kill()
     io.wait()
     again = federation.io("again")
@@ -193,7 +285,9 @@ def test_a_killed_module_does_not_try_to_join_again(federation: Federation) -> N
     federation.values_pass()
 
 
-def test_a_module_without_a_broker_ends_to_be_started_again(federation: Federation) -> None:
+def test_a_module_without_a_broker_ends_to_be_started_again(
+    federation: Federation,
+) -> None:
     """The first start: the range's broker may come up after the devices."""
     assert federation.io().wait(60) == 1
     assert not list(federation.run.iterdir())
