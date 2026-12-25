@@ -447,9 +447,9 @@ finding to a design choice.
   per bbl of beer (IQR 6.2–12.1, n=89). Best-practice large breweries reach
   about 3.5–5.
 - *What the range uses,* all-electric with steam from an electric boiler:
-  about 340 MWh/yr and an average load of about 39 kW, measured over two
+  about 330 MWh/yr and an average load of about 38 kW, measured over two
   simulated weeks ([§7.2](#72-loads-notional-checked-against-54)).
-  - Those weeks have two double-brew days each. That is 108 kWh/bbl at about
+  - Those weeks have two double-brew days each. That is 106 kWh/bbl at about
     3,100 bbl/yr. At the 2,500 bbl/yr of [§3.1](#31-site-and-capacity) it would
     be about 130 kWh/bbl, because most of the loads do not follow the brews.
     Both are below the peer-median equivalent.
@@ -1166,7 +1166,7 @@ flowchart TB
 
 | Load | Rated kW | What it does in a simulated week | July week, kWh | January week, kWh | MWh/yr |
 |---|---:|---|---:|---:|---:|
-| Electric steam boiler | 200 | Two double-brew days, up to 188 kW; 90 to 105 kWh on a day without a brew, for the header's losses and the hot liquor tank | 1,882 | 2,038 | 102 |
+| Electric steam boiler | 200 | Two double-brew days, up to 188 kW; 90 to 105 kWh on a day without a brew, for the header's losses and the hot liquor tank | 1,732 | 1,893 | 95 |
 | Glycol chiller (2 stages) + pumps (EP-1) | 22 | The pumps run all the time, the stages for the jackets, the crashes, and the knockouts | 534 | 350 | 23 |
 | Bottling line + conveyors | 25 | Five packaging shifts (06:00–14:30), as long as there is beer | 353 | 354 | 18 |
 | Keg washer heater | 12 | The same shifts | 125 | 125 | 7 |
@@ -1178,8 +1178,8 @@ flowchart TB
 | Cold room condensing unit, incl. defrost and evaporator fans (EP-1) | 3 | Cycles on the room temperature | 186 | 186 | 10 |
 | Lighting, plugs, office IT (LP-1) | 16 | 16 kW while the taproom is open (11:00–22:00), else 4 kW | 1,596 | 1,596 | 83 |
 | OT and network racks (EP-1) | 2 | Continuous | 336 | 336 | 18 |
-| RO skid, dosing, misc. | 4 | On demand, 6 h a week; 0.3 kW at rest | 74 | 74 | 4 |
-| **Total** | **332 nameplate** | | **6,756** | **6,260** | **about 340** |
+| RO skid, dosing, misc. | 4 | On demand, 5 h a week; 0.3 kW at rest | 70 | 70 | 4 |
+| **Total** | **332 nameplate** | | **6,602** | **6,113** | **about 330** |
 
 - **Where the figures come from.** Two offline runs of the whole plant on
   2026-12-25: the seven federates of the full variant in one process, one step a
@@ -1400,10 +1400,10 @@ Notes and disclosures:
     while SV-SGT also carries SG's demand charges.
 - **Effective cost.** Over a year like the two weeks of
   [§7.2](#72-loads-notional-checked-against-54) (four months like the July week,
-  eight like the January week) the plant imports about 228 MWh of its 340 MWh,
+  eight like the January week) the plant imports about 220 MWh of its 330 MWh,
   and the PV covers the rest. At a billed peak of 170 kW in every month, a load
-  factor of 15%, SV-SGT works out to about $90k/yr, or $0.40/kWh. Demand charges
-  are 72% of that. This is intentional: it makes peak shaving and load shifting
+  factor of 15%, SV-SGT works out to about $89k/yr, or $0.41/kWh. Demand charges
+  are 73% of that. This is intentional: it makes peak shaving and load shifting
   economically visible in exercises. Each 50 kW of shaved peak saves about
   $19k/yr. Without the battery those weeks would bill 215 and 240 kW, about $23k
   a year more in demand charges.
@@ -2180,7 +2180,7 @@ values:
 | CIP verification record | A six-step wash run by the compiled plc-utilities reaches 174 °F and is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min over the wash, and at its end a rinse under 5 mS/cm and 4 min of sanitizer), three times in a row; the same wash with the boiler tripped, or the steam valve stuck shut, alarms in the caustic step and is not verified; a wash that stops after its caustic and a 2 min rinse are logged and not verified |
 | Fill level (NIST HB 133 Table 2-6, 27 CFR 25.142(d)) | 5,000+ bottles in a shift: rejects below 11.5 fl oz under 1 %, lot mean at or above 12 fl oz, quarterly barrel-equivalent variance inside 0.5 %, packaged barrels per the 25.158 case table |
 | 12 h offline run | 2 brews, 8,415 bottles and 97 kegs, 170 kW billed peak; the line stood without beer for about 3.5 of its 8.5 h |
-| 7 days offline, a week in July and one in January | 4 brews and 6,756 and 6,260 kWh of load, billed peak 170 kW in both ([§7.2](#72-loads-notional-checked-against-54)) |
+| 7 days offline, a week in July and one in January | 4 brews and 6,602 and 6,113 kWh of load, billed peak 170 kW in both ([§7.2](#72-loads-notional-checked-against-54)) |
 | 24 h under HELICS (3.6.1; the seven federates and a broker, each a process, on one machine; `--no-realtime`, so the day took 100 minutes; the building federate at 1 s) | All seven stepped to the end and exited with 0; no federate went silent; memory flat at 47 to 52 MB each (power 84 MB); 2 brews, 8,313 bottles, 166 kegs, 218 kW peak (the demand target was 250 kW then), the bottles and kegs exactly as in an offline run of the same day. It says nothing about the real-time pacing or the ot-sim devices |
 
 The IBU check uses the published Tinseth formula; Brewtarget itself was not
