@@ -184,29 +184,30 @@ event bacnet_apdu_header(c: connection, is_orig: bool, bvlc_function: count,
                          pdu_type: count, pdu_service: count, invoke_id: count,
                          result_code: count)
     {
-    # Only requests count. The ICSNPP analyzer reports both directions.
-    if ( ! is_orig )
-        return;
-
-    local src = c$id$orig_h;
+    # The sender of the packet, not of the connection: BACnet/IP uses UDP 47808 on both
+    # ends, so Zeek's originator is whichever host spoke first, and a device that answers
+    # a Who-Is with a unicast I-Am speaks before the host that writes to it. A device's
+    # reply has none of the functions, nor the PDU type, tested below.
+    local src = is_orig ? c$id$orig_h : c$id$resp_h;
+    local dst = is_orig ? c$id$resp_h : c$id$orig_h;
 
     if ( bvlc_function in bbmd_management_functions && src !in bbmd_hosts )
-        NOTICE([$note=BACnet_BBMD_Management, $conn=c,
-                $msg=fmt("%s from %s to %s (only the BBMDs manage the BDT)", bvlc_name(bvlc_function), src, c$id$resp_h),
-                $identifier=cat(src, c$id$resp_h, bvlc_function),
+        NOTICE([$note=BACnet_BBMD_Management, $conn=c, $src=src, $dst=dst,
+                $msg=fmt("%s from %s to %s (only the BBMDs manage the BDT)", bvlc_name(bvlc_function), src, dst),
+                $identifier=cat(src, dst, bvlc_function),
                 $suppress_for=5min]);
 
     if ( bvlc_function == bvlc_forwarded_npdu && src !in bbmd_hosts )
-        NOTICE([$note=BACnet_Forwarded_NPDU_Unexpected, $conn=c,
-                $msg=fmt("Forwarded-NPDU from %s to %s, which is not a BBMD", src, c$id$resp_h),
-                $identifier=cat(src, c$id$resp_h, "forwarded"),
+        NOTICE([$note=BACnet_Forwarded_NPDU_Unexpected, $conn=c, $src=src, $dst=dst,
+                $msg=fmt("Forwarded-NPDU from %s to %s, which is not a BBMD", src, dst),
+                $identifier=cat(src, dst, "forwarded"),
                 $suppress_for=5min]);
 
     if ( pdu_type == apdu_confirmed_request && pdu_service in write_services && src !in bacnet_writers )
-        NOTICE([$note=BACnet_Write_Unexpected, $conn=c,
+        NOTICE([$note=BACnet_Write_Unexpected, $conn=c, $src=src, $dst=dst,
                 $msg=fmt("BACnet %s from %s to %s",
-                         pdu_service == 15 ? "WriteProperty" : "WritePropertyMultiple", src, c$id$resp_h),
-                $identifier=cat(src, c$id$resp_h, "write"),
+                         pdu_service == 15 ? "WriteProperty" : "WritePropertyMultiple", src, dst),
+                $identifier=cat(src, dst, "write"),
                 $suppress_for=5min]);
     }
 

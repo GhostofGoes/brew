@@ -173,6 +173,11 @@ FORWARDED_NPDU: bytes = bytes.fromhex("81040012") + bytes([10, 20, 30, 10, 0xBA,
 WHO_IS: bytes = bytes.fromhex("810b000c0120ffff00ff1008")
 
 
+I_AM: bytes = bytes.fromhex("810a00150100" + "1000c40200001622" + "05c49100220104")
+#: The WriteProperty above with a destination network in the NPDU, which moves the APDU.
+ROUTED_WRITE: bytes = bytes.fromhex("810a001a" + "012400050101ff") + WRITE_PROPERTY[6:]
+
+
 def FORWARDED_WRITE(original: bytes) -> bytes:  # noqa: N802 (reads like the constants)
     """An Original-Unicast request rewrapped as a Forwarded-NPDU from 10.20.20.10."""
     npdu: bytes = original[4:]
@@ -358,6 +363,27 @@ def zeek_pcap(path: Path) -> None:
         dnp3_frame(0xC4, 4, 3, bytes([0xC1, 0xC1, 5, 0x0C, 0x01, 0x17, 0x01, 0x01]) + crob),
     )
     wrpcap(str(path), b.packets)
+
+
+def bacnet_device_first_pcap(path: Path) -> set[tuple[str, str, str]]:
+    """Devices that speak before the host that writes to them. BACnet/IP uses UDP 47808 on
+    both ends, and a device answers a Who-Is with a unicast I-Am, so Zeek takes the device
+    for the originator of the connection. Returns the notices to expect, as (type, source,
+    destination): scada-fuxa only reads, and bas-fuxa may write."""
+    b: Builder = Builder()
+    for host, device in (("10.20.30.10", "10.30.10.21"), ("10.20.30.10", "10.30.10.22"), ("10.20.30.10", "10.30.10.5"), ("10.30.10.10", "10.30.10.22")):
+        b.udp(host, "255.255.255.255", WHO_IS)
+        b.udp(device, host, I_AM)
+    b.udp("10.20.30.10", "10.30.10.21", WRITE_PROPERTY)
+    b.udp("10.20.30.10", "10.30.10.22", ROUTED_WRITE)
+    b.udp("10.20.30.10", "10.30.10.5", bytes.fromhex("81010004"))
+    b.udp("10.30.10.10", "10.30.10.22", WRITE_PROPERTY)
+    wrpcap(str(path), b.packets)
+    return {
+        ("CherryMountain::BACnet_Write_Unexpected", "10.20.30.10", "10.30.10.21"),
+        ("CherryMountain::BACnet_Write_Unexpected", "10.20.30.10", "10.30.10.22"),
+        ("CherryMountain::BACnet_BBMD_Management", "10.20.30.10", "10.30.10.5"),
+    }
 
 
 if __name__ == "__main__":

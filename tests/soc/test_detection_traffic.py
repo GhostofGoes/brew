@@ -161,3 +161,10 @@ def test_every_notice_fires_on_its_traffic(tmp_path: Path) -> None:
     assert detection_pcaps.EXPECTED_NOTICES <= raised, f"silent notices: {sorted(detection_pcaps.EXPECTED_NOTICES - raised)}"
     # The range's own BACnet discovery (Who-Is to the limited broadcast) is not a notice.
     assert not [notice for notice in notices if "255.255.255.255" in notice.values()], "a notice on the range's normal BACnet discovery"
+
+
+@needs_zeek
+def test_a_bacnet_write_is_seen_after_the_device_spoke_first(tmp_path: Path) -> None:
+    expected = detection_pcaps.bacnet_device_first_pcap(tmp_path / "t.pcap")
+    notices = zeek_notices(tmp_path / "t.pcap", tmp_path / "log")
+    assert {(notice["note"], notice["src"], notice["dst"]) for notice in notices} == expected
