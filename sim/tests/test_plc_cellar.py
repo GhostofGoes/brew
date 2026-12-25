@@ -617,7 +617,9 @@ def test_the_hop_port_is_purged_for_three_minutes_before_a_dose(template: st_eng
     """The manual of a hop doser asks for 3 minutes of purge before the hops go in. The
     purge took 30 s, which filled about a third of the doser's own volume."""
     b = Bench(template)
-    b.scan(3, CEL_SYS_XS01_CO2_OK=1)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1, CEL_DHS_XC01_SEL=3)
+    b.at_rest()
+    b.beer(3, 3.2, 68.0)
     b.scan(610)
     b.plc.set("CEL_DH_XC01_CMD", 1)
     purge = dose = 0
@@ -1111,7 +1113,7 @@ def test_a_dose_with_no_vessel_to_take_it_is_refused_with_the_reason(template: s
     def ask(selection: int) -> tuple[int, int, int]:
         """The reason, the step, and the request, a moment after the operator's button."""
         b.scan(2, CEL_DHS_XC01_SEL=selection, CEL_DH_XC01_CMD=1)
-        return tuple(b.plc.get(f"CEL_{t}") for t in ("DHS_KS01_WHY", "DH_XS01_STEP", "DH_XC01_CMD"))  # type: ignore[return-value]
+        return b.plc.get("CEL_DHS_KS01_WHY"), b.plc.get("CEL_DH_XS01_STEP"), b.plc.get("CEL_DH_XC01_CMD")
 
     assert ask(0) == (5, 0, 0)  # no fermenter selected
     assert ask(9) == (5, 0, 0)  # no such fermenter

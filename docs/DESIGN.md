@@ -887,7 +887,7 @@ and a bare `FV-101` is never used as an instrument tag.
 
 The counts are the full variant's field points (`source: io` in
 `topology/plant/generated/full/tags.json`: analog and binary, read and read-write),
-360 in all. The plant tag database (`plant.yaml`,
+361 in all. The plant tag database (`plant.yaml`,
 [§12.6](#126-plant-tag-database)) is authoritative.
 
 ### 6.5 Alarm philosophy (ISA-18.2)

@@ -439,7 +439,7 @@ def test_wort_stays_in_the_kettle_while_no_fermenter_takes_it() -> None:
     assert fed.proc.kettle.liters == 1000.0
     fed.apply_input("cellar/knockout.path_open", 1.0)
     brew_hours(fed, 0.1)
-    assert fed.output_value("knockout.gpm") > 0.0
+    assert float(fed.output_value("knockout.gpm")) > 0.0
     assert fed.proc.kettle.liters < 900.0
 
 

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 import st_engine
 
-from cherrymountain_sim.cellar import LITERS_PER_BBL
+from cherrymountain_sim.cellar import LITERS_PER_BBL, Fermenter
 from cherrymountain_sim.federate import CellarFederate, HelicsConfig
 from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.plcloop import PlcLink
@@ -182,6 +182,12 @@ def test_an_entry_stops_a_transfer_and_a_bridged_relay_is_seen(plant: Cellar) ->
     assert c.model.transfer_gpm > 0 and [c.get(a) for a in quiet] == [0, 0]
 
 
+def hops(vessel: Fermenter) -> float:
+    """The hop extract in the beer of ``vessel``, which holds some."""
+    assert vessel.state is not None
+    return vessel.state.hop_extract
+
+
 def test_a_dose_reaches_the_beer_of_the_selected_fermenter_alone(plant: Cellar) -> None:
     """The dose changed no vessel: the doser had no selector."""
     c = plant
@@ -191,7 +197,7 @@ def test_a_dose_reaches_the_beer_of_the_selected_fermenter_alone(plant: Cellar) 
     c.put("CEL.DH.XC01.CMD", 1)  # nothing selected
     c.run(120)
     assert c.get("CEL.DHS.KS01.WHY") == 5 and c.get("CEL.DH.XC01.CMD") == 0
-    assert all(fvs[u].state.hop_extract <= x for u, x in before.items())  # type: ignore[union-attr]
+    assert all(hops(fvs[u]) <= x for u, x in before.items())
     c.put("CEL.DHS.XC01.SEL", 2)
     c.put("CEL.DH.XC01.CMD", 1)
     while c.get("CEL.DH.XC01.CMD"):  # plc-cellar clears it when the dose is in
@@ -202,4 +208,4 @@ def test_a_dose_reaches_the_beer_of_the_selected_fermenter_alone(plant: Cellar) 
     assert fv.state is not None
     pounds = (fv.state.hop_extract - before["FV102"]) / fv.cfg.params.hop_creep_yield * fv.liquid_l / LITERS_PER_BBL
     assert pounds == pytest.approx(60.0, rel=0.05)
-    assert all(fvs[u].state.hop_extract <= before[u] for u in ("FV103", "FV104"))  # type: ignore[union-attr]
+    assert all(hops(fvs[u]) <= before[u] for u in ("FV103", "FV104"))

@@ -16,6 +16,7 @@ from cherrymountain_sim.cellar import (
     LITERS_PER_BBL,
     RACK_CO2_KEPT,
     Cellar,
+    Fermenter,
     InitialState,
     Transfer,
 )
@@ -845,6 +846,12 @@ def test_the_hop_port_purge_draws_co2_and_lets_it_into_the_room(fed: CellarFeder
     assert fed.cellar.hop_purge_slpm == 0.0
 
 
+def hops(vessel: Fermenter) -> float:
+    """The hop extract in the beer of ``vessel``, which holds some."""
+    assert vessel.state is not None
+    return vessel.state.hop_extract
+
+
 def test_a_dose_of_hops_reaches_the_fermenter_the_manifold_leads_to(fed: CellarFederate) -> None:
     """A dose changed no vessel."""
     fv = fed.cellar.fermenters
@@ -852,7 +859,7 @@ def test_a_dose_of_hops_reaches_the_fermenter_the_manifold_leads_to(fed: CellarF
     assert set(before) == {"FV102", "FV103", "FV104"}
     fed.write("hopdoser.dose_valve", True)
     fed.step(1.0)
-    assert {u: fv[u].state.hop_extract for u in before} == pytest.approx(before, rel=0.01)  # type: ignore[union-attr]
+    assert {u: hops(fv[u]) for u in before} == pytest.approx(before, rel=0.01)
     fed.write("hopmanifold.fv102", True)
     fed.write("hopmanifold.fv101", True)  # empty: nothing to dose there
     for _ in range(60):
@@ -863,7 +870,7 @@ def test_a_dose_of_hops_reaches_the_fermenter_the_manifold_leads_to(fed: CellarF
     assert dosed.state is not None and not fv["FV101"].filled
     pounds = (dosed.state.hop_extract - before["FV102"]) / dosed.cfg.params.hop_creep_yield
     assert pounds == pytest.approx(2.0, rel=0.03)  # lb/bbl, as the recipe's (test_recipe.py)
-    assert fv["FV104"].state.hop_extract <= before["FV104"]  # type: ignore[union-attr]
+    assert hops(fv["FV104"]) <= before["FV104"]
 
 
 def test_the_cellars_contacts_follow_the_cip_line_the_keys_and_the_hoses(fed: CellarFederate) -> None:

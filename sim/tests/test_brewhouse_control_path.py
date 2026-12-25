@@ -177,7 +177,7 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     assert fv.liquid_l == pytest.approx(2 * cp.bh.recipe.batch_l, rel=0.04)
     assert fv.liquid_l < fv.cfg.volume_l
     # none of it to the drain: the pump stops before the inlet shuts, twice
-    assert cellar.cellar.knockout_lost_l == 0.0  # type: ignore[attr-defined]
+    assert cellar.cellar.knockout_lost_l == 0.0
     # and the first was still wort then, 6 h on: it waited for the second in real time
     both = (kettle_plato[0] + kettle_plato[-1]) / 2
     assert fv.gravity_plato == pytest.approx(both, abs=0.5)
@@ -283,7 +283,8 @@ def test_a_knockout_whose_inlet_is_shut_waits_in_the_kettle_and_goes_on(path: Co
     cp.run(40)
     cp.event("start-batch", brews=1)
     cellar = cp.lf.feds["cellar"]
-    fv = cellar.cellar.fermenters["FV101"]  # type: ignore[attr-defined]
+    assert isinstance(cellar, CellarFederate)
+    fv = cellar.cellar.fermenters["FV101"]
     cp.until(lambda: cp.bh.proc.wort_lpm > 0.0, 8 * 3600, "the knockout")
     assert int(cp.cellar_plc.get(variable(SELECTOR))) == 1
     assert int(cp.plc.get("BH_WORT_XA01_ALM_STATE")) == 0
