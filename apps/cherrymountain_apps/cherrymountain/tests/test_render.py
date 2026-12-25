@@ -370,12 +370,16 @@ def test_wazuh_enrolls_only_the_listed_agents(ctx: Context) -> None:
 def test_mgmt_rulesets_parse(ctx: Context) -> None:
     for host, injects in render.render_mgmt(ctx).items():
         rules = by_dst(injects)["/etc/cherrymountain/nftables-mgmt.nft"].src
-        proc = subprocess.run(
-            ["nft", "-c", "-D", "mgmt_if=ens2", "-f", rules],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                ["nft", "-c", "-D", "mgmt_if=ens2", "-f", rules],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except PermissionError:
+            # The dev container's nft does not start in a container without NET_ADMIN.
+            pytest.skip("nft -c needs CAP_NET_ADMIN here")
         if proc.returncode != 0 and "Operation not permitted" in proc.stderr:
             pytest.skip("nft -c needs CAP_NET_ADMIN here")
         assert proc.returncode == 0, (host, proc.stderr)

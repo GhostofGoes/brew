@@ -77,5 +77,27 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Some tests compile a PLC program as OpenPLC would, with strucpp, which
+      # plc/common/build_zip.sh pins and builds in the cache of the dev container
+      # (a minute or two without the saved one).
+      - name: Restore the PLC compiler
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/devcontainer-cache/xdg/cherrymountain
+          key: strucpp-${{ runner.arch }}-${{ hashFiles('plc/common/build_zip.sh', '.devcontainer/Dockerfile') }}
+      - name: Build the PLC compiler
+        env:
+          DEVCONTAINER_CACHE_DIR: ${{ runner.temp }}/devcontainer-cache
+        run: .devcontainer/run.sh plc/common/build_zip.sh --toolchain
+      # The detection tests run their traffic through Malcolm's own images.
+      - name: Pull the images of the detection tests
+        run: |
+          set -euo pipefail
+          sed -n 's/^[A-Z_]*IMAGE: str = "\(ghcr\.io.*\)"$/\1/p' tests/soc/test_detection_traffic.py \
+            | xargs -n 1 --no-run-if-empty docker pull --quiet
       - name: Run the test hooks
+        env:
+          DEVCONTAINER_CACHE_DIR: ${{ runner.temp }}/devcontainer-cache
+          # A skipped test fails, because prek does not show the skips of a hook that passes.
+          PYTEST_PLUGINS: tools.ci.no_skips
         run: .devcontainer/run.sh prek run --all-files --group test
