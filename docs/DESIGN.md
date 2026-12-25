@@ -1139,8 +1139,8 @@ high.
   supply of 1/2 in at least, so 3/4 in copper pipe is assumed. Broken off, 5 m of it
   (19.9 mm bore, friction factor 0.025) pass about 200 g/s with 60 psig behind them, by
   the adiabatic flow of a gas in a pipe with friction. With the header's droop that is
-  66 g/s, and the header falls to about 20 psig: its low-pressure alarm comes at once,
-  and below 20 psig the fillers hold.
+  66 g/s, and the header falls to about 20 psig: its low-pressure alarm comes a minute
+  later, and below 20 psig the fillers hold.
 - *The time.* The hall takes 43 kg of CO₂ before its sensor reads 30,000 ppm: 11 minutes
   of that flow with no ventilation at all.
 
@@ -4595,8 +4595,9 @@ that stands, the jams change nothing, so the run stops at the check in `configur
 before it changes anything. The line's own jams hold the filler for 4 % of the shift, for
 4 minutes on average (80 simulated shifts), and its operators clear them. So the check
 waits for the filler to run: for 20 minutes, in which 99 of 100 of these stops end. A line
-that is stopped gets 5 minutes, because its operator starts it again within two during
-the shift. After that the step fails, and its last message names the state and the cause
+that is stopped or aborted gets 10 minutes from its stop on. During the shift its operator
+starts it again within two, and after an outage it runs about six minutes after the utility
+is back. After that the step fails, and its last message names the state and the cause
 (`filler HELD, cause: no beer`). Waiting was chosen over clearing the jam through the event
 API, because a jam that the range made itself is part of what the trainees see.
 
@@ -4947,9 +4948,11 @@ offset, so its days have no change to or from daylight saving time.
 |---|---|---|
 | Packaging shift, brew schedule, tariff and demand windows, weather, taproom hours | simulated | the plant's |
 | plc-power's schedule | simulated: it reads the ATS controller's clock registers | the plant's |
-| The other PLCs, ot-sim, and FUXA's batch engine | none: they count elapsed time | |
+| Fermentation (`CEL.CLK.KI01`) | simulated, 48 times faster ([§9.4](#94-time-and-initial-state)) | hours, no time of day |
+| The other PLCs, ot-sim, and FUXA's batch engine | none: they count elapsed time | the Batch view gives the start times in UTC |
 | Vendor's approved window, and the names of Wazuh's log files | wall | the plant's (`CM_WAZUH_TZ`) |
 | Alerts, Zeek, Suricata, Arkime, the historian, FUXA's trends and alarms, and the ground truth's `@timestamp` | wall | stored in UTC; a page shows them in the zone of its browser (UTC on the desktops of the range) |
+| The historian's daily copy into `records` | wall | UTC: it runs at 00:10, in the plant's evening |
 | Zeek's `PLC_Change_During_Vendor_Session` | wall: two hours from the vendor's session on, at any time of day | |
 | The logs of every other VM | wall | UTC |
 | Ground truth's `sim_time`, cm-viz, and the KPIs | simulated | the plant's |

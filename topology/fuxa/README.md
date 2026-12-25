@@ -245,7 +245,9 @@ started (`BH.BATCH.XI04.WITHDRAWN`; the `withdraw-batch` event, which the end of
 `baseline-brew-day` posts). The engine takes each new count off the queue once it has
 stood for 6 s (`retry_s`), so that the requests are in the queue by then, and starts no
 brew while it waits. A brew that has started is not touched. A new FUXA takes the count
-as it stands, and a counter that shows 0 is read like the one of the requests.
+as it stands, except when the PLC is new as well: then the withdrawn requests are among
+those that it takes for new ones, so it counts them from 0. A counter that shows 0 is read
+like the one of the requests.
 Without a PLC the federate runs its own autopilot instead (`sim/README.md`).
 
 **Fermenters.** A fermenter is free when plc-cellar reports it empty (extract
