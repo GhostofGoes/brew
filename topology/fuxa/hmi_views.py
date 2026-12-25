@@ -1271,7 +1271,10 @@ def building(plant: Plant) -> Screen:
     _co2_room(c, 60, 404)
     c.card(690, 380, 530, 430, "Cellar CO2: what the detection has done")
     c.label(706, 418, "A tier trips when any one cellar sensor reaches it.", size=10)
-    _co2_ladder(c, 706, 450, operate=True)
+    under: float = _co2_ladder(c, 706, 450, operate=True)
+    c.path(f"M706 {under + 14:g} L1016 {under + 14:g}", stroke=RULE, width=1)
+    c.label(706, under + 32, "THE DETECTION PANEL (LIT: TROUBLE)", size=9, bold=True)
+    status(c, 706, under + 54, "Battery dead, supply lost, or panel failed", "FAC.VENT.XS02.TROUBLE")
     c.label(1040, 418, "CO2 IN THE OTHER AREAS", size=9, bold=True)
     for k, name in enumerate(("Bulk CO2 tank", "Filler", "Cold room")):
         _co2_sensor(c, 1040, 430 + k * 82, name, f"FAC.VENT.AT0{k + 5}.PV")

@@ -246,6 +246,21 @@ def test_the_building_hmi_commands_the_purge_fans_and_the_horns() -> None:
     assert commanded == {"FAC.VENT.FAN01.CMD", "FAC.VENT.FAN02.CMD", "FAC.VENT.XA01.CMD"}
 
 
+def test_the_building_hmi_shows_a_trouble_of_the_detection_panel() -> None:
+    """A dead standby battery has no other sign and no alarm (DESIGN.md 6.7), so it needs its
+    place on the screen, away from the relays, whose lamps are lit while all is well."""
+    for variant in ("full", "lite"):
+        view = next(v for v in build_project(variant, "bas-fuxa")["hmi"]["views"] if v["name"] == "Building")
+        assert "FAC.VENT.XS02.TROUBLE" in {i["name"] for i in view["items"].values()}
+        svg: str = view["svgcontent"]
+        order: list[int] = [
+            svg.index(text)
+            for text in ("THE RELAYS (LIT: HEALTHY", "Shutoff relay, as the building drives it", "THE DETECTION PANEL (LIT: TROUBLE)", "Battery dead, supply lost")
+        ]
+        assert order == sorted(order)
+        assert not [a for a in alarms(variant) if a["source"] == "FAC.VENT.XS02.TROUBLE"]
+
+
 def strokes(project: dict[str, Any], view: str, values: dict[str, float]) -> dict[str, str]:
     """Each wire of a view (by the tag it follows and its place) and the color it shows
     with these values; a wire that a dead source hides shows the color over it."""
