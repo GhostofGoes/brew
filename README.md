@@ -1161,7 +1161,7 @@ the scenario beside them.
 | `plc/plc-cellar/` | The cellar PLC programs in Structured Text (`plc-cellar.st` for ci, `plc-cellar-plant.st` for full and lite), and the ci `build_zip.sh` |
 | `plc/plc-{brewhouse,packaging,utilities,power}/` | The other four PLC programs in Structured Text, built for full and lite by `plc/common/build_zip.sh` |
 | `plc/common/` | The per-variant PLC builder: alarm logic generated from `alarms.json`, strucpp, and the ZIPs under `topology/phenix-injects/openplc/<variant>/` ([README](plc/common/README.md)) |
-| `tests/integration/` | `ci_slice_docker.sh`: the cellar slice (ot-sim, OpenPLC v4.3.2, FUXA) in Docker, no KVM |
+| `tests/integration/` | `ci_slice_docker.sh`: the cellar slice (ot-sim, OpenPLC v4.3.2, FUXA) in Docker, no KVM. `dry_run.sh`: a dry-run start of every variant on the phenix image, in Docker |
 | `tests/soc/` | Tests of the Wazuh rules, the Suricata rules and Zeek script, the vendor-path scripts, and that every script a scenario step runs is on its VM |
 | `tests/bacnet/` | The ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ sockets on loopback |
 | `brand/` | The brewery's mark, colors (`tokens.json`), and wallpaper, with the rules for using them ([README](brand/README.md)); `sync.py` copies them to every screen, and `tests/brand/` checks the scripts that apply them |
@@ -1172,7 +1172,8 @@ the scenario beside them.
 | `docs/plc-secure-coding-review.md` | A review of the five PLC programs against the Top 20 Secure PLC Coding Practices: a rating per practice and program, the findings, and which of them are fixed |
 | `topology/fuxa/` | `build_project.py` and the FUXA projects it builds: scada-fuxa for ci, and scada-fuxa and bas-fuxa for full and lite (`topology/fuxa/<variant>/`); `batch_engine.js`, the ISA-88 batch engine that the full and lite scada-fuxa projects carry, with its tests in `topology/fuxa/tests/` ([README](topology/fuxa/README.md)) |
 | `tools/lint/` | Hook scripts for prek: systemd-analyze on units and shellcheck on shell in image YAML |
-| `tools/ci/` | The script that selects the images of a run of the Images workflow, with tests |
+| `tools/ci/` | The script that selects the images of a run of the Images workflow, the pytest plugin that makes a skipped test fail in CI, and the tests of both and of the rules in `prek.toml` |
+| `tools/arm64/` | The converter of the image configs for arm64 hosts and its build script, with tests |
 | `spikes/` | Phase 0 spike kits, each with its go/no-go result ([summary](spikes/README.md)) |
 | `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` SCORCH component, each with its own `README.md`, with tests ([README](apps/README.md)) |
 
@@ -1229,7 +1230,10 @@ Checks (all must pass; `prek run --all-files` covers lint and hygiene):
 (cd viz && python -m pytest)                                 # cm-viz: frames, server, and the sim-ctl source
 python -m pytest tests/soc                                   # SOC detections, vendor-path scripts, and the scripts scenario steps run
 python -m pytest tests/bacnet                                # the ot-sim BACnet module (needs bacpypes3 and pyzmq)
-python -m pytest topology/fuxa                               # the batch engine under Node (18+) and what the builder writes for it
+python -m pytest tests/brand                                 # the brand scripts of the desktops, Grafana, FUXA, and Guacamole
+python -m pytest tools/arm64                                 # the arm64 image converter
+python -m pytest tools/ci                                    # the CI scripts, and the rules of prek.toml
+python -m pytest topology/fuxa                               # the batch engine under Node (22+) and what the builder writes for it
 python sync.py --check                                       # injects and scenarios match plantgen output (ci, full, lite)
 python tools/netcheck/run_netcheck.py                        # IP plan, conduit matrix, routes, rules (full, lite)
 (cd tools/netcheck && python -m pytest)                      # netcheck, sync.py, and BBMD tests
@@ -1238,6 +1242,12 @@ python plc/plc-cellar/assemble.py                            # PLC program match
 plc/plc-cellar/build_zip.sh --check                          # the committed ZIP is a fresh build (needs Node 22+)
 (cd tests/integration && python -m pytest)                   # ot-sim hand-render equals the phenix app
 ```
+
+The suites skip a test when a tool that it needs is missing: Node 22, g++, and strucpp
+(`plc/common/build_zip.sh --toolchain` builds it) for the compiled PLC programs, `jq`,
+`nft`, `suricata`, and `dnsmasq` for the injected scripts and configs, and Docker with
+Malcolm's Zeek image for the notices. The dev container has them all but the image. In
+CI, a skipped test fails (`tools/ci/no_skips.py`).
 
 `assemble.py --iec2c <path>` also compiles the PLC program with matiec.
 
@@ -1256,6 +1266,14 @@ move the valves, that the alarm bits read correctly, and that the spunding outpu
 reach ot-sim. It also uploads two deliberately different `modbus_slave.json` files
 to pin down how the v4 runtime clamps and segments the holding registers.
 
+The dry-run start loads every variant into the phenix image of the fork, with a minimega
+that has no privileges, and runs every app stage without a VM (a few minutes, after the
+pull of about 5 GB of images). CI runs it when the topology or an app changes:
+
+```shell
+tests/integration/dry_run.sh            # or: tests/integration/dry_run.sh ci
+```
+
 ## Lint
 
 `prek run --all-files` (also run by CI) checks this repository with:
@@ -1267,6 +1285,8 @@ to pin down how the v4 runtime clamps and segments the holding registers.
   every `.service` file and on the units that image scripts write.
 - **shell:** shellcheck at style level on scripts, including extensionless
   ones, and on the shell embedded in `images/*.yml`.
+- **Python:** `ruff check` on the packages whose `pyproject.toml` configures it
+  (`apps/`, `sim/`, `viz/`, `tools/netcheck`, and plantgen).
 - **YAML:** block style for phenix YAML. Only empty `{}` and `[]` may use flow
   syntax. JSON that phenix injects verbatim is exempt.
 - **Docker and desktop files:** hadolint, dclint, and `desktop-file-validate`
@@ -1276,12 +1296,17 @@ to pin down how the v4 runtime clamps and segments the holding registers.
   conduit loses its rule, a rule has no conduit, an address overlaps, or
   plantgen's output was not synced into the scenarios (or a program ZIP is
   stale).
-- **Test suites:** the plantgen, `sim/`, `viz/`, `apps/`, and SOC pytest suites
-  run as hooks too (`cm-plantgen-tests`, `cm-sim-tests`, `cm-viz-tests`,
-  `cm-app-tests`, `cm-soc-tests`, `cm-bacnet-tests`, `cm-brand-tests`, `cm-ci-tests`, and `cm-fuxa-batch-tests`,
-  which needs Node 18 or newer). The app hook installs phenix-apps from the pinned fork
-  commit. The Docker integration test and `build_zip.sh --check` (Node) are
-  run by hand.
+- **Test suites:** the pytest suites run as hooks too: `cm-plantgen-tests`,
+  `cm-sim-tests`, `cm-viz-tests`, `cm-app-tests`, `cm-soc-tests`,
+  `cm-bacnet-tests`, `cm-brand-tests`, `cm-netcheck-tests`, `cm-arm64-tests`,
+  `cm-ci-tests`, and `cm-fuxa-batch-tests` (which needs Node 22). The app hook
+  installs phenix-apps from the pinned fork commit. The tests that compile a PLC
+  program need Node 22, g++, and strucpp (`plc/common/build_zip.sh --toolchain`
+  builds it), and skip without them. In CI, a skipped test fails.
+- **Dry-run start:** the Dry run workflow starts every variant with
+  `phenix experiment start --dry-run` on the phenix image of the fork
+  (`tests/integration/dry_run.sh`). The Docker test of the ci slice
+  (`ci_slice_docker.sh`) is run by hand.
 
 `spikes/` and `tests/` are exempt from the stricter checks. The system tools
 that some hooks need are listed in

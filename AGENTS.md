@@ -42,19 +42,26 @@ describes the range and lists what each directory holds.
   them to the images repository: it takes only changes to an image that it
   already has (VyOS, Kali Purple).
 - The Spikes workflow (`.github/workflows/spikes.yml`) boots real VMs and is
-  slow. It runs on a push to `main` that changes `spikes/**`, the WAN generator,
-  or the workflow itself, and on request (`workflow_dispatch`, which can select
-  the spikes to run). Put `[skip ci]` in the message of a commit to those paths
-  when a run is not wanted.
+  slow. It runs on a push to `main` that changes `spikes/**`,
+  `.github/actions/cm-lab/**`, or the workflow itself, and on request
+  (`workflow_dispatch`, which can select the spikes to run). Put `[skip ci]` in
+  the message of a commit to those paths when a run is not wanted.
 - The Images workflow (`.github/workflows/images.yml`) builds the VM images and
   publishes them to GHCR (`ghcr.io/ghostofgoes/brew/<name>.qc2`). A push to
   `main` that changes `images/cm-*.yml` builds and publishes those
   images, and a change to the workflow itself builds all of them (about 20
   minutes for each image). A scheduled run builds all of them one time each
-  month. A pull request builds the changed configs and publishes nothing.
+  month. A pull request builds the changed configs and publishes nothing. It also
+  builds an image to test a change to the workflow, its selection script,
+  `.github/actions/cm-lab/`, or `spikes/ci/build_image.sh`.
   `tools/ci/select_images.py` holds these rules. When you change them, change
   the script and its tests (`tools/ci/tests`), not the workflow. When you add
   an image config, add it to the lists of images in `USER_GUIDE.md` (step 5).
+
+- The Dry run workflow (`.github/workflows/dry-run.yml`) starts every variant with
+  `phenix experiment start --dry-run` on the phenix image of the fork, without a VM.
+  It runs when `topology/`, `apps/`, or `prek.toml` changes. Run the same script by
+  hand with `tests/integration/dry_run.sh` (Docker, about 5 GB of images).
 
 ## Checks
 
@@ -85,6 +92,8 @@ for example `.devcontainer/run.sh prek run --all-files`. The script:
 - Mounts the checkout at the same path as on the host, so it also works in a
   git worktree.
 - Runs the command as your user, so files that a hook changes stay yours.
+- Gives the container the capability `NET_ADMIN` in its own network namespace,
+  because `nft` does not check a ruleset without it.
 
 Behind a network proxy that inspects TLS, prek cannot download the tools of
 some hooks (the error is `invalid peer certificate: UnknownIssuer`). Set
@@ -122,7 +131,7 @@ With Docker only:
 2. Run the hooks:
 
    ```powershell
-   docker run --rm -v "${PWD}:/workspace" -w /workspace `
+   docker run --rm --cap-add NET_ADMIN -v "${PWD}:/workspace" -w /workspace `
      -v brew-cache-root:/cache `
      -v /var/run/docker.sock:/var/run/docker.sock `
      ghcr.io/ghostofgoes/brew/devcontainer:latest `
@@ -139,9 +148,13 @@ container (command "Dev Containers: Reopen in Container").
 
 ## Dev container
 
-- `.devcontainer/Dockerfile` contains every pinned tool version.
+- `.devcontainer/Dockerfile` contains every pinned tool version. The apt packages
+  (the Docker CLI among them) are not pinned: they are those of the day of the build.
   `PREK_VERSION` must be at least `minimum_prek_version` in `prek.toml`.
 - The image tag is a hash of the Dockerfile. The "Dev container" workflow
   publishes the image when the Dockerfile changes on `main`.
 - When a hook needs a new system tool, add the tool to the Dockerfile. Do not
   install it in a workflow step.
+- In CI a skipped test fails (`tools/ci/no_skips.py`). When a test needs a new tool,
+  add the tool to the Dockerfile. When it needs a new Python package, add the package
+  to the `additional_dependencies` of its hook.

@@ -161,10 +161,9 @@ start.
 - **A 10-minute memory soak of FUXA** ([§12.2](DESIGN.md#122-fuxa-two-instances)).
 - **Tests that are missing:** `cm-load-images` and the ot-svc chrony and dnsmasq
   hooks.
-- **Tests that CI does not run:** the Docker integration test of the ci slice,
-  `build_zip.sh --check`, the pcap replays through Suricata and Zeek, the
-  compiled-program tests (they need Node, strucpp, and g++), and cm-viz's
-  browser test ([§17](DESIGN.md#17-testing-and-validation)).
+- **Tests that CI does not run:** the Docker integration test of the ci slice
+  (about 10 minutes for its images alone) and cm-viz's browser test, which needs a job
+  of its own with Playwright and Chromium ([§17](DESIGN.md#17-testing-and-validation)).
 - **The derived phenix Docker image**, which has not been built.
 - **Brewtarget** as a second check of the IBU model, which is compared with
   the published Tinseth formula only.

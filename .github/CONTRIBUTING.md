@@ -112,7 +112,7 @@ We welcome suggestions for improvements! Please open an issue to discuss your id
 
 ## Code Quality
 
-This project uses [prek](https://prek.j178.dev/) (a Rust drop-in alternative to `pre-commit`) for every check: lint (shell, YAML, Dockerfiles, compose files, systemd units, spelling, GitHub Actions security with [zizmor](https://docs.zizmor.sh/)), the phenix JSON Schemas, the network plan, that generated files are current, and the test suites. The same hooks run in CI via the [CI workflow](workflows/ci.yml). The [README](../README.md#lint) describes what each group of hooks examines.
+This project uses [prek](https://prek.j178.dev/) (a Rust drop-in alternative to `pre-commit`) for every check: lint (shell, Python, YAML, Dockerfiles, compose files, systemd units, spelling, GitHub Actions security with [zizmor](https://docs.zizmor.sh/)), the phenix JSON Schemas, the network plan, that generated files are current, and the test suites. The same hooks run in CI via the [CI workflow](workflows/ci.yml). The [README](../README.md#lint) describes what each group of hooks examines.
 
 Run every hook against every file manually:
 
@@ -135,11 +135,17 @@ prek installs the hook tools itself (Python, Node). These hooks need something o
 | `hadolint-docker` (Dockerfiles) | Docker, which pulls the pinned hadolint image | [Docker Engine](https://docs.docker.com/engine/install/) |
 | `cm-systemd-units` (systemd units) | `systemd-analyze` | `sudo apt-get install systemd` |
 | `desktop-file-validate` (`.desktop` files) | `desktop-file-validate` | `sudo apt-get install desktop-file-utils` |
-| `cm-fuxa-batch-tests` (FUXA batch engine) | Node 18 or newer | [Node.js](https://nodejs.org/) |
+| `cm-fuxa-batch-tests` (FUXA batch engine) | Node 22 or newer | [Node.js](https://nodejs.org/) |
+| `cm-sim-tests`, `cm-fuxa-batch-tests` (compiled PLC programs) | Node 22 or newer, g++, and strucpp; without them the tests skip | `plc/common/build_zip.sh --toolchain` builds strucpp |
+| `cm-soc-tests`, `cm-app-tests` (injected scripts and rules) | `jq`, `nft`, and `suricata`; without them the tests skip | `sudo apt-get install jq nftables suricata` |
 
 The hooks that check phenix configs fetch the pinned sceptre-phenix JSON
 Schemas over HTTPS on first use and cache them. See the comments in
 `prek.toml`.
+
+In CI a skipped test fails ([`tools/ci/no_skips.py`](../tools/ci/no_skips.py)), so a
+new tool of a test also goes into the Dockerfile of the dev container, and a new Python
+package into the `additional_dependencies` of the hook.
 
 Some tests are not hooks, because they need Docker, a browser, or a phenix
 host. The [README](../README.md#regenerate-and-test) lists them and the

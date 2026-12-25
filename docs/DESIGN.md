@@ -33,7 +33,7 @@ phenix host.
 | 3: Control | **Built, run offline.** All five PLC programs and their full and lite ZIPs, with the alarm logic generated from `alarms.json`, the hardwired CO₂ interlock ([§6.7](#67-cellar-co2-life-safety-interlock)), the peer reads, the fermentation profile, and the packaging line's operator panel. All five run in the tests as compiled programs: four against the federates, and plc-utilities (its CIP sequence) with its inputs set by hand. The scada-fuxa and bas-fuxa projects are generated, with a process graphic for each area, each run in a real FUXA server against a stand-in plant ([topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)); the batch engine brews a double-brew day unattended in the offline federation and ran in a real FUXA server against a stand-in PLC, with the operator sign-in and the kiosk's automatic sign-in. The `cherrymountain` app provisions the PLCs, FUXA, the historian, and the kiosks | The full and lite programs in an OpenPLC runtime, plc-utilities against the federates, and FUXA writing to plc-brewhouse over OPC UA |
 | 4: Power and BAS | **Built, run offline.** The power and building federates. `plc-power` does load shed, staged restoration, and BESS dispatch, and schedules the on-peak shift, the recharge, the monthly demand reset, and the weekly genset exercise from the ATS controller's clock ([§12.1](#121-openplc-v4-runtime-v3-fallback)). The BAS controllers serve BACnet through the ot-sim BACnet module in this repository ([§16](#16-new-and-extended-software)), tested against BACpypes3 and BAC0 clients | The outage and CO₂ scenarios on a VM, and FUXA reading the controllers through the BBMDs |
 | 5: SOC and remote access | **Built, run in part outside a VM.** Images and boot provisioning for Malcolm, Wazuh, WireGuard, Guacamole, and the desktops; the Suricata rules (checked on Suricata 7.0.3, 8.0.2, and Malcolm's 8.0.7), the Zeek script (checked in Malcolm's Zeek image), and the Wazuh rules (checked in Wazuh 4.14.1 logtest), each with tests; per-experiment vendor and WireGuard secrets. Later reviews of both configurations against the source and documentation of Malcolm 26.10.0 and Wazuh 4.14.10 changed them ([§14](#14-blue-team-monitoring)). Malcolm's provisioning and its capture containers then ran for real outside a VM (all 40 Suricata rules on 8.0.7, all 16 Zeek notices, and Arkime's sessions from the rotated pcap, on a stand-in for the mirror port), and so did the Guacamole stack; the Wazuh changes ran through the offline evaluator and an emulation of the unit's sandbox, not in logtest | Everything on a VM and under systemd: the mirror's feed into Malcolm, with Logstash, NetBox, and Strelka, which no run started; the Wazuh first-boot setup, the agents, and syslog; and the vendor's path end to end |
-| 6: Polish | **Started.** `cm-viz`, the white cell's 3D view, built and tested offline ([§15.10](#1510-white-cell-3d-view-cm-viz)); `plantevent` and the four plant-driving SCORCH runs ([§15.6](#156-scorch-pipelines)); the operations runbook ([§15.9](#159-operations)); the brand on every screen ([§15.11](#1511-brand)); nine test suites in prek and CI | The Builder package, an e2e run on a VM, cm-viz in the range with its operator-view relay, and the upstream pull requests (the ot-sim BACnet module and the `ot-sim` app's support for it are on fork branches) |
+| 6: Polish | **Started.** `cm-viz`, the white cell's 3D view, built and tested offline ([§15.10](#1510-white-cell-3d-view-cm-viz)); `plantevent` and the four plant-driving SCORCH runs ([§15.6](#156-scorch-pipelines)); the operations runbook ([§15.9](#159-operations)); the brand on every screen ([§15.11](#1511-brand)); every test suite in prek and CI | The Builder package, an e2e run on a VM, cm-viz in the range with its operator-view relay, and the upstream pull requests (the ot-sim BACnet module and the `ot-sim` app's support for it are on fork branches) |
 
 [§18](#18-implementation-roadmap) has each phase's scope and exit criteria and
 the spike results. [§19](#19-risks-and-open-questions) lists the risks and the
@@ -163,7 +163,7 @@ lists the hooks.
 - **`.desktop` files** are checked with `desktop-file-validate`.
 - **Shell** is checked with shellcheck, including the shell embedded in image
   YAML.
-- **Dockerfiles** are checked with hadolint v2.14.0 and **Compose files** with
+- **Dockerfiles** are checked with hadolint v2.15.1 and **Compose files** with
   dclint v3.1.0. Both follow current best practice.
 - **Documentation.** Every image and every app has a README. Images share one
   `images/README.md` with a section per image; each app ships its own
@@ -4386,39 +4386,46 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
 - **PLC programs in the loop (in `cm-sim-tests`).** `plcloop.py` runs a PLC
   engine in the offline federation from plantgen's tag table. plc-power runs
   as a Python model always, over a simulated week. Where Node, strucpp, and
-  g++ exist (not in CI, where these tests skip), the compiled programs run:
+  g++ exist (as in CI), the compiled programs run:
   plc-power against its model, plc-brewhouse with the FUXA batch engine
   through a double-brew day, plc-cellar's fermentation profile in control of
   the cellar federate, plc-packaging's shift start, and plc-utilities' CIP
   sequence with inputs set by hand. plc-brewhouse and plc-packaging also run
-  as Python ports of their phases.
+  as Python ports of their phases. With the same tools, each committed program
+  ZIP is compared with a fresh build.
 - **SOC tests (the `cm-soc-tests` hook).** The Wazuh decoders and rules against
   sample lines, the Suricata rules and the Zeek script against the topology's
-  addresses (and against the pcaps when Suricata and Zeek are installed; CI
-  has neither, so those cases skip there), and the vendor-path scripts. One
+  addresses, and against synthetic traffic in Suricata and in Malcolm's Zeek
+  image where they are installed (as in CI), and the vendor-path scripts. One
   test checks that every `cm-*` script a SoH test or SCORCH step of the full
   scenario runs on a VM is injected there by the topology or rendered by the
   app.
-- **What CI runs.** The CI workflow runs `prek run --all-files`: every hook
-  above, so the ten pytest suites (1,432 tests: sim 401, apps 302, fuxa 180,
-  tests/soc 182, plantgen 113, netcheck 98, viz 45 without the browser test,
-  tools/ci 45, tests/brand 37, tests/bacnet 29) and the sync checks run on each pull
-  request. The Spikes workflow runs the VM spikes on
+- **What CI runs.** The CI workflow runs every hook on every file, in the dev
+  container: the Lint job the checks, and the Test job the pytest suites
+  (`cm-plantgen-tests`, `cm-sim-tests`, `cm-viz-tests`, `cm-app-tests`,
+  `cm-fuxa-batch-tests`, `cm-soc-tests`, `cm-bacnet-tests`, `cm-brand-tests`,
+  `cm-netcheck-tests`, `cm-arm64-tests`, and `cm-ci-tests`). A skipped test fails
+  there (`tools/ci/no_skips.py`), so a tool that is missing in the container shows.
+  The Dry run workflow starts all three variants with
+  `phenix experiment start --dry-run` on the phenix image of the fork
+  (`tests/integration/dry_run.sh`): phenix checks and stores every config, and every
+  app runs its stages, but no VM starts. It runs when the topology, an app, or the pin
+  of phenix-apps changes. The Spikes workflow runs the VM spikes on
   GitHub-hosted runners with KVM, on a push that changes `spikes/` or by hand
   ([spikes/README.md](../spikes/README.md)). The Images workflow builds the VM
   images on the same runners and publishes them to GHCR, on a push to `main`
   that changes an image config, one time each month, or by hand; a pull request
   that changes a config builds it and publishes nothing. `tools/ci/select_images.py`
-  selects the images of a run (the `cm-ci-tests` hook tests it). Three checks do not run in CI and
+  selects the images of a run (the `cm-ci-tests` hook tests it). Two checks do not run in CI and
   are run by hand: the Docker integration test (`tests/integration/ci_slice_docker.sh`, minutes and
-  a Docker daemon), `build_zip.sh --check` (Node and strucpp; `cm-sync-check`
-  covers the program MD5 and plugin configs without them), and the pcap
-  replays through Suricata and Zeek.
-- **Repository checks:** `prek run --all-files` locally and in the Lint
+  a Docker daemon), and cm-viz's browser test (Playwright).
+- **Repository checks:** `prek run --all-files` locally and in the CI
   workflow ([§2](#2-goals-and-non-goals) has the requirements). The hooks:
   - codespell, yamllint, shellcheck (warning level repository-wide, style level
     for this directory), zizmor on the GitHub workflows, conventional commit
     messages, and hygiene checks.
+  - `ruff check` on the packages whose `pyproject.toml` configures it (`apps/`,
+    `sim/`, `viz/`, `tools/netcheck`, and plantgen).
   - `check-jsonschema` against the sceptre-phenix schemas, one hook per kind
     (Topology, Scenario, Workflow, Image, and a catch-all), plus the
     `require-pattern` guard on `apiVersion`.
