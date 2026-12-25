@@ -402,7 +402,7 @@ def test_clock_registers_under_time_compression(speedup: float) -> None:
     # between two readings, so it follows a clock up to 3,600 times real time).
     before_wrap = minutes_seen[:-1]
     assert minutes_seen[-1] == 0 and before_wrap == sorted(before_wrap)
-    assert max(b - a for a, b in zip(before_wrap, before_wrap[1:])) <= -(-speedup // 60)
+    assert max(b - a for a, b in zip(before_wrap, before_wrap[1:], strict=False)) <= -(-speedup // 60)
     assert fed.now == fed.clock.at(fed.t)
 
 

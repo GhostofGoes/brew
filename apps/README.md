@@ -71,7 +71,7 @@ pip install /path/to/sceptre-phenix-apps/src/python
 pip install -e 'apps[test,dev]'
 cd apps
 python -m pytest
-ruff check . && ruff format --check . && mypy
+ruff check .
 ```
 
 The tests read plant.yaml, the plantgen output, the program ZIPs (Git LFS), and

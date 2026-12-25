@@ -66,7 +66,8 @@ def test_configure_writes_soh_profiles(run_app: RunApp) -> None:
     fuxa = host_md(app, "scada-fuxa").sohProfile.customTests[0]
     assert fuxa.name == "fuxa-project-imported"
     assert fuxa.testStdout == "project-ok"
-    assert "/api/project" in fuxa.testScript and "FUXA_EXPECT_DEVICES" in fuxa.testScript
+    assert "/api/project" in fuxa.testScript
+    assert "FUXA_EXPECT_DEVICES" in fuxa.testScript
 
     assert host_md(app, "scada-fuxa").sohProfile.listeners == [":1881"]
     operator = host_md(app, "scada-fuxa").sohProfile.customTests[1]

@@ -19,10 +19,9 @@ from pathlib import Path
 
 import pytest
 import st_engine
+from brewhouse_sil import ROOT, ControlPath, skip_reason
 
 from cherrymountain_sim.federate import HelicsConfig
-
-from brewhouse_sil import ROOT, ControlPath, skip_reason
 
 WHY: str | None = skip_reason()
 pytestmark = pytest.mark.skipif(WHY is not None, reason=WHY or "")

@@ -187,7 +187,8 @@ def test_s7comm_config_sizes_follow_the_slave_layout(ctx: Context) -> None:
     numbers = {b["description"]: b["db_number"] for b in doc["data_blocks"]}
     # The numbering fuxa/build_project.py addresses its S7 tags with.
     spec = importlib.util.spec_from_file_location("cm_fuxa_builder", ROOT / "fuxa" / "build_project.py")
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    assert spec.loader is not None
     builder = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = builder
     try:
@@ -215,7 +216,8 @@ def test_historian_files(ctx: Context) -> None:
     ).read_text()
     # One listener on every address: one bound to the node's own address makes
     # Mosquitto exit when it starts before phenix has set the address.
-    assert "\nlistener 1883\n" in mosquitto and "listener 1883 1" not in mosquitto
+    assert "\nlistener 1883\n" in mosquitto
+    assert "listener 1883 1" not in mosquitto
     # Telegraf must outlive a broker that is not up yet.
     assert 'startup_error_behavior = "retry"' in telegraf
     env = injects["/etc/default/cm-historian"]
@@ -228,14 +230,17 @@ def test_historian_files(ctx: Context) -> None:
     assert "INFLUX_RECORDS_RETENTION=26280h\n" in Path(env.src).read_text()
     task = Path(injects["/etc/cherrymountain/cm-records.flux"].src).read_text()
     assert 'option task = {name: "cm-ttb-records", every: 1d' in task
-    assert 'from(bucket: "scada")' in task and 'to(bucket: "records"' in task
+    assert 'from(bucket: "scada")' in task
+    assert 'to(bucket: "records"' in task
     assert r"PKG\.(LINE|FILLER|KEG)\.PACKML\.(PROCESSED|DEFECTIVE)" in task
     # FUXA's InfluxDB 2 store writes the tag's name under the tag key `name`
     # (runtime/storage/influxdb/index.js); nothing it writes is called `tag`.
-    assert "r.name =~" in task and "r.tag" not in task
+    assert "r.name =~" in task
+    assert "r.tag" not in task
     queries = [t["query"] for panel in render.grafana_dashboard(ctx)["panels"] for t in panel.get("targets", [])]
     fuxa = [q for q in queries if 'bucket: "scada"' in q]
-    assert fuxa and all("r.name =~" in q and "r.tag" not in q and "r._value" not in q for q in fuxa)
+    assert fuxa
+    assert all("r.name =~" in q and "r.tag" not in q and "r._value" not in q for q in fuxa)
     sources = yaml.safe_load(
         Path(
             injects["/etc/grafana/provisioning/datasources/cherrymountain.yaml"].src
@@ -371,12 +376,16 @@ def test_wazuh_enrolls_only_the_listed_agents(ctx: Context) -> None:
 def test_mgmt_rulesets_parse(ctx: Context) -> None:
     for host, injects in render.render_mgmt(ctx).items():
         rules = by_dst(injects)["/etc/cherrymountain/nftables-mgmt.nft"].src
-        proc = subprocess.run(
-            ["nft", "-c", "-D", "mgmt_if=ens2", "-f", rules],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                ["nft", "-c", "-D", "mgmt_if=ens2", "-f", rules],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except PermissionError:
+            # The dev container's nft does not start in a container without NET_ADMIN.
+            pytest.skip("nft -c needs CAP_NET_ADMIN here")
         if proc.returncode != 0 and "Operation not permitted" in proc.stderr:
             pytest.skip("nft -c needs CAP_NET_ADMIN here")
         assert proc.returncode == 0, (host, proc.stderr)

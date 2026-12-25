@@ -45,9 +45,9 @@ from .render import (
     OTSIM_CONFIG,
     Context,
     Injection,
+    bacnet_hosts,
     helics_annotation,
     rekey_wireguard,
-    bacnet_hosts,
     render_all,
     render_otsim,
 )

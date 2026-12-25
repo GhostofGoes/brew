@@ -7,11 +7,12 @@ import shutil
 import subprocess
 from pathlib import Path
 
+# First: soc_paths puts the directories of the injected scripts on sys.path.
+from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
+
 import cm_wg_watch
 import pytest
 import yaml
-
-from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
 
 DUMP: str = (
     "PRIVATE=\tSERVERPUB=\t51820\toff\n"
@@ -122,12 +123,16 @@ def test_the_log_line_matches_the_wazuh_decoder() -> None:
 
 @pytest.mark.skipif(shutil.which("nft") is None, reason="nft is not installed")
 def test_the_forward_policy_parses() -> None:
-    result = subprocess.run(
-        ["nft", "-c", "-f", str(INJECTS / "wireguard/nftables-wireguard.nft")],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["nft", "-c", "-f", str(INJECTS / "wireguard/nftables-wireguard.nft")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except PermissionError:
+        # The dev container's nft does not start in a container without NET_ADMIN.
+        pytest.skip("nft cannot start here")
     if "Operation not permitted" in result.stderr:
         pytest.skip("nft cannot load rules here")
     assert result.returncode == 0, result.stderr

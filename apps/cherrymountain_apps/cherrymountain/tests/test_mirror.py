@@ -345,7 +345,8 @@ def test_a_dead_minimega_socket_does_not_fail_post_start(
     # phenix-apps raises when the socket is dead, or logs it and returns no reply:
     # it depends on the version. The step records a failure for both.
     results: set[str] = set(rec["ports"][PORT]["hosts"].values())
-    assert results and results <= {"failed: RuntimeError", "failed: no reply from minimega"}
+    assert results
+    assert results <= {"failed: RuntimeError", "failed: no reply from minimega"}
     assert status(app)["stage"] == "post-start"
 
 

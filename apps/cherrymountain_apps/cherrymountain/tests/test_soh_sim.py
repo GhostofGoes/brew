@@ -49,7 +49,8 @@ def test_a_federate_that_is_started_again_and_again_fails(
     out = run(script, tmp_path, systemctl=systemctl, sleep=SLEEP)
     assert ("federates-steady" in out) is steady, out
     if not steady:
-        assert f"cellar {before}" in out and f"building {after}" in out
+        assert f"cellar {before}" in out
+        assert f"building {after}" in out
 
 
 @pytest.mark.parametrize("status", ["starting", "stalled", "degraded", ""])
@@ -66,7 +67,8 @@ def test_the_simulation_check_waits_for_ok(tmp_path: Path, status: str) -> None:
     # The simulation never gets there: the check gives up and says what it saw.
     script = script.replace('"${SECONDS}" -lt 240', '"${SECONDS}" -lt 0')
     out = run(script, tmp_path, curl=curl, sleep=SLEEP)
-    assert out.startswith("simulation-bad") and status in out
+    assert out.startswith("simulation-bad")
+    assert status in out
 
 
 def test_full_checks_each_federate_and_the_whole_simulation(

@@ -13,6 +13,8 @@
 # Usage:
 #   plc/common/build_zip.sh PLC [--variant full|lite] [--check]
 #   plc/common/build_zip.sh --all [--check]      every PLC, both variants
+#   plc/common/build_zip.sh --toolchain          only clone and build strucpp (the tests
+#                                                that compile a program need it)
 # Environment: STRUCPP and OUT as in plc/plc-cellar/build_zip.sh.
 set -euo pipefail
 
@@ -23,14 +25,18 @@ PLCS=(plc-brewhouse plc-cellar plc-packaging plc-utilities plc-power)
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${here}/../.." && pwd)
 
-usage() { echo "usage: $0 PLC [--variant full|lite] [--check] | $0 --all [--check]" >&2; exit 2; }
+usage() {
+  echo "usage: $0 PLC [--variant full|lite] [--check] | $0 --all [--check] | $0 --toolchain" >&2
+  exit 2
+}
 
-plc="" variant=full check=0 all=0
+plc="" variant=full check=0 all=0 toolchain=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --variant) [ $# -ge 2 ] || usage; variant=$2; shift 2 ;;
     --check) check=1; shift ;;
     --all) all=1; shift ;;
+    --toolchain) toolchain=1; shift ;;
     -*) usage ;;
     *) [ -z "${plc}" ] || usage; plc=$1; shift ;;
   esac
@@ -49,10 +55,14 @@ if [ "${all}" = 1 ]; then
   done
   exit "${rc}"
 fi
-[ -n "${plc}" ] || usage
-[ -d "${root}/plc/${plc}" ] || { echo "no plc/${plc} directory" >&2; exit 2; }
-
-log() { echo "build_zip ${plc} (${variant}): $*"; }
+if [ "${toolchain}" = 1 ]; then
+  [ -z "${plc}" ] || usage
+  log() { echo "build_zip: $*"; }
+else
+  [ -n "${plc}" ] || usage
+  [ -d "${root}/plc/${plc}" ] || { echo "no plc/${plc} directory" >&2; exit 2; }
+  log() { echo "build_zip ${plc} (${variant}): $*"; }
+fi
 
 ensure_strucpp() {
   local dir="${STRUCPP:-${XDG_CACHE_HOME:-${HOME}/.cache}/cherrymountain/strucpp-${STRUCPP_REF:0:12}}"
@@ -77,6 +87,12 @@ ensure_strucpp() {
   fi
   STRUCPP_DIR="${dir}"
 }
+
+if [ "${toolchain}" = 1 ]; then
+  ensure_strucpp
+  log "strucpp ${STRUCPP_REF:0:12} is built in ${STRUCPP_DIR}"
+  exit 0
+fi
 
 out=$(realpath -m "${OUT:-${root}/topology/phenix-injects/openplc/${variant}/${plc}.zip}")
 conf_dir="${root}/topology/plant/generated/${variant}/openplc/${plc}"

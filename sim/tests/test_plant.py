@@ -906,7 +906,7 @@ def test_a_simulated_week_under_the_plc_power_schedule(
     june = at("2026-06-30T23:58:00")
     assert june.meter_peak_kw > 300.0
     assert abs(june.plc_peak_kw - june.meter_peak_kw) <= 1.0
-    drops = [b.now for a, b in zip(samples, samples[1:]) if b.plc_peak_kw < a.plc_peak_kw]
+    drops = [b.now for a, b in zip(samples, samples[1:], strict=False) if b.plc_peak_kw < a.plc_peak_kw]
     assert len(drops) == 1
     assert dt.datetime.fromisoformat("2026-07-01T00:00:00-06:00") <= drops[0] <= dt.datetime.fromisoformat("2026-07-01T00:03:00-06:00")
     july = at("2026-07-03T12:00:00")
@@ -924,7 +924,7 @@ def test_a_simulated_week_under_the_plc_power_schedule(
     window = [s for s in samples if "2026-07-01T10:00" <= s.now.isoformat() < "2026-07-01T10:40"]
     assert window and all(s.feeders_closed and s.shed == 0 for s in window)
     assert any(s.exercise_flag for s in window)
-    starts = [b.now for a, b in zip(samples, samples[1:]) if b.exercise_cmd and not a.exercise_cmd]
+    starts = [b.now for a, b in zip(samples, samples[1:], strict=False) if b.exercise_cmd and not a.exercise_cmd]
     assert starts == [dt.datetime.fromisoformat("2026-07-01T10:01:00-06:00")]  # a step after it began
     assert all(s.shed == 0 for s in samples[3:])
     assert sum(s.soc_pct < 50.0 for s in samples) > 1000

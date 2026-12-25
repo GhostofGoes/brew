@@ -112,8 +112,11 @@ Variant spike of [phenix PR #130](https://github.com/sandialabs/sceptre-phenix/p
 socket (`/tmp/<exp>_serial_<vm>_<idx>`) and starts one `socat` on the minimega
 host between the two sockets (TCP only across hosts). The fork has no e2e setup
 in that branch, so `pr130-serial.patch` applies the PR's `src/go/app/serial.go`
-and `util/mm` changes to the fork's phenix (it applies on the fork's `041b001` and on
-its head, and the app and `mm` packages build); `topology-pr130.yml` has no
+and `util/mm` changes to the fork's phenix. The patch is a record of this spike: it
+applies up to the fork's commit `afbcba70f488e222f0236114d162bbb526051784`
+(2026-11-18), and not from `7d6df5ac` (2026-12-05) on, so a full run of the
+workflow leaves the job out. To run it again, name the spike and give that commit
+as `phenix-ref`, or port the patch first. `topology-pr130.yml` has no
 `type: serial` interface and `scenario-pr130.yml` lists
 `connections: [{src: rio-utilities, dst: glycol-chiller}]`. Job "Spike serial
 (phenix PR 130)", `ci_pr130.py`; the redeploy outcome is recorded as facts, so the job's checks are the link and ot-sim.
