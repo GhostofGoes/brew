@@ -477,6 +477,42 @@ def test_every_event_is_recorded_by_all_who_take_part(full: HelicsConfig) -> Non
     }
 
 
+@pytest.mark.parametrize(
+    ("target", "event", "params"),
+    [
+        ("power", "utility-breaker", {"action": "open"}),
+        ("brewhouse", "start-batch", {"brews": 1}),
+        ("power", "genset-exercise", {"action": "start"}),
+        ("utilities", "chiller-fault", {"compressor": 1}),
+        ("cellar", "co2-release", {"fv": "FV-102", "rate": "high", "duration": 240}),
+        ("packaging", "jam", {"machine": "kegger", "duration": 60}),
+        ("weather", "weather-step", {"delta_f": 40, "duration": 240}),
+        ("utilities", "cip-panel", {"circuit": "bh"}),
+        ("building", "co2-leak", {"zone": "tank", "rate": "high", "duration": 240}),
+        ("building", "gas-detection", {"action": "fail"}),
+        ("utilities", "refrigerant-leak", {"rate": "high"}),
+        ("power", "bess-thermal", {"action": "start"}),
+    ],
+)
+def test_an_event_moves_no_point_out_of_its_range(
+    full: HelicsConfig, target: str, event: str, params: dict[str, object]
+) -> None:
+    """An outage took the glycol return to 114 degF, on a tag of 0 to 100."""
+    tags = json.loads((GENERATED / "full" / "tags.json").read_text())["tags"]
+    ranges = {t["helics_key"]: t["range"] for t in tags if t.get("range") and t.get("helics_key")}
+    lf = LocalFederation(full)
+    lf.run(60)
+    lf.feds[target].handle_message(json.dumps({"event": {"type": event, "params": params}}))
+    outside: dict[str, float] = {}
+    for _ in range(300):
+        lf.step()
+        for key, (low, high) in ranges.items():
+            value = float(lf.values.get(key, low))
+            if not low - 1e-6 <= value <= high + 1e-6:
+                outside[key] = value
+    assert outside == {}
+
+
 def test_an_event_a_federate_cannot_use_is_recorded_as_dropped(
     full: HelicsConfig,
 ) -> None:
