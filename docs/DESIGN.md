@@ -566,7 +566,9 @@ flowchart LR
   bill) and fills the tun to the level the liquor and the grist come to
   (0.7 L/kg of grist, in the 3,000 L tun: 55.4 %). The HLT takes no cold liquor
   while it runs, and none during the sparge, which it would cool by some 30 °F:
-  it fills between the two. The strike temperature is Palmer's ([§9.3](#93-models)) plus
+  it fills between the two. After the sparge the valve stays shut until the
+  knockout has ended, because the tank then takes the warm water of the wort
+  cooler and would run over if it were full. The strike temperature is Palmer's ([§9.3](#93-models)) plus
   1 K for what the pipe and the tun take, which the simulation takes from the
   liquor too. Both mashes of a double-brew day then land within 1 °F under the
   152 °F setpoint, the side the jacket can correct.
@@ -4205,7 +4207,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
 | Need | Mechanism | Output |
 |---|---|---|
 | Ad-hoc capture during an exercise | UI tap click or `phenix vm capture start` | `.pcap` in the experiment Files tab |
-| Repeatable per-run captures | SCORCH `pcap` (OVS, no guest agent; listed per VM interface; needs tshark tools on the head node, which the phenix container has), `convert_to_json: true` → Filebeat → host Elasticsearch. `pcap` start clears other active minimega captures, so don't mix it with ad hoc captures | SCORCH run folder + Kibana |
+| Repeatable per-run captures | SCORCH `pcap` (OVS, no guest agent; listed per VM interface; needs tshark tools on the head node, which the phenix container has), `convert_to_json: true` with a `filebeat.inputs` entry → Filebeat → host Elasticsearch, which the guide does not start: run `docker compose up -d es kibana` in the fork's `docker` directory first (Elasticsearch takes up to half of the host's memory). `pcap` start clears other active minimega captures, so don't mix it with ad hoc captures | SCORCH run folder, and Kibana if it runs |
 | In-guest view (e.g., the IPsec endpoint) | SCORCH `tcpdump` | SCORCH run folder |
 | Continuous NSM | `mirror` app → Malcolm. Needs the capture-VM flow (`cm-malcolm-capture.service`, which the topology injects) and `df_default=false` on the host GRE port (the `cherrymountain` app's post-start), or frames are lost ([§14](#14-blue-team-monitoring)). Mirrored frames are 802.1Q-tagged, so ad hoc filters need `vlan and` | Zeek/Suricata/Arkime in Malcolm |
 | Offline analysis of a saved pcap (for example a SCORCH capture) | Copy it into Malcolm's `pcap/upload`, which needs the four pipeline setup steps of [§14](#14-blue-team-monitoring) | Zeek/Suricata/Arkime in Malcolm |
@@ -5322,7 +5324,7 @@ lists everything that is left to do.
 | BAC0, asyncua (ews) | LGPL-3.0 (asyncua: or later) |
 | pymodbus, mbpoll (ews) | BSD-3-Clause, GPL-3.0 |
 | node-opcua, node-snap7, node-bacnet, modbus-serial (FUXA's drivers) | MIT, MIT, MIT, ISC |
-| Snap7 (inside node-snap7, and in OpenPLC's S7 server) | LGPL-3.0 |
+| Snap7 (inside node-snap7, and in OpenPLC's S7 server) | LGPL-3.0-or-later |
 | Node.js (scada-fuxa, bas-fuxa) | MIT |
 | Docker Engine, containerd, Compose (malcolm, dmz-jump) | Apache-2.0 each |
 | Wireshark and tshark (ews) | GPL-2.0-or-later |
