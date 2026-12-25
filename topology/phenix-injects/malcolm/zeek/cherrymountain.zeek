@@ -47,11 +47,11 @@ export {
         Load_Shed_Active,
         ## plc-power stopped shedding load.
         Load_Shed_Cleared,
-        ## A DNP3 binary control (CROB) on the main breaker or an MSB feeder
-        ## (rtu-der binary outputs 0 to 3), from any host. The utility's expected
-        ## DER dispatch is analog setpoints plus the DER enables (BO 4 and 5;
-        ## DESIGN.md 7.5).
-        DNP3_Breaker_Command,
+        ## A DNP3 binary control (CROB) of a point that the utility does not have on
+        ## rtu-der, from any host: the trip of the main breaker or of an MSB feeder,
+        ## for example. rtu-der refuses it, so this is an attempt without an effect
+        ## (DESIGN.md 7.5).
+        DNP3_Control_Outside_Map,
         ## A PLC program upload or REST session from the EWS while (or within
         ## vendor_window after) a vendor session from dmz-jump reached the EWS:
         ## the vendor path changed a PLC (DESIGN.md 13).
@@ -145,9 +145,9 @@ export {
 
     ## The engineering workstation, and the OpenPLC REST port.
     const ews_host: addr = 10.20.30.12 &redef;
-    ## rtu-der binary outputs that trip a breaker (1 opens it): 52-M and the
-    ## boiler, packaging, and RTU-1 feeders (plant/generated/full/dnp3/rtu-der.json).
-    const dnp3_breaker_indexes: set[count] = { 0, 1, 2, 3 } &redef;
+    ## The utility's binary outputs on rtu-der (plant/generated/full/dnp3/rtu-der.json):
+    ## the enables of the PV inverter and the battery.
+    const dnp3_binary_outputs: set[count] = { 4, 5 } &redef;
     ## The jump host whose RDP or SSH sessions to the EWS are vendor sessions,
     ## and how long after one a PLC change still counts as part of it.
     const jump_host: addr = 10.10.20.11 &redef;
@@ -393,9 +393,13 @@ event modbus_write_multiple_coils_request(c: connection, headers: ModbusHeaders,
     check_write(c, start_address, |coils|);
     }
 
-# ---------------------------------------------------------------- DNP3 breaker commands
+# ---------------------------------------------------------------- DNP3 controls outside the map
 # The index of a point comes in dnp3_object_prefix, just before the object it
 # prefixes, so the last prefix of each request is kept per connection.
+# Zeek 9's DNP3 parser does not know an analog output block (group 41) in a request:
+# it gives no index for one, and it reads nothing more of that connection. Suricata
+# sids 9000138, 9000139, and 9000144 are the detection for a setpoint and for all that
+# follows it.
 global dnp3_last_prefix: table[string] of count &create_expire=1min;
 
 event dnp3_object_prefix(c: connection, is_orig: bool, prefix_value: count)
@@ -410,9 +414,9 @@ event dnp3_crob(c: connection, is_orig: bool, control_code: count, count8: count
     if ( ! is_orig || c$uid !in dnp3_last_prefix )
         return;
     local index = dnp3_last_prefix[c$uid];
-    if ( index in dnp3_breaker_indexes )
-        NOTICE([$note=DNP3_Breaker_Command, $conn=c,
-                $msg=fmt("DNP3 CROB (control code %d) on rtu-der binary output %d from %s",
+    if ( index !in dnp3_binary_outputs )
+        NOTICE([$note=DNP3_Control_Outside_Map, $conn=c,
+                $msg=fmt("DNP3 CROB (control code %d) on binary output %d from %s: not a point of the utility on rtu-der",
                          control_code, index, c$id$orig_h),
                 $identifier=cat(c$id$orig_h, index, control_code),
                 $suppress_for=5min]);

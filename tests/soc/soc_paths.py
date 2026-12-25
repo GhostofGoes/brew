@@ -30,10 +30,10 @@ def node_ip(nodes: dict[str, dict], hostname: str, interface: str = "IF0") -> st
     raise KeyError(f"{hostname} has no {interface}")
 
 
-def dnp3_outputs() -> dict[int, bool]:
-    """The binary outputs of rtu-der by index: True for one that trips a breaker."""
+def dnp3_outputs() -> dict[str, set[int]]:
+    """The indexes of the utility's binary (``bo``) and analog (``ao``) outputs on rtu-der."""
     points = json.loads((ROOT / "topology" / "plant" / "generated" / "full" / "dnp3" / "rtu-der.json").read_text())["points"]
-    return {point["index"]: point["tag"].endswith("trip") for point in points if point["kind"] == "bo"}
+    return {kind: {point["index"] for point in points if point["kind"] == kind} for kind in ("bo", "ao")}
 
 
 @pytest.fixture(scope="session")

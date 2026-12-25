@@ -44,7 +44,7 @@ EXPECTED_SIDS: frozenset[int] = frozenset(
         9000110, 9000111, 9000112, 9000113, 9000114, 9000115, 9000116, 9000120, 9000121, 9000122, 9000123, 9000124,
         9000125, 9000126, 9000127, 9000130, 9000131, 9000132, 9000133, 9000134, 9000135, 9000136,
         9000137, 9000138, 9000139,
-        9000140, 9000141, 9000142, 9000143, 9000150, 9000151, 9000160, 9000161, 9000162, 9000163, 9000164,
+        9000140, 9000141, 9000142, 9000143, 9000144, 9000150, 9000151, 9000160, 9000161, 9000162, 9000163, 9000164,
         9000165,
         9000170, 9000171, 9000172, 9000173,
     }
@@ -62,7 +62,7 @@ EXPECTED_NOTICES: frozenset[str] = frozenset(
         "CherryMountain::ATS_Transfer_To_Utility",
         "CherryMountain::Load_Shed_Active",
         "CherryMountain::Load_Shed_Cleared",
-        "CherryMountain::DNP3_Breaker_Command",
+        "CherryMountain::DNP3_Control_Outside_Map",
         "CherryMountain::Life_Safety_Write",
         "CherryMountain::CO2_Supply_Shutoff",
         "CherryMountain::CO2_Supply_Shutoff_Reset",
@@ -253,9 +253,10 @@ def suricata_pcap(path: Path) -> None:
 
     for function in (3, 4, 5, 6):
         b.tcp("10.10.20.11", "10.20.15.10", 20000, operate(function))
-    # From utility-derms: a CROB on BO 2 (the packaging feeder, 9000137 and 9000138),
-    # one on BO 2 with a 2-byte index (9000139), and the analog setpoints of the
-    # expected DER dispatch in each Analog Output Block variation (9000134-9000136).
+    # From utility-derms: a CROB on BO 2 (the packaging feeder's trip, which is not the
+    # utility's: 9000137 and 9000138), one on BO 2 with a 2-byte index (9000139), the
+    # setpoints of the DER dispatch in each Analog Output Block variation (9000134 to
+    # 9000136), and one on AO 2, plc-power's battery setpoint (9000144).
     b.tcp("192.0.2.10", "10.20.15.10", 20000, operate(5))
     b.tcp(
         "192.0.2.10",
@@ -266,6 +267,7 @@ def suricata_pcap(path: Path) -> None:
     for variation, value in ((1, struct.pack("<i", 500)), (2, struct.pack("<h", 500)), (3, struct.pack("<f", 50.0))):
         ao: bytes = bytes([0xC1, 0xC1, 5, 0x29, variation, 0x17, 0x01, 0x03]) + value + b"\x00"
         b.tcp("192.0.2.10", "10.20.15.10", 20000, dnp3_frame(0xC4, 4, 3, ao))
+    b.tcp("192.0.2.10", "10.20.15.10", 20000, dnp3_frame(0xC4, 4, 3, setpoint(3, 2)))
     # OPC UA to plc-brewhouse: scada-fuxa is expected, an HMI kiosk is not, and an
     # HMI kiosk's WriteRequest (MSG chunk, service node 673) alerts too.
     hello: bytes = b"HELF" + struct.pack("<I", 28) + bytes(20)
@@ -343,6 +345,13 @@ def coil_writes_pcap(path: Path) -> dict[int, set[int]]:
     return expected
 
 
+def setpoint(variation: int, index: int, two_bytes: bool = False) -> bytes:
+    """A Direct Operate of one analog output block (group 41): 32-bit, 16-bit, float, double."""
+    value: bytes = {1: struct.pack("<i", 50), 2: struct.pack("<h", 50), 3: struct.pack("<f", 50), 4: struct.pack("<d", 50)}[variation]
+    point: bytes = struct.pack("<BHH", 0x28, 1, index) if two_bytes else bytes([0x17, 1, index])
+    return bytes([0xC1, 0xC1, 5, 0x29, variation]) + point + value + b"\x00"
+
+
 def two_breaker_requests_pcap(path: Path) -> tuple[int, int]:
     """Two DNP3 requests from utility-derms in which BO 4, a DER enable that is allowed,
     hides a breaker behind it: BO 2 in a second object, and BO 3 as the second point of
@@ -361,10 +370,26 @@ def two_breaker_requests_pcap(path: Path) -> tuple[int, int]:
     return ports[0], ports[1]
 
 
-def operations_pcap(path: Path, outputs: dict[int, bool]) -> dict[int, set[int]]:
+def trip_after_dispatch_pcap(path: Path) -> None:
+    """One session of utility-derms with a poll, three dispatches of the battery (AO 3), and
+    then a CROB on BO 0, the trip of the main breaker, each with its answer."""
+    messages: list[tuple[str, bytes]] = []
+    crob: bytes = bytes.fromhex("c1c1050c01170100" + "4101") + struct.pack("<II", 100, 100) + b"\x00"
+    for request, status in ((setpoint(3, 3), 0), (setpoint(3, 3), 0), (setpoint(3, 3), 0), (crob, 12)):
+        messages.append(("request", dnp3_frame(0xC4, 4, 3, bytes.fromhex("c1c1013c0206"))))
+        messages.append(("answer", dnp3_frame(0x44, 3, 4, bytes.fromhex("c1c1810000"))))
+        messages.append(("request", dnp3_frame(0xC4, 4, 3, request)))
+        messages.append(("answer", dnp3_frame(0x44, 3, 4, bytes.fromhex("c1c1810000") + request[3:-1] + bytes([status]))))
+    b: Builder = Builder()
+    b.open_session("192.0.2.10", "10.20.15.10", 20000, messages)
+    wrpcap(str(path), b.packets)
+
+
+def operations_pcap(path: Path, outputs: dict[str, set[int]]) -> dict[int, set[int]]:
     """Each S7comm function that changes what a PLC runs, from scada-fuxa and from the EWS, and
-    a CROB on each binary output of rtu-der (``outputs``: does it trip a breaker?) with an index
-    of 1 and of 2 bytes. Returns the sids to expect by source port."""
+    a DNP3 control of each index up to 8 on rtu-der with an index of 1 and of 2 bytes: a CROB
+    and a setpoint of each variation. ``outputs`` are the indexes that the utility has. Returns
+    the sids to expect by source port, without 9000134 to 9000136, which come once in 300 s."""
     b: Builder = Builder()
     expected: dict[int, set[int]] = {}
     # Request download, download block, download ended, PLC control (start), PLC stop.
@@ -377,11 +402,17 @@ def operations_pcap(path: Path, outputs: dict[int, bool]) -> dict[int, set[int]]
         b.tcp("10.20.30.10", "10.20.10.13", 102, s7(function, bytes(7)))
         expected[b.port] = set()
     crob: bytes = bytes([0x41, 0x01]) + struct.pack("<II", 100, 100) + bytes([0x00])
-    for index, trips in outputs.items():
-        for sid, one_point in ((9000138, bytes([0x17, 0x01, index])), (9000139, struct.pack("<BHH", 0x28, 1, index))):
+    for index in [*range(9), 0x0104, 0x0400]:  # the last two have a 4 in one byte only
+        for sid, one_point in ((9000138, bytes([0x17, 0x01, index & 0xFF])), (9000139, struct.pack("<BHH", 0x28, 1, index))):
+            if index > 0xFF and sid == 9000138:
+                continue
             request: bytes = bytes([0xC1, 0xC1, 5, 0x0C, 0x01]) + one_point + crob
             b.tcp("192.0.2.10", "10.20.15.10", 20000, dnp3_frame(0xC4, 4, 3, request))
-            expected[b.port] = {9000137, sid} if trips else {9000137}
+            expected[b.port] = {9000137} if index in outputs["bo"] else {9000137, sid}
+        for variation in (1, 2, 3, 4):
+            for two_bytes in (False, True)[index > 0xFF :]:
+                b.tcp("192.0.2.10", "10.20.15.10", 20000, dnp3_frame(0xC4, 4, 3, setpoint(variation, index, two_bytes)))
+                expected[b.port] = set() if index in outputs["ao"] else {9000144}
     wrpcap(str(path), b.packets)
     return expected
 
@@ -520,7 +551,7 @@ def zeek_pcap(path: Path) -> None:
     b.tcp("10.20.14.99", "10.20.14.10", 502, mbap(4, bytes([5]) + struct.pack(">HH", 4, 0xFF00)), b"")
     b.tcp("10.20.30.12", "10.20.10.12", 502, mbap(7, bytes([15]) + struct.pack(">HHBB", 35, 6, 1, 0x00)), b"")
     b.tcp("10.20.30.10", "10.20.10.12", 502, mbap(7, bytes([15]) + struct.pack(">HHBB", 35, 6, 1, 0x3F)), b"")
-    # A DNP3 CROB from utility-derms on rtu-der BO 1 (the boiler feeder).
+    # A DNP3 CROB from utility-derms on rtu-der BO 1 (the boiler feeder's trip).
     crob: bytes = bytes([0x41, 0x01]) + struct.pack("<II", 100, 100) + bytes([0x00])
     b.tcp(
         "192.0.2.10",

@@ -150,14 +150,24 @@ def test_the_life_safety_rules_match_their_coils_and_no_others(tmp_path: Path) -
 
 
 @needs_suricata
-def test_every_plc_and_breaker_operation_is_seen(tmp_path: Path) -> None:
-    """One S7comm function or one breaker that a rule leaves out is a blind spot, for example
-    the start of a PLC, or the RTU-1 feeder."""
+def test_a_trip_after_a_dispatch_on_the_same_session_is_seen(tmp_path: Path) -> None:
+    """utility-derms keeps one session open and dispatches over it. Zeek reads nothing more
+    of a session after a setpoint, so Suricata must."""
+    detection_pcaps.trip_after_dispatch_pcap(tmp_path / "t.pcap")
+    fired = {int(event["alert"]["signature_id"]) for event in suricata_events(tmp_path / "t.pcap", tmp_path / "log")}
+    assert fired == {9000136, 9000137, 9000138}
+
+
+@needs_suricata
+def test_every_plc_operation_and_every_control_outside_the_dnp3_map_is_seen(tmp_path: Path) -> None:
+    """One S7comm function or one DNP3 point that a rule leaves out is a blind spot, for
+    example the start of a PLC, or the trip of the RTU-1 feeder. The utility's own points
+    raise no more than the baseline."""
     expected = detection_pcaps.operations_pcap(tmp_path / "t.pcap", dnp3_outputs())
     fired: dict[int, set[int]] = {port: set() for port in expected}
     for event in suricata_events(tmp_path / "t.pcap", tmp_path / "log"):
         fired[event["src_port"]].add(int(event["alert"]["signature_id"]))
-    assert fired == expected
+    assert {port: found - {9000134, 9000135, 9000136} for port, found in fired.items()} == expected
 
 
 @needs_suricata
@@ -272,7 +282,20 @@ def test_zeek_sees_the_attacks_on_open_sessions(tmp_path: Path) -> None:
     """The cover for the sessions that Suricata reads the wrong way round."""
     detection_pcaps.open_sessions_pcap(tmp_path / "t.pcap", server_first=True)
     raised = {notice["note"] for notice in zeek_notices(tmp_path / "t.pcap", tmp_path / "log")}
-    assert raised == {"CherryMountain::Life_Safety_Write", "CherryMountain::DNP3_Breaker_Command"}
+    assert raised == {"CherryMountain::Life_Safety_Write", "CherryMountain::DNP3_Control_Outside_Map"}
+
+
+@needs_zeek
+def test_zeek_names_every_binary_control_outside_the_dnp3_map(tmp_path: Path) -> None:
+    """The CROBs that Suricata gets: a notice names each point that the utility does not have,
+    whatever the encoding of the index, and none of its two enables. Zeek's parser does not
+    read a setpoint."""
+    outputs = dnp3_outputs()
+    detection_pcaps.operations_pcap(tmp_path / "t.pcap", outputs)
+    notices = zeek_notices(tmp_path / "t.pcap", tmp_path / "log")
+    seen = [re.search(r" on binary output (\d+) from 192\.0\.2\.10", notice["msg"]) for notice in notices if notice["note"].endswith("::DNP3_Control_Outside_Map")]
+    assert all(seen)
+    assert {int(found[1]) for found in seen if found} == {*range(9), 0x0104, 0x0400} - outputs["bo"]
 
 
 @needs_zeek
@@ -280,7 +303,7 @@ def test_zeek_sees_a_breaker_command_anywhere_in_a_request(tmp_path: Path) -> No
     """The cover for the point that the Suricata rules do not see."""
     detection_pcaps.two_breaker_requests_pcap(tmp_path / "t.pcap")
     notices = zeek_notices(tmp_path / "t.pcap", tmp_path / "log")
-    assert {notice["note"] for notice in notices} == {"CherryMountain::DNP3_Breaker_Command"}
+    assert {notice["note"] for notice in notices} == {"CherryMountain::DNP3_Control_Outside_Map"}
     assert [output for output in ("output 2", "output 3") if any(output in notice["msg"] for notice in notices)] == ["output 2", "output 3"]
 
 

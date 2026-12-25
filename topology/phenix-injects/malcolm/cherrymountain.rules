@@ -140,24 +140,26 @@ alert dnp3 ![192.0.2.10] any -> any any (msg:"CM DNP3 Select from a host other t
 alert dnp3 ![192.0.2.10] any -> any any (msg:"CM DNP3 Operate from a host other than utility-derms"; flow:established,to_server; dnp3_func:operate; classtype:policy-violation; priority:1; metadata:cm_usecase dnp3_control; sid:9000131; rev:1;)
 alert dnp3 ![192.0.2.10] any -> any any (msg:"CM DNP3 Direct Operate from a host other than utility-derms"; flow:established,to_server; dnp3_func:direct_operate; classtype:policy-violation; priority:1; metadata:cm_usecase dnp3_control; sid:9000132; rev:1;)
 alert dnp3 ![192.0.2.10] any -> any any (msg:"CM DNP3 Direct Operate No Ack from a host other than utility-derms"; flow:established,to_server; dnp3_func:direct_operate_nr; classtype:policy-violation; priority:1; metadata:cm_usecase dnp3_control; sid:9000133; rev:1;)
-# The expected DER dispatch is an analog setpoint (object group 41: the PV
-# utility limit and the BESS utility dispatch, rtu-der AO 1 and 3; DESIGN.md 7.5),
-# a low-priority baseline event. A binary control (CROB, group 12) from
-# utility-derms is rarer: BO 4 and 5 enable the PV inverter and the BESS, and BO 0
-# to 3 trip the main breaker and the MSB feeders (1 opens, 0 lets go), which the
-# utility has no business operating. 9000138 and 9000139 match a CROB on index 0
-# to 3 in the reassembled application data, for the 1-byte (0x17) and 2-byte
-# (0x28) index qualifiers; Zeek's DNP3_Breaker_Command notice names the point
-# whatever the encoding. The two rules test the first point of every object of a request. A
-# breaker as a later point of one object, behind the allowed BO 4 for example, raises
-# 9000137 alone (checked on Suricata 7.0.3 and 8.0.8), and Zeek's notice, which reads
-# every point, is the detection for it.
-alert dnp3 192.0.2.10 any -> any any (msg:"CM DNP3 analog setpoint (g41v1) from utility-derms (expected DER dispatch)"; flow:established,to_server; dnp3_obj:41,1; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:4; metadata:cm_usecase dnp3_control_baseline; sid:9000134; rev:2;)
-alert dnp3 192.0.2.10 any -> any any (msg:"CM DNP3 analog setpoint (g41v2) from utility-derms (expected DER dispatch)"; flow:established,to_server; dnp3_obj:41,2; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:4; metadata:cm_usecase dnp3_control_baseline; sid:9000135; rev:2;)
-alert dnp3 192.0.2.10 any -> any any (msg:"CM DNP3 analog setpoint (g41v3) from utility-derms (expected DER dispatch)"; flow:established,to_server; dnp3_obj:41,3; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:4; metadata:cm_usecase dnp3_control_baseline; sid:9000136; rev:2;)
-alert dnp3 192.0.2.10 any -> any any (msg:"CM DNP3 binary control (CROB) from utility-derms (DER enable, or a breaker: check 9000138/9000139)"; flow:established,to_server; dnp3_obj:12,1; classtype:misc-activity; priority:3; metadata:cm_usecase dnp3_control_baseline; sid:9000137; rev:2;)
-alert dnp3 any any -> any any (msg:"CM DNP3 CROB on the main breaker or an MSB feeder (rtu-der BO 0-3)"; flow:established,to_server; dnp3_obj:12,1; dnp3.data; content:"|0c 01 17|"; byte_test:1,<,4,1,relative; classtype:policy-violation; priority:1; metadata:cm_usecase dnp3_breaker; sid:9000138; rev:1;)
-alert dnp3 any any -> any any (msg:"CM DNP3 CROB on the main breaker or an MSB feeder (rtu-der BO 0-3, 2-byte index)"; flow:established,to_server; dnp3_obj:12,1; dnp3.data; content:"|0c 01 28|"; byte_test:2,<,4,2,relative,little; classtype:policy-violation; priority:1; metadata:cm_usecase dnp3_breaker; sid:9000139; rev:1;)
+# The utility has four outputs on rtu-der (DESIGN.md 7.5): the PV limit and the BESS
+# dispatch, analog setpoints (object group 41, AO 1 and 3), and the enables of the PV
+# inverter and the BESS, binary controls (CROB, group 12, BO 4 and 5). A setpoint is a
+# low-priority baseline event; an enable is rarer.
+# The other indexes up to BO 6 and AO 3 are commands of the site, the trips of the main
+# breaker and of the MSB feeders (BO 0 to 3) among them. rtu-der does not have them: it
+# answers "out of range" (status 12) and writes nothing. So 9000138, 9000139, and 9000144
+# see an attempt without an effect, from a master that has been taken over or is set up
+# wrong. The three rules read the 1-byte (0x17) and 2-byte (0x28) index qualifiers in the
+# reassembled application data, and test the first point of every object of a request. A
+# later point of one object, behind the allowed BO 4 for example, raises 9000137 alone
+# (checked on Suricata 7.0.3 and 8.0.8). Zeek's DNP3_Control_Outside_Map notice reads every
+# point of a CROB, but nothing more of a connection once a setpoint has passed in it.
+alert dnp3 192.0.2.10 any -> any any (msg:"CM DNP3 analog setpoint (g41v1) from utility-derms (DER dispatch, or a probe: check 9000144)"; flow:established,to_server; dnp3_obj:41,1; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:4; metadata:cm_usecase dnp3_control_baseline; sid:9000134; rev:3;)
+alert dnp3 192.0.2.10 any -> any any (msg:"CM DNP3 analog setpoint (g41v2) from utility-derms (DER dispatch, or a probe: check 9000144)"; flow:established,to_server; dnp3_obj:41,2; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:4; metadata:cm_usecase dnp3_control_baseline; sid:9000135; rev:3;)
+alert dnp3 192.0.2.10 any -> any any (msg:"CM DNP3 analog setpoint (g41v3) from utility-derms (DER dispatch, or a probe: check 9000144)"; flow:established,to_server; dnp3_obj:41,3; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:4; metadata:cm_usecase dnp3_control_baseline; sid:9000136; rev:3;)
+alert dnp3 192.0.2.10 any -> any any (msg:"CM DNP3 binary control (CROB) from utility-derms (DER enable, or a probe: check 9000138/9000139)"; flow:established,to_server; dnp3_obj:12,1; classtype:misc-activity; priority:3; metadata:cm_usecase dnp3_control_baseline; sid:9000137; rev:3;)
+alert dnp3 any any -> any any (msg:"CM DNP3 CROB on a point outside the utility's map (rtu-der BO 4 and 5)"; flow:established,to_server; dnp3_obj:12,1; dnp3.data; content:"|0c 01 17|"; pcre:"/^.[^\x04\x05]/Rs"; classtype:policy-violation; priority:2; metadata:cm_usecase dnp3_outside_map; sid:9000138; rev:2;)
+alert dnp3 any any -> any any (msg:"CM DNP3 CROB on a point outside the utility's map (rtu-der BO 4 and 5, 2-byte index)"; flow:established,to_server; dnp3_obj:12,1; dnp3.data; content:"|0c 01 28|"; pcre:"/^..(?!\x04\x00|\x05\x00)../Rs"; classtype:policy-violation; priority:2; metadata:cm_usecase dnp3_outside_map; sid:9000139; rev:2;)
+alert dnp3 any any -> any any (msg:"CM DNP3 analog setpoint on a point outside the utility's map (rtu-der AO 1 and 3)"; flow:established,to_server; dnp3.data; content:"|29|"; pcre:"/\x29[\x01-\x04](?:\x17.[^\x01\x03]|\x28..(?!\x01\x00|\x03\x00)..)/s"; classtype:policy-violation; priority:2; metadata:cm_usecase dnp3_outside_map; sid:9000144; rev:1;)
 
 # --- New hosts on the field VLANs ----------------------------------------------------
 # Every address of FIELD-BH, FIELD-CEL, FIELD-PKG, FIELD-UTL, DERLINK, and

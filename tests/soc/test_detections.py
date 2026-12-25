@@ -120,6 +120,7 @@ def test_every_rule_names_its_hosts_and_its_port(topology_nodes: dict[str, dict]
         **dict.fromkeys(range(9000134, 9000138), (derms, "any", "any")),
         9000138: ("any", "any", "any"),
         9000139: ("any", "any", "any"),
+        9000144: ("any", "any", "any"),
         9000140: (f"[{','.join(new_hosts)}]", "any", "any"),
         9000141: (but(scada, ews), host("plc-brewhouse"), "4840"),
         9000142: (but(scada, ews), host("plc-brewhouse"), "4840"),
@@ -159,7 +160,7 @@ def test_the_lists_of_the_zeek_script_match_the_topology(topology_nodes: dict[st
         "jump_host": {jump},
         "vendor_ports": {"3389/tcp", "22/tcp"},
         "plc_rest_port": {"8443/tcp"},
-        "dnp3_breaker_indexes": {str(index) for index, trips in dnp3_outputs().items() if trips},
+        "dnp3_binary_outputs": {str(index) for index in dnp3_outputs()["bo"]},
         "nobody": {"set()"},
     }
     assert {name: zeek_constant(name) for name in expected} == expected
