@@ -8,12 +8,13 @@ import json
 import struct
 from pathlib import Path
 
+# First: soc_paths puts the directories of the injected scripts on sys.path.
+from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
+
 import cm_plc_tool
 import cm_vendor_session
 import cm_vendor_sql
 import pytest
-
-from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
 
 RIDGELINE: Path = INJECTS / "guacamole/ridgeline.env"
 

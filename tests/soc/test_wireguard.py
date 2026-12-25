@@ -7,11 +7,12 @@ import shutil
 import subprocess
 from pathlib import Path
 
+# First: soc_paths puts the directories of the injected scripts on sys.path.
+from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
+
 import cm_wg_watch
 import pytest
 import yaml
-
-from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
 
 DUMP: str = (
     "PRIVATE=\tSERVERPUB=\t51820\toff\n"
