@@ -27,6 +27,7 @@ from cherrymountain_sim.federate import (
     build,
 )
 from cherrymountain_sim.packaging import (
+    AMBIENT_PSIA,
     BOWL_RESERVE_S,
     CONVEYORS,
     PANEL_PAUSE_S,
@@ -205,6 +206,24 @@ def test_a_low_supply_holds_the_filler_and_it_recovers() -> None:
     rig.scan(20)
     assert rig.state("filler") == State.EXECUTE
     assert rig.fed.product_open
+
+
+def test_the_bowl_never_reads_less_than_the_air_around_it() -> None:
+    """The bowl's transmitter is an absolute one. It read 0 psia, a full vacuum,
+    behind a shut product valve and with no tank on line."""
+    rig = Rig()
+    rig.no_random_jams()
+    assert not rig.fed.product_open
+    assert rig.fed.values()["packaging/filler.bowl_psia"] == AMBIENT_PSIA
+    rig.start_line()
+    rig.scan(60)
+    assert rig.fed.product_open
+    assert rig.fed.values()["packaging/filler.bowl_psia"] == pytest.approx(24.0)
+    rig.fed.apply_input("cellar/beer.supply_psia", 0.0)  # no tank on line
+    assert rig.fed.values()["packaging/filler.bowl_psia"] == AMBIENT_PSIA
+    rig.scan(10)
+    assert rig.state("filler") == State.HELD and not rig.fed.product_open
+    assert rig.fed.values()["packaging/filler.bowl_psia"] == AMBIENT_PSIA
 
 
 def test_the_keg_filler_fills_nothing_without_beer() -> None:
