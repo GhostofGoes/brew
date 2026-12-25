@@ -469,8 +469,15 @@ Until these land, the derived phenix container installs the forked
   which needs a CPU with AVX-512 VBMI. phenix's default CPU model, Broadwell, has none,
   and the compose file turns AVX-512 off for this Java (`CATALINA_OPTS`). Move to 1.6.1
   when it is released, and drop the setting when its Java has the fix.
-- **containerd 2.4.4.** It is a security release that Docker's APT repository did not
-  have on 2026-12-25. Move the pin in `cm-guacamole` and `cm-malcolm` when it does.
+- **Releases in their waiting time.** OpenPLC runtime v4.4.1 (2026-12-10) is old
+  enough on 2026-12-31. It makes an address wait 5 s to 5 minutes after a wrong
+  password, so test `cm-openplc-provision.sh`, `cm-openplc-watch.sh`, and
+  `cm_plc_tool.py` with it first. It does not have the Snap7 fixes
+  ([Upstream](#upstream)). Wazuh 4.14.12 (2026-12-21) is old enough on 2027-01-11 and
+  lists no security fix.
+- **containerd 2.4.4.** It fixes GHSA-mg9q-2m7w-vv47 (high), and Docker's APT
+  repository did not have it on 2026-12-25. Move the pin in `cm-guacamole` and
+  `cm-malcolm` when it does.
 - **Ubuntu 26.04.** The phenix image builder can build `resolute`, but Wazuh 4.14
   does not list it as supported, Malcolm's documents name only 24.04, and ot-sim has not
   been compiled with its GCC 15 and CMake 4 or run on its Python 3.14. Look at it again

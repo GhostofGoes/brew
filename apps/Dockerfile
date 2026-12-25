@@ -9,7 +9,8 @@
 # Python dependency of this package, so it installs with --no-deps. The default
 # base is the upstream release v2026.12.02, pinned by digest: the first one whose
 # vrouter app gives VyOS an IKE proposal, without which the range's IPsec tunnel does
-# not come up. To move it, resolve the digest of the tag and replace both here.
+# not come up. To move it, resolve the digest of the tag and replace both here. A
+# release of sandialabs needs no waiting time (.github/CONTRIBUTING.md).
 #
 # The range runs on the phenix fork (DESIGN.md 16). The fork's published image has
 # the phenix-apps of sandialabs' main, not the fork's, so the range builds its own
