@@ -16,9 +16,12 @@
     100311  Guacamole opens an RDP session; 100313 the session recording is written
     100400/100402  the vendor's SSH or RDP login lands on the EWS
     100411  the OpenPLC program re-upload from the EWS
-  The same events outside the approved window (06:00 to 19:00 on weekdays, manager
-  time) are the "vendor session outside an approved window" detection: 100204,
-  100205, 100305, 100306, and for the cmadmin account 100307 and 100308. Change the window by editing the <time> and <weekday>
+  The same events outside the approved window (06:00 to 19:00 on weekdays) are the
+  "vendor session outside an approved window" detection: 100204, 100205, 100305,
+  100306, and for the cmadmin account 100307 and 100308. The window is in the
+  manager's local time. That is UTC, because phenix sets every VM to it at boot: 06:00
+  to 19:00 UTC is midnight to 13:00 in Denver in summer. Set the zone of the exercise
+  with CM_WAZUH_TZ (cm-wazuh.env), or change the hours in the <time> and <weekday>
   options below.
 
   Wazuh built-in rules used as parents: 553 and 554 (file deleted, file added),
