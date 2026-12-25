@@ -39,8 +39,9 @@ class Restart(BaseModel):
 
     #: 1 is the federation that the experiment started with.
     federation: int = 1
-    #: The plant starts from its initial state.
-    fresh: bool = False
+    #: The last federation that began with a new plant (0: none after the first). A state
+    #: that was saved in an earlier one does not count, also when this federate was away.
+    fresh: int = 0
     #: Why the one before ended.
     reason: str = ""
 
@@ -49,11 +50,14 @@ class SavedState:
     """The state file of one federate."""
 
     path: Path
+    #: What goes into the file as the number of the federation.
+    restart: Restart
     #: :attr:`Federate.t` of the last save.
     t: float
 
-    def __init__(self, directory: Path, name: str) -> None:
+    def __init__(self, directory: Path, name: str, restart: Restart) -> None:
         self.path = directory / f"{name}.state"
+        self.restart = restart
         self.t = 0.0
 
     def save(self, fed: Federate) -> None:
@@ -61,7 +65,11 @@ class SavedState:
         never half written, also when the VM is lost (ext4 writes the data of a file
         before it renames it over another)."""
         self.t = fed.t
-        doc = {"saved": dt.datetime.now(dt.UTC).isoformat(), "federate": fed}
+        doc = {
+            "saved": dt.datetime.now(dt.UTC).isoformat(),
+            "federation": self.restart.federation,
+            "federate": fed,
+        }
         new = self.path.with_suffix(".new")
         try:
             new.write_bytes(pickle.dumps(doc))
@@ -76,9 +84,11 @@ class SavedState:
 
     def load(self, fresh: Federate) -> tuple[Federate, str]:
         """The saved federate and the time of the save (UTC), or ``fresh`` and "" when
-        there is none that fits."""
+        there is none that fits, or the plant began anew after it."""
         try:
             doc: dict[str, Any] = pickle.loads(self.path.read_bytes())
+            if doc["federation"] < self.restart.fresh:
+                return fresh, ""
             fed: Federate = doc["federate"]
             if type(fed) is not type(fresh) or fed.cfg != fresh.cfg:
                 raise ValueError("it is of another plant model")
@@ -90,7 +100,3 @@ class SavedState:
             return fresh, ""
         self.t = fed.t
         return fed, str(doc["saved"])
-
-    def forget(self) -> None:
-        """Remove the state."""
-        self.path.unlink(missing_ok=True)

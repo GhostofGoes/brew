@@ -111,13 +111,10 @@ def test_a_restarted_federate_takes_its_state_and_notes_it(
     fed = build(config, "cellar")
     for _ in range(30):
         fed.step(1.0)
-    SavedState(tmp_path, "cellar").save(fed)
+    SavedState(tmp_path, "cellar", Restart()).save(fed)
 
-    again = resume(
-        build(config, "cellar"),
-        SavedState(tmp_path, "cellar"),
-        Restart(federation=2, reason="power: ended by SIGKILL"),
-    )
+    restart = Restart(federation=2, reason="power: ended by SIGKILL")
+    again = resume(build(config, "cellar"), SavedState(tmp_path, "cellar", restart))
     assert again.t == 30.0
     assert fermenter(again) == fermenter(fed) > 0.0
     [note] = again.event_log
@@ -128,20 +125,26 @@ def test_a_restarted_federate_takes_its_state_and_notes_it(
     assert note.event.params["saved"]
 
 
-def test_a_fresh_plant_forgets_the_state(config: HelicsConfig, tmp_path: Path) -> None:
-    """``cm-federation restart --fresh``: also the next restart does not find it."""
+def test_a_state_from_before_a_fresh_plant_does_not_count(
+    config: HelicsConfig, tmp_path: Path
+) -> None:
+    """``cm-federation restart --fresh`` made federation 3. A federate that was away then
+    comes back in federation 4 with a new plant too, and goes on from what it saves there."""
     fed = build(config, "cellar")
     fed.step(1.0)
-    saved = SavedState(tmp_path, "cellar")
-    saved.save(fed)
-    again = resume(build(config, "cellar"), saved, Restart(federation=2, fresh=True))
+    SavedState(tmp_path, "cellar", Restart(federation=2)).save(fed)
+    saved = SavedState(tmp_path, "cellar", Restart(federation=4, fresh=3))
+    again = resume(build(config, "cellar"), saved)
     assert again.t == 0.0
     assert again.event_log[0].event.params["resumed"] is False
-    assert list(tmp_path.iterdir()) == []
+    again.step(1.0)
+    saved.save(again)
+    saved = SavedState(tmp_path, "cellar", Restart(federation=5, fresh=3))
+    assert resume(build(config, "cellar"), saved).t == 1.0
 
 
 def test_the_first_start_notes_nothing(config: HelicsConfig, tmp_path: Path) -> None:
-    fed = resume(build(config, "cellar"), SavedState(tmp_path, "cellar"), Restart())
+    fed = resume(build(config, "cellar"), SavedState(tmp_path, "cellar", Restart()))
     assert fed.t == 0.0 and fed.event_log == []
 
 
@@ -150,7 +153,7 @@ def test_a_state_that_does_not_fit_is_not_used(
     config: HelicsConfig, tmp_path: Path, content: bytes
 ) -> None:
     """The plant starts from its initial state, and does not fail again and again."""
-    saved = SavedState(tmp_path, "cellar")
+    saved = SavedState(tmp_path, "cellar", Restart(federation=3))
     if content == b"other plant":
         other = build(config, "cellar")
         other.cfg = other.cfg.model_copy(update={"period_s": 2.0})
@@ -158,7 +161,7 @@ def test_a_state_that_does_not_fit_is_not_used(
         saved.save(other)
     else:
         saved.path.write_bytes(content)
-    fed = resume(build(config, "cellar"), saved, Restart(federation=3))
+    fed = resume(build(config, "cellar"), saved)
     assert fed.t == 0.0
     assert fed.event_log[0].event.params["resumed"] is False
 
@@ -169,7 +172,7 @@ def test_an_applied_event_is_saved_at_once(
     """The ground truth says that it was applied, so a federate that is killed in the
     next second must not come back without it."""
     fed = build(config, "cellar")
-    saved = SavedState(tmp_path, "cellar")
+    saved = SavedState(tmp_path, "cellar", Restart())
     for _ in range(int(EVERY_S)):
         assert not saved.due(fed)
         fed.step(1.0)

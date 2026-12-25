@@ -859,19 +859,21 @@ def _publish(
             h.helicsPublicationPublishDouble(pub, float(value))
 
 
-def resume(logic: Federate, saved: SavedState, restart: Restart) -> Federate:
+def resume(logic: Federate, saved: SavedState) -> Federate:
     """The federate as it was when the federation before this one ended, or ``logic``,
     a new one, when nothing was saved or the white cell asked for a fresh plant. In
     every federation but the first it notes the restart for the ground truth."""
-    when = ""
-    if restart.fresh:
-        saved.forget()
-    else:
-        logic, when = saved.load(logic)
+    restart = saved.restart
+    logic, when = saved.load(logic)
     if when:
         LOG.info("%s goes on at %s, saved %s", logic.name, logic.now.isoformat(), when)
     if when or restart.federation > 1:
-        params = {**restart.model_dump(), "resumed": bool(when), "saved": when}
+        params = {
+            "federation": restart.federation,
+            "reason": restart.reason,
+            "resumed": bool(when),
+            "saved": when,
+        }
         event = ScenarioEvent(
             type="federation-restart",
             params=params,
@@ -903,10 +905,11 @@ def run(
     hcfg = HelicsConfig.load(config)
     fcfg = hcfg.federates[name]
     logic = build(hcfg, name)
-    saved = SavedState(state_dir, name) if state_dir else None
-    if saved is not None:
+    saved = None
+    if state_dir is not None:
         restart = Restart.model_validate_json(os.environ.get("CM_FEDERATION") or "{}")
-        logic = resume(logic, saved, restart)
+        saved = SavedState(state_dir, name, restart)
+        logic = resume(logic, saved)
     start_api = getattr(logic, "start_api", None)
     if start_api is not None and logic.cfg.sim.get("event_api", True):
         start_api(hcfg.variant)
@@ -949,9 +952,9 @@ def run(
         for s in fcfg.subscriptions
     }
     ep = h.helicsFederateRegisterGlobalEndpoint(fed, fcfg.endpoint, "")
-    # The initial state goes out before the first step. A subscriber reads
-    # HELICS's own defaults until the first value arrives (true for a boolean,
-    # -1e49 for a number), and ot-sim serves those to the controllers.
+    # The initial state goes out before the first step. Until the first value arrives, a
+    # subscriber has nothing to serve to the controllers: HELICS reads true for a boolean
+    # and -1e49 for a number.
     h.helicsFederateEnterInitializingMode(fed)
     _publish(h, pubs, logic.values())
     h.helicsFederateEnterExecutingMode(fed)

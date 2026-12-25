@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 import urllib.request
-from collections.abc import Coroutine, Iterator, Sequence
+from collections.abc import Callable, Coroutine, Iterator, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -109,6 +109,7 @@ class Range(Federation):
     def coordinator(self, *extra: str) -> None:
         self._start(
             "coordinator",
+            *("env", f"RUNTIME_DIRECTORY={self.home}"),
             *self.command(
                 "serve",
                 "--broker-port",
@@ -294,12 +295,22 @@ def test_only_a_member_that_wants_back_costs_a_restart(plant: Range) -> None:
     status = plant.whole(3)
     assert status["restarts"][-1]["reason"] == "the broker ended"
 
+    # All at once, and a federate with them: nobody but the coordinator starts a broker.
+    plant.procs["coordinator"].kill()
+    plant.procs["coordinator"].wait(10)
+    os.kill(plant.child("power"), signal.SIGKILL)
+    os.kill(cm.listener(plant.port), signal.SIGKILL)
+    plant.coordinator()
+    status = plant.whole(4)
+    reasons = status["restarts"][-1]["reason"].split("; ")
+    assert {"the broker ended", "power: ended by SIGKILL"} <= set(reasons), reasons
+
     # The coordinator is started again, by systemd in the range.
     plant.procs["coordinator"].kill()
     plant.procs["coordinator"].wait(10)
     plant.coordinator()
     time.sleep(8.0)  # longer than the 4 s that a member without a connection has
-    assert plant.whole(3)["restarts"] == status["restarts"]
+    assert plant.whole(4)["restarts"] == status["restarts"]
     plant.ok()
 
 
@@ -327,6 +338,8 @@ class FakeBroker:
 
     def __init__(self) -> None:
         self.counts: list[int] = []
+        #: What happens while it starts.
+        self.meanwhile: Callable[[], None] | None = None
 
     def find(self) -> bool:
         return True
@@ -339,6 +352,9 @@ class FakeBroker:
 
     async def replace(self, count: int) -> None:
         self.counts.append(count)
+        if self.meanwhile is not None:
+            self.meanwhile()
+            self.meanwhile = None
 
 
 class Line:
@@ -361,6 +377,8 @@ class Members:
         self, path: Path, names: Sequence[str] = ("a", "b", "c"), **settings: Any
     ) -> None:
         self.broker = FakeBroker()
+        #: The federation and the ``fresh`` of each start.
+        self.starts: list[tuple[int, int]] = []
         self.it = cm.Coordinator(self.broker, path / "state.json", **settings)
         asyncio.run(self.it.adopt())
         for name in names:
@@ -378,6 +396,7 @@ class Members:
         said, peer.writer.said = peer.writer.said, []
         for doc in said:
             if "start" in doc:
+                self.starts.append((doc["start"], doc["fresh"]))
                 self.it.heard(peer, {"running": doc["start"]})
             elif "stop" in doc and peer.running == doc["stop"]:
                 self.it.heard(peer, {})
@@ -398,9 +417,9 @@ class Members:
     def tick(self) -> None:
         self.run(self.it.tick())
 
-    def restart(self) -> None:
+    def restart(self, fresh: bool = False) -> None:
         """``cm-federation restart``."""
-        self.run(self.it.restart(by_hand=True))
+        self.run(self.it.restart(by_hand=True, fresh=fresh))
 
 
 @pytest.fixture
@@ -507,6 +526,93 @@ def test_a_member_of_an_old_federation_is_told_to_end(tmp_path: Path) -> None:
     # One whose host was away for longer than that comes back, still in the old one.
     members.asks("d", running=1)
     assert members.it.problems == ["d asks to join"]
+
+
+def test_a_new_coordinator_knows_that_the_federation_is_whole(tmp_path: Path) -> None:
+    """One member was stopped on purpose, and then systemd started the coordinator again.
+    It took the federation for one that still forms: it sent the next member into it,
+    which HELICS refuses, and undid the next stop."""
+    before = Members(tmp_path, form_s=0.0)
+    before.it.left(before.it.peers["c"], clean=True)
+    members = Members(tmp_path, names=(), form_s=0.0)
+    for name in "ab":
+        members.asks(name, running=1)
+    assert members.it.status()["phase"] == "running"
+    members.it.left(members.it.peers["b"], clean=True)
+    members.tick()
+    assert members.it.generation == 1 and members.it.problems == []
+    members.asks("c")
+    assert members.starts == [] and members.it.problems == ["c asks to join"]
+
+
+def test_a_new_plant_is_new_for_every_member(tmp_path: Path) -> None:
+    """``restart --fresh``, and one is lost before all are in: the next federation does
+    not take the old plant again, and nor does one that was away meanwhile."""
+    members = Members(tmp_path, pauses_s=(0.0, 0.0))
+    members.restart(fresh=True)
+    members.asks("b")
+    members.tick()
+    assert members.starts == [(1, 0)] * 3 + [(2, 2)] * 3 + [(3, 2)] * 3
+    again = Members(tmp_path, names=(), pauses_s=(0.0, 0.0))
+    for name in "abc":
+        again.asks(name, running=3)
+    again.asks("d")
+    again.tick()
+    assert again.starts == [(4, 2)] * 4
+
+
+def test_one_that_is_lost_while_the_broker_starts_is_not_waited_for(
+    tmp_path: Path,
+) -> None:
+    """The broker was started for it too, and would wait for good."""
+    members = Members(tmp_path, pauses_s=(0.0, 0.0))
+    members.broker.meanwhile = lambda: members.it.left(members.it.peers["c"], True)
+    members.asks("b")
+    members.tick()
+    assert members.it.phase == "forming"
+    members.tick()
+    assert members.broker.counts == [3, 2]
+    assert members.it.phase == "running" and members.it.problems == []
+
+
+def test_a_member_says_what_it_lost_until_it_starts_again(tmp_path: Path) -> None:
+    """The coordinator may be away when the federate dies, or wait for the next restart.
+    The reason goes into the ground truth."""
+    said: list[dict[str, Any]] = []
+
+    class Sock:
+        def sendall(self, data: bytes) -> None:
+            said.append(json.loads(data))
+
+    member = cm.Member("b", ("127.0.0.1", 1), ["true"], signal.SIGKILL)
+    member.obey({"start": 1})
+    member.child.wait()
+    assert member.ended(-signal.SIGKILL) is None
+    member.sock = Sock()
+    member.say()
+    member.say()
+    assert [d["lost"] for d in said] == ["ended by SIGKILL"] * 2
+    member.obey({"start": 2})
+    member.child.wait()
+    assert (said[-1]["running"], said[-1]["lost"]) == (2, "")
+
+
+def test_a_stranger_does_not_join(tmp_path: Path) -> None:
+    """One line from any host of MGMT cost the plant a restart, and the next broker waited
+    for a federate that does not exist."""
+    config = tmp_path / "helics.json"
+    config.write_text(json.dumps({"federates": dict.fromkeys("abc", {})}))
+    members = Members(tmp_path, config=config)
+
+    async def call() -> None:
+        reader = asyncio.StreamReader()
+        reader.feed_data(cm.encode({"name": "d"}))
+        reader.feed_eof()
+        await members.it.connection(reader, Line())
+
+    asyncio.run(call())
+    members.tick()
+    assert members.it.problems == [] and members.it.generation == 1
 
 
 def test_the_next_broker_has_the_same_command() -> None:

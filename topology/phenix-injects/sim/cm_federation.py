@@ -21,7 +21,8 @@ MGMT policy already opens for the broker (HELICS uses 23404 and 23405). Both sid
 a JSON object on a line, and one at least every 5 s. A member sends its state:
 ``name``, ``running`` (the number of the federation its federate is in, or null),
 ``told`` (the last one it was told to join), and after a loss ``lost``. The coordinator
-answers ``{"start": 3, "fresh": false, "reason": "..."}`` or ``{"stop": 2}``.
+answers ``{"start": 3, "fresh": 0, "reason": "..."}`` or ``{"stop": 2}``. ``fresh`` is the
+last federation that began with a new plant: a state from before it does not count.
 
 **When it restarts.** A member whose federate ended comes back at once and asks to
 join: that is the trigger. One whose connection is gone (its VM is off or restarts) gets
@@ -265,7 +266,11 @@ class Coordinator:
         self.restarts: list[dict[str, Any]] = []
         #: The last automatic restarts did not help: wait for a person.
         self.held = False
-        self.fresh = False
+        #: The last federation that began with a new plant (0: none after the first).
+        self.fresh = 0
+        run = os.environ.get("RUNTIME_DIRECTORY")
+        #: The broker's command. systemd keeps this file until sim-ctl starts again.
+        self.note = Path(run) / "broker.json" if run else None
         self.names: set[str] = set()
         if config is not None and config.is_file():
             doc = json.loads(config.read_text(encoding="utf-8"))
@@ -281,18 +286,30 @@ class Coordinator:
             "generation": self.generation,
             "expected": self.expected,
             "complete": self.complete,
+            "whole": self.phase == "running",
             "started": sorted(self.started),
             "restarts": self.restarts[-100:],
             "held": self.held,
+            "fresh": self.fresh,
         }
-        new = self.state.with_suffix(".new")
-        new.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
-        new.replace(self.state)
+        files = [(self.state, doc)]
+        if self.note is not None:
+            files.append((self.note, {"argv": self.broker.argv}))
+        for path, content in files:
+            new = path.with_suffix(".new")
+            new.write_text(json.dumps(content, indent=1) + "\n", encoding="utf-8")
+            new.replace(path)
 
     async def adopt(self) -> None:
         """Wait for the broker, and find out which federation it belongs to."""
         said = 0.0
         while not self.broker.find():
+            if self.note is not None and self.note.is_file():
+                # It ended while this service was down, and the helics app's script
+                # starts one only when sim-ctl starts.
+                self.broker.argv = decode(self.note.read_bytes())["argv"]
+                self.problem("the broker ended")
+                break
             if time.monotonic() - said > 60.0:
                 LOG.info("waiting for the broker on port %d", self.broker.port)
                 said = time.monotonic()
@@ -307,15 +324,19 @@ class Coordinator:
             self.started = set(old["started"])
             self.restarts = list(old["restarts"])
             self.held = bool(old["held"])
+            self.fresh = int(old["fresh"])
             for name in self.started:
                 if self._peer(name).writer is None:
                     self._peer(name).gone = time.monotonic()
+        self.phase = "forming"
         if not old:
             self.generation = 1
-        elif old["broker"] != self.broker.identity():
+        elif old["broker"] == self.broker.identity():
+            # Without the members that were stopped, it is whole all the same.
+            self.phase = "running" if old["whole"] else "forming"
+        elif not self.problems:
             # Its federation is a new one, and the members are still in the last.
             self.problems.append("sim-ctl or its broker started again")
-        self.phase = "forming"
         self._whole()
         self.save()
         LOG.info(
@@ -497,6 +518,8 @@ class Coordinator:
         reason = "; ".join(self.problems) or "by hand"
         LOG.warning("federation %d ends: %s", self.generation, reason)
         self.phase = "stopping"
+        if fresh:
+            self.fresh = self.generation + 1
         if by_hand:
             self.held = False
             self.restarts = [{**r, "counts": False} for r in self.restarts]
@@ -530,12 +553,14 @@ class Coordinator:
             self.problem("the last restart failed")
             return
         self.generation += 1
-        self.started, self.problems, self.fresh = set(), [], fresh
+        self.started, self.problems = set(), []
         self.phase = "forming"
         for peer in list(self.peers.values()):
             peer.gone = None
             if peer.writer is None:
                 self.peers.pop(peer.name)
+        if len(self.peers) < len(there) and (self.complete or by_hand):
+            self.problem("a member was lost while the broker started")
         LOG.warning(
             "federation %d forms, for %d federates", self.generation, self.expected
         )
@@ -587,7 +612,11 @@ class Coordinator:
             doc = decode(await asyncio.wait_for(reader.readline(), SILENT_S))
             if "command" in doc:
                 await self.command(doc, writer)
-            elif NAME.fullmatch(str(doc.get("name"))):
+            else:
+                name = str(doc.get("name"))
+                if not NAME.fullmatch(name) or (self.names and name not in self.names):
+                    # The broker would wait for it, and every value with it.
+                    raise ValueError(f"no federate of the plant: {name[:80]!r}")
                 await self.member(doc, reader, writer)
         except (OSError, ValueError) as exc:
             LOG.warning("a connection ended: %s", exc or type(exc).__name__)
@@ -733,7 +762,7 @@ class Member:
             self.joined.unlink(missing_ok=True)  # this is another federation
         info = {
             "federation": self.running,
-            "fresh": self.order.get("fresh", False),
+            "fresh": self.order.get("fresh", 0),
             "reason": self.order.get("reason", ""),
         }
         self.child = subprocess.Popen(
@@ -783,7 +812,6 @@ class Member:
             )
         self.running, self.kill_at = None, None
         self.say()
-        self.lost = ""
         return None
 
     def step(self) -> int | None:
@@ -835,7 +863,8 @@ def ask(port: int, doc: dict[str, Any], timeout: float = 60.0) -> dict[str, Any]
 
 
 def restart(port: int, fresh: bool, wait_s: float = 120.0) -> int:
-    """``cm-federation restart``: 0 when every member is in the new federation."""
+    """``cm-federation restart``: 0 when every member has started its federate for the
+    new federation. The values move some seconds later."""
     doc = ask(port, {"command": "restart", "fresh": fresh})
     want, deadline = doc["federation"], time.monotonic() + wait_s
     while time.monotonic() < deadline:
@@ -867,7 +896,7 @@ def main(argv: list[str] | None = None) -> int:
         "--state", type=Path, required=True, help="where it keeps its state"
     )
     serve.add_argument(
-        "--config", type=Path, help="helics.json, for the names of missing members"
+        "--config", type=Path, help="helics.json, for the names of the members"
     )
     serve.add_argument("--host", default="0.0.0.0")  # noqa: S104 - the MGMT policy says who reaches it
     serve.add_argument("--automatic", choices=("yes", "no"), default="yes")

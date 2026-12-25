@@ -237,8 +237,10 @@ def test_the_coordinator_of_the_federation(
     assert "--automatic ${CM_FEDERATION_AUTOMATIC}" in command
     for path in re.findall(r"/etc/cherrymountain/\S+|/usr/local/bin/\S+", command):
         assert path in hub
-    # The broker that it started goes on without it.
+    # The broker that it started goes on without it. When that ends meanwhile, the next
+    # coordinator finds the broker's command here, until sim-ctl itself starts again.
     assert "KillMode=process" in unit
+    assert "RuntimeDirectory=cm-federation\nRuntimeDirectoryPreserve=yes\n" in unit
     hook = "/etc/phenix/startup/59-cm-federation.sh"
     assert "cm-federation.service" in Path(hub[hook].src).read_text()
     assert hub[hook].permissions == "0755"

@@ -36,8 +36,8 @@ FULL: Path = (
     / "helics.json"
 )
 BROKER: Path = Path(helics.__file__).parent / "install" / "bin" / "helics_broker"
-#: What an ot-sim I/O module does at its start: subscribe, step at 1 s, and pass on
-#: whatever the inputs hold, updated or not.
+#: What an ot-sim I/O module does at its start: subscribe and step at 1 s. It prints
+#: whatever the inputs hold, updated or not (the image's module passes on only the updated).
 IO_MODULE: str = """
 import json, sys, helics as h
 broker, keys = sys.argv[1], json.loads(sys.argv[2])

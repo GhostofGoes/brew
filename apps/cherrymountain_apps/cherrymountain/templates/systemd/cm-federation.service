@@ -19,6 +19,10 @@ RestartSec=2
 # the next start finds it again.
 KillMode=process
 StateDirectory=cm-federation
+# The command of the broker, until sim-ctl starts again: with it, this starts one in place of
+# a broker that ended while this was down.
+RuntimeDirectory=cm-federation
+RuntimeDirectoryPreserve=yes
 
 # Hardening. It runs as root: it ends the broker, which the helics app's script starts
 # as root, and starts the next one with the same command, whose log is
