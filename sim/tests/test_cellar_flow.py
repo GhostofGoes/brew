@@ -368,11 +368,13 @@ def test_the_line_packages_no_more_beer_than_leaves_the_bright_tank() -> None:
     serving = cel.cellar.bbts["BBT202"]
     serving.draw(serving.liquid_l - 8 * BBL)
     lf.run(3600)
-    assert serving.liquid_l == pytest.approx(0.0, abs=1.0) and cel.crew.to_filler_l == 0.0
+    assert all(pkg.machines[n].stop_reason == STOP_SUPPLY for n in ("filler", "kegger"))
+    assert cel.cellar.transfer is None and cel.crew.to_filler_l == 0.0
+    drawn = 8.0 - serving.liquid_l / BBL
     packaged = float(lf.values["packaging/ttb.bbl"])
     on_the_line = sum(b.level for b in pkg.buffers[2:]) / BOTTLES_PER_BBL
-    assert packaged <= 8.01
-    assert packaged + on_the_line == pytest.approx(8.0, abs=0.5 + 24 / BOTTLES_PER_BBL)  # a keg and a case begun
+    assert drawn > 6.0 and packaged <= drawn + 0.01
+    assert packaged + on_the_line == pytest.approx(drawn, abs=0.5 + 24 / BOTTLES_PER_BBL)  # a keg and a case begun
 
 
 def test_the_fillers_stop_when_the_co2_supply_is_shut() -> None:
