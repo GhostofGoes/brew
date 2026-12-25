@@ -1011,10 +1011,12 @@ class BrewhouseFederate(Federate):
             return
         m_wort = p.wort_lpm / 60.0 * 1.06
         c_wort = m_wort * WORT_CP
-        # Stage 1: CLT water at the wort flow, to the HLT (heat recovery). More of it
-        # would cool the wort below its setpoint when the city water is at its coldest,
-        # and nothing after stage 1 can warm the wort.
-        water = p.clt.take(p.wort_lpm / 60.0 * dt)
+        # Stage 1: CLT water at 1.1x the wort flow, to the HLT (heat recovery). A
+        # self-acting valve takes less when the wort leaves stage 1 under 68 °F: the city
+        # water of early spring would cool it below its setpoint, and nothing after
+        # stage 1 can warm it.
+        cold = min(max(f_to_c(68.0) - p.stage1_out_c, 0.0), 10.0)
+        water = p.clt.take((1.1 - 0.04 * cold) * p.wort_lpm / 60.0 * dt)
         c_water = water / dt * WATER_CP
         s1 = counterflow(p.kettle.temp_c, p.clt.temp_c, c_wort, c_water, 36000.0)
         p.overflow_l += p.hlt.add(water, s1.cold_out)
