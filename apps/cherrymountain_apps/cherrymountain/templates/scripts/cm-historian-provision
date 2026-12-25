@@ -27,11 +27,14 @@ STATE=/var/lib/cm-historian
 log() { echo "cm-historian-provision: $*"; }
 
 log "waiting for InfluxDB on ${INFLUX_HOST}"
+# Not `influx ping`: it asks /health, which since 2.10 answers while InfluxDB is still
+# starting. Every other request gets 503 until it is up.
+influx_up() { curl -fsS -m 10 -o /dev/null "${INFLUX_HOST}/api/v2/setup"; }
 for _ in $(seq 1 120); do
-  if influx ping >/dev/null 2>&1; then break; fi
+  if influx_up 2>/dev/null; then break; fi
   sleep 5
 done
-influx ping || { log "FAIL: InfluxDB did not answer on ${INFLUX_HOST} in 600 s"; exit 1; }
+influx_up || { log "FAIL: InfluxDB did not answer on ${INFLUX_HOST} in 600 s"; exit 1; }
 
 read -r -a buckets <<< "${INFLUX_BUCKETS}"
 

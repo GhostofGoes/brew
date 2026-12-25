@@ -605,8 +605,8 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     InfluxDB provisioning script (organization, buckets, token).
 - **Build:** the commands above, with `<name>` set to `cm-historian`.
 - **Used by:** `historian`.
-- **Pinned versions:** `influxdb2` and `influxdb2-cli` `2.9.1-1`, Telegraf
-  `1.40.3-1`, Grafana `13.3.4` (the version the brand script was checked
+- **Pinned versions:** `influxdb2` `2.10.1-1`, `influxdb2-cli` `2.9.1-1`
+  (the CLI has its own releases), Telegraf `1.40.4-1`, Grafana `13.3.4` (the version the brand script was checked
   against), the Wazuh agent
   `4.14.10-1`. Mosquitto follows noble (2.0.x).
 
