@@ -240,6 +240,29 @@ class CompiledPlc:
         self.lib.plc_scan(time_ns)
 
 
+class LateInput:
+    """A program between two steps of the federation, as in the plant: ten scans of
+    100 ms, on a reading of ``name`` that is ``late`` seconds old. A ``PlcEngine``."""
+
+    def __init__(self, plc: CompiledPlc, name: str, late: int) -> None:
+        self.plc = plc
+        self.name = name
+        self.readings = [0] * late
+
+    def set(self, name: str, value: int | bool) -> None:
+        if name == self.name:
+            self.readings.append(int(value))
+            value = self.readings.pop(0)
+        self.plc.set(name, value)
+
+    def get(self, name: str) -> int:
+        return self.plc.get(name)
+
+    def scan(self, time_ns: int) -> None:
+        for n in range(1, 11):
+            self.plc.scan(time_ns - 1_000_000_000 + n * 100_000_000)
+
+
 def _md5(path: Path) -> str:
     import hashlib  # noqa: PLC0415 - one use
 

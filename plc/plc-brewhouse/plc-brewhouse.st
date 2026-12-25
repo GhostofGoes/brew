@@ -95,6 +95,7 @@ PROGRAM plc_brewhouse
     HLT_HIGH : UINT := 900;
     BED_DP_HIGH : UINT := 120;        (* 1.20 psi: lower the rake and run it *)
     BED_DP_LOW : UINT := 80;          (* 0.80 psi: the bed is open again *)
+    KO_VALVE_RATE : REAL := 0.05;     (* % x 10 per scan and degF x 10 of error: 5 % a second at 10 degF *)
   END_VAR
 
   VAR
@@ -125,6 +126,7 @@ PROGRAM plc_brewhouse
     blocked_ktl : BOOL;
     mash_ramp : TON;
     mash_at_temp : BOOL;
+    ko_valve : REAL := 0.0;           (* the knockout's glycol valve, % x 10 *)
   END_VAR
 
   IF NOT started THEN
@@ -257,9 +259,13 @@ PROGRAM plc_brewhouse
   ELSIF BH_HLT_LT01_PV >= HLT_HIGH THEN
     hlt_fill := FALSE;
   END_IF;
-  (* No cold liquor into the HLT while the strike liquor is drawn: it would chill
-     the last of it, and the mash with it. HLT_HEAT has seen to the level. *)
-  BH_HLT_XV01_CMD := hlt_fill AND BH_CLT_LT01_PV > 100 AND NOT (running AND active = 3);
+  (* No cold liquor into the HLT while the strike or the sparge liquor is drawn: it
+     would chill the last of it, and the mash or the grain bed with it. HLT_HEAT and
+     the mash rest see to the level. From the lauter to the knockout the tank waits for
+     the warm water of the wort cooler, which would run over if it were full. A held
+     phase keeps the valve shut too. *)
+  BH_HLT_XV01_CMD := hlt_fill AND BH_CLT_LT01_PV > 100
+    AND NOT (active = 3 OR (active >= 6 AND active <= 9));
   IF BH_HLT_LSL01_PV THEN
     BH_HLT_TV01_OUT := PValve(SP := BH_HLT_TT01_SP, PV := BH_HLT_TT01_PV, GAIN := 20);
   ELSE
@@ -303,6 +309,9 @@ PROGRAM plc_brewhouse
   BH_KO_FC01_SP := 0;
   complete := FALSE;
   timing := FALSE;
+  IF active <> 9 THEN
+    ko_valve := 0.0;
+  END_IF;
 
   mash_ramp(IN := running AND active = 4, PT := MASH_RAMP_ALLOW);
   IF running THEN
@@ -368,8 +377,12 @@ PROGRAM plc_brewhouse
         BH_KO_HS01_CMD := TRUE;
         BH_KO_XV01_CMD := TRUE;
         BH_KO_SC01_OUT := 700;
-        (* Stage-2 glycol opens as the wort runs warm of the setpoint. *)
-        BH_KO_TV01_OUT := PValve(SP := BH_KO_TT02_PV, PV := BH_KO_TT02_SP, GAIN := 40);
+        (* Stage-2 glycol opens while the wort runs warm of the setpoint, by an integral
+           controller: the remote I/O passes values on once a second, and a valve that
+           followed the error at once swung with that delay. *)
+        ko_valve := LIMIT(0.0, ko_valve + KO_VALVE_RATE
+          * (UINT_TO_REAL(BH_KO_TT02_PV) - UINT_TO_REAL(BH_KO_TT02_SP)), 1000.0);
+        BH_KO_TV01_OUT := REAL_TO_UINT(ko_valve);
         (* 0.04 L/min of O2 per gal/min of wort (FT01 is x 10, FC01 x 100):
            about 9 ppm dissolved, inside the 8 to 10 ppm target. *)
         BH_KO_FC01_SP := MIN(BH_KO_FT01_PV * 2 / 5, 1000);

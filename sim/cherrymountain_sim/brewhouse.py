@@ -327,11 +327,13 @@ class Autopilot:
         c["clt.fill_valve"] = p.clt.level_pct < 70.0 or (
             p.clt.level_pct < 95.0 and bool(c["clt.fill_valve"])
         )
-        # No cold liquor while the strike liquor is drawn: it would chill the mash.
-        mashing_in = self.mlt_brew is not None and self.mlt_brew.phase == "MASH_IN"
-        c["hlt.fill_valve"] = not mashing_in and (
-            p.hlt.level_pct < 40.0
-            or (p.hlt.level_pct < 60.0 and bool(c["hlt.fill_valve"]))
+        # No cold liquor while the strike or the sparge liquor is drawn: it would chill
+        # the mash or the grain bed. The steps before each of them fill the tank for it.
+        mash = self.mlt_brew.phase if self.mlt_brew is not None else ""
+        low, high = (60.0, 75.0) if mash else (40.0, 60.0)
+        c["hlt.fill_valve"] = mash not in ("MASH_IN", "LAUTER") and (
+            p.hlt.level_pct < low
+            or (p.hlt.level_pct < high and bool(c["hlt.fill_valve"]))
         )
         hlt_sp = f_to_c(168.0)
         if self.mlt_brew is None and self.queue > 0:
