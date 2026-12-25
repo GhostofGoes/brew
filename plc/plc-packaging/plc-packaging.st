@@ -37,7 +37,7 @@
       Stopped with a jam.
     - The counts are the shift's: the filler's processed bottles and the rejects
       of every machine since the shift began. The machines' own counters are
-      16 bits and never restart (they wrap after four shifts), so the program
+      16 bits and never restart (they wrap after 13 shifts), so the program
       adds up what each has counted since the last scan (CounterStep). A
       remote I/O that restarted shows 0 for everything, the machines' states
       too, and is not counted from until it has been read again. A shift
