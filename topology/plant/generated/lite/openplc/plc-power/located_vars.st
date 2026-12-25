@@ -69,4 +69,6 @@ VAR
   PWR_DMD_XS09_RESERVE AT %QX2.2 : BOOL; (* Brew-day battery reserve due (brew day set, 03:00 to 05:00) *)
   PWR_DMD_XS10_FUELLOW AT %QX2.3 : BOOL; (* Genset fuel under 25 % *)
   PWR_DMD_XS10_ALM_STATE AT %QX2.4 : BOOL; (* Genset fuel under 25 %: state alarm (medium) *)
+  PWR_DMD_XS11_EP1DEAD AT %QX2.5 : BOOL; (* EP-1 without power (no utility service, and the genset does not carry it) *)
+  PWR_DMD_XS11_ALM_STATE AT %QX2.6 : BOOL; (* EP-1 without power (no utility service, and the genset does not carry it): state alarm (high) *)
 END_VAR

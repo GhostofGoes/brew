@@ -3180,7 +3180,7 @@
     },
     {
       "name": "CEL.ENTRY.XS11.CIP_OK",
-      "desc": "FV-101 CIP permitted, not in entry (peer status for plc-utilities)",
+      "desc": "FV-101 CIP permitted: empty and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3189,7 +3189,7 @@
     },
     {
       "name": "CEL.ENTRY.XS12.CIP_OK",
-      "desc": "FV-102 CIP permitted, not in entry (peer status for plc-utilities)",
+      "desc": "FV-102 CIP permitted: empty and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3198,7 +3198,7 @@
     },
     {
       "name": "CEL.ENTRY.XS13.CIP_OK",
-      "desc": "FV-103 CIP permitted, not in entry (peer status for plc-utilities)",
+      "desc": "FV-103 CIP permitted: empty and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3207,7 +3207,7 @@
     },
     {
       "name": "CEL.ENTRY.XS14.CIP_OK",
-      "desc": "FV-104 CIP permitted, not in entry (peer status for plc-utilities)",
+      "desc": "FV-104 CIP permitted: empty and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3216,7 +3216,7 @@
     },
     {
       "name": "CEL.ENTRY.XS15.CIP_OK",
-      "desc": "BBT-201 CIP permitted, not in entry (peer status for plc-utilities)",
+      "desc": "BBT-201 CIP permitted: empty and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3225,7 +3225,7 @@
     },
     {
       "name": "CEL.ENTRY.XS16.CIP_OK",
-      "desc": "BBT-202 CIP permitted, not in entry (peer status for plc-utilities)",
+      "desc": "BBT-202 CIP permitted: empty and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -6539,7 +6539,7 @@
     },
     {
       "name": "UTL.CIP.XS02.ROUTE_OK",
-      "desc": "CIP route verified (the swing panel is on the circuit and the cellar permits it)",
+      "desc": "CIP route verified (the swing panel is on the circuit, and the cellar has no transfer and permits the vessel)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6566,7 +6566,7 @@
     },
     {
       "name": "UTL.CIP.XS05.PV",
-      "desc": "FV-101 not in entry (peer read from plc-cellar)",
+      "desc": "FV-101 CIP permitted: empty and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6575,7 +6575,7 @@
     },
     {
       "name": "UTL.CIP.XS06.PV",
-      "desc": "FV-102 not in entry (peer read from plc-cellar)",
+      "desc": "FV-102 CIP permitted: empty and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6584,7 +6584,7 @@
     },
     {
       "name": "UTL.CIP.XS07.PV",
-      "desc": "FV-103 not in entry (peer read from plc-cellar)",
+      "desc": "FV-103 CIP permitted: empty and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6593,7 +6593,7 @@
     },
     {
       "name": "UTL.CIP.XS08.PV",
-      "desc": "FV-104 not in entry (peer read from plc-cellar)",
+      "desc": "FV-104 CIP permitted: empty and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6602,7 +6602,7 @@
     },
     {
       "name": "UTL.CIP.XS09.PV",
-      "desc": "BBT-201 not in entry (peer read from plc-cellar)",
+      "desc": "BBT-201 CIP permitted: empty and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6611,7 +6611,7 @@
     },
     {
       "name": "UTL.CIP.XS10.PV",
-      "desc": "BBT-202 not in entry (peer read from plc-cellar)",
+      "desc": "BBT-202 CIP permitted: empty and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -7680,6 +7680,28 @@
     {
       "name": "PWR.DMD.XS10.ALM_STATE",
       "desc": "Genset fuel under 25 %: state alarm (medium)",
+      "type": "binary-read",
+      "area": "PWR",
+      "unit": "DMD",
+      "source": "plc",
+      "plc": "plc-power",
+      "generated": true
+    },
+    {
+      "name": "PWR.DMD.XS11.EP1DEAD",
+      "desc": "EP-1 without power (no utility service, and the genset does not carry it)",
+      "type": "binary-read",
+      "area": "PWR",
+      "unit": "DMD",
+      "source": "plc",
+      "plc": "plc-power",
+      "alarms": [
+        "PWR.DMD.XS11.ALM_STATE"
+      ]
+    },
+    {
+      "name": "PWR.DMD.XS11.ALM_STATE",
+      "desc": "EP-1 without power (no utility service, and the genset does not carry it): state alarm (high)",
       "type": "binary-read",
       "area": "PWR",
       "unit": "DMD",
