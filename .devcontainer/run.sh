@@ -65,6 +65,8 @@ fi
 
 tmp=$(mktemp -d /tmp/brew-devcontainer.XXXXXX)
 cleanup() {
+    # A signal ends this script, but not the container.
+    docker rm -f "$(basename "$tmp")" > /dev/null 2>&1 || true
     # A container that ran as root can leave files that only root can delete.
     if ! rm -rf "$tmp" 2> /dev/null; then
         docker run --rm --user 0 -v "$tmp:$tmp" "$image" find "$tmp" -mindepth 1 -delete || true
@@ -74,7 +76,7 @@ cleanup() {
 trap cleanup EXIT
 
 args=(
-    --rm --init
+    --rm --init --name "$(basename "$tmp")"
     --user "$(id -u):$(id -g)"
     --cap-add NET_ADMIN
     -v "$root:$root"
