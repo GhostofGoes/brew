@@ -214,7 +214,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   `opensearch=3.10.1` (apt, held; repository key
   `A8B2D9E04CD51FEF6AA2DB53BA81D99981191457`); Grafana `13.3.4` (repository key
   `B53AE77BADB630A683046005963FA27710458545`); `grafana-opensearch-datasource`
-  `2.34.7`; `websockets==15.0.1`. OpenDSSDirect.py follows the package's `~=0.8.4`.
+  `2.34.7`; `websockets==17.4`. OpenDSSDirect.py follows the package's `~=0.9.4`.
   A constraints list in the script holds every package that pip puts in the venv. It
   fits the ranges in `sim/pyproject.toml` and `viz/pyproject.toml` (a test checks
   that), and the build stops when `CM_REF` names a commit with other ranges.
@@ -365,7 +365,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 
 ## Python packages
 
-The `INSTALL_*` scripts of `cm-otsim`, `cm-openplc`, and `cm-ews` write a pip
+The `INSTALL_*` scripts of `cm-otsim`, `cm-openplc`, `cm-ews`, and `cm-sim` write a pip
 constraints list to `/tmp/constraints.txt`: one line for each package that a
 venv gets, those that come along with another package included. Without it two
 builds on different days differ, because ot-sim, BAC0, asyncua, and OpenPLC's

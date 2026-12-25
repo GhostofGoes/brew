@@ -135,7 +135,12 @@ _PIP: re.Pattern[str] = re.compile(r"\bpip3? install\b(?P<args>(?:[^\n]*\\\n)*[^
 _PINNED: re.Pattern[str] = re.compile(r"^[A-Za-z0-9._-]+==[0-9][\w.]*$")
 
 #: The configs with a constraints file, and a package that nothing else holds.
-CONSTRAINED: dict[str, str] = {"cm-ews": "cryptography", "cm-openplc": "flask", "cm-otsim": "numpy"}
+CONSTRAINED: dict[str, str] = {
+    "cm-ews": "cryptography",
+    "cm-openplc": "flask",
+    "cm-otsim": "numpy",
+    "cm-sim": "numpy",
+}
 
 
 @pytest.mark.parametrize("name", sorted(CONSTRAINED))
