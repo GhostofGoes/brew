@@ -320,7 +320,7 @@ def brewhouse(plant: Plant) -> Screen:
         c.flags(x + 30, 212, f"BH.{unit}.TT01.PV")
         c.flags(x + 30, 230, f"BH.{unit}.LT01.PV")
     c.label(318, 300, "set", size=9)
-    c.entry(336, 285, "BH.HLT.TT01.SP", 60, 200, digits=0)
+    c.entry(336, 285, "BH.HLT.TT01.SP", digits=0)
     c.label(396, 300, "whole °F", size=9)
     c.valve(143, 160, "BH.CLT.XV01.CMD", size=6)
     c.label(140, 176, "RO in", size=9, anchor="middle")
@@ -376,7 +376,7 @@ def brewhouse(plant: Plant) -> Screen:
     c.number(1076, 300, "BH.KO.TT02.PV", digits=1, size=15)
     c.label(1078, 300, "°F out", size=9)
     c.label(1040, 322, "set", size=9)
-    c.entry(1058, 308, "BH.KO.TT02.SP", 40, 90, w=46, digits=0)
+    c.entry(1058, 308, "BH.KO.TT02.SP", w=46, digits=0)
     c.label(1108, 326, "whole °F", size=9)
     c.flags(1112, 290, "BH.KO.TT02.PV")
     c.valve(1150, 250, "BH.KO.XV01.CMD")
@@ -584,9 +584,9 @@ def _fermenter(c: Canvas, x: float, y: float, fv: str, n: int, whole: bool) -> N
     base: float = y + h + cone + 54
     c.label(x - 8, base, "set  side", size=9)
     # a number box keeps about 15 px for its spin buttons: 54 px shows "65.2"
-    c.entry(x + 30, base - 15, f"{t}.TT01.SP", 20, 90, w=54, digits=1)
+    c.entry(x + 30, base - 15, f"{t}.TT01.SP", w=54, digits=1)
     c.label(x + 90, base, "cone", size=9)
-    c.entry(x + 112, base - 15, f"{t}.TT02.SP", 20, 90, w=54, digits=1)
+    c.entry(x + 112, base - 15, f"{t}.TT02.SP", w=54, digits=1)
     if whole:
         c.label(x - 6, base + 26, "spund set", size=9)
         c.number(x + 66, base + 26, f"{t}.PCV01.SP", digits=1, size=11)
@@ -622,9 +622,9 @@ def _bright_tank(c: Canvas, x: float, y: float, bbt: str) -> None:
     c.number(x + w - 6, y + 200, f"{t}.FCV01.OUT", digits=0, size=10, bold=False)
     base: float = y + h + 30
     c.label(x - 4, base, "set °F", size=9)
-    c.entry(x + 28, base - 15, f"{t}.TT01.SP", 28, 60, w=40, digits=0)
+    c.entry(x + 28, base - 15, f"{t}.TT01.SP", w=40, digits=0)
     c.label(x + 74, base, "vol", size=9)
-    c.entry(x + 90, base - 15, f"{t}.AT01.SP", 0, 4, w=46, digits=2)
+    c.entry(x + 90, base - 15, f"{t}.AT01.SP", w=46, digits=2)
 
 
 # ---------------------------------------------------------------- packaging
@@ -646,7 +646,7 @@ def packaging(plant: Plant) -> Screen:
     row(c, 410, 102, "Rejected", "PKG.LINE.PACKML.DEFECTIVE", 0, "", 200)
     row(c, 410, 126, "Stop reason (first machine out)", "PKG.LINE.PACKML.STOP_REASON", 0, "", 200)
     c.label(650, 78, "Speed setpoint", size=11)
-    c.entry(748, 63, "PKG.LINE.PACKML.SPEED_SP", 0, 60, digits=0)
+    c.entry(748, 63, "PKG.LINE.PACKML.SPEED_SP", digits=0)
     c.label(810, 78, "bottles/min", size=9)
     status(c, 650, 104, "Line not stopped or aborted", "PKG.LINE.XS01.RUN")
     status(c, 650, 128, "Panel button pressed", "PKG.PANEL.HS01.PV")
@@ -757,9 +757,9 @@ def utilities(plant: Plant) -> Screen:
     c.gauge(236, 264, 12, 80, "UTL.GLY.PT01.PV", 0, 60, normal=(25, 45), digits=0, unit="psig", caption="Header",
             setpoint="UTL.GLY.PT01.SP")
     c.label(296, 282, "supply set °F", size=9)
-    c.entry(296, 288, "UTL.CHL.TT01.SP", 20, 50)
+    c.entry(296, 288, "UTL.CHL.TT01.SP")
     c.label(296, 330, "header set psig", size=9)
-    c.entry(296, 336, "UTL.GLY.PT01.SP", 0, 100, digits=0)
+    c.entry(296, 336, "UTL.GLY.PT01.SP", digits=0)
 
     c.card(410, 46, 200, 330, "Steam")
     c.tank(440, 84, 110, 120)
@@ -850,7 +850,7 @@ def utilities(plant: Plant) -> Screen:
     status(c, 930, 588, "Transfer in progress", "UTL.CIP.XS03.PV")
     status(c, 930, 612, "Held: return flow or route lost", "UTL.CIP.XA01.PV")
     c.label(406, 762, "Circuit", size=11)
-    c.entry(450, 747, "UTL.CIP.XC01.CIRCUIT", 0, 7, w=36, digits=0)
+    c.entry(450, 747, "UTL.CIP.XC01.CIRCUIT", w=36, digits=0)
     for k, (text, value) in enumerate((("Start", 1), ("Hold", 2), ("Resume", 0), ("Abort", 3))):
         c.button(496 + k * 74, 744, 68, 26, text, "UTL.CIP.XC01.CMD", value)
     c.label(806, 762, "swing panel on:", size=10)
@@ -923,7 +923,7 @@ def power(plant: Plant) -> Screen:
     c.number(900, 138, "PWR.MAIN.JQ01.PV", digits=0, size=18)
     c.flags(908, 124, "PWR.MAIN.JQ01.PV")
     c.label(950, 138, "Target kW", size=11)
-    c.entry(1006, 123, "PWR.DMD.JY01.SP", 0, 1000, w=50, digits=0)
+    c.entry(1006, 123, "PWR.DMD.JY01.SP", w=50, digits=0)
     row(c, 1070, 138, "Month peak", "PWR.DMD.JY02.PV", 0, "kW", 120)
     status(c, 840, 172, "On-peak", "PWR.DMD.XS01.ONPEAK")
     status(c, 940, 172, "Load shed", "PWR.DMD.XS02.SHED")
@@ -932,7 +932,7 @@ def power(plant: Plant) -> Screen:
     c.button(1170, 156, 46, 24, "Clear", "PWR.DMD.XS03.BREWDAY", 0)
     status(c, 840, 200, "Generator exercise", "PWR.DMD.XS04.EXERCISE")
     c.label(1160, 205, "Brew-day battery reserve %", size=9, anchor="end")
-    c.entry(1166, 190, "PWR.DMD.EY01.SP", 0, 100, w=46, digits=0)
+    c.entry(1166, 190, "PWR.DMD.EY01.SP", w=46, digits=0)
     status(c, 960, 200, "Clock ok", "PWR.DMD.XS05.CLKOK")
 
     # -- feeders under the bus
@@ -1178,9 +1178,9 @@ def building(plant: Plant) -> Screen:
     c.scale(236, 96, 12, 120, "FAC.RTU1.TT01.PV", 50, 90, normal=(68, 76), setpoint="FAC.RTU1.TIC01.SP")
     c.word(40, 180, "FAC.RTU1.HS01.MODE", OCCUPANCY, size=14)
     c.label(40, 214, "Cool to °F", size=11)
-    c.entry(120, 199, "FAC.RTU1.TIC01.SP", 60, 90, w=46, digits=0)
+    c.entry(120, 199, "FAC.RTU1.TIC01.SP", w=46, digits=0)
     c.label(40, 242, "Heat to °F", size=11)
-    c.entry(120, 227, "FAC.RTU1.TIC02.SP", 50, 80, w=46, digits=0)
+    c.entry(120, 227, "FAC.RTU1.TIC02.SP", w=46, digits=0)
     row(c, 40, 274, "Room CO2", "FAC.RTU1.AT01.PV", 0, "ppm", 130)
     c.rect(330, 92, 234, 160, radius=6)
     c.label(447, 112, "Rooftop unit RTU-1", size=12, color=INK, anchor="middle", bold=True)
@@ -1209,7 +1209,7 @@ def building(plant: Plant) -> Screen:
     c.flags(790, 120, "FAC.CR.TT01.PV")
     c.scale(840, 96, 12, 120, "FAC.CR.TT01.PV", 28, 50, normal=(33, 38), setpoint="FAC.CR.TT01.SP")
     c.label(620, 196, "Hold at °F", size=11)
-    c.entry(690, 181, "FAC.CR.TT01.SP", 28, 50, w=46, digits=0)
+    c.entry(690, 181, "FAC.CR.TT01.SP", w=46, digits=0)
     row(c, 620, 232, "Door open today", "FAC.CR.KQ01.PV", 0, "min", 170)
     status(c, 620, 270, "Door open", "FAC.CR.ZS01.PV")
     status(c, 620, 298, "Compressor", "FAC.CR.CMP01.CMD")

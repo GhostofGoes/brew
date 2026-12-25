@@ -1287,7 +1287,7 @@ areas:
           - { id: LSL01.PV, desc: "HLT low-level switch (made while the steam jacket is covered; drops below 15 %)", io: hlt.low_level }
           - { id: XV01.CMD, desc: HLT fill valve (from the CLT), io: hlt.fill_valve }
           - { id: TV01.OUT, desc: HLT steam valve position, io: hlt.steam_valve_pct, units: "%", range: [0, 100] }
-          - { id: TT01.SP, desc: HLT temperature setpoint, type: analog-read-write, units: degF, range: [32, 212], scaling: 1 }
+          - { id: TT01.SP, desc: HLT temperature setpoint, type: analog-read-write, units: degF, range: [32, 205], scaling: 1 }
 
       - id: MLT
         name: Mash/lauter tun
@@ -1320,7 +1320,7 @@ areas:
           - { id: FV01.OUT, desc: Runoff valve position, io: mlt.runoff_valve_pct, units: "%", range: [0, 100] }
           - { id: FV02.OUT, desc: Sparge valve position, io: mlt.sparge_valve_pct, units: "%", range: [0, 100] }
           - { id: SC01.OUT, desc: Rake speed reference, io: mlt.rake_speed_pct, units: "%", range: [0, 100] }
-          - { id: TT01.SP, desc: Mash step temperature setpoint, type: analog-read-write, units: degF, range: [32, 212], scaling: 1 }
+          - { id: TT01.SP, desc: Mash step temperature setpoint, type: analog-read-write, units: degF, range: [32, 180], scaling: 1 }
           - { id: XS01.ACTIVE, desc: "Mash step at temperature, or 15 min into it (deviation alarm enabled)", type: binary-read }
 
       - id: KTL
@@ -1625,7 +1625,7 @@ areas:
           - { id: XV01.CMD, desc: BBT-201 outlet valve (to packaging), io: bbt201.outlet_valve }
           - { id: FCV01.OUT, desc: BBT-201 carbonation CO2 flow valve position, io: bbt201.co2_valve_pct, units: "%", range: [0, 100] }
           - { id: TT01.SP, desc: BBT-201 temperature setpoint, type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
-          - { id: AT01.SP, desc: BBT-201 carbonation target, type: analog-read-write, units: vol, range: [0, 5], scaling: 2 }
+          - { id: AT01.SP, desc: BBT-201 carbonation target, type: analog-read-write, units: vol, range: [0, 3.5], scaling: 2 }
           - { id: PT01.SP, desc: "BBT-201 equilibrium head pressure for the target (computed, absolute)", type: analog-read, units: psia, range: [0, 40], scaling: 2 }
 
       - id: BBT202
@@ -1655,7 +1655,7 @@ areas:
           - { id: XV01.CMD, desc: BBT-202 outlet valve (to packaging), io: bbt202.outlet_valve }
           - { id: FCV01.OUT, desc: BBT-202 carbonation CO2 flow valve position, io: bbt202.co2_valve_pct, units: "%", range: [0, 100] }
           - { id: TT01.SP, desc: BBT-202 temperature setpoint, type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
-          - { id: AT01.SP, desc: BBT-202 carbonation target, type: analog-read-write, units: vol, range: [0, 5], scaling: 2 }
+          - { id: AT01.SP, desc: BBT-202 carbonation target, type: analog-read-write, units: vol, range: [0, 3.5], scaling: 2 }
           - { id: PT01.SP, desc: "BBT-202 equilibrium head pressure for the target (computed, absolute)", type: analog-read, units: psia, range: [0, 40], scaling: 2 }
 
       - id: DH
@@ -1847,7 +1847,7 @@ areas:
               - { kind: state, limit: 11, delay: 10m, rationale: line-held }
           - { id: PACKML.MODE, desc: Bottling line PackML mode (UnitModeCurrent), type: analog-read, range: [0, 3], scaling: 0 }
           - { id: PACKML.CMD, desc: Bottling line PackML command (CntrlCmd), type: analog-read-write, range: [0, 9], scaling: 0 }
-          - { id: PACKML.MODE_CMD, desc: Bottling line mode command, type: analog-read-write, range: [0, 3], scaling: 0 }
+          - { id: PACKML.MODE_CMD, desc: Bottling line mode command, type: analog-read-write, range: [1, 3], scaling: 0 }
           - { id: PACKML.SPEED_SP, desc: Bottling line speed setpoint (MachSpeed), type: analog-read-write, units: bottles/min, range: [0, 60], scaling: 1 }
           - { id: PACKML.PROCESSED, desc: Bottles filled this shift (holds at 65535), type: analog-read, range: [0, 65535], scaling: 0 }
           - { id: PACKML.DEFECTIVE, desc: Bottles rejected this shift (holds at 65535), type: analog-read, range: [0, 65535], scaling: 0 }
@@ -2054,7 +2054,7 @@ areas:
             range: [0, 10000]
             alarms:
               - { kind: high, limit: 1000.0, delay: 30s, rationale: refrigerant-leak }
-          - { id: TT01.SP, desc: Glycol supply setpoint (operator), type: analog-read-write, units: degF, range: [0, 100], scaling: 1 }
+          - { id: TT01.SP, desc: Glycol supply setpoint (operator), type: analog-read-write, units: degF, range: [20, 40], scaling: 1 }
 
       - id: GLY
         name: Glycol reservoir and supply pumps
@@ -2237,7 +2237,7 @@ areas:
           - { id: ZS05.PV, desc: Swing panel on FV-104, io: cippanel.route_fv104 }
           - { id: ZS06.PV, desc: Swing panel on BBT-201, io: cippanel.route_bbt201 }
           - { id: ZS07.PV, desc: Swing panel on BBT-202, io: cippanel.route_bbt202 }
-          - { id: TT01.SP, desc: CIP supply temperature setpoint, type: analog-read-write, units: degF, range: [32, 212], scaling: 1 }
+          - { id: TT01.SP, desc: CIP supply temperature setpoint, type: analog-read-write, units: degF, range: [32, 200], scaling: 1 }
           # Circuits: 1 brewhouse, 2-5 FV-101..104, 6-7 BBT-201/202. Steps: 0
           # idle, 1 pre-rinse, 2 caustic, 3 rinse, 4 acid, 5 rinse, 6 sanitize,
           # 7 done.
@@ -2397,7 +2397,7 @@ areas:
         name: Demand and tariff logic (SV-SGT)
         model: tariff
         tags:
-          - { id: JY01.SP, desc: Monthly demand cap target, type: analog-read-write, units: kW, range: [0, 1000], scaling: 0 }
+          - { id: JY01.SP, desc: Monthly demand cap target, type: analog-read-write, units: kW, range: [50, 600], scaling: 0 }
           - { id: JY02.PV, desc: Month-to-date peak 15-minute demand, type: analog-read, units: kW, range: [0, 1000], scaling: 0 }
           - { id: EY01.SP, desc: BESS minimum state of charge before 05:00 on brew days, type: analog-read-write, units: "%", range: [0, 100], scaling: 0 }
           - { id: XS01.ONPEAK, desc: "SV-SGT on-peak window (weekdays except holidays, 17:00-21:00)", type: binary-read }

@@ -658,12 +658,16 @@ class Canvas(ViewBuilder):
             "buttonAction": {"mode": "set", "setValue": str(value)},
         })
 
-    def entry(self, x: float, y: float, tag_name: str, lo: float, hi: float, w: float = 56,
-              h: float = 22, digits: int = 1) -> None:
-        """A box that shows a setpoint and writes what the operator enters. As for
+    def entry(self, x: float, y: float, tag_name: str, *, w: float = 56, h: float = 22, digits: int = 1) -> None:
+        """A box that shows a setpoint and writes what the operator enters. It takes
+        what the tag's range in plant.yaml allows, which is what the PLC keeps
+        (sim/tests/test_plc_setpoints.py), so no other limits can be given here. As for
         a number, FUXA takes 0 digits as "not set" (it then shows up to five
         decimals), so a scaled value asked for with 0 digits is shown with one."""
         self.writable(tag_name)
+        limits: tuple[float, float] | None = self.tags[tag_name].range
+        if limits is None:
+            raise SystemExit(f"an input box is asked for {tag_name}, which has no range in the plant model")
         if digits == 0 and (self.tags[tag_name].divisor or 1) > 1:
             digits = 1
         key: str = self.key("entry", tag_name, float(x), float(y))
@@ -684,7 +688,7 @@ class Canvas(ViewBuilder):
             "variableId": self.tid(tag_name),
             "ranges": [{"type": OUTPUT_UNIT, "min": 0, "max": 0, "text": "", "textId": "",
                         "fractionDigits": digits}],
-            "options": {"updated": True, "numeric": True, "min": lo, "max": hi, "type": "number",
+            "options": {"updated": True, "numeric": True, "min": limits[0], "max": limits[1], "type": "number",
                         "selectOnClick": True},
         })
 

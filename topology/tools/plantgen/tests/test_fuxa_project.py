@@ -170,7 +170,7 @@ def view(doc: dict[str, Any], name: str) -> dict[str, Any]:
         ("Utilities points", "UTL.CO2.XC01.RESET", 0.0, 1.0),  # the CO2 shutoff reset
         ("Cellar points", "CEL.ENTRY.HS01.ENTRY", 0.0, 1.0),  # an entry permit
         ("Brewhouse points", "BH.BATCH.XC01.CMD", 0.0, 5.0),
-        ("Brewhouse points", "BH.HLT.TT01.SP", 32.0, 212.0),
+        ("Brewhouse points", "BH.HLT.TT01.SP", 32.0, 205.0),
         ("Packaging points", "PKG.LINE.PACKML.CMD", 0.0, 9.0),
         ("Power points", "PWR.DMD.JY01.SP", None, None),
     ],
