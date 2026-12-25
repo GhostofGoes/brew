@@ -3781,7 +3781,8 @@ explainable events):
   `America/Denver`): `65-wazuh.sh` sets the zone of the manager's VM at each boot and
   restarts a manager that is already up, because analysisd reads the zone when it
   starts. In a 4.14.11 container the rules follow the zone
-  (`tests/soc/test_wazuh_manager.py`); the boot hook has not run on a VM.
+  (`tests/soc/test_wazuh_manager.py`). The boot hook ran under systemd in a container,
+  with a stand-in for the manager, and not on a VM.
 - A PLC change through the vendor path: Zeek's
   `PLC_Change_During_Vendor_Session` marks an OpenPLC REST session from the EWS
   during a dmz-jump RDP or SSH session to the EWS, or in the two hours after

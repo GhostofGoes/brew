@@ -8,7 +8,9 @@
 # The zone of the approved-window rules. phenix's 2_timezone-start.sh, which runs before
 # this script, puts the VM back on UTC at every boot, so another zone is set every time.
 # analysisd reads the zone when it starts, and on a later boot systemd can start the
-# manager before this script: a manager that is up starts again.
+# manager before this script: a manager that is up starts again. After= lets a start that
+# still runs finish first. A restart in the middle of it kills the start script alone, and
+# the next start leaves an analysisd that is already up, with the old zone, as it is.
 env_file="${CM_WAZUH_ENV:-/etc/default/cm-wazuh}"
 if [ -r "$env_file" ]; then
   # shellcheck source=/dev/null
@@ -17,7 +19,8 @@ fi
 zone="${CM_WAZUH_TZ:-UTC}"
 if [ "$zone" != UTC ]; then
   if timedatectl set-timezone "$zone"; then
-    systemctl try-restart --no-block wazuh-manager.service
+    systemd-run --quiet --no-block --property=After=wazuh-manager.service \
+      systemctl try-restart wazuh-manager.service
   else
     echo "65-wazuh: WARNING: cannot set the time zone ${zone}; the vendor's approved window is in UTC" >&2
   fi

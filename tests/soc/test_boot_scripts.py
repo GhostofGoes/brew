@@ -143,26 +143,31 @@ def test_the_time_server_answers_the_plants_networks_only(tmp_path: Path) -> Non
 
 # --- wazuh: the zone of the vendor's approved window --------------------------------------
 
+#: A restart that waits for a start of the manager that still runs (see 65-wazuh.sh).
+RESTART_THE_MANAGER: str = (
+    "systemd-run --quiet --no-block --property=After=wazuh-manager.service systemctl try-restart wazuh-manager.service"
+)
+
 
 @pytest.mark.parametrize(
     ("setting", "timedatectl", "zone_calls"),
     [
         (None, "", []),
         ("UTC", "", []),
-        ("America/Denver", "", ["timedatectl set-timezone America/Denver", "systemctl try-restart --no-block wazuh-manager.service"]),
+        ("America/Denver", "", ["timedatectl set-timezone America/Denver", RESTART_THE_MANAGER]),
         ("Mars/Olympus", "exit 1", ["timedatectl set-timezone Mars/Olympus"]),
     ],
 )
 def test_the_window_of_the_vendor_rules_has_a_zone(tmp_path: Path, setting: str | None, timedatectl: str, zone_calls: list[str]) -> None:
     """The rules go by the manager's local time, which it reads when it starts. phenix sets UTC at
-    every boot, and the manager can be up before the hook. A zone that does not exist costs the
-    window its hours, not the range its SIEM."""
+    every boot, and the manager can be up, or half up, before the hook. A zone that does not
+    exist costs the window its hours, not the range its SIEM."""
     env: Path = tmp_path / "cm-wazuh"
     if setting is None:
         shutil.copy(INJECTS / "wazuh" / "cm-wazuh.env", env)
     else:
         env.write_text(f"CM_WAZUH_TZ={setting}\n")
-    result = run_with({"systemctl": "", "timedatectl": timedatectl}, INJECTS / "wazuh" / "65-wazuh.sh", tmp_path, CM_WAZUH_ENV=str(env))
+    result = run_with({"systemctl": "", "systemd-run": "", "timedatectl": timedatectl}, INJECTS / "wazuh" / "65-wazuh.sh", tmp_path, CM_WAZUH_ENV=str(env))
     assert result.returncode == 0, result.stderr
     assert calls(tmp_path) == [
         *zone_calls,
