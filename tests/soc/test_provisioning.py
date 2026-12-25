@@ -882,6 +882,8 @@ def test_the_run_expects_detections_that_exist() -> None:
             assert re.search(rf"\$note={note}\b", zeek), f"no notice {phrase} in cherrymountain.zeek"
         else:
             assert any(s.startswith(phrase) for s in signatures), f"no Suricata signature starts with {phrase!r}"
+    # The one detection that ties the change to the vendor. The others also fire for the brewery's own engineer.
+    assert "CherryMountain::PLC_Change_During_Vendor_Session" in phrases
 
 
 def test_the_run_expects_wazuh_rules_that_exist() -> None:

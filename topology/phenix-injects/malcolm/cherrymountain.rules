@@ -66,9 +66,14 @@ alert modbus ![10.20.30.10] any -> 10.20.10.12 502 (msg:"CM confined-space entry
 # --- OpenPLC REST (HTTPS 8443): the EWS uploads programs and starts or stops them --
 # The content is encrypted, so this sees sessions, not requests. The Zeek script
 # adds a size test that tells a program upload from a status call.
+# The state of health check opens a connection to each PLC's 8443, to dmz-jump's 443,
+# and to the EWS's 3389 and 22, and closes it without a byte. `dsize:>0` in 9000151,
+# 9000161, and 9000163 waits for data, so that such a connection raises no alert and
+# does not use up the one alert in 300 s that the real session gets. 9000150 has no
+# dsize: from another host, the connection alone is worth an alert.
 
 alert tcp ![10.20.30.12] any -> 10.20.10.0/24 8443 (msg:"CM OpenPLC REST session from a host other than the EWS"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:policy-violation; priority:1; metadata:cm_usecase plc_rest; sid:9000150; rev:2;)
-alert tcp 10.20.30.12 any -> 10.20.10.0/24 8443 (msg:"CM OpenPLC REST session from the EWS (program upload or start/stop)"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase plc_rest_baseline; sid:9000151; rev:2;)
+alert tcp 10.20.30.12 any -> 10.20.10.0/24 8443 (msg:"CM OpenPLC REST session from the EWS (program upload or start/stop)"; flow:established; dsize:>0; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase plc_rest_baseline; sid:9000151; rev:3;)
 
 # --- OPC UA to plc-brewhouse and Telnet to relay-main ------------------------------
 # plc-brewhouse serves OPC UA (TCP 4840) to scada-fuxa; the EWS may browse it. A
@@ -167,7 +172,7 @@ alert ip [10.20.11.0/24,10.20.12.0/24,10.20.13.0/24,10.20.14.0/24,10.20.15.0/24,
 # dmz-jump only.
 
 alert udp any any -> 10.10.20.10 51820 (msg:"CM WireGuard handshake initiation to dmz-vpn (vendor tunnel)"; dsize:148; content:"|01 00 00 00|"; depth:4; threshold:type limit, track by_src, count 1, seconds 120; classtype:misc-activity; priority:3; metadata:cm_usecase vendor_session; sid:9000160; rev:1;)
-alert tcp 10.99.0.0/24 any -> 10.10.20.11 443 (msg:"CM vendor tunnel address reached the Guacamole login on dmz-jump"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase vendor_session; sid:9000161; rev:2;)
+alert tcp 10.99.0.0/24 any -> 10.10.20.11 443 (msg:"CM vendor tunnel address reached the Guacamole login on dmz-jump"; flow:established; dsize:>0; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase vendor_session; sid:9000161; rev:3;)
 alert ip 10.99.0.0/24 any -> !10.10.20.11 any (msg:"CM vendor tunnel traffic to a host other than dmz-jump"; threshold:type limit, track by_src, count 1, seconds 300; classtype:policy-violation; priority:1; metadata:cm_usecase vendor_session; sid:9000162; rev:1;)
-alert tcp 10.10.20.11 any -> 10.20.30.12 [3389,22] (msg:"CM session from dmz-jump to the EWS (vendor session)"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase vendor_session; sid:9000163; rev:2;)
+alert tcp 10.10.20.11 any -> 10.20.30.12 [3389,22] (msg:"CM session from dmz-jump to the EWS (vendor session)"; flow:established; dsize:>0; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase vendor_session; sid:9000163; rev:3;)
 alert tcp ![10.10.20.11] any -> 10.20.30.12 [3389,22] (msg:"CM RDP or SSH to the EWS from a host other than dmz-jump"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:policy-violation; priority:1; metadata:cm_usecase vendor_session; sid:9000164; rev:2;)
