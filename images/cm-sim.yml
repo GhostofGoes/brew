@@ -88,7 +88,7 @@ spec:
       # The version cm-grafana-brand was checked against (it replaces image files by
       # name). Grafana's repository keeps its older versions.
       GRAFANA_VERSION=13.3.4
-      OPENSEARCH_PLUGIN_VERSION=2.34.7
+      OPENSEARCH_PLUGIN_VERSION=2.34.9
       apt-get update
       apt-get install -y --no-install-recommends gnupg jq logrotate python3 python3-venv python3-pip
       # The HELICS broker and federate logs (/var/log/helics-*.log, the helics app's
