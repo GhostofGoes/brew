@@ -1538,7 +1538,7 @@
       "units": "kW",
       "setpoint": null,
       "delay_s": 300.0,
-      "deadband": 15.0,
+      "deadband": 5.0,
       "off_delay_s": 0.0,
       "priority": "medium",
       "fuxa_severity": "low",
