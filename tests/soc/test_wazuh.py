@@ -450,6 +450,21 @@ def test_every_agent_sends_its_authentication_log() -> None:
     assert "/var/log/syslog" in agent_localfiles("ops", "ews")
 
 
+def test_ot_svc_does_not_relay_what_its_agent_sends() -> None:
+    """Both paths end at the manager, so a sign-in on ot-svc would alert twice. A message
+    from another host goes to Wazuh and not into ot-svc's own auth.log, for the same reason."""
+    assert "/var/log/auth.log" in agent_localfiles("ops", "ot-svc")
+    relay = re.sub(r"(?m)^\s*#.*$", "", (INJECTS / "ot-svc" / "rsyslog-relay.conf").read_text())
+    ruleset = re.search(r'ruleset\(name="relay"\) \{(.*?)\n\}', relay, re.S)
+    assert ruleset and 'type="omfwd"' in ruleset[1]
+    outside = relay.replace(ruleset[0], "")
+    assert "omfwd" not in outside
+    assert 'input(type="imudp" port="514" ruleset="relay")' in outside
+    own = re.search(r"if not \((.*?)\) then \{\s*call relay\s*\}", outside, re.S)
+    assert own and outside.count("call relay") == 1
+    assert set(re.findall(r'\$syslogfacility-text == "(\w+)"', own[1])) == {"auth", "authpriv"}
+
+
 def test_syslog_is_taken_from_the_three_senders_only() -> None:
     """fw-edge's DMZ address, fw-ot's SOC address, and ot-svc: no network."""
     root = ET.fromstring(f"<root>{(WAZUH / 'ossec-extra.conf').read_text()}</root>")
