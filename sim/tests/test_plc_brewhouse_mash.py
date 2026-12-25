@@ -199,13 +199,13 @@ def test_the_mash_in_takes_the_recipes_strike_liquor(template: st_engine.Compile
     assert b.mash_in_ends_at(hi=901) <= 900
 
 
-@pytest.mark.parametrize("phase", [MASH_IN, 6, 9], ids=["mash in", "lauter", "knockout"])
+@pytest.mark.parametrize("phase", [MASH_IN, 9], ids=["mash in", "knockout"])
 def test_the_hlt_takes_no_cold_liquor_while_hot_liquor_is_drawn(
     template: st_engine.CompiledPlc, phase: int
 ) -> None:
     """A refill that started while the strike liquor was drawn chilled the last
-    of it by 15 degF, and one during the sparge by 34 degF. The knockout brings warm
-    water, which ran over when the tank was full."""
+    of it by 15 degF. The knockout brings warm water, which ran over when the tank was
+    full."""
     b = Cold(template)
     b.scan(5, BH_CLT_LT01_PV=800, BH_HLT_LT01_PV=500)  # the HLT is low: it fills
     assert b.plc.get("BH_HLT_XV01_CMD") == 1
@@ -228,6 +228,41 @@ def test_the_hlt_takes_no_cold_liquor_while_hot_liquor_is_drawn(
 
 VORLAUF: int = 5
 LAUTER: int = 6
+
+
+@pytest.mark.parametrize("end", ["knockout", "abort", "next brew"])
+def test_the_hlt_keeps_room_for_the_warm_water_of_the_knockout(
+    template: st_engine.CompiledPlc, end: str
+) -> None:
+    """A refill during the sparge chilled the bed by 34 degF. One in a wait between two
+    phases, for a fermenter that was not free, sent a cubic meter of hot water over."""
+    b = Cold(template)
+    b.scan(5, BH_CLT_LT01_PV=800, BH_HLT_LT01_PV=500, BH_KTL_LT01_PV=500)
+    b.start(LAUTER)
+    b.scan(50)
+    assert b.plc.get("BH_HLT_XV01_CMD") == 0
+    if end == "abort":
+        b.scan(2, BH_BATCH_XC01_CMD=4)
+        assert b.plc.get("BH_BATCH_XS01_STATE") == 6
+        assert b.plc.get("BH_HLT_XV01_CMD") == 0  # the phase stands until the Reset
+        b.scan(2, BH_BATCH_XC01_CMD=5)
+        assert b.plc.get("BH_HLT_XV01_CMD") == 1
+        return
+    b.scan(3, BH_KTL_LT01_PV=800)  # the kettle is full: the lauter completes
+    assert b.plc.get("BH_BATCH_XS01_STATE") == 5
+    b.scan(2, BH_BATCH_XC01_CMD=5)  # the engine resets each phase
+    b.scan(6000)  # and waits ten minutes
+    assert b.plc.get("BH_HLT_XV01_CMD") == 0
+    if end == "knockout":
+        b.start(9)
+        b.scan(50)
+        assert b.plc.get("BH_HLT_XV01_CMD") == 0
+        b.scan(3, BH_KTL_LT01_PV=0)
+        assert b.plc.get("BH_BATCH_XS01_STATE") == 5
+        b.scan(2, BH_BATCH_XC01_CMD=5)
+    else:
+        b.start(1)
+    assert b.plc.get("BH_HLT_XV01_CMD") == 1
 
 
 def test_the_vorlauf_leaves_the_kettle_alone(template: st_engine.CompiledPlc) -> None:

@@ -101,6 +101,7 @@ PROGRAM plc_brewhouse
   VAR
     started : BOOL := FALSE;
     active : UINT := 0;               (* the phase latched at Start *)
+    wort_due : BOOL := FALSE;         (* a brew is between its lauter and the end of its knockout *)
     cmd : UINT;
     param : UINT := 0;                (* the phase parameter latched at Start *)
     limit_ms : UDINT := 0;            (* how long the latched phase's step runs *)
@@ -261,10 +262,16 @@ PROGRAM plc_brewhouse
   END_IF;
   (* No cold liquor into the HLT while the strike or the sparge liquor is drawn: it
      would chill the last of it, and the mash or the grain bed with it. HLT_HEAT and
-     the mash rest see to the level. From the lauter to the knockout the tank waits for
-     the warm water of the wort cooler, which would run over if it were full. A held
-     phase keeps the valve shut too. *)
-  BH_HLT_XV01_CMD := hlt_fill AND BH_CLT_LT01_PV > 100
+     the mash rest see to the level. From the start of the lauter to the end of the
+     knockout, the waits between the phases included, the tank keeps its room for the
+     warm water of the wort cooler. A held phase keeps the valve shut too. An Abort and
+     the next MILL end a brew that has no knockout. *)
+  IF active = 6 AND BH_BATCH_XS01_STATE < 5 THEN
+    wort_due := TRUE;
+  ELSIF BH_BATCH_XS01_STATE = 6 OR active = 1 OR (active = 9 AND BH_BATCH_XS01_STATE = 5) THEN
+    wort_due := FALSE;
+  END_IF;
+  BH_HLT_XV01_CMD := hlt_fill AND BH_CLT_LT01_PV > 100 AND NOT wort_due
     AND NOT (active = 3 OR (active >= 6 AND active <= 9));
   IF BH_HLT_LSL01_PV THEN
     BH_HLT_TV01_OUT := PValve(SP := BH_HLT_TT01_SP, PV := BH_HLT_TT01_PV, GAIN := 20);

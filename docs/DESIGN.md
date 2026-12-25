@@ -566,9 +566,9 @@ flowchart LR
   bill) and fills the tun to the level the liquor and the grist come to
   (0.7 L/kg of grist, in the 3,000 L tun: 55.4 %). The HLT takes no cold liquor
   while it runs, and none during the sparge, which it would cool by some 30 °F:
-  it fills between the two. After the sparge the valve stays shut until the
-  knockout has ended, because the tank then takes the warm water of the wort
-  cooler and would run over if it were full. The strike temperature is Palmer's ([§9.3](#93-models)) plus
+  it fills between the two. From the start of the lauter to the end of the
+  knockout the valve stays shut, so that the tank has room for the warm water of
+  the wort cooler. The strike temperature is Palmer's ([§9.3](#93-models)) plus
   1 K for what the pipe and the tun take, which the simulation takes from the
   liquor too. Both mashes of a double-brew day then land within 1 °F under the
   152 °F setpoint, the side the jacket can correct.
@@ -4207,7 +4207,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
 | Need | Mechanism | Output |
 |---|---|---|
 | Ad-hoc capture during an exercise | UI tap click or `phenix vm capture start` | `.pcap` in the experiment Files tab |
-| Repeatable per-run captures | SCORCH `pcap` (OVS, no guest agent; listed per VM interface; needs tshark tools on the head node, which the phenix container has), `convert_to_json: true` with a `filebeat.inputs` entry → Filebeat → host Elasticsearch, which the guide does not start: run `docker compose up -d es kibana` in the fork's `docker` directory first (Elasticsearch takes up to half of the host's memory). `pcap` start clears other active minimega captures, so don't mix it with ad hoc captures | SCORCH run folder, and Kibana if it runs |
+| Repeatable per-run captures | SCORCH `pcap` (OVS, no guest agent; listed per VM interface; needs tshark tools on the head node, which the phenix container has), `convert_to_json: true` with a `filebeat.inputs` entry on the component, and `filebeat` with `enabled: true` and `output.elasticsearch` in the scorch app → Filebeat → host Elasticsearch. No scenario sets this up, and the guide does not start Elasticsearch: run `docker compose up -d es kibana` in the fork's `docker` directory first (it takes up to half of the host's memory). `pcap` start and stop end only the captures on the interfaces that it lists, so an ad hoc capture on another interface can run at the same time. Start resets minimega's capture filter and snaplen for the experiment | SCORCH run folder, and Kibana if it runs |
 | In-guest view (e.g., the IPsec endpoint) | SCORCH `tcpdump` | SCORCH run folder |
 | Continuous NSM | `mirror` app → Malcolm. Needs the capture-VM flow (`cm-malcolm-capture.service`, which the topology injects) and `df_default=false` on the host GRE port (the `cherrymountain` app's post-start), or frames are lost ([§14](#14-blue-team-monitoring)). Mirrored frames are 802.1Q-tagged, so ad hoc filters need `vlan and` | Zeek/Suricata/Arkime in Malcolm |
 | Offline analysis of a saved pcap (for example a SCORCH capture) | Copy it into Malcolm's `pcap/upload`, which needs the four pipeline setup steps of [§14](#14-blue-team-monitoring) | Zeek/Suricata/Arkime in Malcolm |
