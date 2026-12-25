@@ -508,6 +508,36 @@ def bacnet_device_first_pcap(path: Path) -> set[tuple[str, str, str]]:
     }
 
 
+def vendor_session_pcap(path: Path, open_minutes: int, upload_minute: int) -> None:
+    """A vendor's RDP session from dmz-jump to the EWS, with traffic every minute for
+    ``open_minutes``, and a program upload from the EWS ``upload_minute`` after its start."""
+    b: Builder = Builder()
+    start: float = b.now
+    jump, ews, sport = "10.10.20.11", "10.20.30.12", 45000
+
+    def packet(client: bool, flags: str, seq: int, ack: int, data: bytes = b"") -> None:
+        ends = IP(src=jump, dst=ews) / TCP(sport=sport, dport=3389) if client else IP(src=ews, dst=jump) / TCP(sport=3389, dport=sport)
+        ends[TCP].flags, ends[TCP].seq, ends[TCP].ack = flags, seq, ack
+        b.add(ethernet() / ends / Raw(data) if data else ethernet() / ends)
+
+    packet(True, "S", 1000, 0)
+    packet(False, "SA", 5000, 1001)
+    packet(True, "A", 1001, 5001)
+    for minute in range(1, max(open_minutes, upload_minute) + 1):
+        b.now = start + 60 * minute
+        # The plant's polling, which moves Zeek's clock on when the session is over.
+        b.udp("10.20.30.10", "10.30.10.22", READ_PROPERTY)
+        if minute <= open_minutes:
+            packet(True, "PA", 991 + 10 * minute, 5001, b"x" * 10)
+        if minute == open_minutes:
+            packet(True, "FA", 1001 + 10 * minute, 5001)
+            packet(False, "FA", 5001, 1002 + 10 * minute)
+            packet(True, "A", 1002 + 10 * minute, 5002)
+        if minute == upload_minute:
+            b.tcp(ews, "10.20.10.12", 8443, b"A" * 90000)
+    wrpcap(str(path), b.packets)
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         print(__doc__)

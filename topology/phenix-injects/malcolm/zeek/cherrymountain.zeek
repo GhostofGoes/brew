@@ -419,23 +419,30 @@ event dnp3_crob(c: connection, is_orig: bool, control_code: count, count8: count
     }
 
 # ---------------------------------------------------------------- vendor session correlation
-# The last time a vendor session (dmz-jump to the EWS on RDP or SSH) was seen. A
-# PLC REST session from the EWS within vendor_window of it is a PLC change made
-# through the vendor path, whether or not cm_plc_tool.py logged it.
+# The open vendor sessions (dmz-jump to the EWS on RDP or SSH), by connection uid, and
+# the end of the last one. A PLC REST session from the EWS during one, or within
+# vendor_window after it, is a PLC change made through the vendor path, whether or
+# not cm_plc_tool.py logged it. A session can stay open for longer than the window.
+global open_vendor_sessions: set[string];
 global last_vendor_session: time = double_to_time(0.0);
 
 event new_connection(c: connection)
     {
     if ( c$id$orig_h == jump_host && c$id$resp_h == ews_host && c$id$resp_p in vendor_ports )
-        last_vendor_session = network_time();
+        add open_vendor_sessions[c$uid];
     }
 
 event connection_state_remove(c: connection)
     {
-    if ( c$id$orig_h == jump_host && c$id$resp_h == ews_host && c$id$resp_p in vendor_ports )
+    if ( c$uid in open_vendor_sessions )
+        {
+        delete open_vendor_sessions[c$uid];
         last_vendor_session = network_time();
+        }
     if ( c$id$resp_p != plc_rest_port || c$id$orig_h != ews_host )
         return;
+    if ( |open_vendor_sessions| > 0 )
+        last_vendor_session = network_time();
     if ( time_to_double(last_vendor_session) == 0.0 || network_time() - last_vendor_session > vendor_window )
         return;
     NOTICE([$note=PLC_Change_During_Vendor_Session, $conn=c,

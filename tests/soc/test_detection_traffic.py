@@ -232,3 +232,16 @@ def test_zeek_sees_a_breaker_command_anywhere_in_a_request(tmp_path: Path) -> No
     notices = zeek_notices(tmp_path / "t.pcap", tmp_path / "log")
     assert {notice["note"] for notice in notices} == {"CherryMountain::DNP3_Breaker_Command"}
     assert [output for output in ("output 2", "output 3") if any(output in notice["msg"] for notice in notices)] == ["output 2", "output 3"]
+
+
+@needs_zeek
+@pytest.mark.parametrize(
+    ("open_minutes", "upload_minute", "correlated"),
+    [(180, 150, True), (10, 100, True), (10, 150, False)],
+    ids=["in a session of three hours", "within two hours after one", "later"],
+)
+def test_a_plc_change_is_tied_to_the_vendor_session(tmp_path: Path, open_minutes: int, upload_minute: int, correlated: bool) -> None:
+    detection_pcaps.vendor_session_pcap(tmp_path / "t.pcap", open_minutes, upload_minute)
+    raised = {notice["note"] for notice in zeek_notices(tmp_path / "t.pcap", tmp_path / "log")}
+    assert "CherryMountain::PLC_Program_Upload_Suspected" in raised
+    assert ("CherryMountain::PLC_Change_During_Vendor_Session" in raised) == correlated
