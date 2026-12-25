@@ -36,7 +36,7 @@ fail; `-q` hides them.
 | `soh` | An unknown host, a conduit probe missing from `testCustomReachability`, a TCP conduit without a probe, a UDP probe with another packet than its conduit's, a probe the rules block, a blocked-path test that is missing, does not connect to its target, does not expect `DROPPED`, or tests a path that is open |
 | `scorch` | A run that names a component the scenario does not define, a `pcap` or `qos` component a run starts and never stops, a `soh` component with an unknown check, or one that asks for reachability tests without `network-config` (phenix skips them then) |
 | `apps` | App order (ot-sim, cherrymountain, helics), unknown hosts or interfaces in generated blocks, an incomplete `ntp` host list, routers that are not `client: ntp`, a client whose NTP request or reply does not arrive |
-| `app-hosts` | The WireGuard addresses, ports, and AllowedIPs, and that the mirror copies exactly the VLANs of DESIGN 14 to the capture interface of `malcolm` |
+| `app-hosts` | The WireGuard addresses, ports, and AllowedIPs, that both ends of the tunnel start at boot, and that the mirror copies exactly the VLANs of DESIGN 14 to the capture interface of `malcolm` |
 | `services` | `plant.hosts` entries that differ from the plan, or that show an address on MGMT |
 
 The conduit matrix is in `netcheck/conduits.py`. Edit it together with the
