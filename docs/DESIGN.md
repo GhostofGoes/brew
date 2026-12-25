@@ -557,9 +557,10 @@ flowchart LR
     extract. Hop addition prompts and the whirlpool doser run on boil time.
   - Knockout: the stage-2 glycol valve holds the wort at 64 °F, and O₂ flow is
     ratioed to wort flow. The valve's PI controller is steady with a reading that is
-    up to 4 s old, and it waits while no wort runs. Stage 1 takes as much city water
-    as there is wort. With more, the 45 °F water of early spring would cool the wort
-    below the setpoint, and nothing after stage 1 can warm it.
+    up to 4 s old, and it waits while no wort runs. A self-acting valve throttles the
+    water of stage 1 when the wort leaves it under 68 °F. Without it, the 45 °F city
+    water of early spring would cool the wort below the setpoint, and nothing after
+    stage 1 can warm it.
 - **ISA-88 phases:** `MILL`, `HLT_HEAT`, `MASH_IN`, `MASH_STEP`, `VORLAUF`,
   `LAUTER`, `BOIL`, `WHIRLPOOL`, `KNOCKOUT`, `CIP_READY`.
 - **Landing the mash.** A mash lands on its temperature only when it gets the

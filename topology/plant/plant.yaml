@@ -2438,7 +2438,7 @@ areas:
             alarms:
               - { kind: high, limit: 80.0, delay: 30m, rationale: taproom-temp-high }
           - { id: AT01.PV, desc: Taproom zone CO2, io: bas-rtu-taproom.zone_co2_ppm, units: ppm, range: [0, 5000] }
-          - { id: TT02.PV, desc: RTU-1 supply air temperature, io: bas-rtu-taproom.supply_air_f, units: degF, range: [30, 150] }
+          - { id: TT02.PV, desc: RTU-1 supply air temperature, io: bas-rtu-taproom.supply_air_f, units: degF, range: [0, 150] }
           - { id: JT01.PV, desc: RTU-1 electrical input, io: bas-rtu-taproom.power_kw, units: kW, range: [0, 30] }
           - { id: DMP01.CMD, desc: RTU-1 economizer damper, io: bas-rtu-taproom.econ_pct, units: "%", range: [0, 100] }
           - { id: TIC01.SP, desc: Occupied cooling setpoint, io: bas-rtu-taproom.cool_sp_f, units: degF, range: [60, 90] }
