@@ -391,8 +391,9 @@ priority = "check"
 # The SOC and remote-access checks: the Wazuh decoders and rules against sample log
 # lines, the Suricata rules and the Zeek script against the topology's addresses (and
 # in Wazuh, Suricata, and Malcolm's Zeek where they are installed, as in CI), the scripts
-# of the vendor path (WireGuard watcher, Guacamole SQL, scripted session, EWS tool), and
-# the boot scripts of the service hosts (container images, chrony, dnsmasq).
+# of the vendor path (WireGuard watcher, Guacamole SQL, scripted session, EWS tool), the
+# Guacamole stack, and the boot scripts of the PLCs (the upload to OpenPLC) and of the
+# service hosts (container images, chrony, dnsmasq).
 id = "cm-soc-tests"
 groups = ["test"]
 name = "pytest (SOC and remote access)"
