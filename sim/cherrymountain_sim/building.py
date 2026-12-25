@@ -66,6 +66,8 @@ RHO_CP_AIR: float = 1.0 * 1006.0  # J/(m3 K) at the site's air density
 #: CO2 density at 83.4 kPa and 68 °F, kg/m3.
 RHO_CO2_SITE: float = 1.51
 OUTDOOR_CO2_PPM: float = 420.0
+#: What the low sensors read over the mean of the cellar (an assumption: CO2 sinks, and
+#: no measurement in a cellar was found).
 STRATIFICATION: float = 1.25
 SENSOR_OFFSETS: tuple[float, ...] = (0.97, 1.02, 1.0, 1.04)
 CO2_TIERS: tuple[float, ...] = (5000.0, 15000.0, 30000.0)

@@ -600,7 +600,7 @@ PURGE_SCANS: int = 3 * 600
 
 def test_the_hop_port_is_purged_for_three_minutes_before_a_dose(template: st_engine.CompiledPlc) -> None:
     """The manual of a hop doser asks for 3 minutes of purge before the hops go in. The
-    purge took 30 s, less than a third of the doser's own volume."""
+    purge took 30 s, which filled about a third of the doser's own volume."""
     b = Bench(template)
     b.scan(3, CEL_SYS_XS01_CO2_OK=1)
     b.scan(610)
