@@ -22,13 +22,14 @@
       temperature setpoint (Zahm-Nagel fit, sea-level gauge plus 14.7 psi =
       absolute; the setpoint, not the measured temperature, so the limit does
       not swing with the glycol hysteresis), and carbonation-stone flow
-      proportional to the shortfall in dissolved CO2, closed while the head is
-      more than HEAD_MARGIN above that pressure or at HEAD_MAX (0.5 psi under
-      the 26.1 psia high-pressure alarm), so neither that alarm nor the 15 psig
-      relief valve trips in normal running. A target whose equilibrium is above
-      HEAD_MAX - HEAD_MARGIN cannot be reached: the program works to the most
-      that can (VOL_MAX, solved from the same fit) and leaves the operator's
-      AT01.SP as it is, so the target stands again when the setpoint is colder.
+      proportional to the shortfall in dissolved CO2, limited by the head: it
+      closes over the last HEAD_BAND below HEAD_MARGIN above that pressure, or
+      below HEAD_MAX (0.5 psi under the 26.1 psia high-pressure alarm), so
+      neither that alarm nor the 15 psig relief valve trips in normal running.
+      A target whose equilibrium is above HEAD_MAX - HEAD_MARGIN cannot be
+      reached: the program works to the most that can (VOL_MAX, solved from the
+      same fit) and leaves the operator's AT01.SP as it is, so the target stands
+      again when the setpoint is colder.
     - BBT-202 feeds the bottling line: its outlet opens while it holds beer
   Shared equipment:
     - the cellar CO2 life-safety interlock (DESIGN.md 6.7): CEL.SYS.XS01.CO2_OK
