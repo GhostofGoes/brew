@@ -1,6 +1,6 @@
 """The boot scripts of the service hosts, on stand-ins for the programs they call: the loader of the
 container images (DESIGN.md 15.7), the time and name services of ot-svc and inet-traffic (11), the
-time zone of the Wazuh manager (14), and the vendor's gateway (13)."""
+time zone of the Wazuh manager (14), the capture port of Malcolm (14), and the vendor's gateway (13)."""
 
 from __future__ import annotations
 
@@ -180,6 +180,30 @@ def test_the_window_of_the_vendor_rules_has_a_zone(tmp_path: Path, setting: str 
 def test_the_wazuh_vm_gets_its_settings_file(topology_nodes: dict[str, dict]) -> None:  # noqa: F811
     injected: dict[str, str] = {i["dst"]: i["src"] for i in topology_nodes["wazuh"]["injections"]}
     assert injected["/etc/default/cm-wazuh"].endswith("/wazuh/cm-wazuh.env")
+
+
+# --- malcolm: the capture port ------------------------------------------------------------
+
+
+def test_the_mirror_feeds_the_capture_port(tmp_path: Path) -> None:
+    """Without this flow the bridge learns the mirrored addresses and passes on only the first
+    frames: Zeek and Suricata see almost nothing, and no program reports an error."""
+    script: Path = INJECTS / "malcolm" / "cm-malcolm-capture"
+    result = run_with({"ovs-vsctl": "", "ovs-ofctl": "", "ip": ""}, script, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert [call for call in calls(tmp_path) if not call.startswith("ovs-vsctl")] == [
+        "ovs-ofctl add-flow phenix priority=1000,in_port=sniffer,actions=output:phenix",
+        "ip link set phenix up promisc on",
+        "ovs-ofctl dump-flows phenix",
+    ]
+
+
+def test_the_capture_unit_fails_while_the_bridge_is_missing(tmp_path: Path) -> None:
+    """systemd then starts it again. A unit that ended well would never add the flow."""
+    script: Path = INJECTS / "malcolm" / "cm-malcolm-capture"
+    result = run_with({"ovs-vsctl": "exit 1", "ovs-ofctl": "", "ip": ""}, script, tmp_path, CM_BRIDGE_TIMEOUT="0")
+    assert result.returncode != 0 and "PASS" not in result.stdout
+    assert not [call for call in calls(tmp_path) if not call.startswith("ovs-vsctl")]
 
 
 # --- dmz-vpn: the vendor's gateway --------------------------------------------------------

@@ -19,7 +19,7 @@ from typing import ClassVar
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from soc_paths import INJECTS  # noqa: F401 (the fixtures are used by name)
+from soc_paths import INJECTS, node_ip, topology_nodes  # noqa: F401 (the fixture is used by name)
 
 WAZUH: Path = INJECTS / "wazuh"
 #: Wazuh's own rules that ours extend.
@@ -455,6 +455,27 @@ def test_every_agent_sends_its_authentication_log() -> None:
     assert "/var/log/syslog" not in agent_localfiles("dmz", "dmz-vpn")
     assert "/var/log/kern.log" in agent_localfiles("dmz", "dmz-vpn")
     assert "/var/log/syslog" in agent_localfiles("ops", "ews")
+
+
+def test_the_agents_read_the_logs_that_the_vendor_path_writes() -> None:
+    """The agent only logs a warning about a file that is not there: with one wrong word in a
+    path, no tunnel event (100200 to 100205) or no Guacamole event (100300 to 100311) arrives."""
+    watcher = (INJECTS / "wireguard" / "cm-wg-watch.service").read_text()
+    guacamole = (INJECTS / "guacamole" / "30-cm-guacamole.conf").read_text()
+    (events,) = re.findall(r"^ExecStart=.* --log (\S+)", watcher, re.M)
+    (containers,) = re.findall(r'type="omfile" file="([^"]+)"', guacamole)
+    assert events in agent_localfiles("dmz", "dmz-vpn")
+    assert containers in agent_localfiles("dmz", "dmz-jump")
+
+
+def test_ot_svc_relays_to_the_managers_syslog_port(topology_nodes: dict[str, dict]) -> None:  # noqa: F811
+    """The relay is UDP, so messages to a wrong address are lost without an error."""
+    relay = (INJECTS / "ot-svc" / "rsyslog-relay.conf").read_text()
+    remote = ET.fromstring(f"<root>{(WAZUH / 'ossec-extra.conf').read_text()}</root>").find("ossec_config/remote")
+    assert remote is not None
+    assert dict(re.findall(r'^ +(target|port|protocol)="([^"]+)"', relay, re.M)) == {
+        "target": node_ip(topology_nodes, "wazuh"), "port": remote.findtext("port"), "protocol": remote.findtext("protocol"),
+    }
 
 
 def test_ot_svc_does_not_relay_what_its_agent_sends() -> None:
