@@ -2628,7 +2628,8 @@ soh:
   profiles:
     rio: { processes: [ot-sim-cpu-module, ot-sim-modbus-module, ot-sim-io-module], listeners: [":502"] }
     field: { processes: [ot-sim-cpu-module, ot-sim-modbus-module, ot-sim-io-module], listeners: [":502"] }
-    bas: { processes: [ot-sim-cpu-module, ot-sim-bacnet-module, ot-sim-io-module] }
+    # The BACnet module is the script that the cherrymountain app injects.
+    bas: { processes: [ot-sim-cpu-module, cm_otsim_bacnet.py, ot-sim-io-module] }
     fep: { processes: [ot-sim-cpu-module, ot-sim-dnp3-module, ot-sim-modbus-module], listeners: [":20000"] }
     dnp3-master: { processes: [ot-sim-cpu-module, ot-sim-dnp3-module] }
     plc: { listeners: [":8443"] }

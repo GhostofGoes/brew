@@ -190,18 +190,6 @@ spec:
         - ":1881"
         sim-ctl:
         - ":23404"
-      hostCustomTests:
-        plc-cellar:
-        - name: openplc-program-running
-          executor: bash
-          testScript: |
-            test -f /var/lib/cm-openplc/provisioned && echo provisioned
-          testStdout: provisioned
-        # SoH tests for a substring, and "inactive" contains "active", so the
-        # state is printed with a prefix that only the wanted state matches.
-        scada-fuxa:
-        - name: fuxa-project-imported
-          executor: bash
-          testScript: |
-            echo "state=$(systemctl is-active cm-fuxa-provision.service)"
-          testStdout: state=active
+      # The cherrymountain app adds the custom tests: the PLC's program runs, FUXA has
+      # its project. phenix keeps one script for each host and name, so a test here must
+      # not repeat one of their names.
