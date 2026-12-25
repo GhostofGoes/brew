@@ -23,7 +23,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from soc_paths import INJECTS, ROOT
+from soc_paths import INJECTS, ROOT, dnp3_outputs
 
 scapy = pytest.importorskip("scapy")
 import detection_pcaps  # noqa: E402
@@ -143,6 +143,17 @@ def test_every_rule_fires_on_mirrored_traffic(tmp_path: Path) -> None:
 def test_the_life_safety_rules_match_their_coils_and_no_others(tmp_path: Path) -> None:
     """Suricata counts Modbus addresses from 1, so a rule names the coil's PDU address + 1."""
     expected = detection_pcaps.coil_writes_pcap(tmp_path / "t.pcap")
+    fired: dict[int, set[int]] = {port: set() for port in expected}
+    for event in suricata_events(tmp_path / "t.pcap", tmp_path / "log"):
+        fired[event["src_port"]].add(int(event["alert"]["signature_id"]))
+    assert fired == expected
+
+
+@needs_suricata
+def test_every_plc_and_breaker_operation_is_seen(tmp_path: Path) -> None:
+    """One S7comm function or one breaker that a rule leaves out is a blind spot, for example
+    the start of a PLC, or the RTU-1 feeder."""
+    expected = detection_pcaps.operations_pcap(tmp_path / "t.pcap", dnp3_outputs())
     fired: dict[int, set[int]] = {port: set() for port in expected}
     for event in suricata_events(tmp_path / "t.pcap", tmp_path / "log"):
         fired[event["src_port"]].add(int(event["alert"]["signature_id"]))
