@@ -460,10 +460,12 @@ async function tick(now) {
   function fvOpen(n) { return flag(get('fv' + n + '_open')) === true; }
 
   // An empty fermenter that plc-cellar reports ready, or the one this brew day already
-  // fills: the day's second brew goes in on top.
+  // fills: the day's second brew goes in on top, and so does the rest of this brew when its
+  // knockout has to start over (plc-brewhouse restarted in it).
   function chooseFv() {
     if (S.fv > 0 && fvReady(S.fv)) {
-      const filling = S.fv_brews > 0 && S.fv_brews < T.brews_per_fv && S.t_fv > 0
+      const ours = S.fv_brews > 0 || S.t_fv >= S.t_batch;
+      const filling = ours && S.fv_brews < T.brews_per_fv && S.t_fv > 0
         && now - S.t_fv < T.fv_reserve_s;
       if (fvEmpty(S.fv) || filling) { return S.fv; }
     }
@@ -480,7 +482,8 @@ async function tick(now) {
 
   // The selection at plc-cellar while the knockout runs, and its end. A plc-cellar that
   // restarted has none, so it is written again. When the reserved fermenter may not take
-  // wort any more, the operator may send the rest of the brew to another that may.
+  // wort any more, the operator may send the rest of the brew to another that may, and that
+  // was empty: a full one that still ferments is ready for wort too, and has no room for it.
   // Outside a knockout the selection is the operator's: only our own is cleared.
   async function inletSelection() {
     const ph = SEQ[S.seq_ix];
@@ -495,9 +498,9 @@ async function tick(now) {
     // The inlet stays open until the finished phase is reset: the pump stops first.
     if (knockout) {
       if (S.step === START || S.step === RUN || S.step === HOLDING || S.step === RESTARTING) {
-        if (sel > 0 && sel !== S.fv && !fvReady(S.fv) && fvReady(sel)) {
+        if (sel > 0 && sel !== S.fv && !fvReady(S.fv) && fvReady(sel) && G.empty[sel]) {
           log('batch ' + S.number + ' goes on into FV-10' + sel + ', which the operator selected');
-          S.fv = sel; S.fv_brews = G.empty[sel] ? 0 : 1; S.t_fv = now;
+          S.fv = sel; S.fv_brews = 0; S.t_fv = now;
         }
         await selectInlet(S.fv);
       }

@@ -862,6 +862,10 @@ export const scenarios = {
       r.plant.cellar.sel = 4;                          // resting beer: it may not take wort
       await r.run(3);
       assert.equal(r.plant.cellar.sel, 1);
+      r.plant.cellar.sel = 2;                          // still ready, but full: no room for it
+      await r.run(3);
+      assert.equal(r.plant.cellar.sel, 1);
+      assert.equal(r.tag('BATCH.FV'), 1);
       r.plant.cellar.sel = 3;
       await r.run(3);
       assert.equal(r.tag('BATCH.FV'), 3);
@@ -873,8 +877,6 @@ export const scenarios = {
     });
   },
 
-  // An aborted knockout shuts the inlet. A selection that the operator makes outside a
-  // batch, for a phase run by hand at the PLC, stays.
   // The pump runs on for a second after its phase is complete. With its inlet shut by
   // then, the wort in the line went to the drain at the end of every brew.
   async the_inlet_shuts_only_when_the_knockout_pump_has_stopped(project) {
@@ -892,6 +894,30 @@ export const scenarios = {
     });
   },
 
+  // plc-brewhouse restarts in the middle of a knockout and loses the phase. The operator's
+  // Restart runs it again, into the vessel that has the first part of this brew: it is not
+  // empty any more, and with every other one full the rest waited in the kettle for good.
+  async a_knockout_that_starts_over_goes_on_in_its_fermenter(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(1);
+      await r.until(() => r.plc.active === 9 && r.plc.elapsed > 300000, 9 * HOUR, 'a knockout');
+      assert.equal(r.plant.cellar.fv[0].extract, 16.1);
+      r.plc.power();
+      await r.until(() => r.state === HELD, 60, 'the lost phase');
+      assert.equal(r.tag('BATCH.REASON'), 6);
+      r.press('restart');
+      await r.until(() => r.plc.active === 9, 120, 'the knockout again');
+      assert.equal(r.plant.cellar.open, 1);
+      await r.until(() => r.state === COMPLETE, 2 * HOUR, 'the batch to complete');
+      assert.equal(r.tag('BATCH.FV'), 1);
+      assert.equal(r.tag('BATCH.FV_BREWS'), 1);
+      assert.deepEqual(r.alarms(), { TIMEOUT: 0, PLC: 0, REFUSED: 0, NOFV: 0, ENGINE: 0 });
+      assert.equal(r.plant.cellar.sel, 0);
+    });
+  },
+
+  // An aborted knockout shuts the inlet. A selection that the operator makes outside a
+  // batch, for a phase run by hand at the PLC, stays.
   async the_inlet_shuts_after_an_abort_and_a_hand_selection_stays(project) {
     await using(project, {}, async (r) => {
       r.plant.request(1);
