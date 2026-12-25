@@ -27,7 +27,8 @@ from image_scripts import Unit, embedded_units, load_image, own_scripts  # noqa:
 CONFIGS: list[Path] = sorted((ROOT / "images").glob("cm-*.yml"))
 EWS: Path = ROOT / "images" / "cm-ews.yml"
 
-#: How electron-builder's AppRun finds its directory and starts the program.
+#: How electron-builder's AppRun found its directory and started the program up to Editor
+#: 4.3.5. The one of 4.4.1 looks for a file named AppRun, so this is the harder case.
 APPRUN: str = """#!/bin/bash
 set -e
 if [ -z "$APPDIR" ] ; then

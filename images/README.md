@@ -627,7 +627,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   `wireshark`, `tshark`, `mbpoll`, `polkitd`, `jq`, `python3-pip` and pydantic
   2.14.4 (pip), `python3-venv`, `zip`, `unzip`, `gnupg`, and `rsyslog`, 28 GB disk.
 - **Contents:**
-  - OpenPLC Editor 4.3.5, the Linux AppImage unpacked to `/opt/openplc-editor`
+  - OpenPLC Editor 4.4.1, the Linux AppImage unpacked to `/opt/openplc-editor`
     (no FUSE) and readable for every account, with a launcher that names that
     directory (`APPDIR`) and passes `--no-sandbox`.
   - Chromium from the xtradeb PPA, the same way as in `cm-desktop`, for the
@@ -652,7 +652,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     `cm-desktop`.
 - **Build:** the commands above, with `<name>` set to `cm-ews`.
 - **Used by:** `ews`.
-- **Pinned versions:** OpenPLC Editor `4.3.5` (SHA-256 `cced27c8...57b4f4`),
+- **Pinned versions:** OpenPLC Editor `4.4.1` (SHA-256 `7f1ea9a5...0dc81d`),
   `BAC0==2026.7.25` with `bacpypes3==0.1.1`, `pymodbus==3.16.3`,
   `asyncua==2.1.0`, and what these bring
   ([Python packages](#python-packages)), the Wazuh agent
