@@ -1246,8 +1246,9 @@ plc/plc-cellar/build_zip.sh --check                          # the committed ZIP
 The suites skip a test when a tool that it needs is missing: Node 22, g++, and strucpp
 (`plc/common/build_zip.sh --toolchain` builds it) for the compiled PLC programs, `jq`,
 `nft`, `suricata`, and `dnsmasq` for the injected scripts and configs, and Docker with
-Malcolm's Zeek image for the notices. The dev container has them all but the image. In
-CI, a skipped test fails (`tools/ci/no_skips.py`).
+the images of the detection tests. The dev container has all of them but strucpp and
+the images, which the Test job of CI adds. There, a skipped test fails
+(`tools/ci/no_skips.py`).
 
 `assemble.py --iec2c <path>` also compiles the PLC program with matiec.
 
