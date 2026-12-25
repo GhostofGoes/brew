@@ -1073,7 +1073,7 @@ counts 8 alarms, the four sensors' high and critical alarms.
 
 **Rogue Modbus master (spunding).** A host on FIELD-CEL writes a 30 psig spunding
 setpoint to FV-102 every minute, above the 15 psig relief limit (the harness's
-`spunding-attack`).
+`spunding-attack`). The positioner holds it at the top of its range, 27.9 psig.
 
 ![Fermenters scene during the spunding attack](docs/examples/viz-fermenters-psv-lift.png)
 
@@ -1083,7 +1083,7 @@ lifted, venting 25 g/s into the cellar, and the findings that name the setpoint.
 ![Cellar view during the spunding attack](docs/examples/fuxa-scenario-spunding-attack-cellar.png)
 
 The **Cellar** screen of the same moment, with the alarm list open over the trends:
-FV-102's spunding setpoint at 42.1 psia (30 psig) and its head pressure at 27.1 psia,
+FV-102's spunding setpoint at 40.0 psia (27.9 psig) and its head pressure at 27.1 psia,
 with the triangle flag beside the pressure scale and the high-pressure alarm in the
 list. The stage lamps show FV-102 fermenting, FV-103 resting, and FV-104 crashing, and
 FV-101 empty. The staged temperature setpoints follow the profile's rule: FV-102 at

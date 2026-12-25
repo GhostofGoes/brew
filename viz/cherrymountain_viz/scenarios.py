@@ -11,10 +11,11 @@ supervisory path: the operator view keeps the values of that moment.
 - ``co2-attack``: the same release, then a BACnet write from a compromised
   bas-fuxa that stops both purge fans, and the HMI frozen at that moment.
 - ``spunding-attack``: a rogue Modbus master on FIELD-CEL raises FV-102's
-  spunding setpoint to 30 psig, above the 15 psig MAWP, so its relief valve
-  lifts. It rewrites every minute and holds both carbonation valves shut, as
-  the PLC it displaces would: the cellar federate follows written values once
-  writes arrive (the autopilot hand-off, DESIGN.md §9.6).
+  spunding setpoint to 30 psig (held at 27.9 psig, where its range ends),
+  above the 15 psig MAWP, so its relief valve lifts. It rewrites every minute
+  and holds both carbonation valves shut, as the PLC it displaces would: the
+  cellar federate follows written values once writes arrive (the autopilot
+  hand-off, DESIGN.md §9.6).
 - ``outage``: the utility breaker opens (``utility-breaker``), the genset
   starts and the ATS moves EP-1.
 """

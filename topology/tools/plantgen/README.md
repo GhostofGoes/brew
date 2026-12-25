@@ -92,6 +92,7 @@ and the docstring of `plantgen/allocate.py`. In short:
  federates: {<name>: {
    host, period_s, endpoint,                  # endpoint is "<name>/updates"
    accepted_updates: ["<device>.<point>", ...],
+   update_ranges: {"<device>.<point>": [low, high]},   # written tags with units
    publications: [{key, type, units, tag?, unit?, device?, device_type?, zone?, point?, output?}],
    subscriptions: [{key, type, units}],
    input_defaults: {<key>: value},            # inputs whose publisher is not in the variant
@@ -107,7 +108,10 @@ Keys follow the phenix ot-sim app: `<federate>/<device>.<point>` for device
 points, `<federate>/<output>` for other outputs. Loads
 (`plant.yaml` `loads`) add `<federate>/load.<name>.kw` publications, matching
 power subscriptions, and `power/bus.<bus>.energized` publications that each
-load's federate subscribes to. `unit_outputs` add `<federate>/<unit>.<key>`
+load's federate subscribes to. `update_ranges` holds the `range` of each written
+tag that has units: the federate holds a write to it, because a register takes
+values that the equipment does not. A written tag without units is a code or a
+counter, and has no entry. `unit_outputs` add `<federate>/<unit>.<key>`
 publications (unit id in lower case, `cellar/fv101.level_pct`), and `snapshot`
 adds subscriptions to the snapshot federate (below). `federate_count` counts the sim federates plus
 one I/O federate per HELICS-backed field host; the `cherrymountain` app uses it
