@@ -560,8 +560,9 @@ How to read a screen:
   pointer on a flag to read the text of the alarm. The list in the header has
   all the alarms.
 - A scale shows where a value is. The shaded band is the normal range, and a
-  line across the band is an alarm limit. The black pointer is the value, and
-  the hollow triangle on the left is the setpoint.
+  line across the scale, at an end of the band or outside it, is an alarm
+  limit. The black pointer is the value, and the hollow triangle on the left is
+  the setpoint.
 - A CO₂ sensor has a bar with marks at the three tiers (5,000, 15,000, and
   30,000 ppm). Each third fills while the reading goes through it, so a bar
   that reaches the first mark is at tier 1.
