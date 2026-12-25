@@ -51,6 +51,7 @@ class Range:
         self.captured: set[tuple[str, int]] = set()
         self.breaker_open: bool = False
         self.brews: list[str] = []
+        self.battery_dead: bool = False
         self.events: list[str] = []
 
     def qos_add_loss(self, vm: str, interface: int, loss: float) -> None:
@@ -83,12 +84,14 @@ class Range:
             self.brews += [event.get("batch_id", "")] * event["brews"]
         if event["event"] == "withdraw-batch":
             self.brews = [brew for brew in self.brews if brew != event["batch_id"]]
+        if event["event"] == "gas-detection":
+            self.battery_dead = event["action"] == "battery-fail"
         return {"accepted": True}
 
     @property
     def left(self) -> list[Any]:
-        breaker = ["utility breaker"] if self.breaker_open else []
-        return [*self.impaired, *self.captured, *breaker, *self.brews]
+        events: list[str] = ["utility breaker"] * self.breaker_open + ["dead battery"] * self.battery_dead
+        return [*self.impaired, *self.captured, *events, *self.brews]
 
 
 @pytest.fixture
@@ -165,7 +168,8 @@ def test_the_tests_see_what_the_runs_change(
         run_stage(monkeypatch, run, "start", RUNS[run]["start"])
     assert plant.impaired == {("plc-packaging", 1)}
     assert len(plant.captured) > 4
-    assert plant.events.count("utility-breaker") == 2
+    assert plant.events.count("utility-breaker") == 4  # two runs open it and close it
+    assert plant.battery_dead  # the run's stop stage has the new battery
     assert plant.brews == ["baseline-brew-day"] * 2
 
 

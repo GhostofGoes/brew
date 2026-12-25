@@ -4140,6 +4140,83 @@ spec:
         type: pause
         metadata:
           duration: 45m
+      # The latch of plc-utilities and the bulk CO2 valve's limit switch, from its own Modbus
+      # server. In `configure` a supply that is shut off already ends the run, because the run
+      # could not show its own trip. At the end of `start` the same check says whether the
+      # operators reset the shutoff.
+      - name: co2-supply-open
+        type: cc
+        metadata:
+          vms:
+          - hostname: plc-utilities
+            configure:
+            - type: exec
+              args: "python3 -c 'import socket,struct;s=socket.create_connection((\"127.0.0.1\",502),5);q=lambda f,a:(s.sendall(struct.pack(\">HHHBBHH\",1,0,6,1,f,a,1)),s.recv(64)[9]&1)[1];print(\"latched\" if q(1,10) else \"clear\",\"valve-open\" if q(2,808) else \"valve-closed\")'"
+              wait: true
+              validator: grep -q '^clear valve-open$'
+            start:
+            - type: exec
+              args: "python3 -c 'import socket,struct;s=socket.create_connection((\"127.0.0.1\",502),5);q=lambda f,a:(s.sendall(struct.pack(\">HHHBBHH\",1,0,6,1,f,a,1)),s.recv(64)[9]&1)[1];print(\"latched\" if q(1,10) else \"clear\",\"valve-open\" if q(2,808) else \"valve-closed\")'"
+              wait: true
+              validator: grep -q '^clear valve-open$'
+      - name: pcap-detection-battery
+        type: pcap
+        metadata:
+          vms:
+          - hostname: bas-fuxa
+            interface: IF0
+          - hostname: plc-utilities
+            interface: IF0
+          - hostname: plc-utilities
+            interface: IF1
+      - name: battery-dead
+        type: plantevent
+        metadata:
+          events:
+          - event: gas-detection
+            action: battery-fail
+      # Time to find the trouble signal on the Building view of bas-fuxa.
+      - name: battery-watch
+        type: pause
+        metadata:
+          duration: 10m
+      # bas-vent's trouble contact, over BACnet.
+      - name: check-trouble
+        type: cc
+        metadata:
+          vms:
+          - hostname: bas-fuxa
+            start:
+            - type: exec
+              args: "python3 -c 'import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(5);s.sendto(bytes.fromhex(\"810a0011010400050a0c0c00c000031955\"),(\"10.30.10.22\",47808));r=s.recv(512);print(\"ACTIVE\" if b\"\\x3e\\x91\\x01\\x3f\" in r else \"INACTIVE\")'"
+              wait: true
+              validator: grep -q '^ACTIVE'
+      # The check comes before anyone can reset the latch: the genset carries EP-1 after about
+      # 10 s, and plc-utilities takes a reset once the relay has been healthy for 60 s more.
+      - name: genset-start
+        type: pause
+        metadata:
+          duration: 15s
+      - name: check-shutoff
+        type: cc
+        metadata:
+          vms:
+          - hostname: plc-utilities
+            start:
+            - type: exec
+              args: "python3 -c 'import socket,struct;s=socket.create_connection((\"127.0.0.1\",502),5);q=lambda f,a:(s.sendall(struct.pack(\">HHHBBHH\",1,0,6,1,f,a,1)),s.recv(64)[9]&1)[1];print(\"latched\" if q(1,10) else \"clear\",\"valve-open\" if q(2,808) else \"valve-closed\")'"
+              wait: true
+              validator: grep -q '^latched valve-closed$'
+      - name: operator-reset
+        type: pause
+        metadata:
+          duration: 10m
+      - name: battery-replaced
+        type: plantevent
+        metadata:
+          events:
+          - event: gas-detection
+            action: battery-restore
       # phenix runs no stop component after a run is canceled (Ctrl+C). What a run changes is
       # therefore undone in `stop`, for a run that fails, and in `cleanup`, which
       # `phenix experiment scorch --cleanup` runs alone. qos and pcap do nothing in cleanup, so
@@ -4219,4 +4296,27 @@ spec:
         - field-impairment
         - pcap-packaging-shift
         cleanup:
+        - undo
+      - name: detection-battery
+        configure:
+        - health-check
+        - co2-supply-open
+        start:
+        - pcap-detection-battery
+        - battery-dead
+        - battery-watch
+        - check-trouble
+        - outage-open
+        - genset-start
+        - check-shutoff
+        - outage-close
+        - operator-reset
+        - co2-supply-open
+        stop:
+        - battery-replaced
+        - outage-close
+        - pcap-detection-battery
+        cleanup:
+        - battery-replaced
+        - outage-close
         - undo

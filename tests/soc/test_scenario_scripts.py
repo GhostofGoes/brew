@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import itertools
+import json
 import re
 import socket
 import struct
@@ -91,7 +92,7 @@ def test_every_injected_soc_script_exists(topology_nodes: dict[str, dict]) -> No
 
 
 def test_the_scenario_captures_what_plantgen_lists() -> None:
-    """The four ``pcap`` components of scenario-full.yml are written by hand from
+    """The five ``pcap`` components of scenario-full.yml are written by hand from
     plantgen's ``scorch/pcap.yaml`` (sync.py does not embed them), so this keeps
     the two the same: every run plantgen lists has a ``pcap-<run>`` component with
     exactly its VMs and interfaces, and the scenario has no other capture."""
@@ -171,6 +172,15 @@ VALIDATED: dict[tuple[str, str], tuple[str, list[str]]] = {
         ["genset-stopped ats-normal\n", "genset-running ats-normal\n", "genset-stopped ats-emergency\n"],
     ),
     ("check-purge", "bas-fuxa"): ("ACTIVE\n", ["INACTIVE\n"]),
+    ("co2-supply-open", "plc-utilities"): (
+        "clear valve-open\n",
+        ["latched valve-closed\n", "clear valve-closed\n", "latched valve-open\n"],
+    ),
+    ("check-trouble", "bas-fuxa"): ("ACTIVE\n", ["INACTIVE\n"]),
+    ("check-shutoff", "plc-utilities"): (
+        "latched valve-closed\n",
+        ["clear valve-open\n", "clear valve-closed\n", "latched valve-open\n"],
+    ),
     ("line-running", "plc-packaging"): (
         "waiting for the line: filler HELD, cause: a jam\nfiller EXECUTE\n",
         ["The packaging line did not run for 5 minutes (filler STOPPED, cause: a command)\n", "filler EXECUTE\nfiller HELD\n"],
@@ -292,6 +302,56 @@ def test_the_line_check_fails_with_the_cause_when_the_line_stays_down(answers: l
     assert verdict.stderr.startswith("The packaging line did not run for 0 minutes (") and says in verdict.stderr
     if answers[0][0] == 11:
         assert time.monotonic() - began >= 3, "a jam gets the long wait"
+
+
+@pytest.mark.parametrize("latched", [False, True])
+@pytest.mark.parametrize("is_open", [False, True])
+def test_the_supply_checks_read_the_latch_and_the_valve(latched: bool, is_open: bool) -> None:
+    """The steps of the detection-battery run as they stand in the scenario, against a stand-in for
+    plc-utilities that answers only for the two points at the addresses of the register map."""
+    commands: set[str] = {c["args"] for name, _, c in _cc_commands() if name in ("co2-supply-open", "check-shutoff")}
+    (command,) = commands  # one command, whichever step runs it
+    with (ROOT / "topology/plant/generated/full/registers.csv").open(encoding="utf-8") as registers:
+        rows: dict[str, dict[str, str]] = {r["tag"]: r for r in csv.DictReader(registers)}
+    replies: dict[bytes, int] = {
+        struct.pack(">HHHBBHH", 1, 0, 6, 1, int(rows[tag]["slave_read_fc"]), int(rows[tag]["slave_pdu_address"]), 1): int(state)
+        for tag, state in (("UTL.CO2.XS02.SHUTOFF", latched), ("UTL.CO2.ZSO01.PV", is_open))
+    }
+
+    def answer(server: socket.socket) -> None:
+        connection, _ = server.accept()
+        with connection:
+            while (request := connection.recv(64)) in replies:
+                connection.sendall(struct.pack(">HHHBBBB", 1, 0, 4, 1, request[7], 1, replies[request]))
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        thread = threading.Thread(target=answer, args=(server,), daemon=True)
+        thread.start()
+        target: str = '("127.0.0.1",502)'  # the PLC reads itself: no flow in the network
+        assert target in command
+        command = command.replace(target, f'("127.0.0.1",{server.getsockname()[1]})')
+        result = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=30, check=False)
+    expected: str = f"{'latched' if latched else 'clear'} {'valve-open' if is_open else 'valve-closed'}"
+    assert result.stdout.strip() == expected, result.stderr
+
+
+def test_the_bacnet_checks_read_the_points_they_name() -> None:
+    """A step on bas-fuxa asks bas-vent for an object by its number. The numbers are those of the register map."""
+    objects: dict[int, str] = {
+        o["object_type_number"] << 22 | o["instance"]: o["tag"]
+        for o in json.loads((ROOT / "topology/plant/generated/full/registers.json").read_text(encoding="utf-8"))["bacnet_objects"]
+        if o["host"] == "bas-vent"
+    }
+    #: BVLC, NPDU, a confirmed ReadProperty, the object identifier (tag 0), and present-value (tag 1).
+    read: re.Pattern[str] = re.compile(r"810a0011010400050a0c0c([0-9a-f]{8})1955")
+    found: dict[str, list[str]] = {}
+    for name, _, command in _cc_commands():
+        for number in read.findall(str(command.get("args"))):
+            found.setdefault(name, []).append(objects[int(number, 16)])
+    assert found == {
+        "check-purge": ["FAC.VENT.FAN01.PV", "FAC.VENT.AY01.TIER1"],
+        "check-trouble": ["FAC.VENT.XS02.TROUBLE"],
+    }
 
 
 def test_the_plc_tool_runs_as_a_technician() -> None:

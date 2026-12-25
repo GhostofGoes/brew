@@ -2733,6 +2733,7 @@ scorch:
     baseline-brew-day: [scada-fuxa|IF0, plc-brewhouse|IF0, plc-brewhouse|IF1, rio-brewhouse|IF0]
     utility-outage: [rtu-der|IF0, rtu-der|IF1, plc-power|IF1, gen-ats|IF0]
     cellar-co2-leak: [bas-fuxa|IF0, bas-vent|IF0]
+    detection-battery: [bas-fuxa|IF0, plc-utilities|IF0, plc-utilities|IF1]
     packaging-shift: [plc-packaging|IF1, rio-packaging|IF0]
 
 # Ground-truth snapshot for the white cell's 3D view (DESIGN.md §15.10). The

@@ -1,10 +1,12 @@
-"""SCORCH's utility-outage run (DESIGN.md 15.6) on the whole plant, with the compiled
-plc-utilities, plc-power, and plc-packaging in control: what is left of it afterwards."""
+"""SCORCH's utility-outage and detection-battery runs (DESIGN.md 15.6) on the whole plant,
+with the compiled plc-utilities, plc-power, and plc-packaging in control: what is left of
+them afterwards."""
 
 from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,7 @@ import yaml
 from cherrymountain_sim.federate import ClockConfig, HelicsConfig
 from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.plcloop import PlcLink
+from cherrymountain_sim.simctl import EVENT_TARGETS
 
 ROOT: Path = Path(__file__).resolve().parents[2]
 FULL: Path = ROOT / "topology" / "plant" / "generated" / "full"
@@ -95,3 +98,51 @@ def test_the_utility_outage_run_leaves_nothing_to_reset(tmp_path: Path) -> None:
     (check,) = (c for kind, c in scorch_steps("packaging-shift", "configure") if kind == "cc")
     limit = re.search(r"now - stopped >= (\d+)", check["vms"][0]["configure"][0]["args"])
     assert limit is not None and 0 < plant.down_s < int(limit[1])
+
+
+@pytest.mark.skipif(bool(st_engine.toolchain_gap()), reason=f"compiled ST unavailable: {st_engine.toolchain_gap()}")
+def test_the_detection_battery_run_trips_the_supply_until_the_operator_resets_it(tmp_path: Path) -> None:
+    """With a dead battery in the detection panel, the 10 s without EP-1 shut the CO2 supply.
+    The steps, pauses, and validators are those of the run. The operator presses Reset at
+    once, which plc-utilities refuses, and again when the relay has been healthy long enough."""
+    plant = Plant(tmp_path)
+    plant.run(300)
+    assert plant.running() == (EXECUTE, True)
+    utilities = plant.plcs["plc-utilities"]
+    checks = 0
+
+    def step(kind: str, settings: dict) -> None:
+        nonlocal checks
+        if kind == "plantevent":
+            for event in settings["events"]:
+                params = {key: value for key, value in event.items() if key != "event"}
+                message = {"event": {"type": event["event"], "params": params}}
+                plant.fed.feds[EVENT_TARGETS[event["event"]]].handle_message(json.dumps(message))
+        elif kind == "pause":
+            seconds = int(settings["duration"][:-1]) * {"s": 1, "m": 60}[settings["duration"][-1]]
+            if utilities.get("UTL_CO2_XS02_SHUTOFF"):
+                for wait in (5, 60):  # the first press comes too early
+                    assert utilities.get("UTL_CO2_XS02_SHUTOFF") == 1 and not plant.fed.values["utilities/co2.valve_open"]
+                    plant.run(wait)
+                    utilities.set("UTL_CO2_XC01_RESET", 1)
+                    seconds -= wait
+            plant.run(seconds)
+        elif kind == "cc":
+            (vm,) = settings["vms"]
+            latched = "latched" if utilities.get("UTL_CO2_XS02_SHUTOFF") else "clear"
+            valve = "valve-open" if utilities.get("UTL_CO2_ZSO01_PV") else "valve-closed"
+            trouble = "ACTIVE" if plant.fed.values["building/bas-vent.detection_trouble"] else "INACTIVE"
+            output = {"plc-utilities": f"{latched} {valve}\n", "bas-fuxa": f"{trouble}\n"}[vm["hostname"]]
+            result = subprocess.run(["bash", "-c", vm["start"][0]["validator"]], input=output, text=True, check=False)
+            assert result.returncode == 0, output
+            checks += 1
+
+    for kind, settings in scorch_steps("detection-battery"):
+        step(kind, settings)
+    assert checks == 3
+    assert plant.running() == (EXECUTE, True)
+    for kind, settings in scorch_steps("detection-battery", "stop"):
+        step(kind, settings)
+    plant.run(60)
+    assert plant.fed.values["building/bas-vent.detection_trouble"] is False
+    assert plant.running() == (EXECUTE, True) and utilities.get("UTL_CO2_XS02_SHUTOFF") == 0
