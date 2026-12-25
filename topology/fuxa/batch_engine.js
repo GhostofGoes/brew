@@ -450,12 +450,14 @@ async function tick(now) {
 
   /** How long this phase has stood without power, s. In an outage nothing mills, pumps,
    *  or heats, and in the load shed after it the boiler has no feeder: neither counts
-   *  against the phase. (`global`: a restart of FUXA in the phase forgets it.) */
-  function darkSeconds() {
+   *  against the phase. It adds at most the phase's own limit, so a signal that stands
+   *  at "no power" does not turn the limit off, and a brew that stood for hours waits
+   *  for the operator. (`global`: a restart of FUXA in the phase forgets it.) */
+  function darkSeconds(limit) {
     if (G.dark.phase !== S.t_phase) { G.dark = { phase: S.t_phase, s: 0, at: now }; }
     if (flag(get('service')) === false || flag(get('shed')) === true) { G.dark.s += now - G.dark.at; }
     G.dark.at = now;
-    return G.dark.s;
+    return Math.min(G.dark.s, limit);
   }
 
   async function runPhase(ph) {
@@ -464,7 +466,7 @@ async function tick(now) {
         to(RUNNING, RESET);
         break;
       case P_RUNNING:
-        if (now - S.t_phase - darkSeconds() > ph.timeout_s) {
+        if (now - S.t_phase - darkSeconds(ph.timeout_s) > ph.timeout_s) {
           // Time out into an alarm and a held batch: the PLC phase goes to Held
           // (every phase output off) and the operator decides.
           log(ph.label + ' did not complete in ' + ph.timeout_s + ' s');
