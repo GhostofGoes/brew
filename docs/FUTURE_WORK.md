@@ -61,9 +61,9 @@ start.
   ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - The autopilot hand-off: a running PLC writes its outputs every cycle, so no
   PLC heartbeat tag is used ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
-- Whether a busy host stalls a PLC VM for the 1 s that trips the runtime's
-  watchdog, and then whether to start the PLC again from a timer in the guest or
-  by hand ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
+- How often a busy host stalls a PLC VM for the 1 s that trips the runtime's
+  watchdog, and `cm-openplc-watch.service`, which then starts the program again,
+  under systemd ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
 - The line operator's path through rio-packaging's Modbus server.
 
 **FUXA and the HMI stations** ([§12.2](DESIGN.md#122-fuxa-two-instances))
