@@ -28,7 +28,7 @@ REPO: Path = Path(__file__).resolve().parents[2]
 PLCBUILD: Path = REPO / "plc" / "common" / "plcbuild.py"
 GEN_PROGRAM: Path = REPO / "plc" / "common" / "gen_program.mjs"
 #: The strucpp commit plc/common/build_zip.sh pins.
-STRUCPP_REF: str = "fcccfbdf53704fad1f5e71dd2a05d440b9028b47"
+STRUCPP_REF: str = "c66424cdcd08ea3c3725333770266a16c10b7113"
 INSTANCE: str = "INSTANCE0"
 
 HARNESS_HEAD: str = """\

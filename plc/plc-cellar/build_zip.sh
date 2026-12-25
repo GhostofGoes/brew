@@ -23,9 +23,9 @@
 # topology/plant/generated/ci/openplc/plc-cellar/ and the program from located_vars.st.
 set -euo pipefail
 
-# strucpp commit used for every ZIP (package 0.7.0). The compiler and its
+# strucpp commit used for every ZIP (package 0.8.1). The compiler and its
 # runtime headers must come from the same commit; both are taken from it.
-STRUCPP_REF=fcccfbdf53704fad1f5e71dd2a05d440b9028b47
+STRUCPP_REF=c66424cdcd08ea3c3725333770266a16c10b7113
 STRUCPP_URL=https://github.com/Autonomy-Logic/strucpp.git
 
 here=$(cd "$(dirname "$0")" && pwd)

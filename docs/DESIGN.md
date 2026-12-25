@@ -2763,9 +2763,9 @@ uploaded.
    full and lite variants (`topology/phenix-injects/openplc/<variant>/<plc>.zip`, with
    the alarm logic generated from `alarms.json` and the strucpp
    `debug_map.json` inside; [plc/common/README.md](../plc/common/README.md)). Both
-   build headless, with strucpp pinned at `fcccfbdf`, and the ZIPs are
-   committed through Git LFS. The
-   OpenPLC Editor (4.3.3 or later, as the runtime reports in
+   build headless, with strucpp pinned at v0.8.1 (`c66424cd`), and the ZIPs are
+   committed through Git LFS. This compiler computes `REAL` in single precision,
+   as IEC 61131-3 defines it. The OpenPLC Editor (4.3.3 or later, as the runtime reports in
    `/api/capabilities`; runtime 4.4 asks for 4.3.5) stays optional. The ZIP must carry:
    - `generated.cpp`, `generated.hpp`, and `generated_debug.cpp`
    - `defines.h`, with the real `PROGRAM_MD5`

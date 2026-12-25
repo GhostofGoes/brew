@@ -515,7 +515,7 @@ the real plantgen output, program ZIP, and FUXA builder from this repository.
 `test_chain.py` runs the real phenix user apps of each variant's scenario
 (`ot-sim`, this app, `helics`, `protonuke`, `wireguard`) in scenario order, as
 phenix does, through configure and two starts.
-`fixtures/debug_map-plc-cellar.json` is the strucpp (`fcccfbdf`) debug map of
+`fixtures/debug_map-plc-cellar.json` is the strucpp (`c66424cd`) debug map of
 the committed plc-cellar program, recorded to test the OPC UA config.
 `test_kiosk.py` runs `cm-kiosk` as a process against `fuxa_fake.py` (FUXA's
 sign-in, with real-looking tokens) and `kiosk_fake_browser.py` (Chromium's

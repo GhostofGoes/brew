@@ -266,7 +266,7 @@ python -m pytest tests/test_plc_power.py tests/test_plant.py
 ```
 
 The compiled runs skip, with the reason, where Node, a built strucpp checkout
-(`~/.cache/cherrymountain/strucpp-fcccfbdf5370`, or `$STRUCPP`), or `g++` is
+(`~/.cache/cherrymountain/strucpp-c66424cdcd08`, or `$STRUCPP`), or `g++` is
 missing; the model runs always, and `test_compiled_st_agrees_with_the_model` ties
 the two where both exist. `tests/brewhouse_sil.py` does the same for plc-brewhouse
 and also runs the FUXA batch engine (`topology/fuxa/tests/engine_runner.mjs`, under Node)

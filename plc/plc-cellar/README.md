@@ -56,7 +56,7 @@ plc/plc-cellar/build_zip.sh --check    # rebuild to a temp file; fail if the com
    `CONFIGURATION` block (100 ms task), after checking the alarm limits and
    delays against `alarms.json`.
 2. `gen_program.mjs` compiles that file with [strucpp](https://github.com/Autonomy-Logic/strucpp)
-   pinned to commit `fcccfbdf53704fad1f5e71dd2a05d440b9028b47` (0.7.0), through
+   pinned to commit `c66424cdcd08ea3c3725333770266a16c10b7113` (v0.8.1), through
    its library API because the CLI does not write `generated_debug.cpp`. The
    IEC standard function blocks (`TON`) come from the checkout's `libs/`.
 3. `pack_zip.py` writes `generated.cpp`, `generated.hpp`, `generated_debug.cpp`,

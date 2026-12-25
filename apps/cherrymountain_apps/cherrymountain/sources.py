@@ -80,7 +80,7 @@ class DebugLeaf(BaseModel):
 
 
 class DebugMap(BaseModel):
-    """A strucpp debug map (format version 2, strucpp fcccfbdf)."""
+    """A strucpp debug map (format version 2, strucpp c66424cd)."""
 
     version: int
     md5: str

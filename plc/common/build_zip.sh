@@ -16,7 +16,7 @@
 # Environment: STRUCPP and OUT as in plc/plc-cellar/build_zip.sh.
 set -euo pipefail
 
-STRUCPP_REF=fcccfbdf53704fad1f5e71dd2a05d440b9028b47
+STRUCPP_REF=c66424cdcd08ea3c3725333770266a16c10b7113
 STRUCPP_URL=https://github.com/Autonomy-Logic/strucpp.git
 PLCS=(plc-brewhouse plc-cellar plc-packaging plc-utilities plc-power)
 
