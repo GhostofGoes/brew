@@ -73,10 +73,13 @@ class Plant(NamedTuple):
     tags: dict[str, PlantTag]
     alarms: dict[str, list[Alarm]]
     devices: dict[str, str]
+    #: FUXA's own tags (the batch engine's), by name: their ids.
+    internal: dict[str, str]
 
 
 def canvas(name: str, plant: Plant) -> Canvas:
-    return Canvas(name, plant.tags, WIDTH, HEIGHT, alarms=plant.alarms, devices=plant.devices)
+    return Canvas(name, plant.tags, WIDTH, HEIGHT, alarms=plant.alarms, internal=plant.internal,
+                  devices=plant.devices)
 
 
 def row(c: Canvas, x: float, y: float, caption: str, tag: str, digits: int = 1, unit: str = "",
@@ -316,8 +319,9 @@ def brewhouse(plant: Plant) -> Screen:
         c.label(x + 68, 200, "%", size=10, color=INK)
         c.flags(x + 30, 212, f"BH.{unit}.TT01.PV")
         c.flags(x + 30, 230, f"BH.{unit}.LT01.PV")
-    c.label(304, 300, "set °F", size=9)
+    c.label(318, 300, "set", size=9)
     c.entry(336, 285, "BH.HLT.TT01.SP", 60, 200, digits=0)
+    c.label(396, 300, "whole °F", size=9)
     c.valve(143, 160, "BH.CLT.XV01.CMD", size=6)
     c.label(140, 176, "RO in", size=9, anchor="middle")
     c.valve(273, 196, "BH.HLT.XV01.CMD", size=7)
@@ -373,6 +377,7 @@ def brewhouse(plant: Plant) -> Screen:
     c.label(1078, 300, "°F out", size=9)
     c.label(1040, 322, "set", size=9)
     c.entry(1058, 308, "BH.KO.TT02.SP", 40, 90, w=46, digits=0)
+    c.label(1108, 326, "whole °F", size=9)
     c.flags(1112, 290, "BH.KO.TT02.PV")
     c.valve(1150, 250, "BH.KO.XV01.CMD")
     c.arrow(1222, 250)
@@ -424,6 +429,15 @@ def brewhouse(plant: Plant) -> Screen:
     c.label(946, 580, "The batch engine runs the phases above.", size=11)
     c.label(946, 598, "Start, hold, and abort a brew from the", size=11)
     c.label(946, 616, "Batch view: click here or the phase bar.", size=11)
+    for i, (caption, tag) in enumerate((
+        ("Phase timed out, batch held", "BATCH.ALM_TIMEOUT"),
+        ("Brewhouse PLC did not answer", "BATCH.ALM_PLC"),
+        ("Batch engine script failing", "BATCH.ALM_ENGINE"),
+        ("Wort waits for a fermenter", "BATCH.ALM_NOFV"),
+        ("Batch start refused", "BATCH.ALM_REFUSED"),
+    )):
+        c.label(946, 664 + 24 * i, caption, size=11, color=INK)
+        c.flags(1150, 653 + 24 * i, tag)
     c.link(930, 450, 290, 354, VIEW_ID["Batch"], "Batch")
     return c.screen(VIEW_ID["Brewhouse"])
 

@@ -554,6 +554,13 @@ def view_name(device: str) -> str:
     return device.removeprefix("plc-").capitalize()
 
 
+def whole_units_only(dev: PlantDevice, tag: PlantTag) -> bool:
+    """True for a setpoint whose decimals FUXA loses: its OPC UA driver makes a
+    written value an integer before it applies the scale (devices/opcua/index.js
+    ``setValue``), and an input box has no setting that refuses decimals."""
+    return dev.type == "OPCUA" and tag.access == "read-write" and (tag.divisor or 1) > 1
+
+
 def build_device_view(
     dev: PlantDevice, tags: dict[str, PlantTag], taken: frozenset[str] = frozenset()
 ) -> dict[str, Any]:
@@ -577,6 +584,9 @@ def build_device_view(
         title = f"{title} points"
     vb: ViewBuilder = ViewBuilder(tags, width=width, height=height)
     vb.text(LEFT, 28, f"{title}: {dev.name}", size=18, bold=True)
+    if any(whole_units_only(dev, t) for t in shown):
+        vb.text(LEFT, 46, "Enter a temperature setpoint in whole degrees: FUXA drops the decimals it writes to this PLC.",
+                size=11)
     for i, tag in enumerate(shown):
         column: int = i // VIEW_ROWS
         x0: int = LEFT + (column % VIEW_COLUMNS) * VIEW_COLUMN
@@ -1082,6 +1092,18 @@ BATCH_ALARMS: tuple[tuple[str, str, str], ...] = (
 )
 
 
+def batch_alarm_records() -> list[dict[str, Any]]:
+    """The engine's alarms in the form of ``alarms.json``, for the flags on the
+    Brewhouse graphic (plant.yaml does not have them: no controller raises them)."""
+    ids: dict[str, str] = batch_tag_ids()
+    names: dict[str, str] = {t.key: t.name for t in BATCH_TAGS}
+    priority: dict[str, str] = {"high": "high", "low": "medium", "info": "low"}
+    return [
+        {"name": names[key], "fuxa_tag_id": ids[names[key]], "priority": priority[severity], "text": text}
+        for key, severity, text in BATCH_ALARMS
+    ]
+
+
 def build_batch_alarms() -> list[dict[str, Any]]:
     """One FUXA alarm per engine alarm tag, active while the tag is 1."""
     ids: dict[str, str] = batch_tag_ids()
@@ -1185,10 +1207,17 @@ def graphics_plant(plant: PlantTags, gen: Path) -> hmi_views.Plant:
     by_source: dict[str, list[dict[str, Any]]] = {}
     for alarm in json.loads((gen / "alarms.json").read_text(encoding="utf-8"))["alarms"]:
         by_source.setdefault(alarm["source"], []).append(alarm)
+    tags: dict[str, PlantTag] = {t.name: t for d in plant.devices for t in d.tags}
+    internal: dict[str, str] = {}
+    if BATCH_PLC_STATE_TAG in tags:
+        internal = batch_tag_ids()
+        for alarm in batch_alarm_records():
+            by_source[alarm["name"]] = [alarm]
     return hmi_views.Plant(
-        tags={t.name: t for d in plant.devices for t in d.tags},
+        tags=tags,
         alarms=by_source,
         devices={t.name: d.name for d in plant.devices for t in d.tags},
+        internal=internal,
     )
 
 

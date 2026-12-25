@@ -233,24 +233,58 @@ def test_a_trend_has_its_chart_and_its_tags_are_stored(built: tuple[str, str, di
 
 
 def test_every_alarm_has_a_flag_on_a_graphic(built: tuple[str, str, dict[str, Any]]) -> None:
-    """An alarm in the list can be found on the plant's picture."""
+    """An alarm in the list can be found on the plant's picture: the plant's own
+    alarms and the batch engine's."""
     variant, _host, project = built
-    known: set[str] = {t for d in project["devices"].values() for t in d["tags"]}
-    mine: dict[str, dict[str, Any]] = {a["name"]: a for a in alarms(variant) if a["fuxa_tag_id"] in known}
+    listed: dict[str, str] = {a["name"]: a["property"]["variableId"] for a in project["alarms"]}
+    plant: dict[str, dict[str, Any]] = {a["name"]: a for a in alarms(variant)}
     flagged: dict[str, dict[str, Any]] = {}
     for view in graphics(*built):
         for item in view["items"].values():
             if item["type"] == "svg-ext-shapes-g" and item.get("hide"):
                 flagged[item["name"]] = item
-    assert set(mine) <= set(flagged), sorted(set(mine) - set(flagged))
+    assert set(listed) == set(flagged), sorted(set(listed) ^ set(flagged))
     for name, item in flagged.items():
         show = next(a for a in item["property"]["actions"] if a["type"] == "show")
-        alarm: dict[str, Any] = mine[name]
-        assert show["variableId"] == alarm["fuxa_tag_id"]
+        alarm: dict[str, Any] = plant.get(name, {})  # the batch engine's alarms are not in alarms.json
+        assert show["variableId"] == listed[name]
         if alarm.get("evaluator") != "fuxa":
             assert (show["range"]["min"], show["range"]["max"]) == (1, 1)  # a PLC alarm bit
         elif alarm["kind"] in ("high", "highhigh"):
             assert show["range"]["min"] == alarm["limit"]
+
+
+def test_a_batch_alarms_flag_has_the_priority_of_the_alarm() -> None:
+    project: dict[str, Any] = build_project("full")
+    view: dict[str, Any] = next(v for v in project["hmi"]["views"] if v["name"] == "Brewhouse")
+    digit: dict[str, str] = {"highhigh": "1", "high": "2", "low": "3", "info": "4"}
+    level: dict[str, str] = {
+        a["name"]: digit[next(k for k in digit if a[k]["enabled"])]
+        for a in project["alarms"] if a["name"].startswith("BATCH.")
+    }
+    shown: dict[str, str] = {
+        i["name"]: re.findall(rf'<g id="{re.escape(gid)}">.*?>(\d)</text></g>', view["svgcontent"], flags=re.S)[0]
+        for gid, i in view["items"].items() if i.get("hide") and i["name"].startswith("BATCH.")
+    }
+    assert len(level) == 5 and shown == level
+
+
+def test_a_box_that_loses_its_decimals_says_so() -> None:
+    """FUXA's OPC UA driver makes a written value an integer before it applies the scale
+    (devices/opcua/index.js setValue), and an input box cannot refuse decimals: beside a
+    scaled setpoint of plc-brewhouse stands that it takes whole degrees."""
+    project: dict[str, Any] = build_project("full")
+    device: dict[str, Any] = next(d for d in project["devices"].values() if d["type"] == "OPCUA")
+    scaled: set[str] = {t["id"] for t in device["tags"].values() if t.get("scale")}
+    boxes: dict[str, set[str]] = {}
+    for view in project["hmi"]["views"]:
+        for gid, item in view["items"].items():
+            if item["type"] == "svg-ext-html_input" and item["property"]["variableId"] in scaled:
+                boxes.setdefault(view["name"], set()).add(gid)
+    assert {name: len(ids) for name, ids in boxes.items()} == {"Brewhouse": 2, "Brewhouse points": 3}
+    svg: dict[str, str] = {v["name"]: v["svgcontent"] for v in project["hmi"]["views"]}
+    assert svg["Brewhouse"].count(">whole °F</text>") == 2
+    assert [n for n, s in svg.items() if "in whole degrees" in s] == ["Brewhouse points"]
 
 
 def test_a_hidden_element_has_a_way_to_show(built: tuple[str, str, dict[str, Any]]) -> None:
