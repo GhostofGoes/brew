@@ -148,7 +148,7 @@ lists the hooks.
   and on `pull_request`).
 - **Schema validation.** Every phenix config is validated with
   `check-jsonschema` 0.39.0 against sceptre-phenix's JSON Schemas. The schemas
-  are pinned by commit (`b7457b9`), and `--base-uri` makes their `$ref`s
+  are pinned by commit (`5667edf`), and `--base-uri` makes their `$ref`s
   resolve at that commit. A `require-pattern` hook guards `apiVersion`,
   because the umbrella schema lets a file with a mistyped API group through
   unchecked.
@@ -5232,7 +5232,7 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
 - Repository tooling: prek <https://prek.j178.dev>; check-jsonschema
   <https://github.com/python-jsonschema/check-jsonschema>; the sceptre-phenix
   JSON Schemas at the pinned commit
-  <https://github.com/sandialabs/sceptre-phenix/tree/b7457b947086833bf4086489f2878d0c01b48055/schemas>;
+  <https://github.com/sandialabs/sceptre-phenix/tree/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas>;
   hadolint <https://github.com/hadolint/hadolint>; dclint
   <https://github.com/docker-compose-linter/docker-compose-linter>;
   `systemd-analyze`

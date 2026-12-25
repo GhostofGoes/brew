@@ -154,9 +154,9 @@ alias = "phenix-schema-topology"
 name = "phenix schema: Topology"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/topology.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/topology.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/",
 ]
 files = '^topology/phenix-configs/topology[^/]*\.ya?ml$'
 priority = "check"
@@ -167,9 +167,9 @@ alias = "phenix-schema-scenario"
 name = "phenix schema: Scenario"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/scenario.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/scenario.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/",
 ]
 files = '^topology/phenix-configs/scenario[^/]*\.ya?ml$'
 priority = "check"
@@ -180,9 +180,9 @@ alias = "phenix-schema-workflow"
 name = "phenix schema: Workflow"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/workflow.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/workflow.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/",
 ]
 files = '^topology/\.?phenix[^/]*\.ya?ml$'
 priority = "check"
@@ -193,9 +193,9 @@ alias = "phenix-schema-image"
 name = "phenix schema: Image"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/image.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/image.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/",
 ]
 files = '^images/[^/]+\.ya?ml$'
 priority = "check"
@@ -209,9 +209,9 @@ alias = "phenix-schema-other"
 name = "phenix schema: other kinds"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/phenix.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/phenix.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/b7457b947086833bf4086489f2878d0c01b48055/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/",
 ]
 files = '^topology/phenix-configs/.+\.ya?ml$'
 exclude = '^topology/phenix-configs/(topology|scenario)[^/]*\.ya?ml$'
