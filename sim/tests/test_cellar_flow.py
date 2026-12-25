@@ -770,7 +770,7 @@ def test_no_glycol_flow_cools_no_beer() -> None:
     load = float(lf.values["cellar/glycol.load_kw"])
     lf.step()
     pump, room = 2.2 * 0.25**3, 0.1 * ((68.0 - 32) / 1.8 - utl.gly.temp_c)
-    assert utl.output_value("load.chiller.kw") - utl.gly.chiller_kw == pytest.approx(pump)
+    assert float(utl.output_value("load.chiller.kw")) - utl.gly.chiller_kw == pytest.approx(pump)
     taken = 3.0 * 0.25 * GLYCOL_CP * (utl.gly.return_c - utl.gly.temp_c) / 1e3
     assert taken == pytest.approx(load + pump + room, rel=0.01)
     # pumps off: the glycol stands in the return line, the valves are open, and the

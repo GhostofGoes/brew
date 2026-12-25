@@ -101,8 +101,7 @@ def test_packaging_shift_is_legal_and_produces() -> None:
         if i == 3000:
             # a machine that runs has no stop reason: the keg line kept "operator" from
             # before its start for as long as it ran
-            kegger = fed.machines["kegger"]
-            assert kegger.executing and kegger.stop_reason == 0
+            assert fed.machines["kegger"].executing and fed.machines["kegger"].stop_reason == 0
     assert fed.bottles_total > 3000
     assert float(fed.output_value("beer.draw_gpm")) > 0
     for m in fed.machines.values():
@@ -114,6 +113,7 @@ def test_packaging_shift_is_legal_and_produces() -> None:
     assert 0.5 < oee["oee"] <= 1.0
     # the bottles still run when the kegs are done
     assert fed.shift_kegs == fed.settings.kegs_per_shift
+    kegger = fed.machines["kegger"]
     assert kegger.pml.state == State.SUSPENDED and kegger.stop_reason == STOP_STARVED
 
 
