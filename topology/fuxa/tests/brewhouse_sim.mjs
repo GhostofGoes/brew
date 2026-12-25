@@ -200,6 +200,8 @@ export class Plant {
       'BH.BATCH.XC02.ACCEPTED', 'BH.HLT.TT01.SP', 'BH.MLT.TT01.SP', 'BH.KO.TT02.SP',
     ]);
     this.log = [];                      // [t, what] writes, for the tests
+    this.otherClient = null;            // (plc) => what another client writes before each scan
+    this.unread = new Set();            // tags FUXA has subscribed to but has no value of yet
   }
 
   /** A press of the panel's request button (the brew-day schedule or the event). */
@@ -264,6 +266,7 @@ export class Plant {
   step(seconds) {
     const scans = Math.round(seconds * 10);
     for (let i = 0; i < scans; i += 1) {
+      if (this.otherClient) { this.otherClient(this.plc); }
       this.plc.scan(0.1, (n) => {
         if (n === 9) {
           this.plc.knockoutFv = this.routeTo ? this.routeTo() : this.cellar.firstEmpty();
@@ -300,7 +303,7 @@ export class Plant {
       up: () => plant.plcLinkUp,
       read: (id) => {
         const v = plant.shownPlc.get(tags.get(id).name);
-        return v === undefined ? null : opcuaRead(tags.get(id), v);
+        return v === undefined || plant.unread.has(tags.get(id).name) ? null : opcuaRead(tags.get(id), v);
       },
       write: (id, value) => {
         const tag = tags.get(id);
