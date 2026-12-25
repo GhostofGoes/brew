@@ -26,7 +26,8 @@ sync.py adds them to the generated ``soh.yaml`` and writes the whole region from
 the two on every run, so a check that plantgen no longer emits goes away. Map
 entries (per-host lists) are merged per host, and lists are appended. An entry
 that both files have is an error: the hand-written copy would stay when
-plant.yaml changes.
+plant.yaml changes. So is a key that phenix does not know, because phenix ignores
+it and the check would be gone without a word.
 
 The ci variant also checks that the committed OpenPLC program ZIP
 (``plc/plc-cellar/build_zip.sh``) matches the sources it is built from.
@@ -59,10 +60,10 @@ import shutil
 import sys
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar, Literal
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 ROOT: Path = Path(__file__).resolve().parent
 INJECTS: Path = ROOT / "topology" / "phenix-injects"
@@ -112,6 +113,69 @@ class Variant(BaseModel):
     def soh_overlay(self) -> Path:
         """The hand-written checks of the soh app."""
         return self.generated.parents[1] / "soh" / f"{self.name}.yaml"
+
+
+class _Strict(BaseModel):
+    """Part of the soh overlay: a key that is not listed is an error."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+
+class Reachability(_Strict):
+    """An entry of testCustomReachability."""
+
+    src: str
+    dst: str
+    proto: Literal["tcp", "udp"]
+    port: int
+    wait: str
+    udpPacketBase64: str = ""  # noqa: N815 - phenix's name
+
+
+class CustomTest(_Strict):
+    """An entry of hostCustomTests."""
+
+    name: str
+    testScript: str  # noqa: N815
+    executor: str = ""
+    testStdout: str = ""  # noqa: N815
+    testStderr: str = ""  # noqa: N815
+    validateStdout: str = ""  # noqa: N815
+    validateStderr: str = ""  # noqa: N815
+
+
+class SohMetadata(_Strict):
+    """What phenix's soh app reads (``sohMetadata`` in its api/soh/types.go)."""
+
+    hostProcesses: dict[str, list[str]] = {}  # noqa: N815
+    hostListeners: dict[str, list[str]] = {}  # noqa: N815
+    hostServices: dict[str, list[str]] = {}  # noqa: N815
+    hostFiles: dict[str, list[str]] = {}  # noqa: N815
+    hostFilesAbsent: dict[str, list[str]] = {}  # noqa: N815
+    dockerContainers: dict[str, list[str]] = {}  # noqa: N815
+    hostCustomTests: dict[str, list[CustomTest]] = {}  # noqa: N815
+    testCustomReachability: list[Reachability] = []  # noqa: N815
+    # The settings.
+    appMetadataProfileKey: str = ""  # noqa: N815
+    c2Timeout: str = ""  # noqa: N815
+    c2AppearGrace: str = ""  # noqa: N815
+    c2ClientGrace: str = ""  # noqa: N815
+    c2Concurrency: int = 0  # noqa: N815
+    exitOnError: bool = False  # noqa: N815
+    hostsToUseUUIDForC2Active: str | list[str] = []  # noqa: N815
+    injectICMPAllow: bool = False  # noqa: N815
+    packetCapture: dict[str, Any] = {}  # noqa: N815
+    skipHosts: list[str] = []  # noqa: N815
+    skipInitialNetworkConfigTests: bool = False  # noqa: N815
+    startupDelay: str = ""  # noqa: N815
+    testReachability: str = ""  # noqa: N815
+
+
+class SohOverlay(_Strict):
+    """``topology/plant/soh/<variant>.yaml``."""
+
+    name: Literal["soh"]
+    metadata: SohMetadata
 
 
 def _ci_copies(generated: Path) -> list[Copy]:
@@ -250,10 +314,16 @@ def soh_repeats(overlay: dict[str, Any], gen: dict[str, Any]) -> list[str]:
                 if item in have.get(host, []) or _same_named_test(key, have.get(host, []), item)
             ]
         elif key == "testCustomReachability":
-            out += [f"{key} {i['src']} -> {i['dst']} {i['proto']}/{i['port']}" for i in value if i in have]
+            probes: set[str] = {_probe(i) for i in have}
+            out += [f"{key} {_probe(i)}" for i in value if _probe(i) in probes]
         else:
             out.append(key)
     return out
+
+
+def _probe(item: dict[str, Any]) -> str:
+    """What a reachability test asks. Another wait does not make it another test."""
+    return f"{item['src']} -> {item['dst']} {item['proto']}/{item['port']}"
 
 
 def _same_named_test(key: str, have: list[Any], item: Any) -> bool:
@@ -286,7 +356,15 @@ def dump_app(app: dict[str, Any]) -> list[str]:
 def soh_block(v: Variant, generated: Path) -> list[str]:
     """The soh app of a variant: the generated checks, then the hand-written ones."""
     gen: dict[str, Any] = load_yaml(generated)
-    overlay: dict[str, Any] = (load_yaml(v.soh_overlay) or {}) if v.soh_overlay.is_file() else {}
+    if not v.soh_overlay.is_file():
+        # Without this, the hand-written checks would leave the scenario.
+        raise ValueError(f"missing {rel(v.soh_overlay)}, the hand-written checks")
+    overlay: dict[str, Any] = load_yaml(v.soh_overlay) or {}
+    try:
+        SohOverlay.model_validate(overlay)
+    except ValidationError as exc:
+        wrong: list[str] = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
+        raise ValueError(f"{rel(v.soh_overlay)}: {'; '.join(wrong)}") from exc
     repeats: list[str] = soh_repeats(overlay, gen)
     if repeats:
         raise ValueError(f"{rel(v.soh_overlay)} repeats what plantgen writes: {'; '.join(repeats)}")

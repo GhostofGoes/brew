@@ -651,6 +651,19 @@ def check_nat_ipsec(v: m.Variant) -> list[Finding]:
 # --- SoH ---------------------------------------------------------------------
 
 
+#: Keys of the soh metadata that name hosts.
+SOH_HOST_KEYS: tuple[str, ...] = (
+    "hostProcesses",
+    "hostListeners",
+    "hostServices",
+    "hostFiles",
+    "hostFilesAbsent",
+    "dockerContainers",
+    "hostCustomTests",
+    "skipHosts",
+)
+
+
 def _soh(v: m.Variant) -> m.App | None:
     return v.scenario.app("soh") if v.scenario else None
 
@@ -670,6 +683,10 @@ def check_soh(v: m.Variant) -> list[Finding]:
     for r in _routers(v):
         if r.hostname not in skip:
             out.append(_err(c, f"router {r.hostname} must be in skipHosts"))
+    # phenix passes over the checks of a host that it does not know.
+    for kind in SOH_HOST_KEYS:
+        for host in sorted(set(md.get(kind) or []) - names):
+            out.append(_err(c, f"{kind}: unknown host {host}"))
     tests: list[dict[str, Any]] = md.get("testCustomReachability") or []
     have: set[tuple[str, str, str, int]] = set()
     packets: dict[tuple[str, str, str, int], str] = {
@@ -1034,9 +1051,13 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
     if mirror is not None:
         for h in mirror.hosts:
             hmd: dict[str, Any] = h.get("metadata") or {}
-            for vlan in hmd.get("vlans") or []:
-                if vlan not in plan.VLANS or vlan in ("MGMT", "MIRROR", "SOC"):
-                    out.append(_err(c, f"mirror VLAN {vlan} must be a monitored plant VLAN"))
+            listed: list[str] = hmd.get("vlans") or []
+            for vlan in listed:
+                if vlan not in plan.MIRRORED:
+                    out.append(_err(c, f"mirror VLAN {vlan} is not a monitored VLAN"))
+            for vlan in plan.MIRRORED:
+                if vlan not in listed:
+                    out.append(_err(c, f"the mirror app does not copy {vlan} to {h['hostname']}"))
         if (mirror.metadata or {}).get("mirrorVLAN") != "MIRROR":
             out.append(_err(c, "mirror mirrorVLAN must be MIRROR"))
         net_: str = str((mirror.metadata or {}).get("mirrorNet", ""))

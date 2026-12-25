@@ -175,6 +175,36 @@ def test_a_removed_probe_is_caught(tree: Path) -> None:
     assert has(run(tree), "no testCustomReachability for utility-derms -> rtu-der")
 
 
+@pytest.mark.parametrize("key", ["hostServices", "hostProcesses", "hostCustomTests", "skipHosts"])
+def test_a_check_on_an_unknown_host_is_caught(tree: Path, key: str) -> None:
+    """phenix passes over it, and the State of Health stays green."""
+
+    def misspell(doc: dict[str, Any]) -> None:
+        md = next(a for a in doc["spec"]["apps"] if a["name"] == "soh")["metadata"]
+        if isinstance(md[key], list):
+            md[key].append("ot-svcc")
+        else:
+            md[key]["ot-svcc"] = md[key].pop("ot-svc")
+
+    edit_yaml(scenario(tree), misspell)
+    assert has(run(tree), f"{key}: unknown host ot-svcc")
+
+
+@pytest.mark.parametrize(
+    ("vlans", "said"),
+    [(plan.MIRRORED[1:], "does not copy OPS to"), ((*plan.MIRRORED, "CORP"), "CORP is not")],
+)
+def test_the_mirror_copies_the_monitored_vlans(tree: Path, vlans: tuple[str, ...], said: str) -> None:
+    """Malcolm is blind to a zone that is not in the list."""
+
+    def change(doc: dict[str, Any]) -> None:
+        app = next(a for a in doc["spec"]["apps"] if a["name"] == "mirror")
+        app["hosts"][0]["metadata"]["vlans"] = list(vlans)
+
+    edit_yaml(scenario(tree), change)
+    assert has(run(tree), said)
+
+
 def test_a_negative_test_for_an_open_path_is_caught(tree: Path) -> None:
     # hmi-brewhouse -> scada-fuxa:1881 is a conduit; claim it is blocked.
     def lie(doc: dict[str, Any]) -> None:
