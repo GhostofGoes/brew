@@ -137,9 +137,9 @@ jobs have none, so the model does them when the plant's state calls for them:
   gives plc-packaging time to open the valve after it reads Execute. A Hold or
   Suspend that was commanded stays.
 
-Starting a batch (the phases of plc-brewhouse) and starting, stopping, and
-resetting the packaging line stay with whoever commands the PLCs: nothing in
-the simulation does them once a PLC writes. `tests/test_plc_brewhouse.py` and
+The phases of a brew stay with whoever commands plc-brewhouse: nothing in the
+simulation runs them once that PLC writes. The packaging line has the line
+operator above in both cases. `tests/test_plc_brewhouse.py` and
 `tests/test_plc_packaging.py` run both federates against Python ports of the
 two PLC programs.
 

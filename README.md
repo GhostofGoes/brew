@@ -867,7 +867,7 @@ The **Utilities** screen: glycol, steam, compressed air, CO₂ supply, water, wa
 neutralization, and the CIP skid, from the utilities federate. The CIP skid reads Idle
 at circuit 0, because its step and circuit are PLC state. "Cellar permits CIP" is lit,
 which the capture stages from the cellar's transfer pump being off. "Held: return flow
-lost" is dark: the capture stages it at 0, because no wash is running. The CO₂ supply
+or route lost" is dark: the capture stages it at 0, because no wash is running. The CO₂ supply
 card shows the tank at 58.8 % and 300.0 psig, the header at 60.0 psig, the valve open,
 the shutoff relay healthy, and "Supply shut off (latched)" dark.
 
@@ -974,7 +974,8 @@ above.
 ### Scenarios
 
 What the range's example scenarios look like on the screens that run here. The
-attacks in the last three groups are the scripted scenarios of the cm-viz harness
+two attacks (the CO₂ leak with the purge fans stopped, and the rogue Modbus master)
+are scripted scenarios of the cm-viz harness
 (`viz/cherrymountain_viz/scenarios.py`), which write the values a compromised host
 would; the SCORCH runs of [USER_GUIDE.md](USER_GUIDE.md#run-an-exercise) inject the
 events only. The same simulated moment feeds cm-viz and the FUXA picture beside it.

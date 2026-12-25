@@ -78,7 +78,8 @@ The ZIP is a Git LFS file (`.gitattributes`). At about 100 KB it is well under
 the repository's 4096 KB `check-added-large-files` limit either way.
 
 `tests/integration/ci_slice_docker.sh` uploads this ZIP to an OpenPLC v4.3.2
-runtime and checks the running program (see the topology README).
+runtime and checks the running program (see
+[Regenerate and test](../../README.md#regenerate-and-test)).
 
 The Editor still works for hand changes: create a v4 project, import the two
 function blocks and the program from `build/plc-cellar-full.st`, and export the
