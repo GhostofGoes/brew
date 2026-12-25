@@ -113,10 +113,11 @@ jobs have none, so the model does them when the plant's state calls for them:
   KNOCKOUT at 5 %). That is also when a brew is counted.
 - *Packaging.* A starved or blocked machine unsuspends once it has a bottle to
   take or room to put one, the line operator clears a jam and unholds the
-  machine when the jam's time is up, and the fillers unhold when the beer line
-  and the CO2 header have pressure again, and every machine when the air does. The filler runs 10 s on what its bowl holds
-  with the product valve shut, which gives plc-packaging time to open the
-  valve after it reads Execute. A Hold or Suspend that was commanded stays.
+  machine when the jam's time is up, the fillers unhold when the beer line and
+  the CO2 header have pressure again, and every machine when the air does. The
+  filler runs 10 s on what its bowl holds with the product valve shut, which
+  gives plc-packaging time to open the valve after it reads Execute. A Hold or
+  Suspend that was commanded stays.
 
 Starting a batch (the phases of plc-brewhouse) and starting, stopping, and
 resetting the packaging line stay with whoever commands the PLCs: nothing in

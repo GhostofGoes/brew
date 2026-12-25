@@ -33,6 +33,14 @@ A second pass took up the two things the first had left:
 | Practices 4 and 6 (PKG-5) | plc-packaging: the line's "bottles this shift", its rejects, and the shift OEE came from the machines' lifetime counters, which are 16 bits and never restart. After about four shifts the filler's counter wrapped, and the OEE read 100 % and then too low | The program adds up what each machine has counted since the last scan (a wrap allowed for) and starts the counts again when the line starts after four hours stopped | `sim/tests/test_plc_packaging.py` |
 | Practice 15 (UTL-8) | plc-utilities: before the first poll of the remote I/O the pH reads 0, which ran the caustic pump for the first scans after a start | No dosing for the first 5 s. plc-packaging waits the same 5 s before it counts bottles | `sim/tests/test_plc_utilities.py`, `sim/tests/test_plc_packaging.py` |
 
+A third pass, in December 2026, fixed these:
+
+| Finding | What was wrong | Fix | Tests |
+|---|---|---|---|
+| Practice 7 (PKG-1) | plc-packaging: every change of the line command went to the machines at once and stayed for 0.6 s, so commands in quick succession overwrote each other, and four in ten fell between two steps of the simulation | A command stays for 2 s, and off for 2 s before the same one repeats. One given meanwhile waits, and a Stop or an Abort goes out at once | `sim/tests/test_plc_packaging.py` |
+| F6 (part, PKG-3) | plc-packaging: the keg wash heater stayed on for good when `TT01` read 0 | It is on only while the keg washer is not Stopped or Aborted and has been read. A `TT01` stuck at 0 still heats through a shift | `sim/tests/test_plc_packaging.py` |
+| - | plc-packaging: a restart of the remote I/O or of the machines put the shift's counts at 65535 | A counter that starts again at 0 is a new base, and nothing is counted while the I/O reads 0 | `sim/tests/test_plc_packaging.py` |
+
 Left as it is: for one scan before the first poll, plc-cellar writes the
 12 psig spunding setpoint to every fermenter (an input of 0 reads as beer at
 terminal gravity). A setpoint for one scan moves no valve.

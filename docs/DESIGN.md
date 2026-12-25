@@ -655,15 +655,16 @@ flowchart LR
   - The line's counts and its OEE are the shift's. A machine's own counters
     are 16 bits and never restart, so `plc-packaging` adds up what each has
     counted since the last scan and starts again when the line starts after
-    four hours stopped. A counter that starts again at 0, or a remote I/O that
-    restarted and reads 0, is a new base and not production. As built, the
-    shift OEE is performance times quality (filler speed over its setpoint,
-    times good bottles over processed).
+    four hours stopped. A counter that starts again at 0 is a new base and not
+    production, and nothing is counted while a restarted remote I/O reads 0. As
+    built, the shift OEE is performance times quality (filler speed over its
+    setpoint, times good bottles over processed).
   - The filler is interlocked to BBT pressure and product supply. The keg
     filler has no valve or switch of its own on the PLC: like the filler, it
     holds in the simulation without beer or CO₂.
   - The keg washer's water is held at 165 to 175 °F by its 12 kW heater while
-    the washer is in use, and the heater is off while it is stopped.
+    the washer is in use, and the heater is off while it is stopped. It takes
+    about half an hour of the shift to get there.
 
 **Utilities**
 
@@ -1771,7 +1772,7 @@ values:
 | Wastewater discharge record (40 CFR 403.5, POTW permit) | A pH 12 caustic slug with the discharge valve commanded is inhibited (120 s inhibited, 1 event); the discharge that follows stays inside 6.0–9.0; hourly samples accumulate |
 | CIP verification record | A 60 min caustic wash on FV-102 is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min); a 2 min rinse is logged and not verified |
 | Fill level (NIST HB 133 Table 2-6, 27 CFR 25.142(d)) | 5,000+ bottles in a shift: rejects below 11.5 fl oz under 1 %, lot mean at or above 12 fl oz, quarterly barrel-equivalent variance inside 0.5 %, packaged barrels per the 25.158 case table |
-| 12 h offline run | 2 brews, 8,440 bottles and 99 kegs, 214 kW peak; the line stood without beer for about 3.3 of its 8.5 h |
+| 12 h offline run | 2 brews, 8,440 bottles and 99 kegs, 214 kW peak; the line stood without beer for about 3.4 of its 8.5 h |
 
 The IBU check uses the published Tinseth formula; Brewtarget itself was not
 run.
@@ -2509,7 +2510,8 @@ coordinates the machines' own PackML state machines (it is not the Beckhoff
 port) and holds a command on them for two seconds, because ot-sim passes only
 the last value of an output on to the simulation, once a second: a shorter one
 could be written and cleared between two steps. A command given meanwhile
-waits its turn, and a Stop or an Abort goes out at once. plc-power reads the
+waits its turn, the last one given taking the place of one that waits, and a
+Stop or an Abort goes out at once. plc-power reads the
 ATS controller's clock (`PWR.GEN.KI01` to `KI03` on gen-ats: minute of the day,
 date, month) and schedules from it: the weekday 17:00-21:00 on-peak shift, the overnight and
 brew-day recharge, the monthly demand reset, and a Wednesday 10:00 genset
