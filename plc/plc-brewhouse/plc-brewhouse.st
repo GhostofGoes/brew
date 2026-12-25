@@ -94,7 +94,7 @@ PROGRAM plc_brewhouse
     CLT_HIGH : UINT := 900;
     HLT_LOW : UINT := 600;
     HLT_HIGH : UINT := 900;
-    HLT_REFILL : UINT := 750;         (* after the mash-in: the sparge liquor, and room for a knockout *)
+    HLT_REFILL : UINT := 700;         (* after the mash-in: the sparge liquor, and room for a knockout *)
     BED_DP_HIGH : UINT := 120;        (* 1.20 psi: lower the rake and run it *)
     BED_DP_LOW : UINT := 80;          (* 0.80 psi: the bed is open again *)
     KO_VALVE_GAIN : REAL := 1.5;      (* 1.5 % per degF of error *)
@@ -272,10 +272,12 @@ PROGRAM plc_brewhouse
   END_IF;
   (* No cold liquor into the HLT while the strike or the sparge liquor is drawn: it
      would chill the last of it, and the mash or the grain bed with it. HLT_HEAT and
-     the mash rest see to the level; the rest stops at HLT_REFILL. From the start of the lauter to the end of the
-     knockout, the waits between the phases included, the tank keeps its room for the
-     warm water of the wort cooler. A held phase keeps the valve shut too. An Abort and
-     the next MILL end a brew that has no knockout. *)
+     the mash rest see to the level; the rest stops at HLT_REFILL. From the start of
+     the lauter to the end of the knockout, the waits between the phases included, the
+     tank keeps its room for the warm water of the wort cooler. A held phase keeps the
+     valve shut too. A brew that has no knockout ends with the Abort of a running
+     phase, or else (a batch aborted between two phases or after a restart) with the
+     next MILL. *)
   IF active = 6 AND BH_BATCH_XS01_STATE < 5 THEN
     wort_due := TRUE;
   ELSIF BH_BATCH_XS01_STATE = 6 OR active = 1 OR (active = 9 AND BH_BATCH_XS01_STATE = 5) THEN

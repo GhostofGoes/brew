@@ -287,7 +287,7 @@ def test_the_hlt_fills_for_the_sparge_and_no_further(template: st_engine.Compile
     b = Cold(template)
     b.scan(5, BH_CLT_LT01_PV=800, BH_HLT_LT01_PV=500)
     b.start(4)  # MASH_STEP
-    for level, valve in ((740, 1), (750, 0), (610, 0), (590, 1)):
+    for level, valve in ((690, 1), (700, 0), (610, 0), (590, 1)):
         b.scan(2, BH_HLT_LT01_PV=level)
         assert b.plc.get("BH_HLT_XV01_CMD") == valve, level
     b.finish()

@@ -577,7 +577,7 @@ flowchart LR
   bill) and fills the tun to the level the liquor and the grist come to
   (0.7 L/kg of grist, in the 3,000 L tun: 55.4 %). The HLT takes no cold liquor
   while it runs, and none during the sparge, which it would cool by some 30 °F:
-  it fills between the two, to 75 % and not to 90 %. From the start of the lauter
+  it fills between the two, to 70 % and not to 90 %. From the start of the lauter
   to the end of the knockout the valve stays shut, also after a restart of the
   PLC. Both leave the tank room for the warm water of the wort cooler. The strike temperature is Palmer's ([§9.3](#93-models)) plus
   1 K for what the pipe and the tun take, which the simulation takes from the
