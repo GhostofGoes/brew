@@ -102,6 +102,10 @@ spec:
       npm update --no-audit --no-fund --before="$NPM_BEFORE" socket.io-parser engine.io socket.io-adapter ws body-parser
       test "$(node -p 'require("./node_modules/socket.io-parser/package.json").version')" = 4.2.7
       npm prune --omit=dev
+      # FUXA reads a request's body before it checks the sign-in, up to 100 MB, and
+      # mysettings.json cannot change that. The largest project of the range has 3 MB.
+      sed -i "s#^ *//apiMaxLength: '100mb',#    apiMaxLength: '10mb',#" settings.default.js
+      grep -q "^    apiMaxLength: '10mb'," settings.default.js
       rm -rf /opt/fuxa/.git /opt/fuxa/server/test /root/.npm
 
       cat > /etc/systemd/system/fuxa.service <<EOF

@@ -369,7 +369,8 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 
 The `INSTALL_*` scripts of `cm-otsim`, `cm-openplc`, `cm-ews`, and `cm-sim` write a pip
 constraints list to `/tmp/constraints.txt`: one line for each package that a
-venv gets, those that come along with another package included. Without it two
+venv gets, those that come along with another package included. The one of
+`cm-otsim` also holds the build tools of the packages that pip compiles. Without it two
 builds on different days differ, because ot-sim, BAC0, asyncua, and OpenPLC's
 requirements files pin little. The pip lines without a list (`cm-svc`, `cm-malcolm`'s
 venv, and the system Pydantic of five images) name every package themselves.
