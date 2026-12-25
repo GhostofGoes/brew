@@ -767,6 +767,23 @@ The counts are the full variant's field points (`source: io` in
   the deadband, on-delay, off-delay, suppression), so the PLCs and FUXA's alarm
   list cannot drift. The ci slice's hand-written plc-cellar program has
   on-delays only.
+- **Alarms FUXA evaluates.** The 18 alarms on values of the building controllers
+  have no PLC to raise them, so FUXA compares the value itself (`evaluator:
+  fuxa`). It applies the limit and the on-delay and no deadband or off-delay,
+  because its alarms have neither: near the limit such an alarm clears and comes
+  back. 16 of the 18 have a deadband on record that is not applied: the
+  seven CO₂ sensors' High and Critical alarms and the two room-temperature
+  alarms (a test holds this list). FUXA's *tags* can have a deadband. It is not
+  used, because it makes the displayed value move in steps and can hold back the
+  alarm itself: with the 500 ppm on record, a reading that goes from 29,600 to
+  30,050 would not raise the Critical alarm. The CO₂ tiers do not depend on this:
+  bas-vent computes them with a 10 % deadband
+  ([§6.7](#67-cellar-co2-life-safety-interlock)).
+- **The batch engine's alarms.** Its five alarms (`BATCH.ALM_*`) are defined in
+  `topology/fuxa/build_project.py` with the script that raises them, not in
+  `plant.yaml`, and are not in the counts above. Three are High (a phase timed
+  out, the PLC did not answer, the script fails), one Medium (wort waits for a
+  fermenter), and one Low (a start is refused).
 - **Shelving and suppression.** Shelving is allowed. State-based
   suppression applies; for example, packaging alarms are suppressed while
   the line is Stopped (the alarm's `suppress` bit is 0).
@@ -2571,9 +2588,24 @@ brewhouse PLC serves OPC UA cannot fall back to it.
 **Version and build**
 
 - Pin FUXA exactly. `cm-fuxa` builds the v1.3.6 release (commit `56f97035`)
-  from source. The ci integration test runs the published 1.3.6 image.
+  from source on Node.js 22, the line FUXA's documentation names and its own Docker
+  image is built on. The ci integration test runs the published 1.3.6 image.
+- The pin is a release and not a commit of FUXA's `master`, which has two later
+  changes of interest: an OPC UA driver that monitors a tag again after its first
+  attempt failed, and a lockfile that `npm ci` accepts. Neither gap hits this range.
+  OpenPLC's OPC UA server creates every node before it listens, so no tag can be
+  missing when FUXA connects, and a monitor that fails because the connection breaks
+  is set up again with the next one. In a test, a stand-in server with the brewhouse's
+  77 tags was killed or frozen 25 times just after the driver of FUXA 1.3.6 connected.
+  Monitors failed in each of the 19 rounds, and all 77 tags came back each time. The
+  image build gets fixed package versions without `npm ci`
+  ([images/README.md](../images/README.md#cm-fuxa)). Both changes come with the next
+  release ([FUTURE_WORK.md](FUTURE_WORK.md)).
+- Node.js stays on its 22 line, which is maintained until 2027-04-30, for the same
+  reason: FUXA is built and documented on it, and no defect of 22.23.5 that a later
+  line fixes was found to affect this server.
 - The drivers (Modbus, OPC UA, S7, BACnet) are not baked into FUXA: they are
-  optional npm packages, 92 MB for `modbus-serial`, `node-opcua`, `node-snap7`,
+  optional npm packages, about 90 MB for `modbus-serial`, `node-opcua`, `node-snap7`,
   and `node-bacnet`. The image build installs the four into
   `server/node_modules` at the pinned versions in [§15.7](#157-images), so the
   range runs offline. (FUXA's on-demand route, `POST /api/plugins`, is not
@@ -2611,6 +2643,12 @@ brewhouse PLC serves OPC UA cannot fall back to it.
      default every device of the file but FUXA's own server device) is there. A re-run first GETs
      `/api/project` and, when FUXA already holds the same devices with the same
      tag counts, skips the POST and the runtime restart it causes.
+  5. Checks that FUXA's runtime polls. FUXA serves a stored project whether or not
+     its runtime started, so the script reads the devices' connection-status tags
+     (`GET /api/getTagValue`; the builder puts one per device on FUXA's own server
+     device) until the time of the last poll advances. If it does not, a re-run
+     POSTs the project again, and after a POST the script fails. It logs which
+     controllers answer and does not fail on one that is still booting.
 
   The script ran three times against a FUXA 1.3.5 container (import, skipped
   re-run, a missing device failing) and, operator step included, against a
@@ -2619,10 +2657,16 @@ brewhouse PLC serves OPC UA cannot fall back to it.
   survive both the runtime restart and a full restart of FUXA.
 - **Who may do what** (FUXA 1.3.6 source, and seen in a browser against that
   server): a guest, which is any client with no session, sees every view and
-  may write nothing; a write opens FUXA's sign-in box. Any signed-in user may
-  write tags from a view and acknowledge alarms. Only an administrator
+  alarm and may write nothing; a write opens FUXA's sign-in box. Any signed-in user
+  may write tags from a view. Only an administrator
   (`groups` -1 or 255) may open the editor or use the project, users, and
-  settings APIs, and REST `POST /api/setTagValue`. A person signs in from their
+  settings APIs, and REST `POST /api/setTagValue`. Two of these rules hold only
+  because the generated project says so, since FUXA lets anyone acknowledge an alarm
+  or run a server script that names no user group: each alarm names the Operator
+  group, so `operator` and `admin` acknowledge it, and the batch engine's script
+  names the Administrator group, so `POST /api/runscript` does not run it for
+  anyone else. A user who is not an administrator gets the project without its
+  server scripts. A person signs in from their
   own browser with the `operator` account, and the session lasts 12 h
   (`tokenExpiresIn`); the HMI kiosks sign in as `operator` by themselves
   ([§15.9](#159-operations), "FUXA kiosk login").
@@ -2658,8 +2702,9 @@ brewhouse PLC serves OPC UA cannot fall back to it.
     what is in a vessel or a pipe, and one blue shows running or open. The
     four alarm colors of [§15.11](#1511-brand) appear only in alarm flags,
     and a flag is also a shape with its priority's number, so it reads
-    without color. Every alarm of the project has a flag beside the value it
-    watches on at least one graphic (a test holds this).
+    without color. Every alarm of the project has a flag on at least one graphic,
+    beside the value it watches (the batch engine's five are in the Batch panel of
+    *Brewhouse*); a test holds this.
   - **Values in context.** A measurement with limits is a scale with the
     alarm limits of `alarms.json` as marks and a marker at the setpoint; a
     level fills its vessel's shape. A fermenter has no level transmitter, so
@@ -2681,7 +2726,8 @@ brewhouse PLC serves OPC UA cannot fall back to it.
     (`BATCH.*`), so a FUXA restart resumes the batch. It starts a brew only
     when the PLC is Idle, no brewhouse vessel is in entry, and plc-cellar
     reports a fermenter empty and lined up; it holds the batch with an alarm
-    on a phase timeout, an unanswered command, or a lost PLC link. Brews come
+    on a phase timeout, an unanswered command, or a lost PLC link. An Abort ends
+    when the PLC is Idle, however long the PLC takes to accept it. Brews come
     from the **Batch** view (Start, Hold, Restart, Abort, Reset) or from the
     brewhouse panel's request counter, which the brew schedule and the
     `start-batch` event press
@@ -3660,7 +3706,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
          udpPacketBase64: "gQoAEQEEAAUBDAwCAAu7GU0="}   # the same read through fw-ot
     hostProcesses:                 # map: hostname -> process patterns (pgrep -f)
       rio-cellar: [ot-sim-cpu-module, ot-sim-modbus-module]
-      scada-fuxa: ["/opt/fuxa/server/main.js"]
+      scada-fuxa: ["^FUXA"]        # FUXA renames its process once it listens
       sim-ctl: [helics_broker]
     hostListeners:
       plc-cellar: [":502"]
@@ -3779,7 +3825,7 @@ exists, and it never assumes a fixed `localhost` port.
 | Image | Base | Contents | Notes |
 |---|---|---|---|
 | `cm-openplc` | noble minbase | OpenPLC v4.3.2 runtime (native install) and the build toolchain (the runtime compiles uploads on the VM); the topology injects the provisioning script and unit | Program ZIPs are built outside the image by `plc/common/build_zip.sh` (the ci ZIP by `plc/plc-cellar/build_zip.sh`). No v3 image: the spike chose v4 |
-| `cm-fuxa` | noble minbase | Node 22, FUXA pinned by commit (the v1.3.6 release), drivers installed into `server/node_modules` at build, where FUXA loads them from (`modbus-serial@8.0.19`, `node-opcua@2.149.0`, `node-snap7@1.0.9`, `node-bacnet@0.2.4`), `fuxa.service`, Wazuh agent; the topology injects the project-import script and its unit | Used by scada-fuxa and bas-fuxa |
+| `cm-fuxa` | noble minbase | Node 22, FUXA pinned by commit (the v1.3.6 release), drivers installed into `server/node_modules` at build, where FUXA loads them from (`modbus-serial@8.0.25`, `node-opcua@2.187.34`, `node-snap7@1.0.9`, `node-bacnet@0.2.4`), `fuxa.service`, Wazuh agent; the topology injects the project-import script and its unit | Used by scada-fuxa and bas-fuxa |
 | `cm-otsim` | noble minbase | Pinned `patsec/ot-sim` built from source (pyzmq built from source, C++ DNP3 module, the E2E DNP3 master, the Go toolchain download), HELICS, systemd unit; the app renders the nftables MGMT policy. BACpypes3 and pydantic sit in the venv of ot-sim's Python modules for the BACnet module, which the app injects ([§16](#16-new-and-extended-software)) | Replaces the prebuilt focal image, which has no service unit. One image for every ot-sim node, DNP3 included ([§12.3](#123-ot-sim-field-devices)) |
 | `cm-sim` | noble minbase, 16G | HELICS 3.6 + pyhelics, OpenDSSDirect.py (`~=0.8.4`), SimPy, cherrymountain_sim, cm-viz with its vendored three.js and `websockets` 15 ([§15.10](#1510-white-cell-3d-view-cm-viz)), chrony, nftables. The models do not use CoolProp or pvlib, and SciPy, PackMLpy, and `ht` are needed only by the tests ([§9.6](#96-implementation-status-and-validation)). Single-node OpenSearch 3.9 (ground truth, security plugin off) and Grafana 12 with the OpenSearch data source plugin, started only where the app injects `ground-truth.env` (sim-ctl in full and lite) | Built |
 | `cm-historian` | noble minbase | InfluxDB 2 OSS, Telegraf, Grafana, Mosquitto, Wazuh agent | |
@@ -4047,9 +4093,11 @@ restarts, a missing account, browser crashes); no kiosk VM has run it.
 **Alarm shelving (TODO).** ISA-18.2 shelving is a FUXA feature, not a PLC one:
 an operator shelves an alarm for a fixed time (default 8 h, at most one shift)
 with a reason, the shelved alarm keeps evaluating and unshelves on expiry, and
-the shelf list is part of the shift handover. FUXA 1.3.5 can acknowledge and
-silence but has no timed shelve; the design is a FUXA server script that
-disables an alarm and re-enables it at expiry, logging both to the historian.
+the shelf list is part of the shift handover. FUXA 1.3.6 can acknowledge and
+silence but has no timed shelve, and a server script has no call that disables an
+alarm. The proposal, not tried yet, is to let FUXA alarm on a tag of its own server
+device that a script drives from the process tag and the shelve's timer, and to log
+both the shelve and its expiry to the historian.
 
 **Log volume.** VyOS `default-log` has no rate limit, so a scan produces one
 syslog line per dropped packet. Mitigations in place: rule 100104 raises one

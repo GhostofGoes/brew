@@ -521,9 +521,12 @@ What you can do:
   box or a button for the values that an operator changes most. A points table
   has a box beside every value that you can write. Type the value and press
   Enter. Type engineering values (`66.0` for 66 °F). Bits take `1` or `0`.
+  Type the temperatures of the brewhouse in whole degrees, because FUXA drops
+  the decimals that it writes to that PLC.
 - Edit the screens. Only `admin` can open the editor (`/editor`).
-- Acknowledge an alarm. Open the alarm list in the header. Every alarm except
-  those of the lowest level stays until someone acknowledges it.
+- Acknowledge an alarm. Sign in as `operator`, then open the alarm list in the
+  header. Every alarm except those of the lowest level stays until someone
+  acknowledges it. Without a login, FUXA only shows the alarms.
 
 | To do this | Do this | On view |
 |---|---|---|
@@ -570,7 +573,7 @@ fermenter, and ready for cleaning. Open the **Batch** view and sign in as
 | **Start** | Adds one brew to the queue. The brew starts when the brewhouse PLC is idle, no brewhouse vessel has an entry permit, and a fermenter is empty |
 | **Hold** | Pauses at the next safe point. The phase that runs stops its equipment and keeps the time that it served |
 | **Restart** | Continues a held batch |
-| **Abort** | Stops the phase, empties the queue, and ends the batch as Aborted |
+| **Abort** | Stops the phase, empties the queue, and ends the batch as Aborted. If the PLC does not answer, the batch stays Aborting until it does |
 | **Reset** | Acknowledges a Complete or Aborted batch, and clears the queue and the alarms of the engine |
 
 - **Status** says what the batch does, or why it waits. A start that is
