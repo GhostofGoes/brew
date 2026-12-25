@@ -53,6 +53,7 @@ class BrewDay:
         self.cooled_mash_in = False
         self.sparge_f: list[float] = []  # the liquor's temperature, each second of a sparge
         self.hlt_low = False  # the low-level switch dropped
+        self.ran_over_l: list[float] = []  # hot liquor to the drain, up to each knockout's end
         self.water_in_l = 0.0  # what the cold liquor tank took
         self.evaporated_l = 0.0
         self.drained_l = 0.0  # the drain output, summed
@@ -86,6 +87,7 @@ class BrewDay:
                 minutes = 0.0
             if phase == "KNOCKOUT" and now != "KNOCKOUT":
                 self.knocked_out.append(out_l)
+                self.ran_over_l.append(p.overflow_l)
                 out_l = 0.0
             if fed.on("mlt.strike_valve") and fed.on("hlt.fill_valve"):
                 self.cooled_mash_in = True
@@ -127,7 +129,7 @@ def test_the_water_of_a_brew_day_is_all_accounted_for(day: BrewDay) -> None:
     liquor that ran over during a knockout, and what a tun held at its grain-out,
     used to vanish: well over 1,300 L a day never reached the wastewater tank."""
     p = day.fed.proc
-    assert p.overflow_l > 500.0
+    assert p.overflow_l > 100.0
     assert day.drained_l == pytest.approx(p.drained_l)
     taken_in = day.water_in_l + day.extract_in_kg + 2 * (TUN_RINSE_L + KETTLE_RINSE_L)
     wet_grain = 2 * day.fed.recipe.grain_kg * ABSORPTION_L_KG
@@ -135,6 +137,12 @@ def test_the_water_of_a_brew_day_is_all_accounted_for(day: BrewDay) -> None:
     assert left + day._tanks() - day.held_l == pytest.approx(taken_in, rel=0.01)
     truth = day.fed.truth()["batch"]
     assert truth["overflow_l"] == p.overflow_l and truth["drained_l"] == p.drained_l
+
+
+def test_the_hot_liquor_tank_has_room_for_the_first_knockout(day: BrewDay) -> None:
+    """The operator filled it with cold liquor minutes before, for the second sparge: then
+    1,050 L of the warm water that the wort cooler sends there ran to the drain."""
+    assert day.ran_over_l[0] < 100.0
 
 
 def test_the_boil_evaporates_about_ten_percent_an_hour(day: BrewDay) -> None:

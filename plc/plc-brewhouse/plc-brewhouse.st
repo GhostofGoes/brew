@@ -95,7 +95,8 @@ PROGRAM plc_brewhouse
     HLT_HIGH : UINT := 900;
     BED_DP_HIGH : UINT := 120;        (* 1.20 psi: lower the rake and run it *)
     BED_DP_LOW : UINT := 80;          (* 0.80 psi: the bed is open again *)
-    KO_VALVE_RATE : REAL := 0.05;     (* % x 10 per scan and degF x 10 of error: 5 % a second at 10 degF *)
+    KO_VALVE_GAIN : REAL := 1.5;      (* 1.5 % per degF of error *)
+    KO_VALVE_RATE : REAL := 0.01;     (* % x 10 per scan and degF x 10 of error: 1 % a second at 10 degF *)
   END_VAR
 
   VAR
@@ -127,7 +128,8 @@ PROGRAM plc_brewhouse
     blocked_ktl : BOOL;
     mash_ramp : TON;
     mash_at_temp : BOOL;
-    ko_valve : REAL := 0.0;           (* the knockout's glycol valve, % x 10 *)
+    ko_valve : REAL := 0.0;           (* the integral part of the knockout's glycol valve, % x 10 *)
+    ko_error : REAL;                  (* the wort over its setpoint, degF x 10 *)
   END_VAR
 
   IF NOT started THEN
@@ -384,12 +386,15 @@ PROGRAM plc_brewhouse
         BH_KO_HS01_CMD := TRUE;
         BH_KO_XV01_CMD := TRUE;
         BH_KO_SC01_OUT := 700;
-        (* Stage-2 glycol opens while the wort runs warm of the setpoint, by an integral
-           controller: the remote I/O passes values on once a second, and a valve that
-           followed the error at once swung with that delay. *)
-        ko_valve := LIMIT(0.0, ko_valve + KO_VALVE_RATE
-          * (UINT_TO_REAL(BH_KO_TT02_PV) - UINT_TO_REAL(BH_KO_TT02_SP)), 1000.0);
-        BH_KO_TV01_OUT := REAL_TO_UINT(ko_valve);
+        (* Stage-2 glycol by a PI controller with a small gain: the remote I/O passes values
+           on once a second, and a valve that followed the error closely swung with that
+           delay. The integral part waits while no wort runs, or the valve would be wide
+           open when the wort returns. *)
+        ko_error := UINT_TO_REAL(BH_KO_TT02_PV) - UINT_TO_REAL(BH_KO_TT02_SP);
+        IF BH_KO_YS01_PV THEN
+          ko_valve := LIMIT(0.0, ko_valve + KO_VALVE_RATE * ko_error, 1000.0);
+        END_IF;
+        BH_KO_TV01_OUT := REAL_TO_UINT(LIMIT(0.0, ko_valve + KO_VALVE_GAIN * ko_error, 1000.0));
         (* 0.04 L/min of O2 per gal/min of wort (FT01 is x 10, FC01 x 100):
            about 9 ppm dissolved, inside the 8 to 10 ppm target. *)
         BH_KO_FC01_SP := MIN(BH_KO_FT01_PV * 2 / 5, 1000);

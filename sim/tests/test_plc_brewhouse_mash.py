@@ -347,27 +347,65 @@ def test_a_dip_below_the_boil_costs_its_own_length(template: st_engine.CompiledP
     assert scans == pytest.approx(10 * 600 * 50 / 49, abs=10)
 
 
-@pytest.mark.parametrize("late", [0, 3])
-def test_the_knockout_holds_the_wort_at_its_setpoint(template: st_engine.CompiledPlc, late: int) -> None:
-    """The glycol valve followed the error with a gain of 40 % per degF. With the wort's
-    reading 2 s old, it went from shut to 44 % and back for the whole knockout."""
-    plc = template.fresh()
-    link = PlcLink("plc-brewhouse", st_engine.LateInput(plc, "BH_KO_TT02_PV", late), GENERATED / "tags.json")
-    lf = LocalFederation(HelicsConfig.load(GENERATED / "helics.json"), ["brewhouse"], [link])
-    fed = lf.feds["brewhouse"]
-    assert isinstance(fed, BrewhouseFederate)
-    fed.proc.kettle.liters, fed.proc.kettle.temp_c = 1900.0, 93.0
-    lf.run(3)
-    plc.set("BH_BATCH_XC01_PHASE", 9)
-    lf.run(1)
-    plc.set("BH_BATCH_XC01_CMD", START)
-    lf.run(300)
-    wort: list[float] = []
-    valve: list[float] = []
-    for _ in range(600):
-        lf.step(1.0)
-        wort.append(float(lf.values["brewhouse/knockout.wort_out_f"]))
-        valve.append(plc.get("BH_KO_TV01_OUT") / 10)
-    assert plc.get("BH_BATCH_XS01_STATE") == RUNNING
+class Knockout:
+    """The program in a knockout of the simulated brewhouse, with a reading of the wort's
+    temperature that is ``late`` seconds old and cold liquor at ``water_f``."""
+
+    def __init__(self, template: st_engine.CompiledPlc, late: int, water_f: float) -> None:
+        self.plc = template.fresh()
+        late_plc = st_engine.LateInput(self.plc, "BH_KO_TT02_PV", late)
+        link = PlcLink("plc-brewhouse", late_plc, GENERATED / "tags.json")
+        self.lf = LocalFederation(HelicsConfig.load(GENERATED / "helics.json"), ["brewhouse"], [link])
+        fed = self.lf.feds["brewhouse"]
+        assert isinstance(fed, BrewhouseFederate)
+        self.fed = fed
+        fed.proc.kettle.liters, fed.proc.kettle.temp_c = 1900.0, 93.0
+        fed.proc.clt.temp_c = (water_f - 32.0) / 1.8
+        self.give("weather/groundwater.temp_f", water_f)
+        self.lf.run(3)
+        self.plc.set("BH_BATCH_XC01_PHASE", 9)
+        self.lf.run(1)
+        self.plc.set("BH_BATCH_XC01_CMD", START)
+
+    def give(self, name: str, value: float) -> None:
+        """An input of the brewhouse that no federate here publishes."""
+        self.fed.apply_input(name, value)
+
+    def run(self, seconds: int) -> tuple[list[float], list[float]]:
+        """The wort's temperature (degF) and the glycol valve (%), every second."""
+        wort: list[float] = []
+        valve: list[float] = []
+        for _ in range(seconds):
+            self.lf.step(1.0)
+            wort.append(float(self.lf.values["brewhouse/knockout.wort_out_f"]))
+            valve.append(self.plc.get("BH_KO_TV01_OUT") / 10)
+        return wort, valve
+
+
+@pytest.mark.parametrize("water_f", [45.0, 58.7, 65.0], ids=lambda f: f"{f:.0f} degF water")
+@pytest.mark.parametrize("late", [0, 3, 4])
+def test_the_knockout_holds_the_wort_at_its_setpoint(
+    template: st_engine.CompiledPlc, late: int, water_f: float
+) -> None:
+    """With the cold liquor of every season, and with a reading that comes late. The glycol
+    valve once went from shut to 44 % and back for the whole knockout."""
+    ko = Knockout(template, late, water_f)
+    ko.run(300)
+    wort, valve = ko.run(600)
+    assert ko.plc.get("BH_BATCH_XS01_STATE") == RUNNING
     assert 63.0 < min(wort) and max(wort) < 65.0
     assert max(abs(b - a) for a, b in zip(valve, valve[1:], strict=False)) < 1.0
+    assert not ko.plc.get("BH_KO_TT02_ALM_DEVIATION")
+
+
+def test_the_knockout_goes_on_at_its_setpoint_after_an_outage(template: st_engine.CompiledPlc) -> None:
+    """The valve went on opening while the wort pump had no power. The wort then came back
+    at 50 degF: yeast that is pitched into it does not start."""
+    ko = Knockout(template, late=2, water_f=58.7)
+    ko.run(60)
+    ko.give("power/bus.mcc1.energized", False)
+    _, valve = ko.run(600)
+    assert valve[-1] < 60.0
+    ko.give("power/bus.mcc1.energized", True)
+    wort, _ = ko.run(300)
+    assert min(wort) > 61.0

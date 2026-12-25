@@ -227,8 +227,11 @@ class Plc:
                     out["knockout.pump_run"] = out["knockout.to_fv_valve"] = True
                     out["knockout.pump_speed_pct"] = 700
                     warm = raw("knockout.wort_out_f") - self.ko_sp
-                    self.ko_valve = max(0.0, min(self.ko_valve + 0.5 * warm, 1000.0))
-                    out["knockout.glycol_valve_pct"] = round(self.ko_valve)
+                    if raw("knockout.pump_running"):
+                        self.ko_valve = max(0.0, min(self.ko_valve + 0.1 * warm, 1000.0))
+                    out["knockout.glycol_valve_pct"] = round(
+                        max(0.0, min(self.ko_valve + 1.5 * warm, 1000.0))
+                    )
                     out["knockout.o2_sp_slpm"] = min(raw("knockout.wort_gpm") * 2, 1000)
                     complete = raw("kettle.level_pct") <= KETTLE_EMPTY
                 case _:
