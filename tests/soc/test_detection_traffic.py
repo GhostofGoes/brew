@@ -138,23 +138,33 @@ def test_a_breaker_command_in_a_second_object_is_seen(tmp_path: Path) -> None:
 
 
 @needs_suricata
-def test_the_rules_fire_on_sessions_that_were_open_before_suricata(tmp_path: Path) -> None:
-    """Malcolm is up 10 to 15 minutes after the pollers, which keep one TCP session open.
-    Only 9000143 needs the handshake: it matches the SYN itself."""
+@pytest.mark.parametrize(
+    ("server_first", "silent"),
+    [
+        pytest.param(False, set(), id="client first"),
+        pytest.param(
+            True, {9000110, 9000170, 9000171, 9000172, 9000173}, id="server first",
+            marks=pytest.mark.skipif(not SURICATA_IN_DOCKER, reason="Suricata 7 does not turn such a DNP3 session round"),
+        ),
+    ],
+)
+def test_the_rules_fire_on_sessions_that_were_open_before_suricata(tmp_path: Path, server_first: bool, silent: set[int]) -> None:
+    """Malcolm is up after the pollers, which keep one TCP session open. When the first
+    packet Suricata sees of a session is the server's, it takes the server for the client:
+    the Modbus rules are silent then, and no others. 9000143 matches the SYN itself."""
     plain, mirror, pcap = (tmp_path / name for name in ("t.pcap", "mirrored.pcap", "open.pcap"))
     detection_pcaps.suricata_pcap(plain)
     detection_pcaps.mirrored(plain, mirror)
-    detection_pcaps.without_handshakes(mirror, pcap)
+    detection_pcaps.without_handshakes(mirror, pcap, server_first)
     fired = sids(suricata_events(pcap, tmp_path / "log"))
-    assert detection_pcaps.EXPECTED_SIDS - fired == {9000143}
+    assert detection_pcaps.EXPECTED_SIDS - fired == {9000143} | silent
 
 
 @needs_suricata
 @pytest.mark.parametrize("server_first", [False, True])
 def test_normal_polling_on_an_open_session_is_quiet(tmp_path: Path, server_first: bool) -> None:
-    """When the first packet Suricata sees of a session is an answer, it takes the server
-    for the client: a PLC's echo of a write is then a write from the PLC. Such a session
-    also hides a Modbus or S7comm attack from Suricata, not a DNP3 one."""
+    """On a session that Suricata reads the wrong way round, a PLC's echo of a write is a
+    write from the PLC. Such a session also hides a Modbus attack from Suricata."""
     plain, pcap = tmp_path / "t.pcap", tmp_path / "mirrored.pcap"
     detection_pcaps.open_sessions_pcap(plain, server_first)
     detection_pcaps.mirrored(plain, pcap)

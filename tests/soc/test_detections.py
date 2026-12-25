@@ -52,6 +52,16 @@ def test_every_rule_has_a_message_and_a_use_case() -> None:
         assert "metadata:cm_usecase" in line, line[:80]
 
 
+def test_the_tcp_rules_test_no_direction() -> None:
+    """`to_server` never matches on a session that was open before Suricata started and
+    whose first packet came from the server. The header names the server's port instead."""
+    rules = [line for line in rule_lines() if line.startswith("alert tcp") and "established" in line]
+    assert rules
+    for rule in rules:
+        assert "flow:established;" in rule, rule[:90]
+        assert re.search(r"-> \S+ (\d+|\[\d+,\d+\]) \(", rule), rule[:90]
+
+
 def test_the_field_inventory_matches_the_topology(topology_nodes: dict[str, dict]) -> None:
     expected = field_inventory(topology_nodes)
     assert len(expected) == 17, expected

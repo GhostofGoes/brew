@@ -14,6 +14,12 @@
 # Mirrored frames carry an 802.1Q tag. Suricata decodes it, so the rules need no
 # VLAN keyword.
 #
+# A session that was open before Suricata started (stream.midstream in cm-suricata.yaml)
+# is read the wrong way round when its first packet here comes from the server. So the
+# `alert tcp` rules, which name the server's port anyway, test no direction: `to_server`
+# would never match on such a session. Suricata 8 turns a DNP3 session round by itself,
+# but not a Modbus one, so the Modbus rules miss a write there. Zeek reads both right.
+#
 # Writers and clients used below:
 #   scada-fuxa 10.20.30.10, ews 10.20.30.12, bas-fuxa 10.30.10.10
 #   PLCs on their field VLANs (the I/O master): 10.20.11.1, 10.20.12.1, 10.20.13.1,
@@ -22,14 +28,13 @@
 #   utility-derms 192.0.2.10
 
 # --- Modbus and S7comm writes: only scada-fuxa, the EWS, a PLC, or rtu-der ---------
-# 9000110 names port 502, the only one on which Suricata looks for Modbus. A session that
-# was open before Suricata started (stream.midstream in cm-suricata.yaml) can be read
-# the wrong way round, and without the port the echo of a PLC's own write to its RIO
-# would alert as a write from the RIO.
+# 9000110 names port 502, the only one on which Suricata looks for Modbus: on a session
+# that is read the wrong way round, the echo of a PLC's own write to its RIO would
+# otherwise alert as a write from the RIO.
 
 alert modbus ![10.20.30.10,10.20.30.12,10.20.11.1,10.20.12.1,10.20.13.1,10.20.14.1,10.20.16.1,10.20.16.2] any -> any 502 (msg:"CM Modbus write from a host other than scada-fuxa, the EWS, a PLC, or rtu-der"; flow:established,to_server; modbus: access write; classtype:policy-violation; priority:1; metadata:cm_usecase modbus_write; sid:9000110; rev:2;)
-alert tcp ![10.20.30.10,10.20.30.12] any -> any 102 (msg:"CM S7comm Write Var from a host other than scada-fuxa or the EWS"; flow:established,to_server; content:"|03 00|"; depth:2; content:"|32 01|"; offset:7; depth:2; content:"|05|"; offset:17; depth:1; classtype:policy-violation; priority:1; metadata:cm_usecase s7_write; sid:9000111; rev:1;)
-alert tcp ![10.20.30.12] any -> any 102 (msg:"CM S7comm download, PLC control, or PLC stop from a host other than the EWS"; flow:established,to_server; content:"|03 00|"; depth:2; content:"|32 01|"; offset:7; depth:2; pcre:"/^.{17}[\x1a\x1b\x1c\x28\x29]/s"; classtype:policy-violation; priority:1; metadata:cm_usecase s7_control; sid:9000112; rev:1;)
+alert tcp ![10.20.30.10,10.20.30.12] any -> any 102 (msg:"CM S7comm Write Var from a host other than scada-fuxa or the EWS"; flow:established; content:"|03 00|"; depth:2; content:"|32 01|"; offset:7; depth:2; content:"|05|"; offset:17; depth:1; classtype:policy-violation; priority:1; metadata:cm_usecase s7_write; sid:9000111; rev:2;)
+alert tcp ![10.20.30.12] any -> any 102 (msg:"CM S7comm download, PLC control, or PLC stop from a host other than the EWS"; flow:established; content:"|03 00|"; depth:2; content:"|32 01|"; offset:7; depth:2; pcre:"/^.{17}[\x1a\x1b\x1c\x28\x29]/s"; classtype:policy-violation; priority:1; metadata:cm_usecase s7_control; sid:9000112; rev:2;)
 
 # --- Life-safety outputs (DESIGN.md 6.3, 6.7) -----------------------------------------
 # The addresses are plantgen's (plant/generated/full/registers.json); tests/soc checks
@@ -54,8 +59,7 @@ alert modbus any any -> 10.20.10.0/24 502 (msg:"CM Modbus write to a PLC's RIO o
 # to 40, CEL.ENTRY.HS01..06.ENTRY) are the entry supervisor's, on the same HMI. From
 # the EWS, or anyone else, either is unexpected: clearing a permit unlocks a vessel
 # with a person inside. Zeek's Life_Safety_Write (zeek/cherrymountain.zeek) watches the
-# same coils, and also sees them on a session that Suricata reads the wrong way round
-# (stream.midstream in cm-suricata.yaml).
+# same coils, and also sees them on a session that Suricata reads the wrong way round.
 alert modbus ![10.20.30.10] any -> 10.20.10.14 502 (msg:"CM CO2 supply shutoff reset (plc-utilities coil 11) from a host other than scada-fuxa"; flow:established,to_server; modbus: access write coils, address 12; classtype:policy-violation; priority:1; metadata:cm_usecase co2_shutoff_reset; sid:9000172; rev:2;)
 alert modbus ![10.20.30.10] any -> 10.20.10.12 502 (msg:"CM confined-space entry permit (plc-cellar coils 35-40) written from a host other than scada-fuxa"; flow:established,to_server; modbus: access write coils, address 35<>42; classtype:policy-violation; priority:1; metadata:cm_usecase vessel_entry_write; sid:9000173; rev:2;)
 
@@ -63,8 +67,8 @@ alert modbus ![10.20.30.10] any -> 10.20.10.12 502 (msg:"CM confined-space entry
 # The content is encrypted, so this sees sessions, not requests. The Zeek script
 # adds a size test that tells a program upload from a status call.
 
-alert tcp ![10.20.30.12] any -> 10.20.10.0/24 8443 (msg:"CM OpenPLC REST session from a host other than the EWS"; flow:established,to_server; threshold:type limit, track by_src, count 1, seconds 300; classtype:policy-violation; priority:1; metadata:cm_usecase plc_rest; sid:9000150; rev:1;)
-alert tcp 10.20.30.12 any -> 10.20.10.0/24 8443 (msg:"CM OpenPLC REST session from the EWS (program upload or start/stop)"; flow:established,to_server; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase plc_rest_baseline; sid:9000151; rev:1;)
+alert tcp ![10.20.30.12] any -> 10.20.10.0/24 8443 (msg:"CM OpenPLC REST session from a host other than the EWS"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:policy-violation; priority:1; metadata:cm_usecase plc_rest; sid:9000150; rev:2;)
+alert tcp 10.20.30.12 any -> 10.20.10.0/24 8443 (msg:"CM OpenPLC REST session from the EWS (program upload or start/stop)"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase plc_rest_baseline; sid:9000151; rev:2;)
 
 # --- OPC UA to plc-brewhouse and Telnet to relay-main ------------------------------
 # plc-brewhouse serves OPC UA (TCP 4840) to scada-fuxa; the EWS may browse it. A
@@ -73,8 +77,8 @@ alert tcp 10.20.30.12 any -> 10.20.10.0/24 8443 (msg:"CM OpenPLC REST session fr
 # and the EWS, are unexpected. relay-main's ot-sim Telnet shell (TCP 23) is reachable
 # only from FIELD-PWR (DESIGN.md 10.4): any session to it is lateral movement.
 
-alert tcp ![10.20.30.10,10.20.30.12] any -> 10.20.10.11 4840 (msg:"CM OPC UA session to plc-brewhouse from a host other than scada-fuxa or the EWS"; flow:established,to_server; content:"|48 45 4c|"; depth:3; classtype:policy-violation; priority:1; metadata:cm_usecase opcua_client; sid:9000141; rev:1;)
-alert tcp ![10.20.30.10,10.20.30.12] any -> 10.20.10.11 4840 (msg:"CM OPC UA WriteRequest to plc-brewhouse from a host other than scada-fuxa or the EWS"; flow:established,to_server; content:"MSGF"; content:"|01 00 a1 02|"; distance:20; within:4; classtype:policy-violation; priority:1; metadata:cm_usecase opcua_write; sid:9000142; rev:1;)
+alert tcp ![10.20.30.10,10.20.30.12] any -> 10.20.10.11 4840 (msg:"CM OPC UA session to plc-brewhouse from a host other than scada-fuxa or the EWS"; flow:established; content:"|48 45 4c|"; depth:3; classtype:policy-violation; priority:1; metadata:cm_usecase opcua_client; sid:9000141; rev:2;)
+alert tcp ![10.20.30.10,10.20.30.12] any -> 10.20.10.11 4840 (msg:"CM OPC UA WriteRequest to plc-brewhouse from a host other than scada-fuxa or the EWS"; flow:established; content:"MSGF"; content:"|01 00 a1 02|"; distance:20; within:4; classtype:policy-violation; priority:1; metadata:cm_usecase opcua_write; sid:9000142; rev:2;)
 alert tcp any any -> 10.20.16.20 23 (msg:"CM Telnet session to relay-main (the ot-sim admin shell on FIELD-PWR)"; flow:to_server; flags:S; threshold:type limit, track by_src, count 1, seconds 300; classtype:attempted-admin; priority:1; metadata:cm_usecase relay_telnet; sid:9000143; rev:1;)
 
 # --- BACnet: WriteProperty only from bas-fuxa or the EWS --------------------------
@@ -163,7 +167,7 @@ alert ip [10.20.11.0/24,10.20.12.0/24,10.20.13.0/24,10.20.14.0/24,10.20.15.0/24,
 # dmz-jump only.
 
 alert udp any any -> 10.10.20.10 51820 (msg:"CM WireGuard handshake initiation to dmz-vpn (vendor tunnel)"; dsize:148; content:"|01 00 00 00|"; depth:4; threshold:type limit, track by_src, count 1, seconds 120; classtype:misc-activity; priority:3; metadata:cm_usecase vendor_session; sid:9000160; rev:1;)
-alert tcp 10.99.0.0/24 any -> 10.10.20.11 443 (msg:"CM vendor tunnel address reached the Guacamole login on dmz-jump"; flow:to_server,established; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase vendor_session; sid:9000161; rev:1;)
+alert tcp 10.99.0.0/24 any -> 10.10.20.11 443 (msg:"CM vendor tunnel address reached the Guacamole login on dmz-jump"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase vendor_session; sid:9000161; rev:2;)
 alert ip 10.99.0.0/24 any -> !10.10.20.11 any (msg:"CM vendor tunnel traffic to a host other than dmz-jump"; threshold:type limit, track by_src, count 1, seconds 300; classtype:policy-violation; priority:1; metadata:cm_usecase vendor_session; sid:9000162; rev:1;)
-alert tcp 10.10.20.11 any -> 10.20.30.12 [3389,22] (msg:"CM session from dmz-jump to the EWS (vendor session)"; flow:to_server,established; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase vendor_session; sid:9000163; rev:1;)
-alert tcp ![10.10.20.11] any -> 10.20.30.12 [3389,22] (msg:"CM RDP or SSH to the EWS from a host other than dmz-jump"; flow:to_server,established; threshold:type limit, track by_src, count 1, seconds 300; classtype:policy-violation; priority:1; metadata:cm_usecase vendor_session; sid:9000164; rev:1;)
+alert tcp 10.10.20.11 any -> 10.20.30.12 [3389,22] (msg:"CM session from dmz-jump to the EWS (vendor session)"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase vendor_session; sid:9000163; rev:2;)
+alert tcp ![10.10.20.11] any -> 10.20.30.12 [3389,22] (msg:"CM RDP or SSH to the EWS from a host other than dmz-jump"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:policy-violation; priority:1; metadata:cm_usecase vendor_session; sid:9000164; rev:2;)

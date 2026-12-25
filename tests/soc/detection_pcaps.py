@@ -403,9 +403,24 @@ def mirrored(source: Path, path: Path) -> tuple[int, int]:
     return len(kept), dropped
 
 
-def without_handshakes(source: Path, path: Path) -> None:
-    """Write ``source`` as a sensor sees it that started after its sessions did."""
-    wrpcap(str(path), [packet for packet in rdpcap(str(source)) if not (TCP in packet and "S" in packet[TCP].flags)])
+def without_handshakes(source: Path, path: Path, server_first: bool = False) -> None:
+    """Write ``source`` as a sensor sees it that started after its sessions did. With
+    ``server_first``, the first packet of each session is an acknowledgment of the server."""
+    out: list = []
+    seen: set[tuple[str, int, str, int]] = set()
+    for packet in rdpcap(str(source)):
+        if TCP in packet:
+            ip, tcp = packet[IP], packet[TCP]
+            if "S" in tcp.flags:
+                continue
+            session = (ip.src, tcp.sport, ip.dst, tcp.dport)
+            if server_first and session not in seen:  # a session's first packet left is the client's
+                ack = ethernet() / IP(src=ip.dst, dst=ip.src) / TCP(sport=tcp.dport, dport=tcp.sport, flags="A", seq=tcp.ack, ack=tcp.seq)
+                ack.time = packet.time
+                out.append(ack)
+            seen |= {session, (ip.dst, tcp.dport, ip.src, tcp.sport)}
+        out.append(packet)
+    wrpcap(str(path), out)
 
 
 def open_sessions_pcap(path: Path, server_first: bool) -> None:
