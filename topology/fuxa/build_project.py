@@ -494,10 +494,19 @@ def linear_scale(divisor: int | None) -> dict[str, Any] | None:
     return {"mode": "linear", "rawLow": 0, "rawHigh": divisor, "scaledLow": 0, "scaledHigh": 1}
 
 
+#: The count attributes of a PackML machine. FUXA stores them: the historian's three-year
+#: records bucket is a copy of what FUXA stored (DESIGN.md 12.4), and the packaging counts
+#: are in it (``historian.recordsTags`` of the cherrymountain app).
+COUNT_ATTRS: tuple[str, ...] = (".PACKML.PROCESSED", ".PACKML.DEFECTIVE")
+
+
 def convert_plant_tag(dev: PlantDevice, tag: PlantTag, trended: frozenset[str] = frozenset()) -> FuxaTag:
     """A FUXA tag for any device type of the full and lite tag lists. FUXA stores
-    the analog process values, and any other tag a trend draws (``trended``, by id)."""
-    daq: bool = (tag.name.endswith(".PV") and is_analog(tag)) or tag.id in trended
+    the analog process values, the packaging counts, and any other tag a trend draws
+    (``trended``, by id)."""
+    daq: bool = (
+        (tag.name.endswith(".PV") and is_analog(tag)) or tag.name.endswith(COUNT_ATTRS) or tag.id in trended
+    )
     tag_type: str = tag.type
     memaddress: str | None = tag.memaddress
     by_driver: bool = dev.type == "ModbusTCP"
