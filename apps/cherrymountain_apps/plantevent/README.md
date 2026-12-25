@@ -186,7 +186,7 @@ runs).
 | `sim-ctl has no active C2 client, so no cc tunnel can reach it` | sim-ctl has not booted or miniccc is not running. Check `cc clients`. |
 | `no event was posted: after 60 s of waiting, GET /api/v1/health: ConnectionError` | The tunnel exists but nothing listens on port 8081 in sim-ctl. Check the event API service there. |
 | `no event was posted: after 60 s of waiting, the simulation is starting` | The HELICS federation has not started: the broker still waits for a federate. Check the federates on the `sim-*` hosts, and raise `health_timeout` when they only need more time. |
-| `... the simulation is stalled, its last step was 73.5 s ago`, or another status | The simulation has stopped: see [sim/README.md](../../../sim/README.md). `check_health: false` posts anyway. |
+| `... the simulation is stalled, its last step was 73.5 s ago`, or `... is degraded, nothing comes from building` | The simulation, or the named part of it, has stopped: see [sim/README.md](../../../sim/README.md). `check_health: false` posts anyway. |
 | `POST /api/v1/events: HTTP 400 (<reason>)` | The API refused the event, and the text in parentheses is its reason. The events before it are in `plantevent_<stage>.json`. |
 | `events.0: Input tag 'outage' found using 'event' does not match any of the expected tags` | Unknown event kind. Use one from the table above. |
 | warning `metadata warning for component '<name>': events.0.fvv: unknown key, ignored` | A misspelled field; it is not sent. Fix the key. |

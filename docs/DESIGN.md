@@ -4282,7 +4282,7 @@ sceptre-phenix-apps:
   program ZIP with `debug_map.json`, built by `plc/common/` and committed in
   `topology/phenix-injects/openplc/full/` and `lite/`. The BBMD config is static
   topology injects, not rendered by the app.
-- **Tests.** 361 (296 of the app, 65 of `plantevent`), run on the recorded
+- **Tests.** 362 (296 of the app, 66 of `plantevent`), run on the recorded
   `ci` and `full` experiments. A test fails when a recorded experiment differs
   from what the committed topology, scenario, and workflow give
   (`build_fixtures.py` re-records them), one renders every host of the full
@@ -4297,7 +4297,7 @@ sceptre-phenix-apps:
   ([§15.7](#157-images)), but no VM has run them.
 - **Per-experiment secrets.** Besides the service passwords, the app generates
   the vendor persona (`ridgeline.env`) and replaces the scenario's WireGuard
-  keys at configure ([§13](#13-vendor-remote-access)).
+  keys ([§13](#13-vendor-remote-access)).
 - **FUXA projects.** `topology/fuxa/build_project.py` builds the full and lite projects
   for scada-fuxa and bas-fuxa (every device type, the process graphics, a
   generated table per device, the PLC alarm bits and FUXA's own BACnet alarms).
