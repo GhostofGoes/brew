@@ -104,6 +104,8 @@ KETTLE_RINSE_L: float = 5.0 * DRAIN_LPM
 KNOCKOUT_MIN_L: float = 500.0
 #: Wort that must have run off a mash before the brewer grains out, L.
 GRAIN_OUT_MIN_RUNOFF_L: float = 1000.0
+#: What the grist case takes, in grain bills.
+GRIST_CASE_BILLS: float = 1.02
 #: How long the mill must run beside an idle, full vessel before the brewer dumps
 #: it for the new brew, s (a short start of the mill is not one).
 ABORT_CLEAR_S: float = 120.0
@@ -902,8 +904,10 @@ class BrewhouseFederate(Federate):
         )
         p.mill_hz += max(min(target - p.mill_hz, 5.0 * dt), -5.0 * dt)
         if p.mill_hz > 1.0 and self.on("mill.auger_run"):
-            kg = 0.6 * p.mill_hz / 60.0 * dt
-            kg = min(kg, p.silo_kg)
+            # The case holds one grain bill; full, it stops the feed. So the grist of a
+            # brew that was aborted after its milling goes into the next one.
+            room = GRIST_CASE_BILLS * self.recipe.grain_kg - p.grist_kg
+            kg = min(0.6 * p.mill_hz / 60.0 * dt, p.silo_kg, max(room, 0.0))
             p.silo_kg -= kg
             p.grist_kg += kg
 
