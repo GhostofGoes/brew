@@ -299,8 +299,8 @@ script that fails three runs in a row raises the *Engine*
 alarm. Every hold names its cause on the Status line, and Restart or Abort clears
 it.
 
-`tests/` runs the generated script under Node (22 or newer) against a stub of
-FUXA's script API and a simulator of plc-brewhouse and of plc-cellar's knockout inlets:
+`tests/` runs the generated script under Node 24 against a stub of FUXA's script API and
+a simulator of plc-brewhouse and of plc-cellar's knockout inlets:
 
 ```shell
 python3 -m pytest topology/fuxa/tests         # from the repository root

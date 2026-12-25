@@ -122,7 +122,7 @@ caption in the README says which.
 - Python 3.12 with the repository's test dependencies (pydantic, websockets,
   opendssdirect, so that `viz` and `sim` import; the viz and sim `pyproject.toml`
   files list them). Put that environment's `bin` first on `PATH`, or set `PYTHON`.
-- Node 22 and the `playwright` package with its Chromium (`NODE_PATH` must find it).
+- Node 24 and the `playwright` package with its Chromium (`NODE_PATH` must find it).
 - A FUXA 1.3.6 checkout with its `node_modules` (the `server/` directory of
   `frangoteam/FUXA` at the commit `images/cm-fuxa.yml` pins, after `npm install`;
   `npm ci` refuses the lockfile of that release).

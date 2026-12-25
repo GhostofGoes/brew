@@ -3533,8 +3533,8 @@ brewhouse PLC serves OPC UA cannot fall back to it.
 **Version and build**
 
 - Pin FUXA exactly. `cm-fuxa` builds the v1.3.6 release (commit `56f97035`)
-  from source on Node.js 22, the line FUXA's documentation names and its own Docker
-  image is built on. The ci integration test runs the published 1.3.6 image.
+  from source on Node.js 24. The ci integration test runs the published 1.3.6 image,
+  which has Node.js 22.
 - The pin is a release and not a commit of FUXA's `master`, which has two later
   changes of interest: an OPC UA driver that monitors a tag again after its first
   attempt failed, and a lockfile that `npm ci` accepts. Neither gap hits this range.
@@ -3546,9 +3546,14 @@ brewhouse PLC serves OPC UA cannot fall back to it.
   image build gets fixed package versions without `npm ci`
   ([images/README.md](../images/README.md#cm-fuxa)). Both changes come with the next
   release ([FUTURE_WORK.md](FUTURE_WORK.md)).
-- Node.js stays on its 22 line, which is maintained until 2027-04-30, for the same
-  reason: FUXA is built and documented on it, and no defect of 22.24.0 that a later
-  line fixes was found to affect this server.
+- Node.js is on its 24 line, which gets fixes until 2028-04-30. FUXA's documentation
+  names the 22 line and its own Docker image is built on it, but that line ends on
+  2027-04-30. FUXA 1.3.6 ran on Node.js 24.24.0 in Docker with both generated projects
+  of the full variant: against OpenPLC v4.3.2 with the five PLC programs, against the
+  range's BACnet module, and with InfluxDB 2. The values it showed were those that
+  independent clients read, and its service restarted cleanly. The dev container has
+  the same release, so CI tests the batch engine on the Node.js that runs it in the
+  range.
 - The drivers (Modbus, OPC UA, S7, BACnet) are not baked into FUXA: they are
   optional npm packages, about 90 MB for `modbus-serial`, `node-opcua`, `node-snap7`,
   and `node-bacnet`. The image build installs the four into
@@ -5014,7 +5019,7 @@ the simulation does not run.
 | Image | Base | Contents | Notes |
 |---|---|---|---|
 | `cm-openplc` | noble minbase | OpenPLC v4.3.2 runtime (native install, with a patch of its S7 server) and the build toolchain (the runtime compiles uploads on the VM); the topology injects the provisioning script and unit | Program ZIPs are built outside the image by `plc/common/build_zip.sh` (the ci ZIP by `plc/plc-cellar/build_zip.sh`). No v3 image: the spike chose v4 |
-| `cm-fuxa` | noble minbase | Node 22, FUXA pinned by commit (the v1.3.6 release), drivers installed into `server/node_modules` at build, where FUXA loads them from (`modbus-serial@8.0.25`, `node-opcua@2.190.0`, `node-snap7@1.0.9`, `node-bacnet@0.2.4`), `fuxa.service`, Wazuh agent; the topology injects the project-import script and its unit | Used by scada-fuxa and bas-fuxa |
+| `cm-fuxa` | noble minbase | Node 24, FUXA pinned by commit (the v1.3.6 release), drivers installed into `server/node_modules` at build, where FUXA loads them from (`modbus-serial@8.0.25`, `node-opcua@2.190.0`, `node-snap7@1.0.9`, `node-bacnet@0.2.4`), `fuxa.service`, Wazuh agent; the topology injects the project-import script and its unit | Used by scada-fuxa and bas-fuxa |
 | `cm-otsim` | noble minbase | Pinned `patsec/ot-sim` built from source (pyzmq built from source, C++ DNP3 module, the E2E DNP3 master, the four Go modules the range runs), HELICS, systemd unit; the app renders the nftables MGMT policy. BACpypes3 and pydantic sit in the venv of ot-sim's Python modules for the BACnet module, which the app injects ([§16](#16-new-and-extended-software)) | Replaces the prebuilt focal image, which has no service unit. One image for every ot-sim node, DNP3 included ([§12.3](#123-ot-sim-field-devices)) |
 | `cm-sim` | noble minbase, 16G | HELICS 3.6 + pyhelics, OpenDSSDirect.py (`~=0.9.4`), SimPy, cherrymountain_sim, cm-viz with its vendored three.js and `websockets` 17 ([§15.10](#1510-white-cell-3d-view-cm-viz)), chrony, nftables. The models do not use CoolProp or pvlib, and SciPy, PackMLpy, and `ht` are needed only by the tests ([§9.6](#96-implementation-status-and-validation)). Single-node OpenSearch 3.10 (ground truth, security plugin off) and Grafana 13 with the OpenSearch data source plugin, started only where the app injects `ground-truth.env` (sim-ctl in full and lite) | Built |
 | `cm-historian` | noble minbase | InfluxDB 2 OSS, Telegraf, Grafana, Mosquitto, Wazuh agent | |

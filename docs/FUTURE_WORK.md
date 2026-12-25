@@ -486,8 +486,7 @@ These are open too:
   `npm ci` for the server. Then drop the two `npm update` lines of `cm-fuxa.yml` if the new
   lockfile holds at least those versions. Its BACnet driver also writes multi-state objects: test a
   write of the occupancy mode, then add the type to `FUXA_BACNET_WRITABLE` in
-  `plantgen/render.py`. Move Node.js at the same time, before its 22 line ends on
-  2027-04-30; FUXA 1.3.6 with the four drivers also ran on Node 24.22.3.
+  `plantgen/render.py`.
 - **HELICS 3.7.** Its Python wheel is not out (3.6.1 is the newest on PyPI). Test
   it when it is: 3.7.1 limits the symbols that its bundled ZeroMQ exports, which
   may end the source build of pyzmq in `cm-otsim`. ot-sim's `setup.py` has to

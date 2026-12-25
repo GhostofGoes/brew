@@ -332,7 +332,7 @@ plc-power (`tests/plc_power_model.py`, a Python transcription of the program, an
 `ctypes`, so what runs is the program as OpenPLC would compile it):
 
 ```shell
-plc/common/build_zip.sh plc-power --variant full    # once: clones and builds the pinned strucpp (needs Node 22+)
+plc/common/build_zip.sh plc-power --variant full    # once: clones and builds the pinned strucpp (needs Node 24)
 python -m pytest tests/test_plc_power.py tests/test_plant.py
 ```
 

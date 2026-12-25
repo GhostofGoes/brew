@@ -136,8 +136,8 @@ prek installs the hook tools itself (Python, Node). These hooks need something o
 | `hadolint-docker` (Dockerfiles) | Docker, which pulls the pinned hadolint image | [Docker Engine](https://docs.docker.com/engine/install/) |
 | `cm-systemd-units` (systemd units) | `systemd-analyze` | `sudo apt-get install systemd` |
 | `desktop-file-validate` (`.desktop` files) | `desktop-file-validate` | `sudo apt-get install desktop-file-utils` |
-| `cm-fuxa-batch-tests` (FUXA batch engine) | Node 22 or newer | [Node.js](https://nodejs.org/) |
-| `cm-sim-tests`, `cm-fuxa-batch-tests` (compiled PLC programs) | Node 22 or newer, g++, and strucpp; without them the tests skip | `plc/common/build_zip.sh --toolchain` builds strucpp |
+| `cm-fuxa-batch-tests` (FUXA batch engine) | Node 24 | [Node.js](https://nodejs.org/) |
+| `cm-sim-tests`, `cm-fuxa-batch-tests` (compiled PLC programs) | Node 24, g++, and strucpp; without them the tests skip | `plc/common/build_zip.sh --toolchain` builds strucpp |
 | `cm-soc-tests`, `cm-app-tests` (injected scripts and rules) | `jq`, `nft`, `suricata`, and `dnsmasq`; without them the tests skip | `sudo apt-get install jq nftables suricata dnsmasq-base` |
 | `cm-viz-browser-tests` (cm-viz's pages) | Node 22 or newer, and Playwright with its Chromium; without them the test skips | Run it in the dev container: `make container-run CMD='prek run --all-files cm-viz-browser-tests'` |
 

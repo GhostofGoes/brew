@@ -67,8 +67,8 @@ plc/plc-cellar/build_zip.sh --check    # rebuild to a temp file; fail if the com
    timestamps, so the same inputs give the same ZIP.
 
 `build_zip.sh` clones and builds strucpp into
-`${XDG_CACHE_HOME:-~/.cache}/cherrymountain/` on first use (git, Node 22 or
-later, npm); set `STRUCPP` to use an existing checkout, which must be at the
+`${XDG_CACHE_HOME:-~/.cache}/cherrymountain/` on first use (git, Node 24,
+npm); set `STRUCPP` to use an existing checkout, which must be at the
 pinned commit. Run it after every change to `plant.yaml` or the program, and
 after `python -m plantgen` and `python sync.py`. `sync.py --check` fails
 when the ZIP's `defines.h` MD5 or its `conf/` files are stale, without needing

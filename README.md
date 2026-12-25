@@ -1274,8 +1274,8 @@ Run these from the repository root after changing `topology/plant/plant.yaml`:
 python sync.py                                               # embed the generated blocks in the scenarios, copy generated files into topology/phenix-injects/
 python topology/fuxa/build_project.py --all                  # rebuild the FUXA projects (ci; full and lite for scada-fuxa and bas-fuxa)
 python sync.py                                               # ... and copy it (run again after build_project.py)
-plc/plc-cellar/build_zip.sh                                  # rebuild the ci OpenPLC program ZIP (needs Node 22+)
-plc/common/build_zip.sh --all                                # rebuild the full and lite PLC ZIPs (needs Node 22+)
+plc/plc-cellar/build_zip.sh                                  # rebuild the ci OpenPLC program ZIP (needs Node 24)
+plc/common/build_zip.sh --all                                # rebuild the full and lite PLC ZIPs (needs Node 24)
 python -I apps/cherrymountain_apps/cherrymountain/tests/build_fixtures.py  # record the app tests' experiments again
 ```
 
@@ -1293,17 +1293,17 @@ python -m pytest tests/otsim                                 # ot-sim's I/O modu
 python -m pytest tests/brand                                 # the brand scripts of the desktops, Grafana, FUXA, and Guacamole
 python -m pytest tools/arm64                                 # the arm64 image converter
 python -m pytest tools/ci                                    # the CI scripts, and the rules of prek.toml
-python -m pytest topology/fuxa                               # the batch engine under Node (22+) and what the builder writes for it
+python -m pytest topology/fuxa                               # the batch engine under Node 24 and what the builder writes for it
 python sync.py --check                                       # injects and scenarios match plantgen output (ci, full, lite)
 python tools/netcheck/run_netcheck.py                        # IP plan, conduit matrix, routes, rules (full, lite)
 (cd tools/netcheck && python -m pytest)                      # netcheck, sync.py, and BBMD tests
 python topology/fuxa/build_project.py --all --check          # FUXA projects are current
 python plc/plc-cellar/assemble.py                            # PLC program matches alarms.json and the I/O map
-plc/plc-cellar/build_zip.sh --check                          # the committed ZIP is a fresh build (needs Node 22+)
+plc/plc-cellar/build_zip.sh --check                          # the committed ZIP is a fresh build (needs Node 24)
 (cd tests/integration && python -m pytest)                   # ot-sim hand-render equals the phenix app; checks of the Docker test
 ```
 
-The suites skip a test when a tool that it needs is missing: Node 22, g++, and strucpp
+The suites skip a test when a tool that it needs is missing: Node 24, g++, and strucpp
 (`plc/common/build_zip.sh --toolchain` builds it) for the compiled PLC programs, `jq`,
 `nft`, `suricata`, and `dnsmasq` for the injected scripts and configs, Playwright with
 its Chromium for the pages of cm-viz, and Docker with the images of the detection tests. The dev container has all of them but strucpp and
@@ -1369,10 +1369,10 @@ tests/integration/dry_run.sh            # or: tests/integration/dry_run.sh ci
 - **Test suites:** the pytest suites run as hooks too: `cm-plantgen-tests`,
   `cm-sim-tests`, `cm-viz-tests`, `cm-app-tests`, `cm-soc-tests`,
   `cm-bacnet-tests`, `cm-brand-tests`, `cm-netcheck-tests`, `cm-arm64-tests`,
-  `cm-ci-tests`, `cm-fuxa-batch-tests` (which needs Node 22), and
+  `cm-ci-tests`, `cm-fuxa-batch-tests` (which needs Node 24), and
   `cm-viz-browser-tests` (which needs Playwright and has a job of its own in CI). The app hook
   installs phenix-apps from the pinned fork commit. The tests that compile a PLC
-  program need Node 22, g++, and strucpp (`plc/common/build_zip.sh --toolchain`
+  program need Node 24, g++, and strucpp (`plc/common/build_zip.sh --toolchain`
   builds it), and skip without them. In CI, a skipped test fails.
 - **Dry-run start:** the Dry run workflow starts every variant with
   `phenix experiment start --dry-run` on the phenix image of the fork
