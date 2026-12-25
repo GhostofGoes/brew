@@ -5973,6 +5973,25 @@
       "scada_access": "read"
     },
     {
+      "tag": "PKG.KEG.YA01.ALM_STATE",
+      "type": "binary-read",
+      "units": null,
+      "scaling": null,
+      "rio": null,
+      "rio_space": null,
+      "otsim_register": null,
+      "master_fc": null,
+      "master_offset": null,
+      "plc": "plc-packaging",
+      "plc_iec": "%QX1.0",
+      "slave_space": "coil",
+      "slave_read_fc": 1,
+      "slave_pdu_address": 8,
+      "fuxa_memaddress": "000000",
+      "fuxa_address": 9,
+      "scada_access": "read"
+    },
+    {
       "tag": "PKG.KEG.HS01.CMD",
       "type": "binary-read-write",
       "units": null,
