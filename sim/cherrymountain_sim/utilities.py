@@ -20,6 +20,10 @@ pH/conductivity mixing model, stepped at 1 s in wall time.
   through the bas-vent shutoff relay (``co2relay.co2_ok``, de-energize to trip,
   dropped at 30,000 ppm in any area or on loss of detection; DESIGN.md §6.7), so
   it opens only while EP-1 is live, the relay is healthy, and the PLC commands it.
+- **RO.** A 10 gal/min skid fills a 1,000 gal permeate tank, and the brewhouse's
+  cold liquor tank draws from it at up to 30 gal/min. The skid runs on the tank's
+  level. Once the tank is empty the brewhouse gets what the skid makes, and
+  nothing while it stands.
 - **Refrigerant.** The chiller holds 45 lb of R-410A. A ``refrigerant-leak``
   event leaks it (the detector at the chiller reads the mechanical room's
   concentration), ``repair`` stops the leak, and ``recharge`` tops it off and
@@ -101,6 +105,18 @@ CIP_PUMP_KW: float = 1.5
 CIP_RECORDS: int = 20
 #: Boiler: ASME Section IV low-pressure steam, safety valve at the MAWP (psig).
 BOILER_MAWP_PSIG: float = 15.0
+#: The RO skid's permeate, and what the pipe from its tank to the CLT passes, gal/min.
+RO_GPM: float = 10.0
+RO_SUPPLY_GPM: float = 30.0
+#: The permeate tank, L (1,000 gal). It carries a double-brew day's draw, which
+#: comes in steps of up to 30 gal/min, on the skid's 10. Below the second figure
+#: its outlet draws air.
+RO_TANK_L: float = 3785.0
+RO_TANK_MIN_L: float = 20.0
+#: The built-in operator starts the skid below the first level and stops it at the
+#: second, %, as plc-utilities does.
+RO_START_PCT: float = 80.0
+RO_STOP_PCT: float = 95.0
 #: The autopilot reopens the CO2 supply this long after the shutoff relay is
 #: healthy again (the operator's reset after ventilating), s.
 CO2_AUTO_RESET_S: float = 600.0
@@ -326,6 +342,8 @@ class UtilitiesFederate(Federate):
     cip: Cip
     ref: Refrigerant
     ro_running: bool
+    #: RO permeate in the storage tank, L.
+    ro_l: float
 
     def __init__(self, cfg: FederateConfig, clock: SimClock | None = None) -> None:
         super().__init__(cfg, clock)
@@ -339,6 +357,7 @@ class UtilitiesFederate(Federate):
         self.cip = Cip(routes=dict.fromkeys(CIP_ROUTES, False))
         self.ref = Refrigerant()
         self.ro_running = False
+        self.ro_l = 0.9 * RO_TANK_L
 
     @property
     def autopilot(self) -> bool:
@@ -445,12 +464,13 @@ class UtilitiesFederate(Federate):
         self._steam(dt)
         self._air(dt)
         self._co2(dt)
-        self.ro_running = self.on("ro.run") and self.bus("msb")
+        self._ro(dt)
         self._cip(dt)
         self._wastewater(dt)
 
     def _operator(self) -> None:
-        """Built-in wastewater neutralization (the rest holds its defaults)."""
+        """Built-in wastewater neutralization and RO make-up (the rest holds its
+        defaults)."""
         w = self.wwn
         ph = ph_of(w.base_mol / max(w.liters, 1.0))
         a = self.auto
@@ -461,6 +481,9 @@ class UtilitiesFederate(Federate):
             level > WWN_DISCHARGE_HIGH or (w.emptying and level > WWN_DISCHARGE_LOW)
         )
         a["wwn.discharge_valve"] = w.emptying
+        a["ro.run"] = self.ro_pct < RO_START_PCT or (
+            bool(a["ro.run"]) and self.ro_pct < RO_STOP_PCT
+        )
         # The CO2 supply shutoff latches: the operator reopens the valve only
         # once the relay has been healthy for CO2_AUTO_RESET_S (DESIGN.md §6.7).
         a["co2.main_valve"] = not self.co2.latched
@@ -567,6 +590,25 @@ class UtilitiesFederate(Federate):
             c.kg = max(c.kg - slpm / 60.0 * CO2_KG_PER_SL * dt, 0.0)
         else:
             c.supply_psig = max(c.supply_psig - 2.0 * dt, 0.0)
+
+    def _ro(self, dt: float) -> None:
+        """The skid fills the permeate tank, and the cold liquor tank draws on it. A
+        full tank stops the skid by its own float, whatever the command."""
+        self.ro_running = self.on("ro.run") and self.bus("msb") and self.ro_l < RO_TANK_L
+        net = (RO_GPM if self.ro_running else 0.0) - self.input("brewhouse/ro.draw_gpm", 0.0)
+        self.ro_l = min(max(self.ro_l + net * LPM_PER_GPM / 60.0 * dt, 0.0), RO_TANK_L)
+
+    @property
+    def ro_pct(self) -> float:
+        """Level of the permeate tank, %."""
+        return 100.0 * self.ro_l / RO_TANK_L
+
+    @property
+    def ro_supply_gpm(self) -> float:
+        """What the brewhouse can draw: from the tank, or what the skid makes."""
+        if self.ro_l > RO_TANK_MIN_L:
+            return RO_SUPPLY_GPM
+        return RO_GPM if self.ro_running else 0.0
 
     def _cip(self, dt: float) -> None:
         c = self.cip
@@ -745,9 +787,10 @@ class UtilitiesFederate(Federate):
             "co2.tank_level_pct": 100.0 * c.kg / c.capacity_kg,
             "co2.supply_psig": c.supply_psig,
             "co2.valve_open": c.valve_open,
-            "ro.permeate_gpm": 10.0 if self.ro_running else 0.0,
+            "ro.permeate_gpm": RO_GPM if self.ro_running else 0.0,
             "ro.conductivity_us": 12.0 if self.ro_running else 0.0,
             "ro.running": self.ro_running,
+            "permeate.level_pct": self.ro_pct,
             "wwn.level_pct": 100.0 * w.liters / w.capacity_l,
             "wwn.ph": self.ph,
             "wwn.high_level": w.liters > 0.9 * w.capacity_l,
@@ -772,6 +815,8 @@ class UtilitiesFederate(Federate):
                 return self.blr.psig
             case "air.psig":
                 return self.air.psig
+            case "ro.supply_gpm":
+                return self.ro_supply_gpm
             case "co2.supply_psig":
                 return self.co2.supply_psig
             case "load.boiler.kw":

@@ -452,6 +452,33 @@ def test_a_stopped_glycol_pump_raises_an_alarm(
     assert b.plc.get("UTL_GLY_PT01_ALM_LOW") == alarm
 
 
+# -- the RO skid --------------------------------------------------------------------
+
+
+def test_the_ro_skid_runs_on_the_level_of_its_tank(template: st_engine.CompiledPlc) -> None:
+    """The program commanded the skid on for good: it made 14,400 gal on a day on
+    which the brewhouse took nothing."""
+    plc = template.fresh()
+    link = PlcLink("plc-utilities", plc, GENERATED / "tags.json")
+    lf = LocalFederation(HelicsConfig.load(GENERATED / "helics.json"), ["utilities"], [link])
+    fed = lf.feds["utilities"]
+    assert isinstance(fed, UtilitiesFederate)
+    lf.run(600)
+    assert not fed.autopilot and not fed.ro_running and fed.ro_pct == pytest.approx(90.0, abs=2.0)
+    lf.values["brewhouse/ro.draw_gpm"] = 30.0  # the cold liquor tank fills
+    while not fed.ro_running:
+        lf.step(1.0)
+    assert fed.ro_pct == pytest.approx(80.0, abs=0.2)
+    lf.run(300)
+    assert fed.ro_running and fed.ro_pct < 80.0
+    lf.values["brewhouse/ro.draw_gpm"] = 0.0
+    while fed.ro_running:
+        lf.step(1.0)
+    assert fed.ro_pct == pytest.approx(95.0, abs=0.2)
+    lf.run(600)
+    assert not fed.ro_running
+
+
 # -- the CO2 supply shutoff ---------------------------------------------------------
 
 
