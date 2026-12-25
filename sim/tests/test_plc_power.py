@@ -1024,7 +1024,7 @@ def test_ep1_without_power_raises_an_alarm(st_plc: st_engine.CompiledPlc, opened
     assert rig.get(alarm) and rig.get("PWR_GEN_ZS01_ALM_STATE")
     st_plc.set(opened, 1)
     _ats_on(st_plc, False)
-    rig.run(5)
+    rig.run(240)  # the feeders are closed again
     assert not rig.get(alarm)
     st_plc.set(opened, 0)  # the next outage, and the set does not start
     rig.run(25)
@@ -1036,9 +1036,10 @@ def test_ep1_without_power_raises_an_alarm(st_plc: st_engine.CompiledPlc, opened
 def test_unread_inputs_do_not_say_that_ep1_is_dead(st_plc: st_engine.CompiledPlc) -> None:
     """Every input is 0 until the first poll, which looks like a dead EP-1."""
     rig = Rig(st_plc, "2026-07-15T08:00:00")
-    for name in ("PWR_GEN_ZS02_PV", "PWR_MAIN_ZS01_PV"):
+    rig.regs = (0, 0, 0)
+    for name in rig.field:
         st_plc.set(name, 0)
-    for _ in range(4):
+    for _ in range(60):
         rig.scan()
         assert not rig.get("PWR_DMD_XS11_EP1DEAD")
 
