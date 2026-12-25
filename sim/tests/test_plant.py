@@ -277,6 +277,18 @@ def test_the_economizer_takes_the_first_cooling_stage(
         assert vals["building/bas-rtu-taproom.supply_air_f"] < vals["building/bas-rtu-taproom.zone_temp_f"] - 5.0
 
 
+def test_the_fans_draw_nothing_with_their_bus_dead(full: HelicsConfig) -> None:
+    """The ground truth showed the kilowatts of fans that stood."""
+    fed = build(full, "building")
+    assert isinstance(fed, BuildingFederate)
+    for point in ("purge_fan_1", "area_exhaust", "mua_enable"):
+        fed.write(f"bas-vent.{point}", 1.0)
+    # 3 kW, and the kettle exhaust at its idle speed
+    assert fed.values()["building/load.fans.kw"] == pytest.approx(3.0, abs=0.05)
+    fed.apply_input("power/bus.ep1.energized", 0.0)
+    assert fed.values()["building/load.fans.kw"] == 0.0
+
+
 def test_the_defrost_heater_is_off_with_its_bus_dead(full: HelicsConfig) -> None:
     """The heater warmed the cold room in an outage without a genset, and its
     kilowatt was on the dead bus."""
