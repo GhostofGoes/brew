@@ -395,7 +395,7 @@ class BuildingFederate(Federate):
         heat = c.ua * (20.0 - c.temp_c) + (
             c.ua_door * (20.0 - c.temp_c) if door else 0.0
         )
-        heat += 1000.0 if defrost else 0.0
+        heat += 1000.0 if defrost and self.bus("ep1") else 0.0  # an electric heater
         heat -= c.q_ref_w if c.compressor else 0.0
         c.temp_c += heat / c.capacity_j_k * dt
         _ = t_out  # the cold room sits inside the conditioned building
@@ -547,6 +547,8 @@ class BuildingFederate(Federate):
             case "load.rtu.kw":
                 return self.tap.power_kw
             case "load.coldroom.kw":
+                if not self.bus("ep1"):
+                    return 0.0
                 return (2.2 if self.cold.compressor else 0.0) + (
                     1.0 if self.on("bas-coldroom.defrost") else 0.3
                 )

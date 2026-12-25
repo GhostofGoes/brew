@@ -271,6 +271,25 @@ def test_the_economizer_takes_the_first_cooling_stage(
         assert vals["building/bas-rtu-taproom.supply_air_f"] < vals["building/bas-rtu-taproom.zone_temp_f"] - 5.0
 
 
+def test_the_defrost_heater_is_off_with_its_bus_dead(full: HelicsConfig) -> None:
+    """The heater warmed the cold room in an outage without a genset, and its
+    kilowatt was on the dead bus."""
+    warmed: dict[int, float] = {}
+    for hour in (6, 7):  # a defrost starts at 06:00, none at 07:00
+        fed = build(full, "building")
+        assert isinstance(fed, BuildingFederate)
+        fed.clock = fed.clock.model_copy(update={"start": fed.clock.start.replace(hour=hour, minute=0)})
+        fed.rng.random = lambda: 1.0  # type: ignore[method-assign]  # nobody opens the door
+        fed.apply_input("power/bus.ep1.energized", 0.0)
+        before = fed.cold.temp_c
+        for _ in range(110):
+            fed.step(10.0)
+            assert fed.values()["building/load.coldroom.kw"] == 0.0
+        assert fed.on("bas-coldroom.defrost") is (hour == 6)
+        warmed[hour] = fed.cold.temp_c - before
+    assert warmed[6] == pytest.approx(warmed[7]) and warmed[7] > 0.0
+
+
 def test_taproom_and_cold_room_hold_setpoints(full: HelicsConfig) -> None:
     """On a hot afternoon RTU-1 holds the taproom near 74 °F and the cold room
     stays near 36 °F."""
