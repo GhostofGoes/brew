@@ -3,8 +3,9 @@
 # parsers log the plant's protocols?
 #   CM_EVIDENCE_DIR=evidence ./docker_fit.sh
 # Built for a GitHub-hosted ubuntu-24.04 runner (4 vCPU, 16 GB RAM, ~14 GB free
-# disk before the cleanup below). Stages:
-#   1. free disk, build a Modbus/TCP + DNP3 + BACnet/IP pcap (make_pcap.py);
+# disk before the cleanup below). On another machine the cleanup does not run, so
+# the disk needs room for the images (about 9 GB with FULL_STACK=1). Stages:
+#   1. free disk (on a CI runner only), build a Modbus/TCP + DNP3 + BACnet/IP pcap (make_pcap.py);
 #   2. Malcolm's Zeek image on the pcap, asserting on the Zeek log files;
 #   3. only with FULL_STACK=1: a trimmed Malcolm stack (OpenSearch, Logstash,
 #      Filebeat, pcap-monitor, Zeek offline, Suricata offline, Arkime,
@@ -57,11 +58,17 @@ log "runner: $(nproc) vCPU, $(free -m | awk '/^Mem:/ {print $2}') MB RAM"
 df -h / /mnt 2>&1 | tee "$EV/df-before.txt" >/dev/null
 fact runner "$(nproc) vCPU, $(free -m | awk '/^Mem:/ {print $2}') MB RAM, free disk $(df -h --output=avail / | tail -1 | tr -d ' ') on /"
 
-# 1. Disk: delete preinstalled toolchains Malcolm does not need.
-timeout 600 sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-  /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/lib/jvm /usr/local/share/powershell \
-  /usr/share/swift /opt/az /usr/local/julia* 2>/dev/null || true
-timeout 120 docker system prune -af >/dev/null 2>&1 || true
+# 1. Disk: delete the preinstalled toolchains that Malcolm does not need, and every
+# unused Docker image. Only a CI runner is thrown away afterwards; never do this to
+# somebody's own machine.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  timeout 600 sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+    /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/lib/jvm /usr/local/share/powershell \
+    /usr/share/swift /opt/az /usr/local/julia* 2>/dev/null || true
+  timeout 120 docker system prune -af >/dev/null 2>&1 || true
+else
+  log "not a CI runner: the disk cleanup is skipped"
+fi
 df -h / | tee "$EV/df-after-cleanup.txt" >/dev/null
 fact free_disk_after_cleanup "$(df -h --output=avail / | tail -1 | tr -d ' ')"
 
