@@ -524,6 +524,26 @@ export const scenarios = {
     });
   },
 
+  // A project that is POSTed into a running FUXA keeps the Node process, and with it the
+  // state object of the engine before it. That one may lack a member of this engine: every
+  // tick of a running phase then failed, and the phase had no time limit.
+  async a_newer_engine_does_not_use_the_old_ones_state(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(1);
+      await r.until(() => r.tag('BATCH.PHASE_NAME') === 'BOIL', 8 * HOUR, 'the boil');
+      await r.run(60);
+      delete global.__cmBatch.v;
+      delete global.__cmBatch.dark;
+      delete global.__cmBatch.ids.service;
+      await r.run(600);
+      assert.equal(r.tag('BATCH.ALM_ENGINE'), 0);
+      assert.equal(global.__cmBatch.errors, 0);
+      await r.until(() => r.state === COMPLETE, 8 * HOUR, 'the batch to complete');
+      assert.equal(r.tag('BATCH.ALM_ENGINE'), 0);
+      assert.deepEqual(r.phases(), WHOLE_BREW);
+    });
+  },
+
   // An outage in the boil: neither it nor the load shed after it counts against the phase,
   // but a phase that hangs with the power on still times out, and so does one with no
   // power for longer than its own limit (or with a signal that somebody holds there).

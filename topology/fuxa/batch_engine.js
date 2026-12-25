@@ -76,8 +76,12 @@ const PERSIST = ['st', 'step', 'seq_ix', 'resume', 'why', 'number', 'completed',
   'handled', 'fv', 'fv_brews', 'hold_req', 't_batch', 't_phase', 't_step', 't_fv',
   'alm_timeout', 'alm_plc', 'alm_refused', 'alm_nofv', 'alm_engine'];
 
-const G = global.__cmBatch || (global.__cmBatch = {
-  t0: Date.now(), ids: null, busy: 0, lastOk: Date.now(), cmdT: 0, cmdCode: 0,
+// A project POST replaces this script and keeps the Node process, and so `global`: raise
+// VERSION when a member below or a name in CFG.names changes, or the new engine works
+// with the old one's object.
+const VERSION = 2;
+const G = global.__cmBatch && global.__cmBatch.v === VERSION ? global.__cmBatch : (global.__cmBatch = {
+  v: VERSION, t0: Date.now(), ids: null, busy: 0, lastOk: Date.now(), cmdT: 0, cmdCode: 0,
   refuseT: 0, zeroT: 0, seen: false, errors: 0, logged: {}, dark: { phase: 0, s: 0, at: 0 },
 });
 const log = (msg) => console.log('[cmBatchEngine] ' + msg);
