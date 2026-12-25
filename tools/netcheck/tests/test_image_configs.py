@@ -3,8 +3,8 @@
 A build takes about 20 minutes and boots nothing, so a mistake in what a script
 writes into the image shows only on a running range. These tests hold what went
 wrong once: the OpenPLC Editor's launcher, the default browser, packages that
-pip picks by itself, and drop-ins that the unit lint did not read. They also hold
-the ot-sim of the integration test to the one of the image.
+pip picks by itself, root's SSH login, and drop-ins that the unit lint did not
+read. They also hold the ot-sim of the integration test to the one of the image.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ ROOT: Path = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools" / "lint"))
 
 import check_units  # noqa: E402
-from image_scripts import Unit, embedded_units, own_scripts  # noqa: E402
+from image_scripts import Unit, embedded_units, load_image, own_scripts  # noqa: E402
 
 CONFIGS: list[Path] = sorted((ROOT / "images").glob("cm-*.yml"))
 EWS: Path = ROOT / "images" / "cm-ews.yml"
@@ -104,6 +104,27 @@ def test_the_default_browser_of_the_ews_is_chromium() -> None:
     for defaults in ("/etc/xdg/xfce4/helpers.rc", "/etc/xdg/xdg-xubuntu/xfce4/helpers.rc"):
         assert defaults in text
     assert "x-www-browser gnome-www-browser" in text
+
+
+# --- sshd: no image lets root in over the network -----------------------------
+
+
+def test_no_image_lets_root_or_an_empty_password_in_over_ssh() -> None:
+    """The phenix default makes root's password empty and opens root's SSH login, and no
+    firewall is between two hosts of one zone: a technician on the EWS was one
+    `ssh root@10.20.30.10` away from the SCADA server."""
+    servers: list[Path] = [config for config in CONFIGS if "openssh-server" in load_image(config).spec.packages]
+    assert servers
+    plain: set[str] = set()
+    for config in servers:
+        spec = load_image(config).spec
+        assert "INSTALL_SSHD_HARDENING" in spec.script_order, f"{config.name}: root can sign in over SSH"
+        script: str = spec.scripts["INSTALL_SSHD_HARDENING"]
+        settings: list[str] = _heredoc(script, "/etc/ssh/sshd_config.d/00-cm-hardening.conf").splitlines()
+        assert {"PermitRootLogin no", "PermitEmptyPasswords no"} <= set(settings), config.name
+        if config.stem not in {"cm-ews", "cm-guacamole", "cm-wireguard"}:  # the vendor path has more settings
+            plain.add(script)
+    assert len(plain) == 1, "keep the copies the same"
 
 
 # --- cm-otsim: the same ot-sim everywhere ------------------------------------
