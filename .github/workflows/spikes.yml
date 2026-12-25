@@ -19,8 +19,9 @@ on:
     inputs:
       spikes:
         description: >-
-          Spikes to run, space-separated (empty runs all): vyos-ipsec bbmd-netns
-          bbmd-vyos autotunnel serial serial-pr130 malcolm-docker malcolm-mirror
+          Spikes to run, space-separated: vyos-ipsec bbmd-netns bbmd-vyos
+          autotunnel serial serial-pr130 malcolm-docker malcolm-mirror (empty
+          runs all but serial-pr130, whose patch needs an older phenix-ref)
         type: string
         default: ''
       phenix-ref:
@@ -95,8 +96,11 @@ jobs:
           SPIKES: ${{ inputs.spikes }}
         run: |
           set -euo pipefail
-          all='vyos-ipsec bbmd-netns bbmd-vyos autotunnel serial serial-pr130 malcolm-docker malcolm-mirror'
-          read -r -a want <<<"${SPIKES:-$all}"
+          # serial-pr130 runs only when it is named: its patch does not apply to
+          # the current phenix (spikes/serial/README.md).
+          default='vyos-ipsec bbmd-netns bbmd-vyos autotunnel serial malcolm-docker malcolm-mirror'
+          all="$default serial-pr130"
+          read -r -a want <<<"${SPIKES:-$default}"
           for n in "${want[@]}"; do
             [[ " $all " == *" $n "* ]] || { echo "::error::unknown spike '$n'"; exit 1; }
           done

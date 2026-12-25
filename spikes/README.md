@@ -40,7 +40,9 @@ proof of its answer or the spike workflow still runs it; the others are under
 | ot-sim RTU over serial | go: ot-sim supports RTU natively; 0 errors in about 680 polls; PR 130's serial app also carries it but its link does not survive a VM redeploy | [42543352420](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/42543352420), [42545422322](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/42545422322), [42547389340](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/42547389340) |
 
 The workflow's `serial-pr130` job (spike name `serial-pr130`) applies
-`serial/pr130-serial.patch` to the fork's phenix; it is part of the default set.
+`serial/pr130-serial.patch` to the fork's phenix. The patch does not apply to the
+current head of the fork, so the job is not part of the default set
+([serial/README.md](serial/README.md) says which commits it fits).
 
 ## Retired kits
 
