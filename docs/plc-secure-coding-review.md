@@ -564,6 +564,9 @@ Beyond the 49: the Modbus and S7 servers let a host write every coil and holding
   - `sshd` is installed with `PermitRootLogin yes`, `PermitEmptyPasswords yes` and a deleted root password (`images/cm-openplc.yml:105-112`).
     - Recorded as an accepted lab-only risk (DESIGN.md:3528-3539).
     - DESIGN says `fw-ot` passes TCP 22 only from dmz-jump to the EWS.
+    - Since the review: every image refuses root logins and empty passwords over SSH
+      (`INSTALL_SSHD_HARDENING`), because `fw-ot` does not filter between the PLCs. The
+      passwordless root console stays.
   - Intra-zone CTRL traffic is not filtered (DESIGN.md:2108). I found no host firewall rule for a PLC's CTRL interface. The nftables policy in `render.py:1852-1930` is for the MGMT interface.
   - OpenPLC's REST API on 8443 and its WebSocket debug interface (variable inspection and forcing, behind the admin JWT) are on every PLC. A UDP discovery reply on 33333 carries the stored project name without authentication (`docs/SECURITY.md`). OpenPLC has no option to turn these off.
   - `tcpdump`, `ncat`, `vim` and `build-essential` are in the image. The compiler is needed because the runtime compiles uploaded programs (`cm-openplc.yml:63-65`).
@@ -674,7 +677,7 @@ Beyond the 49: the Modbus and S7 servers let a host write every coil and holding
 | rtu-der DNP3 map exposes breaker commands and setpoints to the utility master | §19, DESIGN.md:4401 | Open (detected) | 14 | field-device level, not in the PLC programs |
 | Modbus and S7 writes from a host other than scada-fuxa or the EWS are a detection use case. The PLC image is writable by protocol | §14, DESIGN.md:3030; §12.5, DESIGN.md:2730; §10.3, DESIGN.md:2108 | Documented limit (detect, not prevent) | 8, 10, 14 | the layout (state beside setpoints) is not discussed |
 | Clearing a permit unlocks an occupied vessel (Suricata 9000173, Zeek `Life_Safety_Write` detect it) | §6.8, DESIGN.md:921-924 | Documented limit | 10, 20 | detection covers permits and the CO2 reset coil only (`cherrymountain.zeek:135-144`) |
-| Passwordless root console and root SSH with empty password on every image, PLCs included | §15.7, DESIGN.md:3528-3539; §13, DESIGN.md:2867-2872 | Decision (accepted lab-only risk) | 13 | `cm-openplc.yml:105-112` |
+| Passwordless root console and root SSH with empty password on every image, PLCs included | §15.7, DESIGN.md:3528-3539; §13, DESIGN.md:2867-2872 | Decision (accepted lab-only risk) | 13 | `cm-openplc.yml:105-112`. Since the review, SSH refuses root and empty passwords on every image; the console is the part that stays |
 | The ci program has alarm on-delays only (no deadband, off-delay, suppression) | §6.5, DESIGN.md:755 | Documented limit | 20 | effect shown in CI-2 |
 | A restart during a diacetyl rest repeats it. A restart early in a crash warms the beer for another rest | §6.3, DESIGN.md:598-600 | Documented limit | 11, 15 | the same effect from one input glitch (F6) is not recorded |
 | Neither the PLCs nor FUXA mark a stale value (TODO: heartbeat, tag age) | DESIGN.md:3685-3689 | Open | 11, 14, 15 | |

@@ -3406,7 +3406,12 @@ detected from session metadata and the EWS's logs, not from request contents
 - **Host access on the vendor path.** `ews`, `dmz-jump`, and `dmz-vpn` refuse
   root and empty-password SSH logins (and `ews`'s xrdp refuses root), so the
   only way in from the tunnel is the vendor account through Guacamole
-  ([§15.7](#157-images)). **Accepted risk:** every image keeps the phenix
+  ([§15.7](#157-images)). Every other image refuses them too, because `fw-ot`
+  filters between the zones and not inside one ([§10.3](#103-conduit-matrix-default-deny-stateful-logged)):
+  a technician on `ews` shares a VLAN with scada-fuxa, historian, and ot-svc.
+  With the phenix default, `ssh root@10.20.30.10` gave that technician the SCADA
+  server, its secrets, and an address from which a write to a life-safety coil
+  raises no alert. **Accepted risk:** every image keeps the phenix
   root console (VNC and cc), which the white cell needs; it is
   reachable only from the phenix host, never over the range network. On `ews`
   root's password is locked: the technicians have ordinary accounts there, and
@@ -3506,15 +3511,15 @@ point for future adversary-emulation scenarios.
      the test traffic re-tagged that way, 19 of the 40 rules fired.
      `topology/phenix-injects/malcolm/cm-suricata.yaml`, which `cm-malcolm-provision`
      puts in Malcolm's `suricata/include-configs/`, sets
-     `vlan.use-for-tracking: false` and `stream.async-oneside: true`, and all 40
-     fire (`tests/soc/test_detection_traffic.py`, Suricata 7.0.3). The file uses
+     `vlan.use-for-tracking: false` and `stream.async-oneside: true`, and every rule
+     fires (`tests/soc/test_detection_traffic.py`, Suricata 7.0.3). The file uses
      dotted keys, because a nested `stream:` block in an included file replaces
      the whole section Malcolm wrote. Zeek keys a connection on addresses and
      ports alone and needs neither. Malcolm's own containers confirm it: with
      the same traffic replayed into a stand-in for the mirror port (a veth pair,
      on which the kernel hands the 802.1Q tag to a capture socket as Open vSwitch
      does), `suricata-live` at 26.10.0 (Suricata 8.0.7) loaded the file and fired
-     all 40 rules, and `zeek-live` raised all 16 notices the test traffic can
+     all 40 rules of that time, and `zeek-live` raised all 16 notices the test traffic can
      raise (the script's other two need a TLS session). Not yet seen on a VM:
      the tags as the mirror app delivers them
      (`tcpdump -e -nn -i phenix vlan` on a routed flow).
@@ -3767,16 +3772,35 @@ explainable events):
   ([§7.5](#75-utility-der-link)). The rules fire on Suricata 7.0.3 and
   Malcolm 26.12.0's 8.0.8 (`tests/soc`); stock `suricata.yaml` disables the
   Modbus and DNP3 parsers, which Malcolm enables by default.
-- A vendor WireGuard or Guacamole session outside an approved window.
+- A vendor WireGuard or Guacamole session outside an approved window: 06:00 to
+  19:00 on weekdays in the manager's local time. phenix sets every VM to UTC at
+  boot, so by default the window is 06:00 to 19:00 **UTC**, which is midnight to
+  13:00 in Denver in summer. An exercise in another zone names it in
+  `CM_WAZUH_TZ` (`topology/phenix-injects/wazuh/cm-wazuh.env`, for example
+  `America/Denver`): `65-wazuh.sh` sets the zone of the manager's VM at each boot and
+  restarts a manager that is already up, because analysisd reads the zone when it
+  starts. In a 4.14.11 container the rules follow the zone
+  (`tests/soc/test_wazuh_manager.py`); the boot hook has not run on a VM.
 - A PLC change through the vendor path: Zeek's
   `PLC_Change_During_Vendor_Session` marks an OpenPLC REST session from the EWS
   during a dmz-jump RDP or SSH session to the EWS, or in the two hours after
   one, so the change is tied to the vendor session even when it was made with
-  `curl` instead of `cm_plc_tool.py`.
+  `curl` instead of `cm_plc_tool.py`. The probes of the state of health check open
+  the same ports (RDP and SSH on the EWS, 8443 on every PLC, 443 on dmz-jump) and
+  close them without a byte. The notice and the sids 9000151, 9000161, and 9000163
+  need data from the client, so a health check raises none of them, and does not use
+  up the rate limit of the real session that follows it (`tests/soc` replays the
+  probes).
 - OPC UA to plc-brewhouse: a session from a host other than scada-fuxa or the
   EWS (sid 9000141) and an OPC UA WriteRequest from one (sid 9000142).
 - Telnet to relay-main's ot-sim admin shell from anywhere (sid 9000143): only
   FIELD-PWR can reach it, so a session is lateral movement.
+- SSH to any host but the EWS (sid 9000165), and a login as root over SSH on any
+  host with an agent (Wazuh rule 100404). `dmz-jump → ews` is the only SSH of the
+  range, and the images refuse root ([§15.7](#157-images)). No firewall sees a
+  session inside a zone. The write detections above go by the source address, so
+  they do not see what a person on scada-fuxa itself writes; these two show the way
+  there.
 - ATS transfer and load-shed events.
 - New hosts on field VLANs.
 - **Life-safety writes** ([§6.7](#67-cellar-co2-life-safety-interlock),
@@ -4239,7 +4263,10 @@ screen too); Wazuh rule 100402 in `expect-wazuh` does. The `plc-status` step als
 reads the upload's log for the start of the new program, because the runtime
 keeps the old one running when it rejects an upload. The
 `expect-malcolm` step matches the start of a Suricata signature or Zeek notice
-name, because Malcolm indexes `rule.name` as a keyword. None of the runs has run
+name, because Malcolm indexes `rule.name` as a keyword. It looks back 30 minutes,
+so also at the run's own health check, whose probes raise none of the names but the
+WireGuard handshake. That name does not prove the session: a tunnel with traffic
+makes a new handshake every two minutes. None of the runs has run
 on a range. Not in them yet: `loop` with `replace` to randomize event times and
 magnitudes, vmstats and hoststats, and a collector stage (OEE from InfluxDB),
 which are [future work](FUTURE_WORK.md#exercise-support). Validate the configs
@@ -4287,20 +4314,21 @@ the simulation does not run.
   ([images/README.md](../images/README.md)).
 - **Root access.** Range images follow the repo convention of a passwordless
   root console (`POSTBUILD_NO_ROOT_PASSWD`, a phenix default kept verbatim),
-  which also turns on root SSH with an empty password. The hosts on the vendor
-  path, `ews`, `dmz-jump` (`cm-guacamole`), and `dmz-vpn` (`cm-wireguard`), add
-  `INSTALL_SSHD_HARDENING`: an `sshd_config.d` drop-in (it wins, because sshd
-  keeps the first value and the include comes first) with `PermitRootLogin no`,
-  `PermitEmptyPasswords no`, no forwarding, and three tries. On the DMZ hosts
-  password logins are off entirely; on `ews` they stay on for the vendor
+  which also turns on root SSH with an empty password. No image keeps that: every
+  config runs `INSTALL_SSHD_HARDENING`, an `sshd_config.d` drop-in (it wins, because
+  sshd keeps the first value and the include comes first) with `PermitRootLogin no`
+  and `PermitEmptyPasswords no`. The firewalls do not separate the hosts of one
+  zone, so a default root login on scada-fuxa, a PLC, or malcolm would be open to
+  each neighbor. The hosts on the vendor path, `ews`, `dmz-jump` (`cm-guacamole`),
+  and `dmz-vpn` (`cm-wireguard`), also allow no forwarding and three tries. On the
+  DMZ hosts password logins are off entirely; on `ews` they stay on for the vendor
   account's Guacamole SSH session, and xrdp refuses root (`AllowRootLogin=false`).
+  That session is the only SSH login between hosts that the range needs.
   The passwordless root console stays on every image but `cm-ews`, for the white
   cell's VNC and cc access: an accepted lab-only risk
   ([§13](#13-vendor-remote-access)). `cm-ews` locks root's password (`passwd -l`),
   because ordinary accounts log in there; its console desktop logs in by itself
   and neither locks nor blanks.
-  The other images keep the default root SSH; they sit behind `fw-ot`, which
-  passes TCP 22 only from `dmz-jump` to `ews`.
 - **Updates.** debootstrap installs from noble's release pocket (April 2024) alone, and
   the phenix Image config has no field for another one. So `INSTALL_UPDATES`, the first
   script of every config and the same text in each, adds `noble-updates` and
@@ -4531,8 +4559,10 @@ vendor's laptop within 30 s of each other: both follow the hierarchy
 from the host's, so they agree unless a VM is paused for a long time. Wazuh's
 approved-window rules (100204, 100205, 100305 to 100308) use the manager's wall
 clock, not the simulation clock, so a demo that moves `clock.start` does not
-move the window; ground truth carries both the wall clock (`@timestamp`) and the
-simulated time (`sim_time`), so it lines up with Wazuh and Malcolm directly.
+move the window. That wall clock is on UTC, as on every VM, unless `CM_WAZUH_TZ`
+names another zone ([§14](#14-blue-team-monitoring)). Ground truth carries both the
+wall clock (`@timestamp`) and the simulated time (`sim_time`), so it lines up with
+Wazuh and Malcolm directly.
 
 **Range security** (the range's own exposure, not the plant's):
 

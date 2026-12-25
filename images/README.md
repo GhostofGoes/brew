@@ -9,10 +9,10 @@ Each file is the stored form of an image (what `phenix config get image/<name>`
 prints). The `POSTBUILD_*` scripts in them are verbatim copies of the defaults
 that `phenix image create` adds (`src/go/api/image/constants.go`), so the lint
 hooks skip them. Only the `INSTALL_*` scripts are ours: `INSTALL_UPDATES`, which is
-the same in every config, and the scripts of the image itself. phenix
-changes a default now and then, and a copy does not follow it. The Images
-workflow warns when they differ. With a checkout of the phenix fork beside this
-repository, this command prints the difference:
+the same in every config, `INSTALL_SSHD_HARDENING` ([SSH hardening](#ssh-hardening)),
+and the scripts of the image itself. phenix changes a default now and then, and a
+copy does not follow it. The Images workflow warns when they differ. With a checkout
+of the phenix fork beside this repository, this command prints the difference:
 
 ```shell
 python3 tools/ci/check_image_defaults.py ../sceptre-phenix/src/go/api/image/constants.go images/cm-*.yml
@@ -424,7 +424,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     with its unit (it writes a line for every tunnel handshake, new endpoint, and
     timeout, which Wazuh reads), and the startup hook. The phenix `wireguard`
     app injects `wg0.conf` and enables `wg-quick@wg0`.
-  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening-on-the-vendor-path),
+  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening),
     with password logins off.
 - **Build:** the commands above, with `<name>` set to `cm-wireguard`.
 - **Used by:** `dmz-vpn`.
@@ -460,7 +460,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     and the settings from `topology/phenix-injects/guacamole/`. TOTP and the recording
     storage extension are inside the pinned `guacamole/guacamole` image, and are
     switched on by environment variables.
-  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening-on-the-vendor-path),
+  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening),
     with password logins off.
 - **Build:** the commands above, with `<name>` set to `cm-guacamole`. The build
   needs internet for Docker Hub, Docker's APT repository, and archive.apache.org.
@@ -639,7 +639,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     creates the technicians' accounts in the group `cm-engineers`, which may
     read the PLC credential in `/etc/default/cm-ews`, so `cm_plc_tool.py` runs
     as the technician.
-  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening-on-the-vendor-path),
+  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening),
     with password logins kept for the vendor account, and xrdp refusing root.
   - Root's password locked (`passwd -l root`): the technicians have ordinary
     accounts, and the empty root password of the phenix default would let them
@@ -718,24 +718,28 @@ own README for its metadata, stages, and tests. It injects what differs between
 hosts of one image (PLC programs, FUXA projects, kiosk scripts, passwords), so
 the images stay the same for every variant.
 
-## SSH hardening on the vendor path
+## SSH hardening
 
-`cm-ews`, `cm-guacamole`, and `cm-wireguard` run `INSTALL_SSHD_HARDENING` after
-their install script (DESIGN.md 13 and 15.7). The phenix default
-`POSTBUILD_NO_ROOT_PASSWD` turns on root SSH with an empty password; the script
-adds `/etc/ssh/sshd_config.d/00-cm-hardening.conf`, which wins because sshd
+Every config runs `INSTALL_SSHD_HARDENING` after its install script (DESIGN.md 13
+and 15.7). The phenix default `POSTBUILD_NO_ROOT_PASSWD` turns on root SSH with an
+empty password, and the firewalls do not filter between two hosts of one zone. The
+script adds `/etc/ssh/sshd_config.d/00-cm-hardening.conf`, which wins because sshd
 keeps the first value it reads and noble's `sshd_config` includes that
-directory first:
+directory first. It holds `PermitRootLogin no` and `PermitEmptyPasswords no`. A new
+config takes the same script; a test compares the copies.
 
-- `PermitRootLogin no`, `PermitEmptyPasswords no`, `MaxAuthTries 3`,
-  `LoginGraceTime 30`, and no X11, agent, or TCP forwarding or tunnels.
+`cm-ews`, `cm-guacamole`, and `cm-wireguard` are on the vendor path, and their
+script sets more:
+
+- `MaxAuthTries 3`, `LoginGraceTime 30`, and no X11, agent, or TCP forwarding or
+  tunnels.
 - `PasswordAuthentication no` on the DMZ hosts (nobody logs in over SSH);
   `yes` on `cm-ews` for the vendor account's Guacamole SSH session. `cm-ews`
   also sets xrdp's `AllowRootLogin=false`, because PAM's `nullok` would let
   root in with an empty password over RDP, and locks root's password, so no
   password path (su, polkit, xrdp, SSH) reaches root.
-- The script runs `ssh-keygen -A` and `sshd -t`, so a bad drop-in fails the
-  build.
+
+The script runs `ssh-keygen -A` and `sshd -t`, so a bad drop-in fails the build.
 
 The passwordless root console (VNC and cc) stays on every image for the white
 cell (on `cm-ews` through autologin, with root's password locked): an accepted
