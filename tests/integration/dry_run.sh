@@ -5,13 +5,15 @@
 # experiment, and starts it with --dry-run: every app runs its stages (configure,
 # pre-start, post-launch, post-start) as on a host, and phenix sends no VM to minimega.
 # So this finds what no other test can: a config that phenix refuses, an app that does
-# not know a stage of this phenix, a render that fails in the image. It says nothing
-# about the guests.
+# not know a stage of this phenix, a render that fails in the image. It also reads two
+# settings in the router configurations that phenix renders. It says nothing about the
+# guests.
 #
-# phenix is the image that the fork publishes. It has the phenix-apps of sandialabs'
-# main, so the fork's Python apps (the commit that prek.toml pins) and the range's own
-# (apps/Dockerfile) go on top, as in USER_GUIDE.md. The compiled apps (mirror) stay those
-# of the image. The VM images are empty files: phenix only checks that they exist.
+# phenix is the image that the fork publishes, with the range's own apps on top
+# (apps/Dockerfile), as in USER_GUIDE.md. The image has the fork's phenix-apps, and this
+# script stops when they are not the commit that prek.toml pins, because the tests of
+# the range's apps run against that one. The VM images are empty files: phenix only
+# checks that they exist.
 #
 # Needs: docker, network access (ghcr.io, GitHub, PyPI), and the program ZIPs
 # (git lfs pull). About 5 GB of images, and a minute or two for each variant.
@@ -19,8 +21,9 @@
 #   tests/integration/dry_run.sh [ci|lite|full ...]
 #
 # Environment:
-#   CM_PHENIX_IMAGE   phenix image instead of the pinned one
-#   CM_APPS_COMMIT    commit of the phenix-apps fork instead of the pin in prek.toml
+#   CM_PHENIX_IMAGE   phenix image instead of the one that apps/Dockerfile names
+#   CM_APPS_COMMIT    commit of the phenix-apps fork to install over the Python apps of
+#                     the image; the compiled ones (mirror) stay those of the image
 #   CM_EXTRA_CA       PEM bundle of a TLS-inspecting egress proxy; builds a CA-aware base
 #                     image, with --network host and this shell's proxy settings
 #   CM_PREFIX         prefix of the names of the containers, volumes, and images
@@ -30,12 +33,14 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${here}/../.." && pwd)
 
-# The branch ci-e2e-minimega of GhostofGoes/sceptre-phenix at 017eb19e, and the minimega
-# commit in its .github/e2e/minimega.ref. Move the two together.
-PHENIX_IMAGE="${CM_PHENIX_IMAGE:-ghcr.io/ghostofgoes/sceptre-phenix/phenix:ci-e2e-minimega@sha256:f96d6078f8217de7756b522447fb187ec72cea7abf26ac44fb8d5a6dd84f95fd}"
-MINIMEGA_IMAGE=ghcr.io/sandia-minimega/minimega:b5c533c@sha256:4eee1e32576da69fa14f35b6ea4102d63dd6cb47226a6da1b335558be9ea6950
+# Both images are of the branch brew of their fork (DESIGN.md 16). USER_GUIDE.md starts
+# the same minimega. It is the commit in .github/e2e/minimega.ref of the phenix fork, so
+# move the two together.
+PHENIX_IMAGE="${CM_PHENIX_IMAGE:-$(sed -n 's/^ARG PHENIX_IMAGE=//p' "${root}/apps/Dockerfile")}"
+MINIMEGA_IMAGE=ghcr.io/ghostofgoes/minimega:a3d0355@sha256:e3fab149a9ca7b79cb3b68689ea00149553ae1a49f2d5312234a74fc7a2d7c6e
 # Two hooks pin the same commit (tools/ci/tests); the first one is enough.
-apps_commit="${CM_APPS_COMMIT:-$(sed -n '/.*sceptre-phenix-apps@\([0-9a-f]\{40\}\)#.*/{s//\1/p;q;}' "${root}/prek.toml")}"
+apps_pin="$(sed -n '/.*sceptre-phenix-apps@\([0-9a-f]\{40\}\)#.*/{s//\1/p;q;}' "${root}/prek.toml")"
+apps_commit="${CM_APPS_COMMIT:-}"
 
 # variant -> workflow file and branch name, as in USER_GUIDE.md
 declare -A workflow=([ci]=phenix-ci.yml [lite]=phenix-lite.yml [full]=phenix.yml)
@@ -56,7 +61,7 @@ in_phenix() { docker exec "${phenix}" "$@"; }
 for v in "${variants[@]}"; do
   [ -n "${workflow[$v]:-}" ] || die "unknown variant '$v' (ci, lite, full)"
 done
-[[ ${apps_commit} =~ ^[0-9a-f]{40}$ ]] || die "no commit of sceptre-phenix-apps in prek.toml"
+[[ ${apps_pin} =~ ^[0-9a-f]{40}$ ]] || die "no commit of sceptre-phenix-apps in prek.toml"
 
 remove_containers() {
   docker rm -f "${phenix}" "${minimega}" >/dev/null 2>&1 || true
@@ -74,8 +79,14 @@ cleanup() {
 trap cleanup EXIT
 remove_containers  # what CM_KEEP=1 or a killed run left
 
-# --- the phenix image, with the fork's apps and the range's ------------------
+# --- the phenix image, with the range's apps ----------------------------------
 base="${PHENIX_IMAGE}"
+if [ -z "${CM_PHENIX_IMAGE:-}${apps_commit}" ]; then
+  docker pull -q "${base}" >/dev/null
+  revision=$(docker image inspect --format '{{ index .Config.Labels "gov.sandia.phenix.apps-revision" }}' "${base}")
+  [ "${revision##*@}" = "${apps_pin}" ] ||
+    die "the image has phenix-apps '${revision}', and prek.toml pins ${apps_pin}: move the two together"
+fi
 build_args=()
 if [ -n "${CM_EXTRA_CA:-}" ]; then
   cp "${CM_EXTRA_CA}" "${work}/ca.crt"
@@ -83,13 +94,17 @@ if [ -n "${CM_EXTRA_CA:-}" ]; then
   base="${image}-ca"
   build_args=(--network host --build-arg "HTTPS_PROXY=${HTTPS_PROXY:-}")
 fi
-log "installing phenix-apps ${apps_commit:0:12} and the range's apps on ${PHENIX_IMAGE%%@*}"
-docker build -q "${build_args[@]}" -t "${image}-apps" - >/dev/null <<EOF
+if [ -n "${apps_commit}" ]; then
+  log "installing phenix-apps ${apps_commit:0:12}"
+  docker build -q "${build_args[@]}" -t "${image}-apps" - >/dev/null <<EOF
 FROM ${base}
 RUN python3 -m pip install --break-system-packages --no-cache-dir --no-deps --force-reinstall \
   "phenix-apps @ https://github.com/GhostofGoes/sceptre-phenix-apps/archive/${apps_commit}.tar.gz#subdirectory=src/python"
 EOF
-docker build -q "${build_args[@]}" --build-arg "PHENIX_IMAGE=${image}-apps" -t "${image}" "${root}/apps" >/dev/null
+  base="${image}-apps"
+fi
+log "installing the range's apps on ${PHENIX_IMAGE%%@*}"
+docker build -q "${build_args[@]}" --build-arg "PHENIX_IMAGE=${base}" -t "${image}" "${root}/apps" >/dev/null
 
 # --- minimega and phenix ui ---------------------------------------------------
 # minimega runs without privileges: it only has to answer. phenix talks to it over the
@@ -111,6 +126,13 @@ for _ in $(seq 60); do
 done
 [ "${ready:-0}" = 1 ] || { docker logs "${phenix}" >&2; die "phenix ui is not ready"; }
 
+# router_has VARIANT ROUTER TEXT: the configuration that phenix rendered for the router
+# has the text. No later step sets these, and phenix reports no error without them.
+router_has() {
+  in_phenix grep -qF -- "$3" "/phenix/experiments/${branch[$1]}/vrouter/$2.boot" ||
+    die "$1: the configuration of $2 has no '$3'"
+}
+
 # --- the variants -------------------------------------------------------------
 for v in "${variants[@]}"; do
   log "${v}: phenix workflow apply (checks every config, creates the experiment)"
@@ -121,4 +143,14 @@ for v in "${variants[@]}"; do
     >"${work}/${v}.log" 2>&1 || { cat "${work}/${v}.log" >&2; die "${v}: the dry-run start failed"; }
   if grep -E ' ERR |\[✗\]' "${work}/${v}.log" >&2; then die "${v}: errors in the dry-run start"; fi
   grep -oE "'[a-z-]+' (user|default) app \([a-z-]+\)" "${work}/${v}.log" | sort | uniq -c | sort -rn | awk '{ n += $1 } END { print "  " n " app stages passed" }'
+  [ "${v}" != ci ] || continue  # the ci slice has no router
+  # Each router takes the time from its own server: fw-ot from ot-svc, in the plant.
+  router_has "${v}" fw-ot "set service ntp server 10.20.30.13 prefer"
+  router_has "${v}" fw-edge "set service ntp server 203.0.113.10 prefer"
+  # The IPsec tunnel to the utility takes no IKEv1, no SHA-1, and no DH group 2.
+  for router in fw-edge util-rtr; do
+    for setting in "key-exchange ikev2" "proposal 1 hash sha256" "proposal 1 dh-group 19"; do
+      router_has "${v}" "${router}" "set vpn ipsec ike-group IKE-1W ${setting}"
+    done
+  done
 done

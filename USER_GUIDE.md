@@ -22,7 +22,7 @@ it is.
 | [1](#1-pick-a-variant) | Pick a variant that fits your host | |
 | [2](#2-prepare-the-host) | Install Docker, Git LFS, and oras, and make sure that KVM works | 15 min |
 | [3](#3-get-the-code) | Clone two repositories | 5 min |
-| [4](#4-build-and-start-phenix) | Build the phenix container and start it | 30 min |
+| [4](#4-get-and-start-phenix) | Add the app of the range to the phenix image, and start phenix and minimega | 10 min |
 | [5](#5-pull-the-vm-images) | Pull the VM images with `oras` (4 for `ci`, 14 for `full`) | Minutes to an hour |
 | [6](#6-start-the-range) | Apply the workflow, which creates and starts the experiment | 5 min |
 | [7](#7-wait-then-check-health) | Wait for the first boot, then look at the health of the range | 15 to 30 min |
@@ -99,15 +99,17 @@ oras version                # install it from oras.land first if this fails
 
 ## 3. Get the code
 
-The range runs on a fork of phenix (branch `ci-e2e-minimega`), which has fixes
-that the official phenix does not have yet.
+The range runs on forks of phenix, of the phenix apps, and of minimega. phenix
+manages the experiment, and minimega runs its VMs. The branch `brew` of each fork
+has fixes that the official version does not have yet. You do not build the forks:
+step 4 gets their images.
 
-Clone the fork into a work directory of your choice, for example your home
-directory. Step 4 builds phenix from that clone. Then clone this repository
-to `/phenix/brew` and link its `topology/` directory:
+Clone the phenix fork into a work directory of your choice, for example your home
+directory. You need it only for its Compose file, which starts the containers. Then
+clone this repository to `/phenix/brew` and link its `topology/` directory:
 
 ```shell
-git clone -b ci-e2e-minimega https://github.com/GhostofGoes/sceptre-phenix.git
+git clone --depth 1 -b brew https://github.com/GhostofGoes/sceptre-phenix.git
 
 sudo mkdir -p /phenix && sudo chown "$USER" /phenix
 git clone https://github.com/GhostofGoes/brew.git /phenix/brew
@@ -132,56 +134,32 @@ only a pointer, not the program:
 ls -l /phenix/topologies/cherrymountain-brewery/phenix-injects/openplc/plc-cellar.zip   # about 100 KB
 ```
 
-## 4. Build and start phenix
+## 4. Get and start phenix
+
+If the host has the range from an earlier version of this guide, do
+[Update an existing range](#update-an-existing-range) instead.
 
 Run these commands from the work directory that holds the `sceptre-phenix`
 clone of step 3.
 
-1. Build the phenix image from the fork, with the apps of the fork. The build
-   takes about 20 minutes. It needs BuildKit, which current Docker uses by
-   default. `MM` is the version of minimega that the fork is tested with. minimega
-   runs the VMs, and phenix controls it.
+1. Add the app of the range (`cherrymountain`) and its SCORCH component
+   (`plantevent`) to the phenix image of the fork. SCORCH is the part of phenix
+   that runs scripted scenarios. Docker gets the image of the fork first, about
+   1 GB. The `Dockerfile` names its exact version.
 
    ```shell
-   cd sceptre-phenix
-   MM=$(cut -c1-7 .github/e2e/minimega.ref)
-   docker build -f docker/Dockerfile \
-     --build-arg MM_MIN_REV="$MM" \
-     --build-arg APPS_REPO=github.com/GhostofGoes/sceptre-phenix-apps \
-     --build-arg APPS_BRANCH=brew \
-     -t phenix:cherrymountain .
+   docker build -t cherrymountain-phenix /phenix/brew/apps
    ```
 
-   This build takes the newest commit of the apps branch. The tests of this
-   repository ran with one commit of it. If the app of the range fails with a
-   newer one, build again with this line added:
+2. Tell Compose to use that image, and the minimega that the range is tested
+   with. Then start the two. Compose reads the names from the file `.env`, so you
+   do not edit the `docker-compose.yml` of the fork.
 
    ```shell
-     --build-arg APPS_REF=fbbc31ad3e1843bfdcdd0a4b3e58d736e4153cd2 \
-   ```
-
-2. Add the app of the range (`cherrymountain`) and its SCORCH component
-   (`plantevent`) on top. SCORCH is the part of phenix that runs scripted
-   scenarios.
-
-   ```shell
-   docker build --build-arg PHENIX_IMAGE=phenix:cherrymountain \
-     -t cherrymountain-phenix /phenix/brew/apps
-   ```
-
-3. Tell Compose to use that image and that minimega, then start the two. With
-   the override file, you do not edit the `docker-compose.yml` of the fork, which
-   starts the newest release of minimega.
-
-   ```shell
-   cd docker
-   MM=$(cut -c1-7 ../.github/e2e/minimega.ref)
-   cat > docker-compose.override.yml <<EOF
-   services:
-     phenix:
-       image: cherrymountain-phenix
-     minimega:
-       image: ghcr.io/sandia-minimega/minimega:$MM
+   cd sceptre-phenix/docker
+   cat > .env <<EOF
+   PHENIX_IMAGE=cherrymountain-phenix
+   MINIMEGA_IMAGE=ghcr.io/ghostofgoes/minimega:a3d0355@sha256:e3fab149a9ca7b79cb3b68689ea00149553ae1a49f2d5312234a74fc7a2d7c6e
    EOF
    docker compose up -d phenix minimega
    docker exec phenix phenix experiment apps
@@ -190,13 +168,55 @@ clone of step 3.
 The file of the fork also describes Elasticsearch and Kibana. The range does not
 use them, and Elasticsearch takes up to half of the host's memory, so the command
 names the two containers to start. If they run already, remove them with
-`docker compose rm -sf es kibana volume-permissions-manager`.
+`docker compose rm -sf es kibana volume-permissions-manager`. Do not run
+`docker compose pull`: the image `cherrymountain-phenix` is only on your host.
 
 The last command must list `cherrymountain`, `ot-sim`, `helics`, `mirror`,
 `wireguard`, and `protonuke`. The phenix web page is now at
 `http://<host>:3000`, where `<host>` is the name or the address of the phenix
 host. The page has no login in this setup, so keep the host on a network that
 you trust.
+
+### Update an existing range
+
+Do these steps after you pull a newer version of this repository, and also if you
+set the range up with an earlier version of this guide. The new containers replace
+the old ones. The experiments and the VM images stay.
+
+1. Stop the experiment that runs. A new minimega container ends every VM.
+
+   ```shell
+   docker exec phenix phenix experiment stop cherrymountain-ci
+   ```
+
+2. Get the new version of this repository:
+
+   ```shell
+   git -C /phenix/brew pull
+   git -C /phenix/brew lfs pull
+   ```
+
+3. Go to the `sceptre-phenix` clone and move it to the present branch `brew`. That
+   branch is rebased from time to time, so `git pull` does not work in the clone. An
+   earlier version of this guide made the file `docker-compose.override.yml`. Remove
+   it, because Compose prefers it to `.env`.
+
+   ```shell
+   cd sceptre-phenix
+   rm -f docker/docker-compose.override.yml
+   git fetch --depth 1 origin brew
+   git checkout -B brew FETCH_HEAD
+   cd ..
+   ```
+
+4. Do the two items at the start of step 4 again. `docker compose up` then
+   replaces the two containers.
+5. Start the range with `workflow apply` ([step 6](#6-start-the-range)), and not with
+   `phenix experiment start`. The apply updates the experiment that phenix stored,
+   which can name parts of the range that no longer exist.
+
+The VM images of an earlier version still work with the new minimega. To get the
+present `miniccc` too, pull the images again ([step 5](#5-pull-the-vm-images)).
 
 ## 5. Pull the VM images
 
@@ -239,8 +259,8 @@ Facts about the published images:
   uses to reach into a VM, and every image has it. `protonuke` makes the
   stand-in internet traffic, and `cm-desktop` and `cm-svc-protonuke` have it.
   `cm-svc-protonuke` is a copy of `cm-svc` with protonuke added. The workflow
-  builds the two programs from the minimega commit that the phenix fork pins
-  (`.github/e2e/minimega.ref`).
+  builds the two programs from the commit of the minimega fork that the phenix
+  fork pins (`.github/e2e/minimega.ref`).
 - Contents: the package page of an image names the commit of this repository
   that the image was built from. [images/README.md](images/README.md) says what
   is in each image. `cm-sim` has the simulation of the commit that `CM_REF`
@@ -313,11 +333,6 @@ Rules for the apply:
 - To run `full` without Kali Purple, add the `--set` option that
   [step 2](#2-prepare-the-host) shows. Without it, a missing `kali-purple.qc2`
   stops the start of the whole range.
-
-In `full`, the packet mirror of Malcolm needs one option on its tunnel port
-(`df_default=false`). Without the option, packets of full size are lost. The
-app of the range sets the option after every start, and step 7 shows you how
-to make sure that it is set.
 
 ## 7. Wait, then check health
 
@@ -392,13 +407,6 @@ Then do these steps in order:
    of the app in its last examination. The app tries again after five minutes. If
    the name stays, read `docker logs phenix`.
 
-5. Make sure that the mirror option is set (`full`). This command must print
-   `"dfDefault": "set"`:
-
-   ```shell
-   docker exec phenix phenix config get experiment/cherrymountain-brewery -o json | grep dfDefault
-   ```
-
 If one VM never starts its control connection, every VM that waits for it
 stays down, and SoH never begins. phenix has no timeout there. Open the
 console of that VM (step 8) and look for the cause.
@@ -450,18 +458,19 @@ More about the tunneler and the phenix page:
 - `phenix-tunneler list` (in a second terminal) shows the ports.
   `phenix-tunneler move <id> <port>` moves a port that something on your
   computer already uses.
-- phenix opens each forward one time, when it starts the experiment. The
-  forward of a VM is gone after that VM restarts, and all forwards are gone
-  after phenix itself restarts. Add a forward again with the port of the table
-  above. For example, for scada-fuxa:
+- phenix keeps the forwards of the table open while the experiment runs. It opens
+  a forward when its VM runs and the agent in the VM answers. It opens the forward
+  again after the VM or phenix itself restarts. This command shows the forwards of a
+  VM and their status, here for scada-fuxa:
 
   ```shell
-  docker exec phenix phenix vm forward add cherrymountain-ci scada-fuxa 1881 --source-port 11881
+  docker exec phenix phenix vm forward list cherrymountain-ci scada-fuxa
   ```
 
-  The order is the experiment, the VM, and the port of the service in the VM,
-  which is 1881 for FUXA. [DESIGN.md §15.3](docs/DESIGN.md#153-topology-modules-and-variants)
-  lists the ports of the other VMs.
+  `active` means that the forward is open. `waiting` means that the VM or its agent is
+  not ready. `retrying` means that phenix could not open the forward, and that it tries
+  again after some seconds, and later after two minutes at most. Add `-o json` to see
+  the error.
 - If you turned the phenix login on, add `--username <you>` to `serve`. Then
   run `phenix-tunneler activate <id>` one time for each forward in `list`.
 - To reach a different port of a VM, click the name of the VM in the table of
@@ -470,7 +479,8 @@ More about the tunneler and the phenix page:
   Port** is the port on your computer, **Destination Host** is `127.0.0.1` (the VM
   itself), and **Destination Port** is the port of the VM. The tunneler uses the
   new forward immediately. For example, this is how you use an RDP client on the
-  engineering workstation (`ews`, port 3389).
+  engineering workstation (`ews`, port 3389). phenix opens this forward again after a
+  restart of the VM, but not after a restart of phenix itself. Then add it again.
 - To use the screen and keyboard of a VM, click the screenshot of the VM in
   the phenix page. This is how you reach the desktops, the HMI kiosks, and a
   shell on a VM.
@@ -483,12 +493,12 @@ with no password on its console. Two VMs are different:
 - soc-purple is the upstream Kali Purple image. The range does not set its
   console login.
 
-Without the tunneler, on the phenix host itself, each forward also listens on
-a random host port. Look the port up each time, and use the row whose
-`dst port` is the port of the VM (1881 for FUXA):
+Without the tunneler, each open forward is also on a random port of the phenix host.
+The column `LISTENS ON` of the same command shows the host and the port. The port
+stays the same until the experiment stops:
 
 ```shell
-docker exec phenix phenix mm -n cherrymountain-ci cc tunnel list scada-fuxa    # then open http://<host>:<src port>
+docker exec phenix phenix vm forward list cherrymountain-ci scada-fuxa    # then open http://<host>:<port>
 ```
 
 cm-viz answers only to the names `localhost` and `127.0.0.1`. Thus it works
@@ -878,23 +888,26 @@ the time for the checks and the exports. The phenix server does the run, and the
 command only shows its progress. **Ctrl+C in the command cancels the run on the
 server.**
 
-A run that ends or fails undoes its changes itself. A canceled run does not, because
-phenix then runs no other step of it. After you cancel one of the runs 1 to 5, run its
-cleanup stage alone:
+A run undoes its changes itself, also when it fails or when you cancel it. Its cleanup
+stage withdraws the brews that have not started (run 1), closes the utility breaker (runs
+2 and 5), gives the detection panel a new battery (run 5), removes the impairment of the
+field network (run 4), and stops the packet captures. After a cancel, phenix gives this
+work four minutes at most. You cannot start the next run before it is done, and a stop of
+the experiment waits for it.
+
+Run the cleanup stage alone only if phenix itself stopped during one of the runs 1 to 5, or
+if the page of the run shows that its cleanup failed:
 
 ```shell
 docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2 --cleanup
 ```
 
-The **Cleanup** button of the run on its page in the phenix UI does the same. If
-phenix says that the SCORCH app is already running, wait some seconds and try again. The
-cleanup stage withdraws the brews that have not started (run 1), closes the utility
-breaker (runs 2 and 5), gives the detection panel a new battery (run 5), removes the
-impairment of the field network (run 4), and stops the packet captures. The CO₂ release
-and the jams end by themselves after ten minutes at
-most. A brew of run 1 that runs already is finished, about six hours after its start. To
-end it at once, press **Abort** and then **Reset** on the Batch view. That dumps the brew
-and removes all other brews from the queue.
+The **Cleanup** button of the run on its page in the phenix UI does the same.
+
+The CO₂ release and the jams end by themselves after ten minutes at most. A brew of run 1
+that runs already is finished, about six hours after its start. To end it at once, press
+**Abort** and then **Reset** on the Batch view. That dumps the brew and removes all other
+brews from the queue.
 Run 0 changes nothing that needs a cleanup, and its upload goes on to its end in the
 PLC.
 
@@ -1090,9 +1103,8 @@ docker exec phenix phenix experiment delete cherrymountain-lite
   ```
 
 - Start with `workflow apply` or from the phenix page, and not with
-  `phenix experiment start`. That command opens no forwards to the web pages,
-  and the five-minute status refresh of the app does not run. If you used it,
-  add the forwards by hand ([step 8](#8-connect-from-your-own-computer)) and
+  `phenix experiment start`. After that command, the five-minute status refresh
+  of the app does not run. The forwards to the web pages do open. If you used it,
   refresh by hand:
   `docker exec phenix phenix experiment trigger <experiment> running cherrymountain`.
 - The simulation ends after 7 days (24 hours in `ci`). For a longer exercise,
@@ -1201,7 +1213,7 @@ Without this image, leave soc-purple out ([step 2](#2-prepare-the-host)).
 | An image build fails | Read the end of `/phenix/images/<name>.log` for the URL or package that failed, and try again. The builds download from Ubuntu, GitHub, PyPI, npm, and vendor repositories |
 | The VyOS build fails | It builds the rolling branch of VyOS, which is sometimes broken for a day. Pull the published `vyos.qc2` as an alternative ([step 5](#5-pull-the-vm-images)), or try later and keep a `vyos.qc2` that works |
 | `workflow apply` says that a second experiment cannot use the bridge or VLANs | A different variant is running. Stop it first |
-| `phenix-tunneler` lists nothing, or a VM is missing | phenix opens the forwards after the last VM started, so wait until all VMs run. A forward is also missing when the agent in its VM did not answer within 5 minutes, when the VM or phenix restarted, and when the experiment was started with `phenix experiment start`. Add it again with `phenix vm forward add` ([step 8](#8-connect-from-your-own-computer)) |
+| `phenix-tunneler` lists nothing, or a VM is missing | Run `docker exec phenix phenix vm forward list <experiment> <vm>` and read the status ([step 8](#8-connect-from-your-own-computer)). `waiting`: the VM does not run, or its agent does not answer yet. Open the console of the VM. `retrying`: `-o json` shows the error, and phenix tries again by itself. An empty table for a VM that step 8 names means that the experiment does not run |
 | A page does not answer on its local port | The service of that VM is still starting. Open the console of the VM and look at the service |
 | SoH fails on a PLC | On the console of the PLC, `journalctl -u cm-openplc-provision` shows the upload and the compile. If the check says `STATUS:STOPPED`, somebody stopped the program. If it says `STATUS:ERROR`, see the next row |
 | A PLC stopped by itself, and all its outputs are 0 | The PLC runtime stops its program when the VM gets no CPU for about one second. The status is then `STATUS:ERROR`, and `journalctl -u openplc-runtime` on the console of the PLC says `stuck in one scan` or `Exiting with code 42 for a safe-mode restart`. The PLC starts the program again by itself after about half a minute, and `journalctl -u cm-openplc-watch` has a line for each start. If there are many lines, find out why the VM stands still: a paused VM, a snapshot, or a host with too little CPU or memory. A program with the status `STATUS:STOPPED` was stopped by a person and stays stopped. To start it, run `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py start --plc plc-cellar --host 10.20.10.12` on `ews`, with the name and the address of the PLC. `ci` has no `ews`: there, run `systemctl restart openplc-runtime` on the console of the PLC, and the program starts by itself within about a minute. |
@@ -1210,7 +1222,7 @@ Without this image, leave soc-purple out ([step 2](#2-prepare-the-host)).
 | bas-fuxa shows no values | On a `bas-*` console, `journalctl -u ot-sim \| grep bacnet-server` must say "first values from the message bus". [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md) has more |
 | FUXA does not take a value or a button | In your own browser, you are not signed in. Sign in as `operator` ([step 9](#9-passwords)). On an operator station, the sign-in of the station did not work yet. `cat /run/cm-kiosk/status` on its console says why. The station keeps trying, and the SoH check `kiosk-operator-session` shows the same |
 | A brew does not start | Read **Status** on the Batch view. `start refused` names the cause: the brewhouse PLC is not idle (press **Abort** if it runs or holds a phase outside a batch, or **Reset** if its last phase is Complete or Aborted, then **Start** again), a vessel has an entry permit, no fermenter is empty, or there is no link to the PLC. If the view shows nothing, run this on the scada-fuxa console: `journalctl -u fuxa \| grep cmBatchEngine` |
-| Malcolm shows no traffic | Run `cm-malcolm-health` on its console. If the status of the app does not say `"dfDefault": "set"` ([step 7](#7-wait-then-check-health)), set the option by hand: `docker exec minimega sh -c 'for p in $(ovs-vsctl --bare --columns=name find interface type=gre); do ovs-vsctl set interface "$p" options:df_default=false; done'` |
+| Malcolm shows no traffic | Run `cm-malcolm-health` on its console. Then run `docker exec minimega ovs-vsctl --columns=name,options find interface type=gre` on the phenix host. It must show one tunnel port with `df_default="false"`. Without that option, packets of full size are lost: the phenix image is then not the one of [step 4](#4-get-and-start-phenix). If there is no tunnel port, the `mirror` app failed at the start: read `docker logs phenix` |
 | SCORCH run 0 does not continue after `analyst-review` | It waits for the analyst. End the pause on the phenix page ([Scripted runs](#scripted-runs)). `exit` in the shell of the command does nothing |
 
 ## Known limits

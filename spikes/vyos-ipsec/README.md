@@ -119,6 +119,8 @@ utility link and record the compromise in §10.3.
   - Run the path again with ot-sim DNP3 instead of the link-layer stub once the
     ot-sim image exists (the otsim-noble spike covers DNP3 itself).
 - **Since the spike (December 2026):** phenix v2026.12.02 and later write the
-  proposal under `ike-group` and set `key-exchange ikev2`. The `build-vyos.sh`
+  proposal under `ike-group` and set `key-exchange ikev2`. The fork's branch
+  `brew`, which the range runs on, also uses SHA-256 and Diffie-Hellman group 19
+  between two VyOS routers. No run of this spike has used that suite. The `build-vyos.sh`
   of sceptre-phenix-images v2026.11.18 finds the image by its new name and has
   no NIC patch. `patches/vyatta-ike-group.patch` stays as a record.

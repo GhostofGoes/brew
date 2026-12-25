@@ -54,7 +54,7 @@ on:
       phenix-ref:
         description: Ref of GhostofGoes/sceptre-phenix
         type: string
-        default: ci-e2e-minimega
+        default: brew
       images-ref:
         description: Ref of GhostofGoes/sceptre-phenix-images (the VyOS build script)
         type: string
@@ -103,7 +103,7 @@ jobs:
       - name: Resolve the companion refs to commits
         id: refs
         env:
-          IN_PHENIX_REF: ${{ inputs.phenix-ref || 'ci-e2e-minimega' }}
+          IN_PHENIX_REF: ${{ inputs.phenix-ref || 'brew' }}
           IN_IMAGES_REF: ${{ inputs.images-ref || 'ci-e2e-minimega' }}
         run: |
           set -euo pipefail

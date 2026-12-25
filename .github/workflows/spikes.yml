@@ -1,7 +1,7 @@
 # Runs the CherryMountain Brewery Phase 0 spikes that need real VMs (or more
 # memory than a laptop has) on GitHub-hosted ubuntu-24.04 runners, which have
 # /dev/kvm. The technique comes from the phenix fork's E2E workflow
-# (GhostofGoes/sceptre-phenix, branch ci-e2e-minimega): a real phenix and a
+# (GhostofGoes/sceptre-phenix, branch brew): a real phenix and a
 # pinned minimega boot guests built from the images repository's recipes.
 #
 # One job per spike. Evidence (result.json, summary.md, logs) goes to the
@@ -27,7 +27,7 @@ on:
       phenix-ref:
         description: Ref of GhostofGoes/sceptre-phenix
         type: string
-        default: ci-e2e-minimega
+        default: brew
       images-ref:
         description: Ref of GhostofGoes/sceptre-phenix-images
         type: string
@@ -35,7 +35,7 @@ on:
       apps-ref:
         description: Ref of GhostofGoes/sceptre-phenix-apps
         type: string
-        default: ci-e2e-minimega
+        default: brew
 
 permissions: {}
 
@@ -65,9 +65,9 @@ jobs:
       - name: Resolve the companion refs to commits
         id: refs
         env:
-          IN_PHENIX_REF: ${{ inputs.phenix-ref || 'ci-e2e-minimega' }}
+          IN_PHENIX_REF: ${{ inputs.phenix-ref || 'brew' }}
           IN_IMAGES_REF: ${{ inputs.images-ref || 'ci-e2e-minimega' }}
-          IN_APPS_REF: ${{ inputs.apps-ref || 'ci-e2e-minimega' }}
+          IN_APPS_REF: ${{ inputs.apps-ref || 'brew' }}
         run: |
           set -euo pipefail
           # One commit per repository for every job of the run (and a re-run).
