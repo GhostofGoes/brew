@@ -853,7 +853,7 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2
 |---:|---|---|---|
 | 0 | `vendor-maintenance` | A scripted vendor session uploads a PLC program again. The run makes sure that Wazuh and Malcolm saw it. Then it pauses for the analyst until someone ends the pause, as shown below | 8 min, then the analyst |
 | 1 | `baseline-brew-day` | Requests a brew day and records its first half hour, with packet captures and exports | 30 min |
-| 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads. Ten minutes after the utility returns, the packaging line runs again, and nothing needs a reset | 20 min |
+| 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads. Nothing needs a reset afterwards. In its shift, the packaging line runs again within ten minutes after the utility returns | 20 min |
 | 3 | `cellar-co2-leak` | Releases CO₂ at a fermenter, and makes sure that the purge fans and the alarm operate | 8 min |
 | 4 | `packaging-shift` | Jams packaging machines on a degraded field network | 45 min |
 
