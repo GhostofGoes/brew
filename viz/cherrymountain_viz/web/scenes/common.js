@@ -33,10 +33,14 @@ export const tierColor = (ppm) =>
 export const pressureColor = (psig) =>
   (psig === null || psig < 0.5 ? COLORS.off : psig < 13.5 ? COLORS.ok : psig < 14.9 ? COLORS.warn : COLORS.bad);
 
+const PAD = 10; // canvas pixels between a label's text and its edges
+
 // A camera-facing text label drawn on a canvas; draw([[text, color], ...]).
-// ``scale`` is its width in metres, or with ``screen`` a fraction of the view
-// height, so it reads the same at any distance. ``rows`` fixes the line height,
-// so labels with fewer lines keep the same text size.
+// ``width`` is the most it takes: the box is as wide as its longest line, and a
+// line that needs more than that gets smaller letters. ``scale`` is that width in
+// metres, or with ``screen`` a fraction of the view height, so it reads the same at
+// any distance. ``rows`` fixes the line height, so labels with fewer lines keep the
+// same text size.
 export function makeLabel(width = 320, height = 120, scale = 3.4, { screen = false, rows = 0 } = {}) {
   const c = document.createElement('canvas');
   c.width = width;
@@ -54,14 +58,24 @@ export function makeLabel(width = 320, height = 120, scale = 3.4, { screen = fal
     if (key === lastKey) return; // redraw only on change (cheap on software GL)
     lastKey = key;
     const ctx = c.getContext('2d');
+    const h = height / Math.max(rows || lines.length, 1);
+    const size = Math.floor(h * 0.6);
+    const room = width - 2 * PAD;
+    const setFont = (i, px) => { ctx.font = `${i === 0 ? 'bold ' : ''}${px}px system-ui, sans-serif`; };
+    // Every digit counts as a 0, so the box keeps still while a value moves.
+    const widths = lines.map(([text], i) => {
+      setFont(i, size);
+      return ctx.measureText(text.replace(/\d/g, '0')).width;
+    });
+    const box = Math.min(Math.max(...widths), room) + 2 * PAD;
+    const x = (width - box) / 2;
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
-    const h = height / Math.max(rows || lines.length, 1);
+    ctx.fillRect(x, 0, box, height);
     lines.forEach(([text, color], i) => {
       ctx.fillStyle = color || COLORS.text;
-      ctx.font = `${i === 0 ? 'bold ' : ''}${Math.floor(h * 0.6)}px system-ui, sans-serif`;
-      ctx.fillText(text, 10, h * (i + 0.72));
+      setFont(i, widths[i] > room ? Math.floor((size * room) / widths[i]) : size);
+      ctx.fillText(text, x + PAD, h * (i + 0.72));
     });
     tex.needsUpdate = true;
   };
