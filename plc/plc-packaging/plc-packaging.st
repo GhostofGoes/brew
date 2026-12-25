@@ -13,9 +13,10 @@
       shorter pulse, or two commands in one second, could be written and
       gone between two steps. For the same reason the outputs stay at zero for
       CMD_TIME before the same command is given again (a machine acts on a
-      change), and a command given while another is out waits for it, the last
-      one given in place of an earlier one that waits. A Stop or an Abort does
-      not wait and cancels what does, but a Stop does not cut an Abort short.
+      change), and a command given while another is out waits for it. Whatever
+      is given last takes the place of what waits, so the line ends where the
+      operator last asked. A Stop or an Abort does not wait, but a Stop does not
+      cut an Abort short.
       The mode command and speed setpoint go to every machine every scan.
     - The operator panel at the filler (PKG.PANEL.HS01.PV) gives the same
       commands: the code of the button being pressed, 0 while none is. A press
@@ -149,11 +150,11 @@ PROGRAM plc_packaging
     cmd_new := 0;
   END_IF;
   cmd_urgent := cmd_new = CMD_ABORT OR (cmd_new = CMD_STOP AND cmd <> CMD_ABORT);
-  IF cmd_urgent THEN
-    cmd_next := 0;
-  END_IF;
-  IF cmd_new <> 0 AND cmd_new <> cmd THEN
+  IF cmd_new <> 0 THEN
     cmd_next := cmd_new;
+  END_IF;
+  IF cmd_next = cmd THEN
+    cmd_next := 0;   (* the machines have it already *)
   END_IF;
   cmd_timer(IN := TRUE, PT := CMD_TIME);
   IF cmd <> 0 AND (cmd_timer.Q OR (cmd_urgent AND cmd_new <> cmd)) THEN

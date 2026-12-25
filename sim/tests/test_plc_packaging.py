@@ -67,10 +67,10 @@ class Plc:
         """The command on the machines in this scan, from the line's register."""
         new, self.line_cmd = self.line_cmd, 0
         urgent = new == Command.ABORT or (new == Command.STOP and self.cmd != Command.ABORT)
-        if urgent:
-            self.cmd_next = 0
-        if new and new != self.cmd:
+        if new:
             self.cmd_next = new
+        if self.cmd_next == self.cmd:
+            self.cmd_next = 0
         self.cmd_s += 1
         if self.cmd and (self.cmd_s >= CMD_TIME_S or (urgent and new != self.cmd)):
             self.cmd = self.cmd_s = 0
@@ -756,6 +756,20 @@ def test_a_stop_does_not_wait_for_the_command_before_it(st_packaging: st_engine.
     rig.scan(8, hmi={0: abort, 1: STOP})
     assert rig.commands()[0] == abort
     assert rig.states() == {State.ABORTED}
+
+
+def test_the_last_command_given_is_the_last_to_reach_the_machines(st_packaging: st_engine.CompiledPlc) -> None:
+    """Hold, Unhold, and Hold again within the time the first is out: the second
+    Hold was dropped as a repeat, and the Unhold that waited ran the line."""
+    hold, unhold = int(Command.HOLD), int(Command.UNHOLD)
+    rig = CompiledRig(st_packaging, SATURDAY)
+    filler = rig.fed.machines["filler"].pml
+    rig.scan(3)
+    rig.scan(12, hmi={0: RESET, 1: START})
+    assert filler.state == State.EXECUTE
+    rig.scan(1, hmi={0: hold, 5: unhold})
+    rig.scan(20, hmi={2: hold})
+    assert rig.commands()[-1] == hold and filler.state == State.HELD
 
 
 def test_the_low_bowl_alarm_is_for_a_lost_supply_and_not_for_a_jam(st_packaging: st_engine.CompiledPlc) -> None:
