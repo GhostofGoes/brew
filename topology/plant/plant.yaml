@@ -1106,9 +1106,9 @@ alarm_rationale:
     response_time: 15m
   cip-no-return-flow:
     priority: medium
-    cause: A closed valve or a wrong hose on the circuit, a tripped pump, or a failed flow switch; or the swing panel left the circuit, the vessel was locked out for entry, or plc-cellar could not be read
+    cause: A closed valve or a wrong hose on the circuit, a tripped pump, or a failed flow switch; or the swing panel left the circuit, the vessel was locked out for entry or filled, or plc-cellar could not be read
     consequence: The wash is held with its pumps stopped; the vessel is not clean and stays out of use
-    action: Check the circuit's valves, hoses, and pumps, the swing panel, and the vessel's entry permit; then Hold and Resume, or Abort the wash
+    action: Check the circuit's valves, hoses, and pumps, the swing panel, and that the vessel is empty and not in entry; then Hold and Resume, or Abort the wash
     response_time: 15m
   cip-temp-deviation:
     priority: low
@@ -1751,9 +1751,12 @@ areas:
       # Confined-space entry (29 CFR 1910.146, DESIGN.md 6.8). The entry
       # supervisor sets a vessel's permit bit (HSnn.ENTRY) from the HMI when the
       # permit is issued; plc-cellar then locks out the vessel's glycol, CO2,
-      # and outlet valves, vents its head to atmosphere, withdraws its CIP
-      # permit (XS1n.CIP_OK, read by plc-utilities), and raises XAnn when a
-      # write sets a locked-out output. Vessels in PSV order; ci does not list it.
+      # and outlet valves, vents a fermenter's head to atmosphere (a bright tank
+      # has no vent), withdraws the vessel's CIP permit (XS1n.CIP_OK, read by
+      # plc-utilities), and raises XAnn when a write sets a locked-out output. It
+      # takes a permit whatever the vessel holds, so LOCKED does not mean empty,
+      # vented, or ready for entry. The CIP permit is also off while the vessel is
+      # not empty. Vessels in PSV order; ci does not list it.
       - id: ENTRY
         name: Confined-space entry lockout (cellar vessels)
         model: entry
@@ -1770,12 +1773,12 @@ areas:
           - { id: XS04.LOCKED, desc: "FV-104 locked out for entry (glycol, CO2, outlet, and CIP)", type: binary-read }
           - { id: XS05.LOCKED, desc: "BBT-201 locked out for entry (glycol, CO2, outlet, and CIP)", type: binary-read }
           - { id: XS06.LOCKED, desc: "BBT-202 locked out for entry (glycol, CO2, outlet, and CIP)", type: binary-read }
-          - { id: XS11.CIP_OK, desc: "FV-101 CIP permitted, not in entry (peer status for plc-utilities)", type: binary-read }
-          - { id: XS12.CIP_OK, desc: "FV-102 CIP permitted, not in entry (peer status for plc-utilities)", type: binary-read }
-          - { id: XS13.CIP_OK, desc: "FV-103 CIP permitted, not in entry (peer status for plc-utilities)", type: binary-read }
-          - { id: XS14.CIP_OK, desc: "FV-104 CIP permitted, not in entry (peer status for plc-utilities)", type: binary-read }
-          - { id: XS15.CIP_OK, desc: "BBT-201 CIP permitted, not in entry (peer status for plc-utilities)", type: binary-read }
-          - { id: XS16.CIP_OK, desc: "BBT-202 CIP permitted, not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS11.CIP_OK, desc: "FV-101 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS12.CIP_OK, desc: "FV-102 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS13.CIP_OK, desc: "FV-103 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS14.CIP_OK, desc: "FV-104 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS15.CIP_OK, desc: "BBT-201 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS16.CIP_OK, desc: "BBT-202 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
           - id: XA01.PV
             desc: "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
             type: binary-read
@@ -2250,19 +2253,19 @@ areas:
           - { id: XC01.CIRCUIT, desc: "CIP circuit selected (1 to 7; 0 none)", type: analog-read-write, range: [0, 7], scaling: 0 }
           - { id: XC01.CMD, desc: "CIP sequence command (0 run or resume, 1 start, 2 hold, 3 abort)", type: analog-read-write, range: [0, 3], scaling: 0 }
           - { id: XS01.STEP, desc: CIP sequence step, type: analog-read, range: [0, 7], scaling: 0 }
-          - { id: XS02.ROUTE_OK, desc: "CIP route verified (the swing panel is on the circuit and the cellar permits it)", type: binary-read }
+          - { id: XS02.ROUTE_OK, desc: "CIP route verified (the swing panel is on the circuit, and the cellar has no transfer and permits the vessel)", type: binary-read }
           # Peer reads of plc-cellar's coils (DESIGN.md 6.6 #4), FC1 over CTRL into %IX120.0 up;
           # a lost peer reads 0, so the CIP permit fails safe.
           - { id: XS03.PV, desc: Cellar transfer in progress (peer read from plc-cellar), peer: CEL.XFER.XS01.ACTIVE }
           - { id: XS04.PV, desc: Cellar circuits permit CIP (peer read from plc-cellar), peer: CEL.XFER.XS02.CIP_PERMIT }
-          # Per vessel: not locked out for confined-space entry (DESIGN.md 6.8).
+          # Per vessel: empty, and not locked out for confined-space entry (DESIGN.md 6.8).
           # A lost peer reads 0, so CIP into that vessel fails safe.
-          - { id: XS05.PV, desc: FV-101 not in entry (peer read from plc-cellar), peer: CEL.ENTRY.XS11.CIP_OK }
-          - { id: XS06.PV, desc: FV-102 not in entry (peer read from plc-cellar), peer: CEL.ENTRY.XS12.CIP_OK }
-          - { id: XS07.PV, desc: FV-103 not in entry (peer read from plc-cellar), peer: CEL.ENTRY.XS13.CIP_OK }
-          - { id: XS08.PV, desc: FV-104 not in entry (peer read from plc-cellar), peer: CEL.ENTRY.XS14.CIP_OK }
-          - { id: XS09.PV, desc: BBT-201 not in entry (peer read from plc-cellar), peer: CEL.ENTRY.XS15.CIP_OK }
-          - { id: XS10.PV, desc: BBT-202 not in entry (peer read from plc-cellar), peer: CEL.ENTRY.XS16.CIP_OK }
+          - { id: XS05.PV, desc: "FV-101 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS11.CIP_OK }
+          - { id: XS06.PV, desc: "FV-102 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS12.CIP_OK }
+          - { id: XS07.PV, desc: "FV-103 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS13.CIP_OK }
+          - { id: XS08.PV, desc: "FV-104 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS14.CIP_OK }
+          - { id: XS09.PV, desc: "BBT-201 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS15.CIP_OK }
+          - { id: XS10.PV, desc: "BBT-202 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS16.CIP_OK }
           # Last in the unit and the area, so that it takes the next free coil and
           # moves no other address.
           - id: XA01.PV

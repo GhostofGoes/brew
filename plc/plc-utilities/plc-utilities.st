@@ -35,15 +35,17 @@
     A wash whose return pump runs for 30 s without the return flow switch
     making is held and stays held (XA01.PV, an alarm): the hold stops the
     pumps, so the flow could never prove itself again. So is a wash whose swing
-    panel leaves the circuit or whose vessel is locked out for entry, because
-    nobody expects the pumps to start when the panel or the permit comes back.
+    panel leaves the circuit or whose vessel loses its permit (locked out for
+    entry, or filled), because nobody expects the pumps to start when the panel
+    or the permit comes back.
     The operator finds the cause, then commands Hold and Resume to try again, or
     Abort. A cellar transfer only pauses a wash. The
     cellar circuits also need plc-cellar's CIP permit, read
     peer to peer (CEL.XFER.XS02.CIP_PERMIT into UTL.CIP.XS04.PV, which reads 0
-    when plc-cellar is unreachable, so CIP fails safe; DESIGN.md 6.6 #4). A cellar vessel locked out
-    for confined-space entry (its CEL.ENTRY.XS1n.CIP_OK, read the same way into
-    UTL.CIP.XS05..XS10) is never a permitted CIP circuit.
+    when plc-cellar is unreachable, so CIP fails safe; DESIGN.md 6.6 #4). A cellar vessel that
+    is not empty, or is locked out for confined-space entry (its
+    CEL.ENTRY.XS1n.CIP_OK, read the same way into UTL.CIP.XS05..XS10), is never
+    a permitted CIP circuit.
   Alarms are generated from alarms.json by plcbuild.py at the ALARMS marker.
 
   Units: raw registers, engineering value x 10^scaling (degF x 10, psig x 10,
@@ -201,7 +203,7 @@ PROGRAM plc_utilities
     cip_panel_ok := FALSE;
   END_CASE;
   (* Cellar circuits need plc-cellar's permit (no transfer in progress) and the
-     vessel's own: not locked out for confined-space entry. *)
+     vessel's own: empty, and not locked out for confined-space entry. *)
   CASE UTL_CIP_XC01_CIRCUIT OF
     2: cip_vessel_ok := UTL_CIP_XS05_PV;
     3: cip_vessel_ok := UTL_CIP_XS06_PV;
@@ -241,9 +243,9 @@ PROGRAM plc_utilities
   IF cip_flow_t.Q THEN
     cip_flow_lost := TRUE;
   END_IF;
-  (* The panel has left the circuit, or the vessel is locked out for entry (or
-     plc-cellar cannot be read): latched too, so that the pumps do not start by
-     themselves when it comes back. *)
+  (* The panel has left the circuit, or the vessel is locked out for entry or no
+     longer empty (or plc-cellar cannot be read): latched too, so that the pumps do
+     not start by themselves when it comes back. *)
   IF NOT cip_panel_ok OR NOT cip_vessel_ok THEN
     cip_route_lost := TRUE;
   END_IF;

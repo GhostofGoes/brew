@@ -115,9 +115,7 @@ class ControlPath:
         for n in range(1, 5):
             extract = float(self.lf.values[f"cellar/fv10{n}.gravity_plato"])
             out[f"CEL.FV10{n}.DT01.PV"] = round(extract * 100) / 100
-            lock = self.entry.get(f"CEL.ENTRY.XS0{n}.LOCKED", False)
-            out[f"CEL.ENTRY.XS0{n}.LOCKED"] = lock
-            out[f"CEL.ENTRY.XS1{n}.CIP_OK"] = not lock
+            out[f"CEL.ENTRY.XS0{n}.LOCKED"] = self.entry.get(f"CEL.ENTRY.XS0{n}.LOCKED", False)
         return out
 
     # -- time ---------------------------------------------------------------------

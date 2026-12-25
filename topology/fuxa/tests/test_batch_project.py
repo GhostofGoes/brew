@@ -89,7 +89,10 @@ def test_the_script_config_names_only_tags_the_project_has(scada: dict[str, Any]
     # the brewhouse and cellar tags it reads and writes are on the devices FUXA polls
     by_device = {d["name"]: {t["name"] for t in d["tags"].values()} for d in scada["devices"].values()}
     assert "BH.BATCH.XS01.STATE" in by_device["plc-brewhouse"]
-    assert {"CEL.FV101.DT01.PV", "CEL.ENTRY.XS01.LOCKED", "CEL.ENTRY.XS11.CIP_OK"} <= by_device["plc-cellar"]
+    assert {"CEL.FV101.DT01.PV", "CEL.ENTRY.XS01.LOCKED"} <= by_device["plc-cellar"]
+    # A fermenter that is being filled has no CIP permit, so an engine that asked for
+    # the permit would refuse the second brew of every double-brew day.
+    assert not [name for name in config["names"].values() if name.endswith(".CIP_OK")]
 
 
 def test_the_engine_tags_are_on_the_fuxa_server_device(scada: dict[str, Any]) -> None:

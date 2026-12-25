@@ -492,9 +492,9 @@ def cellar(plant: Plant) -> Screen:
         status(c, 906, 558, "CO2 relay healthy", "CEL.SYS.XS01.CO2_OK")
         status(c, 906, 582, "Carbonation inhibited", "CEL.SYS.XS01.CO2_INHIBIT")
         status(c, 906, 606, "Transfer route verified", "CEL.XFER.ZS01.PV")
-        status(c, 906, 630, "CIP permitted", "CEL.XFER.XS02.CIP_PERMIT")
+        status(c, 906, 630, "CIP permitted (no transfer)", "CEL.XFER.XS02.CIP_PERMIT")
         c.label(906, 672, "Relief valve lifted", size=10)
-        c.label(906, 722, "Locked for entry", size=10)
+        c.label(906, 722, "Locked for entry (empty and vented: not checked)", size=10)
         for k, name in enumerate((*FVS, *BBTS)):
             x: float = 918 + k * 50
             c.label(x, 778, name.replace("FV", "").replace("BBT", ""), size=9, anchor="middle")
@@ -845,8 +845,8 @@ def utilities(plant: Plant) -> Screen:
     c.gauge(760, 510, 12, 90, "UTL.CIP.AT01.PV", 0, 100, digits=0, unit="mS/cm", caption="Return")
     c.gauge(840, 510, 12, 90, "UTL.CIP.FT01.PV", 0, 100, digits=0, unit="gal/min", caption="Return flow")
     status(c, 930, 516, "Return flow proven", "UTL.CIP.FS01.PV")
-    status(c, 930, 540, "Route verified", "UTL.CIP.XS02.ROUTE_OK")
-    status(c, 930, 564, "Cellar permits CIP", "UTL.CIP.XS04.PV")
+    status(c, 930, 540, "Route verified (cellar vessel empty)", "UTL.CIP.XS02.ROUTE_OK")
+    status(c, 930, 564, "Cellar permits CIP (no transfer)", "UTL.CIP.XS04.PV")
     status(c, 930, 588, "Transfer in progress", "UTL.CIP.XS03.PV")
     status(c, 930, 612, "Held: return flow or route lost", "UTL.CIP.XA01.PV")
     c.label(406, 762, "Circuit", size=11)

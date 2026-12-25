@@ -885,12 +885,11 @@ BATCH_PLANT_TAGS: dict[str, str] = {
     "sp_mlt": "BH.MLT.TT01.SP",
     "sp_ko": "BH.KO.TT02.SP",
 }
-#: What plc-cellar reports of each fermenter: the extract meter (0 when empty),
-#: the entry lockout, and the CIP permit (withdrawn during entry).
+#: What plc-cellar reports of each fermenter: the extract meter (0 when empty)
+#: and the entry lockout.
 BATCH_FV_TAGS: dict[str, str] = {
     "fv{n}_extract": "CEL.FV10{n}.DT01.PV",
     "fv{n}_lock": "CEL.ENTRY.XS0{n}.LOCKED",
-    "fv{n}_cip": "CEL.ENTRY.XS1{n}.CIP_OK",
 }
 
 

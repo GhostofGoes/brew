@@ -406,10 +406,11 @@ async function tick(now) {
     return extract !== null && extract < T.empty_plato;
   }
 
-  // A fermenter plc-cellar reports empty (extract meter at 0) and lined up (not
-  // in entry, CIP permitted), or the one this brew day already fills.
+  // A fermenter plc-cellar reports empty (extract meter at 0) and lined up (not in
+  // entry), or the one this brew day already fills. The CIP permit is no part of it:
+  // that bit is off from the first wort on, and the day's second brew goes in on top.
   function chooseFv() {
-    const lined = (n) => flag(get('fv' + n + '_lock')) === false && flag(get('fv' + n + '_cip')) === true;
+    const lined = (n) => flag(get('fv' + n + '_lock')) === false;
     if (S.fv > 0 && lined(S.fv)) {
       const filling = S.fv_brews > 0 && S.fv_brews < T.brews_per_fv && S.t_fv > 0
         && now - S.t_fv < T.fv_reserve_s;

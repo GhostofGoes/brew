@@ -158,10 +158,10 @@ export class Cellar {
   constructor() {
     // FV-101 is empty, 102 to 104 are full of beer (DESIGN.md 9.4).
     this.fv = [
-      { extract: 0.0, locked: false, cipOk: true, brews: 0 },
-      { extract: 9.8, locked: false, cipOk: true, brews: 2 },
-      { extract: 6.1, locked: false, cipOk: true, brews: 2 },
-      { extract: 3.1, locked: false, cipOk: true, brews: 2 },
+      { extract: 0.0, locked: false, brews: 0 },
+      { extract: 9.8, locked: false, brews: 2 },
+      { extract: 6.1, locked: false, brews: 2 },
+      { extract: 3.1, locked: false, brews: 2 },
     ];
     this.linkUp = true;
   }
@@ -169,11 +169,8 @@ export class Cellar {
   /** Wort reaches a fermenter (what a knockout does). */
   fill(n) { this.fv[n - 1].extract = 16.1; }
 
-  /** Put an FV in or out of confined-space entry (the permit also withdraws CIP). */
-  entry(n, on) {
-    this.fv[n - 1].locked = on;
-    this.fv[n - 1].cipOk = !on;
-  }
+  /** Put an FV in or out of confined-space entry. */
+  entry(n, on) { this.fv[n - 1].locked = on; }
 
   firstEmpty() {
     const i = this.fv.findIndex((f) => f.extract < 0.5 && !f.locked);
@@ -253,8 +250,6 @@ export class Plant {
     if (m) { return this.cellar.fv[Number(m[1]) - 1].extract; }
     const lock = /^CEL\.ENTRY\.XS0([1-4])\.LOCKED$/.exec(name);
     if (lock) { return this.cellar.fv[Number(lock[1]) - 1].locked; }
-    const cip = /^CEL\.ENTRY\.XS1([1-4])\.CIP_OK$/.exec(name);
-    if (cip) { return this.cellar.fv[Number(cip[1]) - 1].cipOk; }
     return undefined;
   }
 
