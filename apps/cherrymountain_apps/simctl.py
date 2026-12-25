@@ -28,8 +28,9 @@ Event API contract (served by cherrymountain_sim on sim-ctl, DESIGN.md 9.5):
 
 The API answers 200 to a health request also while the simulation does not
 run: ``status`` is then not ``ok`` (``starting`` before the federation's first
-step, ``stalled`` when its steps stopped). :func:`not_running` reads it. A
-request the API refuses gets a 4xx with ``{"error": <reason>}``.
+step, ``stalled`` when its steps stopped, ``degraded`` when a part of it
+stopped, which ``silent`` names). :func:`not_running` reads it. A request the
+API refuses gets a 4xx with ``{"error": <reason>}``.
 """
 
 from __future__ import annotations
@@ -202,7 +203,10 @@ def not_running(health: Any) -> str | None:
     if not isinstance(health, dict) or health.get("status", "ok") == "ok":
         return None
     text: str = f"the simulation is {health['status']}"
-    if health.get("step_age_s") is not None:
+    if health.get("silent"):
+        # The API's own steps go on, so their age would say that all is well.
+        text += f", nothing comes from {', '.join(sorted(health['silent']))}"
+    elif health.get("step_age_s") is not None:
         text += f", its last step was {health['step_age_s']} s ago"
     return text
 

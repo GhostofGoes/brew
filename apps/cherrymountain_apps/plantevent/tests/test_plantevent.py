@@ -460,9 +460,13 @@ def test_the_stage_waits_for_the_simulation_to_run(
             {"status": "stalled", "step_age_s": 73.5},
             r"the simulation is stalled, its last step was 73\.5 s ago$",
         ),
-        ({"status": "degraded"}, "the simulation is degraded$"),
+        (
+            {"status": "degraded", "step_age_s": 0.4, "silent": {"power": 42.0, "building": 7.5}},
+            "the simulation is degraded, nothing comes from building, power$",
+        ),
+        ({"status": "paused"}, "the simulation is paused$"),
     ],
-    ids=["starting", "stalled", "any-other-status"],
+    ids=["starting", "stalled", "degraded", "any-other-status"],
 )
 def test_nothing_is_posted_to_a_simulation_that_does_not_run(
     api: int,
