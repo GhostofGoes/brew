@@ -104,11 +104,17 @@ def test_a_plc_that_does_not_run_its_program_is_not_provisioned(tmp_path: Path, 
     assert "PASS" not in result.stdout and not provisioned(tmp_path)
 
 
-@pytest.mark.parametrize(("states", "uploads"), [("INIT RUNNING", 0), ("EMPTY " * 24 + "RUNNING", 1)], ids=["runs", "does-not-run"])
-def test_a_later_boot_uploads_only_when_the_program_does_not_run(tmp_path: Path, states: str, uploads: int) -> None:
-    """The runtime starts the stored program by itself. A compile takes minutes without control."""
+@pytest.mark.parametrize(
+    ("states", "orders"),
+    [("INIT RUNNING", []), ("EMPTY " * 24 + "RUNNING", ["upload-file?clean=0", "start-plc"])],
+    ids=["runs", "does-not-run"],
+)
+def test_a_later_boot_uploads_only_when_the_program_does_not_run(tmp_path: Path, states: str, orders: list[str]) -> None:
+    """The runtime starts the stored program by itself, and a compile takes minutes without control.
+    A new program runs only after a start."""
     (tmp_path / "state").mkdir()
     (tmp_path / "state" / "provisioned").touch()
     result = provision(tmp_path, states=states)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert sum("/upload-file" in call for call in calls(tmp_path)) == uploads
+    last_words = [call.rsplit("/", 1)[-1] for call in calls(tmp_path)]
+    assert [word for word in last_words if word.startswith(("upload-file", "start-plc"))] == orders

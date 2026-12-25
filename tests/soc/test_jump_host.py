@@ -58,7 +58,8 @@ def test_every_container_logs_to_the_file_that_wazuh_reads() -> None:
     each line. A name that the rsyslog rule lacks leaves the login in /var/log/syslog, unread."""
     rule = (GUACAMOLE / "30-cm-guacamole.conf").read_text()
     assert set(re.findall(r"\$programname == '([^']+)'", rule)) == {s["container_name"] for s in SERVICES.values()}
-    assert set(re.findall(r'file="([^"]+)"', rule)) <= watched("location")
+    (file,) = re.findall(r'file="([^"]+)"', rule)
+    assert file in watched("location")
     for name, service in SERVICES.items():
         assert service["logging"] == {
             "driver": "syslog",
