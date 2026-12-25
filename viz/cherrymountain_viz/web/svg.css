@@ -10,3 +10,6 @@ svg text.big { font-size: 15px; font-weight: 700; }
 svg .shell { fill: none; stroke: #aab4be; stroke-width: 2; }
 svg .dead { stroke: #3a3f45; }
 svg .live { stroke: #d9a62e; }
+/* Two columns, so that the findings of an attack are all in sight. */
+.findings-panel .findings { columns: 2; column-gap: 34px; margin: 0; font-size: 12px; }
+.findings-panel li { break-inside: avoid; }

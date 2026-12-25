@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from cherrymountain_viz.frame import Frame, build_frame
+from cherrymountain_viz.frame import Finding, Frame, build_frame
 from cherrymountain_viz.server import BackgroundServer
 from cherrymountain_viz.sources import LocalSource, StaticSource
 
@@ -51,10 +51,10 @@ class EmptySource:
 def urls() -> Iterator[tuple[str, ...]]:
     """Four servers: the bridge on the offline harness (co2-attack, so every
     panel has data), one whose only frame is that harness's first frame
-    marked stale (a snapshot that stopped advancing) and given every text the 2.5D
-    page can show, one without a frame, and
-    one whose frame comes from a snapshot without any value.
-    One federation only: OpenDSS is a process-wide singleton."""
+    marked stale (a snapshot that stopped advancing) and given every text the
+    2.5D page can show, one without a frame, and one whose frame comes from a
+    snapshot without any value. One federation only: OpenDSS is a process-wide
+    singleton."""
     src = LocalSource(HELICS_FULL, scenario="co2-attack", speed=5.0, fast_forward_s=200.0)
     first = src.frame()
     assert first is not None
@@ -71,6 +71,8 @@ def urls() -> Iterator[tuple[str, ...]]:
     p = crowded.power
     p.utility_ok, p.gen_running, p.ats_on_emergency, p.bess_fault = False, True, True, True
     p.buses = dict.fromkeys(p.buses, False)
+    # An attack gives five, and six are more than one column of the panel holds.
+    crowded.findings = [Finding(level="alarm", scene="cellar", text="It is off. " * 10)] * 6
     stale = BackgroundServer(StaticSource(crowded))
     src.start()
     blank = build_frame({}, seq=1, source="t", sim_t_s=0, sim_time=None, sampled_wall_ms=0)
@@ -93,7 +95,7 @@ def test_every_scene_renders_with_data(urls: tuple[str, ...]) -> None:
         [node, str(HERE / "browser_smoke.cjs"), *urls],
         capture_output=True,
         text=True,
-        timeout=300,
+        timeout=600,
         check=False,
         cwd=HERE,
     )

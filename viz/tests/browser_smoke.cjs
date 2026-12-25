@@ -75,6 +75,8 @@ async function checkLayout(browser, url) {
       ]);
     }, scene === 'power');
     assert.deepEqual(bad, [], `2.5D ${scene}`);
+    const panel = await page.locator('.findings-panel').evaluate((e) => [e.scrollHeight, e.clientHeight]);
+    assert.ok(panel[0] <= panel[1], `the findings are in sight (${panel})`);
     if (url === staleBase && scene === 'power') { // every bus is dead there, and only the genset runs
       assert.equal(await page.locator('#drawing line.live').count(), 1);
     }
