@@ -341,6 +341,55 @@ def test_a_bad_zip_is_not_taken_for_a_pointer(
         sync.check_zip(variant)
 
 
+@pytest.mark.parametrize(
+    ("old", "said"),
+    [
+        (None, ""),
+        ("defines.h", "PROGRAM_MD5 is not"),
+        ("conf/modbus_master.json", "conf/modbus_master.json differs from"),
+    ],
+)
+@pytest.mark.parametrize(("plc", "check"), [("plc-cellar", "check_zip"), ("plc-power", "check_variant_zips")])
+def test_a_program_zip_older_than_its_sources_is_reported(
+    variant: sync.Variant,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    plc: str,
+    check: str,
+    old: str | None,
+    said: str,
+) -> None:
+    """A ZIP that nobody built again after an edit of the program or of plant.yaml. This
+    check names it without the compiler that sim/tests/test_plc_zip_builds.py needs."""
+    (tmp_path / "plc" / plc).mkdir(parents=True)
+    (tmp_path / "plc" / plc / f"{plc}.st").write_text("")
+    conf: Path = variant.generated / "openplc" / plc
+    conf.mkdir(parents=True)
+    files: dict[str, str] = dict.fromkeys(
+        ("generated.cpp", "generated.hpp", "generated_debug.cpp", "debug_map.json", "retain.conf"), ""
+    )
+    files["strucpp_runtime/include/iec_types.hpp"] = ""
+    files["defines.h"] = f'#define PROGRAM_MD5 "{"1" * 32}"\n'
+    for name in ("modbus_master.json", "modbus_slave.json"):
+        (conf / name).write_text('[{"offset": "40001"}]')
+        files[f"conf/{name}"] = '[ {"offset": "40001"} ]'  # the layout does not matter
+    if old:
+        files[old] = files[old].replace("1", "2")
+    zpath: Path = tmp_path / "openplc" / variant.name / f"{plc}.zip"
+    zpath.parent.mkdir(parents=True)
+    with zipfile.ZipFile(zpath, "w") as zf:
+        for name, text in files.items():
+            zf.writestr(name, text)
+    monkeypatch.setattr(sync, "PLC_ZIP", zpath)
+    monkeypatch.setattr(sync, "INJECTS", tmp_path)
+    monkeypatch.setattr(sync, "VARIANT_PLCS", (plc,))
+    monkeypatch.setattr(sync, "assembled_program_md5", lambda name: "1" * 32)
+    monkeypatch.setattr(sync, "variant_program_md5", lambda plc, name: "1" * 32)
+    problems: list[str] = getattr(sync, check)(variant)
+    assert len(problems) == (old is not None), problems
+    assert all(said in p for p in problems)
+
+
 @pytest.mark.parametrize("left_out", [None, "retain.conf"])
 def test_a_program_zip_without_the_retain_config_is_reported(
     variant: sync.Variant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left_out: str | None
