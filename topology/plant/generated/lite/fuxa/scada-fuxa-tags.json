@@ -1894,7 +1894,7 @@
         {
           "id": "t_713087d0-6d85-51df-9433-e99e792272bb",
           "name": "CEL.BBT201.FCV01.OUT",
-          "label": "BBT-201 carbonation CO2 flow valve position",
+          "label": "BBT-201 carbonation CO2 valve position",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 105,
@@ -1939,7 +1939,7 @@
         {
           "id": "t_b0376c9d-997a-5614-bb1e-e7924532c065",
           "name": "CEL.BBT201.PT01.SP",
-          "label": "BBT-201 equilibrium head pressure for the target (computed, absolute)",
+          "label": "BBT-201 equilibrium head pressure (for the target; computed, absolute)",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 117,
@@ -2065,7 +2065,7 @@
         {
           "id": "t_b24326fb-05e8-541f-b645-52c83ad7819c",
           "name": "CEL.BBT202.FCV01.OUT",
-          "label": "BBT-202 carbonation CO2 flow valve position",
+          "label": "BBT-202 carbonation CO2 valve position",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 106,
@@ -2110,7 +2110,7 @@
         {
           "id": "t_52cae75d-3cdf-5705-879b-e34f7199a85b",
           "name": "CEL.BBT202.PT01.SP",
-          "label": "BBT-202 equilibrium head pressure for the target (computed, absolute)",
+          "label": "BBT-202 equilibrium head pressure (for the target; computed, absolute)",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 120,
@@ -2737,7 +2737,7 @@
         {
           "id": "t_4e74448a-03ad-55fa-b58f-4b09bd20e87f",
           "name": "CEL.PROFILE.TC01.SP",
-          "label": "Profile temperature while the beer ferments",
+          "label": "Profile temperature while fermenting",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 126,
@@ -2752,7 +2752,7 @@
         {
           "id": "t_a2ea1634-ba50-5984-8689-8471c9dc22b6",
           "name": "CEL.PROFILE.TC02.SP",
-          "label": "Profile temperature of the diacetyl rest",
+          "label": "Profile temperature, diacetyl rest",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 127,
@@ -2767,7 +2767,7 @@
         {
           "id": "t_8f3d9ba5-3e49-54d5-a983-b964c65d85fa",
           "name": "CEL.PROFILE.TC03.SP",
-          "label": "Profile temperature of the crash",
+          "label": "Profile temperature, crash",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 128,

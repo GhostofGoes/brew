@@ -332,7 +332,7 @@
         {
           "id": "t_dce48ce9-2f37-558b-8df2-04a4cb10fcdc",
           "name": "FAC.VENT.TT01.PV",
-          "label": "Makeup-air unit discharge temperature",
+          "label": "Makeup-air discharge temperature",
           "type": "Real",
           "memaddress": "3003",
           "address": "0-5",

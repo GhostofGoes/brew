@@ -73,7 +73,7 @@
       "object_type": "analog-input",
       "instance": 5,
       "name": "FAC.VENT.TT01.PV",
-      "description": "Makeup-air unit discharge temperature",
+      "description": "Makeup-air discharge temperature",
       "tag": "bas-vent.mua_discharge_f",
       "helics_key": "building/bas-vent.mua_discharge_f",
       "commandable": false,
