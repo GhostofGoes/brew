@@ -34,7 +34,8 @@
     the route verified; a refused start is dropped, not kept for later, and a
     held wash stays held. A circuit number above 7 is no circuit: it is set to 0,
     which has no route. The circuit is the one selected at the start: a wash
-    writes it back to the selector until it ends.
+    writes it back to the selector until it ends. The skid's lamp (YL01) is on
+    all that time, in a hold too: lines and vessel then stand full of chemical.
     A wash whose return pump runs for 30 s without the return flow switch
     making is held and stays held (XA01.PV, an alarm): the hold stops the
     pumps, so the flow could never prove itself again. So is a wash whose swing
@@ -285,6 +286,7 @@ PROGRAM plc_utilities
   UTL_CIP_XS01_STEP := INT_TO_UINT(cip_step);
   UTL_CIP_HS01_CMD := cip_wash AND NOT cip_hold;
   UTL_CIP_HS02_CMD := cip_wash AND NOT cip_hold;
+  UTL_CIP_YL01_CMD := cip_wash;  (* the skid's lamp: a held wash is still a wash *)
   UTL_CIP_XV01_CMD := cip_step = 2 AND NOT cip_hold;                    (* caustic *)
   UTL_CIP_XV02_CMD := (cip_step = 4 OR cip_step = 6) AND NOT cip_hold;  (* acid, sanitizer *)
   IF cip_step = 2 AND NOT cip_hold THEN

@@ -46,8 +46,9 @@ pH/conductivity mixing model, stepped at 1 s in wall time.
   with no steam through the valve there is no hot caustic. The water and the
   acid come at room temperature. Rinse
   water returns to drain, carrying the residual chemical to wastewater. Each
-  circuit run is logged as a verification record (circuit, chemical, peak
-  temperature and return conductivity, proven-flow time; DESIGN.md §5.3).
+  wash is logged as one verification record, held or paused or not (circuit,
+  chemical, peak temperature and return conductivity, contact time;
+  DESIGN.md §5.3). plc-utilities' lamp on the skid says when a wash is on.
 
 As in the brewhouse, a built-in operator (``autopilot``) keeps the utilities
 running until the PLC writes.
@@ -85,17 +86,27 @@ CIP_ROUTES: tuple[str, ...] = (
     "route_bbt201",
     "route_bbt202",
 )
-#: CIP verification (DESIGN.md §5.3, §6.3): a caustic wash counts as verified
-#: when the supply reached this temperature and the return this conductivity
-#: (about 1.5 % NaOH) with flow proven for at least this long, over the whole
-#: run (the range's wash steps are compressed to 5 minutes each), and when it went
-#: on to its end: after the acid the rinse brought the return under this
-#: conductivity, and the sanitizer then ran for at least this long.
+#: CIP verification (DESIGN.md §5.3, §6.3): a wash counts as verified when its
+#: caustic had this long in contact with the vessel, a rinse after the acid then
+#: brought the return under CIP_RINSED_MS, and the sanitizer was in contact for
+#: CIP_MIN_SANITIZE_S. Only real contact counts: seconds in which the return flow
+#: is proven, the return has at least half the strength of the tank it comes from
+#: (40 mS/cm of caustic is about 0.75 % NaOH, and 10 of the acid), and the caustic
+#: comes at 160 °F or more. In a pause the spray stops, and the walls drain and
+#: cool: no second of it counts. The range's steps are compressed to 5 minutes
+#: (from about 20), and so are these times: 2.5 minutes stand for 10.
 CIP_MIN_CAUSTIC_F: float = 160.0
 CIP_MIN_RETURN_MS: float = 40.0
-CIP_MIN_CONTACT_S: float = 600.0
+CIP_MIN_ACID_MS: float = 10.0
+CIP_MIN_CONTACT_S: float = 150.0
 CIP_RINSED_MS: float = 5.0
-CIP_MIN_SANITIZE_S: float = 240.0
+CIP_MIN_SANITIZE_S: float = 120.0
+#: A wash whose pumps have stood for this long is closed as it is: what was left on
+#: the walls has dried there. A cellar transfer, which pauses a wash, takes half of it.
+CIP_IDLE_S: float = 3600.0
+#: The remote I/O sends the lamp and the pumps one by one, so they may reach the model in
+#: different steps: within this time they belong together.
+CIP_SETTLE_S: float = 5.0
 #: The caustic tank the steam holds hot, the room the skid stands in, and how
 #: fast the supply takes the temperature of the tank it draws from.
 CIP_CAUSTIC_TANK_C: float = 80.0
@@ -165,6 +176,7 @@ AUTO_COMMANDS: dict[str, Value] = {
     "cip.caustic_dose": False,
     "cip.acid_dose": False,
     "cip.steam_valve_pct": 0.0,
+    "cip.wash_lamp": False,
 }
 #: What an unwritten command reads once the PLC has control.
 PLC_DEFAULTS: dict[str, Value] = {
@@ -292,19 +304,29 @@ class Wastewater(BaseModel):
 
 
 class CipRecord(BaseModel):
-    """One CIP circuit run: the verification record of DESIGN.md §5.3."""
+    """One wash of a circuit: the verification record of DESIGN.md §5.3."""
 
     circuit: str
     started: str
+    #: When the pumps last ran; empty while the wash is on.
     ended: str = ""
+    #: From the start to the end: ``flow_proven_s`` and ``paused_s``.
     duration_s: float = 0.0
+    #: plc-utilities ran it (the skid's lamp was on), so its six steps are due.
+    sequence: bool = False
     chemical: Literal["caustic", "acid", "none"] = "none"
     max_supply_f: float = 0.0
     max_return_ms: float = 0.0
     flow_proven_s: float = 0.0
+    #: Holds and transfers that stopped the pumps, and how long they stood.
+    pauses: int = 0
+    paused_s: float = 0.0
+    #: Seconds of real contact (see CIP_MIN_CONTACT_S) with the caustic, or with the
+    #: acid of a wash that had none.
+    contact_s: float = 0.0
     #: Doses from the acid tank since the caustic: the acid, then the sanitizer.
     acid_doses: int = 0
-    #: The return's conductivity when the last of them began, and how long it ran.
+    #: The return's conductivity when the last of them began, and its contact time.
     rinsed_to_ms: float = 0.0
     last_dose_s: float = 0.0
     verified: bool = False
@@ -318,6 +340,14 @@ class CipRecord(BaseModel):
             and self.last_dose_s >= CIP_MIN_SANITIZE_S
         )
 
+    def judge(self) -> bool:
+        """Whether the wash is verified. An acid wash alone is one that somebody ran by
+        hand: the PLC's always has its caustic, so one without it has failed."""
+        contact = self.contact_s >= CIP_MIN_CONTACT_S
+        if self.sequence or self.chemical == "caustic":
+            return self.chemical == "caustic" and contact and self.sanitized
+        return self.chemical == "acid" and contact
+
 
 class Cip(BaseModel):
     """CIP skid."""
@@ -326,15 +356,16 @@ class Cip(BaseModel):
     supply_ms: float = CIP_WATER_MS
     return_ms: float = CIP_WATER_MS
     chem: int = 0  # +1 caustic, -1 acid: the chemical last dosed
-    acid_on: bool = False  # the acid tank was dosed in the step before
+    acid_on: bool = False  # the acid tank was dosed when the pumps last ran
     caustic_pct: float = 80.0
     acid_pct: float = 80.0
     return_lpm: float = 0.0
     routes: dict[str, bool] = {}
     run: CipRecord | None = None
-    resumed: bool = False  # the run goes on with an unfinished caustic wash
+    idle_s: float = 0.0  # how long the pumps of the run have stood
+    unlit_s: float = 0.0  # how long they have run on without the lamp
     records: list[CipRecord] = Field(default_factory=list)
-    #: Runs since the start; ``records`` keeps only the last ones.
+    #: Washes since the start; ``records`` keeps only the last ones.
     verified_total: int = 0
     unverified_total: int = 0
 
@@ -666,71 +697,83 @@ class UtilitiesFederate(Federate):
         self._cip_record(dt, route, flowing)
 
     def _cip_record(self, dt: float, route: str | None, flowing: bool) -> None:
-        """A circuit run starts when both pumps run on a proven route and ends
-        when either stops; the record is verified by temperature, return
-        conductivity, proven-flow time, and the sanitizer at its end (DESIGN.md §5.3).
-        A wash that was held or paused has a record for each run of the pumps, and the
-        later one goes on from what the earlier one had proven."""
+        """One record for each wash (DESIGN.md §5.3). A wash of plc-utilities lasts while
+        the skid's lamp is on, so a hold or a pause for a transfer is a part of it, and
+        what it has proven is added up over them. One that somebody runs at the pumps by
+        hand has no lamp: it ends when they have stood for an hour, or when caustic comes
+        after its acid, which is the next wash. A swing panel on another circuit ends both."""
         c = self.cip
+        washing = self.on("cip.wash_lamp")
         caustic = self.on("cip.caustic_dose")
-        if flowing:
-            # The PLC starts the step of a held wash over, so a dose that a hold cut off
-            # goes on as the same dose.
-            acid_on, c.acid_on = c.acid_on, self.on("cip.acid_dose")
-            circuit, started = (route or "").removeprefix("route_"), self.now.isoformat()
-            if c.run is None:
-                c.run = CipRecord(circuit=circuit, started=started)
-                last = c.records[-1] if c.records else c.run
-                if last.circuit == circuit and last.chemical == "caustic" and not last.sanitized:
-                    # The rest of a caustic wash that was held keeps what the wash has proven.
-                    c.run = last.model_copy(
-                        update={"started": started, "ended": "", "duration_s": 0.0, "last_dose_s": 0.0}
-                    )
-                    c.resumed = True
-            if caustic and c.resumed:  # it was a new wash, or its caustic starts over
-                c.run = CipRecord(
-                    circuit=circuit,
-                    started=c.run.started,
-                    duration_s=c.run.duration_s,
-                    flow_proven_s=c.run.duration_s,
-                )
-                c.resumed = False
-            r = c.run
-            r.duration_s += dt
-            r.flow_proven_s += dt if c.return_lpm > 5.0 * LPM_PER_GPM else 0.0
-            r.max_supply_f = max(r.max_supply_f, c.supply_c * 1.8 + 32)
-            r.max_return_ms = max(r.max_return_ms, c.return_ms)
-            if caustic:
-                r.chemical = "caustic"
-                r.acid_doses = 0
-            elif c.acid_on:
-                if r.chemical == "none":
-                    r.chemical = "acid"
-                if not acid_on:
-                    r.acid_doses += 1
-                    r.rinsed_to_ms, r.last_dose_s = c.return_ms, 0.0
-                r.last_dose_s += dt
+        circuit = (route or "").removeprefix("route_")
+        r = c.run
+        if r is not None:
+            if washing and r.duration_s <= CIP_SETTLE_S:
+                r.sequence = True
+            c.unlit_s = c.unlit_s + dt if r.sequence and not washing else 0.0
+            over = (
+                (washing and not r.sequence)
+                or (c.unlit_s > 0 and (not flowing or c.unlit_s > CIP_SETTLE_S))
+                or (flowing and r.circuit not in ("", circuit))
+                or (flowing and caustic and r.acid_doses > 0)
+            )
+            if over or (c.idle_s >= CIP_IDLE_S and not r.ended):
+                self._cip_close(r)
+            # A wash that is still held after its hour has been judged. What it does later
+            # goes into the same record, and changes nothing.
+            if over or (r.ended and not washing):
+                r = c.run = None
+        if r is None:
+            if not flowing and not washing:
+                return
+            r = c.run = CipRecord(circuit=circuit, started=self.now.isoformat(), sequence=washing)
+            c.acid_on, c.idle_s, c.unlit_s = False, 0.0, 0.0
+        if not flowing:
+            c.idle_s += dt
             return
-        if c.run is not None:
-            r = c.run
-            r.ended = self.now.isoformat()
-            contact_ok = r.flow_proven_s >= CIP_MIN_CONTACT_S
-            if r.chemical == "caustic":
-                r.verified = (
-                    contact_ok
-                    and r.max_supply_f >= CIP_MIN_CAUSTIC_F
-                    and r.max_return_ms >= CIP_MIN_RETURN_MS
-                    and r.sanitized
-                )
-            else:
-                r.verified = contact_ok and r.chemical != "none"
-            if r.verified:
-                c.verified_total += 1
-            else:
-                c.unverified_total += 1
-            c.records.append(r)
-            del c.records[:-CIP_RECORDS]
-            c.run, c.resumed = None, False
+        r.circuit = circuit
+        if c.idle_s:
+            r.pauses += r.flow_proven_s > 0
+            r.paused_s += c.idle_s
+            c.idle_s = 0.0
+        r.flow_proven_s += dt
+        r.duration_s = r.flow_proven_s + r.paused_s
+        supply_f = c.supply_c * 1.8 + 32
+        r.max_supply_f = max(r.max_supply_f, supply_f)
+        r.max_return_ms = max(r.max_return_ms, c.return_ms)
+        # The PLC starts the step of a held wash over, so a dose that a hold cut off
+        # goes on as the same dose.
+        acid_on, c.acid_on = c.acid_on, self.on("cip.acid_dose")
+        if caustic:
+            r.chemical = "caustic"
+        elif c.acid_on:
+            if r.chemical == "none":
+                r.chemical = "acid"
+            if not acid_on:
+                r.acid_doses += 1
+                r.rinsed_to_ms, r.last_dose_s = c.return_ms, 0.0
+        acid_contact = c.chem < 0 and c.return_ms >= CIP_MIN_ACID_MS
+        if acid_contact and c.acid_on:
+            r.last_dose_s += dt
+        if r.chemical == "acid":
+            r.contact_s += dt if acid_contact else 0.0
+        elif c.chem > 0 and c.return_ms >= CIP_MIN_RETURN_MS and supply_f >= CIP_MIN_CAUSTIC_F:
+            r.contact_s += dt
+
+    def _cip_close(self, r: CipRecord) -> None:
+        """Judge a wash, count it, and put it on record, once. It ended when its pumps
+        did."""
+        c = self.cip
+        judged, r.ended = bool(r.ended), self.clock.at(self.t - c.idle_s).isoformat()
+        if judged:
+            return
+        r.verified = r.judge()
+        if r.verified:
+            c.verified_total += 1
+        else:
+            c.unverified_total += 1
+        c.records.append(r)
+        del c.records[:-CIP_RECORDS]
 
     def _wastewater(self, dt: float) -> None:
         w = self.wwn

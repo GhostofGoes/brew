@@ -162,8 +162,8 @@ federates:
       # device's supply_psig point (UTL.CO2.PT02.PV), published under the same
       # key, utilities/co2.supply_psig; an output too would publish it twice.
       - { key: wastewater.inhibit_events, type: double, desc: "Wastewater discharges inhibited for pH since the start (40 CFR 403.5), for the KPI API" }
-      - { key: cip.verified, type: double, desc: "CIP runs since the start that met their verification limits, for the KPI API" }
-      - { key: cip.unverified, type: double, desc: "CIP runs since the start logged but not verified, for the KPI API" }
+      - { key: cip.verified, type: double, desc: "CIP washes since the start that met their verification limits, for the KPI API" }
+      - { key: cip.unverified, type: double, desc: "CIP washes since the start logged but not verified, for the KPI API" }
     inputs:
       - { key: weather/ambient.temp_f, type: double, units: degF, default: 75.0 }
       - { key: weather/groundwater.temp_f, type: double, units: degF, default: 58.0 }
@@ -492,6 +492,7 @@ device_types:
     caustic_dose: { type: binary-read-write }
     acid_dose: { type: binary-read-write }
     steam_valve_pct: { type: analog-read-write, scaling: 1 }
+    wash_lamp: { type: binary-read-write }
   cip-panel:
     route_bh: { type: binary-read }
     route_fv101: { type: binary-read }
@@ -2302,12 +2303,16 @@ areas:
           - { id: XS08.PV, desc: "FV-104 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS14.CIP_OK }
           - { id: XS09.PV, desc: "BBT-201 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS15.CIP_OK }
           - { id: XS10.PV, desc: "BBT-202 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS16.CIP_OK }
-          # The last coil of the unit and the area, so that it moves no other address.
+          # The last coil in PLC memory of the unit and the area, so that it moves no other
+          # address.
           - id: XA01.PV
             desc: "CIP held: return flow or route lost (the pumps stay off until Hold and Resume, or Abort)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: cip-no-return-flow }
+          # The pumps stop in a hold, so they do not say when a wash is over. The skid's lamp
+          # does: to the people beside it, and to the simulation's verification record.
+          - { id: YL01.CMD, desc: "CIP wash in progress lamp on the skid (on from Start to done or Abort, in a hold too)", io: cip.wash_lamp }
 
       # The RO skid fills this tank and the cold liquor tank draws from it. Last in
       # the area, so that its register moves none of the others.

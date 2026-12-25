@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -22,9 +23,11 @@ from cherrymountain_sim.packaging import (
 from cherrymountain_sim.power import PowerFederate
 from cherrymountain_sim.simctl import EventRequest
 from cherrymountain_sim.utilities import (
+    CIP_IDLE_S,
     CIP_MIN_CAUSTIC_F,
     CIP_MIN_CONTACT_S,
     CIP_MIN_RETURN_MS,
+    CIP_MIN_SANITIZE_S,
     CIP_RECORDS,
     CIP_ROOM_C,
     CIP_WATER_MS,
@@ -332,18 +335,19 @@ def test_the_cip_counts_are_run_totals(full: HelicsConfig) -> None:
     """The KPIs used to count the records kept, which are the last 20, so the totals
     stopped growing and a verified wash went out of the count again."""
     fed = _utilities(full)
-    _event(fed, "cip-panel", circuit="fv102")
     counts: list[tuple[float, float]] = []
-    for run in range(CIP_RECORDS + 5):
+    for run in range(CIP_RECORDS + 6):  # by hand, and each on another circuit than the one before
+        _event(fed, "cip-panel", circuit=("fv101", "fv102")[run % 2])
         acid = run < 3  # an acid wash of 11 minutes is verified, a short rinse is not
         fed.write("cip.acid_dose", acid)
         _cip_pumps(fed, True)
         for _ in range(660 if acid else 60):
             fed.step(1.0)
+        counts.append((fed.output_value("cip.verified"), fed.output_value("cip.unverified")))
         _cip_pumps(fed, False)
         fed.step(1.0)
-        counts.append((fed.output_value("cip.verified"), fed.output_value("cip.unverified")))
-    assert counts[2] == (3.0, 0.0) and counts[-1] == (3.0, CIP_RECORDS + 2.0)
+    assert counts[0] == (0.0, 0.0)  # the wash goes on
+    assert counts[3] == (3.0, 0.0) and counts[-1] == (3.0, CIP_RECORDS + 2.0)
     assert len(fed.cip.records) == CIP_RECORDS
 
 
@@ -362,71 +366,141 @@ def test_the_cip_pumps_are_a_load_on_mcc1(full: HelicsConfig) -> None:
     assert fed.output_value("load.cip.kw") == 0.0 and fed.cip.return_lpm == 0.0
 
 
-def test_cip_verification_record(full: HelicsConfig) -> None:
-    """A caustic wash on FV-102 with steam, dosing, and both pumps is recorded
-    and verified when the supply passed 160 °F, the return passed 40 mS/cm, flow
-    was proven for 10 minutes, and the sanitizer followed the rinses; a wash that
-    stops before that (even in the sanitizer) and a rinse alone are not verified."""
-    fed = build(full, "utilities")
-    assert isinstance(fed, UtilitiesFederate)
-    fed.settings = fed.settings.model_copy(update={"autopilot": "off"})
-    _event(fed, "cip-panel", circuit="fv102")
-    for tag, value in (
-        ("boiler.enable", True),  # the PLC keeps the steam up for the heater
-        ("boiler.pressure_sp_psig", 12.0),
-        ("cip.supply_pump", True),
-        ("cip.return_pump", True),
-        ("cip.caustic_dose", True),
-        ("cip.steam_valve_pct", 100.0),
-    ):
-        fed.write(tag, value)
-    for _ in range(60 * 60):
-        fed.step(1.0)
-    assert fed.cip.run is not None and fed.cip.run.circuit == "fv102"
+class HandWash:
+    """The skid with steam and FV-102 on the panel, stepped through a wash dose by dose."""
 
-    def dose(tag: str, seconds: int) -> None:
-        for name in ("cip.caustic_dose", "cip.acid_dose"):
-            fed.write(name, name == tag)
+    WHOLE: ClassVar[list[tuple[str, int]]] = [
+        ("cip.caustic_dose", 400), ("", 300), ("cip.acid_dose", 300), ("", 300), ("cip.acid_dose", 300)
+    ]
+
+    def __init__(self, full: HelicsConfig, lamp: bool) -> None:
+        self.fed = _utilities(full)
+        self.lamp = lamp
+        _event(self.fed, "cip-panel", circuit="fv102")
+        self.fed.write("boiler.enable", True)  # the PLC keeps the steam up for the heater
+        self.fed.write("boiler.pressure_sp_psig", 12.0)
+        self.fed.write("cip.steam_valve_pct", 100.0)
+        self.run(600)
+
+    def run(self, seconds: int) -> None:
         for _ in range(seconds):
-            fed.step(1.0)
+            self.fed.step(1.0)
 
-    def ends() -> None:
-        dose("", 0)
-        _cip_pumps(fed, False)
-        fed.step(1.0)
+    def wash(self, steps: list[tuple[str, int]]) -> None:
+        """The doses with their seconds, then the pumps (and the PLC's lamp) off."""
+        fed = self.fed
+        fed.write("cip.wash_lamp", self.lamp)
         _cip_pumps(fed, True)
+        for tag, seconds in steps:
+            for name in ("cip.caustic_dose", "cip.acid_dose"):
+                fed.write(name, name == tag)
+            self.run(seconds)
+        for name in ("cip.caustic_dose", "cip.acid_dose", "cip.wash_lamp"):
+            fed.write(name, False)
+        _cip_pumps(fed, False)
+        self.run(1)
 
-    cut_off = (
-        [("cip.caustic_dose", 700)],  # stopped after the caustic
-        [("cip.caustic_dose", 700), ("", 300), ("cip.acid_dose", 300)],  # after the acid
-        [("cip.caustic_dose", 700), ("", 300), ("cip.acid_dose", 300), ("", 300), ("cip.acid_dose", 60)],
-        [("cip.caustic_dose", 700), ("", 300), ("cip.acid_dose", 300), ("", 20), ("cip.acid_dose", 300)],
-    )
-    for steps in cut_off:
-        for step in steps:
-            dose(*step)
-        ends()
-        r = fed.cip.records.pop()
-        assert r.chemical == "caustic" and r.max_supply_f >= CIP_MIN_CAUSTIC_F and not r.verified
-    for step in [("cip.caustic_dose", 700), ("", 300), ("cip.acid_dose", 300), ("", 300), ("cip.acid_dose", 300)]:
-        dose(*step)
-    dose("", 0)
-    fed.write("cip.supply_pump", False)
-    fed.step(1.0)
-    assert len(fed.cip.records) == 1
-    r = fed.cip.records[0]
-    assert r.chemical == "caustic" and r.verified
-    assert r.max_supply_f >= CIP_MIN_CAUSTIC_F
-    assert r.max_return_ms >= CIP_MIN_RETURN_MS
-    assert r.flow_proven_s >= CIP_MIN_CONTACT_S
-    # A short rinse with no chemical: logged, not verified.
-    fed.write("cip.supply_pump", True)
-    for _ in range(120):
-        fed.step(1.0)
-    fed.write("cip.supply_pump", False)
-    fed.step(1.0)
-    assert len(fed.cip.records) == 2 and not fed.cip.records[1].verified
-    assert fed.truth()["cip"]["records"][-1]["chemical"] == "none"
+
+def test_cip_verification_record(full: HelicsConfig) -> None:
+    """A caustic wash is verified when 160 °F caustic of 40 mS/cm was in contact with the
+    vessel for 2.5 minutes and a rinsed and sanitized vessel followed; a wash that stops
+    before that (even in the sanitizer) and a rinse alone are not verified."""
+    w = HandWash(full, lamp=True)
+    whole = w.WHOLE
+    cut_off = {
+        "stopped in the caustic": [(whole[0][0], 240)],
+        "after the caustic": whole[:1],
+        "after the acid": whole[:3],
+        "in the sanitizer": [*whole[:4], ("cip.acid_dose", 200)],
+        "acid not rinsed out": [*whole[:3], ("", 20), whole[4]],
+        "no caustic": [("", 400), *whole[1:]],
+        "a rinse": [("", 120)],
+    }
+    for name, steps in cut_off.items():
+        w.wash(steps)
+        r = w.fed.cip.records.pop()
+        assert not r.verified and r.sequence, name
+        assert (r.contact_s >= CIP_MIN_CONTACT_S) == (name not in ("stopped in the caustic", "a rinse")), name
+    assert w.fed.output_value("cip.unverified") == len(cut_off) and w.fed.output_value("cip.verified") == 0.0
+    w.wash(whole)
+    (r,) = w.fed.cip.records
+    assert r.chemical == "caustic" and r.verified and r.circuit == "fv102"
+    assert r.max_supply_f >= CIP_MIN_CAUSTIC_F and r.max_return_ms >= CIP_MIN_RETURN_MS
+    assert CIP_MIN_CONTACT_S <= r.contact_s < 400 and r.last_dose_s >= CIP_MIN_SANITIZE_S
+    assert r.duration_s == r.flow_proven_s == 1600.0
+    assert w.fed.truth()["cip"]["records"][-1]["verified"] is True
+
+
+@pytest.mark.parametrize("lacking", ["heat", "strength"])
+def test_only_hot_and_strong_caustic_counts_as_contact(full: HelicsConfig, lacking: str) -> None:
+    """The time in the record was that of the pumps: ten minutes of any flow, with a minute of
+    hot caustic somewhere in it, passed for ten minutes of contact."""
+    w = HandWash(full, lamp=True)
+    seconds = 400
+    if lacking == "heat":
+        w.fed.write("cip.steam_valve_pct", 0.0)
+    else:
+        seconds = 100  # the return is not yet at 40 mS/cm
+    w.wash([("", 300), ("cip.caustic_dose", seconds), *w.WHOLE[1:]])
+    (r,) = w.fed.cip.records
+    assert r.contact_s < 60 and r.sanitized and not r.verified and r.flow_proven_s > 1200
+
+
+@pytest.mark.parametrize("first", ["pumps", "lamp"])
+def test_the_lamp_and_the_pumps_may_come_a_second_apart(full: HelicsConfig, first: str) -> None:
+    """The remote I/O sends each coil by itself, and a step of the model may fall in between:
+    that is still one wash, and not a second one of a second."""
+    w = HandWash(full, lamp=True)
+    fed = w.fed
+
+    def lamp(on: bool) -> None:
+        fed.write("cip.wash_lamp", on)
+
+    for on in (True, False):
+        if first == "lamp":
+            lamp(on)
+        else:
+            _cip_pumps(fed, on)
+        w.run(1)
+        lamp(on)
+        _cip_pumps(fed, on)
+        w.run(600 if on else 60)
+    (r,) = fed.cip.records
+    assert r.sequence and r.pauses == 0 and r.duration_s == pytest.approx(601, abs=1) and fed.cip.run is None
+    # pumps that somebody keeps running after the lamp went off are another wash
+    lamp(True)
+    _cip_pumps(fed, True)
+    w.run(60)
+    lamp(False)
+    w.run(60)
+    assert [r.sequence for r in fed.cip.records] == [True, True]
+    assert fed.cip.run is not None and not fed.cip.run.sequence
+
+
+def test_a_wash_by_hand_ends_with_its_hour_or_the_next_one(full: HelicsConfig) -> None:
+    """Somebody runs the pumps and valves at the remote I/O: no lamp says when the wash is
+    over. A stop of the pumps does not end it, but an hour does, and so does the caustic of
+    the next wash or a panel on another vessel."""
+    w = HandWash(full, lamp=False)
+    fed, whole = w.fed, w.WHOLE
+    w.wash(whole[:1])
+    w.run(600)
+    w.wash(whole[1:])  # the same wash
+    assert fed.cip.records == [] and fed.cip.run is not None
+    w.run(int(CIP_IDLE_S) + 1)
+    (r,) = fed.cip.records
+    assert r.verified and not r.sequence and r.pauses == 1 and r.paused_s == pytest.approx(601, abs=2)
+    assert r.duration_s == pytest.approx(1600 + 601, abs=2) and fed.cip.run is None  # not the hour after it
+    w.wash(whole)
+    w.wash(whole)  # its caustic is a new wash
+    assert [r.verified for r in fed.cip.records] == [True, True]
+    _event(fed, "cip-panel", circuit="bbt201")
+    w.wash([("", 120)])
+    assert [r.circuit for r in fed.cip.records] == ["fv102"] * 3
+    fed.write("cip.wash_lamp", True)  # the PLC starts a wash
+    w.run(1)
+    assert [r.verified for r in fed.cip.records] == [True, True, True, False]
+    assert fed.cip.records[-1].circuit == "bbt201" and fed.cip.records[-1].chemical == "none"
 
 
 def test_fill_level_inspection_follows_hb133(full: HelicsConfig) -> None:

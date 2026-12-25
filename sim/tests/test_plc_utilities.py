@@ -19,9 +19,13 @@ from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.plcloop import PlcLink
 from cherrymountain_sim.utilities import (
     BOILER_MAWP_PSIG,
+    CIP_IDLE_S,
     CIP_MIN_CAUSTIC_F,
+    CIP_MIN_CONTACT_S,
+    CIP_MIN_SANITIZE_S,
     CIP_ROOM_C,
     CIP_ROUTES,
+    CipRecord,
     UtilitiesFederate,
 )
 
@@ -100,10 +104,13 @@ def test_a_wash_with_return_flow_runs_its_six_steps(template: st_engine.Compiled
     b.command(START)
     assert b.step == 1 and b.pumps == (1, 1)
     seen: dict[int, set[tuple[int, int]]] = {}  # the caustic valve, and the acid and sanitizer valve
+    lamp: dict[int, set[int]] = {}
     for _ in range(6 * STEP_S + 20):
         seen.setdefault(b.step, set()).add((b.plc.get("UTL_CIP_XV01_CMD"), b.plc.get("UTL_CIP_XV02_CMD")))
+        lamp.setdefault(b.step, set()).add(b.plc.get("UTL_CIP_YL01_CMD"))
         b.seconds(1)
     assert list(seen) == [1, 2, 3, 4, 5, 6, DONE]
+    assert lamp == {n: {int(n < DONE)} for n in lamp}
     # caustic, then acid, then sanitizer, with water alone before, between, and after them
     assert seen == {n: {(int(n == 2), int(n in (4, 6)))} for n in seen}
     assert b.pumps == (0, 0) and b.pump_stops == 1 and b.flow_lost == (0, 0)
@@ -123,6 +130,7 @@ def test_a_wash_with_no_return_flow_is_held_and_stays_held(template: st_engine.C
     b.seconds(2 * STEP_S)
     assert b.pumps == (0, 0) and b.flow_lost == (1, 1) and b.step == 1
     assert b.pump_stops == 1
+    assert b.plc.get("UTL_CIP_YL01_CMD") == 1  # a held wash is still a wash
     # the flow switch making now changes nothing: the pumps are off
     b.seconds(60, UTL_CIP_FS01_PV=1)
     assert b.pumps == (0, 0) and b.flow_lost == (1, 1)
@@ -157,6 +165,7 @@ def test_an_abort_ends_a_held_wash(template: st_engine.CompiledPlc) -> None:
     assert b.flow_lost == (1, 1)
     b.command(ABORT)
     assert b.step == 0 and b.pumps == (0, 0) and b.flow_lost == (0, 0)
+    assert b.plc.get("UTL_CIP_YL01_CMD") == 0
 
 
 def test_flow_lost_in_the_middle_of_a_wash_holds_it(template: st_engine.CompiledPlc) -> None:
@@ -335,10 +344,28 @@ class Skid:
         self.lf.run(60)
         self.plc.set("UTL_CIP_XC01_CIRCUIT", circuit)
 
+    @property
+    def step(self) -> int:
+        return self.plc.get("UTL_CIP_XS01_STEP")
+
+    @property
+    def active(self) -> CipRecord:
+        """The record of the wash in progress."""
+        assert self.fed.cip.run is not None
+        return self.fed.cip.run
+
+    def start(self) -> None:
+        self.plc.set("UTL_CIP_XC01_CMD", START)
+
+    def command(self, value: int) -> None:
+        """The operator's command, and the seconds the skid needs to follow it."""
+        self.plc.set("UTL_CIP_XC01_CMD", value)
+        self.lf.run(3)
+
     def wash(self) -> tuple[dict[int, float], set[int]]:
         """One wash from Start to done: the supply temperature (degF) at the end of
         each step, and the steps in which the temperature deviation alarm was on."""
-        self.plc.set("UTL_CIP_XC01_CMD", START)
+        self.start()
         ends: dict[int, float] = {}
         alarmed: set[int] = set()
         for _ in range(6 * STEP_S + 60):
@@ -384,43 +411,143 @@ def test_a_wash_that_is_aborted_after_its_caustic_is_not_verified(template: st_e
     assert skid.fed.cip.records[-1].verified
 
 
+def test_a_held_wash_has_one_record_of_all_of_it(template: st_engine.CompiledPlc) -> None:
+    """A hold closed the record: the first part was not verified, and the second passed for
+    the whole wash. The hold is a part of the wash, and its time counts as no contact."""
+    whole = Skid(template)
+    whole.wash()
+    plain = whole.fed.cip.records[-1]
+    skid = Skid(template)
+    skid.start()
+    skid.lf.run(STEP_S + 250)  # caustic, hot and strong
+    assert skid.step == 2 and skid.active.contact_s > 60
+    skid.command(HOLD)
+    before = skid.active.contact_s
+    skid.lf.run(1800)
+    assert skid.fed.cip.records == [] and skid.active.contact_s == before
+    assert (skid.fed.output_value("cip.verified"), skid.fed.output_value("cip.unverified")) == (0, 0)
+    skid.command(RESUME)
+    skid.lf.run(5 * STEP_S + 60)  # the caustic step starts over
+    assert skid.step == DONE
+    (record,) = skid.fed.cip.records
+    assert skid.fed.cip.run is None and record.verified and record.sequence
+    assert (record.circuit, record.chemical, record.acid_doses) == ("fv101", "caustic", 2)
+    assert record.pauses == 1 and record.paused_s == pytest.approx(1800, abs=5)
+    assert record.flow_proven_s == pytest.approx(6 * STEP_S + 250, abs=10)
+    assert record.duration_s == record.flow_proven_s + record.paused_s
+    # the contact of both parts, and none of the half hour in between
+    assert before + 0.8 * plain.contact_s < record.contact_s < before + 1.2 * plain.contact_s
+    assert (skid.fed.output_value("cip.verified"), skid.fed.output_value("cip.unverified")) == (1, 0)
+
+
 @pytest.mark.parametrize(("held_in", "minutes"), [(3, 1), (4, 30)])
-def test_the_rest_of_a_held_wash_is_judged_as_the_whole_one(
+def test_a_wash_that_is_held_and_then_aborted_is_not_verified(
     template: st_engine.CompiledPlc, held_in: int, minutes: int
 ) -> None:
     """Held after its caustic, resumed, and aborted before the sanitizer: the second
     record had no caustic in it, so it passed as an acid wash of ten minutes."""
     skid = Skid(template)
-    skid.plc.set("UTL_CIP_XC01_CMD", START)
+    skid.start()
     skid.lf.run((held_in - 1) * STEP_S + 100)
-    assert skid.plc.get("UTL_CIP_XS01_STEP") == held_in
-    skid.plc.set("UTL_CIP_XC01_CMD", HOLD)
+    assert skid.step == held_in
+    skid.command(HOLD)
     skid.lf.run(60 * minutes)
-    skid.plc.set("UTL_CIP_XC01_CMD", RESUME)
+    skid.command(RESUME)
     skid.lf.run((5 - held_in) * STEP_S + 150)
-    assert skid.plc.get("UTL_CIP_XS01_STEP") == 5
-    skid.plc.set("UTL_CIP_XC01_CMD", ABORT)
-    skid.lf.run(5)
-    assert [r.verified for r in skid.fed.cip.records] == [False, False]
+    assert skid.step == 5
+    skid.command(ABORT)
+    (record,) = skid.fed.cip.records
+    assert not record.verified and record.contact_s > CIP_MIN_CONTACT_S and record.pauses == 1
+    assert (skid.fed.output_value("cip.verified"), skid.fed.output_value("cip.unverified")) == (0, 1)
     # and the next whole wash of the vessel starts afresh
     skid.wash()
     record = skid.fed.cip.records[-1]
-    assert record.verified and record.acid_doses == 2 and record.duration_s == pytest.approx(6 * STEP_S, abs=10)
+    assert len(skid.fed.cip.records) == 2
+    assert record.verified and record.acid_doses == 2 and record.pauses == 0
+    assert record.duration_s == pytest.approx(6 * STEP_S, abs=10)
+
+
+def test_a_wash_that_is_aborted_in_its_hold_ends_there(template: st_engine.CompiledPlc) -> None:
+    """The pumps already stand, so they do not show the abort: the skid's lamp does. A wash
+    that starts right after it is another one."""
+    skid = Skid(template)
+    skid.start()
+    skid.lf.run(2 * STEP_S + 100)
+    skid.command(HOLD)
+    skid.lf.run(120)
+    skid.command(ABORT)
+    (record,) = skid.fed.cip.records
+    assert not record.verified and record.ended and record.duration_s < 2 * STEP_S + 110
+    skid.wash()
+    assert [r.verified for r in skid.fed.cip.records] == [False, True]
 
 
 def test_a_wash_paused_in_its_sanitizer_is_verified_at_its_end(template: st_engine.CompiledPlc) -> None:
-    """A cellar transfer only pauses a wash, and the sanitizer then starts over. Neither
-    record had it all, so a vessel that got every step had no verified wash."""
+    """A cellar transfer only pauses a wash, and the sanitizer then starts over. Neither of
+    its two records had it all, so a vessel that got every step had no verified wash."""
     skid = Skid(template)
-    skid.plc.set("UTL_CIP_XC01_CMD", START)
+    skid.start()
     skid.lf.run(5 * STEP_S + 60)
-    assert skid.plc.get("UTL_CIP_XS01_STEP") == 6
+    assert skid.step == 6
     skid.plc.set("UTL_CIP_XS03_PV", 1)
     skid.lf.run(60)
     skid.plc.set("UTL_CIP_XS03_PV", 0)
     skid.lf.run(STEP_S + 60)
-    assert skid.plc.get("UTL_CIP_XS01_STEP") == DONE
+    assert skid.step == DONE
+    (record,) = skid.fed.cip.records
+    assert record.verified and record.acid_doses == 2 and record.last_dose_s >= CIP_MIN_SANITIZE_S
+
+
+def test_a_wash_that_stands_for_an_hour_is_closed_and_not_verified(template: st_engine.CompiledPlc) -> None:
+    """What was left on the walls has dried there. The record does not wait for somebody to
+    abort the wash, and a late Resume neither opens a second one nor makes this one good."""
+    skid = Skid(template)
+    skid.start()
+    skid.lf.run(2 * STEP_S + 100)
+    skid.command(HOLD)
+    skid.lf.run(CIP_IDLE_S - 60)
+    assert skid.fed.cip.records == []
+    skid.lf.run(120)
+    (record,) = skid.fed.cip.records
+    assert not record.verified and record.ended
+    skid.command(RESUME)
+    skid.lf.run(4 * STEP_S + 60)
+    assert skid.step == DONE and skid.fed.cip.run is None
+    assert skid.fed.cip.records == [record] and not record.verified
+    assert record.sanitized and record.paused_s > CIP_IDLE_S  # it is all on record
+    assert (skid.fed.output_value("cip.verified"), skid.fed.output_value("cip.unverified")) == (0, 1)
+    skid.wash()
     assert [r.verified for r in skid.fed.cip.records] == [False, True]
+
+
+def test_a_wash_that_loses_its_bus_goes_on_in_its_record(template: st_engine.CompiledPlc) -> None:
+    """MCC-1 carries the pumps. Without it the PLC finds no return flow and holds the wash."""
+    skid = Skid(template)
+    skid.start()
+    skid.lf.run(STEP_S + 200)
+    skid.fed.apply_input("power/bus.mcc1.energized", 0.0)
+    skid.lf.run(300)
+    assert skid.plc.get("UTL_CIP_XA01_PV") == 1 and skid.fed.cip.records == []
+    skid.fed.apply_input("power/bus.mcc1.energized", 1.0)
+    skid.command(HOLD)
+    skid.command(RESUME)
+    skid.lf.run(5 * STEP_S + 60)
+    assert skid.step == DONE
+    (record,) = skid.fed.cip.records
+    assert record.verified and record.pauses == 1 and record.paused_s == pytest.approx(300, abs=10)
+
+
+def test_a_wash_whose_caustic_never_came_is_not_an_acid_wash(
+    template: st_engine.CompiledPlc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caustic valve stands shut: what is left of the wash is acid and sanitizer, which
+    would do for an acid wash that somebody runs by hand."""
+    skid = Skid(template)
+    on = skid.fed.on
+    monkeypatch.setattr(skid.fed, "on", lambda tag: tag != "cip.caustic_dose" and on(tag))
+    skid.wash()
+    (record,) = skid.fed.cip.records
+    assert record.chemical == "acid" and record.contact_s >= CIP_MIN_CONTACT_S and not record.verified
 
 
 @pytest.mark.parametrize("fault", ["boiler", "steam valve"])
