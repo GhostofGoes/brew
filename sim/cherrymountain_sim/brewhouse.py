@@ -434,8 +434,9 @@ class Autopilot:
                 full_l = r.pre_boil_l
                 c["mlt.runoff_valve_pct"] = 70.0 if p.kettle.liters < full_l else 0.0
                 free = p.mlt.liters - p.grain_kg * ABSORPTION_L_KG
+                cover_l = 430.0 if c["mlt.sparge_valve_pct"] else 370.0
                 c["mlt.sparge_valve_pct"] = (
-                    60.0 if free < 400.0 and p.kettle.liters < full_l - 150.0 else 0.0
+                    60.0 if free < cover_l and p.kettle.liters < full_l - 150.0 else 0.0
                 )
                 dp = fed.bed_dp_psi
                 c["mlt.rake_run"] = dp > 1.0 or (bool(c["mlt.rake_run"]) and dp > 0.6)

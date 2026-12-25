@@ -86,13 +86,15 @@ PROGRAM plc_brewhouse
     MASH_RAMP_ALLOW : TIME := T#15m;  (* a mash step may take this long to reach its temperature *)
     KETTLE_FULL : UINT := 795;        (* 79.5 %: the recipe's 2,050 L before the boil *)
     KETTLE_EMPTY : UINT := 50;        (* 5 % *)
-    SPARGE_LEVEL : UINT := 385;       (* 38.5 %: 400 L of liquor over the drained bed *)
+    SPARGE_LOW : UINT := 375;         (* 37.5 to 39.5 %: about 400 L of liquor over *)
+    SPARGE_HIGH : UINT := 395;        (* the drained bed *)
     SPARGE_STOP : UINT := 735;        (* kettle, 73.5 %: the tun holds the rest of the wort *)
     CLT_LOW : UINT := 600;
     CLT_HIGH : UINT := 900;
     HLT_LOW : UINT := 600;
     HLT_HIGH : UINT := 900;
-    BED_DP_HIGH : UINT := 120;        (* 1.20 psi: lower the rake *)
+    BED_DP_HIGH : UINT := 120;        (* 1.20 psi: lower the rake and run it *)
+    BED_DP_LOW : UINT := 80;          (* 0.80 psi: the bed is open again *)
   END_VAR
 
   VAR
@@ -113,6 +115,8 @@ PROGRAM plc_brewhouse
     complete : BOOL;
     clt_fill : BOOL;
     hlt_fill : BOOL;
+    sparge : BOOL;                    (* LAUTER: the bed wants liquor *)
+    rake : BOOL;                      (* LAUTER: the bed is packed *)
     p_kpa : REAL;
     t_boil_k : REAL;
     t_boil_f : REAL;
@@ -336,10 +340,20 @@ PROGRAM plc_brewhouse
              stop the sparge in time to leave no wort behind; lower the rake when
              the bed packs *)
         BH_MLT_FV01_OUT := 600;
-        IF BH_MLT_LT01_PV < SPARGE_LEVEL AND BH_KTL_LT01_PV < SPARGE_STOP THEN
+        IF BH_MLT_LT01_PV < SPARGE_LOW THEN
+          sparge := TRUE;
+        ELSIF BH_MLT_LT01_PV >= SPARGE_HIGH THEN
+          sparge := FALSE;
+        END_IF;
+        IF sparge AND BH_KTL_LT01_PV < SPARGE_STOP THEN
           BH_MLT_FV02_OUT := 600;
         END_IF;
-        BH_MLT_HS01_CMD := BH_MLT_PDT01_PV > BED_DP_HIGH;
+        IF BH_MLT_PDT01_PV > BED_DP_HIGH THEN
+          rake := TRUE;
+        ELSIF BH_MLT_PDT01_PV < BED_DP_LOW THEN
+          rake := FALSE;
+        END_IF;
+        BH_MLT_HS01_CMD := rake;
         BH_MLT_SC01_OUT := 200;
         complete := BH_KTL_LT01_PV >= KETTLE_FULL;
       7:  (* BOIL *)

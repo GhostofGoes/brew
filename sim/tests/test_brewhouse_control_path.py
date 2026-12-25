@@ -91,6 +91,9 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     mashed_in_f: list[float] = []  # the mash's temperature as each mash-in completes
     lauter_from_l: list[float] = []  # what the kettle holds as each lauter starts
     boiled_plato: list[float] = []  # the wort's gravity as each boil completes
+    sparge: list[int] = [0]  # the sparge valve in the lauters, in order
+    rake: list[int] = [0]  # and the rake
+    rake_in = 30.0  # the lowest that it came
     for _ in range(14 * 3600):
         mash_alarm_s += int(cp.plc.get("BH_MLT_TT01_ALM_DEVIATION"))
         phase = float(cp.lf.values["brewhouse/batch.phase"])
@@ -106,6 +109,11 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
         if state == 1 and now == 5 and int(cp.plc.get("ACTIVE")) == 7:
             boiled_plato.append(cp.bh.proc.kettle.plato)
         state = now
+        if int(cp.plc.get("ACTIVE")) == 6:
+            for seen_so_far, tag in ((sparge, "BH_MLT_FV02_OUT"), (rake, "BH_MLT_HS01_CMD")):
+                if int(cp.plc.get(tag)) != seen_so_far[-1]:
+                    seen_so_far.append(int(cp.plc.get(tag)))
+            rake_in = min(rake_in, cp.bh.proc.rake_in)
         if cp.bh.proc.brews_completed == 1 and not first_wort:
             first_wort = {"liters": fv.liquid_l, "plato": fv.gravity_plato, "t": cp.t}
         if cp.tag("BATCH.STATE") == COMPLETE and cp.bh.proc.brews_completed == 2:
@@ -137,6 +145,10 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     og = cp.bh.recipe.og_plato
     assert boiled_plato == pytest.approx([og, og], abs=0.5)
     assert lauter_from_l == [0.0, 0.0]
+    # the lauter does not cycle its valve and motor: the sparge switched 1,500 times a day
+    # and the rake started every few seconds, too briefly to come down to the bed
+    assert 0 < sparge.count(600) <= 20
+    assert 0 < rake.count(1) <= 10 and rake_in < 10.0
     # the second brew topped the same fermenter up: two 15 bbl brews less the trub fill a
     # 30 bbl FV to about 97 %. The kettle was filled to 85 %, and two brews overfilled it.
     assert fv.liquid_l == pytest.approx(2 * cp.bh.recipe.batch_l, rel=0.04)

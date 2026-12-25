@@ -228,7 +228,15 @@ def test_the_lauter_sparges_a_covered_bed_and_stops_in_time(template: st_engine.
     b.start(LAUTER)
     assert b.plc.get("BH_MLT_FV01_OUT") == 600
     assert b.plc.get("BH_MLT_FV02_OUT") == 0
-    b.scan(2, BH_MLT_LT01_PV=384, BH_KTL_LT01_PV=300)  # near the bed: sparge
+    b.scan(2, BH_MLT_LT01_PV=374, BH_KTL_LT01_PV=300)  # near the bed: sparge
+    assert b.plc.get("BH_MLT_FV02_OUT") == 600
+    b.scan(2, BH_MLT_LT01_PV=394)  # a band, or the valve cycles every few seconds
+    assert b.plc.get("BH_MLT_FV02_OUT") == 600
+    b.scan(2, BH_MLT_LT01_PV=395)
+    assert b.plc.get("BH_MLT_FV02_OUT") == 0
+    b.scan(2, BH_MLT_LT01_PV=375)
+    assert b.plc.get("BH_MLT_FV02_OUT") == 0
+    b.scan(2, BH_MLT_LT01_PV=374)
     assert b.plc.get("BH_MLT_FV02_OUT") == 600
     b.scan(2, BH_KTL_LT01_PV=735)  # the tun holds the rest of the wort
     assert b.plc.get("BH_MLT_FV02_OUT") == 0
@@ -236,6 +244,17 @@ def test_the_lauter_sparges_a_covered_bed_and_stops_in_time(template: st_engine.
     assert b.plc.get("BH_BATCH_XS01_STATE") == RUNNING
     b.scan(2, BH_KTL_LT01_PV=795)
     assert b.plc.get("BH_BATCH_XS01_STATE") == 5
+
+
+def test_the_rake_runs_until_the_bed_is_open(template: st_engine.CompiledPlc) -> None:
+    """Without a band the rake started 486 times in one lauter, for a second each time,
+    and never came down: it takes 160 s to reach the bed."""
+    b = Cold(template)
+    b.scan(2, BH_MLT_LT01_PV=554, BH_KTL_LT01_PV=300, BH_MLT_PDT01_PV=60)
+    b.start(LAUTER)
+    for dp, runs in ((120, 0), (121, 1), (100, 1), (80, 1), (79, 0), (120, 0)):
+        b.scan(2, BH_MLT_PDT01_PV=dp)
+        assert b.plc.get("BH_MLT_HS01_CMD") == runs, dp
 
 
 BOIL: int = 7

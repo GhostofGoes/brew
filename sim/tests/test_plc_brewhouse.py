@@ -31,11 +31,13 @@ BOIL_MINUTES_X10: int = 600
 MASH_IN_LEVEL: int = 554  # 1,310 L of strike liquor on 503 kg of grist in the 3,000 L tun
 KETTLE_FULL: int = 795
 KETTLE_EMPTY: int = 50
-SPARGE_LEVEL: int = 385
+SPARGE_LOW: int = 375
+SPARGE_HIGH: int = 395
 SPARGE_STOP: int = 735
 LEVEL_LOW: int = 600
 LEVEL_HIGH: int = 900
 BED_DP_HIGH: int = 120
+BED_DP_LOW: int = 80
 COMPLETE: int = 5
 PHASES: tuple[str, ...] = (
     "MILL",
@@ -91,6 +93,8 @@ class Plc:
     boil_point: int
     clt_fill: bool
     hlt_fill: bool
+    sparge: bool
+    rake: bool
     step_timer: Ton
     hop_timer: Ton
 
@@ -98,7 +102,7 @@ class Plc:
         self.hlt_sp, self.mlt_sp, self.ko_sp = 1680, 1520, 640
         self.phase = self.cmd = self.state = self.active = 0
         self.boil_s = self.boil_point = 0
-        self.clt_fill = self.hlt_fill = False
+        self.clt_fill = self.hlt_fill = self.sparge = self.rake = False
         self.step_timer, self.hop_timer = Ton(), Ton()
 
     def scan(self, values: dict[str, Value]) -> dict[str, Value]:
@@ -193,9 +197,12 @@ class Plc:
                     complete = self.step_timer(True, VORLAUF_TIME)
                 case 6:
                     out["mlt.runoff_valve_pct"] = 600
-                    if raw("mlt.level_pct") < SPARGE_LEVEL and raw("kettle.level_pct") < SPARGE_STOP:
+                    self.sparge = raw("mlt.level_pct") < (SPARGE_HIGH if self.sparge else SPARGE_LOW)
+                    if self.sparge and raw("kettle.level_pct") < SPARGE_STOP:
                         out["mlt.sparge_valve_pct"] = 600
-                    out["mlt.rake_run"] = raw("mlt.bed_dp_psi", 100) > BED_DP_HIGH
+                    bed_dp = raw("mlt.bed_dp_psi", 100)
+                    self.rake = bed_dp > BED_DP_HIGH or (self.rake and bed_dp >= BED_DP_LOW)
+                    out["mlt.rake_run"] = self.rake
                     out["mlt.rake_speed_pct"] = 200
                     complete = raw("kettle.level_pct") >= KETTLE_FULL
                 case 7:
