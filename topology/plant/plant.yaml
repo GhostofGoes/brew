@@ -1645,10 +1645,10 @@ areas:
           - { id: FT01.PV, desc: BBT-201 carbonation stone CO2 flow, io: bbt201.co2_slpm, units: L/min, range: [0, 200] }
           - { id: TV01.CMD, desc: BBT-201 jacket glycol valve command, io: bbt201.valve }
           - { id: XV01.CMD, desc: BBT-201 outlet valve (to packaging), io: bbt201.outlet_valve }
-          - { id: FCV01.OUT, desc: BBT-201 carbonation CO2 flow valve position, io: bbt201.co2_valve_pct, units: "%", range: [0, 100] }
+          - { id: FCV01.OUT, desc: BBT-201 carbonation CO2 valve position, io: bbt201.co2_valve_pct, units: "%", range: [0, 100] }
           - { id: TT01.SP, desc: BBT-201 temperature setpoint, type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
           - { id: AT01.SP, desc: BBT-201 carbonation target, type: analog-read-write, units: vol, range: [0, 3.5], scaling: 2 }
-          - { id: PT01.SP, desc: "BBT-201 equilibrium head pressure for the target (computed, absolute)", type: analog-read, units: psia, range: [0, 40], scaling: 2 }
+          - { id: PT01.SP, desc: "BBT-201 equilibrium head pressure (for the target; computed, absolute)", type: analog-read, units: psia, range: [0, 40], scaling: 2 }
 
       - id: BBT202
         name: BBT-202
@@ -1675,10 +1675,10 @@ areas:
           - { id: FT01.PV, desc: BBT-202 carbonation stone CO2 flow, io: bbt202.co2_slpm, units: L/min, range: [0, 200] }
           - { id: TV01.CMD, desc: BBT-202 jacket glycol valve command, io: bbt202.valve }
           - { id: XV01.CMD, desc: BBT-202 outlet valve (to packaging), io: bbt202.outlet_valve }
-          - { id: FCV01.OUT, desc: BBT-202 carbonation CO2 flow valve position, io: bbt202.co2_valve_pct, units: "%", range: [0, 100] }
+          - { id: FCV01.OUT, desc: BBT-202 carbonation CO2 valve position, io: bbt202.co2_valve_pct, units: "%", range: [0, 100] }
           - { id: TT01.SP, desc: BBT-202 temperature setpoint, type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
           - { id: AT01.SP, desc: BBT-202 carbonation target, type: analog-read-write, units: vol, range: [0, 3.5], scaling: 2 }
-          - { id: PT01.SP, desc: "BBT-202 equilibrium head pressure for the target (computed, absolute)", type: analog-read, units: psia, range: [0, 40], scaling: 2 }
+          - { id: PT01.SP, desc: "BBT-202 equilibrium head pressure (for the target; computed, absolute)", type: analog-read, units: psia, range: [0, 40], scaling: 2 }
 
       - id: DH
         name: Dry-hop doser
@@ -1848,9 +1848,9 @@ areas:
           - { id: KS02.STAGE, desc: "FV-102 profile stage (0 empty, 1 fermenting, 2 diacetyl rest, 3 crash)", type: analog-read, range: [0, 3], scaling: 0 }
           - { id: KS03.STAGE, desc: "FV-103 profile stage (0 empty, 1 fermenting, 2 diacetyl rest, 3 crash)", type: analog-read, range: [0, 3], scaling: 0 }
           - { id: KS04.STAGE, desc: "FV-104 profile stage (0 empty, 1 fermenting, 2 diacetyl rest, 3 crash)", type: analog-read, range: [0, 3], scaling: 0 }
-          - { id: TC01.SP, desc: Profile temperature while the beer ferments, type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
-          - { id: TC02.SP, desc: Profile temperature of the diacetyl rest, type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
-          - { id: TC03.SP, desc: Profile temperature of the crash, type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
+          - { id: TC01.SP, desc: Profile temperature while fermenting, type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
+          - { id: TC02.SP, desc: "Profile temperature, diacetyl rest", type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
+          - { id: TC03.SP, desc: "Profile temperature, crash", type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
           - { id: KC01.SP, desc: "Diacetyl rest length in plant minutes (180 is 144 h of fermentation on the range's 48x clock)", type: analog-read-write, units: min, range: [0, 6000], scaling: 0 }
 
   - id: PKG
@@ -2569,7 +2569,7 @@ areas:
             alarms:
               - { kind: high, limit: 15000.0, delay: 30s, rationale: cellar-co2-high }
               - { kind: highhigh, limit: 30000.0, delay: 0s, rationale: cellar-co2-critical }
-          - { id: TT01.PV, desc: Makeup-air unit discharge temperature, io: bas-vent.mua_discharge_f, units: degF, range: [0, 150] }
+          - { id: TT01.PV, desc: Makeup-air discharge temperature, io: bas-vent.mua_discharge_f, units: degF, range: [0, 150] }
           - { id: SC01.CMD, desc: Kettle hood exhaust fan speed, io: bas-vent.exhaust_pct, units: "%", range: [0, 100] }
           - { id: FAN01.PV, desc: Cellar purge fan 1 running (current switch), io: bas-vent.purge_fan_1_status }
           - { id: FAN02.PV, desc: Cellar purge fan 2 running (current switch), io: bas-vent.purge_fan_2_status }

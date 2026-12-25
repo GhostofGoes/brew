@@ -550,9 +550,10 @@ How to read a screen:
   purple cleaning solution. A fermenter changes from brown to gold while its
   extract falls.
 - Blue means on: a pump or a fan that runs, a valve that is open, or a lamp
-  whose text is true. A closed breaker is a dark square, and the wire behind
-  it is dark. A fan that runs turns, and a pipe with flow shows the flow in
-  motion.
+  whose text is true. A closed breaker is a dark square. A wire is dark while it
+  has power and pale while it has none, so in an outage the switchboard is pale
+  although its breaker is closed. A fan that runs turns, and a pipe with flow shows
+  the flow in motion.
 - A flag is an alarm. It is beside the value that it belongs to. A red square
   with a 1 is critical. A triangle with a 2 is high. A yellow triangle that
   points down with a 3 is medium. A blue diamond with a 4 is low. Hold the
