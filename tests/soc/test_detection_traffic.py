@@ -49,16 +49,32 @@ needs_suricata = pytest.mark.skipif(
 needs_zeek = pytest.mark.skipif(not image_present(ZEEK_IMAGE), reason="Malcolm's Zeek image is not available")
 
 
+def in_container(image: str, program: str, args: list[str], work: Path, scripts: dict[Path, str]) -> subprocess.CompletedProcess[str]:
+    """Run ``program`` in ``work``, which has the same path in the container, next to copies
+    of the ``scripts`` directories. The files are copied in and out, not mounted: in the
+    dev container the daemon is the host's, which knows no path of the container."""
+    create = ["docker", "create", "--network", "none", "--user", "root", "--workdir", str(work), "--entrypoint", program, image, *args]
+    container = subprocess.run(create, capture_output=True, text=True, check=True).stdout.strip()
+    try:
+        for source, target in {work: str(work), **scripts}.items():
+            # `docker cp` makes no parent directory; an archive that names the whole path does.
+            tree = subprocess.run(
+                ["tar", "-cf", "-", "-C", str(source), "--transform", f"s,^\\.,{target.lstrip('/')},", "."], capture_output=True, check=True
+            ).stdout
+            subprocess.run(["docker", "cp", "-", f"{container}:/"], input=tree, capture_output=True, check=True)
+        result = subprocess.run(["docker", "start", "--attach", container], capture_output=True, text=True, check=False)
+        subprocess.run(["docker", "cp", f"{container}:{work}/.", str(work)], capture_output=True, check=True)
+        return result
+    finally:
+        subprocess.run(["docker", "rm", "--force", "--volumes", container], capture_output=True, check=False)
+
+
 def suricata(work: Path, *args: str) -> str:
-    """Run Suricata and return its standard output. In Docker, ``work`` and the range's
-    files have the same paths as outside."""
-    command: list[str] = ["suricata"]
+    """Run Suricata and return its standard output."""
     if SURICATA_IN_DOCKER:
-        command = [
-            "docker", "run", "--rm", "--network", "none", "--user", "root", "-v", f"{work}:{work}", "-v", f"{MALCOLM}:{MALCOLM}:ro",
-            "--entrypoint", "suricata-offline", SURICATA_IMAGE,
-        ]
-    result = subprocess.run([*command, *args], capture_output=True, text=True, check=False)
+        result = in_container(SURICATA_IMAGE, "suricata-offline", list(args), work, {MALCOLM: str(MALCOLM)})
+    else:
+        result = subprocess.run(["suricata", *args], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     return result.stdout
 
@@ -194,17 +210,8 @@ def zeek_notices(pcap: Path, work: Path) -> list[dict[str, str]]:
     dictionary of the log's fields for each."""
     work.mkdir()
     shutil.copy(pcap, work / "t.pcap")
-    work.chmod(0o777)
-    result = subprocess.run(
-        [
-            "docker", "run", "--rm", "--network", "none", "--user", "root", "-v", f"{work}:/work", "-v",
-            f"{ZEEK_SCRIPTS}:/usr/local/zeek/share/zeek/site/custom:ro", "-w", "/work",
-            "--entrypoint", "/usr/local/zeek/bin/zeek-offline", ZEEK_IMAGE, "-C", "-r", "t.pcap", "local",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    custom = {ZEEK_SCRIPTS: "/usr/local/zeek/share/zeek/site/custom"}
+    result = in_container(ZEEK_IMAGE, "/usr/local/zeek/bin/zeek-offline", ["-C", "-r", "t.pcap", "local"], work, custom)
     assert result.returncode == 0, result.stderr[-2000:]
     log = work / "notice.log"
     lines = log.read_text().splitlines() if log.exists() else []  # Zeek writes no log without a notice
