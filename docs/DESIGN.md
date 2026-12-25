@@ -729,7 +729,10 @@ flowchart LR
   - CO₂: a bulk CO₂ tank with a vaporizer and a fail-closed main supply
     valve whose solenoid is wired through the gas-detection shutoff relay
     ([§6.7](#67-cellar-co2-life-safety-interlock)).
-  - Water: an RO skid (permeate flow, conductivity) and a carbon filter.
+  - Water: an RO skid (permeate flow, conductivity) and a carbon filter. The
+    skid makes 10 gal/min into a 1,000 gal permeate tank with a level
+    transmitter (`UTL.PWT.LT01.PV`), and the cold liquor tank fills from it at up
+    to 30 gal/min.
   - Wastewater neutralization: a tank with pH, caustic and acid dosing
     pumps, and a discharge valve that fails closed.
   - CIP skid: a caustic tank held hot by steam, water and acid/sanitizer
@@ -799,14 +802,14 @@ and a bare `FV-101` is never used as an instrument tag.
 |---|---:|---:|---:|---:|---|
 | Brewhouse | 21 | 11 | 6 | 10 | plc-brewhouse / rio-brewhouse |
 | Cellar | 28 | 6 | 14 | 15 | plc-cellar / rio-cellar |
-| Packaging | 38 | 17 | 15 | 6 | plc-packaging / rio-packaging |
-| Utilities | 21 | 4 | 20 | 13 | plc-utilities / rio-utilities, glycol-chiller |
+| Packaging | 38 | 17 | 16 | 6 | plc-packaging / rio-packaging |
+| Utilities | 22 | 4 | 20 | 13 | plc-utilities / rio-utilities, glycol-chiller |
 | Electrical | 18 | 4 | 12 | 8 | plc-power / power devices |
 | Facilities (BACnet objects) | 14 | 6 | 8 | 11 | bas-fuxa / BAS devices |
 
 The counts are the full variant's field points (`source: io` in
 `topology/plant/generated/full/tags.json`: analog and binary, read and read-write),
-326 in all. The plant tag database (`plant.yaml`,
+328 in all. The plant tag database (`plant.yaml`,
 [§12.6](#126-plant-tag-database)) is authoritative.
 
 ### 6.5 Alarm philosophy (ISA-18.2)
@@ -883,7 +886,12 @@ The counts are the full variant's field points (`source: io` in
   fermenter), and one Low (a start is refused).
 - **Shelving and suppression.** Shelving is allowed. State-based
   suppression applies; for example, packaging alarms are suppressed while
-  the line is Stopped (the alarm's `suppress` bit is 0).
+  the line is Stopped (the alarm's `suppress` bit is 0). The low bowl and the
+  held line are also suppressed while the line waits for beer from an empty
+  BBT-202 (`PKG.BEER.XS01.WAITING`), which is a normal part of the week and has a
+  status of its own on the Packaging graphic. They still alarm when BBT-202 has
+  beer that does not reach the filler, and when the tank's level switch is not
+  read.
 
 ### 6.6 Cross-system interactions
 
@@ -893,13 +901,13 @@ isolated demos.
 | # | From → to | Mechanism | Observable effect |
 |---|---|---|---|
 | 1 | Brewhouse → cellar | ISA-88 unit-to-unit transfer at knockout. The FUXA batch engine reserves a fermenter that is empty and not in entry. Nothing checks that it is clean or that no CIP runs in it, and plc-cellar confirms nothing; wort that arrives in a vessel in CIP ends its CIP permit, and the wash is held. The simulation routes the wort by the same order (the fermenter that is being filled, for two brews, else the first empty one), without the permits ([§9.4](#94-time-and-initial-state)) | Batch waits if no FV is ready |
-| 2 | Brewhouse → utilities | Steam demand (mash, boil); HLT/CLT draw; glycol load spike at knockout (HX stage 2) | Boiler kW swings; chiller stages up |
+| 2 | Brewhouse ↔ utilities | Steam demand (mash, boil); glycol load spike at knockout (HX stage 2); the CLT's draw on the RO permeate tank. Back: the CLT gets no more water than that tank and the skid can give | Boiler kW swings; chiller stages up; the RO skid runs after a CLT fill. With the skid out, the permeate tank runs empty and the CLT stops filling |
 | 3 | Cellar ↔ utilities | Glycol demand from the jackets of the fermenters and bright tanks; CO₂ draw for purge and carbonation; CIP requests. Back: the glycol supply's temperature and pressure set the jackets' cooling, and the CO₂ supply pressure drives the stones | Glycol supply temperature rises during a crash; a stopped glycol pump lets the beer warm; a closed CO₂ supply ends carbonation |
 | 4 | Utilities ↔ cellar | plc-utilities reads the CIP-permit and transfer status from plc-cellar over peer Modbus (east–west L1 traffic) | CIP blocked during a transfer, and into a vessel that is not empty or is in entry. The reverse is not built: plc-cellar reads no CIP status, and a transfer into a vessel in CIP or in entry is not blocked ([future work](FUTURE_WORK.md#control-and-safety)) |
 | 5 | Cellar → building | Fermentation CO₂ vented by spunding and blow-off, and by the vessels' relief valves, into the cellar room (CO₂ mass balance) | bas-vent purge fans start; alarms at 15,000 ppm |
 | 6 | BAS → cellar (life safety) and BAS → SCADA (display) | The bas-vent gas-detection relay is hardwired into rio-cellar (`CEL.SYS.XS01.CO2_OK`); `plc-cellar` inhibits carbonation while it is open. scada-fuxa only reads the CO₂ objects from bas-vent over BACnet, discovering it through the BBMDs ([§10.4](#104-protocol-map)) | Carbonation inhibited at ≥15,000 ppm or on loss of detection; the process HMI shows the state. See [§6.7](#67-cellar-co2-life-safety-interlock) |
 | 6a | BAS → utilities (life safety) | bas-vent's second gas-detection relay, the CO₂ supply shutoff relay, is hardwired into rio-utilities (`UTL.CO2.XS01.CO2_OK`) and in series with the bulk CO₂ valve's solenoid; plc-utilities latches `UTL.CO2.XS02.SHUTOFF` | The bulk CO₂ supply closes at 30,000 ppm in any area or on loss of detection, and a leak on the supply piping stops. See [§6.7](#67-cellar-co2-life-safety-interlock) |
-| 7 | BBT → packaging | Product supply and BBT pressure gate the filler and the keg filler | Both hold on low BBT pressure |
+| 7 | BBT → packaging | Product supply and BBT pressure gate the filler and the keg filler. BBT-202's low-level switch is wired to rio-packaging (`PKG.BEER.LSL01.PV`), so plc-packaging reads no other PLC for it | Both hold on low BBT pressure. With BBT-202 empty the line shows that it waits for beer, and does not alarm |
 | 8 | Building ↔ process | Ambient and room temperatures change jacket heat gain and chiller COP; brewhouse heat and vapor load the makeup-air unit | Summer afternoons stress the glycol plant |
 | 9 | Process + building → power | Every motor, heater, and compressor publishes kW to the power model | Feeder loading, demand peaks |
 | 10 | Power → process + building | De-energized buses stop equipment. The ATS feeds the emergency panel EP-1 (glycol, cold room, CO₂/vent, network) from the genset | Outage: brewhouse stops, cellar protected. The CO₂ supply valve is closed for the seconds until the genset carries EP-1 ([§6.7](#67-cellar-co2-life-safety-interlock)) |
@@ -1893,6 +1901,11 @@ names CoolProp, it is the reference value.
   that bus the dosing pumps stop and the discharge valve closes. What does not
   fit in a full tank spills, with its share of the acid or caustic, and is on
   record.
+- The RO skid makes 10 gal/min while it runs. It fills a 1,000 gal permeate tank
+  and runs on the level of it, on below 80 % and off at 95 %. The cold liquor tank
+  takes up to 30 gal/min from the tank, and once that is empty only what the skid
+  makes: nothing while the skid stands. A double-brew day takes about 2,000 gal,
+  so the skid runs for 3 to 4 hours of it.
 - CIP is a sequence model with temperature, conductivity, and flow, driven
   by PLC commands. The caustic comes from a tank that steam holds at 80 °C, so
   the supply takes its temperature in about 3 minutes. With the steam valve
@@ -2179,7 +2192,10 @@ run.
   header is under 20 psig, and every machine while the compressed air is under
   60 psig (stop reason 25). The low-bowl switch (`PKG.FILLER.LSL01.PV`) reads
   the beer line and the bowl, whatever else holds the filler, so its alarm
-  comes with a lost supply and not with a jam.
+  comes with a lost supply and not with a jam. BBT-202's low-level switch
+  (`cellar/beer.tank_empty`) makes at 6 %, above the 5 % at which plc-cellar shuts
+  the outlet: with it made, the lost supply is a wait for beer and not an alarm
+  ([§6.5](#65-alarm-philosophy-isa-182)).
 - **A PLC that stops writes 0 to every output.** OpenPLC v4.3.2 does it on a
   `stop-plc`, on a program upload (the PLC is stopped before the compile and
   stays stopped until it is started), on an orderly end of the service, and
@@ -3384,7 +3400,7 @@ exposed ranges and read 0.
 ### 12.6 Plant tag database
 
 `topology/plant/plant.yaml` is the single source of truth. It covers every area:
-44 hosts, 528 tags (`topology/plant/generated/full/tags.json`), and 102 rationalized alarms
+44 hosts, 532 tags (`topology/plant/generated/full/tags.json`), and 102 rationalized alarms
 ([§6.5](#65-alarm-philosophy-isa-182)). The sketch:
 
 ```yaml
