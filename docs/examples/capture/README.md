@@ -47,7 +47,8 @@ caption in the README says which.
   other setpoints are the numbers the PLC programs start with. A high, high-high, or
   state alarm bit is 1 when the simulated value is past its limit in `alarms.json`
   (the PLC's on-delay is not applied; a jam alarm stays 0 while the line is Stopped
-  or Aborted, as in the PLC). Low and deviation alarms, and everything else a PLC
+  or Aborted, and the low-bowl and line-held alarms also while it waits for beer, as in
+  the PLC). Low and deviation alarms, and everything else a PLC
   program would compute (batch state, the CIP step, entry permits, the power PLC's
   schedule and load-shed bits), read 0. The CO₂ supply's latched shutoff
   (`UTL.CO2.XS02.SHUTOFF`) is staged by plc-utilities' rule for one moment: it is 1
@@ -57,9 +58,10 @@ caption in the README says which.
 - **The bottling line** is also something the PLC computes (`plc-packaging.st`), so
   `fuxa_snapshot.py` applies the program's rules to the machines' values at the one
   moment of the snapshot. The line's state and mode are the filler's. The line's run
-  bit is 1 unless that state is 2 (Stopped) or 9 (Aborted). The line's counts are the
-  shift's (the PLC adds up, wrap-safe, the filler's processed bottles and the five
-  machines' rejects since the shift began): the bottle count is the filler's, and the
+  bit is 1 unless that state is 2 (Stopped) or 9 (Aborted). It waits for beer while it
+  runs, BBT-202's low-level switch is made, and the filler's bowl is low. The line's
+  counts are the shift's (the PLC adds up, wrap-safe, the filler's processed bottles and
+  the five machines' rejects since the shift began): the bottle count is the filler's, and the
   reject count is the sum of the rinser's, filler's, coder's, labeler's, and packer's
   (the keg line is not in it). The packaging federate's `shift_bottles` is the packer's
   good bottles, not the filler's processed count, so it is not staged; the machines'
@@ -79,7 +81,7 @@ caption in the README says which.
   the program starts it. What this simplifies: the speed is one reading,
   and the PLC sees it every scan; the PLC's `REAL` to integer step may truncate where
   this rounds, so the OEE can differ by 0.1 %; and the line-held alarm (10-minute
-  on-delay) is on whenever the line is Held.
+  on-delay) is on whenever the line is Held and does not wait for beer.
 - **The cellar's transfer, entry, and CO₂ bits** are staged the same way
   (`fuxa_snapshot.py`, header): the transfer is active when its pump runs and the CIP
   permit is its opposite; no entry permit is set, so every empty vessel may be cleaned; and
