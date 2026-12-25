@@ -60,7 +60,7 @@ function cellar(f, detail) {
     s += text(25, 236 + i * 120, `Purge fan ${i + 1}`, 'small');
     s += text(25, 250 + i * 120, fan.running ? 'running' : fan.commanded ? 'commanded, stopped' : 'off', 'small');
   });
-  s += text(W - 390, 70, `Gas-detection relay ${flag(a.relay_ok, 'closed', 'OPEN: carbonation inhibited')}`, 'big', flag(a.relay_ok, '#5cc98a', '#ff6b5e', ''));
+  s += text(W - 390, 70, `Gas-detection relay ${flag(a.relay_ok, 'closed', 'OPEN: no carbonation')}`, 'big', flag(a.relay_ok, '#5cc98a', '#ff6b5e', ''));
   s += text(W - 390, 92, `Well mixed ${fmt(a.co2_mixed_ppm)} ppm · into the room ${fmt(a.co2_into_room_gps, 1)} g/s`, 'small');
   const tier = !a.tiers.length ? '–' : a.tiers[2] ? 'Tier 3: evacuate' : a.tiers[1] ? 'Tier 2' : a.tiers[0] ? 'Tier 1' : 'Normal';
   s += text(W - 390, 112, `Alarm: ${tier} · horns and strobes ${flag(a.horn_strobe, 'SOUNDING', 'silent')}`, '', a.tiers[1] || a.horn_strobe ? '#ff6b5e' : '');
