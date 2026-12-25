@@ -37,10 +37,11 @@ start.
 - The post-boot script `cm-vyos-config.sh` on VyOS. It was rewritten after a
   review showed that its first form never reached VyOS (the commands are shell
   aliases), and the new form has only run against a stand-in: that
-  `/opt/vyatta/sbin/my_set` and `my_delete` (or `vy_set` and `vy_delete` with the
-  vyconf backend) take the paths, the syslog target, `default-log`, the IKEv2
-  setting, the IPsec match on the utility's DNP3 rule, and whether fw-ot's first
-  commit finishes inside the 10 minute wait on 1 vCPU.
+  `my_set`, `my_delete`, and `my_commit` in `/opt/vyatta/sbin/` (or `vy_set`,
+  `vy_delete`, and `vy_commit` in `/usr/libexec/vyos/vyconf/bin/` with the
+  vyconf backend) take the paths and tell a failure, the syslog target,
+  `default-log`, the IPsec match on the utility's DNP3 rule, and whether
+  fw-ot's first commit finishes inside the 10 minute wait on 1 vCPU.
 - ot-sim DNP3 across the IPsec tunnel (the spike used a link-status stub).
 - The MGMT nftables hook finds the guest's device on every MGMT member, and
   noble's `nft` takes `-D`.
@@ -320,10 +321,11 @@ Until these land, the derived phenix container installs the forked
   capture-VM flow in `setupOVS` mode.
 - **phenix autotunnel:** the fork's loop (tunnels for experiments started from
   the CLI, re-created after a VM restart), and a way to read the host port.
-- **phenix `vrouter` app and the VyOS image:** IKEv2 `key-exchange`, rule
-  logging, a syslog target, an NTP source for each router, filtering of
-  router-local traffic, fractional netem loss, an IPsec policy match, and the
-  `build-vyos.sh` fixes.
+- **phenix `vrouter` app:** rule logging, a syslog target, an NTP source for
+  each router (on the fork's branch `fix-vrouter-ntp-label-interface`),
+  filtering of router-local traffic, fractional netem loss, and an IPsec policy
+  match. The fork's branch `feat-vrouter-config-list` lets a scenario add its
+  own VyOS commands, which could replace most of `cm-vyos-config.sh`.
 - **phenix serial app (PR 130):** reconnect the host's `socat` when a VM is
   redeployed, and find why a restarted VM did not register its C2 client.
 - **SoH probes** for Modbus, BACnet, and OPC UA as first-class checks (a

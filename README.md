@@ -1331,9 +1331,10 @@ it matters):
 - **The vrouter templates cannot do four things the design wants,** so
   `topology/phenix-injects/vrouter/cm-vyos-config.sh` does them after boot, delivered by a
   topology `commands` entry (a `cc exec`): rule logging (`default-log` on every
-  ruleset, and the syslog target for Wazuh), `ike-group IKE-1W key-exchange
-  ikev2`, fw-ot's NTP server (ot-svc), and an IPsec match on fw-edge's utility
-  rule. The script is unverified on VyOS: it has run only against a stand-in
+  ruleset), the syslog target for Wazuh, fw-ot's NTP server (ot-svc), and an
+  IPsec match on fw-edge's utility rule. It also sets IKEv2, which phenix does
+  itself since v2026.12.02.
+  The script is unverified on VyOS: it has run only against a stand-in
   that defines VyOS's commands as shell aliases, as VyOS does. It is injected into the
   image's persistence path, where the boot hook runs `*.script` files, and it
   waits for the boot commit.
@@ -1341,9 +1342,9 @@ it matters):
   of the first router that has one and uses it for every later router (so
   isp-rtr comes first in the topology, and the script fixes fw-ot's source);
   the rendered rulesets filter only `forward`, so traffic to a router's own
-  address (IKE, SSH) is never filtered; rules have no `log` field; netem `loss`
-  is an integer percent (the design and files use 1 percent); and
-  the template has no `key-exchange`.
+  address (IKE, SSH) is never filtered; rules have no `log` field and no IPsec
+  match; and netem `loss` is an integer percent (the design and files use 1
+  percent).
 - **Malcolm upload pipeline.** A pcap in `pcap/upload` reaches OpenSearch only
   with the four fixes of the malcolm spike; `cm-malcolm-provision` applies them
   at the first boot (DESIGN 14), which has not run in a VM.

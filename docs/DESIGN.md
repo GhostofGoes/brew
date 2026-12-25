@@ -2093,6 +2093,7 @@ static routes are set in topology `network.routes`:
 | Node | Routes |
 |---|---|
 | isp-rtr | Connected INET and VENDOR only. It is "the internet"; there are no routes to private nets |
+| inet-traffic | Default via isp-rtr 203.0.113.1. 192.0.2.0/24 via util-rtr 203.0.113.3, for its NTP replies to utility-derms: isp-rtr has no route to the utility network, so that vendor-ws does not reach it |
 | util-rtr | Default via isp-rtr 203.0.113.1. Policy IPsec to fw-edge (203.0.113.2): 192.0.2.0/24 ↔ 10.20.15.0/24 |
 | fw-edge | Default via isp-rtr 203.0.113.1. 10.20.0.0/16, 10.30.10.0/24, and 10.40.10.0/24 via fw-ot 10.10.20.2. Policy IPsec to util-rtr (203.0.113.3): 10.20.15.0/24 ↔ 192.0.2.0/24. SNAT (masquerade) only for source 10.10.10.0/24 out INET, which also keeps IPsec traffic out of NAT. DNAT 203.0.113.2 udp/51820 → 10.10.20.10 |
 | fw-ot | Default via fw-edge 10.10.20.1. OT zones connected |
@@ -2147,13 +2148,13 @@ on `999.202611082315`:
   TCP 20000, and a DNP3 link-status frame cross the tunnel, and a capture on
   the host tap of the router's WAN NIC shows only ESP. (A capture inside the
   router also shows decrypted copies, so it is not evidence.)
-- The upstream `vyatta.tmpl` writes the IKE proposal under `esp-group IKE-1W`.
-  This build commits those lines anyway, but leaves the IKE group with no
-  proposal, so the peers would negotiate defaults. The pinned fork already
-  writes `ike-group`.
-- The rendered IKE group has no `key-exchange`, so it still accepts IKEv1 (a
-  deprecation warning). The post-boot script below sets `ikev2` (upstream
-  follow-up in [§16](#16-new-and-extended-software)).
+- phenix up to v2026.11.12 writes the IKE proposal under `esp-group IKE-1W`
+  and sets no `key-exchange`. This build commits those lines anyway, but the
+  IKE group has no proposal, so the peers negotiate defaults, and it accepts
+  the deprecated IKEv1. Since v2026.12.02 the template writes the proposal
+  under `ike-group` and sets `key-exchange ikev2`, and the fork does too. The
+  post-boot script below still sets `ikev2`, for an older phenix; on a newer
+  one that changes nothing.
 - Current rolling images name NICs in PCI slot order (vyos-1x
   `canonical_sort_key`), which matches phenix's `eth<index>`: the first
   topology interface was `eth0`.
@@ -2170,13 +2171,13 @@ default drop through the static routes, NAT, IPsec, and these rulesets
 ([§17](#17-testing-and-validation)).
 
 - **Router settings the templates cannot render.** phenix's vrouter templates
-  cannot log a rule, set a syslog target, write the IKEv2 `key-exchange`, give
-  fw-ot its own NTP source, or match an IPsec policy.
-  `topology/phenix-injects/vrouter/cm-vyos-config.sh` does all five after boot. A
+  cannot log a rule, set a syslog target, give fw-ot its own NTP source, or
+  match an IPsec policy.
+  `topology/phenix-injects/vrouter/cm-vyos-config.sh` does all four after boot. A
   topology `commands` entry (a `cc exec`) runs it once per boot. It turns on
-  `default-log` for every ruleset, sends the router logs to Wazuh, sets
-  `ike-group IKE-1W key-exchange ikev2`, points fw-ot at ot-svc, and requires
-  IPsec on fw-edge's utility DNP3 rule. `--dry-run` makes the changes, prints
+  `default-log` for every ruleset, sends the router logs to Wazuh, points fw-ot
+  at ot-svc, requires IPsec on fw-edge's utility DNP3 rule, and, for a phenix
+  older than v2026.12.02, sets IKEv2. `--dry-run` makes the changes, prints
   `compare`, and discards them. `tools/netcheck/tests/test_vyos_config.py` runs
   the script against a stand-in VyOS shell (the commands per router, the
   run-once marker, the dry run, and the failure paths).
@@ -2186,11 +2187,16 @@ default drop through the static routes, NAT, IPsec, and these rulesets
     so the script's first form, which passed each change through a wrapper
     function, ran bash's own `set`: it changed nothing on any router and ended
     with status 0, and the test stand-in, which defined the commands as
-    functions, could not show it. Changes now go to the programs behind the
-    aliases (`my_set`, `my_delete`), whose exit status tells whether VyOS took
-    them; a session with nothing to commit (isp-rtr, and every router after a
-    reboot) counts as done; and the stand-in defines aliases. Still not run on a
-    VyOS VM.
+    functions, could not show it. The `commit` alias hides a failure too: its
+    function ends with two `unset` lines, so it returns 0 after a failed commit
+    or while another session holds the lock. Changes and the commit now go to
+    the programs behind the aliases (`my_set`, `my_delete`, `my_commit`), whose
+    exit status tells whether VyOS took them. `cli-shell-api sessionChanged`
+    tells a session with nothing to commit (isp-rtr, and every router after a
+    reboot), which counts as done. After a failed commit the script saves
+    nothing, writes no marker, and exits 1, so the next miniccc connect tries
+    again. The stand-in defines aliases with the same shape. Still not run on
+    a VyOS VM.
 - **Boot order.** isp-rtr boots first, because the vrouter app reuses the NTP
   address of the first router that has one for every router. The script then
   fixes fw-ot's source.
@@ -2198,8 +2204,8 @@ default drop through the static routes, NAT, IPsec, and these rulesets
   `forward` chain, so traffic to a router's own address (IKE, SSH, the routers'
   own NTP and syslog) is not filtered. `netcheck` reports it as `local`.
 - **Unverified until a VM run:** that VyOS accepts the rulesets, the post-boot
-  script (that the programs behind VyOS's `set` and `delete` take its paths: the
-  syslog target, `default-log`, IKEv2, and the IPsec match on the utility rule),
+  script (that the programs behind VyOS's `set`, `delete`, and `commit` take its
+  paths: the syslog target, `default-log`, and the IPsec match on the utility rule),
   and the SoH probes. The script is injected into the image's persistence path, where the
   boot hook of the phenix VyOS image runs `*.script` files, and it waits for
   the boot commit before it changes anything; both were read from the vyos-1x
@@ -3496,7 +3502,7 @@ topology that borrows from it:
 | `startup` | core | Hostnames, interfaces, routes, DNS (ot-svc) |
 | `ntp` | core | **App mode, no `ntp-server` label.** The label switches the app to a legacy mode that ignores per-host settings. `defaultSource` is ot-svc (IF0), and every host is listed, generated by plantgen. Servers (`server: chronyd`): ot-svc (OT zones and DMZ), sim-ctl (MGMT-only field devices), inet-traffic (internet side, CORP, fw-edge). Linux clients use `client: chrony` with the matching `source`, except soc-purple, whose image runs ntpsec (`client: ntp`); VyOS uses `client: ntp`, the only client type vrouters accept |
 | `serial` | core | Stretch goal, **go** after the `serial` spike: RS-485 Modbus RTU between rio-utilities and glycol-chiller over a `type: serial` interface. The app bridges a pty to UDP multicast with `socat`, and the pty and `socat` came up at boot with no manual step. Raw echo worked both ways. **ot-sim's own Modbus RTU master and server run over it** (`<serial>` blocks, no ot-sim change, [§12.3](#123-ot-sim-field-devices)): the master logged 0 errors in about 680 polls at a 1 s period and 9600 baud, 300 loopback reads gave 0 errors, and a write on the master's side reached the server's holding register. The link has no baud-rate pacing and no collisions, so loss and timing say nothing about a real RS-485 bus. Two readers on one pty steal each other's bytes, so guest scripts must own the device. **phenix PR #130** (a `serial` app with QEMU `pci-serial` devices on chardev sockets, bridged by one `socat` on the host) carries the same traffic, but its link does not survive a VM redeploy: after `vm kill` the host `socat` exits and nothing restarts it, and the restarted VM did not register its C2 client within 420 s (not isolated). Its `socat -d -d -d -d` logs 4.4 MB per 5 minutes. The design stays on the current serial app until PR #130 gets a reconnect fix ([§19](#19-risks-and-open-questions)); the spike's patch is `spikes/serial/pr130-serial.patch` |
-| `vrouter` | core | VyOS on fw-edge, fw-ot, isp-rtr, util-rtr: ACL rulesets implementing [§10.3](#103-conduit-matrix-default-deny-stateful-logged) (stateful); SNAT and DNAT on fw-edge; IPsec fw-edge ↔ util-rtr (phenix's rendered config commits at boot; see [§10.3](#103-conduit-matrix-default-deny-stateful-logged) and [§19](#19-risks-and-open-questions)); netem emulators on WAN legs (integer loss percent only). Static routes come from topology `network.routes`, which the vrouter templates render. OSPF is supported by phenix but deliberately not used. The templates cannot log, set a syslog target, write `key-exchange`, or give fw-ot its own NTP source, so `cm-vyos-config.sh` does those after boot, and isp-rtr boots first because the app reuses the first router's NTP address for every router ([§10.3](#103-conduit-matrix-default-deny-stateful-logged), [§16](#16-new-and-extended-software)). Router interfaces are `eth0`, `eth1`, … |
+| `vrouter` | core | VyOS on fw-edge, fw-ot, isp-rtr, util-rtr: ACL rulesets implementing [§10.3](#103-conduit-matrix-default-deny-stateful-logged) (stateful); SNAT and DNAT on fw-edge; IPsec fw-edge ↔ util-rtr (phenix's rendered config commits at boot; see [§10.3](#103-conduit-matrix-default-deny-stateful-logged) and [§19](#19-risks-and-open-questions)); netem emulators on WAN legs (integer loss percent only). Static routes come from topology `network.routes`, which the vrouter templates render. OSPF is supported by phenix but deliberately not used. The templates cannot log, set a syslog target, match an IPsec policy, or give fw-ot its own NTP source, so `cm-vyos-config.sh` does those after boot, and isp-rtr boots first because the app reuses the first router's NTP address for every router ([§10.3](#103-conduit-matrix-default-deny-stateful-logged), [§16](#16-new-and-extended-software)). Router interfaces are `eth0`, `eth1`, … |
 | `tap` | core optional | Not used in the default scenarios. phenix taps live in a network namespace (with a veth /30 and masquerade for `externalAccess`), so they don't give the host a route to VMs. Host access to white-cell services uses `phenix/startup-autotunnel` instead ([§15.3](#153-topology-modules-and-variants)). A dev-only scenario may add a tap with `externalAccess` on MGMT for package mirrors |
 | `soh` | core optional | [§15.4](#154-state-of-health) |
 | `scorch` | core optional | [§15.6](#156-scorch-pipelines) |
@@ -4230,8 +4236,7 @@ title, which the open-source edition cannot change.
 | BBMD service (`cm-bbmd`) | `topology/phenix-injects/bbmd/` (BACpypes3) | A small BACpypes3 BBMD with a configurable BDT and listen prefix, run as `cm-bbmd.service` on ot-svc (`/0` prefix) and bas-bbmd. Based on the `bbmd` spike's `bbmd.py`. Its settings are static topology injects, not rendered by the app. Built; not yet run under systemd |
 | phenix `mirror` app follow-up (upstream) | `sandialabs/sceptre-phenix-apps` | In `setupOVS` mode, set `options:df_default=false` on the host's GRE port and add the capture-VM flow `in_port=sniffer,actions=output:phenix` (then `ip link set phenix up`). Until it lands, the `cherrymountain` app sets the option and `cm-malcolm-capture.service`, which the topology injects, adds the flow ([§14](#14-blue-team-monitoring)) |
 | phenix autotunnel loop (upstream) | `sandialabs/sceptre-phenix` | The fork's fixes (branch `ci-e2e-minimega`): a loop in `phenix ui` that creates tunnels for every experiment, including CLI-started ones, waits for C2 as long as it runs, and re-creates tunnels after VM restarts, reboots, and long pauses. It also needs a way to read the host port (the forwards API reports only the annotation label) |
-| `vyatta.tmpl` and VyOS image fixes (upstream) | `sandialabs/sceptre-phenix`, `sandialabs/sceptre-phenix-images` | `set vpn ipsec ike-group IKE-1W key-exchange ikev2`; the `ike-group` fix if `main` still has the `esp-group` typo; `build-vyos.sh` fixes for the current vyos-build image naming |
-| phenix `vrouter` app limitations (upstream) | `sandialabs/sceptre-phenix` | Found while building the network. (1) The app keeps the NTP address of the first router that has one and uses it for every later router, so isp-rtr comes first in the topology and `cm-vyos-config.sh` sets fw-ot's source. (2) The rendered rulesets filter only the `forward` chain, so traffic to a router's own address (IKE, SSH, NTP, syslog) is never filtered. (3) Rules have no `log` field, so `cm-vyos-config.sh` turns on `default-log`. (4) netem `loss` is an integer percent (the design wants 0.1 %, the files use 1). (5) The template has no `key-exchange`, which the row above also asks for. (6) Rules have no IPsec policy match (`ipsec match-ipsec-in`), so a rule for traffic that should arrive only through a tunnel also passes a spoofed plaintext packet; `cm-vyos-config.sh` adds it to the utility DNP3 rule. Until these merge, the script and the topology order work around them |
+| phenix `vrouter` app limitations (upstream) | `sandialabs/sceptre-phenix` | Found while building the network. (1) The app keeps the NTP address of the first router that has one and uses it for every later router, so isp-rtr comes first in the topology and `cm-vyos-config.sh` sets fw-ot's source; the fork's unmerged branch `fix-vrouter-ntp-label-interface` gives each router its own. (2) The rendered rulesets filter only the `forward` chain, so traffic to a router's own address (IKE, SSH, NTP, syslog) is never filtered. (3) Rules have no `log` field, so `cm-vyos-config.sh` turns on `default-log`. (4) netem `loss` is an integer percent (the design wants 0.1 %, the files use 1). (5) Rules have no IPsec policy match (`ipsec match-ipsec-in`), so a rule for traffic that should arrive only through a tunnel also passes a spoofed plaintext packet; `cm-vyos-config.sh` adds it to the utility DNP3 rule. Until these merge, the script and the topology order work around them. The fork's unmerged branch `feat-vrouter-config-list` lets a scenario give the vrouter app VyOS commands of its own, which could replace most of the script. The IKE group fixes are in phenix since v2026.12.02 ([§10.3](#103-conduit-matrix-default-deny-stateful-logged)) |
 | phenix PR #130 follow-up (upstream) | `sandialabs/sceptre-phenix` (PR 130, `activeshadow:serial-app`) | Reconnect the host `socat` when a VM is redeployed (after `vm kill` it exits and is never restarted), lower the `-d -d -d -d` log volume (4.4 MB per 5 minutes), and isolate why a restarted VM did not register its C2 client. The design stays on the current serial app until then ([§15.2](#152-apps)) |
 | `sync.py` and `netcheck` | `sync.py`, `tools/netcheck/` | `sync.py` embeds plantgen's app blocks in the scenarios, copies generated files into `topology/phenix-injects/`, and checks them (LFS-pointer aware). `netcheck` traces every §10.3 conduit and default drop statically ([§17](#17-testing-and-validation)). Built |
 | Repository lint hooks | `tools/lint/` | prek hooks that run `systemd-analyze` on units and shellcheck on shell embedded in image YAML ([§17](#17-testing-and-validation)) |
@@ -4677,7 +4682,7 @@ lists everything that is left to do.
 | Mirror capture loses frames without two fixes (the capture-VM flow, `df_default=false` on the GRE port) | Requirements in §14. The cm-malcolm boot script adds the flow and the `cherrymountain` app sets the option after every start; the mirror app follow-up (§16) would take both over |
 | `fromScenario` copies hosts wholesale; workflow maps one experiment per branch | Per-variant app blocks from plantgen; variants applied with `-b`; fixed config names (§15.1, §15.3) |
 | ntp app label mode overrides per-host settings | App mode only, every host listed (§15.2) |
-| VyOS is a moving rolling build, not 1.5, and phenix's IPsec template had an `esp-group` typo | Record the build used; keep the fork's `ike-group` fix, with which the rendered config commits at boot with an AES-256/SHA-1 SA; set `key-exchange ikev2` to avoid the IKEv1 deprecation warning |
+| VyOS is a moving rolling build, not 1.5, and phenix's IPsec template had an `esp-group` typo up to v2026.11.12 | Record the build used; run phenix v2026.12.02 or later (or the fork), whose template writes the `ike-group` with IKEv2. The rendered config commits at boot with an AES-256/SHA-1 SA |
 | VyOS NIC ordering (seen in the fork's wind-plant CI) | Use a current rolling build, which orders NICs by PCI slot to match phenix's `eth<index>`, without the old NIC patch; SoH `startupDelay` |
 | ot-sim build on noble needs `pyzmq` built from source (the wheel's libzmq collides with HELICS's and segfaults the I/O module) and downloads a Go toolchain | Both are in the image recipe (§12.3); an offline build must pre-seed the Go toolchain |
 | FUXA secure-mode provisioning needs sign-in and a password change before project import | Boot script flow in §12.2, verified unattended. The project upload must include the FuxaServer device |
@@ -4688,7 +4693,7 @@ lists everything that is left to do.
 | FUXA's BACnet driver (node-bacnet 0.2.4) sends its Who-Is to the device's `broadcastAddress` property, or to `255.255.255.255` when it is unset, so scada-fuxa cannot reach BAS devices through `fw-ot` on its own | The `bbmd` spike ran a real FUXA 1.3.5 through the BBMDs on VyOS and on a Linux router. A BBMD on ot-svc and one on bas-bbmd, each BDT listing the other, with `/0` listening on the OPS side, and three more ACL rules: rule 2 is required, and rule 3 is optional unless devices send unsolicited I-Ams (§10.3). A host cannot run both FUXA and a BBMD. The range owner decided to keep the BBMDs and the `bas-bbmd` VM (44 VMs today). Alternatives, not used: set `broadcastAddress` to each device's IP (a unicast Who-Is, no BBMD, one FUXA device per BACnet device), or host the BAS BBMD in a device's BACnet module (no extra VM, untested). FUXA reports "connected" on any first I-Am, so health checks read a tag value. plantgen omits `broadcastAddress` on scada-fuxa (§8.1) |
 | Requires the phenix fork's autotunnel fixes (branch `ci-e2e-minimega`). Upstream `main` checks the C2 client once, drops the tunnel silently, creates none for CLI-started experiments, and never re-creates one | Run on the fork, or start experiments from `phenix ui` and re-create tunnels manually (the forwards API call works). A CLI-started experiment on the fork gets all its tunnels, and they survive a `phenix ui` restart. Host ports are random and phenix's forwards API does not report them, so tools look them up with `cc tunnel list` (§15.3) |
 | Serial: the socat link has no baud pacing, so loss and timing say nothing about a real RS-485 bus. phenix PR #130's QEMU-socket serial app fails when a VM is redeployed ([§15.2](#152-apps)) | Stay on the current serial app, which carries ot-sim's own Modbus RTU. PR #130 needs the fixes of its row in [§16](#16-new-and-extended-software) first; the spike's patch is `spikes/serial/pr130-serial.patch`. Modbus TCP remains the fallback |
-| The phenix `vrouter` app cannot log, set a syslog target, write IKEv2 `key-exchange`, or give each router its own NTP source; it filters only the `forward` chain; it takes only integer netem loss | `cm-vyos-config.sh` does the first four after boot, isp-rtr boots first, the 1 % loss replaces 0.1 %, and `netcheck` reports router-local traffic as unfiltered. Upstream follow-ups in §16. The script is unverified on VyOS until a VM run |
+| The phenix `vrouter` app cannot log, set a syslog target, match an IPsec policy, or give each router its own NTP source; it filters only the `forward` chain; it takes only integer netem loss | `cm-vyos-config.sh` does the first four after boot, isp-rtr boots first, the 1 % loss replaces 0.1 %, and `netcheck` reports router-local traffic as unfiltered. Upstream follow-ups in §16. The script is unverified on VyOS until a VM run |
 | Hardened systemd units are verified offline only | A seccomp emulation of the unit sandboxes checks them; it found that every HELICS federate died under `cm-federate@.service` (no `AF_NETLINK` for `getifaddrs`; `sched_setscheduler` and `mbind` are in the filtered `@resources`) and that `cm-bbmd.service` killed the BBMD at import (readline calls `setfsuid`), both fixed. A later review found four more of the kind, also fixed: `cm-wazuh-provision.service` filtered `setpriority`, which PAM calls in every `runuser`, and lacked the `@pkey` calls of the dashboard's Node 18 tool; `cm-guacamole.service` had no `HOME`, without which the Docker CLI under `ProtectHome` does not find its compose plugin; `fuxa.service` hid the directory where FUXA's OPC UA client keeps its certificates; and `cm-malcolm-provision` read `/proc/meminfo`, which `ProcSubset=pid` hides. The first VM run checks `DynamicUser` with `StateDirectory`, read-only paths, `MemoryDenyWriteExecute`, and `ProcSubset=pid` on `fuxa.service`, the federate units, and the Wazuh provisioning unit's Java tools at runtime, because `systemd-analyze` cannot |
 | `CM_REF` in `cm-sim` trails `sim/` changes (`OTSIM_REF` is pinned to the tested ot-sim `9dc33047`) | It did trail once: with that image the cellar and packaging federates stopped at their first step. `cm-sim` now records the tree ids of the two packages (`sim/cherrymountain_sim`, `viz/cherrymountain_viz`) at `CM_REF`, and a test fails from the commit after a change to either until the pin and the ids move (`tests/soc/test_image_python.py`) |
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |

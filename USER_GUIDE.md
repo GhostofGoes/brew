@@ -978,8 +978,10 @@ has the full list.
   - FUXA can write to the brewhouse PLC over OPC UA.
   - Wazuh takes the `admin` password from `secrets.json`.
   - The drops of the firewalls reach Wazuh. The script that turns the logging
-    of the routers on never ran on VyOS. `cat /tmp/cm-vyos-config.done` on a
-    router shows an empty file when the script took every step.
+    of the routers on never ran on VyOS. Run `cat /tmp/cm-vyos-config.done` on a
+    router. An empty file means that VyOS took and committed every step. A file
+    with text lists the steps that failed. No file means that the commit
+    failed, or that the script did not run.
 - The bottling line waits for beer. The filler holds when BBT-202 runs dry
   and starts again when the crew refills it. The line empties a tank in about
   3.5 hours, and two brew days make two tanks a week. Expect the line to be
