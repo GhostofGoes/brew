@@ -264,6 +264,11 @@ def test_the_economizer_takes_the_first_cooling_stage(
     stages = [vals[f"building/bas-rtu-taproom.cool_stage{n}"] for n in (1, 2)]
     assert stages == [compressors >= 1, compressors == 2]
     assert vals["building/bas-rtu-taproom.power_kw"] == pytest.approx(1.5 + 5.25 * compressors)
+    # The unit blows the outdoor air that the damper lets in, plus the fan's heat.
+    if damper == 100.0:
+        assert vals["building/bas-rtu-taproom.supply_air_f"] < outdoor_f + 3.0
+    if compressors:
+        assert vals["building/bas-rtu-taproom.supply_air_f"] < vals["building/bas-rtu-taproom.zone_temp_f"] - 5.0
 
 
 def test_taproom_and_cold_room_hold_setpoints(full: HelicsConfig) -> None:
