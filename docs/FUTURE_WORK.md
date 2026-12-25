@@ -156,8 +156,10 @@ start.
 
 ## Checks that need no VM
 
-- **A 24 h soak under HELICS.** The plant ran offline through the harness; the
-  federation itself has not run for a day ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
+- **A 24 h soak in real time.** The seven federates ran a day under HELICS
+  without pacing, in 100 minutes ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
+  Not covered: the real-time mode with its forced grants, and the twelve ot-sim
+  I/O modules in the same federation. It needs a machine for a day, and no VM.
 - **A 10-minute memory soak of FUXA** ([§12.2](DESIGN.md#122-fuxa-two-instances)).
 - **Tests that are missing:** `cm-load-images` and the ot-svc chrony and dnsmasq
   hooks.
