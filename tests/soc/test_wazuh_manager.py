@@ -6,11 +6,13 @@ tests/soc/test_wazuh.py checks the same files without Wazuh.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -98,6 +100,50 @@ def test_the_fifth_failed_login_of_an_address_is_guessing(manager: str) -> None:
     assert fired(manager, [failed] * 5) == [100303] * 4 + [100304]
     assert fired(manager, [failed, failed.replace("10.99.0.2", "10.99.0.3")] * 4) == [100303] * 8
     assert 100304 not in fired(manager, [signed_in] * 6)
+
+
+#: The boot hook with the settings of the range, on stand-ins for systemd, and the daemons after it.
+BOOT_HOOK: str = r"""
+mkdir -p /stand-ins
+printf '#!/bin/sh\nln -sf "/usr/share/zoneinfo/$2" /etc/localtime\n' > /stand-ins/timedatectl
+printf '#!/bin/sh\n' > /stand-ins/systemd-run
+cp /stand-ins/systemd-run /stand-ins/systemctl
+chmod 755 /stand-ins/*
+PATH=/stand-ins:$PATH CM_WAZUH_ENV=/w/cm-wazuh.env bash /w/65-wazuh.sh || exit 1
+while pkill -x 'wazuh-(analysis|monitor)d'; do sleep 1; done
+: > /var/ossec/logs/ossec.log
+/var/ossec/bin/wazuh-analysisd && /var/ossec/bin/wazuh-monitord || exit 1
+""" + WAIT
+
+#: An event as the syslog listener hands it to analysisd.
+SEND: str = """
+import socket, sys
+queue = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+queue.connect("/var/ossec/queue/sockets/queue")
+queue.send(b"1:10.10.10.11:" + sys.argv[1].encode())
+"""
+
+
+def test_every_daemon_is_in_the_plants_zone_and_an_alert_keeps_its_time(manager: str) -> None:
+    """monitord reads the zone in the manager's chroot: in UTC there, it compressed and deleted
+    the alert file of the plant's day in the afternoon. An alert carries the offset of the
+    zone, from which Filebeat's pipeline makes the UTC time of the index."""
+    booted = subprocess.run(["docker", "exec", manager, "bash", "-c", BOOT_HOOK], capture_output=True, text=True, timeout=300, check=False)
+    assert booted.returncode == 0, booted.stdout + booted.stderr
+    line = next(line for wanted, line in samples() if wanted[0] == 100201)
+    subprocess.run(["docker", "exec", manager, "python3", "-c", SEND, line], check=True, timeout=60)
+    denver = datetime.now(ZoneInfo("America/Denver"))
+    read = "for _ in $(seq 30); do grep -h '\"id\":\"10020' /var/ossec/logs/alerts/alerts.json && break; sleep 1; done; cat /var/ossec/logs/ossec.log"
+    out = subprocess.run(["docker", "exec", manager, "bash", "-c", read], capture_output=True, text=True, timeout=60, check=True).stdout
+    alert = json.loads(next(text for text in out.splitlines() if text.startswith("{")))
+    stamped = datetime.strptime(alert["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z")
+    assert stamped.utcoffset() == denver.utcoffset()
+    assert abs(stamped - denver) < timedelta(minutes=2)
+    for daemon in ("analysisd", "monitord"):
+        started = re.search(rf"^(\S+ \S+) wazuh-{daemon}: INFO: Started", out, re.M)
+        assert started, out
+        local = datetime.strptime(started[1], "%Y/%m/%d %H:%M:%S")
+        assert abs(local - denver.replace(tzinfo=None)) < timedelta(minutes=5), f"{daemon} is not in the zone: {started[0]}"
 
 
 def test_the_approved_window_is_in_the_managers_zone(manager: str) -> None:

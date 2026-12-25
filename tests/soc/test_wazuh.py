@@ -13,9 +13,10 @@ from __future__ import annotations
 import ipaddress
 import re
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import ClassVar
+from zoneinfo import ZoneInfo
 
 import pytest
 import yaml
@@ -375,6 +376,29 @@ def test_the_approved_window_is_a_weekday_from_06_to_19(at: datetime, place: int
     assert {wanted[0] for wanted, _ in windowed} == {100201, 100301, 100302}
     for wanted, line in windowed:
         assert evaluate(decode(line).model_copy(update={"at": at})) == wanted[place], line
+
+
+@pytest.mark.parametrize(
+    ("at", "place"),
+    [
+        pytest.param("2026-01-14T12:59", 1, id="05:59 in winter"),
+        pytest.param("2026-01-14T13:00", 0, id="06:00 in winter"),
+        pytest.param("2026-01-15T01:59", 0, id="18:59 in winter"),
+        pytest.param("2026-07-15T11:59", 1, id="05:59 in summer"),
+        pytest.param("2026-07-15T12:00", 0, id="06:00 in summer"),
+        pytest.param("2026-07-16T00:59", 0, id="18:59 in summer"),
+        pytest.param("2026-07-16T01:00", 1, id="19:00 in summer"),
+        pytest.param("2026-07-18T00:30", 0, id="a Friday at 18:30, a Saturday in UTC"),
+        pytest.param("2026-07-20T00:30", 2, id="a Sunday at 18:30, a Monday in UTC"),
+    ],
+)
+def test_the_approved_window_is_the_plants_day(at: str, place: int) -> None:
+    """The zone that the range ships is the plant's, with its daylight saving time."""
+    zone = re.search(r"^CM_WAZUH_TZ=(\S+)$", (WAZUH / "cm-wazuh.env").read_text(), re.M)
+    assert zone
+    local = datetime.fromisoformat(at).replace(tzinfo=timezone.utc).astimezone(ZoneInfo(zone[1]))
+    for wanted, line in [(wanted, line) for wanted, line in samples() if len(wanted) == 3]:
+        assert evaluate(decode(line).model_copy(update={"at": local})) == wanted[place], f"{local:%A %H:%M}: {line}"
 
 
 def test_a_blocked_attempt_on_every_control_system_service_is_an_alert() -> None:

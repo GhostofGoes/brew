@@ -4,10 +4,12 @@ time zone of the Wazuh manager (14), the capture port of Malcolm (14), and the v
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -152,29 +154,59 @@ RESTART_THE_MANAGER: str = (
 @pytest.mark.parametrize(
     ("setting", "timedatectl", "zone_calls"),
     [
-        (None, "", []),
+        # The file as the range ships it, and a file without the setting: the plant's zone.
+        (None, "", ["timedatectl set-timezone America/Denver", RESTART_THE_MANAGER]),
+        ("", "", ["timedatectl set-timezone America/Denver", RESTART_THE_MANAGER]),
         ("UTC", "", []),
-        ("America/Denver", "", ["timedatectl set-timezone America/Denver", RESTART_THE_MANAGER]),
+        ("Europe/Berlin", "", ["timedatectl set-timezone Europe/Berlin", RESTART_THE_MANAGER]),
         ("Mars/Olympus", "exit 1", ["timedatectl set-timezone Mars/Olympus"]),
     ],
 )
 def test_the_window_of_the_vendor_rules_has_a_zone(tmp_path: Path, setting: str | None, timedatectl: str, zone_calls: list[str]) -> None:
     """The rules go by the manager's local time, which it reads when it starts. phenix sets UTC at
-    every boot, and the manager can be up, or half up, before the hook. A zone that does not
-    exist costs the window its hours, not the range its SIEM."""
+    every boot, and the manager can be up, or half up, before the hook. The daemons in the
+    manager's chroot read the zone there: with the image's UTC, monitord took the day's alert
+    file away while analysisd still wrote it. A zone that does not exist costs the window its
+    hours, not the range its SIEM."""
     env: Path = tmp_path / "cm-wazuh"
     if setting is None:
         shutil.copy(INJECTS / "wazuh" / "cm-wazuh.env", env)
     else:
         env.write_text(f"CM_WAZUH_TZ={setting}\n")
-    result = run_with({"systemctl": "", "systemd-run": "", "timedatectl": timedatectl}, INJECTS / "wazuh" / "65-wazuh.sh", tmp_path, CM_WAZUH_ENV=str(env))
+    in_the_chroot: Path = tmp_path / "ossec" / "etc" / "localtime"
+    in_the_chroot.parent.mkdir(parents=True)
+    in_the_chroot.write_bytes(b"UTC")
+    result = run_with(
+        {"systemctl": "", "systemd-run": "", "timedatectl": timedatectl},
+        INJECTS / "wazuh" / "65-wazuh.sh",
+        tmp_path,
+        CM_WAZUH_ENV=str(env),
+        CM_WAZUH_HOME=str(tmp_path / "ossec"),
+    )
     assert result.returncode == 0, result.stderr
+    zone: str = zone_calls[0].split()[-1] if RESTART_THE_MANAGER in zone_calls else ""
+    assert in_the_chroot.read_bytes() == (Path("/usr/share/zoneinfo", zone).read_bytes() if zone else b"UTC")
     assert calls(tmp_path) == [
         *zone_calls,
         "systemctl daemon-reload",
         "systemctl enable --now --no-block cm-wazuh-provision.service",
     ]
     assert ("WARNING" in result.stderr) == bool(timedatectl)
+
+
+def test_the_expected_alerts_are_found_through_the_end_of_daylight_saving_time(tmp_path: Path) -> None:
+    """At 01:10 MST the alerts of 01:05 MST are five minutes old, and those of 01:05 MDT over an
+    hour. As local times without their offset, 01:05 is before `30 minutes ago`, 01:40 MDT."""
+    alerts: Path = tmp_path / "alerts.json"
+    lines = {"100201": "2026-11-01T01:05:00.123-0700", "100301": "2026-11-01T01:05:00.123-0600", "100311": "2026-11-01T13:35:00.000+0530"}
+    alerts.write_text("".join(json.dumps({"timestamp": at, "rule": {"id": rule, "description": rule}}) + "\n" for rule, at in lines.items()))
+    now = int(datetime(2026, 11, 1, 1, 10, tzinfo=timezone(timedelta(hours=-7))).timestamp())
+    date: str = f'if [ "$1" = +%s ]; then echo {now}; else exec /bin/date "$@"; fi'
+    script: Path = tmp_path / "expect.sh"
+    script.write_text(f'bash "{INJECTS}/wazuh/cm-wazuh-expect" 100201 100301 100311\n')
+    result = run_with({"date": date}, script, tmp_path, CM_WAZUH_ALERTS=str(alerts))
+    assert re.findall(r"^(PASS|FAIL): (\d+)", result.stdout, re.M) == [("PASS", "100201"), ("FAIL", "100301"), ("PASS", "100311")], result.stdout + result.stderr
+    assert result.returncode == 1
 
 
 def test_the_wazuh_vm_gets_its_settings_file(topology_nodes: dict[str, dict]) -> None:  # noqa: F811
