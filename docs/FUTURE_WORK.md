@@ -508,8 +508,8 @@ Until these land, the derived phenix container installs the forked
 ## Sources still to read
 
 [§18A](DESIGN.md#18a-regulatory-and-standards-context) rests on other sources for
-these, and says so in the row: NFPA 855, most of NFPA 110, ASHRAE 15, 62.1, and 90.1
-(the 2021 mechanical and energy codes were read in their place), CGA G-6.1 (bulk CO₂
+these, and says so in the row: NFPA 855, most of NFPA 110 and of ASHRAE 62.1, ASHRAE 15
+and 90.1 (the 2021 mechanical and energy codes were read in their place), CGA G-6.1 (bulk CO₂
 systems over 1,000 lb), and ASME Section VIII U-1(c)(2) (whether the 15 psig unitanks
 are in its scope; the Brewers Association reads it as over 15 psi). Also open there:
 the rules for a well, the 2026 NEC (the code notes are from the 2023 edition, and the
