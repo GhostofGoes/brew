@@ -55,13 +55,6 @@ def guacamole(**settings: object) -> GuacamoleHost:
     return GuacamoleHost.model_validate({"type": "guacamole", **settings}, strict=True)
 
 
-def vendor_env(ctx: Context) -> Path:  # noqa: F811
-    ctx.nodes["dmz-jump"]["injections"] = [
-        {"src": "guacamole/ridgeline.env", "dst": render.VENDOR_ENV}
-    ]
-    return Path(render.render_vendor(ctx)["dmz-jump"][0].src)
-
-
 def started(ctx: Context, host: GuacamoleHost) -> sqlite3.Connection:  # noqa: F811
     """The database of an earlier version after two starts of cm-guacamole.service."""
     db = sqlite3.connect(":memory:")
@@ -76,8 +69,9 @@ def started(ctx: Context, host: GuacamoleHost) -> sqlite3.Connection:  # noqa: F
         if i.dst.endswith(".sql")
     )
     for _ in range(2):
+        roster = render.render_vendor(ctx)["dmz-jump"][0].src
         vendor_sql = subprocess.run(
-            [sys.executable, "-I", str(VENDOR_SQL), "--env", str(vendor_env(ctx))],
+            [sys.executable, "-I", str(VENDOR_SQL), "--env", str(roster)],
             capture_output=True,
             text=True,
             check=True,
