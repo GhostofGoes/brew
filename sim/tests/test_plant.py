@@ -6,6 +6,7 @@ import datetime as dt
 import http.client
 import json
 import socket
+import statistics
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
@@ -33,7 +34,12 @@ from cherrymountain_sim.plcloop import PlcEngine, PlcLink
 from cherrymountain_sim.power import PowerFederate
 from cherrymountain_sim.simctl import EVENT_TARGETS, EventApi, EventRequest
 from cherrymountain_sim.tariff import Tariff
-from cherrymountain_sim.utilities import UtilitiesFederate, ph_of
+from cherrymountain_sim.utilities import (
+    GLYCOL_CP,
+    UtilitiesFederate,
+    chiller_cop,
+    ph_of,
+)
 from cherrymountain_sim.weather import (
     Epw,
     WeatherFederate,
@@ -395,6 +401,64 @@ def test_glycol_holds_and_a_chiller_fault_warms_it(full: HelicsConfig) -> None:
         fed.step(1.0)
     assert float(fed.output_value("glycol.supply_f")) > 34.0
     assert fed.values()["utilities/chiller.fault"] is True
+
+
+def test_the_chillers_electricity_is_that_of_28_degree_glycol(full: HelicsConfig) -> None:
+    """The COP was 3.2 at 95 °F outdoors and up to 5 in winter, as good as with 45 °F
+    water. The maker's table (York YCAL0022EE, 40 to 50 °F water), carried on to 28 °F
+    glycol at 6,000 ft, gives 2.2 at 95 °F and 3.2 at 75 °F, and the head pressure control
+    holds the winter's at what it is at 60 °F."""
+    lcwt = (40.0, 42.0, 44.0, 45.0, 46.0, 48.0, 50.0)
+    eer = {95.0: (9.5, 9.7, 10.0, 10.1, 10.2, 10.5, 10.7), 75.0: (13.5, 13.8, 14.2, 14.3, 14.5, 14.8, 15.1)}
+    site = (0.973 / 0.994) * (0.990 / 1.025)  # capacity and power: 30 % glycol, 6,000 ft
+    for amb_f, row in eer.items():
+        slope, start = statistics.linear_regression(lcwt, row)
+        assert chiller_cop(amb_f) == pytest.approx((start + slope * 28.0) / 3.412 * site, abs=0.12), amb_f
+    assert chiller_cop(20.0) == chiller_cop(55.0) == 3.8
+    fed = build(full, "utilities")
+    assert isinstance(fed, UtilitiesFederate)
+    fed.apply_input("cellar/glycol.load_kw", 60.0)
+    fed.apply_input("weather/ambient.temp_f", 95.0)
+    for _ in range(1800):
+        fed.step(1.0)
+    assert fed.gly.stage1 and fed.gly.stage2
+    assert fed.gly.chiller_kw == pytest.approx(2 * 26.5 / 2.2)
+
+
+@pytest.mark.parametrize("outdoors_f", [0.0, 95.0])
+def test_the_glycol_piping_takes_heat_from_the_room_it_is_in(full: HelicsConfig, outdoors_f: float) -> None:
+    """The reservoir and the piping took their heat from the outdoor air: in a cold night
+    they gained nothing, or cooled the glycol. They stand in a 68 °F cellar."""
+    fed = build(full, "utilities")
+    assert isinstance(fed, UtilitiesFederate)
+    fed.commands |= {"chiller.enable": False, "glycol.pump_run": False}
+    fed.settings = fed.settings.model_copy(update={"autopilot": "off"})
+    fed.apply_input("cellar/glycol.load_kw", 0.0)
+    fed.apply_input("weather/ambient.temp_f", outdoors_f)
+    fed.apply_input("building/cellar.temp_f", 68.0)
+    before = fed.gly.temp_c
+    for _ in range(600):
+        fed.step(1.0)
+    gained_kw = (fed.gly.temp_c - before) * fed.gly.mass_kg * GLYCOL_CP / 600.0 / 1e3
+    assert gained_kw == pytest.approx(0.1 * (20.0 - before), rel=0.01)
+
+
+def test_the_evaporators_fans_heat_the_cold_room(full: HelicsConfig) -> None:
+    """The fans draw 0.3 kW day and night, and none of it was in the room's heat balance."""
+    fed = build(full, "building")
+    assert isinstance(fed, BuildingFederate)
+    fed.clock = fed.clock.model_copy(update={"start": fed.clock.start.replace(hour=3, minute=0)})
+    fed.cold.temp_c = 2.0  # under the setpoint: the compressor stands; nobody opens the door
+    rate: dict[bool, float] = {}
+    for live in (True, False):
+        fed.apply_input("power/bus.ep1.energized", live)
+        before = fed.cold.temp_c
+        for _ in range(600):
+            fed.step(1.0)
+        assert not fed.cold.compressor and fed.cold.door_open_s == 0.0
+        walls = fed.cold.ua * (20.0 - fed.cold.temp_c)
+        rate[live] = (fed.cold.temp_c - before) * fed.cold.capacity_j_k / 600.0 - walls
+    assert rate[True] == pytest.approx(300.0, abs=5.0) and rate[False] == pytest.approx(0.0, abs=5.0)
 
 
 def test_wastewater_is_neutralized(full: HelicsConfig) -> None:

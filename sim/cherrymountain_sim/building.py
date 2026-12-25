@@ -88,6 +88,10 @@ FILLER_BRANCH_GPS: float = 200.0
 LEAK_REF_PSIG: float = 60.0
 #: CO2 density at 0 °C and 1 atm, g per standard liter.
 CO2_G_PER_SL: float = 1.977
+#: The cold room's electricity besides its condensing unit, kW: the evaporator's fans,
+#: and its defrost heater, which runs with the fans off.
+EVAPORATOR_FAN_KW: float = 0.3
+DEFROST_KW: float = 1.0
 #: Fraction of the filler's CO2 draw vented into the filler area.
 FILLER_VENT_FRACTION: float = 0.5
 
@@ -426,7 +430,10 @@ class BuildingFederate(Federate):
         heat = c.ua * (20.0 - c.temp_c) + (
             c.ua_door * (20.0 - c.temp_c) if door else 0.0
         )
-        heat += 1000.0 if defrost and self.bus("ep1") else 0.0  # an electric heater
+        if self.bus("ep1"):
+            # What the evaporator draws stays in the room: the fans' power, or the
+            # defrost heater's while the fans stand.
+            heat += 1000.0 * (DEFROST_KW if defrost else EVAPORATOR_FAN_KW)
         heat -= c.q_ref_w if c.compressor else 0.0
         c.temp_c += heat / c.capacity_j_k * dt
         _ = t_out  # the cold room sits inside the conditioned building
@@ -598,7 +605,7 @@ class BuildingFederate(Federate):
                 if not self.bus("ep1"):
                     return 0.0
                 return (2.2 if self.cold.compressor else 0.0) + (
-                    1.0 if self.on("bas-coldroom.defrost") else 0.3
+                    DEFROST_KW if self.on("bas-coldroom.defrost") else EVAPORATOR_FAN_KW
                 )
             case "load.fans.kw":
                 if not self.bus("ep1"):

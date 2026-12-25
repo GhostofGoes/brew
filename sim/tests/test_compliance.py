@@ -53,7 +53,7 @@ def _event(fed: PowerFederate | UtilitiesFederate, kind: str, **params: object) 
 def test_genset_exercise_runs_under_load_and_is_logged(full: HelicsConfig) -> None:
     """A remote start (plc-power's weekly exercise) transfers EP-1 to the set,
     so the test runs under load, and the run is logged with its hours. With
-    every EP-1 load at its rating (33 kW, more than the plant draws) the 30 %
+    every EP-1 load at its rating (37 kW, more than the plant draws) the 30 %
     of nameplate NFPA 110 asks for is met; the hour meter and the calendar-year test hours advance."""
     pytest.importorskip("opendssdirect")
     fed = build(full, "power")
@@ -66,7 +66,7 @@ def test_genset_exercise_runs_under_load_and_is_logged(full: HelicsConfig) -> No
     g = fed.grid
     assert g.gen_running and g.on_emergency and g.exercising
     assert fed.energized["ep1"] and fed.energized["msb"]
-    assert fed.values()["power/gen-ats.gen_kw"] == pytest.approx(33.0, abs=0.5)
+    assert fed.values()["power/gen-ats.gen_kw"] == pytest.approx(37.0, abs=0.5)
     assert fed.values()["power/gen-ats.utility_ok"] is True
     fed.write("gen-ats.gen_start", False)
     fed.step(1.0)
@@ -79,7 +79,7 @@ def test_genset_exercise_runs_under_load_and_is_logged(full: HelicsConfig) -> No
     assert run.kind == "exercise"
     assert run.nfpa110_duration_ok and run.nfpa110_load_ok
     assert run.loaded_s == pytest.approx(40 * 60 - 8, abs=2.0)
-    assert run.avg_kw == pytest.approx(33.0, abs=0.5)
+    assert run.avg_kw == pytest.approx(37.0, abs=0.5)
     assert g.gen_hours_total == pytest.approx((40 * 60 + 302) / 3600, abs=0.01)
     assert g.gen_test_hours_year == pytest.approx(g.gen_hours_total)
     truth = fed.truth()["genset"]
@@ -126,7 +126,7 @@ def test_genset_exercise_event_with_a_load_bank(full: HelicsConfig) -> None:
 
 
 def test_the_load_bank_never_takes_the_set_past_its_nameplate(full: HelicsConfig) -> None:
-    """A bank set to 100 kW beside EP-1's 33 kW takes the 67 kW that are left, and
+    """A bank set to 100 kW beside EP-1's 37 kW takes the 63 kW that are left, and
     the log records what it took."""
     pytest.importorskip("opendssdirect")
     fed = build(full, "power")
@@ -138,7 +138,7 @@ def test_the_load_bank_never_takes_the_set_past_its_nameplate(full: HelicsConfig
         fed.step(1.0)
     run = fed.gen_runs[-1]
     assert run.max_kw == pytest.approx(100.0)
-    assert run.load_bank_kw == pytest.approx(67.0, abs=0.5)
+    assert run.load_bank_kw == pytest.approx(63.0, abs=0.5)
 
 
 def test_genset_exercise_event_validation() -> None:

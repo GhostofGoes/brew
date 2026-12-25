@@ -4,8 +4,10 @@ Lumped first-order models with tank volumes, mass and energy balances, and a
 pH/conductivity mixing model, stepped at 1 s in wall time.
 
 - **Glycol.** Reservoir energy balance m·c_p·dT/dt = ΣQ_jackets + Q_HX2 +
-  Q_pump + Q_ambient − Q_chiller. The 15-ton chiller has two 26.5 kW stages;
-  capacity falls and the COP drops as the ambient warms. The OEM controller's
+  Q_pump + Q_room − Q_chiller. The 15-ton chiller stands outdoors and has two
+  26.5 kW stages; capacity falls and the COP drops as the outdoor air warms
+  (:func:`chiller_cop`). The reservoir and the piping are indoors and take heat
+  from the cellar's air, summer and winter. The OEM controller's
   staging (stage 1 at SP + 1 °F, stage 2 at SP + 3 °F, with hysteresis) runs
   here, because the chiller's points expose the stage status, not stage
   commands. A 35 % propylene glycol c_p of 3.8 kJ/(kg·K) is used (CoolProp
@@ -140,6 +142,19 @@ REFRIGERANT: str = "R-410A"
 REFRIG_NAMEPLATE_LB: float = 45.0
 #: R-410A vapor density at the site (83.4 kPa, 68 °F), kg/m3.
 REFRIG_RHO_SITE: float = 2.49
+#: The chiller's COP, fans and controls in the electricity, at 95 °F outdoors. A maker's
+#: table for a machine of this size and refrigerant (York YCAL0022EE, form 150.67-EG1)
+#: has an EER of 9.5 at 95 °F and 13.5 at 75 °F, with 40 °F water. It ends there: its
+#: slope, carried on to the 28 °F of this plant, gives 8.0 and 11.6, and the maker's
+#: factors for 30 % propylene glycol and for 6,000 ft take 5 % off (DESIGN.md §5.4).
+CHILLER_COP_95F: float = 2.2
+#: What the COP gains for each °F of cooler air ...
+CHILLER_COP_PER_F: float = 0.045
+#: ... down to about 60 °F. In colder air the fans cycle to keep the head pressure up.
+CHILLER_COP_MAX: float = 3.8
+#: Heat the reservoir, the headers, and the valves take from the room, kW/K: about 150 m
+#: of insulated pipe, the bare pumps and valves, and a 1,800 kg tank.
+GLYCOL_GAIN_KW_PER_K: float = 0.1
 #: The chiller's mechanical room and its ventilation.
 REFRIG_ROOM_M3: float = 150.0
 REFRIG_ROOM_M3S: float = 0.1
@@ -189,6 +204,13 @@ class UtilitiesSettings(BaseModel):
 
     autopilot: Literal["auto", "on", "off"] = "auto"
     seed: int = 0
+
+
+def chiller_cop(amb_f: float) -> float:
+    """Heat the chiller takes from the glycol for each kWh, with the outdoor air at
+    ``amb_f``."""
+    cop = CHILLER_COP_95F + CHILLER_COP_PER_F * (95.0 - amb_f)
+    return min(max(cop, 1.5), CHILLER_COP_MAX)
 
 
 class Glycol(BaseModel):
@@ -571,17 +593,17 @@ class UtilitiesFederate(Federate):
             * max(1.0 - 0.008 * (amb_f - 95.0), 0.5)
             * min(self.charge_fraction / 0.85, 1.0)
         )
-        cop = min(max(3.2 + 0.04 * (95.0 - amb_f), 2.0), 5.0)
         q_chill = cap_kw * (int(g.stage1) + int(g.stage2))
-        g.chiller_kw = q_chill / cop + (1.5 if q_chill > 0 else 0.0)
+        g.chiller_kw = q_chill / chiller_cop(amb_f)
         running = self.on("glycol.pump_run") and powered
         speed = self.num("glycol.pump_speed_pct") / 100.0 if running else 0.0
         g.pump_psig = 45.0 * speed**2
+        room_c = (self.input("building/cellar.temp_f", 68.0) - 32.0) / 1.8
         q_in = (
             self.input("cellar/glycol.load_kw", 5.0)
             + self.input("brewhouse/glycol.load_kw", 0.0)
             + 1.5 * speed
-            + 0.1 * ((amb_f - 32) / 1.8 - g.temp_c)
+            + GLYCOL_GAIN_KW_PER_K * (room_c - g.temp_c)
         )
         g.temp_c += (q_in - q_chill) * 1e3 / (g.mass_kg * GLYCOL_CP) * dt
         # The load is divided by the flow it was computed with. With no flow the glycol

@@ -83,7 +83,7 @@ def _load(fed: PowerFederate, fraction: float) -> None:
 @pytest.mark.parametrize("fraction", [0.0, 0.5, 1.0])
 def test_voltages_within_range_a(power: PowerFederate, fraction: float) -> None:
     """MSB, MCC-1, LP-1 (208 V), and EP-1 stay within ±5 % from no load to the
-    332 kW nameplate (no PV, no battery)."""
+    336 kW nameplate (no PV, no battery)."""
     power.settings = power.settings.model_copy(update={"demand_target_kw": 1e6})
     power.grid.soc_pct = 50.0
     _load(power, fraction)
@@ -111,13 +111,13 @@ def test_voltages_within_range_a(power: PowerFederate, fraction: float) -> None:
     if fraction == 1.0:  # the figures DESIGN.md 9.6 gives
         assert flow.v_pu["msb"] == pytest.approx(0.980, abs=0.002)
         assert flow.v_pu["lp1"] == pytest.approx(0.969, abs=0.002)
-    assert flow.p_kw == pytest.approx(332.0 * fraction, rel=0.03, abs=0.5)
+    assert flow.p_kw == pytest.approx(336.0 * fraction, rel=0.03, abs=0.5)
 
 
 def test_bess_shaves_the_peak(power: PowerFederate) -> None:
     """With 220 kW of load and no sun the battery holds import near 170 kW."""
     power.grid.soc_pct = 80.0
-    _load(power, 0.6625)
+    _load(power, 220 / 336)
     for _ in range(20):
         power.step(1.0)
     assert power.grid.bess_kw == pytest.approx(50.0, abs=2.0)
@@ -240,7 +240,7 @@ def test_the_plants_own_loads_stay_under_the_trip(power: PowerFederate) -> None:
     for _ in range(20):
         power.step(1.0)
     assert power.grid.bess_kw == pytest.approx(-100.0)
-    assert power.grid.amps == pytest.approx(540.0, abs=5.0) and power.grid.amps < TRIP_AMPS
+    assert power.grid.amps == pytest.approx(545.0, abs=5.0) and power.grid.amps < TRIP_AMPS
 
 
 def test_an_overcurrent_trip_stands_until_the_trip_command_is_released(

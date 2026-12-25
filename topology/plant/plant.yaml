@@ -196,6 +196,8 @@ federates:
       # the bulk CO2 valve stays closed until the building federate first
       # reports it (DESIGN.md 6.7).
       - { key: building/vent.co2_shutoff_ok, type: double, default: 0.0 }
+      # The air around the glycol reservoir and piping, which stand indoors.
+      - { key: building/cellar.temp_f, type: double, units: degF, default: 68.0 }
   packaging:
     host: sim-process
     period_s: 1.0
@@ -263,7 +265,7 @@ federates:
 # breaker on LP-1), ep1 (ATS emergency panel).
 loads:
   - { name: boiler, federate: utilities, bus: boiler, rated_kw: 200, desc: Electric steam boiler }
-  - { name: chiller, federate: utilities, bus: ep1, rated_kw: 22, default_kw: 12, desc: Glycol chiller (2 stages) and glycol pumps }
+  - { name: chiller, federate: utilities, bus: ep1, rated_kw: 26, default_kw: 12, desc: Glycol chiller (2 stages) and glycol pumps }
   - { name: air, federate: utilities, bus: msb, rated_kw: 12, default_kw: 3, desc: Air compressor (15 hp) }
   - { name: ro, federate: utilities, bus: msb, rated_kw: 4, desc: "RO skid, dosing, misc." }
   - { name: cip, federate: utilities, bus: mcc1, rated_kw: 3, desc: CIP supply and return pumps }
@@ -1263,7 +1265,7 @@ alarm_rationale:
   genset-fuel-low:
     priority: medium
     cause: A long outage, or many test runs without a refill
-    consequence: The set stops when the tank is empty and EP-1 (glycol, CO2 supply, racks) goes dark; at full EP-1 load 25 % is about 10 hours
+    consequence: The set stops when the tank is empty and EP-1 (glycol, CO2 supply, racks) goes dark; at full EP-1 load 25 % is about 9 hours
     action: Order fuel; shed what EP-1 can do without
     response_time: 1h
   ep1-dead:
