@@ -261,6 +261,56 @@ def test_a_wrong_ipsec_peer_is_caught(tree: Path) -> None:
     assert has(run(tree), "util-rtr", "IPsec remote")
 
 
+def test_each_wrong_setting_is_named(tree: Path) -> None:
+    """One run on a copy with many mistakes, each of which only its own check reports."""
+
+    def mistakes(doc: dict[str, Any]) -> None:
+        apps = {a["name"]: a for a in doc["spec"]["apps"]}
+        wireguard = {h["hostname"]: h["metadata"] for h in apps["wireguard"]["hosts"]}
+        wireguard["vendor-ws"]["peers"][0]["allowed_ips"] = "10.10.20.11/32, 10.20.0.0/16"
+        wireguard["dmz-vpn"]["peers"][0]["allowed_ips"] = "0.0.0.0/0"
+        for host in wireguard.values():
+            host["boot"] = False
+        vrouter_host(doc, "util-rtr")["ipsec"][0]["tunnels"][0]["remote"] = "10.20.0.0/16"
+        for router in ("isp-rtr", "util-rtr"):
+            vrouter_host(doc, router)["emulators"].pop()
+        ruleset(doc, "fw-ot", "FROM-DMZ")["rules"].pop(0)
+        blocked = [
+            t
+            for tests in apps["soh"]["metadata"]["hostCustomTests"].values()
+            for t in tests
+            if t["name"].startswith("blocked-")
+        ]
+        blocked[0]["testStdout"] = "ALLOWED"
+        blocked[1]["testScript"] = blocked[1]["testScript"].replace("/dev/tcp/10.", "/dev/tcp/11.")
+
+    def no_execute_bit(doc: dict[str, Any]) -> None:
+        for injection in node_of(doc, "fw-ot")["injections"]:
+            injection["permissions"] = "0644"
+
+    edit_yaml(scenario(tree), mistakes)
+    edit_yaml(tree / "phenix-configs" / "topology-core.yml", no_execute_bit)
+    found: list[str] = run(tree)
+    unnamed: list[str] = [
+        words
+        for words in (
+            "vendor-ws AllowedIPs must admit dmz-jump",  # not the OT networks
+            "dmz-vpn peer AllowedIPs must be the vendor tunnel address only",
+            "vendor-ws wireguard needs boot: true",
+            "dmz-vpn wireguard needs boot: true",
+            "IPsec tunnels must mirror",  # or DNP3 does not pass
+            "isp-rtr netem must cover eth0 and eth1",
+            "util-rtr netem must cover eth0 and eth1",
+            "fw-ot FROM-DMZ: the first rule must be the stateful accept",
+            "must expect DROPPED",  # a blocked-path test that passes on an open path
+            "does not connect to",  # or one that tries another address
+            "must be injected 0755 to run",
+        )
+        if not has(found, words)
+    ]
+    assert unnamed == []
+
+
 def test_a_rule_without_a_protocol_is_caught(tree: Path) -> None:
     """phenix then writes the port without a protocol, and VyOS refuses the
     whole firewall commit."""
