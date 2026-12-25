@@ -1025,6 +1025,13 @@ alarm_rationale:
     consequence: Glycol capacity drops; supply temperature rises
     action: Reset the chiller at its controller; call for service if it repeats
     response_time: 15m
+  # The reservoir stays cold when its pumps stop, so the supply temperature says nothing.
+  glycol-pressure-low:
+    priority: high
+    cause: Glycol pumps stopped or their drive slowed down, or a broken supply line
+    consequence: No flow to any jacket or to the knockout exchanger; every fermenter warms
+    action: Start the glycol pumps, then check the pressure setpoint and the supply line; defer knockout
+    response_time: 15m
   glycol-reservoir-low:
     priority: medium
     cause: Glycol leak at a jacket, hose, or pump seal
@@ -2062,7 +2069,13 @@ areas:
             range: [0, 100]
             alarms:
               - { kind: low, limit: 40.0, delay: 5m, rationale: glycol-reservoir-low }
-          - { id: PT01.PV, desc: Glycol supply pressure, io: glycol.pump_psig, units: psig, range: [0, 100] }
+          - id: PT01.PV
+            desc: Glycol supply pressure
+            io: glycol.pump_psig
+            units: psig
+            range: [0, 100]
+            alarms:
+              - { kind: low, limit: 10.0, delay: 1m, rationale: glycol-pressure-low }
           - { id: YS01.PV, desc: Glycol pump running, io: glycol.pump_running }
           - { id: HS01.CMD, desc: Glycol pump run command, io: glycol.pump_run }
           - { id: SC01.OUT, desc: Glycol pump VFD speed reference (pressure control), io: glycol.pump_speed_pct, units: "%", range: [0, 100] }

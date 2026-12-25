@@ -191,8 +191,8 @@ def suricata_pcap(path: Path) -> None:
     b.tcp("10.20.14.99", "10.20.14.10", 502, mbap(4, bytes([5]) + struct.pack(">HH", 4, 0xFF00)), b"")
     b.tcp("10.20.14.1", "10.20.14.10", 502, mbap(4, bytes([15]) + struct.pack(">HHBB", 0, 8, 1, 0x10)), b"")
     b.tcp("10.20.30.10", "10.20.10.14", 502, mbap(5, bytes([5]) + struct.pack(">HH", 804, 0xFF00)), b"")
-    b.tcp("10.20.30.12", "10.20.10.14", 502, mbap(6, bytes([5]) + struct.pack(">HH", 11, 0xFF00)), b"")
-    b.tcp("10.20.30.10", "10.20.10.14", 502, mbap(6, bytes([5]) + struct.pack(">HH", 11, 0xFF00)), b"")
+    b.tcp("10.20.30.12", "10.20.10.14", 502, mbap(6, bytes([5]) + struct.pack(">HH", 12, 0xFF00)), b"")
+    b.tcp("10.20.30.10", "10.20.10.14", 502, mbap(6, bytes([5]) + struct.pack(">HH", 12, 0xFF00)), b"")
     b.tcp("10.20.30.12", "10.20.10.12", 502, mbap(7, bytes([5]) + struct.pack(">HH", 36, 0x0000)), b"")
     b.tcp("10.20.30.10", "10.20.10.12", 502, mbap(7, bytes([5]) + struct.pack(">HH", 36, 0xFF00)), b"")
     # S7comm: a write and a PLC stop from the wrong hosts.
@@ -334,9 +334,9 @@ def zeek_pcap(path: Path) -> None:
     # the emergency bit goes 0, 0, 1, 1, 0. plc-power's coil 10 (load shed) goes 0, 1, 0.
     b.modbus_poll("10.20.16.1", "10.20.16.23", 2, 10001, 3, [b"\x05", b"\x05", b"\x07", b"\x07", b"\x05"])
     b.modbus_poll("10.20.30.10", "10.20.10.15", 1, 0, 16, [b"\x00\x00", b"\x00\x04", b"\x00\x00"])
-    # plc-utilities' coil 9 (the CO2 supply shutoff) goes 0, 1, 0; plc-cellar's coil 55
+    # plc-utilities' coil 10 (the CO2 supply shutoff) goes 0, 1, 0; plc-cellar's coil 55
     # (an entry violation on FV-102) goes 0, 1.
-    b.modbus_poll("10.20.30.10", "10.20.10.14", 1, 0, 16, [b"\x00\x00", b"\x00\x02", b"\x00\x00"])
+    b.modbus_poll("10.20.30.10", "10.20.10.14", 1, 0, 16, [b"\x00\x00", b"\x00\x04", b"\x00\x00"])
     b.modbus_poll("10.20.30.10", "10.20.10.12", 1, 48, 16, [b"\x00\x00", b"\x80\x00"])
     # Life-safety writes: the CO2 valve from a rogue host on FIELD-UTL, and an entry
     # permit cleared from the EWS (from scada-fuxa it is quiet).

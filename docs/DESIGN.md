@@ -795,8 +795,8 @@ The counts are the full variant's field points (`source: io` in
 - **Rationalization.** Each alarm has a cause, consequence, operator
   action, and time to respond. These are recorded in `plant.yaml` and
   generated into the FUXA alarm definitions.
-- **Current state.** The full variant has 99 rationalized alarms
-  (`alarms.json`): 16 Critical, 33 High, 29 Medium, and 21 Low. The Critical ones are all life safety: CO₂
+- **Current state.** The full variant has 100 rationalized alarms
+  (`alarms.json`): 16 Critical, 34 High, 29 Medium, and 21 Low. The Critical ones are all life safety: CO₂
   at 30,000 ppm (four cellar sensors and the three other areas), the BESS
   off-gas detector, and the eight confined-space entry violations. That is not yet the 5/15/80 target, because only
   the important alarms are rationalized so far ([future work](FUTURE_WORK.md#control-and-safety)).
@@ -806,7 +806,8 @@ The counts are the full variant's field points (`source: io` in
     cellar is above the PEL before it is an emergency.
   - FV temperature more than 2 °F from setpoint for 15 minutes: High.
   - A vessel's relief valve lifted (its lift switch): High, at once.
-  - Glycol supply above 34 °F: High.
+  - Glycol supply above 34 °F: High. The reservoir stays cold when its pumps
+    stop, so a supply pressure below 10 psig for a minute is High too.
   - Wastewater discharge inhibited: Medium.
   - Bottling line held more than 10 minutes: Low.
 - **Deadband and off-delay.** Every alarm carries a deadband (hysteresis in
@@ -3168,7 +3169,7 @@ exposed ranges and read 0.
 ### 12.6 Plant tag database
 
 `topology/plant/plant.yaml` is the single source of truth. It covers every area:
-44 hosts, 524 tags (`topology/plant/generated/full/tags.json`), and 99 rationalized alarms
+44 hosts, 524 tags (`topology/plant/generated/full/tags.json`), and 100 rationalized alarms
 ([§6.5](#65-alarm-philosophy-isa-182)). The sketch:
 
 ```yaml
@@ -3653,7 +3654,7 @@ explainable events):
   (coil 4 is the bulk CO₂ valve) from anyone but plc-utilities (9000170); a
   write to any PLC's RIO output image, coil 800 and up, which no supervisory
   host writes (9000171; plc-utilities coil 804 is the CO₂ valve); the CO₂
-  shutoff reset (plc-utilities coil 11, 9000172) or a confined-space entry
+  shutoff reset (plc-utilities coil 12, 9000172) or a confined-space entry
   permit (plc-cellar coils 35–40, 9000173) written from anyone but scada-fuxa.
   Suricata 7's `modbus: address` test does not match a Write Single Coil at
   an exact address, so 9000170 takes every coil write and 9000172/9000173 match

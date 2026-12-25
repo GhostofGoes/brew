@@ -356,16 +356,17 @@ def test_a_wash_without_steam_alarms_and_is_not_verified(
 # -- the CO2 supply shutoff ---------------------------------------------------------
 
 
-def _restarted(template: st_engine.CompiledPlc, plc: st_engine.CompiledPlc) -> st_engine.CompiledPlc:
-    """The program after a restart of the PLC: every variable at its initial value,
-    except the retained ones, which the runtime loads before the first scan."""
-    leaves = json.loads((plc.program.parents[1] / "gen" / "debug_map.json").read_text(encoding="utf-8"))["leaves"]
-    new = template.fresh()
-    for leaf in leaves:
-        if leaf.get("retain"):
-            name = leaf["path"].removeprefix(f"{st_engine.INSTANCE}.")
-            new.set(name, plc.get(name))
-    return new
+@pytest.mark.parametrize(("psig", "alarm"), [(30.0, 0), (11.0, 0), (9.0, 1), (0.0, 1)])
+def test_a_stopped_glycol_pump_raises_an_alarm(
+    template: st_engine.CompiledPlc, psig: float, alarm: int
+) -> None:
+    """The reservoir stays at 28 °F without its pumps, so the supply temperature, the
+    only other sign, never told anybody that all six tanks had lost their cooling."""
+    b = Bench(template)
+    b.seconds(59, UTL_GLY_PT01_PV=round(psig * 10), UTL_CHL_TT01_PV=280)
+    assert b.plc.get("UTL_GLY_PT01_ALM_LOW") == 0  # the genset takes EP-1 within the delay
+    b.seconds(5)
+    assert b.plc.get("UTL_GLY_PT01_ALM_LOW") == alarm
 
 
 def _co2(b: Bench) -> tuple[int, int]:
@@ -401,7 +402,7 @@ def test_only_the_reset_clears_the_co2_shutoff(template: st_engine.CompiledPlc) 
     b.seconds(120, UTL_CO2_XS01_CO2_OK=1)
     b.scan(1, UTL_CO2_XS02_SHUTOFF=0)
     assert _co2(b) == (1, 0)
-    b.plc = _restarted(template, b.plc)
+    b.plc = b.plc.restart()
     b.scan(3)
     assert _co2(b) == (1, 0)
     b.seconds(120, UTL_CO2_XS01_CO2_OK=1)

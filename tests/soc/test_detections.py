@@ -106,8 +106,8 @@ def test_life_safety_addresses_match_plantgen(repo: Path) -> None:
     by_tag = {r["tag"]: r for r in regs["registers"]}
     valve = by_tag["UTL.CO2.XV01.CMD"]
     assert (valve["rio"], valve["otsim_register"], valve["slave_pdu_address"]) == ("rio-utilities", 4, 804)
-    assert by_tag["UTL.CO2.XC01.RESET"]["slave_pdu_address"] == 11
-    assert by_tag["UTL.CO2.XS02.SHUTOFF"]["slave_pdu_address"] == 9
+    assert by_tag["UTL.CO2.XC01.RESET"]["slave_pdu_address"] == 12
+    assert by_tag["UTL.CO2.XS02.SHUTOFF"]["slave_pdu_address"] == 10
     assert by_tag["PWR.DMD.XS02.SHED"]["slave_pdu_address"] == 10
     permits = [by_tag[f"CEL.ENTRY.HS0{n}.ENTRY"]["slave_pdu_address"] for n in range(1, 7)]
     assert permits == list(range(35, 41))
@@ -116,10 +116,10 @@ def test_life_safety_addresses_match_plantgen(repo: Path) -> None:
         address = by_tag[f"CEL.ENTRY.XA0{n}.PV"]["slave_pdu_address"]
         assert f"$server=10.20.10.12, $fc=1, $address={address}," in zeek
     assert '$server=10.20.10.15, $fc=1, $address=10, $name="load_shed"' in zeek
-    assert '$server=10.20.10.14, $fc=1, $address=9, $name="co2_shutoff"' in zeek
-    assert "$first=35, $last=40" in zeek and "$first=11, $last=11" in zeek
+    assert '$server=10.20.10.14, $fc=1, $address=10, $name="co2_shutoff"' in zeek
+    assert "$first=35, $last=40" in zeek and "$first=12, $last=12" in zeek
     rules = RULES.read_text()
-    assert 'content:"|05 00 0b|"' in rules  # coil 11
+    assert 'content:"|05 00 0c|"' in rules  # coil 12
     assert "byte_test:1,>=,35,9; byte_test:1,<=,40,9;" in rules
 
 

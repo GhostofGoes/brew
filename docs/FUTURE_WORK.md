@@ -218,7 +218,7 @@ start.
 - **plc-power:** set the brew-day flag (`PWR.DMD.XS03.BREWDAY`) from the
   batch schedule, because only the operator sets it today; shed loads within
   EP-1 on the generator ([§7.3](DESIGN.md#73-power-control-plc-power)).
-- **Alarm rationalization.** The 99 alarms are not yet at the 5/15/80 priority
+- **Alarm rationalization.** The 100 alarms are not yet at the 5/15/80 priority
   split, because only the important ones are rationalized
   ([§6.5](DESIGN.md#65-alarm-philosophy-isa-182)). The ci slice's hand-written
   plc-cellar program has on-delays only.

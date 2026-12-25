@@ -114,13 +114,13 @@ export {
     ## State changes worth a notice (DESIGN.md 6.3, 6.6, 6.7, and 14), with the
     ## addresses of plant/generated/full/registers.json: gen-ats reports "ATS on
     ## the emergency source" as discrete input 10002 (plc-power polls it);
-    ## plc-power's coil 10 is "load shed active", plc-utilities' coil 9 the CO2
+    ## plc-power's coil 10 is "load shed active", plc-utilities' coil 10 the CO2
     ## supply shutoff, and plc-cellar's coils 53 to 63 (odd) the entry
     ## violations of FV-101 to BBT-202 (FUXA polls them).
     const watched_bits: vector of WatchedBit = vector(
         [$server=10.20.16.23, $fc=2, $address=10002, $name="ats_on_emergency"],
         [$server=10.20.10.15, $fc=1, $address=10, $name="load_shed"],
-        [$server=10.20.10.14, $fc=1, $address=9, $name="co2_shutoff"],
+        [$server=10.20.10.14, $fc=1, $address=10, $name="co2_shutoff"],
         [$server=10.20.10.12, $fc=1, $address=53, $name="entry_violation FV-101"],
         [$server=10.20.10.12, $fc=1, $address=55, $name="entry_violation FV-102"],
         [$server=10.20.10.12, $fc=1, $address=57, $name="entry_violation FV-103"],
@@ -137,7 +137,7 @@ export {
          $name="the bulk CO2 supply valve on rio-utilities"],
         [$server=10.20.10.0/24, $first=800, $last=65535, $writers=nobody,
          $name="a PLC's RIO output image"],
-        [$server=10.20.10.14/32, $first=11, $last=11, $writers=set(10.20.30.10),
+        [$server=10.20.10.14/32, $first=12, $last=12, $writers=set(10.20.30.10),
          $name="the CO2 supply shutoff reset on plc-utilities"],
         [$server=10.20.10.12/32, $first=35, $last=40, $writers=set(10.20.30.10),
          $name="a confined-space entry permit on plc-cellar"]

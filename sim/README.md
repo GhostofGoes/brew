@@ -278,6 +278,8 @@ jitter. The loop scans once per federation step, not every 100 ms;
 
 ## Simplifications and tuned values
 
+- The level of the glycol reservoir is a constant 85 %. Its low-level alarm comes
+  on only when somebody writes the value.
 - Mash enzyme constants and the brewhouse extract yield are tuned, not fitted.
   The grain's yield constant (0.673 kg/kg) is 84 % of the 0.80 that malt yields in
   the laboratory; the well-mixed lauter leaves another 13 % in the bed. So 73 %

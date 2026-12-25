@@ -1146,7 +1146,7 @@ the scenario beside them.
 
 | Path | Contents |
 |---|---|
-| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 524 tags, 99 alarms), the hand-written State of Health checks (`soh/{full,lite}.yaml`), and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
+| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 524 tags, 100 alarms), the hand-written State of Health checks (`soh/{full,lite}.yaml`), and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
 | `topology/tools/plantgen/` | Generator: tags, addresses, the ot-sim, ntp, soh, wireguard, helics, and cherrymountain app blocks, HELICS lists, OpenPLC, FUXA, BACnet, DNP3, and SCORCH inputs ([README](topology/tools/plantgen/README.md) documents every output) |
 | `sim/` | `cherrymountain_sim`: the weather, brewhouse, cellar, utilities, packaging, power (OpenDSS), and building federates, the sim-ctl event API, and an offline harness, with tests ([README](sim/README.md)) |
 | `topology/recipes/` | `fire-of-the-phenix.json`, the flagship recipe in BeerJSON; the batch engine and the simulation brew from it |

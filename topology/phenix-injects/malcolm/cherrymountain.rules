@@ -45,13 +45,13 @@ alert modbus ![10.20.14.1] any -> 10.20.14.10 502 (msg:"CM Modbus coil write to 
 # rule catches it on the wire. A write of several coils that starts below 800 and
 # runs past it is not matched.
 alert modbus any any -> 10.20.10.0/24 502 (msg:"CM Modbus write to a PLC's RIO output image (coil 800 and up)"; flow:established,to_server; modbus: access write coils, address >799; classtype:attempted-admin; priority:1; metadata:cm_usecase rio_output_write; sid:9000171; rev:1;)
-# The CO2 supply shutoff reset (plc-utilities coil 11, UTL.CO2.XC01.RESET) is an
+# The CO2 supply shutoff reset (plc-utilities coil 12, UTL.CO2.XC01.RESET) is an
 # operator action on scada-fuxa; the confined-space entry permits (plc-cellar coils 35
 # to 40, CEL.ENTRY.HS01..06.ENTRY) are the entry supervisor's, on the same HMI. From
 # the EWS, or anyone else, either is unexpected: clearing a permit unlocks a vessel
 # with a person inside. These two match Write Single Coil, which FUXA uses; Zeek's
 # Life_Safety_Write (zeek/cherrymountain.zeek) also sees Write Multiple Coils.
-alert tcp ![10.20.30.10] any -> 10.20.10.14 502 (msg:"CM CO2 supply shutoff reset (plc-utilities coil 11) from a host other than scada-fuxa"; flow:established,to_server; content:"|05 00 0b|"; offset:7; depth:3; classtype:policy-violation; priority:1; metadata:cm_usecase co2_shutoff_reset; sid:9000172; rev:1;)
+alert tcp ![10.20.30.10] any -> 10.20.10.14 502 (msg:"CM CO2 supply shutoff reset (plc-utilities coil 12) from a host other than scada-fuxa"; flow:established,to_server; content:"|05 00 0c|"; offset:7; depth:3; classtype:policy-violation; priority:1; metadata:cm_usecase co2_shutoff_reset; sid:9000172; rev:1;)
 alert tcp ![10.20.30.10] any -> 10.20.10.12 502 (msg:"CM confined-space entry permit (plc-cellar coils 35-40) written from a host other than scada-fuxa"; flow:established,to_server; content:"|05 00|"; offset:7; depth:2; byte_test:1,>=,35,9; byte_test:1,<=,40,9; classtype:policy-violation; priority:1; metadata:cm_usecase vessel_entry_write; sid:9000173; rev:1;)
 
 # --- OpenPLC REST (HTTPS 8443): the EWS uploads programs and starts or stops them --
