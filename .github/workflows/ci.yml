@@ -43,6 +43,10 @@ jobs:
       - name: Validate prek config
         run: .devcontainer/run.sh prek validate-config prek.toml
       - name: Run the lint hooks
+        env:
+          # With a token, zizmor also looks up each pinned action on GitHub: that the
+          # commit has the tag in the comment, and that it has no known vulnerability.
+          ZIZMOR_GITHUB_TOKEN: ${{ github.token }}
         # The branch check protects local protected branches, but must not fail
         # after code lands on the main branch. It is skipped with --skip: prek
         # does not read PREK_SKIP when the command line has a --skip.
