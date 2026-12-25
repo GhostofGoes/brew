@@ -84,7 +84,7 @@ def _empty_battery(bld: BuildingFederate) -> None:
 
 
 def test_the_detection_panel_goes_on_through_a_transfer_to_the_genset(full: HelicsConfig) -> None:
-    """Both relays used to drop with EP-1, so each outage (15 s until the genset carries
+    """Both relays used to drop with EP-1, so each outage (10 s until the genset carries
     it) latched the CO2 supply shut. The panel's battery keeps them, and the detection."""
     bld = build(full, "building")
     assert isinstance(bld, BuildingFederate)
