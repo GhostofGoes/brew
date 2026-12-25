@@ -164,14 +164,18 @@ RUN_TO: dict[str, float] = {
 
 
 def program_setpoints() -> dict[str, int]:
-    """First ``NAME_SP := n;`` of each PLC program: ST variable -> raw value."""
+    """First ``NAME_SP := n;`` of each PLC program (n can be one of its constants):
+    ST variable -> raw value."""
     out: dict[str, int] = {}
     for path in sorted((ROOT / "plc").glob("*/*.st")):
         if path.name == "plc-cellar.st":  # the ci program; the plant one is the full variant's
             continue
-        for m in re.finditer(r"^\s*([A-Z0-9_]+_SP)\s*:=\s*(-?\d+)\s*;", path.read_text(), re.M):
-            tag = m.group(1)
-            out.setdefault(tag, int(m.group(2)))
+        text = path.read_text()
+        constants = dict(re.findall(r"^\s*([A-Z0-9_]+)\s*:\s*U?INT\s*:=\s*(-?\d+)\s*;", text, re.M))
+        for m in re.finditer(r"^\s*([A-Z0-9_]+_SP)\s*:=\s*(-?\w+)\s*;", text, re.M):
+            value = constants.get(m.group(2), m.group(2))
+            if re.fullmatch(r"-?\d+", value):
+                out.setdefault(m.group(1), int(value))
     return out
 
 
@@ -403,6 +407,8 @@ def main() -> int:
             continue
         pv = eng[a["source"]]
         lim = float(a["limit"])
+        if a["kind"] == "high" and a["setpoint"]:
+            lim += eng[a["setpoint"]]  # the alarm is this far above a setpoint
         match a["kind"]:
             case "high" | "highhigh":
                 on = pv > lim

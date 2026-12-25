@@ -314,7 +314,7 @@ def alarms_doc(plant: Plant, alloc: Allocation) -> dict[str, Any]:
             "plc_iec": str(alloc.tags[a.name].plc_iec) if a.has_bit else None,
             # PLC alarms: the alarm bit's tag; FUXA-evaluated: the source tag.
             "fuxa_tag_id": fuxa_id(a.name if a.has_bit else a.source),
-            "text": f"{src.desc}: {a.kind} alarm",
+            "text": a.text,
         }
         if not a.has_bit:
             entry["evaluator"] = "fuxa"

@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, NamedTuple, cast
 
 import pytest
+import st_engine
+from plc_power_model import DEMAND_DESIGN
 
 from cherrymountain_sim import packaging, simctl, utilities
 from cherrymountain_sim.brewhouse import BrewhouseFederate
@@ -1152,6 +1154,7 @@ def test_the_demand_cap_has_work_and_energy_on_a_day_without_sun(
         lf.values[boiler] = float(COINCIDENT_DAY_KW[minute // 15 % 96])
         lf.step(60.0)
         soc[minute + 1] = power.grid.soc_pct
+        assert not plc.get("PWR_MAIN_JT01_ALM_HIGH") and not plc.get("PWR_DMD_XS12_ALM_STATE")
         if minute < 12 * 60:
             capped_kwh += max(power.grid.bess_kw, 0.0) / 60.0
     target = plc.get("PWR_DMD_JY01_SP")
@@ -1161,6 +1164,49 @@ def test_the_demand_cap_has_work_and_energy_on_a_day_without_sun(
     assert soc[12 * 60] > 30.0  # 17:00
     assert soc[24 * 60] == pytest.approx(95.0, abs=1.0)
     assert soc[36 * 60] > 60.0
+
+
+@pytest.mark.parametrize(
+    ("target", "load", "soc_pct", "utility", "held", "alarms"),  # kW from the design value
+    [
+        (0, 40, 95.0, {}, -10, (0, 0)),
+        (40, 70, 95.0, {}, 30, (0, 1)),
+        (-30, -5, 5.0, {}, -5, (1, 1)),
+        (600 - DEMAND_DESIGN, 70, 95.0, {}, 70, (0, 1)),
+        (0, 40, 95.0, {"bess-pcs.enable": False}, 40, (1, 0)),
+        (0, -20, 50.0, {"bess-pcs.utility_p_sp_kw": -50.0}, 30, (1, 0)),
+    ],
+    ids=["held", "raised and held", "lowered, empty", "rogue", "disabled by the utility", "charged by the utility"],
+)
+def test_the_demand_alarms_with_the_battery_in_the_loop(
+    full: HelicsConfig,
+    st_plc: st_engine.CompiledPlc,
+    target: int,
+    load: int,
+    soc_pct: float,
+    utility: dict[str, bool | float],
+    held: int,
+    alarms: tuple[int, int],
+) -> None:
+    """The first alarm says that the battery does not hold the target that is set, for
+    any reason, and the second that the target is not the design value. The first was
+    fixed at the design value."""
+    clock = ClockConfig(start="2026-07-15T08:00:00-06:00", speedup=1.0)
+    link = PlcLink("plc-power", st_plc, GENERATED / "full" / "tags.json")
+    lf = LocalFederation(full.model_copy(update={"clock": clock}), ["power"], [link])
+    power = lf.feds["power"]
+    assert isinstance(power, PowerFederate)
+    for ld in power.cfg.loads:
+        lf.values[ld.key] = float(DEMAND_DESIGN + load) if ld.name == "boiler" else 0.0
+    power.grid.soc_pct = soc_pct
+    lf.run(60)
+    assert not st_plc.get("PWR_MAIN_JT01_ALM_HIGH") and not st_plc.get("PWR_DMD_XS12_ALM_STATE")
+    st_plc.set("PWR_DMD_JY01_SP", DEMAND_DESIGN + target)
+    for point, value in utility.items():
+        power.write(point, value)
+    lf.run(330)
+    assert power.grid.p_kw == pytest.approx(DEMAND_DESIGN + held, abs=3.0)
+    assert (st_plc.get("PWR_MAIN_JT01_ALM_HIGH"), st_plc.get("PWR_DMD_XS12_ALM_STATE")) == alarms
 
 
 @pytest.mark.parametrize("device", ["pv-inverter", "bess-pcs"])

@@ -38,9 +38,11 @@ from plantgen.model import (
     MODBUS_IO_ROLES,
     PRIORITIES,
     RATIONALE_FIELDS,
+    Alarm,
     HostRole,
     Plant,
     PlantFile,
+    Tag,
     is_analog,
 )
 
@@ -252,6 +254,24 @@ def ranges_fit(plant: Plant, alloc: Allocation) -> list[str]:
     return errs
 
 
+def _follows(plant: Plant, a: Alarm, src: Tag) -> list[str]:
+    """Problems of an alarm whose limit is a setpoint: plcbuild.py brings the
+    setpoint to the source's counts, and only a PLC evaluates such an alarm."""
+    if a.kind != "high" or not a.has_bit:
+        return ["only a deviation alarm and a PLC's high alarm have a setpoint"]
+    sp = next((t for t in plant.tags if t.name == a.setpoint), None)
+    if sp is None:
+        return [f"the setpoint tag {a.setpoint} does not exist"]
+    errs = []
+    if sp.owner != src.owner or sp.units != src.units or sp.scaling > src.scaling:
+        errs.append(f"{sp.name} has another owner or unit than {src.name}, or more decimals")
+    if sp.range and src.range:
+        lo, hi = sp.range[0] + a.limit - a.deadband, sp.range[1] + a.limit
+        if not src.range[0] <= lo < hi < src.range[1]:
+            errs.append(f"a setpoint in {sp.range} takes the limit out of the range {src.range}")
+    return errs
+
+
 def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
     """Every alarm has kind, limit, priority, cause, consequence, action, time,
     and can come on and clear."""
@@ -286,6 +306,8 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
                         f"{where}: {a.setpoint} has another scaling or unit than "
                         f"{a.source}"
                     )
+        elif a.setpoint is not None:
+            errs += [f"{where}: {problem}" for problem in _follows(plant, a, src)]
         elif a.kind == "state":
             if not is_analog(src.type) and a.limit not in (0.0, 1.0):
                 errs.append(f"{where}: a bit's state alarm limit must be 0 or 1")
@@ -325,7 +347,8 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
         seen[key] = a.name
     limits: dict[str, dict[str, float]] = defaultdict(dict)
     for a in plant.alarms:
-        limits[a.source][a.kind] = a.limit
+        if a.setpoint is None:  # else the limit moves
+            limits[a.source][a.kind] = a.limit
     for source, by_kind in limits.items():
         have = [k for k in ("lowlow", "low", "high", "highhigh") if k in by_kind]
         for below, above in itertools.pairwise(have):

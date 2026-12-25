@@ -467,7 +467,8 @@ def test_alarm_deadbands_and_off_delays(tmp_path: Path) -> None:
     limit, none for state alarms) and an off-delay; an explicit value wins."""
     full = load(DEFAULT_PLANT, "full")
     for a in full.alarms:
-        assert a.off_delay_s == 0.0
+        # The changed demand target stays on the list for a minute after it is back.
+        assert a.off_delay_s == (60.0 if a.name == "PWR.DMD.XS12.ALM_STATE" else 0.0), a.name
         if a.kind == "state":
             assert a.deadband == 0.0
         else:

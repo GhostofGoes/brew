@@ -118,6 +118,17 @@ def test_a_program_must_not_assign_an_alarm_bit(body: str) -> None:
     ]
 
 
+def test_only_a_program_with_a_following_alarm_carries_its_block() -> None:
+    """The demand alarm compares two registers of different scaling. The other
+    programs stay as they are."""
+    power, _ = plcbuild.assemble("plc-power", "full")
+    assert "SP := UINT_TO_DINT(PWR_DMD_JY01_SP) * 10, DEADBAND := 50," in power
+    assert "alm_0 : CmFollowAlarm; (* PWR.MAIN.JT01.ALM_HIGH *)" in power
+    assert power.index("FUNCTION_BLOCK CmAlarm") < power.index("FUNCTION_BLOCK CmFollowAlarm")
+    for plc in PLCS[:-1]:
+        assert "CmFollowAlarm" not in plcbuild.assemble(plc, "full")[0], plc
+
+
 def test_a_scan_count_must_use_the_task_interval() -> None:
     source: str = BREWHOUSE.replace(f"SCAN_MS : UDINT := {plcbuild.SCAN_MS};", "SCAN_MS : UDINT := 250;")
     assert source != BREWHOUSE

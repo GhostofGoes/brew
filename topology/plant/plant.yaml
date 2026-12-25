@@ -1151,10 +1151,16 @@ alarm_rationale:
     response_time: 10m
   demand-high:
     priority: medium
-    cause: Import above 180 kW, the design demand target (not the target the operator sets), from a coincident boiler, chiller, and packaging load that the battery does not cover
+    cause: The battery does not hold the import at the demand target that the operator set. It is empty, held off, faulted, or commanded by the utility, or a coincident boiler, chiller, and packaging load is more than it can cover
     consequence: A new monthly demand peak costs about $37 per kW in summer
     action: Defer the next boil step or packaging start; check the BESS dispatch
     response_time: 15m
+  demand-target-changed:
+    priority: low
+    cause: An operator, or somebody else who can write to plc-power, changed the demand target from the design value, which the program starts with
+    consequence: With a higher target the battery lets a new monthly demand peak through; with a lower one it is empty before the day's peak
+    action: Confirm that the change was intended. If it was, set the target back to the design value (the tick on the demand bar of the Power view) after the day. If nobody made it, set it back now and report it
+    response_time: 1h
   voltage-low:
     priority: medium
     cause: Utility voltage sag or heavy motor starting
@@ -2349,11 +2355,17 @@ areas:
             units: kW
             range: [-500, 1000]
             alarms:
-              # The design target: plc-power's default for DMD.JY01.SP and the power
-              # federate's demand_target_kw. The limit does not follow the operator's target.
+              # The limit is the target that the operator set (DMD.JY01.SP). A change of the
+              # target does not reset the alarm (plc/common/cm_follow_alarm.st).
               # The battery holds the import 10 kW under it, so the deadband is less than that:
               # the alarm ends when the battery takes the peak.
-              - { kind: high, limit: 180.0, deadband: 5.0, delay: 5m, rationale: demand-high }
+              - kind: high
+                text: Demand above the target
+                setpoint: DMD.JY01.SP
+                limit: 0.0
+                deadband: 5.0
+                delay: 5m
+                rationale: demand-high
           - { id: JT02.PV, desc: Service reactive power, io: relay-main.q_kvar, units: kvar, range: [-500, 500] }
           - id: ET01.PV
             desc: Service voltage, line to line
@@ -2487,13 +2499,25 @@ areas:
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 1m, rationale: genset-fuel-low }
-          # Last in the unit and the area, so that it takes the next free coil and
-          # moves no other address. A transfer to the genset takes about 10 s.
+          # A transfer to the genset takes about 10 s.
           - id: XS11.EP1DEAD
             desc: "EP-1 without power (no utility service, and the genset does not carry it)"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 30s, rationale: ep1-dead }
+          # Last in the unit and the area, so that it takes the next free coil and
+          # moves no other address. The alarm comes at once and stays for a minute, so
+          # a target that somebody writes up and down shows as one standing alarm.
+          - id: XS12.OFFDESIGN
+            desc: "Demand target is not the design value (the one that plc-power starts with)"
+            type: binary-read
+            alarms:
+              - kind: state
+                text: The demand target is not the design value
+                limit: 1
+                delay: 0s
+                off_delay: 1m
+                rationale: demand-target-changed
 
   - id: FAC
     name: Facilities (building automation)
@@ -2911,7 +2935,7 @@ variants:
         shift_start: "06:00"
         shift_end: "14:30"
       power:
-        demand_target_kw: 180  # as the default in plc-power and the JT01 alarm limit
+        demand_target_kw: 180  # the design value, as DEMAND_DESIGN in plc-power
         bess_min_soc_pct: 50
       building:
         seed: 13

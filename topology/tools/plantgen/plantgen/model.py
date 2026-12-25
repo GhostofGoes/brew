@@ -335,7 +335,10 @@ class AlarmSpec(Rationale):
     ``state`` alarms are active while the tag equals ``limit`` (1 or 0 for a
     bit, an enumeration value such as PackML Held = 11 for a word).
     ``suppress`` names a bit tag (same unit or full name) that suppresses the
-    alarm while it is 0, for state-based suppression (ISA-18.2).
+    alarm while it is 0, for state-based suppression (ISA-18.2). ``setpoint``
+    names the tag that a ``deviation`` alarm compares with, in the same way. A
+    ``high`` alarm that has one follows it: it is active while the value is more
+    than ``limit`` above the setpoint, whatever an operator set.
 
     ``approach`` is for the deviation of a value that a batch moves, such as the
     temperature of a tank that gets warm beer: the delay starts over each time the
@@ -346,6 +349,8 @@ class AlarmSpec(Rationale):
     """
 
     kind: AlarmKind
+    #: The words of the alarm list. Default: the tag's description and the kind.
+    text: str | None = None
     limit: float | None = None
     delay: str | float = 0.0
     setpoint: str | None = None
@@ -709,6 +714,7 @@ class Alarm(BaseModel):
     name: str  # alarm bit tag name
     source: str  # monitored tag name
     kind: AlarmKind
+    text: str  # its words in the alarm list
     limit: float
     delay_s: float
     priority: str
@@ -1022,6 +1028,15 @@ def _tag(
     )
 
 
+def _full_name(tag: Tag, name: str | None) -> str | None:
+    """The full name of a tag that an alarm of ``tag`` refers to."""
+    if name and name.count(".") == 1:  # INSTR.ATTR in the same unit
+        return f"{tag.area}.{tag.unit}.{name}"
+    if name and name.count(".") == 2:  # UNIT.INSTR.ATTR in the area
+        return f"{tag.area}.{name}"
+    return name or None
+
+
 def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
     merged: dict[str, Any] = {}
     if spec.rationale is not None:
@@ -1029,16 +1044,11 @@ def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
             raise PlantError(f"{tag.name}: unknown rationale {spec.rationale!r}")
         merged.update(library[spec.rationale].model_dump(exclude_none=True))
     merged.update(spec.model_dump(exclude_none=True, exclude={"rationale"}))
-    setpoint = merged.get("setpoint")
-    suppress = merged.get("suppress")
-    if suppress and suppress.count(".") == 1:  # INSTR.ATTR in the same unit
-        suppress = f"{tag.area}.{tag.unit}.{suppress}"
-    elif suppress and suppress.count(".") == 2:  # UNIT.INSTR.ATTR in the area
-        suppress = f"{tag.area}.{suppress}"
     return Alarm(
         name=f"{tag.area}.{tag.unit}.{tag.instrument}.ALM_{spec.kind.upper()}",
         source=tag.name,
         kind=spec.kind,
+        text=spec.text or f"{tag.desc}: {spec.kind} alarm",
         limit=float(merged.get("limit", "nan")),
         delay_s=parse_duration(merged.get("delay", 0)),
         priority=str(merged.get("priority", "")),
@@ -1046,8 +1056,8 @@ def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
         consequence=str(merged.get("consequence", "")).strip(),
         action=str(merged.get("action", "")).strip(),
         response_time_s=parse_duration(merged.get("response_time", 0)),
-        setpoint=f"{tag.area}.{tag.unit}.{setpoint}" if setpoint else None,
-        suppress=suppress,
+        setpoint=_full_name(tag, merged.get("setpoint")),
+        suppress=_full_name(tag, merged.get("suppress")),
         has_bit=tag.plc is not None,
         deadband=_deadband(tag, spec),
         off_delay_s=parse_duration(merged.get("off_delay", 0)),
@@ -1088,7 +1098,7 @@ def _alarm_tag(tag: Tag, alarm: Alarm) -> Tag:
         unit=tag.unit,
         instrument=tag.instrument,
         attr=f"ALM_{alarm.kind.upper()}",
-        desc=f"{tag.desc}: {alarm.kind} alarm ({alarm.priority})",
+        desc=f"{alarm.text} ({alarm.priority})",
         type="binary-read",
         plc=tag.plc,
         generated=True,

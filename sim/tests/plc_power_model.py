@@ -25,6 +25,7 @@ NS: Final[int] = 1_000_000_000
 FEEDER_STAGE_NS: Final[int] = 60 * NS
 RIDE_THROUGH_NS: Final[int] = 3 * NS
 MAX_OPENINGS: Final[int] = 3
+DEMAND_DESIGN: Final[int] = 180
 CAP_MARGIN: Final[int] = 100
 BESS_MAX: Final[int] = 1000
 SOC_EMPTY: Final[int] = 100
@@ -174,11 +175,12 @@ class PlcPowerModel:
         """Run the program once at scan-cycle time ``time_ns``."""
         v = self.vars
         if not self.started:
-            v["PWR_DMD_JY01_SP"] = 180
+            v["PWR_DMD_JY01_SP"] = DEMAND_DESIGN
             v["PWR_DMD_EY01_SP"] = 50
             v["PWR_DMD_XS06_BESSOFF"] = int(self.bess_off)
             self.started = True
         v["PWR_DMD_JY01_SP"] = _clamp(v["PWR_DMD_JY01_SP"], 50, 600)
+        v["PWR_DMD_XS12_OFFDESIGN"] = int(v["PWR_DMD_JY01_SP"] != DEMAND_DESIGN)
         v["PWR_DMD_EY01_SP"] = min(v["PWR_DMD_EY01_SP"], 100)
 
         shed = self._outage(v, time_ns)

@@ -768,6 +768,61 @@ def test_detects_an_alarm_that_cannot_work(tmp_path: Path, mutate: Mutation, mes
         generate(write_plant(tmp_path, data), "full")
 
 
+def test_a_high_alarm_can_follow_a_setpoint(full_files: dict[str, str]) -> None:
+    """The demand alarm's limit is the target that the operator set: the alarm list says
+    so, and the coils of plc-power stay where its clients read them."""
+    alarms = {a["name"]: a for a in json.loads(full_files["alarms.json"])["alarms"]}
+    demand = alarms["PWR.MAIN.JT01.ALM_HIGH"]
+    assert (demand["kind"], demand["limit"], demand["setpoint"]) == ("high", 0.0, "PWR.DMD.JY01.SP")
+    assert (demand["delay_s"], demand["deadband"], demand["priority"]) == (300.0, 5.0, "medium")
+    assert demand["text"] == "Demand above the target" and demand["plc_iec"] == "%QX0.0"
+    changed = alarms["PWR.DMD.XS12.ALM_STATE"]
+    assert (changed["source"], changed["priority"]) == ("PWR.DMD.XS12.OFFDESIGN", "low")
+    assert (changed["delay_s"], changed["off_delay_s"]) == (0.0, 60.0)
+    assert changed["text"] == "The demand target is not the design value"
+    assert "set the target back to the design value" in changed["action"]
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda d: _alarm(d, "PWR", "MAIN", "JT01.PV", "high").update(setpoint="DMD.JY09.SP"),
+            "the setpoint tag PWR.DMD.JY09.SP does not exist",
+        ),
+        (
+            lambda d: _alarm(d, "PWR", "MAIN", "JT01.PV", "high").update(setpoint="DMD.EY01.SP"),
+            "PWR.DMD.EY01.SP has another owner or unit than PWR.MAIN.JT01.PV",
+        ),
+        (
+            lambda d: _tag(d, "PWR", "DMD", "JY01.SP").update(scaling=2),
+            "PWR.DMD.JY01.SP has another owner or unit than PWR.MAIN.JT01.PV, or more decimals",
+        ),
+        (
+            lambda d: _tag(d, "PWR", "DMD", "JY01.SP").update(range=[50, 1200]),
+            "a setpoint in (50.0, 1200.0) takes the limit out of the range (-500.0, 1000.0)",
+        ),
+        (
+            lambda d: _alarm(d, "PWR", "MAIN", "ET01.PV", "low").update(setpoint="DMD.JY01.SP"),
+            "only a deviation alarm and a PLC's high alarm have a setpoint",
+        ),
+        (
+            lambda d: _alarm(d, "FAC", "VENT", "AT01.PV", "high").update(setpoint="AT02.PV"),
+            "only a deviation alarm and a PLC's high alarm have a setpoint",
+        ),
+    ],
+)
+def test_detects_an_alarm_that_cannot_follow_its_setpoint(
+    tmp_path: Path, mutate: Mutation, message: str
+) -> None:
+    """The PLC compares the two registers in the source's counts, and FUXA compares
+    with a fixed number only."""
+    data = raw()
+    mutate(data)
+    with pytest.raises(PlantError, match=re.escape(message)):
+        generate(write_plant(tmp_path, data), "full")
+
+
 def test_the_bess_temperature_alarms_clear_close_to_their_limits(full: Plant) -> None:
     """The span of the tag covers a runaway, so 1 % of it is no deadband for 122 °F."""
     bess = [a for a in full.alarms if a.source == "PWR.BESS.TT01.PV"]

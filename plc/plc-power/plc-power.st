@@ -36,9 +36,11 @@
     52-M is open already, and then clears the request.
   - Bits the alarms use: XS08.SERVICE (the 480 V service is live, so a low
     voltage means a sag and not an outage), XS09.RESERVE (from RESERVE_DUE to
-    05:00 on a brew day, when a low charge matters), XS10.FUELLOW, and
+    05:00 on a brew day, when a low charge matters), XS10.FUELLOW,
     XS11.EP1DEAD (neither the service nor the genset carries EP-1; it is also 1
-    for the 10 s of a transfer, which the alarm's delay leaves out).
+    for the 10 s of a transfer, which the alarm's delay leaves out), and
+    XS12.OFFDESIGN (the demand target is not DEMAND_DESIGN, whoever changed it).
+    The demand alarm itself compares the import with the target of the moment.
   - PV site limit: 100 % (the utility's limit is applied in the inverter).
   - Month-to-date peak demand from the meter's 15-minute demand, reset at the
     billing-month rollover. The meter's last interval at the rollover belongs
@@ -69,7 +71,7 @@
   to and a rollover hold that is running, the day of the last exercise, and the
   operator's battery hold (a restart must not bring a hot battery back on line).
   A new program starts without them. The setpoints and the brew-day flag go
-  back to their defaults on every start.
+  back to their defaults on every start: a restart undoes a changed demand target.
   Alarms are generated from alarms.json by plcbuild.py at the ALARMS marker.
 
   Units: raw registers, engineering value x 10 (kW, kvar, V, %), INT where the
@@ -84,6 +86,7 @@ PROGRAM plc_power
     FEEDER_STAGE : TIME := T#60s;   (* between feeder recloses after an outage *)
     RIDE_THROUGH : TIME := T#3s;    (* a shorter opening of 52-M is no outage *)
     MAX_OPENINGS : INT := 3;        (* this many openings, less than FEEDER_STAGE apart, are one *)
+    DEMAND_DESIGN : UINT := 180;    (* kW: the monthly demand cap that the plant is designed for *)
     CAP_MARGIN : DINT := 100;       (* 10 kW below the cap *)
     BESS_MAX : DINT := 1000;        (* 100 kW *)
     SOC_EMPTY : DINT := 100;        (* 10 % *)
@@ -168,12 +171,13 @@ PROGRAM plc_power
   END_VAR
 
   IF NOT started THEN
-    PWR_DMD_JY01_SP := 180;          (* 180 kW monthly demand cap *)
+    PWR_DMD_JY01_SP := DEMAND_DESIGN;
     PWR_DMD_EY01_SP := 50;           (* 50 % before 05:00 on brew days *)
     PWR_DMD_XS06_BESSOFF := bess_off;
     started := TRUE;
   END_IF;
   PWR_DMD_JY01_SP := LIMIT(50, PWR_DMD_JY01_SP, 600);
+  PWR_DMD_XS12_OFFDESIGN := PWR_DMD_JY01_SP <> DEMAND_DESIGN;
   PWR_DMD_EY01_SP := MIN(PWR_DMD_EY01_SP, 100);
 
   (* ---- outage ride-through and staged restoration ------------------------------------ *)

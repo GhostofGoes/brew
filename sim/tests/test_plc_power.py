@@ -57,6 +57,7 @@ OUTPUTS: tuple[str, ...] = (
     "PWR_DMD_JY01_SP", "PWR_DMD_EY01_SP", PEAK, ONPEAK, SHED, EXERCISE, CLOCK_OK,
     BESS_OFF, RELAY_RESET,
     "PWR_DMD_XS08_SERVICE", "PWR_DMD_XS09_RESERVE", "PWR_DMD_XS10_FUELLOW", "PWR_DMD_XS11_EP1DEAD",
+    "PWR_DMD_XS12_OFFDESIGN",
 )  # fmt: skip
 
 
@@ -216,10 +217,10 @@ def test_exercise_window_ends_before_the_on_peak_window() -> None:
 
 
 def test_cold_start_loads_the_design_defaults(make_plc: Callable[[], PlcEngine]) -> None:
-    """The first scan sets the cap (180 kW) and the 50 % reserve and clears the peak."""
+    """The first scan sets the cap (the design value) and the 50 % reserve and clears the peak."""
     plc = make_plc()
     plc.scan(0)
-    assert (plc.get("PWR_DMD_JY01_SP"), plc.get("PWR_DMD_EY01_SP"), plc.get(PEAK)) == (180, 50, 0)
+    assert (plc.get("PWR_DMD_JY01_SP"), plc.get("PWR_DMD_EY01_SP"), plc.get(PEAK)) == (model.DEMAND_DESIGN, 50, 0)
 
 
 def test_the_clock_is_trusted_after_two_steady_minutes(
@@ -1220,24 +1221,138 @@ def test_clock_alarm_does_not_fire_at_a_normal_start(st_plc: st_engine.CompiledP
     assert rig.get(CLOCK_OK)
 
 
-def test_the_demand_alarm_stands_at_the_design_target(st_plc: st_engine.CompiledPlc) -> None:
-    """Its limit is the target that plc-power starts with. An operator, or an attacker,
-    who raises the target does not silence it, and who lowers it does not bring it."""
-    records = json.loads((GENERATED / "full" / "alarms.json").read_text(encoding="utf-8"))["alarms"]
-    limit_kw = next(a["limit"] for a in records if a["name"] == "PWR.MAIN.JT01.ALM_HIGH")
-    rig = Rig(st_plc, "2026-07-15T08:00:00")
+#: The demand alarm (the import over the target of the moment), and the one that says
+#: that the target is not the design value.
+OVER_TARGET = "PWR_MAIN_JT01_ALM_HIGH"
+OFF_DESIGN = "PWR_DMD_XS12_ALM_STATE"
+TARGET = "PWR_DMD_JY01_SP"
+DESIGN: int = model.DEMAND_DESIGN
+
+
+def _alarms(rig: Rig, seconds: int, *, target_kw: int | None = None, import_kw: int | None = None) -> list[tuple[int, int]]:
+    """The demand alarm and the target's alarm after each of ``seconds``, from a change
+    of the target and of the import on."""
+    if target_kw is not None:
+        rig.plc.set(TARGET, target_kw)
+    if import_kw is not None:
+        rig.plc.set("PWR_MAIN_JT01_PV", import_kw * 10)
+    seen: list[tuple[int, int]] = []
+    for _ in range(seconds):
+        rig.run(1, 0.5)  # an alarm without a delay comes on the second scan
+        seen.append((rig.get(OVER_TARGET), rig.get(OFF_DESIGN)))
+    return seen
+
+
+def test_the_demand_alarm_follows_the_operators_target(st_plc: st_engine.CompiledPlc) -> None:
+    """Its limit was the design value, 180 kW. With a target of 220 kW it stood through a
+    peak that the battery held at 210 kW, as told; with one of 150 kW, an empty battery,
+    and 175 kW it said nothing. The target's own alarm tells of both changes."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00", soc=50)
     rig.trust()
-    assert rig.get("PWR_DMD_JY01_SP") == limit_kw
+    assert set(_alarms(rig, 600, import_kw=DESIGN - 10)) == {(0, 0)}
+    assert set(_alarms(rig, 1800, target_kw=DESIGN + 40, import_kw=DESIGN + 30)) == {(0, 1)}
+    assert set(_alarms(rig, 300, target_kw=DESIGN - 30, import_kw=DESIGN - 5)) == {(0, 1)}  # its 5 minutes
+    assert rig.get(DISPATCH) == 0  # an empty battery
+    assert set(_alarms(rig, 600)) == {(1, 1)}
+    back = _alarms(rig, 600, target_kw=DESIGN, import_kw=DESIGN - 10)
+    assert back[299] == (1, 0) and back[-1] == (0, 0)
 
-    def after(target_kw: int, import_kw: float, seconds: int) -> int:
-        st_plc.set("PWR_DMD_JY01_SP", target_kw)
-        st_plc.set("PWR_MAIN_JT01_PV", round(import_kw * 10))  # the relay's register, x10
-        rig.run(seconds)
-        return rig.get("PWR_MAIN_JT01_ALM_HIGH")
 
-    assert not after(50, limit_kw - 10, 6 * 60)
-    assert not after(600, limit_kw + 10, 4 * 60)  # its 5-minute on-delay
-    assert after(600, limit_kw + 10, 2 * 60)
+@pytest.mark.parametrize(
+    ("soc", "off"), [(50, 0), (800, 1), (800, 0)], ids=["empty", "held off", "over 100 kW"]
+)
+def test_a_battery_that_does_not_hold_the_target_raises_the_demand_alarm(
+    st_plc: st_engine.CompiledPlc, soc: int, off: int
+) -> None:
+    """The alarm looks at the import alone, so it sounds whatever the reason."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00", soc=soc)
+    rig.scan()
+    st_plc.set(BESS_OFF, off)
+    seen = _alarms(rig, 310, target_kw=150, import_kw=300)
+    assert seen[290][0] == 0 and seen[-1][0] == 1
+
+
+def test_a_rogue_target_raises_its_alarm_at_once(st_plc: st_engine.CompiledPlc) -> None:
+    """600 kW takes the battery off the peak, and 300 kW is within that target: only the
+    target's alarm tells. A restart of the PLC brings the design value back, and with it
+    the demand alarm."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00", soc=50)
+    assert set(_alarms(rig, 60)) == {(0, 0)}  # the first scans
+    assert set(_alarms(rig, 1200, target_kw=600, import_kw=300)) == {(0, 1)}
+    rig.restart(PWR_MAIN_JT01_PV=3000)
+    seen = _alarms(rig, 310)
+    assert rig.get(TARGET) == DESIGN
+    assert seen[290] == (0, 0) and seen[-1] == (1, 0)
+
+
+@pytest.mark.parametrize(("high_s", "low_s"), [(1, 1), (1, 59), (59, 1), (290, 10), (240, 60)])
+def test_a_target_written_up_and_down_hides_neither_alarm(
+    st_plc: st_engine.CompiledPlc, high_s: int, low_s: int
+) -> None:
+    """An attacker writes 600 kW and the design value in turn, faster than the demand
+    alarm's 5 minutes, while an empty battery leaves the import above the design value. Each change
+    would start both alarms' delays again. The target's alarm stands from the first
+    write on, and the demand alarm comes when the import is over the design value for
+    the first time after its 5 minutes, and stays."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00", soc=50)
+    seen = _alarms(rig, 60, import_kw=DESIGN + 10)
+    for _ in range(1800 // (high_s + low_s)):
+        seen += _alarms(rig, high_s, target_kw=600)
+        seen += _alarms(rig, low_s, target_kw=DESIGN)
+    assert all(off_design for _, off_design in seen[60:])
+    first = next(i for i, (over, _) in enumerate(seen) if over)
+    assert 295 <= first <= 305 + high_s
+    assert all(over for over, _ in seen[first:])
+
+
+def test_a_target_changed_in_an_excess_never_brings_a_false_demand_alarm(
+    st_plc: st_engine.CompiledPlc,
+) -> None:
+    """The operator raises the target over an import that has been above it for 3
+    minutes: no alarm comes for the old target. He lowers it under the import, and the
+    battery brings the import down in seconds: no alarm comes either. An alarm that
+    stands ends when the higher target has stood for 5 minutes."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00")
+    assert not any(over for over, _ in _alarms(rig, 180, import_kw=DESIGN + 20))
+    assert not any(over for over, _ in _alarms(rig, 1200, target_kw=DESIGN + 40))
+    assert not any(over for over, _ in _alarms(rig, 5, import_kw=DESIGN + 30))
+    assert not any(over for over, _ in _alarms(rig, 3, target_kw=DESIGN))
+    assert not any(over for over, _ in _alarms(rig, 1200, import_kw=DESIGN - 10))
+    assert _alarms(rig, 310, import_kw=DESIGN + 20)[-1] == (1, 0)
+    ends = _alarms(rig, 310, target_kw=DESIGN + 40)
+    assert ends[290] == (1, 1) and ends[-1] == (0, 1)
+
+
+def test_the_demand_alarm_waits_for_the_relay_and_ends_in_an_outage(
+    st_plc: st_engine.CompiledPlc,
+) -> None:
+    """The relay's import is 0 until the first poll and in an outage. After one the
+    battery stays off line for 5 minutes, and the feeders come back in stages."""
+    rig = Rig(st_plc, "2026-07-15T08:00:00")
+    assert set(_alarms(rig, 600, import_kw=0)) == {(0, 0)}
+    assert _alarms(rig, 310, import_kw=DESIGN + 20)[-1] == (1, 0)
+    st_plc.set("PWR_GEN_ZS02_PV", 0)
+    assert _alarms(rig, 60, import_kw=0)[-1] == (0, 0)
+    st_plc.set("PWR_GEN_ZS02_PV", 1)
+    assert set(_alarms(rig, 240, import_kw=DESIGN + 20)) == {(0, 0)}  # the battery is not back yet
+    assert set(_alarms(rig, 600, import_kw=DESIGN - 10)) == {(0, 0)}  # it holds the target again
+
+
+def test_the_design_value_is_one_number() -> None:
+    """The program starts with the constant that its bit compares with, and the power
+    federate dispatches at the same target while no PLC does."""
+    code = re.sub(r"\(\*.*?\*\)", "", PROGRAM.read_text(encoding="utf-8"), flags=re.DOTALL)
+    assert re.findall(r"DEMAND_DESIGN : UINT := (\d+);", code) == [str(DESIGN)]
+    assert "PWR_DMD_JY01_SP := DEMAND_DESIGN;" in code
+    config = json.loads((GENERATED / "full" / "helics.json").read_text(encoding="utf-8"))
+    assert _values_of(config, "demand_target_kw") == [DESIGN]
+
+
+def _values_of(node: object, key: str) -> list[object]:
+    """Every value of ``key`` in a JSON document."""
+    if isinstance(node, dict):
+        return [v for k, v in node.items() if k == key] + [f for v in node.values() for f in _values_of(v, key)]
+    return [f for v in node for f in _values_of(v, key)] if isinstance(node, list) else []
 
 
 def test_outage_alarm_is_for_outages_not_exercises(st_plc: st_engine.CompiledPlc) -> None:
@@ -1475,6 +1590,6 @@ def test_compiled_st_agrees_with_the_model(st_plc: st_engine.CompiledPlc) -> Non
     assert seen[CLOCK_OK] == {0, 1} and seen[GEN_START] == {0, 1}
     assert seen[MAIN_TRIP] == {0, 1} and seen[BESS_ENABLE] == {0, 1}
     assert seen["PWR_DMD_XS09_RESERVE"] == {0, 1} and seen["PWR_DMD_XS10_FUELLOW"] == {0, 1}
-    assert seen["PWR_DMD_XS11_EP1DEAD"] == {0, 1}
+    assert seen["PWR_DMD_XS11_EP1DEAD"] == {0, 1} and seen["PWR_DMD_XS12_OFFDESIGN"] == {0, 1}
     assert min(seen[DISPATCH]) < 0 < max(seen[DISPATCH])
     assert 0 in seen[PEAK] and max(seen[PEAK]) > 100
