@@ -2239,8 +2239,9 @@ run.
   built-in operator, or by plc-cellar's fermentation profile
   ([§6.3](#63-areas-equipment-and-control-strategies)).
 - The filler's supply is the beer line (`cellar/beer.supply_psia`): the head of
-  the bright tank whose outlet is open and that holds beer, and 0 otherwise. A
-  filler without product holds on its low bowl and unholds when a tank is on
+  the bright tank whose outlet is open and that holds beer, and 0 otherwise. The
+  bowl's own pressure (`PKG.FILLER.PT01.PV`, absolute) reads the air, 12.1 psia, with
+  the product valve shut. A filler without product holds on its low bowl and unholds when a tank is on
   line again, and the keg filler does the same. Both also hold while the CO₂
   header is under 20 psig, and every machine while the compressed air is under
   60 psig (stop reason 25). The low-bowl switch (`PKG.FILLER.LSL01.PV`) reads
