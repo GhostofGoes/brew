@@ -11,7 +11,7 @@ from __future__ import annotations
 import ipaddress
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -75,20 +75,24 @@ class Injection(BaseModel):
     permissions: str | None = None
 
 
+# The vrouter app's settings forbid unknown keys. phenix drops a misspelled key
+# without a word, and a key that it does know but this model does not (`srcPort`,
+# `secret`) changes what the checks assume about the router.
 class Rule(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     id: int
     action: str
-    protocol: str = "tcp"
+    #: VyOS matches every protocol when a rule names none.
+    protocol: str | None = None
     description: str | None = None
     stateful: bool = False
-    source: dict[str, Any] | None = None
-    destination: dict[str, Any] | None = None
+    source: dict[Literal["address", "port"], Any] | None = None
+    destination: dict[Literal["address", "port"], Any] | None = None
 
 
 class Ruleset(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     name: str
     default: str
@@ -97,7 +101,7 @@ class Ruleset(BaseModel):
 
 
 class NatRule(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     interface: str
     srcAddr: str | None = None  # noqa: N815 - phenix field name
@@ -108,11 +112,15 @@ class NatRule(BaseModel):
 
 
 class IpsecTunnel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     local: str
     remote: str
 
 
 class IpsecSite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     local: str
     remote: str
     peer: str
@@ -120,7 +128,7 @@ class IpsecSite(BaseModel):
 
 
 class Emulator(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     name: str
     egress: list[str] = Field(default_factory=list)
@@ -279,10 +287,10 @@ def _node(raw: dict[str, Any], source: str) -> TNode:
             routes=network.get("routes") or [],
             source_file=source,
         )
+        for rs in network.get("rulesets") or []:
+            node.router.rulesets[rs["name"]] = Ruleset(**rs)
     except (KeyError, ValueError) as exc:
         raise LoadError(f"{source}: bad node {general.get('hostname')!r}: {exc}") from exc
-    for rs in network.get("rulesets") or []:
-        node.router.rulesets[rs["name"]] = Ruleset(**rs)
     for i in node.interfaces:
         if i.ruleset_in:
             node.router.acl_inbound[i.name] = i.ruleset_in
@@ -358,16 +366,21 @@ def _router_config(node: TNode, scenario: Scenario | None) -> None:
             continue
         md: dict[str, Any] = host.get("metadata") or {}
         acl: dict[str, Any] = md.get("acl") or {}
-        for rs in acl.get("rulesets") or []:
-            node.router.rulesets[rs["name"]] = Ruleset(**rs)
-        # phenix: `egress` becomes the interface's inbound ruleset (traffic
-        # coming in on that NIC), `ingress` its outbound ruleset.
-        node.router.acl_inbound.update(acl.get("egress") or {})
-        node.router.acl_outbound.update(acl.get("ingress") or {})
-        node.router.snat = [NatRule(**r) for r in md.get("snat") or []]
-        node.router.dnat = [NatRule(**r) for r in md.get("dnat") or []]
-        node.router.ipsec = [IpsecSite(**s) for s in md.get("ipsec") or []]
-        node.router.emulators = [Emulator(**e) for e in md.get("emulators") or []]
+        try:
+            for rs in acl.get("rulesets") or []:
+                node.router.rulesets[rs["name"]] = Ruleset(**rs)
+            # phenix: `egress` becomes the interface's inbound ruleset (traffic
+            # coming in on that NIC), `ingress` its outbound ruleset.
+            node.router.acl_inbound.update(acl.get("egress") or {})
+            node.router.acl_outbound.update(acl.get("ingress") or {})
+            node.router.snat = [NatRule(**r) for r in md.get("snat") or []]
+            node.router.dnat = [NatRule(**r) for r in md.get("dnat") or []]
+            node.router.ipsec = [IpsecSite(**s) for s in md.get("ipsec") or []]
+            node.router.emulators = [Emulator(**e) for e in md.get("emulators") or []]
+        except (KeyError, ValueError) as exc:
+            raise LoadError(
+                f"{scenario.source_file}: bad vrouter settings of {node.hostname}: {exc}"
+            ) from exc
 
 
 class Variant(BaseModel):

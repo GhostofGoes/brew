@@ -243,11 +243,25 @@ def check_boot_order(v: m.Variant) -> list[Finding]:
 
 
 def check_injects(v: m.Variant, root: Path) -> list[Finding]:
-    """Every injection source exists under phenix-injects/."""
+    """Every injection source exists under phenix-injects/, lands on a path of
+    its own (of two injections with one ``dst``, one overwrites the other), and
+    its owner can read it."""
     out: list[Finding] = []
     prefix: str = "/phenix/injects/${BRANCH_NAME}/"
     for n in v.topology.nodes:
+        seen: set[str] = set()
         for inj in n.injections:
+            if inj.dst in seen:
+                out.append(_err(f"{v.name}/injects", f"{n.hostname}: two injections write {inj.dst}"))
+            seen.add(inj.dst)
+            if inj.permissions and not re.fullmatch(r"[0-7]?[4-7][0-7]{2}", inj.permissions):
+                out.append(
+                    _err(
+                        f"{v.name}/injects",
+                        f"{n.hostname}: {inj.dst} has mode {inj.permissions}, "
+                        "which its owner cannot read",
+                    )
+                )
             if not inj.src.startswith(prefix):
                 out.append(
                     _err(
@@ -658,6 +672,12 @@ def check_soh(v: m.Variant) -> list[Finding]:
             out.append(_err(c, f"router {r.hostname} must be in skipHosts"))
     tests: list[dict[str, Any]] = md.get("testCustomReachability") or []
     have: set[tuple[str, str, str, int]] = set()
+    packets: dict[tuple[str, str, str, int], str] = {
+        (p.src, p.dst, p.proto, p.port): p.packet
+        for cd in conduits.CONDUITS
+        for p in cd.probes
+        if p.packet
+    }
     for t in tests:
         dst_host, _, dst_if = str(t.get("dst", "")).partition("|")
         key: tuple[str, str, str, int] = (t["src"], dst_host, t["proto"], int(t["port"]))
@@ -675,6 +695,15 @@ def check_soh(v: m.Variant) -> list[Finding]:
                     base64.b64decode(t["udpPacketBase64"], validate=True)
                 except ValueError:
                     out.append(_err(c, f"reachability test {key}: udpPacketBase64 is not base64"))
+                # A server answers only its own protocol, so another packet
+                # fails the test on a good network.
+                if t["udpPacketBase64"] != packets.get(key, t["udpPacketBase64"]):
+                    out.append(
+                        _err(
+                            c,
+                            f"reachability test {key}: udpPacketBase64 is not the packet of its conduit",
+                        )
+                    )
         if not t.get("wait"):
             out.append(_err(c, f"reachability test {key}: no wait"))
     for cd in conduits.CONDUITS:
@@ -876,7 +905,8 @@ def check_apps(v: m.Variant) -> list[Finding]:
 def _check_ntp(c: str, v: m.Variant, ntp: m.App, names: set[str]) -> list[Finding]:
     out: list[Finding] = []
     listed: dict[str, dict[str, Any]] = {h["hostname"]: h.get("metadata") or {} for h in ntp.hosts}
-    node_by: dict[str, m.TNode] = {n.hostname: n for n in v.topology.nodes}
+    net: Net = Net(v.topology)
+    node_by: dict[str, m.TNode] = net.nodes
     default: dict[str, Any] = (ntp.metadata or {}).get("defaultSource") or {}
     if default.get("hostname") not in names:
         out.append(_err(c, "ntp defaultSource host is not in the topology"))
@@ -891,10 +921,23 @@ def _check_ntp(c: str, v: m.Variant, ntp: m.App, names: set[str]) -> list[Findin
         if not md.get("client") and not md.get("server"):
             out.append(_err(c, f"ntp: {hn} has neither client nor server"))
         src: dict[str, Any] = md.get("source") or {}
-        if src.get("hostname"):
-            tgt: m.TNode | None = node_by.get(src["hostname"])
-            if tgt is None or tgt.iface(src.get("interface", "")) is None:
-                out.append(_err(c, f"ntp: {hn} source {src} is not a topology host and interface"))
+        if not src.get("hostname"):
+            # phenix gives a client without a source the default one.
+            src = default if md.get("client") else {}
+        if not src:
+            continue
+        tgt: m.TNode | None = node_by.get(src.get("hostname", ""))
+        nic: m.Iface | None = tgt.iface(src.get("interface", "")) if tgt else None
+        if tgt is None or nic is None:
+            out.append(_err(c, f"ntp: {hn} source {src} is not a topology host and interface"))
+            continue
+        # No conduit covers a client on the internet side, so its path is checked here.
+        fwd, rev = flow(net, hn, tgt.hostname, "udp", 123, dst_ip=nic.address)
+        if fwd.result != "allowed":
+            out.append(_err(c, f"ntp: {hn} cannot reach {tgt.hostname} ({fwd.detail})"))
+        elif rev is None or rev.result not in ("allowed", "local"):
+            why: str = rev.detail if rev else "no reply"
+            out.append(_err(c, f"ntp: the reply of {tgt.hostname} does not reach {hn} ({why})"))
     return out
 
 

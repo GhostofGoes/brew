@@ -2294,8 +2294,8 @@ spec:
         - name: chrony-serving
           executor: bash
           testScript: |
-            chronyc -n tracking | grep -E 'Leap status'
-          testStdout: Leap status
+            chronyc -n tracking | grep -E '^Leap status *: Normal'
+          testStdout: Normal
       hostProcesses:
         inet-traffic:
         - protonuke

@@ -295,7 +295,7 @@ NODES: tuple[Node, ...] = (
     _rtr("fw-ot", "Firewall", "ot-edge", "OT firewall: every zone conduit of the conduit matrix", [("DMZ", FW_OT_DMZ_IP), ("OPS", "10.20.30.1"), ("HMI", "10.20.20.1"), ("CTRL", "10.20.10.1"), ("DERLINK", "10.20.15.1"), ("BAS", "10.30.10.1"), ("SOC", "10.40.10.1")], (Route(destination="0.0.0.0/0", next=FW_EDGE_DMZ_IP),)),
     # 2. Services.
     _vm("ot-svc", "core", "cm-svc.qc2", 1, 1, "ops", "NTP (chrony), DNS (dnsmasq), syslog relay, OPS BBMD (BACpypes3)", [("OPS", OT_SVC_IP)], gateway="10.20.30.1"),
-    _vm("inet-traffic", "core", "cm-svc-protonuke.qc2", 1, 1, "inet", "Internet web and SMTP server (protonuke), plus the public NTP and DNS stand-in", [("INET", INET_TRAFFIC_IP)], gateway=ISP_RTR_INET_IP, dns=None),
+    _vm("inet-traffic", "core", "cm-svc-protonuke.qc2", 1, 1, "inet", "Internet web and SMTP server (protonuke), plus the public NTP and DNS stand-in", [("INET", INET_TRAFFIC_IP)], gateway=ISP_RTR_INET_IP, dns=None, routes=(Route(destination="192.0.2.0/24", next=UTIL_RTR_INET_IP),)),
     _vm("bas-bbmd", "core", "cm-svc.qc2", 1, 1, "bas", "BAS BBMD (BACpypes3); its BDT lists itself and ot-svc", [("BAS", "10.30.10.5")], gateway="10.30.10.1"),
     # 3. sim-ctl, then the federates.
     _vm("sim-ctl", "core", "cm-sim.qc2", 2, 6, "mgmt", "HELICS root broker, weather, event API, ground-truth OpenSearch and Grafana, cm-viz 3D view, chronyd for MGMT", [], mgmt="172.16.10.1", autotunnel=("13001:3000", "18080:8081", "18090:8090", "19200:9200")),

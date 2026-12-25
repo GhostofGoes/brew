@@ -44,9 +44,10 @@ plantevent_<stage>.json     each event posted: time, request body, and the API's
 - phenix's `GET /experiments/{exp}/vms/{vm}/forwards` cannot replace that
   lookup: its `srcPort` is the annotation label, and the host port is not in
   the reply.
-- With phenix's autotunnel loop (the fork's `ci-e2e-minimega`), the tunnel is
-  always there. Upstream phenix creates none for a CLI-started experiment and
-  never re-creates one; with `create_tunnel: true` (the default) the
+- phenix opens the tunnel once, when `phenix ui` starts the experiment
+  (`workflow apply` or the phenix page). There is none for an experiment that
+  `phenix experiment start` started, or after sim-ctl restarted. With
+  `create_tunnel: true` (the default) the
   component then opens one itself, the same way phenix does
   (`cc tunnel sim-ctl <random port> 127.0.0.1 8081`), and later stages reuse it.
 

@@ -20,7 +20,8 @@
 #    router's own address (IKE, the routers' own syslog and NTP) is not
 #    filtered, and rules cannot log. cm-vyos-config.sh (injected by the
 #    topology) turns on drop logging and the Wazuh syslog target.
-#  * IPsec uses the app's default IKE group; the script adds ikev2.
+#  * IPsec uses the app's IKE and ESP groups. phenix v2026.12.02 and later set
+#    IKEv2 in them; for an older phenix the script sets it.
 #  * netem `loss` is an integer percent, so 1 is the smallest value (the design
 #    asks for about 0.1 percent).
 apiVersion: phenix.sandia.gov/v2
@@ -2992,6 +2993,16 @@ spec:
         proto: tcp
         port: 1515
         wait: 5m
+      - src: ot-svc
+        dst: wazuh|IF0
+        proto: tcp
+        port: 1514
+        wait: 5m
+      - src: ot-svc
+        dst: wazuh|IF0
+        proto: tcp
+        port: 1515
+        wait: 5m
       - src: hmi-brewhouse
         dst: wazuh|IF0
         proto: tcp
@@ -3665,8 +3676,8 @@ spec:
         - name: chrony-serving
           executor: bash
           testScript: |
-            chronyc -n tracking | grep -E 'Leap status'
-          testStdout: Leap status
+            chronyc -n tracking | grep -E '^Leap status *: Normal'
+          testStdout: Normal
       hostProcesses:
         inet-traffic:
         - protonuke

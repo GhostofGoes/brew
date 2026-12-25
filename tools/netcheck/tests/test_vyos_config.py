@@ -23,19 +23,24 @@ SCRIPT: Path = Path(__file__).resolve().parents[3] / "topology" / "phenix-inject
 #: alias of functions/wrapper/script-template that closes the session without ending
 #: the script. A stand-in with shell functions hid that the script's wrappers never
 #: reached VyOS: bash expands an alias only at command position. `set` through the
-#: alias reports success whatever happened, and `commit` returns 1 when nothing changed.
+#: alias reports success whatever happened. So does `commit`, which returns the status
+#: of its last `unset`, and 1 only when nothing changed.
 TEMPLATE: str = """
 record() { printf '%s\\n' "$*" >> "$FAKE_LOG"; }
 vyatta_cfg_run() {
   case "$1" in
     set | delete) record "alias-$*" ;;
     commit)
-      if [ ! -e "$FAKE_CHANGED" ]; then
+      if ! cli-shell-api sessionChanged; then
         echo "No configuration changes to commit"
         return 1
       fi
-      record commit
-      return "${FAKE_COMMIT_RC:-0}"
+      record alias-commit
+      export COMMIT_COMMENT=commit
+      export COMMIT_VIA=cli
+      "${CM_VYOS_BACKEND}commit" 2>&1
+      unset COMMIT_VIA
+      unset COMMIT_COMMENT
       ;;
     *) record "$*" ;;
   esac
@@ -59,11 +64,20 @@ case " $* " in *" $FAKE_REJECT "*) echo "Set failed" ; exit 1 ;; esac
 : > "$FAKE_CHANGED"
 """
 
-#: cli-shell-api: listEffectiveNodes and returnEffectiveValue from $FAKE_TREE.
+#: my_commit: exits 1 when a node is refused or another commit holds the lock.
+COMMIT: str = """#!/bin/sh
+printf 'commit\\n' >> "$FAKE_LOG"
+[ -z "$FAKE_COMMIT_ERROR" ] || { echo "$FAKE_COMMIT_ERROR"; exit 1; }
+"""
+
+#: cli-shell-api: listEffectiveNodes and returnEffectiveValue from $FAKE_TREE, and
+#: sessionChanged, which exits 1 when the session holds no change.
 CLI_SHELL_API: str = """#!/usr/bin/env python3
 import json, os, sys
 tree = json.load(open(os.environ["FAKE_TREE"]))
 op, *path = sys.argv[1:]
+if op == "sessionChanged":
+    sys.exit(0 if os.path.exists(os.environ["FAKE_CHANGED"]) else 1)
 node = tree
 for part in path:
     node = node.get(part, {}) if isinstance(node, dict) else {}
@@ -110,6 +124,8 @@ class Router:
         for name in ("my_set", "my_delete"):
             (bin_dir / name).write_text(BACKEND)
             (bin_dir / name).chmod(0o755)
+        (bin_dir / "my_commit").write_text(COMMIT)
+        (bin_dir / "my_commit").chmod(0o755)
         # The two boot markers the script waits for: VyOS's boot config status
         # and the flag of the image's boot hook. A booted router has both.
         self.boot_status: Path = tmp / "vyos-config-status"
@@ -130,6 +146,7 @@ class Router:
             "FAKE_LOG": str(self.log),
             "FAKE_TREE": str(tmp / "tree.json"),
             "FAKE_REJECT": "__nothing__",
+            "FAKE_COMMIT_ERROR": "",
             "FAKE_CHANGED": str(tmp / "session-changed"),
         }
 
@@ -171,9 +188,9 @@ def test_fw_edge_logs_ikev2_and_ipsec_match(tmp_path: Path) -> None:
 
 
 def test_a_router_with_nothing_to_change_is_done(tmp_path: Path) -> None:
-    """`commit` returns 1 when the session holds no change: on isp-rtr, where the
-    script sets nothing, and on every router after a reboot (the first boot saved
-    the changes). That is not a failed commit, and the marker is written."""
+    """The session holds no change on isp-rtr, where the script sets nothing, and on
+    every router after a reboot (the first boot saved the changes). That is not a
+    failed commit, and the marker is written."""
     router = Router(tmp_path, "isp-rtr", {})
     rc, cmds = router.run()
     assert rc == 0, router.stderr
@@ -185,7 +202,7 @@ def test_the_script_ends_with_its_status_after_the_template(tmp_path: Path) -> N
     """After the template, `exit` is an alias that does not end the script and takes
     no argument: `exit 1` printed "1: command not found" and the run ended with 0."""
     router = Router(tmp_path, "fw-edge", FW_EDGE_TREE)
-    rc, cmds = router.run(FAKE_COMMIT_RC="1")
+    rc, cmds = router.run(FAKE_COMMIT_ERROR="Commit failed")
     assert rc == 1 and "command not found" not in router.stderr
     assert cmds[-1] == "teardown" and "save" not in cmds
 
@@ -223,10 +240,32 @@ def test_a_failed_step_is_committed_and_recorded(tmp_path: Path) -> None:
     assert "set service ntp server 10.20.30.13 prefer" in (tmp_path / "cm-vyos-config.done").read_text()
 
 
-def test_a_failed_commit_leaves_no_marker(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "error",
+    [
+        "[[firewall]] failed\nCommit failed",
+        "Configuration system temporarily locked due to another commit in progress",
+    ],
+)
+def test_a_failed_commit_leaves_no_marker(tmp_path: Path, error: str) -> None:
+    """The `commit` alias returns 0 for both, and the run then saved, wrote the marker
+    and reported success. Without the marker the next miniccc connect tries again."""
     router = Router(tmp_path, "fw-edge", FW_EDGE_TREE)
-    rc, _ = router.run(FAKE_COMMIT_RC="1")
+    rc, cmds = router.run(FAKE_COMMIT_ERROR=error)
     assert rc == 1
+    assert "save" not in cmds
+    assert not (tmp_path / "cm-vyos-config.done").exists()
+    rc, cmds = router.run()
+    assert rc == 0 and cmds[-3:] == ["commit", "save", "teardown"]
+    assert (tmp_path / "cm-vyos-config.done").exists()
+
+
+def test_an_unknown_session_state_is_not_success(tmp_path: Path) -> None:
+    """Only exit 1 of sessionChanged means that there is nothing to commit."""
+    router = Router(tmp_path, "fw-edge", FW_EDGE_TREE)
+    rc, cmds = router.run(CM_VYOS_SHELL_API=str(tmp_path / "missing"))
+    assert rc == 1
+    assert "commit" not in cmds and cmds[-1] == "teardown"
     assert not (tmp_path / "cm-vyos-config.done").exists()
 
 

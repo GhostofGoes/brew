@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from conftest import edit_yaml, node_of, ruleset, vrouter_host
 
 from netcheck import checks, conduits, plan
@@ -207,6 +210,96 @@ def test_a_wrong_ipsec_peer_is_caught(tree: Path) -> None:
     assert has(run(tree), "util-rtr", "IPsec remote")
 
 
+def test_a_rule_without_a_protocol_is_caught(tree: Path) -> None:
+    """phenix then writes the port without a protocol, and VyOS refuses the
+    whole firewall commit."""
+
+    def drop(doc: dict[str, Any]) -> None:
+        del ruleset(doc, "fw-ot", "FROM-OPS")["rules"][1]["protocol"]
+
+    edit_yaml(scenario(tree), drop)
+    assert has(run(tree), "fw-ot FROM-OPS rule", "protocol None is not tcp or udp")
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "key"),
+    [
+        ("fw-edge", ("dnat", 0), "srcPort"),
+        ("fw-edge", ("ipsec", 0), "secret"),
+        ("fw-edge", ("ipsec", 0, "tunnels", 0), "protocol"),
+        ("fw-ot", ("acl", "rulesets", 0), "defaultAction"),
+        ("fw-ot", ("acl", "rulesets", 0, "rules", 1), "dstPort"),
+        ("fw-ot", ("acl", "rulesets", 0, "rules", 1, "destination"), "ports"),
+        ("isp-rtr", ("emulators", 0), "jitter"),
+    ],
+)
+def test_an_unknown_vrouter_setting_is_caught(
+    tree: Path, host: str, path: tuple[str | int, ...], key: str
+) -> None:
+    """A misspelled key is lost in phenix, and one that phenix knows (a source
+    port on the DNAT rule, a secret on one IPsec peer) changes the router."""
+
+    def add(doc: dict[str, Any]) -> None:
+        at: Any = vrouter_host(doc, host)
+        for step in path:
+            at = at[step]
+        at[key] = 1
+
+    edit_yaml(scenario(tree), add)
+    assert has(run(tree), "[full/load]", f"bad vrouter settings of {host}", key)
+
+
+def test_an_ntp_reply_without_a_route_is_caught(tree: Path) -> None:
+    def no_route(doc: dict[str, Any]) -> None:
+        del node_of(doc, "inet-traffic")["network"]["routes"]
+
+    edit_yaml(tree / "phenix-configs" / "topology-core.yml", no_route)
+    assert has(run(tree), "ntp: the reply of inet-traffic does not reach utility-derms", "isp-rtr")
+
+
+def test_an_ntp_source_behind_a_firewall_is_caught(tree: Path) -> None:
+    def wrong_source(doc: dict[str, Any]) -> None:
+        app = next(a for a in doc["spec"]["apps"] if a["name"] == "ntp")
+        host = next(h for h in app["hosts"] if h["hostname"] == "corp-ws")
+        host["metadata"]["source"] = {"hostname": "ot-svc", "interface": "IF0"}
+
+    edit_yaml(scenario(tree), wrong_source)
+    assert has(run(tree), "ntp: corp-ws cannot reach ot-svc", "FROM-CORP")
+
+
+def test_a_probe_with_the_packet_of_another_protocol_is_caught(tree: Path) -> None:
+    def swap(doc: dict[str, Any]) -> None:
+        app = next(a for a in doc["spec"]["apps"] if a["name"] == "soh")
+        udp = [t for t in app["metadata"]["testCustomReachability"] if t["proto"] == "udp"]
+        ntp = next(t for t in udp if t["port"] == 123)
+        next(t for t in udp if t["port"] == 53)["udpPacketBase64"] = ntp["udpPacketBase64"]
+
+    edit_yaml(scenario(tree), swap)
+    assert has(run(tree), "'udp', 53", "udpPacketBase64 is not the packet of its conduit")
+
+
+@pytest.mark.parametrize("variant", ["full", "lite"])
+@pytest.mark.parametrize(("leap", "passes"), [("Normal", True), ("Not synchronised", False)])
+def test_the_chrony_check_needs_a_synchronized_clock(
+    repo: Path, tmp_path: Path, variant: str, leap: str, passes: bool
+) -> None:
+    """chronyc prints the `Leap status` label in every state."""
+    chronyc: Path = tmp_path / "chronyc"
+    chronyc.write_text(f"#!/bin/sh\necho 'Stratum         : 10'\necho 'Leap status     : {leap}'\n")
+    chronyc.chmod(0o755)
+    doc: dict[str, Any] = yaml.safe_load(scenario(repo / "topology", variant).read_text())
+    soh = next(a for a in doc["spec"]["apps"] if a["name"] == "soh")["metadata"]
+    test = next(t for t in soh["hostCustomTests"]["ot-svc"] if t["name"] == "chrony-serving")
+    out: str = subprocess.run(
+        ["bash", "-c", test["testScript"]],
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+    assert (test["testStdout"] in out) is passes
+
+
 def test_a_stale_dns_zone_is_caught(tree: Path) -> None:
     hosts: Path = tree / "phenix-injects" / "ot-svc" / "plant.hosts"
     hosts.write_text(hosts.read_text().replace("10.20.30.12 ews", "10.20.30.99 ews"))
@@ -230,6 +323,24 @@ def test_a_bad_address_in_the_dns_zone_is_a_finding(tree: Path) -> None:
 def test_a_missing_inject_is_caught(tree: Path) -> None:
     (tree / "phenix-injects" / "bbmd" / "cm_bbmd.py").unlink()
     assert has(run(tree), "missing phenix-injects/bbmd/cm_bbmd.py")
+
+
+def test_two_injections_with_one_destination_are_caught(tree: Path) -> None:
+    def collide(doc: dict[str, Any]) -> None:
+        injections = node_of(doc, "bas-bbmd")["injections"]
+        injections[1]["dst"] = injections[0]["dst"]
+
+    edit_yaml(tree / "phenix-configs" / "topology-core.yml", collide)
+    assert has(run(tree), "bas-bbmd: two injections write /etc/default/cm-bbmd")
+
+
+@pytest.mark.parametrize("mode", ["0000", "0200", "rw-r--r--"])
+def test_an_injection_that_its_owner_cannot_read_is_caught(tree: Path, mode: str) -> None:
+    def lock(doc: dict[str, Any]) -> None:
+        node_of(doc, "bas-bbmd")["injections"][0]["permissions"] = mode
+
+    edit_yaml(tree / "phenix-configs" / "topology-core.yml", lock)
+    assert has(run(tree), "bas-bbmd: /etc/default/cm-bbmd has mode", mode)
 
 
 def test_lite_checks_run_without_the_soc(tree: Path) -> None:

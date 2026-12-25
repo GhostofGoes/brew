@@ -1,5 +1,14 @@
 # Spike: host access via `phenix/startup-autotunnel`
 
+> **Since the spike (December 2026):** the fork's branch `ci-e2e-minimega` no
+> longer has the loop that these results rest on (checked at `017eb19e`). phenix
+> now opens each tunnel once, when `phenix ui` starts the experiment, and waits
+> up to 5 minutes for the C2 client. `ci.py` still expects the loop, so its
+> checks of a VM restart, a guest reboot, a late VM, and a CLI-started
+> experiment fail on that branch. Commit `ce11c193` on the fork's unmerged branch
+> `feat-coffee-follow-ups` has a new loop. The command for a lost tunnel is in
+> [DESIGN §15.3](../../docs/DESIGN.md#153-topology-modules-and-variants).
+
 **Question.** Can the host (and white-cell tooling on it) reach the in-range
 services (FUXA, Grafana, event API, OpenSearch, Malcolm, Wazuh) through
 `phenix/startup-autotunnel`, with the unique port plan in DESIGN §15.3 and no
