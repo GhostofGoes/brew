@@ -4282,7 +4282,7 @@ sceptre-phenix-apps:
   program ZIP with `debug_map.json`, built by `plc/common/` and committed in
   `topology/phenix-injects/openplc/full/` and `lite/`. The BBMD config is static
   topology injects, not rendered by the app.
-- **Tests.** 302 (270 of the app, 32 of `plantevent`), run on the recorded
+- **Tests.** 361 (296 of the app, 65 of `plantevent`), run on the recorded
   `ci` and `full` experiments. A test fails when a recorded experiment differs
   from what the committed topology, scenario, and workflow give
   (`build_fixtures.py` re-records them), one renders every host of the full

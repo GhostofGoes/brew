@@ -506,7 +506,7 @@ def test_an_api_that_does_not_answer_fails_after_the_wait(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     with pytest.raises(
-        RuntimeError, match="no event was posted: .*GET /api/v1/health: ConnectionError"
+        RuntimeError, match=r"no event was posted: .*GET /api/v1/health: ConnectionError"
     ):
         run_stage(
             monkeypatch,
