@@ -62,6 +62,10 @@ projects at pre-start, so these files are for review and for the `--check`.
   tags carry the same factor as a linear `scale` (`rawHigh` = the factor),
   which every driver applies on reads and inverts on writes. BACnet values
   are engineering values already.
+- **DAQ.** The analog PV tags, what a trend draws, and the packaging counts
+  (`PACKML.PROCESSED` and `PACKML.DEFECTIVE`), which the historian's three-year
+  `records` bucket copies ([DESIGN.md
+  12.4](../../docs/DESIGN.md#124-historian-and-engineering-workstation)).
 - **Views.** The [process graphics](#the-process-graphics) first (Overview,
   Brewhouse, Cellar, Packaging, Utilities, Power, and Cellar CO2 on
   scada-fuxa; Building on bas-fuxa), the Batch view after Brewhouse, then a
@@ -138,7 +142,8 @@ Packaging screens by name.
 - **A value comes with its range.** A measurement with limits is a scale: the
   normal band, each alarm limit of `alarms.json` as a mark, a pointer at the
   value, a hollow marker at the setpoint. A quantity (a level, a charge, a
-  valve's opening) is a fill; a vessel's level fills the vessel's own shape.
+  valve's opening) is a fill; a vessel's level fills the vessel's own shape. The
+  15-minute demand has a marker at the operator's target, which its alarm follows.
   A CO2 reading is a bar cut into equal parts at the three tiers (5,000,
   15,000, 30,000 ppm), each part filling as the reading goes through it: on
   one straight scale to 30,000 ppm the first tier would be a sixth of the bar
@@ -149,6 +154,11 @@ Packaging screens by name.
   not is what a failed or defeated interlock looks like.
 - **A control is only on a writable tag.** `Canvas.entry` and `Canvas.button`
   stop the build for a tag that is not `read-write` in the plant model.
+- **An input box, the tag's range, and the PLC's limits are one set of numbers.**
+  `Canvas.entry` takes its limits from the tag's `range` in `plant.yaml` and has no
+  argument for others, and `sim/tests/test_plc_setpoints.py` checks that the compiled
+  PLC keeps a value at each end of that range and brings a value past an end back to it.
+  A box never takes a value that the PLC would then replace.
 - **A wrong tag name stops the build.** Every element is bound by tag name;
   only the Cellar asks whether the plant has the bright tanks.
 
@@ -205,7 +215,8 @@ the command and clears it):
   alarm lights. The brew stays queued and starts when the cause clears.
 - **Hold** is taken at the next safe point: at once between phases, or by
   commanding Hold of the running PLC phase (every phase output off; a timed step
-  keeps the time it has served). **Restart** continues from Held, and is refused
+  keeps the time it has served). A Hold pressed while the batch restarts is taken as
+  soon as the phase runs. **Restart** continues from Held, and is refused
   while a vessel is in entry.
 - **Abort** aborts the PLC phase, resets it, empties the queue, and ends the batch
   *Aborted* when the PLC is Idle (the simulation's brewer dumps what the vessels
@@ -213,7 +224,8 @@ the command and clears it):
   is down, the batch stays *Aborting* with the *PLC* alarm and the engine keeps trying.
   Abort also stops a phase someone started at the PLC by hand, which the Status line
   shows as one outside a batch. **Reset** acknowledges a Complete or Aborted batch, clears the queue
-  and the engine's alarms, and resets the PLC.
+  and the engine's alarms, and resets the PLC. It does not touch a phase that runs or is
+  held outside a batch (Abort does).
 
 **Unattended.** The `start-batch` plantevent (SCORCH `baseline-brew-day`) reaches
 the brewhouse federate, which counts a request at the panel
@@ -234,7 +246,8 @@ meter at 0) and lined up (not in entry, CIP permitted). A brew does not start
 without one. Knockout then reserves it; if it was lost since the start, the batch
 waits in KNOCKOUT with the *Nofv* alarm after 10 min and the wort stays in the
 kettle. A brew day's two brews go into the same fermenter, which the view then
-shows as full. The reservation is the engine's check and display: the wort goes
+shows as full. A Reset between the brews keeps it reserved, and so does an Abort, except
+of a knockout, which leaves an unknown amount in it. The reservation is the engine's check and display: the wort goes
 where the cellar federate sends it (the fermenter it is already filling, else
 the first empty one), which is the same vessel unless a lower-numbered one is
 empty but in entry.
@@ -242,7 +255,9 @@ empty but in entry.
 **Faults.** A phase that does not complete in its timeout holds the PLC phase,
 raises the *Timeout* alarm, and holds the batch; so do a PLC that does not answer
 a command in 30 s, one that aborts or loses the phase, and a PLC link down for
-60 s (*PLC* alarm). The 60 s start when FUXA drops the PLC's values: at once when the
+60 s (*PLC* alarm). A phase that the PLC holds by itself (an entry permit for a vessel
+it uses, or another client's Hold), also in the second in which it starts, holds the batch
+too. The 60 s start when FUXA drops the PLC's values: at once when the
 connection closes, but for a PLC or a network that goes silent only when the OPC UA
 session times out, 40 to 60 s later, so that hold comes after about 100 to 120 s. A
 script that fails three runs in a row raises the *Engine*
@@ -256,10 +271,11 @@ FUXA's script API and a simulator of plc-brewhouse and the cellar's status:
 python3 -m pytest topology/fuxa/tests         # from the repository root
 ```
 
-`test_batch_engine.py` runs 37 scenarios (an unattended brew, a double brew day,
+`test_batch_engine.py` runs one scenario a test (an unattended brew, a double brew day,
 Hold and Restart, Abort at every moment around a Start and while the PLC or its link
 does not answer, a phase that never completes, no fermenter at the start or at
-knockout, refused starts, a lost link, a PLC or FUXA restart, a panel counter that
+knockout, refused starts, an entry permit or another client's command around a Start,
+a lost link, a PLC or FUXA restart, a panel counter that
 restarts or shows 0, a request while FUXA is down, a failing script),
 `test_batch_project.py` checks what the
 builder writes, and

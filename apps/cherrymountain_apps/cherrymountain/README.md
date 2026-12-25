@@ -86,7 +86,7 @@ App block:
 | `historian.retentionHours` | integer | `720` (30 days) | Bucket retention; `0` keeps data forever |
 | `historian.recordsBucket` | name | `records` | The TTB records bucket (DESIGN.md 12.4): a daily InfluxDB task copies the last value of each `recordsTags` series from `scada` into it; empty turns it off |
 | `historian.recordsRetentionHours` | integer | `26280` (3 years) | The records bucket's retention (27 CFR 25.300, C.R.S. 44-3-503(6)) |
-| `historian.recordsTags` | Flux regular expression | packaging counts and rejects, BBT levels, fermenter extract | The tag names copied into the records bucket |
+| `historian.recordsTags` | Flux regular expression | packaging counts and rejects, BBT levels, fermenter extract | The tag names copied into the records bucket. FUXA must store a tag for it to be copied: it stores the analog `.PV` tags, the PackML counts, and what a trend draws |
 | `historian.grafanaPort`, `historian.mqttPort` | ports | `3000`, `1883` | Historian services. Another port also needs another conduit in `plant.yaml` and, for Grafana, another autotunnel entry; the same is true of a FUXA host's `port`. InfluxDB stays on 8086 |
 | `historian.mqttTopicRoot` | topic | `cherrymountain/frontrange` | PackTags topic root |
 | `wazuh.manager` | hostname | `wazuh` | Wazuh manager; no `wazuh` block means no Wazuh files |

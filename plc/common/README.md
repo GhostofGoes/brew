@@ -37,7 +37,9 @@ brewhouse federate and the FUXA batch engine
 (`test_brewhouse_control_path.py`), and plc-cellar, plc-packaging, and
 plc-utilities against their federates (`test_plc_cellar.py`,
 `test_plc_packaging.py`, `test_plc_utilities.py`)
-(`sim/README.md`, `topology/fuxa/README.md`).
+(`sim/README.md`, `topology/fuxa/README.md`). `test_plc_setpoints.py` compares the
+limits that each program puts on its setpoints with their ranges in `plant.yaml`:
+change both together.
 
 ```shell
 plc/common/build_zip.sh plc-utilities --variant full    # writes topology/phenix-injects/openplc/full/plc-utilities.zip

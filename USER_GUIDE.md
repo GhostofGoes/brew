@@ -560,7 +560,8 @@ How to read a screen:
   all the alarms.
 - A scale shows where a value is. The shaded band is the normal range, and a
   line across the band is an alarm limit. The black pointer is the value, and
-  the hollow triangle on the left is the setpoint.
+  the hollow triangle on the left is the setpoint. On the bar of the 15-minute
+  demand, the hollow triangle above the bar is the demand target.
 - A CO₂ sensor has a bar with marks at the three tiers (5,000, 15,000, and
   30,000 ppm). Each third fills while the reading goes through it, so a bar
   that reaches the first mark is at tier 1.
@@ -605,7 +606,7 @@ What you can do:
 | Change the speed of the line | Use the **Speed setpoint** box | Packaging |
 | Mark a vessel entry permit | `CEL.ENTRY.HS01.ENTRY` to `HS06`, `BH.ENTRY.HS01.ENTRY`, `HS02`. The Cellar and Brewhouse screens show which vessels are locked | Cellar points, Brewhouse points |
 | Reset the CO₂ supply shutoff after a gas alarm | Press **Reset** in the CO₂ supply panel (`UTL.CO2.XC01.RESET`). The PLC accepts it after the detection relay is healthy for 60 s | Utilities |
-| Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box. Use **Set** and **Clear** beside Brew day | Power |
+| Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box (50 to 600). The demand alarm follows the target. Use **Set** and **Clear** beside Brew day | Power |
 | Take the battery off line, or bring it back | Press **Off** or **On** beside the battery. The PLC remembers it over a restart | Power |
 | Close the main breaker after an overcurrent trip | Remove the cause, then press **Reset 52-M** | Power |
 
@@ -639,8 +640,8 @@ fermenter, and ready for cleaning. Open the **Batch** view and sign in as
 | **Start** | Adds one brew to the queue. The brew starts when the brewhouse PLC is idle, no brewhouse vessel has an entry permit, and a fermenter is empty |
 | **Hold** | Pauses at the next safe point. The phase that runs stops its equipment and keeps the time that it served |
 | **Restart** | Continues a held batch |
-| **Abort** | Stops the phase, empties the queue, and ends the batch as Aborted. If the PLC does not answer, the batch stays Aborting until it does. What the vessels hold goes to the drain when the next brew mills |
-| **Reset** | Acknowledges a Complete or Aborted batch, and clears the queue and the alarms of the engine |
+| **Abort** | Stops the phase, empties the queue, and ends the batch as Aborted. If the PLC does not answer, the batch stays Aborting until it does. What the vessels hold goes to the drain when the next brew mills. Abort also stops a phase that was started by hand, outside a batch |
+| **Reset** | Acknowledges a Complete or Aborted batch, and clears the queue and the alarms of the engine. It does not stop a phase that runs or is held |
 
 - **Status** says what the batch does, or why it waits. A start that is
   refused stays in the queue and begins when the cause is gone.
@@ -1043,7 +1044,7 @@ Without this image, leave soc-purple out ([step 2](#2-prepare-the-host)).
 | The health check of the event API says `degraded`, or the values of one device stand still | A part of the simulation stopped. It cannot join again, and a try to start it again stops another part, so do not restart one service or one VM of the simulation. Use **Restart** on the phenix page, or stop the experiment and apply it again ([Stop, reset, and clean up](#stop-reset-and-clean-up)). Both delete the logs and the evidence in the VMs. To keep them, restart only the simulation ([DESIGN.md §15.9](docs/DESIGN.md#159-operations), "Restarting the federation"). Do not use the command `phenix experiment restart`: like `start`, it opens no forwards. To find the part, read `silent` in the reply of the health check: the one with the most seconds stopped first. If all have about the same number, a device or the broker on sim-ctl stopped. For a device, run `journalctl -u ot-sim` on its console: `already in initialization mode` means that the simulation refused the device |
 | bas-fuxa shows no values | On a `bas-*` console, `journalctl -u ot-sim \| grep bacnet-server` must say "first values from the message bus". [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md) has more |
 | FUXA does not take a value or a button | In your own browser, you are not signed in. Sign in as `operator` ([step 9](#9-passwords)). On an operator station, the sign-in of the station did not work yet. `cat /run/cm-kiosk/status` on its console says why. The station keeps trying, and the SoH check `kiosk-operator-session` shows the same |
-| A brew does not start | Read **Status** on the Batch view. `start refused` names the cause: the brewhouse PLC is not idle (press **Reset**), a vessel has an entry permit, no fermenter is empty, or there is no link to the PLC. If the view shows nothing, run this on the scada-fuxa console: `journalctl -u fuxa \| grep cmBatchEngine` |
+| A brew does not start | Read **Status** on the Batch view. `start refused` names the cause: the brewhouse PLC is not idle (press **Abort** if it runs or holds a phase outside a batch, or **Reset** if its last phase is Complete or Aborted, then **Start** again), a vessel has an entry permit, no fermenter is empty, or there is no link to the PLC. If the view shows nothing, run this on the scada-fuxa console: `journalctl -u fuxa \| grep cmBatchEngine` |
 | Malcolm shows no traffic | Run `cm-malcolm-health` on its console. If the status of the app does not say `"dfDefault": "set"` ([step 7](#7-wait-then-check-health)), set the option by hand: `docker exec minimega sh -c 'for p in $(ovs-vsctl --bare --columns=name find interface type=gre); do ovs-vsctl set interface "$p" options:df_default=false; done'` |
 | SCORCH run 0 does not continue after `analyst-review` | It waits for the analyst. End the pause on the phenix page ([Scripted runs](#scripted-runs)). `exit` in the shell of the command does nothing |
 
