@@ -712,7 +712,8 @@ flowchart LR
     ends, and not when the density meter says something else: half a brew must not
     stay in the kettle for a failed meter. A fermenter has no level, so plc-cellar
     cannot tell a full one that ferments from a half-full one: the batch engine
-    counts the brews, and an operator who selects by hand has to know. A selected
+    counts the brews, and an operator who selects by hand has to know (*empty and
+    vented* is a lamp of its own on the Cellar view). A selected
     inlet that is not open for 30 s alarms Medium (`CEL.KO.XA01`), and `KS01.WHY`
     says what keeps it shut.
   - **Empty** (`CEL.VSL.XSnn.EMPTY`) is one rule for both kinds of vessel. For a
@@ -720,8 +721,11 @@ flowchart LR
     meter under 0.5 °P, a bright tank's level at 0.5 % or less), and the head is
     open to the room (12.7 psia or less). Neither alone is enough. A fermenter has no
     level transmitter, and a density meter that fails at 0 looks like an empty
-    vessel; but beer always has CO₂ over it: at least 1 psig in a fermenter, and
-    about 12 psig in a bright tank, to its last barrel. A tank at 5 %, where
+    vessel; but beer has CO₂ over it: at least 1 psig in a fermenter, and
+    about 12 psig in a bright tank, to its last barrel. The exception is new wort.
+    The head of a fermenter stays near the room's pressure until the yeast works,
+    about an hour and a half from the first wort in the model, and for that time only
+    the density meter says that the vessel is not empty. A tank at 5 %, where
     plc-cellar shuts its outlet, still holds about 45 gallons of beer. And a head that
     is still full of CO₂ is a reason to refuse a wash by itself: caustic absorbs the
     gas, and a closed tank collapses. Every input reads 0 until the first poll and
@@ -1058,7 +1062,9 @@ view and the reason codes say so.
 | rio-cellar unreachable | plc-cellar keeps the last inputs, and its commands do not arrive: the relay and the inlets stay as they are. The RIO heartbeat of [future work](FUTURE_WORK.md#control-and-safety) would close this | The same |
 | plc-cellar stopped, or a program upload | The runtime writes 0: the relay opens and a transfer stops where it is. The crew waits at the pump | The inlets shut in the middle of the knockout, the wort waits in the kettle, and `BH.WORT.XA01` comes after a minute |
 | plc-cellar restarted | The relay closes again within a second, for a route that is still good | The selection is not retained, so no inlet opens by itself. The batch engine writes it again every second while its knockout runs, and the wort goes on |
-| plc-cellar silent for 300 s | The simulation's built-in operator takes the cellar over ([§9.6](#96-implementation-status-and-validation)) and permits by the same rule, without the entry permits, which only a PLC has | It opens the inlet of the fermenter that is being filled, or of the first one that is clean and empty, so a brew is never stranded for a dead PLC |
+| plc-cellar silent for 300 s | The simulation's built-in operator takes the cellar over ([§9.6](#96-implementation-status-and-validation)) and permits by the same rule, without the entry permits, which only a PLC has | It opens the inlet of the fermenter that is being filled, or of the first one that is clean and empty, so a knockout that was under way goes on. One that had not started waits at the batch engine, which has no fermenter that is ready while plc-cellar does not answer: its alarm comes after 10 minutes, and the knockout starts once plc-cellar is back |
+| plc-brewhouse restarted | No effect | The phase is lost and the batch is held, with its alarm. Restart runs the knockout again, and it goes on in the fermenter that has the first part |
+| MCC-1 without power | The pump stops and runs again when the power is back | The same, and `BH.WORT.XA01` comes after a minute |
 | plc-utilities stopped or its RIO dead | No effect: the contact is the cellar's own | No effect |
 | scada-fuxa down | No effect | The inlet stays as it was selected, and the knockout goes on. The next one waits for FUXA, as the whole batch does |
 
@@ -3557,8 +3563,8 @@ brewhouse PLC serves OPC UA cannot fall back to it.
     phase or an Abort. An inlet that does not open in ten minutes raises the alarm of
     a fermenter that is not there, and the view says that it is the inlet. If the
     vessel is lost in the middle of a knockout (an entry, the CIP line), the operator
-    selects another one that is ready, and the engine goes on with it. A selection
-    that somebody makes outside a knockout is left alone.
+    selects another one that is empty and ready, and the engine goes on with it. A
+    selection that somebody makes outside a knockout is left alone.
   - Not built yet ([future work](FUTURE_WORK.md#operator-tools)): a daily production report (PDF) with barrels packaged
     (bottles × 12 oz ÷ 3,968 oz/bbl, plus kegs), which supports the TTB
     records.
@@ -5657,8 +5663,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   a stub of FUXA's script API and a port of plc-brewhouse's handshake, one
   scenario a test (an unattended brew, a double-brew day, Hold, Restart, Abort, a
   phase timeout, outages in a phase, no fermenter at the start or at knockout, an inlet
-  that stays shut, a plc-cellar that restarts in a knockout, refused starts, an entry
-  permit or another client around a Start, a lost link, PLC and FUXA
+  that stays shut, a plc-cellar or a plc-brewhouse that restarts in a knockout, refused
+  starts, an entry permit or another client around a Start, a lost link, PLC and FUXA
   restarts, a request while FUXA is down, a failing script). Where strucpp and
   g++ exist, `test_plc_port.py` holds that port to the compiled program scan by
   scan. The same hook runs the builder's tests of

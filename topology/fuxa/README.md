@@ -264,8 +264,11 @@ which of the two it is, and the Cellar view says what keeps an inlet shut. While
 wort runs the engine writes the selection again when it is gone (a plc-cellar that
 restarts has none) or when somebody changed it. There is one exception: when the
 reserved fermenter may not take wort any more and the operator selects another that may,
-the rest of the brew goes there. The selection is cleared after the phase and after an
-Abort, and one that an operator makes outside a batch is left alone.
+and that was empty, the rest of the brew goes there. (`READY` is also on for a full
+fermenter in its first days, which has no room.) A knockout that starts over, because
+plc-brewhouse restarted in it, goes on in the fermenter that has the first part. The
+selection is cleared after the phase and after an Abort, and one that an operator makes
+outside a batch is left alone.
 
 A brew day's two brews go into the same fermenter, which the view then
 shows as full. A Reset between the brews keeps it reserved, and so does an Abort, except
@@ -304,9 +307,9 @@ python3 -m pytest topology/fuxa/tests         # from the repository root
 `test_batch_engine.py` runs one scenario a test (an unattended brew, a double brew day,
 Hold and Restart, Abort at every moment around a Start and while the PLC or its link
 does not answer, a phase that never completes, outages of every length in a phase, no
-fermenter at the start or at knockout, an inlet that stays shut, a plc-cellar that
-restarts in a knockout, a knockout that the operator moves, refused starts, an entry
-permit or another client's command around a Start,
+fermenter at the start or at knockout, an inlet that stays shut, a plc-cellar or a
+plc-brewhouse that restarts in a knockout, a knockout that the operator moves, refused
+starts, an entry permit or another client's command around a Start,
 a lost link, a PLC or FUXA restart, a panel counter that
 restarts or shows 0, a request while FUXA is down, a failing script),
 `test_batch_project.py` checks what the
