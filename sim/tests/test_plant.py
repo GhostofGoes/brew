@@ -380,6 +380,20 @@ def test_wastewater_is_neutralized(full: HelicsConfig) -> None:
     assert ph_of(0.0) == pytest.approx(7.0)
 
 
+def test_the_operator_empties_the_neutralization_tank_between_two_levels(full: HelicsConfig) -> None:
+    """The built-in operator's discharge valve followed a small inflow at one level,
+    as plc-utilities' did."""
+    fed = build(full, "utilities")
+    assert isinstance(fed, UtilitiesFederate) and fed.autopilot
+    fed.apply_input("brewhouse/drain.gpm", 2.0)
+    valve: list[bool] = []
+    for _ in range(4 * 3600):
+        fed.step(1.0)
+        valve.append(fed.on("wwn.discharge_valve"))
+    assert fed.wwn.discharged_l > 1000.0
+    assert 2 <= sum(a != b for a, b in zip(valve, valve[1:], strict=False)) < 10
+
+
 def test_brewhouse_brew_day(full: HelicsConfig) -> None:
     """The autopilot runs a double brew: knockout at 64 °F, steam within the
     200 kW boiler, two brews completed by mid-afternoon."""
