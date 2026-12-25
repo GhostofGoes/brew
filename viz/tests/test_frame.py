@@ -219,6 +219,20 @@ def test_a_failing_battery_is_flagged() -> None:
     assert "BESS fault: hottest cell 900 °F" in f.findings[0].text
 
 
+@pytest.mark.parametrize(
+    ("bas_vent", "rio_cellar", "flagged"),
+    [(1.0, False, True), (0.0, True, True), (0.0, False, False)],
+)
+def test_a_relay_contact_that_reads_differently_is_flagged(
+    bas_vent: float, rio_cellar: bool, flagged: bool
+) -> None:
+    """A spoofed contact shows here: plc-cellar would carbonate into a room that
+    bas-vent has tripped for, or stop while the room is clear."""
+    f = frame(snapshot(**{"building/vent.co2_relay_ok": bas_vent, "cellar/gasrelay.co2_ok": rio_cellar}))
+    texts = [x.text for x in f.findings]
+    assert texts == ["rio-cellar reads the CO2 relay differently from bas-vent"] * flagged
+
+
 @pytest.mark.parametrize("psia", [0.0, -1.0])
 def test_a_spunding_setpoint_of_zero_is_a_valve_kept_shut_not_a_pressure(psia: float) -> None:
     f = frame(snapshot(**{"cellar/fv101.spund_sp_psia": psia}))
