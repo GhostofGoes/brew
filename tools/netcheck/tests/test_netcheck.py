@@ -220,6 +220,13 @@ def test_a_mgmt_host_in_the_dns_zone_is_caught(tree: Path) -> None:
     assert has(run(tree), "plant.hosts", "sim-ctl", "MGMT")
 
 
+def test_a_bad_address_in_the_dns_zone_is_a_finding(tree: Path) -> None:
+    """netcheck names the line instead of stopping there."""
+    hosts: Path = tree / "phenix-injects" / "ot-svc" / "plant.hosts"
+    hosts.write_text(hosts.read_text() + "10.20.30.313 spare\n")
+    assert has(run(tree), "plant.hosts", "spare", "10.20.30.313")
+
+
 def test_a_missing_inject_is_caught(tree: Path) -> None:
     (tree / "phenix-injects" / "bbmd" / "cm_bbmd.py").unlink()
     assert has(run(tree), "missing phenix-injects/bbmd/cm_bbmd.py")

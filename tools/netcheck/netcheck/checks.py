@@ -1026,7 +1026,12 @@ def check_services(root: Path, v: m.Variant) -> list[Finding]:
                     entries[a] = ip
         mgmt = ipaddress.ip_network(plan.VLANS["MGMT"].subnet)
         for name, address in entries.items():
-            if ipaddress.ip_address(address) in mgmt:
+            try:
+                on_mgmt: bool = ipaddress.ip_address(address) in mgmt
+            except ValueError:
+                out.append(_err(c, f"plant.hosts: {name} has {address}, which is not an address"))
+                continue
+            if on_mgmt:
                 out.append(_err(c, f"plant.hosts: {name} ({address}) is on MGMT, which the plant's DNS must not show"))
         for n in plan.nodes_for("full"):
             for nic in n.nics:
