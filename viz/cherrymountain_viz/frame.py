@@ -139,6 +139,7 @@ class CellarAir(BaseModel):
     areas: list[Area] = Field(default_factory=list)
     area_exhaust: bool | None = None
     shutoff_ok: bool | None = None  # bas-vent's CO2 supply shutoff relay
+    detection_trouble: bool | None = None  # the detection panel's trouble contact
 
 
 class Cellar(BaseModel):
@@ -388,6 +389,7 @@ def _air(r: _Values, vessels: list[Vessel], hold: Hold | None, t_s: float) -> Ce
         areas=[Area(name=name, ppm=ppm) for name, ppm in _areas(r).items()],
         area_exhaust=r.flag("building/bas-vent.area_exhaust"),
         shutoff_ok=r.flag("building/bas-vent.co2_shutoff_ok"),
+        detection_trouble=r.flag("building/bas-vent.detection_trouble"),
     )
 
 
@@ -518,6 +520,17 @@ def findings(
                 scene="cellar",
                 text="The CO2 supply shutoff relay is open (tier 3 in an area, "
                 "or the detection panel failed or has no power)",
+            )
+        )
+    # The contact is also on for a failed panel, whose relays are open, and without EP-1.
+    armed = bool(air.detection_trouble and air.ep1_energized and air.shutoff_ok)
+    if lasting("battery-dead", armed):
+        out.append(
+            Finding(
+                level="warn",
+                scene="cellar",
+                text="The standby battery of the CO2 detection panel is dead: the next loss "
+                "of EP-1 drops both relays, and the CO2 supply shuts off and latches",
             )
         )
     if air.inhibit_effective is False:

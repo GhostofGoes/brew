@@ -171,6 +171,19 @@ def test_co2_beyond_the_cellar_is_shown_and_flagged() -> None:
     assert "filler" in f.findings[0].text and "shutoff relay is open" in f.findings[1].text
 
 
+def test_a_dead_battery_of_the_detection_panel_is_flagged() -> None:
+    """The trouble contact is on for it, for a failed panel, and without EP-1. Only the first
+    leaves the relays closed on a live EP-1."""
+    trouble: dict[str, Value] = {**AREAS, "building/bas-vent.detection_trouble": True, "power/bus.ep1.energized": True}
+    assert frame(snapshot(**{**trouble, "building/bas-vent.detection_trouble": False})).findings == []
+    f = frame(snapshot(**trouble))
+    assert [(x.level, x.scene) for x in f.findings] == [("warn", "cellar")]
+    assert "standby battery of the CO2 detection panel is dead" in f.findings[0].text
+    for other in ({"power/bus.ep1.energized": False}, {"building/bas-vent.co2_shutoff_ok": False}):
+        texts = [x.text for x in frame(snapshot(**{**trouble, **other})).findings]
+        assert not any("battery" in t for t in texts)
+
+
 def test_relief_lift_overpressure_and_defeated_inhibit() -> None:
     f = frame(
         snapshot(
