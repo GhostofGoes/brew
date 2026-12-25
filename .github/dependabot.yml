@@ -1,5 +1,6 @@
 # Dependabot keeps the pinned GitHub Actions, the base image of the dev
-# container, and the feature in .devcontainer/devcontainer-lock.json current.
+# container, the feature in .devcontainer/devcontainer-lock.json, and the
+# packages of the documentation build (tools/docs/requirements.txt) current.
 # The prek hook versions are in prek.toml (`prek update`), and the Python and
 # Node pins of the hooks are there too.
 version: 2
@@ -40,3 +41,11 @@ updates:
       default-days: 30
     commit-message:
       prefix: chore(devcontainer)
+  - package-ecosystem: pip
+    directory: /tools/docs
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 30
+    commit-message:
+      prefix: chore(docs)
