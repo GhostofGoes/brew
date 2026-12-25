@@ -22,6 +22,11 @@ plc-utilities is made to stand still for three seconds, as a VM without its CPU:
 - ``cm-openplc-watch`` (``topology/phenix-injects/openplc``) does, but it leaves a
   program alone that ``stop-plc`` stopped (DESIGN.md 12.1).
 
+plc-packaging gets the data blocks that the cherrymountain app gives it, and the operator's
+command, mode, and speed over S7 in the form that FUXA writes them. The published runtime
+answers OK to those writes and drops them, so the container first builds the S7 plugin
+again with the patch of ``images/cm-openplc.yml``.
+
 Needs Docker, curl, and Python 3.12. The compiles take a few minutes in all:
 
     python3 tests/integration/plc_zips.py [plc ...] [--max-mb 512]
@@ -33,6 +38,7 @@ import argparse
 import csv
 import json
 import os
+import shutil
 import socketserver
 import struct
 import subprocess
@@ -43,11 +49,15 @@ import time
 import zipfile
 from pathlib import Path
 
+import openplc_s7
+from openplc_s7 import OK, Item, Kind, S7Client
+
 HERE: Path = Path(__file__).resolve().parent
 TOPOLOGY: Path = HERE.parent.parent / "topology"
 ZIPS: Path = TOPOLOGY / "phenix-injects" / "openplc" / "full"
 WATCH: Path = ZIPS.parent / "cm-openplc-watch.sh"
 REGISTERS: Path = TOPOLOGY / "plant" / "generated" / "full" / "registers.csv"
+LAYOUTS: Path = REGISTERS.with_suffix(".json")
 IMAGE: str = os.environ.get("CM_OPENPLC_IMAGE", "ghcr.io/autonomy-logic/openplc-runtime:v4.3.2")
 PLCS: list[str] = ["plc-brewhouse", "plc-cellar", "plc-packaging", "plc-power", "plc-utilities"]
 RIO_PORT: int = 1502
@@ -135,6 +145,14 @@ def local_rio(src: Path, out: Path) -> list[str]:
     return names
 
 
+def with_data_blocks(src: Path, out: Path) -> None:
+    """A copy of the ZIP with the S7 server of plc-packaging. The app adds it on a range."""
+    layout = json.loads(LAYOUTS.read_text(encoding="utf-8"))["slave_layouts"]["plc-packaging"]
+    shutil.copyfile(src, out)
+    with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED) as program:
+        program.writestr("conf/s7comm.json", json.dumps(openplc_s7.config(layout, 102)))
+
+
 class Plc:
     """One container and its web API."""
 
@@ -158,6 +176,17 @@ class Plc:
     def token(self) -> str:
         login = self.api("login", "-H", "Content-Type: application/json", "-d", '{"username":"admin","password":"cm-spike-pass"}')
         return f"Authorization: Bearer {json.loads(login)['access_token']}"
+
+    def patch_s7(self, work: Path) -> None:
+        """Build the S7 plugin with the image's patch, as the runtime's install.sh does."""
+        (work / "s7.patch").write_text(openplc_s7.patch(), encoding="utf-8")
+        run("docker", "cp", str(work / "s7.patch"), f"{self.box}:/tmp/s7.patch")
+        plugin = "core/src/drivers/plugins/native/s7comm"
+        self.shell(
+            "set -e; cd /workdir; git apply --unidiff-zero /tmp/s7.patch; "
+            f"cmake -DOPENPLC_ROOT=/workdir -S {plugin} -B /tmp/s7; cmake --build /tmp/s7 -j 2; "
+            "install -m 755 /tmp/s7/plugins/libs7comm_plugin.so build/plugins/"
+        )
 
     def load(self, program: Path) -> None:
         self.api("version")
@@ -209,6 +238,40 @@ def slave_address(tag: str) -> int:
     """A tag's address on its PLC's own Modbus server."""
     with REGISTERS.open(encoding="utf-8", newline="") as f:
         return next(int(row["slave_pdu_address"]) for row in csv.DictReader(f) if row["tag"] == tag)
+
+
+def s7_word(tag: str) -> Item:
+    """A tag's word in the data blocks of plc-packaging, where FUXA finds it."""
+    with REGISTERS.open(encoding="utf-8", newline="") as f:
+        iec = next(row["plc_iec"] for row in csv.DictReader(f) if row["tag"] == tag)
+    return Item(Kind.WORD, {"QW": 1, "IW": 2, "MW": 3}[iec[1:3]], 2 * int(iec[3:]))
+
+
+def packaging_checks(plc: Plc) -> None:
+    """What the operator writes from FUXA arrives in the program and at the machines."""
+    client = S7Client(plc.ip)
+
+    def value(tag: str) -> int:
+        item = s7_word(tag)
+        return int.from_bytes(client.bytes_of(item.db, item.byte, 2), "big")
+
+    def given(tag: str, raw: int) -> bool:
+        """The write is answered OK, and the filler has the value within 6 s."""
+        code = client.write((s7_word(f"PKG.LINE.PACKML.{tag}"), raw.to_bytes(2, "big")))
+        deadline = time.monotonic() + 6
+        while value(f"PKG.FILLER.PACKML.{tag}") != raw and time.monotonic() < deadline:
+            time.sleep(0.1)
+        return code == [OK] and value(f"PKG.FILLER.PACKML.{tag}") == raw
+
+    check(given("SPEED_SP", 250) and value("PKG.LINE.PACKML.SPEED_SP") == 250, "the speed is stored and reaches the filler")
+    check(given("MODE_CMD", 2) and value("PKG.LINE.PACKML.MODE_CMD") == 2, "and so does the mode")
+    check(all(given("CMD", command) for command in (1, 2, 3)), "Reset, Start, and Stop reach it, one after the other")
+    client.write((s7_word("PKG.LINE.PACKML.SPEED_SP"), (900).to_bytes(2, "big")))
+    time.sleep(1)
+    check(value("PKG.LINE.PACKML.SPEED_SP") == 600, "the program holds a speed that is too high at 60 bottles/min")
+    past = s7_word("PKG.LINE.KQ01.OEE")._replace(count=2)
+    check(client.write((past, bytes(4))) != [OK], "a write past the end of the block is refused")
+    client.close()
 
 
 def power_checks(plc: Plc, names: list[str]) -> None:
@@ -274,10 +337,16 @@ def main() -> None:
                     names = local_rio(program, Path(tmp) / "plc-power.zip")
                     program = Path(tmp) / "plc-power.zip"
                     plc.rio(names, demand=PEAK_KW * 10 + 4)
+                if name == "plc-packaging":
+                    plc.patch_s7(Path(tmp))
+                    program = Path(tmp) / "plc-packaging.zip"
+                    with_data_blocks(ZIPS / program.name, program)
                 started = time.monotonic()
                 plc.load(program)
                 peak = plc.peak_mib()
                 check(peak < args.max_mb, f"RUNNING after {time.monotonic() - started:.0f} s, peak memory {peak:.0f} MiB")
+                if name == "plc-packaging":
+                    packaging_checks(plc)
                 if name == "plc-power":
                     power_checks(plc, names)
                 if name == "plc-utilities":

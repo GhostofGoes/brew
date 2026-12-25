@@ -80,6 +80,87 @@ spec:
       git clone --depth 1 --branch "$OPENPLC_REF" https://github.com/Autonomy-Logic/openplc-runtime.git /opt/openplc-runtime
       cd /opt/openplc-runtime || exit 1
       test "$(git rev-parse HEAD)" = "$OPENPLC_COMMIT"
+      # One change to the S7 server of plc-packaging. A build fails when the patch no
+      # longer applies. Snap7 gives the plugin the size of a request in elements of the
+      # type that the client names, and the address of a bit in bits. The plugin took
+      # both for bytes. So a client that wrote a WORD, as FUXA does, got an OK and
+      # nothing was stored, a WORD read as 0, and a bit was looked for at another
+      # address. Now a request that is answered OK is done, whatever its type.
+      # phenix drops the blank lines of these scripts, so the patch has no context lines.
+      # tests/integration/test_openplc_s7.py builds this plugin and speaks S7 to it.
+      git apply --unidiff-zero <<'EOF'
+      diff --git a/core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp b/core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp
+      --- a/core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp
+      +++ b/core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp
+      @@ -26,0 +27 @@
+      +#include <vector>
+      @@ -740,0 +742,16 @@
+      +/* Size in bytes of one element of an S7 request (the WordLen of its tag). */
+      +static int word_len_size(int word_len)
+      +{
+      +    switch (word_len) {
+      +        case S7WLWord:
+      +        case S7WLInt:
+      +            return 2;
+      +        case S7WLDWord:
+      +        case S7WLDInt:
+      +        case S7WLReal:
+      +            return 4;
+      +        default:
+      +            return 1;  /* bit, byte, char */
+      +    }
+      +}
+      +
+      @@ -1129 +1146,4 @@
+      -    int size = PTag->Size;
+      +    /* Snap7 counts Size in elements of WordLen, and Start in bits for a bit. */
+      +    const bool bit = PTag->WordLen == S7WLBit;
+      +    const int start = bit ? PTag->Start / 8 : PTag->Start;
+      +    const int size = PTag->Size * word_len_size(PTag->WordLen);
+      @@ -1151 +1171 @@
+      -        start_buffer = db->start_buffer + (PTag->Start / get_type_size(type));
+      +        start_buffer = db->start_buffer + (start / get_type_size(type));
+      @@ -1159 +1179 @@
+      -        start_buffer = area->start_buffer + (PTag->Start / get_type_size(type));
+      +        start_buffer = area->start_buffer + (start / get_type_size(type));
+      @@ -1162 +1182 @@
+      -    if (PTag->Start < 0 || size < 0 || PTag->Start + size > extent) {
+      +    if (start < 0 || size <= 0 || start + size > extent) {
+      @@ -1165,0 +1186,7 @@
+      +    /* The image is read and written in whole elements: these are the ones that the
+      +     * request touches, and its own bytes begin at data. */
+      +    const int element = get_type_size(type);
+      +    const int skip = start % element;
+      +    std::vector<uint8_t> whole((skip + size + element - 1) / element * element);
+      +    uint8_t *data = whole.data() + skip;
+      +
+      @@ -1174 +1201 @@
+      -        read_openplc_to_buffer((uint8_t *)pUsrData, size, type, start_buffer);
+      +        read_openplc_to_buffer(whole.data(), (int)whole.size(), type, start_buffer);
+      @@ -1175,0 +1203 @@
+      +        memcpy(pUsrData, data, size);
+      @@ -1181 +1209,19 @@
+      -        write_buffer_to_openplc_journal((uint8_t *)pUsrData, size, type, start_buffer);
+      +        const uint8_t *src = (const uint8_t *)pUsrData;
+      +        const int bit_index = PTag->Start % 8;
+      +        if (bit && element == 1) {
+      +            /* The other seven are variables of their own: leave them alone. */
+      +            g_runtime_args.journal_write_bool(map_to_journal_type(type), start_buffer, bit_index, src[0] & 1);
+      +            return 0;
+      +        }
+      +        if (bit || (int)whole.size() != size) {
+      +            /* A part of an element: the rest of it keeps its value. */
+      +            g_runtime_args.image_lock();
+      +            read_openplc_to_buffer(whole.data(), (int)whole.size(), type, start_buffer);
+      +            g_runtime_args.image_unlock();
+      +        }
+      +        if (bit) {
+      +            data[0] = (uint8_t)((data[0] & ~(1 << bit_index)) | ((src[0] & 1) << bit_index));
+      +        } else {
+      +            memcpy(data, src, size);
+      +        }
+      +        write_buffer_to_openplc_journal(whole.data(), (int)whole.size(), type, start_buffer);
+      EOF
       # install.sh creates this directory only when it finds systemd (see below). It
       # holds the user database and .env across reboots.
       mkdir -p /var/lib/openplc-runtime /var/run/runtime
