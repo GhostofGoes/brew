@@ -20,7 +20,7 @@ REPO: Path = ROOT.parent
 NODE: str | None = shutil.which("node")
 NODE_MESSAGE: str = (
     "node not found: the batch engine tests run the generated FUXA script under "
-    "Node 22 (the dev container has it; the cm-fuxa-batch-tests hook needs it)"
+    "Node 24 (the dev container has it; the cm-fuxa-batch-tests hook needs it)"
 )
 
 

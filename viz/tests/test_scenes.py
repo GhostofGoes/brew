@@ -23,7 +23,7 @@ from cherrymountain_viz.server import WEB
 from cherrymountain_viz.sources import load_buses
 
 NODE: str | None = shutil.which("node")
-pytestmark = pytest.mark.skipif(NODE is None, reason="node (22 or later) is needed")
+pytestmark = pytest.mark.skipif(NODE is None, reason="Node 24 is needed")
 
 GREEN, MUTED, RED = "#5cc98a", "#9aa4ae", "#ff6b5e"
 AMBER, OFF = "#ffb020", "#555b62"  # COLORS.warn and COLORS.off of common.js
