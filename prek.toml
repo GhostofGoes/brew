@@ -310,7 +310,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tools/netcheck/|sync\.py$|brand/|topology/phenix-injects/(bbmd|vrouter|guacamole)/)'
+files = '^(tools/netcheck/|images/cm-[^/]+\.yml$|sync\.py$|brand/|topology/phenix-injects/(bbmd|vrouter|guacamole)/)'
 pass_filenames = false
 priority = "check"
 
