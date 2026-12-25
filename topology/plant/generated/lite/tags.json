@@ -5841,7 +5841,7 @@
     },
     {
       "name": "UTL.CO2.XV01.CMD",
-      "desc": "CO2 main supply valve (fail closed; its solenoid is wired through the shutoff relay)",
+      "desc": "CO2 main supply valve (fail closed; its solenoid is on EP-1, through the shutoff relay)",
       "type": "binary-read-write",
       "area": "UTL",
       "unit": "CO2",

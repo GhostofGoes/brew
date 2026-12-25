@@ -42,7 +42,7 @@ VAR
   UTL_CO2_LT01_ALM_LOW AT %QX1.0 : BOOL; (* Bulk CO2 tank level: low alarm (low) *)
   UTL_CO2_PT02_PV AT %IW111 : UINT; (* CO2 supply header pressure, psig, x10 *)
   UTL_CO2_PT02_ALM_LOW AT %QX1.1 : BOOL; (* CO2 supply header pressure: low alarm (medium) *)
-  UTL_CO2_XV01_CMD AT %QX100.4 : BOOL; (* CO2 main supply valve (fail closed; its solenoid is wired through the shutoff relay) *)
+  UTL_CO2_XV01_CMD AT %QX100.4 : BOOL; (* CO2 main supply valve (fail closed; its solenoid is on EP-1, through the shutoff relay) *)
   UTL_CO2_ZSO01_PV AT %IX101.0 : BOOL; (* CO2 main supply valve open (limit switch) *)
   UTL_CO2_XS01_CO2_OK AT %IX101.1 : BOOL; (* CO2 shutoff relay healthy (every area below 30,000 ppm, detection powered) *)
   UTL_CO2_XS02_SHUTOFF AT %QX1.2 : BOOL; (* CO2 supply shut off (tier 3 or loss of detection; latched until reset) *)
