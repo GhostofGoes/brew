@@ -239,6 +239,13 @@ old requests again; only when the PLC is new as well does it take the panel's wh
 count for new brews. A counter that shows 0 is the panel's restart only after 60 s
 (`counter_zero_s`): a PLC or a RIO that has just started shows 0 until its first good
 read.
+
+The panel has a second counter for requests that were taken back before their brew
+started (`BH.BATCH.XI04.WITHDRAWN`; the `withdraw-batch` event, which the end of
+`baseline-brew-day` posts). The engine takes each new count off the queue once it has
+stood for 6 s (`retry_s`), so that the requests are in the queue by then, and starts no
+brew while it waits. A brew that has started is not touched. A new FUXA takes the count
+as it stands, and a counter that shows 0 is read like the one of the requests.
 Without a PLC the federate runs its own autopilot instead (`sim/README.md`).
 
 **Fermenters.** A fermenter is free when plc-cellar reports it empty (extract

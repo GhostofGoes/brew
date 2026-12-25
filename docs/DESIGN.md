@@ -827,7 +827,7 @@ and a bare `FV-101` is never used as an instrument tag.
 
 | Area | AI | AO | DI | DO | Owner |
 |---|---:|---:|---:|---:|---|
-| Brewhouse | 21 | 11 | 6 | 10 | plc-brewhouse / rio-brewhouse |
+| Brewhouse | 22 | 11 | 6 | 10 | plc-brewhouse / rio-brewhouse |
 | Cellar | 28 | 6 | 14 | 15 | plc-cellar / rio-cellar |
 | Packaging | 38 | 17 | 16 | 6 | plc-packaging / rio-packaging |
 | Utilities | 22 | 4 | 20 | 14 | plc-utilities / rio-utilities, glycol-chiller |
@@ -1110,15 +1110,39 @@ there is no building federate and no BBT, so the point does not exist. The
 shutoff relay is `building/vent.co2_shutoff_ok`, which the utilities federate
 republishes as rio-utilities' `co2relay.co2_ok` and uses to gate the valve.
 The three other areas are well-mixed volumes: the tank room, the filler area
-(the filler vents half the CO₂ it draws into it), and the cold room (a draft
-leak trickle, and air exchange with the door open). A `co2-leak` event opens a
-leak on the supply piping in one of them. Its flow follows the supply header
-pressure, which it lowers (a high leak takes the header from 60 to about
-43 psig), and comes out of the bulk tank. So the shutoff stops it, where it trips: a
-high leak (40 g/s, the largest) reaches 30,000 ppm in the tank room and the cold room
-within about three minutes. In the filler area, with its exhaust running, the same leak
-is near 8,400 ppm after ten minutes and levels off near 13,500 ppm, so there it runs its
-full time in tier 1. A leak upstream of the valve (the tank itself) is not modeled.
+(the packaging hall; the filler vents half the CO₂ it draws into it), and the cold
+room (a draft leak trickle, and air exchange with the door open). A `co2-leak` event
+opens a leak on the supply piping in one of them. The table gives its flow at the
+60 psig of the supply header. The flow follows the header's pressure, which it lowers
+by 0.02 psi for each standard liter a minute, and comes out of the bulk tank. So the
+shutoff stops it, where it trips. A leak upstream of the valve (the tank itself) is not
+modeled.
+
+| `rate` | Flow at 60 psig | Tank room, 100 m³ | Filler area, 1,200 m³ | Cold room, 60 m³ |
+|---|---|---|---|---|
+| `low` | 2 g/s: a hole of 1.5 mm | tier 1; levels off near 5,900 ppm | tier 1 after about two hours; stays below 6,000 ppm | tier 1; levels off near 10,700 ppm |
+| `medium` | 10 g/s: a hole of 3.4 mm | tier 2; levels off near 25,500 ppm | tier 1 after 13 minutes; levels off near 6,200 ppm | shutoff after about 7 minutes |
+| `high` | 40 g/s: a broken 1/4 in line. At the filler 200 g/s: its broken 3/4 in branch | shutoff after about 3 minutes | tier 2 after about 7 minutes, shutoff after about 19 | shutoff after about 1.5 minutes |
+
+The event lasts 600 s unless it names a `duration`, so at the filler only a longer one
+(1800 s) reaches the shutoff.
+
+**Where the numbers of the filler area come from.** The hall is 2,100 ft² and 20 ft
+high.
+
+- *Exhaust*, 1.0 m³/s from tier 1 on: the policy's 1 cfm/ft².
+- *General ventilation*, 0.3 m³/s, about one air change an hour, as in the cellar. The
+  outdoor air that ASHRAE 62.1 asks of a manufacturing floor (10 cfm a person and
+  0.18 cfm/ft², with seven people in 1,000 ft²) is about 530 cfm, 0.25 m³/s, and the
+  doors let in the rest.
+- *The branch.* Two fillers hang on it. A can filler for 100 cans a minute asks for a
+  supply of 1/2 in at least, so 3/4 in copper pipe is assumed. Broken off, 5 m of it
+  (19.9 mm bore, friction factor 0.025) pass about 200 g/s with 60 psig behind them, by
+  the adiabatic flow of a gas in a pipe with friction. With the header's droop that is
+  66 g/s, and the header falls to about 20 psig: its low-pressure alarm comes at once,
+  and below 20 psig the fillers hold.
+- *The time.* The hall takes 43 kg of CO₂ before its sensor reads 30,000 ppm: 11 minutes
+  of that flow with no ventilation at all.
 
 ### 6.8 Confined-space entry lockout
 
@@ -2144,7 +2168,8 @@ names CoolProp, it is the reference value.
   tunnel, not over the MGMT plane. (8080 is taken: the helics app starts the
   root broker on `sim-ctl` with its web server there.) The `ci` variant has no event API. The
   SCORCH `plantevent` component calls it to inject operational events:
-  - start a batch
+  - start a batch, and take back the brews of it that have not started
+    (`withdraw-batch`)
   - open the utility breaker (outage)
   - fail a chiller compressor
   - release CO₂ in the cellar
@@ -2276,6 +2301,20 @@ run.
   plc-brewhouse, the brewhouse and cellar federates, and the engine script
   under Node, and brews a double-brew day (about 11.5 simulated hours) from a
   `start-batch` event and from the schedule alone.
+- **Who takes a brew day back.** The `withdraw-batch` event names the `batch_id` of
+  a `start-batch` event and takes back its brews that have not started. In the
+  autopilot they leave its queue. At the panel a second 16-bit counter goes up
+  (`panel.withdrawn`, `BH.BATCH.XI04.WITHDRAWN`), and the engine takes as many brews off
+  its queue, six seconds later, so that a request always arrives before its withdrawal.
+  The federate counts a brew of the engine as started when its grist is in the case,
+  because the engine's queue has no path back to it. A brew that has started is
+  finished and not aborted. In ISA-88 an Abort is for an abnormal end: here it would dump
+  a brew of 15 bbl, take the brews of everybody else off the queue, and leave the
+  brewhouse in Aborted, where it refuses each start until somebody presses Reset. Who
+  wants that can still press Abort and Reset. Limits: a brew that somebody starts at the
+  Batch view counts against the request in front of it, and an Abort empties the queue
+  unseen by the federate, so a withdrawal after it takes as many brews of the next
+  request. Withdraw before you request again.
 - With plc-packaging in control, the line still needs somebody to start it:
   the PLC relays a line command and gives none of its own. The packaging
   federate's line operator does it at the operator panel at the filler
@@ -3326,8 +3365,9 @@ brewhouse PLC serves OPC UA cannot fall back to it.
     when the PLC is Idle, however long the PLC takes to accept it. Brews come
     from the **Batch** view (Start, Hold, Restart, Abort, Reset) or from the
     brewhouse panel's request counter, which the brew schedule and the
-    `start-batch` event press
-    ([§9.6](#96-implementation-status-and-validation)). The fermenter it
+    `start-batch` event press. The panel's second counter takes requests back whose
+    brews have not started (`withdraw-batch`,
+    [§9.6](#96-implementation-status-and-validation)). The fermenter it
     reserves is a check and a display; the cellar federate routes the wort.
   - Not built yet ([future work](FUTURE_WORK.md#operator-tools)): a daily production report (PDF) with barrels packaged
     (bottles × 12 oz ÷ 3,968 oz/bbl, plus kegs), which supports the TTB
@@ -4041,15 +4081,23 @@ explainable events):
   Malcolm 26.12.1's 8.0.8 (`tests/soc`); stock `suricata.yaml` disables the
   Modbus and DNP3 parsers, which Malcolm enables by default.
 - A vendor WireGuard or Guacamole session outside an approved window: 06:00 to
-  19:00 on weekdays in the manager's local time. phenix sets every VM to UTC at
-  boot, so by default the window is 06:00 to 19:00 **UTC**, which is midnight to
-  13:00 in Denver in summer. An exercise in another zone names it in
-  `CM_WAZUH_TZ` (`topology/phenix-injects/wazuh/cm-wazuh.env`, for example
-  `America/Denver`): `65-wazuh.sh` sets the zone of the manager's VM at each boot and
-  restarts a manager that is already up, because analysisd reads the zone when it
-  starts. In a 4.14.11 container the rules follow the zone
-  (`tests/soc/test_wazuh_manager.py`). The boot hook ran under systemd in a container,
-  with a stand-in for the manager, and not on a VM.
+  19:00 on weekdays in the plant's local time (America/Denver), daylight saving time
+  included. phenix sets every VM to UTC at boot, so `65-wazuh.sh` sets the zone of the
+  manager's VM at each boot after it, and restarts a manager that is already up, because
+  analysisd reads the zone when it starts. `CM_WAZUH_TZ` in
+  `topology/phenix-injects/wazuh/cm-wazuh.env` names another zone.
+  - *The rest of the manager.* monitord and remoted run in a chroot and read the zone
+    from `/var/ossec/etc/localtime`, so the hook writes the same zone there. With only
+    the VM's zone set, monitord stayed on UTC, and at midnight UTC it compressed and
+    deleted the alert file of a day that still had hours to go at the plant.
+  - *The alerts keep their time.* An alert carries its local time with the offset from
+    UTC. Filebeat's pipeline makes `@timestamp` and the date of the index from it, in
+    UTC, so the alerts line up with Malcolm and the ground truth in every zone, and in
+    the hour that comes twice in November. The names of the manager's own log files
+    follow the plant's day. No other rule of the range reads the hour or the weekday.
+  - *Tested* in a 4.14.11 container: the rules, analysisd, and monitord follow the zone
+    that the hook sets (`tests/soc/test_wazuh_manager.py`). The boot hook ran under
+    systemd in a container, with a stand-in for the manager, and not on a VM.
 - A PLC change through the vendor path: Zeek's
   `PLC_Change_During_Vendor_Session` marks an OpenPLC REST session from the EWS
   during a dmz-jump RDP or SSH session to the EWS, or in the two hours after
@@ -4520,10 +4568,10 @@ The runs in `scenario-full.yml`, by run number:
 | # | Run | Configure | Start | Stop / cleanup |
 |---|---|---|---|---|
 | 0 | `vendor-maintenance` | soh (all checks), cc: Malcolm and Wazuh healthy | cc on vendor-ws: restart WireGuard, scripted Guacamole session; cc on ews: benign re-upload of plc-cellar's program, which stops the PLC and sets its outputs to 0 for the compile (the filler holds without beer until the cellar autopilot or the PLC opens BBT-202 again, [§9.6](#96-implementation-status-and-validation)); pause 8m (the compile); cc: plc-cellar `STATUS:RUNNING`; cc: `cm-wazuh-expect` and `cm-malcolm-expect` check the expected alerts; `break` (analyst review) | cc: collect the session log and the Wazuh alerts |
-| 1 | `baseline-brew-day` | soh (all checks), cc: Malcolm and Wazuh healthy | pcap (scada-fuxa IF0, plc-brewhouse IF0+IF1, rio-brewhouse IF0), plantevent `start-batch recipe=fire-of-the-phenix` (two brews, on top of the two that the plant asks for at 05:00 on Mondays and Wednesdays, [§9.6](#96-implementation-status-and-validation)), pause 30m (the start of a brew day: one brew takes five to six hours), soh (`network-config`, `custom-reachability`, `custom`) | stop pcap, cc: export FUXA alarm history and an InfluxDB backup / undo |
+| 1 | `baseline-brew-day` | soh (all checks), cc: Malcolm and Wazuh healthy | pcap (scada-fuxa IF0, plc-brewhouse IF0+IF1, rio-brewhouse IF0), plantevent `start-batch recipe=fire-of-the-phenix` (two brews, on top of the two that the plant asks for at 05:00 on Mondays and Wednesdays, [§9.6](#96-implementation-status-and-validation)), pause 30m (the start of a brew day: one brew takes five to six hours), soh (`network-config`, `custom-reachability`, `custom`) | plantevent `withdraw-batch`, stop pcap, cc: export FUXA alarm history and an InfluxDB backup / plantevent `withdraw-batch`, undo |
 | 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m. Nobody has to reset anything: the CO₂ supply is back when the genset carries EP-1, after about 10 s, and at the end of the run all feeders are closed and, in its shift, the packaging line runs again ([§6.7](#67-cellar-co2-life-safety-interlock)) | plantevent `utility-breaker close`, stop pcap / plantevent `utility-breaker close`, undo |
 | 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high` (10 minutes), pause 8m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap / undo |
-| 4 | `packaging-shift` | soh, cc on plc-packaging: Modbus read of the filler's PackML state, which must be Execute | pcap (plc-packaging IF1, rio-packaging IF0), qos (50 ms and 1 % loss on plc-packaging's field link), plantevent jams of the labeler and the filler, pause 45m | remove qos, stop pcap / undo |
+| 4 | `packaging-shift` | soh, cc on plc-packaging: Modbus reads of the filler's PackML state until it is Execute, for 20 minutes at most | pcap (plc-packaging IF1, rio-packaging IF0), qos (50 ms and 1 % loss on plc-packaging's field link), plantevent jams of the labeler and the filler, pause 45m | remove qos, stop pcap / undo |
 
 **After a failure or a cancel.** When a component of `start` fails, phenix goes on
 with `stop` and `cleanup`. After a cancel (Ctrl+C, or the stop button of the
@@ -4533,8 +4581,10 @@ operator then runs the `cleanup` stage alone (`phenix experiment scorch
 nothing in it. So what a run changes is undone in both stages: the utility breaker
 is closed again, and the `undo` component clears the impairment and ends the
 captures, because the `qos` and `pcap` components of phenix-apps do nothing in
-`cleanup`. A CO₂ release and a jam end by themselves, and the requested brews go on
-by design. Run 0 lists nothing, because its tunnel and its session leave nothing
+`cleanup`. A CO₂ release and a jam end by themselves. The brews of run 1 that have not
+started are withdrawn, and one that runs is finished
+([§9.6](#96-implementation-status-and-validation)). Run 0 lists nothing, because its
+tunnel and its session leave nothing
 to undo and the PLC finishes the upload alone. A test in `apps/` runs the real
 components of each run against a stand-in for minimega, ends the run after each
 step, and checks that nothing is left.
@@ -4542,8 +4592,13 @@ step, and checks that nothing is left.
 Run 4 works only while the line runs: in its shift (06:00 to 14:30 on weekdays) and
 with beer in BBT-202 ([§9.6](#96-implementation-status-and-validation)). On a line
 that stands, the jams change nothing, so the run stops at the check in `configure`,
-before it changes anything. The line's own jams stop it for some minutes at a time;
-the check then fails too, and the run can be started again after the jam.
+before it changes anything. The line's own jams hold the filler for 4 % of the shift, for
+4 minutes on average (80 simulated shifts), and its operators clear them. So the check
+waits for the filler to run: for 20 minutes, in which 99 of 100 of these stops end. A line
+that is stopped gets 5 minutes, because its operator starts it again within two during
+the shift. After that the step fails, and its last message names the state and the cause
+(`filler HELD, cause: no beer`). Waiting was chosen over clearing the jam through the event
+API, because a jam that the range made itself is part of what the trainees see.
 
 The `cc` validators run on the phenix host; `tests/soc` runs each one on output
 that must pass, and on wrong output and none at all, which must fail. Run 0's
@@ -4740,7 +4795,10 @@ password a VM generated for itself. The retention settings of
 [§14](#14-blue-team-monitoring) and [§12.4](#124-historian-and-engineering-workstation)
 therefore bound one continuous run, not the life of the range; the cleanup
 stage's exports are what survives a stop, in one folder per run
-(`files/cherrymountain/<start time in UTC>/`). Keep the experiment directory: it
+(`files/cherrymountain/<start time in UTC>/`). They are small: a week of as many points as
+FUXA and Telegraf write in full and lite made a backup of 12 MB in InfluxDB 2.10, and a
+week of ci's SQLite store packs into 3 MB. So nothing deletes them, and nothing guards
+the disk ([USER_GUIDE.md](../USER_GUIDE.md#stop-reset-and-clean-up)). Keep the experiment directory: it
 holds `secrets.json`, `vendor.json`, and `wireguard.json`, so the app's
 passwords and keys stay the same across restarts; delete them to rotate. **TODO:** a `cm-reset`
 SCORCH run that clears the evidence stores without a restart.
@@ -4878,13 +4936,27 @@ servers run from their VM clocks (no upstream), so the range agrees with
 itself, not with the real world. Guacamole's TOTP needs dmz-jump and the
 vendor's laptop within 30 s of each other: both follow the hierarchy
 (vendor-ws through inet-traffic, dmz-jump through ot-svc), and the VM clocks start
-from the host's, so they agree unless a VM is paused for a long time. Wazuh's
-approved-window rules (100204, 100205, 100305 to 100308) use the manager's wall
-clock, not the simulation clock, so a demo that moves `clock.start` does not
-move the window. That wall clock is on UTC, as on every VM, unless `CM_WAZUH_TZ`
-names another zone ([§14](#14-blue-team-monitoring)). Ground truth carries both the
-wall clock (`@timestamp`) and the simulated time (`sim_time`), so it lines up with
-Wazuh and Malcolm directly.
+from the host's, so they agree unless a VM is paused for a long time.
+
+**Which clock each part uses.** There are two: the wall clock of the VMs, which phenix
+sets to UTC, and the simulated time of the plant, which starts at `clock.start`
+([§9.4](#94-time-and-initial-state)) and is the local time of the plant with a fixed
+offset, so its days have no change to or from daylight saving time.
+
+| Part | Clock | Zone |
+|---|---|---|
+| Packaging shift, brew schedule, tariff and demand windows, weather, taproom hours | simulated | the plant's |
+| plc-power's schedule | simulated: it reads the ATS controller's clock registers | the plant's |
+| The other PLCs, ot-sim, and FUXA's batch engine | none: they count elapsed time | |
+| Vendor's approved window, and the names of Wazuh's log files | wall | the plant's (`CM_WAZUH_TZ`) |
+| Alerts, Zeek, Suricata, Arkime, the historian, FUXA's trends and alarms, and the ground truth's `@timestamp` | wall | stored in UTC; a page shows them in the zone of its browser (UTC on the desktops of the range) |
+| Zeek's `PLC_Change_During_Vendor_Session` | wall: two hours from the vendor's session on, at any time of day | |
+| The logs of every other VM | wall | UTC |
+| Ground truth's `sim_time`, cm-viz, and the KPIs | simulated | the plant's |
+
+So a demo that moves `clock.start` does not move the approved window: at the simulated
+05:00 it can be any time of the day in Wazuh. The ground truth carries both times and
+lines up with Wazuh and Malcolm directly.
 
 **Range security** (the range's own exposure, not the plant's):
 
@@ -5558,7 +5630,7 @@ reach a plant like this, and the row says why.
 |---|---|---|
 | ANSI/ASHRAE 135-2024 | The current BACnet standard, including BACnet/SC configuration and certificate management | Modeled as BACnet/IP with BBMDs on purpose ([§8.3](#83-recommendation), [§10.4](#104-protocol-map)) |
 | BACnet Secure Connect (SSPC 135 whitepaper) | TLS, hub-and-spoke, no broadcasts, no BBMDs, firewall-friendly | Documented as the real-world upgrade the range deliberately does not adopt |
-| 2021 IECC C403.4.2, C403.5, C403.7.1 (Denver keeps this edition); ASHRAE 90.1 and 62.1 not read | DCV, economizer, scheduling and setback for a unit like RTU-1 | Modeled in simplified form ([§8.1](#81-spaces-equipment-and-bacnet-devices), [§8.3](#83-recommendation)) |
+| 2021 IECC C403.4.2, C403.5, C403.7.1 (Denver keeps this edition); ASHRAE 90.1 not read, and of 62.1 only the outdoor-air rates of a manufacturing floor | DCV, economizer, scheduling and setback for a unit like RTU-1 | Modeled in simplified form ([§8.1](#81-spaces-equipment-and-bacnet-devices), [§8.3](#83-recommendation)) |
 | ASHRAE Guideline 36 (2018; 2021 added plants); 223P (public review 2024) | Standard sequences; semantic tags | Documented |
 
 ### 18A.7 ICS cybersecurity
@@ -5670,7 +5742,7 @@ lists everything that is left to do.
 | A brew day needs an empty fermenter, and FV-101 is the one empty vessel at the start | The profile crashes a fermenter and the crew empties and cleans it, so later brew days find one. While none is empty the engine refuses a start with "no fermenter is empty" and keeps the request queued |
 | The Wazuh admin password from `secrets.json` rests on `wazuh-passwords-tool.sh -a -f <file>` replacing only the admin user's generated password, read from the tool's source (4.14) and not run | The script checks the sign-in afterwards and only warns; `passwords.txt` on the VM always holds what the tool set. Confirm on the first boot |
 | A SoH UDP probe is a single datagram with a 500 ms reply window, and `delay.c2` has no timeout ([§15.4](#154-state-of-health)) | Accepted: a BACnet, NTP, or DNS probe can fail once without a fault, and a VM that never registers its C2 client holds back every VM behind it. Look at that VM's console |
-| `vendor-ws` brings its WireGuard tunnel up at boot (`boot: true`), so one of the tunnel rules 100201, 100204, and 100205 fires at every experiment start | Decided by the range owner: the tunnel stays up from boot. Expect one alert at every experiment start: 100201 (level 6) on a weekday from 06:00 to 19:00, 100204 (level 10) from 19:00 to 06:00 on any day, or 100205 (level 10) on a weekend day, in the manager's zone (UTC, or `CM_WAZUH_TZ`). To change it, edit `boot` of vendor-ws in `topology/tools/plantgen/plantgen/apps.py` (the block in the scenario is generated) and netcheck's `app-hosts` check, which asks for `boot: true` |
+| `vendor-ws` brings its WireGuard tunnel up at boot (`boot: true`), so one of the tunnel rules 100201, 100204, and 100205 fires at every experiment start | Decided by the range owner: the tunnel stays up from boot. Expect one alert at every experiment start: 100201 (level 6) on a weekday from 06:00 to 19:00, 100204 (level 10) from 19:00 to 06:00 on any day, or 100205 (level 10) on a weekend day, in the plant's local time (or the zone of `CM_WAZUH_TZ`). To change it, edit `boot` of vendor-ws in `topology/tools/plantgen/plantgen/apps.py` (the block in the scenario is generated) and netcheck's `app-hosts` check, which asks for `boot: true` |
 | FUXA writes to plc-brewhouse through an anonymous OPC UA session, which the app's OPC UA profile gives the operator role (the runtime's default for an anonymous session is viewer, so FUXA could not write at all) | Decided by the range owner: kept, as many plants run. Any host that reaches port 4840 can write the brewhouse's tags, and the conduit matrix limits who can. A named OPC UA account for FUXA would close it |
 | Chromium on the desktops comes from the third-party xtradeb PPA, pinned to `chromium*` (Debian 13's package no longer installs on noble, and Ubuntu's is a snap) | Decided by the range owner: Chromium stays. The HMI stations' kiosk supervisor (`cm-kiosk`, [§15.9](#159-operations)) signs the operator in by driving Chromium over its remote-debugging pipe, which is the one sign-in path seen working against a real FUXA server; Firefox has no such pipe, so Firefox ESR would mean writing and proving that sign-in again. The cost is one third-party source at image build time, limited by the pin to `chromium*`, and none at run time: a built image carries the browser |
 | Two image-build risks: no `policy-rc.d` stops package scripts from starting daemons in the build chroot, and `systemd-networkd-wait-online` is not masked as the images repository masks it (a possible two-minute boot delay) | Checked in the logs of the twelve image builds: `systemctl` sees the chroot and ignores every start that a package script asks for, so no `policy-rc.d` is needed. On noble, neither `systemd-networkd` nor its wait-online unit is enabled in the images. The two desktops enable `NetworkManager-wait-online`, and NetworkManager leaves their wired NICs alone by noble's default. No image has booted on a phenix host yet ([Status](#status)): if a boot waits, mask the unit in that `INSTALL_*` |
@@ -6018,6 +6090,15 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
 - Analox, *Ax60+* CO₂ alarm, user manual P0159-800-14 (January 2017), §5.1.3, p. 10,
   the battery unit with 24 hours of standby:
   <https://files.chartindustries.com/Analox_AX60_CO2_Safety_System_Product_Manual_ws.pdf>
+- ANSI/ASHRAE Addendum w to Standard 62.1-2022 (2025-09-30), Table 6-1, which it
+  prints again: the outdoor-air rates and the occupant density of a manufacturing
+  floor (the rest of the standard was not read):
+  <https://www.ashrae.org/file%20library/technical%20resources/standards%20and%20guidelines/standards%20addenda/62_1_2022_w_20250930.pdf>
+- The CO₂ supply of a filler for 100 cans a minute (1/2 in at least, 20 SCFM; a
+  specification sheet):
+  <https://cdn.asp.events/CLIENT_Exhibiti_030C4FB2_97AC_2262_74166DECA5FD4BAB/sites/AusPack-2022/media/libraries/documents/17248-CB100R-Filler-&-seamer-lr.pdf>;
+  adiabatic flow with friction in a pipe (Penn State ME 420, lecture 33):
+  <https://www.me.psu.edu/cimbala/me420/Lectures/ME420_Lecture_33.pdf>
 - Denver's 2025 Building and Fire Code adoption (2025-06-13; 2024 I-codes with
   the 2021 IECC):
   <https://www.denvergov.org/Government/Agencies-Departments-Offices/Agencies-Departments-Offices-Directory/Community-Planning-and-Development/Building-Codes-Policies-and-Guides/Building-and-Fire-Code-Adoption-Process>

@@ -801,10 +801,10 @@ Wazuh is at `https://localhost:18444`, user `admin` with `wazuh_password`.
   of health check tries every blocked path on purpose, and the firewalls log
   each try. The check raises none of the range's own alerts in Malcolm.
 - A vendor session outside 06:00 to 19:00 on weekdays is a level 10 alert
-  (rules 100204, 100205, 100305, and 100306). The hours are in UTC, the zone of
-  every VM: in Denver that is midnight to 13:00 in summer. To use the hours of
-  your own zone, set `CM_WAZUH_TZ` in
-  `topology/phenix-injects/wazuh/cm-wazuh.env` (for example `America/Denver`)
+  (rules 100204, 100205, 100305, and 100306). The hours are the local time of the
+  plant, in Denver, and follow daylight saving time. They are real time, and not the
+  simulated time of the plant. To use another zone, set `CM_WAZUH_TZ` in
+  `topology/phenix-injects/wazuh/cm-wazuh.env` (for example `Europe/Berlin`)
   before you run `workflow apply`, which copies the file. To use other hours,
   change the `<time>` and `<weekday>` options in `cherrymountain_rules.xml` in
   the same directory.
@@ -857,10 +857,10 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2
 | Run | Name | What it does | Waits |
 |---:|---|---|---|
 | 0 | `vendor-maintenance` | A scripted vendor session uploads a PLC program again. The run makes sure that Wazuh and Malcolm saw it. Then it pauses for the analyst until someone ends the pause, as shown below | 8 min, then the analyst |
-| 1 | `baseline-brew-day` | Requests two brews and records their first half hour, with packet captures and exports. The brews go on after the run. On Mondays and Wednesdays they come on top of the two brews of 05:00 | 30 min |
+| 1 | `baseline-brew-day` | Requests two brews and records their first half hour, with packet captures and exports. On Mondays and Wednesdays they come on top of the two brews of 05:00. At its end the run withdraws those of its brews that have not started. A brew that runs goes on | 30 min |
 | 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads. Nothing needs a reset afterwards. In its shift, the packaging line runs again within ten minutes after the utility returns | 20 min |
 | 3 | `cellar-co2-leak` | Releases CO₂ at a fermenter, and makes sure that the purge fans and the alarm operate | 8 min |
-| 4 | `packaging-shift` | Jams packaging machines on a degraded field network. Start it while the line runs (**Execute** on the Packaging screen). The line runs in its shift ([the clock of the plant](#operate-the-plant-scada-fuxa)), with beer in the serving tank and the CO₂ supply open. If it does not run, a check fails the run before it changes anything. A jam of the line's own does that too: start the run again after it | 45 min |
+| 4 | `packaging-shift` | Jams packaging machines on a degraded field network. Start it while the line runs (**Execute** on the Packaging screen). The line runs in its shift ([the clock of the plant](#operate-the-plant-scada-fuxa)), with beer in the serving tank and the CO₂ supply open. If the line stands, for example for a jam of its own, the run waits for it, for 20 minutes at most (5 minutes if the line is stopped). Then it fails, says why, and has changed nothing | 45 min |
 
 The command returns only when the run is done. That is the time of its waits, and
 the time for the checks and the exports. The phenix server does the run, and the
@@ -877,10 +877,12 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2 -
 
 The **Cleanup** button of the run on its page in the phenix UI does the same. If
 phenix says that the SCORCH app is already running, wait some seconds and try again. The
-cleanup stage closes the utility breaker (run 2), removes the impairment of the
-field network (run 4), and stops the packet captures. The CO₂ release and the jams
-end by themselves after ten minutes at most. The brews that run 1 requested go on in
-every case. **Abort** on the Batch view ends them, with all other brews in the queue.
+cleanup stage withdraws the brews that have not started (run 1), closes the utility
+breaker (run 2), removes the impairment of the field network (run 4), and stops the
+packet captures. The CO₂ release and the jams end by themselves after ten minutes at
+most. A brew of run 1 that runs already is finished, about six hours after its start. To
+end it at once, press **Abort** and then **Reset** on the Batch view. That dumps the brew
+and removes all other brews from the queue.
 Run 0 changes nothing that needs a cleanup, and its upload goes on to its end in the
 PLC.
 
@@ -901,7 +903,8 @@ computer, with the tunneler of step 8 running:
 
 ```shell
 api=http://localhost:18080/api/v1
-curl -s -X POST -d '{"event":"start-batch","brews":1}' $api/events
+curl -s -X POST -d '{"event":"start-batch","brews":2,"batch_id":"training"}' $api/events
+curl -s -X POST -d '{"event":"withdraw-batch","batch_id":"training"}' $api/events
 curl -s -X POST -d '{"event":"utility-breaker","action":"open"}' $api/events
 curl -s -X POST -d '{"event":"utility-breaker","action":"close"}' $api/events
 curl -s -X POST -d '{"event":"co2-release","fv":"FV-102","rate":"high","duration":600}' $api/events
@@ -912,10 +915,16 @@ curl -s $api/kpis
 ```
 
 The API answers 202 to a good post. It answers 400 to a bad post and says
-why. The events are `start-batch`, `utility-breaker`, `genset-exercise`,
+why. The events are `start-batch`, `withdraw-batch` (takes back the brews of a
+`start-batch` that have not started), `utility-breaker`, `genset-exercise`,
 `chiller-fault`, `co2-release`, `co2-leak`, `gas-detection`,
 `refrigerant-leak`, `bess-thermal`, `jam`, `cip-panel`, and `weather-step`.
 [sim/README.md](sim/README.md) lists every parameter.
+
+A `co2-leak` with the rate `high` reaches the shutoff of the CO₂ supply within
+three minutes at `tank` and `draft`. At `filler`, in the large hall, it takes about 19
+minutes: give it a `duration` of 1800. A `low` leak stays in the first alarm tier
+everywhere.
 
 Then compare what occurred (cm-viz, ground truth) with what the trainees saw
 (FUXA, Malcolm, Wazuh).
@@ -948,7 +957,21 @@ docker exec phenix phenix experiment delete cherrymountain-lite
 - A stop writes its exports to a new folder in
   `/phenix/images/<experiment>/files/cherrymountain/`, named from the start
   time of the run (`20261224T220000Z`, in UTC). phenix does not remove these
-  folders. Delete the ones that you do not need.
+  folders, and `experiment delete` keeps them too. They are small, so you can
+  leave them. The size grows with the time that the range ran:
+
+  | Variant | After a day | After a week |
+  |---|---:|---:|
+  | `ci` | 0.4 MB | 3 MB |
+  | `lite` and `full` | 2 MB | 12 MB |
+
+  To delete a folder that you do not need:
+
+  ```shell
+  du -sh /phenix/images/cherrymountain-lite/files/cherrymountain/*
+  sudo rm -r /phenix/images/cherrymountain-lite/files/cherrymountain/20261224T220000Z
+  ```
+
 - Start with `workflow apply` or from the phenix page, and not with
   `phenix experiment start`. That command opens no forwards to the web pages,
   and the five-minute status refresh of the app does not run. If you used it,

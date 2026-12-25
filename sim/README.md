@@ -68,7 +68,11 @@ down), the request stays at the panel: it is logged as a warning after 5 minutes
 shows as `batch.panel.pending` in the ground truth, and the engine takes it when
 it returns. The autopilot does not adopt it, even if the PLC stops. The counters
 are 16-bit and wrap. Once the PLC has driven for 15 minutes, the brews that the
-autopilot had queued or was milling go to the panel too.
+autopilot had queued or was milling go to the panel too. The `withdraw-batch` event
+takes back the brews of a `batch_id` that have not started: out of the autopilot's
+queue, or with the panel's withdrawn counter (`panel.withdrawn`,
+`BH.BATCH.XI04.WITHDRAWN`), which the engine takes off its queue. A brew that has
+started is finished (DESIGN.md §9.6).
 
 **Who starts the packaging shift.** With no PLC writing, the built-in operator
 runs the shift (06:00 to 14:30 on weekdays) and commands the machines itself.
@@ -193,6 +197,7 @@ than 0 and at most 86,400):
 | Event | Parameters | Federate |
 |---|---|---|
 | `start-batch` | `brews` 1-4 (default 2), `batch_id`, `recipe` (`fire-of-the-phenix`). It queues brews for the autopilot; with plc-brewhouse in control it raises the panel's request counter, and the FUXA batch engine starts the brews | brewhouse |
+| `withdraw-batch` | `batch_id` (required): that of a `start-batch` event. Takes back its brews that have not started; a second one changes nothing | brewhouse |
 | `utility-breaker` | `action`: `open` or `close` (required) | power |
 | `genset-exercise` | `action`: `start` (default) or `stop`; `load_bank_kw` 0-100; `duration` under load, after the warm-up (default 1,800) | power |
 | `bess-thermal` | `action`: `start` (default) or `clear` | power |
@@ -200,7 +205,7 @@ than 0 and at most 86,400):
 | `refrigerant-leak` | `action`: `leak` (default), `repair`, or `recharge`; `rate`: `low`, `medium` (default), `high` | utilities |
 | `cip-panel` | `circuit`: `bh`, `fv101` to `fv104`, `bbt201`, `bbt202`, or `none` (default for a direct POST; the `plantevent` component requires it) | utilities |
 | `co2-release` | `fv` (required: a fermenter or bright tank of the variant, for example `FV-102`; case and hyphen do not matter); `rate`: `low`, `medium`, `high` (default; 2, 10, 40 g/s); `duration` (default 600) | cellar |
-| `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required); `rate` as above; `duration` (default 600). At `high`, `tank` and `draft` reach the supply shutoff at 30,000 ppm within about three minutes; `filler`, with its large exhaust, levels off near 13,500 ppm (tier 1) and never does | building |
+| `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required); `rate` as above; `duration` (default 600). `high` is 200 g/s at `filler`, where the leak is a broken 3/4 in branch. At `high`, `tank` and `draft` reach the supply shutoff at 30,000 ppm within about three minutes, and `filler`, in the large packaging hall, after about 19: give it a `duration` of 1800. A `low` leak stays in tier 1 (DESIGN.md §6.7) | building |
 | `gas-detection` | `action`: `fail` (default) or `restore` | building |
 | `jam` | `machine`: `rinser`, `filler`, `coder`, `labeler` (default), `packer`, `kegger` (`capper` and `depalletizer` are accepted as names for the filler and the rinser); `duration` (default 300) | packaging |
 | `weather-step` | `delta_f` -60 to 60 (required); `duration` (default 0: hold until the next step) | weather |

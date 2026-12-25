@@ -906,7 +906,7 @@ all three tier lamps are dark, neither purge fan is running, "Carbonation inhibi
 "Horns and strobes" are dark, and the three relay lamps (the cellar relay as plc-cellar
 reads it, the shutoff relay as the building drives it, and as plc-utilities reads it)
 are lit, which is healthy. The other areas are below: the bulk tank (525 ppm), the
-filler (527), and the cold room (1,337), with tier 1 dark.
+filler (597), and the cold room (1,337), with tier 1 dark.
 
 ![The Cellar points table](docs/examples/fuxa-scada-cellar-points.png)
 
@@ -940,7 +940,7 @@ lamp to what its relay does, with the building's own buttons (Run and Stop for e
 fan, Sound and Silence for the horns). The tier lamps and the horns are dark, neither
 purge fan is running, and the one relay lamp here ("Shutoff relay, as the
 building drives it") is lit, which is healthy. The other areas (the bulk tank at 525
-ppm, the filler at 527, the cold room at 1,337) and the area exhaust fans are on the
+ppm, the filler at 597, the cold room at 1,337) and the area exhaust fans are on the
 right. The plan has the vessels as plain gray circles: their own points belong to
 plc-cellar, so this screen has no ring or flag at a vessel. The values are read over
 BACnet/IP from three stand-in devices that serve the building federate's values. No
