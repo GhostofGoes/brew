@@ -342,7 +342,7 @@ def test_sample_fires_its_rule(wanted: list[int], line: str) -> None:
 def test_every_vendor_rule_has_a_sample() -> None:
     sampled = {rule for wanted, _ in samples() for rule in wanted}
     # Rules that need more than one log line, or a file integrity event, have no sample.
-    exempt = {100100, 100104, 100200, 100204, 100205, 100300, 100304, 100305, 100306, 100310, 100313, 100314, 100410}
+    exempt = {100100, 100104, 100106, 100200, 100204, 100205, 100300, 100304, 100305, 100306, 100310, 100313, 100314, 100410}
     missing = {r.id for r in RULES} - sampled - exempt
     assert not missing, f"no sample for rules {sorted(missing)}"
 
@@ -389,6 +389,15 @@ def test_the_scan_rule_counts_every_firewall_drop() -> None:
     assert all(order.index(r.id) < order.index(100104) for r in counted), "a cm_firewall rule is defined after 100104"
 
 
+def test_a_scan_through_the_vendor_tunnel_has_its_own_alert() -> None:
+    """dmz-vpn's drops are not in cm_firewall, so 100104 does not count them."""
+    drop, scan = RULES_BY_ID[100105], RULES_BY_ID[100106]
+    assert "cm_firewall" not in "".join(drop.values("group"))
+    assert scan.values("if_matched_sid") == ["100105"]
+    assert scan.frequency == 10 and "same_source_ip" in scan.options
+    assert scan.level >= drop.level  # the summary must not be the weaker alert
+
+
 AGENT_GROUPS: dict[str, tuple[str, ...]] = {
     "ops": ("scada-fuxa", "historian", "ews", "ot-svc"),
     "hmi": ("hmi-brewhouse", "hmi-packaging"),
@@ -417,15 +426,6 @@ def test_agent_conf_files_are_well_formed() -> None:
     assert {p.stem for p in (WAZUH / "agent-conf").glob("*.conf")} == set(AGENT_GROUPS)
 
 
-def test_every_agent_sends_its_authentication_log() -> None:
-    """Sign-ins reach the manager from auth.log: the enrollment hook removes the
-    journald reader the agent package configures (the same lines twice otherwise),
-    so without this entry no sign-in on a host would arrive at all."""
-    for group, agents in AGENT_GROUPS.items():
-        for agent in agents:
-            assert "/var/log/auth.log" in agent_localfiles(group, agent), agent
-    # dmz-vpn's kernel log is in syslog too: both would alert twice for one drop.
-    assert "/var/log/syslog" not in agent_localfiles("dmz", "dmz-vpn")
 def test_a_recording_that_grows_is_not_an_alert() -> None:
     """guacd writes a recording for as long as the session runs. A check of the size, the
     time, or a checksum reports every write as a change (Wazuh's rule 550, level 7)."""
@@ -437,6 +437,15 @@ def test_a_recording_that_grows_is_not_an_alert() -> None:
     assert checked == {"check_perm", "check_owner", "check_group", "check_inode"}
 
 
+def test_every_agent_sends_its_authentication_log() -> None:
+    """Sign-ins reach the manager from auth.log: the enrollment hook removes the
+    journald reader the agent package configures (the same lines twice otherwise),
+    so without this entry no sign-in on a host would arrive at all."""
+    for group, agents in AGENT_GROUPS.items():
+        for agent in agents:
+            assert "/var/log/auth.log" in agent_localfiles(group, agent), agent
+    # dmz-vpn's kernel log is in syslog too: both would alert twice for one drop.
+    assert "/var/log/syslog" not in agent_localfiles("dmz", "dmz-vpn")
     assert "/var/log/kern.log" in agent_localfiles("dmz", "dmz-vpn")
     assert "/var/log/syslog" in agent_localfiles("ops", "ews")
 
