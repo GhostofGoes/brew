@@ -33,6 +33,8 @@ def test_prestart_injects_every_ci_host(run_app: RunApp) -> None:
         "/etc/default/cm-openplc",
         "/usr/local/bin/cm-openplc-provision",
         "/etc/systemd/system/cm-openplc-provision.service",
+        "/usr/local/bin/cm-openplc-watch",
+        "/etc/systemd/system/cm-openplc-watch.service",
         "/etc/phenix/startup/70-openplc-provision.sh",
     ):
         assert dst in plc

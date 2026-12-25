@@ -153,6 +153,14 @@ spec:
       src: /phenix/injects/${BRANCH_NAME}/openplc/cm-openplc-provision.service
       dst: /etc/systemd/system/cm-openplc-provision.service
       permissions: "0644"
+    - description: start the program again after a watchdog stop
+      src: /phenix/injects/${BRANCH_NAME}/openplc/cm-openplc-watch.sh
+      dst: /usr/local/bin/cm-openplc-watch
+      permissions: "0755"
+    - description: unit of the watch
+      src: /phenix/injects/${BRANCH_NAME}/openplc/cm-openplc-watch.service
+      dst: /etc/systemd/system/cm-openplc-watch.service
+      permissions: "0644"
     - description: start provisioning after the network is up
       src: /phenix/injects/${BRANCH_NAME}/openplc/70-openplc-provision.sh
       dst: /etc/phenix/startup/70-openplc-provision.sh

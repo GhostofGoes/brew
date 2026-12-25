@@ -219,6 +219,8 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
     tests: list[dict[str, str]] = []
 
     if isinstance(md, OpenPlcHost):
+        # It starts a program again that the runtime's watchdog stopped.
+        processes.append("cm-openplc-watch")
         listeners.append(f":{OPENPLC_PORT}")
         nb: str = northbound(ctx, hostname, md)
         if nb == "modbus_slave":

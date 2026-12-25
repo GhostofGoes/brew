@@ -452,6 +452,18 @@ def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injecti
                 "provisioning unit",
             ),
             (
+                "cm-openplc-watch.sh",
+                "/usr/local/bin/cm-openplc-watch",
+                "0755",
+                "start the program again after a watchdog stop",
+            ),
+            (
+                "cm-openplc-watch.service",
+                "/etc/systemd/system/cm-openplc-watch.service",
+                "0644",
+                "unit of the watch",
+            ),
+            (
                 "70-openplc-provision.sh",
                 f"{STARTUP}/70-openplc-provision.sh",
                 "0755",
