@@ -5,10 +5,10 @@
 FUXA's and the kiosk's screens are flat colors and gray text, so a 256-color
 palette (no dithering) looks the same and takes about 40 % of the bytes. The size
 and every pixel's place are unchanged. The colors that cover the most pixels keep
-their exact value: a lamp or an alarm flag has few pixels in a picture of gray text,
-and a plain median cut turned a blue lamp gray. Only the edges of the text and of the
-shapes share what is left of the palette. The cm-viz pictures are 3D scenes and stay
-in full color.
+their exact value, and so do the bright ones that cover the most: an alarm flag has few
+pixels in a picture of gray text, and a plain median cut turned blue lamps gray and
+yellow flags orange. Only the edges of the text and of the shapes share what is left of
+the palette. The cm-viz pictures are 3D scenes and stay in full color.
 """
 
 from __future__ import annotations
@@ -19,20 +19,26 @@ from pathlib import Path
 from PIL import Image
 
 Color = tuple[int, int, int]
-#: Palette entries for the exact colors; the rest is for the edges.
-EXACT: int = 176
+#: Palette entries for the exact colors: the ones that cover the most pixels, and the
+#: ones that cover the most among the bright colors. The rest is for the edges.
+MOST_USED: int = 96
+MOST_COLORFUL: int = 96
 
 
 def palette_of(counts: dict[Color, int]) -> list[Color]:
-    """At most 256 colors: the most used ones, and a median cut of the others."""
+    """At most 256 colors: the most used, the most colorful, and a median cut of the others."""
     ranked: list[Color] = sorted(counts, key=lambda c: (-counts[c], c))
-    exact, others = ranked[:EXACT], ranked[EXACT:]
     if len(ranked) <= 256:
         return ranked
+    exact, others = ranked[:MOST_USED], ranked[MOST_USED:]
+    # Gray has no spread between its channels, and an alarm flag has nearly all there is.
+    others.sort(key=lambda c: (-counts[c] * (max(c) - min(c)) ** 2, c))
+    exact, others = exact + others[:MOST_COLORFUL], others[MOST_COLORFUL:]
+    room: int = 256 - len(exact)
     strip = Image.new("RGB", (len(others), 1))
     strip.putdata(others)
-    cut = strip.quantize(colors=256 - EXACT, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-    flat: list[int] = (cut.getpalette() or [])[: 3 * (256 - EXACT)]
+    cut = strip.quantize(colors=room, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    flat: list[int] = (cut.getpalette() or [])[: 3 * room]
     return exact + [(flat[k], flat[k + 1], flat[k + 2]) for k in range(0, len(flat) - 2, 3)]
 
 
