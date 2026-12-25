@@ -2641,10 +2641,10 @@ soh:
   wait: 5m
   skip_hosts: [isp-rtr, util-rtr, fw-edge, fw-ot]
   profiles:
-    rio: { processes: [ot-sim-cpu-module, ot-sim-modbus-module, ot-sim-io-module], listeners: [":502"] }
-    field: { processes: [ot-sim-cpu-module, ot-sim-modbus-module, ot-sim-io-module], listeners: [":502"] }
+    rio: { processes: [ot-sim-cpu-module, ot-sim-modbus-module, bin/ot-sim-io-module], listeners: [":502"] }
+    field: { processes: [ot-sim-cpu-module, ot-sim-modbus-module, bin/ot-sim-io-module], listeners: [":502"] }
     # The BACnet module is the script that the cherrymountain app injects.
-    bas: { processes: [ot-sim-cpu-module, cm_otsim_bacnet.py, ot-sim-io-module] }
+    bas: { processes: [ot-sim-cpu-module, cm_otsim_bacnet.py, bin/ot-sim-io-module] }
     fep: { processes: [ot-sim-cpu-module, ot-sim-dnp3-module, ot-sim-modbus-module], listeners: [":20000"] }
     dnp3-master: { processes: [ot-sim-cpu-module, ot-sim-dnp3-module] }
     plc: { listeners: [":8443"] }
@@ -2652,7 +2652,7 @@ soh:
     # pgrep -f no longer sees the command line it was started with.
     scada: { processes: ["^FUXA"], listeners: [":1881"] }
     historian: { listeners: [":8086", ":3000", ":1883"] }
-    sim: { processes: [cherrymountain_sim] }
+    sim: { processes: ["^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim"] }
     ews: { listeners: [":3389", ":22"] }
     jump: { listeners: [":443"], containers: [guacamole, guacd, postgres] }
     bbmd: { processes: [cm-bbmd] }

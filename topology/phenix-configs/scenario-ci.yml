@@ -179,8 +179,10 @@ spec:
         - ^FUXA
         sim-ctl:
         - helics_broker
+        # Not the member process of cm-federation, which has the same words later in its
+        # command line and stays while the federate is down.
         sim-process:
-        - cherrymountain_sim
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
       hostListeners:
         plc-cellar:
         - ":502"

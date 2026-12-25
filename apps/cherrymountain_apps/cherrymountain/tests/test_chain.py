@@ -46,6 +46,9 @@ USER_APPS: Final[dict[str, type[AppBase]]] = {
     "wireguard": Wireguard,
 }
 OTSIM_CONFIG: Final[str] = "/etc/ot-sim/config.xml"
+#: The federates that a simulation host runs, and the program that starts each one.
+FEDERATES: Final[str] = "/etc/cherrymountain/federates"
+MEMBER: Final[str] = "/usr/local/bin/cm-federation"
 
 
 def load(path: Path, branch: str) -> Any:
@@ -289,9 +292,13 @@ def test_the_health_check_looks_for_processes_that_an_ot_sim_device_runs(chain: 
     for host in chain.app("ot-sim")["hosts"]:
         name: str = host["hostname"]
         (config,) = [src for src, dst, _ in chain.injections()[name] if dst == OTSIM_CONFIG]
-        commands: list[str] = ["ot-sim-cpu-module"] + [
-            module.text or "" for module in ET.parse(config).getroot().iter("module")
-        ]
+        commands: list[str] = ["ot-sim-cpu-module"]
+        for module in ET.parse(config).getroot().iter("module"):
+            # A member of the federation starts the I/O module, which it finds on its
+            # PATH. The member stays while the module is down, so no pattern may match it.
+            member, runs, command = (module.text or "").rpartition(" -- ")
+            commands.append(f"/opt/otsim-venv/bin/{command}" if runs else command)
+            assert not runs or not [p for p in checks[name] if re.search(p, f"{member} -- {command}")]
         assert checks[name], (chain.variant, name)
         for pattern in checks[name]:
             assert any(re.search(pattern, c) for c in commands), (chain.variant, name, pattern)
@@ -325,6 +332,41 @@ def test_every_ot_sim_device_keeps_one_config(chain: Chain) -> None:
             assert len(root.findall("bacnet")) == 1
         else:
             assert modules == expected, (chain.variant, name)
+
+
+def test_every_federate_is_a_member_of_the_federation(chain: Chain) -> None:
+    """One federate that nobody starts again leaves the whole plant without values
+    (DESIGN.md 15.9). plantgen's helics.json names all of them."""
+    helics: dict[str, Any] = json.loads(
+        (ROOT / "plant/generated" / chain.variant / "helics.json").read_text()
+    )
+    hub: str = helics["broker"]["address"]
+    members: list[str] = []
+    for host, injections in chain.injections().items():
+        files: dict[str, tuple[str, str]] = {dst: (src, mode) for src, dst, mode in injections}
+        found: list[str] = []
+        if FEDERATES in files:
+            found += Path(files[FEDERATES][0]).read_text().split()
+        if OTSIM_CONFIG in files:
+            root: ET.Element = ET.parse(files[OTSIM_CONFIG][0]).getroot()
+            for module in root.iterfind("cpu/module[@name='i/o']"):
+                name = root.findtext("io/federate-name") or ""
+                assert module.text == (
+                    f"/usr/bin/python3 -I {MEMBER} member --coordinator {hub} {name}"
+                    " -- ot-sim-io-module {{config_file}}"
+                ), (chain.variant, host)
+                assert root.findtext("io/broker-endpoint") == hub, (chain.variant, host)
+                found.append(name)
+        coordinator: bool = host == helics["broker"]["host"]
+        assert (MEMBER in files) is (bool(found) or coordinator), (chain.variant, host)
+        if MEMBER in files:
+            assert files[MEMBER][1] == "0755", (chain.variant, host)
+        assert ("/etc/systemd/system/cm-federation.service" in files) is coordinator
+        members += found
+    named: list[str] = list(helics["federates"])
+    named += [f["federate_name"] for f in helics["io_federates"].values()]
+    assert sorted(members) == sorted(named)
+    assert len(members) == helics["federate_count"]
 
 
 def test_a_start_after_a_changed_setting_leaves_no_old_file(

@@ -23,6 +23,8 @@ from plantgen.wgkeys import derive, public_key, x25519
 
 VARIANTS: list[str] = list(load_file(DEFAULT_PLANT).variants)
 GENERATED: Path = DEFAULT_PLANT.parent / "generated"
+#: What finds a federate of the simulation and nothing else (pgrep -f).
+FEDERATE_PROCESS: str = "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim"
 
 
 @pytest.fixture(scope="module")
@@ -465,7 +467,7 @@ def test_soh_flows(full_files: dict[str, str]) -> None:
     assert ("scada-fuxa", "bas-vent|IF0", "udp", 47808) in flows
     assert ("dmz-jump", "ews|IF0", "tcp", 3389) in flows
     assert {"fw-ot", "fw-edge", "isp-rtr", "util-rtr"} <= set(soh["skipHosts"])
-    assert soh["hostProcesses"]["sim-ctl"] == ["cherrymountain_sim", "helics_broker"]
+    assert soh["hostProcesses"]["sim-ctl"] == [FEDERATE_PROCESS, "helics_broker"]
     # FUXA renames its process once it listens, so its command line does not find it.
     assert soh["hostProcesses"]["scada-fuxa"] == soh["hostProcesses"]["bas-fuxa"] == ["^FUXA"]
 
@@ -479,6 +481,23 @@ def test_the_scenarios_look_for_fuxa_only_by_its_process_name(variant: str) -> N
     fuxa: dict[str, Any] = {h: p for h, p in soh["hostProcesses"].items() if h.endswith("-fuxa")}
     assert "scada-fuxa" in fuxa
     assert all(patterns == ["^FUXA"] for patterns in fuxa.values()), fuxa
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_scenarios_do_not_take_the_member_process_for_its_federate(variant: str) -> None:
+    """cm-federation has the command of the federate that it starts in its own command line,
+    and stays while the federate is down (DESIGN.md 15.9)."""
+    path: Path = DEFAULT_PLANT.parents[1] / "phenix-configs" / f"scenario-{variant}.yml"
+    apps: list[dict[str, Any]] = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["apps"]
+    (soh,) = [a["metadata"] for a in apps if a["name"] == "soh"]
+    federate = "/opt/cherrymountain/venv/bin/python -m cherrymountain_sim --federate cellar"
+    assert re.search(FEDERATE_PROCESS, federate)
+    assert FEDERATE_PROCESS in soh["hostProcesses"]["sim-process"]
+    member = "/usr/bin/python3 -I /usr/local/bin/cm-federation member --coordinator 172.16.10.1 cellar --"
+    for host, patterns in soh["hostProcesses"].items():
+        for command in (federate, "ot-sim-io-module /etc/ot-sim/config.xml"):
+            found = [p for p in patterns if re.search(p, f"{member} {command}")]
+            assert not found, (host, found)
 
 
 def test_the_documents_give_the_counts_of_the_database() -> None:

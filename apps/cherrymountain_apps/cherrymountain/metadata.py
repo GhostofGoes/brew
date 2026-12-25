@@ -95,6 +95,10 @@ class SimCtl(Closed):
     viz_port: Port = 8090
 
 
+#: Where the coordinator of the federation listens on sim-ctl (cm_federation.py).
+FEDERATION_PORT: int = 23406
+
+
 class MgmtPolicy(Closed):
     """The nftables policy on every MGMT member (DESIGN.md 10.1)."""
 
@@ -103,7 +107,9 @@ class MgmtPolicy(Closed):
     #: name (phenix does not rename NICs): the startup hook finds the device by
     #: the host's MGMT address.
     interface: Interface = "mgmt"
-    #: HELICS zmq broker ports on sim-ctl (the default zmq core ports).
+    #: HELICS zmq broker ports on sim-ctl (the default zmq core ports; 3.6.1 uses the
+    #: first two). The policy always adds the coordinator's, 23406
+    #: (:data:`FEDERATION_PORT`).
     broker_ports: Annotated[list[Port], Field(min_length=1)] = Field(
         default_factory=lambda: [23404, 23405, 23406]
     )
@@ -116,6 +122,15 @@ class MgmtPolicy(Closed):
     federate_port_max: Port = 23999
     #: Hosts with a MGMT NIC that keep no policy.
     exclude: list[Hostname] = Field(default_factory=list)
+
+
+class Federation(Closed):
+    """The coordinator of the HELICS federation on sim-ctl (DESIGN.md 15.9)."""
+
+    #: Form the federation again by itself when a member was lost. ``false`` leaves
+    #: it to ``cm-federation restart`` on sim-ctl, for an exercise in which a lost
+    #: device has to stay lost.
+    automatic: bool = True
 
 
 class Historian(Closed):
@@ -321,6 +336,7 @@ class AppMetadata(Block):
     source_dir: SafeAbsPath = "/phenix/topologies/cherrymountain-brewery"
     sim_ctl: SimCtl = Field(default_factory=SimCtl)
     mgmt: MgmtPolicy = Field(default_factory=MgmtPolicy)
+    federation: Federation = Field(default_factory=Federation)
     historian: Historian = Field(default_factory=Historian)
     wazuh: Wazuh | None = None
     secrets: Secrets = Field(default_factory=Secrets)

@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict
 from . import brand
 from .credentials import RangeSecrets, host_keys, totp_secret, write_private
 from .metadata import (
+    FEDERATION_PORT,
     AppMetadata,
     EwsHost,
     FuxaHost,
@@ -719,18 +720,72 @@ def helics_annotation(ctx: Context, count: int) -> list[dict[str, Any]]:
     ]
 
 
+#: The program of both sides (phenix-injects/sim/cm_federation.py), and how a host
+#: starts the member process of a federate.
+FEDERATION_BIN: Final[str] = "/usr/local/bin/cm-federation"
+FEDERATION_MEMBER: Final[str] = f"/usr/bin/python3 -I {FEDERATION_BIN} member --coordinator"
+
+
+def federation_program(ctx: Context, hostname: str) -> list[Injection]:
+    """cm-federation, for sim-ctl and every host with a federate."""
+    return _shared(
+        ctx,
+        hostname,
+        "sim",
+        [("cm_federation.py", FEDERATION_BIN, "0755", "forms the HELICS federation again when a member was lost")],
+    )
+
+
+def render_federation(ctx: Context, hostname: str, out: Path) -> list[Injection]:
+    """The coordinator on sim-ctl, next to the root broker (DESIGN.md 15.9)."""
+    automatic: str = "yes" if ctx.app.federation.automatic else "no"
+    return [
+        Injection(
+            src=write(out / "cm-federation.env", env_file({"CM_FEDERATION_AUTOMATIC": automatic})),
+            dst="/etc/default/cm-federation",
+            description="federation coordinator settings",
+        ),
+        *_packaged(
+            ctx,
+            hostname,
+            [
+                (
+                    ("systemd", "cm-federation.service"),
+                    "/etc/systemd/system/cm-federation.service",
+                    "0644",
+                    "federation coordinator unit",
+                ),
+                (
+                    ("scripts", "59-cm-federation.sh"),
+                    f"{STARTUP}/59-cm-federation.sh",
+                    "0755",
+                    "start the coordinator before the federates",
+                ),
+            ],
+        ),
+    ]
+
+
 def render_sim(
     ctx: Context, hostname: str, md: SimCtlHost | SimFederateHost
 ) -> list[Injection]:
     out: Path = ctx.host_dir(hostname) / "sim"
-    truth: list[Injection] = []
+    common: list[Injection] = [
+        *federation_program(ctx, hostname),
+        Injection(
+            src=copy(ctx.sources.generated_file("helics.json"), out / "helics.json"),
+            dst=f"{CONF_DIR}/helics.json",
+            description="plantgen HELICS config",
+        ),
+    ]
     if isinstance(md, SimCtlHost):
+        common += render_federation(ctx, hostname, out)
         helics: Any = ctx.sources.generated_json("helics.json")
         gt: Any = helics.get("ground_truth") if isinstance(helics, dict) else None
         if gt:
             # cm-sim starts OpenSearch and Grafana only where this file exists
             # (DESIGN.md 9.5, 15.7); the ci variant has no ground truth.
-            truth.append(
+            common.append(
                 Injection(
                     src=write(
                         out / "ground-truth.env",
@@ -751,8 +806,8 @@ def render_sim(
             )
             # The brand: Grafana's images, and the dashboard with the brand's series
             # colors (the image no longer carries a dashboard of its own).
-            truth += brand_grafana(ctx, hostname)
-            truth.append(
+            common += brand_grafana(ctx, hostname)
+            common.append(
                 Injection(
                     src=write(
                         out / "cm-ground-truth.json",
@@ -764,16 +819,11 @@ def render_sim(
             )
     federates: list[str] = ctx.federates_of(hostname, md)
     if not federates:
-        return truth
+        return common
     broker: str = ctx.ip(ctx.app.sim_ctl.hostname, ctx.app.mgmt.interface)
     level: str = md.log_level if isinstance(md, SimFederateHost) else "INFO"
     injects: list[Injection] = [
-        *truth,
-        Injection(
-            src=copy(ctx.sources.generated_file("helics.json"), out / "helics.json"),
-            dst=f"{CONF_DIR}/helics.json",
-            description="plantgen HELICS config",
-        ),
+        *common,
         Injection(
             src=write(out / "federates", "\n".join(federates) + "\n"),
             dst=f"{CONF_DIR}/federates",
@@ -1465,7 +1515,9 @@ BACNET_MODULE: Final[str] = "/usr/local/lib/cm-otsim/cm_otsim_bacnet.py"
 #: modules also holds BACpypes3 (cm-otsim image).
 BACNET_COMMAND: Final[str] = f"/opt/otsim-venv/bin/python -I {BACNET_MODULE} {{{{config_file}}}}"
 #: Process patterns of the two modules this app adds, for SoH.
-BACNET_PROCESSES: Final[tuple[str, ...]] = ("ot-sim-io-module", "cm_otsim_bacnet.py")
+#: The I/O module's is not the member process's, which has the module's bare name in its
+#: command line.
+BACNET_PROCESSES: Final[tuple[str, ...]] = ("bin/ot-sim-io-module", "cm_otsim_bacnet.py")
 
 
 def bacnet_endpoint(ctx: Context, hostname: str) -> Any:
@@ -1582,20 +1634,34 @@ def add_bacnet(config_xml: str, io: ET.Element, bacnet: ET.Element) -> str:
     return ET.tostring(root, encoding="unicode") + "\n"
 
 
+def add_member(config_xml: str, coordinator: str) -> str:
+    """config.xml with the I/O module under cm-federation, which starts it when it may
+    join the federation and again in every later one (DESIGN.md 15.9). A device
+    without an I/O module stays as it is. Idempotent."""
+    root: ET.Element = ET.fromstring(config_xml)
+    module: ET.Element | None = root.find("cpu/module[@name='i/o']")
+    name: str | None = root.findtext("io/federate-name")
+    if module is None or not name:
+        return config_xml
+    if not str(module.text).startswith(FEDERATION_MEMBER):
+        module.text = f"{FEDERATION_MEMBER} {coordinator} {name} -- {module.text}"
+    ET.indent(root)
+    return ET.tostring(root, encoding="unicode") + "\n"
+
+
 def render_otsim(ctx: Context, hostname: str, md: RioHost, rendered: str | None) -> list[Injection]:
     """What this app adds to an ot-sim device that the ot-sim app cannot
-    render: the telnet module, and for a BACnet controller the I/O and BACnet
-    modules. ``rendered`` is the config.xml the ot-sim app injected."""
+    render: the member process of the I/O module, the telnet module, and for a BACnet
+    controller the I/O and BACnet modules. ``rendered`` is the config.xml the ot-sim
+    app injected."""
     bacnet: bool = bacnet_endpoint(ctx, hostname) is not None
-    if md.telnet is None and not bacnet:
-        return []
     if rendered is None:
         if bacnet:
             raise SourceError(
                 "the ot-sim app injected no config.xml for this BACnet device; "
                 "the scenario must list ot-sim before cherrymountain"
             )
-        logger.warning(f"{hostname}: no ot-sim config.xml injection; the telnet module was not added")
+        logger.warning(f"{hostname}: no ot-sim config.xml injection; nothing was added to it")
         return []
     text: str = Path(rendered).read_text(encoding="utf-8")
     added: list[str] = []
@@ -1613,11 +1679,18 @@ def render_otsim(ctx: Context, hostname: str, md: RioHost, rendered: str | None)
             "otsim",
             [("cm_otsim_bacnet.py", BACNET_MODULE, "0644", "ot-sim BACnet module")],
         )
+    federated: str = add_member(text, ctx.ip(ctx.app.sim_ctl.hostname, ctx.app.mgmt.interface))
+    if federated != text:
+        text = federated
+        added.append("federation member")
+        injects += federation_program(ctx, hostname)
+    if not added:
+        return []
     return [
         Injection(
             src=write(ctx.host_dir(hostname) / "ot-sim-config.xml", text),
             dst=OTSIM_CONFIG,
-            description=f"ot-sim config with the {' and '.join(added)} modules",
+            description=f"ot-sim config with {', '.join(added)}",
         ),
         *injects,
     ]
@@ -1897,7 +1970,9 @@ def render_mgmt(ctx: Context) -> dict[str, list[Injection]]:
             f"{hub} has no {policy.interface} interface; the MGMT policy needs the broker's address"
         )
     peers: list[str] = sorted(set(members.values()))
-    broker_ports: str = ", ".join(str(p) for p in sorted(set(policy.broker_ports)))
+    broker_ports: str = ", ".join(
+        str(p) for p in sorted({*policy.broker_ports, FEDERATION_PORT})
+    )
     if policy.federate_port_min > policy.federate_port_max:
         raise SourceError("metadata.mgmt.federatePortMin is above federatePortMax")
     federate_ports: str = f"{policy.federate_port_min}-{policy.federate_port_max}"

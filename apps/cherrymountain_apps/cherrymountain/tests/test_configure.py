@@ -82,7 +82,8 @@ def test_configure_writes_soh_profiles(run_app: RunApp) -> None:
         "ot-sim-modbus-module",
     ]
     sim_ctl = host_md(app, "sim-ctl").sohProfile
-    assert sim_ctl.processes == ["helics_broker"]
+    # The broker, and the coordinator that every federate waits for.
+    assert sim_ctl.processes == ["helics_broker", "cm-federation.serve"]
     # rio-cellar and sim-process each run a federate. sim-ctl runs none in ci, so
     # its own address is not counted (the full variant adds it: test_full.py).
     assert "want=2" in sim_ctl.customTests[0].testScript

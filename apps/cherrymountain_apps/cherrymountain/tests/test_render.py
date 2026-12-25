@@ -21,6 +21,7 @@ from box import Box
 
 from cherrymountain_apps.cherrymountain import render
 from cherrymountain_apps.cherrymountain.metadata import (
+    FEDERATION_PORT,
     FuxaHost,
     GuacamoleHost,
     HistorianHost,
@@ -432,6 +433,19 @@ def test_mgmt_federate_ports_cover_what_helics_assigns(ctx: Context) -> None:
     for injects in render.render_mgmt(ctx).values():
         rules = Path(by_dst(injects)["/etc/cherrymountain/nftables-mgmt.nft"].src).read_text()
         assert f"tcp dport {policy.federate_port_min}-{policy.federate_port_max} accept" in rules
+
+
+def test_the_mgmt_policy_opens_the_port_of_the_coordinator(ctx: Context) -> None:
+    """Both programs name it: cm_federation.py listens there, and no federate joins
+    without it, whatever ports a scenario gives the broker."""
+    source = (ROOT / "phenix-injects" / "sim" / "cm_federation.py").read_text()
+    assert f"\nPORT: int = {FEDERATION_PORT}\n" in source
+    ctx.app.mgmt.broker_ports = [23404, 23405]
+    hub = ctx.app.sim_ctl.hostname
+    for host, injects in render.render_mgmt(ctx).items():
+        rules = Path(by_dst(injects)["/etc/cherrymountain/nftables-mgmt.nft"].src).read_text()
+        side = "ip saddr @peers" if host == hub else f"ip daddr {ctx.ip(hub, 'mgmt')}"
+        assert f"{side} tcp dport {{ 23404, 23405, {FEDERATION_PORT} }} accept" in rules
 
 
 def test_the_mgmt_policy_lets_in_nothing_that_it_does_not_name(ctx: Context) -> None:

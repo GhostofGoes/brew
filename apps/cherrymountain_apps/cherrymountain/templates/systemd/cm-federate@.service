@@ -2,10 +2,10 @@
 Description=CherryMountain HELICS federate %i
 Documentation=file:///etc/cherrymountain/helics.json
 # phenix startup scripts, not systemd, configure the network, so
-# network-online.target would not mean anything here. The federate retries
-# until the root broker (started by the helics app on sim-ctl) accepts it.
+# network-online.target would not mean anything here. cm-federation waits for the
+# coordinator on sim-ctl, starts the federate when it may join, and starts it again
+# in every later federation (DESIGN.md 15.9).
 After=network.target
-# Never give up while the federation forms: the broker may start late.
 StartLimitIntervalSec=0
 
 [Service]
@@ -15,18 +15,14 @@ Type=exec
 EnvironmentFile=/etc/default/cm-federate-%i
 Environment=LD_LIBRARY_PATH=/usr/local/lib
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/opt/cherrymountain/venv/bin/python -m cherrymountain_sim --config ${CM_HELICS_CONFIG} --federate %i --broker-address ${HELICS_BROKER_ADDRESS} --log-level ${CM_LOG_LEVEL}
+ExecStart=/usr/bin/python3 -I /usr/local/bin/cm-federation member --coordinator ${HELICS_BROKER_ADDRESS} --end-signal USR1 %i -- /opt/cherrymountain/venv/bin/python -m cherrymountain_sim --config ${CM_HELICS_CONFIG} --federate %i --broker-address ${HELICS_BROKER_ADDRESS} --state-dir /var/lib/cm-federate-%i --log-level ${CM_LOG_LEVEL}
 Restart=on-failure
 RestartSec=5
-# The federate failed in the running federation, or was refused: by the running
-# federation, or because it had joined before and died while the federation
-# formed. HELICS lets nobody back in, and a start that the running federation
-# refuses also costs it the federate that had joined first: only a restart of the
-# whole federation helps (DESIGN.md 15.9).
-RestartPreventExitStatus=3
-# On SIGTERM the federate finishes its step, leaves the federation, and sends
-# its last ground truth.
+# On SIGTERM the federate finishes its step, saves its state, leaves the federation,
+# and sends its last ground truth.
 TimeoutStopSec=45
+# The saved state: the plant goes on from it in the next federation.
+StateDirectory=cm-federate-%i
 
 # Hardening, as cm-cellar.service. MemoryDenyWriteExecute is left off because
 # the HELICS library is loaded through ctypes, which can need executable memory.

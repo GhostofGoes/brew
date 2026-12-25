@@ -80,12 +80,35 @@ done
 echo "simulation-bad ${{reply}}"
 """
 
+#: The command line of a federate. cm-federation, which starts it and stays while it is
+#: down, has the same words later in its own.
+FEDERATE_PROCESS: Final[str] = "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim.*--federate"
+
+#: The coordinator on sim-ctl; every other host runs the same file as a member.
+FEDERATION_PROCESS: Final[str] = "cm-federation.serve"
+
+#: The federation has every member that it started with (cm_federation.py), and no
+#: reason to form again. It says how often it did: the plant is whole again after that,
+#: and the white cell should know.
+FEDERATION_WHOLE: Final[str] = """\
+while :; do
+  reply=$(/usr/local/bin/cm-federation status 2>&1)
+  bad=0
+  for part in '"phase": "running"' '"waiting": []' '"missing": []' '"problems": []'; do
+    case "${reply}" in *"${part}"*) ;; *) bad=1 ;; esac
+  done
+  [ "${bad}" = 1 ] || { echo "federation-whole, formed again $(grep -c '"reason"' <<<"${reply}") times"; exit 0; }
+  [ "${SECONDS}" -lt 240 ] || break
+  sleep 5
+done
+echo "federation-broken ${reply}"
+"""
+
 #: Every federate of the host keeps its process. One that fails before the
-#: federation has formed ends within seconds, and systemd starts it again, so a
-#: look at the process list finds it most of the time. One that the running
-#: federation lost stays down. cm-<name>.service is the ci topology's unit.
+#: federation has formed ends within seconds and is started again, so a look at the
+#: process list finds it most of the time.
 FEDERATES_STEADY: Final[str] = """\
-pids() {{ for f in {names}; do echo "$f $(systemctl show -P MainPID "cm-federate@$f.service" "cm-$f.service" | sort -n | tail -1)"; done; }}
+pids() {{ for f in {names}; do echo "$f $(pgrep -o -f "{process} $f " || echo 0)"; done; }}
 before=$(pids); sleep 45; after=$(pids)
 if [ "${{before}}" = "${{after}}" ] && ! grep -q ' 0$' <<<"${{after}}"; then echo "federates-steady"; else echo "federates-restarting" ${{before}} "then" ${{after}}; fi
 """
@@ -205,9 +228,9 @@ def _federate_checks(names: list[str]) -> tuple[list[str], list[dict[str, str]]]
     they stay up."""
     if not names:
         return [], []
-    steady: str = FEDERATES_STEADY.format(names=" ".join(map(shlex.quote, names)))
+    steady: str = FEDERATES_STEADY.format(names=" ".join(map(shlex.quote, names)), process=FEDERATE_PROCESS)
     return (
-        [f"cherrymountain_sim.*--federate.{name}" for name in names],
+        [f"{FEDERATE_PROCESS}.{name}" for name in names],
         [_test("helics-federates-steady", steady, "federates-steady")],
     )
 
@@ -271,6 +294,7 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
     elif isinstance(md, SimCtlHost):
         processes.append("helics_broker")
         listeners.append(f":{ctx.app.mgmt.broker_ports[0]}")
+        processes.append(FEDERATION_PROCESS)
         want: int = expected_federate_hosts(ctx)
         if want:
             tests.append(
@@ -280,6 +304,7 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
                     "federates-ok",
                 )
             )
+            tests.append(_test("helics-federation-whole", FEDERATION_WHOLE, "federation-whole"))
         federates: list[str] = ctx.federates_of(hostname, md)
         patterns, steady = _federate_checks(federates)
         processes += patterns

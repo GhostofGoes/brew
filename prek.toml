@@ -385,7 +385,7 @@ additional_dependencies = [
     "pytest==9.2.0",
     "pyzmq==27.3.0",
 ]
-files = '^(tests/(bacnet|otsim)/|topology/phenix-injects/otsim/|images/cm-otsim\.yml$)'
+files = '^(tests/(bacnet|otsim)/|topology/phenix-injects/(otsim|sim)/|images/cm-otsim\.yml$)'
 pass_filenames = false
 priority = "check"
 
@@ -472,7 +472,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(sim/|topology/plant/generated/|topology/recipes/|plc/|topology/fuxa/|topology/phenix-injects/(openplc|brand)/|topology/phenix-configs/scenario-full\.yml$)'
+files = '^(sim/|topology/plant/generated/|topology/recipes/|plc/|topology/fuxa/|topology/phenix-injects/(openplc|brand|sim)/|topology/phenix-configs/scenario-full\.yml$)'
 pass_filenames = false
 priority = "check"
 

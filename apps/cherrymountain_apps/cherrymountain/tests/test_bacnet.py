@@ -91,7 +91,10 @@ def test_bacnet_controllers_get_the_io_and_bacnet_modules(chain: Chain) -> None:
             m.get("name"): m.text for m in root.find("cpu").findall("module")  # type: ignore[union-attr]
         }
         assert list(modules) == ["backplane", "i/o", "bacnet"]
-        assert modules["i/o"] == "ot-sim-io-module {{config_file}}"
+        assert modules["i/o"] == (
+            "/usr/bin/python3 -I /usr/local/bin/cm-federation member"
+            f" --coordinator 172.16.10.1 {host} -- ot-sim-io-module {{{{config_file}}}}"
+        )
         assert modules["bacnet"] == (
             "/opt/otsim-venv/bin/python -I /usr/local/lib/cm-otsim/cm_otsim_bacnet.py {{config_file}}"
         )
@@ -233,7 +236,7 @@ def test_soh_checks_the_modules_and_the_listener(run_app: RunApp, full: dict[str
     app = run_app("configure", exp=full)
     for host in BAS:
         profile: Any = next(h for h in app.app.hosts if h.hostname == host).metadata.sohProfile
-        assert list(profile.processes) == ["ot-sim-cpu-module", "ot-sim-io-module", "cm_otsim_bacnet.py"]
+        assert list(profile.processes) == ["ot-sim-cpu-module", "bin/ot-sim-io-module", "cm_otsim_bacnet.py"]
         assert list(profile.listeners) == [":47808"]
     modbus: Any = next(h for h in app.app.hosts if h.hostname == "rio-cellar").metadata.sohProfile
     assert "cm_otsim_bacnet.py" not in modbus.processes

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import stat
 import zipfile
 from pathlib import Path
@@ -216,6 +217,31 @@ def test_sim_federate_env(run_app: RunApp) -> None:
     ).read_text()
     assert "HELICS_BROKER_ADDRESS=172.16.10.1" in env
     assert "CM_HELICS_CONFIG=/etc/cherrymountain/helics.json" in env
+
+
+@pytest.mark.parametrize("automatic", [True, False])
+def test_the_coordinator_of_the_federation(
+    run_app: RunApp, experiment: dict[str, Any], automatic: bool
+) -> None:
+    """It is on sim-ctl before the federates of any host and before the broker, reads the
+    names of the federates from plantgen's config, and does what the scenario says about
+    restarts by itself."""
+    md = app_block(experiment)["metadata"]
+    if not automatic:
+        md["federation"] = {"automatic": False}
+    hub = injections(run_app("pre-start", exp=experiment), "sim-ctl")
+    env = Path(hub["/etc/default/cm-federation"].src).read_text().splitlines()
+    assert f"CM_FEDERATION_AUTOMATIC={'yes' if automatic else 'no'}" in env
+    unit = Path(hub["/etc/systemd/system/cm-federation.service"].src).read_text()
+    command = next(li for li in unit.splitlines() if li.startswith("ExecStart="))
+    assert "--automatic ${CM_FEDERATION_AUTOMATIC}" in command
+    for path in re.findall(r"/etc/cherrymountain/\S+|/usr/local/bin/\S+", command):
+        assert path in hub
+    # The broker that it started goes on without it.
+    assert "KillMode=process" in unit
+    hook = "/etc/phenix/startup/59-cm-federation.sh"
+    assert "cm-federation.service" in Path(hub[hook].src).read_text()
+    assert hub[hook].permissions == "0755"
 
 
 def test_ci_has_no_ground_truth(run_app: RunApp) -> None:
