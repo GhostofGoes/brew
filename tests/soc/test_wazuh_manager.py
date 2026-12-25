@@ -75,8 +75,7 @@ def test_the_selftest_passes(manager: str) -> None:
         capture_output=True, text=True, timeout=540, check=False,
     )
     assert selftest.returncode == 0, selftest.stdout + selftest.stderr
-    samples = [line for line in (INJECTS / "wazuh" / "samples.txt").read_text().splitlines() if line and not line.startswith("#")]
-    assert selftest.stdout.count("PASS: ") == len(samples)
+    assert selftest.stdout.count("PASS: ") == len(samples())
 
 
 @pytest.mark.parametrize(
