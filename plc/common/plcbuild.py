@@ -181,7 +181,13 @@ END_CONFIGURATION
 
 
 def without_comments(source: str) -> str:
-    return re.sub(r"\(\*.*?\*\)", "", source, flags=re.DOTALL)
+    """The source as strucpp reads it: ``(* *)`` comments can hold others, and
+    ``//`` comments out the rest of a line."""
+    inner: str = r"\(\*(?:(?!\(\*|\*\)).)*\*\)"
+    found: int = 1
+    while found:
+        source, found = re.subn(inner, "", source, flags=re.DOTALL)
+    return re.sub(r"//.*", "", source)
 
 
 def assigned(statements: str, var: str) -> bool:

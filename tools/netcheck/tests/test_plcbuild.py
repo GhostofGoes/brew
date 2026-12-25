@@ -78,7 +78,14 @@ def test_an_assignment_counts_in_any_case_and_place(body: str) -> None:
 
 @pytest.mark.parametrize(
     "body",
-    ["", "  (* XV01_CMD := run; *)", "  (* off for now:\n  XV01_CMD := run;\n  *)", "  valve.XV01_CMD := run;"],
+    [
+        "",
+        "  (* XV01_CMD := run; *)",
+        "  (* off for now:\n  XV01_CMD := run;\n  *)",
+        "  (* off (* for now *) XV01_CMD := run; *)",
+        "  // XV01_CMD := run;",
+        "  valve.XV01_CMD := run;",
+    ],
 )
 def test_an_output_that_no_statement_assigns_is_refused(body: str) -> None:
     """The PLC would hold it at 0. An initial value is no assignment."""
