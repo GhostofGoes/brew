@@ -163,7 +163,7 @@ def test_long_autopilot_carbonation_trips_neither_alarm_nor_psv(
     bbt-pressure-high limit, no relief valve lifts, and the beer carbonates to
     what is reachable (the stone limit is computed at the temperature setpoint,
     so the glycol hysteresis does not move it)."""
-    import cherrymountain_sim.federate as federate
+    from cherrymountain_sim import federate
 
     monkeypatch.setattr(federate, "AUTO_CARB_VOL", target)
     alarm = _bbt_high_alarm_psia()

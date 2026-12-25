@@ -1,6 +1,7 @@
-# Dependabot keeps the pinned GitHub Actions and the base image of the dev
-# container current. The prek hook versions are in prek.toml
-# (`prek update`), and the Python and Node pins of the hooks are there too.
+# Dependabot keeps the pinned GitHub Actions, the base image of the dev
+# container, and the feature in .devcontainer/devcontainer-lock.json current.
+# The prek hook versions are in prek.toml (`prek update`), and the Python and
+# Node pins of the hooks are there too.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -25,9 +26,17 @@ updates:
     commit-message:
       prefix: chore(devcontainer)
     # The base image moves to a newer Ubuntu release by hand: the versions of
-    # the apt packages (Node, Python, systemd) come from the release.
+    # the apt packages (Python, systemd, Suricata) come from the release.
     ignore:
       - dependency-name: ubuntu
         update-types:
           - version-update:semver-major
           - version-update:semver-minor
+  - package-ecosystem: devcontainers
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 30
+    commit-message:
+      prefix: chore(devcontainer)

@@ -158,10 +158,10 @@ start.
   Not covered: the real-time mode with its forced grants, and the twelve ot-sim
   I/O modules in the same federation. It needs a machine for a day, and no VM.
 - **A 10-minute memory soak of FUXA** ([§12.2](DESIGN.md#122-fuxa-two-instances)).
-- **Tests that CI does not run:** the Docker integration test of the ci slice,
-  `build_zip.sh --check`, the pcap replays through Suricata and Zeek, the log
-  samples in a Wazuh manager, the compiled-program tests (they need Node, strucpp,
-  and g++), and cm-viz's browser test ([§17](DESIGN.md#17-testing-and-validation)).
+- **Tests that CI does not run:** the Docker tests of the ci slice (about 10
+  minutes for its images alone) and of the program ZIPs in OpenPLC, and cm-viz's
+  browser test, which needs a job of its own with Playwright and Chromium
+  ([§17](DESIGN.md#17-testing-and-validation)).
 - **Brewtarget** as a second check of the IBU model, which is compared with
   the published Tinseth formula only.
 

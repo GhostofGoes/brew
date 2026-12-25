@@ -30,13 +30,13 @@ from . import brand
 from .credentials import RangeSecrets, host_keys, totp_secret, write_private
 from .metadata import (
     AppMetadata,
+    EwsHost,
     FuxaHost,
     GuacamoleHost,
     HistorianHost,
     HmiHost,
     HostBase,
     OpenPlcHost,
-    EwsHost,
     RioHost,
     SimCtlHost,
     SimFederateHost,
@@ -1397,7 +1397,7 @@ def render_guacamole(ctx: Context, hostname: str, md: GuacamoleHost) -> list[Inj
 # ---------------------------------------------------------------- EWS
 
 
-def render_ews(ctx: Context, hostname: str, md: EwsHost) -> list[Injection]:
+def render_ews(ctx: Context, hostname: str, _md: EwsHost) -> list[Injection]:
     """/etc/default/cm-ews: the OpenPLC REST credentials cm_plc_tool.py reads
     (the same ones the app gives every PLC), root-only."""
     env: Path = write(

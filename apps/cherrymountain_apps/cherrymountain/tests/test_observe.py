@@ -470,7 +470,8 @@ def test_kpis_of_a_simulation_that_does_not_run_are_not_available(
     monkeypatch.setattr(simctl.EventApi, "health", lambda self: health)
     got = kpi.read(MagicMock(), "sim-ctl", 8081, 1.0)
     assert (got.available, got.reason, got.sim_time) == (False, reason, sim_time)
-    assert got.batches is None and got.compliance is None
+    assert got.batches is None
+    assert got.compliance is None
 
 
 def test_kpis_json_round_trip() -> None:

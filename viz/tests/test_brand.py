@@ -54,7 +54,7 @@ def test_every_file_a_page_names_exists_and_nothing_is_fetched_from_elsewhere() 
         refs = re.findall(r'(?:href|src)="([^"#]+)"', html)
         for ref in refs:
             assert not re.match(r"[a-z]+:|//", ref) or ref.startswith("data:"), ref
-            if not ref.startswith("data:") and ref != "svg.html" and ref != "index.html":
+            if not ref.startswith("data:") and ref not in {"svg.html", "index.html"}:
                 assert (WEB / ref).is_file(), f"{page} names {ref}, which web/ does not have"
 
 

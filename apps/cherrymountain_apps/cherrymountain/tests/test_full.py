@@ -135,7 +135,8 @@ def test_full_federate_count_includes_the_weather_federate_on_sim_ctl(
     plant = app.sources.plant() if app.sources else None
     assert plant is not None
     hosts: set[str] = {spec.host for spec in plant.federates.values()}
-    assert "sim-ctl" in hosts and len(hosts) == 4
+    assert "sim-ctl" in hosts
+    assert len(hosts) == 4
     otsim = next(a for a in full["spec"]["scenario"]["apps"] if a["name"] == "ot-sim")
     devices: set[str] = {h["hostname"] for h in otsim["hosts"] if h["metadata"]["type"] == "fd-server"}
     assert {"rio-cellar", "glycol-chiller", "relay-main", "gen-ats", "bas-vent"} <= devices
@@ -202,9 +203,7 @@ def test_full_kiosk_soh_checks_match_the_browser_and_the_session(ctx: Context) -
     # The command line Chromium gets: the image's wrapper adds its flags, then the
     # kiosk's arguments (the view first, as the wrapper moves the flags after it).
     browser: str = " ".join(
-        ["/usr/lib/chromium/chromium", "--no-sandbox", "--disable-gpu", "http://x/home"]
-        + list(kiosk.BROWSER_FLAGS)
-        + ["--remote-debugging-pipe"]
+        ["/usr/lib/chromium/chromium", "--no-sandbox", "--disable-gpu", "http://x/home", *kiosk.BROWSER_FLAGS, "--remote-debugging-pipe"]
     )
     assert re.search(pattern, browser)
     assert not re.search(pattern, "/usr/bin/python3 /usr/local/bin/cm-kiosk")
@@ -298,7 +297,8 @@ def test_full_sim_ctl_runs_cm_viz_on_loopback(ctx: Context) -> None:
     assert values["CM_VIZ_PORT"] == "8090"
     unit = Path(injects["/etc/systemd/system/cm-viz.service"].src).read_text()
     assert "--host 127.0.0.1" in unit
-    assert "IPAddressDeny=any" in unit and "IPAddressAllow=localhost" in unit
+    assert "IPAddressDeny=any" in unit
+    assert "IPAddressAllow=localhost" in unit
     assert injects["/etc/phenix/startup/61-cm-viz.sh"].permissions == "0755"
     proc = ctx.hosts["sim-process"]
     assert isinstance(proc, SimFederateHost)
@@ -319,7 +319,8 @@ def test_every_client_looks_for_the_event_api_where_it_is_served(
     assert ctx.app.sim_ctl.event_port == port
     assert plantevent.SimCtl().port == port
     listeners: list[str] = plant.file.soh.host_profiles["sim-ctl"].listeners
-    assert f":{port}" in listeners and ":8080" not in listeners
+    assert f":{port}" in listeners
+    assert ":8080" not in listeners
     assert (
         f"18080:{port}"
         in node(full, "sim-ctl")["annotations"]["phenix/startup-autotunnel"]
@@ -388,7 +389,8 @@ def test_full_vendor_persona_is_generated_per_experiment(ctx: Context) -> None:
     committed = env(ROOT / "phenix-injects" / "guacamole" / "ridgeline.env")
     assert values["VENDOR_GUAC_USER"] == committed["VENDOR_GUAC_USER"]
     for key in ("VENDOR_GUAC_PASSWORD", "VENDOR_TOTP_SECRET", "VENDOR_EWS_PASSWORD"):
-        assert values[key] and values[key] != committed[key], key
+        assert values[key], key
+        assert values[key] != committed[key], key
     assert len(base64.b32decode(values["VENDOR_TOTP_SECRET"])) == 20
     # One named account per technician (DESIGN.md 13), each with its own TOTP key;
     # the first is the scripted session's VENDOR_* account.
@@ -398,7 +400,8 @@ def test_full_vendor_persona_is_generated_per_experiment(ctx: Context) -> None:
     assert values["VENDOR_TECH2_USER"] == "ridgeline-jdiaz"
     assert values["VENDOR_TECH2_TOTP_SECRET"] != values["VENDOR_TECH1_TOTP_SECRET"]
     assert len(base64.b32decode(values["VENDOR_TECH2_TOTP_SECRET"])) == 20
-    assert render.render_vendor(ctx)["ews"][0].src and env(Path(plan["ews"][0].src))["VENDOR_TECH2_GUAC_PASSWORD"] == values["VENDOR_TECH2_GUAC_PASSWORD"]
+    assert render.render_vendor(ctx)["ews"][0].src
+    assert env(Path(plan["ews"][0].src))["VENDOR_TECH2_GUAC_PASSWORD"] == values["VENDOR_TECH2_GUAC_PASSWORD"]
     assert Path(plan["ews"][0].src).stat().st_mode & 0o077 == 0
 
 
@@ -544,7 +547,8 @@ def test_full_ews_gets_the_openplc_credentials(ctx: Context) -> None:
     md = ctx.hosts["ews"]
     assert isinstance(md, EwsHost)
     (inject,) = render.render_ews(ctx, "ews", md)
-    assert inject.dst == "/etc/default/cm-ews" and inject.permissions == "0600"
+    assert inject.dst == "/etc/default/cm-ews"
+    assert inject.permissions == "0600"
     values = env(Path(inject.src))
     assert values == {
         "OPENPLC_USER": render.OPENPLC_USER,
@@ -561,7 +565,8 @@ def test_full_relay_main_gets_the_telnet_module(ctx: Context, tmp_path: Path) ->
     from cherrymountain_apps.cherrymountain.metadata import RioHost
 
     md = ctx.hosts["relay-main"]
-    assert isinstance(md, RioHost) and md.telnet is not None
+    assert isinstance(md, RioHost)
+    assert md.telnet is not None
     rendered = tmp_path / "relay-main.xml"
     rendered.write_text(
         "<ot-sim><cpu><module name=\"backplane\">ot-sim-message-bus {{config_file}}</module></cpu>"

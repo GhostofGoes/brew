@@ -249,7 +249,8 @@ def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) ->
         if ET.parse(config).getroot().find("io") is not None:
             io_modules.add(host["hostname"])
     sims: set[str] = {h for h in feds if h.startswith("sim-")}
-    assert io_modules and sims
+    assert io_modules
+    assert sims
     assert set(feds) == sims | io_modules
 
     sim_ctl: Any = next(
@@ -284,7 +285,8 @@ def test_every_ot_sim_device_keeps_one_config(chain: Chain) -> None:
             assert len(root.findall("telnet")) == 1
         elif "bacnet" in host["metadata"]:
             assert modules == [*expected, "i/o", "bacnet"], (chain.variant, name)
-            assert len(root.findall("io")) == 1 and len(root.findall("bacnet")) == 1
+            assert len(root.findall("io")) == 1
+            assert len(root.findall("bacnet")) == 1
         else:
             assert modules == expected, (chain.variant, name)
 
@@ -373,7 +375,8 @@ def test_wireguard_renders_the_keys_this_app_generated(chain: Chain) -> None:
         ).read_text()
         private[host["hostname"]] = re.findall(r"PrivateKey = (\S+)", conf)[0]
         peers[host["hostname"]] = re.findall(r"PublicKey = (\S+)", conf)
-    assert len(private) == 2 and not old & set(private.values())
+    assert len(private) == 2
+    assert not old & set(private.values())
     public: dict[str, str] = {h: public_key(k) for h, k in private.items()}
     for host, named in peers.items():
         others: list[str] = [public[h] for h in public if h != host]

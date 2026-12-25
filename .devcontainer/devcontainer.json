@@ -11,9 +11,12 @@
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
       "moby": false,
       "installDockerBuildx": false,
-      "installDockerComposeV2": false
+      "dockerDashComposeVersion": "none"
     }
   },
+  "capAdd": [
+    "NET_ADMIN"
+  ],
   "remoteUser": "ubuntu",
   "updateRemoteUserUID": true,
   "mounts": [

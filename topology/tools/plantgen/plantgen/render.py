@@ -18,7 +18,6 @@ from plantgen.allocate import (
     READ_FC,
     Allocation,
     BacnetObject,
-    MasterBlock,
     TagAddress,
     access,
     master_blocks,

@@ -19,7 +19,13 @@ from pathlib import Path
 import pytest
 import st_engine
 
-from cherrymountain_sim.federate import HelicsConfig, ScenarioEvent, SimClock, Value, build
+from cherrymountain_sim.federate import (
+    HelicsConfig,
+    ScenarioEvent,
+    SimClock,
+    Value,
+    build,
+)
 from cherrymountain_sim.packaging import (
     BOWL_RESERVE_S,
     CONVEYORS,

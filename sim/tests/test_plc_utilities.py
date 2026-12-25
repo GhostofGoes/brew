@@ -17,7 +17,12 @@ import st_engine
 from cherrymountain_sim.federate import HelicsConfig
 from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.plcloop import PlcLink
-from cherrymountain_sim.utilities import CIP_MIN_CAUSTIC_F, CIP_ROOM_C, CIP_ROUTES, UtilitiesFederate
+from cherrymountain_sim.utilities import (
+    CIP_MIN_CAUSTIC_F,
+    CIP_ROOM_C,
+    CIP_ROUTES,
+    UtilitiesFederate,
+)
 
 GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full"
 

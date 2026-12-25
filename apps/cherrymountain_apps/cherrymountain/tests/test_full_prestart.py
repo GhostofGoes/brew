@@ -50,7 +50,8 @@ def test_the_hosts_of_the_readmes_full_example_render(
     for host in hosts:
         host["metadata"] = given.get(host["hostname"], host["metadata"])
     app = run_app("configure", exp=full)
-    assert app.config is not None and app.sources is not None
+    assert app.config is not None
+    assert app.sources is not None
     plan = render.render_all(app._context(app.config, app.sources))
     assert any(i.dst.endswith("/opcua.json") for i in plan["plc-brewhouse"])
 
