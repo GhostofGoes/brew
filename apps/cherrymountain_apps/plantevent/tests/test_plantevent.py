@@ -524,6 +524,20 @@ def test_an_api_that_does_not_answer_fails_after_the_wait(
         )
 
 
+@pytest.mark.parametrize("no_proxy", [None, "headnode"])
+def test_the_api_is_reached_without_the_proxy_of_the_site(
+    api: int, monkeypatch: pytest.MonkeyPatch, no_proxy: str | None
+) -> None:
+    """phenix passes its HTTP_PROXY on, and no NO_PROXY need name the tunnel's host."""
+    for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://127.0.0.1:1")
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+        if no_proxy is not None:
+            monkeypatch.setenv(name, no_proxy)
+    assert simctl.EventApi(f"http://127.0.0.1:{api}", 5.0).health()["status"] == "ok"
+
+
 def test_url_skips_the_tunnel_lookup(
     api: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
