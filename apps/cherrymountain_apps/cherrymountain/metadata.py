@@ -320,10 +320,9 @@ class Verify(Closed):
     #: Seconds to wait for a VM's C2 client before a check is skipped.
     client_grace: Seconds = 5.0
     #: Which hosts the running stage asks again: only the ones not provisioned
-    #: yet, or all of them every time. A check sets minimega's namespace-wide
-    #: cc filter for a moment, which a command from phenix's soh app or a
-    #: SCORCH component can run into, so the default stops asking a host once
-    #: it is provisioned. post-start always asks every host.
+    #: yet, or all of them every time. The default stops asking a host once it is
+    #: provisioned, so a settled plant gets no cc commands from this app.
+    #: post-start always asks every host.
     recheck: Literal["unprovisioned", "all"] = "unprovisioned"
 
 

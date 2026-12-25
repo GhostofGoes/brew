@@ -7,7 +7,6 @@
 # sync:begin and sync:end markers; do not edit): ot-sim, cherrymountain, helics,
 # the ntp host list, wireguard (range-only throwaway keys), and soh, which also
 # holds the hand-written checks of plant/soh/full.yaml. App order matters: ot-sim,
-# then mirror (the cherrymountain app's post-start needs the ports it records),
 # then cherrymountain (which annotates the sim-* federate nodes), then helics,
 # which counts federates from those annotations.
 #
@@ -1321,15 +1320,12 @@ spec:
         connected_rtus:
         - rtu-der
   # sync:end ot-sim
-  # The mirror app comes before cherrymountain on purpose: phenix runs the apps of every
-  # stage in the order of this list, and the cherrymountain app's post-start sets
-  # options:df_default=false on the GRE port of this mirror on every cluster host (full-size
-  # frames are lost without it, DESIGN.md 14). It finds the port in status.apps.mirror, which
-  # the mirror app records in its own post-start, so the mirror has to run first.
-  # TODO(mirror): the OpenFlow capture flow in malcolm (in_port=sniffer,actions=output:phenix)
-  # is not set by the app yet; this topology injects it for malcolm (phenix-injects/malcolm:
-  # 99-zz-capture-flow.sh starts cm-malcolm-capture.service, which also brings the port up)
-  # until the app does it. The sohProfile of malcolm is checked
+  # The mirror app makes a GRE port to malcolm on every cluster host, with
+  # options:df_default=false: full-size frames are lost without it (DESIGN.md 14). In malcolm,
+  # its setupOVS script adds the OpenFlow capture flow (in_port=sniffer,actions=output:phenix)
+  # one time, at boot. Open vSwitch loses the flow when it restarts, so this topology also
+  # injects a unit that sets it again (phenix-injects/malcolm: 99-zz-capture-flow.sh starts
+  # cm-malcolm-capture.service). The sohProfile of malcolm is checked
   # by SoH next to the app's own probes: the processes, the web UI listener, and
   # cm-malcolm-health (containers of the profile running and not unhealthy, the capture port
   # promiscuous and receiving, Zeek records and Arkime sessions in the last 15 minutes).

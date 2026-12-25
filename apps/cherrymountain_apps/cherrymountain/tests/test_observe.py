@@ -3,6 +3,7 @@ the sim-ctl event API faked."""
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from phenix_apps.common import utils
 
 from cherrymountain_apps import simctl
 from cherrymountain_apps.cherrymountain import kpi
@@ -113,6 +115,38 @@ def test_a_federate_run_by_its_legacy_unit_counts_as_provisioned(
     }
 
 
+@pytest.mark.parametrize("stage", ["post-start", "running"])
+def test_the_ports_of_the_mirror_belong_to_the_mirror_app(
+    experiment: dict[str, Any],
+    run_app: RunApp,
+    mm: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    stage: str,
+) -> None:
+    """The mirror app gives its GRE ports ``options:df_default=false`` in the command
+    that adds them, so this app runs nothing on a cluster host."""
+    exp: dict[str, Any] = copy.deepcopy(experiment)
+    exp["spec"]["scenario"]["apps"].insert(
+        0,
+        {
+            "name": "mirror",
+            "metadata": {"mirrorBridge": "cherrymtn"},
+            "hosts": [{"hostname": "plc-cellar", "metadata": {"interface": "mirror"}}],
+        },
+    )
+    exp["status"]["schedules"] = {"plc-cellar": "node1"}
+    exp["status"].setdefault("apps", {})["mirror"] = {
+        "mirrors": {"plc-cellar": {"mirrorName": "gre1", "mirrorBridge": "cherrymtn"}}
+    }
+    mm.cc_tunnel_list.return_value = []
+    mm.host.return_value = [{"Host": "node1", "Header": ["name"], "Tabular": [["node1"]]}]
+    patch_exec(monkeypatch, FakeVms({}))
+    sent: list[str] = []
+    monkeypatch.setattr(utils, "_mm_socket_cmd", lambda cmd, **_: sent.append(cmd) or [])
+    assert "mirror" not in status(run_app(stage, exp))
+    assert sent == []
+
+
 def test_running_reads_kpis_through_the_tunnel(
     run_app: RunApp, mm: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -185,10 +219,9 @@ def test_running_asks_only_the_hosts_not_provisioned_yet(
     experiment: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A check sets minimega's namespace-wide cc filter for a moment, which a
-    soh or SCORCH command from another process can run into, and the running
-    stage repeats every few minutes: a host that was provisioned is not asked
-    again. post-start, and ``verify.recheck: all``, ask every host."""
+    """The running stage repeats every few minutes, so a host that was provisioned
+    is not asked again: a settled plant gets no cc commands from this app.
+    post-start, and ``verify.recheck: all``, ask every host."""
     mm.cc_tunnel_list.return_value = []
     experiment["status"]["apps"]["cherrymountain"] = {
         "provisioning": {
