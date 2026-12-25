@@ -442,14 +442,40 @@ def test_soh_flows(full_files: dict[str, str]) -> None:
 
 @pytest.mark.parametrize("variant", VARIANTS)
 def test_the_scenarios_look_for_fuxa_only_by_its_process_name(variant: str) -> None:
-    """sync.py adds the generated patterns to the scenario's list and never removes one,
-    so a pattern that changed has to be taken out of the scenario by hand."""
+    """plant/soh/<variant>.yaml can add a second, looser pattern for a FUXA host."""
     path: Path = DEFAULT_PLANT.parents[1] / "phenix-configs" / f"scenario-{variant}.yml"
     apps: list[dict[str, Any]] = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["apps"]
     (soh,) = [a["metadata"] for a in apps if a["name"] == "soh"]
     fuxa: dict[str, Any] = {h: p for h, p in soh["hostProcesses"].items() if h.endswith("-fuxa")}
     assert "scada-fuxa" in fuxa
     assert all(patterns == ["^FUXA"] for patterns in fuxa.values()), fuxa
+
+
+def test_the_documents_give_the_counts_of_the_database() -> None:
+    """The numbers of DESIGN.md 6.4 and 12.6 and of the README."""
+    root: Path = DEFAULT_PLANT.parents[2]
+    generated: Path = DEFAULT_PLANT.parent / "generated" / "full"
+    tags: list[dict[str, Any]] = json.loads((generated / "tags.json").read_text())["tags"]
+    alarms: list[Any] = json.loads((generated / "alarms.json").read_text())["alarms"]
+    hosts: int = len(load(DEFAULT_PLANT, "full").hosts)
+    design: str = (root / "docs" / "DESIGN.md").read_text(encoding="utf-8")
+    readme: str = (root / "README.md").read_text(encoding="utf-8")
+    assert f"{hosts} hosts, {len(tags)} tags, {len(alarms)} alarms" in readme
+    assert re.search(rf"{hosts} hosts, {len(tags)} tags .*\s+and {len(alarms)} rationalized", design)
+    field: list[dict[str, Any]] = [t for t in tags if t["source"] == "io"]
+    kinds: tuple[str, ...] = ("analog-read", "analog-read-write", "binary-read", "binary-read-write")
+    areas: dict[str, str] = {
+        "Brewhouse": "BH",
+        "Cellar": "CEL",
+        "Packaging": "PKG",
+        "Utilities": "UTL",
+        "Electrical": "PWR",
+        "Facilities (BACnet objects)": "FAC",
+    }
+    for title, area in areas.items():
+        got = [sum(t["type"] == k and t["name"].startswith(f"{area}.") for t in field) for k in kinds]
+        assert f"| {title} | {' | '.join(map(str, got))} |" in design, title
+    assert f"\n{len(field)} in all." in design
 
 
 def test_lite_soh_drops_soc_and_vendor_flows() -> None:

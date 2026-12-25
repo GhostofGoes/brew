@@ -781,12 +781,12 @@ and a bare `FV-101` is never used as an instrument tag.
 | Cellar | 28 | 6 | 14 | 15 | plc-cellar / rio-cellar |
 | Packaging | 38 | 17 | 15 | 6 | plc-packaging / rio-packaging |
 | Utilities | 21 | 4 | 20 | 13 | plc-utilities / rio-utilities, glycol-chiller |
-| Electrical | 18 | 4 | 11 | 7 | plc-power / power devices |
+| Electrical | 18 | 4 | 12 | 8 | plc-power / power devices |
 | Facilities (BACnet objects) | 14 | 6 | 8 | 11 | bas-fuxa / BAS devices |
 
 The counts are the full variant's field points (`source: io` in
 `topology/plant/generated/full/tags.json`: analog and binary, read and read-write),
-324 in all. The plant tag database (`plant.yaml`,
+326 in all. The plant tag database (`plant.yaml`,
 [§12.6](#126-plant-tag-database)) is authoritative.
 
 ### 6.5 Alarm philosophy (ISA-18.2)
@@ -3256,7 +3256,7 @@ exposed ranges and read 0.
 ### 12.6 Plant tag database
 
 `topology/plant/plant.yaml` is the single source of truth. It covers every area:
-44 hosts, 524 tags (`topology/plant/generated/full/tags.json`), and 100 rationalized alarms
+44 hosts, 525 tags (`topology/plant/generated/full/tags.json`), and 100 rationalized alarms
 ([§6.5](#65-alarm-philosophy-isa-182)). The sketch:
 
 ```yaml
