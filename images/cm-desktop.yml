@@ -124,6 +124,18 @@ spec:
       cat > /etc/chromium.d/cm-range <<'EOF'
       export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --disable-gpu --disable-dev-shm-usage --password-store=basic --disable-features=Translate"
       EOF
+      # Xubuntu's own browser and mail program, firefox and thunderbird, are stubs on
+      # noble that ask for a snap the image does not have. They go, and Chromium takes
+      # their place behind the menu's Web Browser entry and every link (as in cm-ews).
+      apt-get purge -y firefox thunderbird
+      for name in x-www-browser gnome-www-browser; do
+        update-alternatives --install "/usr/bin/$name" "$name" /usr/bin/chromium 200
+      done
+      for helpers in /etc/xdg/xfce4/helpers.rc /etc/xdg/xdg-xubuntu/xfce4/helpers.rc; do
+        sed -i -e 's/^WebBrowser=.*/WebBrowser=chromium/' -e '/^MailReader=/d' "$helpers"
+        grep -q '^WebBrowser=chromium$' "$helpers"
+      done
+      test "$(readlink -f /usr/bin/x-www-browser)" = "$(readlink -f /usr/bin/chromium)"
 
       # Nobody is at the console to unlock a screen or wake a display: the desktops log
       # in as root with no password, so a lock screen could never be passed.

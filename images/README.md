@@ -511,7 +511,8 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     100 and only `chromium`, `chromium-common`, and `chromium-sandbox` are
     raised to 990, so nothing else comes from it. A flags file in
     `/etc/chromium.d` adds `--no-sandbox` (the desktop runs as root) and
-    `--disable-gpu`.
+    `--disable-gpu`. It is the default browser: Xubuntu's `firefox` and
+    `thunderbird`, which on noble only ask for a snap, are purged.
   - What the HMI kiosk needs from the image, and nothing more: `chromium` (above),
     and `python3` (3.12) for the app's `cm-kiosk` script, which uses the standard
     library only (it does not depend on the pydantic 2.14.4 that the image
