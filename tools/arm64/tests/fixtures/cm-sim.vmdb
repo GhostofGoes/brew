@@ -139,7 +139,7 @@ steps:
       GRAFANA_KEY_FINGERPRINT=B53AE77BADB630A683046005963FA27710458545
       # The version cm-grafana-brand was checked against (it replaces image files by
       # name). Grafana's repository keeps its older versions.
-      GRAFANA_VERSION=12.4.14
+      GRAFANA_VERSION=13.3.4
       OPENSEARCH_PLUGIN_VERSION=2.34.4
       apt-get update
       apt-get install -y --no-install-recommends gnupg jq logrotate python3 python3-venv python3-pip
@@ -244,7 +244,8 @@ steps:
       EOF
       # The white cell reaches Grafana only through the host's cc tunnel
       # (DESIGN.md 15.3), so it serves an anonymous read-only view; the admin
-      # password, when the app sets one, comes from the ground-truth file.
+      # password, when the app sets one, comes from the ground-truth file. SQL
+      # expressions are off, as on the historian (cm-historian.yml says why).
       cat > /etc/systemd/system/grafana-server.service.d/10-cm-ground-truth.conf <<'EOF'
       [Unit]
       ConditionPathExists=/etc/cherrymountain/ground-truth.env
@@ -258,6 +259,7 @@ steps:
       Environment=GF_ANALYTICS_CHECK_FOR_UPDATES=false
       Environment=GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
       Environment=GF_NEWS_NEWS_FEED_ENABLED=false
+      Environment=GF_FEATURE_TOGGLES_sqlExpressions=false
       Environment=GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/cherrymountain/cm-ground-truth.json
       EOF
       # OpenSearch 3 dropped the Elasticsearch-compatible version override, so

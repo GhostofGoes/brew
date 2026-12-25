@@ -389,7 +389,7 @@ priority = "check"
 [[repos.hooks]]
 # The brand on the screens that cannot be booted here: the desktops' wallpaper script
 # against a stand-in xfconf-query, Grafana's image script on a tree laid out like the
-# 12.4.14 package, FUXA's page-title script, the Guacamole extension against the compose
+# 13.3.4 package, FUXA's page-title script, the Guacamole extension against the compose
 # pin, and what the topologies inject (see brand/README.md and each product's README).
 id = "cm-brand-tests"
 groups = ["test"]
@@ -400,7 +400,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(brand/|tests/brand/|sync\.py$|topology/phenix-injects/(brand|desktop|grafana|fuxa|guacamole)/|topology/phenix-configs/topology-|images/cm-(desktop|ews)\.yml|viz/cherrymountain_viz/web/)'
+files = '^(brand/|tests/brand/|sync\.py$|topology/phenix-injects/(brand|desktop|grafana|fuxa|guacamole)/|topology/phenix-configs/topology-|images/cm-(desktop|ews|guacamole|historian|sim)\.yml|viz/cherrymountain_viz/web/)'
 pass_filenames = false
 priority = "check"
 

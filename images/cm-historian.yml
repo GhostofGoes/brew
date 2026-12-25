@@ -75,7 +75,7 @@ spec:
       TELEGRAF_VERSION=1.40.3-1
       # The version cm-grafana-brand was checked against (it replaces image files by
       # name). Grafana's repository keeps its older versions.
-      GRAFANA_VERSION=12.4.14
+      GRAFANA_VERSION=13.3.4
       apt-get update
       apt-get install -y --no-install-recommends gnupg jq mosquitto mosquitto-clients python3 rsyslog
 
@@ -116,7 +116,9 @@ spec:
       # HMI -> historian TCP 3000, read-only), with the plant dashboard as the home
       # page. The admin password comes from /etc/default/cm-historian, through the
       # cherrymountain app's drop-in. The VMs have no internet: no plugin downloads,
-      # update checks, or news feed.
+      # update checks, or news feed. SQL expressions are off: Grafana 13 lets the
+      # anonymous viewer run them, they were a way to run code on the host
+      # (CVE-2026-142621), and no panel uses them.
       install -d -m 0755 /etc/systemd/system/grafana-server.service.d
       cat > /etc/systemd/system/grafana-server.service.d/10-cm-anonymous.conf <<'EOF'
       [Service]
@@ -129,6 +131,7 @@ spec:
       Environment=GF_ANALYTICS_CHECK_FOR_UPDATES=false
       Environment=GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
       Environment=GF_NEWS_NEWS_FEED_ENABLED=false
+      Environment=GF_FEATURE_TOGGLES_sqlExpressions=false
       EOF
       install -d -o grafana -g grafana -m 0755 /var/lib/grafana/dashboards/cherrymountain
       # Mosquitto's packaged mosquitto.conf sets the persistence file and directory, and the

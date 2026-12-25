@@ -129,7 +129,7 @@ provide what those injections need, and the verbatim `POSTBUILD_*` defaults are 
 | Image | What the brand does there | What the image provides |
 |---|---|---|
 | `cm-fuxa` | The tab icon over `/opt/fuxa/client/dist/favicon.ico`, the mark at `/opt/fuxa/server/_images/Brand/icon.svg`, and `66-fuxa-brand.sh` writes the page title into `client/dist/index.html` | FUXA at the pinned commit, which tracks its built client in `client/dist` and serves `server/_images` at `/_images` |
-| `cm-historian`, `cm-sim` | `cm-grafana-brand` copies the mark, tab icon, touch icon, and sign-in background over Grafana's own image files under `/usr/share/grafana/public` (checked against the `grafana_12.4.14` package, the version the images pin) | Grafana from the vendor's APT repository. `cm-sim` no longer carries the ground-truth dashboard: the app renders and injects it with the series colors |
+| `cm-historian`, `cm-sim` | `cm-grafana-brand` copies the mark, tab icon, touch icon, and sign-in background over Grafana's own image files under `/usr/share/grafana/public` (checked against the `grafana_13.3.4` package, the version the images pin) | Grafana from the vendor's APT repository. `cm-sim` no longer carries the ground-truth dashboard: the app renders and injects it with the series colors |
 | `cm-desktop`, `cm-ews` | The wallpaper at `/usr/share/backgrounds/cherrymountain.png` and `cm-brand-wallpaper` (an XDG autostart entry) set it for every session, the vendor's xrdp session on `ews` included | `/root/.init.sh` (the phenix `POSTBUILD_GUI` default) sets its stock wallpaper ten seconds after login on `monitorVirtual-1`; the autostart script looks again until its wallpaper has stayed. The desktops run 1440x900, so they take the 1920x1080 wallpaper |
 | `cm-ews` | `cm-brand-xrdp` sets the title, colors, and logo of xrdp's login screen in the `[Globals]` section of `/etc/xrdp/xrdp.ini` at boot, then restarts xrdp | `xrdp` from noble (0.9.24), whose `xrdp.ini` has those keys and which reads a BMP logo |
 | `cm-guacamole` | The branding extension `cherrymountain-brand.jar` is mounted into the `guacamole/guacamole:1.6.0` container by `docker-compose.yml` | Nothing: the extension is read by the container's entrypoint |
@@ -184,7 +184,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   does, because federates of an older `sim/` stop on the names of a newer
   `helics.json`;
   `opensearch=3.9.0` (apt, held; repository key
-  `A8B2D9E04CD51FEF6AA2DB53BA81D99981191457`); Grafana `12.4.14` (repository key
+  `A8B2D9E04CD51FEF6AA2DB53BA81D99981191457`); Grafana `13.3.4` (repository key
   `B53AE77BADB630A683046005963FA27710458545`); `grafana-opensearch-datasource`
   `2.34.4`; `websockets==15.0.1`. OpenDSSDirect.py follows the package's `~=0.8.4`.
 - **Ground-truth timestamps** (`@timestamp`) are the wall clock, the same clock
@@ -606,7 +606,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Build:** the commands above, with `<name>` set to `cm-historian`.
 - **Used by:** `historian`.
 - **Pinned versions:** `influxdb2` and `influxdb2-cli` `2.9.1-1`, Telegraf
-  `1.40.3-1`, Grafana `12.4.14` (the version the brand script was checked
+  `1.40.3-1`, Grafana `13.3.4` (the version the brand script was checked
   against), the Wazuh agent
   `4.14.10-1`. Mosquitto follows noble (2.0.x).
 
