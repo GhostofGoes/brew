@@ -1,0 +1,94 @@
+diff --git a/src/python/otsim/io/io.py b/src/python/otsim/io/io.py
+--- a/src/python/otsim/io/io.py
++++ b/src/python/otsim/io/io.py
+@@ -1,6 +1,6 @@
+ from __future__ import annotations
+
+-import json, signal, sys, threading, typing
++import json, os, signal, sys, threading, typing
+
+ import otsim.msgbus.envelope as envelope
+ import xml.etree.ElementTree as ET
+@@ -15,7 +15,11 @@ from otsim.msgbus.subscriber import Subscriber
+
+
+ # A status message carries every subscribed value on each Nth step.
+-FULL_STATUS_STEPS = 60
++FULL_STATUS_STEPS = 1
++
++# This file exists once a device of the service was in a running federation.
++# systemd keeps it over a restart of the service and removes it at a stop.
++JOINED = os.path.join(os.environ.get('RUNTIME_DIRECTORY', ''), 'joined-federation')
+
+
+ class IO(HelicsFederate):
+@@ -81,6 +85,9 @@ class IO(HelicsFederate):
+     # what ended the HELICS thread, if it failed
+     self.error: typing.Optional[Exception] = None
+
++    # whether the federation runs with this federate in it
++    self.executing = False
++
+     start = el.findtext('start-time', default=1)
+     end   = el.findtext('end-time',   default=3600)
+
+@@ -168,6 +175,15 @@ class IO(HelicsFederate):
+     self.thread.start()
+
+
++  def enter_execution_mode(self: IO):
++    super().enter_execution_mode()
++
++    self.executing = True
++
++    if os.path.isabs(JOINED):
++      open(JOINED, 'w').close()
++
++
+   def run_helics(self: IO):
+     try:
+       self.run()
+@@ -296,6 +312,12 @@ def main():
+     print('no config file provided')
+     sys.exit(1)
+
++  # HELICS 3.6.1 lets nobody join a running federation, and the broker drops the
++  # federate that joined first when it refuses one. So do not try.
++  if os.path.isabs(JOINED) and os.path.exists(JOINED):
++    print('not joining the running federation again: restart the federation', flush=True)
++    sys.exit(101) # the CPU module does not start it again
++
+   tree = ET.parse(sys.argv[1])
+
+   root = tree.getroot()
+@@ -333,6 +355,7 @@ def main():
+     waiter.set()
+
+   signal.signal(signal.SIGINT, handler)
++  signal.signal(signal.SIGTERM, handler)
+
+   # A reentrant federate can join again after the CPU module restarted the
+   # module, so when its HELICS thread fails, exit to be restarted. The restart
+@@ -349,14 +372,16 @@ def main():
+
+   stopped = failed()
+
+-  # The restart takes down every device, so all of them leave the federation.
++  # Every device leaves the federation. The broker keeps the messages for a
++  # federate that ends without this, and at 1000 of them it stops all the others.
+   # Disconnecting a healthy device's federate ends its HELICS thread.
+-  if stopped:
+-    for device in devices:
+-      device.disconnect()
++  leaving = [d for d in devices if stopped or (d.executing and d.thread.is_alive())]
++
++  for device in leaving:
++    device.disconnect()
+
+-    for device in devices:
+-      device.thread.join()
++  for device in leaving:
++    device.thread.join(5)
+
+   for device in devices:
+     device.stop()

@@ -258,10 +258,14 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   `helics==3.6.1`, `bacpypes3==0.1.0`, and `pydantic==2.14.4`. A constraints
   list in the script holds every other package that pip puts in the venv
   ([Python packages](#python-packages)).
-- **Patched:** the I/O module sends every value on each HELICS step
-  (`FULL_STATUS_STEPS = 1`). At this commit it would send an unchanged value only
-  on every 60th step, and a Modbus write that the simulation refuses would read
-  back as accepted until then (DESIGN.md 12.3).
+- **Patched:** the I/O module, in three ways (`tests/otsim/` runs it with a broker):
+  - It sends every value on each HELICS step (`FULL_STATUS_STEPS = 1`). At this
+    commit it would send an unchanged value only on every 60th step, and a Modbus
+    write that the simulation refuses would read back as accepted until then
+    (DESIGN.md 12.3).
+  - It leaves the HELICS federation at SIGTERM (`systemctl stop ot-sim`).
+  - It does not try to join a running federation again (DESIGN.md 15.9). The unit's
+    `RuntimeDirectory` holds the note that it was in one; `systemctl stop` removes it.
 
 ## cm-openplc
 

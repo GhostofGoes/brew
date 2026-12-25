@@ -3098,6 +3098,10 @@ routed but ignored, and the start view opens instead.
   patch would not put its steady points in fault. The ot-sim commit that the
   range used before (`9dc33047`) also logged every value, about 1.7 GB a day on
   a device with 76 tags.
+- **Leaving the federation.** The same patch makes the I/O module leave the HELICS
+  federation at SIGTERM, and keeps a restarted one from joining a running
+  federation ([§15.9](#159-operations)). `tests/otsim` proves both against a
+  real broker.
 - **CPU API.** Bound to `127.0.0.1:9101` on every device
   ([§10.1](#101-zones-and-conduits-purdue-model--isaiec-62443)).
 - **Configs.** The phenix `ot-sim` app generates
@@ -4408,10 +4412,9 @@ SCORCH run that clears the evidence stores without a restart.
   to the others depends on how it ended (seen with HELICS 3.6.1 and three to
   five federates on one machine):
   - It left the federation (an error in the federate, `systemctl stop` of a
-    `cm-federate@<name>`): the others run on. Its points stand still, and writes
-    and events for it are lost.
-  - It was killed, or its VM was lost. `systemctl stop ot-sim` counts as a kill,
-    because ot-sim's I/O module does not handle SIGTERM. The broker queues what
+    `cm-federate@<name>` or of `ot-sim`): the others run on. Its points stand
+    still, and writes and events for it are lost.
+  - It was killed, or its VM was lost. The broker queues what
     it has for the lost one, and when the queue is full (1000 messages), it
     passes no value between any of the others. The more inputs the lost one had,
     the sooner: this took about 10 s with 80, 40 s with 20, and 220 s with one.
@@ -4422,9 +4425,11 @@ SCORCH run that clears the evidence stores without a restart.
 
   So a federate that failed in a running federation, or was refused, ends with
   exit status 3, and its unit does not start it again. Do not restart one
-  federate, one `ot-sim.service`, or one of their VMs by hand either. ot-sim's
-  CPU module does start its I/O module again, so a lost I/O module costs more
-  than its own device. A lost federate shows as `degraded` in `/api/v1/health`
+  federate, one `ot-sim.service`, or one of their VMs by hand either. The image patches
+  ot-sim's I/O module to do the same: when the CPU module or systemd starts it
+  again, it does not try to join, and the CPU module leaves it. After a restart of
+  the whole service the device serves zeros, because no values come. Only a VM
+  that boots again still makes the refused try. A lost federate shows as `degraded` in `/api/v1/health`
   and fails `helics-federates-steady`. A lost I/O module shows in the federate
   count of SoH and in the device's `ot-sim` journal, because it publishes nothing
   that the weather federate could miss. The pyzmq rebuild
@@ -4874,9 +4879,11 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   hand: the engine, its view, the provisioning script, and the operator sign-in
   in a real FUXA server
   ([topology/fuxa/README.md](../topology/fuxa/README.md#checked-against-fuxa-source)).
-- **BACnet module tests (the `cm-bacnet-tests` hook).** `tests/bacnet` runs
-  the ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ
-  sockets on loopback: values that follow the message bus, commands at several
+- **ot-sim module tests (the `cm-bacnet-tests` hook).** `tests/otsim` runs ot-sim's
+  I/O module, with the patch of the image, beside two federates and a real HELICS
+  broker: a stop, a stop while it waits for the others, a kill and a new start, and a
+  start without a broker. `tests/bacnet` runs the ot-sim BACnet module against a real
+  BACpypes3 client and real ZeroMQ sockets on loopback: values that follow the message bus, commands at several
   priorities and relinquishing, every refused write, stale values, COV
   subscriptions, Who-Is, and a Who-Is forwarded by a BBMD. The app's
   `test_bacnet.py` checks that the module loads every `bacnet` element the app

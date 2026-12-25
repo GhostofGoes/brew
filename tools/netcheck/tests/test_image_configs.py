@@ -114,9 +114,14 @@ def test_the_integration_test_builds_the_ot_sim_of_the_image() -> None:
         for text in (image, dockerfile, spike)
     ]
     assert len(refs[0]) == 1 and refs[0] == refs[1] == refs[2], refs
-    for text in (image, dockerfile):
-        assert "sed -i 's/^FULL_STATUS_STEPS = 60$/FULL_STATUS_STEPS = 1/'" in text
-        assert "grep -qx 'FULL_STATUS_STEPS = 1'" in text
+    patch: re.Match[str] | None = re.search(
+        r"^git apply <<'EOF'\n(.*?)^EOF$",
+        "\n".join(script.text for script in own_scripts(ROOT / "images" / "cm-otsim.yml")),
+        re.DOTALL | re.MULTILINE,
+    )
+    assert patch is not None
+    assert patch[1] == (ROOT / "tests" / "integration" / "otsim-io.patch").read_text(encoding="utf-8")
+    assert "apply /tmp/otsim-io.patch" in dockerfile
     held: dict[str, str] = dict(line.split("==") for line in _heredoc(image, "/tmp/constraints.txt").split())
     pins: list[tuple[str, str]] = re.findall(r'"([\w.-]+)==([\w.]+)"', dockerfile)
     assert {package for package, _ in pins} == {"helics", "pydantic", "pyzmq"}

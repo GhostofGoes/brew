@@ -1164,6 +1164,7 @@ the scenario beside them.
 | `tests/integration/` | `ci_slice_docker.sh`: the cellar slice (ot-sim, OpenPLC v4.3.2, FUXA) in Docker, no KVM. `plc_zips.py`: every full PLC program loaded in OpenPLC, and what plc-power does on a stop and a restart. `phenix_image.sh`: the phenix image with the app, built and run in Docker. `dry_run.sh`: a dry-run start of every variant on the phenix image, in Docker |
 | `tests/soc/` | Tests of the Wazuh rules, the Suricata rules and Zeek script, the vendor-path scripts, the SCORCH validators, the image loader, the plant's time and name servers, and that every script a scenario step runs is on its VM |
 | `tests/bacnet/` | The ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ sockets on loopback |
+| `tests/otsim/` | ot-sim's I/O module with the image's patch under a real HELICS broker: how it leaves a federation |
 | `brand/` | The brewery's mark, colors (`tokens.json`), and wallpaper, with the rules for using them ([README](brand/README.md)); `sync.py` copies them to every screen, and `tests/brand/` checks the scripts that apply them |
 | `viz/` | `cherrymountain_viz`: cm-viz, the white cell's 3D view of ground truth (three.js, vendored), with tests ([README](viz/README.md)) |
 | `docs/DESIGN.md` | The design: the plant, the models, the network, the control system, the phenix integration, testing, and references. Its Status section is the authoritative status |
@@ -1230,6 +1231,7 @@ Checks (all must pass; `prek run --all-files` covers lint and hygiene):
 (cd viz && python -m pytest)                                 # cm-viz: frames, server, and the sim-ctl source
 python -m pytest tests/soc                                   # SOC detections, vendor-path scripts, and the scripts scenario steps run
 python -m pytest tests/bacnet                                # the ot-sim BACnet module (needs bacpypes3 and pyzmq)
+python -m pytest tests/otsim                                 # ot-sim's I/O module (needs helics and ot-sim's Python package)
 python -m pytest tests/brand                                 # the brand scripts of the desktops, Grafana, FUXA, and Guacamole
 python -m pytest tools/arm64                                 # the arm64 image converter
 python -m pytest tools/ci                                    # the CI scripts, and the rules of prek.toml
