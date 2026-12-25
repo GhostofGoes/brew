@@ -86,6 +86,17 @@ def test_the_images_install_the_versions_that_the_hooks_test() -> None:
     assert not drifted, "; ".join(drifted)
 
 
+def test_the_integration_test_builds_the_ot_sim_of_the_image() -> None:
+    """The same commit with the same patch, or the test proves another ot-sim."""
+    image: str = (IMAGES / "cm-otsim.yml").read_text(encoding="utf-8")
+    dockerfile: str = (ROOT / "tests" / "integration" / "Dockerfile.otsim").read_text(encoding="utf-8")
+    refs: list[list[str]] = [re.findall(r"\bOTSIM_REF=([0-9a-f]{40})\b", text) for text in (image, dockerfile)]
+    assert len(refs[0]) == 1 and refs[0] == refs[1], refs
+    for text in (image, dockerfile):
+        assert "sed -i 's/^FULL_STATUS_STEPS = 60$/FULL_STATUS_STEPS = 1/'" in text
+        assert "grep -qx 'FULL_STATUS_STEPS = 1'" in text
+
+
 def _git(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=False)
 

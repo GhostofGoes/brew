@@ -84,6 +84,13 @@ spec:
       cd /usr/local/src/ot-sim || exit 1
       git checkout "$OTSIM_REF"
       test "$(git rev-parse HEAD)" = "$OTSIM_REF"
+      # ot-sim's I/O module sends a value when it changes, and all of them only on
+      # every 60th step. The Modbus server keeps what a client wrote until the next
+      # value comes, so a write that the simulation refuses would read back as
+      # accepted for up to a minute, and a module that restarts would serve zeros
+      # that long. A device here has fewer than 100 tags: send them all on each step.
+      sed -i 's/^FULL_STATUS_STEPS = 60$/FULL_STATUS_STEPS = 1/' src/python/otsim/io/io.py
+      grep -qx 'FULL_STATUS_STEPS = 1' src/python/otsim/io/io.py
       git submodule update --init --recursive
       # The DNP3 build downloads opendnp3 3.1.2 release archives from GitHub.
       cmake -S . -B build -DBUILD_E2E=ON

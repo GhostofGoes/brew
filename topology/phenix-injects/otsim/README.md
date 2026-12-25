@@ -34,10 +34,9 @@ file can go. Two things differ and have to follow in the range first:
 - **Objects.** A Device object and one analog-input, analog-output,
   analog-value, binary-input, binary-output, binary-value, or
   multi-state-value object per point, with its name, description, and units.
-- **Values.** Each HELICS step, ot-sim's I/O module puts the tags that changed
-  on the message bus, and once a minute every tag. Each object's present-value
-  follows its tag. A module that restarts alone therefore waits up to a minute
-  for the tags that do not change.
+- **Values.** ot-sim's I/O module puts every tag on the message bus each
+  HELICS step (the `cm-otsim` image patches it to do so). Each object's
+  present-value follows its tag.
 - **Writes.** Only present-value of a `commandable` object can be written.
   Such an object has a priority array, as a real controller's outputs and
   setpoints do:
@@ -85,7 +84,7 @@ The module reads the `bacnet` element of `/etc/ot-sim/config.xml` and the
 | `endpoint` | The NIC's own address with its prefix and the port (default 47808). Not `0.0.0.0`: a BACpypes3 node hears broadcasts only on its subnet's directed broadcast address, and that is where the BBMD sends a forwarded Who-Is |
 | `device` | The Device object's instance and name |
 | `object` | `type`, `instance`, `name`, and `tag` (the message-bus tag) are required. `units` is a BACnet engineering-unit name. `commandable="true"` gives the object a priority array and lets present-value be written; every output must have it. `min` and `max` limit a written analog value. A multi-state object lists its `state` texts |
-| `stale-after` | Seconds without a value before an object reports a fault (default 150; 0 turns it off). Keep it well above 60, because the I/O module repeats a steady value once a minute |
+| `stale-after` | Seconds without a value before an object reports a fault (default 150; 0 turns it off). Keep it well above 60: an I/O module without the image's patch repeats a steady value only once a minute |
 | `pull-endpoint`, `pub-endpoint` | The message bus, when it is not the one in `message-bus` |
 
 `cm_otsim_bacnet.py --check <config.xml>` validates the settings and prints the

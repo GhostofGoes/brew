@@ -16,11 +16,10 @@ element of the same file::
               tag="bas-vent.purge_fan_1" commandable="true"/>
     </bacnet>
 
-Values come from the ot-sim message bus: each HELICS step the I/O module
-publishes a Status message with the tags that changed, and once a minute one
-with every tag. The object's present-value follows them. A BACnet write goes
-the other way, as an Update message that the I/O module sends on to the
-federate.
+Values come from the ot-sim message bus: the I/O module publishes a Status
+message with every tag each HELICS step, and the object's present-value
+follows it. A BACnet write goes the other way, as an Update message that the
+I/O module sends on to the federate.
 
 * **Access.** Only present-value of an object marked ``commandable`` can be
   written. Everything else, the Device and Network Port objects included,
@@ -75,9 +74,10 @@ DEFAULT_PORT: Final[int] = 47808
 #: Seconds to wait before exiting after a failed start, so the CPU module's
 #: restart loop, whose own delay starts at one second, does not spin.
 RESTART_PAUSE_S: Final[float] = 5.0
-#: Seconds without a Status before an object reports a fault. ot-sim's I/O module
-#: repeats an unchanged value only on every 60th step, which is one minute here,
-#: so this has to be well above 60: two repeats may be missed.
+#: Seconds without a Status before an object reports a fault. images/cm-otsim.yml
+#: patches ot-sim's I/O module to repeat every value on each step. Without the
+#: patch it repeats a steady value only on every 60th, which is one minute here,
+#: so this stays well above 60: a missing patch must not put every object in fault.
 STALE_AFTER_S: Final[float] = 150.0
 #: The largest magnitude a BACnet Real (IEEE 754 single) holds. Until a
 #: federate publishes a value, HELICS gives the I/O module -1e49 for it, which

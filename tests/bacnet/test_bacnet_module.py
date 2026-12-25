@@ -237,8 +237,9 @@ def test_a_stale_tag_reports_a_fault() -> None:
 
 
 def test_a_steady_value_is_not_stale_by_default() -> None:
-    """ot-sim's I/O module repeats an unchanged value on every 60th step only
-    (FULL_STATUS_STEPS in io.py), and a missed repeat must not raise the fault."""
+    """An ot-sim I/O module without the patch of images/cm-otsim.yml repeats an
+    unchanged value on every 60th step only (FULL_STATUS_STEPS in io.py), and a
+    missed repeat must not raise the fault."""
 
     class Object:
         reliability: str = ""
