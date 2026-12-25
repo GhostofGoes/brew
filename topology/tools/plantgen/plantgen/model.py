@@ -336,6 +336,13 @@ class AlarmSpec(Rationale):
     bit, an enumeration value such as PackML Held = 11 for a word).
     ``suppress`` names a bit tag (same unit or full name) that suppresses the
     alarm while it is 0, for state-based suppression (ISA-18.2).
+
+    ``approach`` is for the deviation of a value that a batch moves, such as the
+    temperature of a tank that gets warm beer: the delay starts over each time the
+    value has come this many units nearer to its setpoint, so the alarm waits while
+    the tank cools at ``approach`` / ``delay`` or faster, and not longer. ``fill``
+    names the vessel's level tag (same unit): the delay also starts over while it
+    goes up.
     """
 
     kind: AlarmKind
@@ -351,6 +358,8 @@ class AlarmSpec(Rationale):
     deadband: float | None = None
     #: Off-delay: the alarm stays active this long after the condition clears.
     off_delay: str | float = 0.0
+    approach: float | None = None
+    fill: str | None = None
 
 
 class TagSpec(Strict):
@@ -712,6 +721,8 @@ class Alarm(BaseModel):
     has_bit: bool = True
     deadband: float = 0.0
     off_delay_s: float = 0.0
+    approach: float | None = None
+    fill: str | None = None
 
 
 class Tag(BaseModel):
@@ -1040,6 +1051,8 @@ def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
         has_bit=tag.plc is not None,
         deadband=_deadband(tag, spec),
         off_delay_s=parse_duration(merged.get("off_delay", 0)),
+        approach=spec.approach,
+        fill=f"{tag.area}.{tag.unit}.{spec.fill}" if spec.fill else None,
     )
 
 

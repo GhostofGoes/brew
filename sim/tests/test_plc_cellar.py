@@ -14,7 +14,8 @@ from pathlib import Path
 import pytest
 import st_engine
 
-from cherrymountain_sim.carbonation import site_gauge_psig
+from cherrymountain_sim.carbonation import BrightTank, site_gauge_psig
+from cherrymountain_sim.cellar import Transfer
 from cherrymountain_sim.federate import CellarFederate, HelicsConfig, build
 from cherrymountain_sim.plcloop import PlcLink
 
@@ -433,6 +434,157 @@ def test_the_stone_settles_at_the_flow_the_beer_absorbs(template: st_engine.Comp
     assert bbt.pressure_psia < (plc.get("CEL_BBT201_PT01_SP") + 55) / 100
 
 
+# -- the bright tanks' temperature alarm ----------------------------------------------
+
+
+class Jacket:
+    """BBT-201 under plc-cellar, a scan a second, with no crew."""
+
+    DELAY_MIN: float = 30.0  # the alarm's delay
+
+    def __init__(self, template: st_engine.CompiledPlc, temp_f: float = 34.0) -> None:
+        cfg = HelicsConfig.load(FULL / "helics.json")
+        cfg.federates["cellar"].sim["crew"] = {"enabled": False}
+        fed = build(cfg, "cellar")
+        assert isinstance(fed, CellarFederate)
+        self.fed = fed
+        self.plc = template.fresh()
+        self.link = PlcLink("plc-cellar", self.plc, FULL / "tags.json")
+        self.t = 0
+        self.stuck_shut = False
+        self.glycol(28.0, 30.0)
+        self.tank.vessel.zones[0].temp_c = (temp_f - 32.0) / 1.8
+        self.minutes(2)
+
+    @property
+    def tank(self) -> BrightTank:
+        return self.fed.cellar.bbts["BBT201"]
+
+    @property
+    def alarm(self) -> int:
+        return self.plc.get("CEL_BBT201_TT01_ALM_DEVIATION")
+
+    def glycol(self, supply_f: float, psig: float) -> None:
+        self.fed.apply_input("utilities/glycol.supply_f", supply_f)
+        self.fed.apply_input("utilities/glycol.pump_psig", psig)
+
+    def second(self) -> None:
+        self.link.scan(self.fed.values(), {"cellar": self.fed}, float(self.t))
+        if self.stuck_shut:
+            self.tank.write("valve", False)
+        self.fed.step(1.0)
+        self.t += 1
+
+    def minutes(self, minutes: float) -> float | None:
+        """Run, and say after how many minutes the alarm was raised."""
+        raised = None
+        for n in range(round(minutes * 60)):
+            self.second()
+            if raised is None and self.alarm:
+                raised = n / 60
+        return raised
+
+    def rack(self, temp_f: float = 40.0) -> None:
+        """FV-104's beer into the empty tank, at the transfer pump's 30 gal/min."""
+        self.tank.draw(self.tank.liquid_l)
+        for zone in self.fed.cellar.fermenters["FV104"].vessel.zones:
+            zone.temp_c = (temp_f - 32.0) / 1.8
+        self.fed.cellar.transfer = Transfer(src="FV104", dst="BBT201", gpm=30.0, leave_l=100.0)
+        while not self.fed.cellar.transfer.done:
+            self.second()
+            assert not self.alarm
+        self.fed.cellar.transfer = None
+        assert self.tank.level_pct > 90.0
+
+
+@pytest.mark.parametrize("glycol_f", [28.0, 30.5])
+def test_warm_beer_that_cools_raises_no_alarm(template: st_engine.CompiledPlc, glycol_f: float) -> None:
+    """A racking of 40 degF beer is over the limit for 85 minutes, and for two hours with
+    glycol that is 2.5 degF warm. After 90 minutes the alarm said that something was wrong."""
+    j = Jacket(template)
+    j.glycol(glycol_f, 30.0)
+    j.rack()
+    assert j.minutes(45) is None and j.tank.temp_f > 36.0
+    assert j.minutes(150) is None and j.tank.temp_f < 35.5
+
+
+@pytest.mark.parametrize("fault", ["jacket valve", "glycol pumps"])
+@pytest.mark.parametrize("after_min", [5, 20, 40])
+def test_a_cool_down_that_stops_alarms_within_the_delay(
+    template: st_engine.CompiledPlc, fault: str, after_min: int
+) -> None:
+    """The alarm had 90 minutes to wait from the start of the fill, whatever had gone wrong
+    in the meantime: 55 minutes for a jacket that failed just after it."""
+    j = Jacket(template)
+    j.rack()
+    assert j.minutes(after_min) is None
+    if fault == "jacket valve":
+        j.stuck_shut = True
+    else:
+        j.glycol(28.0, 0.0)
+    raised = j.minutes(j.DELAY_MIN + 1)
+    assert raised is not None and j.DELAY_MIN / 2 < raised <= j.DELAY_MIN
+    if after_min == 20 and fault == "jacket valve":
+        # repaired: the alarm stays until the beer is near its setpoint, and then goes
+        j.stuck_shut = False
+        j.minutes(30)
+        assert j.alarm and j.tank.temp_f > 36.0
+        j.minutes(75)
+        assert not j.alarm and j.tank.temp_f < 35.6
+
+
+def test_a_cold_tank_that_warms_up_alarms_after_the_delay(template: st_engine.CompiledPlc) -> None:
+    """Its jacket has failed long before: a full tank needs 15 hours to warm up by the 2
+    degF of the limit, and the alarm then took another 90 minutes."""
+    j = Jacket(template, temp_f=35.8)
+    j.stuck_shut = True
+    crossed = raised = None
+    while raised is None:
+        j.second()
+        if crossed is None and j.plc.get("CEL_BBT201_TT01_PV") > 3600:
+            crossed = j.t
+        raised = j.t if j.alarm else None
+        assert j.t < 4 * 3600
+    assert crossed is not None
+    assert raised - crossed == pytest.approx(j.DELAY_MIN * 60, abs=5)
+
+
+def test_a_new_setpoint_gives_the_tank_time_to_follow(template: st_engine.CompiledPlc) -> None:
+    j = Jacket(template, temp_f=40.0)
+    j.plc.set("CEL_BBT201_TT01_SP", 4000)
+    assert j.minutes(10) is None
+    j.plc.set("CEL_BBT201_TT01_SP", 3400)
+    assert j.minutes(20) is None
+    j.plc.set("CEL_BBT201_TT01_SP", 3200)  # a second step, while the first is still under way
+    assert j.minutes(60) is None and j.tank.temp_f > 34.0
+    # and one that the jacket does not follow alarms as the first beer above does
+    j.stuck_shut = True
+    raised = j.minutes(j.DELAY_MIN + 1)
+    assert raised is not None and raised <= j.DELAY_MIN
+
+
+def test_a_level_that_only_moves_does_not_hold_the_alarm_off(template: st_engine.CompiledPlc) -> None:
+    """The delay starts over with a fill and not with a level meter's noise, nor with a
+    tank that feeds the filler. The serving tank has its own level and its own alarm."""
+    b = Bench(template)
+    rest = {f"CEL_BBT20{n}_{tag}": v for n in (1, 2) for tag, v in (("TT01_PV", 3400), ("LT01_PV", 900))}
+    b.scan(3, **rest)
+    b.plc.scan(b.ns)
+    raised: dict[int, int] = {}
+    for second in range(31 * 60):
+        # BBT-201 fills and gets warm; BBT-202 is warm, and its level goes down with noise
+        b.plc.set("CEL_BBT201_LT01_PV", 300 + second // 3)
+        b.plc.set("CEL_BBT202_LT01_PV", 900 - second // 5 + 15 * (second % 2))
+        for n in (1, 2):
+            b.plc.set(f"CEL_BBT20{n}_TT01_PV", 3900)
+        b.ns += 9 * SCAN_NS
+        b.scan(1)
+        for n in (1, 2):
+            if n not in raised and b.plc.get(f"CEL_BBT20{n}_TT01_ALM_DEVIATION"):
+                raised[n] = second
+    assert raised == {2: pytest.approx(30 * 60, abs=5)}
+
+
 def dose_scans(b: Bench, scans: int) -> int:
     """Scans of the next ``scans`` with the dose valve open."""
     open_ = 0
@@ -732,7 +884,7 @@ def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(te
     # a fill, a rest, a crash, and an empty vessel: no fermenter on the profile was
     # ever 2 degF from its setpoint for the alarm's 15 minutes
     assert [alarm_s[n] for n in (1, 3, 4)] == [0, 0, 0]
-    assert bright_alarm_s == 0  # nor was a bright tank for its 90
+    assert bright_alarm_s == 0  # nor did the racking alarm in a bright tank
     truth = fed.crew.truth()
     assert truth["racked_bbl"] >= 27.0 and truth["dirty_fills"] == {}
     # the emptied FV-104 may be washed, and a fermenter with beer in it may not

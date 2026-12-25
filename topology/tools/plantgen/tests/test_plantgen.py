@@ -491,6 +491,32 @@ def test_alarm_deadbands_and_off_delays(tmp_path: Path) -> None:
         load(write_plant(tmp_path, bad), "ci")
 
 
+def test_the_approach_of_a_deviation_alarm(tmp_path: Path) -> None:
+    """A bright tank's temperature alarm waits while the tank fills or cools (DESIGN.md
+    6.5): the step and the level tag reach plcbuild.py, and one that no program could use
+    is refused."""
+    full = load(DEFAULT_PLANT, "full")
+    alarms = json.loads(render_all(full, allocate(full))["alarms.json"])["alarms"]
+    assert {a["name"]: (a["delay_s"], a["approach"], a["fill"]) for a in alarms if "approach" in a} == {
+        f"CEL.BBT{n}.TT01.ALM_DEVIATION": (1800.0, 0.5, f"CEL.BBT{n}.LT01.PV") for n in (201, 202)
+    }
+    for change, message in (
+        ({"approach": 0.001}, "not a step inside the limit"),
+        ({"approach": 2.5}, "not a step inside the limit"),
+        ({"approach": None}, "fill without approach"),
+        ({"fill": "PT01.PV"}, "not a level in % of the same owner"),
+        ({"fill": "LT99.PV"}, "not a level in % of the same owner"),
+        ({"kind": "high", "setpoint": None}, "approach is for a deviation alarm of a PLC"),
+    ):
+
+        def bad(d: dict[str, Any], change: dict[str, Any] = change) -> None:
+            tag = next(t for t in unit(d, "CEL", "BBT201")["tags"] if t["id"] == "TT01.PV")
+            tag["alarms"][0].update(change)
+
+        plant = load(write_plant(tmp_path, bad), "full")
+        assert any(message in e for e in checks.alarms_rationalized(plant, allocate(plant))), change
+
+
 def test_peer_reads_land_on_the_other_plcs_coils() -> None:
     """plc-utilities reads plc-cellar's transfer and CIP-permit bits over CTRL
     (DESIGN.md 6.6 #4): FC1 from the coils plc-cellar's modbus_slave serves, into

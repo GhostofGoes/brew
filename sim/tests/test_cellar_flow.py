@@ -467,8 +467,9 @@ def test_the_beer_line_has_pressure_only_with_a_tank_on_line(fed: CellarFederate
 
 
 def test_a_racking_does_not_raise_the_conditioning_tanks_alarm(fed: CellarFederate) -> None:
-    """The crew racks beer of up to 40 degF into a tank that is held at 34. The
-    deviation alarm came up after 30 minutes, with the beer still on its way down."""
+    """The crew racks beer of up to 40 degF into a tank that is held at 34. The alarm's
+    delay starts over while the tank fills and with each step of the beer on its way down
+    (test_plc_cellar.py runs the program itself): no step may take as long as the delay."""
     alarms = json.loads((FULL.parent / "alarms.json").read_text())["alarms"]
     alarm = next(a for a in alarms if a["name"] == "CEL.BBT201.TT01.ALM_DEVIATION")
     fv, bbt = fed.cellar.fermenters["FV104"], fed.cellar.bbts["BBT201"]
@@ -476,13 +477,19 @@ def test_a_racking_does_not_raise_the_conditioning_tanks_alarm(fed: CellarFedera
     bbt.clean = True
     for zone in fv.vessel.zones:
         zone.temp_c = (50.0 - 32.0) / 1.8  # on its way through the crash
-    over_s = longest_s = 0.0
+    over_s = longest_s = delay_s = nearest = level = 0.0
     for _ in range(8 * 3600):
         fed.step(1.0)
-        over_s = over_s + 1.0 if bbt.liquid_l > 0 and bbt.temp_f > 34.0 + alarm["limit"] else 0.0
-        longest_s = max(longest_s, over_s)
+        over = bbt.liquid_l > 0 and bbt.temp_f > 34.0 + alarm["limit"]
+        over_s += over
+        delay_s = delay_s + 1.0 if over else 0.0
+        if bbt.level_pct > level + 2.0 or bbt.temp_f <= nearest - alarm["approach"]:
+            nearest, level, delay_s = bbt.temp_f, bbt.level_pct, 0.0
+        level = min(level, bbt.level_pct)  # it was emptied
+        longest_s = max(longest_s, delay_s)
     assert fed.crew.racked_l > 25 * BBL
-    assert longest_s < alarm["delay_s"]
+    assert over_s > alarm["delay_s"]  # without the steps it would alarm
+    assert 0 < longest_s < 0.5 * alarm["delay_s"]
 
 
 def test_the_transfer_panel_shows_what_the_crew_does(fed: CellarFederate) -> None:

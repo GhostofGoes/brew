@@ -1631,8 +1631,11 @@ areas:
             range: [20, 90]
             alarms:
               # The crew racks beer of up to 40 degF into BBT-201, which takes more than an
-              # hour to bring it within 2 degF of 34.
-              - { kind: deviation, setpoint: TT01.SP, limit: 2.0, delay: 90m, rationale: bbt-temp-deviation }
+              # hour to bring it within 2 degF of 34. The delay does not run while the tank
+              # fills, and it starts over with each 0.5 degF that the jacket takes out: that is
+              # 1 degF an hour, and a full tank at 36 degF loses 2.4 (1.7 with glycol at 30.5
+              # degF). A tank that holds its temperature or warms has no jacket, and alarms.
+              - { kind: deviation, setpoint: TT01.SP, limit: 2.0, delay: 30m, approach: 0.5, fill: LT01.PV, rationale: bbt-temp-deviation }
           - id: PT01.PV
             desc: BBT-201 head pressure (absolute)
             io: bbt201.pressure_psia
@@ -1662,7 +1665,8 @@ areas:
             units: degF
             range: [20, 90]
             alarms:
-              - { kind: deviation, setpoint: TT01.SP, limit: 2.0, delay: 90m, rationale: bbt-temp-deviation }
+              # As BBT-201's: it gets that tank's beer, of up to 38 degF.
+              - { kind: deviation, setpoint: TT01.SP, limit: 2.0, delay: 30m, approach: 0.5, fill: LT01.PV, rationale: bbt-temp-deviation }
           - id: PT01.PV
             desc: BBT-202 head pressure (absolute)
             io: bbt202.pressure_psia

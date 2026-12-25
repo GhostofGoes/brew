@@ -47,6 +47,20 @@ def test_every_program_assembles_clean(plc: str, variant: str) -> None:
     assert f"TASK task0(INTERVAL := T#{plcbuild.SCAN_MS}ms" in full
 
 
+def test_the_approach_block_is_only_where_an_alarm_needs_it() -> None:
+    """The delay of a bright tank's temperature alarm starts over while the tank fills or
+    cools. No other program carries the block, so none of them changes with it."""
+    for variant in plcbuild.VARIANTS:
+        assert [p for p in PLCS if "CmApproach" in plcbuild.assemble(p, variant)[0]] == ["plc-cellar"]
+    full, _ = plcbuild.assemble("plc-cellar", "full")
+    for n in (201, 202):
+        m = re.search(rf"\bapp_(\d+) : CmApproach; \(\* CEL\.BBT{n}\.TT01\.ALM_DEVIATION \*\)", full)
+        assert m is not None
+        i = m.group(1)
+        call = full[full.index(f"app_{i}(") : full.index(f"CEL_BBT{n}_TT01_ALM_DEVIATION := ")]
+        assert f"CEL_BBT{n}_LT01_PV" in call and f"SUPPRESS := app_{i}.HOLD" in call
+
+
 def test_two_names_that_differ_only_by_case_are_refused() -> None:
     """IEC 61131-3 identifiers ignore case. plc-packaging once declared the
     constant CMD_SCANS and the counter cmd_scans; every text check passed and

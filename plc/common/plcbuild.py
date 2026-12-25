@@ -8,13 +8,14 @@ two marker comments. This script:
    one ``CmAlarm`` instance per alarm of the PLC, in at the LOCATED_VARS
    marker,
 2. generates the alarm logic from ``topology/plant/generated/<variant>/alarms.json``
-   (limit, deadband, on-delay, off-delay, suppression; DESIGN.md 6.5) at the
-   ALARMS marker, so the program and the FUXA alarm list cannot drift,
+   (limit, deadband, on-delay, off-delay, suppression, approach; DESIGN.md 6.5) at
+   the ALARMS marker, so the program and the FUXA alarm list cannot drift,
 3. checks that the hand-written part assigns every RIO output and every
    PLC-computed status tag, never assigns an alarm bit itself, and, where it
    counts scans (``SCAN_MS``), uses the task interval set here,
-4. prepends ``cm_alarm.st`` and appends the CONFIGURATION block, and writes
-   ``<out>/<plc>-full.st``, which ``gen_program.mjs`` (strucpp) compiles.
+4. prepends ``cm_alarm.st`` (and ``cm_approach.st`` where an alarm needs it) and
+   appends the CONFIGURATION block, and writes ``<out>/<plc>-full.st``, which
+   ``gen_program.mjs`` (strucpp) compiles.
 
 The ci variant's plc-cellar program keeps its own ``plc/plc-cellar/assemble.py``
 (hand-written alarm constants, checked against alarms.json).
@@ -42,6 +43,9 @@ ALARM_MARKER: str = "(* ALARMS: plcbuild.py generates the alarm logic here. *)"
 #: counting scans declares the same number as ``SCAN_MS``; check() compares.
 SCAN_MS: int = 100
 SCAN_INTERVAL: str = f"T#{SCAN_MS}ms"
+#: A vessel fills while its level goes up by this much, %, within an alarm's delay
+#: (the transfer pump raises a bright tank by 3 % a minute).
+FILL_STEP_PCT: float = 2.0
 #: Variants this builder serves (ci has its own assemble.py).
 VARIANTS: tuple[str, ...] = ("full", "lite")
 #: Program source per PLC, relative to plc/<plc>/ (default: <plc>.st).
@@ -64,6 +68,10 @@ class Alarm(BaseModel):
     deadband: float = 0.0
     off_delay_s: float = 0.0
     suppress: str | None = None
+    #: A deviation alarm whose delay starts over with each step this near to the
+    #: setpoint, and with the filling of the vessel this level tag belongs to.
+    approach: float | None = None
+    fill: str | None = None
     plc: str | None = None
     plc_iec: str | None = None
 
@@ -155,8 +163,22 @@ def alarm_call(idx: int, alarm: Alarm, located: dict[str, Located], tags: dict[s
     if alarm.suppress is not None:
         suppress = f"NOT {located[st_name(alarm.suppress)].name}"
     units: str = f"limit {alarm.limit:g}, deadband {alarm.deadband:g}"
+    approach: str = ""
+    if alarm.approach is not None and alarm.setpoint is not None:
+        level, step = "0", 1  # no vessel to fill: the level never makes a step
+        if alarm.fill is not None:
+            level = as_dint(located[st_name(alarm.fill)])
+            step = raw(FILL_STEP_PCT, tags[alarm.fill].scaling)
+        units += f", approach {alarm.approach:g}"
+        approach = (
+            f"  app_{idx}(INSIDE := {clear}, DISTANCE := {err},\n"
+            f"    SETPOINT := {as_dint(sp)}, STEP := {raw(alarm.approach, scaling)},\n"
+            f"    LEVEL := {level}, LEVEL_STEP := {step}, ALARM := {bit});\n"
+        )
+        suppress = f"app_{idx}.HOLD" if suppress == "FALSE" else f"{suppress} OR app_{idx}.HOLD"
     return (
         f"  (* {alarm.name}: {alarm.kind}, {units}, on {alarm.delay_s:g} s, off {alarm.off_delay_s:g} s *)\n"
+        f"{approach}"
         f"  alm_{idx}(COND_ON := {on},\n"
         f"    COND_CLEAR := {clear},\n"
         f"    SUPPRESS := {suppress}, ON_DELAY := {time_literal(alarm.delay_s)}, "
@@ -269,7 +291,11 @@ def assemble(plc: str, variant: str) -> tuple[str, list[str]]:
         t.name: t for t in TagFile.model_validate_json((gen / "tags.json").read_text(encoding="utf-8")).tags
     }
     problems: list[str] = check(source, located, tags, alarms)
-    instances: str = "\n".join(f"    alm_{i} : CmAlarm; (* {a.name} *)" for i, a in enumerate(alarms))
+    approaching: list[int] = [i for i, a in enumerate(alarms) if a.approach is not None]
+    instances: str = "\n".join(
+        [f"    alm_{i} : CmAlarm; (* {a.name} *)" for i, a in enumerate(alarms)]
+        + [f"    app_{i} : CmApproach; (* {alarms[i].name} *)" for i in approaching]
+    )
     var_block: str = located_text.strip()
     if alarms:
         var_block += "\n  VAR\n" + instances + "\n  END_VAR"
@@ -281,6 +307,8 @@ def assemble(plc: str, variant: str) -> tuple[str, list[str]]:
             problems.append(f"{a.name}: cannot generate the alarm logic ({ex})")
     body: str = "(* Generated from alarms.json by plcbuild.py. *)\n" + "".join(calls)
     common: str = (HERE / "cm_alarm.st").read_text(encoding="utf-8")
+    if approaching:
+        common += "\n" + (HERE / "cm_approach.st").read_text(encoding="utf-8")
     full: str = (
         common
         + "\n"

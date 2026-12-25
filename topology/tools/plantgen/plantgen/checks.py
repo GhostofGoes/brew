@@ -306,6 +306,17 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
                 errs.append(f"{where}: suppression tag {a.suppress} is not a bit")
             elif plant.tag(a.suppress).owner != src.owner:
                 errs.append(f"{where}: suppression tag {a.suppress} has another owner")
+        if a.approach is not None:
+            if a.kind != "deviation" or not a.has_bit:
+                errs.append(f"{where}: approach is for a deviation alarm of a PLC")
+            elif not 10.0**-src.scaling <= a.approach <= a.limit:
+                errs.append(f"{where}: approach {a.approach} is not a step inside the limit")
+        if a.fill is not None:
+            level = plant.tag(a.fill) if a.fill in names else None
+            if a.approach is None:
+                errs.append(f"{where}: fill without approach")
+            elif level is None or level.owner != src.owner or level.units != "%":
+                errs.append(f"{where}: fill tag {a.fill} is not a level in % of the same owner")
     seen: dict[tuple[str, str], str] = {}
     for a in plant.alarms:
         key = (a.source, a.kind)

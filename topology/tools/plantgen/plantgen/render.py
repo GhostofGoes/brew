@@ -320,6 +320,10 @@ def alarms_doc(plant: Plant, alloc: Allocation) -> dict[str, Any]:
             entry["owner"] = src.owner
         if a.suppress:
             entry["suppress"] = a.suppress
+        if a.approach is not None:
+            entry["approach"] = a.approach
+        if a.fill:
+            entry["fill"] = a.fill
         alarms.append(entry)
     return {"generator": GENERATOR, "variant": plant.variant, "alarms": alarms}
 
