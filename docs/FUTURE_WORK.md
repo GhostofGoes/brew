@@ -189,19 +189,26 @@ start.
   that makes step 3 go on to step 6 would do it. A CIP circuit for the transfer
   lines (an eighth panel switch) is not modeled either
   ([§6.3](DESIGN.md#63-areas-equipment-and-control-strategies)).
+- **A status "locked, but not empty or not vented"** per cellar vessel, with a
+  Medium alarm and a text beside the lockout lamp. The entry lockout takes a
+  permit for a full or pressurized vessel, as it should, and the HMI only says
+  that nobody checks. Put the bits after the `ENTRY` unit
+  ([§6.8](DESIGN.md#68-confined-space-entry-lockout)).
 - **A transfer permissive in plc-cellar.** Today a transfer withdraws the CIP
-  permit, and nothing does the reverse. It needs one CIP-active bit per cellar
-  vessel from plc-utilities (a peer read, FC1, in the other direction than
-  today's), a selector for the route (only the pump's feedback says that a
-  transfer runs), and a permissive output in series with the pump's Hand
-  starter: off while a vessel on the route is in CIP or in entry, with an alarm
-  when the pump runs without it. The simulated crew must honor it. Put the new
-  tags after the `ENTRY` unit: the SOC rules name plc-cellar's coils by number
+  permit, so it holds a wash, and nothing does the reverse. It needs one
+  CIP-active bit per cellar vessel from plc-utilities (a peer read, FC1, in the
+  other direction than today's), a selector for the route (only the pump's
+  feedback says that a transfer runs), and a permissive output in series with
+  the pump's Hand starter: off while a vessel on the route is in CIP or in
+  entry, with an alarm when the pump runs without it. The simulated crew must
+  honor it. Put the new tags after the `ENTRY` unit: the SOC rules name
+  plc-cellar's coils by number
   ([§6.6](DESIGN.md#66-cross-system-interactions)).
 - **Knockout inlets in plc-cellar.** One inlet valve per fermenter, closed while
   the vessel is in entry, not cleaned, or in CIP. The cellar federate then skips
   a closed inlet, so the wort goes where the batch engine reserved. Today the
-  engine only displays its choice, and nothing checks that the vessel is clean
+  engine only displays its choice, wort that arrives in a vessel in CIP stops the
+  wash and not the wort, and nothing checks that the vessel is clean
   ([§6.8](DESIGN.md#68-confined-space-entry-lockout)).
 - **Device logic in ot-sim `logic` blocks:** chiller staging, the BAS
   controllers' local interlocks, the PV limit, and the main relay's
@@ -264,6 +271,11 @@ start.
   the fermenter, so a dose of plc-cellar's sequence changes no vessel. It needs a
   selector tag after the `ENTRY` unit, and the cellar federate to add the dose to
   that fermenter ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
+- **A `genset-fault` event** (the set does not start, or stops). Without it the
+  alarm for a dark EP-1 (`PWR.DMD.XS11.EP1DEAD`) comes only when an outage runs
+  the tank dry, after about 36 h ([§7.3](DESIGN.md#73-power-control-plc-power)).
+- **An `msb-fault` event** (a current above 800 A). Without it nothing in the
+  plant trips 52-M ([§7.3](DESIGN.md#73-power-control-plc-power)).
 - **A grid-forming battery.** PV and the battery do not serve EP-1 in an
   outage ([§7.3](DESIGN.md#73-power-control-plc-power)).
 - **Tariff details:** the riders

@@ -82,7 +82,7 @@ caption in the README says which.
   on-delay) is on whenever the line is Held.
 - **The cellar's transfer, entry, and CO₂ bits** are staged the same way
   (`fuxa_snapshot.py`, header): the transfer is active when its pump runs and the CIP
-  permit is its opposite; no entry permit is set, so every vessel may be cleaned; and
+  permit is its opposite; no entry permit is set, so every empty vessel may be cleaned; and
   the carbonation inhibit follows the gas relay (open means inhibited). The copies
   of these that plc-utilities reads from plc-cellar take the same values.
 - **The brew** is not staged. The Brewhouse and Batch pictures of `baseline-brew-day`
