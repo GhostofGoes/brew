@@ -81,7 +81,7 @@
                   "max": 0,
                   "text": "",
                   "textId": "",
-                  "fractionDigits": 1
+                  "fractionDigits": 0
                 }
               ]
             },
@@ -2466,7 +2466,7 @@
           "type": "UInt16",
           "memaddress": "300000",
           "address": "101",
-          "divisor": 10,
+          "divisor": 1,
           "format": 2,
           "description": "Cellar simulation clock (compressed fermentation time)",
           "daq": {
@@ -3433,13 +3433,40 @@
           }
         }
       }
+    },
+    "0": {
+      "id": "0",
+      "name": "FUXA Server",
+      "enabled": true,
+      "type": "FuxaServer",
+      "property": {},
+      "polling": 1000,
+      "tags": {
+        "t_55d2f1bc-3fbb-52ea-a4b8-6689f922e9f6": {
+          "id": "t_55d2f1bc-3fbb-52ea-a4b8-6689f922e9f6",
+          "name": "plc-cellar Connection Status",
+          "label": "plc-cellar Connection Status",
+          "type": "number",
+          "init": "",
+          "description": "FUXA's connection to plc-cellar (0 off, 3 late, 5 on)",
+          "memaddress": "d_fc6db910-67b0-5ed1-ab6d-73ab1afe323e",
+          "sysType": 1,
+          "daq": {
+            "enabled": false,
+            "changed": false,
+            "interval": 60,
+            "restored": false
+          }
+        }
+      }
     }
   },
   "alarms": [
     {
       "name": "CEL.FV101.TT01.ALM_DEVIATION",
       "property": {
-        "variableId": "t_06d386c1-7243-5904-b17d-6a16d7f430e6"
+        "variableId": "t_06d386c1-7243-5904-b17d-6a16d7f430e6",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -3498,7 +3525,8 @@
     {
       "name": "CEL.FV101.TT01.ALM_HIGH",
       "property": {
-        "variableId": "t_f05bed6f-8270-56c0-8eb4-d1d5729dd4f5"
+        "variableId": "t_f05bed6f-8270-56c0-8eb4-d1d5729dd4f5",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -3557,7 +3585,8 @@
     {
       "name": "CEL.FV101.TT02.ALM_DEVIATION",
       "property": {
-        "variableId": "t_1c0aaf17-bee5-52e7-92a7-b0e1e70cde42"
+        "variableId": "t_1c0aaf17-bee5-52e7-92a7-b0e1e70cde42",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -3616,7 +3645,8 @@
     {
       "name": "CEL.FV101.PT01.ALM_HIGH",
       "property": {
-        "variableId": "t_24c196a0-4d70-5e08-afc2-5bd2f61b7f1b"
+        "variableId": "t_24c196a0-4d70-5e08-afc2-5bd2f61b7f1b",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -3675,7 +3705,8 @@
     {
       "name": "CEL.FV101.PT01.ALM_LOW",
       "property": {
-        "variableId": "t_75dde3f9-65de-54b4-9ef6-81911886989a"
+        "variableId": "t_75dde3f9-65de-54b4-9ef6-81911886989a",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -3734,7 +3765,8 @@
     {
       "name": "CEL.FV102.TT01.ALM_DEVIATION",
       "property": {
-        "variableId": "t_1ba55e87-8d14-50fd-af3f-17c60dc657ff"
+        "variableId": "t_1ba55e87-8d14-50fd-af3f-17c60dc657ff",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -3793,7 +3825,8 @@
     {
       "name": "CEL.FV102.TT01.ALM_HIGH",
       "property": {
-        "variableId": "t_679e34a0-1691-5b69-907e-30caca9450cf"
+        "variableId": "t_679e34a0-1691-5b69-907e-30caca9450cf",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -3852,7 +3885,8 @@
     {
       "name": "CEL.FV102.TT02.ALM_DEVIATION",
       "property": {
-        "variableId": "t_13e092ad-55ac-5abf-bf4e-04be6d3476d2"
+        "variableId": "t_13e092ad-55ac-5abf-bf4e-04be6d3476d2",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -3911,7 +3945,8 @@
     {
       "name": "CEL.FV102.PT01.ALM_HIGH",
       "property": {
-        "variableId": "t_7f4defcc-3edf-56ca-9a37-860b148e43a4"
+        "variableId": "t_7f4defcc-3edf-56ca-9a37-860b148e43a4",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -3970,7 +4005,8 @@
     {
       "name": "CEL.FV102.PT01.ALM_LOW",
       "property": {
-        "variableId": "t_c8f76873-944f-56b2-aa8a-714ac3110b3f"
+        "variableId": "t_c8f76873-944f-56b2-aa8a-714ac3110b3f",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4029,7 +4065,8 @@
     {
       "name": "CEL.FV103.TT01.ALM_DEVIATION",
       "property": {
-        "variableId": "t_abea36b0-be2d-5076-ae06-853abed2ceee"
+        "variableId": "t_abea36b0-be2d-5076-ae06-853abed2ceee",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4088,7 +4125,8 @@
     {
       "name": "CEL.FV103.TT01.ALM_HIGH",
       "property": {
-        "variableId": "t_3d332fe3-fc1c-5b85-93de-43331933cbed"
+        "variableId": "t_3d332fe3-fc1c-5b85-93de-43331933cbed",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4147,7 +4185,8 @@
     {
       "name": "CEL.FV103.TT02.ALM_DEVIATION",
       "property": {
-        "variableId": "t_9a427b72-20cf-5c5d-8574-b2ad24614690"
+        "variableId": "t_9a427b72-20cf-5c5d-8574-b2ad24614690",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4206,7 +4245,8 @@
     {
       "name": "CEL.FV103.PT01.ALM_HIGH",
       "property": {
-        "variableId": "t_2a874350-1266-5ec1-a130-1bf0a3c4d8b9"
+        "variableId": "t_2a874350-1266-5ec1-a130-1bf0a3c4d8b9",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4265,7 +4305,8 @@
     {
       "name": "CEL.FV103.PT01.ALM_LOW",
       "property": {
-        "variableId": "t_33894645-6f87-5032-b164-aaa23c512aa6"
+        "variableId": "t_33894645-6f87-5032-b164-aaa23c512aa6",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4324,7 +4365,8 @@
     {
       "name": "CEL.FV104.TT01.ALM_DEVIATION",
       "property": {
-        "variableId": "t_1ba3ee07-91ef-595f-bd9f-cf28cc4b2a65"
+        "variableId": "t_1ba3ee07-91ef-595f-bd9f-cf28cc4b2a65",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4383,7 +4425,8 @@
     {
       "name": "CEL.FV104.TT01.ALM_HIGH",
       "property": {
-        "variableId": "t_935f7db6-0243-590b-a97c-a4ae07a51462"
+        "variableId": "t_935f7db6-0243-590b-a97c-a4ae07a51462",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4442,7 +4485,8 @@
     {
       "name": "CEL.FV104.TT02.ALM_DEVIATION",
       "property": {
-        "variableId": "t_42cc2b63-8617-5e2a-b6a4-e716dbaa65bf"
+        "variableId": "t_42cc2b63-8617-5e2a-b6a4-e716dbaa65bf",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4501,7 +4545,8 @@
     {
       "name": "CEL.FV104.PT01.ALM_HIGH",
       "property": {
-        "variableId": "t_88d6a3c3-aaf3-5746-9ec1-8c77428d7cea"
+        "variableId": "t_88d6a3c3-aaf3-5746-9ec1-8c77428d7cea",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4560,7 +4605,8 @@
     {
       "name": "CEL.FV104.PT01.ALM_LOW",
       "property": {
-        "variableId": "t_2f3ded00-73f3-5eb1-aee0-c8ac91ba3819"
+        "variableId": "t_2f3ded00-73f3-5eb1-aee0-c8ac91ba3819",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,

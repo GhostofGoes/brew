@@ -4836,13 +4836,40 @@
           }
         }
       }
+    },
+    "0": {
+      "id": "0",
+      "name": "FUXA Server",
+      "enabled": true,
+      "type": "FuxaServer",
+      "property": {},
+      "polling": 1000,
+      "tags": {
+        "t_4e1053b5-65f7-53ab-82f1-3afaa519febc": {
+          "id": "t_4e1053b5-65f7-53ab-82f1-3afaa519febc",
+          "name": "bas-fuxa-bacnet Connection Status",
+          "label": "bas-fuxa-bacnet Connection Status",
+          "type": "number",
+          "init": "",
+          "description": "FUXA's connection to bas-fuxa-bacnet (0 off, 3 late, 5 on)",
+          "memaddress": "d_284defdd-4d7d-5325-85aa-ea69956fb84e",
+          "sysType": 1,
+          "daq": {
+            "enabled": false,
+            "changed": false,
+            "interval": 60,
+            "restored": false
+          }
+        }
+      }
     }
   },
   "alarms": [
     {
       "name": "FAC.RTU1.TT01.ALM_HIGH",
       "property": {
-        "variableId": "t_324f05c9-22c8-5bc4-a02f-db56a7ff0b85"
+        "variableId": "t_324f05c9-22c8-5bc4-a02f-db56a7ff0b85",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4901,7 +4928,8 @@
     {
       "name": "FAC.CR.TT01.ALM_HIGH",
       "property": {
-        "variableId": "t_a37769c9-59cd-5637-9558-e2056ce008db"
+        "variableId": "t_a37769c9-59cd-5637-9558-e2056ce008db",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -4960,7 +4988,8 @@
     {
       "name": "FAC.VENT.AT01.ALM_HIGH",
       "property": {
-        "variableId": "t_123cf2ef-bec8-537c-acab-d6e593f6dc86"
+        "variableId": "t_123cf2ef-bec8-537c-acab-d6e593f6dc86",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -5019,7 +5048,8 @@
     {
       "name": "FAC.VENT.AT01.ALM_HIGHHIGH",
       "property": {
-        "variableId": "t_123cf2ef-bec8-537c-acab-d6e593f6dc86"
+        "variableId": "t_123cf2ef-bec8-537c-acab-d6e593f6dc86",
+        "permission": 2
       },
       "highhigh": {
         "enabled": true,
@@ -5078,7 +5108,8 @@
     {
       "name": "FAC.VENT.AT02.ALM_HIGH",
       "property": {
-        "variableId": "t_95e21000-194b-5dbc-96c8-9c5fa5c48566"
+        "variableId": "t_95e21000-194b-5dbc-96c8-9c5fa5c48566",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -5137,7 +5168,8 @@
     {
       "name": "FAC.VENT.AT02.ALM_HIGHHIGH",
       "property": {
-        "variableId": "t_95e21000-194b-5dbc-96c8-9c5fa5c48566"
+        "variableId": "t_95e21000-194b-5dbc-96c8-9c5fa5c48566",
+        "permission": 2
       },
       "highhigh": {
         "enabled": true,
@@ -5196,7 +5228,8 @@
     {
       "name": "FAC.VENT.AT03.ALM_HIGH",
       "property": {
-        "variableId": "t_d7f0bfba-2694-5a36-92e2-cc0b3cfb4865"
+        "variableId": "t_d7f0bfba-2694-5a36-92e2-cc0b3cfb4865",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -5255,7 +5288,8 @@
     {
       "name": "FAC.VENT.AT03.ALM_HIGHHIGH",
       "property": {
-        "variableId": "t_d7f0bfba-2694-5a36-92e2-cc0b3cfb4865"
+        "variableId": "t_d7f0bfba-2694-5a36-92e2-cc0b3cfb4865",
+        "permission": 2
       },
       "highhigh": {
         "enabled": true,
@@ -5314,7 +5348,8 @@
     {
       "name": "FAC.VENT.AT04.ALM_HIGH",
       "property": {
-        "variableId": "t_70b4581a-43d8-5578-83cc-a137de2e05a1"
+        "variableId": "t_70b4581a-43d8-5578-83cc-a137de2e05a1",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -5373,7 +5408,8 @@
     {
       "name": "FAC.VENT.AT04.ALM_HIGHHIGH",
       "property": {
-        "variableId": "t_70b4581a-43d8-5578-83cc-a137de2e05a1"
+        "variableId": "t_70b4581a-43d8-5578-83cc-a137de2e05a1",
+        "permission": 2
       },
       "highhigh": {
         "enabled": true,
@@ -5432,7 +5468,8 @@
     {
       "name": "FAC.VENT.AY01.ALM_STATE",
       "property": {
-        "variableId": "t_deae6144-0d85-5e19-ac9f-9f758f13c6f8"
+        "variableId": "t_deae6144-0d85-5e19-ac9f-9f758f13c6f8",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -5491,7 +5528,8 @@
     {
       "name": "FAC.VENT.AT05.ALM_HIGH",
       "property": {
-        "variableId": "t_548fbcbb-d2f4-5e91-ac37-b4b9e7a3283b"
+        "variableId": "t_548fbcbb-d2f4-5e91-ac37-b4b9e7a3283b",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -5550,7 +5588,8 @@
     {
       "name": "FAC.VENT.AT05.ALM_HIGHHIGH",
       "property": {
-        "variableId": "t_548fbcbb-d2f4-5e91-ac37-b4b9e7a3283b"
+        "variableId": "t_548fbcbb-d2f4-5e91-ac37-b4b9e7a3283b",
+        "permission": 2
       },
       "highhigh": {
         "enabled": true,
@@ -5609,7 +5648,8 @@
     {
       "name": "FAC.VENT.AT06.ALM_HIGH",
       "property": {
-        "variableId": "t_9c8a8424-01de-55e4-ab66-dd1c6c4ee846"
+        "variableId": "t_9c8a8424-01de-55e4-ab66-dd1c6c4ee846",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -5668,7 +5708,8 @@
     {
       "name": "FAC.VENT.AT06.ALM_HIGHHIGH",
       "property": {
-        "variableId": "t_9c8a8424-01de-55e4-ab66-dd1c6c4ee846"
+        "variableId": "t_9c8a8424-01de-55e4-ab66-dd1c6c4ee846",
+        "permission": 2
       },
       "highhigh": {
         "enabled": true,
@@ -5727,7 +5768,8 @@
     {
       "name": "FAC.VENT.AT07.ALM_HIGH",
       "property": {
-        "variableId": "t_1b9b4444-c48b-5d0d-9a9d-3366e472b798"
+        "variableId": "t_1b9b4444-c48b-5d0d-9a9d-3366e472b798",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,
@@ -5786,7 +5828,8 @@
     {
       "name": "FAC.VENT.AT07.ALM_HIGHHIGH",
       "property": {
-        "variableId": "t_1b9b4444-c48b-5d0d-9a9d-3366e472b798"
+        "variableId": "t_1b9b4444-c48b-5d0d-9a9d-3366e472b798",
+        "permission": 2
       },
       "highhigh": {
         "enabled": true,
@@ -5845,7 +5888,8 @@
     {
       "name": "FAC.VENT.AY02.ALM_STATE",
       "property": {
-        "variableId": "t_637a9f69-e8ad-58bf-9c28-1cd0fce71d31"
+        "variableId": "t_637a9f69-e8ad-58bf-9c28-1cd0fce71d31",
+        "permission": 2
       },
       "highhigh": {
         "enabled": false,

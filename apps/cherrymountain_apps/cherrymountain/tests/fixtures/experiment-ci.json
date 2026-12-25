@@ -381,7 +381,7 @@
                     "type": "analog-read",
                     "modbus": {
                       "data-type": "uint16",
-                      "scaling": 1
+                      "scaling": 0
                     }
                   }
                 },
@@ -628,7 +628,7 @@
                 "ot-sim-modbus-module"
               ],
               "scada-fuxa": [
-                "/opt/fuxa/server/main.js"
+                "^FUXA"
               ],
               "sim-ctl": [
                 "helics_broker"

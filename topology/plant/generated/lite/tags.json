@@ -1281,9 +1281,9 @@
       "units": "h",
       "range": [
         0.0,
-        6553.0
+        65535.0
       ],
-      "scaling": 1,
+      "scaling": 0,
       "area": "CEL",
       "unit": "CLK",
       "source": "io",
@@ -3234,7 +3234,7 @@
     },
     {
       "name": "CEL.ENTRY.XA01.PV",
-      "desc": "FV-101 write to a locked-out valve during entry",
+      "desc": "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3246,7 +3246,7 @@
     },
     {
       "name": "CEL.ENTRY.XA01.ALM_STATE",
-      "desc": "FV-101 write to a locked-out valve during entry: state alarm (critical)",
+      "desc": "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3256,7 +3256,7 @@
     },
     {
       "name": "CEL.ENTRY.XA02.PV",
-      "desc": "FV-102 write to a locked-out valve during entry",
+      "desc": "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3268,7 +3268,7 @@
     },
     {
       "name": "CEL.ENTRY.XA02.ALM_STATE",
-      "desc": "FV-102 write to a locked-out valve during entry: state alarm (critical)",
+      "desc": "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3278,7 +3278,7 @@
     },
     {
       "name": "CEL.ENTRY.XA03.PV",
-      "desc": "FV-103 write to a locked-out valve during entry",
+      "desc": "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3290,7 +3290,7 @@
     },
     {
       "name": "CEL.ENTRY.XA03.ALM_STATE",
-      "desc": "FV-103 write to a locked-out valve during entry: state alarm (critical)",
+      "desc": "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3300,7 +3300,7 @@
     },
     {
       "name": "CEL.ENTRY.XA04.PV",
-      "desc": "FV-104 write to a locked-out valve during entry",
+      "desc": "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3312,7 +3312,7 @@
     },
     {
       "name": "CEL.ENTRY.XA04.ALM_STATE",
-      "desc": "FV-104 write to a locked-out valve during entry: state alarm (critical)",
+      "desc": "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3602,7 +3602,7 @@
     },
     {
       "name": "PKG.LINE.PACKML.PROCESSED",
-      "desc": "Bottles filled this shift (wraps at 65535)",
+      "desc": "Bottles filled this shift (holds at 65535)",
       "type": "analog-read",
       "range": [
         0.0,
@@ -3616,7 +3616,7 @@
     },
     {
       "name": "PKG.LINE.PACKML.DEFECTIVE",
-      "desc": "Bottles rejected this shift (wraps at 65535)",
+      "desc": "Bottles rejected this shift (holds at 65535)",
       "type": "analog-read",
       "range": [
         0.0,
@@ -4988,7 +4988,7 @@
     },
     {
       "name": "PKG.CONV.YA01.PV",
-      "desc": "Conveyor 1 jam eye",
+      "desc": "Conveyor 1 jam eye (at the rinser)",
       "type": "binary-read",
       "area": "PKG",
       "unit": "CONV",
@@ -5018,7 +5018,7 @@
     },
     {
       "name": "PKG.CONV.LS02.PV",
-      "desc": "Conveyor 2 (filler to coder) accumulation eye",
+      "desc": "Conveyor 2 (filler through the coder to the labeler) accumulation eye",
       "type": "binary-read",
       "area": "PKG",
       "unit": "CONV",
@@ -5033,7 +5033,7 @@
     },
     {
       "name": "PKG.CONV.YA02.PV",
-      "desc": "Conveyor 2 jam eye",
+      "desc": "Conveyor 2 jam eye (at the coder and the labeler)",
       "type": "binary-read",
       "area": "PKG",
       "unit": "CONV",
@@ -5078,7 +5078,7 @@
     },
     {
       "name": "PKG.CONV.YA03.PV",
-      "desc": "Conveyor 3 jam eye",
+      "desc": "Conveyor 3 jam eye (at the packer)",
       "type": "binary-read",
       "area": "PKG",
       "unit": "CONV",
@@ -5123,7 +5123,7 @@
     },
     {
       "name": "PKG.CONV.YA04.PV",
-      "desc": "Conveyor 4 jam eye",
+      "desc": "Conveyor 4 jam eye (no machine behind it)",
       "type": "binary-read",
       "area": "PKG",
       "unit": "CONV",
@@ -5443,7 +5443,20 @@
       "device": "glycol",
       "device_type": "glycol-loop",
       "point": "pump_psig",
-      "helics_key": "utilities/glycol.pump_psig"
+      "helics_key": "utilities/glycol.pump_psig",
+      "alarms": [
+        "UTL.GLY.PT01.ALM_LOW"
+      ]
+    },
+    {
+      "name": "UTL.GLY.PT01.ALM_LOW",
+      "desc": "Glycol supply pressure: low alarm (high)",
+      "type": "binary-read",
+      "area": "UTL",
+      "unit": "GLY",
+      "source": "plc",
+      "plc": "plc-utilities",
+      "generated": true
     },
     {
       "name": "UTL.GLY.YS01.PV",
@@ -6100,7 +6113,7 @@
     },
     {
       "name": "UTL.WWN.XV03.CMD",
-      "desc": "Discharge valve to the sewer (permitted at pH 6.0-9.0)",
+      "desc": "Discharge valve to the sewer (permitted at pH 6.0-9.0; fails closed)",
       "type": "binary-read-write",
       "area": "UTL",
       "unit": "WWN",
@@ -6485,7 +6498,7 @@
     },
     {
       "name": "UTL.CIP.XC01.CMD",
-      "desc": "CIP sequence command (1 start, 2 hold, 3 abort)",
+      "desc": "CIP sequence command (0 run or resume, 1 start, 2 hold, 3 abort)",
       "type": "analog-read-write",
       "range": [
         0.0,
@@ -6594,7 +6607,7 @@
     },
     {
       "name": "UTL.CIP.XA01.PV",
-      "desc": "CIP held: return flow lost (the pumps stay off until Hold and Resume, or Abort)",
+      "desc": "CIP held: return flow or route lost (the pumps stay off until Hold and Resume, or Abort)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6606,7 +6619,7 @@
     },
     {
       "name": "UTL.CIP.XA01.ALM_STATE",
-      "desc": "CIP held: return flow lost (the pumps stay off until Hold and Resume, or Abort): state alarm (medium)",
+      "desc": "CIP held: return flow or route lost (the pumps stay off until Hold and Resume, or Abort): state alarm (medium)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6813,7 +6826,7 @@
     },
     {
       "name": "PWR.MAIN.HS01.CMD",
-      "desc": "52-M close command (0 opens)",
+      "desc": "52-M trip command (1 opens and holds open, 0 no action)",
       "type": "binary-read-write",
       "area": "PWR",
       "unit": "MAIN",
@@ -6823,8 +6836,8 @@
       "federate": "power",
       "device": "relay-main",
       "device_type": "relay-meter",
-      "point": "close",
-      "helics_key": "power/relay-main.close"
+      "point": "trip",
+      "helics_key": "power/relay-main.trip"
     },
     {
       "name": "PWR.MAIN.ZS02.PV",
@@ -6873,7 +6886,7 @@
     },
     {
       "name": "PWR.MAIN.HS02.CMD",
-      "desc": "Boiler feeder close command",
+      "desc": "Boiler feeder trip command (1 opens and holds open, 0 no action)",
       "type": "binary-read-write",
       "area": "PWR",
       "unit": "MAIN",
@@ -6883,12 +6896,12 @@
       "federate": "power",
       "device": "msb",
       "device_type": "msb-feeders",
-      "point": "boiler_close",
-      "helics_key": "power/msb.boiler_close"
+      "point": "boiler_trip",
+      "helics_key": "power/msb.boiler_trip"
     },
     {
       "name": "PWR.MAIN.HS03.CMD",
-      "desc": "Packaging feeder close command",
+      "desc": "Packaging feeder trip command (1 opens and holds open, 0 no action)",
       "type": "binary-read-write",
       "area": "PWR",
       "unit": "MAIN",
@@ -6898,12 +6911,12 @@
       "federate": "power",
       "device": "msb",
       "device_type": "msb-feeders",
-      "point": "pkg_close",
-      "helics_key": "power/msb.pkg_close"
+      "point": "pkg_trip",
+      "helics_key": "power/msb.pkg_trip"
     },
     {
       "name": "PWR.MAIN.HS04.CMD",
-      "desc": "RTU-1 feeder close command",
+      "desc": "RTU-1 feeder trip command (1 opens and holds open, 0 no action)",
       "type": "binary-read-write",
       "area": "PWR",
       "unit": "MAIN",
@@ -6913,8 +6926,8 @@
       "federate": "power",
       "device": "msb",
       "device_type": "msb-feeders",
-      "point": "rtu_close",
-      "helics_key": "power/msb.rtu_close"
+      "point": "rtu_trip",
+      "helics_key": "power/msb.rtu_trip"
     },
     {
       "name": "PWR.PV.JT01.PV",
@@ -6975,7 +6988,7 @@
     },
     {
       "name": "PWR.PV.HS01.CMD",
-      "desc": "PV inverter enable",
+      "desc": "PV inverter enable (DERMS through rtu-der; read only here)",
       "type": "binary-read-write",
       "area": "PWR",
       "unit": "PV",
@@ -6986,7 +6999,8 @@
       "device": "pv-inverter",
       "device_type": "pv-inverter",
       "point": "enable",
-      "helics_key": "power/pv-inverter.enable"
+      "helics_key": "power/pv-inverter.enable",
+      "written_by": "rtu-der"
     },
     {
       "name": "PWR.PV.JC01.SP",
@@ -7132,7 +7146,7 @@
     },
     {
       "name": "PWR.BESS.HS01.CMD",
-      "desc": "BESS enable",
+      "desc": "BESS utility enable (DERMS through rtu-der; read only here)",
       "type": "binary-read-write",
       "area": "PWR",
       "unit": "BESS",
@@ -7143,7 +7157,8 @@
       "device": "bess-pcs",
       "device_type": "bess-pcs",
       "point": "enable",
-      "helics_key": "power/bess-pcs.enable"
+      "helics_key": "power/bess-pcs.enable",
+      "written_by": "rtu-der"
     },
     {
       "name": "PWR.BESS.JC01.SP",
@@ -7197,7 +7212,7 @@
       "units": "degF",
       "range": [
         0.0,
-        400.0
+        1000.0
       ],
       "scaling": 1,
       "area": "PWR",
@@ -7268,6 +7283,21 @@
       "source": "plc",
       "plc": "plc-power",
       "generated": true
+    },
+    {
+      "name": "PWR.BESS.HS02.CMD",
+      "desc": "BESS site enable (plc-power)",
+      "type": "binary-read-write",
+      "area": "PWR",
+      "unit": "BESS",
+      "source": "io",
+      "plc": "plc-power",
+      "rio": "bess-pcs",
+      "federate": "power",
+      "device": "bess-pcs",
+      "device_type": "bess-pcs",
+      "point": "site_enable",
+      "helics_key": "power/bess-pcs.site_enable"
     },
     {
       "name": "PWR.GEN.JT01.PV",
@@ -7377,7 +7407,7 @@
     },
     {
       "name": "PWR.GEN.ZS02.PV",
-      "desc": "Utility source available at the ATS",
+      "desc": "Utility service healthy (the 12.47 kV source, upstream of 52-M)",
       "type": "binary-read",
       "area": "PWR",
       "unit": "GEN",
@@ -7469,6 +7499,21 @@
       "helics_key": "power/gen-ats.clock_month"
     },
     {
+      "name": "PWR.GEN.XS01.PV",
+      "desc": "ATS controller calendar: a tariff holiday (no on-peak window)",
+      "type": "binary-read",
+      "area": "PWR",
+      "unit": "GEN",
+      "source": "io",
+      "plc": "plc-power",
+      "rio": "gen-ats",
+      "federate": "power",
+      "device": "gen-ats",
+      "device_type": "gen-ats",
+      "point": "clock_holiday",
+      "helics_key": "power/gen-ats.clock_holiday"
+    },
+    {
       "name": "PWR.DMD.JY01.SP",
       "desc": "Monthly demand cap target",
       "type": "analog-read-write",
@@ -7515,7 +7560,7 @@
     },
     {
       "name": "PWR.DMD.XS01.ONPEAK",
-      "desc": "SV-SGT on-peak window (weekdays 17:00-21:00)",
+      "desc": "SV-SGT on-peak window (weekdays except holidays, 17:00-21:00)",
       "type": "binary-read",
       "area": "PWR",
       "unit": "DMD",
@@ -7533,7 +7578,7 @@
     },
     {
       "name": "PWR.DMD.XS03.BREWDAY",
-      "desc": "Brew day scheduled (the next 05:00 starts one; the batch engine or an operator sets it)",
+      "desc": "Brew day scheduled (the next 05:00 starts one; the operator sets it)",
       "type": "binary-read-write",
       "area": "PWR",
       "unit": "DMD",
@@ -7564,6 +7609,64 @@
     {
       "name": "PWR.DMD.XS05.ALM_STATE",
       "desc": "ATS clock trusted (in range, advancing, in step): state alarm (medium)",
+      "type": "binary-read",
+      "area": "PWR",
+      "unit": "DMD",
+      "source": "plc",
+      "plc": "plc-power",
+      "generated": true
+    },
+    {
+      "name": "PWR.DMD.XS06.BESSOFF",
+      "desc": "Battery held off by the operator (the site enable is 0; kept over a PLC restart)",
+      "type": "binary-read-write",
+      "area": "PWR",
+      "unit": "DMD",
+      "source": "plc",
+      "plc": "plc-power"
+    },
+    {
+      "name": "PWR.DMD.XS07.RELAYRESET",
+      "desc": "Reset the 52-M relay after an overcurrent trip (plc-power clears it when done)",
+      "type": "binary-read-write",
+      "area": "PWR",
+      "unit": "DMD",
+      "source": "plc",
+      "plc": "plc-power"
+    },
+    {
+      "name": "PWR.DMD.XS08.SERVICE",
+      "desc": "480 V service live (utility healthy and 52-M closed)",
+      "type": "binary-read",
+      "area": "PWR",
+      "unit": "DMD",
+      "source": "plc",
+      "plc": "plc-power"
+    },
+    {
+      "name": "PWR.DMD.XS09.RESERVE",
+      "desc": "Brew-day battery reserve due (brew day set, 03:00 to 05:00)",
+      "type": "binary-read",
+      "area": "PWR",
+      "unit": "DMD",
+      "source": "plc",
+      "plc": "plc-power"
+    },
+    {
+      "name": "PWR.DMD.XS10.FUELLOW",
+      "desc": "Genset fuel under 25 %",
+      "type": "binary-read",
+      "area": "PWR",
+      "unit": "DMD",
+      "source": "plc",
+      "plc": "plc-power",
+      "alarms": [
+        "PWR.DMD.XS10.ALM_STATE"
+      ]
+    },
+    {
+      "name": "PWR.DMD.XS10.ALM_STATE",
+      "desc": "Genset fuel under 25 %: state alarm (medium)",
       "type": "binary-read",
       "area": "PWR",
       "unit": "DMD",

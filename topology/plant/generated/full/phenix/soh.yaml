@@ -254,6 +254,16 @@ metadata:
     proto: tcp
     port: 1514
     wait: 5m
+  - src: ot-svc
+    dst: wazuh|IF0
+    proto: tcp
+    port: 1514
+    wait: 5m
+  - src: ot-svc
+    dst: wazuh|IF0
+    proto: tcp
+    port: 1515
+    wait: 5m
   - src: hmi-brewhouse
     dst: wazuh|IF0
     proto: tcp
@@ -303,7 +313,7 @@ metadata:
     - ot-sim-cpu-module
     - ot-sim-dnp3-module
     scada-fuxa:
-    - /opt/fuxa/server/main.js
+    - ^FUXA
     ot-svc:
     - chronyd
     - dnsmasq
@@ -356,7 +366,7 @@ metadata:
     bas-bbmd:
     - cm-bbmd
     bas-fuxa:
-    - /opt/fuxa/server/main.js
+    - ^FUXA
     bas-rtu-taproom:
     - ot-sim-cpu-module
     - ot-sim-bacnet-module
@@ -435,7 +445,7 @@ metadata:
     bas-fuxa:
     - :1881
     sim-ctl:
-    - :8080
+    - :8081
     - :8090
     - :9200
     - :3000

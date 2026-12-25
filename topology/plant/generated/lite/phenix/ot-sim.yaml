@@ -208,7 +208,7 @@ metadata:
           type: analog-read
           modbus:
             data-type: uint16
-            scaling: 1
+            scaling: 0
       fv-zone:
         temp_f:
           type: analog-read
@@ -691,7 +691,7 @@ metadata:
           type: binary-read
         tripped:
           type: binary-read
-        close:
+        trip:
           type: binary-read-write
       msb-feeders:
         boiler_closed:
@@ -700,11 +700,11 @@ metadata:
           type: binary-read
         rtu_closed:
           type: binary-read
-        boiler_close:
+        boiler_trip:
           type: binary-read-write
-        pkg_close:
+        pkg_trip:
           type: binary-read-write
-        rtu_close:
+        rtu_trip:
           type: binary-read-write
       pv-inverter:
         p_kw:
@@ -768,6 +768,8 @@ metadata:
           modbus:
             data-type: uint16
             scaling: 0
+        site_enable:
+          type: binary-read-write
       gen-ats:
         gen_kw:
           type: analog-read
@@ -807,6 +809,8 @@ metadata:
           modbus:
             data-type: uint16
             scaling: 0
+        clock_holiday:
+          type: binary-read
       rtu-1:
         zone_temp_f:
           type: analog-read

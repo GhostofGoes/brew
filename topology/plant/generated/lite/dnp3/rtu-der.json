@@ -77,7 +77,7 @@
     {
       "kind": "bo",
       "index": 0,
-      "tag": "relay-main.close",
+      "tag": "relay-main.trip",
       "plant_tag": "PWR.MAIN.HS01.CMD",
       "upstream": "relay-main",
       "scaling": null
@@ -109,7 +109,7 @@
     {
       "kind": "bo",
       "index": 1,
-      "tag": "msb.boiler_close",
+      "tag": "msb.boiler_trip",
       "plant_tag": "PWR.MAIN.HS02.CMD",
       "upstream": "relay-main",
       "scaling": null
@@ -117,7 +117,7 @@
     {
       "kind": "bo",
       "index": 2,
-      "tag": "msb.pkg_close",
+      "tag": "msb.pkg_trip",
       "plant_tag": "PWR.MAIN.HS03.CMD",
       "upstream": "relay-main",
       "scaling": null
@@ -125,7 +125,7 @@
     {
       "kind": "bo",
       "index": 3,
-      "tag": "msb.rtu_close",
+      "tag": "msb.rtu_trip",
       "plant_tag": "PWR.MAIN.HS04.CMD",
       "upstream": "relay-main",
       "scaling": null
@@ -249,6 +249,14 @@
       "plant_tag": "PWR.BESS.AT01.PV",
       "upstream": "bess-pcs",
       "scaling": 0
+    },
+    {
+      "kind": "bo",
+      "index": 6,
+      "tag": "bess-pcs.site_enable",
+      "plant_tag": "PWR.BESS.HS02.CMD",
+      "upstream": "bess-pcs",
+      "scaling": null
     }
   ]
 }

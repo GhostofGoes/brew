@@ -1065,11 +1065,11 @@
           "memaddress": "300000",
           "address": 101,
           "access": "read",
-          "divisor": 10,
+          "divisor": 1,
           "units": "h",
           "range": [
             0.0,
-            6553.0
+            65535.0
           ]
         },
         {
@@ -2533,7 +2533,7 @@
         {
           "id": "t_39e25b39-c918-5154-83e1-1efa19fa319e",
           "name": "CEL.ENTRY.XA01.PV",
-          "label": "FV-101 write to a locked-out valve during entry",
+          "label": "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 54,
@@ -2542,7 +2542,7 @@
         {
           "id": "t_e7035cd1-3af6-5c06-916b-7dd3071270e4",
           "name": "CEL.ENTRY.XA01.ALM_STATE",
-          "label": "FV-101 write to a locked-out valve during entry: state alarm (critical)",
+          "label": "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 55,
@@ -2551,7 +2551,7 @@
         {
           "id": "t_bff46a44-fbac-5a60-8186-e93defde5798",
           "name": "CEL.ENTRY.XA02.PV",
-          "label": "FV-102 write to a locked-out valve during entry",
+          "label": "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 56,
@@ -2560,7 +2560,7 @@
         {
           "id": "t_b32ae540-130a-546e-aed7-6682cfc9da53",
           "name": "CEL.ENTRY.XA02.ALM_STATE",
-          "label": "FV-102 write to a locked-out valve during entry: state alarm (critical)",
+          "label": "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 57,
@@ -2569,7 +2569,7 @@
         {
           "id": "t_296536ad-14f8-5587-a56a-746975aa5f5c",
           "name": "CEL.ENTRY.XA03.PV",
-          "label": "FV-103 write to a locked-out valve during entry",
+          "label": "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 58,
@@ -2578,7 +2578,7 @@
         {
           "id": "t_73325185-fad6-5f50-9886-a47cbacab726",
           "name": "CEL.ENTRY.XA03.ALM_STATE",
-          "label": "FV-103 write to a locked-out valve during entry: state alarm (critical)",
+          "label": "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 59,
@@ -2587,7 +2587,7 @@
         {
           "id": "t_31838a06-8701-5a94-a63e-c0f24709584c",
           "name": "CEL.ENTRY.XA04.PV",
-          "label": "FV-104 write to a locked-out valve during entry",
+          "label": "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 60,
@@ -2596,7 +2596,7 @@
         {
           "id": "t_fdc47329-f0f3-581f-9335-4518cb47e271",
           "name": "CEL.ENTRY.XA04.ALM_STATE",
-          "label": "FV-104 write to a locked-out valve during entry: state alarm (critical)",
+          "label": "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 61,
@@ -2900,7 +2900,7 @@
         {
           "id": "t_237d9e0e-0ac2-574a-bbfc-6232c0755444",
           "name": "PKG.LINE.PACKML.PROCESSED",
-          "label": "Bottles filled this shift (wraps at 65535)",
+          "label": "Bottles filled this shift (holds at 65535)",
           "type": "UInt16",
           "address": null,
           "variable": "PKG_LINE_PACKML_PROCESSED",
@@ -2916,7 +2916,7 @@
         {
           "id": "t_cba5844e-f876-5271-99fd-ab116d759686",
           "name": "PKG.LINE.PACKML.DEFECTIVE",
-          "label": "Bottles rejected this shift (wraps at 65535)",
+          "label": "Bottles rejected this shift (holds at 65535)",
           "type": "UInt16",
           "address": null,
           "variable": "PKG_LINE_PACKML_DEFECTIVE",
@@ -3998,7 +3998,7 @@
         {
           "id": "t_507d02e8-5a4f-52d9-9eb1-40617fdb1010",
           "name": "PKG.CONV.YA01.PV",
-          "label": "Conveyor 1 jam eye",
+          "label": "Conveyor 1 jam eye (at the rinser)",
           "type": "Bool",
           "address": null,
           "variable": "PKG_CONV_YA01_PV",
@@ -4018,7 +4018,7 @@
         {
           "id": "t_5b30a51d-0514-5796-947c-6176adda5685",
           "name": "PKG.CONV.LS02.PV",
-          "label": "Conveyor 2 (filler to coder) accumulation eye",
+          "label": "Conveyor 2 (filler through the coder to the labeler) accumulation eye",
           "type": "Bool",
           "address": null,
           "variable": "PKG_CONV_LS02_PV",
@@ -4028,7 +4028,7 @@
         {
           "id": "t_2244e501-c568-59cd-9aa0-69db500da447",
           "name": "PKG.CONV.YA02.PV",
-          "label": "Conveyor 2 jam eye",
+          "label": "Conveyor 2 jam eye (at the coder and the labeler)",
           "type": "Bool",
           "address": null,
           "variable": "PKG_CONV_YA02_PV",
@@ -4058,7 +4058,7 @@
         {
           "id": "t_9400985f-c1a5-5e24-8428-38adf5657f35",
           "name": "PKG.CONV.YA03.PV",
-          "label": "Conveyor 3 jam eye",
+          "label": "Conveyor 3 jam eye (at the packer)",
           "type": "Bool",
           "address": null,
           "variable": "PKG_CONV_YA03_PV",
@@ -4088,7 +4088,7 @@
         {
           "id": "t_9f927176-753c-5af1-bc5b-15f6dfa60929",
           "name": "PKG.CONV.YA04.PV",
-          "label": "Conveyor 4 jam eye",
+          "label": "Conveyor 4 jam eye (no machine behind it)",
           "type": "Bool",
           "address": null,
           "variable": "PKG_CONV_YA04_PV",
@@ -4326,6 +4326,15 @@
           ]
         },
         {
+          "id": "t_e02dd890-898a-57aa-b3e6-4adf8efa8b21",
+          "name": "UTL.GLY.PT01.ALM_LOW",
+          "label": "Glycol supply pressure: low alarm (high)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 5,
+          "access": "read"
+        },
+        {
           "id": "t_d2723d80-6c5f-51af-b19b-e2a9a26c797c",
           "name": "UTL.GLY.YS01.PV",
           "label": "Glycol pump running",
@@ -4394,7 +4403,7 @@
           "label": "Steam header pressure: low alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 5,
+          "address": 6,
           "access": "read"
         },
         {
@@ -4436,7 +4445,7 @@
           "label": "Boiler low-water cutoff tripped (hardwired): state alarm (high)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 6,
+          "address": 7,
           "access": "read"
         },
         {
@@ -4484,7 +4493,7 @@
           "label": "Compressed-air header pressure: low alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 7,
+          "address": 8,
           "access": "read"
         },
         {
@@ -4550,7 +4559,7 @@
           "label": "Bulk CO2 tank level: low alarm (low)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 8,
+          "address": 9,
           "access": "read"
         },
         {
@@ -4574,7 +4583,7 @@
           "label": "CO2 supply header pressure: low alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 9,
+          "address": 10,
           "access": "read"
         },
         {
@@ -4610,7 +4619,7 @@
           "label": "CO2 supply shut off (tier 3 or loss of detection; latched until reset)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 10,
+          "address": 11,
           "access": "read"
         },
         {
@@ -4619,7 +4628,7 @@
           "label": "CO2 supply shut off (tier 3 or loss of detection; latched until reset): state alarm (high)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 11,
+          "address": 12,
           "access": "read"
         },
         {
@@ -4628,7 +4637,7 @@
           "label": "CO2 supply shutoff reset (operator; accepted once the relay has been healthy for 60 s)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 12,
+          "address": 13,
           "access": "read-write"
         },
         {
@@ -4667,7 +4676,7 @@
           "label": "RO permeate conductivity: high alarm (low)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 13,
+          "address": 14,
           "access": "read"
         },
         {
@@ -4709,7 +4718,7 @@
           "label": "Neutralization tank level: high alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 14,
+          "address": 15,
           "access": "read"
         },
         {
@@ -4733,7 +4742,7 @@
           "label": "Neutralization tank pH: high alarm (low)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 15,
+          "address": 16,
           "access": "read"
         },
         {
@@ -4742,7 +4751,7 @@
           "label": "Neutralization tank pH: low alarm (low)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 16,
+          "address": 17,
           "access": "read"
         },
         {
@@ -4775,7 +4784,7 @@
         {
           "id": "t_b1be851e-5321-502f-a04e-886e242852b6",
           "name": "UTL.WWN.XV03.CMD",
-          "label": "Discharge valve to the sewer (permitted at pH 6.0-9.0)",
+          "label": "Discharge valve to the sewer (permitted at pH 6.0-9.0; fails closed)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 809,
@@ -4787,7 +4796,7 @@
           "label": "Discharge inhibited (pH outside 6.0-9.0)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 17,
+          "address": 18,
           "access": "read"
         },
         {
@@ -4796,7 +4805,7 @@
           "label": "Discharge inhibited (pH outside 6.0-9.0): state alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 18,
+          "address": 19,
           "access": "read"
         },
         {
@@ -4820,7 +4829,7 @@
           "label": "CIP supply temperature: deviation alarm (low)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 19,
+          "address": 20,
           "access": "read"
         },
         {
@@ -5039,7 +5048,7 @@
         {
           "id": "t_7a2d03da-466f-585b-ba9f-30d569073ccd",
           "name": "UTL.CIP.XC01.CMD",
-          "label": "CIP sequence command (1 start, 2 hold, 3 abort)",
+          "label": "CIP sequence command (0 run or resume, 1 start, 2 hold, 3 abort)",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 109,
@@ -5072,7 +5081,7 @@
           "label": "CIP route verified (the swing panel is on the circuit and the cellar permits it)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 20,
+          "address": 21,
           "access": "read"
         },
         {
@@ -5150,19 +5159,19 @@
         {
           "id": "t_6ca897f1-d234-533c-a96b-e27db0f6459f",
           "name": "UTL.CIP.XA01.PV",
-          "label": "CIP held: return flow lost (the pumps stay off until Hold and Resume, or Abort)",
+          "label": "CIP held: return flow or route lost (the pumps stay off until Hold and Resume, or Abort)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 21,
+          "address": 22,
           "access": "read"
         },
         {
           "id": "t_2dfca9ce-40d7-525b-a67a-6d4bdaad2f01",
           "name": "UTL.CIP.XA01.ALM_STATE",
-          "label": "CIP held: return flow lost (the pumps stay off until Hold and Resume, or Abort): state alarm (medium)",
+          "label": "CIP held: return flow or route lost (the pumps stay off until Hold and Resume, or Abort): state alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 22,
+          "address": 23,
           "access": "read"
         }
       ]
@@ -5315,7 +5324,7 @@
         {
           "id": "t_c18611c2-e06c-5494-9e52-0ef7bee1817a",
           "name": "PWR.MAIN.HS01.CMD",
-          "label": "52-M close command (0 opens)",
+          "label": "52-M trip command (1 opens and holds open, 0 no action)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 801,
@@ -5351,7 +5360,7 @@
         {
           "id": "t_2d9dbdf3-8d3c-5d93-9ba7-2b31016977a2",
           "name": "PWR.MAIN.HS02.CMD",
-          "label": "Boiler feeder close command",
+          "label": "Boiler feeder trip command (1 opens and holds open, 0 no action)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 802,
@@ -5360,7 +5369,7 @@
         {
           "id": "t_3d440bbc-7940-5b16-b247-33c6c4d286c3",
           "name": "PWR.MAIN.HS03.CMD",
-          "label": "Packaging feeder close command",
+          "label": "Packaging feeder trip command (1 opens and holds open, 0 no action)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 803,
@@ -5369,7 +5378,7 @@
         {
           "id": "t_26fe8a1d-ae62-51a2-82fc-1e656bff0eee",
           "name": "PWR.MAIN.HS04.CMD",
-          "label": "RTU-1 feeder close command",
+          "label": "RTU-1 feeder trip command (1 opens and holds open, 0 no action)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 804,
@@ -5417,10 +5426,10 @@
         {
           "id": "t_06113762-d71f-5b5b-a059-6dde1dd54246",
           "name": "PWR.PV.HS01.CMD",
-          "label": "PV inverter enable",
+          "label": "PV inverter enable (DERMS through rtu-der; read only here)",
           "type": "Bool",
-          "memaddress": "000000",
-          "address": 805,
+          "memaddress": "100000",
+          "address": 807,
           "access": "read"
         },
         {
@@ -5498,7 +5507,7 @@
           "label": "BESS connected (IEEE 1547)",
           "type": "Bool",
           "memaddress": "100000",
-          "address": 807,
+          "address": 808,
           "access": "read"
         },
         {
@@ -5507,7 +5516,7 @@
           "label": "BESS PCS fault",
           "type": "Bool",
           "memaddress": "100000",
-          "address": 808,
+          "address": 809,
           "access": "read"
         },
         {
@@ -5522,10 +5531,10 @@
         {
           "id": "t_6b68bed1-a59a-5291-bf5a-be69f4852754",
           "name": "PWR.BESS.HS01.CMD",
-          "label": "BESS enable",
+          "label": "BESS utility enable (DERMS through rtu-der; read only here)",
           "type": "Bool",
-          "memaddress": "000000",
-          "address": 806,
+          "memaddress": "100000",
+          "address": 810,
           "access": "read"
         },
         {
@@ -5570,7 +5579,7 @@
           "units": "degF",
           "range": [
             0.0,
-            400.0
+            1000.0
           ]
         },
         {
@@ -5613,6 +5622,15 @@
           "type": "Bool",
           "memaddress": "000000",
           "address": 8,
+          "access": "read"
+        },
+        {
+          "id": "t_355052e5-3770-5c7a-9d8c-ef4c5391376c",
+          "name": "PWR.BESS.HS02.CMD",
+          "label": "BESS site enable (plc-power)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 805,
           "access": "read"
         },
         {
@@ -5666,7 +5684,7 @@
           "label": "Genset running",
           "type": "Bool",
           "memaddress": "100000",
-          "address": 809,
+          "address": 811,
           "access": "read"
         },
         {
@@ -5675,7 +5693,7 @@
           "label": "ATS on the emergency source",
           "type": "Bool",
           "memaddress": "100000",
-          "address": 810,
+          "address": 812,
           "access": "read"
         },
         {
@@ -5690,10 +5708,10 @@
         {
           "id": "t_7c227e4c-b4da-5e80-939a-bf49ab272f07",
           "name": "PWR.GEN.ZS02.PV",
-          "label": "Utility source available at the ATS",
+          "label": "Utility service healthy (the 12.47 kV source, upstream of 52-M)",
           "type": "Bool",
           "memaddress": "100000",
-          "address": 811,
+          "address": 813,
           "access": "read"
         },
         {
@@ -5702,7 +5720,7 @@
           "label": "Genset remote start (weekly exercise)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 807,
+          "address": 806,
           "access": "read"
         },
         {
@@ -5749,6 +5767,15 @@
             1.0,
             12.0
           ]
+        },
+        {
+          "id": "t_b4d9c391-445d-57d5-b962-cbe80a654dab",
+          "name": "PWR.GEN.XS01.PV",
+          "label": "ATS controller calendar: a tariff holiday (no on-peak window)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 814,
+          "access": "read"
         },
         {
           "id": "t_96da4e08-4ee5-5b01-93a9-6a14ea577a68",
@@ -5798,7 +5825,7 @@
         {
           "id": "t_0cb02ff4-972c-50d6-8ec4-a59f74f68b7a",
           "name": "PWR.DMD.XS01.ONPEAK",
-          "label": "SV-SGT on-peak window (weekdays 17:00-21:00)",
+          "label": "SV-SGT on-peak window (weekdays except holidays, 17:00-21:00)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 10,
@@ -5816,7 +5843,7 @@
         {
           "id": "t_c931c0a3-8504-5acf-8e97-6d459d9f73dd",
           "name": "PWR.DMD.XS03.BREWDAY",
-          "label": "Brew day scheduled (the next 05:00 starts one; the batch engine or an operator sets it)",
+          "label": "Brew day scheduled (the next 05:00 starts one; the operator sets it)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 12,
@@ -5847,6 +5874,60 @@
           "type": "Bool",
           "memaddress": "000000",
           "address": 15,
+          "access": "read"
+        },
+        {
+          "id": "t_71cae44b-ccf4-51f4-bb1f-3b394db9ea82",
+          "name": "PWR.DMD.XS06.BESSOFF",
+          "label": "Battery held off by the operator (the site enable is 0; kept over a PLC restart)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 16,
+          "access": "read-write"
+        },
+        {
+          "id": "t_07acd25f-3102-5150-a727-270afba4acc6",
+          "name": "PWR.DMD.XS07.RELAYRESET",
+          "label": "Reset the 52-M relay after an overcurrent trip (plc-power clears it when done)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 17,
+          "access": "read-write"
+        },
+        {
+          "id": "t_d0dc3942-b80e-55ad-96cd-57f0204d3f2a",
+          "name": "PWR.DMD.XS08.SERVICE",
+          "label": "480 V service live (utility healthy and 52-M closed)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 18,
+          "access": "read"
+        },
+        {
+          "id": "t_dfe20a9d-21a7-5846-9f3d-479f3959a187",
+          "name": "PWR.DMD.XS09.RESERVE",
+          "label": "Brew-day battery reserve due (brew day set, 03:00 to 05:00)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 19,
+          "access": "read"
+        },
+        {
+          "id": "t_8b8ba07b-d5f4-5935-9f12-4cf9a77157ec",
+          "name": "PWR.DMD.XS10.FUELLOW",
+          "label": "Genset fuel under 25 %",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 20,
+          "access": "read"
+        },
+        {
+          "id": "t_c916be9c-46f6-56ad-be22-2b464d38d803",
+          "name": "PWR.DMD.XS10.ALM_STATE",
+          "label": "Genset fuel under 25 %: state alarm (medium)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 21,
           "access": "read"
         }
       ]
