@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -20,12 +21,14 @@ from cherrymountain_apps.cherrymountain.metadata import (
     BbmdHost,
     FuxaHost,
     GuacamoleHost,
+    Historian,
     HistorianHost,
     HmiHost,
     SimCtlHost,
     SimFederateHost,
 )
 from cherrymountain_apps.cherrymountain.render import Context
+from cherrymountain_apps.cherrymountain.sources import Sources
 from cherrymountain_apps.cherrymountain.tests.conftest import (
     HERE,
     ROOT,
@@ -471,6 +474,24 @@ def test_full_fuxa_projects_are_built_for_both_hosts(ctx: Context) -> None:
         expect = env(Path(injects["/etc/default/cm-fuxa"].src))["FUXA_EXPECT_DEVICES"].split()
         # every device but FUXA's own server device, whose name has a space
         assert set(expect) == {d["name"] for d in project["devices"].values() if d["type"] != "FuxaServer"}
+
+
+@pytest.mark.parametrize("variant", ["full", "lite"])
+def test_fuxa_stores_every_tag_of_the_ttb_records(variant: str) -> None:
+    """The daily records task copies from what FUXA stored, so a tag that FUXA does
+    not store never reaches the three-year bucket, and nothing reports it."""
+    project: dict[str, Any] = Sources(ROOT, variant).fuxa_project(None)
+    stored: dict[str, bool] = {
+        t["name"]: t["daq"]["enabled"]
+        for d in project["devices"].values()
+        for t in d["tags"].values()
+        if re.search(Historian().records_tags, t["name"])
+    }
+    counts = {f"PKG.{m}.PACKML.{c}" for m in ("LINE", "FILLER", "KEG") for c in ("PROCESSED", "DEFECTIVE")}
+    assert set(stored) == counts | {f"CEL.BBT20{n}.LT01.PV" for n in (1, 2)} | {
+        f"CEL.FV10{n}.DT01.PV" for n in (1, 2, 3, 4)
+    }
+    assert not [name for name, on in stored.items() if not on]
 
 
 def test_full_both_fuxa_hosts_get_the_operator_password(ctx: Context) -> None:
