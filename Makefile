@@ -1,7 +1,9 @@
 .DEFAULT_GOAL := help
 
 # At least minimum_prek_version in prek.toml.
-PREK_VERSION := 0.5.11
+PREK_VERSION := 0.6.0
+
+PIN_ACTION_IMAGE := mheap/pin-github-action:3.5.2@sha256:ba17de75e22e81510b0ac11a712a60c76ec45892abaef2fa9094b5ebeb01bed0
 
 .PHONY: help lint install-dev update-actions container-lint container-shell container-run
 
@@ -29,7 +31,7 @@ install-dev:
 
 update-actions:
 	@echo "Updating pinned actions in GitHub workflows and the cm-lab action..."
-	@docker run --rm -v "$(CURDIR):/workflows" mheap/pin-github-action .github/workflows/ .github/actions/cm-lab/action.yml
+	@docker run --rm -v "$(CURDIR):/workflows" $(PIN_ACTION_IMAGE) .github/workflows/ .github/actions/cm-lab/action.yml
 
 # Keep $ in CMD for the shell: make expands an exported variable.
 override CMD := $(value CMD)

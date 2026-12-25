@@ -82,6 +82,19 @@ def test_both_docker_images_pin_the_same_docker() -> None:
     assert "not pinned" not in found["cm-malcolm"].values()
 
 
+def test_the_dev_container_has_the_versions_of_the_images() -> None:
+    """The dev container runs FUXA's batch engine and the PLC compiler on the Node of the range,
+    and its Docker CLI is not a distribution's own package, so it needs a pin as well."""
+    dockerfile = (ROOT / ".devcontainer/Dockerfile").read_text()
+    args = dict(re.findall(r"^ARG ([A-Z0-9_]+)=(\S+)$", dockerfile, re.MULTILINE))
+    fuxa: str = SPECS["cm-fuxa"]["scripts"]["INSTALL_FUXA"]
+    malcolm = "\n".join(SPECS["cm-malcolm"]["scripts"].values())
+    assert f"\nNODE_VERSION={args['NODE_VERSION']}\n" in fuxa
+    assert f"\nNODE_SHA256={args['NODE_SHA256_AMD64']}\n" in fuxa
+    assert f"\nDOCKER_VERSION='{args['DOCKER_CLI_VERSION']}'\n" in malcolm
+    assert '"docker-ce-cli=${DOCKER_CLI_VERSION}"' in dockerfile
+
+
 def test_the_sim_image_holds_versions_that_its_packages_accept() -> None:
     """The constraints of cm-sim against the ranges of sim/ and viz/. pip stops a build where the
     two disagree, and that build runs long after the commit that moved a range."""

@@ -151,7 +151,7 @@ lists the hooks.
   hooks as the CI workflow (prek 0.5.11; the workflow runs on push to `main`
   and on `pull_request`).
 - **Schema validation.** Every phenix config is validated with
-  `check-jsonschema` 0.39.0 against sceptre-phenix's JSON Schemas. The schemas
+  `check-jsonschema` 0.40.0 against sceptre-phenix's JSON Schemas. The schemas
   are pinned by commit (`5667edf`), and `--base-uri` makes their `$ref`s
   resolve at that commit. A `require-pattern` hook guards `apiVersion`,
   because the umbrella schema lets a file with a mistyped API group through

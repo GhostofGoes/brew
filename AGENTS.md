@@ -150,7 +150,8 @@ container (command "Dev Containers: Reopen in Container").
 ## Dev container
 
 - `.devcontainer/Dockerfile` contains every pinned tool version. The apt packages
-  (the Docker CLI among them) are not pinned: they are those of the day of the build.
+  of Ubuntu are not pinned: they are those of the day of the build. The Docker CLI
+  comes from Docker's own repository and is pinned.
   `PREK_VERSION` must be at least `minimum_prek_version` in `prek.toml`.
 - The image tag is a hash of the Dockerfile. The "Dev container" workflow
   publishes the image when the Dockerfile changes on `main`.

@@ -162,7 +162,7 @@ priority = "check"
 # range runs on, and a sceptre-* repository has no waiting time.
 [[repos]]
 repo = "https://github.com/python-jsonschema/check-jsonschema"
-rev = "0.39.0"
+rev = "0.40.0"
 
 [[repos.hooks]]
 id = "check-jsonschema"
@@ -405,7 +405,7 @@ additional_dependencies = [
     "pydantic==2.14.4",
     "pyyaml==6.0.3",
     "pytest==9.2.0",
-    "scapy==2.6.1",
+    "scapy==2.8.0",
 ]
 files = '^(tests/soc/|prek\.toml$|images/|apps/cherrymountain_apps/cherrymountain/|topology/(phenix-configs|phenix-injects|plant/generated)/|plc/plc-cellar/plc-cellar-plant\.st$|USER_GUIDE\.md$)'
 pass_filenames = false
