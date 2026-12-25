@@ -285,10 +285,20 @@ def test_a_wire_is_dark_only_while_it_is_live(view: str) -> None:
     assert list(normal.values()).count(pale) == 1, "only the generator's line"
     outage = strokes(project, view, {**LIVE_PLANT, "PWR.GEN.ZS02.PV": 0, "PWR.MAIN.ET01.PV": 0.0,
                                      "PWR.PV.ZS01.PV": 0, "PWR.BESS.ZS01.PV": 0, "PWR.GEN.YS01.PV": 1})
-    # the generator's line, and on the Power view the one from the transfer switch to EP-1
-    assert list(outage.values()).count(dark) == (2 if view == "Power" else 1)
+    assert list(outage.values()).count(dark) == 2, "the generator's line and EP-1's"
     shed = strokes(project, view, {**LIVE_PLANT, "PWR.MAIN.ZS02.PV": 0})
     assert list(shed.values()).count(pale) == (2 if view == "Power" else 1), "and an open feeder's"
+
+
+def test_the_overview_puts_the_generator_on_the_emergency_panel() -> None:
+    """The generator feeds EP-1 through the transfer switch (DESIGN.md section 7.1). The
+    Overview drew it as a third feeder of the switchboard, beside the PV and the battery."""
+    normal = strokes(build_project("full"), "Overview", LIVE_PLANT)
+    ends = {d: [float(p.split()[0]) for p in d[1:].split(" L")] for d in normal}
+    pale: str = next(d for d, color in normal.items() if list(normal.values()).count(color) == 1)
+    x: float = ends[pale][0]
+    over = [d for d, xs in ends.items() if d != pale and min(xs) <= x <= max(xs)]
+    assert len(over) == 1 and max(ends[over[0]]) - min(ends[over[0]]) < 100, "only EP-1's own bus"
 
 
 def test_a_batch_alarm_has_a_lamp_beside_its_text() -> None:
@@ -307,6 +317,9 @@ def test_a_long_label_loses_its_remark_first() -> None:
     views: list[dict[str, Any]] = build_project("full")["hmi"]["views"]
     texts: list[str] = [t for v in views for t in re.findall(r">([^<>]+)</text>", v["svgcontent"])]
     assert "FV-101 profile stage" in texts
+    # beside a lamp there is room for a whole sentence
+    assert "FV-101 write to a locked-out output during entry" in texts
+    assert "Carbonation inhibited by the cellar CO2 relay" in texts
     assert not [t for t in texts if "(" in t and t.endswith("...")]
 
 

@@ -210,10 +210,6 @@ def overview(plant: Plant) -> Screen:
     # -- power
     c.card(630, 344, 590, 216, "Power")
     c.label(646, 384, "Utility", size=11, color=INK, bold=True)
-    c.wire([(700, 380), (764, 380)], UTILITY)
-    c.wire([(788, 380), (1196, 380)], *SWITCHBOARD_V, width=6)
-    c.switch(776, 380, "PWR.MAIN.ZS01.PV")
-    c.label(990, 370, "480 V switchboard", size=10, anchor="middle")
     c.number(742, 404, "PWR.MAIN.JT01.PV", digits=0, size=16)
     c.label(744, 404, "kW import", size=9)
     for i, (cap, tag, sw) in enumerate((
@@ -228,6 +224,14 @@ def overview(plant: Plant) -> Screen:
         c.label(x, 456, cap, size=11, color=INK, anchor="middle", bold=True)
         c.number(x + 12, 480, tag, digits=0, size=15)
         c.label(x + 14, 480, "kW", size=9)
+    # the generator feeds only the emergency panel, which the switchboard feeds otherwise
+    c.wire([(1030, 380), (1066, 380)], *SWITCHBOARD_V)
+    c.wire([(1070, 380), (1150, 380)], "PWR.GEN.JT02.PV", above=0.05, width=6)
+    c.label(1110, 370, "Emergency panel EP-1", size=10, anchor="middle")
+    c.wire([(700, 380), (764, 380)], UTILITY)
+    c.wire([(788, 380), (1030, 380)], *SWITCHBOARD_V, width=6)
+    c.switch(776, 380, "PWR.MAIN.ZS01.PV")
+    c.label(909, 370, "480 V switchboard", size=10, anchor="middle")
     c.hbar(646, 520, 150, 10, "PWR.MAIN.JQ01.PV", 0, 400, normal=(0, 180))
     c.label(646, 546, "15-minute demand", size=10)
     c.number(780, 546, "PWR.MAIN.JQ01.PV", digits=0, size=12)
@@ -326,8 +330,8 @@ def brewhouse(plant: Plant) -> Screen:
         c.flags(x + 30, 212, f"BH.{unit}.TT01.PV")
         c.flags(x + 30, 230, f"BH.{unit}.LT01.PV")
     c.label(318, 300, "set", size=9)
-    c.entry(336, 285, "BH.HLT.TT01.SP", digits=0)
-    c.label(396, 300, "whole °F", size=9)
+    c.entry(344, 285, "BH.HLT.TT01.SP", w=50, digits=0)
+    c.label(398, 300, "whole °F", size=9)
     c.valve(143, 160, "BH.CLT.XV01.CMD", size=6)
     c.label(140, 176, "RO in", size=9, anchor="middle")
     c.valve(273, 196, "BH.HLT.XV01.CMD", size=7)
@@ -659,9 +663,9 @@ def packaging(plant: Plant) -> Screen:
         c.button(880 + (k % 3) * 110, 62 + (k // 3) * 42, 100, 32, text, "PKG.LINE.PACKML.CMD", value)
 
     # -- beer in from BBT-202
-    c.pipe_run([(20, 200), (504, 200), (504, 250)], "beer", 5, flow="PKG.FILLER.XV01.CMD")
+    c.pipe_run([(20, 200), (450, 200), (450, 250)], "beer", 5, flow="PKG.FILLER.XV01.CMD")
     c.label(24, 190, "beer from BBT-202", size=10)
-    c.valve(440, 200, "PKG.FILLER.XV01.CMD")
+    c.valve(400, 200, "PKG.FILLER.XV01.CMD")
     row(c, 150, 190, "", "PKG.FILLER.PT01.PV", 1, "psia in the bowl", 90)
     status(c, 300, 226, "Bowl low: no beer", "PKG.FILLER.LSL01.PV")
     status(c, 530, 192, "Waiting for beer", "PKG.BEER.XS01.WAITING")
@@ -677,7 +681,7 @@ def packaging(plant: Plant) -> Screen:
                                                    (938, 998, 3), (1170, 1214, 4))
     for x0, x1, n in belts:
         c.pipe_run([(x0, 330), (x1, 330)], "air", 10, flow=f"PKG.CONV.HS0{n}.CMD")
-    for n, bx in ((1, 272), (2, 504), (3, 968), (4, 1200)):
+    for n, bx in ((1, 45), (2, 504), (3, 968), (4, 1200)):
         c.label(bx, 356, f"conveyor {n}", size=9, anchor="middle")
         c.state_circle(bx - 22, 372, 4, f"PKG.CONV.LS0{n}.PV")
         c.label(bx - 15, 375, "backed up", size=8)

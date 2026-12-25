@@ -455,8 +455,9 @@ VIEW_BAND_GAP: int = 30
 VIEW_VALUE_X: int = 316
 VIEW_LAMP_X: int = 300
 VIEW_INPUT_X: int = 326
-#: Longest label, in characters, beside a value with no unit or a lamp.
+#: Longest label, in characters, beside a value with no unit, and beside a lamp.
 VIEW_LABEL_CHARS: int = 42
+VIEW_LAMP_LABEL_CHARS: int = 48
 
 
 def view_label(tag: PlantTag) -> str:
@@ -464,7 +465,7 @@ def view_label(tag: PlantTag) -> str:
     unit ("30.0 bottles/min") reaches further left than a bare number. A remark in
     parentheses, or behind a colon, goes first. After that the cut is between words (a
     word cut short reads as a misspelling)."""
-    room: int = VIEW_LABEL_CHARS
+    room: int = VIEW_LABEL_CHARS if is_analog(tag) else VIEW_LAMP_LABEL_CHARS
     if is_analog(tag) and tag.units:
         # 12 px label text is about 6.2 px a character, 14 px value text about 7.5
         room = min(room, int((VIEW_VALUE_X - 8 - 7.5 * (7 + len(tag.units))) / 6.2))
