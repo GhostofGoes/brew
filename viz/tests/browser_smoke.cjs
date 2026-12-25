@@ -207,6 +207,8 @@ async function check(browser, path, scene, extra) {
       await page.click('[data-scene="fermenters"]');
       assert.doesNotMatch(await page.locator('#drawing').textContent(), /-0\.0/);
       await page.click('.fallback');
+      const marked = (name) => page.locator(`[${name}="true"]`).textContent();
+      assert.deepEqual([await marked('aria-current'), await marked('aria-pressed')], ['Cellar CO₂', 'Operator view']);
       await page.waitForFunction(() => window.__viz && window.__viz.webgl && window.__viz.last);
       assert.equal(await page.evaluate(() => window.__viz.scene), 'fermenters');
     });

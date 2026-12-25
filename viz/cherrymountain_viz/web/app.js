@@ -66,7 +66,10 @@ function setScene(s) {
 function setView(v) {
   view = v;
   viz.view = v;
-  document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+  document.querySelectorAll('[data-view]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.view === v);
+    b.setAttribute('aria-pressed', String(b.dataset.view === v));
+  });
   if (viz.last) applyFrame(viz.last);
 }
 

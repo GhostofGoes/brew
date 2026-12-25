@@ -84,6 +84,37 @@ def test_the_alarm_colors_are_not_used_for_decoration() -> None:
 
 @pytest.mark.parametrize(
     ("route", "ctype"),
+def _luminance(color: str) -> float:
+    """Relative luminance of a #rrggbb color (WCAG 2)."""
+    parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        '.toggle button.on[data-view="operator"]',
+        ".banner",
+        ".alert-banner",
+        ".pill.fresh",
+        ".pill.late",
+        ".pill.dead",
+    ],
+)
+def test_the_text_on_a_colored_ground_can_be_read(rule: str) -> None:
+    """4.5:1, WCAG's minimum for text of this size. The selected tab is not here: paper on
+    ember is the brand's primary button (3.3:1), the same on every screen."""
+    css = (WEB / "style.css").read_text()
+    names = dict(re.findall(r"(--[a-z]+): (#[0-9a-f]{6});", css))
+    body = css[css.index(f"\n{rule} {{") :].split("}")[0]
+    found = dict(re.findall(r"(?<![-\w])(background|color): (?:var\()?([-#\w]+)", body))
+    light, dark = sorted(
+        (_luminance(names.get(c, c)) for c in (found["background"], found["color"])), reverse=True
+    )
+    assert (light + 0.05) / (dark + 0.05) >= 4.5
+
+
     [
         ("/brand/favicon.ico", "image/vnd.microsoft.icon"),
         ("/brand/icon-small.svg", "image/svg+xml"),

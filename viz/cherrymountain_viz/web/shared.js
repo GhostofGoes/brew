@@ -23,7 +23,10 @@ export function sceneFromUrl() {
 // Mark the scene's button, and carry the scene in the URL and in the link to the
 // other page, so a reload and a change of page both keep it.
 export function showScene(s) {
-  document.querySelectorAll('[data-scene]').forEach((b) => b.classList.toggle('on', b.dataset.scene === s));
+  document.querySelectorAll('[data-scene]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.scene === s);
+    b.setAttribute('aria-current', String(b.dataset.scene === s));
+  });
   const url = new URL(location.href);
   url.searchParams.set('scene', s);
   history.replaceState(null, '', url);
