@@ -3,6 +3,7 @@ local stand-in for the sim-ctl event API."""
 
 from __future__ import annotations
 
+import ast
 import io
 import json
 import threading
@@ -18,7 +19,11 @@ from phenix_apps.testing.readme import readme_components
 
 from cherrymountain_apps import simctl
 from cherrymountain_apps.plantevent import plantevent
-from cherrymountain_apps.plantevent.plantevent import PlantEvent, PlantEventMetadata
+from cherrymountain_apps.plantevent.plantevent import (
+    Jam,
+    PlantEvent,
+    PlantEventMetadata,
+)
 
 README: Path = Path(__file__).parents[1] / "README.md"
 REPO: Path = Path(__file__).parents[4]
@@ -53,6 +58,19 @@ def test_defaults() -> None:
         "machine": "labeler",
         "duration": 300.0,
     }
+
+
+def test_a_jam_can_name_every_machine_of_the_simulation() -> None:
+    """The keg machine and the date coder had an alarm and no event to train it."""
+    source = (REPO / "sim/cherrymountain_sim/simctl.py").read_text(encoding="utf-8")
+    [machines] = [
+        ast.literal_eval(node.value)
+        for node in ast.parse(source).body
+        if isinstance(node, ast.AnnAssign)
+        and node.value is not None
+        and ast.unparse(node.target) == "JAM_MACHINES"
+    ]
+    assert set(get_args(Jam.model_fields["machine"].annotation)) == set(machines)
 
 
 def test_the_life_safety_events_match_the_sim_api() -> None:

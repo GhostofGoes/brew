@@ -195,7 +195,7 @@ than 0 and at most 86,400):
 | `co2-release` | `fv` (required: a fermenter or bright tank of the variant, for example `FV-102`; case and hyphen do not matter); `rate`: `low`, `medium`, `high` (default; 2, 10, 40 g/s); `duration` (default 600) | cellar |
 | `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required); `rate` as above; `duration` (default 600). At `high`, `tank` and `draft` reach the supply shutoff at 30,000 ppm within about three minutes; `filler`, with its large exhaust, levels off near 13,500 ppm (tier 1) and never does | building |
 | `gas-detection` | `action`: `fail` (default) or `restore` | building |
-| `jam` | `machine`: `rinser`, `filler`, `coder`, `labeler` (default), `packer`, `kegger` (`capper` and `depalletizer` are accepted as names for the filler and the rinser; the `plantevent` component offers those two, `rinser`, `filler`, `labeler`, and `packer`); `duration` (default 300) | packaging |
+| `jam` | `machine`: `rinser`, `filler`, `coder`, `labeler` (default), `packer`, `kegger` (`capper` and `depalletizer` are accepted as names for the filler and the rinser); `duration` (default 300) | packaging |
 | `weather-step` | `delta_f` -60 to 60 (required); `duration` (default 0: hold until the next step) | weather |
 
 The weather federate forwards each event to `<target>/updates` as
