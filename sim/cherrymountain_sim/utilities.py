@@ -88,10 +88,14 @@ CIP_ROUTES: tuple[str, ...] = (
 #: CIP verification (DESIGN.md §5.3, §6.3): a caustic wash counts as verified
 #: when the supply reached this temperature and the return this conductivity
 #: (about 1.5 % NaOH) with flow proven for at least this long, over the whole
-#: run (the range's wash steps are compressed to 5 minutes each).
+#: run (the range's wash steps are compressed to 5 minutes each), and when it went
+#: on to its end: after the acid the rinse brought the return under this
+#: conductivity, and the sanitizer then ran for at least this long.
 CIP_MIN_CAUSTIC_F: float = 160.0
 CIP_MIN_RETURN_MS: float = 40.0
 CIP_MIN_CONTACT_S: float = 600.0
+CIP_RINSED_MS: float = 5.0
+CIP_MIN_SANITIZE_S: float = 240.0
 #: The caustic tank the steam holds hot, the room the skid stands in, and how
 #: fast the supply takes the temperature of the tank it draws from.
 CIP_CAUSTIC_TANK_C: float = 80.0
@@ -298,7 +302,21 @@ class CipRecord(BaseModel):
     max_supply_f: float = 0.0
     max_return_ms: float = 0.0
     flow_proven_s: float = 0.0
+    #: Doses from the acid tank since the caustic: the acid, then the sanitizer.
+    acid_doses: int = 0
+    #: The return's conductivity when the last of them began, and how long it ran.
+    rinsed_to_ms: float = 0.0
+    last_dose_s: float = 0.0
     verified: bool = False
+
+    @property
+    def sanitized(self) -> bool:
+        """The wash went on after its caustic to a rinsed and sanitized vessel."""
+        return (
+            self.acid_doses >= 2
+            and self.rinsed_to_ms < CIP_RINSED_MS
+            and self.last_dose_s >= CIP_MIN_SANITIZE_S
+        )
 
 
 class Cip(BaseModel):
@@ -308,6 +326,7 @@ class Cip(BaseModel):
     supply_ms: float = CIP_WATER_MS
     return_ms: float = CIP_WATER_MS
     chem: int = 0  # +1 caustic, -1 acid: the chemical last dosed
+    acid_on: bool = False  # the acid tank was dosed in the step before
     caustic_pct: float = 80.0
     acid_pct: float = 80.0
     return_lpm: float = 0.0
@@ -648,8 +667,9 @@ class UtilitiesFederate(Federate):
     def _cip_record(self, dt: float, route: str | None, flowing: bool) -> None:
         """A circuit run starts when both pumps run on a proven route and ends
         when either stops; the record is verified by temperature, return
-        conductivity, and proven-flow time (DESIGN.md §5.3)."""
+        conductivity, proven-flow time, and the sanitizer at its end (DESIGN.md §5.3)."""
         c = self.cip
+        acid_on, c.acid_on = c.acid_on, flowing and self.on("cip.acid_dose")
         if flowing:
             if c.run is None:
                 c.run = CipRecord(
@@ -663,8 +683,14 @@ class UtilitiesFederate(Federate):
             r.max_return_ms = max(r.max_return_ms, c.return_ms)
             if self.on("cip.caustic_dose"):
                 r.chemical = "caustic"
-            elif self.on("cip.acid_dose") and r.chemical == "none":
-                r.chemical = "acid"
+                r.acid_doses = 0
+            elif c.acid_on:
+                if r.chemical == "none":
+                    r.chemical = "acid"
+                if not acid_on:
+                    r.acid_doses += 1
+                    r.rinsed_to_ms, r.last_dose_s = c.return_ms, 0.0
+                r.last_dose_s += dt
             return
         if c.run is not None:
             r = c.run
@@ -675,6 +701,7 @@ class UtilitiesFederate(Federate):
                     contact_ok
                     and r.max_supply_f >= CIP_MIN_CAUSTIC_F
                     and r.max_return_ms >= CIP_MIN_RETURN_MS
+                    and r.sanitized
                 )
             else:
                 r.verified = contact_ok and r.chemical != "none"

@@ -370,6 +370,20 @@ def test_a_wash_run_by_the_plc_is_hot_and_verified(template: st_engine.CompiledP
     assert 6.0 <= skid.fed.ph <= 9.0
 
 
+def test_a_wash_that_is_aborted_after_its_caustic_is_not_verified(template: st_engine.CompiledPlc) -> None:
+    """The record used to call it verified, although nothing had rinsed the caustic out."""
+    skid = Skid(template)
+    skid.plc.set("UTL_CIP_XC01_CMD", START)
+    skid.lf.run(2 * STEP_S + 30)
+    assert skid.plc.get("UTL_CIP_XS01_STEP") == 3
+    skid.plc.set("UTL_CIP_XC01_CMD", ABORT)
+    skid.lf.run(5)
+    record = skid.fed.cip.records[-1]
+    assert record.chemical == "caustic" and record.max_supply_f >= CIP_MIN_CAUSTIC_F and not record.verified
+    skid.wash()
+    assert skid.fed.cip.records[-1].verified
+
+
 @pytest.mark.parametrize("fault", ["boiler", "steam valve"])
 def test_a_wash_without_steam_alarms_and_is_not_verified(
     template: st_engine.CompiledPlc, monkeypatch: pytest.MonkeyPatch, fault: str
