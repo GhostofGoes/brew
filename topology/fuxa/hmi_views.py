@@ -1162,7 +1162,7 @@ def co2(plant: Plant) -> Screen:
 
     # -- the supply, left of the room it feeds
     c.card(20, 50, 190, 392, "CO2 supply")
-    c.pipe_run([(70, 124), (70, 100), (250, 100)], "co2", 4, flow="UTL.CO2.ZSO01.PV")
+    c.pipe_run([(70, 124), (70, 100), (262, 100)], "co2", 4, flow="UTL.CO2.ZSO01.PV")
     vessel(c, 40, 124, 60, 130, "UTL.CO2.LT01.PV", "co2")
     c.label(70, 272, "bulk tank", size=10, anchor="middle")
     c.number(82, 196, "UTL.CO2.LT01.PV", digits=0, size=15)
