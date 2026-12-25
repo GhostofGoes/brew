@@ -226,7 +226,7 @@ federates:
       - { key: tariff.cost_usd, type: double, units: USD, desc: Month-to-date SV-SGT bill }
       - { key: energy.kwh, type: double, units: kWh, desc: Energy imported since the start }
       - { key: demand.peak_kw, type: double, units: kW, desc: Highest 15-minute demand since the start }
-      - { key: tariff.onpeak, type: boolean, desc: "SV-SGT on-peak window (weekdays 17:00-21:00) in effect" }
+      - { key: tariff.onpeak, type: boolean, desc: "SV-SGT on-peak window (weekdays 17:00-21:00, from 16:00 in June to September) in effect" }
       - { key: tariff.rate_usd_kwh, type: double, units: USD/kWh, desc: Energy rate now }
       - { key: genset.hours_year, type: double, units: h, desc: "Genset run hours this year, for the KPI API" }
       - { key: genset.test_hours_year, type: double, units: h, desc: "Genset maintenance and test hours this year (40 CFR 60.4211(f) cap), for the KPI API" }
@@ -2671,7 +2671,7 @@ areas:
           - { id: JY01.SP, desc: Monthly demand cap target, type: analog-read-write, units: kW, range: [50, 600], scaling: 0 }
           - { id: JY02.PV, desc: Month-to-date peak 15-minute demand, type: analog-read, units: kW, range: [0, 1000], scaling: 0 }
           - { id: EY01.SP, desc: BESS minimum state of charge before 05:00 on brew days, type: analog-read-write, units: "%", range: [0, 100], scaling: 0 }
-          - { id: XS01.ONPEAK, desc: "SV-SGT on-peak window (weekdays except holidays, 17:00-21:00)", type: binary-read }
+          - { id: XS01.ONPEAK, desc: "SV-SGT on-peak window (weekdays except holidays, 17:00-21:00, from 16:00 in June to September)", type: binary-read }
           - { id: XS02.SHED, desc: Load shed active (large feeders held open), type: binary-read }
           - { id: XS03.BREWDAY, desc: "Brew day scheduled (the next 05:00 starts one; the operator sets it)", type: binary-read-write }
           - { id: XS04.EXERCISE, desc: "Genset exercise in progress (ATS on the genset, utility healthy)", type: binary-read }

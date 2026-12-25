@@ -262,29 +262,56 @@ def test_an_overcurrent_trip_stands_until_the_trip_command_is_released(
 
 
 def test_tariff_numbers_from_the_design() -> None:
-    """§7.4: each 50 kW of shaved peak saves about $19k/yr; summer demand is
-    $36.80/kW-month; on-peak is weekdays 17:00-21:00."""
+    """§7.4: each 50 kW of shaved peak saves about $20k/yr; summer demand is
+    $37.78/kW-month; on-peak is weekdays 17:00-21:00, and from 16:00 in summer."""
     t = Tariff()
-    assert 50 * t.annual_demand_rate() == pytest.approx(19140.0)
-    assert t.demand_rate(7) == pytest.approx(36.80)
+    assert 50 * t.annual_demand_rate() == pytest.approx(19796.0)
+    assert t.demand_rate(7) == pytest.approx(37.78)
     wed = dt.datetime(2026, 7, 15, 18, 0)
-    assert t.onpeak(wed) and t.energy_rate(wed) == pytest.approx(0.38375)
+    assert t.onpeak(wed) and t.energy_rate(wed) == pytest.approx(0.37267)
     assert not t.onpeak(wed.replace(day=18))  # Saturday
-    assert t.energy_rate(dt.datetime(2026, 1, 14, 18)) == pytest.approx(0.23371)
+    assert t.energy_rate(dt.datetime(2026, 1, 14, 18)) == pytest.approx(0.22695)
+    for day, first in (("05-13", 17), ("06-17", 16), ("09-16", 16), ("10-14", 17)):  # Wednesdays
+        hours = [dt.datetime.fromisoformat(f"2026-{day}") + dt.timedelta(hours=h) for h in range(24)]
+        assert [h.hour for h in hours if t.onpeak(h)] == list(range(first, 21))
+
+
+def test_the_rates_follow_from_the_tariff_sheets() -> None:
+    """The rates of December 2026, computed from the sheets of the utility's tariff
+    (COLO. PUC No. 8 Electric; DESIGN.md 7.4 has the sheet numbers and dates): the base
+    rate raised by the GRSA, plus the riders, plus what is a share of the whole bill."""
+    grsa = 1.1533  # Sheet 132, from 2026-10-19
+    of_the_bill = 1 + 0.0100 + 0.0100 + 0.0125  # RESA, CEPA, CEPR: Sheets 150 to 152
+    # $/kW of G&T demand: PCCA, DSMCA, TCA, WMA, TEPA, GMAC (Sheets 141, 140, 142, 148, 146, 149)
+    per_kw = 1.25 + 2.65 + 0.71 + 2.30 + 1.15 + 0.27
+    # The same riders and the ECA (Sheet 143) for SG-TOU: a share of the base energy rate.
+    per_kwh = 0.0507 + 0.1077 + 0.0286 + 0.0892 + 0.0467 + 0.0117 + 0.4627
+    eeac = 0.86  # $/month, Sheet 122A
+    t = Tariff()
+    assert t.distribution_demand_per_kw == pytest.approx(9.36 * grsa * of_the_bill, abs=0.005)
+    assert t.gt_demand_summer_per_kw == pytest.approx((15.14 * grsa + per_kw) * of_the_bill, abs=0.005)
+    assert t.gt_demand_other_per_kw == pytest.approx((9.11 * grsa + per_kw) * of_the_bill, abs=0.005)
+    assert t.fixed_per_month == pytest.approx((88.07 * grsa + eeac) * of_the_bill, abs=0.005)
+    for rate, base in (
+        (t.energy_onpeak_summer_per_kwh, 0.18504),
+        (t.energy_onpeak_other_per_kwh, 0.11269),
+        (t.energy_offpeak_per_kwh, 0.04787),
+    ):
+        assert rate == pytest.approx(base * (grsa + per_kwh) * of_the_bill, abs=1.5e-5)
 
 
 def test_meter_demand_and_bill() -> None:
     """A month at a flat 200 kW: 15-minute demand 200 kW; the bill is the fixed
-    charge plus TOU energy plus 200 kW x $36.80."""
+    charge plus TOU energy plus 200 kW x $37.78."""
     m = Meter()
     start = dt.datetime(2026, 7, 1)
     for i in range(0, 30 * 86400, 60):
         m.add(i, start + dt.timedelta(seconds=i), 200.0, 60.0)
     assert m.month_peak_kw == pytest.approx(200.0)
     assert m.month_kwh == pytest.approx(200.0 * 720)
-    onpeak_hours = 4 * 22  # 22 weekdays in July 1-30, 2026
-    energy = 200 * (onpeak_hours * 0.38375 + (720 - onpeak_hours) * 0.09927)
-    assert m.month_to_date_usd == pytest.approx(91.79 + energy + 200 * 36.80, rel=1e-6)
+    onpeak_hours = 5 * 22  # 22 weekdays in July 1-30, 2026, 16:00 to 21:00
+    energy = 200 * (onpeak_hours * 0.37267 + (720 - onpeak_hours) * 0.09641)
+    assert m.month_to_date_usd == pytest.approx(105.76 + energy + 200 * 37.78, rel=1e-6)
 
 
 def test_a_month_starts_with_none_of_the_old_months_demand() -> None:
@@ -301,7 +328,7 @@ def test_a_month_starts_with_none_of_the_old_months_demand() -> None:
             assert m.last_demand_kw == pytest.approx(200.0)
     assert peaks[8] == 0.0 and m.last_demand_kw == 0.0
     assert m.run_peak_kw == pytest.approx(200.0)
-    assert m.month_to_date_usd == pytest.approx(91.79)
+    assert m.month_to_date_usd == pytest.approx(105.76)
 
 
 def test_the_on_peak_window_skips_the_tariffs_holidays() -> None:
@@ -513,14 +540,15 @@ def test_clock_registers_under_time_compression(speedup: float) -> None:
 
 
 def test_clock_registers_agree_with_the_tariff_calendar() -> None:
-    """The window the PLC derives from the registers (weekday 1 to 5, minute 1020
-    to 1259, not a holiday) is the window the meter bills (``Tariff.onpeak``), for every minute
-    of a leap year; the registers always fit 16 bits, to the last day (2149-06-06)."""
+    """The window the PLC derives from the registers (weekday 1 to 5, minute 1020 to
+    1259, from 960 in months 6 to 9, not a holiday) is the window the meter bills
+    (``Tariff.onpeak``), for every minute of a leap year; the registers always fit 16 bits, to the last day (2149-06-06)."""
     tariff = Tariff()
     when = dt.datetime(2028, 1, 1, tzinfo=MDT)
     for _ in range(366 * 1440):
         regs = ClockRegisters.of(when)
-        derived = 1 <= regs.weekday <= 5 and 1020 <= regs.minute < 1260 and not regs.holiday
+        first = 960 if 6 <= regs.month <= 9 else 1020
+        derived = 1 <= regs.weekday <= 5 and first <= regs.minute < 1260 and not regs.holiday
         assert derived == tariff.onpeak(when), when
         assert regs.weekday == (when.weekday() + 1) % 7
         assert regs.month == when.month

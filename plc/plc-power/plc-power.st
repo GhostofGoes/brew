@@ -20,12 +20,13 @@
   - BESS dispatch, discharge positive. Priority 1, the monthly demand cap:
     discharge to hold the import under the cap. Priority 2, on-peak energy
     shift: discharge up to ONPEAK_KW (never more than the site imports) in the
-    SV-SGT window (weekdays except holidays, 17:00-21:00), down to SOC_EMPTY, or down to the
-    brew-day reserve (PWR_DMD_EY01_SP) while XS03.BREWDAY says the next 05:00
-    starts a brew day. Charge: the PV surplus, and from the grid overnight
-    (21:00-05:00, off-peak) at RECHARGE_KW, never past the cap, at full rate
-    while a brew day is below its reserve. The utility's own dispatch (rtu-der)
-    overrides all this in the inverter. The utility also holds an enable for
+    SV-SGT window (weekdays except holidays, 17:00-21:00, and from 16:00 in June
+    to September), down to SOC_EMPTY, or down to the brew-day reserve
+    (PWR_DMD_EY01_SP) while XS03.BREWDAY says the next 05:00 starts a brew day.
+    Charge: the PV surplus, and from the grid overnight (21:00-05:00, off-peak)
+    at RECHARGE_KW, never past the cap, at full rate while a brew day is below
+    its reserve. The utility's own dispatch (rtu-der) overrides all this in the
+    inverter. The utility also holds an enable for
     the PV inverter and one for the battery (PWR.PV.HS01, PWR.BESS.HS01), which
     this program only reads; the site's own enable for the battery is
     PWR.BESS.HS02, and the battery runs while both are on.
@@ -47,7 +48,7 @@
     to the old month, so the peak ignores the meter for ROLL_HOLD after it.
     That is real time, as the meter's interval is, and a little more than one
     interval, because the meter and the clock are read in separate polls.
-  - Weekly genset exercise: Wednesday 10:00 to 16:00 (off-peak), the first
+  - Weekly genset exercise: Wednesday 10:00 to 15:00 (off-peak), the first
     moment the plant is on the utility with every feeder restored and the set
     at rest, one run per day, EX_RUN under load (30 minutes at 30 % of
     nameplate is the NFPA 110 monthly test; the 8 s warm-up is margin). It
@@ -93,6 +94,9 @@ PROGRAM plc_power
     SOC_FULL : DINT := 950;         (* 95 % *)
     PV_SITE_LIMIT : UINT := 1000;   (* 100 % *)
     ONPEAK_START : DINT := 1020;    (* 17:00, minutes of the day (SV-SGT, weekdays) *)
+    ONPEAK_SUMMER : DINT := 960;    (* 16:00, in SUMMER_FIRST to SUMMER_LAST *)
+    SUMMER_FIRST : DINT := 6;       (* June *)
+    SUMMER_LAST : DINT := 9;        (* September *)
     ONPEAK_END : DINT := 1260;      (* 21:00 *)
     BREW_START : DINT := 300;       (* 05:00, a brew day's first boil *)
     RESERVE_DUE : DINT := 180;      (* 03:00: the recharge should be past the reserve *)
@@ -106,7 +110,7 @@ PROGRAM plc_power
     CLK_STALE : TIME := T#180s;     (* no change this long: the clock stopped *)
     EX_DOW : DINT := 3;             (* Wednesday, 0 = Sunday *)
     EX_START : DINT := 600;         (* 10:00 *)
-    EX_END : DINT := 960;           (* 16:00: the last start; EX_RUN ends before the 17:00 window *)
+    EX_END : DINT := 900;           (* 15:00: the last start; EX_RUN ends before the 16:00 window *)
     EX_RUN : TIME := T#32m;         (* the exercise command, under load *)
     IO_SETTLE : TIME := T#5s;       (* the ATS's inputs and registers are of the same poll by now *)
     RESET_PULSE : TIME := T#3s;     (* the relay scans its trip command every second *)
@@ -154,6 +158,7 @@ PROGRAM plc_power
     clk_reject_timer : TON;
     clk_stale_timer : TON;
     hold_timer : TON;
+    window_start : DINT;            (* the window's first minute in this month *)
     onpeak : BOOL;
     overnight : BOOL;
     ex_cmd : BOOL;
@@ -275,8 +280,12 @@ PROGRAM plc_power
   PWR_DMD_XS05_CLKOK := clk_ok;
 
   (* ---- the schedule, from the clock ------------------------------------------------------- *)
+  window_start := ONPEAK_START;
+  IF month >= SUMMER_FIRST AND month <= SUMMER_LAST THEN
+    window_start := ONPEAK_SUMMER;
+  END_IF;
   onpeak := clk_ok AND dow >= 1 AND dow <= 5 AND NOT PWR_GEN_XS01_PV
-    AND minute >= ONPEAK_START AND minute < ONPEAK_END;
+    AND minute >= window_start AND minute < ONPEAK_END;
   PWR_DMD_XS01_ONPEAK := onpeak;
   overnight := clk_ok AND (minute >= ONPEAK_END OR minute < BREW_START);
   PWR_DMD_XS09_RESERVE := clk_ok AND PWR_DMD_XS03_BREWDAY AND minute >= RESERVE_DUE AND minute < BREW_START;

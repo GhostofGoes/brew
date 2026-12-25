@@ -1,21 +1,24 @@
-"""SV-SGT, the fictional utility tariff built from OpenEI URDB records (DESIGN.md §7.4).
+"""SV-SGT, the fictional utility's tariff, on the rates of December 2026 (DESIGN.md §7.4).
 
-Values are copied as recorded in URDB (CC0), effective 2026-01-01, for Public
-Service Co. of Colorado (EIA 15466):
+The values are those of Public Service Company of Colorado (EIA 15466), from its
+electric tariff (COLO. PUC No. 8 Electric) and its "Summary of Electric Rates as of
+10-19-26", the last one it published before 2026-12-25. Each is the all-in rate of the
+summary: the base rate raised by the general rate schedule adjustment (GRSA, 15.33 %,
+Sheet 132), plus the riders, plus the three charges that are a percentage of the whole
+bill (3.25 %, Sheets 150 to 152). ``sim/tests/test_power.py`` computes them again from
+the base rates and the riders.
 
-- Distribution demand, Schedule SG (URDB 69bda768f0300279d30f154c):
-  $9.66/kW-month on the monthly maximum demand.
-- Generation and transmission demand, same record: $27.14/kW in June to
-  September, $19.79/kW in the other months, all hours.
-- Energy, Schedule SG-TOU (URDB 69bdaa2ade50eca8ee0baa6a): on-peak weekdays
-  17:00-21:00 all year, $0.38375/kWh in June to September and $0.23371/kWh
-  otherwise; off-peak $0.09927/kWh.
-- Fixed charge $91.79/month. Demand interval 15 minutes (the records leave it
-  blank).
-- Holidays are not in the URDB records. The utility's tariff book makes on-peak
-  "weekdays except holidays" and names eleven of them (:func:`holidays`). It
-  gives no rule for a holiday that falls on a weekend, so none moves to a
-  weekday here.
+- Demand, Schedule SG (Sheet 43): distribution $11.15/kW-month, generation and
+  transmission $26.63/kW in June to September and $19.45/kW in the other months, both
+  on the highest 15-minute demand of the month, at any hour (Sheet 43B). SG also has a
+  time-differentiated G&T charge, which bills the demand of the on-peak window only; a
+  customer whose advanced meter arrived in 2026 pays it from April 2027 (Sheet 43A).
+- Energy, Schedule SG-TOU (Sheets 51A and 51C): on-peak $0.37267/kWh in June to
+  September and $0.22695/kWh in the other months, off-peak $0.09641/kWh. On-peak is
+  weekdays except holidays, 16:00-21:00 in summer and 17:00-21:00 in winter.
+- Fixed charge, Schedule SG: $105.76/month.
+- Holidays: the tariff names eleven of them (Sheet 19, :func:`holidays`). It gives no
+  rule for a holiday that falls on a weekend, so none moves to a weekday here.
 
 :class:`Meter` integrates the site's import power into 15-minute demand
 intervals, the monthly peak, TOU energy, and the month-to-date bill.
@@ -39,7 +42,7 @@ def _nth_weekday(year: int, month: int, weekday: int, n: int) -> dt.date:
 @functools.lru_cache(maxsize=8)
 def holidays(year: int) -> frozenset[dt.date]:
     """The eleven holidays of the utility's electric tariff (COLO. PUC No. 8,
-    General Definitions), on which the on-peak window does not apply."""
+    General Definitions, Sheet 19), on which the on-peak window does not apply."""
     return frozenset(
         {
             dt.date(year, 1, 1),
@@ -58,18 +61,19 @@ def holidays(year: int) -> frozenset[dt.date]:
 
 
 class Tariff(BaseModel):
-    """SV-SGT rates."""
+    """SV-SGT rates, with every rider in them."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
 
-    distribution_demand_per_kw: float = 9.66
-    gt_demand_summer_per_kw: float = 27.14
-    gt_demand_other_per_kw: float = 19.79
-    energy_onpeak_summer_per_kwh: float = 0.38375
-    energy_onpeak_other_per_kwh: float = 0.23371
-    energy_offpeak_per_kwh: float = 0.09927
-    fixed_per_month: float = 91.79
+    distribution_demand_per_kw: float = 11.15
+    gt_demand_summer_per_kw: float = 26.63
+    gt_demand_other_per_kw: float = 19.45
+    energy_onpeak_summer_per_kwh: float = 0.37267
+    energy_onpeak_other_per_kwh: float = 0.22695
+    energy_offpeak_per_kwh: float = 0.09641
+    fixed_per_month: float = 105.76
     summer_months: tuple[int, ...] = (6, 7, 8, 9)
+    onpeak_start_hour_summer: int = 16
     onpeak_start_hour: int = 17
     onpeak_end_hour: int = 21
     demand_interval_s: float = 900.0
@@ -79,10 +83,11 @@ class Tariff(BaseModel):
         return month in self.summer_months
 
     def onpeak(self, when: dt.datetime) -> bool:
-        """Weekdays except holidays, 17:00-21:00, all year."""
+        """Weekdays except holidays, 17:00-21:00, and from 16:00 in summer."""
+        start = self.onpeak_start_hour_summer if self.summer(when.month) else self.onpeak_start_hour
         return (
             when.weekday() < 5
-            and self.onpeak_start_hour <= when.hour < self.onpeak_end_hour
+            and start <= when.hour < self.onpeak_end_hour
             and when.date() not in holidays(when.year)
         )
 

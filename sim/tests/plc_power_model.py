@@ -32,6 +32,9 @@ SOC_EMPTY: Final[int] = 100
 SOC_FULL: Final[int] = 950
 PV_SITE_LIMIT: Final[int] = 1000
 ONPEAK_START: Final[int] = 1020
+ONPEAK_SUMMER: Final[int] = 960
+SUMMER_FIRST: Final[int] = 6
+SUMMER_LAST: Final[int] = 9
 ONPEAK_END: Final[int] = 1260
 BREW_START: Final[int] = 300
 RESERVE_DUE: Final[int] = 180
@@ -44,7 +47,7 @@ CLK_REJECT_NS: Final[int] = 10 * NS
 CLK_STALE_NS: Final[int] = 180 * NS
 EX_DOW: Final[int] = 3
 EX_START: Final[int] = 600
-EX_END: Final[int] = 960
+EX_END: Final[int] = 900
 EX_RUN_NS: Final[int] = 32 * 60 * NS
 IO_SETTLE_NS: Final[int] = 5 * NS
 RESET_PULSE_NS: Final[int] = 3 * NS
@@ -189,7 +192,9 @@ class PlcPowerModel:
         minute = v["PWR_GEN_KI01_PV"]
         dow = (v["PWR_GEN_KI02_PV"] + 4) % 7
         workday = 1 <= dow <= 5 and not v["PWR_GEN_XS01_PV"]
-        onpeak = self.clk_ok and workday and ONPEAK_START <= minute < ONPEAK_END
+        summer = SUMMER_FIRST <= v["PWR_GEN_KI03_PV"] <= SUMMER_LAST
+        window_start = ONPEAK_SUMMER if summer else ONPEAK_START
+        onpeak = self.clk_ok and workday and window_start <= minute < ONPEAK_END
         v["PWR_DMD_XS01_ONPEAK"] = int(onpeak)
         overnight = self.clk_ok and (minute >= ONPEAK_END or minute < BREW_START)
         v["PWR_DMD_XS09_RESERVE"] = int(

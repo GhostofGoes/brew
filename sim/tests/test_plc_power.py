@@ -203,9 +203,10 @@ def test_clock_alarm_comes_from_alarms_json() -> None:
 
 
 def test_exercise_window_ends_before_the_on_peak_window() -> None:
-    """The last exercise start plus the command still ends before 17:00, and the
-    window is off-peak (the design's "fixed off-peak time")."""
-    assert model.EX_END + model.EX_RUN_NS // (60 * NS) < model.ONPEAK_START
+    """The last exercise start plus the command still ends before the earliest on-peak
+    window (16:00, in summer), so the window is off-peak (the design's "fixed off-peak
+    time")."""
+    assert model.EX_END + model.EX_RUN_NS // (60 * NS) < model.ONPEAK_SUMMER < model.ONPEAK_START
     assert model.EX_RUN_NS >= 30 * 60 * NS  # NFPA 110: 30 minutes under load, plus warm-up
     tariff = Tariff()
     for minute in range(model.EX_START, model.EX_END + model.EX_RUN_NS // (60 * NS)):
@@ -238,12 +239,22 @@ def test_the_clock_is_trusted_after_two_steady_minutes(
     assert rig.get(CLOCK_OK) and rig.get(ONPEAK)
 
 
-def test_the_on_peak_flag_is_the_tariffs_window(make_plc: Callable[[], PlcEngine]) -> None:
-    """Over two weeks that cross a month and a leap day, scanned once a simulated
-    minute, the on-peak flag equals ``Tariff.onpeak`` at every minute once the clock
-    is trusted: weekdays 17:00 up to 21:00, nothing on weekends."""
+@pytest.mark.parametrize(
+    ("start", "window_min"),
+    [
+        ("2028-02-22", [10 * 240]),  # ten weekdays of four hours, over a leap day
+        ("2028-05-23", [6 * 240, 3 * 300]),  # six in May (not Memorial Day), three in June
+        ("2028-09-24", [5 * 300, 4 * 240]),  # five in September, four in October (not Cabrini Day)
+    ],
+)
+def test_the_on_peak_flag_is_the_tariffs_window(
+    make_plc: Callable[[], PlcEngine], start: str, window_min: list[int]
+) -> None:
+    """Over two weeks that cross a month, scanned once a simulated minute, the on-peak
+    flag equals ``Tariff.onpeak`` at every minute once the clock is trusted: weekdays
+    17:00 up to 21:00, from 16:00 in June to September, nothing on weekends."""
     tariff = Tariff()
-    rig = Rig(make_plc(), "2028-02-22T00:00:00")
+    rig = Rig(make_plc(), f"{start}T00:00:00")
     rig.run(180, 60)
     seen_on = 0
     for _ in range(14 * 1440):
@@ -251,7 +262,7 @@ def test_the_on_peak_flag_is_the_tariffs_window(make_plc: Callable[[], PlcEngine
         assert rig.get(CLOCK_OK)
         assert bool(rig.get(ONPEAK)) == tariff.onpeak(rig.now), rig.now
         seen_on += rig.get(ONPEAK)
-    assert seen_on == 10 * 240  # ten weekdays, four hours each
+    assert seen_on == sum(window_min)
 
 
 def test_a_holiday_has_no_on_peak_window(make_plc: Callable[[], PlcEngine]) -> None:
@@ -593,6 +604,10 @@ THU_PRE_BREW = "2026-07-16T03:00:00"
     [
         # Priority 2, the on-peak shift: 50 kW, never more than the site imports.
         (WED_EVENING, {"soc": 800, "import_x10": 900}, 500),
+        ("2026-07-15T16:00:00", {"soc": 800, "import_x10": 900}, 500),  # from 16:00 in summer
+        ("2026-07-15T15:59:00", {"soc": 800, "import_x10": 900}, 0),
+        ("2026-10-14T17:00:00", {"soc": 800, "import_x10": 900}, 500),  # from 17:00 in winter
+        ("2026-10-14T16:59:00", {"soc": 800, "import_x10": 900}, 0),
         (WED_EVENING, {"soc": 800, "import_x10": 300}, 300),
         (WED_EVENING, {"soc": 800, "import_x10": 0}, 0),
         (WED_EVENING, {"soc": 100, "import_x10": 900}, 0),  # empty
@@ -1120,6 +1135,25 @@ def test_the_exercise_does_not_start_in_a_blocked_plant(
     plc.set(*unblock)
     rig.run(300, 5)  # three feeder stages of a minute each after an outage
     assert rig.get(GEN_START) == 1, name
+
+
+@pytest.mark.parametrize(("restored", "runs"), [("14:58:00", 1), ("15:00:00", 0)])
+def test_the_exercise_starts_before_three_or_not_that_day(
+    make_plc: Callable[[], PlcEngine], restored: str, runs: int
+) -> None:
+    """A set that is at rest again by 14:58 is still exercised, and is done before the
+    summer window opens at 16:00. From 15:00 on the exercise waits for the next week."""
+    plc = make_plc()
+    rig = Rig(plc, "2026-07-15T14:50:00")
+    plc.set("PWR_GEN_YS01_PV", 1)
+    rig.trust()
+    rig.run_until(f"2026-07-15T{restored}", 5)
+    assert rig.get(GEN_START) == 0
+    plc.set("PWR_GEN_YS01_PV", 0)
+    rig.run(60, 5)
+    assert rig.get(GEN_START) == runs
+    rig.run_until("2026-07-15T16:00:00", 5)
+    assert rig.get(GEN_START) == 0
 
 
 def test_the_exercise_does_not_start_on_an_untrusted_clock(

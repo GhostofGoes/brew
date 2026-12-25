@@ -1039,7 +1039,7 @@ def test_a_simulated_week_under_the_plc_power_schedule(
     2026-06-29 to Sunday 07-05, which holds one month rollover and one Wednesday):
 
     - the on-peak flag is the tariff's window, minute for minute (weekdays 17:00 to
-      21:00), and never on the weekend;
+      21:00, from 16:00 in July), and never on the weekend;
     - the battery discharges through the window on the evenings it has energy, down to
       the brew-day reserve when the next day is a brew day, never past the site's
       import (no export), and recharges overnight to 95 % so the brew days start full;
@@ -1063,19 +1063,19 @@ def test_a_simulated_week_under_the_plc_power_schedule(
     # The flag the PLC raised on the clock it read is the window the meter bills.
     for sample in samples[3:]:
         assert bool(sample.plc_onpeak) == tariff.onpeak(sample.now - step), sample.now
-    assert sum(s.plc_onpeak for s in samples) == 5 * 240
+    assert sum(s.plc_onpeak for s in samples) == 5 * 300  # June and July are both summer
 
-    # Weekends: no window and no discharge in the evening.
+    # Weekends: no window and no discharge from 16:00 to 21:00.
     for day in ("2026-07-04", "2026-07-05"):
-        evening = [s for s in samples if s.now.date().isoformat() == day and 17 <= s.now.hour < 21]
+        evening = [s for s in samples if s.now.date().isoformat() == day and 16 <= s.now.hour < 21]
         assert evening and all(s.plc_onpeak == 0 and s.bess_kw <= 0.5 for s in evening)
 
     # Tuesday and Thursday evenings: the battery carries the site (about 30 kW, no
     # export) until it reaches the 50 % reserve (Wednesday and Friday are brew days),
     # then holds it; it does not charge in the window.
     for day in ("2026-06-30", "2026-07-02"):
-        evening = [s for s in samples if s.now.date().isoformat() == day and 17 <= s.now.hour < 21]
-        early = [s for s in evening if s.now.hour < 19 and s.now.minute + s.now.hour * 60 > 17 * 60 + 4]
+        evening = [s for s in samples if s.now.date().isoformat() == day and 16 <= s.now.hour < 21]
+        early = [s for s in evening if s.now.hour < 18 and s.now.minute + s.now.hour * 60 > 16 * 60 + 4]
         assert early and all(s.bess_kw > 25.0 for s in early), day
         assert all(s.import_kw > -0.5 and s.bess_kw >= 0.0 for s in evening), day
         assert min(s.soc_pct for s in evening) >= 49.0, day
@@ -1137,8 +1137,8 @@ def test_the_demand_cap_has_work_and_energy_on_a_day_without_sun(
 ) -> None:
     """The default target was 250 kW, above every hour of a day with two brews and a
     packaging shift, so the battery never discharged for the cap. It now holds both
-    boils under the target with no sun, and has charge left when the 17:00 shift
-    starts: from the 60 % that a run begins with, and more so on the next day, which
+    boils under the target with no sun, and has charge left when the on-peak shift
+    starts at 16:00: from the 60 % that a run begins with, and more so on the next day, which
     begins full."""
     clock = ClockConfig(start="2026-07-15T05:00:00-06:00", speedup=1.0)
     plc = make_plc()
@@ -1161,9 +1161,9 @@ def test_the_demand_cap_has_work_and_energy_on_a_day_without_sun(
     assert target == power.settings.demand_target_kw
     assert power.meter.run_peak_kw < target < max(COINCIDENT_DAY_KW)
     assert capped_kwh > 20.0
-    assert soc[12 * 60] > 30.0  # 17:00
+    assert soc[11 * 60] > 30.0  # 16:00
     assert soc[24 * 60] == pytest.approx(95.0, abs=1.0)
-    assert soc[36 * 60] > 60.0
+    assert soc[35 * 60] > 60.0
 
 
 @pytest.mark.parametrize(
