@@ -800,8 +800,9 @@ Wazuh is at `https://localhost:18444`, user `admin` with `wazuh_password`.
   every VM: in Denver that is midnight to 13:00 in summer. To use the hours of
   your own zone, set `CM_WAZUH_TZ` in
   `topology/phenix-injects/wazuh/cm-wazuh.env` (for example `America/Denver`)
-  before you start the range. To use other hours, change the `<time>` and
-  `<weekday>` options in `cherrymountain_rules.xml` in the same directory.
+  before you run `workflow apply`, which copies the file. To use other hours,
+  change the `<time>` and `<weekday>` options in `cherrymountain_rules.xml` in
+  the same directory.
 
 The SOC has two desktops:
 

@@ -102,9 +102,9 @@ start.
   full stack in 48 GB: live Zeek, live Suricata, OpenSearch, and Arkime are
   measured, the rest is estimated
   ([§11](DESIGN.md#11-node-inventory-and-resources)).
-- The Wazuh rules on live traffic. The Suricata rules (all 40) and the Zeek
-  notices (all 16 that need no TLS session) fired in Malcolm's own 26.10.0 containers, Suricata 8.0.7
-  with `cm-suricata.yaml`, on re-tagged test traffic replayed into a stand-in
+- The Wazuh rules on live traffic. The Suricata rules (all 40 of that time) and the
+  Zeek notices (all 16 that need no TLS session) fired in Malcolm's own 26.10.0
+  containers, Suricata 8.0.7 with `cm-suricata.yaml`, on re-tagged test traffic replayed into a stand-in
   for the mirror port. What was changed since then, the pickup of open sessions
   included, ran on pcap files with 26.12.0's Suricata and Zeek.
 - What the mirror delivers: one VLAN tag per direction of a routed flow
