@@ -176,3 +176,11 @@ alert tcp 10.99.0.0/24 any -> 10.10.20.11 443 (msg:"CM vendor tunnel address rea
 alert ip 10.99.0.0/24 any -> !10.10.20.11 any (msg:"CM vendor tunnel traffic to a host other than dmz-jump"; threshold:type limit, track by_src, count 1, seconds 300; classtype:policy-violation; priority:1; metadata:cm_usecase vendor_session; sid:9000162; rev:1;)
 alert tcp 10.10.20.11 any -> 10.20.30.12 [3389,22] (msg:"CM session from dmz-jump to the EWS (vendor session)"; flow:established; dsize:>0; threshold:type limit, track by_src, count 1, seconds 300; classtype:misc-activity; priority:3; metadata:cm_usecase vendor_session; sid:9000163; rev:3;)
 alert tcp ![10.10.20.11] any -> 10.20.30.12 [3389,22] (msg:"CM RDP or SSH to the EWS from a host other than dmz-jump"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:policy-violation; priority:1; metadata:cm_usecase vendor_session; sid:9000164; rev:2;)
+
+# --- SSH between the hosts (DESIGN.md 13 and 15.7) -------------------------------------
+# dmz-jump to the EWS is the only SSH of the range, and the images refuse root and empty
+# passwords over it. The firewalls see nothing of a session between two hosts of one
+# zone, and the write rules above go by the source address: a shell on scada-fuxa can
+# write what the HMI may write, and none of them fires. This rule sees the way there.
+
+alert tcp any any -> !10.20.30.12 22 (msg:"CM SSH session to a host other than the EWS"; flow:established; threshold:type limit, track by_src, count 1, seconds 300; classtype:attempted-admin; priority:1; metadata:cm_usecase lateral_ssh; sid:9000165; rev:1;)
