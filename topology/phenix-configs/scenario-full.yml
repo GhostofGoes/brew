@@ -3676,7 +3676,7 @@ spec:
         - ot-sim-cpu-module
         - ot-sim-dnp3-module
         scada-fuxa:
-        - /opt/fuxa/server/main.js
+        - ^FUXA
         ot-svc:
         - chronyd
         - dnsmasq
@@ -3729,7 +3729,7 @@ spec:
         bas-bbmd:
         - cm-bbmd
         bas-fuxa:
-        - /opt/fuxa/server/main.js
+        - ^FUXA
         bas-rtu-taproom:
         - ot-sim-cpu-module
         - ot-sim-bacnet-module

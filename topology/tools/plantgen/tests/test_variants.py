@@ -368,6 +368,20 @@ def test_soh_flows(full_files: dict[str, str]) -> None:
     assert ("dmz-jump", "ews|IF0", "tcp", 3389) in flows
     assert {"fw-ot", "fw-edge", "isp-rtr", "util-rtr"} <= set(soh["skipHosts"])
     assert soh["hostProcesses"]["sim-ctl"] == ["cherrymountain_sim", "helics_broker"]
+    # FUXA renames its process once it listens, so its command line does not find it.
+    assert soh["hostProcesses"]["scada-fuxa"] == soh["hostProcesses"]["bas-fuxa"] == ["^FUXA"]
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_scenarios_look_for_fuxa_only_by_its_process_name(variant: str) -> None:
+    """sync.py adds the generated patterns to the scenario's list and never removes one,
+    so a pattern that changed has to be taken out of the scenario by hand."""
+    path: Path = DEFAULT_PLANT.parents[1] / "phenix-configs" / f"scenario-{variant}.yml"
+    apps: list[dict[str, Any]] = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["apps"]
+    (soh,) = [a["metadata"] for a in apps if a["name"] == "soh"]
+    fuxa: dict[str, Any] = {h: p for h, p in soh["hostProcesses"].items() if h.endswith("-fuxa")}
+    assert "scada-fuxa" in fuxa
+    assert all(patterns == ["^FUXA"] for patterns in fuxa.values()), fuxa
 
 
 def test_lite_soh_drops_soc_and_vendor_flows() -> None:

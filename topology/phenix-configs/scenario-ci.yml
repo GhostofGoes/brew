@@ -174,8 +174,9 @@ spec:
         rio-cellar:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
+        # FUXA names its process FUXA once it listens (process.title).
         scada-fuxa:
-        - /opt/fuxa/server/main.js
+        - ^FUXA
         sim-ctl:
         - helics_broker
         sim-process:

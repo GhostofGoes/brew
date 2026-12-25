@@ -2507,7 +2507,9 @@ soh:
     fep: { processes: [ot-sim-cpu-module, ot-sim-dnp3-module, ot-sim-modbus-module], listeners: [":20000"] }
     dnp3-master: { processes: [ot-sim-cpu-module, ot-sim-dnp3-module] }
     plc: { listeners: [":8443"] }
-    scada: { processes: [/opt/fuxa/server/main.js], listeners: [":1881"] }
+    # FUXA names its process FUXA once it listens (server/main.js, process.title), so
+    # pgrep -f no longer sees the command line it was started with.
+    scada: { processes: ["^FUXA"], listeners: [":1881"] }
     historian: { listeners: [":8086", ":3000", ":1883"] }
     sim: { processes: [cherrymountain_sim] }
     ews: { listeners: [":3389", ":22"] }
