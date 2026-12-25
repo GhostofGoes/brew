@@ -261,6 +261,42 @@ def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) ->
     assert f"want={len(feds)}\n" in count["testScript"]
 
 
+def health_checks(chain: Chain, listed: str, profiled: str) -> dict[str, list[Any]]:
+    """What the soh app runs on each host: its own metadata and every app's sohProfile."""
+    checks: dict[str, list[Any]] = {
+        host: list(entries)
+        for host, entries in (chain.app("soh")["metadata"].get(listed) or {}).items()
+    }
+    for app in chain.starts[-1]["spec"]["scenario"]["apps"]:
+        for host in app.get("hosts") or []:
+            profile: Any = (host.get("metadata") or {}).get("sohProfile") or {}
+            checks.setdefault(host["hostname"], []).extend(profile.get(profiled) or [])
+    return checks
+
+
+def test_no_host_has_two_health_tests_of_one_name(chain: Chain) -> None:
+    """phenix writes a custom test's script to ``<host>-<name>``, so of two with one name
+    the second runs for both. In ci, a healthy range then failed one of them half the time."""
+    for host, tests in health_checks(chain, "hostCustomTests", "customTests").items():
+        names: Counter[str] = Counter(t["name"] for t in tests)
+        assert not [n for n, count in names.items() if count > 1], (chain.variant, host)
+
+
+def test_the_health_check_looks_for_processes_that_an_ot_sim_device_runs(chain: Chain) -> None:
+    """The check of the BACnet controllers named a module that ot-sim does not have, so they
+    failed in every healthy range. ot-sim's CPU module starts the commands of config.xml."""
+    checks: dict[str, list[Any]] = health_checks(chain, "hostProcesses", "processes")
+    for host in chain.app("ot-sim")["hosts"]:
+        name: str = host["hostname"]
+        (config,) = [src for src, dst, _ in chain.injections()[name] if dst == OTSIM_CONFIG]
+        commands: list[str] = ["ot-sim-cpu-module"] + [
+            module.text or "" for module in ET.parse(config).getroot().iter("module")
+        ]
+        assert checks[name], (chain.variant, name)
+        for pattern in checks[name]:
+            assert any(re.search(pattern, c) for c in commands), (chain.variant, name, pattern)
+
+
 def test_every_ot_sim_device_keeps_one_config(chain: Chain) -> None:
     """A device with the telnet module (relay-main) and a BACnet controller
     get this app's copy of the ot-sim app's config.xml with the modules that
