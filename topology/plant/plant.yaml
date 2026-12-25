@@ -2559,6 +2559,8 @@ soh:
     - { src: scada-fuxa, dst: wazuh, port: 1514, desc: Wazuh agent }
     - { src: historian, dst: wazuh, port: 1514, desc: Wazuh agent }
     - { src: ews, dst: wazuh, port: 1514, desc: Wazuh agent }
+    - { src: ot-svc, dst: wazuh, port: 1514, desc: Wazuh agent }
+    - { src: ot-svc, dst: wazuh, port: 1515, desc: Wazuh agent enrollment }
     - { src: hmi-brewhouse, dst: wazuh, port: 1514, desc: Wazuh agent }
     - { src: bas-fuxa, dst: wazuh, port: 1514, desc: Wazuh agent }
     - { src: dmz-jump, dst: wazuh, port: 1514, desc: Wazuh agent }

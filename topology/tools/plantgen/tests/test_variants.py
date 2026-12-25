@@ -624,6 +624,20 @@ def test_the_bess_temperature_alarms_clear_close_to_their_limits(full: Plant) ->
     assert [(a.limit, a.deadband) for a in bess] == [(122.0, 4.0), (140.0, 4.0)]
 
 
+def test_every_routed_wazuh_agent_is_probed(full: Plant, full_files: dict[str, str]) -> None:
+    """State of Health sees an agent host that cannot reach the manager: its events
+    and enrollment ports, from plantgen's checks or the hand-written ones."""
+    by_hand = (DEFAULT_PLANT.parent / "soh" / "full.yaml").read_text(encoding="utf-8")
+    probes: set[tuple[str, int]] = set()
+    for text in (full_files["phenix/soh.yaml"], by_hand):
+        for p in yaml.safe_load(text)["metadata"]["testCustomReachability"]:
+            if p["dst"].startswith("wazuh|"):
+                probes.add((p["src"], p["port"]))
+    for agent in full.spec.app["wazuh"]["agents"]:
+        if all(i.vlan != "SOC" for i in full.hosts[agent].interfaces.values()):
+            assert {(agent, 1514), (agent, 1515)} <= probes
+
+
 def test_detects_unreachable_ntp_source(tmp_path: Path) -> None:
     """A FIELD-only device cannot use ot-svc as its NTP source."""
     data = raw()
