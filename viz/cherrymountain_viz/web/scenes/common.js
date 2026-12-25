@@ -20,6 +20,15 @@ export function ramp(stops, x) {
   return new THREE.Color(stops[stops.length - 1][1]);
 }
 
+// The cameras are set for a window of 1600x900, whose right 420 pixels are the page's
+// side panel. Another window shows that same picture as large as it fits left of the
+// panel, and more of the scene around it. In a window that the panel fills, the picture
+// goes on under it.
+export function fitView(camera, width, height) {
+  const k = Math.min(height / 900, Math.max(width - 420, 320) / 1180);
+  camera.setViewOffset(1600 * k, 900 * k, 0, (900 * k - height) / 2, width, height);
+}
+
 export const COLORS = {
   ok: 0x4cc38a, warn: 0xffb020, bad: 0xff3b30, off: 0x555b62, info: 0x6aa9ff,
   glycol: 0x37a6d9, steel: 0xaab4be, text: '#e6e9ed', muted: '#9aa4ae',

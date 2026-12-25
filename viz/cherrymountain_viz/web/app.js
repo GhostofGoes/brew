@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildCellar } from './scenes/cellar.js';
+import { fitView } from './scenes/common.js';
 import { buildPower } from './scenes/power.js';
 import { $, esc, Feed, flag, fmt, SCENES, sceneFromUrl, showClock, showScene } from './shared.js';
 
@@ -39,7 +40,8 @@ renderer.setSize(innerWidth, innerHeight, false);
   viz.webgl = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? 2 : 1;
 }
 
-const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 300);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 300);
+fitView(camera, innerWidth, innerHeight);
 const controls = new OrbitControls(camera, canvas);
 const worlds = { cellar: buildCellar(), power: buildPower() };
 const worldOf = (s) => (s === 'power' ? worlds.power : worlds.cellar);
@@ -212,8 +214,7 @@ function tick(now) {
 }
 
 addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
+  fitView(camera, innerWidth, innerHeight);
   renderer.setSize(innerWidth, innerHeight, false);
 });
 
