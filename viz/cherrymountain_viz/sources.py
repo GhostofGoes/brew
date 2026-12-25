@@ -176,8 +176,8 @@ class SimctlSource(threading.Thread):
             problem = STOPPED if now - snap.wall_time > STALE_AFTER_S else None
             if snap.silent:
                 problem = (
-                    f"no new values from {', '.join(snap.silent)}: these are the last ones, "
-                    "and the federation needs a restart"
+                    f"no new values from {', '.join(snap.silent)}: these are the last ones. "
+                    "If that lasts, restart the federation"
                 )
             frame = build_frame(
                 snap.values,

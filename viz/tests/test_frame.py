@@ -211,15 +211,17 @@ def test_a_failing_battery_is_flagged() -> None:
         "power/bess-pcs.offgas_ppm": 0.0,
     }
     assert frame(snapshot(**v)).findings == []
-    f = frame(snapshot(**{**v, "power/bess-pcs.offgas_ppm": 55.0}))
-    assert [(x.level, x.scene) for x in f.findings] == [("alarm", "power")]
+    for early in ({"power/bess-pcs.offgas_ppm": 55.0}, {"power/bess-pcs.cell_temp_f": 145.0}):
+        f = frame(snapshot(**{**v, **early}))
+        assert [(x.level, x.scene) for x in f.findings] == [("alarm", "power")]
     f = frame(snapshot(**{**v, "power/bess-pcs.fault": True, "power/bess-pcs.cell_temp_f": 900.0}))
     assert f.power.bess_fault and f.power.bess_cell_temp_f == 900.0
     assert "BESS fault: hottest cell 900 °F" in f.findings[0].text
 
 
-def test_a_spunding_setpoint_of_zero_is_a_valve_kept_shut_not_a_pressure() -> None:
-    f = frame(snapshot(**{"cellar/fv101.spund_sp_psia": 0.0}))
+@pytest.mark.parametrize("psia", [0.0, -1.0])
+def test_a_spunding_setpoint_of_zero_is_a_valve_kept_shut_not_a_pressure(psia: float) -> None:
+    f = frame(snapshot(**{"cellar/fv101.spund_sp_psia": psia}))
     assert f.cellar.vessels[0].spund_sp_psig is None and f.findings == []
 
 

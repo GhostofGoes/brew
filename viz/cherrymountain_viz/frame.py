@@ -17,9 +17,9 @@ from it, but every frame still carries the truth: the toggle is a convenience
 for the white cell, not a confidentiality boundary.
 
 Findings that wait on a controller's reaction (a purge fan starting at tier 1,
-the horns, a carbonation stone closing when the relay opens) are reported only once they
-have held for :data:`HOLD_S` simulated seconds, given a :class:`Hold` that
-remembers across frames; without one, :func:`build_frame` reports at once.
+the horns, a carbonation stone closing when the relay opens) are reported only
+once they have held for :data:`HOLD_S` simulated seconds, given a :class:`Hold`
+that remembers across frames; without one, :func:`build_frame` reports at once.
 
 The functions are pure (no I/O), so the tests drive them with plain dicts.
 """
@@ -325,8 +325,8 @@ def _vessels(r: _Values, ambient: float) -> list[Vessel]:
                         bool(r.flag(f"{base}-cone.valve")),
                     ],
                     spund_open=bool(r.flag(f"{base}.spund_open")),
-                    # A setpoint of 0 psia is a command to keep the valve shut.
-                    spund_sp_psig=sp - ambient if sp else None,
+                    # A setpoint at or below 0 psia is a command to keep the valve shut.
+                    spund_sp_psig=sp - ambient if sp is not None and sp > 0 else None,
                     spund_gps=r.num0(f"{base}.spund_gps"),
                     gravity_plato=r.num(f"{base}.gravity_plato"),
                     **common,
