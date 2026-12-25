@@ -138,7 +138,7 @@ async function tick(now) {
   const P = readPlc();
   if (P.ok) { G.lastOk = Date.now(); }
   const lockM = P.lockM === true, lockK = P.lockK === true;
-  const anyLock = () => lockM || lockK || P.lockM === null || P.lockK === null;
+  const anyLock = () => lockM || lockK;
 
   // ---- helpers that change S (the state is written back at the end)
   const to = (st, step, why) => {
@@ -169,13 +169,16 @@ async function tick(now) {
   const plcActive = () => P.state >= P_RUNNING && P.state <= P_RESTARTING;
   const finishAbort = () => {
     if (SEQ[S.seq_ix]) {
+      // A knockout cut short leaves an unknown amount in the fermenter. An abort in any other
+      // phase does not change what it holds: the day's second brew can still go in.
+      if (SEQ[S.seq_ix].n === 9) { S.fv = 0; S.fv_brews = 0; }
       to(ABORTED, 0, S.why === W_PLC_ABORT ? W_PLC_ABORT : W_ABORTED);
       log('batch ' + S.number + ' aborted');
     } else {                                            // a phase that belonged to no batch
       to(IDLE, 0, 0);
       log('a phase outside a batch aborted');
     }
-    S.queue = 0; S.fv = 0; S.fv_brews = 0; S.hold_req = 0; S.seq_ix = 0; S.resume = 0;
+    S.queue = 0; S.hold_req = 0; S.seq_ix = 0; S.resume = 0;
     S.alm_timeout = 0; S.alm_nofv = 0; S.alm_refused = 0;
   };
   const advance = () => {
@@ -249,7 +252,8 @@ async function tick(now) {
     const busyBatch = S.st === RUNNING || S.st === HELD_ST;
     if (code === 1) {                                   // Start: one more brew in the queue
       S.queue = Math.min(S.queue + 1, T.max_queue);
-    } else if (code === 2 && S.st === RUNNING && S.step !== ABORTING && S.step !== ABORT_RESET) {
+    } else if (code === 2 && (S.st === RUNNING || S.step === RESTARTING)
+        && S.step !== ABORTING && S.step !== ABORT_RESET) {
       S.hold_req = 1;                                   // taken at the next safe point
     } else if (code === 3 && S.st === HELD_ST && S.step === HELD) {
       restart();
@@ -261,7 +265,8 @@ async function tick(now) {
       S.why = W_ABORTED;
       S.step = ABORTING; S.t_step = now;
     } else if (code === 5 && !busyBatch) {              // Reset: acknowledge and clear the queue
-      S.queue = 0; S.why = 0; S.resume = 0; S.fv = 0; S.fv_brews = 0;
+      // The reservation stays: the fermenter of this brew day still takes its second brew.
+      S.queue = 0; S.why = 0; S.resume = 0;
       clearAlarms();
       if (S.st !== IDLE) { to(IDLE, 0, 0); }
       if (P.state === P_COMPLETE || P.state === P_ABORTED) { await plcCmd(C_RESET); }
@@ -422,10 +427,21 @@ async function tick(now) {
   // run a finished phase again or go on with an aborted batch.
   function stored() { return now - S.t_step >= T.store_s; }
 
+  // A Start shows here only 2 to 4 s after it was written (the driver's sampling,
+  // publishing, and polling), so an Idle PLC may already run the phase.
+  function startUnderWay() {
+    return G.cmdCode === C_START && Date.now() - G.cmdT < 2 * T.retry_s * 1000;
+  }
+
   async function startPhase(ph) {
-    if (anyLock()) { hold(W_ENTRY_HOLD, PREP); return; }
-    if (P.state === P_RUNNING || P.state === P_COMPLETE) { to(RUNNING, RUN); return; }
-    if (P.state !== P_IDLE) { fault(W_HANDSHAKE, 'alm_plc', PREP); return; }
+    // Any state but Idle: the PLC took a Start. runPhase() goes on from there, also when
+    // the phase was held or aborted before it was seen to run.
+    if (P.state !== P_IDLE) { to(RUNNING, RUN); return; }
+    if (anyLock()) {
+      if (startUnderWay()) { return; }                  // the PLC may run this phase
+      hold(W_ENTRY_HOLD, PREP);
+      return;
+    }
     if (!stored()) { return; }
     await plcCmd(C_START);
     if (now - S.t_step > T.handshake_s) { fault(W_HANDSHAKE, 'alm_plc', PREP); }
@@ -525,9 +541,8 @@ async function tick(now) {
         S.step = ABORT_RESET; S.t_step = now;
         return;
       default:                                          // Idle: nothing to abort
-        // but a Start shows here only 2 to 4 s after it was written (the driver's
-        // sampling, publishing, and polling): wait for the phase it may have started.
-        if (G.cmdCode === C_START && Date.now() - G.cmdT < 2 * T.retry_s * 1000) { return; }
+        // but wait for the phase that a Start may have begun
+        if (startUnderWay()) { return; }
         finishAbort();
         return;
     }
@@ -621,7 +636,9 @@ function readPlc() {
     accepted: num(get('plc_accepted')), lockM: flag(get('lock_mlt')), lockK: flag(get('lock_ktl')),
   };
   P.state = P.stateRaw;
-  // The link is up while the brewhouse PLC answers with its state and command.
-  P.ok = P.stateRaw !== null && P.cmd !== null;
+  // The link is up while the brewhouse PLC answers with its state, its command, and the
+  // entry permits. After a FUXA restart they need not arrive together, and a permit
+  // without a value is neither a lockout nor the all-clear.
+  P.ok = P.stateRaw !== null && P.cmd !== null && P.lockM !== null && P.lockK !== null;
   return P;
 }

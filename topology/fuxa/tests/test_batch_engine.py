@@ -7,7 +7,8 @@ pins) and a simulator of plc-brewhouse's handshake, plc-cellar's fermenter statu
 and the panel's request counter (brewhouse_sim.mjs). Each scenario of
 batch_scenarios.mjs is one test: a whole unattended brew through all ten phases, a
 double-brew day, Hold and Restart, Abort, a phase that never completes, no fermenter
-ready, a start refused (PLC not idle, vessel in entry, no fermenter), a lost PLC link, a PLC or FUXA
+ready, a start refused (PLC not idle, vessel in entry, no fermenter), an entry permit or
+another client around a Start, a lost PLC link, a PLC or FUXA
 restart, a request that arrives while FUXA is down, and a script that fails.
 """
 
