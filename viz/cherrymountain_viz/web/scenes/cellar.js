@@ -121,6 +121,7 @@ export function buildCellar() {
     if (kind === 'bbt') {
       carbMat = basic(COLORS.off);
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.05), carbMat);
+      lamp.name = `${id} carbonation lamp`;
       lamp.position.set(0, legH + 0.25, R + 0.05);
       g.add(lamp);
     }
@@ -165,13 +166,17 @@ export function buildCellar() {
   hmiTag.sprite.visible = false;
   scene.add(gas, hmiEdges, hmiTag.sprite);
 
-  const sensorSpots = [[-6, -5.85], [1.5, -5.85], [-10.85, 1.0], [5.5, -5.85]];
-  const sensors = sensorSpots.map(([x, z]) => {
+  // Each where the cameras see it between two vessels, or beside them.
+  const sensorSpots = [[-8, -5.85], [1.5, -5.85], [-10.85, 1.0], [5.5, -5.85]];
+  const sensors = sensorSpots.map(([x, z], i) => {
     const mat = basic(COLORS.ok);
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), mat);
+    box.name = `CO2-${i + 1} lamp`;
     box.position.set(x, 0.45, z); // 12-24 in above the floor (IFC 5307)
     const label = makeLabel(220, 80, 2.6);
-    label.sprite.position.set(x + (x < -10 ? 1.3 : 0), 1.3, z + (x < -10 ? 1.2 : 0.3));
+    // Above its lamp, and for the one on the left wall below it: a fan's label is above.
+    if (x < -10) label.sprite.position.set(x + 1.3, 0.2, z + 1.2);
+    else label.sprite.position.set(x, 1.3, z + 0.3);
     scene.add(box, label.sprite);
     return { mat, label };
   });
@@ -287,7 +292,8 @@ export function buildCellar() {
       if (m.carbMat) {
         const pct = (op ? op.carb_valve_pct[d.id] : d.carb_valve_pct) ?? 0;
         const relayOpen = (op ? op.relay_ok : f.cellar.air.relay_ok) === false;
-        m.carbMat.color.setHex(relayOpen ? (pct > 0 ? 0xff00ff : COLORS.bad) : pct > 0 ? COLORS.warn : COLORS.off);
+        const runs = pct > 0.5; // the controller leaves a shut valve at some thousandths
+        m.carbMat.color.setHex(relayOpen ? (runs ? 0xff00ff : COLORS.bad) : runs ? COLORS.warn : COLORS.off);
       }
       m.unknown.visible = !!op && !d.level_measured;
     }
