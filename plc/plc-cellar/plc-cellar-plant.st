@@ -40,7 +40,7 @@
       reports it, so carbonation starts inhibited.
     - the dry-hop sequence on an operator request: CO2 purge, then dose
     - the transfer and CIP peer status bits that plc-utilities reads
-    - confined-space entry (29 CFR 1910.146, DESIGN.md 6.3): a vessel's entry
+    - confined-space entry (29 CFR 1910.146, DESIGN.md 6.8): a vessel's entry
       permit bit locks out its glycol valves, the bright tanks' carbonation
       stone and outlet, and (through plc-utilities) its CIP circuit, vents a
       fermenter's head through its spunding valve, holds the dry-hop doser
@@ -445,7 +445,7 @@ PROGRAM plc_cellar
   END_IF;
 
 
-  (* ---- confined-space entry (29 CFR 1910.146, DESIGN.md 6.3) ------------------ *)
+  (* ---- confined-space entry (29 CFR 1910.146, DESIGN.md 6.8) ------------------ *)
   (* The entry supervisor sets HSnn.ENTRY when the permit is issued. The program
      leaves every locked-out output off at the end of a scan, so a locked output
      that is on at the top of this one was written in between (an HMI, the EWS,

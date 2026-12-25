@@ -40,7 +40,7 @@
     - The local wort boiling point from the barometric pressure
       (Clausius-Clapeyron for water, plus 0.5 degF for the extract), boil
       detection within 0.5 degF of it, and the boil timer.
-  Confined-space entry (29 CFR 1910.146, DESIGN.md 6.3): BH.ENTRY.HS01.ENTRY
+  Confined-space entry (29 CFR 1910.146, DESIGN.md 6.8): BH.ENTRY.HS01.ENTRY
   (mash/lauter tun) and HS02.ENTRY (kettle) lock out the vessel's steam, water,
   runoff, rake, whirlpool, and hop outputs. A phase that uses a locked vessel
   (MLT: 3-6; kettle: 6-9) does not start or restart, and holds if it is
