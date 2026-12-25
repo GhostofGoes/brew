@@ -772,8 +772,9 @@ flowchart LR
     is locked out for entry (or plc-cellar, which says so, cannot be read). It
     stays held until the operator commands Hold and Resume, or Abort. A cellar
     transfer only pauses it. Either way the step then starts over, and the
-    rest of the wash is a verification record of its own. A caustic wash that
-    stopped before the end of its sanitizer is recorded as not verified.
+    rest of the wash is a verification record of its own, which goes on from
+    what the wash had proven before. A caustic wash that stopped before four
+    minutes of its sanitizer is recorded as not verified.
   - The CIP temperature alarm is enabled only in the caustic step, the one
     that is heated: a healthy step is within 5 °F of the setpoint in about
     160 s, and the alarm comes after 4 minutes.
@@ -868,9 +869,11 @@ The counts are the full variant's field points (`source: io` in
   into it, because the boiler and the compressor have no 480 V supply, and clear
   about 4 minutes after the utility is back (plc-power sheds the boiler's feeder
   and recloses it first). They follow from the outage, and their texts say so. A
-  brew waits and goes on by itself: the mill counts grist only while it turns, a
-  rest or a boil counts only at its temperature, and an outage and its load shed
-  stretch the batch engine's time limits, at most to twice their length
+  brew goes on by itself: the mill counts grist only while it turns, and a rest or
+  a boil counts only at its temperature. A kettle stays within 0.5 °F of its boil for
+  about 14 minutes without steam, so a ten-minute outage in the boil costs evaporation
+  (15.6 instead of 16.0 °P) and no time. An outage and its load shed stretch the batch
+  engine's time limits, at most to twice their length
   ([§12.2](#122-fuxa-two-instances)).
 - **Deadband and off-delay.** Every alarm carries a deadband (hysteresis in
   engineering units; plant.yaml `deadband`, default 1 % of the tag's range span
@@ -1952,8 +1955,9 @@ names CoolProp, it is the reference value.
 - The RO skid makes 10 gal/min while it runs. It fills a 1,000 gal permeate tank
   and runs on the level of it, on below 80 % and off at 95 %. The cold liquor tank
   takes up to 30 gal/min from the tank, and once that is empty only what the skid
-  makes: nothing while the skid stands. A double-brew day takes 1,600 to
-  2,100 gal, so the skid runs for about 3 hours of it.
+  makes: nothing while the skid stands. A double-brew day takes about 1,250 to
+  1,450 gal with the PLCs in control and 1,400 to 1,700 gal with the built-in
+  operator, so the skid runs for 2 to 3 hours of it.
 - CIP is a sequence model with temperature, conductivity, and flow, driven
   by PLC commands. The caustic comes from a tank that steam holds at 80 °C, so
   the supply takes its temperature in about 3 minutes. With the steam valve
@@ -4778,10 +4782,11 @@ SCORCH run that clears the evidence stores without a restart.
   stage from the beer that it now finds, and plc-brewhouse fills its two liquor
   tanks to the top. A CIP wash in progress is held, because its return flow and
   its route are gone. A batch that nobody ended goes on in its phase over the empty
-  vessels of the new plant. From the mash-in it brews plain water, is reported as
-  complete, and leaves the water in FV-101 under the next brew. In the mash rest or
-  the boil it times out one to two hours later and holds the queue, in which the old
-  day's brew stands before the two of the new 05:00. An Abort then empties the queue
+  vessels of the new plant. In the mash-in it goes on with plain water, is
+  reported as complete, and leaves the water in FV-101 under the next brew. In a mash
+  rest, the vorlauf, the lauter, or the boil it times out, up to two and a half hours
+  later, and holds the queue, in which the old day's brew stands before the two of the
+  new 05:00. An Abort then empties the queue
   too, so press **Reset**, and **Start** once for each brew.
 - *Stale values and quality.* Modbus has no quality flag. OpenPLC's master
   keeps the last input value on a lost RIO link (`keep-last-value`), and peer
