@@ -86,6 +86,19 @@ def test_writes_through_updates_endpoint(fed: CellarFederate) -> None:
     assert fed.handle_message("not json") == []
 
 
+def test_a_write_to_an_unlisted_tag_is_not_applied(config: HelicsConfig) -> None:
+    """plantgen lists the points that a register writes. A message for another one, which
+    the model could apply, changes nothing."""
+    cfg = config.federates["cellar"]
+    listed = [tag for tag in cfg.accepted_updates if tag != "fv101-side.valve"]
+    assert len(listed) == len(cfg.accepted_updates) - 1
+    fed = CellarFederate(cfg.model_copy(update={"accepted_updates": listed}))
+    msg = [{"tag": f"fv101-{zone}.valve", "value": True} for zone in ("side", "cone")]
+    assert fed.handle_message(json.dumps(msg)) == ["fv101-cone.valve"]
+    assert fed.values()["cellar/fv101-side.valve"] is False
+    assert fed.values()["cellar/fv101-cone.valve"] is True
+
+
 def test_a_write_is_held_to_the_range_of_its_tag(config: HelicsConfig) -> None:
     """plantgen lists the range beside the accepted writes; a write past it reads
     back as the end of the range, and one without a range as it came."""
