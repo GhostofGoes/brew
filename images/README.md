@@ -54,8 +54,9 @@ oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest
   and `cm-svc-protonuke.qc2` is published too: the copy of `cm-svc` with
   `protonuke` that inet-traffic runs. The workflow builds both programs from
   the minimega commit that the phenix fork pins (`.github/e2e/minimega.ref`).
-  If your minimega is another version, inject your own copy over the one in the
-  image with the `inject-miniexe` command below.
+  A minimega of another version logs a warning about `miniccc` and still accepts
+  the VM. If a VM does not report, put the copy of your minimega into the image
+  with the `inject-miniexe` command below, while no VM runs from the image.
 - The workflow also publishes `vyos.qc2`, the router image that the images
   repository's script builds.
 
@@ -68,11 +69,13 @@ vmdb2 and debootstrap; the build itself needs internet access and no
 ```shell
 phenix config create images/<name>.yml
 phenix image build -o <dir> -c -x <name>
-phenix image inject-miniexe /usr/local/bin/miniccc <dir>/<name>.qc2
+phenix image inject-miniexe /opt/minimega/bin/miniccc <dir>/<name>.qc2
 ```
 
 `inject-miniexe` adds `miniccc`, which SoH, cc, and SCORCH need (DESIGN.md
-15.7). The topology refers to the result as `<name>.qc2`.
+15.7). phenix passes the path to minimega, which reads the program in its own
+container, so it is the `miniccc` of the minimega that runs. The topology refers
+to the result as `<name>.qc2`.
 
 The lint hooks (see `prek.toml`) check these files against the sceptre-phenix
 `Image` schema, run shellcheck on every `INSTALL_*` script, and run
@@ -87,9 +90,10 @@ How phenix runs the scripts, which every `INSTALL_*` script must allow for:
   variable or a `cd` of one script carries into the next.
 - vmdb2 renders the script with Jinja2 first, so `{{`, `{%`, and `{#` (as in
   `${#name}`) must not appear.
-- `phenix config create` replaces each `${NAME}` and `${NAME:default}` with
-  the value from the phenix host environment, or with an empty string. Write a
-  shell variable as `$NAME`.
+- `phenix config create` replaces each `${NAME}` and `${NAME:default}` with a
+  value from `-e`, an `--env-file`, or the shell, or with the default. A name with
+  no value and no default is an error, and `${NAME:}` allows an empty value. Write
+  a shell variable as `$NAME`, or `$${NAME}` to keep the text `${NAME}`.
 - The chroot has `/proc`, `/sys`, `/dev`, and the build host's `/run`, and the
   host's `resolv.conf`. No systemd runs in it: `systemctl enable` and
   `disable` work. The package scripts' `start` does nothing, because
@@ -333,7 +337,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 - **Build:** the commands above, with `<name>` set to `cm-svc`. inet-traffic
   uses a copy with protonuke added: copy `cm-svc.qc2` to
   `cm-svc-protonuke.qc2`, then run `phenix image inject-miniexe
-  /usr/local/bin/protonuke <dir>/cm-svc-protonuke.qc2`.
+  /opt/minimega/bin/protonuke <dir>/cm-svc-protonuke.qc2`.
 - **Used by:** `ot-svc`, `bas-bbmd`, and (as `cm-svc-protonuke.qc2`)
   `inet-traffic`.
 - **Pinned versions:** `bacpypes3==0.1.0` (the version of `cm-otsim`),
@@ -573,7 +577,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     vendor session (`vendor-ws`, `topology/phenix-injects/desktop/`); and the console
     launcher (`soc-analyst`).
 - **Build:** the commands above, with `<name>` set to `cm-desktop`, and then
-  `phenix image inject-miniexe /usr/local/bin/protonuke <dir>/cm-desktop.qc2`
+  `phenix image inject-miniexe /opt/minimega/bin/protonuke <dir>/cm-desktop.qc2`
   for the protonuke app.
 - **Used by:** `hmi-brewhouse`, `hmi-packaging`, `corp-ws`, `vendor-ws`,
   `soc-analyst`.
@@ -658,18 +662,21 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Base and contents:** not a config in this directory and not Ubuntu. It is
   the `kali-purple` target of
   [`sandialabs/sceptre-phenix-images`](https://github.com/sandialabs/sceptre-phenix-images)
-  (kali-rolling, `mingui`, 80 GB) as it was added there on 2026-11-15, at
-  commit `424e72b`. Since 2026-12-03 that target also installs Malcolm
-  (160 GB, 8 or more cores, 32 GB of memory), which `soc-purple` (4 cores,
-  24 GB) is not sized for and which the range has in `soc-malcolm`. Its
+  (kali-rolling, `mingui`, 80 GB) in the release `v2026.11.18` (commit
+  `68e4b08`). From `v2026.12.10` on, that target also installs Malcolm
+  (160 GB, 8 or more cores, 32 GB of memory) and moves parseus to port 8443.
+  `soc-purple` (4 cores, 24 GB) is not sized for that, and the range has its own
+  Malcolm on the node `malcolm`. Its
   `scripts/kali-purple.sh` is the install script. It has no Wazuh agent, no
   chrony (ntpsec reads the `/etc/ntp.conf` the phenix `ntp` app writes), and
   nothing of this range in it: the topology injects nothing.
-- **Build:** in a checkout of that repository at commit
-  `424e72bacb2867a9a3d7d041b5b316d86ff35be7`, on a host with Docker and
-  internet: `make kali-purple-bundle`, then `make kali-purple PARSEUS_OFFLINE=1`,
-  and move `kali-purple.qc2` to the image directory. The Makefile injects
-  miniccc. The bundle (about 2 GB of container images) is what lets parseus
+- **Build:** in a clone of that repository at the tag `v2026.11.18`, on the phenix
+  host: `make kali-purple-bundle`, then `make kali-purple PARSEUS_OFFLINE=1`,
+  and move `kali-purple.qc2` to the image directory. The clone must be under
+  `/phenix`, because the phenix container builds the image and sees no other
+  directory of the host. The Makefile injects `/phenix/miniccc`. The commands are
+  in the [user guide](../USER_GUIDE.md#kali-purple-full-only). The bundle (about
+  2 GB of container images) is what lets parseus
   install at first boot without a network; an image built without it tries to
   pull images from the internet at every start and never finishes in the range.
 - **Used by:** `soc-purple` in the full variant.

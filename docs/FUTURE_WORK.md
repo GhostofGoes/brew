@@ -369,7 +369,11 @@ Until these land, the derived phenix container installs the forked
   match. The fork's branch `feat-vrouter-config-list` lets a scenario add its
   own VyOS commands, which could replace most of `cm-vyos-config.sh`.
 - **phenix serial app (PR 130):** reconnect the host's `socat` when a VM is
-  redeployed, and find why a restarted VM did not register its C2 client.
+  redeployed, and run the redeploy again with a minimega that has `7b0d0d4`, the
+  likely fix of the C2 client that did not come back
+  ([§16](DESIGN.md#16-new-and-extended-software)).
+- **OpenPLC runtime:** a release with commit `5ff252e`, which bounds Snap7's reply
+  to a read request ([§19](DESIGN.md#19-risks-and-open-questions)).
 - **SoH probes** for Modbus, BACnet, and OPC UA as first-class checks (a
   proposal).
 - **The e2e harness** entry for the ci slice, on the phenix fork's branch
