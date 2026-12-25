@@ -857,10 +857,12 @@ The counts are the full variant's field points (`source: io` in
     ([§6.7](#67-cellar-co2-life-safety-interlock)).
   - A machine jammed (`YA01`, Low), 15 times in the shift, for 10 seconds to
     15 minutes: the random jams of the model ([§9.3](#93-models)).
-  - Filler bowl low (Medium), and after 10 minutes of it the line held (Low):
-    BBT-202 has run empty. It lasts minutes while the cellar crew
-    sets up the transfer from BBT-201, and hours when the beer there is not
-    carbonated yet ([§9.6](#96-implementation-status-and-validation)).
+
+  The line also stood for 3.5 h of its shift because BBT-202 had run empty. That is
+  the status *waiting for beer* (`PKG.BEER.XS01.WAITING`) and no alarm. It lasts
+  minutes while the cellar crew sets up the transfer from BBT-201, and hours when the
+  beer there is not carbonated yet
+  ([§9.6](#96-implementation-status-and-validation)).
 - **An outage.** The low steam and low air alarms (Medium) come up about 5 minutes
   into it, because the boiler and the compressor have no 480 V supply, and clear
   about 4 minutes after the utility is back (plc-power sheds the boiler's feeder
