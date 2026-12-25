@@ -447,23 +447,6 @@ Until these land, the derived phenix container installs the forked
 
 ## Images and builds
 
-- **`xrdp` on the EWS has no public security fixes.** The images upgrade from
-  `noble-updates` and `noble-security`, but `xrdp` is in universe: Ubuntu publishes
-  its fixes for noble only through Ubuntu Pro (`0.9.24-4ubuntu0.1+esm2`), and the
-  public package stays at `0.9.24-4ubuntu0.1`. On 2026-12-24 Ubuntu's tracker listed 20
-  CVEs that only the Pro package fixes, several of them reachable before sign-in
-  (CVE-2025-68670 and CVE-2026-33689 among them), and 44 more that it had not yet
-  assessed. The vendor path reaches this service through `dmz-jump`, and it is not one
-  of the range's intended weaknesses. Either list it as accepted, build `xrdp` 0.10.7 or
-  later from source, or build the EWS with Ubuntu Pro (a Pro token must not end up in a
-  published image).
-- **Other universe packages without public fixes.** On 2026-12-24 noble still had its
-  release version of `mosquitto` (2.0.18-1build3, `cm-historian`, where it listens on
-  every address): CVE-2024-3935 and CVE-2024-10525 are fixed only in Ubuntu Pro, and
-  CVE-2024-8376 (a client crashes the broker) has no fix from Ubuntu. The Mosquitto
-  project's own PPA has 2.1.4 for noble. `wireshark` and `tshark` (4.2.2-1.1build3,
-  `cm-ews`) have no update either, and they parse whatever capture a user opens.
-  Accept them, or install these from their projects.
 - **FUXA's memory before sign-in.** FUXA reads the body of a request before it checks
   the sign-in. The image lowers the limit from 100 MB to 10 MB for each request, but
   each host that reaches port 1881 can open many of them, and `scada-fuxa` has 4 GB.

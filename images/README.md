@@ -41,8 +41,9 @@ the copies. The base is not pinned: an image has the updates of the day of its
 build (on 2026-12-24, `openssh-server` 1:9.6p1-3ubuntu13.20 and kernel
 6.8.0-163). Not every package gets its fixes this way: `xrdp` (`cm-ews`),
 `mosquitto` (`cm-historian`), and `wireshark` (`cm-ews`) are in universe, where
-Ubuntu publishes most security fixes through Ubuntu Pro alone, or not at all
-([FUTURE_WORK.md](../docs/FUTURE_WORK.md#images-and-builds)).
+Ubuntu publishes most security fixes through Ubuntu Pro alone, or not at all. That is
+an accepted weakness of the lab
+([DESIGN.md §19](../docs/DESIGN.md#19-risks-and-open-questions)).
 
 ## Get an image
 
