@@ -169,10 +169,11 @@ def alarm_call(idx: int, alarm: Alarm, located: dict[str, Located], tags: dict[s
         if alarm.fill is not None:
             level = as_dint(located[st_name(alarm.fill)])
             step = raw(FILL_STEP_PCT, tags[alarm.fill].scaling)
+        target: str = as_dint(located[st_name(alarm.setpoint)])
         units += f", approach {alarm.approach:g}"
         approach = (
-            f"  app_{idx}(INSIDE := {clear}, DISTANCE := {err},\n"
-            f"    SETPOINT := {as_dint(sp)}, STEP := {raw(alarm.approach, scaling)},\n"
+            f"  app_{idx}(INSIDE := {clear}, DISTANCE := ABS({as_dint(src)} - {target}),\n"
+            f"    SETPOINT := {target}, STEP := {raw(alarm.approach, scaling)},\n"
             f"    LEVEL := {level}, LEVEL_STEP := {step}, ALARM := {bit});\n"
         )
         suppress = f"app_{idx}.HOLD" if suppress == "FALSE" else f"{suppress} OR app_{idx}.HOLD"

@@ -343,7 +343,7 @@ class DssFlow:
         return self.loads
 
     def __setstate__(self, loads: dict[str, str]) -> None:
-        self.__init__(loads)  # type: ignore[misc]
+        self.__init__(loads)
 
     def solve(
         self,

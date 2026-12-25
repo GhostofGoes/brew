@@ -67,7 +67,7 @@ def test_the_plant_goes_on_as_if_nothing_had_happened(config: HelicsConfig) -> N
             assert plant.feds[name].dispatch_event(event)
         plant.run(120)
     kept, saved = plants
-    assert kept.values["packaging/bottles.total"] > 0
+    assert float(kept.values["packaging/bottles.total"]) > 0
     saved.feds = pickle.loads(pickle.dumps(saved.feds))
     for plant in plants:
         plant.run(600)
@@ -187,14 +187,14 @@ def test_the_event_api_keeps_its_events(config: HelicsConfig) -> None:
     """``GET /events`` of the next process has them, and one that was accepted after
     the last step still reaches its federate."""
     config.federates["weather"].sim["event_api_port"] = 0
-    fed = build(config, "weather")
-    fed.start_api("full")  # type: ignore[attr-defined]
-    fed.api.accept({"event": "utility-breaker", "action": "open"})  # type: ignore[attr-defined]
+    fed: Any = build(config, "weather")  # the event API is on this federate only
+    fed.start_api("full")
+    fed.api.accept({"event": "utility-breaker", "action": "open"})
     fed.step(1.0)
     fed.outbox.clear()
-    fed.api.accept({"event": "jam"})  # type: ignore[attr-defined]
+    fed.api.accept({"event": "jam"})
     again: Any = pickle.loads(pickle.dumps(fed))
-    fed.api.close()  # type: ignore[attr-defined]
+    fed.api.close()
     again.start_api("full")
     again.api.close()
     assert [e["event"] for e in again.api.events_reply()["events"]] == [

@@ -276,7 +276,7 @@ language = "python"
 entry = "ty check --no-progress"
 additional_dependencies = [
     "ty==1.1.0",
-    "bacpypes3==0.1.0",
+    "bacpypes3==0.1.1",
     "helics==3.6.1",
     "jsonschema==4.26.0",
     "Mako==1.4.3",
@@ -289,7 +289,7 @@ additional_dependencies = [
     "python-box==7.2.0",
     "pyzmq==27.3.0",
     "requests==2.34.2",
-    "scapy==2.6.1",
+    "scapy==2.8.0",
     "simpy==4.1.2",
     "types-PyYAML==6.0.12.20261122",
     "websockets==17.4",
