@@ -1024,7 +1024,7 @@ Facts about image builds:
 `full` also needs the Kali Purple image of soc-purple. It is not one of the
 image configurations of this range, and the Images workflow does not publish
 it. The recipe is in `sandialabs/sceptre-phenix-images`. Build it from the
-release `v2026.11.18` of that repository. The recipe of `v2026.12.10` and later
+release `v2026.12.03` of that repository. The recipe of `v2026.12.10` and later
 also installs Malcolm in the image, has a disk of 160 GB, and wants 8 or more
 cores and 32 GB of memory. soc-purple has 4 cores and 24 GB, and the range has
 its own Malcolm (the node `malcolm`).
@@ -1039,7 +1039,7 @@ the internet.
 ```shell
 sudo apt install -y make
 docker cp minimega:/opt/minimega/bin/miniccc /phenix/
-git clone -b v2026.11.18 https://github.com/sandialabs/sceptre-phenix-images.git /phenix/kali-images
+git clone -b v2026.12.03 https://github.com/sandialabs/sceptre-phenix-images.git /phenix/kali-images
 cd /phenix/kali-images
 make kali-purple-bundle
 make kali-purple PARSEUS_OFFLINE=1 && sudo mv kali-purple.qc2 /phenix/images/

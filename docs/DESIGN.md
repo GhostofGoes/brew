@@ -3897,7 +3897,7 @@ point for future adversary-emulation scenarios.
 **soc-purple** (Kali Purple; parseus and PEAT, GPL-3.0)
 
 - A second SOC workstation, from the `kali-purple` image of
-  `sandialabs/sceptre-phenix-images`, release v2026.11.18
+  `sandialabs/sceptre-phenix-images`, release v2026.12.03
   ([§15.7](#157-images) says why that one): the Kali Purple desktop
   with Suricata, Wireshark, and tcpdump; [PEAT](https://github.com/sandialabs/PEAT)
   (`/usr/local/bin/peat`), which pulls configuration and logic from OT devices and
@@ -4589,7 +4589,7 @@ the simulation does not run.
 | `cm-malcolm` | noble minbase, 64G | Docker + the 22 pinned Malcolm images saved in the image (loaded at first boot), Malcolm's checkout, openvswitch, the host settings of Malcolm's installer, and a Wazuh agent. The topology injects the rest: the provisioning script, which runs Malcolm's configurator on the profile's settings file and does the four upload-pipeline setup steps, and the capture unit, which adds the capture flow ([§14](#14-blue-team-monitoring)) | Largest image |
 | `cm-wazuh` | noble minbase, 32G | Wazuh all-in-one (manager, indexer, dashboard), offline install | |
 | `cm-wireguard` | noble minbase | Derived from `renewables/wind/plant/phenix-images/wireguard.yml` of sceptre-phenix-topologies (focal), rebased on noble, plus chrony and a Wazuh agent. IP forwarding is not on in the image: the startup hook turns it on once the nftables policy has loaded ([§13](#13-vendor-remote-access)) | dmz-vpn |
-| `kali-purple` | upstream (`sandialabs/sceptre-phenix-images`), kali-rolling mingui, 80G | Kali Purple (XFCE with the purple theme and menu), Suricata, Wireshark, Docker, PEAT, and parseus with its offline bundle of container images | soc-purple. Not built from a config in this repository: `make kali-purple-bundle && make kali-purple PARSEUS_OFFLINE=1` in the images repository at its release **v2026.11.18**, cloned under `/phenix`, which the phenix container sees (the Makefile injects miniccc). From v2026.12.10 on, the recipe adds Malcolm, which the range already has: the image is then 160G and parseus answers on port 8443. Without `PARSEUS_OFFLINE` parseus's first-boot install needs the internet |
+| `kali-purple` | upstream (`sandialabs/sceptre-phenix-images`), kali-rolling mingui, 80G | Kali Purple (XFCE with the purple theme and menu), Suricata, Wireshark, Docker, PEAT, and parseus with its offline bundle of container images | soc-purple. Not built from a config in this repository: `make kali-purple-bundle && make kali-purple PARSEUS_OFFLINE=1` in the images repository at its release **v2026.12.03**, cloned under `/phenix`, which the phenix container sees (the Makefile injects miniccc). From v2026.12.10 on, the recipe adds Malcolm, which the range already has: the image is then 160G and parseus answers on port 8443. Without `PARSEUS_OFFLINE` parseus's first-boot install needs the internet |
 | `vyos` | prebuilt (sceptre-phenix-images) | VyOS rolling with miniccc built in (`-m` build flag). It reports `999.<timestamp>`, not 1.5, since vyos-build T9547 changed rolling versioning on 2026-10-31 | `oras pull`, or build with the images repo's `scripts/vyos/build-vyos.sh`; topology uses `os_type: vyos`, `inject_partition: 3`, ≥2 GB. `rolling` moves daily, so record the build used |
 
 - **miniccc.** Every Linux image gets miniccc via

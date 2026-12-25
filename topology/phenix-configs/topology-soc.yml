@@ -279,7 +279,7 @@ spec:
         vlan: SOC
     type: VirtualMachine
   # Not a cm-* image: kali-purple.qc2 comes from sandialabs/sceptre-phenix-images, at
-  # its release v2026.11.18, because the later recipe adds Malcolm and needs more
+  # its release v2026.12.03, because the later recipe adds Malcolm and needs more
   # cores and memory (make kali-purple-bundle && make kali-purple PARSEUS_OFFLINE=1;
   # the range has no internet, and without the bundle parseus's first-boot install
   # retries for ever).

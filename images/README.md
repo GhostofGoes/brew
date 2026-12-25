@@ -693,15 +693,15 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Base and contents:** not a config in this directory and not Ubuntu. It is
   the `kali-purple` target of
   [`sandialabs/sceptre-phenix-images`](https://github.com/sandialabs/sceptre-phenix-images)
-  (kali-rolling, `mingui`, 80 GB) in the release `v2026.11.18` (commit
-  `68e4b08`). From `v2026.12.10` on, that target also installs Malcolm
+  (kali-rolling, `mingui`, 80 GB) in the release `v2026.12.03` (commit
+  `e89e472`). From `v2026.12.10` on, that target also installs Malcolm
   (160 GB, 8 or more cores, 32 GB of memory) and moves parseus to port 8443.
   `soc-purple` (4 cores, 24 GB) is not sized for that, and the range has its own
   Malcolm on the node `malcolm`. Its
   `scripts/kali-purple.sh` is the install script. It has no Wazuh agent, no
   chrony (ntpsec reads the `/etc/ntp.conf` the phenix `ntp` app writes), and
   nothing of this range in it: the topology injects nothing.
-- **Build:** in a clone of that repository at the tag `v2026.11.18`, on the phenix
+- **Build:** in a clone of that repository at the tag `v2026.12.03`, on the phenix
   host: `make kali-purple-bundle`, then `make kali-purple PARSEUS_OFFLINE=1`,
   and move `kali-purple.qc2` to the image directory. The clone must be under
   `/phenix`, because the phenix container builds the image and sees no other
