@@ -4130,6 +4130,36 @@
             0.0,
             9.0
           ]
+        },
+        {
+          "id": "t_2aa30201-2717-55d7-990e-b909a9230a83",
+          "name": "PKG.BEER.LSL01.PV",
+          "label": "BBT-202 empty (its low-level switch, wired to the line)",
+          "type": "Bool",
+          "address": null,
+          "variable": "PKG_BEER_LSL01_PV",
+          "plc_iec": "%IX101.7",
+          "access": "read"
+        },
+        {
+          "id": "t_3887483d-8c47-56c5-9dad-e66f77922a5c",
+          "name": "PKG.BEER.XS01.WAITING",
+          "label": "The line waits for beer (BBT-202 is empty and the filler has no supply)",
+          "type": "Bool",
+          "address": null,
+          "variable": "PKG_BEER_XS01_WAITING",
+          "plc_iec": "%QX1.1",
+          "access": "read"
+        },
+        {
+          "id": "t_5c21ca98-6c94-5715-ba23-34b8b88b2d1f",
+          "name": "PKG.BEER.XS02.DUE",
+          "label": "The line should have beer: it runs and does not wait for any (alarm suppression)",
+          "type": "Bool",
+          "address": null,
+          "variable": "PKG_BEER_XS02_DUE",
+          "plc_iec": "%QX1.2",
+          "access": "read"
         }
       ]
     },
@@ -4701,7 +4731,7 @@
         {
           "id": "t_9a8fc555-378a-5c74-91ae-61d34781289f",
           "name": "UTL.RO.HS01.CMD",
-          "label": "RO skid run command",
+          "label": "RO skid run command (on the permeate tank's level, UTL.PWT.LT01)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 806,
@@ -5183,6 +5213,21 @@
           "memaddress": "000000",
           "address": 23,
           "access": "read"
+        },
+        {
+          "id": "t_359d3b02-3346-5dd7-b4bc-25a43a0a92b8",
+          "name": "UTL.PWT.LT01.PV",
+          "label": "RO permeate tank level",
+          "type": "UInt16",
+          "memaddress": "300000",
+          "address": 122,
+          "access": "read",
+          "divisor": 10,
+          "units": "%",
+          "range": [
+            0.0,
+            100.0
+          ]
         }
       ]
     },

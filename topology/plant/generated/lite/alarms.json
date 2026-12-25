@@ -990,7 +990,8 @@
       "plc": "plc-packaging",
       "plc_iec": "%QX0.0",
       "fuxa_tag_id": "t_b7e14489-fe2e-5d05-b313-a273b08f0290",
-      "text": "Bottling line PackML state (StateCurrent): state alarm"
+      "text": "Bottling line PackML state (StateCurrent): state alarm",
+      "suppress": "PKG.BEER.XS02.DUE"
     },
     {
       "name": "PKG.FILLER.YA01.ALM_STATE",
@@ -1026,15 +1027,15 @@
       "off_delay_s": 0.0,
       "priority": "medium",
       "fuxa_severity": "low",
-      "cause": "BBT pressure or level low, or the product valve closed",
+      "cause": "BBT-202 holds beer that does not reach the filler (its pressure is low, its outlet or the product valve is closed)",
       "consequence": "Short fills and foaming; rejects at fill-level inspection",
-      "action": "Check BBT-202 pressure and level and the filler product valve",
+      "action": "Check BBT-202's pressure and outlet valve and the filler product valve",
       "response_time_s": 300.0,
       "plc": "plc-packaging",
       "plc_iec": "%QX0.3",
       "fuxa_tag_id": "t_440458c1-375d-5be2-ba6e-1f1ff9b2a9ab",
       "text": "Filler bowl low (product supply): state alarm",
-      "suppress": "PKG.LINE.XS01.RUN"
+      "suppress": "PKG.BEER.XS02.DUE"
     },
     {
       "name": "PKG.RINSER.YA01.ALM_STATE",
@@ -1533,7 +1534,7 @@
       "name": "PWR.MAIN.JT01.ALM_HIGH",
       "source": "PWR.MAIN.JT01.PV",
       "kind": "high",
-      "limit": 250.0,
+      "limit": 180.0,
       "units": "kW",
       "setpoint": null,
       "delay_s": 300.0,
@@ -1541,7 +1542,7 @@
       "off_delay_s": 0.0,
       "priority": "medium",
       "fuxa_severity": "low",
-      "cause": "Import above 250 kW, the design demand target (not the target the operator sets), from a coincident boiler, chiller, and packaging load that the battery does not cover",
+      "cause": "Import above 180 kW, the design demand target (not the target the operator sets), from a coincident boiler, chiller, and packaging load that the battery does not cover",
       "consequence": "A new monthly demand peak costs about $37 per kW in summer",
       "action": "Defer the next boil step or packaging start; check the BESS dispatch",
       "response_time_s": 900.0,

@@ -458,6 +458,9 @@ metadata:
           modbus:
             data-type: uint16
             scaling: 0
+      beer-supply:
+        tank_empty:
+          type: binary-read
       chiller:
         supply_f:
           type: analog-read
@@ -656,6 +659,12 @@ metadata:
           type: binary-read
         route_bbt202:
           type: binary-read
+      permeate-tank:
+        level_pct:
+          type: analog-read
+          modbus:
+            data-type: uint16
+            scaling: 1
       relay-meter:
         p_kw:
           type: analog-read
@@ -1139,6 +1148,9 @@ hosts:
       - name: packaging/linepanel
         type: line-panel
         endpoint: updates
+      - name: packaging/beersupply
+        type: beer-supply
+        endpoint: updates
 - hostname: rio-utilities
   metadata:
     type: fd-server
@@ -1171,6 +1183,9 @@ hosts:
         endpoint: updates
       - name: utilities/cippanel
         type: cip-panel
+        endpoint: updates
+      - name: utilities/permeate
+        type: permeate-tank
         endpoint: updates
 - hostname: glycol-chiller
   metadata:

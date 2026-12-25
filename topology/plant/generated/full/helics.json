@@ -789,6 +789,12 @@
           "output": "beer.supply_psia"
         },
         {
+          "key": "cellar/beer.tank_empty",
+          "type": "double",
+          "units": null,
+          "output": "beer.tank_empty"
+        },
+        {
           "key": "cellar/fv101.level_pct",
           "type": "double",
           "units": "%",
@@ -2692,6 +2698,12 @@
           "output": "drain.gpm"
         },
         {
+          "key": "brewhouse/ro.draw_gpm",
+          "type": "double",
+          "units": "gal/min",
+          "output": "ro.draw_gpm"
+        },
+        {
           "key": "brewhouse/hood.heat_kw",
           "type": "double",
           "units": "kW",
@@ -2764,6 +2776,11 @@
           "key": "utilities/glycol.pump_psig",
           "type": "double",
           "units": "psig"
+        },
+        {
+          "key": "utilities/ro.supply_gpm",
+          "type": "double",
+          "units": "gal/min"
         },
         {
           "key": "power/bus.mcc1.energized",
@@ -3864,6 +3881,17 @@
           "point": "route_bbt202"
         },
         {
+          "key": "utilities/permeate.level_pct",
+          "type": "double",
+          "units": "%",
+          "tag": "UTL.PWT.LT01.PV",
+          "unit": "PWT",
+          "device": "permeate",
+          "device_type": "permeate-tank",
+          "zone": null,
+          "point": "level_pct"
+        },
+        {
           "key": "utilities/glycol.supply_f",
           "type": "double",
           "units": "degF",
@@ -3880,6 +3908,12 @@
           "type": "double",
           "units": "psig",
           "output": "air.psig"
+        },
+        {
+          "key": "utilities/ro.supply_gpm",
+          "type": "double",
+          "units": "gal/min",
+          "output": "ro.supply_gpm"
         },
         {
           "key": "utilities/wastewater.inhibit_events",
@@ -3963,6 +3997,11 @@
         },
         {
           "key": "brewhouse/drain.gpm",
+          "type": "double",
+          "units": "gal/min"
+        },
+        {
+          "key": "brewhouse/ro.draw_gpm",
           "type": "double",
           "units": "gal/min"
         },
@@ -4902,6 +4941,17 @@
           "point": "cmd"
         },
         {
+          "key": "packaging/beersupply.tank_empty",
+          "type": "boolean",
+          "units": null,
+          "tag": "PKG.BEER.LSL01.PV",
+          "unit": "BEER",
+          "device": "beersupply",
+          "device_type": "beer-supply",
+          "zone": null,
+          "point": "tank_empty"
+        },
+        {
           "key": "packaging/co2.draw_slpm",
           "type": "double",
           "units": "L/min",
@@ -4979,6 +5029,11 @@
           "key": "cellar/beer.supply_psia",
           "type": "double",
           "units": "psia"
+        },
+        {
+          "key": "cellar/beer.tank_empty",
+          "type": "double",
+          "units": null
         },
         {
           "key": "utilities/air.psig",
@@ -5778,7 +5833,7 @@
         }
       ],
       "sim": {
-        "demand_target_kw": 250,
+        "demand_target_kw": 180,
         "bess_min_soc_pct": 50
       }
     },
@@ -6751,7 +6806,8 @@
         "packaging/conv4.accum_eye",
         "packaging/conv4.jam_eye",
         "packaging/conv4.run",
-        "packaging/linepanel.cmd"
+        "packaging/linepanel.cmd",
+        "packaging/beersupply.tank_empty"
       ],
       "endpoint": "rio-packaging/updates",
       "sends": [
@@ -6900,7 +6956,8 @@
         "utilities/cippanel.route_fv103",
         "utilities/cippanel.route_fv104",
         "utilities/cippanel.route_bbt201",
-        "utilities/cippanel.route_bbt202"
+        "utilities/cippanel.route_bbt202",
+        "utilities/permeate.level_pct"
       ],
       "endpoint": "rio-utilities/updates",
       "sends": [

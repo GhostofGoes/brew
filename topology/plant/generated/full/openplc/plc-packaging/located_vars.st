@@ -97,4 +97,7 @@ VAR
   PKG_CONV_YA04_PV AT %IX101.6 : BOOL; (* Conveyor 4 jam eye (no machine behind it) *)
   PKG_CONV_HS04_CMD AT %QX100.5 : BOOL; (* Conveyor 4 run command *)
   PKG_PANEL_HS01_PV AT %IW137 : UINT; (* Line command at the operator panel (CntrlCmd while a button is pressed, else 0), None, x1 *)
+  PKG_BEER_LSL01_PV AT %IX101.7 : BOOL; (* BBT-202 empty (its low-level switch, wired to the line) *)
+  PKG_BEER_XS01_WAITING AT %QX1.1 : BOOL; (* The line waits for beer (BBT-202 is empty and the filler has no supply) *)
+  PKG_BEER_XS02_DUE AT %QX1.2 : BOOL; (* The line should have beer: it runs and does not wait for any (alarm suppression) *)
 END_VAR
