@@ -368,10 +368,11 @@ start.
 - **Attack injects as SCORCH steps:** a rogue Modbus write from the DMZ, a
   rewrite of a BBMD's table, a DNP3 trip of the main breaker, and a PLC program
   change through the vendor path. rtu-der refuses the DNP3 trip, so that inject is
-  a probe for the SOC and moves nothing. An inject that opens 52-M needs a Modbus
-  write to relay-main from FIELD-PWR, and has to hold it for 3 s or more:
-  plc-power writes its trip commands four times a second, and it rides through a
-  shorter opening ([§7.5](DESIGN.md#75-utility-der-link)). The range deploys no adversary
+  a probe for the SOC and moves nothing. An inject that opens 52-M needs a write to
+  relay-main from FIELD-PWR. plc-power writes its own trip commands four times a second
+  and rides through a short opening, so an inject that takes the feeders off has to hold
+  the trip for more than 3 s, or to open 52-M three times with less than 60 s between
+  ([§7.5](DESIGN.md#75-utility-der-link)). The range deploys no adversary
   tooling ([§2](DESIGN.md#2-goals-and-non-goals)); Caldera with caldera-ot and business IT
   (ERP, LIMS, a directory, mail) have their attach points and are not planned.
 

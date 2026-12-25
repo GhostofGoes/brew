@@ -1624,15 +1624,16 @@ Modbus register behind the point, raw = value × 10^scale, and not of the DNP3 v
   curtail the PV to 0 %, and order the battery to charge or discharge up to its
   rating for 15 minutes a write. A DNP3 cold restart (function 13) does more: ot-sim
   writes 0 to the four outputs and does not answer for 3 minutes (seen in the same
-  test), so the PV and the battery stay off line until the DERMS enables them again.
-  No rule alerts on a restart from utility-derms
-  ([future work](FUTURE_WORK.md#network-and-the-ranges-own-security)).
+  test). The PV and the battery then stay off line until the DERMS enables them again,
+  and an enabled PV stays at 0 % until the DERMS writes a new limit. No rule alerts on
+  a restart ([future work](FUTURE_WORK.md#network-and-the-ranges-own-security)).
 - **What can still open a breaker.** The `utility-breaker` event
   ([§9.5](#95-scenario-events-and-ground-truth)) takes the utility away. A trip
-  needs a Modbus write to relay-main: from plc-power, or from another host on
-  FIELD-PWR, rtu-der's own shell included. plc-power writes its trip commands four
-  times a second, so a single foreign write opens a breaker for one step of the
-  power federate (1 s) or not at all. plc-power rides through that
+  needs a write to relay-main, which only FIELD-PWR reaches: a Modbus write, from
+  plc-power or from another host there, rtu-der's own shell included, or the `write`
+  command of relay-main's Telnet shell ([§10.4](#104-protocol-map)). plc-power writes
+  its trip commands four times a second, so a single foreign write opens a breaker for
+  one step of the power federate (1 s) or not at all. plc-power rides through that
   ([§7.3](#73-power-control-plc-power)); PV and the battery stay off for 300 s, and
   the CO₂ supply valve closes for the second
   ([§6.7](#67-cellar-co2-life-safety-interlock)). To hold a breaker open, the writer
