@@ -179,8 +179,7 @@ function cellarLive(tag, raw) {
 
 let fillS7 = () => {};
 if (device('plc-packaging')) {
-// S7: plc-packaging, in a child process (fuxa_s7.cjs; a value FUXA writes there is
-// overwritten by the next snapshot values). Addresses are
+// S7: plc-packaging, in a child process (fuxa_s7.cjs). Addresses are
 // DB<n>.DBW<byte> and DB<n>.DBX<byte>.<bit>.
 const s7tags = Object.values(device('plc-packaging').tags).map((tag) => {
   const m = /^DB(\d+)\.DB([WX])(\d+)(?:\.(\d))?$/.exec(tag.address);
@@ -191,7 +190,10 @@ const dbs = {};
 for (const t of s7tags) { dbs[t.db] = Math.max(dbs[t.db] || 0, t.byte + 2); }
 const s7 = fork(new URL('./fuxa_s7.cjs', import.meta.url).pathname, [arg('pkg')]);
 s7.on('message', (m) => {
-  if (m.type === 'started') { console.log('s7 up 127.0.0.1:102', m.ok, 'DBs', Object.keys(dbs).join(',')); }
+  if (m.type === 'started') { console.log('s7 up 127.0.0.1:102', m.ok, 'DBs', Object.keys(dbs).join(',')); return; }
+  // FUXA writes one tag at a time: a word, or one bit.
+  const t = s7tags.find((x) => x.db === m.db && x.byte === m.byte && (x.word ? m.bit === null : x.bit === m.bit));
+  if (t) { store(t.tag, t.word ? m.data[0] * 256 + m.data[1] : m.data[0]); }
 });
 s7.send({ type: 'layout', dbs });
 fillS7 = () => s7.send({ type: 'values', items: s7tags.map((t) => [t.db, t.byte, t.bit, t.word, rawOf(t.tag)]) });

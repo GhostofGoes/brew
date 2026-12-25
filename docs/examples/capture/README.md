@@ -161,8 +161,8 @@ simulation to 11:00 of the plant's day (six snapshots) and cm-viz's scenes.
   `node-bacnet` server drops requests from `127.0.0.1`, so `fuxa_run.sh` uses the
   host's own address (`CM_BACNET_IFACE` overrides the one it finds) and the stand-in
   BACnet devices listen on `127.0.0.2`, `127.0.0.3`, and so on.
-- `node-snap7`'s server crashes when it shares a process with the others, and
-  copies the buffers it is given, so `fuxa_s7.cjs` is a process of its own and
-  writes its values to its own server over S7.
+- `node-snap7`'s server crashes when it shares a process with the others, so
+  `fuxa_s7.cjs` is a process of its own. It answers each request itself, and a value that
+  FUXA writes is kept until the next snapshot and is in `/status`, as with the others.
 - Headless Chromium draws the 3D scenes with SwiftShader (software WebGL); the
   footer of each cm-viz picture names the renderer.
