@@ -43,6 +43,8 @@ def test_a_page_has_the_tab_icon_the_title_the_mark_and_the_tokens(page: str) ->
     # the mark at 32 px is the small drawing (the full one is for 48 px and up)
     assert '<img class="mark" src="brand/icon-small.svg" alt="" width="32" height="32">' in html
     assert "CherryMountain Brewery: ground truth" in html
+    # a leakage control of DESIGN.md §15.10, on every page
+    assert "never show trainees without a white-cell decision." in html
     assert 'href="data:,"' not in html  # the blank icon is gone
 
 
@@ -82,8 +84,6 @@ def test_the_alarm_colors_are_not_used_for_decoration() -> None:
     assert not {h.lower() for h in re.findall(r"#[0-9a-fA-F]{6}\b", css)} & reserved
 
 
-@pytest.mark.parametrize(
-    ("route", "ctype"),
 def _luminance(color: str) -> float:
     """Relative luminance of a #rrggbb color (WCAG 2)."""
     parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -115,6 +115,8 @@ def test_the_text_on_a_colored_ground_can_be_read(rule: str) -> None:
     assert (light + 0.05) / (dark + 0.05) >= 4.5
 
 
+@pytest.mark.parametrize(
+    ("route", "ctype"),
     [
         ("/brand/favicon.ico", "image/vnd.microsoft.icon"),
         ("/brand/icon-small.svg", "image/svg+xml"),

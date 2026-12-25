@@ -303,7 +303,6 @@ From [§15.10](DESIGN.md#1510-white-cell-3d-view-cm-viz):
 - **The operator-view relay:** a relay on the phenix host that reads the
   historian's `scada` bucket and fills the operator layer.
 - **Replay** from the ground-truth OpenSearch, and **a brewhouse scene.**
-- **Labels overlap** in the cellar scene's 2.5D view during the CO₂ attack.
 
 ## Upstream
 

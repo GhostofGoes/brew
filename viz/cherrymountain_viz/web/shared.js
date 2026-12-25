@@ -33,6 +33,13 @@ export function showScene(s) {
   document.querySelector('.fallback').search = `?scene=${s}`;
 }
 
+// The clock panel: the simulated time, the cellar's own faster clock, and the source.
+export function showClock(f) {
+  $('simtime').textContent = f.sim_time ? f.sim_time.replace('T', ' ').slice(0, 19) : '–';
+  $('kinetic').textContent = f.cellar.kinetic_hours === null ? '–' : `${fmt(f.cellar.kinetic_hours, 1)} h (48× compressed)`;
+  $('source').textContent = `${f.source}${f.variant ? ` · ${f.variant}` : ''}${f.speed !== 1 ? ` · ×${f.speed}` : ''}`;
+}
+
 // Grey out after this long without a message, or when the state is older than this;
 // the same 5 s after which the server marks a snapshot stale. The server sends at
 // least one message a second.

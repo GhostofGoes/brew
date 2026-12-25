@@ -52,6 +52,33 @@ async function checkStale(browser, path) {
   await page.close();
 }
 
+// No text of the 2.5D drawing covers another or leaves the drawing, and in the one-line
+// diagram no conductor crosses a text.
+async function checkLayout(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  for (const scene of ['cellar', 'fermenters', 'power']) {
+    await page.goto(`${url}/svg.html?scene=${scene}`);
+    await page.waitForFunction(() => window.__viz && window.__viz.last, null, { timeout: 30000 });
+    const bad = await page.evaluate((lines) => {
+      const svg = document.querySelector('#drawing svg');
+      const inner = (el, grow) => { // a text's box without its empty rim, a line's with its stroke
+        const b = el.getBBox();
+        return { name: el.textContent || 'line', x0: b.x - grow, x1: b.x + b.width + grow, y0: b.y - grow, y1: b.y + b.height + grow };
+      };
+      const texts = [...svg.querySelectorAll('text')].map((t) => inner(t, -1));
+      const others = lines ? [...svg.querySelectorAll('line')].map((l) => inner(l, 2)) : [];
+      const { width, height } = svg.viewBox.baseVal;
+      const hit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+      return texts.flatMap((a, i) => [
+        ...[...texts.slice(i + 1), ...others].filter((b) => hit(a, b)).map((b) => `${a.name} x ${b.name}`),
+        ...(a.x0 < 0 || a.x1 > width || a.y0 < 0 || a.y1 > height ? [`${a.name} leaves the drawing`] : []),
+      ]);
+    }, scene === 'power');
+    assert.deepEqual(bad, [], `2.5D ${scene}`);
+  }
+  await page.close();
+}
+
 // Before the first frame the page says why it has nothing to show.
 async function checkWaiting(browser, path) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -180,6 +207,8 @@ async function check(browser, path, scene, extra) {
       await page.click('[data-view="operator"]');
       await page.waitForFunction(() => window.__viz.view === 'operator');
       assert.match(await page.locator('#banner').textContent(), /OPERATOR VIEW/);
+      const marked = (name) => page.locator(`[${name}="true"]`).textContent();
+      assert.deepEqual([await marked('aria-current'), await marked('aria-pressed')], ['Cellar CO₂', 'Operator view']);
       await page.click('[data-scene="fermenters"]');
       assert.match(await page.locator('#compare').textContent(), /\d % \(LT01\)/);
     });
@@ -189,6 +218,8 @@ async function check(browser, path, scene, extra) {
     });
     await checkStale(browser, 'index.html');
     await checkStale(browser, 'svg.html');
+    await checkLayout(browser, staleBase);
+    await checkLayout(browser, base);
     await Promise.all(['index.html', 'svg.html'].map((path) => checkWaiting(browser, path)));
     await Promise.all([checkUnknown(browser, 'index.html', '#compare'), checkUnknown(browser, 'svg.html', '#drawing')]);
     await Promise.all(['index.html', 'svg.html'].map((path) => checkReconnect(browser, path)));
@@ -207,8 +238,6 @@ async function check(browser, path, scene, extra) {
       await page.click('[data-scene="fermenters"]');
       assert.doesNotMatch(await page.locator('#drawing').textContent(), /-0\.0/);
       await page.click('.fallback');
-      const marked = (name) => page.locator(`[${name}="true"]`).textContent();
-      assert.deepEqual([await marked('aria-current'), await marked('aria-pressed')], ['Cellar CO₂', 'Operator view']);
       await page.waitForFunction(() => window.__viz && window.__viz.webgl && window.__viz.last);
       assert.equal(await page.evaluate(() => window.__viz.scene), 'fermenters');
     });

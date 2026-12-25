@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildCellar } from './scenes/cellar.js';
 import { buildPower } from './scenes/power.js';
-import { $, esc, Feed, flag, fmt, SCENES, sceneFromUrl, showScene } from './shared.js';
+import { $, esc, Feed, flag, fmt, SCENES, sceneFromUrl, showClock, showScene } from './shared.js';
 
 const params = new URLSearchParams(location.search);
 const FPS_CAP = Number(params.get('fps') ?? 15);
@@ -173,9 +173,7 @@ function applyFrame(f) {
   viz.applied += 1;
   worlds.cellar.apply(f, view);
   worlds.power.apply(f);
-  $('simtime').textContent = f.sim_time ? f.sim_time.replace('T', ' ').slice(0, 19) : '–';
-  $('kinetic').textContent = f.cellar.kinetic_hours === null ? '–' : `${fmt(f.cellar.kinetic_hours, 1)} h (48× compressed)`;
-  $('source').textContent = `${f.source}${f.variant ? ` · ${f.variant}` : ''}${f.speed !== 1 ? ` · ×${f.speed}` : ''}`;
+  showClock(f);
   const banner = $('banner');
   if (view === 'operator' && current !== 'power') {
     banner.hidden = false;

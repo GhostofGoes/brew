@@ -51,13 +51,27 @@ class EmptySource:
 def urls() -> Iterator[tuple[str, ...]]:
     """Four servers: the bridge on the offline harness (co2-attack, so every
     panel has data), one whose only frame is that harness's first frame
-    marked stale (a snapshot that stopped advancing), one without a frame, and
+    marked stale (a snapshot that stopped advancing) and given every text the 2.5D
+    page can show, one without a frame, and
     one whose frame comes from a snapshot without any value.
     One federation only: OpenDSS is a process-wide singleton."""
     src = LocalSource(HELICS_FULL, scenario="co2-attack", speed=5.0, fast_forward_s=200.0)
     first = src.frame()
     assert first is not None
-    stale = BackgroundServer(StaticSource(first.model_copy(update={"stale": True})))
+    crowded = first.model_copy(update={"stale": True}, deep=True)
+    for v in crowded.cellar.vessels:
+        v.psv_lifted, v.psv_gps, v.leak_gps, v.pressure_psig = True, 25.0, 40.0, 14.9
+    air = crowded.cellar.air
+    air.tiers, air.horn_strobe, air.relay_ok, air.shutoff_ok = [True] * 3, True, False, False
+    air.sensors_ppm = [38218.0] * 4
+    for area in air.areas:
+        area.ppm = 34567.0
+    for fan in air.fans:
+        fan.commanded, fan.running = True, False
+    p = crowded.power
+    p.utility_ok, p.gen_running, p.ats_on_emergency, p.bess_fault = False, True, True, True
+    p.buses = dict.fromkeys(p.buses, False)
+    stale = BackgroundServer(StaticSource(crowded))
     src.start()
     blank = build_frame({}, seq=1, source="t", sim_t_s=0, sim_time=None, sampled_wall_ms=0)
     servers = [
