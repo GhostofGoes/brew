@@ -530,7 +530,7 @@ in [HMI kiosk](#hmi-kiosk).
 ## Limitations
 
 - **Not run on a VM.** Every image the app renders for exists
-  (`images/`), but none of it has booted: the historian and Wazuh render
+  (`images/`), but none has booted under phenix: the historian and Wazuh render
   and pass their tests only, and the Guacamole stack ran once in containers
   outside a VM, with files rendered like the app's. The HMI kiosk's script ran against
   a real FUXA and the image's Chromium on a virtual display, not on its VM

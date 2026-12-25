@@ -24,8 +24,8 @@ purpose) stays in DESIGN.md, in the section it belongs to and in
 
 ## The first run on a phenix host
 
-Nothing has run on a phenix host or in a VM. This is the list of what that
-first run has to show. The user guide's
+Nothing has run on a phenix host ([Status](DESIGN.md#status)). This is the list of
+what that first run has to show. The user guide's
 [Known limits](../USER_GUIDE.md#known-limits) says what to look at on the first
 start.
 
@@ -61,14 +61,18 @@ start.
   ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - The autopilot hand-off: a running PLC writes its outputs every cycle, so no
   PLC heartbeat tag is used ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
+- Whether a busy host stalls a PLC VM for the 1 s that trips the runtime's
+  watchdog, and then whether to start the PLC again from a timer in the guest or
+  by hand ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
 - The line operator's path through rio-packaging's Modbus server.
 
 **FUXA and the HMI stations** ([§12.2](DESIGN.md#122-fuxa-two-instances))
 
-- FUXA writing to plc-brewhouse over OPC UA: whether OpenPLC's server lets
-  FUXA's session write the batch engine's tags, the namespace index and the
-  tag types the project assumes, and whether the phase timeouts outlast the
-  real phases.
+- FUXA writing the batch engine's tags to plc-brewhouse over OPC UA, and whether
+  the phase timeouts outlast the real phases. OpenPLC's side was checked with
+  another client: an anonymous session may write them, and the namespace index and
+  the tag types are the ones the project assumes
+  ([§19](DESIGN.md#19-risks-and-open-questions)).
 - FUXA reading the BAS controllers through the BBMDs, and the null value the
   BACnet module sends on a relinquish.
 - The trends with FUXA's InfluxDB store: the first hour of a trend
@@ -395,7 +399,11 @@ Until these land, the derived phenix container installs the forked
   match. The fork's branch `feat-vrouter-config-list` lets a scenario add its
   own VyOS commands, which could replace most of `cm-vyos-config.sh`.
 - **phenix serial app (PR 130):** reconnect the host's `socat` when a VM is
-  redeployed, and find why a restarted VM did not register its C2 client.
+  redeployed, and run the redeploy again with a minimega that has `7b0d0d4`, the
+  likely fix of the C2 client that did not come back
+  ([§16](DESIGN.md#16-new-and-extended-software)).
+- **OpenPLC runtime:** a release with commit `5ff252e`, which bounds Snap7's reply
+  to a read request ([§19](DESIGN.md#19-risks-and-open-questions)).
 - **SoH probes** for Modbus, BACnet, and OPC UA as first-class checks (a
   proposal).
 - **The e2e harness** entry for the ci slice, on the phenix fork's branch
@@ -484,8 +492,11 @@ these, and cites no clause of them: the NFPA texts (110 among them), ASHRAE
 (whether the 15 psig unitanks are in its scope), TTB Ruling 2020-2, the CDPHE
 stormwater permit COR900000, and the water-supply rules. Also open there: the
 ethanol emissions and the generator's APEN determination, the CIP tank sizes
-against Tier II reporting, and the CIRCIA final rule, which CISA had not issued
-at the time of the review. The ST programs and FUXA screens of rsb-lab
+against Tier II reporting, the 2026 NEC (the code notes are from the 2023
+edition), whether Denver's CO₂ policy of 2020 applies under its 2025 fire code, and
+the CIRCIA final rule, which was under review at the White House in October 2026
+and was not found published on 2026-12-25. NIST's draft of SP 800-82 Rev. 4
+(September 2026) is unread too. The ST programs and FUXA screens of rsb-lab
 ([§21.6](DESIGN.md#216-prior-art-ics-ranges-and-testbeds)) have not been reviewed for
 reuse.
 
@@ -595,5 +606,6 @@ them twice.
   of a helper appears ([§15.9](DESIGN.md#159-operations)).
 - **Alternatives kept in reserve and not built:** pandapower in place of
   OpenDSS, the BAS BBMD inside `bas-vent`'s BACnet module (it would drop the
-  `bas-bbmd` VM), BOPTEST for the office, and BACnet/SC
+  `bas-bbmd` VM), BOPTEST for the office, and BACnet/SC, which BACpypes3 can speak
+  since 0.2.0
   ([§8.3](DESIGN.md#83-recommendation), [§19](DESIGN.md#19-risks-and-open-questions)).
