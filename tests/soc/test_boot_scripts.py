@@ -1,6 +1,6 @@
 """The boot scripts of the service hosts, on stand-ins for the programs they call: the loader of the
-container images (DESIGN.md 15.7), the time and name services of ot-svc and inet-traffic (11), and the
-time zone of the Wazuh manager (14)."""
+container images (DESIGN.md 15.7), the time and name services of ot-svc and inet-traffic (11), the
+time zone of the Wazuh manager (14), and the vendor's gateway (13)."""
 
 from __future__ import annotations
 
@@ -180,6 +180,28 @@ def test_the_window_of_the_vendor_rules_has_a_zone(tmp_path: Path, setting: str 
 def test_the_wazuh_vm_gets_its_settings_file(topology_nodes: dict[str, dict]) -> None:  # noqa: F811
     injected: dict[str, str] = {i["dst"]: i["src"] for i in topology_nodes["wazuh"]["injections"]}
     assert injected["/etc/default/cm-wazuh"].endswith("/wazuh/cm-wazuh.env")
+
+
+# --- dmz-vpn: the vendor's gateway --------------------------------------------------------
+
+
+@pytest.mark.parametrize(("nft", "forwarding"), [("", 1), ("exit 1", 0)], ids=["the policy loads", "the policy does not load"])
+def test_the_gateway_forwards_only_behind_its_policy(
+    tmp_path: Path, topology_nodes: dict[str, dict], nft: str, forwarding: int  # noqa: F811
+) -> None:
+    """Forwarding without the policy opens the whole DMZ to the vendor's tunnel."""
+    result = run_with({"nft": nft, "sysctl": "", "systemctl": ""}, INJECTS / "wireguard" / "70-wireguard.sh", tmp_path)
+    assert result.returncode == 0, result.stderr
+    policy = "/etc/cherrymountain/nftables-wireguard.nft"
+    assert calls(tmp_path) == [
+        f"nft -f {policy}",
+        f"sysctl -qw net.ipv4.ip_forward={forwarding}",
+        "systemctl daemon-reload",
+        "systemctl enable --now --no-block cm-wg-watch.service",
+    ]
+    assert ("did not load" in result.stderr) == bool(nft)
+    injected: dict[str, str] = {i["dst"]: i["src"] for i in topology_nodes["dmz-vpn"]["injections"]}
+    assert injected[policy].endswith("/wireguard/nftables-wireguard.nft")
 
 
 # --- ot-svc and inet-traffic: dnsmasq ---------------------------------------------------

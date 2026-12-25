@@ -139,16 +139,29 @@ def test_the_forward_policy_parses() -> None:
 
 
 def test_the_forward_policy_pins_the_vendor_to_dmz_jump(repo: Path) -> None:
-    policy = (INJECTS / "wireguard/nftables-wireguard.nft").read_text()
+    """The whole policy, line by line: one accept more, in any place, opens the DMZ to the
+    vendor's tunnel, and the right line is still in the file."""
     wireguard = yaml.safe_load((repo / "topology" / "plant/generated/full/phenix/wireguard.yaml").read_text())
     vendor = next(h for h in wireguard["hosts"] if h["hostname"] == "vendor-ws")
     server = next(h for h in wireguard["hosts"] if h["hostname"] == "dmz-vpn")
     tunnel_address = vendor["metadata"]["interface"]["address"].split("/")[0]
     (client_peer,) = vendor["metadata"]["peers"]
     jump = client_peer["allowed_ips"].split("/")[0]  # what the laptop's AllowedIPs admit: dmz-jump only
-    assert f"ip saddr {tunnel_address} ip daddr {jump} tcp dport 443 accept" in policy
     assert server["metadata"]["peers"][0]["allowed_ips"] == f"{tunnel_address}/32"
-    assert "policy drop" in policy
+    lines = [line.strip() for line in (INJECTS / "wireguard/nftables-wireguard.nft").read_text().splitlines()]
+    assert [line for line in lines if line and not line.startswith("#")] == [
+        "table inet cm_wireguard",
+        "delete table inet cm_wireguard",
+        "table inet cm_wireguard {",
+        "chain forward {",
+        "type filter hook forward priority filter; policy drop;",
+        "ct state established,related accept",
+        f'iifname "wg0" ip saddr {tunnel_address} ip daddr {jump} tcp dport 443 accept',
+        'limit rate 5/second burst 10 packets log prefix "[cm-wg-drop]"',
+        "counter drop",
+        "}",
+        "}",
+    ]
 
 
 def test_once_prints_each_peer(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
