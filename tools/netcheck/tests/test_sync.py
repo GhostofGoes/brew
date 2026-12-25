@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -435,3 +437,17 @@ def test_a_damaged_input_is_a_line_and_the_other_checks_run(
     assert len(fails) == 2
     assert fails[0].startswith("FAIL: ") and named in fails[0]
     assert fails[1] == "FAIL: the brand was checked"
+
+
+def test_the_hook_runs_for_every_file_that_the_check_reads() -> None:
+    """It did not run for the ci topology, whose hosts it checks, nor for a copy that it owns."""
+    paths: set[Path] = {sync.ROOT / "sync.py"}
+    for item in sync.variants().values():
+        paths |= {item.scenario, *(p for copy in item.copies for p in (copy.src, copy.dst))}
+        if item.topology is not None:
+            paths.add(item.topology)
+    paths |= {p for copy in sync.brand_copies() for p in (copy.src, copy.dst)}
+    assert len(paths) > 8
+    hooks = tomllib.loads((sync.ROOT / "prek.toml").read_text(encoding="utf-8"))["repos"]
+    (files,) = [h["files"] for repo in hooks for h in repo["hooks"] if h["id"] == "cm-sync-check"]
+    assert [p for p in sorted(sync.rel(p) for p in paths) if not re.search(files, p)] == []
