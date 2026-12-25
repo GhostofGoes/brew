@@ -1362,7 +1362,7 @@ areas:
           - { id: XI03.ACCEPTED, desc: "Accepted-request counter sent to the panel (the program forwards XC02)", io: panel.accepted, range: [0, 65535] }
 
       # Confined-space entry of the mash/lauter tun and the kettle (29 CFR
-      # 1910.146, DESIGN.md 6.3): the permit bit locks out the vessel's steam,
+      # 1910.146, DESIGN.md 6.8): the permit bit locks out the vessel's steam,
       # water, rake, and whirlpool outputs, holds any phase that uses it, and
       # XAnn alarms when a write or a phase start tries to drive one.
       - id: ENTRY
@@ -1703,7 +1703,7 @@ areas:
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: psv-lifted }
 
-      # Confined-space entry (29 CFR 1910.146, DESIGN.md 6.3). The entry
+      # Confined-space entry (29 CFR 1910.146, DESIGN.md 6.8). The entry
       # supervisor sets a vessel's permit bit (HSnn.ENTRY) from the HMI when the
       # permit is issued; plc-cellar then locks out the vessel's glycol, CO2,
       # and outlet valves, vents its head to atmosphere, withdraws its CIP
@@ -2198,7 +2198,7 @@ areas:
           # a lost peer reads 0, so the CIP permit fails safe.
           - { id: XS03.PV, desc: Cellar transfer in progress (peer read from plc-cellar), peer: CEL.XFER.XS01.ACTIVE }
           - { id: XS04.PV, desc: Cellar circuits permit CIP (peer read from plc-cellar), peer: CEL.XFER.XS02.CIP_PERMIT }
-          # Per vessel: not locked out for confined-space entry (DESIGN.md 6.3).
+          # Per vessel: not locked out for confined-space entry (DESIGN.md 6.8).
           # A lost peer reads 0, so CIP into that vessel fails safe.
           - { id: XS05.PV, desc: FV-101 not in entry (peer read from plc-cellar), peer: CEL.ENTRY.XS11.CIP_OK }
           - { id: XS06.PV, desc: FV-102 not in entry (peer read from plc-cellar), peer: CEL.ENTRY.XS12.CIP_OK }
