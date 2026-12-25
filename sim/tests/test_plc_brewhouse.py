@@ -36,8 +36,8 @@ SPARGE_HIGH: int = 395
 SPARGE_STOP: int = 735
 LEVEL_LOW: int = 600
 LEVEL_HIGH: int = 900
-#: The HLT after a mash-in, 75 %.
-HLT_REFILL: int = 750
+#: The HLT after a mash-in, 70 %.
+HLT_REFILL: int = 700
 BED_DP_HIGH: int = 120
 BED_DP_LOW: int = 80
 COMPLETE: int = 5
