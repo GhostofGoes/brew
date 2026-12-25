@@ -1,0 +1,84 @@
+---
+description: What each test suite proves - models, generators, the network plan, PLC programs in the loop, detections - and the things no test here can prove without a VM.
+tags:
+  - role:developer
+  - role:range-builder
+---
+
+# How it's tested
+
+**Nothing has run on a phenix host.** So the tests carry more weight here than they would in a
+project you can just boot, and it's worth knowing what each one proves, and what none of them
+can.
+
+The short version: almost everything is tested *as far as it can be without a VM*. Models
+against published values. Generators against themselves. PLC programs compiled and run against
+the simulation. Detections against real Suricata, Zeek, and Wazuh. What's missing is all of it
+together, on phenix.
+
+## What each suite proves
+
+| Suite (hook) | What it runs | What it proves |
+|---|---|---|
+| Models (`cm-sim-tests`) | The federates, against hand calculations and published values | Fermentation timing and CO₂ mass balance, bitterness against the published Tinseth formula, heat exchanger outlet temperatures, carbonation, power-flow voltages within ANSI C84.1 Range A, and PackML's legal transitions |
+| PLC programs in the loop (in `cm-sim-tests`) | **The compiled programs**, scan by scan, in control of the offline federation | `plc-brewhouse` with the batch engine through a double-brew day, the cellar's fermentation profile, the packaging shift start, the CIP sequence, and `plc-power` over a simulated week |
+| plantgen (`cm-plantgen-tests`) | The generator's output | No register gaps, all three address formats agree, every tag has an owner, every name `plant.yaml` refers to exists, every alarm is rationalized and can clear |
+| Stale files (`cm-sync-check`, `cm-fuxa-check`) | A fresh generate, compared with what's committed | Nobody forgot to regenerate |
+| Network (`cm-netcheck`) | Every conduit and every default drop, traced through the static routes, NAT, IPsec, and the rendered rulesets | Each conduit is delivered, its reply comes back, and it crosses exactly the firewalls its row names. **Every other host pair is dropped or unrouted** |
+| The app (`cm-app-tests`) | The `cherrymountain` app and the SCORCH components, on recorded experiments, with the real phenix-apps around them | It renders every host of `full`, and the app chain works in scenario order over two starts |
+| Batch engine (`cm-fuxa-batch-tests`) | The engine script under Node, against a stub of FUXA's script API | An unattended brew, a double-brew day, Hold, Restart, Abort, a phase timeout, no fermenter, a lost link, PLC and FUXA restarts |
+| ot-sim modules (`cm-bacnet-tests`) | The BACnet module against a real BACpypes3 client, and the I/O module beside a real HELICS broker | Commands at several priorities and relinquishing, every refused write, Who-Is through a BBMD. How a module leaves a federation |
+| SOC (`cm-soc-tests`) | The Wazuh rules against sample lines, and the Suricata rules and Zeek script against synthetic traffic, in real Suricata and Malcolm's Zeek image | Each rule fires on what it should. Also: every script a health check or a scripted run calls is really on its VM |
+| 3D view (`cm-viz-tests`) | Frames, findings, the server's headers and path handling | What the view shows matches the snapshot, and the server refuses what it should |
+| Brand (`cm-brand-tests`) | The brand scripts, against stand-ins | The screens that can't be booted here would get their brand |
+| The network check itself (`cm-netcheck-tests`) | netcheck on configs that are broken on purpose, plus the tests of `sync.py`, the BBMD service, the VyOS post-boot script, and the image configs | The check finds what it should, and the units those scripts write pass the lint |
+| CI scripts (`cm-ci-tests`) | The scripts of the workflows: the image selection, the comparison with phenix's defaults, and the plugin that fails a skipped test | The right images build for each event. Each suite runs for the files it reads, and this page names every suite |
+| arm64 images (`cm-arm64-tests`) | The arm64 converter, against the real `ci` image configs | No amd64 name is left behind, and the UEFI patch applies |
+| Docs (`cm-docs-tests`) | The docs build's generators and checks | The generated tables, node pages, and downloads match the model, the counts that pages quote are a variant's, and the page checks catch what they claim to |
+
+**The network check models the rules phenix renders, not what VyOS does with them.** That gap
+closes only on a VM.
+
+## Run by hand
+
+Three tests need Docker or a browser, so they aren't hooks
+([the commands](regenerate.md#tests-that-arent-hooks)):
+
+- **The cellar slice in Docker.** ot-sim, the real cellar federate, OpenPLC, and FUXA,
+  together. This is the closest thing to a running range that exists.
+- **Every full PLC program in OpenPLC.** Each loads and runs. For `plc-power` it also checks
+  that a stop writes 0 to every output, that the month's peak outlives a restart, and that the
+  watchdog restarts a stalled program.
+- **cm-viz in headless Chromium.** Every scene renders.
+
+## What a skipped test means
+
+A suite skips a test when a tool is missing. **In CI, a skipped test fails**
+(`tools/ci/no_skips.py`), so a tool that's missing from the dev container shows up as red, not
+as a quiet gap.
+
+## What nothing here can prove
+
+All of this waits for the first boot:
+
+- That VyOS accepts the rulesets, and that every conduit passes and every blocked path fails
+  under SoH.
+- The PLC programs against their real field devices, and the batch engine against a real
+  OpenPLC.
+- FUXA reading BACnet through the BBMDs.
+- The hardened systemd units at runtime.
+- Malcolm with the mirror's real feed.
+- The five scripted runs.
+
+[The roadmap](roadmap.md#the-first-run-on-a-phenix-host) has the whole list, in the order I'd
+check it.
+
+## When the range does run
+
+The acceptance test is state of health: **SoH passes on `full` and `lite`**. It has a probe for
+every TCP conduit and the BACnet flows, and a script for every blocked path.
+
+There's also an entry for the `ci` slice in the phenix fork's end-to-end harness. It checks
+that the ot-sim CPU module runs, that OpenPLC is running, that FUXA's project has the cellar
+device, that the HELICS federation is complete, and that FUXA returns a changing value for
+`CEL.FV101.TT01.PV`.
