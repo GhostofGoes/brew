@@ -91,7 +91,10 @@ const rawOf = (tag) => {
   if (written.has(tag.name)) { return written.get(tag.name); }
   const v = snap.values[tag.name];
   if (v === undefined) { return 0; }
-  return boolType(tag) ? (v ? 1 : 0) : Math.round(v * factor(tag));
+  if (boolType(tag)) { return v ? 1 : 0; }
+  // A Modbus register, an S7 word, and an OPC UA value here are whole numbers, scaled;
+  // BACnet serves the value itself.
+  return tag.type === 'Real' ? v : Math.round(v * factor(tag));
 };
 const store = (tag, raw) => {
   writes.push([new Date().toISOString(), tag.name, raw]);

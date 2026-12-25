@@ -107,7 +107,9 @@ from cherrymountain_sim.federate import AUTO_BBT_F, AUTO_CARB_VOL  # noqa: E402
 from cherrymountain_viz.scenarios import SCENARIOS, Step  # noqa: E402
 from cherrymountain_viz.sources import LocalSource  # noqa: E402
 
-MIDDAY_S: float = 6.5 * 3600  # 04:30 start + 6.5 h = 11:00
+#: 04:30 start + 6.5 h = 11:00, and half a minute: the taproom opens at 11:00, and the
+#: step at which it does so shows its lights on and the battery's answer not yet.
+MIDDAY_S: float = 6.5 * 3600 + 30
 PACKAGING_S: float = 3.5 * 3600  # 08:00
 
 # name: (run to this federate second, scenario steps)
@@ -211,7 +213,11 @@ def stage_packaging(
     for n, machine in ((1, "RINSER"), (2, "CODER"), (3, "PACKER"), (4, "PACKER")):
         executing = get(f"PKG.{machine}.PACKML.STATE") == STATE_EXECUTE
         put(f"PKG.CONV.HS0{n}.CMD", int(executing and not get(f"PKG.CONV.YA0{n}.PV")))
-    put("PKG.FILLER.XV01.CMD", int(get("PKG.FILLER.PACKML.STATE") == STATE_EXECUTE))
+    if get("PKG.FILLER.PACKML.STATE") == STATE_EXECUTE:
+        put("PKG.FILLER.XV01.CMD", 1)
+    else:  # the product valve is shut, and the bowl reads 0 behind it
+        put("PKG.FILLER.XV01.CMD", 0)
+        put("PKG.FILLER.PT01.PV", 0.0)
     wash = get("PKG.KEG.TT01.PV")
     if get("PKG.KEG.PACKML.STATE") in (STATE_STOPPED, STATE_ABORTED):
         put("PKG.KEG.HS01.CMD", 0)
