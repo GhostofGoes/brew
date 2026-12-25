@@ -161,6 +161,8 @@ class Glycol(BaseModel):
     mass_kg: float = 1800.0
     temp_c: float = -2.2
     return_c: float = 0.0
+    #: The flow of the last step, kg/s: the one the users' load was computed with.
+    flow_kg_s: float = 0.0
     stage1: bool = False
     stage2: bool = False
     failed: set[int] = set()
@@ -496,8 +498,11 @@ class UtilitiesFederate(Federate):
             + 0.1 * ((amb_f - 32) / 1.8 - g.temp_c)
         )
         g.temp_c += (q_in - q_chill) * 1e3 / (g.mass_kg * GLYCOL_CP) * dt
-        flow_kg_s = max(3.0 * speed, 0.1)
-        g.return_c = g.temp_c + q_in * 1e3 / (flow_kg_s * GLYCOL_CP)
+        # The users' load comes from the flow of the step before. With no flow the
+        # glycol stands in the return line, and the reading stays.
+        if g.flow_kg_s > 0:
+            g.return_c = g.temp_c + q_in * 1e3 / (g.flow_kg_s * GLYCOL_CP)
+        g.flow_kg_s = 3.0 * speed
 
     def _steam(self, dt: float) -> None:
         b = self.blr

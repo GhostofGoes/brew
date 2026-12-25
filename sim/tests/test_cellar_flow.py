@@ -553,9 +553,13 @@ def test_no_glycol_flow_cools_no_beer() -> None:
     pump, ambient = 1.5 * 0.25, 0.1 * ((75.0 - 32) / 1.8 - utl.gly.temp_c)
     taken = 3.0 * 0.25 * GLYCOL_CP * (utl.gly.return_c - utl.gly.temp_c) / 1e3
     assert taken == pytest.approx(load + pump + ambient, rel=0.01)
-    # pumps off: the valves are open and the beer warms
+    # pumps off: the glycol stands in the return line, the valves are open, and the
+    # beer warms
+    before = utl.gly.return_c
     utl.commands["glycol.pump_run"] = False
-    lf.run(60)
+    for _ in range(60):
+        lf.step()
+        assert utl.gly.return_c == pytest.approx(before, abs=0.5)
     assert fv.fluxes.jacket_w == 0.0 and bbt.jacket_w == 0.0
     assert cel.output_value("glycol.load_kw") == 0.0
     side = fv.zone_temp_f("side")
