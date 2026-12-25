@@ -3760,7 +3760,8 @@ point for future adversary-emulation scenarios.
 - **Rules checked on a real manager.** Every line of
   `topology/phenix-injects/wazuh/samples.txt`, with the short timestamp of VyOS and
   the ISO 8601 one of Ubuntu 24.04's rsyslog, fires its rule in `wazuh-logtest` on a
-  Wazuh 4.14.11 manager container, and so do the two rules that count drops
+  Wazuh 4.14.11 manager container, and so do the two rules that count drops and the
+  one that counts failed logins
   (`tests/soc/test_wazuh_manager.py`, where Docker has the image). Two things that
   an earlier run on 4.14.1 did not show:
   - Wazuh's own `iptables` decoder takes a kernel line of the form
@@ -3784,7 +3785,8 @@ point for future adversary-emulation scenarios.
   `negate="yes"`); and the children of a rule run highest level first and stop
   at the first match, so 100302 (cmadmin from the tunnel, level 12) would hide
   the approved-window rules 100305/100306 for that login, and 100307/100308
-  carry them under 100302.
+  carry them under 100302. It gives each event an hour and a day, so the rules of the
+  approved window are tested in the window, at night, and on a weekend.
 
 **Why Wazuh 4.14 and not 5.0.** Wazuh 5.0.0 (2026-12-15) does not load 4.x XML
 decoders and rules, its migration tool cannot convert a frequency rule such as
