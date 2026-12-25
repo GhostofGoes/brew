@@ -645,11 +645,15 @@ flowchart LR
     the dose, which uses no CO₂. Withdrawing the request ends the sequence.
   - Cold crash ramp rate is limited so the glycol plant isn't overloaded.
   - BBT carbonation targets volumes computed from temperature and absolute
-    pressure ([§9.3](#93-models)). The stone closes while the head is more
-    than 0.5 psi above the target's equilibrium pressure at the temperature
+    pressure ([§9.3](#93-models)). The head limit is 0.5 psi above the target's
+    equilibrium pressure at the temperature
     setpoint (not the measured temperature, which swings with the glycol
-    hysteresis), and never lets it build past 25.6 psia: 0.5 psi under the
-    26.1 psia bbt-pressure-high alarm and about 1.5 psi under the PSV. A target
+    hysteresis), and never over 25.6 psia: 0.5 psi under the
+    26.1 psia bbt-pressure-high alarm and about 1.5 psi under the PSV. Over the
+    last 1.0 psi below the limit the stone's valve closes in proportion, so the
+    head stands just under the limit and the stone passes what the beer absorbs.
+    A stone that has closed at the limit opens again 0.1 psi under it, and one
+    that has closed at the target when the beer is 0.05 vol short. A target
     that would need more is worked to the most that is reachable (2.62 vol at
     34 °F, 2.73 at 32 °F). AT01.SP keeps the operator's target, and the computed
     head setpoint (PT01.SP) shows what the program works to, so a target comes
@@ -736,8 +740,9 @@ flowchart LR
     1,000 ppm exposure limit) and, in ground truth, its charge record
     ([§18A.3](#18a3-life-safety-fire-and-equipment)).
   - Wastewater: caustic is dosed below pH 6.5 until 7.0, and acid above 8.5
-    until 8.0. The discharge valve is permitted only while pH is within
-    6.0–9.0.
+    until 8.0. The discharge valve opens when the tank is above 25 % and
+    empties it to 15 %. It is permitted only while pH is within 6.0–9.0: outside
+    it shuts, and it stays shut until the tank is above 25 % again.
   - CIP sequence: pre-rinse → caustic (about 175 °F / 80 °C, 1.5–2%) →
     rinse → acid → rinse → sanitize (PAA, ambient). As built, every wash has
     all six steps, the acid one too, and each takes 5 minutes (compressed for
@@ -806,8 +811,8 @@ The counts are the full variant's field points (`source: io` in
 - **Rationalization.** Each alarm has a cause, consequence, operator
   action, and time to respond. These are recorded in `plant.yaml` and
   generated into the FUXA alarm definitions.
-- **Current state.** The full variant has 100 rationalized alarms
-  (`alarms.json`): 16 Critical, 34 High, 29 Medium, and 21 Low. The Critical ones are all life safety: CO₂
+- **Current state.** The full variant has 101 rationalized alarms
+  (`alarms.json`): 16 Critical, 34 High, 29 Medium, and 22 Low. The Critical ones are all life safety: CO₂
   at 30,000 ppm (four cellar sensors and the three other areas), the BESS
   off-gas detector, and the eight confined-space entry violations. That is not yet the 5/15/80 target, because only
   the important alarms are rationalized so far ([future work](FUTURE_WORK.md#control-and-safety)).
@@ -815,7 +820,9 @@ The counts are the full variant's field points (`source: io` in
   - CO₂ ≥ 30,000 ppm: Critical; ≥ 15,000 ppm: High; tier 1 (≥ 5,000 ppm, the
     OSHA PEL, purge fans running) for a minute: Low, so the operator knows the
     cellar is above the PEL before it is an emergency.
-  - FV temperature more than 2 °F from setpoint for 15 minutes: High.
+  - FV temperature more than 2 °F from setpoint for 15 minutes: High. A bright
+    tank has 90 minutes (Medium), because a racking fills it with beer of up to
+    40 °F and it takes more than an hour to bring that near its 34 °F.
   - A vessel's relief valve lifted (its lift switch): High, at once.
   - Glycol supply above 34 °F: High. The reservoir stays cold when its pumps
     stop, so a supply pressure below 10 psig for a minute is High too.
@@ -824,6 +831,22 @@ The counts are the full variant's field points (`source: io` in
     target that is set, so nobody can silence the alarm with a higher one.
   - Wastewater discharge inhibited: Medium.
   - Bottling line held more than 10 minutes: Low.
+- **An ordinary day.** A brew day of the full plant without an event, with the
+  compiled PLC programs in control (offline, 04:30 to 20:00 of a weekday), raised
+  these alarms and no other:
+  - Carbonation inhibited (`CEL.SYS.XS01`, Medium) for the first minute: the CO₂
+    relay releases 60 s after the first healthy report of a start
+    ([§6.7](#67-cellar-co2-life-safety-interlock)).
+  - A machine jammed (`YA01`, Low), 15 times in the shift, for 10 seconds to
+    15 minutes: the random jams of the model ([§9.3](#93-models)).
+  - Filler bowl low (Medium), and after 10 minutes of it the line held (Low):
+    BBT-202 has run empty. It lasts minutes while the cellar crew
+    sets up the transfer from BBT-201, and hours when the beer there is not
+    carbonated yet ([§9.6](#96-implementation-status-and-validation)).
+- **An outage.** The low steam and low air alarms (Medium) come up about 5 minutes
+  into it, because the boiler and the compressor have no 480 V supply, and clear
+  about 4 minutes after the utility is back (plc-power sheds the boiler's feeder
+  and recloses it first). They follow from the outage, and their texts say so.
 - **Deadband and off-delay.** Every alarm carries a deadband (hysteresis in
   engineering units; plant.yaml `deadband`, default 1 % of the tag's range span
   and at most a quarter of a deviation limit) and an off-delay (`off_delay`,
@@ -861,7 +884,7 @@ isolated demos.
 
 | # | From → to | Mechanism | Observable effect |
 |---|---|---|---|
-| 1 | Brewhouse → cellar | ISA-88 unit-to-unit transfer at knockout. The FUXA batch engine reserves a fermenter that is empty and not in entry. Nothing checks that it is clean or that no CIP runs in it, and plc-cellar confirms nothing. The simulation routes the wort by the same order (the fermenter that is being filled, else the first empty one), without the permits ([§9.4](#94-time-and-initial-state)) | Batch waits if no FV is ready |
+| 1 | Brewhouse → cellar | ISA-88 unit-to-unit transfer at knockout. The FUXA batch engine reserves a fermenter that is empty and not in entry. Nothing checks that it is clean or that no CIP runs in it, and plc-cellar confirms nothing. The simulation routes the wort by the same order (the fermenter that is being filled, for two brews, else the first empty one), without the permits ([§9.4](#94-time-and-initial-state)) | Batch waits if no FV is ready |
 | 2 | Brewhouse → utilities | Steam demand (mash, boil); HLT/CLT draw; glycol load spike at knockout (HX stage 2) | Boiler kW swings; chiller stages up |
 | 3 | Cellar ↔ utilities | Glycol demand from the jackets of the fermenters and bright tanks; CO₂ draw for purge and carbonation; CIP requests. Back: the glycol supply's temperature and pressure set the jackets' cooling, and the CO₂ supply pressure drives the stones | Glycol supply temperature rises during a crash; a stopped glycol pump lets the beer warm; a closed CO₂ supply ends carbonation |
 | 4 | Utilities ↔ cellar | plc-utilities reads the CIP-permit and transfer status from plc-cellar over peer Modbus (east–west L1 traffic) | CIP blocked during a transfer. The reverse is not built: plc-cellar reads no CIP status, and a transfer into a vessel in CIP or in entry is neither blocked nor alarmed ([future work](FUTURE_WORK.md#control-and-safety)) |
@@ -1787,6 +1810,9 @@ names CoolProp, it is the reference value.
 - Chiller capacity and COP depend on ambient temperature. Glycol uses a
   constant c_p of 3.8 kJ/(kg·K). CoolProp's `INCOMP::MPG[0.35]` gives about
   3.75 at 28 °F.
+- The return temperature is the supply's plus the users' heat over the flow that
+  took it up. With the pumps stopped the glycol stands in the line and the
+  reading stays.
 - The OEM staging logic runs in the `utilities` federate, because the
   `glycol-chiller` points expose stage status, not stage commands.
 
@@ -1873,14 +1899,17 @@ names CoolProp, it is the reference value.
     knockouts of a brew day are 3.4 h (the brewhouse autopilot) to 5.7 h
     (plc-brewhouse) apart, a week or more on the 48× clock: the first brew would
     be finished beer when the second arrives. So the kinetics of the knockout
-    target run at 1× until the vessel is full, until no brew is left in the
-    brewhouse and none has arrived for 2 h, or until 12 h after its first wort.
+    target run at 1× until the vessel is full, until it has had two brews or no
+    brew is left in the brewhouse and no wort has arrived for 2 h, or until 12 h
+    after its first wort.
     A double batch then ends at the strength of one proper batch, with the
     autopilot and with plc-cellar in control (`test_cellar_flow.py`,
     `test_plc_cellar.py`).
 - **Where the wort goes.** The knockout target is the fermenter that is being
   filled, else the lowest-numbered empty one, which is the batch engine's order
-  too. A brew arrives at the knockout's temperature and at the kettle's
+  too. A fermenter takes two brews (`brews_per_fv`); a third goes to the next
+  one, although two leave the vessel just short of full. Wort after a hold in a
+  knockout is the same brew. A brew arrives at the knockout's temperature and at the kettle's
   strength. Wort that finds no room goes to the drain, and the ground truth
   counts it (`knockout_lost_bbl`).
 - **Staggered initial state.** The plant starts mid-production, so every
@@ -2020,7 +2049,7 @@ values:
 | Wastewater discharge record (40 CFR 403.5, POTW permit) | A pH 12 caustic slug with the discharge valve commanded is inhibited (120 s inhibited, 1 event); the discharge that follows stays inside 6.0–9.0; hourly samples accumulate; an inhibit across midnight is on both days' records and once in the KPI, which counts the run |
 | CIP verification record | A six-step wash run by the compiled plc-utilities reaches 174 °F and is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min over the wash), three times in a row; the same wash with the boiler tripped, or the steam valve stuck shut, alarms in the caustic step and is not verified; a 2 min rinse is logged and not verified |
 | Fill level (NIST HB 133 Table 2-6, 27 CFR 25.142(d)) | 5,000+ bottles in a shift: rejects below 11.5 fl oz under 1 %, lot mean at or above 12 fl oz, quarterly barrel-equivalent variance inside 0.5 %, packaged barrels per the 25.158 case table |
-| 12 h offline run | 2 brews, 8,440 bottles and 99 kegs, 214 kW peak; the line stood without beer for about 3.4 of its 8.5 h |
+| 12 h offline run | 2 brews, 8,415 bottles and 97 kegs, 216 kW peak; the line stood without beer for about 3.5 of its 8.5 h |
 | 24 h under HELICS (3.6.1; the seven federates and a broker, each a process, on one machine; `--no-realtime`, so the day took 100 minutes; the building federate at 1 s) | All seven stepped to the end and exited with 0; no federate went silent; memory flat at 47 to 52 MB each (power 84 MB); 2 brews, 8,313 bottles, 166 kegs, 218 kW peak, the bottles and kegs exactly as in an offline run of the same day. It says nothing about the real-time pacing or the ot-sim devices |
 
 The IBU check uses the published Tinseth formula; Brewtarget itself was not
@@ -2041,7 +2070,9 @@ run.
   repeats nothing. A request nobody accepts (scada-fuxa is down) stays at the
   panel, is logged once after five minutes, shows as `batch.panel.pending` in
   the ground truth, is not adopted by the autopilot, and is taken by the engine
-  when it returns. `sim/tests/test_brewhouse_control_path.py` runs the compiled
+  when it returns. The other way round, a PLC that has driven for 15 minutes gets
+  the autopilot's brews: those still queued or at the mill go to the panel, so a
+  plc-brewhouse that comes up after 05:00 still has its brew day. `sim/tests/test_brewhouse_control_path.py` runs the compiled
   plc-brewhouse, the brewhouse and cellar federates, and the engine script
   under Node, and brews a double-brew day (about 11.5 simulated hours) from a
   `start-batch` event and from the schedule alone.
@@ -3274,7 +3305,7 @@ exposed ranges and read 0.
 ### 12.6 Plant tag database
 
 `topology/plant/plant.yaml` is the single source of truth. It covers every area:
-44 hosts, 525 tags (`topology/plant/generated/full/tags.json`), and 100 rationalized alarms
+44 hosts, 526 tags (`topology/plant/generated/full/tags.json`), and 101 rationalized alarms
 ([§6.5](#65-alarm-philosophy-isa-182)). The sketch:
 
 ```yaml
