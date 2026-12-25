@@ -7735,7 +7735,7 @@
       "type": "analog-read",
       "units": "degF",
       "range": [
-        30.0,
+        0.0,
         150.0
       ],
       "scaling": 0,
