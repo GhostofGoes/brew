@@ -1236,7 +1236,7 @@ python tools/netcheck/run_netcheck.py                        # IP plan, conduit 
 python topology/fuxa/build_project.py --all --check          # FUXA projects are current
 python plc/plc-cellar/assemble.py                            # PLC program matches alarms.json and the I/O map
 plc/plc-cellar/build_zip.sh --check                          # the committed ZIP is a fresh build (needs Node 22+)
-(cd tests/integration && python -m pytest)                   # ot-sim hand-render equals the phenix app
+(cd tests/integration && python -m pytest)                   # ot-sim hand-render equals the phenix app; checks of the Docker test
 ```
 
 `assemble.py --iec2c <path>` also compiles the PLC program with matiec.
