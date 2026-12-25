@@ -354,6 +354,18 @@ def test_a_packed_bed_slows_the_runoff() -> None:
     assert lauter(fed, 900)[-1] == pytest.approx(24.0)
 
 
+def test_nothing_turns_on_a_dead_bus() -> None:
+    """The rake went on turning, and MCC-1 reported its load, while the bus was dead."""
+    fed = brewhouse(autopilot="off")
+    fed.commands["mlt.rake_run"] = True
+    fed.step(1.0)
+    assert fed.values()["brewhouse/mlt.rake_running"] is True and fed.mcc1_kw > 2.0
+    fed.apply_input("power/bus.mcc1.energized", 0.0)
+    fed.step(1.0)
+    assert fed.values()["brewhouse/mlt.rake_running"] is False
+    assert fed.mcc1_kw == 0.0
+
+
 def test_a_splash_of_wort_is_not_a_brew() -> None:
     """A brew counts once a knockout has sent 500 L or more."""
     fed = brewhouse(autopilot="off")

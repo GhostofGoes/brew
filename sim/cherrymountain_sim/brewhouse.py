@@ -760,6 +760,16 @@ class BrewhouseFederate(Federate):
         return self.input("weather/pressure.kpa", 83.4)
 
     @property
+    def powered(self) -> bool:
+        """Whether MCC-1, which feeds the brewhouse's motors, is live."""
+        return self.input("power/bus.mcc1.energized", 1.0) >= 0.5
+
+    @property
+    def rake_running(self) -> bool:
+        """The rake turns when it is commanded and has power."""
+        return self.on("mlt.rake_run") and self.powered
+
+    @property
     def bed_dp_psi(self) -> float:
         """False-bottom differential pressure."""
         if self.proc.grain_kg <= 0:
@@ -787,7 +797,7 @@ class BrewhouseFederate(Federate):
         self.pilot_drove = self.autopilot
         p = self.proc
         dt = wall_dt_s
-        powered = self.input("power/bus.mcc1.energized", 1.0) >= 0.5
+        powered = self.powered
         steam = min(max(self.input("utilities/steam.psig", 15.0) / 12.0, 0.0), 1.0)
         amb_c = f_to_c(self.input("weather/ambient.temp_f", 75.0))
         water_c = f_to_c(self.input("weather/groundwater.temp_f", 58.0))
@@ -919,7 +929,7 @@ class BrewhouseFederate(Federate):
             before_l = p.kettle.liters
             p.overflow_l += p.kettle.add(out, p.mlt.temp_c, p.mlt.plato)
             p.rescale_hops(before_l)
-        rake = self.on("mlt.rake_run")
+        rake = self.rake_running
         if p.runoff_lpm > 0 and not rake:
             p.compaction += 0.0006 * dt
         elif rake:
@@ -1053,7 +1063,7 @@ class BrewhouseFederate(Federate):
             "mlt.runoff_gpm": p.runoff_lpm / LPM_PER_GPM,
             "mlt.sparge_gpm": p.sparge_lpm / LPM_PER_GPM,
             "mlt.rake_height_in": p.rake_in,
-            "mlt.rake_running": self.on("mlt.rake_run"),
+            "mlt.rake_running": self.rake_running,
             "kettle.temp_f": c_to_f(p.kettle.temp_c),
             "kettle.level_pct": p.kettle.level_pct,
             "kettle.ambient_psia": self.ambient_kpa / KPA_PER_PSI,
@@ -1103,10 +1113,12 @@ class BrewhouseFederate(Federate):
     def mcc1_kw(self) -> float:
         """MCC-1 electrical load: mill, auger, rake, wort pump, controls."""
         p = self.proc
+        if not self.powered:
+            return 0.0
         kw = 0.6
         kw += 7.5 * min(p.mill_hz / 60.0, 1.0)
         kw += 1.5 if p.mill_hz > 1 and self.on("mill.auger_run") else 0.0
-        kw += 2.2 if self.on("mlt.rake_run") else 0.0
+        kw += 2.2 if self.rake_running else 0.0
         kw += (
             3.7 * (self.num("knockout.pump_speed_pct") / 100) ** 3
             if p.wort_lpm > 0
