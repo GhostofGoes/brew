@@ -36,11 +36,21 @@ diff --git a/src/python/otsim/io/io.py b/src/python/otsim/io/io.py
 +
 @@ -335,0 +359 @@
 +  signal.signal(signal.SIGTERM, handler)
-@@ -352 +376,2 @@
+@@ -337,5 +361,4 @@
+-  # A reentrant federate can join again after the CPU module restarted the
+-  # module, so when its HELICS thread fails, exit to be restarted. The restart
+-  # takes down every device of the module, so do it only when all of them can
+-  # join again; otherwise a failed device stays stopped as before.
+-  restart = all(device.reentrant for device in devices)
++  # When a HELICS thread fails, exit: cm-federation starts the module again in the
++  # next federation, which it asks for. A failed device would stay stopped otherwise,
++  # and nobody would know.
++  restart = True
+@@ -352 +375,2 @@
 -  # The restart takes down every device, so all of them leave the federation.
 +  # Every device leaves the federation. The broker keeps the messages for a
 +  # federate that ends without this, and at 1000 of them it stops all the others.
-@@ -354,3 +379,4 @@
+@@ -354,3 +378,4 @@
 -  if stopped:
 -    for device in devices:
 -      device.disconnect()
@@ -48,7 +58,7 @@ diff --git a/src/python/otsim/io/io.py b/src/python/otsim/io/io.py
 +
 +  for device in leaving:
 +    device.disconnect()
-@@ -358,2 +384,2 @@
+@@ -358,2 +383,2 @@
 -    for device in devices:
 -      device.thread.join()
 +  for device in leaving:

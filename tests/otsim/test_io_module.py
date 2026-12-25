@@ -2,7 +2,8 @@
 
 The module is the one of the image: ot-sim at the pinned commit (installed by the
 ``cm-bacnet-tests`` hook), with the patch that ``images/cm-otsim.yml`` applies. A real
-broker and two small federates run beside it, each as a process.
+broker and two small federates run beside it, each as a process. One test starts all of
+them through ``cm-federation``, as the range does.
 """
 
 from __future__ import annotations
@@ -39,10 +40,21 @@ OTSIM: Path = installed("otsim")
 ROOT: Path = Path(__file__).resolve().parents[2]
 IMAGE: Path = ROOT / "images" / "cm-otsim.yml"
 BROKER: Path = HELICS / "install" / "bin" / "helics_broker"
+MEMBER: Path = ROOT / "topology" / "phenix-injects" / "sim" / "cm_federation.py"
 #: util.ExitNoRestart of ot-sim's CPU module.
 EXIT_NO_RESTART: int = 101
 #: helics first, as ot-sim's own import order has it (both bring a libzmq).
 IO_MODULE: str = "import helics, sys; from otsim.io.io import main; sys.exit(main())"
+#: The same module with an error in one of its steps.
+BROKEN_MODULE: str = """
+import helics, sys
+from otsim.io import io
+def fail(self, data, ts):
+    if ts > 3:
+        raise RuntimeError("a step failed")
+io.IO.action_subscriptions = fail
+sys.exit(io.main())
+"""
 #: Publishes the time under its own name and prints what it reads from the other.
 PEER: str = """
 import sys, helics as h
@@ -174,10 +186,12 @@ class Federation:
             f"peer {name}",
         )
 
-    def io(self, log: str = "io") -> subprocess.Popen[bytes]:
+    def io(
+        self, log: str = "io", program: str = IO_MODULE
+    ) -> subprocess.Popen[bytes]:
         return self.start(
             log,
-            *(sys.executable, "-c", IO_MODULE, str(self.config)),
+            *(sys.executable, "-c", program, str(self.config)),
             PYTHONPATH=str(self.python),
             RUNTIME_DIRECTORY=str(self.run),
         )
@@ -293,6 +307,65 @@ def test_a_killed_module_does_not_try_to_join_again(federation: Federation) -> N
     again = federation.io("again")
     assert again.wait(20) == EXIT_NO_RESTART
     assert "restart the federation" in federation.log("again")
+    federation.values_pass()
+
+
+def test_a_killed_module_comes_back_in_the_next_federation(
+    federation: Federation,
+) -> None:
+    """The CPU module starts ``cm-federation`` in place of the I/O module, and that one
+    knows that the note about the last federation does not count for the next."""
+    spec = importlib.util.spec_from_file_location("cm_federation", MEMBER)
+    assert spec is not None and spec.loader is not None
+    program = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(program)
+    cm = (sys.executable, "-I", str(MEMBER), "--port", str(free_port()))
+    member = (*cm, "member", "--coordinator", "127.0.0.1")
+    port = str(federation.port)
+    state = str(federation.home / "state.json")
+    env = {
+        "PYTHONPATH": str(federation.python),
+        "RUNTIME_DIRECTORY": str(federation.run),
+    }
+
+    def runs(times: int) -> bool:
+        return federation.log("io").count("entered execution mode") == times
+
+    federation.broker(3)
+    federation.start(
+        "coordinator", *cm, "serve", "--broker-port", port, "--state", state
+    )
+    try:
+        for name, other in ("ab", "ba"):
+            peer = (sys.executable, "-c", PEER, name, other, port)
+            federation.start(name, *member, name, "--", *peer)
+        module = (sys.executable, "-c", IO_MODULE, str(federation.config))
+        io = federation.start("io", *member, "rio", "--", *module, **env)
+        wait_for(lambda: runs(1), "running federation")
+        assert (federation.run / "joined-federation").exists()
+        federation.values_pass()
+        children = Path(f"/proc/{io.pid}/task/{io.pid}/children").read_text()
+        os.kill(int(children.split()[0]), signal.SIGKILL)
+        wait_for(lambda: runs(2), "next federation", 60)
+        federation.values_pass()
+        assert "restart the federation" not in federation.log("io")
+        assert io.poll() is None
+    finally:
+        # The coordinator's broker outlives it, as in the range.
+        if (broker := program.listener(federation.port)) is not None:
+            os.kill(broker, signal.SIGKILL)
+
+
+def test_a_module_whose_federate_failed_ends(federation: Federation) -> None:
+    """ot-sim keeps the process, without its federate. Nobody would see that the device is
+    lost, and ``cm-federation`` starts only what has ended."""
+    federation.configure(MANY)
+    federation.broker(3)
+    federation.peers()
+    io = federation.io(program=BROKEN_MODULE)
+    assert io.wait(60) == 1
+    assert "a step failed" in federation.log("io")
+    time.sleep(10)  # it took its leave: the queue of a lost one would be full by now
     federation.values_pass()
 
 

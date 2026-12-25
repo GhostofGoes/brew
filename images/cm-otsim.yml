@@ -86,7 +86,7 @@ spec:
       cd /usr/local/src/ot-sim || exit 1
       git checkout "$OTSIM_REF"
       test "$(git rev-parse HEAD)" = "$OTSIM_REF"
-      # Three changes to the I/O module. A build fails when the patch no longer applies.
+      # Four changes to the I/O module. A build fails when the patch no longer applies.
       # 1. It sends a value when it changes, and all of them only on every 60th step. The
       #    Modbus server keeps what a client wrote until the next value comes, so a write
       #    that the simulation refuses would read back as accepted for up to a minute, and
@@ -98,7 +98,9 @@ spec:
       # 3. The CPU module starts a dead module again, and HELICS 3.6.1 lets nobody join a
       #    federation twice, nor a running one: the refused try makes the broker drop the
       #    federate that joined first. Do not try, until the service was stopped
-      #    (RuntimeDirectory= below).
+      #    (RuntimeDirectory= below), or cm-federation starts it in another federation.
+      # 4. When its HELICS thread fails, the module goes on without it, and nobody sees that
+      #    the device is lost. End, so that cm-federation can form the next federation.
       # phenix drops the blank lines of these scripts, so the patch has no context lines.
       # tests/integration/otsim-io.patch is a copy for the ci integration image.
       git apply --unidiff-zero <<'EOF'
@@ -140,11 +142,21 @@ spec:
       +
       @@ -335,0 +359 @@
       +  signal.signal(signal.SIGTERM, handler)
-      @@ -352 +376,2 @@
+      @@ -337,5 +361,4 @@
+      -  # A reentrant federate can join again after the CPU module restarted the
+      -  # module, so when its HELICS thread fails, exit to be restarted. The restart
+      -  # takes down every device of the module, so do it only when all of them can
+      -  # join again; otherwise a failed device stays stopped as before.
+      -  restart = all(device.reentrant for device in devices)
+      +  # When a HELICS thread fails, exit: cm-federation starts the module again in the
+      +  # next federation, which it asks for. A failed device would stay stopped otherwise,
+      +  # and nobody would know.
+      +  restart = True
+      @@ -352 +375,2 @@
       -  # The restart takes down every device, so all of them leave the federation.
       +  # Every device leaves the federation. The broker keeps the messages for a
       +  # federate that ends without this, and at 1000 of them it stops all the others.
-      @@ -354,3 +379,4 @@
+      @@ -354,3 +378,4 @@
       -  if stopped:
       -    for device in devices:
       -      device.disconnect()
@@ -152,7 +164,7 @@ spec:
       +
       +  for device in leaving:
       +    device.disconnect()
-      @@ -358,2 +384,2 @@
+      @@ -358,2 +383,2 @@
       -    for device in devices:
       -      device.thread.join()
       +  for device in leaving:
