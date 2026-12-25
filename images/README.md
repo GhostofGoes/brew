@@ -326,7 +326,7 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 - **Pinned versions:** Node.js `22.24.0` (tarball SHA-256
   `d97f6cf3...8de33fa2`, from nodejs.org's `SHASUMS256.txt`); FUXA commit
   `56f9703520a5983b1d446c4e587e1c74ae2b97d7` (the v1.3.6 release); plugins
-  `modbus-serial@8.0.25`, `node-opcua@2.187.34`, `node-snap7@1.0.9`, and
+  `modbus-serial@8.0.25`, `node-opcua@2.190.0`, `node-snap7@1.0.9`, and
   `node-bacnet@0.2.4`. The first two are newer than the versions FUXA's plugin
   manager lists: node-opcua below 2.170 leaks client sockets when the clocks of
   client and server differ (CVE-2026-68904). The other npm dependencies
@@ -335,7 +335,9 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   build updates them. Node-RED holds two copies of `ws` 7.5.10 of its own, which stay;
   the range does not start it (`nodeRedEnabled: false`). The five and what the lockfile does not hold
   (`nodes7` and the plugins' own dependencies) resolve as of `NPM_BEFORE`, so a later build gets the same
-  packages. The lockfile names two third-party mirrors for a third of the packages;
+  packages; `ws` has its own later date, because its fix (8.23.4) is newer. What `npm audit` still
+  reports is in Node-RED, in the mail and HTTP clients of FUXA's notifications and web devices, and in
+  build tools, none of which the range uses. The lockfile names two third-party mirrors for a third of the packages;
   the build rewrites those URLs, so every package comes from `registry.npmjs.org`.
   `sqlite3` and `node-snap7` then fetch a prebuilt binary from GitHub, or compile.
 

@@ -255,12 +255,17 @@ def test_a_pip_line_without_a_constraints_list_names_every_package() -> None:
 def test_fuxa_updates_the_packages_with_known_flaws() -> None:
     """The versions in the lockfile of FUXA 1.3.6 let a guest fill the server's memory."""
     text: str = _script(ROOT / "images" / "cm-fuxa.yml")
-    update: re.Match[str] | None = re.search(
-        r'npm update [^\n]*--before="\$NPM_BEFORE" ([^\n]+)', text
+    updates: list[re.Match[str]] = list(
+        re.finditer(r'npm update [^\n]*--before="\$(NPM|WS)_BEFORE" ([^\n]+)', text)
     )
-    assert update is not None
-    assert {"socket.io-parser", "engine.io", "ws"} <= set(update[1].split())
-    assert text.index("node-bacnet@") < update.start() < text.index("npm prune")
+    updated: dict[str, str] = {name: line[1] for line in updates for name in line[2].split()}
+    assert {"socket.io-parser", "engine.io"} <= updated.keys()
+    # the fix of ws (8.23.4, 2026-12-18) is newer than the date of the others
+    assert updated["ws"] == "WS"
+    dates: dict[str, str] = dict(re.findall(r"^ *(NPM|WS)_BEFORE=([\dTZ:-]+)$", text, re.M))
+    assert dates["NPM"] < "2026-12-18T17:26:21Z" < dates["WS"]
+    for line in updates:
+        assert text.index("node-bacnet@") < line.start() < text.index("npm prune")
 
 
 def test_the_projects_fit_in_the_requests_that_fuxa_takes() -> None:
