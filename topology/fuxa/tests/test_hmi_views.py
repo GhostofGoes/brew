@@ -118,7 +118,7 @@ def test_the_kit_refuses_a_control_on_a_read_only_tag() -> None:
     tag = builder.PlantTag(id="t_x", name="X.Y.PV", label="x", type="Int16", access="read")
     canvas = hmi_kit.Canvas("Test", {"X.Y.PV": tag}, 100, 100)
     with pytest.raises(SystemExit, match="not read-write"):
-        canvas.entry(0, 0, "X.Y.PV", 0, 1)
+        canvas.entry(0, 0, "X.Y.PV")
     with pytest.raises(SystemExit, match="not read-write"):
         canvas.button(0, 0, 10, 10, "Go", "X.Y.PV", 1)
 
@@ -136,6 +136,21 @@ def test_a_setpoint_box_shows_a_scaled_value_with_its_digits(built: tuple[str, s
             tag: dict[str, Any] = tags[item["property"]["variableId"]]
             if (tag.get("divisor") or 1) > 1:
                 assert item["property"]["ranges"][0]["fractionDigits"] >= 1, f'{view["name"]}: {tag["name"]}'
+
+
+def test_an_input_box_takes_what_the_range_of_its_tag_allows(built: tuple[str, str, dict[str, Any]]) -> None:
+    """The PLC holds a setpoint inside the range of its tag (sim/tests/test_plc_setpoints.py).
+    A box with wider limits would take a value that the PLC then replaces, and a box
+    with narrower ones refuses a value that the points table takes."""
+    variant, host, _project = built
+    tags: dict[str, dict[str, Any]] = plant_tags(variant, host)
+    for view in graphics(*built):
+        for item in view["items"].values():
+            if item["type"] != "svg-ext-html_input":
+                continue
+            tag: dict[str, Any] = tags[item["property"]["variableId"]]
+            options: dict[str, Any] = item["property"]["options"]
+            assert [options["min"], options["max"]] == tag["range"], f'{view["name"]}: {tag["name"]}'
 
 
 def test_the_process_scada_operates_nothing_in_the_building() -> None:
