@@ -8,11 +8,14 @@ same bug in another.
 
 from __future__ import annotations
 
+import fnmatch
 import ipaddress
+import itertools
 import json
 import math
 from collections import defaultdict
-from typing import Any
+from collections.abc import Collection, Iterable
+from typing import Any, get_args
 
 import yaml
 
@@ -35,7 +38,9 @@ from plantgen.model import (
     MODBUS_IO_ROLES,
     PRIORITIES,
     RATIONALE_FIELDS,
+    HostRole,
     Plant,
+    PlantFile,
     is_analog,
 )
 
@@ -49,6 +54,7 @@ def plant_checks(plant: Plant, alloc: Allocation) -> list[str]:
     """Checks on the database and allocation (run before rendering)."""
     errors: list[str] = []
     for check in (
+        names_exist,
         unique_names,
         owners,
         unbound_points,
@@ -73,6 +79,93 @@ def file_checks(plant: Plant, alloc: Allocation, files: dict[str, str]) -> list[
     errors += fuxa_agrees(plant, alloc, files)
     errors += helics_closed(plant, files)
     return errors
+
+
+def names_exist(plant: Plant, alloc: Allocation) -> list[str]:
+    """Every host, VLAN, federate, variant, unit, area, and role that plant.yaml
+    names is defined in it, and every FUXA tag pattern matches a tag.
+
+    The names are looked up in the whole file, not in the variant. A renderer
+    leaves out what the variant lacks, so it leaves out a misspelled name too,
+    and a whole PLC could be missing from the SCADA tags with no error.
+    """
+    pf = plant.file
+    errs: list[str] = []
+
+    def known(
+        where: str, kind: str, names: Iterable[str | None], have: Collection[str]
+    ) -> None:
+        errs.extend(
+            f"{where}: unknown {kind} {n!r}"
+            for n in names
+            if n is not None and n not in have
+        )
+
+    roles = get_args(HostRole.__value__)
+    units = {u.id for a in pf.areas for u in a.units}
+    for alias, net in pf.networks.items():
+        known(f"networks.{alias}", "host", [net.gateway], pf.hosts)
+    for name, fed in pf.federates.items():
+        where = f"federates.{name}"
+        known(where, "host", [fed.host], pf.hosts)
+        publishers = [i.key.split("/")[0] for i in fed.inputs]
+        known(f"{where}.inputs", "federate", publishers, pf.federates)
+        for io in (*fed.outputs, *fed.inputs):
+            known(f"{where} {io.key}", "variant", io.variants or [], pf.variants)
+    for load in pf.loads:
+        known(f"loads.{load.name}", "federate", [load.federate], pf.federates)
+    for name, points in pf.device_types.items():
+        writers = [p.written_by for p in points.values()]
+        known(f"device_types.{name}", "host", writers, pf.hosts)
+    readable = _tags_by_host(pf)
+    for name, host in pf.hosts.items():
+        where = f"hosts.{name}"
+        known(where, "VLAN", [i.vlan for i in host.interfaces.values()], pf.networks)
+        known(where, "federate", [host.federate], pf.federates)
+        known(f"{where}.upstream", "host", host.upstream, pf.hosts)
+        for src in host.fuxa or []:
+            known(f"{where}.fuxa", "host", [src.host], pf.hosts)
+            for pattern in src.tags if src.host in pf.hosts else []:
+                if not fnmatch.filter(readable[src.host], pattern):
+                    errs.append(f"{where}.fuxa: {pattern!r} matches no tag of {src.host}")
+    if pf.soh is not None:
+        known("soh.skip_hosts", "host", pf.soh.skip_hosts, pf.hosts)
+        known("soh.profiles", "role", pf.soh.profiles, roles)
+        known("soh.host_profiles", "host", pf.soh.host_profiles, pf.hosts)
+        ends = [h for c in pf.soh.conduits for h in (c.src, c.dst)]
+        known("soh.conduits", "host", ends, pf.hosts)
+    if pf.scorch is not None:
+        for run, targets in pf.scorch.captures.items():
+            captured = [t.partition("|")[0] for t in targets]
+            known(f"scorch.captures.{run}", "host", captured, pf.hosts)
+    if pf.snapshot is not None:
+        known("snapshot", "federate", [pf.snapshot.federate], pf.federates)
+    for name, spec in pf.variants.items():
+        where = f"variants.{name}"
+        known(f"{where}.areas", "area", spec.areas, {a.id for a in pf.areas})
+        known(f"{where}.host_overrides", "host", spec.host_overrides, spec.hosts)
+        known(f"{where}.sim.initial_state", "unit", spec.sim.initial_state, units)
+        known(f"{where}.federate_sim", "federate", spec.federate_sim, pf.federates)
+        known(f"{where}.ntp.roles", "role", spec.ntp.roles, roles)
+        wazuh = spec.app.get("wazuh") or {}
+        agents = [wazuh.get("manager"), *wazuh.get("agents", [])]
+        known(f"{where}.app.wazuh", "host", agents, pf.hosts)
+    return errs
+
+
+def _tags_by_host(pf: PlantFile) -> dict[str, list[str]]:
+    """Every tag name of the file, by the host that FUXA polls for it: the
+    area's PLC, or the BACnet controller of an area without one."""
+    out: dict[str, list[str]] = defaultdict(list)
+    for area in pf.areas:
+        for unit in area.units:
+            owner = area.plc or unit.rio or area.rio or ""
+            for t in unit.tags:
+                name = f"{area.id}.{unit.id}.{t.id}"
+                bit = name.rpartition(".")[0]
+                out[owner].append(name)
+                out[owner] += [f"{bit}.ALM_{a.kind.upper()}" for a in t.alarms]
+    return out
 
 
 def unique_names(plant: Plant, alloc: Allocation) -> list[str]:
@@ -160,7 +253,8 @@ def ranges_fit(plant: Plant, alloc: Allocation) -> list[str]:
 
 
 def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
-    """Every alarm has kind, limit, priority, cause, consequence, action, time."""
+    """Every alarm has kind, limit, priority, cause, consequence, action, time,
+    and can come on and clear."""
     errs = []
     names = {t.name for t in plant.tags}
     for a in plant.alarms:
@@ -181,6 +275,17 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
                 errs.append(f"{where}: deviation needs an existing setpoint tag")
             elif a.limit <= 0:
                 errs.append(f"{where}: deviation limit must be positive")
+            elif a.deadband > a.limit:
+                errs.append(f"{where}: deadband {a.deadband} never lets it clear")
+            else:
+                # The PLC subtracts the two registers as they are.
+                sp = plant.tag(a.setpoint)
+                counts = [(t.scaling, t.signed, t.units) for t in (src, sp)]
+                if counts[0] != counts[1]:
+                    errs.append(
+                        f"{where}: {a.setpoint} has another scaling or unit than "
+                        f"{a.source}"
+                    )
         elif a.kind == "state":
             if not is_analog(src.type) and a.limit not in (0.0, 1.0):
                 errs.append(f"{where}: a bit's state alarm limit must be 0 or 1")
@@ -188,6 +293,12 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
             errs.append(f"{where}: {a.kind} alarms need an analog source")
         elif src.range and not src.range[0] <= a.limit <= src.range[1]:
             errs.append(f"{where}: limit {a.limit} outside range {src.range}")
+        elif src.range and not (
+            src.range[0] <= a.limit - a.deadband
+            if a.kind in ("high", "highhigh")
+            else a.limit + a.deadband <= src.range[1]
+        ):
+            errs.append(f"{where}: deadband {a.deadband} never lets it clear")
         if a.suppress is not None:
             if a.suppress not in names:
                 errs.append(f"{where}: suppression tag {a.suppress} does not exist")
@@ -201,6 +312,27 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
         if key in seen:
             errs.append(f"alarm {a.name}: second {a.kind} alarm on {a.source}")
         seen[key] = a.name
+    limits: dict[str, dict[str, float]] = defaultdict(dict)
+    for a in plant.alarms:
+        limits[a.source][a.kind] = a.limit
+    for source, by_kind in limits.items():
+        have = [k for k in ("lowlow", "low", "high", "highhigh") if k in by_kind]
+        for below, above in itertools.pairwise(have):
+            if not by_kind[below] < by_kind[above]:
+                errs.append(
+                    f"alarms of {source}: {below} limit {by_kind[below]} is not "
+                    f"below the {above} limit {by_kind[above]}"
+                )
+    used = {
+        a.rationale
+        for area in plant.file.areas
+        for unit in area.units
+        for t in unit.tags
+        for a in t.alarms
+    }
+    for name in plant.file.alarm_rationale:
+        if name not in used:
+            errs.append(f"alarm_rationale.{name}: no alarm uses it")
     return errs
 
 

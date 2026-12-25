@@ -365,12 +365,18 @@ slice it has:
 `plantgen` runs these on every generation, and the tests run them on every
 variant ([DESIGN.md §17](../../../docs/DESIGN.md#17-testing-and-validation)):
 
+- Every name that plant.yaml refers to exists in it (hosts, VLANs, areas, units,
+  federates, variants, and roles), and every FUXA tag pattern matches a tag. The
+  whole file counts, because a variant leaves out what it does not have.
 - Unique tag names; every tag has an owner (a PLC, or the BACnet controller);
   every field point is bound to exactly one tag.
 - Analog ranges fit `uint16` (or `int16` for signed points) after scaling.
 - Every alarm is rationalized (priority, cause, consequence, action, response
   time), has a limit inside its range, at most one alarm per kind per tag,
-  and an existing suppression bit of the same owner.
+  and an existing suppression bit of the same owner. It can clear: the limit
+  less the deadband is inside the range. The limits of one tag are in order
+  (lowlow, low, high, highhigh), a setpoint has the scaling and unit of its PV,
+  and every `alarm_rationale` entry is used.
 - No register gaps in any block; ot-sim, modbus_master, modbus_slave, and
   FUXA addresses agree, each re-derived from the rendered files; BACnet
   instances agree between the app block, the FUXA tags, and the object table.

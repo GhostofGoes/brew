@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from cherrymountain_sim.federate import CellarFederate, HelicsConfig
+from cherrymountain_sim.federate import CellarFederate, HelicsConfig, build
 
 HELICS_JSON: Path = (
     Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "ci" / "helics.json"
@@ -111,3 +113,25 @@ def test_initial_state_from_config(fed: CellarFederate) -> None:
     assert fvs["FV103"].state is not None and fvs["FV103"].state.hop_extract > 0
     assert fvs["FV104"].gravity_plato < 4.0
     assert fvs["FV101"].gravity_plato > fvs["FV102"].gravity_plato
+
+
+def unread(given: dict[str, Any], used: dict[str, Any], path: str = "") -> Iterator[str]:
+    """The settings of ``given`` that the settings model did not take."""
+    for key, value in given.items():
+        if key not in used:
+            yield f"{path}{key}"
+        elif isinstance(value, dict):
+            yield from unread(value, used[key], f"{path}{key}.")
+
+
+@pytest.mark.parametrize("variant", ["ci", "full", "lite"])
+def test_every_sim_setting_of_plant_yaml_is_one_the_federate_reads(variant: str) -> None:
+    """A federate ignores a setting it does not know, because an older cm-sim image
+    must run a newer helics.json. So a misspelled one leaves the model on its default,
+    and only this test sees it."""
+    config = HelicsConfig.load(HELICS_JSON.parents[1] / variant / "helics.json")
+    for name, cfg in config.federates.items():
+        settings = build(config, name).settings
+        assert not list(unread(cfg.sim, settings.model_dump())), name
+        if cfg.sim:
+            assert list(unread({**cfg.sim, "demand_traget_kw": 1}, settings.model_dump())) == ["demand_traget_kw"]

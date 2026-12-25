@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import json
+import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -488,6 +490,120 @@ def test_detects_unknown_suppression_tag(tmp_path: Path) -> None:
     stm = next(u for u in area["units"] if u["id"] == "STM")
     stm["tags"][0]["alarms"][0]["suppress"] = "HS09.CMD"
     with pytest.raises(PlantError, match="suppression tag UTL.STM.HS09.CMD"):
+        generate(write_plant(tmp_path, data), "full")
+
+
+Mutation = Callable[[dict[str, Any]], object]
+
+
+def _tag(data: dict[str, Any], area: str, unit: str, tag: str) -> dict[str, Any]:
+    """One tag of the raw plant.yaml data, for mutation."""
+    units = next(a for a in data["areas"] if a["id"] == area)["units"]
+    tags = next(u for u in units if u["id"] == unit)["tags"]
+    return next(t for t in tags if t["id"] == tag)
+
+
+def _alarm(data: dict[str, Any], area: str, unit: str, tag: str, kind: str) -> dict[str, Any]:
+    alarms = _tag(data, area, unit, tag)["alarms"]
+    return next(a for a in alarms if a["kind"] == kind)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d["hosts"]["scada-fuxa"]["fuxa"][4].update(host="plc-powr"), "unknown host 'plc-powr'"),
+        (
+            lambda d: d["hosts"]["scada-fuxa"]["fuxa"][5]["tags"].append("FAC.VNET.*"),
+            "'FAC.VNET.*' matches no tag of bas-vent",
+        ),
+        (lambda d: d["hosts"]["historian"]["interfaces"]["IF0"].update(vlan="OSP"), "unknown VLAN 'OSP'"),
+        (lambda d: d["hosts"]["plc-power"]["interfaces"]["IF0"].update(vlan="OSP"), "unknown VLAN 'OSP'"),
+        (lambda d: d["soh"]["conduits"][0].update(src="hmi-brewhuose"), "unknown host 'hmi-brewhuose'"),
+        (lambda d: d["soh"]["conduits"][0].update(dst="scada-fuxxa"), "unknown host 'scada-fuxxa'"),
+        (lambda d: d["soh"]["skip_hosts"].append("fw-edgy"), "unknown host 'fw-edgy'"),
+        (lambda d: d["soh"]["host_profiles"].update({"ot-scv": {}}), "unknown host 'ot-scv'"),
+        (lambda d: d["soh"]["profiles"].update({"scda": {}}), "unknown role 'scda'"),
+        (
+            lambda d: d["scorch"]["captures"]["cellar-co2-leak"].append("bas-vnet|IF0"),
+            "unknown host 'bas-vnet'",
+        ),
+        (
+            lambda d: d["variants"]["full"]["app"]["wazuh"]["agents"].append("historain"),
+            "unknown host 'historain'",
+        ),
+        (
+            lambda d: d["federates"]["cellar"]["outputs"][0].update(variants=["ci", "full", "lite", "light"]),
+            "unknown variant 'light'",
+        ),
+        (
+            lambda d: d["variants"]["full"]["federate_sim"].update({"utility": {}}),
+            "unknown federate 'utility'",
+        ),
+        (
+            lambda d: d["variants"]["full"]["sim"]["initial_state"].update({"FV140": {"phase": "empty"}}),
+            "unknown unit 'FV140'",
+        ),
+        (lambda d: d["variants"]["full"]["areas"].append("PWN"), "PWN"),
+    ],
+)
+def test_detects_a_misspelled_name(tmp_path: Path, mutate: Mutation, message: str) -> None:
+    """A renderer leaves out what a variant lacks, so a name that exists nowhere
+    must be an error: a whole PLC could be missing from the SCADA tags."""
+    data = raw()
+    mutate(data)
+    with pytest.raises(PlantError, match=re.escape(message)):
+        generate(write_plant(tmp_path, data), "full")
+
+
+def test_a_name_of_another_variant_is_no_error(tmp_path: Path) -> None:
+    """ci lacks most hosts; their conduits, sources, and captures are left out."""
+    data = raw()
+    assert "bas-vent" not in data["variants"]["ci"]["hosts"]
+    generate(write_plant(tmp_path, data), "ci")
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda d: _tag(d, "CEL", "FV101", "TT01.SP").update(scaling=1),
+            "CEL.FV101.TT01.SP has another scaling or unit than CEL.FV101.TT01.PV",
+        ),
+        (
+            lambda d: _tag(d, "CEL", "FV101", "TT01.SP").update(units="degC"),
+            "CEL.FV101.TT01.SP has another scaling or unit than CEL.FV101.TT01.PV",
+        ),
+        (
+            lambda d: _alarm(d, "CEL", "FV101", "TT01.PV", "deviation").update(deadband=2.5),
+            "deadband 2.5 never lets it clear",
+        ),
+        (
+            lambda d: _alarm(d, "PWR", "BESS", "TT01.PV", "high").update(deadband=900),
+            "deadband 900.0 never lets it clear",
+        ),
+        (
+            lambda d: _alarm(d, "UTL", "WWN", "AT01.PV", "low").update(deadband=8.5),
+            "deadband 8.5 never lets it clear",
+        ),
+        (
+            lambda d: _alarm(d, "UTL", "WWN", "AT01.PV", "low").update(limit=9.5),
+            "alarms of UTL.WWN.AT01.PV: low limit 9.5 is not below the high limit 9.0",
+        ),
+        (
+            lambda d: _alarm(d, "PWR", "BESS", "TT01.PV", "highhigh").update(limit=100),
+            "alarms of PWR.BESS.TT01.PV: high limit 122.0 is not below the highhigh limit 100.0",
+        ),
+        (
+            lambda d: d["alarm_rationale"].update(spare=dict(d["alarm_rationale"]["fv-temp-high"])),
+            "alarm_rationale.spare: no alarm uses it",
+        ),
+    ],
+)
+def test_detects_an_alarm_that_cannot_work(tmp_path: Path, mutate: Mutation, message: str) -> None:
+    """The PLC compares raw registers and clears at the limit less the deadband."""
+    data = raw()
+    mutate(data)
+    with pytest.raises(PlantError, match=re.escape(message)):
         generate(write_plant(tmp_path, data), "full")
 
 
