@@ -3178,9 +3178,9 @@ routed but ignored, and the start view opens instead.
   - the pv-inverter `min(site_limit, utility_limit)` rule
   - relay-main overcurrent trip
 
-  In the current build the first three live in the simulation federates (the
+  In the current build all four live in the simulation federates (the
   chiller staging in `utilities`, the BAS interlocks in `building`, and the PV
-  limit in `power`). The ot-sim `logic` blocks are [future work](FUTURE_WORK.md#control-and-safety)
+  limit and the overcurrent trip in `power`). The ot-sim `logic` blocks are [future work](FUTURE_WORK.md#control-and-safety)
   ([§9.6](#96-implementation-status-and-validation)).
 - **Serial.** ot-sim supports Modbus RTU natively, as master and as server: a
   `<serial>` block (`device`, `baud-rate`, `data-bits`, `stop-bits`, `parity`,

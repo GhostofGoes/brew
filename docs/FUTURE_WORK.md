@@ -205,7 +205,7 @@ start.
   ([§6.8](DESIGN.md#68-confined-space-entry-lockout)).
 - **Device logic in ot-sim `logic` blocks:** chiller staging, the BAS
   controllers' local interlocks, the PV limit, and the main relay's
-  overcurrent trip. The first three run in the federates today
+  overcurrent trip. All four run in the federates today
   ([§12.3](DESIGN.md#123-ot-sim-field-devices)).
 - **The lauter as a control loop.** plc-brewhouse holds the runoff valve at
   60 % and opens the sparge on the tun's level, so a packed bed slows the
