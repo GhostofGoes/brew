@@ -1,7 +1,7 @@
 # cm-viz: the white cell's 3D view
 
 A GRFICS-style view of the plant in which attacks have visible physical
-consequences ([DESIGN.md §15.10](../docs/DESIGN.md#1510-white-cell-3d-view-cm-viz),
+consequences ([DESIGN.md §15.10](../docs/range/cm-viz.md),
 which records what the retired viz3d spike found). It shows **ground truth**, so it
 is for the white cell: never route it through Guacamole or show it to trainees
 without a white-cell decision.
@@ -57,7 +57,7 @@ harness fills it (the published field values, which a scenario can freeze to
 stand in for a replay). In the range it is not connected yet: the page says
 so, and FUXA (its own autotunnel) goes in a window beside it. A relay that
 reads the historian through a cc tunnel is
-[future work](../docs/FUTURE_WORK.md#the-white-cells-3d-view).
+[future work](../docs/development/roadmap.md#the-white-cells-3d-view).
 
 Page options: `?scene=cellar|fermenters|power`, `?view=truth|operator`,
 `?fps=N` (default 15, `0` uncapped), `?dpr=N` (pixel ratio, default 1), `?aa=1`
@@ -112,7 +112,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[local]' -e ../sim
 In the range, `cm-viz.service` on sim-ctl runs
 `python -m cherrymountain_viz --source simctl`. Open it at
 `http://localhost:18090` with `phenix-tunneler` running
-([USER_GUIDE.md](../USER_GUIDE.md#8-connect-from-your-own-computer)); on the
+([USER_GUIDE.md](../docs/get-started/connect.md)); on the
 phenix host itself, find the host port with `cc tunnel list sim-ctl` (guest
 port 8090), as for Grafana and the event API.
 

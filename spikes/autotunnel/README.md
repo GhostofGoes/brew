@@ -7,7 +7,7 @@
 > checks of a VM restart, a guest reboot, a late VM, and a CLI-started
 > experiment fail on that branch. Commit `ce11c193` on the fork's unmerged branch
 > `feat-coffee-follow-ups` has a new loop. The command for a lost tunnel is in
-> [DESIGN §15.3](../../docs/DESIGN.md#153-topology-modules-and-variants).
+> [DESIGN §15.3](../../docs/range/phenix.md#variants).
 
 **Question.** Can the host (and white-cell tooling on it) reach the in-range
 services (FUXA, Grafana, event API, OpenSearch, Malcolm, Wazuh) through

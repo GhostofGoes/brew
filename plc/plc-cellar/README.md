@@ -1,7 +1,7 @@
 # plc-cellar program (ci variant)
 
 IEC 61131-3 Structured Text for the cellar PLC ([DESIGN.md
-12.1](../../docs/DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
+12.1](../../docs/range/control.md)).
 
 | File | Purpose |
 |---|---|
@@ -79,7 +79,7 @@ the repository's 4096 KB `check-added-large-files` limit either way.
 
 `tests/integration/ci_slice_docker.sh` uploads this ZIP to an OpenPLC v4.3.2
 runtime and checks the running program (see
-[Regenerate and test](../../README.md#regenerate-and-test)).
+[Regenerate and test](../../docs/development/regenerate.md)).
 
 The Editor still works for hand changes: create a v4 project, import the two
 function blocks and the program from `build/plc-cellar-full.st`, and export the

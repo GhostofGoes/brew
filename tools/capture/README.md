@@ -1,7 +1,7 @@
 # Capture scripts for the Examples section
 
 These scripts take the screenshots in [the Examples section of the
-README](../../../README.md#examples). Every picture is real software showing the
+README](../../docs/reference/screenshots.md). Every picture is real software showing the
 range's real files; the scripts draw nothing. What is staged is data, and each
 caption in the README says which.
 

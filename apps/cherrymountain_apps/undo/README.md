@@ -2,7 +2,7 @@
 
 SCORCH component that takes back what a run left in minimega: it clears the
 `qos` impairments and stops the `pcap` captures that the run started
-([DESIGN.md 15.6](../../../docs/DESIGN.md#156-scorch-pipelines)).
+([DESIGN.md 15.6](../../../docs/range/phenix.md#scorch-pipelines)).
 
 ```
 type:   undo

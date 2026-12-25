@@ -1,7 +1,7 @@
 # CherryMountain Brewery phenix apps
 
 The topology's own phenix software
-([DESIGN.md 16](../docs/DESIGN.md#16-new-and-extended-software)), one Python
+([DESIGN.md 16](../docs/development/software.md)), one Python
 package with three executables:
 
 | Executable | What | README |
@@ -59,7 +59,7 @@ docker build --build-arg PHENIX_IMAGE=phenix:cherrymountain \
 [tests/integration/phenix_image.sh](../tests/integration/phenix_image.sh) builds the
 image and runs the app's `configure` and `pre-start` stages in it, on the default base
 or on the one in `PHENIX_IMAGE`. The phenix image workflow runs it for each change of
-`apps/`. [USER_GUIDE.md](../USER_GUIDE.md) has the whole sequence. The package needs
+`apps/`. [USER_GUIDE.md](../docs/get-started/index.md) has the whole sequence. The package needs
 nothing from the fork: where the fork has a helper upstream lacks
 (`utils.is_headnode`), the package falls back.
 
