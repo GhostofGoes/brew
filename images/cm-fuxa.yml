@@ -6,7 +6,7 @@
 # scripts are ours.
 #   phenix config create images/cm-fuxa.yml
 #   phenix image build -o <dir> -c -x cm-fuxa
-#   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-fuxa.qc2
+#   phenix image inject-miniexe /opt/minimega/bin/miniccc <dir>/cm-fuxa.qc2
 # inject-miniexe adds miniccc, which SoH, cc, and SCORCH need (DESIGN.md 15.7).
 
 apiVersion: phenix.sandia.gov/v1
