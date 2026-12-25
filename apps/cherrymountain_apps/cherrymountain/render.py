@@ -1286,7 +1286,8 @@ def guacamole_sql(ctx: Context, md: GuacamoleHost, salt: bytes) -> str:
 
     Guacamole stores ``SHA-256(password + uppercase hex(salt))``, so only the
     salted hash is written. Runs after the stock schema (initdb order 50).
-    TODO(verify): against the cm-guacamole image's pinned schema version.
+    Checked by applying it to the schema of the images that
+    docker-compose.yml pins (DESIGN.md 19).
     """
     password: str = ctx.creds.guacamole_password.get_secret_value()
     digest: str = hashlib.sha256((password + salt.hex().upper()).encode()).hexdigest()

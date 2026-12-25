@@ -5,8 +5,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import struct
+import urllib.error
 from pathlib import Path
+from types import SimpleNamespace
+from typing import ClassVar
 
 import cm_plc_tool
 import cm_vendor_session
@@ -16,6 +20,12 @@ import pytest
 from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
 
 RIDGELINE: Path = INJECTS / "guacamole/ridgeline.env"
+
+#: What the user guide says its Modbus examples for the EWS read and write.
+MODBUS_EXAMPLES: dict[tuple[str, str, int], str] = {
+    ("10.20.10.12", "input", 101): "CEL.FV101.TT01.PV",
+    ("10.20.10.12", "holding", 114): "CEL.BBT201.TT01.SP",
+}
 
 
 def test_totp_matches_the_rfc_6238_vector() -> None:
@@ -199,6 +209,25 @@ def test_plc_tool_validates_the_target() -> None:
         cm_plc_tool.Plc(name="plc-cellar", host="plc-cellar.example.com")
 
 
+def test_the_guides_modbus_examples_reach_the_values_they_name(repo: Path) -> None:
+    """A register that moved, or a setpoint that the PLC program writes itself on every scan (the
+    fermenters follow their profile), would make a person believe that the write path is broken."""
+    guide = (repo / "USER_GUIDE.md").read_text()
+    spaces = {"3": "input", "4": "holding"}
+    examples = {
+        (host, spaces[table], int(register))
+        for table, register, host in re.findall(r"mbpoll -m tcp -a 1 -0 -1 -t (\d) -r (\d+) ([\d.]+)", guide)
+    }
+    assert examples == set(MODBUS_EXAMPLES)
+    generated = json.loads((repo / "topology/plant/generated/full/registers.json").read_text())
+    registers = {(r["slave_space"], r["slave_pdu_address"]): r["tag"] for r in generated["registers"] if r["plc"] == "plc-cellar"}
+    for (_, space, address), tag in MODBUS_EXAMPLES.items():
+        assert registers[space, address] == tag
+    program = (repo / "plc/plc-cellar/plc-cellar-plant.st").read_text()
+    writes = re.findall(r"^\s*CEL_BBT201_TT01_SP := (.*);", program, re.M)
+    assert writes and all(value.isdigit() or "CEL_BBT201_TT01_SP" in value for value in writes), "not the operator's setpoint"
+
+
 def test_plc_tool_log_line_matches_the_wazuh_decoder() -> None:
     sample = next(line for line in (INJECTS / "wazuh/samples.txt").read_text().splitlines() if "plc_upload" in line)
     assert "event=plc_upload plc=plc-cellar host=10.20.10.12 user=ridgeline" in sample
@@ -222,8 +251,8 @@ class FakeRuntime(cm_plc_tool.Runtime):
 
 
 def test_a_stale_success_right_after_upload_is_not_trusted() -> None:
-    """compilation-status may still show the previous build's SUCCESS after an
-    upload; the tool waits for this build's busy state before it believes one."""
+    """The pinned runtime shows no state of the previous build after an accepted upload.
+    The tool still waits for a busy state, in case another version does."""
     runtime = FakeRuntime(['{"status": "SUCCESS"}', '{"status": "SUCCESS"}', '{"status": "COMPILING"}', '{"status": "SUCCESS"}'])
     runtime.wait_compiled(timeout=10)
     assert runtime.polls == 4
@@ -281,3 +310,212 @@ def test_a_timeout_mid_frame_does_not_desync_the_reader() -> None:
         ws.receive()
     assert ws.receive() == (0x1, big)
     assert ws.receive() == (0x1, b"0.,1.")
+
+
+def server_frame(first: int, payload: bytes) -> bytes:
+    """A frame as the server sends it: not masked. ``first`` is the FIN bit and the opcode."""
+    if len(payload) < 126:
+        return bytes([first, len(payload)]) + payload
+    return bytes([first, 126]) + struct.pack(">H", len(payload)) + payload
+
+
+def reader(chunks: list[bytes | None]) -> cm_vendor_session.WebSocket:
+    ws = object.__new__(cm_vendor_session.WebSocket)
+    ws.buffer = b""
+    ws.sock = ChunkedSocket(chunks)  # type: ignore[assignment]
+    return ws
+
+
+def test_a_message_in_fragments_is_read_as_one() -> None:
+    """Tomcat sends a text message above 8192 bytes as a TEXT frame that is not final and
+    CONTINUATION frames, and Guacamole's tunnel makes such messages from any real desktop.
+    A ping and a timeout can fall between two fragments, and a fragment can end inside a character."""
+    encode = cm_vendor_session.encode_instruction
+    message = (encode("blob", "1", "A" * 8064) + encode("name", "1", "Zürich") + encode("sync", "12345")).encode()
+    cut = message.index("ü".encode()) + 1
+    ws = reader(
+        [
+            server_frame(0x01, message[:cut]),
+            server_frame(0x89, b"are you there"),
+            None,
+            server_frame(0x00, message[cut : cut + 4]) + server_frame(0x80, message[cut + 4 :]),
+            server_frame(0x81, b"4.sync,3.678;"),
+        ]
+    )
+    assert ws.receive() == (0x9, b"are you there")
+    with pytest.raises(TimeoutError):
+        ws.receive()
+    opcode, payload = ws.receive()
+    assert (opcode, payload) == (0x1, message)
+    assert [i[0] for i in cm_vendor_session.decode_instructions(payload.decode())] == ["blob", "name", "sync"]
+    assert ws.receive() == (0x1, b"4.sync,3.678;")
+
+
+def test_a_fragment_out_of_order_is_an_error() -> None:
+    with pytest.raises(OSError, match="out of order"):
+        reader([server_frame(0x80, b"4.sync,3.678;")]).receive()
+    ws = reader([server_frame(0x01, b"4.sync,"), server_frame(0x81, b"4.sync,3.678;")])
+    with pytest.raises(OSError, match="out of order"):
+        ws.receive()
+
+
+class Clock:
+    """Stands in for the time module: sleeping and waiting on a socket move it."""
+
+    def __init__(self, now: float) -> None:
+        self.now: float = now
+
+    def time(self) -> float:
+        return self.now
+
+    monotonic = time
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def hold(monkeypatch: pytest.MonkeyPatch, messages: list[tuple[int, bytes]], seconds: float) -> tuple[str, float]:
+    """hold_session on a socket that gives one message each second, then only timeouts."""
+    clock = Clock(1000.0)
+
+    class ScriptedSocket:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            self.sock = self
+
+        def settimeout(self, value: float) -> None:
+            self.timeout: float = value
+
+        def receive(self) -> tuple[int, bytes]:
+            if not messages:
+                clock.now += self.timeout
+                raise TimeoutError
+            clock.now += 1
+            return messages.pop(0)
+
+        def send(self, opcode: int, payload: bytes) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(cm_vendor_session, "WebSocket", ScriptedSocket)
+    monkeypatch.setattr(cm_vendor_session, "time", clock)
+    return cm_vendor_session.hold_session("https://10.10.20.11", "t", "postgresql", "1", seconds, None)  # type: ignore[arg-type]
+
+
+def test_a_session_that_the_server_ends_early_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The step's evidence is a session of --hold seconds, so a screen that drew once is not enough."""
+    started = [(0x1, b"0.,6.tunnel;"), (0x1, b"4.sync,3.123;")]
+    for end in ((0x8, b"\x03\xe8"), (0x1, b"10.disconnect;")):
+        with pytest.raises(ConnectionError, match="ended the session after 3 s of 45 s"):
+            hold(monkeypatch, [*started, end], 45)
+
+
+def test_a_full_session_reports_the_time_it_was_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 2 s of messages, then nine 5 s timeouts: the loop ends at the first one past 45 s.
+    # A ping's payload is not a Guacamole instruction.
+    messages = [(0x1, b"0.,6.tunnel;4.sync,3.123;"), (0x9, b"any.bytes")]
+    assert hold(monkeypatch, messages, 45) == ("tunnel", 47.0)
+
+
+def refusing_server(monkeypatch: pytest.MonkeyPatch, used: set[str], status: int = 400) -> list[str]:
+    """request_json of a Guacamole that takes each code once. Returns the list of codes it gets."""
+    codes: list[str] = []
+
+    def request_json(url: str, context: object, data: dict[str, str]) -> dict[str, str]:
+        codes.append(data["guac-totp"])
+        if status != 400 or codes[-1] in used:
+            raise urllib.error.HTTPError(url, status, "", None, None)  # type: ignore[arg-type]
+        return {"authToken": "token"}
+
+    monkeypatch.setattr(cm_vendor_session, "request_json", request_json)
+    return codes
+
+
+def test_a_used_code_is_not_sent_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Guacamole takes each code once. After a sign-in with --totp in the browser, the script has to
+    wait for the next 30 s step: the same code again is one more failure in the log that Wazuh reads."""
+    vendor = cm_vendor_session.Vendor.from_file(RIDGELINE)
+    clock = Clock(3010.0)
+    monkeypatch.setattr(cm_vendor_session, "time", clock)
+    codes = refusing_server(monkeypatch, {cm_vendor_session.totp(vendor.VENDOR_TOTP_SECRET, 3010.0)})
+    assert cm_vendor_session.sign_in("https://10.10.20.11", vendor, None) == {"authToken": "token"}  # type: ignore[arg-type]
+    assert codes == [cm_vendor_session.totp(vendor.VENDOR_TOTP_SECRET, at) for at in (3010.0, 3030.0)]
+    assert clock.now == 3032.0
+
+
+def test_a_wrong_password_is_tried_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    codes = refusing_server(monkeypatch, set(), status=403)
+    vendor = cm_vendor_session.Vendor.from_file(RIDGELINE)
+    with pytest.raises(PermissionError):
+        cm_vendor_session.sign_in("https://10.10.20.11", vendor, None)  # type: ignore[arg-type]
+    assert len(codes) == 1
+
+
+def test_the_log_names_the_step_that_failed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    refusing_server(monkeypatch, set(), status=403)
+    monkeypatch.setattr(cm_vendor_session.socket, "create_connection", lambda *a, **k: FakeConnection())
+    log = tmp_path / "session.jsonl"
+    assert cm_vendor_session.run("https://10.10.20.11", 1, None, RIDGELINE, log) == 1
+    assert json.loads(log.read_text().splitlines()[-1])["step"] == "sign-in"
+
+
+class FakeConnection:
+    def close(self) -> None:
+        pass
+
+
+class StoppingRuntime(cm_plc_tool.Runtime):
+    """A runtime that refuses a stop during a transition, and shows the states of a list."""
+
+    POLL_S = 0.0
+    states: ClassVar[list[str]] = []
+
+    def call(self, path: str, data: bytes | None = None, headers: dict[str, str] | None = None) -> str:
+        if path == "status":
+            state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+            return json.dumps({"status": f"STATUS:{state}\n"})
+        return {"login": '{"access_token": "x"}', "stop-plc": '{"status": "COMMAND:BUSY\\n"}'}[path]
+
+
+@pytest.mark.parametrize(
+    ("states", "code", "events"),
+    [
+        (["RUNNING"], 1, ["plc_stop", "plc_failed"]),
+        (["TRANSITIONING", "STOPPED"], 0, ["plc_stop"]),
+    ],
+)
+def test_a_stop_passes_only_when_the_plc_stopped(
+    monkeypatch: pytest.MonkeyPatch, states: list[str], code: int, events: list[str]
+) -> None:
+    """The runtime answers a refused stop (COMMAND:BUSY, STOP:ERROR) like an accepted one."""
+    logged: list[str] = []
+    monkeypatch.setattr(StoppingRuntime, "states", states)
+    monkeypatch.setattr(cm_plc_tool, "Runtime", StoppingRuntime)
+    monkeypatch.setattr(cm_plc_tool, "log_event", lambda event, *args: logged.append(event))
+    plc = cm_plc_tool.Plc(name="plc-cellar", host="10.20.10.12")
+    settings = cm_plc_tool.Settings(OPENPLC_PASSWORD="range-only")
+    assert cm_plc_tool.run("stop", plc, settings, None, "", 1) == code
+    assert logged == events
+
+
+@pytest.mark.parametrize(
+    ("uid", "environment", "user"),
+    [
+        (1001, {"SUDO_USER": "ridgeline-jdiaz", "LOGNAME": "ridgeline-jdiaz", "USER": "ridgeline-jdiaz"}, "ridgeline-akim"),
+        (0, {"SUDO_USER": "ridgeline-jdiaz"}, "ridgeline-jdiaz"),
+        (0, {"LOGNAME": "ridgeline-jdiaz"}, "root"),
+    ],
+)
+def test_the_logged_account_is_the_one_of_the_process(
+    monkeypatch: pytest.MonkeyPatch, uid: int, environment: dict[str, str], user: str
+) -> None:
+    """A technician cannot name a colleague in the tool's events with a variable."""
+    for variable in ("SUDO_USER", "LOGNAME", "USER", "LNAME", "USERNAME"):
+        monkeypatch.delenv(variable, raising=False)
+    for variable, value in environment.items():
+        monkeypatch.setenv(variable, value)
+    names = {0: "root", 1001: "ridgeline-akim"}
+    monkeypatch.setattr("os.getuid", lambda: uid)
+    monkeypatch.setattr("pwd.getpwuid", lambda number: SimpleNamespace(pw_name=names[number]))
+    assert cm_plc_tool.account() == user

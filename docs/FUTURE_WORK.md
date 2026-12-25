@@ -59,8 +59,6 @@ start.
 - A VM reboot, the program starting by itself on a later boot, and the memory
   of a full-size compile (161 MiB steady and 361 MiB at the peak for a
   three-variable program).
-- Whether `compilation-status` reports the build before it right after an
-  upload.
 - The autopilot hand-off: a running PLC writes its outputs every cycle, so no
   PLC heartbeat tag is used ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - The line operator's path through rio-packaging's Modbus server.
@@ -131,8 +129,12 @@ start.
 - Guacamole under systemd, and the vendor's path end to end with a real tunnel
   and a recorded RDP session. The stack itself ran on the four pinned images with
   the unmodified start script: first boot, the schema and both SQL files,
-  password and TOTP sign-in through nginx, the websocket, the branding, and a
-  second boot that changed nothing.
+  password and TOTP sign-in through nginx, the branding, and a second boot that
+  changed nothing. The scripted session (`cm_vendor_session.py`) held an RDP
+  session on noble's xrdp in a container, without Xfce and without a recording,
+  and failed when that session was ended early.
+- SCORCH run 0 from start to end, with its `analyst-review` pause ended in the
+  UI ([§15.6](DESIGN.md#156-scorch-pipelines)).
 
 **phenix, images, and operations** ([§15](DESIGN.md#15-phenix-integration))
 
@@ -147,10 +149,8 @@ start.
   ([§15.9](DESIGN.md#159-operations)).
 - The outage and CO₂ scenarios, the four SCORCH runs, and an e2e run.
 - The boot times of each layer, which are estimates.
-- The brand on Guacamole, Grafana, the desktops, and xrdp as it looks on the
-  screen. It was checked offline; Guacamole's extension also loaded in a run of
-  the stack, where nobody looked at the page
-  ([§15.11](DESIGN.md#1511-brand)).
+- The brand on the desktops and on xrdp as it looks on the screen. It was
+  checked offline ([§15.11](DESIGN.md#1511-brand)).
 - Once the `cherrymountain` app has run on a VM, drop the static simulation,
   OpenPLC, and FUXA injects from `topology-ci.yml`.
 
@@ -159,8 +159,6 @@ start.
 - **A 24 h soak under HELICS.** The plant ran offline through the harness; the
   federation itself has not run for a day ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - **A 10-minute memory soak of FUXA** ([§12.2](DESIGN.md#122-fuxa-two-instances)).
-- **Tests that are missing:** `cm-load-images` and the ot-svc chrony and dnsmasq
-  hooks.
 - **Tests that CI does not run:** the Docker integration test of the ci slice,
   `build_zip.sh --check`, the pcap replays through Suricata and Zeek, the
   compiled-program tests (they need Node, strucpp, and g++), and cm-viz's

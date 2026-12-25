@@ -11,14 +11,16 @@ benign program re-upload:
     cm_plc_tool.py start|stop|status --plc plc-cellar --host 10.20.10.12 [--json]
 
 ``upload`` signs in, uploads the program ZIP, waits for the runtime to compile it, and
-starts the PLC; it passes only if the runtime reports STATUS:RUNNING. Transient REST
-errors while polling (an error page, a dropped connection) are retried a few times.
+starts the PLC; it passes only if the runtime reports STATUS:RUNNING. ``stop`` passes
+only if the runtime reports that the PLC no longer runs. Transient REST errors while
+polling (an error page, a dropped connection) are retried a few times.
 Every action goes to syslog as ``cm-plc-tool: event=<action> plc=<name> host=<address>
 user=<account>`` (events plc_upload, plc_start, plc_stop, plc_failed), which the Wazuh
 agent on the EWS ships (decoder cm-plc-tool, rules 100410 to 100413). ``user`` is the
-account that ran the tool (SUDO_USER, else the login), which a caller cannot choose;
-``--operator`` only adds an ``operator=`` field after it, and ``plc_failed`` adds a
-``reason=``. The traffic
+account of the process (under sudo, the account that called it), whatever the caller's
+environment says. It is no proof against a forger: any local user can write such a line
+to syslog with ``logger``. ``--operator`` only adds an ``operator=`` field after it, and
+``plc_failed`` adds a ``reason=``. The traffic
 itself is encrypted, so this log is where a host-side detection of a program change
 comes from; Malcolm sees the session and its size.
 
@@ -31,12 +33,12 @@ plus pydantic.
 from __future__ import annotations
 
 import argparse
-import getpass
 import http.client
 import json
 import logging
 import logging.handlers
 import os
+import pwd
 import ssl
 import sys
 import time
@@ -134,10 +136,10 @@ class Runtime:
 
     #: Seconds between compilation-status polls.
     POLL_S: float = 5.0
-    #: Right after an upload, compilation-status may still report the previous
-    #: build's SUCCESS or FAILED (unverified on v4.3.2). A final state counts only
-    #: once the runtime has shown a busy state for this upload, or after this
-    #: grace, which is longer than any compile can be.
+    #: The pinned runtime sets compilation-status to COMPILING before it answers an
+    #: accepted upload, so a final state is this build's. As a guard against a version
+    #: that changes this order, a final state counts only once the runtime has shown a
+    #: busy state, or after this grace (a build that ended before the first poll).
     STALE_GRACE_S: float = 60.0
 
     def wait_compiled(self, timeout: float) -> None:
@@ -170,7 +172,7 @@ class Runtime:
 
     def wait_running(self, attempts: int = 12) -> None:
         for _ in range(attempts):
-            time.sleep(5)
+            time.sleep(self.POLL_S)
             try:
                 if "STATUS:RUNNING" in self.status():
                     return
@@ -178,10 +180,25 @@ class Runtime:
                 continue  # busy right after start-plc; the next poll decides
         raise RuntimeError("the PLC is not running after the start")
 
+    def wait_stopped(self, attempts: int = 6) -> None:
+        """The runtime refuses a stop (COMMAND:BUSY, STOP:ERROR) in a normal reply, so the status decides."""
+        for _ in range(attempts):
+            time.sleep(self.POLL_S)
+            try:
+                status: str = self.status()
+            except TRANSIENT:
+                continue
+            if "STATUS:" in status and "STATUS:RUNNING" not in status and "STATUS:TRANSITIONING" not in status:
+                return
+        raise RuntimeError("the runtime does not report a stopped PLC after the stop")
+
 
 def account() -> str:
-    """The account that ran the tool: the sudo caller, else the login."""
-    return os.environ.get("SUDO_USER") or getpass.getuser()
+    """The account that ran the tool, from the process and not from the environment, which its
+    user controls. Only root's environment counts: sudo puts the caller's name there."""
+    uid: int = os.getuid()
+    caller: str = os.environ.get("SUDO_USER", "") if uid == 0 else ""
+    return caller or pwd.getpwuid(uid).pw_name
 
 
 def log_event(event: str, plc: Plc, operator: str, reason: str = "") -> None:
@@ -223,6 +240,7 @@ def run(
         elif action == "stop":
             log_event(event, plc, operator)
             runtime.call("stop-plc")
+            runtime.wait_stopped()
         report(as_json, action, plc, runtime.status())
     except (
         OSError,

@@ -48,11 +48,20 @@ up=$(api -H "${AUTH}" -F "file=@${ZIP}" "${BASE}/upload-file?clean=${CLEAN}")
 echo "${up}"
 case "${up}" in *'"UploadFileFail":""'*) ;; *) echo "FAIL: upload rejected"; exit 1 ;; esac
 
+compile_status() {
+  api -H "${AUTH}" "${BASE}/compilation-status" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))'
+}
+
+# The runtime resets the status before it answers the upload (DESIGN.md 12.1), so
+# the state of an earlier build must not show, and this build cannot be done yet.
+st=$(compile_status)
+echo "first status=${st}"
+case "${st}" in SUCCESS | FAILED) echo "FAIL: the status of an earlier build after the upload"; exit 1 ;; esac
+
 echo "== poll compilation-status (timeout ${TIMEOUT}s)"
 start=$(now)
 while :; do
-  st=$(api -H "${AUTH}" "${BASE}/compilation-status" \
-    | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))')
+  st=$(compile_status)
   echo "$(( $(now) - start ))s status=${st}"
   case "${st}" in
     SUCCESS) break ;;

@@ -371,7 +371,8 @@ priority = "check"
 # The SOC and remote-access checks: the Wazuh decoders and rules against sample log
 # lines, the Suricata rules and the Zeek script against the topology's addresses (and
 # against Suricata itself where it is installed), and the scripts of the vendor path
-# (WireGuard watcher, Guacamole SQL, scripted session, EWS tool).
+# (WireGuard watcher, Guacamole SQL, scripted session, EWS tool), and the boot scripts
+# of the service hosts (container images, chrony, dnsmasq).
 id = "cm-soc-tests"
 groups = ["test"]
 name = "pytest (SOC and remote access)"
@@ -382,7 +383,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tests/soc/|topology/phenix-injects/(wazuh|malcolm|wireguard|guacamole|desktop|ews)/|topology/phenix-configs/topology-)'
+files = '^(tests/soc/|topology/phenix-injects/(wazuh|malcolm|wireguard|guacamole|desktop|ews|docker|ot-svc|inet-traffic)/|topology/phenix-configs/(topology|scenario)-|plc/plc-cellar/plc-cellar-plant\.st$|topology/plant/generated/full/registers\.json$|USER_GUIDE\.md$)'
 pass_filenames = false
 priority = "check"
 
