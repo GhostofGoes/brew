@@ -20,13 +20,15 @@ export function ramp(stops, x) {
   return new THREE.Color(stops[stops.length - 1][1]);
 }
 
-// The cameras are set for a window of 1600x900, whose right 420 pixels are the page's
-// side panel. Another window shows that same picture as large as it fits left of the
-// panel, and more of the scene around it. In a window that the panel fills, the picture
-// goes on under it.
+// The cameras are set for a window of 1600x900. There, every label is left of the page's
+// side panel (the right 420 pixels), and from 165 to 780 pixels down. Another window shows
+// that same picture as large as it fits left of the panel, with the labels under the clock
+// box (the top 150 pixels) and above the status box (the last 65), and more of the scene
+// around it. In a window that the panels fill, the picture goes on under them.
 export function fitView(camera, width, height) {
-  const k = Math.min(height / 900, Math.max(width - 420, 320) / 1180);
-  camera.setViewOffset(1600 * k, 900 * k, 0, (900 * k - height) / 2, width, height);
+  const k = Math.min(height / 900, Math.max(width - 420, 320) / 1180, Math.max(height - 215, 200) / 615);
+  const top = Math.max((height - 900 * k) / 2, 150 - 165 * k);
+  camera.setViewOffset(1600 * k, 900 * k, 0, -top, width, height);
 }
 
 export const COLORS = {
