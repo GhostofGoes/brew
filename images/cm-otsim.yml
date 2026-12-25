@@ -215,7 +215,9 @@ spec:
       # HELICS federate) live in a venv that the service puts first on PATH.
       python3 -m venv /opt/otsim-venv
       # The version of every package that pip puts in the venv below, so that two
-      # builds get the same ones: ot-sim itself holds only helics.
+      # builds get the same ones: ot-sim itself holds only helics. Cython, Ninja,
+      # packaging, pathspec, scikit-build-core, and setuptools do not end up there: pip
+      # fetches them to build pyzmq and ot-sim's package.
       cat > /tmp/constraints.txt <<'EOF'
       annotated-types==0.8.0
       bacpypes3==0.1.0
@@ -223,16 +225,22 @@ spec:
       cffi==2.1.1
       charset-normalizer==3.5.3
       click==8.5.1
+      cython==3.3.1
       helics==3.6.1
       idna==3.20
+      ninja==1.13.2
       numpy==2.5.5
+      packaging==26.4
       pandas==3.1.1
+      pathspec==1.1.1
       pycparser==3.12
       pydantic==2.14.4
       pydantic-core==2.50.5
       python-dateutil==4.0.0
       pyzmq==27.3.0
       requests==2.34.2
+      scikit-build-core==1.1.2
+      setuptools==84.2.1
       strip-hints==0.2.0
       typing-extensions==4.16.0
       typing-inspection==0.4.5

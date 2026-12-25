@@ -76,7 +76,9 @@ def test_the_editor_launcher_starts_the_unpacked_program(tmp_path: Path) -> None
     done = subprocess.run(
         [str(launcher), "project.json"], capture_output=True, text=True, check=False, env=environ
     )
-    assert (done.returncode, done.stdout) == (0, "started: --no-sandbox project.json\n"), done.stderr
+    assert (done.returncode, done.stdout) == (0, "started: --no-sandbox project.json\n"), (
+        done.stderr
+    )
 
 
 def test_an_unpacked_appimage_is_readable_for_every_account() -> None:
@@ -84,9 +86,13 @@ def test_an_unpacked_appimage_is_readable_for_every_account() -> None:
     unpacked: int = 0
     for config in CONFIGS:
         text: str = _script(config)
-        for match in re.finditer(r"--appimage-extract.*?^mv \S+ (\S+)$", text, re.MULTILINE | re.DOTALL):
+        for match in re.finditer(
+            r"--appimage-extract.*?^mv \S+ (\S+)$", text, re.MULTILINE | re.DOTALL
+        ):
             unpacked += 1
-            assert f"\nchmod -R a+rX {match[1]}\n" in text[match.end() :], f"{config.name}: {match[1]}"
+            assert f"\nchmod -R a+rX {match[1]}\n" in text[match.end() :], (
+                f"{config.name}: {match[1]}"
+            )
     assert unpacked, "no config unpacks an AppImage"
 
 
@@ -107,7 +113,9 @@ def test_the_integration_test_builds_the_ot_sim_of_the_image() -> None:
     """The same commit, patch, and versions, or the test proves another ot-sim.
     The serial spike builds the commit too, but no Python, so it needs no patch."""
     image: str = _script(ROOT / "images" / "cm-otsim.yml")
-    dockerfile: str = (ROOT / "tests" / "integration" / "Dockerfile.otsim").read_text(encoding="utf-8")
+    dockerfile: str = (ROOT / "tests" / "integration" / "Dockerfile.otsim").read_text(
+        encoding="utf-8"
+    )
     spike: str = (ROOT / "spikes" / "serial" / "build_otsim.sh").read_text(encoding="utf-8")
     refs: list[list[str]] = [
         re.findall(r"^\s*(?:ARG )?OTSIM_REF=\D*?([0-9a-f]{40})\b", text, re.MULTILINE)
@@ -120,9 +128,13 @@ def test_the_integration_test_builds_the_ot_sim_of_the_image() -> None:
         re.DOTALL | re.MULTILINE,
     )
     assert patch is not None
-    assert patch[1] == (ROOT / "tests" / "integration" / "otsim-io.patch").read_text(encoding="utf-8")
+    assert patch[1] == (ROOT / "tests" / "integration" / "otsim-io.patch").read_text(
+        encoding="utf-8"
+    )
     assert "apply /tmp/otsim-io.patch" in dockerfile
-    held: dict[str, str] = dict(line.split("==") for line in _heredoc(image, "/tmp/constraints.txt").split())
+    held: dict[str, str] = dict(
+        line.split("==") for line in _heredoc(image, "/tmp/constraints.txt").split()
+    )
     pins: list[tuple[str, str]] = re.findall(r'"([\w.-]+)==([\w.]+)"', dockerfile)
     assert {package for package, _ in pins} == {"helics", "pydantic", "pyzmq"}
     for package, version in pins:
@@ -163,6 +175,15 @@ def test_a_constraints_file_holds_what_pip_adds_by_itself(name: str) -> None:
         assert re.search(r"/pip install [^\n]*-c /tmp/constraints\.txt ", before)
 
 
+def test_the_build_tools_of_a_compiled_package_are_held_too() -> None:
+    """pip fetches them for `--no-binary pyzmq` and for ot-sim's own package."""
+    lines: list[str] = _heredoc(
+        _script(ROOT / "images" / "cm-otsim.yml"), "/tmp/constraints.txt"
+    ).split()
+    names: set[str] = {line.partition("==")[0] for line in lines}
+    assert {"cython", "ninja", "packaging", "pathspec", "scikit-build-core", "setuptools"} <= names
+
+
 def test_a_pin_on_a_pip_line_agrees_with_the_constraints() -> None:
     """pip stops the build when they differ; this says so before the build."""
     for name in CONSTRAINED:
@@ -171,11 +192,19 @@ def test_a_pin_on_a_pip_line_agrees_with_the_constraints() -> None:
             line.split("==") for line in _heredoc(text, "/tmp/constraints.txt").split()
         )
         for match in _PIP.finditer(text):
-            for package, version in re.findall(r'"([A-Za-z0-9_.-]+)==([0-9][\w.]*)"', match["args"]):
+            for package, version in re.findall(
+                r'"([A-Za-z0-9_.-]+)==([0-9][\w.]*)"', match["args"]
+            ):
                 assert held.get(package.lower(), version) == version, f"{name}: {package}"
 
 
-_PYDANTIC: set[str] = {"pydantic", "annotated-types", "pydantic-core", "typing-extensions", "typing-inspection"}
+_PYDANTIC: set[str] = {
+    "pydantic",
+    "annotated-types",
+    "pydantic-core",
+    "typing-extensions",
+    "typing-inspection",
+}
 _REQUESTS: set[str] = {"requests", "certifi", "charset-normalizer", "idna", "urllib3"}
 #: A pip line without a constraints list, by the package it is there for, and all that it installs.
 PIP_LINES: dict[str, set[str]] = {
@@ -189,7 +218,9 @@ def test_a_pip_line_without_a_constraints_list_names_every_package() -> None:
     seen: list[str] = []
     for path in sorted((ROOT / "images").glob("cm-*.yml")):
         text: str = _script(path)
-        constrained: str = "".join(re.findall(r"export PIP_CONSTRAINT=.*?unset PIP_CONSTRAINT", text, re.S))
+        constrained: str = "".join(
+            re.findall(r"export PIP_CONSTRAINT=.*?unset PIP_CONSTRAINT", text, re.S)
+        )
         for match in _PIP.finditer(text):
             args: str = match["args"]
             if match[0] in constrained or "-c /tmp/constraints.txt" in args:
@@ -203,10 +234,22 @@ def test_a_pip_line_without_a_constraints_list_names_every_package() -> None:
 def test_fuxa_updates_the_packages_with_known_flaws() -> None:
     """The versions in the lockfile of FUXA 1.3.6 let a guest fill the server's memory."""
     text: str = _script(ROOT / "images" / "cm-fuxa.yml")
-    update: re.Match[str] | None = re.search(r'npm update [^\n]*--before="\$NPM_BEFORE" ([^\n]+)', text)
+    update: re.Match[str] | None = re.search(
+        r'npm update [^\n]*--before="\$NPM_BEFORE" ([^\n]+)', text
+    )
     assert update is not None
     assert {"socket.io-parser", "engine.io", "ws"} <= set(update[1].split())
     assert text.index("node-bacnet@") < update.start() < text.index("npm prune")
+
+
+def test_the_projects_fit_in_the_requests_that_fuxa_takes() -> None:
+    limit: re.Match[str] | None = re.search(
+        r"grep -q .*apiMaxLength: '(\d+)mb'", _script(ROOT / "images" / "cm-fuxa.yml")
+    )
+    assert limit is not None
+    projects: list[Path] = sorted((ROOT / "topology" / "fuxa").glob("*/*-fuxa-project.json"))
+    assert projects
+    assert all(2 * path.stat().st_size < int(limit[1]) * 1_000_000 for path in projects)
 
 
 # --- the unit lint reads drop-ins --------------------------------------------
@@ -229,7 +272,9 @@ def _config(tmp_path: Path, scripts: str) -> Path:
 
 
 def test_the_lint_finds_the_drop_ins_of_the_real_configs() -> None:
-    found: list[str] = [unit.name for config in CONFIGS for unit in embedded_units(config) if ".d/" in unit.name]
+    found: list[str] = [
+        unit.name for config in CONFIGS for unit in embedded_units(config) if ".d/" in unit.name
+    ]
     assert sorted(name.partition("/")[0] for name in found) == [
         "grafana-server.service.d",  # cm-historian
         "grafana-server.service.d",  # cm-sim
@@ -246,9 +291,12 @@ def test_a_drop_in_has_its_place_in_the_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(
-    shutil.which("systemd-analyze") is None and not os.environ.get("CI"), reason="systemd-analyze is not installed"
+    shutil.which("systemd-analyze") is None and not os.environ.get("CI"),
+    reason="systemd-analyze is not installed",
 )
-def test_the_lint_reports_a_misspelled_key_of_a_drop_in(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_lint_reports_a_misspelled_key_of_a_drop_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert check_units.main([str(_config(tmp_path, DROP_IN))]) == 0
     capsys.readouterr()
     for key in ("ConditionPathExists", "TimeoutStartSec"):

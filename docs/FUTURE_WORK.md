@@ -433,6 +433,11 @@ Until these land, the derived phenix container installs the forked
   project's own PPA has 2.1.4 for noble. `wireshark` and `tshark` (4.2.2-1.1build3,
   `cm-ews`) have no update either, and they parse whatever capture a user opens.
   Accept them, or install these from their projects.
+- **FUXA's memory before sign-in.** FUXA reads the body of a request before it checks
+  the sign-in. The image lowers the limit from 100 MB to 10 MB for each request, but
+  each host that reaches port 1881 can open many of them, and `scada-fuxa` has 4 GB.
+  This is not one of the range's intended weaknesses. A reverse proxy with a limit on
+  connections, or a limit in FUXA, would close it.
 - **The first boot of an upgraded image.** `INSTALL_UPDATES` ran in a chroot on the
   package set of `cm-wireguard`, and left one kernel (6.8.0-163) with its initramfs. No
   finished image has booted with the upgrade yet. Boot one image of the first build on
