@@ -134,13 +134,13 @@ steps:
       CM_VIZ_TREE=73ff5b5f28906d27d4cfaf7a04b9385158b8c4aa
       HELICS_VERSION=3.6.1
       WEBSOCKETS_VERSION=15.0.1
-      OPENSEARCH_VERSION=3.9.0
+      OPENSEARCH_VERSION=3.10.1
       OPENSEARCH_KEY_FINGERPRINT=A8B2D9E04CD51FEF6AA2DB53BA81D99981191457
       GRAFANA_KEY_FINGERPRINT=B53AE77BADB630A683046005963FA27710458545
       # The version cm-grafana-brand was checked against (it replaces image files by
       # name). Grafana's repository keeps its older versions.
       GRAFANA_VERSION=13.3.4
-      OPENSEARCH_PLUGIN_VERSION=2.34.4
+      OPENSEARCH_PLUGIN_VERSION=2.34.7
       apt-get update
       apt-get install -y --no-install-recommends gnupg jq logrotate python3 python3-venv python3-pip
       # The HELICS broker and federate logs (/var/log/helics-*.log, the helics app's

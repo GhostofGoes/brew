@@ -183,10 +183,10 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   (`git rev-parse <commit>:sim/cherrymountain_sim`); a test fails until it
   does, because federates of an older `sim/` stop on the names of a newer
   `helics.json`;
-  `opensearch=3.9.0` (apt, held; repository key
+  `opensearch=3.10.1` (apt, held; repository key
   `A8B2D9E04CD51FEF6AA2DB53BA81D99981191457`); Grafana `13.3.4` (repository key
   `B53AE77BADB630A683046005963FA27710458545`); `grafana-opensearch-datasource`
-  `2.34.4`; `websockets==15.0.1`. OpenDSSDirect.py follows the package's `~=0.8.4`.
+  `2.34.7`; `websockets==15.0.1`. OpenDSSDirect.py follows the package's `~=0.8.4`.
 - **Ground-truth timestamps** (`@timestamp`) are the wall clock, the same clock
   Malcolm and Wazuh stamp their records with; the simulated date and time is in
   `sim_time`. The dashboard opens on a two-day window around now.
