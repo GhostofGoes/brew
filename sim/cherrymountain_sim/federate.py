@@ -21,6 +21,7 @@ import importlib
 import json
 import logging
 import math
+import os
 import signal
 import threading
 from collections.abc import Mapping, Sequence
@@ -40,6 +41,7 @@ from cherrymountain_sim.cellar import (
     Sensor,
 )
 from cherrymountain_sim.crew import CellarCrew, CrewSettings
+from cherrymountain_sim.saved import Restart, SavedState
 from cherrymountain_sim.timebase import DEFAULT_COMPRESSION, TimeBase
 
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim")
@@ -857,17 +859,43 @@ def _publish(
             h.helicsPublicationPublishDouble(pub, float(value))
 
 
+def resume(logic: Federate, saved: SavedState, restart: Restart) -> Federate:
+    """The federate as it was when the federation before this one ended, or ``logic``,
+    a new one, when nothing was saved or the white cell asked for a fresh plant. In
+    every federation but the first it notes the restart for the ground truth."""
+    when = ""
+    if restart.fresh:
+        saved.forget()
+    else:
+        logic, when = saved.load(logic)
+    if when:
+        LOG.info("%s goes on at %s, saved %s", logic.name, logic.now.isoformat(), when)
+    if when or restart.federation > 1:
+        params = {**restart.model_dump(), "resumed": bool(when), "saved": when}
+        event = ScenarioEvent(
+            type="federation-restart",
+            params=params,
+            id=f"federation-{restart.federation}",
+        )
+        logic.log_event(event, "applied", logic.name)
+    return logic
+
+
 def run(
     config: Path,
     name: str = "cellar",
     broker_address: str | None = None,
     duration_s: float | None = None,
     realtime: bool = True,
+    state_dir: Path | None = None,
 ) -> None:
     """Run a federate under HELICS until end time or SIGTERM: one federate
     second per wall second, or as fast as the federation allows when
-    ``realtime`` is false (a soak test). Raises :class:`NoRejoinError` when
-    another try cannot help, and any other error when it can."""
+    ``realtime`` is false (a soak test). With ``state_dir`` it goes on from the state
+    saved there. SIGUSR1 says that the federation is over: it saves its state and ends
+    without a goodbye, which a broken federation answers after 20 s or never. Raises
+    :class:`NoRejoinError` when another try cannot help, and any other error when it
+    can."""
     import helics as h  # noqa: PLC0415 - optional dependency, imported lazily
 
     from cherrymountain_sim.groundtruth import TruthWriter  # noqa: PLC0415
@@ -875,6 +903,10 @@ def run(
     hcfg = HelicsConfig.load(config)
     fcfg = hcfg.federates[name]
     logic = build(hcfg, name)
+    saved = SavedState(state_dir, name) if state_dir else None
+    if saved is not None:
+        restart = Restart.model_validate_json(os.environ.get("CM_FEDERATION") or "{}")
+        logic = resume(logic, saved, restart)
     start_api = getattr(logic, "start_api", None)
     if start_api is not None and logic.cfg.sim.get("event_api", True):
         start_api(hcfg.variant)
@@ -925,13 +957,15 @@ def run(
     h.helicsFederateEnterExecutingMode(fed)
     # Only now, because Python runs a handler between two bytecodes: a federate
     # that still waits for the others inside the call above has to die at once.
-    stop = threading.Event()
+    stop, over = threading.Event(), threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGUSR1, lambda *_: over.set())
     LOG.info("%s federate executing: %d pubs, %d subs", name, len(pubs), len(subs))
-    logic.heard = dict.fromkeys((key.partition("/")[0] for key in subs), 0.0)
+    logic.heard = dict.fromkeys((key.partition("/")[0] for key in subs), logic.t)
+    close_api = getattr(getattr(logic, "api", None), "close", lambda: None)
     t = 0.0
     try:
-        while t < end and not stop.is_set():
+        while t < end and not stop.is_set() and not over.is_set():
             t = h.helicsFederateRequestTime(fed, t + fcfg.period_s)
             for key, (sub, spec) in subs.items():
                 if h.helicsInputIsUpdated(sub):
@@ -954,7 +988,19 @@ def run(
             logic.outbox.clear()
             values = logic.values()
             _publish(h, pubs, values)
+            due = saved is not None and saved.due(logic)
             truth.record(logic, values)
+            if saved is not None and due:
+                saved.save(logic)
+        # No event may come in after the save, which has those that no step took.
+        close_api()
+        if saved is not None:
+            saved.save(logic)
+        if over.is_set():
+            LOG.info("%s: the federation is over", name)
+            truth.close()
+            logging.shutdown()
+            os._exit(0)
     except Exception as exc:
         raise NoRejoinError(f"{name} failed in the running federation") from exc
     finally:
@@ -965,9 +1011,7 @@ def run(
         except h.HelicsException as exc:
             LOG.warning("%s: no clean disconnect: %s", name, exc)
         truth.close()
-        close_api = getattr(getattr(logic, "api", None), "close", None)
-        if close_api is not None:
-            close_api()
+        close_api()
         h.helicsFederateFree(fed)
         h.helicsCloseLibrary()
 
@@ -985,11 +1029,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_false",
         help="run as fast as the federation allows (every federate needs it)",
     )
+    ap.add_argument(
+        "--state-dir", type=Path, help="save the state here, and go on from it"
+    )
     ap.add_argument("--log-level", default="INFO")
     args = ap.parse_args(argv)
     logging.basicConfig(level=args.log_level, format="%(asctime)s %(name)s %(message)s")
     try:
-        run(args.config, args.federate, args.broker_address, args.duration, args.realtime)
+        run(
+            args.config,
+            args.federate,
+            args.broker_address,
+            args.duration,
+            args.realtime,
+            args.state_dir,
+        )
     except NoRejoinError:
         LOG.exception("only a restart of the whole federation helps (DESIGN.md 15.9)")
         return EXIT_NO_REJOIN

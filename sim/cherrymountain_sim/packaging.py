@@ -373,9 +373,29 @@ class PackagingFederate(Federate):
         self.shift_open = False
         self.shift_up = False
         self.line_down_since = None
+        self._start_line()
+
+    def _start_line(self) -> None:
+        """Start the machines' SimPy processes. Each does a second's work at a time and
+        keeps what it needs in its machine, so they can start at any second."""
         for i, name in enumerate(BOTTLE_LINE):
             self.env.process(self._run(self.machines[name], i))
         self.env.process(self._kegger())
+
+    def __getstate__(self) -> dict[str, Any]:
+        """The clock and the fill of the buffers in place of SimPy's objects, which
+        hold the running processes (saved.py)."""
+        levels = [b.level for b in self.buffers]
+        return {**self.__dict__, "env": self.env.now, "buffers": levels}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self.env = simpy.Environment(initial_time=state["env"])
+        self.buffers = [
+            simpy.Container(self.env, capacity=BUFFER_CAPACITY, init=level)
+            for level in state["buffers"]
+        ]
+        self._start_line()
 
     # -- authority and commands --------------------------------------------------------
 

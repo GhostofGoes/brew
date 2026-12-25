@@ -40,6 +40,7 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, ClassVar
 
@@ -343,12 +344,18 @@ class EventApi:
     thread: threading.Thread | None
 
     def __init__(
-        self, variant: str = "", vessels: frozenset[str] = frozenset()
+        self,
+        variant: str = "",
+        vessels: frozenset[str] = frozenset(),
+        history: Sequence[AcceptedEvent] = (),
+        pending: Sequence[AcceptedEvent] = (),
     ) -> None:
         self.variant = variant
         self.vessels = vessels
         self.pending = queue.Queue()
-        self.history = []
+        for event in pending:
+            self.pending.put(event)
+        self.history = list(history)
         self.kpis = Kpis()
         self.state = State(variant=variant)
         self.sim_time = None
@@ -368,6 +375,12 @@ class EventApi:
                 out.append(self.pending.get_nowait())
             except queue.Empty:
                 return out
+
+    def events(self) -> tuple[list[AcceptedEvent], list[AcceptedEvent]]:
+        """The history, and what :meth:`drain` has not taken yet, for a federate that
+        goes on in a new process."""
+        with self.lock:
+            return list(self.history), list(self.pending.queue)
 
     def update(
         self,
@@ -419,7 +432,7 @@ class EventApi:
             )
             self.history.append(accepted)
             del self.history[:-HISTORY]
-        self.pending.put(accepted)
+            self.pending.put(accepted)
         LOG.info("event %s %s -> %s", accepted.event, accepted.params, accepted.target)
         return accepted
 

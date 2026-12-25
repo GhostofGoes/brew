@@ -38,7 +38,7 @@ import math
 import re
 import time
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from pydantic import BaseModel
 
@@ -49,7 +49,13 @@ from cherrymountain_sim.federate import (
     SimClock,
     Value,
 )
-from cherrymountain_sim.simctl import DEFAULT_PORT, EventApi, Kpis, State
+from cherrymountain_sim.simctl import (
+    DEFAULT_PORT,
+    AcceptedEvent,
+    EventApi,
+    Kpis,
+    State,
+)
 
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.weather")
 G: float = 9.80665
@@ -195,6 +201,10 @@ class WeatherFederate(Federate):
     step_until: float | None
     last_event: str
     api: EventApi | None
+    #: The events that the API accepted before it last started.
+    accepted: list[AcceptedEvent]
+    #: ... and the ones of them that no step had taken yet.
+    pending: list[AcceptedEvent]
     seq: int
 
     def __init__(self, cfg: FederateConfig, clock: SimClock | None = None) -> None:
@@ -211,11 +221,20 @@ class WeatherFederate(Federate):
         self.step_until = None
         self.last_event = ""
         self.api = None
+        self.accepted = []
+        self.pending = []
         self.seq = 0
+
+    def __getstate__(self) -> dict[str, Any]:
+        """The events of the API in place of the API, which is a server (saved.py)."""
+        state = {**self.__dict__, "api": None}
+        if self.api is not None:
+            state["accepted"], state["pending"] = self.api.events()
+        return state
 
     def start_api(self, variant: str = "") -> int:
         """Serve the event API; returns the bound port."""
-        self.api = EventApi(variant, self.vessels())
+        self.api = EventApi(variant, self.vessels(), self.accepted, self.pending)
         return self.api.serve(
             self.settings.event_api_host, self.settings.event_api_port
         )

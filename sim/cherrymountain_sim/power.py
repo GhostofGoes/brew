@@ -338,6 +338,13 @@ class DssFlow:
             )
         dss.Text.Command("calcvoltagebases")
 
+    def __getstate__(self) -> dict[str, str]:
+        """The loads: each solution starts from the circuit (saved.py)."""
+        return self.loads
+
+    def __setstate__(self, loads: dict[str, str]) -> None:
+        self.__init__(loads)  # type: ignore[misc]
+
     def solve(
         self,
         energized: dict[str, bool],
