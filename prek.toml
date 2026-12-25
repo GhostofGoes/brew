@@ -496,13 +496,13 @@ pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
-# The cherrymountain phenix app and the plantevent SCORCH component. They need
+# The cherrymountain phenix app and the SCORCH components. They need
 # phenix-apps, which is not on PyPI: it comes from the fork the range runs on
 # (DESIGN.md 16), pinned by commit. The tests read plant.yaml, plantgen, the
 # FUXA builder, and the program ZIPs (Git LFS) from this repository.
 id = "cm-app-tests"
 groups = ["test"]
-name = "pytest (cherrymountain app, plantevent)"
+name = "pytest (cherrymountain app, SCORCH components)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider apps tests/integration"
 additional_dependencies = [

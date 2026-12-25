@@ -1231,7 +1231,7 @@ Checks (all must pass; `prek run --all-files` covers lint and hygiene):
 ```shell
 (cd topology/tools/plantgen && python -m plantgen --check && python -m pytest)
 (cd sim && python -m pytest)                                 # model validation and the offline federation
-(cd apps && python -m pytest)                                # the cherrymountain app and plantevent (needs phenix-apps, see apps/README.md)
+(cd apps && python -m pytest)                                # the cherrymountain app and the SCORCH components (needs phenix-apps, see apps/README.md)
 (cd viz && python -m pytest)                                 # cm-viz: frames, server, and the sim-ctl source
 python -m pytest tests/soc                                   # SOC detections, vendor-path scripts, and the scripts scenario steps run
 python -m pytest tests/bacnet                                # the ot-sim BACnet module (needs bacpypes3 and pyzmq)

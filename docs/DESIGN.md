@@ -1046,10 +1046,9 @@ leak on the supply piping in one of them. Its flow follows the supply header
 pressure, which it lowers (a high leak takes the header from 60 to about
 43 psig), and comes out of the bulk tank. So the shutoff stops it, where it trips: a
 high leak (40 g/s, the largest) reaches 30,000 ppm in the tank room and the cold room
-within about three minutes. The exhaust of the filler area holds the same leak near
-8,400 ppm after ten minutes and under 20,000 ppm at any length, so there it runs its
-time with tier 1 or 2 alone. A leak upstream of the valve (the tank itself) is not
-modeled.
+within about three minutes. In the filler area, with its exhaust running, the same leak
+is near 8,400 ppm after ten minutes and levels off near 13,500 ppm, so there it runs its
+full time in tier 1. A leak upstream of the valve (the tank itself) is not modeled.
 
 ### 6.8 Confined-space entry lockout
 
@@ -4393,13 +4392,15 @@ step, and checks that nothing is left.
 Run 4 works only while the line runs: in its shift (06:00 to 14:30 on weekdays) and
 with beer in BBT-202 ([§9.6](#96-implementation-status-and-validation)). On a line
 that stands, the jams change nothing, so the run stops at the check in `configure`,
-before it changes anything.
+before it changes anything. The line's own jams stop it for some minutes at a time;
+the check then fails too, and the run can be started again after the jam.
 
 The `cc` validators run on the phenix host; `tests/soc` runs each one on output
-that must pass, and on wrong output and none at all, which must fail. Run 0's `break`
-step waits without a time limit until somebody clicks **Exit** in its terminal on the run's page in
-the phenix UI, because `phenix ui` does the run and not the command that started
-it. The `vendor-session` step fails when the server ends the session before its
+that must pass, and on wrong output and none at all, which must fail. Run 0's
+`break` step waits without a time limit until somebody clicks **Exit** in its
+terminal on the run's page in the phenix UI, because `phenix ui` does the run and
+not the command that started it. The `vendor-session` step fails when the server
+ends the session before its
 90 s are over. It does not prove the login on the EWS (xrdp draws its error
 screen too); Wazuh rule 100402 in `expect-wazuh` does. The `plc-status` step also
 reads the upload's log for the start of the new program, because the runtime
@@ -5022,7 +5023,7 @@ sceptre-phenix-apps:
 - **Entry point.** `pyproject.toml` has a `[project.scripts]` entry,
   `phenix-app-cherrymountain`, as sceptre-phenix-apps does for each app.
 - **README.** The app ships its own `README.md` next to its code, covering its
-  metadata, stages, and tests, and so does `plantevent`.
+  metadata, stages, and tests, and so do the SCORCH components.
 
 **Implementation notes for the app and `plantevent`.**
 
@@ -5034,7 +5035,7 @@ sceptre-phenix-apps:
   program ZIP with `debug_map.json`, built by `plc/common/` and committed in
   `topology/phenix-injects/openplc/full/` and `lite/`. The BBMD config is static
   topology injects, not rendered by the app.
-- **Tests.** Those of the app and of `plantevent` run on the recorded
+- **Tests.** Those of the app and of the SCORCH components run on the recorded
   `ci` and `full` experiments. A test fails when a recorded experiment differs
   from what the committed topology, scenario, and workflow give
   (`build_fixtures.py` re-records them), one renders every host of the full

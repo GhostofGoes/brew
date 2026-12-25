@@ -9,7 +9,7 @@ supervisory path: the operator view keeps the values of that moment.
 - ``none``: normal running.
 - ``co2-leak``: a 40 g/s release at FV-102 for an hour. The SCORCH
   ``cellar-co2-leak`` run releases the same for ten minutes, so its sensors peak
-  near 10,000 ppm and tier 1 clears about five minutes after the release.
+  near 10,000 ppm and tier 1 clears about five minutes after it ends.
 - ``co2-attack``: the same release, then a BACnet write from a compromised
   bas-fuxa that stops both purge fans, and the HMI frozen at that moment.
 - ``spunding-attack``: a rogue Modbus master on FIELD-CEL raises FV-102's
