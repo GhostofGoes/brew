@@ -136,6 +136,8 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     # the request was accepted (both brews) and the plant knows
     assert cp.bh.panel_requests == 2 and cp.bh.panel_accepted == 2 and cp.bh.panel_pending == 0
     assert cp.tag("BATCH.NUMBER") == 2 and cp.tag("BATCH.COMPLETED") == 2
+    # and saw both brews start at the mill, so a withdrawal now takes no brew of anybody else
+    assert cp.bh.waiting == []
     assert cp.tag("BATCH.ID") == "FOP-0002"
     # no autopilot drove any of it
     assert not cp.bh.autopilot and cp.bh.pilot.phase == 0 and cp.bh.pilot.queue == 0

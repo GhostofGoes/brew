@@ -1308,6 +1308,40 @@ export const scenarios = {
     }
   },
 
+  // The range starts, and three brews are requested and two of them taken back before FUXA
+  // runs for the first time. The PLC has accepted nothing, so all the panel's counts are new.
+  async a_withdrawal_before_the_first_fuxa_counts(project) {
+    await using(project, {}, async (r) => {
+      r.up = false;
+      r.plant.request(3);
+      await r.run(30);
+      r.plant.withdraw(2);
+      await r.run(30);
+      await r.restartFuxa({ restore: false });
+      await r.run(120);
+      assert.equal(r.tag('BATCH.NUMBER') + r.tag('BATCH.QUEUE'), 1);
+      assert.equal(r.plant.pending, 0);
+    });
+  },
+
+  // The second brew waits for a fermenter when it is taken back: the finished batch does not
+  // go on saying that a start is refused.
+  async a_withdrawn_brew_leaves_no_refusal(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(2);
+      await r.until(() => r.plc.starts.length === WHOLE_BREW.length, 9 * HOUR, 'the last phase');
+      for (let n = 1; n <= 4; n += 1) { r.plant.cellar.entry(n, true); }
+      await r.until(() => r.state === COMPLETE && r.alarms().REFUSED === 1, HOUR, 'the refused start');
+      assert.match(r.status, /start refused/);
+      r.plant.withdraw(1);
+      await r.run(15);
+      assert.equal(r.tag('BATCH.QUEUE'), 0);
+      assert.equal(r.alarms().REFUSED, 0);
+      assert.equal(r.tag('BATCH.REASON'), 0);
+      assert.equal(r.status, 'Batch FOP-0001 complete');
+    });
+  },
+
   // The counter of the withdrawn requests is read like that of the requests: a 0 for a moment,
   // a new FUXA, and a panel that counts from 0 again take nothing that is still wanted.
   async an_old_withdrawal_takes_no_new_request(project) {

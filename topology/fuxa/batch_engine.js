@@ -216,8 +216,10 @@ async function tick(now) {
   // ---- brews requested at the brewhouse panel
   if (S.handled === null && P.requests !== null) {
     // Nothing stored (a new FUXA): what the engine before this one accepted is in the
-    // PLC. (If the PLC is new as well it says 0, and old requests count as new ones.)
+    // PLC. (If the PLC is new as well it says 0, and old requests count as new ones,
+    // less the ones withdrawn since.)
     S.handled = P.accepted;
+    if (P.accepted === 0 && S.withdrawn_handled === null) { S.withdrawn_handled = 0; }
   }
   if (P.requests !== 0) { G.zeroT = 0; } else if (!G.zeroT) { G.zeroT = Date.now(); }
   if (P.requests !== null && S.handled !== null) {
@@ -342,7 +344,7 @@ async function tick(now) {
   async function startIfQueued() {
     if (S.queue <= 0) {
       G.refuseT = 0; S.alm_refused = 0;
-      if (S.st === IDLE && S.why >= W_NOT_IDLE) { S.why = 0; }
+      if (S.why >= W_NOT_IDLE) { S.why = 0; }            // the brew it refused was withdrawn
       return;
     }
     const why = startRefusal();
