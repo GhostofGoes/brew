@@ -582,9 +582,11 @@ class BuildingFederate(Federate):
                     + (1.5 if self.on("bas-vent.mua_enable") else 0.0)
                 )
             case "load.lighting.kw":
+                if not self.bus("lp1"):
+                    return 0.0
                 return 16.0 * (0.25 + 0.75 * (1.0 if self.occupied else 0.0))
             case "load.otracks.kw":
-                return 2.0
+                return 2.0 if self.bus("ep1") else 0.0
         raise KeyError(f"no output {name}")
 
     def truth(self) -> dict[str, Any]:
