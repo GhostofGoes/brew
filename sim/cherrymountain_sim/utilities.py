@@ -4,13 +4,13 @@ Lumped first-order models with tank volumes, mass and energy balances, and a
 pH/conductivity mixing model, stepped at 1 s in wall time.
 
 - **Glycol.** Reservoir energy balance m·c_p·dT/dt = ΣQ_jackets + Q_HX2 +
-  Q_pump + Q_room − Q_chiller. The 15-ton chiller stands outdoors and has two
-  26.5 kW stages; capacity falls and the COP drops as the outdoor air warms
-  (:func:`chiller_cop`). The reservoir and the piping are indoors and take heat
-  from the cellar's air, summer and winter. The OEM controller's
-  staging (stage 1 at SP + 1 °F, stage 2 at SP + 3 °F, with hysteresis) runs
-  here, because the chiller's points expose the stage status, not stage
-  commands. A 35 % propylene glycol c_p of 3.8 kJ/(kg·K) is used (CoolProp
+  Q_pump + Q_room − Q_chiller. The 15-ton chiller has two 26.5 kW stages in the
+  mechanical room and its air-cooled condenser outdoors; capacity falls and the
+  COP drops as the outdoor air warms (:func:`chiller_cop`). The reservoir and the
+  piping are indoors and take heat from the cellar's air, summer and winter. The
+  OEM controller's staging (stage 1 at SP + 1 °F, stage 2 at SP + 3 °F, with
+  hysteresis) runs here, because the chiller's points expose the stage status,
+  not stage commands. A 35 % propylene glycol c_p of 3.8 kJ/(kg·K) is used (CoolProp
   ``INCOMP::MPG[0.35]`` gives about 3.75 at 28 °F; CoolProp is optional).
 - **Steam.** A 200 kW electric boiler (ASME Section IV low-pressure steam,
   15 psig MAWP; DESIGN.md §18A.3) modulating on header pressure at 12 psig,
@@ -155,6 +155,8 @@ CHILLER_COP_MAX: float = 3.8
 #: Heat the reservoir, the headers, and the valves take from the room, kW/K: about 150 m
 #: of insulated pipe, the bare pumps and valves, and a 1,800 kg tank.
 GLYCOL_GAIN_KW_PER_K: float = 0.1
+#: What the glycol pumps draw at full speed. All of it ends as heat in the glycol.
+GLYCOL_PUMP_KW: float = 2.2
 #: The chiller's mechanical room and its ventilation.
 REFRIG_ROOM_M3: float = 150.0
 REFRIG_ROOM_M3S: float = 0.1
@@ -602,7 +604,7 @@ class UtilitiesFederate(Federate):
         q_in = (
             self.input("cellar/glycol.load_kw", 5.0)
             + self.input("brewhouse/glycol.load_kw", 0.0)
-            + 1.5 * speed
+            + GLYCOL_PUMP_KW * speed**3
             + GLYCOL_GAIN_KW_PER_K * (room_c - g.temp_c)
         )
         g.temp_c += (q_in - q_chill) * 1e3 / (g.mass_kg * GLYCOL_CP) * dt
@@ -941,7 +943,7 @@ class UtilitiesFederate(Federate):
                     if self.on("glycol.pump_run")
                     else 0.0
                 )
-                return self.gly.chiller_kw + 2.2 * speed**3
+                return self.gly.chiller_kw + GLYCOL_PUMP_KW * speed**3
             case "load.air.kw":
                 if not (self.on("aircomp.enable") and self.bus("msb")):
                     return 0.0

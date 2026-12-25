@@ -762,13 +762,15 @@ def test_no_glycol_flow_cools_no_beer() -> None:
     full = fv.fluxes.jacket_w
     assert full > 5000.0 and bbt.jacket_w > 1000.0
     assert cel.output_value("glycol.load_kw") == pytest.approx((full + bbt.jacket_w) / 1e3)
-    # a quarter of full speed is half of the rated flow, and the loop gets that heat
+    # a quarter of full speed is half of the rated flow, and the loop gets that heat, what
+    # its pumps draw (they put ten times that into it), and what the room gives it
     utl.commands["glycol.pump_speed_pct"] = 25.0
     lf.run(60)
     assert fv.fluxes.jacket_w == pytest.approx(full / 2, rel=0.05)
     load = float(lf.values["cellar/glycol.load_kw"])
     lf.step()
-    pump, room = 1.5 * 0.25, 0.1 * ((68.0 - 32) / 1.8 - utl.gly.temp_c)
+    pump, room = 2.2 * 0.25**3, 0.1 * ((68.0 - 32) / 1.8 - utl.gly.temp_c)
+    assert utl.output_value("load.chiller.kw") - utl.gly.chiller_kw == pytest.approx(pump)
     taken = 3.0 * 0.25 * GLYCOL_CP * (utl.gly.return_c - utl.gly.temp_c) / 1e3
     assert taken == pytest.approx(load + pump + room, rel=0.01)
     # pumps off: the glycol stands in the return line, the valves are open, and the
