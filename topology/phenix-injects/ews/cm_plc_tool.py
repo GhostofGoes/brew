@@ -190,7 +190,7 @@ class Runtime:
                 continue
             if "STATUS:" in status and "STATUS:RUNNING" not in status and "STATUS:TRANSITIONING" not in status:
                 return
-        raise RuntimeError("the PLC still runs after the stop")
+        raise RuntimeError("the runtime does not report a stopped PLC after the stop")
 
 
 def account() -> str:
