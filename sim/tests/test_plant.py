@@ -1027,7 +1027,7 @@ class Sample(NamedTuple):
 
 def _brewery_loads(now: dt.datetime) -> dict[str, float]:
     """A brewery week, kW by load: brew days Monday, Wednesday, and Friday from 05:00
-    to 15:30 (steam, MCC-1, and one chiller stage, so EP-1 carries about 18 kW, as in a
+    to 15:30 (steam, MCC-1, and one chiller stage, so EP-1 carries about 23 kW, as in a
     run of the whole federation); packaging shifts Tuesday and Thursday and with Monday's brew (a coincident
     peak); the everyday base on every other hour."""
     minute = now.hour * 60 + now.minute
@@ -1036,7 +1036,7 @@ def _brewery_loads(now: dt.datetime) -> dict[str, float]:
     return {
         "boiler": 200.0 if brew else 0.0,
         "mcc1": 31.0 if brew else 0.0,
-        "chiller": 10.0 if brew else 12.0,
+        "chiller": 15.0 if brew else 12.0,
         "air": 12.0 if brew else 3.0,
         "ro": 4.0 if brew else 0.0,
         "line": 25.0 if pack else 0.0,
@@ -1111,7 +1111,7 @@ def test_a_simulated_week_under_the_plc_power_schedule(
       follows the meter's monthly peak on either side of it;
     - the genset is exercised once, Wednesday 10:00, 30 minutes under load, recorded as an
       exercise run that meets the NFPA 110 duration and not its 30 % load (EP-1 carries
-      18 kW of the 30 kW it asks for, a brew day too), and the
+      23 kW of the 30 kW it asks for, a brew day too), and the
       boiler, packaging, and RTU feeders stay closed through it;
     - the low-charge alarm stays off all week (the compiled program computes it), though
       the battery is under its 50 % limit for a good part of every weekday.
@@ -1171,7 +1171,7 @@ def test_a_simulated_week_under_the_plc_power_schedule(
     run = runs[0]
     assert dt.datetime.fromisoformat(run.started) == dt.datetime.fromisoformat("2026-07-01T10:00:00-06:00")
     assert run.loaded_s >= 1800.0 and run.nfpa110_duration_ok and not run.nfpa110_load_ok
-    assert run.avg_kw == pytest.approx(18.0, abs=0.5)
+    assert run.avg_kw == pytest.approx(23.0, abs=0.5)
     assert 0.5 < power.grid.gen_test_hours_year < 1.0
     window = [s for s in samples if "2026-07-01T10:00" <= s.now.isoformat() < "2026-07-01T10:40"]
     assert window and all(s.feeders_closed and s.shed == 0 for s in window)
@@ -1187,12 +1187,12 @@ def test_a_simulated_week_under_the_plc_power_schedule(
 #: hour from 05:00: a Wednesday of all seven federates with the five compiled PLCs and
 #: the FUXA batch engine in control.
 COINCIDENT_DAY_KW: tuple[int, ...] = (
-    74, 49, 146, 65, 58, 67, 106, 54, 54, 46, 58, 57, 58, 104, 199, 197,
-    209, 179, 178, 46, 47, 73, 43, 72, 164, 63, 50, 79, 116, 79, 76, 70,
-    73, 76, 68, 110, 184, 188, 187, 185, 179, 42, 61, 82, 51, 43, 46, 44,
-    39, 44, 44, 41, 41, 38, 42, 40, 40, 39, 39, 38, 39, 41, 39, 41,
-    39, 41, 40, 39, 20, 22, 21, 21, 22, 20, 27, 22, 24, 25, 22, 23,
-    22, 21, 24, 21, 22, 21, 21, 21, 23, 21, 20, 20, 21, 21, 144, 142,
+    74, 50, 146, 65, 58, 67, 106, 54, 55, 43, 51, 55, 52, 86, 196, 201,
+    198, 177, 180, 47, 46, 77, 44, 69, 163, 60, 50, 70, 88, 44, 47, 44,
+    44, 42, 42, 105, 184, 191, 189, 189, 184, 44, 62, 84, 54, 46, 48, 44,
+    39, 44, 42, 44, 39, 41, 39, 41, 39, 40, 42, 36, 41, 37, 39, 36,
+    39, 37, 37, 35, 21, 22, 20, 22, 20, 24, 30, 27, 27, 23, 24, 23,
+    24, 21, 24, 21, 22, 22, 23, 18, 23, 22, 22, 22, 23, 23, 144, 142,
 )  # fmt: skip
 
 

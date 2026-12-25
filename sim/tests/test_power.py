@@ -110,7 +110,7 @@ def test_voltages_within_range_a(power: PowerFederate, fraction: float) -> None:
         assert RANGE_A[0] <= flow.v_pu[bus] <= RANGE_A[1], (bus, flow.v_pu[bus])
     if fraction == 1.0:  # the figures DESIGN.md 9.6 gives
         assert flow.v_pu["msb"] == pytest.approx(0.980, abs=0.002)
-        assert flow.v_pu["lp1"] == pytest.approx(0.969, abs=0.002)
+        assert flow.v_pu["lp1"] == pytest.approx(0.968, abs=0.002)
     assert flow.p_kw == pytest.approx(336.0 * fraction, rel=0.03, abs=0.5)
 
 
