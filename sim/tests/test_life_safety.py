@@ -329,6 +329,33 @@ def test_shutoff_stops_a_supply_leak_and_the_autopilot_latches(full: HelicsConfi
     assert utl.co2.shutoffs == 1  # the leak ended, so the reopened supply holds
 
 
+@pytest.mark.parametrize(("zone", "trips"), [("tank", True), ("draft", True), ("filler", False)])
+def test_which_leaks_of_the_event_api_reach_the_shutoff(full: HelicsConfig, zone: str, trips: bool) -> None:
+    """The largest leak that the event API accepts, for its default ten minutes: in the
+    tank room and the cold room it reaches tier 3 within about three minutes, and the
+    shutoff stops it. The exhaust of the filler area holds it in tier 1, so nothing does."""
+    lf = LocalFederation(full)
+    lf.run(60)
+    utl = lf.feds["utilities"]
+    bld = lf.feds["building"]
+    assert isinstance(utl, UtilitiesFederate) and isinstance(bld, BuildingFederate)
+    leak = EventRequest.model_validate({"event": "co2-leak", "zone": zone, "rate": "high", "duration": 600})
+    _event(bld, leak.event, **leak.params)
+    tripped_after: int | None = None
+    peak = 0.0
+    for second in range(600):
+        lf.step(1.0)
+        peak = max(peak, bld.cel.areas[zone].co2_ppm * 1.25)
+        if tripped_after is None and not utl.co2.valve_open:
+            tripped_after = second
+    if trips:
+        assert tripped_after is not None and tripped_after < 200
+        assert peak > 30000.0
+    else:
+        assert tripped_after is None and utl.co2.shutoffs == 0
+        assert 5000.0 < peak < 10000.0
+
+
 def test_refrigerant_leak_detector_and_charge_record(full: HelicsConfig) -> None:
     """A broken line empties the charge: the detector passes the 1,000 ppm OEL,
     capacity falls and the controller trips on low suction; a recharge writes
