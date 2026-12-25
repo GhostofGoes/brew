@@ -76,8 +76,12 @@ CO2_TIERS: tuple[float, ...] = (5000.0, 15000.0, 30000.0)
 CO2_TIER_DEADBAND: float = 0.10
 #: Sensed CO2 below which a purge or area exhaust stops, ppm.
 PURGE_STOP_PPM: float = 3500.0
-#: co2-leak and co2-release rates by name, g/s.
+#: co2-leak and co2-release rates by name, g/s. A hole of 6.7 mm passes 40 g/s at 60 psig,
+#: as a broken 1/4 in line does.
 LEAK_RATES: dict[str, float] = {"low": 2.0, "medium": 10.0, "high": 40.0}
+#: The largest co2-leak at the filler, g/s: its broken supply branch, 5 m of 3/4 in copper
+#: pipe, with the full header pressure behind it (DESIGN.md §6.7).
+FILLER_BRANCH_GPS: float = 200.0
 #: Supply header pressure the leak rates are quoted at, psig.
 LEAK_REF_PSIG: float = 60.0
 #: CO2 density at 0 °C and 1 atm, g per standard liter.
@@ -157,6 +161,8 @@ class Co2Area(BaseModel):
     base_m3s: float
     exhaust_m3s: float
     background_gps: float = 0.0
+    #: What the rate ``high`` is here: the largest leak that the area's piping can have, g/s.
+    high_gps: float = LEAK_RATES["high"]
     co2_ppm: float = 450.0
     #: What the panel last read at the sensor, ppm.
     sensed_ppm: float = 450.0 * STRATIFICATION
@@ -178,12 +184,15 @@ def default_areas() -> dict[str, Co2Area]:
     """The three CO2 areas beyond the cellar (DESIGN.md §6.7, §8.1).
 
     The tank room (about 100 m³) has louvers and an exhaust fan sized near
-    the 1 cfm/ft² of the Denver policy; the filler area is part of the
-    packaging hall's general ventilation; the cold room exchanges little air
-    except while its door is open, and its draft system leaks a trickle."""
+    the 1 cfm/ft² of the Denver policy, and so is the exhaust of the filler area:
+    the packaging hall, 2,100 ft² and 20 ft high. The hall's general ventilation is
+    about one air change an hour, like the cellar's. The cold room exchanges little
+    air except while its door is open, and its draft system leaks a trickle."""
     return {
         "tank": Co2Area(sensor=5, volume_m3=100.0, base_m3s=0.05, exhaust_m3s=0.25),
-        "filler": Co2Area(sensor=6, volume_m3=1200.0, base_m3s=0.8, exhaust_m3s=1.0),
+        "filler": Co2Area(
+            sensor=6, volume_m3=1200.0, base_m3s=0.3, exhaust_m3s=1.0, high_gps=FILLER_BRANCH_GPS
+        ),
         "draft": Co2Area(
             sensor=7, volume_m3=60.0, base_m3s=0.01, exhaust_m3s=0.15, background_gps=0.01
         ),
@@ -272,7 +281,7 @@ class BuildingFederate(Federate):
         if event.type == "co2-leak":
             area = self.cel.areas[str(event.params.get("zone", "tank"))]
             rate = event.params.get("rate", "high")
-            gps = LEAK_RATES.get(str(rate))
+            gps = area.high_gps if rate == "high" else LEAK_RATES.get(str(rate))
             gps = float(rate) if gps is None else gps
             seconds = float(event.params.get("duration", 600.0))
             area.leak_gps, area.leak_until = gps, self.t + seconds

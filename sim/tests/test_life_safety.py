@@ -310,7 +310,7 @@ def test_shutoff_stops_a_supply_leak_and_the_autopilot_latches(full: HelicsConfi
     bld = lf.feds["building"]
     assert isinstance(utl, UtilitiesFederate) and isinstance(bld, BuildingFederate)
     assert utl.co2.valve_open
-    _event(bld, "co2-leak", zone="filler", rate=400.0, duration=1800)  # a sheared pipe
+    _event(bld, "co2-leak", zone="filler", rate="high", duration=1500)
     for _ in range(1800):
         lf.step(1.0)
         if not utl.co2.valve_open:
@@ -323,37 +323,52 @@ def test_shutoff_stops_a_supply_leak_and_the_autopilot_latches(full: HelicsConfi
     assert bld.cel.areas["filler"].co2_ppm * 1.25 < 27000.0
     assert lf.values["building/vent.co2_shutoff_ok"] == 1.0
     assert not utl.co2.valve_open  # still latched
-    lf.run(600)  # the leak's 1800 s end, while the shutoff holds the supply closed
+    lf.run(400)  # the leak's 1500 s end, while the shutoff holds the supply closed
     lf.run(int(CO2_AUTO_RESET_S) + 30)
     assert utl.co2.valve_open and not utl.co2.latched
     assert utl.co2.shutoffs == 1  # the leak ended, so the reopened supply holds
 
 
-@pytest.mark.parametrize(("zone", "trips"), [("tank", True), ("draft", True), ("filler", False)])
-def test_which_leaks_of_the_event_api_reach_the_shutoff(full: HelicsConfig, zone: str, trips: bool) -> None:
-    """The largest leak that the event API accepts, for its default ten minutes: in the
-    tank room and the cold room it reaches tier 3 within about three minutes, and the
-    shutoff stops it. The exhaust of the filler area holds it in tier 1, so nothing does."""
+@pytest.mark.parametrize(("zone", "trips_within_s"), [("tank", 200), ("draft", 200), ("filler", 1200)])
+def test_a_full_size_leak_reaches_the_shutoff_in_every_area(full: HelicsConfig, zone: str, trips_within_s: int) -> None:
+    """The largest leak that the event API accepts. In the tank room and the cold room it
+    reaches tier 3 within about three minutes. The packaging hall has 12 times the air of
+    the tank room, so there it takes about 19 minutes, and tier 2 comes after about 7."""
     lf = LocalFederation(full)
     lf.run(60)
     utl = lf.feds["utilities"]
     bld = lf.feds["building"]
     assert isinstance(utl, UtilitiesFederate) and isinstance(bld, BuildingFederate)
-    leak = EventRequest.model_validate({"event": "co2-leak", "zone": zone, "rate": "high", "duration": 600})
+    leak = EventRequest.model_validate({"event": "co2-leak", "zone": zone, "rate": "high", "duration": 1800})
     _event(bld, leak.event, **leak.params)
-    tripped_after: int | None = None
-    peak = 0.0
-    for second in range(600):
+    area = bld.cel.areas[zone]
+    tripped_after = tier_2_after = 0
+    for second in range(trips_within_s):
         lf.step(1.0)
-        peak = max(peak, bld.cel.areas[zone].co2_ppm * 1.25)
-        if tripped_after is None and not utl.co2.valve_open:
+        tier_2_after = tier_2_after or (second if area.tiers[1] else 0)
+        if not utl.co2.valve_open:
             tripped_after = second
-    if trips:
-        assert tripped_after is not None and tripped_after < 200
-        assert peak > 30000.0
-    else:
-        assert tripped_after is None and utl.co2.shutoffs == 0
-        assert 5000.0 < peak < 10000.0
+            break
+    assert tripped_after and utl.co2.latched and area.tiers[2]
+    if zone == "filler":
+        # The hall fills no faster than its volume lets it, and the operators have the time
+        # between the tiers.
+        assert 300 < tier_2_after < 600 < tripped_after
+
+
+@pytest.mark.parametrize(("zone", "rate"), [("tank", "low"), ("draft", "low"), ("filler", "low"), ("filler", "medium")])
+def test_a_small_leak_stays_in_tier_1(full: HelicsConfig, zone: str, rate: str) -> None:
+    """The exhaust that starts at tier 1 holds it, however long it runs."""
+    bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
+    _event(bld, "co2-leak", zone=zone, rate=rate, duration=6 * 3600)
+    seen = False
+    for _ in range(6 * 360):
+        bld.step(10.0)
+        tiers = bld.cel.areas[zone].tiers
+        seen = seen or tiers[0]
+        assert not tiers[1]
+    assert seen
 
 
 def test_refrigerant_leak_detector_and_charge_record(full: HelicsConfig) -> None:
