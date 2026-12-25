@@ -242,6 +242,7 @@ async function tick(now) {
 
   // ---- the batch: start the next brew, or take the next step of the one running
   if (S.st === RUNNING || S.st === HELD_ST) {
+    countDark();
     if (P.ok) {
       await runStep();
     } else if (S.step !== HELD && Date.now() - G.lastOk > T.comms_s * 1000) {
@@ -457,17 +458,18 @@ async function tick(now) {
     if (now - S.t_step > T.handshake_s) { fault(W_HANDSHAKE, 'alm_plc', PREP); }
   }
 
-  /** How long this phase has stood without power, s. In an outage nothing mills, pumps,
-   *  or heats, and in the load shed after it the boiler has no feeder: the phase's clock
-   *  stands for as long, and not longer. The account is in tags: `t_dark` is the last tick
-   *  without power, so that an engine that starts again in the outage counts the time it
-   *  was away too. While plc-power does not answer, the power is what it was. */
-  function darkSeconds() {
+  /** Add up how long this phase has stood without power, s. In an outage nothing mills,
+   *  pumps, or heats, and in the load shed after it the boiler has no feeder: the phase's
+   *  clock stands for as long, and not longer. The account is in tags: `t_dark` is the last
+   *  tick without power, so that an engine that starts again in the outage counts the time
+   *  it was away too. While plc-power does not answer, the power is what it was. Every tick
+   *  of a batch counts, also one without the brewhouse PLC or in a hold: the PLC's phase may
+   *  run on, and its clock with it. */
+  function countDark() {
     const service = flag(get('service')), shed = flag(get('shed'));
     const unread = service === null || shed === null;
     if (S.t_dark > 0) { S.dark_s += Math.max(now - S.t_dark, 0); }
     S.t_dark = service === false || shed === true || (unread && S.t_dark > 0) ? now : 0;
-    return S.dark_s;
   }
 
   async function runPhase(ph) {
@@ -477,7 +479,7 @@ async function tick(now) {
         break;
       case P_RUNNING:
         {
-          const dark = darkSeconds();
+          const dark = S.dark_s;
           // The time without power has a limit of its own: mash or wort that stood for
           // hours is for the brewer to judge, and a power signal that somebody holds at
           // "no power" must not turn the time limit off.

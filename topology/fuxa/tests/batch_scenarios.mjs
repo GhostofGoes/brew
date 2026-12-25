@@ -668,6 +668,42 @@ export const scenarios = {
     });
   },
 
+  // The brewhouse PLC's link is down for longer than the outage, and the operator restarts the
+  // batch when it is back. The PLC's phase has run on, so its clock has too: only the outage
+  // counts, also when it began and ended while nobody could see the PLC.
+  async the_time_without_power_counts_without_the_plc_link(project) {
+    const limits = [];
+    for (const [before, dark] of [[10, 90], [-10, 1800]]) {       // the outage, s before the link is lost
+      await using(project, {}, async (r) => {
+        const { power } = r.plant;
+        r.plc.hang.add(7);
+        r.plant.request(1);
+        await r.untilStart(7, 600);
+        const start = r.tag('BATCH.T_PHASE');
+        const outage = () => { power['PWR.DMD.XS08.SERVICE'] = false; };
+        const cut = () => { r.plant.plcLinkUp = false; };
+        (before > 0 ? outage : cut)();
+        await r.run(Math.abs(before));
+        (before > 0 ? cut : outage)();
+        await r.run(before > 0 ? dark - before : dark);
+        power['PWR.DMD.XS08.SERVICE'] = true;
+        await r.run(2400);
+        assert.equal(r.state, HELD);
+        assert.equal(r.tag('BATCH.REASON'), 7);
+        r.plant.plcLinkUp = true;
+        await r.run(10);
+        r.press('restart');
+        await r.until(() => r.state === RUNNING, 60, 'the restart');
+        assert.ok(Math.abs(r.tag('BATCH.DARK_S') - dark) <= 2, `${r.tag('BATCH.DARK_S')} s without power`);
+        await r.until(() => r.state === HELD, 4 * HOUR, 'the timeout');
+        assert.equal(r.tag('BATCH.REASON'), 2);
+        limits.push(r.clock.seconds - start - dark);
+      });
+    }
+    const boil = 2 * HOUR;                             // PhaseSpec: 60 min and the 60 of the boil
+    assert.ok(limits.every((s) => Math.abs(s - boil) <= 10), `${limits} s`);
+  },
+
   // plc-power does not answer: the power is what it last said, in an outage and out of one.
   async no_reading_of_the_power_changes_nothing(project) {
     await using(project, {}, async (r) => {
