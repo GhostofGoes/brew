@@ -16,6 +16,17 @@ cherrymountain-local --config ../topology/plant/generated/full/helics.json --hou
 federate is `cellar`, so the ci slice's existing `cherrymountain-cellar` command
 still works.
 
+A federate needs a HELICS broker that expects as many federates as will join
+(`helics_broker -f <n>`), and starts when all of them are there. It publishes its
+state once before the first step, steps in real time, and leaves the federation
+on SIGTERM (`systemctl stop`) or at helics.json's `end_time_s`. One that failed in
+a running federation, or was refused by it, ends with exit status 3 (any other
+error is 1): do not start it again, because the federation refuses it and then
+also loses the federate that had joined first. See "Failure modes" in
+[DESIGN.md §15.9](../docs/DESIGN.md#159-operations). `--no-realtime` drops the
+real-time pacing, so a federation in which every federate has it runs as fast as
+the machine allows.
+
 ## Federates
 
 | Federate | Host | Step | Module | Models |
@@ -133,7 +144,9 @@ two PLC programs.
 **Time.** Everything runs in wall time except the cellar's fermentation
 kinetics, which run 48x faster; exported fluxes stay real-time-equivalent
 (DESIGN.md §9.4). The clock starts at helics.json's `clock.start` (a summer
-weekday, 04:30), and `clock.speedup` moves the calendar faster than the physics.
+weekday, 04:30, with the plant's UTC offset), and `clock.speedup` moves the
+calendar faster than the physics. Both come from the variant's `clock` in
+`plant.yaml`.
 
 There are two clocks. The cellar's `clock.sim_hours` (`CEL.CLK.KI01`) is the
 fermentation recipe clock: kinetic hours since the start, 48x compressed, not a
@@ -153,16 +166,17 @@ weekly genset exercise from them, and distrusts them when they stop or jump
 
 ## Event API (sim-ctl)
 
-The weather federate serves it on `127.0.0.1:8080` (the autotunnel forwards
-from there). The contract is `apps/cherrymountain_apps/simctl.py`'s:
+The weather federate serves it on `127.0.0.1:8081` (the autotunnel forwards
+from there; the HELICS root broker's web server has port 8080 on sim-ctl). The
+contract is `apps/cherrymountain_apps/simctl.py`'s:
 
 | Request | Reply |
 |---|---|
-| `GET /api/v1/health` | `200 {"status", "variant", "sim_time", "step_age_s"}`. `status` is `ok` while the federate steps, `starting` before its first step (the HELICS federation has not started: the broker still waits for a federate), and `stalled` when the last step is more than 10 s old. The API answers in all three, so check `status`, not the 200 |
-| `POST /api/v1/events` (or `POST /events`) with `{"event": <kind>, ...}` | `202 {"accepted": true, "id", "event", "params", "target", "received"}`, `400 {"error"}` for an unknown kind or bad parameters |
+| `GET /api/v1/health` | `200 {"status", "variant", "sim_time", "step_age_s", "silent"}`. `status` is `ok` while the whole federation steps, `starting` before the first step (the HELICS federation has not started: the broker still waits for a federate), `stalled` when the weather federate's last step is more than 10 s old, and `degraded` while another federate has sent nothing for more than three of its periods and 10 s. `silent` then gives the seconds for each of them. It names all of them when the broker is lost, and also some time after a federate or an I/O module was killed ([DESIGN.md §15.9](../docs/DESIGN.md#159-operations)): the one with the most seconds stopped first. The API answers in all four, so check `status`, not the 200 |
+| `POST /api/v1/events` (or `POST /events`) with `{"event": <kind>, ...}` | `202 {"accepted": true, "id", "event", "params", "target", "received"}`; `400 {"error"}` for an unknown kind, a parameter that the kind does not take, or a value that the plant does not have; `503 {"error"}` when the federate that applies the event is silent |
 | `GET /api/v1/events` | `200 {"events": [...]}` |
 | `GET /api/v1/kpis` | `200 {"sim_time", "batches_completed", "batches_in_progress", "bottles_packaged", "kegs_packaged", "energy_kwh", "demand_kw", "peak_demand_kw", "ttb_bbl_packaged", "fill_mean_floz", "fill_under_mav_rejects", "wastewater_inhibit_events", "cip_runs_verified", "cip_runs_unverified", "genset_hours_year", "genset_test_hours_year"}` |
-| `GET /api/v1/state` | `200 {"seq", "t_s", "sim_time", "wall_time", "variant", "values"}`: the ground-truth snapshot cm-viz reads (every key of plant.yaml `snapshot`, by HELICS key) |
+| `GET /api/v1/state` | `200 {"seq", "t_s", "sim_time", "wall_time", "variant", "values", "silent"}`: the ground-truth snapshot cm-viz reads (every key of plant.yaml `snapshot`, by HELICS key). `silent` names the federates whose values are only the last ones they sent |
 
 Events, with the federate that applies each (a `duration` is in seconds, more
 than 0 and at most 86,400):
@@ -176,7 +190,7 @@ than 0 and at most 86,400):
 | `chiller-fault` | `action`: `fail` (default) or `clear`; `compressor` 1 (default) or 2 | utilities |
 | `refrigerant-leak` | `action`: `leak` (default), `repair`, or `recharge`; `rate`: `low`, `medium` (default), `high` | utilities |
 | `cip-panel` | `circuit`: `bh`, `fv101` to `fv104`, `bbt201`, `bbt202`, or `none` (default for a direct POST; the `plantevent` component requires it) | utilities |
-| `co2-release` | `fv` (required: `FV-101` to `FV-104`, `BBT-201`, or `BBT-202`); `rate`: `low`, `medium`, `high` (default; 2, 10, 40 g/s); `duration` (default 600) | cellar |
+| `co2-release` | `fv` (required: a fermenter or bright tank of the variant, for example `FV-102`; case and hyphen do not matter); `rate`: `low`, `medium`, `high` (default; 2, 10, 40 g/s); `duration` (default 600) | cellar |
 | `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required); `rate` as above; `duration` (default 600) | building |
 | `gas-detection` | `action`: `fail` (default) or `restore` | building |
 | `jam` | `machine`: `rinser`, `filler`, `coder`, `labeler` (default), `packer`, `kegger` (`capper` and `depalletizer` are accepted as names for the filler and the rinser; the `plantevent` component offers those two, `rinser`, `filler`, `labeler`, and `packer`); `duration` (default 300) | packaging |
@@ -188,8 +202,9 @@ federation is not running, and applied when it starts.
 
 ## Ground truth
 
-With `ground_truth` in helics.json, every federate writes its published values
-and model state every 10 s to the in-experiment OpenSearch
+With `ground_truth` in helics.json, every federate writes the values it published
+(sensor noise included) and its noise-free model state every 10 s to the
+in-experiment OpenSearch
 (`cherrymountain-truth-<federate>-YYYY.MM.DD`, `_bulk` API) from a background
 thread (`groundtruth.py`).
 
@@ -198,16 +213,24 @@ thread (`groundtruth.py`).
   the records line up without a conversion and Grafana's default range shows
   the run. `sim_time` holds the simulated date and time and `t_s` the federate
   seconds.
+- **Events.** Each scenario event has documents of its own, with an `event`
+  object: `id`, `type`, `params`, `target`, and `state`. The weather federate
+  writes one when the API accepts the event (`accepted`), and the federate that
+  owns it one when it changes its model (`applied`) or cannot use the event
+  (`dropped`). The dashboard's event panel shows them.
 - **Mapping.** Before its first write each writer puts the index template
   `cherrymountain-truth-cm` for `cherrymountain-truth-*`: dates, keywords for
-  `federate`, `source`, and `field`, and doubles for every number. It also
+  `federate`, `source`, `field`, and the event's fields, one `flat_object` for
+  an event's parameters, and doubles for every number. It also
   covers the documents ot-sim's own ground-truth module would write
   (`cherrymountain-truth-YYYY.MM.DD`, one per point per second), whose own
   template OpenSearch refuses; the range does not turn that module on
   (DESIGN.md §9.5).
 - **Outages.** Documents taken while OpenSearch is down or still starting are
-  kept (up to 10,000 per federate) and sent when it answers. Documents it
-  rejects are logged with its reason.
+  kept (up to 10,000 per federate) and sent when it answers. What it answers
+  with a temporary error (429 or 5xx, for example on a full disk) is sent again
+  up to ten times. Each document has a fixed `_id`, so one that is sent twice is
+  stored once. Documents it rejects are logged with its reason.
 
 ## Compliance records (DESIGN.md §18A)
 
@@ -232,7 +255,7 @@ so `plant.yaml` is unchanged.
 | `test_carbonation.py` | Zahm-Nagel 10.2 psig (sea level) and 12.8 psig (site) for 2.6 vol at 34 °F, Henry's law within 6 % over 32-50 °F and 2.0-3.0 vol, BBT carbonation and serving |
 | `test_packml.py` | Transition table equals PackMLpy's, illegal commands refused, a 5,000-command fuzz and a packaging shift (jam, power loss) with legal transitions only, OEE |
 | `test_power.py` | MSB, MCC-1, LP-1, and EP-1 within ANSI C84.1 Range A from no load to 332 kW, BESS peak shaving, the limits of the built-in dispatch, a stopped plc-power, outage and return, the genset's tank, the month change and the holidays of the meter, the tariff's $19,140 per 50 kW-year, a monthly bill; the ATS clock registers at the default start, across a day, week, month, year, and leap-day boundary, with a fixed UTC offset, under 1x to 600x compression, and against `Tariff.onpeak` for every minute of a leap year |
-| `test_plant.py` | Cellar CO₂ steady state hand calculation, purge tiers and BACnet override, the room receiving what the vessels vent, RTU and cold room, weather, an EPW file's time zone and leap days, glycol and a chiller fault, wastewater neutralization, a brew day, ground truth documents, the event API, all seven federates together for 20 minutes with an outage and a CO₂ release, and a simulated week with plc-power's program in the loop (on-peak discharge and overnight recharge, the demand reset at the month rollover, one genset exercise in the compliance log) |
+| `test_plant.py` | Cellar CO₂ steady state hand calculation, purge tiers and BACnet override, the room receiving what the vessels vent, RTU and cold room, weather, an EPW file's time zone and leap days, glycol and a chiller fault, wastewater neutralization, a brew day, ground truth documents, the event API (what it accepts and refuses, and a document for every event kind in the ground truth), all seven federates together for 20 minutes with an outage and a CO₂ release, and a simulated week with plc-power's program in the loop (on-peak discharge and overnight recharge, the demand reset at the month rollover, one genset exercise in the compliance log) |
 | `test_plc_power.py` | plc-power's schedule: the clock trusted only when steady (stopped, jumping, torn, garbage, fast), the on-peak flag equal to the tariff window, the monthly demand reset, what a restart keeps, the trip commands and the relay reset, the operator's battery hold, every BESS dispatch regime and its clock-free fallback, load shed versus an exercise transfer, the weekly exercise and what blocks it, the generated alarms, and the compiled ST against its Python model on 40,000 random scans |
 | `test_plcloop.py` | The PLC link of the offline federation: tag directions and register scaling from `tags.json`, the way ot-sim converts them, and one step of read, scan, write |
 | `test_compliance.py` | The genset exercise under load and its log (33 kW EP-1 meets 30 % of nameplate; 15 kW does not until a 40 kW load bank is added; the bank stays under the nameplate; an outage during a test becomes an emergency run), the wastewater discharge record (a caustic slug is inhibited and logged, the discharge stays in 6.0-9.0, an inhibit across midnight, clean rinse water, a full tank, a dead MSB), a verified caustic CIP record and an unverified rinse, the run totals and the CIP pumps' load, fill-level rejects against the Handbook 133 MAV with the lot mean at or above 12 fl oz and the quarterly variance inside the TTB 0.5 %, and the event API's validation of `genset-exercise` |
@@ -247,7 +270,8 @@ so `plant.yaml` is unchanged.
 | `test_cellar_flow.py` | Beer through the cellar: a transfer's rate and its two ends, racking's yeast and CO2, the crew's jobs and their order, a crew that is off, the ci slice, a knockout that keeps to one fermenter and goes where the batch engine reserves, a second brew that blends into a waiting first one, cooling and carbonation without glycol flow or CO₂ supply, wort into an uncleaned fermenter, the transfer panel's points, the beer line's pressure, the fillers holding without product or without CO₂ and running again, the kegs' beer in the balance, and the transfer pump without power |
 | `test_life_safety.py` | The life-safety and equipment-safety points: the CO₂ supply shutoff at tier 3, CO₂ detection beyond the cellar, a dead detection panel, a supply leak that empties the header and the tank, the chiller's refrigerant detector and charge record, the BESS cell temperature and off-gas detector, and the boiler's safety valve |
 | `test_relief.py` | The vessels' pressure-relief valves and the per-vessel truth outputs |
-| `test_groundtruth.py` | The writer against a stand-in OpenSearch (template first, documents kept through an outage, rejected documents logged), boolean and float values whoever wrote the command, and the event API's `starting`, `ok`, and `stalled` health |
+| `test_groundtruth.py` | The writer against a stand-in OpenSearch (template first, documents kept through an outage and a temporary error, each stored once, rejected documents logged), boolean and float values whoever wrote the command, and the event API's `starting`, `ok`, `stalled`, and `degraded` health |
+| `test_helics.py` | Federates as processes under a real HELICS broker (skipped without the `helics` package): the first values a subscriber reads, the end time, `systemctl stop`'s SIGTERM during a run and while the federation still forms, a lost federate and a lost broker in `/health`, and what a federate that comes back does to the others |
 
 ## A PLC in the offline federation
 

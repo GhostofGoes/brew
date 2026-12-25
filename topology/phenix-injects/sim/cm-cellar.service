@@ -4,7 +4,7 @@ Description=CherryMountain cellar HELICS federate
 # network-online.target would not mean anything here. The federate retries
 # until the root broker (started by the helics app on sim-ctl) accepts it.
 After=network.target
-# Never give up: the broker may start late or restart.
+# Never give up while the federation forms: the broker may start late.
 StartLimitIntervalSec=0
 
 [Service]
@@ -13,9 +13,17 @@ Type=exec
 EnvironmentFile=-/etc/default/cm-cellar
 Environment=LD_LIBRARY_PATH=/usr/local/lib
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/opt/cherrymountain/venv/bin/python -m cherrymountain_sim --config ${CELLAR_CONFIG} --broker-address ${HELICS_BROKER_ADDRESS} --log-level ${CELLAR_LOG_LEVEL}
-Restart=always
+ExecStart=/opt/cherrymountain/venv/bin/python -m cherrymountain_sim --config ${CELLAR_CONFIG} --federate cellar --broker-address ${HELICS_BROKER_ADDRESS} --log-level ${CELLAR_LOG_LEVEL}
+Restart=on-failure
 RestartSec=5
+# The federate failed in the running federation, or was refused by it. HELICS
+# lets nobody back in, and a refused start also costs the federation the federate
+# that had joined first: only a restart of the whole federation helps
+# (DESIGN.md 15.9).
+RestartPreventExitStatus=3
+# On SIGTERM the federate finishes its step, leaves the federation, and sends
+# its last ground truth.
+TimeoutStopSec=45
 
 # Hardening. The federate only reads its config and talks to the broker over
 # TCP. MemoryDenyWriteExecute is left off because the HELICS library is loaded

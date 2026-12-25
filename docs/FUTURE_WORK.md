@@ -153,8 +153,10 @@ start.
 
 ## Checks that need no VM
 
-- **A 24 h soak under HELICS.** The plant ran offline through the harness; the
-  federation itself has not run for a day ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
+- **A 24 h soak in real time.** The seven federates ran a day under HELICS
+  without pacing, in 100 minutes ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
+  Not covered: the real-time mode with its forced grants, and the twelve ot-sim
+  I/O modules in the same federation. It needs a machine for a day, and no VM.
 - **A 10-minute memory soak of FUXA** ([§12.2](DESIGN.md#122-fuxa-two-instances)).
 - **Tests that CI does not run:** the Docker integration test of the ci slice,
   `build_zip.sh --check`, the pcap replays through Suricata and Zeek, the log
@@ -293,8 +295,13 @@ start.
   relays before Wazuh listens is lost. TCP 514 on the conduit, the relay, and
   Wazuh's listener would hold it in the relay's queue.
 - **Fixed HELICS ports,** so the MGMT policy can name exact ports instead of
-  23407 to 23999: `--localport` in `cherrymountain_sim` and in the ot-sim `io`
-  module's config ([§19](DESIGN.md#19-risks-and-open-questions)).
+  23407 to 23999. A core needs both `--localport=<port>` and
+  `--brokerport=23404` in its init string: with the first alone, HELICS 3.6.1
+  no longer finds the broker. Three parts: plantgen gives each federate a port
+  in `helics.json`, distinct on a host that runs several; `cherrymountain_sim`
+  puts both options into the string; and the ot-sim `io` module gets them too,
+  for which the phenix `ot-sim` app renders no setting
+  ([§19](DESIGN.md#19-risks-and-open-questions)).
 - **Authentication on the ground truth:** OpenSearch security, and a token for
   the event API ([§15.9](DESIGN.md#159-operations)).
 - **Autotunnel forwards bound to `127.0.0.1`.** They listen on every interface
@@ -358,6 +365,15 @@ Until these land, the derived phenix container installs the forked
   `feat-otsim-bacnet` of the phenix-apps fork.
 - **phenix `ot-sim` app:** render the `telnet` module, which the
   `cherrymountain` app injects today.
+- **HELICS: a federate that comes back.** Release 3.6.1 lets nobody join a
+  federation that executes, so one lost federate or I/O module costs a restart
+  of all of them. Two more faults belong in a report: a refused joiner makes the
+  broker drop the core that registered first, and a killed core makes it stop
+  all traffic once 1000 messages wait for that core
+  ([§15.9](DESIGN.md#159-operations)). The phenix
+  `helics` app already passes `--disconnect_on_lost_connection` to a broker
+  that has the option, which 3.6.1 does not. When a release has it, run
+  `sim/tests/test_helics.py` with it, and test both faults again.
 - **phenix `mirror` app:** `df_default=false` on the GRE port and the
   capture-VM flow in `setupOVS` mode.
 - **phenix autotunnel:** tunnels for experiments started from the CLI, opened

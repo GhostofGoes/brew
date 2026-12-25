@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cherrymountain-sim"
-version = "0.1.0"
+dynamic = ["version"]
 description = "CherryMountain Brewery HELICS federates, models, and sim-ctl event API"
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
@@ -22,6 +22,9 @@ cherrymountain-local = "cherrymountain_sim.local:main"
 
 [tool.setuptools]
 packages = ["cherrymountain_sim"]
+
+[tool.setuptools.dynamic]
+version = { attr = "cherrymountain_sim.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

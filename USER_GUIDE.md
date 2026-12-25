@@ -336,7 +336,8 @@ Then do these steps in order:
    ```
 
    `"status": "ok"` with a `sim_time` that increases means that every part of
-   the simulation joined. `"starting"` means that one part did not. See
+   the simulation joined and runs. `"starting"` means that one part did not
+   join. `"degraded"` means that a part stopped, and `silent` names it. See
    [Troubleshooting](#troubleshooting).
 
 4. Read what the app of the range saw. Every five minutes, the app examines
@@ -779,7 +780,9 @@ of what the operators and the SOC see. Do not show them to trainees.
   and `events` (the injected events). [Run an exercise](#run-an-exercise)
   shows how to post events.
 - Ground truth, `http://localhost:13001`: the dashboard "CherryMountain ground
-  truth" graphs the records of the simulation and lists injected events. The
+  truth" graphs the records of the simulation and lists injected events. An
+  event has one line when the simulation accepts it (`accepted`) and one when
+  the plant changes (`applied`). The
   records are in OpenSearch at `http://localhost:19200`, in indexes with the
   name `cherrymountain-truth-<part>-<date>`. Each record has the wall-clock
   time and the simulated time, so you can compare it with Malcolm and Wazuh.
@@ -999,6 +1002,7 @@ The last command returns the checkout to the branch that it was on.
 | A page does not answer on its local port | The service of that VM is still starting. Open the console of the VM and look at the service |
 | SoH fails on a PLC | On the console of the PLC, `journalctl -u cm-openplc-provision` shows the upload and the compile |
 | Nothing moves in FUXA | Run `curl -s http://localhost:18080/api/v1/health`. If it says `starting`, a part of the simulation did not join. On sim-ctl, read `/var/log/helics-root-broker.log`. On the device, run `journalctl -u ot-sim`. On each of the two, `nft list table inet cm_mgmt` shows whether the firewall of the simulation network drops packets |
+| The health check of the event API says `degraded`, or the values of one device stand still | A part of the simulation stopped. It cannot join again, and a try to start it again stops another part, so do not restart one service or one VM of the simulation. Stop the experiment and start it again: `docker exec phenix phenix experiment restart <experiment>`. This deletes the logs and the evidence in the VMs. To keep them, restart only the simulation ([DESIGN.md §15.9](docs/DESIGN.md#159-operations), "Restarting the federation"). To find the part, read `silent` in the reply of the health check: the one with the most seconds stopped first. If all have about the same number, a device or the broker on sim-ctl stopped. For a device, run `journalctl -u ot-sim` on its console: `already in initialization mode` means that the simulation refused the device |
 | bas-fuxa shows no values | On a `bas-*` console, `journalctl -u ot-sim \| grep bacnet-server` must say "first values from the message bus". [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md) has more |
 | FUXA does not take a value or a button | In your own browser, you are not signed in. Sign in as `operator` ([step 9](#9-passwords)). On an operator station, the sign-in of the station did not work yet. `cat /run/cm-kiosk/status` on its console says why. The station keeps trying, and the SoH check `kiosk-operator-session` shows the same |
 | A brew does not start | Read **Status** on the Batch view. `start refused` names the cause: the brewhouse PLC is not idle (press **Reset**), a vessel has an entry permit, no fermenter is empty, or there is no link to the PLC. If the view shows nothing, run this on the scada-fuxa console: `journalctl -u fuxa \| grep cmBatchEngine` |

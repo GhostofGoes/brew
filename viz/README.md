@@ -8,13 +8,13 @@ without a white-cell decision.
 
 ```mermaid
 flowchart LR
-  W["weather federate on sim-ctl<br/>GET /api/v1/state<br/>127.0.0.1:8080"] -- "poll, 2 Hz" --> V["cm-viz<br/>page + WebSocket /ws<br/>127.0.0.1:8090"]
+  W["weather federate on sim-ctl<br/>GET /api/v1/state<br/>127.0.0.1:8081"] -- "poll, 2 Hz" --> V["cm-viz<br/>page + WebSocket /ws<br/>127.0.0.1:8090"]
   V -- "autotunnel 18090:8090 (cc tunnel)" --> B["white-cell browser<br/>on the phenix host"]
 ```
 
 Text alternative: the weather federate subscribes to the snapshot keys
 (`plant.yaml` `snapshot`) and serves them as `GET /api/v1/state` on
-`127.0.0.1:8080`. cm-viz, also on sim-ctl, polls it, builds a frame, and pushes
+`127.0.0.1:8081`. cm-viz, also on sim-ctl, polls it, builds a frame, and pushes
 it over a read-only WebSocket on `127.0.0.1:8090`, where it also serves the
 page. The white cell's browser reaches it through the autotunnel.
 

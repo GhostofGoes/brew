@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import sys
+import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from cherrymountain_sim import __version__
 from cherrymountain_sim.federate import CellarFederate, HelicsConfig, build
 
 HELICS_JSON: Path = (
@@ -33,6 +35,15 @@ def test_helics_not_needed_for_logic(fed: CellarFederate) -> None:
     """The federate logic imports without pyhelics (it is imported lazily)."""
     assert "cherrymountain_sim.federate" in sys.modules
     assert set(fed.cellar.fermenters) == {"FV101", "FV102", "FV103", "FV104"}
+
+
+def test_the_package_has_one_version() -> None:
+    """``pip show`` on a sim node reports ``cherrymountain_sim.__version__``."""
+    toml = Path(__file__).parents[1] / "pyproject.toml"
+    doc = tomllib.loads(toml.read_text(encoding="utf-8"))
+    assert "version" not in doc["project"] and doc["project"]["dynamic"] == ["version"]
+    attr = doc["tool"]["setuptools"]["dynamic"]["version"]["attr"]
+    assert attr == "cherrymountain_sim.__version__" and __version__
 
 
 def test_publishes_every_listed_key(fed: CellarFederate, config: HelicsConfig) -> None:

@@ -64,6 +64,32 @@ have=$(ss -Htn state established '( sport = :{port} )' | awk '{{split($4, a, ":"
 if [ "${{have}}" -ge "${{want}}" ]; then echo "federates-ok ${{have}}/${{want}}"; else echo "federates-low ${{have}}/${{want}}"; fi
 """
 
+#: The whole plant steps (cherrymountain_sim.simctl ``health``): the federation
+#: has formed, and no federate has gone silent since. HELICS lets the others run
+#: on without one that ended, so the broker, the connections, and the processes
+#: can all look right while a part of the plant stands still. The wait is for a
+#: federation that is still forming, and shorter than phenix's default limit for
+#: a check (5 minutes).
+SIMULATION_RUNNING: Final[str] = """\
+while :; do
+  reply=$(curl -sS --max-time 5 "http://127.0.0.1:{port}/api/v1/health" 2>&1)
+  case "${{reply}}" in *'"status": "ok"'*) echo "simulation-ok"; exit 0 ;; esac
+  [ "${{SECONDS}}" -lt 240 ] || break
+  sleep 5
+done
+echo "simulation-bad ${{reply}}"
+"""
+
+#: Every federate of the host keeps its process. One that fails before the
+#: federation has formed ends within seconds, and systemd starts it again, so a
+#: look at the process list finds it most of the time. One that the running
+#: federation lost stays down. cm-<name>.service is the ci topology's unit.
+FEDERATES_STEADY: Final[str] = """\
+pids() {{ for f in {names}; do echo "$f $(systemctl show -P MainPID "cm-federate@$f.service" "cm-$f.service" | sort -n | tail -1)"; done; }}
+before=$(pids); sleep 45; after=$(pids)
+if [ "${{before}}" = "${{after}}" ] && ! grep -q ' 0$' <<<"${{after}}"; then echo "federates-steady"; else echo "federates-restarting" ${{before}} "then" ${{after}}; fi
+"""
+
 BUCKET_FRESH: Final[str] = """\
 set -a; . /etc/default/cm-historian; set +a
 if influx query --raw 'from(bucket: "{bucket}") |> range(start: -10m) |> limit(n: 1)' | grep -q '_value'; then
@@ -174,6 +200,18 @@ def _modbus_tests(ctx: Context, hostname: str, md: OpenPlcHost) -> list[dict[str
     return tests
 
 
+def _federate_checks(names: list[str]) -> tuple[list[str], list[dict[str, str]]]:
+    """The ``pgrep -f`` pattern of each federate a host runs, and the test that
+    they stay up."""
+    if not names:
+        return [], []
+    steady: str = FEDERATES_STEADY.format(names=" ".join(map(shlex.quote, names)))
+    return (
+        [f"cherrymountain_sim.*--federate.{name}" for name in names],
+        [_test("helics-federates-steady", steady, "federates-steady")],
+    )
+
+
 def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
     """The sohProfile for one host, or None when there is nothing to check."""
     processes: list[str] = []
@@ -240,9 +278,22 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
                     "federates-ok",
                 )
             )
+        federates: list[str] = ctx.federates_of(hostname, md)
+        patterns, steady = _federate_checks(federates)
+        processes += patterns
+        tests += steady
+        if "weather" in federates:  # it serves the event API
+            tests.append(
+                _test(
+                    "simulation-running",
+                    SIMULATION_RUNNING.format(port=ctx.app.sim_ctl.event_port),
+                    "simulation-ok",
+                )
+            )
     elif isinstance(md, SimFederateHost):
-        if ctx.federates_of(hostname, md):
-            processes.append("cherrymountain_sim")
+        patterns, steady = _federate_checks(ctx.federates_of(hostname, md))
+        processes += patterns
+        tests += steady
     elif isinstance(md, HistorianHost):
         h = ctx.app.historian
         listeners += [f":{INFLUX_PORT}", f":{h.grafana_port}", f":{h.mqtt_port}"]

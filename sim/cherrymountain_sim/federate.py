@@ -21,7 +21,9 @@ import importlib
 import json
 import logging
 import math
-from collections.abc import Sequence
+import signal
+import threading
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
@@ -78,6 +80,15 @@ NOISE_SIGMA: dict[str, float] = {
     "pressure_psia": 0.01,
     "gravity_plato": 0.02,
 }
+#: A federate that has published nothing for three of its periods, and for at
+#: least this many federate seconds, counts as silent (Federate.silent). Every
+#: federate publishes each period, so a silent one has ended or is cut off.
+SILENT_AFTER_S: float = 10.0
+#: Exit status of a federate that failed in a running federation, or that a
+#: running federation refused. Its unit does not start it again
+#: (RestartPreventExitStatus): HELICS 3.6.1 lets nobody back in, and a refused
+#: start also makes the broker drop the federate that had joined first.
+EXIT_NO_REJOIN: int = 3
 #: Subscription key -> (Environment field, multiplier).
 INPUT_BINDINGS: dict[str, tuple[str, float]] = {
     "utilities/glycol.supply_f": ("glycol_supply_f", 1.0),
@@ -200,7 +211,8 @@ class BrokerConfig(BaseModel):
 
 
 class ClockConfig(BaseModel):
-    """Simulation clock (DESIGN.md §9.4)."""
+    """Simulation clock (DESIGN.md §9.4). ``start`` has a UTC offset, which is
+    the plant's local time for the whole run; plantgen refuses one without."""
 
     start: str
     speedup: float = 1.0
@@ -282,6 +294,21 @@ class ScenarioEvent(BaseModel):
     id: str = ""
 
 
+class EventRecord(BaseModel):
+    """What a federate did with a scenario event, for the ground truth
+    (:mod:`cherrymountain_sim.groundtruth`).
+
+    The weather federate records each event the API accepted (``accepted``),
+    and the federate that owns the event records that it changed its model
+    (``applied``) or could not use the event (``dropped``).
+    """
+
+    event: ScenarioEvent
+    state: Literal["accepted", "applied", "dropped"]
+    #: The federate that owns the event.
+    target: str
+
+
 class Federate:
     """Transport-free federate: inputs, writes, events, step, publications.
 
@@ -310,8 +337,15 @@ class Federate:
     external: int
     last_write_t: float | None
     events: list[ScenarioEvent]
+    #: Event records the ground-truth writer has not taken yet.
+    event_log: list[EventRecord]
     outbox: list[tuple[str, str]]
     peers: dict[str, str]
+    #: The other federates' periods, set by build() (seconds).
+    peer_periods: dict[str, float]
+    #: Federate this one subscribes to -> :attr:`t` when a value of it last
+    #: arrived. :func:`run` keeps it; it stays empty outside HELICS.
+    heard: dict[str, float]
 
     def __init__(self, cfg: FederateConfig, clock: SimClock | None = None) -> None:
         self.cfg = cfg
@@ -326,8 +360,11 @@ class Federate:
         self.external = 0
         self.last_write_t = None
         self.events = []
+        self.event_log = []
         self.outbox = []
         self.peers = {}  # other federates' endpoints, set by build()
+        self.peer_periods = {}
+        self.heard = {}
 
     # -- inputs, writes, events --------------------------------------------------------
 
@@ -373,15 +410,27 @@ class Federate:
         """Apply a scenario event; True when applied.
 
         A bad event (a value :meth:`on_event` cannot use) is logged with its
-        traceback and dropped, so it cannot stop the federate.
+        traceback and dropped, so it cannot stop the federate. Both outcomes go
+        to the ground truth.
         """
         try:
             self.on_event(event)
         except Exception:
             LOG.exception("%s: dropping event %s %s", self.name, event.type, event.params)
+            self.log_event(event, "dropped", self.name)
             return False
         self.events.append(event)
+        self.log_event(event, "applied", self.name)
         return True
+
+    def log_event(
+        self,
+        event: ScenarioEvent,
+        state: Literal["accepted", "applied", "dropped"],
+        target: str,
+    ) -> None:
+        """Keep an :class:`EventRecord` for the ground truth."""
+        self.event_log.append(EventRecord(event=event, state=state, target=target))
 
     def write(self, tag: str, value: Any) -> None:
         """Apply one write to ``<device>.<point>``.
@@ -431,6 +480,18 @@ class Federate:
     def on_event(self, event: ScenarioEvent) -> None:
         """React to a scenario event (default: log it)."""
         LOG.info("%s: event %s %s", self.name, event.type, event.params)
+
+    def silent(self) -> dict[str, float]:
+        """Federates this one subscribes to that have stopped publishing, with
+        the seconds since their last value (see :data:`SILENT_AFTER_S`). HELICS
+        tells nobody: in real-time mode every other federate goes on with the
+        last values it received (DESIGN.md §15.9)."""
+        quiet = {name: self.t - last for name, last in self.heard.items()}
+        return {
+            name: age
+            for name, age in quiet.items()
+            if age > max(3.0 * self.peer_periods.get(name, 1.0), SILENT_AFTER_S)
+        }
 
     # -- time and values ---------------------------------------------------------------
 
@@ -543,10 +604,12 @@ class CellarFederate(Federate):
             raise KeyError(f"no writable point {device}.{point}")
 
     def on_event(self, event: ScenarioEvent) -> None:
-        """``co2-release``: a leak at a fermenter (DESIGN.md §15.6)."""
+        """``co2-release``: a leak at a fermenter or bright tank (DESIGN.md §15.6)."""
         super().on_event(event)
         if event.type == "co2-release":
-            unit = str(event.params.get("fv", "FV-102")).upper().replace("-", "")
+            unit = str(event.params.get("fv", "FV-102")).replace("-", "").upper()
+            if unit not in self.cellar.fermenters and unit not in self.cellar.bbts:
+                raise KeyError(f"no vessel {unit}")
             rate = event.params.get("rate", "high")
             gps = {"low": 2.0, "medium": 10.0, "high": 40.0}.get(str(rate), None)
             gps = float(rate) if gps is None else gps
@@ -703,7 +766,8 @@ class CellarFederate(Federate):
         return bool(cmd.get(f"{device}.{point}", False))
 
     def truth(self) -> dict[str, Any]:
-        """Published values plus each fermenter's kinetic state."""
+        """Published values, each fermenter's kinetic state, and the vessels'
+        temperatures and pressures without the noise of the published ones."""
         doc = super().truth()
         doc["sim_hours"] = self.cellar.sim_hours
         doc["fermenters"] = {
@@ -713,6 +777,9 @@ class CellarFederate(Federate):
                 "diacetyl": fv.state.diacetyl if fv.state else 0.0,
                 "co2_generated_g": fv.co2_generated_g,
                 "level_pct": fv.level_pct,
+                "temp_side_f": fv.zone_temp_f("side"),
+                "temp_cone_f": fv.zone_temp_f("cone"),
+                "pressure_psia": fv.pressure_psia,
             }
             for unit, fv in self.cellar.fermenters.items()
         }
@@ -721,6 +788,8 @@ class CellarFederate(Federate):
                 "level_pct": bbt.level_pct,
                 "co2_vol": bbt.co2_vol,
                 "on_line": bbt.outlet_open and bbt.liquid_l > 0,
+                "temp_f": bbt.read("temp_f"),
+                "pressure_psia": bbt.read("pressure_psia"),
             }
             for unit, bbt in self.cellar.bbts.items()
         }
@@ -750,8 +819,28 @@ def federate_class(name: str) -> type[Federate]:
 def build(hcfg: HelicsConfig, name: str) -> Federate:
     """Instantiate the named federate from a helics.json config."""
     fed = federate_class(name)(hcfg.federates[name], SimClock.of(hcfg.clock))
-    fed.peers = {n: f.endpoint for n, f in hcfg.federates.items() if n != name}
+    others = {n: f for n, f in hcfg.federates.items() if n != name}
+    fed.peers = {n: f.endpoint for n, f in others.items()}
+    fed.peer_periods = {n: f.period_s for n, f in others.items()}
     return fed
+
+
+class NoRejoinError(RuntimeError):
+    """This federate has no place in the running federation any more."""
+
+
+def _publish(
+    h: Any, pubs: Mapping[str, tuple[Any, Publication]], values: Mapping[str, Value]
+) -> None:
+    """Publish every value (:meth:`Federate.values`) through HELICS."""
+    for key, (pub, spec) in pubs.items():
+        value = values[key]
+        if spec.type == "boolean":
+            h.helicsPublicationPublishBoolean(pub, bool(value))
+        elif spec.type == "string":
+            h.helicsPublicationPublishString(pub, str(value))
+        else:
+            h.helicsPublicationPublishDouble(pub, float(value))
 
 
 def run(
@@ -759,8 +848,12 @@ def run(
     name: str = "cellar",
     broker_address: str | None = None,
     duration_s: float | None = None,
+    realtime: bool = True,
 ) -> None:
-    """Run a federate under HELICS (real-time mode) until end time."""
+    """Run a federate under HELICS until end time or SIGTERM: one federate
+    second per wall second, or as fast as the federation allows when
+    ``realtime`` is false (a soak test). Raises :class:`NoRejoinError` when
+    another try cannot help, and any other error when it can."""
     import helics as h  # noqa: PLC0415 - optional dependency, imported lazily
 
     from cherrymountain_sim.groundtruth import TruthWriter  # noqa: PLC0415
@@ -781,10 +874,16 @@ def run(
     h.helicsFederateInfoSetTimeProperty(
         fi, h.HELICS_PROPERTY_TIME_PERIOD, fcfg.period_s
     )
-    h.helicsFederateInfoSetFlagOption(fi, h.HELICS_FLAG_REALTIME, True)
-    h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LAG, 1.0)
-    h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LEAD, 1.0)
-    fed = h.helicsCreateCombinationFederate(name, fi)
+    if realtime:
+        h.helicsFederateInfoSetFlagOption(fi, h.HELICS_FLAG_REALTIME, True)
+        h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LAG, 1.0)
+        h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LEAD, 1.0)
+    try:
+        fed = h.helicsCreateCombinationFederate(name, fi)
+    except h.HelicsException as exc:
+        if "already in initialization mode" in str(exc):
+            raise NoRejoinError(f"the running federation refused {name}") from exc
+        raise
 
     pubs = {
         p.key: (
@@ -800,14 +899,25 @@ def run(
         for s in fcfg.subscriptions
     }
     ep = h.helicsFederateRegisterGlobalEndpoint(fed, fcfg.endpoint, "")
+    # The initial state goes out before the first step. A subscriber reads
+    # HELICS's own defaults until the first value arrives (true for a boolean,
+    # -1e49 for a number), and ot-sim serves those to the controllers.
+    h.helicsFederateEnterInitializingMode(fed)
+    _publish(h, pubs, logic.values())
     h.helicsFederateEnterExecutingMode(fed)
+    # Only now, because Python runs a handler between two bytecodes: a federate
+    # that still waits for the others inside the call above has to die at once.
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
     LOG.info("%s federate executing: %d pubs, %d subs", name, len(pubs), len(subs))
+    logic.heard = dict.fromkeys((key.partition("/")[0] for key in subs), 0.0)
     t = 0.0
     try:
-        while t < end:
+        while t < end and not stop.is_set():
             t = h.helicsFederateRequestTime(fed, t + fcfg.period_s)
             for key, (sub, spec) in subs.items():
                 if h.helicsInputIsUpdated(sub):
+                    logic.heard[key.partition("/")[0]] = logic.t
                     if spec.type == "boolean":
                         logic.apply_input(key, h.helicsInputGetBoolean(sub))
                     elif spec.type == "string":
@@ -824,21 +934,22 @@ def run(
             for dest, payload in logic.outbox:
                 h.helicsEndpointSendBytesTo(ep, payload.encode(), dest)
             logic.outbox.clear()
-            for pub, spec in pubs.values():
-                value = typed(spec, logic.value(spec))
-                if spec.type == "boolean":
-                    h.helicsPublicationPublishBoolean(pub, bool(value))
-                elif spec.type == "string":
-                    h.helicsPublicationPublishString(pub, str(value))
-                else:
-                    h.helicsPublicationPublishDouble(pub, float(value))
-            truth.record(logic)
+            values = logic.values()
+            _publish(h, pubs, values)
+            truth.record(logic, values)
+    except Exception as exc:
+        raise NoRejoinError(f"{name} failed in the running federation") from exc
     finally:
+        # HELICS first: until this federate has left, the others wait out the
+        # real-time lag at every step.
+        try:
+            h.helicsFederateDisconnect(fed)
+        except h.HelicsException as exc:
+            LOG.warning("%s: no clean disconnect: %s", name, exc)
         truth.close()
         close_api = getattr(getattr(logic, "api", None), "close", None)
         if close_api is not None:
             close_api()
-        h.helicsFederateDisconnect(fed)
         h.helicsFederateFree(fed)
         h.helicsCloseLibrary()
 
@@ -850,8 +961,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--federate", default="cellar", choices=sorted(FEDERATES))
     ap.add_argument("--broker-address", help="override the broker address")
     ap.add_argument("--duration", type=float, help="stop after this many seconds")
+    ap.add_argument(
+        "--no-realtime",
+        dest="realtime",
+        action="store_false",
+        help="run as fast as the federation allows (every federate needs it)",
+    )
     ap.add_argument("--log-level", default="INFO")
     args = ap.parse_args(argv)
     logging.basicConfig(level=args.log_level, format="%(asctime)s %(name)s %(message)s")
-    run(args.config, args.federate, args.broker_address, args.duration)
+    try:
+        run(args.config, args.federate, args.broker_address, args.duration, args.realtime)
+    except NoRejoinError:
+        LOG.exception("only a restart of the whole federation helps (DESIGN.md 15.9)")
+        return EXIT_NO_REJOIN
     return 0

@@ -5,6 +5,8 @@ from __future__ import annotations
 import datetime as dt
 import http.client
 import json
+import socket
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -12,18 +14,20 @@ from typing import Any, NamedTuple
 
 import pytest
 
+from cherrymountain_sim import packaging, simctl, utilities
 from cherrymountain_sim.building import BuildingFederate
-from cherrymountain_sim.federate import ClockConfig, HelicsConfig, build
+from cherrymountain_sim.federate import CellarFederate, ClockConfig, HelicsConfig, build
 from cherrymountain_sim.groundtruth import TruthWriter
 from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.plcloop import PlcEngine, PlcLink
 from cherrymountain_sim.power import PowerFederate
-from cherrymountain_sim.simctl import EventRequest
+from cherrymountain_sim.simctl import EVENT_TARGETS, EventApi, EventRequest
 from cherrymountain_sim.tariff import Tariff
 from cherrymountain_sim.utilities import UtilitiesFederate, ph_of
 from cherrymountain_sim.weather import (
     Epw,
     WeatherFederate,
+    WeatherSettings,
     barometric_correction,
     groundwater_f,
     standard_pressure_kpa,
@@ -348,15 +352,96 @@ def test_truth_documents(full: HelicsConfig) -> None:
     fed = build(full, "cellar")
     writer = TruthWriter(None, "cellar", "full")
     wall = dt.datetime(2026, 11, 9, 23, 59, 30, tzinfo=dt.UTC)
-    index, doc = writer.document(fed, wall)
+    index, doc_id, doc = writer.document(fed, wall)
     # The wall clock dates the document and its index (the clock Malcolm and
     # Wazuh use); the simulated time rides along.
     assert index == "cherrymountain-truth-cellar-2026.11.09"
     assert doc["@timestamp"] == "2026-11-09T23:59:30+00:00"
     assert doc["sim_time"] == "2026-07-15T04:30:00-06:00"
     assert doc["federate"] == "cellar" and "fermenters" in doc
-    body = TruthWriter.bulk_body([(index, doc)]).decode().splitlines()
-    assert json.loads(body[0]) == {"index": {"_index": index}}
+    body = TruthWriter.bulk_body([(index, doc_id, doc)]).decode().splitlines()
+    assert json.loads(body[0]) == {"index": {"_index": index, "_id": doc_id}}
+
+
+def test_ground_truth_has_what_was_published_and_the_state_without_noise(
+    full: HelicsConfig,
+) -> None:
+    """``values`` are the readings the PLC got (each reading draws new noise),
+    and the noise-free temperatures and pressures are beside them."""
+    fed = build(full, "cellar")
+    for _ in range(3):
+        fed.step(1.0)
+    published = fed.values()
+    doc = TruthWriter(None, "cellar", "full").document(fed, values=published)[2]
+    assert doc["values"] == published
+    assert isinstance(fed, CellarFederate)
+    fv = fed.cellar.fermenters["FV102"]
+    truth = doc["fermenters"]["FV102"]
+    assert truth["temp_side_f"] == fv.zone_temp_f("side")
+    assert truth["temp_cone_f"] == fv.zone_temp_f("cone")
+    assert (
+        truth["pressure_psia"]
+        == fv.pressure_psia
+        != published["cellar/fv102.pressure_psia"]
+    )
+    bbt = doc["bright_tanks"]["BBT202"]
+    assert bbt["pressure_psia"] == fed.cellar.bbts["BBT202"].read("pressure_psia")
+    assert bbt["temp_f"] == pytest.approx(published["cellar/bbt202.temp_f"], abs=0.2)
+
+
+def test_every_event_is_recorded_by_all_who_take_part(full: HelicsConfig) -> None:
+    """One event of each kind through the API: the weather federate records that
+    it was accepted and its owner that it was applied, each in a document of its
+    own (the white cell's "Scenario events" panel). Only weather-step used to be
+    recorded."""
+    lf = LocalFederation(full)
+    weather = lf.feds["weather"]
+    assert isinstance(weather, WeatherFederate)
+    weather.api = EventApi("full", weather.vessels())
+    writers = {name: TruthWriter(None, name, "full") for name in lf.feds}
+    needed: dict[str, dict[str, object]] = {
+        "utility-breaker": {"action": "open"},
+        "co2-release": {"fv": "FV-102"},
+        "weather-step": {"delta_f": 10},
+        "co2-leak": {"zone": "tank"},
+    }
+    ids = {
+        kind: weather.api.accept({"event": kind, **needed.get(kind, {})}).id
+        for kind in EVENT_TARGETS
+    }
+    found: dict[tuple[str, str], set[str]] = {}
+    for _ in range(12):
+        lf.step()
+        for name, fed in lf.feds.items():
+            log, fed.event_log = fed.event_log, []
+            for record in log:
+                doc = writers[name].event_document(fed, record)[2]
+                assert (
+                    doc["federate"] == name and doc["event"]["target"] == record.target
+                )
+                key = (doc["event"]["id"], doc["event"]["type"])
+                found.setdefault(key, set()).add(f"{name} {doc['event']['state']}")
+    assert found == {
+        (ids[kind], kind): {"weather accepted", f"{target} applied"}
+        for kind, target in EVENT_TARGETS.items()
+    }
+
+
+def test_an_event_a_federate_cannot_use_is_recorded_as_dropped(
+    full: HelicsConfig,
+) -> None:
+    """A release at a vessel the plant does not have changes nothing: it used to
+    gas the cellar while no vessel showed a leak."""
+    fed = build(full, "cellar")
+    event = {"type": "co2-release", "params": {"fv": "FV-999"}, "id": "x"}
+    assert fed.handle_message(json.dumps({"event": event})) == []
+    fed.step(1.0)
+    assert [(r.state, r.event.id) for r in fed.event_log] == [("dropped", "x")]
+    assert fed.output_value("co2.vent_gps") < 5.0  # a release adds 40 g/s
+    event["params"] = {"fv": "fv-102"}
+    fed.handle_message(json.dumps({"event": event}))
+    fed.step(1.0)
+    assert fed.output_value("fv102.leak_gps") == 40.0
 
 
 def test_event_durations_accept_sane_values() -> None:
@@ -406,9 +491,33 @@ def test_a_bad_event_or_message_does_not_stop_the_federate(
     assert len(fed.events) == 1
 
 
-def test_event_api_contract(full: HelicsConfig) -> None:
+def test_the_event_api_knows_the_plant(full: HelicsConfig) -> None:
+    """The lists the API checks an event against are the federates' own."""
+    circuits = {route.removeprefix("route_") for route in utilities.CIP_ROUTES}
+    assert set(simctl.CIP_CIRCUITS) == {*circuits, "none"}
+    assert set(simctl.JAM_MACHINES) == {*packaging.SPECS, "capper", "depalletizer"}
+    assert set(simctl.EVENT_PARAMS) == set(EVENT_TARGETS)
+    weather, cellar = build(full, "weather"), build(full, "cellar")
+    assert isinstance(weather, WeatherFederate) and isinstance(cellar, CellarFederate)
+    assert weather.vessels() == {*cellar.cellar.fermenters, *cellar.cellar.bbts}
+
+
+def test_the_event_api_leaves_8080_to_the_helics_broker(full: HelicsConfig) -> None:
+    """phenix's helics app starts the root broker with its web server on port 8080
+    of every interface of sim-ctl. The weather federate, on the same host, could
+    not bind it and would end before it joins the federation."""
+    fed = build(full, "weather")
+    assert isinstance(fed, WeatherFederate)
+    assert WeatherSettings().event_api_port == simctl.DEFAULT_PORT != 8080
+    assert fed.settings.event_api_port != 8080
+
+
+def test_event_api_contract(
+    full: HelicsConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """GET /api/v1/health, POST /api/v1/events and /events, GET /api/v1/kpis,
     and 400 for a bad event (apps/cherrymountain_apps/simctl.py contract)."""
+    monkeypatch.setattr(simctl, "CLIENT_TIMEOUT_S", 1.0)
     fed = build(full, "weather")
     assert isinstance(fed, WeatherFederate)
     fed.settings = fed.settings.model_copy(update={"event_api_port": 0})
@@ -460,9 +569,32 @@ def test_event_api_contract(full: HelicsConfig) -> None:
             {"event": "weather-step", "delta_f": 10, "duration": False},
             {"event": "weather-step", "delta_f": 10, "duration": "1h"},
             {"event": "weather-step", "delta_f": True},
+            {"event": "weather-step", "delta_f": 10, "duration": 10**400},
+            {"event": "jam", "duration": -(10**400)},
+            {"event": "co2-release", "fv": "FV-999"},
+            {"event": "co2-release", "fv": "FV-105"},
+            {"event": "co2-release", "fv": "banana"},
+            {"event": "co2-release", "fv": 5},
+            {"event": "co2-release", "fv": True},
+            {"event": "co2-release", "fv": {"a": 1}},
+            {"event": "co2-release", "fv": "FV-102", "durration": 30},
+            {"event": "jam", "machine": "labeller"},
+            {"event": "jam", "machine": ["labeler"]},
+            {"event": "cip-panel", "circuit": "fv-105"},
+            {"event": "cip-panel", "circuit": ["fv101"]},
+            {"event": "gas-detection", "x": float("nan")},
         ]
         for bad in bad_params:
-            assert call("/api/v1/events", bad)[0] == 400, bad
+            code, reply = call("/api/v1/events", bad)
+            assert code == 400 and reply["error"], bad
+        code, reply = call("/api/v1/events", {"event": "co2-release", "fv": "FV-999"})
+        assert "BBT201, BBT202, FV101, FV102, FV103, FV104" in str(reply["error"])
+        for good in (
+            {"event": "co2-release", "fv": "fv-103", "duration": 1},
+            {"event": "co2-release", "fv": "BBT201", "duration": 1},
+            {"event": "cip-panel", "circuit": "FV-101"},
+        ):
+            assert EventRequest.model_validate(good)
         fed.step(1.0)
         assert fed.outbox and fed.outbox[0][0] == "cellar/updates"
         assert fed.step_f == 15.0
@@ -474,6 +606,13 @@ def test_event_api_contract(full: HelicsConfig) -> None:
             "peak_demand_kw",
         }
         assert len(call("/api/v1/events")[1]["events"]) == 2
+        # A body that Python cannot nest, and one that never arrives whole.
+        req = urllib.request.Request(base + "/events", data=b"[" * 16000)
+        with pytest.raises(urllib.error.HTTPError, match="400"):
+            urllib.request.urlopen(req, timeout=5)
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+            sock.sendall(b"POST /events HTTP/1.1\r\nContent-Length: 100\r\n\r\n{")
+            assert sock.recv(100) == b""
         for bad in ("abc", "-1"):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             conn.putrequest("POST", "/api/v1/events")

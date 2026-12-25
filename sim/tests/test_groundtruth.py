@@ -16,8 +16,9 @@ import pytest
 
 from cherrymountain_sim import simctl
 from cherrymountain_sim.federate import HelicsConfig, build
-from cherrymountain_sim.groundtruth import TruthWriter, index_template
-from cherrymountain_sim.simctl import EventApi, Kpis
+from cherrymountain_sim.groundtruth import MAX_TRIES, TruthWriter, index_template
+from cherrymountain_sim.simctl import EventApi, Kpis, TargetSilentError
+from cherrymountain_sim.weather import WeatherFederate
 
 FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 
@@ -30,12 +31,22 @@ class FakeOpenSearch:
     thread: threading.Thread
     templates: dict[str, Any]
     docs: list[tuple[str, dict[str, Any]]]
+    #: Document id -> times stored.
+    ids: dict[str, int]
     reject: bool
+    #: Answers to give before the usual one, oldest first: an HTTP status, "cut"
+    #: (a reply shorter than it says), or "late" (stored, answered after 2 s).
+    faults: list[int | str]
+    #: The status each document of a bulk request gets while ``reject`` is set.
+    reject_status: int
 
     def __init__(self) -> None:
         self.templates = {}
         self.docs = []
+        self.ids = {}
         self.reject = False
+        self.faults = []
+        self.reject_status = 400
         store = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -55,21 +66,43 @@ class FakeOpenSearch:
             def _body(self) -> bytes:
                 return self.rfile.read(int(self.headers.get("Content-Length") or 0))
 
+            def _fault(self) -> str | None:
+                """Answer with the next fault; None when the request goes on."""
+                fault = store.faults.pop(0) if store.faults else None
+                if fault is None or fault == "late":
+                    return fault
+                self.send_response(200 if fault == "cut" else int(fault))
+                self.send_header("Content-Length", "500" if fault == "cut" else "0")
+                self.end_headers()
+                self.close_connection = True
+                return "answered"
+
             def do_PUT(self) -> None:
-                store.templates[self.path] = json.loads(self._body())
+                body = self._body()
+                if self._fault() == "answered":
+                    return
+                store.templates[self.path] = json.loads(body)
                 self._reply({"acknowledged": True})
 
             def do_POST(self) -> None:
                 lines = self._body().decode().splitlines()
+                fault = self._fault()
+                if fault == "answered":
+                    return
                 items = []
                 for action, doc in zip(lines[0::2], lines[1::2], strict=True):
-                    index = json.loads(action)["index"]["_index"]
+                    meta = json.loads(action)["index"]
                     if store.reject:
                         error = {"type": "mapper_parsing_exception", "reason": "no"}
-                        items.append({"index": {"status": 400, "error": error}})
+                        items.append(
+                            {"index": {"status": store.reject_status, "error": error}}
+                        )
                     else:
-                        store.docs.append((index, json.loads(doc)))
+                        store.docs.append((meta["_index"], json.loads(doc)))
+                        store.ids[meta["_id"]] = store.ids.get(meta["_id"], 0) + 1
                         items.append({"index": {"status": 201}})
+                if fault == "late":
+                    time.sleep(2.0)
                 self._reply({"errors": store.reject, "items": items})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -115,8 +148,19 @@ def test_the_template_maps_both_kinds_of_document() -> None:
     assert props["@timestamp"] == {"type": "date"}
     assert props["federate"] == {"type": "keyword"}
     assert props["field"] == {"type": "keyword"} and props["value"] == {"type": "double"}
-    dynamic = template["template"]["mappings"]["dynamic_templates"][0]["numbers_are_doubles"]
-    assert dynamic == {"match_mapping_type": "long", "mapping": {"type": "double"}}
+    # Without a rule OpenSearch maps an integer to a long and a fraction to a
+    # 32-bit float, which rounds the clock's epoch seconds to 128 s.
+    dynamic = [
+        rule
+        for entry in template["template"]["mappings"]["dynamic_templates"]
+        for rule in entry.values()
+    ]
+    assert {rule["match_mapping_type"]: rule["mapping"] for rule in dynamic} == {
+        "long": {"type": "double"},
+        "double": {"type": "double"},
+    }
+    # Two events may give one parameter different types.
+    assert props["event"]["properties"]["params"] == {"type": "flat_object"}
 
 
 def test_the_writer_puts_the_template_then_the_documents(opensearch: FakeOpenSearch) -> None:
@@ -179,6 +223,90 @@ def test_rejected_documents_are_logged(
     assert "mapper_parsing_exception" in caplog.text
 
 
+@pytest.mark.parametrize("fault", [429, 500, 503, "cut"])
+def test_a_temporary_error_keeps_the_template_and_the_documents(
+    opensearch: FakeOpenSearch, fault: int | str
+) -> None:
+    """An overloaded OpenSearch, or a reply that breaks off, is not a refusal:
+    the template used to be given up for good and the batch thrown away."""
+    fed = build(HelicsConfig.load(FULL), "cellar")
+    writer = writer_for(opensearch.url)
+    writer.record(fed)
+    opensearch.faults = [fault]
+    writer._flush()
+    assert not writer.template_done and not opensearch.templates
+    opensearch.faults = []
+    writer._flush()
+    assert writer.template_done and len(opensearch.docs) == 1
+    fed.step(10.0)
+    writer.record(fed)
+    opensearch.faults = [fault]
+    writer._flush()
+    assert len(writer.retry) == 1 and len(opensearch.docs) == 1
+    writer._flush()
+    assert not writer.retry and len(opensearch.docs) == 2
+
+
+def test_a_refused_batch_and_an_endless_temporary_error_are_given_up(
+    opensearch: FakeOpenSearch,
+) -> None:
+    """A 400 drops the batch at once, and a 429 that does not end (a full disk)
+    after MAX_TRIES, for the request and for one document of it: newer documents
+    must not wait behind the batch for the rest of the run."""
+    fed = build(HelicsConfig.load(FULL), "cellar")
+    writer = writer_for(opensearch.url)
+    writer._flush()
+    writer.record(fed)
+    opensearch.faults = [503, 400]
+    writer._flush()
+    assert writer.retry
+    writer._flush()
+    assert not writer.retry and not opensearch.docs
+
+    def flushes_until_dropped() -> int:
+        fed.step(10.0)
+        writer.record(fed)
+        for n in range(1, 2 * MAX_TRIES):
+            writer._flush()
+            if not writer.retry:
+                return n
+        return 0
+
+    opensearch.faults = [429] * MAX_TRIES
+    assert flushes_until_dropped() == MAX_TRIES
+    opensearch.reject, opensearch.reject_status = True, 429
+    assert flushes_until_dropped() == MAX_TRIES
+    opensearch.reject = False
+    assert flushes_until_dropped() == 1 and len(opensearch.docs) == 1
+
+
+def test_a_batch_sent_twice_is_stored_once(opensearch: FakeOpenSearch) -> None:
+    """OpenSearch stores a batch and answers after the writer stopped waiting.
+    The batch goes again with the same ids, so it overwrites itself."""
+    fed = build(HelicsConfig.load(FULL), "cellar")
+    writer = writer_for(opensearch.url)
+    writer._flush()
+    for _ in range(3):
+        writer.record(fed)
+        fed.step(10.0)
+    opensearch.faults = ["late"]
+    writer._flush(timeout=0.5)
+    assert len(writer.retry) == 3
+    writer._flush()
+    assert not writer.retry and len(opensearch.docs) == 6
+    assert len(opensearch.ids) == 3
+
+
+def test_close_never_raises(opensearch: FakeOpenSearch) -> None:
+    """close() runs while the federate leaves the federation, and a reply that
+    broke off used to end that early."""
+    writer = TruthWriter(opensearch.url, "cellar", "full")
+    writer.record(build(HelicsConfig.load(FULL), "cellar"))
+    opensearch.faults = ["cut", "cut"]
+    writer.close()
+    assert writer.thread is not None and not writer.thread.is_alive()
+
+
 @pytest.mark.parametrize("name", ["brewhouse", "utilities", "packaging", "power", "building"])
 def test_values_keep_their_type_when_a_plc_writes(name: str) -> None:
     """ot-sim sends a coil write as 1.0. The published value, and so the
@@ -216,3 +344,40 @@ def test_health_tells_a_running_federate_from_a_waiting_one(
     monkeypatch.setattr(simctl.time, "time", lambda: now + simctl.STALLED_AFTER_S + 5.0)
     assert api.health()["status"] == "stalled"
     assert api.health()["step_age_s"] > simctl.STALLED_AFTER_S
+
+
+def test_health_names_the_federates_that_went_silent() -> None:
+    """HELICS lets the others run on without a federate that has gone. The
+    weather federate hears from every other one each period, so it reports the
+    quiet ones, and the API refuses an event nobody would receive."""
+    cfg = HelicsConfig.load(FULL)
+    fed = build(cfg, "weather")
+    assert isinstance(fed, WeatherFederate)
+    others = set(cfg.federates) - {"weather"}
+    assert {s.key.partition("/")[0] for s in fed.cfg.subscriptions} == others
+    fed.api = EventApi("full", fed.vessels())
+    fed.step(1.0)
+    assert fed.api.health()["status"] == "ok"  # offline: run() never set `heard`
+    fed.heard = dict.fromkeys(others, 0.0)
+    fed.peer_periods["building"] = 10.0
+    while fed.t < 60.0:
+        for name in others - {"power"}:
+            if fed.t % fed.peer_periods[name] == 0:
+                fed.heard[name] = fed.t
+        fed.step(1.0)
+        if fed.t == 5.0:
+            assert fed.api.health()["status"] == "ok"
+    health = fed.api.health()
+    assert health["status"] == "degraded" and set(health["silent"]) == {"power"}
+    assert fed.state().silent == ["power"]
+    with pytest.raises(
+        TargetSilentError, match="power federate has sent nothing for 59 s"
+    ):
+        fed.api.accept({"event": "utility-breaker", "action": "open"})
+    assert fed.api.accept({"event": "jam"}).target == "packaging"
+    fed.heard["power"] = fed.t
+    fed.step(1.0)
+    assert fed.api.health()["status"] == "ok"
+    assert (
+        fed.api.accept({"event": "utility-breaker", "action": "open"}).target == "power"
+    )

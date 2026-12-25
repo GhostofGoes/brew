@@ -16,14 +16,16 @@ and ±10 °F, warmest in late September; it sets the CLT temperature and so the
 knockout heat exchanger's first stage.
 
 **Events.** The federate serves :mod:`cherrymountain_sim.simctl` and forwards
-each accepted event to its federate's endpoint. ``weather-step`` is applied
-here: the outdoor temperature steps by ``delta_f`` for ``duration`` seconds
-(0 holds it).
+each accepted event to its federate's endpoint, and records it for the ground
+truth. ``weather-step`` is applied here: the outdoor temperature steps by
+``delta_f`` for ``duration`` seconds (0 holds it).
 
 **Snapshot.** plantgen subscribes the federate to the KPI keys and to every
 key the 3D view needs (plant.yaml ``snapshot``). Each step it hands the event
 API the KPIs and a :class:`~cherrymountain_sim.simctl.State`: those inputs plus
-its own outputs, for ``GET /api/v1/kpis`` and ``GET /api/v1/state``.
+its own outputs, for ``GET /api/v1/kpis`` and ``GET /api/v1/state``, and the
+federates that have gone silent, for ``GET /api/v1/health``. The snapshot has
+keys of every other federate, so none can stop unnoticed.
 """
 
 from __future__ import annotations
@@ -33,9 +35,10 @@ import datetime as dt
 import json
 import logging
 import math
+import re
 import time
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from pydantic import BaseModel
 
@@ -46,7 +49,7 @@ from cherrymountain_sim.federate import (
     SimClock,
     Value,
 )
-from cherrymountain_sim.simctl import EventApi, Kpis, State
+from cherrymountain_sim.simctl import DEFAULT_PORT, EventApi, Kpis, State
 
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.weather")
 G: float = 9.80665
@@ -64,7 +67,7 @@ class WeatherSettings(BaseModel):
     site_elevation_m: float = 1585.0
     event_api: bool = True
     event_api_host: str = "127.0.0.1"
-    event_api_port: int = 8080
+    event_api_port: int = DEFAULT_PORT
 
 
 class WeatherSample(BaseModel):
@@ -212,10 +215,18 @@ class WeatherFederate(Federate):
 
     def start_api(self, variant: str = "") -> int:
         """Serve the event API; returns the bound port."""
-        self.api = EventApi(variant)
+        self.api = EventApi(variant, self.vessels())
         return self.api.serve(
             self.settings.event_api_host, self.settings.event_api_port
         )
+
+    def vessels(self) -> frozenset[str]:
+        """The cellar's vessels in this variant (``FV102``), from the keys this
+        federate subscribes to."""
+        found = (
+            re.match(r"cellar/((?:fv|bbt)\d+)\.", s.key) for s in self.cfg.subscriptions
+        )
+        return frozenset(m[1].upper() for m in found if m)
 
     def _weather(self) -> WeatherSample:
         if self.epw is not None:
@@ -243,6 +254,7 @@ class WeatherFederate(Federate):
         for ev in self.api.drain():
             scenario = ScenarioEvent(type=ev.event, params=ev.params, id=ev.id)
             self.last_event = json.dumps(ev.model_dump())
+            self.log_event(scenario, "accepted", ev.target)
             if ev.target == self.name:
                 self.dispatch_event(scenario)
             elif ev.target in self.peers:
@@ -250,8 +262,9 @@ class WeatherFederate(Federate):
                 self.outbox.append((self.peers[ev.target], payload))
             else:
                 LOG.warning("event %s: federate %s is not running", ev.event, ev.target)
+                self.log_event(scenario, "dropped", ev.target)
         self.seq += 1
-        self.api.update(self.now.isoformat(), self.kpis(), self.state())
+        self.api.update(self.now.isoformat(), self.kpis(), self.state(), self.silent())
 
     def state(self) -> State:
         """The snapshot for ``GET /api/v1/state``: every input, then this
@@ -265,6 +278,7 @@ class WeatherFederate(Federate):
             sim_time=self.now.isoformat(),
             wall_time=time.time(),
             variant=self.api.variant if self.api else "",
+            silent=sorted(self.silent()),
             values=values,
         )
 
@@ -316,9 +330,3 @@ class WeatherFederate(Federate):
             case "event":
                 return self.last_event
         raise KeyError(f"no output {name}")
-
-    def truth(self) -> dict[str, Any]:
-        """Published values plus the event history."""
-        doc = super().truth()
-        doc["events"] = [e.model_dump() for e in self.events[-20:]]
-        return doc

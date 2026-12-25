@@ -1588,7 +1588,12 @@ flowchart LR
   period.
 - **Broker.** HELICS uses the zmq core on its default broker port.
 - **Real-time pacing.** Federates run in HELICS real-time mode, with 1 s lag
-  and lead tolerances.
+  and lead tolerances. In that mode HELICS grants each time request within the
+  lag, whether or not the other federates have reached it: a late or lost
+  federate holds nobody up, and the others go on with its last values
+  ([§15.9](#159-operations)).
+- **Initial values.** Each federate publishes its state before the first step,
+  so no subscriber starts on HELICS's own defaults (true for a boolean).
 - **End time.** The phenix ot-sim app's default HELICS `end-time` is 36000 s
   (10 h). `plant.yaml` sets 604800 s (one week) in full and lite and 86400 s
   in ci.
@@ -1807,10 +1812,8 @@ names CoolProp, it is the reference value.
 
 - **Time scale.** The brewhouse, packaging, building, and power run in
   real time. A double-brew day takes about 11.5 h of wall time (about 8.2 h
-  with the built-in operator, [§3.1](#31-site-and-capacity)). `clock.speedup`
-  advances only the calendar (tariff, weather, shifts): it does not shorten a
-  brew, and the shifts and the tariff periods then no longer line up with the
-  brews. Fermentation kinetics run with a
+  with the built-in operator, [§3.1](#31-site-and-capacity)), and no setting
+  shortens it. Fermentation kinetics run with a
   configurable compression factor (default 48×, so 1 simulated day takes
   30 minutes). A full primary fermentation shows in about 2.5–3 hours. The
   crash starts about 5 hours in (kinetic day 10), and because tank cooling
@@ -1868,10 +1871,16 @@ names CoolProp, it is the reference value.
   04:30 local time, ahead of the 05:00 brew start.
   - Summer demand rates apply immediately.
   - The 17:00–21:00 on-peak energy window arrives after about 12.5 h of
-    wall time, sooner with `clock.speedup`.
-  - A scenario parameter, `clock.start`, sets another start time. For
-    example, 15:30 gives a BESS peak-shaving demo with on-peak arriving in
-    90 minutes.
+    wall time.
+  - `clock.start` in the variant's `clock` block of `plant.yaml` sets another
+    start time. For example, 15:30 gives a BESS peak-shaving demo with on-peak
+    arriving in 90 minutes. It needs the plant's UTC offset on that date
+    (`2026-07-15T15:30:00-06:00`), which is the time zone of the whole run.
+  - `clock.speedup` beside it moves the calendar faster: the tariff windows, the
+    shifts, the weather, and the sun. The process keeps its own pace, so a
+    brew that starts at 05:00 ends later in the simulated day.
+  - Neither is a scenario setting. After a change, run plantgen and `sync.py`
+    again ([§12.6](#126-plant-tag-database)).
 
 ### 9.5 Scenario events and ground truth
 
@@ -1894,7 +1903,11 @@ names CoolProp, it is the reference value.
   - start or clear a BESS cell thermal event (`bess-thermal`)
 
   The weather federate forwards each event to the owning federate's `updates`
-  endpoint. The API also serves `GET /api/v1/kpis` (batches, bottles, energy,
+  endpoint. `GET /api/v1/health` says whether the plant runs: `starting` before
+  the first step, `ok`, `stalled` when the weather federate itself has stopped
+  stepping, and `degraded`, with the names, while a federate has sent nothing
+  for more than three of its periods and 10 s. The API also serves
+  `GET /api/v1/kpis` (batches, bottles, energy,
   demand, and the compliance figures of [§18A](#18a-regulatory-and-standards-context):
   TTB barrels, mean fill and under-fill rejects, inhibited wastewater
   discharges, verified and unverified CIP runs, genset hours and test hours),
@@ -1903,9 +1916,13 @@ names CoolProp, it is the reference value.
   ([§15.10](#1510-white-cell-3d-view-cm-viz)). Both are built from the weather
   federate's subscriptions, which plantgen derives from `plant.yaml`
   `snapshot`. The API rejects an event with a
-  400 when a parameter is unusable, including a `duration` that is not a number
+  400 when the plant cannot use it: a parameter that the event does not take, a
+  vessel, machine, or CIP circuit that the variant does not have, or a
+  `duration` that is not a number
   (a boolean counts as not a number), not positive (0 is allowed for
-  `weather-step`, where it holds the step), or longer than 24 hours. A federate
+  `weather-step`, where it holds the step), or longer than 24 hours. It answers
+  503 when the federate that owns the event has gone silent, because the event
+  would be lost. A federate
   that still receives a bad event or message logs it and drops it, and keeps
   stepping.
 - **Ground truth.** Each federate writes its true state every 10 federate
@@ -1913,12 +1930,21 @@ names CoolProp, it is the reference value.
   in-experiment OpenSearch node on `sim-ctl` (indexes
   `cherrymountain-truth-<federate>-<date>`) over MGMT. A document's
   `@timestamp` is the wall clock, so it lines up with Malcolm and Wazuh, and
-  `sim_time` beside it is the simulated time. Grafana on `sim-ctl` shows the
+  `sim_time` beside it is the simulated time. A document holds the values the
+  federate published in that step, sensor noise included, and the noise-free
+  state of its model. Documents that OpenSearch cannot take yet are kept and
+  sent again, at most 10,000 for each federate. Grafana on `sim-ctl` shows the
   white-cell view. Users reach both, and the event API, through
   `phenix/startup-autotunnel` port forwards ([§15.3](#153-topology-modules-and-variants)).
   ot-sim's own `ground-truth-module` is **not** used: it posts one document
   per point per second from every device (about 28 million a day in the full
   plant) into sim-ctl's 16 GB disk, and nothing reads them.
+- **Events in the ground truth.** Each scenario event has documents of its own:
+  one from the weather federate when the API accepts it (`event.state`
+  `accepted`), and one from the federate that owns it, when it changes the
+  model (`applied`) or cannot use the event (`dropped`). The dashboard's event
+  panel lists them. An event that was accepted and has no second document did
+  not reach its federate.
 - **Truth no device measures.** The cellar federate publishes, per vessel,
   `cellar/<unit>.level_pct` (FVs: the fill, which has no transmitter),
   `spund_gps`, `psv_gps`, and `leak_gps` (plant.yaml `unit_outputs`); the
@@ -1937,8 +1963,10 @@ names CoolProp, it is the reference value.
 brewhouse, cellar (with the bright tanks), utilities, packaging (PackML),
 power (OpenDSS, the tariff, and the BESS and genset), and building. It also has
 a ground-truth writer and an offline harness (`cherrymountain-local`) that runs
-every federate without HELICS. The tests in `sim/` and `topology/tools/plantgen/`
-(both run in CI) check the models against hand calculations and published
+every federate without HELICS. `sim/tests/test_helics.py` runs the federates as
+processes under a real HELICS 3.6.1 broker: the start and the end of a
+federation, SIGTERM, a lost federate that comes back, and a lost broker. The tests in `sim/` and
+`topology/tools/plantgen/` (both run in CI) check the models against hand calculations and published
 values:
 
 | Check | Result |
@@ -1965,6 +1993,7 @@ values:
 | CIP verification record | A six-step wash run by the compiled plc-utilities reaches 174 °F and is verified (supply past 160 °F, return past 40 mS/cm, flow proven 10 min over the wash), three times in a row; the same wash with the boiler tripped, or the steam valve stuck shut, alarms in the caustic step and is not verified; a 2 min rinse is logged and not verified |
 | Fill level (NIST HB 133 Table 2-6, 27 CFR 25.142(d)) | 5,000+ bottles in a shift: rejects below 11.5 fl oz under 1 %, lot mean at or above 12 fl oz, quarterly barrel-equivalent variance inside 0.5 %, packaged barrels per the 25.158 case table |
 | 12 h offline run | 2 brews, 8,440 bottles and 99 kegs, 214 kW peak; the line stood without beer for about 3.4 of its 8.5 h |
+| 24 h under HELICS (3.6.1; the seven federates and a broker, each a process, on one machine; `--no-realtime`, so the day took 100 minutes; the building federate at 1 s) | All seven stepped to the end and exited with 0; no federate went silent; memory flat at 47 to 52 MB each (power 84 MB); 2 brews, 8,313 bottles, 166 kegs, 218 kW peak, the bottles and kegs exactly as in an offline run of the same day. It says nothing about the real-time pacing or the ot-sim devices |
 
 The IBU check uses the published Tinseth formula; Brewtarget itself was not
 run.
@@ -2088,7 +2117,8 @@ run.
   unreachable.
 
 **Remaining:** the ot-sim `logic` blocks of
-[§12.3](#123-ot-sim-field-devices), a 24 h HELICS soak, and any run on a VM
+[§12.3](#123-ot-sim-field-devices), a 24 h HELICS soak in real time with the
+ot-sim I/O modules, and any run on a VM
 ([FUTURE_WORK.md](FUTURE_WORK.md)).
 
 ## 10. Network architecture
@@ -4052,6 +4082,11 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
   - the HELICS federate count on sim-ctl: one peer per host that runs a
     federate, 16 in full and lite (the four sim nodes and the twelve ot-sim
     devices with an I/O module, the BAS controllers included)
+  - each federate of a sim node by its own process, and
+    `helics-federates-steady`: each keeps its process for 45 s, so one that
+    starts again and again, or stays down, fails ([§15.9](#159-operations))
+  - `simulation-running` on sim-ctl: the event API says `ok` within four
+    minutes, so the federation has formed and no federate is silent
   - the historian's InfluxDB provisioned, and fresh points in each bucket
   - an HMI kiosk signed in as `operator` (`kiosk-operator-session`,
     [§15.9](#159-operations))
@@ -4344,18 +4379,56 @@ SCORCH run that clears the evidence stores without a restart.
 **Failure modes.**
 
 - *sim-ctl is a single point of failure.* It runs the HELICS root broker, the
-  weather federate, the event API, and ground truth. If it dies, every
-  federate blocks at its next time request and the field devices stop
-  updating (they hold their last values), the PLCs keep running on stale
-  inputs, and the SoH federate-count check fails. Recovery: restart sim-ctl,
-  then every federate and ot-sim device (a HELICS federation cannot rejoin a
-  new broker); `phenix experiment restart` is the simple path.
-- *ot-sim restart after "duplicate federate name".* When an ot-sim I/O module
-  dies, the CPU module restarts it and the broker still holds the old federate
-  name, so the restart fails with `duplicate federate name detected` until the
-  broker times the old one out. The pyzmq rebuild ([§12.3](#123-ot-sim-field-devices))
-  removes the known cause; if it happens, restart `ot-sim.service` after the
-  broker's timeout, or restart the federation.
+  weather federate, the event API, and ground truth. Without the broker no
+  value passes between federates, and nobody blocks: in real-time mode each
+  federate and each ot-sim I/O module keeps stepping on the last values it
+  received, or ends with `core lost connection with broker`. The field devices
+  hold their last values, and the PLCs keep running on stale inputs. While the
+  weather federate runs, `/api/v1/health` says `degraded` and names every
+  federate, and the SoH check `simulation-running` fails. When the same broker
+  process answers again (a paused VM, a cut in the MGMT network), the federation
+  goes on by itself. When the process has ended, restart the federation.
+- *A federate that ends does not come back.* This holds for a
+  `cm-federate@<name>` and for the I/O module of an ot-sim device. What happens
+  to the others depends on how it ended (seen with HELICS 3.6.1 and three to
+  five federates on one machine):
+  - It left the federation (an error in the federate, `systemctl stop` of a
+    `cm-federate@<name>`): the others run on. Its points stand still, and writes
+    and events for it are lost.
+  - It was killed, or its VM was lost. `systemctl stop ot-sim` counts as a kill,
+    because ot-sim's I/O module does not handle SIGTERM. The broker queues what
+    it has for the lost one, and when the queue is full (1000 messages), it
+    passes no value between any of the others. The more inputs the lost one had,
+    the sooner: this took about 10 s with 80, 40 s with 20, and 220 s with one.
+  - It is started again: the broker refuses it with
+    `already in initialization mode`, because nobody can join a federation that
+    executes. It also takes the refused one's goodbye for that of the federate
+    that had joined first, and drops that one. More tries cost nobody else.
+
+  So a federate that failed in a running federation, or was refused, ends with
+  exit status 3, and its unit does not start it again. Do not restart one
+  federate, one `ot-sim.service`, or one of their VMs by hand either. ot-sim's
+  CPU module does start its I/O module again, so a lost I/O module costs more
+  than its own device. A lost federate shows as `degraded` in `/api/v1/health`
+  and fails `helics-federates-steady`. A lost I/O module shows in the federate
+  count of SoH and in the device's `ot-sim` journal, because it publishes nothing
+  that the weather federate could miss. The pyzmq rebuild
+  ([§12.3](#123-ot-sim-field-devices)) removes the known cause for the I/O
+  modules.
+- *Restarting the federation.* `phenix experiment restart` is the simple path,
+  and it is a fresh range: the evidence stores start empty. To keep them,
+  restart only the federation. Every federate has to leave before the first one
+  comes back:
+  1. On every sim node: `systemctl stop 'cm-federate@*'` (`cm-cellar` in ci).
+     On every ot-sim device: `systemctl stop ot-sim`.
+  2. On sim-ctl, end the broker (`pkill helics_broker`) and start it again with
+     `bash /etc/phenix/startup/90-helics-broker.sh`.
+  3. On every sim node: `systemctl start cm-federate@<name>` for each of its
+     federates. On every ot-sim device: `systemctl start ot-sim`.
+
+  The plant then starts from its initial state and the clock from
+  `clock.start`, while the PLCs keep their own state. This order was checked
+  with a real broker and three federates on one machine, not on the range's VMs.
 - *Stale values and quality.* Modbus has no quality flag. OpenPLC's master
   keeps the last input value on a lost RIO link (`keep-last-value`), and peer
   reads go to 0 (`set-to-zero`); FUXA keeps the last value of a BACnet tag
@@ -4399,6 +4472,9 @@ simulated time (`sim_time`), so it lines up with Wazuh and Malcolm directly.
   per-host nftables MGMT policy limits who reaches them. They are accepted
   range risks; enabling OpenSearch security and an API token are
   [future work](FUTURE_WORK.md#network-and-the-ranges-own-security).
+  The root broker's web server listens on port 8080 of every interface of
+  sim-ctl, also with no authentication; the MGMT policy has no rule that lets a
+  host reach it.
 
 **FUXA kiosk login.** The HMI kiosks sign themselves in to FUXA as `operator`
 (the owner's decision), so an operator station can write values and press
@@ -4706,7 +4782,9 @@ sceptre-phenix-apps:
   unverified.
 - **HELICS federate count.** The SoH check counts distinct peers on the broker
   port: one per host that runs a federate (a real HELICS 3.6.1 broker keeps
-  one connection per core), 16 in full and lite.
+  one connection per core), 16 in full and lite. It cannot see one of the four
+  federates of sim-process missing; the checks per federate and
+  `simulation-running` do ([§15.4](#154-state-of-health)).
 - **Follow-up.** Drop the static sim, OpenPLC, and FUXA topology injects once
   the app has run on a VM ([§19](#19-risks-and-open-questions);
   [FUTURE_WORK.md](FUTURE_WORK.md#the-first-run-on-a-phenix-host)).
@@ -4744,8 +4822,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   - PackML: legal state transitions only, against PackMLpy's table.
 
   The results, and the offline harness that runs all seven federates together
-  without HELICS, are in [§9.6](#96-implementation-status-and-validation). A
-  24 h HELICS soak has not run.
+  without HELICS, are in [§9.6](#96-implementation-status-and-validation), with
+  a 24 h run of the seven federates under HELICS without real-time pacing.
 - **plantgen consistency (the `cm-plantgen-tests` hook):** no register gaps,
   all three address formats agree, every tag has an owner, every host, VLAN,
   and other name that plant.yaml refers to exists, every alarm is rationalized,
@@ -5121,13 +5199,13 @@ lists everything that is left to do.
 | The range stays on Wazuh 4.14, and Wazuh 5.0 is out (2026-12-15) ([§14](#14-blue-team-monitoring)) | Open, for the range owner: 5.0 is a new deployment, not an upgrade. 4.14 still gets fixes (4.14.12 came after 5.0.0), and no end date for it was found, so look at it at each dependency review |
 | The retention settings are unverified on a VM: what Malcolm's index and pcap pruning do on 26.12.0 (`OPENSEARCH_INDEX_SIZE_PRUNE_LIMIT`, `MANAGE_PCAP_FILES`, and `ARKIME_FREESPACEG`, which its configurator writes from the settings files), the Wazuh archive volume under a scan, ground truth's growth over a week, and the historian records task with FUXA writing | Open, to check on the first VM run; the 72 h pcap target of M-21-31 does not fit the 64 GB Malcolm disk and is documented as a shortfall |
 | Per-session vendor approval and time-boxed WireGuard peers (IEC 62443-2-4) are not in the range | Excluded by the range owner; TOTP is an accepted risk ([§13](#13-vendor-remote-access)) |
-| The MGMT nftables policy must match the guest's own device, not the topology's interface name (`mgmt`), which no guest NIC carries, and allow the federate ports the HELICS broker assigns ([§10.1](#101-zones-and-conduits-purdue-model--isaiec-62443)) | Checked between two network namespaces with a real HELICS broker and federate. Open, for the first VM run: that the hook finds the device after `3_interfaces-start.sh` on every MGMT member, and that noble's `nft` takes `-D`. Open: pin each core's port (`--localport` in `cherrymountain_sim`, and in the ot-sim `io` module's config, which the phenix `ot-sim` app does not render) so the policy can name exact ports instead of 23407–23999 |
+| The MGMT nftables policy must match the guest's own device, not the topology's interface name (`mgmt`), which no guest NIC carries, and allow the federate ports the HELICS broker assigns ([§10.1](#101-zones-and-conduits-purdue-model--isaiec-62443)) | Checked between two network namespaces with a real HELICS broker and federate. Open, for the first VM run: that the hook finds the device after `3_interfaces-start.sh` on every MGMT member, and that noble's `nft` takes `-D`. Open: pin each core's port (`--localport` and `--brokerport` in `cherrymountain_sim`, and in the ot-sim `io` module's config, which the phenix `ot-sim` app does not render) so the policy can name exact ports instead of 23407–23999 |
 | The Guacamole init SQL must be readable by the `postgres` container's own user ([§13](#13-vendor-remote-access)) | The app injects it 0644 (it holds a salted hash, no password). Checked against the postgres image's entrypoint source, and then by running the stack on its pinned images: the schema, the app's SQL, and the vendor SQL applied, and the technicians signed in with TOTP. The start script also applies the app's SQL at every start, so an init that was cut off is repaired. Open, for the first VM run: the same under systemd on dmz-jump |
 | A technician must be able to run `cm_plc_tool.py` in their own EWS session | The EWS hook puts each `ridgeline-<name>` account in the group `cm-engineers`, which may read `/etc/default/cm-ews`. A sudo rule was rejected: the tool would send the credential, and any root-readable file, to a host the caller names |
 | phenix schedules the app's `running` stage (`runPeriodically: 5m`, emitted by plantgen) only when the experiment starts through `workflow apply` or the UI | After a CLI `phenix experiment start`, run `phenix experiment trigger <experiment> running cherrymountain` |
 | The ci topology still injects the static sim, OpenPLC, and FUXA files beside the app's rendered ones ([§16](#16-new-and-extended-software)) | The app replaces an injection to the same destination, and `60-cm-federates.sh` leaves the federate to the static `cm-cellar.service`; the app's status check accepts either unit. Open: drop the static injects from `topology-ci.yml` once the app has run on a VM |
 | Every start is a first boot: phenix runs each node as a snapshot and builds its disk again from the image ([§15.9](#159-operations)) | By design of phenix. Consequences to plan for: Malcolm loads its container images on every start (10 to 15 minutes), the retention settings bound one continuous run, and whatever a VM stores is lost at a stop unless the cleanup stage exports it |
-| The simulation ends after `end_time_s`: 7 days in full and lite, 24 hours in ci. ot-sim's I/O modules finalize then and do not rejoin | Decided by the range owner: kept as the length of one exercise. Stop and start the experiment for a longer run, or raise it in `plant.yaml` |
+| The simulation ends after `end_time_s`: 7 days in full and lite, 24 hours in ci. The federates and ot-sim's I/O modules finalize then and do not rejoin | Decided by the range owner: kept as the length of one exercise. Stop and start the experiment for a longer run, or raise it in `plant.yaml` |
 | Beer moves through the cellar over days only through the simulated cellar crew, with limits | The cellar crew racks a finished, cold fermenter into BBT-201, moves bright beer from BBT-201 into BBT-202, and cleans what it emptied; the filler takes its supply from the beer line of the tank on line and holds on no product; a knockout keeps to one fermenter ([§9.6](#96-implementation-status-and-validation)). plc-cellar runs the fermentation profile, so beer is crashed with the PLC in control too ([§6.3](#63-areas-equipment-and-control-strategies)). Run offline: the whole plant for 54 h without PLCs (all four fermenters racked, 112 bbl, and 139 bbl put on line), and the cellar for 36 h under the compiled plc-cellar (the same four rackings). Limits: (1) the crew cleans by hand, and the CIP skid's circuits are run only from the HMI; (2) the line outruns the brewhouse (with bottles and kegs both running, a full tank lasts about 2 h of a shift, and two brew days make two tanks a week), so the filler waits for product most of the week. The profile leads each fermenter's setpoint ahead of the beer, so the fill, the rest, and the crash raise no temperature deviation alarm (36 h under the compiled program) |
 | With the PLCs in control, plc-packaging only relays an operator's command, so the shift needs an operator | The federate's line operator starts and stops the shift at the line's operator panel, through plc-packaging ([§9.6](#96-implementation-status-and-validation)), run offline against the compiled program. Open, for the first VM run: the path through rio-packaging's Modbus server. Brewing works the same way: with plc-brewhouse in control, `start-batch` and the 05:00 schedule request brews at the panel and the FUXA batch engine runs them ([§12.2](#122-fuxa-two-instances)) |
 | The batch engine has not met OpenPLC: whether its OPC UA server lets FUXA's session write the command, phase, parameter, accepted-count, and setpoint tags, and whether the phase timeouts (estimates) outlast the real phases | Open until a VM run. Everything on FUXA's side ran in a real FUXA server ([topology/fuxa/README.md](../topology/fuxa/README.md#checked-against-fuxa-source)) |
