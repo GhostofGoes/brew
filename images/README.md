@@ -130,7 +130,9 @@ phenix container sees at the same path. `PHENIX` is the phenix command
 the one in the `minimega` container). It builds without the rootfs cache.
 
 Only cm-sim, cm-otsim, cm-openplc and cm-fuxa (the ci variant) have been built
-and booted for arm64, on an Apple Silicon Lima rig. A topology runs them with
+for arm64, on an Apple Silicon Lima rig. Their author reports that they booted
+there under another tool, burger, and not under phenix
+([Status in DESIGN.md](../docs/DESIGN.md#status)). A topology runs them with
 the arm64 hardware block: `cpu: host`, `virtio` drives with
 `inject_partition: 2`, `machine: virt`, and the AAVMF firmware. The Images
 workflow does not publish arm64 images yet.

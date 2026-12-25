@@ -22,8 +22,12 @@ user guide point here; when they disagree with it, this section is right.
 tested as far as it can be without one. The `ci` variant (the cellar slice,
 five VMs) is the furthest along: its integration test runs ot-sim, the OpenPLC
 v4 runtime, and FUXA together in Docker. Every image has a config
-([images/README.md](../images/README.md)); none has been built on a
-phenix host.
+([images/README.md](../images/README.md)). The Images workflow builds them with
+phenix on a GitHub runner and publishes them; none has been built on a phenix
+host, and no variant has been started with `phenix workflow apply`. One report
+goes further, and nobody can repeat it from this repository: the commit that
+added `tools/arm64` (2026-11-30) says that the ci images, built for arm64, came
+up healthy under another tool, burger.
 
 | Phase | Status | Left to do |
 |---|---|---|
@@ -1512,7 +1516,9 @@ BACnet/IP over UDP 47808 with two BBMDs on purpose: that is what most
 installed brewery BAS look like, and the BBMDs are the attack surface and
 detection opportunity of [§5.5](#55-threat-context) and
 [§14](#14-blue-team-monitoring). BACnet/SC is the upgrade a real site would
-plan, and the range is the place to show why. The RTU's CO₂ demand-controlled
+plan, and the range is the place to show why. BACpypes3 has a BACnet/SC stack
+since 0.2.0 (2026-12-15; the range pins 0.1.0), so showing it would need no other
+library. The RTU's CO₂ demand-controlled
 ventilation, economizer, and occupancy schedule are the control features the
 commercial energy code requires of such a unit (Denver keeps the 2021 IECC;
 ASHRAE 90.1 and 62.1 were not read for this design, so no clause is cited).
@@ -4176,7 +4182,8 @@ the simulation does not run.
   vendor-ws).
 - **arm64.** `tools/arm64/build.sh` builds a config of `images/` for an arm64
   phenix host. Only the four images of the ci variant (`cm-sim`, `cm-otsim`,
-  `cm-openplc`, `cm-fuxa`) were built and booted that way, and the Images
+  `cm-openplc`, `cm-fuxa`) were built that way. Their author reports that they
+  booted, under burger and not under phenix ([Status](#status)). The Images
   workflow does not publish them. The topologies here are for amd64
   ([images/README.md](../images/README.md)).
 - **Root access.** Range images follow the repo convention of a passwordless
@@ -4681,7 +4688,7 @@ sceptre-phenix-apps:
   program ZIP with `debug_map.json`, built by `plc/common/` and committed in
   `topology/phenix-injects/openplc/full/` and `lite/`. The BBMD config is static
   topology injects, not rendered by the app.
-- **Tests.** 362 (296 of the app, 66 of `plantevent`), run on the recorded
+- **Tests.** Those of the app and of `plantevent` run on the recorded
   `ci` and `full` experiments. A test fails when a recorded experiment differs
   from what the committed topology, scenario, and workflow give
   (`build_fixtures.py` re-records them), one renders every host of the full
@@ -5138,7 +5145,7 @@ lists everything that is left to do.
 | `vendor-ws` brings its WireGuard tunnel up at boot (`boot: true`), so the tunnel rules 100201, 100204, and 100205 fire at every experiment start | Decided by the range owner: the tunnel stays up from boot. Expect those three rules at every experiment start; set `boot: false` on vendor-ws to change it |
 | FUXA writes to plc-brewhouse through an anonymous OPC UA session, which the app's OPC UA profile gives the operator role (the runtime's default for an anonymous session is viewer, so FUXA could not write at all) | Decided by the range owner: kept, as many plants run. Any host that reaches port 4840 can write the brewhouse's tags, and the conduit matrix limits who can. A named OPC UA account for FUXA would close it |
 | Chromium on the desktops comes from the third-party xtradeb PPA, pinned to `chromium*` (Debian 13's package no longer installs on noble, and Ubuntu's is a snap) | Decided by the range owner: Chromium stays. The HMI stations' kiosk supervisor (`cm-kiosk`, [§15.9](#159-operations)) signs the operator in by driving Chromium over its remote-debugging pipe, which is the one sign-in path seen working against a real FUXA server; Firefox has no such pipe, so Firefox ESR would mean writing and proving that sign-in again. The cost is one third-party source at image build time, limited by the pin to `chromium*`, and none at run time: a built image carries the browser |
-| Two image-build risks: no `policy-rc.d` stops package scripts from starting daemons in the build chroot, and `systemd-networkd-wait-online` is not masked as the images repository masks it (a possible two-minute boot delay) | Checked in the logs of the twelve image builds: `systemctl` sees the chroot and ignores every start that a package script asks for, so no `policy-rc.d` is needed. On noble, neither `systemd-networkd` nor its wait-online unit is enabled in the images. The two desktops enable `NetworkManager-wait-online`, and NetworkManager leaves their wired NICs alone by noble's default. No image has booted on a phenix host yet: if a boot waits, mask the unit in that `INSTALL_*` |
+| Two image-build risks: no `policy-rc.d` stops package scripts from starting daemons in the build chroot, and `systemd-networkd-wait-online` is not masked as the images repository masks it (a possible two-minute boot delay) | Checked in the logs of the twelve image builds: `systemctl` sees the chroot and ignores every start that a package script asks for, so no `policy-rc.d` is needed. On noble, neither `systemd-networkd` nor its wait-online unit is enabled in the images. The two desktops enable `NetworkManager-wait-online`, and NetworkManager leaves their wired NICs alone by noble's default. No image has booted on a phenix host yet ([Status](#status)): if a boot waits, mask the unit in that `INSTALL_*` |
 | Ground truth is stamped with the wall clock, with the simulated time beside it, because simulated timestamps left the dashboard empty by default | Decided in review; change `groundtruth.py`'s timestamp to use simulated time |
 
 ## 20. Licensing
@@ -5147,6 +5154,10 @@ lists everything that is left to do.
 |---|---|
 | FUXA | MIT |
 | OpenPLC v4 runtime / v3 | GPL-3.0 (v4 also offered under a commercial license) |
+| OpenPLC Editor (ews) | GPL-3.0 |
+| BAC0, asyncua (ews) | LGPL-3.0 (asyncua: or later) |
+| pymodbus, mbpoll (ews) | BSD-3-Clause, GPL-3.0 |
+| node-opcua, node-snap7, node-bacnet, modbus-serial (FUXA's drivers) | MIT, MIT, MIT, ISC |
 | ot-sim (`patsec/ot-sim`) | GPL-3.0 |
 | phenix, sceptre-phenix-apps, sceptre-bennu | GPL-3.0 |
 | HELICS / pyhelics | BSD-3-Clause |
@@ -5180,7 +5191,7 @@ CoolProp and pvlib are cited for reference values only; the code uses
 neither ([§9.3](#93-models)).
 
 **Excluded:** Security Onion 2.4 (Elastic License 2.0), EMQX 5.9+ (BSL
-1.1), Labshock (non-commercial license).
+1.1), Labshock (non-commercial license), TheHive 5 and 6 (closed source).
 
 ## 21. References
 

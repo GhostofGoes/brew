@@ -24,8 +24,8 @@ purpose) stays in DESIGN.md, in the section it belongs to and in
 
 ## The first run on a phenix host
 
-Nothing has run on a phenix host or in a VM. This is the list of what that
-first run has to show. The user guide's
+Nothing has run on a phenix host ([Status](DESIGN.md#status)). This is the list of
+what that first run has to show. The user guide's
 [Known limits](../USER_GUIDE.md#known-limits) says what to look at on the first
 start.
 
@@ -542,5 +542,6 @@ them twice.
   of a helper appears ([§15.9](DESIGN.md#159-operations)).
 - **Alternatives kept in reserve and not built:** pandapower in place of
   OpenDSS, the BAS BBMD inside `bas-vent`'s BACnet module (it would drop the
-  `bas-bbmd` VM), BOPTEST for the office, and BACnet/SC
+  `bas-bbmd` VM), BOPTEST for the office, and BACnet/SC, which BACpypes3 can speak
+  since 0.2.0
   ([§8.3](DESIGN.md#83-recommendation), [§19](DESIGN.md#19-risks-and-open-questions)).

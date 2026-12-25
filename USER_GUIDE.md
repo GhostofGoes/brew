@@ -6,9 +6,10 @@ top to bottom the first time. [README.md](README.md) says what is in this
 repository, and [DESIGN.md](docs/DESIGN.md) explains why the range is built as
 it is.
 
-> Read this first. The full range is not yet tested on a real phenix host. The
-> simulation, the apps, the PLC programs, and the network rules are tested
-> offline. Parts of the range ran in Docker and on loopback. Every step
+> Read this first. No variant of the range is tested on a real phenix host yet.
+> The simulation, the apps, the PLC programs, and the network rules are tested
+> offline. Parts of the range ran in Docker and on loopback. A GitHub runner
+> builds the VM images, and none of them started in this range. Every step
 > below comes from the files and from the source code of phenix, minimega, and
 > the vendors. No one ran all the steps on VMs from start to end. Expect to fix
 > problems on the first boot, and start with the small `ci` variant.
@@ -1031,8 +1032,8 @@ Without this image, leave soc-purple out ([step 2](#2-prepare-the-host)).
 Be ready for these limits. [DESIGN.md §19](docs/DESIGN.md#19-risks-and-open-questions)
 has the full list.
 
-- The full range did not run on VMs. The first boot of each image is the first
-  real test of its provisioning scripts.
+- The range did not run on VMs under phenix. The first boot of each image is the
+  first real test of its provisioning scripts.
 - Some parts ran for real outside a VM:
   - The batch engine, its view, and the operator sign-in, in a FUXA server.
   - The BACnet controllers, against BACnet clients.

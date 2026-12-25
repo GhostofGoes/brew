@@ -129,8 +129,9 @@ the addresses and every allowed flow.
 
 ## Status
 
-Everything is built and tested offline, and nothing has run on a phenix host
-yet: [Status in DESIGN.md](docs/DESIGN.md#status) has the detail.
+Everything is built and tested offline, the Images workflow publishes every VM
+image, and nothing has run on a phenix host yet:
+[Status in DESIGN.md](docs/DESIGN.md#status) has the detail.
 
 ## This repository
 
@@ -1359,7 +1360,8 @@ it matters):
 - **Images.** Every image the full topology names has a config in
   `images/` except two prebuilt ones from sceptre-phenix-images: `vyos`
   and soc-purple's `kali-purple` (inet-traffic's `cm-svc-protonuke` is a copy of
-  `cm-svc`). None has been built on a phenix host yet.
+  `cm-svc`). The Images workflow builds and publishes them; none has been built
+  on a phenix host yet.
 - **Generated blocks.** `ot-sim`, `cherrymountain`, `helics`, `ntp`, and
   `wireguard` come from plantgen through `sync.py`; the soh checks of plantgen
   are merged into the hand-written ones.
