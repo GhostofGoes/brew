@@ -120,7 +120,7 @@ def test_the_app_tests_the_ci_slice_and_the_guide_use_one_phenix_apps_commit() -
         re.MULTILINE,
     )
     guide = re.search(
-        r"--build-arg APPS_REF=([0-9a-f]{40}) ", (repo / "USER_GUIDE.md").read_text()
+        r"--build-arg APPS_REF=([0-9a-f]{40}) ", (repo / "docs" / "get-started" / "install.md").read_text()
     )
     assert hook is not None
     assert slice_pin is not None
