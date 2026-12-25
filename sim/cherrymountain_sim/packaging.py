@@ -104,8 +104,7 @@ FILLERS: frozenset[str] = frozenset({"filler", "kegger"})
 KEG_GPM: float = 15.5 / 3.0
 #: The keg washer's hot water (a notional machine): a 20 gal (75 L) tank with a
 #: 12 kW heater, of which a keg takes about a gallon that cold water replaces.
-#: At a keg every three minutes the heater runs a little over half the time,
-#: the 250 h/yr of DESIGN.md §7.2.
+#: At a keg every three minutes the heater runs a little over half the time.
 WASH_HEATER_KW: float = 12.0
 WASH_TANK_L: float = 75.0
 WASH_KEG_L: float = 4.0

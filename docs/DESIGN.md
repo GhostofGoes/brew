@@ -457,7 +457,7 @@ finding to a design choice.
     of the electricity. Without the electric boiler, which is gas-fired at most
     benchmark breweries, it is 14%, far below the 37–44% of the literature: the
     model's insulated vessels and its cold room gain little heat. Lighting, and
-    an air compressor that runs unloaded day and night, take 39% instead.
+    an air compressor that runs unloaded day and night, take 55% instead.
   - The loads are not tuned to the benchmarks. Larger heat gains would also move
     the chiller's staging, the length of a cold crash, and what the genset
     carries.

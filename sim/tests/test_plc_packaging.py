@@ -514,7 +514,7 @@ def test_the_wash_heater_holds_its_band_in_the_shift_and_is_off_after_it() -> No
     assert rig.state("kegger") == State.EXECUTE
     assert 160.0 < min(temps) and max(temps) < 176.0
     assert set(kw) == {0.0, 12.0}  # it cycles
-    assert 5.0 < sum(kw) / len(kw) < 8.0  # 250 h of the 450 h of shifts a year (DESIGN.md 7.2)
+    assert 5.0 < sum(kw) / len(kw) < 8.0  # a little over half the time
     rig.plc.line_cmd = STOP
     rig.scan(10)
     assert rig.fed.heater is False
