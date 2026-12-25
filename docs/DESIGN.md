@@ -653,12 +653,12 @@ flowchart LR
   - The dry-hop sequence purges the hop port with CO₂ for 3 minutes before dosing,
     as the manual of a doser of this size asks (Ampco ROLEC DH90, up to 110 lb
     of pellets; [§21.4](#214-brewery-automation-case-studies-and-practice)). A
-    dose is about 60 lb. The purge's flow, 50 L/min, is an assumption: the
-    manual gives none. It passes 150 L, or 1.7 times the volume of that doser
-    (23 gal). The dose is 60 s of open dose valve, counted while it is open, so
-    an entry in the middle holds the rest of it and does not start it over. The
-    CO₂ inhibit holds the purge, not the dose, which uses no CO₂. Withdrawing
-    the request ends the sequence.
+    dose is about 60 lb. The purge's flow, 50 standard L/min, is an assumption:
+    the manual gives none. Its 150 standard L fill about 195 L at the site's
+    pressure, 2.2 times the volume of that doser (23 gal). The dose is 60 s of
+    open dose valve, counted while it is open, so an entry in the middle holds
+    the rest of it and does not start it over. The CO₂ inhibit holds the purge,
+    not the dose, which uses no CO₂. Withdrawing the request ends the sequence.
   - Cold crash ramp rate is limited so the glycol plant isn't overloaded.
   - BBT carbonation targets volumes computed from temperature and absolute
     pressure ([§9.3](#93-models)). The head limit is 0.5 psi above the target's
@@ -883,16 +883,17 @@ The counts are the full variant's field points (`source: io` in
   minutes while the cellar crew sets up the transfer from BBT-201, and hours when the
   beer there is not carbonated yet
   ([§9.6](#96-implementation-status-and-validation)).
-- **An outage.** The low steam and low air alarms (Medium) come up about 5 minutes
-  into it, because the boiler and the compressor have no 480 V supply, and clear
-  about 4 minutes after the utility is back (plc-power sheds the boiler's feeder
-  and recloses it first). They follow from the outage, and their texts say so. A
-  brew goes on by itself: the mill counts grist only while it turns, and a rest or
-  a boil counts only at its temperature. A kettle stays within 0.5 °F of its boil for
-  about 14 minutes without steam, so a ten-minute outage in the boil costs evaporation
-  (15.6 instead of 16.0 °P) and no time. An outage and its load shed stretch the batch
-  engine's time limits by as long as they last
-  ([§12.2](#122-fuxa-two-instances)).
+- **An outage.** The boiler and the compressor have no 480 V supply. The low steam
+  alarm (Medium) comes up about 5 minutes into it, and the low air alarm (Medium)
+  after 2.5 to 5.5 minutes, because the header starts anywhere between 100 and 120
+  psig. They clear about 4 minutes after the utility is back (plc-power sheds the
+  boiler's feeder and recloses it first). They follow from the outage, and their
+  texts say so. A brew goes on by itself: the mill counts grist only while it
+  turns, and a rest or a boil counts only at its temperature. A kettle stays
+  within 0.5 °F of its boil for about 14 minutes without steam, so a ten-minute
+  outage in the boil costs evaporation (15.6 instead of 16.0 °P) and no time. An
+  outage and its load shed stretch the batch engine's time limits by as long as
+  they last ([§12.2](#122-fuxa-two-instances)).
 - **Deadband and off-delay.** Every alarm carries a deadband (hysteresis in
   engineering units; plant.yaml `deadband`, default 1 % of the tag's range span
   and at most a quarter of a deviation limit) and an off-delay (`off_delay`,
@@ -1701,7 +1702,8 @@ Cellar CO₂ (ppm): V·dC/dt = G_CO₂(t)·10⁶ + Q_vent·(C_out − C)
   sensors are mounted low, 12 in above the floor. That height meets the limit of
   the IFC and of Denver's 2025 fire code (12 in at most) and the range of Denver's
   policy of 2020 (12–24 in; [§18A.3](#18a3-life-safety-fire-and-equipment)). A
-  stratification factor (1.25) scales the concentration the low sensors read.
+  stratification factor scales the concentration the low sensors read. Its value,
+  1.25, is an assumption: no measurement in a cellar was found.
 
 **Weather.** The weather federate reads the EnergyPlus-distributed
 `USA_CO_Golden-NREL.724666_TMY3.epw` or
@@ -2357,8 +2359,8 @@ run.
   only while the CO₂ relay is healthy ([§6.7](#67-cellar-co2-life-safety-interlock)).
   It keeps BBT-201's outlet closed and BBT-202's open while that tank holds more
   than 5 %, as plc-cellar does.
-- The hop doser belongs to no fermenter: its purge draws 50 L/min from the CO₂
-  supply into the room (150 L in 3 minutes, which adds less than 200 ppm to the
+- The hop doser belongs to no fermenter: its purge draws 50 standard L/min from the
+  CO₂ supply into the room (150 L in 3 minutes, which adds less than 200 ppm to the
   cellar), and a dose changes no beer. Only FV-103's dose at the
   start is in the model ([future work](FUTURE_WORK.md#simulation)).
 - The live kettle IBU keeps rising after the boil: about 44 at its end, 74 at the
@@ -5468,7 +5470,7 @@ read on 2026-11-09, and more of them on 2026-12-25; the ones listed in
 [§21.3](#213-standards-regulations-and-safety-guidance)
 and [§21.4](#214-brewery-automation-case-studies-and-practice) are the ones
 actually read, and a row says so where the standard itself could not be
-reached (ASHRAE 15 and 90.1, CGA G-6.5, the scope of ASME Section VIII, NFPA 110
+reached (ASHRAE 15 and 90.1, CGA G-6.1, the scope of ASME Section VIII, NFPA 110
 and 855). Where a rule depends on the city or county, the representative
 jurisdiction of [§3.1](#31-site-and-capacity) is the City and County of
 Denver, with the sewer in a Metro Water Recovery member system.
@@ -5521,7 +5523,7 @@ reach a plant like this, and the row says why.
 | ASHRAE 15 (read through ACHR News and the 2021 International Mechanical Code, chapter 11, as Colorado has it) and EPA 40 CFR 84 Subpart C | A machinery room, with a refrigerant detector that alarms at the occupational exposure limit for an A1 refrigerant, when the charge per circuit exceeds the refrigerant concentration limit for the room (IMC 1104.2; 26 lb of R-410A per 1,000 ft³, Table 1103.1); from 2026-01-01, leak-rate calculation at every top-off of an appliance holding 15 lb or more of HFC, and repair within 30 days above 30 % a year for industrial process refrigeration. An appliance of 15 lb to under 500 lb that went above that rate is then inspected once a year after the repair is verified, until it has stayed below the rate for a year (84.106(g)) | Modeled and Recorded: the chiller holds 45 lb of R-410A (an HFC appliance over 15 lb), its detector `UTL.CHL.AT01.PV` alarms High at the 1,000 ppm exposure limit, a large loss trips the OEM controller on low suction, and each recharge writes a ground-truth charge record with the leak rate by the annualizing method against the 30 %/yr trigger (`refrigerant-leak` event). The machinery-room requirements and the inspections after a leak are Documented: 45 lb needs a machinery room, or a place outdoors, only where the space that holds it is smaller than about 1,700 ft³ |
 | EPA 40 CFR 84 Subpart B, 84.54(c)(5)(i) | From 2026-01-01, no new chiller for industrial process refrigeration may be installed with a refrigerant of GWP 700 or more, when its fluid leaves above −30 °C | Documented. R-410A has a GWP of 2,088, so the range's chiller is one that was installed before 2026. A replacement would need a refrigerant under 700, today mostly mildly flammable (A2L), for which the detector's purpose and set point would change |
 | 2021 IFC §1207, NFPA 855 (2023 edition per the ACP explainer; 2026 edition per UL), and UL 9540/9540A | ESS listed to UL 9540 (IFC 1207.3.1), UL 9540A fire-propagation test data, hazard mitigation analysis, emergency response plan, explosion control (NFPA 68 or 69), commissioning and decommissioning plans; the 2026 edition adds installation-level large-scale fire testing | Modeled: the BMS hottest-cell temperature and an enclosure off-gas detector on `bess-pcs`, with the PCS tripping at 140 °F or on off-gas (`bess-thermal` event). Listing, test data, the hazard mitigation analysis, explosion control, and the plans are Documented ([§7.2](#72-loads-notional-checked-against-54)) |
-| NFPA 55 Chapter 13 (read as NFPA 1, 2024 edition, §63.11, which extracts it) and CGA G-6.5 (6th edition, December 2025, not read) | Small insulated CO₂ systems for beverages. NFPA 55: exhaust of 1 ft³/min per ft² within 12 in of the floor and at negative pressure, or an alarm system with a low alarm at no more than 5,000 ppm and a high one at no more than 30,000 ppm; relief devices piped outdoors. Denver's code adopts the chapter | Modeled, as in the Denver row; the piping rules are Documented |
+| NFPA 55 Chapter 13 (read as NFPA 1, 2024 edition, §63.11, which extracts it) and CGA G-6.1 (not read) | CO₂ systems for beverages. NFPA 55: exhaust of 1 ft³/min per ft² within 12 in of the floor and at negative pressure, or an alarm system with a low alarm at no more than 5,000 ppm and a high one at no more than 30,000 ppm; relief devices piped outdoors. Denver's code adopts the chapter. CGA G-6.1 covers insulated systems whose container holds more than 1,000 lb, as the 6,000 lb tank does; its companion G-6.5 stops at 1,000 lb | Modeled, as in the Denver row; the piping rules are Documented |
 
 ### 18A.4 Environment
 
@@ -5999,7 +6001,8 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   <https://denvergov.org/files/assets/public/v/3/community-planning-and-development/documents/ds/building-codes/2025_denver_fire_code.pdf>
 - NFPA 1, *Fire Code* (2024 edition), §63.11, pp. 1-399 and 1-400, which extracts
   NFPA 55 Chapter 13 (CO₂ beverage systems):
-  <https://archive.org/details/pub.cfr.nfpa.1.2024>; the edition of CGA G-6.5:
+  <https://archive.org/details/pub.cfr.nfpa.1.2024>; the scopes of CGA G-6.1 and
+  G-6.5: <https://legacy.cganet.com/Publication/Details.aspx?id=G-6.1>,
   <https://legacy.cganet.com/Publication/Details.aspx?id=G-6.5>
 - Standby power of gas detection: the text of IFC §916.5, and the 2 hours, in
   the Florida Building Commission's review of the code changes:
