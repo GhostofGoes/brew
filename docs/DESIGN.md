@@ -818,7 +818,7 @@ The counts are the full variant's field points (`source: io` in
 - **Rationalization.** Each alarm has a cause, consequence, operator
   action, and time to respond. These are recorded in `plant.yaml` and
   generated into the FUXA alarm definitions.
-- **Current state.** The full variant has 101 rationalized alarms
+- **Current state.** The full variant has 102 rationalized alarms
   (`alarms.json`): 16 Critical, 35 High, 29 Medium, and 22 Low. The Critical ones are all life safety: CO₂
   at 30,000 ppm (four cellar sensors and the three other areas), the BESS
   off-gas detector, and the eight confined-space entry violations. That is not yet the 5/15/80 target, because only
@@ -3336,7 +3336,7 @@ exposed ranges and read 0.
 ### 12.6 Plant tag database
 
 `topology/plant/plant.yaml` is the single source of truth. It covers every area:
-44 hosts, 528 tags (`topology/plant/generated/full/tags.json`), and 101 rationalized alarms
+44 hosts, 528 tags (`topology/plant/generated/full/tags.json`), and 102 rationalized alarms
 ([§6.5](#65-alarm-philosophy-isa-182)). The sketch:
 
 ```yaml
