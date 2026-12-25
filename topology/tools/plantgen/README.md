@@ -57,7 +57,8 @@ and every file starts with or carries `generator` and `variant`.
 
 The `phenix/*.yaml` files are complete app entries (`name`, `metadata`,
 `hosts`) that `sync.py` embeds verbatim into
-`topology/phenix-configs/scenario-<variant>.yml`.
+`topology/phenix-configs/scenario-<variant>.yml` (`soh` with the hand-written
+checks added, below).
 
 ### Addressing conventions
 
@@ -290,7 +291,10 @@ to its field devices, each FUXA to what it polls on its northbound port or with 
 BACnet ReadProperty UDP probe, the FEP to its upstream devices, the DNP3 master
 to the FEP) plus the conduits listed under `soh.conduits`. Flows with a host
 outside the variant are dropped. Processes, listeners, and containers come
-from per-role profiles and per-host additions in plant.yaml.
+from per-role profiles and per-host additions in plant.yaml. `sync.py` adds the
+checks that are written by hand (blocked paths, services, more conduits) from
+`topology/plant/soh/<variant>.yaml`, and fails when that file repeats an entry of
+this one.
 
 ### `phenix/wireguard.yaml`
 

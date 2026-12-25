@@ -3576,8 +3576,9 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
   - `plantgen` emits per-variant app blocks for the apps whose hosts differ:
     `ot-sim`, `cherrymountain`, `helics`, `ntp`, `wireguard` (full only), and
     the generated part of `soh`. `sync.py` embeds them in the scenarios between
-    `sync:begin` and `sync:end` markers. `mirror` and `wireguard` are absent
-    from lite.
+    `sync:begin` and `sync:end` markers, and adds the hand-written checks of
+    `topology/plant/soh/<variant>.yaml` to `soh`. `mirror` and `wireguard` are
+    absent from lite.
 - **Boot order.** Builder device order is boot order, and `delay: c2`
   enforces readiness:
   1. firewalls and routers (isp-rtr first, because the `vrouter` app reuses the
