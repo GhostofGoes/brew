@@ -516,7 +516,8 @@ export const scenarios = {
   },
 
   // An outage in the boil: neither it nor the load shed after it counts against the phase,
-  // but a phase that hangs with the power on still times out.
+  // but a phase that hangs with the power on still times out, and so does one with no
+  // power for longer than its own limit (or with a signal that somebody holds there).
   async an_outage_does_not_count_against_the_phase(project) {
     await using(project, {}, async (r) => {
       const { power } = r.plant;
@@ -524,7 +525,7 @@ export const scenarios = {
       r.plant.request(1);
       await r.untilStart(7, 240);                      // 4 minutes into the boil
       power['PWR.DMD.XS08.SERVICE'] = false;
-      await r.run(3 * HOUR);
+      await r.run(1.5 * HOUR);
       power['PWR.DMD.XS08.SERVICE'] = true;
       power['PWR.DMD.XS02.SHED'] = true;               // plc-power holds the boiler's feeder open
       await r.run(3 * 60);
@@ -532,8 +533,14 @@ export const scenarios = {
       await r.run(6900);
       assert.equal(r.state, RUNNING);
       assert.equal(r.alarms().TIMEOUT, 0);
-      await r.until(() => r.state === HELD, 120, 'the timeout of the boil, 2 h with the power on');
+      await r.until(() => r.tag('BATCH.STATE_TEXT') === 'Held', 120, 'the timeout of the boil, 2 h with the power on');
       assert.equal(r.tag('BATCH.REASON'), 2);
+      power['PWR.DMD.XS08.SERVICE'] = false;
+      r.press('restart');
+      await r.until(() => r.state === RUNNING, 60, 'the restart');
+      await r.run(4 * HOUR - 120);
+      assert.equal(r.state, RUNNING);
+      await r.until(() => r.state === HELD, 240, 'the timeout at twice the limit');
     });
   },
 
