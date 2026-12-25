@@ -352,9 +352,6 @@ slice it has:
   NTP and SoH.
 - Alarms may name `suppress`, a bit in the same unit (`XS01.ACTIVE`), area
   (`LINE.XS01.RUN`), or by full name.
-- Alarms may name a `setpoint` in the same ways. A `deviation` needs one. The `limit` of
-  a high or low alarm that has one is counted from it: `limit: 0` is at the setpoint, so
-  the alarm follows what the operator enters.
 - The `range` of a setpoint that an operator writes is what its PLC holds it to. FUXA's
   input boxes take their limits from it, and `sim/tests/test_plc_setpoints.py` compares it
   with the compiled PLC programs.
@@ -385,10 +382,9 @@ variant ([DESIGN.md §17](../../../docs/DESIGN.md#17-testing-and-validation)):
 - Every alarm is rationalized (priority, cause, consequence, action, response
   time), has a limit inside its range, at most one alarm per kind per tag,
   and an existing suppression bit of the same owner. It can clear: the limit
-  less the deadband is inside the range, wherever a setpoint moves it. The fixed
-  limits of one tag are in order (lowlow, low, high, highhigh), the setpoint of a
-  deviation has the scaling and unit of its PV (that of a high or low alarm may be
-  coarser), and every `alarm_rationale` entry is used.
+  less the deadband is inside the range. The limits of one tag are in order
+  (lowlow, low, high, highhigh), a setpoint has the scaling and unit of its PV,
+  and every `alarm_rationale` entry is used.
 - No register gaps in any block; ot-sim, modbus_master, modbus_slave, and
   FUXA addresses agree, each re-derived from the rendered files; BACnet
   instances agree between the app block, the FUXA tags, and the object table.

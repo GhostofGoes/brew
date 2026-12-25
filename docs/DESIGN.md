@@ -819,8 +819,9 @@ The counts are the full variant's field points (`source: io` in
   - A vessel's relief valve lifted (its lift switch): High, at once.
   - Glycol supply above 34 °F: High. The reservoir stays cold when its pumps
     stop, so a supply pressure below 10 psig for a minute is High too.
-  - Site import above the demand target for 5 minutes: Medium. The limit is the
-    target that the operator set (`PWR.DMD.JY01.SP`), not a fixed number.
+  - Site import above the design demand target (the default of
+    `PWR.DMD.JY01.SP`) for 5 minutes: Medium. The limit does not follow the
+    target that is set, so nobody can silence the alarm with a higher one.
   - Wastewater discharge inhibited: Medium.
   - Bottling line held more than 10 minutes: Low.
 - **Deadband and off-delay.** Every alarm carries a deadband (hysteresis in
@@ -1169,7 +1170,7 @@ flowchart TB
 - **BESS dispatch (100 kW / 200 kWh, a 2-hour battery):**
   1. *Priority 1: monthly demand cap.* Demand is billed on the monthly
      peak at all hours, so the BESS holds 15-minute demand under a
-     configurable target (50 to 600 kW, default 250 kW). Every night from 21:00 to 05:00 it
+     configurable target (default 250 kW). Every night from 21:00 to 05:00 it
      recharges from the grid at off-peak rates, at 30 kW and never past the
      target, so it is normally full by 05:00.
   2. *Priority 2: on-peak energy shift.* Up to 50 kW, never more than the site
@@ -4976,8 +4977,9 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   scenario a test (an unattended brew, a double-brew day, Hold, Restart, Abort, a
   phase timeout, no fermenter at the start or at knockout, refused starts, an
   entry permit or another client around a Start, a lost link, PLC and FUXA
-  restarts, a request while FUXA is down, a failing script). Where strucpp and g++ exist, `test_plc_port.py` holds that port to
-  the compiled program scan by scan. The same hook runs the builder's tests of
+  restarts, a request while FUXA is down, a failing script). Where strucpp and
+  g++ exist, `test_plc_port.py` holds that port to the compiled program scan by
+  scan. The same hook runs the builder's tests of
   the views (the process graphics), their tags, alarms, and brand. Run once by
   hand: the engine, its view, the provisioning script, and the operator sign-in
   in a real FUXA server
