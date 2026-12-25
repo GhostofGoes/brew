@@ -330,7 +330,9 @@ class Autopilot:
         # No cold liquor while the strike or the sparge liquor is drawn: it would chill
         # the mash or the grain bed. The steps before each of them fill the tank for it.
         mash = self.mlt_brew.phase if self.mlt_brew is not None else ""
-        low, high = (60.0, 75.0) if mash else (40.0, 60.0)
+        # With a brew in the kettle, its knockout fills the tank for the next sparge.
+        next_is_a_mash = mash in ("MILL", "HLT_HEAT") or self.kettle_brew is None
+        low, high = (60.0, 75.0) if mash and next_is_a_mash else (25.0, 40.0)
         c["hlt.fill_valve"] = mash not in ("MASH_IN", "LAUTER") and (
             p.hlt.level_pct < low
             or (p.hlt.level_pct < high and bool(c["hlt.fill_valve"]))
@@ -1009,8 +1011,10 @@ class BrewhouseFederate(Federate):
             return
         m_wort = p.wort_lpm / 60.0 * 1.06
         c_wort = m_wort * WORT_CP
-        # Stage 1: CLT water at 1.1x the wort flow, to the HLT (heat recovery).
-        water = p.clt.take(1.1 * p.wort_lpm / 60.0 * dt)
+        # Stage 1: CLT water at the wort flow, to the HLT (heat recovery). More of it
+        # would cool the wort below its setpoint when the city water is at its coldest,
+        # and nothing after stage 1 can warm the wort.
+        water = p.clt.take(p.wort_lpm / 60.0 * dt)
         c_water = water / dt * WATER_CP
         s1 = counterflow(p.kettle.temp_c, p.clt.temp_c, c_wort, c_water, 36000.0)
         p.overflow_l += p.hlt.add(water, s1.cold_out)

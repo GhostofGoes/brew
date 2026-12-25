@@ -555,9 +555,11 @@ flowchart LR
     boiling point. That point is the water saturation temperature at the
     measured ambient pressure plus about 0.5 °F of elevation from dissolved
     extract. Hop addition prompts and the whirlpool doser run on boil time.
-  - Knockout: the stage-2 glycol valve holds the wort at 64 °F (an integral
-    controller, steady with a reading that is up to 3 s old), and O₂ flow is
-    ratioed to wort flow.
+  - Knockout: the stage-2 glycol valve holds the wort at 64 °F, and O₂ flow is
+    ratioed to wort flow. The valve's PI controller is steady with a reading that is
+    up to 4 s old, and it waits while no wort runs. Stage 1 takes as much city water
+    as there is wort. With more, the 45 °F water of early spring would cool the wort
+    below the setpoint, and nothing after stage 1 can warm it.
 - **ISA-88 phases:** `MILL`, `HLT_HEAT`, `MASH_IN`, `MASH_STEP`, `VORLAUF`,
   `LAUTER`, `BOIL`, `WHIRLPOOL`, `KNOCKOUT`, `CIP_READY`.
 - **Landing the mash.** A mash lands on its temperature only when it gets the
