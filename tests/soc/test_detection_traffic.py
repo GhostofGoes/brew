@@ -14,10 +14,12 @@ installs:
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -56,12 +58,12 @@ def in_container(image: str, program: str, args: list[str], work: Path, scripts:
     create = ["docker", "create", "--network", "none", "--user", "root", "--workdir", str(work), "--entrypoint", program, image, *args]
     container = subprocess.run(create, capture_output=True, text=True, check=True).stdout.strip()
     try:
-        for source, target in {work: str(work), **scripts}.items():
-            # `docker cp` makes no parent directory; an archive that names the whole path does.
-            tree = subprocess.run(
-                ["tar", "-cf", "-", "-C", str(source), "--transform", f"s,^\\.,{target.lstrip('/')},", "."], capture_output=True, check=True
-            ).stdout
-            subprocess.run(["docker", "cp", "-", f"{container}:/"], input=tree, capture_output=True, check=True)
+        # `docker cp` makes no parent directory; an archive that names the whole path does.
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as tree:
+            for source, target in {work: str(work), **scripts}.items():
+                tree.add(source, arcname=target)
+        subprocess.run(["docker", "cp", "-", f"{container}:/"], input=archive.getvalue(), capture_output=True, check=True)
         result = subprocess.run(["docker", "start", "--attach", container], capture_output=True, text=True, check=False)
         subprocess.run(["docker", "cp", f"{container}:{work}/.", str(work)], capture_output=True, check=True)
         return result
