@@ -23,8 +23,11 @@ PLCS: tuple[str, ...] = ("plc-brewhouse", "plc-cellar", "plc-packaging", "plc-ut
 #: Commands: the program takes the number and clears the register, or acts on it once.
 COMMANDS: frozenset[str] = frozenset({"BH.BATCH.XC01.CMD", "PKG.LINE.PACKML.CMD", "UTL.CIP.XC01.CMD"})
 #: Selectors with no neighbor to fall back to: the program ignores a phase that does not
-#: exist (the Start is dropped), and makes a circuit that does not exist 0, none.
-SELECTORS: frozenset[str] = frozenset({"BH.BATCH.XC01.PHASE", "UTL.CIP.XC01.CIRCUIT"})
+#: exist (the Start is dropped), and makes a circuit or a fermenter that does not exist
+#: 0, none: the nearest one would get wort or hops that nobody meant for it.
+SELECTORS: frozenset[str] = frozenset({
+    "BH.BATCH.XC01.PHASE", "UTL.CIP.XC01.CIRCUIT", "CEL.KO.XC01.SEL", "CEL.DHS.XC01.SEL",
+})
 #: The fermenters' setpoints are the operator's only with their profile off.
 PROFILE_AUTO: tuple[str, ...] = tuple(f"CEL_PROFILE_HS0{n}_AUTO" for n in (1, 2, 3, 4))
 

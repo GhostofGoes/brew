@@ -47,7 +47,7 @@
     cellar circuits also need plc-cellar's CIP permit, read
     peer to peer (CEL.XFER.XS02.CIP_PERMIT into UTL.CIP.XS04.PV, which reads 0
     when plc-cellar is unreachable, so CIP fails safe; DESIGN.md 6.6 #4). A cellar vessel that
-    is not empty, or is locked out for confined-space entry (its
+    is not empty and vented, or is locked out for confined-space entry (its
     CEL.ENTRY.XS1n.CIP_OK, read the same way into UTL.CIP.XS05..XS10), is never
     a permitted CIP circuit.
   Alarms are generated from alarms.json by plcbuild.py at the ALARMS marker.
@@ -219,7 +219,7 @@ PROGRAM plc_utilities
     cip_panel_ok := FALSE;
   END_CASE;
   (* Cellar circuits need plc-cellar's permit (no transfer in progress) and the
-     vessel's own: empty, and not locked out for confined-space entry. *)
+     vessel's own: empty and vented, and not locked out for confined-space entry. *)
   CASE UTL_CIP_XC01_CIRCUIT OF
     2: cip_vessel_ok := UTL_CIP_XS05_PV;
     3: cip_vessel_ok := UTL_CIP_XS06_PV;
@@ -260,7 +260,7 @@ PROGRAM plc_utilities
     cip_flow_lost := TRUE;
   END_IF;
   (* The panel has left the circuit, or the vessel is locked out for entry or no
-     longer empty (or plc-cellar cannot be read): latched too, so that the pumps do
+     longer empty and vented (or plc-cellar cannot be read): latched too, so that the pumps do
      not start by themselves when it comes back. *)
   IF NOT cip_panel_ok OR NOT cip_vessel_ok THEN
     cip_route_lost := TRUE;

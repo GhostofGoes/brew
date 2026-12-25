@@ -73,6 +73,7 @@ federates:
       - { key: co2.draw_slpm, type: double, units: L/min, desc: CO2 drawn for BBT carbonation and purges (to utilities), variants: [full, lite] }
       - { key: beer.supply_psia, type: double, units: psia, desc: "Pressure in the beer line to the filler: the head of the bright tank on line, 0 with none (to packaging)", variants: [full, lite] }
       - { key: beer.tank_empty, type: double, desc: "Low-level switch of the tank that feeds the filler, wired to rio-packaging: 1 at 6 % and under, else 0 (to packaging)", variants: [full, lite] }
+      - { key: knockout.path_open, type: double, desc: "1 while wort from the brewhouse has a fermenter to go to (an open knockout inlet), else 0 (to brewhouse)", variants: [full, lite] }
     # Inputs from other federates. A subscription is generated only when the
     # source federate is part of the variant; otherwise `default` is used.
     inputs:
@@ -98,6 +99,18 @@ federates:
       - { key: packaging/beer.draw_gpm, type: double, units: gal/min, default: 0.0, variants: [full, lite] }
       # MCC-1 feeds the transfer pump, which the crew runs (§9.6): a transfer waits without it.
       - { key: power/bus.mcc1.energized, type: double, default: 1.0, variants: [full, lite] }
+      # The CIP swing panel: which vessel the CIP line is on. Contacts on the same
+      # switches go to rio-cellar (CEL.VSL.ZSnn), so this is a wire and no traffic.
+      - { key: utilities/cippanel.route_fv101, type: boolean, default: 0.0, variants: [full, lite] }
+      - { key: utilities/cippanel.route_fv102, type: boolean, default: 0.0, variants: [full, lite] }
+      - { key: utilities/cippanel.route_fv103, type: boolean, default: 0.0, variants: [full, lite] }
+      - { key: utilities/cippanel.route_fv104, type: boolean, default: 0.0, variants: [full, lite] }
+      - { key: utilities/cippanel.route_bbt201, type: boolean, default: 0.0, variants: [full, lite] }
+      - { key: utilities/cippanel.route_bbt202, type: boolean, default: 0.0, variants: [full, lite] }
+      # The wash that comes through that line, and the washes that were verified:
+      # a vessel is not clean while it is washed, and clean after a verified wash.
+      - { key: utilities/cip.return_flow, type: boolean, default: 0.0, variants: [full, lite] }
+      - { key: utilities/cip.verified, type: double, default: 0.0, variants: [full, lite] }
     # Per-vessel truth (cellar/<unit>.<key>, unit in lower case): values no
     # transmitter measures, for ground truth and the white cell's 3D view
     # (DESIGN.md §15.10). Fermenters have no level transmitter (§6.3), so their
@@ -149,6 +162,8 @@ federates:
       - { key: utilities/glycol.pump_psig, type: double, units: psig, default: 45.0 }
       # What the permeate tank can give: the cold liquor tank fills with no more.
       - { key: utilities/ro.supply_gpm, type: double, units: gal/min, default: 30.0 }
+      # With every knockout inlet in the cellar shut the wort stays in the kettle.
+      - { key: cellar/knockout.path_open, type: double, default: 1.0 }
   utilities:
     host: sim-process
     period_s: 1.0
@@ -370,6 +385,36 @@ device_types:
   # MAWP, DESIGN.md §6.3): TRUE while the valve is lifted.
   psv:
     lifted: { type: binary-read }
+  # The CIP line at the skid's swing panel, as the cellar sees it: a second contact
+  # of each cellar circuit's proximity switch, TRUE while the line is off the vessel.
+  cip-line:
+    fv101_clear: { type: binary-read }
+    fv102_clear: { type: binary-read }
+    fv103_clear: { type: binary-read }
+    fv104_clear: { type: binary-read }
+    bbt201_clear: { type: binary-read }
+    bbt202_clear: { type: binary-read }
+  # A fermenter's knockout inlet (its device's `zone` names the vessel).
+  fv-inlet:
+    open: { type: binary-read }
+    cleaned: { type: binary-read }
+    valve: { type: binary-read-write }
+  # The proximity switches at the transfer panel's ports, and the relay in the
+  # pump's starter.
+  transfer-route:
+    from_fv101: { type: binary-read }
+    from_fv102: { type: binary-read }
+    from_fv103: { type: binary-read }
+    from_fv104: { type: binary-read }
+    from_bbt201: { type: binary-read }
+    to_bbt201: { type: binary-read }
+    to_bbt202: { type: binary-read }
+    permit: { type: binary-read-write }
+  hop-manifold:
+    fv101: { type: binary-read-write }
+    fv102: { type: binary-read-write }
+    fv103: { type: binary-read-write }
+    fv104: { type: binary-read-write }
 
   # -- packaging (rio-packaging) -----------------------------------------------
   # Machine PackTags as the OEM controllers expose them (DESIGN.md §6.3).
@@ -982,6 +1027,12 @@ alarm_rationale:
     consequence: Under-oxygenated wort; sluggish fermentation
     action: Check the O2 supply and the mass-flow controller
     response_time: 15m
+  knockout-no-flow:
+    priority: medium
+    cause: No knockout inlet is open in the cellar (none selected, the selected one held shut, or plc-cellar stopped), or a blocked line
+    consequence: The wort pump runs against a closed line and the brew stays in the kettle
+    action: Check the knockout inlets on the Cellar view and that plc-cellar runs; Hold the phase if it lasts, and Resume it once an inlet is open
+    response_time: 5m
   # -- cellar conditioning --------------------------------------------------------
   bbt-pressure-high:
     priority: high
@@ -1003,10 +1054,22 @@ alarm_rationale:
     response_time: 30m
   vessel-entry-violation:
     priority: critical
-    cause: "A write (HMI, EWS, or an attacker) or a phase start tried to drive a valve, setpoint, steam, or motor output of a vessel locked out for confined-space entry"
-    consequence: CO2, glycol, steam, hot water, or CIP chemical into a vessel with a person inside (29 CFR 1910.146)
-    action: Confirm with the attendant that the entrant is out or safe, keep the lockout, and find who or what wrote the output
+    cause: "A write (HMI, EWS, or an attacker) or a phase start tried to drive a valve, setpoint, steam, or motor output of a vessel locked out for confined-space entry, or the transfer pump runs on that vessel without its permissive"
+    consequence: CO2, glycol, steam, hot wort or water, beer, or CIP chemical into a vessel with a person inside (29 CFR 1910.146)
+    action: Confirm with the attendant that the entrant is out or safe, keep the lockout, stop the transfer pump at its starter if it runs, and find who or what wrote the output
     response_time: 1m
+  transfer-not-permitted:
+    priority: high
+    cause: The permissive relay in the pump's starter is forced, bridged, or welded, while the route is not complete, a vessel on it is in entry, or the CIP line is on one
+    consequence: Beer goes to the wrong vessel or to the floor, or into a vessel with a person or caustic in it
+    action: Stop the transfer pump at its local starter, read the reason on the Cellar view, and check the hoses, the CIP line, and the entry permits; then find what holds the relay
+    response_time: 2m
+  knockout-inlet-shut:
+    priority: medium
+    cause: The selected fermenter is in entry, has the CIP line on it, was not cleaned, or still holds beer; or the valve or its limit switch failed
+    consequence: The brew stays in the kettle, where hot wort gains bitterness and color
+    action: Read the reason on the Cellar view and clear it (end the entry, swing the CIP line off, clean the vessel and turn its key), or select another fermenter that is ready
+    response_time: 10m
   carbonation-inhibited:
     priority: medium
     cause: Cellar CO2 at or above 15,000 ppm (bas-vent tier 2), or no CO2 detection (panel failed, or EP-1 lost with its battery dead or empty)
@@ -1128,7 +1191,7 @@ alarm_rationale:
     priority: medium
     cause: A closed valve or a wrong hose on the circuit, a tripped pump, or a failed flow switch; or the swing panel left the circuit, the vessel was locked out for entry or filled, or plc-cellar could not be read
     consequence: The wash is held with its pumps stopped; the vessel is not clean and stays out of use
-    action: Check the circuit's valves, hoses, and pumps, the swing panel, and that the vessel is empty and not in entry; then Hold and Resume, or Abort the wash
+    action: Check the circuit's valves, hoses, and pumps, the swing panel, and that the vessel is empty, vented, and not in entry; then Hold and Resume, or Abort the wash
     response_time: 15m
   cip-temp-deviation:
     priority: low
@@ -1460,6 +1523,21 @@ areas:
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
 
+      # The wort line to the cellar (DESIGN.md 6.6 #15): plc-cellar opens a
+      # fermenter's inlet at its end. With every inlet shut the pump runs against a
+      # closed line. This alarm also covers a plc-cellar that is stopped, and a
+      # knockout that somebody started by hand with no fermenter selected. Last in
+      # the area, so no coil of the other units moved when it was added.
+      - id: WORT
+        name: Wort line to the cellar
+        model: wort-line
+        tags:
+          - id: XA01.PV
+            desc: Knockout pump runs and no wort moves
+            type: binary-read
+            alarms:
+              - { kind: state, limit: 1, delay: 60s, rationale: knockout-no-flow }
+
   - id: CEL
     name: Cellar
     plc: plc-cellar
@@ -1788,12 +1866,14 @@ areas:
       # Confined-space entry (29 CFR 1910.146, DESIGN.md 6.8). The entry
       # supervisor sets a vessel's permit bit (HSnn.ENTRY) from the HMI when the
       # permit is issued; plc-cellar then locks out the vessel's glycol, CO2,
-      # and outlet valves, vents a fermenter's head to atmosphere (a bright tank
+      # outlet, and knockout inlet valves, withdraws the permissive of a transfer
+      # over it (ROUTE), vents a fermenter's head to atmosphere (a bright tank
       # has no vent), withdraws the vessel's CIP permit (XS1n.CIP_OK, read by
-      # plc-utilities), and raises XAnn when a write sets a locked-out output. It
-      # takes a permit whatever the vessel holds, so LOCKED does not mean empty,
-      # vented, or ready for entry. The CIP permit is also off while the vessel is
-      # not empty. Vessels in PSV order; ci does not list it.
+      # plc-utilities), and raises XAnn when a write sets a locked-out output or
+      # the transfer pump runs on the vessel all the same. It takes a permit
+      # whatever the vessel holds, so LOCKED does not mean empty, vented, or ready
+      # for entry. The CIP permit is also off while the vessel is not empty
+      # (VSL.XSnn). Vessels in PSV order; ci does not list it.
       - id: ENTRY
         name: Confined-space entry lockout (cellar vessels)
         model: entry
@@ -1804,45 +1884,45 @@ areas:
           - { id: HS04.ENTRY, desc: "FV-104 entry permit issued (entry supervisor; locks the vessel out)", type: binary-read-write }
           - { id: HS05.ENTRY, desc: "BBT-201 entry permit issued (entry supervisor; locks the vessel out)", type: binary-read-write }
           - { id: HS06.ENTRY, desc: "BBT-202 entry permit issued (entry supervisor; locks the vessel out)", type: binary-read-write }
-          - { id: XS01.LOCKED, desc: "FV-101 locked out for entry (glycol, CO2, outlet, and CIP)", type: binary-read }
-          - { id: XS02.LOCKED, desc: "FV-102 locked out for entry (glycol, CO2, outlet, and CIP)", type: binary-read }
-          - { id: XS03.LOCKED, desc: "FV-103 locked out for entry (glycol, CO2, outlet, and CIP)", type: binary-read }
-          - { id: XS04.LOCKED, desc: "FV-104 locked out for entry (glycol, CO2, outlet, and CIP)", type: binary-read }
-          - { id: XS05.LOCKED, desc: "BBT-201 locked out for entry (glycol, CO2, outlet, and CIP)", type: binary-read }
-          - { id: XS06.LOCKED, desc: "BBT-202 locked out for entry (glycol, CO2, outlet, and CIP)", type: binary-read }
-          - { id: XS11.CIP_OK, desc: "FV-101 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
-          - { id: XS12.CIP_OK, desc: "FV-102 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
-          - { id: XS13.CIP_OK, desc: "FV-103 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
-          - { id: XS14.CIP_OK, desc: "FV-104 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
-          - { id: XS15.CIP_OK, desc: "BBT-201 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
-          - { id: XS16.CIP_OK, desc: "BBT-202 CIP permitted: empty and not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS01.LOCKED, desc: "FV-101 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)", type: binary-read }
+          - { id: XS02.LOCKED, desc: "FV-102 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)", type: binary-read }
+          - { id: XS03.LOCKED, desc: "FV-103 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)", type: binary-read }
+          - { id: XS04.LOCKED, desc: "FV-104 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)", type: binary-read }
+          - { id: XS05.LOCKED, desc: "BBT-201 locked out for entry (glycol, CO2, outlet, transfers, and CIP)", type: binary-read }
+          - { id: XS06.LOCKED, desc: "BBT-202 locked out for entry (glycol, CO2, outlet, transfers, and CIP)", type: binary-read }
+          - { id: XS11.CIP_OK, desc: "FV-101 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS12.CIP_OK, desc: "FV-102 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS13.CIP_OK, desc: "FV-103 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS14.CIP_OK, desc: "FV-104 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS15.CIP_OK, desc: "BBT-201 CIP permitted: empty, vented, and not in entry (peer status for plc-utilities)", type: binary-read }
+          - { id: XS16.CIP_OK, desc: "BBT-202 CIP permitted: empty, vented, and not in entry (peer status for plc-utilities)", type: binary-read }
           - id: XA01.PV
-            desc: "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
+            desc: "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
           - id: XA02.PV
-            desc: "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
+            desc: "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
           - id: XA03.PV
-            desc: "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
+            desc: "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
           - id: XA04.PV
-            desc: "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)"
+            desc: "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it"
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
           - id: XA05.PV
-            desc: BBT-201 write to a locked-out valve during entry
+            desc: BBT-201 write to a locked-out valve during entry, or a transfer that runs on it
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
           - id: XA06.PV
-            desc: BBT-202 write to a locked-out valve during entry
+            desc: BBT-202 write to a locked-out valve during entry, or a transfer that runs on it
             type: binary-read
             alarms:
               - { kind: state, limit: 1, delay: 0s, rationale: vessel-entry-violation }
@@ -1869,6 +1949,116 @@ areas:
           - { id: TC02.SP, desc: "Profile temperature, diacetyl rest", type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
           - { id: TC03.SP, desc: "Profile temperature, crash", type: analog-read-write, units: degF, range: [20, 90], scaling: 2 }
           - { id: KC01.SP, desc: "Diacetyl rest length in plant minutes (180 is 144 h of fermentation on the range's 48x clock)", type: analog-read-write, units: min, range: [0, 6000], scaling: 0 }
+
+      # What the interlocks below, and the CIP permits above, need to know of each
+      # vessel (DESIGN.md 6.6 #14, 6.8). ZSnn.CLEAR is a second contact of the
+      # proximity switches at the CIP swing panel, hardwired from the skid to
+      # rio-cellar: closed while the CIP line is off the vessel. It opens for a wash,
+      # for a broken wire, and for a remote I/O that was not read, so all three count
+      # as a line that is on. XSnn.EMPTY is the program's: the vessel's own
+      # instrument reads no liquid and its head is at the room's pressure, both for a
+      # minute. Vessels in PSV order. These four units come after PROFILE, so no
+      # address of the others moved when they were added; ci does not list them.
+      - id: VSL
+        name: Vessel status for CIP, knockout, transfer, and dry hops
+        model: vessel-status
+        devices:
+          - { name: cipline, type: cip-line }
+        tags:
+          - { id: ZS01.CLEAR, desc: "CIP line off FV-101 (swing-panel proximity, second contact)", io: cipline.fv101_clear }
+          - { id: ZS02.CLEAR, desc: "CIP line off FV-102 (swing-panel proximity, second contact)", io: cipline.fv102_clear }
+          - { id: ZS03.CLEAR, desc: "CIP line off FV-103 (swing-panel proximity, second contact)", io: cipline.fv103_clear }
+          - { id: ZS04.CLEAR, desc: "CIP line off FV-104 (swing-panel proximity, second contact)", io: cipline.fv104_clear }
+          - { id: ZS05.CLEAR, desc: "CIP line off BBT-201 (swing-panel proximity, second contact)", io: cipline.bbt201_clear }
+          - { id: ZS06.CLEAR, desc: "CIP line off BBT-202 (swing-panel proximity, second contact)", io: cipline.bbt202_clear }
+          - { id: XS01.EMPTY, desc: "FV-101 empty: no extract and a vented head for a minute", type: binary-read }
+          - { id: XS02.EMPTY, desc: "FV-102 empty: no extract and a vented head for a minute", type: binary-read }
+          - { id: XS03.EMPTY, desc: "FV-103 empty: no extract and a vented head for a minute", type: binary-read }
+          - { id: XS04.EMPTY, desc: "FV-104 empty: no extract and a vented head for a minute", type: binary-read }
+          - { id: XS05.EMPTY, desc: "BBT-201 empty: no level and a vented head for a minute", type: binary-read }
+          - { id: XS06.EMPTY, desc: "BBT-202 empty: no level and a vented head for a minute", type: binary-read }
+
+      # The knockout inlets (DESIGN.md 6.6 #15): one valve per fermenter on the
+      # wort header. plc-cellar opens the one that XC01.SEL selects, and only while
+      # that vessel may take wort (XSnn.READY): cleaned, the CIP line off it, nobody in
+      # it, and empty or still fermenting (the second brew of a brew day). The
+      # batch engine writes the selection for a knockout and clears it after.
+      # HSnn.CLEANED is a key switch at the vessel: the crew turns it once the vessel
+      # is clean, and back when they empty it.
+      - id: KO
+        name: Knockout inlets of the fermenters
+        model: knockout-inlets
+        devices:
+          - { name: fv101-inlet, type: fv-inlet, zone: FV101 }
+          - { name: fv102-inlet, type: fv-inlet, zone: FV102 }
+          - { name: fv103-inlet, type: fv-inlet, zone: FV103 }
+          - { name: fv104-inlet, type: fv-inlet, zone: FV104 }
+        tags:
+          - { id: XV01.CMD, desc: FV-101 knockout inlet valve command, io: fv101-inlet.valve }
+          - { id: XV02.CMD, desc: FV-102 knockout inlet valve command, io: fv102-inlet.valve }
+          - { id: XV03.CMD, desc: FV-103 knockout inlet valve command, io: fv103-inlet.valve }
+          - { id: XV04.CMD, desc: FV-104 knockout inlet valve command, io: fv104-inlet.valve }
+          - { id: ZSO01.PV, desc: FV-101 knockout inlet open (limit switch), io: fv101-inlet.open }
+          - { id: ZSO02.PV, desc: FV-102 knockout inlet open (limit switch), io: fv102-inlet.open }
+          - { id: ZSO03.PV, desc: FV-103 knockout inlet open (limit switch), io: fv103-inlet.open }
+          - { id: ZSO04.PV, desc: FV-104 knockout inlet open (limit switch), io: fv104-inlet.open }
+          - { id: HS01.CLEANED, desc: FV-101 cleaned since it was emptied (key switch at the vessel), io: fv101-inlet.cleaned }
+          - { id: HS02.CLEANED, desc: FV-102 cleaned since it was emptied (key switch at the vessel), io: fv102-inlet.cleaned }
+          - { id: HS03.CLEANED, desc: FV-103 cleaned since it was emptied (key switch at the vessel), io: fv103-inlet.cleaned }
+          - { id: HS04.CLEANED, desc: FV-104 cleaned since it was emptied (key switch at the vessel), io: fv104-inlet.cleaned }
+          - { id: XS01.READY, desc: "FV-101 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)", type: binary-read }
+          - { id: XS02.READY, desc: "FV-102 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)", type: binary-read }
+          - { id: XS03.READY, desc: "FV-103 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)", type: binary-read }
+          - { id: XS04.READY, desc: "FV-104 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)", type: binary-read }
+          - { id: XC01.SEL, desc: "Fermenter that takes the knockout (0 none, 1 to 4: FV-101 to FV-104; the batch engine writes it)", type: analog-read-write, range: [0, 4], scaling: 0 }
+          - { id: KS01.WHY, desc: "Selected knockout inlet (0 none selected, 1 open, 2 opening, 3 in entry, 4 CIP line on it, 5 not cleaned, 6 not empty)", type: analog-read, range: [0, 6], scaling: 0 }
+          - id: XA01.PV
+            desc: The inlet of the fermenter selected for the knockout is not open
+            type: binary-read
+            alarms:
+              - { kind: state, limit: 1, delay: 30s, rationale: knockout-inlet-shut }
+
+      # The transfer route and its permissive (DESIGN.md 6.6 #14). The transfer
+      # panel has a proximity switch at each port, so the program knows where the
+      # beer comes from and where it goes. XY01.CMD is a relay in series with the
+      # pump's starter, in Hand too: on while one source and one other vessel are
+      # connected, nobody is in either, and the CIP line is on neither.
+      - id: ROUTE
+        name: Transfer route and pump permissive
+        model: transfer-route
+        devices:
+          - { name: xferroute, type: transfer-route }
+        tags:
+          - { id: ZS01.PV, desc: Transfer panel connected from FV-101, io: xferroute.from_fv101 }
+          - { id: ZS02.PV, desc: Transfer panel connected from FV-102, io: xferroute.from_fv102 }
+          - { id: ZS03.PV, desc: Transfer panel connected from FV-103, io: xferroute.from_fv103 }
+          - { id: ZS04.PV, desc: Transfer panel connected from FV-104, io: xferroute.from_fv104 }
+          - { id: ZS05.PV, desc: Transfer panel connected from BBT-201, io: xferroute.from_bbt201 }
+          - { id: ZS06.PV, desc: Transfer panel connected to BBT-201, io: xferroute.to_bbt201 }
+          - { id: ZS07.PV, desc: Transfer panel connected to BBT-202, io: xferroute.to_bbt202 }
+          - { id: XY01.CMD, desc: "Transfer pump permissive (relay in series with the starter, Hand and remote)", io: xferroute.permit }
+          - { id: KS01.WHY, desc: "Transfer permissive (0 no route, 1 permitted, 2 route not complete, 3 a vessel in entry, 4 CIP line on a vessel)", type: analog-read, range: [0, 4], scaling: 0 }
+          - id: XA01.PV
+            desc: Transfer pump runs without its permissive
+            type: binary-read
+            alarms:
+              - { kind: state, limit: 1, delay: 0s, rationale: transfer-not-permitted }
+
+      # Which fermenter a dose of dry hops goes to (DESIGN.md 6.3): the operator's
+      # selection, and one valve per fermenter on the doser's manifold. A dose
+      # request with no vessel to take it is refused, and KS01.WHY says why.
+      - id: DHS
+        name: Dry-hop fermenter selection
+        model: hop-selector
+        devices:
+          - { name: hopmanifold, type: hop-manifold }
+        tags:
+          - { id: XC01.SEL, desc: "Fermenter that takes the dry-hop dose (0 none, 1 to 4: FV-101 to FV-104; operator)", type: analog-read-write, range: [0, 4], scaling: 0 }
+          - { id: XV01.CMD, desc: Hop manifold valve to FV-101, io: hopmanifold.fv101 }
+          - { id: XV02.CMD, desc: Hop manifold valve to FV-102, io: hopmanifold.fv102 }
+          - { id: XV03.CMD, desc: Hop manifold valve to FV-103, io: hopmanifold.fv103 }
+          - { id: XV04.CMD, desc: Hop manifold valve to FV-104, io: hopmanifold.fv104 }
+          - { id: KS01.WHY, desc: "Last dose request (0 none, 1 running, 2 done, 3 withdrawn, 4 held, 5 refused: none selected, 6 refused: in entry, 7 refused: CIP line on it, 8 refused: no beer in it)", type: analog-read, range: [0, 8], scaling: 0 }
 
   - id: PKG
     name: Packaging
@@ -2309,12 +2499,12 @@ areas:
           - { id: XS04.PV, desc: Cellar circuits permit CIP (peer read from plc-cellar), peer: CEL.XFER.XS02.CIP_PERMIT }
           # Per vessel: empty, and not locked out for confined-space entry (DESIGN.md 6.8).
           # A lost peer reads 0, so CIP into that vessel fails safe.
-          - { id: XS05.PV, desc: "FV-101 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS11.CIP_OK }
-          - { id: XS06.PV, desc: "FV-102 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS12.CIP_OK }
-          - { id: XS07.PV, desc: "FV-103 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS13.CIP_OK }
-          - { id: XS08.PV, desc: "FV-104 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS14.CIP_OK }
-          - { id: XS09.PV, desc: "BBT-201 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS15.CIP_OK }
-          - { id: XS10.PV, desc: "BBT-202 CIP permitted: empty and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS16.CIP_OK }
+          - { id: XS05.PV, desc: "FV-101 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS11.CIP_OK }
+          - { id: XS06.PV, desc: "FV-102 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS12.CIP_OK }
+          - { id: XS07.PV, desc: "FV-103 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS13.CIP_OK }
+          - { id: XS08.PV, desc: "FV-104 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS14.CIP_OK }
+          - { id: XS09.PV, desc: "BBT-201 CIP permitted: empty, vented, and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS15.CIP_OK }
+          - { id: XS10.PV, desc: "BBT-202 CIP permitted: empty, vented, and not in entry (peer read from plc-cellar)", peer: CEL.ENTRY.XS16.CIP_OK }
           # The last coil in PLC memory of the unit and the area, so that it moves no other
           # address.
           - id: XA01.PV

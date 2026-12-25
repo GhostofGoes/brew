@@ -51,6 +51,9 @@
   running; a refused start, or a locked output found written between scans,
   latches the vessel's critical XAnn alarm until the entry ends. CIP circuit 1
   (brewhouse) is not interlocked: plc-utilities has no peer path to this PLC.
+  KNOCKOUT sends wort into the cellar's header; plc-cellar opens the inlet of one
+  fermenter (DESIGN.md 6.6 #15). BH.WORT.XA01 alarms when the pump runs and no
+  wort moves.
   Alarms are generated from alarms.json by plcbuild.py at the ALARMS marker;
   the mash deviation alarm is enabled only while a mash step holds
   (BH.MLT.XS01.ACTIVE).
@@ -439,6 +442,9 @@ PROGRAM plc_brewhouse
   IF timing THEN
     step_ms := step_ms + SCAN_MS;
   END_IF;
+  (* The wort goes into the fermenter whose inlet plc-cellar has open. With all of
+     them shut the pump runs and moves nothing (DESIGN.md 6.6 #15). *)
+  BH_WORT_XA01_PV := BH_KO_HS01_CMD AND NOT BH_KO_YS01_PV;
   IF complete THEN
     BH_BATCH_XS01_STATE := 5;
     BH_BATCH_XS01_STEP := 0;

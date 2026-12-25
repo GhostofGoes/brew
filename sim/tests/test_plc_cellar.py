@@ -1,4 +1,4 @@
-"""plc-cellar's fermentation profile, in the program itself.
+"""plc-cellar's fermentation profile and interlocks, in the program itself.
 
 The full and lite plants' program (``plc/plc-cellar/plc-cellar-plant.st``) is
 compiled by strucpp and g++ (``st_engine.py``) and scanned here: first alone,
@@ -62,6 +62,21 @@ class Bench:
     def heads(self, psia: float) -> None:
         """What every vessel's head pressure transmitter reads."""
         self.scan(2, **{f"CEL_{v}_PT01_PV": round(psia * 100) for v in VESSELS})
+
+    def at_rest(self) -> None:
+        """What the remote I/O reads in a cellar with the CIP line off every vessel and
+        every fermenter cleaned."""
+        self.scan(1, **{f"CEL_VSL_ZS0{n}_CLEAR": 1 for n in range(1, 7)})
+        self.scan(1, **{f"CEL_KO_HS0{n}_CLEANED": 1 for n in range(1, 5)})
+
+    def empty(self) -> list[int]:
+        return [self.plc.get(f"CEL_VSL_XS0{n}_EMPTY") for n in range(1, 7)]
+
+    def ready(self) -> list[int]:
+        return [self.plc.get(f"CEL_KO_XS0{n}_READY") for n in range(1, 5)]
+
+    def inlets(self) -> list[int]:
+        return [self.plc.get(f"CEL_KO_XV0{n}_CMD") for n in range(1, 5)]
 
     def locked(self) -> list[int]:
         return [self.plc.get(f"CEL_ENTRY_XS0{n}_LOCKED") for n in range(1, 7)]
@@ -618,7 +633,9 @@ def test_the_hop_port_is_purged_for_three_minutes_before_a_dose(template: st_eng
 def test_an_entry_in_the_middle_of_a_dose_does_not_add_hops(template: st_engine.CompiledPlc) -> None:
     """The dose timer started over after an entry held it: up to twice the hops."""
     b = Bench(template)
-    b.scan(3, CEL_SYS_XS01_CO2_OK=1)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1, CEL_DHS_XC01_SEL=3)
+    b.at_rest()
+    b.beer(3, 3.2, 68.0)
     b.scan(610)
     b.plc.set("CEL_DH_XC01_CMD", 1)
     first = dose_scans(b, PURGE_SCANS + 450)  # the purge and most of the dose
@@ -633,12 +650,15 @@ def test_an_entry_in_the_middle_of_a_dose_does_not_add_hops(template: st_engine.
 
 def test_the_operator_can_stop_a_dose(template: st_engine.CompiledPlc) -> None:
     b = Bench(template)
-    b.scan(3, CEL_SYS_XS01_CO2_OK=1)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1, CEL_DHS_XC01_SEL=3)
+    b.at_rest()
+    b.beer(3, 3.2, 68.0)
     b.scan(610)
     b.plc.set("CEL_DH_XC01_CMD", 1)
     assert dose_scans(b, PURGE_SCANS + 100) > 0
     b.plc.set("CEL_DH_XC01_CMD", 0)
     assert dose_scans(b, 100) == 0 and b.plc.get("CEL_DH_XS01_STEP") == 0
+    assert b.plc.get("CEL_DHS_KS01_WHY") == 3
     b.plc.set("CEL_DH_XC01_CMD", 1)  # a new request is a new, whole dose
     assert dose_scans(b, PURGE_SCANS + 900) == 600
 
@@ -654,7 +674,9 @@ def test_the_co2_relay_stops_every_flow_of_co2_at_once(template: st_engine.Compi
 
     # all three want gas: two tanks that are short of CO2, and a dose that starts
     short = {f"CEL_BBT20{n}_AT01_PV": 200 for n in (1, 2)} | {f"CEL_BBT20{n}_PT01_PV": 2000 for n in (1, 2)}
-    b.scan(600, CEL_DH_XC01_CMD=1, **short)
+    b.at_rest()
+    b.beer(3, 3.2, 68.0)
+    b.scan(600, CEL_DHS_XC01_SEL=3, CEL_DH_XC01_CMD=1, **short)
     assert flows() == [0, 0, 0]  # the relay has not been read yet: that is a trip here
     for _ in range(2):
         b.scan(590, CEL_SYS_XS01_CO2_OK=1)
@@ -673,10 +695,12 @@ def test_a_write_to_a_locked_out_vessel_raises_its_violation(template: st_engine
     """An entered fermenter's spunding setpoint and the hop doser are locked out too,
     but a write to them raised nothing."""
     b = Bench(template)
-    b.scan(3, CEL_SYS_XS01_CO2_OK=1)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1, CEL_DHS_XC01_SEL=3)
+    b.at_rest()
+    b.beer(3, 3.2, 68.0)
     b.scan(610)
     b.plc.set("CEL_DH_XC01_CMD", 1)
-    dose_scans(b, PURGE_SCANS + 100)
+    assert dose_scans(b, PURGE_SCANS + 100) > 0
     # a permit in the middle of a dose stops the dose and is no violation
     b.plc.set("CEL_ENTRY_HS01_ENTRY", 1)
     b.plc.set("CEL_ENTRY_HS02_ENTRY", 1)
@@ -703,15 +727,22 @@ def test_an_entry_shuts_every_output_of_its_vessel_and_guards_each(template: st_
     to them, or keeps the head closed, and one that the violation leaves out lets an
     attacker try that without an alarm."""
     b = Bench(template)
-    # everything wants to be open: warm tanks, tanks short of CO2, beer to feed, and a dose
-    b.scan(3, CEL_SYS_XS01_CO2_OK=1, CEL_DH_XC01_CMD=1, CEL_BBT202_LT01_PV=500)
+    fermenter = n if n < 5 else 1
+    # everything wants to be open: warm tanks, tanks short of CO2, beer to feed, a dose, and
+    # the second brew of a day (one fermenter takes the hops, and one the wort)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1, CEL_BBT202_LT01_PV=500)
+    b.at_rest()
     for fv in range(1, 5):
         b.beer(fv, 9.0, 80.0)
         b.plc.set(f"CEL_FV10{fv}_TT02_PV", 8000)
     for bbt in (1, 2):
         b.scan(1, **{f"CEL_BBT20{bbt}_TT01_PV": 8000, f"CEL_BBT20{bbt}_AT01_PV": 200, f"CEL_BBT20{bbt}_PT01_PV": 2000})
+    b.scan(1, CEL_KO_XC01_SEL=fermenter, CEL_DHS_XC01_SEL=fermenter, CEL_DH_XC01_CMD=1)
     b.scan(610)
-    vessels = [[f"CEL_FV10{fv}_{out}" for out in ("TV01_CMD", "TV02_CMD")] for fv in range(1, 5)]
+    vessels = [
+        [f"CEL_FV10{fv}_TV01_CMD", f"CEL_FV10{fv}_TV02_CMD", f"CEL_KO_XV0{fv}_CMD", f"CEL_DHS_XV0{fv}_CMD"]
+        for fv in range(1, 5)
+    ]
     vessels += [[f"CEL_BBT20{bbt}_{out}" for out in ("TV01_CMD", "FCV01_OUT", "XV01_CMD")] for bbt in (1, 2)]
     doser = ["CEL_DH_XV01_CMD", "CEL_DH_XV02_CMD"]  # it has no vessel: any fermenter's entry stops it
 
@@ -719,7 +750,8 @@ def test_an_entry_shuts_every_output_of_its_vessel_and_guards_each(template: st_
         return {name for name in [*sum(vessels, []), *doser] if b.plc.get(name)}
 
     before = running()
-    assert before == {*sum(vessels, []), *doser} - {"CEL_BBT201_XV01_CMD", "CEL_DH_XV02_CMD"}
+    others = {f"CEL_{unit}_XV0{fv}_CMD" for unit in ("KO", "DHS") for fv in range(1, 5) if fv != fermenter}
+    assert before == {*sum(vessels, []), *doser} - {"CEL_BBT201_XV01_CMD", "CEL_DH_XV02_CMD"} - others
     # what the lockout holds, and the value that it holds each at
     locked = dict.fromkeys(vessels[n - 1] + (doser if n < 5 else []), 0)
     if n < 5:
@@ -745,8 +777,8 @@ def test_an_entry_or_a_transfer_takes_away_the_cip_permit(template: st_engine.Co
     """plc-utilities pumps hot caustic on these bits: a vessel's own, and the one of the
     whole cellar while beer moves through the same hoses."""
     b = Bench(template)
-    heads = [f"CEL_FV10{n}_PT01_PV" for n in range(1, 5)] + [f"CEL_BBT20{n}_PT01_PV" for n in (1, 2)]
-    b.scan(3, **dict.fromkeys(heads, 1210))  # empty vessels, open to the room
+    b.heads(12.1)  # empty vessels, open to the room
+    b.scan(SETTLE)
 
     def permits() -> list[int]:
         return [b.plc.get(f"CEL_ENTRY_XS1{n}_CIP_OK") for n in range(1, 7)]
@@ -766,6 +798,7 @@ def test_a_restart_of_the_plc_does_not_end_an_entry(template: st_engine.Compiled
     lockout of a vessel with a person in it."""
     b = Bench(template)
     b.heads(12.1)
+    b.scan(SETTLE)
     b.plc.set("CEL_ENTRY_HS02_ENTRY", 1)
     b.plc.set("CEL_ENTRY_HS05_ENTRY", 1)
     b.scan(3)
@@ -775,6 +808,7 @@ def test_a_restart_of_the_plc_does_not_end_an_entry(template: st_engine.Compiled
     assert b.locked() == [0, 1, 0, 0, 1, 0]
     assert b.cip_ok() == [0] * 6  # no head pressure read yet, so no vessel is known to be empty
     b.heads(12.1)
+    b.scan(SETTLE)
     assert b.cip_ok() == [1, 0, 1, 1, 0, 1]
     assert b.plc.get("CEL_FV102_TV01_CMD") == 0 and b.plc.get("CEL_BBT201_TV01_CMD") == 0
     assert violations(b) == [0] * 6  # a start is no violation
@@ -790,28 +824,47 @@ def test_a_restart_of_the_plc_does_not_end_an_entry(template: st_engine.Compiled
 
 def test_only_an_empty_vessel_permits_cip(template: st_engine.CompiledPlc) -> None:
     """The permit was off only during an entry, so a wash ran hot caustic into 3,500 L
-    of beer. It needs an empty vessel, and a reading that says so."""
+    of beer. Then a bright tank counted as empty at 5 %, which is 170 L of beer under a
+    head of CO2. It needs a vessel that is drained and vented, and readings that say so."""
     b = Bench(template)
     b.scan(700)
-    assert b.cip_ok() == [0] * 6  # every input is 0: not read yet, and not empty
+    assert b.empty() == b.cip_ok() == [0] * 6  # every input is 0: not read yet, and not empty
     b.heads(12.1)
-    assert b.cip_ok() == [1] * 6
+    b.scan(SETTLE - 10)
+    assert b.cip_ok() == [0] * 6  # not for a minute yet
+    b.scan(10)
+    assert b.empty() == b.cip_ok() == [1] * 6
     b.beer(1, 0.6, 66.0)  # the first wort of a knockout
     b.beer(2, 12.8, 66.0)
     b.beer(4, 2.9, 34.0)
-    b.scan(2, CEL_BBT201_LT01_PV=900, CEL_BBT202_LT01_PV=51)
-    assert b.cip_ok() == [0, 0, 1, 0, 0, 0]
-    b.beer(4, 0.0, 34.0)  # the density meter drops out ...
+    b.scan(2, CEL_BBT201_LT01_PV=900, CEL_BBT202_LT01_PV=50)  # what its closed outlet leaves in the tank
+    assert b.empty() == b.cip_ok() == [0, 0, 1, 0, 0, 0]
+    b.scan(2, CEL_BBT202_LT01_PV=0)  # drained ...
+    b.beer(4, 0.0, 34.0)
     b.scan(SETTLE - 10)
-    assert b.cip_ok()[3] == 0
-    b.scan(10)  # ... or the vessel was racked: known after a minute
-    b.scan(2, CEL_BBT202_LT01_PV=50)  # what the closed outlet leaves in the tank
-    assert b.cip_ok() == [0, 0, 1, 1, 0, 1]
-    b.heads(24.0)  # a bright tank keeps its head when it is emptied, and may be washed
+    assert b.cip_ok() == [0, 0, 1, 0, 0, 0]
+    b.scan(10)  # ... and racked: known after a minute
     assert b.cip_ok() == [0, 0, 1, 1, 0, 1]
     # rio-cellar restarted: it answers 0 for everything, beer or not
     b.scan(700, **{f"CEL_{v}_PT01_PV": 0 for v in VESSELS}, CEL_FV102_DT01_PV=0, CEL_BBT201_LT01_PV=0)
     assert b.cip_ok() == [0] * 6
+
+
+@pytest.mark.parametrize("psia", [13.1, 24.1])
+def test_an_instrument_that_fails_at_zero_does_not_empty_a_vessel(
+    template: st_engine.CompiledPlc, psia: float
+) -> None:
+    """A density meter or a level transmitter that dies reads 0 over a full vessel. The
+    head does not: fermenting beer has 1 psig over it, and finished beer 12."""
+    b = Bench(template)
+    b.scan(3)
+    b.heads(psia)  # and every density meter and level reads 0
+    b.scan(10 * SETTLE)
+    assert [b.stage(n) for n in range(1, 5)] == [EMPTY] * 4  # the profile has the meter alone
+    assert b.empty() == b.cip_ok() == [0] * 6
+    b.heads(12.3)  # drained and open, on a day with a high barometer
+    b.scan(SETTLE)
+    assert b.empty() == b.cip_ok() == [1] * 6
 
 
 def test_each_cip_permit_follows_the_readings_of_its_own_vessel(template: st_engine.CompiledPlc) -> None:
@@ -820,16 +873,30 @@ def test_each_cip_permit_follows_the_readings_of_its_own_vessel(template: st_eng
     b = Bench(template)
     b.scan(700)
     b.heads(12.1)
+    b.scan(SETTLE)
     contents = [{f"CEL_{v}_{'LT01' if v.startswith('BBT') else 'DT01'}_PV": 900} for v in VESSELS]
     for n, beer in enumerate(contents):
         the_others = [int(k != n) for k in range(6)]
-        b.scan(2, **{f"CEL_{VESSELS[n]}_PT01_PV": 0})
-        assert b.cip_ok() == the_others
+        for head in (0, 2400):  # not read, and closed under gas
+            b.scan(2, **{f"CEL_{VESSELS[n]}_PT01_PV": head})
+            assert b.cip_ok() == the_others
         b.heads(12.1)
+        b.scan(SETTLE)
         b.scan(2, **beer)
         assert b.cip_ok() == the_others
         b.scan(SETTLE + 1, **dict.fromkeys(beer, 0))
         assert b.cip_ok() == [1] * 6
+
+
+def test_an_open_knockout_inlet_takes_away_its_vessels_cip_permit(template: st_engine.CompiledPlc) -> None:
+    """Behind an open inlet the caustic has a way into the wort header."""
+    b = Bench(template)
+    b.heads(12.1)
+    b.scan(SETTLE)
+    for n in range(1, 5):
+        b.scan(2, **{f"CEL_KO_ZSO0{n}_PV": 1})
+        assert b.cip_ok() == [int(k != n) for k in range(1, 7)]
+        b.scan(2, **{f"CEL_KO_ZSO0{n}_PV": 0})
 
 
 def test_an_entry_permit_is_never_refused_or_dropped(template: st_engine.CompiledPlc) -> None:
@@ -855,6 +922,236 @@ def test_an_entry_permit_is_never_refused_or_dropped(template: st_engine.Compile
     assert b.locked() == [1, 1, 1, 1, 0, 1]
 
 
+# ---------------------------------------------------------------- knockout inlets
+
+
+def ready_for_wort(template: st_engine.CompiledPlc) -> Bench:
+    """Four fermenters that are empty and cleaned, with nobody in them."""
+    b = Bench(template)
+    b.at_rest()
+    b.heads(12.1)
+    b.scan(SETTLE)
+    assert b.ready() == [1] * 4
+    return b
+
+
+def inlet_alarm(b: Bench) -> tuple[int, int]:
+    return b.plc.get("CEL_KO_KS01_WHY"), b.plc.get("CEL_KO_XA01_ALM_STATE")
+
+
+def test_only_the_selected_fermenters_inlet_opens(template: st_engine.CompiledPlc) -> None:
+    b = ready_for_wort(template)
+    b.scan(600)
+    assert b.inlets() == [0] * 4 and inlet_alarm(b) == (0, 0)  # nothing selected: that is no fault
+    for n in (3, 1, 4, 2):
+        b.scan(2, CEL_KO_XC01_SEL=n)
+        assert b.inlets() == [int(k == n) for k in range(1, 5)] and inlet_alarm(b) == (2, 0)
+        b.scan(600, **{f"CEL_KO_ZSO0{n}_PV": 1})
+        assert inlet_alarm(b) == (1, 0)
+        b.scan(1, **{f"CEL_KO_ZSO0{n}_PV": 0})
+    b.scan(400)  # a valve that does not open, or a limit switch that does not say so
+    assert inlet_alarm(b) == (2, 1)
+    b.scan(3, CEL_KO_XC01_SEL=9)  # no such fermenter
+    assert b.plc.get("CEL_KO_XC01_SEL") == 0 and b.inlets() == [0] * 4 and inlet_alarm(b) == (0, 0)
+
+
+#: What shuts an inlet: the input, the value that does, and the reason shown.
+SHUTS: dict[str, tuple[str, int, int]] = {
+    "entry": ("CEL_ENTRY_HS0{n}_ENTRY", 1, 3),
+    "cip": ("CEL_VSL_ZS0{n}_CLEAR", 0, 4),
+    "dirty": ("CEL_KO_HS0{n}_CLEANED", 0, 5),
+}
+
+
+@pytest.mark.parametrize("cause", sorted(SHUTS))
+@pytest.mark.parametrize("n", range(1, 5))
+def test_an_inlet_shuts_for_an_entry_a_wash_and_a_dirty_vessel(
+    template: st_engine.CompiledPlc, n: int, cause: str
+) -> None:
+    """Before the knockout and in the middle of it, and only that vessel's own inlet. The
+    alarm comes 30 s later, with the reason; the inlet opens again when that is over."""
+    name, value, why = SHUTS[cause]
+    b = ready_for_wort(template)
+    b.scan(2, **{name.format(n=n): value})
+    assert b.ready() == [int(k != n) for k in range(1, 5)]
+    for before in (True, False):
+        b.scan(2, CEL_KO_XC01_SEL=n, **{name.format(n=n): value if before else 1 - value})
+        if not before:
+            assert b.inlets() == [int(k == n) for k in range(1, 5)]
+            b.scan(2, **{name.format(n=n): value})
+        assert b.inlets() == [0] * 4 and inlet_alarm(b) == (why, 0)
+        b.scan(310)
+        assert inlet_alarm(b) == (why, 1)
+        b.scan(2, **{name.format(n=n): 1 - value})
+        assert b.inlets() == [int(k == n) for k in range(1, 5)]
+        b.scan(2, CEL_KO_XC01_SEL=0)
+
+
+def test_an_inlet_opens_on_an_empty_vessel_and_for_the_days_second_brew(template: st_engine.CompiledPlc) -> None:
+    b = ready_for_wort(template)
+    b.beer(1, 15.0, 66.0)  # the first brew
+    b.beer(2, 3.2, 68.0)  # resting
+    b.beer(3, 3.0, 40.0)  # crashed
+    b.scan(2, CEL_FV104_PT01_PV=2400)  # no extract, under gas: the meter failed
+    assert b.ready() == [1, 0, 0, 0]
+    for n in range(1, 5):
+        b.scan(2, CEL_KO_XC01_SEL=n)
+        assert b.inlets() == [int(n == k == 1) for k in range(1, 5)]
+        assert b.plc.get("CEL_KO_KS01_WHY") == (2 if n == 1 else 6)
+
+
+def test_a_density_meter_that_fails_does_not_stop_a_knockout(template: st_engine.CompiledPlc) -> None:
+    """Half a brew would stay in the kettle for an instrument that has nothing to do with it."""
+    b = ready_for_wort(template)
+    b.scan(2, CEL_KO_XC01_SEL=2)
+    b.beer(2, 15.0, 64.0)
+    b.scan(2, CEL_FV102_PT01_PV=1310)
+    b.scan(3 * SETTLE, CEL_FV102_DT01_PV=0)
+    assert b.ready()[1] == 0 and b.inlets() == [0, 1, 0, 0]
+    b.scan(2, CEL_KO_XC01_SEL=0)
+    b.scan(2, CEL_KO_XC01_SEL=2)  # but it opens no inlet
+    assert b.inlets() == [0] * 4
+
+
+def test_a_restart_shuts_the_inlets_until_a_fermenter_is_selected_again(template: st_engine.CompiledPlc) -> None:
+    """The PLC, and the remote I/O, whose zeros are a CIP line that is on and a key that
+    says dirty. The batch engine writes its selection again (batch_scenarios.mjs)."""
+    b = ready_for_wort(template)
+    b.scan(2, CEL_KO_XC01_SEL=1)
+    b.beer(1, 15.0, 64.0)
+    inputs = [f"CEL_{t}" for t in ("VSL_ZS01_CLEAR", "KO_HS01_CLEANED", "FV101_DT01_PV", "FV101_PT01_PV", "FV101_TT01_PV")]
+    held = {name: b.plc.get(name) for name in inputs}
+    b.scan(20, **dict.fromkeys(inputs, 0))
+    assert b.inlets() == [0] * 4
+    b.scan(2, **held)
+    assert b.inlets() == [1, 0, 0, 0]
+    b.restart()
+    b.scan(20, **held)
+    assert b.plc.get("CEL_KO_XC01_SEL") == 0 and b.inlets() == [0] * 4
+    b.scan(2, CEL_KO_XC01_SEL=1)
+    assert b.inlets() == [1, 0, 0, 0]
+
+
+# ---------------------------------------------------------------- the transfer permissive
+
+#: The panel's port switches of each route the crew can make, and the vessels on it (1 to 6).
+SOURCES: dict[str, int] = {"CEL_ROUTE_ZS01_PV": 1, "CEL_ROUTE_ZS02_PV": 2, "CEL_ROUTE_ZS03_PV": 3,
+                           "CEL_ROUTE_ZS04_PV": 4, "CEL_ROUTE_ZS05_PV": 5}
+TARGETS: dict[str, int] = {"CEL_ROUTE_ZS06_PV": 5, "CEL_ROUTE_ZS07_PV": 6}
+
+
+def permissive(b: Bench) -> tuple[int, int]:
+    return b.plc.get("CEL_ROUTE_XY01_CMD"), b.plc.get("CEL_ROUTE_KS01_WHY")
+
+
+@pytest.mark.parametrize("src", SOURCES)
+@pytest.mark.parametrize("dst", TARGETS)
+def test_a_transfer_needs_both_of_its_vessels_clear(template: st_engine.CompiledPlc, src: str, dst: str) -> None:
+    """Off while a vessel on the route is in entry or has the CIP line on it, and only for
+    those two vessels: a wash or an entry elsewhere does not stop the beer."""
+    b = Bench(template)
+    b.at_rest()
+    assert permissive(b) == (0, 0)
+    b.scan(2, **{src: 1})
+    assert permissive(b) == (0, 2)  # a hose with one end
+    b.scan(2, **{dst: 1})
+    if SOURCES[src] == TARGETS[dst]:
+        assert permissive(b) == (0, 2)  # from a tank into itself
+        return
+    assert permissive(b) == (1, 1)
+    for n in range(1, 7):
+        on_route = n in (SOURCES[src], TARGETS[dst])
+        for name, value, why in (("CEL_ENTRY_HS0{n}_ENTRY", 1, 3), ("CEL_VSL_ZS0{n}_CLEAR", 0, 4)):
+            b.scan(2, **{name.format(n=n): value})
+            assert permissive(b) == ((0, why) if on_route else (1, 1)), name.format(n=n)
+            b.scan(2, **{name.format(n=n): 1 - value})
+            assert permissive(b) == (1, 1)
+    other = next(z for z in SOURCES if z != src and SOURCES[z] != TARGETS[dst])
+    b.scan(2, **{other: 1})
+    assert permissive(b) == (0, 2)  # two sources
+
+
+def test_a_pump_that_runs_without_the_permissive_alarms(template: st_engine.CompiledPlc) -> None:
+    """The relay welded, bridged, or forced on at the remote I/O."""
+    b = Bench(template)
+    b.at_rest()
+    b.scan(2, CEL_ROUTE_ZS04_PV=1, CEL_ROUTE_ZS06_PV=1)
+    b.scan(600, CEL_XFER_YS01_PV=1)
+    assert b.plc.get("CEL_ROUTE_XA01_ALM_STATE") == 0
+    # the permissive goes in the middle of a transfer: the pump has 5 s to stop
+    b.scan(20, CEL_VSL_ZS05_CLEAR=0)
+    b.scan(100, CEL_XFER_YS01_PV=0)
+    assert b.plc.get("CEL_ROUTE_XA01_ALM_STATE") == 0
+    b.scan(60, CEL_XFER_YS01_PV=1)
+    assert b.plc.get("CEL_ROUTE_XA01_ALM_STATE") == 1 and violations(b) == [0] * 6
+    b.scan(5, CEL_VSL_ZS05_CLEAR=1)
+    assert b.plc.get("CEL_ROUTE_XA01_ALM_STATE") == 0
+    # with somebody in a vessel of the route it is that vessel's critical alarm too, and
+    # it stands until the entry ends
+    b.scan(2, CEL_ENTRY_HS05_ENTRY=1, CEL_ENTRY_HS02_ENTRY=1)
+    b.scan(60)
+    assert violations(b) == [0, 0, 0, 0, 1, 0]
+    b.scan(100, CEL_XFER_YS01_PV=0)
+    assert violations(b) == [0, 0, 0, 0, 1, 0]
+    b.scan(2, CEL_ENTRY_HS05_ENTRY=0)
+    assert violations(b) == [0] * 6
+
+
+# ---------------------------------------------------------------- a dose of dry hops
+
+
+def test_a_dose_with_no_vessel_to_take_it_is_refused_with_the_reason(template: st_engine.CompiledPlc) -> None:
+    b = Bench(template)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1)
+    b.at_rest()
+    b.beer(3, 3.2, 68.0)
+    b.beer(4, 3.0, 50.0)
+    b.scan(610)
+
+    def ask(selection: int) -> tuple[int, int, int]:
+        """The reason, the step, and the request, a moment after the operator's button."""
+        b.scan(2, CEL_DHS_XC01_SEL=selection, CEL_DH_XC01_CMD=1)
+        return tuple(b.plc.get(f"CEL_{t}") for t in ("DHS_KS01_WHY", "DH_XS01_STEP", "DH_XC01_CMD"))  # type: ignore[return-value]
+
+    assert ask(0) == (5, 0, 0)  # no fermenter selected
+    assert ask(9) == (5, 0, 0)  # no such fermenter
+    assert ask(1) == (8, 0, 0)  # no beer in it
+    b.scan(2, CEL_ENTRY_HS03_ENTRY=1)
+    assert ask(3) == (6, 0, 0)  # somebody is in it
+    assert ask(4) == (4, 0, 1)  # or in another fermenter: the request waits
+    b.scan(5, CEL_DH_XC01_CMD=0)
+    assert b.plc.get("CEL_DHS_KS01_WHY") == 3
+    b.scan(2, CEL_ENTRY_HS03_ENTRY=0, CEL_VSL_ZS03_CLEAR=0)
+    assert ask(3) == (7, 0, 0)  # the CIP line is on it
+    b.scan(2, CEL_VSL_ZS03_CLEAR=1)
+    assert ask(3) == (1, 1, 1)
+
+
+def test_the_dose_goes_to_the_selected_fermenter_and_needs_a_selection_each_time(
+    template: st_engine.CompiledPlc,
+) -> None:
+    b = Bench(template)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1)
+    b.at_rest()
+    b.beer(3, 3.2, 68.0)
+    b.beer(4, 3.0, 50.0)
+    b.scan(610)
+
+    def manifold() -> list[int]:
+        return [b.plc.get(f"CEL_DHS_XV0{n}_CMD") for n in range(1, 5)]
+
+    b.scan(2, CEL_DHS_XC01_SEL=3, CEL_DH_XC01_CMD=1)
+    assert manifold() == [0, 0, 1, 0]
+    b.scan(400, CEL_DHS_XC01_SEL=4)  # for the next dose, not for this one
+    assert manifold() == [0, 0, 1, 0] and b.plc.get("CEL_DH_XV02_CMD") == 1
+    b.scan(20, CEL_VSL_ZS03_CLEAR=0)  # the CIP line goes on: the dose waits
+    assert manifold() == [0] * 4 and b.plc.get("CEL_DH_XV02_CMD") == 0 and b.plc.get("CEL_DHS_KS01_WHY") == 4
+    b.scan(600, CEL_VSL_ZS03_CLEAR=1)
+    assert manifold() == [0] * 4 and b.plc.get("CEL_DHS_KS01_WHY") == 2
+    b.scan(2, CEL_DH_XC01_CMD=1)
+    assert b.plc.get("CEL_DHS_KS01_WHY") == 5  # a second press adds no hops
+
+
 def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(template: st_engine.CompiledPlc) -> None:
     """Nine hours of the full plant's cellar with plc-cellar in control: before
     the profile, its fixed setpoints left every fermenter but FV-104 warm for
@@ -874,6 +1171,7 @@ def test_the_profile_and_the_crew_take_beer_from_a_fill_to_a_racked_fermenter(te
         fed.apply_input("packaging/beer.draw_gpm", 4.4 if 6 <= hour < 14.5 and on_line else 0.0)
         # a brew's knockout into FV-101 at 09:00: 15 bbl at 30 gal/min
         fed.apply_input("brewhouse/knockout.gpm", 30.0 if 9.0 <= hour < 9.26 else 0.0)
+        plc.set("CEL_KO_XC01_SEL", 1 if 8.9 <= hour < 9.3 else 0)  # as the batch engine selects it
         if second == 5:
             plc.set("CEL_PROFILE_HS02_AUTO", 0)  # FV-102 is left to the operator, who does nothing
         for _ in range(9):  # ten scans a second; the RIO is polled once (plcloop.py)
@@ -927,6 +1225,10 @@ def test_a_double_brew_day_makes_one_batch(template: st_engine.CompiledPlc, driv
     plc.scan(0)
     plc.set("CEL_PROFILE_KC01_SP", 36)  # 180 min of rest, at the 2 scans a second this test makes
     fv = fed.cellar.fermenters["FV101"]
+    link.scan(fed.values(), {}, 0.0)
+    for _ in range(SETTLE + 1):  # the fermenters have been empty for a while
+        scans += 1
+        plc.scan(scans * SCAN_NS)
     # knockouts at 0:00 and 5:40 (plc-brewhouse and the batch engine brew one after
     # the other), 21 minutes each; the second mash is in 20 minutes after the first
     second_brew = 340 * 60
@@ -936,6 +1238,7 @@ def test_a_double_brew_day_makes_one_batch(template: st_engine.CompiledPlc, driv
         fed.apply_input("brewhouse/knockout.gpm", 25.4 if flowing else 0.0)
         fed.apply_input("brewhouse/batch.active", 1.0 if 2460 < second < second_brew + 1260 else 0.0)
         if driver == "plc-cellar":
+            plc.set("CEL_KO_XC01_SEL", int(flowing))  # as the batch engine selects it
             for _ in range(10):
                 scans += 1
                 plc.scan(scans * SCAN_NS)
