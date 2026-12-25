@@ -23,8 +23,17 @@ on SIGTERM (`systemctl stop`) or at helics.json's `end_time_s`. One that failed 
 a running federation, or was refused by one that runs or is still forming, ends
 with exit status 3 (any other error is 1): do not start it again, because the
 federation refuses it, and one that runs then also loses the federate that had
-joined first. See "Failure modes" in
-[DESIGN.md §15.9](../docs/DESIGN.md#159-operations). `--no-realtime` drops the
+joined first. In the range, `cm-federation`
+([topology/phenix-injects/sim/cm_federation.py](../topology/phenix-injects/sim/cm_federation.py))
+starts every federate, and forms the federation again when one was lost. See
+"Failure modes" in [DESIGN.md §15.9](../docs/DESIGN.md#159-operations).
+
+With `--state-dir <directory>` a federate saves its state there every 10 s, after each
+event, and at its end (`saved.py`), and goes on from it at its next start. SIGUSR1 tells
+it that the federation is over: it saves and ends at once, without a goodbye that a
+broken federation does not answer. `$CM_FEDERATION`, which `cm-federation` sets, says
+which federation this is, why, and whether to begin with a fresh plant. In any but the
+first, the federate writes a `federation-restart` event to the ground truth. `--no-realtime` drops the
 real-time pacing, so a federation in which every federate has it runs as fast as
 the machine allows.
 
@@ -231,7 +240,10 @@ thread (`groundtruth.py`).
   object: `id`, `type`, `params`, `target`, and `state`. The weather federate
   writes one when the API accepts the event (`accepted`), and the federate that
   owns it one when it changes its model (`applied`) or cannot use the event
-  (`dropped`). The dashboard's event panel shows them.
+  (`dropped`). The dashboard's event panel shows them. Every federate also writes a
+  `federation-restart` event when it starts in a federation that formed again
+  (`applied`): its `params` have the number of the federation, the reason, and the time
+  of the state that it goes on from.
 - **Mapping.** Before its first write each writer puts the index template
   `cherrymountain-truth-cm` for `cherrymountain-truth-*`: dates, keywords for
   `federate`, `source`, `field`, and the event's fields, one `flat_object` for
@@ -290,6 +302,8 @@ so `plant.yaml` is unchanged.
 | `test_relief.py` | The vessels' pressure-relief valves, the autopilot's carbonation under them, and the per-vessel truth outputs |
 | `test_groundtruth.py` | The writer against a stand-in OpenSearch (template first, documents kept through an outage and a temporary error, each stored once, rejected documents logged), boolean and float values whoever wrote the command, and the event API's `starting`, `ok`, `stalled`, and `degraded` health |
 | `test_helics.py` | Federates as processes under a real HELICS broker (skipped without the `helics` package): the first values a subscriber reads, the end time, `systemctl stop`'s SIGTERM during a run and while the federation still forms, a lost federate and a lost broker in `/health`, and what a federate that comes back does to the others |
+| `test_saved.py` | A federate that is saved and loaded in the middle of its day goes on like one that never stopped, for every federate; a fresh start; a saved state that no longer fits |
+| `test_federation.py` | `cm-federation` with a real HELICS broker (skipped without the `helics` package): a killed federate, a stopped one, a lost broker, coordinator, and host; and the coordinator alone: the pauses between restarts, their limit, and a restart by hand |
 
 ## A PLC in the offline federation
 

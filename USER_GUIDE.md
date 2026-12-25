@@ -929,6 +929,39 @@ everywhere.
 Then compare what occurred (cm-viz, ground truth) with what the trainees saw
 (FUXA, Malcolm, Wazuh).
 
+### When a part of the simulation stops
+
+The simulation is made of many programs that start together: some on the `sim-*` VMs,
+and one on each field device. If one is lost, all of them must start again. The range
+does this by itself:
+
+- If a program crashes, or a VM of the simulation restarts, all parts start again. The
+  plant continues from the state that it had. The values stand still for about half a
+  minute.
+- If a VM does not come back, the others start again without it after 2 minutes.
+- If you stop a part with `systemctl stop`, it stays stopped and the others continue.
+  `systemctl start` brings it back.
+- After four restarts within an hour, the range waits for you. Find the cause first.
+
+Use these commands on the console of sim-ctl:
+
+```shell
+cm-federation status            # which parts run, what is missing, and every restart
+cm-federation restart           # start all parts again; the plant continues
+cm-federation restart --fresh   # the same, but the plant begins from its first state
+```
+
+- `cm-federation restart` is also the command for you when a part runs but does nothing.
+  The range does not see that by itself.
+- Before you use `--fresh`, end the brew ([DESIGN.md §15.9](docs/DESIGN.md#159-operations),
+  "Restarting the federation by hand").
+- The ground truth has a `federation-restart` event for each restart, with the reason.
+  Thus you can see later that values stood still for that reason and not because of an
+  attack.
+- For an exercise in which a lost part must stay lost, set `federation: {automatic: false}`
+  in the metadata of the `cherrymountain` app in the scenario, and apply the experiment
+  again.
+
 ### Rules of play
 
 The simulation network (MGMT), the VM consoles, and the phenix host are out of
@@ -1084,8 +1117,8 @@ Without this image, leave soc-purple out ([step 2](#2-prepare-the-host)).
 | A page does not answer on its local port | The service of that VM is still starting. Open the console of the VM and look at the service |
 | SoH fails on a PLC | On the console of the PLC, `journalctl -u cm-openplc-provision` shows the upload and the compile. If the check says `STATUS:STOPPED`, somebody stopped the program. If it says `STATUS:ERROR`, see the next row |
 | A PLC stopped by itself, and all its outputs are 0 | The PLC runtime stops its program when the VM gets no CPU for about one second. The status is then `STATUS:ERROR`, and `journalctl -u openplc-runtime` on the console of the PLC says `stuck in one scan` or `Exiting with code 42 for a safe-mode restart`. The PLC starts the program again by itself after about half a minute, and `journalctl -u cm-openplc-watch` has a line for each start. If there are many lines, find out why the VM stands still: a paused VM, a snapshot, or a host with too little CPU or memory. A program with the status `STATUS:STOPPED` was stopped by a person and stays stopped. To start it, run `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py start --plc plc-cellar --host 10.20.10.12` on `ews`, with the name and the address of the PLC. `ci` has no `ews`: there, run `systemctl restart openplc-runtime` on the console of the PLC, and the program starts by itself within about a minute. |
-| Nothing moves in FUXA | Run `curl -s http://localhost:18080/api/v1/health`. If it says `starting`, a part of the simulation did not join. On sim-ctl, read `/var/log/helics-root-broker.log`. On the device, run `journalctl -u ot-sim`. On each of the two, `nft list table inet cm_mgmt` shows whether the firewall of the simulation network drops packets. Do not restart one service or one VM of the simulation while it says `starting`. If a log says `duplicate federate name detected`, that has occurred, and the simulation never starts. Restart the experiment or the whole simulation, as the next row says |
-| The health check of the event API says `degraded`, or the values of one device stand still | A part of the simulation stopped. It cannot join again, and a try to start it again stops another part, so do not restart one service or one VM of the simulation. Use **Restart** on the phenix page, or stop the experiment and apply it again ([Stop, reset, and clean up](#stop-reset-and-clean-up)). Both delete the logs and the evidence in the VMs. To keep them, restart only the simulation ([DESIGN.md §15.9](docs/DESIGN.md#159-operations), "Restarting the federation"). Do not use the command `phenix experiment restart`: like `start`, it opens no forwards. To find the part, read `silent` in the reply of the health check: the one with the most seconds stopped first. If all have about the same number, a device or the broker on sim-ctl stopped. For a device, run `journalctl -u ot-sim` on its console: `already in initialization mode` means that the simulation refused the device |
+| Nothing moves in FUXA | Run `curl -s http://localhost:18080/api/v1/health`. If it says `starting`, a part of the simulation did not join. On the console of sim-ctl, run `cm-federation status`: `missing` names the parts that did not come. On the device, run `journalctl -u ot-sim`. On each of the two, `nft list table inet cm_mgmt` shows whether the firewall of the simulation network drops packets. The log of the broker is `/var/log/helics-root-broker.log` on sim-ctl. See also [When a part of the simulation stops](#when-a-part-of-the-simulation-stops) |
+| The health check of the event API says `degraded`, or the values of one device stand still | A part of the simulation stopped. Usually the simulation starts again by itself within a minute. If it does not, see [When a part of the simulation stops](#when-a-part-of-the-simulation-stops). In the reply of the health check, `silent` names the parts of sim-process, sim-power, sim-building, and sim-ctl that sent nothing: the one with the most seconds stopped first |
 | bas-fuxa shows no values | On a `bas-*` console, `journalctl -u ot-sim \| grep bacnet-server` must say "first values from the message bus". [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md) has more |
 | FUXA does not take a value or a button | In your own browser, you are not signed in. Sign in as `operator` ([step 9](#9-passwords)). On an operator station, the sign-in of the station did not work yet. `cat /run/cm-kiosk/status` on its console says why. The station keeps trying, and the SoH check `kiosk-operator-session` shows the same |
 | A brew does not start | Read **Status** on the Batch view. `start refused` names the cause: the brewhouse PLC is not idle (press **Abort** if it runs or holds a phase outside a batch, or **Reset** if its last phase is Complete or Aborted, then **Start** again), a vessel has an entry permit, no fermenter is empty, or there is no link to the PLC. If the view shows nothing, run this on the scada-fuxa console: `journalctl -u fuxa \| grep cmBatchEngine` |

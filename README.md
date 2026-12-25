@@ -1186,7 +1186,7 @@ the scenario beside them.
 | `tests/integration/` | `ci_slice_docker.sh`: the cellar slice (ot-sim, OpenPLC v4.3.2, FUXA) in Docker, no KVM. `plc_zips.py`: every full PLC program loaded in OpenPLC, what plc-power does on a stop and a restart, and the restart of a program that the watchdog stopped. `phenix_image.sh`: the phenix image with the app, built and run in Docker. `dry_run.sh`: a dry-run start of every variant on the phenix image, in Docker |
 | `tests/soc/` | Tests of the Wazuh rules, the Suricata rules and Zeek script, the vendor-path scripts, the Guacamole stack, the SCORCH validators, the image loader, the OpenPLC provisioner, the unit that starts a stopped PLC program again, the plant's time and name servers, and that every script a scenario step runs is on its VM |
 | `tests/bacnet/` | The ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ sockets on loopback |
-| `tests/otsim/` | ot-sim's I/O module with the image's patch under a real HELICS broker: how it leaves a federation |
+| `tests/otsim/` | ot-sim's I/O module with the image's patch under a real HELICS broker: how it leaves a federation, and how it comes back |
 | `brand/` | The brewery's mark, colors (`tokens.json`), and wallpaper, with the rules for using them ([README](brand/README.md)); `sync.py` copies them to every screen, and `tests/brand/` checks the scripts that apply them |
 | `viz/` | `cherrymountain_viz`: cm-viz, the white cell's 3D view of ground truth (three.js, vendored), with tests ([README](viz/README.md)) |
 | `docs/DESIGN.md` | The design: the plant, the models, the network, the control system, the phenix integration, testing, and references. Its Status section is the authoritative status |

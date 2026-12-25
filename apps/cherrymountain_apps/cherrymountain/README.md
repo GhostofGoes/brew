@@ -78,9 +78,10 @@ App block:
 | `simCtl.vizPort` | port | `8090` | cm-viz, the white cell's 3D view, on 127.0.0.1 in sim-ctl (DESIGN.md 15.10) |
 | `mgmt.enabled` | bool | `true` | Inject the MGMT nftables policy |
 | `mgmt.interface` | interface | `mgmt` | The topology's name of the MGMT interface. It is not the guest's device name (phenix does not rename NICs): the startup hook finds the device by the host's MGMT address |
-| `mgmt.brokerPorts` | ports | `[23404, 23405, 23406]` | HELICS broker ports on sim-ctl |
+| `mgmt.brokerPorts` | ports | `[23404, 23405, 23406]` | HELICS broker ports on sim-ctl. HELICS 3.6 uses the first two. The coordinator of the federation listens on 23406, which the policy opens whatever is set here |
 | `mgmt.federatePortMin`, `mgmt.federatePortMax` | ports | `23407`, `23999` | HELICS federate core ports, which the broker connects back to. Nothing pins them: the broker assigns each core one, counted up per host from just above its own ports (23414 in HELICS 3.6), so keep the range starting right after the broker ports |
 | `mgmt.exclude` | hostnames | `[]` | MGMT members that keep no policy |
+| `federation.automatic` | bool | `true` | The coordinator on sim-ctl forms the HELICS federation again by itself when a member was lost ([DESIGN.md 15.9](../../../docs/DESIGN.md#159-operations)). `false`: only on `cm-federation restart` there |
 | `historian.org` | name | `cherrymountain` | InfluxDB organization |
 | `historian.buckets` | names | `[scada, bas, oee]` | InfluxDB buckets |
 | `historian.retentionHours` | integer | `720` (30 days) | Bucket retention; `0` keeps data forever |
@@ -105,9 +106,9 @@ Host metadata, selected by `type`:
 |---|---|---|
 | `openplc` | `program` (the hostname), `northbound` (plant.yaml's: `modbus_slave`, `opcua`, `s7comm`), `opcua.port` (4840), `opcua.interface` (IF0), `opcua.debugMap`, `opcua.cycleTimeMs` (100), `s7comm.port` (102), `compileTimeout` (900) | Program ZIP, `conf/modbus_master.json` and `modbus_slave.json` (plantgen), `conf/opcua.json` (from the compiled program's debug map) or `conf/s7comm.json`, `/etc/default/cm-openplc`, the provisioning script, unit, and boot hook, and the unit that starts the program again after a watchdog stop |
 | `fuxa` | `role` (`scada`), `project` (built), `expectDevices` (every project device), `daq` (`auto`: InfluxDB when the app has a historian, else SQLite), `bucket` (the role), `port` (1881) | Project JSON, `mysettings.json` (secure mode, JWT secret, DAQ store, no Node-RED), `/etc/default/cm-fuxa` (the `admin` and `operator` passwords), the provisioning script, unit, and hook, `cm-export-fuxa`, and the brand: the tab icon, the mark, and `66-fuxa-brand.sh` with `FUXA_TITLE` ("CherryMountain Brewery SCADA" or "... BAS") |
-| `rio` | `telnet` (`interface` IF0, `port` 23, `banner` default) | Nothing, unless `telnet` is set: then the ot-sim `config.xml` the ot-sim app rendered gets the telnet module (relay-main). Checked otherwise (ot-sim devices of any role) |
-| `sim-ctl` | `federates` (plant.yaml's for this host) | As `sim-federate` when it runs any. Where the ground-truth Grafana runs (`ground-truth.env`): its dashboard with the brand's series colors, and the brand's Grafana images and script |
-| `sim-federate` | `federates` (plant.yaml's for this host), `logLevel` (`INFO`) | `helics.json`, `/etc/cherrymountain/federates`, `/etc/default/cm-federate-<name>`, `cm-federate@.service`, `60-cm-federates.sh` |
+| `rio` | `telnet` (`interface` IF0, `port` 23, `banner` default) | For a device with an I/O module: `cm-federation`, and the ot-sim `config.xml` the ot-sim app rendered, in which it starts the I/O module. With `telnet` set, that file also gets the telnet module (relay-main). Checked otherwise (ot-sim devices of any role) |
+| `sim-ctl` | `federates` (plant.yaml's for this host) | `cm-federation`, `cm-federation.service`, `/etc/default/cm-federation`, `59-cm-federation.sh`, and `helics.json`: the coordinator of the federation. As `sim-federate` when it runs any federate. Where the ground-truth Grafana runs (`ground-truth.env`): its dashboard with the brand's series colors, and the brand's Grafana images and script |
+| `sim-federate` | `federates` (plant.yaml's for this host), `logLevel` (`INFO`) | `helics.json`, `/etc/cherrymountain/federates`, `/etc/default/cm-federate-<name>`, `cm-federate@.service`, `60-cm-federates.sh`, and `cm-federation`, which the unit runs |
 | `historian` | `interface` (IF0) | `/etc/default/cm-historian`, Telegraf, Mosquitto, Grafana data sources and dashboard, systemd drop-ins, `cm-historian-provision` and its unit and hook, `cm-export-historian`, and the brand's Grafana images and script (the plant dashboard's lines take the series colors of `brand/tokens.json`) |
 | `hmi` | `fuxa` (`scada-fuxa`), `view` (`Overview`), `interface` (the FUXA host's, IF0) | `/etc/default/cm-kiosk` (the view's URL), `/etc/default/cm-kiosk-credentials` (0600: the `operator` sign-in), `cm-kiosk`, XDG autostart entry ([HMI kiosk](#hmi-kiosk)) |
 | `guacamole` | `connections` (`ews-rdp`, `ews-ssh`), `recording` (true), `totp` (true) | Guacamole initdb SQL (salted hash only), `/etc/default/cm-guacamole` |
@@ -118,7 +119,7 @@ Host metadata, selected by `type`:
 Every topology node with a `mgmt` NIC, listed in the app or not, gets
 `/etc/cherrymountain/nftables-mgmt.nft`, `/etc/default/cm-mgmt` (its MGMT
 address), and the startup hook `4-cm-mgmt-nftables.sh`. The policy only matches
-the MGMT interface and allows ICMP echo, HELICS, OpenSearch, and NTP to sim-ctl,
+the MGMT interface and allows ICMP echo, HELICS, the coordinator of the federation, OpenSearch, and NTP to sim-ctl,
 and HELICS from the broker to the federate cores; everything else on MGMT is
 dropped ([DESIGN.md 10.1](../../../docs/DESIGN.md#101-zones-and-conduits-purdue-model--isaiec-62443)).
 phenix does not rename a guest's NICs, so the hook runs after
@@ -553,7 +554,8 @@ open which connection, with which login, password, and TOTP key.
 - A federate that the topology still starts with its own unit (the ci slice's
   `cm-cellar.service`) is left to that unit; the status check accepts either.
 - The HELICS federate-count SoH check counts distinct peers connected to the
-  broker port, an approximation of the federate count. Two more checks cover what
+  broker port, an approximation of the federate count. Three more checks cover what
   it cannot see: `helics-federates-steady` (each federate of the host keeps its
-  process for 45 s) and `simulation-running` (the event API's health is `ok`
+  process for 45 s), `helics-federation-whole` (the coordinator misses no member), and
+  `simulation-running` (the event API's health is `ok`
   within four minutes, so no federate is silent).

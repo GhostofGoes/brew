@@ -148,6 +148,10 @@ start.
   units), `ProtectSystem=strict` with `ReadWritePaths` (`fuxa.service`,
   `cm-load-images`, `cm-malcolm-capture.service`, the Wazuh provisioning unit),
   and `MemoryDenyWriteExecute` (`cm-load-images`, `cm-malcolm-capture.service`).
+- `cm-federation` between VMs: end a federate, an I/O module, the broker, the
+  coordinator, and a whole VM, and see the plant go on. The unit runs the broker in its
+  own sandbox from the second federation on, and has to find the one that the `helics`
+  app started ([§15.9](DESIGN.md#159-operations)).
 - The `df_default` command's path through minimega on a cluster
   ([§15.9](DESIGN.md#159-operations)).
 - The outage and CO₂ scenarios, SCORCH runs 1 to 4, a canceled run and its
@@ -388,8 +392,9 @@ Until these land, the derived phenix container installs the forked
 - **phenix `ot-sim` app:** render the `telnet` module, which the
   `cherrymountain` app injects today.
 - **HELICS: a federate that comes back.** Release 3.6.1 lets nobody join a
-  federation that executes, so one lost federate or I/O module costs a restart
-  of all of them. Two more faults belong in a report: a refused joiner makes the
+  federation that executes, so one lost federate or I/O module costs a new federation
+  of all of them. `cm-federation` forms it by itself, with a pause of about half a minute
+  for the whole plant. Two more faults belong in a report: a refused joiner makes the
   broker drop the core that registered first, and a killed core makes it stop
   all traffic once 1000 messages wait for that core
   ([§15.9](DESIGN.md#159-operations)). The phenix
@@ -399,7 +404,10 @@ Until these land, the derived phenix container installs the forked
   request 2912, merged on 2026-12-17 and in no release yet, lets a federate take its
   place again. ot-sim has the settings for it at the pinned commit (`reentrant` and
   `reconnectable`, off here); then take the note about the running federation out of
-  the patch in `images/cm-otsim.yml`.
+  the patch in `images/cm-otsim.yml`, and see what of `cm-federation` is still of use.
+- **A federate that hangs.** `cm-federation` sees a process that ended and a host that is
+  gone, not a federate that stands still in a process that lives. The weather federate
+  knows which ones are silent (`/api/v1/health`), and the coordinator could ask it.
 - **phenix `mirror` app:** `df_default=false` on the GRE port and the
   capture-VM flow in `setupOVS` mode.
 - **phenix-apps `qos` and `pcap`:** a `cleanup` stage that does what their `stop` does
