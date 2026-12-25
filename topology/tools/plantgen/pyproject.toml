@@ -9,7 +9,7 @@ description = "Generate CherryMountain Brewery phenix artifacts from plant/plant
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 dependencies = [
-    "pydantic>=2.7",
+    "pydantic>=2.10",  # model.py has `type` aliases, which an older one refuses
     "pyyaml>=6.0",
 ]
 
