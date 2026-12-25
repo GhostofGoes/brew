@@ -28,7 +28,7 @@ from cherrymountain_apps.cherrymountain.metadata import (
     SimFederateHost,
 )
 from cherrymountain_apps.cherrymountain.render import Context
-from cherrymountain_apps.cherrymountain.sources import Sources
+from cherrymountain_apps.cherrymountain.sources import SourceError, Sources
 from cherrymountain_apps.cherrymountain.tests.conftest import (
     HERE,
     ROOT,
@@ -677,3 +677,37 @@ def test_full_restart_reads_the_config_the_ot_sim_app_just_rendered(
     assert configs("relay-main") == [str(stale)]
     root = ET.fromstring(stale.read_text())
     assert [m.get("name") for m in root.find("cpu")] == ["backplane", "modbus", "telnet"]  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(("host", "station"), [("rtu-der", "outstation"), ("utility-derms", "master")])
+def test_full_a_dnp3_device_that_does_not_fit_the_map_stops_the_start(
+    ctx: Context, tmp_path: Path, host: str, station: str
+) -> None:
+    """The start fails rather than give the utility points that nobody chose: without the
+    ot-sim app's config.xml, with a point missing in it, and with a point under another
+    number than in plantgen's map (DESIGN.md 7.5, 12.3)."""
+    from cherrymountain_apps.cherrymountain.metadata import RioHost
+
+    md = ctx.hosts[host]
+    assert isinstance(md, RioHost)
+    with pytest.raises(SourceError, match="ot-sim before cherrymountain"):
+        render.render_otsim(ctx, host, md, None)
+    kinds = {kind: names for names, kind in render.DNP3_KINDS.items()}
+    points = ctx.sources.generated_json("dnp3", "rtu-der.json")["points"]
+    enable = next(p for p in points if p["tag"] == "pv-inverter.enable")
+    rendered = tmp_path / "config.xml"
+    for shown, fits in (
+        (points, True),
+        ([p for p in points if p is not enable], False),
+        ([p | {"index": 3} if p is enable else p for p in points], False),
+    ):
+        listed = "".join(
+            '<{0} type="{1}"><address>{2}</address><tag>{3}</tag></{0}>'.format(*kinds[p["kind"]], p["index"], p["tag"])
+            for p in shown
+        )
+        rendered.write_text(f"<ot-sim><dnp3><{station}>{listed}</{station}></dnp3></ot-sim>")
+        if fits:
+            assert render.render_otsim(ctx, host, md, str(rendered))
+            continue
+        with pytest.raises(SourceError, match=r"pv-inverter\.enable"):
+            render.render_otsim(ctx, host, md, str(rendered))
