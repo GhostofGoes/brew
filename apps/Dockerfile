@@ -1,6 +1,6 @@
-# phenix with the CherryMountain Brewery user app and SCORCH component
-# (DESIGN.md 16): phenix-app-cherrymountain and
-# phenix-scorch-component-plantevent.
+# phenix with the CherryMountain Brewery user app and SCORCH components
+# (DESIGN.md 16): phenix-app-cherrymountain,
+# phenix-scorch-component-plantevent, and phenix-scorch-component-undo.
 #
 # Build from this directory:
 #   docker build -t cherrymountain-phenix apps
@@ -24,8 +24,9 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 COPY pyproject.toml README.md /opt/cherrymountain-apps/
 COPY cherrymountain_apps /opt/cherrymountain-apps/cherrymountain_apps
 
-# Check that phenix finds both executables on PATH (it runs
+# Check that phenix finds the executables on PATH (it runs
 # phenix-app-<name> and phenix-scorch-component-<type>).
 RUN python3 -m pip install --break-system-packages --no-cache-dir --no-deps /opt/cherrymountain-apps \
-  && command -v phenix-app-cherrymountain phenix-scorch-component-plantevent \
-  && python3 -c "import cherrymountain_apps.cherrymountain.app, cherrymountain_apps.plantevent.plantevent"
+  && command -v phenix-app-cherrymountain && command -v phenix-scorch-component-plantevent \
+  && command -v phenix-scorch-component-undo \
+  && python3 -c "import cherrymountain_apps.cherrymountain.app, cherrymountain_apps.plantevent.plantevent, cherrymountain_apps.undo.undo"

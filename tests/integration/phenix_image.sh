@@ -3,7 +3,7 @@
 #
 # The app's own tests run from a checkout. This test shows what they cannot see:
 # that the package installs on the base image, that its templates are in the
-# installed package, that both executables are on PATH, and that the app works with
+# installed package, that its executables are on PATH, and that the app works with
 # the phenix-apps the image has. It runs the configure and pre-start stages of the
 # recorded full experiment as phenix does: one process per app, in the order of the
 # scenario, with the experiment as JSON on stdin and stdout. phenix and minimega
@@ -64,6 +64,7 @@ for stage in configure pre-start; do
   done
 done
 command -v phenix-scorch-component-plantevent > /dev/null
+command -v phenix-scorch-component-undo > /dev/null
 python3 - <<'PY'
 import json
 import os
