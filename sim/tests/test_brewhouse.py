@@ -331,6 +331,29 @@ def test_a_takeover_with_nothing_in_the_vessels_starts_nothing() -> None:
     assert brew_hours(fed, 1) == 0.0 and fed.proc.brews_completed == 0
 
 
+def lauter(fed: BrewhouseFederate, seconds: int) -> list[float]:
+    """Run a converted mash off with the runoff valve at 60 %; the flow each second."""
+    p = fed.proc
+    p.grain_kg, p.mlt.liters, p.mlt.temp_c = fed.recipe.grain_kg, 1300.0, 75.0
+    fed.commands.update({"mlt.runoff_valve_pct": 60.0, "mlt.sparge_valve_pct": 60.0})
+    flow: list[float] = []
+    for _ in range(seconds):
+        fed.step(1.0)
+        flow.append(p.runoff_lpm)
+    return flow
+
+
+def test_a_packed_bed_slows_the_runoff() -> None:
+    """The differential pressure rose without end and the wort ran off as before, so a
+    rake that failed had no effect."""
+    fed = brewhouse(autopilot="off")
+    flow = lauter(fed, 6000)
+    assert flow[0] == pytest.approx(24.0) and flow[-1] < 0.8 * flow[0]
+    assert fed.bed_dp_psi == pytest.approx(2.0, abs=0.01)
+    fed.commands["mlt.rake_run"] = True  # the rake opens the bed again
+    assert lauter(fed, 900)[-1] == pytest.approx(24.0)
+
+
 def test_a_splash_of_wort_is_not_a_brew() -> None:
     """A brew counts once a knockout has sent 500 L or more."""
     fed = brewhouse(autopilot="off")

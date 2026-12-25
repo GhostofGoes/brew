@@ -82,6 +82,10 @@ KPA_PER_PSI: float = 6.894757
 EXTRACT_POTENTIAL: float = 0.673
 #: Liquor the spent grain holds back, L/kg.
 ABSORPTION_L_KG: float = 0.8
+#: Differential pressure of the loose grain bed, psi per L/min of runoff, and the
+#: head that the wort has over it, psi: a packed bed passes no more than that drives.
+BED_PSI_PER_LPM: float = 0.025
+BED_HEAD_PSI: float = 2.0
 #: Steam the 200 kW electric boiler can deliver, W.
 BOILER_W: float = 196e3
 #: Kettle level at or below which a knockout is over, %: what is left is trub,
@@ -760,7 +764,7 @@ class BrewhouseFederate(Federate):
         """False-bottom differential pressure."""
         if self.proc.grain_kg <= 0:
             return 0.0
-        return 0.025 * self.proc.runoff_lpm * self.proc.compaction
+        return BED_PSI_PER_LPM * self.proc.runoff_lpm * self.proc.compaction
 
     @property
     def ibu(self) -> float:
@@ -896,14 +900,16 @@ class BrewhouseFederate(Federate):
         # Plato of the liquor: dissolved extract over liquor water plus extract.
         water_kg = max(p.mlt.liters, 1.0)
         p.mlt.plato = 100.0 * p.dissolved_kg / (water_kg + p.dissolved_kg)
-        # Lauter runoff: valve-limited, no more than the free liquid. The wort
-        # leaves at the liquor's concentration, and the kettle gets all of it: the
-        # water and the extract (a liter of wort counts as a kilogram here).
+        # Lauter runoff: valve-limited, no more than the bed passes and than the free
+        # liquid. The wort leaves at the liquor's concentration, and the kettle gets
+        # all of it: the water and the extract (a liter of wort counts as a kilogram
+        # here).
         free = max(p.mlt.liters - p.grain_kg * ABSORPTION_L_KG, 0.0)
         extract = p.mlt.plato / 100.0
         p.runoff_lpm = min(
             self.num("mlt.runoff_valve_pct") / 100 * 40.0,
             free / (1.0 - extract) / dt * 60,
+            BED_HEAD_PSI / (BED_PSI_PER_LPM * p.compaction),
         )
         out = p.runoff_lpm / 60.0 * dt
         p.mlt.take(out * (1.0 - extract))
