@@ -388,7 +388,8 @@ Checked against `frangoteam/FUXA` at `56f97035` (the v1.3.6 release), the commit
   no setting that refuses decimals, so the graphic and the points table say "whole
   degrees" beside those setpoints. The fix is upstream (scale first, then convert).
   A setpoint written over Modbus can land one count low (20.4 becomes 20.39), because
-  that driver cuts the scaled value to an integer instead of rounding it.
+  that driver cuts the scaled value to an integer instead of rounding it
+  ([FUXA issue 2877](https://github.com/frangoteam/FUXA/issues/2877)).
 - Restored tags reach the disk late: `storage/sqlite/currentstorage.js` writes its
   queue every 5 s, and `close` does not write what is left.
 - Alarm permissions: `runtime/alarms/index.js` (`setAlarmAck`) and `runtime/index.js`

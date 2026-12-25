@@ -401,10 +401,12 @@ Until these land, the derived phenix container installs the forked
 - **HELICS: a federate that comes back.** Release 3.6.1 lets nobody join a
   federation that executes, so one lost federate or I/O module costs a new federation
   of all of them. `cm-federation` forms it by itself, with a pause of about half a minute
-  for the whole plant. Two more faults belong in a report: a refused joiner makes the
-  broker drop the core that registered first, and a killed core makes it stop
-  all traffic once 1000 messages wait for that core
-  ([§15.9](DESIGN.md#159-operations)). The phenix
+  for the whole plant. Two more faults ([§15.9](DESIGN.md#159-operations)) are in
+  3.6.1 and in 3.7.1, and are fixed on HELICS's main branch: a refused joiner makes the
+  broker drop the core that registered first
+  ([issue 2887](https://github.com/GMLC-TDC/HELICS/issues/2887)), and a killed core makes
+  it stop all traffic once 1000 messages wait for that core
+  ([issue 2877](https://github.com/GMLC-TDC/HELICS/issues/2877)). The phenix
   `helics` app already passes `--disconnect_on_lost_connection` to a broker
   that has the option, which 3.6.1 does not. When a release has it, run
   `sim/tests/test_helics.py` with it, and test both faults again. HELICS pull
@@ -438,6 +440,16 @@ Until these land, the derived phenix container installs the forked
 - **OpenPLC runtime:** a release with commit `5ff252e`, which bounds Snap7's reply
   to a read request, and a fix of the two write requests that crash it
   ([§19](DESIGN.md#19-risks-and-open-questions)).
+- **FUXA: a scaled value that lands one count low.** The Modbus driver cuts the scaled
+  value to an integer instead of rounding it, so 20.4 written with a divisor of 100
+  becomes 20.39. Reported on 2026-12-25
+  ([issue 2877](https://github.com/frangoteam/FUXA/issues/2877)).
+- **OpenDSS: a crash on a call from a second thread.** The library reads the environment
+  array that the C library has freed since. `sim/cherrymountain_sim/power.py` pins the
+  array (`_pin_environment`). Reported on 2026-12-25 to
+  [dss_capi](https://github.com/dss-extensions/dss_capi/issues/138), and to
+  [Free Pascal](https://gitlab.com/freepascal.org/fpc/source/-/work_items/42286), whose
+  runtime has the fault. Take the pin out when a release of OpenDSSDirect.py has a fix.
 - **SoH probes** for Modbus, BACnet, and OPC UA as first-class checks (a
   proposal).
 - **The e2e harness** entry for the ci slice, on the phenix fork's branch

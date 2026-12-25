@@ -302,7 +302,8 @@ def _pin_environment() -> None:
     frees the array when a new variable needs a larger one, and numpy adds a variable
     in the middle of OpenDSSDirect's import. So with the array on the heap (Python
     puts it there when no locale is set), the first call from a second thread read
-    freed memory: cm-viz's offline mode ended with a segmentation fault.
+    freed memory: cm-viz's offline mode ended with a segmentation fault
+    (https://github.com/dss-extensions/dss_capi/issues/138).
     """
     if _PINNED or not sys.platform.startswith("linux"):
         return
