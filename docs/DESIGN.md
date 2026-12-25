@@ -4247,9 +4247,10 @@ the simulation does not run.
   the phenix Image config has no field for another one. So `INSTALL_UPDATES`, the first
   script of every config and the same text in each, adds `noble-updates` and
   `noble-security`, upgrades, and removes the release kernel and the firmware for
-  physical devices. The packages are those of the day of the build. Universe packages can
-  stay without a fix: those of `xrdp` (`cm-ews`) and `mosquitto` (`cm-historian`) are
-  published only through Ubuntu Pro ([FUTURE_WORK.md](FUTURE_WORK.md#images-and-builds)).
+  physical devices. The packages are those of the day of the build. A package from
+  universe can stay without a fix: Ubuntu publishes the fixes for `xrdp` (`cm-ews`) and
+  `mosquitto` (`cm-historian`) only through Ubuntu Pro
+  ([FUTURE_WORK.md](FUTURE_WORK.md#images-and-builds)).
 - **Upstreaming.** Generic images (`cm-otsim`, `cm-openplc`, `cm-fuxa`) are
   candidates for upstreaming to sceptre-phenix-images.
 - **Documentation and lint.** `images/README.md` has one section per

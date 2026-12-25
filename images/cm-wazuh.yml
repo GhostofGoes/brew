@@ -2,8 +2,8 @@
 # Built from a noble minbase image with phenix image build. This is the stored
 # form of an image config (what `phenix config get image/cm-wazuh` prints), so
 # the POSTBUILD_* scripts below are verbatim copies of the defaults that
-# `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL
-# script is specific to this image.
+# `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL_*
+# scripts are ours.
 #   phenix config create images/cm-wazuh.yml
 #   phenix image build -o <dir> -c -x cm-wazuh
 #   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-wazuh.qc2
