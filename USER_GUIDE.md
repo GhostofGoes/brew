@@ -605,7 +605,7 @@ What you can do:
 | Change the speed of the line | Use the **Speed setpoint** box | Packaging |
 | Mark a vessel entry permit | `CEL.ENTRY.HS01.ENTRY` to `HS06`, `BH.ENTRY.HS01.ENTRY`, `HS02`. The Cellar and Brewhouse screens show which vessels are locked. Locked does not mean that the vessel is empty, vented, or safe to enter: the PLC takes a permit for a full vessel too | Cellar points, Brewhouse points |
 | Reset the CO₂ supply shutoff after a gas alarm or a failure of the gas detection | Press **Reset** in the CO₂ supply panel (`UTL.CO2.XC01.RESET`). The PLC accepts it after the detection relay is healthy for 60 s. An outage needs no reset: the detection has a battery for 24 hours, and the supply opens again when the generator runs | Utilities |
-| Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box (50 to 600). The demand alarm and the band on the bar stay at 250 kW, the design target. Use **Set** and **Clear** beside Brew day | Power |
+| Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box (50 to 600; 180 at the start). The demand alarm and the band on the bar stay at 180 kW, the design target. Use **Set** and **Clear** beside Brew day | Power |
 | Take the battery off line, or bring it back | Press **Off** or **On** beside the battery. The PLC remembers it over a restart | Power |
 | Close the main breaker after an overcurrent trip | Remove the cause, then press **Reset 52-M** | Power |
 
