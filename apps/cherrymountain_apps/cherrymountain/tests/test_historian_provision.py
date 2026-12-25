@@ -103,5 +103,7 @@ def test_the_first_setup_waits_until_influxdb_is_up(
     assert done.returncode == 0, done.stdout + done.stderr
     assert [s["bucket"] for s in influxdb.setup] == ["scada"]
     assert influxdb.setup[0]["retentionPeriodSeconds"] == 720 * 3600
+    # InfluxDB makes up a token when it gets none, and FUXA, Telegraf, and Grafana have this one.
+    assert influxdb.setup[0]["token"] == "token"
     assert "bucket create --name packtags --retention 720h" in calls.read_text()
     assert (tmp_path / "provisioned").exists()

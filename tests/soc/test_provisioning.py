@@ -505,6 +505,14 @@ STOCK_MANAGER_CONF: str = """<ossec_config>
 """
 
 
+def enrollment_password(tmp_path: Path) -> str:
+    """What the hook of either side wrote, with the mode of Wazuh's own files. (/var/ossec is 0750
+    in the packages, so the directory keeps the other users of a host out as well.)"""
+    path = tmp_path / "etc" / "authd.pass"
+    assert path.stat().st_mode & 0o777 == 0o640
+    return path.read_text()
+
+
 def run_manager_script(tmp_path: Path) -> str:
     (tmp_path / "etc").mkdir(exist_ok=True)
     conf = tmp_path / "etc" / "ossec.conf"
@@ -542,7 +550,7 @@ def test_the_manager_lets_a_restarted_agent_enroll_again(tmp_path: Path) -> None
     disconnected = auth.find("force/disconnected_time")
     assert disconnected is not None and disconnected.get("enabled") == "no"
     assert auth.findtext("force/after_registration_time") == "0"
-    assert (tmp_path / "etc" / "authd.pass").read_text() == "secret\n"
+    assert enrollment_password(tmp_path) == "secret\n"
     assert run_manager_script(tmp_path) == text
     assert text.count("<force>") == 1
 
@@ -780,7 +788,7 @@ def test_the_agent_enrolls_into_its_zone_group(tmp_path: Path) -> None:
     assert client.findtext("server/address") == "10.40.10.11"
     assert client.findtext("enrollment/groups") == "dmz"
     assert client.findtext("enrollment/port") == "1515"
-    assert (tmp_path / "etc" / "authd.pass").read_text() == "secret\n"
+    assert enrollment_password(tmp_path) == "secret\n"
     # A second boot changes nothing.
     assert run_agent_script(tmp_path, "dmz") == text
     assert text.count("<enrollment>") == 1
