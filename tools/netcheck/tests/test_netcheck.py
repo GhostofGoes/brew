@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -202,6 +203,26 @@ def test_the_mirror_copies_the_monitored_vlans(tree: Path, vlans: tuple[str, ...
         app["hosts"][0]["metadata"]["vlans"] = list(vlans)
 
     edit_yaml(scenario(tree), change)
+    assert has(run(tree), said)
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        (lambda app: app.update(hosts=[]), "must copy to malcolm"),
+        (lambda app: app["hosts"][0].update(hostname="wazuh"), "must copy to malcolm"),
+        (lambda app: app["hosts"][0]["metadata"].update(interface="IF1"), "interface must be mirror"),
+        (lambda app: app["hosts"][0]["metadata"].pop("setupOVS"), "needs setupOVS"),
+    ],
+    ids=["no host", "another host", "another interface", "no OVS"],
+)
+def test_the_mirror_reaches_the_capture_interface(
+    tree: Path, change: Callable[[dict[str, Any]], Any], said: str
+) -> None:
+    def edit(doc: dict[str, Any]) -> None:
+        change(next(a for a in doc["spec"]["apps"] if a["name"] == "mirror"))
+
+    edit_yaml(scenario(tree), edit)
     assert has(run(tree), said)
 
 

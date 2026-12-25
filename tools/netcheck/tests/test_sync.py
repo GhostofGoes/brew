@@ -273,6 +273,34 @@ def test_app_order_is_checked(variant: sync.Variant) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("old", "new", "said"),
+    [
+        ("hostProcesses:", "hostProcess:", "soh: hostProcess: Extra inputs are not permitted"),
+        ("Processes:\n        rio-cellar:", "Processes:\n        rio-celar:", "no host rio-celar in"),
+        ("dst: rio-cellar|IF0", "dst: rio-celar|IF0", "soh: no host rio-celar in"),
+    ],
+    ids=["a key", "a host", "a probe's host"],
+)
+def test_the_hand_written_checks_of_ci_are_read(old: str, new: str, said: str) -> None:
+    """ci has no overlay: its soh app is written in the scenario."""
+    ci: sync.Variant = sync.variants()["ci"]
+    text: str = ci.scenario.read_text(encoding="utf-8")
+    assert old in text
+    assert sync.check_apps(ci, text) == []
+    assert [p for p in sync.check_apps(ci, text.replace(old, new, 1)) if said in p]
+
+
+@pytest.mark.parametrize("key", ["customTests", "processes", "listeners"])
+def test_the_health_profile_of_an_app_is_read(key: str) -> None:
+    """phenix would run malcolm without its health check and say nothing."""
+    full: sync.Variant = sync.variants()["full"]
+    text: str = full.scenario.read_text(encoding="utf-8")
+    at: int = text.index("sohProfile:", text.index("- hostname: malcolm"))
+    wrong: str = text[:at] + text[at:].replace(f"{key}:", f"{key}x:", 1)
+    assert [p for p in sync.check_apps(full, wrong) if f"mirror malcolm sohProfile: {key}x: " in p]
+
+
 def test_unbalanced_markers_are_reported(variant: sync.Variant) -> None:
     variant.scenario.write_text(SCENARIO.replace("  # sync:end ot-sim\n", ""))
     problems: list[str] = sync.sync_scenario(variant, check=True)
