@@ -7,6 +7,7 @@ pytest session. The tests import the fixtures from here.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -27,6 +28,12 @@ def node_ip(nodes: dict[str, dict], hostname: str, interface: str = "IF0") -> st
         if iface["name"] == interface:
             return str(iface["address"])
     raise KeyError(f"{hostname} has no {interface}")
+
+
+def dnp3_outputs() -> dict[int, bool]:
+    """The binary outputs of rtu-der by index: True for one that trips a breaker."""
+    points = json.loads((ROOT / "topology" / "plant" / "generated" / "full" / "dnp3" / "rtu-der.json").read_text())["points"]
+    return {point["index"]: point["tag"].endswith("trip") for point in points if point["kind"] == "bo"}
 
 
 @pytest.fixture(scope="session")

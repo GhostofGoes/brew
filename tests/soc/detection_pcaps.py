@@ -361,6 +361,31 @@ def two_breaker_requests_pcap(path: Path) -> tuple[int, int]:
     return ports[0], ports[1]
 
 
+def operations_pcap(path: Path, outputs: dict[int, bool]) -> dict[int, set[int]]:
+    """Each S7comm function that changes what a PLC runs, from scada-fuxa and from the EWS, and
+    a CROB on each binary output of rtu-der (``outputs``: does it trip a breaker?) with an index
+    of 1 and of 2 bytes. Returns the sids to expect by source port."""
+    b: Builder = Builder()
+    expected: dict[int, set[int]] = {}
+    # Request download, download block, download ended, PLC control (start), PLC stop.
+    for function in (0x1A, 0x1B, 0x1C, 0x28, 0x29):
+        for client, alerts in (("10.20.30.10", {9000112}), ("10.20.30.12", set())):
+            b.tcp(client, "10.20.10.13", 102, s7(function, bytes(7)))
+            expected[b.port] = alerts
+    # Setup communication and Read Var, with which FUXA polls plc-packaging.
+    for function in (0xF0, 0x04):
+        b.tcp("10.20.30.10", "10.20.10.13", 102, s7(function, bytes(7)))
+        expected[b.port] = set()
+    crob: bytes = bytes([0x41, 0x01]) + struct.pack("<II", 100, 100) + bytes([0x00])
+    for index, trips in outputs.items():
+        for sid, one_point in ((9000138, bytes([0x17, 0x01, index])), (9000139, struct.pack("<BHH", 0x28, 1, index))):
+            request: bytes = bytes([0xC1, 0xC1, 5, 0x0C, 0x01]) + one_point + crob
+            b.tcp("192.0.2.10", "10.20.15.10", 20000, dnp3_frame(0xC4, 4, 3, request))
+            expected[b.port] = {9000137, sid} if trips else {9000137}
+    wrpcap(str(path), b.packets)
+    return expected
+
+
 def mirror_plan() -> dict[ipaddress.IPv4Network, int]:
     """Network -> a VLAN number, for the VLANs the mirror app listens on
     (scenario-full.yml) with the subnets the topologies give them. The numbers are

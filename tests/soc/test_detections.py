@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import shutil
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from soc_paths import INJECTS, node_ip, repo, topology_nodes  # noqa: F401 (the fixtures are used by name)
+from soc_paths import INJECTS, dnp3_outputs, node_ip, repo, topology_nodes  # noqa: F401 (the fixtures are used by name)
 
 MALCOLM: Path = INJECTS / "malcolm"
 RULES: Path = MALCOLM / "cherrymountain.rules"
@@ -22,18 +23,36 @@ def rule_lines() -> list[str]:
     return [line for line in RULES.read_text().splitlines() if line.startswith(("alert", "drop"))]
 
 
-def addresses(text: str) -> set[str]:
-    return set(re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", text))
+def field_interfaces(nodes: dict[str, dict]) -> list[dict]:
+    """Every interface on a FIELD-* or DERLINK VLAN in the topology (DESIGN.md 10.2)."""
+    return [
+        iface
+        for node in nodes.values()
+        for iface in node.get("network", {}).get("interfaces", [])
+        if str(iface.get("vlan", "")).startswith("FIELD-") or iface.get("vlan") == "DERLINK"
+    ]
 
 
-def field_inventory(nodes: dict[str, dict]) -> set[str]:
-    """Every address on a FIELD-* or DERLINK VLAN in the topology (DESIGN.md 10.2)."""
-    out: set[str] = set()
-    for node in nodes.values():
-        for iface in node.get("network", {}).get("interfaces", []):
-            if str(iface.get("vlan", "")).startswith("FIELD-") or iface.get("vlan") == "DERLINK":
-                out.add(str(iface["address"]))
-    return out
+def network(interface: dict) -> str:
+    return str(ipaddress.ip_network(f"{interface['address']}/{interface['mask']}", strict=False))
+
+
+def zone(nodes: dict[str, dict], hostname: str) -> str:
+    """The network of a host's first interface."""
+    return network(nodes[hostname]["network"]["interfaces"][0])
+
+
+def in_order(members: str) -> str:
+    """An address or a port of a rule's header, or a list of them, in one order: `![b,a]` is `![a,b]`."""
+    negation = "!" if members.startswith("!") else ""
+    return f"{negation}[{','.join(sorted(members.removeprefix('!').strip('[]').split(',')))}]"
+
+
+def zeek_constant(name: str) -> set[str]:
+    """The members of a set that the Zeek script defines, or its one value."""
+    value = re.search(rf"const {name}: [^=]+= (?:\{{(.*?)\}}|(\S+)) &redef;", ZEEK.read_text(), re.S)
+    assert value, f"no constant {name}"
+    return {member.strip() for member in (value[1] or value[2]).split(",") if member.strip()}
 
 
 def test_every_rule_has_a_unique_custom_sid() -> None:
@@ -63,50 +82,88 @@ def test_the_tcp_rules_test_no_direction() -> None:
 
 
 def test_the_field_inventory_matches_the_topology(topology_nodes: dict[str, dict]) -> None:
-    expected = field_inventory(topology_nodes)
+    expected = {str(iface["address"]) for iface in field_interfaces(topology_nodes)}
     assert len(expected) == 17, expected
     rule = next(line for line in rule_lines() if "sid:9000140;" in line)
     negated = set(re.findall(r"!(\d+\.\d+\.\d+\.\d+)", rule))
     assert negated == expected
-    zeek = ZEEK.read_text()
-    block = zeek[zeek.index("const field_inventory"):]
-    block = block[: block.index("} &redef;")]
-    assert addresses(block) == expected
+    assert zeek_constant("field_inventory") == expected
 
 
-def test_the_bbmds_match_the_topology(topology_nodes: dict[str, dict]) -> None:
-    ot_svc = node_ip(topology_nodes, "ot-svc")
-    bas_bbmd = node_ip(topology_nodes, "bas-bbmd")
+def test_every_rule_names_its_hosts_and_its_port(topology_nodes: dict[str, dict]) -> None:
+    """A host too many in a `![...]` source is a blind spot, and one too few alerts on normal
+    traffic: plc-utilities, for example, writes its RIO every scan. The pcaps have one host and
+    one port per rule and show neither."""
+
+    def host(name: str, interface: str = "IF0") -> str:
+        return node_ip(topology_nodes, name, interface)
+
+    def but(*hosts: str) -> str:
+        return f"![{','.join(hosts)}]"
+
+    scada, ews, ot_svc, bas_fuxa = host("scada-fuxa"), host("ews"), host("ot-svc"), host("bas-fuxa")
+    jump, derms, tunnel = host("dmz-jump"), host("utility-derms"), "10.99.0.0/24"
+    ctrl, bas = zone(topology_nodes, "plc-cellar"), zone(topology_nodes, "bas-fuxa")
+    masters = [host(name, "IF1") for name in topology_nodes if name.startswith(("plc-", "rtu-"))]
+    bbmds_only = (but(ot_svc, host("bas-bbmd")), "any", "47808")
+    expected: dict[int, tuple[str, str, str]] = {
+        9000110: (but(scada, ews, *masters), "any", "502"),
+        9000111: (but(scada, ews), "any", "102"),
+        9000112: (but(ews), "any", "102"),
+        9000113: (but(bas_fuxa, ews), "any", "47808"),
+        9000114: (but(bas_fuxa, ews), "any", "47808"),
+        9000115: ("any", "any", "47808"),
+        9000116: ("any", "any", "47808"),
+        **dict.fromkeys(range(9000120, 9000126), bbmds_only),
+        9000126: (but(scada, ews, ot_svc, bas), bas, "47808"),
+        9000127: (bas, but(scada, ews, ot_svc, bas), "47808"),
+        **dict.fromkeys(range(9000130, 9000134), (but(derms), "any", "any")),
+        **dict.fromkeys(range(9000134, 9000138), (derms, "any", "any")),
+        9000138: ("any", "any", "any"),
+        9000139: ("any", "any", "any"),
+        9000141: (but(scada, ews), host("plc-brewhouse"), "4840"),
+        9000142: (but(scada, ews), host("plc-brewhouse"), "4840"),
+        9000143: ("any", host("relay-main"), "23"),
+        9000150: (but(ews), ctrl, "8443"),
+        9000151: (ews, ctrl, "8443"),
+        9000160: ("any", host("dmz-vpn"), "51820"),
+        9000161: (tunnel, jump, "443"),
+        9000162: (tunnel, but(jump), "any"),
+        9000163: (jump, ews, "[3389,22]"),
+        9000164: (but(jump), ews, "[3389,22]"),
+        9000165: ("any", but(ews), "22"),
+        9000170: (but(host("plc-utilities", "IF1")), host("rio-utilities"), "502"),
+        9000171: ("any", ctrl, "502"),
+        9000172: (but(scada), host("plc-utilities"), "502"),
+        9000173: (but(scada), host("plc-cellar"), "502"),
+    }
+    headers: dict[int, list[str]] = {}
     for line in rule_lines():
-        if 'msg:"CM BACnet' in line and "from a host other than the BBMDs" in line:
-            assert f"![{ot_svc},{bas_bbmd}]" in line, line[:90]
-    zeek = ZEEK.read_text()
-    assert f"const bbmd_hosts: set[addr] = {{ {ot_svc}, {bas_bbmd} }}" in zeek
+        _action, _protocol, source, _any, _arrow, destination, port = line.partition(" (")[0].split()
+        headers[int(SID.search(line)[1])] = [in_order(source), in_order(destination), in_order(port)]  # type: ignore[index]
+    del headers[9000140]  # the field inventory has a test of its own
+    assert headers == {sid: [in_order(part) for part in parts] for sid, parts in expected.items()}
 
 
-def test_the_clients_match_the_topology(topology_nodes: dict[str, dict]) -> None:
-    scada = node_ip(topology_nodes, "scada-fuxa")
-    ews = node_ip(topology_nodes, "ews")
-    bas_fuxa = node_ip(topology_nodes, "bas-fuxa")
-    modbus = next(line for line in rule_lines() if "sid:9000110;" in line)
-    assert scada in modbus and ews in modbus
-    s7 = next(line for line in rule_lines() if "sid:9000111;" in line)
-    assert f"![{scada},{ews}]" in s7
-    bacnet = next(line for line in rule_lines() if "sid:9000113;" in line)
-    assert f"![{bas_fuxa},{ews}]" in bacnet
-    assert scada not in bacnet.split("->")[0]
-    zeek = ZEEK.read_text()
-    assert f"const bacnet_writers: set[addr] = {{ {bas_fuxa}, {ews} }}" in zeek
-    assert f"const ews_host: addr = {ews}" in zeek
-
-
-def test_the_vendor_path_matches_the_topology(topology_nodes: dict[str, dict]) -> None:
-    jump = node_ip(topology_nodes, "dmz-jump")
-    vpn = node_ip(topology_nodes, "dmz-vpn")
-    text = RULES.read_text()
-    assert f"-> {vpn} 51820" in text
-    assert f"-> {jump} 443" in text
-    assert f"10.99.0.0/24 any -> !{jump} any" in text
+def test_the_lists_of_the_zeek_script_match_the_topology(topology_nodes: dict[str, dict]) -> None:
+    scada, ews, ot_svc, bas_fuxa, bas_bbmd, jump = (
+        node_ip(topology_nodes, name) for name in ("scada-fuxa", "ews", "ot-svc", "bas-fuxa", "bas-bbmd", "dmz-jump")
+    )
+    expected: dict[str, set[str]] = {
+        "bbmd_hosts": {ot_svc, bas_bbmd},
+        "bacnet_writers": {bas_fuxa, ews},
+        "bacnet_ops_peers": {scada, ews, ot_svc},
+        "bacnet_ops_net": {zone(topology_nodes, "ews")},
+        "bacnet_bas_net": {zone(topology_nodes, "bas-fuxa")},
+        "field_nets": {network(interface) for interface in field_interfaces(topology_nodes)},
+        "ews_host": {ews},
+        "jump_host": {jump},
+        "vendor_ports": {"3389/tcp", "22/tcp"},
+        "plc_rest_port": {"8443/tcp"},
+        "dnp3_breaker_indexes": {str(index) for index, trips in dnp3_outputs().items() if trips},
+        "nobody": {"set()"},
+    }
+    assert {name: zeek_constant(name) for name in expected} == expected
 
 
 def test_life_safety_addresses_match_plantgen(repo: Path) -> None:
@@ -127,7 +184,15 @@ def test_life_safety_addresses_match_plantgen(repo: Path) -> None:
         assert f"$server=10.20.10.12, $fc=1, $address={address}," in zeek
     assert '$server=10.20.10.15, $fc=1, $address=10, $name="load_shed"' in zeek
     assert '$server=10.20.10.14, $fc=1, $address=10, $name="co2_shutoff"' in zeek
-    assert "$first=35, $last=40" in zeek and "$first=12, $last=12" in zeek
+    watched = re.findall(r"\[\$server=(\S+), \$first=(\d+), \$last=(\d+), \$writers=(.+),\n", zeek)
+    assert sorted(watched) == sorted(
+        [
+            ("10.20.14.10/32", str(valve["otsim_register"]), str(valve["otsim_register"]), "set(10.20.14.1)"),
+            ("10.20.10.0/24", "800", "65535", "nobody"),
+            ("10.20.10.14/32", "12", "12", "set(10.20.30.10)"),
+            ("10.20.10.12/32", str(permits[0]), str(permits[-1]), "set(10.20.30.10)"),
+        ]
+    )
     # Suricata counts Modbus addresses from 1 (modbus-keyword.rst), and the ends of a
     # range are not in it. The RIO output image starts at %QX100.0, coil 800.
     assert by_tag["CEL.FV101.TV01.CMD"]["slave_pdu_address"] == 800
