@@ -419,7 +419,7 @@ async function tick(now) {
   // FUXA writes restored tags to its disk about every 5 s, and not when it stops. A Start
   // or a Reset goes to the PLC only when the step that sends it is on the disk: a FUXA
   // stopped just after it comes back to a step that fits what the PLC did, and does not
-  // run a finished phase again.
+  // run a finished phase again or go on with an aborted batch.
   function stored() { return now - S.t_step >= T.store_s; }
 
   async function startPhase(ph) {
@@ -539,7 +539,7 @@ async function tick(now) {
   async function abortReset() {
     if (P.state === P_IDLE) { finishAbort(); return; }
     if (plcActive()) { S.step = ABORTING; S.t_step = now; return; }
-    await plcCmd(C_RESET);
+    if (stored()) { await plcCmd(C_RESET); }
     if (now - S.t_step > T.handshake_s) { S.alm_plc = 1; }
   }
 

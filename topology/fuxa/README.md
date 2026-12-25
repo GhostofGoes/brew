@@ -191,7 +191,9 @@ by the builder and embedded in the script, so changing the recipe and running
 restart resumes the batch where it was; the Batch view shows those tags. FUXA writes
 them to its disk every 5 s and not when it stops, so the engine sends a Start or a Reset
 only when the step before it is 8 s old (`store_s`): what FUXA restores then never
-trails the PLC by a phase. This costs about 16 s a phase.
+trails the PLC by a phase. This costs about 16 s a phase. A button pressed in the last
+seconds before FUXA stops can be lost with it, so look at the Status line after a
+restart.
 
 **Operator, on the Batch view** (the buttons write `BATCH.CMD`; the engine takes
 the command and clears it):
@@ -252,7 +254,7 @@ FUXA's script API and a simulator of plc-brewhouse and the cellar's status:
 python3 -m pytest topology/fuxa/tests         # from the repository root
 ```
 
-`test_batch_engine.py` runs 36 scenarios (an unattended brew, a double brew day,
+`test_batch_engine.py` runs 37 scenarios (an unattended brew, a double brew day,
 Hold and Restart, Abort at every moment around a Start and while the PLC or its link
 does not answer, a phase that never completes, no fermenter at the start or at
 knockout, refused starts, a lost link, a PLC or FUXA restart, a panel counter that

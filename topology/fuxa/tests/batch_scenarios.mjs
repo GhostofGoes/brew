@@ -702,6 +702,29 @@ export const scenarios = {
     }
   },
 
+  // FUXA stops at any second after an Abort at the end of a phase. What it has on its disk
+  // may be older than the Abort, but once the PLC is Idle the batch does not go on.
+  async fuxa_stop_after_an_abort(project) {
+    let idle = 0;
+    for (let after = 2; after <= 24; after += 2) {
+      await using(project, {}, async (r) => {
+        r.plant.request(1);
+        await r.until(() => r.plc.active === 2 && r.plc.reg.state === 5, 4 * HOUR, 'HLT_HEAT to complete');
+        await r.until(() => r.tag('BATCH.STEP') === 4, 60, 'the RESET step');
+        await r.run(4);
+        r.press('abort');
+        await r.run(after);
+        if (r.plc.reg.state !== 0) { return; }
+        idle += 1;
+        await r.restartFuxa({ restore: true, down: 5 });
+        await r.run(120);
+        assert.equal(r.state, ABORTED, `stopped ${after} s after the Abort`);
+        assert.deepEqual(r.phases(), [1, 2], `stopped ${after} s after the Abort`);
+      });
+    }
+    assert.ok(idle > 0, 'some stops came after the abort was done');
+  },
+
   // A first boot: nothing was stored, the tags stay null, and the engine starts them at 0.
   async first_boot_initialises_the_state(project) {
     await using(project, {}, async (r) => {
