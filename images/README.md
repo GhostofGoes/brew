@@ -332,8 +332,9 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   client and server differ (CVE-2026-68904). The other npm dependencies
   follow FUXA's lockfile, except for five that have known flaws there
   (`socket.io-parser`, `engine.io`, `socket.io-adapter`, `ws`, and `body-parser`): the
-  build updates them. Those and what the lockfile does not hold (`nodes7` and the
-  plugins' own dependencies) resolve as of `NPM_BEFORE`, so a later build gets the same
+  build updates them. Node-RED holds two copies of `ws` 7.5.10 of its own, which stay;
+  the range does not start it (`nodeRedEnabled: false`). The five and what the lockfile does not hold
+  (`nodes7` and the plugins' own dependencies) resolve as of `NPM_BEFORE`, so a later build gets the same
   packages. The lockfile names two third-party mirrors for a third of the packages;
   the build rewrites those URLs, so every package comes from `registry.npmjs.org`.
   `sqlite3` and `node-snap7` then fetch a prebuilt binary from GitHub, or compile.
