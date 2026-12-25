@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 import textwrap
 from collections.abc import Iterable
@@ -460,13 +461,17 @@ VIEW_LABEL_CHARS: int = 42
 
 def view_label(tag: PlantTag) -> str:
     """A tag's label, cut to what fits in front of its value: a value with a long
-    unit ("30.0 bottles/min") reaches further left than a bare number. The cut
-    is between words (a word cut short reads as a misspelling)."""
+    unit ("30.0 bottles/min") reaches further left than a bare number. A remark in
+    parentheses, or behind a colon, goes first. After that the cut is between words (a
+    word cut short reads as a misspelling)."""
     room: int = VIEW_LABEL_CHARS
     if is_analog(tag) and tag.units:
         # 12 px label text is about 6.2 px a character, 14 px value text about 7.5
         room = min(room, int((VIEW_VALUE_X - 8 - 7.5 * (7 + len(tag.units))) / 6.2))
-    return textwrap.shorten(tag.label, room, placeholder=" ...")
+    label: str = tag.label
+    if len(label) > room:
+        label = re.split(r" \(|: ", label, maxsplit=1)[0]
+    return textwrap.shorten(label, room, placeholder=" ...")
 
 
 def s7_address(plc_iec: str) -> tuple[str, str]:

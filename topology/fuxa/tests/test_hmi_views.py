@@ -233,6 +233,70 @@ def test_the_building_hmi_commands_the_purge_fans_and_the_horns() -> None:
     assert commanded == {"FAC.VENT.FAN01.CMD", "FAC.VENT.FAN02.CMD", "FAC.VENT.XA01.CMD"}
 
 
+def strokes(project: dict[str, Any], view: str, values: dict[str, float]) -> dict[str, str]:
+    """Each wire of a view (by the tag it follows and its place) and the color it shows
+    with these values; a wire that a dead source hides shows the color over it."""
+    names: dict[str, str] = {t["id"]: t["name"] for d in project["devices"].values() for t in d["tags"].values()}
+    shown: dict[str, str] = {}
+    screen: dict[str, Any] = next(v for v in project["hmi"]["views"] if v["name"] == view)
+    for key, item in screen["items"].items():
+        ranges: list[dict[str, Any]] = item["property"].get("ranges") or []
+        if item["type"] != "svg-ext-shapes-path" or not any("stroke" in r for r in ranges):
+            continue
+        tag: str = names[item["property"]["variableId"]]
+        path = re.search(rf'<path[^>]*id="{re.escape(key)}"[^>]*>', screen["svgcontent"])
+        assert path, key
+        place = re.search(r' d="([^"]+)"', path[0])
+        assert place, key
+        color: str = next(r["stroke"] for r in ranges if r["min"] <= values[tag] <= r["max"])
+        if color != "rgba(0,0,0,0)":
+            shown[place[1]] = color
+    return shown
+
+
+LIVE_PLANT: dict[str, float] = {
+    "PWR.GEN.ZS02.PV": 1, "PWR.MAIN.ET01.PV": 478.0, "PWR.MAIN.ZS01.PV": 1, "PWR.MAIN.ZS02.PV": 1,
+    "PWR.MAIN.ZS03.PV": 1, "PWR.MAIN.ZS04.PV": 1, "PWR.PV.ZS01.PV": 1, "PWR.BESS.ZS01.PV": 1,
+    "PWR.GEN.YS01.PV": 0, "PWR.GEN.JT02.PV": 14.0,
+}
+
+
+@pytest.mark.parametrize("view", ["Power", "Overview"])
+def test_a_wire_is_dark_only_while_it_is_live(view: str) -> None:
+    """In an outage every breaker of the plant stays closed, and the whole one-line was
+    drawn as live, with 0 V at the service."""
+    project: dict[str, Any] = build_project("full")
+    normal = strokes(project, view, LIVE_PLANT)
+    dark: str = next(iter(normal.values()))
+    pale: str = next(c for c in normal.values() if c != dark)
+    assert list(normal.values()).count(pale) == 1, "only the generator's line"
+    outage = strokes(project, view, {**LIVE_PLANT, "PWR.GEN.ZS02.PV": 0, "PWR.MAIN.ET01.PV": 0.0,
+                                     "PWR.PV.ZS01.PV": 0, "PWR.BESS.ZS01.PV": 0, "PWR.GEN.YS01.PV": 1})
+    # the generator's line, and on the Power view the one from the transfer switch to EP-1
+    assert list(outage.values()).count(dark) == (2 if view == "Power" else 1)
+    shed = strokes(project, view, {**LIVE_PLANT, "PWR.MAIN.ZS02.PV": 0})
+    assert list(shed.values()).count(pale) == (2 if view == "Power" else 1), "and an open feeder's"
+
+
+def test_a_batch_alarm_has_a_lamp_beside_its_text() -> None:
+    """Five sentences such as "Phase timed out, batch held" stood on the Brewhouse view
+    with nothing that said they were not true."""
+    project: dict[str, Any] = build_project("full")
+    ids: dict[str, str] = {t["name"]: t["id"] for t in project["devices"]["0"]["tags"].values()}
+    view: dict[str, Any] = next(v for v in project["hmi"]["views"] if v["name"] == "Brewhouse")
+    lamps: set[str] = {i["property"]["variableId"] for i in view["items"].values() if i["type"] == "svg-ext-gauge_semaphore"}
+    assert {ids[f"BATCH.ALM_{a}"] for a in ("TIMEOUT", "PLC", "ENGINE", "NOFV", "REFUSED")} <= lamps
+
+
+def test_a_long_label_loses_its_remark_first() -> None:
+    """The points tables cut "FV-101 profile stage (0 empty, 1 fermenting, ...)" in the
+    middle of its remark: more than a hundred labels ended so."""
+    views: list[dict[str, Any]] = build_project("full")["hmi"]["views"]
+    texts: list[str] = [t for v in views for t in re.findall(r">([^<>]+)</text>", v["svgcontent"])]
+    assert "FV-101 profile stage" in texts
+    assert not [t for t in texts if "(" in t and t.endswith("...")]
+
+
 def test_a_link_opens_a_view_that_exists(built: tuple[str, str, dict[str, Any]]) -> None:
     _variant, _host, project = built
     view_ids: set[str] = {v["id"] for v in project["hmi"]["views"]}

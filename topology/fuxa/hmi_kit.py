@@ -89,6 +89,8 @@ FONT: Final[str] = "sans-serif"
 #: "Any value beyond this" in a range (FUXA compares numbers, so an open range
 #: is written with a far end).
 FAR: Final[float] = 1.0e9
+#: A stroke that draws nothing (FUXA sets it as the shape's attribute).
+CLEAR: Final[str] = "rgba(0,0,0,0)"
 #: The side of an alarm flag, in pixels.
 FLAG: Final[int] = 14
 #: Minutes a trend shows.
@@ -96,6 +98,15 @@ TREND_MINUTES: Final[int] = 60
 
 Json = dict[str, Any]
 Alarm = dict[str, Any]
+
+
+def text_width(text: str, size: float) -> float:
+    """About how wide a text is in the views' font (Arial's metrics), in px."""
+    def em(char: str) -> float:
+        if char in "iljtfrI.,:;'|!()[] -/":
+            return 0.30
+        return 0.85 if char in "mwMW%" else 0.70 if char.isupper() else 0.55
+    return size * sum(em(char) for char in text)
 
 
 class Screen(NamedTuple):
@@ -590,16 +601,22 @@ class Canvas(ViewBuilder):
                             "fill": WHITE, "stroke": INK, "stroke-width": 1.5},
                    f"{tag_name} breaker", tag_name=tag_name, ranges=self._on_off(tag_name, MEDIA["power"], WHITE))
 
-    def wire(self, points: list[tuple[float, float]], tag_name: str | None = None, width: float = 4) -> None:
-        """A conductor: dark while the tag says it is live, pale while it is not."""
+    def wire(self, points: list[tuple[float, float]], tag_name: str, above: float = 0.5, width: float = 4,
+             source: tuple[str, float] | None = None) -> None:
+        """A conductor: dark while the tag (a closed switch, a voltage) is over ``above``,
+        so while it is live, and pale while it is not. A shape follows one tag, so a wire
+        behind a switch has its ``source`` too, a (tag, limit): a second line hides it
+        while the source is dead."""
         d: str = "M" + " L".join(f"{x:g} {y:g}" for x, y in points)
-        if tag_name is None:
-            self.path(d, stroke=MEDIA["power"], width=width)
-            return
-        self.shape("path", {"d": d, "fill": "none", "stroke": MEDIA["power"], "stroke-width": width,
-                            "stroke-linecap": "round", "stroke-linejoin": "round"},
-                   f"{tag_name} wire", tag_name=tag_name,
-                   ranges=[{"min": -FAR, "max": 0.5, "stroke": RULE}, {"min": 0.5 + 1.0e-6, "max": FAR, "stroke": MEDIA["power"]}])
+        style: Json = {"d": d, "fill": "none", "stroke-width": width, "stroke-linecap": "round",
+                       "stroke-linejoin": "round"}
+        live: str = MEDIA["power"]
+        self.shape("path", {**style, "stroke": live}, f"{tag_name} wire", tag_name=tag_name,
+                   ranges=[{"min": -FAR, "max": above, "stroke": RULE}, {"min": above + 1.0e-6, "max": FAR, "stroke": live}])
+        if source:
+            name, limit = source
+            self.shape("path", {**style, "stroke": CLEAR}, f"{name} dead behind {tag_name}", tag_name=name,
+                       ranges=[{"min": -FAR, "max": limit, "stroke": RULE}, {"min": limit + 1.0e-6, "max": FAR, "stroke": CLEAR}])
 
     def pipe_run(self, points: list[tuple[float, float]], medium: str, width: float = 5,
                  flow: str | None = None, above: float = 0.5) -> None:
@@ -715,7 +732,7 @@ class Canvas(ViewBuilder):
         lx: float = x + w - 12
         for _tag, legend, color in reversed(series):
             self.label(lx, y + 17, legend, size=10, color=INK, anchor="end")
-            lx -= len(legend) * 5.8 + 5
+            lx -= text_width(legend, 10) + 5
             self.path(f"M{lx - 12:g} {y + 13:g} L{lx:g} {y + 13:g}", stroke=color, width=3)
             lx -= 24
         key: str = self.key("trend", heading)
