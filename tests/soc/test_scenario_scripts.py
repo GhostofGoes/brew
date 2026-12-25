@@ -206,8 +206,9 @@ def test_every_cc_validator_passes_good_output_and_fails_bad_output(tmp_path: Pa
 def _check_the_line(answers: list[tuple[int, int]], tmp_path: Path, *shorter: tuple[str, str]) -> tuple[str, subprocess.CompletedProcess[str]]:
     """The output of the ``line-running`` step, and its validator's verdict on it. The step runs as
     it stands in the scenario, with no pause between two looks and the limits that ``shorter``
-    replaces, against a stand-in for rio-packaging: it answers only the request for the points that the register map gives the filler's state and
-    stop reason, with one answer after the other, the last one for ever."""
+    replaces, against a stand-in for rio-packaging: it answers only the request for the points that
+    the register map gives the filler's state and stop reason, with one answer after the other, the
+    last one for ever."""
     (step,) = [c for name, _, c in _cc_commands() if name == "line-running"]
     with (ROOT / "topology/plant/generated/full/registers.csv").open(encoding="utf-8") as registers:
         rows = {r["tag"]: r for r in csv.DictReader(registers)}
@@ -258,6 +259,21 @@ def test_the_line_check_waits_until_the_filler_runs(answers: list[tuple[int, int
     assert verdict.returncode == 0, verdict.stderr
 
 
+#: The limits of the step in seconds, not minutes: the whole wait, and that for a stopped line.
+IN_SECONDS: tuple[tuple[str, str], ...] = ((">= 1200", ">= 3"), (">= 600", ">= 0.5"))
+
+
+def test_a_line_that_stops_after_a_long_jam_gets_the_time_to_start_again(tmp_path: Path) -> None:
+    """The time that a stopped line gets counts from its stop: a stop late in the wait failed the
+    run at once, although the operator starts the line again."""
+    jam: list[tuple[int, int]] = [(11, 10)] * 100  # 10 ms and more each: past the limit of a stop
+    began: float = time.monotonic()
+    output, verdict = _check_the_line([*jam, (2, 50), (2, 50), (15, 0), (4, 0), (3, 0), (6, 0)], tmp_path, *IN_SECONDS)
+    assert time.monotonic() - began > 0.5
+    assert output.splitlines()[-1] == "filler EXECUTE", output
+    assert verdict.returncode == 0, verdict.stderr
+
+
 @pytest.mark.parametrize(
     ("answers", "says"),
     [
@@ -269,13 +285,13 @@ def test_the_line_check_waits_until_the_filler_runs(answers: list[tuple[int, int
 )
 def test_the_line_check_fails_with_the_cause_when_the_line_stays_down(answers: list[tuple[int, int]], says: str, tmp_path: Path) -> None:
     began: float = time.monotonic()
-    output, verdict = _check_the_line(answers, tmp_path, ("else 1200", "else 1.5"), ("(300 if", "(0.3 if"))
+    output, verdict = _check_the_line(answers, tmp_path, *IN_SECONDS)
     assert output.splitlines()[0] == f"waiting for the line: {says}"
     assert len(output.splitlines()) == 2, "one line for each state"
     assert verdict.returncode == 1
     assert verdict.stderr.startswith("The packaging line did not run for 0 minutes (") and says in verdict.stderr
     if answers[0][0] == 11:
-        assert time.monotonic() - began >= 1.5, "a jam gets the long wait"
+        assert time.monotonic() - began >= 3, "a jam gets the long wait"
 
 
 def test_the_plc_tool_runs_as_a_technician() -> None:
