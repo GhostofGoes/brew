@@ -88,10 +88,11 @@ def series_colors(tokens_json: Path) -> list[str]:
 
 
 def line_color(regex: str, color: str, dashed: bool = False) -> dict[str, Any]:
-    """A Grafana field override: the series whose name matches ``regex`` (``byRegexp``,
-    a match anywhere in the display name) are drawn in ``color``, dashed if asked.
+    """A Grafana field override: the series whose name matches ``regex`` are drawn in
+    ``color``, dashed if asked. Grafana holds a bare pattern (``byRegexp``) against the
+    whole display name; one between slashes, ``/.../``, matches anywhere in it.
     ``fixedColor`` and ``custom.lineStyle`` are the ids Grafana's own panels use
-    (12.4.14, ``public/build``)."""
+    (13.3.4, ``public/build``)."""
     properties: list[dict[str, Any]] = [
         {"id": "color", "value": {"mode": "fixed", "fixedColor": color}}
     ]

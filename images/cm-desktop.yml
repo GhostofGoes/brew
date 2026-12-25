@@ -60,6 +60,7 @@ spec:
   - xubuntu-desktop
   release: noble
   script_order:
+  - INSTALL_UPDATES
   - POSTBUILD_GUI
   - POSTBUILD_NO_ROOT_PASSWD
   - POSTBUILD_PHENIX_HOSTNAME
@@ -124,6 +125,18 @@ spec:
       cat > /etc/chromium.d/cm-range <<'EOF'
       export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --disable-gpu --disable-dev-shm-usage --password-store=basic --disable-features=Translate"
       EOF
+      # Xubuntu's own browser and mail program, firefox and thunderbird, are stubs on
+      # noble that ask for a snap the image does not have. They go, and Chromium takes
+      # their place behind the menu's Web Browser entry and every link (as in cm-ews).
+      apt-get purge -y firefox thunderbird
+      for name in x-www-browser gnome-www-browser; do
+        update-alternatives --install "/usr/bin/$name" "$name" /usr/bin/chromium 200
+      done
+      for helpers in /etc/xdg/xfce4/helpers.rc /etc/xdg/xdg-xubuntu/xfce4/helpers.rc; do
+        sed -i -e 's/^WebBrowser=.*/WebBrowser=chromium/' -e '/^MailReader=/d' "$helpers"
+        grep -q '^WebBrowser=chromium$' "$helpers"
+      done
+      test "$(readlink -f /usr/bin/x-www-browser)" = "$(readlink -f /usr/bin/chromium)"
 
       # Nobody is at the console to unlock a screen or wake a display: the desktops log
       # in as root with no password, so a lock screen could never be passed.
@@ -176,6 +189,41 @@ spec:
       apt-get update
       apt-get install -y --no-install-recommends "wazuh-agent=$WAZUH_VERSION"
       systemctl disable wazuh-agent.service
+    INSTALL_UPDATES: |
+      # --------------------------------------------- Ubuntu update pockets ---------------------------------------------
+      # The same script in every image config, and the first of script_order: it upgrades
+      # before another script edits a file that a package owns. debootstrap installs from
+      # one suite, the release pocket (April 2024), so add -updates and -security from the
+      # mirror that it wrote and upgrade from them. Each later apt-get in the build, the
+      # grub step of vmdb2 included, takes its packages from these pockets too.
+      export DEBIAN_FRONTEND=noninteractive
+      read -r kind mirror suite components < /etc/apt/sources.list
+      test "$kind" = deb
+      test "$suite" = "$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)"
+      test -n "$components"
+      cat > /etc/apt/sources.list.d/ubuntu.sources <<EOF
+      Types: deb
+      URIs: $mirror
+      Suites: $suite $suite-updates $suite-security
+      Components: $components
+      Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+      EOF
+      echo '# The Ubuntu sources are in /etc/apt/sources.list.d/ubuntu.sources' > /etc/apt/sources.list
+      apt-get update
+      # The kernel package depends on linux-firmware: 475 MB, and about 660 MB after an
+      # upgrade, for physical devices. A VM uses none of it, and this empty package of the
+      # update pocket takes its place.
+      apt-get install -y --no-install-recommends linux-firmware-minimal
+      apt-get dist-upgrade -y
+      # The upgrade puts the new kernel next to the one of the release pocket, and APT keeps
+      # the two newest kernels. Remove the old one, so that grub has one kernel to boot.
+      apt-get -o APT::Protect-Kernels=false autoremove --purge -y
+      test "$(find /boot -maxdepth 1 -name 'vmlinuz-*' | wc -l)" -eq 1
+      apt-get clean
+      # The grub step sees the disks of the build host. Without this, os-prober puts the
+      # host's system in the boot menu, and grub then shows that menu for 10 s at each boot.
+      install -d -m 0755 /etc/default/grub.d
+      echo GRUB_DISABLE_OS_PROBER=true > /etc/default/grub.d/90-cm-no-os-prober.cfg
     POSTBUILD_APT_CLEANUP: |
       # --------------------------------------------------- Cleanup ----------------------------------------------------
       apt clean || apt-get clean || echo "unable to clean apt cache"
