@@ -1080,9 +1080,10 @@ flowchart TB
   100 kW genset leaves margin for compressor starting. The model puts the whole
   6 kW fan load (kettle exhaust, makeup air, purge) on EP-1.
 - **Service.** T-1 (500 kVA) has a full-load current of about 601 A at
-  480 V. The main breaker and MSB are 800 A, which is within the 125%
-  allowance for transformer secondary protection. PV and BESS backfeed
-  through the MSB.
+  480 V. 125 % of that is 752 A, and the main breaker and MSB are the next
+  standard size up, 800 A, which the NEC's rule for transformer secondary
+  protection permits (from general knowledge; the article was not read). PV and
+  BESS backfeed through the MSB.
 - **Code notes (the one-line is notional).** What a real installation would
   do differently or add, which the model ignores:
   - EP-1 carries NFPA 70 (NEC) Article 700 *emergency* loads (egress
@@ -1099,8 +1100,10 @@ flowchart TB
     does not care; the note matters only when the one-line is read as an
     installation drawing.
   - **Code editions and the storage system.** Colorado's State Electrical
-    Board adopted the 2023 NEC effective 2023-08-01 (3 CCR 710-1; a
-    municipality may be stricter). Denver's 2025 Building and Fire Code,
+    Board adopted the 2026 NEC effective 2026-08-01 (3 CCR 710-1; a
+    municipality may be stricter), and Denver enforces it without amendments.
+    The code notes above were made from the 2023 edition, and nobody has
+    compared them with the 2026 text. Denver's 2025 Building and Fire Code,
     adopted 2025-06-13, is based on the 2024 I-codes with the 2021 IECC kept
     as the energy code. The 200 kWh lithium-ion BESS would be installed to
     NFPA 855, UL 9540, and UL 9540A and the IFC's ESS section, with the
@@ -1227,6 +1230,10 @@ Notes and disclosures:
 
 - **Values.** All values are copied as recorded in URDB, without riders or
   adjustments. The holidays below are the one addition.
+- **A snapshot of January 2026.** The utility's rates rose on 2026-08-29 (PUC
+  Proceeding 25AL-0494E, about $157 million a year over all customers). On
+  2026-12-25 URDB had no record of these schedules newer than 2026-01-01, so
+  SV-SGT keeps the January values, and the model (`tariff.py`) uses them.
 - **Blend.** SV-SGT is a deliberate notional blend of two real schedules:
   - Schedule SG-TOU applies only to customers with demand under 50 kW
     (URDB `peakkwcapacitymax` = 50). A brewery peaking near 300 kW could
@@ -1478,8 +1485,10 @@ Cellar CO₂ (ppm): V·dC/dt = G_CO₂(t)·10⁶ + Q_vent·(C_out − C)
 - ρ_CO₂ is the site density, about 1.51 kg/m³ at 83.4 kPa and 68 °F. The
   sea-level value, about 1.83 kg/m³, would be 22% off.
 - The room is treated as well mixed. CO₂ is heavier than air, so the
-  sensors are mounted low (12–18 in above the floor), and a stratification
-  factor (1.25) scales the concentration the low sensors read.
+  sensors are mounted low, 12 in above the floor. That height meets both the
+  IFC's limit (within 12 in) and the Denver policy's range (12–24 in;
+  [§18A.3](#18a3-life-safety-fire-and-equipment)). A stratification factor (1.25)
+  scales the concentration the low sensors read.
 
 **Weather.** The weather federate reads the EnergyPlus-distributed
 `USA_CO_Golden-NREL.724666_TMY3.epw` or
@@ -4942,7 +4951,7 @@ reach a plant like this, and the row says why.
 |---|---|---|
 | 29 CFR 1910.1000 Table Z-1; NIOSH | CO₂ PEL 5,000 ppm TWA (no OSHA STEL); NIOSH REL 5,000 ppm TWA and 30,000 ppm STEL; IDLH 40,000 ppm | Modeled: the alarm tiers ([§5.3](#53-best-practices-encoded), [§6.7](#67-cellar-co2-life-safety-interlock)) |
 | 2021 IFC §5307.3 (Colorado DFPC adopts the 2021 IFC unamended) | For an insulated liquid CO₂ beverage system over 100 lb indoors: ventilation or gas detection with sensors within 12 in of the floor, a supervisory alarm at 5,000 ppm and a local alarm at 30,000 ppm | Modeled in the cellar: four low-mounted sensors, purge fans at 5,000 ppm, alarms at 15,000 and 30,000 ppm |
-| Denver Fire Department policy *IFC 5307* (effective 2020-06-15; Denver's amended §5307, with NFPA 55 Chapter 13) | Alarm set points of **5,000 ppm TWA (self-resetting), 15,000 ppm (latching), 30,000 ppm (latching)**; detectors 12–24 in above the floor at every point of use and supply tank area; exhaust within 12 in of the floor at 1 cfm/ft², negative pressure, held under 5,000 ppm; at 30,000 ppm, strobes and horns, **an automatic system shutoff valve that fails closed on loss of power or detection**, evacuation, and an annunciator and graphic map outside the hazard area; signage; construction permits over 100 lb, a separate compressed-gas permit at 686 lb of CO₂ (1,100 lb liquid), an engineered foundation and permit for bulk tanks over 2,000 lb; annual operational permit and inspection; relief valves piped outdoors; hydrostatic test dates on tanks | Modeled: the three tiers, the sensor height, the carbonation inhibit at 15,000 ppm, the **automatic fail-closed supply shutoff** at 30,000 ppm (a hardwired relay in series with the bulk valve's solenoid, latched in plc-utilities until an operator reset), **detection at the bulk tank and vaporizer, the filler, and the cold room and draft system** with the same tiers, the area exhaust, and the horns and strobes ([§6.7](#67-cellar-co2-life-safety-interlock)). Documented: the annunciator with its graphic map and the fire-alarm tie-in (the range has no fire alarm system), latching of tiers 2 and 3 at the detection panel itself (the BAS tiers self-clear with a 10 % deadband; the latch is at the shutoff and in FUXA's acknowledged alarms), signage, and permits |
+| Denver Fire Department policy *IFC 5307* (effective 2020-06-15; Denver's amended §5307, with NFPA 55 Chapter 13; written for an earlier fire code, and whether it still applies under Denver's 2025 code was not confirmed) | Alarm set points of **5,000 ppm TWA (self-resetting), 15,000 ppm (latching), 30,000 ppm (latching)**; detectors 12–24 in above the floor at every point of use and supply tank area; exhaust within 12 in of the floor at 1 cfm/ft², negative pressure, held under 5,000 ppm; at 30,000 ppm, strobes and horns, **an automatic system shutoff valve that fails closed on loss of power or detection**, evacuation, and an annunciator and graphic map outside the hazard area; signage; construction permits over 100 lb, a separate compressed-gas permit at 686 lb of CO₂ (1,100 lb liquid), an engineered foundation and permit for bulk tanks over 2,000 lb; annual operational permit and inspection; relief valves piped outdoors; hydrostatic test dates on tanks | Modeled: the three tiers, the sensor height, the carbonation inhibit at 15,000 ppm, the **automatic fail-closed supply shutoff** at 30,000 ppm (a hardwired relay in series with the bulk valve's solenoid, latched in plc-utilities until an operator reset), **detection at the bulk tank and vaporizer, the filler, and the cold room and draft system** with the same tiers, the area exhaust, and the horns and strobes ([§6.7](#67-cellar-co2-life-safety-interlock)). Documented: the annunciator with its graphic map and the fire-alarm tie-in (the range has no fire alarm system), latching of tiers 2 and 3 at the detection panel itself (the BAS tiers self-clear with a 10 % deadband; the latch is at the shutoff and in FUXA's acknowledged alarms), signage, and permits |
 | 29 CFR 1910.146 | Fermenters, bright tanks, the mash tun, and the kettle are permit-required confined spaces when CO₂ or oxygen deficiency can be present: a written program, an entry permit signed by the entry supervisor, an attendant, atmospheric testing in the order oxygen, flammables, toxics, rescue arrangements, and canceled permits kept one year | Modeled in part: a per-vessel entry permit bit on plc-cellar and plc-brewhouse locks out the vessel's CO₂, glycol, steam, outlet, and CIP, and a Critical alarm latches when a locked output is written ([§6.8](#68-confined-space-entry-lockout)). The written program, permit, attendant, testing, and rescue are Documented. The CO₂ readings an attendant would log are Recorded |
 | 29 CFR 1910.147 | Lockout/tagout procedures for servicing, training, and an annual inspection of each procedure, certified | Documented. PackML's Maintenance mode is the nearest control-system feature ([§6.3](#63-areas-equipment-and-control-strategies)) |
 | 29 CFR 1910.212; 1910.28 | Point-of-operation and nip-point guarding on the mill, conveyors, filler, and labeler; fall protection at 4 ft on the fermenter platforms and stair landings | Documented; packaging jam photo-eyes are Modeled |
@@ -4950,7 +4959,8 @@ reach a plant like this, and the row says why.
 | 29 CFR 1910.119 Appendix A; 40 CFR 68.130 | PSM and RMP list ammonia (10,000 lb), chlorine, peracetic acid above 60 % (PSM 1,000 lb; RMP 10,000 lb), nitric acid; CO₂, sodium hydroxide, phosphoric acid, and propylene glycol are not listed | N/A: no ammonia (glycol chiller), CIP chemicals below listing concentrations or quantities. Colorado has no state OSHA plan, so federal OSHA applies |
 | 40 CFR 370.10; 40 CFR 355 Appendix A | EPCRA Tier II at 10,000 lb for a hazardous chemical, or 500 lb (or the TPQ if lower) for an extremely hazardous substance: peracetic acid TPQ 500 lb, nitric acid 1,000 lb, sulfuric acid 1,000 lb; CO₂ and NaOH are not EHS | Documented. The 6,000 lb bulk CO₂ tank is under 10,000 lb; a PAA inventory over 500 lb or a caustic inventory over 10,000 lb would trigger reporting, and the CIP tank sizes are not specified |
 | 7 CCR 1101-5 (Colorado Boiler and Pressure Vessel Regulations) | Boilers and pressure vessels within the scope of ASME Sections I, IV, and VIII; an electric boiler is a boiler; steam over 15 psig is a Section I power boiler (annual internal and external inspection), steam at or under 15 psi a Section IV heating boiler (certificate inspection every two years); pressure vessels as ASME VIII scopes them | Modeled: the 200 kW electric boiler is specified as an ASME Section IV low-pressure steam boiler, 15 psig MAWP with the safety valve set at 15 psig (`UTL.STM`), and operates at 12 psig so it does not ride its safety valve; the valve caps the header in the simulation and its lifts are counted, and the low-water cutoff is Modeled. The certificate inspection is Documented. Whether the 15 psig MAWP unitanks fall inside Section VIII's scope turns on U-1(c)(2), which was not read; the Brewers Association's position (not fetched) is that brewery pressure vessels do |
-| ASHRAE 15 (read through ACHR News) and EPA 40 CFR 84 Subpart C | A machinery room, with a refrigerant detector that alarms at the occupational exposure limit for an A1 refrigerant, when the charge per circuit exceeds the refrigerant concentration limit for the room; from 2026-01-01, leak-rate calculation at every top-off of an appliance holding 15 lb or more of HFC, repair within 30 days above 30 % a year for industrial process refrigeration, and annual leak inspections for 15–499 lb | Modeled and Recorded: the chiller holds 45 lb of R-410A (an HFC appliance over 15 lb), its detector `UTL.CHL.AT01.PV` alarms High at the 1,000 ppm exposure limit, a large loss trips the OEM controller on low suction, and each recharge writes a ground-truth charge record with the leak rate by the annualizing method against the 30 %/yr trigger (`refrigerant-leak` event). The machinery-room requirements and the annual inspection are Documented |
+| ASHRAE 15 (read through ACHR News) and EPA 40 CFR 84 Subpart C | A machinery room, with a refrigerant detector that alarms at the occupational exposure limit for an A1 refrigerant, when the charge per circuit exceeds the refrigerant concentration limit for the room; from 2026-01-01, leak-rate calculation at every top-off of an appliance holding 15 lb or more of HFC, and repair within 30 days above 30 % a year for industrial process refrigeration. An appliance of 15 lb to under 500 lb that went above that rate is then inspected once a year after the repair is verified, until it has stayed below the rate for a year (84.106(g)) | Modeled and Recorded: the chiller holds 45 lb of R-410A (an HFC appliance over 15 lb), its detector `UTL.CHL.AT01.PV` alarms High at the 1,000 ppm exposure limit, a large loss trips the OEM controller on low suction, and each recharge writes a ground-truth charge record with the leak rate by the annualizing method against the 30 %/yr trigger (`refrigerant-leak` event). The machinery-room requirements and the inspections after a leak are Documented |
+| EPA 40 CFR 84 Subpart B, 84.54(c)(5)(i) | From 2026-01-01, no new chiller for industrial process refrigeration may be installed with a refrigerant of GWP 700 or more, when its fluid leaves above −30 °C | Documented. R-410A has a GWP of 2,088, so the range's chiller is one that was installed before 2026. A replacement would need a refrigerant under 700, today mostly mildly flammable (A2L), for which the detector's purpose and set point would change |
 | NFPA 855 (2023 edition per the ACP explainer; 2026 edition per UL) and UL 9540/9540A | ESS listed to UL 9540, UL 9540A fire-propagation test data, hazard mitigation analysis, emergency response plan, explosion control (NFPA 68 or 69), commissioning and decommissioning plans; the 2026 edition adds installation-level large-scale fire testing | Modeled: the BMS hottest-cell temperature and an enclosure off-gas detector on `bess-pcs`, with the PCS tripping at 140 °F or on off-gas (`bess-thermal` event). Listing, test data, the hazard mitigation analysis, explosion control, and the plans are Documented ([§7.2](#72-loads-notional-checked-against-54)) |
 | CGA G-6.5 (edition not verified) and NFPA 55 Chapter 13 | Small stationary insulated CO₂ supply systems; the Denver policy incorporates NFPA 55 Chapter 13 by reference | Documented |
 
@@ -4969,11 +4979,11 @@ reach a plant like this, and the row says why.
 
 | Rule | What it requires | Range |
 |---|---|---|
-| NFPA 70 (2023 NEC, Colorado effective 2023-08-01) Articles 700, 701, 702, 705.12 | Emergency wiring independent of other wiring; standby classifications; interconnected-source busbar limits | Documented ([§7.2](#72-loads-notional-checked-against-54)) |
+| NFPA 70 (2023 edition as read; Colorado has been on the 2026 NEC since 2026-08-01) Articles 700, 701, 702, 705.12 | Emergency wiring independent of other wiring; standby classifications; interconnected-source busbar limits | Documented ([§7.2](#72-loads-notional-checked-against-54)) |
 | NFPA 110 (read through the Minnesota Department of Health summary of the 2010 edition) | Weekly inspection; monthly exercise of a diesel set for at least 30 minutes at not less than 30 % of nameplate kW or the manufacturer's exhaust temperature; an annual supplemental load test (50 % for 30 minutes, then 75 % for 60 minutes) when the monthly load falls short; monthly transfer-switch operation; written records of inspections, tests, exercising, and repairs (8.3.4) | Modeled and Recorded: the exercise under load and the run log ([§7.3](#73-power-control-plc-power)) |
 | IEEE 1547-2018, IEEE 1547.1-2020, UL 1741 SB (September 2021) | Cease to energize within 2 s of an island; enter-service delay; ride-through; a communications interface; certification to SB where the jurisdiction requires it | Modeled ([§7.3](#73-power-control-plc-power), [§7.5](#75-utility-der-link)) |
 | 4 CCR 723-3 Rules 3853, 3855, 3857 | Level 1 for inverter systems up to 25 kW AC; Level 2 fast track above that, up to 2 MW on a 5–15 kV line (3 MW near a substation); certification to IEEE 1547-2018 and UL 1741 (UL 1741 SA was the transitional listing); commissioning tests per IEEE 1547.1 | Documented: 100 kW of PV and 100 kW of BESS go through Level 2 |
-| 4 CCR 723-3 Rule 3664 | Net metering for an investor-owned utility's customer up to 120 % of average annual consumption and the service entrance capacity; monthly 1:1 credit carryover; annual true-up at the utility's average hourly incremental cost | Modeled in part: the meter counts export as zero revenue ([§9.3](#93-models)); the 100 kWac array is well under 120 % of a 370 MWh/yr load |
+| 4 CCR 723-3 Rule 3664 | Net metering for an investor-owned utility's customer up to 120 % of average annual consumption and the service entrance capacity; monthly 1:1 credit carryover; annual true-up at the utility's average hourly incremental cost. The statute behind it allows retail distributed generation up to 200 % of the expected annual consumption (C.R.S. 40-2-124(1)(a)(VIII)); the rule uses 200 % only for off-site net metering (3664(i)) | Modeled in part: the meter counts export as zero revenue ([§9.3](#93-models)); the 100 kWac array is well under the stricter 120 % of a 370 MWh/yr load. The model has no cap of its own |
 | NFPA 855, UL 9540 | See [§18A.3](#18a3-life-safety-fire-and-equipment) | Documented |
 | NERC CIP | Applies to Bulk Electric System facilities: transmission at 100 kV or higher and generation over 20 MVA (75 MVA aggregate), with behind-the-meter generation excluded when its net capacity to the BES is 75 MVA or less (BES definition, Inclusion I2, Exclusion E2) | N/A: a 480 V retail customer with 0.2 MW of DER. The utility DERMS link ([§7.5](#75-utility-der-link)) is a distribution matter |
 | Energize Denver (Ordinance 21-1310, passed 2021-11-22; rules V6 adopted August 2026) | Buildings of 5,000 sq ft and over: 25,000 sq ft and larger benchmark annually by June 1 in ENERGY STAR Portfolio Manager and meet EUI targets; 5,000–24,999 sq ft meet prescriptive options | Documented: at about 18,000 sq ft the brewery is in the prescriptive class. The revenue meter, PV, and HVAC points carry the data benchmarking would use |
@@ -4994,7 +5004,7 @@ reach a plant like this, and the row says why.
 |---|---|---|
 | ISA/IEC 62443-3-2, 3-3 | Zones and conduits, security level targets | Modeled ([§10](#10-network-architecture)) |
 | IEC 62443-2-4:2023 (Edition 2.0, 2023-12-15) | Security program requirements for the integrator and service provider during integration and maintenance, remote access among them | Modeled in part: the vendor path has a jump host, TOTP, session recording, a tunnel allow-list, and approved-window detections ([§13](#13-vendor-remote-access), [§14](#14-blue-team-monitoring)). Named accounts per technician are Modeled ([§13](#13-vendor-remote-access)). TOTP is not phishing-resistant MFA: an accepted training-range risk, with FIDO2/WebAuthn as what a real site would use (§13). **Not in the range, by the owner's decision:** a per-session authorization (ticket) and time-boxed enablement of the vendor's tunnel peer |
-| NIST SP 800-82r3 | OT security baseline | Modeled ([§10](#10-network-architecture), [§13](#13-vendor-remote-access), [§14](#14-blue-team-monitoring)) |
+| NIST SP 800-82r3 (the draft of Rev. 4 came out on 2026-09-21 and was not read) | OT security baseline | Modeled ([§10](#10-network-architecture), [§13](#13-vendor-remote-access), [§14](#14-blue-team-monitoring)) |
 | NIST CSF 2.0 | Govern, Identify, Protect, Detect, Respond, Recover | The Govern function (policy, roles, supplier risk) is Documented only |
 | CISA Cross-Sector CPGs 2.0 (2025-12-10) | Goals most relevant here: 2.A asset inventory, 2.E network topology, 3.A default passwords, 3.F MFA, 3.I segmentation, 3.O backups, 3.Q log collection and storage, 3.R unauthorized devices, 3.S internet-facing devices, 1.C incident response plans, 5.B incident reporting | Modeled: 2.A (plant.yaml, NetBox in Malcolm), 2.E (this document), 3.A (per-experiment secrets), 3.F (Guacamole TOTP), 3.I (§10), 3.Q (Wazuh, Malcolm), 3.R (new-host detection), 3.S (only WireGuard UDP 51820 is exposed). Documented: 3.O (exports at cleanup, no restore drill), 1.C, 5.B |
 | CISA, FBI, EPA, DOE, *Primary Mitigations to Reduce Cyber Threats to OT* (2025-05-06) | Remove OT from the public internet; change default passwords; secure remote access with a private connection, VPN, and phishing-resistant MFA; segment IT and OT with a DMZ; keep the ability to run OT manually | Modeled, with the MFA caveat above; the autopilots and the hardwired CO₂ relay are the manual-operation case ([§6.7](#67-cellar-co2-life-safety-interlock), [§9.6](#96-implementation-status-and-validation)) |
@@ -5004,7 +5014,7 @@ reach a plant like this, and the row says why.
 | Colorado Privacy Act, C.R.S. 6-1-1304 | Applies to controllers processing data of 100,000 or more Colorado consumers a year, or 25,000 with data sales | N/A for a brewery of this size; the taproom's customer data is business IT, out of scope |
 | PCI DSS v4.0.1 | Cardholder data environment segmentation and controls | N/A: no POS is deployed ([§2](#2-goals-and-non-goals)); the CORP zone is the attach point |
 | NIST SP 800-92 Rev. 1 (draft, 2023-10-11); OMB M-21-31 (2021-08-27) | Log management planning; the federal benchmark of 12 months active plus 18 months cold storage (30 months) | Modeled for the range: a retention target per store (Wazuh alerts 30 days and archives 7, Malcolm metadata pruned at 24 GB, Arkime pcap by free space, historian 30 days with a 3-year records bucket), with the disks sized to it; the 30-month M-21-31 model and its 72 h of full pcap are Documented as a shortfall ([§14](#14-blue-team-monitoring)) |
-| CIRCIA | 72-hour covered-incident and 24-hour ransom-payment reporting once the final rule is in force; the April 2024 proposal reached the Food and Agriculture sector only through the size-based criterion, and as of this review CISA had not issued the final rule | Documented: a brewery below the small-business size standard would likely be outside it; the SOC's evidence (Malcolm, Wazuh, Guacamole recordings) is what a report would draw on |
+| CIRCIA | 72-hour covered-incident and 24-hour ransom-payment reporting once the final rule is in force; the April 2024 proposal reached the Food and Agriculture sector only through the size-based criterion. CISA sent the final rule to the White House for review on 2026-10-01, and on 2026-12-25 no publication of it was found | Documented: a brewery below the small-business size standard would likely be outside it; the SOC's evidence (Malcolm, Wazuh, Guacamole recordings) is what a report would draw on |
 
 ### 18A.8 Industry practice
 
@@ -5143,8 +5153,9 @@ neither ([§9.3](#93-models)).
 ## 21. References
 
 These are all the sources used in the analysis behind this design. Links
-were current as of 2026-11-09. Where a figure rests on a secondary source,
-both are listed.
+were current as of 2026-11-09, and those that had stopped working by 2026-12-25
+were replaced or marked. Where a figure rests on a secondary source, both are
+listed.
 
 ### 21.1 Open data
 
@@ -5155,7 +5166,7 @@ both are listed.
 | OpenEI URDB REST API (`utility_rates`, `version=latest`, `detail=full`, `getpage=<id>`), used to re-read both records' hourly schedules on 2026-11-09 (§7.4) | Tariff verification | <https://api.openei.org/utility_rates> (needs an API key; `DEMO_KEY` serves single reads) | CC0-1.0 data |
 | OpenEI URDB: utility index (174 PSCo rates) | Tariff discovery | <https://apps.openei.org/USURDB/?utilRateFinder=Public+Service+Co+of+Colorado> | CC0-1.0 |
 | EnergyPlus TMY3 weather: `USA_CO_Golden-NREL.724666_TMY3.epw`, `USA_CO_Denver-Aurora-Buckley.AFB.724695_TMY3.epw` | Weather federate, building and PV models (§8.3, §9.2) | <https://github.com/NatLabRockies/EnergyPlus> (weather directory) | Distributed with EnergyPlus; confirm the EPW redistribution terms |
-| NREL National Solar Radiation Database (NSRDB) | Alternative weather and irradiance source | <https://nsrdb.nrel.gov/>, <https://registry.opendata.aws/nrel-pds-nsrdb> | Free with an API key; CC BY (3.0 US / 4.0, listings differ) |
+| NREL National Solar Radiation Database (NSRDB) | Alternative weather and irradiance source | <https://nsrdb.nlr.gov/>, <https://registry.opendata.aws/nrel-pds-nsrdb> | Free with an API key; CC BY (3.0 US / 4.0, listings differ) |
 | Brewers Association 2014–2018 Five-Year Sustainability Benchmarking Report | Electricity, natural gas, and water benchmarks by size class (§5.4) | <https://cdn.brewersassociation.org/wp-content/uploads/2020/04/2014-2018-Five-Year-Sustainability-Benchmarking-Report.pdf> | BA publication |
 | Brewers Association benchmarking tool and sustainability manuals | Energy, water, wastewater KPIs | <https://www.brewersassociation.org/> | BA members/public |
 | Idaho Power brewery and winery tip sheet (citing E-Source) | Electric end-use shares (§5.4) | <https://docs.idahopower.com/pdfs/energyefficiency/businesstips/Commercial_Tip_Sheets_Breweries_Wineries.pdf> | Public utility publication |
@@ -5202,7 +5213,9 @@ both are listed.
   (ABCM). States that fermentation releases 586.6 kJ (140 kcal) per kg of
   extract, the heat of fermentation used in §9.3:
   <https://www.abcm.org.br/anais/cobem/2009/pdf/COB09-0046.pdf>
-- Tinseth, G. Hop utilization formula: <https://www.realbeer.com/hops/research.html>
+- Tinseth, G. (1997). Hop utilization formula. The original page on realbeer.com
+  is gone; BeerSmith gives the same formula and constants:
+  <https://beersmith.com/blog/2021/09/23/hop-utilization-models-for-beer-brewing-compared/>
 - Rager, J. (1990). "Calculating Hop Bitterness in Beer." *Zymurgy* special
   issue.
 - Palmer, J. *How to Brew* (Brewers Publications), the strike water
@@ -5263,7 +5276,9 @@ both are listed.
 - NIST SP 800-82 Rev. 3, *Guide to Operational Technology (OT) Security*
   (September 2023), doi:10.6028/NIST.SP.800-82r3. The OT security baseline
   behind the zone model, the remote-access path, and the monitoring in §10,
-  §13, and §14: <https://csrc.nist.gov/pubs/sp/800/82/r3/final>
+  §13, and §14: <https://csrc.nist.gov/pubs/sp/800/82/r3/final>. Rev. 4 is an
+  initial public draft (2026-09-21, comments until 2026-11-30), not read:
+  <https://csrc.nist.gov/pubs/sp/800/82/r4/ipd>
 - ISA/IEC 62443 series (ISA page listing the parts, including
   ANSI/ISA-62443-3-2-2020, security risk assessment for system design, which
   defines zones and conduits, and ISA-62443-3-3-2013, system security
@@ -5272,14 +5287,14 @@ both are listed.
 - NFPA 70, *National Electrical Code*: Article 700 (emergency systems;
   700.10(B) keeps emergency wiring independent of other wiring), Articles 701
   and 702 (legally required and optional standby systems), and 705.12
-  (busbar rules for interconnected power sources). The code notes in §7.2.
+  (busbar rules for interconnected power sources). The code notes in §7.2, from
+  the 2023 edition.
 - OSHA and NIOSH CO₂ exposure limits: NIOSH Pocket Guide, carbon dioxide
   (REL TWA 5,000 ppm, ST 30,000 ppm; OSHA PEL TWA 5,000 ppm; IDLH
   40,000 ppm): <https://www.cdc.gov/niosh/npg/npgd0103.html>
-- MBAA Brewery Safety, Carbon Dioxide (CO₂) Safety:
-  <https://www.mbaa.com/brewresources/brewsafety/BrewSafety/Carbon%20Dioxide%20(CO2)%20Safety.pdf>;
-  MBAA discussion of alarm levels:
-  <https://community.mbaa.com/discussion/co2-monitor-alarm-levels-safety-1>
+- MBAA Brewery Safety, *Carbon Dioxide (CO₂) Safety* (a one-page toolbox talk;
+  its PDF is no longer on MBAA's site), and the discussion "CO₂ monitor alarm
+  levels" in MBAA's community (needs a sign-in now)
 - Craft Brewers Conference 2015, CO₂ hazards and controls (D. Currier):
   <https://www.craftbrewersconference.com/wp-content/uploads/2015_presentations/W1440_David_Currier.pdf>
 - TTB brewer recordkeeping, 27 CFR Part 25: 25.292 (daily records), 25.297
@@ -5294,12 +5309,14 @@ both are listed.
   the previous year and expecting the same in the current year):
   <https://www.law.cornell.edu/cfr/text/27/25.297>
 - Colorado PUC, Xcel Energy time-of-use rates (Proceeding 24AL-0377E):
-  <https://puc.colorado.gov/time-of-use-rates>,
   <https://puc.colorado.gov/press-release/colorado-public-utilities-commission-announces-new-xcel-energy-time-of-use-rates>;
   the PUC bulletin "PUC Adopts Rules New Xcel Energy TOU, Proceeding No.
   24AL-0377E" (on-peak 5–9 PM on non-holiday weekdays year-round, from 3–7
   PM, for residential and small commercial customers):
   <https://content.govdelivery.com/accounts/CODORA/bulletins/3e2cebe>
+- Colorado PUC newsletter, September 2026: the rate increase of Proceeding
+  25AL-0494E, effective 2026-08-29 (§7.4):
+  <https://content.govdelivery.com/accounts/CODORA/bulletins/42a8336>
 - CIP practice: flow plate and proximity-switch route verification:
   <https://csidesigns.com/blog/articles/clean-in-place-how-cip-is-used-in-breweries>;
   CIP verification and maintenance:
@@ -5404,7 +5421,14 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   <https://achrnews.com/articles/163224-ashrae-standard-15-2022-plays-crucial-role-in-refrigerant-transition>
 - EPA, *Leak Repair Requirements* fact sheet for the HFC Emissions Reduction
   and Reclamation rule (40 CFR 84 Subpart C; 15 lb; 2026-01-01):
-  <https://www.epa.gov/system/files/documents/2026-01/er-r-fact-sheet-leak-repair-2026-01-13_1.pdf>
+  <https://www.epa.gov/system/files/documents/2026-01/er-r-fact-sheet-leak-repair-2026-01-13_1.pdf>;
+  40 CFR 84.106 (leak repair; (g), when inspections apply):
+  <https://www.law.cornell.edu/cfr/text/40/84.106>
+- 40 CFR 84.54 (Subpart B, restrictions on new systems; (c)(5)(i), chillers for
+  industrial process refrigeration from 2026-01-01):
+  <https://www.law.cornell.edu/cfr/text/40/84.54>; EPA's GWP table (R-410A,
+  2,088):
+  <https://www.epa.gov/climate-hfcs-reduction/technology-transitions-gwp-reference-table>
 - NFPA 855 as summarized by American Clean Power (2023 edition, January 2024):
   <https://in.gov/counties/white/files/ACP-NFPA-855-Safety-Explainer.pdf>; UL,
   *Understanding UL 9540A and NFPA 855* (2026 edition, Annex G.11, UL 9540A
@@ -5439,14 +5463,21 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
 
 *Electrical, DER, and energy*
 
-- Colorado State Electrical Board, 2023 NEC effective 2023-08-01 (DORA
-  bulletin, 2023-07-28):
-  <https://content.govdelivery.com/accounts/CODORA/bulletins/367d589>
+- Colorado State Electrical Board, 2026 NEC effective 2026-08-01 (DORA
+  bulletin, 2026-09-29):
+  <https://content.govdelivery.com/accounts/CODORA/bulletins/42d1c89>; the 2023
+  NEC before it, effective 2023-08-01:
+  <https://content.govdelivery.com/accounts/CODORA/bulletins/367d589>; Denver
+  enforces the 2026 edition unamended:
+  <https://www.denvergov.org/Government/Agencies-Departments-Offices/Agencies-Departments-Offices-Directory/Community-Planning-and-Development/Building-Codes-Policies-and-Guides>
 - NFPA 110 Chapter 8 as summarized by the Minnesota Department of Health,
   *Inspection and Testing of Emergency Generators* (2010 edition; rev. June
   2024): <https://www.health.mn.gov/facilities/regulation/engineering/lscgensets24.pdf>
+- C.R.S. 40-2-124(1)(a)(VIII) (retail distributed generation up to 200 % of the
+  expected annual consumption):
+  <https://colorado.public.law/statutes/crs_40-2-124>
 - Colorado PUC Rules Regulating Electric Utilities, 4 CCR 723-3: Rule 3664
-  (net metering, 120 %), 3853 (interconnection levels; Level 1 at 25 kW),
+  (net metering, 120 %; 200 % off-site), 3853 (interconnection levels; Level 1 at 25 kW),
   3855 (Level 2 fast track limits), 3857 (certification codes and standards):
   <https://www.law.cornell.edu/regulations/colorado/4-CCR-723-3-3664>,
   <https://www.law.cornell.edu/regulations/colorado/4-CCR-723-3-3853>,
@@ -5491,8 +5522,11 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
 - CISA alert on the NSA/CISA *Selecting and Hardening Standards-based Remote
   Access VPN Solutions* (2021-09-28):
   <https://www.cisa.gov/news-events/alerts/2021/09/28/cisa-and-nsa-release-guidance-selecting-and-hardening-vpns>
-- CISA, CIRCIA status (NPRM 2024-04-04; final rule pending as of this review):
-  <https://www.cisa.gov/topics/cyber-threats-and-advisories/information-sharing/cyber-incident-reporting-critical-infrastructure-act-2022-circia>
+- CISA, CIRCIA status (NPRM 2024-04-04):
+  <https://www.cisa.gov/topics/cyber-threats-and-advisories/information-sharing/cyber-incident-reporting-critical-infrastructure-act-2022-circia>;
+  the final rule at the Office of Information and Regulatory Affairs since
+  2026-10-01 (*Inside Privacy*, 2026-10-08):
+  <https://www.insideprivacy.com/critical-infrastructure/cisa-submits-final-circia-rule-for-omb-review/>
 - Food and Agriculture ISAC: <https://www.foodandag-isac.org/>
 - Colorado Privacy Act applicability, C.R.S. 6-1-1304:
   <https://colorado.public.law/statutes/crs_6-1-1304>
@@ -5516,8 +5550,8 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
 - Big and small brewers' automation upgrades, including Lakefront packaging
   (*Food Engineering*):
   <https://www.foodengineeringmag.com/articles/102294-big-and-small-brewers-launch-automation-upgrades>
-- AutomationDirect cellar automation case study:
-  <https://library.automationdirect.com/automation-helps-turn-homebrewer-into-brewhouse/>
+- AutomationDirect, "Automation Helps Turn Homebrewer into Brewhouse" (cellar
+  automation at 26° Brewing; its site asks for a sign-in now)
 - Brewery electrical planning reference points:
   <https://brewsnews.com.au/planning-brewhouse-utilities-your-brewery-electrical-requirements>
 - Glycol chiller sizing calculator (crash and holding loads):

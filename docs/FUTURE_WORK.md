@@ -420,8 +420,11 @@ these, and cites no clause of them: the NFPA texts (110 among them), ASHRAE
 (whether the 15 psig unitanks are in its scope), TTB Ruling 2020-2, the CDPHE
 stormwater permit COR900000, and the water-supply rules. Also open there: the
 ethanol emissions and the generator's APEN determination, the CIP tank sizes
-against Tier II reporting, and the CIRCIA final rule, which CISA had not issued
-at the time of the review. The ST programs and FUXA screens of rsb-lab
+against Tier II reporting, the 2026 NEC (the code notes are from the 2023
+edition), whether Denver's CO₂ policy of 2020 applies under its 2025 fire code, and
+the CIRCIA final rule, which was under review at the White House in October 2026
+and was not found published on 2026-12-25. NIST's draft of SP 800-82 Rev. 4
+(September 2026) is unread too. The ST programs and FUXA screens of rsb-lab
 ([§21.6](DESIGN.md#216-prior-art-ics-ranges-and-testbeds)) have not been reviewed for
 reuse.
 
