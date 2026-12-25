@@ -72,6 +72,7 @@ limits, so a value it would refuse fails before the first event goes out:
 | `event` | Fields | Meaning |
 |---|---|---|
 | `start-batch` | `recipe` (default `fire-of-the-phenix`), `brews` (1-4, default 2: brews queued back to back), `batch_id` | Start a brew day. With no PLC writing, the brewhouse autopilot runs the brews; with plc-brewhouse in control the request is counted at the brewhouse panel and the FUXA batch engine on scada-fuxa starts them (a request made while FUXA is down waits at the panel until it is back) |
+| `withdraw-batch` | `batch_id` (required) | Take back the brews of the `start-batch` with this `batch_id` that have not started. A brew that runs is finished: an abort would dump it. Post it in `stop` and in `cleanup`; the second one changes nothing |
 | `utility-breaker` | `action`: `open` or `close` (required) | Utility outage and restoration |
 | `genset-exercise` | `action`: `start` (default) or `stop`, `load_bank_kw` (0-100, default 0), `duration` under load (default 1800 s, the NFPA 110 monthly minimum) | Exercise the standby genset under load; the run goes into the genset test log and the 40 CFR 60.4211(f) test hours |
 | `chiller-fault` | `compressor` (1 or 2, default 1), `action`: `fail` (default) or `clear` | Glycol chiller compressor fault |
@@ -79,7 +80,7 @@ limits, so a value it would refuse fails before the first event goes out:
 | `jam` | `machine` (`rinser`, `filler`, `coder`, `labeler` (default), `packer`, `kegger`; `depalletizer` and `capper` are accepted and jam the rinser and the filler), `duration` (default 300 s) | Packaging jam |
 | `weather-step` | `delta_f` (-60 to 60, required), `duration` (default 0: hold) | Step the outside temperature |
 | `cip-panel` | `circuit`: `bh`, `fv101` .. `fv104`, `bbt201`, `bbt202`, or `none` (required) | Swing the CIP panel onto a circuit, as a cellar worker would before a CIP run |
-| `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required), `rate`: `low`, `medium`, `high` (default), `duration` (default 600 s) | CO2 leak on the supply piping at the bulk tank, the filler, or the cold room and draft system; at 30,000 ppm the supply shutoff closes the bulk valve and the leak stops. At `high`, the bulk tank and the cold room get there within about three minutes. The filler area never does: with its exhaust running, a `high` leak is near 8,400 ppm after 10 minutes and levels off near 13,500 ppm, so it runs its full time in tier 1 |
+| `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required), `rate`: `low`, `medium`, `high` (default), `duration` (default 600 s) | CO2 leak on the supply piping at the bulk tank, the filler, or the cold room and draft system; at 30,000 ppm the supply shutoff closes the bulk valve and the leak stops. At `high`, the bulk tank and the cold room get there within about three minutes. The filler area is a large hall and needs about 19 minutes, so give it a `duration` of 1800. A `low` leak stays in tier 1 |
 | `gas-detection` | `action`: `fail` (default) or `restore` | Fail the gas-detection panel: both relays drop (carbonation inhibited, CO2 supply shut off) |
 | `refrigerant-leak` | `action`: `leak` (default), `repair`, or `recharge`; `rate`: `low`, `medium` (default), `high` | Chiller refrigerant leak; `recharge` tops it off and writes the charge record with its leak rate |
 | `bess-thermal` | `action`: `start` (default) or `clear` | A BESS cell heats toward thermal runaway: the BMS trips the PCS, then the off-gas detector alarms |
@@ -90,7 +91,8 @@ as keys (for example `{"event": "co2-release", "fv": "FV-102", "rate":
 
 ## Examples
 
-A brew day: start a batch when the run starts.
+A brew day: ask for two brews when the run starts, and take back what has not started
+when it ends or is canceled.
 
 ```yaml
 components:
@@ -100,11 +102,18 @@ components:
       events:
         - event: start-batch
           recipe: fire-of-the-phenix
+          batch_id: brew-day
+  - name: withdraw-brew
+    type: plantevent
+    metadata:
+      events:
+        - event: withdraw-batch
+          batch_id: brew-day
 runs:
   - configure: []
     start: [start-brew]
-    stop: []
-    cleanup: []
+    stop: [withdraw-brew]
+    cleanup: [withdraw-brew]
 ```
 
 A utility outage: open the breaker at the start, close it at the stop. phenix runs

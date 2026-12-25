@@ -51,6 +51,7 @@ DEFAULT_PORT: int = 8081
 #: Event kind -> the federate that applies it.
 EVENT_TARGETS: dict[str, str] = {
     "start-batch": "brewhouse",
+    "withdraw-batch": "brewhouse",
     "utility-breaker": "power",
     "genset-exercise": "power",
     "chiller-fault": "utilities",
@@ -66,6 +67,7 @@ EVENT_TARGETS: dict[str, str] = {
 #: Event kind -> the parameters it takes.
 EVENT_PARAMS: dict[str, frozenset[str]] = {
     "start-batch": frozenset({"recipe", "brews", "batch_id"}),
+    "withdraw-batch": frozenset({"batch_id"}),
     "utility-breaker": frozenset({"action"}),
     "genset-exercise": frozenset({"action", "load_bank_kw", "duration"}),
     "chiller-fault": frozenset({"action", "compressor"}),
@@ -252,6 +254,10 @@ class EventRequest(BaseModel):
                     raise ValueError("start-batch brews is an integer from 1 to 4")
                 if not isinstance(p.get("batch_id", ""), str):
                     raise ValueError("start-batch batch_id is a string")
+            case "withdraw-batch":
+                # Without an id it would also take the brews of the plant's own schedule.
+                if not isinstance(p.get("batch_id"), str) or not p["batch_id"]:
+                    raise ValueError("withdraw-batch needs the batch_id of the start-batch event")
             case _:
                 pass
         return self

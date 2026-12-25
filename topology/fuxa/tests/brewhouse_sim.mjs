@@ -9,7 +9,7 @@
 //    command traces against the compiled program.
 //  - plc-cellar: the status the engine reads of each fermenter;
 //  - plc-power: whether the 480 V service is live and whether load is shed.
-//  - the brewhouse panel: the request counter and the engine's accepted echo.
+//  - the brewhouse panel: the request and withdrawn counters and the engine's accepted echo.
 //  - how FUXA sees them: OPC UA values arrive through a subscription (sampled and
 //    published once a second) that FUXA polls once a second, so a read shows the PLC
 //    as it was `readLag` polls ago, never the write just made. On a real FUXA 1.3.6 a
@@ -187,6 +187,7 @@ export class Plant {
     this.power = { 'PWR.DMD.XS08.SERVICE': true, 'PWR.DMD.XS02.SHED': false };
     this.plcLinkUp = true;
     this.requests = 0;                  // the panel's request counter
+    this.withdrawn = 0;                 // and its count of the requests taken back
     this.rioUp = true;                  // off: the PLC has no value of its RIO yet and shows 0
     this.readLag = options.readLag ?? 2;
     this.polls = [];                    // the last polls of the PLC, oldest first
@@ -206,6 +207,9 @@ export class Plant {
   /** A press of the panel's request button (the brew-day schedule or the event). */
   request(n) { this.requests = (this.requests + n) % 65536; }
 
+  /** Take back requests whose brews have not started (the event's opposite). */
+  withdraw(n) { this.withdrawn = (this.withdrawn + n) % 65536; }
+
   get pending() { return (this.requests - this.plc.reg.accepted + 65536) % 65536; }
 
   // ---- the live values of plc-brewhouse's tags (what the OPC UA server holds)
@@ -220,6 +224,7 @@ export class Plant {
       case 'BH.BATCH.XC03.PARAM': return r.param;
       case 'BH.BATCH.XC02.ACCEPTED': return r.accepted;
       case 'BH.BATCH.XI02.REQUESTS': return this.rioUp ? this.requests : 0;
+      case 'BH.BATCH.XI04.WITHDRAWN': return this.rioUp ? this.withdrawn : 0;
       case 'BH.ENTRY.XS01.LOCKED': return this.plc.lockM;
       case 'BH.ENTRY.XS02.LOCKED': return this.plc.lockK;
       case 'BH.HLT.TT01.SP': return r.hlt;

@@ -54,7 +54,16 @@ class StartBatch(MetadataBlock):
     #: Brews requested back to back: queued in the brewhouse autopilot, or, with
     #: plc-brewhouse in control, at the brewhouse panel for the FUXA batch engine.
     brews: Annotated[int, Field(ge=1, le=4)] = 2
+    #: Names the request, so that ``withdraw-batch`` can take it back.
     batch_id: Name | None = None
+
+
+class WithdrawBatch(MetadataBlock):
+    """Take back the brews of a ``start-batch`` that have not started. A brew that
+    runs is finished: an abort would dump it (DESIGN.md 9.6)."""
+
+    event: Literal["withdraw-batch"]
+    batch_id: Name
 
 
 class UtilityBreaker(MetadataBlock):
@@ -160,6 +169,7 @@ class WeatherStep(MetadataBlock):
 
 Event = Annotated[
     StartBatch
+    | WithdrawBatch
     | UtilityBreaker
     | GensetExercise
     | ChillerFault

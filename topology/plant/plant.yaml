@@ -335,9 +335,12 @@ device_types:
   # brew-day schedule and the start-batch event press it); accepted echoes the
   # count the engine has taken into its queue. Both are 16-bit counters that
   # wrap, so a lost update repeats nothing and a late engine misses nothing.
+  # withdrawn counts the requests taken back before their brew started (the
+  # withdraw-batch event); the engine takes them off its queue.
   batch-panel:
     requests: { type: analog-read, scaling: 0 }
     accepted: { type: analog-read-write, scaling: 0 }
+    withdrawn: { type: analog-read, scaling: 0 }
 
   # -- cellar conditioning and shared equipment (rio-cellar) ------------------
   bbt:
@@ -1424,6 +1427,7 @@ areas:
           - { id: XI02.REQUESTS, desc: "Brews requested at the brewhouse panel since the start (16-bit counter)", io: panel.requests, range: [0, 65535] }
           - { id: XC02.ACCEPTED, desc: "Brew requests the batch engine has accepted (16-bit counter; the engine writes it)", type: analog-read-write, range: [0, 65535], scaling: 0 }
           - { id: XI03.ACCEPTED, desc: "Accepted-request counter sent to the panel (the program forwards XC02)", io: panel.accepted, range: [0, 65535] }
+          - { id: XI04.WITHDRAWN, desc: "Brew requests withdrawn at the brewhouse panel since the start (16-bit counter)", io: panel.withdrawn, range: [0, 65535] }
 
       # Confined-space entry of the mash/lauter tun and the kettle (29 CFR
       # 1910.146, DESIGN.md 6.8): the permit bit locks out the vessel's steam,

@@ -45,7 +45,7 @@ runs:
 ## Limitations
 
 - It undoes only `qos` and `pcap`. An event that `plantevent` posted needs its
-  opposite (for example `utility-breaker` `close`) in `stop` and in `cleanup`.
+  opposite (`utility-breaker` `close`, `withdraw-batch`) in `stop` and in `cleanup`.
 - It reads the run's own `start` list, not those of a `loop` in it.
 - When minimega refuses a command, the other interfaces are still done. Then the
   stage fails and names what is left.

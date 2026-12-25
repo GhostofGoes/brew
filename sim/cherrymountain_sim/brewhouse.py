@@ -22,7 +22,10 @@ accepts (the engine's host is down) stays at the panel: it is counted, logged
 after :data:`PANEL_ACK_WARN_S`, and kept in the ground truth, and the engine
 takes it when it returns. Nothing is dropped, and the autopilot does not adopt
 it. The other way, a PLC that has driven for :data:`HAND_OVER_S` gets the brews that
-the autopilot had not mashed in: they go to the panel.
+the autopilot had not mashed in: they go to the panel. The ``withdraw-batch`` event
+takes back the brews of a request that have not started: out of the autopilot's queue,
+or with a second counter at the panel (``panel.withdrawn``), which the engine takes off
+its queue.
 
 Simplifications: grist and liquor mix instantly; the whirlpool cools the wort
 to its stand temperature with a 5-minute time constant (the operator's
@@ -110,7 +113,7 @@ GRIST_CASE_BILLS: float = 1.02
 #: it for the new brew, s (a short start of the mill is not one).
 ABORT_CLEAR_S: float = 120.0
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.brewhouse")
-#: The panel's request and accepted counters are 16-bit registers that wrap.
+#: The panel's request, accepted, and withdrawn counters are 16-bit registers that wrap.
 PANEL_COUNTER_MODULUS: int = 65536
 #: Federate seconds a panel request may wait for the batch engine before the
 #: federate logs that nobody has accepted it.
@@ -118,6 +121,10 @@ PANEL_ACK_WARN_S: float = 300.0
 #: Federate seconds of PLC control after which the autopilot's waiting brews are the
 #: batch engine's. A stray write holds the autopilot off for 300 s and costs it none.
 HAND_OVER_S: float = 900.0
+#: Grist in the case at which a brew has started at the mill, and below which the case
+#: is empty for the next one, in grain bills (a mash-in can leave a few kilograms).
+MILL_STARTED_BILLS: float = 0.05
+MILL_EMPTY_BILLS: float = 0.02
 #: ISA-88 phase numbers (plant.yaml BH.BATCH.XC01.PHASE).
 PHASES: dict[str, int] = {
     "IDLE": 0,
@@ -284,6 +291,16 @@ class Brew(BaseModel):
     timer_s: float = 0.0
     mash_step: int = 0
     on_temp: bool = False
+
+
+class BrewRequest(BaseModel):
+    """Brews of one request that have not started."""
+
+    #: The ``batch_id`` of the ``start-batch`` event ("" for the plant's own schedule).
+    batch_id: str
+    brews: int
+    #: True for a request that the batch engine has or will get, else the autopilot has it.
+    at_panel: bool
 
 
 class Autopilot:
@@ -560,6 +577,14 @@ class BrewhouseFederate(Federate):
     #: Brews requested at the panel while the PLC drove (the 16-bit counter the
     #: panel publishes as ``panel.requests``).
     panel_requests: int
+    #: Brews taken back from the batch engine (the 16-bit counter ``panel.withdrawn``).
+    panel_withdrawn: int
+    #: The requests with brews that have not started, the oldest first.
+    waiting: list[BrewRequest]
+    #: The ``batch_id`` of the brew that the autopilot started last.
+    pilot_batch_id: str
+    #: The mill has ground the grist of the brew at the mill already.
+    grist_counted: bool
     #: Unaccepted requests at the last step, and when that count was reached.
     panel_pending_seen: int
     panel_pending_since: float
@@ -583,6 +608,10 @@ class BrewhouseFederate(Federate):
         self.started_days = set()
         self.batch_id = ""
         self.panel_requests = 0
+        self.panel_withdrawn = 0
+        self.waiting = []
+        self.pilot_batch_id = ""
+        self.grist_counted = False
         self.panel_pending_seen = 0
         self.panel_pending_since = 0.0
         self.panel_warned = False
@@ -614,12 +643,15 @@ class BrewhouseFederate(Federate):
         return bool(self.cmd(tag))
 
     def on_event(self, event: ScenarioEvent) -> None:
-        """``start-batch`` requests a brew day (:meth:`request_brews`)."""
+        """``start-batch`` requests a brew day (:meth:`request_brews`), and
+        ``withdraw-batch`` takes back what has not started (:meth:`withdraw_brews`)."""
         super().on_event(event)
         if event.type == "start-batch":
             # simctl checks the recipe (the plant has one) and the brew count.
             self.batch_id = str(event.params.get("batch_id", ""))
-            self.request_brews(int(event.params.get("brews", 2)))
+            self.request_brews(int(event.params.get("brews", 2)), self.batch_id)
+        elif event.type == "withdraw-batch":
+            self.withdraw_brews(str(event.params.get("batch_id", "")))
 
     @property
     def phase(self) -> int:
@@ -650,18 +682,76 @@ class BrewhouseFederate(Federate):
 
     # -- brew requests -----------------------------------------------------------------
 
-    def request_brews(self, brews: int) -> None:
+    def request_brews(self, brews: int, batch_id: str = "") -> None:
         """Ask for ``brews`` brews: queue them in the autopilot while it drives,
         else press the panel's request counter for the batch engine."""
+        self.waiting.append(
+            BrewRequest(batch_id=batch_id, brews=brews, at_panel=not self.autopilot)
+        )
         if self.autopilot:
             self.pilot.start(brews)
             return
+        self._press_panel(brews)
+
+    def _press_panel(self, brews: int) -> None:
         self.panel_requests = (self.panel_requests + brews) % PANEL_COUNTER_MODULUS
         LOG.info(
             "brewhouse: %d brew(s) requested at the panel (counter %d)",
             brews,
             self.panel_requests,
         )
+
+    def withdraw_brews(self, batch_id: str) -> None:
+        """Take back the brews of the ``start-batch`` events with this ``batch_id`` that
+        have not started: out of the autopilot's queue, or, at the panel, by the
+        withdrawn counter, which the batch engine takes off its queue. A brew that has
+        started is finished: an abort would dump it and stop the brewhouse (DESIGN.md 9.6)."""
+        mine = [r for r in self.waiting if r.batch_id == batch_id]
+        at_panel = sum(r.brews for r in mine if r.at_panel)
+        at_pilot = sum(r.brews for r in mine) - at_panel
+        self.waiting = [r for r in self.waiting if r.batch_id != batch_id]
+        self.pilot.queue -= at_pilot
+        self.panel_withdrawn = (self.panel_withdrawn + at_panel) % PANEL_COUNTER_MODULUS
+        LOG.info(
+            "brewhouse: %d waiting brew(s) of request %r withdrawn", at_panel + at_pilot, batch_id
+        )
+
+    def _started(self, *, at_panel: bool) -> str:
+        """Count one brew of the oldest waiting request as started; returns its
+        ``batch_id``. A brew that nobody requested (the Start of the Batch view) is
+        counted against the request in front of it: the engine only counts brews."""
+        for request in self.waiting:
+            if request.at_panel == at_panel:
+                request.brews -= 1
+                if request.brews == 0:
+                    self.waiting.remove(request)
+                return request.batch_id
+        return ""
+
+    def _hand_over(self) -> None:
+        """The autopilot's waiting brews go to the batch engine, and with them the one
+        at its mill, which starts again."""
+        brews = self.pilot.hand_over(self.proc)
+        if not brews:
+            return
+        LOG.info("brewhouse: the PLC drives; the autopilot's waiting brews go to the panel")
+        moved = [r for r in self.waiting if not r.at_panel]
+        if brews > sum(r.brews for r in moved):
+            moved.insert(0, BrewRequest(batch_id=self.pilot_batch_id, brews=1, at_panel=True))
+        self.waiting = [r for r in self.waiting if r.at_panel]
+        self.waiting += [r.model_copy(update={"at_panel": True}) for r in moved]
+        self._press_panel(brews)
+
+    def _watch_mill(self) -> None:
+        """Count a brew of the batch engine as started once its grist is in the case:
+        the engine's queue has no path to the federate, and the mill shows it."""
+        bills = self.proc.grist_kg / self.recipe.grain_kg
+        if bills < MILL_EMPTY_BILLS:
+            self.grist_counted = False
+        elif bills >= MILL_STARTED_BILLS and not self.grist_counted:
+            self.grist_counted = True
+            if not self.autopilot:
+                self._started(at_panel=True)
 
     @property
     def panel_accepted(self) -> int:
@@ -829,14 +919,16 @@ class BrewhouseFederate(Federate):
         self._schedule()
         self._watch_panel()
         if self.autopilot:
+            queued = self.pilot.queue
             if not self.pilot_drove:
                 self.pilot.take_over(self)
             self.pilot.step(self, wall_dt_s)
+            if self.pilot.queue < queued:
+                self.pilot_batch_id = self._started(at_panel=False)
         self.pilot_drove = self.autopilot
         self.plc_drove_s = 0.0 if self.autopilot else self.plc_drove_s + wall_dt_s
-        if self.plc_drove_s >= HAND_OVER_S and (brews := self.pilot.hand_over(self.proc)):
-            LOG.info("brewhouse: the PLC drives; the autopilot's waiting brews go to the panel")
-            self.request_brews(brews)
+        if self.plc_drove_s >= HAND_OVER_S:
+            self._hand_over()
         p = self.proc
         dt = wall_dt_s
         powered = self.powered
@@ -846,6 +938,7 @@ class BrewhouseFederate(Federate):
         boil_c = wort_boiling_point_c(self.ambient_kpa, p.kettle.plato)
         overflow_before = p.overflow_l
         self._mill(dt, powered)
+        self._watch_mill()
         # CLT: RO make-up at the groundwater temperature, as much as utilities has.
         p.ro_gpm = 0.0
         if self.on("clt.fill_valve"):
@@ -1126,6 +1219,7 @@ class BrewhouseFederate(Federate):
             "knockout.do_ppm": p.do_ppm,
             "knockout.pump_running": p.wort_lpm > 0,
             "panel.requests": float(self.panel_requests),
+            "panel.withdrawn": float(self.panel_withdrawn),
         }
         if tag not in values:
             raise KeyError(f"no model value for {pub.key}")
@@ -1191,6 +1285,7 @@ class BrewhouseFederate(Federate):
                 "requested": self.panel_requests,
                 "accepted": self.panel_accepted,
                 "pending": self.panel_pending,
+                "withdrawn": self.panel_withdrawn,
             },
             "boil_min": p.boil_min,
             "kettle_plato": p.kettle.plato,

@@ -204,6 +204,23 @@ def test_a_request_made_while_fuxa_is_down_waits_at_the_panel(
     assert int(cp.plc.get("BH_BATCH_XI03_ACCEPTED")) == 2
 
 
+@pytest.mark.parametrize(("until", "brews"), [("requested", 0), ("milled", 1)])
+def test_a_canceled_brew_day_leaves_no_brew_that_starts_later(path: ControlPath, until: str, brews: int) -> None:
+    """The cleanup of ``baseline-brew-day``: the brew that runs goes on, and no other starts."""
+    cp = path
+    cp.run(40)
+    cp.event("start-batch", batch_id="run")
+    if until == "milled":
+        cp.until(lambda: int(cp.plc.get("ACTIVE")) == 2, 30 * 60, "the end of the milling")
+        assert cp.tag("BATCH.QUEUE") == 1
+    cp.event("withdraw-batch", batch_id="run")
+    cp.run(5 * 60)
+    assert cp.tag("BATCH.QUEUE") == 0 and cp.tag("BATCH.NUMBER") == brews
+    assert int(cp.plc.get("BH_BATCH_XS01_STATE")) == brews, "0 is Idle, 1 is Running"
+    assert cp.bh.panel_pending == 0
+    assert [cp.tag(f"BATCH.ALM_{k}") for k in ("TIMEOUT", "PLC", "REFUSED", "NOFV", "ENGINE")] == [0] * 5
+
+
 def test_an_outage_in_the_milling_costs_time_and_no_grain(path: ControlPath) -> None:
     """The SCORCH run ``utility-outage`` (ten minutes) while the first brew mills."""
     cp = path

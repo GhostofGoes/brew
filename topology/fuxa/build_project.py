@@ -720,7 +720,8 @@ class BatchTiming(BaseModel):
     #: PLC to answer a Start, Hold, Restart, Abort, or Reset.
     prep_s: int = 30
     handshake_s: int = 30
-    #: Repeat a command the PLC did not take after this long.
+    #: Repeat a command the PLC did not take after this long, and take withdrawn
+    #: requests off the queue after this long (the requests may arrive after them).
     retry_s: int = 6
     #: FUXA has a changed state tag on its disk within this long: its own device is
     #: polled every second, and server/runtime/storage/sqlite/currentstorage.js
@@ -850,6 +851,7 @@ def _batch_tags() -> tuple[BatchTag, ...]:
         num("completed", "COMPLETED", "Brews completed", True, True),
         num("queue", "QUEUE", "Brews queued", True, True),
         num("handled", "REQUESTS_HANDLED", "Panel requests the engine has taken (16-bit counter)", True),
+        num("withdrawn_handled", "WITHDRAWN_HANDLED", "Withdrawn requests the engine has taken off its queue (16-bit counter)", True),
         num("fv", "FV", "Fermenter reserved for the brew day (1 to 4, 0 none)", True, True),
         num("fv_brews", "FV_BREWS", "Brews knocked out into the reserved fermenter", True),
         num("hold_req", "HOLD_REQUEST", "A Hold waits for a safe point", True),
@@ -890,6 +892,7 @@ BATCH_PLANT_TAGS: dict[str, str] = {
     "plc_batch": "BH.BATCH.XI01.BATCH",
     "requests": "BH.BATCH.XI02.REQUESTS",
     "plc_accepted": "BH.BATCH.XC02.ACCEPTED",
+    "withdrawn": "BH.BATCH.XI04.WITHDRAWN",
     "lock_mlt": "BH.ENTRY.XS01.LOCKED",
     "lock_ktl": "BH.ENTRY.XS02.LOCKED",
     "sp_hlt": "BH.HLT.TT01.SP",

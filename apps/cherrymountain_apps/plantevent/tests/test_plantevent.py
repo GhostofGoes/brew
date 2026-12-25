@@ -33,7 +33,7 @@ REPO: Path = Path(__file__).parents[4]
 
 
 def test_readme_has_examples() -> None:
-    assert len(readme_components(README, "plantevent")) == 5
+    assert len(readme_components(README, "plantevent")) == 6
 
 
 @pytest.mark.parametrize(
@@ -122,6 +122,7 @@ def test_genset_exercise_and_cip_panel_defaults() -> None:
             "circuit: Input should be",
         ),
         ({"events": [{"event": "co2-leak"}]}, "co2-leak.zone: Field required"),
+        ({"events": [{"event": "withdraw-batch"}]}, "withdraw-batch.batch_id: Field required"),
         (
             {"events": [{"event": "refrigerant-leak", "action": "vent"}]},
             "action: Input should be",

@@ -41,6 +41,11 @@ def start_batch(fed: BrewhouseFederate, brews: int = 2, batch_id: str = "") -> N
     assert fed.handle_message(json.dumps({"event": event})) == ["event:start-batch"]
 
 
+def withdraw_batch(fed: BrewhouseFederate, batch_id: str) -> None:
+    event: dict[str, object] = {"type": "withdraw-batch", "params": {"batch_id": batch_id}}
+    assert fed.handle_message(json.dumps({"event": event})) == ["event:withdraw-batch"]
+
+
 def plc_writes(fed: BrewhouseFederate) -> None:
     """What a running PLC does every cycle: write a command."""
     fed.write("mill.run", False)
@@ -49,8 +54,8 @@ def plc_writes(fed: BrewhouseFederate) -> None:
 def test_panel_points_are_published_and_accepted(full: HelicsConfig) -> None:
     cfg = full.federates["brewhouse"]
     keys = {p.key for p in cfg.publications}
-    assert {"brewhouse/panel.requests", "brewhouse/panel.accepted"} <= keys
-    assert "panel.accepted" in cfg.accepted_updates and "panel.requests" not in cfg.accepted_updates
+    assert {"brewhouse/panel.requests", "brewhouse/panel.accepted", "brewhouse/panel.withdrawn"} <= keys
+    assert {k for k in cfg.accepted_updates if k.startswith("panel.")} == {"panel.accepted"}
     fed = build(full, "brewhouse")
     assert fed.values()["brewhouse/panel.requests"] == 0.0
     assert fed.values()["brewhouse/panel.accepted"] == 0.0
@@ -77,7 +82,7 @@ def test_with_the_plc_driving_the_event_presses_the_panel(full: HelicsConfig) ->
     start_batch(fed, 1)
     assert fed.values()["brewhouse/panel.requests"] == 3.0
     batch = fed.truth()["batch"]
-    assert batch["panel"] == {"requested": 3, "accepted": 0, "pending": 3}
+    assert batch["panel"] == {"requested": 3, "accepted": 0, "pending": 3, "withdrawn": 0}
 
 
 def test_the_engine_accepts_by_echoing_the_count(full: HelicsConfig) -> None:
@@ -216,3 +221,71 @@ def test_with_the_autopilot_off_the_request_waits_at_the_panel(full: HelicsConfi
     fed = brewhouse(full, autopilot="off")
     start_batch(fed, 1)
     assert not fed.autopilot and fed.panel_requests == 1 and fed.pilot.queue == 0
+
+
+def test_the_autopilot_gives_up_the_waiting_brews_and_finishes_the_one_that_runs(full: HelicsConfig) -> None:
+    """Without a PLC. The brews that somebody else requested stay."""
+    fed = brewhouse(full, auto_start=None)
+    start_batch(fed, 2, "run")
+    fed.step(10.0)
+    start_batch(fed, 1, "other")
+    assert fed.pilot.queue == 2 and fed.pilot.mlt_brew is not None
+    withdraw_batch(fed, "run")
+    withdraw_batch(fed, "run")
+    withdraw_batch(fed, "never requested")
+    assert fed.pilot.queue == 1 and fed.pilot.mlt_brew is not None
+    run_until(fed, "23:00", plc=False)
+    assert fed.proc.brews_completed == 2 and fed.proc.brews_dumped == 0
+    assert fed.values()["brewhouse/panel.withdrawn"] == 0.0
+
+
+def mill(fed: BrewhouseFederate) -> None:
+    """The PLC mills a grain bill and mashes it in, as the batch engine has it do for each brew."""
+    for command in (True, False):
+        fed.write("mill.speed_sp_hz", 60.0)
+        fed.write("mill.auger_run", command)
+        fed.write("mill.run", command)
+        for _ in range(90):
+            fed.step(10.0)
+            plc_writes(fed) if not command else fed.write("mill.run", True)
+    fed.proc.grist_kg = 3.0  # what a mash-in can leave
+
+
+def test_the_panel_counts_the_withdrawn_brews_that_have_not_started(full: HelicsConfig) -> None:
+    """The batch engine has the queue, and the federate knows a started brew by its milling."""
+    fed = brewhouse(full, auto_start=None)
+    plc_writes(fed)
+    start_batch(fed, 2, "run")
+    start_batch(fed, 3, "other")
+    mill(fed)
+    withdraw_batch(fed, "run")
+    assert fed.values()["brewhouse/panel.withdrawn"] == 1.0, "the first brew of the run has started"
+    withdraw_batch(fed, "run")
+    assert fed.panel_withdrawn == 1, "a stop and a cleanup take back once"
+    assert fed.panel_requests == 5, "and the request counter only counts up"
+    mill(fed)
+    withdraw_batch(fed, "other")
+    assert fed.values()["brewhouse/panel.withdrawn"] == 3.0
+    assert fed.truth()["batch"]["panel"]["withdrawn"] == 3
+
+
+def test_a_request_handed_to_the_engine_is_withdrawn_at_the_panel(full: HelicsConfig) -> None:
+    """The autopilot had the brews, one of them at its mill, when the PLC came up."""
+    fed = brewhouse(full, auto_start=None)
+    run_until(fed, "05:00", plc=False)
+    start_batch(fed, 2, "run")
+    run_until(fed, "05:05", plc=False)
+    assert fed.pilot.queue == 1 and fed.pilot.milling
+    run_until(fed, "05:30", plc=True)
+    assert fed.panel_requests == 2 and fed.pilot.queue == 0
+    withdraw_batch(fed, "run")
+    assert fed.panel_withdrawn == 2
+
+
+def test_the_withdrawn_counter_wraps_at_16_bits(full: HelicsConfig) -> None:
+    fed = brewhouse(full)
+    plc_writes(fed)
+    fed.panel_withdrawn = PANEL_COUNTER_MODULUS - 1
+    start_batch(fed, 3, "run")
+    withdraw_batch(fed, "run")
+    assert fed.values()["brewhouse/panel.withdrawn"] == 2.0

@@ -1258,6 +1258,81 @@ export const scenarios = {
     }
   },
 
+  // A brew day is taken back while its first brew runs: that brew is finished and not
+  // aborted, the second one does not start, and the next brew day is brewed whole.
+  async withdrawn_requests_leave_the_queue(project) {
+    await using(project, {}, async (r) => {
+      r.plant.request(2);
+      await r.until(() => r.plc.active === 3, 4 * HOUR, 'the first brew to mash in');
+      assert.equal(r.tag('BATCH.QUEUE'), 1);
+      r.plant.withdraw(1);
+      await r.run(15);
+      assert.equal(r.tag('BATCH.QUEUE'), 0);
+      assert.equal(r.state, RUNNING);
+      await r.until(() => r.state === COMPLETE, 8 * HOUR, 'the first brew to complete');
+      await r.run(HOUR);
+      assert.deepEqual(r.phases(), WHOLE_BREW);
+      assert.deepEqual(r.plc.commands, WHOLE_BREW.flatMap(() => [1, 5]));
+      assert.equal(r.tag('BATCH.NUMBER'), 1);
+      r.plant.request(2);
+      await r.run(30);
+      assert.equal(r.tag('BATCH.NUMBER') + r.tag('BATCH.QUEUE'), 3);
+    });
+  },
+
+  // The request and its withdrawal reach the engine together (FUXA was down, or the run was
+  // canceled at once): no brew starts. A withdrawal of a brew that has just started finds
+  // nothing in the queue, and takes nothing of the next request.
+  async a_withdrawal_that_arrives_with_its_request_brews_nothing(project) {
+    for (const down of [0, 600]) {
+      await using(project, {}, async (r) => {
+        await r.run(30);
+        r.up = down === 0;
+        r.plant.request(2);
+        r.plant.withdraw(2);
+        await r.run(down);
+        if (down) { await r.restartFuxa({ restore: true, down: 0 }); }
+        await r.run(300);
+        assert.equal(r.tag('BATCH.NUMBER') + r.tag('BATCH.QUEUE'), 0, `FUXA down for ${down} s`);
+        assert.equal(r.plant.pending, 0);
+        r.plant.request(1);
+        await r.run(60);
+        assert.equal(r.tag('BATCH.NUMBER'), 1);
+        r.plant.withdraw(1);
+        await r.run(60);
+        assert.equal(r.state, RUNNING);
+        r.plant.request(2);
+        await r.run(60);
+        assert.equal(r.tag('BATCH.QUEUE'), 2);
+      });
+    }
+  },
+
+  // The counter of the withdrawn requests is read like that of the requests: a 0 for a moment,
+  // a new FUXA, and a panel that counts from 0 again take nothing that is still wanted.
+  async an_old_withdrawal_takes_no_new_request(project) {
+    for (const [event, settle] of [['zero', 30], ['new FUXA', 0], ['restart', 90]]) {
+      await using(project, {}, async (r) => {
+        r.plant.requests = 5;
+        r.plc.reg.accepted = 5;
+        r.plant.withdrawn = 3;
+        if (event === 'new FUXA') { r.plant.request(2); }
+        await r.restartFuxa({ restore: false, down: 5 });
+        await r.run(30);
+        if (event === 'restart') { r.plant.requests = 0; r.plant.withdrawn = 0; }
+        r.plant.rioUp = event !== 'zero';
+        await r.run(settle);
+        r.plant.rioUp = true;
+        if (event !== 'new FUXA') { r.plant.request(2); }
+        await r.run(60);
+        assert.equal(r.tag('BATCH.NUMBER') + r.tag('BATCH.QUEUE'), 2, event);
+        r.plant.withdraw(1);
+        await r.run(60);
+        assert.equal(r.tag('BATCH.QUEUE'), 0, event);
+      });
+    }
+  },
+
   // FUXA runs interval scripts without waiting for the run before: a second run
   // while one is going does nothing.
   async overlapping_runs_are_skipped(project) {

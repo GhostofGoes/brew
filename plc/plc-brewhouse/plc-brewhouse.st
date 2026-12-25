@@ -31,7 +31,9 @@
   The batch request handshake with the engine (DESIGN.md 12.2): the engine
   reads the panel's request counter (BH.BATCH.XI02.REQUESTS, a RIO input) over
   OPC UA and writes the count it has accepted to BH.BATCH.XC02.ACCEPTED; this
-  program only forwards that count to the panel (BH.BATCH.XI03.ACCEPTED).
+  program only forwards that count to the panel (BH.BATCH.XI03.ACCEPTED). The
+  engine also reads the count of the requests taken back before their brew started
+  (BH.BATCH.XI04.WITHDRAWN, a RIO input), which this program does not use.
 
   Equipment control that runs whatever the phase:
     - CLT and HLT levels (fill valves with hysteresis; the CLT's also shuts on

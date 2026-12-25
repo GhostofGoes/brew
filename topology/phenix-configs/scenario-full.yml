@@ -3947,6 +3947,15 @@ spec:
           events:
           - event: start-batch
             recipe: fire-of-the-phenix
+            batch_id: baseline-brew-day
+      # The brews of the run that have not started when it ends. One that runs is finished:
+      # an abort would dump it, and the brewhouse would then wait for a Reset (DESIGN.md 9.6).
+      - name: brew-withdraw
+        type: plantevent
+        metadata:
+          events:
+          - event: withdraw-batch
+            batch_id: baseline-brew-day
       - name: brew-run
         type: pause
         metadata:
@@ -4129,9 +4138,11 @@ spec:
         - brew-run
         - health-flows
         stop:
+        - brew-withdraw
         - pcap-baseline-brew-day
         - export-plant-data
         cleanup:
+        - brew-withdraw
         - undo
       - name: utility-outage
         configure:

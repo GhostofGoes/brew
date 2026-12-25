@@ -14,7 +14,8 @@
 //
 // What it does, one tick at a time, from what the PLC reports (level-triggered,
 // so a restart or a lost write repeats nothing and misses nothing):
-//   queue    brews from the Batch view (Start) and from the brewhouse panel
+//   queue    brews from the Batch view (Start) and from the brewhouse panel, less those
+//            withdrawn at the panel before they started
 //   start    refused unless the brewhouse PLC is Idle, no vessel is in entry, and
 //            a fermenter is empty and lined up (a brewer does not mash in with
 //            nowhere to send the wort)
@@ -75,7 +76,7 @@ const WHY_TEXT = {
 // The state that persists (restored by FUXA), as logical name -> tag.
 const PERSIST = ['st', 'step', 'seq_ix', 'resume', 'why', 'number', 'completed', 'queue',
   'handled', 'fv', 'fv_brews', 'hold_req', 't_batch', 't_phase', 't_step', 't_fv',
-  'dark_s', 't_dark',
+  'dark_s', 't_dark', 'withdrawn_handled',
   'alm_timeout', 'alm_plc', 'alm_refused', 'alm_nofv', 'alm_engine'];
 
 // A project POST replaces this script and keeps the Node process, and so `global`: raise
@@ -85,7 +86,10 @@ const VERSION = 3;
 const G = global.__cmBatch && global.__cmBatch.v === VERSION ? global.__cmBatch : (global.__cmBatch = {
   v: VERSION, t0: Date.now(), ids: null, busy: 0, lastOk: Date.now(), cmdT: 0, cmdCode: 0,
   refuseT: 0, zeroT: 0, seen: false, errors: 0, logged: {},
+  backZeroT: 0, back: { count: 0, at: 0 },
 });
+// The panel counters the engine has handled: null until it knows what was handled before it.
+const HANDLED = ['handled', 'withdrawn_handled'];
 const log = (msg) => console.log('[cmBatchEngine] ' + msg);
 const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
 const flag = (v) => (v === true || v === 1 || v === '1' ? true : (v === false || v === 0 || v === '0' ? false : null));
@@ -121,7 +125,7 @@ async function tick(now) {
   let missing = false;
   for (const k of PERSIST) {
     S[k] = num(get(k));
-    if (S[k] === null && k !== 'handled') { missing = true; }
+    if (S[k] === null && !HANDLED.includes(k)) { missing = true; }
   }
   const S0 = Object.assign({}, S);     // as read: what changed is written back
   if (missing) {
@@ -131,7 +135,7 @@ async function tick(now) {
     for (const k of PERSIST) {
       // The first boot: nothing was stored. `handled` stays unknown until the PLC says
       // what was accepted (below): its request counter may be far past 0.
-      if (S[k] === null && k !== 'handled') { S[k] = 0; }
+      if (S[k] === null && !HANDLED.includes(k)) { S[k] = 0; }
     }
   }
   if (!G.seen) {
@@ -240,6 +244,30 @@ async function tick(now) {
     }
   }
 
+  // ---- requests withdrawn at the panel: their brews leave the queue, if they have not started
+  let withdrawing = false;               // the next brew waits until the queue is right
+  if (P.withdrawn !== 0) { G.backZeroT = 0; } else if (!G.backZeroT) { G.backZeroT = Date.now(); }
+  if (S.withdrawn_handled === null) {
+    S.withdrawn_handled = P.withdrawn;   // a new FUXA: those of before are not in its queue
+  } else if (P.withdrawn !== null && P.requests !== null) {
+    const back = (P.withdrawn - S.withdrawn_handled + 65536) % 65536;
+    if (back > T.max_pending) {
+      // The counter restarted, or shows 0 for a moment: as for the requests above.
+      if (P.withdrawn !== 0 || Date.now() - G.backZeroT >= T.counter_zero_s * 1000) {
+        S.withdrawn_handled = P.withdrawn > T.max_pending ? P.withdrawn : 0;
+      }
+    } else if (back > 0) {
+      if (G.back.count !== P.withdrawn) { G.back = { count: P.withdrawn, at: Date.now() }; }
+      withdrawing = Date.now() - G.back.at < T.retry_s * 1000;
+      if (!withdrawing) {
+        // Fewer are queued when a brew has started or an Abort has emptied the queue.
+        S.queue -= Math.min(back, S.queue);
+        S.withdrawn_handled = P.withdrawn;
+        log(back + ' brew(s) withdrawn at the panel, queue ' + S.queue);
+      }
+    }
+  }
+
   // ---- the batch: start the next brew, or take the next step of the one running
   if (S.st === RUNNING || S.st === HELD_ST) {
     countDark();
@@ -252,7 +280,7 @@ async function tick(now) {
         fault(W_LINK, 'alm_plc', S.step);               // no link for comms_s: hold the batch
       }
     }
-  } else {
+  } else if (!withdrawing) {
     await startIfQueued();
   }
   await publish();
@@ -668,7 +696,8 @@ function resolveIds() {
 function readPlc() {
   const P = {
     stateRaw: num(get('plc_state')), cmd: num(get('plc_cmd')), requests: num(get('requests')),
-    accepted: num(get('plc_accepted')), lockM: flag(get('lock_mlt')), lockK: flag(get('lock_ktl')),
+    accepted: num(get('plc_accepted')), withdrawn: num(get('withdrawn')),
+    lockM: flag(get('lock_mlt')), lockK: flag(get('lock_ktl')),
   };
   P.state = P.stateRaw;
   // The link is up while the brewhouse PLC answers with its state, its command, and the

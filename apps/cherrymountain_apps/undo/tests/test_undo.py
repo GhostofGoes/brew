@@ -50,6 +50,7 @@ class Range:
         self.impaired: set[tuple[str, int]] = set()
         self.captured: set[tuple[str, int]] = set()
         self.breaker_open: bool = False
+        self.brews: list[str] = []
         self.events: list[str] = []
 
     def qos_add_loss(self, vm: str, interface: int, loss: float) -> None:
@@ -78,11 +79,16 @@ class Range:
         self.events.append(event["event"])
         if event["event"] == "utility-breaker":
             self.breaker_open = event["action"] == "open"
+        if event["event"] == "start-batch":
+            self.brews += [event.get("batch_id", "")] * event["brews"]
+        if event["event"] == "withdraw-batch":
+            self.brews = [brew for brew in self.brews if brew != event["batch_id"]]
         return {"accepted": True}
 
     @property
     def left(self) -> list[Any]:
-        return [*self.impaired, *self.captured, *(["utility breaker"] if self.breaker_open else [])]
+        breaker = ["utility breaker"] if self.breaker_open else []
+        return [*self.impaired, *self.captured, *breaker, *self.brews]
 
 
 @pytest.fixture
@@ -160,6 +166,7 @@ def test_the_tests_see_what_the_runs_change(
     assert plant.impaired == {("plc-packaging", 1)}
     assert len(plant.captured) > 4
     assert plant.events.count("utility-breaker") == 2
+    assert plant.brews == ["baseline-brew-day"] * 2
 
 
 def undo(monkeypatch: pytest.MonkeyPatch, plant: Range, **broken: str) -> None:

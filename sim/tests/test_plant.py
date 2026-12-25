@@ -537,6 +537,7 @@ def test_every_event_is_recorded_by_all_who_take_part(full: HelicsConfig) -> Non
         "co2-release": {"fv": "FV-102"},
         "weather-step": {"delta_f": 10},
         "co2-leak": {"zone": "tank"},
+        "withdraw-batch": {"batch_id": "B-1"},
     }
     ids = {
         kind: weather.api.accept({"event": kind, **needed.get(kind, {})}).id
@@ -565,6 +566,7 @@ def test_every_event_is_recorded_by_all_who_take_part(full: HelicsConfig) -> Non
     [
         ("power", "utility-breaker", {"action": "open"}),
         ("brewhouse", "start-batch", {"brews": 1}),
+        ("brewhouse", "withdraw-batch", {"batch_id": "B-1"}),
         ("power", "genset-exercise", {"action": "start"}),
         ("utilities", "chiller-fault", {"compressor": 1}),
         ("cellar", "co2-release", {"fv": "FV-102", "rate": "high", "duration": 240}),
@@ -721,6 +723,9 @@ def test_event_api_contract(
             {"event": "start-batch", "recipe": "pilsner"},
             {"event": "start-batch", "brews": 0},
             {"event": "start-batch", "brews": "two"},
+            {"event": "withdraw-batch"},
+            {"event": "withdraw-batch", "batch_id": ""},
+            {"event": "withdraw-batch", "batch_id": 7},
             {"event": "co2-release", "fv": "FV-999"},
             {"event": "co2-release", "fv": 5},
             {"event": "co2-release", "fv": True},
