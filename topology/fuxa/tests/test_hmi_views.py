@@ -182,7 +182,9 @@ def test_the_demand_band_ends_at_the_operators_target(name: str) -> None:
     assert band == bar  # the same scale: the band and the bar are as long at the same value
     x: float = bar["positionMax"] + (bar["positionMax"] - bar["positionMin"]) * int(design) / bar["valueMax"]
     svg: str = view["svgcontent"]
-    band_y: float = float(re.search(rf'<rect[^>]*id="{band_id}"[^>]*>', svg)[0].split(' y="')[1].split('"')[0])  # type: ignore[index]
+    band = re.search(rf'<rect[^>]*id="{band_id}"[^>]*>', svg)
+    assert band is not None
+    band_y: float = float(band[0].split(' y="')[1].split('"')[0])
     assert f'd="M{x:g} {band_y - 3:g} L{x:g} {band_y + 4:g}"' in svg
     if name == "Power":
         assert f"tick at its design value, {design})" in svg
