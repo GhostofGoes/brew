@@ -3,7 +3,9 @@
 # Run manually: prek run --all-files
 #:schema https://www.schemastore.org/prek.json
 
-update.cooldown_days = 30
+# The waiting time of .github/CONTRIBUTING.md (Updating Dependencies), which also has
+# the exceptions.
+update.cooldown_days = 21
 minimum_prek_version = "0.5.11"
 default_language_version.python = "3.12"
 # `prek install` registers only pre-commit without this, and the check of the
@@ -157,7 +159,7 @@ priority = "check"
 # the schemas' `$id` points at `main`, which would otherwise pull defs from main.
 # To update, change the commit in every URL below, run `prek run --all-files`,
 # and fix what the newer schemas report. The commit follows the phenix that the
-# range runs on, so it can be newer than the cooldown allows.
+# range runs on, and a sceptre-* repository has no waiting time.
 [[repos]]
 repo = "https://github.com/python-jsonschema/check-jsonschema"
 rev = "0.39.0"

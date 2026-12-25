@@ -2,6 +2,10 @@
 # container, and the feature in .devcontainer/devcontainer-lock.json current.
 # The prek hook versions are in prek.toml (`prek update`), and the Python and
 # Node pins of the hooks are there too.
+#
+# `cooldown` is the waiting time of CONTRIBUTING.md (Updating Dependencies). It
+# does not hold back a security update. `exclude` names the repositories that have
+# no waiting time; an image or a feature of theirs is not in the other two lists.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -11,7 +15,12 @@ updates:
     schedule:
       interval: monthly
     cooldown:
-      default-days: 30
+      default-days: 21
+      exclude:
+        - '*/sceptre-*'
+        - sandialabs/*
+        - sandia-minimega/*
+        - '*/Malcolm*'
     commit-message:
       prefix: chore(ci)
     groups:
@@ -22,7 +31,7 @@ updates:
     schedule:
       interval: monthly
     cooldown:
-      default-days: 30
+      default-days: 21
     commit-message:
       prefix: chore(devcontainer)
     # The base image moves to a newer Ubuntu release by hand: the versions of
@@ -37,6 +46,6 @@ updates:
     schedule:
       interval: monthly
     cooldown:
-      default-days: 30
+      default-days: 21
     commit-message:
       prefix: chore(devcontainer)
