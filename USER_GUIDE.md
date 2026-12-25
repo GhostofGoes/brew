@@ -1090,7 +1090,9 @@ has the full list.
 - The bottling line waits for beer. The filler and the keg filler hold when
   BBT-202 runs dry and start again when the crew refills it. Together they
   empty a full tank in about 2 hours, and two brew days make two tanks a week.
-  Expect the line to be held for much of the week.
+  Expect the line to be held for much of the week. The Packaging screen then
+  shows **Waiting for beer**, and there is no alarm. A **Bowl low** alarm means
+  that BBT-202 has beer that does not reach the filler.
 - The time limits of the batch engine are estimates. If a healthy phase is
   held for "phase timed out", press **Restart**, and tell us which phase.
 
