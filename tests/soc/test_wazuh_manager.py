@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from soc_paths import INJECTS, ROOT
+from test_wazuh import samples
 
 VERSION: str = re.search(r"WAZUH_VERSION=([\d.]+)-", (ROOT / "images" / "cm-wazuh.yml").read_text())[1]  # type: ignore[index]
 IMAGE: str = f"wazuh/wazuh-manager:{VERSION}"
@@ -93,10 +94,17 @@ def test_the_tenth_drop_of_a_source_is_a_scan(manager: str, host: str, prefix: s
     assert fired(manager, [line(second, f"10.99.0.{second % 2 + 2}") for second in range(10, 22)]) == [drop] * 12
 
 
+def test_the_fifth_failed_login_of_an_address_is_guessing(manager: str) -> None:
+    signed_in, failed = (next(line for wanted, line in samples() if wanted[0] == rule) for rule in (100301, 100303))
+    assert fired(manager, [failed] * 5) == [100303] * 4 + [100304]
+    assert fired(manager, [failed, failed.replace("10.99.0.2", "10.99.0.3")] * 4) == [100303] * 8
+    assert 100304 not in fired(manager, [signed_in] * 6)
+
+
 def test_the_approved_window_is_in_the_managers_zone(manager: str) -> None:
-    """The line carries a time of its own, 12:00, and the rules do not read it. The last test of
+    """The lines carry a time of their own, 12:00, and the rules do not read it. The last test of
     the file: it moves the manager's clock face to noon and to midnight."""
-    peer_up = "Nov  9 12:00:03 dmz-vpn cm-wg-watch: event=peer_up interface=wg0 peer=7bqjO1NU endpoint=198.51.100.10:51820"
+    windowed = [(wanted, line) for wanted, line in samples() if len(wanted) == 3]
     for wanted_hour in (12, 0):
         offset = (wanted_hour - datetime.now(timezone.utc).hour + 12) % 24 - 12
         local = datetime.now(timezone(timedelta(hours=offset)))
@@ -104,9 +112,8 @@ def test_the_approved_window_is_in_the_managers_zone(manager: str) -> None:
         restart = f"ln -sf {zone} /etc/localtime; while pkill -x wazuh-analysisd; do sleep 1; done; /var/ossec/bin/wazuh-analysisd" + WAIT
         moved = subprocess.run(["docker", "exec", manager, "bash", "-c", restart], capture_output=True, text=True, timeout=300, check=False)
         assert moved.returncode == 0, moved.stdout + moved.stderr
-        weekend = local.weekday() >= 5
-        expected = {100205} if weekend else {100201}
-        if wanted_hour == 0:
-            expected = {100204, 100205} if weekend else {100204}
-        (rule,) = fired(manager, [peer_up])
-        assert rule in expected, f"{local:%A %H:%M} in {zone}"
+        # A line of the samples names its rules in this order: in the window, at night, on a weekend.
+        weekend, night = local.weekday() >= 5, wanted_hour == 0
+        places = [1, 2] if weekend and night else [2] if weekend else [1] if night else [0]
+        for (wanted, line), rule in zip(windowed, fired(manager, [line for _wanted, line in windowed]), strict=True):
+            assert rule in [wanted[place] for place in places], f"{local:%A %H:%M} in {zone}: {line}"
