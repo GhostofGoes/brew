@@ -31,7 +31,9 @@ a scenario, and writes a JSON file of engineering values by FUXA tag name:
 - **packaging**: what plc-packaging computes from the machines' own values, with the
   program's rules (``plc/plc-packaging/plc-packaging.st``) taken at one moment: the
   line state and mode are the filler's; ``XS01.RUN`` is 1 unless the line state is 2
-  (Stopped) or 9 (Aborted). The line's processed and defective counts are the
+  (Stopped) or 9 (Aborted). The line waits for beer (``PKG.BEER.XS01.WAITING``) while
+  it runs, BBT-202's low-level switch is made, and the filler's bowl is low; beer is
+  due (``XS02.DUE``) while it runs and does not wait. The line's counts are the
   shift's (the PLC adds up, wrap-safe, what the filler has processed and what the
   five bottling machines have rejected since the shift began; the keg line is not
   in the defective count). The packaging federate's ``shift_bottles`` is the packer's
@@ -69,8 +71,8 @@ a scenario, and writes a JSON file of engineering values by FUXA tag name:
   ``alarms.json``. The PLC's on-delay and deadband are not applied, and the low and
   deviation alarms are not staged (they depend on the PLC's delays and on what
   its controller is doing), so they read 0. An alarm with a ``suppress`` bit that
-  this file stages (the packaging jam alarms and ``PKG.LINE.XS01.RUN``) is 0 while that
-  bit is 0, as in the PLC.
+  this file stages (the packaging alarms: ``PKG.LINE.XS01.RUN`` and
+  ``PKG.BEER.XS02.DUE``) is 0 while that bit is 0, as in the PLC.
 - **utilities**: ``UTL.CIP.XA01.PV`` (the CIP held: return flow or route lost) is 0: no wash
   is running at these moments.
   ``UTL.CO2.XS02.SHUTOFF`` (the CO2 supply shut off, latched) is 1 while the
@@ -183,7 +185,11 @@ def stage_packaging(
     put("PKG.LINE.PACKML.MODE", get("PKG.FILLER.PACKML.MODE"))
     put("PKG.LINE.PACKML.MODE_CMD", 1.0)
     put("PKG.LINE.PACKML.CMD", 0.0)
-    put("PKG.LINE.XS01.RUN", int(state not in (STATE_STOPPED, STATE_ABORTED)))
+    run = state not in (STATE_STOPPED, STATE_ABORTED)
+    waiting = run and bool(get("PKG.BEER.LSL01.PV")) and bool(get("PKG.FILLER.LSL01.PV"))
+    put("PKG.LINE.XS01.RUN", int(run))
+    put("PKG.BEER.XS01.WAITING", int(waiting))
+    put("PKG.BEER.XS02.DUE", int(run and not waiting))
     # The shift's counts. The machines' counters (16 bits in the PLC) start at 0 with
     # the federation and the line runs only in its shift, so they are the shift's
     # counts as long as no bottle was packed before the shift began.
