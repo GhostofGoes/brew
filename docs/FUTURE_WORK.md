@@ -322,7 +322,8 @@ start.
   syslog of VyOS and ot-svc with rsyslog and an agent on the manager's host; and
   rewrite `cm-wazuh-provision` and the enrollment for its new paths, the indexer
   without Filebeat, and token enrollment on port 1517. A 4.14 agent sends a 5.0
-  manager no file integrity events, so the agent of every image that has one moves too.
+  manager no file integrity events, so the agent of every image that has one
+  ([list](../images/README.md#wazuh-agent)) moves too.
 - **Wazuh:** the analysisd events-per-second limit on the manager, and
   detection of a PLC program change from the EWS that does not go through
   `cm_plc_tool` (an auditd `execve` rule, or a rule on OpenPLC's REST paths).
@@ -395,8 +396,9 @@ Until these land, the derived phenix container installs the forked
   it ([§15.3](DESIGN.md#153-topology-modules-and-variants)).
 - **phenix `vrouter` app:** rule logging, a syslog target, an NTP source for
   each router (on the fork's branch `fix-vrouter-ntp-label-interface`),
-  filtering of router-local traffic, fractional netem loss, and an IPsec policy
-  match. The fork's branch `feat-vrouter-config-list` lets a scenario add its
+  filtering of router-local traffic, fractional netem loss, an IPsec policy
+  match, and a Diffie-Hellman group (19) with SHA-256 for the tunnel, which runs
+  on VyOS's default group 2 today. Run the `vyos-ipsec` spike with it. The fork's branch `feat-vrouter-config-list` lets a scenario add its
   own VyOS commands, which could replace most of `cm-vyos-config.sh`.
 - **phenix serial app (PR 130):** reconnect the host's `socat` when a VM is
   redeployed, and run the redeploy again with a minimega that has `7b0d0d4`, the
@@ -518,7 +520,8 @@ of them. The plain defects the review found are fixed; what is left is the
 practices themselves, in the review's order of importance:
 - **State that survives a restart and an outside write** (practices 10, 15,
   20). plc-brewhouse's entry permits and violation latches are plain coils: a
-  restart clears them, and one OPC UA write ends a permit. Keep each in an
+  restart clears them, and one OPC UA write that ends a permit clears its latch
+  with it (the latch itself is read-only over OPC UA). Keep each in an
   internal, retained variable and publish a copy, as plc-cellar, plc-utilities,
   and plc-power do ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)). A
   permit in the cellar outlives a restart, but it is the operator's own coil, so

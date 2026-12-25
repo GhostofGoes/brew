@@ -241,15 +241,21 @@ def test_defrost_and_occupancy_writes_reach_the_equipment(full: HelicsConfig) ->
 
 
 @pytest.mark.parametrize(
-    ("outdoor_f", "zone_c", "damper", "compressors"),
-    [(64.0, 24.0, 100.0, 0), (64.0, 25.5, 100.0, 1), (90.0, 24.0, 20.0, 1), (90.0, 25.5, 20.0, 2)],
+    ("mode", "outdoor_f", "zone_c", "damper", "compressors"),
+    [
+        (1.0, 64.0, 24.0, 100.0, 0),
+        (1.0, 64.0, 25.5, 100.0, 1),
+        (1.0, 90.0, 24.0, 20.0, 1),
+        (1.0, 90.0, 25.5, 20.0, 2),
+        (2.0, 64.0, 30.0, 0.0, 1),  # closed, so the damper stays shut
+    ],
 )
 def test_the_economizer_takes_the_first_cooling_stage(
-    full: HelicsConfig, outdoor_f: float, zone_c: float, damper: float, compressors: int
+    full: HelicsConfig, mode: float, outdoor_f: float, zone_c: float, damper: float, compressors: int
 ) -> None:
     fed = build(full, "building")
     assert isinstance(fed, BuildingFederate)
-    fed.write("bas-rtu-taproom.occ_mode", 1.0)
+    fed.write("bas-rtu-taproom.occ_mode", mode)
     fed.apply_input("weather/ambient.temp_f", outdoor_f)
     fed.tap.t_air_c, fed.tap.co2_ppm = zone_c, 500.0
     fed.step(1.0)
