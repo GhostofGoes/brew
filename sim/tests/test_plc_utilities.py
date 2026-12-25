@@ -358,7 +358,50 @@ def test_a_wash_without_steam_alarms_and_is_not_verified(
     assert (skid.fed.output_value("cip.verified"), skid.fed.output_value("cip.unverified")) == (0, 1)
 
 
-# -- the CO2 supply shutoff ---------------------------------------------------------
+# -- the glycol pumps ----------------------------------------------------------------
+
+
+class RemoteIo:
+    """The program between two steps of the federation, as in the plant: ten scans of
+    100 ms, on a header pressure that is ``late`` seconds old."""
+
+    def __init__(self, plc: st_engine.CompiledPlc, late: int) -> None:
+        self.plc = plc
+        self.psig = [0] * late
+
+    def set(self, name: str, value: int | bool) -> None:
+        if name == "UTL_GLY_PT01_PV":
+            self.psig.append(int(value))
+            value = self.psig.pop(0)
+        self.plc.set(name, value)
+
+    def get(self, name: str) -> int:
+        return self.plc.get(name)
+
+    def scan(self, time_ns: int) -> None:
+        for n in range(1, 11):
+            self.plc.scan(time_ns - 1_000_000_000 + n * 100_000_000)
+
+
+@pytest.mark.parametrize("late", [0, 3])
+def test_the_glycol_pumps_hold_the_pressure_setpoint(template: st_engine.CompiledPlc, late: int) -> None:
+    """The controller had a loop gain of 3 with a step of delay: the pumps went from
+    20 % to 100 % and back every second, and the tanks got 70 % of their cooling."""
+    plc = template.fresh()
+    link = PlcLink("plc-utilities", RemoteIo(plc, late), GENERATED / "tags.json")
+    lf = LocalFederation(HelicsConfig.load(GENERATED / "helics.json"), ["utilities"], [link])
+    for setpoint in (30.0, 38.0, 20.0):
+        lf.run(1)  # the first scan sets the setpoint of the design
+        plc.set("UTL_GLY_PT01_SP", round(setpoint * 10))
+        lf.run(120)
+        psig: list[float] = []
+        speed: list[float] = []
+        for _ in range(60):
+            lf.step(1.0)
+            psig.append(float(lf.values["utilities/glycol.pump_psig"]))
+            speed.append(plc.get("UTL_GLY_SC01_OUT") / 10)
+        assert min(psig) > setpoint - 0.5 and max(psig) < setpoint + 0.5
+        assert max(speed) - min(speed) < 1.0
 
 
 @pytest.mark.parametrize(("psig", "alarm"), [(30.0, 0), (11.0, 0), (9.0, 1), (0.0, 1)])
@@ -372,6 +415,9 @@ def test_a_stopped_glycol_pump_raises_an_alarm(
     assert b.plc.get("UTL_GLY_PT01_ALM_LOW") == 0  # the genset takes EP-1 within the delay
     b.seconds(5)
     assert b.plc.get("UTL_GLY_PT01_ALM_LOW") == alarm
+
+
+# -- the CO2 supply shutoff ---------------------------------------------------------
 
 
 def _co2(b: Bench) -> tuple[int, int]:
