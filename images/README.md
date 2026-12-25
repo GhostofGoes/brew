@@ -139,9 +139,10 @@ phenix container sees at the same path. `PHENIX` is the phenix command
 (default `docker exec phenix phenix`) and `MINICCC` an arm64 `miniccc` (default:
 the one in the `minimega` container). It builds without the rootfs cache.
 
-Only cm-sim, cm-otsim, cm-openplc and cm-fuxa (the ci variant) have been built
-for arm64, on an Apple Silicon Lima rig. Their author reports that they booted
-there under another tool, burger, and not under phenix
+Only cm-sim, cm-otsim, cm-openplc and cm-fuxa (the ci variant) are reported to have
+been built for arm64, on an Apple Silicon Lima rig, and to have come up healthy there
+under another tool, burger, and not under phenix. The only source is the commit that
+added this tool (`674cb51`, 2026-11-30), and the configs have changed since
 ([Status in DESIGN.md](../docs/DESIGN.md#status)). A topology runs them with
 the arm64 hardware block: `cpu: host`, `virtio` drives with
 `inject_partition: 2`, `machine: virt`, and the AAVMF firmware. The Images

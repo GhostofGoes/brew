@@ -130,7 +130,9 @@ the addresses and every allowed flow.
 ## Status
 
 Everything is built and tested offline, the Images workflow publishes every VM
-image, and nothing has run on a phenix host yet:
+image, and nothing has run on a phenix host yet. One commit message (`674cb51`,
+2026-11-30) reports that the ci images, built for arm64, came up healthy under burger,
+which is another tool; there is no other record of that run.
 [Status in DESIGN.md](docs/DESIGN.md#status) has the detail.
 
 ## This repository

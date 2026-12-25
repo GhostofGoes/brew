@@ -24,10 +24,16 @@ five VMs) is the furthest along: its integration test runs ot-sim, the OpenPLC
 v4 runtime, and FUXA together in Docker. Every image has a config
 ([images/README.md](../images/README.md)). The Images workflow builds them with
 phenix on a GitHub runner and publishes them; none has been built on a phenix
-host, and no variant has been started with `phenix workflow apply`. One report
-goes further, and nobody can repeat it from this repository: the commit that
-added `tools/arm64` (2026-11-30) says that the ci images, built for arm64, came
-up healthy under another tool, burger.
+host, and no variant has been started with `phenix workflow apply`.
+
+One report goes further, and commit `674cb51` (2026-11-30), which added
+`tools/arm64`, is its only source. Its message says that the four images of the
+ci variant were built for arm64 and that the variant "came up healthy on them
+under burger (20 checks ok)"; the text that it added to
+[images/README.md](../images/README.md) named an Apple Silicon machine. burger is
+another tool, so this was not a run of phenix. There is no log, no list of the 20
+checks, and no topology for arm64 in this repository, nobody has repeated the run,
+and the four image configs have changed since.
 
 | Phase | Status | Left to do |
 |---|---|---|
@@ -4743,8 +4749,9 @@ the simulation does not run.
   vendor-ws).
 - **arm64.** `tools/arm64/build.sh` builds a config of `images/` for an arm64
   phenix host. Only the four images of the ci variant (`cm-sim`, `cm-otsim`,
-  `cm-openplc`, `cm-fuxa`) were built that way. Their author reports that they
-  booted, under burger and not under phenix ([Status](#status)). The Images
+  `cm-openplc`, `cm-fuxa`) were built that way. The commit that added the tool
+  reports that they came up healthy under burger, not under phenix, and nothing
+  else records it ([Status](#status)). The Images
   workflow does not publish them. The topologies here are for amd64
   ([images/README.md](../images/README.md)).
 - **Root access.** Range images follow the repo convention of a passwordless
