@@ -2284,7 +2284,9 @@ areas:
             units: kW
             range: [-500, 1000]
             alarms:
-              - { kind: high, limit: 250.0, delay: 5m, rationale: demand-high }
+              # Above the operator's demand target. The battery holds the import 10 kW under
+              # it, so the alarm must be clear there.
+              - { kind: high, setpoint: DMD.JY01.SP, limit: 0.0, deadband: 5.0, delay: 5m, rationale: demand-high }
           - { id: JT02.PV, desc: Service reactive power, io: relay-main.q_kvar, units: kvar, range: [-500, 500] }
           - id: ET01.PV
             desc: Service voltage, line to line
