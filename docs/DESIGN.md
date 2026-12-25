@@ -1267,9 +1267,11 @@ flowchart TB
 - **BESS dispatch (100 kW / 200 kWh, a 2-hour battery):**
   1. *Priority 1: monthly demand cap.* Demand is billed on the monthly
      peak at all hours, so the BESS holds 15-minute demand under a
-     configurable target (default 250 kW). Every night from 21:00 to 05:00 it
-     recharges from the grid at off-peak rates, at 30 kW and never past the
-     target, so it is normally full by 05:00.
+     configurable target (default 180 kW), at 10 kW less than it. Every night
+     from 21:00 to 05:00 it recharges from the grid at off-peak rates, at 30 kW
+     and never past the target, so it is normally full by 05:00. The demand
+     alarm and the bands on the graphics stay at the default, which they name
+     the design target: they do not follow the target that the operator sets.
   2. *Priority 2: on-peak energy shift.* Up to 50 kW, never more than the site
      imports, discharges during the 17:00–21:00 weekday window, down to 10 %.
   3. PV charges the battery at midday when there is surplus.
@@ -1279,6 +1281,23 @@ flowchart TB
      battery is below it. The low-charge alarm is evaluated only then, from
      03:00 to 05:00. The operator sets the flag on the Power view; no program
      sets it ([§19](#19-risks-and-open-questions)).
+- **Choice of the 180 kW target.** One Wednesday in July with two brews and a
+  packaging shift was run offline on 2026-12-25: the seven federates, with the
+  five compiled PLC programs and the FUXA batch engine in control. The plant drew
+  at most 209 kW over 15 minutes. These loads were then replayed for two days in
+  a row through the power federate and the compiled plc-power, from the 60 %
+  charge that a run begins with:
+
+  | Target | Billed peak, July sun | Billed peak, no sun | Discharge for the cap, no sun | Charge at 17:00, no sun |
+  |---:|---:|---:|---|---|
+  | 180 kW | 169 kW | 170 kW | 173 min a day, up to 75 kW | 35 %, the next day 65 % |
+  | 190 kW | 172 kW | 180 kW | 114 min a day, up to 65 kW | 50 %, the next day 79 % |
+  | 200 kW | 172 kW | 190 kW | 56 min a day, up to 55 kW | 59 %, the next day 87 % |
+  | 210 kW | 172 kW | 199 kW | 32 min a day, up to 45 kW | 63 %, the next day 91 % |
+
+  With the sun of that day the panels cover most of the peak: at 180 kW the cap
+  has 16 minutes of work a day, and at 210 kW none. With no sun the energy shift
+  then takes the battery down to its 10 %, as intended, and the night fills it.
 - **PV and utility limits.** The inverter applies
   `min(site_limit, utility_limit)`. The PLC writes the site limit, and the
   utility writes its limit through `rtu-der`.
@@ -1904,8 +1923,8 @@ names CoolProp, it is the reference value.
 - The RO skid makes 10 gal/min while it runs. It fills a 1,000 gal permeate tank
   and runs on the level of it, on below 80 % and off at 95 %. The cold liquor tank
   takes up to 30 gal/min from the tank, and once that is empty only what the skid
-  makes: nothing while the skid stands. A double-brew day takes about 2,000 gal,
-  so the skid runs for 3 to 4 hours of it.
+  makes: nothing while the skid stands. A double-brew day takes 1,600 to
+  2,100 gal, so the skid runs for about 3 hours of it.
 - CIP is a sequence model with temperature, conductivity, and flow, driven
   by PLC commands. The caustic comes from a tank that steam holds at 80 °C, so
   the supply takes its temperature in about 3 minutes. With the steam valve
@@ -2119,8 +2138,8 @@ values:
 | Wort (compiled plc-brewhouse and the FUXA engine) | 2,050 L at 14.4 °P before the boil, 1,830 to 1,840 L at 16.0 to 16.1 °P after it (recipe: 16.1 °P); the water and the extract of a brew day are accounted for |
 | HX ε | 0.870 |
 | Zahm-Nagel | 12.8 psig on site; Henry's law within 6 % |
-| Feeder voltages | ANSI C84.1 Range A up to 332 kW: 0.980 pu at the MSB and 0.969 pu at LP-1 there with no battery, and 0.984 pu at the MSB with the battery holding the import at 240 kW |
-| BESS | Holds the import at about 240 kW |
+| Feeder voltages | ANSI C84.1 Range A up to 332 kW: 0.980 pu at the MSB and 0.969 pu at LP-1 there with no battery, and 0.984 pu at the MSB with the battery at its 100 kW |
+| BESS | Holds the import at about 170 kW, 10 kW under the 180 kW target |
 | Genset | Carries EP-1 at 10 s |
 | Peak shaving | $19,140 per 50 kW-year |
 | PackML | Matches PackMLpy's table; 5000-command fuzz |
