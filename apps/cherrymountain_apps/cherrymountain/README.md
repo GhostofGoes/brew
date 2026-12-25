@@ -526,6 +526,9 @@ password goes nowhere else, the retries and their growing waits, the restarts, t
 fallback without the pipe); the snippet's JavaScript is run by node when node is
 installed. That the real Chromium takes what the script hands it is the run by hand
 in [HMI kiosk](#hmi-kiosk).
+`test_guacamole.py` applies the app's SQL and the vendor's (`cm_vendor_sql.py`) to a
+SQLite database with the tables of Guacamole's schema that they use, and asks it who can
+open which connection, with which login, password, and TOTP key.
 
 ## Limitations
 
