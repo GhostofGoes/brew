@@ -36,7 +36,7 @@ up healthy under another tool, burger.
 | 2: Simulation | **Built, run offline.** `plant.yaml`, plantgen, the seven federates, ground truth, and the offline harness ([§9.6](#96-implementation-status-and-validation)). A simulated brewer, cellar crew, and line operator do the hand work, so beer moves from the brewhouse to the filler over days. The whole plant ran offline for 54 simulated hours | The ot-sim `logic` blocks, and a 24 h soak under HELICS |
 | 3: Control | **Built, run offline.** All five PLC programs and their full and lite ZIPs, with the alarm logic generated from `alarms.json`, the hardwired CO₂ interlock ([§6.7](#67-cellar-co2-life-safety-interlock)), the peer reads, the fermentation profile, and the packaging line's operator panel. All five run in the tests as compiled programs against the federates. The scada-fuxa and bas-fuxa projects are generated, with a process graphic for each area, each run in a real FUXA server against a stand-in plant ([topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)); the batch engine brews a double-brew day unattended in the offline federation and ran in a real FUXA server against a stand-in PLC, with the operator sign-in and the kiosk's automatic sign-in. The `cherrymountain` app provisions the PLCs, FUXA, the historian, and the kiosks | The full and lite programs against their field devices (in Docker the five full ones load and run, [§12.1](#121-openplc-v4-runtime-v3-fallback)), and FUXA writing to plc-brewhouse over OPC UA |
 | 4: Power and BAS | **Built, run offline.** The power and building federates. `plc-power` does load shed, staged restoration, and BESS dispatch, and schedules the on-peak shift, the recharge, the monthly demand reset, and the weekly genset exercise from the ATS controller's clock ([§12.1](#121-openplc-v4-runtime-v3-fallback)). The BAS controllers serve BACnet through the ot-sim BACnet module in this repository ([§16](#16-new-and-extended-software)), tested against BACpypes3 and BAC0 clients | The outage and CO₂ scenarios on a VM, and FUXA reading the controllers through the BBMDs |
-| 5: SOC and remote access | **Built, run in part outside a VM.** Images and boot provisioning for Malcolm, Wazuh, WireGuard, Guacamole, and the desktops; the Suricata rules (checked on Suricata 7.0.3 and Malcolm 26.12.0's 8.0.8), the Zeek script (checked in Malcolm's Zeek image), and the Wazuh rules (checked in Wazuh 4.14.11 logtest), each with tests; per-experiment vendor and WireGuard secrets. Later reviews of both configurations against the source and documentation of Malcolm 26.10.0 and Wazuh 4.14.10 changed them ([§14](#14-blue-team-monitoring)). Malcolm's provisioning and its capture containers then ran for real outside a VM (all 40 Suricata rules on 8.0.7, all 16 Zeek notices, and Arkime's sessions from the rotated pcap, on a stand-in for the mirror port), and so did the Guacamole stack; the Wazuh rules ran in logtest, and the first-boot changes in an emulation of the unit's sandbox | Everything on a VM and under systemd: the mirror's feed into Malcolm, with Logstash, NetBox, and Strelka, which no run started; the Wazuh first-boot setup, the agents, and syslog; and the vendor's path end to end |
+| 5: SOC and remote access | **Built, run in part outside a VM.** Images and boot provisioning for Malcolm, Wazuh, WireGuard, Guacamole, and the desktops; the Suricata rules (checked on Suricata 7.0.3 and Malcolm 26.12.0's 8.0.8), the Zeek script (checked in Malcolm's Zeek image), and the Wazuh rules (checked in Wazuh 4.14.11 logtest), each with tests; per-experiment vendor and WireGuard secrets. Later reviews of both configurations against the source and documentation of Malcolm 26.10.0 and Wazuh 4.14.10 changed them ([§14](#14-blue-team-monitoring)). Malcolm's provisioning and its capture containers then ran for real outside a VM (all 40 Suricata rules of that time on 8.0.7, all 16 Zeek notices, and Arkime's sessions from the rotated pcap, on a stand-in for the mirror port), and so did the Guacamole stack; the Wazuh rules ran in logtest, and the first-boot changes in an emulation of the unit's sandbox | Everything on a VM and under systemd: the mirror's feed into Malcolm, with Logstash, NetBox, and Strelka, which no run started; the Wazuh first-boot setup, the agents, and syslog; and the vendor's path end to end |
 | 6: Polish | **Started.** `cm-viz`, the white cell's 3D view, built and tested offline ([§15.10](#1510-white-cell-3d-view-cm-viz)); `plantevent` and the four plant-driving SCORCH runs ([§15.6](#156-scorch-pipelines)); the operations runbook ([§15.9](#159-operations)); the brand on every screen ([§15.11](#1511-brand)); every test suite in prek and CI | The Builder package, an e2e run on a VM, cm-viz in the range with its operator-view relay, and the upstream pull requests (the ot-sim BACnet module and the `ot-sim` app's support for it are on fork branches) |
 
 [§18](#18-implementation-roadmap) has each phase's scope and exit criteria and
@@ -3406,8 +3406,9 @@ detected from session metadata and the EWS's logs, not from request contents
 - **Host access on the vendor path.** `ews`, `dmz-jump`, and `dmz-vpn` refuse
   root and empty-password SSH logins (and `ews`'s xrdp refuses root), so the
   only way in from the tunnel is the vendor account through Guacamole
-  ([§15.7](#157-images)). Every other image refuses them too, because `fw-ot`
-  filters between the zones and not inside one ([§10.3](#103-conduit-matrix-default-deny-stateful-logged)):
+  ([§15.7](#157-images)). Every other image built from `images/` refuses them too,
+  because `fw-ot` filters between the zones and not inside one
+  ([§10.3](#103-conduit-matrix-default-deny-stateful-logged)):
   a technician on `ews` shares a VLAN with scada-fuxa, historian, and ot-svc.
   With the phenix default, `ssh root@10.20.30.10` gave that technician the SCADA
   server, its secrets, and an address from which a write to a life-safety coil
@@ -3795,12 +3796,12 @@ explainable events):
   EWS (sid 9000141) and an OPC UA WriteRequest from one (sid 9000142).
 - Telnet to relay-main's ot-sim admin shell from anywhere (sid 9000143): only
   FIELD-PWR can reach it, so a session is lateral movement.
-- SSH to any host but the EWS (sid 9000165), and a login as root over SSH on any
-  host with an agent (Wazuh rule 100404). `dmz-jump → ews` is the only SSH of the
-  range, and the images refuse root ([§15.7](#157-images)). No firewall sees a
-  session inside a zone. The write detections above go by the source address, so
-  they do not see what a person on scada-fuxa itself writes; these two show the way
-  there.
+- SSH to any host on a mirrored VLAN but the EWS (sid 9000165), and a login as root
+  over SSH on any host with an agent (Wazuh rule 100404). `dmz-jump → ews` is the
+  only SSH of the range, and the images refuse root ([§15.7](#157-images)). No
+  firewall sees a session inside a zone. The write detections above go by the source
+  address, so they do not see what a person on scada-fuxa itself writes; these two
+  show the way there.
 - ATS transfer and load-shed events.
 - New hosts on field VLANs.
 - **Life-safety writes** ([§6.7](#67-cellar-co2-life-safety-interlock),
@@ -4264,8 +4265,8 @@ reads the upload's log for the start of the new program, because the runtime
 keeps the old one running when it rejects an upload. The
 `expect-malcolm` step matches the start of a Suricata signature or Zeek notice
 name, because Malcolm indexes `rule.name` as a keyword. It looks back 30 minutes,
-so also at the run's own health check, whose probes raise none of the names but the
-WireGuard handshake. That name does not prove the session: a tunnel with traffic
+so also at the run's own health check, whose probes raise none of the names. The
+name of the WireGuard handshake does not prove the session: a tunnel with traffic
 makes a new handshake every two minutes. None of the runs has run
 on a range. Not in them yet: `loop` with `replace` to randomize event times and
 magnitudes, vmstats and hoststats, and a collector stage (OEE from InfluxDB),
@@ -4314,16 +4315,18 @@ the simulation does not run.
   ([images/README.md](../images/README.md)).
 - **Root access.** Range images follow the repo convention of a passwordless
   root console (`POSTBUILD_NO_ROOT_PASSWD`, a phenix default kept verbatim),
-  which also turns on root SSH with an empty password. No image keeps that: every
-  config runs `INSTALL_SSHD_HARDENING`, an `sshd_config.d` drop-in (it wins, because
-  sshd keeps the first value and the include comes first) with `PermitRootLogin no`
-  and `PermitEmptyPasswords no`. The firewalls do not separate the hosts of one
-  zone, so a default root login on scada-fuxa, a PLC, or malcolm would be open to
-  each neighbor. The hosts on the vendor path, `ews`, `dmz-jump` (`cm-guacamole`),
+  which also turns on root SSH with an empty password. Every config in `images/`
+  turns that off again with `INSTALL_SSHD_HARDENING`, an `sshd_config.d` drop-in
+  (it wins, because sshd keeps the first value and the include comes first) with
+  `PermitRootLogin no` and `PermitEmptyPasswords no`. The firewalls do not separate
+  the hosts of one zone, so a default root login on scada-fuxa, a PLC, or malcolm
+  would be open to each neighbor. The hosts on the vendor path, `ews`, `dmz-jump` (`cm-guacamole`),
   and `dmz-vpn` (`cm-wireguard`), also allow no forwarding and three tries. On the
   DMZ hosts password logins are off entirely; on `ews` they stay on for the vendor
   account's Guacamole SSH session, and xrdp refuses root (`AllowRootLogin=false`).
   That session is the only SSH login between hosts that the range needs.
+  `kali-purple` (soc-purple) is built elsewhere, from the phenix defaults, and this
+  repository does not change its SSH settings.
   The passwordless root console stays on every image but `cm-ews`, for the white
   cell's VNC and cc access: an accepted lab-only risk
   ([§13](#13-vendor-remote-access)). `cm-ews` locks root's password (`passwd -l`),
