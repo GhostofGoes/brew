@@ -1,12 +1,14 @@
 """Run the synthetic traffic through Suricata and Zeek (DESIGN.md 14), where they are installed.
 
-Skipped when scapy, Suricata, or Docker with Malcolm's Zeek image is missing, so the prek
+Skipped when scapy, Suricata, or Docker with Malcolm's images is missing, so the prek
 hook skips it. Run it by hand on a machine that has them:
 
     pip install scapy
-    apt-get install suricata        # the rules pass on 7.0.3, 8.0.2, and Malcolm 26.10.0's 8.0.7
+    docker pull ghcr.io/idaholab/malcolm/suricata:26.12.0
     docker pull ghcr.io/idaholab/malcolm/zeek:26.12.0
     python3 -m pytest tests/soc/test_detection_traffic.py
+
+Without Malcolm's Suricata image, a `suricata` on the PATH is used (noble's 7.0.3 passes).
 """
 
 from __future__ import annotations
@@ -22,49 +24,81 @@ from soc_paths import INJECTS
 scapy = pytest.importorskip("scapy")
 import detection_pcaps  # noqa: E402
 
+MALCOLM: Path = INJECTS / "malcolm"
+SURICATA_IMAGE: str = "ghcr.io/idaholab/malcolm/suricata:26.12.0"
 ZEEK_IMAGE: str = "ghcr.io/idaholab/malcolm/zeek:26.12.0"
-RULES: Path = INJECTS / "malcolm" / "cherrymountain.rules"
-ZEEK_SCRIPTS: Path = INJECTS / "malcolm" / "zeek"
+RULES: Path = MALCOLM / "cherrymountain.rules"
+ZEEK_SCRIPTS: Path = MALCOLM / "zeek"
+SURICATA_INCLUDE: Path = MALCOLM / "cm-suricata.yaml"
 
 
-SURICATA_INCLUDE: Path = INJECTS / "malcolm" / "cm-suricata.yaml"
+def image_present(image: str) -> bool:
+    if shutil.which("docker") is None:
+        return False
+    return subprocess.run(["docker", "image", "inspect", image], capture_output=True, check=False).returncode == 0
 
 
-def suricata_alerts(pcap: Path, work: Path, include: Path | None = None) -> set[int]:
-    """The sids Suricata raises on ``pcap`` with the range's rules; ``include`` is added
-    to the stock configuration the way Malcolm adds it (an include at the end)."""
-    work.mkdir()
-    config = Path("/etc/suricata/suricata.yaml")
-    if include is not None:
-        config = work / "suricata.yaml"
-        config.write_text(Path("/etc/suricata/suricata.yaml").read_text() + f"\ninclude:\n  - {include}\n")
-    result = subprocess.run(
-        [
-            "suricata", "-r", str(pcap), "-c", str(config), "-S", str(RULES), "-l", str(work), "-k", "none",
-            "--set", "app-layer.protocols.modbus.enabled=yes", "--set", "app-layer.protocols.dnp3.enabled=yes",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+SURICATA_IN_DOCKER: bool = image_present(SURICATA_IMAGE)
+needs_suricata = pytest.mark.skipif(
+    not SURICATA_IN_DOCKER and shutil.which("suricata") is None, reason="neither Malcolm's Suricata image nor suricata is available"
+)
+needs_zeek = pytest.mark.skipif(not image_present(ZEEK_IMAGE), reason="Malcolm's Zeek image is not available")
+
+
+def suricata(work: Path, *args: str) -> str:
+    """Run Suricata and return its standard output. In Docker, ``work`` and the range's
+    files have the same paths as outside."""
+    command: list[str] = ["suricata"]
+    if SURICATA_IN_DOCKER:
+        command = [
+            "docker", "run", "--rm", "--network", "none", "--user", "root", "-v", f"{work}:{work}", "-v", f"{MALCOLM}:{MALCOLM}:ro",
+            "--entrypoint", "suricata-offline", SURICATA_IMAGE,
+        ]
+    result = subprocess.run([*command, *args], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
-    fired: set[int] = set()
-    for line in (work / "eve.json").read_text().splitlines():
-        event = json.loads(line)
-        if event.get("event_type") == "alert":
-            fired.add(int(event["alert"]["signature_id"]))
-    return fired
+    return result.stdout
 
 
-@pytest.mark.skipif(shutil.which("suricata") is None, reason="suricata is not installed")
+def suricata_config(work: Path, include: Path | None) -> Path:
+    """The stock configuration, with ``include`` added the way Malcolm adds it (an include
+    at the end)."""
+    stock = Path("/etc/suricata/suricata.yaml")
+    if SURICATA_IN_DOCKER:
+        text = subprocess.run(
+            ["docker", "run", "--rm", "--entrypoint", "cat", SURICATA_IMAGE, str(stock)], capture_output=True, text=True, check=True
+        ).stdout
+    else:
+        text = stock.read_text()
+    config = work / "suricata.yaml"
+    config.write_text(text + (f"\ninclude:\n  - {include}\n" if include else ""))
+    return config
+
+
+def suricata_events(pcap: Path, work: Path, include: Path | None = SURICATA_INCLUDE) -> list[dict]:
+    """The alerts Suricata raises on ``pcap`` with the range's rules."""
+    work.mkdir()
+    shutil.copy(pcap, work / "t.pcap")
+    suricata(
+        work, "-r", str(work / "t.pcap"), "-c", str(suricata_config(work, include)), "-S", str(RULES), "-l", str(work), "-k", "none",
+        "--set", "app-layer.protocols.modbus.enabled=yes", "--set", "app-layer.protocols.dnp3.enabled=yes",
+    )
+    events = (json.loads(line) for line in (work / "eve.json").read_text().splitlines())
+    return [event for event in events if event.get("event_type") == "alert"]
+
+
+def sids(events: list[dict]) -> set[int]:
+    return {int(event["alert"]["signature_id"]) for event in events}
+
+
+@needs_suricata
 def test_every_rule_fires_on_its_traffic(tmp_path: Path) -> None:
     pcap = tmp_path / "t.pcap"
     detection_pcaps.suricata_pcap(pcap)
-    fired = suricata_alerts(pcap, tmp_path / "log")
+    fired = sids(suricata_events(pcap, tmp_path / "log", include=None))
     assert detection_pcaps.EXPECTED_SIDS <= fired, f"silent rules: {sorted(detection_pcaps.EXPECTED_SIDS - fired)}"
 
 
-@pytest.mark.skipif(shutil.which("suricata") is None, reason="suricata is not installed")
+@needs_suricata
 def test_every_rule_fires_on_mirrored_traffic(tmp_path: Path) -> None:
     """The same traffic as the mirror delivers it: one VLAN tag per direction of a
     routed flow, and one direction only of a flow whose other end is on no mirrored
@@ -76,40 +110,33 @@ def test_every_rule_fires_on_mirrored_traffic(tmp_path: Path) -> None:
     pcap = tmp_path / "mirrored.pcap"
     kept, dropped = detection_pcaps.mirrored(plain, pcap)
     assert kept > 0 and dropped > 0, "the pcap has no flow with an end outside the mirrored VLANs"
-    fired = suricata_alerts(pcap, tmp_path / "with", include=SURICATA_INCLUDE)
+    fired = sids(suricata_events(pcap, tmp_path / "with"))
     assert detection_pcaps.EXPECTED_SIDS <= fired, f"silent rules: {sorted(detection_pcaps.EXPECTED_SIDS - fired)}"
     # Without the include the test would not notice its loss: the defaults must miss some.
-    default = suricata_alerts(pcap, tmp_path / "without")
+    default = sids(suricata_events(pcap, tmp_path / "without", include=None))
     assert detection_pcaps.EXPECTED_SIDS - default, "Suricata's defaults fire every rule: the pcap is not mirror-shaped"
 
 
-@pytest.mark.skipif(shutil.which("suricata") is None, reason="suricata is not installed")
+@needs_suricata
 def test_the_include_keeps_the_rest_of_the_stream_section(tmp_path: Path) -> None:
     """A nested `stream:` in an included file replaces the section Malcolm wrote (its
     memory caps and checksum setting); the dotted keys of cm-suricata.yaml do not."""
-    config = tmp_path / "suricata.yaml"
-    config.write_text(Path("/etc/suricata/suricata.yaml").read_text() + f"\ninclude:\n  - {SURICATA_INCLUDE}\n")
-    dump = subprocess.run(["suricata", "--dump-config", "-c", str(config)], capture_output=True, text=True, check=True).stdout
+    dump = suricata(tmp_path, "--dump-config", "-c", str(suricata_config(tmp_path, SURICATA_INCLUDE)))
     values = dict(line.split(" = ", 1) for line in dump.splitlines() if " = " in line)
     assert values["vlan.use-for-tracking"] == "false"
     assert values["stream.async-oneside"] == "true"
     assert "stream.memcap" in values and "stream.reassembly.depth" in values
 
 
-def zeek_image_present() -> bool:
-    if shutil.which("docker") is None:
-        return False
-    result = subprocess.run(["docker", "image", "inspect", ZEEK_IMAGE], capture_output=True, check=False)
-    return result.returncode == 0
-
-
-@pytest.mark.skipif(not zeek_image_present(), reason="Malcolm's Zeek image is not available")
-def test_every_notice_fires_on_its_traffic(tmp_path: Path) -> None:
-    detection_pcaps.zeek_pcap(tmp_path / "t.pcap")
-    tmp_path.chmod(0o777)
+def zeek_notices(pcap: Path, work: Path) -> list[dict[str, str]]:
+    """The notices the range's script raises on ``pcap`` in Malcolm's Zeek image, one
+    dictionary of the log's fields for each."""
+    work.mkdir()
+    shutil.copy(pcap, work / "t.pcap")
+    work.chmod(0o777)
     result = subprocess.run(
         [
-            "docker", "run", "--rm", "--user", "root", "-v", f"{tmp_path}:/work", "-v",
+            "docker", "run", "--rm", "--network", "none", "--user", "root", "-v", f"{work}:/work", "-v",
             f"{ZEEK_SCRIPTS}:/usr/local/zeek/share/zeek/site/custom:ro", "-w", "/work",
             "--entrypoint", "/usr/local/zeek/bin/zeek-offline", ZEEK_IMAGE, "-C", "-r", "t.pcap", "local",
         ],
@@ -118,10 +145,19 @@ def test_every_notice_fires_on_its_traffic(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr[-2000:]
-    notice = (tmp_path / "notice.log").read_text().splitlines()
-    fields = next(line for line in notice if line.startswith("#fields")).split("\t")[1:]
-    column = fields.index("note")
-    raised = {line.split("\t")[column] for line in notice if not line.startswith("#")}
+    log = work / "notice.log"
+    lines = log.read_text().splitlines() if log.exists() else []  # Zeek writes no log without a notice
+    if not lines:
+        return []
+    fields = next(line for line in lines if line.startswith("#fields")).split("\t")[1:]
+    return [dict(zip(fields, line.split("\t"), strict=True)) for line in lines if not line.startswith("#")]
+
+
+@needs_zeek
+def test_every_notice_fires_on_its_traffic(tmp_path: Path) -> None:
+    detection_pcaps.zeek_pcap(tmp_path / "t.pcap")
+    notices = zeek_notices(tmp_path / "t.pcap", tmp_path / "log")
+    raised = {notice["note"] for notice in notices}
     assert detection_pcaps.EXPECTED_NOTICES <= raised, f"silent notices: {sorted(detection_pcaps.EXPECTED_NOTICES - raised)}"
     # The range's own BACnet discovery (Who-Is to the limited broadcast) is not a notice.
-    assert not [line for line in notice if "255.255.255.255" in line], "a notice on the range's normal BACnet discovery"
+    assert not [notice for notice in notices if "255.255.255.255" in notice.values()], "a notice on the range's normal BACnet discovery"

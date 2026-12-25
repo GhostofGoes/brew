@@ -70,6 +70,12 @@ EXPECTED_NOTICES: frozenset[str] = frozenset(
 )
 
 
+def ethernet() -> Ether:
+    """An Ethernet header with fixed addresses. Without them scapy looks up a route and a
+    neighbor for every packet, and a pcap takes minutes instead of a second."""
+    return Ether(src="02:00:00:00:00:01", dst="02:00:00:00:00:02")
+
+
 def crc_dnp(data: bytes) -> bytes:
     crc: int = 0
     for byte in data:
@@ -102,7 +108,7 @@ class Builder:
         self.packets.append(packet)
 
     def udp(self, src: str, dst: str, payload: bytes, dport: int = 47808, sport: int = 47808) -> None:
-        self.add(Ether() / IP(src=src, dst=dst) / UDP(sport=sport, dport=dport) / Raw(payload))
+        self.add(ethernet() / IP(src=src, dst=dst) / UDP(sport=sport, dport=dport) / Raw(payload))
 
     def tcp(self, src: str, dst: str, dport: int, request: bytes = b"", response: bytes = b"", sport: int | None = None) -> None:
         """A full session: handshake, one request, one answer, close."""
@@ -110,42 +116,42 @@ class Builder:
             self.port += 1
             sport = self.port
         seq, ack = 1000, 5000
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="S", seq=seq))
-        self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="SA", seq=ack, ack=seq + 1))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="S", seq=seq))
+        self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="SA", seq=ack, ack=seq + 1))
         seq += 1
         ack += 1
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq, ack=ack))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq, ack=ack))
         for i in range(0, len(request), 1400):
             chunk: bytes = request[i : i + 1400]
-            self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="PA", seq=seq, ack=ack) / Raw(chunk))
+            self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="PA", seq=seq, ack=ack) / Raw(chunk))
             seq += len(chunk)
-            self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="A", seq=ack, ack=seq))
+            self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="A", seq=ack, ack=seq))
         if response:
-            self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="PA", seq=ack, ack=seq) / Raw(response))
+            self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="PA", seq=ack, ack=seq) / Raw(response))
             ack += len(response)
-            self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq, ack=ack))
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="FA", seq=seq, ack=ack))
-        self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="FA", seq=ack, ack=seq + 1))
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq + 1, ack=ack + 1))
+            self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq, ack=ack))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="FA", seq=seq, ack=ack))
+        self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=dport, dport=sport, flags="FA", seq=ack, ack=seq + 1))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=dport, flags="A", seq=seq + 1, ack=ack + 1))
 
     def modbus_poll(self, src: str, dst: str, function: int, start: int, quantity: int, answers: list[bytes]) -> None:
         """One TCP session with a read per answer, so that a watched bit can change between reads."""
         self.port += 1
         sport: int = self.port
         seq, ack = 1000, 5000
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="S", seq=seq))
-        self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=502, dport=sport, flags="SA", seq=ack, ack=seq + 1))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="S", seq=seq))
+        self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=502, dport=sport, flags="SA", seq=ack, ack=seq + 1))
         seq += 1
         ack += 1
-        self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="A", seq=seq, ack=ack))
+        self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="A", seq=seq, ack=ack))
         for tid, data in enumerate(answers, start=1):
             request: bytes = struct.pack(">HHHBBHH", tid, 0, 6, 1, function, start, quantity)
-            self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="PA", seq=seq, ack=ack) / Raw(request))
+            self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="PA", seq=seq, ack=ack) / Raw(request))
             seq += len(request)
             response: bytes = struct.pack(">HHHBBB", tid, 0, 3 + len(data), 1, function, len(data)) + data
-            self.add(Ether() / IP(src=dst, dst=src) / TCP(sport=502, dport=sport, flags="PA", seq=ack, ack=seq) / Raw(response))
+            self.add(ethernet() / IP(src=dst, dst=src) / TCP(sport=502, dport=sport, flags="PA", seq=ack, ack=seq) / Raw(response))
             ack += len(response)
-            self.add(Ether() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="A", seq=seq, ack=ack))
+            self.add(ethernet() / IP(src=src, dst=dst) / TCP(sport=sport, dport=502, flags="A", seq=seq, ack=ack))
 
 
 def mbap(tid: int, pdu: bytes) -> bytes:
