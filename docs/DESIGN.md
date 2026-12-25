@@ -479,32 +479,33 @@ finding to a design choice.
   per bbl of beer (IQR 6.2–12.1, n=89). Best-practice large breweries reach
   about 3.5–5.
 - *What the range uses,* all-electric with steam from an electric boiler:
-  about 318 MWh/yr and an average load of about 36 kW, computed from two
-  simulated periods ([§7.2](#72-loads-notional-checked-against-54)) for 104
-  double-brew days and 3,120 bbl/yr. That is 102 kWh/bbl. At the 2,500 bbl/yr of
-  [§3.1](#31-site-and-capacity) it is 122 kWh/bbl, because most of the loads do not
-  follow the brews. Both are below the peer-median equivalent.
+  about 303 MWh/yr and an average load of about 35 kW, computed from two
+  simulated periods ([§7.2](#72-loads-notional-checked-against-54)) for the 83
+  double-brew days and 2,490 bbl/yr of [§3.1](#31-site-and-capacity). That is
+  122 kWh/bbl, below the peer-median equivalent. Most of the loads do not follow the
+  brews, so more beer makes each barrel cheaper: with two double-brew days in every
+  week (3,120 bbl/yr) it would be 102 kWh/bbl.
 
-  | End use | kWh/bbl at 3,120 bbl/yr | kWh/bbl at 2,490 bbl/yr |
-  |---|---:|---:|
-  | Electric boiler | 30.3 | 33.1 |
-  | Lighting, plugs, office IT | 26.7 | 33.4 |
-  | Air compressor | 15.0 | 18.7 |
-  | **Refrigeration:** glycol chiller and pumps 7.2, cold room 3.5 | **10.7** | **13.2** |
-  | Taproom RTU | 6.0 | 7.5 |
-  | OT and network racks | 5.6 | 7.0 |
-  | Bottling line and keg washer | 3.9 | 4.2 |
-  | Mill, rake, and pumps; RO; fans | 3.7 | 4.4 |
-  | **All** | **102** | **122** |
+  | End use | kWh/bbl |
+  |---|---:|
+  | Lighting, plugs, office IT | 33.4 |
+  | Electric boiler | 33.1 |
+  | Air compressor | 18.7 |
+  | **Refrigeration:** glycol chiller and pumps 8.8, cold room 4.4 | **13.2** |
+  | Taproom RTU | 7.5 |
+  | OT and network racks | 7.0 |
+  | Bottling line and keg washer | 4.2 |
+  | Mill, rake, and pumps; RO; fans | 4.4 |
+  | **All** | **122** |
 
-- *Refrigeration in the range* is 10 to 11 % of the electricity, and 15 % without the
+- *Refrigeration in the range* is 11 % of the electricity, and 15 % without the
   electric boiler, which is gas-fired at most benchmark breweries. For each barrel
-  it is 11 to 13 kWh: more than at the average brewery of the literature, and about
-  a third of the microbrewery's. The low share comes from what it is a share
+  it is 13 kWh: more than at the average brewery of the literature, and about two
+  fifths of the microbrewery's. The low share comes from what it is a share
   of: the boiler, the lighting of a taproom, and a compressor that runs unloaded day
-  and night take 72 kWh/bbl. Of the 34 kWh/bbl of the microbrewery the range leaves
+  and night take 85 kWh/bbl. Of the 34 kWh/bbl of the microbrewery the range leaves
   out, for these reasons:
-  - It has one small cold room for kegs, 3.5 kWh/bbl, and no cold store for bottles,
+  - It has one small cold room for kegs, 4.4 kWh/bbl, and no cold store for bottles,
     lager, or the taproom's own coolers. The microbrewery's stores take 20.3.
   - The cold liquor tank is not chilled, and there is no ice bank: 1.2 kWh/bbl.
   - The fermentation runs 48 times faster than the plant's clock, and only the
@@ -1407,22 +1408,22 @@ flowchart TB
 
 ### 7.2 Loads (notional, checked against [§5.4](#54-energy-benchmarks-used-to-check-the-loads))
 
-| Load | Rated kW | What it does in a week with two double-brew days | July week, kWh | January week, kWh | MWh/yr |
+| Load | Rated kW | What it does | July week, kWh | January week, kWh | MWh/yr |
 |---|---:|---|---:|---:|---:|
-| Electric steam boiler | 200 | About 570 kWh for a double-brew day, up to 188 kW; 90 to 105 kWh on every day, for the header's losses and the hot liquor tank | 1,733 | 1,888 | 94 |
-| Glycol chiller (2 stages) + pumps (EP-1) | 26 | The pumps run all the time, the stages for the jackets, the crashes, and the knockouts | 476 | 385 | 22 |
-| Bottling line + conveyors | 25 | Two packaging shifts, each for the beer of one double-brew day | 195 | 197 | 10 |
-| Keg washer heater | 12 | The same shifts | 37 | 36 | 2 |
-| Air compressor (15 hp) | 12 (input) | Loaded for 22% of the time, and 3.5 kW unloaded for the rest | 896 | 897 | 47 |
-| Mill, rake, pumps (MCC-1) | 15 | Brew days; 0.6 kW of controls all the time | 133 | 133 | 7 |
+| Electric steam boiler | 200 | About 570 kWh for a double-brew day, up to 188 kW; 90 to 105 kWh on every day, for the header's losses and the hot liquor tank | 1,507 | 1,657 | 82 |
+| Glycol chiller (2 stages) + pumps (EP-1) | 26 | The pumps run all the time, the stages for the jackets, the crashes, and the knockouts | 464 | 377 | 22 |
+| Bottling line + conveyors | 25 | One packaging shift for the beer of each double-brew day | 172 | 174 | 9 |
+| Keg washer heater | 12 | The same shifts | 30 | 29 | 2 |
+| Air compressor (15 hp) | 12 (input) | Loaded for 22% of the time, and 3.5 kW unloaded for the rest | 894 | 894 | 47 |
+| Mill, rake, pumps (MCC-1) | 15 | Brew days; 0.6 kW of controls all the time | 126 | 126 | 7 |
 | CIP supply and return pumps (MCC-1) | 3 | Nothing: the simulated crew cleans by hand. 330 washes of 30 min would take 0.5 MWh a year | 0 | 0 | 0 |
-| Exhaust and makeup-air fans (purge fans on EP-1) | 6 | Boils and purge events | 18 | 18 | 1 |
-| Taproom RTU, DX cooling (gas heat) | 12 | Cooling in July, in January the fan only | 590 | 130 | 19 |
+| Exhaust and makeup-air fans (purge fans on EP-1) | 6 | Boils and purge events | 15 | 15 | 1 |
+| Taproom RTU, DX cooling (gas heat) | 12 | Cooling in July, in January the fan only | 587 | 129 | 19 |
 | Cold room condensing unit, incl. defrost and evaporator fans (EP-1) | 3 | Cycles on the room temperature | 209 | 209 | 11 |
 | Lighting, plugs, office IT (LP-1) | 16 | 16 kW while the taproom is open (11:00–22:00), else 4 kW | 1,596 | 1,596 | 83 |
 | OT and network racks (EP-1) | 2 | Continuous | 336 | 336 | 18 |
-| RO skid, dosing, misc. | 4 | On demand, 6 h a week; 0.3 kW at rest | 72 | 72 | 4 |
-| **Total** | **336 nameplate** | | **6,291** | **5,896** | **about 318** |
+| RO skid, dosing, misc. | 4 | On demand, 5 h a week; 0.3 kW at rest | 68 | 68 | 4 |
+| **Total** | **336 nameplate** | | **6,004** | **5,610** | **about 303** |
 
 - **Where the figures come from.** Two offline runs of the whole plant on
   2026-12-25: the seven federates of the full variant in one process, one step a
@@ -1433,21 +1434,15 @@ flowchart TB
   - Sunday is a day without a brew. Monday and Tuesday are a double-brew day with
     everything that becomes of its 30 bbl: fermentation, crash, racking, and the
     shift that packages it. About 650 bottles were left for the next morning.
-  - A week in the table is seven days without a brew and two times what a
-    double-brew day adds. The yearly figure is the mean of the two seasons for 365
-    days and 104 double-brew days, two a week.
-- **104 or 83 double-brew days.** [§3.1](#31-site-and-capacity) plans 83 a year
-  (2,500 bbl). Most of the loads do not follow the brews, so a fifth less beer
-  takes 5 % less electricity:
-
-  | | 104 days | 83 days |
-  |---|---:|---:|
-  | Beer | 3,120 bbl | 2,490 bbl |
-  | Electricity | 318 MWh | 303 MWh |
-  | Per barrel | 102 kWh/bbl | 122 kWh/bbl |
-  | Import from the utility | 208 MWh | 194 MWh |
-  | Bill ([§7.4](#74-utility-tariff-from-public-rates)) | $90k | $88k |
-
+  - A week in the table is an average one of the plan of
+    [§3.1](#31-site-and-capacity), 83 double-brew days a year: seven days without a
+    brew and 1.6 times what a double-brew day adds. The yearly figure is the mean of
+    the two seasons.
+- **The year.** 2,490 bbl take 303 MWh, 122 kWh/bbl. The utility delivers 194 MWh of
+  it, for about $88k ([§7.4](#74-utility-tariff-from-public-rates)). Most of the loads
+  do not follow the brews: with two double-brew days in every week (104 a year,
+  3,120 bbl), a quarter more beer would take 5 % more electricity (318 MWh, 102 kWh/bbl),
+  208 MWh from the utility, and $90k.
 - **Peaks.** The rated loads never run together. The highest demand over 15
   minutes was 217 kW in these runs, where the built-in operator overlaps the two
   brews, and 201 kW on a day with two brews and a packaging shift with the PLCs in
@@ -1730,7 +1725,7 @@ Notes and disclosures:
     hour, is not used.
   - The TOU energy window and rates are those of SG-TOU, a pilot for customers of
     up to 2,000 kW with an average monthly load factor of at least 30 % (Sheet 51).
-    This plant's is about half of that, so it could not take it. Its demand charge,
+    This plant's is 13 %, so it could not take it. Its demand charge,
     $1.98/kW, is not used.
   - For low load factors the utility has Schedule SGL (Sheet 44), with a dearer
     energy charge and no G&T demand charge. It is not open to a customer with net
@@ -1746,16 +1741,16 @@ Notes and disclosures:
   demand of the last 12 months (Sheet 43B). The plant's monthly peaks are too even
   for that to count.
 - **Effective cost.** Over the year of [§7.2](#72-loads-notional-checked-against-54)
-  (four months like July, eight like January) the plant imports about 208 MWh of
-  its 314 MWh, and the PV covers the rest. (The table has 318 MWh, the mean of the
-  two seasons.) At a billed peak of 170 kW in every month, a load factor of 14 %,
-  SV-SGT works out to about $90k/yr, or $0.43/kWh. Demand charges are 75 % of that.
+  (four months like July, eight like January) the plant imports about 194 MWh of
+  its 299 MWh, and the PV covers the rest. (The table has 303 MWh, the mean of the
+  two seasons.) At a billed peak of 170 kW in every month, a load factor of 13 %,
+  SV-SGT works out to about $88k/yr, or $0.45/kWh. Demand charges are 76 % of that.
   This is intentional: it makes peak shaving and load shifting economically visible
   in exercises. Each 50 kW of shaved peak saves about $20k/yr. Without the battery
-  those months would bill 176 and 204 kW, and the bill would be about $102k.
+  those months would bill 176 and 204 kW, and the bill would be about $100k.
 - **The same year on the real schedules.** All of Schedule SG, with its own energy
   charge, would cost about $76k. SV-SGT with SG's other demand charge would cost
-  about $52k, because the plant imports little in the on-peak window: there the
+  about $50k, because the plant imports little in the on-peak window: there the
   battery's work would be the window, and not the boils.
 - **Holidays.** The book's on-peak period leaves out holidays and names eleven
   (Sheet 19): New Year's Day, Martin Luther King Jr. Day, Presidents' Day,
