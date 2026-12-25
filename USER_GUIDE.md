@@ -972,7 +972,8 @@ has the full list.
 - Some parts ran for real outside a VM:
   - The batch engine, its view, and the operator sign-in, in a FUXA server.
   - The BACnet controllers, against BACnet clients.
-  - Every PLC program, through the compiler.
+  - Every PLC program, through the compiler, and the five full ones in the PLC
+    runtime (in Docker, without the real field devices).
   - The first-boot setup of Malcolm and its capture containers, on a stand-in
     for the mirror.
   - The Guacamole stack.
