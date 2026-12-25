@@ -1899,9 +1899,9 @@ names CoolProp, it is the reference value.
     knockouts of a brew day are 3.4 h (the brewhouse autopilot) to 5.7 h
     (plc-brewhouse) apart, a week or more on the 48× clock: the first brew would
     be finished beer when the second arrives. So the kinetics of the knockout
-    target run at 1× until the vessel is full, until it has had two brews or no
-    brew is left in the brewhouse and no wort has arrived for 2 h, or until 12 h
-    after its first wort.
+    target run at 1× until the vessel is full, or until 2 h after the last wort
+    if it has had two brews or none is left in the brewhouse, and at most until
+    12 h after its first wort.
     A double batch then ends at the strength of one proper batch, with the
     autopilot and with plc-cellar in control (`test_cellar_flow.py`,
     `test_plc_cellar.py`).
@@ -1909,9 +1909,9 @@ names CoolProp, it is the reference value.
   filled, else the lowest-numbered empty one, which is the batch engine's order
   too. A fermenter takes two brews (`brews_per_fv`); a third goes to the next
   one, although two leave the vessel just short of full. Wort after a hold in a
-  knockout is the same brew. A brew arrives at the knockout's temperature and at the kettle's
-  strength. Wort that finds no room goes to the drain, and the ground truth
-  counts it (`knockout_lost_bbl`).
+  knockout is the same brew. A brew arrives at the knockout's temperature and at
+  the kettle's strength. Wort that finds no room goes to the drain, and the
+  ground truth counts it (`knockout_lost_bbl`).
 - **Staggered initial state.** The plant starts mid-production, so every
   phase is visible within the first two hours of `experiment start`:
 
@@ -2072,7 +2072,8 @@ run.
   the ground truth, is not adopted by the autopilot, and is taken by the engine
   when it returns. The other way round, a PLC that has driven for 15 minutes gets
   the autopilot's brews: those still queued or at the mill go to the panel, so a
-  plc-brewhouse that comes up after 05:00 still has its brew day. `sim/tests/test_brewhouse_control_path.py` runs the compiled
+  plc-brewhouse that comes up after 05:00 still has its brew day.
+  `sim/tests/test_brewhouse_control_path.py` runs the compiled
   plc-brewhouse, the brewhouse and cellar federates, and the engine script
   under Node, and brews a double-brew day (about 11.5 simulated hours) from a
   `start-batch` event and from the schedule alone.
