@@ -39,6 +39,13 @@ def _event(fed: Federate, kind: str, **params: object) -> None:
     fed.handle_message(json.dumps({"event": {"type": kind, "params": params}}))
 
 
+def tag_range(name: str) -> tuple[float, float]:
+    """The range of one tag in plant.yaml."""
+    tags = json.loads(FULL.with_name("tags.json").read_text(encoding="utf-8"))["tags"]
+    low, high = next(t["range"] for t in tags if t["name"] == name)
+    return low, high
+
+
 def test_shutoff_relay_drops_at_tier_3_in_any_area(full: HelicsConfig) -> None:
     """A large leak at the bulk tank trips the area's tiers; at 30,000 ppm the
     horns and strobes run and the shutoff relay to rio-utilities drops. The
@@ -145,7 +152,10 @@ def test_refrigerant_leak_detector_and_charge_record(full: HelicsConfig) -> None
     for _ in range(15 * 60):
         utl.step(1.0)
     vals = utl.values()
-    assert vals["utilities/chiller.refrig_ppm"] > 1000.0
+    # The room holds more than the detector can read: it stays at its full scale.
+    low, high = tag_range("UTL.CHL.AT01.PV")
+    assert low < 1000.0 < high < utl.truth()["refrigerant"]["room_ppm"]
+    assert vals["utilities/chiller.refrig_ppm"] == high
     assert vals["utilities/chiller.fault"] is True
     _event(utl, "refrigerant-leak", action="repair")
     _event(utl, "refrigerant-leak", action="recharge")
@@ -182,8 +192,7 @@ def test_bess_thermal_event_trips_the_pcs(full: HelicsConfig) -> None:
 def test_bess_cell_temperature_stays_in_the_range_of_its_tag(full: HelicsConfig) -> None:
     """A runaway ends at 900 °F, and the tag of the BMS reading covers that."""
     pytest.importorskip("opendssdirect")
-    tags = json.loads(FULL.with_name("tags.json").read_text(encoding="utf-8"))["tags"]
-    low, high = next(t["range"] for t in tags if t["name"] == "PWR.BESS.TT01.PV")
+    low, high = tag_range("PWR.BESS.TT01.PV")
     pwr = build(full, "power")
     _event(pwr, "bess-thermal")
     for _ in range(20):

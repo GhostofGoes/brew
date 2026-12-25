@@ -96,6 +96,8 @@ REFRIG_RHO_SITE: float = 2.49
 #: The chiller's mechanical room and its ventilation.
 REFRIG_ROOM_M3: float = 150.0
 REFRIG_ROOM_M3S: float = 0.1
+#: Full scale of the room's detector, ppm (the range of its tag).
+REFRIG_DETECTOR_MAX_PPM: float = 10000.0
 #: 40 CFR 84 Subpart C leak-rate trigger for industrial process refrigeration, %/yr.
 REFRIG_LEAK_TRIGGER_PCT: float = 30.0
 #: refrigerant-leak rates by name, lb/day: a slow leak no detector sees, and a
@@ -662,7 +664,7 @@ class UtilitiesFederate(Federate):
             "chiller.stage1_on": g.stage1,
             "chiller.stage2_on": g.stage2,
             "chiller.fault": bool(g.failed) or self.low_charge_trip,
-            "chiller.refrig_ppm": self.ref.room_ppm,
+            "chiller.refrig_ppm": min(self.ref.room_ppm, REFRIG_DETECTOR_MAX_PPM),
             "glycol.reservoir_pct": 85.0,
             "glycol.pump_psig": g.pump_psig,
             "glycol.pump_running": g.pump_psig > 1.0,
