@@ -229,6 +229,7 @@ def test_a_rule_without_a_protocol_is_caught(tree: Path) -> None:
         ("fw-edge", ("ipsec", 0, "tunnels", 0), "protocol"),
         ("fw-ot", ("acl", "rulesets", 0), "defaultAction"),
         ("fw-ot", ("acl", "rulesets", 0, "rules", 1), "dstPort"),
+        ("fw-ot", ("acl", "rulesets", 0, "rules", 1, "destination"), "ports"),
         ("isp-rtr", ("emulators", 0), "jitter"),
     ],
 )

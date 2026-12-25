@@ -11,7 +11,7 @@ from __future__ import annotations
 import ipaddress
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -87,8 +87,8 @@ class Rule(BaseModel):
     protocol: str | None = None
     description: str | None = None
     stateful: bool = False
-    source: dict[str, Any] | None = None
-    destination: dict[str, Any] | None = None
+    source: dict[Literal["address", "port"], Any] | None = None
+    destination: dict[Literal["address", "port"], Any] | None = None
 
 
 class Ruleset(BaseModel):
