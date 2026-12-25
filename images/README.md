@@ -323,8 +323,8 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   - The Wazuh agent, disabled ([Wazuh agent](#wazuh-agent)).
 - **Build:** the commands above, with `<name>` set to `cm-fuxa`.
 - **Used by:** `scada-fuxa` and `bas-fuxa` in lite and full; `scada-fuxa` in ci.
-- **Pinned versions:** Node.js `22.23.5` (tarball SHA-256
-  `cdeb8670...63d240f8`, from nodejs.org's `SHASUMS256.txt`); FUXA commit
+- **Pinned versions:** Node.js `22.24.0` (tarball SHA-256
+  `d97f6cf3...8de33fa2`, from nodejs.org's `SHASUMS256.txt`); FUXA commit
   `56f9703520a5983b1d446c4e587e1c74ae2b97d7` (the v1.3.6 release); plugins
   `modbus-serial@8.0.25`, `node-opcua@2.187.34`, `node-snap7@1.0.9`, and
   `node-bacnet@0.2.4`. The first two are newer than the versions FUXA's plugin

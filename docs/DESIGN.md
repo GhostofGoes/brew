@@ -3194,7 +3194,7 @@ brewhouse PLC serves OPC UA cannot fall back to it.
   ([images/README.md](../images/README.md#cm-fuxa)). Both changes come with the next
   release ([FUTURE_WORK.md](FUTURE_WORK.md)).
 - Node.js stays on its 22 line, which is maintained until 2027-04-30, for the same
-  reason: FUXA is built and documented on it, and no defect of 22.23.5 that a later
+  reason: FUXA is built and documented on it, and no defect of 22.24.0 that a later
   line fixes was found to affect this server.
 - The drivers (Modbus, OPC UA, S7, BACnet) are not baked into FUXA: they are
   optional npm packages, about 90 MB for `modbus-serial`, `node-opcua`, `node-snap7`,
