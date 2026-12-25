@@ -153,6 +153,24 @@ def test_an_input_box_takes_what_the_range_of_its_tag_allows(built: tuple[str, s
             assert [options["min"], options["max"]] == tag["range"], f'{view["name"]}: {tag["name"]}'
 
 
+@pytest.mark.parametrize("name", ["Overview", "Power"])
+def test_the_demand_bar_marks_the_operators_target(name: str) -> None:
+    """The demand alarm follows the target that the operator sets, so the bar marks that
+    target, on the scale of the fill, and draws no fixed limit."""
+    tags: dict[str, dict[str, Any]] = {t["name"]: t for t in plant_tags("full", "scada-fuxa").values()}
+    view = next(v for v in build_project("full")["hmi"]["views"] if v["name"] == name)
+    moves: dict[str, dict[str, Any]] = {
+        i["name"]: a["options"] for i in view["items"].values() for a in i["property"].get("actions", [])
+        if a["type"] == "moveByTags"
+    }
+    fill, mark = moves["PWR.MAIN.JQ01.PV fill"], moves["PWR.DMD.JY01.SP mark"]
+    assert (mark["valueMin"], mark["valueMax"]) == (fill["valueMin"], fill["valueMax"])
+    assert mark["axis"] == "x" and mark["positionMax"] - mark["positionMin"] == pytest.approx(
+        fill["positionMax"] - fill["positionMin"])
+    low, high = tags["PWR.DMD.JY01.SP"]["range"]
+    assert fill["valueMin"] <= low and high <= fill["valueMax"]
+
+
 def test_the_process_scada_operates_nothing_in_the_building() -> None:
     """scada-fuxa reads the cellar's CO2 from the building controllers; only
     bas-fuxa commands them."""

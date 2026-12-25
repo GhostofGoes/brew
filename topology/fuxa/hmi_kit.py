@@ -393,7 +393,8 @@ class Canvas(ViewBuilder):
     def limits(self, source: str) -> list[Alarm]:
         """The alarms of a measurement that have a fixed limit."""
         return [a for a in self.alarms.get(source, [])
-                if a["kind"] in ("high", "highhigh", "low", "lowlow") and a.get("limit") is not None]
+                if a["kind"] in ("high", "highhigh", "low", "lowlow") and a.get("limit") is not None
+                and not a.get("setpoint")]
 
     def scale(self, x: float, y: float, w: float, h: float, tag_name: str, lo: float, hi: float,
               normal: tuple[float, float] | None = None, setpoint: str | None = None) -> None:
@@ -445,9 +446,9 @@ class Canvas(ViewBuilder):
         self.flags(x + w + 14, y, tag_name, down=True)
 
     def hbar(self, x: float, y: float, w: float, h: float, tag_name: str, lo: float, hi: float,
-             normal: tuple[float, float] | None = None, color: str = INK) -> None:
+             normal: tuple[float, float] | None = None, color: str = INK, setpoint: str | None = None) -> None:
         """A quantity as a horizontal fill: the normal band above the bar, the
-        alarm limits as ticks."""
+        alarm limits as ticks, a hollow marker above it at the setpoint."""
         span: float = hi - lo
         if normal:
             self.rect(x + w * (normal[0] - lo) / span, y - 5, w * (normal[1] - normal[0]) / span, 4,
@@ -460,6 +461,13 @@ class Canvas(ViewBuilder):
             if lo <= limit <= hi:
                 mx: float = x + w * (limit - lo) / span
                 self.path(f"M{mx:g} {y - 6:g} L{mx:g} {y + h + 3:g}", stroke=INK, width=1.5)
+        if setpoint:
+            self.shape(
+                "path", {"d": f"M{x - 4:g} {y - 7:g} h8 l-4 6 Z", "fill": WHITE, "stroke": INK, "stroke-width": 1},
+                f"{setpoint} mark",
+                actions=[action(self.tid(setpoint), "moveByTags", 0, 0, axis="x", valueMin=lo, valueMax=hi,
+                                positionMin=x - 4, positionMax=x + w - 4, duration=600)],
+            )
 
     def steps(self, x: float, y: float, w: float, h: float, tag_name: str, bounds: tuple[float, ...],
               color: str = DIM) -> None:

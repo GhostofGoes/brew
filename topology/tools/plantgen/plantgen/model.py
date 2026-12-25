@@ -336,6 +336,8 @@ class AlarmSpec(Rationale):
     bit, an enumeration value such as PackML Held = 11 for a word).
     ``suppress`` names a bit tag (same unit or full name) that suppresses the
     alarm while it is 0, for state-based suppression (ISA-18.2).
+    ``setpoint`` names a setpoint tag in the same ways: a ``deviation`` is the distance
+    from it, and the ``limit`` of a high or low alarm is counted from it (0 is at it).
     """
 
     kind: AlarmKind
@@ -1011,6 +1013,15 @@ def _tag(
     )
 
 
+def _other_tag(tag: Tag, name: str | None) -> str | None:
+    """The full name of a tag that an alarm of ``tag`` names."""
+    if name and name.count(".") == 1:  # INSTR.ATTR in the same unit
+        return f"{tag.area}.{tag.unit}.{name}"
+    if name and name.count(".") == 2:  # UNIT.INSTR.ATTR in the area
+        return f"{tag.area}.{name}"
+    return name
+
+
 def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
     merged: dict[str, Any] = {}
     if spec.rationale is not None:
@@ -1018,12 +1029,6 @@ def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
             raise PlantError(f"{tag.name}: unknown rationale {spec.rationale!r}")
         merged.update(library[spec.rationale].model_dump(exclude_none=True))
     merged.update(spec.model_dump(exclude_none=True, exclude={"rationale"}))
-    setpoint = merged.get("setpoint")
-    suppress = merged.get("suppress")
-    if suppress and suppress.count(".") == 1:  # INSTR.ATTR in the same unit
-        suppress = f"{tag.area}.{tag.unit}.{suppress}"
-    elif suppress and suppress.count(".") == 2:  # UNIT.INSTR.ATTR in the area
-        suppress = f"{tag.area}.{suppress}"
     return Alarm(
         name=f"{tag.area}.{tag.unit}.{tag.instrument}.ALM_{spec.kind.upper()}",
         source=tag.name,
@@ -1035,8 +1040,8 @@ def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
         consequence=str(merged.get("consequence", "")).strip(),
         action=str(merged.get("action", "")).strip(),
         response_time_s=parse_duration(merged.get("response_time", 0)),
-        setpoint=f"{tag.area}.{tag.unit}.{setpoint}" if setpoint else None,
-        suppress=suppress,
+        setpoint=_other_tag(tag, merged.get("setpoint")),
+        suppress=_other_tag(tag, merged.get("suppress")),
         has_bit=tag.plc is not None,
         deadband=_deadband(tag, spec),
         off_delay_s=parse_duration(merged.get("off_delay", 0)),
