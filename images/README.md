@@ -421,7 +421,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     `/opt/malcolm-venv` with the Python modules Malcolm's configurator and
     `auth_setup` need.
   - The 22 Malcolm images of the full profile as compressed on-disk copies under
-    `/var/lib/cm-malcolm/images`, 7.4 GB, loaded into Docker at the first
+    `/var/lib/cm-malcolm/images`, 7.6 GB, loaded into Docker at the first
     boot by `cm-load-images.service`. One image serves both sizing profiles: the
     full profile (8 vCPU, 48 GB in the topology, 24 GB at the least) and the slim
     profile (4 vCPU / 12 GB) differ in their settings file
@@ -453,13 +453,12 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     reads); without the app the first boot generates one. Either way it is in
     `/var/lib/cm-malcolm/admin-password` on the VM.
 - **Build:** the commands above, with `<name>` set to `cm-malcolm`. The build
-  downloads 7.4 GB from `ghcr.io` and needs the 64 GB disk.
+  downloads 7.6 GB from `ghcr.io` and needs the 64 GB disk.
 - **Used by:** `malcolm`.
 - **Pinned versions:** Malcolm `v26.12.0` (commit
   `6a897d3eca92289235046fc04eddbf6ca38fdc3d`), its images at `26.12.0`, Docker
   `5:29.9.3-1~ubuntu.24.04~noble`, Compose plugin `5.7.0-1~ubuntu.24.04~noble`, and
-  in the venv `python-dotenv==1.2.4`, `pyyaml==6.0.3`, `requests==2.34.2`, and
-  `ruamel.yaml==0.19.1`.
+  in the venv `python-dotenv==1.2.4`, `requests==2.34.2`, and `ruamel.yaml==0.19.1`.
 
 ## cm-wazuh
 
