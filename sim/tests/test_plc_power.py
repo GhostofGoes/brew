@@ -774,6 +774,32 @@ def test_an_outage_outlives_a_restart_of_the_field_devices(make_plc: Callable[[]
     assert not rig.get(SHED) and not any(rig.get(trip) for trip in FEEDER_TRIPS)
 
 
+def test_an_outage_with_all_four_breakers_open_is_one(make_plc: Callable[[], PlcEngine]) -> None:
+    """Somebody who opens 52-M and the three feeders at once, through the relay or
+    rtu-der, leaves the same 0 in the relay's status word as a relay that has not been
+    read. EP-1 on the genset tells the two apart. Without that the site was dark and the
+    Power view said "genset exercise", with no load shed and no outage alarm."""
+    rig = Rig(make_plc(), "2026-07-15T08:00:00")
+    rig.trust()
+    rig.relay_read = False
+    rig.plc.set("PWR_MAIN_ZS01_PV", 0)
+    rig.run(10)
+    rig.plc.set("PWR_GEN_YS01_PV", 1)
+    rig.plc.set("PWR_GEN_ZS01_PV", 1)
+    rig.run(60)
+    assert rig.get(SHED) and not rig.get(EXERCISE) and all(rig.get(trip) for trip in FEEDER_TRIPS)
+    rig.relay_read = True  # 52-M is closed again, and the feeders follow one by one
+    rig.plc.set("PWR_MAIN_ZS01_PV", 1)
+    rig.run(120)
+    assert rig.get(SHED)  # the ATS waits before it goes back
+    rig.plc.set("PWR_GEN_ZS01_PV", 0)
+    closed = [0] * 3
+    for _ in range(200):
+        rig.scan()
+        closed = [n + (not rig.get(trip)) for n, trip in zip(closed, FEEDER_TRIPS, strict=True)]
+    assert not rig.get(SHED) and closed[0] > closed[1] > closed[2] > 0
+
+
 # -- the operator's controls on the Power view ------------------------------------------------
 
 
