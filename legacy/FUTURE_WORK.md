@@ -1,3 +1,7 @@
+> **Superseded.** This is the original list of future work of the range as it was on 2026-12-25. It is kept as a
+> record and is not maintained. Links in it can be broken. The current documentation is at
+> <https://ghostofgoes.github.io/brew/>, and its sources are in [`docs/`](../docs/).
+
 # Future work
 
 Everything that is planned or considered for CherryMountain Brewery and not done

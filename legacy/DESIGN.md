@@ -1,3 +1,7 @@
+> **Superseded.** This is the original design document of the range as it was on 2026-12-25. It is kept as a
+> record and is not maintained. Links in it can be broken. The current documentation is at
+> <https://ghostofgoes.github.io/brew/>, and its sources are in [`docs/`](../docs/).
+
 # CherryMountain Brewery: phenix topology design
 
 > **Status:** built and tested offline; nothing has run on a phenix host yet

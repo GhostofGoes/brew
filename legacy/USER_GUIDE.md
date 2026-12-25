@@ -1,3 +1,7 @@
+> **Superseded.** This is the original user guide of the range as it was on 2026-12-25. It is kept as a
+> record and is not maintained. Links in it can be broken. The current documentation is at
+> <https://ghostofgoes.github.io/brew/>, and its sources are in [`docs/`](../docs/).
+
 # CherryMountain Brewery: user guide
 
 This guide takes you from an empty host to a running CherryMountain range.

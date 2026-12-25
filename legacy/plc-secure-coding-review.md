@@ -1,3 +1,7 @@
+> **Superseded.** This is the original PLC secure coding review of the range as it was on 2026-12-25. It is kept as a
+> record and is not maintained. Links in it can be broken. The current documentation is at
+> <https://ghostofgoes.github.io/brew/>, and its sources are in [`docs/`](../docs/).
+
 # CherryMountain Brewery PLC logic against the Top 20 Secure PLC Coding Practices
 
 This is a review of the range's PLC programs against the [Top 20 Secure PLC Coding
