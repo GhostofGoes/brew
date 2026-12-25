@@ -115,7 +115,12 @@ def test_every_label_can_be_read(scene: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "size", [(1280, 720), (1440, 900), (1600, 900), (1920, 950), (1920, 1080)], ids=str
+    "size",
+    [
+        *((1280, 600), (1366, 650), (1536, 730)),  # a laptop's screen, less the browser's bars
+        *((1280, 720), (1440, 900), (1600, 900), (1920, 950), (1920, 1080)),
+    ],
+    ids=str,
 )
 @pytest.mark.parametrize("scene", ["cellar", "fermenters", "power"])
 def test_no_label_is_under_a_panel_or_cut_by_the_edge(scene: str, size: tuple[int, int]) -> None:
@@ -123,10 +128,12 @@ def test_no_label_is_under_a_panel_or_cut_by_the_edge(scene: str, size: tuple[in
     side = re.search(r"\.side \{ top: (\d+)px; right: (\d+)px; width: (\d+)px", css)
     assert side is not None
     top, right, width = map(int, side.groups())
-    covered = {
+    covered: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
         "side panel": ((size[0] - right - width, size[0]), (top, size[1])),
         # Its box is as large as its text: this is with "offline harness · full".
         "clock panel": ((0, 323), (top, 145)),
+        # With the two lines that a long name of the graphics driver takes.
+        "status panel": ((0, 10 + 0.6 * size[0]), (size[1] - 63, size[1])),
     }
     for found in labels(Job(scene, plant(), size=size), Job(scene, attack(), size=size)):
         for label in found:
