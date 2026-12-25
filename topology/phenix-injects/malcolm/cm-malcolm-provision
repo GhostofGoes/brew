@@ -35,8 +35,6 @@ STATE="${CM_MALCOLM_STATE:-/var/lib/cm-malcolm}"
 VENV="${CM_MALCOLM_VENV:-/opt/malcolm-venv}"
 CAPTURE_IFACE="${CM_CAPTURE_IFACE:-phenix}"
 ZEEK_LOCAL_NETS="${CM_ZEEK_LOCAL_NETS:-10.0.0.0/8,172.16.0.0/12,192.0.2.0/24,198.51.100.0/24,203.0.113.0/24}"
-IMAGE_TAG=26.12.0
-OPENSEARCH_IMAGE="ghcr.io/idaholab/malcolm/opensearch:${IMAGE_TAG}"
 # The uid and gid the containers run as (PUID and PGID in config/process.env).
 MALCOLM_UID=1000
 # The group that may use Docker's socket.
@@ -196,8 +194,12 @@ as_malcolm env "PATH=${VENV}/bin:${PATH}" ./scripts/auth_setup \
   --auth-generate-netbox-passwords --auth-generate-valkey-password \
   --auth-generate-postgres-password -f docker-compose.yml
 as_malcolm touch htadmin/metadata nginx/nginx_ldap.conf .opensearch.secondary.curlrc
-# Starting a subset of the services leaves the OpenSearch keystore uncreated.
-docker run --rm --user root --entrypoint bash -v "${MALCOLM_DIR}/opensearch:/out" "${OPENSEARCH_IMAGE}" -c \
+# Starting a subset of the services leaves the OpenSearch keystore uncreated. The image is
+# the one that the checkout's compose file starts, which the VM image holds; a release
+# named here would be a second one to move, and the VM cannot pull another.
+opensearch_image=$(sed -nE 's|^ *image: *(ghcr\.io/idaholab/malcolm/opensearch:[^ ]+) *$|\1|p' docker-compose.yml)
+[ -n "$opensearch_image" ] || { log "FAIL: docker-compose.yml names no OpenSearch image"; exit 1; }
+docker run --rm --user root --entrypoint bash -v "${MALCOLM_DIR}/opensearch:/out" "${opensearch_image}" -c \
   '/usr/share/opensearch/bin/opensearch-keystore create && cp /usr/share/opensearch/config/opensearch.keystore /out/'
 chown -R "${MALCOLM_UID}:${MALCOLM_UID}" "${MALCOLM_DIR}"
 chmod 600 config/*.env .opensearch.*.curlrc

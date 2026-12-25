@@ -238,6 +238,34 @@ def test_the_image_holds_every_service_of_the_full_profile() -> None:
     assert f"({len(in_image)} of the full profile" in build.replace("the ", "", 1) or f"the {len(in_image)} of the full profile" in build
 
 
+def test_malcolms_release_is_named_in_the_image_config_alone(tmp_path: Path) -> None:
+    """A new image holds the containers of its own release only. The provisioning script ran
+    OpenSearch's image under a release of its own, which is then not on the VM: the first
+    boot fails. It takes the one of the checkout's compose file."""
+    build = (IMAGES / "cm-malcolm.yml").read_text(encoding="utf-8")
+    tag = re.search(r"MALCOLM_TAG=(\S+)", build)
+    image_tag = re.search(r"MALCOLM_IMAGE_TAG=(\S+)", build)
+    assert tag is not None and image_tag is not None
+    assert tag.group(1) == f"v{image_tag.group(1)}", "the checkout and its images are one release"
+    assert image_tag.group(1) not in provision()
+
+    step = re.search(r"^opensearch_image=.*?^docker run .*?\n.*?$", provision(), re.MULTILINE | re.DOTALL)
+    assert step is not None
+    script = f'log() {{ echo "$*"; }}\ndocker() {{ echo "docker $*"; }}\n{step.group(0)}\n'
+
+    def run() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", script],
+            env={**os.environ, "MALCOLM_DIR": str(tmp_path)}, cwd=tmp_path, capture_output=True, text=True, check=False,
+        )
+
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text("services:\n  opensearch:\n    image: ghcr.io/idaholab/malcolm/opensearch:27.01.0\n  zeek:\n    image: ghcr.io/idaholab/malcolm/zeek:27.01.0\n")
+    assert " ghcr.io/idaholab/malcolm/opensearch:27.01.0 -c " in run().stdout
+    compose.write_text("services: {}\n")
+    assert (run().returncode, run().stdout) == (1, "FAIL: docker-compose.yml names no OpenSearch image\n")
+
+
 def test_malcolm_containers_come_back_by_themselves() -> None:
     """Malcolm's compose file has restart "no": a container that dies during an
     exercise stays down. The configurator sets the policy its installation examples

@@ -1,32 +1,36 @@
 """Run the synthetic traffic through Suricata and Zeek (DESIGN.md 14), where they are installed.
 
-Skipped when scapy, Suricata, or Docker with Malcolm's images is missing. CI has them all.
-To run it by hand:
+The prek hook cm-soc-tests runs these tests with what the machine has. The Suricata
+tests need Malcolm's image, or else a `suricata` on the PATH (the dev container has
+noble's 7.0.3, which passes). The Zeek tests need Malcolm's image. A test without its
+program is skipped, but not in CI, which pulls both images and fails on a skip. To run
+them all on your machine, pull the images of the release that images/cm-malcolm.yml
+installs:
 
-    pip install scapy
-    docker pull ghcr.io/idaholab/malcolm/suricata:26.12.0
-    docker pull ghcr.io/idaholab/malcolm/zeek:26.12.0
-    python3 -m pytest tests/soc/test_detection_traffic.py
-
-Without Malcolm's Suricata image, a `suricata` on the PATH is used (noble's 7.0.3 passes).
+    tag=$(sed -n 's/^ *MALCOLM_IMAGE_TAG=//p' images/cm-malcolm.yml)
+    docker pull ghcr.io/idaholab/malcolm/suricata:$tag
+    docker pull ghcr.io/idaholab/malcolm/zeek:$tag
 """
 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from soc_paths import INJECTS
+from soc_paths import INJECTS, ROOT
 
 scapy = pytest.importorskip("scapy")
 import detection_pcaps  # noqa: E402
 
 MALCOLM: Path = INJECTS / "malcolm"
-SURICATA_IMAGE: str = "ghcr.io/idaholab/malcolm/suricata:26.12.0"
-ZEEK_IMAGE: str = "ghcr.io/idaholab/malcolm/zeek:26.12.0"
+#: The release of the sensor VM, so that the rules are tested in what the range runs.
+MALCOLM_TAG: str = re.search(r"MALCOLM_IMAGE_TAG=(\S+)", (ROOT / "images" / "cm-malcolm.yml").read_text())[1]  # type: ignore[index]
+SURICATA_IMAGE: str = f"ghcr.io/idaholab/malcolm/suricata:{MALCOLM_TAG}"
+ZEEK_IMAGE: str = f"ghcr.io/idaholab/malcolm/zeek:{MALCOLM_TAG}"
 RULES: Path = MALCOLM / "cherrymountain.rules"
 ZEEK_SCRIPTS: Path = MALCOLM / "zeek"
 SURICATA_INCLUDE: Path = MALCOLM / "cm-suricata.yaml"
