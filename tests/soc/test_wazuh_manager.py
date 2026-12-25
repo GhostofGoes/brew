@@ -23,14 +23,8 @@ pytestmark = pytest.mark.skipif(
     reason=f"needs Docker with the image {IMAGE}",
 )
 
-#: The image keeps /var/ossec aside for its volumes. The first logtest calls fail until
-#: analysisd has loaded the rules.
-START: str = """
-cp -a /var/ossec/data_tmp/permanent/var/ossec/. /var/ossec/
-cp -a /var/ossec/data_tmp/exclusion/var/ossec/. /var/ossec/
-install -o root -g wazuh -m 660 /w/cherrymountain_decoders.xml.in /var/ossec/etc/decoders/cherrymountain_decoders.xml
-install -o root -g wazuh -m 660 /w/cherrymountain_rules.xml /var/ossec/etc/rules/
-/var/ossec/bin/wazuh-analysisd -t && /var/ossec/bin/wazuh-db && /var/ossec/bin/wazuh-analysisd || exit 1
+#: The first logtest calls fail until analysisd has loaded the rules.
+WAIT: str = """
 for _ in $(seq 60); do
   echo x | /var/ossec/bin/wazuh-logtest 2>&1 | grep -q 'Phase 1' && exit 0
   sleep 2
@@ -38,13 +32,25 @@ done
 exit 1
 """
 
+#: The image keeps /var/ossec aside for its volumes.
+START: str = """
+cp -a /var/ossec/data_tmp/permanent/var/ossec/. /var/ossec/
+cp -a /var/ossec/data_tmp/exclusion/var/ossec/. /var/ossec/
+install -o root -g wazuh -m 660 /w/cherrymountain_decoders.xml.in /var/ossec/etc/decoders/cherrymountain_decoders.xml
+install -o root -g wazuh -m 660 /w/cherrymountain_rules.xml /var/ossec/etc/rules/
+/var/ossec/bin/wazuh-analysisd -t && /var/ossec/bin/wazuh-db && /var/ossec/bin/wazuh-analysisd || exit 1
+"""
+
 
 @pytest.fixture(scope="module")
 def manager() -> Iterator[str]:
-    run = ["docker", "run", "--detach", "--network", "none", "--entrypoint", "sleep", "-v", f"{INJECTS / 'wazuh'}:/w:ro", IMAGE, "infinity"]
+    # --init: without it nothing reaps a daemon that a test stops, and pkill finds it for ever.
+    run = ["docker", "run", "--detach", "--init", "--network", "none", "--entrypoint", "sleep", IMAGE, "infinity"]
     container = subprocess.run(run, capture_output=True, text=True, check=True).stdout.strip()
     try:
-        started = subprocess.run(["docker", "exec", container, "bash", "-c", START], capture_output=True, text=True, timeout=300, check=False)
+        # Copied and not mounted: in the dev container the daemon is the host's, which may not know this path.
+        subprocess.run(["docker", "cp", str(INJECTS / "wazuh"), f"{container}:/w"], capture_output=True, check=True)
+        started = subprocess.run(["docker", "exec", container, "bash", "-c", START + WAIT], capture_output=True, text=True, timeout=300, check=False)
         assert started.returncode == 0, started.stdout + started.stderr
         yield container
     finally:
