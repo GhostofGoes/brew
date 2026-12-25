@@ -61,14 +61,18 @@ start.
   ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
 - The autopilot hand-off: a running PLC writes its outputs every cycle, so no
   PLC heartbeat tag is used ([§9.6](DESIGN.md#96-implementation-status-and-validation)).
+- Whether a busy host stalls a PLC VM for the 1 s that trips the runtime's
+  watchdog, and then whether to start the PLC again from a timer in the guest or
+  by hand ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
 - The line operator's path through rio-packaging's Modbus server.
 
 **FUXA and the HMI stations** ([§12.2](DESIGN.md#122-fuxa-two-instances))
 
-- FUXA writing to plc-brewhouse over OPC UA: whether OpenPLC's server lets
-  FUXA's session write the batch engine's tags, the namespace index and the
-  tag types the project assumes, and whether the phase timeouts outlast the
-  real phases.
+- FUXA writing the batch engine's tags to plc-brewhouse over OPC UA, and whether
+  the phase timeouts outlast the real phases. OpenPLC's side was checked with
+  another client: an anonymous session may write them, and the namespace index and
+  the tag types are the ones the project assumes
+  ([§19](DESIGN.md#19-risks-and-open-questions)).
 - FUXA reading the BAS controllers through the BBMDs, and the null value the
   BACnet module sends on a relinquish.
 - The trends with FUXA's InfluxDB store: the first hour of a trend

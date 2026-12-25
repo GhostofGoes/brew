@@ -34,8 +34,15 @@ A second pass took up the two things the first had left:
 | Practice 15 (UTL-8) | plc-utilities: before the first poll of the remote I/O the pH reads 0, which ran the caustic pump for the first scans after a start | No dosing for the first 5 s. plc-packaging waits the same 5 s before it counts bottles | `sim/tests/test_plc_utilities.py`, `sim/tests/test_plc_packaging.py` |
 
 F2 is confirmed, on OpenPLC v4.3.2 in Docker: a stop, a program upload, and an
-orderly end of the service write 0 to every output. A third pass, in December
-2026, fixed these:
+orderly end of the service write 0 to every output. So does a watchdog fault,
+which a stall of about 1 s causes; after a crash of the runtime the last commands
+stay until it is back
+([DESIGN.md §12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)). "Configure the
+RIO to hold on master loss" would not help, because the 0s arrive as normal writes.
+Of the runtime behavior that the review could not see, these were checked in Docker
+too: an OPC UA or S7 write to an operator's tag reaches the program, a read-only
+OPC UA node refuses a write, and an S7 write to a mapped input is accepted and then
+overwritten by the next poll. A third pass, in December 2026, fixed these:
 
 | Finding | What was wrong | Fix | Tests |
 |---|---|---|---|

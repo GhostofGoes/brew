@@ -2028,8 +2028,9 @@ run.
   stays stopped until it is started), on an orderly end of the service, and
   after a watchdog fault: it sets every `%Q` to 0 and gives the plugins 500 ms
   to send that (`plc_state_manager.cpp`, `plc_outputs_off`; seen in Docker with
-  `tests/integration/plc_zips.py`). A PLC that loses its power or its network
-  sends nothing, and its last commands stay. What the 0s do, from the
+  `tests/integration/plc_zips.py`). A PLC that loses its power or its network,
+  or whose runtime crashes, sends nothing, and its last commands stay
+  ([§12.1](#121-openplc-v4-runtime-v3-fallback)). What the 0s do, from the
   simulation:
 
   | PLC | When its outputs go to 0 |
@@ -2813,8 +2814,35 @@ uploaded.
 `VAR RETAIN` variables every second and restores them before the first scan. It
 drops them when the program's MD5 changes, so a new program starts from its
 defaults, and the store is on the VM's disk, which a new start of the phenix
-experiment rebuilds. plc-power keeps the month's peak and its month, the day of
-the last genset exercise, and the operator's battery hold.
+experiment rebuilds. Three programs keep something:
+
+- plc-power: the month's peak and its month, the day of the last genset
+  exercise, and the operator's battery hold.
+- plc-cellar: the entry permits and the violation latches
+  ([§6.8](#68-confined-space-entry-lockout)).
+- plc-utilities: the CO₂ shutoff latch
+  ([§6.7](#67-cellar-co2-life-safety-interlock)).
+
+**A stall, a crash, and OPC UA after a stop.** Measured in Docker with v4.3.2, on
+a loaded machine, so the times are long:
+
+- **A stall of about 1 s stops the PLC.** The runtime's watchdog acts when one scan
+  takes 10 periods of the 100 ms task. A runtime that was paused for 0.6 s went on;
+  pauses of 1.5, 4, and 12 s each ended with every output at 0 and the state
+  `ERROR`. (v4.4.1 restarted in a safe mode without the program after 4 s.)
+  Nothing in the range starts it again: the provisioner runs at boot, and SoH
+  only reports it. `start-plc` does, for example `cm_plc_tool.py start` on `ews`.
+  A phenix host that is short of CPU could do this to several PLCs at once, so
+  keep the host's load below its number of cores.
+- **A crash of the runtime's core repairs itself.** The remote I/O keeps the last
+  commands until the web server has started the core and the program again: 17 to
+  24 s, and about 90 s after three kills in a row. The outputs can read 0 for
+  about 0.3 s when the PLC comes back. After three crashes within 30 s the runtime
+  starts in the safe mode (read in the source).
+- **`STATUS:RUNNING` does not mean that OPC UA answers.** After a stop, port 4840
+  stays open and the open sessions hang. After the next start, plc-brewhouse's
+  server answered 9 to 27 s later than the status said `RUNNING`, and a connected
+  client then recovered by itself. v4.4.0 fixes this.
 
 **Memory.** With all four plugins (`modbus_master`, `modbus_slave`, `opcua`,
 `s7comm`) running and a program of three variables, the container used 161 MiB
@@ -5080,7 +5108,7 @@ lists everything that is left to do.
 | Hardened systemd units are verified offline only | A seccomp emulation of the unit sandboxes checks them; it found that every HELICS federate died under `cm-federate@.service` (no `AF_NETLINK` for `getifaddrs`; `sched_setscheduler` and `mbind` are in the filtered `@resources`) and that `cm-bbmd.service` killed the BBMD at import (readline calls `setfsuid`), both fixed. A later review found four more of the kind, also fixed: `cm-wazuh-provision.service` filtered `setpriority`, which PAM calls in every `runuser`, and lacked the `@pkey` calls of the dashboard's Node 18 tool; `cm-guacamole.service` had no `HOME`, without which the Docker CLI under `ProtectHome` does not find its compose plugin; `fuxa.service` hid the directory where FUXA's OPC UA client keeps its certificates; and `cm-malcolm-provision` read `/proc/meminfo`, which `ProcSubset=pid` hides. The first VM run checks `DynamicUser` with `StateDirectory`, read-only paths, `MemoryDenyWriteExecute`, and `ProcSubset=pid` on `fuxa.service`, the federate units, and the Wazuh provisioning unit's Java tools at runtime, because `systemd-analyze` cannot |
 | `CM_REF` in `cm-sim` trails `sim/` changes (`OTSIM_REF` is pinned to ot-sim `15ce846f`) | It did trail once: with that image the cellar and packaging federates stopped at their first step. `cm-sim` now records the tree ids of the two packages (`sim/cherrymountain_sim`, `viz/cherrymountain_viz`) at `CM_REF`, and a test fails from the commit after a change to either until the pin and the ids move (`tests/soc/test_image_python.py`) |
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |
-| Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `f4e4ceb`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; the OPC UA namespace index 2 and the S7 tag types the full FUXA projects assume, against the range's own PLCs; the new SCORCH runs; and the five PLC programs against their field devices |
+| Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `f4e4ceb`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; FUXA itself against the range's own OPC UA and S7 servers; the new SCORCH runs; and the five PLC programs against their field devices |
 | plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; and the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, which the operator does and no program |
 | rtu-der's DNP3 map exposes the trip commands of the relay-main breaker and the MSB feeders (BO 0-3) and the site's own setpoints to the utility master, because plantgen maps every FIELD-PWR point | Detection (Suricata 9000138/9000139, Zeek `DNP3_Breaker_Command`); open: a utility-only FEP map in plantgen's `dnp3/rtu-der.json` and the ot-sim FEP config |
 | OpenPLC's `modbus_master` keeps the last input value on a lost RIO link (`error_handling: keep-last-value`), so an interlock input such as the cellar CO₂ relay holds its last state when rio-cellar is unreachable | Open: a RIO heartbeat point (a counter the RIO increments) that each PLC watches, failing its interlocks safe on a stale count ([§6.7](#67-cellar-co2-life-safety-interlock)) |
@@ -5099,7 +5127,9 @@ lists everything that is left to do.
 | The simulation ends after `end_time_s`: 7 days in full and lite, 24 hours in ci. ot-sim's I/O modules finalize then and do not rejoin | Decided by the range owner: kept as the length of one exercise. Stop and start the experiment for a longer run, or raise it in `plant.yaml` |
 | Beer moves through the cellar over days only through the simulated cellar crew, with limits | The cellar crew racks a finished, cold fermenter into BBT-201, moves bright beer from BBT-201 into BBT-202, and cleans what it emptied; the filler takes its supply from the beer line of the tank on line and holds on no product; a knockout keeps to one fermenter ([§9.6](#96-implementation-status-and-validation)). plc-cellar runs the fermentation profile, so beer is crashed with the PLC in control too ([§6.3](#63-areas-equipment-and-control-strategies)). Run offline: the whole plant for 54 h without PLCs (all four fermenters racked, 112 bbl, and 139 bbl put on line), and the cellar for 36 h under the compiled plc-cellar (the same four rackings). Limits: (1) the crew cleans by hand, and the CIP skid's circuits are run only from the HMI; (2) the line outruns the brewhouse (with bottles and kegs both running, a full tank lasts about 2 h of a shift, and two brew days make two tanks a week), so the filler waits for product most of the week. The profile leads each fermenter's setpoint ahead of the beer, so the fill, the rest, and the crash raise no temperature deviation alarm (36 h under the compiled program) |
 | With the PLCs in control, plc-packaging only relays an operator's command, so the shift needs an operator | The federate's line operator starts and stops the shift at the line's operator panel, through plc-packaging ([§9.6](#96-implementation-status-and-validation)), run offline against the compiled program. Open, for the first VM run: the path through rio-packaging's Modbus server. Brewing works the same way: with plc-brewhouse in control, `start-batch` and the 05:00 schedule request brews at the panel and the FUXA batch engine runs them ([§12.2](#122-fuxa-two-instances)) |
-| The batch engine has not met OpenPLC: whether its OPC UA server lets FUXA's session write the command, phase, parameter, accepted-count, and setpoint tags, and whether the phase timeouts (estimates) outlast the real phases | Open until a VM run. Everything on FUXA's side ran in a real FUXA server ([topology/fuxa/README.md](../topology/fuxa/README.md#checked-against-fuxa-source)) |
+| The batch engine has not met OpenPLC, and whether the phase timeouts (estimates) outlast the real phases is unknown | Open until a VM run. Each side was checked alone. Everything on FUXA's side ran in a real FUXA server ([topology/fuxa/README.md](../topology/fuxa/README.md#checked-against-fuxa-source)). On OpenPLC's side, an anonymous session of a Python client read all of plc-brewhouse's nodes and wrote its operator tags; the namespace index is 2, `UINT` is UInt16, and `BOOL` is Boolean (runtime v4.4.1 in Docker) |
+| A stall of about 1 s stops a PLC until somebody starts it, and a host that is short of CPU could stop several at once ([§12.1](#121-openplc-v4-runtime-v3-fallback)) | Open, not seen on a VM: keep the host's load below its number of cores, and start a PLC in `ERROR` with `cm_plc_tool.py start`. A timer in the guest could do it, but it would hide real faults |
+| plc-packaging's S7 server is Snap7 1.4.3, in runtime v4.3.2 and in v4.4.1. CVE-2026-15105 (a crafted read request writes out of bounds; an exploit is published) is fixed only on the runtime's development branch (commit `5ff252e`). CVE-2026-51218 (a crafted write request overflows the heap and stops the server) has no fix that was found | Open, for the range owner: accept both as weaknesses of the lab, or update at the first release that has the fix. From other zones, only scada-fuxa and ews reach the port ([§10.3](#103-conduit-matrix-default-deny-stateful-logged)). v4.4.1 (tagged 2026-12-10) fixes neither; it is worth taking for its OPC UA fixes once it is 30 days old, from 2027-01-09 |
 | A brew day needs an empty fermenter, and FV-101 is the one empty vessel at the start | The profile crashes a fermenter and the crew empties and cleans it, so later brew days find one. While none is empty the engine refuses a start with "no fermenter is empty" and keeps the request queued |
 | The Wazuh admin password from `secrets.json` rests on `wazuh-passwords-tool.sh -a -f <file>` replacing only the admin user's generated password, read from the tool's source (4.14) and not run | The script checks the sign-in afterwards and only warns; `passwords.txt` on the VM always holds what the tool set. Confirm on the first boot |
 | A SoH UDP probe is a single datagram with a 500 ms reply window, and `delay.c2` has no timeout ([§15.4](#154-state-of-health)) | Accepted: a BACnet, NTP, or DNS probe can fail once without a fault, and a VM that never registers its C2 client holds back every VM behind it. Look at that VM's console |
