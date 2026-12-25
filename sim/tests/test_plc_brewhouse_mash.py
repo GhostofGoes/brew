@@ -170,6 +170,18 @@ class Cold:
         raise AssertionError("the mash-in did not complete")
 
 
+@pytest.mark.parametrize("reading", [700, 300, 0])
+def test_the_overfill_switch_stops_the_cold_liquor_fill(template: st_engine.CompiledPlc, reading: int) -> None:
+    """The switch is there for the day that the level transmitter reads low. The program looked
+    at it only from 60 % up, so a transmitter that failed at 0 let the CLT run over."""
+    b = Cold(template)
+    b.scan(2, BH_CLT_LT01_PV=300)
+    b.scan(2, BH_CLT_LT01_PV=reading)
+    assert b.plc.get("BH_CLT_XV01_CMD") == 1  # it fills to 90 % ...
+    b.scan(20, BH_CLT_LSH01_PV=1)
+    assert b.plc.get("BH_CLT_XV01_CMD") == 0  # ... or to the switch
+
+
 MASH_IN: int = 3
 
 

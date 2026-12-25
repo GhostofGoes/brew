@@ -134,10 +134,10 @@ class Plc:
         out: dict[str, int | bool] = {}
         # Liquor tanks, whatever the phase.
         clt, hlt = raw("clt.level_pct"), raw("hlt.level_pct")
-        if clt < LEVEL_LOW:
-            self.clt_fill = True
-        elif clt >= LEVEL_HIGH or bit("clt.high_level"):
+        if bit("clt.high_level") or clt >= LEVEL_HIGH:
             self.clt_fill = False
+        elif clt < LEVEL_LOW:
+            self.clt_fill = True
         out["clt.fill_valve"] = self.clt_fill
         if hlt < LEVEL_LOW:
             self.hlt_fill = True

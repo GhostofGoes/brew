@@ -33,8 +33,9 @@
   program only forwards that count to the panel (BH.BATCH.XI03.ACCEPTED).
 
   Equipment control that runs whatever the phase:
-    - CLT and HLT levels (fill valves with hysteresis), and the HLT temperature
-      (steam valve, proportional, only while the jacket is covered: the
+    - CLT and HLT levels (fill valves with hysteresis; the CLT's also shuts on
+      the high-level switch, whatever its transmitter reads), and the HLT
+      temperature (steam valve, proportional, only while the jacket is covered: the
       low-level switch BH.HLT.LSL01.PV is made from 15 % up and drops below
       it, so a dead input reads as uncovered and gives no steam).
     - The local wort boiling point from the barometric pressure
@@ -251,10 +252,11 @@ PROGRAM plc_brewhouse
   running := BH_BATCH_XS01_STATE = 1;
 
   (* ---- liquor tanks (whatever the phase) -------------------------------------------- *)
-  IF BH_CLT_LT01_PV < CLT_LOW THEN
-    clt_fill := TRUE;
-  ELSIF BH_CLT_LT01_PV >= CLT_HIGH OR BH_CLT_LSH01_PV THEN
+  (* The switch comes first: it is there for a transmitter that reads low. *)
+  IF BH_CLT_LSH01_PV OR BH_CLT_LT01_PV >= CLT_HIGH THEN
     clt_fill := FALSE;
+  ELSIF BH_CLT_LT01_PV < CLT_LOW THEN
+    clt_fill := TRUE;
   END_IF;
   BH_CLT_XV01_CMD := clt_fill;
   IF BH_HLT_LT01_PV < HLT_LOW THEN
