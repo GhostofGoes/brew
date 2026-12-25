@@ -77,8 +77,8 @@ H_FG: float = 2.27e6  # J/kg, latent heat at about 95 °C
 KPA_PER_PSI: float = 6.894757
 #: Extract the grist releases into the mash liquor, kg per kg: malt yields about
 #: 0.80 in the laboratory, and the mash wins 84 % of that. The lauter leaves
-#: another 13 % in the tun, which comes to the recipe's 75 % brewhouse efficiency
-#: and its 16.1 °P at the end of the boil.
+#: another 13 % in the tun, so 73 % reaches the kettle (the recipe counts on 75 %),
+#: which makes its 16.1 °P at the end of the boil.
 EXTRACT_POTENTIAL: float = 0.673
 #: Liquor the spent grain holds back, L/kg.
 ABSORPTION_L_KG: float = 0.8

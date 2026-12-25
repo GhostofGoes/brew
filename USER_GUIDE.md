@@ -570,13 +570,13 @@ fermenter, and ready for cleaning. Open the **Batch** view and sign in as
 | **Start** | Adds one brew to the queue. The brew starts when the brewhouse PLC is idle, no brewhouse vessel has an entry permit, and a fermenter is empty |
 | **Hold** | Pauses at the next safe point. The phase that runs stops its equipment and keeps the time that it served |
 | **Restart** | Continues a held batch |
-| **Abort** | Stops the phase, empties the queue, and ends the batch as Aborted |
+| **Abort** | Stops the phase, empties the queue, and ends the batch as Aborted. What the vessels hold goes to the drain when the next brew mills |
 | **Reset** | Acknowledges a Complete or Aborted batch, and clears the queue and the alarms of the engine |
 
 - **Status** says what the batch does, or why it waits. A start that is
   refused stays in the queue and begins when the cause is gone.
-- One brew takes five to six hours. A brew day is two brews into one
-  fermenter.
+- One brew takes about six hours. A brew day is two brews into one fermenter,
+  one after the other: about 11.5 hours.
 - Brew days start automatically. At 05:00 on Mondays and Wednesdays
   (simulated time), the plant asks for two brews, as if someone pressed the
   request button on the brewhouse panel. The `start-batch` event does the same

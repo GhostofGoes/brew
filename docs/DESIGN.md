@@ -216,7 +216,7 @@ Cable*), and the integrator (*Ridgeline Process Controls*) are fictional.
 | Taproom | about 120 seats, with a walk-in cold room for kegs |
 | Building | One single-story building of about 18,000 sq ft gross floor area (brewhouse, cellar, packaging, warehouse and cold room, taproom, office). The size is a design assumption, chosen so the building sits in the small-building class of the local benchmarking ordinance and below the state's 50,000 sq ft threshold ([§18A](#18a-regulatory-and-standards-context)) |
 | Jurisdiction | Notional. Where a rule depends on the city or county, the design uses the City and County of Denver as the representative Front Range jurisdiction (the weather is Denver TMY3) and says so; the sewer is a Metro Water Recovery member system, and water is municipal (no well) |
-| Brew schedule | About 167 brews/yr (3.2/week), run as same-day double batches: two 15 bbl brews back to back fill one 30 bbl FV. That is 1–2 double-brew days a week. A double-brew day runs about 11 h (05:00–16:00). The second mash-in starts when the MLT frees up, about 3.5–4 h after the first, and both boils finish by about 15:30, before the utility on-peak window ([§7.4](#74-utility-tariff-from-open-data)) |
+| Brew schedule | About 167 brews/yr (3.2/week), run as same-day double batches: two 15 bbl brews back to back fill one 30 bbl FV. That is 1–2 double-brew days a week. A double-brew day runs about 11.5 h (05:00–16:30). plc-brewhouse runs one phase at a time, so the second brew starts when the first is knocked out, its mash-in about 5.5 h after the first, and both boils finish by about 15:45, before the utility on-peak window ([§7.4](#74-utility-tariff-from-open-data)). The built-in operator, which runs the brewhouse while no PLC writes, overlaps the brews (the second mash-in after about 3.5 h) and is done by about 13:15 |
 
 **Capacity check.** An IPA occupies an FV for about 14 days, plus about 1
 day of CIP and turnaround. Each FV therefore turns about 24 times a year,
@@ -227,8 +227,12 @@ seasonal beers and delays.
 ### 3.2 "Fire of the Phenix" (notional recipe)
 
 The recipe is stored as data in [BeerJSON](https://github.com/beerjson/beerjson)
-at `topology/recipes/fire-of-the-phenix.json`. The simulation reads the mash, hop,
-and fermentation profiles from it, and so do FUXA's recipe parameters.
+1.0.2 at `topology/recipes/fire-of-the-phenix.json`, and a test validates it against
+that schema. FUXA's batch engine is built from it, and plantgen puts it into
+`helics.json` for the brewhouse federate, so both brew the same grain bill, mash,
+boil, and hops. The fermentation temperatures are not read from it: plc-cellar and
+the cellar's built-in operator have their own profile
+([§6.3](#63-areas-equipment-and-control-strategies)).
 
 | Parameter | Target |
 |---|---|
@@ -532,9 +536,13 @@ flowchart LR
     [§12.1](#121-openplc-v4-runtime-v3-fallback)).
   - Mash step-temperature control on jacket steam (proportional as built),
     with ramp/soak segments taken from the recipe.
-  - Lauter: runoff flow controlled against bed differential pressure;
-    sparge flow balanced to runoff; rake lowered when differential pressure
-    is high.
+  - Lauter (as built): the runoff valve stays at 60 %. The sparge valve opens
+    to 60 % while the tun is below 38.5 %, which keeps about 400 L over the
+    grain, and closes for good once the kettle is at 73.5 %. The phase ends at
+    79.5 % in the kettle, the recipe's 2,050 L before the boil. The rake is
+    lowered and runs when the bed's differential pressure is above 1.2 psi. A runoff
+    controlled against that pressure and a sparge balanced to the runoff flow are
+    [future work](FUTURE_WORK.md#control-and-safety).
   - Kettle: boil vigor held through steam valve position. Boil is detected
     when temperature plateaus within 0.5 °F of the computed local *wort*
     boiling point. That point is the water saturation temperature at the
@@ -1136,7 +1144,7 @@ Notes and disclosures:
 
 **Operational consequences built into the scenario:**
 
-- Double-brew days start at 05:00, and both boils finish by about 15:30.
+- Double-brew days start at 05:00, and both boils finish by about 15:45.
 - Cold crashes are scheduled off-peak.
 - Demand is billed at all hours on the monthly peak, so brew-day boiler
   peaks are the primary shaving target (BESS priority 1). The 17:00–21:00
@@ -1415,7 +1423,7 @@ flowchart LR
 | Federate | Host | Step | Publishes (examples) | Subscribes (examples) |
 |---|---|---|---|---|
 | `weather` | sim-ctl | 1 s (the weather itself changes each minute) | `weather/ambient.temp_f`, `weather/ghi.wm2`, `weather/pressure.kpa` | The KPI keys and the 3D view's keys (`plant.yaml` `snapshot`; 191 in full and lite), served as `GET /api/v1/state` and `/kpis` ([§9.5](#95-scenario-events-and-ground-truth)) |
-| `brewhouse` | sim-process | 1 s | `brewhouse/<device>.<point>`, `brewhouse/load.mcc1.kw` | `brewhouse/updates` (endpoint), `power/bus.mcc1.energized`, `weather/pressure.kpa` |
+| `brewhouse` | sim-process | 1 s | `brewhouse/<device>.<point>`, `brewhouse/knockout.plato`, `brewhouse/load.mcc1.kw` | `brewhouse/updates` (endpoint), `power/bus.mcc1.energized`, `weather/pressure.kpa`, `utilities/glycol.pump_psig` |
 | `cellar` | sim-process | 1 s (kinetics compressed; exported fluxes real-time-equivalent, [§9.4](#94-time-and-initial-state)) | `cellar/fv101-side.temp_f`, `cellar/co2.vent_gps`, `cellar/clock.sim_hours` | `cellar/updates`, `utilities/glycol.supply_f`, `weather/pressure.kpa` |
 | `utilities` | sim-process | 1 s | `utilities/glycol.supply_f`, `utilities/load.boiler.kw`, `utilities/load.chiller.kw` | `utilities/updates`, `weather/ambient.temp_f` |
 | `packaging` | sim-process | 1 s | `packaging/line.state`, `packaging/load.line.kw` | `packaging/updates`, `cellar/beer.supply_psia` |
@@ -1469,7 +1477,9 @@ names CoolProp, it is the reference value.
 
 **Boil and whirlpool** (`brewhouse`)
 
-- Evaporation: ṁ_evap = (Q_steam − Q_loss)/h_fg, targeting 4–8% per hour.
+- Evaporation: ṁ_evap = (Q_steam − Q_loss)/h_fg, about 10% per hour at the
+  80 % steam valve of the boil (8% while the boiler also heats the second
+  mash). The recipe's 2,050 L before the boil allows for it.
 - Local boiling point: the water saturation temperature at the measured
   ambient pressure plus the boiling-point elevation from dissolved extract
   (about 0.3 K at 16 °P). The code uses the Antoine equation for water
@@ -1500,7 +1510,10 @@ names CoolProp, it is the reference value.
   balanced flow (Cr = 1), ε = NTU/(1 + NTU).
 - Stage 1 uses CLT water, whose temperature follows the seasonal Denver
   groundwater curve. Stage 2 uses glycol, and that load is published to
-  `utilities`.
+  `utilities`. The glycol flow follows the loop's pump pressure
+  (`utilities/glycol.pump_psig`): the stage's full flow down to a quarter of
+  the pumps' 45 psig, less below that, and none with the pumps off. The wort then
+  leaves as warm as stage 1 left it.
 
 **Fermentation** (`cellar`)
 
@@ -1614,8 +1627,11 @@ names CoolProp, it is the reference value.
 ### 9.4 Time and initial state
 
 - **Time scale.** The brewhouse, packaging, building, and power run in
-  real time. A double-brew day takes about 11 h of wall time, with an
-  optional speed-up for demos. Fermentation kinetics run with a
+  real time. A double-brew day takes about 11.5 h of wall time (about 8.2 h
+  with the built-in operator, [§3.1](#31-site-and-capacity)). `clock.speedup`
+  advances only the calendar (tariff, weather, shifts): it does not shorten a
+  brew, and the shifts and the tariff periods then no longer line up with the
+  brews. Fermentation kinetics run with a
   configurable compression factor (default 48×, so 1 simulated day takes
   30 minutes). A full primary fermentation shows in about 2.5–3 hours. The
   crash starts about 5 hours in (kinetic day 10), and because tank cooling
@@ -1659,7 +1675,7 @@ names CoolProp, it is the reference value.
   04:30 local time, ahead of the 05:00 brew start.
   - Summer demand rates apply immediately.
   - The 17:00–21:00 on-peak energy window arrives after about 12.5 h of
-    wall time, unless the demo speed-up is used.
+    wall time, sooner with `clock.speedup`.
   - A scenario parameter, `clock.start`, sets another start time. For
     example, 15:30 gives a BESS peak-shaving demo with on-peak arriving in
     90 minutes.
@@ -1739,6 +1755,7 @@ values:
 | Tinseth reference | 20.73 IBU |
 | Altitude derate | 0.698 / 0.643 (Hosom / Malowicki) |
 | Fire of the Phenix | 68.0 IBU on site, 74.9 IBU at sea level |
+| Wort (compiled plc-brewhouse and the FUXA engine) | 2,050 L at 14.4 °P before the boil, 1,830 to 1,840 L at 16.0 to 16.1 °P after it (recipe: 16.1 °P); the water and the extract of a brew day are accounted for |
 | HX ε | 0.870 |
 | Zahm-Nagel | 12.8 psig on site; Henry's law within 6 % |
 | Feeder voltages | ANSI C84.1 Range A up to 329 kW; 0.984 pu at full load |
@@ -1775,7 +1792,7 @@ run.
   the ground truth, is not adopted by the autopilot, and is taken by the engine
   when it returns. `sim/tests/test_brewhouse_control_path.py` runs the compiled
   plc-brewhouse, the brewhouse and cellar federates, and the engine script
-  under Node, and brews a double-brew day (about 11 simulated hours) from a
+  under Node, and brews a double-brew day (about 11.5 simulated hours) from a
   `start-batch` event and from the schedule alone.
 - With plc-packaging in control, the line still needs somebody to start it:
   the PLC relays a line command and gives none of its own. The packaging
@@ -1810,7 +1827,8 @@ run.
 - Built-in operators (the `autopilot` setting) run the brewhouse, utilities,
   and packaging while no PLC is writing. They hand over on the first write
   and take control back after 300 federate seconds without one (a stopped
-  PLC, or a one-off write from another host). This relies on a running PLC's
+  PLC, or a one-off write from another host); the brewhouse's goes on with the
+  brew it finds in the vessels. This relies on a running PLC's
   writes reaching the federate continuously, which both halves do according to
   their source: OpenPLC v4.3.2's `modbus_master` plugin writes every write point
   (FC 15/16) every cycle it is due, with no change detection
@@ -1826,8 +1844,9 @@ run.
   70 °F with the spunding valve sealed from day 4, then a 34 °F crash from day
   10; it holds the bright tanks at 34 °F and carbonates them toward 2.6 vol
   only while the CO₂ relay is healthy ([§6.7](#67-cellar-co2-life-safety-interlock)).
-- The live kettle IBU keeps rising through the whirlpool (72 to 86 IBU), above
-  the recipe's 68 IBU stand-only estimate.
+- The live kettle IBU keeps rising after the boil: about 44 at its end, 75 at the
+  end of the whirlpool stand, and 93 when the last of the wort leaves the kettle,
+  above the recipe's 68 IBU stand-only estimate.
 - Beyond the sketch of [§12.6](#126-plant-tag-database), the `plant.yaml`
   schema has signed `int16` points, `written_by` holding registers, alarm
   kinds `highhigh`, `lowlow`, and `state`, ISA-18.2 `suppress` bits, PACKML
@@ -4781,7 +4800,7 @@ both are listed.
 | Brewers Association 2014–2018 Five-Year Sustainability Benchmarking Report | Electricity, natural gas, and water benchmarks by size class (§5.4) | <https://cdn.brewersassociation.org/wp-content/uploads/2020/04/2014-2018-Five-Year-Sustainability-Benchmarking-Report.pdf> | BA publication |
 | Brewers Association benchmarking tool and sustainability manuals | Energy, water, wastewater KPIs | <https://www.brewersassociation.org/> | BA members/public |
 | Idaho Power brewery and winery tip sheet (citing E-Source) | Electric end-use shares (§5.4) | <https://docs.idahopower.com/pdfs/energyefficiency/businesstips/Commercial_Tip_Sheets_Breweries_Wineries.pdf> | Public utility publication |
-| BeerJSON schema | Recipe data format (§3.2) | <https://github.com/beerjson/beerjson>, <https://beerjson.github.io/beerjson/recipe.json.html> | MIT |
+| BeerJSON schema, 1.0.2 | Recipe data format (§3.2) | <https://github.com/beerjson/beerjson>, <https://beerjson.github.io/beerjson/recipe.json.html> | MIT |
 | Kaggle beer recipes (Brewer's Friend scrape, about 60k recipes) | Recipe plausibility reference | <https://arxiv.org/pdf/2505.17039> (study describing the data) | Per dataset terms |
 | Kaggle "Brewery CSV" (batch-level operations data) | Evaluated; batch summaries only, no time series | <https://www.kaggle.com/datasets/abcbbong/brewery-csv> | Per dataset terms |
 | Open Brewery DB | Evaluated; brewery directory only | <https://www.openbrewerydb.org/>, <https://github.com/openbrewerydb/openbrewerydb> | Open data |

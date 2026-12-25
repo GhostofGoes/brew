@@ -186,6 +186,13 @@ start.
   controllers' local interlocks, the PV limit, and the main relay's
   overcurrent trip. The first three run in the federates today
   ([§12.3](DESIGN.md#123-ot-sim-field-devices)).
+- **The lauter as a control loop.** plc-brewhouse holds the runoff valve at
+  60 % and opens the sparge on the tun's level, so a packed bed slows the
+  runoff only by itself. Cut the runoff valve (`BH.MLT.FV01.OUT`) in proportion
+  as the bed's differential pressure (`BH.MLT.PDT01.PV`) rises above about
+  1 psi, and set the sparge valve (`FV02.OUT`) from the runoff flow (`FT01.PV`);
+  prove it on the compiled program with a compacted bed
+  ([§6.3](DESIGN.md#63-areas-equipment-and-control-strategies)).
 - **PLC programs closer to their targets:** PID loops in plc-brewhouse (it
   uses proportional valves), a transfer sequence in plc-cellar, and the
   Beckhoff PackML port in plc-packaging ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)).

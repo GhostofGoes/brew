@@ -189,7 +189,8 @@ the command and clears it):
   keeps the time it has served). **Restart** continues from Held, and is refused
   while a vessel is in entry.
 - **Abort** aborts the PLC phase, resets it, empties the queue, and ends the batch
-  *Aborted*; **Reset** acknowledges a Complete or Aborted batch, clears the queue
+  *Aborted* (the simulation's brewer dumps what the vessels hold when the next brew
+  mills); **Reset** acknowledges a Complete or Aborted batch, clears the queue
   and the engine's alarms, and resets the PLC.
 
 **Unattended.** The `start-batch` plantevent (SCORCH `baseline-brew-day`) reaches
