@@ -332,6 +332,7 @@ class Cip(BaseModel):
     return_lpm: float = 0.0
     routes: dict[str, bool] = {}
     run: CipRecord | None = None
+    resumed: bool = False  # the run goes on with an unfinished caustic wash
     records: list[CipRecord] = Field(default_factory=list)
     #: Runs since the start; ``records`` keeps only the last ones.
     verified_total: int = 0
@@ -667,21 +668,39 @@ class UtilitiesFederate(Federate):
     def _cip_record(self, dt: float, route: str | None, flowing: bool) -> None:
         """A circuit run starts when both pumps run on a proven route and ends
         when either stops; the record is verified by temperature, return
-        conductivity, proven-flow time, and the sanitizer at its end (DESIGN.md §5.3)."""
+        conductivity, proven-flow time, and the sanitizer at its end (DESIGN.md §5.3).
+        A wash that was held or paused has a record for each run of the pumps, and the
+        later one goes on from what the earlier one had proven."""
         c = self.cip
-        acid_on, c.acid_on = c.acid_on, flowing and self.on("cip.acid_dose")
+        caustic = self.on("cip.caustic_dose")
         if flowing:
+            # The PLC starts the step of a held wash over, so a dose that a hold cut off
+            # goes on as the same dose.
+            acid_on, c.acid_on = c.acid_on, self.on("cip.acid_dose")
+            circuit, started = (route or "").removeprefix("route_"), self.now.isoformat()
             if c.run is None:
+                c.run = CipRecord(circuit=circuit, started=started)
+                last = c.records[-1] if c.records else c.run
+                if last.circuit == circuit and last.chemical == "caustic" and not last.sanitized:
+                    # The rest of a caustic wash that was held keeps what the wash has proven.
+                    c.run = last.model_copy(
+                        update={"started": started, "ended": "", "duration_s": 0.0, "last_dose_s": 0.0}
+                    )
+                    c.resumed = True
+            if caustic and c.resumed:  # it was a new wash, or its caustic starts over
                 c.run = CipRecord(
-                    circuit=(route or "").removeprefix("route_"),
-                    started=self.now.isoformat(),
+                    circuit=circuit,
+                    started=c.run.started,
+                    duration_s=c.run.duration_s,
+                    flow_proven_s=c.run.duration_s,
                 )
+                c.resumed = False
             r = c.run
             r.duration_s += dt
             r.flow_proven_s += dt if c.return_lpm > 5.0 * LPM_PER_GPM else 0.0
             r.max_supply_f = max(r.max_supply_f, c.supply_c * 1.8 + 32)
             r.max_return_ms = max(r.max_return_ms, c.return_ms)
-            if self.on("cip.caustic_dose"):
+            if caustic:
                 r.chemical = "caustic"
                 r.acid_doses = 0
             elif c.acid_on:
@@ -711,7 +730,7 @@ class UtilitiesFederate(Federate):
                 c.unverified_total += 1
             c.records.append(r)
             del c.records[:-CIP_RECORDS]
-            c.run = None
+            c.run, c.resumed = None, False
 
     def _wastewater(self, dt: float) -> None:
         w = self.wwn

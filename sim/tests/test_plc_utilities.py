@@ -384,6 +384,45 @@ def test_a_wash_that_is_aborted_after_its_caustic_is_not_verified(template: st_e
     assert skid.fed.cip.records[-1].verified
 
 
+@pytest.mark.parametrize(("held_in", "minutes"), [(3, 1), (4, 30)])
+def test_the_rest_of_a_held_wash_is_judged_as_the_whole_one(
+    template: st_engine.CompiledPlc, held_in: int, minutes: int
+) -> None:
+    """Held after its caustic, resumed, and aborted before the sanitizer: the second
+    record had no caustic in it, so it passed as an acid wash of ten minutes."""
+    skid = Skid(template)
+    skid.plc.set("UTL_CIP_XC01_CMD", START)
+    skid.lf.run((held_in - 1) * STEP_S + 100)
+    assert skid.plc.get("UTL_CIP_XS01_STEP") == held_in
+    skid.plc.set("UTL_CIP_XC01_CMD", HOLD)
+    skid.lf.run(60 * minutes)
+    skid.plc.set("UTL_CIP_XC01_CMD", RESUME)
+    skid.lf.run((5 - held_in) * STEP_S + 150)
+    assert skid.plc.get("UTL_CIP_XS01_STEP") == 5
+    skid.plc.set("UTL_CIP_XC01_CMD", ABORT)
+    skid.lf.run(5)
+    assert [r.verified for r in skid.fed.cip.records] == [False, False]
+    # and the next whole wash of the vessel starts afresh
+    skid.wash()
+    record = skid.fed.cip.records[-1]
+    assert record.verified and record.acid_doses == 2 and record.duration_s == pytest.approx(6 * STEP_S, abs=10)
+
+
+def test_a_wash_paused_in_its_sanitizer_is_verified_at_its_end(template: st_engine.CompiledPlc) -> None:
+    """A cellar transfer only pauses a wash, and the sanitizer then starts over. Neither
+    record had it all, so a vessel that got every step had no verified wash."""
+    skid = Skid(template)
+    skid.plc.set("UTL_CIP_XC01_CMD", START)
+    skid.lf.run(5 * STEP_S + 60)
+    assert skid.plc.get("UTL_CIP_XS01_STEP") == 6
+    skid.plc.set("UTL_CIP_XS03_PV", 1)
+    skid.lf.run(60)
+    skid.plc.set("UTL_CIP_XS03_PV", 0)
+    skid.lf.run(STEP_S + 60)
+    assert skid.plc.get("UTL_CIP_XS01_STEP") == DONE
+    assert [r.verified for r in skid.fed.cip.records] == [False, True]
+
+
 @pytest.mark.parametrize("fault", ["boiler", "steam valve"])
 def test_a_wash_without_steam_alarms_and_is_not_verified(
     template: st_engine.CompiledPlc, monkeypatch: pytest.MonkeyPatch, fault: str
