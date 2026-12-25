@@ -359,6 +359,52 @@ def test_a_dip_below_the_boil_costs_its_own_length(template: st_engine.CompiledP
     assert scans == pytest.approx(10 * 600 * 50 / 49, abs=10)
 
 
+#: The outputs that an entry locks out, by the number of the vessel's permit.
+MASH_TUN, KETTLE = 1, 2
+LOCKED: dict[int, tuple[str, ...]] = {
+    MASH_TUN: ("BH_MLT_XV01_CMD", "BH_MLT_HS01_CMD", "BH_MLT_TV01_OUT", "BH_MLT_FV01_OUT", "BH_MLT_FV02_OUT",
+               "BH_MLT_SC01_OUT"),
+    KETTLE: ("BH_KTL_XV01_CMD", "BH_KTL_XV02_CMD", "BH_KTL_TV01_OUT"),
+}
+
+
+@pytest.mark.parametrize("vessel", LOCKED, ids=["mash tun", "kettle"])
+def test_a_write_to_any_output_of_an_entered_vessel_alarms(template: st_engine.CompiledPlc, vessel: int) -> None:
+    """A person is in the vessel. The program takes a rake start or an open steam valve back
+    in the next scan, and the alarm is the only sign that somebody wrote it."""
+    b = Cold(template)
+
+    def violations() -> dict[int, int]:
+        return {n: b.plc.get(f"BH_ENTRY_XA0{n}_PV") for n in LOCKED}
+
+    for owner, outputs in LOCKED.items():
+        for name in outputs:
+            b.scan(2, **{f"BH_ENTRY_HS0{vessel}_ENTRY": 1})
+            assert violations() == {MASH_TUN: 0, KETTLE: 0}
+            b.scan(1, **{name: 1})
+            assert violations() == {n: int(n == vessel == owner) for n in LOCKED}, name
+            assert b.plc.get(name) == 0
+            b.scan(2, **{f"BH_ENTRY_HS0{vessel}_ENTRY": 0})  # the end of the entry ends the alarm
+
+
+@pytest.mark.parametrize(("vessel", "phase"), [(MASH_TUN, MASH_STEP), (KETTLE, BOIL)], ids=["mash tun", "kettle"])
+def test_an_entry_shuts_the_steam_of_a_running_phase_at_once(
+    template: st_engine.CompiledPlc, vessel: int, phase: int
+) -> None:
+    """The program holds the phase one scan after the permit. A steam valve that it left open
+    until then would also look written, and raise the critical alarm on every such entry."""
+    b = Cold(template)
+    b.scan(2, BH_MLT_TT01_PV=1400)  # 12 degF under the setpoint: the mash asks for steam
+    b.start(phase)
+    steam = LOCKED[vessel][2]
+    assert b.plc.get(steam) > 0
+    b.scan(1, **{f"BH_ENTRY_HS0{vessel}_ENTRY": 1})
+    assert not any(b.plc.get(name) for name in LOCKED[vessel])
+    b.scan(5)
+    assert b.plc.get("BH_BATCH_XS01_STATE") == 3  # Held
+    assert b.plc.get("BH_ENTRY_XA01_PV") == 0 and b.plc.get("BH_ENTRY_XA02_PV") == 0
+
+
 class Knockout:
     """The program in a knockout of the simulated brewhouse, with a reading of the wort's
     temperature that is ``late`` seconds old and cold liquor at ``water_f``."""
