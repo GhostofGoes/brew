@@ -708,7 +708,7 @@ class UtilitiesFederate(Federate):
         circuit = (route or "").removeprefix("route_")
         r = c.run
         if r is not None:
-            if washing and r.duration_s <= CIP_SETTLE_S:
+            if washing and r.duration_s + c.idle_s <= CIP_SETTLE_S:
                 r.sequence = True
             c.unlit_s = c.unlit_s + dt if r.sequence and not washing else 0.0
             over = (
@@ -718,7 +718,7 @@ class UtilitiesFederate(Federate):
                 or (flowing and caustic and r.acid_doses > 0)
             )
             if over or (c.idle_s >= CIP_IDLE_S and not r.ended):
-                self._cip_close(r)
+                self._cip_close(r, finished=over or not washing)
             # A wash that is still held after its hour has been judged. What it does later
             # goes into the same record, and changes nothing.
             if over or (r.ended and not washing):
@@ -760,14 +760,15 @@ class UtilitiesFederate(Federate):
         elif c.chem > 0 and c.return_ms >= CIP_MIN_RETURN_MS and supply_f >= CIP_MIN_CAUSTIC_F:
             r.contact_s += dt
 
-    def _cip_close(self, r: CipRecord) -> None:
+    def _cip_close(self, r: CipRecord, *, finished: bool) -> None:
         """Judge a wash, count it, and put it on record, once. It ended when its pumps
-        did."""
+        did. One that the PLC still holds after its hour is not finished, and so not
+        verified, whatever it had until then."""
         c = self.cip
         judged, r.ended = bool(r.ended), self.clock.at(self.t - c.idle_s).isoformat()
         if judged:
             return
-        r.verified = r.judge()
+        r.verified = finished and r.judge()
         if r.verified:
             c.verified_total += 1
         else:

@@ -498,12 +498,17 @@ def test_a_wash_paused_in_its_sanitizer_is_verified_at_its_end(template: st_engi
     assert record.verified and record.acid_doses == 2 and record.last_dose_s >= CIP_MIN_SANITIZE_S
 
 
-def test_a_wash_that_stands_for_an_hour_is_closed_and_not_verified(template: st_engine.CompiledPlc) -> None:
-    """What was left on the walls has dried there. The record does not wait for somebody to
-    abort the wash, and a late Resume neither opens a second one nor makes this one good."""
+@pytest.mark.parametrize(("held_in", "after_s"), [(3, 100), (6, 250)])
+def test_a_wash_that_stands_for_an_hour_is_closed_and_not_verified(
+    template: st_engine.CompiledPlc, held_in: int, after_s: int
+) -> None:
+    """What was left on the walls has dried there, the sanitizer too, which had its two
+    minutes before the second of these holds. The record does not wait for somebody to abort
+    the wash, and a late Resume neither opens a second one nor makes this one good."""
     skid = Skid(template)
     skid.start()
-    skid.lf.run(2 * STEP_S + 100)
+    skid.lf.run((held_in - 1) * STEP_S + after_s)
+    assert skid.step == held_in
     skid.command(HOLD)
     skid.lf.run(CIP_IDLE_S - 60)
     assert skid.fed.cip.records == []
@@ -511,7 +516,7 @@ def test_a_wash_that_stands_for_an_hour_is_closed_and_not_verified(template: st_
     (record,) = skid.fed.cip.records
     assert not record.verified and record.ended
     skid.command(RESUME)
-    skid.lf.run(4 * STEP_S + 60)
+    skid.lf.run((7 - held_in) * STEP_S + 60)
     assert skid.step == DONE and skid.fed.cip.run is None
     assert skid.fed.cip.records == [record] and not record.verified
     assert record.sanitized and record.paused_s > CIP_IDLE_S  # it is all on record

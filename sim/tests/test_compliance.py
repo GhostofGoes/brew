@@ -467,6 +467,21 @@ def test_the_lamp_and_the_pumps_may_come_a_second_apart(full: HelicsConfig, firs
         w.run(600 if on else 60)
     (r,) = fed.cip.records
     assert r.sequence and r.pauses == 0 and r.duration_s == pytest.approx(601, abs=1) and fed.cip.run is None
+    # pumps that somebody tried for two seconds, long before the lamp, are no part of the wash
+    _cip_pumps(fed, True)
+    w.run(2)
+    _cip_pumps(fed, False)
+    w.run(1200)
+    lamp(True)
+    _cip_pumps(fed, True)
+    w.run(600)
+    lamp(False)
+    _cip_pumps(fed, False)
+    w.run(1)
+    tried, r = fed.cip.records[1:]
+    assert (tried.sequence, tried.duration_s) == (False, 2.0)
+    assert r.sequence and r.pauses == 0 and r.duration_s == 600.0
+    del fed.cip.records[1:]
     # pumps that somebody keeps running after the lamp went off are another wash
     lamp(True)
     _cip_pumps(fed, True)
