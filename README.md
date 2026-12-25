@@ -129,8 +129,9 @@ the addresses and every allowed flow.
 
 ## Status
 
-Everything is built and tested offline, and nothing has run on a phenix host
-yet: [Status in DESIGN.md](docs/DESIGN.md#status) has the detail.
+Everything is built and tested offline, the Images workflow publishes every VM
+image, and nothing has run on a phenix host yet:
+[Status in DESIGN.md](docs/DESIGN.md#status) has the detail.
 
 ## This repository
 
@@ -223,15 +224,9 @@ done
 
 The published images already have `miniccc`, and `cm-desktop` and
 `cm-svc-protonuke` have `protonuke`. Both programs come from the minimega
-commit that the phenix fork pins. If your minimega is another version, inject
-your own copy over the one in the image:
-
-```shell
-docker exec phenix phenix image inject-miniexe /phenix/miniccc /phenix/images/cm-sim.qc2
-```
-
-The user guide lists the images of each variant, the tags, and the protonuke
-step ([step 5](USER_GUIDE.md#5-pull-the-vm-images)).
+commit that the phenix fork pins. The user guide lists the images of each
+variant and the tags, and says what to do when your minimega is another version
+([step 5](USER_GUIDE.md#5-pull-the-vm-images)).
 
 **Build an image only as a backup.** Build one yourself when you changed its
 config, when the host cannot reach the registry, or for Kali Purple, which the
@@ -1393,7 +1388,8 @@ it matters):
 - **Images.** Every image the full topology names has a config in
   `images/` except two prebuilt ones from sceptre-phenix-images: `vyos`
   and soc-purple's `kali-purple` (inet-traffic's `cm-svc-protonuke` is a copy of
-  `cm-svc`). None has been built on a phenix host yet.
+  `cm-svc`). The Images workflow builds and publishes them; none has been built
+  on a phenix host yet.
 - **Generated blocks.** `ot-sim`, `cherrymountain`, `helics`, `ntp`, and
   `wireguard` come from plantgen through `sync.py`. The `soh` block is
   plantgen's checks and the hand-written ones of `topology/plant/soh/`, which

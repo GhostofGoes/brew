@@ -6,9 +6,10 @@ top to bottom the first time. [README.md](README.md) says what is in this
 repository, and [DESIGN.md](docs/DESIGN.md) explains why the range is built as
 it is.
 
-> Read this first. The full range is not yet tested on a real phenix host. The
-> simulation, the apps, the PLC programs, and the network rules are tested
-> offline. Parts of the range ran in Docker and on loopback. Every step
+> Read this first. No variant of the range is tested on a real phenix host yet.
+> The simulation, the apps, the PLC programs, and the network rules are tested
+> offline. Parts of the range ran in Docker and on loopback. A GitHub runner
+> builds the VM images, and none of them started in this range. Every step
 > below comes from the files and from the source code of phenix, minimega, and
 > the vendors. No one ran all the steps on VMs from start to end. Expect to fix
 > problems on the first boot, and start with the small `ci` variant.
@@ -62,19 +63,28 @@ You need one machine with these properties:
   The four `ci` images need about 20 GB.
 - Software: Docker with the Compose plugin, Git, [Git LFS](https://git-lfs.com/),
   and [oras](https://oras.land/docs/installation). oras pulls the VM images
-  from the registry. You need Go only for the backup path
-  ([Build an image yourself](#build-an-image-yourself)).
+  from the registry.
 - Internet access while you set up. The running range needs none.
 
 Most VMs of `full` are idle, so its 68 vCPUs can be more than the host has.
 Its 160 GB of VM memory cannot. On a smaller host, lower the memory of the two
-large nodes in `topology/phenix-configs/topology-soc.yml`. Make the same change
-in `tools/netcheck/netcheck/plan.py`, because a test compares the two files.
+large nodes. Give the new values in MB to the apply of
+[step 6](#6-start-the-range) with `--set`, which changes no file:
 
-- Lower the `memory` of malcolm from 49152 to 32768, or to 24576. 24576 is the
-  least that Malcolm supports, and the sensor then runs a smaller OpenSearch
-  heap.
-- Lower the `memory` of soc-purple from 24576 to 16384, or delete soc-purple.
+```shell
+docker exec phenix phenix workflow apply cherrymountain-brewery \
+  --set 'spec.nodes[general.hostname=malcolm].hardware.memory=32768' \
+  --set 'spec.nodes[general.hostname=soc-purple].hardware.memory=16384'
+```
+
+Give the same options in every later apply, because an apply without them uses
+the files again.
+
+- malcolm has 49152. 24576 is the least that Malcolm supports, and the sensor
+  then runs a smaller OpenSearch heap.
+- soc-purple has 24576. To leave it out, use
+  `--set 'spec.nodes[general.hostname=soc-purple].general.do_not_boot=true'`.
+  Then you do not need its image ([Kali Purple](#kali-purple-full-only)).
 
 Install the small tools, and make sure that the others are present:
 
@@ -129,11 +139,14 @@ clone of step 3.
 
 1. Build the phenix image from the fork, with the apps of the fork. The build
    takes about 20 minutes. It needs BuildKit, which current Docker uses by
-   default.
+   default. `MM` is the version of minimega that the fork is tested with. minimega
+   runs the VMs, and phenix controls it.
 
    ```shell
    cd sceptre-phenix
+   MM=$(cut -c1-7 .github/e2e/minimega.ref)
    docker build -f docker/Dockerfile \
+     --build-arg MM_MIN_REV="$MM" \
      --build-arg APPS_REPO=github.com/GhostofGoes/sceptre-phenix-apps \
      --build-arg APPS_BRANCH=ci-e2e-minimega \
      -t phenix:cherrymountain .
@@ -156,15 +169,19 @@ clone of step 3.
      -t cherrymountain-phenix /phenix/brew/apps
    ```
 
-3. Tell Compose to use that image, then start phenix and minimega. With the
-   override file, you do not edit the `docker-compose.yml` of the fork.
+3. Tell Compose to use that image and that minimega, then start the two. With
+   the override file, you do not edit the `docker-compose.yml` of the fork, which
+   starts the newest release of minimega.
 
    ```shell
    cd docker
-   cat > docker-compose.override.yml <<'EOF'
+   MM=$(cut -c1-7 ../.github/e2e/minimega.ref)
+   cat > docker-compose.override.yml <<EOF
    services:
      phenix:
        image: cherrymountain-phenix
+     minimega:
+       image: ghcr.io/sandia-minimega/minimega:$MM
    EOF
    docker compose up -d
    docker exec phenix phenix experiment apps
@@ -224,17 +241,21 @@ Facts about the published images:
   is in each image. `cm-sim` has the simulation of the commit that `CM_REF`
   names in `images/cm-sim.yml`.
 
-If your minimega is a different version, a VM can fail to report to phenix.
-If that occurs, inject your own `miniccc` or `protonuke` over the copy in the
-image. Build the two programs first
-([Build an image yourself](#build-an-image-yourself)):
+The `miniccc` of an image can be from another version than your minimega. The
+description on the package page of the image names its version. minimega then
+writes a warning about a mismatched version for each VM, and it still accepts the
+VM. If the VMs report to phenix, ignore the warning. If a VM does not report, put
+the copy of your minimega into the image. Do this while no VM runs from the
+image:
 
 ```shell
-docker exec phenix phenix image inject-miniexe /phenix/miniccc /phenix/images/cm-sim.qc2
-docker exec phenix phenix image inject-miniexe /phenix/protonuke /phenix/images/cm-desktop.qc2
+docker exec phenix phenix image inject-miniexe /opt/minimega/bin/miniccc /phenix/images/cm-sim.qc2
+docker exec phenix phenix image inject-miniexe /opt/minimega/bin/protonuke /phenix/images/cm-desktop.qc2
 ```
 
-This does not work on `vyos.qc2`. Build that image yourself as an alternative.
+minimega reads the two programs in its own container, so you do not build or copy
+them. This does not work on `vyos.qc2`. Build that image yourself as an
+alternative.
 
 If you cannot pull an image, or you changed an image configuration and want
 to test it on the host, build the image:
@@ -281,8 +302,12 @@ Rules for the apply:
   find their injected files through a name that only the workflow fills in.
 - To apply again over a running experiment, add `-f`. An apply over a stopped
   experiment updates it and starts it.
-- Read the output. A missing image does not stop the start. phenix marks that
-  VM "do not boot" and prints a warning.
+- Read the output. A missing image stops the start. phenix names the VM and the
+  file, and the experiment stays stopped. Pull the image and apply again. The
+  first line above (`-n`) does not look for the images.
+- To run `full` without Kali Purple, add the `--set` option that
+  [step 2](#2-prepare-the-host) shows. Without it, a missing `kali-purple.qc2`
+  stops the start of the whole range.
 
 In `full`, the packet mirror of Malcolm needs one option on its tunnel port
 (`df_default=false`). Without the option, packets of full size are lost. The
@@ -314,7 +339,8 @@ Then do these steps in order:
    ```
 
    As an alternative, open `http://<host>:3000/experiment/cherrymountain-ci`.
-   Each VM is a tile. A tile with a live screenshot is a VM that booted.
+   Each VM is a row of the table. A row with a live screenshot is a VM that
+   booted.
 
 2. Look at the state of health (SoH). SoH is the set of checks that phenix
    runs on the VMs of an experiment. Open
@@ -344,19 +370,25 @@ Then do these steps in order:
    the provisioning of every VM and reads the key figures of the plant.
 
    ```shell
-   docker exec phenix phenix config get experiment/cherrymountain-ci -o json -p | grep -A40 '"cherrymountain"'
+   docker exec phenix phenix config get experiment/cherrymountain-ci -o json | python3 -c '
+   import json, sys
+   app = json.load(sys.stdin)["status"]["apps"]["cherrymountain"]
+   print("provisioned:", app.get("provisioned"))
+   for host, check in sorted(app["provisioning"].items()):
+       print(host, check["state"], check.get("detail", ""))'
    ```
 
-   Look for `"provisioned": "n/m"`. The two numbers are equal when every host
-   is ready. For each host, look for `provisioned`, `pending`, `failed`, or
-   `unreachable`. The app has nothing to examine on a `not-checked` host, and
-   does not count it.
+   The first line gives `provisioned: n/m`. The two numbers are equal when every
+   host is ready. Then each host has a line with `provisioned`, `pending`,
+   `failed`, or `unreachable`. The app has nothing to examine on a `not-checked`
+   host, and does not count it. Before the first examination, the first line says
+   `None` and no host follows.
 
 5. Make sure that the mirror option is set (`full`). This command must print
    `"dfDefault": "set"`:
 
    ```shell
-   docker exec phenix phenix config get experiment/cherrymountain-brewery -o json -p | grep dfDefault
+   docker exec phenix phenix config get experiment/cherrymountain-brewery -o json | grep dfDefault
    ```
 
 If one VM never starts its control connection, every VM that waits for it
@@ -424,11 +456,13 @@ More about the tunneler and the phenix page:
   lists the ports of the other VMs.
 - If you turned the phenix login on, add `--username <you>` to `serve`. Then
   run `phenix-tunneler activate <id>` one time for each forward in `list`.
-- To reach a different port of a VM, open the tile of the VM in the phenix
-  page and click the arrow ("create port forward"). Choose a local port and
-  the port of the VM. The tunneler uses the new forward immediately. For
-  example, this is how you use an RDP client on the engineering workstation
-  (`ews`, port 3389).
+- To reach a different port of a VM, click the name of the VM in the table of
+  the phenix page. Then click **Port forward** under **More actions**. The button
+  works only while the VM runs and its agent answers. In the dialog, **Source
+  Port** is the port on your computer, **Destination Host** is `127.0.0.1` (the VM
+  itself), and **Destination Port** is the port of the VM. The tunneler uses the
+  new forward immediately. For example, this is how you use an RDP client on the
+  engineering workstation (`ews`, port 3389).
 - To use the screen and keyboard of a VM, click the screenshot of the VM in
   the phenix page. This is how you reach the desktops, the HMI kiosks, and a
   shell on a VM.
@@ -799,17 +833,18 @@ files are in the Files tab of the experiment.
 docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2
 ```
 
-| Run | Name | What it does |
-|---:|---|---|
-| 0 | `vendor-maintenance` | A scripted vendor session uploads a PLC program again. The run makes sure that Wazuh and Malcolm saw it. Then it pauses for the analyst until someone ends the pause, as shown below |
-| 1 | `baseline-brew-day` | Requests a brew day and records its first half hour, with packet captures and exports |
-| 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads |
-| 3 | `cellar-co2-leak` | Releases CO₂ at a fermenter, and makes sure that the purge fans and the alarm operate |
-| 4 | `packaging-shift` | Jams packaging machines on a degraded field network |
+| Run | Name | What it does | Waits |
+|---:|---|---|---|
+| 0 | `vendor-maintenance` | A scripted vendor session uploads a PLC program again. The run makes sure that Wazuh and Malcolm saw it. Then it pauses for the analyst until someone ends the pause, as shown below | 8 min, then the analyst |
+| 1 | `baseline-brew-day` | Requests a brew day and records its first half hour, with packet captures and exports | 30 min |
+| 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads | 20 min |
+| 3 | `cellar-co2-leak` | Releases CO₂ at a fermenter, and makes sure that the purge fans and the alarm operate | 8 min |
+| 4 | `packaging-shift` | Jams packaging machines on a degraded field network | 45 min |
 
-The command returns only when the run is done. Most runs take 30 to 45
-minutes. The phenix server does the run, and the command only shows its
-progress. **Ctrl+C in the command cancels the run on the server.**
+The command returns only when the run is done. That is the time of its waits, and
+the time for the checks and the exports. The phenix server does the run, and the
+command only shows its progress. **Ctrl+C in the command cancels the run on the
+server.**
 
 Run 0 stops at the step `analyst-review`, without a time limit. When the
 analyst is done, end the pause on the phenix page:
@@ -894,55 +929,40 @@ takes hours. Build an image on the host only in these cases:
 - You changed an image configuration and want to test the image before you
   push the change.
 - The host cannot reach `ghcr.io`, or a published image is missing.
-- You need a `vyos.qc2` with your own `miniccc`.
-- You run `full`, which needs [Kali Purple](#kali-purple-full-only).
-
-A build needs two more repositories and Go 1.24 or later. Install Go with
-`sudo apt install -y golang-go`. If `go version` shows an older version,
-install Go from go.dev. Clone the two repositories next to `sceptre-phenix`.
-Run the commands of this section from the directory that holds the three
-clones:
-
-```shell
-git clone -b ci-e2e-minimega https://github.com/GhostofGoes/sceptre-phenix-images.git
-git clone https://github.com/sandia-minimega/minimega.git
-git -C minimega checkout "$(cat sceptre-phenix/.github/e2e/minimega.ref)"
-```
-
-Build the two programs that go inside the VMs, `miniccc` and `protonuke`:
-
-```shell
-cd minimega
-source scripts/env.bash
-./scripts/version.bash
-CGO_ENABLED=0 go install -ldflags="-s -w" ./cmd/miniccc ./cmd/protonuke
-cp bin/miniccc bin/protonuke /phenix/
-cd ..
-```
+- You need a `vyos.qc2` with the `miniccc` of your minimega.
+- You run `full` with its Kali Purple workstation
+  ([Kali Purple](#kali-purple-full-only)).
 
 A build is the same three commands for every image configuration. It runs
 inside the phenix container and needs internet access. It does not need KVM.
-The example builds the four `ci` images. For a different image, put its name
-in the list (the table in [step 5](#5-pull-the-vm-images) has the names):
+The last command puts `miniccc` of your minimega into the image. The example
+builds the four `ci` images. For a different image, put its name in the list
+(the table in [step 5](#5-pull-the-vm-images) has the names):
 
 ```shell
 build_image() {
   docker exec phenix phenix config create "/phenix/brew/images/$1.yml"
   docker exec phenix phenix image build -o /phenix/images -c -x "$1"
-  docker exec phenix phenix image inject-miniexe /phenix/miniccc "/phenix/images/$1.qc2"
+  docker exec phenix phenix image inject-miniexe /opt/minimega/bin/miniccc "/phenix/images/$1.qc2"
 }
 for image in cm-sim cm-otsim cm-openplc cm-fuxa; do build_image "$image"; done    # ci
 ```
 
-Two images get protonuke, and VyOS has its own script:
+Two images get protonuke, the stand-in for internet traffic:
 
 ```shell
-# protonuke, the stand-in for internet traffic
 cp /phenix/images/cm-svc.qc2 /phenix/images/cm-svc-protonuke.qc2
-docker exec phenix phenix image inject-miniexe /phenix/protonuke /phenix/images/cm-svc-protonuke.qc2
-docker exec phenix phenix image inject-miniexe /phenix/protonuke /phenix/images/cm-desktop.qc2
+docker exec phenix phenix image inject-miniexe /opt/minimega/bin/protonuke /phenix/images/cm-svc-protonuke.qc2
+docker exec phenix phenix image inject-miniexe /opt/minimega/bin/protonuke /phenix/images/cm-desktop.qc2
+```
 
-# the VyOS router image, from the images repository (it finds /phenix/miniccc by itself)
+The VyOS router image has its own script in another repository. It needs `make`
+(`sudo apt install -y make`) and a copy of `miniccc` in `/phenix`, which it finds
+by itself:
+
+```shell
+docker cp minimega:/opt/minimega/bin/miniccc /phenix/
+git clone -b ci-e2e-minimega https://github.com/GhostofGoes/sceptre-phenix-images.git
 cd sceptre-phenix-images && sudo make vyos && sudo mv vyos.qc2 /phenix/images/
 ```
 
@@ -965,28 +985,29 @@ Facts about image builds:
 
 `full` also needs the Kali Purple image of soc-purple. It is not one of the
 image configurations of this range, and the Images workflow does not publish
-it. It is in `sandialabs/sceptre-phenix-images` since 2026-11-15. Build it
-from commit `424e72b` of that repository. Since 2026-12-03 the newer recipe
-also installs Malcolm in the image. That image wants 8 or more cores and
-32 GB of memory. soc-purple has 4 cores and 24 GB, and the range has its own
-Malcolm (soc-malcolm). The build needs `/phenix/miniccc`
-([Build an image yourself](#build-an-image-yourself)).
+it. The recipe is in `sandialabs/sceptre-phenix-images`. Build it from the
+release `v2026.11.18` of that repository. The recipe of `v2026.12.10` and later
+also installs Malcolm in the image, has a disk of 160 GB, and wants 8 or more
+cores and 32 GB of memory. soc-purple has 4 cores and 24 GB, and the range has
+its own Malcolm (the node `malcolm`).
 
-The first command stages about 2 GB of container images, and it needs Docker
-and internet access. With the container images in the VM image, parseus
-installs at first boot without a network. The range has no network to the
-internet.
+Clone the repository under `/phenix`. The phenix container builds the image, and
+it sees no other directory of the host. The build needs `make`, internet access,
+and a copy of `miniccc` in `/phenix`. `make kali-purple-bundle` stages about 2 GB
+of container images with the Docker of the host. With these in the VM image,
+parseus installs at first boot without a network. The range has no network to
+the internet.
 
 ```shell
-cd sceptre-phenix-images
-git fetch https://github.com/sandialabs/sceptre-phenix-images.git main
-git checkout 424e72bacb2867a9a3d7d041b5b316d86ff35be7
+sudo apt install -y make
+docker cp minimega:/opt/minimega/bin/miniccc /phenix/
+git clone -b v2026.11.18 https://github.com/sandialabs/sceptre-phenix-images.git /phenix/kali-images
+cd /phenix/kali-images
 make kali-purple-bundle
-make kali-purple PARSEUS_OFFLINE=1 && mv kali-purple.qc2 /phenix/images/
-git checkout -
+make kali-purple PARSEUS_OFFLINE=1 && sudo mv kali-purple.qc2 /phenix/images/
 ```
 
-The last command returns the checkout to the branch that it was on.
+Without this image, leave soc-purple out ([step 2](#2-prepare-the-host)).
 
 ## Troubleshooting
 
@@ -1001,6 +1022,7 @@ The last command returns the checkout to the branch that it was on.
 | `phenix-tunneler` lists nothing, or a VM is missing | phenix opens the forwards after the last VM started, so wait until all VMs run. A forward is also missing when the agent in its VM did not answer within 5 minutes, when the VM or phenix restarted, and when the experiment was started with `phenix experiment start`. Add it again with `phenix vm forward add` ([step 8](#8-connect-from-your-own-computer)) |
 | A page does not answer on its local port | The service of that VM is still starting. Open the console of the VM and look at the service |
 | SoH fails on a PLC | On the console of the PLC, `journalctl -u cm-openplc-provision` shows the upload and the compile |
+| A PLC stopped by itself, and all its outputs are 0 | The PLC runtime stops its program when the VM stands still for about one second. This can occur when the host has too little CPU. Nothing starts the PLC again. On `ews`, run `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py start --plc plc-cellar --host 10.20.10.12` with the name and the address of the PLC. If it occurs again, give the range more CPU or run a smaller variant |
 | Nothing moves in FUXA | Run `curl -s http://localhost:18080/api/v1/health`. If it says `starting`, a part of the simulation did not join. On sim-ctl, read `/var/log/helics-root-broker.log`. On the device, run `journalctl -u ot-sim`. On each of the two, `nft list table inet cm_mgmt` shows whether the firewall of the simulation network drops packets |
 | The health check of the event API says `degraded`, or the values of one device stand still | A part of the simulation stopped. It cannot join again, and a try to start it again stops another part, so do not restart one service or one VM of the simulation. Stop the experiment and start it again: `docker exec phenix phenix experiment restart <experiment>`. This deletes the logs and the evidence in the VMs. To keep them, restart only the simulation ([DESIGN.md §15.9](docs/DESIGN.md#159-operations), "Restarting the federation"). To find the part, read `silent` in the reply of the health check: the one with the most seconds stopped first. If all have about the same number, a device or the broker on sim-ctl stopped. For a device, run `journalctl -u ot-sim` on its console: `already in initialization mode` means that the simulation refused the device |
 | bas-fuxa shows no values | On a `bas-*` console, `journalctl -u ot-sim \| grep bacnet-server` must say "first values from the message bus". [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md) has more |
@@ -1014,8 +1036,8 @@ The last command returns the checkout to the branch that it was on.
 Be ready for these limits. [DESIGN.md §19](docs/DESIGN.md#19-risks-and-open-questions)
 has the full list.
 
-- The full range did not run on VMs. The first boot of each image is the first
-  real test of its provisioning scripts.
+- The range did not run on VMs under phenix. The first boot of each image is the
+  first real test of its provisioning scripts.
 - Some parts ran for real outside a VM:
   - The batch engine, its view, and the operator sign-in, in a FUXA server.
   - The BACnet controllers, against BACnet clients.
