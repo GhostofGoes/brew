@@ -2233,6 +2233,12 @@
               "src": "/phenix/injects/${BRANCH_NAME}/wazuh/cm-wazuh-provision.service"
             },
             {
+              "description": "Wazuh settings (the time zone of the vendor's approved window)",
+              "dst": "/etc/default/cm-wazuh",
+              "permissions": "0644",
+              "src": "/phenix/injects/${BRANCH_NAME}/wazuh/cm-wazuh.env"
+            },
+            {
               "description": "set up and start the Wazuh stack",
               "dst": "/etc/phenix/startup/65-wazuh.sh",
               "permissions": "0755",
@@ -8291,7 +8297,7 @@
                       "start": [
                         {
                           "type": "exec",
-                          "args": "/usr/local/sbin/cm-malcolm-expect --since 30 \"CM WireGuard handshake initiation\" \"CM vendor tunnel address reached the Guacamole login\" \"CM session from dmz-jump to the EWS\" \"CM OpenPLC REST session from the EWS\" CherryMountain::PLC_REST_From_EWS CherryMountain::PLC_Program_Upload_Suspected",
+                          "args": "/usr/local/sbin/cm-malcolm-expect --since 30 \"CM WireGuard handshake initiation\" \"CM vendor tunnel address reached the Guacamole login\" \"CM session from dmz-jump to the EWS\" \"CM OpenPLC REST session from the EWS\" CherryMountain::PLC_REST_From_EWS CherryMountain::PLC_Program_Upload_Suspected CherryMountain::PLC_Change_During_Vendor_Session",
                           "wait": true,
                           "validator": "! grep -q '^FAIL'"
                         }
