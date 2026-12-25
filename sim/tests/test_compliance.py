@@ -364,8 +364,9 @@ def test_the_cip_pumps_are_a_load_on_mcc1(full: HelicsConfig) -> None:
 
 def test_cip_verification_record(full: HelicsConfig) -> None:
     """A caustic wash on FV-102 with steam, dosing, and both pumps is recorded
-    and verified once the supply passes 160 °F, the return passes 40 mS/cm,
-    and flow is proven for 10 minutes; a rinse-only run is not verified."""
+    and verified when the supply passed 160 °F, the return passed 40 mS/cm, flow
+    was proven for 10 minutes, and the sanitizer followed the rinses; a wash that
+    stops before that (even in the sanitizer) and a rinse alone are not verified."""
     fed = build(full, "utilities")
     assert isinstance(fed, UtilitiesFederate)
     fed.settings = fed.settings.model_copy(update={"autopilot": "off"})
@@ -382,7 +383,34 @@ def test_cip_verification_record(full: HelicsConfig) -> None:
     for _ in range(60 * 60):
         fed.step(1.0)
     assert fed.cip.run is not None and fed.cip.run.circuit == "fv102"
-    fed.write("cip.caustic_dose", False)
+
+    def dose(tag: str, seconds: int) -> None:
+        for name in ("cip.caustic_dose", "cip.acid_dose"):
+            fed.write(name, name == tag)
+        for _ in range(seconds):
+            fed.step(1.0)
+
+    def ends() -> None:
+        dose("", 0)
+        _cip_pumps(fed, False)
+        fed.step(1.0)
+        _cip_pumps(fed, True)
+
+    cut_off = (
+        [("cip.caustic_dose", 700)],  # stopped after the caustic
+        [("cip.caustic_dose", 700), ("", 300), ("cip.acid_dose", 300)],  # after the acid
+        [("cip.caustic_dose", 700), ("", 300), ("cip.acid_dose", 300), ("", 300), ("cip.acid_dose", 60)],
+        [("cip.caustic_dose", 700), ("", 300), ("cip.acid_dose", 300), ("", 20), ("cip.acid_dose", 300)],
+    )
+    for steps in cut_off:
+        for step in steps:
+            dose(*step)
+        ends()
+        r = fed.cip.records.pop()
+        assert r.chemical == "caustic" and r.max_supply_f >= CIP_MIN_CAUSTIC_F and not r.verified
+    for step in [("cip.caustic_dose", 700), ("", 300), ("cip.acid_dose", 300), ("", 300), ("cip.acid_dose", 300)]:
+        dose(*step)
+    dose("", 0)
     fed.write("cip.supply_pump", False)
     fed.step(1.0)
     assert len(fed.cip.records) == 1
