@@ -218,6 +218,9 @@ class EventApi:
         self.base_url: str = base_url.rstrip("/")
         self.timeout: float = timeout
         self.session: requests.Session = requests.Session()
+        # phenix gives its apps its own environment, and the tunnel is on a host of
+        # the range: the site's HTTP_PROXY cannot reach it.
+        self.session.trust_env = False
 
     def _request(
         self, method: str, path: str, body: dict[str, Any] | None = None
