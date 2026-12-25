@@ -3999,24 +3999,28 @@ SCORCH run that clears the evidence stores without a restart.
   weather federate, the event API, and ground truth. Without the broker no
   value passes between federates, and nobody blocks: in real-time mode each
   federate and each ot-sim I/O module keeps stepping on the last values it
-  received, or ends with `core lost connection with broker`. The field devices hold their last values, and the PLCs keep running
-  on stale inputs. While the weather federate runs, `/api/v1/health` says
-  `degraded` and names every federate, and the SoH check `simulation-running`
-  fails. When the same broker process answers again (a paused VM, a cut in the
-  MGMT network), the federation goes on by itself. When the process has ended,
-  restart the federation.
+  received, or ends with `core lost connection with broker`. The field devices
+  hold their last values, and the PLCs keep running on stale inputs. While the
+  weather federate runs, `/api/v1/health` says `degraded` and names every
+  federate, and the SoH check `simulation-running` fails. When the same broker
+  process answers again (a paused VM, a cut in the MGMT network), the federation
+  goes on by itself. When the process has ended, restart the federation.
 - *A federate that ends does not come back.* This holds for a
   `cm-federate@<name>` and for the I/O module of an ot-sim device. What happens
-  to the others depends on how it ended (seen with HELICS 3.6.1 and three or
-  four federates on one machine):
-  - It left the federation (an error in the federate, `systemctl stop`): the
-    others run on. Its points stand still, and writes and events for it are lost.
-  - It was killed, or its VM was lost: the broker waits about 45 s for it, and
-    then passes no value between any of the others.
+  to the others depends on how it ended (seen with HELICS 3.6.1 and three to
+  five federates on one machine):
+  - It left the federation (an error in the federate, `systemctl stop` of a
+    `cm-federate@<name>`): the others run on. Its points stand still, and writes
+    and events for it are lost.
+  - It was killed, or its VM was lost. `systemctl stop ot-sim` counts as a kill,
+    because ot-sim's I/O module does not handle SIGTERM. The broker queues what
+    it has for the lost one, and when the queue is full (1000 messages), it
+    passes no value between any of the others. The more inputs the lost one had,
+    the sooner: this took about 10 s with 80, 40 s with 20, and 220 s with one.
   - It is started again: the broker refuses it with
     `already in initialization mode`, because nobody can join a federation that
     executes. It also takes the refused one's goodbye for that of the federate
-    that had joined first, and drops that one, at each try.
+    that had joined first, and drops that one. More tries cost nobody else.
 
   So a federate that failed in a running federation, or was refused, ends with
   exit status 3, and its unit does not start it again. Do not restart one

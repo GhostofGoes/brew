@@ -95,8 +95,8 @@ def test_full_checks_each_federate_and_the_whole_simulation(
 
 
 def test_no_unit_starts_a_federate_again_that_lost_its_place() -> None:
-    """HELICS refuses it, and drops another federate at each try. The simulation
-    ends with the exit status that both units name."""
+    """HELICS refuses it, and the broker then drops the one that had joined first.
+    The simulation ends with the exit status that both units name."""
     repo = Path(__file__).parents[4]
     source = (repo / "sim" / "cherrymountain_sim" / "federate.py").read_text(encoding="utf-8")
     found = re.search(r"^EXIT_NO_REJOIN: int = (\d+)$", source, re.MULTILINE)

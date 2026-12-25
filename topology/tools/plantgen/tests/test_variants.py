@@ -323,8 +323,8 @@ def test_power_subscribes_to_every_load(full_files: dict[str, str]) -> None:
 
 
 def test_the_clock_start_has_an_offset_and_no_second_time_zone() -> None:
-    """The start's offset is the one time zone of the simulation. A start without
-    an offset would stop every federate at its first comparison of times."""
+    """The start's offset is the one time zone of the simulation. Without it the
+    sun would follow the guest's UTC clock, six hours off from the shifts."""
     start = "2026-07-15T04:30:00"
     assert ClockSpec(start=f"{start}-06:00").start == f"{start}-06:00"
     with pytest.raises(ValidationError, match="clock.start needs a UTC offset"):

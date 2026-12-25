@@ -17,8 +17,9 @@ ExecStart=/opt/cherrymountain/venv/bin/python -m cherrymountain_sim --config ${C
 Restart=on-failure
 RestartSec=5
 # The federate failed in the running federation, or was refused by it. HELICS
-# lets nobody back in, and each try costs the federation another federate: only
-# a restart of the whole federation helps (DESIGN.md 15.9).
+# lets nobody back in, and a refused start also costs the federation the federate
+# that had joined first: only a restart of the whole federation helps
+# (DESIGN.md 15.9).
 RestartPreventExitStatus=3
 # On SIGTERM the federate finishes its step, leaves the federation, and sends
 # its last ground truth.

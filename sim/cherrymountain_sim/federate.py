@@ -74,7 +74,7 @@ NOISE_SIGMA: dict[str, float] = {
 SILENT_AFTER_S: float = 10.0
 #: Exit status of a federate that failed in a running federation, or that a
 #: running federation refused. Its unit does not start it again
-#: (RestartPreventExitStatus): HELICS 3.6.1 lets nobody back in, and each refused
+#: (RestartPreventExitStatus): HELICS 3.6.1 lets nobody back in, and a refused
 #: start also makes the broker drop the federate that had joined first.
 EXIT_NO_REJOIN: int = 3
 #: Subscription key -> (Environment field, multiplier).
