@@ -167,7 +167,7 @@ steps:
       CM_SIM_TREE=ec66b25cabba5bb7642a581feff7378f019854fa
       CM_VIZ_TREE=73ff5b5f28906d27d4cfaf7a04b9385158b8c4aa
       HELICS_VERSION=3.6.1
-      WEBSOCKETS_VERSION=15.0.1
+      WEBSOCKETS_VERSION=17.4
       OPENSEARCH_VERSION=3.10.1
       OPENSEARCH_KEY_FINGERPRINT=A8B2D9E04CD51FEF6AA2DB53BA81D99981191457
       GRAFANA_KEY_FINGERPRINT=B53AE77BADB630A683046005963FA27710458545
@@ -193,8 +193,8 @@ steps:
       EOF
       # HELICS 3.6 ships as the `helics` wheel: pyhelics plus the helics_broker
       # executable the helics app starts on sim-ctl. The sim package comes from this
-      # repository's archive at CM_REF, with OpenDSSDirect.py (~=0.8.4, the `power`
-      # extra; 0.9 fails with "Invalid terminal index (0)") and SimPy (a dependency).
+      # repository's archive at CM_REF, with OpenDSSDirect.py (~=0.9.4, the `power`
+      # extra) and SimPy (a dependency).
       python3 -m venv /opt/cherrymountain/venv
       # The version of every package that pip puts in the venv, so that two builds get
       # the same ones: the two pyproject.toml files give ranges. A change to one of

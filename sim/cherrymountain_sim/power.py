@@ -288,7 +288,7 @@ class Flow(BaseModel):
 
 
 class DssFlow:
-    """The plant circuit in OpenDSS (OpenDSSDirect.py ~=0.8.4)."""
+    """The plant circuit in OpenDSS (OpenDSSDirect.py ~=0.9.4)."""
 
     dss: Any
     loads: dict[str, str]
