@@ -326,7 +326,7 @@ entry = "python -m pytest -q -p no:cacheprovider tools/ci"
 additional_dependencies = [
     "pytest==9.2.0",
 ]
-files = '^(tools/ci/|\.github/workflows/images\.yml$|images/cm-[^/]+\.yml$)'
+files = '^(tools/ci/|\.github/workflows/images\.yml$|images/cm-[^/]+\.yml$|tests/integration/ci_slice_docker\.sh$)'
 pass_filenames = false
 priority = "check"
 
