@@ -175,11 +175,13 @@ def test_a_null_write_hands_a_point_back_to_the_controller(full: HelicsConfig) -
     assert fed.num("bas-coldroom.setpoint_f") == 36.0
 
 
-def test_co2_relay_trips_at_tier_2_and_on_power_loss(full: HelicsConfig) -> None:
+def test_co2_relay_trips_at_tier_2_and_without_detection(full: HelicsConfig) -> None:
     """The hardwired gas-detection relay to rio-cellar (DESIGN.md §6.6 #6) is
-    energized below tier 2 with EP-1 powered, drops at 15,000 ppm, and drops
-    when EP-1 dies; the cellar federate republishes it as the rio-cellar
-    discrete input that plc-cellar's carbonation interlock reads."""
+    energized below tier 2, drops at 15,000 ppm, and drops when the detection panel
+    has no power: EP-1 is dead and its battery empty. EP-1 alone used to drop it,
+    but the panel has a standby battery (DESIGN.md §6.7). The cellar federate
+    republishes it as the rio-cellar discrete input that plc-cellar's carbonation
+    interlock reads."""
     bld = build(full, "building")
     assert bld.values()["building/vent.co2_relay_ok"] == 1.0
     bld.apply_input("cellar/co2.vent_gps", 400.0)
@@ -187,7 +189,11 @@ def test_co2_relay_trips_at_tier_2_and_on_power_loss(full: HelicsConfig) -> None
         bld.step(10.0)
     assert bld.values()["building/vent.co2_relay_ok"] == 0.0
     bld2 = build(full, "building")
+    assert isinstance(bld2, BuildingFederate)
     bld2.apply_input("power/bus.ep1.energized", False)
+    bld2.step(10.0)
+    assert bld2.values()["building/vent.co2_relay_ok"] == 1.0
+    bld2.cel.battery_h = 0.0
     bld2.step(10.0)
     assert bld2.values()["building/vent.co2_relay_ok"] == 0.0
 

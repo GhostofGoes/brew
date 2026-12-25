@@ -16,10 +16,10 @@ pH/conductivity mixing model, stepped at 1 s in wall time.
   it, and the safety valve set at 15 psig caps the header (lifts are counted).
 - **Air.** A 15 hp load/unload compressor (100/120 psig) on a 240 gal receiver.
 - **CO2.** A 6,000 lb bulk tank at about 300 psig with a 60 psig supply
-  regulator. The main valve fails closed: its solenoid is wired through the
-  bas-vent shutoff relay (``co2relay.co2_ok``, de-energize to trip, dropped at
-  30,000 ppm in any area or on loss of detection; DESIGN.md §6.7), so it
-  opens only while the relay is healthy and the PLC commands it.
+  regulator. The main valve fails closed: its solenoid is on EP-1 and wired
+  through the bas-vent shutoff relay (``co2relay.co2_ok``, de-energize to trip,
+  dropped at 30,000 ppm in any area or on loss of detection; DESIGN.md §6.7), so
+  it opens only while EP-1 is live, the relay is healthy, and the PLC commands it.
 - **Refrigerant.** The chiller holds 45 lb of R-410A. A ``refrigerant-leak``
   event leaks it (the detector at the chiller reads the mechanical room's
   concentration), ``repair`` stops the leak, and ``recharge`` tops it off and
@@ -558,8 +558,8 @@ class UtilitiesFederate(Federate):
         elif c.latched and c.relay_healthy_s >= CO2_AUTO_RESET_S:
             c.latched = False
         c.relay_was_ok = relay
-        # Fail closed: the solenoid is powered through the relay contact.
-        c.valve_open = self.on("co2.main_valve") and relay
+        # Fail closed: EP-1 powers the solenoid through the relay contact.
+        c.valve_open = self.on("co2.main_valve") and relay and self.bus("ep1")
         if c.valve_open and c.kg > 0.01 * c.capacity_kg:
             # A leak on the piping flows with the header pressure that it lowers.
             c.supply_psig = max(60.0 - 0.02 * slpm, 0.0) / (1.0 + 0.02 * leak / 60.0)
