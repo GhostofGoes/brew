@@ -403,9 +403,10 @@ class Canvas(ViewBuilder):
         self.outline(outline)
 
     def limits(self, source: str) -> list[Alarm]:
-        """The alarms of a measurement that have a fixed limit."""
+        """The alarms of a measurement that have a fixed limit (one with a setpoint moves)."""
         return [a for a in self.alarms.get(source, [])
-                if a["kind"] in ("high", "highhigh", "low", "lowlow") and a.get("limit") is not None]
+                if a["kind"] in ("high", "highhigh", "low", "lowlow") and a.get("limit") is not None
+                and a.get("setpoint") is None]
 
     def scale(self, x: float, y: float, w: float, h: float, tag_name: str, lo: float, hi: float,
               normal: tuple[float, float] | None = None, setpoint: str | None = None) -> None:
@@ -457,10 +458,17 @@ class Canvas(ViewBuilder):
         self.flags(x + w + 14, y, tag_name, down=True)
 
     def hbar(self, x: float, y: float, w: float, h: float, tag_name: str, lo: float, hi: float,
-             normal: tuple[float, float] | None = None, color: str = INK) -> None:
+             normal: tuple[float, float] | None = None, color: str = INK, *,
+             band_to: str | None = None, mark: float | None = None) -> None:
         """A quantity as a horizontal fill: the normal band above the bar, the
-        alarm limits as ticks."""
+        alarm limits as ticks. ``band_to`` is a setpoint that the band goes up to
+        instead, and ``mark`` a fixed value beside it, a tick on the band alone."""
         span: float = hi - lo
+        if band_to:
+            self.fill(f"M{x:g} {y - 5:g} h{w:g} v4 h{-w:g} Z", x, y - 5, w, 4, band_to, lo, hi, BAND, horizontal=True)
+        if mark is not None:
+            mx: float = x + w * (mark - lo) / span
+            self.path(f"M{mx:g} {y - 8:g} L{mx:g} {y - 1:g}", stroke=DIM, width=1.5)
         if normal:
             self.rect(x + w * (normal[0] - lo) / span, y - 5, w * (normal[1] - normal[0]) / span, 4,
                       fill=BAND, stroke="none", width=0)
@@ -470,7 +478,7 @@ class Canvas(ViewBuilder):
         for alarm in self.limits(tag_name):
             limit: float = float(alarm["limit"])
             if lo <= limit <= hi:
-                mx: float = x + w * (limit - lo) / span
+                mx = x + w * (limit - lo) / span
                 self.path(f"M{mx:g} {y - 6:g} L{mx:g} {y + h + 3:g}", stroke=INK, width=1.5)
 
     def steps(self, x: float, y: float, w: float, h: float, tag_name: str, bounds: tuple[float, ...],

@@ -66,6 +66,8 @@ FERMENTING: list[tuple[float, float, str]] = [
 #: front of the main breaker, and the service meter's voltage, behind it (over 50 V).
 UTILITY: str = "PWR.GEN.ZS02.PV"
 SWITCHBOARD_V: tuple[str, float] = ("PWR.MAIN.ET01.PV", 50.0)
+#: The design value of the demand target, kW: DEMAND_DESIGN in plc-power.
+DEMAND_DESIGN_KW: int = 180
 #: The four lines of a trend of the four fermenters.
 FV_COLORS: tuple[str, ...] = (INK, MEDIA["wort"], LIVE, MEDIA["cip"])
 
@@ -232,7 +234,7 @@ def overview(plant: Plant) -> Screen:
     c.wire([(788, 380), (1030, 380)], *SWITCHBOARD_V, width=6)
     c.switch(776, 380, "PWR.MAIN.ZS01.PV")
     c.label(909, 370, "480 V switchboard", size=10, anchor="middle")
-    c.hbar(646, 520, 150, 10, "PWR.MAIN.JQ01.PV", 0, 400, normal=(0, 180))
+    c.hbar(646, 520, 150, 10, "PWR.MAIN.JQ01.PV", 0, 400, band_to="PWR.DMD.JY01.SP", mark=DEMAND_DESIGN_KW)
     c.label(646, 546, "15-minute demand", size=10)
     c.number(780, 546, "PWR.MAIN.JQ01.PV", digits=0, size=12)
     c.label(782, 546, "kW", size=9)
@@ -937,10 +939,11 @@ def power(plant: Plant) -> Screen:
 
     # -- demand
     c.card(820, 46, 400, 180, "Demand")
-    c.label(840, 84, "15-minute demand, kW (the band ends at 180 kW, the design target)", size=10)
-    c.hbar(840, 98, 360, 14, "PWR.MAIN.JQ01.PV", 0, 400, normal=(0, 180))
+    c.label(840, 84, f"15-minute demand, kW (band to the target, tick at its design value, {DEMAND_DESIGN_KW})", size=10)
+    c.hbar(840, 98, 360, 14, "PWR.MAIN.JQ01.PV", 0, 400, band_to="PWR.DMD.JY01.SP", mark=DEMAND_DESIGN_KW)
     c.number(900, 138, "PWR.MAIN.JQ01.PV", digits=0, size=18)
     c.flags(908, 124, "PWR.MAIN.JQ01.PV")
+    c.flags(932, 126, "PWR.DMD.XS12.OFFDESIGN")
     c.label(950, 138, "Target kW", size=11)
     c.entry(1006, 123, "PWR.DMD.JY01.SP", w=50, digits=0)
     row(c, 1070, 138, "Month peak", "PWR.DMD.JY02.PV", 0, "kW", 120)
@@ -1004,6 +1007,7 @@ def power(plant: Plant) -> Screen:
     ])
     c.trend(510, 470, 480, 334, "Demand and charge, last hour", [
         ("PWR.MAIN.JQ01.PV", "Demand kW", INK),
+        ("PWR.DMD.JY01.SP", "Target kW", MEDIA["cip"]),
         ("PWR.BESS.EY01.PV", "Charge %", LIVE),
     ])
     return c.screen(VIEW_ID["Power"])

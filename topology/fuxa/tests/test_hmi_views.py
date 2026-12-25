@@ -167,23 +167,41 @@ def test_an_input_box_takes_what_the_range_of_its_tag_allows(built: tuple[str, s
 
 
 @pytest.mark.parametrize("name", ["Overview", "Power"])
-def test_the_demand_band_ends_at_the_limit_of_the_demand_alarm(name: str) -> None:
-    """Both stand at the design target and do not follow the target that the operator
-    sets, so the words beside them give the number and do not say "the target"."""
+def test_the_demand_band_ends_at_the_operators_target(name: str) -> None:
+    """The band above the demand bar is the target of the moment, as the demand alarm's
+    limit is, and a tick on it marks the design value, which plc-power starts with and
+    compares the target with."""
+    program: str = (ROOT.parent / "plc" / "plc-power" / "plc-power.st").read_text(encoding="utf-8")
+    (design,) = re.findall(r"DEMAND_DESIGN : UINT := (\d+);", program)
+    view = next(v for v in build_project("full")["hmi"]["views"] if v["name"] == name)
+    moves: dict[str, tuple[str, dict[str, Any]]] = {
+        i["name"]: (gid, i["property"]["actions"][0]["options"])
+        for gid, i in view["items"].items() if i["name"].startswith(("PWR.MAIN.JQ01.PV fill", "PWR.DMD.JY01.SP fill"))
+    }
+    (_, bar), (band_id, band) = moves["PWR.MAIN.JQ01.PV fill"], moves["PWR.DMD.JY01.SP fill"]
+    assert band == bar  # the same scale: the band and the bar are as long at the same value
+    x: float = bar["positionMax"] + (bar["positionMax"] - bar["positionMin"]) * int(design) / bar["valueMax"]
+    svg: str = view["svgcontent"]
+    band_y: float = float(re.search(rf'<rect[^>]*id="{band_id}"[^>]*>', svg)[0].split(' y="')[1].split('"')[0])  # type: ignore[index]
+    assert f'd="M{x:g} {band_y - 3:g} L{x:g} {band_y + 4:g}"' in svg
+    if name == "Power":
+        assert f"tick at its design value, {design})" in svg
+
+
+def test_the_power_trend_draws_the_target_that_the_operator_set() -> None:
+    chart = next(c for c in build_project("full")["charts"] if c["name"] == "Power: Demand and charge, last hour")
+    assert [line["name"] for line in chart["lines"]] == ["PWR.MAIN.JQ01.PV", "PWR.DMD.JY01.SP", "PWR.BESS.EY01.PV"]
+
+
+def test_a_limit_that_follows_a_setpoint_is_no_mark_on_a_scale() -> None:
+    """Its number in alarms.json is the distance from the setpoint."""
     load_builder()
     import hmi_kit  # the builder put fuxa/ on the path
 
-    alarm = next(a for a in alarms("full") if a["name"] == "PWR.MAIN.JT01.ALM_HIGH")
-    view = next(v for v in build_project("full")["hmi"]["views"] if v["name"] == name)
-    (fill,) = [i for i in view["items"].values() if i["name"] == "PWR.MAIN.JQ01.PV fill"]
-    move: dict[str, Any] = fill["property"]["actions"][0]["options"]
-    width: float = (move["positionMax"] - move["positionMin"]) * alarm["limit"] / move["valueMax"]
-    bands: list[str] = re.findall(rf'width="([\d.]+)" height="4" rx="0" fill="{hmi_kit.BAND}"', view["svgcontent"])
-    assert any(float(band) == pytest.approx(width, rel=1e-4) for band in bands), bands
-    if name == "Power":
-        assert f'the band ends at {alarm["limit"]:g} kW, the design target' in view["svgcontent"]
-    assert f'above {alarm["limit"]:g} kW' in alarm["cause"]
-    assert "not the target the operator sets" in alarm["cause"]
+    canvas = hmi_kit.Canvas("Test", {}, 100, 100, {"X.Y.PV": [
+        {"kind": "high", "limit": 0.0, "setpoint": "X.Y.SP"}, {"kind": "highhigh", "limit": 9.0, "setpoint": None},
+    ]})
+    assert [a["kind"] for a in canvas.limits("X.Y.PV")] == ["highhigh"]
 
 
 def test_the_process_scada_operates_nothing_in_the_building() -> None:
