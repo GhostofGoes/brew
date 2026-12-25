@@ -224,6 +224,29 @@ def test_an_emptied_fermenters_setpoint_stays_just_above_the_vessel(template: st
     assert b.plc.get("CEL_FV104_TV01_CMD") == 0
 
 
+@pytest.mark.parametrize("unread_s", [1, 20, 120])
+def test_a_restart_of_the_remote_io_finds_each_fermenters_stage_again(
+    template: st_engine.CompiledPlc, unread_s: int
+) -> None:
+    """ot-sim answers 0 for every point from its start until the simulation runs again,
+    and the plant behind it is then a new one (DESIGN.md 15.9). When that took less than
+    a minute the program kept the stages of the old one: beer that was due for its rest
+    was crashed, with a deviation alarm for the hours that this takes."""
+    b = Bench(template)
+    b.scan(3)
+    for n in (3, 4):
+        b.beer(n, 2.5, 34.0)
+    assert [b.stage(n) for n in (3, 4)] == [CRASH, CRASH]
+    b.scan(unread_s * 10, **{f"CEL_FV10{n}_{tag}_PV": 0 for n in (3, 4) for tag in ("DT01", "TT01", "TT02")})
+    for n, extract, temp_f in ((3, 3.4, 68.0), (4, 3.3, 50.0)):
+        b.beer(n, extract, temp_f)
+        b.plc.set(f"CEL_FV10{n}_TT02_PV", round(temp_f * 100))
+    assert [b.stage(n) for n in (3, 4)] == [REST, CRASH]
+    assert [b.setpoints(n) for n in (3, 4)] == [(6900, 6900), (5000, 5000)]  # each from where its beer is
+    b.scan(20 * 600)
+    assert not any(b.plc.get(f"CEL_FV10{n}_TT01_ALM_DEVIATION") for n in (3, 4))
+
+
 def test_a_density_meter_that_drops_out_does_not_end_a_stage(template: st_engine.CompiledPlc) -> None:
     """One scan of 0 from the meter used to make a crashed fermenter "empty": its
     setpoint went back to 66 degF, and when the reading returned the beer was
