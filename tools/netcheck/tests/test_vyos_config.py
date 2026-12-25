@@ -166,18 +166,18 @@ class Router:
         return proc.returncode, lines
 
 
-def test_fw_edge_logs_ikev2_and_ipsec_match(tmp_path: Path) -> None:
+def test_fw_edge_logs_and_matches_ipsec(tmp_path: Path) -> None:
     router = Router(tmp_path, "fw-edge", FW_EDGE_TREE)
     rc, cmds = router.run()
     assert rc == 0, cmds
     assert "set firewall ipv4 name FROM-INET default-log" in cmds
     assert "set firewall ipv4 name FROM-CORP default-log" in cmds
     assert "set system syslog remote 10.40.10.11 facility all level warning" in cmds
-    assert "set vpn ipsec ike-group IKE-1W key-exchange ikev2" in cmds
     # Only the rule whose source is utility-derms gets the IPsec policy match.
     assert "set firewall ipv4 name FROM-INET rule 20 ipsec match-ipsec-in" in cmds
     assert not any("rule 10 ipsec" in c for c in cmds)
-    assert not any(c.startswith("set service ntp") for c in cmds)
+    # phenix gives each router its own NTP server and the tunnel IKEv2.
+    assert not any("service ntp" in c or "ike-group" in c for c in cmds)
     assert cmds[-3:] == ["commit", "save", "teardown"]
     # No change went to bash's own `set` or to the alias, which hides a refusal.
     assert not any(c.startswith("alias-") for c in cmds)
@@ -187,13 +187,15 @@ def test_fw_edge_logs_ikev2_and_ipsec_match(tmp_path: Path) -> None:
     assert (rc, cmds) == (0, [])
 
 
-def test_a_router_with_nothing_to_change_is_done(tmp_path: Path) -> None:
-    """The session holds no change on isp-rtr, where the script sets nothing, and on
-    every router after a reboot (the first boot saved the changes). That is not a
-    failed commit, and the marker is written."""
-    router = Router(tmp_path, "isp-rtr", {})
+@pytest.mark.parametrize("host", ["isp-rtr", "util-rtr"])
+def test_a_router_with_nothing_to_change_is_done(tmp_path: Path, host: str) -> None:
+    """The session holds no change on isp-rtr and util-rtr, where the script sets
+    nothing, and on every router after a reboot (the first boot saved the changes).
+    That is not a failed commit, and the marker is written."""
+    router = Router(tmp_path, host, {})
     rc, cmds = router.run()
     assert rc == 0, router.stderr
+    assert not any(c.startswith(("set", "delete")) for c in cmds)
     assert "commit" not in cmds and "save" not in cmds and cmds[-1] == "teardown"
     assert (tmp_path / "cm-vyos-config.done").read_text() == ""
 
@@ -207,20 +209,13 @@ def test_the_script_ends_with_its_status_after_the_template(tmp_path: Path) -> N
     assert cmds[-1] == "teardown" and "save" not in cmds
 
 
-def test_fw_ot_takes_time_from_ot_svc(tmp_path: Path) -> None:
+def test_fw_ot_logs_and_keeps_the_ntp_server_of_phenix(tmp_path: Path) -> None:
     router = Router(tmp_path, "fw-ot", FW_EDGE_TREE)
     rc, cmds = router.run()
     assert rc == 0
-    assert "delete service ntp server 203.0.113.10" in cmds
-    assert "set service ntp server 10.20.30.13 prefer" in cmds
-    assert not any("ike-group" in c or "ipsec match" in c for c in cmds)
-
-
-def test_util_rtr_sets_only_ikev2(tmp_path: Path) -> None:
-    router = Router(tmp_path, "util-rtr", {})
-    rc, cmds = router.run()
-    assert rc == 0
-    assert [c for c in cmds if c.startswith("set")] == ["set vpn ipsec ike-group IKE-1W key-exchange ikev2"]
+    assert "set firewall ipv4 name FROM-CORP default-log" in cmds
+    assert "set system syslog remote 10.40.10.11 facility all level warning" in cmds
+    assert not any("service ntp" in c or "ike-group" in c or "ipsec match" in c for c in cmds)
 
 
 def test_dry_run_compares_and_discards(tmp_path: Path) -> None:
@@ -234,10 +229,10 @@ def test_dry_run_compares_and_discards(tmp_path: Path) -> None:
 
 def test_a_failed_step_is_committed_and_recorded(tmp_path: Path) -> None:
     router = Router(tmp_path, "fw-ot", FW_EDGE_TREE)
-    rc, cmds = router.run(FAKE_REJECT="prefer")
+    rc, cmds = router.run(FAKE_REJECT="syslog")
     assert rc == 1
     assert "commit" in cmds
-    assert "set service ntp server 10.20.30.13 prefer" in (tmp_path / "cm-vyos-config.done").read_text()
+    assert "set system syslog remote 10.40.10.11" in (tmp_path / "cm-vyos-config.done").read_text()
 
 
 @pytest.mark.parametrize(
@@ -296,7 +291,7 @@ def test_boot_flag_defaults_to_the_script_directory(tmp_path: Path) -> None:
     custom.mkdir(parents=True)
     script: Path = custom / SCRIPT.name
     script.write_text(SCRIPT.read_text())
-    router = Router(tmp_path, "util-rtr", {})
+    router = Router(tmp_path, "fw-ot", FW_EDGE_TREE)
     del router.env["CM_VYOS_BOOT_FLAG"]
     rc, cmds = router.run(script=script)
     assert (rc, cmds) == (1, [])
@@ -304,7 +299,7 @@ def test_boot_flag_defaults_to_the_script_directory(tmp_path: Path) -> None:
     (custom / "phenix-run-flag").write_text("phenix startup completed\n")
     rc, cmds = router.run(script=script)
     assert rc == 0
-    assert "set vpn ipsec ike-group IKE-1W key-exchange ikev2" in cmds
+    assert "set system syslog remote 10.40.10.11 facility all level warning" in cmds
 
 
 @pytest.mark.parametrize("arg", ["--bogus", "extra"])

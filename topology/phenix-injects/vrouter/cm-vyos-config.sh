@@ -3,17 +3,13 @@
 # VyOS settings that the phenix vrouter app cannot render (DESIGN.md 10.3).
 #
 # The vyatta.tmpl rulesets cannot log or match IPsec, and the template has no
-# syslog target and one NTP server for every router. This script adds what the
-# plant needs:
+# syslog target. This script adds what the plant needs:
 #   fw-edge, fw-ot: log every default-deny drop, and send the logs to Wazuh
-#   fw-ot:          take time from ot-svc (the app gives every router the same
-#                   NTP server, the one of the first router that has one)
-#   fw-edge, util-rtr: IKEv2 for the utility IPsec conduit. phenix v2026.12.02 and
-#                   later set it themselves, and this changes nothing there; the
-#                   routers of an older phenix also accept the deprecated IKEv1
 #   fw-edge:        an IPsec policy match on the utility DNP3 rule (any rule whose
 #                   source is utility-derms), so a plaintext packet that spoofs
 #                   192.0.2.10 from INET is dropped (DESIGN.md 10.1)
+# The other two routers need nothing. phenix itself gives each router its NTP server
+# and the IPsec tunnel IKEv2 (tests/integration/dry_run.sh checks both).
 #
 # --dry-run makes the same changes, prints `compare`, and discards them: no
 # commit, no marker. CM_VYOS_TEMPLATE, CM_VYOS_BACKEND, and CM_VYOS_RUN_DIR override
@@ -54,7 +50,6 @@
 # VyOS's script-template is not safe under -e or -u.
 
 WAZUH=10.40.10.11
-OT_SVC=10.20.30.13
 UTILITY_DERMS=192.0.2.10
 RUN_DIR=${CM_VYOS_RUN_DIR:-/tmp}
 TEMPLATE=${CM_VYOS_TEMPLATE:-/opt/vyatta/etc/functions/script-template}
@@ -156,19 +151,6 @@ case "$host" in
     ;;
 esac
 
-if [ "$host" = fw-ot ]; then
-  for server in $(cli-shell-api listEffectiveNodes service ntp server | tr -d "'"); do
-    try delete service ntp server "$server"
-  done
-  try set service ntp server "$OT_SVC" prefer
-fi
-
-case "$host" in
-  fw-edge | util-rtr)
-    try set vpn ipsec ike-group IKE-1W key-exchange ikev2
-    ;;
-esac
-
 # The vrouter template has no IPsec match, so the utility DNP3 rule (source
 # utility-derms) would also pass a plaintext packet that spoofs that address on
 # INET. Require that it arrived through the IPsec tunnel.
@@ -192,9 +174,9 @@ if [ "$dry_run" = 1 ]; then
   leave 0
 fi
 
-# The session holds no change (sessionChanged exits 1) on isp-rtr, where nothing
-# is set, and on every router after a reboot, because the first boot saved the
-# changes. That is success, with nothing to save. The two COMMIT_ variables are
+# The session holds no change (sessionChanged exits 1) on isp-rtr and util-rtr,
+# where nothing is set, and on every router after a reboot, because the first boot
+# saved the changes. That is success, with nothing to save. The two COMMIT_ variables are
 # those that the alias gives the program.
 "$shell_api" sessionChanged
 case $? in
