@@ -68,6 +68,10 @@ __all__ = [
 ]
 
 FUXA_PROJECT_VERSION: str = "1.01"
+#: FUXA's user groups, as the bits of a permission (client/src/app/_models/user.ts).
+#: cm-fuxa-provision puts the operator account in the Operator group.
+OPERATOR_GROUP: int = 2
+ADMIN_GROUP: int = 128
 PROJECT_NAME: str = "cherrymountain-ci"
 FERMENTERS: tuple[str, ...] = ("FV101", "FV102", "FV103", "FV104")
 
@@ -301,12 +305,18 @@ def build_alarm(alarm: PlantAlarm) -> dict[str, Any]:
 
     The PLC applies the alarm on-delay (alarms.json ``delay_s``), so FUXA's own
     delay is 0 and it only samples the bit once a second.
+
+    ``permission`` keeps the guest (whoever opened /home without signing in) from
+    acknowledging: its low byte names the groups that may acknowledge an alarm, its
+    high byte those that may see it, and an empty byte means anyone
+    (server/runtime/index.js ``checkPermission``). So everyone sees the alarm, and the
+    operator and the administrator acknowledge it.
     """
     unit: str = alarm.name.split(".")[1]  # FV101
     group: str = f"FV-{unit[2:]}"
     return {
         "name": alarm.name,
-        "property": {"variableId": alarm.fuxa_tag_id},
+        "property": {"variableId": alarm.fuxa_tag_id, "permission": OPERATOR_GROUP},
         "highhigh": sub_property(alarm.fuxa_severity, "highhigh", alarm.text, group),
         "high": sub_property(alarm.fuxa_severity, "high", alarm.text, group),
         "low": sub_property(alarm.fuxa_severity, "low", alarm.text, group),
@@ -975,7 +985,10 @@ def batch_script(recipe: BatchRecipe) -> dict[str, Any]:
     """The engine as a FUXA server script: run every second by FUXA's scheduler
     (``scheduling.mode`` ``interval``, in seconds). FUXA looks once a second and
     runs a script when *more* than its interval has passed, so an interval of 1
-    skips about every second look: half a second runs it at each one."""
+    skips about every second look: half a second runs it at each one.
+    FUXA lets any client, signed in or not, run a script that has no ``permission``
+    (POST /api/runscript) and read any tag in its name, so this one names the
+    Administrator group. The scheduler does not ask for a permission."""
     source: str = BATCH_ENGINE_JS.read_text(encoding="utf-8")
     marker: str = "const CFG = __CFG__;"
     if source.count(marker) != 1:
@@ -989,6 +1002,7 @@ def batch_script(recipe: BatchRecipe) -> dict[str, Any]:
         "parameters": [],
         "scheduling": {"mode": "interval", "interval": 0.5},
         "mode": "SERVER",
+        "permission": ADMIN_GROUP,
     }
 
 

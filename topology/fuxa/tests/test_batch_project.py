@@ -37,6 +37,28 @@ def test_scada_fuxa_gets_the_engine_script(scada: dict[str, Any]) -> None:
     assert script["code"].count("const CFG") == 1
 
 
+def test_only_an_administrator_can_run_the_script(scada: dict[str, Any]) -> None:
+    """FUXA lets a client with no session run a script that names no group, and read any
+    tag in its name (server/runtime/scripts/index.js isAuthorised)."""
+    for script in scada["scripts"]:
+        assert script["permission"] == 128  # UserGroups 'Administrator', client _models/user.ts
+        assert not script["permission"] & 2, "the operator account is in group 2"
+
+
+@pytest.mark.parametrize(("variant", "host"), [
+    ("full", "scada-fuxa"), ("full", "bas-fuxa"), ("lite", "scada-fuxa"), ("lite", "bas-fuxa"), ("ci", "scada-fuxa"),
+])
+def test_a_guest_sees_an_alarm_but_cannot_acknowledge_it(variant: str, host: str) -> None:
+    """server/runtime/index.js checkPermission: the low byte of an alarm's permission is
+    who may acknowledge it, the high byte who may see it, and an empty byte is anyone."""
+    project = build_project(variant, host)
+    assert project["alarms"]
+    for alarm in project["alarms"]:
+        permission: int = alarm["property"].get("permission", 0)
+        assert permission & 0xFF == 2, f"{alarm['name']}: the Operator group acknowledges"
+        assert permission >> 8 == 0, f"{alarm['name']}: everyone sees it"
+
+
 def test_only_scada_fuxa_with_the_brewhouse_gets_it() -> None:
     assert build_project("full", "bas-fuxa")["scripts"] == []
     assert build_project("lite", "bas-fuxa")["scripts"] == []
