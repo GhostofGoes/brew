@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 import st_engine
 
+from cherrymountain_sim.carbonation import site_gauge_psig
 from cherrymountain_sim.federate import CellarFederate, HelicsConfig, build
 from cherrymountain_sim.plcloop import PlcLink
 
@@ -310,6 +311,41 @@ def test_a_warm_setpoint_does_not_take_the_carbonation_target_with_it(template: 
     assert b.plc.get("CEL_BBT201_AT01_SP") == 260 and b.plc.get("CEL_BBT201_FCV01_OUT") == 1000
     b.scan(2, CEL_BBT201_AT01_SP=900)
     assert b.plc.get("CEL_BBT201_AT01_SP") == 350  # the operator's range still holds
+
+
+@pytest.mark.parametrize("vol", [2.1, 2.57])
+def test_the_stone_settles_at_the_flow_the_beer_absorbs(template: st_engine.CompiledPlc, vol: float) -> None:
+    """At the head limit the valve went from 0 to 100 % and back every few seconds,
+    350 times an hour. Beer near its target absorbs next to nothing: that must not
+    make the valve open and shut either."""
+    fed = build(HelicsConfig.load(FULL / "helics.json"), "cellar")
+    assert isinstance(fed, CellarFederate)
+    bbt = fed.cellar.bbts["BBT201"]
+    ambient = fed.cellar.env.ambient_psia
+    bbt.co2_vol = vol
+    bbt.gas_mol = bbt._mol_at(ambient + site_gauge_psig(bbt.temp_f, 2.6, ambient))  # the target's equilibrium
+    plc = template.fresh()
+    link = PlcLink("plc-cellar", plc, FULL / "tags.json")
+    fed.apply_input("building/vent.co2_relay_ok", 1.0)
+    ns = 0
+    valve: list[float] = []
+    serving: list[int] = []  # BBT-202, whose beer is at its target
+    for _ in range(3600 + 600):
+        for _ in range(9):
+            plc.scan(ns)
+            ns += SCAN_NS
+        link.scan(fed.values(), {"cellar": fed}, ns / 1e9)
+        ns += SCAN_NS
+        fed.step(1.0)
+        valve.append(plc.get("CEL_BBT201_FCV01_OUT") / 10)
+        serving.append(plc.get("CEL_BBT202_FCV01_OUT"))
+    assert max(valve) > 5.0
+    hour = valve[-3600:]  # the head has been at its limit from before
+    assert max(abs(b - a) for a, b in zip(hour, hour[1:], strict=False)) < 20.0
+    for tank in (hour, serving):
+        assert sum((a > 0) != (b > 0) for a, b in zip(tank, tank[1:], strict=False)) < 20
+    assert bbt.co2_vol > min(vol + 0.08, 2.58)
+    assert bbt.pressure_psia < (plc.get("CEL_BBT201_PT01_SP") + 55) / 100
 
 
 def dose_scans(b: Bench, scans: int) -> int:

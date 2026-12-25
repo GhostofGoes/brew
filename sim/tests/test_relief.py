@@ -181,6 +181,22 @@ def test_long_autopilot_carbonation_trips_neither_alarm_nor_psv(
         assert float(bbt.read("co2_vol")) == pytest.approx(reachable, abs=0.05)
 
 
+def test_the_autopilots_stone_settles_at_the_flow_the_beer_absorbs(full: HelicsConfig) -> None:
+    """At the head limit the autopilot moved the stone's valve between 0 and 100 %,
+    as plc-cellar did."""
+    cel = build(full, "cellar")
+    assert isinstance(cel, CellarFederate)
+    cel.apply_input("building/vent.co2_relay_ok", 1.0)
+    bbt = cel.cellar.bbts["BBT201"]
+    before = bbt.co2_vol
+    valve: list[float] = []
+    for _ in range(2 * 3600):
+        cel.step(1.0)
+        valve.append(bbt.co2_valve_pct)
+    assert valve[0] == 100.0 and 0.0 < min(valve[-3600:]) <= max(valve[-3600:]) < 20.0
+    assert bbt.co2_vol > before + 0.4
+
+
 def test_stone_limit_and_reachable_target_match_plc_cellar() -> None:
     """The autopilot's limits are plc-cellar's Carbonation block: equilibrium at
     the setpoint + 0.5 psi, capped at 25.6 psia, and VOL_MAX solved from the
