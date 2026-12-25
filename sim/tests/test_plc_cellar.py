@@ -9,7 +9,6 @@ The tests skip where the toolchain is not installed.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
@@ -45,6 +44,10 @@ class Bench:
         for _ in range(scans):
             self.plc.scan(self.ns)
             self.ns += SCAN_NS
+
+    def restart(self) -> None:
+        """A stop and a start of the PLC: only the retained variables keep their value."""
+        self.plc = self.plc.restart()
 
     def beer(self, n: int, extract: float, temp_f: float) -> None:
         """What fermenter ``n``'s density meter and side probe read."""
@@ -378,19 +381,6 @@ def test_a_write_to_a_locked_out_vessel_raises_its_violation(template: st_engine
     assert violations(b) == [0, 1, 1, 0, 0, 0]
 
 
-def restarted(b: Bench, template: st_engine.CompiledPlc) -> Bench:
-    """The PLC after a stop and a start: every variable is back at its first value
-    but the ones declared VAR RETAIN, which the runtime carries over."""
-    kept = re.search(r"VAR RETAIN\n(.*?)END_VAR", b.plc.program.read_text(encoding="utf-8"), re.DOTALL)
-    assert kept is not None
-    names = [n.upper() for n in re.findall(r"^\s*(\w+)\s*:", kept.group(1), re.MULTILINE)]
-    assert names
-    new = Bench(template)
-    for name in names:
-        new.plc.set(name, b.plc.get(name))
-    return new
-
-
 def test_a_restart_of_the_plc_does_not_end_an_entry(template: st_engine.CompiledPlc) -> None:
     """The permits and the violation alarms used to clear, and with them the
     lockout of a vessel with a person in it."""
@@ -399,7 +389,7 @@ def test_a_restart_of_the_plc_does_not_end_an_entry(template: st_engine.Compiled
     b.plc.set("CEL_ENTRY_HS02_ENTRY", 1)
     b.plc.set("CEL_ENTRY_HS05_ENTRY", 1)
     b.scan(3)
-    b = restarted(b, template)
+    b.restart()
     b.scan(1, CEL_FV102_TT01_PV=8000, CEL_BBT201_TT01_PV=8000)  # warm: both valves would open
     b.scan(3)
     assert [b.plc.get(f"CEL_ENTRY_XS0{n}_LOCKED") for n in range(1, 7)] == [0, 1, 0, 0, 1, 0]
@@ -408,7 +398,7 @@ def test_a_restart_of_the_plc_does_not_end_an_entry(template: st_engine.Compiled
     assert violations(b) == [0] * 6  # a start is no violation
     b.scan(1, CEL_FV102_TV01_CMD=1)
     b.scan(1)
-    b = restarted(b, template)
+    b.restart()
     b.scan(3)
     assert violations(b) == [0, 1, 0, 0, 0, 0]
     b.plc.set("CEL_ENTRY_HS02_ENTRY", 0)
