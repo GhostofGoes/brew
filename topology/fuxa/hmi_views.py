@@ -438,7 +438,7 @@ def cellar(plant: Plant) -> Screen:
     whole: bool = c.has("CEL.BBT201.LT01.PV")
     c.title(20, 30, "Cellar")
     c.label(100, 30, "fermentation and conditioning", size=12)
-    row(c, 1010, 30, "Fermentation clock", "CEL.CLK.KI01.PV", 1, "h", 190)
+    row(c, 1010, 30, "Fermentation clock", "CEL.CLK.KI01.PV", 0, "h", 190)
     if whole:
         row(c, 790, 30, "Glycol supply", "UTL.CHL.TT01.PV", 1, "°F", 160)
 

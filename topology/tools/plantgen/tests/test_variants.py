@@ -58,6 +58,17 @@ def test_committed_outputs_are_current(variant: str) -> None:
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
+def test_the_cellar_clock_register_covers_the_run(variant: str) -> None:
+    """ot-sim keeps the low 16 bits of a value that is too large, so the clock of
+    a one-week run would start again near 0."""
+    plant = load(DEFAULT_PLANT, variant)
+    clock = plant.tag("CEL.CLK.KI01.PV")
+    end_h = plant.spec.helics.end_time_s / 3600 * plant.spec.sim.compression
+    assert clock.range is not None and clock.range[1] >= end_h
+    assert end_h * 10**clock.scaling <= 65535
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
 def test_every_tag_has_an_owner_and_alarms_are_rationalized(variant: str) -> None:
     """§17: every tag has an owner, every alarm has its rationalization."""
     plant = load(DEFAULT_PLANT, variant)
