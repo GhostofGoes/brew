@@ -150,7 +150,8 @@ start.
   and `MemoryDenyWriteExecute` (`cm-load-images`, `cm-malcolm-capture.service`).
 - The `df_default` command's path through minimega on a cluster
   ([§15.9](DESIGN.md#159-operations)).
-- The outage and CO₂ scenarios, the four SCORCH runs, and an e2e run.
+- The outage and CO₂ scenarios, SCORCH runs 1 to 4, a canceled run and its
+  `--cleanup`, and an e2e run.
 - The boot times of each layer, which are estimates.
 - The brand on the desktops and on xrdp as it looks on the screen. It was
   checked offline ([§15.11](DESIGN.md#1511-brand)).
@@ -401,6 +402,9 @@ Until these land, the derived phenix container installs the forked
   the patch in `images/cm-otsim.yml`.
 - **phenix `mirror` app:** `df_default=false` on the GRE port and the
   capture-VM flow in `setupOVS` mode.
+- **phenix-apps `qos` and `pcap`:** a `cleanup` stage that does what their `stop` does
+  and accepts that nothing is left, so that `phenix experiment scorch --cleanup` works
+  with them. Then the `undo` component goes ([§15.6](DESIGN.md#156-scorch-pipelines)).
 - **phenix autotunnel:** tunnels for experiments started from the CLI, opened
   again after a VM or `phenix ui` restart, and a way to read the host port.
   Commit `ce11c193` on the fork's branch `feat-coffee-follow-ups` does the
