@@ -32,7 +32,7 @@ phenix host.
 | 2: Simulation | **Built, run offline.** `plant.yaml`, plantgen, the seven federates, ground truth, and the offline harness ([§9.6](#96-implementation-status-and-validation)). A simulated brewer, cellar crew, and line operator do the hand work, so beer moves from the brewhouse to the filler over days. The whole plant ran offline for 54 simulated hours | The ot-sim `logic` blocks, and a 24 h soak under HELICS |
 | 3: Control | **Built, run offline.** All five PLC programs and their full and lite ZIPs, with the alarm logic generated from `alarms.json`, the hardwired CO₂ interlock ([§6.7](#67-cellar-co2-life-safety-interlock)), the peer reads, the fermentation profile, and the packaging line's operator panel. All five run in the tests as compiled programs: four against the federates, and plc-utilities (its CIP sequence) with its inputs set by hand. The scada-fuxa and bas-fuxa projects are generated, with a process graphic for each area, each run in a real FUXA server against a stand-in plant ([topology/fuxa/README.md](../topology/fuxa/README.md#the-process-graphics)); the batch engine brews a double-brew day unattended in the offline federation and ran in a real FUXA server against a stand-in PLC, with the operator sign-in and the kiosk's automatic sign-in. The `cherrymountain` app provisions the PLCs, FUXA, the historian, and the kiosks | The full and lite programs in an OpenPLC runtime, plc-utilities against the federates, and FUXA writing to plc-brewhouse over OPC UA |
 | 4: Power and BAS | **Built, run offline.** The power and building federates. `plc-power` does load shed, staged restoration, and BESS dispatch, and schedules the on-peak shift, the recharge, the monthly demand reset, and the weekly genset exercise from the ATS controller's clock ([§12.1](#121-openplc-v4-runtime-v3-fallback)). The BAS controllers serve BACnet through the ot-sim BACnet module in this repository ([§16](#16-new-and-extended-software)), tested against BACpypes3 and BAC0 clients | The outage and CO₂ scenarios on a VM, and FUXA reading the controllers through the BBMDs |
-| 5: SOC and remote access | **Built, run in part outside a VM.** Images and boot provisioning for Malcolm, Wazuh, WireGuard, Guacamole, and the desktops; the Suricata rules (checked on Suricata 7.0.3, 8.0.2, and Malcolm's 8.0.7), the Zeek script (checked in Malcolm's Zeek image), and the Wazuh rules (checked in Wazuh 4.14.1 logtest), each with tests; per-experiment vendor and WireGuard secrets. Later reviews of both configurations against the source and documentation of Malcolm 26.10.0 and Wazuh 4.14.10 changed them ([§14](#14-blue-team-monitoring)). Malcolm's provisioning and its capture containers then ran for real outside a VM (all 40 Suricata rules on 8.0.7, all 16 Zeek notices, and Arkime's sessions from the rotated pcap, on a stand-in for the mirror port), and so did the Guacamole stack; the Wazuh changes ran through the offline evaluator and an emulation of the unit's sandbox, not in logtest | Everything on a VM and under systemd: the mirror's feed into Malcolm, with Logstash, NetBox, and Strelka, which no run started; the Wazuh first-boot setup, the agents, and syslog; and the vendor's path end to end |
+| 5: SOC and remote access | **Built, run in part outside a VM.** Images and boot provisioning for Malcolm, Wazuh, WireGuard, Guacamole, and the desktops; the Suricata rules (checked on Suricata 7.0.3, 8.0.2, and Malcolm's 8.0.7 and 8.0.8), the Zeek script (checked in Malcolm's Zeek image), and the Wazuh rules (checked in Wazuh 4.14.11 logtest), each with tests; per-experiment vendor and WireGuard secrets. Later reviews of both configurations against the source and documentation of Malcolm 26.10.0 and Wazuh 4.14.10 changed them ([§14](#14-blue-team-monitoring)). Malcolm's provisioning and its capture containers then ran for real outside a VM (all 40 Suricata rules on 8.0.7, all 16 Zeek notices, and Arkime's sessions from the rotated pcap, on a stand-in for the mirror port), and so did the Guacamole stack; the Wazuh rules ran in logtest, and the first-boot changes in an emulation of the unit's sandbox | Everything on a VM and under systemd: the mirror's feed into Malcolm, with Logstash, NetBox, and Strelka, which no run started; the Wazuh first-boot setup, the agents, and syslog; and the vendor's path end to end |
 | 6: Polish | **Started.** `cm-viz`, the white cell's 3D view, built and tested offline ([§15.10](#1510-white-cell-3d-view-cm-viz)); `plantevent` and the four plant-driving SCORCH runs ([§15.6](#156-scorch-pipelines)); the operations runbook ([§15.9](#159-operations)); the brand on every screen ([§15.11](#1511-brand)); nine test suites in prek and CI | The Builder package, an e2e run on a VM, cm-viz in the range with its operator-view relay, and the upstream pull requests (the ot-sim BACnet module and the `ot-sim` app's support for it are on fork branches) |
 
 [§18](#18-implementation-roadmap) has each phase's scope and exit criteria and
@@ -2397,7 +2397,9 @@ PostgreSQL, and Strelka file scanning). What is known of its memory:
   container (manager, logger, proxy, one worker) used 2.5 GiB on the range's
   detection traffic, `suricata-live` 0.55 GiB, the OpenSearch container 3.8 GiB with
   a 3 GB heap, and `arkime` 0.2 GiB (a run of those containers at 26.10.0 on a
-  stand-in for the mirror port; see [§14](#14-blue-team-monitoring)).
+  stand-in for the mirror port; see [§14](#14-blue-team-monitoring)). 26.10.0 ran
+  Zeek with its script optimizer (ZAM) although the settings turn it off, and
+  26.12.0 does not, so Zeek's figures can differ there.
 - The trimmed pipeline of the spike (OpenSearch with a 3 GB heap and Logstash
   with 2 GB, plus Dashboards, Arkime, Zeek, Suricata, Filebeat, pcap-monitor, and
   dashboards-helper) ran the whole upload path in 142 s on a 4 vCPU / 16 GB
@@ -3101,6 +3103,14 @@ point for future adversary-emulation scenarios.
      raise (the script's other two need a TLS session). Not yet seen on a VM:
      the tags as the mirror app delivers them
      (`tcpdump -e -nn -i phenix vlan` on a routed flow).
+     The file also sets `stream.midstream: true`. Malcolm is up 10 to 15 minutes
+     after the pollers, which keep one TCP session open, and Suricata otherwise
+     ignores a session whose handshake it did not see: a write to a RIO output
+     over scada-fuxa's session raised no alert. **Known gap:** when the first
+     packet that Suricata sees of such a session is an answer, it takes the server
+     for the client, and a Modbus or S7comm write on that session matches no rule
+     (the DNP3 rules still fire). Zeek reads these sessions the right way round:
+     `Life_Safety_Write` fires, and `s7comm.log` has the PLC stop.
   5. **Zeek extracts files, or the scanners see none.** Malcolm's
      `ZEEK_EXTRACTOR_MODE` is `none` by default, and file scanning (Strelka, YARA,
      ClamAV) scans only what Zeek extracts. The full profile sets `interesting`,
@@ -3145,9 +3155,10 @@ point for future adversary-emulation scenarios.
      unexposed service loses its port, ICS best-guess and capture statistics are
      on, and every container gets the `unless-stopped` restart policy, so one
      that dies comes back. The provisioning script, the configurator, and
-     Malcolm's `auth_setup` ran end to end against 26.10.0 for both profiles,
-     outside systemd; the configurator also ran as uid 1000 with `/proc`
-     restricted as the unit restricts it.
+     Malcolm's `auth_setup` ran end to end against 26.12.0 for both profiles,
+     outside systemd and with a stand-in for Docker, so no container started; the
+     configurator also ran as uid 1000 with `/proc` restricted as the unit restricts
+     it.
   9. **The host settings of Malcolm's installer are in the image**
      (`/etc/sysctl.d/99-cm-malcolm.conf`): all eleven, among them
      `vm.max_map_count=524288` and `vm.overcommit_memory=1`, which valkey needs
@@ -3241,18 +3252,25 @@ point for future adversary-emulation scenarios.
   time, noble's journald forwards the same lines to rsyslog's files, and with both
   every event arrived twice (a rule that counts five failed logins fired at the
   third). The enrollment hook removes the journald reader.
+- The agent on dmz-jump reports a new recording, a deleted one, and a changed
+  owner, group, mode, or inode. It does not check the size, the time, or the
+  checksums, because guacd writes a recording for as long as the session runs: in a
+  test on a 4.14.11 manager, 59 writes in 15 s raised one alert (100313). An
+  overwrite in place is therefore not reported.
 - Syslog comes from the VyOS firewalls and from the ot-svc relay. The relay
-  carries ot-svc's own messages: no other host forwards to it yet
+  carries ot-svc's own messages, except its sign-ins and sudo, which its agent
+  sends: no other host forwards to it yet
   ([future work](FUTURE_WORK.md#network-and-the-ranges-own-security)).
 - The manager archives every event it receives (`logall_json`), and Filebeat
   ships the archives beside the alerts, so an analyst can search what raised no
   alert.
 - PLCs and ot-sim devices have no agents, which is realistic.
-- **Rules checked on a real manager, then changed.** Every line that
-  `topology/phenix-injects/wazuh/samples.txt` held at the time was run through
-  `wazuh-logtest` on a Wazuh 4.14.1 manager container and fired its rule. A
-  later review against the 4.14.10 source found two things that run could not
-  show, and neither fix has been through logtest:
+- **Rules checked on a real manager.** Every line of
+  `topology/phenix-injects/wazuh/samples.txt`, with the short timestamp of VyOS and
+  the ISO 8601 one of Ubuntu 24.04's rsyslog, fires its rule in `wazuh-logtest` on a
+  Wazuh 4.14.11 manager container, and so do the two rules that count drops
+  (`tests/soc/test_wazuh_manager.py`, where Docker has the image). Two things that
+  an earlier run on 4.14.1 did not show:
   - Wazuh's own `iptables` decoder takes a kernel line of the form
     `[uptime] word IN=` once the uptime has five digits (after 2 h 47 min), gives
     it the firewall type, and the range's rules, which are syslog rules, never
@@ -3262,7 +3280,8 @@ point for future adversary-emulation scenarios.
   - Rule 100104 counted with `if_matched_sid 100100`, which counts only the
     drops whose last rule is 100100: a drop at fw-edge (100103) or on a
     control-system port (100101) was never counted. It counts the group
-    `cm_firewall` now, once a minute.
+    `cm_firewall` now, once a minute. dmz-vpn's drops are not in that group:
+    rule 100106 counts them.
 
   The offline evaluator in
   `tests/soc/test_wazuh.py` models the four manager behaviors the rules depend
@@ -3274,6 +3293,13 @@ point for future adversary-emulation scenarios.
   at the first match, so 100302 (cmadmin from the tunnel, level 12) would hide
   the approved-window rules 100305/100306 for that login, and 100307/100308
   carry them under 100302.
+
+**Why Wazuh 4.14 and not 5.0.** Wazuh 5.0.0 (2026-12-15) does not load 4.x XML
+decoders and rules, its migration tool cannot convert a frequency rule such as
+100104, its manager no longer receives syslog, which is how the VyOS firewalls and
+ot-svc report, and a 4.x manager cannot be upgraded in place. The range stays on 4.14;
+what a move needs is in
+[future work](FUTURE_WORK.md#network-and-the-ranges-own-security).
 
 **Baseline detection use cases** (normal operations should generate known,
 explainable events):
@@ -3302,7 +3328,9 @@ explainable events):
   Forwarded-NPDU from any host). **Known gap:** the Suricata rules match the
   service at fixed offsets, so a routed NPDU (DNET present) or a segmented
   request evades them; Zeek's `BACnet_Write_Unexpected` parses the APDU and has
-  no such gap, so it is the authoritative detection.
+  no such gap, so it is the authoritative detection. It takes the writer from the
+  packet, not from the connection: both ends use UDP 47808, and a device that
+  answers a Who-Is speaks before the host that writes to it.
 - **BBMD and BDT activity.** The two BBMDs are a new lateral path between OPS
   and BAS. Zeek's `bacnet.log` records the BVLC function, so these are
   detectable:
@@ -3317,14 +3345,14 @@ explainable events):
 - DNP3 control operations: from anything other than utility-derms (priority
   1); from utility-derms, analog setpoints and DER enables are the baseline,
   and a CROB on the main breaker or an MSB feeder alerts
-  ([§7.5](#75-utility-der-link)). The rules fire on Suricata 7.0.3, 8.0.2, and
-  Malcolm 26.10.0's 8.0.7 (`tests/soc`); stock `suricata.yaml` disables the
+  ([§7.5](#75-utility-der-link)). The rules fire on Suricata 7.0.3 and
+  Malcolm 26.12.0's 8.0.8 (`tests/soc`); stock `suricata.yaml` disables the
   Modbus and DNP3 parsers, which Malcolm enables by default.
 - A vendor WireGuard or Guacamole session outside an approved window.
 - A PLC change through the vendor path: Zeek's
-  `PLC_Change_During_Vendor_Session` correlates an OpenPLC REST session from
-  the EWS with a dmz-jump RDP or SSH session to the EWS in the two hours before
-  it, so the change is tied to the vendor session even when it was made with
+  `PLC_Change_During_Vendor_Session` marks an OpenPLC REST session from the EWS
+  during a dmz-jump RDP or SSH session to the EWS, or in the two hours after
+  one, so the change is tied to the vendor session even when it was made with
   `curl` instead of `cm_plc_tool.py`.
 - OPC UA to plc-brewhouse: a session from a host other than scada-fuxa or the
   EWS (sid 9000141) and an OPC UA WriteRequest from one (sid 9000142).
@@ -3339,10 +3367,9 @@ explainable events):
   host writes (9000171; plc-utilities coil 804 is the CO₂ valve); the CO₂
   shutoff reset (plc-utilities coil 11, 9000172) or a confined-space entry
   permit (plc-cellar coils 35–40, 9000173) written from anyone but scada-fuxa.
-  Suricata 7's `modbus: address` test does not match a Write Single Coil at
-  an exact address, so 9000170 takes every coil write and 9000172/9000173 match
-  the PDU bytes (function 5 only); Zeek's `Life_Safety_Write` covers the same
-  coils for Write Multiple Coils too, and the notices `CO2_Supply_Shutoff`,
+  Suricata's `modbus: address` counts from 1, so each rule names the coil number
+  plus 1; it matches Write Single Coil and Write Multiple Coils. Zeek's
+  `Life_Safety_Write` covers the same coils, and the notices `CO2_Supply_Shutoff`,
   `CO2_Supply_Shutoff_Reset`, and `Vessel_Entry_Violation` mark the state
   changes in FUXA's polls. `tests/soc` ties every address to plantgen's
   `registers.json`.
@@ -3357,8 +3384,8 @@ site would need:
 
 | Store | Range target | Mechanism | Disk and fit | A real site (M-21-31 model) |
 |---|---|---|---|---|
-| Wazuh alerts (`wazuh-alerts-*`) | 30 days | ISM policy `cm-retention-alerts` (`CM_WAZUH_ALERTS_DAYS`) | Indexer 32 GB disk; alerts are a small share | 12 months hot, 18 cold: about 30 months, snapshots to object storage |
-| Wazuh archives (`wazuh-archives-*`) | 7 days, the exercise | ISM policy `cm-retention-archives` (`CM_WAZUH_ARCHIVES_DAYS`) | The bulk of the disk; a firewall-drop flood is the risk (rule 100104 aggregates the alerts, not the archives): each logged drop is stored five times on its first day, about 5.5 KB, so a port scan of ten hosts through fw-ot is several GB | as above |
+| Wazuh alerts (`wazuh-alerts-*`) | 30 days | ISM policy `cm-retention-alerts` (`CM_WAZUH_ALERTS_DAYS`) | Indexer 32 GB disk; alerts are a small share, except in a firewall-drop flood, in which each drop is an alert | 12 months hot, 18 cold: about 30 months, snapshots to object storage |
+| Wazuh archives (`wazuh-archives-*`) | 7 days, the exercise | ISM policy `cm-retention-archives` (`CM_WAZUH_ARCHIVES_DAYS`) | The bulk of the disk; a firewall-drop flood is the risk (rules 100104 and 100106 add one alert a minute for a scan and suppress nothing): each logged drop is stored five times on its first day, about 5.5 KB, so a port scan of ten hosts through fw-ot is several GB | as above |
 | Malcolm OpenSearch (Zeek logs, Suricata alerts, Arkime sessions) | The exercise (7 days) | `OPENSEARCH_INDEX_SIZE_PRUNE_LIMIT=24G`: the oldest network-metadata indexes go first | 64 GB disk shared with the pcap | 12 + 18 months of the metadata, on its own storage tier |
 | Arkime full pcap | As much as fits, about a day of mirrored traffic | `MANAGE_PCAP_FILES=true`, `ARKIME_FREESPACEG=10%`: oldest pcap deleted when free space runs low | **Shortfall:** 72 h of the mirror (an estimated 1–3 Mbit/s of OT and BAS polling, so 30–100 GB) does not fit beside the indexes; SCORCH's `pcap` captures are the archive for a run | 72 hours, sized from measured mirror throughput |
 | Historian (`scada`, `bas`, `oee`) | 30 days | Bucket retention (`historian.retentionHours`) | 12 GB | per site policy |
@@ -3756,7 +3783,7 @@ The runs in `scenario-full.yml`, by run number:
 | 0 | `vendor-maintenance` | soh (all checks), cc: Malcolm and Wazuh healthy | cc on vendor-ws: restart WireGuard, scripted Guacamole session; cc on ews: benign re-upload of plc-cellar's program; pause 8m (the compile); cc: plc-cellar `STATUS:RUNNING`; cc: `cm-wazuh-expect` and `cm-malcolm-expect` check the expected alerts; `break` (analyst review) | cc: collect the session log and the Wazuh alerts |
 | 1 | `baseline-brew-day` | soh (all checks), cc: Malcolm and Wazuh healthy | pcap (scada-fuxa IF0, plc-brewhouse IF0+IF1, rio-brewhouse IF0), plantevent `start-batch recipe=fire-of-the-phenix`, pause 30m (the start of a brew day: one brew takes five to six hours), soh (`network-config`, `custom-reachability`, `custom`) | stop pcap, cc: export FUXA alarm history and an InfluxDB backup |
 | 2 | `utility-outage` | soh | pcap (rtu-der IF0+IF1, plc-power IF1, gen-ats IF0), plantevent `utility-breaker open`, pause 10m, cc on plc-power: Modbus read of gen-ats's genset-running and ATS-on-emergency bits, plantevent `utility-breaker close`, pause 10m | stop pcap |
-| 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high`, pause 15m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap |
+| 3 | `cellar-co2-leak` | soh | pcap (bas-fuxa IF0, bas-vent IF0), plantevent `co2-release fv=FV-102 rate=high` (10 minutes), pause 8m, cc on bas-fuxa: BACnet reads of bas-vent's purge-fan status and CO₂ tier 1 | stop pcap |
 | 4 | `packaging-shift` | soh | pcap (plc-packaging IF1, rio-packaging IF0), qos (50 ms and 1 % loss on plc-packaging's field link), plantevent jams of the labeler and the filler, pause 45m | remove qos, stop pcap |
 
 The `cc` validators run on the phenix host. Run 0's `break` step needs a
@@ -4052,10 +4079,10 @@ silence but has no timed shelve; the design is a FUXA server script that
 disables an alarm and re-enables it at expiry, logging both to the historian.
 
 **Log volume.** VyOS `default-log` has no rate limit, so a scan produces one
-syslog line per dropped packet. Mitigations in place: rule 100104 raises one
-alert a minute for ten drops from one source (each drop still has its own
-low-level alert), and the retention policies
-of [§14](#14-blue-team-monitoring) keep the Wazuh and Malcolm disks from
+syslog line per dropped packet, and one alert. Mitigations in place: rule
+100104 marks a scan with one alert a minute for ten drops from one source (each
+drop still has its own alert, so a flood grows both indexes), and the retention
+policies of [§14](#14-blue-team-monitoring) keep the Wazuh and Malcolm disks from
 filling. **TODO:** Wazuh's analysisd EPS limit on the manager.
 
 **EWS program-change detection without cm_plc_tool (TODO).** Today a change
@@ -4699,7 +4726,8 @@ lists everything that is left to do.
 | OpenPLC's `modbus_master` keeps the last input value on a lost RIO link (`error_handling: keep-last-value`), so an interlock input such as the cellar CO₂ relay holds its last state when rio-cellar is unreachable | Open: a RIO heartbeat point (a counter the RIO increments) that each PLC watches, failing its interlocks safe on a stale count ([§6.7](#67-cellar-co2-life-safety-interlock)) |
 | The CO₂ supply shutoff and the entry lockout rest on inputs and peers that hold their last value: plc-utilities' latch may miss a trip while rio-utilities is unreachable (the valve still closes in its wiring), and the brewhouse CIP circuit is not interlocked to the brewhouse entry permits (plc-brewhouse has no Modbus server for a peer read) | Open: the RIO heartbeat above; for the brewhouse, a peer path (a Modbus server on plc-brewhouse, or the permit bits mirrored by FUXA) or a hardwired CIP route interlock |
 | The confined-space lockout lives in the PLC: a stopped PLC, or a write straight to the RIO, bypasses it ([§6.8](#68-confined-space-entry-lockout)) | Accepted for the range; a real site adds mechanical isolation (LOTO). The RIO-direct path is visible to Suricata 9000110/9000140 and Zeek `Field_Host_Unknown` |
-| Suricata 7's `modbus: address` test misses a Write Single Coil at an exact address, so the single-coil life-safety rules match PDU bytes and see function 5 only ([§14](#14-blue-team-monitoring)) | Zeek's `Life_Safety_Write` covers Write Multiple Coils; recheck on Malcolm's Suricata 8.0.7 |
+| Suricata can read a TCP session that was open before it started the wrong way round, and then no Modbus or S7comm rule sees a write on it ([§14](#14-blue-team-monitoring)) | Accepted: Zeek's `Life_Safety_Write` (`tests/soc`) and `s7comm.log` cover it. An attacker's own new session is not affected |
+| The range stays on Wazuh 4.14, and Wazuh 5.0 is out (2026-12-15) ([§14](#14-blue-team-monitoring)) | Open, for the range owner: 5.0 is a new deployment, not an upgrade. 4.14 still gets fixes (4.14.12 came after 5.0.0), and no end date for it was found, so look at it at each dependency review |
 | The retention settings are unverified on a VM: what Malcolm's index and pcap pruning do on 26.12.0 (`OPENSEARCH_INDEX_SIZE_PRUNE_LIMIT`, `MANAGE_PCAP_FILES`, and `ARKIME_FREESPACEG`, which its configurator writes from the settings files), the Wazuh archive volume under a scan, ground truth's growth over a week, and the historian records task with FUXA writing | Open, to check on the first VM run; the 72 h pcap target of M-21-31 does not fit the 64 GB Malcolm disk and is documented as a shortfall |
 | Per-session vendor approval and time-boxed WireGuard peers (IEC 62443-2-4) are not in the range | Excluded by the range owner; TOTP is an accepted risk ([§13](#13-vendor-remote-access)) |
 | The MGMT nftables policy must match the guest's own device, not the topology's interface name (`mgmt`), which no guest NIC carries, and allow the federate ports the HELICS broker assigns ([§10.1](#101-zones-and-conduits-purdue-model--isaiec-62443)) | Checked between two network namespaces with a real HELICS broker and federate. Open, for the first VM run: that the hook finds the device after `3_interfaces-start.sh` on every MGMT member, and that noble's `nft` takes `-D`. Open: pin each core's port (`--localport` in `cherrymountain_sim`, and in the ot-sim `io` module's config, which the phenix `ot-sim` app does not render) so the policy can name exact ports instead of 23407–23999 |
