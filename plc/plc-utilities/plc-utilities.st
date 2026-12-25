@@ -4,7 +4,8 @@
 
   - Glycol: the chiller's supply setpoint passed to the OEM controller (which
     stages the compressors itself), and the glycol pump speed held on supply
-    pressure (proportional control).
+    pressure by an integral controller. The header answers the pumps at once, but
+    the remote I/O passes values on once a second, so the speed moves slowly.
   - Steam, air, RO: enables and the boiler pressure setpoint (12 psig: the
     boiler is an ASME Section IV unit with its safety valve at the 15 psig
     MAWP, DESIGN.md 18A.3). The boiler's low-water cutoff is a hardwired trip;
@@ -54,8 +55,9 @@ PROGRAM plc_utilities
   VAR CONSTANT
     GLYCOL_SP_MIN : UINT := 200;      (* 20.0 degF *)
     GLYCOL_SP_MAX : UINT := 400;      (* 40.0 degF *)
-    PUMP_SPEED_BASE : DINT := 600;    (* 60 % at the setpoint *)
-    PUMP_GAIN : DINT := 4;            (* % x 10 per psig x 10 of error *)
+    PUMP_SPEED_MIN : REAL := 200.0;   (* 20 % *)
+    PUMP_SPEED_MAX : REAL := 1000.0;
+    PUMP_RATE : REAL := 0.02;         (* % x 10 per scan and psig x 10 of error: 2 % a second at 10 psig *)
     BOILER_SP : UINT := 120;          (* 12.0 psig, below the 15 psig safety valve *)
     CO2_RESET_DELAY : TIME := T#60s;  (* relay healthy this long before a reset *)
     PH_CAUSTIC_ON : UINT := 650;
@@ -79,6 +81,7 @@ PROGRAM plc_utilities
   VAR
     started : BOOL := FALSE;
     err : DINT;
+    pump_speed : REAL := 800.0;       (* % x 10; 82 % holds 30 psig *)
     caustic_dose : BOOL;
     acid_dose : BOOL;
     cip_step : INT := 0;
@@ -123,7 +126,8 @@ PROGRAM plc_utilities
   UTL_CHL_TIC01_SP := UTL_CHL_TT01_SP;
   UTL_GLY_HS01_CMD := TRUE;
   err := UINT_TO_DINT(UTL_GLY_PT01_SP) - UINT_TO_DINT(UTL_GLY_PT01_PV);
-  UTL_GLY_SC01_OUT := DINT_TO_UINT(LIMIT(200, PUMP_SPEED_BASE + PUMP_GAIN * err, 1000));
+  pump_speed := LIMIT(PUMP_SPEED_MIN, pump_speed + PUMP_RATE * DINT_TO_REAL(err), PUMP_SPEED_MAX);
+  UTL_GLY_SC01_OUT := REAL_TO_UINT(pump_speed);
 
   (* ---- steam, air, CO2, RO ----------------------------------------------------------- *)
   UTL_STM_HS01_CMD := NOT UTL_STM_LSL01_PV;

@@ -127,7 +127,7 @@ AUTO_COMMANDS: dict[str, Value] = {
     "chiller.enable": True,
     "chiller.supply_sp_f": 28.0,
     "glycol.pump_run": True,
-    "glycol.pump_speed_pct": 70.0,
+    "glycol.pump_speed_pct": 82.0,
     "boiler.enable": True,
     "boiler.pressure_sp_psig": 12.0,
     "aircomp.enable": True,
