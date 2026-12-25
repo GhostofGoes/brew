@@ -242,9 +242,8 @@ def test_settings_the_crew_does_not_know_are_refused() -> None:
 
 
 def test_a_knockout_keeps_to_its_fermenter_and_the_overflow_goes_to_the_drain() -> None:
-    """A brew day's second brew overfills its fermenter by a barrel or two. That
-    wort used to be routed to the next empty fermenter, where it would have
-    started a batch of its own once fermenters empty."""
+    """More wort than the fermenter holds used to be routed to the next empty
+    one, where it would have started a batch of its own."""
     cel = cellar()
     cel.env.knockout_gpm = 60.0
     for _ in range(20):  # 1,200 gal: more than FV-101 holds
@@ -566,6 +565,15 @@ def test_the_operator_puts_the_serving_tank_on_line(fed: CellarFederate) -> None
     serving.draw(serving.liquid_l * 0.95)  # 3.5 % left
     fed.step(1.0)
     assert not serving.outlet_open
+
+
+def test_the_transfer_pump_stands_still_on_a_dead_mcc1(fed: CellarFederate) -> None:
+    """The bus reaches the crew's pump through the cellar federate's subscription."""
+    fed.step(1.0)
+    assert fed.crew.powered
+    fed.apply_input("power/bus.mcc1.energized", 0.0)
+    fed.step(1.0)
+    assert not fed.crew.powered
 
 
 def _line_and(other: str) -> tuple[LocalFederation, PackagingFederate]:

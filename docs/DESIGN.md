@@ -1929,7 +1929,7 @@ run.
   the fermenter (45 minutes). It moves BBT-201's beer into BBT-202 once it is
   bright (2.4 vol, 38 °F or colder) and BBT-202 is down to 10 %, and cleans
   BBT-201. A transfer takes 10 minutes to set up and runs at 30 gal/min with
-  the transfer pump in Hand at its starter: plc-cellar gives the pump no
+  the transfer pump, fed from MCC-1, in Hand at its starter: plc-cellar gives the pump no
   command and reads its run feedback as a transfer in progress, which withdraws
   the CIP permit. The tanks keep the roles plc-cellar gives them: BBT-201
   conditions, BBT-202 serves and is topped up with the same beer. The crew

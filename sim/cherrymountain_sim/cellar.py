@@ -599,9 +599,8 @@ class Cellar:
         again, else the first empty one.
 
         The fermenter is chosen when a knockout starts and keeps the whole of
-        it: wort that arrives once it is full goes to the drain. A brew day's
-        second brew can overfill its fermenter by a barrel or two, and that
-        must not start a batch of its own in the next empty vessel.
+        it: wort that arrives once it is full goes to the drain. It must not
+        start a batch of its own in the next empty vessel.
         """
         gpm = self.env.knockout_gpm
         starting = gpm > 0 and not self._knockout_flowing

@@ -555,7 +555,7 @@ class CellarFederate(Federate):
         crew's hand work goes on whoever drives (crew.py)."""
         if self.autopilot:
             self._autopilot()
-        self.crew.step(self.t)
+        self.crew.step(self.t, self.input("power/bus.mcc1.energized", 1.0) >= 0.5)
         self.cellar.hop_purge = bool(self.commands.get(HOP_PURGE_CMD, False))
         self.cellar.step(wall_dt_s)
 
