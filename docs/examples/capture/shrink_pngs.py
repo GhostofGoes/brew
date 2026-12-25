@@ -4,37 +4,49 @@
 
 FUXA's and the kiosk's screens are flat colors and gray text, so a 256-color
 palette (no dithering) looks the same and takes about 40 % of the bytes. The size
-and every pixel's place are unchanged. The colors that cover the most pixels keep
-their exact value, and so do the bright ones that cover the most: an alarm flag has few
-pixels in a picture of gray text, and a plain median cut turned blue lamps gray and
-yellow flags orange. Only the edges of the text and of the shapes share what is left of
-the palette. The cm-viz pictures are 3D scenes and stay in full color.
+and every pixel's place are unchanged. A color that fills an area keeps its exact
+value, however small the area is: a lit lamp or an alarm flag has few pixels in a
+picture of gray text, and a plain median cut turned blue lamps gray and yellow flags
+orange. Only the edges of the text and of the shapes share what is left of the
+palette, the colorful ones first. The cm-viz pictures are 3D scenes and stay in full
+color.
 """
 
 from __future__ import annotations
 
 import sys
+from collections import Counter
+from itertools import islice
 from pathlib import Path
 
 from PIL import Image
 
 Color = tuple[int, int, int]
-#: Palette entries for the exact colors: the ones that cover the most pixels, and the
-#: ones that cover the most among the bright colors. The rest is for the edges.
-MOST_USED: int = 96
-MOST_COLORFUL: int = 96
+#: Palette entries for exact colors. The rest is for the edges.
+EXACT: int = 192
 
 
-def palette_of(counts: dict[Color, int]) -> list[Color]:
-    """At most 256 colors: the most used, the most colorful, and a median cut of the others."""
-    ranked: list[Color] = sorted(counts, key=lambda c: (-counts[c], c))
-    if len(ranked) <= 256:
-        return ranked
-    exact, others = ranked[:MOST_USED], ranked[MOST_USED:]
+def areas_of(pixels: list[Color], width: int) -> Counter[Color]:
+    """How many 2x2 squares of one color each color has: an edge's shades have none."""
+    squares = zip(pixels, islice(pixels, 1, None), islice(pixels, width, None), islice(pixels, width + 1, None), strict=False)
+    return Counter(a for a, b, c, d in squares if a == b == c == d)
+
+
+def palette_of(pixels: list[Color], width: int) -> list[Color]:
+    """At most 256 colors: the ones that fill an area, the most used and the most
+    colorful of the others, and a median cut of what is left."""
+    counts: Counter[Color] = Counter(pixels)
+    areas: Counter[Color] = areas_of(pixels, width)
+    others: list[Color] = sorted(counts, key=lambda c: (-areas[c], -counts[c], c))
+    if len(others) <= 256:
+        return others
+    filled: int = min(len(areas), EXACT)
+    used: int = filled + (EXACT - filled) // 2
+    exact, others = others[:used], others[used:]
     # Gray has no spread between its channels, and an alarm flag has nearly all there is.
     others.sort(key=lambda c: (-counts[c] * (max(c) - min(c)) ** 2, c))
-    exact, others = exact + others[:MOST_COLORFUL], others[MOST_COLORFUL:]
-    room: int = 256 - len(exact)
+    exact, others = exact + others[: EXACT - used], others[EXACT - used :]
+    room: int = 256 - EXACT
     strip = Image.new("RGB", (len(others), 1))
     strip.putdata(others)
     cut = strip.quantize(colors=room, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
@@ -45,14 +57,14 @@ def palette_of(counts: dict[Color, int]) -> list[Color]:
 def shrink(im: Image.Image) -> Image.Image:
     """The picture with a palette, each pixel in the nearest color of it."""
     rgb = im.convert("RGB")
-    counts: dict[Color, int] = {c: n for n, c in rgb.getcolors(maxcolors=1 << 24) or []}
-    palette: list[Color] = palette_of(counts)
+    raw: bytes = rgb.tobytes()
+    pixels: list[Color] = list(zip(raw[::3], raw[1::3], raw[2::3], strict=True))
+    palette: list[Color] = palette_of(pixels, rgb.width)
     place: dict[Color, int] = {c: n for n, c in reversed(list(enumerate(palette)))}
-    for c in counts:
+    for c in set(pixels):
         if c not in place:
             place[c] = min(range(len(palette)), key=lambda n: sum((a - b) ** 2 for a, b in zip(c, palette[n], strict=True)))
-    raw: bytes = rgb.tobytes()
-    out = Image.frombytes("P", rgb.size, bytes(place[c] for c in zip(raw[::3], raw[1::3], raw[2::3], strict=True)))
+    out = Image.frombytes("P", rgb.size, bytes(place[c] for c in pixels))
     out.putpalette([v for c in palette for v in c])
     return out
 
