@@ -372,9 +372,10 @@ Then do these steps in order:
    ```shell
    docker exec phenix phenix config get experiment/cherrymountain-ci -o json | python3 -c '
    import json, sys
-   app = json.load(sys.stdin)["status"]["apps"]["cherrymountain"]
+   apps = json.load(sys.stdin)["status"].get("apps") or {}
+   app = apps.get("cherrymountain") or {}
    print("provisioned:", app.get("provisioned"))
-   for host, check in sorted(app["provisioning"].items()):
+   for host, check in sorted(app.get("provisioning", {}).items()):
        print(host, check["state"], check.get("detail", ""))'
    ```
 
