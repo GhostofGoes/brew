@@ -94,6 +94,7 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     sparge: list[int] = [0]  # the sparge valve in the lauters, in order
     rake: list[int] = [0]  # and the rake
     rake_in = 30.0  # the lowest that it came
+    ran_over_l = -1.0  # hot liquor and wort to the drain, up to the end of the first brew
     for _ in range(14 * 3600):
         mash_alarm_s += int(cp.plc.get("BH_MLT_TT01_ALM_DEVIATION"))
         phase = float(cp.lf.values["brewhouse/batch.phase"])
@@ -118,6 +119,7 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
             rake_in = min(rake_in, cp.bh.proc.rake_in)
         if cp.bh.proc.brews_completed == 1 and not first_wort:
             first_wort = {"liters": fv.liquid_l, "plato": fv.gravity_plato, "t": cp.t}
+            ran_over_l = cp.bh.proc.overflow_l
         if cp.tag("BATCH.STATE") == COMPLETE and cp.bh.proc.brews_completed == 2:
             break
         cp.second()
@@ -152,6 +154,8 @@ def test_a_start_batch_event_brews_a_double_brew_day_through_the_plc_and_the_eng
     # and the rake started every few seconds, too briefly to come down to the bed
     assert 0 < sparge.count(600) <= 20
     assert 0 < rake.count(1) <= 10 and rake_in < 10.0
+    # the hot liquor tank had room for the warm water of the first knockout: 440 L ran over
+    assert 0.0 <= ran_over_l < 100.0
     # the second brew topped the same fermenter up: two 15 bbl brews less the trub fill a
     # 30 bbl FV to about 97 %. The kettle was filled to 85 %, and two brews overfilled it.
     assert fv.liquid_l == pytest.approx(2 * cp.bh.recipe.batch_l, rel=0.04)

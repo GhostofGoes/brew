@@ -36,6 +36,8 @@ SPARGE_HIGH: int = 395
 SPARGE_STOP: int = 735
 LEVEL_LOW: int = 600
 LEVEL_HIGH: int = 900
+#: The HLT after a mash-in, 75 %.
+HLT_REFILL: int = 750
 BED_DP_HIGH: int = 120
 BED_DP_LOW: int = 80
 COMPLETE: int = 5
@@ -141,7 +143,7 @@ class Plc:
         out["clt.fill_valve"] = self.clt_fill
         if hlt < LEVEL_LOW:
             self.hlt_fill = True
-        elif hlt >= LEVEL_HIGH:
+        elif hlt >= LEVEL_HIGH or (self.active >= 4 and hlt >= HLT_REFILL):
             self.hlt_fill = False
         if self.active == 6 and self.state < 5:
             self.wort_due = True

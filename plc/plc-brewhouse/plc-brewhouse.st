@@ -94,16 +94,22 @@ PROGRAM plc_brewhouse
     CLT_HIGH : UINT := 900;
     HLT_LOW : UINT := 600;
     HLT_HIGH : UINT := 900;
+    HLT_REFILL : UINT := 750;         (* after the mash-in: the sparge liquor, and room for a knockout *)
     BED_DP_HIGH : UINT := 120;        (* 1.20 psi: lower the rake and run it *)
     BED_DP_LOW : UINT := 80;          (* 0.80 psi: the bed is open again *)
     KO_VALVE_GAIN : REAL := 1.5;      (* 1.5 % per degF of error *)
     KO_VALVE_RATE : REAL := 0.01;     (* % x 10 per scan and degF x 10 of error: 1 % a second at 10 degF *)
   END_VAR
 
+  (* Kept through a restart of the PLC: the brew's wort is still in the plant then, and a
+     refill in the wait for the operator would send the knockout's warm water over. *)
+  VAR RETAIN
+    wort_due : BOOL := FALSE;         (* a brew is between its lauter and the end of its knockout *)
+  END_VAR
+
   VAR
     started : BOOL := FALSE;
     active : UINT := 0;               (* the phase latched at Start *)
-    wort_due : BOOL := FALSE;         (* a brew is between its lauter and the end of its knockout *)
     cmd : UINT;
     param : UINT := 0;                (* the phase parameter latched at Start *)
     limit_ms : UDINT := 0;            (* how long the latched phase's step runs *)
@@ -261,12 +267,12 @@ PROGRAM plc_brewhouse
   BH_CLT_XV01_CMD := clt_fill;
   IF BH_HLT_LT01_PV < HLT_LOW THEN
     hlt_fill := TRUE;
-  ELSIF BH_HLT_LT01_PV >= HLT_HIGH THEN
+  ELSIF BH_HLT_LT01_PV >= HLT_HIGH OR (active >= 4 AND BH_HLT_LT01_PV >= HLT_REFILL) THEN
     hlt_fill := FALSE;
   END_IF;
   (* No cold liquor into the HLT while the strike or the sparge liquor is drawn: it
      would chill the last of it, and the mash or the grain bed with it. HLT_HEAT and
-     the mash rest see to the level. From the start of the lauter to the end of the
+     the mash rest see to the level; the rest stops at HLT_REFILL. From the start of the lauter to the end of the
      knockout, the waits between the phases included, the tank keeps its room for the
      warm water of the wort cooler. A held phase keeps the valve shut too. An Abort and
      the next MILL end a brew that has no knockout. *)

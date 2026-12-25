@@ -12,7 +12,8 @@
     A remote I/O that has not been read is no outage: before the first poll, and
     after a restart of a field device, which answers 0 until the simulation runs
     again, the last judgement stands. So neither a start on a healthy grid nor a
-    restart of the simulation sheds load.
+    restart of the simulation sheds load, but for one case: while the program
+    still holds a feeder open after an outage, a 0 counts as an open 52-M.
   - BESS dispatch, discharge positive. Priority 1, the monthly demand cap:
     discharge to hold the import under the cap. Priority 2, on-peak energy
     shift: discharge up to ONPEAK_KW (never more than the site imports) in the

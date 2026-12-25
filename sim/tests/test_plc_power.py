@@ -800,6 +800,34 @@ def test_an_outage_with_all_four_breakers_open_is_one(make_plc: Callable[[], Plc
     assert not rig.get(SHED) and closed[0] > closed[1] > closed[2] > 0
 
 
+def test_a_field_restart_during_the_restoration_sheds_and_recovers(
+    make_plc: Callable[[], PlcEngine],
+) -> None:
+    """The price of the rule below: a relay that answers 0 for 40 s, because the simulation
+    restarts, counts as an open 52-M while a feeder is still held open. All of them close
+    again once it answers. With no feeder held open, the same zeros shed nothing."""
+    rig = Rig(make_plc(), "2026-07-15T08:00:00")
+    rig.trust()
+    for staged in (True, False):
+        if staged:
+            for closed, wait in ((0, 60), (1, 100)):
+                rig.plc.set("PWR_MAIN_ZS01_PV", closed)
+                rig.run(wait)
+            assert not all(rig.get(trip) for trip in FEEDER_TRIPS)
+            assert any(rig.get(trip) for trip in FEEDER_TRIPS)
+        rig.relay_read = False
+        rig.regs = (0, 0, 0)
+        rig.plc.set("PWR_MAIN_ZS01_PV", 0)
+        rig.plc.set("PWR_GEN_ZS02_PV", 0)
+        rig.run(40)
+        assert bool(rig.get(SHED)) is staged
+        rig.relay_read, rig.regs = True, None
+        rig.plc.set("PWR_MAIN_ZS01_PV", 1)
+        rig.plc.set("PWR_GEN_ZS02_PV", 1)
+        rig.run(260)
+        assert not rig.get(SHED) and not any(rig.get(trip) for trip in FEEDER_TRIPS)
+
+
 @pytest.mark.parametrize("seconds", [5, 90, 150])
 def test_a_second_opening_of_the_main_breaker_sheds_again(
     make_plc: Callable[[], PlcEngine], seconds: int
