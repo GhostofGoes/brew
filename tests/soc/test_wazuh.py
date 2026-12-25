@@ -1,9 +1,9 @@
 """The Wazuh decoders and rules (DESIGN.md 14), checked without a manager.
 
-There is no Wazuh in the repository's CI, so this is a structural test plus a
-small evaluator of the rule options the rules use. It checks that every sample
-line of topology/phenix-injects/wazuh/samples.txt is decoded into the fields its rules
-need and ends at the rule the line names. The evaluator knows only the options in
+test_wazuh_manager.py asks Wazuh's own engine, where Docker has the image. This is a
+structural test plus a small evaluator of the rule options the rules use. It checks that
+every sample line of topology/phenix-injects/wazuh/samples.txt is decoded into the fields
+its rules need and ends at the rule the line names. The evaluator knows only the options in
 cherrymountain_rules.xml; a rule that uses a new option fails the test until the
 evaluator learns it, which is intended.
 """
@@ -13,19 +13,20 @@ from __future__ import annotations
 import ipaddress
 import re
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from pathlib import Path
 from typing import ClassVar
 
 import pytest
+import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from soc_paths import INJECTS, node_ip, topology_nodes  # noqa: F401 (the fixture is used by name)
+from soc_paths import INJECTS, ROOT, node_ip, topology_nodes  # noqa: F401 (the fixture is used by name)
 
 WAZUH: Path = INJECTS / "wazuh"
 #: Wazuh's own rules that ours extend.
 BUILTIN_RULES: frozenset[int] = frozenset({553, 554, 5501, 5715})
-#: Rule options the evaluator understands, and the ones that are always true here
-#: (time and weekday depend on when the test runs).
+#: Rule options the evaluator understands, and the ones that are always true here.
 KNOWN_OPTIONS: frozenset[str] = frozenset(
     {
         "if_sid", "if_matched_sid", "if_matched_group", "decoded_as", "hostname", "program_name", "dstport",
@@ -33,6 +34,8 @@ KNOWN_OPTIONS: frozenset[str] = frozenset(
         "same_source_ip", "description", "group",
     }
 )
+#: In the approved window of the vendor: a Wednesday at noon.
+WEEKDAY_NOON: datetime = datetime(2026, 11, 11, 12)
 SYSLOG: re.Pattern[str] = re.compile(
     r"^(?:\w{3} +\d+ [\d:]+|\d{4}-\d\d-\d\dT[\d:.]+\+\d\d:\d\d) (?P<hostname>\S+) (?P<program>[^\s:\[]+)(?:\[\d+\])?: (?P<message>.*)$"
 )
@@ -56,8 +59,10 @@ class Rule(BaseModel):
     level: int = Field(ge=0, le=15)
     options: dict[str, list[str]]
     attrs: dict[str, dict[str, str]] = {}
-    #: Set on a rule that counts earlier events (with if_matched_sid or if_matched_group).
+    #: Set on a rule that counts earlier events (with if_matched_sid or if_matched_group):
+    #: how many, in how many seconds.
     frequency: int | None = None
+    timeframe: int | None = None
 
     def values(self, option: str) -> list[str]:
         return self.options.get(option, [])
@@ -90,11 +95,11 @@ def load_rules() -> list[Rule]:
         for child in node:
             options.setdefault(child.tag, []).append((child.text or "").strip())
             attrs.setdefault(child.tag, {}).update(child.attrib)
-        frequency = node.get("frequency")
+        frequency, timeframe = node.get("frequency"), node.get("timeframe")
         out.append(
             Rule(
                 id=int(node.get("id", "0")), level=int(node.get("level", "0")), options=options, attrs=attrs,
-                frequency=int(frequency) if frequency else None,
+                frequency=int(frequency) if frequency else None, timeframe=int(timeframe) if timeframe else None,
             )
         )
     return out
@@ -208,6 +213,8 @@ class Event(BaseModel):
     #: The built-in child that took the line before the range's own (None: none did).
     taken_by: str | None = None
     category: str = "syslog"
+    #: The manager's clock when the line arrives; <time> and <weekday> go by it.
+    at: datetime = WEEKDAY_NOON
 
 
 def decode(line: str) -> Event:
@@ -256,10 +263,20 @@ def decode(line: str) -> Event:
     return event
 
 
+def in_hours(value: str, at: datetime) -> bool:
+    """Wazuh's <time>, two full hours such as `7 pm - 6 am`; the range can go past midnight."""
+    first, last = (datetime.strptime(end.strip(), "%I %p").hour for end in value.split("-"))
+    return first <= at.hour < last if first < last else at.hour >= first or at.hour < last
+
+
 def option_matches(rule: Rule, event: Event, option: str, value: str) -> bool:
-    """One option of a rule against a decoded event (time and weekday always pass)."""
-    if option in ("time", "weekday", "description", "group", "same_source_ip"):
+    """One option of a rule against a decoded event."""
+    if option in ("description", "group", "same_source_ip"):
         return True
+    if option == "time":
+        return in_hours(value, event.at)
+    if option == "weekday":
+        return {"weekends": event.at.weekday() >= 5, "weekdays": event.at.weekday() < 5}[value]
     if option == "decoded_as":
         return event.decoder == value
     if option == "hostname":
@@ -334,9 +351,41 @@ def samples() -> list[tuple[list[int], str]]:
 
 @pytest.mark.parametrize(("wanted", "line"), samples(), ids=lambda v: v if isinstance(v, str) and len(v) < 12 else None)
 def test_sample_fires_its_rule(wanted: list[int], line: str) -> None:
+    """In the approved window: the other ids of a line are for a manager whose clock is outside it."""
     event = decode(line)
     fired = evaluate(event)
-    assert fired in wanted, f"{wanted} expected, {fired} fired; decoder {event.decoder}, fields {event.fields}"
+    assert fired == wanted[0], f"{wanted[0]} expected, {fired} fired; decoder {event.decoder}, fields {event.fields}"
+
+
+@pytest.mark.parametrize(
+    ("at", "place"),
+    [
+        pytest.param(datetime(2026, 11, 11, 5, 30), 1, id="a weekday at 05:30"),
+        pytest.param(datetime(2026, 11, 11, 6, 30), 0, id="a weekday at 06:30"),
+        pytest.param(datetime(2026, 11, 13, 18, 30), 0, id="a weekday at 18:30"),
+        pytest.param(datetime(2026, 11, 13, 19, 30), 1, id="a weekday at 19:30"),
+        pytest.param(datetime(2026, 11, 14, 12), 2, id="a Saturday at noon"),
+        pytest.param(datetime(2026, 11, 15, 12), 2, id="a Sunday at noon"),
+    ],
+)
+def test_the_approved_window_is_a_weekday_from_06_to_19(at: datetime, place: int) -> None:
+    """A tunnel or a login outside the window must alert, and one inside it must not. The
+    samples name the three rules in this order: in the window, at night, on a weekend."""
+    windowed = [(wanted, line) for wanted, line in samples() if len(wanted) == 3]
+    assert {wanted[0] for wanted, _ in windowed} == {100201, 100301, 100302}
+    for wanted, line in windowed:
+        assert evaluate(decode(line).model_copy(update={"at": at})) == wanted[place], line
+
+
+def test_a_blocked_attempt_on_every_control_system_service_is_an_alert() -> None:
+    """fw-ot is the way to the PLCs, and a flow it drops is invisible to Malcolm. The
+    services are the ones that the state of health check expects on the PLCs and rtu-der."""
+    soh = yaml.safe_load((ROOT / "topology/plant/generated/full/phenix/soh.yaml").read_text())
+    listeners: dict[str, list[str]] = soh["metadata"]["hostListeners"]
+    services = {port.lstrip(":") for host, ports in listeners.items() if host.startswith(("plc-", "rtu-")) for port in ports}
+    line = next(line for wanted, line in samples() if wanted == [100101])
+    fired = {port: evaluate(decode(line.replace("DPT=502 ", f"DPT={port} "))) for port in services | {"22"}}
+    assert fired == {**dict.fromkeys(services, 100101), "22": 100100}
 
 
 def test_the_agents_files_have_iso_timestamps_in_the_samples() -> None:
@@ -389,7 +438,7 @@ def test_the_scan_rule_counts_every_firewall_drop() -> None:
     scan = RULES_BY_ID[100104]
     assert scan.values("if_matched_group") == ["cm_firewall"]
     assert not scan.values("if_matched_sid") and not scan.values("if_sid")
-    assert scan.frequency == 10 and "same_source_ip" in scan.options
+    assert (scan.frequency, scan.timeframe) == (10, 60) and "same_source_ip" in scan.options
     order = [r.id for r in RULES]
     counted = [r for r in RULES if "cm_firewall" in "".join(r.values("group")) and r.id != 100104]
     assert {r.id for r in counted} >= {100100, 100101, 100102, 100103}
@@ -401,8 +450,16 @@ def test_a_scan_through_the_vendor_tunnel_has_its_own_alert() -> None:
     drop, scan = RULES_BY_ID[100105], RULES_BY_ID[100106]
     assert "cm_firewall" not in "".join(drop.values("group"))
     assert scan.values("if_matched_sid") == ["100105"]
-    assert scan.frequency == 10 and "same_source_ip" in scan.options
+    assert (scan.frequency, scan.timeframe) == (10, 60) and "same_source_ip" in scan.options
     assert scan.level >= drop.level  # the summary must not be the weaker alert
+
+
+def test_five_failed_logins_from_one_address_are_an_alert() -> None:
+    """Guacamole's own ban is off, so this rule alone reports the guessing of a password or a
+    code. It counts failures: a vendor who signs in five times is no attack."""
+    guessing = RULES_BY_ID[100304]
+    assert guessing.values("if_matched_sid") == ["100303"]
+    assert (guessing.frequency, guessing.timeframe) == (5, 120) and "same_source_ip" in guessing.options
 
 
 AGENT_GROUPS: dict[str, tuple[str, ...]] = {
@@ -433,11 +490,26 @@ def test_agent_conf_files_are_well_formed() -> None:
     assert {p.stem for p in (WAZUH / "agent-conf").glob("*.conf")} == set(AGENT_GROUPS)
 
 
+def watched_recordings() -> ET.Element:
+    """The directory of recordings that the agent of dmz-jump watches."""
+    root = ET.fromstring(f"<root>{(WAZUH / 'agent-conf' / 'dmz.conf').read_text()}</root>")
+    return next(d for d in root.iter("directories") if (d.text or "").strip() == "/var/lib/cm-guacamole/recordings")
+
+
+def test_a_new_and_a_deleted_recording_have_an_alert_each() -> None:
+    """The agent sends the path on dmz-jump. A rule with the path that the containers see
+    (/var/lib/guacamole/recordings) never fires, and a deleted recording is only Wazuh's 553."""
+    recording = f"{(watched_recordings().text or '').strip()}/6f1c2d3e/ridgeline-akim"
+    for rule, parent in ((RULES_BY_ID[100313], "554"), (RULES_BY_ID[100314], "553")):
+        (path,) = rule.values("field")
+        assert rule.values("if_sid") == [parent] and rule.attrs["field"] == {"name": "file"}
+        assert re.search(path, recording) and not re.search(path, "/etc/passwd"), rule.id
+
+
 def test_a_recording_that_grows_is_not_an_alert() -> None:
     """guacd writes a recording for as long as the session runs. A check of the size, the
     time, or a checksum reports every write as a change (Wazuh's rule 550, level 7)."""
-    root = ET.fromstring(f"<root>{(WAZUH / 'agent-conf' / 'dmz.conf').read_text()}</root>")
-    directories = next(d for d in root.iter("directories") if (d.text or "").strip() == "/var/lib/cm-guacamole/recordings")
+    directories = watched_recordings()
     assert directories.get("realtime") == "yes"
     assert directories.get("check_all") == "no"  # the default is every check
     checked = {name for name, value in directories.items() if name.startswith("check_") and value == "yes"}
