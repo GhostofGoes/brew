@@ -5319,11 +5319,14 @@ one is ever wanted.
 the findings; the server's pages, headers, path handling, health, and a
 WebSocket that ignores input; `SimctlSource` against the real event API,
 including staleness; and the offline scenarios. `test_browser.py` (marked
-`browser`, run with `pytest -m browser` where Node and Playwright are
-installed; not in CI) loads every scene in headless Chromium and checks the
-WebGL context, frame rendering, the data binding, the banner's reason with a
-stale, a missing, and a silenced feed, the new connection after that, what a
-second load transfers, and that no two texts of the 2.5D drawing overlap. `viz/tools/screenshots.py`
+`browser`; the `cm-viz-browser-tests` hook) loads every scene in headless
+Chromium and checks the WebGL context, frame rendering, that the 3D drawing is
+not empty, the data binding, the banner's reason with a stale, a missing, and a
+silenced feed, the new connection after that, what a second load transfers, and
+that no two texts of the 2.5D drawing overlap and none leaves it (in DejaVu Sans,
+the wide font of the dev container). It waits for conditions and never for a
+fixed time. When it fails, `viz/test-results/` has a picture and the console of
+every open page, and CI keeps them. `viz/tools/screenshots.py`
 renders the documented views from the real federates.
 
 **Not done yet** ([FUTURE_WORK.md](FUTURE_WORK.md#the-white-cells-3d-view)). The phenix run of the spike plan (the view through a real
@@ -5472,8 +5475,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
 
 ## 17. Testing and validation
 
-- **3D view (pytest in `viz/`, the `cm-viz-tests` hook; the browser test
-  with `-m browser`):** see [§15.10](#1510-white-cell-3d-view-cm-viz).
+- **3D view (pytest in `viz/`, the `cm-viz-tests` hook, and the
+  `cm-viz-browser-tests` hook in headless Chromium):** see [§15.10](#1510-white-cell-3d-view-cm-viz).
 - **Model unit tests (pytest in `sim/`, the `cm-sim-tests` hook):**
   - Fermentation: attenuation timing and CO₂ mass balance, plus published
     curve shapes.
@@ -5564,8 +5567,12 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   container: the Lint job the checks, and the Test job the pytest suites
   (`cm-plantgen-tests`, `cm-sim-tests`, `cm-viz-tests`, `cm-app-tests`,
   `cm-fuxa-batch-tests`, `cm-soc-tests`, `cm-bacnet-tests`, `cm-brand-tests`,
-  `cm-netcheck-tests`, `cm-arm64-tests`, and `cm-ci-tests`). A skipped test fails
-  there (`tools/ci/no_skips.py`), so a tool that is missing in the container shows.
+  `cm-netcheck-tests`, `cm-arm64-tests`, and `cm-ci-tests`). The Browser job runs
+  `cm-viz-browser-tests` in the same container, which has Playwright and Chromium at
+  pinned versions: a developer gets the same browser with one command, and a run
+  downloads nothing. It is a job of its own because Chromium draws WebGL on the CPU, and
+  beside the suites that compile programs it would wait for them. A skipped test fails
+  in both (`tools/ci/no_skips.py`), so a tool that is missing in the container shows.
   The Dry run workflow starts all three variants with
   `phenix experiment start --dry-run` on the phenix image of the fork
   (`tests/integration/dry_run.sh`): phenix checks and stores every config, and every
@@ -5578,9 +5585,9 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   that changes a config builds it and publishes nothing. `tools/ci/select_images.py`
   selects the images of a run (the `cm-ci-tests` hook tests it). The phenix image
   workflow builds `apps/Dockerfile` and runs the app in the image, on a change of
-  `apps/`. Three checks do not run in CI and are run by hand: two Docker tests in
+  `apps/`. Two checks do not run in CI and are run by hand: the Docker tests in
   `tests/integration/` (`ci_slice_docker.sh` and `plc_zips.py`: minutes and a Docker
-  daemon), and cm-viz's browser test (Playwright).
+  daemon).
 - **Repository checks:** `prek run --all-files` locally and in the CI
   workflow ([§2](#2-goals-and-non-goals) has the requirements). The hooks:
   - codespell, yamllint, shellcheck (warning level repository-wide, style level

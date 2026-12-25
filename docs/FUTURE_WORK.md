@@ -170,8 +170,7 @@ start.
   I/O modules in the same federation. It needs a machine for a day, and no VM.
 - **A 10-minute memory soak of FUXA** ([§12.2](DESIGN.md#122-fuxa-two-instances)).
 - **Tests that CI does not run:** the Docker tests of the ci slice (about 10
-  minutes for its images alone) and of the program ZIPs in OpenPLC, and cm-viz's
-  browser test, which needs a job of its own with Playwright and Chromium
+  minutes for its images alone) and of the program ZIPs in OpenPLC
   ([§17](DESIGN.md#17-testing-and-validation)).
 - **Brewtarget** as a second check of the IBU model, which is compared with
   the published Tinseth formula only.

@@ -125,6 +125,15 @@ python -m pytest -q -m browser      # headless Chromium: WebGL, data, lost feeds
 python tools/screenshots.py OUTDIR  # the documented screenshots (deviceScaleFactor 2)
 ```
 
-The browser test needs Node with the `playwright` package and its Chromium; it
-takes one to two minutes and is skipped when they are missing. CI does not install
-them, so it runs where they are (it is not in prek).
+The browser test needs Node with the `playwright` package and its Chromium, and is
+skipped when they are missing. The dev container has both at pinned versions
+(`PLAYWRIGHT_VERSION` in `.devcontainer/Dockerfile`), and the Browser job of CI runs the
+test there. From the repository root, this command does the same:
+
+```shell
+make container-run CMD='prek run --all-files cm-viz-browser-tests'
+```
+
+When the test fails, `viz/test-results/` has the error with the console of every page
+that was open (`failure.txt`) and a picture of each. In CI they are the artifact
+`browser-test` of the run.

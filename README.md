@@ -1252,6 +1252,7 @@ Checks (all must pass; `prek run --all-files` covers lint and hygiene):
 (cd sim && python -m pytest)                                 # model validation and the offline federation
 (cd apps && python -m pytest)                                # the cherrymountain app and the SCORCH components (needs phenix-apps, see apps/README.md)
 (cd viz && python -m pytest)                                 # cm-viz: frames, server, and the sim-ctl source
+(cd viz && python -m pytest -m browser)                      # cm-viz's pages in headless Chromium (needs Playwright)
 python -m pytest tests/soc                                   # SOC detections, vendor-path scripts, and the scripts scenario steps run
 python -m pytest tests/bacnet                                # the ot-sim BACnet module (needs bacpypes3 and pyzmq)
 python -m pytest tests/otsim                                 # ot-sim's I/O module (needs helics and ot-sim's Python package)
@@ -1270,8 +1271,8 @@ plc/plc-cellar/build_zip.sh --check                          # the committed ZIP
 
 The suites skip a test when a tool that it needs is missing: Node 22, g++, and strucpp
 (`plc/common/build_zip.sh --toolchain` builds it) for the compiled PLC programs, `jq`,
-`nft`, `suricata`, and `dnsmasq` for the injected scripts and configs, and Docker with
-the images of the detection tests. The dev container has all of them but strucpp and
+`nft`, `suricata`, and `dnsmasq` for the injected scripts and configs, Playwright with
+its Chromium for the pages of cm-viz, and Docker with the images of the detection tests. The dev container has all of them but strucpp and
 the images, which the Test job of CI adds. There, a skipped test fails
 (`tools/ci/no_skips.py`).
 
@@ -1334,7 +1335,8 @@ tests/integration/dry_run.sh            # or: tests/integration/dry_run.sh ci
 - **Test suites:** the pytest suites run as hooks too: `cm-plantgen-tests`,
   `cm-sim-tests`, `cm-viz-tests`, `cm-app-tests`, `cm-soc-tests`,
   `cm-bacnet-tests`, `cm-brand-tests`, `cm-netcheck-tests`, `cm-arm64-tests`,
-  `cm-ci-tests`, and `cm-fuxa-batch-tests` (which needs Node 22). The app hook
+  `cm-ci-tests`, `cm-fuxa-batch-tests` (which needs Node 22), and
+  `cm-viz-browser-tests` (which needs Playwright and has a job of its own in CI). The app hook
   installs phenix-apps from the pinned fork commit. The tests that compile a PLC
   program need Node 22, g++, and strucpp (`plc/common/build_zip.sh --toolchain`
   builds it), and skip without them. In CI, a skipped test fails.
