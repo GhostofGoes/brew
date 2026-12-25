@@ -1,0 +1,104 @@
+# The tracked exceptions of the fact check and the name check (tools/docs/check_facts.py).
+#
+# A page sometimes has to name something the repository does not have, or something
+# that only looks like a host. Each entry lets one value through:
+#
+#   value   the text as the check reports it
+#   reason  why it is right. An entry without a reason fails the check
+#   page    the page it is for, as a path under docs/ (a glob works). Without it,
+#           the entry is for every page. Name the page when you can
+#
+# An entry that no page uses fails the check too. Remove it when its page changes.
+
+# --- words in code font that start like a host name -----------------------------------------
+
+[[exception]]
+value = "ot-sim"
+reason = "The field device simulator, not a node. It starts like ot-svc."
+
+[[exception]]
+value = "utility-breaker"
+reason = "An event of the event API, not a node. It starts like utility-derms."
+
+[[exception]]
+value = "utility-outage"
+reason = "Scripted run 2, not a node."
+
+[[exception]]
+value = "vendor-maintenance"
+reason = "Scripted run 0, not a node."
+
+[[exception]]
+value = "bess-thermal"
+reason = "An event of the event API, not a node. It starts like bess-pcs."
+
+[[exception]]
+value = "vendor-session"
+page = "range/phenix.md"
+reason = "A step of scripted run 0, not a node."
+
+[[exception]]
+value = "plc-status"
+page = "range/phenix.md"
+reason = "A step of scripted run 0, not a node."
+
+# --- things that are planned and not built --------------------------------------------------
+
+[[exception]]
+value = "soc-ir"
+page = "development/roadmap.md"
+reason = "An optional incident-response VM on the roadmap. No topology has it yet."
+
+[[exception]]
+value = "soc-ir"
+page = "development/docs.md"
+reason = "The example of an exception, on the page that explains them."
+
+[[exception]]
+value = "cm-reset"
+page = "development/roadmap.md"
+reason = "A SCORCH run on the roadmap. It is not built."
+
+[[exception]]
+value = "cm-reset"
+page = "range/operations.md"
+reason = "The page says that this run is not built."
+
+[[exception]]
+value = "cm-lib"
+page = "development/roadmap.md"
+reason = "A shared shell library (cm-lib.sh) on the roadmap. It is not built."
+
+# --- names that a script builds from a variable ---------------------------------------------
+
+[[exception]]
+value = "cm-retention-alerts"
+page = "range/monitoring.md"
+reason = "cm-wazuh-provision builds the policy name as cm-retention-${name}."
+
+[[exception]]
+value = "cm-retention-archives"
+page = "range/monitoring.md"
+reason = "cm-wazuh-provision builds the policy name as cm-retention-${name}."
+
+# --- ids that are not current ATT&CK for ICS techniques -------------------------------------
+
+[[exception]]
+value = "T0855"
+page = "exercises/attack-coverage.md"
+reason = "The page says that this id is revoked, and which id replaced it."
+
+[[exception]]
+value = "T0856"
+page = "exercises/attack-coverage.md"
+reason = "The page says that this id is revoked, and which id replaced it."
+
+[[exception]]
+value = "T0855"
+page = "exercises/index.md"
+reason = "The page says that this id is the former one."
+
+[[exception]]
+value = "T9547"
+page = "reference/sources.md"
+reason = "A task id of the VyOS project, not an ATT&CK technique."

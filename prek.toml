@@ -334,7 +334,7 @@ priority = "check"
 # commits in a small git repository. The one that compares the phenix defaults in the
 # image configs with phenix: its parser, on a small example. The plugin that makes a
 # skipped test fail in CI. And the rules of this file: which suite runs for which path,
-# and that the documents name every suite.
+# and that the documentation (docs/development/testing.md) names every suite.
 id = "cm-ci-tests"
 groups = ["test"]
 name = "pytest (CI scripts)"
@@ -343,7 +343,7 @@ entry = "python -m pytest -q -p no:cacheprovider tools/ci"
 additional_dependencies = [
     "pytest==9.2.0",
 ]
-files = '^(tools/ci/|prek\.toml$|README\.md$|docs/DESIGN\.md$|\.devcontainer/|\.github/|images/|tests/integration/|spikes/ci/)'
+files = '^(tools/ci/|prek\.toml$|docs/development/testing\.md$|\.devcontainer/|\.github/|images/|tests/integration/|spikes/ci/)'
 pass_filenames = false
 priority = "check"
 
@@ -405,7 +405,7 @@ additional_dependencies = [
     "pytest==9.2.0",
     "scapy==2.6.1",
 ]
-files = '^(tests/soc/|prek\.toml$|images/|apps/cherrymountain_apps/cherrymountain/|topology/(phenix-configs|phenix-injects|plant/generated)/|plc/plc-cellar/plc-cellar-plant\.st$|USER_GUIDE\.md$)'
+files = '^(tests/soc/|prek\.toml$|images/|apps/cherrymountain_apps/cherrymountain/|topology/(phenix-configs|phenix-injects|plant/generated)/|plc/plc-cellar/plc-cellar-plant\.st$|docs/(tour/ews|reference/protocols/modbus|reference/cheat-sheet)\.md$)'
 pass_filenames = false
 priority = "check"
 
@@ -428,6 +428,40 @@ pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
+# The pages of the documentation site, before a build: a description on every page,
+# known tags, a place in the navigation, and what a page says against the repository
+# (hosts, addresses, VLANs, images, tags, ATT&CK ids, and the spelling of names).
+# A change to a topology or to the plant model runs it too, because a renamed host
+# makes a page wrong. docs/development/docs.md has the rules.
+id = "cm-docs-check"
+name = "docs pages (facts, names, navigation)"
+language = "python"
+entry = "python tools/docs/check_pages.py"
+additional_dependencies = [
+    "pyyaml==6.0.3",
+]
+files = '^(docs/|tools/docs/|zensical\.toml$|README\.md$|CHANGELOG\.md$|prek\.toml$|images/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|plant/generated/))'
+pass_filenames = false
+priority = "check"
+
+[[repos.hooks]]
+# The tooling of the documentation site: the page check and the fact check on small
+# sites, the generated tables, node pages and downloads against the model, the counts
+# that pages quote, and what build.py needs zensical.toml to look like.
+id = "cm-docs-tests"
+groups = ["test"]
+name = "pytest (docs tooling)"
+language = "python"
+entry = "python -m pytest -q -p no:cacheprovider tools/docs"
+additional_dependencies = [
+    "pyyaml==6.0.3",
+    "pytest==9.2.0",
+]
+files = '^(tools/docs/|docs/|zensical\.toml$|README\.md$|CHANGELOG\.md$|prek\.toml$|images/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|plant/|phenix-injects/(malcolm|wazuh)/|fuxa/README\.md$)|apps/cherrymountain_apps/[a-z]+/README\.md$)'
+pass_filenames = false
+priority = "check"
+
+[[repos.hooks]]
 # plantgen's tests: register gaps, the three address conventions, owners,
 # rationalized alarms (and their deadbands), and the generated app blocks.
 id = "cm-plantgen-tests"
@@ -440,7 +474,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(README\.md$|docs/DESIGN\.md$|topology/tools/plantgen/|topology/plant/|topology/phenix-configs/scenario-|topology/recipes/|topology/fuxa/|topology/phenix-injects/brand/|brand/|apps/cherrymountain_apps/cherrymountain/tests/fixtures/)'
+files = '^(README\.md$|docs/range/process\.md$|topology/tools/plantgen/|topology/plant/|topology/phenix-configs/scenario-|topology/recipes/|topology/fuxa/|topology/phenix-injects/brand/|brand/|apps/cherrymountain_apps/cherrymountain/tests/fixtures/)'
 pass_filenames = false
 priority = "check"
 
@@ -515,7 +549,7 @@ additional_dependencies = [
     "pytest==9.2.0",
     "pytest-mock==3.17.0",
 ]
-files = '^(apps/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|phenix-injects/|plant/|fuxa/|recipes/|tools/plantgen/)|plc/|brand/|images/cm-sim\.yml|sim/cherrymountain_sim/|prek\.toml$|USER_GUIDE\.md$|tests/integration/)'
+files = '^(apps/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|phenix-injects/|plant/|fuxa/|recipes/|tools/plantgen/)|plc/|brand/|images/cm-sim\.yml|sim/cherrymountain_sim/|prek\.toml$|docs/get-started/install\.md$|tests/integration/)'
 pass_filenames = false
 priority = "check"
 

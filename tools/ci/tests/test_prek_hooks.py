@@ -64,13 +64,22 @@ READERS: dict[str, tuple[str, ...]] = {
     "apps/cherrymountain_apps/cherrymountain/soh.py": ("cm-soc-tests",),
     "apps/cherrymountain_apps/cherrymountain/tests/fixtures/app-full.yml": ("cm-plantgen-tests",),
     "tests/integration/render_otsim.py": ("cm-app-tests",),
-    "USER_GUIDE.md": ("cm-soc-tests", "cm-app-tests"),
+    # The pages of the documentation that a suite reads: the phenix-apps commit, the mbpoll
+    # examples, and the counts of the plant model.
+    "docs/get-started/install.md": ("cm-app-tests", "cm-docs-tests"),
+    "docs/tour/ews.md": ("cm-soc-tests", "cm-docs-tests"),
+    "docs/reference/protocols/modbus.md": ("cm-soc-tests",),
+    "docs/reference/cheat-sheet.md": ("cm-soc-tests",),
+    "docs/range/process.md": ("cm-plantgen-tests",),
+    "docs/development/testing.md": ("cm-ci-tests",),
+    # The fact check of the documentation reads the topologies and the image configs.
+    "topology/phenix-configs/topology-full.yml": ("cm-docs-tests",),
+    "zensical.toml": ("cm-docs-tests",),
     # The rules that this file and its neighbors check, and the pins of the SOC suite.
     "prek.toml": ("cm-ci-tests", "cm-soc-tests"),
     ".devcontainer/run.sh": ("cm-ci-tests",),
     ".github/workflows/images.yml": ("cm-ci-tests",),
-    "README.md": ("cm-ci-tests",),
-    "docs/DESIGN.md": ("cm-ci-tests",),
+    "README.md": ("cm-plantgen-tests", "cm-docs-tests"),
 }
 
 
@@ -108,9 +117,8 @@ def test_the_test_group_is_the_suites() -> None:
     assert {name for name, hook in HOOKS.items() if "test" in hook.get("groups", [])} == set(SUITES)
 
 
-@pytest.mark.parametrize("document", ["README.md", "docs/DESIGN.md"])
-def test_the_document_names_every_suite(document: str) -> None:
-    text = (ROOT / document).read_text()
+def test_the_documentation_names_every_suite() -> None:
+    text = (ROOT / "docs" / "development" / "testing.md").read_text()
     assert [name for name in SUITES if f"`{name}`" not in text] == []
 
 

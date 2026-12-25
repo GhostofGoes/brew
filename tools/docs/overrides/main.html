@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{#- The theme loads Mermaid from unpkg.com unless the page defines it. Load the
+    copy that tools/docs/build.py puts in docs/javascripts/ instead, so that a
+    reader's browser asks no other server and diagrams show offline. The script
+    is large, so only a page that has a diagram loads it. -#}
+{% block scripts %}
+  {% if 'class="mermaid"' in page.content %}
+    <script src="{{ 'javascripts/mermaid.min.js' | url }}"></script>
+  {% endif %}
+  {{ super() }}
+{% endblock %}

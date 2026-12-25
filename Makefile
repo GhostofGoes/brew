@@ -3,7 +3,7 @@
 # At least minimum_prek_version in prek.toml.
 PREK_VERSION := 0.5.11
 
-.PHONY: help lint install-dev update-actions container-lint container-shell container-run
+.PHONY: help lint install-dev update-actions container-lint container-shell container-run docs docs-serve
 
 help:
 	@echo "Available targets:"
@@ -13,6 +13,8 @@ help:
 	@echo "  container-lint  - Run all prek hooks in the Linux dev container (as CI does)"
 	@echo "  container-shell - Start a shell in the Linux dev container"
 	@echo "  container-run   - Run CMD in the Linux dev container, e.g. make container-run CMD='prek run --files a.yml'"
+	@echo "  docs            - Build the documentation site into site/, as CI does"
+	@echo "  docs-serve      - Preview the documentation site on http://localhost:8000"
 	@echo "  help            - Show this help message"
 
 lint:
@@ -44,3 +46,11 @@ container-shell:
 container-run:
 	@test -n "$$CMD" || { echo "Error: set CMD, e.g. make container-run CMD='prek run --files a.yml'"; exit 1; }
 	@.devcontainer/run.sh sh -c "$$CMD"
+
+# The documentation site. Install tools/docs/requirements.txt (in a virtual
+# environment) and pngquant first: docs/development/docs.md.
+docs:
+	@python3 tools/docs/build.py build --strict --offline-zip
+
+docs-serve:
+	@python3 tools/docs/build.py serve
