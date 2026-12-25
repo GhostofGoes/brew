@@ -3,7 +3,9 @@ two images must share, and which fit the packages of this repository."""
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,49 @@ IMAGES: Path = ROOT / "images"
 SPECS: dict[str, dict[str, Any]] = {
     path.stem: yaml.safe_load(path.read_text())["spec"] for path in sorted(IMAGES.glob("cm-*.yml"))
 }
+
+
+def test_every_image_starts_with_the_update_pockets() -> None:
+    """The upgrade comes before the other scripts, so it replaces no file that one of them edited."""
+    first = {image: spec["script_order"][0] for image, spec in SPECS.items()}
+    assert set(first.values()) == {"INSTALL_UPDATES"}, first
+    assert len({spec["scripts"]["INSTALL_UPDATES"] for spec in SPECS.values()}) == 1, "keep the copies the same"
+
+
+def test_the_update_script_adds_the_pockets_and_leaves_one_kernel(tmp_path: Path) -> None:
+    """The script on a stand-in root, with an apt-get that only notes what it is asked."""
+    for name in ("etc/apt/sources.list.d", "boot", "bin"):
+        (tmp_path / name).mkdir(parents=True)
+    (tmp_path / "etc/apt/sources.list").write_text(
+        "deb http://us.archive.ubuntu.com/ubuntu noble main restricted universe multiverse\n"
+    )
+    (tmp_path / "etc/os-release").write_text("ID=ubuntu\nVERSION_CODENAME=noble\n")
+    (tmp_path / "boot/vmlinuz-6.8.0-163-generic").touch()
+    apt = tmp_path / "bin/apt-get"
+    apt.write_text(f'#!/bin/sh\necho "$*" >> {tmp_path}/calls\n')
+    apt.chmod(0o755)
+    script = re.sub(r"(?<![\w/])/(etc|boot)\b", rf"{tmp_path}/\1", SPECS["cm-svc"]["scripts"]["INSTALL_UPDATES"])
+    env = {"PATH": f"{tmp_path}/bin:{os.environ['PATH']}"}
+
+    def build() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["sh", "-ec", script], env=env, capture_output=True, text=True, check=False)
+
+    done = build()
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "etc/apt/sources.list.d/ubuntu.sources").read_text().splitlines()[1:4] == [
+        "URIs: http://us.archive.ubuntu.com/ubuntu",
+        "Suites: noble noble-updates noble-security",
+        "Components: main restricted universe multiverse",
+    ]
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert calls.index("update") < calls.index("dist-upgrade -y") < len(calls) - 1
+    assert "deb " not in (tmp_path / "etc/apt/sources.list").read_text()
+    # grub's step runs later, with the disks of the build host in sight
+    assert [p.read_text() for p in (tmp_path / "etc/default/grub.d").iterdir()] == ["GRUB_DISABLE_OS_PROBER=true\n"]
+
+    (tmp_path / "etc/apt/sources.list").write_text("deb http://us.archive.ubuntu.com/ubuntu noble main\n")
+    (tmp_path / "boot/vmlinuz-6.8.0-31-generic").touch()
+    assert build().returncode != 0, "two kernels must stop the build"
 
 
 def test_both_docker_images_pin_the_same_docker() -> None:

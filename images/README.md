@@ -8,7 +8,8 @@ change that adds an image config.
 Each file is the stored form of an image (what `phenix config get image/<name>`
 prints). The `POSTBUILD_*` scripts in them are verbatim copies of the defaults
 that `phenix image create` adds (`src/go/api/image/constants.go`), so the lint
-hooks skip them. Only the `INSTALL_*` script of each image is ours.
+hooks skip them. Only the `INSTALL_*` scripts are ours: `INSTALL_UPDATES`, which is
+the same in every config, and the scripts of the image itself.
 
 Every image is Ubuntu 24.04 (noble), qcow2, built from the
 `us.archive.ubuntu.com` mirror with the `main restricted universe multiverse`
@@ -20,11 +21,20 @@ themselves. They share this package set: `ca-certificates chrony curl dbus
 ethtool init initramfs-tools iproute2 iputils-ping isc-dhcp-client less
 linux-headers-generic linux-image-generic ncat net-tools netbase nftables
 openssh-server procps rsync ssh tcpdump tmux vim wget`. The sections list only
-what each image adds. The base is not pinned beyond the release name, and it is
-the release pocket only: debootstrap gets one suite, and no script adds
-`noble-updates` or `noble-security`, so the base packages are those of April 2024
-(for example `openssh-server` 1:9.6p1-3ubuntu13 and kernel 6.8.0-31). Whether to
-build from the update pockets is an open decision
+what each image adds.
+
+debootstrap installs from one suite, the release pocket of April 2024. So
+`INSTALL_UPDATES`, the first script of every config, adds `noble-updates` and
+`noble-security` from the same mirror, upgrades every package, and removes the
+release kernel, so that grub has one kernel to boot. It puts the empty
+`linux-firmware-minimal` in the place of `linux-firmware` (firmware for physical
+devices, about 660 MB), which a VM does not use, and it keeps the build host's
+system out of the boot menu. A new config takes the same script; a test compares
+the copies. The base is not pinned: an image has the updates of the day of its
+build (on 2026-12-24, `openssh-server` 1:9.6p1-3ubuntu13.20 and kernel
+6.8.0-163). Not every package gets its fixes this way: `xrdp` (`cm-ews`),
+`mosquitto` (`cm-historian`), and `wireshark` (`cm-ews`) are in universe, where
+Ubuntu publishes most security fixes through Ubuntu Pro alone, or not at all
 ([FUTURE_WORK.md](../docs/FUTURE_WORK.md#images-and-builds)).
 
 ## Get an image
@@ -612,7 +622,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Pinned versions:** `influxdb2` `2.10.1-1`, `influxdb2-cli` `2.9.1-1`
   (the CLI has its own releases), Telegraf `1.40.4-1`, Grafana `13.3.4` (the version the brand script was checked
   against), the Wazuh agent
-  `4.14.10-1`. Mosquitto follows noble (2.0.x).
+  `4.14.10-1`. Mosquitto is noble's 2.0.18.
 
 ## kali-purple (upstream)
 

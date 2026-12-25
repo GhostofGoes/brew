@@ -62,6 +62,7 @@ spec:
   - wget
   release: noble
   script_order:
+  - INSTALL_UPDATES
   - POSTBUILD_NO_ROOT_PASSWD
   - POSTBUILD_PHENIX_HOSTNAME
   - POSTBUILD_PHENIX_BASE
@@ -197,6 +198,41 @@ spec:
       apt-get update
       apt-get install -y --no-install-recommends "wazuh-agent=$WAZUH_VERSION"
       systemctl disable wazuh-agent.service
+    INSTALL_UPDATES: |
+      # --------------------------------------------- Ubuntu update pockets ---------------------------------------------
+      # The same script in every image config, and the first of script_order: it upgrades
+      # before another script edits a file that a package owns. debootstrap installs from
+      # one suite, the release pocket (April 2024), so add -updates and -security from the
+      # mirror that it wrote and upgrade from them. Each later apt-get in the build, the
+      # grub step of vmdb2 included, takes its packages from these pockets too.
+      export DEBIAN_FRONTEND=noninteractive
+      read -r kind mirror suite components < /etc/apt/sources.list
+      test "$kind" = deb
+      test "$suite" = "$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)"
+      test -n "$components"
+      cat > /etc/apt/sources.list.d/ubuntu.sources <<EOF
+      Types: deb
+      URIs: $mirror
+      Suites: $suite $suite-updates $suite-security
+      Components: $components
+      Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+      EOF
+      echo '# The Ubuntu sources are in /etc/apt/sources.list.d/ubuntu.sources' > /etc/apt/sources.list
+      apt-get update
+      # The kernel package depends on linux-firmware: 475 MB, and about 660 MB after an
+      # upgrade, for physical devices. A VM uses none of it, and this empty package of the
+      # update pocket takes its place.
+      apt-get install -y --no-install-recommends linux-firmware-minimal
+      apt-get dist-upgrade -y
+      # The upgrade puts the new kernel next to the one of the release pocket, and APT keeps
+      # the two newest kernels. Remove the old one, so that grub has one kernel to boot.
+      apt-get -o APT::Protect-Kernels=false autoremove --purge -y
+      test "$(find /boot -maxdepth 1 -name 'vmlinuz-*' | wc -l)" -eq 1
+      apt-get clean
+      # The grub step sees the disks of the build host. Without this, os-prober puts the
+      # host's system in the boot menu, and grub then shows that menu for 10 s at each boot.
+      install -d -m 0755 /etc/default/grub.d
+      echo GRUB_DISABLE_OS_PROBER=true > /etc/default/grub.d/90-cm-no-os-prober.cfg
     POSTBUILD_APT_CLEANUP: |
       # --------------------------------------------------- Cleanup ----------------------------------------------------
       apt clean || apt-get clean || echo "unable to clean apt cache"
