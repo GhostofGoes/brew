@@ -35,7 +35,8 @@ file can go. Two things differ and have to follow in the range first:
   analog-value, binary-input, binary-output, binary-value, or
   multi-state-value object per point, with its name, description, and units.
 - **Values.** ot-sim's I/O module puts every tag on the message bus each
-  HELICS step. Each object's present-value follows its tag.
+  HELICS step (the `cm-otsim` image patches it to do so). Each object's
+  present-value follows its tag.
 - **Writes.** Only present-value of a `commandable` object can be written.
   Such an object has a priority array, as a real controller's outputs and
   setpoints do:
@@ -51,7 +52,7 @@ file can go. Two things differ and have to follow in the range first:
   only a status, to any other property, or to the Device and Network Port
   objects answers `write-access-denied`. BACpypes3 alone accepts all of them.
 - **Stale values.** Before its first value, and when its tag has had no value
-  for 30 s, an object reports `reliability communication-failure` and sets the
+  for 150 s, an object reports `reliability communication-failure` and sets the
   fault bit of its status flags. The last value stays readable.
 - **Discovery.** It answers Who-Is with I-Am, including a Who-Is that a BBMD
   forwarded, which gets a unicast I-Am to the original sender.
@@ -83,7 +84,7 @@ The module reads the `bacnet` element of `/etc/ot-sim/config.xml` and the
 | `endpoint` | The NIC's own address with its prefix and the port (default 47808). Not `0.0.0.0`: a BACpypes3 node hears broadcasts only on its subnet's directed broadcast address, and that is where the BBMD sends a forwarded Who-Is |
 | `device` | The Device object's instance and name |
 | `object` | `type`, `instance`, `name`, and `tag` (the message-bus tag) are required. `units` is a BACnet engineering-unit name. `commandable="true"` gives the object a priority array and lets present-value be written; every output must have it. `min` and `max` limit a written analog value. A multi-state object lists its `state` texts |
-| `stale-after` | Seconds without a value before an object reports a fault (default 30; 0 turns it off) |
+| `stale-after` | Seconds without a value before an object reports a fault (default 150; 0 turns it off). Keep it well above 60: an I/O module without the image's patch repeats a steady value only once a minute |
 | `pull-endpoint`, `pub-endpoint` | The message bus, when it is not the one in `message-bus` |
 
 `cm_otsim_bacnet.py --check <config.xml>` validates the settings and prints the

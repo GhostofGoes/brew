@@ -2025,7 +2025,7 @@ run.
   (`modbus_master_plugin.py`; `plant.yaml` `poll_ms` sets the cycle: 100 ms
   on plc-brewhouse, plc-cellar, and plc-packaging, 250 ms on plc-utilities
   and plc-power), and ot-sim
-  `9dc33047` pushes an update for every Modbus write request, changed or not,
+  `15ce846f` pushes an update for every Modbus write request, changed or not,
   which its io module sends to the federate's endpoint at the next step. So no
   PLC heartbeat tag is needed; a VM run must still confirm it. The power and
   building federates follow a point's last write and otherwise their own
@@ -2735,7 +2735,7 @@ uploaded.
    build headless, with strucpp pinned at `fcccfbdf`, and the ZIPs are
    committed through Git LFS. The
    OpenPLC Editor (4.3.3 or later, as the runtime reports in
-   `/api/capabilities`) stays optional. The ZIP must carry:
+   `/api/capabilities`; runtime 4.4 asks for 4.3.5) stays optional. The ZIP must carry:
    - `generated.cpp`, `generated.hpp`, and `generated_debug.cpp`
    - `defines.h`, with the real `PROGRAM_MD5`
    - `strucpp_runtime/include/`
@@ -2977,14 +2977,34 @@ routed but ignored, and the start view opens instead.
   - ot-sim's example OpenDSS federate needs `opendssdirect.py ~=0.8.4`: it
     opens terminal 0, and version 0.9 fails with `Invalid terminal index
     (0)`. The range's own power model does not do that and uses `~=0.9.4`.
-  - The Go build downloads a newer Go toolchain (a dependency needs Go 1.25 or
-    later), so an offline image build must pre-seed that toolchain or vendor
-    the modules.
+  - Build only the Go modules the range runs (cpu, modbus, logic, and telnet).
+    `make install` also builds sunspec, whose rule installs a tool at its latest
+    version and with it a newer Go toolchain. noble's Go 1.22 builds the four;
+    the image sets `GOTOOLCHAIN=local`, so a module that asks for more fails the
+    build. An offline build must pre-seed the Go module cache.
+  - A constraints list holds the version of every Python package, because
+    ot-sim itself pins only `helics`.
   - The systemd unit puts both `/usr/local/bin` and the venv `bin`
     (`/opt/otsim-venv/bin`) on `PATH`, because the CPU module finds the other
     modules through `PATH`.
   - A root XML comment before `<ot-sim>` makes the C++ DNP3 module reject the
     config ("missing root 'ot-sim' element").
+  - Import `helics` before `zmq` in one process: both ask for `libzmq.so.5`, and
+    libhelics needs symbols that only its own copy exports.
+  - opendnp3 reached its end of life on 2022-09-01 and gets no fixes. It stays
+    because ot-sim is built on it, and its DNP3 ports are reachable only inside
+    the range.
+- **Values on the message bus.** The I/O module publishes every value on each
+  HELICS step. Upstream sends an unchanged value only on every 60th step, which
+  is one minute here, so the image build patches the module
+  (`FULL_STATUS_STEPS = 1`). ot-sim's Modbus server keeps what a client wrote
+  until the next value comes. Without the patch, a write that the simulation
+  refuses or limits read back as accepted for about 50 s in a lab, and a
+  restarted Modbus module took 57 s to serve the right values (with the patch,
+  1 s and 2 s). The BACnet module calls a value stale after 150 s, so a missing
+  patch would not put its steady points in fault. The ot-sim commit that the
+  range used before (`9dc33047`) also logged every value, about 1.7 GB a day on
+  a device with 76 tags.
 - **CPU API.** Bound to `127.0.0.1:9101` on every device
   ([§10.1](#101-zones-and-conduits-purdue-model--isaiec-62443)).
 - **Configs.** The phenix `ot-sim` app generates
@@ -3252,6 +3272,7 @@ the design keeps committed values out of running experiments where it can:
 | Vendor persona (per technician: Guacamole password, TOTP key, EWS password) | Generated per experiment (the first technician's in `secrets.json`, the others' in `vendor.json`, 0600) and rendered as `ridgeline.env` for dmz-jump, ews, and vendor-ws | The committed `topology/phenix-injects/guacamole/ridgeline.env` is a fallback for runs without the app |
 | WireGuard private keys | Generated per experiment at configure | The scenario's fixed-seed keys are public in the repository and are replaced unless `wireguardKeys: scenario` |
 | FUXA seed password `123456` | FUXA's own default | Changed by the provisioning script on first boot |
+| SSH host keys and the machine id | Made once, when an image is built | The images are public, so the private host keys are too, and every VM of one image has the same keys and machine id. Accepted for the range: no client that it configures checks a host key, and no service in it goes by the machine id. A fix has to run before `ssh.service` on the first boot, and needs a booted VM to prove it |
 | OpenSearch (ground truth), the event API, HELICS | No authentication | MGMT only, reached from the host through cc tunnels ([§15.3](#153-topology-modules-and-variants)); out of bounds for exercises |
 
 This is the classic OT attack path (vendor credential → jump host → EWS →
@@ -4021,7 +4042,7 @@ exists, and it never assumes a fixed `localhost` port.
 |---|---|---|---|
 | `cm-openplc` | noble minbase | OpenPLC v4.3.2 runtime (native install) and the build toolchain (the runtime compiles uploads on the VM); the topology injects the provisioning script and unit | Program ZIPs are built outside the image by `plc/common/build_zip.sh` (the ci ZIP by `plc/plc-cellar/build_zip.sh`). No v3 image: the spike chose v4 |
 | `cm-fuxa` | noble minbase | Node 22, FUXA pinned by commit (the v1.3.6 release), drivers installed into `server/node_modules` at build, where FUXA loads them from (`modbus-serial@8.0.19`, `node-opcua@2.149.0`, `node-snap7@1.0.9`, `node-bacnet@0.2.4`), `fuxa.service`, Wazuh agent; the topology injects the project-import script and its unit | Used by scada-fuxa and bas-fuxa |
-| `cm-otsim` | noble minbase | Pinned `patsec/ot-sim` built from source (pyzmq built from source, C++ DNP3 module, the E2E DNP3 master, the Go toolchain download), HELICS, systemd unit; the app renders the nftables MGMT policy. BACpypes3 and pydantic sit in the venv of ot-sim's Python modules for the BACnet module, which the app injects ([§16](#16-new-and-extended-software)) | Replaces the prebuilt focal image, which has no service unit. One image for every ot-sim node, DNP3 included ([§12.3](#123-ot-sim-field-devices)) |
+| `cm-otsim` | noble minbase | Pinned `patsec/ot-sim` built from source (pyzmq built from source, C++ DNP3 module, the E2E DNP3 master, the four Go modules the range runs), HELICS, systemd unit; the app renders the nftables MGMT policy. BACpypes3 and pydantic sit in the venv of ot-sim's Python modules for the BACnet module, which the app injects ([§16](#16-new-and-extended-software)) | Replaces the prebuilt focal image, which has no service unit. One image for every ot-sim node, DNP3 included ([§12.3](#123-ot-sim-field-devices)) |
 | `cm-sim` | noble minbase, 16G | HELICS 3.6 + pyhelics, OpenDSSDirect.py (`~=0.8.4`), SimPy, cherrymountain_sim, cm-viz with its vendored three.js and `websockets` 15 ([§15.10](#1510-white-cell-3d-view-cm-viz)), chrony, nftables. The models do not use CoolProp or pvlib, and SciPy, PackMLpy, and `ht` are needed only by the tests ([§9.6](#96-implementation-status-and-validation)). Single-node OpenSearch 3.9 (ground truth, security plugin off) and Grafana 12 with the OpenSearch data source plugin, started only where the app injects `ground-truth.env` (sim-ctl in full and lite) | Built |
 | `cm-historian` | noble minbase | InfluxDB 2 OSS, Telegraf, Grafana, Mosquitto, Wazuh agent | |
 | `cm-desktop` | noble mingui | The Xubuntu desktop, Chromium (kiosk; from the xtradeb PPA, pinned to `chromium*` only, because Debian's package no longer installs on noble), WireGuard tools, protonuke, Wazuh agent | Role injections: HMI, corp, vendor, analyst |
@@ -4062,14 +4083,18 @@ exists, and it never assumes a fixed `localhost` port.
   image (purpose, base, contents, build, used by, pinned versions), added in
   the same change as the image config. The hooks check each config against the
   phenix `Image` schema, run shellcheck on every `INSTALL_*` script, and run
-  `systemd-analyze` on the units those scripts write. vmdb2 renders the scripts
-  with Jinja2 and runs them with `sh -ec`, which is dash, so the lint checks
-  them as dash, rejects `{{`, `{%`, and `{#`, and checks that `script_order`
+  `systemd-analyze` on the units and drop-ins those scripts write. vmdb2
+  renders the scripts with Jinja2 and runs them with `sh -ec`, which is dash,
+  so the lint checks them as dash, rejects `{{`, `{%`, and `{#`, and checks that `script_order`
   names every script and that a `mingui` image installs a desktop (`phenix
   config create` does not add one; only `phenix image create` does). The
-  `POSTBUILD_*` scripts are phenix defaults and are skipped.
-- **Pins.** `OTSIM_REF` in `cm-otsim` is ot-sim commit `9dc33047`, the one the
-  spike and the integration test built. `CM_REF` in `cm-sim` names a commit of
+  `POSTBUILD_*` scripts are copies of phenix defaults and are skipped; the
+  Images workflow warns when a copy differs from the phenix it builds with
+  (`tools/ci/check_image_defaults.py`).
+- **Pins.** `OTSIM_REF` in `cm-otsim` is ot-sim commit `15ce846f`, which the
+  integration test's image builds too (the `otsim-noble` spike ran `9dc33047`).
+  pip constraints lists hold every package of the venvs in `cm-otsim`,
+  `cm-openplc`, and `cm-ews`. `CM_REF` in `cm-sim` names a commit of
   this repository, and `CM_SIM_TREE` and `CM_VIZ_TREE` the git tree ids of the
   two packages (`sim/cherrymountain_sim`, `viz/cherrymountain_viz`) at it. The
   pin trails a commit that changes either package by one: a second commit moves all three, and `tests/soc/test_image_python.py`
@@ -4632,11 +4657,12 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
 - **BACnet module tests (the `cm-bacnet-tests` hook).** `tests/bacnet` runs
   the ot-sim BACnet module against a real BACpypes3 client and real ZeroMQ
   sockets on loopback: values that follow the message bus, commands at several
-  priorities and relinquishing, every refused write, stale values, Who-Is, and
-  a Who-Is forwarded by a BBMD. The app's `test_bacnet.py` checks that the
-  module loads every `bacnet` element the app renders. Run once by hand: the
-  whole loop with a HELICS broker, the building federate, and ot-sim's own I/O
-  module ([topology/phenix-injects/otsim/README.md](../topology/phenix-injects/otsim/README.md)).
+  priorities and relinquishing, every refused write, stale values, COV
+  subscriptions, Who-Is, and a Who-Is forwarded by a BBMD. The app's
+  `test_bacnet.py` checks that the module loads every `bacnet` element the app
+  renders. Run once by hand: the whole loop with a HELICS broker, the building
+  federate, and ot-sim's own I/O module
+  ([topology/phenix-injects/otsim/README.md](../topology/phenix-injects/otsim/README.md)).
 - **Brand tests (the `cm-brand-tests` hook).** `tests/brand` runs the brand
   scripts of the screens that cannot be booted here against stand-ins, and
   checks what the topologies inject ([§15.11](#1511-brand)).
@@ -4754,7 +4780,7 @@ TheHive case-management spike, a no, is in
 | OpenPLC v4 | Go (v4). Docker only | ZIP contents, headless build, plugin configs, memory ([§12.1](#121-openplc-v4-runtime-v3-fallback)); the v4 Modbus map ([§12.5](#125-addressing-conventions-high-off-by-one-risk)) | VM reboot, and VM RAM (in Docker the full programs peak at 360 MiB) |
 | FUXA | Go, with changes | Drivers are separate npm packages installed at image build, project replace semantics, secure flow ([§12.2](#122-fuxa-two-instances)) | A 10-minute soak |
 | ot-sim on noble | Go: noble for every node, DNP3 included | Build recipe pins ([§12.3](#123-ot-sim-field-devices)); focal fallback retired | ot-sim under systemd, a VM image |
-| BACnet | Go: the module scope holds | FUXA connect needs a Who-Is ([§8.1](#81-spaces-equipment-and-bacnet-devices)) | The ot-sim BACnet module on a VM (it is tested offline, [§16](#16-new-and-extended-software)), COV |
+| BACnet | Go: the module scope holds | FUXA connect needs a Who-Is ([§8.1](#81-spaces-equipment-and-bacnet-devices)) | The ot-sim BACnet module on a VM (it is tested offline, COV included, [§16](#16-new-and-extended-software)) |
 | BBMD | Go, with more ACL rules than assumed. Round 2: a real FUXA 1.3.5 reads device 3003 through the BBMDs behind the stateful ACL, on VyOS and on a Linux router | BBMD nodes and rules ([§10.3](#103-conduit-matrix-default-deny-stateful-logged), [§10.4](#104-protocol-map), [§11](#11-node-inventory-and-resources)); rule 3 is optional; the `broadcastAddress` alternative ([§8.1](#81-spaces-equipment-and-bacnet-devices)) | BBMD on `ot-svc` itself under systemd, foreign-device registration, FUXA on the BAS side |
 | Malcolm | Go. Capture works with two fixes. Round 2: a pcap in `pcap/upload` reaches OpenSearch as Zeek logs and Suricata alerts in 142 s with four setup steps | Capture requirements and the upload setup ([§14](#14-blue-team-monitoring)), sizing with both profiles ([§11](#11-node-inventory-and-resources)) | A real `cm-malcolm` VM with live capture, NetBox, Strelka |
 | IPsec + DNP3 through VyOS | Go, using phenix as is. The build is VyOS rolling | Image and conduit notes ([§10.3](#103-conduit-matrix-default-deny-stateful-logged), [§15.7](#157-images)) | ot-sim DNP3 across the tunnel (a link-status stub was used) |
@@ -4944,7 +4970,7 @@ lists everything that is left to do.
 | ntp app label mode overrides per-host settings | App mode only, every host listed (§15.2) |
 | VyOS is a moving rolling build, not 1.5, and phenix's IPsec template had an `esp-group` typo | Record the build used; keep the fork's `ike-group` fix, with which the rendered config commits at boot with an AES-256/SHA-1 SA; set `key-exchange ikev2` to avoid the IKEv1 deprecation warning |
 | VyOS NIC ordering (seen in the fork's wind-plant CI) | Use a current rolling build, which orders NICs by PCI slot to match phenix's `eth<index>`, without the old NIC patch; SoH `startupDelay` |
-| ot-sim build on noble needs `pyzmq` built from source (the wheel's libzmq collides with HELICS's and segfaults the I/O module) and downloads a Go toolchain | Both are in the image recipe (§12.3); an offline build must pre-seed the Go toolchain |
+| ot-sim build on noble needs `pyzmq` built from source (the wheel's libzmq collides with HELICS's and segfaults the I/O module) and must not run `make install` for the Go modules (it fetches a tool and a Go toolchain at their latest versions) | Both are in the image recipe (§12.3); an offline build must pre-seed the Go module cache |
 | FUXA secure-mode provisioning needs sign-in and a password change before project import | Boot script flow in §12.2, verified unattended. The project upload must include the FuxaServer device |
 | SoH capture scenario attaches monitor VMs to MGMT | Separate scenario; reserved 172.16.30.0/24; limited `captureHosts` |
 | Image configs upserted through `topology/phenix-configs/` (inferred, undocumented) | Keep them in `images/` and build with `phenix image build` |
@@ -4955,7 +4981,7 @@ lists everything that is left to do.
 | Serial: the socat link has no baud pacing, so loss and timing say nothing about a real RS-485 bus. phenix PR #130's QEMU-socket serial app fails when a VM is redeployed ([§15.2](#152-apps)) | Stay on the current serial app, which carries ot-sim's own Modbus RTU. PR #130 needs the fixes of its row in [§16](#16-new-and-extended-software) first; the spike's patch is `spikes/serial/pr130-serial.patch`. Modbus TCP remains the fallback |
 | The phenix `vrouter` app cannot log, set a syslog target, write IKEv2 `key-exchange`, or give each router its own NTP source; it filters only the `forward` chain; it takes only integer netem loss | `cm-vyos-config.sh` does the first four after boot, isp-rtr boots first, the 1 % loss replaces 0.1 %, and `netcheck` reports router-local traffic as unfiltered. Upstream follow-ups in §16. The script is unverified on VyOS until a VM run |
 | Hardened systemd units are verified offline only | A seccomp emulation of the unit sandboxes checks them; it found that every HELICS federate died under `cm-federate@.service` (no `AF_NETLINK` for `getifaddrs`; `sched_setscheduler` and `mbind` are in the filtered `@resources`) and that `cm-bbmd.service` killed the BBMD at import (readline calls `setfsuid`), both fixed. A later review found four more of the kind, also fixed: `cm-wazuh-provision.service` filtered `setpriority`, which PAM calls in every `runuser`, and lacked the `@pkey` calls of the dashboard's Node 18 tool; `cm-guacamole.service` had no `HOME`, without which the Docker CLI under `ProtectHome` does not find its compose plugin; `fuxa.service` hid the directory where FUXA's OPC UA client keeps its certificates; and `cm-malcolm-provision` read `/proc/meminfo`, which `ProcSubset=pid` hides. The first VM run checks `DynamicUser` with `StateDirectory`, read-only paths, `MemoryDenyWriteExecute`, and `ProcSubset=pid` on `fuxa.service`, the federate units, and the Wazuh provisioning unit's Java tools at runtime, because `systemd-analyze` cannot |
-| `CM_REF` in `cm-sim` trails `sim/` changes (`OTSIM_REF` is pinned to the tested ot-sim `9dc33047`) | It did trail once: with that image the cellar and packaging federates stopped at their first step. `cm-sim` now records the tree ids of the two packages (`sim/cherrymountain_sim`, `viz/cherrymountain_viz`) at `CM_REF`, and a test fails from the commit after a change to either until the pin and the ids move (`tests/soc/test_image_python.py`) |
+| `CM_REF` in `cm-sim` trails `sim/` changes (`OTSIM_REF` is pinned to ot-sim `15ce846f`) | It did trail once: with that image the cellar and packaging federates stopped at their first step. `cm-sim` now records the tree ids of the two packages (`sim/cherrymountain_sim`, `viz/cherrymountain_viz`) at `CM_REF`, and a test fails from the commit after a change to either until the pin and the ids move (`tests/soc/test_image_python.py`) |
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |
 | Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `f4e4ceb`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; the OPC UA namespace index 2 and the S7 tag types the full FUXA projects assume, against the range's own PLCs; the new SCORCH runs; and the five PLC programs against their field devices |
 | plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; and the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, which the operator does and no program |
@@ -4983,7 +5009,7 @@ lists everything that is left to do.
 | `vendor-ws` brings its WireGuard tunnel up at boot (`boot: true`), so the tunnel rules 100201, 100204, and 100205 fire at every experiment start | Decided by the range owner: the tunnel stays up from boot. Expect those three rules at every experiment start; set `boot: false` on vendor-ws to change it |
 | FUXA writes to plc-brewhouse through an anonymous OPC UA session, which the app's OPC UA profile gives the operator role (the runtime's default for an anonymous session is viewer, so FUXA could not write at all) | Decided by the range owner: kept, as many plants run. Any host that reaches port 4840 can write the brewhouse's tags, and the conduit matrix limits who can. A named OPC UA account for FUXA would close it |
 | Chromium on the desktops comes from the third-party xtradeb PPA, pinned to `chromium*` (Debian 13's package no longer installs on noble, and Ubuntu's is a snap) | Decided by the range owner: Chromium stays. The HMI stations' kiosk supervisor (`cm-kiosk`, [§15.9](#159-operations)) signs the operator in by driving Chromium over its remote-debugging pipe, which is the one sign-in path seen working against a real FUXA server; Firefox has no such pipe, so Firefox ESR would mean writing and proving that sign-in again. The cost is one third-party source at image build time, limited by the pin to `chromium*`, and none at run time: a built image carries the browser |
-| Two image-build risks could not be checked without a build: no `policy-rc.d` stops package scripts from starting daemons in the build chroot, and `systemd-networkd-wait-online` is not masked as the images repository masks it (a possible two-minute boot delay) | Watch the first build and the first boot; mask the unit in each `INSTALL_*` if the delay shows |
+| Two image-build risks: no `policy-rc.d` stops package scripts from starting daemons in the build chroot, and `systemd-networkd-wait-online` is not masked as the images repository masks it (a possible two-minute boot delay) | Checked in the logs of the twelve image builds: `systemctl` sees the chroot and ignores every start that a package script asks for, so no `policy-rc.d` is needed. On noble, neither `systemd-networkd` nor its wait-online unit is enabled in the images. The two desktops enable `NetworkManager-wait-online`, and NetworkManager leaves their wired NICs alone by noble's default. No image has booted on a phenix host yet: if a boot waits, mask the unit in that `INSTALL_*` |
 | Ground truth is stamped with the wall clock, with the simulated time beside it, because simulated timestamps left the dashboard empty by default | Decided in review; change `groundtruth.py`'s timestamp to use simulated time |
 
 ## 20. Licensing

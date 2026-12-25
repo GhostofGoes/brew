@@ -72,8 +72,13 @@ DEFAULT_PULL: Final[str] = "tcp://127.0.0.1:1234"
 DEFAULT_PUB: Final[str] = "tcp://127.0.0.1:5678"
 DEFAULT_PORT: Final[int] = 47808
 #: Seconds to wait before exiting after a failed start, so the CPU module's
-#: restart loop (which has no delay of its own) does not spin.
+#: restart loop, whose own delay starts at one second, does not spin.
 RESTART_PAUSE_S: Final[float] = 5.0
+#: Seconds without a Status before an object reports a fault. images/cm-otsim.yml
+#: patches ot-sim's I/O module to repeat every value on each step. Without the
+#: patch it repeats a steady value only on every 60th, which is one minute here,
+#: so this stays well above 60: a missing patch must not put every object in fault.
+STALE_AFTER_S: Final[float] = 150.0
 #: The largest magnitude a BACnet Real (IEEE 754 single) holds. Until a
 #: federate publishes a value, HELICS gives the I/O module -1e49 for it, which
 #: is no measurement and does not fit.
@@ -163,8 +168,8 @@ class BacnetConfig(BaseModel):
     device_name: str = Field(min_length=1)
     pull_endpoint: str = DEFAULT_PULL
     pub_endpoint: str = DEFAULT_PUB
-    #: Seconds without a Status before an object reports a fault; 0 turns it off.
-    stale_after_s: float = Field(default=30.0, ge=0.0)
+    #: See STALE_AFTER_S; 0 turns it off.
+    stale_after_s: float = Field(default=STALE_AFTER_S, ge=0.0)
     objects: tuple[ObjectConfig, ...]
 
     @field_validator("endpoint")
@@ -672,7 +677,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001 - report it and let the CPU module restart us
         # BACpypes3 itself keeps retrying a bind that fails (an address that
         # is not on the NIC yet), so this is something unexpected. The CPU
-        # module starts the module again at once: pace it.
+        # module starts the module again after a second at first: pace it.
         print(
             f"[{config.name}] [ERROR] stopped: {type(exc).__name__}: {exc}",
             file=sys.stderr,

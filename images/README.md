@@ -8,7 +8,14 @@ change that adds an image config.
 Each file is the stored form of an image (what `phenix config get image/<name>`
 prints). The `POSTBUILD_*` scripts in them are verbatim copies of the defaults
 that `phenix image create` adds (`src/go/api/image/constants.go`), so the lint
-hooks skip them. Only the `INSTALL_*` script of each image is ours.
+hooks skip them. Only the `INSTALL_*` script of each image is ours. phenix
+changes a default now and then, and a copy does not follow it. The Images
+workflow warns when they differ. With a checkout of the phenix fork beside this
+repository, this command prints the difference:
+
+```shell
+python3 tools/ci/check_image_defaults.py ../sceptre-phenix/src/go/api/image/constants.go images/cm-*.yml
+```
 
 Every image is Ubuntu 24.04 (noble), qcow2, built from the
 `us.archive.ubuntu.com` mirror with the `main restricted universe multiverse`
@@ -70,7 +77,7 @@ phenix image inject-miniexe /usr/local/bin/miniccc <dir>/<name>.qc2
 The lint hooks (see `prek.toml`) check these files against the sceptre-phenix
 `Image` schema, run shellcheck on every `INSTALL_*` script, and run
 `systemd-analyze verify` plus an exposure limit on the units those scripts
-write.
+write. A drop-in for a package's unit is verified too, on a stub of that unit.
 
 How phenix runs the scripts, which every `INSTALL_*` script must allow for:
 
@@ -85,15 +92,20 @@ How phenix runs the scripts, which every `INSTALL_*` script must allow for:
   shell variable as `$NAME`.
 - The chroot has `/proc`, `/sys`, `/dev`, and the build host's `/run`, and the
   host's `resolv.conf`. No systemd runs in it: `systemctl enable` and
-  `disable` work, and `start` does nothing.
+  `disable` work. The package scripts' `start` does nothing, because
+  `systemctl` sees the chroot ("Running in chroot, ignoring"). A script that
+  looks for systemd itself, in `/run` or `/proc`, finds the build host's when
+  the host has one, as OpenPLC's `install.sh` does.
 - With `-c`, vmdb2 keeps the debootstrapped root with the `packages` list
   installed in `<dir>/<name>.tar` and starts the next build from it. Delete
   that file after a change to `packages`.
 
 The image lint hook checks the first three points and the `mingui` packages.
 Build in the phenix container: `xubuntu-desktop` recommends Ubuntu's `firefox`
-package, which installs a snap through the host's snapd when the build host
-has one (`/run/snapd.socket`), and skips it when it has none.
+and `thunderbird` packages, which install a snap through the host's snapd when
+the build host has one (`/run/snapd.socket`), and skip it when it has none. On
+the runner of the Images workflow, which has one, the snaps land on the runner
+and not in the image.
 
 **Or build it for arm64.** `tools/arm64/build.sh <name> <dir>` builds
 `<dir>/<name>-arm64.qc2` from the same config, for an arm64 phenix host (such
@@ -201,15 +213,16 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   that speak BACnet/IP, the DER gateway (`rtu-der`, a FEP with a DNP3
   outstation), and the utility DNP3 master.
 - **Base:** the shared noble `minbase` image plus the ot-sim build
-  dependencies, 10 GB disk. The build dependencies are purged at the end;
-  `libczmq4`, `libzmq5`, and `libxml2` stay.
+  dependencies, 10 GB disk. At the end `cmake`, `git`, Go, `g++`, and the
+  `-dev` packages of the libraries are purged. `gcc` with `libc6-dev`, `make`,
+  and `pip` stay, and so do `libczmq4`, `libzmq5`, and `libxml2`.
 - **Contents:**
   - ot-sim built from source and installed under `/usr/local`, with the recipe
     the `otsim-noble` spike verified (DESIGN.md 12.3): the C message bus, the
     C++ DNP3 module (opendnp3 3.1.2) and the end-to-end DNP3 master
     `ot-sim-e2e-dnp3-master` (`-DBUILD_E2E=ON`; pydnp3 does not build on
-    noble), the Go cpu, modbus, logic, and other modules, and the Python
-    modules.
+    noble), the Go cpu, modbus, logic, and telnet modules, which are the ones
+    the range runs, and the Python modules.
   - A venv at `/opt/otsim-venv` with `helics` and the ot-sim Python package,
     with `pyzmq` rebuilt from source (`--no-binary`) against the system
     libzmq. The build fails if the wheel's bundled libzmq survives.
@@ -222,17 +235,20 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
     ([topology/phenix-injects/otsim/README.md](../topology/phenix-injects/otsim/README.md)), so
     a change to the module needs no image rebuild.
 - **Build:** the commands above, with `<name>` set to `cm-otsim`. The build
-  needs network access: it clones ot-sim, downloads the opendnp3 archives, and
-  lets the Go command download the newer toolchain a module needs
-  (`GOTOOLCHAIN=auto`). An offline build must pre-seed that toolchain and the
-  module cache.
+  needs network access: it clones ot-sim and downloads the opendnp3 archives,
+  the Go modules, and the Python packages. noble's own Go builds the four Go
+  modules, and `GOTOOLCHAIN=local` fails the build when one asks for a newer Go.
 - **Used by:** every ot-sim node: the rio-* devices, glycol-chiller, the
   FIELD-PWR devices, rtu-der, utility-derms, and the bas-* devices (ci:
   `rio-cellar`).
-- **Pinned versions:** `OTSIM_REF=9dc33047ff9fb474e61c8931c7dac7bf98df38ef`
-  (the commit the spike and the integration test built), `helics==3.6.1`, the
-  `pyzmq` version ot-sim's package resolves, `bacpypes3==0.1.0`, and
-  `pydantic==2.14.4`.
+- **Pinned versions:** `OTSIM_REF=15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da`,
+  `helics==3.6.1`, `bacpypes3==0.1.0`, and `pydantic==2.14.4`. A constraints
+  list in the script holds every other package that pip puts in the venv
+  ([Python packages](#python-packages)).
+- **Patched:** the I/O module sends every value on each HELICS step
+  (`FULL_STATUS_STEPS = 1`). At this commit it would send an unchanged value only
+  on every 60th step, and a Modbus write that the simulation refuses would read
+  back as accepted until then (DESIGN.md 12.3).
 
 ## cm-openplc
 
@@ -245,8 +261,9 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 - **Contents:**
   - `openplc-runtime` cloned to `/opt/openplc-runtime` and installed with
     `install.sh --native`.
-  - `openplc-runtime.service`, the unit that `install.sh` writes when systemd
-    is running (it does not in the image-build chroot).
+  - `openplc-runtime.service`, in the place of the unit that `install.sh`
+    writes when it finds systemd (on the runner of the Images workflow it does,
+    in the phenix container it does not).
   - `cmake` from noble (3.28, the least `install.sh` takes; without it
     `install.sh` downloads one from GitHub without a checksum), and `git`, `zip`,
     and `unzip` for the provisioning script. The build fails if `install.sh` did
@@ -261,9 +278,9 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   `plc-utilities`, `plc-power`) in lite and full; `plc-cellar` in ci.
 - **Pinned versions:** `OPENPLC_REF=v4.3.2` (a tag of
   `Autonomy-Logic/openplc-runtime`), checked against its commit
-  `9fb5e1a29b574806f5aea3a4e78202c7a5d658ee` so a moved tag fails the build. Whether `install.sh --native` works in the
-  build chroot is marked `TODO(verify)`; the retired `openplc-v4` spike ran the
-  same install in a container.
+  `9fb5e1a29b574806f5aea3a4e78202c7a5d658ee` so a moved tag fails the build. A
+  constraints list in the script holds the packages of the runtime's four venvs
+  ([Python packages](#python-packages)).
 
 ## cm-fuxa
 
@@ -315,8 +332,24 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 - **Used by:** `ot-svc`, `bas-bbmd`, and (as `cm-svc-protonuke.qc2`)
   `inet-traffic`.
 - **Pinned versions:** `bacpypes3==0.1.0` (the version of `cm-otsim`),
-  `pydantic==2.14.4`, and the Wazuh agent (see
+  `pydantic==2.14.4` with the four packages it brings, and the Wazuh agent (see
   [Wazuh agent](#wazuh-agent)).
+
+## Python packages
+
+The `INSTALL_*` scripts of `cm-otsim`, `cm-openplc`, and `cm-ews` write a pip
+constraints list to `/tmp/constraints.txt`: one line for each package that a
+venv gets, those that come along with another package included. Without it two
+builds on different days differ, because ot-sim, BAC0, asyncua, and OpenPLC's
+requirements files pin little. `cm-svc` has one pip line, which names them all.
+The lists were resolved for Python 3.12 on amd64 and arm64.
+
+To move a package, change its line and let `uv pip compile --python-version 3.12`
+say whether the whole list still resolves. A package that the list lacks still
+installs, at the version of the day, so compare the "Successfully installed"
+lines of the build log with the list. `tools/netcheck/tests/test_image_configs.py`
+checks the form of the lists, and that they agree with the versions on the pip
+lines.
 
 ## Wazuh agent
 
@@ -554,10 +587,12 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   `wireshark`, `tshark`, `mbpoll`, `polkitd`, `jq`, `python3-pip` and pydantic
   2.14.4 (pip), `python3-venv`, `zip`, `unzip`, `gnupg`, and `rsyslog`, 28 GB disk.
 - **Contents:**
-  - OpenPLC Editor 4.3.4, the Linux AppImage unpacked to `/opt/openplc-editor`
-    (no FUSE) with a launcher that passes `--no-sandbox`.
+  - OpenPLC Editor 4.3.5, the Linux AppImage unpacked to `/opt/openplc-editor`
+    (no FUSE) and readable for every account, with a launcher that names that
+    directory (`APPDIR`) and passes `--no-sandbox`.
   - Chromium from the xtradeb PPA, the same way as in `cm-desktop`, for the
-    FUXA editor and the OpenPLC REST UI.
+    FUXA editor and the OpenPLC REST UI. It is the default browser: Xubuntu's
+    `firefox` and `thunderbird`, which on noble only ask for a snap, are purged.
   - Wireshark and `mbpoll`, and a venv `/opt/ews-venv` with BAC0, pymodbus, and
     asyncua (whose command line tools `uals`, `uaread`, `uawrite`, and `uacall`
     stand in for an OPC UA client).
@@ -577,8 +612,10 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     `cm-desktop`.
 - **Build:** the commands above, with `<name>` set to `cm-ews`.
 - **Used by:** `ews`.
-- **Pinned versions:** OpenPLC Editor `4.3.4` (SHA-256 `27718205...124cdd2`),
-  `BAC0==2026.7.25`, `pymodbus==3.16.2`, `asyncua==2.1.0`, the Wazuh agent
+- **Pinned versions:** OpenPLC Editor `4.3.5` (SHA-256 `cced27c8...57b4f4`),
+  `BAC0==2026.7.25` with `bacpypes3==0.1.0`, `pymodbus==3.16.2`,
+  `asyncua==2.1.0`, and what these bring
+  ([Python packages](#python-packages)), the Wazuh agent
   `4.14.10-1` (Chromium as in `cm-desktop`). `opcua-client` is not used: its current release needs
   Python 3.14, and noble has 3.12.
 

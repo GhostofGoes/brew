@@ -83,8 +83,8 @@ spec:
       # asyncua, and xrdp for the vendor's Guacamole session. The topology injects the
       # vendor account setup (phenix-injects/ews/).
       export DEBIAN_FRONTEND=noninteractive
-      OPENPLC_EDITOR_VERSION=4.3.4
-      OPENPLC_EDITOR_SHA256=27718205309d7fe91a01d7b6d6a075768b13bb76fbaf236b6275a59dc124cdd2
+      OPENPLC_EDITOR_VERSION=4.3.5
+      OPENPLC_EDITOR_SHA256=cced27c878bdf992363cff4048a13a877c2f9adcb0676ca73ad54aabb357b4f4
       apt-get update
       apt-get install -y --no-install-recommends gnupg jq mbpoll polkitd python3 python3-pip python3-venv rsyslog tshark unzip wireshark xorgxrdp xrdp zip
       # pydantic 2 for the range's own scripts on this image (they run with the
@@ -133,19 +133,52 @@ spec:
       cat > /etc/chromium.d/cm-range <<'EOF'
       export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --disable-gpu --disable-dev-shm-usage --password-store=basic --disable-features=Translate"
       EOF
+      # Xubuntu's own browser and mail program, firefox and thunderbird, are stubs on
+      # noble that ask for a snap the image does not have. They go, and Chromium takes
+      # their place behind the menu's Web Browser entry and every link. An xrdp session
+      # may read only /etc/xdg, so both copies of the Xfce default change.
+      apt-get purge -y firefox thunderbird
+      for name in x-www-browser gnome-www-browser; do
+        update-alternatives --install "/usr/bin/$name" "$name" /usr/bin/chromium 200
+      done
+      for helpers in /etc/xdg/xfce4/helpers.rc /etc/xdg/xdg-xubuntu/xfce4/helpers.rc; do
+        sed -i -e 's/^WebBrowser=.*/WebBrowser=chromium/' -e '/^MailReader=/d' "$helpers"
+        grep -q '^WebBrowser=chromium$' "$helpers"
+      done
+      test "$(readlink -f /usr/bin/x-www-browser)" = "$(readlink -f /usr/bin/chromium)"
 
-      # Engineering tools in one venv. BAC0 brings its own BACpypes3; asyncua has the
-      # OPC UA command line tools (uals, uaread, uawrite, uacall).
+      # Engineering tools in one venv. BAC0 does not pin its BACpypes3, so the image
+      # does; asyncua has the OPC UA command line tools (uals, uaread, uawrite, uacall).
+      # The constraints hold what these four bring with them, so that two builds get
+      # the same packages.
       python3 -m venv /opt/ews-venv
-      /opt/ews-venv/bin/pip install --no-cache-dir "BAC0==2026.7.25" "pymodbus==3.16.2" "asyncua==2.1.0"
+      cat > /tmp/constraints.txt <<'EOF'
+      aiosqlite==0.22.1
+      anyio==4.16.0
+      cffi==2.1.1
+      colorama==0.4.6
+      cryptography==50.0.2
+      idna==3.20
+      pycparser==3.12
+      python-dateutil==4.0.0
+      python-dotenv==1.2.4
+      pytz==2026.6
+      sortedcontainers==2.4.0
+      typing-extensions==4.16.0
+      tzdata==2026.6
+      EOF
+      /opt/ews-venv/bin/pip install --no-cache-dir -c /tmp/constraints.txt \
+        "BAC0==2026.7.25" "bacpypes3==0.1.0" "pymodbus==3.16.2" "asyncua==2.1.0"
+      rm -f /tmp/constraints.txt
       for tool in mbpoll tshark; do
         command -v "$tool"
       done
       install -d -m 0755 /usr/local/lib/cm-ews /etc/cherrymountain /opt/cherrymountain/ews/programs
 
-      # OpenPLC Editor: the Linux AppImage, unpacked so it needs no FUSE. Electron's
-      # sandbox needs a setuid helper, so the launcher passes --no-sandbox (the range
-      # desktops log in as root).
+      # OpenPLC Editor: the Linux AppImage, unpacked so it needs no FUSE. The launcher
+      # turns off Electron's sandbox (--no-sandbox): Electron refuses to start with it
+      # as root, the console's account, and for the technicians it needs a setuid
+      # helper, which the unpacked copy does not have.
       curl -fsSL -o /tmp/openplc-editor.AppImage "https://github.com/Autonomy-Logic/openplc-editor/releases/download/v$OPENPLC_EDITOR_VERSION/OpenPLC.Editor-$OPENPLC_EDITOR_VERSION.AppImage"
       echo "$OPENPLC_EDITOR_SHA256  /tmp/openplc-editor.AppImage" | sha256sum -c -
       chmod 0755 /tmp/openplc-editor.AppImage
@@ -153,11 +186,23 @@ spec:
       /tmp/openplc-editor.AppImage --appimage-extract > /dev/null
       mv /tmp/squashfs-root /opt/openplc-editor
       rm -f /tmp/openplc-editor.AppImage
+      # --appimage-extract makes every directory 0700 root, and the vendor's
+      # technicians have ordinary accounts.
+      chmod -R a+rX /opt/openplc-editor
+      # APPDIR: without it AppRun looks for its first argument next to itself, finds
+      # no file --no-sandbox, and starts /open-plc-editor, which does not exist.
       cat > /usr/local/bin/openplc-editor <<'EOF'
       #!/bin/sh
+      export APPDIR=/opt/openplc-editor
       exec /opt/openplc-editor/AppRun --no-sandbox "$@"
       EOF
       chmod 0755 /usr/local/bin/openplc-editor
+      runuser -u nobody -- test -x /opt/openplc-editor/open-plc-editor
+      runuser -u nobody -- test -r /opt/openplc-editor/resources/app.asar
+      if ldd /opt/openplc-editor/open-plc-editor | grep 'not found'; then
+        echo "the OpenPLC Editor lacks a shared library" >&2
+        exit 1
+      fi
       cat > /usr/share/applications/openplc-editor.desktop <<'EOF'
       [Desktop Entry]
       Type=Application
@@ -320,6 +365,8 @@ spec:
       [Unit]
       Description=miniccc
       [Service]
+      User=root
+      Environment=HOME=/root
       ExecStart=/opt/minimega/bin/miniccc -v=false -serial /dev/virtio-ports/cc -logfile /var/log/miniccc.log
       [Install]
       WantedBy=multi-user.target
