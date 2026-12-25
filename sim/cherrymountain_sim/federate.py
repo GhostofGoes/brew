@@ -89,10 +89,11 @@ NOISE_SIGMA: dict[str, float] = {
 #: least this many federate seconds, counts as silent (Federate.silent). Every
 #: federate publishes each period, so a silent one has ended or is cut off.
 SILENT_AFTER_S: float = 10.0
-#: Exit status of a federate that failed in a running federation, or that a
-#: running federation refused. Its unit does not start it again
-#: (RestartPreventExitStatus): HELICS 3.6.1 lets nobody back in, and a refused
-#: start also makes the broker drop the federate that had joined first.
+#: Exit status of a federate that failed in a running federation, that a running
+#: federation refused, or whose name the broker still holds for an earlier start.
+#: Its unit does not start it again (RestartPreventExitStatus): HELICS 3.6.1 lets
+#: nobody back in, and a start that a running federation refused also makes the
+#: broker drop the federate that had joined first.
 EXIT_NO_REJOIN: int = 3
 #: Subscription key -> (Environment field, multiplier).
 INPUT_BINDINGS: dict[str, tuple[str, float]] = {
@@ -832,7 +833,7 @@ def build(hcfg: HelicsConfig, name: str) -> Federate:
 
 
 class NoRejoinError(RuntimeError):
-    """This federate has no place in the running federation any more."""
+    """This federate has no place in the federation any more."""
 
 
 def _publish(
@@ -889,6 +890,10 @@ def run(
     except h.HelicsException as exc:
         if "already in initialization mode" in str(exc):
             raise NoRejoinError(f"the running federation refused {name}") from exc
+        if "duplicate federate name" in str(exc):
+            # It had joined and then died while the federation formed. The broker
+            # keeps its place for good, so the federation cannot form any more.
+            raise NoRejoinError(f"the broker still waits for an earlier {name}") from exc
         raise
 
     pubs = {
