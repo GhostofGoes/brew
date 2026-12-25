@@ -244,10 +244,11 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 - **Pinned versions:** `OTSIM_REF=15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da`,
   `helics==3.6.1`, `bacpypes3==0.1.0`, and `pydantic==2.14.4`. A constraints
   list in the script holds every other package that pip puts in the venv
-  ([Python packages](#python-packages)). From this ot-sim commit on, the I/O
-  module sends a value only when it changed, and every value on each 60th step.
-  So a reader that calls a quiet value old has to wait well over a minute; the
-  BACnet module waits 150 s.
+  ([Python packages](#python-packages)).
+- **Patched:** the I/O module sends every value on each HELICS step
+  (`FULL_STATUS_STEPS = 1`). At this commit it would send an unchanged value only
+  on every 60th step, and a Modbus write that the simulation refuses would read
+  back as accepted until then (DESIGN.md 12.3).
 
 ## cm-openplc
 

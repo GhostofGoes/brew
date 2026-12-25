@@ -2516,7 +2516,7 @@ uploaded.
    build headless, with strucpp pinned at `fcccfbdf`, and the ZIPs are
    committed through Git LFS. The
    OpenPLC Editor (4.3.3 or later, as the runtime reports in
-   `/api/capabilities`) stays optional. The ZIP must carry:
+   `/api/capabilities`; runtime 4.4 asks for 4.3.5) stays optional. The ZIP must carry:
    - `generated.cpp`, `generated.hpp`, and `generated_debug.cpp`
    - `defines.h`, with the real `PROGRAM_MD5`
    - `strucpp_runtime/include/`
@@ -2758,13 +2758,22 @@ routed but ignored, and the start view opens instead.
     modules through `PATH`.
   - A root XML comment before `<ot-sim>` makes the C++ DNP3 module reject the
     config ("missing root 'ot-sim' element").
-- **Values on the message bus.** From the pinned commit on, the I/O module
-  publishes a value only when it changed, and all of them on every 60th HELICS
-  step, which is one minute here. Before, it published every value on each step,
-  and the modules logged about 1.7 GB a day on each device. A module that
-  restarts while the simulation runs therefore waits up to a minute for the
-  values that do not change, and the BACnet module calls a value stale after
-  150 s, not 30 s.
+  - Import `helics` before `zmq` in one process: both ask for `libzmq.so.5`, and
+    libhelics needs symbols that only its own copy exports.
+  - opendnp3 reached its end of life on 2022-09-01 and gets no fixes. It stays
+    because ot-sim is built on it, and its DNP3 ports are reachable only inside
+    the range.
+- **Values on the message bus.** The I/O module publishes every value on each
+  HELICS step. Upstream sends an unchanged value only on every 60th step, which
+  is one minute here, so the image build patches the module
+  (`FULL_STATUS_STEPS = 1`). ot-sim's Modbus server keeps what a client wrote
+  until the next value comes. Without the patch, a write that the simulation
+  refuses or limits read back as accepted for about 50 s in a lab, and a
+  restarted Modbus module took 57 s to serve the right values (with the patch,
+  1 s and 2 s). The BACnet module calls a value stale after 150 s, so a missing
+  patch would not put its steady points in fault. The ot-sim commit that the
+  range used before (`9dc33047`) also logged every value, about 1.7 GB a day on
+  each device.
 - **CPU API.** Bound to `127.0.0.1:9101` on every device
   ([§10.1](#101-zones-and-conduits-purdue-model--isaiec-62443)).
 - **Configs.** The phenix `ot-sim` app generates

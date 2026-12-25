@@ -349,6 +349,10 @@ Until these land, the derived phenix container installs the forked
   and `cm-ews` have
   ([images/README.md](../images/README.md#python-packages)), and a lockfile for
   FUXA would fix them.
+- **HELICS 3.7.** Its Python wheel is not out (3.6.1 is the newest on PyPI). Test
+  it when it is: 3.7.1 limits the symbols that its bundled ZeroMQ exports, which
+  may end the source build of pyzmq in `cm-otsim`. ot-sim's `setup.py` has to
+  allow the version too (it asks for `helics~=3.6.1`).
 - **SSH host keys and machine ids of the images.** They are made at build time,
   so all VMs of one image share them, and the published images show them
   ([§13](DESIGN.md#13-vendor-remote-access)). A fix removes the host keys at the
