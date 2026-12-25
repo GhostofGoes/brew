@@ -20,6 +20,7 @@ import pytest
 import st_engine
 import yaml
 
+from cherrymountain_sim.crew import CrewSettings
 from cherrymountain_sim.federate import (
     HelicsConfig,
     ScenarioEvent,
@@ -29,6 +30,8 @@ from cherrymountain_sim.federate import (
 )
 from cherrymountain_sim.packaging import (
     AMBIENT_PSIA,
+    BBL_PER_KEG,
+    BOTTLES_PER_BBL,
     BOWL_RESERVE_S,
     CONVEYORS,
     FILLER_AIR_PSIG,
@@ -568,7 +571,7 @@ def test_the_conveyor_eyes_show_where_the_bottles_wait() -> None:
 def test_the_wash_heater_holds_its_band_in_the_shift_and_is_off_after_it() -> None:
     """The wash water read 160 degF whenever the heater was on. The PLC switches
     it off at 175, so it drew 12 kW day and night."""
-    rig = Rig(BEFORE_SHIFT)
+    rig = Rig(BEFORE_SHIFT, kegs_per_shift=0)  # kegs for as long as the shift lasts
     rig.no_random_jams()
     rig.scan(3600)  # the shift, and time to heat the tank up
     kw: list[float] = []
@@ -659,6 +662,74 @@ def test_the_line_operator_stops_the_line_when_the_shift_ends() -> None:
     assert all(rig.state(m) == State.STOPPED for m in MACHINES)
     rig.scan(3600)
     assert rig.pressed == [RESET, START, STOP]  # and the line stays stopped
+
+
+def test_the_shifts_order_is_one_bright_tank() -> None:
+    """A shift of 8.5 hours filled bottles and kegs at 15 bbl an hour, so it emptied a
+    30 bbl tank in two hours and ended when its time was up, waiting for beer. What it
+    packages now is what a fermenter leaves in a bright tank after its yeast is dumped."""
+    s = PackagingSettings()
+    fed = build(HelicsConfig.load(FULL), "packaging")
+    assert isinstance(fed, PackagingFederate)
+    assert (fed.settings.bottles_per_shift, fed.settings.kegs_per_shift) == (s.bottles_per_shift, s.kegs_per_shift)
+    bottled, kegged = s.bottles_per_shift / BOTTLES_PER_BBL, s.kegs_per_shift * BBL_PER_KEG
+    racked = 30.0 * (1 - CrewSettings().rack_leave_pct / 100.0)
+    assert bottled + kegged == pytest.approx(racked, abs=0.5)
+    # and the bottles take well under the shift, with an hour of jams
+    assert s.bottles_per_shift / SPECS["filler"].rate_bpm + 60 < 8.5 * 60
+
+
+@pytest.mark.parametrize("plc", [True, False], ids=["panel", "built-in"])
+def test_a_shift_ends_when_its_order_is_filled(plc: bool) -> None:
+    """The rinser gets no more glass than the shift's order and the keg washer no more
+    kegs. When the last bottle is packed the crew stops the line, hours before the shift
+    is over, and does not start it again that day."""
+    rig = Rig(BEFORE_SHIFT, bottles_per_shift=600, kegs_per_shift=4)
+    rig.no_random_jams()
+    step = rig.scan if plc else lambda n: [rig.fed.step(1.0) for _ in range(n)]
+    step(2 * 60 + 14 * 60)
+    assert rig.fed.shift_kegs == 4 and rig.state("kegger") == State.SUSPENDED
+    assert rig.fed.machines["kegger"].stop_reason == STOP_STARVED
+    assert rig.state("filler") == State.EXECUTE
+    step(20 * 60)
+    machines = rig.fed.machines
+    assert machines["rinser"].processed == 600 and rig.fed.shift_kegs == 4
+    lost = sum(machines[m].defective for m in ("filler", "labeler"))
+    assert rig.fed.shift_bottles == 600 - lost > 580  # the line ran empty first
+    assert all(rig.state(m) == State.STOPPED for m in MACHINES)
+    step(3600)
+    assert all(rig.state(m) == State.STOPPED for m in MACHINES)
+    assert rig.pressed == ([RESET, START, STOP] if plc else [])
+
+
+def test_the_line_runs_again_for_whoever_starts_it_after_the_order() -> None:
+    """Overtime from the HMI gets glass and kegs: the order is the crew's own limit."""
+    rig = Rig(BEFORE_SHIFT, bottles_per_shift=60, kegs_per_shift=1)
+    rig.no_random_jams()
+    rig.scan(15 * 60)
+    assert rig.pressed == [RESET, START, STOP] and rig.state("filler") == State.STOPPED
+    rig.start_line()
+    rig.scan(10 * 60)
+    assert rig.state("filler") == rig.state("kegger") == State.EXECUTE
+    assert rig.fed.shift_glass > 200 and rig.fed.shift_kegs > 2
+    assert rig.pressed == [RESET, START, STOP]
+
+
+def test_the_shift_starts_when_there_is_beer_on_line() -> None:
+    """Nobody starts the line on an empty bright tank. It starts once a tank is on line,
+    waits for the next one if that runs out, and is stopped at the end of the shift."""
+    rig = Rig("2026-07-14T14:10:00")
+    rig.fed.apply_input("cellar/beer.tank_empty", 1.0)
+    rig.scan(300)
+    assert rig.pressed == [] and all(rig.state(m) == State.STOPPED for m in MACHINES)
+    rig.fed.apply_input("cellar/beer.tank_empty", 0.0)
+    rig.scan(60)
+    assert rig.pressed == [RESET, START] and rig.state("filler") == State.EXECUTE
+    rig.fed.apply_input("cellar/beer.tank_empty", 1.0)
+    rig.scan(300)
+    assert rig.pressed == [RESET, START] and rig.state("filler") != State.STOPPED
+    rig.scan(600)
+    assert rig.pressed == [RESET, START, STOP]
 
 
 def test_nobody_starts_the_line_on_a_day_without_a_shift() -> None:

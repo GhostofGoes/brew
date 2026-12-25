@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from cherrymountain_sim.federate import HelicsConfig, build
-from cherrymountain_sim.packaging import PackagingFederate
+from cherrymountain_sim.packaging import STOP_STARVED, PackagingFederate
 from cherrymountain_sim.packml import (
     COMMANDS,
     STATE_COMPLETE,
@@ -72,13 +72,15 @@ def test_random_commands_only_make_legal_transitions() -> None:
 
 
 def test_packaging_shift_is_legal_and_produces() -> None:
-    """A packaging shift: the line fills bottles, jams hold and clear, and
-    every machine's transitions are legal (power loss included)."""
+    """A packaging shift: the line fills bottles and the shift's kegs, jams hold and
+    clear, and every machine's transitions are legal (power loss included)."""
     fed = build(HelicsConfig.load(FULL), "packaging")
     assert isinstance(fed, PackagingFederate)
     fed.clock = fed.clock.model_copy(
         update={"start": fed.clock.start.replace(hour=5, minute=55)}
     )
+    # bottles for as long as the shift lasts, so the line still runs at the end
+    fed.settings = fed.settings.model_copy(update={"bottles_per_shift": 0})
     for i in range(3 * 3600):
         if i == 3600:
             fed.handle_message(
@@ -96,6 +98,11 @@ def test_packaging_shift_is_legal_and_produces() -> None:
         if i == 5460:
             fed.apply_input("power/bus.pkg.energized", True)
         fed.step(1.0)
+        if i == 3000:
+            # a machine that runs has no stop reason: the keg line kept "operator" from
+            # before its start for as long as it ran
+            kegger = fed.machines["kegger"]
+            assert kegger.executing and kegger.stop_reason == 0
     assert fed.bottles_total > 3000
     assert float(fed.output_value("beer.draw_gpm")) > 0
     for m in fed.machines.values():
@@ -105,10 +112,9 @@ def test_packaging_shift_is_legal_and_produces() -> None:
     assert (State.ABORTED, State.CLEARING) in labeler
     oee = fed.oee()
     assert 0.5 < oee["oee"] <= 1.0
-    # a machine that runs has no stop reason: the keg line kept "operator" from
-    # before its start for as long as it ran
-    kegger = fed.machines["kegger"]
-    assert kegger.executing and kegger.stop_reason == 0
+    # the bottles still run when the kegs are done
+    assert fed.shift_kegs == fed.settings.kegs_per_shift
+    assert kegger.pml.state == State.SUSPENDED and kegger.stop_reason == STOP_STARVED
 
 
 def test_a_machine_jams_by_the_time_it_works_not_by_the_calendar() -> None:

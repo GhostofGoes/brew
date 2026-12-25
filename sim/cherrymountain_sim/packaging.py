@@ -18,6 +18,12 @@ Until the PLC writes, a built-in operator runs the packaging shift
 (``shift_start`` to ``shift_end`` on weekdays), clears jams, and recovers from
 power loss with legal PackML commands only (Abort, Clear, Reset, Start).
 
+A shift packages one bright tank of beer (``bottles_per_shift`` and
+``kegs_per_shift``). The line starts once there is beer on line. When the glass for
+the shift is through the rinser, or its kegs are filled, that machine has no more
+material and suspends, starved; when the last bottle is packed too, the crew stops
+the line. Whoever starts it after that gets as much material as there is beer for.
+
 **Fill level and net contents** (DESIGN.md §18A). Each bottle's fill is drawn
 from a normal distribution around the filler's target. The fill-level
 inspector rejects a bottle whose fill is more than the NIST Handbook 133
@@ -238,6 +244,11 @@ class PackagingSettings(BaseModel):
     shift_start: str = "06:00"
     shift_end: str = "14:30"
     shift_weekdays: list[int] = [0, 1, 2, 3, 4]
+    #: The shift's order, in empty bottles and in kegs: the 28 bbl that a racked
+    #: fermenter leaves in a bright tank, half bottled (14.5 bbl) and half kegged
+    #: (13.5 bbl). With a 0 in one of them the line packages that until the shift ends.
+    bottles_per_shift: int = Field(default=4800, ge=0)
+    kegs_per_shift: int = Field(default=27, ge=0)
     #: Seconds the line operator takes to notice a line that stopped during
     #: the shift and start it again at the panel. 0: the operator only starts
     #: the line at the start of the shift and stops it at the end.
@@ -335,6 +346,11 @@ class PackagingFederate(Federate):
     panel_release_t: float
     panel_next_t: float
     panel_presses: int
+    #: Bottles into the rinser and kegs into the washer since the shift began.
+    shift_glass: int
+    shift_kegs: int
+    #: The shift's order is filled.
+    shift_done: bool
     #: The operator has a shift to end: set when one starts, cleared once the
     #: line is at rest after it.
     shift_open: bool
@@ -370,6 +386,9 @@ class PackagingFederate(Federate):
         self.panel_release_t = 0.0
         self.panel_next_t = 0.0
         self.panel_presses = 0
+        self.shift_glass = 0
+        self.shift_kegs = 0
+        self.shift_done = False
         self.shift_open = False
         self.shift_up = False
         self.line_down_since = None
@@ -513,13 +532,15 @@ class PackagingFederate(Federate):
         upstream = self.buffers[i]
         downstream = self.buffers[i + 1]
         while True:
-            starved = i > 0 and upstream.level < 1
+            starved = self._starved(m)
             blocked = (
                 i < len(BOTTLE_LINE) - 1 and downstream.level >= downstream.capacity
             )
             if self._works(m, starved, blocked) and m.one_done():
                 if i > 0:
                     yield upstream.get(1)
+                else:
+                    self.shift_glass += 1
                 m.processed += 1
                 if self.rng.random() < m.spec.reject or (
                     m.name == "filler" and not self._fill_accepted()
@@ -556,7 +577,8 @@ class PackagingFederate(Federate):
     def _kegger(self) -> Generator[simpy.Event, Any, None]:
         m = self.machines["kegger"]
         while True:
-            if self._works(m) and m.one_done():
+            if self._works(m, self._starved(m)) and m.one_done():
+                self.shift_kegs += 1
                 self.wash_f += (WASH_COLD_F - self.wash_f) * WASH_KEG_L / WASH_TANK_L
                 m.processed += 1
                 if self.rng.random() < m.spec.reject:
@@ -565,11 +587,35 @@ class PackagingFederate(Federate):
                     self.kegs += 1
             yield self.env.timeout(1.0)
 
+    def _starved(self, m: Machine) -> bool:
+        """Whether a machine has nothing to work on: no bottle in the buffer before
+        it. The rinser and the keg washer get theirs from the crew, which loads no
+        more than the shift's order until it has stopped the line."""
+        s = self.settings
+        if m.name == "kegger":
+            return self.shift_open and 0 < s.kegs_per_shift <= self.shift_kegs
+        i = BOTTLE_LINE.index(m.name)
+        if i > 0:
+            return self.buffers[i].level < 1
+        return self.shift_open and 0 < s.bottles_per_shift <= self.shift_glass
+
     # -- the operator ------------------------------------------------------------------
+
+    def _working(self) -> bool:
+        """True while the crew keeps the line up: in the shift, from when there is beer
+        on line until the shift's order is filled and the last bottle is packed."""
+        in_shift = self._shift()
+        if in_shift and not self.shift_done:
+            loaded = all(self._starved(self.machines[n]) for n in ("rinser", "kegger"))
+            if loaded and all(b.level < 1 for b in self.buffers[1:-1]):
+                self.shift_done = True
+                LOG.info("packaging: the shift's order is filled, %d bottles and %d kegs", self.shift_bottles, self.shift_kegs)
+        beer = self.input("cellar/beer.tank_empty", 0.0) < 0.5
+        return in_shift and not self.shift_done and (self.shift_up or beer)
 
     def _shift(self) -> bool:
         """True during the shift. The first time in a day's shift, the shift's
-        bottle count starts again."""
+        counts start again."""
         s = self.settings
         now = self.now
         start = tuple(int(x) for x in s.shift_start.split(":"))
@@ -580,7 +626,8 @@ class PackagingFederate(Federate):
         day = now.date().isoformat()
         if in_shift and day not in self.shift_days:
             self.shift_days.add(day)
-            self.shift_bottles = 0
+            self.shift_bottles = self.shift_glass = self.shift_kegs = 0
+            self.shift_done = False
             self.shift_open = True
             self.shift_up = False
             self.line_down_since = None
@@ -609,15 +656,16 @@ class PackagingFederate(Federate):
 
     def _panel(self, powered: bool) -> None:
         """The line operator at the panel, while the PLC drives the line: start
-        the line when the shift starts, stop it when the shift ends, and start
-        it again when it has stood stopped for ``operator_react_s`` during the
-        shift (after a power cut, or a Stop nobody at the line asked for)."""
+        the line when the shift starts, stop it when its order is filled or the
+        shift ends, and start it again when it has stood stopped for
+        ``operator_react_s`` before that (after a power cut, or a Stop nobody at
+        the line asked for)."""
         if self.panel_cmd and self.t >= self.panel_release_t:
             self.panel_cmd = 0
-        in_shift = self._shift()
+        working = self._working()
         if self.panel_cmd or self.t < self.panel_next_t:
             return
-        if not in_shift:
+        if not working:
             if not self.shift_open:
                 return
             if all(m.pml.state in _AT_REST for m in self.machines.values()):
@@ -625,6 +673,7 @@ class PackagingFederate(Federate):
             else:
                 self._press(Command.STOP)
             return
+        self.shift_open = True
         want = self._line_wants() if powered else None
         if want is None:
             self.line_down_since = None
@@ -639,10 +688,12 @@ class PackagingFederate(Federate):
             self._press(want)
 
     def _operator(self) -> None:
-        in_shift = self._shift()
+        working = self._working()
         powered = self.powered
-        self.product_open = in_shift and powered
-        if not (in_shift and powered) or self.wash_f >= WASH_OFF_F:
+        self.shift_open = working
+        self.shift_up = self.shift_up or any(m.executing for m in self.machines.values())
+        self.product_open = working and powered
+        if not (working and powered) or self.wash_f >= WASH_OFF_F:
             self.heater = False
         elif self.wash_f < WASH_ON_F:
             self.heater = True
@@ -651,7 +702,7 @@ class PackagingFederate(Federate):
             # stops leaves 0 in every output: the machines' speeds too.
             m.speed_sp = m.spec.rate_bpm
             st = m.pml.state
-            if not in_shift or not powered:
+            if not working or not powered:
                 if st not in (
                     State.STOPPED,
                     State.STOPPING,
@@ -679,15 +730,10 @@ class PackagingFederate(Federate):
         last = len(BOTTLE_LINE) - 1
         for m in self.machines.values():
             st = m.pml.state
-            if (
-                st == State.SUSPENDED
-                and m.stop_reason in (STOP_STARVED, STOP_BLOCKED)
-                and m.name in BOTTLE_LINE
-            ):
-                i = BOTTLE_LINE.index(m.name)
-                starved = i > 0 and self.buffers[i].level < 1
+            if st == State.SUSPENDED and m.stop_reason in (STOP_STARVED, STOP_BLOCKED):
+                i = BOTTLE_LINE.index(m.name) if m.name in BOTTLE_LINE else last
                 blocked = i < last and self.buffers[i + 1].level >= self.buffers[i + 1].capacity
-                if not (starved or blocked):
+                if not (self._starved(m) or blocked):
                     m.apply(Command.UNSUSPEND)
             elif st == State.HELD and m.stop_reason in SELF_CLEARING:
                 cause = self._fault(m)

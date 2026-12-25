@@ -3126,6 +3126,9 @@ variants:
         seed: 7
         shift_start: "06:00"
         shift_end: "14:30"
+        # A shift's order: one bright tank of beer, half in bottles (DESIGN.md §3.1).
+        bottles_per_shift: 4800
+        kegs_per_shift: 27
       power:
         demand_target_kw: 180  # the design value, as DEMAND_DESIGN in plc-power
         bess_min_soc_pct: 50
