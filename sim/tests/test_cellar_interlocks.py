@@ -194,7 +194,7 @@ def test_a_dose_reaches_the_beer_of_the_selected_fermenter_alone(plant: Cellar) 
     assert all(fvs[u].state.hop_extract <= x for u, x in before.items())  # type: ignore[union-attr]
     c.put("CEL.DHS.XC01.SEL", 2)
     c.put("CEL.DH.XC01.CMD", 1)
-    for _ in range(100):
+    while c.get("CEL.DH.XC01.CMD"):  # plc-cellar clears it when the dose is in
         c.run(1)
         draw = max(draw, c.model.hop_purge_slpm)
     assert draw > 0 and c.get("CEL.DHS.KS01.WHY") == 2 and c.get("CEL.DHS.XC01.SEL") == 0

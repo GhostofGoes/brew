@@ -1142,7 +1142,10 @@ def test_the_dose_goes_to_the_selected_fermenter_and_needs_a_selection_each_time
 
     b.scan(2, CEL_DHS_XC01_SEL=3, CEL_DH_XC01_CMD=1)
     assert manifold() == [0, 0, 1, 0]
-    b.scan(400, CEL_DHS_XC01_SEL=4)  # for the next dose, not for this one
+    b.scan(1, CEL_DHS_XC01_SEL=4)  # for the next dose, not for this one
+    while b.plc.get("CEL_DH_XS01_STEP") == 1:
+        b.scan()  # the purge
+    b.scan(100)
     assert manifold() == [0, 0, 1, 0] and b.plc.get("CEL_DH_XV02_CMD") == 1
     b.scan(20, CEL_VSL_ZS03_CLEAR=0)  # the CIP line goes on: the dose waits
     assert manifold() == [0] * 4 and b.plc.get("CEL_DH_XV02_CMD") == 0 and b.plc.get("CEL_DHS_KS01_WHY") == 4
