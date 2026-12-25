@@ -622,7 +622,8 @@ flowchart LR
     fermentation. Beer in stage 2 or 3 that reads 7 °P or more for a minute goes
     back to stage 1: a brew has gone in on top of it. The four recipe values are the operator's, within the setpoint limits.
     With `AUTO` clear, the fermenter's setpoints are the operator's again. Beer
-    the program did not see being filled (after a start of the PLC) is taken as
+    the program did not see being filled (after a start of the PLC, or of
+    rio-cellar, whose density meter and side probe then both read 0) is taken as
     crashed when it is under 60 °F and as starting its rest otherwise, so a
     restart during a rest repeats it, and one early in a crash warms the beer
     for another rest. The ci program has no profile.
@@ -4634,7 +4635,8 @@ SCORCH run that clears the evidence stores without a restart.
   a federate that was killed, refuses the one that is started again with
   `duplicate federate name detected`, and waits for the lost one for good: health
   stays `starting`. A restart of the broker alone does not help either, because
-  the federates that joined the old one do not join the new one.
+  the federates that joined the old one do not join the new one. This was seen
+  with the range's federates, and not tried with an ot-sim device.
 
   So a federate that failed in a running federation, or was refused, ends with
   exit status 3, and its unit does not start it again. If that is the weather
@@ -4667,8 +4669,9 @@ SCORCH run that clears the evidence stores without a restart.
   From its start until the federation runs, a field device serves 0 for every
   point. What the PLCs do with these zeros was seen with the five compiled
   programs and the federates in one process: no CO₂ shutoff latches, plc-power
-  opens no feeder, and the packaging line runs again in seconds. A CIP wash in
-  progress is held, because its return flow is gone, and its panel is empty.
+  opens no feeder, and the packaging line runs again in seconds. plc-cellar takes
+  each fermenter's stage from the beer that it now finds. A CIP wash in
+  progress is held, because its return flow and its route are gone.
 - *Stale values and quality.* Modbus has no quality flag. OpenPLC's master
   keeps the last input value on a lost RIO link (`keep-last-value`), and peer
   reads go to 0 (`set-to-zero`); FUXA keeps the last value of a BACnet tag
