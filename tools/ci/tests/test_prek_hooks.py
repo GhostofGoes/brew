@@ -8,6 +8,7 @@ change there breaks the suite with no sign before CI.
 from __future__ import annotations
 
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -75,12 +76,26 @@ def test_a_change_runs_the_suites_that_read_the_file(path: str) -> None:
     assert set(READERS[path]) <= runs, f"not run for {path}: {sorted(set(READERS[path]) - runs)}"
 
 
+def directories(name: str) -> list[str]:
+    """The directories that a suite gives to pytest."""
+    return [arg for arg in HOOKS[name]["entry"].split()[1:] if (ROOT / arg).is_dir()]
+
+
 @pytest.mark.parametrize("name", SUITES)
 def test_a_suite_runs_for_its_own_directories(name: str) -> None:
-    directories = [arg for arg in HOOKS[name]["entry"].split()[1:] if (ROOT / arg).is_dir()]
-    assert directories, f"{name} names no directory of tests"
-    for directory in directories:
+    assert directories(name), f"{name} names no directory of tests"
+    for directory in directories(name):
         assert re.search(HOOKS[name]["files"], f"{directory}/test_x.py"), f"{name} does not run for {directory}/"
+
+
+def test_every_test_file_is_in_a_suite() -> None:
+    """A test file outside the suites runs nowhere, and nobody sees it fail. The spikes
+    are finished experiments, so theirs is left out."""
+    listed = subprocess.run(["git", "ls-files", "*test_*.py"], cwd=ROOT, capture_output=True, text=True, check=True)
+    files = [path for path in listed.stdout.splitlines() if Path(path).name.startswith("test_")]
+    assert files
+    covered = ("spikes/", *(f"{directory}/" for name in SUITES for directory in directories(name)))
+    assert [path for path in files if not path.startswith(covered)] == []
 
 
 def test_the_test_group_is_the_suites() -> None:
