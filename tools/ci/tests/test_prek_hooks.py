@@ -68,6 +68,8 @@ READERS: dict[str, tuple[str, ...]] = {
     # The rules that this file and its neighbors check, and the pins of the SOC suite.
     "prek.toml": ("cm-ci-tests", "cm-soc-tests"),
     ".devcontainer/run.sh": ("cm-ci-tests",),
+    # test_image_packages.py compares its Node and Docker CLI with those of the images.
+    ".devcontainer/Dockerfile": ("cm-ci-tests", "cm-netcheck-tests"),
     ".github/workflows/images.yml": ("cm-ci-tests",),
     "README.md": ("cm-ci-tests",),
     "docs/DESIGN.md": ("cm-ci-tests",),
