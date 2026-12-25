@@ -1008,8 +1008,8 @@ alarm_rationale:
     response_time: 5m
   machine-jam:
     priority: low
-    cause: Fallen bottle, broken glass, or label stock fault at the machine
-    consequence: The machine stops; the line blocks or starves
+    cause: Fallen bottle, broken glass, label stock fault, or stuck keg at the machine
+    consequence: The machine stops; the line blocks or starves, or kegging stops
     action: Clear the jam with the machine in Maintenance mode, then reset
     response_time: 10m
   # -- utilities ------------------------------------------------------------------
@@ -1979,7 +1979,11 @@ areas:
           - { id: PACKML.DEFECTIVE, desc: Kegs rejected (wraps at 65535), io: kegger.defective, range: [0, 65535] }
           - { id: PACKML.STOP_REASON, desc: Keg washer/filler stop reason, io: kegger.stop_reason, range: [0, 99] }
           - { id: TT01.PV, desc: Keg wash water temperature, io: kegger.wash_temp_f, units: degF, range: [32, 212] }
-          - { id: YA01.PV, desc: Keg washer/filler jammed, io: kegger.jammed }
+          - id: YA01.PV
+            desc: Keg washer/filler jammed
+            io: kegger.jammed
+            alarms:
+              - { kind: state, limit: 1, delay: 30s, rationale: machine-jam, suppress: LINE.XS01.RUN }
           - { id: HS01.CMD, desc: Keg wash heater command, io: kegger.heater }
           - { id: PACKML.CMD, desc: Keg washer/filler PackML command (CntrlCmd), io: kegger.cmd, range: [0, 9] }
           - { id: PACKML.MODE_CMD, desc: Keg washer/filler mode command, io: kegger.mode_cmd, range: [0, 3] }

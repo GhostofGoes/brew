@@ -343,6 +343,18 @@ def test_bas_alarms_are_evaluated_by_fuxa(full_files: dict[str, str]) -> None:
     assert jam["suppress"] == "PKG.LINE.XS01.RUN"
 
 
+def test_every_machine_that_reports_a_jam_has_the_alarm(full: Plant, full_files: dict[str, str]) -> None:
+    """The keg washer/filler stood jammed without an alarm: the six on the bottling
+    line had one."""
+    jams = {t.name: t for t in full.tags if t.point == "jammed"}
+    assert len(jams) == 6 and "PKG.KEG.YA01.PV" in jams
+    alarms = {a["source"]: a for a in json.loads(full_files["alarms.json"])["alarms"]}
+    for name in jams:
+        alarm = alarms[name]
+        assert (alarm["kind"], alarm["limit"], alarm["delay_s"], alarm["priority"]) == ("state", 1.0, 30.0, "low")
+        assert alarm["cause"] == load_file(DEFAULT_PLANT).alarm_rationale["machine-jam"].cause
+
+
 # -- HELICS -------------------------------------------------------------------------
 
 
