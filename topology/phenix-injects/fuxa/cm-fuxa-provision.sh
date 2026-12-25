@@ -17,16 +17,20 @@
 #   POST /api/project -> admin only; replaces the project and restarts the
 #                        runtime, and leaves the users alone (they are in
 #                        users.fuxap.db, which only runtime start-up opens)
+#   GET  /api/getTagValue?ids=[...] -> admin only; [{id, value, ts}], ts the time
+#                        of the device's last poll (missing before the first)
 # An administrator is a user whose groups value is -1 or 255
 # (server/api/jwt-helper.js adminGroups). Any other signed-in user may write a
-# tag from a view and acknowledge alarms (server/runtime/index.js
-# isSocketWriteAuthorized; /api/alarmack asks for no group), but cannot open the
-# editor or call the project, users, settings, or device APIs. The operator
-# account is in FUXA's "Operator" group, 2.
+# tag from a view (server/runtime/index.js isSocketWriteAuthorized), but cannot
+# open the editor or call the project, users, settings, or device APIs. Who may
+# acknowledge an alarm is the alarm's own permission (server/runtime/alarms), and
+# an alarm without one can be acknowledged with no sign-in: fuxa/build_project.py
+# gives every alarm the "Operator" group, 2, which the operator account is in.
 # Re-running is safe: when the seeded password is rejected, the script signs
 # in with the range password instead; an operator account that already signs in
 # with the range password from the Operator group is left alone; and when FUXA
-# already holds the same devices and tags it does not post (and restart) again.
+# already holds the same devices and tags, and its runtime polls, it does not post
+# (and restart) again.
 # FUXA_EXPECT_DEVICES names the devices the import must produce (default: every
 # device of the file). Without FUXA_OPERATOR_PASSWORD no operator account is
 # made.
@@ -96,7 +100,7 @@ fi
 
 # --- the operator account --------------------------------------------------
 # A client that opens /home with no session is the guest: it sees the views, but
-# FUXA refuses its tag writes. The HMI kiosks sign in as this account themselves
+# FUXA refuses its tag writes and its alarm acknowledgements. The HMI kiosks sign in as this account themselves
 # (cm-kiosk, with the password the app puts in /etc/default/cm-kiosk-credentials),
 # and anyone else signs in by hand (the account icon in the header, or the dialog
 # that opens when a write is refused), then writes tags and acknowledges alarms.
@@ -185,20 +189,88 @@ sys.exit(0 if set(os.environ["CM_EXPECT"].split()) <= names else 1)
 PY
 }
 
+# The connection status tags of a project file (sysType 1 on FUXA's own device), one
+# "id name" to a line. FUXA keeps such a tag at the status of one device.
+status_tags() {
+  python3 - "${PROJECT}" <<'PY'
+import json, sys
+for dev in json.load(open(sys.argv[1])).get("devices", {}).values():
+    for tag in (dev.get("tags") or {}).values():
+        if tag.get("sysType") == 1:
+            print(tag["id"], tag["name"])
+PY
+}
+status_tags >"${WORK}/status-tags"
+
+# The live values of the status tags into $1 (administrators only).
+get_status() {
+  local ids
+  ids=$(python3 -c 'import json, sys; print(json.dumps([line.split()[0] for line in open(sys.argv[1])]))' "${WORK}/status-tags")
+  printf 'x-access-token: %s\n' "${TOKEN}" \
+    | curl -sS -m 10 -G -H @- --data-urlencode "ids=${ids}" "${FUXA}/api/getTagValue" -o "$1" 2>/dev/null
+}
+
+# The time of the last poll in a file of live values, 0 when there is none.
+last_poll() {
+  python3 -c '
+import json, sys
+try:
+    print(max(int(v.get("ts") or 0) for v in json.load(open(sys.argv[1]))))
+except (OSError, TypeError, ValueError, AttributeError):
+    print(0)' "$1"
+}
+
+# True when the runtime polls: the time of the last poll advances. FUXA serves a stored
+# project whether or not its runtime runs, and it polls its own device every second even
+# when no controller answers, so this says nothing about the controllers.
+runtime_polls() {  # tries
+  local first=0 now
+  if [ ! -s "${WORK}/status-tags" ]; then
+    log "the project has no connection status tag: cannot see whether the runtime polls"
+    return 0
+  fi
+  for _ in $(seq 1 "$1"); do
+    if get_status "${WORK}/status.json"; then
+      now=$(last_poll "${WORK}/status.json")
+      if [ "${first}" -gt 0 ] && [ "${now}" -gt "${first}" ]; then return 0; fi
+      if [ "${first}" = 0 ]; then first=${now}; fi
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# Which controllers answer, for the journal. One that is still booting is no failure.
+log_devices() {
+  [ -s "${WORK}/status.json" ] || return 0
+  log "device connections: $(python3 - "${WORK}/status-tags" "${WORK}/status.json" <<'PY'
+import json, sys
+names = dict(line.rstrip("\n").split(" ", 1) for line in open(sys.argv[1]))
+word = {5: "on", 3: "late"}
+print(", ".join(
+    f'{names[v["id"]].removesuffix(" Connection Status")} {word.get(v.get("value"), "off")}'
+    for v in json.load(open(sys.argv[2]))))
+PY
+)"
+}
+
 # A re-run with the same devices and tags already imported skips the POST, which
 # would replace the project and restart the FUXA runtime for nothing.
 if get_project "${WORK}/before.json" \
   && [ "$(devices_of "${WORK}/before.json" || true)" = "$(devices_of "${PROJECT}")" ] \
   && has_expected "${WORK}/before.json"; then
-  log "PASS: the project is already imported (devices: ${EXPECT}); not posting it again"
-  exit 0
+  if runtime_polls 15; then
+    log_devices
+    log "PASS: the project is already imported (devices: ${EXPECT}); not posting it again"
+    exit 0
+  fi
+  log "the project is already imported, but the runtime polls nothing: posting it again"
 fi
 
 log "POST /api/project (the runtime restarts)"
 # FUXA answers once its runtime has restarted with the new project. No answer means
 # the restart failed (the journal of fuxa.service says why), and the project is then
-# stored but nothing polls a device: say so, because the next run finds the stored
-# project and has no way to see that the runtime is dead.
+# stored but nothing polls a device.
 code=$(printf 'x-access-token: %s\n' "${TOKEN}" \
   | curl -sS -m 120 -o "${WORK}/post.out" -w '%{http_code}' \
     -H 'Content-Type: application/json' -H @- \
@@ -212,6 +284,11 @@ log "reading the project back (expecting: ${EXPECT})"
 for _ in $(seq 1 30); do
   sleep 2
   if get_project "${WORK}/after.json" && has_expected "${WORK}/after.json"; then
+    runtime_polls 15 || {
+      log "FAIL: the project is imported, but the runtime polls nothing (journalctl -u fuxa); restart fuxa.service before the next try"
+      exit 1
+    }
+    log_devices
     log "PASS: project imported, devices present: ${EXPECT}"
     exit 0
   fi

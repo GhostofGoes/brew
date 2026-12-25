@@ -31,6 +31,7 @@ import json
 import math
 import sys
 import textwrap
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -331,7 +332,8 @@ def build_alarm(alarm: PlantAlarm) -> dict[str, Any]:
 
 class ServerTag(BaseModel):
     """A tag of FUXA's own ``FuxaServer`` device (``type`` ``number`` or
-    ``string``, set by the batch engine script or the Batch view)."""
+    ``string``): set by the batch engine script or the Batch view, or by FUXA with
+    the connection status of a device (``sysType`` and ``memaddress``)."""
 
     id: str
     name: str
@@ -339,11 +341,14 @@ class ServerTag(BaseModel):
     type: Literal["number", "string"]
     init: str
     description: str
+    memaddress: str | None = None
+    sysType: int | None = None
     daq: TagDaq
 
 
 class ServerDevice(BaseModel):
-    """The ``FuxaServer`` device, with the batch engine's tags."""
+    """The ``FuxaServer`` device, with the connection status tags and the batch
+    engine's tags."""
 
     id: str
     name: str
@@ -352,6 +357,43 @@ class ServerDevice(BaseModel):
     property: dict[str, Any]
     polling: int
     tags: dict[str, ServerTag]
+
+
+#: ``TagSystemTypeEnum.deviceConnectionStatus`` (server/runtime/devices/fuxaserver).
+CONNECTION_STATUS: int = 1
+FUXA_SERVER_ID: str = "0"
+
+
+def connection_tags(devices: Iterable[FuxaDevice]) -> list[ServerTag]:
+    """One tag per device that FUXA keeps at the device's connection status: 0 off,
+    3 late, 5 on (server/runtime/devices/device.js ``ConnectionStatusEnum``), as FUXA's
+    editor makes them. cm-fuxa-provision reads them to see that the runtime polls."""
+    return [
+        ServerTag(
+            id=uid("t_", f"fuxa-server/{d.name}/connection"),
+            name=f"{d.name} Connection Status",
+            label=f"{d.name} Connection Status",
+            type="number",
+            init="",
+            description=f"FUXA's connection to {d.name} (0 off, 3 late, 5 on)",
+            memaddress=d.id,
+            sysType=CONNECTION_STATUS,
+            daq=TagDaq(enabled=False),
+        )
+        for d in devices
+    ]
+
+
+def server_device(tags: Iterable[ServerTag]) -> ServerDevice:
+    return ServerDevice(
+        id=FUXA_SERVER_ID,
+        name="FUXA Server",
+        enabled=True,
+        type="FuxaServer",
+        property={},
+        polling=1000,
+        tags={t.id: t for t in tags},
+    )
 
 
 class Project(BaseModel):
@@ -631,7 +673,6 @@ BATCH_SCRIPT_NAME: str = "cmBatchEngine"
 BATCH_RECIPE_CODE: str = "FOP"
 #: The tag that tells the builder the brewhouse PLC (and so the engine) is there.
 BATCH_PLC_STATE_TAG: str = "BH.BATCH.XS01.STATE"
-FUXA_SERVER_ID: str = "0"
 #: What the strike liquor loses to the pipe and the tun between the HLT and the
 #: grist (K). The simulation takes the same from the liquor
 #: (sim/cherrymountain_sim/brewhouse.py, STRIKE_LOSS_K), and a test holds the two equal.
@@ -1011,32 +1052,23 @@ def batch_tag_ids() -> dict[str, str]:
     return {t.name: uid("t_", f"fuxa-server/{t.name}") for t in BATCH_TAGS}
 
 
-def batch_server_device(recipe: BatchRecipe) -> ServerDevice:
-    """The ``FuxaServer`` device with the engine's tags. Restored tags keep the
+def batch_server_tags(recipe: BatchRecipe) -> list[ServerTag]:
+    """The engine's tags on the ``FuxaServer`` device. Restored tags keep the
     batch state across a FUXA restart (FUXA stores them as current values);
     historian tags also go to the DAQ store."""
     ids: dict[str, str] = batch_tag_ids()
-    tags: dict[str, ServerTag] = {}
-    for t in BATCH_TAGS:
-        init: str = recipe.name if t.key == "recipe" else ("0" if t.kind == "number" else "")
-        tags[ids[t.name]] = ServerTag(
+    return [
+        ServerTag(
             id=ids[t.name],
             name=t.name,
             label=t.label,
             type=t.kind,
-            init=init,
+            init=recipe.name if t.key == "recipe" else ("0" if t.kind == "number" else ""),
             description=t.label,
             daq=TagDaq(enabled=t.historian, changed=t.historian, interval=60, restored=t.persist),
         )
-    return ServerDevice(
-        id=FUXA_SERVER_ID,
-        name="FUXA Server",
-        enabled=True,
-        type="FuxaServer",
-        property={},
-        polling=1000,
-        tags=tags,
-    )
+        for t in BATCH_TAGS
+    ]
 
 
 #: The engine's own alarms: (tag key, FUXA severity, text). ISA-18.2 priority:
@@ -1175,9 +1207,8 @@ def build_plant_project(variant: str, host: str) -> Project:
     trended: frozenset[str] = frozenset(line["id"] for chart in charts for line in chart["lines"])
     hand_laid: frozenset[str] = frozenset(v["name"] for v in views)
     views += [build_device_view(d, tags, hand_laid) for d in plant.devices]
-    devices: dict[str, FuxaDevice | ServerDevice] = {
-        d.id: d for d in (convert_plant_device(d, trended) for d in plant.devices)
-    }
+    polled: list[FuxaDevice] = [convert_plant_device(d, trended) for d in plant.devices]
+    server_tags: list[ServerTag] = connection_tags(polled)
     project_alarms: list[dict[str, Any]] = [
         build_plant_alarm(a) for a in alarms.alarms if a.fuxa_tag_id in ids
     ]
@@ -1189,7 +1220,7 @@ def build_plant_project(variant: str, host: str) -> Project:
         recipe: BatchRecipe = load_batch_recipe()
         brewhouse: int = next((i for i, v in enumerate(views) if v["name"] == "Brewhouse"), -1)
         views.insert(brewhouse + 1, build_batch_view(recipe))
-        devices[FUXA_SERVER_ID] = batch_server_device(recipe)
+        server_tags = batch_server_tags(recipe) + server_tags
         project_alarms += build_batch_alarms()
         scripts.append(batch_script(recipe))
     names: list[str] = [v["name"] for v in views]
@@ -1200,7 +1231,7 @@ def build_plant_project(variant: str, host: str) -> Project:
     return Project(
         name=f"cherrymountain-{variant}-{host}",
         hmi={"layout": build_plant_layout(views), "views": views},
-        devices=devices,
+        devices={d.id: d for d in (*polled, server_device(server_tags))},
         alarms=project_alarms,
         charts=charts,
         scripts=scripts,
@@ -1229,7 +1260,7 @@ def build_project(variant: str, host: str = "scada-fuxa") -> Project:
     device: FuxaDevice = convert_device(plant.devices[0])
     return Project(
         hmi={"layout": build_layout(screen.view["id"]), "views": [screen.view]},
-        devices={device.id: device},
+        devices={d.id: d for d in (device, server_device(connection_tags([device])))},
         alarms=[build_alarm(a) for a in alarms.alarms],
         charts=screen.charts,
     )

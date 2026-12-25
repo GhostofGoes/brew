@@ -59,12 +59,26 @@ def test_a_guest_sees_an_alarm_but_cannot_acknowledge_it(variant: str, host: str
         assert permission >> 8 == 0, f"{alarm['name']}: everyone sees it"
 
 
+@pytest.mark.parametrize(("variant", "host"), [("full", "scada-fuxa"), ("full", "bas-fuxa"), ("ci", "scada-fuxa")])
+def test_every_device_has_its_connection_status_tag(variant: str, host: str) -> None:
+    """cm-fuxa-provision reads these to see that FUXA's runtime polls. FUXA fills a tag of
+    its own device that has sysType 1 and a device's id as memaddress
+    (server/runtime/devices/fuxaserver/index.js setConnectionStatus)."""
+    devices = build_project(variant, host)["devices"]
+    status = {t["memaddress"]: t for t in devices["0"]["tags"].values() if t.get("sysType") == 1}
+    assert set(status) == set(devices) - {"0"}
+    for device_id, tag in status.items():
+        assert tag["name"] == f"{devices[device_id]['name']} Connection Status"
+        assert tag["type"] == "number"
+        assert not tag["daq"]["restored"]  # an old status must not pass for a live one
+
+
 def test_only_scada_fuxa_with_the_brewhouse_gets_it() -> None:
     assert build_project("full", "bas-fuxa")["scripts"] == []
     assert build_project("lite", "bas-fuxa")["scripts"] == []
     ci = build_project("ci")
     assert ci["scripts"] == []
-    assert {d["name"] for d in ci["devices"].values()} == {"plc-cellar"}
+    assert {d["name"] for d in ci["devices"].values()} == {"plc-cellar", "FUXA Server"}
 
 
 def test_the_script_config_names_only_tags_the_project_has(scada: dict[str, Any]) -> None:
@@ -83,7 +97,7 @@ def test_the_engine_tags_are_on_the_fuxa_server_device(scada: dict[str, Any]) ->
     # server/runtime/devices/fuxaserver/index.js: type FuxaServer, id 0, tags number or string
     assert (server["id"], server["name"], server["type"]) == ("0", "FUXA Server", "FuxaServer")
     assert scada["server"]["id"] == "0"  # the top-level key stays, as the earlier projects had it
-    tags = server["tags"]
+    tags = {k: t for k, t in server["tags"].items() if "sysType" not in t}
     assert {t["name"] for t in tags.values()} == ENGINE_TAGS
     assert all(k == t["id"] for k, t in tags.items())
     assert {t["type"] for t in tags.values()} == {"number", "string"}
@@ -157,7 +171,7 @@ def test_other_hosts_get_no_batch_view() -> None:
     for variant, host in (("full", "bas-fuxa"), ("lite", "bas-fuxa"), ("ci", "scada-fuxa")):
         project = build_project(variant, host)
         assert all(v["name"] != "Batch" for v in project["hmi"]["views"])
-        assert "0" not in project["devices"]
+        assert not ENGINE_TAGS & {t["name"] for t in project["devices"]["0"]["tags"].values()}
 
 
 def test_the_recipe_gives_the_phase_parameters() -> None:
