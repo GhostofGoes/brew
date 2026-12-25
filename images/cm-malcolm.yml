@@ -88,7 +88,8 @@ spec:
       # system python3 -I): noble's python3-pydantic is 1.10, which lacks what they
       # import. noble enforces PEP 668, so pip is told to install into the system.
       # --ignore-installed: pip cannot remove a Debian-owned typing_extensions.
-      pip3 install --no-cache-dir --break-system-packages --ignore-installed "pydantic==2.14.4"
+      pip3 install --no-cache-dir --break-system-packages --ignore-installed "pydantic==2.14.4" \
+        "annotated-types==0.8.0" "pydantic-core==2.50.5" "typing-extensions==4.16.0" "typing-inspection==0.4.5"
       python3 -I -c 'import pydantic; assert pydantic.VERSION.startswith("2."), pydantic.VERSION'
 
       # Docker Engine and the Compose plugin from Docker's APT repository, pinned.
@@ -120,7 +121,8 @@ spec:
       rm -rf /opt/malcolm/.git
       # The scripts need these in their Python (the malcolm-spike's finding).
       python3 -m venv /opt/malcolm-venv
-      /opt/malcolm-venv/bin/pip install --no-cache-dir "python-dotenv==1.2.4" "requests==2.34.2" "ruamel.yaml==0.19.1"
+      /opt/malcolm-venv/bin/pip install --no-cache-dir "python-dotenv==1.2.4" "ruamel.yaml==0.19.1" \
+        "requests==2.34.2" "certifi==2026.11.20" "charset-normalizer==3.5.3" "idna==3.20" "urllib3==2.8.0"
       chown -R 1000:1000 /opt/malcolm
 
       # The images stay on disk as compressed copies (about half the size Docker needs)
