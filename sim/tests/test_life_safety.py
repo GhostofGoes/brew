@@ -71,10 +71,64 @@ def test_shutoff_relay_drops_at_tier_3_in_any_area(full: HelicsConfig) -> None:
     assert vals["building/vent.co2_relay_ok"] == 1.0  # the cellar is clear
 
 
-def test_loss_of_detection_or_power_drops_both_relays(full: HelicsConfig) -> None:
-    """De-energize to trip: a failed detection panel or a dead EP-1 opens the
-    cellar relay and the supply shutoff relay (Denver IFC 5307 8.c.ii)."""
+def _relays(bld: Federate) -> tuple[object, object]:
+    """The cellar's relay and the supply shutoff relay."""
+    vals = bld.values()
+    return vals["building/vent.co2_relay_ok"], vals["building/vent.co2_shutoff_ok"]
+
+
+def _empty_battery(bld: BuildingFederate) -> None:
+    """EP-1 is dead, and the detection panel's battery at its end."""
+    bld.apply_input("power/bus.ep1.energized", False)
+    bld.cel.battery_h = 5.0 / 3600.0
+
+
+def test_the_detection_panel_goes_on_through_a_transfer_to_the_genset(full: HelicsConfig) -> None:
+    """Both relays used to drop with EP-1, so each outage (15 s until the genset carries
+    it) latched the CO2 supply shut. The panel's battery keeps them, and the detection."""
     bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
+    bld.step(1.0)
+    bld.apply_input("power/bus.ep1.energized", False)
+    for _ in range(3600):
+        bld.step(1.0)
+        assert _relays(bld) == (1.0, 1.0)
+    assert bld.truth()["building"]["co2_detection_battery_h"] == 23.0
+    _event(bld, "co2-leak", zone="tank", rate="high", duration=3600)
+    for _ in range(1200):
+        bld.step(1.0)
+    vals = bld.values()
+    assert vals["building/bas-vent.co2_5_ppm"] > 30000.0 and vals["building/bas-vent.horn_strobe"] is True
+    assert _relays(bld) == (1.0, 0.0)  # a leak in the dark still trips
+    assert vals["building/bas-vent.area_exhaust"] is True  # commanded; the fans wait for EP-1
+
+
+def test_the_detection_battery_runs_a_day_and_recharges_in_two(full: HelicsConfig) -> None:
+    bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
+    bld.apply_input("power/bus.ep1.energized", False)
+    for minute in range(1, 24 * 60):
+        bld.step(60.0)
+        assert _relays(bld) == (1.0, 1.0), minute
+    bld.step(120.0)
+    assert _relays(bld) == (0.0, 0.0)
+    bld.apply_input("power/bus.ep1.energized", True)
+    bld.step(60.0)
+    assert _relays(bld) == (1.0, 1.0)
+    for _ in range(24 * 60 - 1):
+        bld.step(60.0)
+    assert bld.cel.battery_h == pytest.approx(12.0)
+    for _ in range(25 * 60):
+        bld.step(60.0)
+    assert bld.cel.battery_h == 24.0
+
+
+def test_loss_of_detection_or_power_drops_both_relays(full: HelicsConfig) -> None:
+    """De-energize to trip: a failed detection panel, or one without EP-1 and with an
+    empty battery, opens the cellar relay and the supply shutoff relay (Denver IFC 5307
+    8.c.ii)."""
+    bld = build(full, "building")
+    assert isinstance(bld, BuildingFederate)
     _event(bld, "gas-detection", action="fail")
     bld.step(10.0)
     vals = bld.values()
@@ -83,17 +137,17 @@ def test_loss_of_detection_or_power_drops_both_relays(full: HelicsConfig) -> Non
     _event(bld, "gas-detection", action="restore")
     bld.step(10.0)
     assert bld.values()["building/vent.co2_shutoff_ok"] == 1.0
-    bld.apply_input("power/bus.ep1.energized", False)
+    _empty_battery(bld)
     bld.step(10.0)
-    assert bld.values()["building/vent.co2_shutoff_ok"] == 0.0
+    assert _relays(bld) == (0.0, 0.0)
 
 
 @pytest.mark.parametrize("cause", ["failed", "unpowered"])
 def test_a_dead_detection_panel_detects_nothing(full: HelicsConfig, cause: str) -> None:
-    """A panel that has failed, or that EP-1 does not power, went on reading the
-    rooms, raising tiers and (with EP-1 dead) sounding the horns. It now shows its
-    last readings and no tier. Loss of detection fails toward ventilation: the
-    fans are commanded on, and run while EP-1 is live."""
+    """A panel that has failed, or that has no power (EP-1 is dead and the battery
+    empty), went on reading the rooms, raising tiers and sounding the horns. It now
+    shows its last readings and no tier. Loss of detection fails toward ventilation:
+    the fans are commanded on, and run while EP-1 is live."""
     bld = build(full, "building")
     assert isinstance(bld, BuildingFederate)
     bld.step(10.0)
@@ -102,7 +156,7 @@ def test_a_dead_detection_panel_detects_nothing(full: HelicsConfig, cause: str) 
     if cause == "failed":
         _event(bld, "gas-detection", action="fail")
     else:
-        bld.apply_input("power/bus.ep1.energized", False)
+        _empty_battery(bld)
     bld.apply_input("cellar/co2.vent_gps", 400.0)
     _event(bld, "co2-leak", zone="tank", rate="high", duration=3600)
     for _ in range(120):
@@ -212,9 +266,10 @@ def test_a_supply_leak_comes_out_of_the_bulk_tank(full: HelicsConfig) -> None:
 
 
 def test_supply_valve_is_hardwired_through_the_relay(full: HelicsConfig) -> None:
-    """The valve's solenoid is powered through the relay: a PLC (or attacker)
-    write of 1 opens it only while the relay is healthy, and the limit switch
-    tells the truth. The relay reads open until the building first reports."""
+    """EP-1 powers the valve's solenoid through the relay: a PLC (or attacker)
+    write of 1 opens it only while EP-1 is live and the relay is healthy, and the
+    limit switch tells the truth. The relay reads open until the building first
+    reports."""
     utl = build(full, "utilities")
     assert isinstance(utl, UtilitiesFederate)
     assert utl.values()["utilities/co2relay.co2_ok"] is False
@@ -227,6 +282,13 @@ def test_supply_valve_is_hardwired_through_the_relay(full: HelicsConfig) -> None
     vals = utl.values()
     assert vals["utilities/co2relay.co2_ok"] is True
     assert vals["utilities/co2.valve_open"] is True
+    utl.apply_input("power/bus.ep1.energized", False)
+    utl.step(1.0)
+    assert utl.values()["utilities/co2.valve_open"] is False
+    utl.apply_input("power/bus.ep1.energized", True)
+    utl.step(1.0)
+    assert utl.values()["utilities/co2.valve_open"] is True  # and nobody has to reset it
+    assert utl.truth()["co2_supply"]["shutoffs"] == 0
     utl.apply_input("building/vent.co2_shutoff_ok", 0.0)
     utl.write("co2.main_valve", True)
     for _ in range(60):

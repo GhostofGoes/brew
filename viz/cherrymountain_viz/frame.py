@@ -511,8 +511,8 @@ def findings(
             Finding(
                 level="warn",
                 scene="cellar",
-                text="The CO2 supply shutoff relay is open (tier 3 in an area, EP-1 dead, "
-                "or the detection panel failed)",
+                text="The CO2 supply shutoff relay is open (tier 3 in an area, "
+                "or the detection panel failed or has no power)",
             )
         )
     if air.inhibit_effective is False:

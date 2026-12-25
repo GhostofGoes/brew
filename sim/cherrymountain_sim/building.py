@@ -33,11 +33,12 @@ thermostat and defrost, the CO2 tiers (5,000 ppm starts the purge fans,
 15,000 inhibits carbonation, 30,000 evacuates), the area exhaust and the
 horns and strobes, the two de-energize-to-trip relays (tier 2 in the cellar
 to rio-cellar; tier 3 anywhere, or loss of detection, to the CO2 supply
-shutoff on rio-utilities), and the kettle hood exhaust. A ``gas-detection``
-event fails the detection panel or restores it. A panel that has failed, or that
-EP-1 does not power, detects nothing: both relays drop, its readings stay where
-they were, its tiers and horns are off, and the purge fans and the area exhaust
-are commanded on (they run while EP-1 is live).
+shutoff on rio-utilities), and the kettle hood exhaust. The detection panel is on
+EP-1 and has a standby battery, so it goes on through a transfer to the genset. A
+``gas-detection`` event fails the panel or restores it. A panel that has failed, or
+that has neither EP-1 nor a charge in its battery, detects nothing: both relays
+drop, its readings stay where they were, its tiers and horns are off, and the purge
+fans and the area exhaust are commanded on (they run while EP-1 is live).
 A BACnet write to a point overrides the local logic for that point, as a
 priority-array write above the controller's own priority would, and a null
 write hands the point back: the ot-sim BACnet module sends one when the last
@@ -50,7 +51,7 @@ import math
 import random
 from typing import Any, ClassVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from cherrymountain_sim.federate import (
     Federate,
@@ -105,6 +106,10 @@ class BuildingSettings(BaseModel):
     # tier 1 trips only on real releases instead of cycling in normal running.
     cellar_infiltration_m3s: float = 0.3
     purge_fan_m3s: float = 1.4
+    # The detection panel's standby battery (DESIGN.md §6.7): how long it carries
+    # the panel, and how long EP-1 takes to charge it again from empty.
+    detection_battery_h: float = Field(default=24.0, ge=0.0)
+    detection_recharge_h: float = Field(default=48.0, gt=0.0)
 
 
 class Taproom(BaseModel):
@@ -197,6 +202,8 @@ class Cellar(BaseModel):
     area_exhaust: bool = False
     #: The detection panel (sensors, controller, relays) is healthy.
     detection_ok: bool = True
+    #: What the panel's standby battery still carries, h.
+    battery_h: float = 0.0
 
 
 class BuildingFederate(Federate):
@@ -216,7 +223,7 @@ class BuildingFederate(Federate):
         self.rng = random.Random(self.settings.seed)
         self.tap = Taproom()
         self.cold = ColdRoom()
-        self.cel = Cellar(areas=default_areas())
+        self.cel = Cellar(areas=default_areas(), battery_h=self.settings.detection_battery_h)
         self.local = {
             "bas-rtu-taproom.econ_pct": 20.0,
             "bas-rtu-taproom.cool_sp_f": 74.0,
@@ -295,6 +302,7 @@ class BuildingFederate(Federate):
         for _ in range(n):
             self._taproom(h, t_out_c, ghi)
             self._coldroom(h, t_out_c)
+            self._detection_battery(h)
             self._cellar(h, t_out_c)
             self._areas(h)
 
@@ -400,6 +408,13 @@ class BuildingFederate(Federate):
         c.temp_c += heat / c.capacity_j_k * dt
         _ = t_out  # the cold room sits inside the conditioned building
 
+    def _detection_battery(self, dt: float) -> None:
+        """The detection panel's battery runs down while EP-1 is dead."""
+        s = self.settings
+        full = s.detection_battery_h
+        rate = full / s.detection_recharge_h if self.bus("ep1") else -1.0
+        self.cel.battery_h = min(max(self.cel.battery_h + rate * dt / 3600.0, 0.0), full)
+
     def _cellar(self, dt: float, t_out: float) -> None:
         cel = self.cel
         s = self.settings
@@ -470,8 +485,8 @@ class BuildingFederate(Federate):
 
     @property
     def detection_live(self) -> bool:
-        """The detection panel works: it is healthy and EP-1 powers it."""
-        return self.cel.detection_ok and self.bus("ep1")
+        """The detection panel works: it is healthy, and EP-1 or its battery powers it."""
+        return self.cel.detection_ok and (self.bus("ep1") or self.cel.battery_h > 0.0)
 
     @property
     def tier3_anywhere(self) -> bool:
@@ -481,9 +496,9 @@ class BuildingFederate(Federate):
     @property
     def shutoff_ok(self) -> bool:
         """The CO2 supply shutoff relay to rio-utilities (de-energize to trip):
-        energized only while no area is at tier 3, EP-1 powers the detection
-        panel, and the panel is healthy (Denver IFC 5307: fail closed on loss
-        of power or detection)."""
+        energized only while no area is at tier 3 and the detection panel is
+        healthy and has power. The valve also closes without EP-1, which powers
+        its solenoid (Denver IFC 5307: fail closed on loss of power or detection)."""
         return not self.tier3_anywhere and self.detection_live
 
     # -- publications ------------------------------------------------------------------
@@ -536,8 +551,8 @@ class BuildingFederate(Federate):
                 return self.cel.co2_ppm
             case "vent.co2_relay_ok":
                 # The gas-detection relay to rio-cellar is de-energize to trip: it
-                # drops at tier 2 (15,000 ppm) and when EP-1, which feeds the
-                # detection panel, is dead (DESIGN.md §6.6 #6).
+                # drops at tier 2 (15,000 ppm) and when the detection panel has
+                # failed or has no power (DESIGN.md §6.6 #6).
                 return 1.0 if self.detection_live and not self.cel.tiers[1] else 0.0
             case "co2.leak_slpm":
                 gps = sum(a.leak_gps for a in self.cel.areas.values())
@@ -584,6 +599,7 @@ class BuildingFederate(Federate):
                 for name, a in self.cel.areas.items()
             },
             "co2_detection_ok": self.cel.detection_ok,
+            "co2_detection_battery_h": round(self.cel.battery_h, 2),
             "co2_shutoff_relay_ok": self.shutoff_ok,
             "taproom_people": self.people,
             "overrides": sorted(self.commands),

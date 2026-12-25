@@ -220,8 +220,8 @@ federates:
       - { key: cellar.temp_f, type: double, units: degF, desc: Cellar room temperature (to cellar) }
       - { key: cellar.co2_ppm, type: double, units: ppm, desc: "Cellar room CO2, well mixed" }
       - { key: co2.leak_slpm, type: double, units: L/min, desc: Leak on the CO2 supply piping at 60 psig (to utilities) }
-      - { key: vent.co2_relay_ok, type: double, desc: "bas-vent gas-detection relay to rio-cellar: 1 below CO2 tier 2 with EP-1 powered, else 0 (to cellar)" }
-      - { key: vent.co2_shutoff_ok, type: double, desc: "bas-vent CO2 supply shutoff relay to rio-utilities: 1 while every area is below tier 3 (30,000 ppm) and detection is powered and healthy, else 0 (to utilities)" }
+      - { key: vent.co2_relay_ok, type: double, desc: "bas-vent gas-detection relay to rio-cellar: 1 below CO2 tier 2 while the detection panel works and has power (EP-1 or its battery), else 0 (to cellar)" }
+      - { key: vent.co2_shutoff_ok, type: double, desc: "bas-vent CO2 supply shutoff relay to rio-utilities: 1 while every area is below tier 3 (30,000 ppm) and the detection panel works and has power (EP-1 or its battery), else 0 (to utilities)" }
     inputs:
       - { key: weather/ambient.temp_f, type: double, units: degF, default: 75.0 }
       - { key: weather/ghi.wm2, type: double, units: W/m2, default: 0.0 }
@@ -353,7 +353,7 @@ device_types:
     pump_run: { type: binary-read-write }
   # The gas-detection relay contact from bas-vent, hardwired into rio-cellar
   # (DESIGN.md §6.6 #6): energized (TRUE) while the cellar is below CO2 tier 2
-  # and the detection panel has power. De-energize to trip.
+  # and the detection panel has power (EP-1 or its battery). De-energize to trip.
   gas-relay:
     co2_ok: { type: binary-read }
   # The lift switch on a vessel's pressure-relief valve (PSV, set at the 15 psig
@@ -450,9 +450,9 @@ device_types:
     tank_level_pct: { type: analog-read, scaling: 1 }
     supply_psig: { type: analog-read, scaling: 1 }
     main_valve: { type: binary-read-write }
-    # The main valve's open limit switch. The valve's solenoid is wired through
-    # the bas-vent shutoff relay, so it reads closed whatever the PLC commands
-    # while the relay is tripped (DESIGN.md 6.7).
+    # The main valve's open limit switch. The valve's solenoid is on EP-1 and
+    # wired through the bas-vent shutoff relay, so it reads closed whatever the
+    # PLC commands while EP-1 is dark or the relay is tripped (DESIGN.md 6.7).
     valve_open: { type: binary-read }
   ro-skid:
     permeate_gpm: { type: analog-read, scaling: 1 }
@@ -989,7 +989,7 @@ alarm_rationale:
     response_time: 1m
   carbonation-inhibited:
     priority: medium
-    cause: Cellar CO2 at or above 15,000 ppm (bas-vent tier 2), or no CO2 detection (panel failed or EP-1 power lost)
+    cause: Cellar CO2 at or above 15,000 ppm (bas-vent tier 2), or no CO2 detection (panel failed, or its battery ran out in a long loss of EP-1)
     consequence: BBT carbonation is held until the room is safe
     action: Stay out until a CO2 reading is confirmed; check the purge fans and find the source, or restore the detection panel and EP-1
     response_time: 15m
@@ -1064,7 +1064,7 @@ alarm_rationale:
     response_time: 30m
   co2-supply-shutoff:
     priority: high
-    cause: "CO2 at 30,000 ppm in an area (cellar, bulk tank, filler, or cold room), or the gas detection lost power or failed; the bas-vent shutoff relay dropped"
+    cause: "CO2 at 30,000 ppm in an area (cellar, bulk tank, filler, or cold room), or the gas detection failed or ran out of battery; the bas-vent shutoff relay dropped"
     consequence: The bulk CO2 supply is closed (fail closed, latched); no carbonation, purging, or counterpressure filling until it is reset
     action: Evacuate per tier 3, find and stop the release, restore detection, then reset the shutoff from the HMI once every area is clear
     response_time: 5m
@@ -1174,7 +1174,7 @@ alarm_rationale:
   genset-fuel-low:
     priority: medium
     cause: A long outage, or many test runs without a refill
-    consequence: The set stops when the tank is empty and EP-1 (glycol, CO2 detection, racks) goes dark; at full EP-1 load 25 % is about 10 hours
+    consequence: The set stops when the tank is empty and EP-1 (glycol, CO2 supply, racks) goes dark; at full EP-1 load 25 % is about 10 hours
     action: Order fuel; shed what EP-1 can do without
     response_time: 1h
   ep1-dead:
@@ -2158,11 +2158,11 @@ areas:
             range: [0, 150]
             alarms:
               - { kind: low, limit: 40.0, delay: 1m, rationale: co2-supply-low, suppress: XV01.CMD }
-          - { id: XV01.CMD, desc: "CO2 main supply valve (fail closed; its solenoid is wired through the shutoff relay)", io: co2.main_valve }
+          - { id: XV01.CMD, desc: "CO2 main supply valve (fail closed; its solenoid is on EP-1, through the shutoff relay)", io: co2.main_valve }
           - { id: ZSO01.PV, desc: CO2 main supply valve open (limit switch), io: co2.valve_open }
           # The bas-vent CO2 supply shutoff relay, hardwired into rio-utilities
           # (DESIGN.md 6.7): energized (TRUE) while every area is below tier 3
-          # and detection is powered and healthy. De-energize to trip.
+          # and the detection panel works and has power. De-energize to trip.
           - { id: XS01.CO2_OK, desc: "CO2 shutoff relay healthy (every area below 30,000 ppm, detection powered)", io: co2relay.co2_ok }
           - id: XS02.SHUTOFF
             desc: "CO2 supply shut off (tier 3 or loss of detection; latched until reset)"
