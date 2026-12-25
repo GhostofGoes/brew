@@ -293,7 +293,8 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   follow FUXA's lockfile, and what it does not hold (`nodes7` and the plugins' own
   dependencies) resolves as of `NPM_BEFORE`, so a later build gets the same
   packages. The lockfile names two third-party mirrors for a third of the packages;
-  the build rewrites those URLs, so it needs `registry.npmjs.org` only.
+  the build rewrites those URLs, so every package comes from `registry.npmjs.org`.
+  `sqlite3` and `node-snap7` then fetch a prebuilt binary from GitHub, or compile.
 
 ## cm-svc
 

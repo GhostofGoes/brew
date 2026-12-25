@@ -353,7 +353,7 @@ Until these land, the derived phenix container installs the forked
   upgrade inside the build chroot needs a build to show that the image still
   boots), or list it as accepted.
 - **Pinned Python and npm dependencies.** ot-sim's Python dependencies (numpy,
-  pandas, pyzmq), cm-sim's (pydantic, SimPy, OpenDSSDirect's own), OpenPLC's
+  pandas, pyzmq), cm-sim's (pydantic, SimPy, OpenDSSDirect's own), and OpenPLC's
   `requirements.txt` float: two builds on different days differ. A pip constraints
   file per image, taken from a build that works, would fix them. FUXA's npm packages
   resolve as of a fixed date (`NPM_BEFORE` in `cm-fuxa.yml`), so that image does not

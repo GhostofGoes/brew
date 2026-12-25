@@ -100,10 +100,11 @@ fi
 
 # --- the operator account --------------------------------------------------
 # A client that opens /home with no session is the guest: it sees the views, but
-# FUXA refuses its tag writes and its alarm acknowledgements. The HMI kiosks sign in as this account themselves
-# (cm-kiosk, with the password the app puts in /etc/default/cm-kiosk-credentials),
-# and anyone else signs in by hand (the account icon in the header, or the dialog
-# that opens when a write is refused), then writes tags and acknowledges alarms.
+# FUXA refuses its tag writes and its alarm acknowledgements. The HMI kiosks sign in
+# as this account themselves (cm-kiosk, with the password the app puts in
+# /etc/default/cm-kiosk-credentials), and anyone else signs in by hand (the account
+# icon in the header, or the dialog that opens when a write is refused), then writes
+# tags and acknowledges alarms.
 # The project import below replaces the project only, so the account stays.
 
 # True when the operator signs in with the range password and is in the
