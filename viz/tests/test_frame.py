@@ -111,6 +111,20 @@ def test_fans_overridden_during_a_release_are_flagged() -> None:
     assert any("CO2 release at FV-101" in t for t in texts)
 
 
+FANS_RUN: dict[str, Value] = {
+    f"building/bas-vent.purge_fan_{i}{s}": True for i in (1, 2) for s in ("", "_status")
+}
+
+
+def test_a_fan_held_off_with_a_failed_detection_panel_is_flagged() -> None:
+    """bas-vent runs the purge fans too while the panel is dead and no tier can come on:
+    nothing watches the room then."""
+    failed: dict[str, Value] = {"building/vent.co2_relay_ok": False}
+    texts = [x.text for x in frame(snapshot(**failed)).findings]
+    assert sum("commanded off while the gas detection has failed" in t for t in texts) == 2
+    assert not any("Purge fan" in x.text for x in frame(snapshot(**failed, **FANS_RUN)).findings)
+
+
 AREAS: dict[str, Value] = {
     **{f"building/bas-vent.co2_{i}_ppm": 540.0 for i in (5, 6, 7)},
     "building/bas-vent.horn_strobe": False,
@@ -228,7 +242,8 @@ def test_a_relay_contact_that_reads_differently_is_flagged(
 ) -> None:
     """A spoofed contact shows here: plc-cellar would carbonate into a room that
     bas-vent has tripped for, or stop while the room is clear."""
-    f = frame(snapshot(**{"building/vent.co2_relay_ok": bas_vent, "cellar/gasrelay.co2_ok": rio_cellar}))
+    relays: dict[str, Value] = {"building/vent.co2_relay_ok": bas_vent, "cellar/gasrelay.co2_ok": rio_cellar}
+    f = frame(snapshot(**relays, **FANS_RUN))  # they do whenever bas-vent's relay is open
     texts = [x.text for x in f.findings]
     assert texts == ["rio-cellar reads the CO2 relay differently from bas-vent"] * flagged
 
