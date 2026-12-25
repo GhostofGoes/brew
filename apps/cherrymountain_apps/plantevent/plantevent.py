@@ -144,7 +144,7 @@ class Jam(MetadataBlock):
 
     event: Literal["jam"]
     machine: Literal[
-        "depalletizer", "rinser", "filler", "capper", "labeler", "packer"
+        "depalletizer", "rinser", "filler", "capper", "coder", "labeler", "packer", "kegger"
     ] = "labeler"
     duration: EventSeconds = 300.0
 
