@@ -338,7 +338,7 @@ PROGRAM plc_cellar
     BBT_FEED_MIN_LEVEL : UINT := 50;  (* 5 %: the outlet shuts, and the tank counts as empty *)
     HEAD_NO_READING : UINT := 500;    (* 5 psia: no vessel is under it, but an input not read yet is *)
     CO2_RELEASE_DELAY : TIME := T#60s;  (* relay must be healthy this long *)
-    DH_PURGE_TIME : TIME := T#30s;      (* hop-port CO2 purge before a dose *)
+    DH_PURGE_TIME : TIME := T#3m;       (* hop-port CO2 purge before a dose: a doser's manual *)
     DH_DOSE_MS : UDINT := 60000;        (* dose valve open, 60 s in all *)
     SCAN_MS : UDINT := 100;           (* the task interval plcbuild.py sets (T#100ms) *)
     REST_MIN_MAX : UINT := 6000;      (* 100 h *)

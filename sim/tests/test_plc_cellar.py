@@ -594,13 +594,34 @@ def dose_scans(b: Bench, scans: int) -> int:
     return open_
 
 
+#: The purge of the hop port before a dose, in scans of 0.1 s.
+PURGE_SCANS: int = 3 * 600
+
+
+def test_the_hop_port_is_purged_for_three_minutes_before_a_dose(template: st_engine.CompiledPlc) -> None:
+    """The manual of a hop doser asks for 3 minutes of purge before the hops go in. The
+    purge took 30 s, less than a third of the doser's own volume."""
+    b = Bench(template)
+    b.scan(3, CEL_SYS_XS01_CO2_OK=1)
+    b.scan(610)
+    b.plc.set("CEL_DH_XC01_CMD", 1)
+    purge = dose = 0
+    for _ in range(PURGE_SCANS + 700):
+        b.scan()
+        assert not (b.plc.get("CEL_DH_XV01_CMD") and b.plc.get("CEL_DH_XV02_CMD"))
+        purge += b.plc.get("CEL_DH_XV01_CMD")
+        dose += b.plc.get("CEL_DH_XV02_CMD")
+        assert not dose or purge >= PURGE_SCANS - 1
+    assert abs(purge - PURGE_SCANS) <= 2 and dose == 600
+
+
 def test_an_entry_in_the_middle_of_a_dose_does_not_add_hops(template: st_engine.CompiledPlc) -> None:
     """The dose timer started over after an entry held it: up to twice the hops."""
     b = Bench(template)
     b.scan(3, CEL_SYS_XS01_CO2_OK=1)
     b.scan(610)
     b.plc.set("CEL_DH_XC01_CMD", 1)
-    first = dose_scans(b, 300 + 450)  # a 30 s purge and most of the dose
+    first = dose_scans(b, PURGE_SCANS + 450)  # the purge and most of the dose
     assert 440 <= first <= 450 and b.plc.get("CEL_DH_XS01_STEP") == 2
     b.plc.set("CEL_ENTRY_HS02_ENTRY", 1)
     assert dose_scans(b, 1200) == 0
@@ -615,11 +636,11 @@ def test_the_operator_can_stop_a_dose(template: st_engine.CompiledPlc) -> None:
     b.scan(3, CEL_SYS_XS01_CO2_OK=1)
     b.scan(610)
     b.plc.set("CEL_DH_XC01_CMD", 1)
-    assert dose_scans(b, 400) > 0
+    assert dose_scans(b, PURGE_SCANS + 100) > 0
     b.plc.set("CEL_DH_XC01_CMD", 0)
     assert dose_scans(b, 100) == 0 and b.plc.get("CEL_DH_XS01_STEP") == 0
     b.plc.set("CEL_DH_XC01_CMD", 1)  # a new request is a new, whole dose
-    assert dose_scans(b, 1200) == 600
+    assert dose_scans(b, PURGE_SCANS + 900) == 600
 
 
 def test_the_co2_relay_stops_every_flow_of_co2_at_once(template: st_engine.CompiledPlc) -> None:
@@ -655,7 +676,7 @@ def test_a_write_to_a_locked_out_vessel_raises_its_violation(template: st_engine
     b.scan(3, CEL_SYS_XS01_CO2_OK=1)
     b.scan(610)
     b.plc.set("CEL_DH_XC01_CMD", 1)
-    dose_scans(b, 400)
+    dose_scans(b, PURGE_SCANS + 100)
     # a permit in the middle of a dose stops the dose and is no violation
     b.plc.set("CEL_ENTRY_HS01_ENTRY", 1)
     b.plc.set("CEL_ENTRY_HS02_ENTRY", 1)

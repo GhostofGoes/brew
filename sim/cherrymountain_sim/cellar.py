@@ -57,8 +57,8 @@ LITERS_PER_GAL: float = 3.78541
 #: The share of its equilibrium CO2 a racked beer still holds in the bright tank
 #: (a transfer under counter-pressure loses some; an assumption, not a measurement).
 RACK_CO2_KEPT: float = 0.8
-#: CO2 the hop port's purge valve passes, standard L/min (an assumption: a few
-#: port volumes in the 30 s purge).
+#: CO2 the hop port's purge valve passes, standard L/min (an assumption: over the
+#: 3 minutes of the purge, 150 L, or 1.7 times the volume of an 87 L doser).
 HOP_PURGE_SLPM: float = 50.0
 #: The recipe's fermentation temperature, °F, and the age at which its beer is
 #: crashed, kinetic hours (the autopilot's profile; the initial state follows it).
