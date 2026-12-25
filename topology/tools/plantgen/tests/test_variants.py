@@ -635,17 +635,21 @@ def test_cherrymountain_app_block_matches_the_app_fixtures(variant: str) -> None
     hosts = {h["hostname"]: h["metadata"]["type"] for h in app["hosts"]}
     assert hosts["sim-ctl"] == "sim-ctl" and hosts["scada-fuxa"] == "fuxa"
     assert set(hosts) <= set(plant.hosts)
+    # The app has no lite fixture: lite is the full block without the SOC and the DMZ.
+    base = "full" if variant == "lite" else variant
     fixture = (
         DEFAULT_PLANT.parents[2]
         / "apps"
         / "cherrymountain_apps"
-        / (f"cherrymountain/tests/fixtures/app-{variant}.yml")
+        / (f"cherrymountain/tests/fixtures/app-{base}.yml")
     )
-    if fixture.exists():
-        want = yaml.safe_load(fixture.read_text(encoding="utf-8"))
-        assert app["metadata"] == want["metadata"]
-        got = {h["hostname"]: h["metadata"] for h in app["hosts"]}
-        assert got == {h["hostname"]: h["metadata"] for h in want["hosts"]}
+    want = yaml.safe_load(fixture.read_text(encoding="utf-8"))
+    want_hosts = {h["hostname"]: h["metadata"] for h in want["hosts"]}
+    if variant == "lite":
+        want["metadata"]["variant"] = "lite"
+        del want["metadata"]["wazuh"], want_hosts["wazuh"], want_hosts["dmz-jump"]
+    assert app["metadata"] == want["metadata"]
+    assert {h["hostname"]: h["metadata"] for h in app["hosts"]} == want_hosts
 
 
 # -- truth outputs, relief valves, and the ground-truth snapshot ---------------

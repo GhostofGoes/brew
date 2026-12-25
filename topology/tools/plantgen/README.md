@@ -282,7 +282,8 @@ dmz-jump, wazuh, the BBMD hosts), else derived from its role: `sim` →
 `fep`/`dnp3-master` → `rio`, `plc` → `openplc`, `scada` → `fuxa`, `historian`
 → `historian`, `ews` → `ews`. The shapes are the app's metadata models
 (`apps/cherrymountain_apps/cherrymountain/metadata.py`); the tests compare the
-block with the app's `app-<variant>.yml` fixtures.
+ci and full blocks with the app's `app-ci.yml` and `app-full.yml` fixtures, and
+the lite block with the full one less `wazuh` and `dmz-jump`.
 
 ### `phenix/soh.yaml`
 
