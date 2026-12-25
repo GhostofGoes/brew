@@ -138,6 +138,19 @@ def test_a_setpoint_box_shows_a_scaled_value_with_its_digits(built: tuple[str, s
                 assert item["property"]["ranges"][0]["fractionDigits"] >= 1, f'{view["name"]}: {tag["name"]}'
 
 
+def test_a_whole_number_is_asked_for_in_a_form_that_fuxa_reads(built: tuple[str, str, dict[str, Any]]) -> None:
+    """FUXA tests the digits for truth (gauge-base.component.ts, getDigits), so the number 0
+    is "not set" and the text "0" is not. A BACnet value is a real: a CO2 sensor read
+    36070.71 ppm, which ran out of its box. (A points table leaves them unset: the tag's
+    own two decimals are right there.)"""
+    asked: list[Any] = [
+        i["property"]["ranges"][0]["fractionDigits"]
+        for v in graphics(*built) for i in v["items"].values()
+        if i["type"] == "svg-ext-value" and i["property"].get("ranges")
+    ]
+    assert asked and all(asked)
+
+
 def test_an_input_box_takes_what_the_range_of_its_tag_allows(built: tuple[str, str, dict[str, Any]]) -> None:
     """The PLC holds a setpoint inside the range of its tag (sim/tests/test_plc_setpoints.py).
     A box with wider limits would take a value that the PLC then replaces, and a box
