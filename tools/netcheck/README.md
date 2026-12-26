@@ -88,7 +88,10 @@ site, which plantgen builds from `topology/plant/sites.yaml`.
 an enforced row gets one accept rule at each firewall on its path. A row from
 a whole zone gets one rule with the subnet of the zone. Every ruleset drops by
 default and starts with the stateful accept. The `soh` app gets the SoH probes
-of the conduits and the tests of the blocked paths.
+of the conduits and the tests of the blocked paths. Each network
+that a row from a whole zone starts in has the probes of the row, from the
+first host on it. At `ep`, the PLCs of five cells and the sensor thus each ask
+`ep-ot-svc` for time and names.
 
 | Site | Layout | Flows across a firewall | Rules |
 |---|---|---:|---|

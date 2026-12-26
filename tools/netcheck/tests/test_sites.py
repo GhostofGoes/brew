@@ -810,6 +810,36 @@ def test_a_dns_probe_asks_for_a_name_of_the_sites_zone() -> None:
     assert asked == {"fr": {"fr-ot-svc"}, "ep": {"ep-ot-svc"}, "cs": {"cs-ot-svc"}}
 
 
+# --- what the SoH tests of a running site prove ---------------------------------
+
+
+@pytest.mark.parametrize("code", ["fr", "ep", "cs"])
+def test_each_ruleset_with_time_and_names_has_a_probe_of_its_own(code: str) -> None:
+    """A probe from the brewhouse PLC says nothing about the ruleset of the
+    packaging PLC's network. So each ruleset that lets a network reach the
+    site's ot-svc for time and names has a probe from a host of that network."""
+    doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / sitegen.file_name(code))
+    net = Net(m.load_site(code).topology)
+    ot_svc: str = f"{code}-ot-svc"
+    address: str = net.nodes[ot_svc].interfaces[0].address
+    probed: set[tuple[str, str, int]] = {
+        (net.nodes[probe["src"]].interfaces[0].vlan, probe["proto"], probe["port"])
+        for probe in _app(doc, "soh")["metadata"]["testCustomReachability"]
+        if probe["dst"] == f"{ot_svc}|IF0"
+    }
+    opened: set[tuple[str, str, int]] = {
+        (rules["name"].removeprefix("FROM-"), rule["protocol"], rule["destination"]["port"])
+        for host in _app(doc, "vrouter")["hosts"]
+        for rules in host["metadata"]["acl"]["rulesets"]
+        for rule in rules["rules"][1:]
+        if rule["destination"]["address"] == address
+        and (rule["protocol"], rule["destination"]["port"])
+        in (("udp", 123), ("udp", 53), ("tcp", 53))
+    }
+    assert len(opened) == {"fr": 18, "ep": 30, "cs": 3}[code]
+    assert not opened - probed
+
+
 # --- rules that a person wrote down, not the generator --------------------------
 
 #: (site, protocol, destination, port) -> every rule that lets a packet through

@@ -511,6 +511,36 @@ def _derive(
                     )
                 )
 
+    def network_probes(
+        cd: conduits.Conduit,
+        srcs: list[str],
+        dsts: tuple[str, ...],
+        have: list[conduits.Probe],
+    ) -> list[conduits.Probe]:
+        """The probes that a part of the row ``cd`` lacks, for a row from whole
+        zones: each network of its sources has a ruleset of its own.
+
+        The Front Range probes use one host for each zone. A site can cut a
+        zone into several networks (the control network of each cell at `ep`),
+        or lack that host. Its networks then get the row's probes from the
+        first source on each."""
+        more: list[conduits.Probe] = []
+        networks: dict[str, list[str]] = {}
+        for src in srcs:
+            networks.setdefault(next(iter(addresses[src])), []).append(src)
+        for on_it in networks.values():
+            probed = {(p.dst, p.proto, p.port) for p in have if p.src in on_it}
+            for p in cd.probes:
+                dst: str | None = here.get(p.dst)
+                if dst is None or dst not in dsts or (dst, p.proto, p.port) in probed:
+                    continue
+                probed.add((dst, p.proto, p.port))
+                packet: str | None = site_query if p.packet == front_query else p.packet
+                more.append(
+                    conduits.Probe(src=on_it[0], dst=dst, proto=p.proto, port=p.port, packet=packet)
+                )
+        return more
+
     site_conduits: list[conduits.Conduit] = []
     for cd in conduits.CONDUITS:
         mine: list[Pair] = [p for p in pairs if p.conduit == cd.id]
@@ -544,6 +574,8 @@ def _derive(
                     for s in cd.services
                     if s.proto == "tcp"
                 ]
+            if firewalls and any(selector.startswith("zone:") for selector in cd.srcs):
+                probes += network_probes(cd, srcs, dsts, probes)
             where: str = "+".join(firewalls) if firewalls else "no firewall"
             site_conduits.append(
                 conduits.Conduit(
