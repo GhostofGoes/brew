@@ -57,10 +57,14 @@ READERS: dict[str, tuple[str, ...]] = {
     "topology/plant/sites.yaml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests"),
     "topology/wan/wan.yaml": ("cm-plantgen-tests", "cm-wangen-tests", "cm-netcheck-tests", "cm-app-tests"),
     "topology/phenix-configs/topology-core.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests"),
+    # plantgen takes the hosts of the security team and of the remote access from these two.
+    "topology/phenix-configs/topology-soc.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-soc-tests"),
+    "topology/phenix-configs/topology-remote-access.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-soc-tests"),
     "topology/phenix-configs/topology-site-fc.yml": ("cm-plantgen-tests", "cm-netcheck-tests"),
     "topology/phenix-site-fc.yml": ("cm-plantgen-tests", "cm-netcheck-tests"),
     "topology/phenix-wan.yml": ("cm-plantgen-tests", "cm-wangen-tests"),
     "topology/phenix-injects/docker/cm-load-images": ("cm-plantgen-tests", "cm-netcheck-tests"),
+    "topology/phenix-injects/sensor/cm-sensor.env": ("cm-plantgen-tests", "cm-soc-tests"),
     "topology/plant/generated/fleet/fc/helics.json": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-sim-tests"),
     "topology/plant/generated/fleet/fc/tags.json": ("cm-fuxa-batch-tests", "cm-app-tests"),
     "spikes/site-profiles/profiles.py": ("cm-plantgen-tests",),
@@ -98,8 +102,9 @@ READERS: dict[str, tuple[str, ...]] = {
     "apps/cherrymountain_apps/cherrymountain/tests/fixtures/app-full.yml": ("cm-plantgen-tests",),
     "tests/integration/render_otsim.py": ("cm-app-tests",),
     "USER_GUIDE.md": ("cm-soc-tests", "cm-app-tests"),
-    # The rules that this file and its neighbors check, and the pins of the SOC suite.
-    "prek.toml": ("cm-ci-tests", "cm-soc-tests"),
+    # The rules that this file and its neighbors check, the pins of the SOC suite, and the
+    # hook that runs sync.py.
+    "prek.toml": ("cm-ci-tests", "cm-soc-tests", "cm-netcheck-tests"),
     "ty.toml": ("cm-ci-tests",),
     ".devcontainer/run.sh": ("cm-ci-tests",),
     # test_image_packages.py compares its Node and Docker CLI with those of the images.
