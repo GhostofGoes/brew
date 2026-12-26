@@ -121,15 +121,40 @@ def topology() -> dict[str, Any]:
     }
 
 
-def _ping_test(name: str, address: str) -> dict[str, str]:
-    """A ping as an SoH test. phenix passes a test when its output contains `testStdout`
-    anywhere, so the text of a failure must not contain REACHED: UNREACHED does."""
+def _soh_test(name: str, condition: str, passed: str, failed: str) -> dict[str, str]:
+    """One SoH test. phenix passes it when its output contains `testStdout` anywhere, so the
+    text of a failure must not contain the text of a success: UNREACHED contains REACHED."""
+    if passed in failed:
+        raise ValueError(f"{name}: a failure prints {failed}, which contains {passed}")
     return {
         "name": name,
         "executor": "bash",
-        "testScript": f"if ping -c 3 -W 2 {address} >/dev/null 2>&1; then\n  echo REACHED\nelse\n  echo NO-ANSWER\nfi\n",
-        "testStdout": "REACHED",
+        "testScript": f"if {condition}; then\n  echo {passed}\nelse\n  echo {failed}\nfi\n",
+        "testStdout": passed,
     }
+
+
+def _ping_test(name: str, address: str) -> dict[str, str]:
+    return _soh_test(name, f"ping -c 3 -W 2 {address} >/dev/null 2>&1", "REACHED", "NO-ANSWER")
+
+
+def _both_isps_test() -> dict[str, str]:
+    """The head office has the default route of each of its ISPs, and has them from BGP.
+
+    With one of them gone, every ping still gets its answer through the other ISP.
+    """
+    gateways = [gateway for _eth, _link, _isp, gateway, _own in vyos.uplinks(model.BY_NAME[model.HUB])]
+    patterns = ["proto bgp ", *(f"via {gateway} " for gateway in gateways)]
+    checks = " && ".join(f"grep -qF '{pattern}' <<<\"$routes\"" for pattern in patterns)
+    return _soh_test("default-routes-of-both-isps", f"routes=$(ip -4 route show default); {checks}", "BOTH", "MISSING")
+
+
+def _session_test(tunnel: model.Tunnel) -> dict[str, str]:
+    """The BGP session inside one tunnel of a site. The pings do not show that the second tunnel is down."""
+    neighbor = f"vtysh -c 'show bgp neighbors {tunnel.hub_address()}'"
+    return _soh_test(
+        f"bgp-in-tunnel-{tunnel.name}", f"{neighbor} 2>&1 | grep -q 'BGP state = Established'", "ESTABLISHED", "DOWN"
+    )
 
 
 def internet_lan() -> model.Lan:
@@ -141,11 +166,13 @@ def internet_lan() -> model.Lan:
 
 
 def soh_tests() -> dict[str, list[dict[str, str]]]:
-    """The pings of each site host.
+    """The pings of each site host, and what each edge must have.
 
     Through the VPN: every site to the head office, and the head office to every
     site. Outside the VPN: every site host to the host on the internet, which
-    needs the edge's NAT and a default route.
+    needs the edge's NAT and a default route. A ping takes any path that works.
+    So the edges also show that no path is missing: both default routes at the
+    head office, and the BGP session in each tunnel at its site.
     """
     lans = {lan.router: lan for lan in model.LANS}
     hub = lans[model.HUB]
@@ -158,6 +185,9 @@ def soh_tests() -> dict[str, list[dict[str, str]]]:
         tests[lans[site].host] = [_ping_test(f"vpn-to-{hub.host}", hub.host_address())]
     for tested in tests.values():
         tested.append(_ping_test(f"internet-to-{internet.host}", internet.host_address()))
+    tests[model.HUB] = [_both_isps_test()]
+    for tunnel in model.TUNNELS:
+        tests.setdefault(tunnel.site, []).append(_session_test(tunnel))
     return tests
 
 
@@ -362,6 +392,7 @@ def scorch() -> dict[str, Any]:
 
 def scenario() -> dict[str, Any]:
     routers = {router.name: vyos.metadata(router) for router in model.ROUTERS}
+    tests = soh_tests()
     return {
         "apiVersion": "phenix.sandia.gov/v2",
         "kind": "Scenario",
@@ -379,8 +410,9 @@ def scenario() -> dict[str, Any]:
                         "startupDelay": "5m",
                         "c2Timeout": "15m",
                         "testReachability": "off",
-                        "skipHosts": [router.name for router in model.ROUTERS],
-                        "hostCustomTests": soh_tests(),
+                        # phenix runs no custom test on a host of this list, so the edges are not in it.
+                        "skipHosts": [router.name for router in model.ROUTERS if router.name not in tests],
+                        "hostCustomTests": tests,
                     },
                 },
                 scorch(),
@@ -423,14 +455,16 @@ HEADERS: Final[dict[str, str]] = {
     "scenario": """\
 # cherrymountain-wan scenario (docs/multisite/PLANS.md, stage 2). The `vrouter`
 # app gets two keys for each router. The `bgp` block holds BGP, its policies,
-# and the BFD profile. The `config` list holds the rest: the tunnels to the
-# head office, each tunnel's tie to its uplink, the discard routes, NAT, a
-# site's failover default routes, and the head office's source filter on each
-# tunnel. phenix writes the block as VyOS commands before the lines of the
-# list, and the router commits both at once. Both keys need the vrouter app
-# of GhostofGoes/sceptre-phenix#27. The soh app pings from each site's host:
-# through the VPN, and to the host on the internet. The scorch app has one run
-# for each fault. Nobody ran the runs on VMs yet.
+# and the BFD profile. The `config` list holds the rest: the tunnels to the head
+# office, each tunnel's tie to its uplink, the discard routes, NAT, a site's
+# failover default routes, the head office's source filter on each tunnel, and
+# each edge's filter on its ISP links. phenix writes the block as VyOS commands
+# before the lines of the list, and the router commits both at once. Both keys
+# need the vrouter app of GhostofGoes/sceptre-phenix#27. The soh app pings from
+# each site's host: through the VPN, and to the host on the internet. On the
+# edges, it looks for both default routes of the head office and for the BGP
+# session in each tunnel. The scorch app has one run for each fault. Nobody ran
+# the SoH tests or the runs on VMs yet.
 #
 # The keys of the tunnels are placeholders derived from a fixed text, for a
 # closed range. They are not secrets.
