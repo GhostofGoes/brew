@@ -83,16 +83,28 @@ OFFLINE_NAME: str = "cherrymountain-brewery-docs"
 
 #: The privacy plugin puts a copy of everything that a script of the theme could load into
 #: ``assets/external/``, so that no page asks another server. Some of it is for features that
-#: this site does not have, and the build removes it again: the video players that the image
-#: viewer would load for a video, with the advertising scripts that one of them names, and the
-#: theme's own Mermaid, because ``stage_mermaid`` ships a pinned copy that loads first.
+#: this site does not have, and the build removes it again: the video players that the
+#: picture viewer would load for a video, with the advertising scripts that one of them names.
 UNUSED_EXTERNAL: tuple[str, ...] = (
     "cdn.plyr.io",
     "player.vimeo.com",
     "imasdk.googleapis.com",
     "pagead2.googlesyndication.com",
     "s0.2mdn.net",
-    "unpkg.com/mermaid@*",
+)
+
+#: The theme's own Mermaid, among those copies. A page with a diagram loads the pinned copy
+#: of ``stage_mermaid``. The theme asks for its own copy only when a reader comes to such a
+#: page from a page without a diagram, by a click inside the hosted site (instant
+#: navigation loads no script of the new page). So the hosted site keeps this file, with the
+#: bytes of the pinned copy. A copy on a disk loads every page whole, and does not need it.
+THEME_MERMAID: str = "unpkg.com/mermaid@*"
+
+#: The files of the picture viewer that ``overrides/main.html`` loads, in ``assets/external/``.
+#: The theme names the version, so a new version of the theme can move them.
+VIEWER_FILES: tuple[str, ...] = (
+    "unpkg.com/glightbox@3/dist/css/glightbox.min.css",
+    "unpkg.com/glightbox@3/dist/js/glightbox.min.js",
 )
 
 
@@ -214,9 +226,6 @@ def write_config(*, offline: bool, site_dir: Path | None = None) -> Path:
     text = _replace_once(text, 'date = "unknown"', f"date = {json.dumps(date)}")
     if offline:
         text = _replace_once(text, "[project.plugins.offline]\nenabled = false", "[project.plugins.offline]\nenabled = true")
-        # The image viewer loads its style sheet by the path of the site on its server
-        # (/brew/...), which a copy on a disk does not have. So that copy has plain pictures.
-        text = _replace_once(text, "[project.plugins.glightbox]\n", "[project.plugins.glightbox]\nenabled = false\n")
         # A page asks for the list of moved pages with a request that a browser refuses for a
         # file on a disk. Nobody has a saved link into a copy that they have just unzipped.
         text = _replace_once(
@@ -271,12 +280,35 @@ def zensical(command: str, config: Path, arguments: list[str]) -> int:
         config.unlink(missing_ok=True)
 
 
-def prune(site: Path) -> None:
+def prune(site: Path, *, offline: bool = False) -> None:
     """Remove the copies of other servers' files that no page of this site can load."""
     external: Path = site / "assets" / "external"
-    for pattern in UNUSED_EXTERNAL:
+    for pattern in (*UNUSED_EXTERNAL, THEME_MERMAID) if offline else UNUSED_EXTERNAL:
         for path in external.glob(pattern):
             shutil.rmtree(path)
+    if not offline:
+        pinned: Path = DOCS / "javascripts" / "mermaid.min.js"
+        for path in external.glob(f"{THEME_MERMAID}/dist/mermaid.min.js"):
+            shutil.copyfile(pinned, path)
+
+
+def viewer_problems(site: Path) -> list[str]:
+    """The files of the picture viewer that are missing from a built site."""
+    external: Path = site / "assets" / "external"
+    return [
+        f"{name} is not in the site: overrides/main.html and VIEWER_FILES name the picture viewer of an older theme"
+        for name in VIEWER_FILES
+        if not (external / name).is_file()
+    ]
+
+
+def finish(site: Path, *, offline: bool = False) -> int:
+    """What every build does to the site that Zensical wrote. Returns 1 for a broken site."""
+    prune(site, offline=offline)
+    problems: list[str] = viewer_problems(site)
+    for problem in problems:
+        print(f"error: {problem}", file=sys.stderr)
+    return 1 if problems else 0
 
 
 def offline_zip(arguments: list[str]) -> int:
@@ -291,9 +323,9 @@ def offline_zip(arguments: list[str]) -> int:
         code: int = zensical("build", write_config(offline=True, site_dir=tree), arguments)
     finally:
         gen_pages.generate(ROOT, CACHE / "pages")
+    code = code or finish(tree, offline=True)
     if code:
         return code
-    prune(tree)
     commit, date = build_stamp()
     (tree / "VERSION.txt").write_text(
         f"CherryMountain Brewery documentation\ncommit {commit}\nbuilt {date}\n"
@@ -322,7 +354,7 @@ def main(argv: list[str]) -> int:
     prepare()
     code: int = zensical(command, write_config(offline=False), arguments)
     if code == 0 and command == "build":
-        prune(ROOT / tomllib.loads(CONFIG.read_text(encoding="utf-8"))["project"]["site_dir"])
+        code = finish(ROOT / tomllib.loads(CONFIG.read_text(encoding="utf-8"))["project"]["site_dir"])
     if code == 0 and want_zip:
         code = offline_zip(arguments)
     return code

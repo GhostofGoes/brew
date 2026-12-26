@@ -30,7 +30,6 @@ def test_the_config_has_the_places_that_the_build_fills() -> None:
         'commit = "unknown"',
         'date = "unknown"',
         "[project.plugins.offline]\nenabled = false",
-        "[project.plugins.glightbox]\n",
         "[project.plugins.redirects.redirect_maps]\n",
         build.NODES_INDEX,
     )
@@ -56,11 +55,57 @@ def test_the_pinned_tools_are_the_ones_of_the_requirements() -> None:
     assert len(build.MERMAID_SHA256) == 64 and build.MERMAID_VERSION in build.MERMAID_URL
 
 
-def test_the_build_removes_the_files_of_features_that_the_site_does_not_have(tmp_path: Path) -> None:
+def site_with(tmp_path: Path, *names: str) -> Path:
+    """A built site that has these files of other servers in ``assets/external/``."""
     external: Path = tmp_path / "assets" / "external"
-    for name in ("cdn.plyr.io/3.6.12", "pagead2.googlesyndication.com/pagead/js", "unpkg.com/mermaid@12/dist", "unpkg.com/glightbox@3/dist"):
-        (external / name).mkdir(parents=True)
-        (external / name / "file.js").write_text("", encoding="utf-8")
+    for name in names:
+        (external / name).parent.mkdir(parents=True, exist_ok=True)
+        (external / name).write_text("from the theme", encoding="utf-8")
+    return external
+
+
+def kept(external: Path) -> list[str]:
+    return sorted(path.relative_to(external).as_posix() for path in external.rglob("*") if path.is_file())
+
+
+MERMAID: str = "unpkg.com/mermaid@12/dist/mermaid.min.js"
+VIEWER: str = "unpkg.com/glightbox@3/dist/js/glightbox.min.js"
+
+
+def test_the_build_removes_the_files_of_features_that_the_site_does_not_have(tmp_path: Path) -> None:
+    external: Path = site_with(tmp_path, "cdn.plyr.io/3.6.12/plyr.js", "pagead2.googlesyndication.com/pagead/js/a.js", VIEWER)
     build.prune(tmp_path)
-    assert sorted(path.relative_to(external).as_posix() for path in external.rglob("file.js")) == ["unpkg.com/glightbox@3/dist/file.js"]
+    assert kept(external) == [VIEWER]
     build.prune(tmp_path / "no-site")
+
+
+def test_the_hosted_site_keeps_the_mermaid_that_the_theme_asks_for(tmp_path: Path, monkeypatch) -> None:
+    """A click from a page without a diagram to a page with one loads this file, so it is the pinned copy."""
+    docs: Path = tmp_path / "docs"
+    (docs / "javascripts").mkdir(parents=True)
+    (docs / "javascripts" / "mermaid.min.js").write_text("the pinned copy", encoding="utf-8")
+    monkeypatch.setattr(build, "DOCS", docs)
+    external: Path = site_with(tmp_path / "site", MERMAID)
+    build.prune(tmp_path / "site")
+    assert (external / MERMAID).read_text(encoding="utf-8") == "the pinned copy"
+
+
+def test_the_offline_copy_drops_the_mermaid_that_it_cannot_load(tmp_path: Path) -> None:
+    external: Path = site_with(tmp_path, MERMAID, VIEWER)
+    build.prune(tmp_path, offline=True)
+    assert kept(external) == [VIEWER]
+
+
+def test_a_site_without_the_picture_viewer_fails_the_build(tmp_path: Path) -> None:
+    site_with(tmp_path, *build.VIEWER_FILES)
+    assert build.viewer_problems(tmp_path) == []
+    assert build.finish(tmp_path) == 0
+    (tmp_path / "assets" / "external" / build.VIEWER_FILES[0]).unlink()
+    assert len(build.viewer_problems(tmp_path)) == 1
+    assert build.finish(tmp_path) == 1
+
+
+def test_the_template_loads_the_files_that_the_build_checks() -> None:
+    template: str = (ROOT / "tools" / "docs" / "overrides" / "main.html").read_text(encoding="utf-8")
+    for name in build.VIEWER_FILES:
+        assert f"'assets/external/{name}' | url" in template, name
