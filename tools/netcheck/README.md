@@ -92,8 +92,9 @@ of the conduits and the tests of the blocked paths. Two of its parts differ
 from the Front Range list:
 
 - Each network that a row from a whole zone starts in has the probes of the
-  row, from the first host on it. At `ep`, the PLCs of five cells and the
-  sensor thus each ask `ep-ot-svc` for time and names.
+  row. The first host on the network sends those that the Front Range list does
+  not have for it. At `ep`, the PLCs of five cells and the sensor thus each ask
+  `ep-ot-svc` for time and names.
 - At a site with a control network for each cell, one test goes from the PLC of
   each cell to the PLC of the next cell on 8443/tcp, and must stay blocked.
   Each PLC answers on that port, and no conduit has it between two PLCs.
