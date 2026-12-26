@@ -3,6 +3,7 @@ copies the site's own injected files."""
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ def fleet(tree: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for rel in ("plant/plant.yaml", "plant/sites.yaml", "wan/wan.yaml"):
         (top / rel).parent.mkdir(exist_ok=True)
         shutil.copy(TOPOLOGY / rel, top / rel)
+    shutil.copytree(TOPOLOGY / "plant" / "soh", top / "plant" / "soh")
     shutil.copytree(TOPOLOGY / "plant" / "generated" / "fleet", top / "plant" / "generated" / "fleet")
     monkeypatch.setattr(sync, "ROOT", top.parent)
     return top
@@ -70,6 +72,125 @@ def test_a_scenario_holds_plantgens_blocks_and_netchecks_two_apps(fleet: Path) -
     names: list[str] = [t["name"] for tests in soh["hostCustomTests"].values() for t in tests]
     assert any(name.startswith("blocked-") for name in names)
     assert "# sync:begin" not in text
+
+
+def test_the_head_office_has_the_mirror_app_of_full(fleet: Path) -> None:
+    """There is one hand-written block. The site has it with its own names: the host,
+    the bridge, and the networks. What is not named by site is the same."""
+    source: Path = fleet / "phenix-configs" / "scenario-full.yml"
+    found: dict[str, sync.Site] = sync.sites()
+    listed: list[str] = list(apps(found["fr"]))
+    assert listed == ["startup", "ot-sim", "mirror", "cherrymountain", "ntp", "vrouter", "soh"]
+    assert not [code for code in ("ep", "cs", "fc") if "mirror" in apps(found[code])]
+    full: dict[str, Any] = next(
+        a for a in yaml.safe_load(source.read_text())["spec"]["apps"] if a["name"] == "mirror"
+    )
+    here: dict[str, Any] = apps(found["fr"])["mirror"]
+    assert here["hosts"][0].pop("hostname") == f"fr-{full['hosts'][0].pop('hostname')}"
+    vlans: list[str] = here["hosts"][0]["metadata"].pop("vlans")
+    assert vlans == [f"FR-{vlan}" for vlan in full["hosts"][0]["metadata"].pop("vlans")]
+    assert here["metadata"].pop("mirrorBridge") == "cherrymtn-fr"
+    assert full["metadata"].pop("mirrorBridge") == "cherrymtn"
+    assert here == full
+    # A change of the block of `full` reaches the site.
+    text: str = source.read_text(encoding="utf-8")
+    source.write_text(text.replace("172.30.0.0/16", "172.31.0.0/16"), encoding="utf-8")
+    assert len(problems(found["fr"])) == 1 and problems(found["ep"]) == []
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_the_header_names_what_the_site_lacks_and_nothing_else(fleet: Path, code: str) -> None:
+    """The comment once told every site to wait for the mirror app of a sensor, the head
+    office too, which has no sensor."""
+    site: sync.Site = sync.sites()[code]
+    text: str = site.scenario.read_text(encoding="utf-8")
+    header: str = text.partition("\napiVersion:")[0]
+    lacks: str = header.partition("does not have these parts yet:")[2]
+    hosts: set[str] = {
+        node["general"]["hostname"]
+        for node in yaml.safe_load(site.topology.read_text(encoding="utf-8"))["spec"]["nodes"]
+    }
+    assert (f"{code}-sensor" in lacks) == (f"{code}-sensor" in hosts) == (code != "fr")
+    assert (f"{code}-dmz-vpn" in lacks) == (f"{code}-dmz-vpn" in hosts) == (code == "fr")
+    assert ("# - mirror: " in header) == ("mirror" in apps(site))
+    # Each check that is left out is named, and no line of the comment is too long.
+    assert ("wg-quick@wg0 on dmz-vpn" in header) == (code == "fr")
+    assert ("- wazuh-agent on " in header) == (code != "fr")
+    assert max(len(line) for line in header.splitlines()) <= 90
+
+
+SOH: str = "plant/soh"
+
+
+def _edit(path: Path, old: str, new: str) -> None:
+    text: str = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1, old
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def test_a_health_check_of_full_reaches_the_sites_that_have_the_host(fleet: Path) -> None:
+    """With the names and the addresses of the site."""
+    test: str = (
+        "    ot-svc:\n    - name: ask-the-historian\n      executor: bash\n"
+        "      testScript: |\n"
+        "        ping -c1 historian.cherrymountain.test || ping -c1 10.20.30.11\n"
+        "      testStdout: 1 received\n"
+    )
+    _edit(fleet / SOH / "full.yaml", "    ot-svc:\n    - name: plant-dns-zone\n", test + "    - name: plant-dns-zone\n")
+    found: dict[str, sync.Site] = sync.sites()
+    assert problems(found["fc"]) == []  # it has no ot-svc
+    addresses: dict[str, str] = {"fr": "10.20.30.11", "ep": "10.22.30.11", "cs": "192.168.20.41"}
+    for code, address in addresses.items():
+        assert problems(found[code], check=False) == []
+        tests = apps(found[code])["soh"]["metadata"]["hostCustomTests"][f"{code}-ot-svc"]
+        script: str = next(t["testScript"] for t in tests if t["name"] == "ask-the-historian")
+        assert script == (
+            f"ping -c1 {code}-historian.cherrymountain.test || ping -c1 {address}\n"
+        )
+
+
+def test_a_health_check_that_asks_for_a_host_that_the_site_lacks_is_refused(fleet: Path) -> None:
+    path: Path = fleet / SOH / "full.yaml"
+    _edit(path, "getent hosts scada-fuxa.cherrymountain.test", "getent hosts malcolm.cherrymountain.test")
+    with pytest.raises(ValueError, match="site ep has no host malcolm, which a health check names"):
+        sync.site_scenario(sync.sites()["ep"])
+    _edit(path, "getent hosts malcolm.cherrymountain.test", "ping -c1 10.40.10.10")
+    with pytest.raises(ValueError, match=r"site ep has no host for 10\.40\.10\.10"):
+        sync.site_scenario(sync.sites()["ep"])
+
+
+def test_a_wrong_or_missing_file_of_health_checks_is_named(fleet: Path) -> None:
+    site: sync.Site = sync.sites()["fc"]
+    path: Path = fleet / SOH / sync.SITE_CHECKS
+    text: str = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("hostServices:", "hostService:"), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"soh/site\.yaml: metadata\.hostService: Extra inputs"):
+        sync.site_scenario(site)
+    path.write_text(text.replace("hostServices:", "testCustomReachability: []\n  hostServices:"))
+    with pytest.raises(ValueError, match=r"no rule for \['testCustomReachability'\] at a site"):
+        sync.site_scenario(site)
+    path.unlink()
+    with pytest.raises(ValueError, match=r"missing topology/plant/soh/site\.yaml"):
+        sync.site_scenario(site)
+
+
+def test_a_health_check_with_a_variable_of_phenix_is_refused(fleet: Path) -> None:
+    """phenix reads ${name:default} in a scenario as its own variable. It refuses one with no
+    default, and it changes the script without a word where there is one."""
+    _edit(fleet / SOH / sync.SITE_CHECKS, 'echo "idle: $out"', 'echo "idle: ${out:-no}"')
+    with pytest.raises(ValueError, match=r"site\.yaml: phenix replaces \$\{out:-no\} with"):
+        sync.site_scenario(sync.sites()["fc"])
+
+
+def test_a_health_check_that_the_generators_write_too_is_refused(fleet: Path) -> None:
+    site: sync.Site = sync.sites()["fc"]
+    own: dict[str, Any] = yaml.safe_load((site.phenix_dir / "soh.yaml").read_text())["metadata"]
+    host, (process, *_) = next(iter(own["hostProcesses"].items()))
+    path: Path = fleet / SOH / "full.yaml"
+    text: str = path.read_text(encoding="utf-8")
+    path.write_text(f"{text}  hostProcesses:\n    {host.removeprefix('fc-')}:\n    - {process}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=re.escape(f"for fc: hostProcesses {host} {process}")):
+        sync.site_scenario(site)
 
 
 def test_an_edited_scenario_is_stale_and_sync_writes_it_again(fleet: Path) -> None:

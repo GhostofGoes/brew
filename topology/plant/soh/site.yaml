@@ -1,0 +1,45 @@
+# The hand-written State of Health checks that only a site of the fleet has. The hosts
+# have their plain names: sync.py adds the prefix of the site.
+#
+# sync.py puts them into the scenario of each site that has the host, after the checks
+# of full.yaml that it takes over for the site (sync.py, `site_checks`). Edit this file or
+# full.yaml, not the scenario.
+#
+# A script here has no variable in braces: phenix reads those as its own variables.
+name: soh
+metadata:
+  hostServices:
+    # What the sensor has although it is idle: its clock, Docker, and its firewall.
+    # cm-malcolm-capture waits for the mirror, which a site alone does not have, and
+    # cm-sensor-health is for a sensor that sends to Malcolm: an idle one fails it.
+    sensor:
+    - chrony
+    - docker
+    - cm-sensor-acl
+  hostCustomTests:
+    sensor:
+    # A site alone has no Malcolm that takes the sensor's records. The sensor must know
+    # it: the first boot writes this file, and nothing of the sensor starts then. The
+    # first boot loads the container images before that, so the test waits.
+    - name: sensor-idle
+      executor: bash
+      testScript: |
+        end=$((SECONDS + 600))
+        until out=$(cat /var/lib/cm-malcolm/idle 2> /dev/null) || [ "$SECONDS" -ge "$end" ]; do
+          sleep 15
+        done
+        echo "idle: $out"
+      testStdout: 'idle: this experiment has no Malcolm'
+    ews:
+    # The accounts of the company's own staff, at a site with `staff` in sites.yaml. The
+    # roster is the one that the workstation makes its accounts from.
+    - name: staff-accounts
+      executor: bash
+      testScript: |
+        . /etc/cherrymountain/staff.env && [ "$STAFF_COUNT" -ge 1 ] || exit 1
+        for n in $(seq "$STAFF_COUNT"); do
+          declare -n user="STAFF$n""_USER"
+          id -nG -- "$user" | grep -qw cm-engineers || { echo "no account $user"; exit 1; }
+        done
+        echo "all $STAFF_COUNT accounts"
+      testStdout: all

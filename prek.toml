@@ -447,7 +447,7 @@ additional_dependencies = [
     "pytest==9.2.0",
     "scapy==2.8.0",
 ]
-files = '^(tests/soc/|prek\.toml$|images/|apps/cherrymountain_apps/cherrymountain/|topology/(phenix-configs|phenix-injects|plant/generated)/|plc/plc-cellar/plc-cellar-plant\.st$|USER_GUIDE\.md$)'
+files = '^(tests/soc/|prek\.toml$|images/|apps/cherrymountain_apps/cherrymountain/|topology/(phenix-configs|phenix-injects|plant/(generated|soh))/|plc/plc-cellar/plc-cellar-plant\.st$|USER_GUIDE\.md$)'
 pass_filenames = false
 priority = "check"
 

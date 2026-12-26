@@ -293,7 +293,12 @@ def test_the_workflow_gives_an_id_to_every_vlan_of_the_topology(code: str) -> No
         for node in topology(code)["spec"]["nodes"]
         for leg in node["network"]["interfaces"]
     }
-    assert used and used == set(spec["vlans"])
+    # No node is on the VLAN of the mirror app: the app adds the interface.
+    app: dict[str, Any] | None = next(
+        (a for a in scenario(code)["spec"]["apps"] if a["name"] == "mirror"), None
+    )
+    mirror: set[str] = {app["metadata"]["mirrorVLAN"]} if app else set()
+    assert used and used | mirror == set(spec["vlans"]) and not used & mirror
     ids: list[int] = list(spec["vlans"].values())
     assert len(ids) == len(set(ids))
     assert all(spec["vlanRange"]["min"] <= n < spec["vlanRange"]["max"] for n in ids)
@@ -335,6 +340,8 @@ def test_the_scenario_names_only_hosts_of_the_topology(code: str) -> None:
     assert list(apps) == [
         "startup",
         "ot-sim",
+        # The one Malcolm of the fleet is at the head office.
+        *(["mirror"] if code == "fr" else []),
         "cherrymountain",
         "ntp",
         "vrouter",
@@ -355,6 +362,94 @@ def test_the_scenario_names_only_hosts_of_the_topology(code: str) -> None:
     assert named - nodes == set(OUTSIDE_SOURCES)
     # The ntp app runs in app mode, so it lists every node.
     assert {host["hostname"] for host in apps["ntp"]["hosts"]} == nodes
+
+
+class Left(NamedTuple):
+    """A hand-written check of `full` that a site with the host does not get, and why."""
+
+    check: str
+    sites: tuple[str, ...]
+    why: str
+
+
+#: The checks of topology/plant/soh/full.yaml that a site leaves out although it has the
+#: host. Written by hand: sync.py decides by the data of a site, and this says what comes out.
+SOH_LEFT: tuple[Left, ...] = (
+    Left(
+        "wazuh-agent",
+        ("ep", "cs", "fc"),
+        "the agents of these sites have no settings yet: the manager is at the head office, "
+        "and no conduit reaches it from another site",
+    ),
+    Left("wg-quick@wg0", ("fr",), "the wireguard app is not in the scenario of a site alone"),
+    Left("cm-wg-watch", ("fr",), "it watches wg0, which only the wireguard app makes"),
+    Left(":51820", ("fr",), "wg0 listens on it"),
+    Left("vendor-account", ("ep", "cs"), "the vendor reaches the head office only"),
+)
+
+
+def _own_checks(metadata: dict[str, Any], prefix: str = "") -> set[tuple[str, str, str]]:
+    """(kind, plain host, check) of a soh app, without the tests of the network."""
+    return {
+        (key, host.removeprefix(prefix), item["name"] if isinstance(item, dict) else item)
+        for key in SOH_HOST_MAPS
+        for host, items in (metadata.get(key) or {}).items()
+        for item in items
+        if not (isinstance(item, dict) and item["name"].startswith("blocked-"))
+    }
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_a_site_has_the_health_checks_of_full_for_the_hosts_that_it_has(code: str) -> None:
+    """A check of `full` reaches each site that has the host, or SOH_LEFT says why not."""
+    by_hand = _own_checks(_load(TOPOLOGY / "plant" / "soh" / "full.yaml")["metadata"])
+    plain: set[str] = {name.removeprefix(f"{code}-") for name in hostnames(code)}
+    wanted = {check for check in by_hand if check[1] in plain}
+    soh: dict[str, Any] = next(a for a in scenario(code)["spec"]["apps"] if a["name"] == "soh")
+    absent = wanted - _own_checks(soh["metadata"], f"{code}-")
+    left: set[str] = {entry.check for entry in SOH_LEFT if code in entry.sites}
+    # Nothing is missing without a reason, and no reason is out of date.
+    assert {name for _, _, name in absent} == left
+    assert len(wanted) - len(absent) == {"fr": 70, "ep": 33, "cs": 24, "fc": 7}[code]
+    # A check that is left out is left out on every host.
+    assert not {check for check in wanted - absent if check[2] in left}
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_a_wazuh_agent_is_checked_where_it_has_settings(code: str) -> None:
+    """An agent without them does not start, and its host would be red for good."""
+    apps: dict[str, dict[str, Any]] = {a["name"]: a for a in scenario(code)["spec"]["apps"]}
+    given: list[str] = (apps["cherrymountain"]["metadata"].get("wazuh") or {}).get("agents") or []
+    services: dict[str, list[str]] = apps["soh"]["metadata"]["hostServices"]
+    assert {host for host, names in services.items() if "wazuh-agent" in names} == set(given)
+    assert len(given) == (11 if code == "fr" else 0)
+
+
+@pytest.mark.parametrize("code", OTHER_SITES)
+def test_the_sensor_of_a_site_alone_is_checked_as_an_idle_one(code: str) -> None:
+    """It has no Malcolm: no mirror feeds it, and nothing takes its records. The checks are
+    the ones that such a sensor passes, and one of them is that it knows it."""
+    soh: dict[str, Any] = next(a for a in scenario(code)["spec"]["apps"] if a["name"] == "soh")[
+        "metadata"
+    ]
+    sensor: str = f"{code}-sensor"
+    assert soh["hostServices"][sensor] == ["chrony", "docker", "cm-sensor-acl"]
+    test: dict[str, Any] = next(
+        t for t in soh["hostCustomTests"][sensor] if t["name"] == "sensor-idle"
+    )
+    provision: str = (TOPOLOGY / "phenix-injects/sensor/cm-sensor-provision").read_text("utf-8")
+    said: str = test["testStdout"].removeprefix("idle: ")
+    assert f'echo "{said}' in provision and '> "${STATE}/idle"' in provision
+    assert "/var/lib/cm-malcolm}" in provision and "/var/lib/cm-malcolm/idle" in test["testScript"]
+    assert "cm-sensor-health" not in str(soh)
+
+
+def test_only_the_site_with_a_roster_of_its_staff_has_their_check() -> None:
+    for code in CODES:
+        soh = next(a for a in scenario(code)["spec"]["apps"] if a["name"] == "soh")["metadata"]
+        names: list[str] = [t["name"] for t in soh["hostCustomTests"].get(f"{code}-ews", [])]
+        assert ("staff-accounts" in names) == (code == "ep")
+        assert ("vendor-account" in names) == (code == "fr")
 
 
 @pytest.mark.parametrize("code", OTHER_SITES)
