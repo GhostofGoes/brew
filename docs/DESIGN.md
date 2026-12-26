@@ -2123,7 +2123,7 @@ flowchart TB
 
 | Federate | Host | Step | Publishes (examples) | Subscribes (examples) |
 |---|---|---|---|---|
-| `weather` | sim-ctl | 1 s (the weather itself changes each minute) | `weather/ambient.temp_f`, `weather/ghi.wm2`, `weather/pressure.kpa` | The KPI keys and the 3D view's keys (`plant.yaml` `snapshot`; 194 in full and lite), served as `GET /api/v1/state` and `/kpis` ([§9.5](#95-scenario-events-and-ground-truth)) |
+| `weather` | sim-ctl | 1 s (the weather itself changes each minute) | `weather/ambient.temp_f`, `weather/ghi.wm2`, `weather/pressure.kpa` | The KPI keys and the 3D view's keys (`plant.yaml` `snapshot`; about 200 in full and lite), served as `GET /api/v1/state` and `/kpis` ([§9.5](#95-scenario-events-and-ground-truth)) |
 | `brewhouse` | sim-process | 1 s | `brewhouse/<device>.<point>`, `brewhouse/knockout.plato`, `brewhouse/load.mcc1.kw` | `brewhouse/updates` (endpoint), `power/bus.mcc1.energized`, `weather/pressure.kpa`, `utilities/glycol.pump_psig` |
 | `cellar` | sim-process | 1 s (kinetics compressed; exported fluxes real-time-equivalent, [§9.4](#94-time-and-initial-state)) | `cellar/fv101-side.temp_f`, `cellar/co2.vent_gps`, `cellar/clock.sim_hours` | `cellar/updates`, `utilities/glycol.supply_f`, `utilities/glycol.pump_psig`, `utilities/co2.supply_psig`, `brewhouse/knockout.*`, `weather/pressure.kpa` |
 | `utilities` | sim-process | 1 s | `utilities/glycol.supply_f`, `utilities/load.boiler.kw`, `utilities/load.chiller.kw` | `utilities/updates`, `weather/ambient.temp_f` |
@@ -2463,7 +2463,7 @@ names CoolProp, it is the reference value.
 | FV-103 | Day 5 (about 3.5 °P), dry hop in progress (hop creep) |
 | FV-104 | Day 11 (about 3.3 °P, 49 g/L ethanol), cold crash ramping to 34 °F |
 | BBT-201 | Carbonating to 2.6 vol |
-| BBT-202 | On line to the filler, 70 % full (the packaging shift starts at 06:00, 90 minutes after the default start) |
+| BBT-202 | On line to the filler, 70 % full (the packaging shift starts at 06:00, 90 minutes after the default start). At the fleet's brewpub, 12 % full (`initial_state` in `topology/plant/sites.yaml`; [§9.6](#96-implementation-status-and-validation)) |
 
 - **Clock.** The default simulation clock starts on a summer weekday at
   04:30 local time, ahead of the 05:00 brew start.
@@ -2684,10 +2684,13 @@ run.
   beer there. Its cellar gets a constant draw of 0.18 gal/min instead, day and night,
   for the taps and the kegs that the pub fills by hand (`input_defaults` in
   `topology/plant/sites.yaml`, with the calculation). That is what two double brews a
-  week give, and 5 % more, so the stock in the cellar goes down slowly and each brew
-  day finds an empty fermenter. That holds from the default start, a Wednesday. After
-  a start on a Monday, the first Wednesday's brews wait for one until about 11:00:
-  BBT-202 pours for two days before it is down to 10 %.
+  week give, and 5 % more, so the stock in the cellar goes down slowly and each of the
+  two brew days finds an empty fermenter. The pub's BBT-202 starts 12 % full. With the
+  70 % of the whole plant, the taps poured for two days before the crew could free a
+  fermenter: two brews that a `start-batch` added at 06:00 on the first day waited for
+  43 h, and after a start on a Monday the first Wednesday's brews waited for 6 h. Run
+  offline with 12 %, none of them waits, and neither does any brew in three weeks from
+  the default start.
 - The filler's supply is the beer line (`cellar/beer.supply_psia`): the head of
   the bright tank whose outlet is open and that holds beer, and 0 otherwise. The
   bowl's own pressure (`PKG.FILLER.PT01.PV`, absolute) reads the air, 12.1 psia, with
@@ -5653,8 +5656,7 @@ Python (Pydantic frames, `websockets` 17).
 
 **Data path.** The weather federate on sim-ctl subscribes to the snapshot keys
 (`plant.yaml` `snapshot`: the cellar vessels and relief valves, the cellar air
-and ventilation, every power point and load, and the KPI keys; 194 in full and
-lite) and serves them as `GET /api/v1/state` on `127.0.0.1:8081`
+and ventilation, every power point and load, and the KPI keys) and serves them as `GET /api/v1/state` on `127.0.0.1:8081`
 ([§9.5](#95-scenario-events-and-ground-truth)). Truth that no device measures
 comes from the cellar's per-vessel outputs (fill, spunding, PSV, and leak
 flows). `cm-viz` polls the snapshot twice a second, builds a frame (about
@@ -5709,7 +5711,7 @@ bucket through a cc tunnel and hands the operator's values to the page.
 browsers. About 2.2 MB of static files (three.js unminified) load once per
 browser: a later load asks with the files' ETags, gets 304 replies, and moves a
 few kB. Frames are about 16 to 32 kbit/s per viewer. The weather federate
-gains 194 subscriptions. sim-ctl stays 2 vCPU / 6 GB, and the host-fit budget
+gains a subscription for each snapshot key. sim-ctl stays 2 vCPU / 6 GB, and the host-fit budget
 ([§11](#11-node-inventory-and-resources)) is unchanged. No `cm-desktop` change:
 the spike found that a range desktop needs `--enable-unsafe-swiftshader` to
 render WebGL at all, but it recommends against an in-range renderer, and the
@@ -5731,7 +5733,7 @@ every open page, and CI keeps them. `viz/tools/screenshots.py`
 renders the documented views from the real federates.
 
 **Not done yet** ([FUTURE_WORK.md](FUTURE_WORK.md#the-white-cells-3d-view)). The phenix run of the spike plan (the view through a real
-cc tunnel, frame age at the 95th percentile, the effect of its 194
+cc tunnel, frame age at the 95th percentile, the effect of the snapshot's
 subscriptions on the federation's timing over an hour), the operator-view
 relay (phase 2), replay from the ground-truth OpenSearch, and a brewhouse
 scene.
