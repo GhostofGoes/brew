@@ -2690,7 +2690,9 @@ run.
   fermenter: two brews that a `start-batch` added at 06:00 on the first day waited for
   43 h, and after a start on a Monday the first Wednesday's brews waited for 6 h. Run
   offline with 12 %, none of them waits, and neither does any brew in three weeks from
-  the default start.
+  the default start. An extra batch on the first or the second day after a start on a
+  Monday still delays Wednesday's brews by 35 h, and one on the second day after a start on a
+  Sunday by 11 h: the taps need almost three days for a full tank.
 - The filler's supply is the beer line (`cellar/beer.supply_psia`): the head of
   the bright tank whose outlet is open and that holds beer, and 0 otherwise. The
   bowl's own pressure (`PKG.FILLER.PT01.PV`, absolute) reads the air, 12.1 psia, with
@@ -2701,7 +2703,9 @@ run.
   The filler holds while the compressed air is under 90 psig, and every other
   machine while it is under 60 (stop reason 25). The data sheets of two makers ask
   for the 90 (Wild Goose Meheen, and ABE's LinCan). A keg washer's valves need
-  60 (Premier Stainless). The header's own low alarm is at 90. The low-bowl switch
+  60 (Premier Stainless). In the simulation, only these machines follow the air
+  pressure: the valves of the brewhouse and the cellar move without it, although the
+  text of the low-air alarm names them. The header's own low alarm is at 90. The low-bowl switch
   (`PKG.FILLER.LSL01.PV`) reads the beer line and the bowl, whatever else holds
   the filler, so its alarm comes with a lost supply and not with a jam. BBT-202's
   low-level switch (`cellar/beer.tank_empty`) makes at 6 %, above the 5 % at which
