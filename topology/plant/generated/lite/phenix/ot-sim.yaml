@@ -203,6 +203,11 @@ metadata:
           modbus:
             data-type: uint16
             scaling: 0
+        withdrawn:
+          type: analog-read
+          modbus:
+            data-type: uint16
+            scaling: 0
       sim-clock:
         sim_hours:
           type: analog-read
@@ -295,6 +300,52 @@ metadata:
       psv:
         lifted:
           type: binary-read
+      cip-line:
+        fv101_clear:
+          type: binary-read
+        fv102_clear:
+          type: binary-read
+        fv103_clear:
+          type: binary-read
+        fv104_clear:
+          type: binary-read
+        bbt201_clear:
+          type: binary-read
+        bbt202_clear:
+          type: binary-read
+      fv-inlet:
+        open:
+          type: binary-read
+        cleaned:
+          type: binary-read
+        valve:
+          type: binary-read-write
+      transfer-route:
+        from_fv101:
+          type: binary-read
+        from_fv102:
+          type: binary-read
+        from_fv103:
+          type: binary-read
+        from_fv104:
+          type: binary-read
+        from_bbt201:
+          type: binary-read
+        to_bbt201:
+          type: binary-read
+        to_bbt202:
+          type: binary-read
+        permit:
+          type: binary-read-write
+      hop-manifold:
+        fv101:
+          type: binary-read-write
+        fv102:
+          type: binary-read-write
+        fv103:
+          type: binary-read-write
+        fv104:
+          type: binary-read-write
       filler:
         state:
           type: analog-read
@@ -644,6 +695,8 @@ metadata:
           modbus:
             data-type: uint16
             scaling: 1
+        wash_lamp:
+          type: binary-read-write
       cip-panel:
         route_bh:
           type: binary-read
@@ -1019,6 +1072,10 @@ metadata:
           bacnet:
             object-type: binary-output
             commandable: true
+        detection_trouble:
+          type: binary-read
+          bacnet:
+            object-type: binary-input
   helics:
     broker:
       hostname: sim-ctl|mgmt
@@ -1109,6 +1166,20 @@ hosts:
         type: psv
       - name: cellar/bbt202-psv
         type: psv
+      - name: cellar/cipline
+        type: cip-line
+      - name: cellar/fv101-inlet
+        type: fv-inlet
+      - name: cellar/fv102-inlet
+        type: fv-inlet
+      - name: cellar/fv103-inlet
+        type: fv-inlet
+      - name: cellar/fv104-inlet
+        type: fv-inlet
+      - name: cellar/xferroute
+        type: transfer-route
+      - name: cellar/hopmanifold
+        type: hop-manifold
 - hostname: rio-packaging
   metadata:
     type: fd-server

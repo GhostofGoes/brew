@@ -3172,6 +3172,13 @@
                       "data-type": "uint16",
                       "scaling": 0
                     }
+                  },
+                  "withdrawn": {
+                    "type": "analog-read",
+                    "modbus": {
+                      "data-type": "uint16",
+                      "scaling": 0
+                    }
                   }
                 },
                 "sim-clock": {
@@ -3308,6 +3315,77 @@
                 "psv": {
                   "lifted": {
                     "type": "binary-read"
+                  }
+                },
+                "cip-line": {
+                  "fv101_clear": {
+                    "type": "binary-read"
+                  },
+                  "fv102_clear": {
+                    "type": "binary-read"
+                  },
+                  "fv103_clear": {
+                    "type": "binary-read"
+                  },
+                  "fv104_clear": {
+                    "type": "binary-read"
+                  },
+                  "bbt201_clear": {
+                    "type": "binary-read"
+                  },
+                  "bbt202_clear": {
+                    "type": "binary-read"
+                  }
+                },
+                "fv-inlet": {
+                  "open": {
+                    "type": "binary-read"
+                  },
+                  "cleaned": {
+                    "type": "binary-read"
+                  },
+                  "valve": {
+                    "type": "binary-read-write"
+                  }
+                },
+                "transfer-route": {
+                  "from_fv101": {
+                    "type": "binary-read"
+                  },
+                  "from_fv102": {
+                    "type": "binary-read"
+                  },
+                  "from_fv103": {
+                    "type": "binary-read"
+                  },
+                  "from_fv104": {
+                    "type": "binary-read"
+                  },
+                  "from_bbt201": {
+                    "type": "binary-read"
+                  },
+                  "to_bbt201": {
+                    "type": "binary-read"
+                  },
+                  "to_bbt202": {
+                    "type": "binary-read"
+                  },
+                  "permit": {
+                    "type": "binary-read-write"
+                  }
+                },
+                "hop-manifold": {
+                  "fv101": {
+                    "type": "binary-read-write"
+                  },
+                  "fv102": {
+                    "type": "binary-read-write"
+                  },
+                  "fv103": {
+                    "type": "binary-read-write"
+                  },
+                  "fv104": {
+                    "type": "binary-read-write"
                   }
                 },
                 "filler": {
@@ -3812,6 +3890,9 @@
                       "data-type": "uint16",
                       "scaling": 1
                     }
+                  },
+                  "wash_lamp": {
+                    "type": "binary-read-write"
                   }
                 },
                 "cip-panel": {
@@ -4349,6 +4430,12 @@
                       "object-type": "binary-output",
                       "commandable": true
                     }
+                  },
+                  "detection_trouble": {
+                    "type": "binary-read",
+                    "bacnet": {
+                      "object-type": "binary-input"
+                    }
                   }
                 }
               }
@@ -4514,6 +4601,34 @@
                     {
                       "name": "cellar/bbt202-psv",
                       "type": "psv"
+                    },
+                    {
+                      "name": "cellar/cipline",
+                      "type": "cip-line"
+                    },
+                    {
+                      "name": "cellar/fv101-inlet",
+                      "type": "fv-inlet"
+                    },
+                    {
+                      "name": "cellar/fv102-inlet",
+                      "type": "fv-inlet"
+                    },
+                    {
+                      "name": "cellar/fv103-inlet",
+                      "type": "fv-inlet"
+                    },
+                    {
+                      "name": "cellar/fv104-inlet",
+                      "type": "fv-inlet"
+                    },
+                    {
+                      "name": "cellar/xferroute",
+                      "type": "transfer-route"
+                    },
+                    {
+                      "name": "cellar/hopmanifold",
+                      "type": "hop-manifold"
                     }
                   ]
                 }
@@ -7588,47 +7703,47 @@
               "rio-brewhouse": [
                 "ot-sim-cpu-module",
                 "ot-sim-modbus-module",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "rio-cellar": [
                 "ot-sim-cpu-module",
                 "ot-sim-modbus-module",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "rio-packaging": [
                 "ot-sim-cpu-module",
                 "ot-sim-modbus-module",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "rio-utilities": [
                 "ot-sim-cpu-module",
                 "ot-sim-modbus-module",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "glycol-chiller": [
                 "ot-sim-cpu-module",
                 "ot-sim-modbus-module",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "relay-main": [
                 "ot-sim-cpu-module",
                 "ot-sim-modbus-module",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "pv-inverter": [
                 "ot-sim-cpu-module",
                 "ot-sim-modbus-module",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "bess-pcs": [
                 "ot-sim-cpu-module",
                 "ot-sim-modbus-module",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "gen-ats": [
                 "ot-sim-cpu-module",
                 "ot-sim-modbus-module",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "rtu-der": [
                 "ot-sim-cpu-module",
@@ -7644,30 +7759,30 @@
               "bas-rtu-taproom": [
                 "ot-sim-cpu-module",
                 "cm_otsim_bacnet.py",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "bas-coldroom": [
                 "ot-sim-cpu-module",
                 "cm_otsim_bacnet.py",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "bas-vent": [
                 "ot-sim-cpu-module",
                 "cm_otsim_bacnet.py",
-                "ot-sim-io-module"
+                "bin/ot-sim-io-module"
               ],
               "sim-ctl": [
-                "cherrymountain_sim",
+                "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim",
                 "helics_broker"
               ],
               "sim-process": [
-                "cherrymountain_sim"
+                "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim"
               ],
               "sim-power": [
-                "cherrymountain_sim"
+                "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim"
               ],
               "sim-building": [
-                "cherrymountain_sim"
+                "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim"
               ],
               "soc-purple": [
                 "dockerd"
@@ -8391,7 +8506,20 @@
                   "events": [
                     {
                       "event": "start-batch",
-                      "recipe": "fire-of-the-phenix"
+                      "recipe": "fire-of-the-phenix",
+                      "batch_id": "baseline-brew-day"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "brew-withdraw",
+                "type": "plantevent",
+                "metadata": {
+                  "events": [
+                    {
+                      "event": "withdraw-batch",
+                      "batch_id": "baseline-brew-day"
                     }
                   ]
                 }
@@ -8620,9 +8748,9 @@
                       "configure": [
                         {
                           "type": "exec",
-                          "args": "python3 -c 'import socket,struct;s=socket.create_connection((\"10.20.13.10\",502),5);s.sendall(struct.pack(\">HHHBBHH\",1,0,6,1,4,30001,1));n=struct.unpack(\">H\",s.recv(64)[9:11])[0];print(\"filler\",{2:\"STOPPED\",5:\"SUSPENDED\",6:\"EXECUTE\",11:\"HELD\"}.get(n,n))'",
+                          "args": "python3 -c '\nimport socket, struct, time\nSTATES = {2: \"STOPPED\", 5: \"SUSPENDED\", 6: \"EXECUTE\", 9: \"ABORTED\", 11: \"HELD\"}\nCAUSES = {10: \"a jam\", 20: \"no beer\", 25: \"no CO2 or air\", 30: \"no bottles from the rinser\",\n          40: \"no room for its bottles\", 50: \"a command\"}\nbegin, before, stopped = time.monotonic(), None, None\nwhile True:\n    with socket.create_connection((\"10.20.13.10\", 502), 5) as rio:\n        rio.sendall(struct.pack(\">HHHBBHH\", 1, 0, 6, 1, 4, 30001, 6))\n        points = struct.unpack(\">6H\", rio.recv(64)[9:21])\n    state = \"filler \" + str(STATES.get(points[0], points[0]))\n    if points[0] == 6:\n        break\n    state += \", cause: \" + CAUSES.get(points[5], \"none\")\n    now = time.monotonic()\n    stopped = (stopped or now) if points[0] in (2, 9) else None\n    if now - begin >= 1200 or stopped and now - stopped >= 600:\n        state = \"The packaging line did not run for %d minutes (%s)\" % ((now - begin) / 60, state)\n        break\n    if state != before:\n        print(\"waiting for the line:\", state)\n    before = state\n    time.sleep(10)\nprint(state)\n'\n",
                           "wait": true,
-                          "validator": "grep -q '^filler EXECUTE$'"
+                          "validator": "last=$(tail -n 1)\n[ \"$last\" = \"filler EXECUTE\" ] && exit 0\necho \"${last:-The check of the packaging line printed nothing}. The line runs from 06:00 to 14:30 on weekdays, with beer in BBT-202.\" >&2\nexit 1\n"
                         }
                       ]
                     }
@@ -8670,8 +8798,134 @@
                 }
               },
               {
-                "name": "undo",
-                "type": "undo"
+                "name": "co2-supply-open",
+                "type": "cc",
+                "metadata": {
+                  "vms": [
+                    {
+                      "hostname": "plc-utilities",
+                      "configure": [
+                        {
+                          "type": "exec",
+                          "args": "python3 -c 'import socket,struct;s=socket.create_connection((\"127.0.0.1\",502),5);q=lambda f,a:(s.sendall(struct.pack(\">HHHBBHH\",1,0,6,1,f,a,1)),s.recv(64)[9]&1)[1];print(\"latched\" if q(1,10) else \"clear\",\"valve-open\" if q(2,808) else \"valve-closed\")'",
+                          "wait": true,
+                          "validator": "grep -q '^clear valve-open$'"
+                        }
+                      ],
+                      "start": [
+                        {
+                          "type": "exec",
+                          "args": "python3 -c 'import socket,struct;s=socket.create_connection((\"127.0.0.1\",502),5);q=lambda f,a:(s.sendall(struct.pack(\">HHHBBHH\",1,0,6,1,f,a,1)),s.recv(64)[9]&1)[1];print(\"latched\" if q(1,10) else \"clear\",\"valve-open\" if q(2,808) else \"valve-closed\")'",
+                          "wait": true,
+                          "validator": "grep -q '^clear valve-open$'"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "pcap-detection-battery",
+                "type": "pcap",
+                "metadata": {
+                  "vms": [
+                    {
+                      "hostname": "bas-fuxa",
+                      "interface": "IF0"
+                    },
+                    {
+                      "hostname": "plc-utilities",
+                      "interface": "IF0"
+                    },
+                    {
+                      "hostname": "plc-utilities",
+                      "interface": "IF1"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "battery-dead",
+                "type": "plantevent",
+                "metadata": {
+                  "events": [
+                    {
+                      "event": "gas-detection",
+                      "action": "battery-fail"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "battery-watch",
+                "type": "pause",
+                "metadata": {
+                  "duration": "10m"
+                }
+              },
+              {
+                "name": "check-trouble",
+                "type": "cc",
+                "metadata": {
+                  "vms": [
+                    {
+                      "hostname": "bas-fuxa",
+                      "start": [
+                        {
+                          "type": "exec",
+                          "args": "python3 -c 'import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(5);s.sendto(bytes.fromhex(\"810a0011010400050a0c0c00c000031955\"),(\"10.30.10.22\",47808));r=s.recv(512);print(\"ACTIVE\" if b\"\\x3e\\x91\\x01\\x3f\" in r else \"INACTIVE\")'",
+                          "wait": true,
+                          "validator": "grep -q '^ACTIVE'"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "genset-start",
+                "type": "pause",
+                "metadata": {
+                  "duration": "15s"
+                }
+              },
+              {
+                "name": "check-shutoff",
+                "type": "cc",
+                "metadata": {
+                  "vms": [
+                    {
+                      "hostname": "plc-utilities",
+                      "start": [
+                        {
+                          "type": "exec",
+                          "args": "python3 -c 'import socket,struct;s=socket.create_connection((\"127.0.0.1\",502),5);q=lambda f,a:(s.sendall(struct.pack(\">HHHBBHH\",1,0,6,1,f,a,1)),s.recv(64)[9]&1)[1];print(\"latched\" if q(1,10) else \"clear\",\"valve-open\" if q(2,808) else \"valve-closed\")'",
+                          "wait": true,
+                          "validator": "grep -q '^latched valve-closed$'"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "operator-reset",
+                "type": "pause",
+                "metadata": {
+                  "duration": "10m"
+                }
+              },
+              {
+                "name": "battery-replaced",
+                "type": "plantevent",
+                "metadata": {
+                  "events": [
+                    {
+                      "event": "gas-detection",
+                      "action": "battery-restore"
+                    }
+                  ]
+                }
               }
             ],
             "runs": [
@@ -8708,11 +8962,13 @@
                   "health-flows"
                 ],
                 "stop": [
+                  "brew-withdraw",
                   "pcap-baseline-brew-day",
                   "export-plant-data"
                 ],
                 "cleanup": [
-                  "undo"
+                  "brew-withdraw",
+                  "pcap-baseline-brew-day"
                 ]
               },
               {
@@ -8734,7 +8990,7 @@
                 ],
                 "cleanup": [
                   "outage-close",
-                  "undo"
+                  "pcap-utility-outage"
                 ]
               },
               {
@@ -8752,7 +9008,7 @@
                   "pcap-cellar-co2-leak"
                 ],
                 "cleanup": [
-                  "undo"
+                  "pcap-cellar-co2-leak"
                 ]
               },
               {
@@ -8772,7 +9028,37 @@
                   "pcap-packaging-shift"
                 ],
                 "cleanup": [
-                  "undo"
+                  "field-impairment",
+                  "pcap-packaging-shift"
+                ]
+              },
+              {
+                "name": "detection-battery",
+                "configure": [
+                  "health-check",
+                  "co2-supply-open"
+                ],
+                "start": [
+                  "pcap-detection-battery",
+                  "battery-dead",
+                  "battery-watch",
+                  "check-trouble",
+                  "outage-open",
+                  "genset-start",
+                  "check-shutoff",
+                  "outage-close",
+                  "operator-reset",
+                  "co2-supply-open"
+                ],
+                "stop": [
+                  "battery-replaced",
+                  "outage-close",
+                  "pcap-detection-battery"
+                ],
+                "cleanup": [
+                  "battery-replaced",
+                  "outage-close",
+                  "pcap-detection-battery"
                 ]
               }
             ]

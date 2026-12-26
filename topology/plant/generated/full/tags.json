@@ -1195,6 +1195,26 @@
       "helics_key": "brewhouse/panel.accepted"
     },
     {
+      "name": "BH.BATCH.XI04.WITHDRAWN",
+      "desc": "Brew requests withdrawn at the brewhouse panel since the start (16-bit counter)",
+      "type": "analog-read",
+      "range": [
+        0.0,
+        65535.0
+      ],
+      "scaling": 0,
+      "area": "BH",
+      "unit": "BATCH",
+      "source": "io",
+      "plc": "plc-brewhouse",
+      "rio": "rio-brewhouse",
+      "federate": "brewhouse",
+      "device": "panel",
+      "device_type": "batch-panel",
+      "point": "withdrawn",
+      "helics_key": "brewhouse/panel.withdrawn"
+    },
+    {
       "name": "BH.ENTRY.HS01.ENTRY",
       "desc": "MLT entry permit issued (entry supervisor; locks the vessel out)",
       "type": "binary-read-write",
@@ -1270,6 +1290,28 @@
       "type": "binary-read",
       "area": "BH",
       "unit": "ENTRY",
+      "source": "plc",
+      "plc": "plc-brewhouse",
+      "generated": true
+    },
+    {
+      "name": "BH.WORT.XA01.PV",
+      "desc": "Knockout pump runs and no wort moves",
+      "type": "binary-read",
+      "area": "BH",
+      "unit": "WORT",
+      "source": "plc",
+      "plc": "plc-brewhouse",
+      "alarms": [
+        "BH.WORT.XA01.ALM_STATE"
+      ]
+    },
+    {
+      "name": "BH.WORT.XA01.ALM_STATE",
+      "desc": "Knockout pump runs and no wort moves: state alarm (medium)",
+      "type": "binary-read",
+      "area": "BH",
+      "unit": "WORT",
       "source": "plc",
       "plc": "plc-brewhouse",
       "generated": true
@@ -3126,7 +3168,7 @@
     },
     {
       "name": "CEL.ENTRY.XS01.LOCKED",
-      "desc": "FV-101 locked out for entry (glycol, CO2, outlet, and CIP)",
+      "desc": "FV-101 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3135,7 +3177,7 @@
     },
     {
       "name": "CEL.ENTRY.XS02.LOCKED",
-      "desc": "FV-102 locked out for entry (glycol, CO2, outlet, and CIP)",
+      "desc": "FV-102 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3144,7 +3186,7 @@
     },
     {
       "name": "CEL.ENTRY.XS03.LOCKED",
-      "desc": "FV-103 locked out for entry (glycol, CO2, outlet, and CIP)",
+      "desc": "FV-103 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3153,7 +3195,7 @@
     },
     {
       "name": "CEL.ENTRY.XS04.LOCKED",
-      "desc": "FV-104 locked out for entry (glycol, CO2, outlet, and CIP)",
+      "desc": "FV-104 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3162,7 +3204,7 @@
     },
     {
       "name": "CEL.ENTRY.XS05.LOCKED",
-      "desc": "BBT-201 locked out for entry (glycol, CO2, outlet, and CIP)",
+      "desc": "BBT-201 locked out for entry (glycol, CO2, outlet, transfers, and CIP)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3171,7 +3213,7 @@
     },
     {
       "name": "CEL.ENTRY.XS06.LOCKED",
-      "desc": "BBT-202 locked out for entry (glycol, CO2, outlet, and CIP)",
+      "desc": "BBT-202 locked out for entry (glycol, CO2, outlet, transfers, and CIP)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3180,7 +3222,7 @@
     },
     {
       "name": "CEL.ENTRY.XS11.CIP_OK",
-      "desc": "FV-101 CIP permitted: empty and not in entry (peer status for plc-utilities)",
+      "desc": "FV-101 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3189,7 +3231,7 @@
     },
     {
       "name": "CEL.ENTRY.XS12.CIP_OK",
-      "desc": "FV-102 CIP permitted: empty and not in entry (peer status for plc-utilities)",
+      "desc": "FV-102 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3198,7 +3240,7 @@
     },
     {
       "name": "CEL.ENTRY.XS13.CIP_OK",
-      "desc": "FV-103 CIP permitted: empty and not in entry (peer status for plc-utilities)",
+      "desc": "FV-103 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3207,7 +3249,7 @@
     },
     {
       "name": "CEL.ENTRY.XS14.CIP_OK",
-      "desc": "FV-104 CIP permitted: empty and not in entry (peer status for plc-utilities)",
+      "desc": "FV-104 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3216,7 +3258,7 @@
     },
     {
       "name": "CEL.ENTRY.XS15.CIP_OK",
-      "desc": "BBT-201 CIP permitted: empty and not in entry (peer status for plc-utilities)",
+      "desc": "BBT-201 CIP permitted: empty, vented, and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3225,7 +3267,7 @@
     },
     {
       "name": "CEL.ENTRY.XS16.CIP_OK",
-      "desc": "BBT-202 CIP permitted: empty and not in entry (peer status for plc-utilities)",
+      "desc": "BBT-202 CIP permitted: empty, vented, and not in entry (peer status for plc-utilities)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3234,7 +3276,7 @@
     },
     {
       "name": "CEL.ENTRY.XA01.PV",
-      "desc": "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
+      "desc": "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3246,7 +3288,7 @@
     },
     {
       "name": "CEL.ENTRY.XA01.ALM_STATE",
-      "desc": "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
+      "desc": "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it: state alarm (critical)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3256,7 +3298,7 @@
     },
     {
       "name": "CEL.ENTRY.XA02.PV",
-      "desc": "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
+      "desc": "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3268,7 +3310,7 @@
     },
     {
       "name": "CEL.ENTRY.XA02.ALM_STATE",
-      "desc": "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
+      "desc": "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it: state alarm (critical)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3278,7 +3320,7 @@
     },
     {
       "name": "CEL.ENTRY.XA03.PV",
-      "desc": "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
+      "desc": "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3290,7 +3332,7 @@
     },
     {
       "name": "CEL.ENTRY.XA03.ALM_STATE",
-      "desc": "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
+      "desc": "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it: state alarm (critical)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3300,7 +3342,7 @@
     },
     {
       "name": "CEL.ENTRY.XA04.PV",
-      "desc": "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser)",
+      "desc": "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3312,7 +3354,7 @@
     },
     {
       "name": "CEL.ENTRY.XA04.ALM_STATE",
-      "desc": "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, or hop doser): state alarm (critical)",
+      "desc": "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it: state alarm (critical)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3322,7 +3364,7 @@
     },
     {
       "name": "CEL.ENTRY.XA05.PV",
-      "desc": "BBT-201 write to a locked-out valve during entry",
+      "desc": "BBT-201 write to a locked-out valve during entry, or a transfer that runs on it",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3334,7 +3376,7 @@
     },
     {
       "name": "CEL.ENTRY.XA05.ALM_STATE",
-      "desc": "BBT-201 write to a locked-out valve during entry: state alarm (critical)",
+      "desc": "BBT-201 write to a locked-out valve during entry, or a transfer that runs on it: state alarm (critical)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3344,7 +3386,7 @@
     },
     {
       "name": "CEL.ENTRY.XA06.PV",
-      "desc": "BBT-202 write to a locked-out valve during entry",
+      "desc": "BBT-202 write to a locked-out valve during entry, or a transfer that runs on it",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3356,7 +3398,7 @@
     },
     {
       "name": "CEL.ENTRY.XA06.ALM_STATE",
-      "desc": "BBT-202 write to a locked-out valve during entry: state alarm (critical)",
+      "desc": "BBT-202 write to a locked-out valve during entry, or a transfer that runs on it: state alarm (critical)",
       "type": "binary-read",
       "area": "CEL",
       "unit": "ENTRY",
@@ -3513,6 +3555,660 @@
       "scaling": 0,
       "area": "CEL",
       "unit": "PROFILE",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.VSL.ZS01.CLEAR",
+      "desc": "CIP line off FV-101 (swing-panel proximity, second contact)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "cipline",
+      "device_type": "cip-line",
+      "point": "fv101_clear",
+      "helics_key": "cellar/cipline.fv101_clear"
+    },
+    {
+      "name": "CEL.VSL.ZS02.CLEAR",
+      "desc": "CIP line off FV-102 (swing-panel proximity, second contact)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "cipline",
+      "device_type": "cip-line",
+      "point": "fv102_clear",
+      "helics_key": "cellar/cipline.fv102_clear"
+    },
+    {
+      "name": "CEL.VSL.ZS03.CLEAR",
+      "desc": "CIP line off FV-103 (swing-panel proximity, second contact)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "cipline",
+      "device_type": "cip-line",
+      "point": "fv103_clear",
+      "helics_key": "cellar/cipline.fv103_clear"
+    },
+    {
+      "name": "CEL.VSL.ZS04.CLEAR",
+      "desc": "CIP line off FV-104 (swing-panel proximity, second contact)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "cipline",
+      "device_type": "cip-line",
+      "point": "fv104_clear",
+      "helics_key": "cellar/cipline.fv104_clear"
+    },
+    {
+      "name": "CEL.VSL.ZS05.CLEAR",
+      "desc": "CIP line off BBT-201 (swing-panel proximity, second contact)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "cipline",
+      "device_type": "cip-line",
+      "point": "bbt201_clear",
+      "helics_key": "cellar/cipline.bbt201_clear"
+    },
+    {
+      "name": "CEL.VSL.ZS06.CLEAR",
+      "desc": "CIP line off BBT-202 (swing-panel proximity, second contact)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "cipline",
+      "device_type": "cip-line",
+      "point": "bbt202_clear",
+      "helics_key": "cellar/cipline.bbt202_clear"
+    },
+    {
+      "name": "CEL.VSL.XS01.EMPTY",
+      "desc": "FV-101 empty: no extract and a vented head for a minute",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.VSL.XS02.EMPTY",
+      "desc": "FV-102 empty: no extract and a vented head for a minute",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.VSL.XS03.EMPTY",
+      "desc": "FV-103 empty: no extract and a vented head for a minute",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.VSL.XS04.EMPTY",
+      "desc": "FV-104 empty: no extract and a vented head for a minute",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.VSL.XS05.EMPTY",
+      "desc": "BBT-201 empty: no level and a vented head for a minute",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.VSL.XS06.EMPTY",
+      "desc": "BBT-202 empty: no level and a vented head for a minute",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "VSL",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.KO.XV01.CMD",
+      "desc": "FV-101 knockout inlet valve command",
+      "type": "binary-read-write",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv101-inlet",
+      "device_type": "fv-inlet",
+      "point": "valve",
+      "helics_key": "cellar/fv101-inlet.valve"
+    },
+    {
+      "name": "CEL.KO.XV02.CMD",
+      "desc": "FV-102 knockout inlet valve command",
+      "type": "binary-read-write",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv102-inlet",
+      "device_type": "fv-inlet",
+      "point": "valve",
+      "helics_key": "cellar/fv102-inlet.valve"
+    },
+    {
+      "name": "CEL.KO.XV03.CMD",
+      "desc": "FV-103 knockout inlet valve command",
+      "type": "binary-read-write",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv103-inlet",
+      "device_type": "fv-inlet",
+      "point": "valve",
+      "helics_key": "cellar/fv103-inlet.valve"
+    },
+    {
+      "name": "CEL.KO.XV04.CMD",
+      "desc": "FV-104 knockout inlet valve command",
+      "type": "binary-read-write",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv104-inlet",
+      "device_type": "fv-inlet",
+      "point": "valve",
+      "helics_key": "cellar/fv104-inlet.valve"
+    },
+    {
+      "name": "CEL.KO.ZSO01.PV",
+      "desc": "FV-101 knockout inlet open (limit switch)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv101-inlet",
+      "device_type": "fv-inlet",
+      "point": "open",
+      "helics_key": "cellar/fv101-inlet.open"
+    },
+    {
+      "name": "CEL.KO.ZSO02.PV",
+      "desc": "FV-102 knockout inlet open (limit switch)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv102-inlet",
+      "device_type": "fv-inlet",
+      "point": "open",
+      "helics_key": "cellar/fv102-inlet.open"
+    },
+    {
+      "name": "CEL.KO.ZSO03.PV",
+      "desc": "FV-103 knockout inlet open (limit switch)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv103-inlet",
+      "device_type": "fv-inlet",
+      "point": "open",
+      "helics_key": "cellar/fv103-inlet.open"
+    },
+    {
+      "name": "CEL.KO.ZSO04.PV",
+      "desc": "FV-104 knockout inlet open (limit switch)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv104-inlet",
+      "device_type": "fv-inlet",
+      "point": "open",
+      "helics_key": "cellar/fv104-inlet.open"
+    },
+    {
+      "name": "CEL.KO.HS01.CLEANED",
+      "desc": "FV-101 cleaned since it was emptied (key switch at the vessel)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv101-inlet",
+      "device_type": "fv-inlet",
+      "point": "cleaned",
+      "helics_key": "cellar/fv101-inlet.cleaned"
+    },
+    {
+      "name": "CEL.KO.HS02.CLEANED",
+      "desc": "FV-102 cleaned since it was emptied (key switch at the vessel)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv102-inlet",
+      "device_type": "fv-inlet",
+      "point": "cleaned",
+      "helics_key": "cellar/fv102-inlet.cleaned"
+    },
+    {
+      "name": "CEL.KO.HS03.CLEANED",
+      "desc": "FV-103 cleaned since it was emptied (key switch at the vessel)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv103-inlet",
+      "device_type": "fv-inlet",
+      "point": "cleaned",
+      "helics_key": "cellar/fv103-inlet.cleaned"
+    },
+    {
+      "name": "CEL.KO.HS04.CLEANED",
+      "desc": "FV-104 cleaned since it was emptied (key switch at the vessel)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "fv104-inlet",
+      "device_type": "fv-inlet",
+      "point": "cleaned",
+      "helics_key": "cellar/fv104-inlet.cleaned"
+    },
+    {
+      "name": "CEL.KO.XS01.READY",
+      "desc": "FV-101 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.KO.XS02.READY",
+      "desc": "FV-102 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.KO.XS03.READY",
+      "desc": "FV-103 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.KO.XS04.READY",
+      "desc": "FV-104 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.KO.XC01.SEL",
+      "desc": "Fermenter that takes the knockout (0 none, 1 to 4: FV-101 to FV-104; the batch engine writes it)",
+      "type": "analog-read-write",
+      "range": [
+        0.0,
+        4.0
+      ],
+      "scaling": 0,
+      "area": "CEL",
+      "unit": "KO",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.KO.KS01.WHY",
+      "desc": "Selected knockout inlet (0 none selected, 1 open, 2 opening, 3 in entry, 4 CIP line on it, 5 not cleaned, 6 not empty)",
+      "type": "analog-read",
+      "range": [
+        0.0,
+        6.0
+      ],
+      "scaling": 0,
+      "area": "CEL",
+      "unit": "KO",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.KO.XA01.PV",
+      "desc": "The inlet of the fermenter selected for the knockout is not open",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "plc",
+      "plc": "plc-cellar",
+      "alarms": [
+        "CEL.KO.XA01.ALM_STATE"
+      ]
+    },
+    {
+      "name": "CEL.KO.XA01.ALM_STATE",
+      "desc": "The inlet of the fermenter selected for the knockout is not open: state alarm (medium)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "KO",
+      "source": "plc",
+      "plc": "plc-cellar",
+      "generated": true
+    },
+    {
+      "name": "CEL.ROUTE.ZS01.PV",
+      "desc": "Transfer panel connected from FV-101",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "ROUTE",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "xferroute",
+      "device_type": "transfer-route",
+      "point": "from_fv101",
+      "helics_key": "cellar/xferroute.from_fv101"
+    },
+    {
+      "name": "CEL.ROUTE.ZS02.PV",
+      "desc": "Transfer panel connected from FV-102",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "ROUTE",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "xferroute",
+      "device_type": "transfer-route",
+      "point": "from_fv102",
+      "helics_key": "cellar/xferroute.from_fv102"
+    },
+    {
+      "name": "CEL.ROUTE.ZS03.PV",
+      "desc": "Transfer panel connected from FV-103",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "ROUTE",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "xferroute",
+      "device_type": "transfer-route",
+      "point": "from_fv103",
+      "helics_key": "cellar/xferroute.from_fv103"
+    },
+    {
+      "name": "CEL.ROUTE.ZS04.PV",
+      "desc": "Transfer panel connected from FV-104",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "ROUTE",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "xferroute",
+      "device_type": "transfer-route",
+      "point": "from_fv104",
+      "helics_key": "cellar/xferroute.from_fv104"
+    },
+    {
+      "name": "CEL.ROUTE.ZS05.PV",
+      "desc": "Transfer panel connected from BBT-201",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "ROUTE",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "xferroute",
+      "device_type": "transfer-route",
+      "point": "from_bbt201",
+      "helics_key": "cellar/xferroute.from_bbt201"
+    },
+    {
+      "name": "CEL.ROUTE.ZS06.PV",
+      "desc": "Transfer panel connected to BBT-201",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "ROUTE",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "xferroute",
+      "device_type": "transfer-route",
+      "point": "to_bbt201",
+      "helics_key": "cellar/xferroute.to_bbt201"
+    },
+    {
+      "name": "CEL.ROUTE.ZS07.PV",
+      "desc": "Transfer panel connected to BBT-202",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "ROUTE",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "xferroute",
+      "device_type": "transfer-route",
+      "point": "to_bbt202",
+      "helics_key": "cellar/xferroute.to_bbt202"
+    },
+    {
+      "name": "CEL.ROUTE.XY01.CMD",
+      "desc": "Transfer pump permissive (relay in series with the starter, Hand and remote)",
+      "type": "binary-read-write",
+      "area": "CEL",
+      "unit": "ROUTE",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "xferroute",
+      "device_type": "transfer-route",
+      "point": "permit",
+      "helics_key": "cellar/xferroute.permit"
+    },
+    {
+      "name": "CEL.ROUTE.KS01.WHY",
+      "desc": "Transfer permissive (0 no route, 1 permitted, 2 route not complete, 3 a vessel in entry, 4 CIP line on a vessel)",
+      "type": "analog-read",
+      "range": [
+        0.0,
+        4.0
+      ],
+      "scaling": 0,
+      "area": "CEL",
+      "unit": "ROUTE",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.ROUTE.XA01.PV",
+      "desc": "Transfer pump runs without its permissive",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "ROUTE",
+      "source": "plc",
+      "plc": "plc-cellar",
+      "alarms": [
+        "CEL.ROUTE.XA01.ALM_STATE"
+      ]
+    },
+    {
+      "name": "CEL.ROUTE.XA01.ALM_STATE",
+      "desc": "Transfer pump runs without its permissive: state alarm (high)",
+      "type": "binary-read",
+      "area": "CEL",
+      "unit": "ROUTE",
+      "source": "plc",
+      "plc": "plc-cellar",
+      "generated": true
+    },
+    {
+      "name": "CEL.DHS.XC01.SEL",
+      "desc": "Fermenter that takes the dry-hop dose (0 none, 1 to 4: FV-101 to FV-104; operator)",
+      "type": "analog-read-write",
+      "range": [
+        0.0,
+        4.0
+      ],
+      "scaling": 0,
+      "area": "CEL",
+      "unit": "DHS",
+      "source": "plc",
+      "plc": "plc-cellar"
+    },
+    {
+      "name": "CEL.DHS.XV01.CMD",
+      "desc": "Hop manifold valve to FV-101",
+      "type": "binary-read-write",
+      "area": "CEL",
+      "unit": "DHS",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "hopmanifold",
+      "device_type": "hop-manifold",
+      "point": "fv101",
+      "helics_key": "cellar/hopmanifold.fv101"
+    },
+    {
+      "name": "CEL.DHS.XV02.CMD",
+      "desc": "Hop manifold valve to FV-102",
+      "type": "binary-read-write",
+      "area": "CEL",
+      "unit": "DHS",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "hopmanifold",
+      "device_type": "hop-manifold",
+      "point": "fv102",
+      "helics_key": "cellar/hopmanifold.fv102"
+    },
+    {
+      "name": "CEL.DHS.XV03.CMD",
+      "desc": "Hop manifold valve to FV-103",
+      "type": "binary-read-write",
+      "area": "CEL",
+      "unit": "DHS",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "hopmanifold",
+      "device_type": "hop-manifold",
+      "point": "fv103",
+      "helics_key": "cellar/hopmanifold.fv103"
+    },
+    {
+      "name": "CEL.DHS.XV04.CMD",
+      "desc": "Hop manifold valve to FV-104",
+      "type": "binary-read-write",
+      "area": "CEL",
+      "unit": "DHS",
+      "source": "io",
+      "plc": "plc-cellar",
+      "rio": "rio-cellar",
+      "federate": "cellar",
+      "device": "hopmanifold",
+      "device_type": "hop-manifold",
+      "point": "fv104",
+      "helics_key": "cellar/hopmanifold.fv104"
+    },
+    {
+      "name": "CEL.DHS.KS01.WHY",
+      "desc": "Last dose request (0 none, 1 running, 2 done, 3 withdrawn, 4 held, 5 refused: none selected, 6 refused: in entry, 7 refused: CIP line on it, 8 refused: no beer in it)",
+      "type": "analog-read",
+      "range": [
+        0.0,
+        8.0
+      ],
+      "scaling": 0,
+      "area": "CEL",
+      "unit": "DHS",
       "source": "plc",
       "plc": "plc-cellar"
     },
@@ -6599,7 +7295,7 @@
     },
     {
       "name": "UTL.CIP.XS05.PV",
-      "desc": "FV-101 CIP permitted: empty and not in entry (peer read from plc-cellar)",
+      "desc": "FV-101 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6608,7 +7304,7 @@
     },
     {
       "name": "UTL.CIP.XS06.PV",
-      "desc": "FV-102 CIP permitted: empty and not in entry (peer read from plc-cellar)",
+      "desc": "FV-102 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6617,7 +7313,7 @@
     },
     {
       "name": "UTL.CIP.XS07.PV",
-      "desc": "FV-103 CIP permitted: empty and not in entry (peer read from plc-cellar)",
+      "desc": "FV-103 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6626,7 +7322,7 @@
     },
     {
       "name": "UTL.CIP.XS08.PV",
-      "desc": "FV-104 CIP permitted: empty and not in entry (peer read from plc-cellar)",
+      "desc": "FV-104 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6635,7 +7331,7 @@
     },
     {
       "name": "UTL.CIP.XS09.PV",
-      "desc": "BBT-201 CIP permitted: empty and not in entry (peer read from plc-cellar)",
+      "desc": "BBT-201 CIP permitted: empty, vented, and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6644,7 +7340,7 @@
     },
     {
       "name": "UTL.CIP.XS10.PV",
-      "desc": "BBT-202 CIP permitted: empty and not in entry (peer read from plc-cellar)",
+      "desc": "BBT-202 CIP permitted: empty, vented, and not in entry (peer read from plc-cellar)",
       "type": "binary-read",
       "area": "UTL",
       "unit": "CIP",
@@ -6672,6 +7368,21 @@
       "source": "plc",
       "plc": "plc-utilities",
       "generated": true
+    },
+    {
+      "name": "UTL.CIP.YL01.CMD",
+      "desc": "CIP wash in progress lamp on the skid (on from Start to done or Abort, in a hold too)",
+      "type": "binary-read-write",
+      "area": "UTL",
+      "unit": "CIP",
+      "source": "io",
+      "plc": "plc-utilities",
+      "rio": "rio-utilities",
+      "federate": "utilities",
+      "device": "cip",
+      "device_type": "cip-skid",
+      "point": "wash_lamp",
+      "helics_key": "utilities/cip.wash_lamp"
     },
     {
       "name": "UTL.PWT.LT01.PV",
@@ -6721,7 +7432,7 @@
     },
     {
       "name": "PWR.MAIN.JT01.ALM_HIGH",
-      "desc": "Service real power (import positive): high alarm (medium)",
+      "desc": "Demand above the target (medium)",
       "type": "binary-read",
       "area": "PWR",
       "unit": "MAIN",
@@ -7627,7 +8338,7 @@
     },
     {
       "name": "PWR.DMD.XS01.ONPEAK",
-      "desc": "SV-SGT on-peak window (weekdays except holidays, 17:00-21:00)",
+      "desc": "SV-SGT on-peak window (weekdays except holidays, 17:00-21:00, from 16:00 in June to September)",
       "type": "binary-read",
       "area": "PWR",
       "unit": "DMD",
@@ -7756,6 +8467,28 @@
     {
       "name": "PWR.DMD.XS11.ALM_STATE",
       "desc": "EP-1 without power (no utility service, and the genset does not carry it): state alarm (high)",
+      "type": "binary-read",
+      "area": "PWR",
+      "unit": "DMD",
+      "source": "plc",
+      "plc": "plc-power",
+      "generated": true
+    },
+    {
+      "name": "PWR.DMD.XS12.OFFDESIGN",
+      "desc": "Demand target is not the design value (the one that plc-power starts with)",
+      "type": "binary-read",
+      "area": "PWR",
+      "unit": "DMD",
+      "source": "plc",
+      "plc": "plc-power",
+      "alarms": [
+        "PWR.DMD.XS12.ALM_STATE"
+      ]
+    },
+    {
+      "name": "PWR.DMD.XS12.ALM_STATE",
+      "desc": "The demand target is not the design value (low)",
       "type": "binary-read",
       "area": "PWR",
       "unit": "DMD",
@@ -8685,6 +9418,25 @@
       "owner": "bas-vent",
       "bacnet": {
         "object_type": "binary-output"
+      }
+    },
+    {
+      "name": "FAC.VENT.XS02.TROUBLE",
+      "desc": "CO2 detection panel trouble (standby battery dead, EP-1 lost, or panel failed)",
+      "type": "binary-read",
+      "area": "FAC",
+      "unit": "VENT",
+      "source": "io",
+      "plc": null,
+      "rio": "bas-vent",
+      "federate": "building",
+      "device": "bas-vent",
+      "device_type": "vent",
+      "point": "detection_trouble",
+      "helics_key": "building/bas-vent.detection_trouble",
+      "owner": "bas-vent",
+      "bacnet": {
+        "object_type": "binary-input"
       }
     }
   ]

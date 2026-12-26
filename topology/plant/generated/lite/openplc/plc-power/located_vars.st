@@ -4,7 +4,7 @@
 (* PLC memory: bits from %QX0.0 (coils), words from %MW0 (holding register qw_count and up, see modbus_slave.json). *)
 VAR
   PWR_MAIN_JT01_PV AT %IW100 : INT; (* Service real power (import positive), kW, x10 *)
-  PWR_MAIN_JT01_ALM_HIGH AT %QX0.0 : BOOL; (* Service real power (import positive): high alarm (medium) *)
+  PWR_MAIN_JT01_ALM_HIGH AT %QX0.0 : BOOL; (* Demand above the target (medium) *)
   PWR_MAIN_JT02_PV AT %IW101 : INT; (* Service reactive power, kvar, x10 *)
   PWR_MAIN_ET01_PV AT %IW102 : UINT; (* Service voltage, line to line, V, x10 *)
   PWR_MAIN_ET01_ALM_LOW AT %QX0.1 : BOOL; (* Service voltage, line to line: low alarm (medium) *)
@@ -57,7 +57,7 @@ VAR
   PWR_DMD_JY01_SP AT %MW0 : UINT; (* Monthly demand cap target, kW, x1 *)
   PWR_DMD_JY02_PV AT %MW1 : UINT; (* Month-to-date peak 15-minute demand, kW, x1 *)
   PWR_DMD_EY01_SP AT %MW2 : UINT; (* BESS minimum state of charge before 05:00 on brew days, %, x1 *)
-  PWR_DMD_XS01_ONPEAK AT %QX1.1 : BOOL; (* SV-SGT on-peak window (weekdays except holidays, 17:00-21:00) *)
+  PWR_DMD_XS01_ONPEAK AT %QX1.1 : BOOL; (* SV-SGT on-peak window (weekdays except holidays, 17:00-21:00, from 16:00 in June to September) *)
   PWR_DMD_XS02_SHED AT %QX1.2 : BOOL; (* Load shed active (large feeders held open) *)
   PWR_DMD_XS03_BREWDAY AT %QX1.3 : BOOL; (* Brew day scheduled (the next 05:00 starts one; the operator sets it) *)
   PWR_DMD_XS04_EXERCISE AT %QX1.4 : BOOL; (* Genset exercise in progress (ATS on the genset, utility healthy) *)
@@ -71,4 +71,6 @@ VAR
   PWR_DMD_XS10_ALM_STATE AT %QX2.4 : BOOL; (* Genset fuel under 25 %: state alarm (medium) *)
   PWR_DMD_XS11_EP1DEAD AT %QX2.5 : BOOL; (* EP-1 without power (no utility service, and the genset does not carry it) *)
   PWR_DMD_XS11_ALM_STATE AT %QX2.6 : BOOL; (* EP-1 without power (no utility service, and the genset does not carry it): state alarm (high) *)
+  PWR_DMD_XS12_OFFDESIGN AT %QX2.7 : BOOL; (* Demand target is not the design value (the one that plc-power starts with) *)
+  PWR_DMD_XS12_ALM_STATE AT %QX3.0 : BOOL; (* The demand target is not the design value (low) *)
 END_VAR

@@ -326,39 +326,39 @@ metadata:
     rio-brewhouse:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     rio-cellar:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     rio-packaging:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     rio-utilities:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     glycol-chiller:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     relay-main:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     pv-inverter:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     bess-pcs:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     gen-ats:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     rtu-der:
     - ot-sim-cpu-module
     - ot-sim-dnp3-module
@@ -370,24 +370,24 @@ metadata:
     bas-rtu-taproom:
     - ot-sim-cpu-module
     - cm_otsim_bacnet.py
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     bas-coldroom:
     - ot-sim-cpu-module
     - cm_otsim_bacnet.py
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     bas-vent:
     - ot-sim-cpu-module
     - cm_otsim_bacnet.py
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     sim-ctl:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     - helics_broker
     sim-process:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     sim-power:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     sim-building:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     soc-purple:
     - dockerd
   hostListeners:

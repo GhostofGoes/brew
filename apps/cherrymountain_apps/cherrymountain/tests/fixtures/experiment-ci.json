@@ -646,7 +646,7 @@
                 "helics_broker"
               ],
               "sim-process": [
-                "cherrymountain_sim"
+                "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim"
               ]
             },
             "hostListeners": {

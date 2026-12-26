@@ -75,14 +75,6 @@
       "scaling": null
     },
     {
-      "kind": "bo",
-      "index": 0,
-      "tag": "relay-main.trip",
-      "plant_tag": "PWR.MAIN.HS01.CMD",
-      "upstream": "relay-main",
-      "scaling": null
-    },
-    {
       "kind": "bi",
       "index": 2,
       "tag": "msb.boiler_closed",
@@ -103,30 +95,6 @@
       "index": 4,
       "tag": "msb.rtu_closed",
       "plant_tag": "PWR.MAIN.ZS04.PV",
-      "upstream": "relay-main",
-      "scaling": null
-    },
-    {
-      "kind": "bo",
-      "index": 1,
-      "tag": "msb.boiler_trip",
-      "plant_tag": "PWR.MAIN.HS02.CMD",
-      "upstream": "relay-main",
-      "scaling": null
-    },
-    {
-      "kind": "bo",
-      "index": 2,
-      "tag": "msb.pkg_trip",
-      "plant_tag": "PWR.MAIN.HS03.CMD",
-      "upstream": "relay-main",
-      "scaling": null
-    },
-    {
-      "kind": "bo",
-      "index": 3,
-      "tag": "msb.rtu_trip",
-      "plant_tag": "PWR.MAIN.HS04.CMD",
       "upstream": "relay-main",
       "scaling": null
     },
@@ -161,14 +129,6 @@
       "plant_tag": "PWR.PV.HS01.CMD",
       "upstream": "pv-inverter",
       "scaling": null
-    },
-    {
-      "kind": "ao",
-      "index": 0,
-      "tag": "pv-inverter.site_limit_pct",
-      "plant_tag": "PWR.PV.JC01.SP",
-      "upstream": "pv-inverter",
-      "scaling": 1
     },
     {
       "kind": "ao",
@@ -220,14 +180,6 @@
     },
     {
       "kind": "ao",
-      "index": 2,
-      "tag": "bess-pcs.p_sp_kw",
-      "plant_tag": "PWR.BESS.JC01.SP",
-      "upstream": "bess-pcs",
-      "scaling": 1
-    },
-    {
-      "kind": "ao",
       "index": 3,
       "tag": "bess-pcs.utility_p_sp_kw",
       "plant_tag": "PWR.BESS.JC02.SP",
@@ -249,14 +201,6 @@
       "plant_tag": "PWR.BESS.AT01.PV",
       "upstream": "bess-pcs",
       "scaling": 0
-    },
-    {
-      "kind": "bo",
-      "index": 6,
-      "tag": "bess-pcs.site_enable",
-      "plant_tag": "PWR.BESS.HS02.CMD",
-      "upstream": "bess-pcs",
-      "scaling": null
     }
   ]
 }

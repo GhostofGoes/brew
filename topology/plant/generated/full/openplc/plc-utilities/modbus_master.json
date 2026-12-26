@@ -76,7 +76,7 @@
           "fc": 15,
           "offset": "1",
           "iec_location": "%QX100.1",
-          "len": 12,
+          "len": 13,
           "cycle_time_ms": 250,
           "error_handling": "keep-last-value"
         },

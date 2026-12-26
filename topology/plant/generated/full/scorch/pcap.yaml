@@ -32,6 +32,16 @@ runs:
         interface: IF0
       - hostname: bas-vent
         interface: IF0
+  detection-battery:
+    type: pcap
+    metadata:
+      vms:
+      - hostname: bas-fuxa
+        interface: IF0
+      - hostname: plc-utilities
+        interface: IF0
+      - hostname: plc-utilities
+        interface: IF1
   packaging-shift:
     type: pcap
     metadata:

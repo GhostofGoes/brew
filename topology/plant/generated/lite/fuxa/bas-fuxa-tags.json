@@ -540,6 +540,17 @@
           "access": "read-write",
           "object_type": "binary-output",
           "remote_device": "bas-vent"
+        },
+        {
+          "id": "t_b63bbecf-894a-59d1-8b8d-4f98cdc259cd",
+          "name": "FAC.VENT.XS02.TROUBLE",
+          "label": "CO2 detection panel trouble (standby battery dead, EP-1 lost, or panel failed)",
+          "type": "Bool",
+          "memaddress": "3003",
+          "address": "3-3",
+          "access": "read",
+          "object_type": "binary-input",
+          "remote_device": "bas-vent"
         }
       ]
     }
