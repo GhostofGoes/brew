@@ -142,7 +142,7 @@ def test_a_changed_copy_is_stale_and_sync_copies_it_again(fleet: Path) -> None:
     source: Path = site.generated / "injects" / "vrouter" / "cm-vyos-config.sh"
     assert copy.read_bytes() == source.read_bytes()
     assert copy.stat().st_mode & 0o111 and source.stat().st_mode & 0o111
-    copy.write_text(copy.read_text().replace("OT_SVC=10.22.30.13", "OT_SVC=10.20.30.13"))
+    copy.write_text(copy.read_text().replace("WAZUH=10.40.10.11", "WAZUH=10.20.30.13"))
     stale: str = (
         "topology/phenix-injects/fleet/ep/vrouter/cm-vyos-config.sh differs from "
         "topology/plant/generated/fleet/ep/injects/vrouter/cm-vyos-config.sh"

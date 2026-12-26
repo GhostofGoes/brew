@@ -65,9 +65,11 @@ function init(msg) {
     id: t.id, name: t.name, type: t.type, init: t.init, restored: t.daq.restored,
   })));
   fuxa.add(server);
-  fuxa.add(device(byName('plc-brewhouse'), plcValues, (n) => writable.has(n), true));
-  fuxa.add(device(byName('plc-cellar'), cellarValues, (n) => writable.has(n), false));
-  fuxa.add(device(byName('plc-power'), powerValues, () => false, false));
+  fuxa.add(device(byTag('BH.BATCH.XS01.STATE'), plcValues, (n) => writable.has(n), true));
+  fuxa.add(device(byTag('CEL.FV101.DT01.PV'), cellarValues, (n) => writable.has(n), false));
+  // A site with no power PLC has none of its tags.
+  const power = byTag('PWR.DMD.XS08.SERVICE');
+  if (power) { fuxa.add(device(power, powerValues, () => false, false)); }
   fuxa.install();
   script = project.scripts.find((s) => s.name === 'cmBatchEngine');
   engine = compileScript(script);

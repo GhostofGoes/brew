@@ -109,11 +109,17 @@ class Plant(NamedTuple):
     devices: dict[str, str]
     #: FUXA's own tags (the batch engine's), by name: their ids.
     internal: dict[str, str]
+    owners: dict[str, str] = {}
 
 
 def canvas(name: str, plant: Plant) -> Canvas:
     return Canvas(name, plant.tags, WIDTH, HEIGHT, alarms=plant.alarms, internal=plant.internal,
-                  devices=plant.devices)
+                  devices=plant.devices, owners=plant.owners)
+
+
+def filler_draws(c: Canvas) -> str | None:
+    """The tag that says that beer leaves BBT-202, or None at a site that packages nothing."""
+    return "PKG.FILLER.XV01.CMD" if c.has(AREA_TAG["Packaging"]) else None
 
 
 def row(c: Canvas, x: float, y: float, caption: str, tag: str, digits: int = 1, unit: str = "",
@@ -195,8 +201,9 @@ def overview(plant: Plant) -> Screen:
         c.number(x + 24, 150, f"CEL.{bbt}.LT01.PV", digits=0, size=14, anchor="middle")
         c.number(x + 24, 170, f"CEL.{bbt}.AT01.PV", digits=1, size=11, anchor="middle", bold=False)
         c.flags(x + 8, 244, f"CEL.{bbt}.PT01.PV")
-    c.pipe_run([(838, 200), (864, 200)], "beer", 4, flow="PKG.FILLER.XV01.CMD")
-    c.arrow(868, 200)
+    c.pipe_run([(838, 200), (864, 200)], "beer", 4, flow=filler_draws(c))
+    if c.has(AREA_TAG["Packaging"]):
+        c.arrow(868, 200)
     c.label(446, 300, "°F and °P in a fermenter; level % and CO2 volumes in a bright tank", size=9)
     status(c, 446, 322, "Transfer running", "CEL.XFER.YS01.PV")
     status(c, 590, 322, "Carbonation inhibited", "CEL.SYS.XS01.CO2_INHIBIT")
@@ -239,42 +246,46 @@ def overview(plant: Plant) -> Screen:
     c.link(20, 344, 600, 216, VIEW_ID["Utilities"], "Utilities")
 
     # -- power
-    c.card(630, 344, 590, 216, "Power")
-    c.label(646, 384, "Utility", size=11, color=INK, bold=True)
-    c.number(742, 404, "PWR.MAIN.JT01.PV", digits=0, size=16)
-    c.label(744, 404, "kW import", size=9)
-    for i, (cap, tag, sw) in enumerate((
-        ("PV", "PWR.PV.JT01.PV", "PWR.PV.ZS01.PV"),
-        ("Battery", "PWR.BESS.JT01.PV", "PWR.BESS.ZS01.PV"),
-        ("Generator", "PWR.GEN.JT01.PV", "PWR.GEN.YS01.PV"),
-    )):
-        x = 850 + i * 130
-        c.wire([(x, 380), (x, 440)], sw, width=3)
-        c.switch(x, 412, sw, r=6)
-        c.rect(x - 44, 440, 88, 56, radius=4)
-        c.label(x, 456, cap, size=11, color=INK, anchor="middle", bold=True)
-        c.number(x + 12, 480, tag, digits=0, size=15)
-        c.label(x + 14, 480, "kW", size=9)
-    # the generator feeds only the emergency panel, which the switchboard feeds otherwise
-    c.wire([(1030, 380), (1066, 380)], *SWITCHBOARD_V)
-    c.wire([(1070, 380), (1150, 380)], "PWR.GEN.JT02.PV", above=0.05, width=6)
-    c.label(1110, 370, "Emergency panel EP-1", size=10, anchor="middle")
-    c.wire([(700, 380), (764, 380)], UTILITY)
-    c.wire([(788, 380), (1030, 380)], *SWITCHBOARD_V, width=6)
-    c.switch(776, 380, "PWR.MAIN.ZS01.PV")
-    c.label(909, 370, "480 V switchboard", size=10, anchor="middle")
-    c.hbar(646, 520, 150, 10, "PWR.MAIN.JQ01.PV", 0, 400, band_to="PWR.DMD.JY01.SP", mark=DEMAND_DESIGN_KW)
-    c.label(646, 546, "15-minute demand", size=10)
-    c.number(780, 546, "PWR.MAIN.JQ01.PV", digits=0, size=12)
-    c.label(782, 546, "kW", size=9)
-    c.hbar(850, 520, 110, 10, "PWR.BESS.EY01.PV", 0, 100, normal=(50, 100), color=LIVE)
-    c.label(850, 546, "battery charge", size=10)
-    c.number(949, 546, "PWR.BESS.EY01.PV", digits=0, size=12)
-    c.label(951, 546, "%", size=9)
-    status(c, 1010, 524, "On-peak", "PWR.DMD.XS01.ONPEAK")
-    status(c, 1010, 546, "Load shed", "PWR.DMD.XS02.SHED")
-    status(c, 1100, 524, "On generator", "PWR.GEN.ZS01.PV")
-    c.link(630, 344, 590, 216, VIEW_ID["Power"], "Power")
+    if c.has(AREA_TAG["Power"]):
+        c.card(630, 344, 590, 216, "Power")
+        c.label(646, 384, "Utility", size=11, color=INK, bold=True)
+        c.number(742, 404, "PWR.MAIN.JT01.PV", digits=0, size=16)
+        c.label(744, 404, "kW import", size=9)
+        for i, (cap, tag, sw) in enumerate((
+            ("PV", "PWR.PV.JT01.PV", "PWR.PV.ZS01.PV"),
+            ("Battery", "PWR.BESS.JT01.PV", "PWR.BESS.ZS01.PV"),
+            ("Generator", "PWR.GEN.JT01.PV", "PWR.GEN.YS01.PV"),
+        )):
+            x = 850 + i * 130
+            c.wire([(x, 380), (x, 440)], sw, width=3)
+            c.switch(x, 412, sw, r=6)
+            c.rect(x - 44, 440, 88, 56, radius=4)
+            c.label(x, 456, cap, size=11, color=INK, anchor="middle", bold=True)
+            c.number(x + 12, 480, tag, digits=0, size=15)
+            c.label(x + 14, 480, "kW", size=9)
+        # the generator feeds only the emergency panel, which the switchboard feeds otherwise
+        c.wire([(1030, 380), (1066, 380)], *SWITCHBOARD_V)
+        c.wire([(1070, 380), (1150, 380)], "PWR.GEN.JT02.PV", above=0.05, width=6)
+        c.label(1110, 370, "Emergency panel EP-1", size=10, anchor="middle")
+        c.wire([(700, 380), (764, 380)], UTILITY)
+        c.wire([(788, 380), (1030, 380)], *SWITCHBOARD_V, width=6)
+        c.switch(776, 380, "PWR.MAIN.ZS01.PV")
+        c.label(909, 370, "480 V switchboard", size=10, anchor="middle")
+        c.hbar(646, 520, 150, 10, "PWR.MAIN.JQ01.PV", 0, 400, band_to="PWR.DMD.JY01.SP", mark=DEMAND_DESIGN_KW)
+        c.label(646, 546, "15-minute demand", size=10)
+        c.number(780, 546, "PWR.MAIN.JQ01.PV", digits=0, size=12)
+        c.label(782, 546, "kW", size=9)
+        c.hbar(850, 520, 110, 10, "PWR.BESS.EY01.PV", 0, 100, normal=(50, 100), color=LIVE)
+        c.label(850, 546, "battery charge", size=10)
+        c.number(949, 546, "PWR.BESS.EY01.PV", digits=0, size=12)
+        c.label(951, 546, "%", size=9)
+        status(c, 1010, 524, "On-peak", "PWR.DMD.XS01.ONPEAK")
+        status(c, 1010, 546, "Load shed", "PWR.DMD.XS02.SHED")
+        status(c, 1100, 524, "On generator", "PWR.GEN.ZS01.PV")
+        c.link(630, 344, 590, 216, VIEW_ID["Power"], "Power")
+    elif c.has(AREA_TAG["Building"]):
+        # A site with no power area whose one SCADA host also has the building.
+        _building_panel(c, 630, 344)
 
     # -- life safety and trends
     c.card(20, 572, 400, 232, "Cellar CO2 (life safety)")
@@ -533,7 +544,7 @@ def cellar(plant: Plant) -> Screen:
         c.pipe_run([(932, 330), (1008, 330)], "beer")
         # The tank's valve is open whenever it holds beer: the pipe moves while the bottle
         # filler takes beer. The keg filler's draw has no valve or flow tag to show it by.
-        c.pipe_run([(1128, 330), (1214, 330)], "beer", flow="PKG.FILLER.XV01.CMD")
+        c.pipe_run([(1128, 330), (1214, 330)], "beer", flow=filler_draws(c))
     for i, fv in enumerate(FVS):
         _fermenter(c, 34 + i * 182, 100, fv, i + 1, whole)
 
@@ -1154,7 +1165,7 @@ def _co2_room(c: Canvas, x: float, y: float) -> None:
     """The cellar as a room seen from above: the CO2 header along the wall, the
     vessels (a ring around one that is venting, a flag at one whose relief valve
     lifted), the four low sensors with a line to where each one hangs, and the
-    purge fans in the wall. The vessels' own points are plc-cellar's: the building's HMI does not
+    purge fans in the wall. The vessels' own points are the cellar PLC's: the building's HMI does not
     have them and draws the vessels alone."""
     c.rect(x, y, ROOM_W, ROOM_H, fill=WHITE, stroke=INK, width=3)
     c.label(x + 4, y - 8, "Cellar, from above. CO2 is heavier than air: it pools at the floor, where the sensors hang.",

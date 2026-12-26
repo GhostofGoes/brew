@@ -360,9 +360,9 @@ export class Plant {
     };
   }
 
-  powerDevice(tags) {
+  powerDevice(tags, name) {
     return {
-      name: 'plc-power', tags, up: () => true,
+      name, tags, up: () => true,
       read: (id) => this.power[tags.get(id).name] ?? null,
       write: () => false,
     };

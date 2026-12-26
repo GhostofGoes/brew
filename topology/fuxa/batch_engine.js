@@ -543,8 +543,9 @@ async function tick(now) {
    *  tick without power, so that an engine that starts again in the outage counts the time
    *  it was away too. While plc-power does not answer, the power is what it was. Every tick
    *  of a batch counts, also one without the brewhouse PLC or in a hold: the PLC's phase may
-   *  run on, and its clock with it. */
+   *  run on, and its clock with it. A plant with no power PLC has no signal of an outage. */
   function countDark() {
+    if (!NAMES.service) { return; }
     const service = flag(get('service')), shed = flag(get('shed'));
     const unread = service === null || shed === null;
     if (S.t_dark > 0) { S.dark_s += Math.max(now - S.t_dark, 0); }

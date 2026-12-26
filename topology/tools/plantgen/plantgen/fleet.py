@@ -179,6 +179,18 @@ def _leave_out(doc: PlantFile, variant: VariantSpec) -> None:
     doc.device_types = {
         name: points for name, points in doc.device_types.items() if name in used
     }
+    rationales = {
+        alarm.rationale
+        for area in doc.areas
+        for unit in area.units
+        for tag in unit.tags
+        for alarm in tag.alarms
+    }
+    doc.alarm_rationale = {
+        name: rationale
+        for name, rationale in doc.alarm_rationale.items()
+        if name in rationales
+    }
     doc.federates = {
         name: federate
         for name, federate in doc.federates.items()

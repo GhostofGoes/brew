@@ -316,14 +316,14 @@ SITE_COPIES: Path = SCRIPT.parents[1] / "fleet"
 
 def test_a_sites_copy_knows_the_sites_firewalls(tmp_path: Path) -> None:
     """The copy of `ep` waits for the site's names, drops the site's prefix,
-    and then does what the script does for fw-ot, with the site's time server."""
+    and then does what the script does for fw-ot."""
     router = Router(tmp_path, "ep-fw-ot", FW_EDGE_TREE)
     rc, cmds = router.run(script=SITE_COPIES / "ep" / "vrouter" / SCRIPT.name)
     assert rc == 0, router.stderr
-    assert "delete service ntp server 203.0.113.10" in cmds
-    assert "set service ntp server 10.22.30.13 prefer" in cmds
+    assert "set system syslog remote 10.40.10.11 facility all level warning" in cmds
     assert "set firewall ipv4 name FROM-INET default-log" in cmds
-    assert not any("ike-group" in c or "ipsec match" in c for c in cmds)
+    # phenix gives each router its own NTP server.
+    assert not any("service ntp" in c or "ike-group" in c or "ipsec match" in c for c in cmds)
     assert cmds[-3:] == ["commit", "save", "teardown"]
 
 

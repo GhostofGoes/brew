@@ -457,7 +457,7 @@ def sync_scenario(v: Variant, check: bool) -> list[str]:
     return problems
 
 
-def check_apps(v: Variant, text: str) -> list[str]:
+def check_apps(v: Variant | Site, text: str) -> list[str]:
     """What phenix would take without a word: the order of the apps, and health checks
     with a key or a host that does not exist."""
     try:
@@ -478,7 +478,7 @@ def check_order(apps: list[dict[str, Any]]) -> list[str]:
     return []
 
 
-def check_soh(v: Variant, apps: list[dict[str, Any]]) -> list[str]:
+def check_soh(v: Variant | Site, apps: list[dict[str, Any]]) -> list[str]:
     """The checks of the soh app and of each ``sohProfile``, wherever they come from."""
     problems: list[str] = []
 
@@ -547,6 +547,7 @@ def _executable(path: Path) -> bool:
 SITE_PLANT_APPS: tuple[str, ...] = ("ot-sim", "cherrymountain", "ntp")
 #: Where the sites' own copies of injected files go, under topology/phenix-injects/.
 SITE_INJECTS: str = "fleet"
+SITE_TOPOLOGY: str = "topology-site-{code}.yml"
 SITE_SCENARIO: str = "scenario-site-{code}.yml"
 
 SITE_HEADER: str = """\
@@ -582,9 +583,10 @@ SITE_HEADER: str = """\
 
 
 class Site(BaseModel):
-    """One site of the fleet: its scenario, its generated files, and its copies."""
+    """One site of the fleet: its topology and scenario, its generated files, and its copies."""
 
     code: str
+    topology: Path
     scenario: Path
     generated: Path
     injects: Path
@@ -621,6 +623,7 @@ def sites() -> dict[str, Site]:
     return {
         code: Site(
             code=code,
+            topology=ROOT / "topology" / "phenix-configs" / SITE_TOPOLOGY.format(code=code),
             scenario=ROOT / "topology" / "phenix-configs" / SITE_SCENARIO.format(code=code),
             generated=ROOT / "topology" / "plant" / "generated" / "fleet" / code,
             injects=ROOT / "topology" / "phenix-injects" / SITE_INJECTS / code,
@@ -707,7 +710,7 @@ def sync_site_scenario(s: Site, check: bool) -> list[str]:
             return [f"{rel(s.scenario)} is not what sync.py writes for the site; run sync.py"]
         s.scenario.write_text(text, encoding="utf-8")
         print(f"wrote {rel(s.scenario)}")
-    return check_order(s.scenario, text)
+    return check_apps(s, text)
 
 
 def sync_site_copies(s: Site, check: bool) -> list[str]:

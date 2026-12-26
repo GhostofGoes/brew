@@ -41,7 +41,7 @@ import math
 import re
 import sys
 import textwrap
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -940,7 +940,9 @@ BATCH_PLANT_TAGS: dict[str, str] = {
     "shed": "PWR.DMD.XS02.SHED",
     "ko_sel": "CEL.KO.XC01.SEL",
 }
-#: What plc-cellar reports of each fermenter: the extract meter (0 when empty),
+#: What tells the engine of an outage. A plant with no power PLC has neither tag.
+BATCH_POWER_KEYS: tuple[str, ...] = ("service", "shed")
+#: What the cellar PLC reports of each fermenter: the extract meter (0 when empty),
 #: whether it may take wort, and the limit switch of its knockout inlet.
 BATCH_FV_TAGS: dict[str, str] = {
     "fv{n}_extract": "CEL.FV10{n}.DT01.PV",
@@ -1072,10 +1074,13 @@ def batch_sequence(recipe: BatchRecipe) -> list[SequenceStep]:
     return runs
 
 
-def batch_names() -> dict[str, str]:
+def batch_names(tags: Collection[str]) -> dict[str, str]:
     """Every tag the engine touches, by its own name for it: the PLC and cellar
-    tags and the FUXA Server tags."""
+    tags and the FUXA Server tags. ``tags`` are the names in the host's tag list."""
     names: dict[str, str] = dict(BATCH_PLANT_TAGS)
+    if not {names[key] for key in BATCH_POWER_KEYS} & set(tags):
+        for key in BATCH_POWER_KEYS:
+            del names[key]
     for n in range(1, FERMENTER_COUNT + 1):
         for key, name in BATCH_FV_TAGS.items():
             names[key.format(n=n)] = name.format(n=n)
@@ -1087,18 +1092,18 @@ def batch_names() -> dict[str, str]:
     return names
 
 
-def batch_config(recipe: BatchRecipe) -> dict[str, Any]:
+def batch_config(recipe: BatchRecipe, tags: Collection[str]) -> dict[str, Any]:
     """The data the engine script is built with."""
     return {
         "recipe": recipe.model_dump(),
         "timing": BatchTiming().model_dump(),
         "fermenters": FERMENTER_COUNT,
         "sequence": [s.model_dump() for s in batch_sequence(recipe)],
-        "names": batch_names(),
+        "names": batch_names(tags),
     }
 
 
-def batch_script(recipe: BatchRecipe) -> dict[str, Any]:
+def batch_script(recipe: BatchRecipe, tags: Collection[str]) -> dict[str, Any]:
     """The engine as a FUXA server script: run every second by FUXA's scheduler
     (``scheduling.mode`` ``interval``, in seconds). FUXA looks once a second and
     runs a script when *more* than its interval has passed, so an interval of 1
@@ -1110,7 +1115,7 @@ def batch_script(recipe: BatchRecipe) -> dict[str, Any]:
     marker: str = "const CFG = __CFG__;"
     if source.count(marker) != 1:
         raise SystemExit(f"{BATCH_ENGINE_JS.name} must hold {marker!r} exactly once")
-    config: str = json.dumps(batch_config(recipe), indent=1, sort_keys=True)
+    config: str = json.dumps(batch_config(recipe, tags), indent=1, sort_keys=True)
     return {
         "id": uid("s_", BATCH_SCRIPT_NAME),
         "name": BATCH_SCRIPT_NAME,
@@ -1152,27 +1157,33 @@ def batch_server_tags(recipe: BatchRecipe) -> list[ServerTag]:
 #: ``{plc}`` is the brewhouse PLC, by its name at this plant.
 BATCH_ALARMS: tuple[tuple[str, str, str], ...] = (
     ("alm_timeout", "high", "A batch phase did not complete in time, or stood without power for 2 hours, and the batch is held (the Status line says which): check the phase's equipment, or the power and the wort, then Restart or Abort"),
-    ("alm_plc", "high", "The brewhouse PLC did not answer, lost, or aborted a batch phase: check plc-brewhouse, then Restart or Abort"),
+    ("alm_plc", "high", "The brewhouse PLC did not answer, lost, or aborted a batch phase: check {plc}, then Restart or Abort"),
     ("alm_engine", "high", "The batch engine script is failing: see the FUXA log"),
     ("alm_nofv", "low", "Knockout is waiting for a fermenter, or for its inlet to open: the wort stays in the kettle; the Cellar view shows what each fermenter lacks"),
     ("alm_refused", "info", "A batch start is refused (brewhouse not Idle, a vessel in entry, or no fermenter empty and ready for wort): clear the cause, or Reset to drop the queue"),
 )
 
 
-def batch_alarm_records() -> list[dict[str, Any]]:
+def brewhouse_plc(plant: PlantTags) -> str:
+    """The name of the PLC that runs the batch phases, at this plant."""
+    return next(d.name for d in plant.devices if any(t.name == BATCH_PLC_STATE_TAG for t in d.tags))
+
+
+def batch_alarm_records(plc: str) -> list[dict[str, Any]]:
     """The engine's alarms in the form of ``alarms.json``, for the flags on the
     Brewhouse graphic (plant.yaml does not have them: no controller raises them)."""
     ids: dict[str, str] = batch_tag_ids()
     names: dict[str, str] = {t.key: t.name for t in BATCH_TAGS}
     priority: dict[str, str] = {"high": "high", "low": "medium", "info": "low"}
     return [
-        {"name": names[key], "fuxa_tag_id": ids[names[key]], "priority": priority[severity], "text": text}
+        {"name": names[key], "fuxa_tag_id": ids[names[key]], "priority": priority[severity], "text": text.replace("{plc}", plc)}
         for key, severity, text in BATCH_ALARMS
     ]
 
 
-def build_batch_alarms() -> list[dict[str, Any]]:
-    """One FUXA alarm per engine alarm tag, active while the tag is 1."""
+def build_batch_alarms(plc: str) -> list[dict[str, Any]]:
+    """One FUXA alarm per engine alarm tag, active while the tag is 1. ``plc``
+    is the name of the brewhouse PLC (the device that the engine's tags are on)."""
     ids: dict[str, str] = batch_tag_ids()
     names: dict[str, str] = {t.key: t.name for t in BATCH_TAGS}
     alarms: list[dict[str, Any]] = []
@@ -1262,7 +1273,7 @@ def build_batch_view(recipe: BatchRecipe) -> dict[str, Any]:
 def check_batch_tags(tags: dict[str, PlantTag]) -> None:
     """Every plant tag the engine uses must be in the tag list."""
     missing: list[str] = sorted(
-        name for key, name in batch_names().items()
+        name for key, name in batch_names(tags).items()
         if not name.startswith("BATCH.") and name not in tags
     )
     if missing:
@@ -1281,13 +1292,19 @@ def graphics_plant(plant: PlantTags, gen: Path) -> hmi_views.Plant:
     internal: dict[str, str] = {}
     if BATCH_PLC_STATE_TAG in tags:
         internal = batch_tag_ids()
-        for alarm in batch_alarm_records():
+        for alarm in batch_alarm_records(brewhouse_plc(plant)):
             by_source[alarm["name"]] = [alarm]
+    owners: dict[str, str] = {}
+    for tag in json.loads((gen / "tags.json").read_text(encoding="utf-8"))["tags"]:
+        owner: str | None = tag.get("plc") or tag.get("owner")
+        if owner:
+            owners[tag["name"]] = owner
     return hmi_views.Plant(
         tags=tags,
         alarms=by_source,
         devices={t.name: d.name for d in plant.devices for t in d.tags},
         internal=internal,
+        owners=owners,
     )
 
 
@@ -1357,8 +1374,8 @@ def build_plant_project(variant: str, host: str) -> Project:
         brewhouse: int = next((i for i, v in enumerate(views) if v["name"] == "Brewhouse"), -1)
         views.insert(brewhouse + 1, build_batch_view(recipe))
         server_tags = batch_server_tags(recipe) + server_tags
-        project_alarms += build_batch_alarms()
-        scripts.append(batch_script(recipe))
+        project_alarms += build_batch_alarms(brewhouse_plc(plant))
+        scripts.append(batch_script(recipe, tags))
     names: list[str] = [v["name"] for v in views]
     if len(set(names)) != len(names):
         # FUXA finds a view by its name, so a second one of the same name

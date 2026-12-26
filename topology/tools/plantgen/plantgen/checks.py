@@ -85,14 +85,23 @@ def file_checks(plant: Plant, alloc: Allocation, files: dict[str, str]) -> list[
 
 
 def names_exist(plant: Plant, alloc: Allocation) -> list[str]:
-    """Every host, VLAN, federate, variant, unit, area, and role that plant.yaml
-    names is defined in it, and every FUXA tag pattern matches a tag.
+    """The names of the plant's file (:func:`file_names`), which for a site of the
+    fleet is plant.yaml with parts left out."""
+    return file_names(plant.file, part=plant.site is not None)
+
+
+def file_names(pf: PlantFile, *, part: bool = False) -> list[str]:
+    """Every host, VLAN, federate, unit, area, and role that plant.yaml names is
+    defined in it, and every FUXA tag pattern matches a tag.
 
     The names are looked up in the whole file, not in the variant. A renderer
     leaves out what the variant lacks, so it leaves out a misspelled name too,
     and a whole PLC could be missing from the SCADA tags with no error.
+
+    A site is a ``part`` of plant.yaml. The federates that it runs keep their
+    inputs from the others, which then have their defaults, and the loads of the
+    others. So these names are not looked up for a site, only for plant.yaml.
     """
-    pf = plant.file
     errs: list[str] = []
 
     def known(
@@ -111,11 +120,10 @@ def names_exist(plant: Plant, alloc: Allocation) -> list[str]:
     for name, fed in pf.federates.items():
         where = f"federates.{name}"
         known(where, "host", [fed.host], pf.hosts)
-        publishers = [i.key.split("/")[0] for i in fed.inputs]
-        known(f"{where}.inputs", "federate", publishers, pf.federates)
-        for io in (*fed.outputs, *fed.inputs):
-            known(f"{where} {io.key}", "variant", io.variants or [], pf.variants)
-    for load in pf.loads:
+        if not part:
+            publishers = [i.key.split("/")[0] for i in fed.inputs]
+            known(f"{where}.inputs", "federate", publishers, pf.federates)
+    for load in pf.loads if not part else []:
         known(f"loads.{load.name}", "federate", [load.federate], pf.federates)
     for name, points in pf.device_types.items():
         writers = [p.written_by for p in points.values()]

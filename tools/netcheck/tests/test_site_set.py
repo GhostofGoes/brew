@@ -393,6 +393,18 @@ def test_front_range_keeps_plain_names_only_in_the_files_left_for_later() -> Non
     assert [name for name in plain if not name.startswith(tuple(FRONT_RANGE_LATER))] == []
 
 
+@pytest.mark.parametrize("code", CODES)
+def test_a_site_injects_its_own_copy_of_each_file_that_has_one(code: str) -> None:
+    """The walk cannot see each such mistake: the single site's router script holds no
+    address of the plant, but it waits for host names that no router of a site has."""
+    copies: Path = TOPOLOGY / "phenix-injects" / "fleet" / code
+    own: set[str] = {str(f.relative_to(copies)) for f in copies.rglob("*") if f.is_file()}
+    assert own
+    used: set[str] = set(injected(code))
+    assert {f"fleet/{code}/{name}" for name in own} <= used
+    assert not own & used
+
+
 def test_the_walk_reads_what_a_program_reads() -> None:
     text: str = "\n".join(
         [
@@ -408,13 +420,12 @@ def test_the_walk_reads_what_a_program_reads() -> None:
 
 def test_the_walk_finds_a_file_that_is_not_the_sites_own(tree: Path) -> None:
     """A node that injects the single site's file again is found by name."""
-    path: Path = tree / "phenix-configs" / "topology-site-fc.yml"
-    own: str = "}/fleet/fc/vrouter/cm-vyos-config.sh"
+    path: Path = tree / "phenix-configs" / "topology-site-ep.yml"
+    own: str = "}/fleet/ep/ot-svc/dnsmasq-plant.conf"
     text: str = path.read_text(encoding="utf-8")
     assert text.count(own) == 1
-    path.write_text(text.replace(own, "}/vrouter/cm-vyos-config.sh"), encoding="utf-8")
-    found: set[str] = findings("fc", tree)["vrouter/cm-vyos-config.sh"]
-    assert found - kept("vrouter/cm-vyos-config.sh") == {"10.20.30.13"}
+    path.write_text(text.replace(own, "}/ot-svc/dnsmasq-plant.conf"), encoding="utf-8")
+    assert findings("ep", tree)["ot-svc/dnsmasq-plant.conf"] == {"10.20.30.13"}
     zone: Path = tree / "phenix-injects" / "fleet" / "ep" / "ot-svc" / "plant.hosts"
     zone.write_text(zone.read_text(encoding="utf-8") + "10.22.30.13 ot-svc\n", encoding="utf-8")
     assert findings("ep", tree)["ot-svc/plant.hosts"] == {"ot-svc"}

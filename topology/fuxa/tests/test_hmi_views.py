@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 import pytest
-from fuxa_test_support import build_project, load_builder
+from fuxa_test_support import ROOT, build_project, load_builder
 
 GRAPHICS: dict[tuple[str, str], list[str]] = {
     ("full", "scada-fuxa"): ["Overview", "Brewhouse", "Cellar", "Packaging", "Utilities", "Power", "Cellar CO2"],

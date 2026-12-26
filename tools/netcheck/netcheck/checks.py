@@ -460,7 +460,7 @@ def check_flows(v: m.Variant, ref: Reference | None = None) -> list[Finding]:
     ref = reference(v, ref)
     net: Net = Net(v.topology)
     names: set[str] = set(net.nodes)
-    expected: set[tuple[str, str, conduits.Proto, int]] = conduits.expected_flows(v.name)
+    expected: set[tuple[str, str, conduits.Proto, int]] = set(ref.expected_flows())
     hosts: list[str] = [n.hostname for n in v.topology.nodes if not n.is_router]
     router_srcs: set[str] = {s for (s, _, _, _) in expected if net.nodes[s].is_router}
     services: list[conduits.Service] = _service_set()
@@ -755,7 +755,7 @@ def check_soh(v: m.Variant, ref: Reference | None = None) -> list[Finding]:
     have: set[tuple[str, str, str, int]] = set()
     packets: dict[tuple[str, str, str, int], str] = {
         (p.src, p.dst, p.proto, p.port): p.packet
-        for cd in conduits.CONDUITS
+        for cd in ref.conduits
         for p in cd.probes
         if p.packet
     }
@@ -1076,6 +1076,28 @@ def _check_ntp(
         if not md.get("client") and not md.get("server"):
             out.append(_err(c, f"ntp: {hn} has neither client nor server"))
         src: dict[str, Any] = md.get("source") or {}
+        if src.get("hostname") in outside:
+            want: str = outside[src["hostname"]]
+            if not want:
+                out.append(_err(c, f"ntp: {WAN_TOPOLOGY} has no host on {INTERNET_LAN}"))
+            elif src.get("address") != want:
+                out.append(
+                    _err(
+                        c,
+                        f"ntp: {hn} names {src['hostname']}, a host of the internet, without "
+                        f"its address {want}: phenix would give {hn} the default source",
+                    )
+                )
+            else:
+                out.append(
+                    _note(
+                        c,
+                        f"ntp: {hn} follows {src['hostname']} at {want}, a host of the "
+                        "internet. phenix takes the address as it is. In this topology "
+                        "alone, nothing answers there",
+                    )
+                )
+            continue
         if not src.get("hostname"):
             # phenix gives a client without a source the default one.
             src = default if md.get("client") else {}
@@ -1219,11 +1241,12 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
 # --- ot-svc and the BBMDs ----------------------------------------------------
 
 
-def check_services(root: Path, v: m.Variant) -> list[Finding]:
+def check_services(root: Path, v: m.Variant, ref: Reference | None = None) -> list[Finding]:
     """ot-svc's DNS zone lists every plant address and none of MGMT.
 
     The DMZ and every plant zone can ask ot-svc, and MGMT is the back-plane of the simulation: it is out of
-    bounds in an exercise, and a brewery's DNS would not know it (DESIGN.md 10.1)."""
+    bounds in an exercise, and a brewery's DNS would not know it (DESIGN.md 10.1).
+    A site has its own zone file, when a node of the site injects one."""
     out: list[Finding] = []
     c: str = f"{v.name}/services"
     inj: Path = root / "phenix-injects"
@@ -1268,7 +1291,7 @@ def check_services(root: Path, v: m.Variant) -> list[Finding]:
                 continue
             if on_mgmt:
                 out.append(_err(c, f"plant.hosts: {name} ({address}) is on MGMT, which the plant's DNS must not show"))
-        for n in plan.nodes_for("full"):
+        for n in nodes:
             for nic in n.nics:
                 if nic.vlan == mgmt.name:
                     continue

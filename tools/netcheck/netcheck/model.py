@@ -417,6 +417,7 @@ def _router_config(node: TNode, scenario: Scenario | None) -> None:
             node.router.dnat = [NatRule(**r) for r in md.get("dnat") or []]
             node.router.ipsec = [IpsecSite(**s) for s in md.get("ipsec") or []]
             node.router.emulators = [Emulator(**e) for e in md.get("emulators") or []]
+            _config_lines(node.router, md.get("config") or [])
         except (KeyError, ValueError) as exc:
             raise LoadError(
                 f"{scenario.source_file}: bad vrouter settings of {node.hostname}: {exc}"

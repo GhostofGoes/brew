@@ -398,18 +398,18 @@ def _without(context: Context, lines: list[str], cut: Cut) -> list[str]:
 
 
 def _vyos_script(context: Context) -> str:
-    """vrouter/cm-vyos-config.sh: the routers' names and the time server.
+    """vrouter/cm-vyos-config.sh: the routers' names.
 
     The script knows a router by its plain name (`fw-edge`), so the copy waits
     for the site's names and then drops the site's prefix. The syslog target
-    stays: the fleet has one Wazuh, at the head office. The steps of the
-    edge's WAN side are left out (`WAN_SIDE_STEPS`).
+    stays: the fleet has one Wazuh, at the head office. The time server of a
+    router is in the site's `ntp` block, from which phenix sets it. The step of
+    the edge's WAN side is left out (`WAN_SIDE_STEPS`).
     """
     prefix = context.site.host(EDGE).removesuffix(EDGE)
     return edit(
         context,
         [
-            Line("OT_SVC=", f"OT_SVC={context.ip(_time_server(context))}"),
             Line(
                 "isp-rtr | util-rtr | fw-edge | fw-ot)",
                 " | ".join(context.targets) + ")",
@@ -425,14 +425,12 @@ def _vyos_script(context: Context) -> str:
 _WAN_SIDE: Final[str] = (
     "It is a step of the edge's WAN side, which the files of a site do not have yet."
 )
-#: The steps of vrouter/cm-vyos-config.sh that change the utility's IPsec at
-#: the edge. No site's scenario gives its edge that IPsec: the WAN generator
-#: writes the WAN side (tools/wangen), and the utility's tunnel is a later
-#: stage. On a router with no such IKE group, the step would fail. When a
-#: site with a utility link (`fr`, `ep`) gets its tunnel, these steps return
-#: for that site.
+#: The step of vrouter/cm-vyos-config.sh that needs the utility's IPsec at the
+#: edge. No site's scenario gives its edge that IPsec: the WAN generator writes
+#: the WAN side (tools/wangen), and the utility's tunnel is a later stage. When
+#: a site with a utility link (`fr`, `ep`) gets its tunnel, the step returns for
+#: that site.
 WAN_SIDE_STEPS: Final[tuple[Cut, ...]] = (
-    Cut("IKEv2 for the utility's IPsec", "fw-edge | util-rtr)", "esac", _WAN_SIDE),
     Cut(
         "the IPsec match on the utility's DNP3 rule",
         '[ "$src" = "$UTILITY_DERMS" ] || continue',
@@ -440,10 +438,6 @@ WAN_SIDE_STEPS: Final[tuple[Cut, ...]] = (
         _WAN_SIDE,
     ),
 )
-
-
-def _time_server(context: Context) -> str:
-    return context.site.host(context.site.time_server)
 
 
 def _bbmd_table(context: Context) -> str:
