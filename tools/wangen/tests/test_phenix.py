@@ -34,6 +34,9 @@ def test_the_committed_files_are_current() -> None:
         ("  short: cbw", "  shrt: cbw", "routers.0.short: Field required; routers.0.shrt: Extra inputs"),
         ("  asn: 64503", "  asn: 64505", "router fr-fw-edge: AS 64505 is that of bristlecone too"),
         ("  title: Marmot", "  title: \xb0 Marmot", "codec can't decode byte"),
+        ("  vlan_id: 520", "  vlan_id: 421", "the VLANs CS-PLANT and INET-LAN have one ID, 421"),
+        ("  vlan_id: 520", "  vlan_id: 20", "the ID of the VLAN INET-LAN, 20, is outside"),
+        ("  advertise_public: true", "  advertise_public: false", "lans: none has `advertise_public: true`"),
     ],
 )
 def test_the_command_says_in_one_line_what_is_wrong(
@@ -47,6 +50,25 @@ def test_the_command_says_in_one_line_what_is_wrong(
     assert cli.main(["--check"]) == 1
     (said,) = capsys.readouterr().err.splitlines()
     assert said.startswith("wangen: wan.yaml: ") and message in said
+
+
+def test_a_file_without_entries_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "wan.yaml"
+    path.write_text("# Nothing yet.\n", encoding="utf-8")
+    with pytest.raises(model.WanError, match="^wan.yaml: it has no keys$"):
+        model.load(path)
+
+
+def test_a_wan_that_is_refused_late_changes_no_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scenario needs a site with two tunnels, and the topology comes before it."""
+    doc = yaml.safe_load(model.DEFAULT_PATH.read_text(encoding="utf-8"))
+    del doc["tunnels"][1]
+    path = tmp_path / "wan.yaml"
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    monkeypatch.setattr(cli, "WAN", path)
+    monkeypatch.setattr(cli, "OUTPUTS", {kind: tmp_path / kind for kind in cli.OUTPUTS})
+    assert cli.main([]) == 1
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_the_variant_has_every_router_and_one_host_for_each_lan() -> None:

@@ -23,12 +23,18 @@ OUTPUTS: Final[dict[str, Path]] = {
 }
 
 
+def rendered() -> dict[Path, str]:
+    """What the loaded model gives for each file. A model that one of them refuses gives none."""
+    try:
+        return {path: phenix.render(kind) for kind, path in OUTPUTS.items()}
+    except model.WanError as ex:
+        raise model.WanError(f"{WAN.name}: {ex}") from ex
+
+
 def stale() -> list[Path]:
     """The output files that differ from what the loaded model gives."""
     return [
-        path
-        for kind, path in OUTPUTS.items()
-        if not path.is_file() or path.read_text(encoding="utf-8") != phenix.render(kind)
+        path for path, text in rendered().items() if not path.is_file() or path.read_text(encoding="utf-8") != text
     ]
 
 
@@ -51,7 +57,7 @@ def run(*, check: bool) -> int:
         for path in differ:
             print(f"{path.relative_to(ROOT)} is not current: run `python -m wangen` in tools/wangen", file=sys.stderr)
         return 1 if differ else 0
-    for kind, path in OUTPUTS.items():
-        path.write_text(phenix.render(kind), encoding="utf-8")
+    for path, text in rendered().items():
+        path.write_text(text, encoding="utf-8")
         print(f"wrote {path.relative_to(ROOT)}")
     return 0
