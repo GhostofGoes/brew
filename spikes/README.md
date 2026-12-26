@@ -63,14 +63,12 @@ the summary of its last run in its own `evidence/` directory.
 | [site-brokers](site-brokers/README.md) | Can each site run its own HELICS federation, with its own broker and the same federate and topic names? | How the fleet runs its simulations, and what the app must change to start a broker at each site | pass (go, on two conditions: the network must keep the sites apart, and a site restarts as a whole; no VM ran) |
 
 `wan-bgp/patches/` holds two changes to phenix's `vrouter` app: a `config` list of
-VyOS commands, and a `bgp` block. The `wan-bgp-vyos` job applies
-`vrouter-bgp.ci-e2e-minimega.patch`, which has both, before it builds phenix. The
-patches are records: they fit sceptre-phenix `main` at `86fd732` and the fork's
-`ci-e2e-minimega` at `afbcba7`, and they do not apply to the branches of December
-2026. To run the job, give `afbcba70f488e222f0236114d162bbb526051784` as
-`phenix-ref`, or port the patch first. The change itself is the draft pull request
-[GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27),
-whose branch is on a newer `main`.
+VyOS commands, and a `bgp` block. Both are the draft pull request
+[GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27).
+The `wan-bgp-vyos` job applies `vrouter-bgp.brew.patch`, the code of that pull
+request for the fork's branch `brew`, before it builds phenix. The other three
+files are records of the earlier runs. They fit sceptre-phenix `main` at `86fd732`
+and the fork's `ci-e2e-minimega` at `afbcba7`, and they do not apply to `brew`.
 
 ## Retired kits
 

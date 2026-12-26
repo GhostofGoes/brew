@@ -1176,25 +1176,29 @@ tunnels, or both ends open them). It uploads
 `evidence-wan-bgp-vyos-wireguard`, `evidence-wan-bgp-vyos-vti`, and
 `evidence-wan-bgp-vyos-vti-both`.
 
-- The runs so far are in the repository from which this one came, and they
+- The first runs are in the repository from which this one came, and they
   started with a push to its branch `test-wan-bgp-vyos`. In
   [run 42](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45397506760),
   each of the three parts passed 56 of 56 checks.
   [Run 43](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/46053310679),
   the first one with the `bgp` block, passed too.
-- The workflow also has a manual trigger with a `spikes` input. Set the input
-  to `wan-bgp-vyos`. The runs above did not use this trigger.
-- The patch for phenix does not apply to the fork's commits of December 2026. Set
-  the input `phenix-ref` to `afbcba70f488e222f0236114d162bbb526051784`, the commit
-  that the patch fits. With the head of the branch, the job stops at the patch.
+- To run it, start the workflow by hand. Set its input `spikes` to
+  `wan-bgp-vyos`, and leave the other inputs as they are. Two such runs in this
+  repository on 2026-11-30 passed too, the last one in
+  [run 5](https://github.com/GhostofGoes/brew/actions/runs/46361831653).
+- The job builds the phenix that the range runs on, the fork's branch `brew`, with
+  the change as a patch. All runs so far had an older phenix, so no router ran with
+  this one yet. The branch moves. When the patch no longer applies, the job stops
+  there, and
+  [spikes/wan-bgp/README.md](spikes/wan-bgp/README.md#steps-1) says what to do.
 - No person tried a run on a different phenix host. The steps of the job are
   the recipe. The action [.github/actions/cm-lab](.github/actions/cm-lab)
-  prepares the host. The patch in `spikes/wan-bgp/patches/` goes onto phenix.
+  prepares the host. `spikes/wan-bgp/patches/vrouter-bgp.brew.patch` goes onto phenix.
   `sudo -E python vyos_ci.py` in `spikes/wan-bgp` runs the experiment
   `spike-wan-bgp`.
 
-A run takes about 20 minutes when the VyOS image of the month is in the cache.
-It takes about 45 minutes when the job builds the image.
+A run takes about 50 minutes when the VyOS image of the month is in the cache.
+It takes about 70 minutes when the workflow builds the image.
 [spikes/wan-bgp/README.md](spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers)
 has the results of each run.
 

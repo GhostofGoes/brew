@@ -1660,9 +1660,12 @@ against sceptre-phenix at `86fd732` (the head of `main` on 2026-11-22).
   [vrouter-config-passthrough.ci-e2e-minimega.patch](../../spikes/wan-bgp/patches/vrouter-config-passthrough.ci-e2e-minimega.patch)
   is the same change for that branch at `afbcba7`, and `go test ./app ./tmpl`
   passes there as well.
-- The patch files are records. They fit those two commits, and they do not apply
-  to the branches of the fork in December 2026. The branch of the pull request,
-  `feat-vrouter-config-list`, has the change on a newer `main`. A range that
+- Those two patch files are records. They fit those two commits, and they do not
+  apply to the branches of the fork in December 2026. The branch of the pull
+  request, `feat-vrouter-config-list`, has the change on a newer `main`.
+  [vrouter-bgp.brew.patch](../../spikes/wan-bgp/patches/vrouter-bgp.brew.patch)
+  has its code for the branch `brew`, and the job of
+  [7.4](#74-wan-bgp-on-vyos-routers) applies it now. A range that
   runs a site or the `wan` variant needs a phenix that is built from it and from
   the branch `brew` ([section 8](#8-stages), the state on 2026-12-26).
 - On VyOS: CI applied the patch for `ci-e2e-minimega` to phenix, and 72 boots
@@ -1677,7 +1680,8 @@ The same pull request (#27) fills the `bgp` block of the `vrouter` app for
 VyOS: the speaker, its networks, its neighbors with timers and BFD, the BFD
 profiles, and the prefix lists, community lists, and route maps. phenix
 writes the block as VyOS commands before the lines of `config`, and the
-router commits both at once. For `ci-e2e-minimega`, the change is the file
+router commits both at once. For the branch `ci-e2e-minimega`, which the runs so
+far had, the change is the file
 [vrouter-bgp.ci-e2e-minimega.patch](../../spikes/wan-bgp/patches/vrouter-bgp.ci-e2e-minimega.patch).
 
 ```yaml
@@ -1700,7 +1704,11 @@ router commits both at once. For `ci-e2e-minimega`, the change is the file
   three `wan-bgp-vyos` jobs gave each of the four routers its routing as a
   `bgp` block and the rest as a `config` list. The run compares what phenix
   rendered with the generator's commands, and then asks each router for each
-  command after the commit. The run passed.
+  command after the commit. The run passed. Two more runs, in this repository
+  on 2026-11-30, passed too.
+- Not run yet: the job with the branch `brew`, which the range runs on. A local
+  phenix of that branch with the change accepted the job's topology and scenario
+  in a dry run, and rendered every command.
 - The WAN generator: `tools/wangen` splits the commands of each router with
   `wangen/bgp.py`. Since that run, `scenario-wan.yml` gives each of the ten
   routers a `bgp` block, and a `config` list for the rest. A test makes sure
@@ -1721,7 +1729,8 @@ Marmot's place.
 Until run 42, every router got its BGP, BFD, policy, and tunnels as R1's
 `config` list. Since run 43, BGP, BFD, and the policy are a `bgp` block
 ([7.3.1](#731-a-bgp-block-for-the-vrouter-app)), and the list has the rest. One
-job builds the tunnels with WireGuard and one with route-based IPsec. It is
+job builds the tunnels with WireGuard. Since run 34, two jobs build them with
+route-based IPsec: only the site opens the tunnels, or both ends open them. It is
 Plan B with E1 and I2, without the transit carrier.
 
 | Run | WireGuard | Route-based IPsec |
@@ -1756,8 +1765,9 @@ The outages in the next table are those of runs 24 to 33.
   each router holds every line of its list after the commit.
 - The outages are three BFD intervals. With 1 s and three missed, 29 of 32
   silent faults cost 2.2 to 3.0 s. Three cost 5.0 to 5.4 s, all with IPsec and
-  the head office's uplink. No one looked into the cause. The lab's one second
-  came from its 300 ms interval.
+  the head office's uplink. Finding V9 in the README of the spike has the cause,
+  and the 18 faults of run 38, which had the fix, cost 2.2 to 2.8 s. The lab's one
+  second came from its 300 ms interval.
 - No endpoint moved and no tunnel changed uplinks, through every fault, with a
   mark for WireGuard and a source-address rule for IPsec.
 - FRR can take a default route away from the head office at first boot. The
