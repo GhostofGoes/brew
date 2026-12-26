@@ -49,8 +49,8 @@ site does not have, where the `default` of `plant.yaml` is wrong for the site.
 those of the variant `full`.
 
 The site's `title` starts with its short name, up to the colon. plantgen writes
-the short name to `site_name` in the site's `tags.json`, and the screens of the
-site show it. `wording` gives what the site has in place of a thing that the
+the short name to `site_name` in the site's `tags.json` and `helics.json`, and the
+screens of the site and its 3D view show it. `wording` gives what the site has in place of a thing that the
 descriptions of `plant.yaml` name: `ep` has a tasting room and no taproom.
 
 plantgen reads the file on each run (`plantgen/sites.py`) and stops when an
@@ -409,7 +409,7 @@ and the docstring of `plantgen/allocate.py`. In short:
 ### `helics.json`
 
 ```text
-{generator, variant,
+{generator, variant, site_name?,              # site_name: a site of the fleet
  broker: {host, interface, address, core_type},
  end_time_s,
  clock?: {start, speedup},                    # full and lite; start has a UTC offset
