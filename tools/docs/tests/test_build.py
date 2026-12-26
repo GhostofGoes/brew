@@ -109,3 +109,9 @@ def test_the_template_loads_the_files_that_the_build_checks() -> None:
     template: str = (ROOT / "tools" / "docs" / "overrides" / "main.html").read_text(encoding="utf-8")
     for name in build.VIEWER_FILES:
         assert f"'assets/external/{name}' | url" in template, name
+
+
+def test_the_config_loads_the_script_that_enlarges_a_diagram() -> None:
+    scripts: list[str] = tomllib.loads(CONFIG)["project"]["extra_javascript"]
+    assert scripts == ["javascripts/diagram-zoom.js"]
+    assert (ROOT / "docs" / scripts[0]).is_file()

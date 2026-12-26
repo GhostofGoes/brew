@@ -107,6 +107,7 @@
   .md-footer,
   .md-read-time,
   .cm-report,
+  .cm-diagram__bar,
   .md-content__button {
     display: none !important;
   }
@@ -144,4 +145,147 @@
   font-size: 0.72rem;
   margin: 0 0 1.4em;
   padding: 0.5em 0.9em;
+}
+
+/* A diagram and its "Enlarge diagram" button (javascripts/diagram-zoom.js). */
+.cm-diagram {
+  margin: 1em 0;
+  position: relative;
+}
+
+.cm-diagram .mermaid {
+  margin: 0;
+}
+
+/* The button stays in view under the header while a tall diagram scrolls past. It has
+   no height of its own, so the diagram stays where it was. */
+.cm-diagram__bar {
+  align-items: flex-start;
+  display: flex;
+  gap: 0.2rem;
+  height: 0;
+  justify-content: flex-end;
+  position: sticky;
+  top: 3rem;
+  z-index: 1;
+}
+
+.cm-diagram__button,
+.cm-diagram__level {
+  display: none;
+}
+
+.cm-diagram__button {
+  align-items: center;
+  background: var(--md-default-bg-color);
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.2rem;
+  color: var(--md-default-fg-color--light);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.7rem;
+  height: 1.6rem;
+  justify-content: center;
+  min-width: 1.6rem;
+  padding: 0 0.3rem;
+}
+
+.cm-diagram__button:hover,
+.cm-diagram__button:focus-visible {
+  border-color: var(--md-accent-fg-color);
+  color: var(--md-accent-fg-color);
+}
+
+.cm-diagram__button svg {
+  fill: none;
+  height: 0.9rem;
+  stroke: currentcolor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  width: 0.9rem;
+}
+
+.cm-diagram__enlarge {
+  display: inline-flex;
+  opacity: 0.55;
+}
+
+.cm-diagram:hover .cm-diagram__enlarge,
+.cm-diagram__enlarge:focus-visible {
+  opacity: 1;
+}
+
+/* The same diagram, open over the whole window. */
+.cm-diagram__layer--open {
+  background: var(--md-default-bg-color);
+  border: 0;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  inset: 0;
+  margin: 0;
+  max-height: none;
+  max-width: none;
+  overflow: hidden;
+  padding: 0;
+  position: fixed;
+  width: 100%;
+  z-index: 10;
+}
+
+.cm-diagram__layer--open .cm-diagram__bar {
+  align-items: center;
+  border-bottom: 1px solid var(--md-default-fg-color--lightest);
+  flex: none;
+  height: auto;
+  padding: 0.4rem 0.6rem;
+  position: static;
+}
+
+.cm-diagram__layer--open .cm-diagram__button {
+  display: inline-flex;
+}
+
+.cm-diagram__layer--open .cm-diagram__enlarge {
+  display: none;
+}
+
+.cm-diagram__layer--open .cm-diagram__level {
+  color: var(--md-default-fg-color--light);
+  display: block;
+  font-size: 0.7rem;
+  min-width: 2.6rem;
+  text-align: center;
+}
+
+.cm-diagram__layer--open .cm-diagram__view {
+  cursor: grab;
+  display: flex;
+  flex: 1;
+  overflow: auto;
+  padding: 1rem;
+}
+
+.cm-diagram__layer--open .cm-diagram__view--drag {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.cm-diagram__layer--open .cm-diagram__stage {
+  flex: none;
+  margin: auto;
+}
+
+/* A drawing that is narrower than the text column sits in the middle of its space. */
+.cm-diagram__layer--open .mermaid {
+  display: flex;
+  justify-content: center;
+  transform-origin: 0 0;
+}
+
+/* The page behind an open diagram does not scroll. */
+.cm-diagram-open {
+  overflow: hidden;
 }
