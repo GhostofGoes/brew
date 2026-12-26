@@ -95,6 +95,8 @@ def test_the_real_configs_copy_the_same_defaults() -> None:
             assert copy == first.setdefault(name, copy), f"{path.name}: {name} differs from the other configs"
     # phenix starts miniccc as root with HOME set since October 2026.
     assert "User=root\nEnvironment=HOME=/root\n" in first["POSTBUILD_PHENIX_BASE"]
+    # And a VM that was reset boots without 30 seconds at the menu of grub since December 2026.
+    assert "\necho 'GRUB_RECORDFAIL_TIMEOUT=0' > /etc/default/grub.d/phenix.cfg" in first["POSTBUILD_PHENIX_BASE"]
 
 
 def test_the_images_workflow_makes_the_comparison() -> None:
