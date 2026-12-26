@@ -753,8 +753,9 @@ class Canvas(ViewBuilder):
             "lines": [{"id": self.tid(tag), "name": tag, "label": legend, "device": self.devices.get(tag, ""),
                        "color": color, "yaxis": 1, "lineWidth": 2} for tag, legend, color in series],
         })
-        # FUXA keeps 40 px under the plot for its own legend, which is off here
-        cx, cy, cw, ch = x + 4, y + 22, w - 8, h - 26 + 40
+        # FUXA keeps 53 px under the plot for its own legend and an axis title, and its
+        # chart 30 px for another title: all are off here, so the box ends below the card
+        cx, cy, cw, ch = x + 4, y + 22, w - 8, h - 26 + 83
         options: Json = {
             "title": "", "fontFamily": "Roboto-Regular", "legendFontSize": 11, "titleHeight": 0,
             "colorBackground": "rgba(255,255,255,0)", "legendBackground": "rgba(255,255,255,0)",

@@ -456,9 +456,9 @@ def brewhouse(plant: Plant) -> Screen:
     row(c, 946, 514, "Requests the engine accepted", "BH.BATCH.XC02.ACCEPTED", 0, "", 240)
     row(c, 946, 538, "Requests withdrawn at the panel", "BH.BATCH.XI04.WITHDRAWN", 0, "", 240)
     row(c, 946, 562, "Step in the phase", "BH.BATCH.XS01.STEP", 0, "", 240)
-    c.label(946, 580, "The batch engine runs the phases above.", size=11)
-    c.label(946, 598, "Start, hold, and abort a brew from the", size=11)
-    c.label(946, 616, "Batch view: click here or the phase bar.", size=11)
+    c.label(946, 590, "The batch engine runs the phases above.", size=11)
+    c.label(946, 608, "Start, hold, and abort a brew from the", size=11)
+    c.label(946, 626, "Batch view: click here or the phase bar.", size=11)
     for i, (caption, tag) in enumerate((
         ("Phase timed out, batch held", "BATCH.ALM_TIMEOUT"),
         ("Brewhouse PLC did not answer", "BATCH.ALM_PLC"),

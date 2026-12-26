@@ -392,6 +392,16 @@ def test_a_trend_has_its_chart_and_its_tags_are_stored(built: tuple[str, str, di
     assert len(charts) == trends
 
 
+def test_a_trend_has_room_for_its_lines(built: tuple[str, str, dict[str, Any]]) -> None:
+    """FUXA 1.3.6 takes 53 px off a chart's height for its legend and an axis title, and the
+    chart itself 80 px for the times under it. Two trends over each other had 19 px left, and
+    their lines lay on one another."""
+    for view in graphics(*built):
+        for item in view["items"].values():
+            if item["type"] == "svg-ext-html_chart":
+                assert item["property"]["options"]["height"] - 53 - 80 >= 60, f'{view["name"]}: {item["name"]}'
+
+
 def test_every_alarm_has_a_flag_on_a_graphic(built: tuple[str, str, dict[str, Any]]) -> None:
     """An alarm in the list can be found on the plant's picture: the plant's own
     alarms and the batch engine's."""
