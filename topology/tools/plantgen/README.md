@@ -146,6 +146,8 @@ A site does not have these parts yet. Later steps of the plan add them:
   `vendor-ws`, which is a host of the internet.
 - The entries of the hosts of the internet in the app blocks. Examples are
   the DNP3 client `utility-derms` and each SoH flow that crosses the internet.
+- The `mirror` app of a site with a sensor. At `fr`, `sync.py` takes the app from
+  `scenario-full.yml`, and `fr-malcolm` gets the traffic of its site.
 - The flows between sites. An example is the Wazuh agents of `ep`, which
   report to `fr-wazuh`. Only the flows of a sensor to and from `fr-malcolm` exist:
   netcheck puts their rules into the scenario of each site.
@@ -214,7 +216,8 @@ names the conduits that the site does not have yet.
 plantgen writes `topology/phenix-site-<code>.yml` for each site, next to `phenix.yml`
 (`plantgen/workflow.py`). `phenix workflow apply` takes this file. It names the
 topology and the scenario of the site, and it gives an ID to each VLAN alias
-of the topology file.
+of the topology file. The VLAN `MIRROR` is not in the topology file, because the
+`mirror` app adds the interface of `malcolm`.
 
 The IDs follow the plan of the fleet
 ([PLANS.md §3](../../../docs/multisite/PLANS.md#3-what-every-plan-shares)). A site then
@@ -225,6 +228,7 @@ keeps its IDs when the four sites become one experiment.
 | A zone that `phenix.yml` has | The hundred of the site, and the last two digits from `phenix.yml` | `OPS` is 106 there, and `EP-OPS` is 306 |
 | A zone that `phenix.yml` does not have | The hundred of the site, and the number of the zone in the table `OWN_ZONES` (20 and up) | `EP-CTRL-BH` is 320, and `FC-PLANT` is 221 |
 | An access link to an ISP | 500 and up, in the order of the links in `topology/wan/wan.yaml` | `WAN-SC-FR` is 500 |
+| `MIRROR`, the network of the `mirror` app | The ID from `phenix.yml`. Only the site that has `malcolm` gets it | `MIRROR` is 118 at `fr` |
 
 - The hundred of the first site is 100. Thus `fr` keeps the IDs of
   `phenix.yml`.
@@ -233,7 +237,7 @@ keeps its IDs when the four sites become one experiment.
 - Each site has its own bridge, for example `cherrymtn-fc`. phenix lets only
   one stored experiment use a bridge that is not `phenix`.
 - plantgen stops when two aliases get one ID, or when an alias is not a zone
-  of the site and not an access link.
+  of the site, not an access link, and not `MIRROR` at the site that has `malcolm`.
 - The number of a zone in `OWN_ZONES` belongs to the name of the zone. Thus
   no ID changes when a site gets a zone or loses one. A new zone needs a new
   entry in the table.
@@ -318,9 +322,11 @@ stops and names the line.
   edge. No scenario of a site gives its edge that IPsec yet, and the step
   fails on a router that has no such IKE group. The steps come back for `fr`
   and `ep` when those sites get the tunnel to the utility.
-- At `fr`, the files of the SOC and of the vendor's tunnel are not rendered
-  yet. They still hold the names of the single site. A test in
-  `tools/netcheck/tests/test_site_set.py` lists them.
+- At `fr`, the files of `wazuh` and of the vendor's tunnel have no copy, and in
+  the two copies for `malcolm` only the BACnet writers are the site's. These files
+  still hold the plain names of the single site in messages, comments, and sample
+  lines. The rules of `wazuh` match a host with the prefix of its site and without
+  it. A test in `tools/netcheck/tests/test_site_set.py` lists these files.
 - The program ZIP that `ews` gets (`openplc/full/plc-cellar.zip`) holds the
   addresses of the Front Range remote I/O. A site needs its own build of that
   ZIP.
@@ -611,6 +617,17 @@ has its NTP daemon in `hostProcesses`. The time servers are the hosts with
 checks that are written by hand (blocked paths, services, more conduits) from
 `topology/plant/soh/<variant>.yaml`, and fails when that file repeats an entry of
 this one.
+
+For a site of the fleet, `sync.py` takes the hand-written checks of `full.yaml` for
+the hosts that the site has. It gives them the names and the addresses of the site.
+
+- It leaves out the network tests of `full.yaml`, because netcheck computes those of
+  the site.
+- It leaves out a check when the site does not have what the check needs (`SOH_NEEDS`
+  in `sync.py`). Examples are the agent of Wazuh at `ep`, `cs`, and `fc`, and the
+  tunnel of the vendor at `fr`. The header of the scenario lists these checks.
+- The checks that only a site needs are in `topology/plant/soh/site.yaml`: the idle
+  sensor, and the staff accounts on the `ews` of `ep`.
 
 ### `phenix/wireguard.yaml`
 

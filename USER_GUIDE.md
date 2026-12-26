@@ -1213,7 +1213,7 @@ python sync.py                                                # the scenario and
 | File | What it is |
 |---|---|
 | `topology/phenix-configs/topology-site-fr.yml`, `-ep.yml`, `-cs.yml`, `-fc.yml` | The nodes of each site: 39, 35, 26, and 19 with the sensors |
-| `topology/phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests |
+| `topology/phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests. Its header lists what the site does not have yet, and each SoH check of `full` that is left out |
 | `topology/phenix-site-<code>.yml` | The workflow of the site, with the VLAN IDs of the fleet and a bridge of its own |
 | `topology/plant/generated/fleet/<code>/` | What plantgen writes for the site: tags, registers, and app blocks |
 | `topology/fuxa/fleet/<code>/` | The FUXA projects of the site |
@@ -1227,7 +1227,11 @@ are missing or did not run:
   and its tests run each stage of the app on the four sites.
 - The sensor did not boot with its first-boot files. The image
   `cm-sensor.qc2` is published, and the files are in `topology/phenix-injects/sensor/`.
-  A site alone has no Malcolm, so its sensor stays idle.
+  A site with a sensor has no Malcolm of its own, so the sensor of a site alone
+  stays idle. One of its health checks confirms that.
+- The scenario of `fr` has no `wireguard` app, because the vendor's workstation is on
+  the internet. Thus the vendor cannot come in at a site that runs alone. The mirror
+  that feeds `fr-malcolm` is in the scenario, and it did not run.
 - The edge of a site has its WAN side in the scenario: the ISP links, the
   default routes, NAT, and the tunnels to the head office. No file puts the
   sites and the ISPs of part D in one experiment yet. Thus the tunnels of a

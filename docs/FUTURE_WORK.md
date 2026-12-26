@@ -578,8 +578,10 @@ What is left:
   elevation, the weather file, and the tariff of Front Range today, and
   [multisite/REGIONS.md](multisite/REGIONS.md) has the values of each place.
 - The `fleet` workflow, the services of the head office, and the conduits between sites
-  other than those of the sensors. With them come the detections that need the four
-  sites at once, such as the BACnet alert for `fc`.
+  other than those of the sensors. With them come the vendor's tunnel at `fr`, the
+  mirror for each sensor, the State of Health checks that need these two and the Wazuh
+  agents of the other sites, and the detections that need the four sites at once, such
+  as the BACnet alert for `fc`.
 - A filter for the packets that are addressed to an edge router itself on its ISP
   links: it would take IKE and ESP, BGP from the ISP of the link, and ICMP, and drop
   the rest.

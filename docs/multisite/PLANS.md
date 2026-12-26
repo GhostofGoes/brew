@@ -1041,6 +1041,12 @@ These parts do not exist yet:
   no ISP to talk to. Its tunnels stay down, and the site works as before.
 - The rules for a site's traffic to the internet, the vendor, and the
   utility. An edge drops that traffic today.
+- The vendor's tunnel at `fr`. The scenario of `fr` has no `wireguard` app,
+  because its other end, `vendor-ws`, is on the internet. So `fr-dmz-vpn` has no
+  `wg0`, and State of Health does not ask for it.
+- The mirror of a sensor's site. Only `fr` has the `mirror` app, for
+  `fr-malcolm`. The app needs a VLAN for each monitor host before it can feed
+  the sensors ([4.6](#46-what-the-head-office-does)).
 - The detection content for a sensor's site. The Suricata rules and the Zeek
   script of `malcolm` name Front Range hosts by address. A sensor with a copy
   would raise an alert for each permitted Modbus write of its site. Thus a
@@ -1379,7 +1385,7 @@ the repository on 2026-11-24, before the generators wrote the files of a site.
 | PLC programs | Hold no addresses. The app replaces the plugin configuration at boot. One program for each PLC, for its whole area | Every site uses the same five programs, or fewer. A unit list inside an area needs its own program (C11) | None |
 | Federates | 50 topic strings and four site constants are literals | The constants come from the site. The topics stay if each site has its own federation | Small |
 | Static injects | About 26 of 79 hold plant addresses or hostnames (`dnsmasq`, BBMD, Wazuh, the Suricata rules, the Zeek script) | Rendered for each site | Medium |
-| `scenario-*.yml` | A person writes the firewall rulesets and the SoH overlay by hand (more than 200 addresses) | Rendered for each site, with the cross-site conduits. Three conduit matrices where there is one: two firewalls, two firewalls with a VLAN for each cell, and one firewall | Large |
+| `scenario-*.yml` | A person writes the firewall rulesets and the SoH overlay by hand (more than 200 addresses) | Rendered for each site, with the cross-site conduits. The rulesets and the SoH checks of one site are done. Three conduit matrices where there is one: two firewalls, two firewalls with a VLAN for each cell, and one firewall | Large |
 | `tools/netcheck` | The address plan, 44 nodes, and 29 conduits are Python literals. It models static routes, NAT, and policy IPsec, and no routing protocol | The plan generated for each site. The overlay's routes supplied as the routes that BGP will install | Large |
 | WAN | None | A `wan.yaml` (networks, links, relations, tunnels) and a generator. The generator writes `topology-internet.yml` and every router's `config` list (or, with I1, each `frr.conf`). It also writes the utility's side of `ep`'s link: a second upstream RTU at `utility-derms` and a second IPsec peer at `util-rtr`. The lab's model and `vyos_sketch.py` are the start. They wrote the lists that the VyOS runs used | Medium |
 | Mirror app (sceptre-phenix-apps) | One mirror VLAN and one address range for every monitor host | A VLAN and range for each monitor host. Until then, a firewall on each sensor's mirror NIC ([4.6](#46-what-the-head-office-does)) | Small |
@@ -1933,6 +1939,14 @@ State on 2026-11-25:
   ([4.6](#46-what-the-head-office-does)).
 - The image recipes have one source, which is this repository (decided on
   2026-11-25). The images repository has no copy of them.
+- The scenario of a site has the hand-written State of Health checks of `full`
+  for each host that the site has (2026-12-26). Before that, a site had only the
+  network tests and the process checks, so a stopped Guacamole, Wazuh, or historian
+  stayed unseen. A check that the site cannot pass is left out, and the header of
+  the scenario names it with the reason. A sensor of a site alone has the checks of
+  an idle sensor.
+- `fr` has the `mirror` app (2026-12-26). `fr-malcolm` gets a copy of the same
+  networks as `malcolm` in the `full` variant.
 - One site still lacks these parts before it can boot alone:
   - The first boot of its sensor. The files exist
     ([4.6](#46-what-the-head-office-does)), and a site alone leaves its sensor
@@ -1943,7 +1957,7 @@ State on 2026-11-25:
     `cm-federation` for that ([DESIGN.md §15.9](../DESIGN.md#159-operations)),
     and nobody ran it with the broker of a site.
   - The first boot itself, after stage 0.
-- The BACnet alert cannot fire at `fc` alone, because a site alone has no
+- The BACnet alert cannot fire at `fc` alone, because `fc` alone has no
   detector. In the fleet, `malcolm` at `fr` needs the writer lists of all
   four sites (stage 4). The text of the alert still names `bas-fuxa`.
 

@@ -65,7 +65,9 @@ python tools/netcheck/run_netcheck.py                  # full, lite, ci, and the
 
 netcheck writes no file. It computes two apps of the scenario, `vrouter` and
 the network tests of `soh` (`netcheck/sitegen.py`). `sync.py` puts them into
-the scenario with the app blocks that plantgen writes for the site. Thus one
+the scenario with the app blocks that plantgen writes for the site. It also puts
+in what a person wrote for `full`, with the names of the site: the health checks of
+`topology/plant/soh/full.yaml` and, at `fr`, the `mirror` app. Thus one
 tool writes the scenario. Run `python sync.py` after a change to the conduits
 or to `topology/plant/sites.yaml`.
 
@@ -124,6 +126,7 @@ Some checks have a part that is only for a site:
 | `plan` | It compares the VMs, the vCPUs, and the memory of the site with the table `TOTALS` in `site.py`. The source of that table is PLANS.md 4.1 |
 | `apps` | The `cherrymountain` app names the site in `metadata.site`, and the scenario has no `helics` app. With that app, two brokers start on one host, and one of them fails. A time source can be `inet-traffic`, which no site has. The source must then carry the address that `topology-wan.yml` gives the host of the internet. Without the address, the ntp app of phenix uses the default source. Each other source must be a node of the site, with the name of the site |
 | `services` | It compares the `plant.hosts` copy of the site with the nodes of the site. A node that injects a `plant.hosts` of a different plant is an error. A site with no `ot-svc` has no such file |
+| `app-hosts` | The site that has `malcolm` must have the `mirror` app. The app must copy each network of the list in DESIGN 14 under its name at the site, to the `malcolm` of the site. No other site can have the app. At `fr`, a note says that `dmz-vpn` has no tunnel, because the scenario has no `wireguard` app |
 
 A site's run leaves out these checks:
 
@@ -131,7 +134,6 @@ A site's run leaves out these checks:
 |---|---|
 | `nat-ipsec` | The NAT and the tunnels of the edge are lines of `config` that wangen writes and tests. The check `wan-side` makes sure that they fit the site |
 | `scorch` | The scenario of a site has no scorch app |
-| `app-hosts` | WireGuard and the mirror are a later stage |
 
 `tests/test_site_set.py` walks the whole set of a site: the workflow, the
 topology file, the scenario, and each injected file. At `ep`, `cs`, and `fc`,

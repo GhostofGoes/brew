@@ -4278,7 +4278,9 @@ point for future adversary-emulation scenarios.
        is still starting may be handed over before Arkime is ready and is then
        not indexed.
      - `cm-malcolm-health` asks for Arkime sessions of the last 15 minutes as
-       well as Zeek records.
+       well as Zeek records. It counts only what `malcolm` itself captured. The
+       records of a site's sensor are in the same indexes and would hide a dead
+       mirror.
   8. **Malcolm's settings come from its own configurator.** `cm-malcolm-provision`
      runs `scripts/configure --non-interactive --import-malcolm-config-file` with
      the profile's settings file (`malcolm-config-full.yaml` or `-slim.yaml`), the
@@ -4790,7 +4792,9 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     topology from `topology/plant/sites.yaml`, which holds each site as its differences
     from `plant.yaml` ([plantgen](../topology/tools/plantgen/README.md#sites)).
     `sync.py` writes its scenario, with the firewall rules that `netcheck` derives
-    from [§10.3](#103-conduit-matrix-default-deny-stateful-logged).
+    from [§10.3](#103-conduit-matrix-default-deny-stateful-logged), and with the
+    hand-written health checks of `full` for the hosts that the site has. `fr` also
+    gets the `mirror` app of `full`. No site has the `wireguard` app.
   - `wan`: the mock internet, and the edge routers with the VPN between them.
     `tools/wangen` writes it from `topology/wan/wan.yaml`
     ([README](../tools/wangen/README.md)).
@@ -4946,7 +4950,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
   from scada-fuxa through `fw-ot`. The `mirror` app's malcolm host carries
   `cm-malcolm-health`: every container of the profile running and none
   unhealthy, the capture port `phenix` promiscuous with its rx count growing,
-  and Zeek records and Arkime sessions in the last 15 minutes.
+  and Zeek records and Arkime sessions of its own capture in the last 15 minutes.
 - **Not built: a FUXA BACnet live-value check.** FUXA on scada-fuxa should
   return a live value for a BACnet tag. That is the check that would exercise
   BBMD discovery, which a SoH UDP probe cannot. It must read the tag value, not
