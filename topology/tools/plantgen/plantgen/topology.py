@@ -355,7 +355,7 @@ def _name_server(
     same name has the site's address. Two cases have no such host:
 
     - The site left the server out (the pub has no ot-svc). The host then asks
-      its gateway, because the firewall forwards names there (PLANS.md 4.6).
+      its gateway, because the firewall is the name server there (PLANS.md 4.6).
     - The server is a host of the internet (the office PC asks inet-traffic).
       The interface gets the address that this host has in the fleet, as the
       PC's clock does (`fleet._clocks`). The single site's address must not

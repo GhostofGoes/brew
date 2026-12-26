@@ -934,7 +934,7 @@ maintenance window (a planned time for engineering work).
 | Process data | Each site keeps a historian. That historian also writes to a fleet historian in `fr`'s DMZ, where a Grafana board shows all four breweries. The sites' data ends in the DMZ, so no data from another site reaches `fr`'s OT zones on this path. At `fc` the historian is a small one. A brewery keeps its records at the brewery (D18). A tunnel that is down is then a gap at the head office only. FUXA's store must point at the site's own historian. Today the app takes the first historian that it finds | No historian at `fc`, and its SCADA writes to the fleet historian. A tunnel outage is then a hole in records that the pub must keep |
 | Engineering | The company's own jump host, `eng-jump`, sits in `fr`'s DMZ. Engineers reach it from CORP over HTTPS, with named accounts, multifactor sign-in, and recorded sessions. From it, an engineer reaches `ep` over HTTPS to the site's jump host, then by RDP to its `ews`. The engineer reaches `cs` by RDP to its `ews`. For `fc`, the engineer uses RDP to `fr`'s `ews`. That workstation reaches the pub's three PLCs through one rule that `fc-fw-edge` keeps closed outside a maintenance window (D18). The pub keeps a copy of each PLC program. The vendor's `dmz-jump` reaches no other site | The vendor's `dmz-jump` for all of it. Only the vendor's technicians can use that host, and it then holds RDP into `cs`'s flat plant VLAN. Or an `ews` at `fc` (2 vCPUs, 4 GB) that nobody at a pub will use |
 | Vendor access | One WireGuard gateway and one jump host, at `fr`, for `fr` | A gateway and a jump host at each site: 6 more VMs |
-| Time and names | At `ep` and `cs` the site's `ot-svc` serves its site and asks `fr`'s for the rest. At `fc` the SCADA server keeps time for the PLCs, as it does in the `ci` variant, and the firewall forwards names | An `ot-svc` at `fc` |
+| Time and names | At `ep` and `cs` the site's `ot-svc` serves its site and asks `fr`'s for the rest. At `fc` the SCADA server keeps time for the PLCs, as it does in the `ci` variant, and the firewall is the name server | An `ot-svc` at `fc` |
 | Utility link | `fr` keeps Summit Valley Power. `ep` has the same utility on its own tunnel, so the utility's side has two sites. `utility-derms` gains a second upstream RTU. `util-rtr` gains a second policy-based IPsec peer, which is tied to one of `ep`'s uplinks. The WAN generator is to write both ([section 6](#6-what-has-to-change-in-the-repository)), and it does not yet. `cs` and `fc` have no generation and no link | Only `fr` has a DER link |
 
 What crosses the VPN, by site:
@@ -1027,6 +1027,13 @@ settings. No part ran on a VM, and no Malcolm started with these settings:
   outside the blocks of its site (check `wan-side`). A site's scenario now
   needs the `vrouter` app of
   [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27).
+- The name service of `fc` (2026-12-26). The pub has no `ot-svc`, so its
+  hosts name `fc-fw-edge` as their name server. More lines of the edge's
+  `config` list start VyOS's name service there. They give it the names of the
+  site's hosts, with no address on MGMT. It answers only the hosts on
+  `FC-PLANT`. It gives no answer for the names of the other sites, because no
+  row lets a site's name server ask the one of `fr` yet. No VyOS router
+  committed these lines yet.
 - A known gap (2026-11-29): no edge filters the packets that are addressed
   to the edge itself on its ISP links. The rulesets filter only what an edge
   forwards, and at the head office the source filter covers only the

@@ -20,6 +20,10 @@ lines for each tunnel sends its packets to the ruleset. The same lines and the
 from wangen (``site.wan_side``), and a scenario with them needs a phenix whose
 ``vrouter`` app takes ``bgp`` and ``config``.
 
+A site with no ot-svc has no name server of its own. Its hosts name their
+router, and more lines of ``config`` make that router serve the names of the
+site (``name_service``).
+
 This module computes the two apps and writes no file. ``sync.py`` writes
 ``phenix-configs/scenario-site-<code>.yml``: these two apps and the app blocks
 that plantgen writes for the site. The site's run fails when the ``vrouter``
@@ -31,7 +35,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from netcheck import conduits, fleet
+from netcheck import conduits, fleet, plan
 from netcheck.site import TUNNEL_SIDE, Site
 
 #: SoH timing, as in the full scenario.
@@ -49,6 +53,8 @@ else
   echo "ALLOWED rc=$rc $err"
 fi
 """
+#: The domain of the names of a site, as its zone file has it.
+DOMAIN: str = conduits.DNS_PROBE_NAME.partition(".")[2]
 
 
 def file_name(code: str) -> str:
@@ -183,7 +189,8 @@ def soh(site: Site) -> dict[str, Any]:
     """The SoH tests that follow from the conduits: a probe for each one that
     answers, and a test for each path that must stay blocked (the paths of the
     Front Range list that this site's firewalls block, and at a site with a
-    network for each cell, one path from each cell to another)."""
+    network for each cell, one path from each cell to another). Where a router is
+    the name server, one host asks it for a name."""
     ref = site.reference
     first_nic: dict[str, str] = {n.name: n.nics[0].name for n in ref.nodes}
     probes: dict[tuple[str, str, str, int], dict[str, Any]] = {}
@@ -211,6 +218,17 @@ def soh(site: Site) -> dict[str, Any]:
                 "testStdout": "DROPPED",
             }
         )
+    # The name service of a router: one of its hosts asks for the name of another.
+    for askers in name_askers(site).values():
+        asked: plan.Node = next(n for n in ref.nodes if n.name == askers[-1][0])
+        custom.setdefault(askers[0][0], []).append(
+            {
+                "name": "plant-dns-zone",
+                "executor": "bash",
+                "testScript": f"getent hosts {asked.name}.{DOMAIN}\n",
+                "testStdout": asked.nics[0].ip,
+            }
+        )
     metadata: dict[str, Any] = {
         "startupDelay": SOH_STARTUP_DELAY,
         "c2Timeout": SOH_C2_TIMEOUT,
@@ -223,14 +241,70 @@ def soh(site: Site) -> dict[str, Any]:
     return {"name": "soh", "metadata": metadata}
 
 
+def name_askers(site: Site) -> dict[tuple[str, str], list[tuple[str, str]]]:
+    """(router, its address) -> each host that names this address as its name
+    server, with the VLAN that it asks from."""
+    found: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for node in site.reference.nodes:
+        for nic in node.nics:
+            for router in site.routers:
+                for address in site.addresses[router].values():
+                    if address in nic.dns:
+                        found.setdefault((router, address), []).append((node.name, nic.vlan))
+    return found
+
+
+def name_service(site: Site) -> dict[str, list[str]]:
+    """Router -> the lines of ``config`` that make it the name server of the
+    hosts that name it as theirs. Empty for a site whose hosts ask its ot-svc.
+
+    It answers what an ot-svc answers from its ``plant.hosts`` (plantgen,
+    ``injects``): each address of each node, with the plain name for the first
+    interface and ``<node>-<interface>`` for the others, and nothing of MGMT.
+    VyOS's name service answers from the router's own table of hosts, which
+    these lines fill. Each name is there with the domain and without it,
+    because phenix gives a host no search domain. The router's own short name
+    also has 127.0.1.1 there, from a line that VyOS writes.
+
+    It listens only on the address that the hosts name and answers only their
+    network, because the edge has addresses on the ISPs' networks too. It passes
+    no question on. Without the line for that, it would ask the root servers of
+    the internet for every other name, and the host would wait. The lines were
+    read in the vyos-1x source (branch ``rolling``, commit ``f1789c0d``). That
+    line is in VyOS since August 2026."""
+    serve: str = "set service dns forwarding"
+    lines: dict[str, list[str]] = {}
+    for (router, address), askers in name_askers(site).items():
+        lines.setdefault(router, []).append(f"{serve} listen-address {address}")
+        for vlan in dict.fromkeys(vlan for _, vlan in askers):
+            subnet: str = site.reference.vlans[vlan].subnet
+            lines[router].append(f"{serve} allow-from {subnet}")
+    names: list[str] = []
+    for node in site.reference.nodes:
+        for number, nic in enumerate(node.nics):
+            if nic.vlan == f"{site.code.upper()}-MGMT":
+                continue
+            name: str = node.name if number == 0 else f"{node.name}-{nic.name.lower()}"
+            entry: str = f"set system static-host-mapping host-name {name}.{DOMAIN}"
+            names += [f"{entry} inet {nic.ip}", f"{entry} alias {name}"]
+    return {
+        router: [*mine, f"{serve} recursion-exclude-address 0.0.0.0/0", *names]
+        for router, mine in lines.items()
+    }
+
+
 def vrouter(site: Site) -> dict[str, Any]:
-    """The ``vrouter`` app: the rulesets of every firewall of the site, and
-    the WAN side of its edge (``site.wan_side``)."""
+    """The ``vrouter`` app: the rulesets of every firewall of the site, the WAN
+    side of its edge (``site.wan_side``), and the name service of a router that
+    has one (``name_service``)."""
+    names: dict[str, list[str]] = name_service(site)
     hosts: list[dict[str, Any]] = []
     for router, acl in rulesets(site).items():
         metadata: dict[str, Any] = {"acl": acl}
         if router == site.edge and site.wan is not None:
             metadata.update(site.wan.metadata)
+        if router in names:
+            metadata["config"] = [*metadata.get("config", []), *names[router]]
         hosts.append({"hostname": router, "metadata": metadata})
     return {"name": "vrouter", "hosts": hosts}
 

@@ -4,6 +4,7 @@ with one thing broken."""
 from __future__ import annotations
 
 import base64
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -381,7 +382,8 @@ def test_a_sites_zone_file_is_checked_against_its_nodes(site_tree: Path) -> None
     found = run(site_tree, "ep")
     assert has(found, "ep/injects", "missing phenix-injects/fleet/ep/ot-svc/plant.hosts")
     notes: list[str] = [f.message for f in checks.run_site("fc") if f.check == "fc/services"]
-    assert notes == ["no node of the site injects a plant.hosts (it has no ot-svc)"]
+    # The pub has no ot-svc. Its router has the names, and they are checked too.
+    assert notes == []
 
 
 def test_a_site_run_leaves_out_two_checks() -> None:
@@ -723,7 +725,119 @@ def test_a_server_outside_the_site_is_a_note(site_tree: Path) -> None:
         for n in notes
     )
     pub: list[str] = [f.message for f in checks.run_site("fc") if f.check == "fc/servers"]
-    assert any("name the router fc-fw-edge (10.21.10.1) as name server" in n for n in pub)
+    # The hosts of the pub ask its router, which has a name service: no finding names it.
+    assert pub and not any("fc-fw-edge (10.21.10.1)" in n for n in pub)
+
+
+def _edit_config(code: str, change: Any) -> Any:
+    """An edit of the scenario of a site: `change` gets the lines of `config`
+    of its edge and gives the new ones."""
+
+    def edit(doc: dict[str, Any]) -> None:
+        edge = vrouter_host(doc, f"{code}-fw-edge")
+        edge["config"] = change(edge["config"])
+
+    return edit
+
+
+@pytest.mark.parametrize(
+    ("gone", "instead"),
+    [
+        ("set service dns forwarding listen-address 10.21.10.1", None),
+        (
+            "set service dns forwarding listen-address 10.21.10.1",
+            "set service dns forwarding listen-address 10.11.10.1",
+        ),
+        ("set service dns forwarding allow-from 10.21.10.0/24", None),
+        (
+            "set service dns forwarding allow-from 10.21.10.0/24",
+            "set service dns forwarding allow-from 10.21.11.0/24",
+        ),
+    ],
+)
+def test_a_router_that_hosts_ask_for_names_must_answer_them(
+    site_tree: Path, gone: str, instead: str | None
+) -> None:
+    def change(lines: list[str]) -> list[str]:
+        assert gone in lines
+        return [new for line in lines if (new := instead if line == gone else line)]
+
+    edit_yaml(scenario(site_tree, "fc"), _edit_config("fc", change))
+    found: list[str] = run(site_tree, "fc")
+    assert has(
+        found,
+        "fc/servers",
+        "name the router fc-fw-edge (10.21.10.1) as name server",
+        "no name service on that address for them",
+        "fc-historian",
+    )
+
+
+def test_the_names_of_a_router_are_checked_against_the_nodes_of_its_site(site_tree: Path) -> None:
+    name: str = "set system static-host-mapping host-name"
+    known: str = f"{name} fc-historian.cherrymountain.test inet"
+
+    def change(lines: list[str]) -> list[str]:
+        assert f"{known} 10.21.10.41" in lines
+        kept = [f"{known} 10.21.10.42" if x == f"{known} 10.21.10.41" else x for x in lines]
+        kept.remove(f"{name} fc-sensor.cherrymountain.test alias fc-sensor")
+        return [*kept, f"{name} fc-sim-ctl.cherrymountain.test inet 172.17.10.1"]
+
+    edit_yaml(scenario(site_tree, "fc"), _edit_config("fc", change))
+    found: list[str] = run(site_tree, "fc")
+    assert has(found, "fc/services", "fc-historian should be 10.21.10.41, found 10.21.10.42")
+    assert has(found, "fc/services", "fc-sensor should be 10.21.10.60, found None")
+    assert has(found, "fc/services", "fc-sim-ctl.cherrymountain.test (172.17.10.1) is on MGMT")
+
+
+def test_the_pub_asks_its_router_for_names(derived: dict[str, site.Site]) -> None:
+    """The pub has no ot-svc. Its edge knows what an ot-svc has in plant.hosts,
+    and it answers only the network of the hosts that name it."""
+    for code in ("fr", "ep", "cs"):
+        assert sitegen.name_service(derived[code]) == {}
+    services: dict[str, list[str]] = sitegen.name_service(derived["fc"])
+    assert set(services) == {"fc-fw-edge"}
+    lines: list[str] = services["fc-fw-edge"]
+    name: str = "set system static-host-mapping host-name"
+    assert [line for line in lines if not line.startswith(name)] == [
+        "set service dns forwarding listen-address 10.21.10.1",
+        "set service dns forwarding allow-from 10.21.10.0/24",
+        "set service dns forwarding recursion-exclude-address 0.0.0.0/0",
+    ]
+    plant: str = f"{name} fc-plc-brewhouse"
+    for want in (
+        f"{plant}.cherrymountain.test inet 10.21.10.11",
+        f"{plant}.cherrymountain.test alias fc-plc-brewhouse",
+        f"{plant}-if1.cherrymountain.test inet 10.21.11.1",
+        f"{plant}-if1.cherrymountain.test alias fc-plc-brewhouse-if1",
+    ):
+        assert lines.count(want) == 1, want
+    # One name for each address of the site, and nothing of MGMT (172.17.0.0/16).
+    addresses: list[str] = [line.split()[6] for line in lines if line.split()[5] == "inet"]
+    assert sorted(addresses) == sorted(
+        nic.ip
+        for node in derived["fc"].reference.nodes
+        for nic in node.nics
+        if nic.vlan != "FC-MGMT"
+    )
+    assert not [a for a in addresses if a.startswith("172.")]
+    # A line that phenix or VyOS refuses would stop the commit, and the
+    # firewall is in the same commit.
+    from wangen.vyos import refused  # noqa: PLC0415 (site.load makes it importable)
+
+    assert [line for line in lines if refused(line)] == []
+    label: re.Pattern[str] = re.compile(r"[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]")
+    names = {line.split()[4] for line in lines if line.startswith(name)}
+    assert all(label.fullmatch(n) and len(n) < 64 for n in names)
+    # One host of the plant network asks the router for the name of another host.
+    tests: dict[str, Any] = sitegen.soh(derived["fc"])["metadata"]["hostCustomTests"]
+    asked = [(host, x) for host, found in tests.items() for x in found if x["name"] == "plant-dns-zone"]
+    ((host, test),) = asked
+    assert (host, test["testScript"], test["testStdout"]) == (
+        "fc-bas-rtu-taproom",
+        "getent hosts fc-hmi-brewhouse.cherrymountain.test\n",
+        "10.21.10.30",
+    )
 
 
 def test_an_outside_time_source_needs_the_address_that_the_fleet_gives_it(

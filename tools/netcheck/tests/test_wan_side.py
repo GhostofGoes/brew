@@ -61,7 +61,8 @@ def errors(code: str, root: Path) -> list[str]:
 def test_the_edge_of_a_site_is_the_edge_of_the_wan_variant(code: str) -> None:
     """One router of wan.yaml has two files: the `wan` variant, where one LAN
     stands for the site, and the site's scenario. The two differ only in the
-    source of the edge's own packets and in the rules for the tunnels' ruleset."""
+    source of the edge's own packets, in the rules for the tunnels' ruleset, and
+    in the name service of an edge that its hosts ask for names (the pub's)."""
     edge: str = f"{code}-fw-edge"
     wan: dict[str, Any] = vrouter_host(scenario("wan"), edge)
     here: dict[str, Any] = vrouter_host(scenario(f"site-{code}"), edge)
@@ -86,7 +87,13 @@ def test_the_edge_of_a_site_is_the_edge_of_the_wan_variant(code: str) -> None:
             f"{base} inbound-interface name {tunnel}",
             f"{base} jump-target FROM-VPN",
         ]
-    assert added == want
+    assert added[: len(want)] == want
+    names: list[str] = added[len(want) :]
+    assert bool(names) == (code == "fc")
+    for line in names:
+        assert line.startswith(
+            ("set service dns forwarding ", "set system static-host-mapping host-name fc-")
+        ), line
 
 
 def test_the_two_ends_of_a_tunnel_have_one_key() -> None:

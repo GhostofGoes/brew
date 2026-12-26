@@ -173,6 +173,14 @@ class RouterConfig(BaseModel):
     #: phenix writes such a rule for an interface of the topology (``acl``),
     #: and ``config`` holds the rules of the interfaces that the topology lacks.
     config_inbound: dict[str, str] = Field(default_factory=dict)
+    #: The name service that ``config`` starts on the router: the addresses that
+    #: it listens on, and the networks that it answers.
+    dns_listen: list[str] = Field(default_factory=list)
+    dns_allow: list[str] = Field(default_factory=list)
+    #: The names that the router knows from ``config``: name -> its address,
+    #: and short name -> the name that it stands for.
+    host_names: dict[str, str] = Field(default_factory=dict)
+    host_aliases: dict[str, str] = Field(default_factory=dict)
     #: Number -> the rule of the forward chain that ``config`` makes, in order.
     config_forward: dict[int, ForwardRule] = Field(default_factory=dict)
     #: Network group -> its networks, from ``config``.
@@ -190,7 +198,8 @@ TUNNEL_KINDS: frozenset[str] = frozenset({"vti", "wireguard"})
 
 def _config_lines(cfg: RouterConfig, lines: list[Any]) -> None:
     """Read from the ``config`` list of a router what bears on the packets that
-    it forwards: the tunnel interfaces that it makes, its firewall, and its NAT.
+    it forwards (the tunnel interfaces that it makes, its firewall, and its
+    NAT), and its name service.
 
     A rule of the forward chain here has a number below ``PHENIX_RULE``. So it
     comes before the rules that send a packet to a ruleset of the ``acl``
@@ -204,6 +213,14 @@ def _config_lines(cfg: RouterConfig, lines: list[Any]) -> None:
             case ["set", "interfaces", kind, name, _, *_] if kind in TUNNEL_KINDS:
                 if name not in cfg.tunnels:
                     cfg.tunnels.append(name)
+            case ["set", "service", "dns", "forwarding", "listen-address", address]:
+                cfg.dns_listen.append(address)
+            case ["set", "service", "dns", "forwarding", "allow-from", network]:
+                cfg.dns_allow.append(network)
+            case ["set", "system", "static-host-mapping", "host-name", name, "inet", address]:
+                cfg.host_names[name] = address
+            case ["set", "system", "static-host-mapping", "host-name", name, "alias", alias]:
+                cfg.host_aliases[alias] = name
             case ["set", "firewall", "ipv4", "forward", "filter", "rule", number, *rest]:
                 rule = cfg.config_forward.setdefault(int(number), ForwardRule(id=int(number)))
                 _forward_line(rule, rest)

@@ -1292,7 +1292,8 @@ def check_services(root: Path, v: m.Variant, ref: Reference | None = None) -> li
 
     The DMZ and every plant zone can ask ot-svc, and MGMT is the back-plane of the simulation: it is out of
     bounds in an exercise, and a brewery's DNS would not know it (DESIGN.md 10.1).
-    A site has its own zone file, when a node of the site injects one."""
+    A site has its own zone file, when a node of the site injects one. At a site
+    with no ot-svc, the router that is the name server has the names in its ``config``."""
     out: list[Finding] = []
     c: str = f"{v.name}/services"
     inj: Path = root / "phenix-injects"
@@ -1311,7 +1312,15 @@ def check_services(root: Path, v: m.Variant, ref: Reference | None = None) -> li
             if i.src.endswith("/plant.hosts")
         ]
         if not zone_files:
-            return [_note(c, "no node of the site injects a plant.hosts (it has no ot-svc)")]
+            named: list[m.TNode] = [r for r in _routers(v) if r.router.host_names]
+            for r in named:
+                known: dict[str, str] = dict(r.router.host_names)
+                for alias, name in r.router.host_aliases.items():
+                    known[alias] = known.get(name, "")
+                out += _check_names(c, f"{r.hostname}: config", known, nodes, mgmt)
+            if not named:
+                out.append(_note(c, "no node of the site injects a plant.hosts, and no router has names"))
+            return out
         for hostname, src in zone_files:
             if src != own:
                 out.append(
@@ -1329,25 +1338,32 @@ def check_services(root: Path, v: m.Variant, ref: Reference | None = None) -> li
                 ip, *aliases = line.split()
                 for a in aliases:
                     entries[a] = ip
-        for name, address in entries.items():
-            try:
-                on_mgmt: bool = ipaddress.ip_address(address) in mgmt.network
-            except ValueError:
-                out.append(_err(c, f"plant.hosts: {name} has {address}, which is not an address"))
-                continue
-            if on_mgmt:
-                out.append(_err(c, f"plant.hosts: {name} ({address}) is on MGMT, which the plant's DNS must not show"))
-        for n in nodes:
-            for nic in n.nics:
-                if nic.vlan == mgmt.name:
-                    continue
-                key: str = n.name if nic is n.nics[0] else f"{n.name}-{nic.name.lower()}"
-                if entries.get(key) != nic.ip:
-                    out.append(
-                        _err(c, f"plant.hosts: {key} should be {nic.ip}, found {entries.get(key)}")
-                    )
+        out += _check_names(c, "plant.hosts", entries, nodes, mgmt)
     else:
         out.append(_note(c, f"{hosts_file.relative_to(root).as_posix()} not present"))
+    return out
+
+
+def _check_names(
+    c: str, where: str, entries: dict[str, str], nodes: list[plan.Node], mgmt: plan.Vlan
+) -> list[Finding]:
+    """The names that a name server knows (name -> address) against the nodes."""
+    out: list[Finding] = []
+    for name, address in entries.items():
+        try:
+            on_mgmt: bool = ipaddress.ip_address(address) in mgmt.network
+        except ValueError:
+            out.append(_err(c, f"{where}: {name} has {address}, which is not an address"))
+            continue
+        if on_mgmt:
+            out.append(_err(c, f"{where}: {name} ({address}) is on MGMT, which the plant's DNS must not show"))
+    for n in nodes:
+        for nic in n.nics:
+            if nic.vlan == mgmt.name:
+                continue
+            key: str = n.name if nic is n.nics[0] else f"{n.name}-{nic.name.lower()}"
+            if entries.get(key) != nic.ip:
+                out.append(_err(c, f"{where}: {key} should be {nic.ip}, found {entries.get(key)}"))
     return out
 
 
@@ -1482,12 +1498,29 @@ def named_servers(v: m.Variant, root: Path) -> list[tuple[str, str, str, int]]:
     return found
 
 
+def _answers_names(server: m.TNode, address: str, asker: m.TNode) -> bool:
+    """A router answers a question only when its ``config`` starts the name
+    service on this address and allows the network of the asker. Another node
+    is taken to have the service."""
+    if not server.is_router:
+        return True
+    if address not in server.router.dns_listen:
+        return False
+    return all(
+        any(m.ip4(leg.address) in m.net4(net) for net in server.router.dns_allow)
+        for leg in asker.interfaces
+        if address in leg.dns
+    )
+
+
 def check_servers(v: m.Variant, root: Path) -> list[Finding]:
     """Every node reaches the time, name, and syslog server that its files name.
 
     A server on a node of this topology must be on the node's network or pass
-    the firewall rules, there and back. A server that no node of this topology
-    has is outside it: a note says so, because nothing here can answer."""
+    the firewall rules, there and back. A router that is a name server must have
+    the service in its ``config``, for the network of the node. A server that no
+    node of this topology has is outside it: a note says so, because nothing
+    here can answer."""
     out: list[Finding] = []
     c: str = f"{v.name}/servers"
     net: Net = Net(v.topology)
@@ -1495,15 +1528,15 @@ def check_servers(v: m.Variant, root: Path) -> list[Finding]:
         leg.address: n.hostname for n in v.topology.nodes for leg in n.interfaces
     }
     outside: dict[tuple[str, str], list[str]] = {}
-    on_router: dict[tuple[str, str], list[str]] = {}
+    no_service: dict[tuple[str, str], list[str]] = {}
     for src, kind, address, port in named_servers(v, root):
         dst: str | None = owner.get(address)
         if dst is None:
             outside.setdefault((kind, address), []).append(src)
             continue
+        if kind == "name server" and not _answers_names(net.nodes[dst], address, net.nodes[src]):
+            no_service.setdefault((dst, address), []).append(src)
         if dst == src or _same_l2(net, src, dst):
-            if net.nodes[dst].is_router and kind == "name server":
-                on_router.setdefault((dst, address), []).append(src)
             continue
         fwd, rev = flow(net, src, dst, "udp", port, dst_ip=address)
         bad: Verdict | None = fwd if fwd.result != "allowed" else rev
@@ -1529,12 +1562,13 @@ def check_servers(v: m.Variant, root: Path) -> list[Finding]:
                 f"has that address: {', '.join(srcs)}",
             )
         )
-    for (router, address), srcs in on_router.items():
+    for (router, address), srcs in no_service.items():
         out.append(
-            _note(
+            _err(
                 c,
                 f"{len(srcs)} node(s) name the router {router} ({address}) as name server, "
-                "and these files start no name service on a router",
+                "and the lines of its `config` start no name service on that address for "
+                f"them: {', '.join(srcs)}",
             )
         )
     return out

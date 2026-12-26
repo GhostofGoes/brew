@@ -117,7 +117,7 @@ Four checks are only for a site:
 | Check | What it does |
 |---|---|
 | `wan-side` | The WAN model (`topology/wan/wan.yaml`) and the files of the site describe one edge ([The WAN side of the edge](#the-wan-side-of-the-edge)) |
-| `servers` | Each node reaches the time server, the name server, and the syslog server that its files name. A server on a node of the site must pass the rules, there and back. For a server that the site does not have, the run prints a note |
+| `servers` | Each node reaches the time server, the name server, and the syslog server that its files name. A server on a node of the site must pass the rules, there and back. A router that is a name server must have the name service in its `config`, for the network of the node. For a server that the site does not have, the run prints a note |
 | `layout` | The office host and each PLC are on different networks, and a firewall stops the office host on its way to a PLC. This is the floor of each site (PLANS.md 4.1) |
 | `fleet/vlan-ids` | The workflows of the four sites and `phenix-wan.yml` are one set of IDs. An ID has one alias, an alias has one ID, and each ID is in 100 to 599 |
 
@@ -133,7 +133,7 @@ Some checks have a part that is only for a site:
 | `injects` | Each injected file exists, also each copy under `topology/phenix-injects/fleet/<code>/` |
 | `plan` | It compares the VMs, the vCPUs, and the memory of the site with the table `TOTALS` in `site.py`. The source of that table is PLANS.md 4.1 |
 | `apps` | The `cherrymountain` app names the site in `metadata.site`, and the scenario has no `helics` app. With that app, two brokers start on one host, and one of them fails. A time source can be `inet-traffic`, which no site has. The source must then carry the address that `topology-wan.yml` gives the host of the internet. Without the address, the ntp app of phenix uses the default source. Each other source must be a node of the site, with the name of the site |
-| `services` | It compares the `plant.hosts` copy of the site with the nodes of the site. A node that injects a `plant.hosts` of a different plant is an error. A site with no `ot-svc` has no such file |
+| `services` | It compares the `plant.hosts` copy of the site with the nodes of the site. A node that injects a `plant.hosts` of a different plant is an error. A site with no `ot-svc` has no such file. Its router has the names, and the check compares those |
 | `app-hosts` | The site that has `malcolm` must have the `mirror` app. The app must copy each network of the list in DESIGN 14 under its name at the site, to the `malcolm` of the site. No other site can have the app. At `fr`, a note says that `dmz-vpn` has no tunnel, because the scenario has no `wireguard` app |
 
 A site's run leaves out these checks:
@@ -202,7 +202,7 @@ for the `wan` variant. There, one LAN with one host stands for the site.
 its tunnels to the head office. The pre-shared keys are the same as in the
 `wan` variant, so the two ends of a tunnel agree.
 
-Two things differ from the `wan` variant:
+Two things differ from the `wan` variant, and at `fc` a third one:
 
 - The source of the packets that the edge itself sends into a tunnel. In the
   `wan` variant, it is the address of the edge on the stand-in LAN. That LAN
@@ -217,6 +217,16 @@ Two things differ from the `wan` variant:
   tunnel sends the packets of the tunnel to the ruleset. The numbers of these
   rules start at 200. The source filter of the head office has the numbers
   from 100, so it comes first. phenix uses the numbers from 1000.
+- The name service of `fc` (`name_service` in `sitegen.py`). The pub has no
+  `ot-svc`, and its hosts name `fc-fw-edge` as their name server. More lines
+  of `config` start VyOS's name service there. It listens on the address of
+  the router on `FC-PLANT` and answers only that network. It knows the names
+  that an `ot-svc` has in `plant.hosts`, with the domain and without it. For
+  each other name, the host gets an error at once. One SoH test asks for a
+  name. phenix commits all lines of a router together, so a line that VyOS
+  refuses also stops the firewall rules. The line
+  `recursion-exclude-address` needs a VyOS image of September 2026 or later.
+  No VyOS router committed these lines yet.
 
 `FROM-VPN` drops by default. Its rules are the rows of `fleet.py` whose
 destination is at the site. At the head office, all five tunnels share the

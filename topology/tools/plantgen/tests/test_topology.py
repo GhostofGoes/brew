@@ -543,8 +543,8 @@ def test_the_routes_of_each_layout(nodes: dict[str, dict[str, Node]]) -> None:
 def test_the_name_server_of_each_site(
     nodes: dict[str, dict[str, Node]], docs: dict[str, PlantFile]
 ) -> None:
-    """The site's ot-svc, or at the pub the firewall, which forwards names. The
-    office PC asks the internet's host, which also gives it the time. No
+    """The site's ot-svc, or at the pub the firewall, which has a name
+    service. The office PC asks the internet's host, which also gives it the time. No
     interface keeps the single site's address of that host."""
 
     def servers(code: str, host: str) -> list[str]:
