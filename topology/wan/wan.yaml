@@ -10,11 +10,11 @@
 # test compares the two.
 #
 # routers:  one VyOS router each. `asn` is its BGP AS. `originates` lists the
-#           prefixes that it announces to the internet. A site edge with
-#           `public_bgp: false` has addresses that its ISPs assigned, and runs
-#           BGP only inside the tunnels. An ISP sends the head office a
-#           default route only while it holds a prefix of its own providers
-#           (`default_requires` names other prefixes).
+#           prefixes that it announces to the internet. The edge of a site has
+#           addresses that its ISPs assigned, and runs BGP only inside the
+#           tunnels. An ISP sends the head office a default route only while
+#           it holds a prefix of its own providers (`default_requires` names
+#           other prefixes).
 # links:    point-to-point underlay links. `a` gets the first host address.
 #           `relation` says how `a` sees `b`: customer, peer, provider, ibgp, or
 #           static (no BGP on the link).
@@ -109,19 +109,16 @@ routers:
   asn: 65020
   router_id: 10.255.2.1
   title: Fort Collins brewpub edge
-  public_bgp: false
 - name: ep-fw-edge
   short: ep
   asn: 65030
   router_id: 10.255.3.1
   title: Eastern Plains brewery edge
-  public_bgp: false
 - name: cs-fw-edge
   short: cs
   asn: 65040
   router_id: 10.255.4.1
   title: Colorado Springs brewery edge
-  public_bgp: false
 links:
 - a: cb-west
   b: cb-south

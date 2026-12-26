@@ -36,8 +36,9 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
     # `default_requires` is the generator's own: the spike's ISPs have no condition. The spike's
     # `loopbacks` and `hub_endpoint` serve its first way to tie a tunnel to an uplink, with an
     # address of the head office for each uplink. The range uses the mark, and nothing reads them.
+    # Its lab also asks `public_bgp` which edges run no BGP with an ISP. Here the links say so.
     ours = [r.model_dump(exclude={"default_requires"}) for r in model.ROUTERS]
-    assert ours == [r.model_dump(exclude={"loopbacks"}) for r in spike.ROUTERS]
+    assert ours == [r.model_dump(exclude={"loopbacks", "public_bgp"}) for r in spike.ROUTERS]
     links = [link.model_dump() for link in spike.LINKS]
     # The one difference: the utility's router comes to this link later, and a /30 has room for two.
     (office,) = [link for link in links if (link["a"], link["b"]) == ("shadecast", "fr-fw-edge")]
@@ -178,9 +179,10 @@ def test_an_entry_that_fits_is_taken(tmp_path: Path, change) -> None:  # noqa: A
     ("change", "key"),
     [
         (lambda doc: doc["routers"][0].update(colour="red"), "colour"),
-        # Two values that no generator reads: a change to one of them would change nothing.
+        # Three values that no generator reads: a change to one of them would change nothing.
         (lambda doc: doc["routers"][6].update(loopbacks=["198.18.105.1/32"]), "loopbacks"),
         (lambda doc: doc["tunnels"][0].update(hub_endpoint="198.18.105.1"), "hub_endpoint"),
+        (lambda doc: doc["routers"][7].update(public_bgp=False), "public_bgp"),
     ],
 )
 def test_an_unknown_key_is_refused(tmp_path: Path, change, key: str) -> None:  # noqa: ANN001

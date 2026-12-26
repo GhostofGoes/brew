@@ -64,8 +64,6 @@ class Router(_Entry):
     title: str
     #: Prefixes this AS originates into the internet.
     originates: list[str] = Field(default_factory=list)
-    #: False for a site edge that has ISP-assigned addresses and no BGP session with its ISPs.
-    public_bgp: bool = True
     #: Install the default route of every ISP, not only the best one.
     multipath: bool = False
     #: An ISP sends its customer a default route only while its BGP table holds
