@@ -90,7 +90,7 @@ The commands hold what the `vrouter` app does not write from the topology:
 | The lists without these four items (the source filter, NAT, the failover routes, and the conditional default route) | On four VyOS routers in CI, for both types of tunnel. A test makes sure that the generator writes the same lists as that spike ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers)) |
 | The lists with those four items, and with the routes of each ISP at the head office | On the same four routers in CI. In run 38, each of the three jobs passed 53 of 53 checks ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#findings-on-vyos), findings V9 to V11) |
 | The same commands as a `bgp` block and a shorter `config` list | On the same four routers in CI. In run 43, the jobs compared what phenix rendered from the block with the generator's commands, and each router had each command after the commit ([PLANS.md 7.3.1](../../docs/multisite/PLANS.md#731-a-bgp-block-for-the-vrouter-app)) |
-| The filter on the ISP links | Not on a VyOS router yet. The spike's job commits it and has checks for it, and no run of the job had them so far ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#pass--fail-1)) |
+| The filter on the ISP links | On the edges of the head office and of the site in CI, with the phenix of the range and 1 vCPU for a router. In each of the three jobs, 64 of 64 checks passed ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#findings-on-vyos), finding V13) |
 | The ten routers of the `wan` variant | Not run. The variant needs a phenix host or the cluster ([USER_GUIDE.md](../../USER_GUIDE.md#d-the-whole-wan-as-a-phenix-variant-wan)) |
 
 The keys of the tunnels come from a fixed text and the name of the tunnel

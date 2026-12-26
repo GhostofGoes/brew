@@ -1194,12 +1194,12 @@ tunnels, or both ends open them). It uploads
   [Run 43](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/46053310679),
   the first one with the `bgp` block, passed too.
 - To run it, start the workflow by hand. Set its input `spikes` to
-  `wan-bgp-vyos`, and leave the other inputs as they are. Two such runs in this
-  repository on 2026-11-30 passed too, the last one in
-  [run 5](https://github.com/GhostofGoes/brew/actions/runs/46361831653).
+  `wan-bgp-vyos`, and leave the other inputs as they are. The last such run in this
+  repository is
+  [run 9](https://github.com/GhostofGoes/brew/actions/runs/51912233696)
+  (2026-12-26). Each of its three parts passed 64 of 64 checks.
 - The job builds the phenix that the range runs on, the fork's branch `brew`, with
-  the change as a patch. All runs so far had an older phenix, so no router ran with
-  this one yet. The branch moves. When the patch no longer applies, the job stops
+  the change as a patch. The branch moves. When the patch no longer applies, the job stops
   there, and
   [spikes/wan-bgp/README.md](spikes/wan-bgp/README.md#steps-1) says what to do.
 - No person tried a run on a different phenix host. The steps of the job are

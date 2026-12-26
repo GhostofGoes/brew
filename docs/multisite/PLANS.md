@@ -465,7 +465,7 @@ The size of the range:
   threads. A router VM that waits 900 ms for a CPU drops its BFD sessions and
   moves traffic for no reason. The range must use 1 s intervals (3 s to
   detect) until someone measures a node. The lab used 300 ms. The VyOS runs
-  used 1 s on a runner with 10 vCPUs of guests on 4 threads. No check saw a
+  used 1 s on a runner with 6 to 10 vCPUs of guests on 4 threads. No check saw a
   session drop without a fault ([7.4](#74-wan-bgp-on-vyos-routers)).
 
 Left for later: each addition fits the company's story, and none is in the
@@ -1045,9 +1045,9 @@ settings. No part ran on a VM, and no Malcolm started with these settings:
   `config` list start VyOS's name service there. They give it the names of the
   site's hosts, with no address on MGMT. It answers only the hosts on
   `FC-PLANT`. It gives no answer for the names of the other sites, because no
-  row lets a site's name server ask the one of `fr` yet. No VyOS router
-  committed these lines yet. The job `wan-bgp-vyos` commits them and asks for
-  names ([7.4](#74-wan-bgp-on-vyos-routers)).
+  row lets a site's name server ask the one of `fr` yet. In the job
+  `wan-bgp-vyos`, a VyOS router commits these lines and answers a host of the
+  site ([7.4](#74-wan-bgp-on-vyos-routers)).
 - A filter for the packets that come in on an ISP link and are addressed to
   the edge itself (2026-12-26). The rulesets filter only what an edge
   forwards, and at the head office the source filter covers only the tunnels.
@@ -1060,10 +1060,9 @@ settings. No part ran on a VM, and no Malcolm started with these settings:
      the head office has such links.
 
   It drops and logs all other packets. These rules see IPv4 only, and the ISP
-  links have no IPv6 address. The filter passed no test on a VM yet:
-  the job `wan-bgp-vyos` commits it and checks it
-  ([7.4](#74-wan-bgp-on-vyos-routers)), and that job did not run since. `fr`
-  needs one more accept when the router of the utility gets its IPsec tunnel
+  links have no IPv6 address. Two VyOS routers had the filter in the job
+  `wan-bgp-vyos`. It stopped each packet that the job tried and no packet of a
+  tunnel ([7.4](#74-wan-bgp-on-vyos-routers)). `fr` needs one more accept when the router of the utility gets its IPsec tunnel
   to the edge.
 
 These parts do not exist yet:
@@ -1803,9 +1802,7 @@ far had, the change is the file
   rendered with the generator's commands, and then asks each router for each
   command after the commit. The run passed. Two more runs, in this repository
   on 2026-11-30, passed too.
-- Not run yet: the job with the branch `brew`, which the range runs on. A local
-  phenix of that branch with the change accepted the job's topology and scenario
-  in a dry run, and rendered every command.
+- With the branch `brew`, which the range runs on, two runs on 2026-12-26 passed.
 - The WAN generator: `tools/wangen` splits the commands of each router with
   `wangen/bgp.py`. Since that run, `scenario-wan.yml` gives each of the ten
   routers a `bgp` block, and a `config` list for the rest. A test makes sure
@@ -1846,7 +1843,10 @@ Runs 34 to 43 are in the
 [README of the spike](../../spikes/wan-bgp/README.md#result-on-vyos). They added
 the restart and the crash of the head office, the lists of the WAN generator, and
 the shorter IKE schedule. Run 42 passed 56 of 56 checks in each of its three jobs.
-The outages in the next table are those of runs 24 to 33.
+Two runs in this repository on 2026-12-26 had the phenix of the range, the filter on
+the ISP links, and the name service of `fc`. The jobs of the first one passed 63 of 63
+checks. Those of the second one passed 64 of 64, and there a router had 1 vCPU, as in
+the range. The outages in the next table are those of runs 24 to 33.
 
 | Event | WireGuard | Route-based IPsec |
 |---|---|---|
@@ -1908,8 +1908,8 @@ The outages in the next table are those of runs 24 to 33.
 - Not tested:
   - The transit carrier, the third ISP, and three of the four sites.
   - The nine-second outage and the hijack.
-  - A router with the rulesets of a site, and a router with one vCPU. Since
-    run 38 the routers have the source filter of each tunnel and the source NAT.
+  - A router with the rulesets of a site. Since run 38 the routers have the
+    source filter of each tunnel and the source NAT.
   - The change for phenix `main` on a router.
   - More than one node.
 
@@ -2143,9 +2143,10 @@ State on 2026-12-26:
   keys, and without `brew`, each router gets the time server of the first one.
   The published image does not have the pull request, so CI does not run these
   five.
-- Each edge has a filter on its ISP links, and SoH in the `wan` variant also
-  looks at the default routes and the BGP sessions of the edges. The VyOS runs
-  in CI are older, so no router ran either of them.
+- Each edge has a filter on its ISP links. The edges of `fr` and `fc` ran with it in
+  CI, on VyOS routers with 1 vCPU and with the phenix of the range
+  ([7.4](#74-wan-bgp-on-vyos-routers)). SoH in the `wan` variant also looks at the
+  default routes and the BGP sessions of the edges. No router ran those checks.
 
 Stage 1 ran on a GitHub runner, as the Phase 0 VM spikes did. Stage C needs
 the cluster and an hour. It is the first thing to run there, because every
