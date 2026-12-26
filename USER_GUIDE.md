@@ -49,10 +49,10 @@ Run only one variant at a time. The variants use the same VLAN numbers, and
 minimega refuses the second one. A stopped experiment of a different variant
 can stay.
 
-A fourth variant, `fleet`, is planned and not built: four breweries and a head
-office on a cluster of three nodes, joined by a VPN over a mock internet.
+A fourth variant, `fleet`, is planned and not built. It is four breweries and a
+head office on a cluster of three nodes. A VPN over a mock internet joins them.
 [The multi-site variant](#the-multi-site-variant-fleet) shows how to run the
-parts of it that exist.
+parts that exist.
 
 ## 2. Prepare the host
 
@@ -273,6 +273,9 @@ Facts about the published images:
   that the image was built from. [images/README.md](images/README.md) says what
   is in each image. `cm-sim` has the simulation of the commit that `CM_REF`
   names in `images/cm-sim.yml`.
+- `cm-sensor`: the workflow also publishes the image of the Malcolm sensor of
+  a site ([The multi-site variant](#the-multi-site-variant-fleet)). The three
+  variants of the table do not use it.
 
 The `miniccc` of an image can be from another version than your minimega. The
 description on the package page of the image names its version. minimega then
@@ -1075,51 +1078,55 @@ forward, the event API included. Keep the host on a network that you trust.
 
 ## The multi-site variant (`fleet`)
 
-> **Not built yet.** The `fleet` variant is four breweries and a head office,
-> joined by a site-to-site VPN over a mock internet of five BGP networks. It is
-> a plan with tested parts, not a range you can start:
-> [docs/multisite/PLANS.md](docs/multisite/PLANS.md) has the design and its
-> decisions, and [docs/multisite/REGIONS.md](docs/multisite/REGIONS.md) has
-> the four places. There is no `phenix-fleet.yml` in this directory. This
-> section shows how to run the three parts that exist, and then how the fleet
-> is planned to start.
+The `fleet` variant is not built yet. It is four breweries and a head office. A
+site-to-site VPN over a mock internet of five BGP networks joins them. The
+variant is a plan with tested parts, not a range that you can start.
+The file [docs/multisite/PLANS.md](docs/multisite/PLANS.md) has the design and
+its decisions. The file
+[docs/multisite/REGIONS.md](docs/multisite/REGIONS.md) describes the four
+places.
+
+This repository has no `phenix-fleet.yml`. This section shows how to run the
+four parts that exist. Then it shows how the fleet is planned to start.
 
 | Part | What it runs | You need | Time |
 |---|---|---|---|
-| [A](#a-the-whole-wan-on-one-linux-host) | The whole WAN, ten routers and a host at each site, as network namespaces | One Linux host and root. No phenix and no VMs | 10 min |
-| [B](#b-the-wans-core-on-vyos-routers-under-phenix) | The WAN's core on four VyOS routers under phenix and minimega | GitHub Actions on this repository | 20 to 45 min |
-| [C](#c-the-four-sites-as-phenix-topology-files) | The four sites as phenix topology files, with their sizes | Python and a phenix checkout | 1 min |
+| [A](#a-the-whole-wan-on-one-linux-host) | The whole WAN as network namespaces: ten routers and a host at each site | One Linux host and root. No phenix and no VMs | 10 min |
+| [B](#b-the-wans-core-on-vyos-routers-under-phenix) | The core of the WAN on four VyOS routers under phenix and minimega | GitHub Actions on this repository | 20 to 45 min |
+| [C](#c-the-four-sites-as-phenix-topology-files) | The four sites as generated phenix files, checked offline | Python | 2 min |
 | [D](#d-the-whole-wan-as-a-phenix-variant-wan) | The whole WAN as a phenix variant: ten VyOS routers and five hosts. Nobody ran this part yet | A phenix host with the draft `vrouter` change, and two images | Not measured |
 
 ### A. The whole WAN on one Linux host
 
-This is the lab of [spikes/wan-bgp](spikes/wan-bgp/README.md): the transit
-carrier, four ISPs, the head office on two of them, three site edges, the five
-tunnels with BGP and BFD inside, and one host behind each edge. Each router is
-a network namespace with its own FRR. The tunnels are WireGuard here; the plan
-for the range is route-based IPsec, which the next part runs.
+This part is the lab of [spikes/wan-bgp](spikes/wan-bgp/README.md). It has the
+transit carrier, four ISPs, and the head office on two of those ISPs. It also
+has three site edges, the five tunnels with BGP and BFD inside, and one host
+behind each edge. Each router is a network namespace with its own FRR. The
+tunnels are WireGuard in this lab. The plan for the range is route-based IPsec,
+which the next part runs.
 
-The lab works inside its own namespaces. It also writes each router's FRR
-files under `/etc/frr/<router>` and `/var/run/frr/<router>`, and removes them
-when it tears down, so use a host or a container whose own FRR you do not
-need.
+Use a host or a container whose own FRR you do not need. The lab works inside
+its own namespaces. It also writes the FRR files of each router under
+`/etc/frr/<router>` and `/var/run/frr/<router>`. It removes those files at
+teardown.
 
-1. Install what it needs (Debian or Ubuntu):
+1. Install the necessary packages on the host (Debian or Ubuntu):
 
    ```shell
    sudo apt-get install iproute2 frr wireguard-tools wireguard-go nftables traceroute iputils-ping
    python3 -m pip install pydantic     # Python 3.12 or later
    ```
 
-2. Build the lab, run its checks and its faults, and tear it down. It takes
-   about six minutes and prints `PASS` or `FAIL` for each of its 30 checks:
+2. Run the lab from a checkout of this repository. The command builds the lab,
+   runs its checks and its faults, and removes it. It takes about six minutes
+   and prints `PASS` or `FAIL` for each of its 30 checks:
 
    ```shell
-   cd cherrymountain-brewery/spikes/wan-bgp
+   cd spikes/wan-bgp
    sudo -E python3 netns_lab.py
    ```
 
-3. To look around, leave it up:
+3. To examine the lab, keep it up:
 
    ```shell
    sudo -E python3 netns_lab.py --keep          # with the checks
@@ -1129,71 +1136,76 @@ need.
    | To see | Run |
    |---|---|
    | The routers and hosts | `sudo ip netns list` |
-   | The head office's BGP sessions | `sudo ip netns exec fr-fw-edge vtysh -N fr-fw-edge -c 'show bgp ipv4 unicast summary'` |
-   | A site's routes through its tunnels | `sudo ip netns exec fc-fw-edge vtysh -N fc-fw-edge -c 'show ip route bgp'` |
-   | One of a site's tunnels (`wgs-fc-a` is the primary, `wgs-fc-b` the backup). With `wireguard-go`, `wg show` alone lists every tunnel of the lab | `sudo ip netns exec fc-fw-edge wg show wgs-fc-a` |
-   | A host at Fort Collins reaching the head office | `sudo ip netns exec fc-historian ping -c 3 10.20.30.11` |
+   | The BGP sessions of the head office | `sudo ip netns exec fr-fw-edge vtysh -N fr-fw-edge -c 'show bgp ipv4 unicast summary'` |
+   | The routes of a site through its tunnels | `sudo ip netns exec fc-fw-edge vtysh -N fc-fw-edge -c 'show ip route bgp'` |
+   | One of the tunnels of a site (`wgs-fc-a` is the primary and `wgs-fc-b` is the backup). With `wireguard-go`, `wg show` alone lists each tunnel of the lab | `sudo ip netns exec fc-fw-edge wg show wgs-fc-a` |
+   | A host at Fort Collins that reaches the head office | `sudo ip netns exec fc-historian ping -c 3 10.20.30.11` |
    | The path between two sites, through the head office | `sudo ip netns exec fc-historian traceroute -n 192.168.20.11` |
 
-4. Remove it:
+4. Remove the lab:
 
    ```shell
    sudo -E python3 netns_lab.py --down
    ```
 
-The run writes `summary.md` and each router's configuration and final tables
-under `evidence/wan-bgp-netns` (set `CM_EVIDENCE_DIR` to write somewhere
-else). `python3 vyos_sketch.py` writes the same WAN as VyOS commands, one file
-for each router, in `vyos-sketch/`.
+The run writes `summary.md` under `evidence/wan-bgp-netns`. It also writes the
+configuration and the final tables of each router there. To write to a
+different directory, set `CM_EVIDENCE_DIR`. `python3 vyos_sketch.py` writes the
+same WAN as VyOS commands in `vyos-sketch/`, one file for each router.
 
 ### B. The WAN's core on VyOS routers under phenix
 
-Four VyOS routers and two hosts boot under phenix and minimega: two ISPs, the
-head office's edge, and the Fort Collins edge. Each router takes its BGP, BFD,
-and tunnels at first boot from the `config` list of phenix's `vrouter` app,
-which needs a change to phenix that is still a draft
+Four VyOS routers and two hosts boot under phenix and minimega. The routers are
+two ISPs, the edge of the head office, and the Fort Collins edge. At first
+boot, each router takes its BGP and BFD from the `bgp` block of the phenix
+`vrouter` app, and its tunnels from the `config` list of that app. Both keys
+need a change to phenix that is still a draft
 ([GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)).
-One job builds the tunnels with WireGuard and one with route-based IPsec.
+One job builds the tunnels with WireGuard, and two jobs build them with
+route-based IPsec.
 
-It runs in GitHub Actions, as the `wan-bgp-vyos` job of the workflow
-[cherrymountain-spikes.yml](../.github/workflows/cherrymountain-spikes.yml).
-The job builds the VyOS image, patches phenix, boots the routers, runs 39
-checks and four faults, and uploads `evidence-wan-bgp-vyos-wireguard` and
-`evidence-wan-bgp-vyos-vti`.
+This part runs in GitHub Actions, as the `wan-bgp-vyos` job of the workflow
+[spikes.yml](.github/workflows/spikes.yml).
+The job builds the VyOS image, patches phenix, and boots the routers. Then it
+runs its checks, with the faults and with a restart and a crash of the edge of the
+head office. It has
+three parts: one for WireGuard, and two for IPsec (only the site opens the
+tunnels, or both ends open them). It uploads
+`evidence-wan-bgp-vyos-wireguard`, `evidence-wan-bgp-vyos-vti`, and
+`evidence-wan-bgp-vyos-vti-both`.
 
-- **How the runs so far started:** by a push to the branch
-  `test-wan-bgp-vyos`, which is the feature branch with the workflow's push
-  trigger widened to that branch. The last one is
-  [run 33](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45131775836):
-  39 of 39 with each kind of tunnel.
-- **By hand:** the workflow has a manual trigger with a `spikes` input; set it
-  to `wan-bgp-vyos`. This route was not used for the runs above.
-- **On your own phenix host:** not tried. The job's steps are the recipe: the
-  action [.github/actions/cm-lab](../.github/actions/cm-lab) prepares the
-  host, the patch in `spikes/wan-bgp/patches/` goes onto phenix, and
+- The runs so far are in the repository from which this one came, and they
+  started with a push to its branch `test-wan-bgp-vyos`. In
+  [run 42](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45397506760),
+  each of the three parts passed 56 of 56 checks.
+  [Run 43](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/46053310679),
+  the first one with the `bgp` block, passed too.
+- The workflow also has a manual trigger with a `spikes` input. Set the input
+  to `wan-bgp-vyos`. The runs above did not use this trigger.
+- No person tried a run on a different phenix host. The steps of the job are
+  the recipe. The action [.github/actions/cm-lab](.github/actions/cm-lab)
+  prepares the host. The patch in `spikes/wan-bgp/patches/` goes onto phenix.
   `sudo -E python vyos_ci.py` in `spikes/wan-bgp` runs the experiment
   `spike-wan-bgp`.
 
-A run takes about 20 minutes when the month's VyOS image is cached and about
-45 when it is built. [spikes/wan-bgp/README.md](spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers)
-has what each run found.
+A run takes about 20 minutes when the VyOS image of the month is in the cache.
+It takes about 45 minutes when the job builds the image.
+[spikes/wan-bgp/README.md](spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers)
+has the results of each run.
 
 ### C. The four sites as phenix topology files
 
-The kit in [spikes/site-profiles](spikes/site-profiles/README.md) builds each
-site's nodes from the single-site plant and a short description of the site,
-and sizes the range for a cluster of three nodes.
+The generators write a set of phenix files for each site from the single-site
+plant (`topology/plant/plant.yaml`) and a short description of each site
+(`topology/plant/sites.yaml`). The files are committed. To make them again and to check
+them, run these commands on a host that has Python, `pyyaml`, and `pydantic`:
 
 ```shell
-cd cherrymountain-brewery
-(cd tools/plantgen && python -m plantgen)            # the files of each site, and its topology and workflow
-python fuxa/build_project.py --all                   # the FUXA projects, with those of each site
-python sync.py                                       # the scenario and the injected files of each site
-(cd tools/netcheck && python -m netcheck --site fc)  # check one site: fr, ep, cs, or fc
+(cd topology/tools/plantgen && python -m plantgen)            # the files of each site, and its topology and workflow
+python topology/fuxa/build_project.py --all                   # the FUXA projects, with those of each site
+python sync.py                                                # the scenario and the injected files of each site
+(cd tools/netcheck && python -m netcheck --site fc)           # check one site: fr, ep, cs, or fc
 ```
-
-`--schema` is the `schemas/` directory of a sceptre-phenix checkout; the kit
-also needs `pyyaml`, `pydantic`, and `check-jsonschema` on `PATH`. It writes:
 
 | File | What it is |
 |---|---|
@@ -1204,9 +1216,29 @@ also needs `pyyaml`, `pydantic`, and `check-jsonschema` on `PATH`. It writes:
 | `topology/fuxa/fleet/<code>/` | The FUXA projects of the site |
 | `topology/phenix-injects/fleet/<code>/` | The site's copies of the injected files that hold names or addresses |
 
-**Do not apply that workflow.** The files are for counting and for checking
-names and addresses. They have no routes, no firewall rules, no internet, and
-no scenario, and the workflow names a topology that does not exist.
+Do not apply a site's workflow yet. Nobody started a site, and these parts
+are missing or did not run:
+
+- The `cherrymountain` app did not run for a site on VMs. The app
+  ([apps/README.md](apps/README.md)) has a `site` key for the files of a site,
+  and its tests run each stage of the app on the four sites.
+- The sensor did not boot with its first-boot files. The image
+  `cm-sensor.qc2` is published, and the files are in `topology/phenix-injects/sensor/`.
+  A site alone has no Malcolm, so its sensor stays idle.
+- The edge of a site has its WAN side in the scenario: the ISP links, the
+  default routes, NAT, and the tunnels to the head office. No file puts the
+  sites and the ISPs of part D in one experiment yet. Thus the tunnels of a
+  site that runs alone stay down. The scenario of a site needs the `vrouter`
+  app of
+  [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27),
+  as part D does.
+
+netcheck prints what no firewall separates at a site. Fort Collins and
+Colorado Springs have one flat plant network. Thus their PLCs, operator
+stations, and SCADA host reach each other with no firewall between them.
+
+The kit in [spikes/site-profiles](spikes/site-profiles/README.md) was the
+probe for this part. It does not run on the current plantgen.
 
 ### D. The whole WAN as a phenix variant (`wan`)
 
@@ -1232,14 +1264,14 @@ Before you start, make sure that the phenix host has these items:
   ([GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)).
   Without it, the routers boot with addresses only, and no SoH test passes.
 - The images `vyos.qc2` and `cm-svc.qc2` in `/phenix/images`
-  ([step 5](#5-build-the-vm-images)).
+  ([step 5](#5-pull-the-vm-images)).
 - No other variant in the `running` state. The `wan` variant uses the VLAN IDs
   of the fleet, 100 to 599.
 
 1. On the phenix host, check the workflow without a start:
 
    ```shell
-   T=/phenix/topologies/cherrymountain-brewery
+   T=cherrymountain-brewery    # phenix looks the name up under /phenix/topologies
    docker exec phenix phenix workflow apply -n -b cherrymountain-wan -c phenix-wan.yml $T
    ```
 
@@ -1296,33 +1328,36 @@ docker exec -it phenix phenix experiment scorch cherrymountain-wan --run 0
 
 ### How the fleet is planned to start
 
-None of this works yet. It is here so that you know what a start will need;
+None of this works yet. This section tells you what a start will need.
 [PLANS.md §8](docs/multisite/PLANS.md#8-stages) has the stages.
 
 | Before the fleet can start | State |
 |---|---|
-| The single site's first run on a phenix host (stage 0) | Not done. Start with `ci`, as [step 6](#6-start-the-range) says |
-| A cluster of three minimega nodes, with a full-size packet crossing between two nodes on the fleet's own bridge (stage C) | Not run. The check is a ping of 1472 bytes that may not be fragmented, after `phenix doctor` passes its bridge-trunk check on every node |
-| A phenix that takes the `vrouter` `config` list | A draft pull request |
-| A `wan` variant: the mock internet and the four site edges, about 20 VMs (stage 2) | Not built. Parts A and B are its proof |
-| The site files, the cross-site firewall rules, and a sensor image (stages 3 and 4) | Not built. Part C is the start |
+| The first run of the single site on a phenix host (stage 0) | Not done. Start with `ci`, as [step 6](#6-start-the-range) says |
+| A cluster of three minimega nodes. A full-size packet must go between two nodes on the bridge of the fleet (stage C) | Not run. The test is a ping of 1472 bytes with fragmentation not permitted. Do the test after `phenix doctor` passes its bridge-trunk check on each node |
+| A phenix that accepts the `bgp` block and the `config` list of the `vrouter` app | A draft pull request |
+| A `wan` variant: the mock internet and the four site edges, 15 VMs (stage 2) | Built and not run on VMs. Part D shows how to start it |
+| The site files (stage 3) | Built and checked offline. Part C lists them. No site started |
+| The change of the app for the sites, and the sensor image (stages 3 and 4) | Built and tested offline. Neither ran on VMs |
+| The `fleet` workflow, the services of the head office, and the firewall rules between sites other than the rules of the sensors (stage 4) | Not built |
 
-When those exist, the start is planned to be one command, like the other
-variants, on the head node of the cluster:
+When those items exist, the plan is to start the fleet with one command, as for
+the other variants. You will run it on the head node of the cluster:
 
 ```shell
 # Planned. These files do not exist yet.
-T=/phenix/topologies/cherrymountain-brewery
+T=cherrymountain-brewery
 docker exec phenix phenix workflow apply -n -b cherrymountain-fleet -c phenix-fleet.yml $T     # check only
 docker exec phenix phenix workflow apply    -b cherrymountain-fleet -c phenix-fleet.yml $T
 ```
 
 - The experiment will be `cherrymountain-fleet`, on the bridge
-  `cherrymtn-fleet`: 136 VMs, 195 vCPUs, and 394 GB over three nodes of 48
-  cores and 512 GB.
-- The workflow will name a node for every VM and set `deployMode: all`, so
-  that the head node runs VMs too.
-- It will use VLAN IDs 100 to 599, so no other variant can run beside it.
+  `cherrymtn-fleet`. It will have 136 VMs, 195 vCPUs, and 394 GB on three nodes
+  of 48 cores and 512 GB.
+- The workflow will name a node for each VM. It will set `deployMode: all`, so
+  that the head node also runs VMs.
+- The fleet will use VLAN IDs 100 to 599, so no other variant can run at the
+  same time.
 
 ## Stop, reset, and clean up
 
@@ -1515,10 +1550,6 @@ has the full list.
   that BBT-202 has beer that does not reach the filler.
 - The time limits of the batch engine are estimates. If a healthy phase is
   held for "phase timed out", press **Restart**, and tell us which phase.
-- The first-boot script of malcolm gives the secret of Arkime to a program of
-  Malcolm on its command line. With no sensor, that secret is the Malcolm
-  password. While the script runs, each user of that VM can read the secret
-  in the list of processes. The script of a sensor does the same.
 - The multi-site parts have two more limits:
   - No edge router filters the packets that are addressed to the router
     itself on its ISP links. The rulesets filter only what a router forwards.
@@ -1539,3 +1570,7 @@ has the full list.
 - [apps/README.md](apps/README.md): the phenix app of the range and its status.
 - [README.md](README.md#regenerate-and-test): "Regenerate and test", for after a
   change to `topology/plant/plant.yaml`.
+- [docs/multisite/PLANS.md](docs/multisite/PLANS.md): the plans for the
+  multi-site `fleet` variant.
+- [docs/multisite/REGIONS.md](docs/multisite/REGIONS.md): the utilities and
+  the rules of its four places.
