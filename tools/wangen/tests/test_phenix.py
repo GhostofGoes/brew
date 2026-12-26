@@ -116,6 +116,32 @@ def test_soh_pings_the_internet_host_from_every_site() -> None:
         assert "198.18.110.11" in last["testScript"]
 
 
+def run_soh(test: dict[str, str], programs: dict[str, str], where: Path) -> bool:
+    """Run an SoH test with stand-ins for the programs of the guest, and judge it as phenix does:
+    the test passes when its output contains `testStdout` anywhere (api/soh/util.go, customTest)."""
+    where.mkdir(exist_ok=True)
+    for name, body in programs.items():
+        (where / name).write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+        (where / name).chmod(0o755)
+    ran = subprocess.run(
+        [test["executor"], "-c", test["testScript"]],
+        env={"PATH": f"{where}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return test["testStdout"] in ran.stdout
+
+
+def test_a_soh_ping_passes_with_an_answer_and_fails_without_one(tmp_path: Path) -> None:
+    apps = {app["name"]: app for app in phenix.scenario()["spec"]["apps"]}
+    pings = [test for tests in apps["soh"]["metadata"]["hostCustomTests"].values() for test in tests]
+    assert len(pings) == 10
+    for test in pings:
+        assert run_soh(test, {"ping": "exit 0"}, tmp_path), test["name"]
+        assert not run_soh(test, {"ping": "exit 1"}, tmp_path), test["name"]
+
+
 def scorch() -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, list[str]]]]:
     apps = {app["name"]: app for app in phenix.scenario()["spec"]["apps"]}
     metadata = apps["scorch"]["metadata"]

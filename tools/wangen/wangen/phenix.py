@@ -128,10 +128,12 @@ def topology() -> dict[str, Any]:
 
 
 def _ping_test(name: str, address: str) -> dict[str, str]:
+    """A ping as an SoH test. phenix passes a test when its output contains `testStdout`
+    anywhere, so the text of a failure must not contain REACHED: UNREACHED does."""
     return {
         "name": name,
         "executor": "bash",
-        "testScript": f"if ping -c 3 -W 2 {address} >/dev/null 2>&1; then\n  echo REACHED\nelse\n  echo UNREACHED\nfi\n",
+        "testScript": f"if ping -c 3 -W 2 {address} >/dev/null 2>&1; then\n  echo REACHED\nelse\n  echo NO-ANSWER\nfi\n",
         "testStdout": "REACHED",
     }
 
