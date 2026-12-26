@@ -928,7 +928,7 @@ def test_an_alarm_text_that_names_a_host_the_site_lacks_is_refused(
 
 
 def test_a_description_says_what_the_site_has(
-    site_files: dict[str, dict[str, str]],
+    plants: dict[str, Plant], site_files: dict[str, dict[str, str]]
 ) -> None:
     """`ep` has a tasting room and no taproom, and the pub's beer goes to no packaging
     line. A hostname and a HELICS key keep the word."""
@@ -945,6 +945,11 @@ def test_a_description_says_what_the_site_has(
         assert zone[code] == f"{room} zone temperature"
         end = "to the taps" if code == "fc" else "to packaging"
         assert outlet[code] == f"BBT-202 outlet valve ({end})"
+        # Only beer goes to the taps.
+        (air,) = (
+            o for o in plants[code].file.federates["utilities"].outputs if o.key == "air.psig"
+        )
+        assert air.desc == "Compressed-air header pressure (to packaging)"
     (alarm,) = (
         a
         for a in json.loads(site_files["ep"]["alarms.json"])["alarms"]

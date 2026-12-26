@@ -30,7 +30,7 @@
 # wording:     by a word or a phrase of plant.yaml's descriptions: what the site has in
 #              its place (`ep` has a tasting room and no taproom). The descriptions,
 #              the alarms, and the screens of the site then say that. plantgen refuses
-#              a phrase that no description of the site has.
+#              a phrase that no description of the site has. The spike had no wording.
 # moves:       by a VLAN of plant.yaml: where its hosts go at this site. `subnet`
 #              is numbered as the Front Range plan numbers it, before the move by
 #              `index`. `shift` is added to a host's last octet, so that two
@@ -127,8 +127,9 @@ sites:
   - gen-ats
   - rtu-der
   - sim-power
-  # The outlet of a bright tank.
-  wording: {to packaging: to the taps}
+  # The two bright tanks. Other descriptions also end with "(to packaging)", such as
+  # that of the compressed air, which does not go to the taps.
+  wording: {outlet valve (to packaging): outlet valve (to the taps)}
   moves:
     CORP: {vlan: OFFICE, subnet: 10.10.10.0/24, gateway: fw-edge}
     OPS: {vlan: PLANT, subnet: 10.20.10.0/24, shift: 30, gateway: fw-edge}
