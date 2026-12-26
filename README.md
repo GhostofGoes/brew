@@ -8,11 +8,11 @@ An open-source OT cyber range for [phenix](https://github.com/sandialabs/sceptre
 a notional Colorado microbrewery with its process, PLCs, SCADA, power and
 building systems, a SOC, and a vendor's way in.
 
-**To run it,** follow [USER_GUIDE.md](USER_GUIDE.md), from an empty host to a
-running range. A multi-site variant, four breweries and a head office joined
-by a VPN over a mock internet, is planned and not built:
-[The multi-site variant](USER_GUIDE.md#the-multi-site-variant-fleet) in the
-guide shows how to run the parts of it that exist, and
+To run it, follow the [user guide](USER_GUIDE.md). A multi-site variant is in
+progress: four breweries and a head office, which a VPN over a mock internet
+joins. The files of its four sites and of its WAN exist, and no site has started
+yet. [The multi-site variant](USER_GUIDE.md#the-multi-site-variant-fleet) in the
+guide shows how to run the parts that exist, and
 [docs/multisite/PLANS.md](docs/multisite/PLANS.md) has the plan.
 
 ```mermaid
@@ -164,13 +164,17 @@ needs from here. The repository holds these parts:
   `topology/fuxa/build_project.py`). The model, plantgen, the FUXA builder, and
   the recipe are in `topology/` because the `cherrymountain` app reads them
   when an experiment starts.
+- The models of the multi-site variant: the four sites
+  (`topology/plant/sites.yaml`) and the WAN between them
+  (`topology/wan/wan.yaml`, which `tools/wangen/` turns into phenix files).
 - The simulation of the process, the power, and the building (`sim/`), the PLC
   programs (`plc/`), the SCADA and HMI projects (`topology/fuxa/`), and the 3D
   view of the white cell (`viz/`).
 - The checks: the static check of the network (`tools/netcheck/`), the test
   suites, and the hooks that run all of them (`prek.toml`).
 - The documents: this file, the [user guide](USER_GUIDE.md), the
-  [design](docs/DESIGN.md), the [planned work](docs/FUTURE_WORK.md), and the
+  [design](docs/DESIGN.md), the [planned work](docs/FUTURE_WORK.md), the
+  [plan of the multi-site variant](docs/multisite/PLANS.md), and the
   spikes that tested each risky part first (`spikes/`).
 
 [What exists](#what-exists) lists every directory.
@@ -180,7 +184,7 @@ needs from here. The repository holds these parts:
 | Branch | Contents |
 |---|---|
 | `main` | The single-site range, in its ci, lite, and full variants |
-| [`feat-multisite`](https://github.com/GhostofGoes/brew/tree/feat-multisite) | `main` and the multi-site variant: four breweries and a head office, which a VPN over a mock internet joins. It is in progress, and `docs/multisite/PLANS.md` on that branch has the plan |
+| [`feat-multisite`](https://github.com/GhostofGoes/brew/tree/feat-multisite) | `main` and the multi-site variant: four breweries and a head office, which a VPN over a mock internet joins. It is in progress, and [docs/multisite/PLANS.md](docs/multisite/PLANS.md) has the plan |
 | [`feat-luanti-world`](https://github.com/GhostofGoes/brew/tree/feat-luanti-world) | `feat-multisite` and a spike: a [Luanti](https://www.luanti.org/) world that follows the frames of cm-viz (`spikes/luanti-world/`) |
 
 ### Companion repositories
@@ -756,7 +760,7 @@ and app settings; and `sync.py` puts the results in place. A check fails when a
 copy drifts from its source.
 
 ```mermaid
-flowchart LR
+flowchart TB
   PLANT["topology/plant/plant.yaml"] --> GEN["plantgen"]
   GEN --> REG["register maps, tags, alarms"]
   GEN --> HSET["HELICS and ot-sim settings"]
@@ -1214,18 +1218,21 @@ the scenario beside them.
 
 | Path | Contents |
 |---|---|
-| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 588 tags, 106 alarms), the hand-written State of Health checks (`soh/{full,lite}.yaml`), and the plantgen output under `topology/plant/generated/{ci,full,lite}/` |
+| `topology/plant/` | `plant.yaml` tag database for the whole plant (every area, 44 hosts, 588 tags, 106 alarms), the hand-written State of Health checks (`soh/{full,lite}.yaml`), and the plantgen output under `topology/plant/generated/{ci,full,lite}/`. `sites.yaml` describes the four sites of the fleet, and their output is under `topology/plant/generated/fleet/<code>/` |
 | `topology/tools/plantgen/` | Generator: tags, addresses, the ot-sim, ntp, soh, wireguard, helics, and cherrymountain app blocks, HELICS lists, OpenPLC, FUXA, BACnet, DNP3, and SCORCH inputs ([README](topology/tools/plantgen/README.md) documents every output) |
 | `sim/` | `cherrymountain_sim`: the weather, brewhouse, cellar, utilities, packaging, power (OpenDSS), and building federates, the sim-ctl event API, and an offline harness, with tests ([README](sim/README.md)) |
 | `topology/recipes/` | `fire-of-the-phenix.json`, the flagship recipe in BeerJSON; the batch engine and the simulation brew from it |
 | `topology/phenix-ci.yml`, `topology/phenix-configs/{topology,scenario}-ci.yml` | Workflow, topology, and scenario for the ci variant |
 | `topology/phenix.yml`, `topology/phenix-lite.yml`, `topology/phenix-configs/` | Workflows for the full and lite variants; topology modules `topology-{core,soc,remote-access}.yml`, `topology-{full,lite}.yml` (they include the modules), and `scenario-{full,lite}.yml` |
+| `topology/phenix-site-<code>.yml`, `topology/phenix-configs/{topology,scenario}-site-<code>.yml` | Workflow, topology, and scenario of each site of the fleet (`fr`, `ep`, `cs`, `fc`), all generated. No site has started yet |
+| `topology/wan/`, `tools/wangen/` | `wan.yaml`, the mock internet and the VPN between the sites, and the generator that writes the `wan` variant from it: `topology/phenix-wan.yml` and `topology/phenix-configs/{topology,scenario}-wan.yml` ([README](tools/wangen/README.md)) |
 | `topology/phenix-injects/{ot-svc,bbmd,inet-traffic,vrouter,malcolm}/` | The network phase's injects: ot-svc DNS, syslog relay, and chrony hook; the `cm-bbmd` BACnet BBMD service; inet-traffic DNS; the VyOS settings script; malcolm's capture flow |
+| `topology/phenix-injects/{sensor,fleet}/` | `sensor/`: the first boot of the Malcolm sensor of a site. `fleet/<code>/`: a site's own copies of the injected files that hold names or addresses, which `sync.py` writes |
 | `topology/phenix-injects/otsim/` | `cm_otsim_bacnet.py`, the BACnet/IP server module of the building controllers, which the `cherrymountain` app injects and adds to their ot-sim config ([README](topology/phenix-injects/otsim/README.md)) |
-| `sync.py` | Embeds plantgen's per-variant app blocks into the scenarios and copies generated files into `topology/phenix-injects/`; aware of Git LFS pointers. It also copies the brand to the screens, writes `tokens.css`, and builds the Guacamole branding extension |
-| `tools/netcheck/` | Static check of the topology, scenario, and workflow against the IP plan and conduit matrix: every conduit and every default drop, with tests ([README](tools/netcheck/README.md)) |
+| `sync.py` | Embeds plantgen's per-variant app blocks into the scenarios and copies generated files into `topology/phenix-injects/`; aware of Git LFS pointers. It also copies the brand to the screens, writes `tokens.css`, and builds the Guacamole branding extension. It writes the scenario of each site of the fleet whole |
+| `tools/netcheck/` | Static check of the topology, scenario, and workflow against the IP plan and conduit matrix: every conduit and every default drop, with tests ([README](tools/netcheck/README.md)). It checks each site of the fleet against rules that it derives from the same matrix |
 | `topology/phenix-injects/` | Files the ci scenario injects: federate units, OpenPLC and FUXA provisioning, generated copies |
-| `images/` | Image configs for every role but the routers and soc-purple (noble): `cm-sim`, `cm-otsim`, `cm-openplc`, `cm-fuxa`, `cm-svc`, `cm-desktop`, `cm-ews`, `cm-historian`, `cm-guacamole`, `cm-wireguard`, `cm-malcolm`, `cm-wazuh`, with [one README](images/README.md) that has a section per image (and one for the upstream `kali-purple`) |
+| `images/` | Image configs for every role but the routers and soc-purple (noble): `cm-sim`, `cm-otsim`, `cm-openplc`, `cm-fuxa`, `cm-svc`, `cm-desktop`, `cm-ews`, `cm-historian`, `cm-guacamole`, `cm-wireguard`, `cm-malcolm`, `cm-wazuh`, and `cm-sensor` (the Malcolm sensor of a site of the fleet), with [one README](images/README.md) that has a section per image (and one for the upstream `kali-purple`) |
 | `plc/plc-cellar/` | The cellar PLC programs in Structured Text (`plc-cellar.st` for ci, `plc-cellar-plant.st` for full and lite), and the ci `build_zip.sh` |
 | `plc/plc-{brewhouse,packaging,utilities,power}/` | The other four PLC programs in Structured Text, built for full and lite by `plc/common/build_zip.sh` |
 | `plc/common/` | The per-variant PLC builder: alarm logic generated from `alarms.json`, strucpp, and the ZIPs under `topology/phenix-injects/openplc/<variant>/` ([README](plc/common/README.md)) |
@@ -1237,14 +1244,15 @@ the scenario beside them.
 | `viz/` | `cherrymountain_viz`: cm-viz, the white cell's 3D view of ground truth (three.js, vendored), with tests ([README](viz/README.md)) |
 | `docs/DESIGN.md` | The design: the plant, the models, the network, the control system, the phenix integration, testing, and references. Its Status section is the authoritative status |
 | `docs/FUTURE_WORK.md` | Everything that is planned or considered and not done |
+| `docs/multisite/` | [PLANS.md](docs/multisite/PLANS.md), the plan and the decisions of the multi-site variant, and [REGIONS.md](docs/multisite/REGIONS.md), the utilities and the rules of its four places |
 | `docs/examples/` | The screenshots of the [Examples](#examples) section and the scripts that take them ([README](docs/examples/capture/README.md)) |
 | `docs/plc-secure-coding-review.md` | A review of the five PLC programs against the Top 20 Secure PLC Coding Practices: a rating per practice and program, the findings, and which of them are fixed |
-| `topology/fuxa/` | `build_project.py` and the FUXA projects it builds: scada-fuxa for ci, and scada-fuxa and bas-fuxa for full and lite (`topology/fuxa/<variant>/`); `batch_engine.js`, the ISA-88 batch engine that the full and lite scada-fuxa projects carry, with its tests in `topology/fuxa/tests/` ([README](topology/fuxa/README.md)) |
-| `tools/lint/` | Hook scripts for prek: systemd-analyze on units and shellcheck on shell in image YAML |
+| `topology/fuxa/` | `build_project.py` and the FUXA projects it builds: scada-fuxa for ci, and scada-fuxa and bas-fuxa for full and lite (`topology/fuxa/<variant>/`), and those of each site of the fleet (`topology/fuxa/fleet/<code>/`); `batch_engine.js`, the ISA-88 batch engine that the full and lite scada-fuxa projects carry, with its tests in `topology/fuxa/tests/` ([README](topology/fuxa/README.md)) |
+| `tools/lint/` | Hook scripts for prek: systemd-analyze on units, shellcheck on shell in image YAML, and the syntax of the Mermaid diagrams in Markdown |
 | `tools/arm64/` | Builds an image config for an arm64 phenix host, with tests ([images/README.md](images/README.md)) |
 | `tools/ci/` | The scripts of the CI workflows, with tests: one selects the images of a run, one compares the phenix defaults in the image configs with phenix, and a pytest plugin makes a skipped test fail. Also the tests of the rules in `prek.toml` |
-| `spikes/` | Phase 0 spike kits, each with its go/no-go result ([summary](spikes/README.md)) |
-| `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` SCORCH component, each with its own `README.md`, with tests ([README](apps/README.md)) |
+| `spikes/` | Phase 0 spike kits and the spikes of the multi-site variant, each with its go/no-go result ([summary](spikes/README.md)) |
+| `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` and `undo` SCORCH components, each with its own `README.md`, with tests ([README](apps/README.md)) |
 
 ## The ci variant
 
@@ -1279,22 +1287,33 @@ started without the app.
 
 ## Regenerate and test
 
-Run these from the repository root after changing `topology/plant/plant.yaml`:
+Run these from the repository root after changing `topology/plant/plant.yaml` or
+`topology/plant/sites.yaml`:
 
 ```shell
-(cd topology/tools/plantgen && python -m plantgen)           # rewrite topology/plant/generated/*
-python sync.py                                               # embed the generated blocks in the scenarios, copy generated files into topology/phenix-injects/
-python topology/fuxa/build_project.py --all                  # rebuild the FUXA projects (ci; full and lite for scada-fuxa and bas-fuxa)
+(cd topology/tools/plantgen && python -m plantgen)           # rewrite topology/plant/generated/*, and the topology and workflow of each site
+python sync.py                                               # embed the generated blocks in the scenarios, write the scenario of each site, copy generated files into topology/phenix-injects/
+python topology/fuxa/build_project.py --all                  # rebuild the FUXA projects (ci; full, lite, and each site for scada-fuxa and bas-fuxa)
 python sync.py                                               # ... and copy it (run again after build_project.py)
 plc/plc-cellar/build_zip.sh                                  # rebuild the ci OpenPLC program ZIP (needs Node 22+)
 plc/common/build_zip.sh --all                                # rebuild the full and lite PLC ZIPs (needs Node 22+)
 python -I apps/cherrymountain_apps/cherrymountain/tests/build_fixtures.py  # record the app tests' experiments again
 ```
 
+After a change to `topology/wan/wan.yaml`, write the `wan` variant first. The
+scenario of a site takes the WAN side of its edge router from the same generator,
+so run `sync.py` after it:
+
+```shell
+(cd tools/wangen && python -m wangen)                        # rewrite the workflow, topology, and scenario of the wan variant
+python sync.py
+```
+
 Checks (all must pass; `prek run --all-files` covers lint and hygiene):
 
 ```shell
 (cd topology/tools/plantgen && python -m plantgen --check && python -m pytest)
+(cd tools/wangen && python -m wangen --check && python -m pytest)  # the wan variant is current, and the model of the WAN
 (cd sim && python -m pytest)                                 # model validation and the offline federation
 (cd apps && python -m pytest)                                # the cherrymountain app and its SCORCH component (needs phenix-apps, see apps/README.md)
 (cd viz && python -m pytest)                                 # cm-viz: frames, server, and the sim-ctl source
@@ -1306,8 +1325,8 @@ python -m pytest tests/brand                                 # the brand scripts
 python -m pytest tools/arm64                                 # the arm64 image converter
 python -m pytest tools/ci                                    # the CI scripts, and the rules of prek.toml
 python -m pytest topology/fuxa                               # the batch engine under Node (22+) and what the builder writes for it
-python sync.py --check                                       # injects and scenarios match plantgen output (ci, full, lite)
-python tools/netcheck/run_netcheck.py                        # IP plan, conduit matrix, routes, rules (full, lite)
+python sync.py --check                                       # injects and scenarios match plantgen output (ci, full, lite, and each site)
+python tools/netcheck/run_netcheck.py                        # IP plan, conduit matrix, routes, rules (full, lite, and each site)
 (cd tools/netcheck && python -m pytest)                      # netcheck, sync.py, and BBMD tests
 python topology/fuxa/build_project.py --all --check          # FUXA projects are current
 python plc/plc-cellar/assemble.py                            # PLC program matches alarms.json and the I/O map
@@ -1378,8 +1397,11 @@ tests/integration/dry_run.sh            # or: tests/integration/dry_run.sh ci
   conduit loses its rule, a rule has no conduit, an address overlaps, or
   plantgen's output was not synced into the scenarios (or a program ZIP is
   stale).
+- **Mermaid diagrams:** `mermaid.parse()` reads each diagram in the Markdown
+  files (`tools/lint/check_mermaid.mjs`). This is a check of the syntax. It does
+  not draw the diagram.
 - **Test suites:** the pytest suites run as hooks too: `cm-plantgen-tests`,
-  `cm-sim-tests`, `cm-viz-tests`, `cm-app-tests`, `cm-soc-tests`,
+  `cm-wangen-tests`, `cm-sim-tests`, `cm-viz-tests`, `cm-app-tests`, `cm-soc-tests`,
   `cm-bacnet-tests`, `cm-brand-tests`, `cm-netcheck-tests`, `cm-arm64-tests`,
   `cm-ci-tests`, `cm-fuxa-batch-tests` (which needs Node 22), and
   `cm-viz-browser-tests` (which needs Playwright and has a job of its own in CI). The app hook
