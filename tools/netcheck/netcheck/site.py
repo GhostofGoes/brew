@@ -74,6 +74,8 @@ SITE_ONLY_ZONES: dict[str, str] = {"sensor": "SOC"}
 #: of its copies, which the fleet has once.
 MONITOR: str = "malcolm"
 MIRROR_VLAN: str = "MIRROR"
+#: OpenPLC's REST API, on every PLC (the row `ews-plc`).
+PLC_REST_PORT: int = 8443
 
 #: The Front Range VLAN whose hosts are the office.
 OFFICE_VLAN: str = "CORP"
@@ -598,6 +600,20 @@ def _derive(
             continue
         moved = conduits.BlockedProbe(src=here[bp.src], dst=here[bp.dst], port=bp.port, why=bp.why)
         (open_paths if route(moved.src, moved.dst) == () else blocked).append(moved)
+    # The Front Range has every PLC on one network, so its list has no path from
+    # one PLC to another. At a site with a network for each cell, one test out of
+    # each cell to the next is a ring: each cell's ruleset has a test that it alone
+    # makes pass. Every PLC answers on 8443, and no conduit has it between two
+    # PLCs. On 502 a PLC may read another (`plc-peer`), and two of the five have
+    # no server.
+    cells: list[str] = [here[name] for name in spec.cells if name in here]
+    for src, dst in zip(cells, [*cells[1:], *cells[:1]], strict=True):
+        if route(src, dst):
+            blocked.append(
+                conduits.BlockedProbe(
+                    src=src, dst=dst, port=PLC_REST_PORT, why="One cell has no path to another (D16)"
+                )
+            )
 
     front_range: dict[str, bool] = {cd.id: cd.enforced for cd in conduits.CONDUITS}
     unfiltered: list[str] = list(dict.fromkeys(p.conduit for p in pairs if not p.hops))

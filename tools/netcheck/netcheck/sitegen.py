@@ -181,8 +181,9 @@ def _source_address(site: Site, host: str, vlan: str) -> str:
 
 def soh(site: Site) -> dict[str, Any]:
     """The SoH tests that follow from the conduits: a probe for each one that
-    answers, and a test for each path of the Front Range list that this site's
-    firewalls block."""
+    answers, and a test for each path that must stay blocked (the paths of the
+    Front Range list that this site's firewalls block, and at a site with a
+    network for each cell, one path from each cell to another)."""
     ref = site.reference
     first_nic: dict[str, str] = {n.name: n.nics[0].name for n in ref.nodes}
     probes: dict[tuple[str, str, str, int], dict[str, Any]] = {}

@@ -14,7 +14,7 @@ from conftest import TOPOLOGY, edit_yaml, node_of, ruleset, vrouter_host
 from netcheck import checks, conduits, plan, site, sitegen
 from netcheck import model as m
 from netcheck.cli import main
-from netcheck.sim import Net, flow
+from netcheck.sim import Net, flow, trace
 
 CODES: list[str] = ["fr", "ep", "cs", "fc"]
 
@@ -838,6 +838,33 @@ def test_each_ruleset_with_time_and_names_has_a_probe_of_its_own(code: str) -> N
     }
     assert len(opened) == {"fr": 18, "ep": 30, "cs": 3}[code]
     assert not opened - probed
+
+
+def test_a_test_of_ep_goes_from_each_cell_to_another(derived: dict[str, site.Site]) -> None:
+    """Decision D16: at `ep` each PLC has a network of its own. Each cell's
+    ruleset is where at least one blocked path from a PLC to a PLC ends, so a
+    ruleset that does not bind on the router makes a test fail."""
+    ep: site.Site = derived["ep"]
+    net = Net(m.load_site("ep").topology)
+    ring: list[conduits.BlockedProbe] = [
+        b for b in ep.reference.blocked if b.src in ep.plcs and b.dst in ep.plcs
+    ]
+    stops: set[str] = set()
+    for blocked in ring:
+        # Every PLC answers here: the workstation has a probe for it.
+        assert ("ep-ews", blocked.dst, "tcp", blocked.port) in {
+            (p.src, p.dst, p.proto, p.port) for cd in ep.reference.conduits for p in cd.probes
+        }
+        address: str = net.nodes[blocked.dst].interfaces[0].address
+        verdict = trace(net, blocked.src, address, "tcp", blocked.port)
+        assert verdict.result == "dropped", blocked
+        stops.add(verdict.detail.split()[3])
+    cells: set[str] = {name for name in net.nodes["ep-fw-ot"].router.rulesets if "-CTRL-" in name}
+    assert stops == cells and len(ring) == len(cells) == 5
+    # The PLCs of the other sites share a network: no firewall is between two.
+    for code in ("fr", "cs", "fc"):
+        plcs: tuple[str, ...] = derived[code].plcs
+        assert not [b for b in derived[code].reference.blocked if b.src in plcs and b.dst in plcs]
 
 
 # --- rules that a person wrote down, not the generator --------------------------
