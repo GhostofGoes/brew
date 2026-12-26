@@ -49,7 +49,7 @@ READERS: dict[str, tuple[str, ...]] = {
         "cm-soc-tests",
         "cm-app-tests",
     ),
-    "topology/phenix.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests"),
+    "topology/phenix.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests", "cm-soc-tests"),
     # A test of the packaging program takes the plant's own values from it.
     "topology/plant/plant.yaml": ("cm-plantgen-tests", "cm-sim-tests"),
     # The fleet: its model, its WAN, what the generators make of them, and the spikes that
@@ -63,8 +63,8 @@ READERS: dict[str, tuple[str, ...]] = {
     "topology/phenix-configs/topology-site-fc.yml": ("cm-plantgen-tests", "cm-netcheck-tests"),
     # The VyOS job gives the name service of the site's edge to its router.
     "topology/phenix-configs/scenario-site-fc.yml": ("cm-wangen-tests", "cm-plantgen-tests", "cm-netcheck-tests"),
-    "topology/phenix-site-fc.yml": ("cm-plantgen-tests", "cm-netcheck-tests"),
-    "topology/phenix-wan.yml": ("cm-plantgen-tests", "cm-wangen-tests"),
+    "topology/phenix-site-fc.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-soc-tests"),
+    "topology/phenix-wan.yml": ("cm-plantgen-tests", "cm-wangen-tests", "cm-soc-tests"),
     "topology/phenix-injects/docker/cm-load-images": ("cm-plantgen-tests", "cm-netcheck-tests"),
     "topology/phenix-injects/sensor/cm-sensor.env": ("cm-plantgen-tests", "cm-soc-tests"),
     "topology/plant/generated/fleet/fc/helics.json": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-sim-tests"),
