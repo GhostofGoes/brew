@@ -39,10 +39,10 @@ checks, and stamps the build with its commit and date.
 | `tools/docs/gen_pages.py` | Writes a page for each node, the network diagrams, the detection tables, the ATT&CK matrix, the glossary table, and the CSV and JSON downloads |
 | `tools/docs/check_pages.py` | The page check, which also runs the fact check and the name check of `check_facts.py` |
 | `tools/docs/tests/` | The tests of all of the above (the `cm-docs-tests` hook) |
-| `tools/docs/check_pages.py` | The page checks |
 | `tools/docs/includes/glossary.md` | The glossary. One source for the tooltips and [the glossary page](../reference/glossary.md) |
 | `tools/docs/exceptions.toml` | The tracked exceptions of the fact check |
 | `tools/docs/overrides/` | The theme overrides |
+| `docs/javascripts/diagram-zoom.js` | The "Enlarge diagram" button and the viewer that it opens |
 | `legacy/` | The pre-site README, user guide, and design document. Frozen |
 
 ## Generated content
@@ -165,6 +165,14 @@ once and every page follows:
 Add the old path to `[project.plugins.redirects.redirect_maps]` in `zensical.toml`, so a link
 somebody saved still works. Then fix the navigation and the links: the build tells you which.
 
+### Pictures and diagrams
+
+You don't do anything for either. A click on a picture opens it in a viewer, with the other
+pictures of the page a swipe away. Every diagram gets an **Enlarge diagram** button, which
+opens it over the whole window: the buttons, ++plus++, ++minus++, and ++ctrl++ with the wheel
+zoom, a drag moves it, ++0++ fits it, and ++esc++ closes it. A node that links to a page still
+does.
+
 ## The Archive
 
 Pages under `docs/archive/` are the original wording of things that are history: decision
@@ -191,5 +199,14 @@ plugin copies what the theme would fetch into `assets/external/`. It copies a lo
 site uses, video players and their ad scripts included, so `build.py` deletes those again
 (`UNUSED_EXTERNAL`). If you add a feature that needs one of them, take it off that list.
 
-The offline copy differs in two ways. A click on a picture doesn't open the viewer, and
-redirects are off. Both need a web server.
+The theme loads two scripts only when a page needs them: Mermaid for a diagram, and GLightbox
+for the picture viewer. `overrides/main.html` loads both from the site first, by an address
+relative to the page, so they work from a disk too. Mermaid is pinned in `build.py`
+(`MERMAID_VERSION` and its checksum).
+
+**Don't delete the theme's own copy of Mermaid** (`THEME_MERMAID`). A reader who clicks from a
+page without a diagram to a page with one gets that file, because instant navigation runs no
+script of the new page. The build writes the pinned copy over it, so both are the same bytes.
+The build deleted it once, and every diagram reached that way was blank.
+
+The offline copy differs in one way: redirects are off, because they need a web server.

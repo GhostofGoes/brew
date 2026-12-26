@@ -14,7 +14,8 @@ nobody can see doesn't.
 - **A documentation site**, at <https://ghostofgoes.github.io/brew/>. Everything from the old
   README, user guide, and design document is there, rewritten and split up by what you're
   trying to do, with a page for every node, protocol, and exercise, and an offline copy to
-  download.
+  download. Click a picture to enlarge it, and every diagram has a button that opens it over
+  the whole window.
 - Alarms for two things the plant could already do to you: the glycol supply losing its
   pressure, and an emergency panel without power.
 - The SOC detects SSH between the hosts, and a root login.
