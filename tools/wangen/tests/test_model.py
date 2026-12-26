@@ -184,7 +184,15 @@ def from_the_head_office(link: dict[str, Any]) -> dict[str, Any]:
         ),
         (lambda doc: doc["routers"][5].pop("originates"), "tunnel cs-a: 198.18.103.0/30, .* that bristlecone"),
         (lambda doc: doc["routers"][5].update(originates=["198.18.103.0/25"]), "bristlecone: .* longer than /24"),
-        (lambda doc: doc["routers"][6].pop("originates"), "originates of fr-fw-edge: 198.18.105.0/24, the head"),
+        (lambda doc: doc["routers"][6].pop("originates"), r"originates of fr-fw-edge: it is not \[198.18.105.0/24\]"),
+        (
+            lambda doc: doc["routers"][6]["originates"].append("198.18.106.0/24"),
+            r"originates of fr-fw-edge: it is not \[198.18.105.0/24\]",
+        ),
+        (
+            lambda doc: doc["routers"][7].update(originates=["198.18.107.0/24"]),
+            "originates of fc-fw-edge: a site announces nothing to the internet",
+        ),
         (small_office, "originates of fr-fw-edge: 198.18.105.0/25 is longer than /24"),
         (lambda doc: doc["private"].append("198.18.0.0/15"), "198.18.0.0/24 overlaps 198.18.0.0/15 of `private`"),
         (

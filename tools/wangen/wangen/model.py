@@ -372,6 +372,14 @@ def _check_head_office(wan: Wan) -> None:
                 f"router {router.name}: `multipath: true` belongs to the head office's router, {office.router}, "
                 "and to no other"
             )
+    # The generator takes the prefix of the head office from `head_office`, and a site announces its
+    # blocks inside the tunnels only. Another list in `originates` has no effect.
+    sites = {tunnel.site for tunnel in wan.tunnels}
+    for router in wan.routers:
+        if router.name == office.router and router.originates != [office.prefix]:
+            raise WanError(f"originates of {router.name}: it is not [{office.prefix}], the head office's prefix")
+        if router.name in sites and router.originates:
+            raise WanError(f"originates of {router.name}: a site announces nothing to the internet")
     for link in wan.links:
         if office.router not in (link.a, link.b):
             continue
@@ -443,8 +451,6 @@ def _check_routes(wan: Wan) -> None:
     """Each tunnel has a way through the internet: the ISPs take the prefixes at its two ends, and pass them on."""
     office = wan.head_office
     originates = {router.name: router.originates for router in wan.routers}
-    if office.prefix not in originates[office.router]:
-        raise WanError(f"originates of {office.router}: {office.prefix}, the head office's prefix, is not in it")
     announced = [(f"originates of {name}", prefix) for name, prefixes in originates.items() for prefix in prefixes]
     customers = [
         (f"link {link.a} to {link.b}: customer_prefixes", prefix)
