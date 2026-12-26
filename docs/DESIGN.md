@@ -4621,10 +4621,11 @@ The constraints behind them:
 - Run it from outside the directory, because phenix reads
   `config.*`/`users.*` from the current directory.
 - `phenix workflow apply` asks the running `phenix ui` to start the
-  experiment, so its forwards are opened
-  ([§15.3](#153-topology-modules-and-variants)). `phenix experiment start` does
-  the start in its own process and opens none. Start with `workflow apply` or
-  from the phenix page.
+  experiment, so the app's `running` stage runs each five minutes.
+  `phenix experiment start` does the start in its own process, and that stage does
+  not run ([§19](#19-risks-and-open-questions)). `phenix ui` opens the forwards in
+  both cases ([§15.3](#153-topology-modules-and-variants)). Start with
+  `workflow apply` or from the phenix page.
 
 **Variants.** The workflow branch defaults to the directory name on the
 phenix host, and each branch maps to one experiment, so the full variant's
