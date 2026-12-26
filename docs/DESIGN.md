@@ -4956,7 +4956,9 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     starts again and again, or stays down, fails ([§15.9](#159-operations))
   - `helics-federation-whole` on sim-ctl: within four minutes, every member that
     `helics.json` names has started its federate for this federation, and nothing is
-    wrong with it. It says how often the federation has formed again
+    wrong with it. It says how often the federation has formed again. Neither this check
+    nor the count asks for a federate that the experiment leaves out
+    ([§15.9](#159-operations))
   - `simulation-running` on sim-ctl: the event API says `ok` within four
     minutes, so the federation has formed and no federate is silent
   - the historian's InfluxDB provisioned, and fresh points in each bucket
@@ -5389,6 +5391,13 @@ SCORCH run that clears the evidence stores without a restart.
     1 minute after the first, the third 5 minutes, and the fourth 15 minutes. After four,
     the coordinator leaves the federation as it is, until somebody runs
     `cm-federation restart`. It writes this to its journal as an error.
+  - **A part can be left out.** Set `general.do_not_boot` on a device or on a simulation
+    node, or give a simulation node a shorter `federates` list in the scenario. The
+    broker then does not wait for those federates, `cm-federation status` lists them
+    under `absent` and not under `missing`, and the SoH checks of the federation stay
+    green. One that starts later joins as any other. A plant without a federate of a
+    simulation node is not whole, though: the event API says `degraded`, and the check
+    `simulation-running` fails.
   - **It hides nothing.** Each federate writes a `federation-restart` event to the
     ground truth, with the number of the federation, the reason (for example
     `rio-cellar: ended by SIGKILL`), and the time of the state that it loaded. The

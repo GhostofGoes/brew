@@ -399,8 +399,9 @@ These are open too:
   ([issue 2887](https://github.com/GMLC-TDC/HELICS/issues/2887)), and a killed core makes
   it stop all traffic once 1000 messages wait for that core
   ([issue 2877](https://github.com/GMLC-TDC/HELICS/issues/2877)). The phenix
-  `helics` app already passes `--disconnect_on_lost_connection` to a broker
-  that has the option, which 3.6.1 does not. When a release has it, run
+  `helics` app, and at a site of the fleet `55-cm-helics-broker.sh`, already pass
+  `--disconnect_on_lost_connection` to a broker that has the option, which 3.6.1 does
+  not. When a release has it, run
   `sim/tests/test_helics.py` with it, and test both faults again. HELICS pull
   request 2912, merged on 2026-12-17 and in no release yet, lets a federate take its
   place again. ot-sim has the settings for it at the pinned commit (`reentrant` and

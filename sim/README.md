@@ -319,7 +319,7 @@ so `plant.yaml` is unchanged.
 | `test_groundtruth.py` | The writer against a stand-in OpenSearch (template first, documents kept through an outage and a temporary error, each stored once, rejected documents logged), boolean and float values whoever wrote the command, and the event API's `starting`, `ok`, `stalled`, and `degraded` health |
 | `test_helics.py` | Federates as processes under a real HELICS broker (skipped without the `helics` package): the first values a subscriber reads, the end time, `systemctl stop`'s SIGTERM during a run and while the federation still forms, a lost federate and a lost broker in `/health`, and what a federate that comes back does to the others |
 | `test_saved.py` | A federate that is saved and loaded in the middle of its day goes on like one that never stopped, for every federate; a fresh start; a saved state that no longer fits |
-| `test_federation.py` | `cm-federation` with a real HELICS broker (skipped without the `helics` package): a killed federate, a stopped one, a lost broker, coordinator, and host; and the coordinator alone: the pauses between restarts, their limit, and a restart by hand |
+| `test_federation.py` | `cm-federation` with a real HELICS broker (skipped without the `helics` package): a killed federate, a stopped one, a lost broker, coordinator, and host; and the coordinator alone: the pauses between restarts, their limit, a restart by hand, and a federate that the experiment leaves out |
 
 ## A PLC in the offline federation
 

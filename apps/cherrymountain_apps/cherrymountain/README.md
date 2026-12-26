@@ -112,7 +112,7 @@ Host metadata, selected by `type`:
 | `guacamole` | `connections` (`ews-rdp`, `ews-ssh`), `recording` (true), `totp` (true) | Guacamole initdb SQL (salted hash only), `/etc/default/cm-guacamole` |
 | `wazuh-manager` | | With the app's `wazuh` block: the enrollment and dashboard admin passwords (`/etc/default/cm-wazuh-manager`) and the boot hook |
 | `bbmd` | | Nothing; the topology injects cm-bbmd.service and its settings from `phenix-injects/bbmd/`. Checked only (SoH: the `cm_bbmd.py` process) |
-| `ews` | | `/etc/default/cm-ews` (0600): the OpenPLC REST account `cm_plc_tool.py` uses, the same one the app creates on every PLC |
+| `ews` | | `/etc/default/cm-ews` (0600): the OpenPLC REST account `cm_plc_tool.py` uses, the same one the app creates on every PLC. At a site of the fleet also each program ZIP that the topology puts in `/opt/cherrymountain/ews/programs/`, with the plugin configuration of the site's PLC |
 
 Every topology node with a `mgmt` NIC, listed in the app or not, gets
 `/etc/cherrymountain/nftables-mgmt.nft`, `/etc/default/cm-mgmt` (its MGMT
@@ -145,7 +145,10 @@ five things:
   packaging either, so its plant dashboard has no PackTags panel.
 - A site has no program ZIPs of its own. Its PLC runs the ZIP of the `full` variant,
   under the name without the prefix (`fc-plc-cellar` runs `plc-cellar`), and the boot
-  script replaces the plugin configuration in the ZIP with the site's.
+  script replaces the plugin configuration in the ZIP with the site's. The engineer
+  uploads a ZIP as it is, so in the one on the workstation this app replaces the
+  configuration. It can do that for a PLC with a Modbus server only (`plc-cellar` is
+  one), and stops the start for another.
 - `fuxa/build_project.py` builds the FUXA project of a site from the site's tag lists.
 
 The broker of a site: the fleet has one broker for each site, and the `helics` app has
@@ -154,7 +157,10 @@ configure stops when it finds one, because two brokers on one host fail without 
 message.
 
 - The hook runs `helics_broker --name <host> --local_interface <MGMT address>
-  -f<count> --ipv4`. The count is `federate_count` in the site's `helics.json`.
+  -f<count> --ipv4`. The count is `federate_count` in the site's `helics.json`, less the
+  federates that nothing in the experiment runs: those of a node with
+  `general.do_not_boot`, and those that a `federates` list leaves out. The app logs their
+  names. The `helics` app counts the same way for the single site.
 - The broker listens on its host's MGMT address only, so a federate of another site
   cannot join it by accident.
 - A site has no `5-wait-broker.sh` of the `helics` app. The federates wait for the
@@ -581,3 +587,7 @@ open which connection, with which login, password, and TOTP key.
   process for 45 s), `helics-federation-whole` (the coordinator misses no member), and
   `simulation-running` (the event API's health is `ok`
   within four minutes, so no federate is silent).
+- The count and `helics-federation-whole` do not ask for a federate that the experiment
+  leaves out: its node has `general.do_not_boot`, or a `federates` list does not name it.
+  `/etc/default/cm-federation` tells the coordinator these names. configure writes the
+  count, so make the change before you create the experiment.

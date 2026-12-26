@@ -339,9 +339,10 @@ stops and names the line.
   still hold the plain names of the single site in messages, comments, and sample
   lines. The rules of `wazuh` match a host with the prefix of its site and without
   it. A test in `tools/netcheck/tests/test_site_set.py` lists these files.
-- The program ZIP that `ews` gets (`openplc/full/plc-cellar.zip`) holds the
-  addresses of the Front Range remote I/O. A site needs its own build of that
-  ZIP.
+- The topology of a site gives `ews` the program ZIP of `full`
+  (`openplc/full/plc-cellar.zip`), which holds the addresses of the Front Range
+  remote I/O. At pre-start the `cherrymountain` app replaces it with a ZIP of the
+  same program that has the plugin configuration of the PLC of the site.
 
 ## Outputs
 
