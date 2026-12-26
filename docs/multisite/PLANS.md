@@ -26,9 +26,10 @@
 > tunnels. Plan C adds a second hub at `ep` and a wider internet.
 >
 > On VyOS routers, a site lost 2.2 to 3.0 seconds when an uplink went silent,
-> with WireGuard and with route-based IPsec. Three times with IPsec, the site
-> lost 5.0 to 5.4 seconds. In the lab, one site had a path that crossed the
-> failed ISP inside the internet. That site lost nine seconds.
+> with WireGuard and with route-based IPsec. Before the fix of finding V9
+> ([4.5](#45-the-vpn)), some faults with IPsec cost 5.0 to 5.4 seconds. In the
+> lab, one site had a path that crossed the failed ISP inside the internet. That
+> site lost nine seconds.
 >
 > The whole range is 136 VMs. The cluster has three nodes, each with 48 cores
 > and 512 GB. On the cluster, no node carries more than 0.88 vCPUs for each
@@ -667,7 +668,7 @@ gives each tunnel a UDP port of its own, 51821 to 51825.
 | Option | Tunnels | Routing | Failover | Needs |
 |---|---|---|---|---|
 | V1: static hub and spoke | One policy-based IPsec tunnel from each site to the head office | None. The tunnel's selectors are the routes | None. A dead ISP cuts off its site | Nothing new, because phenix renders it (C6) |
-| V2: a tunnel for each uplink, BGP inside (recommended) | One route-based tunnel for each uplink of each site, to the head office. That is five in all | eBGP in every tunnel, and each site has its own private AS. The primary tunnel wins by local preference at both ends. BFD finds a dead tunnel | About 1 s in the lab for a site next to the fault. On VyOS, 2.2 to 3.0 s with the 1 s BFD interval that a VM must use. Three times on VyOS, 5.0 to 5.4 s (IPsec, the head office's uplink). A site with one uplink waits for the ISPs, which took 9 s in the lab | R1, R2, or E2 |
+| V2: a tunnel for each uplink, BGP inside (recommended) | One route-based tunnel for each uplink of each site, to the head office. That is five in all | eBGP in every tunnel, and each site has its own private AS. The primary tunnel wins by local preference at both ends. BFD finds a dead tunnel | About 1 s in the lab for a site next to the fault. On VyOS, 2.2 to 3.0 s with the 1 s BFD interval that a VM must use. Before the fix of finding V9, some faults of the head office's uplink cost 5.0 to 5.4 s with IPsec. A site with one uplink waits for the ISPs, which took 9 s in the lab | R1, R2, or E2 |
 | V3: V2 with a second hub | V2, and a tunnel for each uplink of `fc` and `cs` to a second hub at `ep`. That is eight in all. `ep` then needs its own prefix, or an endpoint on each uplink | The same, with a preference between hubs | It survives the loss of the head office's whole site | The same, and more policy to get wrong |
 | V4: full mesh | A tunnel between every two sites, for each uplink pair | The same | Sites reach each other directly | The most tunnels and the least reason. Brewery sites talk to the head office, not to each other |
 
@@ -794,10 +795,10 @@ point-to-point interface.
 | What a defender sees | IKE and ESP. The defender sees the proposals, the SPIs, and each rekey (a `CREATE_CHILD_SA` exchange). IKE encrypts the identities, and here they are the endpoint addresses anyway | One UDP port, and nothing to parse |
 | Endpoints | The configuration fixes them, once MOBIKE is off. VyOS leaves it on, and `disable-mobike` turns it off | They roam. The endpoint of a peer becomes whatever address its last packet came from. The mark pin makes that harmless |
 | A tunnel tied to its uplink | By its source address. A rule sends that address to the uplink's table | By a mark on the tunnel's packets |
-| After a minute of silence | The IKE SA is still there (IKEv2 retransmits for about 165 s), and traffic returns with BGP | The same. There is nothing to renegotiate |
-| After 200 s of silence | The site gave the peer up, and its VTI was down. When both ends opened tunnels, the site was back on the primary tunnel 36 s and 20 s after the repair. When the head office only answered, it was back 27 to 62 s after the repair (five runs) | Back 8 or 9 s after the repair, seven times |
+| After a minute of silence | With strongSwan's own retry schedule, the IKE SA was still there (IKEv2 retransmits for about 165 s), and traffic returned with BGP. With the shorter schedule of D21, a site gives the peer up 24 to 34 s after the silence starts, and opens a new SA after the repair. This is computed from the timers. No run had a minute of silence with that schedule | The traffic returns with BGP. There is nothing to renegotiate |
+| After 200 s of silence | The site gave the peer up, and its VTI was down. With strongSwan's own schedule, the site was back on the primary tunnel 36 s and 20 s after the repair when both ends opened tunnels, and after 27 to 62 s when the head office only answered (five runs). With the schedule of D21, it was back after 10 s (run 41) | Back 8 or 9 s after the repair, seven times |
 | Known problem on VyOS | An open bug leaves a VTI down after its peer reconnects ([T9154](https://vyos.dev/T9154), not fixed on 2026-11-21). The bug did not show, and the VTI came back. With one IKE group for both ends, the head office opens tunnels too. In that case, a tunnel once had two IKE SAs after the long silence. When the head office only answered, the tunnel had one | None found |
-| Configuration at a site, as VyOS commands | 93 | 66 |
+| Configuration at a site, as VyOS commands | 182 to 225 | 152 to 187 |
 | Evidence | Seven passing runs on VyOS (28 of 28, 29 of 29 three times, 30 of 30 twice, then 39 of 39) | The lab with wireguard-go. Also six passing runs on VyOS after the head office's fix (29 of 29 three times, 30 of 30 twice, then 39 of 39) |
 
 Decided (D3): route-based IPsec between the sites, and WireGuard stays the
@@ -808,11 +809,12 @@ more quickly, and it is one configuration value away. The generator writes
 either tunnel from the same model, as `vyos_sketch.py` does.
 
 The head office only answers IKE (`close-action none`), so that a tunnel has
-one SA. The price is a slower return from a long outage. The return took 27
-to 62 s in the five runs that had this configuration, against 20 s and 36 s.
+one SA. With strongSwan's own retry schedule, the price was a slower return from
+a long outage. The return took 27 to 62 s in five runs, against 20 s and 36 s when
+both ends opened tunnels.
 
-A review found a second price. When a head office restarts, every site holds
-a dead SA until the site's dead-peer detection gives up, after about 175 s.
+A review found a second price of that schedule. When a head office crashes, every
+site holds a dead SA until the site's dead-peer detection gives up, after about 175 s.
 When strongSwan gets an IKE message for an SA that it does not know, it drops
 the message and does not answer. The kernel drops ESP for an unknown SPI
 without a word. Thus nothing tells the site sooner.
@@ -831,12 +833,16 @@ the tunnels, the site lost 59.2 to 66.0 s in three runs, which is the boot of
 the router. But each tunnel had two IKE SAs from the start, and `fc-a` had
 five after the restart. WireGuard lost 48.4 to 60.2 s in four runs.
 
-| | Only the site opens (today's configuration) | Both ends open |
-|---|---|---|
-| Loss when the head office restarts | 88 s, four times | 59 to 66 s, three times |
-| Loss when the head office crashes | 168 s, once | 63 s, once |
-| Return after 200 s of silence | 27 to 62 s | 20 s and 36 s |
-| IKE SAs for each tunnel | 1, at each point of the run | 2 from the start, then 3, then 5 for `fc-a` |
+The table has two retry schedules. The first two columns are strongSwan's own, which
+the runs before run 41 had. The last column is the configuration of `wan.yaml` now
+(D21, below).
+
+| | Only the site opens, strongSwan's schedule | Both ends open, strongSwan's schedule | Only the site opens, three tries from 2 s (run 41) |
+|---|---|---|---|
+| Loss when the head office restarts | 88 s, four times | 59 to 66 s, three times | 60.2 s |
+| Loss when the head office crashes | 168 s, once | 63 s, once | 57.8 s |
+| Return after 200 s of silence | 27 to 62 s | 20 s and 36 s | 10 s |
+| IKE SAs for each tunnel | 1, at each point of the run | 2 from the start, then 3, then 5 for `fc-a` | 1, at each point of the run |
 
 A clean reboot is the easy case. It stops strongSwan, which sends a DELETE for
 each IKE SA. The site then drops its SA at once and tries again after 4, 7,
@@ -1329,7 +1335,7 @@ keeps each VM that `schedules` already names. What follows:
 | BGP at a brewery | None | Every site edge, inside the tunnels. The head office also with its ISPs | The same |
 | VPN | V1: policy-based IPsec to the head office | V2: a route-based IPsec tunnel per uplink, BGP and BFD | V3: V2 with a second hub at `ep` |
 | Tunnel end | `fw-edge`, as phenix renders it | E1 (`fw-edge`, with R1), which ran on VyOS in CI, or E2 | The same |
-| Failover | None | 2.2 to 3.0 s next to the fault on VyOS, and three times 5.0 to 5.4 s. For a site with one uplink, the ISPs' hold time (9 s in the lab, not run on VyOS) | The same, and the head office's site can fail |
+| Failover | None | 2.2 to 3.0 s next to the fault on VyOS, and in some faults 5.0 to 5.4 s before the fix of finding V9. For a site with one uplink, the ISPs' hold time (9 s in the lab, not run on VyOS) | The same, and the head office's site can fail |
 | Monitoring | Central | A sensor at each of the other three sites (D7) | The same |
 | Changes to phenix | None | R1 (or none, with E2) | The same |
 | New images | None | A sensor image | An internet image, a sensor image |
@@ -1805,7 +1811,9 @@ The outages in the next table are those of runs 24 to 33.
   The VTI came back after 36 s and 20 s with both ends opening tunnels. It
   came back after 27 to 62 s (five runs) with the head office only answering.
   That mode leaves one SA for a tunnel and is what the sketch has now. T9154
-  did not show.
+  did not show. These runs had the retry schedule of strongSwan. With the schedule
+  of D21, IKE gives a silent peer up after about 24 s, and the VTI came back after
+  10 s in run 41 ([4.5](#45-the-vpn)).
 - The VyOS image needed a fix to build. The tool vyos-build renamed its kernel
   package and its rolling images. The images repository's script then asked
   for a package and a directory that do not exist.
