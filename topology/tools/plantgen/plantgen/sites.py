@@ -18,7 +18,7 @@ from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from plantgen.model import PlantError, PlantFile, read_yaml
+from plantgen.model import InitialStateSpec, PlantError, PlantFile, read_yaml
 from plantgen.model import load_file as load_plant
 
 #: plant/sites.yaml and wan/wan.yaml
@@ -128,6 +128,9 @@ class SiteSpec(_Entry):
     #: HELICS key -> its value at this site, for an input whose publisher the site
     #: does not have. `plantgen.fleet` refuses any other key.
     input_defaults: dict[str, float] = Field(default_factory=dict)
+    #: Vessel -> the fields of its initial state that the site has in place of
+    #: those of the variant `full`.
+    initial_state: dict[str, InitialStateSpec] = Field(default_factory=dict)
 
     @property
     def name(self) -> str:

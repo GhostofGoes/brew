@@ -6,8 +6,8 @@
 # plant/generated/fleet/<code>/ (tools/plantgen/plantgen/fleet.py).
 #
 # The values are those that the site-profiles spike ran (spikes/site-profiles),
-# but for `staff`, `input_defaults`, and `wording`, which came later. A test compares
-# the two.
+# but for `staff`, `input_defaults`, `initial_state`, and `wording`, which came later.
+# A test compares the two.
 #
 # code:        the site's prefix on hostnames (`ep-historian`) and, in capitals,
 #              on VLAN aliases (`EP-OPS`).
@@ -53,6 +53,8 @@
 #              wrong for the site (`fc` pours beer with no packaging hall).
 #              plantgen refuses a key that a federate of the site publishes, and
 #              one that no federate of the site reads.
+# initial_state: by a vessel: the fields of its state at the start that the site has
+#              in place of those of plant.yaml's variant `full`.
 sites:
 - code: fr
   index: 0
@@ -143,10 +145,16 @@ sites:
     # night. Two double brews a week fill two fermenters of 30 bbl. The crew racks
     # 93 % of each and dumps the yeast: 55.8 bbl, or 1,730 gal, in the 10,080 min of
     # a week are 0.172 gal/min. The draw is 5 % above that, so that the stock in the
-    # cellar goes down in time and a brew day finds an empty fermenter.
+    # cellar goes down in time and each of the two brew days finds an empty fermenter.
     packaging/beer.draw_gpm: 0.18
     # No packaging hall, and no machine in it that needs compressed air.
     packaging/air.demand_scfm: 0.0
+  # The serving tank is almost empty at the start. The taps need two days to pour what
+  # the whole plant starts with (70 %), and until then the crew frees no fermenter: a
+  # brew that an operator adds to the first brew day waited for one until Friday, and
+  # the brews of Monday then waited too.
+  initial_state:
+    BBT202: {level_pct: 12}
   uplinks:
   - {isp: shadecast, address: 203.0.113.10/30}
   - {isp: marmot, address: 198.18.102.2/30}

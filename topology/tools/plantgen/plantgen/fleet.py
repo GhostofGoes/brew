@@ -88,6 +88,7 @@ def site_plant(site: SiteSpec, plant: PlantFile, wan: dict[str, Any]) -> PlantFi
         variant = _variant(site, doc)
         _leave_out(doc, variant)
         _input_defaults(site, doc)
+        _initial_state(site, variant)
         _clocks(site, doc, variant, wan)
         _snapshot(doc, variant)
         _wording(site, doc)
@@ -308,6 +309,24 @@ def _input_defaults(site: SiteSpec, doc: PlantFile) -> None:
             raise PlantError(f"{where}: no federate of the site reads that key")
         for entry in readers:
             entry.default = value
+
+
+def _initial_state(site: SiteSpec, variant: VariantSpec) -> None:
+    """The vessels that start in another state at the site than in the whole plant.
+
+    A site gives only the fields that differ, so a tank keeps its phase, its
+    temperature, and its CO2 when the site gives it another level.
+    """
+    state = variant.sim.initial_state
+    for unit, own in site.initial_state.items():
+        if unit not in state:
+            raise PlantError(
+                f"initial_state {unit}: variant {BASE_VARIANT} gives no such vessel "
+                f"a state; have {sorted(state)}"
+            )
+        state[unit] = state[unit].model_copy(
+            update=own.model_dump(include=own.model_fields_set)
+        )
 
 
 def _clocks(

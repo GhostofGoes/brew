@@ -45,6 +45,8 @@ have. It also gives where the hosts of each VLAN go, the uplinks, the time
 source, and the staff accounts of the site's own jump host (`staff`).
 `input_defaults` gives the value of an input of the simulation whose federate the
 site does not have, where the `default` of `plant.yaml` is wrong for the site.
+`initial_state` gives the fields of a vessel's state at the start that differ from
+those of the variant `full`.
 
 The site's `title` starts with its short name, up to the colon. plantgen writes
 the short name to `site_name` in the site's `tags.json`, and the screens of the
@@ -60,6 +62,7 @@ entry does not fit.
 | Wording | A word or a phrase that no description of the site has |
 | Addresses | Two hosts with one address after two VLANs merge. The message tells you to give a move a `shift`. Two entries that go to one VLAN with different subnets or gateways |
 | Gateways | A gateway that is not a router, or that has no interface on its network. A subnet that is not IPv4 |
+| `initial_state` | A vessel that has no state in the variant `full` |
 | `input_defaults` | A key that a federate of the site publishes, because the value would have no effect. A key that no federate of the site reads |
 | Alarm texts | An alarm of the site whose cause, consequence, or action names a host that the site does not have |
 | Staff accounts | An account that the site has two times. Staff accounts at a site without `dmz-jump` or `ews`, or at a site with the `remote` module, where the jump host is the vendor's |

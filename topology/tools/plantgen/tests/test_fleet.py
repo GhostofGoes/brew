@@ -18,6 +18,7 @@ from plantgen import checks, fleet, injects, render, sites, topology
 from plantgen.allocate import allocate
 from plantgen.cli import DEFAULT_PLANT, generate_site, main, render_checked
 from plantgen.model import (
+    InitialStateSpec,
     NtpHost,
     NtpSource,
     Plant,
@@ -279,6 +280,30 @@ def test_a_site_gives_no_value_to_an_input_that_has_a_publisher_or_no_reader(
             PlantError, match=f"site {code}: input_defaults {key}: {reason}"
         ):
             fleet.site_plant(site, plant_file, wan)
+
+
+def test_the_pub_starts_with_a_serving_tank_that_is_almost_empty(
+    site_files: dict[str, dict[str, str]],
+    specs: dict[str, sites.SiteSpec],
+    plant_file: PlantFile,
+    wan: dict[str, Any],
+) -> None:
+    """The other fields of the tank, and the other vessels, are those of `full`."""
+    whole = {
+        unit: state.model_dump(exclude_none=True)
+        for unit, state in plant_file.variants["full"].sim.initial_state.items()
+    }
+    for code, files in site_files.items():
+        state = _helics(files)["federates"]["cellar"]["sim"]["initial_state"]
+        want = copy.deepcopy(whole)
+        if code == "fc":
+            want["BBT202"]["level_pct"] = 12.0
+        assert state == want, code
+    site = specs["fc"].model_copy(
+        update={"initial_state": {"BBT203": InitialStateSpec(level_pct=12.0)}}
+    )
+    with pytest.raises(PlantError, match="site fc: initial_state BBT203: .*BBT201"):
+        fleet.site_plant(site, plant_file, wan)
 
 
 def test_the_networks_of_each_layout(plants: dict[str, Plant]) -> None:
