@@ -275,7 +275,9 @@ Facts about the published images:
   names in `images/cm-sim.yml`.
 - `cm-sensor`: the workflow also publishes the image of the Malcolm sensor of
   a site ([The multi-site variant](#the-multi-site-variant-fleet)). The three
-  variants of the table do not use it.
+  variants of the table do not use it. The published build can be older than the
+  first-boot files of a sensor. [images/README.md](images/README.md#cm-sensor) has the
+  state.
 
 The `miniccc` of an image can be from another version than your minimega. The
 description on the package page of the image names its version. minimega then
@@ -497,12 +499,15 @@ More about the tunneler and the phenix page:
   shell on a VM.
 
 Every Linux VM that is built from the images of the range logs in as `root`
-with no password on its console. Two VMs are different:
+with no password on its console. These VMs are different:
 
 - On `ews`, the password of root is locked. Its desktop logs in as `root`
   automatically, but a text console does not.
 - soc-purple is the upstream Kali Purple image. The range does not set its
   console login.
+- The routers run VyOS. Log in as `vyos` with the password `vyos`. This is the
+  default of VyOS, and the range does not change it. `sudo` asks for no password.
+  Nobody tried this login on the published image yet.
 
 Without the tunneler, each open forward is also on a random port of the phenix host.
 The column `LISTENS ON` of the same command shows the host and the port. The port
@@ -1241,10 +1246,10 @@ are missing or did not run:
 - The `cherrymountain` app did not run for a site on VMs. The app
   ([apps/README.md](apps/README.md)) has a `site` key for the files of a site,
   and its tests run each stage of the app on the four sites.
-- The sensor did not boot with its first-boot files. The image
-  `cm-sensor.qc2` is published
-  ([with an older Malcolm](images/README.md#cm-sensor) than its recipe), and the
-  files are in `topology/phenix-injects/sensor/`.
+- The sensor did not boot with its first-boot files, which are in
+  `topology/phenix-injects/sensor/`. The published build of the image
+  `cm-sensor.qc2` can be older than these files
+  ([images/README.md](images/README.md#cm-sensor)).
   A site with a sensor has no Malcolm of its own, so the sensor of a site alone
   stays idle. One of its health checks confirms that.
 - The scenario of `fr` has no `wireguard` app, because the vendor's workstation is on
@@ -1323,8 +1328,8 @@ Before you start, make sure that the phenix host has these items:
    ISPs. The edge of each other site must have a BGP session in each of its
    tunnels.
 
-5. To examine a router, open its console in the phenix UI
-   ([step 8](#8-connect-from-your-own-computer)) and run a command in it:
+5. To examine a router, open its console in the phenix UI and log in as `vyos`
+   ([step 8](#8-connect-from-your-own-computer)). Then run a command in it:
 
    | To see | Command in the router |
    |---|---|
@@ -1578,8 +1583,9 @@ has the full list.
   - FUXA can write to the brewhouse PLC over OPC UA.
   - Wazuh takes the `admin` password from `secrets.json`.
   - The drops of the firewalls reach Wazuh. The script that turns the logging
-    of the routers on never ran on VyOS. Run `cat /tmp/cm-vyos-config.done` on a
-    router. An empty file means that VyOS took and committed every step. A file
+    of the routers on never ran on VyOS. Run `cat /tmp/cm-vyos-config.done` on the
+    console of a router ([step 8](#8-connect-from-your-own-computer) has the login).
+    An empty file means that VyOS took and committed every step. A file
     with text lists the steps that failed. No file means that the commit
     failed, or that the script did not run.
 - The packaging line does not run every day. A shift packages one tank of beer,

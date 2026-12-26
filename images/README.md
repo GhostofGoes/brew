@@ -575,12 +575,13 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   downloads 2.7 GB from `ghcr.io`.
 - **Used by:** `ep-sensor`, `cs-sensor`, and `fc-sensor`.
 - **Pinned versions:** those of `cm-malcolm`.
-- **Not run yet:** Malcolm in this image, and the first-boot files. The image built in
-  CI on 2026-11-25, with Malcolm 26.10.0 (3.8 GiB as a compressed qcow2). It booted
-  there, and miniccc registered after 52 s. The recipe with Malcolm 26.12.1 built in
-  CI on 2026-12-26 (3.4 GiB), for a pull request. That image did not boot, and it is
-  not published. The published one has the tag `feat-multisite` and Malcolm 26.10.0.
-  It has no tag `latest` until this recipe is on `main`.
+- **Not run yet:** Malcolm in this image, and the first-boot files. CI built the image
+  with Malcolm 26.10.0 on 2026-11-25 (3.8 GiB as a compressed qcow2) and booted it, and
+  miniccc registered after 52 s. CI built the recipe with Malcolm 26.12.1 on
+  2026-12-26 (3.4 GiB), for a pull request. Nobody booted that image, and it is not
+  published. The published one is of 2026-11-28. It has the tag `feat-multisite` and
+  Malcolm 26.10.0, and it does not fit the present first-boot files, which are for
+  26.12.1. It has no tag `latest` until this recipe is on `main`.
 
 ## cm-wazuh
 
