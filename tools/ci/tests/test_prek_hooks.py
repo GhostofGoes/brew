@@ -65,6 +65,13 @@ READERS: dict[str, tuple[str, ...]] = {
     "topology/plant/generated/fleet/fc/tags.json": ("cm-fuxa-batch-tests", "cm-app-tests"),
     "spikes/site-profiles/profiles.py": ("cm-plantgen-tests",),
     "spikes/wan-bgp/netns_lab.py": ("cm-wangen-tests",),
+    # The driver of the VyOS job, and what it imports, applies, and runs in. It runs by hand only.
+    "spikes/wan-bgp/vyos_ci.py": ("cm-wangen-tests",),
+    "spikes/wan-bgp/patches/vrouter-bgp.brew.patch": ("cm-wangen-tests",),
+    "spikes/wan-bgp/vyos-sketch/fc-fw-edge.set": ("cm-wangen-tests",),
+    "spikes/ci/vmlab.py": ("cm-wangen-tests", "cm-ci-tests"),
+    "topology/tools/plantgen/plantgen/wgkeys.py": ("cm-wangen-tests", "cm-plantgen-tests"),
+    ".github/workflows/spikes.yml": ("cm-wangen-tests", "cm-ci-tests"),
     "topology/plant/generated/full/registers.json": ("cm-soc-tests", "cm-sim-tests", "cm-fuxa-batch-tests"),
     # The browser test shows the plant of the offline harness, not a recorded one.
     "topology/plant/generated/full/helics.json": ("cm-sim-tests", "cm-viz-tests", "cm-viz-browser-tests"),
