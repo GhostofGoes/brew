@@ -85,6 +85,7 @@ def site_plant(site: SiteSpec, plant: PlantFile, wan: dict[str, Any]) -> PlantFi
         doc = plant.model_copy(deep=True)
         variant = _variant(site, doc)
         _leave_out(doc, variant)
+        _input_defaults(site, doc)
         _clocks(site, doc, variant, wan)
         _snapshot(doc, variant)
         _zones(site, doc)
@@ -278,6 +279,31 @@ def _inherit_fuxa_sources(doc: PlantFile, hosts: set[str]) -> None:
                 tags = list(dict.fromkeys([*narrow.tags, *tags]))
             write = source.write or is_bas_front_end(gone)
             heir.fuxa.append(FuxaSource(host=source.host, tags=tags, write=write))
+
+
+def _input_defaults(site: SiteSpec, doc: PlantFile) -> None:
+    """The site's own values for the inputs that no federate of the site publishes.
+
+    plant.yaml has one default for each input, for every plant that has no
+    publisher of it. The pub's is another one for the beer that leaves its cellar:
+    0 is right for `ci`, a slice in which nothing is brewed, and at the pub it
+    keeps each fermenter full after the first brew day.
+    """
+    for key, value in site.input_defaults.items():
+        where = f"input_defaults {key}"
+        publisher = key.split("/", maxsplit=1)[0]
+        if publisher in doc.federates:
+            raise PlantError(f"{where}: its federate {publisher} publishes that key")
+        readers = [
+            entry
+            for federate in doc.federates.values()
+            for entry in federate.inputs
+            if entry.key == key
+        ]
+        if not readers:
+            raise PlantError(f"{where}: no federate of the site reads that key")
+        for entry in readers:
+            entry.default = value
 
 
 def _clocks(

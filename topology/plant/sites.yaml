@@ -39,6 +39,11 @@
 #              RDP and SSH connections to the site's workstation, and a local
 #              account there. The app makes new passwords and keys for each
 #              experiment. The site needs `dmz-jump` and `ews`.
+# input_defaults: by a HELICS key: the value of an input of the simulation whose
+#              federate the site does not have, where plant.yaml's `default` is
+#              wrong for the site (`fc` pours beer with no packaging hall).
+#              plantgen refuses a key that a federate of the site publishes, and
+#              one that no federate of the site reads.
 sites:
 - code: fr
   index: 0
@@ -120,6 +125,15 @@ sites:
     BAS: {vlan: PLANT, subnet: 10.20.10.0/24, shift: 30, gateway: fw-edge}
   # The pub has no ot-svc: its clocks follow the SCADA host.
   time_server: scada-fuxa
+  input_defaults:
+    # The taps and the kegs that the pub fills by hand take what it brews, day and
+    # night. Two double brews a week fill two fermenters of 30 bbl. The crew racks
+    # 93 % of each and dumps the yeast: 55.8 bbl, or 1,730 gal, in the 10,080 min of
+    # a week are 0.172 gal/min. The draw is 5 % above that, so that the stock in the
+    # cellar goes down in time and a brew day finds an empty fermenter.
+    packaging/beer.draw_gpm: 0.18
+    # No packaging hall, and no machine in it that needs compressed air.
+    packaging/air.demand_scfm: 0.0
   uplinks:
   - {isp: shadecast, address: 203.0.113.10/30}
   - {isp: marmot, address: 198.18.102.2/30}

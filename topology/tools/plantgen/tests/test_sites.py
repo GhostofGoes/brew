@@ -64,6 +64,9 @@ def test_sites_yaml_equals_the_spikes_profiles(
         assert theirs.pop("drop_units") == {}
         # The spike ran no account of the company's staff (decision K5a).
         ours.pop("staff")
+        # The spike generated the sites and stepped no plant. The pub's beer that
+        # nobody drew showed only in a run (sim/tests/test_sites.py).
+        ours.pop("input_defaults")
         for key in ("modules", "extra_hosts", "drop_areas", "drop_hosts"):
             theirs[key] = list(theirs[key])
         assert ours == theirs

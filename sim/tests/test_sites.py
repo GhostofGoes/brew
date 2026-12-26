@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from cherrymountain_sim.federate import HelicsConfig
+from cherrymountain_sim.brewhouse import BrewhouseFederate
+from cherrymountain_sim.cellar import BREWS_PER_FV, LITERS_PER_GAL
+from cherrymountain_sim.federate import CellarFederate, HelicsConfig, build
 from cherrymountain_sim.local import LocalFederation
 from cherrymountain_sim.simctl import EVENT_TARGETS, EventApi
 from cherrymountain_sim.weather import WeatherFederate
@@ -112,3 +114,44 @@ def test_a_kpi_that_nobody_at_the_site_can_give_is_null(code: str) -> None:
         api.close()
     assert {key for key, value in kpis.items() if value is None} == NO_KPIS[code]
     assert kpis["batches_completed"] == 0 and kpis["cip_runs_verified"] == 0
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_the_beer_leaves_the_cellar_and_frees_a_fermenter(code: str) -> None:
+    """With no packaging federate nobody drew beer at the pub: each fermenter stayed full
+    after the first brew day, and the next brew had nowhere to go. The state here is the
+    one after a brew day: no fermenter is empty, and the serving tank is almost low."""
+    cfg = config(code)
+    assert cfg.clock is not None
+    cfg.clock.start = "2026-07-16T06:00:00-06:00"  # the start of a packaging shift
+    vessels = cfg.federates["cellar"].sim["initial_state"]
+    beer = {"phase": "fermenting", "sim_hours": 300.0, "temp_f": 34.0, "spund_sp_psig": 12.0}
+    vessels.update({unit: dict(beer) for unit in vessels if unit.startswith("FV")})
+    vessels["BBT201"].update(level_pct=93.0, co2_vol=2.6)
+    vessels["BBT202"].update(level_pct=10.5)
+    lf = LocalFederation(cfg)
+    cellar = lf.feds["cellar"]
+    assert isinstance(cellar, CellarFederate)
+    lf.step(10.0)
+    assert cellar.output_value("knockout.path_open") == 0.0
+    for _ in range(9 * 360):
+        lf.step(10.0)
+        if cellar.output_value("knockout.path_open") == 1.0:
+            break
+    empty = [unit for unit, fv in cellar.cellar.fermenters.items() if not fv.filled and fv.clean]
+    assert len(empty) == 1, cellar.crew.truth()
+    assert cellar.crew.truth()["racked_bbl"] == pytest.approx(27.9, abs=0.1)
+
+
+def test_the_pub_pours_what_it_brews() -> None:
+    """A draw below the average of its brewing fills the cellar sooner or later. One far
+    above it empties the cellar, and the pub has no beer for days."""
+    cfg = config("fc")
+    brewhouse, cellar = build(cfg, "brewhouse"), build(cfg, "cellar")
+    assert isinstance(brewhouse, BrewhouseFederate) and isinstance(cellar, CellarFederate)
+    days = brewhouse.settings
+    fermenters = len(days.brew_weekdays) * days.brews_per_day / BREWS_PER_FV
+    volume_l = cellar.cellar.fermenters["FV101"].cfg.volume_l
+    beer_l = fermenters * volume_l * (1.0 - cellar.crew.settings.rack_leave_pct / 100.0)
+    poured_l = cellar.cellar.env.beer_draw_gpm * LITERS_PER_GAL * 7 * 24 * 60
+    assert 1.0 <= poured_l / beer_l <= 1.1

@@ -121,6 +121,9 @@ class SiteSpec(_Entry):
     uplinks: list[Uplink] = Field(min_length=1)
     sensor: bool = True
     staff: list[Staff] = Field(default_factory=list, max_length=MAX_STAFF)
+    #: HELICS key -> its value at this site, for an input whose publisher the site
+    #: does not have. `plantgen.fleet` refuses any other key.
+    input_defaults: dict[str, float] = Field(default_factory=dict)
 
     @property
     def one_firewall(self) -> bool:

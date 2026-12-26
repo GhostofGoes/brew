@@ -30,6 +30,8 @@ from plantgen.render import render_all
 
 FLEET: Path = DEFAULT_PLANT.parent / "generated" / fleet.DIRECTORY
 CODES: list[str] = ["fr", "ep", "cs", "fc"]
+#: What the pub pours from its serving tank (sites.yaml, `input_defaults` of `fc`).
+PUB_DRAW_GPM: float = 0.18
 #: The five federate keys of plant.yaml that a slice does not get.
 CELLAR_OUTPUTS: set[str] = {"cellar/co2.draw_slpm", "cellar/beer.supply_psia"}
 CELLAR_INPUTS: set[str] = {
@@ -229,20 +231,54 @@ def test_the_brewpub_has_three_plcs_on_one_flat_network(
     }
 
 
-def test_a_site_without_an_area_takes_the_defaults_of_its_federate(
+def test_an_input_that_nobody_publishes_at_a_site_has_a_value_chosen_for_it(
     site_files: dict[str, dict[str, str]],
 ) -> None:
-    """No packaging at `fc`: nobody draws beer. No power at `cs`: the buses are live."""
-    fc, cs = _helics(site_files["fc"]), _helics(site_files["cs"])
-    assert fc["federates"]["cellar"]["input_defaults"] == {
-        "packaging/beer.draw_gpm": 0.0,
-        "power/bus.mcc1.energized": 1.0,
+    """No packaging at `fc`: the pub pours its beer, and no hall uses compressed air.
+    No power at `cs` and `fc`: the buses are live.
+
+    The list is whole, so another constant in place of a federate is a decision."""
+    buses: dict[str, set[str]] = {}
+    chosen: dict[str, dict[str, float]] = {}
+    for code, files in site_files.items():
+        for name, federate in _helics(files)["federates"].items():
+            for key, value in federate["input_defaults"].items():
+                if key.startswith("power/bus."):
+                    assert value == 1.0, (code, name, key)
+                    buses.setdefault(code, set()).add(name)
+                else:
+                    chosen.setdefault(code, {})[f"{name}: {key}"] = value
+    assert buses == {
+        "cs": {"cellar", "brewhouse", "utilities", "packaging", "building"},
+        "fc": {"cellar", "brewhouse", "utilities", "building"},
     }
-    assert fc["federates"]["utilities"]["input_defaults"]["power/bus.msb.energized"]
-    assert "packaging" in cs["federates"] and "power" not in cs["federates"]
-    assert cs["federates"]["packaging"]["input_defaults"] == {
-        "power/bus.pkg.energized": 1.0
+    assert chosen == {
+        "fc": {
+            "cellar: packaging/beer.draw_gpm": PUB_DRAW_GPM,
+            "utilities: packaging/air.demand_scfm": 0.0,
+            "utilities: packaging/co2.draw_slpm": 0.0,
+            "building: packaging/co2.draw_slpm": 0.0,
+        }
     }
+
+
+def test_a_site_gives_no_value_to_an_input_that_has_a_publisher_or_no_reader(
+    plant_file: PlantFile, specs: dict[str, sites.SiteSpec], wan: dict[str, Any]
+) -> None:
+    published = "its federate packaging publishes that key"
+    unread = "no federate of the site reads that key"
+    for code, key, reason in (
+        ("fr", "packaging/beer.draw_gpm", published),
+        ("cs", "packaging/beer.draw_gpm", published),
+        ("fc", "packaging/beer.draw_gph", unread),
+        # The bus of the packaging hall, which only the packaging federate follows.
+        ("fc", "power/bus.pkg.energized", unread),
+    ):
+        site = specs[code].model_copy(update={"input_defaults": {key: 0.2}})
+        with pytest.raises(
+            PlantError, match=f"site {code}: input_defaults {key}: {reason}"
+        ):
+            fleet.site_plant(site, plant_file, wan)
 
 
 def test_the_networks_of_each_layout(plants: dict[str, Plant]) -> None:
