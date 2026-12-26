@@ -487,8 +487,9 @@ def test_kpis_of_a_simulation_that_does_not_run_are_not_available(
     sim_time: str | None,
     reason: str,
 ) -> None:
-    """The API answers with zeros before the first step and with the last
+    """The API answers with nulls before the first step and with the last
     values after a stall: neither describes the plant now."""
+    figure: int | None = 3 if sim_time else None
     monkeypatch.setattr(
         simctl,
         "resolve",
@@ -499,13 +500,31 @@ def test_kpis_of_a_simulation_that_does_not_run_are_not_available(
     monkeypatch.setattr(
         simctl.EventApi,
         "kpis",
-        lambda self: {"sim_time": sim_time, "batches_completed": 0, "energy_kwh": 0.0},
+        lambda self: {
+            "sim_time": sim_time,
+            "batches_completed": figure,
+            "energy_kwh": figure,
+        },
     )
     monkeypatch.setattr(simctl.EventApi, "health", lambda self: health)
     got = kpi.read(MagicMock(), "sim-ctl", 8081, 1.0)
     assert (got.available, got.reason, got.sim_time) == (False, reason, sim_time)
     assert got.batches is None
     assert got.compliance is None
+
+
+def test_a_figure_that_a_site_cannot_give_stays_null() -> None:
+    """The event API sends null for the energy and the genset of a site without
+    on-site power, and for the packaging of the brewpub. From its zeros came
+    0 kWh for each barrel, and 100 test hours left for a genset that is not there."""
+    no_power = kpi.derive(kpi.SimKpis(bottles_packaged=0, kegs_packaged=40), "now")
+    assert no_power.packaged_bbl == 20.0
+    assert no_power.energy_kwh is None
+    assert no_power.kwh_per_bbl is None
+    assert no_power.compliance is not None
+    assert no_power.compliance.genset_test_hours_left is None
+    pub = kpi.derive(kpi.SimKpis(batches_completed=4), "now")
+    assert (pub.batches, pub.packaged_bbl) == (4, None)
 
 
 def test_kpis_json_round_trip() -> None:
