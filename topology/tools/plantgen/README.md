@@ -147,7 +147,8 @@ A site does not have these parts yet. Later steps of the plan add them:
 - The entries of the hosts of the internet in the app blocks. Examples are
   the DNP3 client `utility-derms` and each SoH flow that crosses the internet.
 - The flows between sites. An example is the Wazuh agents of `ep`, which
-  report to `fr-wazuh`.
+  report to `fr-wazuh`. Only the flows of a sensor to and from `fr-malcolm` exist:
+  netcheck puts their rules into the scenario of each site.
 - The values that differ between sites in the simulation. Examples are the
   elevation, the weather file, and the tariff.
 
@@ -171,7 +172,7 @@ host or an address follow the plant description of the site.
 | Field of a node | What it becomes |
 |---|---|
 | `general.hostname`, `delay.c2` | The name of the host at the site. A node does not wait for a host that the site does not have |
-| `general.description`, the `description` of an injection | The same text, with the prefix of the site on each hostname |
+| `general.description`, the `description` of an injection | The same text, with the prefix of the site on each hostname. Three texts are different. The one of the edge firewall names its uplinks, NAT, and the VPN, and at `cs` and `fc` that it is the only firewall. The WireGuard gateway and the script of the routers do not name the DNAT of the vendor and the IPsec of the utility, which no site has yet |
 | `network.interfaces` | The interfaces of the plant description. A router names them `eth0`, `eth1`, and so on. The gateway is the address of the router of the VLAN |
 | `dns` of an interface | The address of `ot-svc` at the site. At `fc`, which has no `ot-svc`, it is the gateway. The office PC asks the host of the internet, `198.18.110.11` in `topology/wan/wan.yaml`, from which it also takes its time. The edge drops the requests until the rules for the internet exist |
 | `network.routes` | The edge firewall and the DMZ hosts get a route to each network behind the OT firewall. The OT firewall gets a default route through the edge. At `fr`, the jump host gets a route to the WireGuard network |
@@ -195,7 +196,8 @@ host or an address follow the plant description of the site.
 - Across the four files, no hostname and no address occurs twice. Each VLAN
   alias has one subnet.
 
-A topology file is not a finished site. The header of each file says so.
+A topology file is not a finished site. The header of each file says so, and it
+names the conduits that the site does not have yet.
 
 - The firewall rulesets are not in the topology file. They are in
   `topology/phenix-configs/scenario-site-<code>.yml`, for the conduits inside the site
@@ -292,7 +294,7 @@ stops and names the line.
 
 | File under `topology/phenix-injects/` | What the copy of a site sets |
 |---|---|
-| `vrouter/cm-vyos-config.sh` | The names of the routers of the site. The script drops the prefix of the site from the hostname. Then its steps for `fw-edge` and `fw-ot` apply. The copy does not have the step for the IPsec of the utility |
+| `vrouter/cm-vyos-config.sh` | The names of the routers of the site. The script drops the prefix of the site from the hostname. Then its steps for `fw-edge` and `fw-ot` apply. The copy does not have the step for the IPsec of the utility, and its header does not describe that step |
 | `bbmd/ot-svc.env`, `bbmd/bas-bbmd.env` | The address of the BBMD, and the table with the addresses of both BBMDs |
 | `ot-svc/dnsmasq-plant.conf` | The address that the name server listens on |
 | `ot-svc/plant.hosts` | The whole file: each address of each node of the site, but none on MGMT, which the plant's DNS does not show |
