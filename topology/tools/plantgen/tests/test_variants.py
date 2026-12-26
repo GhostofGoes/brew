@@ -481,9 +481,25 @@ def test_soh_flows(full_files: dict[str, str]) -> None:
     assert ("scada-fuxa", "bas-vent|IF0", "udp", 47808) in flows
     assert ("dmz-jump", "ews|IF0", "tcp", 3389) in flows
     assert {"fw-ot", "fw-edge", "isp-rtr", "util-rtr"} <= set(soh["skipHosts"])
-    assert soh["hostProcesses"]["sim-ctl"] == [FEDERATE_PROCESS, "helics_broker"]
+    assert soh["hostProcesses"]["sim-ctl"] == [FEDERATE_PROCESS, "helics_broker", "chronyd"]
     # FUXA renames its process once it listens, so its command line does not find it.
     assert soh["hostProcesses"]["scada-fuxa"] == soh["hostProcesses"]["bas-fuxa"] == ["^FUXA"]
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_scenarios_look_for_the_daemon_of_every_time_server(variant: str) -> None:
+    """The I/O and the field devices take their time from sim-ctl. No network test covers
+    UDP 123, so only the process shows that a server is down."""
+    path: Path = DEFAULT_PLANT.parents[1] / "phenix-configs" / f"scenario-{variant}.yml"
+    apps: list[dict[str, Any]] = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["apps"]
+    (soh,) = [a["metadata"] for a in apps if a["name"] == "soh"]
+    (ntp,) = [a["hosts"] for a in apps if a["name"] == "ntp"]
+    servers: dict[str, str] = {
+        h["hostname"]: h["metadata"]["server"] for h in ntp if "server" in h["metadata"]
+    }
+    assert "sim-ctl" in servers
+    for host, daemon in servers.items():
+        assert soh["hostProcesses"][host].count(daemon) == 1, host
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -492,7 +508,12 @@ def test_the_scenarios_look_for_fuxa_only_by_its_process_name(variant: str) -> N
     path: Path = DEFAULT_PLANT.parents[1] / "phenix-configs" / f"scenario-{variant}.yml"
     apps: list[dict[str, Any]] = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["apps"]
     (soh,) = [a["metadata"] for a in apps if a["name"] == "soh"]
-    fuxa: dict[str, Any] = {h: p for h, p in soh["hostProcesses"].items() if h.endswith("-fuxa")}
+    # In ci, scada-fuxa is also the time server, and SoH looks for its daemon.
+    fuxa: dict[str, Any] = {
+        h: [p for p in patterns if p != "chronyd"]
+        for h, patterns in soh["hostProcesses"].items()
+        if h.endswith("-fuxa")
+    }
     assert "scada-fuxa" in fuxa
     assert all(patterns == ["^FUXA"] for patterns in fuxa.values()), fuxa
 

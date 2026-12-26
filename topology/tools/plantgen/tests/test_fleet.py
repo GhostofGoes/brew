@@ -592,6 +592,28 @@ def test_the_edge_and_the_office_pc_follow_a_server_of_the_internet(
     assert entries["fc-plc-cellar"] == {"client": "chrony"}
 
 
+def test_soh_looks_for_the_daemon_of_every_time_server_of_a_site(
+    site_files: dict[str, dict[str, str]],
+) -> None:
+    """The check follows `time_server`: at the pub it is on the SCADA host."""
+    found: dict[str, dict[str, list[str]]] = {}
+    for code, files in site_files.items():
+        soh = yaml.safe_load(files["phenix/soh.yaml"])["metadata"]
+        for host in yaml.safe_load(files["phenix/ntp.yaml"])["hosts"]:
+            daemon = host["metadata"].get("server")
+            if daemon is not None:
+                patterns = soh["hostProcesses"][host["hostname"]]
+                assert patterns.count(daemon) == 1, host["hostname"]
+                found.setdefault(code, {})[host["hostname"]] = patterns
+    assert {code: set(hosts) for code, hosts in found.items()} == {
+        "fr": {"fr-ot-svc", "fr-sim-ctl"},
+        "ep": {"ep-ot-svc", "ep-sim-ctl"},
+        "cs": {"cs-ot-svc", "cs-sim-ctl"},
+        "fc": {"fc-scada-fuxa", "fc-sim-ctl"},
+    }
+    assert found["fc"]["fc-scada-fuxa"] == ["^FUXA", "chronyd"]
+
+
 def _ntp_errors(doc: PlantFile) -> list[str]:
     plant = expand(doc, "fc")
     return checks.ntp_hosts(plant, allocate(plant))
