@@ -271,6 +271,13 @@ def broker_waits_for(chain: Chain) -> list[int]:
     return [int(n) for n in found]
 
 
+def health_test(chain: Chain, name: str) -> str:
+    """The script of one of the health tests that this app gives sim-ctl."""
+    (hub,) = [h for h in chain.app("cherrymountain")["hosts"] if h["hostname"] == f"{chain.prefix}sim-ctl"]
+    (script,) = [t["testScript"] for t in hub["metadata"]["sohProfile"]["customTests"] if t["name"] == name]
+    return str(script)
+
+
 def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) -> None:
     """The helics app starts the root broker on sim-ctl for the sum of the
     ``helics/federate`` annotations: this app's on the sim nodes and on the
@@ -279,7 +286,6 @@ def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) ->
     has an I/O module. The SoH check on sim-ctl asks for the same hosts. At a site
     this app starts the broker, for as many federates as plantgen counts."""
     feds: dict[str, int] = chain.federate_hosts()
-    hub: str = f"{chain.prefix}sim-ctl"
     assert broker_waits_for(chain) == [sum(feds.values())]
 
     otsim: Any = chain.app("ot-sim")
@@ -293,21 +299,17 @@ def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) ->
     assert sims
     assert set(feds) == sims | io_modules
 
-    sim_ctl: Any = next(
-        h for h in chain.app("cherrymountain")["hosts"] if h["hostname"] == hub
-    )
-    tests: list[Any] = sim_ctl["metadata"]["sohProfile"]["customTests"]
-    count: Any = next(t for t in tests if t["name"] == "helics-federates-connected")
-    assert f"want={len(feds)}\n" in count["testScript"]
+    assert f"want={len(feds)}\n" in health_test(chain, "helics-federates-connected")
 
 
 @pytest.mark.parametrize("variant", ["full", *SITES])
-def test_the_broker_does_not_wait_for_a_federate_that_is_left_out(
+def test_nothing_waits_for_a_federate_that_is_left_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str
 ) -> None:
     """A device that does not boot, and a simulation host with a shorter list of
     federates. The helics app counts neither, and the broker of a site is no different:
-    it waited for them for good, and the plant never started."""
+    it waited for them for good, and the plant never started. The two health checks of
+    the federation do not miss them either."""
     prefix: str = f"{variant}-" if variant in SITES else ""
 
     def change(exp: dict[str, Any]) -> None:
@@ -324,6 +326,11 @@ def test_the_broker_does_not_wait_for_a_federate_that_is_left_out(
     out = {f"{prefix}bas-vent", *(out - {"cellar", "utilities"})}
     assert len(out) >= 2
     assert broker_waits_for(chain) == [helics["federate_count"] - len(out)]
+    hub: dict[str, str] = {dst: src for src, dst, _ in chain.injections()[f"{prefix}sim-ctl"]}
+    assert f"CM_FEDERATION_ABSENT={','.join(sorted(out))}\n" in Path(hub["/etc/default/cm-federation"]).read_text()
+    # sim-process still runs two, so only the device is one host less.
+    whole: int = len(chain.federate_hosts())
+    assert f"want={whole - 1}\n" in health_test(chain, "helics-federates-connected")
 
 
 def health_checks(chain: Chain, listed: str, profiled: str) -> dict[str, list[Any]]:

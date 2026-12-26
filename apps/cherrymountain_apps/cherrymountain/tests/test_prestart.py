@@ -235,6 +235,12 @@ def test_the_coordinator_of_the_federation(
     unit = Path(hub["/etc/systemd/system/cm-federation.service"].src).read_text()
     command = next(li for li in unit.splitlines() if li.startswith("ExecStart="))
     assert "--automatic ${CM_FEDERATION_AUTOMATIC}" in command
+    # As a part of the word: no name at all is then an empty value and not a missing one.
+    assert "CM_FEDERATION_ABSENT=" in env
+    assert "--absent=${CM_FEDERATION_ABSENT}" in command
+    program = Path(hub["/usr/local/bin/cm-federation"].src).read_text()
+    for option in re.findall(r" (--[a-z-]+)", command.partition(" serve ")[2]):
+        assert f'"{option}"' in program
     for path in re.findall(r"/etc/cherrymountain/\S+|/usr/local/bin/\S+", command):
         assert path in hub
     # The broker that it started goes on without it. When that ends meanwhile, the next

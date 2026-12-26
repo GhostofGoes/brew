@@ -777,10 +777,14 @@ def federation_program(ctx: Context, hostname: str) -> list[Injection]:
 
 def render_federation(ctx: Context, hostname: str, out: Path) -> list[Injection]:
     """The coordinator on sim-ctl, next to the root broker (DESIGN.md 15.9)."""
-    automatic: str = "yes" if ctx.app.federation.automatic else "no"
+    settings: dict[str, str | int] = {
+        "CM_FEDERATION_AUTOMATIC": "yes" if ctx.app.federation.automatic else "no",
+        # The coordinator does not miss them.
+        "CM_FEDERATION_ABSENT": ",".join(absent_federates(ctx)),
+    }
     return [
         Injection(
-            src=write(out / "cm-federation.env", env_file({"CM_FEDERATION_AUTOMATIC": automatic})),
+            src=write(out / "cm-federation.env", env_file(settings)),
             dst="/etc/default/cm-federation",
             description="federation coordinator settings",
         ),
