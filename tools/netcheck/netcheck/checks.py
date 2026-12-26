@@ -1148,8 +1148,12 @@ def _check_helics_otsim(c: str, v: m.Variant, names: set[str]) -> list[Finding]:
     return out
 
 
-def check_app_hosts(v: m.Variant) -> list[Finding]:
-    """protonuke, wireguard, and mirror entries agree with the topology."""
+def check_app_hosts(v: m.Variant, ref: Reference | None = None) -> list[Finding]:
+    """protonuke, wireguard, and mirror entries agree with the topology.
+
+    At a site, `ref` names the host that the mirror app copies to and the VLANs. The
+    scenario of a site has no wireguard app yet, and a note says so where it is missing."""
+    ref = reference(v, ref)
     out: list[Finding] = []
     c: str = f"{v.name}/app-hosts"
     if v.scenario is None:
@@ -1209,12 +1213,23 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
                 # Without it phenix writes wg0.conf and leaves the tunnel down.
                 if md.get("boot") is not True:
                     out.append(_err(c, f"{host} wireguard needs boot: true"))
+    elif ref.site and f"{ref.name}-dmz-vpn" in node_by:
+        out.append(
+            _note(
+                c,
+                f"no wireguard app, so {ref.name}-dmz-vpn has no wg0: the other end of the "
+                "vendor's tunnel, vendor-ws, is not in this topology",
+            )
+        )
     mirror: m.App | None = v.scenario.app("mirror")
+    if mirror is None and ref.site and ref.monitor:
+        out.append(_err(c, f"the scenario has no mirror app, so {ref.monitor} captures nothing"))
     if mirror is not None:
         # Anything else leaves Malcolm blind. The app adds the interface to the host, with
         # the name that it reads here.
-        if [h.get("hostname") for h in mirror.hosts] != ["malcolm"]:
-            out.append(_err(c, "the mirror app must copy to malcolm, and to no other host"))
+        if [h.get("hostname") for h in mirror.hosts] != [ref.monitor]:
+            who: str = ref.monitor or "malcolm, which this site does not have"
+            out.append(_err(c, f"the mirror app must copy to {who}, and to no other host"))
         for h in mirror.hosts:
             hmd: dict[str, Any] = h.get("metadata") or {}
             if hmd.get("interface") != plan.MIRROR_NIC:
@@ -1223,9 +1238,9 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
                 out.append(_err(c, "the mirror app needs setupOVS: true"))
             listed: list[str] = hmd.get("vlans") or []
             for vlan in listed:
-                if vlan not in plan.MIRRORED:
+                if vlan not in ref.mirrored:
                     out.append(_err(c, f"mirror VLAN {vlan} is not a monitored VLAN"))
-            for vlan in plan.MIRRORED:
+            for vlan in ref.mirrored:
                 if vlan not in listed:
                     out.append(_err(c, f"the mirror app does not copy {vlan} to {h['hostname']}"))
         if (mirror.metadata or {}).get("mirrorVLAN") != "MIRROR":
@@ -1233,8 +1248,8 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
         net_: str = str((mirror.metadata or {}).get("mirrorNet", ""))
         if net_ != plan.VLANS["MIRROR"].subnet:
             out.append(_err(c, f"mirrorNet must be {plan.VLANS['MIRROR'].subnet}"))
-        if "malcolm" not in node_by:
-            out.append(_err(c, "mirror app needs malcolm in the topology"))
+        if ref.monitor and ref.monitor not in node_by:
+            out.append(_err(c, f"mirror app needs {ref.monitor} in the topology"))
     return out
 
 
@@ -1544,7 +1559,6 @@ SITE_SKIPS: dict[str, str] = {
     "nat-ipsec": "the edge's NAT and tunnels are lines of `config` that wangen writes and tests; "
     "`wan-side` checks that they fit the site",
     "scorch": "a site's scenario has no scorch app",
-    "app-hosts": "WireGuard and the mirror are the fleet's stage",
 }
 
 
@@ -1584,6 +1598,7 @@ def run_site(code: str, root: Path = m.ROOT) -> list[Finding]:
     out += check_wan_side(v, derived)
     out += check_soh(v, ref)
     out += check_apps(v, ref, root)
+    out += check_app_hosts(v, ref)
     out += check_services(root, v, ref)
     out += check_servers(v, root)
     out += check_layout(v, derived.office, derived.plcs)

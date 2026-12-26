@@ -384,8 +384,65 @@ def test_a_sites_zone_file_is_checked_against_its_nodes(site_tree: Path) -> None
     assert notes == ["no node of the site injects a plant.hosts (it has no ot-svc)"]
 
 
-def test_a_site_run_leaves_out_three_checks() -> None:
-    assert set(checks.SITE_SKIPS) == {"app-hosts", "nat-ipsec", "scorch"}
+def test_a_site_run_leaves_out_two_checks() -> None:
+    assert set(checks.SITE_SKIPS) == {"nat-ipsec", "scorch"}
+
+
+# --- the mirror app ------------------------------------------------------------
+
+
+def _mirror(doc: dict[str, Any]) -> dict[str, Any]:
+    app: dict[str, Any] = next(a for a in doc["spec"]["apps"] if a["name"] == "mirror")
+    return app
+
+
+def test_only_the_site_with_malcolm_has_a_monitor(derived: dict[str, site.Site]) -> None:
+    refs: dict[str, Any] = {code: derived[code].reference for code in CODES}
+    assert {code: ref.monitor for code, ref in refs.items()} == {
+        "fr": "fr-malcolm",
+        "ep": "",
+        "cs": "",
+        "fc": "",
+    }
+    # The Front Range list, under the site's names, and MIRROR as the fleet has it.
+    assert refs["fr"].mirrored == tuple(f"FR-{vlan}" for vlan in plan.MIRRORED)
+    assert refs["fr"].vlans["MIRROR"].vid == plan.VLANS["MIRROR"].vid
+    assert [code for code, ref in refs.items() if "MIRROR" in ref.vlans] == ["fr"]
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        (lambda app: app.update(name="mirrored"), "no mirror app, so fr-malcolm captures nothing"),
+        (lambda app: app["hosts"][0].update(hostname="malcolm"), "must copy to fr-malcolm"),
+        (lambda app: app["hosts"][0]["metadata"]["vlans"].remove("FR-BAS"), "not copy FR-BAS"),
+        (lambda app: app["hosts"][0]["metadata"]["vlans"].append("BAS"), "BAS is not a monitored"),
+        (lambda app: app["metadata"].update(mirrorBridge="cherrymtn"), "bridge, cherrymtn-fr"),
+        (lambda app: app["metadata"].update(mirrorVLAN="FR-MIRROR"), "MIRROR"),
+    ],
+    ids=["no app", "the plain host", "a VLAN less", "a plain VLAN", "the plain bridge", "the VLAN"],
+)
+def test_malcolm_of_a_site_gets_the_traffic_of_its_site(
+    site_tree: Path, change: Any, said: str
+) -> None:
+    """Each of these leaves Malcolm blind, and phenix says nothing."""
+    edit_yaml(scenario(site_tree, "fr"), lambda doc: change(_mirror(doc)))
+    assert has(run(site_tree, "fr"), said)
+
+
+def test_a_mirror_app_at_a_site_without_malcolm_is_caught(site_tree: Path) -> None:
+    app: dict[str, Any] = _mirror(m.read_yaml(scenario(site_tree, "fr")))
+    edit_yaml(scenario(site_tree, "cs"), lambda doc: doc["spec"]["apps"].append(app))
+    assert has(run(site_tree, "cs"), "malcolm, which this site does not have")
+
+
+def test_the_missing_tunnel_of_the_vendor_is_a_note() -> None:
+    notes: dict[str, list[str]] = {
+        code: [f.message for f in checks.run_site(code) if f.check == f"{code}/app-hosts"]
+        for code in CODES
+    }
+    assert len(notes["fr"]) == 1 and "fr-dmz-vpn has no wg0" in notes["fr"][0]
+    assert not notes["ep"] + notes["cs"] + notes["fc"]
 
 
 def test_netcheck_writes_no_scenario(capsys: pytest.CaptureFixture[str]) -> None:

@@ -70,6 +70,11 @@ TUNNEL_SIDE: str = "VPN"
 SITE_ONLY_ZONES: dict[str, str] = {"sensor": "SOC"}
 
 
+#: The host that the mirror app copies the traffic to (Front Range name), and the VLAN
+#: of its copies, which the fleet has once.
+MONITOR: str = "malcolm"
+MIRROR_VLAN: str = "MIRROR"
+
 #: The Front Range VLAN whose hosts are the office.
 OFFICE_VLAN: str = "CORP"
 #: (VMs, vCPUs, GB) of each site with its sensor, as PLANS.md 4.1 states them
@@ -573,20 +578,25 @@ def _derive(
     ]
     if sensor is not None:
         nodes.append(_sensor(sensor))
+    used: set[str] = {vlan for legs in addresses.values() for vlan in legs}
+    monitor: str = here.get(MONITOR, "")
+    if monitor:
+        # The mirror app adds the interface, so no node of the topology is on this VLAN.
+        used.add(MIRROR_VLAN)
     return Site(
         code=code,
         reference=Reference(
             name=code,
             nodes=tuple(nodes),
             # Every VLAN that a node is on, the routers and the sensor too.
-            vlans=_vlans(
-                doc, addresses, vlan_ids({vlan for legs in addresses.values() for vlan in legs})
-            ),
+            vlans=_vlans(doc, addresses, vlan_ids(used)),
             conduits=tuple(site_conduits),
             blocked=tuple(blocked),
             external_vlans=frozenset(a for a, _ in _uplinks(spec, doc)),
             site=True,
             bridge=bridge,
+            monitor=monitor,
+            mirrored=_mirrored(nodes, here),
             totals=TOTALS.get(code),
         ),
         pairs=tuple(pairs),
@@ -608,6 +618,21 @@ def _derive(
         plcs=tuple(here[name] for name in plan.PLCS if name in here),
         doc=doc,
     )
+
+
+def _mirrored(nodes: list[plan.Node], here: dict[str, str]) -> tuple[str, ...]:
+    """The networks of the site that hold what the Front Range's mirror copies: for each
+    VLAN of that list, where its hosts are here."""
+    legs: dict[tuple[str, str], str] = {(n.name, nic.name): nic.vlan for n in nodes for nic in n.nics}
+    found: list[str] = [
+        legs[here[front.name], nic.name]
+        for vlan in plan.MIRRORED
+        for front in plan.nodes_for("full")
+        if front.name in here and not front.is_router
+        for nic in front.nics
+        if nic.vlan == vlan
+    ]
+    return tuple(dict.fromkeys(found))
 
 
 def _shared(spec: Any, host: str) -> bool:

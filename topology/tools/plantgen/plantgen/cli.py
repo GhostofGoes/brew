@@ -96,7 +96,7 @@ def generate_site_set(
         interface["vlan"]
         for node in nodes
         for interface in node["network"]["interfaces"]
-    }
+    } | workflow.mirror_vlans(site)
     # The fleet is one experiment: the site's IDs must fit those of the WAN.
     ids = workflow.vlan_ids(site, aliases, sources.vlan_ids, sources.wan)
     clashes = workflow.fleet_problems({site.code: ids}, sources.wan_ids)
