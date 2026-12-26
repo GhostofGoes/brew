@@ -91,7 +91,7 @@ of the conduits and the tests of the blocked paths.
 | Site | Layout | Flows across a firewall | Rules |
 |---|---|---:|---|
 | `fr` | Two firewalls | 143 | `fr-fw-ot` 87, `fr-fw-edge` 0 |
-| `ep` | Two firewalls, a control network for each cell | 105 | `ep-fw-ot` 82, `ep-fw-edge` 0 |
+| `ep` | Two firewalls, a control network for each cell | 109 | `ep-fw-ot` 86, `ep-fw-edge` 0 |
 | `cs` | One firewall, three zones | 38 | `cs-fw-edge` 22 |
 | `fc` | One firewall, two zones | 0 | `fc-fw-edge` 0 |
 
