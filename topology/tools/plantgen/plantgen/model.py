@@ -493,13 +493,37 @@ class InitialStateSpec(Strict):
     co2_vol: float | None = Field(default=None, ge=0)
 
 
+def _vessel_states(states: dict[str, InitialStateSpec]) -> dict[str, InitialStateSpec]:
+    """Refuse what the simulation ignores: a field or a phase of the other kind of vessel.
+
+    A fermenter that has beer starts full, with the CO2 of its fermentation, and a bright
+    tank has no fermentation.
+    """
+    for unit, own in states.items():
+        if unit.startswith("BBT"):
+            kind, idle = "bright tank", {"sim_hours", "dry_hop_lb_per_bbl", "spund_sp_psig"}
+            phases = {"empty", "carbonating", "serving"}
+        else:
+            kind, idle, phases = "fermenter", {"level_pct", "co2_vol"}, {"empty", "fermenting"}
+        # A dumped model names every field, so the values count and not the fields that are set.
+        for field in sorted(idle & own.model_dump(exclude_defaults=True).keys()):
+            raise ValueError(f"{unit}: {field} has no effect on a {kind}")
+        if own.phase not in phases:
+            raise ValueError(f"{unit}: a {kind} is never {own.phase}")
+    return states
+
+
+#: Vessel -> its state at the start.
+type VesselStates = Annotated[dict[str, InitialStateSpec], AfterValidator(_vessel_states)]
+
+
 class SimSpec(Strict):
     """Cellar federate settings for a variant."""
 
     compression: float = 48.0
     noise: bool = True
     seed: int = 0
-    initial_state: dict[str, InitialStateSpec] = Field(default_factory=dict)
+    initial_state: VesselStates = Field(default_factory=dict)
 
 
 class NtpSource(Strict):

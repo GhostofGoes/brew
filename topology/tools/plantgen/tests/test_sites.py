@@ -251,6 +251,10 @@ def _cell_of_absent_plc(doc: dict[str, Any]) -> None:
         (_wrong_lan, "wan.yaml puts its host on FC-PLANT"),
         (lambda doc: _site(doc, "cs").update(color="red"), "sites.yaml"),
         (
+            lambda doc: _site(doc, "fc")["initial_state"].update(FV102={"level_pct": 12}),
+            "initial_state.*FV102: level_pct has no effect on a fermenter",
+        ),
+        (
             lambda doc: _site(doc, "fc").update(title="Fort Collins, a brewpub"),
             "short name 'Fort Collins, a brewpub'",
         ),
