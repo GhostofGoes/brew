@@ -50,6 +50,7 @@ rest of the repository:
 | Input | Used for |
 |---|---|
 | `plant/plant.yaml` (through `tools/plantgen`) | Hosts, interfaces, roles, federates, northbound protocols |
+| `plant/sites.yaml`, `wan/wan.yaml` (through `tools/plantgen`) | At a site of the fleet: what the site has, and its names and networks |
 | `plant/generated/<variant>/` (a site of the fleet: `plant/generated/fleet/<site>/`) | `helics.json`, `openplc/<plc>/modbus_*.json`, `tags.json`, `registers.json` |
 | `phenix-injects/openplc/<program>.zip` (ci), `phenix-injects/openplc/<variant>/<program>.zip` (full, lite) | The program ZIPs that `plc/plc-cellar/build_zip.sh` and `plc/common/build_zip.sh` build (Git LFS; a pointer file fails pre-start with a message that says to run `git lfs pull`) |
 | `fuxa/build_project.py` (with `recipes/fire-of-the-phenix.json` and `phenix-injects/brand/tokens.json`) | The FUXA project of each FUXA host (scada-fuxa, and bas-fuxa in full and lite), built for the variant. The builder takes the batch engine's parameters from the recipe and the frame's colors from the tokens |
@@ -529,7 +530,7 @@ from `tests/fixtures/app-ci.yml` or `app-full.yml` (copies of the scenarios' own
 blocks; `test_fixtures.py` fails when one differs, or when a recorded experiment
 is not current). They read
 the real plantgen output, program ZIP, and FUXA builder from this repository.
-`test_chain.py` runs the real phenix user apps of each variant's scenario
+`test_chain.py` runs the real phenix user apps of each variant's and each site's scenario
 (`ot-sim`, this app, `helics`, `protonuke`, `wireguard`) in scenario order, as
 phenix does, through configure and two starts.
 `test_sites.py` and `test_sensors.py` run the app on the four sites of the fleet. They

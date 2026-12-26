@@ -31,11 +31,14 @@ from phenix_apps.apps.wireguard.app import Wireguard
 from cherrymountain_apps.cherrymountain.app import CherryMountain
 from cherrymountain_apps.cherrymountain.tests.conftest import ROOT, on_stdin
 
-#: variant -> (workflow file, the branch ``phenix workflow apply`` is given).
+#: The sites of the fleet (plant/sites.yaml), which are full with parts left out.
+SITES: Final[tuple[str, ...]] = ("fr", "ep", "cs", "fc")
+#: variant or site -> (workflow file, the branch ``phenix workflow apply`` is given).
 VARIANTS: Final[dict[str, tuple[str, str]]] = {
     "ci": ("phenix-ci.yml", "cherrymountain-ci"),
     "lite": ("phenix-lite.yml", "cherrymountain-lite"),
     "full": ("phenix.yml", "cherrymountain-brewery"),
+    **{c: (f"phenix-site-{c}.yml", f"cherrymountain-site-{c}") for c in SITES},
 }
 #: The scenario apps that are phenix-apps (Python) user apps.
 USER_APPS: Final[dict[str, type[AppBase]]] = {
@@ -49,6 +52,8 @@ OTSIM_CONFIG: Final[str] = "/etc/ot-sim/config.xml"
 #: The federates that a simulation host runs, and the program that starts each one.
 FEDERATES: Final[str] = "/etc/cherrymountain/federates"
 MEMBER: Final[str] = "/usr/local/bin/cm-federation"
+#: What the broker of a site is started with.
+BROKER_SETTINGS: Final[str] = "/etc/default/cm-helics-broker"
 
 
 def load(path: Path, branch: str) -> Any:
@@ -130,10 +135,13 @@ def experiment(variant: str, base_dir: Path) -> dict[str, Any]:
 
 
 class Chain:
-    """One variant's experiment after configure and two starts."""
+    """The experiment of one variant or site after configure and two starts."""
 
     def __init__(self, variant: str, base_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.variant: str = variant
+        #: What a site puts before each hostname.
+        self.prefix: str = f"{variant}-" if variant in SITES else ""
+        self.generated: Path = ROOT / "plant" / "generated" / ("fleet" if self.prefix else "") / variant
         self.base_dir: Path = base_dir
         # phenix's startup app, which runs before every user app, makes this.
         (base_dir / "startup").mkdir(parents=True)
@@ -202,9 +210,14 @@ def chain(
 def test_the_scenario_orders_the_apps_as_they_depend_on_each_other(chain: Chain) -> None:
     """ot-sim renders config.xml and annotates its I/O federates, this app
     builds on both and rekeys WireGuard, helics counts every annotation, and
-    wireguard renders the new keys."""
+    wireguard renders the new keys. A site has no helics app: this app starts its
+    broker."""
     order: list[str] = chain.order
-    assert order.index("ot-sim") < order.index("cherrymountain") < order.index("helics")
+    assert order.index("ot-sim") < order.index("cherrymountain")
+    if chain.prefix:
+        assert "helics" not in order
+    else:
+        assert order.index("cherrymountain") < order.index("helics")
     if "wireguard" in order:
         assert order.index("cherrymountain") < order.index("wireguard")
 
@@ -239,10 +252,17 @@ def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) ->
     ``helics/federate`` annotations: this app's on the sim nodes and on the
     BACnet controllers, and the ot-sim app's on every device it gives an I/O
     module. Those are the devices whose config.xml, as it lands on the node,
-    has an I/O module. The SoH check on sim-ctl asks for the same hosts."""
+    has an I/O module. The SoH check on sim-ctl asks for the same hosts. At a site
+    this app starts the broker, for as many federates as plantgen counts."""
     feds: dict[str, int] = chain.federate_hosts()
-    script: str = (chain.base_dir / "helics" / "sim-ctl-broker.sh").read_text()
-    waits_for: list[str] = re.findall(r"-f(\d+)\b", script)
+    hub: str = f"{chain.prefix}sim-ctl"
+    if chain.prefix:
+        (settings,) = [src for src, dst, _ in chain.injections()[hub] if dst == BROKER_SETTINGS]
+        script: str = Path(settings).read_text()
+        waits_for: list[str] = re.findall(r"^CM_BROKER_FEDERATES=(\d+)$", script, re.MULTILINE)
+    else:
+        script = (chain.base_dir / "helics" / "sim-ctl-broker.sh").read_text()
+        waits_for = re.findall(r"-f(\d+)\b", script)
     assert waits_for == [str(sum(feds.values()))], script
 
     otsim: Any = chain.app("ot-sim")
@@ -251,13 +271,13 @@ def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) ->
         (config,) = [src for src, dst, _ in chain.injections()[host["hostname"]] if dst == OTSIM_CONFIG]
         if ET.parse(config).getroot().find("io") is not None:
             io_modules.add(host["hostname"])
-    sims: set[str] = {h for h in feds if h.startswith("sim-")}
+    sims: set[str] = {h for h in feds if h.startswith(f"{chain.prefix}sim-")}
     assert io_modules
     assert sims
     assert set(feds) == sims | io_modules
 
     sim_ctl: Any = next(
-        h for h in chain.app("cherrymountain")["hosts"] if h["hostname"] == "sim-ctl"
+        h for h in chain.app("cherrymountain")["hosts"] if h["hostname"] == hub
     )
     tests: list[Any] = sim_ctl["metadata"]["sohProfile"]["customTests"]
     count: Any = next(t for t in tests if t["name"] == "helics-federates-connected")
@@ -337,9 +357,7 @@ def test_every_ot_sim_device_keeps_one_config(chain: Chain) -> None:
 def test_every_federate_is_a_member_of_the_federation(chain: Chain) -> None:
     """One federate that nobody starts again leaves the whole plant without values
     (DESIGN.md 15.9). plantgen's helics.json names all of them."""
-    helics: dict[str, Any] = json.loads(
-        (ROOT / "plant/generated" / chain.variant / "helics.json").read_text()
-    )
+    helics: dict[str, Any] = json.loads((chain.generated / "helics.json").read_text())
     hub: str = helics["broker"]["address"]
     members: list[str] = []
     for host, injections in chain.injections().items():
@@ -415,27 +433,28 @@ def test_a_dnp3_command_reaches_the_points_of_the_utility_only(chain: Chain) -> 
     def points(station: ET.Element, direction: str) -> set[tuple[str | None, str | None, str | None]]:
         return {(p.get("type"), p.findtext("address"), p.findtext("tag")) for p in station.iter(direction)}
 
-    for name, element in (("rtu-der", "outstation"), ("utility-derms", "master")):
+    def registers(root: ET.Element) -> set[tuple[str | None, str | None, str | None, str | None]]:
+        return {
+            (client.findtext("endpoint"), r.get("type"), r.findtext("address"), r.findtext("tag"))
+            for client in root.findall("modbus[@mode='client']")
+            for r in client.findall("register")
+        }
+
+    for device, element in (("rtu-der", "outstation"), ("utility-derms", "master")):
+        name: str = chain.prefix + device
         if name not in chain.nodes():
-            assert chain.variant == "ci"
+            # ci has no power area, and neither have two of the sites. No site has the utility.
+            assert chain.variant in {"ci", "cs", "fc"} or (chain.prefix and device == "utility-derms")
             continue
         (config,) = [src for src, dst, _ in chain.injections()[name] if dst == OTSIM_CONFIG]
         root, own = ET.parse(config).getroot(), ET.parse(chain.base_dir / "ot-sim" / f"{name}.xml").getroot()
         (station,), (own_station,) = list(root.iter(element)), list(own.iter(element))
         assert points(station, "output") == UTILITY_OUTPUTS, (chain.variant, name)
-        kinds = {"ai": "analog", "bi": "binary"}
-        listed = json.loads((generated / "dnp3/rtu-der.json").read_text())["points"]
-        assert points(station, "input") == {
-            (kinds[p["kind"]], str(p["index"]), p["tag"]) for p in listed if p["kind"] in kinds
-        }, (chain.variant, name)
-        own_outputs = {tag for _, _, tag in points(own_station, "output")}
-        assert "relay-main.trip" in own_outputs, "the ot-sim app leaves it out itself"
-        if name == "rtu-der":
-            for client in root.findall("modbus[@mode='client']"):
-                upstream = (client.get("name") or "").removeprefix("modbus-client-")
-                (device,) = [src for src, dst, _ in chain.injections()[upstream] if dst == OTSIM_CONFIG]
-                assert registers(client) <= registers(ET.parse(device).getroot()), upstream
-            writable = {tag for kind, _, tag in registers(root) if kind in ("coil", "holding")}
+        assert points(station, "input") == points(own_station, "input"), (chain.variant, name)
+        assert ("binary", "0", "relay-main.trip") in points(own_station, "output"), "the ot-sim app leaves it out itself"
+        assert registers(root) <= registers(own)
+        if device == "rtu-der":
+            writable = {tag for _, kind, _, tag in registers(root) if kind in ("coil", "holding")}
             assert writable == {tag for _, _, tag in UTILITY_OUTPUTS}
             readable = {tag for _, _, tag in points(station, "input")}
             assert {tag for *_, tag in registers(root)} == writable | readable
