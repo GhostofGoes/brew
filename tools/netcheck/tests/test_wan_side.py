@@ -158,6 +158,18 @@ def test_the_wan_model_and_the_topology_have_one_edge(code: str, derived: dict[s
 
 
 @pytest.mark.parametrize("code", CODES)
+def test_an_edge_has_one_size_in_both_of_its_topologies(code: str) -> None:
+    """A run of the `wan` variant shows whether BFD holds on an edge, so the edge there needs the
+    size that it has at its site: a router that waits for a CPU drops its sessions."""
+    sizes: list[tuple[int, int]] = []
+    for name in ("wan", f"site-{code}"):
+        path: Path = TOPOLOGY / "phenix-configs" / f"topology-{name}.yml"
+        hardware = node_of(yaml.safe_load(path.read_text(encoding="utf-8")), f"{code}-fw-edge")["hardware"]
+        sizes.append((hardware["vcpus"], hardware["memory"]))
+    assert sizes[0] == sizes[1]
+
+
+@pytest.mark.parametrize("code", CODES)
 def test_the_tunnel_ruleset_drops_by_default_and_is_bound_to_no_interface(
     code: str, derived: dict[str, site.Site]
 ) -> None:

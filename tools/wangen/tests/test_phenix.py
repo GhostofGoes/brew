@@ -37,16 +37,6 @@ def test_the_variant_has_every_router_and_one_host_for_each_lan() -> None:
     assert "# 15 VMs, 15 vCPUs, 25 GB." in phenix.render("topology")
 
 
-@pytest.mark.parametrize("name", ["fr-fw-edge", "fc-fw-edge", "ep-fw-edge", "cs-fw-edge"])
-def test_an_edge_has_the_size_of_the_sites_own_edge(name: str) -> None:
-    """The BFD interval depends on it: a router that waits for a CPU drops its sessions."""
-    path = cli.ROOT / "topology" / "phenix-configs" / f"topology-site-{model.BY_NAME[name].short}.yml"
-    site = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["nodes"]
-    (there,) = [node["hardware"] for node in site if node["general"]["hostname"] == name]
-    here = nodes()[name]["hardware"]
-    assert (here["vcpus"], here["memory"]) == (there["vcpus"], there["memory"])
-
-
 def test_a_routers_interfaces_are_the_ones_its_list_configures() -> None:
     """The `config` list names eth0, eth1, ... by the order of the router's links."""
     found = nodes()
