@@ -196,6 +196,115 @@ def test_an_open_tunnel_ruleset_is_found(site_tree: Path) -> None:
     assert any("FROM-VPN" in line and "[fc/rulesets]" in line for line in found), found
 
 
+#: The start of a rule of the forward chain in a `config` list.
+FORWARD: str = "set firewall ipv4 forward filter rule"
+
+
+def with_lines(tree: Path, code: str, lines: list[str]) -> list[str]:
+    """The errors of a site whose edge has more lines in `config`, without the
+    one that says that the file was edited."""
+
+    def add(doc: dict[str, Any]) -> None:
+        vrouter_host(doc, f"{code}-fw-edge")["config"] += lines
+
+    edit_yaml(tree / "phenix-configs" / f"scenario-site-{code}.yml", add)
+    return [line for line in errors(code, tree) if "/generated]" not in line]
+
+
+def test_an_accept_before_the_rulesets_opens_the_plant_and_is_found(site_tree: Path) -> None:
+    """phenix numbers its own rules from 1000. An accept with a lower number
+    comes first on the router, and no ruleset sees the packet."""
+    found = with_lines(site_tree, "cs", [f"{FORWARD} 10 action accept"])
+    assert any("[cs/rulesets] cs-fw-edge: forward rule 10 of `config` has the action 'accept'" in line for line in found)
+    # The simulator walks the rule, so each check of a path sees the open firewall.
+    assert any("[cs/flows] cs-corp-ws -> cs-plc-cellar tcp/502 is allowed" in line for line in found)
+    assert any("[cs/layout] no firewall stops cs-corp-ws on its way to the PLC cs-plc-cellar" in line for line in found)
+    assert any("[cs/soh] blocked-path probe cs-corp-ws -> cs-plc-cellar tcp/502 is not blocked" in line for line in found)
+
+
+@pytest.mark.parametrize(
+    ("lines", "says"),
+    [
+        # The rule for the tunnel's ruleset is number 200.
+        (
+            [f"{FORWARD} 150 action accept", f"{FORWARD} 150 inbound-interface name vti105"],
+            "forward rule 150 of `config` has the action 'accept'",
+        ),
+        (
+            [f"{FORWARD} 10 action accept", f"{FORWARD} 10 destination port 502"],
+            "forward rule 10 of `config` has words that netcheck does not know: destination port 502",
+        ),
+        (
+            [
+                f"{FORWARD} 10 action jump",
+                f"{FORWARD} 10 inbound-interface name eth1",
+                f"{FORWARD} 10 jump-target FROM-CS-PLANT",
+            ],
+            "forward rule 10 of `config` jumps for eth1, which is no tunnel",
+        ),
+        # The number of the rule that phenix writes for eth1.
+        ([f"{FORWARD} 1001 action drop"], "forward rule 1001 of `config` has a number of phenix's own rules"),
+        (
+            ["set nat destination rule 10 translation address 192.168.20.12"],
+            "`set nat destination rule 10 translation address 192.168.20.12` changes the firewall or the NAT",
+        ),
+        (
+            ["set firewall ipv4 name FROM-CS-OFFICE rule 3 action accept"],
+            "`set firewall ipv4 name FROM-CS-OFFICE rule 3 action accept` changes the firewall",
+        ),
+        (
+            ["set firewall ipv4 forward filter default-action accept"],
+            "`set firewall ipv4 forward filter default-action accept` changes the firewall",
+        ),
+        (
+            ["delete firewall ipv4 name FROM-VPN default-action"],
+            "`delete firewall ipv4 name FROM-VPN default-action` changes the firewall",
+        ),
+    ],
+    ids=["tunnel", "unknown-word", "jump", "phenix-number", "dnat", "ruleset", "default", "delete"],
+)
+def test_a_line_that_can_open_a_path_past_the_rulesets_is_found(
+    site_tree: Path, lines: list[str], says: str
+) -> None:
+    found = with_lines(site_tree, "cs", lines)
+    assert any(line.startswith(f"[cs/rulesets] cs-fw-edge: {says}") for line in found), found
+
+
+def test_the_drops_and_the_input_filter_of_an_edge_are_known(site_tree: Path) -> None:
+    """A drop for a tunnel's sources, as the head office has it, and a filter
+    for the packets that are addressed to the edge itself, open no path."""
+    lines = [
+        "set firewall group network-group VPN-FR network 10.10.0.0/16",
+        f"{FORWARD} 100 action drop",
+        f"{FORWARD} 100 inbound-interface name vti105",
+        f"{FORWARD} 100 source group network-group '!VPN-FR'",
+        f"{FORWARD} 100 log",
+        "set firewall group interface-group ISP interface eth0",
+        "set firewall ipv4 input filter default-action drop",
+        "set firewall ipv4 input filter rule 10 action accept",
+        "set firewall ipv4 input filter rule 10 inbound-interface group ISP",
+        "set firewall ipv4 input filter rule 10 protocol esp",
+    ]
+    assert with_lines(site_tree, "cs", lines) == []
+
+
+def test_a_drop_before_the_rulesets_that_stops_a_conduit_is_found(site_tree: Path) -> None:
+    """The building network is 192.168.30.0/24. The drop takes every source
+    that is not in the group, so SCADA no longer reads the building."""
+    lines = [
+        "set firewall group network-group BUILDING network 192.168.30.0/24",
+        f"{FORWARD} 10 action drop",
+        f"{FORWARD} 10 source group network-group '!BUILDING'",
+    ]
+    found = with_lines(site_tree, "cs", lines)
+    assert any(
+        "[cs/flows] cs-scada-fuxa -> cs-bas-vent udp/47808 (fuxa-bacnet): not delivered" in line
+        and "cs-fw-edge `config` forward rule 10: drop" in line
+        for line in found
+    ), found
+    assert not any("/rulesets]" in line for line in found), found
+
+
 def test_a_network_outside_the_sites_blocks_is_found(site_tree: Path) -> None:
     """The edge announces only the blocks of wan.yaml, and the head office
     takes only those sources from the site's tunnels."""
@@ -260,3 +369,8 @@ def test_the_lines_of_config_are_read_for_tunnels_and_their_rulesets() -> None:
     )
     assert cfg.tunnels == ["vti7", "wg8"]
     assert cfg.config_inbound == {"vti7": "FROM-VPN"}
+    assert cfg.config_forward == {
+        100: m.ForwardRule(id=100, action="drop", interface="vti7"),
+        200: m.ForwardRule(id=200, action="jump", interface="vti7", jump_target="FROM-VPN"),
+    }
+    assert cfg.config_unknown == []

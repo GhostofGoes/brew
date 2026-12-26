@@ -350,7 +350,8 @@ def check_rulesets(v: m.Variant) -> list[Finding]:
 
     A tunnel's interface is none of the topology. The lines of ``config`` make
     it, and one of them must send its packets to a ruleset: the forward chain
-    accepts what no rule sends anywhere."""
+    accepts what no rule sends anywhere. A rule of ``config`` comes before all
+    the rulesets, so nothing else there may let a packet through."""
     out: list[Finding] = []
     c: str = f"{v.name}/rulesets"
     for fw in _routers(v):
@@ -384,16 +385,42 @@ def check_rulesets(v: m.Variant) -> list[Finding]:
         for iface in list(cfg.acl_inbound) + list(cfg.acl_outbound):
             if fw.iface(iface) is None:
                 out.append(_err(c, f"{fw.hostname}: ACL names unknown interface {iface}"))
-        for iface in cfg.config_inbound:
-            if fw.iface(iface) is None and iface not in cfg.tunnels:
-                out.append(
-                    _err(
-                        c,
-                        f"{fw.hostname}: a rule of `config` names the interface {iface}, which "
-                        "the topology does not have and `config` does not make",
-                    )
+        for rule in cfg.config_forward.values():
+            if why := _config_rule_fault(cfg, rule):
+                out.append(_err(c, f"{fw.hostname}: forward rule {rule.id} of `config` {why}"))
+        for line in cfg.config_unknown:
+            out.append(
+                _err(
+                    c,
+                    f"{fw.hostname}: `{line}` changes the firewall or the NAT, and netcheck does "
+                    "not model it. A conduit that needs such a line (the vendor's destination NAT "
+                    "at the head office) must bring its check",
                 )
+            )
     return out
+
+
+def _config_rule_fault(cfg: m.RouterConfig, rule: m.ForwardRule) -> str:
+    """Why a rule of the forward chain in ``config`` is not one of the two kinds
+    that are known, or "". They are a drop, and a jump that sends what a
+    tunnel delivers to a ruleset."""
+    if rule.id >= m.PHENIX_RULE:
+        return f"has a number of phenix's own rules, which start at {m.PHENIX_RULE}"
+    if rule.unknown:
+        return f"has words that netcheck does not know: {', '.join(rule.unknown)}"
+    if rule.action == "drop":
+        return ""
+    if rule.action != "jump":
+        return (
+            f"has the action {rule.action!r}: it comes before every ruleset, so only a drop or "
+            "a jump to a ruleset may stand there"
+        )
+    if rule.interface not in cfg.tunnels:
+        return (
+            f"jumps for {rule.interface or 'every interface'}, which is no tunnel of `config`: "
+            "the `acl` block binds the rulesets of the other interfaces"
+        )
+    return "" if rule.jump_target else "jumps to no ruleset"
 
 
 def _ruleset_shape(c: str, host: str, rs: m.Ruleset) -> list[Finding]:

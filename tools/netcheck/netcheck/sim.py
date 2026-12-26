@@ -2,11 +2,11 @@
 vrouter app's firewall rulesets.
 
 It follows one flow hop by hop: connected networks, static routes, default
-gateways, DNAT on arrival, the forward filter of each router (the inbound
-ruleset of the arrival interface, then the outbound ruleset of the exit
-interface), policy-based IPsec, and source NAT. It models what the phenix
-``vyatta.tmpl`` renders, which is only the ``forward`` filter, so traffic to a
-router's own address is never filtered and is reported as ``local``.
+gateways, DNAT on arrival, the forward filter of each router (the rules of its
+``config`` list, then the inbound ruleset of the arrival interface, then the
+outbound ruleset of the exit interface), policy-based IPsec, and source NAT. It
+models only the ``forward`` filter, so traffic to a router's own address is
+never filtered and is reported as ``local``.
 
 A reply is traced the same way from the server back to the client, with the
 connection marked established, so the stateful rule of each ruleset matches.
@@ -20,6 +20,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from netcheck.model import (
+    ForwardRule,
     Iface,
     IpsecSite,
     Match,
@@ -196,6 +197,25 @@ def _snat(node: TNode, out_iface: Iface, src: str) -> NatRule | None:
     return None
 
 
+def _config_rule(node: TNode, in_iface: Iface, src: str) -> ForwardRule | None:
+    """The rule of the router's ``config`` that decides about a packet, or None.
+
+    A rule with words that the model does not know fails the check
+    ``rulesets``. Here an accept matches without those words, and any other
+    action does not match at all, so that such a rule cannot hide an open path."""
+    for rule in node.router.config_forward.values():
+        if rule.interface not in ("", in_iface.name):
+            continue
+        negated: bool = rule.source_group.startswith("!")
+        networks = node.router.config_groups.get(rule.source_group.removeprefix("!"), [])
+        if rule.source_group and any(ip4(src) in net4(n) for n in networks) == negated:
+            continue
+        if rule.unknown and rule.action != "accept":
+            continue
+        return rule
+    return None
+
+
 def trace(
     net: Net,
     src_name: str,
@@ -254,13 +274,21 @@ def trace(
         if cur_src is None:
             cur_src = out_iface.address
         if in_iface is not None and node.is_router:
-            # Forward filter: inbound ruleset first, then outbound.
+            # Forward filter: the rules of `config` first, because phenix numbers
+            # its own from 1000. Those are the inbound ruleset, then the outbound.
             fw_in[node.hostname] = in_iface.name
-            for acl, iface, direction in (
-                (node.router.acl_inbound, in_iface, "in"),
-                (node.router.acl_outbound, out_iface, "out"),
-            ):
-                name: str | None = acl.get(iface.name)
+            bound: list[tuple[str | None, Iface, str]] = [
+                (node.router.acl_inbound.get(in_iface.name), in_iface, "in"),
+                (node.router.acl_outbound.get(out_iface.name), out_iface, "out"),
+            ]
+            first: ForwardRule | None = _config_rule(node, in_iface, cur_src)
+            if first is not None and first.action == "drop":
+                return done("dropped", f"{node.hostname} `config` forward rule {first.id}: drop")
+            if first is not None:
+                bound = [(first.jump_target, in_iface, "in")] if first.jump_target else []
+                if not bound:
+                    accepted.append(f"{node.hostname}:config:{first.id}")
+            for name, iface, direction in bound:
                 if not name:
                     continue
                 rs: Ruleset | None = node.router.rulesets.get(name)

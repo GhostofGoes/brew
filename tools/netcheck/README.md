@@ -225,6 +225,15 @@ tunnel interface has no rule that sends its packets to a ruleset, because the
 router then forwards all of them. It also fails when such a rule names a
 ruleset that the router does not have.
 
+A rule of the forward chain in `config` comes before every ruleset. Thus an
+accept there opens the router, whatever the rulesets say. The simulator walks
+these rules first, so `flows`, `layout`, and the blocked paths of `soh` see an
+open path. The check `rulesets` accepts only two kinds of such a rule: a drop,
+and a jump that sends the packets of a tunnel to a ruleset. It fails on each
+other rule, on a destination NAT, and on a line that changes a ruleset of the
+`acl` block. A conduit that needs such a line must bring its check. An
+example is the destination NAT for the vendor's WireGuard at the head office.
+
 The check `wan-side` fails when the two models disagree:
 
 | What it compares | Why |
@@ -252,8 +261,8 @@ network, and six such paths are open. These notes are not errors.
 
 - It models the `forward` filter only, which is all phenix's `vyatta.tmpl`
   renders. Traffic to a router's own address (IKE, the routers' own syslog and
-  NTP, anything on the routers' addresses) is unfiltered and reported as
-  `local`.
+  NTP, anything on the routers' addresses) is reported as `local`. The rules of
+  an `input filter` in the `config` list of an edge are not modeled.
 - Flows among the internet-side hosts (INET, VENDOR, UTIL) are not swept: no
   plant firewall is between them. Only their path to the NTP server is traced.
 - It does not trace a flow through a tunnel from one site to another: each site is
