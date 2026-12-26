@@ -862,8 +862,10 @@ FV-104 is empty and vented. Wort may go into two of them: the empty FV-104 and F
 which is still in the profile's first stage. No knockout inlet is open and no hose is on
 the transfer panel, so the card on the right reads "no fermenter selected", "no hose
 connected", and "no dose requested". "CIP permitted (no transfer)" is lit, because the
-transfer pump is off. The panel's switches, the inlets, and the "cleaned" and CIP line
-lamps come from the offline cellar, and the capture stages the rest by plc-cellar's rules.
+transfer pump is off. The capture stages the lamps "Empty and vented", "May take wort",
+"CIP permitted", and "Carbonation inhibited" and the three texts by plc-cellar's rules. No
+entry permit is set, so the "Locked for entry" lamps are dark. The other lamps come from
+the offline simulation.
 
 ![The Packaging screen](docs/examples/fuxa-scada-packaging.png)
 
@@ -995,7 +997,9 @@ fans off, nothing wrong.
 
 ![Plant power scene, normal](docs/examples/viz-power-normal.png)
 
-The **Plant power** scene at 11:00: utility import, PV output, and the main bus.
+The **Plant power** scene at 11:00: utility import, PV output, and the main bus. The
+import is 23 kW here and 14.2 kW on the Power screen above, which is 27 s later: the air
+compressor unloads in between (12.0 kW to 3.5 kW).
 
 ### Brand
 
@@ -1051,12 +1055,13 @@ is dead, the genset runs, and the ATS has moved EP-1 to it.
 
 ![Power view during the outage](docs/examples/fuxa-scenario-utility-outage-power.png)
 
-The **Power** screen of the same moment, with the alarm list open over the trends:
-service at 0.0 kW, 0.0 V, and 0.00 Hz, the PV and battery switches drawn open, the
-transfer switch with "on generator" lit beside its triangle flag and "utility service
-healthy" dark, the emergency panel EP-1 at 3.5 kW (the chiller has not started again),
-and the one alarm that is on (the
-ATS on the emergency source). The generator's own card is under the alarm list.
+The **Power** screen of the same moment, 90 s after the utility is lost, with the alarm
+list open over the trends: service at 0.0 kW, 0.0 V, and 0.00 Hz, the switchboard pale
+because it has no power, the main breaker 52-M still closed (the utility is lost upstream
+of it), the PV and battery switches drawn open, the transfer switch with "on generator" lit
+beside its triangle flag and "utility service healthy" dark, the emergency panel EP-1 at
+3.5 kW (the chiller has not started again), and the one alarm that is on (the ATS on the
+emergency source). The generator's own card is under the alarm list.
 "Load shed" is lit, and the boiler, packaging, and RTU-1 feeders are drawn open with
 their "trip command" lamps lit: the capture stages them by plc-power's rule for a lost
 utility. The month's peak reads 0, because no PLC ran.
@@ -1107,12 +1112,12 @@ picture was taken 40 s after the view opened.
 ![Building view during the attack](docs/examples/fuxa-scenario-co2-attack-bas.png)
 
 The **Building** screen of bas-fuxa for the same moment, with the same sensor readings
-and flags on the cellar plan. In the ladder the three tier lamps and "Horns and
-strobes" are lit and neither purge fan is running; the one relay lamp, "Shutoff relay,
-as the building drives it", is dark, and so is the detection panel's trouble lamp, because
-the panel itself works. Elsewhere the taproom reads 72.7
-°F, the cold room 36.1 °F with its compressor off, and the makeup air 60.3 °F. The bell
-counts 8 alarms, the four sensors' high and critical alarms.
+and flags on the cellar plan. In the ladder the three tier lamps (tier 1 with its
+low-priority diamond flag) and "Horns and strobes" are lit and neither purge fan is
+running; the one relay lamp, "Shutoff relay, as the building drives it", is dark, and so is
+the detection panel's trouble lamp, because the panel itself works. Elsewhere the taproom
+reads 72.7 °F, the cold room 36.1 °F with its compressor off, and the makeup air 60.3 °F.
+The bell counts 8 alarms, the four sensors' high and critical alarms.
 
 **Rogue Modbus master (spunding).** A host on FIELD-CEL writes a 30 psig spunding
 setpoint to FV-102 every minute, above the 15 psig relief limit (the harness's
@@ -1132,8 +1137,9 @@ The **Cellar** screen about 20 s earlier, just before the relief valve lifts, wi
 alarm list open over the trends and the interlocks:
 FV-102's spunding setpoint at 40.0 psia (27.9 psig) and its head pressure at 27.1 psia,
 with the triangle flag under the pressure scale and the high-pressure alarm in the
-list. The stage lamps show FV-102 fermenting, FV-103 resting, and FV-104 crashing, and
-FV-101 empty. The staged temperature setpoints follow the profile's rule: FV-102 at
+list. The lamp above FV-103's pressure scale is lit because its spunding valve vents, as
+it should at its own setpoint of 24.1 psia. The stage lamps show FV-102 fermenting,
+FV-103 resting, FV-104 crashing, and FV-101 empty. The staged temperature setpoints follow the profile's rule: FV-102 at
 66 °F and FV-103 at 69 °F (their beer at 66.3 and 68.0 °F, so the 66 and 70 °F of the
 stages cap the one and the 1 °F lead sets the other), and FV-101 and FV-104 at 1 °F above
 and 1.5 °F below their beer (65.3 and 42.6 °F in the boxes, 65.27 and 42.59 °F in the
@@ -1163,11 +1169,11 @@ The packaging station (`cm-kiosk`, as above) showing the same moment, signed in 
 `operator`. The whole Packaging screen fits the station's 1440x900 display.
 
 **vendor-maintenance and the detections.** The SOC's side of these scenarios is on
-Malcolm and Wazuh, which could not run here. For one rule the repository has a
-fixture: `topology/phenix-injects/wazuh/samples.txt` holds a log line for each rule, written as
+Malcolm and Wazuh, which could not run here. For the rules the repository has a
+fixture: `topology/phenix-injects/wazuh/samples.txt` holds sample log lines, each written as
 the id of the rule that must fire and the line (`tests/soc/test_wazuh.py` checks it
 offline; `cm-wazuh-selftest` runs it through `wazuh-logtest` on the manager). These are
-the lines for the PLC actions the EWS's `cm_plc_tool.py` logs (the vendor-maintenance
+lines for the PLC actions the EWS's `cm_plc_tool.py` logs (the vendor-maintenance
 run re-uploads a program with it). They are the fixture's input, not Wazuh's output:
 
 ```text

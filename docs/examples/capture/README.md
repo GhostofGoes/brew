@@ -138,7 +138,8 @@ caption in the README says which.
 - `Xvfb` and ImageMagick's `import` (the HMI pictures), Pillow (`shrink_pngs.py`; set
   `SHRINK_PYTHON` if `PYTHON` has none), and permission to bind port 102 (the S7
   server; root does).
-- The viz capture needs no FUXA; the FUXA and HMI captures need no viz.
+- The viz capture needs no FUXA. The FUXA and HMI captures show nothing of cm-viz, but
+  `fuxa_snapshot.py` imports the `viz` and `sim` packages to run the simulation.
 
 ## Run
 
@@ -152,7 +153,7 @@ Environment: `OUT` (where the PNGs go; default `docs/examples/`), `WORK` (scratc
 default `/tmp/cm-examples`), `CM_ROOT` (the repository root;
 default found from this file), `PYTHON`, `XDISPLAY` (default 98), and
 `REMAKE_SNAPSHOTS=1` to run the simulation again (snapshots are kept in
-`$WORK/snapshots/`). The whole set takes about 20 minutes: about five for the
+`$WORK/snapshots/`). The whole set takes about 23 minutes: about seven for the
 simulation to 11:00 of the plant's day (six snapshots) and cm-viz's scenes, and the rest
 for the starts of FUXA and the time its views need.
 
