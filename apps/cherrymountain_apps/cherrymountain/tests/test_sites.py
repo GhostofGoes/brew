@@ -321,6 +321,35 @@ def test_the_hook_starts_a_broker_that_the_coordinator_can_replace(
     assert federation.with_count(argv, 3)[4] == "-f3"
 
 
+def test_the_broker_waits_only_for_the_federates_that_the_experiment_runs(
+    code: str, ctx: Context
+) -> None:
+    """One node that does not boot, or one name less in a list, was enough: the broker
+    waited for it for good, and the plant of the site never started. test_chain.py
+    compares the count with that of the phenix helics app."""
+    hub: str = f"{code}-sim-ctl"
+
+    def waits_for() -> int:
+        (settings,) = [i.src for i in render.render_broker(ctx, hub, ctx.host_dir(hub)) if i.dst == render.BROKER_SETTINGS]
+        return int(env(settings)["CM_BROKER_FEDERATES"])
+
+    count: int = ctx.sources.generated_json("helics.json")["federate_count"]
+    assert (waits_for(), render.absent_federates(ctx)) == (count, [])
+
+    device: Any = ctx.nodes[f"{code}-bas-vent"]["general"]
+    device["do_not_boot"] = True
+    assert (waits_for(), render.absent_federates(ctx)) == (count - 1, [f"{code}-bas-vent"])
+    device["do_not_boot"] = False
+
+    process: Any = ctx.hosts[f"{code}-sim-process"]
+    all_of_it: list[str] = ctx.federates_of(f"{code}-sim-process", process)
+    ctx.hosts[f"{code}-sim-process"] = process.model_copy(update={"federates": all_of_it[:1]})
+    assert (waits_for(), render.absent_federates(ctx)) == (count - len(all_of_it) + 1, sorted(all_of_it[1:]))
+    # A simulation node that does not boot takes all of its federates with it.
+    ctx.nodes[f"{code}-sim-process"]["general"]["do_not_boot"] = True
+    assert (waits_for(), render.absent_federates(ctx)) == (count - len(all_of_it), sorted(all_of_it))
+
+
 def test_the_federates_of_a_site_join_the_sites_broker(
     code: str, ctx: Context, plan: dict[str, list[Injection]]
 ) -> None:

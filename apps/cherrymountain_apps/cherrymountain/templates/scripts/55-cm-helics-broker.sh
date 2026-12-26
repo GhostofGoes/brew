@@ -9,8 +9,8 @@
 set -euo pipefail
 
 # Rendered by the cherrymountain app: CM_BROKER_NAME (the host's name),
-# CM_BROKER_FEDERATES (federate_count of the site's helics.json), and CM_BROKER_ADDRESS
-# (the host's MGMT address).
+# CM_BROKER_FEDERATES (federate_count of the site's helics.json, less the federates that
+# this experiment does not run), and CM_BROKER_ADDRESS (the host's MGMT address).
 settings=/etc/default/cm-helics-broker
 [ -f "${settings}" ] || { echo "cm-helics-broker: ${settings} is missing" >&2; exit 1; }
 # shellcheck source=/dev/null

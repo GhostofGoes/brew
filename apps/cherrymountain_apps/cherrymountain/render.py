@@ -124,6 +124,11 @@ class Context:
                 return str(i["address"])
         raise SourceError(f"host {hostname} has no interface {iface}")
 
+    def boots(self, hostname: str) -> bool:
+        """Whether phenix starts the VM (``general.do_not_boot``)."""
+        node: Any = self.nodes.get(hostname)
+        return node is not None and not (node.get("general") or {}).get("do_not_boot")
+
     def hosts_of(self, kind: type[HostBase]) -> dict[str, Any]:
         return {name: md for name, md in self.hosts.items() if isinstance(md, kind)}
 
@@ -737,6 +742,23 @@ def helics_annotation(ctx: Context, count: int) -> list[dict[str, Any]]:
     ]
 
 
+def absent_federates(ctx: Context) -> list[str]:
+    """The federates of helics.json that nothing in this experiment runs: their node
+    does not boot, or the ``federates`` list of their host leaves them out. The phenix
+    helics app does not count them for the single site's broker either."""
+    helics: Any = ctx.sources.generated_json("helics.json")
+    runs: set[str] = {
+        fed
+        for name, md in ctx.hosts.items()
+        if isinstance(md, (SimCtlHost, SimFederateHost)) and ctx.boots(name)
+        for fed in ctx.federates_of(name, md)
+    }
+    return sorted(
+        [fed for fed in helics["federates"] if fed not in runs]
+        + [io["federate_name"] for host, io in (helics.get("io_federates") or {}).items() if not ctx.boots(host)]
+    )
+
+
 #: The program of both sides (phenix-injects/sim/cm_federation.py), and how a host
 #: starts the member process of a federate.
 FEDERATION_BIN: Final[str] = "/usr/local/bin/cm-federation"
@@ -903,9 +925,10 @@ def render_broker(ctx: Context, hostname: str, out: Path) -> list[Injection]:
     this app starts the first broker of a site itself; the coordinator starts
     the later ones, as in the single site. The broker waits for
     ``federate_count`` federates, which plantgen counts in the site's
-    helics.json, and it listens on the host's MGMT address only: the
-    site-brokers spike found that this keeps two federations on one network
-    apart."""
+    helics.json, less those that this experiment leaves out
+    (:func:`absent_federates`): it would wait for them for good. It listens on
+    the host's MGMT address only: the site-brokers spike found that this keeps
+    two federations on one network apart."""
     helics: Any = ctx.sources.generated_json("helics.json")
     count: Any = helics.get("federate_count") if isinstance(helics, dict) else None
     if not isinstance(count, int) or count < 1:
@@ -913,12 +936,18 @@ def render_broker(ctx: Context, hostname: str, out: Path) -> list[Injection]:
             f"{ctx.sources.rel(ctx.sources.generated / 'helics.json')} has no "
             "federate_count; the site's broker waits for that many federates"
         )
+    absent: list[str] = absent_federates(ctx)
+    if absent:
+        logger.warning(
+            f"{hostname}: nothing runs {len(absent)} of the site's {count} federates, and "
+            f"the broker does not wait for them: {', '.join(absent)}"
+        )
     env: Path = write(
         out / "cm-helics-broker.env",
         env_file(
             {
                 "CM_BROKER_NAME": hostname,
-                "CM_BROKER_FEDERATES": count,
+                "CM_BROKER_FEDERATES": count - len(absent),
                 "CM_BROKER_ADDRESS": ctx.ip(hostname, ctx.app.mgmt.interface),
             }
         ),

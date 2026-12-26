@@ -18,6 +18,7 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 
@@ -138,9 +139,16 @@ def experiment(variant: str, base_dir: Path) -> dict[str, Any]:
 
 
 class Chain:
-    """The experiment of one variant or site after configure and two starts."""
+    """The experiment of one variant or site after configure and two starts, with what
+    ``change`` did to it before."""
 
-    def __init__(self, variant: str, base_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(
+        self,
+        variant: str,
+        base_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        change: Callable[[dict[str, Any]], None] = lambda _: None,
+    ) -> None:
         self.variant: str = variant
         #: What a site puts before each hostname.
         self.prefix: str = f"{variant}-" if variant in SITES else ""
@@ -149,6 +157,7 @@ class Chain:
         # phenix's startup app, which runs before every user app, makes this.
         (base_dir / "startup").mkdir(parents=True)
         self.exp: dict[str, Any] = experiment(variant, base_dir)
+        change(self.exp)
         self.order: list[str] = [
             a["name"] for a in self.exp["spec"]["scenario"]["apps"] if a["name"] in USER_APPS
         ]
@@ -250,6 +259,18 @@ def test_a_second_start_changes_nothing(chain: Chain) -> None:
         assert node.get("annotations") == chain.nodes(0)[host].get("annotations"), host
 
 
+def broker_waits_for(chain: Chain) -> list[int]:
+    """The federates that the first root broker waits for: the helics app's, or at a site
+    of the fleet this app's."""
+    if chain.prefix:
+        hub: str = f"{chain.prefix}sim-ctl"
+        (settings,) = [src for src, dst, _ in chain.injections()[hub] if dst == BROKER_SETTINGS]
+        found = re.findall(r"^CM_BROKER_FEDERATES=(\d+)$", Path(settings).read_text(), re.MULTILINE)
+    else:
+        found = re.findall(r"-f(\d+)\b", (chain.base_dir / "helics" / "sim-ctl-broker.sh").read_text())
+    return [int(n) for n in found]
+
+
 def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) -> None:
     """The helics app starts the root broker on sim-ctl for the sum of the
     ``helics/federate`` annotations: this app's on the sim nodes and on the
@@ -259,14 +280,7 @@ def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) ->
     this app starts the broker, for as many federates as plantgen counts."""
     feds: dict[str, int] = chain.federate_hosts()
     hub: str = f"{chain.prefix}sim-ctl"
-    if chain.prefix:
-        (settings,) = [src for src, dst, _ in chain.injections()[hub] if dst == BROKER_SETTINGS]
-        script: str = Path(settings).read_text()
-        waits_for: list[str] = re.findall(r"^CM_BROKER_FEDERATES=(\d+)$", script, re.MULTILINE)
-    else:
-        script = (chain.base_dir / "helics" / "sim-ctl-broker.sh").read_text()
-        waits_for = re.findall(r"-f(\d+)\b", script)
-    assert waits_for == [str(sum(feds.values()))], script
+    assert broker_waits_for(chain) == [sum(feds.values())]
 
     otsim: Any = chain.app("ot-sim")
     io_modules: set[str] = set()
@@ -285,6 +299,31 @@ def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) ->
     tests: list[Any] = sim_ctl["metadata"]["sohProfile"]["customTests"]
     count: Any = next(t for t in tests if t["name"] == "helics-federates-connected")
     assert f"want={len(feds)}\n" in count["testScript"]
+
+
+@pytest.mark.parametrize("variant", ["full", *SITES])
+def test_the_broker_does_not_wait_for_a_federate_that_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str
+) -> None:
+    """A device that does not boot, and a simulation host with a shorter list of
+    federates. The helics app counts neither, and the broker of a site is no different:
+    it waited for them for good, and the plant never started."""
+    prefix: str = f"{variant}-" if variant in SITES else ""
+
+    def change(exp: dict[str, Any]) -> None:
+        for node in exp["spec"]["topology"]["nodes"]:
+            if node["general"]["hostname"] == f"{prefix}bas-vent":
+                node["general"]["do_not_boot"] = True
+        (app,) = [a for a in exp["spec"]["scenario"]["apps"] if a["name"] == "cherrymountain"]
+        (host,) = [h for h in app["hosts"] if h["hostname"] == f"{prefix}sim-process"]
+        host["metadata"]["federates"] = ["cellar", "utilities"]
+
+    chain = Chain(variant, tmp_path / "exp", monkeypatch, change)
+    helics: Any = json.loads((chain.generated / "helics.json").read_text())
+    out: set[str] = {n for n, f in helics["federates"].items() if f["host"] == f"{prefix}sim-process"}
+    out = {f"{prefix}bas-vent", *(out - {"cellar", "utilities"})}
+    assert len(out) >= 2
+    assert broker_waits_for(chain) == [helics["federate_count"] - len(out)]
 
 
 def health_checks(chain: Chain, listed: str, profiled: str) -> dict[str, list[Any]]:
