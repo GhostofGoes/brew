@@ -275,7 +275,9 @@ its Zeek script) stays valid.
 Two things on its public side move. First, the INET segment shrinks from a
 /24 to a /29. The smaller segment still holds `isp-rtr` (.1), `fw-edge` (.2),
 and `util-rtr` (.3). It leaves the rest of `203.0.113.0/24` for ShadeCast's
-other customers. Second, `inet-traffic` moves from `203.0.113.10` to the
+other customers. In `wan.yaml`, the segment is the link between `shadecast` and
+`fr-fw-edge`. `util-rtr` is not on it yet: it comes with the utility's side in
+stage 4. Second, `inet-traffic` moves from `203.0.113.10` to the
 transit carrier's hosted network.
 
 `203.0.113.10` then becomes the uplink address of `fc`, so the generator must
@@ -287,8 +289,10 @@ edge. `netcheck` must fail on any reference that is left.
 At `fr`, the fleet removes the static default route that `fw-edge` has in
 `topology-core.yml`. If the route stays, phenix installs it at
 distance 1, ahead of the two BGP defaults. The site then loses the multipath,
-the failover, and the endpoint source address. SoH makes sure that the
-default route of the head office is from BGP, with two next hops. The
+the failover, and the endpoint source address. The `wan` variant has an SoH
+test that the default route of the head office is from BGP, with two next
+hops. The scenario of the fleet needs the same test. The scenario of `fr`
+alone does not have it, because no ISP runs there. The
 single-site variants `full`, `lite`, and `ci` do not change.
 
 Internet numbering: every public address and AS number comes from a range
@@ -932,7 +936,7 @@ maintenance window (a planned time for engineering work).
 | Process data | Each site keeps a historian. That historian also writes to a fleet historian in `fr`'s DMZ, where a Grafana board shows all four breweries. The sites' data ends in the DMZ, so no data from another site reaches `fr`'s OT zones on this path. At `fc` the historian is a small one. A brewery keeps its records at the brewery (D18). A tunnel that is down is then a gap at the head office only. FUXA's store must point at the site's own historian. Today the app takes the first historian that it finds | No historian at `fc`, and its SCADA writes to the fleet historian. A tunnel outage is then a hole in records that the pub must keep |
 | Engineering | The company's own jump host, `eng-jump`, sits in `fr`'s DMZ. Engineers reach it from CORP over HTTPS, with named accounts, multifactor sign-in, and recorded sessions. From it, an engineer reaches `ep` over HTTPS to the site's jump host, then by RDP to its `ews`. The engineer reaches `cs` by RDP to its `ews`. For `fc`, the engineer uses RDP to `fr`'s `ews`. That workstation reaches the pub's three PLCs through one rule that `fc-fw-edge` keeps closed outside a maintenance window (D18). The pub keeps a copy of each PLC program. The vendor's `dmz-jump` reaches no other site | The vendor's `dmz-jump` for all of it. Only the vendor's technicians can use that host, and it then holds RDP into `cs`'s flat plant VLAN. Or an `ews` at `fc` (2 vCPUs, 4 GB) that nobody at a pub will use |
 | Vendor access | One WireGuard gateway and one jump host, at `fr`, for `fr` | A gateway and a jump host at each site: 6 more VMs |
-| Time and names | At `ep` and `cs` the site's `ot-svc` serves its site and asks `fr`'s for the rest. At `fc` the SCADA server keeps time for the PLCs, as it does in the `ci` variant, and the firewall forwards names | An `ot-svc` at `fc` |
+| Time and names | At `ep` and `cs` the site's `ot-svc` serves its site and asks `fr`'s for the rest. At `fc` the SCADA server keeps time for the PLCs, as it does in the `ci` variant, and the firewall is the name server | An `ot-svc` at `fc` |
 | Utility link | `fr` keeps Summit Valley Power. `ep` has the same utility on its own tunnel, so the utility's side has two sites. `utility-derms` gains a second upstream RTU. `util-rtr` gains a second policy-based IPsec peer, which is tied to one of `ep`'s uplinks. The WAN generator is to write both ([section 6](#6-what-has-to-change-in-the-repository)), and it does not yet. `cs` and `fc` have no generation and no link | Only `fr` has a DER link |
 
 What crosses the VPN, by site:
@@ -965,7 +969,8 @@ The image built in CI on 2026-11-25, and it is 3.8 GiB as a compressed qcow2.
 It booted there, and miniccc registered after 52 s. Malcolm did not run in
 that test. The image is published since 2026-11-27. That image had Malcolm
 26.10.0. The recipe follows `cm-malcolm`, so a change of its Malcolm version
-needs a new build.
+needs a new build. [images/README.md](../../images/README.md#cm-sensor) says
+which version built last, and which one is published.
 
 These parts exist since 2026-11-27 (decision S1). Tests run each script
 against stand-ins for Malcolm's programs. The two first-boot scripts,
@@ -1016,8 +1021,9 @@ settings. No part ran on a VM, and no Malcolm started with these settings:
 - The WAN side of each site's edge (2026-11-29). The scenario of a site gives
   its edge the `bgp` block and the `config` list that the WAN generator
   writes for the router of the same name: the ISP links, the default routes,
-  NAT, and the tunnels. Two things differ from the `wan` variant. The edge's
-  own packets into a tunnel carry its address on the way to the network of
+  NAT, and the tunnels. Two things differ from the `wan` variant, and at `fc`
+  a third one, which is the next item. The edge's own packets into a tunnel
+  carry its address on the way to the network of
   the site's historian, because the edge of `fr` and of `ep` has no leg on
   that network. The second difference is the lines for `FROM-VPN`. netcheck
   fails when the two models disagree: an access link with a different
@@ -1025,12 +1031,30 @@ settings. No part ran on a VM, and no Malcolm started with these settings:
   outside the blocks of its site (check `wan-side`). A site's scenario now
   needs the `vrouter` app of
   [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27).
-- A known gap (2026-11-29): no edge filters the packets that are addressed
-  to the edge itself on its ISP links. The rulesets filter only what an edge
-  forwards, and at the head office the source filter covers only the
-  tunnels. A filter for those packets is not built yet. Such a filter accepts
-  IKE and ESP, BGP from the ISP of the link, and ICMP, and drops all other
-  packets.
+- The name service of `fc` (2026-12-26). The pub has no `ot-svc`, so its
+  hosts name `fc-fw-edge` as their name server. More lines of the edge's
+  `config` list start VyOS's name service there. They give it the names of the
+  site's hosts, with no address on MGMT. It answers only the hosts on
+  `FC-PLANT`. It gives no answer for the names of the other sites, because no
+  row lets a site's name server ask the one of `fr` yet. No VyOS router
+  committed these lines yet. The job `wan-bgp-vyos` commits them and asks for
+  names ([7.4](#74-wan-bgp-on-vyos-routers)).
+- A filter for the packets that come in on an ISP link and are addressed to
+  the edge itself (2026-12-26). The rulesets filter only what an edge
+  forwards, and at the head office the source filter covers only the tunnels.
+  The WAN generator writes this filter for each edge. It accepts, in this
+  order:
+  1. The answers to what the edge itself sent.
+  2. ICMP.
+  3. IKE and ESP from the far ends of the edge's tunnels.
+  4. BGP and BFD from the address of the ISP, on a link that has them. Only
+     the head office has such links.
+
+  It drops and logs all other packets. The filter passed no test on a VM yet:
+  the job `wan-bgp-vyos` commits it and checks it
+  ([7.4](#74-wan-bgp-on-vyos-routers)), and that job did not run since. `fr`
+  needs one more accept when the router of the utility gets its IPsec tunnel
+  to the edge.
 
 These parts do not exist yet:
 
@@ -1038,7 +1062,25 @@ These parts do not exist yet:
   variant). The edge of a site that runs alone has its WAN configuration and
   no ISP to talk to. Its tunnels stay down, and the site works as before.
 - The rules for a site's traffic to the internet, the vendor, and the
-  utility. An edge drops that traffic today.
+  utility. An edge drops that traffic today. For the way of an office PC to
+  the internet, the `fleet` variant needs three things together. The rules
+  alone would open ports to a host that does not answer:
+  - The services on the host of the internet, `inet` (`198.18.110.11`): time,
+    names, web, and mail. In the `wan` variant that host has none of them. The
+    office PCs already name it as their time server and name server, and the edges
+    as their time server.
+  - The row `corp-inet` at each edge. netcheck does not rule it at a site today,
+    because its far end is not in the site.
+  - A row with a far end outside every site in netcheck. Its destination is the
+    host whose network `wan.yaml` announces to the internet
+    (`advertise_public`). The rule at the edge must count as covered with that
+    destination, and a site that runs alone gets no SoH probe for it.
+- The vendor's tunnel at `fr`. The scenario of `fr` has no `wireguard` app,
+  because its other end, `vendor-ws`, is on the internet. So `fr-dmz-vpn` has no
+  `wg0`, and State of Health does not ask for it.
+- The mirror for a sensor. Only `fr` has the `mirror` app, for `fr-malcolm`. The
+  sensor of a site alone is idle, so it needs no mirror. The `fleet` variant
+  must feed each sensor, within the two limits of the app that the table names.
 - The detection content for a sensor's site. The Suricata rules and the Zeek
   script of `malcolm` name Front Range hosts by address. A sensor with a copy
   would raise an alert for each permitted Modbus write of its site. Thus a
@@ -1094,6 +1136,19 @@ its own clock and time zone.
   federate, and `cs` has no power federate. After the snapshot's key list and
   five keys that name variants followed the site, plantgen generated each
   site's federation ([7.5](#75-site-profiles-four-sites-that-are-not-copies)).
+- What an absent federate would publish is a constant at the site. `plant.yaml` has
+  one for each input, and `sites.yaml` can give a site its own (`input_defaults`).
+  The pub needs that: with no packaging line and a draw of 0, its cellar was full
+  after the first brew day, and no later brew had a place. Now it draws what it
+  brews. Run offline for five weeks with the built-in operator, each of its 20 brews
+  had an empty fermenter, and no tank ran dry or stayed full. `ep` and `cs` ran for
+  three weeks, and each of their 12 brews had one too. From the tenth day on, their
+  serving tank was empty for most of the time, because the line packages faster than
+  two brew days a week fill the tanks ([DESIGN.md §19](../DESIGN.md#19-risks-and-open-questions)).
+  An exercise ends after seven days.
+- The event API of a site refuses an event for a part that the site does not have,
+  and its KPIs are `null` for one. So a script that sends an outage to all four sites
+  gets a 400 from `cs` and `fc`.
 - A site sets the elevation and pressure, the weather file, the time zone, and
   the tariff. This is not built: the settings of all four sites have the
   elevation and the weather file of Front Range. The elevation and the weather
@@ -1377,7 +1432,7 @@ the repository on 2026-11-24, before the generators wrote the files of a site.
 | PLC programs | Hold no addresses. The app replaces the plugin configuration at boot. One program for each PLC, for its whole area | Every site uses the same five programs, or fewer. A unit list inside an area needs its own program (C11) | None |
 | Federates | 50 topic strings and four site constants are literals | The constants come from the site. The topics stay if each site has its own federation | Small |
 | Static injects | About 26 of 79 hold plant addresses or hostnames (`dnsmasq`, BBMD, Wazuh, the Suricata rules, the Zeek script) | Rendered for each site | Medium |
-| `scenario-*.yml` | A person writes the firewall rulesets and the SoH overlay by hand (more than 200 addresses) | Rendered for each site, with the cross-site conduits. Three conduit matrices where there is one: two firewalls, two firewalls with a VLAN for each cell, and one firewall | Large |
+| `scenario-*.yml` | A person writes the firewall rulesets and the SoH overlay by hand (more than 200 addresses) | Rendered for each site, with the cross-site conduits. The rulesets and the SoH checks of one site are done. Three conduit matrices where there is one: two firewalls, two firewalls with a VLAN for each cell, and one firewall | Large |
 | `tools/netcheck` | The address plan, 44 nodes, and 29 conduits are Python literals. It models static routes, NAT, and policy IPsec, and no routing protocol | The plan generated for each site. The overlay's routes supplied as the routes that BGP will install | Large |
 | WAN | None | A `wan.yaml` (networks, links, relations, tunnels) and a generator. The generator writes `topology-internet.yml` and every router's `config` list (or, with I1, each `frr.conf`). It also writes the utility's side of `ep`'s link: a second upstream RTU at `utility-derms` and a second IPsec peer at `util-rtr`. The lab's model and `vyos_sketch.py` are the start. They wrote the lists that the VyOS runs used | Medium |
 | Mirror app (sceptre-phenix-apps) | One mirror VLAN and one address range for every monitor host | A VLAN and range for each monitor host. Until then, a firewall on each sensor's mirror NIC ([4.6](#46-what-the-head-office-does)) | Small |
@@ -1607,9 +1662,12 @@ against sceptre-phenix at `86fd732` (the head of `main` on 2026-11-22).
   [vrouter-config-passthrough.ci-e2e-minimega.patch](../../spikes/wan-bgp/patches/vrouter-config-passthrough.ci-e2e-minimega.patch)
   is the same change for that branch at `afbcba7`, and `go test ./app ./tmpl`
   passes there as well.
-- The patch files are records. They fit those two commits, and they do not apply
-  to the branches of the fork in December 2026. The branch of the pull request,
-  `feat-vrouter-config-list`, has the change on a newer `main`. A range that
+- Those two patch files are records. They fit those two commits, and they do not
+  apply to the branches of the fork in December 2026. The branch of the pull
+  request, `feat-vrouter-config-list`, has the change on a newer `main`.
+  [vrouter-bgp.brew.patch](../../spikes/wan-bgp/patches/vrouter-bgp.brew.patch)
+  has its code for the branch `brew`, and the job of
+  [7.4](#74-wan-bgp-on-vyos-routers) applies it now. A range that
   runs a site or the `wan` variant needs a phenix that is built from it and from
   the branch `brew` ([section 8](#8-stages), the state on 2026-12-26).
 - On VyOS: CI applied the patch for `ci-e2e-minimega` to phenix, and 72 boots
@@ -1624,7 +1682,8 @@ The same pull request (#27) fills the `bgp` block of the `vrouter` app for
 VyOS: the speaker, its networks, its neighbors with timers and BFD, the BFD
 profiles, and the prefix lists, community lists, and route maps. phenix
 writes the block as VyOS commands before the lines of `config`, and the
-router commits both at once. For `ci-e2e-minimega`, the change is the file
+router commits both at once. For the branch `ci-e2e-minimega`, which the runs so
+far had, the change is the file
 [vrouter-bgp.ci-e2e-minimega.patch](../../spikes/wan-bgp/patches/vrouter-bgp.ci-e2e-minimega.patch).
 
 ```yaml
@@ -1647,7 +1706,11 @@ router commits both at once. For `ci-e2e-minimega`, the change is the file
   three `wan-bgp-vyos` jobs gave each of the four routers its routing as a
   `bgp` block and the rest as a `config` list. The run compares what phenix
   rendered with the generator's commands, and then asks each router for each
-  command after the commit. The run passed.
+  command after the commit. The run passed. Two more runs, in this repository
+  on 2026-11-30, passed too.
+- Not run yet: the job with the branch `brew`, which the range runs on. A local
+  phenix of that branch with the change accepted the job's topology and scenario
+  in a dry run, and rendered every command.
 - The WAN generator: `tools/wangen` splits the commands of each router with
   `wangen/bgp.py`. Since that run, `scenario-wan.yml` gives each of the ten
   routers a `bgp` block, and a `config` list for the rest. A test makes sure
@@ -1668,7 +1731,8 @@ Marmot's place.
 Until run 42, every router got its BGP, BFD, policy, and tunnels as R1's
 `config` list. Since run 43, BGP, BFD, and the policy are a `bgp` block
 ([7.3.1](#731-a-bgp-block-for-the-vrouter-app)), and the list has the rest. One
-job builds the tunnels with WireGuard and one with route-based IPsec. It is
+job builds the tunnels with WireGuard. Since run 34, two jobs build them with
+route-based IPsec: only the site opens the tunnels, or both ends open them. It is
 Plan B with E1 and I2, without the transit carrier.
 
 | Run | WireGuard | Route-based IPsec |
@@ -1703,8 +1767,9 @@ The outages in the next table are those of runs 24 to 33.
   each router holds every line of its list after the commit.
 - The outages are three BFD intervals. With 1 s and three missed, 29 of 32
   silent faults cost 2.2 to 3.0 s. Three cost 5.0 to 5.4 s, all with IPsec and
-  the head office's uplink. No one looked into the cause. The lab's one second
-  came from its 300 ms interval.
+  the head office's uplink. Finding V9 in the README of the spike has the cause,
+  and the 18 faults of run 38, which had the fix, cost 2.2 to 2.8 s. The lab's one
+  second came from its 300 ms interval.
 - No endpoint moved and no tunnel changed uplinks, through every fault, with a
   mark for WireGuard and a source-address rule for IPsec.
 - FRR can take a default route away from the head office at first boot. The
@@ -1814,7 +1879,12 @@ passed 16 of 16 checks on 2026-11-24.
   and ran again 9 to 10 s later. The other sites missed no step.
 - A site restarts as a whole. A restart of the federates alone did not recover
   in 261 s, because the broker refused them 43 times. A restart of the broker
-  alone left the cellar federate with no partner.
+  alone left the cellar federate with no partner. Since 2026-12-24, a federate
+  leaves its federation at SIGTERM. So a clean stop of all federates recovers
+  in 6 to 9 s with the same broker. The broker still refuses federates that
+  were killed, and one that restarts alone. In the range, `cm-federation`
+  replaces the broker each time
+  ([DESIGN.md §15.9](../DESIGN.md#159-operations)).
 - The network must keep the sites apart. A field device that reached the
   waiting broker of another site joined that federation with no error. HELICS
   does not compare a broker name. A broker key refuses a wrong federate, but
@@ -1931,6 +2001,13 @@ State on 2026-11-25:
   ([4.6](#46-what-the-head-office-does)).
 - The image recipes have one source, which is this repository (decided on
   2026-11-25). The images repository has no copy of them.
+- The scenario of a site has the hand-written State of Health checks of `full`
+  for each host that the site has (2026-12-26). They show what an open port does not:
+  a Guacamole without its second factor, or a Wazuh that stores no alert. A check that
+  the site cannot pass is left out, and the header of the scenario names it with the
+  reason. The sensor of a site alone has the checks of an idle sensor.
+- `fr` has the `mirror` app (2026-12-26). `fr-malcolm` gets a copy of the same
+  networks as `malcolm` in the `full` variant.
 - One site still lacks these parts before it can boot alone:
   - The first boot of its sensor. The files exist
     ([4.6](#46-what-the-head-office-does)), and a site alone leaves its sensor
@@ -1941,7 +2018,7 @@ State on 2026-11-25:
     `cm-federation` for that ([DESIGN.md §15.9](../DESIGN.md#159-operations)),
     and nobody ran it with the broker of a site.
   - The first boot itself, after stage 0.
-- The BACnet alert cannot fire at `fc` alone, because a site alone has no
+- The BACnet alert cannot fire at `fc` alone, because `fc` alone has no
   detector. In the fleet, `malcolm` at `fr` needs the writer lists of all
   four sites (stage 4). The text of the alert still names `bas-fuxa`.
 
@@ -1969,6 +2046,9 @@ State on 2026-12-26:
   keys, and without `brew`, each router gets the time server of the first one.
   The published image does not have the pull request, so CI does not run these
   five.
+- Each edge has a filter on its ISP links, and SoH in the `wan` variant also
+  looks at the default routes and the BGP sessions of the edges. The VyOS runs
+  in CI are older, so no router ran either of them.
 
 Stage 1 ran on a GitHub runner, as the Phase 0 VM spikes did. Stage C needs
 the cluster and an hour. It is the first thing to run there, because every

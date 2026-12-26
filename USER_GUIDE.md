@@ -957,8 +957,10 @@ curl -s $api/kpis
 ```
 
 The API answers 202 to a good post. It answers 400 to a bad post and says
-why. The events are `start-batch`, `withdraw-batch` (takes back the brews of a
-`start-batch` that have not started), `utility-breaker`, `genset-exercise`,
+why. An event for a part that the plant does not have is a bad post too: at a
+site of the fleet without on-site power, `utility-breaker` gets a 400. The events
+are `start-batch`, `withdraw-batch` (takes back the brews of a `start-batch` that
+have not started), `utility-breaker`, `genset-exercise`,
 `chiller-fault`, `co2-release`, `co2-leak`, `gas-detection`,
 `refrigerant-leak`, `bess-thermal`, `jam`, `cip-panel`, `weather-step`,
 `purge-fans`, and `spunding-fault`. [sim/README.md](sim/README.md) lists every
@@ -1180,25 +1182,29 @@ tunnels, or both ends open them). It uploads
 `evidence-wan-bgp-vyos-wireguard`, `evidence-wan-bgp-vyos-vti`, and
 `evidence-wan-bgp-vyos-vti-both`.
 
-- The runs so far are in the repository from which this one came, and they
+- The first runs are in the repository from which this one came, and they
   started with a push to its branch `test-wan-bgp-vyos`. In
   [run 42](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45397506760),
   each of the three parts passed 56 of 56 checks.
   [Run 43](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/46053310679),
   the first one with the `bgp` block, passed too.
-- The workflow also has a manual trigger with a `spikes` input. Set the input
-  to `wan-bgp-vyos`. The runs above did not use this trigger.
-- The patch for phenix does not apply to the fork's commits of December 2026. Set
-  the input `phenix-ref` to `afbcba70f488e222f0236114d162bbb526051784`, the commit
-  that the patch fits. With the head of the branch, the job stops at the patch.
+- To run it, start the workflow by hand. Set its input `spikes` to
+  `wan-bgp-vyos`, and leave the other inputs as they are. Two such runs in this
+  repository on 2026-11-30 passed too, the last one in
+  [run 5](https://github.com/GhostofGoes/brew/actions/runs/46361831653).
+- The job builds the phenix that the range runs on, the fork's branch `brew`, with
+  the change as a patch. All runs so far had an older phenix, so no router ran with
+  this one yet. The branch moves. When the patch no longer applies, the job stops
+  there, and
+  [spikes/wan-bgp/README.md](spikes/wan-bgp/README.md#steps-1) says what to do.
 - No person tried a run on a different phenix host. The steps of the job are
   the recipe. The action [.github/actions/cm-lab](.github/actions/cm-lab)
-  prepares the host. The patch in `spikes/wan-bgp/patches/` goes onto phenix.
+  prepares the host. `spikes/wan-bgp/patches/vrouter-bgp.brew.patch` goes onto phenix.
   `sudo -E python vyos_ci.py` in `spikes/wan-bgp` runs the experiment
   `spike-wan-bgp`.
 
-A run takes about 20 minutes when the VyOS image of the month is in the cache.
-It takes about 45 minutes when the job builds the image.
+A run takes about 50 minutes when the VyOS image of the month is in the cache.
+It takes about 70 minutes when the workflow builds the image.
 [spikes/wan-bgp/README.md](spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers)
 has the results of each run.
 
@@ -1219,7 +1225,7 @@ python sync.py                                                # the scenario and
 | File | What it is |
 |---|---|
 | `topology/phenix-configs/topology-site-fr.yml`, `-ep.yml`, `-cs.yml`, `-fc.yml` | The nodes of each site: 39, 35, 26, and 19 with the sensors |
-| `topology/phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests |
+| `topology/phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests. Its header lists what the site does not have yet, and each SoH check of `full` that is left out |
 | `topology/phenix-site-<code>.yml` | The workflow of the site, with the VLAN IDs of the fleet and a bridge of its own |
 | `topology/plant/generated/fleet/<code>/` | What plantgen writes for the site: tags, registers, and app blocks |
 | `topology/fuxa/fleet/<code>/` | The FUXA projects of the site |
@@ -1232,8 +1238,14 @@ are missing or did not run:
   ([apps/README.md](apps/README.md)) has a `site` key for the files of a site,
   and its tests run each stage of the app on the four sites.
 - The sensor did not boot with its first-boot files. The image
-  `cm-sensor.qc2` is published, and the files are in `topology/phenix-injects/sensor/`.
-  A site alone has no Malcolm, so its sensor stays idle.
+  `cm-sensor.qc2` is published
+  ([with an older Malcolm](images/README.md#cm-sensor) than its recipe), and the
+  files are in `topology/phenix-injects/sensor/`.
+  A site with a sensor has no Malcolm of its own, so the sensor of a site alone
+  stays idle. One of its health checks confirms that.
+- The scenario of `fr` has no `wireguard` app, because the vendor's workstation is on
+  the internet. Thus the vendor cannot come in at a site that runs alone. The mirror
+  that feeds `fr-malcolm` is in the scenario, and it did not run.
 - The edge of a site has its WAN side in the scenario: the ISP links, the
   default routes, NAT, and the tunnels to the head office. No file puts the
   sites and the ISPs of part D in one experiment yet. Thus the tunnels of a
@@ -1254,11 +1266,12 @@ probe for this part. It does not run on the current plantgen.
 The `wan` variant is the mock internet and the company's WAN, with no plant.
 It has the two routers of the transit carrier, four ISPs, the edge of the head
 office, and the edges of the three other sites. It also has one host behind
-each edge and one host on the internet. That is 15 VMs, 25 vCPUs, and 25 GB.
+each edge and one host on the internet. That is 15 VMs, 15 vCPUs, and 25 GB.
 
 Nobody ran this variant yet. Its files are generated and tested offline. The
 four routers of part B commit the lists of the same generator in CI, and they
-pass each check there. The other six routers, the transit carrier, and the SoH
+passed each check there. The filter on the ISP links of an edge is newer than
+those runs. That filter, the other six routers, the transit carrier, and the SoH
 tests are not proven on VMs. The first run is stage 2 of
 [PLANS.md §8](docs/multisite/PLANS.md#8-stages).
 
@@ -1301,6 +1314,9 @@ Before you start, make sure that the phenix host has these items:
 4. Open the SoH page at `http://<host>:3000/soh/cherrymountain-wan`. The soh
    app starts its tests five minutes after the start. Each of the four site
    hosts pings through the VPN, and pings `inet`, the host on the internet.
+   The edge of the head office must have the default route of each of its two
+   ISPs. The edge of each other site must have a BGP session in each of its
+   tunnels.
 
 5. To examine a router, open its console in the phenix UI
    ([step 8](#8-connect-from-your-own-computer)) and run a command in it:
@@ -1310,7 +1326,7 @@ Before you start, make sure that the phenix host has these items:
    | The BGP sessions | `vtysh -c 'show bgp ipv4 unicast summary'` |
    | The IPsec tunnels | `sudo swanctl --list-sas` |
    | The default routes of a site, one for each uplink | `ip -4 route show default` |
-   | The packets that the source filter of the head office dropped | `sudo journalctl -k \| grep ipv4-FWD-filter` |
+   | The packets that a filter of an edge dropped. Rules 100 to 104 are the source filter of the head office. Rule 399 is the filter on the ISP links | `sudo journalctl -k \| grep -e ipv4-FWD-filter -e ipv4-INP-filter` |
 
 To change the WAN, edit `topology/wan/wan.yaml`, run `python -m wangen` in
 `tools/wangen`, and apply the workflow again. `vpn.kind` selects route-based
@@ -1334,6 +1350,14 @@ docker exec -it phenix phenix experiment scorch cherrymountain-wan --run 0
 | 1 | `head-office-uplink-silent` | ShadeCast drops each packet on its link to the head office. The head office keeps one default route, and the site keeps its first tunnel |
 | 2 | `isp-loses-transit` | The transit carrier drops each packet on its link to ShadeCast. ShadeCast takes its default route back from the head office. During this fault, the run does not ask the sites for the internet. Fort Collins keeps the default route through ShadeCast, because the gateway still answers |
 | 3 | `head-office-restart` | The edge of the head office restarts. After eight minutes, it must have both default routes, and each site host must reach the head office |
+
+A run repairs its fault itself, also when it fails or when you cancel it. If
+phenix itself stopped during one of the runs 0 to 2, or if the page of the run
+shows that its cleanup failed, run the cleanup stage alone:
+
+```shell
+docker exec -it phenix phenix experiment scorch cherrymountain-wan --run 0 --cleanup
+```
 
 ### How the fleet is planned to start
 
@@ -1560,8 +1584,8 @@ has the full list.
 - The time limits of the batch engine are estimates. If a healthy phase is
   held for "phase timed out", press **Restart**, and tell us which phase.
 - The multi-site parts have two more limits:
-  - No edge router filters the packets that are addressed to the router
-    itself on its ISP links. The rulesets filter only what a router forwards.
+  - Each edge router has a filter for the packets that are addressed to the
+    router itself on its ISP links. That filter passed no test on a VM yet.
   - The account `sensor`, which the sensors of the sites use at Malcolm, can
     also sign in to the web pages of Malcolm. The basic authentication of
     Malcolm has no roles.

@@ -122,7 +122,11 @@ def test_the_committed_workflow_is_current(code: str, sets: dict[str, SiteSet]) 
 def test_a_workflow_pins_every_vlan_of_its_topology_and_no_other(
     code: str, sets: dict[str, SiteSet]
 ) -> None:
-    assert set(_vlans(sets[code])) == _aliases(sets[code])
+    # The VLAN of the mirror app comes on top at the site that has malcolm: no node of
+    # the topology is on it.
+    mirror = {"MIRROR"} if code == "fr" else set()
+    assert set(_vlans(sets[code])) == _aliases(sets[code]) | mirror
+    assert not _aliases(sets[code]) & {"MIRROR"}
 
 
 def test_the_ids_follow_the_fleets_plan(sets: dict[str, SiteSet]) -> None:
@@ -134,7 +138,9 @@ def test_the_ids_follow_the_fleets_plan(sets: dict[str, SiteSet]) -> None:
     assert ids["fc"]["FC-PLANT"] == 221
     assert ids["cs"]["CS-PLANT"] == 421
     own = {
-        code: sorted(n for alias, n in pinned.items() if not alias.startswith("WAN-"))
+        code: sorted(
+            n for alias, n in pinned.items() if alias.startswith(f"{code.upper()}-")
+        )
         for code, pinned in ids.items()
     }
     assert {code: (found[0], found[-1]) for code, found in own.items()} == {
@@ -155,7 +161,7 @@ def test_no_id_is_given_twice_in_the_fleet(sets: dict[str, SiteSet]) -> None:
         for alias, number in _vlans(made).items():
             assert number not in seen, (alias, seen[number])
             seen[number] = alias
-    assert len(seen) == 53
+    assert len(seen) == 54
 
 
 def test_the_wan_generator_and_plantgen_agree_on_every_shared_alias(
@@ -191,6 +197,26 @@ def test_a_vlan_that_is_no_zone_of_the_site_and_no_access_link_is_refused(
         workflow.vlan_ids(specs["fc"], {"MIRROR"}, sources.vlan_ids, sources.wan)
     with pytest.raises(PlantError, match="EP-OPS is not an access link"):
         workflow.vlan_ids(specs["fc"], {"EP-OPS"}, sources.vlan_ids, sources.wan)
+
+
+def test_the_site_with_malcolm_has_the_vlan_of_the_mirror_app(
+    specs: dict[str, sites.SiteSpec], sources: SiteSources, sets: dict[str, SiteSet]
+) -> None:
+    """No node of a topology is on MIRROR, so its ID comes from the site's modules. The
+    fleet has one such VLAN, with the ID of the single-site plan."""
+    ids = {code: _vlans(made).get("MIRROR") for code, made in sets.items()}
+    assert ids == {"fr": 118, "ep": None, "cs": None, "fc": None}
+    assert sources.vlan_ids["MIRROR"] == 118
+    # The number is not one of the site's hundred, so it stays at another site too.
+    moved = specs["cs"].model_copy(update={"modules": ["soc"]})
+    aliases = {"CS-PLANT", "MIRROR"}
+    assert workflow.vlan_ids(moved, aliases, sources.vlan_ids, sources.wan) == {
+        "MIRROR": 118,
+        "CS-PLANT": 421,
+    }
+    # And a site without it has no such VLAN.
+    with pytest.raises(PlantError, match="MIRROR is not an access link"):
+        workflow.vlan_ids(specs["cs"], aliases, sources.vlan_ids, sources.wan)
 
 
 def test_a_zone_keeps_its_id_when_another_zone_comes_or_goes(
@@ -811,14 +837,18 @@ def test_a_sites_script_has_no_step_of_the_edges_wan_side(
     """No site's files give the edge the utility's IPsec yet, so nothing can arrive
     through it. The other steps stay."""
     script = _copies(sets[code])["vrouter/cm-vyos-config.sh"]
-    program = [ln for ln in script.splitlines() if not ln.lstrip().startswith("#")]
     for words in UTILITY_STEP:
-        assert not [ln for ln in program if words in ln], words
+        assert words not in script, words
     hand_written = (INJECTS / "vrouter" / "cm-vyos-config.sh").read_text("utf-8")
     assert all(words in hand_written for words in UTILITY_STEP)
     assert 'try set firewall ipv4 name "$ruleset" default-log' in script
     assert 'try set system syslog remote "$WAZUH" facility all level warning' in script
+    # The header does not promise the step, and says why it is not there.
     assert script.count("# Left out of this copy: ") == 1
+    assert "It needs the utility's IPsec at the edge, which no site has yet." in script
+    assert "an IPsec policy match on the utility DNP3 rule" in hand_written
+    assert "an IPsec policy match" not in script
+    assert "192.0.2.10" not in script
     assert "leave 0\n" in script and script.rstrip().endswith("leave 0")
 
 

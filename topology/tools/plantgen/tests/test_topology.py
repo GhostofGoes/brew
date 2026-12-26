@@ -59,10 +59,11 @@ def texts(
     specs: dict[str, sites.SiteSpec],
     docs: dict[str, PlantFile],
     today: dict[str, Node],
+    wan: dict[str, Any],
 ) -> dict[str, str]:
     """The text of each site's topology file, as plantgen renders it now."""
     return {
-        code: topology.render(site, plant_file, docs[code], today)
+        code: topology.render(site, plant_file, docs[code], today, wan)
         for code, site in specs.items()
     }
 
@@ -130,10 +131,19 @@ def test_a_file_says_what_it_is_and_what_it_lacks(
         "plant/plant.yaml and plant/sites.yaml",
         "Do not edit.",
         f"rulesets are not here. They are in scenario-site-{code}.yml",
-        "conduits between sites",
+        "and of the conduits between a site's sensor and the one Malcolm",
+        "The WAN side of the edge is there,\n# too",
+        "does not have these parts yet:\n# - The conduits to the internet,",
+        "# - The conduits to the other sites for process data, logs, time and names",
         f"the site's\n# own copy, under phenix-injects/fleet/{code}/",
     ):
         assert words in head, words
+    # The scenario beside it names the same missing conduits.
+    scenario = (CONFIGS / f"scenario-site-{code}.yml").read_text(encoding="utf-8")
+    for text in (head, scenario.partition("apiVersion:")[0]):
+        _, _, lacks = text.partition("does not have these parts yet:\n")
+        assert "conduits to the internet, the vendor, and the utility" in lacks
+        assert "WAN side" not in lacks and "between" not in lacks
     doc = yaml.safe_load(texts[code])
     assert (doc["kind"], doc["metadata"]) == (
         "Topology",
@@ -143,6 +153,38 @@ def test_a_file_says_what_it_is_and_what_it_lacks(
     assert (
         "{" not in texts[code].replace("${BRANCH_NAME}", "") and "[" not in texts[code]
     )
+
+
+def test_the_edge_says_what_it_does_at_each_site(
+    nodes: dict[str, dict[str, Node]], texts: dict[str, str]
+) -> None:
+    """The hand-written text has the vendor's DNAT and the utility's IPsec. No
+    site's scenario gives its edge one of them, and every one has the uplinks,
+    the NAT, and the tunnels."""
+    said = {
+        code: nodes[code][f"{code}-fw-edge"]["general"]["description"] for code in CODES
+    }
+    alone = ". The only firewall between the office and the plant"
+    assert said == {
+        "fr": "Internet firewall: uplinks to ShadeCast Cable and Tumbleweed Fiber, "
+        "NAT, and the VPN to the other sites",
+        "ep": "Internet firewall: uplinks to Tumbleweed Fiber and ShadeCast Cable, "
+        "NAT, and the VPN to the head office",
+        "cs": "Internet firewall: uplink to Bristlecone Broadband, "
+        "NAT, and the VPN to the head office" + alone,
+        "fc": "Internet firewall: uplinks to ShadeCast Cable and Marmot Wireless, "
+        "NAT, and the VPN to the head office" + alone,
+    }
+    for code in CODES:
+        body = texts[code].partition("apiVersion:")[2]
+        for words in ("util-rtr", "DNAT", "IPsec match"):
+            assert words not in body, (code, words)
+        scenario = (CONFIGS / f"scenario-site-{code}.yml").read_text(encoding="utf-8")
+        config = scenario.partition("apiVersion:")[2]
+        assert "nat source rule" in config and "vpn ipsec" in config
+        # When a site gets one of the two, the text of its edge must say so.
+        for part in ("nat destination", "51820", "dnat", "util-rtr"):
+            assert part not in config, (code, part)
 
 
 def test_a_firewall_gets_its_rulesets_from_the_sites_scenario(
@@ -295,7 +337,8 @@ def test_every_name_and_address_in_a_file_is_the_sites_own(
     plant_file: PlantFile,
 ) -> None:
     """A gateway, a name server, a next hop, and a host to wait for are at the
-    site. A route goes to a network of the site."""
+    site. A route goes to a network of the site. The office PC alone asks a
+    server of the internet for names."""
     doc = docs[code]
     networks = {
         alias: ipaddress.ip_network(network.subnet)
@@ -315,8 +358,8 @@ def test_every_name_and_address_in_a_file_is_the_sites_own(
         + r")(?![A-Za-z0-9_-])"
     )
     for name, node in nodes[code].items():
-        for address in _addresses(node):
-            assert address in held, (name, address)
+        abroad = {"198.18.110.11"} if name == f"{code}-corp-ws" else set()
+        assert set(_addresses(node)) - held == abroad, name
         for destination, _via in _routes(node):
             known = ipaddress.ip_network(destination) in {*networks.values(), inside}
             assert known or destination == "0.0.0.0/0", (name, destination)
@@ -417,14 +460,25 @@ def test_front_range_has_todays_nodes_under_its_own_names(
 ) -> None:
     """`fr` keeps the network of the single site. So the rules that build an
     interface, a gateway, a name server, a zone label, and a route give what a
-    person wrote in the three modules, apart from the edge's WAN side."""
+    person wrote in the three modules, apart from the edge's WAN side. Three
+    descriptions differ with it: they name parts that no site has yet."""
     assert [name.removeprefix("fr-") for name in nodes["fr"]] == [
         name for name in today if name not in sites.SHARED_HOSTS
     ]
     for name, node in nodes["fr"].items():
-        source = today[name.removeprefix("fr-")]
+        source = copy.deepcopy(today[name.removeprefix("fr-")])
         plain = _plain(node)
         assert set(plain) == set(source), name
+        # The vendor's DNAT and the utility's IPsec (topology.py, `_description`).
+        texts = [(plain["general"], source["general"])]
+        for entry in zip(
+            plain.get("injections", []), source.get("injections", []), strict=True
+        ):
+            if entry[0]["src"].endswith("/vrouter/cm-vyos-config.sh"):
+                texts.append(entry)
+        for made, wrote in texts:
+            if re.search("DNAT|IPsec", wrote["description"]):
+                assert made.pop("description") != wrote.pop("description"), name
         ours, theirs = plain.pop("network"), dict(source["network"])
         assert plain == {
             key: value for key, value in source.items() if key != "network"
@@ -438,8 +492,8 @@ def test_front_range_has_todays_nodes_under_its_own_names(
         elif name == "fr-corp-ws":
             # The office PC asks the internet for names, and that host moves.
             (leg,) = theirs["interfaces"]
-            assert leg.pop("dns") == ["203.0.113.10"]
-            assert ours["interfaces"] == [leg]
+            assert leg["dns"] == ["203.0.113.10"]
+            assert ours["interfaces"] == [{**leg, "dns": ["198.18.110.11"]}]
         else:
             assert ours["interfaces"] == theirs["interfaces"], name
         # A person wrote 10.20.0.0/16 for the networks behind the OT firewall.
@@ -486,9 +540,12 @@ def test_the_routes_of_each_layout(nodes: dict[str, dict[str, Node]]) -> None:
         assert "0.0.0.0/0" not in dict(_routes(nodes[code][f"{code}-fw-edge"]))
 
 
-def test_the_name_server_of_each_site(nodes: dict[str, dict[str, Node]]) -> None:
-    """The site's ot-svc, or at the pub the firewall, which forwards names.
-    No interface keeps the single site's address of a host of the internet."""
+def test_the_name_server_of_each_site(
+    nodes: dict[str, dict[str, Node]], docs: dict[str, PlantFile]
+) -> None:
+    """The site's ot-svc, or at the pub the firewall, which has a name
+    service. The office PC asks the internet's host, which also gives it the time. No
+    interface keeps the single site's address of that host."""
 
     def servers(code: str, host: str) -> list[str]:
         (leg, *_) = _interfaces(nodes[code][f"{code}-{host}"])
@@ -500,7 +557,9 @@ def test_the_name_server_of_each_site(nodes: dict[str, dict[str, Node]]) -> None
     assert servers("cs", "ot-svc") == servers("cs", "ews") == ["192.168.20.43"]
     assert servers("fc", "plc-cellar") == servers("fc", "historian") == ["10.21.10.1"]
     for code in CODES:
-        assert servers(code, "corp-ws") == []
+        assert servers(code, "corp-ws") == ["198.18.110.11"]
+        clock = docs[code].variants[code].ntp.hosts[f"{code}-corp-ws"].source
+        assert clock is not None and [clock.address] == servers(code, "corp-ws")
         for name, node in nodes[code].items():
             if name != "fc-fw-edge":
                 assert "203.0.113.10" not in set(_addresses(node)), name
@@ -564,13 +623,14 @@ def test_a_host_without_a_node_today_is_refused_by_name(
     specs: dict[str, sites.SiteSpec],
     docs: dict[str, PlantFile],
     today: dict[str, Node],
+    wan: dict[str, Any],
 ) -> None:
     fewer = {name: node for name, node in today.items() if name != "historian"}
     with pytest.raises(
         PlantError,
         match=r"site fc: topology: no hand-written module .* \['fc-historian'\]",
     ):
-        topology.site_topology(specs["fc"], plant_file, docs["fc"], fewer)
+        topology.site_topology(specs["fc"], plant_file, docs["fc"], fewer, wan)
 
 
 def test_a_name_server_that_is_no_host_is_refused_by_name(
@@ -578,13 +638,14 @@ def test_a_name_server_that_is_no_host_is_refused_by_name(
     specs: dict[str, sites.SiteSpec],
     docs: dict[str, PlantFile],
     today: dict[str, Node],
+    wan: dict[str, Any],
 ) -> None:
     changed = copy.deepcopy(today)
     changed["ews"]["network"]["interfaces"][0]["dns"] = ["10.20.30.99"]
     with pytest.raises(
         PlantError, match="cs-ews: its name server 10.20.30.99 is no host"
     ):
-        topology.site_topology(specs["cs"], plant_file, docs["cs"], changed)
+        topology.site_topology(specs["cs"], plant_file, docs["cs"], changed, wan)
 
 
 def test_the_sensors_address_must_be_free(
@@ -596,7 +657,9 @@ def test_the_sensors_address_must_be_free(
 ) -> None:
     monkeypatch.setattr(topology, "SENSOR_HOST_NUMBER", 40)
     with pytest.raises(PlantError, match="10.21.10.40 is taken by fc-scada-fuxa"):
-        topology.site_topology(specs["fc"], plant_file, docs["fc"], today)
+        topology.site_topology(
+            specs["fc"], plant_file, docs["fc"], today, sites.load_wan()
+        )
 
 
 def test_a_missing_module_is_refused_by_name(tmp_path: Path) -> None:

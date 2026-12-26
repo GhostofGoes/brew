@@ -407,7 +407,7 @@ def test_the_viewer_answers_malcolm_only_and_the_mirror_takes_gre_only(tmp_path:
     result, ruleset = acl(tmp_path, FAKE_IP=ADDRESSES)
     assert result.returncode == 0, result.stdout + result.stderr
     rules = [line.strip() for line in ruleset.splitlines()]
-    # Arkime's viewer trusts a header for the user's name: only Malcolm may reach it.
+    # Every sensor has the secret that Arkime's viewer takes, so only Malcolm may reach it.
     assert f'iifname "ens1" tcp dport {VIEWER_PORT} ip saddr != 10.40.10.10 counter drop' in rules
     assert f'iifname "ens1" meta nfproto ipv6 tcp dport {VIEWER_PORT} counter drop' in rules
     # The order decides: the viewer's two rules stand before the interface's accept.
@@ -459,10 +459,18 @@ for service in valkey filebeat arkime-live zeek-live suricata-live; do
   echo "malcolm-${service}-1|${status}"
 done
 """
+#: Malcolm's index holds the records of Arkime and of Zeek under one node name. Each has its
+#: own count here, and a query that names no provider gets the sum.
 HEALTH_CURL = """#!/bin/sh
-printf '%s\\n' "$@" > "$FAKE_CURL_ARGS"
-[ -n "${FAKE_COUNT:-}" ] || exit 7
-printf '%s' "$FAKE_COUNT"
+printf '%s\\n' "$@" >> "$FAKE_CURL_ARGS"
+[ -n "${FAKE_ANSWER-none}" ] || exit 7
+[ -z "${FAKE_ANSWER:-}" ] || { printf '%s' "$FAKE_ANSWER"; exit 0; }
+case "$*" in
+  *'{"term":{"event.provider":"arkime"}}'*) count=$FAKE_ARKIME ;;
+  *'{"term":{"event.provider":"zeek"}}'*) count=$FAKE_ZEEK ;;
+  *) count=$((FAKE_ARKIME + FAKE_ZEEK)) ;;
+esac
+printf '{"count": %s}' "$count"
 """
 
 
@@ -489,21 +497,23 @@ def health(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
             **os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "CM_MALCOLM_STATE": str(state),
             "MALCOLM_DIR": str(tmp_path / "malcolm"), "CM_SYSFS_NET": str(tmp_path / "net"),
             "CM_SENSOR_NAME": "ep-sensor", "CM_MALCOLM_HOST": "10.40.10.10",
-            "FAKE_CURL_ARGS": str(tmp_path / "curl.args"), "FAKE_COUNT": '{"count": 12}', **env,
+            "FAKE_CURL_ARGS": str(tmp_path / "curl.args"), "FAKE_ARKIME": "12", "FAKE_ZEEK": "900", **env,
         },
         capture_output=True, text=True, check=False, timeout=30,
     )
 
 
-def test_sensor_health_needs_sessions_at_malcolm(tmp_path: Path) -> None:
-    """Running containers are not enough: an arkime-live that cannot sign in to
-    Malcolm's OpenSearch waits for it for ever and still reports healthy."""
+def test_sensor_health_needs_sessions_and_records_at_malcolm(tmp_path: Path) -> None:
+    """Running containers are not enough: an arkime-live that writes no session still
+    reports healthy, and Filebeat goes on sending Zeek's records to the same index."""
     result = health(tmp_path)
     assert result.returncode == 1 and result.stdout.startswith("UNHEALTHY: the sensor is not provisioned")
     (tmp_path / "state" / "provisioned").touch()
     result = health(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.startswith("HEALTHY: 40 packets on phenix in 3 s, and 12 Arkime sessions of ep-sensor")
+    assert result.stdout.startswith(
+        "HEALTHY: 40 packets on phenix in 3 s, and 12 Arkime sessions and 900 Zeek records of ep-sensor"
+    )
     # The question goes to Malcolm's OpenSearch, with the sensor's account, and is about this sensor.
     asked = (tmp_path / "curl.args").read_text(encoding="utf-8")
     assert f"https://10.40.10.10:{OPENSEARCH_PORT}/arkime_sessions3-*/_count" in asked
@@ -514,9 +524,11 @@ def test_sensor_health_needs_sessions_at_malcolm(tmp_path: Path) -> None:
         ({"FAKE_UNHEALTHY": "filebeat"}, "container malcolm-filebeat-1 is unhealthy"),
         ({"FAKE_FLAGS": "0x1003"}, "capture port phenix is not in promiscuous mode"),
         ({"FAKE_PACKETS": "0"}, "capture port phenix received no packets in 3 s"),
-        ({"FAKE_COUNT": ""}, "Malcolm's OpenSearch (10.40.10.10:9200) did not answer"),
-        ({"FAKE_COUNT": "<html>401 Authorization Required</html>"}, "Malcolm's OpenSearch (10.40.10.10:9200) refused the count query"),
-        ({"FAKE_COUNT": '{"count": 0}'}, "Malcolm has no Arkime sessions of ep-sensor from the last 15 minutes"),
+        ({"FAKE_ANSWER": ""}, "Malcolm's OpenSearch (10.40.10.10:9200) did not answer"),
+        ({"FAKE_ANSWER": "<html>401 Authorization Required</html>"}, "Malcolm's OpenSearch (10.40.10.10:9200) refused the count query"),
+        # The records of one of the two do not stand for the other's.
+        ({"FAKE_ARKIME": "0"}, "Malcolm has no Arkime sessions of ep-sensor from the last 15 minutes"),
+        ({"FAKE_ZEEK": "0"}, "Malcolm has no Zeek records of ep-sensor from the last 15 minutes"),
     ):
         result = health(tmp_path, **env)
         assert result.returncode == 1 and result.stdout.startswith(f"UNHEALTHY: {reason}"), result.stdout

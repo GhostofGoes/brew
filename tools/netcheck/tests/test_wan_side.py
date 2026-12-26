@@ -4,14 +4,15 @@ tunnels deliver (docs/multisite/PLANS.md 4.6)."""
 
 from __future__ import annotations
 
+import base64
 import copy
 import ipaddress
+import shlex
 import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from conftest import TOPOLOGY, edit_yaml, node_of, vrouter_host
 
 from netcheck import checks, site, sitegen
@@ -47,10 +48,7 @@ def site_tree(tree: Path) -> Path:
 
 
 def scenario(name: str) -> dict[str, Any]:
-    found: dict[str, Any] = yaml.safe_load(
-        (TOPOLOGY / "phenix-configs" / f"scenario-{name}.yml").read_text(encoding="utf-8")
-    )
-    return found
+    return m.read_yaml(TOPOLOGY / "phenix-configs" / f"scenario-{name}.yml")
 
 
 def errors(code: str, root: Path) -> list[str]:
@@ -61,7 +59,8 @@ def errors(code: str, root: Path) -> list[str]:
 def test_the_edge_of_a_site_is_the_edge_of_the_wan_variant(code: str) -> None:
     """One router of wan.yaml has two files: the `wan` variant, where one LAN
     stands for the site, and the site's scenario. The two differ only in the
-    source of the edge's own packets and in the rules for the tunnels' ruleset."""
+    source of the edge's own packets, in the rules for the tunnels' ruleset, and
+    in the name service of an edge that its hosts ask for names (the pub's)."""
     edge: str = f"{code}-fw-edge"
     wan: dict[str, Any] = vrouter_host(scenario("wan"), edge)
     here: dict[str, Any] = vrouter_host(scenario(f"site-{code}"), edge)
@@ -86,7 +85,13 @@ def test_the_edge_of_a_site_is_the_edge_of_the_wan_variant(code: str) -> None:
             f"{base} inbound-interface name {tunnel}",
             f"{base} jump-target FROM-VPN",
         ]
-    assert added == want
+    assert added[: len(want)] == want
+    names: list[str] = added[len(want) :]
+    assert bool(names) == (code == "fc")
+    for line in names:
+        assert line.startswith(
+            ("set service dns forwarding ", "set system static-host-mapping host-name fc-")
+        ), line
 
 
 def test_the_two_ends_of_a_tunnel_have_one_key() -> None:
@@ -100,6 +105,35 @@ def test_the_two_ends_of_a_tunnel_have_one_key() -> None:
     assert set(secrets) == {"fc-a", "fc-b", "ep-a", "ep-b", "cs-a"}
     for tunnel, ends in secrets.items():
         assert set(ends) == {"fr", tunnel.split("-")[0]} and len(set(ends.values())) == 1, tunnel
+
+
+def test_the_two_ends_of_a_wireguard_tunnel_have_the_keys_of_one_pair(site_tree: Path) -> None:
+    """`vpn.kind: wireguard` in wan.yaml: VyOS takes a key only as the Base64 of 32 bytes, and an
+    interface without its private key fails the commit of the edge."""
+
+    def wireguard(doc: dict[str, Any]) -> None:
+        doc["vpn"]["kind"] = "wireguard"
+
+    edit_yaml(site_tree / "wan" / "wan.yaml", wireguard)
+    private: dict[tuple[str, str], bytes] = {}
+    public: dict[tuple[str, str], bytes] = {}
+    for code in CODES:
+        side = site.load(code, site_tree).wan
+        assert side is not None
+        assert list(side.tunnels) == [name.replace("vti", "wg") for name in TUNNELS[code]]
+        for line in side.metadata["config"]:
+            words: list[str] = shlex.split(line)
+            if words[-2] == "private-key":
+                private[code, words[3]] = base64.b64decode(words[-1], validate=True)
+            elif words[-2] == "public-key":
+                public[code, words[3]] = base64.b64decode(words[-1], validate=True)
+    assert set(private) == set(public) and len(private) == 2 * 5
+    assert {len(key) for key in (*private.values(), *public.values())} == {32}
+    from wangen import keys  # noqa: PLC0415
+
+    for (code, name), key in public.items():
+        (far,) = [own for (other, tunnel), own in private.items() if tunnel == name and other != code]
+        assert key == keys.x25519(far, (9).to_bytes(32, "little")), (code, name)
 
 
 @pytest.mark.parametrize("code", CODES)
@@ -117,6 +151,18 @@ def test_the_wan_model_and_the_topology_have_one_edge(code: str, derived: dict[s
     # The committed file is read the same way: every tunnel goes to the one ruleset.
     assert edge.router.tunnels == TUNNELS[code]
     assert edge.router.config_inbound == dict.fromkeys(TUNNELS[code], "FROM-VPN")
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_an_edge_has_one_size_in_both_of_its_topologies(code: str) -> None:
+    """A run of the `wan` variant shows whether BFD holds on an edge, so the edge there needs the
+    size that it has at its site: a router that waits for a CPU drops its sessions."""
+    sizes: list[tuple[int, int]] = []
+    for name in ("wan", f"site-{code}"):
+        path: Path = TOPOLOGY / "phenix-configs" / f"topology-{name}.yml"
+        hardware = node_of(m.read_yaml(path), f"{code}-fw-edge")["hardware"]
+        sizes.append((hardware["vcpus"], hardware["memory"]))
+    assert sizes[0] == sizes[1]
 
 
 @pytest.mark.parametrize("code", CODES)
@@ -196,6 +242,144 @@ def test_an_open_tunnel_ruleset_is_found(site_tree: Path) -> None:
     assert any("FROM-VPN" in line and "[fc/rulesets]" in line for line in found), found
 
 
+#: The start of a rule of the forward chain in a `config` list.
+FORWARD: str = "set firewall ipv4 forward filter rule"
+
+
+def with_lines(tree: Path, code: str, lines: list[str]) -> list[str]:
+    """The errors of a site whose edge has more lines in `config`, without the
+    one that says that the file was edited."""
+
+    def add(doc: dict[str, Any]) -> None:
+        vrouter_host(doc, f"{code}-fw-edge")["config"] += lines
+
+    edit_yaml(tree / "phenix-configs" / f"scenario-site-{code}.yml", add)
+    return [line for line in errors(code, tree) if "/generated]" not in line]
+
+
+def test_an_accept_before_the_rulesets_opens_the_plant_and_is_found(site_tree: Path) -> None:
+    """phenix numbers its own rules from 1000. An accept with a lower number
+    comes first on the router, and no ruleset sees the packet."""
+    found = with_lines(site_tree, "cs", [f"{FORWARD} 10 action accept"])
+    assert any("[cs/rulesets] cs-fw-edge: forward rule 10 of `config` has the action 'accept'" in line for line in found)
+    # The simulator walks the rule, so each check of a path sees the open firewall.
+    assert any("[cs/flows] cs-corp-ws -> cs-plc-cellar tcp/502 is allowed" in line for line in found)
+    assert any("[cs/layout] no firewall stops cs-corp-ws on its way to the PLC cs-plc-cellar" in line for line in found)
+    assert any("[cs/soh] blocked-path probe cs-corp-ws -> cs-plc-cellar tcp/502 is not blocked" in line for line in found)
+
+
+@pytest.mark.parametrize(
+    ("lines", "says"),
+    [
+        # The rule for the tunnel's ruleset is number 200.
+        (
+            [f"{FORWARD} 150 action accept", f"{FORWARD} 150 inbound-interface name vti105"],
+            "forward rule 150 of `config` has the action 'accept'",
+        ),
+        (
+            [f"{FORWARD} 10 action accept", f"{FORWARD} 10 destination port 502"],
+            "forward rule 10 of `config` has words that netcheck does not know: destination port 502",
+        ),
+        (
+            [
+                f"{FORWARD} 10 action jump",
+                f"{FORWARD} 10 inbound-interface name eth1",
+                f"{FORWARD} 10 jump-target FROM-CS-PLANT",
+            ],
+            "forward rule 10 of `config` jumps for eth1, which is no tunnel",
+        ),
+        # The rule for the tunnel's ruleset, for the packets of one source only.
+        (
+            [
+                "set firewall group network-group HUB network 10.40.10.0/24",
+                f"{FORWARD} 200 source group network-group HUB",
+            ],
+            "forward rule 200 of `config` jumps only for the sources of the group HUB",
+        ),
+        # A ruleset that `config` makes, and a jump to it before the one to FROM-VPN.
+        (
+            [
+                "set firewall ipv4 name OPEN default-action accept",
+                f"{FORWARD} 150 action jump",
+                f"{FORWARD} 150 inbound-interface name vti105",
+                f"{FORWARD} 150 jump-target OPEN",
+            ],
+            "ruleset OPEN is bound but not defined",
+        ),
+        # The number of the rule that phenix writes for eth1.
+        ([f"{FORWARD} 1001 action drop"], "forward rule 1001 of `config` has a number of phenix's own rules"),
+        (
+            ["set nat destination rule 10 translation address 192.168.20.12"],
+            "`set nat destination rule 10 translation address 192.168.20.12` changes the firewall or the NAT",
+        ),
+        (
+            ["set firewall ipv4 name FROM-CS-OFFICE rule 3 action accept"],
+            "`set firewall ipv4 name FROM-CS-OFFICE rule 3 action accept` changes the firewall",
+        ),
+        (
+            ["set firewall ipv4 forward filter default-action accept"],
+            "`set firewall ipv4 forward filter default-action accept` changes the firewall",
+        ),
+        (
+            ["delete firewall ipv4 name FROM-VPN default-action"],
+            "`delete firewall ipv4 name FROM-VPN default-action` changes the firewall",
+        ),
+    ],
+    ids=[
+        "tunnel",
+        "unknown-word",
+        "jump",
+        "narrow-jump",
+        "first-jump",
+        "phenix-number",
+        "dnat",
+        "ruleset",
+        "default",
+        "delete",
+    ],
+)
+def test_a_line_that_can_open_a_path_past_the_rulesets_is_found(
+    site_tree: Path, lines: list[str], says: str
+) -> None:
+    found = with_lines(site_tree, "cs", lines)
+    assert any(line.startswith(f"[cs/rulesets] cs-fw-edge: {says}") for line in found), found
+
+
+def test_the_drops_and_the_input_filter_of_an_edge_are_known(site_tree: Path) -> None:
+    """A drop for a tunnel's sources, as the head office has it, and a filter
+    for the packets that are addressed to the edge itself, open no path."""
+    lines = [
+        "set firewall group network-group VPN-FR network 10.10.0.0/16",
+        f"{FORWARD} 100 action drop",
+        f"{FORWARD} 100 inbound-interface name vti105",
+        f"{FORWARD} 100 source group network-group '!VPN-FR'",
+        f"{FORWARD} 100 log",
+        "set firewall group interface-group ISP interface eth0",
+        "set firewall ipv4 input filter default-action drop",
+        "set firewall ipv4 input filter rule 10 action accept",
+        "set firewall ipv4 input filter rule 10 inbound-interface group ISP",
+        "set firewall ipv4 input filter rule 10 protocol esp",
+    ]
+    assert with_lines(site_tree, "cs", lines) == []
+
+
+def test_a_drop_before_the_rulesets_that_stops_a_conduit_is_found(site_tree: Path) -> None:
+    """The building network is 192.168.30.0/24. The drop takes every source
+    that is not in the group, so SCADA no longer reads the building."""
+    lines = [
+        "set firewall group network-group BUILDING network 192.168.30.0/24",
+        f"{FORWARD} 10 action drop",
+        f"{FORWARD} 10 source group network-group '!BUILDING'",
+    ]
+    found = with_lines(site_tree, "cs", lines)
+    assert any(
+        "[cs/flows] cs-scada-fuxa -> cs-bas-vent udp/47808 (fuxa-bacnet): not delivered" in line
+        and "cs-fw-edge `config` forward rule 10: drop" in line
+        for line in found
+    ), found
+    assert not any("/rulesets]" in line for line in found), found
+
+
 def test_a_network_outside_the_sites_blocks_is_found(site_tree: Path) -> None:
     """The edge announces only the blocks of wan.yaml, and the head office
     takes only those sources from the site's tunnels."""
@@ -260,3 +444,8 @@ def test_the_lines_of_config_are_read_for_tunnels_and_their_rulesets() -> None:
     )
     assert cfg.tunnels == ["vti7", "wg8"]
     assert cfg.config_inbound == {"vti7": "FROM-VPN"}
+    assert cfg.config_forward == {
+        100: m.ForwardRule(id=100, action="drop", interface="vti7"),
+        200: m.ForwardRule(id=200, action="jump", interface="vti7", jump_target="FROM-VPN"),
+    }
+    assert cfg.config_unknown == []

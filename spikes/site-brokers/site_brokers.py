@@ -75,6 +75,10 @@ SHARED_NS: Final[str] = f"{NS_PREFIX}shared"
 BROKER_BIN: Final[Path] = Path(sys.executable).parent / "helics_broker"
 #: The zmq core's default broker port, and the port of the request socket next to it.
 BROKER_PORT: Final[int] = 23404
+#: The port of a site's event API on 127.0.0.1 of its `sim-ctl`: the same in every generated file.
+EVENT_API_PORT: Final[int] = json.loads((GENERATED / "full" / "helics.json").read_text())["federates"]["weather"][
+    "sim"
+]["event_api_port"]
 #: A value that a federate publishes in step k reaches a subscriber in step k + 1
 #: (DESIGN.md 9.2).
 LATENCY_STEPS: Final[int] = 1
@@ -84,10 +88,12 @@ MISSED_STEP_GAP_S: Final[float] = 2.0 * PERIOD_S
 #: Steps of the offline reference (the same model, stepped without HELICS).
 REFERENCE_STEPS: Final[int] = 600
 BASELINE_STEPS: Final[int] = 12
-DOWNTIME_S: Final[float] = 6.0
-AFTER_RESTART_STEPS: Final[int] = 10
 #: The first values arrive in step 2, so a run of BASELINE_STEPS holds two steps less.
 MIN_COMPARED_STEPS: Final[int] = BASELINE_STEPS - 2
+DOWNTIME_S: Final[float] = 6.0
+#: With two sites, the site that restarts also sends the write that ends its comparison. So
+#: it runs as long as BASELINE_STEPS first, or it has too few steps to compare.
+AFTER_RESTART_STEPS: Final[int] = BASELINE_STEPS
 #: In the full plant, a value that depends on another federate's value settles after these steps.
 WARM_UP_T: Final[float] = 4.0
 START_TIMEOUT_S: Final[float] = 180.0
@@ -450,18 +456,22 @@ def site_config(base: dict[str, Any], site: Site) -> dict[str, Any]:
 def reference(config: Path, name: str, steps: int) -> list[dict[str, Value]]:
     """The values that a federate publishes in each step, from the same model with no HELICS.
 
-    This is the loop of `cherrymountain_sim.federate.run` without the transport.
-    It is only a reference for a federate that takes no input from another one.
+    This is what `cherrymountain_sim.federate.run` publishes, without the transport: the
+    state before the first step, and then the state after each step. The list starts with
+    the first step. It is only a reference for a federate that takes no input from another one.
     """
-    from cherrymountain_sim.federate import HelicsConfig, build, typed  # noqa: PLC0415
+    from cherrymountain_sim.federate import HelicsConfig, build  # noqa: PLC0415
 
     hcfg = HelicsConfig.load(config)
     fcfg = hcfg.federates[name]
     logic = build(hcfg, name)
+    # The loop publishes the state before the first step, and each reading of a
+    # sensor takes the next number of its noise.
+    logic.values()
     out: list[dict[str, Value]] = []
     for _ in range(steps):
         logic.step(fcfg.period_s)
-        out.append({pub.key: typed(pub, logic.value(pub)) for pub in fcfg.publications})
+        out.append(logic.values())
     return out
 
 
@@ -965,6 +975,7 @@ def part_ci(lab: Lab, ev: Checks, sites: Sequence[Site]) -> None:
         "; ".join(
             f"{row['Site']}: {row['Values held against its own reference']} values over {row['Steps']} steps, "
             f"{row['Not equal']} not equal"
+            + (f", and {MIN_COMPARED_STEPS} steps are needed" if int(row["Steps"]) < MIN_COMPARED_STEPS else "")
             for row in rows
         )
         + f"; the comparison covers the {wall_to - wall_from:.0f} s of the neighbor's restart",
@@ -1366,8 +1377,8 @@ def part_shared(lab: Lab, ev: Checks, sites: Sequence[Site]) -> None:
         "Where a broker listens",
         f"With no interface option: {', '.join(plain_listens)}. With `--ipv4`, as the `helics` app starts it: every "
         f"address (see the next row). With the options of the `ot-sim` app (`{' '.join(web_args)}`): "
-        f"{', '.join(web_listens)}. A server that then asks for 127.0.0.1:8080, as the event API of `sim-ctl` does, "
-        f"gets: {api_bind}.",
+        f"{', '.join(web_listens)}. A server that then asks for 127.0.0.1:8080, as the event API of `sim-ctl` did "
+        f"before it had port {EVENT_API_PORT}, gets: {api_bind}.",
     )
 
     # --- by default: the command line of the `helics` app, twice on one network
@@ -1636,7 +1647,7 @@ def unit_main(args: argparse.Namespace) -> int:
 
 def http_main(args: argparse.Namespace) -> int:
     request = urllib.request.Request(
-        f"http://127.0.0.1:8080{args.path}",
+        f"http://127.0.0.1:{EVENT_API_PORT}{args.path}",
         method=args.method,
         data=args.body.encode() if args.body else None,
         headers={"Content-Type": "application/json"},

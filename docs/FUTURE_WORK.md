@@ -578,11 +578,13 @@ What is left:
   elevation, the weather file, and the tariff of Front Range today, and
   [multisite/REGIONS.md](multisite/REGIONS.md) has the values of each place.
 - The `fleet` workflow, the services of the head office, and the conduits between sites
-  other than those of the sensors. With them come the detections that need the four
-  sites at once, such as the BACnet alert for `fc`.
-- A filter for the packets that are addressed to an edge router itself on its ISP
-  links: it would take IKE and ESP, BGP from the ISP of the link, and ICMP, and drop
-  the rest.
+  other than those of the sensors. With them come the vendor's tunnel at `fr`, the
+  mirror for each sensor, the State of Health checks that need these two and the Wazuh
+  agents of the other sites, and the detections that need the four sites at once, such
+  as the BACnet alert for `fc`.
+- A run of the workflow job `wan-bgp-vyos`, before anybody relies on the filter that each
+  edge router has on its ISP links. The job checks that filter, and it passed no test on
+  a VM yet.
 - A role at Malcolm for the account of the sensors, which can sign in to the web pages
   too. Malcolm's basic authentication has no roles.
 - One decision: how the company is licensed (D20), which decides what `fc` is in law.
@@ -708,9 +710,9 @@ What exists without it: the event API of each site's `sim-ctl` takes a
 `weather-step` and a `utility-breaker` event
 ([sim/README.md](../sim/README.md#event-api-sim-ctl)). A person or a script
 can send the same event to each site, and `utility-breaker` to each site
-that has a power area. The sites then show the same event, and they do not
-act on each other. Try this first. It needs no change to the simulation, and only a
-scenario where one site's state changes another site's needs more.
+that has a power area (a site without one answers 400). The sites then show the
+same event, and they do not act on each other. Try this first. It needs no change to
+the simulation, and only a scenario where one site's state changes another site's needs more.
 
 What one federation costs, from the plan and the broker spike
 ([multisite/PLANS.md 4.7](multisite/PLANS.md#47-simulation) and

@@ -5,16 +5,20 @@
 #
 # The firewall rulesets are not here. They are in scenario-site-ep.yml,
 # which sync.py writes: the rules of the conduits whose two ends are hosts of
-# this site, as netcheck computes them (tools/netcheck).
+# this site, and of the conduits between a site's sensor and the one Malcolm, as
+# netcheck computes them (tools/netcheck). The WAN side of the edge is there,
+# too: its default routes, NAT, and the VPN, which the WAN generator writes
+# (tools/wangen).
 #
 # An injected file that holds a name or an address of the plant is the site's
 # own copy, under phenix-injects/fleet/ep/ (plantgen renders it, and sync.py
 # puts it there).
 #
-# This file is not a finished site. It does not have these parts yet:
-# - The edge's WAN side: its default route, NAT, and the VPN, which the WAN
-#   generator writes (tools/wangen).
-# - The conduits between sites, with their rules.
+# The site is not finished: the header of its scenario names the apps that are
+# missing. The site does not have these parts yet:
+# - The conduits to the internet, the vendor, and the utility, with their rules.
+# - The conduits to the other sites for process data, logs, time and names, and
+#   engineering, with their rules.
 #
 # The site's own jump host has a named account for each of the company's staff
 # in plant/sites.yaml (`staff`):
@@ -30,7 +34,7 @@ spec:
   - commands:
     - exec sg vyattacfg -c /usr/lib/live/mount/persistence/boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh
     general:
-      description: 'IT/Internet firewall: NAT, WireGuard DNAT, IPsec to util-rtr'
+      description: 'Internet firewall: uplinks to Tumbleweed Fiber and ShadeCast Cable, NAT, and the VPN to the head office'
       hostname: ep-fw-edge
     hardware:
       drives:
@@ -40,7 +44,7 @@ spec:
       os_type: vyos
       vcpus: 1
     injections:
-    - description: VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render
+    - description: VyOS logging and Wazuh syslog settings the vrouter app cannot render
       dst: /boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh
       permissions: '0755'
       src: /phenix/injects/${BRANCH_NAME}/fleet/ep/vrouter/cm-vyos-config.sh
@@ -108,7 +112,7 @@ spec:
       os_type: vyos
       vcpus: 1
     injections:
-    - description: VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render
+    - description: VyOS logging and Wazuh syslog settings the vrouter app cannot render
       dst: /boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh
       permissions: '0755'
       src: /phenix/injects/${BRANCH_NAME}/fleet/ep/vrouter/cm-vyos-config.sh
@@ -1307,6 +1311,8 @@ spec:
     network:
       interfaces:
       - address: 10.12.10.10
+        dns:
+        - 198.18.110.11
         gateway: 10.12.10.1
         mask: 24
         name: IF0

@@ -175,10 +175,13 @@ spec:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
         # FUXA names its process FUXA once it listens (process.title).
+        # It is also the time server of the PLC. sim-ctl is that of the MGMT hosts.
         scada-fuxa:
         - ^FUXA
+        - chronyd
         sim-ctl:
         - helics_broker
+        - chronyd
         # Not the member process of cm-federation, which has the same words later in its
         # command line and stays while the federate is down.
         sim-process:

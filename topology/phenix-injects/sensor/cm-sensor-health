@@ -8,9 +8,12 @@
 #     its Docker healthcheck unhealthy,
 #   - the capture port is up for capture: the in-guest OVS port (`phenix`) is in
 #     promiscuous mode and its rx packet count grows over a short interval, and
-#   - Malcolm's OpenSearch holds Arkime sessions of this sensor from the last 15
-#     minutes. That one answer shows the capture, the upload on 9200/tcp, and the
-#     account. It does not show Filebeat's path (5044/tcp).
+#   - Malcolm's OpenSearch holds Arkime sessions and Zeek records of this sensor
+#     from the last 15 minutes. Any answer shows that 9200/tcp is open and that
+#     the account works, because Arkime uses the same address and account. The
+#     Arkime sessions show that Arkime captures and uploads. The Zeek records show
+#     the way of Filebeat (5044/tcp). Both are in one index with the sensor's name
+#     in `node`, so each question names the program (`event.provider`).
 # CM_HEALTH_WINDOW (minutes, default 15) changes the window, and CM_CAPTURE_SAMPLE
 # (seconds, default 3) the rx sample. CM_SYSFS_NET (default /sys/class/net) and
 # CM_CURL (default curl) are for the tests.
@@ -59,12 +62,22 @@ sleep "$SAMPLE"
 rx2=$(cat "${SYSFS}/${IFACE}/statistics/rx_packets")
 [ "$rx2" -gt "$rx1" ] || fail "capture port ${IFACE} received no packets in ${SAMPLE} s (mirror down?)"
 
-# Arkime sessions of this sensor at Malcolm. Arkime puts the sensor's name in `node`.
-query=$(printf '{"query":{"bool":{"filter":[{"term":{"node":"%s"}},{"range":{"@timestamp":{"gte":"now-%sm"}}}]}}}' "$name" "$WINDOW")
-answer=$("$CURL" -sk --max-time 20 -K "${MALCOLM_DIR}/.opensearch.primary.curlrc" -H 'Content-Type: application/json' \
-  "https://${malcolm_host}:9200/arkime_sessions3-*/_count" -d "$query" 2> /dev/null) \
-  || fail "Malcolm's OpenSearch (${malcolm_host}:9200) did not answer"
-sessions=$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("count", 0))' <<< "$answer" 2> /dev/null) \
-  || fail "Malcolm's OpenSearch (${malcolm_host}:9200) refused the count query"
-[ "${sessions:-0}" -gt 0 ] || fail "Malcolm has no Arkime sessions of ${name} from the last ${WINDOW} minutes"
-echo "HEALTHY: $(( rx2 - rx1 )) packets on ${IFACE} in ${SAMPLE} s, and ${sessions} Arkime sessions of ${name} at Malcolm in the last ${WINDOW} minutes"
+# count_at_malcolm PROVIDER: sets `count` to the records of this sensor that PROVIDER
+# made in the window.
+count_at_malcolm() {
+  local query answer
+  query=$(printf '{"query":{"bool":{"filter":[{"term":{"node":"%s"}},{"term":{"event.provider":"%s"}},{"range":{"@timestamp":{"gte":"now-%sm"}}}]}}}' "$name" "$1" "$WINDOW")
+  answer=$("$CURL" -sk --max-time 20 -K "${MALCOLM_DIR}/.opensearch.primary.curlrc" -H 'Content-Type: application/json' \
+    "https://${malcolm_host}:9200/arkime_sessions3-*/_count" -d "$query" 2> /dev/null) \
+    || fail "Malcolm's OpenSearch (${malcolm_host}:9200) did not answer"
+  count=$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("count", 0))' <<< "$answer" 2> /dev/null) \
+    || fail "Malcolm's OpenSearch (${malcolm_host}:9200) refused the count query"
+}
+
+count_at_malcolm arkime
+sessions="${count:-0}"
+[ "$sessions" -gt 0 ] || fail "Malcolm has no Arkime sessions of ${name} from the last ${WINDOW} minutes"
+count_at_malcolm zeek
+records="${count:-0}"
+[ "$records" -gt 0 ] || fail "Malcolm has no Zeek records of ${name} from the last ${WINDOW} minutes (Filebeat sends them to ${malcolm_host}:5044)"
+echo "HEALTHY: $(( rx2 - rx1 )) packets on ${IFACE} in ${SAMPLE} s, and ${sessions} Arkime sessions and ${records} Zeek records of ${name} at Malcolm in the last ${WINDOW} minutes"

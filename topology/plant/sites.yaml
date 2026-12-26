@@ -5,8 +5,8 @@
 # and wan/wan.yaml. Then it writes the files of each site under
 # plant/generated/fleet/<code>/ (tools/plantgen/plantgen/fleet.py).
 #
-# The values are those that the site-profiles spike ran (spikes/site-profiles).
-# A test compares the two.
+# The values are those that the site-profiles spike ran (spikes/site-profiles),
+# but for `staff` and `input_defaults`, which came later. A test compares the two.
 #
 # code:        the site's prefix on hostnames (`ep-historian`) and, in capitals,
 #              on VLAN aliases (`EP-OPS`).
@@ -30,7 +30,8 @@
 # cells:       by a PLC: a control network of its own for that PLC's cell.
 # time_server: the host that the site's clocks follow.
 # uplinks:     the ISP and the edge's address on each access link, the primary
-#              first. wan/wan.yaml has the same links.
+#              first. wan/wan.yaml has the same links, with the same addresses
+#              and prefix lengths.
 # sensor:      whether the site has a network sensor of its own.
 # staff:       the company's own staff with a named account on the site's jump
 #              host (PLANS.md 4.6). `account` is a role and not a person. Each
@@ -38,6 +39,11 @@
 #              RDP and SSH connections to the site's workstation, and a local
 #              account there. The app makes new passwords and keys for each
 #              experiment. The site needs `dmz-jump` and `ews`.
+# input_defaults: by a HELICS key: the value of an input of the simulation whose
+#              federate the site does not have, where plant.yaml's `default` is
+#              wrong for the site (`fc` pours beer with no packaging hall).
+#              plantgen refuses a key that a federate of the site publishes, and
+#              one that no federate of the site reads.
 sites:
 - code: fr
   index: 0
@@ -119,6 +125,15 @@ sites:
     BAS: {vlan: PLANT, subnet: 10.20.10.0/24, shift: 30, gateway: fw-edge}
   # The pub has no ot-svc: its clocks follow the SCADA host.
   time_server: scada-fuxa
+  input_defaults:
+    # The taps and the kegs that the pub fills by hand take what it brews, day and
+    # night. Two double brews a week fill two fermenters of 30 bbl. The crew racks
+    # 93 % of each and dumps the yeast: 55.8 bbl, or 1,730 gal, in the 10,080 min of
+    # a week are 0.172 gal/min. The draw is 5 % above that, so that the stock in the
+    # cellar goes down in time and a brew day finds an empty fermenter.
+    packaging/beer.draw_gpm: 0.18
+    # No packaging hall, and no machine in it that needs compressed air.
+    packaging/air.demand_scfm: 0.0
   uplinks:
   - {isp: shadecast, address: 203.0.113.10/30}
   - {isp: marmot, address: 198.18.102.2/30}

@@ -417,13 +417,33 @@ def _vyos_script(context: Context) -> str:
             Line("host=$(hostname)", f"host=$(hostname) && host=${{host#{prefix}}}"),
             # Only the step of the IPsec match reads this address.
             Line("UTILITY_DERMS=", None),
+            # What the script's header says about that step, and about the routers
+            # and the IPsec tunnel of the single site.
+            Line("#   fw-edge:        an IPsec policy match", None),
+            Line("#                   source is utility-derms)", None),
+            Line("#                   192.0.2.10 from INET", None),
+            Line(
+                "# The other two routers need nothing. phenix itself",
+                "# phenix itself gives each router its NTP server, and the edge its tunnels.",
+            ),
+            Line("# and the IPsec tunnel IKEv2", None),
+            Line(
+                "# `default-log`, `ipsec match-ipsec-in`) are",
+                "# `default-log`) are those of the vyos-1x the image builds.",
+            ),
         ],
         WAN_SIDE_STEPS,
     )
 
 
+#: What an injection is at a site, by its path under phenix-injects, where the
+#: hand-written description names a step that the site's copy does not have.
+DESCRIPTIONS: Final[dict[str, str]] = {
+    "vrouter/cm-vyos-config.sh": "VyOS logging and Wazuh syslog settings the "
+    "vrouter app cannot render",
+}
 _WAN_SIDE: Final[str] = (
-    "It is a step of the edge's WAN side, which the files of a site do not have yet."
+    "It needs the utility's IPsec at the edge, which no site has yet."
 )
 #: The step of vrouter/cm-vyos-config.sh that needs the utility's IPsec at the
 #: edge. No site's scenario gives its edge that IPsec: the WAN generator writes

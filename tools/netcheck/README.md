@@ -65,7 +65,9 @@ python tools/netcheck/run_netcheck.py                  # full, lite, ci, and the
 
 netcheck writes no file. It computes two apps of the scenario, `vrouter` and
 the network tests of `soh` (`netcheck/sitegen.py`). `sync.py` puts them into
-the scenario with the app blocks that plantgen writes for the site. Thus one
+the scenario with the app blocks that plantgen writes for the site. It also puts
+in what a person wrote for `full`, with the names of the site: the health checks of
+`topology/plant/soh/full.yaml` and, at `fr`, the `mirror` app. Thus one
 tool writes the scenario. Run `python sync.py` after a change to the conduits
 or to `topology/plant/sites.yaml`.
 
@@ -86,7 +88,16 @@ site, which plantgen builds from `topology/plant/sites.yaml`.
 an enforced row gets one accept rule at each firewall on its path. A row from
 a whole zone gets one rule with the subnet of the zone. Every ruleset drops by
 default and starts with the stateful accept. The `soh` app gets the SoH probes
-of the conduits and the tests of the blocked paths.
+of the conduits and the tests of the blocked paths. Two of its parts differ
+from the Front Range list:
+
+- Each network that a row from a whole zone starts in has the probes of the
+  row. The first host on the network sends those that the Front Range list does
+  not have for it. At `ep`, the PLCs of five cells and the sensor thus each ask
+  `ep-ot-svc` for time and names.
+- At a site with a control network for each cell, one test goes from the PLC of
+  each cell to the PLC of the next cell on 8443/tcp, and must stay blocked.
+  Each PLC answers on that port, and no conduit has it between two PLCs.
 
 | Site | Layout | Flows across a firewall | Rules |
 |---|---|---:|---|
@@ -97,17 +108,17 @@ of the conduits and the tests of the blocked paths.
 
 A site's run uses the check functions of a variant with the data of the site.
 These checks run: `plan`, `addresses`, `workflow`, `boot-order`, `injects`,
-`router-commands`, `rulesets`, `flows`, `rule-coverage`, `soh`, `apps`, and
-`services`. One more check, `generated`, reads the committed scenario. It
-fails when the `vrouter` app is not the computed one, or when the `soh` app
-lacks a computed test.
+`router-commands`, `rulesets`, `flows`, `rule-coverage`, `soh`, `apps`,
+`app-hosts`, and `services`. One more check, `generated`, reads the committed
+scenario. It fails when the `vrouter` app is not the computed one, or when the
+`soh` app lacks a computed test.
 
 Four checks are only for a site:
 
 | Check | What it does |
 |---|---|
 | `wan-side` | The WAN model (`topology/wan/wan.yaml`) and the files of the site describe one edge ([The WAN side of the edge](#the-wan-side-of-the-edge)) |
-| `servers` | Each node reaches the time server, the name server, and the syslog server that its files name. A server on a node of the site must pass the rules, there and back. For a server that the site does not have, the run prints a note |
+| `servers` | Each node reaches the time server, the name server, and the syslog server that its files name. A server on a node of the site must pass the rules, there and back. A router that is a name server must have the name service in its `config`, for the network of the node. For a server that the site does not have, the run prints a note |
 | `layout` | The office host and each PLC are on different networks, and a firewall stops the office host on its way to a PLC. This is the floor of each site (PLANS.md 4.1) |
 | `fleet/vlan-ids` | The workflows of the four sites and `phenix-wan.yml` are one set of IDs. An ID has one alias, an alias has one ID, and each ID is in 100 to 599 |
 
@@ -123,7 +134,8 @@ Some checks have a part that is only for a site:
 | `injects` | Each injected file exists, also each copy under `topology/phenix-injects/fleet/<code>/` |
 | `plan` | It compares the VMs, the vCPUs, and the memory of the site with the table `TOTALS` in `site.py`. The source of that table is PLANS.md 4.1 |
 | `apps` | The `cherrymountain` app names the site in `metadata.site`, and the scenario has no `helics` app. With that app, two brokers start on one host, and one of them fails. A time source can be `inet-traffic`, which no site has. The source must then carry the address that `topology-wan.yml` gives the host of the internet. Without the address, the ntp app of phenix uses the default source. Each other source must be a node of the site, with the name of the site |
-| `services` | It compares the `plant.hosts` copy of the site with the nodes of the site. A node that injects a `plant.hosts` of a different plant is an error. A site with no `ot-svc` has no such file |
+| `services` | It compares the `plant.hosts` copy of the site with the nodes of the site. A node that injects a `plant.hosts` of a different plant is an error. A site with no `ot-svc` has no such file. Its router has the names, and the check compares those |
+| `app-hosts` | The site that has `malcolm` must have the `mirror` app. The app must copy each network of the list in DESIGN 14 under its name at the site, to the `malcolm` of the site. No other site can have the app. At `fr`, a note says that `dmz-vpn` has no tunnel, because the scenario has no `wireguard` app |
 
 A site's run leaves out these checks:
 
@@ -131,7 +143,6 @@ A site's run leaves out these checks:
 |---|---|
 | `nat-ipsec` | The NAT and the tunnels of the edge are lines of `config` that wangen writes and tests. The check `wan-side` makes sure that they fit the site |
 | `scorch` | The scenario of a site has no scorch app |
-| `app-hosts` | WireGuard and the mirror are a later stage |
 
 `tests/test_site_set.py` walks the whole set of a site: the workflow, the
 topology file, the scenario, and each injected file. At `ep`, `cs`, and `fc`,
@@ -176,10 +187,11 @@ A site rules its own part of a row:
 | `cs`, `fc` | 3 each | In the edge: two from the plant network, and one from the tunnels |
 
 `rule-coverage` accepts exactly these rules as rules that no conduit of the
-site covers. Each must have one end outside the site. The `flows` sweep has
-the three ports, so a rule that opens one of them inside a site is an error.
-The run prints the rules in a `between-sites` note. No SoH test probes them,
-because the far end is not in the experiment of a site.
+site covers. The ends of each must be one host of the site and one address
+outside it. The `flows` sweep has the three ports, so a rule that opens one of
+them inside a site is an error. The run prints the rules in a `between-sites`
+note. No SoH test probes them, because the far end is not in the experiment of
+a site.
 
 ### The WAN side of the edge
 
@@ -191,7 +203,7 @@ for the `wan` variant. There, one LAN with one host stands for the site.
 its tunnels to the head office. The pre-shared keys are the same as in the
 `wan` variant, so the two ends of a tunnel agree.
 
-Two things differ from the `wan` variant:
+Two things differ from the `wan` variant, and at `fc` a third one:
 
 - The source of the packets that the edge itself sends into a tunnel. In the
   `wan` variant, it is the address of the edge on the stand-in LAN. That LAN
@@ -206,6 +218,19 @@ Two things differ from the `wan` variant:
   tunnel sends the packets of the tunnel to the ruleset. The numbers of these
   rules start at 200. The source filter of the head office has the numbers
   from 100, so it comes first. phenix uses the numbers from 1000.
+- The name service of `fc` (`name_service` in `sitegen.py`). The pub has no
+  `ot-svc`, and its hosts name `fc-fw-edge` as their name server. More lines
+  of `config` start VyOS's name service there. It listens on the address of
+  the router on `FC-PLANT` and answers only that network. It knows the names
+  that an `ot-svc` has in `plant.hosts`, with the domain and without it. For
+  each other name, the host gets an error at once. PowerDNS Recursor 5.4, the
+  program behind the service, did both in a container with the settings that
+  VyOS writes from these lines. One SoH test asks for a name. phenix commits
+  all lines of a router together, so a line that VyOS refuses also stops the
+  firewall rules. The lines `recursion-exclude-address` need a VyOS image of
+  September 2026 or later. No VyOS router committed these lines yet. The job
+  `wan-bgp-vyos` ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#pass--fail-1))
+  commits them and asks for names.
 
 `FROM-VPN` drops by default. Its rules are the rows of `fleet.py` whose
 destination is at the site. At the head office, all five tunnels share the
@@ -222,6 +247,15 @@ The check `rulesets` reads the `config` list of a firewall. It fails when a
 tunnel interface has no rule that sends its packets to a ruleset, because the
 router then forwards all of them. It also fails when such a rule names a
 ruleset that the router does not have.
+
+A rule of the forward chain in `config` comes before every ruleset. Thus an
+accept there opens the router, whatever the rulesets say. The simulator walks
+these rules first, so `flows`, `layout`, and the blocked paths of `soh` see an
+open path. The check `rulesets` accepts only two kinds of such a rule: a drop,
+and a jump that sends all packets of a tunnel to a ruleset. It fails on each
+other rule, on a destination NAT, and on a line that changes a ruleset of the
+`acl` block. A conduit that needs such a line must bring its check. An
+example is the destination NAT for the vendor's WireGuard at the head office.
 
 The check `wan-side` fails when the two models disagree:
 
@@ -250,8 +284,8 @@ network, and six such paths are open. These notes are not errors.
 
 - It models the `forward` filter only, which is all phenix's `vyatta.tmpl`
   renders. Traffic to a router's own address (IKE, the routers' own syslog and
-  NTP, anything on the routers' addresses) is unfiltered and reported as
-  `local`.
+  NTP, anything on the routers' addresses) is reported as `local`. The rules of
+  an `input filter` in the `config` list of an edge are not modeled.
 - Flows among the internet-side hosts (INET, VENDOR, UTIL) are not swept: no
   plant firewall is between them. Only their path to the NTP server is traced.
 - It does not trace a flow through a tunnel from one site to another: each site is

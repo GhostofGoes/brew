@@ -873,10 +873,20 @@ class Plant(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+#: libyaml's loader reads ``plant.yaml`` several times faster than the pure Python
+#: one, and gives the same document. A PyYAML built without libyaml has no
+#: CSafeLoader.
+_YAML_LOADER: Any = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def load_yaml(text: str) -> Any:
+    """What ``yaml.safe_load`` returns for the text, or its ``yaml.YAMLError``."""
+    return yaml.load(text, Loader=_YAML_LOADER)
+
+
 def load_file(path: Path) -> PlantFile:
     """Read and validate ``plant.yaml``."""
-    with path.open(encoding="utf-8") as fh:
-        data = yaml.safe_load(fh)
+    data = load_yaml(path.read_text(encoding="utf-8"))
     try:
         return PlantFile.model_validate(data)
     except ValidationError as exc:

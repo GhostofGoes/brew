@@ -83,8 +83,7 @@ uplink: `fc-a` and `fc-b`, `ep-a` and `ep-b`, and `cs-a`.
   the Colorado Springs site, and that site has its own address plan
   (`192.168.20.0/24`). The hosts keep the names `<site>-historian`.
 - The ShadeCast link of the head office: In this lab, the link is a /30. In
-  the range, the link is today's INET segment, which also holds the router of
-  the utility.
+  the range, it is a /29, which has room for the router of the utility.
 - The tunnels: Each tunnel carries eBGP with BFD (300 ms, three missed). The
   primary tunnel of a site wins by local preference at both ends. Only site
   prefixes cross a tunnel, and only the prefixes of that site. The head
@@ -410,17 +409,22 @@ is the backup tunnel, over Tumbleweed. A host sits behind each edge.
   router are the `config` list of the patched `vrouter` app
   ([patches](patches), and the draft pull request
   [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)).
-  The list has 65 commands for an ISP, and 96 to 151 commands for a site
-  edge. Before the route filters were a list for each site, the counts were
-  59, and 66 to 119.
+  In run 42, a router had 69 commands for an ISP, and 163 to 243 commands for
+  a site edge. In the first runs, the counts were 59, and 66 to 119.
 
-  `vyos_sketch.py` writes the commands from the model of the lab. Before the
-  job builds phenix, it applies the patch for the `ci-e2e-minimega` branch of
-  the fork to phenix. The patch files are records of these runs. They fit that
-  branch at `afbcba7`, and they do not apply to its commits of December 2026.
-  The branch of the pull request has the same change on a newer `main`.
+  Since run 38, the generator of the range (`tools/wangen`) writes the
+  commands. Before that, `vyos_sketch.py` wrote them from the model of the lab.
+- The range runs on the branch `brew` of the phenix fork. That branch does not
+  have the pull request yet, so the job applies
+  [vrouter-bgp.brew.patch](patches/vrouter-bgp.brew.patch) before it builds
+  phenix. The patch is the code of the pull request, without its tests, for
+  `brew` at `2d2ffa18617e73ab3800103f5c0470b45dac1477`.
+
+  The runs below had the patch for the branch `ci-e2e-minimega` at `afbcba7`.
+  No branch or tag of the fork has that commit now, so GitHub can remove it. The
+  patch files for that branch are records, and they do not apply to `brew`.
 - Since run 43, the routing is a `bgp` block. The same pull request fills the
-  `bgp` block of the `vrouter` app for VyOS, and the job applies
+  `bgp` block of the `vrouter` app for VyOS, and run 43 applied
   [vrouter-bgp.ci-e2e-minimega.patch](patches/vrouter-bgp.ci-e2e-minimega.patch).
   The generator (`tools/wangen/wangen/bgp.py`) moves BGP, the BFD profile, and
   the lists and route maps of each router into the block. The tunnels, NAT,
@@ -429,10 +433,11 @@ is the backup tunnel, over Tumbleweed. A host sits behind each edge.
   the list, and that each router has each command after the commit.
   [Run 43](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/46053310679)
   passed. The evidence directories here are still those of run 42.
-- Two jobs run, one for each kind of tunnel. `CM_TUNNEL=wireguard` selects
-  WireGuard, and `CM_TUNNEL=vti` selects route-based IPsec. The IPsec job
-  uses IKEv2 with a pre-shared key, a VTI (virtual tunnel interface) for each
-  tunnel, and MOBIKE off. WireGuard ties a tunnel to its uplink by a mark, as
+- Three jobs run. `CM_TUNNEL=wireguard` selects WireGuard, and `CM_TUNNEL=vti`
+  selects route-based IPsec. IPsec runs twice: only the site opens the tunnels,
+  or both ends open them (`CM_IPSEC_OPEN`). The IPsec jobs use IKEv2 with a
+  pre-shared key, a VTI (virtual tunnel interface) for each tunnel, and MOBIKE
+  off. WireGuard ties a tunnel to its uplink by a mark, as
   in the lab. IPsec ties a tunnel to its uplink by the source address of the
   tunnel (`policy local-route … source address`). Both use the same table:
   the uplink route, and a blackhole behind it.
@@ -442,10 +447,20 @@ is the backup tunnel, over Tumbleweed. A host sits behind each edge.
 
 ### Steps
 
-Run the workflow by hand with `spikes` set to `wan-bgp-vyos`, and with
-`phenix-ref` set to `afbcba70f488e222f0236114d162bbb526051784`. That is the
-commit of the fork that the patch fits. A push does not run this spike. Each job
-uploads `evidence-wan-bgp-vyos-<tunnel>`.
+Run the workflow by hand with `spikes` set to `wan-bgp-vyos`, and leave the
+other inputs as they are. A push does not run this spike. Each job uploads
+`evidence-wan-bgp-vyos-<tunnel>`. A run takes about 50 minutes, and 20 minutes
+more when it builds the images.
+
+The branch `brew` moves. When the patch no longer applies to it, the job stops at
+the patch. Then give the commit that the patch fits as `phenix-ref`, or make the
+patch again from the pull request.
+
+No run had `brew` and its patch yet. A local phenix of `brew` with the pull
+request accepted the topology and the scenario of all three jobs in a dry run.
+What it rendered for the routers passed the first check of the job. Without a VM,
+the tests of the generator run the job up to the point where it creates the
+experiment (`tools/wangen/tests/test_spike.py`).
 
 What a run checks, in order: phenix rendered each list after its own
 configuration and before the commit. Each router committed its list at first
@@ -456,7 +471,9 @@ Each tunnel leaves through its own uplink.
 
 A host at the site reaches a host at the head office through the primary
 tunnel. The edge of the site announces a network of another site, and the
-head office does not take it. Then the faults run, each with a ping five
+head office does not take it. Each edge refuses what its ISP links must not
+bring, and the tunnels, BGP, and BFD come back after a clear. The edge of the
+site answers the names of the site. Then the faults run, each with a ping five
 times a second:
 
 - ShadeCast is silent toward the site.
@@ -507,6 +524,24 @@ times a second:
     gives it again after the repair.
 - [x] Since run 40, a run also crashes the edge of the head office: a reboot
       with no shutdown.
+- [ ] No run had the filter on the ISP links yet. The generator writes it, the
+      two edges commit it, and the job has these checks for it:
+  - Each edge refuses and logs what its ISP links must not bring: BGP from an
+    address with no session, BFD from a router that is not on the link, and
+    the port of the tunnels from an address with no tunnel. The same routers
+    get an answer to a ping.
+  - Each ISP can open a BGP session to the head office.
+  - Both edges forget every connection, the site resets its tunnels, and the
+    head office resets its BGP sessions. The tunnels, BGP, and BFD come back.
+  - The log of the filter has no packet of a tunnel, and none of an ISP's BGP
+    and BFD.
+- [ ] No run had the name service of the site's edge yet. The job takes its
+      commands from the scenario of the range (`scenario-site-fc.yml`), and a
+      run has these checks for it:
+  - The host at the site gets the address of each host of the site that it
+    asks for, with the domain and without it.
+  - For any other name, it gets an error at once.
+  - An ISP that asks the edge for a name gets no answer.
 
 ### Result on VyOS
 
@@ -574,6 +609,13 @@ times a second:
 | [40](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45376693022) | `f50385c`: a crash of the edge of the head office after the clean restart | 56 of 56 | 56 of 56 in each of the two IPsec jobs |
 | [41](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45386896279) | `e80b323`: a shorter retry schedule for IKE | 56 of 56 | 55 of 56 when only the site opens the tunnels. One packet of the first tunnel left through the other uplink (finding V12). 56 of 56 when both ends open them |
 | [42](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45397506760) | `36e39eb`: the backstop rule of finding V12 | 56 of 56 | 56 of 56 in each of the two IPsec jobs |
+
+Two runs in this repository repeated run 43 on 2026-11-30, with phenix at
+`afbcba7` and VyOS 999.202611300125:
+[run 3](https://github.com/GhostofGoes/brew/actions/runs/46334456757) and
+[run 5](https://github.com/GhostofGoes/brew/actions/runs/46361831653). They were
+the first ones that somebody started by hand. All three jobs passed 56 of 56
+checks in both.
 
 Runs 35 and 37 stopped before a router booted. The job did not check out the
 generator, so the test failed at its first line. Run 36 was canceled to make
@@ -855,6 +897,30 @@ runs 27 to 33.
 
     One check of the site-only job failed in run 41, so that job passed 55 of
     56. The other two jobs passed 56 of 56. Finding V12 has the cause.
+11. V11: A VyOS router takes what the generator adds to the lists.
+
+    Since run 38, the job takes its lists from `tools/wangen`. The generator
+    adds commands to the lists of the earlier runs. In run 38, it added 46 at the
+    head office, 17 at the site, and 5 at each ISP. In run 42, it added 46 and 23
+    for WireGuard, 49 and 26 for IPsec, and 5 at each ISP. Each router committed
+    its list at first boot and held every line afterward, in all three jobs.
+
+    - Source filter: The edge of the site sent pings with a source of the
+      Eastern Plains site into its tunnel. The head office logged six drops in
+      the forward chain and six in the input chain, with the rule and the
+      tunnel interface. A ping from the site's own address passed.
+    - NAT: A host at the site reached the public endpoint of the head office.
+      The replies went to the address of the first uplink of the site. A
+      host at the head office reached six ISP addresses. The replies went to
+      `198.18.105.2`, and the flows left through both uplinks.
+    - Failover: Under the silent fault of the first uplink, the default route
+      of the site moved to the second uplink. A new flow then reached a public
+      address. After the repair, the first route returned.
+    - Conditional default route: In this lab, the default route of each ISP
+      depends on the prefix of the other ISP. The link between the ISPs went
+      silent, and 15 s later the head office had no default route. The BGP hold
+      time is 9 s. Both routes were back 9 to 10 s after the repair, and the
+      site was on its first tunnel again.
 12. V12: For a moment, a packet of a tunnel was able to leave through the other uplink.
 
     The check sets the link of the first uplink of the site down. Then it
@@ -878,29 +944,6 @@ runs 27 to 33.
     all three passed 56 of 56 checks. With only the site opening the tunnels,
     the site lost 59.6 s at the clean restart and 58.4 s at the crash. Each
     tunnel had one IKE SA at each point.
-11. V11: A VyOS router takes what the generator adds to the lists.
-
-    Since run 38, the job takes its lists from `tools/wangen`. The generator
-    adds commands to the lists of the earlier runs. It adds 46 at the head
-    office, 17 at the site, and 5 at each ISP. Each router committed its list
-    at first boot and held every line afterward, in all three jobs.
-
-    - Source filter: The edge of the site sent pings with a source of the
-      Eastern Plains site into its tunnel. The head office logged six drops in
-      the forward chain and six in the input chain, with the rule and the
-      tunnel interface. A ping from the site's own address passed.
-    - NAT: A host at the site reached the public endpoint of the head office.
-      The replies went to the address of the first uplink of the site. A
-      host at the head office reached six ISP addresses. The replies went to
-      `198.18.105.2`, and the flows left through both uplinks.
-    - Failover: Under the silent fault of the first uplink, the default route
-      of the site moved to the second uplink. A new flow then reached a public
-      address. After the repair, the first route returned.
-    - Conditional default route: In this lab, the default route of each ISP
-      depends on the prefix of the other ISP. The link between the ISPs went
-      silent, and 15 s later the head office had no default route. The BGP hold
-      time is 9 s. Both routes were back 9 to 10 s after the repair, and the
-      site was on its first tunnel again.
 
 ### What the VyOS runs did not test
 
@@ -910,22 +953,19 @@ runs 27 to 33.
 - The first seconds of a start, in a debug log: Eight jobs passed with the
   configuration of finding V3. The order of the messages of FRR without that
   configuration is still an inference.
-- The firewall of the site: These routers have no rulesets, no NAT, and none
-  of the items that `cm-vyos-config.sh` adds. Nobody wrote rules for a tunnel
-  interface.
+- The rulesets of a site: These routers have NAT and the source filter of the
+  tunnels (finding V11). They have no ruleset of a site's scenario, and none of
+  the items that `cm-vyos-config.sh` adds.
 - One vCPU: The range gives a router 1 vCPU. These routers had 2.
-- A faster return for IPsec: The 57 s of finding V6 is the retry schedule of
-  the site itself, and no configuration here tunes it. That case ran twice.
-- Why the IPsec tunnel returns 28 s after the head office is up when only the
-  site opens the tunnels (finding V10).
 - An ISP that loses its transit carrier. The lab has no carrier, so the
   condition of finding V11 is the prefix of the other ISP.
 - A flow that is open when the default route of the site moves. Such a flow
   keeps its translated source and does not survive. The job tested a new flow.
 - The replies of a service that the head office publishes on its ShadeCast
   address (DNAT). They must leave through ShadeCast, and no list does that yet.
-- phenix `main`: The patch for `main` is the draft pull request. Its tests
-  pass in the CI of phenix, and it did not run a router here. The job uses
-  the fork branch that the range pins.
+- phenix `brew` and `main`: All runs had phenix at `afbcba7`. The job now takes
+  `brew`, which the range runs on, and no router ran with it yet. The draft pull
+  request is on `main`. Its tests pass in the CI of phenix, and it did not run a
+  router here.
 - More than one node: The runner is one machine
   ([PLANS.md](../../docs/multisite/PLANS.md) section 4.8).

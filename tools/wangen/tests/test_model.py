@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
-from wangen import model
+from wangen import model, vyos
 
 SPIKE: Path = Path(__file__).resolve().parents[3] / "spikes" / "wan-bgp"
 
@@ -33,15 +34,23 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
         import vyos_sketch
     finally:
         sys.path.remove(str(SPIKE))
-    # `default_requires` is the generator's own: the spike's ISPs have no condition.
+    # `default_requires` is the generator's own: the spike's ISPs have no condition. The spike's
+    # `loopbacks` and `hub_endpoint` serve its first way to tie a tunnel to an uplink, with an
+    # address of the head office for each uplink. The range uses the mark, and nothing reads them.
+    # Its lab also asks `public_bgp` which edges run no BGP with an ISP. Here the links say so.
     ours = [r.model_dump(exclude={"default_requires"}) for r in model.ROUTERS]
-    assert ours == [r.model_dump() for r in spike.ROUTERS]
-    assert [link.model_dump() for link in model.LINKS] == [link.model_dump() for link in spike.LINKS]
+    assert ours == [r.model_dump(exclude={"loopbacks", "public_bgp"}) for r in spike.ROUTERS]
+    links = [link.model_dump() for link in spike.LINKS]
+    # The one difference: the utility's router comes to this link later, and a /30 has room for two.
+    (office,) = [link for link in links if (link["a"], link["b"]) == ("shadecast", "fr-fw-edge")]
+    assert office["net"] == "203.0.113.0/30"
+    office["net"] = "203.0.113.0/29"
+    assert [link.model_dump() for link in model.LINKS] == links
     # The spike's LANs have no VLAN: it names its own.
     assert [lan.model_dump(exclude={"vlan", "vlan_id"}) for lan in model.LANS] == [
         lan.model_dump() for lan in spike.LANS
     ]
-    assert [t.model_dump() for t in model.TUNNELS] == [t.model_dump() for t in spike.TUNNELS]
+    assert [t.model_dump() for t in model.TUNNELS] == [t.model_dump(exclude={"hub_endpoint"}) for t in spike.TUNNELS]
     assert model.SITE_BLOCKS == spike.SITE_BLOCKS
     assert model.PRIVATE == spike.PRIVATE
     assert (model.HUB_ENDPOINT, model.HQ_PREFIX) == (spike.HUB_ENDPOINT, spike.HQ_PREFIX)
@@ -57,6 +66,12 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
             other.hub_address(),
             other.site_address(),
         )
+
+
+def from_the_head_office(link: dict[str, Any]) -> dict[str, Any]:
+    """The same link, written from the end of the head office."""
+    link.update(a=link["b"], b=link["a"], relation="provider")
+    return link
 
 
 @pytest.mark.parametrize(
@@ -77,6 +92,76 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
         (lambda doc: doc["vpn"].update(kind="gre"), "kind 'gre'"),
         (lambda doc: doc["site_blocks"].update({"nobody": ["10.9.0.0/16"]}), "'nobody' is not a router"),
         (lambda doc: doc["routers"][1].update(name="cb-west"), "a router name is used twice"),
+        (lambda doc: doc["tunnels"][1].update(name="fc-a"), "a tunnel name is used twice: ..fc-a"),
+        # A value that is no address or no network.
+        (lambda doc: doc["tunnels"][0].update(net="fc"), "tunnel fc-a: 'fc' is not an IPv4 network"),
+        (lambda doc: doc["head_office"].update(prefix="office"), "head_office: prefix: 'office' is not"),
+        (lambda doc: doc["head_office"].update(nat_address="nat"), "head_office: nat_address: 'nat' is not"),
+        (lambda doc: doc["vpn"].update(hub_endpoint="vpn"), "vpn: hub_endpoint: 'vpn' is not"),
+        (lambda doc: doc["private"].append("home"), "private: 'home' is not"),
+        (lambda doc: doc["routers"][2].update(originates=["isp"]), "originates of shadecast: 'isp' is not"),
+        (
+            lambda doc: doc["links"][6]["customer_prefixes"].append("office"),
+            "link shadecast to fr-fw-edge: customer_prefixes: 'office' is not",
+        ),
+        (lambda doc: doc["routers"][2].update(router_id="shade"), "router_id of shadecast: 'shade' is not"),
+        (
+            lambda doc: doc["routers"][3].update(router_id="203.0.113.254"),
+            "router_id of tumbleweed: 203.0.113.254 is that of shadecast too",
+        ),
+        # A link needs an address for each end, so a /31 is long enough and a /32 is too long.
+        (lambda doc: doc["links"][8].update(net="203.0.113.9/32"), "link shadecast to fc-fw-edge: 203.0.113.9/32"),
+        # Two of the links, the LANs, and the tunnels on one network.
+        (
+            lambda doc: doc["links"][9].update(net="198.18.103.0/30"),
+            "link bristlecone to cs-fw-edge: 198.18.103.0/30 overlaps 198.18.103.0/30 of the link marmot",
+        ),
+        (
+            lambda doc: doc["lans"][2].update(net="10.21.10.128/25"),
+            "lan of ep-historian: 10.21.10.128/25 overlaps 10.21.10.0/24 of the lan of fc-historian",
+        ),
+        (
+            lambda doc: doc["tunnels"][4].update(net="10.255.0.0/31"),
+            "tunnel cs-a: 10.255.0.0/31 overlaps 10.255.0.0/31 of the tunnel fc-a",
+        ),
+        (lambda doc: doc["tunnels"][0].update(net="10.21.250.0/31"), "tunnel fc-a: 10.21.250.0/31 is in 10.21.0.0/16"),
+        # The blocks decide what a site can send, so no two sites have one.
+        (
+            lambda doc: doc["site_blocks"]["cs-fw-edge"].append("10.21.8.0/21"),
+            "site_blocks of fc-fw-edge: 10.21.0.0/16 overlaps 10.21.8.0/21 of cs-fw-edge",
+        ),
+        (
+            lambda doc: doc["site_blocks"]["cs-fw-edge"].append("198.51.100.0/24"),
+            "site_blocks of cs-fw-edge: 198.51.100.0/24 is in none of the networks of `private`",
+        ),
+        (
+            lambda doc: doc["site_blocks"]["ep-fw-edge"].remove("10.22.0.0/16"),
+            "lan of ep-historian: 10.22.30.0/24 is in no block of ep-fw-edge",
+        ),
+        (lambda doc: doc["site_blocks"].pop("cs-fw-edge"), "site_blocks: cs-fw-edge has tunnels and no blocks"),
+        (lambda doc: doc["lans"].pop(1), "lans: fc-fw-edge has tunnels and no LAN"),
+        # The tunnels of a site.
+        (lambda doc: doc["tunnels"][1].update(primary=True), "tunnels of fc-fw-edge: .* it is on fc-a, fc-b"),
+        (lambda doc: doc["tunnels"][4].update(primary=False), "tunnels of cs-fw-edge: .* it is on none"),
+        (lambda doc: doc["tunnels"][1].update(port=51771), "tunnel fc-b: port 51771 is 50 below the port of fc-a"),
+        (lambda doc: doc["tunnels"][1].update(via="shadecast"), "tunnels of fc-fw-edge: two of them go through one ISP"),
+        (lambda doc: doc["routers"][8].update(asn=65020), "router ep-fw-edge: AS 65020 is that of fc-fw-edge too"),
+        # The head office.
+        (lambda doc: doc["vpn"].update(hub_endpoint="198.18.0.9"), "hub_endpoint 198.18.0.9 is not in 198.18.105.0/24"),
+        (lambda doc: doc["routers"][6].pop("multipath"), "router fr-fw-edge: `multipath: true` belongs to"),
+        (lambda doc: doc["routers"][7].update(multipath=True), "router fc-fw-edge: `multipath: true` belongs to"),
+        (
+            lambda doc: doc["links"][7].pop("customer_prefixes"),
+            "link tumbleweed to fr-fw-edge: customer_prefixes does not have 198.18.105.0/24",
+        ),
+        (
+            lambda doc: from_the_head_office(doc["links"][7]).pop("customer_prefixes"),
+            "link fr-fw-edge to tumbleweed: customer_prefixes does not have 198.18.105.0/24",
+        ),
+        (
+            lambda doc: doc["links"][7].update(relation="static"),
+            "link tumbleweed to fr-fw-edge: relation 'static' does not make the head office a customer of tumbleweed",
+        ),
     ],
 )
 def test_a_wrong_entry_is_refused_by_name(tmp_path: Path, change, message: str) -> None:  # noqa: ANN001
@@ -88,10 +173,46 @@ def test_a_wrong_entry_is_refused_by_name(tmp_path: Path, change, message: str) 
         model.load(path)
 
 
-def test_an_unknown_key_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "change",
+    [
+        # A link with two addresses is enough for its two ends, as on a tunnel.
+        lambda doc: doc["links"][8].update(net="203.0.113.8/31"),
+        lambda doc: doc["links"][8].update(net="203.0.113.8/29"),
+        # Either end of a link can come first.
+        lambda doc: from_the_head_office(doc["links"][7]),
+        # Two routers of one carrier share its AS (cb-west and cb-south do so in the file itself).
+        lambda doc: doc["routers"][3].update(asn=64500),
+        # The tables of two sites are on two routers.
+        lambda doc: doc["tunnels"][2].update(port=51771),
+        # The blocks of a site stay when its tunnels go.
+        lambda doc: doc["tunnels"].pop(4),
+    ],
+)
+def test_an_entry_that_fits_is_taken(tmp_path: Path, change) -> None:  # noqa: ANN001
     doc = yaml.safe_load(model.DEFAULT_PATH.read_text(encoding="utf-8"))
-    doc["routers"][0]["colour"] = "red"
+    change(doc)
     path = tmp_path / "wan.yaml"
     path.write_text(yaml.safe_dump(doc), encoding="utf-8")
-    with pytest.raises(ValueError, match="colour"):
+    model.load(path)
+    for router in model.ROUTERS:
+        assert vyos.commands(router)
+
+
+@pytest.mark.parametrize(
+    ("change", "key"),
+    [
+        (lambda doc: doc["routers"][0].update(colour="red"), "colour"),
+        # Three values that no generator reads: a change to one of them would change nothing.
+        (lambda doc: doc["routers"][6].update(loopbacks=["198.18.105.1/32"]), "loopbacks"),
+        (lambda doc: doc["tunnels"][0].update(hub_endpoint="198.18.105.1"), "hub_endpoint"),
+        (lambda doc: doc["routers"][7].update(public_bgp=False), "public_bgp"),
+    ],
+)
+def test_an_unknown_key_is_refused(tmp_path: Path, change, key: str) -> None:  # noqa: ANN001
+    doc = yaml.safe_load(model.DEFAULT_PATH.read_text(encoding="utf-8"))
+    change(doc)
+    path = tmp_path / "wan.yaml"
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    with pytest.raises(ValueError, match=f"{key}\n.*[Ee]xtra"):
         model.load(path)

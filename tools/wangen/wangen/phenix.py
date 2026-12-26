@@ -8,7 +8,6 @@ the wan-bgp spike ran on VyOS in CI with four routers; this is all ten.
 
 from __future__ import annotations
 
-import hashlib
 import ipaddress
 import json
 from typing import Any, Final
@@ -24,16 +23,9 @@ VLAN_RANGE: Final[tuple[int, int]] = (100, 599)
 #: The access links (a site edge to an ISP) take 500 and up; the internet's own links take 510 and up.
 ACCESS_BASE: Final[int] = 500
 CORE_BASE: Final[int] = 510
-#: Every pre-shared key of the committed scenario comes from this text. The keys
-#: are placeholders for a closed range, like plantgen's WireGuard keys.
-PSK_SEED: Final[str] = "cherrymountain-wan"
 
 ROUTER_IMAGE: Final[str] = "vyos.qc2"
 HOST_IMAGE: Final[str] = "cm-svc.qc2"
-
-
-def psk(tunnel: model.Tunnel) -> str:
-    return hashlib.sha256(f"{PSK_SEED}/{tunnel.name}".encode()).hexdigest()[:40]
 
 
 def is_access(link: model.Link) -> bool:
@@ -96,8 +88,10 @@ def topology() -> dict[str, Any]:
                 "hardware": {
                     "os_type": "vyos",
                     "drives": [{"image": ROUTER_IMAGE, "inject_partition": 3}],
+                    # The size of the edge in each site's own topology, so that a run of this
+                    # variant shows whether BFD holds on it.
                     "memory": 2048,
-                    "vcpus": 2,
+                    "vcpus": 1,
                 },
                 "network": {"interfaces": interfaces},
             }
@@ -127,25 +121,62 @@ def topology() -> dict[str, Any]:
     }
 
 
-def _ping_test(name: str, address: str) -> dict[str, str]:
+def _soh_test(name: str, condition: str, passed: str, failed: str) -> dict[str, str]:
+    """One SoH test. phenix passes it when its output contains `testStdout` anywhere, so the
+    text of a failure must not contain the text of a success: UNREACHED contains REACHED."""
+    if passed in failed:
+        raise ValueError(f"{name}: a failure prints {failed}, which contains {passed}")
     return {
         "name": name,
         "executor": "bash",
-        "testScript": f"if ping -c 3 -W 2 {address} >/dev/null 2>&1; then\n  echo REACHED\nelse\n  echo UNREACHED\nfi\n",
-        "testStdout": "REACHED",
+        "testScript": f"if {condition}; then\n  echo {passed}\nelse\n  echo {failed}\nfi\n",
+        "testStdout": passed,
     }
 
 
+def _ping_test(name: str, address: str) -> dict[str, str]:
+    return _soh_test(name, f"ping -c 3 -W 2 {address} >/dev/null 2>&1", "REACHED", "NO-ANSWER")
+
+
+def _both_isps_test() -> dict[str, str]:
+    """The head office has the default route of each of its ISPs, and has them from BGP.
+
+    With one of them gone, every ping still gets its answer through the other ISP.
+    """
+    gateways = [gateway for _eth, _link, _isp, gateway, _own in vyos.uplinks(model.BY_NAME[model.HUB])]
+    patterns = ["proto bgp ", *(f"via {gateway} " for gateway in gateways)]
+    checks = " && ".join(f"grep -qF '{pattern}' <<<\"$routes\"" for pattern in patterns)
+    return _soh_test("default-routes-of-both-isps", f"routes=$(ip -4 route show default); {checks}", "BOTH", "MISSING")
+
+
+def _session_test(tunnel: model.Tunnel) -> dict[str, str]:
+    """The BGP session inside one tunnel of a site. The pings do not show that the second tunnel is down."""
+    neighbor = f"vtysh -c 'show bgp neighbors {tunnel.hub_address()}'"
+    return _soh_test(
+        f"bgp-in-tunnel-{tunnel.name}", f"{neighbor} 2>&1 | grep -q 'BGP state = Established'", "ESTABLISHED", "DOWN"
+    )
+
+
+def internet_lan() -> model.Lan:
+    """The LAN of the host on the internet, which the checks of the internet access ping."""
+    for lan in model.LANS:
+        if lan.advertise_public:
+            return lan
+    raise model.WanError("lans: none has `advertise_public: true`. The checks need one host on the internet")
+
+
 def soh_tests() -> dict[str, list[dict[str, str]]]:
-    """The pings of each site host.
+    """The pings of each site host, and what each edge must have.
 
     Through the VPN: every site to the head office, and the head office to every
     site. Outside the VPN: every site host to the host on the internet, which
-    needs the edge's NAT and a default route.
+    needs the edge's NAT and a default route. A ping takes any path that works.
+    So the edges also show that no path is missing: both default routes at the
+    head office, and the BGP session in each tunnel at its site.
     """
     lans = {lan.router: lan for lan in model.LANS}
     hub = lans[model.HUB]
-    internet = next(lan for lan in model.LANS if lan.advertise_public)
+    internet = internet_lan()
     sites = sorted({tunnel.site for tunnel in model.TUNNELS}, key=[r.name for r in model.ROUTERS].index)
     tests: dict[str, list[dict[str, str]]] = {
         hub.host: [_ping_test(f"vpn-to-{lans[site].host}", lans[site].host_address()) for site in sites]
@@ -154,6 +185,9 @@ def soh_tests() -> dict[str, list[dict[str, str]]]:
         tests[lans[site].host] = [_ping_test(f"vpn-to-{hub.host}", hub.host_address())]
     for tested in tests.values():
         tested.append(_ping_test(f"internet-to-{internet.host}", internet.host_address()))
+    tests[model.HUB] = [_both_isps_test()]
+    for tunnel in model.TUNNELS:
+        tests.setdefault(tunnel.site, []).append(_session_test(tunnel))
     return tests
 
 
@@ -198,16 +232,18 @@ def _silence(interface: str) -> str:
 
 
 #: `add` changes nothing when the table is there. So the repair also passes when there is
-#: nothing to repair: in `cleanup` after a run that ended, and in `stop` when a check
-#: failed before the fault.
+#: nothing to repair: in `cleanup` after `stop` repaired the link, and after a check that
+#: failed in `configure`, before the fault.
 REPAIR: str = "nft add table inet cmfault; nft delete table inet cmfault"
 
 
 def _fault(name: str, router: str, interface: str) -> dict[str, Any]:
     """Silence one interface in `start`, and repair it in `stop` and `cleanup`.
 
-    phenix runs no `stop` after a run is canceled (Ctrl+C). `phenix experiment
-    scorch --cleanup` runs the stage `cleanup` alone, and the link then works again.
+    After a failure or a cancel (Ctrl+C) in `start`, phenix runs `stop` and then
+    `cleanup`. After one in `configure`, it runs `cleanup` only. `phenix experiment
+    scorch --cleanup` also runs that stage alone, for a run that phenix did not end
+    itself, for example because the phenix container stopped.
     """
     repair = [_exec(REPAIR)]
     return _cc(name, {router: {"start": [_exec(_silence(interface))], "stop": repair, "cleanup": repair}})
@@ -221,28 +257,43 @@ def scorch() -> dict[str, Any]:
 
     Each run makes one fault, waits, and checks where the traffic goes and that
     every site host still reaches the head office and the internet. Then it
-    repairs the fault and checks the return. A run that silences a link has a
-    `cleanup` too, which repairs the link after a canceled run. The faults are those of the
+    repairs the fault and checks the return. A run that silences a link repairs it
+    in `cleanup` too (`_fault`). The faults are those of the
     wan-bgp spike (spikes/wan-bgp/README.md), and one that the spike's reduced
     lab cannot make: an ISP that loses its transit carrier.
     """
     lans = {lan.router: lan for lan in model.LANS}
     hub = lans[model.HUB]
-    internet = next(lan for lan in model.LANS if lan.advertise_public)
+    internet = internet_lan()
     sites = sorted({tunnel.site for tunnel in model.TUNNELS}, key=[r.name for r in model.ROUTERS].index)
     # The site with two uplinks whose first tunnel shares an ISP with the head office.
     hub_isps = [isp for _eth, _link, isp, _gw, _own in vyos.uplinks(model.BY_NAME[model.HUB])]
-    primary = next(t for t in model.TUNNELS if t.primary and t.via == hub_isps[0])
-    backup = next(t for t in model.TUNNELS if t.site == primary.site and not t.primary)
+    pairs = [
+        (primary, backup)
+        for primary in model.TUNNELS
+        for backup in model.TUNNELS
+        if primary.primary and primary.via == hub_isps[0] and backup.site == primary.site and backup is not primary
+    ]
+    if not pairs:
+        raise model.WanError(
+            f"tunnels: no site has its primary tunnel through {hub_isps[0]}, the head office's first ISP, and a "
+            "second tunnel. The fault runs need such a site"
+        )
+    primary, backup = pairs[0]
     site, isp = primary.site, primary.via
     site_gateways = [gateway for _eth, _link, _isp, gateway, _own in vyos.uplinks(model.BY_NAME[site])]
     hub_gateways = [gateway for _eth, _link, _isp, gateway, _own in vyos.uplinks(model.BY_NAME[model.HUB])]
-    carrier = next(
+    carriers = [
         model.peer_of(link, isp)[0]
         for link in model.LINKS
         if isp in (link.a, link.b) and model.relation_seen_by(link, isp) == "provider"
-    )
-    block = model.SITE_BLOCKS[model.HUB][1]
+    ]
+    if not carriers:
+        raise model.WanError(f"links: {isp} has no provider. One of the fault runs takes its transit carrier away")
+    carrier = carriers[0]
+    # The block of the head office's own LAN.
+    own_lan = ipaddress.IPv4Network(hub.net)
+    block = next(net for net in model.SITE_BLOCKS[model.HUB] if own_lan.subnet_of(ipaddress.IPv4Network(net)))
 
     def reach() -> dict[str, list[dict[str, Any]]]:
         return {stage: [] for stage in ("configure", "start", "stop")}
@@ -340,7 +391,8 @@ def scorch() -> dict[str, Any]:
 
 
 def scenario() -> dict[str, Any]:
-    routers = {router.name: vyos.metadata(router, psk=psk) for router in model.ROUTERS}
+    routers = {router.name: vyos.metadata(router) for router in model.ROUTERS}
+    tests = soh_tests()
     return {
         "apiVersion": "phenix.sandia.gov/v2",
         "kind": "Scenario",
@@ -358,8 +410,9 @@ def scenario() -> dict[str, Any]:
                         "startupDelay": "5m",
                         "c2Timeout": "15m",
                         "testReachability": "off",
-                        "skipHosts": [router.name for router in model.ROUTERS],
-                        "hostCustomTests": soh_tests(),
+                        # phenix runs no custom test on a host of this list, so the edges are not in it.
+                        "skipHosts": [router.name for router in model.ROUTERS if router.name not in tests],
+                        "hostCustomTests": tests,
                     },
                 },
                 scorch(),
@@ -393,7 +446,7 @@ HEADERS: Final[dict[str, str]] = {
 #   marmot, bristlecone), the head office's edge (fr-fw-edge), the edges of the
 #   three other sites (fc, ep, cs), one host on each site's LAN, and one host
 #   on the internet.
-# 15 VMs, 25 vCPUs, 25 GB. A router's interfaces are in the order that its
+# 15 VMs, 15 vCPUs, 25 GB. A router's interfaces are in the order that its
 # `config` list in scenario-wan.yml expects.
 #
 # Generated by tools/wangen from topology/wan/wan.yaml. Do not edit: change wan.yaml and
@@ -402,17 +455,19 @@ HEADERS: Final[dict[str, str]] = {
     "scenario": """\
 # cherrymountain-wan scenario (docs/multisite/PLANS.md, stage 2). The `vrouter`
 # app gets two keys for each router. The `bgp` block holds BGP, its policies,
-# and the BFD profile. The `config` list holds the rest: the tunnels to the
-# head office, each tunnel's tie to its uplink, the discard routes, NAT, a
-# site's failover default routes, and the head office's source filter on each
-# tunnel. phenix writes the block as VyOS commands before the lines of the
-# list, and the router commits both at once. Both keys need the vrouter app
-# of GhostofGoes/sceptre-phenix#27. The soh app pings from each site's host:
-# through the VPN, and to the host on the internet. The scorch app has one run
-# for each fault. Nobody ran the runs on VMs yet.
+# and the BFD profile. The `config` list holds the rest: the tunnels to the head
+# office, each tunnel's tie to its uplink, the discard routes, NAT, a site's
+# failover default routes, the head office's source filter on each tunnel, and
+# each edge's filter on its ISP links. phenix writes the block as VyOS commands
+# before the lines of the list, and the router commits both at once. Both keys
+# need the vrouter app of GhostofGoes/sceptre-phenix#27. The soh app pings from
+# each site's host: through the VPN, and to the host on the internet. On the
+# edges, it looks for both default routes of the head office and for the BGP
+# session in each tunnel. The scorch app has one run for each fault. Nobody ran
+# the SoH tests or the runs on VMs yet.
 #
-# The pre-shared keys are placeholders derived from a fixed text, for a closed
-# range. They are not secrets.
+# The keys of the tunnels are placeholders derived from a fixed text, for a
+# closed range. They are not secrets.
 #
 # Generated by tools/wangen from topology/wan/wan.yaml. Do not edit: change wan.yaml and
 # run `python -m wangen` in tools/wangen.

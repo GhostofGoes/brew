@@ -23,6 +23,10 @@
   included). CM_WAZUH_TZ in cm-wazuh.env names another zone. The hours are in the
   <time> and <weekday> options below.
 
+  A router or gateway of the fleet logs with the prefix of its site (fr-fw-ot, ep-fw-edge),
+  and one of the single site without it (fw-ot). A rule for one of them takes both, so its
+  <hostname> is a PCRE2 pattern: Wazuh's default type has no optional part.
+
   Wazuh built-in rules used as parents: 553 and 554 (file deleted, file added),
   5501 (PAM session opened), 5715 (sshd authentication success).
 -->
@@ -42,9 +46,9 @@
 
   <rule id="100101" level="10">
     <if_sid>100100</if_sid>
-    <hostname>^fw-ot$</hostname>
+    <hostname type="pcre2">^(?:[a-z]{2}-)?fw-ot$</hostname>
     <dstport>^502$|^102$|^4840$|^8443$|^20000$</dstport>
-    <description>CherryMountain fw-ot blocked an attempt to reach a control-system service ($(srcip) to $(dstip) port $(dstport)).</description>
+    <description>CherryMountain $(hostname) blocked an attempt to reach a control-system service ($(srcip) to $(dstip) port $(dstport)).</description>
     <group>cm_firewall,cm_blocked_conduit,</group>
   </rule>
 
@@ -58,8 +62,8 @@
 
   <rule id="100103" level="5">
     <if_sid>100100</if_sid>
-    <hostname>^fw-edge$</hostname>
-    <description>CherryMountain fw-edge denied traffic from $(srcip) to $(dstip) $(protocol)/$(dstport).</description>
+    <hostname type="pcre2">^(?:[a-z]{2}-)?fw-edge$</hostname>
+    <description>CherryMountain $(hostname) denied traffic from $(srcip) to $(dstip) $(protocol)/$(dstport).</description>
     <group>cm_firewall,</group>
   </rule>
 
@@ -79,7 +83,7 @@
   <!-- dmz-vpn logs what its forward policy refuses (nftables-wireguard.nft, prefix [cm-wg-drop]). -->
   <rule id="100105" level="12">
     <if_sid>100100</if_sid>
-    <hostname>^dmz-vpn$</hostname>
+    <hostname type="pcre2">^(?:[a-z]{2}-)?dmz-vpn$</hostname>
     <description>dmz-vpn refused to forward vendor tunnel traffic ($(srcip) to $(dstip) $(protocol)/$(dstport)): the vendor peer may reach dmz-jump on TCP 443 only.</description>
     <group>cm_vendor,cm_wireguard,cm_blocked_conduit,</group>
   </rule>

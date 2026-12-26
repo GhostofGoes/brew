@@ -164,7 +164,9 @@ def test_the_generated_scenario_names_its_site(code: str, site: dict[str, Any]) 
         **({"staffAccounts": STAFF[code]} if code in STAFF else {}),
     }
     names: list[str] = [a["name"] for a in site["spec"]["scenario"]["apps"]]
-    assert names == ["startup", "ot-sim", "cherrymountain", "ntp", "vrouter", "soh"]
+    # The mirror app feeds the one Malcolm, which is at the site with the one Wazuh.
+    mirror: list[str] = ["mirror"] if code in WAZUH else []
+    assert names == ["startup", "ot-sim", *mirror, "cherrymountain", "ntp", "vrouter", "soh"]
 
 
 # ------------------------------------------------------------ configure

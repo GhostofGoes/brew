@@ -70,6 +70,13 @@ TUNNEL_SIDE: str = "VPN"
 SITE_ONLY_ZONES: dict[str, str] = {"sensor": "SOC"}
 
 
+#: The host that the mirror app copies the traffic to (Front Range name), and the VLAN
+#: of its copies, which the fleet has once.
+MONITOR: str = "malcolm"
+MIRROR_VLAN: str = "MIRROR"
+#: OpenPLC's REST API, on every PLC (the row `ews-plc`).
+PLC_REST_PORT: int = 8443
+
 #: The Front Range VLAN whose hosts are the office.
 OFFICE_VLAN: str = "CORP"
 #: (VMs, vCPUs, GB) of each site with its sensor, as PLANS.md 4.1 states them
@@ -232,6 +239,7 @@ def load(code: str, root: Path = ROOT) -> Site:
             topology,
             lambda used: workflow.vlan_ids(spec, used, single, wan),
             bridge,
+            sites.internet_host_address(wan),
             roles(found, docs, topology),
         )
         return derived.model_copy(update={"wan": wan_side(derived, root)})
@@ -248,11 +256,11 @@ def wan_side(derived: Site, root: Path = ROOT) -> WanSide:
     into a tunnel carry its address on the way to that LAN's network
     (``source_address``). What a tunnel delivers goes through the edge's
     ruleset for ``TUNNEL_SIDE``, which ``sitegen`` writes from the fleet's
-    conduits. The pre-shared keys are those of the ``wan`` variant, so the two
-    ends of a tunnel agree whichever file each end comes from."""
+    conduits. wangen makes the keys of a tunnel from its name, so the two ends of
+    a tunnel agree whichever file each end comes from."""
     _wangen()
     from wangen import model as lab  # noqa: PLC0415
-    from wangen import phenix, vyos  # noqa: PLC0415
+    from wangen import vyos  # noqa: PLC0415
 
     from netcheck import sitegen  # noqa: PLC0415
 
@@ -271,7 +279,6 @@ def wan_side(derived: Site, root: Path = ROOT) -> WanSide:
     try:
         metadata: dict[str, Any] = vyos.metadata(
             router,
-            psk=phenix.psk,
             source=source,
             tunnel_ruleset_name=sitegen.ruleset_name(TUNNEL_SIDE),
         )
@@ -350,6 +357,7 @@ def _derive(
     topology: Any,
     vlan_ids: Callable[[set[str]], dict[str, int]],
     bridge: str,
+    internet: str,
     role_hosts: dict[str, tuple[RoleHost, ...]] | None = None,
 ) -> Site:
     code: str = spec.code
@@ -504,6 +512,36 @@ def _derive(
                     )
                 )
 
+    def network_probes(
+        cd: conduits.Conduit,
+        srcs: list[str],
+        dsts: tuple[str, ...],
+        have: list[conduits.Probe],
+    ) -> list[conduits.Probe]:
+        """The probes that a part of the row ``cd`` lacks, for a row from whole
+        zones: each network of its sources has a ruleset of its own.
+
+        The Front Range probes use one host for each zone. A site can cut a
+        zone into several networks (the control network of each cell at `ep`),
+        or lack that host. Its networks then get the row's probes from the
+        first source on each."""
+        more: list[conduits.Probe] = []
+        networks: dict[str, list[str]] = {}
+        for src in srcs:
+            networks.setdefault(next(iter(addresses[src])), []).append(src)
+        for on_it in networks.values():
+            probed = {(p.dst, p.proto, p.port) for p in have if p.src in on_it}
+            for p in cd.probes:
+                dst: str | None = here.get(p.dst)
+                if dst is None or dst not in dsts or (dst, p.proto, p.port) in probed:
+                    continue
+                probed.add((dst, p.proto, p.port))
+                packet: str | None = site_query if p.packet == front_query else p.packet
+                more.append(
+                    conduits.Probe(src=on_it[0], dst=dst, proto=p.proto, port=p.port, packet=packet)
+                )
+        return more
+
     site_conduits: list[conduits.Conduit] = []
     for cd in conduits.CONDUITS:
         mine: list[Pair] = [p for p in pairs if p.conduit == cd.id]
@@ -537,6 +575,8 @@ def _derive(
                     for s in cd.services
                     if s.proto == "tcp"
                 ]
+            if firewalls and any(selector.startswith("zone:") for selector in cd.srcs):
+                probes += network_probes(cd, srcs, dsts, probes)
             where: str = "+".join(firewalls) if firewalls else "no firewall"
             site_conduits.append(
                 conduits.Conduit(
@@ -559,32 +599,51 @@ def _derive(
             continue
         moved = conduits.BlockedProbe(src=here[bp.src], dst=here[bp.dst], port=bp.port, why=bp.why)
         (open_paths if route(moved.src, moved.dst) == () else blocked).append(moved)
+    # The Front Range has every PLC on one network, so its list has no path from
+    # one PLC to another. At a site with a network for each cell, one test out of
+    # each cell to the next is a ring: each cell's ruleset has a test that it alone
+    # makes pass. Every PLC answers on 8443, and no conduit has it between two
+    # PLCs. On 502 a PLC may read another (`plc-peer`), and two of the five have
+    # no server.
+    cells: list[str] = [here[name] for name in spec.cells if name in here]
+    for src, dst in zip(cells, [*cells[1:], *cells[:1]], strict=True):
+        if route(src, dst):
+            blocked.append(
+                conduits.BlockedProbe(
+                    src=src, dst=dst, port=PLC_REST_PORT, why="One cell has no path to another (D16)"
+                )
+            )
 
     front_range: dict[str, bool] = {cd.id: cd.enforced for cd in conduits.CONDUITS}
     unfiltered: list[str] = list(dict.fromkeys(p.conduit for p in pairs if not p.hops))
     zones: set[str] = {alias for alias, n in doc.networks.items() if n.gateway is not None}
     same: int = sum(len(m) * (len(m) - 1) // 2 for vlan, m in members.items() if vlan in zones)
     nodes: list[plan.Node] = [
-        _node(spec, doc, topology, node, here[node.name], addresses)
+        _node(spec, doc, topology, node, here[node.name], addresses, internet)
         for node in plan.nodes_for("full")
         if node.name in here
     ]
     if sensor is not None:
         nodes.append(_sensor(sensor))
+    used: set[str] = {vlan for legs in addresses.values() for vlan in legs}
+    monitor: str = here.get(MONITOR, "")
+    if monitor:
+        # The mirror app adds the interface, so no node of the topology is on this VLAN.
+        used.add(MIRROR_VLAN)
     return Site(
         code=code,
         reference=Reference(
             name=code,
             nodes=tuple(nodes),
             # Every VLAN that a node is on, the routers and the sensor too.
-            vlans=_vlans(
-                doc, addresses, vlan_ids({vlan for legs in addresses.values() for vlan in legs})
-            ),
+            vlans=_vlans(doc, addresses, vlan_ids(used)),
             conduits=tuple(site_conduits),
             blocked=tuple(blocked),
             external_vlans=frozenset(a for a, _ in _uplinks(spec, doc)),
             site=True,
             bridge=bridge,
+            monitor=monitor,
+            mirrored=_mirrored(nodes, here),
             totals=TOTALS.get(code),
         ),
         pairs=tuple(pairs),
@@ -606,6 +665,21 @@ def _derive(
         plcs=tuple(here[name] for name in plan.PLCS if name in here),
         doc=doc,
     )
+
+
+def _mirrored(nodes: list[plan.Node], here: dict[str, str]) -> tuple[str, ...]:
+    """The networks of the site that hold what the Front Range's mirror copies: for each
+    VLAN of that list, where its hosts are here."""
+    legs: dict[tuple[str, str], str] = {(n.name, nic.name): nic.vlan for n in nodes for nic in n.nics}
+    found: list[str] = [
+        legs[here[front.name], nic.name]
+        for vlan in plan.MIRRORED
+        for front in plan.nodes_for("full")
+        if front.name in here and not front.is_router
+        for nic in front.nics
+        if nic.vlan == vlan
+    ]
+    return tuple(dict.fromkeys(found))
 
 
 def _shared(spec: Any, host: str) -> bool:
@@ -644,13 +718,15 @@ def _node(
     front: plan.Node,
     name: str,
     addresses: dict[str, dict[str, str]],
+    internet: str,
 ) -> plan.Node:
     """The Front Range node ``front`` as the site has it.
 
     The image, the size, and what it waits for are the Front Range plan's. The
     interfaces are the plant description's. The name server follows the plan:
     the site's ot-svc where the plan says ot-svc, the gateway where the site
-    has no ot-svc, and none where the plan names a host of the internet."""
+    has no ot-svc, and ``internet`` where the plan says inet-traffic. That is
+    the address of the fleet's one host on the internet (wan.yaml)."""
     host = doc.hosts[name]
     nics: list[plan.Nic] = []
     for number, (key, leg) in enumerate(host.interfaces.items()):
@@ -667,6 +743,8 @@ def _node(
                 dns.append(next(iter(ot_svc.values())))
             elif server == plan.OT_SVC_IP and gateway is not None:
                 dns.append(gateway)
+            elif server == plan.INET_TRAFFIC_IP:
+                dns.append(internet)
         nics.append(
             plan.Nic(
                 name=f"eth{number}" if front.is_router else key,

@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
-from wangen import bgp, cli, model, phenix, vyos
+from wangen import bgp, cli, keys, model, phenix, vyos
 
 
 @pytest.fixture(autouse=True)
@@ -31,8 +32,9 @@ def test_the_variant_has_every_router_and_one_host_for_each_lan() -> None:
     routers = [name for name, node in found.items() if node["type"] == "Router"]
     assert routers == [router.name for router in model.ROUTERS]
     assert [name for name in found if name not in routers] == [lan.host for lan in model.LANS]
-    assert sum(node["hardware"]["vcpus"] for node in found.values()) == 25
+    assert sum(node["hardware"]["vcpus"] for node in found.values()) == 15
     assert sum(node["hardware"]["memory"] for node in found.values()) == 25 * 1024
+    assert "# 15 VMs, 15 vCPUs, 25 GB." in phenix.render("topology")
 
 
 def test_a_routers_interfaces_are_the_ones_its_list_configures() -> None:
@@ -76,7 +78,7 @@ def test_every_router_gets_its_block_and_its_list_and_every_line_is_one_the_app_
     hosts = {host["hostname"]: host["metadata"] for host in apps["vrouter"]["hosts"]}
     assert list(hosts) == [router.name for router in model.ROUTERS]
     for name, metadata in hosts.items():
-        commands = vyos.commands(model.BY_NAME[name], psk=phenix.psk)
+        commands = vyos.commands(model.BY_NAME[name])
         block, rest = bgp.split(commands)
         assert set(metadata) <= {"bgp", "config"}
         assert metadata["bgp"] == block
@@ -88,17 +90,19 @@ def test_every_router_gets_its_block_and_its_list_and_every_line_is_one_the_app_
         assert lines == [line for line in commands if line in set(lines)]
         assert not [line for line in lines if bgp.owned(shlex.split(line)[1:])]
     edge = "\n".join(hosts["fc-fw-edge"]["config"])
-    assert "PRE-SHARED-KEY-OF-THIS-TUNNEL" not in edge
-    assert f"secret '{phenix.psk(model.TUNNELS[0])}'" in edge
+    assert f"secret '{keys.psk(model.TUNNELS[0])}'" in edge
     assert "protocols bgp" not in edge
 
 
 def test_soh_pings_through_the_vpn_in_both_directions() -> None:
     apps = {app["name"]: app for app in phenix.scenario()["spec"]["apps"]}
-    soh = apps["soh"]["metadata"]
-    assert soh["skipHosts"] == [router.name for router in model.ROUTERS]
-    tests = soh["hostCustomTests"]
-    assert sorted(tests) == ["cs-historian", "ep-historian", "fc-historian", "fr-historian"]
+    tests = apps["soh"]["metadata"]["hostCustomTests"]
+    assert sorted(host for host in tests if host not in model.BY_NAME) == [
+        "cs-historian",
+        "ep-historian",
+        "fc-historian",
+        "fr-historian",
+    ]
     assert [test["name"] for test in tests["fr-historian"]] == [
         "vpn-to-fc-historian",
         "vpn-to-ep-historian",
@@ -111,9 +115,42 @@ def test_soh_pings_through_the_vpn_in_both_directions() -> None:
 def test_soh_pings_the_internet_host_from_every_site() -> None:
     apps = {app["name"]: app for app in phenix.scenario()["spec"]["apps"]}
     for host, tests in apps["soh"]["metadata"]["hostCustomTests"].items():
+        if host in model.BY_NAME:
+            continue
         last = tests[-1]
         assert last["name"] == "internet-to-inet", host
         assert "198.18.110.11" in last["testScript"]
+
+
+def run_soh(test: dict[str, str], programs: dict[str, str], where: Path) -> bool:
+    """Run an SoH test with stand-ins for the programs of the guest, and judge it as phenix does:
+    the test passes when its output contains `testStdout` anywhere (api/soh/util.go, customTest)."""
+    where.mkdir(exist_ok=True)
+    for name, body in programs.items():
+        (where / name).write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+        (where / name).chmod(0o755)
+    ran = subprocess.run(
+        [test["executor"], "-c", test["testScript"]],
+        env={"PATH": f"{where}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return test["testStdout"] in ran.stdout
+
+
+def test_a_soh_ping_passes_with_an_answer_and_fails_without_one(tmp_path: Path) -> None:
+    apps = {app["name"]: app for app in phenix.scenario()["spec"]["apps"]}
+    pings = [
+        test
+        for host, tests in apps["soh"]["metadata"]["hostCustomTests"].items()
+        for test in tests
+        if host not in model.BY_NAME
+    ]
+    assert len(pings) == 10
+    for test in pings:
+        assert run_soh(test, {"ping": "exit 0"}, tmp_path), test["name"]
+        assert not run_soh(test, {"ping": "exit 1"}, tmp_path), test["name"]
 
 
 def scorch() -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, list[str]]]]:
@@ -155,8 +192,8 @@ def test_a_fault_is_made_at_the_isp_and_repaired_in_the_same_run() -> None:
         assert f"oifname {interface} counter drop" in fault
         assert runs[name]["start"][0] == name
         assert runs[name]["stop"][0] == name
-        # After a canceled run, phenix runs the stage `cleanup` alone. The repair adds the
-        # table first, so it also passes when `stop` has repaired the link before.
+        # phenix runs `cleanup` after `stop`, also when the run failed or was canceled. The repair
+        # adds the table first, so it passes when `stop` has repaired the link before.
         assert runs[name]["cleanup"] == [name]
         for stage in ("stop", "cleanup"):
             (repair,) = commands(components[name], router, stage)
@@ -167,6 +204,20 @@ def test_a_fault_is_made_at_the_isp_and_repaired_in_the_same_run() -> None:
     assert (by_vlan["WAN-SC-FC"], by_vlan["WAN-SC-FR"]) == ("eth3", "eth2")
     by_vlan = {interface["vlan"]: interface["name"] for interface in found["cb-west"]["network"]["interfaces"]}
     assert by_vlan["INET-CBW-SC"] == "eth1"
+
+
+def test_soh_looks_at_every_edge_and_phenix_runs_what_it_asks() -> None:
+    """phenix runs no custom test on a host of `skipHosts`."""
+    apps = {app["name"]: app for app in phenix.scenario()["spec"]["apps"]}
+    soh = apps["soh"]["metadata"]
+    assert soh["skipHosts"] == ["cb-west", "cb-south", "shadecast", "tumbleweed", "marmot", "bristlecone"]
+    assert not set(soh["skipHosts"]) & set(soh["hostCustomTests"])
+    assert {host: [test["name"] for test in tests] for host, tests in soh["hostCustomTests"].items() if host in model.BY_NAME} == {
+        "fr-fw-edge": ["default-routes-of-both-isps"],
+        "fc-fw-edge": ["bgp-in-tunnel-fc-a", "bgp-in-tunnel-fc-b"],
+        "ep-fw-edge": ["bgp-in-tunnel-ep-a", "bgp-in-tunnel-ep-b"],
+        "cs-fw-edge": ["bgp-in-tunnel-cs-a"],
+    }
 
 
 PING: str = "PING 10.20.30.11 (10.20.30.11) 56(84) bytes of data.\n\n5 packets transmitted, {got} received, {lost}% packet loss, time 804ms\n"
@@ -227,6 +278,42 @@ def test_every_check_of_a_run_passes_good_output_and_fails_bad_output(tmp_path: 
     assert checked > set(CHECKS)
 
 
+def test_soh_fails_when_the_head_office_lost_the_default_route_of_an_isp(tmp_path: Path) -> None:
+    (test,) = phenix.soh_tests()["fr-fw-edge"]
+
+    def with_routes(text: str) -> bool:
+        (tmp_path / "routes").write_text(text, encoding="utf-8")
+        return run_soh(test, {"ip": f"[ \"$*\" = '-4 route show default' ] && cat {tmp_path}/routes"}, tmp_path)
+
+    assert with_routes(BOTH_DEFAULTS)
+    # A static default route, which phenix would install ahead of both, hides them.
+    static = "default nhid 7 proto static metric 20 \n\tnexthop via 198.18.101.1 dev eth1 weight 1 \n\tnexthop via 203.0.113.1 dev eth0 weight 1 \n"
+    for wrong in (FIRST_DEFAULT, SECOND_DEFAULT, static, ""):
+        assert not with_routes(wrong), wrong
+
+
+#: `vtysh -c 'show bgp neighbors <address>'`, as FRR prints it.
+NEIGHBOR: str = "BGP neighbor is {address}, remote AS 64505, local AS 65020, external link\n  BGP state = {state}\n"
+
+
+def test_soh_fails_when_a_tunnel_of_a_site_has_no_bgp_session(tmp_path: Path) -> None:
+    for site, wanted in (("fc-fw-edge", ["10.255.0.0", "10.255.0.2"]), ("cs-fw-edge", ["10.255.0.8"])):
+        tests = phenix.soh_tests()[site]
+        assert len(tests) == len(wanted)
+        for test, address in zip(tests, wanted, strict=True):
+
+            def with_state(state: str, test: dict[str, str] = test, address: str = address) -> bool:
+                (tmp_path / "answer").write_text(NEIGHBOR.format(address=address, state=state), encoding="utf-8")
+                asked = f"-c show bgp neighbors {address}"
+                return run_soh(test, {"vtysh": f"[ \"$*\" = '{asked}' ] && cat {tmp_path}/answer"}, tmp_path)
+
+            assert with_state("Established, up for 00:04:12")
+            for state in ("Connect", "Active", "Idle", "OpenConfirm"):
+                assert not with_state(state), state
+            assert not run_soh(test, {"vtysh": "echo '% No such neighbor in this view/vrf'"}, tmp_path)
+            assert not run_soh(test, {"vtysh": "exit 1"}, tmp_path)
+
+
 def test_the_site_checks_name_its_tunnels_and_gateways() -> None:
     components, _runs = scorch()
     moved = commands(components["site-on-second-uplink"], "fc-fw-edge", "start")
@@ -259,3 +346,25 @@ def test_the_transit_run_does_not_ask_a_site_for_the_internet_during_the_fault()
     assert [command["args"].split()[-1] for command in during] == ["10.20.30.11"]
     # The head office's host still reaches the internet, through the other ISP.
     assert commands(components["reach-vpn"], "fr-historian", "start")[0]["args"].endswith("198.18.110.11")
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda doc: doc["tunnels"].pop(1), "tunnels: no site has its primary tunnel through shadecast"),
+        (
+            lambda doc: [doc["tunnels"][n].update(primary=not doc["tunnels"][n]["primary"]) for n in (0, 1)],
+            "tunnels: no site has its primary tunnel through shadecast",
+        ),
+        (lambda doc: doc["links"].pop(1), "links: shadecast has no provider"),
+        (lambda doc: doc["lans"][4].update(advertise_public=False), "lans: none has `advertise_public: true`"),
+    ],
+)
+def test_a_wan_that_the_fault_runs_do_not_fit_is_refused_by_name(tmp_path: Path, change, message: str) -> None:  # noqa: ANN001
+    doc = yaml.safe_load(model.DEFAULT_PATH.read_text(encoding="utf-8"))
+    change(doc)
+    path = tmp_path / "wan.yaml"
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    model.load(path)
+    with pytest.raises(model.WanError, match=message):
+        phenix.scorch()

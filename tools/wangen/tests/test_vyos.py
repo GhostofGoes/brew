@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from wangen import model, vyos
+from wangen import keys, model, vyos
 
 SPIKE: Path = Path(__file__).resolve().parents[3] / "spikes" / "wan-bgp"
 ROUTERS: list[str] = [
@@ -50,7 +50,8 @@ def _loaded():  # noqa: ANN202
 def test_the_list_equals_the_spikes(spike, name: str, kind: str, hub_opens: bool) -> None:  # noqa: ANN001
     spike.HUB_OPENS = hub_opens
     model.HUB_OPENS = hub_opens
-    theirs = spike.commands(spike.lab.BY_NAME[name], kind=kind)
+    # The spike has placeholder texts for the keys, so both get the range's.
+    theirs = spike.commands(spike.lab.BY_NAME[name], keys.wireguard, kind, keys.psk)
     ours = vyos.commands(model.BY_NAME[name], kind=kind, spike_only=True)
     assert ours == theirs
 
@@ -86,7 +87,103 @@ def test_the_head_office_admits_from_a_tunnel_only_its_sites_sources() -> None:
             assert f"{base} inbound-interface name {vti}" in lines
             assert f"{base} source group network-group '!VPN-{site}'" in lines
             assert f"{base} log" in lines
-    assert not [line for line in added("fc-fw-edge") if line.startswith("set firewall ipv4 ")]
+    # A site has no such filter. It has only the one on its ISP links, which is in another place.
+    site = added("fc-fw-edge")
+    assert not [line for line in site if " network-group VPN-" in line or "ipv4 forward filter" in line]
+
+
+def input_rules(name: str, kind: str = model.VTI) -> dict[int, set[str]]:
+    """The input chain of one edge: rule number to what the rule says."""
+    rules: dict[int, set[str]] = {}
+    prefix = "set firewall ipv4 input filter rule "
+    for line in vyos.commands(model.BY_NAME[name], kind=kind):
+        if line.startswith(prefix):
+            number, says = line.removeprefix(prefix).split(" ", 1)
+            assert says not in rules.setdefault(int(number), set()), line
+            rules[int(number)].add(says)
+    return rules
+
+
+ISP_LINKS = "inbound-interface group ISP-LINKS"
+FAR_ENDS = "source group network-group TUNNEL-ENDS"
+ANSWERS = {"action accept", ISP_LINKS, "state established", "state related"}
+ICMP = {"action accept", ISP_LINKS, "protocol icmp"}
+IKE = {"action accept", ISP_LINKS, FAR_ENDS, "protocol udp", "destination port 500,4500"}
+ESP = {"action accept", ISP_LINKS, FAR_ENDS, "protocol esp"}
+
+
+def from_isp(eth: str, address: str, protocol: str, port: str) -> set[str]:
+    return {
+        "action accept",
+        f"inbound-interface name {eth}",
+        f"source address {address}",
+        f"protocol {protocol}",
+        f"destination port {port}",
+    }
+
+
+ISPS = [
+    from_isp("eth0", "203.0.113.1", "tcp", "179"),
+    from_isp("eth0", "203.0.113.1", "udp", "3784-3785"),
+    from_isp("eth1", "198.18.101.1", "tcp", "179"),
+    from_isp("eth1", "198.18.101.1", "udp", "3784-3785"),
+]
+
+
+def wireguard(end: str, ports: str) -> list[set[str]]:
+    return [{"action accept", ISP_LINKS, FAR_ENDS, "protocol udp", f"{end} port {ports}"}]
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "accepts"),
+    [
+        ("fr-fw-edge", model.VTI, [IKE, ESP, *ISPS]),
+        ("ep-fw-edge", model.VTI, [IKE, ESP]),
+        ("cs-fw-edge", model.VTI, [IKE, ESP]),
+        ("fc-fw-edge", model.VTI, [IKE, ESP]),
+        (
+            "fr-fw-edge",
+            model.WIREGUARD,
+            [*wireguard("destination", "51821,51822,51823,51824,51825"), *ISPS],
+        ),
+        # Only the head office has a fixed port. A site knows the tunnel by the port it comes from.
+        ("ep-fw-edge", model.WIREGUARD, wireguard("source", "51823,51824")),
+        ("cs-fw-edge", model.WIREGUARD, wireguard("source", "51825")),
+        ("fc-fw-edge", model.WIREGUARD, wireguard("source", "51821,51822")),
+    ],
+)
+def test_an_edge_takes_from_its_isp_links_only_what_it_needs(name: str, kind: str, accepts: list[set[str]]) -> None:
+    rules = {number: says for number, says in input_rules(name, kind).items() if number >= vyos.UPLINK_FILTER_RULE}
+    drop = rules.pop(vyos.UPLINK_FILTER_DROP)
+    assert [rules[number] for number in sorted(rules)] == [ANSWERS, ICMP, *accepts]
+    # The drop comes last, and phenix's own rules begin at 1000.
+    assert max(rules) < vyos.UPLINK_FILTER_DROP < 1000
+    assert drop == {"action drop", ISP_LINKS, "log"}
+
+
+@pytest.mark.parametrize("name", ["fr-fw-edge", "ep-fw-edge", "cs-fw-edge", "fc-fw-edge"])
+def test_the_filter_on_the_isp_links_knows_each_link_and_each_far_end(name: str) -> None:
+    router = model.BY_NAME[name]
+    lines = vyos.commands(router)
+    group = {line.rsplit(" ", 1)[1] for line in lines if " interface-group ISP-LINKS " in line}
+    assert group == {eth for eth, *_rest in vyos.uplinks(router)}
+    # The far ends are the ones that the tunnels of this list name as their peers.
+    far_ends = {line.rsplit(" ", 1)[1] for line in lines if " network-group TUNNEL-ENDS " in line}
+    peers = {
+        line.rsplit(" ", 1)[1].strip("'")
+        for line in lines
+        if line.startswith("set vpn ipsec site-to-site peer ") and " remote-address " in line
+    }
+    assert peers
+    assert far_ends == {f"{peer}/32" for peer in peers}
+
+
+def test_only_the_edges_of_the_full_list_filter_their_isp_links() -> None:
+    for router in model.ROUTERS:
+        filtered = any("ISP-LINKS" in line for line in vyos.commands(router))
+        assert filtered == vyos.is_site_edge(router), router.name
+        # The comparison with the spike has no filter, because the spike's own lists have none.
+        assert not any("ISP-LINKS" in line for line in vyos.commands(router, spike_only=True)), router.name
 
 
 def test_the_source_filter_names_wireguard_interfaces_with_wireguard_tunnels() -> None:

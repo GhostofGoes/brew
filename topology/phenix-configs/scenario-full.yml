@@ -3310,6 +3310,7 @@ spec:
         sim-ctl:
         - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         - helics_broker
+        - chronyd
         sim-process:
         - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         sim-power:
@@ -4182,7 +4183,8 @@ spec:
               validator: |
                 last=$(tail -n 1)
                 [ "$last" = "filler EXECUTE" ] && exit 0
-                echo "${last:-The check of the packaging line printed nothing}. The line runs from 06:00 to 14:30 on weekdays, with beer in BBT-202." >&2
+                [ -n "$last" ] || last="The check of the packaging line printed nothing"
+                echo "$last. The line runs from 06:00 to 14:30 on weekdays, with beer in BBT-202." >&2
                 exit 1
       - name: labeler-jam
         type: plantevent

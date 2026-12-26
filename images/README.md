@@ -577,7 +577,10 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Pinned versions:** those of `cm-malcolm`.
 - **Not run yet:** Malcolm in this image, and the first-boot files. The image built in
   CI on 2026-11-25, with Malcolm 26.10.0 (3.8 GiB as a compressed qcow2). It booted
-  there, and miniccc registered after 52 s.
+  there, and miniccc registered after 52 s. The recipe with Malcolm 26.12.1 built in
+  CI on 2026-12-26 (3.4 GiB), for a pull request. That image did not boot, and it is
+  not published. The published one has the tag `feat-multisite` and Malcolm 26.10.0.
+  It has no tag `latest` until this recipe is on `main`.
 
 ## cm-wazuh
 

@@ -14,7 +14,11 @@ writes that file. The app blocks come from plantgen
 (``topology/plant/generated/fleet/<code>/phenix/``). The ``vrouter`` app and the network
 tests of the ``soh`` app come from netcheck, which computes them from the
 conduit matrix (``tools/netcheck``, ``netcheck.sitegen``) and then checks the
-committed file. sync.py also copies the site's own injected files from
+committed file. What a person wrote for the ``full`` variant alone comes from there, with
+the names and the addresses of the site: the health checks of
+``topology/plant/soh/full.yaml`` for the hosts that the site has, and the ``mirror`` app
+for the site that has ``malcolm``. ``topology/plant/soh/site.yaml`` has the checks that
+only a site needs. sync.py also copies the site's own injected files from
 ``topology/plant/generated/fleet/<code>/injects/`` to ``topology/phenix-injects/fleet/<code>/``.
 
 Variants: ``ci``, ``full``, and ``lite``. Each scenario marks where a generated
@@ -68,6 +72,7 @@ import json
 import re
 import shutil
 import sys
+import textwrap
 import zipfile
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -97,6 +102,10 @@ SOH_HOST_MAPS: tuple[str, ...] = (
 
 BEGIN: re.Pattern[str] = re.compile(r"^  # sync:begin (?P<name>[\w-]+)(?: .*)?$")
 END: re.Pattern[str] = re.compile(r"^  # sync:end (?P<name>[\w-]+)\s*$")
+
+#: libyaml's loader, which is several times faster than the pure Python one and gives the
+#: same documents. A PyYAML built without libyaml has no CSafeLoader.
+YAML_LOADER: Any = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
 class Copy(BaseModel):
@@ -241,7 +250,7 @@ def rel(path: Path) -> str:
 def load_yaml(path: Path) -> Any:
     """A YAML file; a syntax error is a ValueError that names the file."""
     try:
-        return yaml.safe_load(path.read_text(encoding="utf-8"))
+        return yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER)
     except yaml.YAMLError as exc:
         raise ValueError(f"{rel(path)}: {' '.join(str(exc).split())}") from exc
 
@@ -375,18 +384,39 @@ def dump_app(app: dict[str, Any]) -> list[str]:
     return [f"  {ln}" if ln.strip() else ln for ln in text.splitlines()]
 
 
-def soh_block(v: Variant, generated: Path) -> list[str]:
-    """The soh app of a variant: the generated checks, then the hand-written ones."""
-    gen: dict[str, Any] = load_yaml(generated)
-    if not v.soh_overlay.is_file():
+def load_overlay(path: Path) -> dict[str, Any]:
+    """A file of hand-written checks; one that is missing or wrong is a ValueError."""
+    if not path.is_file():
         # Without this, the hand-written checks would leave the scenario.
-        raise ValueError(f"missing {rel(v.soh_overlay)}, the hand-written checks")
-    overlay: dict[str, Any] = load_yaml(v.soh_overlay) or {}
+        raise ValueError(f"missing {rel(path)}, the hand-written checks")
+    overlay: dict[str, Any] = load_yaml(path) or {}
     try:
         SohOverlay.model_validate(overlay)
     except ValidationError as exc:
         wrong: list[str] = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
-        raise ValueError(f"{rel(v.soh_overlay)}: {'; '.join(wrong)}") from exc
+        raise ValueError(f"{rel(path)}: {'; '.join(wrong)}") from exc
+    if braces := [text for text in _texts(overlay) if "${" in text]:
+        first: str = braces[0].partition("${")[2].partition("}")[0]
+        raise ValueError(
+            f"{rel(path)}: phenix replaces ${{{first}}} with a value of its own; "
+            "write the variable of a script without braces"
+        )
+    return overlay
+
+
+def _texts(value: Any) -> list[str]:
+    """Every text in a YAML value."""
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in _texts(item)]
+    if isinstance(value, list):
+        return [text for item in value for text in _texts(item)]
+    return [value] if isinstance(value, str) else []
+
+
+def soh_block(v: Variant, generated: Path) -> list[str]:
+    """The soh app of a variant: the generated checks, then the hand-written ones."""
+    gen: dict[str, Any] = load_yaml(generated)
+    overlay: dict[str, Any] = load_overlay(v.soh_overlay)
     repeats: list[str] = soh_repeats(overlay, gen)
     if repeats:
         raise ValueError(f"{rel(v.soh_overlay)} repeats what plantgen writes: {'; '.join(repeats)}")
@@ -461,7 +491,7 @@ def check_apps(v: Variant | Site, text: str) -> list[str]:
     """What phenix would take without a word: the order of the apps, and health checks
     with a key or a host that does not exist."""
     try:
-        doc: Any = yaml.safe_load(text)
+        doc: Any = yaml.load(text, Loader=YAML_LOADER)
     except yaml.YAMLError as exc:
         return [f"{rel(v.scenario)}: {exc}"]
     apps: list[dict[str, Any]] = doc["spec"]["apps"]
@@ -542,6 +572,12 @@ def _executable(path: Path) -> bool:
 
 # --- the sites of the fleet ---------------------------------------------------
 
+#: The app that a person wrote for `full` and that the site with `malcolm` takes over. It
+#: stands after this app of plantgen, as in `full`.
+MIRROR_APP: str = "mirror"
+MIRROR_AFTER: str = "ot-sim"
+#: The checks that only a site has, next to the checks of the variants.
+SITE_CHECKS: str = "site.yaml"
 #: The apps of a site's scenario that plantgen writes, in the scenario's order.
 #: A site has no helics app: the cherrymountain app starts the site's own broker.
 SITE_PLANT_APPS: tuple[str, ...] = ("ot-sim", "cherrymountain", "ntp")
@@ -562,7 +598,8 @@ SITE_HEADER: str = """\
 # - vrouter: the rulesets that netcheck computes from the conduit matrix
 #   (tools/netcheck, netcheck.sitegen) and topology/plant/sites.yaml. They carry the
 #   conduits whose two ends are hosts of this site and the conduits between
-#   two sites, and nothing else: {rules} rules on {routers}.
+#   a site's sensor and the one Malcolm, and nothing else: {rules} rules on
+#   {routers}.
 #   The edge also has its WAN side: the `bgp` block and the lines of `config`
 #   that the WAN generator writes from topology/wan/wan.yaml (tools/wangen), with the
 #   ISP links, the default routes, NAT, and the tunnels to the head office.
@@ -570,16 +607,72 @@ SITE_HEADER: str = """\
 #   topology is bound to it: lines of `config` send each tunnel's packets there.
 #   The `vrouter` app must be one that takes `bgp` and `config`
 #   (https://github.com/GhostofGoes/sceptre-phenix/pull/27).
-# - soh: the network tests that netcheck computes from the same conduits, and
-#   plantgen's soh block merged into them.
+{mirror}# - soh: the network tests that netcheck computes from the same conduits,
+#   plantgen's soh block, and the checks written by hand: those of `full`
+#   (topology/plant/soh/full.yaml) for the hosts that this site has, and those of
+#   topology/plant/soh/site.yaml.
 #
-# This scenario does not have these parts yet:
+{left_out}# This scenario does not have these parts yet:
 # - The conduits to the internet, the vendor, and the utility.
-# - The mirror app for the site's sensor, and the apps of the head office.
-#
+# - The conduits to the other sites for process data, logs, time and names, and
+#   engineering.
+{missing}#
 # The tunnels' pre-shared keys are placeholders that the generator derives
 # from the tunnels' names. They are not secrets.
 """
+
+
+#: The lines of the header that not every site has.
+HEADER_MIRROR: str = """\
+# - mirror: the block of topology/phenix-configs/scenario-full.yml with the bridge and
+#   the networks of this site. It feeds {monitor}.
+"""
+HEADER_SENSOR: str = """\
+# - The mirror app for {code}-sensor. The sensor of a site alone stays idle, because it
+#   has no Malcolm to send to.
+"""
+HEADER_WIREGUARD: str = """\
+# - The wireguard app: the vendor's tunnel to {code}-dmz-vpn. Its other end, vendor-ws, is
+#   on the internet.
+"""
+HEADER_LEFT_OUT: str = """\
+# These checks of `full` are not in the soh app. This site does not have what they need,
+# so they would fail at a healthy site:
+"""
+
+
+class Need(BaseModel):
+    """What a hand-written health check needs besides its host."""
+
+    #: ``app``: the site's scenario has the app. ``file``: the topology injects the file
+    #: (a path under phenix-injects) into the host. ``agent``: the cherrymountain app
+    #: gives the host the settings of a Wazuh agent.
+    kind: Literal["app", "file", "agent"]
+    name: str = ""
+    why: str
+
+
+_TUNNEL: Need = Need(kind="app", name="wireguard", why="wg0 comes from the wireguard app")
+#: The needs by the name of the check. A site that does not meet one does not get the check:
+#: phenix would report a healthy site as broken.
+SOH_NEEDS: dict[str, Need] = {
+    "wazuh-agent": Need(
+        kind="agent", why="no host of this site has the settings of a Wazuh agent"
+    ),
+    # Not cm-wg-watch: it waits for wg0, and its service runs without the interface.
+    "wg-quick@wg0": _TUNNEL,
+    ":51820": _TUNNEL,
+    "vendor-account": Need(
+        kind="file",
+        name="guacamole/ridgeline.env",
+        why="the vendor's technicians have accounts at the head office only",
+    ),
+    "staff-accounts": Need(
+        kind="file",
+        name="guacamole/staff.env",
+        why="the site has no `staff` in topology/plant/sites.yaml",
+    ),
+}
 
 
 class Site(BaseModel):
@@ -655,6 +748,150 @@ def select_sites(
     return found, {c: s for c, s in found.items() if everything or c in codes}, problems
 
 
+def _moved(text: str, code: str, addresses: dict[str, str], hosts: set[str]) -> str:
+    """A text of a Front Range check with the addresses and the DNS names of the site.
+    ``addresses`` holds each address of the Front Range plan with the one that the host
+    has at the site, or with nothing when the site does not have the host."""
+
+    def address(match: re.Match[str]) -> str:
+        if not (moved := addresses.get(match[0], match[0])):
+            raise ValueError(f"site {code} has no host for {match[0]}, which a health check names")
+        return moved
+
+    def name(match: re.Match[str]) -> str:
+        if f"{code}-{match[1]}" not in hosts:
+            raise ValueError(f"site {code} has no host {match[1]}, which a health check names")
+        return f"{code}-{match[0]}"
+
+    text = re.sub(r"\b([a-z][a-z0-9-]*)(?=\.cherrymountain\.test\b)", name, text)
+    return re.sub(r"(?<![\d.])\d+(?:\.\d+){3}(?![\d.])", address, text)
+
+
+def site_checks(
+    s: Site, derived: Any, apps: set[str], agents: set[str]
+) -> tuple[dict[str, Any], list[str]]:
+    """The checks written by hand for the hosts of a site, as an overlay of the soh app,
+    and a line for each check of ``full`` that the site does not get, with the reason.
+
+    They come from the overlay of ``full`` and from the one for the sites. The probes and
+    the tests of the blocked paths of ``full`` stay out: netcheck computes them for the
+    site. A check that needs what the site does not have stays out too (``SOH_NEEDS``).
+    ``apps`` are the site's apps, and ``agents`` its hosts with a Wazuh agent."""
+    from netcheck import plan  # noqa: PLC0415 - on the path since _netcheck()
+
+    nics: dict[tuple[str, str], str] = {
+        (node.name, nic.name): nic.ip for node in derived.reference.nodes for nic in node.nics
+    }
+    addresses: dict[str, str] = {
+        nic.ip: nics.get((f"{s.code}-{node.name}", nic.name), "")
+        for node in plan.NODES
+        for nic in node.nics
+    }
+    injected: dict[str, set[str]] = {
+        node["general"]["hostname"]: {
+            i["src"].partition("}/")[2].removeprefix(f"{SITE_INJECTS}/{s.code}/")
+            for i in node.get("injections") or []
+        }
+        for node in load_yaml(s.topology)["spec"]["nodes"]
+    }
+
+    def met(need: Need, host: str) -> bool:
+        return {
+            "app": need.name in apps,
+            "file": need.name in injected[host],
+            "agent": host in agents,
+        }[need.kind]
+
+    def at_site(text: str) -> str:
+        return _moved(text, s.code, addresses, set(injected))
+
+    maps: dict[str, dict[str, list[Any]]] = {}
+    left_out: dict[tuple[str, str], list[str]] = {}
+    directory: Path = ROOT / "topology" / "plant" / "soh"
+    for path, computed in (
+        (directory / "full.yaml", {"testCustomReachability"}),
+        (directory / SITE_CHECKS, set[str]()),
+    ):
+        checks: dict[str, Any] = load_overlay(path)["metadata"]
+        if unknown := sorted(set(checks) - {*SOH_HOST_MAPS} - computed):
+            raise ValueError(f"{rel(path)}: sync.py has no rule for {unknown} at a site")
+        for key in (k for k in SOH_HOST_MAPS if k in checks):
+            for plain, items in checks[key].items():
+                host: str = f"{s.code}-{plain}"
+                if host not in injected:
+                    continue
+                for item in items:
+                    name: str = item["name"] if isinstance(item, dict) else item
+                    if key == "hostCustomTests" and name.startswith("blocked-"):
+                        continue
+                    need: Need | None = SOH_NEEDS.get(name)
+                    if need is not None and not met(need, host):
+                        if path.name != SITE_CHECKS:
+                            left_out.setdefault((name, need.why), []).append(plain)
+                        continue
+                    moved: Any = item
+                    if isinstance(item, dict):
+                        moved = {
+                            k: v if k in ("name", "executor") else at_site(v)
+                            for k, v in item.items()
+                        }
+                    maps.setdefault(key, {}).setdefault(host, []).append(moved)
+    lines: list[str] = [
+        f"{name} on {', '.join(hosts)}: {why}" for (name, why), hosts in left_out.items()
+    ]
+    return {"name": OVERLAY_APP, "metadata": maps}, lines
+
+
+def site_mirror(derived: Any) -> dict[str, Any] | None:
+    """The mirror app of a site: that of ``full``, for the Malcolm, the bridge, and the
+    networks of the site. None at a site without Malcolm. There is one MIRROR network in
+    the fleet, so its name and its addresses stay."""
+    ref: Any = derived.reference
+    if not ref.monitor:
+        return None
+    path: Path = ROOT / "topology" / "phenix-configs" / "scenario-full.yml"
+    found: list[dict[str, Any]] = [
+        app for app in load_yaml(path)["spec"]["apps"] if app["name"] == MIRROR_APP
+    ]
+    if len(found) != 1 or len(found[0]["hosts"]) != 1:
+        raise ValueError(f"{rel(path)} has no {MIRROR_APP} app with one host")
+    app: dict[str, Any] = found[0]
+    app["metadata"]["mirrorBridge"] = ref.bridge
+    app["hosts"][0]["hostname"] = ref.monitor
+    app["hosts"][0]["metadata"]["vlans"] = list(ref.mirrored)
+    return app
+
+
+def site_header(
+    s: Site, derived: Any, counts: dict[str, int], apps: set[str], left_out: list[str]
+) -> list[str]:
+    """The comment at the top of a site's scenario: where its parts come from, and what it
+    does not have."""
+    hosts: set[str] = {node.name for node in derived.reference.nodes}
+    missing: str = ""
+    if MIRROR_APP not in apps and f"{s.code}-sensor" in hosts:
+        missing += HEADER_SENSOR.format(code=s.code)
+    if "wireguard" not in apps and f"{s.code}-dmz-vpn" in hosts:
+        missing += HEADER_WIREGUARD.format(code=s.code)
+    listed: list[str] = [
+        line
+        for entry in left_out
+        for line in textwrap.wrap(
+            entry, 88, initial_indent="# - ", subsequent_indent="#   ", break_on_hyphens=False
+        )
+    ]
+    return SITE_HEADER.format(
+        code=s.code,
+        rules=sum(counts.values()),
+        routers=" and ".join(f"{router} ({count})" for router, count in counts.items()),
+        mirror=HEADER_MIRROR.format(monitor=derived.reference.monitor)
+        if MIRROR_APP in apps
+        else "",
+        left_out=HEADER_LEFT_OUT + "\n".join(listed) + "\n#\n" if listed else "",
+        missing=missing,
+    ).splitlines()
+
+
 def site_scenario(s: Site) -> str:
     """The text of a site's scenario file. Raises ValueError when a part is missing."""
     site_model, sitegen = _netcheck()
@@ -671,12 +908,13 @@ def site_scenario(s: Site) -> str:
     extra: list[str] = sorted(set(blocks) - {*SITE_PLANT_APPS, OVERLAY_APP})
     if extra:
         raise ValueError(f"{rel(s.phenix_dir)}: a site's scenario has no place for {extra}")
+    mirror: dict[str, Any] | None = site_mirror(derived)
+    apps: set[str] = {*blocks, *computed, *([MIRROR_APP] if mirror else [])}
+    plant_app: dict[str, Any] = load_yaml(blocks["cherrymountain"])["metadata"]
+    agents: set[str] = set((plant_app.get("wazuh") or {}).get("agents") or [])
+    checks, left_out = site_checks(s, derived, apps, agents)
     name: str = f"cherrymountain-site-{s.code}"
-    lines: list[str] = SITE_HEADER.format(
-        code=s.code,
-        rules=sum(counts.values()),
-        routers=" and ".join(f"{router} ({count})" for router, count in counts.items()),
-    ).splitlines()
+    lines: list[str] = site_header(s, derived, counts, apps, left_out)
     lines += [
         "apiVersion: phenix.sandia.gov/v2",
         "kind: Scenario",
@@ -691,14 +929,23 @@ def site_scenario(s: Site) -> str:
     ]
     for app in SITE_PLANT_APPS:
         lines += embed_lines(blocks[app].read_text(encoding="utf-8"))
+        if app == MIRROR_AFTER and mirror is not None:
+            lines.append("  # The block of scenario-full.yml, for this site. Do not edit.")
+            lines += dump_app(mirror)
     lines.append("  # Computed by netcheck (tools/netcheck, netcheck.sitegen). Do not edit.")
     lines += dump_app(computed["vrouter"])
     lines.append(
         "  # netcheck's network tests, with plantgen's "
-        f"{rel(blocks[OVERLAY_APP])} merged into them. Do not edit."
+        f"{rel(blocks[OVERLAY_APP])} and the"
     )
-    overlay: dict[str, Any] = yaml.safe_load(blocks[OVERLAY_APP].read_text(encoding="utf-8"))
-    lines += dump_app(merge_soh(computed[OVERLAY_APP], overlay))
+    lines.append("  # hand-written checks of topology/plant/soh/ merged into them. Do not edit.")
+    soh: dict[str, Any] = merge_soh(computed[OVERLAY_APP], load_yaml(blocks[OVERLAY_APP]))
+    repeats: list[str] = soh_repeats(checks, soh)
+    if repeats:
+        raise ValueError(
+            f"topology/plant/soh/ repeats what is generated for {s.code}: {'; '.join(repeats)}"
+        )
+    lines += dump_app(merge_soh(soh, checks))
     return "\n".join(lines) + "\n"
 
 

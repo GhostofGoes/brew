@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from conftest import edit_yaml, node_of, ruleset, vrouter_host
 
 from netcheck import checks, conduits, plan
@@ -388,7 +387,7 @@ def test_the_chrony_check_needs_a_synchronized_clock(
     chronyc: Path = tmp_path / "chronyc"
     chronyc.write_text(f"#!/bin/sh\necho 'Stratum         : 10'\necho 'Leap status     : {leap}'\n")
     chronyc.chmod(0o755)
-    doc: dict[str, Any] = yaml.safe_load(scenario(repo / "topology", variant).read_text())
+    doc: dict[str, Any] = m.read_yaml(scenario(repo / "topology", variant))
     soh = next(a for a in doc["spec"]["apps"] if a["name"] == "soh")["metadata"]
     test = next(t for t in soh["hostCustomTests"]["ot-svc"] if t["name"] == "chrony-serving")
     out: str = subprocess.run(
@@ -529,9 +528,7 @@ def test_wazuh_agents_are_the_hosts_with_a_conduit_to_the_manager(repo: Path) ->
     conduit, plus the hosts that share its SOC VLAN and have an agent in their
     image (the range's own cm-* images; soc-purple's upstream Kali image has
     none). bas-bbmd has no conduit and is not an agent."""
-    import yaml
-
-    doc: dict[str, Any] = yaml.safe_load((repo / "topology" / "plant" / "plant.yaml").read_text())
+    doc: dict[str, Any] = m.read_yaml(repo / "topology" / "plant" / "plant.yaml")
     agents: set[str] = set(doc["variants"]["full"]["app"]["wazuh"]["agents"])
     reach: set[str] = {
         src
@@ -545,3 +542,33 @@ def test_wazuh_agents_are_the_hosts_with_a_conduit_to_the_manager(repo: Path) ->
     assert "soc-purple" not in soc and plan.NODE_BY_NAME["soc-purple"].image == "kali-purple.qc2"
     assert agents == (reach | soc) - {"wazuh"}
     assert "bas-bbmd" not in agents
+
+
+# --- reading the configs ---------------------------------------------------------
+
+
+def test_a_reader_of_a_config_gets_its_own_document_and_sees_an_edit(tmp_path: Path) -> None:
+    path: Path = tmp_path / "topology.yml"
+    path.write_text("spec: {nodes: [a]}\n")
+    m.read_yaml(path)["spec"]["nodes"].append("b")
+    assert m.read_yaml(path) == {"spec": {"nodes": ["a"]}}
+    path.write_text("spec: {nodes: [c]}\n")
+    assert m.read_yaml(path) == {"spec": {"nodes": ["c"]}}
+
+
+def test_a_second_variant_parses_no_config_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every load goes through all the configs, which are more with each site of the fleet."""
+    parsed: list[str] = []
+    load = m.yaml.load
+
+    def count(text: str, Loader: Any) -> Any:  # noqa: N803 - the name of the parameter in PyYAML
+        parsed.append(text)
+        return load(text, Loader)
+
+    monkeypatch.setattr(m.yaml, "load", count)
+    m._parsed.cache_clear()
+    m.load_variant("full")
+    assert len(parsed) == len(set(parsed)) > 10
+    first: int = len(parsed)
+    m.load_variant("lite")
+    assert len(parsed) == first

@@ -113,10 +113,11 @@ runs:
     cleanup: [withdraw-brew]
 ```
 
-A utility outage: open the breaker at the start, close it at the stop. phenix runs
-no `stop` component after a run is canceled, so the breaker is also closed in
-`cleanup`, which `phenix experiment scorch --cleanup` runs alone. To close a closed
-breaker changes nothing.
+A utility outage: open the breaker at the start, close it at the stop. After a failure
+or a cancel in `start`, phenix runs `stop` and then `cleanup`. The breaker is also
+closed in `cleanup`, because `phenix experiment scorch --cleanup` runs that stage only.
+That command is for a run that phenix did not end itself. To close a closed breaker
+changes nothing.
 
 ```yaml
 components:

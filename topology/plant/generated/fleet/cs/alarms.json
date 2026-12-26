@@ -1333,7 +1333,7 @@
       "fuxa_severity": "low",
       "cause": "Boiler disabled, feeder open (as in an outage or a load shed), or demand above 200 kW",
       "consequence": "Slow heating; the boil may not reach vigor",
-      "action": "Check the boiler enable, its feeder breaker, and the steam demand; after an outage cs-plc-power recloses the feeder",
+      "action": "Check the boiler enable, its feeder breaker, and the steam demand; after an outage, check that the feeder is closed again",
       "response_time_s": 600.0,
       "plc": "cs-plc-utilities",
       "plc_iec": "%QX0.5",

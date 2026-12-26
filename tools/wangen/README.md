@@ -24,8 +24,8 @@ Paths are relative to the repository root.
 
 | File | What it holds |
 |---|---|
-| `topology/phenix-configs/topology-wan.yml` | Ten VyOS routers and five hosts: 15 VMs, 25 vCPUs, and 25 GB. The interfaces of a router are in the order of its links in `wan.yaml` |
-| `topology/phenix-configs/scenario-wan.yml` | The `bgp` block and the `config` list of each router for the phenix `vrouter` app. Also the SoH (state of health) pings of each host, and one SCORCH run for each fault |
+| `topology/phenix-configs/topology-wan.yml` | Ten VyOS routers and five hosts: 15 VMs, 15 vCPUs, and 25 GB. The interfaces of a router are in the order of its links in `wan.yaml` |
+| `topology/phenix-configs/scenario-wan.yml` | The `bgp` block and the `config` list of each router for the phenix `vrouter` app. Also the SoH (state of health) tests, and one SCORCH run for each fault. The site hosts ping. The edges show both default routes of the head office and the BGP session in each tunnel, because a ping also gets through when one of the paths is down |
 | `topology/phenix-wan.yml` | The workflow, with a VLAN ID for each of the 18 aliases |
 
 ## What wan.yaml holds
@@ -43,7 +43,8 @@ Paths are relative to the repository root.
 
 `model.check` refuses an entry that does not fit the others, and the message
 names the entry. For example, it refuses a tunnel through an ISP that has no
-link to the site.
+link to the site, two tunnels on one network, and an address block that two
+sites have.
 
 ## What a configuration list holds
 
@@ -71,24 +72,27 @@ The commands hold what the `vrouter` app does not write from the topology:
   as the address of the uplink.
 - Each edge: discard routes, so that a private address never leaves an uplink
   outside a tunnel.
+- Each edge: a filter for the packets that come in on an ISP link and are
+  addressed to the edge itself. It accepts the answers to what the edge sent,
+  ICMP, and IKE and ESP from the far ends of its tunnels. For `wireguard`, it
+  accepts the ports of the tunnels in place of IKE and ESP. On a link with BGP
+  and BFD, it accepts those two from the address of the ISP. It drops and logs
+  all other packets.
 
 ## What ran, and where
 
 | What | Where it ran |
 |---|---|
-| The lists without the last four items (the source filter, NAT, the failover routes, and the conditional default route) | On four VyOS routers in CI, for both types of tunnel. A test makes sure that the generator writes the same lists as that spike ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers)) |
+| The lists without these four items (the source filter, NAT, the failover routes, and the conditional default route) | On four VyOS routers in CI, for both types of tunnel. A test makes sure that the generator writes the same lists as that spike ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers)) |
 | The lists with those four items, and with the routes of each ISP at the head office | On the same four routers in CI. In run 38, each of the three jobs passed 53 of 53 checks ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#findings-on-vyos), findings V9 to V11) |
 | The same commands as a `bgp` block and a shorter `config` list | On the same four routers in CI. In run 43, the jobs compared what phenix rendered from the block with the generator's commands, and each router had each command after the commit ([PLANS.md 7.3.1](../../docs/multisite/PLANS.md#731-a-bgp-block-for-the-vrouter-app)) |
+| The filter on the ISP links | Not on a VyOS router yet. The spike's job commits it and has checks for it, and no run of the job had them so far ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#pass--fail-1)) |
 | The ten routers of the `wan` variant | Not run. The variant needs a phenix host or the cluster ([USER_GUIDE.md](../../USER_GUIDE.md#d-the-whole-wan-as-a-phenix-variant-wan)) |
 
-The pre-shared keys in `scenario-wan.yml` come from a fixed text. They are
-placeholders for a closed range, and they are not secrets.
-
-A known gap: no edge filters the packets that are addressed to the edge
-itself on its ISP links. The rulesets filter only what an edge forwards, and
-the source filter of the head office covers only its tunnels. A filter for
-those packets is not built yet. Such a filter accepts IKE and ESP, BGP from
-the ISP of the link, and ICMP, and drops all other packets.
+The keys of the tunnels come from a fixed text and the name of the tunnel
+(`wangen/keys.py`): the pre-shared keys in `scenario-wan.yml`, and the key
+pairs when `vpn.kind` is `wireguard`. They are placeholders for a closed range,
+and they are not secrets.
 
 ## The edge of a site of the fleet
 

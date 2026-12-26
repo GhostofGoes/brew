@@ -19,7 +19,7 @@ from typing import Any, Final
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from plantgen.model import PlantError, PlantFile
+from plantgen.model import PlantError, PlantFile, load_yaml
 from plantgen.model import load_file as load_plant
 
 #: plant/sites.yaml and wan/wan.yaml
@@ -86,7 +86,8 @@ class Move(_Entry):
 
 
 class Uplink(_Entry):
-    """One access link of a site: the ISP, and the edge's address on the link."""
+    """One access link of a site: the ISP, and the edge's address on the link,
+    with the link's prefix length."""
 
     isp: str
     address: str
@@ -120,6 +121,9 @@ class SiteSpec(_Entry):
     uplinks: list[Uplink] = Field(min_length=1)
     sensor: bool = True
     staff: list[Staff] = Field(default_factory=list, max_length=MAX_STAFF)
+    #: HELICS key -> its value at this site, for an input whose publisher the site
+    #: does not have. `plantgen.fleet` refuses any other key.
+    input_defaults: dict[str, float] = Field(default_factory=dict)
 
     @property
     def one_firewall(self) -> bool:
@@ -192,7 +196,7 @@ def load_file(path: Path = DEFAULT_PATH) -> list[SiteSpec]:
     """The sites of sites.yaml. A file that is not YAML, or not a list of
     sites, is a PlantError of one line."""
     try:
-        raw: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw: Any = load_yaml(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as ex:
         raise PlantError(f"{path.name}: {' '.join(str(ex).split())}") from ex
     try:
@@ -255,6 +259,8 @@ def check(
             raise PlantError(
                 f"{where}: cells names PLCs that the site does not have: {gone}"
             )
+        # VLANs that merge at a site each repeat the one network that they go to.
+        targets: dict[str, tuple[str, Move]] = {}
         for key, move in (*site.moves.items(), *site.cells.items()):
             try:
                 ipaddress.ip_network(move.subnet)
@@ -266,6 +272,13 @@ def check(
                 raise PlantError(
                     f"{where}: {key}: gateway {move.gateway!r} is not a host of "
                     "the site"
+                )
+            first, other = targets.setdefault(move.vlan, (key, move))
+            if (move.subnet, move.gateway) != (other.subnet, other.gateway):
+                raise PlantError(
+                    f"{where}: {first} and {key} both go to {move.vlan}, with "
+                    f"different networks: ({other.subnet}, {other.gateway}) and "
+                    f"({move.subnet}, {move.gateway})"
                 )
         _no_address_twice(site, plant)
         if wan is not None:
@@ -341,12 +354,13 @@ def _fits_wan(site: SiteSpec, plant: PlantFile, wan: dict[str, Any]) -> None:
     links = [link for link in wan["links"] if edge in (link["a"], link["b"])]
     theirs = []
     for link in links:
-        hosts = list(ipaddress.ip_network(link["net"]).hosts())
+        net = ipaddress.ip_network(link["net"])
+        hosts = list(net.hosts())
         isp, address = (
             (link["b"], hosts[0]) if link["a"] == edge else (link["a"], hosts[1])
         )
-        theirs.append((isp, str(address)))
-    ours = [(uplink.isp, uplink.address.split("/")[0]) for uplink in site.uplinks]
+        theirs.append((isp, f"{address}/{net.prefixlen}"))
+    ours = [(uplink.isp, uplink.address) for uplink in site.uplinks]
     if ours != theirs:
         raise PlantError(
             f"{where}: its uplinks are {ours}, and wan.yaml gives {edge} {theirs}"
@@ -375,8 +389,8 @@ def uplink_links(site: SiteSpec, wan: dict[str, Any]) -> list[tuple[str, str]]:
     Both are the WAN generator's, because the ISP's router is on the same
     link. It names a link `WAN-<a>-<b>` in capitals, with the short names of
     the link's two routers in the order of wan.yaml (tools/wangen,
-    `link_vlan`), and the link's network is `net` there. The prefix length of
-    the address in sites.yaml is not used.
+    `link_vlan`), and the link's network is `net` there. `_fits_wan` makes
+    sure that the address in sites.yaml has the same prefix length.
     """
     short = {router["name"]: router["short"] for router in wan["routers"]}
     edge = site.host(EDGE)
@@ -415,7 +429,7 @@ def load_wan(path: Path = WAN_PATH) -> dict[str, Any]:
     """wan/wan.yaml as data."""
     if not path.is_file():
         raise PlantError(f"{path} does not exist; a site needs it for its uplinks")
-    wan: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    wan: dict[str, Any] = load_yaml(path.read_text(encoding="utf-8"))
     return wan
 
 
@@ -429,6 +443,6 @@ def load(
     plant = plant or load_plant(_ROOT / "plant" / "plant.yaml")
     wan = None
     if wan_path is not None and wan_path.is_file():
-        wan = yaml.safe_load(wan_path.read_text(encoding="utf-8"))
+        wan = load_yaml(wan_path.read_text(encoding="utf-8"))
     check(sites, plant, wan)
     return sites

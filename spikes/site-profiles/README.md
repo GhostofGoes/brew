@@ -39,8 +39,8 @@ prefix on hostnames and VLAN aliases, and the site's number in its addresses.
 
 - Python 3.12 or later with `pyyaml` and `pydantic`.
 - For the schema checks: `check-jsonschema` 0.38.0 on `PATH`, and the
-  `schemas/` directory of a sceptre-phenix checkout at the commit that
-  `prek.toml` pins (`6cc94b2`).
+  `schemas/` directory of a sceptre-phenix checkout at `6cc94b2`, the commit
+  of the run below.
 
 ## Steps
 

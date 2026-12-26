@@ -35,6 +35,10 @@ class Reference(BaseModel):
     site: bool = False
     #: The bridge that the workflow must name: each workflow has its own.
     bridge: str = ""
+    #: The host that the mirror app copies the traffic to, and the VLANs that it copies.
+    #: No host: a site without `malcolm`.
+    monitor: str = "malcolm"
+    mirrored: tuple[str, ...] = plan.MIRRORED
 
     def expand(self, conduit: conduits.Conduit) -> list[Flow]:
         """Every (src host, dst host, proto, port) that a conduit allows here."""

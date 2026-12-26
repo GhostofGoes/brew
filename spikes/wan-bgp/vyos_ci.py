@@ -2,7 +2,7 @@
 """CI driver for the wan-bgp spike on VyOS: the lab's WAN on four real routers.
 
 Run as root on a runner prepared by .github/actions/cm-lab, with phenix
-patched by patches/vrouter-bgp.ci-e2e-minimega.patch:
+patched by patches/vrouter-bgp.brew.patch:
   sudo -E /opt/cm-spike-venv/bin/python vyos_ci.py
 
 Four VyOS routers and two hosts boot under phenix and minimega: two ISPs that
@@ -13,9 +13,11 @@ its BFD profile, and its lists and route maps as the `bgp` block, and the rest
 as the `config` list. phenix writes the block as VyOS commands, and then the
 list, into the script the image runs at first boot. The commands
 are those of vyos_sketch.py and what the generator adds: a source filter on
-each tunnel, NAT at both edges, the site's failover default routes, and the
-ISPs' conditional default route. Here each ISP's default route depends on the
-other ISP's prefix, because the reduced lab has no transit carrier.
+each tunnel, a filter on the ISP links of each edge, NAT at both edges, the
+site's failover default routes, and the ISPs' conditional default route. Here each ISP's default route depends on the
+other ISP's prefix, because the reduced lab has no transit carrier. The site's
+edge also gets the name service that the range's scenario gives it
+(tools/netcheck, topology/phenix-configs/scenario-site-fc.yml).
 
 Checked, in order:
   1. phenix renders the block as the generator's routing commands, and then
@@ -29,8 +31,11 @@ Checked, in order:
   5. a host at the site reaches a host at the head office through the tunnel,
      and the head office refuses a network of another site when the site's
      edge announces it;
-  6. the head office drops a forged source that comes out of a tunnel, and a
-     host at each edge reaches public addresses through NAT;
+  6. the head office drops a forged source that comes out of a tunnel, a host
+     at each edge reaches public addresses through NAT, each edge refuses what
+     its ISP links must not bring, the tunnels, BGP, and BFD come back
+     through that filter after a clear, and the site's edge answers the names of
+     the site for its own network only;
   7. silent faults on ShadeCast (the site's uplink, then the head office's),
      the site's uplink set down, and a silence of 200 s: where the traffic
      goes, how long it takes, whether a tunnel endpoint moves, whether a
@@ -60,6 +65,7 @@ sys.path.insert(0, str(HERE.parent / "ci"))
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / "tools" / "wangen"))
 
+import yaml  # noqa: E402
 from vmlab import Lab, log, main_guard, wait_for  # noqa: E402
 from wangen import model as generator_model  # noqa: E402
 from wangen import vyos as generator  # noqa: E402
@@ -70,6 +76,9 @@ import vyos_sketch  # noqa: E402
 EXP: str = "spike-wan-bgp"
 BOOT_DIR: Path = Path("/phenix/experiments") / EXP / "vrouter"
 WORK: Path = Path("/tmp/cm-wan-bgp-vyos")
+SITE: str = "fc-fw-edge"
+#: The scenario of the range that has the name service of the site's edge.
+SITE_SCENARIO: Path = HERE.parents[1] / "topology" / "phenix-configs" / "scenario-site-fc.yml"
 WGKEYS: Path = HERE.parents[1] / "topology" / "tools" / "plantgen" / "plantgen" / "wgkeys.py"
 # Anyone can derive these keys from this seed: they protect nothing but this run.
 KEY_SEED: str = "cherrymountain-wan-bgp-spike-only"
@@ -230,6 +239,19 @@ def scenario(metadata: dict[str, dict[str, Any]]) -> dict[str, Any]:
             ]
         },
     }
+
+
+def name_service_lines() -> list[str]:
+    """The commands of the site's scenario that make its edge the name server of the site."""
+    spec = yaml.safe_load(SITE_SCENARIO.read_text(encoding="utf-8"))["spec"]
+    (config,) = [
+        host["metadata"]["config"]
+        for app in spec["apps"]
+        if app["name"] == "vrouter"
+        for host in app["hosts"]
+        if host["hostname"] == SITE
+    ]
+    return [line for line in config if line.startswith(("set service dns forwarding ", "set system static-host-mapping "))]
 
 
 def rendered(text: str) -> tuple[set[str], set[str]]:
@@ -697,6 +719,219 @@ def source_filter(lab: Lab, site: str) -> None:
         "FWD-filter" in logged and "INP-filter" in logged and " 0% packet loss" in honest,
         f"forged source {forged} (a block of {other}); logged at the head office: {' '.join(logged.split())}; "
         f"from the site's own address: {' '.join(honest.split())}",
+    )
+
+
+# What the filter on an edge's ISP links accepts besides answers and ICMP.
+BGP_PORT: int = 179
+BFD_PORTS: tuple[int, ...] = (3784, 3785)
+IKE_PORTS: tuple[int, ...] = (500, 4500)
+# How long the tunnels, BGP, and BFD may take to come back after a clear.
+CLEAR_WINDOW_S: int = 240
+
+
+def connects(lab: Lab, vm: str, address: str, port: int) -> str:
+    """What a TCP connection from a router gets: `open`, `dropped` (no answer), or `refused`."""
+    out = lab.shell(vm, f"timeout 5 bash -c 'exec 3<>/dev/tcp/{address}/{port}' 2>/dev/null; echo code $?")
+    code = re.search(r"code (\d+)", out)
+    return {"0": "open", "124": "dropped"}.get(code.group(1) if code else "", "refused")
+
+
+def uplink_drops(lab: Lab, vm: str) -> list[dict[str, str]]:
+    """The packets that the filter on an edge's ISP links dropped, from the kernel's log: one entry for each kind."""
+    number = generator.UPLINK_FILTER_DROP
+    out = lab.shell(
+        vm,
+        "(journalctl -k --no-pager 2>/dev/null; dmesg 2>/dev/null) | "
+        f"sed -nE 's/.*ipv4-INP-filter-{number}-D\\]? ?(IN=[^ ]*).*( SRC=[^ ]* DST=[^ ]*).*"
+        "( PROTO=[^ ]*)( SPT=[0-9]* DPT=[0-9]*)?.*/\\1\\2\\3\\4/p' | sort -u | tail -200",
+        wait_s=180,
+    )
+    return [dict(re.findall(r"([A-Z]+)=(\S*)", line)) for line in out.splitlines() if line.startswith("IN=")]
+
+
+def owed(vm: str, packet: dict[str, str]) -> bool:
+    """Whether a dropped packet is one that the filter of this edge must accept: a tunnel's, or an ISP's BGP or BFD."""
+    source, protocol = packet.get("SRC", ""), packet.get("PROTO", "")
+    to, by = int(packet.get("DPT") or 0), int(packet.get("SPT") or 0)
+    ends = {site_uplink(tunnel)[1] for tunnel in model.TUNNELS} if vm == HQ else {model.HUB_ENDPOINT}
+    if source in ends:
+        if KIND == vyos_sketch.VTI:
+            return protocol == "ESP" or (protocol == "UDP" and to in IKE_PORTS)
+        return protocol == "UDP" and (to if vm == HQ else by) in {tunnel.port for tunnel in model.TUNNELS}
+    speakers = {
+        gateway
+        for _eth, link, _isp, gateway, _own in vyos_sketch.uplinks(model.BY_NAME[vm])
+        if link.relation != "static"
+    }
+    return source in speakers and ((protocol == "TCP" and to == BGP_PORT) or (protocol == "UDP" and to in BFD_PORTS))
+
+
+def uplink_filter(lab: Lab, site: str) -> None:
+    """Each edge takes from its ISP links only its tunnels, answers, ICMP, and the BGP and BFD of its ISPs.
+
+    Refused, each from a router outside: the BGP port of the site, from its own
+    ISPs, with which it has no session; the BGP and BFD ports of the head
+    office from an ISP that is not on that link; and the port of the tunnels
+    from an address with no tunnel. FRR listens on the BGP port of every
+    address, so an open port shows a missing rule. UDP gets no answer in any
+    case, so the proof is the edge's log.
+
+    A session that the edge opens needs no rule for its answers. So an ISP also
+    opens a BGP session to the head office here. Then both edges forget every
+    connection, and the tunnels, BGP, and BFD start again: a rule that is
+    missing or wrong keeps one of them down, or shows in the log.
+    """
+    first, second = vyos_sketch.uplinks(model.BY_NAME[HQ])
+    tunnel_port = IKE_PORTS[0] if KIND == vyos_sketch.VTI else model.TUNNELS[0].port
+    tcp = [
+        (isp, site, own, BGP_PORT) for _eth, _link, isp, _gateway, own in vyos_sketch.uplinks(model.BY_NAME[site])
+    ] + [(second[2], HQ, first[4], BGP_PORT)]
+    udp = [(second[2], HQ, first[4], BFD_PORTS[0]), (second[2], HQ, model.HUB_ENDPOINT, tunnel_port)]
+    listening = {vm: bool(lab.shell(vm, "ss -Hltn 'sport = :179' 2>&1").strip()) for vm in (HQ, site)}
+    answers = {f"{isp} to {address} tcp {port}": connects(lab, isp, address, port) for isp, _vm, address, port in tcp}
+    for isp, _vm, address, port in udp:
+        lab.shell(isp, f"for i in 1 2 3; do echo probe >/dev/udp/{address}/{port}; done 2>/dev/null; echo sent")
+    pings = {
+        f"{isp} to {address}": " 0% packet loss" in lab.shell(isp, f"ping -c 3 -i 0.2 -W 2 {address} 2>&1 | tail -2")
+        for isp, _vm, address, _port in tcp
+    }
+    dropped = {vm: uplink_drops(lab, vm) for vm in (HQ, site)}
+    unlogged = [
+        f"{isp} to {address} {protocol} {port}"
+        for protocol, probes in (("TCP", tcp), ("UDP", udp))
+        for isp, vm, address, port in probes
+        if not any(
+            (packet.get("DST"), packet.get("PROTO"), packet.get("DPT")) == (address, protocol, str(port))
+            for packet in dropped[vm]
+        )
+    ]
+    lab.check(
+        "each edge refuses and logs what its ISP links must not bring, and still answers a ping",
+        all(listening.values()) and set(answers.values()) == {"dropped"} and not unlogged and all(pings.values()),
+        f"FRR listens: {json.dumps(listening)}; {json.dumps(answers)}; not in the log: {unlogged or 'none'}; "
+        f"pings answered: {json.dumps(pings)}",
+    )
+
+    opened = {isp: connects(lab, isp, own, BGP_PORT) for _eth, _link, isp, _gateway, own in (first, second)}
+    lab.check(
+        "each ISP can open a BGP session to the head office",
+        set(opened.values()) == {"open"},
+        json.dumps(opened),
+    )
+
+    for vm in (HQ, site):
+        lab.shell(vm, "conntrack -F 2>&1; echo flushed")
+    if KIND == vyos_sketch.VTI:
+        lab.fact("the reset of the site's IPsec tunnels", vyos_op(lab, site, "reset vpn ipsec site-to-site all"))
+    vtysh(lab, HQ, "clear bgp *")
+    cleared = time.monotonic()
+
+    def returned() -> tuple[bool, str]:
+        found: dict[str, str] = {}
+        for vm in (HQ, site):
+            out = lab.shell(vm, "vtysh -c 'show bgp ipv4 unicast summary json' 2>&1")
+            age = time.monotonic() - cleared
+            try:
+                peers = json.loads(out[out.index("{") :]).get("peers", {}).values()
+            except ValueError:
+                return False, " ".join(out.split())[:300]
+            # A session that is older than the clear did not start again.
+            new = sum(p.get("state") == "Established" and p.get("peerUptimeMsec", 0) < age * 1000 for p in peers)
+            bfd, detail = bfd_sessions(lab, vm)
+            found[vm] = f"{new} of {expected_sessions(model.BY_NAME[vm])} new BGP sessions, BFD {detail}"
+            if new != expected_sessions(model.BY_NAME[vm]) or not bfd:
+                return False, json.dumps(found)
+        intact, detail = tunnels_intact(lab)
+        return intact, json.dumps({**found, "tunnels": detail})
+
+    try:
+        detail, back = wait_for("the tunnels, BGP, and BFD after the clear", CLEAR_WINDOW_S, 5, returned), True
+    except TimeoutError as exc:
+        detail, back = str(exc)[-700:], False
+    took = time.monotonic() - cleared
+    on_primary, tunnel = wait_tunnel(lab, tif(model.TUNNELS[0].name), 60)
+    lab.check(
+        "the tunnels, BGP, and BFD come back through the filter after a clear",
+        back and on_primary,
+        f"after {took:.0f} s: {detail}; the site is on {tunnel}",
+    )
+    wrong = {vm: [packet for packet in uplink_drops(lab, vm) if owed(vm, packet)] for vm in (HQ, site)}
+    lab.check(
+        "the filter dropped no packet of a tunnel, and none of an ISP's BGP and BFD",
+        not any(wrong.values()),
+        json.dumps(wrong)[:900],
+    )
+    for vm in (HQ, site):
+        rules = lab.shell(
+            vm, "nft list chain ip vyos_filter VYOS_INPUT_filter 2>&1 | grep -oE 'counter packets.*INP-filter-3[0-9]+'"
+        )
+        lab.fact(f"{vm}: packets that each rule of the filter on the ISP links matched", rules)
+
+
+# Asks a name server for an IPv4 address, from standard input, with nothing but Python's own library.
+# It prints `<answer or code> <milliseconds>`; `none` when no answer comes.
+ASK: str = """
+import random, socket, struct, sys, time
+server, name, port = sys.argv[1:]
+question = b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + bytes([0]) + struct.pack(">HH", 1, 1)
+number = random.randrange(65536)
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(4)
+start = time.monotonic()
+try:
+    s.sendto(struct.pack(">HHHHHH", number, 0x0100, 1, 0, 0, 0) + question, (server, int(port)))
+    data = s.recv(4096)
+    code, count = data[3] & 15, struct.unpack(">H", data[6:8])[0]
+    said = socket.inet_ntoa(data[-4:]) if code == 0 and count == 1 else f"code{code}-answers{count}"
+except OSError:
+    said = "none"
+print("said", said, round((time.monotonic() - start) * 1000))
+"""
+
+
+def ask(lab: Lab, vm: str, server: str, name: str) -> tuple[str, int]:
+    """(The address, or the code of the error, or `none`; milliseconds) for one question of a VM to a name server."""
+    out = lab.shell(vm, f"python3 - {server} {name} 53 <<'ASKEOF'\n{ASK}\nASKEOF")
+    found = re.search(r"said (\S+) (\d+)", out)
+    return (found.group(1), int(found.group(2))) if found else (f"no result: {out[-200:]}", 0)
+
+
+def name_service(lab: Lab, site: str, lines: list[str]) -> None:
+    """The site's edge answers the names of the site, for the hosts of the site only.
+
+    The host at the site asks for each name of the list, with the domain and
+    without it. For a name that is not of the site it gets an error at once,
+    because the service asks no other server. An ISP that asks gets nothing.
+    """
+    lan = next(lan for lan in model.LANS if lan.router == site)
+    names = dict(re.findall(r"host-name (\S+) inet (\S+)", "\n".join(lines)))
+    # The router's own short name also has 127.0.1.1, from a line that VyOS writes.
+    own = f"{site}."
+    wanted = {name: address for name, address in names.items() if not name.startswith(own)}
+    wanted |= {name.partition(".")[0]: address for name, address in wanted.items()}
+    answers = {name: ask(lab, lan.host, lan.gateway(), name)[0] for name in list(wanted)[::5]}
+    wrong = {name: said for name, said in answers.items() if said != wanted[name]}
+    lab.check(
+        "the site's edge answers the names of the site",
+        bool(answers) and not wrong,
+        f"{len(answers)} of {len(wanted)} names asked; wrong: {json.dumps(wrong) if wrong else 'none'}",
+    )
+    said, took = ask(lab, lan.host, lan.gateway(), "www.example.com")
+    lab.check(
+        "for any other name, the site's edge gives an error at once",
+        said.startswith("code") and not said.startswith("code0") and took < 1000,
+        f"{said} after {took} ms",
+    )
+    first = next(iter(answers), "")
+    outside = {
+        f"{isp} at {own_address}": ask(lab, isp, own_address, first)[0]
+        for _eth, _link, isp, _gateway, own_address in vyos_sketch.uplinks(model.BY_NAME[site])
+    }
+    lab.check(
+        "the site's edge gives an ISP no answer to a question for a name",
+        set(outside.values()) == {"none"},
+        json.dumps(outside),
     )
 
 
@@ -1197,11 +1432,14 @@ def run() -> int:
     configs = {router.name: generator.commands(router, keys, KIND, psk) for router in generator_model.ROUTERS}
     # The same commands as the vrouter app takes them: the `bgp` block, and the `config` list of the rest.
     metadata = {router.name: generator.metadata(router, keys, KIND, psk) for router in generator_model.ROUTERS}
+    names = name_service_lines()
+    configs[SITE] += names
+    metadata[SITE]["config"] += names
     in_config = {name: data.get("config", []) for name, data in metadata.items()}
     in_block = {name: [line for line in lines if line not in in_config[name]] for name, lines in configs.items()}
     spike_only = {router.name: vyos_sketch.commands(router, keys, KIND, psk) for router in model.ROUTERS}
     lab.fact(
-        "commands that the generator adds to the spike's lists",
+        "commands that the range adds to the spike's lists",
         json.dumps(
             {name: len([line for line in lines if line not in spike_only[name]]) for name, lines in configs.items()}
         ),
@@ -1328,7 +1566,7 @@ def run() -> int:
         lab.fact("shadecast's routes to the head office and to Tumbleweed", paths)
 
         # 4. The tunnels and the pin.
-        site = "fc-fw-edge"
+        site = SITE
         rules = lab.shell(site, "ip rule 2>&1")
         for tunnel in model.TUNNELS:
             eth, own = site_uplink(tunnel)
@@ -1380,10 +1618,12 @@ def run() -> int:
         private_exits(lab, (HQ, site))
         foreign_prefix(lab, site)
 
-        # 6. The tunnel's source filter, and NAT at both edges.
+        # 6. The tunnel's source filter, NAT at both edges, and the filter on their ISP links.
         source_filter(lab, site)
         internet_access(lab, site)
         tunnel_return_paths(lab)
+        uplink_filter(lab, site)
+        name_service(lab, site, names)
 
         # 7 to 9. Faults, when the baseline works (a default route that had to be asked for again counts).
         failed = [check.name for check in lab.evidence.checks if not check.passed]

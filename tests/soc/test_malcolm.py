@@ -13,20 +13,27 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from soc_paths import INJECTS
 
 MALCOLM: Path = INJECTS / "malcolm"
 
 #: docker ps/exec: the container list from $FAKE_PS, the Zeek count from $FAKE_COUNT,
-#: and the Arkime count (the query names the provider) from $FAKE_ARKIME.
+#: and the Arkime count (the query names the provider) from $FAKE_ARKIME. $FAKE_SENSORS is
+#: the count of each that other sensors sent: a query that does not name malcolm's nodes gets
+#: those too.
 DOCKER: str = """#!/bin/sh
 case "$1" in
   ps) cat "$FAKE_PS" ;;
   exec)
     case "$*" in
-      *'"event.provider":"arkime"'*) printf '{"count": %s}\\n' "${FAKE_ARKIME:-7}" ;;
-      *) printf '{"count": %s}\\n' "$FAKE_COUNT" ;;
+      *'{"terms":{"node":["malcolm","malcolm-upload"]}}'*) others=0 ;;
+      *) others="${FAKE_SENSORS:-0}" ;;
+    esac
+    case "$*" in
+      *'"event.provider":"arkime"'*) printf '{"count": %s}\\n' $((${FAKE_ARKIME:-7} + others)) ;;
+      *) printf '{"count": %s}\\n' $((FAKE_COUNT + others)) ;;
     esac
     ;;
   *) exit 1 ;;
@@ -151,6 +158,24 @@ def test_zeek_logs_without_arkime_sessions_is_unhealthy(sensor: Sensor) -> None:
     rc, out = sensor.run(FAKE_ARKIME="0")
     assert rc == 1 and "no Arkime sessions" in out
     assert "pcap-capture" in sensor.services() and "arkime-live" not in sensor.services()
+
+
+def test_the_records_of_another_sites_sensor_do_not_count(sensor: Sensor) -> None:
+    """In the fleet, the sensors of the other sites write to the same index. Their records do
+    not show that the capture of the head office works."""
+    sensor.port(0x1103, 1000)
+    rc, out = sensor.run(FAKE_COUNT="0", FAKE_SENSORS="900")
+    assert rc == 1 and "no Zeek records" in out
+    rc, out = sensor.run(FAKE_ARKIME="0", FAKE_SENSORS="900")
+    assert rc == 1 and "no Arkime sessions" in out
+    rc, out = sensor.run(FAKE_SENSORS="900")
+    assert rc == 0 and "42 Zeek records and 7 Arkime sessions" in out
+    # The script's node is the one that each profile's settings give Malcolm.
+    default = re.search(r'^NODE="\$\{CM_MALCOLM_NODE:-(\S+)\}"$', (MALCOLM / "cm-malcolm-health").read_text(), re.MULTILINE)
+    assert default is not None
+    for profile in ("full", "slim"):
+        settings = yaml.safe_load((MALCOLM / f"malcolm-config-{profile}.yaml").read_text())["configuration"]
+        assert settings["pcapNodeName"] == default[1], profile
 
 
 def sid_guard() -> str:

@@ -319,25 +319,29 @@ class AcceptedEvent(BaseModel):
 
 
 class Kpis(BaseModel):
-    """``GET /api/v1/kpis`` reply (the app's ``SimKpis``)."""
+    """``GET /api/v1/kpis`` reply (the app's ``SimKpis``).
+
+    None is a figure that nobody in this plant publishes: a site without a power
+    federate has no meter, and 0 kWh would say that it uses no energy. Every figure
+    is None until the first step."""
 
     sim_time: str | None = None
-    batches_completed: int = 0
-    batches_in_progress: int = 0
-    bottles_packaged: int = 0
-    kegs_packaged: int = 0
-    energy_kwh: float = 0.0
-    demand_kw: float = 0.0
-    peak_demand_kw: float = 0.0
+    batches_completed: int | None = None
+    batches_in_progress: int | None = None
+    bottles_packaged: int | None = None
+    kegs_packaged: int | None = None
+    energy_kwh: float | None = None
+    demand_kw: float | None = None
+    peak_demand_kw: float | None = None
     # Compliance figures (DESIGN.md §18A); the full records are in ground truth.
-    ttb_bbl_packaged: float = 0.0
-    fill_mean_floz: float = 0.0
-    fill_under_mav_rejects: int = 0
-    wastewater_inhibit_events: int = 0
-    cip_runs_verified: int = 0
-    cip_runs_unverified: int = 0
-    genset_hours_year: float = 0.0
-    genset_test_hours_year: float = 0.0
+    ttb_bbl_packaged: float | None = None
+    fill_mean_floz: float | None = None
+    fill_under_mav_rejects: int | None = None
+    wastewater_inhibit_events: int | None = None
+    cip_runs_verified: int | None = None
+    cip_runs_unverified: int | None = None
+    genset_hours_year: float | None = None
+    genset_test_hours_year: float | None = None
 
 
 class State(BaseModel):
@@ -369,6 +373,8 @@ class EventApi:
     variant: str
     #: The cellar's vessels (``FV102``); empty: any that looks like one.
     vessels: frozenset[str]
+    #: The federates of this plant; empty: any.
+    federates: frozenset[str]
     pending: queue.Queue[AcceptedEvent]
     history: list[AcceptedEvent]
     kpis: Kpis
@@ -388,9 +394,11 @@ class EventApi:
         vessels: frozenset[str] = frozenset(),
         history: Sequence[AcceptedEvent] = (),
         pending: Sequence[AcceptedEvent] = (),
+        federates: frozenset[str] = frozenset(),
     ) -> None:
         self.variant = variant
         self.vessels = vessels
+        self.federates = federates
         self.pending = queue.Queue()
         for event in pending:
             self.pending.put(event)
@@ -455,8 +463,10 @@ class EventApi:
             raise ValueError(
                 f"co2-release fv is one of {', '.join(sorted(self.vessels))}"
             )
+        target = EVENT_TARGETS[req.event]
+        if self.federates and target not in self.federates:
+            raise ValueError(f"this plant has no {target} federate: {req.event} does nothing here")
         with self.lock:
-            target = EVENT_TARGETS[req.event]
             if target in self.silent:
                 raise TargetSilentError(
                     f"the {target} federate has sent nothing for {self.silent[target]:.0f} s: "

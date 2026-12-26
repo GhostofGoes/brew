@@ -116,7 +116,8 @@ and `util/mm` changes to the fork's phenix. The patch is a record of this spike:
 applies up to the fork's commit `afbcba70f488e222f0236114d162bbb526051784`
 (2026-11-18), and not from `7d6df5ac` (2026-12-05) on, so a full run of the
 workflow leaves the job out. To run it again, name the spike and give that commit
-as `phenix-ref`, or port the patch first. `topology-pr130.yml` has no
+as `phenix-ref`, or port the patch first. No branch or tag of the fork has that
+commit now, so GitHub can remove it. `topology-pr130.yml` has no
 `type: serial` interface and `scenario-pr130.yml` lists
 `connections: [{src: rio-utilities, dst: glycol-chiller}]`. Job "Spike serial
 (phenix PR 130)", `ci_pr130.py`; the redeploy outcome is recorded as facts, so the job's checks are the link and ot-sim.

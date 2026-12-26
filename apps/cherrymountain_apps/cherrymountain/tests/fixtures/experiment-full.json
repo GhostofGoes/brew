@@ -7785,7 +7785,8 @@
               ],
               "sim-ctl": [
                 "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim",
-                "helics_broker"
+                "helics_broker",
+                "chronyd"
               ],
               "sim-process": [
                 "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim"
@@ -8762,7 +8763,7 @@
                           "type": "exec",
                           "args": "python3 -c '\nimport socket, struct, time\nSTATES = {2: \"STOPPED\", 5: \"SUSPENDED\", 6: \"EXECUTE\", 9: \"ABORTED\", 11: \"HELD\"}\nCAUSES = {10: \"a jam\", 20: \"no beer\", 25: \"no CO2 or air\", 30: \"no bottles from the rinser\",\n          40: \"no room for its bottles\", 50: \"a command\"}\nbegin, before, stopped = time.monotonic(), None, None\nwhile True:\n    with socket.create_connection((\"10.20.13.10\", 502), 5) as rio:\n        rio.sendall(struct.pack(\">HHHBBHH\", 1, 0, 6, 1, 4, 30001, 6))\n        points = struct.unpack(\">6H\", rio.recv(64)[9:21])\n    state = \"filler \" + str(STATES.get(points[0], points[0]))\n    if points[0] == 6:\n        break\n    state += \", cause: \" + CAUSES.get(points[5], \"none\")\n    now = time.monotonic()\n    stopped = (stopped or now) if points[0] in (2, 9) else None\n    if now - begin >= 1200 or stopped and now - stopped >= 600:\n        state = \"The packaging line did not run for %d minutes (%s)\" % ((now - begin) / 60, state)\n        break\n    if state != before:\n        print(\"waiting for the line:\", state)\n    before = state\n    time.sleep(10)\nprint(state)\n'\n",
                           "wait": true,
-                          "validator": "last=$(tail -n 1)\n[ \"$last\" = \"filler EXECUTE\" ] && exit 0\necho \"${last:-The check of the packaging line printed nothing}. The line runs from 06:00 to 14:30 on weekdays, with beer in BBT-202.\" >&2\nexit 1\n"
+                          "validator": "last=$(tail -n 1)\n[ \"$last\" = \"filler EXECUTE\" ] && exit 0\n[ -n \"$last\" ] || last=\"The check of the packaging line printed nothing\"\necho \"$last. The line runs from 06:00 to 14:30 on weekdays, with beer in BBT-202.\" >&2\nexit 1\n"
                         }
                       ]
                     }

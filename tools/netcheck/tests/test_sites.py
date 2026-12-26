@@ -4,6 +4,7 @@ with one thing broken."""
 from __future__ import annotations
 
 import base64
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ from conftest import TOPOLOGY, edit_yaml, node_of, ruleset, vrouter_host
 from netcheck import checks, conduits, plan, site, sitegen
 from netcheck import model as m
 from netcheck.cli import main
-from netcheck.sim import Net, flow
+from netcheck.sim import Net, flow, trace
 
 CODES: list[str] = ["fr", "ep", "cs", "fc"]
 
@@ -381,11 +382,69 @@ def test_a_sites_zone_file_is_checked_against_its_nodes(site_tree: Path) -> None
     found = run(site_tree, "ep")
     assert has(found, "ep/injects", "missing phenix-injects/fleet/ep/ot-svc/plant.hosts")
     notes: list[str] = [f.message for f in checks.run_site("fc") if f.check == "fc/services"]
-    assert notes == ["no node of the site injects a plant.hosts (it has no ot-svc)"]
+    # The pub has no ot-svc. Its router has the names, and they are checked too.
+    assert notes == []
 
 
-def test_a_site_run_leaves_out_three_checks() -> None:
-    assert set(checks.SITE_SKIPS) == {"app-hosts", "nat-ipsec", "scorch"}
+def test_a_site_run_leaves_out_two_checks() -> None:
+    assert set(checks.SITE_SKIPS) == {"nat-ipsec", "scorch"}
+
+
+# --- the mirror app ------------------------------------------------------------
+
+
+def _mirror(doc: dict[str, Any]) -> dict[str, Any]:
+    app: dict[str, Any] = next(a for a in doc["spec"]["apps"] if a["name"] == "mirror")
+    return app
+
+
+def test_only_the_site_with_malcolm_has_a_monitor(derived: dict[str, site.Site]) -> None:
+    refs: dict[str, Any] = {code: derived[code].reference for code in CODES}
+    assert {code: ref.monitor for code, ref in refs.items()} == {
+        "fr": "fr-malcolm",
+        "ep": "",
+        "cs": "",
+        "fc": "",
+    }
+    # The Front Range list, under the site's names, and MIRROR as the fleet has it.
+    assert refs["fr"].mirrored == tuple(f"FR-{vlan}" for vlan in plan.MIRRORED)
+    assert refs["fr"].vlans["MIRROR"].vid == plan.VLANS["MIRROR"].vid
+    assert [code for code, ref in refs.items() if "MIRROR" in ref.vlans] == ["fr"]
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        (lambda app: app.update(name="mirrored"), "no mirror app, so fr-malcolm captures nothing"),
+        (lambda app: app["hosts"][0].update(hostname="malcolm"), "must copy to fr-malcolm"),
+        (lambda app: app["hosts"][0]["metadata"]["vlans"].remove("FR-BAS"), "not copy FR-BAS"),
+        (lambda app: app["hosts"][0]["metadata"]["vlans"].append("BAS"), "BAS is not a monitored"),
+        (lambda app: app["metadata"].update(mirrorBridge="cherrymtn"), "bridge, cherrymtn-fr"),
+        (lambda app: app["metadata"].update(mirrorVLAN="FR-MIRROR"), "MIRROR"),
+    ],
+    ids=["no app", "the plain host", "a VLAN less", "a plain VLAN", "the plain bridge", "the VLAN"],
+)
+def test_malcolm_of_a_site_gets_the_traffic_of_its_site(
+    site_tree: Path, change: Any, said: str
+) -> None:
+    """Each of these leaves Malcolm blind, and phenix says nothing."""
+    edit_yaml(scenario(site_tree, "fr"), lambda doc: change(_mirror(doc)))
+    assert has(run(site_tree, "fr"), said)
+
+
+def test_a_mirror_app_at_a_site_without_malcolm_is_caught(site_tree: Path) -> None:
+    app: dict[str, Any] = _mirror(m.read_yaml(scenario(site_tree, "fr")))
+    edit_yaml(scenario(site_tree, "cs"), lambda doc: doc["spec"]["apps"].append(app))
+    assert has(run(site_tree, "cs"), "malcolm, which this site does not have")
+
+
+def test_the_missing_tunnel_of_the_vendor_is_a_note() -> None:
+    notes: dict[str, list[str]] = {
+        code: [f.message for f in checks.run_site(code) if f.check == f"{code}/app-hosts"]
+        for code in CODES
+    }
+    assert len(notes["fr"]) == 1 and "fr-dmz-vpn has no wg0" in notes["fr"][0]
+    assert not notes["ep"] + notes["cs"] + notes["fc"]
 
 
 def test_netcheck_writes_no_scenario(capsys: pytest.CaptureFixture[str]) -> None:
@@ -660,8 +719,126 @@ def test_a_server_outside_the_site_is_a_note(site_tree: Path) -> None:
         and n.endswith("ep-corp-ws, ep-fw-edge")
         for n in notes
     )
+    # The office PC also asks that host for names, as it does at the single site.
+    assert any(
+        n.startswith("1 node(s) name 198.18.110.11 as name server") and n.endswith(": ep-corp-ws")
+        for n in notes
+    )
     pub: list[str] = [f.message for f in checks.run_site("fc") if f.check == "fc/servers"]
-    assert any("name the router fc-fw-edge (10.21.10.1) as name server" in n for n in pub)
+    # The hosts of the pub ask its router, which has a name service: no finding names it.
+    assert pub and not any("fc-fw-edge (10.21.10.1)" in n for n in pub)
+
+
+def _edit_config(code: str, change: Any) -> Any:
+    """An edit of the scenario of a site: `change` gets the lines of `config`
+    of its edge and gives the new ones."""
+
+    def edit(doc: dict[str, Any]) -> None:
+        edge = vrouter_host(doc, f"{code}-fw-edge")
+        edge["config"] = change(edge["config"])
+
+    return edit
+
+
+@pytest.mark.parametrize(
+    ("gone", "instead"),
+    [
+        ("set service dns forwarding listen-address 10.21.10.1", None),
+        (
+            "set service dns forwarding listen-address 10.21.10.1",
+            "set service dns forwarding listen-address 10.11.10.1",
+        ),
+        ("set service dns forwarding allow-from 10.21.10.0/24", None),
+        (
+            "set service dns forwarding allow-from 10.21.10.0/24",
+            "set service dns forwarding allow-from 10.21.11.0/24",
+        ),
+    ],
+)
+def test_a_router_that_hosts_ask_for_names_must_answer_them(
+    site_tree: Path, gone: str, instead: str | None
+) -> None:
+    def change(lines: list[str]) -> list[str]:
+        assert gone in lines
+        return [new for line in lines if (new := instead if line == gone else line)]
+
+    edit_yaml(scenario(site_tree, "fc"), _edit_config("fc", change))
+    found: list[str] = run(site_tree, "fc")
+    assert has(
+        found,
+        "fc/servers",
+        "name the router fc-fw-edge (10.21.10.1) as name server",
+        "no name service on that address for them",
+        "fc-historian",
+    )
+
+
+def test_the_names_of_a_router_are_checked_against_the_nodes_of_its_site(site_tree: Path) -> None:
+    name: str = "set system static-host-mapping host-name"
+    known: str = f"{name} fc-historian.cherrymountain.test inet"
+
+    def change(lines: list[str]) -> list[str]:
+        assert f"{known} 10.21.10.41" in lines
+        kept = [f"{known} 10.21.10.42" if x == f"{known} 10.21.10.41" else x for x in lines]
+        kept.remove(f"{name} fc-sensor.cherrymountain.test alias fc-sensor")
+        return [*kept, f"{name} fc-sim-ctl.cherrymountain.test inet 172.17.10.1"]
+
+    edit_yaml(scenario(site_tree, "fc"), _edit_config("fc", change))
+    found: list[str] = run(site_tree, "fc")
+    assert has(found, "fc/services", "fc-historian should be 10.21.10.41, found 10.21.10.42")
+    assert has(found, "fc/services", "fc-sensor should be 10.21.10.60, found None")
+    assert has(found, "fc/services", "fc-sim-ctl.cherrymountain.test (172.17.10.1) is on MGMT")
+
+
+def test_the_pub_asks_its_router_for_names(derived: dict[str, site.Site]) -> None:
+    """The pub has no ot-svc. Its edge knows what an ot-svc has in plant.hosts,
+    and it answers only the network of the hosts that name it."""
+    for code in ("fr", "ep", "cs"):
+        assert sitegen.name_service(derived[code]) == {}
+    services: dict[str, list[str]] = sitegen.name_service(derived["fc"])
+    assert set(services) == {"fc-fw-edge"}
+    lines: list[str] = services["fc-fw-edge"]
+    name: str = "set system static-host-mapping host-name"
+    assert [line for line in lines if not line.startswith(name)] == [
+        "set service dns forwarding listen-address 10.21.10.1",
+        "set service dns forwarding allow-from 10.21.10.0/24",
+        "set service dns forwarding recursion-exclude-address 0.0.0.0/0",
+        "set service dns forwarding recursion-exclude-address ::/0",
+    ]
+    plant: str = f"{name} fc-plc-brewhouse"
+    for want in (
+        f"{plant}.cherrymountain.test inet 10.21.10.11",
+        f"{plant}.cherrymountain.test alias fc-plc-brewhouse",
+        f"{plant}-if1.cherrymountain.test inet 10.21.11.1",
+        f"{plant}-if1.cherrymountain.test alias fc-plc-brewhouse-if1",
+    ):
+        assert lines.count(want) == 1, want
+    # One name for each address of the site, and nothing of MGMT (172.17.0.0/16).
+    addresses: list[str] = [line.split()[6] for line in lines if line.split()[5] == "inet"]
+    assert sorted(addresses) == sorted(
+        nic.ip
+        for node in derived["fc"].reference.nodes
+        for nic in node.nics
+        if nic.vlan != "FC-MGMT"
+    )
+    assert not [a for a in addresses if a.startswith("172.")]
+    # A line that phenix or VyOS refuses would stop the commit, and the
+    # firewall is in the same commit.
+    from wangen.vyos import refused  # noqa: PLC0415 (site.load makes it importable)
+
+    assert [line for line in lines if refused(line)] == []
+    label: re.Pattern[str] = re.compile(r"[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]")
+    names = {line.split()[4] for line in lines if line.startswith(name)}
+    assert all(label.fullmatch(n) and len(n) < 64 for n in names)
+    # One host of the plant network asks the router for the name of another host.
+    tests: dict[str, Any] = sitegen.soh(derived["fc"])["metadata"]["hostCustomTests"]
+    asked = [(host, x) for host, found in tests.items() for x in found if x["name"] == "plant-dns-zone"]
+    ((host, test),) = asked
+    assert (host, test["testScript"], test["testStdout"]) == (
+        "fc-bas-rtu-taproom",
+        "getent hosts fc-hmi-brewhouse.cherrymountain.test\n",
+        "10.21.10.30",
+    )
 
 
 def test_an_outside_time_source_needs_the_address_that_the_fleet_gives_it(
@@ -746,6 +923,63 @@ def test_a_dns_probe_asks_for_a_name_of_the_sites_zone() -> None:
                 assert labels[0] in names, (code, labels)
                 asked.setdefault(code, set()).add(labels[0])
     assert asked == {"fr": {"fr-ot-svc"}, "ep": {"ep-ot-svc"}, "cs": {"cs-ot-svc"}}
+
+
+# --- what the SoH tests of a running site prove ---------------------------------
+
+
+@pytest.mark.parametrize("code", ["fr", "ep", "cs"])
+def test_each_ruleset_with_time_and_names_has_a_probe_of_its_own(code: str) -> None:
+    """A probe from the brewhouse PLC says nothing about the ruleset of the
+    packaging PLC's network. So each ruleset that lets a network reach the
+    site's ot-svc for time and names has a probe from a host of that network."""
+    doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / sitegen.file_name(code))
+    net = Net(m.load_site(code).topology)
+    ot_svc: str = f"{code}-ot-svc"
+    address: str = net.nodes[ot_svc].interfaces[0].address
+    probed: set[tuple[str, str, int]] = {
+        (net.nodes[probe["src"]].interfaces[0].vlan, probe["proto"], probe["port"])
+        for probe in _app(doc, "soh")["metadata"]["testCustomReachability"]
+        if probe["dst"] == f"{ot_svc}|IF0"
+    }
+    opened: set[tuple[str, str, int]] = {
+        (rules["name"].removeprefix("FROM-"), rule["protocol"], rule["destination"]["port"])
+        for host in _app(doc, "vrouter")["hosts"]
+        for rules in host["metadata"]["acl"]["rulesets"]
+        for rule in rules["rules"][1:]
+        if rule["destination"]["address"] == address
+        and (rule["protocol"], rule["destination"]["port"])
+        in (("udp", 123), ("udp", 53), ("tcp", 53))
+    }
+    assert len(opened) == {"fr": 18, "ep": 30, "cs": 3}[code]
+    assert not opened - probed
+
+
+def test_a_test_of_ep_goes_from_each_cell_to_another(derived: dict[str, site.Site]) -> None:
+    """Decision D16: at `ep` each PLC has a network of its own. Each cell's
+    ruleset is where at least one blocked path from a PLC to a PLC ends, so a
+    ruleset that does not bind on the router makes a test fail."""
+    ep: site.Site = derived["ep"]
+    net = Net(m.load_site("ep").topology)
+    ring: list[conduits.BlockedProbe] = [
+        b for b in ep.reference.blocked if b.src in ep.plcs and b.dst in ep.plcs
+    ]
+    stops: set[str] = set()
+    for blocked in ring:
+        # Every PLC answers here: the workstation has a probe for it.
+        assert ("ep-ews", blocked.dst, "tcp", blocked.port) in {
+            (p.src, p.dst, p.proto, p.port) for cd in ep.reference.conduits for p in cd.probes
+        }
+        address: str = net.nodes[blocked.dst].interfaces[0].address
+        verdict = trace(net, blocked.src, address, "tcp", blocked.port)
+        assert verdict.result == "dropped", blocked
+        stops.add(verdict.detail.split()[3])
+    cells: set[str] = {name for name in net.nodes["ep-fw-ot"].router.rulesets if "-CTRL-" in name}
+    assert stops == cells and len(ring) == len(cells) == 5
+    # The PLCs of the other sites share a network: no firewall is between two.
+    for code in ("fr", "cs", "fc"):
+        plcs: tuple[str, ...] = derived[code].plcs
+        assert not [b for b in derived[code].reference.blocked if b.src in plcs and b.dst in plcs]
 
 
 # --- rules that a person wrote down, not the generator --------------------------

@@ -7,9 +7,12 @@
 # the interfaces of Docker. The mirror app adds one more. This script closes two
 # sides that are open without it:
 #
-#   1. Arkime's viewer (8005/tcp) trusts a header for the user's name, so every
-#      host that reaches the port reads the pcap files. Only the Malcolm of the
-#      head office may: its Arkime asks for the packets of a session. On Hedgehog
+#   1. Arkime's viewer (8005/tcp) hands out the pcap files. In this profile it takes
+#      only requests that are signed with the Arkime secret (CM_ARKIME_SECRET), which
+#      Malcolm and every sensor share. Thus a host that takes the secret from one
+#      sensor could read the pcap files of all of them. This firewall is the second
+#      barrier: only the Malcolm of the head office reaches the port, because its
+#      Arkime asks for the packets of a session. On Hedgehog
 #      Linux, Malcolm's own sensor image, a host firewall does the same from the
 #      "reachback ACL". The range does not use that image.
 #   2. The mirror app puts the mirror interface of every monitor host on one

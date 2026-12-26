@@ -61,17 +61,15 @@ the summary of its last run in its own `evidence/` directory.
 | [wan-bgp on VyOS](wan-bgp/README.md#the-same-wan-on-vyos-routers) | Does a VyOS router take that design from phenix at first boot, and behave as the lab did, with WireGuard and with route-based IPsec? | Where the tunnels and BGP run at a site, how they get their configuration, and which tunnel | pass in CI (four VyOS routers; 56 of 56 checks in each of the three jobs of run 42; run 43 passed with the routing as a `bgp` block) |
 | [multisite-stamp](multisite-stamp/README.md) | Can the plant be stamped out as four sites in one experiment? What does each site mix cost, and how does it sit on a cluster? | How to generate and size the multi-site variant, and how to place it on nodes | pass (plantgen needed one changed line; no VM ran). It does not run on the current plantgen |
 | [site-profiles](site-profiles/README.md) | Can the generator make four sites that differ in size and in how their networks are cut? Do they fit in one experiment, and what do they cost? | What each site is, how to describe a site to the generator, and where each site runs | pass (all four generated after three kinds of edit to the plant file; no VM ran). It does not run on the current plantgen, which writes the sites itself |
-| [site-brokers](site-brokers/README.md) | Can each site run its own HELICS federation, with its own broker and the same federate and topic names? | How the fleet runs its simulations, and what the app must change to start a broker at each site | pass (go, on two conditions: the network must keep the sites apart, and a site restarts as a whole; no VM ran) |
+| [site-brokers](site-brokers/README.md) | Can each site run its own HELICS federation, with its own broker and the same federate and topic names? | How the fleet runs its simulations, and what the app must change to start a broker at each site | pass (go, on two conditions: the network must keep the sites apart, and a site restarts as a whole; no VM ran). It passed again on 2026-12-26 with the simulation of that day |
 
 `wan-bgp/patches/` holds two changes to phenix's `vrouter` app: a `config` list of
-VyOS commands, and a `bgp` block. The `wan-bgp-vyos` job applies
-`vrouter-bgp.ci-e2e-minimega.patch`, which has both, before it builds phenix. The
-patches are records: they fit sceptre-phenix `main` at `86fd732` and the fork's
-`ci-e2e-minimega` at `afbcba7`, and they do not apply to the branches of December
-2026. To run the job, give `afbcba70f488e222f0236114d162bbb526051784` as
-`phenix-ref`, or port the patch first. The change itself is the draft pull request
-[GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27),
-whose branch is on a newer `main`.
+VyOS commands, and a `bgp` block. Both are the draft pull request
+[GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27).
+The `wan-bgp-vyos` job applies `vrouter-bgp.brew.patch`, the code of that pull
+request for the fork's branch `brew`, before it builds phenix. The other three
+files are records of the earlier runs. They fit sceptre-phenix `main` at `86fd732`
+and the fork's `ci-e2e-minimega` at `afbcba7`, and they do not apply to `brew`.
 
 ## Retired kits
 

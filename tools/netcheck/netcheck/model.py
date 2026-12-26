@@ -9,8 +9,9 @@ from the named scenario.
 from __future__ import annotations
 
 import ipaddress
+import pickle
 import shlex
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -142,6 +143,21 @@ class Emulator(BaseModel):
     loss: int | None = None
 
 
+class ForwardRule(BaseModel):
+    """One rule of the forward chain that lines of ``config`` make."""
+
+    id: int
+    action: str = ""
+    #: The interface that the packet comes in from. Empty: every interface.
+    interface: str = ""
+    #: The network group of the packet's source; ``!`` before the name turns
+    #: the match around. Empty: every source.
+    source_group: str = ""
+    jump_target: str = ""
+    #: The rest of the rule: words that this model does not know.
+    unknown: list[str] = Field(default_factory=list)
+
+
 class RouterConfig(BaseModel):
     """What the vrouter app says about one router."""
 
@@ -158,36 +174,93 @@ class RouterConfig(BaseModel):
     #: phenix writes such a rule for an interface of the topology (``acl``),
     #: and ``config`` holds the rules of the interfaces that the topology lacks.
     config_inbound: dict[str, str] = Field(default_factory=dict)
+    #: The name service that ``config`` starts on the router: the addresses that
+    #: it listens on, and the networks that it answers.
+    dns_listen: list[str] = Field(default_factory=list)
+    dns_allow: list[str] = Field(default_factory=list)
+    #: The names that the router knows from ``config``: name -> its address,
+    #: and short name -> the name that it stands for.
+    host_names: dict[str, str] = Field(default_factory=dict)
+    host_aliases: dict[str, str] = Field(default_factory=dict)
+    #: Number -> the rule of the forward chain that ``config`` makes, in order.
+    config_forward: dict[int, ForwardRule] = Field(default_factory=dict)
+    #: Network group -> its networks, from ``config``.
+    config_groups: dict[str, list[str]] = Field(default_factory=dict)
+    #: The other lines of ``config`` that change the firewall or the NAT.
+    #: Nothing here models them, so the check ``rulesets`` fails on each.
+    config_unknown: list[str] = Field(default_factory=list)
 
 
+#: The first number that phenix gives a rule of the forward chain.
+PHENIX_RULE: int = 1000
 #: The kinds of VyOS interface that carry a tunnel.
 TUNNEL_KINDS: frozenset[str] = frozenset({"vti", "wireguard"})
 
 
 def _config_lines(cfg: RouterConfig, lines: list[Any]) -> None:
-    """Read from the ``config`` list of a router what bears on its rulesets:
-    the tunnel interfaces that it makes, and the rules of the forward chain
-    that send an interface's packets to a ruleset."""
-    rules: dict[str, dict[str, str]] = {}
+    """Read from the ``config`` list of a router what bears on the packets that
+    it forwards (the tunnel interfaces that it makes, its firewall, and its
+    NAT), and its name service.
+
+    A rule of the forward chain here has a number below ``PHENIX_RULE``. So it
+    comes before the rules that send a packet to a ruleset of the ``acl``
+    block, and an accept here opens the router whatever those rulesets say."""
     for line in lines:
         try:
             words: list[str] = shlex.split(str(line))
         except ValueError:
             continue
-        if words[:2] == ["set", "interfaces"] and len(words) > 3 and words[2] in TUNNEL_KINDS:
-            if words[3] not in cfg.tunnels:
-                cfg.tunnels.append(words[3])
-        elif (
-            words[:6] == ["set", "firewall", "ipv4", "forward", "filter", "rule"] and len(words) > 8
-        ):
-            rule: dict[str, str] = rules.setdefault(words[6], {})
-            if words[7:9] == ["inbound-interface", "name"] and len(words) > 9:
-                rule["interface"] = words[9]
-            elif words[7] in ("action", "jump-target"):
-                rule[words[7]] = words[8]
-    for rule in rules.values():
-        if rule.get("action") == "jump" and "interface" in rule and "jump-target" in rule:
-            cfg.config_inbound[rule["interface"]] = rule["jump-target"]
+        match words:
+            case ["set", "interfaces", kind, name, _, *_] if kind in TUNNEL_KINDS:
+                if name not in cfg.tunnels:
+                    cfg.tunnels.append(name)
+            case ["set", "service", "dns", "forwarding", "listen-address", address]:
+                cfg.dns_listen.append(address)
+            case ["set", "service", "dns", "forwarding", "allow-from", network]:
+                cfg.dns_allow.append(network)
+            case ["set", "system", "static-host-mapping", "host-name", name, "inet", address]:
+                cfg.host_names[name] = address
+            case ["set", "system", "static-host-mapping", "host-name", name, "alias", alias]:
+                cfg.host_aliases[alias] = name
+            case ["set", "firewall", "ipv4", "forward", "filter", "rule", number, *rest]:
+                rule = cfg.config_forward.setdefault(int(number), ForwardRule(id=int(number)))
+                _forward_line(rule, rest)
+            case ["set", "firewall", "group", "network-group", name, "network", network]:
+                cfg.config_groups.setdefault(name, []).append(network)
+            case (
+                ["set", "firewall", "group", *_]
+                # What the router itself takes and sends, and the source address
+                # of what leaves: these open no path through the router.
+                | ["set", "firewall", "ipv4", "input" | "output", "filter", *_]
+                | ["set", "nat", "source", *_]
+            ):
+                pass
+            case ["set", "firewall", "ipv4", "name", name, *_] if name not in cfg.rulesets:
+                pass  # A new ruleset. It has no effect before a rule names it.
+            case [_, "firewall" | "nat", *_]:
+                cfg.config_unknown.append(str(line))
+    cfg.config_forward = dict(sorted(cfg.config_forward.items()))
+    for rule in cfg.config_forward.values():
+        if rule.action == "jump" and rule.interface and rule.jump_target:
+            # The first jump of an interface decides: its ruleset ends with a drop.
+            cfg.config_inbound.setdefault(rule.interface, rule.jump_target)
+
+
+def _forward_line(rule: ForwardRule, words: list[str]) -> None:
+    """Add to a rule of the forward chain what a line says after its number."""
+    match words:
+        case ["action", action]:
+            rule.action = action
+        case ["inbound-interface", "name", name] if not set("*!") & set(name):
+            rule.interface = name
+        case ["source", "group", "network-group", group]:
+            rule.source_group = group
+        case ["jump-target", name]:
+            rule.jump_target = name
+        case ["log"] | ["description", _]:
+            pass
+        case _:
+            rule.unknown.append(" ".join(words))
 
 
 class TNode(BaseModel):
@@ -278,9 +351,18 @@ class Topology(BaseModel):
         return [n.hostname for n in self.nodes]
 
 
+@lru_cache(maxsize=128)
+def _parsed(text: str) -> bytes:
+    """The document of a YAML text, pickled: each reader gets a copy of its own,
+    in a small part of the time that the text takes to parse."""
+    return pickle.dumps(yaml.load(text, Loader=YAML_LOADER))
+
+
 def read_yaml(path: Path) -> dict[str, Any]:
+    """A YAML mapping. Each site and variant reads every config to find its own,
+    so a text that was read before is not parsed again."""
     try:
-        doc: Any = yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER)
+        doc: Any = pickle.loads(_parsed(path.read_text(encoding="utf-8")))
     except (OSError, yaml.YAMLError) as exc:
         raise LoadError(f"{path}: {exc}") from exc
     if not isinstance(doc, dict):

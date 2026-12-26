@@ -8,6 +8,7 @@ others), as the wan-bgp spike does. `load()` fills them. The spike's own model
 from __future__ import annotations
 
 import ipaddress
+from itertools import combinations
 from pathlib import Path
 from typing import Any, ClassVar, Final
 
@@ -26,9 +27,10 @@ PIN: str = PIN_MARK
 #: A tunnel's port minus this number is its mark: the firewall mark, the number
 #: of its interface, and the routing table of the tunnel at its site.
 PORT_BASE: Final[int] = 51720
-#: The highest mark. VyOS takes the routing tables 1 to 200, and the VyOS
-#: generator gives each tunnel a second table, 50 above the mark.
-MARK_MAX: Final[int] = 150
+#: Each tunnel has a second routing table, this far above its mark (`vyos.pin_backstop`).
+BACKSTOP_OFFSET: Final[int] = 50
+#: The highest mark. VyOS takes the routing tables 1 to 200.
+MARK_MAX: Final[int] = 200 - BACKSTOP_OFFSET
 #: The host of a LAN has the eleventh host address (`Lan.host_address`).
 LAN_HOST_INDEX: Final[int] = 10
 #: The longest site block. The prefix lists of a block admit its routes up to /24.
@@ -62,10 +64,6 @@ class Router(_Entry):
     title: str
     #: Prefixes this AS originates into the internet.
     originates: list[str] = Field(default_factory=list)
-    #: Extra addresses on the loopback (the head office's VPN endpoint, and its NAT address).
-    loopbacks: list[str] = Field(default_factory=list)
-    #: False for a site edge that has ISP-assigned addresses and no BGP session with its ISPs.
-    public_bgp: bool = True
     #: Install the default route of every ISP, not only the best one.
     multipath: bool = False
     #: An ISP sends its customer a default route only while its BGP table holds
@@ -120,8 +118,6 @@ class Tunnel(_Entry):
     hub: str
     #: The site's uplink that carries the tunnel, as the name of its ISP.
     via: str
-    #: The endpoint of the destination pin, which the generators do not use.
-    hub_endpoint: str
     port: int
     net: str
     primary: bool
@@ -230,15 +226,34 @@ IKE_RETRANSMIT: Retransmit | None = None
 
 def _network(value: str, where: str) -> None:
     try:
-        ipaddress.ip_network(value)
+        ipaddress.IPv4Network(value)
     except ValueError as ex:
-        raise WanError(f"{where}: {value!r} is not a network") from ex
+        raise WanError(f"{where}: {value!r} is not an IPv4 network") from ex
+
+
+def _address(value: str, where: str) -> None:
+    try:
+        ipaddress.IPv4Address(value)
+    except ValueError as ex:
+        raise WanError(f"{where}: {value!r} is not an IPv4 address") from ex
+
+
+def _overlap(one: str, other: str) -> bool:
+    return ipaddress.ip_network(one).overlaps(ipaddress.ip_network(other))
+
+
+def _inside(net: str, blocks: list[str]) -> bool:
+    return any(ipaddress.IPv4Network(net).subnet_of(ipaddress.IPv4Network(block)) for block in blocks)
 
 
 def check(wan: Wan) -> None:
     """Raise WanError for the first entry that does not fit the others."""
     names = [router.name for router in wan.routers]
-    for label, values in (("router name", names), ("router short name", [router.short for router in wan.routers])):
+    for label, values in (
+        ("router name", names),
+        ("router short name", [router.short for router in wan.routers]),
+        ("tunnel name", [tunnel.name for tunnel in wan.tunnels]),
+    ):
         if len(set(values)) != len(values):
             raise WanError(f"a {label} is used twice: {sorted(v for v in set(values) if values.count(v) > 1)}")
     known = set(names)
@@ -266,6 +281,8 @@ def check(wan: Wan) -> None:
             raise WanError(f"lan of {lan.host}: it needs a vlan and a vlan_id")
     if wan.head_office.router not in known:
         raise WanError(f"head_office: {wan.head_office.router!r} is not a router")
+    _network(wan.head_office.prefix, "head_office: prefix")
+    _address(wan.head_office.nat_address, "head_office: nat_address")
     office = ipaddress.ip_network(wan.head_office.prefix)
     nat = ipaddress.ip_address(wan.head_office.nat_address)
     if nat not in office or str(nat) == wan.vpn.hub_endpoint:
@@ -287,6 +304,7 @@ def check(wan: Wan) -> None:
             raise WanError(f"{where}: its site or its ISP is not a router")
         if frozenset({tunnel.site, tunnel.via}) not in pairs:
             raise WanError(f"{where}: the site has no link to {tunnel.via}")
+        _network(tunnel.net, where)
         if ipaddress.ip_network(tunnel.net).prefixlen != 31:
             raise WanError(f"{where}: {tunnel.net} is not a /31")
         if not 1 <= tunnel.port - PORT_BASE <= MARK_MAX:
@@ -306,6 +324,115 @@ def check(wan: Wan) -> None:
                 raise WanError(
                     f"site_blocks of {name}: {block} is longer than /{SITE_BLOCK_MAX_PREFIX}. "
                     f"The prefix lists of a block admit its routes up to /{SITE_BLOCK_MAX_PREFIX}"
+                )
+    _check_networks(wan)
+    _check_head_office(wan)
+    _check_sites(wan)
+
+
+def _check_networks(wan: Wan) -> None:
+    """The links, the LANs, and the tunnels each have a network of their own, and each router an ID of its own."""
+    for link in wan.links:
+        if ipaddress.ip_network(link.net).num_addresses < 2:
+            raise WanError(f"link {link.a} to {link.b}: {link.net} has no two addresses for the two ends")
+        for prefix in link.customer_prefixes:
+            _network(prefix, f"link {link.a} to {link.b}: customer_prefixes")
+    for router in wan.routers:
+        for prefix in router.originates:
+            _network(prefix, f"originates of {router.name}")
+    used = [
+        *((f"link {link.a} to {link.b}", link.net) for link in wan.links),
+        *((f"lan of {lan.host}", lan.net) for lan in wan.lans),
+        *((f"tunnel {tunnel.name}", tunnel.net) for tunnel in wan.tunnels),
+    ]
+    for (first, one), (second, other) in combinations(used, 2):
+        if _overlap(one, other):
+            raise WanError(f"{second}: {other} overlaps {one} of the {first}")
+    ids: dict[str, str] = {}
+    for router in wan.routers:
+        _address(router.router_id, f"router_id of {router.name}")
+        if router.router_id in ids:
+            raise WanError(f"router_id of {router.name}: {router.router_id} is that of {ids[router.router_id]} too")
+        ids[router.router_id] = router.name
+
+
+def _check_head_office(wan: Wan) -> None:
+    """The head office's router, its endpoint, and its links to the ISPs."""
+    office = wan.head_office
+    _address(wan.vpn.hub_endpoint, "vpn: hub_endpoint")
+    if ipaddress.ip_address(wan.vpn.hub_endpoint) not in ipaddress.ip_network(office.prefix):
+        raise WanError(f"vpn: hub_endpoint {wan.vpn.hub_endpoint} is not in {office.prefix}, the head office's prefix")
+    for router in wan.routers:
+        # The generator knows the head office by `multipath`: its NAT and its tunnels follow from it.
+        if router.multipath != (router.name == office.router):
+            raise WanError(
+                f"router {router.name}: `multipath: true` belongs to the head office's router, {office.router}, "
+                "and to no other"
+            )
+    for link in wan.links:
+        if office.router not in (link.a, link.b):
+            continue
+        where = f"link {link.a} to {link.b}"
+        isp = link.b if office.router == link.a else link.a
+        if relation_seen_by(link, isp) != "customer":
+            raise WanError(f"{where}: relation {link.relation!r} does not make the head office a customer of {isp}")
+        if office.prefix not in link.customer_prefixes:
+            raise WanError(
+                f"{where}: customer_prefixes does not have {office.prefix}. The ISP takes "
+                "only these prefixes from the head office, and sends it a default route only when it has one"
+            )
+
+
+def _check_sites(wan: Wan) -> None:
+    """The blocks, the AS numbers, and the tunnels of the sites and of the head office."""
+    for net in wan.private:
+        _network(net, "private")
+    for name, blocks in wan.site_blocks.items():
+        for block in blocks:
+            if not _inside(block, wan.private):
+                raise WanError(f"site_blocks of {name}: {block} is in none of the networks of `private`")
+            for tunnel in wan.tunnels:
+                if _overlap(block, tunnel.net):
+                    raise WanError(f"tunnel {tunnel.name}: {tunnel.net} is in {block}, a block of {name}")
+    # A block of two sites would let each of them send as the other.
+    owned = [(name, block) for name, blocks in wan.site_blocks.items() for block in blocks]
+    for (first, one), (second, other) in combinations(owned, 2):
+        if _overlap(one, other):
+            raise WanError(f"site_blocks of {second}: {other} overlaps {one} of {first}")
+    for lan in wan.lans:
+        if lan.router in wan.site_blocks and not _inside(lan.net, wan.site_blocks[lan.router]):
+            raise WanError(f"lan of {lan.host}: {lan.net} is in no block of {lan.router}")
+    by_name = {router.name: router for router in wan.routers}
+    tunnels: dict[str, list[Tunnel]] = {}
+    for tunnel in wan.tunnels:
+        tunnels.setdefault(tunnel.site, []).append(tunnel)
+    edges = [wan.head_office.router, *tunnels] if tunnels else []
+    systems: dict[int, str] = {}
+    for name in edges:
+        if name not in wan.site_blocks:
+            raise WanError(f"site_blocks: {name} has tunnels and no blocks")
+        if name not in {lan.router for lan in wan.lans}:
+            raise WanError(f"lans: {name} has tunnels and no LAN")
+        asn = by_name[name].asn
+        if asn in systems:
+            # A router drops a route that already carries its own AS.
+            raise WanError(f"router {name}: AS {asn} is that of {systems[asn]} too, and the two share tunnels")
+        systems[asn] = name
+    for name, own in tunnels.items():
+        primary = [tunnel.name for tunnel in own if tunnel.primary]
+        if len(primary) != 1:
+            raise WanError(
+                f"tunnels of {name}: exactly one needs `primary: true`, and it is on {', '.join(primary) or 'none'}"
+            )
+        if len({tunnel.via for tunnel in own}) != len(own):
+            # Both would have one pair of endpoints, and IPsec knows a tunnel by its pair.
+            raise WanError(f"tunnels of {name}: two of them go through one ISP")
+        tables = {tunnel.mark(): tunnel.name for tunnel in own}
+        for tunnel in own:
+            if other := tables.get(tunnel.mark() + BACKSTOP_OFFSET):
+                raise WanError(
+                    f"tunnel {tunnel.name}: port {tunnel.port} is {BACKSTOP_OFFSET} below the port of {other}. "
+                    "The second routing table of the one would be the first of the other"
                 )
 
 

@@ -6,12 +6,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+# First: soc_paths puts the directories of the injected scripts on sys.path.
+from soc_paths import INJECTS
+
 import cm_guac_accounts
 import cm_staff_sql
 import cm_vendor_sql
 import pytest
-
-from soc_paths import INJECTS
 
 #: The roster of `ep`, as plantgen writes it for the site's two nodes.
 ROSTER: Path = INJECTS / "fleet/ep/guacamole/staff.env"

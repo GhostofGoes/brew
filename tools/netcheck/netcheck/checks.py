@@ -350,7 +350,8 @@ def check_rulesets(v: m.Variant) -> list[Finding]:
 
     A tunnel's interface is none of the topology. The lines of ``config`` make
     it, and one of them must send its packets to a ruleset: the forward chain
-    accepts what no rule sends anywhere."""
+    accepts what no rule sends anywhere. A rule of ``config`` comes before all
+    the rulesets, so nothing else there may let a packet through."""
     out: list[Finding] = []
     c: str = f"{v.name}/rulesets"
     for fw in _routers(v):
@@ -384,16 +385,47 @@ def check_rulesets(v: m.Variant) -> list[Finding]:
         for iface in list(cfg.acl_inbound) + list(cfg.acl_outbound):
             if fw.iface(iface) is None:
                 out.append(_err(c, f"{fw.hostname}: ACL names unknown interface {iface}"))
-        for iface in cfg.config_inbound:
-            if fw.iface(iface) is None and iface not in cfg.tunnels:
-                out.append(
-                    _err(
-                        c,
-                        f"{fw.hostname}: a rule of `config` names the interface {iface}, which "
-                        "the topology does not have and `config` does not make",
-                    )
+        for rule in cfg.config_forward.values():
+            if why := _config_rule_fault(cfg, rule):
+                out.append(_err(c, f"{fw.hostname}: forward rule {rule.id} of `config` {why}"))
+        for line in cfg.config_unknown:
+            out.append(
+                _err(
+                    c,
+                    f"{fw.hostname}: `{line}` changes the firewall or the NAT, and netcheck does "
+                    "not model it. A conduit that needs such a line (the vendor's destination NAT "
+                    "at the head office) must bring its check",
                 )
+            )
     return out
+
+
+def _config_rule_fault(cfg: m.RouterConfig, rule: m.ForwardRule) -> str:
+    """Why a rule of the forward chain in ``config`` is not one of the two kinds
+    that are known, or "". They are a drop, and a jump that sends all that a
+    tunnel delivers to a ruleset."""
+    if rule.id >= m.PHENIX_RULE:
+        return f"has a number of phenix's own rules, which start at {m.PHENIX_RULE}"
+    if rule.unknown:
+        return f"has words that netcheck does not know: {', '.join(rule.unknown)}"
+    if rule.action == "drop":
+        return ""
+    if rule.action != "jump":
+        return (
+            f"has the action {rule.action!r}: it comes before every ruleset, so only a drop or "
+            "a jump to a ruleset may stand there"
+        )
+    if rule.interface not in cfg.tunnels:
+        return (
+            f"jumps for {rule.interface or 'every interface'}, which is no tunnel of `config`: "
+            "the `acl` block binds the rulesets of the other interfaces"
+        )
+    if rule.source_group:
+        return (
+            f"jumps only for the sources of the group {rule.source_group}: the router forwards "
+            "what the other sources send through the tunnel"
+        )
+    return "" if rule.jump_target else "jumps to no ruleset"
 
 
 def _ruleset_shape(c: str, host: str, rs: m.Ruleset) -> list[Finding]:
@@ -576,8 +608,9 @@ def check_rule_coverage(
 
     ``between_sites`` names the rules of a site's conduits to another site
     (``sitegen.fleet_rules``), each as ``<router>:<ruleset>:<id>``. No flow of
-    the topology uses such a rule. It must have exactly one end outside the
-    topology, so that it cannot carry a flow between two hosts of the site."""
+    the topology uses such a rule. Its two ends must be one host of the
+    topology and one address outside it, so that it cannot carry a flow between
+    two hosts of the site, or let more than the one far host in."""
     out: list[Finding] = []
     c: str = f"{v.name}/rule-coverage"
     ref = reference(v, ref)
@@ -602,7 +635,10 @@ def check_rule_coverage(
                         (r.source or {}).get("address"),
                         (r.destination or {}).get("address"),
                     ]
-                    if sum(1 for end in ends if end in net.owner) != 1:
+                    # A rule without an end also has one host of the site, and lets
+                    # other hosts through. So does one with a network, a range, or `!`.
+                    single: bool = all(_is_address(end) for end in ends)
+                    if not single or sum(1 for end in ends if end in net.owner) != 1:
                         out.append(
                             _err(
                                 c,
@@ -620,6 +656,15 @@ def check_rule_coverage(
                         )
                     )
     return out
+
+
+def _is_address(end: Any) -> bool:
+    """Whether an end of a rule is a single address."""
+    try:
+        m.ip4(end)
+    except ValueError:
+        return False
+    return True
 
 
 def check_nat_ipsec(v: m.Variant) -> list[Finding]:
@@ -1148,8 +1193,12 @@ def _check_helics_otsim(c: str, v: m.Variant, names: set[str]) -> list[Finding]:
     return out
 
 
-def check_app_hosts(v: m.Variant) -> list[Finding]:
-    """protonuke, wireguard, and mirror entries agree with the topology."""
+def check_app_hosts(v: m.Variant, ref: Reference | None = None) -> list[Finding]:
+    """protonuke, wireguard, and mirror entries agree with the topology.
+
+    At a site, `ref` names the host that the mirror app copies to and the VLANs. The
+    scenario of a site has no wireguard app yet, and a note says so where it is missing."""
+    ref = reference(v, ref)
     out: list[Finding] = []
     c: str = f"{v.name}/app-hosts"
     if v.scenario is None:
@@ -1209,12 +1258,23 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
                 # Without it phenix writes wg0.conf and leaves the tunnel down.
                 if md.get("boot") is not True:
                     out.append(_err(c, f"{host} wireguard needs boot: true"))
+    elif ref.site and f"{ref.name}-dmz-vpn" in node_by:
+        out.append(
+            _note(
+                c,
+                f"no wireguard app, so {ref.name}-dmz-vpn has no wg0: the other end of the "
+                "vendor's tunnel, vendor-ws, is not in this topology",
+            )
+        )
     mirror: m.App | None = v.scenario.app("mirror")
+    if mirror is None and ref.site and ref.monitor:
+        out.append(_err(c, f"the scenario has no mirror app, so {ref.monitor} captures nothing"))
     if mirror is not None:
         # Anything else leaves Malcolm blind. The app adds the interface to the host, with
         # the name that it reads here.
-        if [h.get("hostname") for h in mirror.hosts] != ["malcolm"]:
-            out.append(_err(c, "the mirror app must copy to malcolm, and to no other host"))
+        if [h.get("hostname") for h in mirror.hosts] != [ref.monitor]:
+            who: str = ref.monitor or "malcolm, which this site does not have"
+            out.append(_err(c, f"the mirror app must copy to {who}, and to no other host"))
         for h in mirror.hosts:
             hmd: dict[str, Any] = h.get("metadata") or {}
             if hmd.get("interface") != plan.MIRROR_NIC:
@@ -1223,9 +1283,9 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
                 out.append(_err(c, "the mirror app needs setupOVS: true"))
             listed: list[str] = hmd.get("vlans") or []
             for vlan in listed:
-                if vlan not in plan.MIRRORED:
+                if vlan not in ref.mirrored:
                     out.append(_err(c, f"mirror VLAN {vlan} is not a monitored VLAN"))
-            for vlan in plan.MIRRORED:
+            for vlan in ref.mirrored:
                 if vlan not in listed:
                     out.append(_err(c, f"the mirror app does not copy {vlan} to {h['hostname']}"))
         if (mirror.metadata or {}).get("mirrorVLAN") != "MIRROR":
@@ -1233,8 +1293,8 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
         net_: str = str((mirror.metadata or {}).get("mirrorNet", ""))
         if net_ != plan.VLANS["MIRROR"].subnet:
             out.append(_err(c, f"mirrorNet must be {plan.VLANS['MIRROR'].subnet}"))
-        if "malcolm" not in node_by:
-            out.append(_err(c, "mirror app needs malcolm in the topology"))
+        if ref.monitor and ref.monitor not in node_by:
+            out.append(_err(c, f"mirror app needs {ref.monitor} in the topology"))
     return out
 
 
@@ -1246,7 +1306,8 @@ def check_services(root: Path, v: m.Variant, ref: Reference | None = None) -> li
 
     The DMZ and every plant zone can ask ot-svc, and MGMT is the back-plane of the simulation: it is out of
     bounds in an exercise, and a brewery's DNS would not know it (DESIGN.md 10.1).
-    A site has its own zone file, when a node of the site injects one."""
+    A site has its own zone file, when a node of the site injects one. At a site
+    with no ot-svc, the router that is the name server has the names in its ``config``."""
     out: list[Finding] = []
     c: str = f"{v.name}/services"
     inj: Path = root / "phenix-injects"
@@ -1265,7 +1326,15 @@ def check_services(root: Path, v: m.Variant, ref: Reference | None = None) -> li
             if i.src.endswith("/plant.hosts")
         ]
         if not zone_files:
-            return [_note(c, "no node of the site injects a plant.hosts (it has no ot-svc)")]
+            named: list[m.TNode] = [r for r in _routers(v) if r.router.host_names]
+            for r in named:
+                known: dict[str, str] = dict(r.router.host_names)
+                for alias, name in r.router.host_aliases.items():
+                    known[alias] = known.get(name, "")
+                out += _check_names(c, f"{r.hostname}: config", known, nodes, mgmt)
+            if not named:
+                out.append(_note(c, "no node of the site injects a plant.hosts, and no router has names"))
+            return out
         for hostname, src in zone_files:
             if src != own:
                 out.append(
@@ -1283,25 +1352,32 @@ def check_services(root: Path, v: m.Variant, ref: Reference | None = None) -> li
                 ip, *aliases = line.split()
                 for a in aliases:
                     entries[a] = ip
-        for name, address in entries.items():
-            try:
-                on_mgmt: bool = ipaddress.ip_address(address) in mgmt.network
-            except ValueError:
-                out.append(_err(c, f"plant.hosts: {name} has {address}, which is not an address"))
-                continue
-            if on_mgmt:
-                out.append(_err(c, f"plant.hosts: {name} ({address}) is on MGMT, which the plant's DNS must not show"))
-        for n in nodes:
-            for nic in n.nics:
-                if nic.vlan == mgmt.name:
-                    continue
-                key: str = n.name if nic is n.nics[0] else f"{n.name}-{nic.name.lower()}"
-                if entries.get(key) != nic.ip:
-                    out.append(
-                        _err(c, f"plant.hosts: {key} should be {nic.ip}, found {entries.get(key)}")
-                    )
+        out += _check_names(c, "plant.hosts", entries, nodes, mgmt)
     else:
         out.append(_note(c, f"{hosts_file.relative_to(root).as_posix()} not present"))
+    return out
+
+
+def _check_names(
+    c: str, where: str, entries: dict[str, str], nodes: list[plan.Node], mgmt: plan.Vlan
+) -> list[Finding]:
+    """The names that a name server knows (name -> address) against the nodes."""
+    out: list[Finding] = []
+    for name, address in entries.items():
+        try:
+            on_mgmt: bool = ipaddress.ip_address(address) in mgmt.network
+        except ValueError:
+            out.append(_err(c, f"{where}: {name} has {address}, which is not an address"))
+            continue
+        if on_mgmt:
+            out.append(_err(c, f"{where}: {name} ({address}) is on MGMT, which the plant's DNS must not show"))
+    for n in nodes:
+        for nic in n.nics:
+            if nic.vlan == mgmt.name:
+                continue
+            key: str = n.name if nic is n.nics[0] else f"{n.name}-{nic.name.lower()}"
+            if entries.get(key) != nic.ip:
+                out.append(_err(c, f"{where}: {key} should be {nic.ip}, found {entries.get(key)}"))
     return out
 
 
@@ -1436,12 +1512,29 @@ def named_servers(v: m.Variant, root: Path) -> list[tuple[str, str, str, int]]:
     return found
 
 
+def _answers_names(server: m.TNode, address: str, asker: m.TNode) -> bool:
+    """A router answers a question only when its ``config`` starts the name
+    service on this address and allows the network of the asker. Another node
+    is taken to have the service."""
+    if not server.is_router:
+        return True
+    if address not in server.router.dns_listen:
+        return False
+    return all(
+        any(m.ip4(leg.address) in m.net4(net) for net in server.router.dns_allow)
+        for leg in asker.interfaces
+        if address in leg.dns
+    )
+
+
 def check_servers(v: m.Variant, root: Path) -> list[Finding]:
     """Every node reaches the time, name, and syslog server that its files name.
 
     A server on a node of this topology must be on the node's network or pass
-    the firewall rules, there and back. A server that no node of this topology
-    has is outside it: a note says so, because nothing here can answer."""
+    the firewall rules, there and back. A router that is a name server must have
+    the service in its ``config``, for the network of the node. A server that no
+    node of this topology has is outside it: a note says so, because nothing
+    here can answer."""
     out: list[Finding] = []
     c: str = f"{v.name}/servers"
     net: Net = Net(v.topology)
@@ -1449,15 +1542,15 @@ def check_servers(v: m.Variant, root: Path) -> list[Finding]:
         leg.address: n.hostname for n in v.topology.nodes for leg in n.interfaces
     }
     outside: dict[tuple[str, str], list[str]] = {}
-    on_router: dict[tuple[str, str], list[str]] = {}
+    no_service: dict[tuple[str, str], list[str]] = {}
     for src, kind, address, port in named_servers(v, root):
         dst: str | None = owner.get(address)
         if dst is None:
             outside.setdefault((kind, address), []).append(src)
             continue
+        if kind == "name server" and not _answers_names(net.nodes[dst], address, net.nodes[src]):
+            no_service.setdefault((dst, address), []).append(src)
         if dst == src or _same_l2(net, src, dst):
-            if net.nodes[dst].is_router and kind == "name server":
-                on_router.setdefault((dst, address), []).append(src)
             continue
         fwd, rev = flow(net, src, dst, "udp", port, dst_ip=address)
         bad: Verdict | None = fwd if fwd.result != "allowed" else rev
@@ -1483,12 +1576,13 @@ def check_servers(v: m.Variant, root: Path) -> list[Finding]:
                 f"has that address: {', '.join(srcs)}",
             )
         )
-    for (router, address), srcs in on_router.items():
+    for (router, address), srcs in no_service.items():
         out.append(
-            _note(
+            _err(
                 c,
                 f"{len(srcs)} node(s) name the router {router} ({address}) as name server, "
-                "and these files start no name service on a router",
+                "and the lines of its `config` start no name service on that address for "
+                f"them: {', '.join(srcs)}",
             )
         )
     return out
@@ -1544,7 +1638,6 @@ SITE_SKIPS: dict[str, str] = {
     "nat-ipsec": "the edge's NAT and tunnels are lines of `config` that wangen writes and tests; "
     "`wan-side` checks that they fit the site",
     "scorch": "a site's scenario has no scorch app",
-    "app-hosts": "WireGuard and the mirror are the fleet's stage",
 }
 
 
@@ -1584,6 +1677,7 @@ def run_site(code: str, root: Path = m.ROOT) -> list[Finding]:
     out += check_wan_side(v, derived)
     out += check_soh(v, ref)
     out += check_apps(v, ref, root)
+    out += check_app_hosts(v, ref)
     out += check_services(root, v, ref)
     out += check_servers(v, root)
     out += check_layout(v, derived.office, derived.plcs)

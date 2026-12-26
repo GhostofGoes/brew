@@ -2515,10 +2515,13 @@ names CoolProp, it is the reference value.
   ground-truth snapshot for the white cell's 3D view
   ([§15.10](#1510-white-cell-3d-view-cm-viz)). Both are built from the weather
   federate's subscriptions, which plantgen derives from `plant.yaml`
-  `snapshot`. The API rejects an event with a
-  400 when the plant cannot use it: a parameter that the event does not take, a
-  vessel, machine, or CIP circuit that the variant does not have, or a
-  `duration` that is not a number
+  `snapshot`. A KPI that no federate of the plant publishes is `null` and not 0:
+  the energy, the demand, and the genset hours at a site without on-site power, and
+  the packaging figures at one without a packaging line. The API rejects an event
+  with a 400 when the plant cannot use it: a parameter that the event does not take, a
+  vessel, machine, or CIP circuit that the variant does not have, an event whose
+  federate the plant does not run (`utility-breaker` at a site without on-site
+  power), or a `duration` that is not a number
   (a boolean counts as not a number), not positive (0 is allowed for
   `weather-step`, where it holds the step), or longer than 24 hours. It answers
   503 when the federate that owns the event has gone silent, because the event
@@ -2658,8 +2661,10 @@ run.
   or below 40 °F, leaves 7 % behind as yeast and trub, dumps that, and cleans
   the fermenter (45 minutes). It moves BBT-201's beer into BBT-202 once it is
   bright (2.4 vol, 38 °F or colder) and BBT-202 is down to 10 %, and cleans
-  BBT-201. A transfer takes 10 minutes to set up and runs at 30 gal/min with
-  the transfer pump, fed from MCC-1, in Hand at its starter: plc-cellar gives the pump no
+  BBT-201. What does not fit into BBT-202 goes over as soon as it does, because
+  nothing is racked into a tank that still holds beer. A transfer takes 10 minutes to
+  set up and runs at 30 gal/min with the transfer pump, fed from MCC-1, in Hand at its
+  starter: plc-cellar gives the pump no
   command, permits it ([§6.6](#66-cross-system-interactions)), and reads its run
   feedback as a transfer in progress, which withdraws
   the CIP permit. A crew whose pump is not permitted waits 10 minutes at it, takes
@@ -2675,6 +2680,14 @@ run.
   never changes a setpoint, so it racks only what has been crashed: by the
   built-in operator, or by plc-cellar's fermentation profile
   ([§6.3](#63-areas-equipment-and-control-strategies)).
+- The brewpub of the fleet (`fc`) has no packaging federate, so nobody would draw
+  beer there. Its cellar gets a constant draw of 0.18 gal/min instead, day and night,
+  for the taps and the kegs that the pub fills by hand (`input_defaults` in
+  `topology/plant/sites.yaml`, with the calculation). That is what two double brews a
+  week give, and 5 % more, so the stock in the cellar goes down slowly and each brew
+  day finds an empty fermenter. That holds from the default start, a Wednesday. After
+  a start on a Monday, the first Wednesday's brews wait for one until about 11:00:
+  BBT-202 pours for two days before it is down to 10 %.
 - The filler's supply is the beer line (`cellar/beer.supply_psia`): the head of
   the bright tank whose outlet is open and that holds beer, and 0 otherwise. The
   bowl's own pressure (`PKG.FILLER.PT01.PV`, absolute) reads the air, 12.1 psia, with
@@ -3131,7 +3144,10 @@ default drop through the static routes, NAT, IPsec, and these rulesets
   from ot-svc, and the other three from inet-traffic.
 - **Router-local traffic is unfiltered.** The rendered rulesets filter only the
   `forward` chain, so traffic to a router's own address (IKE, SSH, the routers'
-  own NTP and syslog) is not filtered. `netcheck` reports it as `local`.
+  own NTP and syslog) is not filtered. `netcheck` reports it as `local`. The
+  multi-site variants differ at one place: the edge router of a site filters what
+  its ISP links bring to the router itself
+  ([PLANS.md 4.6](multisite/PLANS.md#46-what-the-head-office-does)).
 - **Unverified until a VM run:** that VyOS accepts the rulesets, the post-boot
   script (that the programs behind VyOS's `set`, `delete`, and `commit` take its
   paths: the syslog target, `default-log`, and the IPsec match on the utility rule),
@@ -4278,7 +4294,9 @@ point for future adversary-emulation scenarios.
        is still starting may be handed over before Arkime is ready and is then
        not indexed.
      - `cm-malcolm-health` asks for Arkime sessions of the last 15 minutes as
-       well as Zeek records.
+       well as Zeek records. It counts only what `malcolm` itself captured. The
+       records of a site's sensor are in the same indexes and would hide a dead
+       mirror.
   8. **Malcolm's settings come from its own configurator.** `cm-malcolm-provision`
      runs `scripts/configure --non-interactive --import-malcolm-config-file` with
      the profile's settings file (`malcolm-config-full.yaml` or `-slim.yaml`), the
@@ -4790,7 +4808,9 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     topology from `topology/plant/sites.yaml`, which holds each site as its differences
     from `plant.yaml` ([plantgen](../topology/tools/plantgen/README.md#sites)).
     `sync.py` writes its scenario, with the firewall rules that `netcheck` derives
-    from [§10.3](#103-conduit-matrix-default-deny-stateful-logged).
+    from [§10.3](#103-conduit-matrix-default-deny-stateful-logged), and with the
+    hand-written health checks of `full` for the hosts that the site has. `fr` also
+    gets the `mirror` app of `full`. No site has the `wireguard` app.
   - `wan`: the mock internet, and the edge routers with the VPN between them.
     `tools/wangen` writes it from `topology/wan/wan.yaml`
     ([README](../tools/wangen/README.md)).
@@ -4903,7 +4923,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
       rio-cellar: [ot-sim-cpu-module, ot-sim-modbus-module]
       plc-cellar: [cm-openplc-watch]
       scada-fuxa: ["^FUXA"]        # FUXA renames its process once it listens
-      sim-ctl: [helics_broker]
+      sim-ctl: [helics_broker, chronyd]   # chronyd on each host with `server` in the ntp app
     hostListeners:
       plc-cellar: [":502"]
       scada-fuxa: [":1881"]
@@ -4946,7 +4966,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
   from scada-fuxa through `fw-ot`. The `mirror` app's malcolm host carries
   `cm-malcolm-health`: every container of the profile running and none
   unhealthy, the capture port `phenix` promiscuous with its rx count growing,
-  and Zeek records and Arkime sessions in the last 15 minutes.
+  and Zeek records and Arkime sessions of its own capture in the last 15 minutes.
 - **Not built: a FUXA BACnet live-value check.** FUXA on scada-fuxa should
   return a live value for a BACnet tag. That is the check that would exercise
   BBMD discovery, which a SoH UDP probe cannot. It must read the tag value, not
@@ -6324,7 +6344,7 @@ lists everything that is left to do.
 | A stall of about 1 s stops a PLC, and a host that is short of CPU could stop several at once ([§12.1](#121-openplc-v4-runtime-v3-fallback)) | Mitigated, not seen on a VM: `cm-openplc-watch.service` starts the program again after about half a minute. It does the same for a program that faults for another reason, an uploaded one included, so look for its lines in the journal of the PLC. Keep the host's load below its number of cores |
 | plc-packaging's S7 server is Snap7 1.4.3, in runtime v4.3.2 and in v4.4.1. CVE-2026-15105 (a crafted read request writes out of bounds; an exploit is published) is fixed only on the runtime's development branch (commit `5ff252e`). CVE-2026-51218 (a crafted write request overflows the heap and stops the server) and CVE-2026-138109 (the item count of a write request overflows the stack; an exploit is published) have no fix that was found | Decided by the range owner: accepted as weaknesses of the lab. Look for the fixes at each dependency review. From other zones, only scada-fuxa and ews reach the port ([§10.3](#103-conduit-matrix-default-deny-stateful-logged)). v4.4.1 (tagged 2026-12-10) fixes none of them; it is worth taking for its OPC UA fixes once it is 21 days old, from 2026-12-31 |
 | `xrdp` (`cm-ews`, 0.9.24-4ubuntu0.1), `mosquitto` (`cm-historian`, 2.0.18-1build3), and `wireshark` with `tshark` (`cm-ews`, 4.2.2-1.1build3) come from noble's universe, where Ubuntu publishes most fixes through Ubuntu Pro alone, or not at all. On 2026-12-24 its tracker had 20 CVEs of `xrdp` that only the Pro package (`0.9.24-4ubuntu0.1+esm2`) fixes, several of them reachable before sign-in (CVE-2025-68670 and CVE-2026-33689 among them), and 44 more that it had not assessed. For `mosquitto`, which listens on every address, CVE-2024-3935 and CVE-2024-10525 are fixed only in Pro, and CVE-2024-8376 (a client crashes the broker) has no fix from Ubuntu. `wireshark` parses whatever capture a user opens | Decided by the range owner: accepted as weaknesses of the lab. The vendor path reaches `xrdp` through dmz-jump, so an attack there is part of what an exercise can meet. To close them: build `xrdp` 0.10.7 or later from source, take `mosquitto` from its project's PPA, or build the images with Ubuntu Pro, whose token must not end up in a published image |
-| A brew day needs an empty fermenter, and FV-101 is the one empty vessel at the start | The profile crashes a fermenter and the crew empties and cleans it, so later brew days find one. While none is empty, cleaned, and off the CIP line, the engine refuses a start with "no fermenter is empty and ready for wort" and keeps the request queued |
+| A brew day needs an empty fermenter, and FV-101 is the one empty vessel at the start | The profile crashes a fermenter and the crew empties and cleans it, so later brew days find one. That needs somebody to take the beer: the packaging line, or the pub's own draw at `fc` ([§9.6](#96-implementation-status-and-validation)). While none is empty, cleaned, and off the CIP line, the engine refuses a start with "no fermenter is empty and ready for wort" and keeps the request queued |
 | The Wazuh admin password from `secrets.json` rests on `wazuh-passwords-tool.sh -a -f <file>` replacing only the admin user's generated password, read from the tool's source (4.14) and not run | The script checks the sign-in afterwards and only warns; `passwords.txt` on the VM always holds what the tool set. Confirm on the first boot |
 | A SoH UDP probe is a single datagram with a 500 ms reply window, and `delay.c2` has no timeout ([§15.4](#154-state-of-health)) | Accepted: a BACnet, NTP, or DNS probe can fail once without a fault, and a VM that never registers its C2 client holds back every VM behind it. Look at that VM's console |
 | `vendor-ws` brings its WireGuard tunnel up at boot (`boot: true`), so one of the tunnel rules 100201, 100204, and 100205 fires at every experiment start | Decided by the range owner: the tunnel stays up from boot. Expect one alert at every experiment start: 100201 (level 6) on a weekday from 06:00 to 19:00, 100204 (level 10) from 19:00 to 06:00 on any day, or 100205 (level 10) on a weekend day, in the plant's local time (or the zone of `CM_WAZUH_TZ`). To change it, edit `boot` of vendor-ws in `topology/tools/plantgen/plantgen/apps.py` (the block in the scenario is generated) and netcheck's `app-hosts` check, which asks for `boot: true` |

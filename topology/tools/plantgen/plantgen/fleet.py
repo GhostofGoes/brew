@@ -73,6 +73,8 @@ SENSOR_NTP_CLIENT: Final[str] = "chrony"
 MIRROR_VLAN: Final[str] = "MIRROR"
 #: The key in a variant's `app` block that names hosts (see `_leave_out`).
 WAZUH: Final[str] = "wazuh"
+#: The texts of an alarm's rationale (ISA-18.2), which name hosts.
+ALARM_TEXTS: Final[tuple[str, ...]] = ("cause", "consequence", "action")
 
 
 def site_plant(site: SiteSpec, plant: PlantFile, wan: dict[str, Any]) -> PlantFile:
@@ -85,11 +87,13 @@ def site_plant(site: SiteSpec, plant: PlantFile, wan: dict[str, Any]) -> PlantFi
         doc = plant.model_copy(deep=True)
         variant = _variant(site, doc)
         _leave_out(doc, variant)
+        _input_defaults(site, doc)
         _clocks(site, doc, variant, wan)
         _snapshot(doc, variant)
         _zones(site, doc)
         _floor(site, doc, variant, plant.hosts)
         doc.variants = {site.code: variant}
+        _alarm_texts(doc, plant.hosts)
         _names(site, doc, plant.hosts)
         _uplinks(site, doc, wan)
         # The edits above assign to fields, which pydantic does not validate.
@@ -278,6 +282,31 @@ def _inherit_fuxa_sources(doc: PlantFile, hosts: set[str]) -> None:
                 tags = list(dict.fromkeys([*narrow.tags, *tags]))
             write = source.write or is_bas_front_end(gone)
             heir.fuxa.append(FuxaSource(host=source.host, tags=tags, write=write))
+
+
+def _input_defaults(site: SiteSpec, doc: PlantFile) -> None:
+    """The site's own values for the inputs that no federate of the site publishes.
+
+    plant.yaml has one default for each input, for every plant that has no
+    publisher of it. The pub's is another one for the beer that leaves its cellar:
+    0 is right for `ci`, a slice in which nothing is brewed, and at the pub it
+    keeps each fermenter full after the first brew day.
+    """
+    for key, value in site.input_defaults.items():
+        where = f"input_defaults {key}"
+        publisher = key.split("/", maxsplit=1)[0]
+        if publisher in doc.federates:
+            raise PlantError(f"{where}: its federate {publisher} publishes that key")
+        readers = [
+            entry
+            for federate in doc.federates.values()
+            for entry in federate.inputs
+            if entry.key == key
+        ]
+        if not readers:
+            raise PlantError(f"{where}: no federate of the site reads that key")
+        for entry in readers:
+            entry.default = value
 
 
 def _clocks(
@@ -484,6 +513,18 @@ def _uplinks(site: SiteSpec, doc: PlantFile, wan: dict[str, Any]) -> None:
     edge.interfaces = _legs([*links, *edge.interfaces.values()])
 
 
+def _host_names(hosts: Iterable[str]) -> re.Pattern[str]:
+    """Finds the hostnames of plant.yaml that a site gives its prefix, in a text."""
+    # A name must stand alone. It does not match inside a longer word, or
+    # after the `/` of a HELICS key (`building/bas-vent.co2_ppm`).
+    names = sorted(set(hosts) - sites.SHARED_HOSTS, key=len, reverse=True)
+    return re.compile(
+        r"(?<![A-Za-z0-9_./-])("
+        + "|".join(re.escape(name) for name in names)
+        + r")(?![A-Za-z0-9_-])"
+    )
+
+
 def prose(site: SiteSpec, hosts: Iterable[str]) -> Callable[[str], str]:
     """A function that gives the hostnames in a description the site's prefix.
 
@@ -493,19 +534,38 @@ def prose(site: SiteSpec, hosts: Iterable[str]) -> Callable[[str], str]:
     a unit, the cause of an alarm, the description of a node) and for nothing
     that a program reads.
     """
-    # A name must stand alone. It does not match inside a longer word, or
-    # after the `/` of a HELICS key (`building/bas-vent.co2_ppm`).
-    names = sorted(set(hosts) - sites.SHARED_HOSTS, key=len, reverse=True)
-    token = re.compile(
-        r"(?<![A-Za-z0-9_./-])("
-        + "|".join(re.escape(name) for name in names)
-        + r")(?![A-Za-z0-9_-])"
-    )
+    token = _host_names(hosts)
 
     def stamp(text: str) -> str:
         return token.sub(lambda match: site.host(match.group(1)), text)
 
     return stamp
+
+
+def _alarm_texts(doc: PlantFile, plant_hosts: Iterable[str]) -> None:
+    """Refuse an alarm that sends somebody to a host that the site does not have.
+
+    `_names` gives that host the site's prefix too, and `cs-plc-power` then reads
+    as a PLC of the site. It runs on the names of plant.yaml, so before `_names`. A
+    description is free to name such a host: it can say what a unit is not.
+    """
+    token = _host_names(plant_hosts)
+    texts = list(doc.alarm_rationale.items())
+    texts += [
+        (f"{unit.id}.{tag.id}", alarm)
+        for area in doc.areas
+        for unit in area.units
+        for tag in unit.tags
+        for alarm in tag.alarms
+    ]
+    for name, alarm in texts:
+        for field in ALARM_TEXTS:
+            gone = sorted(set(token.findall(getattr(alarm, field) or "")) - set(doc.hosts))
+            if gone:
+                raise PlantError(
+                    f"the {field} of alarm {name} names {', '.join(gone)}, which the "
+                    "site does not have"
+                )
 
 
 def _names(site: SiteSpec, doc: PlantFile, plant_hosts: Iterable[str]) -> None:
@@ -558,7 +618,7 @@ def _names(site: SiteSpec, doc: PlantFile, plant_hosts: Iterable[str]) -> None:
             for alarm in tag.alarms
         ),
     ):
-        for field in ("cause", "consequence", "action"):
+        for field in ALARM_TEXTS:
             text: str | None = getattr(rationale, field)
             if text is not None:
                 setattr(rationale, field, stamp(text))

@@ -30,6 +30,8 @@ from plantgen.render import render_all
 
 FLEET: Path = DEFAULT_PLANT.parent / "generated" / fleet.DIRECTORY
 CODES: list[str] = ["fr", "ep", "cs", "fc"]
+#: What the pub pours from its serving tank (sites.yaml, `input_defaults` of `fc`).
+PUB_DRAW_GPM: float = 0.18
 #: The five federate keys of plant.yaml that a slice does not get.
 CELLAR_OUTPUTS: set[str] = {"cellar/co2.draw_slpm", "cellar/beer.supply_psia"}
 CELLAR_INPUTS: set[str] = {
@@ -229,20 +231,54 @@ def test_the_brewpub_has_three_plcs_on_one_flat_network(
     }
 
 
-def test_a_site_without_an_area_takes_the_defaults_of_its_federate(
+def test_an_input_that_nobody_publishes_at_a_site_has_a_value_chosen_for_it(
     site_files: dict[str, dict[str, str]],
 ) -> None:
-    """No packaging at `fc`: nobody draws beer. No power at `cs`: the buses are live."""
-    fc, cs = _helics(site_files["fc"]), _helics(site_files["cs"])
-    assert fc["federates"]["cellar"]["input_defaults"] == {
-        "packaging/beer.draw_gpm": 0.0,
-        "power/bus.mcc1.energized": 1.0,
+    """No packaging at `fc`: the pub pours its beer, and no hall uses compressed air.
+    No power at `cs` and `fc`: the buses are live.
+
+    The list is whole, so another constant in place of a federate is a decision."""
+    buses: dict[str, set[str]] = {}
+    chosen: dict[str, dict[str, float]] = {}
+    for code, files in site_files.items():
+        for name, federate in _helics(files)["federates"].items():
+            for key, value in federate["input_defaults"].items():
+                if key.startswith("power/bus."):
+                    assert value == 1.0, (code, name, key)
+                    buses.setdefault(code, set()).add(name)
+                else:
+                    chosen.setdefault(code, {})[f"{name}: {key}"] = value
+    assert buses == {
+        "cs": {"cellar", "brewhouse", "utilities", "packaging", "building"},
+        "fc": {"cellar", "brewhouse", "utilities", "building"},
     }
-    assert fc["federates"]["utilities"]["input_defaults"]["power/bus.msb.energized"]
-    assert "packaging" in cs["federates"] and "power" not in cs["federates"]
-    assert cs["federates"]["packaging"]["input_defaults"] == {
-        "power/bus.pkg.energized": 1.0
+    assert chosen == {
+        "fc": {
+            "cellar: packaging/beer.draw_gpm": PUB_DRAW_GPM,
+            "utilities: packaging/air.demand_scfm": 0.0,
+            "utilities: packaging/co2.draw_slpm": 0.0,
+            "building: packaging/co2.draw_slpm": 0.0,
+        }
     }
+
+
+def test_a_site_gives_no_value_to_an_input_that_has_a_publisher_or_no_reader(
+    plant_file: PlantFile, specs: dict[str, sites.SiteSpec], wan: dict[str, Any]
+) -> None:
+    published = "its federate packaging publishes that key"
+    unread = "no federate of the site reads that key"
+    for code, key, reason in (
+        ("fr", "packaging/beer.draw_gpm", published),
+        ("cs", "packaging/beer.draw_gpm", published),
+        ("fc", "packaging/beer.draw_gph", unread),
+        # The bus of the packaging hall, which only the packaging federate follows.
+        ("fc", "power/bus.pkg.energized", unread),
+    ):
+        site = specs[code].model_copy(update={"input_defaults": {key: 0.2}})
+        with pytest.raises(
+            PlantError, match=f"site {code}: input_defaults {key}: {reason}"
+        ):
+            fleet.site_plant(site, plant_file, wan)
 
 
 def test_the_networks_of_each_layout(plants: dict[str, Plant]) -> None:
@@ -592,6 +628,28 @@ def test_the_edge_and_the_office_pc_follow_a_server_of_the_internet(
     assert entries["fc-plc-cellar"] == {"client": "chrony"}
 
 
+def test_soh_looks_for_the_daemon_of_every_time_server_of_a_site(
+    site_files: dict[str, dict[str, str]],
+) -> None:
+    """The check follows `time_server`: at the pub it is on the SCADA host."""
+    found: dict[str, dict[str, list[str]]] = {}
+    for code, files in site_files.items():
+        soh = yaml.safe_load(files["phenix/soh.yaml"])["metadata"]
+        for host in yaml.safe_load(files["phenix/ntp.yaml"])["hosts"]:
+            daemon = host["metadata"].get("server")
+            if daemon is not None:
+                patterns = soh["hostProcesses"][host["hostname"]]
+                assert patterns.count(daemon) == 1, host["hostname"]
+                found.setdefault(code, {})[host["hostname"]] = patterns
+    assert {code: set(hosts) for code, hosts in found.items()} == {
+        "fr": {"fr-ot-svc", "fr-sim-ctl"},
+        "ep": {"ep-ot-svc", "ep-sim-ctl"},
+        "cs": {"cs-ot-svc", "cs-sim-ctl"},
+        "fc": {"fc-scada-fuxa", "fc-sim-ctl"},
+    }
+    assert found["fc"]["fc-scada-fuxa"] == ["^FUXA", "chronyd"]
+
+
 def _ntp_errors(doc: PlantFile) -> list[str]:
     plant = expand(doc, "fc")
     return checks.ntp_hosts(plant, allocate(plant))
@@ -831,6 +889,39 @@ def test_a_site_refuses_a_hostname_that_it_cannot_see(
         fleet.site_plant(specs["ep"], plant, wan)
 
 
+@pytest.mark.parametrize("code", CODES)
+def test_an_alarm_sends_nobody_to_a_host_that_the_site_does_not_have(
+    code: str,
+    plant_file: PlantFile,
+    specs: dict[str, sites.SiteSpec],
+    site_files: dict[str, dict[str, str]],
+) -> None:
+    """The low steam pressure at `cs` said that `cs-plc-power` closes the feeder."""
+    absent = set(plant_file.hosts) - set(specs[code].hosts(plant_file))
+    for alarm in json.loads(site_files[code]["alarms.json"])["alarms"]:
+        text = " ".join(alarm[field] for field in ("cause", "consequence", "action"))
+        names = {f"{code}-{name}" for name in absent} & set(re.findall(r"[\w-]+", text))
+        assert not names, alarm["name"]
+
+
+def test_an_alarm_text_that_names_a_host_the_site_lacks_is_refused(
+    whole_plant: dict[str, Any],
+    specs: dict[str, sites.SiteSpec],
+    wan: dict[str, Any],
+) -> None:
+    data = _changed(whole_plant)
+    rationale = data["alarm_rationale"]["steam-pressure-low"]
+    rationale["action"] = "Wait: plc-power closes the feeder again"
+    plant = PlantFile.model_validate(data)
+    assert fleet.site_plant(specs["ep"], plant, wan).alarm_rationale
+    with pytest.raises(
+        PlantError,
+        match=r"site cs: the action of alarm steam-pressure-low names plc-power, "
+        "which the site does not have",
+    ):
+        fleet.site_plant(specs["cs"], plant, wan)
+
+
 def test_a_site_needs_the_variant_of_the_whole_plant(
     whole_plant: dict[str, Any],
     specs: dict[str, sites.SiteSpec],
@@ -935,8 +1026,10 @@ def test_one_variant_alone_writes_no_site(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["--variant", "ci", "--out", str(tmp_path / "ci")]) == 0
-    printed = capsys.readouterr().out
+    # The name of the test's own directory can hold the word.
+    printed = capsys.readouterr().out.replace(str(tmp_path), "")
     assert printed.count("wrote") == 1 and fleet.DIRECTORY not in printed
+    assert [path.name for path in tmp_path.iterdir()] == ["ci"]
 
 
 def _tree(tmp_path: Path) -> Path:

@@ -79,13 +79,15 @@ if [ -f "$RIDGELINE" ]; then
   python3 -I "${LIB}/cm_vendor_sql.py" --env "$RIDGELINE" \
     | docker exec -i postgres psql -v ON_ERROR_STOP=1 --quiet -U guacamole_user -d guacamole_db
 else
-  log "no ${RIDGELINE}: no vendor account (only the app's cmadmin can sign in)"
+  log "no ${RIDGELINE}: no vendor account"
 fi
 
 if [ -f "$STAFF" ]; then
   log "creating the named accounts of the company's staff"
   python3 -I "${LIB}/cm_staff_sql.py" --env "$STAFF" \
     | docker exec -i postgres psql -v ON_ERROR_STOP=1 --quiet -U guacamole_user -d guacamole_db
+elif [ ! -f "$RIDGELINE" ]; then
+  log "no ${STAFF} either: only the app's cmadmin can sign in"
 fi
 
 log "starting guacd, the web application, and the proxy"

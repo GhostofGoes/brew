@@ -164,15 +164,23 @@ def reachability(plant: Plant, alloc: Allocation) -> list[dict[str, Any]]:
 
 
 def _profile(plant: Plant, host: Host) -> SohProfile:
+    """What SoH looks for on a host: the profile of its role, and its own.
+
+    On a time server it also looks for the NTP daemon. That one comes from the
+    variant's ``ntp`` hosts, because a site can name another server
+    (``time_server`` in sites.yaml) and no flow tests UDP 123.
+    """
     soh = plant.file.soh
     if soh is None:
         return SohProfile()
     base = soh.profiles.get(host.role, SohProfile())
-    extra = soh.host_profiles.get(host.name)
-    if extra is None:
-        return base
+    extra = soh.host_profiles.get(host.name, SohProfile())
+    processes = [*base.processes, *extra.processes]
+    clock = plant.ntp_entry(host.name)
+    if clock is not None and clock.server and clock.server not in processes:
+        processes.append(clock.server)
     return SohProfile(
-        processes=[*base.processes, *extra.processes],
+        processes=processes,
         listeners=[*base.listeners, *extra.listeners],
         containers=[*base.containers, *extra.containers],
     )

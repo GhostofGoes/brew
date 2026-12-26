@@ -3,11 +3,14 @@ where, with which factors, and where the evidence goes."""
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 from soc_paths import INJECTS
@@ -33,6 +36,40 @@ def test_a_login_event_has_the_address_of_the_client() -> None:
     assert WEB["REMOTE_IP_VALVE_ENABLED"] == "true"
     proxies = re.compile(WEB["REMOTE_IP_VALVE_INTERNAL_PROXIES"])
     assert proxies.fullmatch("172.18.0.5") and not proxies.fullmatch("10.99.0.2")
+
+
+@pytest.mark.parametrize(
+    ("rosters", "said"),
+    [
+        (("ridgeline.env",), ["creating the vendor technicians' named accounts"]),
+        (("staff.env",), ["no {etc}/ridgeline.env: no vendor account", "creating the named accounts of the company's staff"]),
+        ((), ["no {etc}/ridgeline.env: no vendor account", "no {etc}/staff.env either: only the app's cmadmin can sign in"]),
+    ],
+    ids=["the vendor's", "the staff's", "none"],
+)
+def test_the_start_says_who_can_sign_in(tmp_path: Path, rosters: tuple[str, ...], said: list[str]) -> None:
+    """The start script on stand-ins for docker and openssl: what it writes to the journal
+    about the accounts is true at a jump host of the vendor, of the staff, and of nobody."""
+    etc, bin_dir = tmp_path / "etc", tmp_path / "bin"
+    (etc / "guacamole-tls").mkdir(parents=True)
+    (etc / "guacamole-tls/server.key").write_text("key\n")
+    bin_dir.mkdir()
+    (bin_dir / "openssl").write_text("#!/bin/sh\necho 00\n")
+    (bin_dir / "docker").write_text('#!/bin/sh\ncase "$1" in inspect) echo healthy ;; exec) cat > /dev/null ;; esac\n')
+    for name in ("docker", "openssl"):
+        (bin_dir / name).chmod(0o755)
+    for name in rosters:
+        source = INJECTS / ("fleet/ep/guacamole" if name == "staff.env" else "guacamole") / name
+        (etc / name).write_text(source.read_text())
+    script = (GUACAMOLE / "cm-guacamole-start").read_text()
+    for name, path in (("DIR=/opt/cherrymountain/guacamole", tmp_path), ("ETC=/etc/cherrymountain", etc), ("LIB=/usr/local/lib/cm-guacamole", GUACAMOLE)):
+        assert script.count(f"\n{name}\n") == 1
+        script = script.replace(f"\n{name}\n", f"\n{name.partition('=')[0]}={path}\n")
+    ran = subprocess.run(["bash", "-c", script], env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}, capture_output=True, text=True, check=False, timeout=60)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    lines = [line.removeprefix("cm-guacamole-start: ") for line in ran.stdout.splitlines()]
+    about = [line for line in lines if "account" in line or "sign in" in line]
+    assert about == [line.format(etc=etc) for line in said]
 
 
 def test_mfa_is_on_when_the_settings_file_does_not_say() -> None:

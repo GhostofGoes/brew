@@ -18,6 +18,8 @@ from cherrymountain_sim.federate import CellarFederate, HelicsConfig, build
 HELICS_JSON: Path = (
     Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "ci" / "helics.json"
 )
+#: Every variant and every site of the fleet: directories of plant/generated.
+PLANTS: list[str] = ["ci", "lite", "full", "fleet/fr", "fleet/ep", "fleet/cs", "fleet/fc"]
 
 
 @pytest.fixture
@@ -140,7 +142,7 @@ def test_initial_state_from_config(fed: CellarFederate) -> None:
     assert fvs["FV101"].gravity_plato > fvs["FV102"].gravity_plato
 
 
-@pytest.mark.parametrize("variant", ["ci", "lite", "full"])
+@pytest.mark.parametrize("variant", PLANTS)
 def test_the_vessels_start_as_the_design_says(variant: str) -> None:
     """The start table of DESIGN.md 9.4. The beer past its crash age fermented warm:
     its whole history was run at the crash temperature, which left 35 g/L of ethanol
@@ -168,7 +170,7 @@ def unread(given: dict[str, Any], used: dict[str, Any], path: str = "") -> Itera
             yield from unread(value, used[key], f"{path}{key}.")
 
 
-@pytest.mark.parametrize("variant", ["ci", "full", "lite"])
+@pytest.mark.parametrize("variant", PLANTS)
 def test_every_subscription_is_one_the_federate_knows(
     variant: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -182,7 +184,7 @@ def test_every_subscription_is_one_the_federate_knows(
     assert [r.getMessage() for r in caplog.records if "unknown" in r.getMessage()] == []
 
 
-@pytest.mark.parametrize("variant", ["ci", "full", "lite"])
+@pytest.mark.parametrize("variant", PLANTS)
 def test_every_sim_setting_of_plant_yaml_is_one_the_federate_reads(variant: str) -> None:
     """A federate ignores a setting it does not know, because an older cm-sim image
     must run a newer helics.json. So a misspelled one leaves the model on its default,

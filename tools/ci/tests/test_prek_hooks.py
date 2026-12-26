@@ -34,6 +34,8 @@ READERS: dict[str, tuple[str, ...]] = {
     # test_plcbuild.py assembles the PLC programs.
     "plc/common/plcbuild.py": ("cm-netcheck-tests", "cm-sim-tests", "cm-fuxa-batch-tests", "cm-app-tests"),
     "plc/plc-cellar/plc-cellar-plant.st": ("cm-soc-tests", "cm-netcheck-tests"),
+    # A mark on the Power screen has the demand limit that this program starts with.
+    "plc/plc-power/plc-power.st": ("cm-sim-tests", "cm-fuxa-batch-tests"),
     # The injected files, which sync.py and the image checks read as a whole.
     "topology/phenix-injects/malcolm/zeek/cherrymountain.zeek": ("cm-netcheck-tests", "cm-soc-tests"),
     "topology/phenix-injects/ot-svc/dnsmasq-plant.conf": ("cm-netcheck-tests", "cm-soc-tests"),
@@ -47,10 +49,40 @@ READERS: dict[str, tuple[str, ...]] = {
         "cm-soc-tests",
         "cm-app-tests",
     ),
-    "topology/phenix.yml": ("cm-netcheck-tests", "cm-app-tests"),
+    "topology/phenix.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests"),
+    # A test of the packaging program takes the plant's own values from it.
+    "topology/plant/plant.yaml": ("cm-plantgen-tests", "cm-sim-tests"),
+    # The fleet: its model, its WAN, what the generators make of them, and the spikes that
+    # they are compared with. plantgen takes the hosts of a site from the core topology.
+    "topology/plant/sites.yaml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests"),
+    "topology/wan/wan.yaml": ("cm-plantgen-tests", "cm-wangen-tests", "cm-netcheck-tests", "cm-app-tests"),
+    "topology/phenix-configs/topology-core.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests"),
+    # plantgen takes the hosts of the security team and of the remote access from these two.
+    "topology/phenix-configs/topology-soc.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-soc-tests"),
+    "topology/phenix-configs/topology-remote-access.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-soc-tests"),
+    "topology/phenix-configs/topology-site-fc.yml": ("cm-plantgen-tests", "cm-netcheck-tests"),
+    # The VyOS job gives the name service of the site's edge to its router.
+    "topology/phenix-configs/scenario-site-fc.yml": ("cm-wangen-tests", "cm-plantgen-tests", "cm-netcheck-tests"),
+    "topology/phenix-site-fc.yml": ("cm-plantgen-tests", "cm-netcheck-tests"),
+    "topology/phenix-wan.yml": ("cm-plantgen-tests", "cm-wangen-tests"),
+    "topology/phenix-injects/docker/cm-load-images": ("cm-plantgen-tests", "cm-netcheck-tests"),
+    "topology/phenix-injects/sensor/cm-sensor.env": ("cm-plantgen-tests", "cm-soc-tests"),
+    "topology/plant/generated/fleet/fc/helics.json": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-sim-tests"),
+    "topology/plant/generated/fleet/fc/tags.json": ("cm-fuxa-batch-tests", "cm-app-tests"),
+    "spikes/site-profiles/profiles.py": ("cm-plantgen-tests",),
+    "spikes/wan-bgp/netns_lab.py": ("cm-wangen-tests",),
+    # The driver of the VyOS job, and what it imports, applies, and runs in. It runs by hand only.
+    "spikes/wan-bgp/vyos_ci.py": ("cm-wangen-tests",),
+    "spikes/wan-bgp/patches/vrouter-bgp.brew.patch": ("cm-wangen-tests",),
+    "spikes/wan-bgp/vyos-sketch/fc-fw-edge.set": ("cm-wangen-tests",),
+    "spikes/ci/vmlab.py": ("cm-wangen-tests", "cm-ci-tests"),
+    "topology/tools/plantgen/plantgen/wgkeys.py": ("cm-wangen-tests", "cm-plantgen-tests"),
+    ".github/workflows/spikes.yml": ("cm-wangen-tests", "cm-ci-tests"),
     "topology/plant/generated/full/registers.json": ("cm-soc-tests", "cm-sim-tests", "cm-fuxa-batch-tests"),
     # The browser test shows the plant of the offline harness, not a recorded one.
     "topology/plant/generated/full/helics.json": ("cm-sim-tests", "cm-viz-tests", "cm-viz-browser-tests"),
+    # The hand-written health checks of the sites, whose scripts the SOC suite runs.
+    "topology/plant/soh/site.yaml": ("cm-soc-tests", "cm-netcheck-tests"),
     "topology/recipes/fire-of-the-phenix.json": (
         "cm-plantgen-tests",
         "cm-sim-tests",
@@ -72,8 +104,9 @@ READERS: dict[str, tuple[str, ...]] = {
     "apps/cherrymountain_apps/cherrymountain/tests/fixtures/app-full.yml": ("cm-plantgen-tests",),
     "tests/integration/render_otsim.py": ("cm-app-tests",),
     "USER_GUIDE.md": ("cm-soc-tests", "cm-app-tests"),
-    # The rules that this file and its neighbors check, and the pins of the SOC suite.
-    "prek.toml": ("cm-ci-tests", "cm-soc-tests"),
+    # The rules that this file and its neighbors check, the pins of the SOC suite, and the
+    # hook that runs sync.py.
+    "prek.toml": ("cm-ci-tests", "cm-soc-tests", "cm-netcheck-tests"),
     "ty.toml": ("cm-ci-tests",),
     ".devcontainer/run.sh": ("cm-ci-tests",),
     # test_image_packages.py compares its Node and Docker CLI with those of the images.

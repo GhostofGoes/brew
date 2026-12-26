@@ -85,7 +85,9 @@ def generate_site_set(
         files = render_checked(expanded)
     except PlantError as exc:
         raise PlantError(f"site {site.code}: {exc}") from exc
-    config = topology.site_topology(site, plant, expanded.file, sources.nodes)
+    config = topology.site_topology(
+        site, plant, expanded.file, sources.nodes, sources.wan
+    )
     nodes: list[dict[str, Any]] = config["spec"]["nodes"]
     copies = injects.site_files(site, expanded, nodes, sources.injects)
     for path, text in copies.items():
@@ -94,7 +96,7 @@ def generate_site_set(
         interface["vlan"]
         for node in nodes
         for interface in node["network"]["interfaces"]
-    }
+    } | workflow.mirror_vlans(site)
     # The fleet is one experiment: the site's IDs must fit those of the WAN.
     ids = workflow.vlan_ids(site, aliases, sources.vlan_ids, sources.wan)
     clashes = workflow.fleet_problems({site.code: ids}, sources.wan_ids)

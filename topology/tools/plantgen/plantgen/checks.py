@@ -17,8 +17,6 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable
 from typing import Any, get_args
 
-import yaml
-
 from plantgen.allocate import (
     FUXA_MEMADDRESS,
     MASTER_FC,
@@ -44,6 +42,7 @@ from plantgen.model import (
     PlantFile,
     Tag,
     is_analog,
+    load_yaml,
 )
 
 #: modbus_master function code -> ot-sim space.
@@ -492,7 +491,7 @@ def otsim_agrees(plant: Plant, alloc: Allocation, files: dict[str, str]) -> list
     """The ot-sim app counts the points of the rendered app block, in the order in which
     the block has them, as the map does. The ci slice test runs it that way. phenix
     changes the order of the points, and the ``cherrymountain`` app corrects that."""
-    app = yaml.safe_load(files["phenix/ot-sim.yaml"])
+    app = load_yaml(files["phenix/ot-sim.yaml"])
     infra = app["metadata"]["infrastructures"][app["metadata"]["infrastructure"]]
     expected = {
         (t.device.name, t.point): alloc.tags[t.name]

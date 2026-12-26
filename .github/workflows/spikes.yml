@@ -21,8 +21,8 @@ on:
         description: >-
           Spikes to run, space-separated: vyos-ipsec bbmd-netns bbmd-vyos
           autotunnel serial serial-pr130 malcolm-docker malcolm-mirror
-          wan-bgp-vyos (empty runs all but serial-pr130 and wan-bgp-vyos, whose
-          patches need an older phenix-ref)
+          wan-bgp-vyos (empty runs all but serial-pr130, whose patch needs an
+          older phenix-ref, and wan-bgp-vyos, which takes about an hour)
         type: string
         default: ''
       phenix-ref:
@@ -97,10 +97,9 @@ jobs:
           SPIKES: ${{ inputs.spikes }}
         run: |
           set -euo pipefail
-          # serial-pr130 and wan-bgp-vyos run only when they are named: their
-          # patches do not apply to the current phenix (spikes/serial/README.md). What
-          # the patch of wan-bgp-vyos adds is also the pull request
-          # GhostofGoes/sceptre-phenix#27.
+          # serial-pr130 and wan-bgp-vyos run only when they are named. The patch of
+          # serial-pr130 does not apply to the current phenix (spikes/serial/README.md).
+          # wan-bgp-vyos takes three runners for about an hour.
           default='vyos-ipsec bbmd-netns bbmd-vyos autotunnel serial malcolm-docker malcolm-mirror'
           all="$default serial-pr130 wan-bgp-vyos"
           read -r -a want <<<"${SPIKES:-$default}"
@@ -391,24 +390,27 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # topology/tools/plantgen/plantgen has wgkeys.py, which derives the tunnels' keys.
+          # topology/tools/plantgen/plantgen has wgkeys.py, which derives the tunnels' keys, and
+          # topology/phenix-configs has the scenario with the name service of the site's edge.
           sparse-checkout: |
             .github/actions
             spikes
             topology/tools/plantgen/plantgen
             tools/wangen/wangen
             topology/wan
+            topology/phenix-configs
           persist-credentials: false
 
       # phenix's vrouter app with a `bgp` block, which carries BGP, BFD and the routing policy,
       # and a `config` list of VyOS commands, which carries the tunnels and what else the app
-      # cannot render. The patch is for the fork's branch.
+      # cannot render. The patch is GhostofGoes/sceptre-phenix#27 for the branch brew, which the
+      # range runs on. Remove it when that branch has the pull request.
       - name: Set up the lab with the vrouter bgp block and config list
         uses: ./.github/actions/cm-lab
         with:
           phenix-repository: ${{ env.PHENIX_REPOSITORY }}
           phenix-ref: ${{ needs.plan.outputs.phenix-ref }}
-          phenix-patch: spikes/wan-bgp/patches/vrouter-bgp.ci-e2e-minimega.patch
+          phenix-patch: spikes/wan-bgp/patches/vrouter-bgp.brew.patch
           images: cm-spike|vyos
 
       - name: Run the spike
