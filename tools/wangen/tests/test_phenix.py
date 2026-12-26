@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from wangen import bgp, cli, keys, model, phenix, vyos
 
@@ -31,8 +32,19 @@ def test_the_variant_has_every_router_and_one_host_for_each_lan() -> None:
     routers = [name for name, node in found.items() if node["type"] == "Router"]
     assert routers == [router.name for router in model.ROUTERS]
     assert [name for name in found if name not in routers] == [lan.host for lan in model.LANS]
-    assert sum(node["hardware"]["vcpus"] for node in found.values()) == 25
+    assert sum(node["hardware"]["vcpus"] for node in found.values()) == 15
     assert sum(node["hardware"]["memory"] for node in found.values()) == 25 * 1024
+    assert "# 15 VMs, 15 vCPUs, 25 GB." in phenix.render("topology")
+
+
+@pytest.mark.parametrize("name", ["fr-fw-edge", "fc-fw-edge", "ep-fw-edge", "cs-fw-edge"])
+def test_an_edge_has_the_size_of_the_sites_own_edge(name: str) -> None:
+    """The BFD interval depends on it: a router that waits for a CPU drops its sessions."""
+    path = cli.ROOT / "topology" / "phenix-configs" / f"topology-site-{model.BY_NAME[name].short}.yml"
+    site = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["nodes"]
+    (there,) = [node["hardware"] for node in site if node["general"]["hostname"] == name]
+    here = nodes()[name]["hardware"]
+    assert (here["vcpus"], here["memory"]) == (there["vcpus"], there["memory"])
 
 
 def test_a_routers_interfaces_are_the_ones_its_list_configures() -> None:
