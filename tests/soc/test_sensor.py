@@ -407,7 +407,7 @@ def test_the_viewer_answers_malcolm_only_and_the_mirror_takes_gre_only(tmp_path:
     result, ruleset = acl(tmp_path, FAKE_IP=ADDRESSES)
     assert result.returncode == 0, result.stdout + result.stderr
     rules = [line.strip() for line in ruleset.splitlines()]
-    # Arkime's viewer trusts a header for the user's name: only Malcolm may reach it.
+    # Every sensor has the secret that Arkime's viewer takes, so only Malcolm may reach it.
     assert f'iifname "ens1" tcp dport {VIEWER_PORT} ip saddr != 10.40.10.10 counter drop' in rules
     assert f'iifname "ens1" meta nfproto ipv6 tcp dport {VIEWER_PORT} counter drop' in rules
     # The order decides: the viewer's two rules stand before the interface's accept.
