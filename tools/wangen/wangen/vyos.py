@@ -25,6 +25,8 @@ On top of the spike's lists (PLANS.md section 4.5, "What V2 still needs"):
 * The head office takes each ISP's routes and not only the default route, so
   that a tunnel's packets return through the ISP of the site's uplink
   (`internet_routes`).
+* An edge takes for itself from its ISP links only its tunnels, the answers to
+  its own packets, ICMP, and the BGP and BFD of the ISP (`uplink_filter`).
 
 The spike's VyOS job commits these lists too, with the four routers of its
 reduced lab.
@@ -400,6 +402,75 @@ def tunnel_source_filter(router: lab.Router, kind: str) -> list[str]:
     return lines
 
 
+#: The first rule of the filter on an edge's ISP links, in the input chain, and
+#: its last rule, which drops. The source filter has the rules from 100, and
+#: phenix writes no rule of that chain.
+UPLINK_FILTER_RULE: int = 300
+UPLINK_FILTER_DROP: int = 399
+
+
+def uplink_filter(router: lab.Router, kind: str) -> list[str]:
+    """What an edge takes for itself from its ISP links. The rest is dropped and logged.
+
+    The rulesets and the source filter leave these packets alone: a ruleset
+    covers what the edge forwards, and the source filter what a tunnel delivers.
+    Without this filter, every host on the internet reaches each service of the
+    edge, such as the BGP port, which FRR opens on every address.
+
+    Accepted, in this order: the answers to what the edge itself sent, ICMP (the
+    failover check pings the gateways), the tunnels from the far ends that
+    wan.yaml gives, and, on a link with BGP or BFD, those two from the address of
+    the ISP. BFD needs a rule of its own: each end sends from a port of its own,
+    so the packets of the ISP answer nothing. IKE and ESP need one too, because
+    either end can send first after a restart.
+
+    A WireGuard tunnel has a fixed port at the head office only. A site takes the
+    packets that come from that port.
+
+    `fr` needs one more accept when the utility's router gets its IPsec tunnel to
+    the edge (PLANS.md 4.6).
+    """
+    tunnels = [tunnel for tunnel in lab.TUNNELS if router.name in (tunnel.hub, tunnel.site)]
+    at_hub = router.name == lab.HUB
+    far_ends = (
+        [lab.peer_of(lab.link_of(tunnel.site, tunnel.via), tunnel.site)[2] for tunnel in tunnels]
+        if at_hub
+        else [lab.HUB_ENDPOINT]
+    )
+    links = uplinks(router)
+    any_link, far_end = "inbound-interface group ISP-LINKS", "source group network-group TUNNEL-ENDS"
+    accepts: list[list[str]] = [
+        [any_link, "state established", "state related"],
+        [any_link, "protocol icmp"],
+    ]
+    if kind == lab.VTI:
+        accepts += [
+            [any_link, far_end, "protocol udp", "destination port 500,4500"],
+            [any_link, far_end, "protocol esp"],
+        ]
+    else:
+        ports = ",".join(str(tunnel.port) for tunnel in tunnels)
+        accepts.append([any_link, far_end, "protocol udp", f"{'destination' if at_hub else 'source'} port {ports}"])
+    for eth, link, _isp, gateway, _own in links:
+        if link.relation == "static":
+            continue
+        isp = [f"inbound-interface name {eth}", f"source address {gateway}"]
+        accepts.append([*isp, "protocol tcp", "destination port 179"])
+        if link.bfd:
+            accepts.append([*isp, "protocol udp", "destination port 3784-3785"])
+    lines = [f"set firewall group interface-group ISP-LINKS interface {eth}" for eth, *_rest in links]
+    lines += [f"set firewall group network-group TUNNEL-ENDS network {address}/32" for address in far_ends]
+    base = "set firewall ipv4 input filter rule"
+    for rule, matches in enumerate(accepts, start=UPLINK_FILTER_RULE):
+        lines += [f"{base} {rule} action accept", *(f"{base} {rule} {match}" for match in matches)]
+    return [
+        *lines,
+        f"{base} {UPLINK_FILTER_DROP} action drop",
+        f"{base} {UPLINK_FILTER_DROP} {any_link}",
+        f"{base} {UPLINK_FILTER_DROP} log",
+    ]
+
+
 def internet_nat(router: lab.Router) -> list[str]:
     """Private addresses that leave through an uplink get a public source.
 
@@ -645,6 +716,7 @@ def sketch(
         lines += internet_nat(router)
         if hub:
             lines += tunnel_source_filter(router, kind)
+        lines += uplink_filter(router, kind)
     if tunnel_ruleset_name:
         lines += tunnel_ruleset(router, kind, tunnel_ruleset_name)
     return lines
