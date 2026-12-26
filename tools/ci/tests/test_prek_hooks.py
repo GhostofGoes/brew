@@ -50,6 +50,8 @@ READERS: dict[str, tuple[str, ...]] = {
         "cm-app-tests",
     ),
     "topology/phenix.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests"),
+    # A test of the packaging program takes the plant's own values from it.
+    "topology/plant/plant.yaml": ("cm-plantgen-tests", "cm-sim-tests"),
     # The fleet: its model, its WAN, what the generators make of them, and the spikes that
     # they are compared with. plantgen takes the hosts of a site from the core topology.
     "topology/plant/sites.yaml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests"),
