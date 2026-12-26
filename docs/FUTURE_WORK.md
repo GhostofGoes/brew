@@ -386,7 +386,9 @@ These are open too:
 - **phenix `ot-sim` app:** render the `telnet` module, which the
   `cherrymountain` app injects today, and let a FEP serve a choice of its upstream
   registers. Today it serves all, and the `cherrymountain` app takes out the ones
-  that are not the utility's.
+  that are not the utility's. Also let a point name its Modbus register and its DNP3
+  index. The app counts them in the order of the keys, which phenix sorts, and the
+  `cherrymountain` app corrects the numbers ([§12.3](DESIGN.md#123-ot-sim-field-devices)).
 - **HELICS: a federate that comes back.** Release 3.6.1 lets nobody join a
   federation that executes, so one lost federate or I/O module costs a new federation
   of all of them. `cm-federation` forms it by itself, with a pause of about half a minute

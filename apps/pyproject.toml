@@ -1,4 +1,4 @@
-# The CherryMountain Brewery phenix user app and SCORCH components
+# The CherryMountain Brewery phenix user app and SCORCH component
 # (DESIGN.md 16). They run inside the phenix container, which already ships
 # phenix-apps (AppBase, ComponentBase) and its dependencies; the Dockerfile
 # next to this file installs this package on top.

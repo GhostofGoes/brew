@@ -1831,8 +1831,8 @@ Modbus register behind the point, raw = value × 10^scale, and not of the DNP3 v
 - **The brewery's own commands are not in the map.** The trips of 52-M and of the
   three feeders (BO 0 to 3), the site's enable of the battery (BO 6), and
   plc-power's setpoints for the PV and the battery (AO 0 and 2) are missing from the
-  table. Their numbers stay free, because the phenix `ot-sim` app counts every
-  register of the devices, and the utility's points keep theirs. An output is in
+  table. Their numbers stay free: plantgen counts every register of the devices, and
+  the utility's points keep theirs. An output is in
   the map only when `plant.yaml` gives it to the gateway (`written_by: rtu-der`).
   The others are in neither the outstation nor the gateway's Modbus clients, so no
   DNP3 command operates them, whoever sends it ([§12.3](#123-ot-sim-field-devices)).
@@ -3813,8 +3813,17 @@ routed but ignored, and the start view opens instead.
   - Every device is HELICS-backed, which the app requires for fd-servers.
   - The app gives a FEP and its DNP3 master every register of the devices behind
     it. The `cherrymountain` app takes the ones out that are not in plantgen's
-    `dnp3/rtu-der.json` ([§7.5](#75-utility-der-link)). If the ot-sim app numbers
-    a point otherwise than that file, the start fails.
+    `dnp3/rtu-der.json` ([§7.5](#75-utility-der-link)). If a point of that file is
+    missing, the start fails.
+  - The app counts the points of a device in the order of the scenario's keys, and
+    gives a register or an index no other number. phenix hands it the keys in
+    alphabetical order, as Go writes a map. plantgen counts in the order of
+    `plant.yaml`, and the PLCs poll by its numbers. So the `cherrymountain` app puts
+    plantgen's number on every Modbus register and DNP3 point
+    ([§12.5](#125-addressing-conventions-high-off-by-one-risk)). Without it, the PLC
+    would read the gravity of a fermenter as its pressure: the configs that the ot-sim
+    app wrote in a dry run on 2026-12-26 had the two swapped
+    ([§17](#17-testing-and-validation)). No PLC polled them.
 - **Local logic.** OEM-style logic is meant to run in each device's ot-sim
   `logic` module:
   - glycol-chiller compressor staging
@@ -3902,7 +3911,7 @@ routed but ignored, and the start view opens instead.
 
 | Component | Convention |
 |---|---|
-| ot-sim (phenix app) | Literal register numbers: coils from 1, discrete inputs from 10001, input registers from 30001, holding registers from 40001. ot-sim stores and matches the literal number the app assigns, so the first input register is read with FC4 at 30001. Analog points must set `data-type: uint16`, because the app defaults to int32 (two registers); plantgen emits it |
+| ot-sim (phenix app) | Literal register numbers: coils from 1, discrete inputs from 10001, input registers from 30001, holding registers from 40001. ot-sim stores and matches the literal number in its config, so the first input register is read with FC4 at 30001. The number is plantgen's, which the `cherrymountain` app puts into the config ([§12.3](#123-ot-sim-field-devices)). Analog points must set `data-type: uint16`, because the app defaults to int32 (two registers); plantgen emits it |
 | OpenPLC v4 `modbus_master` | Its own JSON config of start addresses and sizes per device |
 | OpenPLC v4 modbus_slave (4.3.2) | Coils are %QX bits from 0 (then %MX). Discrete inputs are %IX. Input registers are %IW only, from 0. Holding registers are segmented back to back: %QW (qw_count), then %MW, then %MD (2 registers each), then %ML (4 each). %MWn is at holding qw_count + n (for plc-cellar, %MW0 = holding 106 in full and lite, 104 in ci). Each count is clamped to the program's own image table (highest located index + 1), and a segment's start moves when an earlier count changes. plantgen writes tight counts as an explicit buffer_mapping, so nothing is clamped. v3 map for reference only: %QW 0–1023, %MW 1024–2047 |
 | FUXA Modbus | `memaddress` area (0, 100000, 300000, 400000) plus a **1-based** `address` (FUXA subtracts 1) |
@@ -5642,7 +5651,7 @@ Grafana's own logo.
 
 | Item | Where | Purpose |
 |---|---|---|
-| `phenix-app-cherrymountain` | `apps/` (Python `AppBase`, `pyproject.toml`; Dockerfile `FROM` the image that the fork's branch `brew` publishes, pinned by digest; the `PHENIX_IMAGE` build argument names another base). Built, every stage but phenix's post-launch, where it has nothing to do | **configure:** validate `plant.yaml` against the topology; emit `sohProfile`s. **pre-start:** render and inject the OpenPLC `opcua` and `s7comm` plugin configs (derived from the compiled program's debug map; plantgen supplies the Modbus ones) and boot scripts, the FUXA project and `mysettings.json`, Telegraf/Grafana/Mosquitto/InfluxDB provisioning, HELICS federate configs for sim nodes, HMI kiosk URLs and the kiosks' sign-in (the operator password, to the HMI hosts only), Guacamole connections, Wazuh enrollment, the FUXA operator password and the Malcolm and Wazuh web passwords, nftables MGMT policy, and for the ot-sim devices what the `ot-sim` app cannot render: the telnet module, and the I/O and BACnet modules (with the `helics/federate` annotation) of the BAS controllers. **post-start/running:** verify provisioning; write plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`); neither stage fails the experiment, and a host once seen provisioned is not asked again. **cleanup:** export the FUXA alarm history, DAQ data, and an InfluxDB backup to the Files directory |
+| `phenix-app-cherrymountain` | `apps/` (Python `AppBase`, `pyproject.toml`; Dockerfile `FROM` the image that the fork's branch `brew` publishes, pinned by digest; the `PHENIX_IMAGE` build argument names another base). Built, every stage but phenix's post-launch, where it has nothing to do | **configure:** validate `plant.yaml` against the topology; emit `sohProfile`s. **pre-start:** render and inject the OpenPLC `opcua` and `s7comm` plugin configs (derived from the compiled program's debug map; plantgen supplies the Modbus ones) and boot scripts, the FUXA project and `mysettings.json`, Telegraf/Grafana/Mosquitto/InfluxDB provisioning, HELICS federate configs for sim nodes, HMI kiosk URLs and the kiosks' sign-in (the operator password, to the HMI hosts only), Guacamole connections, Wazuh enrollment, the FUXA operator password and the Malcolm and Wazuh web passwords, nftables MGMT policy, and for the ot-sim devices what the `ot-sim` app cannot render: plantgen's register numbers, the telnet module, and the I/O and BACnet modules (with the `helics/federate` annotation) of the BAS controllers. **post-start/running:** verify provisioning; write plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`); neither stage fails the experiment, and a host once seen provisioned is not asked again. **cleanup:** export the FUXA alarm history, DAQ data, and an InfluxDB backup to the Files directory |
 | `phenix-scorch-component-plantevent` | `apps/` | Drives the sim-ctl event API from SCORCH (batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure or its dead battery, refrigerant leak, BESS thermal), through the autotunnel forward of sim-ctl:8081. The host port is random, so the component looks it up with `cc tunnel list` at each stage, and opens a tunnel itself when none exists ([§15.3](#153-topology-modules-and-variants)). Built |
 | `plantgen` | `topology/tools/plantgen/` | Offline generator, built. Inputs: `plant.yaml` and the topology. It writes the `ci`, `full`, and `lite` outputs: scenario `ot-sim` metadata (analog points with `data-type: uint16`, or `int16` where signed), register maps for all three addressing conventions, the OpenPLC `modbus_master.json` and `modbus_slave.json` (with an explicit `buffer_mapping`), FUXA tag lists for both FUXA hosts, explicit HELICS pub/sub lists and the `helics` app block, the `ntp` host list, the `soh` block, the `cherrymountain` app block, the `bacnet/<host>.json` object tables, the `dnp3/<fep>.json` point map, WireGuard key pairs and tunnel addresses (deterministic X25519 keys from a seed, checked against the RFC 7748 vectors), and SCORCH `pcap` VM/interface lists. Outputs are committed, and CI checks they are current (`cm-plantgen-tests`, `cm-sync-check`) |
 | `cherrymountain_sim` | `sim/` | Process, power, building, and weather federates plus the event API, built ([§9](#9-simulation-and-co-simulation), [§9.6](#96-implementation-status-and-validation)), tested in CI (`cm-sim-tests`) |
@@ -5657,6 +5666,7 @@ Grafana's own logo.
 | Repository lint hooks | `tools/lint/` | prek hooks that run `systemd-analyze` on units and shellcheck on shell embedded in image YAML ([§17](#17-testing-and-validation)) |
 | phenix `ot-sim` app: BACnet support (optional upstream) | `sandialabs/sceptre-phenix-apps` | The app knows only Modbus and DNP3: for a host with only a `bacnet` block it renders no I/O module and sets no `helics/federate` annotation. Until it supports per-host `bacnet: {interface: IF0:47808, instance: N, devices: [...]}` and `bacnet:` point attributes, the `cherrymountain` app adds the I/O module, the BACnet module, and the annotation for those hosts (`render_otsim`), and a test fails when the upstream app starts to render them. Rendering for the upstream version of the BACnet module is on the `feat-otsim-bacnet` branch of the phenix-apps fork ([§19](#19-risks-and-open-questions)) |
 | phenix `ot-sim` app: a choice of the points of a FEP (optional upstream) | `sandialabs/sceptre-phenix-apps` | The app gives a FEP every register of its upstream devices, and its code has a TODO for a choice. Until then plantgen writes the choice (`dnp3/<fep>.json`) and the `cherrymountain` app applies it to the config (`keep_mapped_points`) |
+| phenix `ot-sim` app: a number for a point (optional upstream) | `sandialabs/sceptre-phenix-apps` | A point has no setting for its Modbus register or its DNP3 index. The app counts, in the order of the scenario's keys, which phenix sorts, so a new point moves the ones behind it in the alphabet. Until a point can name its number, the `cherrymountain` app puts plantgen's into the config (`number_registers`, [§12.3](#123-ot-sim-field-devices)) |
 | phenix `ot-sim` app: telnet support (optional upstream) | `sandialabs/sceptre-phenix-apps`; banner in `patsec/ot-sim` | Generate the `telnet` module config, which the `cherrymountain` app injects until then. Optionally add an SEL-style banner to ot-sim's banner map |
 | Image configs | `images/` | [§15.7](#157-images) |
 | SoH protocol probes (proposal) | `sandialabs/sceptre-phenix` | Optional upstream proposal: first-class Modbus/BACnet/OPC UA SoH checks, replacing the scripted custom tests |
@@ -5706,7 +5716,7 @@ sceptre-phenix-apps:
 - **Entry point.** `pyproject.toml` has a `[project.scripts]` entry,
   `phenix-app-cherrymountain`, as sceptre-phenix-apps does for each app.
 - **README.** The app ships its own `README.md` next to its code, covering its
-  metadata, stages, and tests, and so do the SCORCH components.
+  metadata, stages, and tests, and so does the SCORCH component.
 
 **Implementation notes for the app and `plantevent`.**
 
@@ -5718,8 +5728,9 @@ sceptre-phenix-apps:
   program ZIP with `debug_map.json`, built by `plc/common/` and committed in
   `topology/phenix-injects/openplc/full/` and `lite/`. The BBMD config is static
   topology injects, not rendered by the app.
-- **Tests.** Those of the app and of the SCORCH components run on the recorded
-  `ci` and `full` experiments. A test fails when a recorded experiment differs
+- **Tests.** Those of the app and of the SCORCH component run on the recorded
+  `ci` and `full` experiments, with the keys in alphabetical order, as phenix hands
+  them to an app. A test fails when a recorded experiment differs
   from what the committed topology, scenario, and workflow give
   (`build_fixtures.py` re-records them), one renders every host of the full
   variant in a single pre-start pass, and the chain tests run the real
@@ -5802,7 +5813,7 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   the BBMD service, and the VyOS post-boot script. It models the rules phenix
   renders, not VyOS behavior.
 - **App tests (the `cm-app-tests` hook).** The `cherrymountain` app and
-  the SCORCH components in `apps/`; [§16](#16-new-and-extended-software) says what they
+  the SCORCH component in `apps/`; [§16](#16-new-and-extended-software) says what they
   cover. The hook installs phenix-apps from the fork the range runs on, pinned
   by commit, because it is not on PyPI. It also runs `tests/integration`, which
   compares the ot-sim config that the Docker test writes with the one of the
@@ -6184,7 +6195,7 @@ lists everything that is left to do.
 | OpenDSS islanding needs a source in each island | Genset modeled as a switched Vsource; pandapower fallback |
 | Checks that need a VM and have not run | Open, to run on the first VM: `cm-wazuh-provision`'s re-run path (the marker and StartLimit of `d1fa8ec0`); `cm-load-images` under `PrivateTmp`, `ProtectSystem=strict`, and `MemoryDenyWriteExecute`; whether `ovs-vsctl`/`ovs-ofctl` can write their logs under `cm-malcolm-capture.service`'s hardening; the new SCORCH runs; and the five PLC programs against their field devices |
 | plc-power's schedule, which runs from the ATS controller's clock registers (`PWR.GEN.KI01` to `KI03`, published by the power federate), has limits | Open: the schedule's times and rates are choices, not sourced values; and the brew-day reserve applies only while `PWR.DMD.XS03.BREWDAY` is set, which the operator does and no program |
-| The phenix `ot-sim` app gives the utility's DNP3 master every register of FIELD-PWR, the trips of 52-M and of the feeders and the site's own setpoints among them | plantgen lists only the utility's points, and the `cherrymountain` app takes the others out of both ends and of the gateway's Modbus clients ([§7.5](#75-utility-der-link)). Tests fail when one comes back, and the start fails when the numbers of the two apps differ. An attempt alerts (Suricata 9000138, 9000139, and 9000144, Zeek `DNP3_Control_Outside_Map`). Open, upstream: the choice in the `ot-sim` app itself |
+| The phenix `ot-sim` app gives the utility's DNP3 master every register of FIELD-PWR, the trips of 52-M and of the feeders and the site's own setpoints among them | plantgen lists only the utility's points, and the `cherrymountain` app takes the others out of both ends and of the gateway's Modbus clients ([§7.5](#75-utility-der-link)). Tests fail when one comes back, and the start fails when a point of the utility is missing. An attempt alerts (Suricata 9000138, 9000139, and 9000144, Zeek `DNP3_Control_Outside_Map`). Open, upstream: the choice in the `ot-sim` app itself |
 | OpenPLC's `modbus_master` keeps the last input value on a lost RIO link (`error_handling: keep-last-value`), so an interlock input such as the cellar CO₂ relay holds its last state when rio-cellar is unreachable | Open: a RIO heartbeat point (a counter the RIO increments) that each PLC watches, failing its interlocks safe on a stale count ([§6.7](#67-cellar-co2-life-safety-interlock)) |
 | The CO₂ supply shutoff and the entry lockout rest on inputs and peers that hold their last value: plc-utilities' latch may miss a trip while rio-utilities is unreachable or restarts (the valve still closes in its wiring), and the brewhouse CIP circuit is not interlocked to the brewhouse entry permits (plc-brewhouse has no Modbus server for a peer read) | Open: the RIO heartbeat above; for the brewhouse, a peer path (a Modbus server on plc-brewhouse, or the permit bits mirrored by FUXA) or a hardwired CIP route interlock |
 | The gas-detection panel's battery has the 24 hours of standby and the 48 hours of charging that NFPA 72 asks of a fire alarm system. No rule was found that asks them of a CO₂ panel that stands alone ([§6.7](#67-cellar-co2-life-safety-interlock)) | Accepted: both are settings of the building federate (`detection_battery_h`, `detection_recharge_h`), and only a loss of EP-1 that lasts a day, such as an outage beyond the genset's fuel, reaches the end of the battery |

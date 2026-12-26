@@ -67,9 +67,11 @@ checks added, below).
 See [DESIGN.md §12.5](../../../docs/DESIGN.md#125-addressing-conventions-high-off-by-one-risk)
 and the docstring of `plantgen/allocate.py`. In short:
 
-- **ot-sim** numbers registers per space (coil 1, discrete 10001, input
-  30001, holding 40001) in host device order, then point order. Analog points
-  are `uint16`, or `int16` for points marked `signed`.
+- **ot-sim** has a number for each register, per space (coil 1, discrete 10001,
+  input 30001, holding 40001), in host device order, then the point order of
+  `plant.yaml`. The phenix `ot-sim` app counts in the order in which phenix hands it
+  the points, which is alphabetical, so the `cherrymountain` app puts these numbers
+  into its config. Analog points are `uint16`, or `int16` for points marked `signed`.
 - **OpenPLC `modbus_master`** reads the RIO into `%IX100.0`, `%QX100.0`,
   `%IW100`, and `%QW100`, using the ot-sim literal numbers as PDU offsets. A
   holding register or a coil another host writes (`written_by`, for example the
@@ -213,13 +215,13 @@ tag (`bas-vent.co2_1_ppm`), and `helics_key` the federate key.
  points: [{kind: ai|ao|bi|bo, index, tag, plant_tag, upstream, scaling}]}
 ```
 
-The numbering replicates the phenix app: upstream devices in order, then device
-and point order, from 0 per kind. An output that the FEP does not write
+The points are counted by upstream device, then in device and point order, from 0 per
+kind. An output that the FEP does not write
 (`written_by`) keeps its number and is not in the list, so the numbers have gaps:
 it is a command of a PLC, and no DNP3 master may operate it
 ([DESIGN.md §7.5](../../../docs/DESIGN.md#75-utility-der-link)). The phenix app gives
 the FEP every point; the `cherrymountain` app takes the unlisted ones out of the
-config of the FEP and of its master. ot-sim scales analog points by
+config of the FEP and of its master, and gives the others these numbers. ot-sim scales analog points by
 `10^-scaling` on the Modbus side, so DNP3 analogs carry engineering values.
 
 ### `fuxa/<host>-tags.json`

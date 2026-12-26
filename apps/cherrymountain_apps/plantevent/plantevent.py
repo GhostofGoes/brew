@@ -40,7 +40,7 @@ class SimCtl(MetadataBlock):
     port: Port = 8081
     #: Send to this URL instead of looking up the tunnel (a host-side relay).
     url: AnyHttpUrl | None = None
-    #: Open a cc tunnel when none exists (a CLI-started experiment, or sim-ctl restarted).
+    #: Open a cc tunnel when none exists (phenix ui does not run, or has not opened its own yet).
     create_tunnel: bool = True
     timeout: Seconds = 10.0
 
