@@ -333,6 +333,28 @@ def test_nothing_waits_for_a_federate_that_is_left_out(
     assert f"want={whole - 1}\n" in health_test(chain, "helics-federates-connected")
 
 
+@pytest.mark.parametrize("variant", ["full", "fc"])
+def test_a_device_without_its_disk_image_is_not_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str
+) -> None:
+    """At a start, phenix sets a node whose disk image is missing not to boot, and notes
+    why. The broker does not wait for it, but nobody left it out: the health checks of the
+    federation must say that it is missing."""
+    device: str = f"{variant}-bas-vent" if variant in SITES else "bas-vent"
+
+    def change(exp: dict[str, Any]) -> None:
+        (node,) = [n for n in exp["spec"]["topology"]["nodes"] if n["general"]["hostname"] == device]
+        node["general"]["do_not_boot"] = True
+        node["annotations"] = {"phenix/do-not-boot-reason": "missing disk image"}
+
+    chain = Chain(variant, tmp_path / "exp", monkeypatch, change)
+    helics: Any = json.loads((chain.generated / "helics.json").read_text())
+    assert broker_waits_for(chain) == [helics["federate_count"] - 1]
+    hub: dict[str, str] = {dst: src for src, dst, _ in chain.injections()[f"{chain.prefix}sim-ctl"]}
+    assert "CM_FEDERATION_ABSENT=\n" in Path(hub["/etc/default/cm-federation"]).read_text()
+    assert f"want={len(chain.federate_hosts())}\n" in health_test(chain, "helics-federates-connected")
+
+
 def health_checks(chain: Chain, listed: str, profiled: str) -> dict[str, list[Any]]:
     """What the soh app runs on each host: its own metadata and every app's sohProfile."""
     checks: dict[str, list[Any]] = {

@@ -68,6 +68,8 @@ NORTHBOUND_PLUGIN: Final[dict[str, str]] = {
     "opcua": "opcua",
     "s7comm": "s7comm",
 }
+#: The annotation in which phenix notes why it set a node's ``do_not_boot`` itself.
+NO_BOOT_REASON: Final[str] = "phenix/do-not-boot-reason"
 
 
 class Injection(BaseModel):
@@ -128,6 +130,12 @@ class Context:
         """Whether phenix starts the VM (``general.do_not_boot``)."""
         node: Any = self.nodes.get(hostname)
         return node is not None and not (node.get("general") or {}).get("do_not_boot")
+
+    def left_out(self, hostname: str) -> bool:
+        """Whether somebody set the VM not to boot. At a start, phenix sets the same for
+        a node whose disk image is missing, and notes why: that one is not left out."""
+        annotations: Any = (self.nodes.get(hostname) or {}).get("annotations") or {}
+        return not self.boots(hostname) and NO_BOOT_REASON not in annotations
 
     def hosts_of(self, kind: type[HostBase]) -> dict[str, Any]:
         return {name: md for name, md in self.hosts.items() if isinstance(md, kind)}
@@ -742,20 +750,26 @@ def helics_annotation(ctx: Context, count: int) -> list[dict[str, Any]]:
     ]
 
 
-def absent_federates(ctx: Context) -> list[str]:
+def absent_federates(ctx: Context, on_purpose: bool = False) -> list[str]:
     """The federates of helics.json that nothing in this experiment runs: their node
     does not boot, or the ``federates`` list of their host leaves them out. The phenix
-    helics app does not count them for the single site's broker either."""
+    helics app does not count them for the single site's broker either. With
+    ``on_purpose``, not those of a node whose disk image is missing
+    (:meth:`Context.left_out`)."""
     helics: Any = ctx.sources.generated_json("helics.json")
+
+    def out(host: str) -> bool:
+        return ctx.left_out(host) if on_purpose else not ctx.boots(host)
+
     runs: set[str] = {
         fed
         for name, md in ctx.hosts.items()
-        if isinstance(md, (SimCtlHost, SimFederateHost)) and ctx.boots(name)
+        if isinstance(md, (SimCtlHost, SimFederateHost)) and not out(name)
         for fed in ctx.federates_of(name, md)
     }
     return sorted(
         [fed for fed in helics["federates"] if fed not in runs]
-        + [io["federate_name"] for host, io in (helics.get("io_federates") or {}).items() if not ctx.boots(host)]
+        + [io["federate_name"] for host, io in (helics.get("io_federates") or {}).items() if out(host)]
     )
 
 
@@ -780,7 +794,7 @@ def render_federation(ctx: Context, hostname: str, out: Path) -> list[Injection]
     settings: dict[str, str | int] = {
         "CM_FEDERATION_AUTOMATIC": "yes" if ctx.app.federation.automatic else "no",
         # The coordinator does not miss them.
-        "CM_FEDERATION_ABSENT": ",".join(absent_federates(ctx)),
+        "CM_FEDERATION_ABSENT": ",".join(absent_federates(ctx, on_purpose=True)),
     }
     return [
         Injection(

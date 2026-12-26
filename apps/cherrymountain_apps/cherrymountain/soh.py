@@ -384,8 +384,8 @@ def io_module_hosts(plant: Any) -> set[str]:
 
 def expected_federate_hosts(ctx: Context) -> int:
     """Hosts that run a HELICS federate: the sim nodes with federates, plus
-    every ot-sim device with an I/O module (:func:`io_module_hosts`). One that
-    does not boot runs none, and the broker does not wait for it either.
+    every ot-sim device with an I/O module (:func:`io_module_hosts`), without
+    those that the experiment leaves out (:meth:`Context.left_out`).
 
     ``FEDERATE_COUNT`` counts distinct addresses connected to the broker port,
     so sim-ctl counts as one when it hosts a federate itself (the weather
@@ -399,4 +399,4 @@ def expected_federate_hosts(ctx: Context) -> int:
         for name, md in ctx.hosts.items()
         if isinstance(md, (SimCtlHost, SimFederateHost)) and ctx.federates_of(name, md)
     }
-    return sum(ctx.boots(name) for name in sims | io_module_hosts(ctx.sources.plant()))
+    return sum(not ctx.left_out(name) for name in sims | io_module_hosts(ctx.sources.plant()))
