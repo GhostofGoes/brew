@@ -192,8 +192,8 @@ def test_a_fault_is_made_at_the_isp_and_repaired_in_the_same_run() -> None:
         assert f"oifname {interface} counter drop" in fault
         assert runs[name]["start"][0] == name
         assert runs[name]["stop"][0] == name
-        # After a canceled run, phenix runs the stage `cleanup` alone. The repair adds the
-        # table first, so it also passes when `stop` has repaired the link before.
+        # phenix runs `cleanup` after `stop`, also when the run failed or was canceled. The repair
+        # adds the table first, so it passes when `stop` has repaired the link before.
         assert runs[name]["cleanup"] == [name]
         for stage in ("stop", "cleanup"):
             (repair,) = commands(components[name], router, stage)

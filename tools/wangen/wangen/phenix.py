@@ -202,16 +202,18 @@ def _silence(interface: str) -> str:
 
 
 #: `add` changes nothing when the table is there. So the repair also passes when there is
-#: nothing to repair: in `cleanup` after a run that ended, and in `stop` when a check
-#: failed before the fault.
+#: nothing to repair: in `cleanup` after `stop` repaired the link, and after a check that
+#: failed in `configure`, before the fault.
 REPAIR: str = "nft add table inet cmfault; nft delete table inet cmfault"
 
 
 def _fault(name: str, router: str, interface: str) -> dict[str, Any]:
     """Silence one interface in `start`, and repair it in `stop` and `cleanup`.
 
-    phenix runs no `stop` after a run is canceled (Ctrl+C). `phenix experiment
-    scorch --cleanup` runs the stage `cleanup` alone, and the link then works again.
+    After a failure or a cancel (Ctrl+C) in `start`, phenix runs `stop` and then
+    `cleanup`. After one in `configure`, it runs `cleanup` only. `phenix experiment
+    scorch --cleanup` also runs that stage alone, for a run that phenix did not end
+    itself, for example because the phenix container stopped.
     """
     repair = [_exec(REPAIR)]
     return _cc(name, {router: {"start": [_exec(_silence(interface))], "stop": repair, "cleanup": repair}})
@@ -225,8 +227,8 @@ def scorch() -> dict[str, Any]:
 
     Each run makes one fault, waits, and checks where the traffic goes and that
     every site host still reaches the head office and the internet. Then it
-    repairs the fault and checks the return. A run that silences a link has a
-    `cleanup` too, which repairs the link after a canceled run. The faults are those of the
+    repairs the fault and checks the return. A run that silences a link repairs it
+    in `cleanup` too (`_fault`). The faults are those of the
     wan-bgp spike (spikes/wan-bgp/README.md), and one that the spike's reduced
     lab cannot make: an ISP that loses its transit carrier.
     """
