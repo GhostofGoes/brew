@@ -128,6 +128,9 @@ The kit proves separation in three ways:
   kernel 6.18. All 16 checks passed in 328 s.
   [`evidence/site-brokers/summary.md`](evidence/site-brokers/summary.md) has
   the full record.
+- Later run: All 16 checks passed again on 2026-12-26, with the simulation of
+  that day and `opendssdirect.py` 0.9.4. The figures below and the record in
+  `evidence/` are those of the first run.
 
 ### Same names, separate values
 
@@ -181,12 +184,13 @@ A site does not restart in parts. Both studies watched for 261 s:
 | The federates, with the broker left up | The broker refused every start with "already in initialization mode". `cellar` started 43 times. The federation did not run again |
 | The broker, with the federates left up | The cellar federate did not register at the new broker. It logged 258 lines with `forced Granted Time` and stepped on alone. The federation did not run again |
 
-The first row no longer holds for a clean stop. The kit ran again on the
-current simulation with `opendssdirect.py` 0.9.4, and all 16 checks passed. A
-federate now leaves its federation when it gets SIGTERM. After both federates
-had left, the broker took them again, and the federation ran 7 s after the
-restart. The second row did not change. The record in `evidence/` is that of
-the first run.
+The first row no longer holds for a clean stop. Since 2026-12-24, a federate
+leaves its federation when it gets SIGTERM. In the later run, the broker took
+both federates again after both had left, and the federation ran 7 s after the
+restart. The broker still refuses federates that were killed, and one that
+restarts alone. The second row did not change. In the range, `cm-federation`
+replaces the broker each time
+([DESIGN.md §15.9](../../docs/DESIGN.md#159-operations)).
 
 The log lines of the second row point to the real-time flag of the federates.
 With that flag, HELICS grants a late step with no answer from the broker. The

@@ -969,7 +969,8 @@ The image built in CI on 2026-11-25, and it is 3.8 GiB as a compressed qcow2.
 It booted there, and miniccc registered after 52 s. Malcolm did not run in
 that test. The image is published since 2026-11-27. That image had Malcolm
 26.10.0. The recipe follows `cm-malcolm`, so a change of its Malcolm version
-needs a new build.
+needs a new build. [images/README.md](../../images/README.md#cm-sensor) says
+which version built last, and which one is published.
 
 These parts exist since 2026-11-27 (decision S1). Tests run each script
 against stand-ins for Malcolm's programs. The two first-boot scripts,
@@ -1877,7 +1878,12 @@ passed 16 of 16 checks on 2026-11-24.
   and ran again 9 to 10 s later. The other sites missed no step.
 - A site restarts as a whole. A restart of the federates alone did not recover
   in 261 s, because the broker refused them 43 times. A restart of the broker
-  alone left the cellar federate with no partner.
+  alone left the cellar federate with no partner. Since 2026-12-24, a federate
+  leaves its federation at SIGTERM. So a clean stop of all federates recovers
+  in 6 to 9 s with the same broker. The broker still refuses federates that
+  were killed, and one that restarts alone. In the range, `cm-federation`
+  replaces the broker each time
+  ([DESIGN.md §15.9](../DESIGN.md#159-operations)).
 - The network must keep the sites apart. A field device that reached the
   waiting broker of another site joined that federation with no error. HELICS
   does not compare a broker name. A broker key refuses a wrong federate, but

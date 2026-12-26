@@ -1232,7 +1232,9 @@ are missing or did not run:
   ([apps/README.md](apps/README.md)) has a `site` key for the files of a site,
   and its tests run each stage of the app on the four sites.
 - The sensor did not boot with its first-boot files. The image
-  `cm-sensor.qc2` is published, and the files are in `topology/phenix-injects/sensor/`.
+  `cm-sensor.qc2` is published
+  ([with an older Malcolm](images/README.md#cm-sensor) than its recipe), and the
+  files are in `topology/phenix-injects/sensor/`.
   A site with a sensor has no Malcolm of its own, so the sensor of a site alone
   stays idle. One of its health checks confirms that.
 - The scenario of `fr` has no `wireguard` app, because the vendor's workstation is on
