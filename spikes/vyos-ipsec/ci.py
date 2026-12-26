@@ -44,6 +44,13 @@ def sa_up(lab: Lab, vm: str) -> tuple[bool, str]:
     return bool(re.search(r"\bup\b", out)) and "203.0.113" in out, out
 
 
+def upstream_bug(boot: str) -> str:
+    """The IPsec commands of ``boot`` as the upstream template wrote them: the proposal of the IKE group is in an ESP
+    group of the same name. That template set no dh-group, and VyOS has none in the proposal of an ESP group."""
+    lines: list[str] = [ln for ln in boot.splitlines() if ln.startswith("set vpn ipsec") and " dh-group " not in ln]
+    return "\n".join(["delete vpn ipsec", *(ln.replace("ike-group IKE-1W proposal", "esp-group IKE-1W proposal") for ln in lines)]) + "\n"
+
+
 def run() -> int:
     lab: Lab = Lab("vyos-ipsec", EXP)
     lab.versions()
@@ -162,9 +169,7 @@ def run() -> int:
         # Path 4: reproduce the upstream template bug on rtr-util and see it rejected.
         generated: Path = BOOT_DIR / "rtr-util.boot"
         if generated.exists():
-            lines: list[str] = [ln for ln in generated.read_text().splitlines() if ln.startswith("set vpn ipsec")]
-            bugged: str = "\n".join(["delete vpn ipsec", *[ln.replace("ike-group IKE-1W proposal", "esp-group IKE-1W proposal") for ln in lines]]) + "\n"
-            local_bug: Path = lab.save("upstream-bug-rtr-util.sh", bugged)
+            local_bug: Path = lab.save("upstream-bug-rtr-util.sh", upstream_bug(generated.read_text()))
             lab.put_file("rtr-util", "/tmp/commit_check.sh", HERE / "commit_check.sh")
             lab.put_file("rtr-util", "/tmp/bug.sh", local_bug)
             res2: str = lab.shell("rtr-util", "sg vyattacfg -c 'vbash /tmp/commit_check.sh /tmp/bug.sh' 2>&1 | tail -30", wait_s=240)
