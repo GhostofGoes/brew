@@ -20,7 +20,7 @@ REPO: Path = ROOT.parent
 NODE: str | None = shutil.which("node")
 NODE_MESSAGE: str = (
     "node not found: the batch engine tests run the generated FUXA script under "
-    "Node 18 or newer (CI runners have it; the cm-fuxa-batch-tests hook needs it)"
+    "Node 22 (the dev container has it; the cm-fuxa-batch-tests hook needs it)"
 )
 
 
@@ -44,8 +44,9 @@ def load_builder() -> ModuleType:
     return module
 
 
-def build_project(variant: str, host: str = "scada-fuxa") -> dict[str, Any]:
-    """The project of a host as plain JSON (what is POSTed to FUXA)."""
+def build_project(variant: str, host: str | None = None) -> dict[str, Any]:
+    """The project of a host as plain JSON (what is POSTed to FUXA). ``variant``
+    is a variant or the code of a site. Without ``host``, the process SCADA's."""
     builder: ModuleType = load_builder()
     project: dict[str, Any] = json.loads(builder.render(builder.build_project(variant, host)))
     return project

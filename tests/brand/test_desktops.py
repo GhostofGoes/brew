@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import stat
 import struct
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,31 @@ def test_the_desktops_run_below_the_wallpapers_size() -> None:
         assert "--mode 1440x900" in (ROOT / "images" / image).read_text()
     width, height = struct.unpack(">II", (INJECTS / "brand" / "wallpaper-1080p.png").read_bytes()[16:24])
     assert (width, height) == (1920, 1080) and width >= 1440 and height >= 900
+
+
+def test_the_web_browser_entry_of_the_desktop_starts_chromium(tmp_path: Path) -> None:
+    """noble's firefox and thunderbird only ask for a snap. The image's own lines run here on the
+    two files that name the browser of the menu entry and of every link."""
+    lines = [
+        line.strip()
+        for line in (ROOT / "images" / "cm-desktop.yml").read_text().splitlines()
+        if not line.lstrip().startswith("#")
+    ]
+    assert "apt-get purge -y firefox thunderbird" in lines
+    assert "for name in x-www-browser gnome-www-browser; do" in lines
+    # what noble's xfce4-helpers and xubuntu-default-settings ship
+    shipped = {
+        "xfce4/helpers.rc": "WebBrowser=debian-sensible-browser\nMailReader=thunderbird\nTerminalEmulator=debian-x-terminal-emulator\n",
+        "xdg-xubuntu/xfce4/helpers.rc": "WebBrowser=firefox\nMailReader=thunderbird\nTerminalEmulator=xfce4-terminal\n",
+    }
+    for name, text in shipped.items():
+        (tmp_path / name).parent.mkdir(parents=True)
+        (tmp_path / name).write_text(text)
+    start = next(i for i, line in enumerate(lines) if line.startswith("for helpers in "))
+    script = "\n".join(lines[start : lines.index("done", start) + 1]).replace("/etc/xdg", str(tmp_path))
+    subprocess.run(["sh", "-ec", script], check=True)
+    for name, text in shipped.items():
+        assert (tmp_path / name).read_text().splitlines() == ["WebBrowser=chromium", text.splitlines()[-1]], name
 
 
 def test_one_source_has_one_mode_in_every_topology() -> None:

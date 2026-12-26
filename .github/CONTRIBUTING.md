@@ -14,6 +14,7 @@ describes how to propose a change and what a change must pass before it merges.
   - [Dev container](#dev-container)
   - [Generated files](#generated-files)
   - [Companion repositories](#companion-repositories)
+- [Updating Dependencies](#updating-dependencies)
 - [Updating Actions](#updating-actions)
 - [License](#license)
 
@@ -32,7 +33,7 @@ describes how to propose a change and what a change must pass before it merges.
     git remote add upstream https://github.com/GhostofGoes/brew.git
     ```
 
-4. **Install the Hooks**: Install the dev tooling and register the git hooks once:
+4. **Install the Hooks**: Install the dev tooling and register the git hooks once. It installs prek with [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/), or with pip in an active virtual environment (Debian and Ubuntu do not let pip install into the system Python):
     ```bash
     make install-dev
     ```
@@ -112,7 +113,7 @@ We welcome suggestions for improvements! Please open an issue to discuss your id
 
 ## Code Quality
 
-This project uses [prek](https://prek.j178.dev/) (a Rust drop-in alternative to `pre-commit`) for every check: lint (shell, YAML, Dockerfiles, compose files, systemd units, spelling, GitHub Actions security with [zizmor](https://docs.zizmor.sh/)), the phenix JSON Schemas, the network plan, that generated files are current, and the test suites. The same hooks run in CI via the [CI workflow](workflows/ci.yml). The [README](../README.md#lint) describes what each group of hooks examines.
+This project uses [prek](https://prek.j178.dev/) (a Rust drop-in alternative to `pre-commit`) for every check: lint (shell, Python, YAML, Dockerfiles, compose files, systemd units, spelling, GitHub Actions security with [zizmor](https://docs.zizmor.sh/)), the phenix JSON Schemas, the network plan, that generated files are current, and the test suites. The same hooks run in CI via the [CI workflow](workflows/ci.yml). The [README](../README.md#lint) describes what each group of hooks examines.
 
 Run every hook against every file manually:
 
@@ -135,14 +136,26 @@ prek installs the hook tools itself (Python, Node). These hooks need something o
 | `hadolint-docker` (Dockerfiles) | Docker, which pulls the pinned hadolint image | [Docker Engine](https://docs.docker.com/engine/install/) |
 | `cm-systemd-units` (systemd units) | `systemd-analyze` | `sudo apt-get install systemd` |
 | `desktop-file-validate` (`.desktop` files) | `desktop-file-validate` | `sudo apt-get install desktop-file-utils` |
-| `cm-fuxa-batch-tests` (FUXA batch engine) | Node 18 or newer | [Node.js](https://nodejs.org/) |
+| `cm-fuxa-batch-tests` (FUXA batch engine) | Node 22 or newer | [Node.js](https://nodejs.org/) |
+| `cm-sim-tests`, `cm-fuxa-batch-tests` (compiled PLC programs) | Node 22 or newer, g++, and strucpp; without them the tests skip | `plc/common/build_zip.sh --toolchain` builds strucpp |
+| `cm-soc-tests`, `cm-app-tests` (injected scripts and rules) | `jq`, `nft`, `suricata`, and `dnsmasq`; without them the tests skip | `sudo apt-get install jq nftables suricata dnsmasq-base` |
+| `cm-viz-browser-tests` (cm-viz's pages) | Node 22 or newer, and Playwright with its Chromium; without them the test skips | Run it in the dev container: `make container-run CMD='prek run --all-files cm-viz-browser-tests'` |
 
 The hooks that check phenix configs fetch the pinned sceptre-phenix JSON
 Schemas over HTTPS on first use and cache them. See the comments in
 `prek.toml`.
 
-Some tests are not hooks, because they need Docker, a browser, or a phenix
-host. The [README](../README.md#regenerate-and-test) lists them and the
+The `ty` hook checks the types of all Python but the spikes, with one configuration
+(`ty.toml`). Fix a finding with the right type. Where that cannot be done, an ignore
+names the rule and says why: `# ty: ignore[invalid-assignment]  # the reason`. The hook
+installs the packages that the code imports, in the versions of the test hooks; a test
+fails when they differ.
+
+In CI a skipped test fails ([`tools/ci/no_skips.py`](../tools/ci/no_skips.py)), so a
+new tool of a test also goes into the Dockerfile of the dev container, and a new Python
+package into the `additional_dependencies` of the test's hook and of the `ty` hook.
+
+Some tests are not hooks, because they need Docker or a phenix host. The [README](../README.md#regenerate-and-test) lists them and the
 commands that run them.
 
 ### Dev container
@@ -162,11 +175,16 @@ and the Dev Containers CLI, see [AGENTS.md](../AGENTS.md).
 
 ### Generated files
 
-`topology/plant/plant.yaml` is the source of the plant model. Tools write many files
-from it: `topology/plant/generated/`, the app blocks in the scenarios, the FUXA projects,
-the copies under `topology/phenix-injects/`, and the PLC program archives. Do not edit a
-generated file by hand. Change the source, and run the tools again. The
-[README](../README.md#regenerate-and-test) has the commands, in order.
+`topology/plant/plant.yaml` is the source of the plant model,
+`topology/plant/sites.yaml` of the sites of the fleet, and `topology/wan/wan.yaml` of the
+WAN between them. Tools write many files from them: `topology/plant/generated/`, the app
+blocks in the scenarios, the files of the sites and of the `wan` variant, the FUXA
+projects, the copies under `topology/phenix-injects/`, and the PLC program archives. The
+files of the sites also follow the hand-written `topology-core.yml`, `topology-soc.yml`,
+and `topology-remote-access.yml` in `topology/phenix-configs/`, `topology/phenix.yml`,
+the health checks in `topology/plant/soh/`, and each file in `topology/phenix-injects/` of
+which a site has a copy. Do not edit a generated file by hand. Change the source, and run
+the tools again. The [README](../README.md#regenerate-and-test) has the commands, in order.
 
 The hooks fail when a generated file is stale (`cm-sync-check`,
 `cm-fuxa-check`, and the tests of each generator).
@@ -177,9 +195,15 @@ The range needs code that lives in other repositories:
 
 | Repository | What the range takes from it |
 |---|---|
-| [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix) | phenix itself, with the changes that the range needs |
-| [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps) | The phenix apps that the range runs on. `prek.toml` pins a commit of it for the hooks that test the `cherrymountain` app and the `plantevent` SCORCH component |
+| [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix), branch `brew` | phenix itself, with the changes that the range needs. `apps/Dockerfile` pins the image that the branch publishes |
+| [minimega](https://github.com/GhostofGoes/minimega), branch `brew` | minimega, with the changes that the range needs. `USER_GUIDE.md` and `tests/integration/dry_run.sh` pin the image that the branch publishes |
+| [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps), branch `brew` | The phenix apps that the range runs on. They are in the phenix image. `prek.toml` pins the same commit for the hooks that test the `cherrymountain` app and its SCORCH component |
 | [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes of the two images that are not `cm-*` images: VyOS and Kali Purple |
+
+Each branch `brew` is rebased on its upstream from time to time
+([DESIGN.md 16](../docs/DESIGN.md#16-new-and-extended-software)), so pin a commit or the
+digest of an image, not the branch. Move the pins together, and run
+`tests/integration/dry_run.sh` after it.
 
 A change here can make a pin there stale, and the reverse. Say so in the pull
 request, and link the pull request of the other repository.
@@ -188,6 +212,31 @@ The `cm-*` image configs are only in this repository, in
 `images/`, and the Images workflow builds each one. Do not copy
 them to the images repository. A change goes there only when it changes an
 image that the images repository already has (VyOS, Kali Purple).
+
+## Updating Dependencies
+
+A dependency moves only to a release that is at least 21 days old. A faulty or a
+hijacked release is usually found in that time. The rule holds for every pin:
+Python and npm packages, hooks, actions, container images, downloaded files, Go
+modules, packages from a vendor's APT repository, and commits (the date of the
+commit counts).
+
+There is no waiting time for:
+
+- the `sceptre-*` repositories, the repositories of `sandialabs`, minimega, and
+  Malcolm;
+- a release that fixes a high or critical vulnerability, or a critical defect
+  that affects this project. Name the CVE or the defect in the commit message;
+- packages from the repositories of a stable distribution itself (`apt upgrade`
+  on an Ubuntu LTS release).
+
+A pin that is younger does not move back.
+
+`prek update` and Dependabot wait 21 days (`update.cooldown_days` in
+`prek.toml`, `cooldown` in [`dependabot.yml`](dependabot.yml)). Dependabot does not
+wait for a security update. prek has no exception for one repository, so give it on
+the command line: `prek update --repo <url> --cooldown-days 0`. pip and npm take
+the date as `--uploaded-prior-to` and `--before`.
 
 ## Updating Actions
 

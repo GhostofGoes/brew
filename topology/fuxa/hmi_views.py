@@ -1,4 +1,5 @@
-"""The process graphics of scada-fuxa and bas-fuxa, laid out with ``hmi_kit.py``.
+"""The process graphics of a SCADA host and a building front end, laid out
+with ``hmi_kit.py``. A host gets the screens of the areas that its tags cover.
 
 Each function draws one screen. A screen is 1,240 px wide and 820 px high, so it
 fits an HMI station's 1440x900 display beside the menu without scrolling.
@@ -6,7 +7,7 @@ fits an HMI station's 1440x900 display beside the menu without scrolling.
 The screens form the hierarchy ISA-101 describes. **Overview** is level 1: the
 whole plant at a glance, with nothing to operate; each of its panels opens the
 area behind it. **Brewhouse**, **Cellar**, **Packaging**, **Utilities**,
-**Power**, **Cellar CO2**, and bas-fuxa's **Building** are level 2: the picture
+**Power**, **Cellar CO2**, and the **Building** are level 2: the picture
 an operator runs an area from. The generated "... points" tables stay as levels
 3 and 4: every tag of a controller, for the engineer.
 """
@@ -53,6 +54,21 @@ CIP_STEPS: dict[int, str] = {
     0: "Idle", 1: "Pre-rinse", 2: "Caustic wash", 3: "Rinse", 4: "Acid wash", 5: "Rinse",
     6: "Sanitize", 7: "Done",
 }
+#: What plc-cellar says of the knockout inlet, the transfer permissive, and the dry hop
+#: (the codes are in plant.yaml: KS01.WHY of CEL.KO, CEL.ROUTE, and CEL.DHS).
+INLET: dict[int, str] = {
+    0: "no fermenter selected", 1: "inlet open", 2: "inlet opening", 3: "shut: vessel in entry",
+    4: "shut: CIP line on the vessel", 5: "shut: vessel not cleaned", 6: "shut: beer in the vessel",
+}
+ROUTE: dict[int, str] = {
+    0: "no hose connected", 1: "pump permitted", 2: "not permitted: route not complete",
+    3: "not permitted: vessel in entry", 4: "not permitted: CIP line on a vessel",
+}
+DOSE: dict[int, str] = {
+    0: "no dose requested", 1: "dose runs", 2: "dose done", 3: "request withdrawn",
+    4: "held: entry, CIP line, or CO2 relay", 5: "refused: select a fermenter", 6: "refused: vessel in entry",
+    7: "refused: CIP line on the vessel", 8: "refused: no beer in the vessel",
+}
 OCCUPANCY: dict[int, str] = {1: "Occupied", 2: "Unoccupied", 3: "Standby"}
 #: What a fermenter holds, from its extract: nothing, then wort that turns to
 #: beer as the extract falls (degrees Plato).
@@ -62,21 +78,49 @@ FERMENTING: list[tuple[float, float, str]] = [
     (4.0001, 9.0, "#C99F45"),
     (9.0001, 1.0e9, MEDIA["wort"]),
 ]
+#: What says that a conductor is live: the transfer switch's sensing of the utility, in
+#: front of the main breaker, and the service meter's voltage, behind it (over 50 V).
+UTILITY: str = "PWR.GEN.ZS02.PV"
+SWITCHBOARD_V: tuple[str, float] = ("PWR.MAIN.ET01.PV", 50.0)
+#: The design value of the demand target, kW: DEMAND_DESIGN in plc-power.
+DEMAND_DESIGN_KW: int = 180
 #: The four lines of a trend of the four fermenters.
 FV_COLORS: tuple[str, ...] = (INK, MEDIA["wort"], LIVE, MEDIA["cip"])
 
 
+#: One tag of each area: a host that reads it gets the area's screen and its
+#: panel on the Overview.
+AREA_TAG: dict[str, str] = {
+    "Brewhouse": "BH.MLT.TT01.PV",
+    "Cellar": "CEL.FV101.TT01.PV",
+    "Packaging": "PKG.LINE.PACKML.STATE",
+    "Power": "PWR.MAIN.JT01.PV",
+    "Building": "FAC.RTU1.TT01.PV",
+}
+
+
 class Plant(NamedTuple):
     """What a screen is drawn from: a host's tags, the alarms by their source
-    tag, and the device each tag is read from."""
+    tag, the device each tag is read from, and the controller that owns each
+    tag of the plant (also the tags that this host does not read)."""
 
     tags: dict[str, PlantTag]
     alarms: dict[str, list[Alarm]]
     devices: dict[str, str]
+    #: FUXA's own tags (the batch engine's), by name: their ids.
+    internal: dict[str, str]
+    owners: dict[str, str] = {}
 
 
 def canvas(name: str, plant: Plant) -> Canvas:
-    return Canvas(name, plant.tags, WIDTH, HEIGHT, alarms=plant.alarms, devices=plant.devices)
+    return Canvas(name, plant.tags, WIDTH, HEIGHT, alarms=plant.alarms, internal=plant.internal,
+                  devices=plant.devices, owners=plant.owners)
+
+
+def filler_draws(c: Canvas) -> str:
+    """The tag that says that beer leaves BBT-202: the filler's valve. A site that packages
+    nothing pours its beer all the time, so there it is the tank's own valve."""
+    return "PKG.FILLER.XV01.CMD" if c.has(AREA_TAG["Packaging"]) else "CEL.BBT202.XV01.CMD"
 
 
 def row(c: Canvas, x: float, y: float, caption: str, tag: str, digits: int = 1, unit: str = "",
@@ -158,33 +202,36 @@ def overview(plant: Plant) -> Screen:
         c.number(x + 24, 150, f"CEL.{bbt}.LT01.PV", digits=0, size=14, anchor="middle")
         c.number(x + 24, 170, f"CEL.{bbt}.AT01.PV", digits=1, size=11, anchor="middle", bold=False)
         c.flags(x + 8, 244, f"CEL.{bbt}.PT01.PV")
-    c.pipe_run([(838, 200), (864, 200)], "beer", 4, flow="CEL.BBT202.XV01.CMD")
+    c.pipe_run([(838, 200), (864, 200)], "beer", 4, flow=filler_draws(c))
     c.arrow(868, 200)
+    if not c.has(AREA_TAG["Packaging"]):
+        c.label(874, 204, "to the taps", size=10)
     c.label(446, 300, "°F and °P in a fermenter; level % and CO2 volumes in a bright tank", size=9)
     status(c, 446, 322, "Transfer running", "CEL.XFER.YS01.PV")
     status(c, 590, 322, "Carbonation inhibited", "CEL.SYS.XS01.CO2_INHIBIT")
     c.link(430, 46, 420, 286, VIEW_ID["Cellar"], "Cellar")
 
     # -- packaging
-    c.card(870, 46, 350, 286, "Packaging")
-    c.word(884, 92, "PKG.LINE.PACKML.STATE", PACKML, size=20)
-    c.label(884, 110, "bottling line", size=10)
-    c.flags(884, 118, "PKG.LINE.PACKML.STATE")
-    c.dial(1090, 54, 110, 96, "PKG.LINE.KQ01.OEE", 0, 100)
-    c.label(1145, 156, "shift OEE %", size=10, anchor="middle")
-    for i, m in enumerate(("RINSER", "FILLER", "CODER", "LABELER", "PACKER")):
-        x = 884 + i * 66
-        if i:
-            c.path(f"M{x - 10:g} 191 L{x:g} 191", width=2)
-        c.rect(x, 172, 56, 38, radius=3)
-        c.label(x + 28, 187, m.capitalize(), size=9, color=INK, anchor="middle")
-        c.step_lamp(x + 28, 199, f"PKG.{m}.PACKML.STATE", 6, r=4)
-        c.flags(x + 21, 214, f"PKG.{m}.YA01.PV")
-    row(c, 884, 256, "Filler speed", "PKG.FILLER.PACKML.SPEED", 0, "bottles/min", 200)
-    row(c, 884, 278, "Bottles this shift", "PKG.LINE.PACKML.PROCESSED", 0, "", 200)
-    row(c, 884, 300, "Rejected", "PKG.LINE.PACKML.DEFECTIVE", 0, "", 200)
-    status(c, 884, 322, "Filler bowl low (no beer)", "PKG.FILLER.LSL01.PV")
-    c.link(870, 46, 350, 286, VIEW_ID["Packaging"], "Packaging")
+    if c.has(AREA_TAG["Packaging"]):
+        c.card(870, 46, 350, 286, "Packaging")
+        c.word(884, 92, "PKG.LINE.PACKML.STATE", PACKML, size=20)
+        c.label(884, 110, "bottling line", size=10)
+        c.flags(884, 118, "PKG.LINE.PACKML.STATE")
+        c.dial(1090, 54, 110, 96, "PKG.LINE.KQ01.OEE", 0, 100)
+        c.label(1145, 156, "shift OEE %", size=10, anchor="middle")
+        for i, m in enumerate(("RINSER", "FILLER", "CODER", "LABELER", "PACKER")):
+            x = 884 + i * 66
+            if i:
+                c.path(f"M{x - 10:g} 191 L{x:g} 191", width=2)
+            c.rect(x, 172, 56, 38, radius=3)
+            c.label(x + 28, 187, m.capitalize(), size=9, color=INK, anchor="middle")
+            c.step_lamp(x + 28, 199, f"PKG.{m}.PACKML.STATE", 6, r=4)
+            c.flags(x + 21, 214, f"PKG.{m}.YA01.PV")
+        row(c, 884, 256, "Filler speed", "PKG.FILLER.PACKML.SPEED", 0, "bottles/min", 200)
+        row(c, 884, 278, "Bottles this shift", "PKG.LINE.PACKML.PROCESSED", 0, "", 200)
+        row(c, 884, 300, "Rejected", "PKG.LINE.PACKML.DEFECTIVE", 0, "", 200)
+        status(c, 884, 322, "Filler bowl low (no beer)", "PKG.FILLER.LSL01.PV")
+        c.link(870, 46, 350, 286, VIEW_ID["Packaging"], "Packaging")
 
     # -- utilities
     c.card(20, 344, 600, 216, "Utilities")
@@ -201,43 +248,53 @@ def overview(plant: Plant) -> Screen:
     c.link(20, 344, 600, 216, VIEW_ID["Utilities"], "Utilities")
 
     # -- power
-    c.card(630, 344, 590, 216, "Power")
-    c.label(646, 384, "Utility", size=11, color=INK, bold=True)
-    c.wire([(700, 380), (764, 380)])
-    c.wire([(788, 380), (1196, 380)], "PWR.MAIN.ZS01.PV", width=6)
-    c.switch(776, 380, "PWR.MAIN.ZS01.PV")
-    c.label(990, 370, "480 V switchboard", size=10, anchor="middle")
-    c.number(742, 404, "PWR.MAIN.JT01.PV", digits=0, size=16)
-    c.label(744, 404, "kW import", size=9)
-    for i, (cap, tag, sw) in enumerate((
-        ("PV", "PWR.PV.JT01.PV", "PWR.PV.ZS01.PV"),
-        ("Battery", "PWR.BESS.JT01.PV", "PWR.BESS.ZS01.PV"),
-        ("Generator", "PWR.GEN.JT01.PV", "PWR.GEN.YS01.PV"),
-    )):
-        x = 850 + i * 130
-        c.wire([(x, 380), (x, 440)], sw, width=3)
-        c.switch(x, 412, sw, r=6)
-        c.rect(x - 44, 440, 88, 56, radius=4)
-        c.label(x, 456, cap, size=11, color=INK, anchor="middle", bold=True)
-        c.number(x + 12, 480, tag, digits=0, size=15)
-        c.label(x + 14, 480, "kW", size=9)
-    c.hbar(646, 520, 150, 10, "PWR.MAIN.JQ01.PV", 0, 400, normal=(0, 250))
-    c.label(646, 546, "15-minute demand", size=10)
-    c.number(796, 546, "PWR.MAIN.JQ01.PV", digits=0, size=12)
-    c.hbar(850, 520, 110, 10, "PWR.BESS.EY01.PV", 0, 100, normal=(50, 100), color=LIVE)
-    c.label(850, 546, "battery charge", size=10)
-    c.number(960, 546, "PWR.BESS.EY01.PV", digits=0, size=12)
-    status(c, 1010, 524, "On-peak", "PWR.DMD.XS01.ONPEAK")
-    status(c, 1010, 546, "Load shed", "PWR.DMD.XS02.SHED")
-    status(c, 1100, 524, "On generator", "PWR.GEN.ZS01.PV")
-    c.link(630, 344, 590, 216, VIEW_ID["Power"], "Power")
+    if c.has(AREA_TAG["Power"]):
+        c.card(630, 344, 590, 216, "Power")
+        c.label(646, 384, "Utility", size=11, color=INK, bold=True)
+        c.number(742, 404, "PWR.MAIN.JT01.PV", digits=0, size=16)
+        c.label(744, 404, "kW import", size=9)
+        for i, (cap, tag, sw) in enumerate((
+            ("PV", "PWR.PV.JT01.PV", "PWR.PV.ZS01.PV"),
+            ("Battery", "PWR.BESS.JT01.PV", "PWR.BESS.ZS01.PV"),
+            ("Generator", "PWR.GEN.JT01.PV", "PWR.GEN.YS01.PV"),
+        )):
+            x = 850 + i * 130
+            c.wire([(x, 380), (x, 440)], sw, width=3)
+            c.switch(x, 412, sw, r=6)
+            c.rect(x - 44, 440, 88, 56, radius=4)
+            c.label(x, 456, cap, size=11, color=INK, anchor="middle", bold=True)
+            c.number(x + 12, 480, tag, digits=0, size=15)
+            c.label(x + 14, 480, "kW", size=9)
+        # the generator feeds only the emergency panel, which the switchboard feeds otherwise
+        c.wire([(1030, 380), (1066, 380)], *SWITCHBOARD_V)
+        c.wire([(1070, 380), (1150, 380)], "PWR.GEN.JT02.PV", above=0.05, width=6)
+        c.label(1110, 370, "Emergency panel EP-1", size=10, anchor="middle")
+        c.wire([(700, 380), (764, 380)], UTILITY)
+        c.wire([(788, 380), (1030, 380)], *SWITCHBOARD_V, width=6)
+        c.switch(776, 380, "PWR.MAIN.ZS01.PV")
+        c.label(909, 370, "480 V switchboard", size=10, anchor="middle")
+        c.hbar(646, 520, 150, 10, "PWR.MAIN.JQ01.PV", 0, 400, band_to="PWR.DMD.JY01.SP", mark=DEMAND_DESIGN_KW)
+        c.label(646, 546, "15-minute demand", size=10)
+        c.number(780, 546, "PWR.MAIN.JQ01.PV", digits=0, size=12)
+        c.label(782, 546, "kW", size=9)
+        c.hbar(850, 520, 110, 10, "PWR.BESS.EY01.PV", 0, 100, normal=(50, 100), color=LIVE)
+        c.label(850, 546, "battery charge", size=10)
+        c.number(949, 546, "PWR.BESS.EY01.PV", digits=0, size=12)
+        c.label(951, 546, "%", size=9)
+        status(c, 1010, 524, "On-peak", "PWR.DMD.XS01.ONPEAK")
+        status(c, 1010, 546, "Load shed", "PWR.DMD.XS02.SHED")
+        status(c, 1100, 524, "On generator", "PWR.GEN.ZS01.PV")
+        c.link(630, 344, 590, 216, VIEW_ID["Power"], "Power")
+    elif c.has(AREA_TAG["Building"]):
+        # A site with no power area whose one SCADA host also has the building.
+        _building_panel(c, 630, 344)
 
     # -- life safety and trends
     c.card(20, 572, 400, 232, "Cellar CO2 (life safety)")
     for i in range(4):
         c.gauge(50 + i * 62, 620, 12, 126, f"FAC.VENT.AT0{i + 1}.PV", 0, 35000, normal=(0, 5000), digits=0,
                 unit="", caption=f"Sensor {i + 1}")
-    c.label(140, 782, "ppm; marks at 5,000, 15,000, and 30,000", size=9, anchor="middle")
+    c.label(140, 782, "ppm; band to 5,000, marks at 15,000 and 30,000", size=9, anchor="middle")
     c.fan(318, 630, "FAC.VENT.FAN01.PV")
     c.fan(356, 630, "FAC.VENT.FAN02.PV")
     c.label(337, 660, "purge fans", size=10, anchor="middle")
@@ -249,12 +306,40 @@ def overview(plant: Plant) -> Screen:
     c.trend(430, 572, 390, 232, "Fermenters °F, last hour", [
         (f"CEL.{fv}.TT01.PV", fv[2:], color) for fv, color in zip(FVS, FV_COLORS, strict=True)
     ])
-    c.trend(830, 572, 390, 232, "Power kW, last hour", [
-        ("PWR.MAIN.JT01.PV", "Import", INK),
-        ("PWR.PV.JT01.PV", "PV", MEDIA["beer"]),
-        ("PWR.BESS.JT01.PV", "Battery", LIVE),
-    ])
+    if c.has(AREA_TAG["Power"]):
+        c.trend(830, 572, 390, 232, "Power kW, last hour", [
+            ("PWR.MAIN.JT01.PV", "Import", INK),
+            ("PWR.PV.JT01.PV", "PV", MEDIA["beer"]),
+            ("PWR.BESS.JT01.PV", "Battery", LIVE),
+        ])
     return c.screen(VIEW_ID["Overview"])
+
+
+def _zone(c: Canvas) -> str:
+    """The room that RTU-1 cools, from the description of its temperature: the taproom, or
+    what a site has in its place."""
+    return c.tags["FAC.RTU1.TT01.PV"].label.removesuffix(" zone temperature")
+
+
+def _building_panel(c: Canvas, x: float, y: float) -> None:
+    """The building on the Overview: the two room temperatures with their
+    setpoints, and what runs. It operates nothing, and it opens the Building
+    screen."""
+    c.card(x, y, 590, 216, "Building")
+    for i, (room, unit, setpoint) in enumerate((
+        (_zone(c), "RTU1", "FAC.RTU1.TIC01.SP"),
+        ("Cold room", "CR", "FAC.CR.TT01.SP"),
+    )):
+        rx: float = x + 16 + i * 290
+        c.label(rx, y + 48, room, size=11, color=INK, bold=True)
+        c.number(rx + 96, y + 92, f"FAC.{unit}.TT01.PV", digits=1, size=28)
+        c.label(rx + 100, y + 92, "°F", size=12)
+        c.flags(rx + 130, y + 70, f"FAC.{unit}.TT01.PV")
+        row(c, rx, y + 124, "Cooling setpoint" if unit == "RTU1" else "Setpoint", setpoint, 1, "°F", 170)
+    status(c, x + 16, y + 160, "Rooftop unit fan", "FAC.RTU1.FAN01.CMD")
+    status(c, x + 306, y + 160, "Cold room compressor", "FAC.CR.CMP01.CMD")
+    status(c, x + 306, y + 184, "Cold room door open", "FAC.CR.ZS01.PV")
+    c.link(x, y, 590, 216, VIEW_ID["Building"], "Building")
 
 
 # ---------------------------------------------------------------- brewhouse
@@ -316,8 +401,9 @@ def brewhouse(plant: Plant) -> Screen:
         c.label(x + 68, 200, "%", size=10, color=INK)
         c.flags(x + 30, 212, f"BH.{unit}.TT01.PV")
         c.flags(x + 30, 230, f"BH.{unit}.LT01.PV")
-    c.label(304, 300, "set °F", size=9)
-    c.entry(336, 285, "BH.HLT.TT01.SP", 60, 200, digits=0)
+    c.label(318, 300, "set", size=9)
+    c.entry(344, 285, "BH.HLT.TT01.SP", w=50, digits=0)
+    c.label(398, 300, "whole °F", size=9)
     c.valve(143, 160, "BH.CLT.XV01.CMD", size=6)
     c.label(140, 176, "RO in", size=9, anchor="middle")
     c.valve(273, 196, "BH.HLT.XV01.CMD", size=7)
@@ -372,11 +458,13 @@ def brewhouse(plant: Plant) -> Screen:
     c.number(1076, 300, "BH.KO.TT02.PV", digits=1, size=15)
     c.label(1078, 300, "°F out", size=9)
     c.label(1040, 322, "set", size=9)
-    c.entry(1058, 308, "BH.KO.TT02.SP", 40, 90, w=46, digits=0)
+    c.entry(1058, 308, "BH.KO.TT02.SP", w=46, digits=0)
+    c.label(1108, 326, "whole °F", size=9)
     c.flags(1112, 290, "BH.KO.TT02.PV")
     c.valve(1150, 250, "BH.KO.XV01.CMD")
     c.arrow(1222, 250)
-    c.label(1212, 236, "to a fermenter", size=10, anchor="end")
+    c.word(1212, 236, "CEL.KO.XC01.SEL", {0: "to no fermenter", **{n: f"to FV-10{n}" for n in range(1, 5)}},
+           size=10, anchor="end", bold=False)
     c.number(1166, 286, "BH.KO.FT01.PV", digits=0, size=14)
     c.label(1168, 286, "gal/min", size=9)
     c.number(1166, 308, "BH.KO.AT01.PV", digits=1, size=12)
@@ -388,7 +476,7 @@ def brewhouse(plant: Plant) -> Screen:
     # -- steam along the bottom, a branch to each jacket
     c.label(24, 418, "steam", size=10)
     row(c, 60, 418, "", "UTL.STM.PT01.PV", 1, "psig", 70)
-    for x, tag, top in ((338, "BH.HLT.TV01.OUT", 270), (540, "BH.MLT.TV01.OUT", 290), (760, "BH.KTL.TV01.OUT", 290)):
+    for x, tag, top in ((338, "BH.HLT.TV01.OUT", 270), (540, "BH.MLT.TV01.OUT", 286), (760, "BH.KTL.TV01.OUT", 286)):
         c.pipe_run([(x, 428), (x, top)], "steam", 3, flow=tag, above=1)
         c.valve(x, 400, tag, size=6, vertical=True, above=1)
         c.hbar(x + 14, 396, 50, 8, tag, 0, 100, color=MEDIA["hot"])
@@ -409,9 +497,10 @@ def brewhouse(plant: Plant) -> Screen:
     row(c, 646, 562, "Oxygen", "BH.KO.FT02.PV", 1, "L/min", 220)
     row(c, 646, 586, "Rake height", "BH.MLT.ZT01.PV", 1, "in", 220)
     row(c, 646, 610, "Barometric pressure", "BH.KTL.PT01.PV", 1, "psia", 220)
-    status(c, 646, 648, "Mash deviation alarm enabled", "BH.MLT.XS01.ACTIVE")
-    status(c, 646, 672, "Cold liquor high level", "BH.CLT.LSH01.PV")
-    status(c, 646, 696, "Hot liquor covers the steam jacket", "BH.HLT.LSL01.PV")
+    status(c, 646, 632, "Knockout pump runs, no wort moves", "BH.WORT.XA01.PV")
+    status(c, 646, 654, "Mash deviation alarm enabled", "BH.MLT.XS01.ACTIVE")
+    status(c, 646, 676, "Cold liquor high level", "BH.CLT.LSH01.PV")
+    status(c, 646, 698, "Hot liquor covers the steam jacket", "BH.HLT.LSL01.PV")
     status(c, 646, 720, "Kettle high level", "BH.KTL.LSH01.PV")
     status(c, 646, 752, "Mash tun locked for entry", "BH.ENTRY.XS01.LOCKED")
     c.flags(820, 741, "BH.ENTRY.XA01.PV")
@@ -420,10 +509,19 @@ def brewhouse(plant: Plant) -> Screen:
     c.card(930, 450, 290, 354, "Batch")
     row(c, 946, 490, "Brews requested at the panel", "BH.BATCH.XI02.REQUESTS", 0, "", 240)
     row(c, 946, 514, "Requests the engine accepted", "BH.BATCH.XC02.ACCEPTED", 0, "", 240)
-    row(c, 946, 538, "Step in the phase", "BH.BATCH.XS01.STEP", 0, "", 240)
-    c.label(946, 580, "The batch engine runs the phases above.", size=11)
-    c.label(946, 598, "Start, hold, and abort a brew from the", size=11)
-    c.label(946, 616, "Batch view: click here or the phase bar.", size=11)
+    row(c, 946, 538, "Requests withdrawn at the panel", "BH.BATCH.XI04.WITHDRAWN", 0, "", 240)
+    row(c, 946, 562, "Step in the phase", "BH.BATCH.XS01.STEP", 0, "", 240)
+    c.label(946, 590, "The batch engine runs the phases above.", size=11)
+    c.label(946, 608, "Start, hold, and abort a brew from the", size=11)
+    c.label(946, 626, "Batch view: click here or the phase bar.", size=11)
+    for i, (caption, tag) in enumerate((
+        ("Phase timed out, batch held", "BATCH.ALM_TIMEOUT"),
+        ("Brewhouse PLC did not answer", "BATCH.ALM_PLC"),
+        ("Batch engine script failing", "BATCH.ALM_ENGINE"),
+        ("Wort waits for a fermenter", "BATCH.ALM_NOFV"),
+        ("Batch start refused", "BATCH.ALM_REFUSED"),
+    )):
+        status(c, 946, 664 + 24 * i, caption, tag)
     c.link(930, 450, 290, 354, VIEW_ID["Batch"], "Batch")
     return c.screen(VIEW_ID["Brewhouse"])
 
@@ -433,12 +531,12 @@ def brewhouse(plant: Plant) -> Screen:
 
 def cellar(plant: Plant) -> Screen:
     """The cellar: the four fermenters and, where the plant has them, the two
-    bright tanks, with beer moving left to right toward the filler."""
+    bright tanks, with beer moving left to right toward the filler or the taps."""
     c: Canvas = canvas("Cellar", plant)
     whole: bool = c.has("CEL.BBT201.LT01.PV")
     c.title(20, 30, "Cellar")
     c.label(100, 30, "fermentation and conditioning", size=12)
-    row(c, 1010, 30, "Fermentation clock", "CEL.CLK.KI01.PV", 1, "h", 190)
+    row(c, 1010, 30, "Fermentation clock", "CEL.CLK.KI01.PV", 0, "h", 190)
     if whole:
         row(c, 790, 30, "Glycol supply", "UTL.CHL.TT01.PV", 1, "°F", 160)
 
@@ -452,49 +550,101 @@ def cellar(plant: Plant) -> Screen:
             c.pipe_run([(cx, 352), (cx, 388)], "beer", 3)
         c.pipe_run([(84, 388), (784, 388), (784, 300), (812, 300)], "beer", flow="CEL.XFER.YS01.PV")
         c.pipe_run([(932, 330), (1008, 330)], "beer")
-        c.pipe_run([(1128, 330), (1214, 330)], "beer", flow="CEL.BBT202.XV01.CMD")
+        # The tank's valve is open whenever it holds beer: the pipe moves while the bottle
+        # filler takes beer. The keg filler's draw has no valve or flow tag to show it by.
+        c.pipe_run([(1128, 330), (1214, 330)], "beer", flow=filler_draws(c))
     for i, fv in enumerate(FVS):
         _fermenter(c, 34 + i * 182, 100, fv, i + 1, whole)
 
     if whole:
         c.pump(760, 388, "CEL.XFER.YS01.PV")
-        c.label(760, 416, "transfer pump", size=10, anchor="middle")
+        c.label(752, 416, "transfer pump", size=10)
         c.number(764, 432, "CEL.XFER.FT01.PV", digits=0, size=11, bold=False)
         c.label(766, 432, "gal/min", size=9)
         for j, bbt in enumerate(BBTS):
             _bright_tank(c, 812 + j * 196, 110, bbt)
         c.valve(1166, 330, "CEL.BBT202.XV01.CMD")
         c.arrow(1224, 330)
-        c.label(1214, 316, "to the filler", size=10, anchor="end")
+        to: str = "to the bottle filler" if c.has(AREA_TAG["Packaging"]) else "to the taps"
+        c.label(1214, 316, to, size=10, anchor="end")
 
-    c.trend(20, 520, 500, 284, "Fermenters °F, last hour", [
+    # Beside the vessels' interlocks the two trends stand over each other.
+    boxes: tuple[tuple[float, float, float, float], ...] = (
+        ((20, 520, 330, 138), (20, 666, 330, 138)) if whole else ((20, 520, 500, 284), (530, 520, 350, 284)))
+    c.trend(*boxes[0], "Beer °F, last hour", [
         (f"CEL.{fv}.TT01.PV", fv[2:], color) for fv, color in zip(FVS, FV_COLORS, strict=True)
     ])
-    c.trend(530, 520, 350, 284, "Extract °P, last hour", [
+    c.trend(*boxes[1], "Extract °P, last hour", [
         (f"CEL.{fv}.DT01.PV", fv[2:], color) for fv, color in zip(FVS, FV_COLORS, strict=True)
     ])
     if whole:
-        c.card(890, 520, 330, 284, "Safety and transfer")
-        status(c, 906, 558, "CO2 relay healthy", "CEL.SYS.XS01.CO2_OK")
-        status(c, 906, 582, "Carbonation inhibited", "CEL.SYS.XS01.CO2_INHIBIT")
-        status(c, 906, 606, "Transfer route verified", "CEL.XFER.ZS01.PV")
-        status(c, 906, 630, "CIP permitted", "CEL.XFER.XS02.CIP_PERMIT")
-        c.label(906, 672, "Relief valve lifted", size=10)
-        c.label(906, 722, "Locked for entry", size=10)
-        for k, name in enumerate((*FVS, *BBTS)):
-            x: float = 918 + k * 50
-            c.label(x, 778, name.replace("FV", "").replace("BBT", ""), size=9, anchor="middle")
-            c.state_circle(x, 690, 6, f"CEL.PSV.ZSH0{k + 1}.PV")
-            c.flags(x + 9, 678, f"CEL.PSV.ZSH0{k + 1}.PV")
-            c.state_circle(x, 740, 6, f"CEL.ENTRY.XS0{k + 1}.LOCKED")
-            c.flags(x + 9, 728, f"CEL.ENTRY.XA0{k + 1}.PV")
+        _interlocks(c)
+        _lineup(c)
     else:
         _legend(c, 790, 90)
         c.card(890, 520, 330, 284, "This plant")
-        c.label(906, 558, "Four fermenters on plc-cellar.", size=11)
+        c.label(906, 558, f"Four fermenters on {c.owner('CEL.FV101.TT01.PV')}.", size=11)
         c.label(906, 578, "Set a side or cone temperature in the", size=11)
         c.label(906, 596, "box under its fermenter.", size=11)
     return c.screen(VIEW_ID["Cellar"])
+
+
+def _interlocks(c: Canvas) -> None:
+    """What stands between each vessel and wort, beer, CIP, and hops: a lamp for each."""
+    c.card(360, 520, 520, 284, "Vessels")
+    names: tuple[str, ...] = (*FVS, *BBTS)
+    column: list[float] = [590.0 + k * 50 for k in range(len(names))]
+    for x, name in zip(column, names, strict=True):
+        c.label(x, 538, name.replace("FV", "").replace("BBT", ""), size=10, anchor="middle", bold=True)
+    # the caption, the tag of vessel n, how many of the vessels have it, and its alarm
+    lamps: tuple[tuple[str, str, int, str], ...] = (
+        ("Relief valve lifted", "CEL.PSV.ZSH0{n}.PV", 6, "CEL.PSV.ZSH0{n}.PV"),
+        ("Locked for entry", "CEL.ENTRY.XS0{n}.LOCKED", 6, "CEL.ENTRY.XA0{n}.PV"),
+        ("Empty and vented", "CEL.VSL.XS0{n}.EMPTY", 6, ""),
+        ("CIP line off the vessel", "CEL.VSL.ZS0{n}.CLEAR", 6, ""),
+        ("Cleaned", "CEL.KO.HS0{n}.CLEANED", 4, ""),
+        ("May take wort", "CEL.KO.XS0{n}.READY", 4, ""),
+        ("Knockout inlet open", "CEL.KO.ZSO0{n}.PV", 4, ""),
+        ("Hop manifold valve open", "CEL.DHS.XV0{n}.CMD", 4, ""),
+        ("Transfer from", "CEL.ROUTE.ZS0{n}.PV", 5, ""),
+    )
+    for i, (caption, tag, count, alarm) in enumerate(lamps):
+        y: float = 564 + i * 25
+        c.label(376, y, caption, size=11, color=INK)
+        for n, x in enumerate(column[:count], start=1):
+            c.state_circle(x, y - 4, 6, tag.format(n=n))
+            if alarm:
+                c.flags(x + 9, y - 16, alarm.format(n=n))
+    c.label(376, 789, "Transfer to", size=11, color=INK)
+    for x, tag in zip(column[4:], ("CEL.ROUTE.ZS06.PV", "CEL.ROUTE.ZS07.PV"), strict=True):
+        c.state_circle(x, 785, 6, tag)
+
+
+def _lineup(c: Canvas) -> None:
+    """The three things that need a fermenter or a route: what is selected, what
+    plc-cellar makes of it, and why it refuses."""
+    c.card(890, 520, 330, 284, "Knockout, transfer, dry hop")
+    c.label(906, 562, "Knockout into fermenter (1 to 4)", size=11, color=INK)
+    c.entry(1090, 547, "CEL.KO.XC01.SEL", w=40, digits=0)
+    c.word(906, 582, "CEL.KO.KS01.WHY", INLET, size=12)
+    c.flags(1100, 572, "CEL.KO.XA01.PV")
+    c.path("M906 594 L1204 594", stroke=RULE, width=1)
+    status(c, 906, 614, "Transfer route complete", "CEL.XFER.ZS01.PV")
+    status(c, 1070, 614, "Pump permissive", "CEL.ROUTE.XY01.CMD")
+    c.word(906, 636, "CEL.ROUTE.KS01.WHY", ROUTE, size=12)
+    c.flags(1140, 626, "CEL.ROUTE.XA01.PV")
+    status(c, 906, 658, "CIP permitted (no transfer)", "CEL.XFER.XS02.CIP_PERMIT")
+    c.path("M906 670 L1204 670", stroke=RULE, width=1)
+    c.label(906, 692, "Dry hop into (1 to 4)", size=11, color=INK)
+    c.entry(1026, 677, "CEL.DHS.XC01.SEL", w=40, digits=0)
+    c.button(1076, 675, 60, 26, "Dose", "CEL.DH.XC01.CMD", 1)
+    c.button(1142, 675, 62, 26, "Stop", "CEL.DH.XC01.CMD", 0)
+    c.word(906, 716, "CEL.DHS.KS01.WHY", DOSE, size=12)
+    status(c, 906, 738, "CO2 purge", "CEL.DH.XV01.CMD")
+    status(c, 1070, 738, "Doser runs", "CEL.DH.XV02.CMD")
+    c.path("M906 750 L1204 750", stroke=RULE, width=1)
+    status(c, 906, 772, "CO2 relay healthy", "CEL.SYS.XS01.CO2_OK")
+    status(c, 906, 794, "Carbonation inhibited", "CEL.SYS.XS01.CO2_INHIBIT")
 
 
 def _legend(c: Canvas, x: float, y: float) -> None:
@@ -534,6 +684,8 @@ def _fermenter(c: Canvas, x: float, y: float, fv: str, n: int, whole: bool) -> N
     cx: float = x + w / 2
     t: str = f"CEL.{fv}"
     c.pipe_run([(cx, 74), (cx, y + 4)], "wort", width=4)
+    if whole:
+        c.valve(cx, 87, f"CEL.KO.ZSO0{n}.PV", size=6, vertical=True)
     c.unitank(x, y, w, h, cone)
     c.shape("path", {"d": c.unitank_outline(x, y, w, h, cone), "fill": BODY, "stroke": INK, "stroke-width": 1.5},
             f"{fv} contents", tag_name=f"{t}.DT01.PV",
@@ -562,17 +714,17 @@ def _fermenter(c: Canvas, x: float, y: float, fv: str, n: int, whole: bool) -> N
     c.label(x + w + 22, y + 22, "°F", size=9, anchor="middle")
     c.scale(x + w + 17, y + 30, 10, 150, f"{t}.TT01.PV", 30.0, 80.0, setpoint=f"{t}.TT01.SP")
     c.label(x + w + 52, y + 22, "psia", size=9, anchor="middle")
-    c.scale(x + w + 47, y + 30, 10, 150, f"{t}.PT01.PV", 12.0, 30.0, normal=(13.0, 26.1))
+    c.scale(x + w + 47, y + 30, 10, 150, f"{t}.PT01.PV", 11.0, 30.0, normal=(11.6, 26.1))
     c.number(x + w + 64, y + 196, f"{t}.PT01.PV", digits=1, size=11)
     c.flags(x + w + 40, y + 204, f"{t}.PT01.PV")
-    c.state_circle(x + w + 52, y + 8, 4, f"{t}.ZSO01.PV", on=MEDIA["co2"])
+    c.state_circle(x + w + 52, y + 8, 4, f"{t}.ZSO01.PV")
     # setpoints
-    base: float = y + h + cone + 54
+    base: float = y + h + cone + 57
     c.label(x - 8, base, "set  side", size=9)
     # a number box keeps about 15 px for its spin buttons: 54 px shows "65.2"
-    c.entry(x + 30, base - 15, f"{t}.TT01.SP", 20, 90, w=54, digits=1)
+    c.entry(x + 30, base - 15, f"{t}.TT01.SP", w=54, digits=1)
     c.label(x + 90, base, "cone", size=9)
-    c.entry(x + 112, base - 15, f"{t}.TT02.SP", 20, 90, w=54, digits=1)
+    c.entry(x + 112, base - 15, f"{t}.TT02.SP", w=54, digits=1)
     if whole:
         c.label(x - 6, base + 26, "spund set", size=9)
         c.number(x + 66, base + 26, f"{t}.PCV01.SP", digits=1, size=11)
@@ -608,9 +760,9 @@ def _bright_tank(c: Canvas, x: float, y: float, bbt: str) -> None:
     c.number(x + w - 6, y + 200, f"{t}.FCV01.OUT", digits=0, size=10, bold=False)
     base: float = y + h + 30
     c.label(x - 4, base, "set °F", size=9)
-    c.entry(x + 28, base - 15, f"{t}.TT01.SP", 28, 60, w=40, digits=0)
+    c.entry(x + 28, base - 15, f"{t}.TT01.SP", w=40, digits=0)
     c.label(x + 74, base, "vol", size=9)
-    c.entry(x + 90, base - 15, f"{t}.AT01.SP", 0, 4, w=46, digits=2)
+    c.entry(x + 90, base - 15, f"{t}.AT01.SP", w=46, digits=2)
 
 
 # ---------------------------------------------------------------- packaging
@@ -632,7 +784,7 @@ def packaging(plant: Plant) -> Screen:
     row(c, 410, 102, "Rejected", "PKG.LINE.PACKML.DEFECTIVE", 0, "", 200)
     row(c, 410, 126, "Stop reason (first machine out)", "PKG.LINE.PACKML.STOP_REASON", 0, "", 200)
     c.label(650, 78, "Speed setpoint", size=11)
-    c.entry(748, 63, "PKG.LINE.PACKML.SPEED_SP", 0, 60, digits=0)
+    c.entry(748, 63, "PKG.LINE.PACKML.SPEED_SP", digits=0)
     c.label(810, 78, "bottles/min", size=9)
     status(c, 650, 104, "Line not stopped or aborted", "PKG.LINE.XS01.RUN")
     status(c, 650, 128, "Panel button pressed", "PKG.PANEL.HS01.PV")
@@ -640,11 +792,13 @@ def packaging(plant: Plant) -> Screen:
         c.button(880 + (k % 3) * 110, 62 + (k // 3) * 42, 100, 32, text, "PKG.LINE.PACKML.CMD", value)
 
     # -- beer in from BBT-202
-    c.pipe_run([(20, 200), (504, 200), (504, 250)], "beer", 5, flow="PKG.FILLER.XV01.CMD")
+    c.pipe_run([(20, 200), (450, 200), (450, 250)], "beer", 5, flow="PKG.FILLER.XV01.CMD")
     c.label(24, 190, "beer from BBT-202", size=10)
-    c.valve(440, 200, "PKG.FILLER.XV01.CMD")
+    c.valve(400, 200, "PKG.FILLER.XV01.CMD")
     row(c, 150, 190, "", "PKG.FILLER.PT01.PV", 1, "psia in the bowl", 90)
     status(c, 300, 226, "Bowl low: no beer", "PKG.FILLER.LSL01.PV")
+    status(c, 530, 192, "Waiting for beer", "PKG.BEER.XS01.WAITING")
+    status(c, 530, 216, "BBT-202 empty", "PKG.BEER.LSL01.PV")
 
     # -- the machines, joined by conveyors that move while they run
     machines: tuple[tuple[str, str], ...] = (("RINSER", "Rinser"), ("FILLER", "Filler/crowner"),
@@ -656,11 +810,12 @@ def packaging(plant: Plant) -> Screen:
                                                    (938, 998, 3), (1170, 1214, 4))
     for x0, x1, n in belts:
         c.pipe_run([(x0, 330), (x1, 330)], "air", 10, flow=f"PKG.CONV.HS0{n}.CMD")
-    for n, bx in ((1, 272), (2, 504), (3, 968), (4, 1196)):
+    for n, bx in ((1, 45), (2, 504), (3, 968), (4, 1200)):
         c.label(bx, 356, f"conveyor {n}", size=9, anchor="middle")
         c.state_circle(bx - 22, 372, 4, f"PKG.CONV.LS0{n}.PV")
         c.label(bx - 15, 375, "backed up", size=8)
-        c.flags(bx - 7, 382, f"PKG.CONV.YA0{n}.PV")
+        c.state_circle(bx - 22, 386, 4, f"PKG.CONV.YA0{n}.PV")
+        c.label(bx - 15, 389, "jam eye", size=8)
     for i, (unit, name) in enumerate(machines):
         _machine(c, 70 + i * 232, 250, unit, name)
     c.label(20, 312, "glass in", size=10)
@@ -743,14 +898,14 @@ def utilities(plant: Plant) -> Screen:
     c.gauge(236, 264, 12, 80, "UTL.GLY.PT01.PV", 0, 60, normal=(25, 45), digits=0, unit="psig", caption="Header",
             setpoint="UTL.GLY.PT01.SP")
     c.label(296, 282, "supply set °F", size=9)
-    c.entry(296, 288, "UTL.CHL.TT01.SP", 20, 50)
+    c.entry(296, 288, "UTL.CHL.TT01.SP")
     c.label(296, 330, "header set psig", size=9)
-    c.entry(296, 336, "UTL.GLY.PT01.SP", 0, 100, digits=0)
+    c.entry(296, 336, "UTL.GLY.PT01.SP", digits=0)
 
     c.card(410, 46, 200, 330, "Steam")
     c.tank(440, 84, 110, 120)
     c.label(495, 120, "Boiler", size=12, color=INK, anchor="middle", bold=True)
-    c.state_circle(495, 148, 10, "UTL.STM.YS01.PV", on=MEDIA["hot"])
+    c.state_circle(495, 148, 10, "UTL.STM.YS01.PV")
     c.label(495, 178, "firing", size=9, anchor="middle")
     c.gauge(446, 264, 12, 80, "UTL.STM.PT01.PV", 0, 30, normal=(10, 16), digits=1, unit="psig", caption="Pressure",
             setpoint="UTL.STM.PC01.SP")
@@ -785,6 +940,7 @@ def utilities(plant: Plant) -> Screen:
     c.label(1088, 132, "running", size=10, color=INK)
     row(c, 1056, 180, "Product", "UTL.RO.FT01.PV", 1, "gal/min", 120)
     row(c, 1056, 204, "Conductivity", "UTL.RO.AT01.PV", 0, "µS/cm", 120)
+    row(c, 1056, 228, "Permeate", "UTL.PWT.LT01.PV", 0, "%", 120)
 
     c.card(20, 388, 360, 416, "Wastewater neutralization")
     c.rect(40, 440, 200, 150, radius=3)
@@ -814,7 +970,7 @@ def utilities(plant: Plant) -> Screen:
         c.label(x, 456, CIP_STEPS[n], size=9, anchor="middle")
     c.pipe_run([(460, 620), (460, 648), (1200, 648)], "cip", 5, flow="UTL.CIP.HS01.CMD")
     c.pipe_run([(1200, 700), (406, 700)], "cip", 5, flow="UTL.CIP.HS02.CMD")
-    for k, (name, tag, medium) in enumerate((("Caustic", "UTL.CIP.LT01.PV", "cip"), ("Acid/sanitizer", "UTL.CIP.LT02.PV", "hot"))):
+    for k, (name, tag, medium) in enumerate((("Caustic", "UTL.CIP.LT01.PV", "cip"), ("Acid/sanitizer", "UTL.CIP.LT02.PV", "cip"))):
         x = 420 + k * 110
         vessel(c, x, 500, 80, 120, tag, medium)
         c.label(x + 40, 492, name, size=11, color=INK, anchor="middle", bold=True)
@@ -826,17 +982,17 @@ def utilities(plant: Plant) -> Screen:
     c.label(720, 728, "return pump", size=9, anchor="middle")
     c.label(1196, 636, "to the vessel", size=9, anchor="end")
     c.label(1196, 722, "back from the vessel", size=9, anchor="end")
-    c.gauge(680, 510, 12, 90, "UTL.CIP.TT01.PV", 60, 200, normal=(150, 170), digits=0, unit="°F", caption="Supply",
+    c.gauge(680, 510, 12, 90, "UTL.CIP.TT01.PV", 60, 200, normal=(170, 180), digits=0, unit="°F", caption="Supply",
             setpoint="UTL.CIP.TT01.SP")
     c.gauge(760, 510, 12, 90, "UTL.CIP.AT01.PV", 0, 100, digits=0, unit="mS/cm", caption="Return")
     c.gauge(840, 510, 12, 90, "UTL.CIP.FT01.PV", 0, 100, digits=0, unit="gal/min", caption="Return flow")
     status(c, 930, 516, "Return flow proven", "UTL.CIP.FS01.PV")
-    status(c, 930, 540, "Route verified", "UTL.CIP.XS02.ROUTE_OK")
-    status(c, 930, 564, "Cellar permits CIP", "UTL.CIP.XS04.PV")
+    status(c, 930, 540, "Route verified (vessel empty and vented)", "UTL.CIP.XS02.ROUTE_OK")
+    status(c, 930, 564, "Cellar permits CIP (no transfer)", "UTL.CIP.XS04.PV")
     status(c, 930, 588, "Transfer in progress", "UTL.CIP.XS03.PV")
-    status(c, 930, 612, "Held: return flow lost", "UTL.CIP.XA01.PV")
+    status(c, 930, 612, "Held: return flow or route lost", "UTL.CIP.XA01.PV")
     c.label(406, 762, "Circuit", size=11)
-    c.entry(450, 747, "UTL.CIP.XC01.CIRCUIT", 0, 7, w=36, digits=0)
+    c.entry(450, 747, "UTL.CIP.XC01.CIRCUIT", w=36, digits=0)
     for k, (text, value) in enumerate((("Start", 1), ("Hold", 2), ("Resume", 0), ("Abort", 3))):
         c.button(496 + k * 74, 744, 68, 26, text, "UTL.CIP.XC01.CMD", value)
     c.label(806, 762, "swing panel on:", size=10)
@@ -853,7 +1009,9 @@ def utilities(plant: Plant) -> Screen:
 def power(plant: Plant) -> Screen:
     """The one-line diagram: the utility on the left, the switchboard as a bar,
     the sources on top of it and the loads under it, the emergency panel on the
-    right behind its transfer switch. A conductor is dark while it is live."""
+    right behind its transfer switch. A conductor is dark while it is live: the
+    utility's line by the transfer switch's own sensing, the switchboard and what
+    hangs on it by the service meter's voltage, EP-1 by the load it carries."""
     c: Canvas = canvas("Power", plant)
     c.title(20, 30, "Power")
     bus: float = 300
@@ -862,11 +1020,12 @@ def power(plant: Plant) -> Screen:
     # -- utility service and the bus
     c.label(30, 250, "Summit Valley Power", size=11, color=INK, bold=True)
     c.label(30, 266, "12.47 kV, T-1 500 kVA", size=10)
-    c.wire([(30, bus), (158, bus)])
-    c.wire([(182, bus), (1010, bus)], main, width=8)
+    c.wire([(30, bus), (158, bus)], UTILITY)
+    c.wire([(182, bus), (1010, bus)], *SWITCHBOARD_V, width=8)
     c.switch(170, bus, main, r=10)
     c.label(170, bus + 30, "main 52-M", size=10, anchor="middle")
     c.flags(163, bus + 36, "PWR.MAIN.YA01.PV")
+    c.button(36, bus + 16, 90, 24, "Reset 52-M", "PWR.DMD.XS07.RELAYRESET", 1)
     c.label(600, bus - 12, "480 V main switchboard", size=11, color=INK, anchor="middle", bold=True)
     c.card(20, 46, 300, 180, "Service")
     c.number(140, 96, "PWR.MAIN.JT01.PV", digits=0, size=30)
@@ -891,21 +1050,26 @@ def power(plant: Plant) -> Screen:
     row(c, 356, 184, "Site limit", "PWR.PV.JC01.SP", 0, "%", 150)
     row(c, 356, 206, "Utility limit", "PWR.PV.JC02.SP", 0, "%", 150)
     c.label(596, 124, "charge", size=10)
-    c.number(766, 124, "PWR.BESS.EY01.PV", digits=0, size=12)
+    c.number(755, 124, "PWR.BESS.EY01.PV", digits=0, size=12)
+    c.label(757, 124, "%", size=9)
     c.hbar(596, 130, 170, 12, "PWR.BESS.EY01.PV", 0, 100, normal=(50, 100), color=LIVE)
     c.flags(772, 128, "PWR.BESS.EY01.PV")
     row(c, 596, 170, "Cell temperature", "PWR.BESS.TT01.PV", 0, "°F", 150)
     row(c, 596, 192, "Off-gas", "PWR.BESS.AT01.PV", 0, "ppm", 150)
     status(c, 596, 214, "Fault", "PWR.BESS.YA01.PV")
+    status(c, 648, 64, "Held off", "PWR.DMD.XS06.BESSOFF")
+    c.button(712, 49, 32, 24, "Off", "PWR.DMD.XS06.BESSOFF", 1)
+    c.button(746, 49, 30, 24, "On", "PWR.DMD.XS06.BESSOFF", 0)
 
     # -- demand
     c.card(820, 46, 400, 180, "Demand")
-    c.label(840, 84, "15-minute demand, kW (the band is the demand target)", size=10)
-    c.hbar(840, 98, 360, 14, "PWR.MAIN.JQ01.PV", 0, 400, normal=(0, 250))
+    c.label(840, 84, f"15-minute demand, kW (band to the target, tick at its design value, {DEMAND_DESIGN_KW})", size=10)
+    c.hbar(840, 98, 360, 14, "PWR.MAIN.JQ01.PV", 0, 400, band_to="PWR.DMD.JY01.SP", mark=DEMAND_DESIGN_KW)
     c.number(900, 138, "PWR.MAIN.JQ01.PV", digits=0, size=18)
     c.flags(908, 124, "PWR.MAIN.JQ01.PV")
+    c.flags(932, 126, "PWR.DMD.XS12.OFFDESIGN")
     c.label(950, 138, "Target kW", size=11)
-    c.entry(1006, 123, "PWR.DMD.JY01.SP", 0, 1000, w=50, digits=0)
+    c.entry(1006, 123, "PWR.DMD.JY01.SP", w=50, digits=0)
     row(c, 1070, 138, "Month peak", "PWR.DMD.JY02.PV", 0, "kW", 120)
     status(c, 840, 172, "On-peak", "PWR.DMD.XS01.ONPEAK")
     status(c, 940, 172, "Load shed", "PWR.DMD.XS02.SHED")
@@ -914,7 +1078,7 @@ def power(plant: Plant) -> Screen:
     c.button(1170, 156, 46, 24, "Clear", "PWR.DMD.XS03.BREWDAY", 0)
     status(c, 840, 200, "Generator exercise", "PWR.DMD.XS04.EXERCISE")
     c.label(1160, 205, "Brew-day battery reserve %", size=9, anchor="end")
-    c.entry(1166, 190, "PWR.DMD.EY01.SP", 0, 100, w=46, digits=0)
+    c.entry(1166, 190, "PWR.DMD.EY01.SP", w=46, digits=0)
     status(c, 960, 200, "Clock ok", "PWR.DMD.XS05.CLKOK")
 
     # -- feeders under the bus
@@ -923,26 +1087,30 @@ def power(plant: Plant) -> Screen:
                                          ("RTU-1", "PWR.MAIN.ZS04.PV", "PWR.MAIN.HS04.CMD"),
                                          ("Lighting LP-1", "", ""))):
         x = 260 + i * 150
-        c.wire([(x, bus), (x, 400)], sw or main, width=3)
         if sw:
+            c.wire([(x, bus), (x, 342)], *SWITCHBOARD_V, width=3)
+            c.wire([(x, 358), (x, 400)], sw, width=3, source=SWITCHBOARD_V)
             c.switch(x, 350, sw)
+        else:
+            c.wire([(x, bus), (x, 400)], *SWITCHBOARD_V, width=3)
         c.rect(x - 56, 400, 112, 40, radius=4)
         c.label(x, 424, name, size=11, color=INK, anchor="middle", bold=True)
         if cmd:
             c.state_circle(x + 20, 350, 4, cmd)
-            c.label(x + 28, 354, "close command", size=9)
+            c.label(x + 28, 354, "trip command", size=9)
 
     # -- the transfer switch, the generator, the emergency panel
-    c.wire([(1010, bus), (1060, bus), (1060, 380)], main)
+    c.wire([(1010, bus), (1060, bus), (1060, 380)], *SWITCHBOARD_V)
     c.rect(1010, 380, 150, 60, radius=4)
     c.label(1085, 398, "Transfer switch", size=11, color=INK, anchor="middle", bold=True)
-    status(c, 1022, 418, "utility available", "PWR.GEN.ZS02.PV")
+    status(c, 1022, 418, "utility service healthy", "PWR.GEN.ZS02.PV")
     status(c, 1022, 434, "on generator", "PWR.GEN.ZS01.PV")
-    c.wire([(1085, 440), (1085, 500)])
+    c.wire([(1085, 440), (1085, 500)], "PWR.GEN.JT02.PV", above=0.05)
     c.rect(1010, 500, 150, 50, radius=4)
     c.label(1085, 520, "Emergency panel EP-1", size=11, color=INK, anchor="middle", bold=True)
     c.number(1090, 540, "PWR.GEN.JT02.PV", digits=0, size=13)
     c.label(1092, 540, "kW", size=9)
+    status(c, 1022, 572, "no power", "PWR.DMD.XS11.EP1DEAD")
     c.wire([(1160, 410), (1200, 410), (1200, 600)], "PWR.GEN.YS01.PV")
     c.card(1010, 600, 210, 204, "Generator")
     c.state_circle(1040, 640, 10, "PWR.GEN.YS01.PV")
@@ -952,7 +1120,7 @@ def power(plant: Plant) -> Screen:
     c.label(1030, 712, "fuel %", size=10)
     c.number(1200, 712, "PWR.GEN.LT01.PV", digits=0, size=12)
     c.hbar(1030, 718, 170, 12, "PWR.GEN.LT01.PV", 0, 100, normal=(25, 100), color=MEDIA["hot"])
-    c.flags(1030, 742, "PWR.GEN.LT01.PV")
+    c.flags(1030, 742, "PWR.DMD.XS10.FUELLOW")
     status(c, 1030, 784, "Remote start (exercise)", "PWR.GEN.HS01.CMD")
 
     c.trend(20, 470, 480, 334, "Sources kW, last hour", [
@@ -963,6 +1131,7 @@ def power(plant: Plant) -> Screen:
     ])
     c.trend(510, 470, 480, 334, "Demand and charge, last hour", [
         ("PWR.MAIN.JQ01.PV", "Demand kW", INK),
+        ("PWR.DMD.JY01.SP", "Target kW", MEDIA["cip"]),
         ("PWR.BESS.EY01.PV", "Charge %", LIVE),
     ])
     return c.screen(VIEW_ID["Power"])
@@ -973,9 +1142,22 @@ def power(plant: Plant) -> Screen:
 
 #: The CO2 tiers, ppm: a sensor's bar is cut at them.
 CO2_STEPS: tuple[float, ...] = (0.0, 5000.0, 15000.0, 30000.0)
-#: The cellar's plan: the room's size, and where the vessels stand in it.
+#: The cellar's plan: the room's size.
 ROOM_W: int = 610
 ROOM_H: int = 350
+#: The low sensors on the plan, on the walls where the white cell's 3D cellar has
+#: them (``viz/.../scenes/cellar.js``): each one's mark on the wall, the way its line
+#: takes between two vessels, and the corner of its reading. Sensor 1 hangs behind
+#: FV-101 there, and is drawn in the gap beside it.
+CO2_SENSORS: tuple[tuple[tuple[int, int], str, tuple[int, int]], ...] = (
+    ((117, 10), "V164", (60, 164)),
+    ((307, 10), "V164", (236, 164)),
+    ((10, 287), "H60", (60, 250)),
+    ((416, 10), "V164", (412, 164)),
+)
+#: The purge fans in the plan's left wall, with sensor 3 between them as in the 3D
+#: cellar: how far down it each one is (not to scale).
+PURGE_FANS: tuple[int, int] = (196, 326)
 
 
 def _co2_sensor(c: Canvas, x: float, y: float, caption: str, tag: str, w: float = 166) -> None:
@@ -991,12 +1173,15 @@ def _co2_sensor(c: Canvas, x: float, y: float, caption: str, tag: str, w: float 
 def _co2_room(c: Canvas, x: float, y: float) -> None:
     """The cellar as a room seen from above: the CO2 header along the wall, the
     vessels (a ring around one that is venting, a flag at one whose relief valve
-    lifted), the four low sensors where they hang, and the purge fans in the
-    wall. The vessels' own points are plc-cellar's: the building's HMI does not
+    lifted), the four low sensors with a line to where each one hangs, and the
+    purge fans in the wall. The vessels' own points are the cellar PLC's: the building's HMI does not
     have them and draws the vessels alone."""
     c.rect(x, y, ROOM_W, ROOM_H, fill=WHITE, stroke=INK, width=3)
     c.label(x + 4, y - 8, "Cellar, from above. CO2 is heavier than air: it pools at the floor, where the sensors hang.",
             size=10)
+    for (wx, wy), way, _ in CO2_SENSORS:
+        c.path(f"M{x + wx:g} {y + wy:g} {way[0]}{(x if way[0] == 'H' else y) + int(way[1:]):g}", stroke=DIM, width=1)
+        c.path(f"M{x + wx:g} {y + wy:g} m-4 0 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0", fill=INK)
     process: bool = c.has("CEL.FV101.ZSO01.PV", "UTL.CO2.ZSO01.PV")
     if process:
         c.pipe_run([(x + 2, y + 24), (x + 556, y + 24)], "co2", 4, flow="UTL.CO2.ZSO01.PV")
@@ -1019,13 +1204,15 @@ def _co2_room(c: Canvas, x: float, y: float) -> None:
         c.label(cx, y + 108, f"BBT-20{j + 1}", size=9, color=INK, anchor="middle", bold=True)
         if process:
             c.flags(cx + 20, y + 66, f"CEL.PSV.ZSH0{j + 5}.PV")
-    for i, (sx, sy) in enumerate(((12, 166), (188, 166), (364, 166), (188, 258))):
+    for i, (_, _, (sx, sy)) in enumerate(CO2_SENSORS):
         _co2_sensor(c, x + sx, y + sy, f"CO2 sensor {i + 1}", f"FAC.VENT.AT0{i + 1}.PV")
-    for k, fy in enumerate((y + 214, y + 300)):
-        c.label(x + ROOM_W - 6, fy - 24, f"purge fan {k + 1}", size=10, color=INK, anchor="end")
-        c.fan(x + ROOM_W, fy, f"FAC.VENT.FAN0{k + 1}.PV", r=16)
-        c.path(f"M{x + ROOM_W + 20:g} {fy:g} L{x + ROOM_W + 36:g} {fy:g}", stroke=DIM, width=2)
-        c.arrow(x + ROOM_W + 42, fy, "right", color=DIM, size=5)
+    for k, fan in enumerate(PURGE_FANS):
+        fy: float = y + fan
+        c.label(x + 21, fy - 2, "purge", size=10, color=INK)
+        c.label(x + 21, fy + 10, f"fan {k + 1}", size=10, color=INK)
+        c.fan(x, fy, f"FAC.VENT.FAN0{k + 1}.PV", r=16)
+        c.path(f"M{x - 20:g} {fy:g} L{x - 31:g} {fy:g}", stroke=DIM, width=2)
+        c.arrow(x - 37, fy, "left", color=DIM, size=5)
     if process:
         c.label(x + 4, y + ROOM_H + 16,
                 "A ring around a fermenter: its spunding valve is venting. A flag at a vessel: its relief valve lifted.",
@@ -1059,11 +1246,14 @@ def _co2_ladder(c: Canvas, x: float, y: float, operate: bool) -> float:
             c.button(x + 196, fy - 17, 54, 24, "Run", f"FAC.VENT.FAN0{k + 1}.CMD", 1)
             c.button(x + 256, fy - 17, 54, 24, "Stop", f"FAC.VENT.FAN0{k + 1}.CMD", 0)
     y2: float = y + 92
+    # The two PLCs that the relays are wired to, by their names at this plant.
+    cellar_plc: str = c.owner("CEL.SYS.XS01.CO2_INHIBIT")
+    utilities_plc: str = c.owner("UTL.CO2.XS02.SHUTOFF")
     tier(y2, 2, "15,000", "stop adding CO2")
     if c.has("CEL.SYS.XS01.CO2_INHIBIT"):
-        effect(y2 + 24, "Carbonation inhibited (plc-cellar)", "CEL.SYS.XS01.CO2_INHIBIT")
+        effect(y2 + 24, f"Carbonation inhibited ({cellar_plc})", "CEL.SYS.XS01.CO2_INHIBIT")
     else:
-        effect(y2 + 24, "The cellar relay opens: plc-cellar stops carbonating")
+        effect(y2 + 24, f"The cellar relay opens: {cellar_plc} stops carbonating")
     y3: float = y2 + 58
     tier(y3, 3, "30,000", "evacuate, and shut the supply")
     effect(y3 + 24, "Horns and strobes", "FAC.VENT.XA01.CMD")
@@ -1075,18 +1265,18 @@ def _co2_ladder(c: Canvas, x: float, y: float, operate: bool) -> float:
         effect(under + 24, "CO2 supply shut off (latched)", "UTL.CO2.XS02.SHUTOFF")
         under += 24
     else:
-        effect(under + 24, "The shutoff relay opens: plc-utilities closes the CO2 supply")
+        effect(under + 24, f"The shutoff relay opens: {utilities_plc} closes the CO2 supply")
         under += 24
-    c.path(f"M{x:g} {under + 14:g} L{x + 310:g} {under + 14:g}", stroke=RULE, width=1)
+    c.path(f"M{x:g} {under + 14:g} L{x + (310 if operate else 288):g} {under + 14:g}", stroke=RULE, width=1)
     c.label(x, under + 32, "THE RELAYS (LIT: HEALTHY, AND HOLDING THE CO2 ON)", size=9, bold=True)
     under += 54
     if c.has("CEL.SYS.XS01.CO2_OK"):
-        status(c, x, under, "Cellar relay, as plc-cellar reads it", "CEL.SYS.XS01.CO2_OK")
+        status(c, x, under, f"Cellar relay, as {cellar_plc} reads it", "CEL.SYS.XS01.CO2_OK")
         under += 24
     status(c, x, under, "Shutoff relay, as the building drives it", "FAC.VENT.XS01.SHUTOFF_OK")
     if c.has("UTL.CO2.XS01.CO2_OK"):
         under += 24
-        status(c, x, under, "Shutoff relay, as plc-utilities reads it", "UTL.CO2.XS01.CO2_OK")
+        status(c, x, under, f"Shutoff relay, as {utilities_plc} reads it", "UTL.CO2.XS01.CO2_OK")
     return under
 
 
@@ -1107,7 +1297,7 @@ def co2(plant: Plant) -> Screen:
 
     # -- the supply, left of the room it feeds
     c.card(20, 50, 190, 392, "CO2 supply")
-    c.pipe_run([(70, 124), (70, 100), (250, 100)], "co2", 4, flow="UTL.CO2.ZSO01.PV")
+    c.pipe_run([(70, 124), (70, 100), (262, 100)], "co2", 4, flow="UTL.CO2.ZSO01.PV")
     vessel(c, 40, 124, 60, 130, "UTL.CO2.LT01.PV", "co2")
     c.label(70, 272, "bulk tank", size=10, anchor="middle")
     c.number(82, 196, "UTL.CO2.LT01.PV", digits=0, size=15)
@@ -1123,7 +1313,7 @@ def co2(plant: Plant) -> Screen:
     c.label(36, 414, "relay has been healthy for 60 s.", size=10)
     c.link(30, 386, 170, 36, VIEW_ID["Utilities"], "Utilities")
 
-    _co2_room(c, 250, 76)
+    _co2_room(c, 262, 76)
 
     c.card(900, 50, 320, 392, "What the detection has done")
     c.label(916, 88, "A tier trips when any one cellar sensor reaches it.", size=10)
@@ -1146,32 +1336,33 @@ def co2(plant: Plant) -> Screen:
 
 
 def building(plant: Plant) -> Screen:
-    """bas-fuxa: the building as a plan, with each controller in its room."""
+    """The building as a plan, with each controller in its room: the screen of
+    the building's front end."""
     c: Canvas = canvas("Building", plant)
     c.title(20, 30, "Building")
-    c.label(124, 30, "taproom rooftop unit, cold room, and ventilation", size=12)
+    c.label(124, 30, f"{_zone(c).lower()} rooftop unit, cold room, and ventilation", size=12)
 
-    # -- taproom and RTU-1
+    # -- taproom (or another room) and RTU-1
     c.rect(20, 60, 560, 300, fill=WHITE, stroke=INK, width=3)
-    c.label(34, 84, "TAPROOM", size=11, bold=True)
+    c.label(34, 84, _zone(c).upper(), size=11, bold=True)
     c.number(150, 150, "FAC.RTU1.TT01.PV", digits=1, size=40)
     c.label(154, 150, "°F", size=14)
     c.flags(200, 120, "FAC.RTU1.TT01.PV")
     c.scale(236, 96, 12, 120, "FAC.RTU1.TT01.PV", 50, 90, normal=(68, 76), setpoint="FAC.RTU1.TIC01.SP")
     c.word(40, 180, "FAC.RTU1.HS01.MODE", OCCUPANCY, size=14)
     c.label(40, 214, "Cool to °F", size=11)
-    c.entry(120, 199, "FAC.RTU1.TIC01.SP", 60, 90, w=46, digits=0)
+    c.entry(120, 199, "FAC.RTU1.TIC01.SP", w=46, digits=0)
     c.label(40, 242, "Heat to °F", size=11)
-    c.entry(120, 227, "FAC.RTU1.TIC02.SP", 50, 80, w=46, digits=0)
+    c.entry(120, 227, "FAC.RTU1.TIC02.SP", w=46, digits=0)
     row(c, 40, 274, "Room CO2", "FAC.RTU1.AT01.PV", 0, "ppm", 130)
     c.rect(330, 92, 234, 160, radius=6)
     c.label(447, 112, "Rooftop unit RTU-1", size=12, color=INK, anchor="middle", bold=True)
     c.fan(370, 156, "FAC.RTU1.FAN01.CMD", r=16)
     c.label(370, 190, "supply fan", size=9, anchor="middle", color=INK)
-    c.state_circle(432, 156, 9, "FAC.RTU1.CMP01.CMD", on=MEDIA["glycol"])
-    c.state_circle(460, 156, 9, "FAC.RTU1.CMP02.CMD", on=MEDIA["glycol"])
+    c.state_circle(432, 156, 9, "FAC.RTU1.CMP01.CMD")
+    c.state_circle(460, 156, 9, "FAC.RTU1.CMP02.CMD")
     c.label(446, 190, "cooling 1, 2", size=9, anchor="middle", color=INK)
-    c.state_circle(522, 156, 9, "FAC.RTU1.HTR01.CMD", on=MEDIA["hot"])
+    c.state_circle(522, 156, 9, "FAC.RTU1.HTR01.CMD")
     c.label(522, 190, "heat", size=9, anchor="middle", color=INK)
     c.label(346, 222, "Supply air", size=11, color=INK)
     c.number(470, 222, "FAC.RTU1.TT02.PV", digits=1, size=12)
@@ -1191,7 +1382,7 @@ def building(plant: Plant) -> Screen:
     c.flags(790, 120, "FAC.CR.TT01.PV")
     c.scale(840, 96, 12, 120, "FAC.CR.TT01.PV", 28, 50, normal=(33, 38), setpoint="FAC.CR.TT01.SP")
     c.label(620, 196, "Hold at °F", size=11)
-    c.entry(690, 181, "FAC.CR.TT01.SP", 28, 50, w=46, digits=0)
+    c.entry(690, 181, "FAC.CR.TT01.SP", w=46, digits=0)
     row(c, 620, 232, "Door open today", "FAC.CR.KQ01.PV", 0, "min", 170)
     status(c, 620, 270, "Door open", "FAC.CR.ZS01.PV")
     status(c, 620, 298, "Compressor", "FAC.CR.CMP01.CMD")
@@ -1209,10 +1400,13 @@ def building(plant: Plant) -> Screen:
     row(c, 940, 236, "Makeup air discharge", "FAC.VENT.TT01.PV", 1, "°F", 200)
 
     # -- the cellar, with its sensors and fans
-    _co2_room(c, 20, 404)
+    _co2_room(c, 60, 404)
     c.card(690, 380, 530, 430, "Cellar CO2: what the detection has done")
     c.label(706, 418, "A tier trips when any one cellar sensor reaches it.", size=10)
-    _co2_ladder(c, 706, 450, operate=True)
+    under: float = _co2_ladder(c, 706, 450, operate=True)
+    c.path(f"M706 {under + 14:g} L1016 {under + 14:g}", stroke=RULE, width=1)
+    c.label(706, under + 32, "THE DETECTION PANEL (LIT: TROUBLE)", size=9, bold=True)
+    status(c, 706, under + 54, "Battery dead, supply lost, or panel failed", "FAC.VENT.XS02.TROUBLE")
     c.label(1040, 418, "CO2 IN THE OTHER AREAS", size=9, bold=True)
     for k, name in enumerate(("Bulk CO2 tank", "Filler", "Cold room")):
         _co2_sensor(c, 1040, 430 + k * 82, name, f"FAC.VENT.AT0{k + 5}.PV")
@@ -1223,14 +1417,24 @@ def building(plant: Plant) -> Screen:
 
 
 def screens(plant: Plant) -> list[Screen]:
-    """The process graphics a host's tags allow, in menu order: the whole plant
-    for scada-fuxa, the Cellar alone for the ci plant, the Building for bas-fuxa."""
+    """The process graphics a host's tags allow, in menu order. A host that
+    reads the brewhouse is a plant's SCADA: it gets the Overview and a screen
+    for each area that its tags cover, so a site without packaging or power
+    has no such screen. The ci plant has the Cellar alone. A host that reads
+    the building's controllers gets the Building, after its process screens: a
+    front end has nothing else, and a site's one SCADA host has both."""
     names: dict[str, PlantTag] = plant.tags
-    if "FAC.RTU1.TT01.PV" in names:
-        return [building(plant)]
-    if "BH.MLT.TT01.PV" in names:
-        return [overview(plant), brewhouse(plant), cellar(plant), packaging(plant), utilities(plant),
-                power(plant), co2(plant)]
-    if "CEL.FV101.TT01.PV" in names:
-        return [cellar(plant)]
-    return []
+    found: list[Screen] = []
+    if AREA_TAG["Brewhouse"] in names:
+        found += [overview(plant), brewhouse(plant), cellar(plant)]
+        if AREA_TAG["Packaging"] in names:
+            found.append(packaging(plant))
+        found.append(utilities(plant))
+        if AREA_TAG["Power"] in names:
+            found.append(power(plant))
+        found.append(co2(plant))
+    elif AREA_TAG["Cellar"] in names:
+        found.append(cellar(plant))
+    if AREA_TAG["Building"] in names:
+        found.append(building(plant))
+    return found

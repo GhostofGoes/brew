@@ -2,7 +2,8 @@
 
 Instructions for AI coding agents that work in this repository. Read
 [CONTRIBUTING.md](.github/CONTRIBUTING.md) for the branch, commit, and pull
-request rules.
+request rules. Before you change a version, a digest, or a commit that is pinned,
+read [Updating Dependencies](.github/CONTRIBUTING.md#updating-dependencies) there.
 
 ## Repository
 
@@ -18,43 +19,60 @@ describes the range and lists what each directory holds.
   it. Everything that a running range reads must be in `topology/`: the
   workflows, `phenix-configs/`, `phenix-injects/`, and what the `cherrymountain`
   app reads from its `sourceDir` (`plant/`, `tools/plantgen/`, `fuxa/`,
-  `recipes/`). Do not rename those directories, and do not make a file in
+  `recipes/`, `wan/`). Do not rename those directories, and do not make a file in
   `topology/` read a file outside it when the range runs. The tests in
   `topology/` can read the rest of the repository.
 - `images/` holds the image configs (`cm-*.yml`), at the repository root. A
   range does not read them when it runs: the Images workflow builds them, and
   a host pulls the images.
-- `topology/plant/plant.yaml` is the source of the plant model. Do not edit a generated
-  file (`topology/plant/generated/`, the app blocks in the scenarios, the FUXA projects,
-  the copies under `topology/phenix-injects/`, the PLC program ZIPs). Change the source
-  and run the tools again, in the order that "Regenerate and test" in the
-  README gives.
+- `topology/plant/plant.yaml` is the source of the plant model,
+  `topology/plant/sites.yaml` of the sites of the fleet, and `topology/wan/wan.yaml` of
+  the WAN between them. The files of the sites also follow hand-written files:
+  `topology-core.yml`, `topology-soc.yml`, and `topology-remote-access.yml` in
+  `topology/phenix-configs/`, `topology/phenix.yml`, the health checks in
+  `topology/plant/soh/`, and each file in `topology/phenix-injects/` of which a site has
+  a copy. Do not edit a generated file (`topology/plant/generated/`, the app blocks in the
+  scenarios, the files of the sites and of the `wan` variant, the FUXA projects, the
+  copies under `topology/phenix-injects/`, the PLC program ZIPs). Change the source and
+  run the tools again, in the order that "Regenerate and test" in the README gives.
 - Commit the change, the generated files (`chore: regenerate ...`), and the
   documentation as separate commits.
 - Every `*.zip` is in Git LFS. Run `git lfs pull` before the hooks: without the
   program ZIPs, some tests fail for a reason that is not your change.
-- The range runs on forks of phenix, of its apps, and of its image recipes.
-  They are other repositories, and `prek.toml` pins a commit of the apps
-  repository for the hooks that test the `cherrymountain` app
+- The range runs on forks of phenix, of its apps, of minimega, and of the image
+  recipes. They are other repositories. `prek.toml` pins a commit of the apps
+  repository for the hooks that test the `cherrymountain` app, `apps/Dockerfile` pins
+  the phenix image, and `tests/integration/dry_run.sh` and `USER_GUIDE.md` pin the
+  minimega image
   ([Companion repositories](.github/CONTRIBUTING.md#companion-repositories)).
   When a change here makes that pin stale, say so. Do not skip the hook.
 - The `cm-*` image configs are only in `images/`. Do not copy
   them to the images repository: it takes only changes to an image that it
   already has (VyOS, Kali Purple).
 - The Spikes workflow (`.github/workflows/spikes.yml`) boots real VMs and is
-  slow. It runs on a push to `main` that changes `spikes/**`, the WAN generator,
-  or the workflow itself, and on request (`workflow_dispatch`, which can select
-  the spikes to run). Put `[skip ci]` in the message of a commit to those paths
-  when a run is not wanted.
+  slow. It runs on a push to `main` that changes `spikes/**`,
+  `.github/actions/cm-lab/**`, or the workflow itself, and on request
+  (`workflow_dispatch`, which can select the spikes to run). `wan-bgp-vyos`, which
+  tests the lists of the WAN generator (`tools/wangen`) on routers, and
+  `serial-pr130` run only on request, by name. Put `[skip ci]` in
+  the message of a commit to those paths when a run is not wanted.
 - The Images workflow (`.github/workflows/images.yml`) builds the VM images and
   publishes them to GHCR (`ghcr.io/ghostofgoes/brew/<name>.qc2`). A push to
   `main` that changes `images/cm-*.yml` builds and publishes those
   images, and a change to the workflow itself builds all of them (about 20
   minutes for each image). A scheduled run builds all of them one time each
-  month. A pull request builds the changed configs and publishes nothing.
+  month. A pull request builds the changed configs and publishes nothing. It also
+  builds an image to test a change to the workflow, its selection script,
+  `.github/actions/cm-lab/`, or `spikes/ci/build_image.sh`.
   `tools/ci/select_images.py` holds these rules. When you change them, change
   the script and its tests (`tools/ci/tests`), not the workflow. When you add
   an image config, add it to the lists of images in `USER_GUIDE.md` (step 5).
+
+- The Dry run workflow (`.github/workflows/dry-run.yml`) starts the `ci`, `lite`, and
+  `full` variants, and no site of the fleet, with
+  `phenix experiment start --dry-run` on the phenix image of the fork, without a VM.
+  It runs when `topology/`, `apps/`, or `prek.toml` changes. Run the same script by
+  hand with `tests/integration/dry_run.sh` (Docker, about 5 GB of images).
 
 ## Checks
 
@@ -85,6 +103,8 @@ for example `.devcontainer/run.sh prek run --all-files`. The script:
 - Mounts the checkout at the same path as on the host, so it also works in a
   git worktree.
 - Runs the command as your user, so files that a hook changes stay yours.
+- Gives the container the capability `NET_ADMIN` in its own network namespace,
+  because `nft` does not check a ruleset without it.
 
 Behind a network proxy that inspects TLS, prek cannot download the tools of
 some hooks (the error is `invalid peer certificate: UnknownIssuer`). Set
@@ -122,7 +142,7 @@ With Docker only:
 2. Run the hooks:
 
    ```powershell
-   docker run --rm -v "${PWD}:/workspace" -w /workspace `
+   docker run --rm --cap-add NET_ADMIN -v "${PWD}:/workspace" -w /workspace `
      -v brew-cache-root:/cache `
      -v /var/run/docker.sock:/var/run/docker.sock `
      ghcr.io/ghostofgoes/brew/devcontainer:latest `
@@ -139,9 +159,14 @@ container (command "Dev Containers: Reopen in Container").
 
 ## Dev container
 
-- `.devcontainer/Dockerfile` contains every pinned tool version.
+- `.devcontainer/Dockerfile` contains every pinned tool version. The apt packages
+  of Ubuntu are not pinned: they are those of the day of the build. The Docker CLI
+  comes from Docker's own repository and is pinned.
   `PREK_VERSION` must be at least `minimum_prek_version` in `prek.toml`.
 - The image tag is a hash of the Dockerfile. The "Dev container" workflow
   publishes the image when the Dockerfile changes on `main`.
 - When a hook needs a new system tool, add the tool to the Dockerfile. Do not
   install it in a workflow step.
+- In CI a skipped test fails (`tools/ci/no_skips.py`). When a test needs a new tool,
+  add the tool to the Dockerfile. When it needs a new Python package, add the package
+  to the `additional_dependencies` of its hook and of the `ty` hook, which checks the types.

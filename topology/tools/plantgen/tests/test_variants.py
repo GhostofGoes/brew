@@ -4,22 +4,35 @@ from __future__ import annotations
 
 import base64
 import json
+import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from plantgen import checks
 from plantgen.allocate import allocate
 from plantgen.apps import bacnet_read_property
 from plantgen.cli import DEFAULT_PLANT, generate
-from plantgen.model import Plant, PlantError, load, load_file
+from plantgen.model import (
+    ClockSpec,
+    Plant,
+    PlantError,
+    PointSpec,
+    SimSpec,
+    load,
+    load_file,
+)
 from plantgen.render import render_all
 from plantgen.wgkeys import derive, public_key, x25519
 
 VARIANTS: list[str] = list(load_file(DEFAULT_PLANT).variants)
 GENERATED: Path = DEFAULT_PLANT.parent / "generated"
+#: What finds a federate of the simulation and nothing else (pgrep -f).
+FEDERATE_PROCESS: str = "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim"
 
 
 @pytest.fixture(scope="module")
@@ -53,6 +66,17 @@ def test_committed_outputs_are_current(variant: str) -> None:
     assert have == set(files)
     for rel, text in files.items():
         assert (root / rel).read_text(encoding="utf-8") == text, rel
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_cellar_clock_register_covers_the_run(variant: str) -> None:
+    """ot-sim keeps the low 16 bits of a value that is too large, so the clock of
+    a one-week run would start again near 0."""
+    plant = load(DEFAULT_PLANT, variant)
+    clock = plant.tag("CEL.CLK.KI01.PV")
+    end_h = plant.spec.helics.end_time_s / 3600 * plant.spec.sim.compression
+    assert clock.range is not None and clock.range[1] >= end_h
+    assert end_h * 10**clock.scaling <= 65535
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -129,6 +153,24 @@ def test_signed_points_are_int16(full_files: dict[str, str]) -> None:
     assert "PWR_BESS_JT01_PV AT %IW109 : INT;" in st
 
 
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_every_register_has_the_scaling_of_its_point(variant: str) -> None:
+    """plc-power and FUXA divide the powers of the meter and the battery by ten. A device
+    that served them in whole kW would show 80 kW of import as 8."""
+    plant = load(DEFAULT_PLANT, variant)
+    app = yaml.safe_load(render_all(plant, allocate(plant))["phenix/ot-sim.yaml"])
+    source = load_file(DEFAULT_PLANT).device_types
+    served = app["metadata"]["infrastructures"]["brewery"]
+    assert served
+    for device, points in served.items():
+        want = {
+            name: {"data-type": "int16" if p.signed else "uint16", "scaling": p.scaling}
+            for name, p in source[device].items()
+            if p.type.startswith("analog") and p.bacnet is None
+        }
+        assert {name: p["modbus"] for name, p in points.items() if "modbus" in p} == want, device
+
+
 def test_bacnet_host_metadata(full_files: dict[str, str]) -> None:
     """BAS controllers carry the proposed bacnet host metadata (§16)."""
     app = yaml.safe_load(full_files["phenix/ot-sim.yaml"])
@@ -160,12 +202,28 @@ def test_fep_and_dnp3_master(full_files: dict[str, str]) -> None:
         "connected_rtus": ["rtu-der"],
     }
     dnp3 = json.loads(full_files["dnp3/rtu-der.json"])
-    kinds = [p["kind"] for p in dnp3["points"]]
-    for kind in ("ai", "ao", "bi", "bo"):
+    for kind, count in (("ai", 12), ("bi", 8)):  # every measurement and state, no gap
         idx = [p["index"] for p in dnp3["points"] if p["kind"] == kind]
-        assert idx == list(range(len(idx))), kind
-    # msb + relay, pv-inverter, bess-pcs (with the BMS cell temperature and off-gas)
-    assert len(kinds) == 6 + 9 + 6 + 9
+        assert idx == list(range(count)), kind
+
+
+@pytest.mark.parametrize("variant", ["full", "lite"])
+def test_the_utility_operates_its_own_points_and_no_others(variant: str) -> None:
+    """The map listed every output of the power devices, so a DNP3 command could trip the
+    main breaker or a feeder, or write a setpoint of plc-power's (DESIGN.md 7.5). The four
+    outputs of the utility keep the index they had: the detections and the DERMS name it."""
+    files = generate(DEFAULT_PLANT, variant)
+    points = json.loads(files["dnp3/rtu-der.json"])["points"]
+    outputs = {(p["kind"], p["index"]): p["plant_tag"] for p in points if p["kind"] in ("ao", "bo")}
+    assert outputs == {
+        ("bo", 4): "PWR.PV.HS01.CMD",
+        ("bo", 5): "PWR.BESS.HS01.CMD",
+        ("ao", 1): "PWR.PV.JC02.SP",
+        ("ao", 3): "PWR.BESS.JC02.SP",
+    }
+    # What plc-power writes, the utility cannot.
+    tags = {t["name"]: t for t in json.loads(files["tags.json"])["tags"]}
+    assert all(tags[name]["written_by"] == "rtu-der" for name in outputs.values())
 
 
 # -- OpenPLC ------------------------------------------------------------------------
@@ -184,6 +242,31 @@ def test_externally_written_holding_registers_are_read_with_fc3(
     ]
     assert (16, "40001", "%QW100", 1) in blocks
     assert (3, "40002", "%IW108", 1) in blocks
+
+
+def test_externally_written_coils_are_read_with_fc1(full_files: dict[str, str]) -> None:
+    """rtu-der writes the inverter enables, so plc-power reads them (FC1) into
+    %IX and never writes them back with FC15. The site's own enable for the
+    battery, on the same coils, is still written."""
+    cfg = json.loads(full_files["openplc/plc-power/modbus_master.json"])
+    coils = {
+        d["name"]: [
+            (p["fc"], p["offset"], p["iec_location"][:3], p["len"])
+            for p in d["config"]["io_points"]
+            if p["fc"] in (1, 5, 15)
+        ]
+        for d in cfg
+    }
+    assert coils["pv-inverter"] == [(1, "1", "%IX", 1)]
+    assert coils["bess-pcs"] == [(1, "1", "%IX", 1), (15, "2", "%QX", 1)]
+    tags = {t["name"]: t for t in json.loads(full_files["tags.json"])["tags"]}
+    assert tags["PWR.PV.HS01.CMD"]["written_by"] == "rtu-der"
+
+
+@pytest.mark.parametrize("kind", ["analog-read", "binary-read"])
+def test_written_by_needs_a_point_a_host_can_write(kind: str) -> None:
+    with pytest.raises(ValueError, match="written_by applies"):
+        PointSpec.model_validate({"type": kind, "written_by": "rtu-der"})
 
 
 def test_opcua_and_s7_plcs_have_no_modbus_slave(full_files: dict[str, str]) -> None:
@@ -302,6 +385,18 @@ def test_bas_alarms_are_evaluated_by_fuxa(full_files: dict[str, str]) -> None:
     assert jam["suppress"] == "PKG.LINE.XS01.RUN"
 
 
+def test_every_machine_that_reports_a_jam_has_the_alarm(full: Plant, full_files: dict[str, str]) -> None:
+    """The keg washer/filler stood jammed without an alarm: the six on the bottling
+    line had one."""
+    jams = {t.name: t for t in full.tags if t.point == "jammed"}
+    assert len(jams) == 6 and "PKG.KEG.YA01.PV" in jams
+    alarms = {a["source"]: a for a in json.loads(full_files["alarms.json"])["alarms"]}
+    for name in jams:
+        alarm = alarms[name]
+        assert (alarm["kind"], alarm["limit"], alarm["delay_s"], alarm["priority"]) == ("state", 1.0, 30.0, "low")
+        assert alarm["cause"] == load_file(DEFAULT_PLANT).alarm_rationale["machine-jam"].cause
+
+
 # -- HELICS -------------------------------------------------------------------------
 
 
@@ -313,12 +408,39 @@ def test_power_subscribes_to_every_load(full_files: dict[str, str]) -> None:
     keys = {s["key"] for s in power["subscriptions"]}
     for entry in power["loads"]:
         assert entry["key"] in keys
-    assert sum(e["rated_kw"] for e in power["loads"]) == 329  # §7.2
+    assert sum(e["rated_kw"] for e in power["loads"]) == 336  # §7.2
     utl = {s["key"] for s in doc["federates"]["utilities"]["subscriptions"]}
-    assert {"power/bus.boiler.energized", "power/bus.ep1.energized"} <= utl
+    assert {"power/bus.boiler.energized", "power/bus.ep1.energized", "power/bus.mcc1.energized"} <= utl
     assert checks.helics_closed(load(DEFAULT_PLANT, "full"), full_files) == []
     assert doc["clock"]["start"].startswith("2026-07-15T04:30")
     assert doc["ground_truth"]["endpoint"] == "http://172.16.10.1:9200"
+
+
+def test_the_clock_start_has_an_offset_and_no_second_time_zone() -> None:
+    """The start's offset is the one time zone of the simulation. Without it the
+    sun would follow the guest's UTC clock, six hours off from the shifts."""
+    start = "2026-07-15T04:30:00"
+    assert ClockSpec(start=f"{start}-06:00").start == f"{start}-06:00"
+    with pytest.raises(ValidationError, match="clock.start needs a UTC offset"):
+        ClockSpec(start=start)
+    with pytest.raises(ValidationError, match="Extra inputs"):
+        ClockSpec.model_validate({"start": f"{start}-06:00", "timezone": "Asia/Tokyo"})
+
+
+@pytest.mark.parametrize(
+    ("unit", "state", "problem"),
+    [
+        ("FV102", {"level_pct": 12.0}, "level_pct has no effect on a fermenter"),
+        ("FV101", {"co2_vol": 2.6}, "co2_vol has no effect on a fermenter"),
+        ("FV101", {"phase": "serving"}, "a fermenter is never serving"),
+        ("BBT202", {"spund_sp_psig": 12.0}, "spund_sp_psig has no effect on a bright tank"),
+        ("BBT202", {"phase": "fermenting"}, "a bright tank is never fermenting"),
+    ],
+)
+def test_a_vessel_has_no_state_of_the_other_kind(unit: str, state: dict[str, Any], problem: str) -> None:
+    """The simulation ignores such a field, in a variant and at a site."""
+    with pytest.raises(ValidationError, match=f"{unit}: {problem}"):
+        SimSpec.model_validate({"initial_state": {unit: state}})
 
 
 def test_helics_lists_are_closed_in_every_variant() -> None:
@@ -327,6 +449,22 @@ def test_helics_lists_are_closed_in_every_variant() -> None:
         plant = load(DEFAULT_PLANT, variant)
         files = render_all(plant, allocate(plant))
         assert checks.helics_closed(plant, files) == [], variant
+
+
+def test_written_points_carry_the_range_of_their_tag(full_files: dict[str, str]) -> None:
+    """``update_ranges`` holds a write to what the equipment takes. A code (a
+    PackML command, the panel's counter) and a bit have none."""
+    feds = json.loads(full_files["helics.json"])["federates"]
+    for fed in feds.values():
+        assert set(fed["update_ranges"]) <= set(fed["accepted_updates"])
+    brewhouse, power = feds["brewhouse"]["update_ranges"], feds["power"]["update_ranges"]
+    assert brewhouse["knockout.pump_speed_pct"] == [0.0, 100.0]
+    assert brewhouse["mill.speed_sp_hz"] == [0.0, 60.0]
+    assert "panel.accepted" not in brewhouse and "knockout.pump_run" not in brewhouse
+    assert power["bess-pcs.p_sp_kw"] == [-100.0, 100.0]
+    assert set(feds["packaging"]["update_ranges"]) == {
+        f"{m}.speed_sp_bpm" for m in ("filler", "rinser", "coder", "labeler", "packer")
+    }
 
 
 def test_detects_unpublished_subscription(
@@ -367,7 +505,85 @@ def test_soh_flows(full_files: dict[str, str]) -> None:
     assert ("scada-fuxa", "bas-vent|IF0", "udp", 47808) in flows
     assert ("dmz-jump", "ews|IF0", "tcp", 3389) in flows
     assert {"fw-ot", "fw-edge", "isp-rtr", "util-rtr"} <= set(soh["skipHosts"])
-    assert soh["hostProcesses"]["sim-ctl"] == ["cherrymountain_sim", "helics_broker"]
+    assert soh["hostProcesses"]["sim-ctl"] == [FEDERATE_PROCESS, "helics_broker", "chronyd"]
+    # FUXA renames its process once it listens, so its command line does not find it.
+    assert soh["hostProcesses"]["scada-fuxa"] == soh["hostProcesses"]["bas-fuxa"] == ["^FUXA"]
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_scenarios_look_for_the_daemon_of_every_time_server(variant: str) -> None:
+    """The I/O and the field devices take their time from sim-ctl. No network test covers
+    UDP 123, so only the process shows that a server is down."""
+    path: Path = DEFAULT_PLANT.parents[1] / "phenix-configs" / f"scenario-{variant}.yml"
+    apps: list[dict[str, Any]] = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["apps"]
+    (soh,) = [a["metadata"] for a in apps if a["name"] == "soh"]
+    (ntp,) = [a["hosts"] for a in apps if a["name"] == "ntp"]
+    servers: dict[str, str] = {
+        h["hostname"]: h["metadata"]["server"] for h in ntp if "server" in h["metadata"]
+    }
+    assert "sim-ctl" in servers
+    for host, daemon in servers.items():
+        assert soh["hostProcesses"][host].count(daemon) == 1, host
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_scenarios_look_for_fuxa_only_by_its_process_name(variant: str) -> None:
+    """plant/soh/<variant>.yaml can add a second, looser pattern for a FUXA host."""
+    path: Path = DEFAULT_PLANT.parents[1] / "phenix-configs" / f"scenario-{variant}.yml"
+    apps: list[dict[str, Any]] = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["apps"]
+    (soh,) = [a["metadata"] for a in apps if a["name"] == "soh"]
+    # In ci, scada-fuxa is also the time server, and SoH looks for its daemon.
+    fuxa: dict[str, Any] = {
+        h: [p for p in patterns if p != "chronyd"]
+        for h, patterns in soh["hostProcesses"].items()
+        if h.endswith("-fuxa")
+    }
+    assert "scada-fuxa" in fuxa
+    assert all(patterns == ["^FUXA"] for patterns in fuxa.values()), fuxa
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_scenarios_do_not_take_the_member_process_for_its_federate(variant: str) -> None:
+    """cm-federation has the command of the federate that it starts in its own command line,
+    and stays while the federate is down (DESIGN.md 15.9)."""
+    path: Path = DEFAULT_PLANT.parents[1] / "phenix-configs" / f"scenario-{variant}.yml"
+    apps: list[dict[str, Any]] = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["apps"]
+    (soh,) = [a["metadata"] for a in apps if a["name"] == "soh"]
+    federate = "/opt/cherrymountain/venv/bin/python -m cherrymountain_sim --federate cellar"
+    assert re.search(FEDERATE_PROCESS, federate)
+    assert FEDERATE_PROCESS in soh["hostProcesses"]["sim-process"]
+    member = "/usr/bin/python3 -I /usr/local/bin/cm-federation member --coordinator 172.16.10.1 cellar --"
+    for host, patterns in soh["hostProcesses"].items():
+        for command in (federate, "ot-sim-io-module /etc/ot-sim/config.xml"):
+            found = [p for p in patterns if re.search(p, f"{member} {command}")]
+            assert not found, (host, found)
+
+
+def test_the_documents_give_the_counts_of_the_database() -> None:
+    """The numbers of DESIGN.md 6.4 and 12.6 and of the README."""
+    root: Path = DEFAULT_PLANT.parents[2]
+    generated: Path = DEFAULT_PLANT.parent / "generated" / "full"
+    tags: list[dict[str, Any]] = json.loads((generated / "tags.json").read_text())["tags"]
+    alarms: list[Any] = json.loads((generated / "alarms.json").read_text())["alarms"]
+    hosts: int = len(load(DEFAULT_PLANT, "full").hosts)
+    design: str = (root / "docs" / "DESIGN.md").read_text(encoding="utf-8")
+    readme: str = (root / "README.md").read_text(encoding="utf-8")
+    assert f"{hosts} hosts, {len(tags)} tags, {len(alarms)} alarms" in readme
+    assert re.search(rf"{hosts} hosts, {len(tags)} tags .*\s+and {len(alarms)} rationalized", design)
+    field: list[dict[str, Any]] = [t for t in tags if t["source"] == "io"]
+    kinds: tuple[str, ...] = ("analog-read", "analog-read-write", "binary-read", "binary-read-write")
+    areas: dict[str, str] = {
+        "Brewhouse": "BH",
+        "Cellar": "CEL",
+        "Packaging": "PKG",
+        "Utilities": "UTL",
+        "Electrical": "PWR",
+        "Facilities (BACnet objects)": "FAC",
+    }
+    for title, area in areas.items():
+        got = [sum(t["type"] == k and t["name"].startswith(f"{area}.") for t in field) for k in kinds]
+        assert f"| {title} | {' | '.join(map(str, got))} |" in design, title
+    assert f"\n{len(field)} in all." in design
 
 
 def test_lite_soh_drops_soc_and_vendor_flows() -> None:
@@ -475,6 +691,227 @@ def test_detects_unknown_suppression_tag(tmp_path: Path) -> None:
         generate(write_plant(tmp_path, data), "full")
 
 
+def test_detects_an_unknown_recipe(tmp_path: Path) -> None:
+    """A recipe that has no file is caught here, not on sim-process."""
+    data = raw()
+    data["variants"]["full"]["federate_sim"]["brewhouse"]["recipe"] = "no-such-beer"
+    with pytest.raises(PlantError, match=r"no-such-beer\.json"):
+        generate(write_plant(tmp_path, data), "full")
+
+
+Mutation = Callable[[dict[str, Any]], object]
+
+
+def _tag(data: dict[str, Any], area: str, unit: str, tag: str) -> dict[str, Any]:
+    """One tag of the raw plant.yaml data, for mutation."""
+    units = next(a for a in data["areas"] if a["id"] == area)["units"]
+    tags = next(u for u in units if u["id"] == unit)["tags"]
+    return next(t for t in tags if t["id"] == tag)
+
+
+def _alarm(data: dict[str, Any], area: str, unit: str, tag: str, kind: str) -> dict[str, Any]:
+    alarms = _tag(data, area, unit, tag)["alarms"]
+    return next(a for a in alarms if a["kind"] == kind)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d["hosts"]["scada-fuxa"]["fuxa"][4].update(host="plc-powr"), "unknown host 'plc-powr'"),
+        (
+            lambda d: d["hosts"]["scada-fuxa"]["fuxa"][5]["tags"].append("FAC.VNET.*"),
+            "'FAC.VNET.*' matches no tag of bas-vent",
+        ),
+        (lambda d: d["hosts"]["historian"]["interfaces"]["IF0"].update(vlan="OSP"), "unknown VLAN 'OSP'"),
+        (lambda d: d["hosts"]["plc-power"]["interfaces"]["IF0"].update(vlan="OSP"), "unknown VLAN 'OSP'"),
+        # A router with no interface there: the hosts of OPS had no way out of it.
+        (
+            lambda d: d["networks"]["OPS"].update(gateway="fw-edge"),
+            "networks.OPS: the gateway fw-edge has no interface on OPS",
+        ),
+        (
+            lambda d: d["variants"]["full"]["helics"]["broker"].update(hostname="sim-ctlx"),
+            "variants.full.helics.broker: unknown host 'sim-ctlx'",
+        ),
+        # A host of the plant that the variant does not have. This was a KeyError.
+        (
+            lambda d: d["variants"]["ci"]["helics"]["broker"].update(hostname="sim-power"),
+            "variants.ci.helics.broker: unknown host 'sim-power'",
+        ),
+        # These two ended in a traceback that did not name the entry.
+        (
+            lambda d: d["networks"]["DERLINK"].update(subnet="10.20.15.0/2x4"),
+            "networks.DERLINK.subnet",
+        ),
+        (
+            lambda d: d["hosts"]["historian"]["interfaces"]["IF0"].update(ip="10.20.30.11"),
+            "hosts.historian.interfaces.IF0.ip",
+        ),
+        (lambda d: d["soh"]["conduits"][0].update(src="hmi-brewhuose"), "unknown host 'hmi-brewhuose'"),
+        (lambda d: d["soh"]["conduits"][0].update(dst="scada-fuxxa"), "unknown host 'scada-fuxxa'"),
+        (lambda d: d["soh"]["skip_hosts"].append("fw-edgy"), "unknown host 'fw-edgy'"),
+        (lambda d: d["soh"]["host_profiles"].update({"ot-scv": {}}), "unknown host 'ot-scv'"),
+        (lambda d: d["soh"]["profiles"].update({"scda": {}}), "unknown role 'scda'"),
+        (
+            lambda d: d["scorch"]["captures"]["cellar-co2-leak"].append("bas-vnet|IF0"),
+            "unknown host 'bas-vnet'",
+        ),
+        (
+            lambda d: d["variants"]["full"]["app"]["wazuh"]["agents"].append("historain"),
+            "unknown host 'historain'",
+        ),
+        (
+            # The list of variants that an output had before `in_slice`: it would do nothing.
+            lambda d: d["federates"]["cellar"]["outputs"][0].update(variants=["full", "lite"]),
+            "federates.cellar.outputs.0.variants\n  Extra inputs are not permitted",
+        ),
+        (
+            lambda d: d["variants"]["full"]["federate_sim"].update({"utility": {}}),
+            "unknown federate 'utility'",
+        ),
+        (
+            lambda d: d["variants"]["full"]["sim"]["initial_state"].update({"FV140": {"phase": "empty"}}),
+            "unknown unit 'FV140'",
+        ),
+        (lambda d: d["variants"]["full"]["areas"].append("PWN"), "PWN"),
+    ],
+)
+def test_detects_a_misspelled_name(tmp_path: Path, mutate: Mutation, message: str) -> None:
+    """A renderer leaves out what a variant lacks, so a name that exists nowhere
+    must be an error: a whole PLC could be missing from the SCADA tags."""
+    data = raw()
+    mutate(data)
+    with pytest.raises(PlantError, match=re.escape(message)):
+        generate(write_plant(tmp_path, data), "full")
+
+
+def test_a_name_of_another_variant_is_no_error(tmp_path: Path) -> None:
+    """ci lacks most hosts; their conduits, sources, and captures are left out."""
+    data = raw()
+    assert "bas-vent" not in data["variants"]["ci"]["hosts"]
+    generate(write_plant(tmp_path, data), "ci")
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda d: _tag(d, "CEL", "FV101", "TT01.SP").update(scaling=1),
+            "CEL.FV101.TT01.SP has another scaling or unit than CEL.FV101.TT01.PV",
+        ),
+        (
+            lambda d: _tag(d, "CEL", "FV101", "TT01.SP").update(units="degC"),
+            "CEL.FV101.TT01.SP has another scaling or unit than CEL.FV101.TT01.PV",
+        ),
+        (
+            lambda d: _alarm(d, "CEL", "FV101", "TT01.PV", "deviation").update(deadband=2.5),
+            "deadband 2.5 never lets it clear",
+        ),
+        (
+            lambda d: _alarm(d, "PWR", "BESS", "TT01.PV", "high").update(deadband=900),
+            "deadband 900.0 never lets it clear",
+        ),
+        (
+            lambda d: _alarm(d, "UTL", "WWN", "AT01.PV", "low").update(deadband=8.5),
+            "deadband 8.5 never lets it clear",
+        ),
+        (
+            lambda d: _alarm(d, "UTL", "WWN", "AT01.PV", "low").update(limit=9.5),
+            "alarms of UTL.WWN.AT01.PV: low limit 9.5 is not below the high limit 9.0",
+        ),
+        (
+            lambda d: _alarm(d, "PWR", "BESS", "TT01.PV", "highhigh").update(limit=100),
+            "alarms of PWR.BESS.TT01.PV: high limit 122.0 is not below the highhigh limit 100.0",
+        ),
+        (
+            lambda d: d["alarm_rationale"].update(spare=dict(d["alarm_rationale"]["fv-temp-high"])),
+            "alarm_rationale.spare: no alarm uses it",
+        ),
+    ],
+)
+def test_detects_an_alarm_that_cannot_work(tmp_path: Path, mutate: Mutation, message: str) -> None:
+    """The PLC compares raw registers and clears at the limit less the deadband."""
+    data = raw()
+    mutate(data)
+    with pytest.raises(PlantError, match=re.escape(message)):
+        generate(write_plant(tmp_path, data), "full")
+
+
+def test_a_high_alarm_can_follow_a_setpoint(full_files: dict[str, str]) -> None:
+    """The demand alarm's limit is the target that the operator set: the alarm list says
+    so, and the coils of plc-power stay where its clients read them."""
+    alarms = {a["name"]: a for a in json.loads(full_files["alarms.json"])["alarms"]}
+    demand = alarms["PWR.MAIN.JT01.ALM_HIGH"]
+    assert (demand["kind"], demand["limit"], demand["setpoint"]) == ("high", 0.0, "PWR.DMD.JY01.SP")
+    assert (demand["delay_s"], demand["deadband"], demand["priority"]) == (300.0, 5.0, "medium")
+    assert demand["text"] == "Demand above the target" and demand["plc_iec"] == "%QX0.0"
+    changed = alarms["PWR.DMD.XS12.ALM_STATE"]
+    assert (changed["source"], changed["priority"]) == ("PWR.DMD.XS12.OFFDESIGN", "low")
+    assert (changed["delay_s"], changed["off_delay_s"]) == (0.0, 60.0)
+    assert changed["text"] == "The demand target is not the design value"
+    assert "set the target back to the design value" in changed["action"]
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda d: _alarm(d, "PWR", "MAIN", "JT01.PV", "high").update(setpoint="DMD.JY09.SP"),
+            "the setpoint tag PWR.DMD.JY09.SP does not exist",
+        ),
+        (
+            lambda d: _alarm(d, "PWR", "MAIN", "JT01.PV", "high").update(setpoint="DMD.EY01.SP"),
+            "PWR.DMD.EY01.SP has another owner or unit than PWR.MAIN.JT01.PV",
+        ),
+        (
+            lambda d: _tag(d, "PWR", "DMD", "JY01.SP").update(scaling=2),
+            "PWR.DMD.JY01.SP has another owner or unit than PWR.MAIN.JT01.PV, or more decimals",
+        ),
+        (
+            lambda d: _tag(d, "PWR", "DMD", "JY01.SP").update(range=[50, 1200]),
+            "a setpoint in (50.0, 1200.0) takes the limit out of the range (-500.0, 1000.0)",
+        ),
+        (
+            lambda d: _alarm(d, "PWR", "MAIN", "ET01.PV", "low").update(setpoint="DMD.JY01.SP"),
+            "only a deviation alarm and a PLC's high alarm have a setpoint",
+        ),
+        (
+            lambda d: _alarm(d, "FAC", "VENT", "AT01.PV", "high").update(setpoint="AT02.PV"),
+            "only a deviation alarm and a PLC's high alarm have a setpoint",
+        ),
+    ],
+)
+def test_detects_an_alarm_that_cannot_follow_its_setpoint(
+    tmp_path: Path, mutate: Mutation, message: str
+) -> None:
+    """The PLC compares the two registers in the source's counts, and FUXA compares
+    with a fixed number only."""
+    data = raw()
+    mutate(data)
+    with pytest.raises(PlantError, match=re.escape(message)):
+        generate(write_plant(tmp_path, data), "full")
+
+
+def test_the_bess_temperature_alarms_clear_close_to_their_limits(full: Plant) -> None:
+    """The span of the tag covers a runaway, so 1 % of it is no deadband for 122 °F."""
+    bess = [a for a in full.alarms if a.source == "PWR.BESS.TT01.PV"]
+    assert [(a.limit, a.deadband) for a in bess] == [(122.0, 4.0), (140.0, 4.0)]
+
+
+def test_every_routed_wazuh_agent_is_probed(full: Plant, full_files: dict[str, str]) -> None:
+    """State of Health sees an agent host that cannot reach the manager: its events
+    and enrollment ports, from plantgen's checks or the hand-written ones."""
+    by_hand = (DEFAULT_PLANT.parent / "soh" / "full.yaml").read_text(encoding="utf-8")
+    probes: set[tuple[str, int]] = set()
+    for text in (full_files["phenix/soh.yaml"], by_hand):
+        for p in yaml.safe_load(text)["metadata"]["testCustomReachability"]:
+            if p["dst"].startswith("wazuh|"):
+                probes.add((p["src"], p["port"]))
+    for agent in full.spec.app["wazuh"]["agents"]:
+        if all(i.vlan != "SOC" for i in full.hosts[agent].interfaces.values()):
+            assert {(agent, 1514), (agent, 1515)} <= probes
+
+
 def test_detects_unreachable_ntp_source(tmp_path: Path) -> None:
     """A FIELD-only device cannot use ot-svc as its NTP source."""
     data = raw()
@@ -503,17 +940,21 @@ def test_cherrymountain_app_block_matches_the_app_fixtures(variant: str) -> None
     hosts = {h["hostname"]: h["metadata"]["type"] for h in app["hosts"]}
     assert hosts["sim-ctl"] == "sim-ctl" and hosts["scada-fuxa"] == "fuxa"
     assert set(hosts) <= set(plant.hosts)
+    # The app has no lite fixture: lite is the full block without the SOC and the DMZ.
+    base = "full" if variant == "lite" else variant
     fixture = (
         DEFAULT_PLANT.parents[2]
         / "apps"
         / "cherrymountain_apps"
-        / (f"cherrymountain/tests/fixtures/app-{variant}.yml")
+        / (f"cherrymountain/tests/fixtures/app-{base}.yml")
     )
-    if fixture.exists():
-        want = yaml.safe_load(fixture.read_text(encoding="utf-8"))
-        assert app["metadata"] == want["metadata"]
-        got = {h["hostname"]: h["metadata"] for h in app["hosts"]}
-        assert got == {h["hostname"]: h["metadata"] for h in want["hosts"]}
+    want = yaml.safe_load(fixture.read_text(encoding="utf-8"))
+    want_hosts = {h["hostname"]: h["metadata"] for h in want["hosts"]}
+    if variant == "lite":
+        want["metadata"]["variant"] = "lite"
+        del want["metadata"]["wazuh"], want_hosts["wazuh"], want_hosts["dmz-jump"]
+    assert app["metadata"] == want["metadata"]
+    assert {h["hostname"]: h["metadata"] for h in app["hosts"]} == want_hosts
 
 
 # -- truth outputs, relief valves, and the ground-truth snapshot ---------------

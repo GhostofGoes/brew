@@ -7,16 +7,16 @@
   "buffer_mapping": {
     "holding_registers": {
       "qw_count": 106,
-      "mw_count": 23,
+      "mw_count": 28,
       "md_count": 0,
       "ml_count": 0
     },
     "coils": {
-      "qx_bits": 816,
+      "qx_bits": 824,
       "mx_bits": 0
     },
     "discrete_inputs": {
-      "ix_bits": 816
+      "ix_bits": 840
     },
     "input_registers": {
       "iw_count": 128

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from box import Box
@@ -90,7 +90,7 @@ def test_each_fuxa_role_has_its_own_title() -> None:
     }
     # the roles of the metadata and the titles stay in step
     role = FuxaHost.model_fields["role"].annotation
-    assert set(role.__args__) == set(brand.FUXA_TITLES)  # type: ignore[union-attr]
+    assert set(get_args(role)) == set(brand.FUXA_TITLES)
 
 
 def test_the_ci_topology_injects_the_same_fuxa_brand_files() -> None:

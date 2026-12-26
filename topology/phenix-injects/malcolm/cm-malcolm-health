@@ -9,14 +9,19 @@
 #   - the capture port is up for capture: the in-guest OVS port (`phenix`) is in
 #     promiscuous mode and its rx packet count grows over a short interval (the
 #     mirror delivers frames), and
-#   - OpenSearch holds Zeek records and Arkime sessions from the last 15 minutes.
+#   - OpenSearch holds Zeek records and Arkime sessions of this Malcolm's own
+#     capture from the last 15 minutes. In the fleet, the sensors of the other
+#     sites write to the same index, each with its own name in `node`, and their
+#     records say nothing about the capture here.
 #     The plant polls Modbus several times a second, so a live capture always has
 #     some. Zeek reads the port itself; Arkime indexes the pcap files that
 #     pcap-capture closes every 2 minutes, so its records show that the full-pcap
 #     path works too (a sensor can have Zeek logs and no pcap).
 # CM_HEALTH_WINDOW (minutes, default 15) changes the window, CM_CAPTURE_IFACE
-# (default phenix) the capture port, and CM_CAPTURE_SAMPLE (seconds, default 3)
-# the rx sample; CM_SYSFS_NET (default /sys/class/net) is for the tests.
+# (default phenix) the capture port, CM_CAPTURE_SAMPLE (seconds, default 3)
+# the rx sample, and CM_MALCOLM_NODE (default malcolm) the node: `pcapNodeName` in
+# malcolm-config-full.yaml and -slim.yaml. CM_SYSFS_NET (default /sys/class/net) is
+# for the tests.
 set -uo pipefail
 
 STATE="${CM_MALCOLM_STATE:-/var/lib/cm-malcolm}"
@@ -25,6 +30,7 @@ WINDOW="${CM_HEALTH_WINDOW:-15}"
 IFACE="${CM_CAPTURE_IFACE:-phenix}"
 SAMPLE="${CM_CAPTURE_SAMPLE:-3}"
 SYSFS="${CM_SYSFS_NET:-/sys/class/net}"
+NODE="${CM_MALCOLM_NODE:-malcolm}"
 
 # shellcheck source=phenix-injects/malcolm/profiles.sh
 . "${SRC}/profiles.sh"
@@ -55,11 +61,12 @@ sleep "$SAMPLE"
 rx2=$(cat "${SYSFS}/${IFACE}/statistics/rx_packets")
 [ "$rx2" -gt "$rx1" ] || fail "capture port ${IFACE} received no packets in ${SAMPLE} s (mirror down?)"
 
-# os_count PROVIDER: records of that event.provider in the window; empty when
-# OpenSearch does not answer.
+# os_count PROVIDER: records of that event.provider and of this node in the window;
+# empty when OpenSearch does not answer. Malcolm adds `-upload` to the node of a pcap
+# file that it does not take for a live capture, so both names are this Malcolm's.
 os_count() {
   local query
-  query=$(printf '{"query":{"bool":{"filter":[{"term":{"event.provider":"%s"}},{"range":{"@timestamp":{"gte":"now-%sm"}}}]}}}' "$1" "$WINDOW")
+  query=$(printf '{"query":{"bool":{"filter":[{"term":{"event.provider":"%s"}},{"terms":{"node":["%s","%s-upload"]}},{"range":{"@timestamp":{"gte":"now-%sm"}}}]}}}' "$1" "$NODE" "$NODE" "$WINDOW")
   docker exec malcolm-opensearch-1 sh -c \
     "curl -sk -K /var/local/curlrc/.opensearch.primary.curlrc -H 'Content-Type: application/json' 'https://localhost:9200/arkime_sessions3-*/_count' -d '${query}'" 2> /dev/null \
     | python3 -c 'import json, sys; print(json.load(sys.stdin).get("count", 0))' 2> /dev/null

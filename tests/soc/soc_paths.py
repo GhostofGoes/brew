@@ -7,6 +7,8 @@ pytest session. The tests import the fixtures from here.
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -27,6 +29,19 @@ def node_ip(nodes: dict[str, dict], hostname: str, interface: str = "IF0") -> st
         if iface["name"] == interface:
             return str(iface["address"])
     raise KeyError(f"{hostname} has no {interface}")
+
+
+def image_pin(config: str, pattern: str) -> str:
+    """What the group of ``pattern`` finds in an image config: the version that it installs."""
+    found = re.search(pattern, (ROOT / "images" / config).read_text())
+    assert found is not None, f"{config} has no {pattern}"
+    return found[1]
+
+
+def dnp3_outputs() -> dict[str, set[int]]:
+    """The indexes of the utility's binary (``bo``) and analog (``ao``) outputs on rtu-der."""
+    points = json.loads((ROOT / "topology" / "plant" / "generated" / "full" / "dnp3" / "rtu-der.json").read_text())["points"]
+    return {kind: {point["index"] for point in points if point["kind"] == kind} for kind in ("bo", "ao")}
 
 
 @pytest.fixture(scope="session")

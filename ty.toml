@@ -1,0 +1,68 @@
+# ty (https://docs.astral.sh/ty/) checks the types of all Python here with this one
+# configuration; the hook `ty` in prek.toml runs it. It needs the packages of the hook, so
+# run it through prek: prek run --all-files ty
+
+[environment]
+# Python 3.12 is what the range has: noble's, and the phenix container's.
+python-version = "3.12"
+python-platform = "linux"
+# The directories that hold top-level modules: the packages, the scripts that a test or
+# another script imports by name, and the scripts that the range injects.
+root = [
+    ".",
+    "apps",
+    "sim",
+    "viz",
+    "tools/ci",
+    "tools/lint",
+    "tools/netcheck",
+    "tools/wangen",
+    "topology/tools/plantgen",
+    "topology/fuxa",
+    "topology/phenix-injects/bbmd",
+    "topology/phenix-injects/desktop",
+    "topology/phenix-injects/ews",
+    "topology/phenix-injects/guacamole",
+    "topology/phenix-injects/malcolm",
+    "topology/phenix-injects/otsim",
+    "topology/phenix-injects/wireguard",
+    "plc/common",
+    "plc/plc-cellar",
+    # Tests compare what these two spikes ran with the values that came from them.
+    "spikes/site-profiles",
+    "spikes/wan-bgp",
+    # Two tests import from the conftest.py of the first one and from st_engine.py of the
+    # second one. The first one has to stay first: both have a conftest.py.
+    "tools/netcheck/tests",
+    "sim/tests",
+]
+
+[rules]
+blanket-ignore-comment = "error"
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+possibly-unresolved-reference = "error"
+
+[analysis]
+# Not every function has an annotation for what it returns.
+return-type-inference = "always"
+# An ignore names a rule of ty, so there is one form of it.
+respect-type-ignore-comments = false
+# Packages without types, and Pillow and pymodbus, which only a script that is run by hand
+# and the ci slice's container have. Any, whether they are installed or not, so that ty
+# finds the same everywhere.
+replace-imports-with-any = [
+    "PIL.**",
+    "lxml.**",
+    "pymodbus.**",
+    "scipy.**",
+]
+
+[src]
+# The second one is a Python script without the extension.
+include = [
+    "**",
+    "apps/cherrymountain_apps/cherrymountain/templates/scripts/cm-kiosk",
+]
+# The spikes are finished experiments, with packages of their own.
+exclude = ["spikes/"]

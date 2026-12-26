@@ -1,5 +1,5 @@
 // FUXA's server-side script runtime as far as the batch engine uses it, for the
-// offline tests (frangoteam/FUXA at b2972583, server/runtime). The behavior is
+// offline tests (frangoteam/FUXA at 56f97035, server/runtime). The behavior is
 // copied from the source, not guessed; each part cites where.
 //
 //  - scripts/msm.js:99-137 _scriptsToModule: a script becomes
@@ -20,6 +20,8 @@
 //    the "FUXA Server" device read and write at once; a tag marked to be restored
 //    starts as null until FUXA restores its stored value (and stays null if none
 //    was stored).
+//  - storage/sqlite/currentstorage.js: the values to restore are written from a queue
+//    every 5 s, after the device's own poll (1 s), and the queue is lost when FUXA stops.
 import Module from 'node:module';
 
 /**
@@ -140,15 +142,33 @@ export class ServerDevice {
   constructor(tags) {
     this.name = 'FUXA Server';
     this.tags = new Map(tags.map((t) => [t.id, t]));
-    this.stored = new Map();                 // what FUXA keeps of the restored tags
+    this.stored = new Map();                 // what FUXA has on its disk of the restored tags
+    this.queued = [];                        // what it has still to write: {at, id, value}
+    this.saveLag = 6;                        // seconds from a write to the disk, at the worst
     this.values = new Map();
     this.boot();
   }
 
   up() { return true; }
 
+  /** Write to the disk what has waited its time in the queue. */
+  save() {
+    const due = Date.now() - this.saveLag * 1000;
+    while (this.queued.length && this.queued[0].at <= due) {
+      const { id, value } = this.queued.shift();
+      this.stored.set(id, value);
+    }
+  }
+
+  /** FUXA stops: what is still in the queue is lost. */
+  stop() {
+    this.save();
+    this.queued = [];
+  }
+
   /** (Re)start FUXA: restored tags are null until `restore`; the others take their init. */
   boot() {
+    this.stop();
     this.values = new Map();
     for (const [id, t] of this.tags) {
       if (t.restored) {
@@ -172,7 +192,10 @@ export class ServerDevice {
     const t = this.tags.get(id);
     if (!t) { return false; }
     this.values.set(id, t.type === 'number' ? parseFloat(value) : value);
-    if (t.restored) { this.stored.set(id, this.values.get(id)); }
+    if (t.restored) {
+      this.queued.push({ at: Date.now(), id, value: this.values.get(id) });
+      this.save();
+    }
     return true;
   }
 }

@@ -15,7 +15,7 @@ caption in the README says which.
 | `fuxa_run.sh` | Starts the plant and a real FUXA 1.3.6 server, then runs the range's own `cm-fuxa-provision.sh` (admin password, operator account, project import) |
 | `fuxa_shots.cjs` | Playwright: opens FUXA views (optionally with the alarm list or the sign-in dialog open) and takes the picture |
 | `hmi_kiosk.sh` | Runs the range's own `cm-kiosk` with Chromium in kiosk mode on an Xvfb display of 1440x900 and takes the display |
-| `shrink_pngs.py` | Saves the FUXA and HMI pictures with a 256-color palette (about 40 % of the bytes; needs Pillow) |
+| `shrink_pngs.py` | Saves the FUXA and HMI pictures with a 256-color palette (about a third of the bytes; needs Pillow) |
 
 ## Where the values come from
 
@@ -45,21 +45,28 @@ caption in the README says which.
   where it rose to when the beer cools, and a fill follows the wort down. The bright
   tanks' setpoints are the targets of the offline cellar's built-in operator, and the
   other setpoints are the numbers the PLC programs start with. A high, high-high, or
-  state alarm bit is 1 when the simulated value is past its limit in `alarms.json`
+  state alarm bit is 1 when the simulated value is past its limit in `alarms.json`, or
+  past the setpoint that is its limit
   (the PLC's on-delay is not applied; a jam alarm stays 0 while the line is Stopped
-  or Aborted, as in the PLC). Low and deviation alarms, and everything else a PLC
-  program would compute (batch state, the CIP step, entry permits, the power PLC's
-  schedule and load-shed bits), read 0. The CO₂ supply's latched shutoff
+  or Aborted, and the low-bowl and line-held alarms also while it waits for beer, as in
+  the PLC). Low and deviation alarms, and everything else a PLC program would compute
+  (batch state, the CIP step, entry permits, the power PLC's schedule bits), read 0.
+  Three results are staged from the PLC programs' formulas: the kettle's boiling point
+  (`BH.KTL.TB01.PV`), from the air pressure; each bright tank's head pressure at
+  equilibrium (`CEL.BBTnnn.PT01.SP`), from its two setpoints; and the load shed of an
+  outage (`PWR.DMD.XS02.SHED` with the boiler, packaging, and RTU-1 feeders held
+  open), which is on while the utility is lost. The CO₂ supply's latched shutoff
   (`UTL.CO2.XS02.SHUTOFF`) is staged by plc-utilities' rule for one moment: it is 1
-  while the shutoff relay input (`UTL.CO2.XS01.CO2_OK`) is 0. The CIP's
-  "held: return flow lost" (`UTL.CIP.XA01.PV`) is listed in the snapshot at 0, because
-  no wash runs; it would read 0 without that, and the entry only makes it explicit.
+  while the shutoff relay input (`UTL.CO2.XS01.CO2_OK`) is 0. The CIP's "held: return
+  flow or route lost" (`UTL.CIP.XA01.PV`) is listed in the snapshot at 0, because no
+  wash runs; it would read 0 without that, and the entry only makes it explicit.
 - **The bottling line** is also something the PLC computes (`plc-packaging.st`), so
   `fuxa_snapshot.py` applies the program's rules to the machines' values at the one
   moment of the snapshot. The line's state and mode are the filler's. The line's run
-  bit is 1 unless that state is 2 (Stopped) or 9 (Aborted). The line's counts are the
-  shift's (the PLC adds up, wrap-safe, the filler's processed bottles and the five
-  machines' rejects since the shift began): the bottle count is the filler's, and the
+  bit is 1 unless that state is 2 (Stopped) or 9 (Aborted). It waits for beer while it
+  runs, BBT-202's low-level switch is made, and the filler's bowl is low. The line's
+  counts are the shift's (the PLC adds up, wrap-safe, the filler's processed bottles and
+  the five machines' rejects since the shift began): the bottle count is the filler's, and the
   reject count is the sum of the rinser's, filler's, coder's, labeler's, and packer's
   (the keg line is not in it). The packaging federate's `shift_bottles` is the packer's
   good bottles, not the filler's processed count, so it is not staged; the machines'
@@ -71,36 +78,44 @@ caption in the README says which.
   speed over the line's speed setpoint (at most 1) times the share of the shift's
   processed bottles that are good (1 while none are counted), in percent to 0.1. A conveyor runs when the machine it
   feeds is Executing and its jam eye is clear, and the filler's product valve is open
-  while the filler Executes; these replace the simulation's own values, which do not
-  follow the machines. The keg washer's heater is on under 165 °F and off from 175 °F;
-  between the two the PLC keeps its last state, which one moment cannot show, so
-  that value stays the simulation's. The line's mode command is 1 (production), where
-  the program starts it. What this simplifies: the speed is one reading,
-  and the PLC sees it every scan; the PLC's `REAL` to integer step may truncate where
-  this rounds, so the OEE can differ by 0.1 %; and the line-held alarm (10-minute
-  on-delay) is on whenever the line is Held.
+  while the filler Executes, with the bowl at the air's 12.1 psia otherwise; these
+  replace the simulation's own values, which do not follow the machines. The keg
+  washer's heater is off while the keg line is Stopped or Aborted, and otherwise on
+  under 165 °F and off from 175 °F; between the two the PLC keeps its last state,
+  which one moment cannot show, so that value stays the simulation's. The line's mode
+  command is 1 (production), where the program starts it. What this simplifies: the
+  speed is one reading, and the PLC sees it every scan; the PLC's `REAL` to integer
+  step may truncate where this rounds, so the OEE can differ by 0.1 %; and the
+  line-held alarm (10-minute on-delay) is on whenever the line is Held and does not
+  wait for beer.
 - **The cellar's transfer, entry, and CO₂ bits** are staged the same way
   (`fuxa_snapshot.py`, header): the transfer is active when its pump runs and the CIP
-  permit is its opposite; no entry permit is set, so every vessel may be cleaned; and
+  permit is its opposite; a vessel is empty when its density meter or its level reads
+  none and its head is vented; no entry permit is set, so every empty vessel may be
+  cleaned; which fermenter may take wort, and the reasons beside the knockout, the
+  transfer, and the dry hop, follow from the same values and the panels' switches; and
   the carbonation inhibit follows the gas relay (open means inhibited). The copies
   of these that plc-utilities reads from plc-cellar take the same values.
 - **The brew** is not staged. The Brewhouse and Batch pictures of `baseline-brew-day`
   and the brewhouse HMI station come from a run with `fuxa_run.sh up ... live`. The
   plant's values are those of 11:00, and the batch engine takes the tests' port of the
-  brewhouse PLC (`topology/fuxa/tests/brewhouse_sim.mjs`) through its phases against them, so
-  the phase bar, the batch counters, and the Batch view are live and the vessel
-  values are not a brew's. A phase takes about 18 s. The batch engine passes the
-  strike liquor in liters as the MASH_IN phase's parameter (`BH.BATCH.XC03.PARAM`,
-  1310 while phase 3 runs, for the default recipe), and plc-brewhouse fills the mash
-  tun to a level computed from it (554, or 55.4 %). Neither is staged: the pictures
-  are taken in the first two phases, before MASH_IN, and the stand-in serves the
-  plant's mash tun level (36.4 %), which no phase moves.
-- Unless a caption says otherwise the plant is at 11:00 on its first Wednesday
+  brewhouse PLC (`topology/fuxa/tests/brewhouse_sim.mjs`) through its phases against
+  them, so the phase bar, the batch counters, and the Batch view are live and the vessel
+  values are not that brew's. The engine waits 8 s before each command, so the first
+  phase, MILL, takes about half a minute. The stand-in PLC makes the second, HLT_HEAT,
+  60 s long and the others 4 s, so the pictures show a phase that runs. The batch
+  engine passes the strike liquor in liters as the MASH_IN phase's parameter
+  (`BH.BATCH.XC03.PARAM`, 1310 while phase 3 runs, for the default recipe), and
+  plc-brewhouse fills the mash tun to a level computed from it (554, or 55.4 %). Neither
+  is staged: the pictures are taken in HLT_HEAT, before MASH_IN, and the stand-in
+  serves the plant's mash tun level (42.5 %), which no phase moves.
+- Unless a caption says otherwise the plant is at 11:00:30 on its first Wednesday
   (simulated time) with nothing injected; the packaging pictures are from 08:00, when
   the line has beer to fill. A trend holds only what FUXA stored since it started,
-  a few seconds to a minute, not an hour. The FUXA and HMI pictures are saved with a
-  256-color palette to keep the files small (2.7 MB of pictures become 1.0 MB, and
-  at most 0.06 % of a picture's pixels change visibly, on the edges of text).
+  a few seconds to a few minutes, not an hour. The FUXA and HMI pictures are saved with a
+  256-color palette to keep the files small (the 17 FUXA pictures go from 3.3 MB to
+  1.1 MB). A color that fills an area keeps its exact value, and at most 0.07 % of a
+  picture's pixels change visibly, on the edges of text and shapes.
 
 ## Needs
 
@@ -109,7 +124,8 @@ caption in the README says which.
   files list them). Put that environment's `bin` first on `PATH`, or set `PYTHON`.
 - Node 22 and the `playwright` package with its Chromium (`NODE_PATH` must find it).
 - A FUXA 1.3.6 checkout with its `node_modules` (the `server/` directory of
-  `frangoteam/FUXA` at the commit `images/cm-fuxa.yml` pins, after `npm ci`).
+  `frangoteam/FUXA` at the commit `images/cm-fuxa.yml` pins, after `npm install`;
+  `npm ci` refuses the lockfile of that release).
   Set `FUXA_SERVER` to that `server/` directory.
 - A directory with the two driver packages FUXA loads on demand. Set `FUXA_PKG`:
 
@@ -122,7 +138,8 @@ caption in the README says which.
 - `Xvfb` and ImageMagick's `import` (the HMI pictures), Pillow (`shrink_pngs.py`; set
   `SHRINK_PYTHON` if `PYTHON` has none), and permission to bind port 102 (the S7
   server; root does).
-- The viz capture needs no FUXA; the FUXA and HMI captures need no viz.
+- The viz capture needs no FUXA. The FUXA and HMI captures show nothing of cm-viz, but
+  `fuxa_snapshot.py` imports the `viz` and `sim` packages to run the simulation.
 
 ## Run
 
@@ -136,8 +153,9 @@ Environment: `OUT` (where the PNGs go; default `docs/examples/`), `WORK` (scratc
 default `/tmp/cm-examples`), `CM_ROOT` (the repository root;
 default found from this file), `PYTHON`, `XDISPLAY` (default 98), and
 `REMAKE_SNAPSHOTS=1` to run the simulation again (snapshots are kept in
-`$WORK/snapshots/`). The whole set takes about 15 minutes, most of it the
-simulation to 11:00 of the plant's day (six snapshots) and cm-viz's scenes.
+`$WORK/snapshots/`). The whole set takes about 23 minutes: about seven for the
+simulation to 11:00 of the plant's day (six snapshots) and cm-viz's scenes, and the rest
+for the starts of FUXA and the time its views need.
 
 ## What the pieces assume
 
@@ -147,8 +165,8 @@ simulation to 11:00 of the plant's day (six snapshots) and cm-viz's scenes.
   `node-bacnet` server drops requests from `127.0.0.1`, so `fuxa_run.sh` uses the
   host's own address (`CM_BACNET_IFACE` overrides the one it finds) and the stand-in
   BACnet devices listen on `127.0.0.2`, `127.0.0.3`, and so on.
-- `node-snap7`'s server crashes when it shares a process with the others, and
-  copies the buffers it is given, so `fuxa_s7.cjs` is a process of its own and
-  writes its values to its own server over S7.
+- `node-snap7`'s server crashes when it shares a process with the others, so
+  `fuxa_s7.cjs` is a process of its own. It answers each request itself, and a value that
+  FUXA writes is kept until the next snapshot and is in `/status`, as with the others.
 - Headless Chromium draws the 3D scenes with SwiftShader (software WebGL); the
   footer of each cm-viz picture names the renderer.

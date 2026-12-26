@@ -2,11 +2,12 @@
 vrouter app's firewall rulesets.
 
 It follows one flow hop by hop: connected networks, static routes, default
-gateways, DNAT on arrival, the forward filter of each router (the inbound
-ruleset of the arrival interface, then the outbound ruleset of the exit
-interface), policy-based IPsec, and source NAT. It models what the phenix
-``vyatta.tmpl`` renders, which is only the ``forward`` filter, so traffic to a
-router's own address is never filtered and is reported as ``local``.
+gateways, DNAT on arrival, the forward filter of each router (the rules of its
+``config`` list, then the inbound ruleset of the arrival interface, then the
+outbound ruleset of the exit interface), policy-based IPsec, and source NAT. It
+models only the ``forward`` filter, so it reports traffic to a router's own
+address as ``local`` and filters none of it. The edge of a site has an ``input``
+filter on its ISP links, which this simulator does not see.
 
 A reply is traced the same way from the server back to the client, with the
 connection marked established, so the stateful rule of each ruleset matches.
@@ -19,18 +20,32 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from netcheck.model import Iface, IpsecSite, NatRule, Rule, Ruleset, TNode, Topology
+from netcheck.model import (
+    ForwardRule,
+    Iface,
+    IpsecSite,
+    Match,
+    NatRule,
+    Rule,
+    Ruleset,
+    TNode,
+    Topology,
+    ip4,
+    net4,
+)
 
 IPv4 = ipaddress.IPv4Address
 IPv4Net = ipaddress.IPv4Network
 
 MAX_HOPS: int = 16
 
+Result = Literal["allowed", "dropped", "no-route", "loop", "local"]
+
 
 class Verdict(BaseModel):
     """The outcome of tracing one flow."""
 
-    result: Literal["allowed", "dropped", "no-route", "loop", "local"]
+    result: Result
     #: Nodes the packet visited, source first.
     path: list[str] = Field(default_factory=list)
     #: Routers whose forward filter accepted the packet, in order.
@@ -69,12 +84,11 @@ class Net:
 def _addr_match(spec: str | None, ip: str) -> bool:
     if not spec:
         return True
-    net: IPv4Net = ipaddress.IPv4Network(spec, strict=False)
-    return IPv4(ip) in net
+    return ip4(ip) in net4(spec)
 
 
-def _proto_match(rule_proto: str, proto: str) -> bool:
-    if rule_proto in ("all", "any"):
+def _proto_match(rule_proto: str | None, proto: str) -> bool:
+    if rule_proto in (None, "all", "any"):
         return True
     if rule_proto == "tcp_udp":
         return proto in ("tcp", "udp")
@@ -95,15 +109,15 @@ def rule_matches(
         return False
     if not _proto_match(rule.protocol, proto):
         return False
-    s: dict[str, object] = rule.source or {}
-    d: dict[str, object] = rule.destination or {}
-    if not _addr_match(s.get("address"), src):  # type: ignore[arg-type]
+    s: Match = rule.source or {}
+    d: Match = rule.destination or {}
+    if not _addr_match(s.get("address"), src):
         return False
-    if s.get("port") and int(s["port"]) != sport:  # type: ignore[call-overload]
+    if s.get("port") and int(s["port"]) != sport:
         return False
-    if not _addr_match(d.get("address"), dst):  # type: ignore[arg-type]
+    if not _addr_match(d.get("address"), dst):
         return False
-    return not (d.get("port") and int(d["port"]) != dport)  # type: ignore[call-overload]
+    return not (d.get("port") and int(d["port"]) != dport)
 
 
 def eval_ruleset(
@@ -128,7 +142,7 @@ def eval_ruleset(
 
 def _route(node: TNode, dst: str) -> tuple[Iface, str] | None:
     """The exit interface and next-hop address for ``dst``, or None."""
-    ip: IPv4 = IPv4(dst)
+    ip: IPv4 = ip4(dst)
     best: tuple[int, int, Iface, str] | None = None  # (prefixlen, connected, ...)
     for i in node.interfaces:
         if ip in i.network:
@@ -136,11 +150,11 @@ def _route(node: TNode, dst: str) -> tuple[Iface, str] | None:
             if best is None or cand[:2] > best[:2]:
                 best = cand
     for r in node.routes:
-        net: IPv4Net = ipaddress.IPv4Network(r.destination, strict=False)
+        net: IPv4Net = net4(r.destination)
         if ip not in net:
             continue
         for i in node.interfaces:
-            if IPv4(r.next) in i.network:
+            if ip4(r.next) in i.network:
                 cand = (net.prefixlen, 0, i, r.next)
                 if best is None or cand[:2] > best[:2]:
                     best = cand
@@ -158,9 +172,7 @@ def _route(node: TNode, dst: str) -> tuple[Iface, str] | None:
 def _ipsec_peer(node: TNode, src: str, dst: str) -> IpsecSite | None:
     for site in node.router.ipsec:
         for t in site.tunnels:
-            if _addr_match(t.local, src) and ipaddress.IPv4Address(dst) in (
-                ipaddress.IPv4Network(t.remote, strict=False)
-            ):
+            if _addr_match(t.local, src) and ip4(dst) in net4(t.remote):
                 return site
     return None
 
@@ -183,6 +195,25 @@ def _snat(node: TNode, out_iface: Iface, src: str) -> NatRule | None:
     for r in node.router.snat:
         if r.interface == out_iface.name and _addr_match(r.srcAddr, src):
             return r
+    return None
+
+
+def _config_rule(node: TNode, in_iface: Iface, src: str) -> ForwardRule | None:
+    """The rule of the router's ``config`` that decides about a packet, or None.
+
+    A rule with words that the model does not know fails the check
+    ``rulesets``. Here an accept matches without those words, and any other
+    action does not match at all, so that such a rule cannot hide an open path."""
+    for rule in node.router.config_forward.values():
+        if rule.interface not in ("", in_iface.name):
+            continue
+        negated: bool = rule.source_group.startswith("!")
+        networks = node.router.config_groups.get(rule.source_group.removeprefix("!"), [])
+        if rule.source_group and any(ip4(src) in net4(n) for n in networks) == negated:
+            continue
+        if rule.unknown and rule.action != "accept":
+            continue
+        return rule
     return None
 
 
@@ -211,9 +242,9 @@ def trace(
     dst: str = dst_ip
     dp: int = dport
 
-    def done(result: str, detail: str = "", final: TNode | None = None) -> Verdict:
+    def done(result: Result, detail: str = "", final: TNode | None = None) -> Verdict:
         return Verdict(
-            result=result,  # type: ignore[arg-type]
+            result=result,
             path=path,
             firewalls=firewalls,
             detail=detail,
@@ -244,13 +275,21 @@ def trace(
         if cur_src is None:
             cur_src = out_iface.address
         if in_iface is not None and node.is_router:
-            # Forward filter: inbound ruleset first, then outbound.
+            # Forward filter: the rules of `config` first, because phenix numbers
+            # its own from 1000. Those are the inbound ruleset, then the outbound.
             fw_in[node.hostname] = in_iface.name
-            for acl, iface, direction in (
-                (node.router.acl_inbound, in_iface, "in"),
-                (node.router.acl_outbound, out_iface, "out"),
-            ):
-                name: str | None = acl.get(iface.name)
+            bound: list[tuple[str | None, Iface, str]] = [
+                (node.router.acl_inbound.get(in_iface.name), in_iface, "in"),
+                (node.router.acl_outbound.get(out_iface.name), out_iface, "out"),
+            ]
+            first: ForwardRule | None = _config_rule(node, in_iface, cur_src)
+            if first is not None and first.action == "drop":
+                return done("dropped", f"{node.hostname} `config` forward rule {first.id}: drop")
+            if first is not None:
+                bound = [(first.jump_target, in_iface, "in")] if first.jump_target else []
+                if not bound:
+                    accepted.append(f"{node.hostname}:config:{first.id}")
+            for name, iface, direction in bound:
                 if not name:
                     continue
                 rs: Ruleset | None = node.router.rulesets.get(name)

@@ -42,7 +42,6 @@ from typing import Any
 
 import requests
 from pydantic import BaseModel
-from pymodbus.client import ModbusTcpClient
 
 UNIT: int = 1
 #: Seconds between samples; ot-sim publishes at 1 Hz and the PLC polls at 10 Hz.
@@ -51,6 +50,9 @@ SAMPLE_S: float = 0.25
 DEFAULT_SP: list[int] = [6600, 6600, 6600, 6600, 6800, 6800, 5000, 5000]
 #: Spunding setpoints the PLC writes (psia x 100): psig + 12.1 ambient.
 SPUND_RAW: list[int] = [1310, 1310, 2410, 2410]
+#: The least time the fault phase must wait for the head pressure alarm: its 30 s
+#: on-delay, less what the polls can miss.
+ALARM_WAIT_MIN_S: float = 25.0
 
 
 class Row(BaseModel):
@@ -98,6 +100,9 @@ class Modbus:
     """A thin pymodbus client that returns lists or the exception code."""
 
     def __init__(self, host: str) -> None:
+        # Imported here, so that the unit tests need no Modbus client.
+        from pymodbus.client import ModbusTcpClient  # noqa: PLC0415
+
         self.client: ModbusTcpClient = ModbusTcpClient(host, port=502, timeout=3)
         if not self.client.connect():
             raise SystemExit(f"cannot connect to Modbus {host}:502")
@@ -161,6 +166,21 @@ class Fuxa:
             timeout=10,
         )
         r.raise_for_status()
+
+    def listed_alarms(self) -> list[str]:
+        """The names in FUXA's alarm list, as a client that never signed in sees it."""
+        r: requests.Response = requests.get(f"{self.base}/api/alarms", timeout=10)
+        r.raise_for_status()
+        return [a["name"].split("^")[0] for a in (r.json() if r.text else [])]
+
+    def acknowledge_all(self, signed_in: bool) -> int:
+        """The HTTP status FUXA answers to an acknowledgement of every alarm."""
+        return requests.post(
+            f"{self.base}/api/alarmack",
+            json={"params": None},
+            headers=self.headers if signed_in else {},
+            timeout=10,
+        ).status_code
 
 
 def wait_until(pred: Callable[[], bool], timeout_s: float, step_s: float = 0.5) -> bool:
@@ -231,6 +251,11 @@ def last_segment_line(ctx: Ctx) -> str:
     return lines[-1] if lines else ""
 
 
+def not_served(served: dict[str, set[int]], sampled: dict[str, set[int]]) -> list[str]:
+    """The tags for which the PLC showed no value, or one that ot-sim never served."""
+    return [t for t, values in sampled.items() if not values or not values <= served[t]]
+
+
 def alarm_rows(ctx: Ctx) -> list[Row]:
     return [r for r in ctx.rows.values() if ".ALM_" in r.tag]
 
@@ -266,12 +291,16 @@ def baseline(ctx: Ctx, res: Results) -> None:
     while time.monotonic() - t0 < 9.0:
         elapsed: float = time.monotonic() - t0
         first: int = min(r.otsim_register or 0 for r in pvs)
+        # Read ot-sim on both sides of the PLC, so that a value that changes in
+        # between is seen there too.
         o_vals: list[int] = rio.ints("input", first, len(pvs))
         plc0: int = min(r.slave_pdu_address for r in pvs)
         p_vals: list[int] = plc.ints("input", plc0, len(pvs))
+        o_after: list[int] = rio.ints("input", first, len(pvs))
         f_vals: dict[str, float | None] = fuxa.get([r.tag for r in pvs])
         for r in pvs:
-            o_seen[r.tag].add(o_vals[(r.otsim_register or 0) - first])
+            o_idx: int = (r.otsim_register or 0) - first
+            o_seen[r.tag] |= {o_vals[o_idx], o_after[o_idx]}
             p: int = p_vals[r.slave_pdu_address - plc0]
             p_seen[r.tag].add(p)
             f: float | None = f_vals[r.tag]
@@ -284,15 +313,13 @@ def baseline(ctx: Ctx, res: Results) -> None:
             f_series.append(f_e2e)
         time.sleep(SAMPLE_S)
 
-    bad_plc: list[str] = [
-        t for t in o_seen if not p_late[t] <= o_seen[t] | p_seen[t] or not p_late[t] & o_seen[t]
-    ]
+    bad_plc: list[str] = not_served(o_seen, p_late)
     res.check(
         not bad_plc,
         "ot-sim -> plc-cellar, all 17 input registers",
         f"every %IW100..116 value over {len(pvs)} tags was served by ot-sim IR30001..30017"
         if not bad_plc
-        else f"mismatch on {bad_plc}",
+        else "; ".join(f"{t}: plc {sorted(p_late[t])}, ot-sim {sorted(o_seen[t])}" for t in bad_plc),
     )
     bad_fuxa: list[str] = [
         t for t in o_seen if not f_late[t] <= (o_seen[t] | p_seen[t]) or not f_late[t]
@@ -498,9 +525,9 @@ def fault(ctx: Ctx, res: Results) -> None:
     bits: dict[str, int] = {r.tag: plc.ints("coil", r.slave_pdu_address)[0] for r in alarms}
     raised: list[str] = sorted(t for t, v in bits.items() if v)
     res.check(
-        ok and raised == [hi.tag],
+        ok and waited >= ALARM_WAIT_MIN_S and raised == [hi.tag],
         "head pressure high alarm bit",
-        f"coil {hi.slave_pdu_address} (%QX0.3) set after {waited:.0f} s; alarm bits set: {raised}",
+        f"coil {hi.slave_pdu_address} (%QX0.3) set after {waited:.0f} s (30 s on-delay); alarm bits set: {raised}",
     )
     ok = wait_until(lambda: bool(fuxa.get([hi.tag])[hi.tag]), 10)
     fx: dict[str, float | None] = fuxa.get([r.tag for r in alarms])
@@ -508,6 +535,15 @@ def fault(ctx: Ctx, res: Results) -> None:
         ok and [t for t, v in fx.items() if v] == [hi.tag],
         "FUXA alarm tag",
         f"FUXA set: {[t for t, v in fx.items() if v]}",
+    )
+    # -- who may acknowledge: the alarm's own permission (FUXA's Operator group) ------
+    ok = wait_until(lambda: hi.tag in fuxa.listed_alarms(), 10)
+    res.check(ok, "a guest sees the alarm", f"/api/alarms without a token: {fuxa.listed_alarms()}")
+    guest, admin = fuxa.acknowledge_all(signed_in=False), fuxa.acknowledge_all(signed_in=True)
+    res.check(
+        (guest, admin) == (401, 200),
+        "a guest cannot acknowledge the alarm",
+        f"/api/alarmack: HTTP {guest} without a token, {admin} for the administrator",
     )
 
 

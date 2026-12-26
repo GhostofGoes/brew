@@ -50,6 +50,7 @@ FUXA_FILES: Final[tuple[BrandFile, ...]] = (
 
 #: The page title of each FUXA role (66-fuxa-brand.sh writes it into the client): the
 #: role is in the title so the two instances can be told apart in the white cell's tabs.
+#: At a site of the fleet, the renderer adds the site's name (``Sources.titled``).
 FUXA_TITLES: Final[dict[str, str]] = {
     "scada": f"{NAME} SCADA",
     "bas": f"{NAME} BAS",
@@ -88,10 +89,11 @@ def series_colors(tokens_json: Path) -> list[str]:
 
 
 def line_color(regex: str, color: str, dashed: bool = False) -> dict[str, Any]:
-    """A Grafana field override: the series whose name matches ``regex`` (``byRegexp``,
-    a match anywhere in the display name) are drawn in ``color``, dashed if asked.
+    """A Grafana field override: the series whose name matches ``regex`` are drawn in
+    ``color``, dashed if asked. Grafana holds a bare pattern (``byRegexp``) against the
+    whole display name; one between slashes, ``/.../``, matches anywhere in it.
     ``fixedColor`` and ``custom.lineStyle`` are the ids Grafana's own panels use
-    (12.4.14, ``public/build``)."""
+    (13.3.4, ``public/build``)."""
     properties: list[dict[str, Any]] = [
         {"id": "color", "value": {"mode": "fixed", "fixedColor": color}}
     ]

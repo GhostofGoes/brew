@@ -18,8 +18,9 @@ import json
 import secrets
 import shutil
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
-from typing import Any, ClassVar, Final
+from typing import Any, ClassVar, Final, NamedTuple
 
 import yaml
 from phenix_apps.common import utils
@@ -27,32 +28,48 @@ from phenix_apps.common.logger import logger
 from pydantic import BaseModel, ConfigDict
 
 from . import brand
-from .credentials import RangeSecrets, host_keys, totp_secret, write_private
+from .credentials import (
+    SENSOR_TLS_FILES,
+    RangeSecrets,
+    console_password,
+    host_keys,
+    sensor_certificates,
+    totp_secret,
+    write_private,
+)
 from .metadata import (
+    FEDERATION_PORT,
+    VENDOR_PREFIX,
     AppMetadata,
+    EwsHost,
     FuxaHost,
     GuacamoleHost,
     HistorianHost,
     HmiHost,
     HostBase,
     OpenPlcHost,
-    EwsHost,
     RioHost,
     SimCtlHost,
     SimFederateHost,
 )
-from .sources import DebugMap, SourceError, Sources
+from .sources import SITE_PROGRAM_VARIANT, DebugMap, SourceError, Sources
 
 TEMPLATES: Final[Path] = Path(__file__).parent / "templates"
 STARTUP: Final[str] = "/etc/phenix/startup"
 CONF_DIR: Final[str] = "/etc/cherrymountain"
 OPENPLC_DIR: Final[str] = "/opt/cherrymountain/openplc"
+#: Ports that the images leave at the service's own default. No option moves the
+#: service, so they are no metadata either.
+INFLUX_PORT: Final[int] = 8086
+OPENPLC_PORT: Final[int] = 8443
 #: plant.yaml northbound -> OpenPLC plugin.
 NORTHBOUND_PLUGIN: Final[dict[str, str]] = {
     "modbus": "modbus_slave",
     "opcua": "opcua",
     "s7comm": "s7comm",
 }
+#: The annotation in which phenix notes why it set a node's ``do_not_boot`` itself.
+NO_BOOT_REASON: Final[str] = "phenix/do-not-boot-reason"
 
 
 class Injection(BaseModel):
@@ -72,6 +89,18 @@ class Injection(BaseModel):
             "description": self.description,
             "permissions": self.permissions,
         }
+
+
+def left_out(node: Any) -> bool:
+    """Whether the topology has no such node, or somebody set it not to boot. At a start,
+    phenix sets the same for a node whose disk image is missing, and notes why: that one
+    is not left out."""
+    if node is None:
+        return True
+    general: Any = node.get("general") or {}
+    return bool(general.get("do_not_boot")) and NO_BOOT_REASON not in (
+        node.get("annotations") or {}
+    )
 
 
 class Context:
@@ -108,6 +137,15 @@ class Context:
                     raise SourceError(f"interface {iface} of {hostname} has no address")
                 return str(i["address"])
         raise SourceError(f"host {hostname} has no interface {iface}")
+
+    def boots(self, hostname: str) -> bool:
+        """Whether phenix starts the VM (``general.do_not_boot``)."""
+        node: Any = self.nodes.get(hostname)
+        return node is not None and not (node.get("general") or {}).get("do_not_boot")
+
+    def left_out(self, hostname: str) -> bool:
+        """Whether the experiment leaves the VM out (:func:`left_out`)."""
+        return left_out(self.nodes.get(hostname))
 
     def hosts_of(self, kind: type[HostBase]) -> dict[str, Any]:
         return {name: md for name, md in self.hosts.items() if isinstance(md, kind)}
@@ -160,8 +198,12 @@ def env_file(values: dict[str, str | int]) -> str:
                 f"environment value for {key} has a character the file cannot hold"
             )
         # Operator-set secrets are limited to shell-safe characters
-        # (metadata.SECRET_CHARS), so only spaces need quoting here.
-        lines.append(f'{key}="{text}"' if " " in text else f"{key}={text}")
+        # (metadata.SECRET_CHARS), so only a space and a tilde need quotes: the
+        # shell expands `~` at the start of a value and after a colon. Quoting
+        # every value would break cm_vendor_sql.py and cm_vendor_session.py,
+        # which read ridgeline.env without removing quotes.
+        quote: str = '"' if set(text) & {" ", "~"} else ""
+        lines.append(f"{key}={quote}{text}{quote}")
     return "\n".join(lines) + "\n"
 
 
@@ -270,9 +312,8 @@ def s7comm_config(layout: dict[str, Any], port: int) -> dict[str, Any]:
     DB3 %MW, DB4 %IX, DB5 %QX, each from buffer 0. The bit images take one byte
     per eight bits (``DB4.DBX<byte>.<bit>``).
 
-    TODO(verify): the openplc-v4 spike exercised only ``int_output`` and
-    ``int_input``; the memory and bit mappings follow the v4.3.2 plugin source
-    (s7comm_config.c), not a run.
+    The mapping types are the ones in the v4.3.2 plugin's source
+    (s7comm_config.c). All five ran with the program of plc-packaging.
     """
     qw: int = int(layout["holding_registers"]["qw_count"])
     iw: int = int(layout["input_registers"]["iw_count"])
@@ -313,7 +354,7 @@ def northbound(ctx: Context, hostname: str, md: OpenPlcHost) -> str:
 def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injection]:
     src: Sources = ctx.sources
     plugin_nb: str = northbound(ctx, hostname, md)
-    program: str = md.program or hostname
+    program: str = md.program or src.program_name(hostname)
     out: Path = ctx.host_dir(hostname) / "openplc"
     conf_out: Path = out / "conf"
     if conf_out.exists():
@@ -325,18 +366,26 @@ def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injecti
         Injection(
             src=zip_path,
             dst=f"{OPENPLC_DIR}/{program}.zip",
-            description=f"{program} program ZIP (plc/{program}/build_zip.sh)",
+            description=f"{program} program ZIP ({src.zip_builder(program)})",
         )
     )
 
     plantgen_dir: Path = src.plc_conf_dir(program)
     stale: list[str] = src.zip_conf_drift(program, plantgen_dir)
-    if stale:
+    if stale and src.site is not None:
+        # A site runs the full variant's ZIP, whose plugin configs hold the
+        # Front Range addresses. The boot script replaces conf/ with the site's.
+        logger.info(
+            f"{hostname}: the {program} ZIP of the {SITE_PROGRAM_VARIANT} variant has "
+            f"other plugin configs than the site's ({', '.join(stale)}); the boot "
+            "script replaces them"
+        )
+    elif stale:
         # The boot script replaces conf/ anyway, but the program's located
         # variables were compiled against these maps (DESIGN.md 12.6).
         logger.warning(
             f"{hostname}: the {program} ZIP was built with other plugin configs than "
-            f"plant/generated/{src.variant} ({', '.join(stale)}); rebuild it for this variant"
+            f"plant/generated/{src.variant} ({', '.join(stale)}); rebuild it with {src.zip_builder(program)}"
         )
     for plugin in ("modbus_master", "modbus_slave"):
         path: Path = plantgen_dir / f"{plugin}.json"
@@ -390,7 +439,7 @@ def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injecti
         )
         if hostname not in layouts:
             raise SourceError(
-                f"plant/generated/{src.variant}/registers.json has no slave layout for {hostname}"
+                f"{src.rel(src.generated)}/registers.json has no slave layout for {hostname}"
             )
         path = write(
             conf_out / "s7comm.json",
@@ -410,7 +459,7 @@ def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injecti
             {
                 "OPENPLC_USER": OPENPLC_USER,
                 "OPENPLC_PASSWORD": ctx.creds.openplc_password.get_secret_value(),
-                "OPENPLC_PORT": md.rest_port,
+                "OPENPLC_PORT": OPENPLC_PORT,
                 "OPENPLC_COMPILE_TIMEOUT": md.compile_timeout,
                 "CM_PLC_ZIP": f"{OPENPLC_DIR}/{program}.zip",
                 "CM_PLC_CONF": f"{OPENPLC_DIR}/conf",
@@ -442,6 +491,18 @@ def render_openplc(ctx: Context, hostname: str, md: OpenPlcHost) -> list[Injecti
                 "/etc/systemd/system/cm-openplc-provision.service",
                 "0644",
                 "provisioning unit",
+            ),
+            (
+                "cm-openplc-watch.sh",
+                "/usr/local/bin/cm-openplc-watch",
+                "0755",
+                "start the program again after a watchdog stop",
+            ),
+            (
+                "cm-openplc-watch.service",
+                "/etc/systemd/system/cm-openplc-watch.service",
+                "0644",
+                "unit of the watch",
             ),
             (
                 "70-openplc-provision.sh",
@@ -549,10 +610,11 @@ def fuxa_settings(ctx: Context, hostname: str, md: FuxaHost) -> dict[str, Any]:
                 f"{hostname} sends DAQ to InfluxDB, but the app has no historian host"
             )
         hist_name, hist_md = next(iter(historians.items()))
-        # TODO(verify): FUXA's InfluxDB 2 DAQ store keys against server/runtime/storage.
+        # The keys that FUXA reads at the cm-fuxa pin
+        # (server/runtime/storage/influxdb/index.js).
         settings["daqstore"] = {
             "type": "influxDB",
-            "url": f"http://{ctx.ip(hist_name, hist_md.interface)}:{ctx.app.historian.influx_port}",
+            "url": f"http://{ctx.ip(hist_name, hist_md.interface)}:{INFLUX_PORT}",
             "organization": ctx.app.historian.org,
             "bucket": md.bucket or md.role,
             "credentials": {"token": ctx.creds.influx_token.get_secret_value()},
@@ -601,7 +663,7 @@ def render_fuxa(ctx: Context, hostname: str, md: FuxaHost) -> list[Injection]:
                 # cm-fuxa-provision requires each of these after the import.
                 "FUXA_EXPECT_DEVICES": " ".join(expect),
                 # 66-fuxa-brand.sh writes it into the client's index.html.
-                "FUXA_TITLE": brand.FUXA_TITLES[md.role],
+                "FUXA_TITLE": ctx.sources.titled(brand.FUXA_TITLES[md.role]),
             }
         ),
         private=True,
@@ -698,18 +760,99 @@ def helics_annotation(ctx: Context, count: int) -> list[dict[str, Any]]:
     ]
 
 
+def absent_federates(ctx: Context, on_purpose: bool = False) -> list[str]:
+    """The federates of helics.json that nothing in this experiment runs: their node
+    does not boot, or the ``federates`` list of their host leaves them out. The phenix
+    helics app does not count them for the single site's broker either. With
+    ``on_purpose``, not those of a node whose disk image is missing
+    (:meth:`Context.left_out`)."""
+    helics: Any = ctx.sources.generated_json("helics.json")
+
+    def out(host: str) -> bool:
+        return ctx.left_out(host) if on_purpose else not ctx.boots(host)
+
+    runs: set[str] = {
+        fed
+        for name, md in ctx.hosts.items()
+        if isinstance(md, (SimCtlHost, SimFederateHost)) and not out(name)
+        for fed in ctx.federates_of(name, md)
+    }
+    return sorted(
+        [fed for fed in helics["federates"] if fed not in runs]
+        + [io["federate_name"] for host, io in (helics.get("io_federates") or {}).items() if out(host)]
+    )
+
+
+#: The program of both sides (phenix-injects/sim/cm_federation.py), and how a host
+#: starts the member process of a federate.
+FEDERATION_BIN: Final[str] = "/usr/local/bin/cm-federation"
+FEDERATION_MEMBER: Final[str] = f"/usr/bin/python3 -I {FEDERATION_BIN} member --coordinator"
+
+
+def federation_program(ctx: Context, hostname: str) -> list[Injection]:
+    """cm-federation, for sim-ctl and every host with a federate."""
+    return _shared(
+        ctx,
+        hostname,
+        "sim",
+        [("cm_federation.py", FEDERATION_BIN, "0755", "forms the HELICS federation again when a member was lost")],
+    )
+
+
+def render_federation(ctx: Context, hostname: str, out: Path) -> list[Injection]:
+    """The coordinator on sim-ctl, next to the root broker (DESIGN.md 15.9)."""
+    settings: dict[str, str | int] = {
+        "CM_FEDERATION_AUTOMATIC": "yes" if ctx.app.federation.automatic else "no",
+        # The coordinator does not miss them.
+        "CM_FEDERATION_ABSENT": ",".join(absent_federates(ctx, on_purpose=True)),
+    }
+    return [
+        Injection(
+            src=write(out / "cm-federation.env", env_file(settings)),
+            dst="/etc/default/cm-federation",
+            description="federation coordinator settings",
+        ),
+        *_packaged(
+            ctx,
+            hostname,
+            [
+                (
+                    ("systemd", "cm-federation.service"),
+                    "/etc/systemd/system/cm-federation.service",
+                    "0644",
+                    "federation coordinator unit",
+                ),
+                (
+                    ("scripts", "59-cm-federation.sh"),
+                    f"{STARTUP}/59-cm-federation.sh",
+                    "0755",
+                    "start the coordinator before the federates",
+                ),
+            ],
+        ),
+    ]
+
+
 def render_sim(
     ctx: Context, hostname: str, md: SimCtlHost | SimFederateHost
 ) -> list[Injection]:
     out: Path = ctx.host_dir(hostname) / "sim"
-    truth: list[Injection] = []
+    common: list[Injection] = [
+        *federation_program(ctx, hostname),
+        Injection(
+            src=copy(ctx.sources.generated_file("helics.json"), out / "helics.json"),
+            dst=f"{CONF_DIR}/helics.json",
+            description="plantgen HELICS config",
+        ),
+    ]
     if isinstance(md, SimCtlHost):
+        common += render_federation(ctx, hostname, out)
         helics: Any = ctx.sources.generated_json("helics.json")
         gt: Any = helics.get("ground_truth") if isinstance(helics, dict) else None
         if gt:
             # cm-sim starts OpenSearch and Grafana only where this file exists
             # (DESIGN.md 9.5, 15.7); the ci variant has no ground truth.
-            truth.append(
+            common.append(
                 Injection(
                     src=write(
                         out / "ground-truth.env",
@@ -730,8 +873,8 @@ def render_sim(
             )
             # The brand: Grafana's images, and the dashboard with the brand's series
             # colors (the image no longer carries a dashboard of its own).
-            truth += brand_grafana(ctx, hostname)
-            truth.append(
+            common += brand_grafana(ctx, hostname)
+            common.append(
                 Injection(
                     src=write(
                         out / "cm-ground-truth.json",
@@ -741,18 +884,15 @@ def render_sim(
                     description="ground-truth Grafana dashboard",
                 )
             )
+        if ctx.app.site is not None:
+            common += render_broker(ctx, hostname, out)
     federates: list[str] = ctx.federates_of(hostname, md)
     if not federates:
-        return truth
+        return common
     broker: str = ctx.ip(ctx.app.sim_ctl.hostname, ctx.app.mgmt.interface)
     level: str = md.log_level if isinstance(md, SimFederateHost) else "INFO"
     injects: list[Injection] = [
-        *truth,
-        Injection(
-            src=copy(ctx.sources.generated_file("helics.json"), out / "helics.json"),
-            dst=f"{CONF_DIR}/helics.json",
-            description="plantgen HELICS config",
-        ),
+        *common,
         Injection(
             src=write(out / "federates", "\n".join(federates) + "\n"),
             dst=f"{CONF_DIR}/federates",
@@ -798,6 +938,67 @@ def render_sim(
     if isinstance(md, SimCtlHost) and "weather" in federates:
         injects += render_viz(ctx, hostname, out)
     return injects
+
+
+#: The settings of the HELICS broker of a site of the fleet.
+BROKER_SETTINGS: Final[str] = "/etc/default/cm-helics-broker"
+
+
+def render_broker(ctx: Context, hostname: str, out: Path) -> list[Injection]:
+    """The HELICS broker of a site of the fleet, on the site's own sim-ctl: its
+    settings and the startup hook.
+
+    The fleet has a broker for each site (docs/multisite/PLANS.md, decision
+    D8), and the phenix helics app has one root broker for an experiment, so
+    this app starts the first broker of a site itself; the coordinator starts
+    the later ones, as in the single site. The broker waits for
+    ``federate_count`` federates, which plantgen counts in the site's
+    helics.json, less those that this experiment leaves out
+    (:func:`absent_federates`): it would wait for them for good. It listens on
+    the host's MGMT address only: the site-brokers spike found that this keeps
+    two federations on one network apart."""
+    helics: Any = ctx.sources.generated_json("helics.json")
+    count: Any = helics.get("federate_count") if isinstance(helics, dict) else None
+    if not isinstance(count, int) or count < 1:
+        raise SourceError(
+            f"{ctx.sources.rel(ctx.sources.generated / 'helics.json')} has no "
+            "federate_count; the site's broker waits for that many federates"
+        )
+    absent: list[str] = absent_federates(ctx)
+    if absent:
+        logger.warning(
+            f"{hostname}: nothing runs {len(absent)} of the site's {count} federates, and "
+            f"the broker does not wait for them: {', '.join(absent)}"
+        )
+    env: Path = write(
+        out / "cm-helics-broker.env",
+        env_file(
+            {
+                "CM_BROKER_NAME": hostname,
+                "CM_BROKER_FEDERATES": count - len(absent),
+                "CM_BROKER_ADDRESS": ctx.ip(hostname, ctx.app.mgmt.interface),
+            }
+        ),
+    )
+    return [
+        Injection(
+            src=env,
+            dst=BROKER_SETTINGS,
+            description="settings of the site's HELICS broker",
+        ),
+        *_packaged(
+            ctx,
+            hostname,
+            [
+                (
+                    ("scripts", "55-cm-helics-broker.sh"),
+                    f"{STARTUP}/55-cm-helics-broker.sh",
+                    "0755",
+                    "start the site's HELICS broker",
+                ),
+            ],
+        ),
+    ]
 
 
 def render_viz(ctx: Context, hostname: str, out: Path) -> list[Injection]:
@@ -850,7 +1051,7 @@ def grafana_datasources(ctx: Context) -> dict[str, Any]:
                 "uid": f"cm-influx-{bucket}",
                 "type": "influxdb",
                 "access": "proxy",
-                "url": f"http://127.0.0.1:{h.influx_port}",
+                "url": f"http://127.0.0.1:{INFLUX_PORT}",
                 "isDefault": index == 0,
                 "jsonData": {
                     "version": "Flux",
@@ -920,7 +1121,7 @@ def fermenter_overrides(
             "tokens.json has fewer chart series colors than the cellar has fermenters"
         )
     return [
-        brand.line_color(rf"\.{fv}\.{sensor}\.PV", colors[i], dashed=sensor in dashed)
+        brand.line_color(rf"/\.{fv}\.{sensor}\.PV/", colors[i], dashed=sensor in dashed)
         for i, fv in enumerate(FERMENTERS)
         for sensor in sensors
     ]
@@ -953,7 +1154,8 @@ def grafana_dashboard(ctx: Context) -> dict[str, Any]:
     """A starter plant dashboard. The FUXA queries filter on `name`, the tag key
     under which FUXA's InfluxDB 2 store writes the tag's name (the measurement is the
     tag's id, the field is `value`). A filter on `tag`, which FUXA does not write,
-    left the panels and the records bucket empty."""
+    left the panels and the records bucket empty. A site that packages nothing has no
+    panel of the packaging line."""
     h = ctx.app.historian
     scada: str = "scada" if "scada" in h.buckets else h.buckets[0]
     oee: str = "oee" if "oee" in h.buckets else h.buckets[0]
@@ -969,9 +1171,14 @@ def grafana_dashboard(ctx: Context) -> dict[str, Any]:
         f'from(bucket: "{oee}") |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n'
         '  |> filter(fn: (r) => r._measurement == "packtags")'
     )
+    packaging: list[dict[str, Any]] = (
+        [_panel(3, "Packaging PackTags (OEE)", oee, packtags, "none", 16)]
+        if "packaging" in ctx.sources.plant().federates
+        else []
+    )
     return {
         "uid": "cm-plant",
-        "title": "CherryMountain plant",
+        "title": ctx.sources.titled("CherryMountain plant"),
         "tags": ["cherrymountain"],
         "timezone": "browser",
         "schemaVersion": 39,
@@ -995,14 +1202,15 @@ def grafana_dashboard(ctx: Context) -> dict[str, Any]:
                 8,
                 fermenter_overrides(ctx, ("DT01",)),
             ),
-            _panel(3, "Packaging PackTags (OEE)", oee, packtags, "none", 16),
+            *packaging,
         ],
     }
 
 
 def ground_truth_dashboard(ctx: Context) -> dict[str, Any]:
     """The white cell's dashboard on sim-ctl (OpenSearch ground truth): documents per
-    federate, and the scenario events. It was a heredoc in the cm-sim image; it is
+    federate, and the scenario events, which have documents of their own
+    (``cherrymountain_sim.groundtruth``). It was a heredoc in the cm-sim image; it is
     rendered here so the federates' lines can take the brand's series colors from
     ``tokens.json`` (one color per federate of plant.yaml, ember first, the cycle
     starting over after the fifth)."""
@@ -1020,7 +1228,7 @@ def ground_truth_dashboard(ctx: Context) -> dict[str, Any]:
     }
     return {
         "uid": "cm-ground-truth",
-        "title": "CherryMountain ground truth",
+        "title": ctx.sources.titled("CherryMountain ground truth"),
         "schemaVersion": 39,
         "time": {"from": "now-24h", "to": "now+24h"},
         "refresh": "30s",
@@ -1035,7 +1243,7 @@ def ground_truth_dashboard(ctx: Context) -> dict[str, Any]:
                 "targets": [
                     {
                         "refId": "A",
-                        "query": "*",
+                        "query": "NOT _exists_:event.id",
                         "metrics": [{"id": "1", "type": "count"}],
                         "bucketAggs": [
                             {
@@ -1064,7 +1272,7 @@ def ground_truth_dashboard(ctx: Context) -> dict[str, Any]:
                 "targets": [
                     {
                         "refId": "A",
-                        "query": "federate:weather AND _exists_:events",
+                        "query": "_exists_:event.id",
                         "metrics": [{"id": "1", "type": "logs"}],
                         "bucketAggs": [],
                         "timeField": "@timestamp",
@@ -1083,7 +1291,7 @@ def render_historian(ctx: Context, hostname: str, md: HistorianHost) -> list[Inj
         out / "cm-historian.env",
         env_file(
             {
-                "INFLUX_HOST": f"http://127.0.0.1:{h.influx_port}",
+                "INFLUX_HOST": f"http://127.0.0.1:{INFLUX_PORT}",
                 "INFLUX_ORG": h.org,
                 "INFLUX_TOKEN": ctx.creds.influx_token.get_secret_value(),
                 "INFLUX_PASSWORD": ctx.creds.influx_password.get_secret_value(),
@@ -1106,11 +1314,11 @@ def render_historian(ctx: Context, hostname: str, md: HistorianHost) -> list[Inj
         out / "telegraf.conf",
         mako(
             "telegraf.conf.mako",
-            influx_port=h.influx_port,
+            influx_port=INFLUX_PORT,
             org=h.org,
             bucket="oee" if "oee" in h.buckets else h.buckets[-1],
             mqtt_port=h.mqtt_port,
-            topic_root=h.mqtt_topic_root,
+            topic_root=h.mqtt_topic_root or ctx.sources.mqtt_root(),
         ),
     )
     mosquitto: Path = write(
@@ -1286,7 +1494,8 @@ def guacamole_sql(ctx: Context, md: GuacamoleHost, salt: bytes) -> str:
 
     Guacamole stores ``SHA-256(password + uppercase hex(salt))``, so only the
     salted hash is written. Runs after the stock schema (initdb order 50).
-    TODO(verify): against the cm-guacamole image's pinned schema version.
+    Checked by applying it to the schema of the images that
+    docker-compose.yml pins (DESIGN.md 19).
     """
     password: str = ctx.creds.guacamole_password.get_secret_value()
     digest: str = hashlib.sha256((password + salt.hex().upper()).encode()).hexdigest()
@@ -1385,10 +1594,54 @@ def render_guacamole(ctx: Context, hostname: str, md: GuacamoleHost) -> list[Inj
 
 # ---------------------------------------------------------------- EWS
 
+#: Where the topology puts the program ZIPs that the engineer loads again.
+EWS_PROGRAMS: Final[str] = "/opt/cherrymountain/ews/programs/"
 
-def render_ews(ctx: Context, hostname: str, md: EwsHost) -> list[Injection]:
+
+def ews_programs(ctx: Context, hostname: str) -> list[Injection]:
+    """At a site of the fleet, the program ZIPs of the EWS with the plugin configs of
+    the site's PLCs. The topology injects the ZIP of the full variant, whose conf/
+    has the Front Range addresses, and cm_plc_tool.py uploads it as it is: the PLC
+    would poll the remote I/O of another site. Only the destination tells such an
+    injection: at a restart its source is this app's own ZIP of the last start."""
+    src: Sources = ctx.sources
+    if src.site is None:
+        return []
+    injects: list[Injection] = []
+    plcs: dict[str, OpenPlcHost] = ctx.hosts_of(OpenPlcHost)
+    runs: dict[str, str] = {md.program or src.program_name(name): name for name, md in plcs.items()}
+    for inject in ctx.nodes[hostname].get("injections") or []:
+        dst: str = str(inject.get("dst"))
+        if not (dst.startswith(EWS_PROGRAMS) and dst.endswith(".zip")):
+            continue
+        program: str = dst.removeprefix(EWS_PROGRAMS).removesuffix(".zip")
+        plc: str | None = runs.get(program)
+        if plc is None:
+            raise SourceError(f"the topology gives it {dst}, and no PLC of the site runs {program}")
+        if northbound(ctx, plc, plcs[plc]) != "modbus_slave":
+            # render_openplc makes one more plugin config for such a PLC.
+            raise SourceError(f"the topology gives it {dst}, and this app repacks only the ZIP of a Modbus PLC")
+        out: Path = ctx.host_dir(hostname) / "programs" / f"{program}.zip"
+        out.parent.mkdir(exist_ok=True)
+        # The dates are those in the ZIP, so every start writes the same bytes.
+        with zipfile.ZipFile(src.program_zip(program)) as old, zipfile.ZipFile(out, "w") as new:
+            for info in old.infolist():
+                if not info.filename.startswith("conf/"):
+                    new.writestr(info, old.read(info))
+            for path in sorted(src.plc_conf_dir(program).glob("*.json")):
+                info = zipfile.ZipInfo(f"conf/{path.name}")
+                info.external_attr = 0o644 << 16
+                new.writestr(info, path.read_bytes(), zipfile.ZIP_DEFLATED)
+        injects.append(
+            Injection(src=out, dst=dst, description=f"{program} program ZIP with the plugin configs of {plc}")
+        )
+    return injects
+
+
+def render_ews(ctx: Context, hostname: str, _md: EwsHost) -> list[Injection]:
     """/etc/default/cm-ews: the OpenPLC REST credentials cm_plc_tool.py reads
-    (the same ones the app gives every PLC), root-only."""
+    (the same ones the app gives every PLC), root-only. At a site also the program
+    ZIPs (:func:`ews_programs`)."""
     env: Path = write(
         ctx.host_dir(hostname) / "cm-ews.env",
         env_file(
@@ -1405,7 +1658,8 @@ def render_ews(ctx: Context, hostname: str, md: EwsHost) -> list[Injection]:
             dst="/etc/default/cm-ews",
             description="OpenPLC REST credentials for cm_plc_tool.py",
             permissions="0600",
-        )
+        ),
+        *ews_programs(ctx, hostname),
     ]
 
 
@@ -1442,7 +1696,9 @@ BACNET_MODULE: Final[str] = "/usr/local/lib/cm-otsim/cm_otsim_bacnet.py"
 #: modules also holds BACpypes3 (cm-otsim image).
 BACNET_COMMAND: Final[str] = f"/opt/otsim-venv/bin/python -I {BACNET_MODULE} {{{{config_file}}}}"
 #: Process patterns of the two modules this app adds, for SoH.
-BACNET_PROCESSES: Final[tuple[str, ...]] = ("ot-sim-io-module", "cm_otsim_bacnet.py")
+#: The I/O module's is not the member process's, which has the module's bare name in its
+#: command line.
+BACNET_PROCESSES: Final[tuple[str, ...]] = ("bin/ot-sim-io-module", "cm_otsim_bacnet.py")
 
 
 def bacnet_endpoint(ctx: Context, hostname: str) -> Any:
@@ -1559,24 +1815,146 @@ def add_bacnet(config_xml: str, io: ET.Element, bacnet: ET.Element) -> str:
     return ET.tostring(root, encoding="unicode") + "\n"
 
 
-def render_otsim(ctx: Context, hostname: str, md: RioHost, rendered: str | None) -> list[Injection]:
-    """What this app adds to an ot-sim device that the ot-sim app cannot
-    render: the telnet module, and for a BACnet controller the I/O and BACnet
-    modules. ``rendered`` is the config.xml the ot-sim app injected."""
-    bacnet: bool = bacnet_endpoint(ctx, hostname) is not None
-    if md.telnet is None and not bacnet:
+def add_member(config_xml: str, coordinator: str) -> str:
+    """config.xml with the I/O module under cm-federation, which starts it when it may
+    join the federation and again in every later one (DESIGN.md 15.9). A device
+    without an I/O module stays as it is. Idempotent."""
+    root: ET.Element = ET.fromstring(config_xml)
+    module: ET.Element | None = root.find("cpu/module[@name='i/o']")
+    name: str | None = root.findtext("io/federate-name")
+    if module is None or not name:
+        return config_xml
+    if not str(module.text).startswith(FEDERATION_MEMBER):
+        module.text = f"{FEDERATION_MEMBER} {coordinator} {name} -- {module.text}"
+    ET.indent(root)
+    return ET.tostring(root, encoding="unicode") + "\n"
+
+
+# ------------------------------------------------------------ ot-sim addresses
+
+
+def otsim_registers(ctx: Context) -> dict[str, tuple[str, int]]:
+    """ot-sim tag -> the register space and number that plantgen gave it, which are
+    those that the PLCs poll (``modbus_master.json``)."""
+    points: dict[str, str] = {
+        t["name"]: f"{t['device']}.{t['point']}"
+        for t in ctx.sources.generated_json("tags.json")["tags"]
+        if t.get("device")
+    }
+    return {
+        points[r["tag"]]: (r["rio_space"], r["otsim_register"])
+        for r in ctx.sources.generated_json("registers.json")["registers"]
+        if r["otsim_register"] is not None
+    }
+
+
+def number_registers(config_xml: str, registers: dict[str, tuple[str, int]]) -> str:
+    """config.xml with the numbers of ``registers`` on its Modbus registers.
+
+    The ot-sim app counts the points of a device in the order of the scenario's keys.
+    phenix hands it the keys in alphabetical order, and plantgen counted in the order
+    of plant.yaml, so without this a PLC reads another point than it asks for.
+    Idempotent."""
+    root: ET.Element = ET.fromstring(config_xml)
+    moved: bool = False
+    for register in root.iterfind("modbus/register"):
+        tag: str = register.findtext("tag", "")
+        space, number = registers.get(tag, (None, 0))
+        address: ET.Element | None = register.find("address")
+        if address is None or space != register.get("type"):
+            raise SourceError(f"the ot-sim app has {tag} as {register.get('type')}, and registers.json as {space}")
+        moved |= address.text != str(number)
+        address.text = str(number)
+    if not moved:
+        return config_xml
+    ET.indent(root)
+    return ET.tostring(root, encoding="unicode") + "\n"
+
+
+#: The ot-sim element and type of a DNP3 point -> its kind in ``dnp3/<fep>.json``.
+DNP3_KINDS: Final[dict[tuple[str, str | None], str]] = {
+    ("input", "analog"): "ai",
+    ("input", "binary"): "bi",
+    ("output", "analog"): "ao",
+    ("output", "binary"): "bo",
+}
+
+
+def dnp3_feps(ctx: Context, hostname: str) -> list[str]:
+    """The front-end processors whose DNP3 map ``hostname`` serves (itself) or
+    polls (a DNP3 master)."""
+    hosts: Any = ctx.sources.plant().hosts
+    planned: Any = hosts.get(hostname)
+    if planned is None or planned.role not in ("fep", "dnp3-master"):
         return []
+    if planned.role == "fep":
+        return [hostname]
+    return [name for name in planned.upstream if name in hosts]
+
+
+def keep_mapped_points(config_xml: str, points: list[dict[str, Any]]) -> str:
+    """config.xml with only ``points`` (of plantgen's ``dnp3/<fep>.json``), under the
+    index that they have there.
+
+    The ot-sim app gives a front-end processor every register of the devices it
+    polls. The ones that are not in the map go from its DNP3 outstation (or from
+    the master that polls it), so no command reaches them, and from its Modbus
+    clients, which write a register only when they have it. The app counts the points
+    as it counts registers (:func:`number_registers`). Idempotent."""
+    root: ET.Element = ET.fromstring(config_xml)
+    mapped: dict[tuple[str, str], int] = {(p["tag"], p["kind"]): p["index"] for p in points}
+    tags: set[str] = {tag for tag, _ in mapped}
+    kept: set[tuple[str, str]] = set()
+    for station in [*root.iter("outstation"), *root.iter("master")]:
+        for point in [e for e in station if e.tag in ("input", "output")]:
+            key: tuple[str, str] = (point.findtext("tag", ""), DNP3_KINDS[point.tag, point.get("type")])
+            address: ET.Element | None = point.find("address")
+            if key in mapped and address is not None:
+                address.text = str(mapped[key])
+                kept.add(key)
+            else:
+                station.remove(point)
+    if kept != mapped.keys():
+        raise SourceError(f"the ot-sim app has no such DNP3 points: {sorted(mapped.keys() - kept)}")
+    for client in root.findall("modbus[@mode='client']"):
+        for register in [r for r in client.findall("register") if r.findtext("tag") not in tags]:
+            client.remove(register)
+    ET.indent(root)
+    return ET.tostring(root, encoding="unicode") + "\n"
+
+
+def render_otsim(ctx: Context, hostname: str, md: RioHost, rendered: str | None) -> list[Injection]:
+    """What this app changes on an ot-sim device because the ot-sim app cannot
+    render it: plantgen's register numbers, the member process of the I/O module, the
+    telnet module, for a BACnet controller the I/O and BACnet modules, and for the DER
+    gateway and its DNP3 master the utility's points only. ``rendered`` is the
+    config.xml the ot-sim app injected."""
+    bacnet: bool = bacnet_endpoint(ctx, hostname) is not None
+    feps: list[str] = dnp3_feps(ctx, hostname)
     if rendered is None:
+        if feps:
+            raise SourceError(
+                "the ot-sim app injected no config.xml for this DNP3 device; "
+                "the scenario must list ot-sim before cherrymountain"
+            )
         if bacnet:
             raise SourceError(
                 "the ot-sim app injected no config.xml for this BACnet device; "
                 "the scenario must list ot-sim before cherrymountain"
             )
-        logger.warning(f"{hostname}: no ot-sim config.xml injection; the telnet module was not added")
+        logger.warning(f"{hostname}: no ot-sim config.xml injection; nothing was added to it")
         return []
     text: str = Path(rendered).read_text(encoding="utf-8")
     added: list[str] = []
     injects: list[Injection] = []
+    numbered: str = number_registers(text, otsim_registers(ctx))
+    if numbered != text:
+        text = numbered
+        added.append("plantgen's register numbers")
+    if feps:
+        points = [p for fep in feps for p in ctx.sources.generated_json("dnp3", f"{fep}.json")["points"]]
+        text = keep_mapped_points(text, points)
+        added.append("the points of the DNP3 map only")
     if md.telnet is not None:
         endpoint: str = f"{ctx.ip(hostname, md.telnet.interface)}:{md.telnet.port}"
         text = add_telnet(text, endpoint, md.telnet.banner)
@@ -1590,11 +1968,18 @@ def render_otsim(ctx: Context, hostname: str, md: RioHost, rendered: str | None)
             "otsim",
             [("cm_otsim_bacnet.py", BACNET_MODULE, "0644", "ot-sim BACnet module")],
         )
+    federated: str = add_member(text, ctx.ip(ctx.app.sim_ctl.hostname, ctx.app.mgmt.interface))
+    if federated != text:
+        text = federated
+        added.append("federation member")
+        injects += federation_program(ctx, hostname)
+    if not added:
+        return []
     return [
         Injection(
             src=write(ctx.host_dir(hostname) / "ot-sim-config.xml", text),
             dst=OTSIM_CONFIG,
-            description=f"ot-sim config with the {' and '.join(added)} modules",
+            description=f"ot-sim config with {', '.join(added)}",
         ),
         *injects,
     ]
@@ -1604,8 +1989,6 @@ def render_otsim(ctx: Context, hostname: str, md: RioHost, rendered: str | None)
 
 #: Where the topology injects the vendor persona (dmz-jump, ews, vendor-ws).
 VENDOR_ENV: Final[str] = "/etc/cherrymountain/ridgeline.env"
-#: Every technician's Guacamole and EWS account is ``ridgeline-<name>``.
-VENDOR_PREFIX: Final[str] = "ridgeline-"
 
 
 def vendor_roster(ctx: Context) -> list[dict[str, str]]:
@@ -1674,6 +2057,93 @@ def render_vendor(ctx: Context) -> dict[str, list[Injection]]:
                 src=src,
                 dst=VENDOR_ENV,
                 description="vendor persona (per-experiment credentials)",
+                permissions="0600",
+            )
+        ]
+    return out
+
+
+# ---------------------------------------------------------------- staff accounts
+
+#: Where the topology of a site injects the roster of its staff accounts (the
+#: site's dmz-jump and ews).
+STAFF_ENV: Final[str] = "/etc/cherrymountain/staff.env"
+
+
+def staff_roster(ctx: Context) -> list[dict[str, str]]:
+    """One named account for each of ``staffAccounts``, with credentials of
+    this experiment kept in ``staff.json`` (0600), so a restart renders the
+    same values. A person types the two passwords, so they are console
+    passwords."""
+    names: list[str] = list(ctx.app.staff_accounts)
+    store: Path = ctx.out_dir / "staff.json"
+    guac: dict[str, str] = host_keys(
+        store, [f"{name}.guac" for name in names], console_password
+    )
+    ews: dict[str, str] = host_keys(
+        store, [f"{name}.ews" for name in names], console_password
+    )
+    totp: dict[str, str] = host_keys(
+        store, [f"{name}.totp" for name in names], totp_secret
+    )
+    return [
+        {
+            "user": name,
+            "guac": guac[f"{name}.guac"],
+            "totp": totp[f"{name}.totp"],
+            "ews": ews[f"{name}.ews"],
+        }
+        for name in names
+    ]
+
+
+def render_staff(ctx: Context) -> dict[str, list[Injection]]:
+    """The accounts of the company's own staff at the jump host of a site
+    (docs/multisite/PLANS.md 4.6), with per-experiment credentials, for every
+    node the topology gives ``staff.env``. The rendered file replaces the
+    committed one, whose values are placeholders that anyone can read, so the
+    jump host's Guacamole accounts and the workstation's accounts agree and
+    change with every experiment.
+
+    The roster comes from ``staffAccounts``. Nodes that take the file with no
+    account in the metadata would keep the placeholders, and accounts with no
+    node that takes the file would not exist: both are errors."""
+    hosts: list[str] = _taking(ctx, STAFF_ENV)
+    names: list[str] = list(ctx.app.staff_accounts)
+    if not hosts and not names:
+        return {}
+    if not names:
+        raise SourceError(
+            f"{', '.join(hosts)}: the topology injects {STAFF_ENV}, and "
+            "metadata.staffAccounts names no account; without it the nodes "
+            "keep the committed placeholder passwords"
+        )
+    if not hosts:
+        raise SourceError(
+            f"metadata.staffAccounts names {', '.join(names)}, and no node of "
+            f"the topology injects {STAFF_ENV}"
+        )
+    roster: list[dict[str, str]] = staff_roster(ctx)
+    values: dict[str, str | int] = {"STAFF_COUNT": len(roster)}
+    for n, person in enumerate(roster, 1):
+        values[f"STAFF{n}_USER"] = person["user"]
+        values[f"STAFF{n}_GUAC_PASSWORD"] = person["guac"]
+        values[f"STAFF{n}_TOTP_SECRET"] = person["totp"]
+        values[f"STAFF{n}_EWS_PASSWORD"] = person["ews"]
+    text: str = (
+        "# The staff accounts of this experiment, rendered by the cherrymountain app:\n"
+        "# one named Guacamole and EWS account for each of the company's own staff\n"
+        "# at this site's jump host. Range-only, generated per experiment.\n"
+        + env_file(values)
+    )
+    out: dict[str, list[Injection]] = {}
+    for host in hosts:
+        src: Path = write(ctx.host_dir(host) / "staff.env", text, private=True)
+        out[host] = [
+            Injection(
+                src=src,
+                dst=STAFF_ENV,
+                description="staff accounts (per-experiment credentials)",
                 permissions="0600",
             )
         ]
@@ -1779,7 +2249,6 @@ def render_wazuh(ctx: Context) -> dict[str, list[Injection]]:
             env_file(
                 {
                     "WAZUH_MANAGER": manager_ip,
-                    "WAZUH_ENROLLMENT_PORT": cfg.enrollment_port,
                     "WAZUH_AGENT_GROUP": group,
                     "WAZUH_REGISTRATION_PASSWORD": password,
                 }
@@ -1817,22 +2286,38 @@ MALCOLM_PROVISION: Final[str] = "/usr/local/sbin/cm-malcolm-provision"
 MALCOLM_CREDENTIALS: Final[str] = "/etc/default/cm-malcolm-credentials"
 
 
+def _taking(ctx: Context, dst: str) -> list[str]:
+    """The nodes that the topology gives the file ``dst``."""
+    return sorted(
+        name
+        for name, node in ctx.nodes.items()
+        if any(i.get("dst") == dst for i in node.get("injections") or [])
+    )
+
+
 def render_malcolm(ctx: Context) -> dict[str, list[Injection]]:
     """The web password of Malcolm's user ``malcolm`` (DESIGN.md 14) for every
     node the topology gives ``cm-malcolm-provision``. The topology owns
     ``/etc/default/cm-malcolm`` (the sizing profile and the capture port, world
     readable); the password goes into a file of its own that only the
-    provisioning unit reads, so it does not reach the sensor's other services."""
-    hosts: list[str] = sorted(
-        name
-        for name, node in ctx.nodes.items()
-        if any(i.get("dst") == MALCOLM_PROVISION for i in node.get("injections") or [])
-    )
+    provisioning unit reads, so it does not reach the sensor's other services.
+
+    In an experiment that also has a network sensor (``sensor_link``), the
+    file holds the sensors' two values too, and the node gets the five
+    certificate files. ``cm-malcolm-provision`` then opens Logstash and
+    OpenSearch to the sensors."""
+    link: SensorLink | None = sensor_link(ctx)
     out: dict[str, list[Injection]] = {}
-    for host in hosts:
+    for host in _taking(ctx, MALCOLM_PROVISION):
+        values: dict[str, str | int] = {
+            "MALCOLM_ADMIN_PASSWORD": ctx.creds.malcolm_password.get_secret_value()
+        }
+        if link is not None:
+            values["CM_SENSOR_PASSWORD"] = link.password
+            values["CM_ARKIME_SECRET"] = link.secret
         src: Path = write(
             ctx.host_dir(host) / "malcolm" / "cm-malcolm-credentials.env",
-            env_file({"MALCOLM_ADMIN_PASSWORD": ctx.creds.malcolm_password.get_secret_value()}),
+            env_file(values),
             private=True,
         )
         out[host] = [
@@ -1842,6 +2327,112 @@ def render_malcolm(ctx: Context) -> dict[str, list[Injection]]:
                 description="Malcolm web password (per-experiment)",
                 permissions="0600",
             )
+        ]
+        if link is not None:
+            out[host] += _sensor_tls(ctx, host, link, SENSOR_TLS_AT_MALCOLM)
+    return out
+
+
+# ---------------------------------------------------------------- sensors
+
+#: The script that the topology of a site injects on its network sensor
+#: (phenix-injects/sensor), the file that its unit reads for what the app
+#: renders, and the directory of the certificate files, on a sensor and on
+#: Malcolm.
+SENSOR_PROVISION: Final[str] = "/usr/local/sbin/cm-sensor-provision"
+SENSOR_CREDENTIALS: Final[str] = "/etc/default/cm-sensor-credentials"
+SENSOR_TLS: Final[str] = "/etc/cherrymountain/sensor-tls"
+#: Malcolm runs Logstash and a Filebeat of its own. A sensor runs Filebeat.
+SENSOR_TLS_AT_MALCOLM: Final[tuple[str, ...]] = SENSOR_TLS_FILES
+SENSOR_TLS_AT_SENSOR: Final[tuple[str, ...]] = ("ca.crt", "client.crt", "client.key")
+#: The secret is longer than a password: nobody types it.
+ARKIME_SECRET_LENGTH: Final[int] = 32
+
+
+class SensorLink(NamedTuple):
+    """What Malcolm and the sensors of one experiment share."""
+
+    #: The password of the account ``sensor`` at Malcolm (OpenSearch, 9200/tcp).
+    password: str
+    #: The secret that Malcolm's Arkime and each sensor's Arkime sign with.
+    secret: str
+    #: The certificate files by name (``credentials.sensor_certificates``).
+    certificates: dict[str, str]
+
+
+def sensor_link(ctx: Context) -> SensorLink | None:
+    """The credentials between Malcolm and the sensors, or None when the
+    experiment does not have both.
+
+    An experiment of one site alone has Malcolm and no sensor (the head
+    office) or a sensor and no Malcolm (any other site). Then the app renders
+    nothing of this: Malcolm opens no port, and the sensor stays idle. The
+    two scripts of the topology read letters and digits only, which a console
+    password is. The values are kept in ``sensors.json`` and ``sensor-tls``
+    (0600), so a restart renders the same ones."""
+    if not _taking(ctx, MALCOLM_PROVISION) or not _taking(ctx, SENSOR_PROVISION):
+        return None
+    store: Path = ctx.out_dir / "sensors.json"
+    password: str = host_keys(store, ["sensor_password"], console_password)[
+        "sensor_password"
+    ]
+    secret: str = host_keys(
+        store, ["arkime_secret"], lambda: console_password(ARKIME_SECRET_LENGTH)
+    )["arkime_secret"]
+    return SensorLink(
+        password=password,
+        secret=secret,
+        certificates=sensor_certificates(ctx.out_dir / "sensor-tls"),
+    )
+
+
+def _sensor_tls(
+    ctx: Context, host: str, link: SensorLink, names: tuple[str, ...]
+) -> list[Injection]:
+    """The certificate files of one node, each readable by root only."""
+    return [
+        Injection(
+            src=write(
+                ctx.host_dir(host) / "sensor-tls" / name,
+                link.certificates[name],
+                private=True,
+            ),
+            dst=f"{SENSOR_TLS}/{name}",
+            description=f"certificates between the sensors and Malcolm: {name}",
+            permissions="0600",
+        )
+        for name in names
+    ]
+
+
+def render_sensors(ctx: Context) -> dict[str, list[Injection]]:
+    """The account at Malcolm, the Arkime secret, and Filebeat's client
+    certificate for every node the topology gives ``cm-sensor-provision``
+    (docs/multisite/PLANS.md 4.6).
+
+    Without a Malcolm in the experiment a sensor gets none of them, and its
+    first-boot script leaves it idle."""
+    link: SensorLink | None = sensor_link(ctx)
+    if link is None:
+        return {}
+    out: dict[str, list[Injection]] = {}
+    for host in _taking(ctx, SENSOR_PROVISION):
+        src: Path = write(
+            ctx.host_dir(host) / "sensor" / "cm-sensor-credentials.env",
+            env_file(
+                {"CM_SENSOR_PASSWORD": link.password, "CM_ARKIME_SECRET": link.secret}
+            ),
+            private=True,
+        )
+        out[host] = [
+            Injection(
+                src=src,
+                dst=SENSOR_CREDENTIALS,
+                description="the sensor's account at Malcolm and the Arkime secret "
+                "(per-experiment)",
+                permissions="0600",
+            ),
+            *_sensor_tls(ctx, host, link, SENSOR_TLS_AT_SENSOR),
         ]
     return out
 
@@ -1875,7 +2466,9 @@ def render_mgmt(ctx: Context) -> dict[str, list[Injection]]:
             f"{hub} has no {policy.interface} interface; the MGMT policy needs the broker's address"
         )
     peers: list[str] = sorted(set(members.values()))
-    broker_ports: str = ", ".join(str(p) for p in sorted(set(policy.broker_ports)))
+    broker_ports: str = ", ".join(
+        str(p) for p in sorted({*policy.broker_ports, FEDERATION_PORT})
+    )
     if policy.federate_port_min > policy.federate_port_max:
         raise SourceError("metadata.mgmt.federatePortMin is above federatePortMax")
     federate_ports: str = f"{policy.federate_port_min}-{policy.federate_port_max}"
@@ -1895,7 +2488,6 @@ def render_mgmt(ctx: Context) -> dict[str, list[Injection]]:
                 peers=peers,
                 broker_ports=broker_ports,
                 federate_ports=federate_ports,
-                opensearch_port=policy.opensearch_port,
             ),
         )
         # phenix does not rename the guest's NICs, so the topology's interface
@@ -1966,7 +2558,14 @@ def render_all(ctx: Context) -> dict[str, list[Injection]]:
             add(name, renderer(ctx, name, md))
         except SourceError as ex:
             failures.append(f"{name}: {ex}")
-    for step in (render_wazuh, render_malcolm, render_mgmt, render_vendor):
+    for step in (
+        render_wazuh,
+        render_malcolm,
+        render_sensors,
+        render_mgmt,
+        render_vendor,
+        render_staff,
+    ):
         try:
             for name, injects in step(ctx).items():
                 add(name, injects)

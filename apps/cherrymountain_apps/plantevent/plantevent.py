@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Annotated, Any, ClassVar, Literal
+from typing import Annotated, Any, Final, Literal
 
 from phenix_apps.apps.scorch import ComponentBase
 from phenix_apps.apps.scorch.app import Hostname, MetadataBlock, Name, Seconds
@@ -20,7 +20,16 @@ from pydantic import AnyHttpUrl, Field
 from .. import simctl
 
 Port = Annotated[int, Field(ge=1, le=65535)]
-Vessel = Annotated[str, Field(pattern=r"^(FV|BBT)-\d{3}$")]
+#: The cellar's vessels in the full and lite variants (ci has no event API). The
+#: API takes any name, and a release at a vessel that does not exist has no source.
+Vessel = Literal["FV-101", "FV-102", "FV-103", "FV-104", "BBT-201", "BBT-202"]
+#: The event API's limits for ``duration``: at most one day, and 0 only where
+#: it means "hold". It refuses any other value, after earlier events went out.
+EventSeconds = Annotated[float, Field(gt=0, le=86400, allow_inf_nan=False)]
+HoldSeconds = Annotated[float, Field(ge=0, le=86400, allow_inf_nan=False)]
+
+#: Seconds between two health requests while the simulation does not run.
+HEALTH_POLL: Final[float] = 2.0
 
 
 class SimCtl(MetadataBlock):
@@ -28,10 +37,10 @@ class SimCtl(MetadataBlock):
 
     hostname: Hostname = "sim-ctl"
     #: The API's port inside the VM; the host port is looked up per stage.
-    port: Port = 8080
+    port: Port = 8081
     #: Send to this URL instead of looking up the tunnel (a host-side relay).
     url: AnyHttpUrl | None = None
-    #: Open a cc tunnel when none exists (phenix without the autotunnel loop).
+    #: Open a cc tunnel when none exists (phenix ui does not run, or has not opened its own yet).
     create_tunnel: bool = True
     timeout: Seconds = 10.0
 
@@ -45,7 +54,16 @@ class StartBatch(MetadataBlock):
     #: Brews requested back to back: queued in the brewhouse autopilot, or, with
     #: plc-brewhouse in control, at the brewhouse panel for the FUXA batch engine.
     brews: Annotated[int, Field(ge=1, le=4)] = 2
+    #: Names the request, so that ``withdraw-batch`` can take it back.
     batch_id: Name | None = None
+
+
+class WithdrawBatch(MetadataBlock):
+    """Take back the brews of a ``start-batch`` that have not started. A brew that
+    runs is finished: an abort would dump it (DESIGN.md 9.6)."""
+
+    event: Literal["withdraw-batch"]
+    batch_id: Name
 
 
 class UtilityBreaker(MetadataBlock):
@@ -63,7 +81,7 @@ class GensetExercise(MetadataBlock):
     #: A resistive load bank added to EP-1, up to the 100 kW nameplate.
     load_bank_kw: Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)] = 0.0
     #: Seconds of the exercise; the NFPA 110 monthly minimum is 30 minutes.
-    duration: Seconds = 1800.0
+    duration: EventSeconds = 1800.0
 
 
 class CipPanel(MetadataBlock):
@@ -90,7 +108,7 @@ class Co2Release(MetadataBlock):
     event: Literal["co2-release"]
     fv: Vessel
     rate: Literal["low", "medium", "high"] = "high"
-    duration: Seconds = 600.0
+    duration: EventSeconds = 600.0
 
 
 class Co2Leak(MetadataBlock):
@@ -102,15 +120,17 @@ class Co2Leak(MetadataBlock):
     event: Literal["co2-leak"]
     zone: Literal["tank", "filler", "draft"]
     rate: Literal["low", "medium", "high"] = "high"
-    duration: Seconds = 600.0
+    duration: EventSeconds = 600.0
 
 
 class GasDetection(MetadataBlock):
     """Fail or restore the gas-detection panel: both de-energize-to-trip relays
-    drop, so carbonation is inhibited and the CO2 supply shuts off."""
+    drop, so carbonation is inhibited and the CO2 supply shuts off. Or fail or
+    restore its standby battery: the panel works until EP-1 is lost, then the
+    relays drop (DESIGN.md 6.7)."""
 
     event: Literal["gas-detection"]
-    action: Literal["fail", "restore"] = "fail"
+    action: Literal["fail", "restore", "battery-fail", "battery-restore"] = "fail"
 
 
 class RefrigerantLeak(MetadataBlock):
@@ -135,9 +155,9 @@ class Jam(MetadataBlock):
 
     event: Literal["jam"]
     machine: Literal[
-        "depalletizer", "rinser", "filler", "capper", "labeler", "packer"
+        "depalletizer", "rinser", "filler", "capper", "coder", "labeler", "packer", "kegger"
     ] = "labeler"
-    duration: Seconds = 300.0
+    duration: EventSeconds = 300.0
 
 
 class WeatherStep(MetadataBlock):
@@ -146,11 +166,12 @@ class WeatherStep(MetadataBlock):
     event: Literal["weather-step"]
     delta_f: Annotated[float, Field(ge=-60, le=60, allow_inf_nan=False)]
     #: Seconds until the weather player returns to its data; 0 holds the step.
-    duration: Seconds = 0.0
+    duration: HoldSeconds = 0.0
 
 
 Event = Annotated[
     StartBatch
+    | WithdrawBatch
     | UtilityBreaker
     | GensetExercise
     | ChillerFault
@@ -173,20 +194,25 @@ class PlantEventMetadata(MetadataBlock):
     events: Annotated[list[Event], Field(min_length=1)]
     #: Seconds to wait between two events.
     interval: Seconds = 0.0
-    #: Check GET /api/v1/health before the first event.
+    #: Wait until GET /api/v1/health shows a running simulation before the
+    #: first event, and post nothing when it does not within health_timeout.
     check_health: bool = True
+    #: Seconds check_health waits.
+    health_timeout: Seconds = 60.0
 
 
 class PlantEvent(ComponentBase):
     """Posts operational events to the sim-ctl event API."""
 
-    metadata_model: ClassVar[type[PlantEventMetadata]] = PlantEventMetadata
-    config: PlantEventMetadata
+    metadata_model = PlantEventMetadata
+    # execute_stage parses it with metadata_model before it runs a stage.
+    config: PlantEventMetadata  # ty: ignore[incompatible-mutable-override]
 
     def __init__(self) -> None:
         ComponentBase.__init__(self, "plantevent")
         self.execute_stage()
 
+    # execute_stage records what a stage returns in the status file of the component.
     def configure(self) -> str:
         return self._run("configure")
 
@@ -212,6 +238,33 @@ class PlantEvent(ComponentBase):
         )
         return endpoint.url
 
+    def _wait_running(self, api: simctl.EventApi) -> None:
+        """Wait until the simulation runs, or fail before any event is posted.
+
+        The API accepts events while the federation has not started or has
+        stopped, so a stage that only posts would pass with nothing happening
+        in the plant. It waits instead of failing at the first reply, because a
+        short pause of the federation also reads as ``stalled``.
+        """
+        limit: float = self.config.health_timeout
+        deadline: float = time.monotonic() + limit
+        waiting: bool = False
+        while True:
+            try:
+                problem: str | None = simctl.not_running(api.health())
+            except simctl.ApiError as ex:
+                problem = str(ex)
+            if problem is None:
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"no event was posted: after {limit:g} s of waiting, {problem}"
+                )
+            if not waiting:
+                logger.info(f"waiting up to {limit:g} s for the simulation: {problem}")
+                waiting = True
+            time.sleep(min(HEALTH_POLL, max(deadline - time.monotonic(), 0.0)))
+
     def _run(self, stage: str) -> str:
         if self.dryrun:
             logger.info(f"dry run: not posting {len(self.config.events)} event(s)")
@@ -220,27 +273,30 @@ class PlantEvent(ComponentBase):
             self._endpoint(), self.config.sim_ctl.timeout
         )
         if self.config.check_health:
-            api.health()
+            self._wait_running(api)
         record: list[dict[str, Any]] = []
-        for index, event in enumerate(self.config.events):
-            if index and self.config.interval:
-                time.sleep(self.config.interval)
-            body: dict[str, Any] = event.model_dump(
-                mode="json", exclude_none=True, exclude=set(event.model_extra or {})
-            )
-            logger.info(
-                f"posting event {index + 1}/{len(self.config.events)}: {event.event}"
-            )
-            reply: Any = api.post_event(body)
-            record.append(
-                {
-                    "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "request": body,
-                    "reply": reply,
-                }
-            )
         out = self.base_dir / f"plantevent_{stage}.json"
-        out.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        try:
+            for index, event in enumerate(self.config.events):
+                if index and self.config.interval:
+                    time.sleep(self.config.interval)
+                body: dict[str, Any] = event.model_dump(
+                    mode="json", exclude_none=True, exclude=set(event.model_extra or {})
+                )
+                logger.info(
+                    f"posting event {index + 1}/{len(self.config.events)}: {event.event}"
+                )
+                reply: Any = api.post_event(body)
+                record.append(
+                    {
+                        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "request": body,
+                        "reply": reply,
+                    }
+                )
+        finally:
+            # Also when a later event fails: the earlier ones changed the plant.
+            out.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         logger.info(f"posted {len(record)} event(s); record in {out}")
         return f"posted {len(record)} event(s)"
 

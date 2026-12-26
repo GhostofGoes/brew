@@ -15,12 +15,13 @@ import os
 import shutil
 import stat
 import subprocess
+import tarfile
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from cherrymountain_apps.cherrymountain import soh
+from cherrymountain_apps.cherrymountain import render, soh
 from cherrymountain_apps.cherrymountain.tests.conftest import ROOT
 from cherrymountain_apps.cherrymountain.tests.fuxa_fake import (
     SEED_PASSWORD,
@@ -57,7 +58,19 @@ def project_file(tmp_path: Path, tags: int = 1) -> Path:
                     "d1": {
                         "name": "plc-cellar",
                         "tags": {f"t{i}": {"name": f"T{i}"} for i in range(tags)},
-                    }
+                    },
+                    "0": {
+                        "name": "FUXA Server",
+                        "type": "FuxaServer",
+                        "tags": {
+                            "s1": {
+                                "id": "s1",
+                                "name": "plc-cellar Connection Status",
+                                "sysType": 1,
+                                "memaddress": "d1",
+                            }
+                        },
+                    },
                 }
             }
         )
@@ -150,6 +163,48 @@ def test_a_second_run_changes_nothing(run: Run, fuxa: FakeFuxa) -> None:
     assert (fuxa.user_posts, fuxa.project_posts) == posts
     assert "already in place" in again.stdout
     assert "already imported" in again.stdout
+
+
+def test_the_devices_that_answer_are_in_the_journal(run: Run) -> None:
+    for _ in ("import", "re-run"):
+        proc = run()
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert "device connections: plc-cellar on\n" in proc.stdout
+
+
+@pytest.mark.parametrize("last_poll", [None, 1_700_000_000_000])
+def test_an_import_into_a_dead_runtime_fails(
+    run: Run, fuxa: FakeFuxa, last_poll: int | None
+) -> None:
+    """FUXA serves the project it has stored whether or not its runtime runs."""
+    fuxa.polls = fuxa.import_restarts = False
+    fuxa.last_poll = last_poll
+    proc = run()
+    assert fuxa.project is not None
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert "the runtime polls nothing" in proc.stdout
+    assert "PASS: project" not in proc.stdout
+
+
+def test_a_dead_runtime_gets_its_project_again(run: Run, fuxa: FakeFuxa) -> None:
+    """A project import restarts the runtime, so a re-run does not report a stored
+    project as working when nothing polls the devices."""
+    assert run().returncode == 0
+    fuxa.polls = False
+    again = run()
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert fuxa.project_posts == 2
+    assert "the runtime polls nothing: posting it again" in again.stdout
+
+
+def test_a_project_without_status_tags_is_still_imported(
+    run: Run, tmp_path: Path
+) -> None:
+    plain: Path = tmp_path / "plain.json"
+    plain.write_text(json.dumps({"devices": {"d1": {"name": "plc-cellar", "tags": {}}}}))
+    proc = run(FUXA_PROJECT=str(plain))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "cannot see whether the runtime polls" in proc.stdout
 
 
 def test_a_project_reimport_leaves_the_operator_alone(
@@ -308,3 +363,37 @@ def test_soh_check_catches_an_account_that_can_use_the_users_api(
 def test_provisioning_script_is_executable_and_keeps_its_shebang() -> None:
     assert SCRIPT.read_text().startswith("#!/usr/bin/env bash\n")
     assert stat.S_IMODE(SCRIPT.stat().st_mode) & 0o111
+
+
+def test_the_cleanup_export_gets_the_whole_alarm_history(
+    run: Run, fuxa: FakeFuxa, tmp_path: Path
+) -> None:
+    """cm-export-fuxa signs in and writes FUXA's answer into the archive, and
+    neither the password nor the token is an argument of a command."""
+    fuxa.users["admin"].password = ADMIN_PASSWORD
+    fuxa.alarms = [{"name": "CEL.FV101.TT01^H", "ontime": 1}]
+    settings: Path = tmp_path / "cm-fuxa"
+    settings.write_text(f"FUXA_URL={fuxa.url}\nFUXA_ADMIN_PASSWORD={ADMIN_PASSWORD}\n")
+    script: Path = tmp_path / "cm-export-fuxa"
+    script.write_text(
+        render.template("scripts", "cm-export-fuxa")
+        .read_text()
+        .replace("/etc/default/cm-fuxa\n", f"{settings}\n")
+    )
+    proc = subprocess.run(
+        ["bash", str(script), str(tmp_path / "out")],
+        env={**run.env, "FUXA_DIR": str(tmp_path / "no-fuxa")},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    with tarfile.open(tmp_path / "out" / "fuxa-export.tar.gz") as tar:
+        member = tar.extractfile("export/alarms-history.json")
+        assert member is not None
+        assert json.load(member) == fuxa.alarms
+    argv: str = run.argv_log.read_text()
+    assert f"{fuxa.url}/api/alarmsHistory" in argv
+    assert ADMIN_PASSWORD not in argv
+    assert not [token for token in fuxa.tokens if token in argv]

@@ -64,17 +64,22 @@ def test_a_push_without_a_usable_base_builds_everything() -> None:
     assert si.select("push", "", CONFIGS, changed=None) == EVERYTHING
 
 
-def test_a_push_that_changes_only_the_script_builds_nothing() -> None:
-    assert si.select("push", "", CONFIGS, [si.SCRIPT]) == []
+@pytest.mark.parametrize("path", [si.SCRIPT, f"{si.ACTION_DIR}action.yml", si.VYOS_SCRIPT])
+def test_a_push_that_changes_only_the_ci_code_builds_nothing(path: str) -> None:
+    assert si.select("push", "", CONFIGS, [path]) == []
 
 
 def test_a_push_ignores_a_config_that_was_deleted() -> None:
     assert si.select("push", "", CONFIGS, ["images/cm-gone.yml"]) == []
 
 
-@pytest.mark.parametrize("path", [si.WORKFLOW, si.SCRIPT])
+@pytest.mark.parametrize("path", [si.WORKFLOW, si.SCRIPT, f"{si.ACTION_DIR}action.yml"])
 def test_a_pull_request_that_changes_the_ci_code_builds_the_smoke_image(path: str) -> None:
     assert si.select("pull_request", "", CONFIGS, [path]) == [si.SMOKE_IMAGE]
+
+
+def test_a_pull_request_that_changes_the_script_of_vyos_builds_vyos() -> None:
+    assert si.select("pull_request", "", CONFIGS, [si.VYOS_SCRIPT]) == ["vyos"]
 
 
 def test_a_pull_request_builds_the_smoke_image_one_time() -> None:
@@ -163,8 +168,14 @@ def commit(repo: Path, files: dict[str, str], message: str) -> str:
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    """A repository with three configs, the workflow, and the script."""
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A repository with three configs, the workflow, and the script.
+
+    git gives a hook GIT_DIR in a commit of a linked worktree, and the script would
+    then compare two commits of this repository.
+    """
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)
     git(tmp_path, "init", "-q", "-b", "main")
     commit(
         tmp_path,
@@ -175,6 +186,8 @@ def repo(tmp_path: Path) -> Path:
             "images/README.md": "a\n",
             si.WORKFLOW: "a\n",
             si.SCRIPT: "a\n",
+            f"{si.ACTION_DIR}action.yml": "a\n",
+            si.VYOS_SCRIPT: "a\n",
             "README.md": "a\n",
         },
         "first",
@@ -186,13 +199,20 @@ def test_changed_paths_names_only_the_paths_that_select_the_images(repo: Path) -
     base = git(repo, "rev-parse", "HEAD")
     head = commit(
         repo,
-        {"images/cm-sim.yml": "b\n", "README.md": "b\n", si.SCRIPT: "b\n", "images/README.md": "b\n"},
+        {
+            "images/cm-sim.yml": "b\n",
+            "README.md": "b\n",
+            si.SCRIPT: "b\n",
+            f"{si.ACTION_DIR}action.yml": "b\n",
+            si.VYOS_SCRIPT: "b\n",
+            "images/README.md": "b\n",
+        },
         "second",
     )
     changed = si.changed_paths(base, head, repo)
     assert changed is not None
     assert sorted(changed) == sorted(
-        ["images/README.md", "images/cm-sim.yml", si.SCRIPT]
+        ["images/README.md", "images/cm-sim.yml", si.SCRIPT, f"{si.ACTION_DIR}action.yml", si.VYOS_SCRIPT]
     )
 
 
@@ -308,6 +328,8 @@ def test_the_smoke_image_is_a_real_config() -> None:
 def test_the_script_and_the_workflow_are_where_the_script_says() -> None:
     assert (ROOT / si.SCRIPT).samefile(SCRIPT)
     assert (ROOT / si.WORKFLOW).is_file()
+    assert (ROOT / si.ACTION_DIR / "action.yml").is_file()
+    assert (ROOT / si.VYOS_SCRIPT).is_file()
 
 
 def test_the_workflow_runs_this_script_and_checks_it_out() -> None:
@@ -328,7 +350,8 @@ def test_the_triggers_of_the_workflow_cover_the_paths_of_the_script() -> None:
     for trigger in (push, pull_request):
         assert f"- '{si.CONFIG_DIR}/cm-*.yml'" in trigger
         assert f"- '{si.WORKFLOW}'" in trigger
-    # A change to the script gets the smoke build on its pull request. On a
+    # A change to the rest of the CI code gets its build on the pull request. On a
     # push it selects nothing, so the push trigger leaves it out.
-    assert f"- '{si.SCRIPT}'" in pull_request
-    assert f"- '{si.SCRIPT}'" not in push
+    for path in (si.SCRIPT, f"{si.ACTION_DIR}**", si.VYOS_SCRIPT):
+        assert f"- '{path}'" in pull_request
+        assert f"- '{path}'" not in push

@@ -29,6 +29,7 @@ from .metadata import (
     AppMetadata,
     Block,
     HostBase,
+    site_defaults,
 )
 from .render import NORTHBOUND_PLUGIN
 
@@ -130,8 +131,9 @@ def _error_problem(err: Any, hostname: str | None, prefix: str, raw: Any) -> Pro
             message="not a known host type",
             hint=hint,
         )
-    # Drop the discriminator tag pydantic adds to the location.
-    if loc and loc[0] in HOST_TYPES:
+    # Drop the discriminator tag pydantic adds to the location. The app block
+    # has none: there, "historian" is a key.
+    if hostname is not None and loc and loc[0] in HOST_TYPES:
         loc = loc[1:]
     field: str = _path([prefix, *loc]) if loc else prefix
     if kind == "missing":
@@ -213,6 +215,9 @@ def parse(metadata: Any, hosts: list[Any], problems: list[Problem]) -> Parsed:
             for f, h in unknown_keys(entry.metadata, "metadata")
             if f != "metadata.sohProfile"
         ]
+    if app is not None:
+        # At a site of the fleet, a default host name gets the site's prefix.
+        app, parsed = site_defaults(app, parsed)
     return Parsed(app=app, hosts=parsed)
 
 
@@ -378,6 +383,20 @@ def check_topology(
                     message="federate host is missing from the topology",
                 )
             )
+
+
+def check_event_port(plant: Any, app: AppMetadata, problems: list[Problem]) -> None:
+    """The app looks for the event API where the weather federate serves it."""
+    served: Any = plant.spec.federate_sim.get("weather", {}).get("event_api_port")
+    if served is not None and served != app.sim_ctl.event_port:
+        problems.append(
+            Problem(
+                hostname=None,
+                field="metadata.simCtl.eventPort",
+                message=f"differs from plant.yaml variant {plant.variant}'s federate_sim.weather.event_api_port",
+                hint="give both the same port, and sim-ctl's autotunnel entry too",
+            )
+        )
 
 
 def check_references(

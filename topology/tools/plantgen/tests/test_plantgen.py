@@ -14,8 +14,8 @@ import yaml
 
 from plantgen import checks
 from plantgen.allocate import IecAddress, SlaveLayout, allocate
-from plantgen.cli import DEFAULT_PLANT, generate, main
-from plantgen.model import Plant, PlantError, expand, load, load_file
+from plantgen.cli import DEFAULT_PLANT, TOPOLOGY_DIR, generate, main
+from plantgen.model import Plant, PlantError, expand, load, load_file, load_yaml
 from plantgen.render import render_all
 
 COMMITTED: Path = DEFAULT_PLANT.parent / "generated" / "ci"
@@ -42,6 +42,22 @@ def unit(data: dict[str, Any], area: str, unit_id: str) -> dict[str, Any]:
         if a["id"] == area:
             return next(u for u in a["units"] if u["id"] == unit_id)
     raise KeyError(area)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "plant/plant.yaml",
+        "plant/sites.yaml",
+        "wan/wan.yaml",
+        "phenix.yml",
+        "phenix-configs/topology-core.yml",
+    ],
+)
+def test_the_loader_gives_the_document_of_the_pure_python_one(name: str) -> None:
+    text = (TOPOLOGY_DIR / name).read_text(encoding="utf-8")
+    # repr tells 1, 1.0, and True apart, and == does not.
+    assert repr(load_yaml(text)) == repr(yaml.load(text, Loader=yaml.SafeLoader))
 
 
 def test_generate_ci_is_clean() -> None:
@@ -438,11 +454,28 @@ def test_check_fails_on_stale_or_extra_files(
 def test_generate_writes_and_prunes(tmp_path: Path) -> None:
     """Generation writes every file and removes stale ones."""
     out = tmp_path / "ci"
-    (out / "old").mkdir(parents=True)
+    assert main(["--variant", "ci", "--out", str(out)]) == 0
+    (out / "old").mkdir()
     (out / "old" / "gone.txt").write_text("x", encoding="utf-8")
     assert main(["--variant", "ci", "--out", str(out)]) == 0
     assert not (out / "old").exists()
     assert main(["--check", "--variant", "ci", "--out", str(out)]) == 0
+
+
+@pytest.mark.parametrize("tags", [None, "{}\n", "[]\n", "not json\n"])
+def test_out_does_not_prune_somebody_elses_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], tags: str | None
+) -> None:
+    """A wrong --out must not delete what is there."""
+    notes = tmp_path / "sub" / "notes.txt"
+    notes.parent.mkdir()
+    notes.write_text("keep me", encoding="utf-8")
+    if tags is not None:
+        (tmp_path / "tags.json").write_text(tags, encoding="utf-8")
+    assert main(["--variant", "ci", "--out", str(tmp_path)]) == 2
+    assert "did not write" in capsys.readouterr().err
+    assert notes.read_text(encoding="utf-8") == "keep me"
+    assert not (tmp_path / "registers.json").exists()
 
 
 def test_alarm_deadbands_and_off_delays(tmp_path: Path) -> None:
@@ -450,7 +483,8 @@ def test_alarm_deadbands_and_off_delays(tmp_path: Path) -> None:
     limit, none for state alarms) and an off-delay; an explicit value wins."""
     full = load(DEFAULT_PLANT, "full")
     for a in full.alarms:
-        assert a.off_delay_s == 0.0
+        # The changed demand target stays on the list for a minute after it is back.
+        assert a.off_delay_s == (60.0 if a.name == "PWR.DMD.XS12.ALM_STATE" else 0.0), a.name
         if a.kind == "state":
             assert a.deadband == 0.0
         else:
@@ -472,6 +506,32 @@ def test_alarm_deadbands_and_off_delays(tmp_path: Path) -> None:
 
     with pytest.raises(PlantError, match="deadband"):
         load(write_plant(tmp_path, bad), "ci")
+
+
+def test_the_approach_of_a_deviation_alarm(tmp_path: Path) -> None:
+    """A bright tank's temperature alarm waits while the tank fills or cools (DESIGN.md
+    6.5): the step and the level tag reach plcbuild.py, and one that no program could use
+    is refused."""
+    full = load(DEFAULT_PLANT, "full")
+    alarms = json.loads(render_all(full, allocate(full))["alarms.json"])["alarms"]
+    assert {a["name"]: (a["delay_s"], a["approach"], a["fill"]) for a in alarms if "approach" in a} == {
+        f"CEL.BBT{n}.TT01.ALM_DEVIATION": (1800.0, 0.5, f"CEL.BBT{n}.LT01.PV") for n in (201, 202)
+    }
+    for change, message in (
+        ({"approach": 0.001}, "not a step inside the limit"),
+        ({"approach": 2.5}, "not a step inside the limit"),
+        ({"approach": None}, "fill without approach"),
+        ({"fill": "PT01.PV"}, "not a level in % of the same owner"),
+        ({"fill": "LT99.PV"}, "not a level in % of the same owner"),
+        ({"kind": "high", "setpoint": None}, "approach is for a deviation alarm of a PLC"),
+    ):
+
+        def bad(d: dict[str, Any], change: dict[str, Any] = change) -> None:
+            tag = next(t for t in unit(d, "CEL", "BBT201")["tags"] if t["id"] == "TT01.PV")
+            tag["alarms"][0].update(change)
+
+        plant = load(write_plant(tmp_path, bad), "full")
+        assert any(message in e for e in checks.alarms_rationalized(plant, allocate(plant))), change
 
 
 def test_peer_reads_land_on_the_other_plcs_coils() -> None:
@@ -500,3 +560,13 @@ def test_a_peer_read_must_name_another_plcs_bit(tmp_path: Path) -> None:
 
     with pytest.raises(PlantError, match="another PLC"):
         allocate(load(write_plant(tmp_path, mutate), "full"))
+
+
+@pytest.mark.parametrize("variant", ["full", "lite"])
+def test_the_brewhouse_federate_gets_the_recipe_file(variant: str) -> None:
+    """helics.json carries the BeerJSON that the FUXA batch engine is built from; the
+    simulation brewed a copy in its package, so an edited recipe reached only FUXA."""
+    recipes = DEFAULT_PLANT.parents[1] / "recipes"
+    sim = json.loads(generate(DEFAULT_PLANT, variant)["helics.json"])["federates"]["brewhouse"]["sim"]
+    text = (recipes / f"{sim['recipe']}.json").read_text(encoding="utf-8")
+    assert sim["beerjson"] == json.loads(text)["beerjson"]

@@ -20,8 +20,9 @@
 #   for 60 days.
 # - A manual run on another branch publishes with the tags <commit> and
 #   <branch>.
-# - A pull request builds the configs that it changed (and cm-svc when it
-#   changed this file or the selection script) and publishes nothing.
+# - A pull request builds the configs that it changed and publishes nothing. It
+#   also builds cm-svc when it changed this file, the selection script, or the
+#   cm-lab action, and vyos when it changed spikes/ci/build_image.sh.
 #
 # tools/ci/select_images.py holds these rules, and tools/ci/tests tests them.
 name: Images
@@ -37,6 +38,8 @@ on:
       - 'images/cm-*.yml'
       - '.github/workflows/images.yml'
       - 'tools/ci/select_images.py'
+      - '.github/actions/cm-lab/**'
+      - 'spikes/ci/build_image.sh'
   schedule:
     # The 15th of each month, 10:23 UTC.
     - cron: '23 10 15 * *'
@@ -51,7 +54,7 @@ on:
       phenix-ref:
         description: Ref of GhostofGoes/sceptre-phenix
         type: string
-        default: ci-e2e-minimega
+        default: brew
       images-ref:
         description: Ref of GhostofGoes/sceptre-phenix-images (the VyOS build script)
         type: string
@@ -100,7 +103,7 @@ jobs:
       - name: Resolve the companion refs to commits
         id: refs
         env:
-          IN_PHENIX_REF: ${{ inputs.phenix-ref || 'ci-e2e-minimega' }}
+          IN_PHENIX_REF: ${{ inputs.phenix-ref || 'brew' }}
           IN_IMAGES_REF: ${{ inputs.images-ref || 'ci-e2e-minimega' }}
         run: |
           set -euo pipefail
@@ -161,6 +164,7 @@ jobs:
             .github/actions
             images
             spikes/ci
+            tools/ci
           persist-credentials: false
 
       - name: Check out the image recipes
@@ -185,6 +189,14 @@ jobs:
           sudo docker image prune --all --force > /dev/null || true
           sudo modprobe nbd max_part=8 || true
           df -h /
+
+      # A warning, not a failure: phenix's branch moves on its own, and a default
+      # that changed there must not stop the monthly build.
+      - name: Compare the phenix defaults in the config
+        if: matrix.image != 'vyos'
+        run: |
+          python3 tools/ci/check_image_defaults.py phenix/src/go/api/image/constants.go "images/$IMAGE.yml" ||
+            echo "::warning file=images/$IMAGE.yml::the POSTBUILD_* scripts are not the defaults of this phenix"
 
       # The same three commands as the user guide and images/README.md,
       # with phenix on the runner instead of in its container.
@@ -224,7 +236,7 @@ jobs:
 
       - name: Install oras
         if: needs.plan.outputs.publish == 'true'
-        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
 
       - name: Publish the image
         if: needs.plan.outputs.publish == 'true'

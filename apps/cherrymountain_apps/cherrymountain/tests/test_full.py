@@ -1,4 +1,4 @@
-"""The full variant: plant.yaml against the 43-node topology, and the
+"""The full variant: plant.yaml against the full topology, and the
 renderers whose inputs exist for it, the five PLC program ZIPs included. (The
 full FUXA projects are built here too; test_full_prestart.py renders every
 host in one pass.)"""
@@ -7,28 +7,36 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from phenix_apps.common.error import AppError
+from phenix_apps.common.logger import logger
 
 from cherrymountain_apps.cherrymountain import render
 from cherrymountain_apps.cherrymountain.metadata import (
     BbmdHost,
     FuxaHost,
     GuacamoleHost,
+    Historian,
     HistorianHost,
     HmiHost,
     SimCtlHost,
     SimFederateHost,
 )
 from cherrymountain_apps.cherrymountain.render import Context
+from cherrymountain_apps.cherrymountain.sources import SourceError, Sources
 from cherrymountain_apps.cherrymountain.tests.conftest import (
     HERE,
     ROOT,
     RunApp,
     app_block,
+    node,
 )
+from cherrymountain_apps.plantevent import plantevent
 
 FULL: dict[str, Any] = json.loads(
     (HERE / "fixtures" / "experiment-full.json").read_text()
@@ -77,6 +85,46 @@ def test_full_plant_matches_the_topology(run_app: RunApp, full: dict[str, Any]) 
     assert "sim-ctl" in annotations
 
 
+def test_soh_unit_checks_pass_only_for_an_active_unit(
+    run_app: RunApp, full: dict[str, Any], tmp_path: Path
+) -> None:
+    """phenix's custom tests look for the wanted text anywhere in the output
+    (strings.Contains), and "inactive" contains "active"."""
+    app = run_app("configure", exp=full)
+    checks = {
+        (host.hostname, test.name): test
+        for host in app.app.hosts
+        for test in (host.metadata.get("sohProfile") or {}).get("customTests") or []
+        if "is-active" in test.testScript
+    }
+    assert ("historian", "influxdb-provisioned") in checks
+    fake = tmp_path / "systemctl"
+    fake.write_text('#!/bin/sh\necho "$STATE"\n')
+    fake.chmod(0o755)
+    for name, test in checks.items():
+        for state in ("active", "inactive", "activating", "deactivating", "failed", "unknown"):
+            out = subprocess.run(
+                ["bash", "-c", test.testScript],
+                env={"PATH": f"{tmp_path}:/usr/bin:/bin", "STATE": state},
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout
+            assert (test.testStdout in out) is (state == "active"), (name, state)
+
+
+def test_a_sim_host_without_a_federate_loses_the_annotation(
+    run_app: RunApp, full: dict[str, Any]
+) -> None:
+    """phenix keeps the annotation of an earlier start in the stored experiment,
+    and the broker would wait for a federate that no host runs."""
+    stored = run_app("configure", exp=full).experiment.to_dict()
+    host = next(h for h in app_block(stored)["hosts"] if h["hostname"] == "sim-power")
+    host["metadata"]["federates"] = []
+    node = run_app("configure", exp=stored).require_node("sim-power")
+    assert "helics/federate" not in (node.get("annotations") or {})
+
+
 def test_full_federate_count_includes_the_weather_federate_on_sim_ctl(
     run_app: RunApp, full: dict[str, Any]
 ) -> None:
@@ -90,7 +138,8 @@ def test_full_federate_count_includes_the_weather_federate_on_sim_ctl(
     plant = app.sources.plant() if app.sources else None
     assert plant is not None
     hosts: set[str] = {spec.host for spec in plant.federates.values()}
-    assert "sim-ctl" in hosts and len(hosts) == 4
+    assert "sim-ctl" in hosts
+    assert len(hosts) == 4
     otsim = next(a for a in full["spec"]["scenario"]["apps"] if a["name"] == "ot-sim")
     devices: set[str] = {h["hostname"] for h in otsim["hosts"] if h["metadata"]["type"] == "fd-server"}
     assert {"rio-cellar", "glycol-chiller", "relay-main", "gen-ats", "bas-vent"} <= devices
@@ -157,9 +206,7 @@ def test_full_kiosk_soh_checks_match_the_browser_and_the_session(ctx: Context) -
     # The command line Chromium gets: the image's wrapper adds its flags, then the
     # kiosk's arguments (the view first, as the wrapper moves the flags after it).
     browser: str = " ".join(
-        ["/usr/lib/chromium/chromium", "--no-sandbox", "--disable-gpu", "http://x/home"]
-        + list(kiosk.BROWSER_FLAGS)
-        + ["--remote-debugging-pipe"]
+        ["/usr/lib/chromium/chromium", "--no-sandbox", "--disable-gpu", "http://x/home", *kiosk.BROWSER_FLAGS, "--remote-debugging-pipe"]
     )
     assert re.search(pattern, browser)
     assert not re.search(pattern, "/usr/bin/python3 /usr/local/bin/cm-kiosk")
@@ -169,6 +216,39 @@ def test_full_kiosk_soh_checks_match_the_browser_and_the_session(ctx: Context) -
     # The check reads the kiosk's status file, which holds no credential.
     password: str = ctx.creds.fuxa_operator_password.get_secret_value()
     assert password not in json.dumps(profile)
+
+
+def test_full_fuxa_soh_check_matches_a_running_fuxa(ctx: Context, tmp_path: Path) -> None:
+    """FUXA's server/main.js sets ``process.title`` to FUXA once it listens, and node
+    writes that over its command line, which is what ``pgrep -f`` reads."""
+    import shutil
+    import subprocess
+
+    from cherrymountain_apps.cherrymountain import soh
+
+    node: str | None = shutil.which("node")
+    if node is None or shutil.which("pgrep") is None:
+        pytest.skip("needs node and pgrep")
+    main_js: Path = tmp_path / "opt" / "fuxa" / "server" / "main.js"
+    main_js.parent.mkdir(parents=True)
+    main_js.write_text("process.title = 'FUXA'; console.log('up'); setInterval(() => {}, 60000);")
+    server = subprocess.Popen([node, str(main_js)], stdout=subprocess.PIPE, text=True)
+    try:
+        assert server.stdout is not None
+        assert server.stdout.readline() == "up\n"
+        for host in ("scada-fuxa", "bas-fuxa"):
+            fuxa = ctx.hosts[host]
+            assert isinstance(fuxa, FuxaHost)
+            profile = soh.profile(ctx, host, fuxa)
+            assert profile is not None
+            (pattern,) = profile["processes"]
+            found = subprocess.run(["pgrep", "-f", "--", pattern], capture_output=True, text=True, check=False)
+            assert str(server.pid) in found.stdout.split(), pattern
+    finally:
+        server.kill()
+        server.wait()
+        assert server.stdout is not None
+        server.stdout.close()
 
 
 def test_full_the_operator_password_goes_only_to_fuxa_and_the_kiosks(ctx: Context) -> None:
@@ -216,16 +296,49 @@ def test_full_sim_ctl_runs_cm_viz_on_loopback(ctx: Context) -> None:
     assert isinstance(sim_ctl, SimCtlHost)
     injects = {i.dst: i for i in render.render_sim(ctx, "sim-ctl", sim_ctl)}
     values = env(Path(injects["/etc/default/cm-viz"].src))
-    assert values["CM_VIZ_SIMCTL_URL"] == "http://127.0.0.1:8080"
+    assert values["CM_VIZ_SIMCTL_URL"] == "http://127.0.0.1:8081"
     assert values["CM_VIZ_PORT"] == "8090"
     unit = Path(injects["/etc/systemd/system/cm-viz.service"].src).read_text()
     assert "--host 127.0.0.1" in unit
-    assert "IPAddressDeny=any" in unit and "IPAddressAllow=localhost" in unit
+    assert "IPAddressDeny=any" in unit
+    assert "IPAddressAllow=localhost" in unit
     assert injects["/etc/phenix/startup/61-cm-viz.sh"].permissions == "0755"
     proc = ctx.hosts["sim-process"]
     assert isinstance(proc, SimFederateHost)
     dsts = {i.dst for i in render.render_sim(ctx, "sim-process", proc)}
     assert "/etc/default/cm-viz" not in dsts
+
+
+def test_every_client_looks_for_the_event_api_where_it_is_served(
+    run_app: RunApp, full: dict[str, Any], ctx: Context
+) -> None:
+    """The weather federate serves the event API; cm-viz, the KPI reader,
+    plantevent, and the autotunnel entry of a white cell user are its clients,
+    and the state of health looks for its listener.
+    The HELICS root broker's web server has 8080 on the same host."""
+    plant = ctx.sources.plant()
+    port: int = plant.spec.federate_sim["weather"]["event_api_port"]
+    assert port != 8080
+    assert ctx.app.sim_ctl.event_port == port
+    assert plantevent.SimCtl().port == port
+    listeners: list[str] = plant.file.soh.host_profiles["sim-ctl"].listeners
+    assert f":{port}" in listeners
+    assert ":8080" not in listeners
+    assert (
+        f"18080:{port}"
+        in node(full, "sim-ctl")["annotations"]["phenix/startup-autotunnel"]
+    )
+    app_block(full)["metadata"]["simCtl"] = {"eventPort": port + 1}
+    lines: list[str] = []
+    sink: int = logger.add(
+        lambda m: lines.append(str(m)), level="ERROR", format="{message}"
+    )
+    try:
+        with pytest.raises(AppError):
+            run_app("configure", exp=full)
+    finally:
+        logger.remove(sink)
+    assert "metadata.simCtl.eventPort: differs from plant.yaml" in "\n".join(lines)
 
 
 def test_full_mgmt_policy_covers_every_mgmt_member(ctx: Context) -> None:
@@ -255,7 +368,7 @@ def test_a_zip_built_for_another_variant_warns(ctx: Context) -> None:
         "plc-cellar", ctx.sources.plc_conf_dir("plc-cellar")
     )
     if drift:
-        assert any("rebuild it for this variant" in line for line in lines)
+        assert any("rebuild it with plc/common/build_zip.sh plc-cellar --variant full" in line for line in lines)
     else:
         assert lines == []
 
@@ -279,7 +392,8 @@ def test_full_vendor_persona_is_generated_per_experiment(ctx: Context) -> None:
     committed = env(ROOT / "phenix-injects" / "guacamole" / "ridgeline.env")
     assert values["VENDOR_GUAC_USER"] == committed["VENDOR_GUAC_USER"]
     for key in ("VENDOR_GUAC_PASSWORD", "VENDOR_TOTP_SECRET", "VENDOR_EWS_PASSWORD"):
-        assert values[key] and values[key] != committed[key], key
+        assert values[key], key
+        assert values[key] != committed[key], key
     assert len(base64.b32decode(values["VENDOR_TOTP_SECRET"])) == 20
     # One named account per technician (DESIGN.md 13), each with its own TOTP key;
     # the first is the scripted session's VENDOR_* account.
@@ -289,7 +403,8 @@ def test_full_vendor_persona_is_generated_per_experiment(ctx: Context) -> None:
     assert values["VENDOR_TECH2_USER"] == "ridgeline-jdiaz"
     assert values["VENDOR_TECH2_TOTP_SECRET"] != values["VENDOR_TECH1_TOTP_SECRET"]
     assert len(base64.b32decode(values["VENDOR_TECH2_TOTP_SECRET"])) == 20
-    assert render.render_vendor(ctx)["ews"][0].src and env(Path(plan["ews"][0].src))["VENDOR_TECH2_GUAC_PASSWORD"] == values["VENDOR_TECH2_GUAC_PASSWORD"]
+    assert render.render_vendor(ctx)["ews"][0].src
+    assert env(Path(plan["ews"][0].src))["VENDOR_TECH2_GUAC_PASSWORD"] == values["VENDOR_TECH2_GUAC_PASSWORD"]
     assert Path(plan["ews"][0].src).stat().st_mode & 0o077 == 0
 
 
@@ -359,6 +474,24 @@ def test_full_fuxa_projects_are_built_for_both_hosts(ctx: Context) -> None:
         expect = env(Path(injects["/etc/default/cm-fuxa"].src))["FUXA_EXPECT_DEVICES"].split()
         # every device but FUXA's own server device, whose name has a space
         assert set(expect) == {d["name"] for d in project["devices"].values() if d["type"] != "FuxaServer"}
+
+
+@pytest.mark.parametrize("variant", ["full", "lite"])
+def test_fuxa_stores_every_tag_of_the_ttb_records(variant: str) -> None:
+    """The daily records task copies from what FUXA stored, so a tag that FUXA does
+    not store never reaches the three-year bucket, and nothing reports it."""
+    project: dict[str, Any] = Sources(ROOT, variant).fuxa_project(None)
+    stored: dict[str, bool] = {
+        t["name"]: t["daq"]["enabled"]
+        for d in project["devices"].values()
+        for t in d["tags"].values()
+        if re.search(Historian().records_tags, t["name"])
+    }
+    counts = {f"PKG.{m}.PACKML.{c}" for m in ("LINE", "FILLER", "KEG") for c in ("PROCESSED", "DEFECTIVE")}
+    assert set(stored) == counts | {f"CEL.BBT20{n}.LT01.PV" for n in (1, 2)} | {
+        f"CEL.FV10{n}.DT01.PV" for n in (1, 2, 3, 4)
+    }
+    assert not [name for name, on in stored.items() if not on]
 
 
 def test_full_both_fuxa_hosts_get_the_operator_password(ctx: Context) -> None:
@@ -435,7 +568,8 @@ def test_full_ews_gets_the_openplc_credentials(ctx: Context) -> None:
     md = ctx.hosts["ews"]
     assert isinstance(md, EwsHost)
     (inject,) = render.render_ews(ctx, "ews", md)
-    assert inject.dst == "/etc/default/cm-ews" and inject.permissions == "0600"
+    assert inject.dst == "/etc/default/cm-ews"
+    assert inject.permissions == "0600"
     values = env(Path(inject.src))
     assert values == {
         "OPENPLC_USER": render.OPENPLC_USER,
@@ -452,7 +586,8 @@ def test_full_relay_main_gets_the_telnet_module(ctx: Context, tmp_path: Path) ->
     from cherrymountain_apps.cherrymountain.metadata import RioHost
 
     md = ctx.hosts["relay-main"]
-    assert isinstance(md, RioHost) and md.telnet is not None
+    assert isinstance(md, RioHost)
+    assert md.telnet is not None
     rendered = tmp_path / "relay-main.xml"
     rendered.write_text(
         "<ot-sim><cpu><module name=\"backplane\">ot-sim-message-bus {{config_file}}</module></cpu>"
@@ -463,7 +598,7 @@ def test_full_relay_main_gets_the_telnet_module(ctx: Context, tmp_path: Path) ->
     text = Path(inject.src).read_text()
     assert text.startswith("<ot-sim>")
     root = ET.fromstring(text)
-    assert [m.get("name") for m in root.find("cpu")] == ["backplane", "telnet"]  # type: ignore[union-attr]
+    assert [m.get("name") for m in root.findall("cpu/module")] == ["backplane", "telnet"]
     assert root.findtext("telnet/endpoint") == "10.20.16.20:23"
     assert render.add_telnet(text, "10.20.16.20:23", "default").count("<telnet") == 1
     assert render.render_otsim(ctx, "relay-main", md, None) == []
@@ -507,12 +642,77 @@ def test_full_restart_reads_the_config_the_ot_sim_app_just_rendered(
             *(bas.get("injections") or []),
             {"src": str(rendered), "dst": "/etc/ot-sim/config.xml"},
         ]
-    app = run_app("pre-start", exp=full)
-    injects = [
-        i
-        for i in app.require_node("relay-main").injections
-        if i["dst"] == "/etc/ot-sim/config.xml"
+    # The DER gateway and its master have the points of the DNP3 map in it, and here one
+    # that is the site's.
+    gateway = ROOT / "plant" / "generated" / "full" / "dnp3" / "rtu-der.json"
+    kinds = {kind: names for names, kind in render.DNP3_KINDS.items()}
+    points = [
+        (*kinds[p["kind"]], p["index"], p["tag"]) for p in json.loads(gateway.read_text())["points"]
     ]
-    assert [i["src"] for i in injects] == [str(stale)]
+    for host, station in (("rtu-der", "outstation"), ("utility-derms", "master")):
+        rendered, last = base / "ot-sim" / f"{host}.xml", base / "cherrymountain" / host / "old.xml"
+        last.parent.mkdir(parents=True)
+        for path, extra in ((rendered, [("output", "binary", 0, "relay-main.trip")]), (last, [])):
+            listed = "".join(
+                f'<{way} type="{kind}"><address>{index}</address><tag>{tag}</tag></{way}>'
+                for way, kind, index, tag in points + extra
+            )
+            path.write_text(f"<ot-sim><dnp3><{station}>{listed}</{station}></dnp3></ot-sim>")
+        gate = node(full, host)
+        gate["injections"] = [
+            *(gate.get("injections") or []),
+            {"src": str(last), "dst": "/etc/ot-sim/config.xml"},
+            {"src": str(rendered), "dst": "/etc/ot-sim/config.xml"},
+        ]
+    app = run_app("pre-start", exp=full)
+
+    def configs(host: str) -> list[str]:
+        injections = app.require_node(host).injections
+        return [i["src"] for i in injections if i["dst"] == "/etc/ot-sim/config.xml"]
+
+    for host in ("rtu-der", "utility-derms"):
+        (config_xml,) = configs(host)
+        tags = [e.text for e in ET.parse(config_xml).getroot().iter("tag")]
+        assert tags == [tag for *_, tag in points]
+    assert configs("relay-main") == [str(stale)]
     root = ET.fromstring(stale.read_text())
-    assert [m.get("name") for m in root.find("cpu")] == ["backplane", "modbus", "telnet"]  # type: ignore[union-attr]
+    assert [m.get("name") for m in root.findall("cpu/module")] == ["backplane", "modbus", "telnet"]
+
+
+@pytest.mark.parametrize(("host", "station"), [("rtu-der", "outstation"), ("utility-derms", "master")])
+def test_full_a_dnp3_device_that_does_not_fit_the_map_stops_the_start(
+    ctx: Context, tmp_path: Path, host: str, station: str
+) -> None:
+    """The start fails rather than give the utility points that nobody chose: without the
+    ot-sim app's config.xml, and with a point missing in it. A point under another number
+    gets the one of plantgen's map (DESIGN.md 7.5, 12.3)."""
+    import xml.etree.ElementTree as ET
+
+    from cherrymountain_apps.cherrymountain.metadata import RioHost
+
+    md = ctx.hosts[host]
+    assert isinstance(md, RioHost)
+    with pytest.raises(SourceError, match="ot-sim before cherrymountain"):
+        render.render_otsim(ctx, host, md, None)
+    kinds = {kind: names for names, kind in render.DNP3_KINDS.items()}
+    points = ctx.sources.generated_json("dnp3", "rtu-der.json")["points"]
+    enable = next(p for p in points if p["tag"] == "pv-inverter.enable")
+    rendered = tmp_path / "config.xml"
+    for shown, fits in (
+        (points, True),
+        ([p for p in points if p is not enable], False),
+        ([p | {"index": 3} if p is enable else p for p in points], True),
+    ):
+        listed = "".join(
+            '<{0} type="{1}"><address>{2}</address><tag>{3}</tag></{0}>'.format(*kinds[p["kind"]], p["index"], p["tag"])
+            for p in shown
+        )
+        rendered.write_text(f"<ot-sim><dnp3><{station}>{listed}</{station}></dnp3></ot-sim>")
+        if fits:
+            injections = render.render_otsim(ctx, host, md, str(rendered))
+            (config,) = [i.src for i in injections if i.dst == render.OTSIM_CONFIG]
+            found = {e.findtext("tag"): e.findtext("address") for e in ET.parse(config).getroot().iter("output")}
+            assert found["pv-inverter.enable"] == str(enable["index"])
+            continue
+        with pytest.raises(SourceError, match=r"pv-inverter\.enable"):
+            render.render_otsim(ctx, host, md, str(rendered))

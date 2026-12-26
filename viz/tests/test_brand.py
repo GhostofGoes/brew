@@ -43,6 +43,8 @@ def test_a_page_has_the_tab_icon_the_title_the_mark_and_the_tokens(page: str) ->
     # the mark at 32 px is the small drawing (the full one is for 48 px and up)
     assert '<img class="mark" src="brand/icon-small.svg" alt="" width="32" height="32">' in html
     assert "CherryMountain Brewery: ground truth" in html
+    # a leakage control of DESIGN.md §15.10, on every page
+    assert "never show trainees without a white-cell decision." in html
     assert 'href="data:,"' not in html  # the blank icon is gone
 
 
@@ -52,7 +54,7 @@ def test_every_file_a_page_names_exists_and_nothing_is_fetched_from_elsewhere() 
         refs = re.findall(r'(?:href|src)="([^"#]+)"', html)
         for ref in refs:
             assert not re.match(r"[a-z]+:|//", ref) or ref.startswith("data:"), ref
-            if not ref.startswith("data:") and ref != "svg.html" and ref != "index.html":
+            if not ref.startswith("data:") and ref not in {"svg.html", "index.html"}:
                 assert (WEB / ref).is_file(), f"{page} names {ref}, which web/ does not have"
 
 
@@ -80,6 +82,37 @@ def test_the_alarm_colors_are_not_used_for_decoration() -> None:
     # the page's own meaning colors are not the reserved ones either way, and the active
     # tab and the stripe (the brand's ember) never take an alarm color
     assert not {h.lower() for h in re.findall(r"#[0-9a-fA-F]{6}\b", css)} & reserved
+
+
+def _luminance(color: str) -> float:
+    """Relative luminance of a #rrggbb color (WCAG 2)."""
+    parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        '.toggle button.on[data-view="operator"]',
+        ".banner",
+        ".alert-banner",
+        ".pill.fresh",
+        ".pill.late",
+        ".pill.dead",
+    ],
+)
+def test_the_text_on_a_colored_ground_can_be_read(rule: str) -> None:
+    """4.5:1, WCAG's minimum for text of this size. The selected tab is not here: paper on
+    ember is the brand's primary button (3.3:1), the same on every screen."""
+    css = (WEB / "style.css").read_text()
+    names = dict(re.findall(r"(--[a-z]+): (#[0-9a-f]{6});", css))
+    body = css[css.index(f"\n{rule} {{") :].split("}")[0]
+    found = dict(re.findall(r"(?<![-\w])(background|color): (?:var\()?([-#\w]+)", body))
+    light, dark = sorted(
+        (_luminance(names.get(c, c)) for c in (found["background"], found["color"])), reverse=True
+    )
+    assert (light + 0.05) / (dark + 0.05) >= 4.5
 
 
 @pytest.mark.parametrize(

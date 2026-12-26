@@ -14,15 +14,21 @@
 //
 // What it does, one tick at a time, from what the PLC reports (level-triggered,
 // so a restart or a lost write repeats nothing and misses nothing):
-//   queue    brews from the Batch view (Start) and from the brewhouse panel
+//   queue    brews from the Batch view (Start) and from the brewhouse panel, less those
+//            withdrawn at the panel before they started
 //   start    refused unless the brewhouse PLC is Idle, no vessel is in entry, and
-//            a fermenter is empty and lined up (a brewer does not mash in with
-//            nowhere to send the wort)
+//            plc-cellar has a fermenter ready for wort: empty, cleaned, nobody in it,
+//            and the CIP line off it (a brewer does not mash in with nowhere to send
+//            the wort)
 //   per phase  PREP (setpoints, phase parameter, phase number) -> START (command
-//            1) -> RUN (wait for Complete, with a timeout) -> RESET (command 5)
-//   KNOCKOUT first reserves a fermenter that plc-cellar reports empty and lined up,
-//            and waits with an alarm if that one was lost since the start
-//   Hold / Restart / Abort from the Batch view, a timeout held with an alarm
+//            1) -> RUN (wait for Complete, with a timeout) -> RESET (command 5);
+//            both commands wait until FUXA has stored the step (timing.store_s)
+//   KNOCKOUT first reserves a fermenter that plc-cellar reports ready, selects its
+//            knockout inlet there, and waits until that is open, with an alarm if it
+//            takes long; the selection stands through the phase and is cleared after
+//   Hold / Restart / Abort from the Batch view, a timeout held with an alarm;
+//            Abort ends only when the PLC is Idle, and also stops a phase that
+//            was started at the PLC by hand
 //
 // FUXA API used (server/runtime/scripts/index.js, devices/index.js): $getTagId
 // (tag name -> id), $getTag (id -> value, null when the device is down),
@@ -43,8 +49,9 @@ const IDLE = 0, RUNNING = 1, HELD_ST = 2, COMPLETE = 3, ABORTED = 4;
 const PREP = 1, START = 2, RUN = 3, RESET = 4, FVWAIT = 5, HOLDING = 6, HELD = 7,
   RESTARTING = 8, ABORTING = 9, ABORT_RESET = 10;
 const W_OPERATOR = 1, W_TIMEOUT = 2, W_HANDSHAKE = 3, W_PLC_HELD = 4, W_PLC_ABORT = 5,
-  W_PLC_LOST = 6, W_LINK = 7, W_NOFV = 10, W_NOT_IDLE = 11, W_LOCKOUT = 12,
-  W_NEEDS_RESET = 13, W_NO_LINK = 14, W_ABORTED = 15, W_ENTRY_HOLD = 16, W_START_NOFV = 17;
+  W_PLC_LOST = 6, W_LINK = 7, W_POWER = 8, W_NOFV = 10, W_NOT_IDLE = 11, W_LOCKOUT = 12,
+  W_NEEDS_RESET = 13, W_NO_LINK = 14, W_ABORTED = 15, W_ENTRY_HOLD = 16, W_START_NOFV = 17,
+  W_INLET = 18;
 // The PLC's phase states and commands (plc-brewhouse.st).
 const P_IDLE = 0, P_RUNNING = 1, P_HOLDING = 2, P_HELD = 3, P_RESTARTING = 4,
   P_COMPLETE = 5, P_ABORTED = 6;
@@ -59,25 +66,35 @@ const WHY_TEXT = {
   5: 'the brewhouse PLC aborted the phase',
   6: 'the brewhouse PLC lost the phase (restarted?)',
   7: 'the brewhouse PLC link is down',
-  10: 'waiting for a fermenter that is empty and lined up',
+  8: 'the phase stood without power for too long',
+  10: 'waiting for a fermenter that is ready for wort',
   11: 'start refused: the brewhouse is not Idle',
   12: 'start refused: a brewhouse vessel is in entry',
   13: 'start refused: the last batch needs a Reset',
   14: 'start refused: no link to the brewhouse PLC',
-  15: 'aborted',
   16: 'held: a brewhouse vessel is in entry',
-  17: 'start refused: no fermenter is empty and lined up',
+  17: 'start refused: no fermenter is empty and ready for wort',
+  18: 'the knockout inlet of the fermenter is not open (the Cellar view says why)',
 };
 
 // The state that persists (restored by FUXA), as logical name -> tag.
 const PERSIST = ['st', 'step', 'seq_ix', 'resume', 'why', 'number', 'completed', 'queue',
   'handled', 'fv', 'fv_brews', 'hold_req', 't_batch', 't_phase', 't_step', 't_fv',
+  'dark_s', 't_dark', 'withdrawn_handled',
   'alm_timeout', 'alm_plc', 'alm_refused', 'alm_nofv', 'alm_engine'];
 
-const G = global.__cmBatch || (global.__cmBatch = {
-  t0: Date.now(), ids: null, busy: 0, lastOk: Date.now(), cmdT: 0, cmdCode: 0,
-  refuseT: 0, errors: 0, logged: {},
+// A project POST replaces this script and keeps the Node process, and so `global`: raise
+// VERSION when a member below or a name in CFG.names changes, or the new engine works
+// with the old one's object.
+const VERSION = 3;
+const G = global.__cmBatch && global.__cmBatch.v === VERSION ? global.__cmBatch : (global.__cmBatch = {
+  v: VERSION, t0: Date.now(), ids: null, busy: 0, lastOk: Date.now(), cmdT: 0, cmdCode: 0,
+  refuseT: 0, zeroT: 0, seen: false, errors: 0, logged: {},
+  backZeroT: 0, back: { count: 0, at: 0 },
+  sel: 0, empty: {},
 });
+// The panel counters the engine has handled: null until it knows what was handled before it.
+const HANDLED = ['handled', 'withdrawn_handled'];
 const log = (msg) => console.log('[cmBatchEngine] ' + msg);
 const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
 const flag = (v) => (v === true || v === 1 || v === '1' ? true : (v === false || v === 0 || v === '0' ? false : null));
@@ -113,7 +130,7 @@ async function tick(now) {
   let missing = false;
   for (const k of PERSIST) {
     S[k] = num(get(k));
-    if (S[k] === null) { missing = true; }
+    if (S[k] === null && !HANDLED.includes(k)) { missing = true; }
   }
   const S0 = Object.assign({}, S);     // as read: what changed is written back
   if (missing) {
@@ -121,8 +138,14 @@ async function tick(now) {
       return;
     }
     for (const k of PERSIST) {
-      if (S[k] === null) { S[k] = 0; }   // the first boot: nothing was stored
+      // The first boot: nothing was stored. `handled` stays unknown until the PLC says
+      // what was accepted (below): its request counter may be far past 0.
+      if (S[k] === null && !HANDLED.includes(k)) { S[k] = 0; }
     }
+  }
+  if (!G.seen) {
+    G.seen = true;
+    S.t_step = now;                    // the time FUXA was down does not count against the step
   }
   if (G.errors === 0 && S.alm_engine) { S.alm_engine = 0; }
 
@@ -130,14 +153,17 @@ async function tick(now) {
   const P = readPlc();
   if (P.ok) { G.lastOk = Date.now(); }
   const lockM = P.lockM === true, lockK = P.lockK === true;
-  const anyLock = () => lockM || lockK || P.lockM === null || P.lockK === null;
+  const anyLock = () => lockM || lockK;
 
   // ---- helpers that change S (the state is written back at the end)
   const to = (st, step, why) => {
     S.st = st; S.step = step; S.t_step = now;
     if (why !== undefined) { S.why = why; }
   };
-  const hold = (why, resumeStep) => { S.resume = resumeStep; to(HELD_ST, HELD, why); };
+  // The clock of a phase starts over, with no time without power on its account.
+  const startClock = () => { S.t_phase = now; S.dark_s = 0; S.t_dark = 0; };
+  // Any hold also answers a Hold that is still waiting to be taken.
+  const hold = (why, resumeStep) => { S.hold_req = 0; S.resume = resumeStep; to(HELD_ST, HELD, why); };
   const fault = (why, alarm, resumeStep) => {
     log('fault ' + why + ' in ' + (SEQ[S.seq_ix] ? SEQ[S.seq_ix].label : '-'));
     if (alarm) { S[alarm] = 1; }
@@ -156,11 +182,21 @@ async function tick(now) {
   const clearAlarms = () => {
     S.alm_timeout = 0; S.alm_plc = 0; S.alm_refused = 0; S.alm_nofv = 0;
   };
+  // The PLC runs or holds a phase: in the steps of a batch, or started there by hand.
+  const plcActive = () => P.state >= P_RUNNING && P.state <= P_RESTARTING;
   const finishAbort = () => {
-    to(ABORTED, 0, S.why === W_PLC_ABORT ? W_PLC_ABORT : W_ABORTED);
-    S.queue = 0; S.fv = 0; S.fv_brews = 0; S.hold_req = 0; S.seq_ix = 0; S.resume = 0;
+    if (SEQ[S.seq_ix]) {
+      // A knockout cut short leaves an unknown amount in the fermenter. An abort in any other
+      // phase does not change what it holds: the day's second brew can still go in.
+      if (SEQ[S.seq_ix].n === 9) { S.fv = 0; S.fv_brews = 0; }
+      to(ABORTED, 0, S.why === W_PLC_ABORT ? W_PLC_ABORT : W_ABORTED);
+      log('batch ' + S.number + ' aborted');
+    } else {                                            // a phase that belonged to no batch
+      to(IDLE, 0, 0);
+      log('a phase outside a batch aborted');
+    }
+    S.queue = 0; S.hold_req = 0; S.seq_ix = 0; S.resume = 0;
     S.alm_timeout = 0; S.alm_nofv = 0; S.alm_refused = 0;
-    log('batch ' + S.number + ' aborted');
   };
   const advance = () => {
     if (SEQ[S.seq_ix] && SEQ[S.seq_ix].n === 9) { S.fv_brews += 1; }
@@ -170,6 +206,7 @@ async function tick(now) {
       to(COMPLETE, 0, 0);
       log('batch ' + S.number + ' complete');
     } else {
+      startClock();                                     // the view names the next phase from here on
       to(RUNNING, PREP);
     }
   };
@@ -182,32 +219,78 @@ async function tick(now) {
   }
 
   // ---- brews requested at the brewhouse panel
-  if (P.requests !== null) {
-    const pending = (P.requests - S.handled + 65536) % 65536;
-    if (pending > T.max_pending) {
+  if (S.handled === null && P.requests !== null) {
+    // Nothing stored (a new FUXA): what the engine before this one accepted is in the
+    // PLC. (If the PLC is new as well it says 0, and old requests count as new ones,
+    // less the ones withdrawn since.)
+    S.handled = P.accepted;
+    if (P.accepted === 0 && S.withdrawn_handled === null) { S.withdrawn_handled = 0; }
+  }
+  if (P.requests !== 0) { G.zeroT = 0; } else if (!G.zeroT) { G.zeroT = Date.now(); }
+  if (P.requests !== null && S.handled !== null) {
+    let pending = (P.requests - S.handled + 65536) % 65536;
+    // The counter also reads 0 until a RIO or a PLC that has just started has its first
+    // value, and is then back at the old count: a 0 is a new count only once it lasts.
+    const settling = pending > T.max_pending && P.requests === 0
+      && Date.now() - G.zeroT < T.counter_zero_s * 1000;
+    if (pending > T.max_pending && !settling) {
       // The panel's counter restarted (or ran far ahead); do not brew 64k batches.
-      log('panel counter ' + P.requests + ' is far from the handled count ' + S.handled + '; re-synchronised');
-      S.handled = P.requests;
-    } else if (pending > 0) {
+      // What a restarted counter has counted since 0 is new.
+      S.handled = P.requests > T.max_pending ? P.requests : 0;
+      pending = P.requests - S.handled;
+      log('panel counter ' + P.requests + ' is far from the count handled before; re-synchronised to ' + S.handled);
+    }
+    if (pending > 0 && !settling) {
       S.queue = Math.min(S.queue + pending, T.max_queue);
       S.handled = P.requests;
       log(pending + ' brew(s) accepted from the panel, queue ' + S.queue);
     }
-    if (P.accepted !== null && P.accepted !== S.handled) {
-      await put('plc_accepted', S.handled);
+    const accepted = settling ? P.requests : S.handled;
+    if (P.accepted !== null && P.accepted !== accepted) {
+      await put('plc_accepted', accepted);
+    }
+  }
+
+  // ---- requests withdrawn at the panel: their brews leave the queue, if they have not started
+  let withdrawing = false;               // the next brew waits until the queue is right
+  if (P.withdrawn !== 0) { G.backZeroT = 0; } else if (!G.backZeroT) { G.backZeroT = Date.now(); }
+  if (S.withdrawn_handled === null) {
+    S.withdrawn_handled = P.withdrawn;   // a new FUXA: those of before are not in its queue
+  } else if (P.withdrawn !== null && P.requests !== null) {
+    const back = (P.withdrawn - S.withdrawn_handled + 65536) % 65536;
+    if (back > T.max_pending) {
+      // The counter restarted, or shows 0 for a moment: as for the requests above.
+      if (P.withdrawn !== 0 || Date.now() - G.backZeroT >= T.counter_zero_s * 1000) {
+        S.withdrawn_handled = P.withdrawn > T.max_pending ? P.withdrawn : 0;
+      }
+    } else if (back > 0) {
+      if (G.back.count !== P.withdrawn) { G.back = { count: P.withdrawn, at: Date.now() }; }
+      withdrawing = Date.now() - G.back.at < T.retry_s * 1000;
+      if (!withdrawing) {
+        // Fewer are queued when a brew has started or an Abort has emptied the queue.
+        S.queue -= Math.min(back, S.queue);
+        S.withdrawn_handled = P.withdrawn;
+        log(back + ' brew(s) withdrawn at the panel, queue ' + S.queue);
+      }
     }
   }
 
   // ---- the batch: start the next brew, or take the next step of the one running
   if (S.st === RUNNING || S.st === HELD_ST) {
+    countDark();
     if (P.ok) {
       await runStep();
     } else if (S.step !== HELD && Date.now() - G.lastOk > T.comms_s * 1000) {
-      fault(W_LINK, 'alm_plc', S.step);                 // no link for comms_s: hold the batch
+      if (S.step === ABORTING || S.step === ABORT_RESET) {
+        S.alm_plc = 1;                                  // an abort waits for the link
+      } else {
+        fault(W_LINK, 'alm_plc', S.step);               // no link for comms_s: hold the batch
+      }
     }
-  } else {
+  } else if (!withdrawing) {
     await startIfQueued();
   }
+  await inletSelection();
   await publish();
 
   // ================================================================ operator
@@ -215,17 +298,21 @@ async function tick(now) {
     const busyBatch = S.st === RUNNING || S.st === HELD_ST;
     if (code === 1) {                                   // Start: one more brew in the queue
       S.queue = Math.min(S.queue + 1, T.max_queue);
-    } else if (code === 2 && S.st === RUNNING && S.step !== ABORTING && S.step !== ABORT_RESET) {
+    } else if (code === 2 && (S.st === RUNNING || S.step === RESTARTING)
+        && S.step !== ABORTING && S.step !== ABORT_RESET) {
       S.hold_req = 1;                                   // taken at the next safe point
     } else if (code === 3 && S.st === HELD_ST && S.step === HELD) {
       restart();
-    } else if (code === 4 && busyBatch && S.step !== ABORTING && S.step !== ABORT_RESET) {
+    } else if (code === 4 && (busyBatch || plcActive()) && S.step !== ABORTING && S.step !== ABORT_RESET) {
+      // With no batch running, Abort stops a phase that was started at the PLC by hand.
+      if (!busyBatch) { S.st = RUNNING; S.seq_ix = SEQ.length; }
       S.hold_req = 0;
       S.resume = 0;
       S.why = W_ABORTED;
       S.step = ABORTING; S.t_step = now;
     } else if (code === 5 && !busyBatch) {              // Reset: acknowledge and clear the queue
-      S.queue = 0; S.why = 0; S.resume = 0; S.fv = 0; S.fv_brews = 0;
+      // The reservation stays: the fermenter of this brew day still takes its second brew.
+      S.queue = 0; S.why = 0; S.resume = 0;
       clearAlarms();
       if (S.st !== IDLE) { to(IDLE, 0, 0); }
       if (P.state === P_COMPLETE || P.state === P_ABORTED) { await plcCmd(C_RESET); }
@@ -263,7 +350,7 @@ async function tick(now) {
   async function startIfQueued() {
     if (S.queue <= 0) {
       G.refuseT = 0; S.alm_refused = 0;
-      if (S.st === IDLE && S.why >= W_NOT_IDLE) { S.why = 0; }
+      if (S.why >= W_NOT_IDLE) { S.why = 0; }            // the brew it refused was withdrawn
       return;
     }
     const why = startRefusal();
@@ -277,7 +364,7 @@ async function tick(now) {
     S.queue -= 1;
     S.number += 1;
     S.seq_ix = 0; S.hold_req = 0; S.resume = 0;
-    S.t_batch = now;
+    S.t_batch = now; startClock();
     to(RUNNING, PREP, 0);
     log('batch ' + S.number + ' starts, queue ' + S.queue);
   }
@@ -291,8 +378,8 @@ async function tick(now) {
     }
     // A Hold request is taken where nothing is running, or by holding the PLC phase.
     if (S.hold_req && S.st === RUNNING) {
-      if (S.step === PREP || S.step === FVWAIT || S.step === RESET) {
-        S.hold_req = 0; hold(W_OPERATOR, S.step);
+      if (S.step === PREP || S.step === FVWAIT || S.step === RESET || (S.step === START && !stored())) {
+        hold(W_OPERATOR, S.step);
         return;
       }
       if (S.step === RUN && P.state === P_RUNNING) {
@@ -304,7 +391,7 @@ async function tick(now) {
     }
     switch (S.step) {
       case PREP: await prep(ph); break;
-      case FVWAIT: fvWait(); break;
+      case FVWAIT: await fvWait(); break;
       case START: await startPhase(ph); break;
       case RUN: await runPhase(ph); break;
       case RESET: await resetPhase(); break;
@@ -332,10 +419,10 @@ async function tick(now) {
       }
     }
     if (ready) {
-      S.t_phase = now;
+      startClock();
       if (ph.n === 9) {
         to(RUNNING, FVWAIT);
-        fvWait();                                       // so the wait and its reason show at once
+        await fvWait();                                 // so the wait and its reason show at once
       } else {
         to(RUNNING, START);
       }
@@ -344,44 +431,125 @@ async function tick(now) {
     }
   }
 
-  function fvWait() {
+  async function fvWait() {
     if (anyLock()) { hold(W_ENTRY_HOLD, FVWAIT); return; }
     const n = chooseFv();
     if (n) {
-      if (n !== S.fv) { S.fv = n; S.fv_brews = 0; S.t_fv = now; }
-      S.alm_nofv = 0; S.why = 0;
-      S.t_phase = now;
-      to(RUNNING, START);
-      log('fermenter FV-10' + n + ' reserved for batch ' + S.number);
-    } else {
-      S.why = W_NOFV;
-      if (now - S.t_step >= T.nofv_alarm_s) { S.alm_nofv = 1; }
+      if (n !== S.fv) { log('fermenter FV-10' + n + ' reserved for batch ' + S.number); }
+      // An empty fermenter has no brew yet, also when it is the one of the last brew day.
+      if (n !== S.fv || fvEmpty(n)) { S.fv = n; S.fv_brews = 0; S.t_fv = now; }
+      await selectInlet(n);
+      if (fvOpen(n)) {
+        S.alm_nofv = 0; S.why = 0;
+        startClock();
+        to(RUNNING, START);
+        return;
+      }
     }
+    S.why = n ? W_INLET : W_NOFV;
+    if (now - S.t_step >= T.nofv_alarm_s) { S.alm_nofv = 1; }
   }
 
-  // A fermenter plc-cellar reports empty (extract meter at 0) and lined up (not
-  // in entry, CIP permitted), or the one this brew day already fills.
+  function fvEmpty(n) {
+    const extract = num(get('fv' + n + '_extract'));
+    return extract !== null && extract < T.empty_plato;
+  }
+  // plc-cellar's word that the vessel may take wort: cleaned, the CIP line off it, nobody
+  // in it, and empty or still fermenting.
+  function fvReady(n) { return flag(get('fv' + n + '_ready')) === true; }
+  function fvOpen(n) { return flag(get('fv' + n + '_open')) === true; }
+
+  // An empty fermenter that plc-cellar reports ready, or the one this brew day already
+  // fills: the day's second brew goes in on top, and so does the rest of this brew when its
+  // knockout has to start over (plc-brewhouse restarted in it).
   function chooseFv() {
-    const lined = (n) => flag(get('fv' + n + '_lock')) === false && flag(get('fv' + n + '_cip')) === true;
-    const extract = (n) => num(get('fv' + n + '_extract'));
-    const empty = (n) => extract(n) !== null && extract(n) < T.empty_plato;
-    if (S.fv > 0 && lined(S.fv)) {
-      const filling = S.fv_brews > 0 && S.fv_brews < T.brews_per_fv && S.t_fv > 0
+    if (S.fv > 0 && fvReady(S.fv)) {
+      const ours = S.fv_brews > 0 || S.t_fv >= S.t_batch;
+      const filling = ours && S.fv_brews < T.brews_per_fv && S.t_fv > 0
         && now - S.t_fv < T.fv_reserve_s;
-      if (empty(S.fv) || filling) { return S.fv; }
+      if (fvEmpty(S.fv) || filling) { return S.fv; }
     }
     for (let n = 1; n <= CFG.fermenters; n += 1) {
-      if (empty(n) && lined(n)) { return n; }
+      if (fvEmpty(n) && fvReady(n)) { return n; }
     }
     return 0;
   }
 
+  async function selectInlet(n) {
+    G.sel = n;
+    if (num(get('ko_sel')) !== n) { await put('ko_sel', n); }
+  }
+
+  // The selection at plc-cellar while the knockout runs, and its end. A plc-cellar that
+  // restarted has none, so it is written again. When the reserved fermenter may not take
+  // wort any more, the operator may send the rest of the brew to another that may, and that
+  // was empty: a full one that still ferments is ready for wort too, and has no room for it.
+  // Outside a knockout the selection is the operator's: only our own is cleared.
+  async function inletSelection() {
+    const ph = SEQ[S.seq_ix];
+    const sel = num(get('ko_sel'));
+    const knockout = (S.st === RUNNING || S.st === HELD_ST) && ph && ph.n === 9 && S.fv > 0;
+    // What was empty before its inlet could open: wort is in it a second later.
+    for (let n = 1; n <= CFG.fermenters; n += 1) {
+      const known = sel !== null && num(get('fv' + n + '_extract')) !== null;
+      if (known && (sel !== n || !(n in G.empty))) { G.empty[n] = fvEmpty(n); }
+    }
+    if (knockout && sel === S.fv) { G.sel = sel; }      // ours, also after a restart of FUXA
+    // The inlet stays open until the finished phase is reset: the pump stops first.
+    if (knockout) {
+      if (S.step === START || S.step === RUN || S.step === HOLDING || S.step === RESTARTING) {
+        if (sel > 0 && sel !== S.fv && !fvReady(S.fv) && fvReady(sel) && G.empty[sel]) {
+          log('batch ' + S.number + ' goes on into FV-10' + sel + ', which the operator selected');
+          S.fv = sel; S.fv_brews = 0; S.t_fv = now;
+        }
+        await selectInlet(S.fv);
+      }
+      return;
+    }
+    if (G.sel && sel !== null) {
+      if (sel === G.sel) { await put('ko_sel', 0); } else { G.sel = 0; }
+    }
+  }
+
+  // FUXA writes restored tags to its disk about every 5 s, and not when it stops. A Start
+  // or a Reset goes to the PLC only when the step that sends it is on the disk: a FUXA
+  // stopped just after it comes back to a step that fits what the PLC did, and does not
+  // run a finished phase again or go on with an aborted batch.
+  function stored() { return now - S.t_step >= T.store_s; }
+
+  // A Start shows here only 2 to 4 s after it was written (the driver's sampling,
+  // publishing, and polling), so an Idle PLC may already run the phase.
+  function startUnderWay() {
+    return G.cmdCode === C_START && Date.now() - G.cmdT < 2 * T.retry_s * 1000;
+  }
+
   async function startPhase(ph) {
-    if (anyLock()) { hold(W_ENTRY_HOLD, PREP); return; }
-    if (P.state === P_RUNNING || P.state === P_COMPLETE) { to(RUNNING, RUN); return; }
-    if (P.state !== P_IDLE) { fault(W_HANDSHAKE, 'alm_plc', PREP); return; }
+    // Any state but Idle: the PLC took a Start. runPhase() goes on from there, also when
+    // the phase was held or aborted before it was seen to run.
+    if (P.state !== P_IDLE) { to(RUNNING, RUN); return; }
+    if (anyLock()) {
+      if (startUnderWay()) { return; }                  // the PLC may run this phase
+      hold(W_ENTRY_HOLD, PREP);
+      return;
+    }
+    if (!stored()) { return; }
     await plcCmd(C_START);
     if (now - S.t_step > T.handshake_s) { fault(W_HANDSHAKE, 'alm_plc', PREP); }
+  }
+
+  /** Add up how long this phase has stood without power, s. In an outage nothing mills,
+   *  pumps, or heats, and in the load shed after it the boiler has no feeder: the phase's
+   *  clock stands for as long, and not longer. The account is in tags: `t_dark` is the last
+   *  tick without power, so that an engine that starts again in the outage counts the time
+   *  it was away too. While plc-power does not answer, the power is what it was. Every tick
+   *  of a batch counts, also one without the brewhouse PLC or in a hold: the PLC's phase may
+   *  run on, and its clock with it. A plant with no power PLC has no signal of an outage. */
+  function countDark() {
+    if (!NAMES.service) { return; }
+    const service = flag(get('service')), shed = flag(get('shed'));
+    const unread = service === null || shed === null;
+    if (S.t_dark > 0) { S.dark_s += Math.max(now - S.t_dark, 0); }
+    S.t_dark = service === false || shed === true || (unread && S.t_dark > 0) ? now : 0;
   }
 
   async function runPhase(ph) {
@@ -390,13 +558,24 @@ async function tick(now) {
         to(RUNNING, RESET);
         break;
       case P_RUNNING:
-        if (now - S.t_phase > ph.timeout_s) {
-          // Time out into an alarm and a held batch: the PLC phase goes to Held
-          // (every phase output off) and the operator decides.
-          log(ph.label + ' did not complete in ' + ph.timeout_s + ' s');
-          S.alm_timeout = 1; S.resume = RUN;
-          await plcCmd(C_HOLD);
-          to(HELD_ST, HOLDING, W_TIMEOUT);
+        {
+          const dark = S.dark_s;
+          // The time without power has a limit of its own: mash or wort that stood for
+          // hours is for the brewer to judge, and a power signal that somebody holds at
+          // "no power" must not turn the time limit off.
+          const why = dark > T.dark_max_s ? W_POWER
+            : (now - S.t_phase - dark > ph.timeout_s ? W_TIMEOUT : 0);
+          if (why) {
+            // An alarm and a held batch: the PLC phase goes to Held (every phase
+            // output off) and the operator decides.
+            log(ph.label + (why === W_POWER ? ' stood without power for ' + dark + ' s'
+              : ' did not complete in ' + ph.timeout_s + ' s and ' + dark + ' s without power'));
+            S.alm_timeout = 1; S.resume = RUN;
+            await plcCmd(C_HOLD);
+            to(HELD_ST, HOLDING, why);
+          } else if (ph.n === 9) {
+            S.why = fvOpen(S.fv) ? 0 : W_INLET;           // the wort waits in the kettle
+          }
         }
         break;
       case P_HOLDING: case P_HELD:
@@ -420,7 +599,7 @@ async function tick(now) {
         advance();
         break;
       case P_COMPLETE: case P_ABORTED:
-        await plcCmd(C_RESET);
+        if (stored()) { await plcCmd(C_RESET); }
         if (now - S.t_step > T.handshake_s) { fault(W_HANDSHAKE, 'alm_plc', RESET); }
         break;
       default:
@@ -446,7 +625,7 @@ async function tick(now) {
   async function restarting() {
     switch (P.state) {
       case P_RUNNING:
-        S.t_phase = now; to(RUNNING, RUN, 0);
+        startClock(); to(RUNNING, RUN, 0);
         break;
       case P_COMPLETE:
         to(RUNNING, RESET, 0);
@@ -478,16 +657,21 @@ async function tick(now) {
         S.step = ABORT_RESET; S.t_step = now;
         return;
       default:                                          // Idle: nothing to abort
+        // but wait for the phase that a Start may have begun
+        if (startUnderWay()) { return; }
         finishAbort();
         return;
     }
-    if (now - S.t_step > T.handshake_s) { S.alm_plc = 1; finishAbort(); }
+    // Aborted means that the PLC is Idle, so an abort it does not take stays Aborting,
+    // with the alarm, and is commanded again.
+    if (now - S.t_step > T.handshake_s) { S.alm_plc = 1; }
   }
 
   async function abortReset() {
     if (P.state === P_IDLE) { finishAbort(); return; }
-    if (P.state === P_COMPLETE || P.state === P_ABORTED) { await plcCmd(C_RESET); }
-    if (now - S.t_step > T.handshake_s) { S.alm_plc = 1; finishAbort(); }
+    if (plcActive()) { S.step = ABORTING; S.t_step = now; return; }
+    if (stored()) { await plcCmd(C_RESET); }
+    if (now - S.t_step > T.handshake_s) { S.alm_plc = 1; }
   }
 
   // ================================================================ output
@@ -507,15 +691,18 @@ async function tick(now) {
         + ' (' + (S.seq_ix + 1) + ' of ' + SEQ.length + ')';
       if (S.step === RUN && S.t_phase) {
         status += ', ' + Math.max(0, Math.round((now - S.t_phase) / 60)) + ' min in the phase';
+        if (S.dark_s >= 60) { status += ', ' + Math.round(S.dark_s / 60) + ' of them without power'; }
       }
     } else if (S.st === COMPLETE) {
       status = 'Batch ' + id + ' complete';
     } else if (S.st === ABORTED) {
       status = 'Batch ' + id + ' aborted';
     }
-    // 'aborted' alone says the operator's Abort; any other reason is worth showing.
-    if (S.why && WHY_TEXT[S.why] && !(S.st === ABORTED && S.why === W_ABORTED)) {
+    // The state already says the operator's Abort; any other reason is worth showing.
+    if (S.why && WHY_TEXT[S.why] && S.why !== W_ABORTED) {
       status += ' - ' + WHY_TEXT[S.why];
+    } else if (S.step === 0 && plcActive()) {
+      status += ' - the brewhouse PLC runs a phase outside a batch';
     }
     if (S.queue > 0) { status += ' [' + S.queue + ' queued]'; }
     if (!P.ok && P.stateRaw === null) { status += ' [no PLC link]'; }
@@ -524,6 +711,7 @@ async function tick(now) {
     // until the next knockout reserves another.
     let fvName = 'none';
     if (S.fv > 0) { fvName = 'FV-10' + S.fv + (S.fv_brews >= T.brews_per_fv ? ' (full)' : ''); }
+    if (S.fv > 0 && ph && ph.n === 9) { fvName += fvOpen(S.fv) ? ', inlet open' : ', inlet shut'; }
     const out = {
       state_text: stateText, status, id, recipe: CFG.recipe.name,
       phase: ph ? ph.n : 0, phase_name: ph ? ph.label : '',
@@ -563,10 +751,13 @@ function resolveIds() {
 function readPlc() {
   const P = {
     stateRaw: num(get('plc_state')), cmd: num(get('plc_cmd')), requests: num(get('requests')),
-    accepted: num(get('plc_accepted')), lockM: flag(get('lock_mlt')), lockK: flag(get('lock_ktl')),
+    accepted: num(get('plc_accepted')), withdrawn: num(get('withdrawn')),
+    lockM: flag(get('lock_mlt')), lockK: flag(get('lock_ktl')),
   };
   P.state = P.stateRaw;
-  // The link is up while the brewhouse PLC answers with its state and command.
-  P.ok = P.stateRaw !== null && P.cmd !== null;
+  // The link is up while the brewhouse PLC answers with its state, its command, and the
+  // entry permits. After a FUXA restart they need not arrive together, and a permit
+  // without a value is neither a lockout nor the all-clear.
+  P.ok = P.stateRaw !== null && P.cmd !== null && P.lockM !== null && P.lockK !== null;
   return P;
 }

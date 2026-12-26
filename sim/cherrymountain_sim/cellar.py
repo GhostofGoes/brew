@@ -6,7 +6,7 @@ valve (wall time). See DESIGN.md §6.3, §9.3, and §9.4.
 
 Simplifications: the headspace is treated as CO2 (it is purged quickly by
 fermentation gas), dissolved CO2 is not tracked, and the spunding valve is
-an ideal relief at its setpoint.
+an ideal relief at its setpoint (shut when the setpoint is 0 psia).
 
 Every fermenter and bright tank also has a spring-loaded pressure-relief valve
 (PSV, :class:`cherrymountain_sim.relief.ReliefValve`) at the 15 psig MAWP. It
@@ -23,19 +23,26 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cherrymountain_sim.carbonation import BrightTank, equilibrium_volumes
+from cherrymountain_sim.carbonation import (
+    MOLAR_VOLUME_STP_L,
+    BrightTank,
+    equilibrium_volumes,
+)
 from cherrymountain_sim.fermentation import (
     ALE,
     CO2_PER_ETHANOL,
     HEAT_KJ_PER_KG_EXTRACT,
+    YEAST_KILL_C,
     Fermentation,
     FermentState,
     KineticParams,
     Wort,
+    blend,
+    killed,
     pitch,
 )
 from cherrymountain_sim.relief import ReliefValve
-from cherrymountain_sim.thermal import JacketedVessel, Zone, c_to_f, f_to_c
+from cherrymountain_sim.thermal import JacketedVessel, Zone, c_to_f, f_to_c, glycol_flow
 from cherrymountain_sim.timebase import TimeBase
 
 LITERS_PER_BBL: float = 117.348
@@ -50,6 +57,29 @@ LITERS_PER_GAL: float = 3.78541
 #: The share of its equilibrium CO2 a racked beer still holds in the bright tank
 #: (a transfer under counter-pressure loses some; an assumption, not a measurement).
 RACK_CO2_KEPT: float = 0.8
+#: CO2 the hop port's purge valve passes, standard L/min (an assumption: the 150 L of
+#: the 3 minutes fill 195 L at the site's pressure, 2.2 times an 87 L doser).
+HOP_PURGE_SLPM: float = 50.0
+#: What the doser's open valve lets into the beer: the recipe's 2 lb/bbl for a
+#: 30 bbl batch in plc-cellar's 60 s dose.
+HOP_DOSE_LB_PER_S: float = 1.0
+#: The recipe's fermentation temperature, °F, and the age at which its beer is
+#: crashed, kinetic hours (the autopilot's profile; the initial state follows it).
+FERMENT_F: float = 66.0
+AUTO_CRASH_H: float = 240.0
+#: The strongest wort the gravity and kinetics formulas are used for, °P.
+MAX_WORT_PLATO: float = 25.0
+#: A fermenter that holds a brew stays the knockout target this long after its
+#: first wort: the batch engine's reservation (batch_engine.js, fv_reserve_s).
+FILL_RESERVE_S: float = 12 * 3600.0
+#: The brews that go into one fermenter: the batch engine's brews_per_fv.
+BREWS_PER_FV: int = 2
+#: With no brew in the brewhouse, a target that has had no wort for this long is
+#: not waiting for a second brew. The next mash is in well within it. Wort that
+#: comes sooner than this is the same brew, after a hold in its knockout.
+SECOND_BREW_GAP_S: float = 2 * 3600.0
+#: The kinetics of a fermenter that waits for its second brew.
+REAL_TIME: TimeBase = TimeBase(compression=1.0)
 
 
 class FermenterConfig(BaseModel):
@@ -82,9 +112,13 @@ class Environment(BaseModel):
     """Boundary conditions from other federates (or their defaults)."""
 
     glycol_supply_f: float = 28.0
+    glycol_psig: float = 30.0  # glycol supply pressure (0 with the pumps off)
     ambient_f: float = 68.0  # cellar room
     ambient_psia: float = 12.1
     knockout_gpm: float = 0.0  # wort arriving from the brewhouse
+    knockout_f: float = 64.0  # its temperature
+    knockout_plato: float = 16.1  # its strength
+    brews_active: float = 0.0  # brews in the mash tun or the kettle
     beer_draw_gpm: float = 0.0  # beer leaving BBT-202 for packaging
     co2_supply_psig: float = 60.0
 
@@ -146,6 +180,8 @@ class Fermenter:
     unit: str
     cfg: FermenterConfig
     env: Environment
+    #: The wort this batch started from (of both brews, once they are mixed).
+    wort: Wort
     kinetics: Fermentation
     state: FermentState | None
     vessel: JacketedVessel
@@ -162,6 +198,8 @@ class Fermenter:
     clean: bool
     #: Wort went in before the vessel was cleaned (this batch is at risk).
     dirty_fill: bool
+    #: The knockout inlet valve (CEL.KO.XVnn) is open.
+    inlet_open: bool
 
     def __init__(
         self,
@@ -173,7 +211,7 @@ class Fermenter:
         self.unit = unit
         self.cfg = cfg or FermenterConfig()
         self.env = env
-        self.kinetics = Fermentation(self.cfg.wort.fermentable, self.cfg.params)
+        self._set_wort(self.cfg.wort)
         self.state = None
         t_c = f_to_c(temp_f)
         self.vessel = JacketedVessel(
@@ -208,6 +246,7 @@ class Fermenter:
         self.age_h = 0.0  # kinetic hours since pitch (the autopilot stages on it)
         self.clean = True
         self.dirty_fill = False
+        self.inlet_open = False
 
     # -- setup -------------------------------------------------------------------------
 
@@ -217,7 +256,12 @@ class Fermenter:
         if temp_f is not None:
             self.vessel.zone("side").temp_c = f_to_c(temp_f)
             self.vessel.zone("cone").temp_c = f_to_c(temp_f)
-        self.state = pitch(self.cfg.wort.fermentable, self.cfg.pitch_g_l)
+        self._set_wort(self.cfg.wort)
+        self.state = pitch(self.wort.fermentable, self.cfg.pitch_g_l)
+
+    def _set_wort(self, wort: Wort) -> None:
+        self.wort = wort
+        self.kinetics = Fermentation(wort.fermentable, self.cfg.params)
 
     def _set_liquid(self, liters: float) -> None:
         self.liquid_l = liters
@@ -227,39 +271,43 @@ class Fermenter:
         side.liquid_kg = liquid * self.cfg.side_fraction
         cone.liquid_kg = liquid - side.liquid_kg
 
-    def receive(self, liters: float, temp_f: float) -> None:
-        """Knockout: wort arrives (oxygenated and pitched in line).
+    def receive(self, liters: float, temp_f: float, plato: float | None = None) -> None:
+        """Knockout: wort arrives (oxygenated and pitched in line), at ``plato``
+        (the recipe's strength when not given).
 
-        The yeast is pitched with the first wort, so the kinetic
-        concentrations hold while the vessel fills; the fluxes scale with
-        the volume in the tank. A second brew tops the vessel up.
+        It mixes by volume with what the vessel holds: heat, sugar, yeast,
+        ethanol, and the batch's age. So a second brew brings its own sugar
+        and yeast, and dilutes what the first has fermented so far.
         """
-        if liters <= 0:
-            return
         new = min(self.liquid_l + liters, self.cfg.volume_l)
-        zones = (self.vessel.zone("side"), self.vessel.zone("cone"))
-        if self.liquid_l <= 0:
-            for z in zones:
-                z.temp_c = f_to_c(temp_f)
-        else:  # mix the arriving wort into each zone
-            frac = (new - self.liquid_l) / new
-            for z in zones:
-                z.temp_c += frac * (f_to_c(temp_f) - z.temp_c)
-        self._set_liquid(new)
+        if new <= self.liquid_l:
+            return
+        recipe = self.cfg.wort
+        og = recipe.og_plato if plato is None else min(max(plato, 0.0), MAX_WORT_PLATO)
+        fresh = pitch(recipe.at(og).fermentable, self.cfg.pitch_g_l)
         if self.state is None:
-            self.state = pitch(self.cfg.wort.fermentable, self.cfg.pitch_g_l)
-            self.age_h = 0.0
+            self.state = fresh
             self.dirty_fill = not self.clean
+        share = (new - self.liquid_l) / new
+        for z in self.vessel.zones:
+            z.temp_c += share * (f_to_c(temp_f) - z.temp_c)
+        self.state = blend(self.state, fresh, share)
+        self.age_h *= 1.0 - share
+        self._set_wort(recipe.at(self.wort.og_plato + share * (og - self.wort.og_plato)))
+        self._set_liquid(new)
 
     def draw(self, liters: float) -> float:
-        """Racking: beer leaves through the racking arm; returns the liters taken."""
+        """Racking: beer leaves through the racking arm; returns the liters taken.
+        The headspace is a constant volume at any fill, so the head does not change."""
         taken = min(max(liters, 0.0), self.liquid_l)
         self._set_liquid(self.liquid_l - taken)
         return taken
 
     def dump(self) -> float:
         """Empty the vessel after racking: the yeast and trub left in the cone go
-        to the drain, and the vessel is open and dirty. Returns the liters dumped."""
+        to the drain, and the vessel is dirty, and open until the next wort (see
+        :meth:`step`). Its head is vented outdoors, so the room gets none of it.
+        Returns the liters dumped."""
         left = self.liquid_l
         self._set_liquid(0.0)
         self.state = None
@@ -324,7 +372,7 @@ class Fermenter:
         """Apparent extract the density meter reads (0 when empty)."""
         if self.state is None:
             return 0.0
-        return self.cfg.wort.gravity(self.state)
+        return self.wort.gravity(self.state)
 
     @property
     def pressure_psia(self) -> float:
@@ -350,6 +398,8 @@ class Fermenter:
         co2_gps = 0.0
         heat_w = 0.0
         if self.state is not None:
+            if self.vessel.mean_temp_c >= YEAST_KILL_C:
+                self.state = killed(self.state)
             t_k = self.vessel.mean_temp_c + 273.15
             r = self.kinetics.rates(self.state, t_k)
             vol = self.liquid_l
@@ -362,6 +412,9 @@ class Fermenter:
             for _ in range(n):
                 self.state = self.kinetics.step(self.state, t_k, sim_h / n)
 
+        flow = glycol_flow(self.env.glycol_psig)
+        for zone in self.vessel.zones:
+            zone.glycol_flow = flow
         jacket_w = self.vessel.step(
             wall_dt_s,
             heat_w,
@@ -373,8 +426,10 @@ class Fermenter:
         self.gas_mol += co2_gps * wall_dt_s / CO2_G_PER_MOL
         self.co2_generated_g += co2_gps * wall_dt_s
         vent_g = 0.0
+        # A setpoint of 0 psia or less holds the valve shut, so an output that
+        # fell to 0 (a stopped OpenPLC) keeps the tank's gas; the PSV is the limit.
         sp = max(self.spund_sp_psia, self.env.ambient_psia)
-        if self.pressure_psia > sp:
+        if self.spund_sp_psia > 0 and self.pressure_psia > sp:
             excess = self.gas_mol - self.mol_at(sp)
             self.gas_mol -= excess
             vent_g = excess * CO2_G_PER_MOL
@@ -391,7 +446,11 @@ class Fermenter:
         )
         self.gas_mol -= psv_g / CO2_G_PER_MOL
         floor = ambient - VACUUM_RELIEF_PSI
-        if self.pressure_psia < floor:  # vacuum relief admits air
+        if self.state is None:
+            # An empty vessel stands open to the room, so its head does not rise as
+            # it warms: plc-cellar takes the vented head for a sign that it is empty.
+            self.gas_mol = self.mol_at(ambient)
+        elif self.pressure_psia < floor:  # vacuum relief admits air
             self.gas_mol = self.mol_at(floor)
         self.co2_vented_g += vent_g + psv_g
         self.fluxes = Fluxes(
@@ -413,13 +472,33 @@ class Cellar:
     fermenters: dict[str, Fermenter]
     bbts: dict[str, BrightTank]
     leaks: list[Leak]
+    #: The fermenter that takes the wort, the brews it has had since it was empty,
+    #: seconds since its first wort, and seconds since the last wort of any knockout.
     knockout_target: str | None
+    fill_brews: int
+    fill_s: float
+    idle_s: float
     #: The transfer the pump is making (the crew sets and clears it).
     transfer: Transfer | None
     #: What the transfer pump moved in the last step, gal/min.
     transfer_gpm: float
     #: Wort that arrived with the fermenter full or none to take it, L.
     knockout_lost_l: float
+    #: The hop port's CO2 purge valve is open (the doser belongs to no vessel).
+    hop_purge: bool
+    #: The dose valve is open, and the fermenters whose hop manifold valve is.
+    hop_dose: bool
+    hop_to: set[str]
+    #: The built-in operator works the knockout inlets and the transfer
+    #: permissive, by plc-cellar's rules. False while a PLC does.
+    built_in: bool
+    #: The permissive relay in the transfer pump's starter, as a PLC set it.
+    permit: bool
+    #: The vessels the CIP line is on (the utilities' swing panel), whether the
+    #: wash returns, and the washes that were verified so far.
+    cip_on: set[str]
+    cip_flow: bool
+    cip_verified: float
 
     def __init__(
         self,
@@ -439,17 +518,34 @@ class Cellar:
         self.bbts = {}
         self.leaks = []
         self.knockout_target = None
+        self.fill_brews = 0
+        self.fill_s = 0.0
+        self.idle_s = 0.0
         self.transfer = None
         self.transfer_gpm = 0.0
         self.knockout_lost_l = 0.0
+        self.hop_purge = False
+        self.hop_dose = False
+        self.hop_to = set()
+        self.built_in = True
+        self.permit = False
+        self.cip_on = set()
+        self.cip_flow = False
+        self.cip_verified = 0.0
         self._knockout_flowing = False
+        self._cip_counted = 0.0
         for unit in units:
             init = (initial or {}).get(unit) or InitialState()
             fv = Fermenter(unit, self.env, cfg, temp_f=init.temp_f)
             if init.phase == "fermenting":
                 fv.fill_and_pitch(init.temp_f)
-                if init.sim_hours > 0:
-                    fv.advance_kinetics(init.sim_hours, init.temp_f)
+                # Beer past the crash age fermented warm before it got to temp_f.
+                warm_h = min(init.sim_hours, AUTO_CRASH_H)
+                if warm_h < init.sim_hours:
+                    fv.advance_kinetics(warm_h, max(init.temp_f, FERMENT_F))
+                    fv.advance_kinetics(init.sim_hours - warm_h, init.temp_f)
+                elif warm_h > 0:
+                    fv.advance_kinetics(warm_h, init.temp_f)
                 if init.dry_hop_lb_per_bbl:
                     fv.dry_hop(init.dry_hop_lb_per_bbl)
             if init.spund_sp_psig is not None:
@@ -470,6 +566,8 @@ class Cellar:
 
     def add_leak(self, unit: str, gps: float, seconds: float) -> None:
         """Start a CO2 release at ``unit`` (scenario event)."""
+        if unit not in self.fermenters and unit not in self.bbts:
+            raise KeyError(f"no vessel {unit}")
         self.leaks.append(Leak(unit=unit, gps=gps, remaining_s=seconds))
 
     def leak_gps(self, unit: str) -> float:
@@ -484,10 +582,13 @@ class Cellar:
 
     def step(self, wall_dt_s: float) -> None:
         """Advance every vessel and the sim clock."""
+        self._wash()
         self._knockout(wall_dt_s)
         self._transfer(wall_dt_s)
-        for fv in self.fermenters.values():
-            fv.step(wall_dt_s, self.tb)
+        self._dose(wall_dt_s)
+        waiting = self.knockout_target if self.awaits_second_brew else None
+        for unit, fv in self.fermenters.items():
+            fv.step(wall_dt_s, REAL_TIME if unit == waiting else self.tb)
         serving = next(
             (u for u, b in self.bbts.items() if b.outlet_open and b.liquid_l > 0), None
         )
@@ -495,6 +596,7 @@ class Cellar:
             bbt.step(
                 wall_dt_s,
                 glycol_f=self.env.glycol_supply_f,
+                glycol_psig=self.env.glycol_psig,
                 ambient_f=self.env.ambient_f,
                 draw_gpm=self.env.beer_draw_gpm if unit == serving else 0.0,
                 supply_psig=self.env.co2_supply_psig,
@@ -505,36 +607,140 @@ class Cellar:
         self.leaks = [lk for lk in self.leaks if lk.remaining_s > 0]
         self.sim_hours += self.tb.kinetic_hours(wall_dt_s)
 
-    def _knockout(self, wall_dt_s: float) -> None:
-        """Route knockout wort to the first empty (or filling) fermenter.
+    @property
+    def filling(self) -> bool:
+        """True while the knockout target holds a brew and can take more wort: not
+        full, not being racked, its first wort not FILL_RESERVE_S ago, and its last
+        brew still to come or not over yet (a knockout that is held goes on in it)."""
+        fv = self.fermenters.get(self.knockout_target or "")
+        racked = self.transfer is not None and self.transfer.src == self.knockout_target
+        return (
+            fv is not None
+            and fv.filled
+            and fv.liquid_l < fv.cfg.volume_l
+            and not racked
+            and self.fill_s < FILL_RESERVE_S
+            and (self.fill_brews < BREWS_PER_FV or self.idle_s < SECOND_BREW_GAP_S)
+        )
 
-        The fermenter is chosen when a knockout starts and keeps the whole of
-        it: wort that arrives once it is full goes to the drain. A brew day's
-        second brew can overfill its fermenter by a barrel or two, and that
-        must not start a batch of its own in the next empty vessel.
+    @property
+    def awaits_second_brew(self) -> bool:
+        """True while the filling fermenter takes wort or can expect more: a brew
+        is in the brewhouse, or was until SECOND_BREW_GAP_S ago. Its kinetics
+        then run in real time. The brewhouse does, and two brews a few hours
+        apart are one batch; at 48x the first would be beer before the second
+        came (DESIGN.md §9.4)."""
+        return self.filling and (
+            self.env.brews_active > 0 or self.idle_s < SECOND_BREW_GAP_S
+        )
+
+    def takes_wort(self, unit: str) -> bool:
+        """True when nothing about the vessel itself speaks against wort: it was
+        cleaned, and the CIP line is not on it (plc-cellar's CEL.KO.XSnn)."""
+        return self.fermenters[unit].clean and unit not in self.cip_on
+
+    def _choose(self) -> str | None:
+        """The built-in operator's fermenter for a knockout, as the batch engine
+        reserves one (batch_engine.js, chooseFv): the one it is filling, up to
+        BREWS_PER_FV brews, or that is empty again, else the first empty one."""
+        target = self.knockout_target
+        if (
+            target is not None
+            and self.takes_wort(target)
+            and (self.filling or not self.fermenters[target].filled)
+        ):
+            return target
+        return next(
+            (u for u, fv in self.fermenters.items() if not fv.filled and self.takes_wort(u)),
+            None,
+        )
+
+    @property
+    def wort_path(self) -> bool:
+        """True while wort from the brewhouse has somewhere to go: a knockout inlet
+        is open, or the built-in operator has a fermenter to open one for."""
+        if self.built_in and not self._knockout_flowing:
+            return self._choose() is not None
+        return any(fv.inlet_open for fv in self.fermenters.values())
+
+    def _knockout(self, wall_dt_s: float) -> None:
+        """Knockout wort goes into the fermenter whose inlet is open.
+
+        The built-in operator opens one when a knockout starts and keeps it open
+        for the whole of it: wort that arrives once the vessel is full goes to the
+        drain. It must not start a batch of its own in the next empty vessel.
         """
         gpm = self.env.knockout_gpm
         starting = gpm > 0 and not self._knockout_flowing
         self._knockout_flowing = gpm > 0
+        self.fill_s += wall_dt_s
+        self.idle_s += wall_dt_s
+        if self.built_in:
+            choice = self._choose() if starting else None
+            for unit, fv in self.fermenters.items():
+                fv.inlet_open = gpm > 0 and (
+                    unit == choice if starting else fv.inlet_open and self.takes_wort(unit)
+                )
         if gpm <= 0:
             return
-        target = self.knockout_target
-        if starting and (
-            target is None
-            or self.fermenters[target].liquid_l >= self.fermenters[target].cfg.volume_l
-        ):
-            target = next(
-                (u for u, fv in self.fermenters.items() if not fv.filled), None
-            )
-            self.knockout_target = target
+        new_brew = starting and self.idle_s >= SECOND_BREW_GAP_S
+        self.idle_s = 0.0
         liters = gpm * LITERS_PER_GAL / 60.0 * wall_dt_s
-        if target is None:
+        inlets = [unit for unit, fv in self.fermenters.items() if fv.inlet_open]
+        if not inlets:
             self.knockout_lost_l += liters
             return
-        fv = self.fermenters[target]
-        room = max(fv.cfg.volume_l - fv.liquid_l, 0.0)
-        fv.receive(min(liters, room), 64.0)
-        self.knockout_lost_l += max(liters - room, 0.0)
+        target = self.knockout_target
+        if target not in inlets:
+            target = inlets[0]
+        if target != self.knockout_target or not self.fermenters[target].filled:
+            self.fill_s, self.fill_brews = 0.0, 1
+        elif new_brew:
+            self.fill_brews += 1
+        self.knockout_target = target
+        for unit in inlets:  # more than one only when somebody forced it
+            fv = self.fermenters[unit]
+            share = liters / len(inlets)
+            room = max(fv.cfg.volume_l - fv.liquid_l, 0.0)
+            fv.receive(min(share, room), self.env.knockout_f, self.env.knockout_plato)
+            self.knockout_lost_l += max(share - room, 0.0)
+
+    def _wash(self) -> None:
+        """A wash through the CIP line: the vessel is not clean while it runs, and
+        clean once the utilities verified it. One that was cut short leaves the
+        vessel for the crew to clean."""
+        verified = self.cip_verified > self._cip_counted
+        self._cip_counted = self.cip_verified
+        for unit in self.cip_on:
+            vessel = self.fermenters.get(unit) or self.bbts.get(unit)
+            if vessel is None:
+                continue
+            if self.cip_flow:
+                vessel.clean = False
+            if verified:
+                vessel.clean = True
+
+    def _dose(self, wall_dt_s: float) -> None:
+        """Hops from the doser's open valve into the fermenter that the manifold
+        leads to. With every manifold valve shut they stay in the doser."""
+        if not self.hop_dose:
+            return
+        beers = [
+            fv for unit, fv in self.fermenters.items() if unit in self.hop_to and fv.liquid_l > 0
+        ]
+        for fv in beers:
+            pounds = HOP_DOSE_LB_PER_S * wall_dt_s / len(beers)
+            fv.dry_hop(pounds / (fv.liquid_l / LITERS_PER_BBL))
+
+    @property
+    def permitted(self) -> bool:
+        """True while the permissive relay lets the transfer pump run: what the PLC
+        set, or the built-in operator's own look at the panel (a route is made, and
+        the CIP line is on neither of its vessels)."""
+        if not self.built_in:
+            return self.permit
+        t = self.transfer
+        return t is not None and not {t.src, t.dst} & self.cip_on
 
     def _transfer(self, wall_dt_s: float) -> None:
         """Move beer along the transfer in progress, at the pump's rate, until
@@ -573,23 +779,31 @@ class Cellar:
     @property
     def co2_vent_gps(self) -> float:
         """CO2 vented into the cellar room, g/s (to the building federate):
-        spunding, every relief valve, and scenario releases."""
+        spunding, every relief valve, the hop-port purge, and scenario releases."""
         fv_vent = sum(
             fv.fluxes.co2_vent_gps + fv.fluxes.psv_gps
             for fv in self.fermenters.values()
         )
         bbt_vent = sum(b.psv.vent_gps for b in self.bbts.values())
-        return fv_vent + bbt_vent + sum(lk.gps for lk in self.leaks)
+        purge = self.hop_purge_slpm / 60.0 / MOLAR_VOLUME_STP_L * CO2_G_PER_MOL
+        return fv_vent + bbt_vent + purge + sum(lk.gps for lk in self.leaks)
+
+    @property
+    def hop_purge_slpm(self) -> float:
+        """CO2 through the hop port's purge valve, standard L/min."""
+        return HOP_PURGE_SLPM if self.hop_purge and self.env.co2_supply_psig > 0 else 0.0
 
     @property
     def co2_draw_slpm(self) -> float:
-        """CO2 drawn from the supply by the bright tanks, standard L/min."""
-        return sum(b.co2_slpm for b in self.bbts.values())
+        """CO2 drawn from the supply by the bright tanks and the hop-port
+        purge, standard L/min."""
+        return sum(b.co2_slpm for b in self.bbts.values()) + self.hop_purge_slpm
 
     @property
     def glycol_load_kw(self) -> float:
         """Heat the jackets put into the glycol loop, kW (to utilities)."""
-        return sum(fv.fluxes.jacket_w for fv in self.fermenters.values()) / 1e3
+        fermenters = sum(fv.fluxes.jacket_w for fv in self.fermenters.values())
+        return (fermenters + sum(b.jacket_w for b in self.bbts.values())) / 1e3
 
 
 class Sensor:

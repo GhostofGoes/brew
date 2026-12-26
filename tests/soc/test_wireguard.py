@@ -7,11 +7,12 @@ import shutil
 import subprocess
 from pathlib import Path
 
+# First: soc_paths puts the directories of the injected scripts on sys.path.
+from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
+
 import cm_wg_watch
 import pytest
 import yaml
-
-from soc_paths import INJECTS, repo  # noqa: F401 (the fixtures are used by name)
 
 DUMP: str = (
     "PRIVATE=\tSERVERPUB=\t51820\toff\n"
@@ -122,28 +123,45 @@ def test_the_log_line_matches_the_wazuh_decoder() -> None:
 
 @pytest.mark.skipif(shutil.which("nft") is None, reason="nft is not installed")
 def test_the_forward_policy_parses() -> None:
-    result = subprocess.run(
-        ["nft", "-c", "-f", str(INJECTS / "wireguard/nftables-wireguard.nft")],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["nft", "-c", "-f", str(INJECTS / "wireguard/nftables-wireguard.nft")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except PermissionError:
+        # The dev container's nft does not start in a container without NET_ADMIN.
+        pytest.skip("nft cannot start here")
     if "Operation not permitted" in result.stderr:
         pytest.skip("nft cannot load rules here")
     assert result.returncode == 0, result.stderr
 
 
 def test_the_forward_policy_pins_the_vendor_to_dmz_jump(repo: Path) -> None:
-    policy = (INJECTS / "wireguard/nftables-wireguard.nft").read_text()
+    """The whole policy, line by line: one accept more, in any place, opens the DMZ to the
+    vendor's tunnel, and the right line is still in the file."""
     wireguard = yaml.safe_load((repo / "topology" / "plant/generated/full/phenix/wireguard.yaml").read_text())
     vendor = next(h for h in wireguard["hosts"] if h["hostname"] == "vendor-ws")
     server = next(h for h in wireguard["hosts"] if h["hostname"] == "dmz-vpn")
     tunnel_address = vendor["metadata"]["interface"]["address"].split("/")[0]
     (client_peer,) = vendor["metadata"]["peers"]
     jump = client_peer["allowed_ips"].split("/")[0]  # what the laptop's AllowedIPs admit: dmz-jump only
-    assert f"ip saddr {tunnel_address} ip daddr {jump} tcp dport 443 accept" in policy
     assert server["metadata"]["peers"][0]["allowed_ips"] == f"{tunnel_address}/32"
-    assert "policy drop" in policy
+    lines = [line.strip() for line in (INJECTS / "wireguard/nftables-wireguard.nft").read_text().splitlines()]
+    assert [line for line in lines if line and not line.startswith("#")] == [
+        "table inet cm_wireguard",
+        "delete table inet cm_wireguard",
+        "table inet cm_wireguard {",
+        "chain forward {",
+        "type filter hook forward priority filter; policy drop;",
+        "ct state established,related accept",
+        f'iifname "wg0" ip saddr {tunnel_address} ip daddr {jump} tcp dport 443 accept',
+        'limit rate 5/second burst 10 packets log prefix "[cm-wg-drop]"',
+        "counter drop",
+        "}",
+        "}",
+    ]
 
 
 def test_once_prints_each_peer(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -158,6 +176,26 @@ def test_once_prints_each_peer(monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
         "peer=AAAAAAAA endpoint=198.51.100.10:51820 handshake_age=30s state=up",
         "peer=BBBBBBBB endpoint=none handshake_age=never state=down",
     ]
+
+
+def test_the_watcher_runs_without_the_interface(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The head office has the watcher and no wg0 when it runs alone. SoH asks for the service
+    there too, so the watcher must wait and not stop."""
+    polls: list[float] = []
+
+    def no_interface(interface: str) -> str:
+        raise subprocess.CalledProcessError(1, ["wg", "show", interface, "dump"])
+
+    def sleep(seconds: float) -> None:
+        polls.append(seconds)
+        if len(polls) == 5:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(cm_wg_watch, "read_dump", no_interface)
+    monkeypatch.setattr(cm_wg_watch.time, "sleep", sleep)
+    with pytest.raises(KeyboardInterrupt):
+        cm_wg_watch.main(["--log", str(tmp_path / "events.log")])
+    assert len(polls) == 5 and not (tmp_path / "events.log").exists()
 
 
 def test_the_event_log_is_rotated(repo: Path) -> None:

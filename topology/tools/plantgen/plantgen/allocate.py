@@ -2,9 +2,12 @@
 
 Conventions (one source, four views of each tag):
 
-- **ot-sim (RIO).** The phenix ot-sim app numbers registers itself, in host
-  device order then device-type point order, from coil 1, discrete input
-  10001, input register 30001, and holding register 40001. ot-sim keys its
+- **ot-sim (RIO).** Registers are numbered in host device order, then
+  device-type point order, from coil 1, discrete input 10001, input register
+  30001, and holding register 40001. The phenix ot-sim app has no setting for a
+  number and counts the points itself, in the order in which phenix hands them
+  to it (alphabetical), so the ``cherrymountain`` app puts these numbers into its
+  config. ot-sim keys its
   register table by that literal number and compares it with the raw PDU
   address, so a client reads input register "30001" with FC4 at PDU
   address 30001 (not 30000, not 0).
@@ -25,14 +28,13 @@ Conventions (one source, four views of each tag):
   (alarm bits, commands) use ``%QX0.0`` upward.
 - **FUXA.** ``memaddress`` area plus a 1-based ``address`` (FUXA subtracts
   one), so ``address = PDU + 1``.
-- **Read-only holding registers.** A holding register another host writes
-  (``written_by``, for example the utility limit the DER gateway sets on the
-  PV inverter) is polled with FC3 into ``%IW``, so ``modbus_master`` never
-  overwrites it. It takes the next ``%IW`` word after the RIO's input
-  registers.
+- **Points another host writes.** A holding register or a coil another host
+  writes (``written_by``, for example the utility limit and the enable the DER
+  gateway sets on the PV inverter) is polled with FC3 into ``%IW`` or with FC1
+  into ``%IX``, so ``modbus_master`` never overwrites it. It takes the next word
+  after the RIO's input registers, or the next bit after its discrete inputs.
 - **BACnet.** Objects are numbered from 1 per object type, in host device
-  order then point order (the same rule the phenix app applies to Modbus
-  registers), and addressed in FUXA as ``<type number>-<instance>`` with
+  order then point order (the same rule as for Modbus registers), and addressed in FUXA as ``<type number>-<instance>`` with
   ``memaddress`` set to the remote device instance.
 """
 
@@ -62,8 +64,10 @@ SPACE_FOR_TYPE: dict[str, str] = {
 }
 #: modbus_master function codes per RIO space (read or write).
 MASTER_FC: dict[str, int] = {"coil": 15, "discrete": 2, "input": 4, "holding": 16}
-#: modbus_master function code for holding registers the PLC only reads.
-READ_HOLDING_FC: int = 3
+#: modbus_master function code for a point the PLC only reads because another host
+#: writes it, and the PLC's own space that it lands in.
+READ_ONLY_FC: dict[str, int] = {"coil": 1, "holding": 3}
+READ_ONLY_SPACE: dict[str, str] = {"coil": "discrete", "holding": "input"}
 #: IEC area/size for RIO-mapped I/O per space.
 IO_IEC: dict[str, tuple[str, str]] = {
     "coil": ("Q", "X"),
@@ -230,7 +234,7 @@ class RioRegister(BaseModel):
     device: Device
     point: str
     tag: Tag | None
-    read_only: bool = False  # holding register the PLC polls with FC3
+    read_only: bool = False  # another host writes it: polled with FC1 or FC3
 
 
 class BacnetObject(BaseModel):
@@ -284,9 +288,9 @@ class TagAddress(BaseModel):
     @property
     def master_fc(self) -> int | None:
         """modbus_master function code used for this RIO point."""
-        if self.tag.written_by:
-            return READ_HOLDING_FC
-        return MASTER_FC[self.rio_space] if self.rio_space else None
+        if self.rio_space is None:
+            return None
+        return (READ_ONLY_FC if self.tag.written_by else MASTER_FC)[self.rio_space]
 
 
 class PeerRead(BaseModel):
@@ -323,20 +327,24 @@ def rio_devices(plant: Plant, rio: str) -> list[Device]:
 def master_blocks(alloc: Allocation, rio: str) -> list[MasterBlock]:
     """The modbus_master io_points of one RIO, in space order.
 
-    Each space is one block, except that holding registers split into runs
-    the PLC writes (FC16 from ``%QW``) and runs it only reads (FC3 into
-    ``%IW``). A run breaks where the register or the IEC index is not
-    consecutive.
+    Each space is one block, except that coils and holding registers split into
+    runs the PLC writes (FC15 from ``%QX``, FC16 from ``%QW``) and runs it only
+    reads (FC1 into ``%IX``, FC3 into ``%IW``). A run breaks where the register or
+    the IEC index is not consecutive.
     """
     blocks: list[MasterBlock] = []
     for space in ("discrete", "input", "coil", "holding"):
         regs = sorted(
-            (r for r in alloc.rio_registers[rio] if r.space == space and r.tag),
-            key=lambda r: r.address,
+            (
+                (r, r.tag)
+                for r in alloc.rio_registers[rio]
+                if r.space == space and r.tag
+            ),
+            key=lambda pair: pair[0].address,
         )
-        for reg in regs:
-            fc = READ_HOLDING_FC if reg.read_only else MASTER_FC[space]
-            iec = alloc.tags[reg.tag.name].plc_iec  # type: ignore[union-attr]
+        for reg, tag in regs:
+            fc = (READ_ONLY_FC if reg.read_only else MASTER_FC)[space]
+            iec = alloc.tags[tag.name].plc_iec
             last = blocks[-1] if blocks else None
             if (
                 last is not None
@@ -361,7 +369,7 @@ def allocate(plant: Plant) -> Allocation:
     alloc = Allocation()
     bound = {(t.device.name, t.point): t for t in plant.tags if t.device}
 
-    # 1. ot-sim literal registers, replicating the phenix app's numbering.
+    # 1. ot-sim literal registers, in device order, then point order.
     modbus_rios = {d.rio for d in plant.devices if d.protocol == "modbus"}
     for rio in sorted(modbus_rios, key=_order(plant)):
         counters = dict(OTSIM_BASE)
@@ -424,8 +432,7 @@ def allocate(plant: Plant) -> Allocation:
                 for reg in alloc.rio_registers.get(rio, []):
                     if reg.space != space:
                         continue
-                    # A read-only holding register is read into %IW.
-                    target = "input" if reg.read_only else space
+                    target = READ_ONLY_SPACE[space] if reg.read_only else space
                     area, size = IO_IEC[target]
                     iec = IecAddress(area=area, size=size, index=next_io[target])
                     next_io[target] += 1

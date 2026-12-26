@@ -77,6 +77,10 @@ spec:
       dst: /etc/systemd/system/cm-wazuh-provision.service
       permissions: '0644'
       src: /phenix/injects/${BRANCH_NAME}/wazuh/cm-wazuh-provision.service
+    - description: Wazuh settings (the time zone of the vendor's approved window)
+      dst: /etc/default/cm-wazuh
+      permissions: '0644'
+      src: /phenix/injects/${BRANCH_NAME}/wazuh/cm-wazuh.env
     - description: set up and start the Wazuh stack
       dst: /etc/phenix/startup/65-wazuh.sh
       permissions: '0755'
@@ -129,6 +133,10 @@ spec:
       dst: /opt/cherrymountain/malcolm/malcolm-config-slim.yaml
       permissions: '0644'
       src: /phenix/injects/${BRANCH_NAME}/malcolm/malcolm-config-slim.yaml
+    - description: settings on top of a profile's when sensors of other sites send to Malcolm
+      dst: /opt/cherrymountain/malcolm/malcolm-config-sensors.yaml
+      permissions: '0644'
+      src: /phenix/injects/${BRANCH_NAME}/malcolm/malcolm-config-sensors.yaml
     - description: Suricata rules of the baseline detections (sids 9000110 to 9000199)
       dst: /opt/cherrymountain/malcolm/cherrymountain.rules
       permissions: '0644'
@@ -274,9 +282,12 @@ spec:
         type: ethernet
         vlan: SOC
     type: VirtualMachine
-  # Not a cm-* image: kali-purple.qc2 comes from sandialabs/sceptre-phenix-images
-  # (make kali-purple-bundle && make kali-purple PARSEUS_OFFLINE=1; the range has no
-  # internet, and without the bundle parseus's first-boot install retries for ever).
+  # Not a cm-* image: kali-purple.qc2 comes from sandialabs/sceptre-phenix-images, at
+  # its release v2026.12.03, because the later recipe adds Malcolm and needs more
+  # cores and memory (make kali-purple-bundle && make kali-purple PARSEUS_OFFLINE=1;
+  # the range has no internet, and without the bundle parseus's first-boot install
+  # retries for ever). parseus itself is not pinned, on purpose: a build takes its
+  # newest version.
   # It has the SOC's reach and no more: Malcolm and Wazuh on its VLAN, time and names
   # from ot-svc, and no conduit into the plant's zones (DESIGN.md 14).
   - general:

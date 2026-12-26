@@ -15,7 +15,8 @@ Each spike writes a go/no-go decision into the **Result** section of its own
 README. Every spike has its decision, and the phases they unblocked are built
 ([DESIGN.md §18](../docs/DESIGN.md)). A kit stays here while it is the only runnable
 proof of its answer or the spike workflow still runs it; the others are under
-[Retired kits](#retired-kits).
+[Retired kits](#retired-kits). The kits of the multi-site variant are under
+[Multi-site spikes](#multi-site-spikes).
 
 | Spike | Question | Unblocks | Est. time | Status |
 |---|---|---|---|---|
@@ -24,7 +25,7 @@ proof of its answer or the spike workflow still runs it; the others are under
 | [bacnet](bacnet/README.md) | Can a BACnet device answer ReadProperty on device 3003 and be read by FUXA `node-bacnet`? | BACnet module scope or bennu `hvac` fallback (§8.1, §15.2) | 4-6 h | pass |
 | [malcolm](malcolm/README.md) | Does Malcolm fit on the host, does it capture through the mirror app's `setupOVS`, and does a pcap in `pcap/upload` reach OpenSearch as Zeek logs and Suricata alerts? | Malcolm profile and `lite` variant (§14) | 3-4 h | pass (Zeek and Suricata fit; the upload hand-off works with four setup fixes; mirror needs two fixes) |
 | [vyos-ipsec](vyos-ipsec/README.md) | Does phenix's `vyatta.tmpl` IPsec block commit on VyOS 1.5, and does DNP3 cross the tunnel? | Patch phenix or push IPsec via cc (§10.3, §19) | 2-3 h | pass (as is; rolling build) |
-| [autotunnel](autotunnel/README.md) | Can the host reach white-cell services through `phenix/startup-autotunnel` with the unique port plan, including for an experiment started by the phenix CLI? | Annotations in §15.3 | 1-2 h | pass (host ports are random; a CLI-started experiment gets its tunnels) |
+| [autotunnel](autotunnel/README.md) | Can the host reach white-cell services through `phenix/startup-autotunnel` with the unique port plan, including for an experiment started by the phenix CLI? | Annotations in §15.3 | 1-2 h | pass (host ports are random; a CLI-started experiment gets its tunnels, with the loop that the fork had then) |
 | [serial](serial/README.md) (stretch) | Does ot-sim Modbus RTU work over the phenix serial app (and over phenix PR 130's QEMU-socket serial app)? | `serial` app scope (§15.2) | 2-3 h | pass (ot-sim's own RTU works on the current app; PR 130 works until a VM is redeployed) |
 | [bbmd](bbmd/README.md) | Do BACpypes3 BBMDs let a real FUXA's broadcast Who-Is find BAS device 3003 across the VyOS OT firewall, and is the BAS-to-OPS BBMD rule needed? | BACnet conduit rules and BBMD nodes (§10.3, §11) | 2-3 h | pass (real FUXA reads 3003; rule 3 only for unsolicited I-Ams; `broadcastAddress` removes the BBMDs) |
 | [thehive](thehive/README.md) | Should the SOC add a case-management tool next to Wazuh and Malcolm, and is it TheHive? | A fourth SOC VM and the Wazuh-to-cases path (§11, §14, §20) | 1 day | no to TheHive (license fails §2/§20); conditional go for DFIR-IRIS 2.4 as optional `soc-ir` in `full`, deferred to future work (§18) |
@@ -36,17 +37,44 @@ proof of its answer or the spike workflow still runs it; the others are under
 | Real FUXA through the BBMDs | go: FUXA 1.3.5 reads 3003 behind the stateful ACL on VyOS and Linux routers; FUXA's Who-Is follows its `broadcastAddress` property | [42540790499](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/42540790499) (VyOS), [42543352420](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/42543352420) (netns) |
 | Rule 3 (broadcast I-Am) | needed only for unsolicited I-Ams (hit 2 to 5 packets); a Who-Is answer passes on the established rule | same runs |
 | Malcolm hand-off | fixed: missing `zeek/custom/__load__.zeek`, hidden logs, ZeroMQ subscribe race, sid clash; Zeek and Suricata reach OpenSearch in 142 s, 8.4 GiB of containers | [42547389340](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/42547389340) |
-| CLI-started autotunnel | go: tunnels appear and survive a `phenix ui` restart | [42540790499](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/42540790499) |
+| CLI-started autotunnel | go: tunnels appear and survive a `phenix ui` restart, with the loop that the fork had then | [42540790499](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/42540790499) |
 | ot-sim RTU over serial | go: ot-sim supports RTU natively; 0 errors in about 680 polls; PR 130's serial app also carries it but its link does not survive a VM redeploy | [42543352420](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/42543352420), [42545422322](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/42545422322), [42547389340](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/42547389340) |
 
 The workflow's `serial-pr130` job (spike name `serial-pr130`) applies
-`serial/pr130-serial.patch` to the fork's phenix; it is part of the default set.
+`serial/pr130-serial.patch` to the fork's phenix. The patch does not apply to the
+current head of the fork, so the job is not part of the default set
+([serial/README.md](serial/README.md) says which commits it fits).
+
+## Multi-site spikes
+
+These kits are not Phase 0 spikes. They support the options of the plan for a
+variant with four breweries and a head office
+([docs/multisite/PLANS.md](../docs/multisite/PLANS.md)). All of them but the VyOS
+one ran in a container with no VM. The VyOS one is the job `wan-bgp-vyos` of the
+spike workflow, which boots VyOS routers under phenix and minimega. Each kit keeps
+the summary of its last run in its own `evidence/` directory.
+
+| Spike | Question | Unblocks | Status |
+|---|---|---|---|
+| [wan-bgp](wan-bgp/README.md) | Can four sites keep a VPN to their head office over a mock internet of BGP networks when an uplink or a whole ISP fails? | The WAN of the multi-site variant, and how a site ties a tunnel to an uplink | pass (namespaces with FRR and wireguard-go; 30 of 30 checks) |
+| [wan-bgp on VyOS](wan-bgp/README.md#the-same-wan-on-vyos-routers) | Does a VyOS router take that design from phenix at first boot, and behave as the lab did, with WireGuard and with route-based IPsec? | Where the tunnels and BGP run at a site, how they get their configuration, and which tunnel | pass in CI (four VyOS routers; 56 of 56 checks in each of the three jobs of run 42; run 43 passed with the routing as a `bgp` block) |
+| [multisite-stamp](multisite-stamp/README.md) | Can the plant be stamped out as four sites in one experiment? What does each site mix cost, and how does it sit on a cluster? | How to generate and size the multi-site variant, and how to place it on nodes | pass (plantgen needed one changed line; no VM ran). It does not run on the current plantgen |
+| [site-profiles](site-profiles/README.md) | Can the generator make four sites that differ in size and in how their networks are cut? Do they fit in one experiment, and what do they cost? | What each site is, how to describe a site to the generator, and where each site runs | pass (all four generated after three kinds of edit to the plant file; no VM ran). It does not run on the current plantgen, which writes the sites itself |
+| [site-brokers](site-brokers/README.md) | Can each site run its own HELICS federation, with its own broker and the same federate and topic names? | How the fleet runs its simulations, and what the app must change to start a broker at each site | pass (go, on two conditions: the network must keep the sites apart, and a site restarts as a whole; no VM ran). It passed again on 2026-12-26 with the simulation of that day |
+
+`wan-bgp/patches/` holds two changes to phenix's `vrouter` app: a `config` list of
+VyOS commands, and a `bgp` block. Both are the draft pull request
+[GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27).
+The `wan-bgp-vyos` job applies `vrouter-bgp.brew.patch`, the code of that pull
+request for the fork's branch `brew`, before it builds phenix. The other three
+files are records of the earlier runs. They fit sceptre-phenix `main` at `86fd732`
+and the fork's `ci-e2e-minimega` at `afbcba7`, and they do not apply to `brew`.
 
 ## Retired kits
 
 These kits were removed once the range's own code and tests replaced them. Their
 decisions and measurements are in DESIGN.md, and the kits themselves are in the
-history of this repository (last present in commit `9cf6dea`).
+history of this repository (last present in commit `543293a1`).
 
 | Spike | Decision | Replaced by |
 |---|---|---|

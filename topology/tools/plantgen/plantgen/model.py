@@ -11,12 +11,15 @@ Two layers of models:
 from __future__ import annotations
 
 import copy
+import datetime as dt
+import ipaddress
 import re
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 import yaml
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -149,27 +152,29 @@ class Site(Strict):
 class FederateOutput(Strict):
     """A federate publication that is not a remote I/O point.
 
-    ``variants`` limits the output to those variants (default: all).
+    ``in_slice: false`` leaves the output out of a variant that is a slice
+    (``VariantSpec.slice``).
     """
 
     key: str
     type: Literal["double", "boolean", "string"]
     units: str | None = None
     desc: str = ""
-    variants: list[str] | None = None
+    in_slice: bool = True
 
 
 class FederateInput(Strict):
     """A subscription to another federate, with a default when it is absent.
 
-    ``variants`` limits the input to those variants (default: all).
+    ``in_slice: false`` leaves the input out of a variant that is a slice
+    (``VariantSpec.slice``).
     """
 
     key: str
     type: Literal["double", "boolean", "string"]
     units: str | None = None
     default: float
-    variants: list[str] | None = None
+    in_slice: bool = True
 
 
 class UnitOutput(Strict):
@@ -230,8 +235,9 @@ class PointSpec(Strict):
     """One point of an ot-sim device type.
 
     ``signed`` points are int16 registers (two's complement) instead of uint16.
-    ``written_by`` names the host that writes a holding register (for example
-    the DER gateway); the owning PLC then only reads it (FC3 into ``%IW``).
+    ``written_by`` names the host that writes a holding register or a coil (for
+    example the DER gateway); the owning PLC then only reads it (FC3 into
+    ``%IW``, FC1 into ``%IX``).
     ``bacnet`` makes the point a BACnet object instead of a Modbus register.
     """
 
@@ -243,8 +249,8 @@ class PointSpec(Strict):
 
     @model_validator(mode="after")
     def _check(self) -> PointSpec:
-        if self.written_by and self.type != "analog-read-write":
-            raise ValueError("written_by applies to analog-read-write points only")
+        if self.written_by and not self.type.endswith("-read-write"):
+            raise ValueError("written_by applies to points a host can write only")
         if self.bacnet:
             allowed = BACNET_OBJECTS[self.bacnet.object_type][0]
             if self.type not in allowed:
@@ -256,11 +262,28 @@ class PointSpec(Strict):
         return self
 
 
+def _ipv4(kind: type[ipaddress.IPv4Network | ipaddress.IPv4Interface]) -> AfterValidator:
+    """Refuse a text that is no IPv4 network, or no address with a prefix length."""
+
+    def check(text: str) -> str:
+        if "/" not in text:
+            raise ValueError(f"{text!r} has no prefix length")
+        kind(text)
+        return text
+
+    return AfterValidator(check)
+
+
+#: A network (``10.20.30.0/24``), and an address in one (``10.20.30.11/24``).
+type Subnet = Annotated[str, _ipv4(ipaddress.IPv4Network)]
+type Address = Annotated[str, _ipv4(ipaddress.IPv4Interface)]
+
+
 class Interface(Strict):
     """A host NIC: VLAN alias and CIDR address."""
 
     vlan: str
-    ip: str
+    ip: Address
 
 
 class ModbusEndpoint(Strict):
@@ -288,10 +311,17 @@ class Dnp3Endpoint(Strict):
 
 
 class FuxaSource(Strict):
-    """A device a FUXA instance polls, and which of its tags (fnmatch)."""
+    """A device a FUXA instance polls, and which of its tags (fnmatch).
+
+    ``write`` lets the instance write the BACnet objects of the device. The
+    BAS front end (``app.role: bas``) writes all of its devices without it. A
+    process SCADA needs it where a site has no BAS front end and the one SCADA
+    host operates the building, too.
+    """
 
     host: str
     tags: list[str] = Field(default_factory=lambda: ["*"])
+    write: bool = False
 
 
 class HostSpec(Strict):
@@ -333,10 +363,22 @@ class AlarmSpec(Rationale):
     ``state`` alarms are active while the tag equals ``limit`` (1 or 0 for a
     bit, an enumeration value such as PackML Held = 11 for a word).
     ``suppress`` names a bit tag (same unit or full name) that suppresses the
-    alarm while it is 0, for state-based suppression (ISA-18.2).
+    alarm while it is 0, for state-based suppression (ISA-18.2). ``setpoint``
+    names the tag that a ``deviation`` alarm compares with, in the same way. A
+    ``high`` alarm that has one follows it: it is active while the value is more
+    than ``limit`` above the setpoint, whatever an operator set.
+
+    ``approach`` is for the deviation of a value that a batch moves, such as the
+    temperature of a tank that gets warm beer: the delay starts over each time the
+    value has come this many units nearer to its setpoint, so the alarm waits while
+    the tank cools at ``approach`` / ``delay`` or faster, and not longer. ``fill``
+    names the vessel's level tag (same unit): the delay also starts over while it
+    goes up.
     """
 
     kind: AlarmKind
+    #: The words of the alarm list. Default: the tag's description and the kind.
+    text: str | None = None
     limit: float | None = None
     delay: str | float = 0.0
     setpoint: str | None = None
@@ -349,6 +391,8 @@ class AlarmSpec(Rationale):
     deadband: float | None = None
     #: Off-delay: the alarm stays active this long after the condition clears.
     off_delay: str | float = 0.0
+    approach: float | None = None
+    fill: str | None = None
 
 
 class TagSpec(Strict):
@@ -445,8 +489,32 @@ class InitialStateSpec(Strict):
     temp_f: float = 66.0
     dry_hop_lb_per_bbl: float = 0.0
     spund_sp_psig: float | None = None
-    level_pct: float | None = None
-    co2_vol: float | None = None
+    level_pct: float | None = Field(default=None, ge=0, le=100)
+    co2_vol: float | None = Field(default=None, ge=0)
+
+
+def _vessel_states(states: dict[str, InitialStateSpec]) -> dict[str, InitialStateSpec]:
+    """Refuse what the simulation ignores: a field or a phase of the other kind of vessel.
+
+    A fermenter that has beer starts full, with the CO2 of its fermentation, and a bright
+    tank has no fermentation.
+    """
+    for unit, own in states.items():
+        if unit.startswith("BBT"):
+            kind, idle = "bright tank", {"sim_hours", "dry_hop_lb_per_bbl", "spund_sp_psig"}
+            phases = {"empty", "carbonating", "serving"}
+        else:
+            kind, idle, phases = "fermenter", {"level_pct", "co2_vol"}, {"empty", "fermenting"}
+        # A dumped model names every field, so the values count and not the fields that are set.
+        for field in sorted(idle & own.model_dump(exclude_defaults=True).keys()):
+            raise ValueError(f"{unit}: {field} has no effect on a {kind}")
+        if own.phase not in phases:
+            raise ValueError(f"{unit}: a {kind} is never {own.phase}")
+    return states
+
+
+#: Vessel -> its state at the start.
+type VesselStates = Annotated[dict[str, InitialStateSpec], AfterValidator(_vessel_states)]
 
 
 class SimSpec(Strict):
@@ -455,14 +523,21 @@ class SimSpec(Strict):
     compression: float = 48.0
     noise: bool = True
     seed: int = 0
-    initial_state: dict[str, InitialStateSpec] = Field(default_factory=dict)
+    initial_state: VesselStates = Field(default_factory=dict)
 
 
 class NtpSource(Strict):
-    """An NTP source host and interface."""
+    """An NTP source host and interface.
+
+    ``address`` is for a server that is not a host of the variant. phenix's
+    ntp app looks a source up by its hostname, and gives the client the
+    default source when the topology has no such node. With an address, it
+    takes the address as it is (sceptre-phenix, src/go/app/ntp.go).
+    """
 
     hostname: str
     interface: str
+    address: str | None = None
 
 
 class NtpHost(Strict):
@@ -477,19 +552,35 @@ class NtpSpec(Strict):
     """ntp app (app mode) for a variant.
 
     A host's entry is ``hosts[name]`` if present, else ``roles[role]``.
+    ``external`` names the time servers that are not hosts of the variant. A
+    site of the fleet has one: its edge follows a server of the internet. A
+    client can name such a server as its ``source``. ``other_nodes`` are the
+    nodes of the topology that the plant does not describe (a site's sensor):
+    the app runs in app mode, so its block must list every node.
     """
 
     default_source: NtpSource
     hosts: dict[str, NtpHost] = Field(default_factory=dict)
     roles: dict[str, NtpHost] = Field(default_factory=dict)
+    external: list[str] = Field(default_factory=list)
+    other_nodes: dict[str, NtpHost] = Field(default_factory=dict)
 
 
 class ClockSpec(Strict):
     """Simulation clock (DESIGN.md §9.4): ISO 8601 start with UTC offset."""
 
     start: str
-    timezone: str = "America/Denver"
     speedup: float = Field(default=1.0, ge=1.0)
+
+    @field_validator("start")
+    @classmethod
+    def _has_an_offset(cls, value: str) -> str:
+        """The shifts and the tariff follow the start's local time. Without an
+        offset the sun and the clock's epoch would follow the guest's time zone,
+        UTC, hours away from them."""
+        if dt.datetime.fromisoformat(value).utcoffset() is None:
+            raise ValueError(f"clock.start needs a UTC offset, for example {value}-06:00")
+        return value
 
 
 class VariantSpec(Strict):
@@ -499,10 +590,13 @@ class VariantSpec(Strict):
     an area that is not listed keeps all its units. ``federate_sim`` passes
     per-federate model settings through to helics.json (the cellar uses
     ``sim``). ``soh``, ``wireguard``, and ``scorch`` turn on the app blocks
-    and lists of the same names.
+    and lists of the same names. ``slice`` marks a variant that keeps only a
+    part of the plant (ci keeps the fermentation cell): it does not get the
+    federate inputs and outputs that say ``in_slice: false``.
     """
 
     description: str = ""
+    slice: bool = False
     areas: list[str]
     units: dict[str, list[str]] = Field(default_factory=dict)
     federates: list[str]
@@ -524,7 +618,7 @@ class VariantSpec(Strict):
 class Network(Strict):
     """A VLAN alias: subnet and router. ``gateway`` None means unrouted."""
 
-    subnet: str
+    subnet: Subnet
     gateway: str | None = None
 
 
@@ -581,8 +675,8 @@ class WireguardSpec(Strict):
 
     server: str
     client: str
-    server_address: str
-    client_address: str
+    server_address: Address
+    client_address: Address
     listen_port: int = 51820
     endpoint: str
     client_allowed_ips: list[str]
@@ -689,6 +783,7 @@ class Alarm(BaseModel):
     name: str  # alarm bit tag name
     source: str  # monitored tag name
     kind: AlarmKind
+    text: str  # its words in the alarm list
     limit: float
     delay_s: float
     priority: str
@@ -701,6 +796,8 @@ class Alarm(BaseModel):
     has_bit: bool = True
     deadband: float = 0.0
     off_delay_s: float = 0.0
+    approach: float | None = None
+    fill: str | None = None
 
 
 class Tag(BaseModel):
@@ -775,6 +872,11 @@ class Plant(BaseModel):
     federates: dict[str, FederateSpec]
     #: (area id, unit) of every unit in the variant, in plant.yaml order.
     units: list[tuple[str, UnitSpec]] = Field(default_factory=list)
+    #: The code of the site when the plant is a site of the fleet
+    #: (plantgen.fleet), else None.
+    site: str | None = None
+    #: The site's short name for its screens (`SiteSpec.name`), else None.
+    site_name: str | None = None
 
     @property
     def alarms(self) -> list[Alarm]:
@@ -816,10 +918,34 @@ class Plant(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+#: libyaml's loader reads ``plant.yaml`` several times faster than the pure Python
+#: one, and gives the same document. A PyYAML built without libyaml has no
+#: CSafeLoader.
+_YAML_LOADER: Any = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def load_yaml(text: str) -> Any:
+    """What ``yaml.safe_load`` returns for the text, or its ``yaml.YAMLError``."""
+    return yaml.load(text, Loader=_YAML_LOADER)
+
+
+def read_yaml(path: Path) -> Any:
+    """The YAML file as data. A file that cannot be read, that is not UTF-8 or not YAML, or
+    that is no mapping (an empty one) is a PlantError of one line that starts with its name."""
+    try:
+        data = load_yaml(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        # The loader gets text, so it calls each file the same.
+        text = " ".join(str(exc).split()).replace('in "<unicode string>", ', "at ")
+        raise PlantError(f"{path.name}: {text}") from exc
+    if not isinstance(data, dict):
+        raise PlantError(f"{path.name}: it has no keys")
+    return data
+
+
 def load_file(path: Path) -> PlantFile:
     """Read and validate ``plant.yaml``."""
-    with path.open(encoding="utf-8") as fh:
-        data = yaml.safe_load(fh)
+    data = read_yaml(path)
     try:
         return PlantFile.model_validate(data)
     except ValidationError as exc:
@@ -1000,6 +1126,15 @@ def _tag(
     )
 
 
+def _full_name(tag: Tag, name: str | None) -> str | None:
+    """The full name of a tag that an alarm of ``tag`` refers to."""
+    if name and name.count(".") == 1:  # INSTR.ATTR in the same unit
+        return f"{tag.area}.{tag.unit}.{name}"
+    if name and name.count(".") == 2:  # UNIT.INSTR.ATTR in the area
+        return f"{tag.area}.{name}"
+    return name or None
+
+
 def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
     merged: dict[str, Any] = {}
     if spec.rationale is not None:
@@ -1007,16 +1142,11 @@ def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
             raise PlantError(f"{tag.name}: unknown rationale {spec.rationale!r}")
         merged.update(library[spec.rationale].model_dump(exclude_none=True))
     merged.update(spec.model_dump(exclude_none=True, exclude={"rationale"}))
-    setpoint = merged.get("setpoint")
-    suppress = merged.get("suppress")
-    if suppress and suppress.count(".") == 1:  # INSTR.ATTR in the same unit
-        suppress = f"{tag.area}.{tag.unit}.{suppress}"
-    elif suppress and suppress.count(".") == 2:  # UNIT.INSTR.ATTR in the area
-        suppress = f"{tag.area}.{suppress}"
     return Alarm(
         name=f"{tag.area}.{tag.unit}.{tag.instrument}.ALM_{spec.kind.upper()}",
         source=tag.name,
         kind=spec.kind,
+        text=spec.text or f"{tag.desc}: {spec.kind} alarm",
         limit=float(merged.get("limit", "nan")),
         delay_s=parse_duration(merged.get("delay", 0)),
         priority=str(merged.get("priority", "")),
@@ -1024,11 +1154,13 @@ def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
         consequence=str(merged.get("consequence", "")).strip(),
         action=str(merged.get("action", "")).strip(),
         response_time_s=parse_duration(merged.get("response_time", 0)),
-        setpoint=f"{tag.area}.{tag.unit}.{setpoint}" if setpoint else None,
-        suppress=suppress,
+        setpoint=_full_name(tag, merged.get("setpoint")),
+        suppress=_full_name(tag, merged.get("suppress")),
         has_bit=tag.plc is not None,
         deadband=_deadband(tag, spec),
         off_delay_s=parse_duration(merged.get("off_delay", 0)),
+        approach=spec.approach,
+        fill=f"{tag.area}.{tag.unit}.{spec.fill}" if spec.fill else None,
     )
 
 
@@ -1039,7 +1171,7 @@ def _deadband(tag: Tag, spec: AlarmSpec) -> float:
         if spec.deadband:
             raise PlantError(f"{tag.name}: a state alarm has no deadband")
         return 0.0
-    step: float = 10.0 ** -tag.scaling
+    step: float = 10.0**-tag.scaling
     if spec.deadband is not None:
         if spec.deadband < 0:
             raise PlantError(f"{tag.name}: alarm deadband must not be negative")
@@ -1064,7 +1196,7 @@ def _alarm_tag(tag: Tag, alarm: Alarm) -> Tag:
         unit=tag.unit,
         instrument=tag.instrument,
         attr=f"ALM_{alarm.kind.upper()}",
-        desc=f"{tag.desc}: {alarm.kind} alarm ({alarm.priority})",
+        desc=f"{alarm.text} ({alarm.priority})",
         type="binary-read",
         plc=tag.plc,
         generated=True,

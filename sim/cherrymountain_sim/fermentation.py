@@ -45,6 +45,9 @@ from pydantic import BaseModel, ConfigDict
 CO2_PER_ETHANOL: float = 44.01 / 46.07
 #: Heat of fermentation per kg of extract consumed (COBEM 2009).
 HEAT_KJ_PER_KG_EXTRACT: float = 586.6
+#: Wort or beer this hot kills its yeast at once, °C (a simplification: brewing
+#: yeast stops growing near 40 °C and dies within minutes above 50 °C).
+YEAST_KILL_C: float = 40.0
 #: Density of water at 20 °C, g/L.
 WATER_G_PER_L: float = 998.2
 #: Density of ethanol at 20 °C, g/L.
@@ -84,7 +87,7 @@ class KineticParams(Frozen):
     temp_shift_k: float = 0.0  # ale adaptation shift (see module docstring)
     t_min_k: float = 281.15  # validated range, 8 °C
     t_max_k: float = 297.15  # validated range, 24 °C
-    # Hop creep (DESIGN.md §9.3): no published constants, so these are tuned.
+    # Hop creep (DESIGN.md §9.3): no published constants were found, so these are tuned.
     hop_creep_k_ref: float = 0.02  # 1/h at hop_creep_t_ref_k
     hop_creep_t_ref_k: float = 292.04  # 66 °F
     hop_creep_q10: float = 2.0
@@ -137,6 +140,23 @@ def pitch(sugar_g_l: float, biomass_g_l: float = 4.0) -> FermentState:
     )
 
 
+def blend(a: FermentState, b: FermentState, share: float) -> FermentState:
+    """``a`` with ``b`` mixed in, ``b`` being ``share`` (0-1) of the mix by volume."""
+    return a.model_copy(
+        update={
+            n: getattr(a, n) + share * (getattr(b, n) - getattr(a, n))
+            for n in (*_STATE_FIELDS, "residual_offset")
+        }
+    )
+
+
+def killed(st: FermentState) -> FermentState:
+    """``st`` with all of its yeast dead (:data:`YEAST_KILL_C`)."""
+    return st.model_copy(
+        update={"x_lag": 0.0, "x_act": 0.0, "x_dead": st.x_suspended}
+    )
+
+
 class Rates(Frozen):
     """Time derivatives (per hour) of the state variables."""
 
@@ -166,7 +186,7 @@ class Fermentation:
     p: KineticParams
 
     def __init__(self, s0: float, params: KineticParams = ALE) -> None:
-        self.s0 = s0
+        self.s0 = max(s0, 1e-6)  # water has no sugar; the terms divide by it
         self.p = params
 
     def rates(self, st: FermentState, t_k: float) -> Rates:
@@ -277,6 +297,10 @@ class Wort(Frozen):
     og_plato: float = 16.1
     fg_plato: float = 3.1
 
+    def at(self, og_plato: float) -> Wort:
+        """A stronger or weaker wort of the same fermentability."""
+        return Wort(og_plato=og_plato, fg_plato=self.fg_plato * og_plato / self.og_plato)
+
     @property
     def total_extract(self) -> float:
         """Total extract, g/L."""
@@ -321,6 +345,13 @@ class Wort(Frozen):
     def abv(ethanol: float) -> float:
         """Alcohol by volume (%) from ethanol concentration (g/L)."""
         return 100.0 * ethanol / ETHANOL_G_PER_L
+
+    def abv_by_gravity(self, plato: float) -> float:
+        """Alcohol by volume (%) of this wort fermented down to ``plato`` apparent
+        extract, by Balling's formula: what a brewery works out for the label."""
+        real = 0.1808 * self.og_plato + 0.8192 * plato
+        abw = (self.og_plato - real) / (2.0665 - 0.010665 * self.og_plato)
+        return self.abv(abw / 100.0 * sg_from_plato(plato) * WATER_G_PER_L)
 
 
 def _sg_ethanol(abw: float) -> float:

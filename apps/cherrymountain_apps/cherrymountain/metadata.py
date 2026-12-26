@@ -14,7 +14,8 @@ strict mode, so ``"false"`` is not a bool and ``"502"`` is not a port.
 from __future__ import annotations
 
 import re
-from typing import Annotated, Any, ClassVar, Literal
+from collections.abc import Callable
+from typing import Annotated, Any, ClassVar, Final, Literal
 
 from phenix_apps.apps.scorch.app import Hostname, Interface, Name, Seconds
 from pydantic import (
@@ -25,7 +26,9 @@ from pydantic import (
     Field,
     SecretStr,
     Tag,
+    ValidationInfo,
     field_validator,
+    model_validator,
 )
 from pydantic.alias_generators import to_camel
 
@@ -38,8 +41,17 @@ AbsPath = Annotated[str, Field(pattern=r"^/(?:[\w.+@-]+/?)*$")]
 RelPath = Annotated[str, Field(pattern=r"^[\w+@-][\w.+@-]*(?:/[\w+@-][\w.+@-]*)*$")]
 #: A FUXA view name or URL path segment.
 ViewName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$")]
+#: The code of one site of the fleet (plant/sites.yaml): two lowercase letters.
+SiteCode = Annotated[str, Field(pattern=r"^[a-z]{2}$")]
 #: A vendor technician's short name; the accounts are ``ridgeline-<name>``.
 Technician = Annotated[str, Field(pattern=r"^[a-z][a-z0-9]{1,15}$")]
+#: An account of the company's own staff: a role, as plant/sites.yaml names it
+#: (``corp-controls``).
+StaffAccount = Annotated[
+    str, Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", max_length=31)
+]
+#: The start of a technician's account. The Wazuh rules for the vendor match it.
+VENDOR_PREFIX: Final[str] = "ridgeline-"
 
 
 def _no_parent(value: str) -> str:
@@ -81,13 +93,20 @@ class SimCtl(Closed):
     """Where the sim-ctl event API runs (DESIGN.md 9.5)."""
 
     hostname: Hostname = "sim-ctl"
-    #: Guest port of the event API; the host port is looked up per call.
-    event_port: Port = 8080
+    #: Guest port of the event API; the host port is looked up per call. The
+    #: weather federate serves it on plant.yaml's
+    #: ``federate_sim.weather.event_api_port``, and configure fails when the two
+    #: differ. Not 8080: the HELICS broker's web server listens there.
+    event_port: Port = 8081
     #: Seconds to wait for one event API request.
     timeout: Seconds = 10.0
     #: Guest port of cm-viz, the white cell's 3D view (DESIGN.md 15.10), on
     #: 127.0.0.1 next to the event API; the autotunnel forwards it.
     viz_port: Port = 8090
+
+
+#: Where the coordinator of the federation listens on sim-ctl (cm_federation.py).
+FEDERATION_PORT: int = 23406
 
 
 class MgmtPolicy(Closed):
@@ -98,7 +117,9 @@ class MgmtPolicy(Closed):
     #: name (phenix does not rename NICs): the startup hook finds the device by
     #: the host's MGMT address.
     interface: Interface = "mgmt"
-    #: HELICS zmq broker ports on sim-ctl (the default zmq core ports).
+    #: HELICS zmq broker ports on sim-ctl (the default zmq core ports; 3.6.1 uses the
+    #: first two). The policy always adds the coordinator's, 23406
+    #: (:data:`FEDERATION_PORT`).
     broker_ports: Annotated[list[Port], Field(min_length=1)] = Field(
         default_factory=lambda: [23404, 23405, 23406]
     )
@@ -109,9 +130,17 @@ class MgmtPolicy(Closed):
     #: broker ports. A range that starts above 23414 stops the federation.
     federate_port_min: Port = 23407
     federate_port_max: Port = 23999
-    opensearch_port: Port = 9200
     #: Hosts with a MGMT NIC that keep no policy.
     exclude: list[Hostname] = Field(default_factory=list)
+
+
+class Federation(Closed):
+    """The coordinator of the HELICS federation on sim-ctl (DESIGN.md 15.9)."""
+
+    #: Form the federation again by itself when a member was lost. ``false`` leaves
+    #: it to ``cm-federation restart`` on sim-ctl, for an exercise in which a lost
+    #: device has to stay lost.
+    automatic: bool = True
 
 
 class Historian(Closed):
@@ -136,13 +165,11 @@ class Historian(Closed):
     records_tags: Annotated[str, Field(pattern=r"^[^/\n]+$")] = (
         r"^(PKG\.(LINE|FILLER|KEG)\.PACKML\.(PROCESSED|DEFECTIVE)|CEL\.BBT20[12]\.LT01\.PV|CEL\.FV10[1-4]\.DT01\.PV)$"
     )
-    influx_port: Port = 8086
     grafana_port: Port = 3000
     mqtt_port: Port = 1883
-    #: MQTT topic root of the PackTags/OEE publisher (ISA-95 path).
-    mqtt_topic_root: Annotated[str, Field(pattern=r"^[A-Za-z0-9_/-]+$")] = (
-        "cherrymountain/frontrange"
-    )
+    #: MQTT topic root of the PackTags/OEE publisher (ISA-95 path: the enterprise and the
+    #: site). None is ``cherrymountain`` and the brewery's own site (``Sources.mqtt_root``).
+    mqtt_topic_root: Annotated[str, Field(pattern=r"^[A-Za-z0-9_/-]+$")] | None = None
 
 
 class Wazuh(Closed):
@@ -150,7 +177,6 @@ class Wazuh(Closed):
 
     manager: Hostname = "wazuh"
     interface: Interface = "IF0"
-    enrollment_port: Port = 1515
     #: Hosts that run an agent and get the enrollment password: an explicit
     #: allowlist (plant.yaml derives it from the conduits to the manager).
     #: Empty means none.
@@ -171,9 +197,8 @@ SECRET_CHARS: re.Pattern[str] = re.compile(r"[A-Za-z0-9._~@%+=:,-]+")
 WAZUH_PASSWORD_CHARS: re.Pattern[str] = re.compile(r"[A-Za-z0-9_.+-]+")
 WAZUH_PASSWORD_SYMBOLS: str = ".+-"
 WAZUH_PASSWORD_LENGTH: tuple[int, int] = (8, 64)
-#: Malcolm's web password (``htpasswd -B``, bcrypt, takes 72 bytes at most;
-#: Malcolm's own limits are 8 to 128).
-MALCOLM_PASSWORD_LENGTH: tuple[int, int] = (8, 72)
+#: Malcolm's own limits for its web password.
+MALCOLM_PASSWORD_LENGTH: tuple[int, int] = (8, 128)
 
 
 def wazuh_password_problem(value: str) -> str | None:
@@ -204,6 +229,48 @@ def malcolm_password_problem(value: str) -> str | None:
     return None
 
 
+#: InfluxDB's setup API refuses any other length.
+INFLUX_PASSWORD_LENGTH: tuple[int, int] = (8, 72)
+#: What cm_guac_accounts.py on dmz-jump takes for the vendor's passwords and TOTP
+#: key. With any other value the Guacamole stack does not start there.
+VENDOR_PASSWORD: re.Pattern[str] = re.compile(r"^[A-Za-z0-9._-]{8,128}$")
+VENDOR_TOTP: re.Pattern[str] = re.compile(r"^[A-Z2-7]{16,64}$")
+
+
+def influx_password_problem(value: str) -> str | None:
+    """Why ``value`` is not a password for InfluxDB, or None."""
+    low, high = INFLUX_PASSWORD_LENGTH
+    if not low <= len(value) <= high:
+        return f"the InfluxDB password must have {low} to {high} characters"
+    return None
+
+
+def vendor_password_problem(value: str) -> str | None:
+    """Why ``value`` is not a password for the vendor's accounts, or None."""
+    if not VENDOR_PASSWORD.fullmatch(value):
+        return "a vendor password must have 8 to 128 characters: letters, digits, and . _ -"
+    return None
+
+
+def vendor_totp_problem(value: str) -> str | None:
+    """Why ``value`` is not a TOTP key for the vendor's account, or None."""
+    if not VENDOR_TOTP.fullmatch(value):
+        return "the vendor TOTP key must be 16 to 64 Base32 characters (A to Z, 2 to 7)"
+    return None
+
+
+#: The rule of each service that is stricter than SECRET_CHARS, by field. It is
+#: checked here because the VM that refuses a value only says so in its journal.
+SECRET_RULES: dict[str, Callable[[str], str | None]] = {
+    "influx_password": influx_password_problem,
+    "malcolm_password": malcolm_password_problem,
+    "wazuh_password": wazuh_password_problem,
+    "vendor_guac_password": vendor_password_problem,
+    "vendor_ews_password": vendor_password_problem,
+    "vendor_totp_secret": vendor_totp_problem,
+}
+
+
 class Secrets(Closed):
     """Range-only credentials. Each one that is not set is generated once per
     experiment and kept in the experiment directory, never logged."""
@@ -217,24 +284,17 @@ class Secrets(Closed):
             )
         return value
 
-    @field_validator("wazuh_password")
+    @field_validator(*SECRET_RULES)
     @classmethod
-    def _wazuh_policy(cls, value: SecretStr | None) -> SecretStr | None:
-        problem: str | None = (
-            None if value is None else wazuh_password_problem(value.get_secret_value())
-        )
-        if problem:
-            raise ValueError(problem)
-        return value
-
-    @field_validator("malcolm_password")
-    @classmethod
-    def _malcolm_policy(cls, value: SecretStr | None) -> SecretStr | None:
-        problem: str | None = (
-            None if value is None else malcolm_password_problem(value.get_secret_value())
-        )
-        if problem:
-            raise ValueError(problem)
+    def _service_rule(
+        cls, value: SecretStr | None, info: ValidationInfo
+    ) -> SecretStr | None:
+        if value is not None:
+            problem: str | None = SECRET_RULES[str(info.field_name)](
+                value.get_secret_value()
+            )
+            if problem:
+                raise ValueError(problem)
         return value
 
     openplc_password: SecretStr | None = None
@@ -269,28 +329,44 @@ class Verify(Closed):
     #: Seconds to wait for a VM's C2 client before a check is skipped.
     client_grace: Seconds = 5.0
     #: Which hosts the running stage asks again: only the ones not provisioned
-    #: yet, or all of them every time. A check sets minimega's namespace-wide
-    #: cc filter for a moment, which a command from phenix's soh app or a
-    #: SCORCH component can run into, so the default stops asking a host once
-    #: it is provisioned. post-start always asks every host.
+    #: yet, or all of them every time. The default stops asking a host once it is
+    #: provisioned, so a settled plant gets no cc commands from this app.
+    #: post-start always asks every host.
     recheck: Literal["unprovisioned", "all"] = "unprovisioned"
+
+
+def site_host(site: str | None, name: str) -> str:
+    """The name of a plant host at a site of the fleet: the site's code, a
+    hyphen, and the host's single-site name. This is plantgen's rule
+    (tools/plantgen/plantgen/sites.py, ``SiteSpec.host``). Without a site, the
+    name is the single site's."""
+    return name if site is None else f"{site}-{name}"
 
 
 class AppMetadata(Block):
     """The ``metadata`` block of the cherrymountain app."""
 
-    #: plant.yaml variant: ci, lite, or full.
+    #: plant.yaml variant: ci, lite, or full. For a site of the fleet, the
+    #: site's code: plantgen gives the site's plant one variant of that name.
     variant: Name
+    #: The code of the site of the fleet that this experiment is, as in
+    #: plant/sites.yaml (``fc``). The generated scenario of a site sets it
+    #: (plantgen's ``phenix/cherrymountain.yaml``). With it, the app reads the
+    #: site's files (``plant/generated/fleet/<site>/``), its default host names
+    #: have the site's prefix (``fc-sim-ctl``), and the site's own sim-ctl
+    #: starts the HELICS broker. Without it, the experiment is the single site.
+    site: SiteCode | None = None
     #: The cherrymountain-brewery directory inside the phenix container.
     source_dir: SafeAbsPath = "/phenix/topologies/cherrymountain-brewery"
     sim_ctl: SimCtl = Field(default_factory=SimCtl)
     mgmt: MgmtPolicy = Field(default_factory=MgmtPolicy)
+    federation: Federation = Field(default_factory=Federation)
     historian: Historian = Field(default_factory=Historian)
     wazuh: Wazuh | None = None
     secrets: Secrets = Field(default_factory=Secrets)
     #: WireGuard keys of the scenario's ``wireguard`` app: ``generate`` replaces
     #: the committed (plantgen, fixed-seed) keys with per-experiment ones at
-    #: configure; ``scenario`` keeps them.
+    #: configure and pre-start; ``scenario`` keeps them.
     wireguard_keys: Literal["generate", "scenario"] = "generate"
     #: Ridgeline's technicians (DESIGN.md 13): each gets a named Guacamole
     #: account with its own TOTP key and a named EWS account, instead of one
@@ -298,6 +374,15 @@ class AppMetadata(Block):
     #: signs in as; it uses ``secrets.vendor*``, the others get generated ones.
     vendor_technicians: Annotated[list[Technician], Field(min_length=1, max_length=8)] = Field(
         default_factory=lambda: ["akim", "jdiaz"]
+    )
+    #: The company's own staff with a named account on the jump host of a site
+    #: that the vendor does not reach (docs/multisite/PLANS.md 4.6). The
+    #: generated scenario of such a site sets it from plant/sites.yaml
+    #: (``staff``). Each account gets a Guacamole password, a TOTP key, and an
+    #: EWS password for this experiment, in the ``staff.env`` that the site's
+    #: topology gives its jump host and its workstation.
+    staff_accounts: Annotated[list[StaffAccount], Field(max_length=8)] = Field(
+        default_factory=list
     )
     verify: Verify = Field(default_factory=Verify)
     #: Export FUXA alarm history, DAQ data, and an InfluxDB backup at cleanup.
@@ -309,6 +394,28 @@ class AppMetadata(Block):
         if len(set(value)) != len(value):
             raise ValueError("vendorTechnicians must not repeat a name")
         return value
+
+    @field_validator("staff_accounts")
+    @classmethod
+    def _staff_are_not_the_vendor(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("staffAccounts must not repeat an account")
+        vendor: list[str] = [name for name in value if name.startswith(VENDOR_PREFIX)]
+        if vendor:
+            raise ValueError(
+                f"staffAccounts {vendor} start with {VENDOR_PREFIX!r}, which is "
+                "the prefix of the vendor's technicians"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _site_is_the_variant(self) -> AppMetadata:
+        if self.site is not None and self.variant != self.site:
+            raise ValueError(
+                f"site is {self.site} and variant is {self.variant}: the plant "
+                "of a site has one variant, named by the site's code"
+            )
+        return self
 
 
 # ---------------------------------------------------------------- hosts
@@ -329,8 +436,8 @@ class OpcUa(Closed):
     #: localhost endpoint refuses remote clients.
     interface: Interface = "IF0"
     #: Debug map of the compiled program, relative to the topology directory.
-    #: Without it the app reads ``debug_map.json`` from the program ZIP, then
-    #: from ``plc/<program>/debug_map.json``.
+    #: Without it the app reads ``debug_map.json`` from the program ZIP, where
+    #: plc/common/build_zip.sh puts it.
     debug_map: SafeRelPath | None = None
     cycle_time_ms: Annotated[int, Field(ge=10, le=60000)] = 100
 
@@ -353,7 +460,6 @@ class OpenPlcHost(HostBase):
     northbound: Literal["modbus_slave", "opcua", "s7comm"] | None = None
     opcua: OpcUa = Field(default_factory=OpcUa)
     s7comm: S7Comm = Field(default_factory=S7Comm)
-    rest_port: Port = 8443
     compile_timeout: Annotated[int, Field(ge=60, le=7200)] = 900
 
 
@@ -535,3 +641,42 @@ class AppHosts(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     hosts: list[AppHost] = Field(default_factory=list)
+
+
+def site_defaults(
+    app: AppMetadata, hosts: dict[str, HostBase]
+) -> tuple[AppMetadata, dict[str, HostBase]]:
+    """The metadata of a site of the fleet, with the site's name of a host
+    wherever a key that names a host was left to its default.
+
+    A default is a single-site name (``sim-ctl``, ``wazuh``, ``scada-fuxa``,
+    ``ews``). At a site the same host has the site's prefix
+    (:func:`site_host`). A name that the scenario gives is kept as it is.
+    Without ``site``, nothing changes."""
+    site: str | None = app.site
+    if site is None:
+        return app, hosts
+    update: dict[str, Any] = {}
+    if "hostname" not in app.sim_ctl.model_fields_set:
+        update["sim_ctl"] = app.sim_ctl.model_copy(
+            update={"hostname": site_host(site, app.sim_ctl.hostname)}
+        )
+    if app.wazuh is not None and "manager" not in app.wazuh.model_fields_set:
+        update["wazuh"] = app.wazuh.model_copy(
+            update={"manager": site_host(site, app.wazuh.manager)}
+        )
+    named: dict[str, HostBase] = {}
+    for hostname, md in hosts.items():
+        if isinstance(md, HmiHost) and "fuxa" not in md.model_fields_set:
+            md = md.model_copy(update={"fuxa": site_host(site, md.fuxa)})
+        elif isinstance(md, GuacamoleHost) and "connections" not in md.model_fields_set:
+            md = md.model_copy(
+                update={
+                    "connections": [
+                        c.model_copy(update={"hostname": site_host(site, c.hostname)})
+                        for c in md.connections
+                    ]
+                }
+            )
+        named[hostname] = md
+    return (app.model_copy(update=update) if update else app), named

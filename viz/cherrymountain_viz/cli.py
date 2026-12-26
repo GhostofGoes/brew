@@ -26,7 +26,14 @@ from pathlib import Path
 
 from cherrymountain_viz.scenarios import SCENARIOS
 from cherrymountain_viz.server import run
-from cherrymountain_viz.sources import LocalSource, SimctlSource, Source, load_buses
+from cherrymountain_viz.sources import (
+    LocalSource,
+    SimctlSource,
+    Source,
+    has_power,
+    load_buses,
+    site_name,
+)
 
 LOG: logging.Logger = logging.getLogger("cherrymountain_viz")
 DEFAULT_HELICS: Path = Path("/etc/cherrymountain/helics.json")
@@ -37,13 +44,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="cm-viz", description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("--source", choices=("simctl", "local"), default="simctl")
     ap.add_argument(
-        "--simctl-url", default="http://127.0.0.1:8080", help="sim-ctl event API (source simctl)"
+        "--simctl-url", default="http://127.0.0.1:8081", help="sim-ctl event API (source simctl)"
     )
     ap.add_argument(
         "--helics",
         type=Path,
         default=DEFAULT_HELICS,
-        help="plantgen helics.json (load buses; the federation for source local)",
+        help="plantgen helics.json (load buses, whether the plant has a power federate, "
+        "and the site's name; the federation for source local)",
     )
     ap.add_argument("--scenario", choices=sorted(SCENARIOS), default="none")
     ap.add_argument("--speed", type=float, default=1.0, help="simulated s per wall s (local)")
@@ -80,7 +88,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         local.start()
         source = local
     else:
-        poller = SimctlSource(args.simctl_url, buses=load_buses(args.helics))
+        poller = SimctlSource(
+            args.simctl_url,
+            buses=load_buses(args.helics),
+            power=has_power(args.helics),
+            site=site_name(args.helics),
+        )
         poller.start()
         source = poller
     with contextlib.suppress(KeyboardInterrupt):

@@ -136,7 +136,7 @@ def rest_case(lab: Lab) -> None:
     ui_code, _ = lab.api("GET", "/experiments")
     lab.check("phenix ui still answers while tunnels are open", ui_code == 200, str(ui_code))
 
-    # phenix at fa8338d re-creates forwards that drop, once C2 returns (a 5 s loop in phenix ui).
+    # phenix ui re-creates forwards that drop, once C2 returns (a loop that runs every 10 s).
     def tunnel_back(vm: str, gport: int, banner: str, what: str, timeout_s: float = 240) -> None:
         port, got = fetch_via_tunnel(lab, vm, gport, timeout_s)
         lab.fact(f"{what}_tunnel", f"port {port}: {got}")
@@ -219,11 +219,11 @@ def cli_case(lab: Lab) -> None:
         forwards: str = "\n".join(f"{vm}: {cli.api('GET', f'/experiments/{EXP_CLI}/vms/{vm}/forwards')}" for vm in ("sim-ctl", "scada-fuxa"))
         lab.save("cli-forwards-rest.txt", forwards)
         ui_log: str = (lab.dir / "phenix-ui.log").read_text(errors="replace")
-        lines: list[str] = [ln for ln in ui_log.splitlines() if EXP_CLI in ln and "autotunnel" in ln.lower()]
+        lines: list[str] = [ln for ln in ui_log.splitlines() if EXP_CLI in ln and "port forward" in ln]
         lab.save("cli-phenix-ui-autotunnel-lines.txt", "\n".join(lines))
         lab.check(
             "phenix ui logged the autotunnels of the CLI-started experiment",
-            any("requested" in ln for ln in lines),
+            any("port forward active" in ln for ln in lines),
             "; ".join(lines[:3])[:300],
         )
         listed: bool = all(f"{g}" in forwards for (_, g) in ports)
@@ -243,7 +243,7 @@ def cli_case(lab: Lab) -> None:
             str(after),
         )
         lab.check("after a phenix ui restart the forwards API lists them again", all(f"{g}" in adopted for (_, g) in ports), adopted[:300])
-        lab.fact("cli_ui_restart_log", "\n".join(ln for ln in (lab.dir / "phenix-ui.log").read_text(errors="replace").splitlines() if "autotunnel" in ln.lower())[-1500:])
+        lab.fact("cli_ui_restart_log", "\n".join(ln for ln in (lab.dir / "phenix-ui.log").read_text(errors="replace").splitlines() if "port forward" in ln)[-1500:])
     finally:
         cli.collect()
         cli.stop_experiment()

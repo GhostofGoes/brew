@@ -45,14 +45,16 @@ def test_tag_directions_and_scaling_come_from_the_tag_table() -> None:
     assert by_var["PWR_BESS_JT01_PV"].signed and by_var["PWR_BESS_JT01_PV"].scaling == 1
     assert by_var["PWR_BESS_JC02_SP"].direction == "in"  # written by rtu-der
     assert by_var["PWR_BESS_JC01_SP"].direction == "out"
+    assert by_var["PWR_BESS_HS01_CMD"].direction == "in"  # a coil rtu-der writes
+    assert by_var["PWR_BESS_HS02_CMD"].direction == "out"
     assert by_var["PWR_GEN_HS01_CMD"].target == "gen-ats.gen_start"
     assert not any(v.startswith("PWR_DMD_") for v in by_var)  # PLC memory
     assert not any("_ALM_" in v for v in by_var)
 
 
 def test_register_conversions() -> None:
-    """Analog values times 10^scaling, rounded, held to the register's range;
-    signed registers keep their sign; bits are 0 and 1; and back."""
+    """Analog values times 10^scaling, cut to a whole number, held to the register's
+    range; signed registers keep their sign; bits are 0 and 1; and back."""
     unsigned = PlcPoint(var="V", direction="in", analog=True, signed=False, scaling=1, key="k", federate="f", target="d.p")
     signed = unsigned.model_copy(update={"signed": True})
     bit = unsigned.model_copy(update={"analog": False})
@@ -62,6 +64,25 @@ def test_register_conversions() -> None:
     assert signed.to_register(-1e6) == -32768
     assert bit.to_register(True) == 1 and bit.to_register(0.0) == 0
     assert signed.from_register(-123) == pytest.approx(-12.3) and bit.from_register(1) is True
+
+
+def test_registers_convert_the_way_ot_sim_converts_them(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """ot-sim's register.go drops the fraction on the way in and multiplies by
+    10^-scaling on the way out, so a few two-decimal values come back one count low
+    (29 does, 113 does not). A value that does not fit is logged, once."""
+    one = PlcPoint(var="V", direction="in", analog=True, signed=False, scaling=1, key="k", federate="f", target="d.p")
+    two = one.model_copy(update={"scaling": 2})
+    assert one.to_register(28.99) == 289 and one.to_register(159.99) == 1599
+    assert all(one.to_register(one.from_register(raw)) == raw for raw in range(4000))
+    back = {raw: two.to_register(two.from_register(raw)) for raw in range(4000)}
+    assert back[29] == 28 and back[113] == 113
+    assert sum(raw != got for raw, got in back.items()) == 85
+    assert caplog.records == []
+    one.to_register(7000.0)
+    one.to_register(7000.0)
+    assert [r.getMessage() for r in caplog.records] == ["V: 7000.0 does not fit its register (0 to 65535)"]
 
 
 def test_a_step_reads_published_values_scans_and_writes_outputs() -> None:

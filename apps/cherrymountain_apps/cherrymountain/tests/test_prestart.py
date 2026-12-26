@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import stat
 import zipfile
 from pathlib import Path
@@ -33,6 +34,8 @@ def test_prestart_injects_every_ci_host(run_app: RunApp) -> None:
         "/etc/default/cm-openplc",
         "/usr/local/bin/cm-openplc-provision",
         "/etc/systemd/system/cm-openplc-provision.service",
+        "/usr/local/bin/cm-openplc-watch",
+        "/etc/systemd/system/cm-openplc-watch.service",
         "/etc/phenix/startup/70-openplc-provision.sh",
     ):
         assert dst in plc
@@ -50,7 +53,7 @@ def test_prestart_injects_every_ci_host(run_app: RunApp) -> None:
 
 def test_rendered_files_replace_static_topology_injections(run_app: RunApp) -> None:
     app = run_app("pre-start")
-    dsts = [i.dst for i in app.extract_node("plc-cellar").injections]
+    dsts = [i.dst for i in app.require_node("plc-cellar").injections]
     assert len(dsts) == len(set(dsts))
     env = injections(app, "plc-cellar")["/etc/default/cm-openplc"]
     assert env.src.startswith(str(app.out_dir))
@@ -214,6 +217,39 @@ def test_sim_federate_env(run_app: RunApp) -> None:
     ).read_text()
     assert "HELICS_BROKER_ADDRESS=172.16.10.1" in env
     assert "CM_HELICS_CONFIG=/etc/cherrymountain/helics.json" in env
+
+
+@pytest.mark.parametrize("automatic", [True, False])
+def test_the_coordinator_of_the_federation(
+    run_app: RunApp, experiment: dict[str, Any], automatic: bool
+) -> None:
+    """It is on sim-ctl before the federates of any host and before the broker, reads the
+    names of the federates from plantgen's config, and does what the scenario says about
+    restarts by itself."""
+    md = app_block(experiment)["metadata"]
+    if not automatic:
+        md["federation"] = {"automatic": False}
+    hub = injections(run_app("pre-start", exp=experiment), "sim-ctl")
+    env = Path(hub["/etc/default/cm-federation"].src).read_text().splitlines()
+    assert f"CM_FEDERATION_AUTOMATIC={'yes' if automatic else 'no'}" in env
+    unit = Path(hub["/etc/systemd/system/cm-federation.service"].src).read_text()
+    command = next(li for li in unit.splitlines() if li.startswith("ExecStart="))
+    assert "--automatic ${CM_FEDERATION_AUTOMATIC}" in command
+    # As a part of the word: no name at all is then an empty value and not a missing one.
+    assert "CM_FEDERATION_ABSENT=" in env
+    assert "--absent=${CM_FEDERATION_ABSENT}" in command
+    program = Path(hub["/usr/local/bin/cm-federation"].src).read_text()
+    for option in re.findall(r" (--[a-z-]+)", command.partition(" serve ")[2]):
+        assert f'"{option}"' in program
+    for path in re.findall(r"/etc/cherrymountain/\S+|/usr/local/bin/\S+", command):
+        assert path in hub
+    # The broker that it started goes on without it. When that ends meanwhile, the next
+    # coordinator finds the broker's command here, until sim-ctl itself starts again.
+    assert "KillMode=process" in unit
+    assert "RuntimeDirectory=cm-federation\nRuntimeDirectoryPreserve=yes\n" in unit
+    hook = "/etc/phenix/startup/59-cm-federation.sh"
+    assert "cm-federation.service" in Path(hub[hook].src).read_text()
+    assert hub[hook].permissions == "0755"
 
 
 def test_ci_has_no_ground_truth(run_app: RunApp) -> None:

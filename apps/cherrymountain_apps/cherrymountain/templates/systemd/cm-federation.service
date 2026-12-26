@@ -1,0 +1,58 @@
+[Unit]
+Description=CherryMountain HELICS federation coordinator
+Documentation=file:///usr/local/bin/cm-federation
+# phenix startup scripts, not systemd, configure the network. It listens on every
+# address of sim-ctl (the MGMT policy says who reaches it), and waits for the root
+# broker, which a startup script starts later (the helics app's, or at a site of the
+# fleet 55-cm-helics-broker.sh).
+After=network.target
+# The members wait for it, so never give up.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+# Rendered by the cherrymountain app: CM_FEDERATION_AUTOMATIC, and CM_FEDERATION_ABSENT
+# (the federates that this experiment leaves out, with commas between).
+EnvironmentFile=/etc/default/cm-federation
+ExecStart=/usr/bin/python3 -I /usr/local/bin/cm-federation serve --state /var/lib/cm-federation/state.json --config /etc/cherrymountain/helics.json --automatic ${CM_FEDERATION_AUTOMATIC} --absent=${CM_FEDERATION_ABSENT}
+Restart=always
+RestartSec=2
+# The broker that it starts for a new federation stays when this service ends, and
+# the next start finds it again.
+KillMode=process
+StateDirectory=cm-federation
+# The command of the broker, until sim-ctl starts again: with it, this starts one in place of
+# a broker that ended while this was down.
+RuntimeDirectory=cm-federation
+RuntimeDirectoryPreserve=yes
+
+# Hardening. It runs as root: it ends the broker, which a startup script starts as root,
+# and starts the next one with the same command, whose log is
+# /var/log/helics-root-broker.log. The broker gets this sandbox too, so what HELICS and
+# its ZeroMQ need is open (cm-federate@.service has the reasons).
+#   - CAP_KILL and CAP_SYS_PTRACE: end the broker, and find it by its port (the open
+#     files of a process of root).
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ReadWritePaths=/var/log
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=CAP_KILL CAP_SYS_PTRACE
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

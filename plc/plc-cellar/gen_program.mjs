@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Compile an ST file with the strucpp library API and write the three C++
 // sources that the OpenPLC v4 runtime (strucpp based, v4.3.x) compiles:
-// generated.cpp, generated.hpp, and generated_debug.cpp.
+// generated.cpp, generated.hpp, and generated_debug.cpp, plus debug_map.json,
+// which the ZIP leaves out: the ci slice serves Modbus.
 //
 // The strucpp CLI does not write generated_debug.cpp, so this uses the library
 // API. The IEC standard function-block and function libraries (TON, ...) come
@@ -33,4 +34,5 @@ fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, "generated.cpp"), result.cppCode);
 fs.writeFileSync(path.join(outDir, "generated.hpp"), result.headerCode);
 fs.writeFileSync(path.join(outDir, "generated_debug.cpp"), result.debugTableCpp);
+fs.writeFileSync(path.join(outDir, "debug_map.json"), JSON.stringify(result.debugMap, null, 1) + "\n");
 console.log(`wrote ${outDir}: ${result.debugMap.leaves.length} debug leaves`);

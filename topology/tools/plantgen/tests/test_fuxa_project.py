@@ -1,4 +1,4 @@
-"""fuxa/build_project.py: the full and lite projects, as FUXA 1.3.5 reads them.
+"""fuxa/build_project.py: the full and lite projects, as FUXA 1.3.6 reads them.
 
 The expectations come from FUXA's source at the commit the cm-fuxa image pins:
 the Modbus driver alone applies ``divisor``; every driver applies a ``linear``
@@ -133,6 +133,18 @@ def test_fuxa_evaluated_alarms_keep_their_on_delay(bas: dict[str, Any]) -> None:
     assert (high["high"]["min"], high["high"]["timedelay"]) == (15000.0, 30)
 
 
+def test_the_alarms_without_their_deadband_are_known() -> None:
+    """FUXA's alarms have no deadband, so the one alarms.json records is applied to the
+    alarms a PLC raises and to no alarm FUXA evaluates (DESIGN.md 6.5 names these)."""
+    records = json.loads((GENERATED / "full" / "alarms.json").read_text())["alarms"]
+    without: set[str] = {a["name"] for a in records if a.get("evaluator") == "fuxa" and a.get("deadband")}
+    assert without == {
+        "FAC.RTU1.TT01.ALM_HIGH",
+        "FAC.CR.TT01.ALM_HIGH",
+        *(f"FAC.VENT.AT0{n}.ALM_{level}" for n in range(1, 8) for level in ("HIGH", "HIGHHIGH")),
+    }
+
+
 def test_plc_alarm_bits_are_not_delayed_twice(scada: dict[str, Any]) -> None:
     shutoff = next(a for a in scada["alarms"] if a["name"] == "UTL.CO2.XS02.ALM_STATE")
     assert (shutoff["high"]["min"], shutoff["high"]["max"]) == (1, 1)
@@ -158,7 +170,7 @@ def view(doc: dict[str, Any], name: str) -> dict[str, Any]:
         ("Utilities points", "UTL.CO2.XC01.RESET", 0.0, 1.0),  # the CO2 shutoff reset
         ("Cellar points", "CEL.ENTRY.HS01.ENTRY", 0.0, 1.0),  # an entry permit
         ("Brewhouse points", "BH.BATCH.XC01.CMD", 0.0, 5.0),
-        ("Brewhouse points", "BH.HLT.TT01.SP", 32.0, 212.0),
+        ("Brewhouse points", "BH.HLT.TT01.SP", 32.0, 205.0),
         ("Packaging points", "PKG.LINE.PACKML.CMD", 0.0, 9.0),
         ("Power points", "PWR.DMD.JY01.SP", None, None),
     ],

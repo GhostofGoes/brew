@@ -164,15 +164,23 @@ def reachability(plant: Plant, alloc: Allocation) -> list[dict[str, Any]]:
 
 
 def _profile(plant: Plant, host: Host) -> SohProfile:
+    """What SoH looks for on a host: the profile of its role, and its own.
+
+    On a time server it also looks for the NTP daemon. That one comes from the
+    variant's ``ntp`` hosts, because a site can name another server
+    (``time_server`` in sites.yaml) and no flow tests UDP 123.
+    """
     soh = plant.file.soh
     if soh is None:
         return SohProfile()
     base = soh.profiles.get(host.role, SohProfile())
-    extra = soh.host_profiles.get(host.name)
-    if extra is None:
-        return base
+    extra = soh.host_profiles.get(host.name, SohProfile())
+    processes = [*base.processes, *extra.processes]
+    clock = plant.ntp_entry(host.name)
+    if clock is not None and clock.server and clock.server not in processes:
+        processes.append(clock.server)
     return SohProfile(
-        processes=[*base.processes, *extra.processes],
+        processes=processes,
         listeners=[*base.listeners, *extra.listeners],
         containers=[*base.containers, *extra.containers],
     )
@@ -333,7 +341,9 @@ def cherrymountain_app(plant: Plant) -> dict[str, Any]:
     The HELICS broker host is ``sim-ctl``; other sim hosts run federates.
     Host metadata comes from ``hosts.<name>.app`` in plant.yaml, else from
     the role (:data:`APP_TYPES`). App-level metadata is the variant's
-    ``app`` block plus its name.
+    ``app`` block plus its name. For a site of the fleet it also has ``site``,
+    the site's code: the app then reads the site's files, uses the site's
+    names of hosts, and starts the site's own HELICS broker.
     """
     broker = plant.spec.helics.broker.hostname
     entries: list[tuple[int, int, dict[str, Any]]] = []
@@ -357,6 +367,10 @@ def cherrymountain_app(plant: Plant) -> dict[str, Any]:
     return {
         "name": "cherrymountain",
         "runPeriodically": APP_RUN_PERIOD,
-        "metadata": {"variant": plant.variant, **plant.spec.app},
+        "metadata": {
+            "variant": plant.variant,
+            **({} if plant.site is None else {"site": plant.site}),
+            **plant.spec.app,
+        },
         "hosts": hosts,
     }

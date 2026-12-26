@@ -21,11 +21,11 @@
           "memaddress": "300000",
           "address": 101,
           "access": "read",
-          "divisor": 10,
+          "divisor": 1,
           "units": "h",
           "range": [
             0.0,
-            6553.0
+            65535.0
           ]
         },
         {

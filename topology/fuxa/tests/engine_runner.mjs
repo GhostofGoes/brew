@@ -5,8 +5,9 @@
 // script once, as FUXA's scheduler does, and answers with the writes it made.
 //
 // One JSON object per line on stdin, one JSON reply per line on stdout:
-//   {"op": "init", "project": path, "writable": [PLC tag names], "t": epoch seconds}
-//   {"op": "tick", "t": epoch seconds, "plc": {tag: value}, "cellar": {tag: value}}
+//   {"op": "init", "project": path, "writable": [tag names of either PLC], "t": epoch seconds}
+//   {"op": "tick", "t": epoch seconds, "plc": {tag: value}, "cellar": {tag: value},
+//       "power": {tag: value} (optional)}
 //       -> {"result": "ok", "writes": [[tag, value]], "tags": {FUXA Server tag: value}}
 //   {"op": "set", "tag": FUXA Server tag, "value": v}      (the Batch view's buttons)
 //   {"op": "restart", "restore": bool}                     (FUXA restarts)
@@ -14,7 +15,7 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 import { Clock, Fuxa, ServerDevice, compileScript, opcuaRead, opcuaWrite } from './fuxa_stub.mjs';
 
-let clock, fuxa, server, script, engine, plcValues, cellarValues, writes, writable;
+let clock, fuxa, server, script, engine, plcValues, cellarValues, powerValues, writes, writable;
 const logs = [];
 const realLog = console.log;
 console.log = (...args) => { logs.push(args.join(' ')); };
@@ -53,16 +54,22 @@ function init(msg) {
   fuxa = new Fuxa();
   plcValues = new Map();
   cellarValues = new Map();
+  powerValues = new Map();
   writes = [];
   writable = new Set(msg.writable);
   const devices = Object.values(project.devices);
   const byName = (n) => devices.find((d) => d.name === n);
+  // A PLC is the device that holds one of its tags, whatever its name is.
+  const byTag = (tag) => devices.find((d) => Object.values(d.tags).some((t) => t.name === tag));
   server = new ServerDevice(Object.values(byName('FUXA Server').tags).map((t) => ({
     id: t.id, name: t.name, type: t.type, init: t.init, restored: t.daq.restored,
   })));
   fuxa.add(server);
-  fuxa.add(device(byName('plc-brewhouse'), plcValues, (n) => writable.has(n), true));
-  fuxa.add(device(byName('plc-cellar'), cellarValues, () => false, false));
+  fuxa.add(device(byTag('BH.BATCH.XS01.STATE'), plcValues, (n) => writable.has(n), true));
+  fuxa.add(device(byTag('CEL.FV101.DT01.PV'), cellarValues, (n) => writable.has(n), false));
+  // A site with no power PLC has none of its tags.
+  const power = byTag('PWR.DMD.XS08.SERVICE');
+  if (power) { fuxa.add(device(power, powerValues, () => false, false)); }
   fuxa.install();
   script = project.scripts.find((s) => s.name === 'cmBatchEngine');
   engine = compileScript(script);
@@ -88,6 +95,7 @@ async function handle(msg) {
       clock.ms = msg.t * 1000;
       load(plcValues, msg.plc);
       load(cellarValues, msg.cellar);
+      load(powerValues, msg.power ?? {});
       writes = [];
       logs.length = 0;
       const result = await engine();

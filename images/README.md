@@ -8,7 +8,15 @@ change that adds an image config.
 Each file is the stored form of an image (what `phenix config get image/<name>`
 prints). The `POSTBUILD_*` scripts in them are verbatim copies of the defaults
 that `phenix image create` adds (`src/go/api/image/constants.go`), so the lint
-hooks skip them. Only the `INSTALL_*` script of each image is ours.
+hooks skip them. Only the `INSTALL_*` scripts are ours: `INSTALL_UPDATES`, which is
+the same in every config, `INSTALL_SSHD_HARDENING` ([SSH hardening](#ssh-hardening)),
+and the scripts of the image itself. phenix changes a default now and then, and a
+copy does not follow it. The Images workflow warns when they differ. With a checkout
+of the phenix fork beside this repository, this command prints the difference:
+
+```shell
+python3 tools/ci/check_image_defaults.py ../sceptre-phenix/src/go/api/image/constants.go images/cm-*.yml
+```
 
 Every image is Ubuntu 24.04 (noble), qcow2, built from the
 `us.archive.ubuntu.com` mirror with the `main restricted universe multiverse`
@@ -20,12 +28,22 @@ themselves. They share this package set: `ca-certificates chrony curl dbus
 ethtool init initramfs-tools iproute2 iputils-ping isc-dhcp-client less
 linux-headers-generic linux-image-generic ncat net-tools netbase nftables
 openssh-server procps rsync ssh tcpdump tmux vim wget`. The sections list only
-what each image adds. The base is not pinned beyond the release name, and it is
-the release pocket only: debootstrap gets one suite, and no script adds
-`noble-updates` or `noble-security`, so the base packages are those of April 2024
-(for example `openssh-server` 1:9.6p1-3ubuntu13 and kernel 6.8.0-31). Whether to
-build from the update pockets is an open decision
-([FUTURE_WORK.md](../docs/FUTURE_WORK.md#images-and-builds)).
+what each image adds.
+
+debootstrap installs from one suite, the release pocket of April 2024. So
+`INSTALL_UPDATES`, the first script of every config, adds `noble-updates` and
+`noble-security` from the same mirror, upgrades every package, and removes the
+release kernel, so that grub has one kernel to boot. It puts the empty
+`linux-firmware-minimal` in the place of `linux-firmware` (firmware for physical
+devices, about 660 MB), which a VM does not use, and it keeps the build host's
+system out of the boot menu. A new config takes the same script; a test compares
+the copies. The base is not pinned: an image has the updates of the day of its
+build (on 2026-12-24, `openssh-server` 1:9.6p1-3ubuntu13.20 and kernel
+6.8.0-163). Not every package gets its fixes this way: `xrdp` (`cm-ews`),
+`mosquitto` (`cm-historian`), and `wireshark` (`cm-ews`) are in universe, where
+Ubuntu publishes most security fixes through Ubuntu Pro alone, or not at all. That is
+an accepted weakness of the lab
+([DESIGN.md §19](../docs/DESIGN.md#19-risks-and-open-questions)).
 
 ## Get an image
 
@@ -46,9 +64,11 @@ oras pull ghcr.io/ghostofgoes/brew/<name>.qc2:latest
 - A published image already has `miniccc`. `cm-desktop` also has `protonuke`,
   and `cm-svc-protonuke.qc2` is published too: the copy of `cm-svc` with
   `protonuke` that inet-traffic runs. The workflow builds both programs from
-  the minimega commit that the phenix fork pins (`.github/e2e/minimega.ref`).
-  If your minimega is another version, inject your own copy over the one in the
-  image with the `inject-miniexe` command below.
+  the commit of the minimega fork that the phenix fork pins
+  (`.github/e2e/minimega.ref`).
+  A minimega of another version logs a warning about `miniccc` and still accepts
+  the VM. If a VM does not report, put the copy of your minimega into the image
+  with the `inject-miniexe` command below, while no VM runs from the image.
 - The workflow also publishes `vyos.qc2`, the router image that the images
   repository's script builds.
 
@@ -61,16 +81,18 @@ vmdb2 and debootstrap; the build itself needs internet access and no
 ```shell
 phenix config create images/<name>.yml
 phenix image build -o <dir> -c -x <name>
-phenix image inject-miniexe /usr/local/bin/miniccc <dir>/<name>.qc2
+phenix image inject-miniexe /opt/minimega/bin/miniccc <dir>/<name>.qc2
 ```
 
 `inject-miniexe` adds `miniccc`, which SoH, cc, and SCORCH need (DESIGN.md
-15.7). The topology refers to the result as `<name>.qc2`.
+15.7). phenix passes the path to minimega, which reads the program in its own
+container, so it is the `miniccc` of the minimega that runs. The topology refers
+to the result as `<name>.qc2`.
 
 The lint hooks (see `prek.toml`) check these files against the sceptre-phenix
 `Image` schema, run shellcheck on every `INSTALL_*` script, and run
 `systemd-analyze verify` plus an exposure limit on the units those scripts
-write.
+write. A drop-in for a package's unit is verified too, on a stub of that unit.
 
 How phenix runs the scripts, which every `INSTALL_*` script must allow for:
 
@@ -80,20 +102,26 @@ How phenix runs the scripts, which every `INSTALL_*` script must allow for:
   variable or a `cd` of one script carries into the next.
 - vmdb2 renders the script with Jinja2 first, so `{{`, `{%`, and `{#` (as in
   `${#name}`) must not appear.
-- `phenix config create` replaces each `${NAME}` and `${NAME:default}` with
-  the value from the phenix host environment, or with an empty string. Write a
-  shell variable as `$NAME`.
+- `phenix config create` replaces each `${NAME}` and `${NAME:default}` with a
+  value from `-e`, an `--env-file`, or the shell, or with the default. A name with
+  no value and no default is an error, and `${NAME:}` allows an empty value. Write
+  a shell variable as `$NAME`, or `$${NAME}` to keep the text `${NAME}`.
 - The chroot has `/proc`, `/sys`, `/dev`, and the build host's `/run`, and the
   host's `resolv.conf`. No systemd runs in it: `systemctl enable` and
-  `disable` work, and `start` does nothing.
+  `disable` work. The package scripts' `start` does nothing, because
+  `systemctl` sees the chroot ("Running in chroot, ignoring"). A script that
+  looks for systemd itself, in `/run` or `/proc`, finds the build host's when
+  the host has one, as OpenPLC's `install.sh` does.
 - With `-c`, vmdb2 keeps the debootstrapped root with the `packages` list
   installed in `<dir>/<name>.tar` and starts the next build from it. Delete
   that file after a change to `packages`.
 
 The image lint hook checks the first three points and the `mingui` packages.
 Build in the phenix container: `xubuntu-desktop` recommends Ubuntu's `firefox`
-package, which installs a snap through the host's snapd when the build host
-has one (`/run/snapd.socket`), and skips it when it has none.
+and `thunderbird` packages, which install a snap through the host's snapd when
+the build host has one (`/run/snapd.socket`), and skip it when it has none. On
+the runner of the Images workflow, which has one, the snaps land on the runner
+and not in the image.
 
 **Or build it for arm64.** `tools/arm64/build.sh <name> <dir>` builds
 `<dir>/<name>-arm64.qc2` from the same config, for an arm64 phenix host (such
@@ -113,8 +141,11 @@ phenix container sees at the same path. `PHENIX` is the phenix command
 (default `docker exec phenix phenix`) and `MINICCC` an arm64 `miniccc` (default:
 the one in the `minimega` container). It builds without the rootfs cache.
 
-Only cm-sim, cm-otsim, cm-openplc and cm-fuxa (the ci variant) have been built
-and booted for arm64, on an Apple Silicon Lima rig. A topology runs them with
+Only cm-sim, cm-otsim, cm-openplc and cm-fuxa (the ci variant) are reported to have
+been built for arm64, on an Apple Silicon Lima rig, and to have come up healthy there
+under burger. The only source is the commit that added this tool (`674cb51`,
+2026-11-30). It does not say what burger is, and the configs have changed since
+([Status in DESIGN.md](../docs/DESIGN.md#status)). A topology runs them with
 the arm64 hardware block: `cpu: host`, `virtio` drives with
 `inject_partition: 2`, `machine: virt`, and the AAVMF firmware. The Images
 workflow does not publish arm64 images yet.
@@ -129,7 +160,7 @@ provide what those injections need, and the verbatim `POSTBUILD_*` defaults are 
 | Image | What the brand does there | What the image provides |
 |---|---|---|
 | `cm-fuxa` | The tab icon over `/opt/fuxa/client/dist/favicon.ico`, the mark at `/opt/fuxa/server/_images/Brand/icon.svg`, and `66-fuxa-brand.sh` writes the page title into `client/dist/index.html` | FUXA at the pinned commit, which tracks its built client in `client/dist` and serves `server/_images` at `/_images` |
-| `cm-historian`, `cm-sim` | `cm-grafana-brand` copies the mark, tab icon, touch icon, and sign-in background over Grafana's own image files under `/usr/share/grafana/public` (checked against the `grafana_12.4.14` package, the version the images pin) | Grafana from the vendor's APT repository. `cm-sim` no longer carries the ground-truth dashboard: the app renders and injects it with the series colors |
+| `cm-historian`, `cm-sim` | `cm-grafana-brand` copies the mark, tab icon, touch icon, and sign-in background over Grafana's own image files under `/usr/share/grafana/public` (checked against the `grafana_13.3.4` package, the version the images pin) | Grafana from the vendor's APT repository. `cm-sim` no longer carries the ground-truth dashboard: the app renders and injects it with the series colors |
 | `cm-desktop`, `cm-ews` | The wallpaper at `/usr/share/backgrounds/cherrymountain.png` and `cm-brand-wallpaper` (an XDG autostart entry) set it for every session, the vendor's xrdp session on `ews` included | `/root/.init.sh` (the phenix `POSTBUILD_GUI` default) sets its stock wallpaper ten seconds after login on `monitorVirtual-1`; the autostart script looks again until its wallpaper has stayed. The desktops run 1440x900, so they take the 1920x1080 wallpaper |
 | `cm-ews` | `cm-brand-xrdp` sets the title, colors, and logo of xrdp's login screen in the `[Globals]` section of `/etc/xrdp/xrdp.ini` at boot, then restarts xrdp | `xrdp` from noble (0.9.24), whose `xrdp.ini` has those keys and which reads a BMP logo |
 | `cm-guacamole` | The branding extension `cherrymountain-brand.jar` is mounted into the `guacamole/guacamole:1.6.0` container by `docker-compose.yml` | Nothing: the extension is read by the container's entrypoint |
@@ -183,10 +214,13 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   (`git rev-parse <commit>:sim/cherrymountain_sim`); a test fails until it
   does, because federates of an older `sim/` stop on the names of a newer
   `helics.json`;
-  `opensearch=3.9.0` (apt, held; repository key
-  `A8B2D9E04CD51FEF6AA2DB53BA81D99981191457`); Grafana `12.4.14` (repository key
+  `opensearch=3.10.1` (apt, held; repository key
+  `A8B2D9E04CD51FEF6AA2DB53BA81D99981191457`); Grafana `13.3.4` (repository key
   `B53AE77BADB630A683046005963FA27710458545`); `grafana-opensearch-datasource`
-  `2.34.4`; `websockets==15.0.1`. OpenDSSDirect.py follows the package's `~=0.8.4`.
+  `2.34.9`; `websockets==17.4`. OpenDSSDirect.py follows the package's `~=0.9.4`.
+  A constraints list in the script holds every package that pip puts in the venv. It
+  fits the ranges in `sim/pyproject.toml` and `viz/pyproject.toml` (a test checks
+  that), and the build stops when `CM_REF` names a commit with other ranges.
 - **Ground-truth timestamps** (`@timestamp`) are the wall clock, the same clock
   Malcolm and Wazuh stamp their records with; the simulated date and time is in
   `sim_time`. The dashboard opens on a two-day window around now.
@@ -201,15 +235,16 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   that speak BACnet/IP, the DER gateway (`rtu-der`, a FEP with a DNP3
   outstation), and the utility DNP3 master.
 - **Base:** the shared noble `minbase` image plus the ot-sim build
-  dependencies, 10 GB disk. The build dependencies are purged at the end;
-  `libczmq4`, `libzmq5`, and `libxml2` stay.
+  dependencies, 10 GB disk. At the end `cmake`, `git`, Go, `g++`, and the
+  `-dev` packages of the libraries are purged. `gcc` with `libc6-dev`, `make`,
+  and `pip` stay, and so do `libczmq4`, `libzmq5`, and `libxml2`.
 - **Contents:**
   - ot-sim built from source and installed under `/usr/local`, with the recipe
     the `otsim-noble` spike verified (DESIGN.md 12.3): the C message bus, the
     C++ DNP3 module (opendnp3 3.1.2) and the end-to-end DNP3 master
     `ot-sim-e2e-dnp3-master` (`-DBUILD_E2E=ON`; pydnp3 does not build on
-    noble), the Go cpu, modbus, logic, and other modules, and the Python
-    modules.
+    noble), the Go cpu, modbus, logic, and telnet modules, which are the ones
+    the range runs, and the Python modules.
   - A venv at `/opt/otsim-venv` with `helics` and the ot-sim Python package,
     with `pyzmq` rebuilt from source (`--no-binary`) against the system
     libzmq. The build fails if the wheel's bundled libzmq survives.
@@ -222,17 +257,29 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
     ([topology/phenix-injects/otsim/README.md](../topology/phenix-injects/otsim/README.md)), so
     a change to the module needs no image rebuild.
 - **Build:** the commands above, with `<name>` set to `cm-otsim`. The build
-  needs network access: it clones ot-sim, downloads the opendnp3 archives, and
-  lets the Go command download the newer toolchain a module needs
-  (`GOTOOLCHAIN=auto`). An offline build must pre-seed that toolchain and the
-  module cache.
+  needs network access: it clones ot-sim and downloads the opendnp3 archives,
+  the Go modules, and the Python packages. noble's own Go builds the four Go
+  modules, and `GOTOOLCHAIN=local` fails the build when one asks for a newer Go.
 - **Used by:** every ot-sim node: the rio-* devices, glycol-chiller, the
   FIELD-PWR devices, rtu-der, utility-derms, and the bas-* devices (ci:
   `rio-cellar`).
-- **Pinned versions:** `OTSIM_REF=9dc33047ff9fb474e61c8931c7dac7bf98df38ef`
-  (the commit the spike and the integration test built), `helics==3.6.1`, the
-  `pyzmq` version ot-sim's package resolves, `bacpypes3==0.0.110`, and
-  `pydantic==2.11.7`.
+- **Pinned versions:** `OTSIM_REF=15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da`,
+  `helics==3.6.1`, `bacpypes3==0.1.1`, and `pydantic==2.14.4`. A constraints
+  list in the script holds every other package that pip puts in the venv
+  ([Python packages](#python-packages)).
+- **Patched:** the I/O module, in five ways (`tests/otsim/` runs it with a broker):
+  - It sends every value on each HELICS step (`FULL_STATUS_STEPS = 1`). At this
+    commit it would send an unchanged value only on every 60th step, and a Modbus
+    write that the simulation refuses would read back as accepted until then
+    (DESIGN.md 12.3).
+  - It leaves the HELICS federation at SIGTERM (`systemctl stop ot-sim`).
+  - It does not try to join a federation again (DESIGN.md 15.9). The unit's
+    `RuntimeDirectory` holds the note that it has joined one; `systemctl stop` removes it,
+    and so does `cm-federation`, which starts the module, before each new federation.
+  - It ends when its HELICS thread fails. ot-sim keeps the process, and `cm-federation`
+    would not see that the device is lost.
+  - It sends no value that has not come yet. HELICS reads true and -1e49 for one that
+    nobody publishes, for example after a federation formed without a VM that is gone.
 
 ## cm-openplc
 
@@ -244,16 +291,22 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   programs on the VM, so the toolchain stays.
 - **Contents:**
   - `openplc-runtime` cloned to `/opt/openplc-runtime` and installed with
-    `install.sh --native`.
-  - `openplc-runtime.service`, the unit that `install.sh` writes when systemd
-    is running (it does not in the image-build chroot).
+    `install.sh --native`, after a patch of its S7 plugin (`s7comm_plugin.cpp`):
+    without it a `WORD`, `INT`, or `REAL` that a client writes is answered OK and is
+    not stored (DESIGN.md 12.1). The build fails when the file is not the one that the
+    patch was made for: git would put it into another one at the wrong lines.
+    `tests/integration/test_openplc_s7.py` reads the commit and the patch from the image
+    config and tests the plugin they give, so run it after a change to either.
+  - `openplc-runtime.service`, in the place of the unit that `install.sh`
+    writes when it finds systemd (on the runner of the Images workflow it does,
+    in the phenix container it does not).
   - `cmake` from noble (3.28, the least `install.sh` takes; without it
     `install.sh` downloads one from GitHub without a checksum), and `git`, `zip`,
     and `unzip` for the provisioning script. The build fails if `install.sh` did
     not produce the runtime, the S7comm plugin, or one of the four venvs.
   - `/var/lib/cm-openplc`, `/opt/cherrymountain/openplc`, and
-    `/var/lib/openplc-runtime`. The program ZIP, the plugin configs, and
-    `cm-openplc-provision` are injected by the topology.
+    `/var/lib/openplc-runtime`. The program ZIP, the plugin configs,
+    `cm-openplc-provision`, and `cm-openplc-watch` are injected by the topology.
 - **Build:** the commands above, with `<name>` set to `cm-openplc`. The
   program ZIPs are built separately (`plc/common/build_zip.sh --all` for full
   and lite, `plc/plc-cellar/build_zip.sh` for ci).
@@ -261,9 +314,9 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   `plc-utilities`, `plc-power`) in lite and full; `plc-cellar` in ci.
 - **Pinned versions:** `OPENPLC_REF=v4.3.2` (a tag of
   `Autonomy-Logic/openplc-runtime`), checked against its commit
-  `9fb5e1a29b574806f5aea3a4e78202c7a5d658ee` so a moved tag fails the build. Whether `install.sh --native` works in the
-  build chroot is marked `TODO(verify)`; the retired `openplc-v4` spike ran the
-  same install in a container.
+  `9fb5e1a29b574806f5aea3a4e78202c7a5d658ee` so a moved tag fails the build. A
+  constraints list in the script holds the packages of the runtime's four venvs
+  ([Python packages](#python-packages)).
 
 ## cm-fuxa
 
@@ -283,13 +336,23 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   - The Wazuh agent, disabled ([Wazuh agent](#wazuh-agent)).
 - **Build:** the commands above, with `<name>` set to `cm-fuxa`.
 - **Used by:** `scada-fuxa` and `bas-fuxa` in lite and full; `scada-fuxa` in ci.
-- **Pinned versions:** Node.js `22.14.0` (tarball SHA-256
-  `69b09dba...e80437ec`, from nodejs.org's `SHASUMS256.txt`); FUXA commit
-  `b2972583b3d59525131c44e8b3214f55b74750fe` (server 1.3.6); plugins
-  `modbus-serial@8.0.19`, `node-opcua@2.149.0`, `node-snap7@1.0.9`, and
-  `node-bacnet@0.2.4`. The other npm dependencies are installed with
-  `npm install`, so they follow FUXA's lockfile only where it holds them, and the
-  plugins' own dependencies are not pinned.
+- **Pinned versions:** Node.js `22.24.0` (tarball SHA-256
+  `d97f6cf3...8de33fa2`, from nodejs.org's `SHASUMS256.txt`); FUXA commit
+  `56f9703520a5983b1d446c4e587e1c74ae2b97d7` (the v1.3.6 release); plugins
+  `modbus-serial@8.0.25`, `node-opcua@2.190.0`, `node-snap7@1.0.9`, and
+  `node-bacnet@0.2.4`. The first two are newer than the versions FUXA's plugin
+  manager lists: node-opcua below 2.170 leaks client sockets when the clocks of
+  client and server differ (CVE-2026-68904). The other npm dependencies
+  follow FUXA's lockfile, except for five that have known flaws there
+  (`socket.io-parser`, `engine.io`, `socket.io-adapter`, `ws`, and `body-parser`): the
+  build updates them. Node-RED holds two copies of `ws` 7.5.10 of its own, which stay;
+  the range does not start it (`nodeRedEnabled: false`). The five and what the lockfile does not hold
+  (`nodes7` and the plugins' own dependencies) resolve as of `NPM_BEFORE`, so a later build gets the same
+  packages; `ws` has its own later date, because its fix (8.23.4) is newer. What `npm audit` still
+  reports is in Node-RED, in the mail and HTTP clients of FUXA's notifications and web devices, and in
+  build tools, none of which the range uses. The lockfile names two third-party mirrors for a third of the packages;
+  the build rewrites those URLs, so every package comes from `registry.npmjs.org`.
+  `sqlite3` and `node-snap7` then fetch a prebuilt binary from GitHub, or compile.
 
 ## cm-svc
 
@@ -311,24 +374,42 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 - **Build:** the commands above, with `<name>` set to `cm-svc`. inet-traffic
   uses a copy with protonuke added: copy `cm-svc.qc2` to
   `cm-svc-protonuke.qc2`, then run `phenix image inject-miniexe
-  /usr/local/bin/protonuke <dir>/cm-svc-protonuke.qc2`.
+  /opt/minimega/bin/protonuke <dir>/cm-svc-protonuke.qc2`.
 - **Used by:** `ot-svc`, `bas-bbmd`, and (as `cm-svc-protonuke.qc2`)
   `inet-traffic`.
-- **Pinned versions:** `bacpypes3==0.0.110` (the version of the BBMD spike),
-  `pydantic==2.11.7`, and the Wazuh agent (see
+- **Pinned versions:** `bacpypes3==0.1.1` (the version of `cm-otsim`),
+  `pydantic==2.14.4` with the four packages it brings, and the Wazuh agent (see
   [Wazuh agent](#wazuh-agent)).
+
+## Python packages
+
+The `INSTALL_*` scripts of `cm-otsim`, `cm-openplc`, `cm-ews`, and `cm-sim` write a pip
+constraints list to `/tmp/constraints.txt`: one line for each package that a
+venv gets, those that come along with another package included. The one of
+`cm-otsim` also holds the build tools of the packages that pip compiles. Without it two
+builds on different days differ, because ot-sim, BAC0, asyncua, and OpenPLC's
+requirements files pin little. The pip lines without a list (`cm-svc`, `cm-malcolm`'s
+venv, and the system Pydantic of five images) name every package themselves.
+The lists were resolved for Python 3.12 on amd64 and arm64.
+
+To move a package, change its line and let `uv pip compile --python-version 3.12`
+say whether the whole list still resolves. A package that the list lacks still
+installs, at the version of the day, so compare the "Successfully installed"
+lines of the build log with the list. `tools/netcheck/tests/test_image_configs.py`
+checks the form of the lists, and that they agree with the versions on the pip
+lines.
 
 ## Wazuh agent
 
-`cm-svc`, `cm-fuxa`, `cm-wireguard`, `cm-guacamole`, `cm-malcolm`, `cm-desktop`,
-`cm-ews`, and `cm-historian` carry the Wazuh agent (DESIGN.md 14, which lists the
-Linux hosts in OPS, HMI, BAS, the DMZ, and the SOC). All of them install it the
-same way, and none enables it:
+`cm-svc`, `cm-fuxa`, `cm-wireguard`, `cm-guacamole`, `cm-malcolm`, `cm-sensor`,
+`cm-desktop`, `cm-ews`, and `cm-historian` carry the Wazuh agent (DESIGN.md 14, which
+lists the Linux hosts in OPS, HMI, BAS, the DMZ, and the SOC). All of them install it
+the same way, and none enables it:
 
 - The APT key is fetched and checked against Wazuh's published fingerprint
   (`0DCFCA5547B19D2A6099506096B3EE5F29111145`), and the repository is a deb822
   source with `Signed-By`.
-- The package is pinned to `4.14.10-1`, the version of the `cm-wazuh` manager. An
+- The package is pinned to `4.14.11-1`, the version of the `cm-wazuh` manager. An
   agent must not be newer than its manager, so change the two together.
 - The cherrymountain app's `80-cm-wazuh-agent.sh` points the agent at the manager
   and enrolls it (password enrollment, group = the node's `zone` label) at boot,
@@ -342,7 +423,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Purpose:** the WireGuard gateway of the DMZ (`dmz-vpn`), the DNAT target of
   fw-edge for the vendor tunnel (DESIGN.md 13).
 - **Base:** the shared noble `minbase` image plus `wireguard-tools`, `gnupg`,
-  `python3`, `python3-pip` and pydantic 2.11.7 (pip), and `rsyslog`, 8 GB disk. It is the focal
+  `python3`, `python3-pip` and pydantic 2.14.4 (pip), and `rsyslog`, 8 GB disk. It is the focal
   `renewables/wind/plant/phenix-images/wireguard.yml` rebased on noble.
 - **Contents:**
   - `logrotate`, for the WireGuard peer event log (`/etc/logrotate.d/cm-wireguard`
@@ -358,12 +439,12 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     with its unit (it writes a line for every tunnel handshake, new endpoint, and
     timeout, which Wazuh reads), and the startup hook. The phenix `wireguard`
     app injects `wg0.conf` and enables `wg-quick@wg0`.
-  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening-on-the-vendor-path),
+  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening),
     with password logins off.
 - **Build:** the commands above, with `<name>` set to `cm-wireguard`.
 - **Used by:** `dmz-vpn`.
-- **Pinned versions:** the Wazuh agent `4.14.10-1`. `wireguard-tools` and
-  `python3-pip` follow noble; pydantic is pinned at 2.11.7 (noble's own is 1.10,
+- **Pinned versions:** the Wazuh agent `4.14.11-1`. `wireguard-tools` and
+  `python3-pip` follow noble; pydantic is pinned at 2.14.4 (noble's own is 1.10,
   which the range's scripts cannot use).
 
 ## cm-guacamole
@@ -371,7 +452,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Purpose:** the Guacamole jump host (`dmz-jump`): the one conduit from the DMZ
   into the EWS for vendor sessions, with TOTP and session recording (DESIGN.md 13).
 - **Base:** the shared noble `minbase` image plus Docker, `skopeo`, `openssl`,
-  `gnupg`, `python3`, `python3-pip` and pydantic 2.11.7 (pip), and `rsyslog`, 16 GB disk.
+  `gnupg`, `python3`, `python3-pip` and pydantic 2.14.4 (pip), and `rsyslog`, 16 GB disk.
 - **Contents:**
   - Docker Engine and the Compose plugin from Docker's APT repository.
   - Four container images as compressed on-disk copies under
@@ -394,14 +475,15 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     and the settings from `topology/phenix-injects/guacamole/`. TOTP and the recording
     storage extension are inside the pinned `guacamole/guacamole` image, and are
     switched on by environment variables.
-  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening-on-the-vendor-path),
+  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening),
     with password logins off.
 - **Build:** the commands above, with `<name>` set to `cm-guacamole`. The build
   needs internet for Docker Hub, Docker's APT repository, and archive.apache.org.
 - **Used by:** `dmz-jump`.
-- **Pinned versions:** Docker `5:29.9.3-1~ubuntu.24.04~noble`, Compose plugin
-  `5.7.0-1~ubuntu.24.04~noble`, `guacamole/guacd:1.6.0`,
-  `guacamole/guacamole:1.6.0`, `postgres:17.11-alpine`, `nginx:1.30.6-alpine`,
+- **Pinned versions:** Docker `5:29.10.2-1~ubuntu.24.04~noble`, Compose plugin
+  `5.8.1-1~ubuntu.24.04~noble`, containerd `2.4.2-4~ubuntu.24.04~noble`,
+  `guacamole/guacd:1.6.0`, `guacamole/guacamole:1.6.0`,
+  `postgres:17.12-alpine`, `nginx:1.30.9-alpine`,
   and the Guacamole JDBC schema from `guacamole-auth-jdbc-1.6.0.tar.gz`
   (SHA-256 `97bc5fd3...a7039366`). The images are tags, not digests.
 
@@ -412,16 +494,16 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   feed (DESIGN.md 14): Zeek and Suricata read the port live, and Arkime indexes
   the rotating pcap files of Malcolm's capture container. The largest image.
 - **Base:** the shared noble `minbase` image plus Docker, Open vSwitch, `git`,
-  `gnupg`, `skopeo`, `jq`, `openssl`, `apache2-utils`, `python3-pip` and pydantic
-  2.11.7 (pip), `python3-venv`, and `rsyslog`, 64 GB disk.
+  `gnupg`, `skopeo`, `jq`, `openssl`, `python3-pip` and pydantic
+  2.14.4 (pip), `python3-venv`, and `rsyslog`, 64 GB disk.
 - **Contents:**
   - Docker Engine and the Compose plugin from Docker's APT repository.
-  - Malcolm's own checkout at `/opt/malcolm` (the commit of the `v26.10.0` tag,
+  - Malcolm's own checkout at `/opt/malcolm` (the commit of the `v26.12.1` tag,
     checked, without `.git`), owned by uid 1000 (the user `malcolm`), and a venv
-    `/opt/malcolm-venv` with the Python modules Malcolm's configurator and
-    `auth_setup` need.
+    `/opt/malcolm-venv` with the Python modules Malcolm's configurator
+    needs.
   - The 22 Malcolm images of the full profile as compressed on-disk copies under
-    `/var/lib/cm-malcolm/images`, 7.4 GB, loaded into Docker at the first
+    `/var/lib/cm-malcolm/images`, 7.7 GB, loaded into Docker at the first
     boot by `cm-load-images.service`. One image serves both sizing profiles: the
     full profile (8 vCPU, 48 GB in the topology, 24 GB at the least) and the slim
     profile (4 vCPU / 12 GB) differ in their settings file
@@ -443,23 +525,63 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     custom Suricata rules with a sid below 9000101; `cm-malcolm-wait-ready` waits
     for the processors' ZeroMQ subscriptions before the first pcap. It also
     installs `cm-suricata.yaml` in `suricata/include-configs/` (no VLAN in
-    Suricata's flow key and one-sided streams, which mirrored traffic needs) and
-    sets one Zeek worker (DESIGN.md 14). The capture
+    Suricata's flow key and one-sided streams, which mirrored traffic needs, and the
+    sessions that were open before Suricata started) and sets one Zeek worker
+    (DESIGN.md 14). The capture
     unit adds the OpenFlow flow (`in_port=sniffer,actions=output:phenix`) and
-    brings the `phenix` port up (DESIGN.md 14). The web password of the user
+    brings the `phenix` port up (DESIGN.md 14). The configurator then sets the web account from a
+    settings file that only it can read and that goes away again
+    (`scripts/configure --auth`). The web password of the user
     `malcolm` comes from the cherrymountain app (`malcolm_password` in the
     experiment's `secrets.json`, injected root-only as
     `/etc/default/cm-malcolm-credentials`, which only the provisioning unit
     reads); without the app the first boot generates one. Either way it is in
     `/var/lib/cm-malcolm/admin-password` on the VM.
 - **Build:** the commands above, with `<name>` set to `cm-malcolm`. The build
-  downloads 7.4 GB from `ghcr.io` and needs the 64 GB disk.
+  downloads 7.7 GB from `ghcr.io` and needs the 64 GB disk.
 - **Used by:** `malcolm`.
-- **Pinned versions:** Malcolm `v26.10.0` (commit
-  `36bb3a61217b8555bb9fe8918acd3b45927a5458`), its images at `26.10.0`, Docker
-  `5:29.9.3-1~ubuntu.24.04~noble`, Compose plugin `5.7.0-1~ubuntu.24.04~noble`, and
-  in the venv `kubernetes==37.0.2`, `python-dotenv==1.2.4`, `pyyaml==6.0.3`,
+- **Pinned versions:** Malcolm `v26.12.1` (commit
+  `867f02d798c140964834546708b0aa86ed286e1b`), its images at `26.12.1`, Docker
+  `5:29.10.2-1~ubuntu.24.04~noble`, Compose plugin `5.8.1-1~ubuntu.24.04~noble`,
+  containerd `2.4.2-4~ubuntu.24.04~noble`, and in the venv `python-dotenv==1.2.4`,
   `requests==2.34.2`, and `ruamel.yaml==0.19.1`.
+
+## cm-sensor
+
+- **Purpose:** the network sensor of a site (`<code>-sensor`) in the multi-site
+  range ([PLANS.md](../docs/multisite/PLANS.md#46-what-the-head-office-does)).
+  It is Malcolm in its `hedgehog` run profile, which Hedgehog Linux, Malcolm's
+  sensor distribution, also runs since Malcolm v25.12.0: Zeek with the ICSNPP
+  parsers, Suricata, Arkime capture, and the forwarders. It has no OpenSearch, no
+  Logstash, and no dashboards. The sensor sends what it records to `malcolm` at the
+  head office.
+- **Base:** that of `cm-malcolm`, with a 32 GB disk, which also holds the pcap files
+  that the sensor keeps.
+- **Contents:** `cm-malcolm.yml` with a shorter image list and a smaller disk.
+  `tests/soc/test_sensor_image.py` checks that the two files differ in nothing else,
+  so a change to one belongs in the other too.
+  - The 11 Malcolm images of the `hedgehog` profile as compressed on-disk copies
+    under `/var/lib/cm-malcolm/images`, 2.7 GB. Each of them is also in
+    `cm-malcolm`.
+  - The paths are those of `cm-malcolm`, so the same injected scripts load the
+    images and start the capture.
+  - The topology injects the sensor's own files from
+    `topology/phenix-injects/sensor/`. The first boot (`cm-sensor-provision`)
+    configures the `hedgehog` profile with the credentials and the client
+    certificate that the cherrymountain app makes for the experiment. Without them
+    (a site alone has no Malcolm) the sensor stays idle. `malcolm` accepts the
+    sensors with `topology/phenix-injects/malcolm/malcolm-config-sensors.yaml`.
+- **Build:** the commands above, with `<name>` set to `cm-sensor`. The build
+  downloads 2.7 GB from `ghcr.io`.
+- **Used by:** `ep-sensor`, `cs-sensor`, and `fc-sensor`.
+- **Pinned versions:** those of `cm-malcolm`.
+- **Not run yet:** Malcolm in this image, and the first-boot files. CI built the image
+  with Malcolm 26.10.0 on 2026-11-25 (3.8 GiB as a compressed qcow2) and booted it, and
+  miniccc registered after 52 s. CI built the recipe with Malcolm 26.12.1 on
+  2026-12-26 (3.4 GiB), for a pull request. Nobody booted that image, and it is not
+  published. The published one is of 2026-11-28. It has the tag `feat-multisite` and
+  Malcolm 26.10.0, and it does not fit the present first-boot files, which are for
+  26.12.1. It has no tag `latest` until this recipe is on `main`.
 
 ## cm-wazuh
 
@@ -490,7 +612,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Build:** the commands above, with `<name>` set to `cm-wazuh`.
 - **Used by:** `wazuh`.
 - **Pinned versions:** `wazuh-manager`, `wazuh-indexer`, `wazuh-dashboard`
-  `4.14.10-1`, Filebeat `7.10.2-2`, and the helper files of the 4.14 release by
+  `4.14.11-1`, Filebeat `7.10.2-2`, and the helper files of the 4.14 release by
   SHA-256 (`wazuh-certs-tool.sh`, `wazuh-passwords-tool.sh`, `filebeat.yml`,
   `wazuh-template.json`, `wazuh-filebeat-0.5.tar.gz`).
 
@@ -500,7 +622,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   kiosks (`hmi-brewhouse`, `hmi-packaging`), `corp-ws`, `vendor-ws`, and
   `soc-analyst` (DESIGN.md 11).
 - **Base:** the phenix `mingui` variant (xubuntu, root autologin) on noble, plus
-  `wireguard-tools`, `python3-pip` and pydantic 2.11.7 (pip), `gnupg`, and `rsyslog`, 24 GB disk.
+  `wireguard-tools`, `python3-pip` and pydantic 2.14.4 (pip), `gnupg`, and `rsyslog`, 24 GB disk.
 - **Contents:**
   - Chromium from the xtradeb PPA (`ppa:xtradeb/apps`), which builds the
     current release for noble against noble's own libraries. Ubuntu's
@@ -511,10 +633,11 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     100 and only `chromium`, `chromium-common`, and `chromium-sandbox` are
     raised to 990, so nothing else comes from it. A flags file in
     `/etc/chromium.d` adds `--no-sandbox` (the desktop runs as root) and
-    `--disable-gpu`.
+    `--disable-gpu`. It is the default browser: Xubuntu's `firefox` and
+    `thunderbird`, which on noble only ask for a snap, are purged.
   - What the HMI kiosk needs from the image, and nothing more: `chromium` (above),
     and `python3` (3.12) for the app's `cm-kiosk` script, which uses the standard
-    library only (it does not depend on the pydantic 2.11.7 that the image
+    library only (it does not depend on the pydantic 2.14.4 that the image
     installs with pip for the range's other scripts). The script starts
     Chromium with `--remote-debugging-pipe` (no port) and signs in to FUXA as
     `operator` for it ([HMI kiosk](../apps/cherrymountain_apps/cherrymountain/README.md#hmi-kiosk)).
@@ -535,11 +658,11 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     vendor session (`vendor-ws`, `topology/phenix-injects/desktop/`); and the console
     launcher (`soc-analyst`).
 - **Build:** the commands above, with `<name>` set to `cm-desktop`, and then
-  `phenix image inject-miniexe /usr/local/bin/protonuke <dir>/cm-desktop.qc2`
+  `phenix image inject-miniexe /opt/minimega/bin/protonuke <dir>/cm-desktop.qc2`
   for the protonuke app.
 - **Used by:** `hmi-brewhouse`, `hmi-packaging`, `corp-ws`, `vendor-ws`,
   `soc-analyst`.
-- **Pinned versions:** the Wazuh agent `4.14.10-1`. Chromium is not pinned: the
+- **Pinned versions:** the Wazuh agent `4.14.11-1`. Chromium is not pinned: the
   PPA carries only its newest build (`156.0.8078.73-1xtradeb1.2404.1` when the
   dependencies were checked with `apt-get -s`; the HMI kiosk's debugging pipe and
   sign-in were run against that build, from its two packages, on noble), and the
@@ -552,12 +675,14 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   the DMZ into L1 (DESIGN.md 12.4 and 13).
 - **Base:** the phenix `mingui` variant on noble, plus `xrdp`, `xorgxrdp`,
   `wireshark`, `tshark`, `mbpoll`, `polkitd`, `jq`, `python3-pip` and pydantic
-  2.11.7 (pip), `python3-venv`, `zip`, `unzip`, `gnupg`, and `rsyslog`, 28 GB disk.
+  2.14.4 (pip), `python3-venv`, `zip`, `unzip`, `gnupg`, and `rsyslog`, 28 GB disk.
 - **Contents:**
-  - OpenPLC Editor 4.3.4, the Linux AppImage unpacked to `/opt/openplc-editor`
-    (no FUSE) with a launcher that passes `--no-sandbox`.
+  - OpenPLC Editor 4.4.1, the Linux AppImage unpacked to `/opt/openplc-editor`
+    (no FUSE) and readable for every account, with a launcher that names that
+    directory (`APPDIR`) and passes `--no-sandbox`.
   - Chromium from the xtradeb PPA, the same way as in `cm-desktop`, for the
-    FUXA editor and the OpenPLC REST UI.
+    FUXA editor and the OpenPLC REST UI. It is the default browser: Xubuntu's
+    `firefox` and `thunderbird`, which on noble only ask for a snap, are purged.
   - Wireshark and `mbpoll`, and a venv `/opt/ews-venv` with BAC0, pymodbus, and
     asyncua (whose command line tools `uals`, `uaread`, `uawrite`, and `uacall`
     stand in for an OPC UA client).
@@ -568,7 +693,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     creates the technicians' accounts in the group `cm-engineers`, which may
     read the PLC credential in `/etc/default/cm-ews`, so `cm_plc_tool.py` runs
     as the technician.
-  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening-on-the-vendor-path),
+  - `INSTALL_SSHD_HARDENING`: [SSH hardening](#ssh-hardening),
     with password logins kept for the vendor account, and xrdp refusing root.
   - Root's password locked (`passwd -l root`): the technicians have ordinary
     accounts, and the empty root password of the phenix default would let them
@@ -577,9 +702,11 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     `cm-desktop`.
 - **Build:** the commands above, with `<name>` set to `cm-ews`.
 - **Used by:** `ews`.
-- **Pinned versions:** OpenPLC Editor `4.3.4` (SHA-256 `27718205...124cdd2`),
-  `BAC0==2026.7.25`, `pymodbus==3.16.2`, `asyncua==2.1.0`, the Wazuh agent
-  `4.14.10-1` (Chromium as in `cm-desktop`). `opcua-client` is not used: its current release needs
+- **Pinned versions:** OpenPLC Editor `4.4.1` (SHA-256 `7f1ea9a5...0dc81d`),
+  `BAC0==2026.7.25` with `bacpypes3==0.1.1`, `pymodbus==3.16.3`,
+  `asyncua==2.1.0`, and what these bring
+  ([Python packages](#python-packages)), the Wazuh agent
+  `4.14.11-1` (Chromium as in `cm-desktop`). `opcua-client` is not used: its current release needs
   Python 3.14, and noble has 3.12.
 
 ## cm-historian
@@ -604,10 +731,10 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     InfluxDB provisioning script (organization, buckets, token).
 - **Build:** the commands above, with `<name>` set to `cm-historian`.
 - **Used by:** `historian`.
-- **Pinned versions:** `influxdb2` and `influxdb2-cli` `2.9.1-1`, Telegraf
-  `1.40.3-1`, Grafana `12.4.14` (the version the brand script was checked
+- **Pinned versions:** `influxdb2` `2.10.1-1`, `influxdb2-cli` `2.9.1-1`
+  (the CLI has its own releases), Telegraf `1.40.4-1`, Grafana `13.3.4` (the version the brand script was checked
   against), the Wazuh agent
-  `4.14.10-1`. Mosquitto follows noble (2.0.x).
+  `4.14.11-1`. Mosquitto is noble's 2.0.18.
 
 ## kali-purple (upstream)
 
@@ -616,20 +743,31 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
 - **Base and contents:** not a config in this directory and not Ubuntu. It is
   the `kali-purple` target of
   [`sandialabs/sceptre-phenix-images`](https://github.com/sandialabs/sceptre-phenix-images)
-  (kali-rolling, `mingui`, 80 GB), added there on 2026-11-15; its
+  (kali-rolling, `mingui`, 80 GB) in the release `v2026.12.03` (commit
+  `e89e472`). From `v2026.12.10` on, that target also installs Malcolm
+  (160 GB, 8 or more cores, 32 GB of memory) and moves parseus to port 8443.
+  `soc-purple` (4 cores, 24 GB) is not sized for that, and the range has its own
+  Malcolm on the node `malcolm`. Its
   `scripts/kali-purple.sh` is the install script. It has no Wazuh agent, no
   chrony (ntpsec reads the `/etc/ntp.conf` the phenix `ntp` app writes), and
   nothing of this range in it: the topology injects nothing.
-- **Build:** in a checkout of that repository, on a host with Docker and
-  internet: `make kali-purple-bundle`, then `make kali-purple PARSEUS_OFFLINE=1`,
-  and move `kali-purple.qc2` to the image directory. The Makefile injects
-  miniccc. The bundle (about 2 GB of container images) is what lets parseus
+- **Build:** in a clone of that repository at the tag `v2026.12.03`, on the phenix
+  host: `make kali-purple-bundle`, then `make kali-purple PARSEUS_OFFLINE=1`,
+  and move `kali-purple.qc2` to the image directory. The clone must be under
+  `/phenix`, because the phenix container builds the image and sees no other
+  directory of the host. The Makefile injects `/phenix/miniccc`. The commands are
+  in the [user guide](../USER_GUIDE.md#kali-purple-full-only). The bundle (about
+  2 GB of container images) is what lets parseus
   install at first boot without a network; an image built without it tries to
   pull images from the internet at every start and never finishes in the range.
 - **Used by:** `soc-purple` in the full variant.
-- **Pinned versions:** upstream's: PEAT `v2026.9.2` by sha256, parseus `main`
-  (not pinned), Elasticsearch, Kibana, and Logstash `8.19.5` in parseus's
-  bundle. Kali is a rolling release, so two builds differ.
+- **Pinned versions:** upstream's: PEAT `v2026.9.2` by sha256. Kali is a rolling
+  release, so two builds differ.
+- **Not pinned, on purpose: parseus.** Each `make kali-purple-bundle` takes the newest
+  commit of parseus's `main` branch, because the recipe's `PARSEUS_REF` is `main` and the
+  range does not set it. The range's owner decided so: it is an exception from the pins of
+  the other images. Elasticsearch, Kibana, and Logstash come with it, in the versions
+  that parseus names (`8.19.5` in December 2026).
 
 ## Apps
 
@@ -638,24 +776,28 @@ own README for its metadata, stages, and tests. It injects what differs between
 hosts of one image (PLC programs, FUXA projects, kiosk scripts, passwords), so
 the images stay the same for every variant.
 
-## SSH hardening on the vendor path
+## SSH hardening
 
-`cm-ews`, `cm-guacamole`, and `cm-wireguard` run `INSTALL_SSHD_HARDENING` after
-their install script (DESIGN.md 13 and 15.7). The phenix default
-`POSTBUILD_NO_ROOT_PASSWD` turns on root SSH with an empty password; the script
-adds `/etc/ssh/sshd_config.d/00-cm-hardening.conf`, which wins because sshd
+Every config runs `INSTALL_SSHD_HARDENING` after its install script (DESIGN.md 13
+and 15.7). The phenix default `POSTBUILD_NO_ROOT_PASSWD` turns on root SSH with an
+empty password, and the firewalls do not filter between two hosts of one zone. The
+script adds `/etc/ssh/sshd_config.d/00-cm-hardening.conf`, which wins because sshd
 keeps the first value it reads and noble's `sshd_config` includes that
-directory first:
+directory first. It holds `PermitRootLogin no` and `PermitEmptyPasswords no`. A new
+config takes the same script; a test compares the copies.
 
-- `PermitRootLogin no`, `PermitEmptyPasswords no`, `MaxAuthTries 3`,
-  `LoginGraceTime 30`, and no X11, agent, or TCP forwarding or tunnels.
+`cm-ews`, `cm-guacamole`, and `cm-wireguard` are on the vendor path, and their
+script sets more:
+
+- `MaxAuthTries 3`, `LoginGraceTime 30`, and no X11, agent, or TCP forwarding or
+  tunnels.
 - `PasswordAuthentication no` on the DMZ hosts (nobody logs in over SSH);
   `yes` on `cm-ews` for the vendor account's Guacamole SSH session. `cm-ews`
   also sets xrdp's `AllowRootLogin=false`, because PAM's `nullok` would let
   root in with an empty password over RDP, and locks root's password, so no
   password path (su, polkit, xrdp, SSH) reaches root.
-- The script runs `ssh-keygen -A` and `sshd -t`, so a bad drop-in fails the
-  build.
+
+The script runs `ssh-keygen -A` and `sshd -t`, so a bad drop-in fails the build.
 
 The passwordless root console (VNC and cc) stays on every image for the white
 cell (on `cm-ews` through autologin, with root's password locked): an accepted

@@ -223,7 +223,7 @@ metadata:
     - ot-sim-cpu-module
     - ot-sim-dnp3-module
     scada-fuxa:
-    - /opt/fuxa/server/main.js
+    - ^FUXA
     ot-svc:
     - chronyd
     - dnsmasq
@@ -236,39 +236,39 @@ metadata:
     rio-brewhouse:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     rio-cellar:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     rio-packaging:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     rio-utilities:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     glycol-chiller:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     relay-main:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     pv-inverter:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     bess-pcs:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     gen-ats:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     rtu-der:
     - ot-sim-cpu-module
     - ot-sim-dnp3-module
@@ -276,28 +276,29 @@ metadata:
     bas-bbmd:
     - cm-bbmd
     bas-fuxa:
-    - /opt/fuxa/server/main.js
+    - ^FUXA
     bas-rtu-taproom:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     bas-coldroom:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     bas-vent:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     sim-ctl:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     - helics_broker
+    - chronyd
     sim-process:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     sim-power:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     sim-building:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
   hostListeners:
     inet-traffic:
     - :80
@@ -351,7 +352,7 @@ metadata:
     bas-fuxa:
     - :1881
     sim-ctl:
-    - :8080
+    - :8081
     - :8090
     - :9200
     - :3000

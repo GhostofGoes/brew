@@ -39,6 +39,12 @@ def node(exp: dict[str, Any], hostname: str) -> dict[str, Any]:
     )
 
 
+def on_stdin(exp: dict[str, Any]) -> str:
+    """The experiment as phenix writes it for an app. phenix is a Go program, and Go
+    writes the keys of a map in alphabetical order, not in the order of the YAML."""
+    return json.dumps(exp, sort_keys=True)
+
+
 @pytest.fixture
 def experiment(tmp_path: Path) -> dict[str, Any]:
     """A fresh copy of the ci experiment, rooted at tmp_path."""
@@ -58,7 +64,7 @@ def run_app(monkeypatch: pytest.MonkeyPatch, experiment: dict[str, Any]) -> RunA
     def run(
         stage: str, exp: dict[str, Any] | None = None, dryrun: bool = False
     ) -> CherryMountain:
-        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(exp or experiment)))
+        monkeypatch.setattr("sys.stdin", io.StringIO(on_stdin(exp or experiment)))
         app: CherryMountain = CherryMountain("cherrymountain", stage, dryrun)
         {
             "configure": app.configure,
