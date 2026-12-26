@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import ipaddress
 import re
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 import yaml
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -260,11 +262,28 @@ class PointSpec(Strict):
         return self
 
 
+def _ipv4(kind: type[ipaddress.IPv4Network | ipaddress.IPv4Interface]) -> AfterValidator:
+    """Refuse a text that is no IPv4 network, or no address with a prefix length."""
+
+    def check(text: str) -> str:
+        if "/" not in text:
+            raise ValueError(f"{text!r} has no prefix length")
+        kind(text)
+        return text
+
+    return AfterValidator(check)
+
+
+#: A network (``10.20.30.0/24``), and an address in one (``10.20.30.11/24``).
+type Subnet = Annotated[str, _ipv4(ipaddress.IPv4Network)]
+type Address = Annotated[str, _ipv4(ipaddress.IPv4Interface)]
+
+
 class Interface(Strict):
     """A host NIC: VLAN alias and CIDR address."""
 
     vlan: str
-    ip: str
+    ip: Address
 
 
 class ModbusEndpoint(Strict):
@@ -575,7 +594,7 @@ class VariantSpec(Strict):
 class Network(Strict):
     """A VLAN alias: subnet and router. ``gateway`` None means unrouted."""
 
-    subnet: str
+    subnet: Subnet
     gateway: str | None = None
 
 
@@ -632,8 +651,8 @@ class WireguardSpec(Strict):
 
     server: str
     client: str
-    server_address: str
-    client_address: str
+    server_address: Address
+    client_address: Address
     listen_port: int = 51820
     endpoint: str
     client_allowed_ips: list[str]
@@ -886,9 +905,20 @@ def load_yaml(text: str) -> Any:
     return yaml.load(text, Loader=_YAML_LOADER)
 
 
+def read_yaml(path: Path) -> Any:
+    """The YAML file as data. A file that cannot be read, or that is not YAML, is a
+    PlantError of one line that starts with its name."""
+    try:
+        return load_yaml(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        # The loader gets text, so it calls each file the same.
+        text = " ".join(str(exc).split()).replace('in "<unicode string>", ', "at ")
+        raise PlantError(f"{path.name}: {text}") from exc
+
+
 def load_file(path: Path) -> PlantFile:
     """Read and validate ``plant.yaml``."""
-    data = load_yaml(path.read_text(encoding="utf-8"))
+    data = read_yaml(path)
     try:
         return PlantFile.model_validate(data)
     except ValidationError as exc:

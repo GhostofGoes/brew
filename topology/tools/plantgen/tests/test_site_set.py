@@ -199,6 +199,13 @@ def test_a_vlan_that_is_no_zone_of_the_site_and_no_access_link_is_refused(
         workflow.vlan_ids(specs["fc"], {"EP-OPS"}, sources.vlan_ids, sources.wan)
 
 
+def test_a_vlan_id_that_is_no_number_is_named(tmp_path: Path) -> None:
+    path = tmp_path / "phenix.yml"
+    path.write_text("spec: {vlans: {OPS: 104, HMI: 1O5}}\n", encoding="utf-8")
+    with pytest.raises(PlantError, match="phenix.yml: the VLAN ID of HMI is '1O5'"):
+        workflow.load_single_site(path)
+
+
 def test_the_site_with_malcolm_has_the_vlan_of_the_mirror_app(
     specs: dict[str, sites.SiteSpec], sources: SiteSources, sets: dict[str, SiteSet]
 ) -> None:

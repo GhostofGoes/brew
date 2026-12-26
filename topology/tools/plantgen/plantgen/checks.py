@@ -116,6 +116,11 @@ def file_names(pf: PlantFile, *, part: bool = False) -> list[str]:
     units = {u.id for a in pf.areas for u in a.units}
     for alias, net in pf.networks.items():
         known(f"networks.{alias}", "host", [net.gateway], pf.hosts)
+        router = pf.hosts.get(net.gateway or "")
+        if router and all(leg.vlan != alias for leg in router.interfaces.values()):
+            errs.append(
+                f"networks.{alias}: the gateway {net.gateway} has no interface on {alias}"
+            )
     for name, fed in pf.federates.items():
         where = f"federates.{name}"
         known(where, "host", [fed.host], pf.hosts)
@@ -154,6 +159,7 @@ def file_names(pf: PlantFile, *, part: bool = False) -> list[str]:
         where = f"variants.{name}"
         known(f"{where}.areas", "area", spec.areas, {a.id for a in pf.areas})
         known(f"{where}.host_overrides", "host", spec.host_overrides, spec.hosts)
+        known(f"{where}.helics.broker", "host", [spec.helics.broker.hostname], pf.hosts)
         known(f"{where}.sim.initial_state", "unit", spec.sim.initial_state, units)
         known(f"{where}.federate_sim", "federate", spec.federate_sim, pf.federates)
         known(f"{where}.ntp.roles", "role", spec.ntp.roles, roles)

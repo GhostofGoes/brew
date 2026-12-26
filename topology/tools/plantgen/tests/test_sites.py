@@ -204,6 +204,17 @@ def _cell_of_absent_plc(doc: dict[str, Any]) -> None:
             lambda doc: _site(doc, "cs")["moves"]["BAS"].update(gateway="fw-ot"),
             "gateway",
         ),
+        # A host that routes nothing passed, and sync.py blamed another file.
+        (
+            lambda doc: _site(doc, "ep")["cells"]["plc-power"].update(gateway="ot-svc"),
+            "plc-power: gateway 'ot-svc' is not a router",
+        ),
+        (
+            lambda doc: _site(doc, "ep")["cells"]["plc-power"].update(
+                subnet="fd00:46::/64"
+            ),
+            "plc-power: 'fd00:46::/64' is not an IPv4 network",
+        ),
         # fc puts four VLANs on PLANT. An entry that differs from the others was
         # accepted: the last host's entry won, and the others had no effect.
         (

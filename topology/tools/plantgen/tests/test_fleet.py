@@ -1098,6 +1098,32 @@ def _tree(tmp_path: Path) -> Path:
     return tmp_path / "plant" / "plant.yaml"
 
 
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "plant/plant.yaml",
+        "plant/sites.yaml",
+        "wan/wan.yaml",
+        "phenix-configs/topology-core.yml",
+        "phenix.yml",
+        "phenix-wan.yml",
+    ],
+)
+def test_a_file_that_is_not_yaml_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], rel: str
+) -> None:
+    """One run reads all of these. The error named none of them, or was a traceback."""
+    plant = _tree(tmp_path)
+    broken = tmp_path / rel
+    text = broken.read_text(encoding="utf-8")
+    broken.write_text(f"{text}\nbroken: [1, 2\nagain: {{\n", encoding="utf-8")
+    assert main(["--plant", str(plant), "--site", "fc", "--out", str(tmp_path / "o")]) == 1
+    said = capsys.readouterr().err.splitlines()
+    assert len(said) == 1
+    assert said[0].startswith(f"plantgen: {broken.name}: while parsing")
+    assert re.search(r"at line \d+, column \d+$", said[0])
+
+
 def test_the_command_writes_every_site_and_check_fails_on_a_stale_one(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
