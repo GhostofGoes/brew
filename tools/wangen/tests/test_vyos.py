@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from wangen import model, vyos
+from wangen import keys, model, vyos
 
 SPIKE: Path = Path(__file__).resolve().parents[3] / "spikes" / "wan-bgp"
 ROUTERS: list[str] = [
@@ -50,7 +50,8 @@ def _loaded():  # noqa: ANN202
 def test_the_list_equals_the_spikes(spike, name: str, kind: str, hub_opens: bool) -> None:  # noqa: ANN001
     spike.HUB_OPENS = hub_opens
     model.HUB_OPENS = hub_opens
-    theirs = spike.commands(spike.lab.BY_NAME[name], kind=kind)
+    # The spike has placeholder texts for the keys, so both get the range's.
+    theirs = spike.commands(spike.lab.BY_NAME[name], keys.wireguard, kind, keys.psk)
     ours = vyos.commands(model.BY_NAME[name], kind=kind, spike_only=True)
     assert ours == theirs
 

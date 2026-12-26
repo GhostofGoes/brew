@@ -81,8 +81,10 @@ The commands hold what the `vrouter` app does not write from the topology:
 | The same commands as a `bgp` block and a shorter `config` list | On the same four routers in CI. In run 43, the jobs compared what phenix rendered from the block with the generator's commands, and each router had each command after the commit ([PLANS.md 7.3.1](../../docs/multisite/PLANS.md#731-a-bgp-block-for-the-vrouter-app)) |
 | The ten routers of the `wan` variant | Not run. The variant needs a phenix host or the cluster ([USER_GUIDE.md](../../USER_GUIDE.md#d-the-whole-wan-as-a-phenix-variant-wan)) |
 
-The pre-shared keys in `scenario-wan.yml` come from a fixed text. They are
-placeholders for a closed range, and they are not secrets.
+The keys of the tunnels come from a fixed text and the name of the tunnel
+(`wangen/keys.py`): the pre-shared keys in `scenario-wan.yml`, and the key
+pairs when `vpn.kind` is `wireguard`. They are placeholders for a closed range,
+and they are not secrets.
 
 A known gap: no edge filters the packets that are addressed to the edge
 itself on its ISP links. The rulesets filter only what an edge forwards, and

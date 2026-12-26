@@ -4,8 +4,10 @@ tunnels deliver (docs/multisite/PLANS.md 4.6)."""
 
 from __future__ import annotations
 
+import base64
 import copy
 import ipaddress
+import shlex
 import shutil
 from pathlib import Path
 from typing import Any
@@ -107,6 +109,35 @@ def test_the_two_ends_of_a_tunnel_have_one_key() -> None:
     assert set(secrets) == {"fc-a", "fc-b", "ep-a", "ep-b", "cs-a"}
     for tunnel, ends in secrets.items():
         assert set(ends) == {"fr", tunnel.split("-")[0]} and len(set(ends.values())) == 1, tunnel
+
+
+def test_the_two_ends_of_a_wireguard_tunnel_have_the_keys_of_one_pair(site_tree: Path) -> None:
+    """`vpn.kind: wireguard` in wan.yaml: VyOS takes a key only as the Base64 of 32 bytes, and an
+    interface without its private key fails the commit of the edge."""
+
+    def wireguard(doc: dict[str, Any]) -> None:
+        doc["vpn"]["kind"] = "wireguard"
+
+    edit_yaml(site_tree / "wan" / "wan.yaml", wireguard)
+    private: dict[tuple[str, str], bytes] = {}
+    public: dict[tuple[str, str], bytes] = {}
+    for code in CODES:
+        side = site.load(code, site_tree).wan
+        assert side is not None
+        assert list(side.tunnels) == [name.replace("vti", "wg") for name in TUNNELS[code]]
+        for line in side.metadata["config"]:
+            words: list[str] = shlex.split(line)
+            if words[-2] == "private-key":
+                private[code, words[3]] = base64.b64decode(words[-1], validate=True)
+            elif words[-2] == "public-key":
+                public[code, words[3]] = base64.b64decode(words[-1], validate=True)
+    assert set(private) == set(public) and len(private) == 2 * 5
+    assert {len(key) for key in (*private.values(), *public.values())} == {32}
+    from wangen import keys  # noqa: PLC0415
+
+    for (code, name), key in public.items():
+        (far,) = [own for (other, tunnel), own in private.items() if tunnel == name and other != code]
+        assert key == keys.x25519(far, (9).to_bytes(32, "little")), (code, name)
 
 
 @pytest.mark.parametrize("code", CODES)

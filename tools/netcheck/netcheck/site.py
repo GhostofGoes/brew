@@ -256,11 +256,11 @@ def wan_side(derived: Site, root: Path = ROOT) -> WanSide:
     into a tunnel carry its address on the way to that LAN's network
     (``source_address``). What a tunnel delivers goes through the edge's
     ruleset for ``TUNNEL_SIDE``, which ``sitegen`` writes from the fleet's
-    conduits. The pre-shared keys are those of the ``wan`` variant, so the two
-    ends of a tunnel agree whichever file each end comes from."""
+    conduits. wangen makes the keys of a tunnel from its name, so the two ends of
+    a tunnel agree whichever file each end comes from."""
     _wangen()
     from wangen import model as lab  # noqa: PLC0415
-    from wangen import phenix, vyos  # noqa: PLC0415
+    from wangen import vyos  # noqa: PLC0415
 
     from netcheck import sitegen  # noqa: PLC0415
 
@@ -279,7 +279,6 @@ def wan_side(derived: Site, root: Path = ROOT) -> WanSide:
     try:
         metadata: dict[str, Any] = vyos.metadata(
             router,
-            psk=phenix.psk,
             source=source,
             tunnel_ruleset_name=sitegen.ruleset_name(TUNNEL_SIDE),
         )

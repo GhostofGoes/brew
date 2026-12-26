@@ -43,20 +43,13 @@ from collections.abc import Callable
 from typing import Any
 
 from wangen import bgp
+from wangen import keys as tunnel_keys
 from wangen import model as lab
 
 # (tunnel, "hub" or "site") -> (this side's private key, the other side's public key)
 Keys = Callable[[lab.Tunnel, str], tuple[str, str]]
 # tunnel -> its pre-shared key
 PreSharedKey = Callable[[lab.Tunnel], str]
-
-
-def placeholder_keys(_tunnel: lab.Tunnel, _side: str) -> tuple[str, str]:
-    return "PRIVATE-KEY-OF-THIS-ROUTER", "PUBLIC-KEY-OF-THE-PEER"
-
-
-def placeholder_psk(_tunnel: lab.Tunnel) -> str:
-    return "PRE-SHARED-KEY-OF-THIS-TUNNEL"
 
 
 def tunnel_if(kind: str, tunnel: lab.Tunnel) -> str:
@@ -490,9 +483,9 @@ def internet_failover(router: lab.Router) -> list[str]:
 
 def sketch(
     router: lab.Router,
-    keys: Keys = placeholder_keys,
+    keys: Keys = tunnel_keys.wireguard,
     kind: str = "",
-    psk: PreSharedKey = placeholder_psk,
+    psk: PreSharedKey = tunnel_keys.psk,
     spike_only: bool = False,
     source: str = "",
     tunnel_ruleset_name: str = "",
@@ -503,7 +496,8 @@ def sketch(
     is the edge's address on the LAN of wan.yaml when it is empty. A site of the
     fleet has its own networks behind the edge, and gives the edge's address on
     one of them. `tunnel_ruleset_name` names a ruleset for what the tunnels
-    deliver (`tunnel_ruleset`).
+    deliver (`tunnel_ruleset`). `keys` and `psk` give the keys of the tunnels:
+    those of the range (wangen/keys.py), and the spike's VyOS job passes its own.
     """
     kind = kind or lab.KIND
     hub = router.multipath
@@ -662,9 +656,9 @@ def is_site_edge(router: lab.Router) -> bool:
 
 def commands(
     router: lab.Router,
-    keys: Keys = placeholder_keys,
+    keys: Keys = tunnel_keys.wireguard,
     kind: str = "",
-    psk: PreSharedKey = placeholder_psk,
+    psk: PreSharedKey = tunnel_keys.psk,
     spike_only: bool = False,
     source: str = "",
     tunnel_ruleset_name: str = "",
@@ -690,9 +684,9 @@ def commands(
 
 def metadata(
     router: lab.Router,
-    keys: Keys = placeholder_keys,
+    keys: Keys = tunnel_keys.wireguard,
     kind: str = "",
-    psk: PreSharedKey = placeholder_psk,
+    psk: PreSharedKey = tunnel_keys.psk,
     source: str = "",
     tunnel_ruleset_name: str = "",
 ) -> dict[str, Any]:

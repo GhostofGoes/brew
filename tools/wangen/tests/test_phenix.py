@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from wangen import bgp, cli, model, phenix, vyos
+from wangen import bgp, cli, keys, model, phenix, vyos
 
 
 @pytest.fixture(autouse=True)
@@ -76,7 +76,7 @@ def test_every_router_gets_its_block_and_its_list_and_every_line_is_one_the_app_
     hosts = {host["hostname"]: host["metadata"] for host in apps["vrouter"]["hosts"]}
     assert list(hosts) == [router.name for router in model.ROUTERS]
     for name, metadata in hosts.items():
-        commands = vyos.commands(model.BY_NAME[name], psk=phenix.psk)
+        commands = vyos.commands(model.BY_NAME[name])
         block, rest = bgp.split(commands)
         assert set(metadata) <= {"bgp", "config"}
         assert metadata["bgp"] == block
@@ -88,8 +88,7 @@ def test_every_router_gets_its_block_and_its_list_and_every_line_is_one_the_app_
         assert lines == [line for line in commands if line in set(lines)]
         assert not [line for line in lines if bgp.owned(shlex.split(line)[1:])]
     edge = "\n".join(hosts["fc-fw-edge"]["config"])
-    assert "PRE-SHARED-KEY-OF-THIS-TUNNEL" not in edge
-    assert f"secret '{phenix.psk(model.TUNNELS[0])}'" in edge
+    assert f"secret '{keys.psk(model.TUNNELS[0])}'" in edge
     assert "protocols bgp" not in edge
 
 
