@@ -23,10 +23,11 @@ do not apply it as `topology`.
 | Path | Contents | Read by |
 |---|---|---|
 | `phenix.yml`, `phenix-lite.yml`, `phenix-ci.yml` | The workflow of each variant (full, lite, ci) | `phenix workflow apply` |
-| `phenix-site-<code>.yml`, `phenix-wan.yml` | The workflow of each site of the fleet (`fr`, `ep`, `cs`, `fc`) and of the WAN between the sites | `phenix workflow apply` |
+| `phenix-site-<code>.yml`, `phenix-wan.yml` | The workflow of each site of the fleet (`fr`, `ep`, `cs`, `fc`) and of the WAN between the sites. None of them has run yet ([The multi-site variant](../USER_GUIDE.md#the-multi-site-variant-fleet)) | `phenix workflow apply` |
 | `phenix-configs/` | The topologies and scenarios | `phenix workflow apply` |
 | `phenix-injects/` | The files that go onto the VMs. phenix copies the directory to `/phenix/injects/<name>` | `phenix workflow apply`, the `cherrymountain` app |
-| `plant/` | `plant.yaml`, the plant model, and the plantgen output for each variant | The `cherrymountain` app |
+| `plant/` | `plant.yaml`, the plant model, `sites.yaml`, the sites of the fleet, and the plantgen output for each variant and each site | The `cherrymountain` app |
+| `wan/` | `wan.yaml`, the model of the WAN between the sites. `tools/wangen/` at the repository root writes the WAN's topology, scenario, and workflow from it | The `cherrymountain` app, for the tunnels of a site |
 | `tools/plantgen/` | The generator that writes `plant/generated/` ([README](tools/plantgen/README.md)) | The `cherrymountain` app, which loads the plant model with it |
 | `fuxa/` | The builder of the FUXA projects, and the projects ([README](fuxa/README.md)) | The `cherrymountain` app, which builds each FUXA host's project |
 | `recipes/` | The recipe that the batch engine and the simulation brew, in BeerJSON | The FUXA builder, plantgen |

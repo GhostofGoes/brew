@@ -25,10 +25,12 @@ describes the range and lists what each directory holds.
 - `images/` holds the image configs (`cm-*.yml`), at the repository root. A
   range does not read them when it runs: the Images workflow builds them, and
   a host pulls the images.
-- `topology/plant/plant.yaml` is the source of the plant model. Do not edit a generated
-  file (`topology/plant/generated/`, the app blocks in the scenarios, the FUXA projects,
-  the copies under `topology/phenix-injects/`, the PLC program ZIPs). Change the source
-  and run the tools again, in the order that "Regenerate and test" in the
+- `topology/plant/plant.yaml` is the source of the plant model,
+  `topology/plant/sites.yaml` of the sites of the fleet, and `topology/wan/wan.yaml` of
+  the WAN between them. Do not edit a generated file (`topology/plant/generated/`, the
+  app blocks in the scenarios, the files of the sites and of the `wan` variant, the FUXA
+  projects, the copies under `topology/phenix-injects/`, the PLC program ZIPs). Change
+  the source and run the tools again, in the order that "Regenerate and test" in the
   README gives.
 - Commit the change, the generated files (`chore: regenerate ...`), and the
   documentation as separate commits.
@@ -45,8 +47,9 @@ describes the range and lists what each directory holds.
   them to the images repository: it takes only changes to an image that it
   already has (VyOS, Kali Purple).
 - The Spikes workflow (`.github/workflows/spikes.yml`) boots real VMs and is
-  slow. It runs on a push to `main` that changes `spikes/**`,
-  `.github/actions/cm-lab/**`, or the workflow itself, and on request
+  slow. It runs on a push to `main` that changes `spikes/**`, the WAN generator
+  (`tools/wangen/wangen/**`, `topology/wan/**`), `.github/actions/cm-lab/**`, or the
+  workflow itself, and on request
   (`workflow_dispatch`, which can select the spikes to run). Put `[skip ci]` in
   the message of a commit to those paths when a run is not wanted.
 - The Images workflow (`.github/workflows/images.yml`) builds the VM images and
