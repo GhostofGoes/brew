@@ -136,10 +136,14 @@ def load_nodes(directory: Path) -> dict[str, dict[str, Any]]:
 
 
 def render(
-    site: SiteSpec, plant: PlantFile, doc: PlantFile, nodes: dict[str, dict[str, Any]]
+    site: SiteSpec,
+    plant: PlantFile,
+    doc: PlantFile,
+    nodes: dict[str, dict[str, Any]],
+    wan: dict[str, Any],
 ) -> str:
     """The text of the site's topology file."""
-    return dump(site, site_topology(site, plant, doc, nodes))
+    return dump(site, site_topology(site, plant, doc, nodes, wan))
 
 
 def dump(site: SiteSpec, config: dict[str, Any]) -> str:
@@ -157,20 +161,27 @@ def dump(site: SiteSpec, config: dict[str, Any]) -> str:
 
 
 def site_topology(
-    site: SiteSpec, plant: PlantFile, doc: PlantFile, nodes: dict[str, dict[str, Any]]
+    site: SiteSpec,
+    plant: PlantFile,
+    doc: PlantFile,
+    nodes: dict[str, dict[str, Any]],
+    wan: dict[str, Any],
 ) -> dict[str, Any]:
     """The site's Topology config.
 
-    `plant` is plant.yaml, `doc` is the site's plant description, and `nodes`
-    are today's nodes (`load_nodes`). The nodes keep the order of the modules,
-    which is boot order. The sensor is last.
+    `plant` is plant.yaml, `doc` is the site's plant description, `nodes` are
+    today's nodes (`load_nodes`), and `wan` is wan/wan.yaml (`sites.load_wan`).
+    The nodes keep the order of the modules, which is boot order. The sensor
+    is last.
     """
     try:
         hosts = [name for name in nodes if site.host(name) in doc.hosts]
         missing = sorted(set(doc.hosts) - {site.host(name) for name in hosts})
         if missing:
             raise PlantError(f"no hand-written module has a node for {missing}")
-        made = [_node(site, plant, doc, name, nodes[name]) for name in hosts]
+        made = [
+            _node(site, plant, doc, name, nodes[name], wan=wan) for name in hosts
+        ]
         if site.sensor:
             made.append(sensor_node(site, doc))
     except PlantError as exc:
@@ -184,7 +195,13 @@ def site_topology(
 
 
 def _node(
-    site: SiteSpec, plant: PlantFile, doc: PlantFile, plain: str, source: dict[str, Any]
+    site: SiteSpec,
+    plant: PlantFile,
+    doc: PlantFile,
+    plain: str,
+    source: dict[str, Any],
+    *,
+    wan: dict[str, Any],
 ) -> dict[str, Any]:
     """The node of the host `plain` at the site."""
     name = site.host(plain)
@@ -242,7 +259,9 @@ def _node(
         if gateway is not None:
             entry["gateway"] = gateway
         found = [
-            _name_server(site, plant, doc, name, server=server, gateway=gateway)
+            _name_server(
+                site, plant, doc, name, wan=wan, server=server, gateway=gateway
+            )
             for server in servers.get(key, [])
         ]
         if any(found):
@@ -290,6 +309,7 @@ def _name_server(
     doc: PlantFile,
     host: str,
     *,
+    wan: dict[str, Any],
     server: str,
     gateway: str | None,
 ) -> str | None:
@@ -301,9 +321,9 @@ def _name_server(
     - The site left the server out (the pub has no ot-svc). The host then asks
       its gateway, because the firewall forwards names there (PLANS.md 4.6).
     - The server is a host of the internet (the office PC asks inet-traffic).
-      Its address in the fleet is not in sites.yaml or wan.yaml, so the
-      interface gets no name server. The single site's address must not stay:
-      203.0.113.10 is the uplink of `fc` in the fleet.
+      The interface gets the address that this host has in the fleet, as the
+      PC's clock does (`fleet._clocks`). The single site's address must not
+      stay: 203.0.113.10 is the uplink of `fc` in the fleet.
     """
     owner = next(
         (
@@ -318,7 +338,7 @@ def _name_server(
         raise PlantError(f"{host}: its name server {server} is no host of plant.yaml")
     name, key = owner
     if name in sites.SHARED_HOSTS:
-        return None
+        return sites.internet_host_address(wan)
     if site.host(name) not in doc.hosts:
         return gateway
     return doc.hosts[site.host(name)].interfaces[key].ip.split("/")[0]

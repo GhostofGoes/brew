@@ -660,6 +660,11 @@ def test_a_server_outside_the_site_is_a_note(site_tree: Path) -> None:
         and n.endswith("ep-corp-ws, ep-fw-edge")
         for n in notes
     )
+    # The office PC also asks that host for names, as it does at the single site.
+    assert any(
+        n.startswith("1 node(s) name 198.18.110.11 as name server") and n.endswith(": ep-corp-ws")
+        for n in notes
+    )
     pub: list[str] = [f.message for f in checks.run_site("fc") if f.check == "fc/servers"]
     assert any("name the router fc-fw-edge (10.21.10.1) as name server" in n for n in pub)
 

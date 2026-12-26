@@ -232,6 +232,7 @@ def load(code: str, root: Path = ROOT) -> Site:
             topology,
             lambda used: workflow.vlan_ids(spec, used, single, wan),
             bridge,
+            sites.internet_host_address(wan),
             roles(found, docs, topology),
         )
         return derived.model_copy(update={"wan": wan_side(derived, root)})
@@ -350,6 +351,7 @@ def _derive(
     topology: Any,
     vlan_ids: Callable[[set[str]], dict[str, int]],
     bridge: str,
+    internet: str,
     role_hosts: dict[str, tuple[RoleHost, ...]] | None = None,
 ) -> Site:
     code: str = spec.code
@@ -565,7 +567,7 @@ def _derive(
     zones: set[str] = {alias for alias, n in doc.networks.items() if n.gateway is not None}
     same: int = sum(len(m) * (len(m) - 1) // 2 for vlan, m in members.items() if vlan in zones)
     nodes: list[plan.Node] = [
-        _node(spec, doc, topology, node, here[node.name], addresses)
+        _node(spec, doc, topology, node, here[node.name], addresses, internet)
         for node in plan.nodes_for("full")
         if node.name in here
     ]
@@ -644,13 +646,15 @@ def _node(
     front: plan.Node,
     name: str,
     addresses: dict[str, dict[str, str]],
+    internet: str,
 ) -> plan.Node:
     """The Front Range node ``front`` as the site has it.
 
     The image, the size, and what it waits for are the Front Range plan's. The
     interfaces are the plant description's. The name server follows the plan:
     the site's ot-svc where the plan says ot-svc, the gateway where the site
-    has no ot-svc, and none where the plan names a host of the internet."""
+    has no ot-svc, and ``internet`` where the plan says inet-traffic. That is
+    the address of the fleet's one host on the internet (wan.yaml)."""
     host = doc.hosts[name]
     nics: list[plan.Nic] = []
     for number, (key, leg) in enumerate(host.interfaces.items()):
@@ -667,6 +671,8 @@ def _node(
                 dns.append(next(iter(ot_svc.values())))
             elif server == plan.OT_SVC_IP and gateway is not None:
                 dns.append(gateway)
+            elif server == plan.INET_TRAFFIC_IP:
+                dns.append(internet)
         nics.append(
             plan.Nic(
                 name=f"eth{number}" if front.is_router else key,

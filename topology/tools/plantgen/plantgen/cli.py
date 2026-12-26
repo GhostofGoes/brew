@@ -85,7 +85,9 @@ def generate_site_set(
         files = render_checked(expanded)
     except PlantError as exc:
         raise PlantError(f"site {site.code}: {exc}") from exc
-    config = topology.site_topology(site, plant, expanded.file, sources.nodes)
+    config = topology.site_topology(
+        site, plant, expanded.file, sources.nodes, sources.wan
+    )
     nodes: list[dict[str, Any]] = config["spec"]["nodes"]
     copies = injects.site_files(site, expanded, nodes, sources.injects)
     for path, text in copies.items():
