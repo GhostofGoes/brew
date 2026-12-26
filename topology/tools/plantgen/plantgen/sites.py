@@ -256,6 +256,8 @@ def check(
             raise PlantError(
                 f"{where}: cells names PLCs that the site does not have: {gone}"
             )
+        # VLANs that merge at a site each repeat the one network that they go to.
+        targets: dict[str, tuple[str, Move]] = {}
         for key, move in (*site.moves.items(), *site.cells.items()):
             try:
                 ipaddress.ip_network(move.subnet)
@@ -267,6 +269,13 @@ def check(
                 raise PlantError(
                     f"{where}: {key}: gateway {move.gateway!r} is not a host of "
                     "the site"
+                )
+            first, other = targets.setdefault(move.vlan, (key, move))
+            if (move.subnet, move.gateway) != (other.subnet, other.gateway):
+                raise PlantError(
+                    f"{where}: {first} and {key} both go to {move.vlan}, with "
+                    f"different networks: ({other.subnet}, {other.gateway}) and "
+                    f"({move.subnet}, {move.gateway})"
                 )
         _no_address_twice(site, plant)
         if wan is not None:

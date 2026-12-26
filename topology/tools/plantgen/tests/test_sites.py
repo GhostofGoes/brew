@@ -192,6 +192,30 @@ def _cell_of_absent_plc(doc: dict[str, Any]) -> None:
             lambda doc: _site(doc, "cs")["moves"]["BAS"].update(gateway="fw-ot"),
             "gateway",
         ),
+        # fc puts four VLANs on PLANT. An entry that differs from the others was
+        # accepted: the last host's entry won, and the others had no effect.
+        (
+            lambda doc: _site(doc, "fc")["moves"]["BAS"].pop("gateway"),
+            "BAS and CTRL both go to PLANT.*10.20.10.0/24, None",
+        ),
+        (
+            lambda doc: _site(doc, "fc")["moves"]["CTRL"].pop("gateway"),
+            "BAS and CTRL both go to PLANT.*10.20.10.0/24, None",
+        ),
+        (
+            lambda doc: _site(doc, "fc")["moves"]["OPS"].update(subnet="10.20.10.0/26"),
+            "BAS and OPS both go to PLANT.*10.20.10.0/26",
+        ),
+        (
+            lambda doc: _site(doc, "cs")["moves"]["HMI"].update(
+                subnet="192.168.20.0/25"
+            ),
+            "CTRL and HMI both go to PLANT.*192.168.20.0/25",
+        ),
+        (
+            lambda doc: _site(doc, "ep")["cells"]["plc-power"].update(vlan="CTRL-UTL"),
+            "plc-power and plc-utilities both go to CTRL-UTL",
+        ),
         (_no_shift, "give a move a shift"),
         (_swap_uplinks, "wan.yaml gives ep-fw-edge"),
         (_wrong_mask("fr"), "wan.yaml gives fr-fw-edge .*203.0.113.2/29"),
