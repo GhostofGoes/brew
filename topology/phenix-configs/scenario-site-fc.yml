@@ -241,12 +241,17 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 0
+            withdrawn:
+              type: analog-read
+              modbus:
+                data-type: uint16
+                scaling: 0
           sim-clock:
             sim_hours:
               type: analog-read
               modbus:
                 data-type: uint16
-                scaling: 1
+                scaling: 0
           fv-zone:
             temp_f:
               type: analog-read
@@ -333,6 +338,52 @@ spec:
           psv:
             lifted:
               type: binary-read
+          cip-line:
+            fv101_clear:
+              type: binary-read
+            fv102_clear:
+              type: binary-read
+            fv103_clear:
+              type: binary-read
+            fv104_clear:
+              type: binary-read
+            bbt201_clear:
+              type: binary-read
+            bbt202_clear:
+              type: binary-read
+          fv-inlet:
+            open:
+              type: binary-read
+            cleaned:
+              type: binary-read
+            valve:
+              type: binary-read-write
+          transfer-route:
+            from_fv101:
+              type: binary-read
+            from_fv102:
+              type: binary-read
+            from_fv103:
+              type: binary-read
+            from_fv104:
+              type: binary-read
+            from_bbt201:
+              type: binary-read
+            to_bbt201:
+              type: binary-read
+            to_bbt202:
+              type: binary-read
+            permit:
+              type: binary-read-write
+          hop-manifold:
+            fv101:
+              type: binary-read-write
+            fv102:
+              type: binary-read-write
+            fv103:
+              type: binary-read-write
+            fv104:
+              type: binary-read-write
           chiller:
             supply_f:
               type: analog-read
@@ -516,6 +567,8 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 1
+            wash_lamp:
+              type: binary-read-write
           cip-panel:
             route_bh:
               type: binary-read
@@ -531,6 +584,12 @@ spec:
               type: binary-read
             route_bbt202:
               type: binary-read
+          permeate-tank:
+            level_pct:
+              type: analog-read
+              modbus:
+                data-type: uint16
+                scaling: 1
           rtu-1:
             zone_temp_f:
               type: analog-read
@@ -730,6 +789,10 @@ spec:
               bacnet:
                 object-type: binary-output
                 commandable: true
+            detection_trouble:
+              type: binary-read
+              bacnet:
+                object-type: binary-input
       helics:
         broker:
           hostname: fc-sim-ctl|mgmt
@@ -820,6 +883,20 @@ spec:
             type: psv
           - name: cellar/bbt202-psv
             type: psv
+          - name: cellar/cipline
+            type: cip-line
+          - name: cellar/fv101-inlet
+            type: fv-inlet
+          - name: cellar/fv102-inlet
+            type: fv-inlet
+          - name: cellar/fv103-inlet
+            type: fv-inlet
+          - name: cellar/fv104-inlet
+            type: fv-inlet
+          - name: cellar/xferroute
+            type: transfer-route
+          - name: cellar/hopmanifold
+            type: hop-manifold
     - hostname: fc-rio-utilities
       metadata:
         type: fd-server
@@ -852,6 +929,9 @@ spec:
             endpoint: updates
           - name: utilities/cippanel
             type: cip-panel
+            endpoint: updates
+          - name: utilities/permeate
+            type: permeate-tank
             endpoint: updates
     - hostname: fc-glycol-chiller
       metadata:
@@ -1531,44 +1611,44 @@ spec:
           testStdout: DROPPED
       hostProcesses:
         fc-scada-fuxa:
-        - /opt/fuxa/server/main.js
+        - ^FUXA
         fc-hmi-brewhouse:
         - chromium
         fc-rio-brewhouse:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fc-rio-cellar:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fc-rio-utilities:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fc-glycol-chiller:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fc-bas-rtu-taproom:
         - ot-sim-cpu-module
-        - ot-sim-bacnet-module
-        - ot-sim-io-module
+        - cm_otsim_bacnet.py
+        - bin/ot-sim-io-module
         fc-bas-coldroom:
         - ot-sim-cpu-module
-        - ot-sim-bacnet-module
-        - ot-sim-io-module
+        - cm_otsim_bacnet.py
+        - bin/ot-sim-io-module
         fc-bas-vent:
         - ot-sim-cpu-module
-        - ot-sim-bacnet-module
-        - ot-sim-io-module
+        - cm_otsim_bacnet.py
+        - bin/ot-sim-io-module
         fc-sim-ctl:
-        - cherrymountain_sim
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         - helics_broker
         fc-sim-process:
-        - cherrymountain_sim
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         fc-sim-building:
-        - cherrymountain_sim
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
       hostListeners:
         fc-scada-fuxa:
         - :1881
@@ -1594,7 +1674,7 @@ spec:
         fc-glycol-chiller:
         - :502
         fc-sim-ctl:
-        - :8080
+        - :8081
         - :8090
         - :9200
         - :3000

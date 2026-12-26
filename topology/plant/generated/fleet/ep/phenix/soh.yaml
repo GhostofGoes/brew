@@ -214,7 +214,7 @@ metadata:
     wait: 5m
   hostProcesses:
     ep-scada-fuxa:
-    - /opt/fuxa/server/main.js
+    - ^FUXA
     ep-ot-svc:
     - chronyd
     - dnsmasq
@@ -227,39 +227,39 @@ metadata:
     ep-rio-brewhouse:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     ep-rio-cellar:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     ep-rio-packaging:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     ep-rio-utilities:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     ep-glycol-chiller:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     ep-relay-main:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     ep-pv-inverter:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     ep-bess-pcs:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     ep-gen-ats:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     ep-rtu-der:
     - ot-sim-cpu-module
     - ot-sim-dnp3-module
@@ -267,28 +267,28 @@ metadata:
     ep-bas-bbmd:
     - cm-bbmd
     ep-bas-fuxa:
-    - /opt/fuxa/server/main.js
+    - ^FUXA
     ep-bas-rtu-taproom:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     ep-bas-coldroom:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     ep-bas-vent:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     ep-sim-ctl:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     - helics_broker
     ep-sim-process:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     ep-sim-power:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     ep-sim-building:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
   hostListeners:
     ep-dmz-jump:
     - :443
@@ -341,7 +341,7 @@ metadata:
     ep-bas-fuxa:
     - :1881
     ep-sim-ctl:
-    - :8080
+    - :8081
     - :8090
     - :9200
     - :3000

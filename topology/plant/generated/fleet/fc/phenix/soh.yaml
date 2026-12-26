@@ -87,44 +87,44 @@ metadata:
     wait: 5m
   hostProcesses:
     fc-scada-fuxa:
-    - /opt/fuxa/server/main.js
+    - ^FUXA
     fc-hmi-brewhouse:
     - chromium
     fc-rio-brewhouse:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fc-rio-cellar:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fc-rio-utilities:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fc-glycol-chiller:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fc-bas-rtu-taproom:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     fc-bas-coldroom:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     fc-bas-vent:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     fc-sim-ctl:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     - helics_broker
     fc-sim-process:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     fc-sim-building:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
   hostListeners:
     fc-scada-fuxa:
     - :1881
@@ -150,7 +150,7 @@ metadata:
     fc-glycol-chiller:
     - :502
     fc-sim-ctl:
-    - :8080
+    - :8081
     - :8090
     - :9200
     - :3000

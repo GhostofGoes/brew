@@ -48,19 +48,20 @@ export {
         Load_Shed_Active,
         ## plc-power stopped shedding load.
         Load_Shed_Cleared,
-        ## A DNP3 binary control (CROB) on the main breaker or an MSB feeder
-        ## (rtu-der binary outputs 0 to 3), from any host. The utility's expected
-        ## DER dispatch is analog setpoints plus the DER enables (BO 4 and 5;
-        ## DESIGN.md 7.5).
-        DNP3_Breaker_Command,
+        ## A DNP3 binary control (CROB) of a point that the utility does not have on
+        ## rtu-der, from any host: the trip of the main breaker or of an MSB feeder,
+        ## for example. rtu-der refuses it, so this is an attempt without an effect
+        ## (DESIGN.md 7.5).
+        DNP3_Control_Outside_Map,
         ## A PLC program upload or REST session from the EWS while (or within
         ## vendor_window after) a vendor session from dmz-jump reached the EWS:
         ## the vendor path changed a PLC (DESIGN.md 13).
         PLC_Change_During_Vendor_Session,
         ## A Modbus coil write to a life-safety output from a host that is not
         ## its writer: the bulk CO2 supply valve, the CO2 shutoff reset, a
-        ## confined-space entry permit, or any PLC's RIO output image (coil 800
-        ## and up, which no supervisory host writes; DESIGN.md 6.3, 6.7).
+        ## confined-space entry permit, a valve or relay on rio-cellar that keeps
+        ## wort, beer, and hops off a vessel, or any PLC's RIO output image (coil
+        ## 800 and up, which no supervisory host writes; DESIGN.md 6.3, 6.6, 6.7).
         Life_Safety_Write,
         ## plc-utilities latched the CO2 supply shutoff (tier 3 or loss of gas
         ## detection; Denver IFC 5307), or the operator reset it.
@@ -69,6 +70,9 @@ export {
         ## plc-cellar found a locked-out output of a vessel under confined-space
         ## entry written (29 CFR 1910.146).
         Vessel_Entry_Violation,
+        ## The transfer pump runs without plc-cellar's permissive (DESIGN.md 6.6
+        ## #14): its relay, or the coil that drives it, was bypassed.
+        Transfer_Not_Permitted,
     };
 
     ## A range of coils on one Modbus server and the hosts that may write it.
@@ -115,40 +119,44 @@ export {
     ## State changes worth a notice (DESIGN.md 6.3, 6.6, 6.7, and 14), with the
     ## addresses of plant/generated/full/registers.json: gen-ats reports "ATS on
     ## the emergency source" as discrete input 10002 (plc-power polls it);
-    ## plc-power's coil 10 is "load shed active", plc-utilities' coil 9 the CO2
+    ## plc-power's coil 10 is "load shed active", plc-utilities' coil 10 the CO2
     ## supply shutoff, and plc-cellar's coils 53 to 63 (odd) the entry
-    ## violations of FV-101 to BBT-202 (FUXA polls them).
+    ## violations of FV-101 to BBT-202 and coil 81 "the transfer pump runs without
+    ## its permissive" (FUXA polls them).
     const watched_bits: vector of WatchedBit = vector(
         [$server=10.20.16.23, $fc=2, $address=10002, $name="ats_on_emergency"],
         [$server=10.20.10.15, $fc=1, $address=10, $name="load_shed"],
-        [$server=10.20.10.14, $fc=1, $address=9, $name="co2_shutoff"],
+        [$server=10.20.10.14, $fc=1, $address=10, $name="co2_shutoff"],
         [$server=10.20.10.12, $fc=1, $address=53, $name="entry_violation FV-101"],
         [$server=10.20.10.12, $fc=1, $address=55, $name="entry_violation FV-102"],
         [$server=10.20.10.12, $fc=1, $address=57, $name="entry_violation FV-103"],
         [$server=10.20.10.12, $fc=1, $address=59, $name="entry_violation FV-104"],
         [$server=10.20.10.12, $fc=1, $address=61, $name="entry_violation BBT-201"],
-        [$server=10.20.10.12, $fc=1, $address=63, $name="entry_violation BBT-202"]
+        [$server=10.20.10.12, $fc=1, $address=63, $name="entry_violation BBT-202"],
+        [$server=10.20.10.12, $fc=1, $address=81, $name="transfer_not_permitted"]
     ) &redef;
 
     ## Nobody: no supervisory host writes a RIO output image.
     const nobody: set[addr] = set() &redef;
-    ## Life-safety coils and their writers (cherrymountain.rules 9000170-9000173).
+    ## Life-safety coils and their writers (cherrymountain.rules 9000170-9000174).
     const watched_writes: vector of WatchedWrite = vector(
         [$server=10.20.14.10/32, $first=4, $last=4, $writers=set(10.20.14.1),
          $name="the bulk CO2 supply valve on rio-utilities"],
         [$server=10.20.10.0/24, $first=800, $last=65535, $writers=nobody,
          $name="a PLC's RIO output image"],
-        [$server=10.20.10.14/32, $first=11, $last=11, $writers=set(10.20.30.10),
+        [$server=10.20.10.14/32, $first=12, $last=12, $writers=set(10.20.30.10),
          $name="the CO2 supply shutoff reset on plc-utilities"],
         [$server=10.20.10.12/32, $first=35, $last=40, $writers=set(10.20.30.10),
-         $name="a confined-space entry permit on plc-cellar"]
+         $name="a confined-space entry permit on plc-cellar"],
+        [$server=10.20.12.10/32, $first=16, $last=24, $writers=set(10.20.12.1),
+         $name="a knockout inlet, the transfer permissive, or a hop valve on rio-cellar"]
     ) &redef;
 
     ## The engineering workstation, and the OpenPLC REST port.
     const ews_host: addr = 10.20.30.12 &redef;
-    ## rtu-der binary outputs that operate a breaker: 52-M and the boiler,
-    ## packaging, and RTU-1 feeders (plant/generated/full/dnp3/rtu-der.json).
-    const dnp3_breaker_indexes: set[count] = { 0, 1, 2, 3 } &redef;
+    ## The utility's binary outputs on rtu-der (plant/generated/full/dnp3/rtu-der.json):
+    ## the enables of the PV inverter and the battery.
+    const dnp3_binary_outputs: set[count] = { 4, 5 } &redef;
     ## The jump host whose RDP or SSH sessions to the EWS are vendor sessions,
     ## and how long after one a PLC change still counts as part of it.
     const jump_host: addr = 10.10.20.11 &redef;
@@ -185,29 +193,30 @@ event bacnet_apdu_header(c: connection, is_orig: bool, bvlc_function: count,
                          pdu_type: count, pdu_service: count, invoke_id: count,
                          result_code: count)
     {
-    # Only requests count. The ICSNPP analyzer reports both directions.
-    if ( ! is_orig )
-        return;
-
-    local src = c$id$orig_h;
+    # The sender of the packet, not of the connection: BACnet/IP uses UDP 47808 on both
+    # ends, so Zeek's originator is whichever host spoke first, and a device that answers
+    # a Who-Is with a unicast I-Am speaks before the host that writes to it. A device's
+    # reply has none of the functions, nor the PDU type, tested below.
+    local src = is_orig ? c$id$orig_h : c$id$resp_h;
+    local dst = is_orig ? c$id$resp_h : c$id$orig_h;
 
     if ( bvlc_function in bbmd_management_functions && src !in bbmd_hosts )
-        NOTICE([$note=BACnet_BBMD_Management, $conn=c,
-                $msg=fmt("%s from %s to %s (only the BBMDs manage the BDT)", bvlc_name(bvlc_function), src, c$id$resp_h),
-                $identifier=cat(src, c$id$resp_h, bvlc_function),
+        NOTICE([$note=BACnet_BBMD_Management, $conn=c, $src=src, $dst=dst,
+                $msg=fmt("%s from %s to %s (only the BBMDs manage the BDT)", bvlc_name(bvlc_function), src, dst),
+                $identifier=cat(src, dst, bvlc_function),
                 $suppress_for=5min]);
 
     if ( bvlc_function == bvlc_forwarded_npdu && src !in bbmd_hosts )
-        NOTICE([$note=BACnet_Forwarded_NPDU_Unexpected, $conn=c,
-                $msg=fmt("Forwarded-NPDU from %s to %s, which is not a BBMD", src, c$id$resp_h),
-                $identifier=cat(src, c$id$resp_h, "forwarded"),
+        NOTICE([$note=BACnet_Forwarded_NPDU_Unexpected, $conn=c, $src=src, $dst=dst,
+                $msg=fmt("Forwarded-NPDU from %s to %s, which is not a BBMD", src, dst),
+                $identifier=cat(src, dst, "forwarded"),
                 $suppress_for=5min]);
 
     if ( pdu_type == apdu_confirmed_request && pdu_service in write_services && src !in bacnet_writers )
-        NOTICE([$note=BACnet_Write_Unexpected, $conn=c,
+        NOTICE([$note=BACnet_Write_Unexpected, $conn=c, $src=src, $dst=dst,
                 $msg=fmt("BACnet %s from %s to %s",
-                         pdu_service == 15 ? "WriteProperty" : "WritePropertyMultiple", src, c$id$resp_h),
-                $identifier=cat(src, c$id$resp_h, "write"),
+                         pdu_service == 15 ? "WriteProperty" : "WritePropertyMultiple", src, dst),
+                $identifier=cat(src, dst, "write"),
                 $suppress_for=5min]);
     }
 
@@ -315,6 +324,14 @@ function bit_changed(c: connection, name: string, value: bool)
         note = Vessel_Entry_Violation;
         what = fmt("a locked-out output of %s was written during confined-space entry", name[16:]);
         }
+    else if ( name == "transfer_not_permitted" )
+        {
+        # Only the rising edge: it clears when the pump stops.
+        if ( ! value )
+            return;
+        note = Transfer_Not_Permitted;
+        what = "the transfer pump runs without its permissive";
+        }
     else
         {
         note = value ? Load_Shed_Active : Load_Shed_Cleared;
@@ -393,9 +410,13 @@ event modbus_write_multiple_coils_request(c: connection, headers: ModbusHeaders,
     check_write(c, start_address, |coils|);
     }
 
-# ---------------------------------------------------------------- DNP3 breaker commands
+# ---------------------------------------------------------------- DNP3 controls outside the map
 # The index of a point comes in dnp3_object_prefix, just before the object it
 # prefixes, so the last prefix of each request is kept per connection.
+# Zeek 9's DNP3 parser does not know an analog output block (group 41) in a request:
+# it gives no index for one, and it reads nothing more of that connection. Suricata
+# sids 9000138, 9000139, and 9000144 are the detection for a setpoint and for all that
+# follows it.
 global dnp3_last_prefix: table[string] of count &create_expire=1min;
 
 event dnp3_object_prefix(c: connection, is_orig: bool, prefix_value: count)
@@ -410,32 +431,43 @@ event dnp3_crob(c: connection, is_orig: bool, control_code: count, count8: count
     if ( ! is_orig || c$uid !in dnp3_last_prefix )
         return;
     local index = dnp3_last_prefix[c$uid];
-    if ( index in dnp3_breaker_indexes )
-        NOTICE([$note=DNP3_Breaker_Command, $conn=c,
-                $msg=fmt("DNP3 CROB (control code %d) on rtu-der binary output %d from %s",
+    if ( index !in dnp3_binary_outputs )
+        NOTICE([$note=DNP3_Control_Outside_Map, $conn=c,
+                $msg=fmt("DNP3 CROB (control code %d) on binary output %d from %s: not a point of the utility on rtu-der",
                          control_code, index, c$id$orig_h),
                 $identifier=cat(c$id$orig_h, index, control_code),
                 $suppress_for=5min]);
     }
 
 # ---------------------------------------------------------------- vendor session correlation
-# The last time a vendor session (dmz-jump to the EWS on RDP or SSH) was seen. A
-# PLC REST session from the EWS within vendor_window of it is a PLC change made
-# through the vendor path, whether or not cm_plc_tool.py logged it.
+# The open vendor sessions (dmz-jump to the EWS on RDP or SSH), by connection uid, and
+# the end of the last one. A PLC REST session from the EWS during one, or within
+# vendor_window after it, is a PLC change made through the vendor path, whether or
+# not cm_plc_tool.py logged it. A session can stay open for longer than the window.
+# Only connections in which the client sent data count: the state of health check opens
+# one to each of these ports and closes it without a byte.
+global open_vendor_sessions: table[string] of conn_id;
 global last_vendor_session: time = double_to_time(0.0);
 
 event new_connection(c: connection)
     {
     if ( c$id$orig_h == jump_host && c$id$resp_h == ews_host && c$id$resp_p in vendor_ports )
-        last_vendor_session = network_time();
+        open_vendor_sessions[c$uid] = c$id;
     }
 
 event connection_state_remove(c: connection)
     {
-    if ( c$id$orig_h == jump_host && c$id$resp_h == ews_host && c$id$resp_p in vendor_ports )
-        last_vendor_session = network_time();
-    if ( c$id$resp_p != plc_rest_port || c$id$orig_h != ews_host )
+    if ( c$uid in open_vendor_sessions )
+        {
+        delete open_vendor_sessions[c$uid];
+        if ( c$orig$size > 0 )
+            last_vendor_session = network_time();
+        }
+    if ( c$id$resp_p != plc_rest_port || c$id$orig_h != ews_host || c$orig$size == 0 )
         return;
+    for ( uid, id in open_vendor_sessions )
+        if ( connection_exists(id) && lookup_connection(id)$orig$size > 0 )
+            last_vendor_session = network_time();
     if ( time_to_double(last_vendor_session) == 0.0 || network_time() - last_vendor_session > vendor_window )
         return;
     NOTICE([$note=PLC_Change_During_Vendor_Session, $conn=c,

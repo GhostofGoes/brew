@@ -40,7 +40,7 @@ spec:
       os_type: vyos
       vcpus: 1
     injections:
-    - description: VyOS logging, Wazuh syslog, IKEv2, and NTP settings the vrouter app cannot render
+    - description: VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render
       dst: /boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh
       permissions: '0755'
       src: /phenix/injects/${BRANCH_NAME}/fleet/ep/vrouter/cm-vyos-config.sh
@@ -108,7 +108,7 @@ spec:
       os_type: vyos
       vcpus: 1
     injections:
-    - description: VyOS logging, Wazuh syslog, IKEv2, and NTP settings the vrouter app cannot render
+    - description: VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render
       dst: /boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh
       permissions: '0755'
       src: /phenix/injects/${BRANCH_NAME}/fleet/ep/vrouter/cm-vyos-config.sh
@@ -290,7 +290,7 @@ spec:
   - annotations:
       phenix/startup-autotunnel:
       - 13201:3000
-      - 18280:8080
+      - 18280:8081
       - 18290:8090
       - 19400:9200
     general:
