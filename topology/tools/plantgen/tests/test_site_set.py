@@ -811,9 +811,8 @@ def test_a_sites_script_has_no_step_of_the_edges_wan_side(
     """No site's files give the edge the utility's IPsec yet, so nothing can arrive
     through it. The other steps stay."""
     script = _copies(sets[code])["vrouter/cm-vyos-config.sh"]
-    program = [ln for ln in script.splitlines() if not ln.lstrip().startswith("#")]
     for words in UTILITY_STEP:
-        assert not [ln for ln in program if words in ln], words
+        assert words not in script, words
     hand_written = (INJECTS / "vrouter" / "cm-vyos-config.sh").read_text("utf-8")
     assert all(words in hand_written for words in UTILITY_STEP)
     assert 'try set firewall ipv4 name "$ruleset" default-log' in script

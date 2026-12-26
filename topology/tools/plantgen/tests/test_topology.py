@@ -131,8 +131,10 @@ def test_a_file_says_what_it_is_and_what_it_lacks(
         "plant/plant.yaml and plant/sites.yaml",
         "Do not edit.",
         f"rulesets are not here. They are in scenario-site-{code}.yml",
-        "and of the conduits between two sites",
-        "The WAN side of the edge is there, too",
+        "and of the conduits between a site's sensor and the one Malcolm",
+        "The WAN side of the edge is there,\n# too",
+        "does not have these parts yet:\n# - The conduits to the internet,",
+        "# - The conduits to the other sites for process data, logs, time and names",
         f"the site's\n# own copy, under phenix-injects/fleet/{code}/",
     ):
         assert words in head, words

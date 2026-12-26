@@ -86,9 +86,10 @@ HEADER: Final[str] = """\
 #
 # The firewall rulesets are not here. They are in scenario-site-{code}.yml,
 # which sync.py writes: the rules of the conduits whose two ends are hosts of
-# this site, and of the conduits between two sites, as netcheck computes them
-# (tools/netcheck). The WAN side of the edge is there, too: its default routes,
-# NAT, and the VPN, which the WAN generator writes (tools/wangen).
+# this site, and of the conduits between a site's sensor and the one Malcolm, as
+# netcheck computes them (tools/netcheck). The WAN side of the edge is there,
+# too: its default routes, NAT, and the VPN, which the WAN generator writes
+# (tools/wangen).
 #
 # An injected file that holds a name or an address of the plant is the site's
 # own copy, under phenix-injects/fleet/{code}/ (plantgen renders it, and sync.py
@@ -97,6 +98,8 @@ HEADER: Final[str] = """\
 # The site is not finished: the header of its scenario names the apps that are
 # missing. The site does not have these parts yet:
 # - The conduits to the internet, the vendor, and the utility, with their rules.
+# - The conduits to the other sites for process data, logs, time and names, and
+#   engineering, with their rules.
 """
 #: Added to the header of a site that has a jump host, and neither the vendor's
 #: access nor staff accounts.

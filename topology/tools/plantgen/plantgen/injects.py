@@ -427,6 +427,10 @@ def _vyos_script(context: Context) -> str:
                 "# phenix itself gives each router its NTP server, and the edge its tunnels.",
             ),
             Line("# and the IPsec tunnel IKEv2", None),
+            Line(
+                "# `default-log`, `ipsec match-ipsec-in`) are",
+                "# `default-log`) are those of the vyos-1x the image builds.",
+            ),
         ],
         WAN_SIDE_STEPS,
     )
