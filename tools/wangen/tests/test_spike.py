@@ -12,8 +12,10 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
@@ -127,7 +129,59 @@ def test_the_job_gives_each_router_every_command_of_the_generator(run: Run) -> N
     for name, metadata in run.metadata.items():
         block, rest = bgp.split(masked(run.commands[name]))
         assert metadata["bgp"] == block, name
-        assert masked(metadata["config"]) == rest, name
+        given_list = masked(metadata["config"])
+        assert given_list[: len(rest)] == rest, name
+        # The site's edge also gets the name service of the range's scenario, which is the end of its list there.
+        assert given_list[len(rest) :] == (name_service() if name == "fc-fw-edge" else []), name
+
+
+def name_service() -> list[str]:
+    """What follows the WAN's lines in the scenario of the site."""
+    scenario = yaml.safe_load((ROOT / "topology/phenix-configs/scenario-site-fc.yml").read_text())
+    (app,) = [app for app in scenario["spec"]["apps"] if app["name"] == "vrouter"]
+    (config,) = [host["metadata"]["config"] for host in app["hosts"] if host["hostname"] == "fc-fw-edge"]
+    start = next(number for number, line in enumerate(config) if line.startswith("set service dns forwarding "))
+    assert len(config) - start > 20
+    return config[start:]
+
+
+@pytest.mark.parametrize(
+    ("reply", "said"),
+    [
+        (b"\x81\x80\0\1\0\1\0\0\0\0", "10.21.10.41"),  # one answer
+        (b"\x81\x82\0\1\0\0\0\0\0\0", "code2-answers0"),  # SERVFAIL
+        (b"\x81\x80\0\1\0\0\0\0\0\0", "code0-answers0"),  # the name exists, with no IPv4 address
+    ],
+)
+def test_the_question_of_the_job_reads_what_a_name_server_says(
+    reply: bytes, said: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(SPIKE))
+    import vyos_ci
+
+    asked: list[bytes] = []
+
+    def serve(server: socket.socket) -> None:
+        question, client = server.recvfrom(4096)
+        asked.append(question)
+        record = b"\xc0\x0c\0\1\0\1\0\0\0\x3c\0\4" + socket.inet_aton("10.21.10.41") if reply[5] else b""
+        server.sendto(question[:2] + reply + question[12:] + record, client)
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
+        server.bind(("127.0.0.1", 0))
+        server.settimeout(20)
+        thread = threading.Thread(target=serve, args=(server,), daemon=True)
+        thread.start()
+        done = subprocess.run(
+            [sys.executable, "-", "127.0.0.1", "fc-historian.cherrymountain.test", str(server.getsockname()[1])],
+            input=vyos_ci.ASK,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        thread.join(20)
+    assert re.fullmatch(rf"said {re.escape(said)} \d+\n", done.stdout), done.stdout
+    assert asked[0][12:] == b"\x0cfc-historian\x0echerrymountain\x04test\0\0\1\0\1"
 
 
 def test_the_job_has_each_form_of_command_that_a_router_of_the_range_has(

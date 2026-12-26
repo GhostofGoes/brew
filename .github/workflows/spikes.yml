@@ -390,13 +390,15 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # topology/tools/plantgen/plantgen has wgkeys.py, which derives the tunnels' keys.
+          # topology/tools/plantgen/plantgen has wgkeys.py, which derives the tunnels' keys, and
+          # topology/phenix-configs has the scenario with the name service of the site's edge.
           sparse-checkout: |
             .github/actions
             spikes
             topology/tools/plantgen/plantgen
             tools/wangen/wangen
             topology/wan
+            topology/phenix-configs
           persist-credentials: false
 
       # phenix's vrouter app with a `bgp` block, which carries BGP, BFD and the routing policy,

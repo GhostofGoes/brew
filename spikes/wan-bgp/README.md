@@ -472,8 +472,9 @@ Each tunnel leaves through its own uplink.
 A host at the site reaches a host at the head office through the primary
 tunnel. The edge of the site announces a network of another site, and the
 head office does not take it. Each edge refuses what its ISP links must not
-bring, and the tunnels, BGP, and BFD come back after a clear. Then the faults
-run, each with a ping five times a second:
+bring, and the tunnels, BGP, and BFD come back after a clear. The edge of the
+site answers the names of the site. Then the faults run, each with a ping five
+times a second:
 
 - ShadeCast is silent toward the site.
 - ShadeCast is silent toward the head office.
@@ -534,6 +535,13 @@ run, each with a ping five times a second:
     head office resets its BGP sessions. The tunnels, BGP, and BFD come back.
   - The log of the filter has no packet of a tunnel, and none of an ISP's BGP
     and BFD.
+- [ ] No run had the name service of the site's edge yet. The job takes its
+      commands from the scenario of the range (`scenario-site-fc.yml`), and a
+      run has these checks for it:
+  - The host at the site gets the address of each host of the site that it
+    asks for, with the domain and without it.
+  - For any other name, it gets an error at once.
+  - An ISP that asks the edge for a name gets no answer.
 
 ### Result on VyOS
 

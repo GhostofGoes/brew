@@ -1037,7 +1037,8 @@ settings. No part ran on a VM, and no Malcolm started with these settings:
   site's hosts, with no address on MGMT. It answers only the hosts on
   `FC-PLANT`. It gives no answer for the names of the other sites, because no
   row lets a site's name server ask the one of `fr` yet. No VyOS router
-  committed these lines yet.
+  committed these lines yet. The job `wan-bgp-vyos` commits them and asks for
+  names ([7.4](#74-wan-bgp-on-vyos-routers)).
 - A filter for the packets that come in on an ISP link and are addressed to
   the edge itself (2026-12-26). The rulesets filter only what an edge
   forwards, and at the head office the source filter covers only the tunnels.

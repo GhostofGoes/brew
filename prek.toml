@@ -502,7 +502,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tools/wangen/|topology/wan/|topology/phenix-configs/(topology|scenario)-wan\.yml$|topology/phenix-wan\.yml$|topology/tools/plantgen/plantgen/wgkeys\.py$|spikes/(ci/vmlab\.py$|wan-bgp/([^/]+\.py$|patches/|vyos-sketch/))|\.github/workflows/spikes\.yml$)'
+files = '^(tools/wangen/|topology/wan/|topology/phenix-configs/((topology|scenario)-wan|scenario-site-fc)\.yml$|topology/phenix-wan\.yml$|topology/tools/plantgen/plantgen/wgkeys\.py$|spikes/(ci/vmlab\.py$|wan-bgp/([^/]+\.py$|patches/|vyos-sketch/))|\.github/workflows/spikes\.yml$)'
 pass_filenames = false
 priority = "check"
 

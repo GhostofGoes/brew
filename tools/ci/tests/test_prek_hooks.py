@@ -61,6 +61,8 @@ READERS: dict[str, tuple[str, ...]] = {
     "topology/phenix-configs/topology-soc.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-soc-tests"),
     "topology/phenix-configs/topology-remote-access.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-soc-tests"),
     "topology/phenix-configs/topology-site-fc.yml": ("cm-plantgen-tests", "cm-netcheck-tests"),
+    # The VyOS job gives the name service of the site's edge to its router.
+    "topology/phenix-configs/scenario-site-fc.yml": ("cm-wangen-tests", "cm-plantgen-tests", "cm-netcheck-tests"),
     "topology/phenix-site-fc.yml": ("cm-plantgen-tests", "cm-netcheck-tests"),
     "topology/phenix-wan.yml": ("cm-plantgen-tests", "cm-wangen-tests"),
     "topology/phenix-injects/docker/cm-load-images": ("cm-plantgen-tests", "cm-netcheck-tests"),

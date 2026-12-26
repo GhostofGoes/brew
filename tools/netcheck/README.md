@@ -228,7 +228,9 @@ Two things differ from the `wan` variant, and at `fc` a third one:
   VyOS writes from these lines. One SoH test asks for a name. phenix commits
   all lines of a router together, so a line that VyOS refuses also stops the
   firewall rules. The lines `recursion-exclude-address` need a VyOS image of
-  September 2026 or later. No VyOS router committed these lines yet.
+  September 2026 or later. No VyOS router committed these lines yet. The job
+  `wan-bgp-vyos` ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#pass--fail-1))
+  commits them and asks for names.
 
 `FROM-VPN` drops by default. Its rules are the rows of `fleet.py` whose
 destination is at the site. At the head office, all five tunnels share the
