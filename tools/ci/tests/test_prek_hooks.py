@@ -68,6 +68,8 @@ READERS: dict[str, tuple[str, ...]] = {
     "topology/plant/generated/full/registers.json": ("cm-soc-tests", "cm-sim-tests", "cm-fuxa-batch-tests"),
     # The browser test shows the plant of the offline harness, not a recorded one.
     "topology/plant/generated/full/helics.json": ("cm-sim-tests", "cm-viz-tests", "cm-viz-browser-tests"),
+    # The hand-written health checks of the sites, whose scripts the SOC suite runs.
+    "topology/plant/soh/site.yaml": ("cm-soc-tests", "cm-netcheck-tests"),
     "topology/recipes/fire-of-the-phenix.json": (
         "cm-plantgen-tests",
         "cm-sim-tests",

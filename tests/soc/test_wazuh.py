@@ -417,7 +417,8 @@ def test_a_blocked_attempt_on_every_control_system_service_is_an_alert() -> None
     assert fired == {**dict.fromkeys(services, 100101), "22": 100100}
 
 
-SITES: list[str] = [site["code"] for site in yaml.safe_load((ROOT / "topology/plant/sites.yaml").read_text())["sites"]]
+#: The generated files of the fleet have a directory for each site.
+SITES: list[str] = sorted(path.name for path in (ROOT / "topology/plant/generated/fleet").iterdir())
 
 
 @pytest.mark.parametrize("prefix", ["", *(f"{code}-" for code in SITES)])
