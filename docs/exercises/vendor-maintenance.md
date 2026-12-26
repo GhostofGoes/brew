@@ -96,7 +96,7 @@ The operators see it too: the Cellar screen loses its control for a few minutes.
     - The account is a named technician, not `cmadmin` (100302) and not the shared account
       (100403).
     - The time is inside the approved window. Outside it you'd have 100204/100205 and
-      100305/100306 instead. (The window is in UTC unless the range sets `CM_WAZUH_TZ`.)
+      100305/100306 instead. (The window is in the local time of the plant, the zone that `CM_WAZUH_TZ` names.)
     - The login on the EWS came from `dmz-jump` (100400), not from elsewhere (100401).
     - There's a recording on `dmz-jump` in `/var/lib/cm-guacamole/recordings`. Watch it.
     - Nothing was dropped at `dmz-vpn` (100105, 100106): the peer didn't try to reach anything

@@ -50,11 +50,13 @@ A different variant is running. Stop it first.
 
 ### `phenix-tunneler` lists nothing, or a VM is missing
 
-phenix opens the forwards after the last VM started, so wait until all VMs run. A forward is
-also missing when the agent in its VM didn't answer within 5 minutes, when the VM or phenix
-restarted, and when the experiment was started with `phenix experiment start`. Add it again
-with `phenix vm forward add`
-([Connect](connect.md#more-about-the-tunneler-and-the-phenix-page)).
+Run `docker exec phenix phenix vm forward list <experiment> <vm>` and read the status
+([Connect](connect.md#more-about-the-tunneler-and-the-phenix-page)):
+
+- `waiting`: the VM doesn't run, or its agent doesn't answer yet. Open the console of the VM.
+- `retrying`: `-o json` shows the error, and phenix tries again by itself. If the error is
+  `the miniccc client of the VM is not active`, open the console of the VM too.
+- An empty table, for a VM that [Connect](connect.md) names: the experiment doesn't run.
 
 ### A page doesn't answer on its local port
 
@@ -93,29 +95,23 @@ the program starts by itself within about a minute.
 Run `curl -s http://localhost:18080/api/v1/health`. If it says `starting`, a part of the
 simulation didn't join.
 
-- On `sim-ctl`, read `/var/log/helics-root-broker.log`.
+- On the console of `sim-ctl`, run `cm-federation status`: `missing` names the parts that
+  didn't come.
 - On the device, run `journalctl -u ot-sim`.
 - On each of the two, `nft list table inet cm_mgmt` shows whether the firewall of the
   simulation network drops packets.
+- The log of the broker is `/var/log/helics-root-broker.log` on `sim-ctl`.
 
-**Don't restart one service or one VM of the simulation while it says `starting`.** If a log
-says `duplicate federate name detected`, that has happened, and the simulation never starts.
-Restart the experiment or the whole simulation, as the next entry says.
+See also [When a part of the simulation stops](#when-a-part-of-the-simulation-stops).
 
 ### The event API says `degraded`, or the values of one device stand still
 
-A part of the simulation stopped. It can't join again, and a try to start it again stops
-another part, so don't restart one service or one VM of the simulation.
+A part of the simulation stopped. **Usually the simulation starts again by itself within a
+minute.** If it doesn't, see
+[When a part of the simulation stops](#when-a-part-of-the-simulation-stops).
 
-Use **Restart** on the phenix page, or stop the experiment and apply it again
-([Stop, reset, and clean up](stop.md)). Both delete the logs and the evidence in the VMs. To
-keep them, restart only the simulation ([Operations](../range/operations.md)). Don't use the
-command `phenix experiment restart`: like `start`, it opens no forwards.
-
-To find the part, read `silent` in the reply of the health check: the one with the most seconds
-stopped first. If all have about the same number, a device or the broker on `sim-ctl` stopped.
-For a device, run `journalctl -u ot-sim` on its console: `already in initialization mode` means
-the simulation refused the device.
+In the reply of the health check, `silent` names the parts of `sim-process`, `sim-power`,
+`sim-building`, and `sim-ctl` that sent nothing: the one with the most seconds stopped first.
 
 ### bas-fuxa shows no values
 
@@ -148,16 +144,53 @@ If the view shows nothing, run this on the scada-fuxa console:
 
 ### Malcolm shows no traffic
 
-Run `cm-malcolm-health` on its console. If the status of the app doesn't say
-`"dfDefault": "set"` ([Check health](health.md#5-make-sure-the-mirror-option-is-set-full)), set
-the option by hand:
+Run `cm-malcolm-health` on its console. Then run this on the phenix host:
 
 ```shell
-docker exec minimega sh -c 'for p in $(ovs-vsctl --bare --columns=name find interface type=gre); do ovs-vsctl set interface "$p" options:df_default=false; done'
+docker exec minimega ovs-vsctl --columns=name,options find interface type=gre
 ```
+
+It must show one tunnel port with `df_default="false"`. Without that option, packets of full
+size are lost: the phenix image is then not the one of
+[Install phenix](install.md#get-and-start-phenix).
+
+If there's no tunnel port, the `mirror` app failed at the start. Read `docker logs phenix`.
 
 ### SCORCH run 0 doesn't continue after `analyst-review`
 
 It waits for the analyst. End the pause on the phenix page
 ([Scripted runs](../exercises/scripted-runs.md#ending-the-analyst-pause)). `exit` in the shell
 of the command does nothing.
+
+## When a part of the simulation stops
+
+The simulation is made of many programs that start together: some on the `sim-*` VMs, and one
+on each field device. If one is lost, all of them must start again. **The range does this by
+itself:**
+
+- If a program crashes, or a VM of the simulation restarts, all parts start again. The plant
+  continues from the state that it had. The values stand still for about half a minute.
+- If a VM doesn't come back, the others start again without it after 2 minutes. The devices
+  keep the last values of the missing part.
+- If you stop a part with `systemctl stop`, it stays stopped and the others continue.
+  `systemctl start` brings it back.
+- A part that was away comes back as it was when it left, and its simulated clock stays behind
+  the others by that time. If this is a problem, use `--fresh` (below).
+- After four restarts within an hour, the range waits for you. Find the cause first.
+
+Use these commands on the console of `sim-ctl`:
+
+```shell
+cm-federation status            # which parts run, what is missing, and every restart
+cm-federation restart           # start all parts again; the plant continues
+cm-federation restart --fresh   # the same, but the plant begins from its first state
+```
+
+- `cm-federation restart` is also the command for you when a part runs but does nothing. The
+  range doesn't see that by itself.
+- Before you use `--fresh`, end the brew
+  ([Operations](../range/operations.md#restarting-the-federation-by-hand)).
+- The ground truth has a `federation-restart` event for each restart, with the reason. So you
+  can see later that values stood still for that reason and not because of an attack.
+- For an exercise in which a lost part must stay lost, set `federation: {automatic: false}` in
+  the metadata of the `cherrymountain` app in the scenario, and apply the experiment again.

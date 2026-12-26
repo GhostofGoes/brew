@@ -1,5 +1,5 @@
 ---
-description: The exercises the range supports - five scripted SCORCH runs, events you inject by hand, and two attack walkthroughs - with the rules of play.
+description: The exercises the range supports - six scripted SCORCH runs, events you inject by hand, and two attack walkthroughs - with the rules of play.
 tags:
   - role:range-builder
   - role:red-team
@@ -16,7 +16,7 @@ There are three ways to interrupt it.
 
 | Way | What it is | Variant |
 |---|---|---|
-| [Scripted runs](scripted-runs.md) | Five SCORCH runs that inject events, capture packets, check the result, and collect the evidence | full |
+| [Scripted runs](scripted-runs.md) | Six SCORCH runs that inject events, capture packets, check the result, and collect the evidence | full |
 | [Events by hand](events.md) | The same events, posted to the event API with `curl`, whenever you like | lite, full |
 | A red team | People with a foothold and a goal. The range gives them the attack surface, and the two walkthroughs below are a place to start | lite, full |
 
@@ -33,6 +33,7 @@ reset. The answers are collapsed, so a trainee can read the page without spoiler
 | [Utility outage](utility-outage.md) | Scripted run 2 | Telling a process event from an attack | 20 min |
 | [Cellar CO₂ leak](cellar-co2-leak.md) | Scripted run 3 | A life-safety system doing its job | 8 min |
 | [Packaging shift](packaging-shift.md) | Scripted run 4 | A degraded field network under a running line | 45 min |
+| [A dead battery in the gas detection](detection-battery.md) | Scripted run 5 | The reset of the CO₂ supply, and a lamp that has no alarm | 20 min |
 | [CO₂ leak with the purge fans stopped](co2-fans-stopped.md) | Attack walkthrough | Defeating a safety function from a trusted host | Open |
 | [Rogue Modbus master](rogue-modbus-master.md) | Attack walkthrough | A new host on a field network that fights the PLC | Open |
 

@@ -24,7 +24,7 @@ Open the **Batch** view and sign in as `operator`.
 
 | Button | What it does |
 |---|---|
-| **Start** | Adds one brew to the queue. The brew starts when the brewhouse PLC is idle, no brewhouse vessel has an entry permit, and a fermenter is empty |
+| **Start** | Adds one brew to the queue. The brew starts when the brewhouse PLC is idle, no brewhouse vessel has an entry permit, and a fermenter is empty, cleaned, and off the CIP line |
 | **Hold** | Pauses at the next safe point. The phase that runs stops its equipment and keeps the time that it served |
 | **Restart** | Continues a held batch. If the brewhouse PLC restarted, it has lost the time that the phase served, and the whole phase runs again |
 | **Abort** | Stops the phase, empties the queue, and ends the batch as Aborted. If the PLC doesn't answer, the batch stays Aborting until it does. What the vessels hold goes to the drain when the next brew mills. Abort also stops a phase that was started by hand, outside a batch |
@@ -44,8 +44,9 @@ Open the **Batch** view and sign in as `operator`.
   If FUXA restarts in the middle of a batch, the batch continues from where it was.
 - If a phase takes too long, or a PLC stops answering, the engine holds the batch and shows an
   alarm on the view. Correct the cause, then press **Restart** or **Abort**. The time without
-  power in an outage doesn't count against a phase, unless it's longer than the limit of the
-  phase.
+  power in an outage doesn't count against a phase. When a phase has stood without power for
+  2 hours in all, the engine holds the batch, and **Status** says so. Judge the mash or the
+  wort before you press **Restart**.
 - **Don't write to the phase and command tags while a batch runs.** The engine holds the batch
   if the PLC does something that the engine didn't ask for. (Red team: yes, that's a hint.)
 

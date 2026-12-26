@@ -14,7 +14,7 @@ software that the images install, the tools, the tests, and the docs.
 brew/
 ├── topology/            # the topology directory: /phenix/topologies/cherrymountain-brewery
 ├── images/              # image configs (cm-*.yml); the Images workflow builds them
-├── apps/                # the cherrymountain phenix app, and the plantevent and undo components
+├── apps/                # the cherrymountain phenix app, and the plantevent component
 ├── sim/                 # cherrymountain_sim: the plant's physics
 ├── viz/                 # cherrymountain_viz: cm-viz, the white cell's 3D view
 ├── plc/                 # the five PLC programs, in Structured Text
@@ -48,7 +48,7 @@ brew/
 
 | Path | Contents |
 |---|---|
-| `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` and `undo` SCORCH components, each with its own README |
+| `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` SCORCH component, each with its own README |
 | `sim/` | The seven federates, the event API, and an offline harness that runs them without HELICS |
 | `viz/` | cm-viz: a Python bridge and a three.js page |
 | `plc/plc-<name>/` | One PLC program each. `plc/plc-cellar/` also builds the `ci` ZIP |
@@ -66,7 +66,7 @@ brew/
 | `tools/arm64/` | Builds an image config for an arm64 phenix host |
 | `tools/docs/` | The docs build: generated tables, page checks, theme overrides |
 | `tools/capture/` | The scripts that take the screenshots |
-| `tests/integration/` | Docker tests: the cellar slice, every PLC program in OpenPLC, the phenix image, and a dry-run start of every variant |
+| `tests/integration/` | Docker tests: the cellar slice, every PLC program in OpenPLC, OpenPLC's S7 server with the image's patch, the phenix image, and a dry-run start of every variant |
 | `tests/soc/` | The Wazuh rules, the Suricata rules and Zeek script, the vendor-path scripts, and more |
 | `tests/bacnet/`, `tests/otsim/` | The BACnet module and ot-sim's I/O module, against real clients and a real broker |
 | `tests/brand/` | The scripts that put the brand on each screen |

@@ -33,9 +33,13 @@ compares the two in CI.
 
 ## What phenix can't configure
 
-The `vrouter` app's templates can't turn on logging, set a syslog target, match an IPsec
-policy, or give each router its own NTP source. So a script, `cm-vyos-config.sh`, does those
-after boot.
+The `vrouter` app's templates can't turn on logging, set a syslog target, or match an IPsec
+policy. So a script, `cm-vyos-config.sh`, does those three after boot: it turns on
+`default-log` for every ruleset of the two firewalls, sends their logs to Wazuh, and requires
+IPsec on the utility's DNP3 rule of `fw-edge`.
+
+Each router takes the time from its own server in the `ntp` app: `fw-ot` from `ot-svc`, and
+the other three from `inet-traffic`.
 
 The app also filters only forwarded traffic, so traffic to and from a router itself is
 unfiltered.
@@ -44,8 +48,10 @@ unfiltered.
 
 - **The routers have no management NIC.** Reach one through its VNC console in the phenix UI.
 - **The image is a rolling build**, not a numbered release.
-- **The IPsec tunnel uses a weak Diffie-Hellman group** (group 2), because the phenix template
-  sets none. It's on the [risk list](../range/risks.md#decided-on-purpose).
+- **The IPsec tunnel uses IKEv2, AES-256, SHA-256, and Diffie-Hellman group 19.** The range's
+  phenix sets them when both ends are VyOS routers of the experiment, and the dry run checks
+  the rendered configuration of both routers. **No VyOS router has run it yet.** Upstream
+  phenix (v2026.12.02 and later) still uses SHA-1 and group 2.
 - **WAN impairment** on the utility and ISP legs is netem, set by the same app. It takes whole
   percentages of loss only.
 

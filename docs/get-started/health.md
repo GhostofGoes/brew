@@ -79,14 +79,6 @@ Before the first examination, the first line says `None` and no host follows. A 
 `None`, such as `TypeError`, is an error of the app in its last examination. The app tries again
 after five minutes. If the name stays, read `docker logs phenix`.
 
-## 5. Make sure the mirror option is set (full)
-
-This command must print `"dfDefault": "set"`:
-
-```shell
-docker exec phenix phenix config get experiment/cherrymountain-brewery -o json | grep dfDefault
-```
-
 ## If a VM never checks in
 
 If one VM never starts its control connection, every VM that waits for it stays down, and SoH

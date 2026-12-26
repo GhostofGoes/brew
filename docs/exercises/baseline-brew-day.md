@@ -30,7 +30,7 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 1
 Or by hand, without the captures and the checks:
 
 ```shell
-curl -s -X POST -d '{"event":"start-batch","brews":2}' http://localhost:18080/api/v1/events
+curl -s -X POST -d '{"event":"start-batch","brews":2,"batch_id":"training"}' http://localhost:18080/api/v1/events
 ```
 
 ## What happens
@@ -42,8 +42,9 @@ curl -s -X POST -d '{"event":"start-batch","brews":2}' http://localhost:18080/ap
    counter of the brewhouse panel, as if someone pressed the button twice.
 4. The batch engine in scada-fuxa takes the request and starts the first brew: mill, then heat
    the liquor ([Brew a batch](../tour/brew.md)).
-5. After 30 minutes the run checks the state of health again, stops the captures, and exports
-   the FUXA alarm history and an InfluxDB backup.
+5. After 30 minutes the run checks the state of health again, withdraws those of its brews
+   that haven't started, stops the captures, and exports the FUXA alarm history and an
+   InfluxDB backup.
 
 On Mondays and Wednesdays, the two brews of the run come on top of the two that the plant asks
 for at 05:00.
@@ -79,7 +80,10 @@ Try to answer before you open these.
 
 ## Reset
 
-Nothing to undo, and the run stops its own captures. **The brews go on after the run.** To end
-them, press **Abort** on the Batch view, which also empties the queue.
+The run stops its own captures and withdraws those of its brews that haven't started, also
+when it fails or when you cancel it. **A brew that runs goes on**, and is finished about six
+hours after its start. To end it at once, press **Abort** and then **Reset** on the Batch
+view. That dumps the brew and removes all other brews from the queue.
 
-If you canceled the run, do the cleanup stage ([After a cancel](scripted-runs.md#after-a-cancel)).
+If you started the brews by hand, take back the ones that haven't started with the
+`withdraw-batch` event and the same `batch_id` ([Events by hand](events.md)).

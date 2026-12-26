@@ -14,9 +14,9 @@ file.
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| **CI** (`ci.yml`) | Every pull request, and a push to `main` | Every hook on every file, in the dev container. A Lint job runs the checks, and a Test job runs the test suites |
+| **CI** (`ci.yml`) | Every pull request, and a push to `main` | Every hook on every file, in the dev container. A Lint job runs the checks, a Test job runs the test suites, and a Browser job loads the pages of cm-viz in headless Chromium. The browser has a job of its own because Chromium draws WebGL on the CPU, and beside the suites that compile programs it would wait for them |
 | **Docs** (`docs.yml`) | Every pull request and every push to `main`, because the site is generated from most of the repository | A strict build of this site. On a pull request, the built site is an artifact. On `main`, it's deployed to GitHub Pages. A scheduled run checks the external links |
-| **Dry run** (`dry-run.yml`) | A change to `topology/`, `apps/`, or `prek.toml` | Starts every variant with `phenix experiment start --dry-run` on the phenix image, with no VM. phenix checks and stores every config, and every app runs its stages |
+| **Dry run** (`dry-run.yml`) | A change to `topology/`, `apps/`, or `prek.toml` | Starts every variant with `phenix experiment start --dry-run` on the phenix image, with no VM. phenix checks and stores every config, and every app runs its stages. The script also reads the NTP servers and the IPsec suite in the router configurations that phenix rendered, and fails when the phenix-apps of the image aren't the pinned commit |
 | **Images** (`images.yml`) | A change to an image config, the 15th of each month, or by hand | Builds the VM images (about 20 minutes each). On `main` it publishes them to GHCR. **A pull request builds the changed configs and publishes nothing** |
 | **phenix image** (`phenix-image.yml`) | A change to `apps/` | Builds `apps/Dockerfile` and runs the app in the image |
 | **Spikes** (`spikes.yml`) | A push to `main` that changes `spikes/`, or by hand | Boots real VMs on GitHub runners with KVM. It's slow |
@@ -36,7 +36,7 @@ Put `[skip ci]` in the message of a commit to `spikes/` when you don't want the 
 - **systemd:** `systemd-analyze verify`, and a hardening limit (an exposure score of 3.0, with
   looser limits for FUXA and ot-sim) on every unit.
 - **Shell:** shellcheck, including the shell embedded in image configs.
-- **Python:** `ruff check` on the packages that configure it.
+- **Python:** `ruff check` on the packages that configure it, and `ty check` (types) on all Python but the spikes: the packages, the injected scripts, the tools, and the tests. The hook installs the packages that the code imports, in the versions of the test hooks, so a run needs no network.
 - **Docker and desktop files:** hadolint, dclint, and `desktop-file-validate`.
 - **The network plan:** `netcheck` ([How it's tested](testing.md)).
 - **Stale generated files:** `cm-sync-check` and `cm-fuxa-check`.
@@ -61,7 +61,8 @@ Windows and VS Code instructions.
 
 - **When a hook needs a new system tool, add it to the Dockerfile.** Don't install it in a
   workflow step.
-- When a test needs a new Python package, add it to the `additional_dependencies` of its hook.
+- When a test needs a new Python package, add it to the `additional_dependencies` of its hook
+  and of the `ty` hook, which checks the types.
 - Behind a proxy that inspects TLS, set `DEVCONTAINER_CA_FILE` to a PEM file with the proxy's
   CA certificates.
 

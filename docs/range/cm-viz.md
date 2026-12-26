@@ -28,8 +28,8 @@ Three scenes over the same data:
 
 Every scene has the simulated time, the age of the data, and a side panel of **findings**
 computed from the truth. A purge fan commanded off while tier 1 is active. Horns that are
-silent at tier 3. A carbonation stone open while the CO₂ relay is open. A spunding setpoint
-above the vessel's rating. A lost utility.
+silent at tier 3. A dead battery in the CO₂ detection panel. A carbonation stone open while
+the CO₂ relay is open. A spunding setpoint above the vessel's rating. A lost utility.
 
 The view grays out and says why when its data is more than 5 seconds old.
 

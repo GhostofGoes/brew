@@ -19,7 +19,9 @@ system. The **Building** screen is a plan of the building:
 - The taproom with its rooftop unit, the cold room, and the brewhouse hood.
 - The cellar from above, with its four CO₂ sensors and two purge fans.
 - Beside the cellar, the three CO₂ tiers with what each one does.
-- The buttons for the purge fans and the horns, with the sensors of the other areas.
+- The buttons for the purge fans and the horns, with the sensors of the other areas and one
+  lamp for a trouble of the CO₂ detection panel. **That lamp has no alarm**, so look at it at
+  the start of a shift.
 
 ![The Building screen of bas-fuxa, with the taproom, the cold room, and the cellar plan](../examples/fuxa-bas-building.png)
 

@@ -38,9 +38,9 @@ can't see it.
 ## Behaviors that matter
 
 - **It runs in real time.** Only fermentation kinetics are compressed (48×).
-- **Nobody can join a federation that's already executing.** So a federate that dies doesn't
-  come back, and restarting one makes things worse. Restart the whole federation, in order
-  ([Operations](../range/operations.md#restarting-the-federation)).
+- **Nobody can join a federation that's already executing.** So a federate that dies costs a
+  new federation. `cm-federation` forms it by itself, and the plant goes on where it was
+  ([Operations](../range/operations.md#the-federation-forms-again-by-itself)).
 - **`sim-ctl` is a single point of failure** for the simulation. Without the broker, the field
   devices hold their last values and the PLCs run on stale inputs.
 - **The simulation ends after 7 days** (24 hours in `ci`).

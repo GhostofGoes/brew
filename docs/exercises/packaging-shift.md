@@ -27,13 +27,15 @@ tags:
 
 **The run works only while the line runs.** That means all of these:
 
-- It's the shift: 06:00 to 14:30 on a weekday, in simulated time
-  ([the clock of the plant](../tour/operate.md#the-plant-runs-on-a-clock)).
+- It's the shift: on weekdays from 06:00 to about 09:00, in simulated time
+  ([the clock of the plant](../tour/operate.md#the-plant-runs-on-a-clock)). Later in the day,
+  press **Reset** and **Start** on the Packaging screen first.
 - There's beer in the serving tank BBT-202, and the CO₂ supply is open.
 - The Packaging screen says **Execute**.
 
-If the line doesn't run, a check fails the run before it changes anything. One of the line's
-own jams does that too: start the run again after it.
+If the line stands, for example for a jam of its own, the run waits for it, for 20 minutes at
+most (10 minutes if the line is stopped). Then it fails, says why (for example
+`filler HELD, cause: no beer`), and has changed nothing.
 
 ## Start it
 
@@ -44,7 +46,7 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 4
 ## What happens
 
 1. The run checks the state of health, and reads the PackML state of the filler from
-   `plc-packaging` over Modbus. It must be Execute.
+   `plc-packaging` over Modbus until it's Execute, for 20 minutes at most.
 2. It starts packet captures on the field interface of `plc-packaging` and on `rio-packaging`.
 3. It adds 50 ms of delay and 1 % loss to the field link of `plc-packaging`.
 4. It posts jams of the labeler and the filler.
@@ -90,6 +92,6 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 4
 
 ## Reset
 
-The jams end by themselves. The run removes the impairment in its `stop` stage. **If you
-canceled the run, the impairment stays** until you run the cleanup stage
+The jams end by themselves. The run removes the impairment in its `stop` stage and again in
+`cleanup`, also when it fails or when you cancel it
 ([After a cancel](scripted-runs.md#after-a-cancel)).

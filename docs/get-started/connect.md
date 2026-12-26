@@ -50,16 +50,19 @@ Malcolm and Wazuh keep their own look.
 
 - `phenix-tunneler list` (in a second terminal) shows the ports. `phenix-tunneler move <id> <port>`
   moves a port that something on your computer already uses.
-- phenix opens each forward once, when it starts the experiment. The forward of a VM is gone
-  after that VM restarts, and all forwards are gone after phenix itself restarts. Add a forward
-  again with the port from the table above. For scada-fuxa:
+- phenix keeps the forwards of the table open while the experiment runs. It opens a forward
+  when its VM runs and the agent in the VM answers, and opens it again after the VM or phenix
+  itself restarts. This command shows the forwards of a VM and their status, here for
+  scada-fuxa:
 
     ```shell
-    docker exec phenix phenix vm forward add cherrymountain-ci scada-fuxa 1881 --source-port 11881
+    docker exec phenix phenix vm forward list cherrymountain-ci scada-fuxa
     ```
 
-    The order is the experiment, the VM, and the port of the service in the VM, which is 1881
-    for FUXA. [phenix integration](../range/phenix.md) lists the ports of the other VMs.
+    `active` means the forward is open. `waiting` means the VM or its agent isn't ready.
+    `retrying` means phenix couldn't open the forward, or the agent of a running VM didn't
+    answer for five minutes. phenix tries again after some seconds, and later after two minutes
+    at most. Add `-o json` to see the error.
 
 - If you turned the phenix login on, add `--username <you>` to `serve`. Then run
   `phenix-tunneler activate <id>` once for each forward in `list`.
@@ -68,7 +71,8 @@ Malcolm and Wazuh keep their own look.
   and its agent answers. In the dialog, **Source Port** is the port on your computer,
   **Destination Host** is `127.0.0.1` (the VM itself), and **Destination Port** is the port of
   the VM. The tunneler picks up the new forward immediately. This is how you'd point an RDP
-  client at the engineering workstation (`ews`, port 3389).
+  client at the engineering workstation (`ews`, port 3389). phenix opens this forward again
+  after a restart of the VM, but not after a restart of phenix itself. Then add it again.
 - To use the screen and keyboard of a VM, click the screenshot of the VM in the phenix page.
   This is how you reach the desktops, the HMI kiosks, and a shell on a VM.
 
@@ -83,11 +87,11 @@ console. Two VMs are different:
 
 ## Without the tunneler
 
-On the phenix host itself, each forward also listens on a random host port. Look the port up
-each time, and use the row whose `dst port` is the port of the VM (1881 for FUXA):
+Each open forward is also on a random port of the phenix host. The column `LISTENS ON` of the
+same command shows the host and the port. The port stays the same until the experiment stops:
 
 ```shell
-docker exec phenix phenix mm -n cherrymountain-ci cc tunnel list scada-fuxa    # then open http://<host>:<src port>
+docker exec phenix phenix vm forward list cherrymountain-ci scada-fuxa    # then open http://<host>:<port>
 ```
 
 cm-viz answers only to the names `localhost` and `127.0.0.1`, so it works through the tunneler

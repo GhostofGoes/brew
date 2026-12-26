@@ -110,14 +110,38 @@ an empty battery in 48 hours.
 Without the battery, the 10 s until the generator carries EP-1 would be a loss of detection,
 and every outage would latch the CO₂ supply shut until an operator resets it. With it, only
 the valve is without power for that time. The supply header falls from 60 to about 35 psig, the
-filler holds only below 20, and the valve opens again by itself.
+filler holds only below 25, and the valve opens again by itself.
 
-!!! note "The 24 hours are an assumption"
+!!! note "Where the 24 and the 48 hours come from"
 
     IFC §916.5 asks for standby or emergency power for a gas detection system, and gives no
-    time. The 24 hours are the standby time of a fire alarm system's secondary supply in
-    NFPA 72. I didn't read NFPA 72 itself for this, only extracts of articles about it, and
-    that a CO₂ panel follows it is my assumption. So are the 48 hours.
+    time. The code's general minimum for standby power is 2 hours (§1203.1.5). Both numbers
+    here come from NFPA 72 (2025 edition): a secondary supply that runs the system for at least
+    24 hours (10.6.7.2.1), and a charger that fills the batteries again within 48 hours of one
+    such discharge (10.6.10.3.2). The range has no fire alarm system, so for this panel NFPA 72
+    is a model and not a duty. But makers build to the same time: a CO₂ alarm for beverage gas
+    takes a battery unit with 24 hours of standby.
+
+### A dead battery, and the trouble signal
+
+The `battery-fail` action of the `gas-detection` event kills the battery, and
+`battery-restore` fits a new one. So an exercise can train the loss of detection that an
+outage then causes ([A dead battery in the gas detection](../exercises/detection-battery.md)).
+
+Real panels commonly supervise their battery and have a trouble contact, so the range has one
+too: `FAC.VENT.XS02.TROUBLE`, a binary input of `bas-vent`. It's on for a dead battery, for a
+loss of EP-1, and for a failed panel, and doesn't say which. A lamp on the Building view of
+bas-fuxa shows it.
+
+**It raises no alarm, on purpose.** The site wired the contact to the building controller and
+nobody gave it an alarm, so only an operator who looks at the panel's lamp finds the dead
+battery before the outage does. scada-fuxa doesn't read the point. A real site would alarm on
+it, and send it to the fire alarm system.
+
+The exercise of the generator doesn't find the battery either. In the simulation, the transfer
+switch moves EP-1 between two live sources without a moment in the dark, on the way back too.
+A real open-transition switch has a short one, and whether a panel rides through it depends on
+its power supply.
 
 ## What each failure does
 
@@ -128,11 +152,12 @@ This is the table to study, whichever team you're on.
 | A BBMD (`ot-svc` or `bas-bbmd`), the BBMD conduits, or `fw-ot` | None. The relay path is hardwired. scada-fuxa loses its CO₂ display, and its BACnet tags go stale (FUXA keeps the last value) |
 | scada-fuxa or bas-fuxa down | None. Only the display and the BAS alarms are lost |
 | BACnet on `bas-vent` down | None. Ventilation and the relay are the local logic of the controller |
-| EP-1 dead, for up to 24 h (a transfer to the generator takes about 10 s) | The panel runs on its battery: the readings, the tiers, the horns, and both relays go on. The solenoid of the bulk CO₂ valve has no power, so the valve closes, and it opens again with EP-1. Nothing latches. **The purge fans are on EP-1 too, and don't run** |
+| EP-1 dead, for up to 24 h (a transfer to the generator takes about 10 s) | The panel runs on its battery: the readings, the tiers, the horns, and both relays go on, and the trouble signal of the panel is on. The solenoid of the bulk CO₂ valve has no power, so the valve closes, and it opens again with EP-1. Nothing latches. **The purge fans are on EP-1 too, and don't run** |
 | EP-1 dead until the battery of the panel is empty | Both relays drop: carbonation is inhibited, and the CO₂ supply shuts off and latches. The readings stay at their last value, and no tier or horn is on. The purge fans are commanded on, and run when EP-1 is back |
+| The battery of the panel dead (the `gas-detection` event, `battery-fail`) | None while EP-1 is live: only the trouble signal is on. With the next loss of EP-1, the 10 s until the generator carries it included, both relays drop: carbonation is inhibited until 60 s after EP-1 is back, and **the CO₂ supply shuts off and latches until the operator resets it**. When the generator runs out of fuel they drop again. A new battery starts empty, so it carries the panel only after EP-1 has charged it |
 | CO₂ at or above 15,000 ppm | Relay 1 drops: carbonation and hop-port purges are inhibited until the sensed value falls 10 % below the tier and the release delay passes |
 | `rio-cellar` or the FIELD-CEL link down | The Modbus master of `plc-cellar` keeps the last input values, so **the inhibit holds its last state** |
-| `plc-cellar` stopped | The runtime writes 0 to every output, once, as it stops, so the stones close and the purge of the hop port ends. The glycol valves and the tank outlets close, and the spunding valves shut, so a tank that ferments vents through its relief valve. A program upload does the same for the minutes that the compile takes. Without a PLC, the cellar autopilot takes over after 300 s and honors the relay itself |
+| `plc-cellar` stopped | The runtime writes 0 to every output, once, as it stops, so the stones close and the purge of the hop port ends. The glycol valves, the knockout inlets, and the tank outlets close, the transfer pump loses its permissive, and the spunding valves shut, so a tank that ferments vents through its relief valve. A program upload does the same for the minutes that the compile takes. Without a PLC, the cellar autopilot takes over after 300 s and honors the relay itself |
 | CO₂ at or above 30,000 ppm in any area | Relay 2 drops: the bulk CO₂ valve closes through its solenoid, and `plc-utilities` latches the shutoff. A leak on the supply piping stops as the header bleeds down |
 | The gas detection panel failed (the `gas-detection` event) | Both relays drop. The readings stay at their last value, and no tier or horn is on. The purge fans and the area exhaust run, because nothing watches the rooms |
 | `rio-utilities` or the FIELD-UTL link down | The valve still closes on a trip, because its solenoid is on the relay and not on the RIO. `plc-utilities` keeps the last input values, so **its latch may not set** |
@@ -164,10 +189,33 @@ The relays can't be written. Here's what can:
   real controller failure would.
 - `ci` has no building simulation and no bright tank, so the inhibit point doesn't exist
   there.
-- The three other areas are well-mixed volumes. A `co2-leak` event opens a leak on the supply
-  piping in one of them. A leak upstream of the valve (the tank itself) isn't modeled.
+- The three other areas are well-mixed volumes: the tank room, the filler area (the packaging
+  hall), and the cold room. A `co2-leak` event opens a leak on the supply piping in one of
+  them ([the table below](#a-leak-on-the-supply-piping)). A leak upstream of the valve (the
+  tank itself) isn't modeled.
 - The policy also asks for an annunciator panel outside the hazard areas, and supervision by
   the fire alarm system. The range has the horns and strobes as a BACnet output, and no fire
   alarm system.
-- The 5 minutes of alarm after 24 hours of standby, and the trouble signal of the panel,
-  aren't modeled.
+- The 5 minutes of alarm after 24 hours of standby aren't modeled.
+
+## A leak on the supply piping
+
+The table gives the flow of a `co2-leak` event at the 60 psig of the supply header. The flow
+follows the header's pressure, which it lowers by 0.02 psi for each standard liter a minute,
+and comes out of the bulk tank. **So the shutoff stops the leak, where it trips.**
+
+| `rate` | Flow at 60 psig | Tank room, 100 m³ | Filler area, 1,200 m³ | Cold room, 60 m³ |
+|---|---|---|---|---|
+| `low` | 2 g/s: a hole of 1.5 mm | Tier 1. Levels off near 5,900 ppm | Tier 1 after about two hours. Stays below 6,000 ppm | Tier 1. Levels off near 10,700 ppm |
+| `medium` | 10 g/s: a hole of 3.4 mm | Tier 2. Levels off near 25,500 ppm | Tier 1 after 13 minutes. Levels off near 6,200 ppm | Shutoff after about 7 minutes |
+| `high` | 40 g/s: a broken 1/4 in line. At the filler 200 g/s: its broken 3/4 in branch | Shutoff after about 3 minutes | Tier 2 after about 7 minutes, shutoff after about 19 | Shutoff after about 1.5 minutes |
+
+The event lasts 600 s unless it names a `duration`, so at the filler only a longer one
+(1800 s) reaches the shutoff.
+
+The numbers of the filler area come from a hall of 2,100 ft² that's 20 ft high, with an
+exhaust of 1.0 m³/s from tier 1 on (the policy's 1 cfm/ft²) and general ventilation of
+0.3 m³/s. The broken branch is 5 m of 3/4 in copper pipe. With the header's droop it passes
+66 g/s, and the header falls to about 20 psig: its low-pressure alarm comes a minute later,
+and below 20 psig the fillers hold. The hall takes 43 kg of CO₂ before its sensor reads
+30,000 ppm.

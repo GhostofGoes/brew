@@ -33,8 +33,9 @@ The paths a real attacker would take are all present, because they're how the pl
 
 - **The vendor path.** An integrator's laptop, a VPN, a jump host, and an engineering
   workstation that can program every PLC ([Vendor remote access](../range/vendor-access.md)).
-- **The utility link.** A DNP3 connection from outside that can trip breakers
-  ([Electrical and energy](../range/power.md)).
+- **The utility link.** A DNP3 connection from outside. It carries the utility's own four
+  controls of the PV inverter and the battery, and no command of the brewery: the gateway
+  refuses the rest, and a try is an alert ([Electrical and energy](../range/power.md)).
 - **The flat parts.** Field protocols with no authentication, and PLCs that trust whoever
   writes to them.
 

@@ -170,4 +170,7 @@ The `vrouter` app applies netem to router egress, so the WAN links behave like W
 The rulesets, the post-boot VyOS script, and the SoH network probes are checked statically by
 `tools/netcheck`, which traces every conduit and every default drop through the routes, NAT,
 IPsec, and rulesets. They haven't run on a VyOS VM. The IPsec conduit and the BBMD forwarding
-have, in spikes. [Risks](risks.md) has the list.
+have, in spikes. **The spike's tunnel used SHA-1 and Diffie-Hellman group 2.** The range's
+phenix now sets IKEv2, AES-256, SHA-256, and group 19, the dry run checks the rendered
+configuration of both routers, and no VyOS router has run it yet. [Risks](risks.md) has the
+list.

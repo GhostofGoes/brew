@@ -58,6 +58,8 @@ writing:
 | Suricata 9000171 | A write to a PLC's RIO output image (coil 800 and up), which no supervisory host writes |
 | Suricata 9000172 | The CO₂ shutoff reset (`plc-utilities` coil 12) from a host other than `scada-fuxa` |
 | Suricata 9000173 | A confined-space entry permit (`plc-cellar` coils 35 to 40) from a host other than `scada-fuxa` |
+| Suricata 9000174 | A knockout inlet, the transfer permissive, or a hop valve (`rio-cellar` coils 16 to 24) from a host other than `plc-cellar` |
+| Zeek `Transfer_Not_Permitted` | The transfer pump runs without its permissive (`plc-cellar` coil 81), so the relay or its coil was bypassed |
 | Suricata 9000140, Zeek `Field_Host_Unknown` | A host that isn't in the plant inventory on a field VLAN |
 | Zeek `Life_Safety_Write` | A write to a life-safety coil |
 

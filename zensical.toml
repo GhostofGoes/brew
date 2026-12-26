@@ -60,6 +60,7 @@ nav = [
       "exercises/utility-outage.md",
       "exercises/cellar-co2-leak.md",
       "exercises/packaging-shift.md",
+      "exercises/detection-battery.md",
     ] },
     "exercises/events.md",
     { "Attack walkthroughs" = [

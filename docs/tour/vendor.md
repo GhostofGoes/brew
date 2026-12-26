@@ -56,8 +56,8 @@ flowchart LR
 - `cmadmin` (with `guacamole_password`) administers Guacamole. Its first sign-in shows a QR
   code that enrolls a one-time-code app.
 - There's a second technician, `ridgeline-jdiaz`, in `vendor.json` beside `secrets.json`.
-- **The SOC watches this path.** A vendor session outside 06:00 to 19:00 on weekdays (UTC) is
-  a level 10 alert in Wazuh ([The SOC](soc.md)).
+- **The SOC watches this path.** A vendor session outside 06:00 to 19:00 on weekdays (the
+  local time of the plant) is a level 10 alert in Wazuh ([The SOC](soc.md)).
 
 [Vendor remote access](../range/vendor-access.md) in The range has the design: the accounts,
 the firewall rules of the path, and what each hop logs.

@@ -54,11 +54,11 @@ tries every blocked path on purpose, and the firewalls log each try (`cm_firewal
 of the range's own alerts in Malcolm.
 
 **A vendor session outside working hours is a level 10 alert** (rules 100204, 100205, 100305,
-and 100306). Working hours are 06:00 to 19:00 on weekdays, in UTC, the zone of every VM. In
-Denver that's midnight to 13:00 in summer, which is probably not what you had in mind.
+and 100306). Working hours are 06:00 to 19:00 on weekdays, in the local time of the plant (Denver), and
+they follow daylight saving time. They're real time, and not the simulated time of the plant.
 
-- To use the hours of your own zone, set `CM_WAZUH_TZ` in
-  `topology/phenix-injects/wazuh/cm-wazuh.env` (for example `America/Denver`) before you run
+- To use another zone, set `CM_WAZUH_TZ` in
+  `topology/phenix-injects/wazuh/cm-wazuh.env` (for example `Europe/Berlin`) before you run
   `workflow apply`, which copies the file.
 - To use other hours, change the `<time>` and `<weekday>` options in
   `cherrymountain_rules.xml` in the same directory.

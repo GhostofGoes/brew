@@ -42,7 +42,7 @@ frozen: when it and this site disagree, the site is right.
 | 7.1 | &nbsp;&nbsp;&nbsp;One-line | [Electrical and energy](../range/power.md) |
 | 7.2 | &nbsp;&nbsp;&nbsp;Loads (notional, checked against §5.4) | [Electrical and energy](../range/power.md) |
 | 7.3 | &nbsp;&nbsp;&nbsp;Power control (`plc-power`) | [Electrical and energy](../range/power.md) |
-| 7.4 | &nbsp;&nbsp;&nbsp;Utility tariff from open data | [Electrical and energy](../range/power.md) |
+| 7.4 | &nbsp;&nbsp;&nbsp;Utility tariff from public rates | [Electrical and energy](../range/power.md) |
 | 7.5 | &nbsp;&nbsp;&nbsp;Utility DER link | [Electrical and energy](../range/power.md) |
 | 8 | Building automation | [Building automation](../range/building.md) |
 | 8.1 | &nbsp;&nbsp;&nbsp;Spaces, equipment, and BACnet devices | [Building automation](../range/building.md) |

@@ -68,7 +68,7 @@ Or run a suite by itself while you work:
 ```shell
 (cd topology/tools/plantgen && python -m plantgen --check && python -m pytest)
 (cd sim && python -m pytest)                                 # model validation and the offline federation
-(cd apps && python -m pytest)                                # the cherrymountain app and the SCORCH components (needs phenix-apps, see apps/README.md)
+(cd apps && python -m pytest)                                # the cherrymountain app and its SCORCH component (needs phenix-apps, see apps/README.md)
 (cd viz && python -m pytest)                                 # cm-viz: frames, server, and the sim-ctl source
 python -m pytest tests/soc                                   # SOC detections, the vendor path's scripts, and the scripts scenario steps run
 python -m pytest tests/bacnet                                # the ot-sim BACnet module (needs bacpypes3 and pyzmq)
@@ -94,7 +94,7 @@ tools, and in CI a skipped test fails.
 
 ## Tests that aren't hooks
 
-Three need Docker or a browser, and you run them by hand.
+Two need a Docker daemon, and you run them by hand.
 
 **The cellar slice in Docker** (about 10 minutes the first time):
 
@@ -120,7 +120,8 @@ pull of about 5 GB of images). CI runs this one when the topology or an app chan
 tests/integration/dry_run.sh            # or: tests/integration/dry_run.sh ci
 ```
 
-And cm-viz has a browser test: `pytest -m browser` in `viz/`, where Node and Playwright are
-installed.
+The browser test of cm-viz is a hook (`cm-viz-browser-tests`), in a group of its own:
+`prek run --all-files --group browser` in the dev container, which has Playwright and
+Chromium.
 
 [How it's tested](testing.md) says what each of these proves.

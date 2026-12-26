@@ -32,16 +32,17 @@ Nearly everything, which was a goal:
 
 ## What surprises people who know phenix
 
-**It runs on a fork.** The range needs fixes that aren't upstream yet, so it runs on forks of
-phenix, of its apps, and of its image recipes
-([Companion repositories](../development/contributing.md#companion-repositories)).
+**It runs on a fork.** The range needs changes that aren't upstream yet, so it runs on forks
+of phenix, of its apps, and of minimega, each on a branch `brew`
+([What the range adds](../development/software.md#the-forks-the-range-runs-on)).
 
 **`phenix experiment create` doesn't work.** The configs reference their injects through
 `${BRANCH_NAME}`, which only a workflow fills in. Use `phenix workflow apply`.
 
 **`phenix experiment start` works, and you don't want it.** It starts the experiment in its own
-process, so the port forwards are never opened and the app's five-minute refresh never runs.
-Start from `workflow apply` or from the UI.
+process, so the app's five-minute refresh never runs. The port forwards do open, because the
+range's `phenix ui` looks after those of every running experiment. Start from `workflow apply`
+or from the UI.
 
 **Every start is a first boot.** phenix runs nodes as snapshots, so nothing a VM stored
 survives a stop ([Operations](../range/operations.md#what-a-restart-resets)).

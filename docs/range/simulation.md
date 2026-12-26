@@ -95,10 +95,17 @@ A fermenter waiting for the second brew of a brew day runs at 1× until it's ful
 brew isn't finished beer by the time the second arrives.
 
 The plant starts mid-production, so every phase is visible within the first two hours: one
-fermenter empty and reserved for the day's brew, one on day 2, one dry-hopping, one cold
-crashing, one bright tank carbonating, and one on line to the filler. The clock starts on a
-summer Wednesday at 04:30, ahead of the 05:00 brew. `clock.start` and `clock.speedup` in
-`plant.yaml` change it ([regenerate afterward](../development/regenerate.md)).
+fermenter clean and empty (so its knockout inlet can open for the day's brew), one on day 2,
+one dry-hopping, one cold crashing, one bright tank carbonating, and one on line to the
+filler. The clock starts on a summer Wednesday at 04:30, ahead of the 05:00 brew.
+`clock.start` and `clock.speedup` in `plant.yaml` change it
+([regenerate afterward](../development/regenerate.md)). The on-peak window (16:00 to 21:00 in
+summer) arrives after about 11.5 hours of wall time. To see the battery shave a peak sooner,
+set `clock.start` to 14:30 (`2026-07-15T14:30:00-06:00`).
+
+**The wort goes into the fermenter whose knockout inlet is open.** The batch engine selects
+it, and `plc-cellar` opens it. With every inlet shut, the knockout pump moves nothing, and the
+wort stays in the kettle.
 
 ## The event API
 

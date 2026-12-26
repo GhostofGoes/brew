@@ -49,12 +49,25 @@ Some things worth knowing:
   stay. Export what you want to keep before you stop.
 - A stop writes its exports to a new folder in
   `/phenix/images/<experiment>/files/cherrymountain/`, named from the start time of the run
-  (`20261224T220000Z`, in UTC). phenix doesn't remove these folders, so delete the ones you
-  don't need.
+  (`20261224T220000Z`, in UTC). phenix doesn't remove these folders, and `experiment delete`
+  keeps them too. They're small, so you can leave them. The size grows with the time that the
+  range ran:
+
+    | Variant | After a day | After a week |
+    |---|---:|---:|
+    | `ci` | 0.4 MB | 3 MB |
+    | `lite` and `full` | 2 MB | 12 MB |
+
+    To delete a folder that you don't need:
+
+    ```shell
+    du -sh /phenix/images/cherrymountain-lite/files/cherrymountain/*
+    sudo rm -r /phenix/images/cherrymountain-lite/files/cherrymountain/20261224T220000Z
+    ```
+
 - Start with `workflow apply` or from the phenix page, and not with `phenix experiment start`.
-  That command opens no forwards to the web pages, and the five-minute status refresh of the
-  app doesn't run. If you used it anyway, add the forwards by hand
-  ([Connect](connect.md#more-about-the-tunneler-and-the-phenix-page)) and refresh by hand:
+  After that command, the five-minute status refresh of the app doesn't run. The forwards to
+  the web pages do open. If you used it anyway, refresh by hand:
   `docker exec phenix phenix experiment trigger <experiment> running cherrymountain`.
 - The simulation ends after 7 days (24 hours in `ci`). For a longer exercise, stop and start
   the experiment.

@@ -27,10 +27,12 @@ the other.
 
 ## What's normal
 
-- **Baseline:** analog setpoints (the PV and battery limits, and a battery dispatch) and two
-  enables (PV and battery, binary outputs 4 and 5).
-- **Not baseline: a CROB on binary outputs 0 to 3.** Output 0 is the main breaker, and 1 to 3
-  are the feeders. The utility has no business opening them.
+- **Baseline:** two analog setpoints (the PV limit, analog output 1, and the battery dispatch,
+  analog output 3) and two enables (PV and battery, binary outputs 4 and 5).
+- **Not in the map: everything else.** The trips of the main breaker and the feeders (binary
+  outputs 0 to 3), the site's own enable of the battery (binary output 6), and the setpoints of
+  `plc-power` (analog outputs 0 and 2) aren't there. `rtu-der` answers a Select or a Direct
+  Operate of one with status 12 (out of range), and writes no register.
 
 [Power](../../range/power.md#the-utility-der-link) has what each command does to the plant.
 
@@ -48,15 +50,22 @@ The point map is `topology/plant/generated/full/dnp3/rtu-der.json` in the reposi
 |---|---|
 | Suricata 9000130 to 9000133 | A DNP3 Select, Operate, or Direct Operate from a host other than `utility-derms` |
 | Suricata 9000134 to 9000136 | An analog setpoint from `utility-derms`. This is the baseline, at a low priority |
-| Suricata 9000137 | A binary control (CROB) from `utility-derms`: a DER enable, or a breaker. Check the next row |
-| Suricata 9000138, 9000139, Zeek `DNP3_Breaker_Command` | A CROB on the main breaker or a feeder, **from any host, the utility included** |
+| Suricata 9000137 | A binary control (CROB) from `utility-derms`. A DER enable is the baseline. Check the next row |
+| Suricata 9000138, 9000139, Zeek `DNP3_Control_Outside_Map` | A CROB on any index but 4 and 5, **from any host, the utility included**. The gateway refuses it |
+| Suricata 9000144 | A setpoint on any index but 1 and 3, from any host. Refused too |
 
 ## Traps
 
-- **The map exposes the breakers to the utility.** Every FIELD-PWR point is mapped, so the
-  utility's master can trip the plant. That's recorded as a real gap
-  ([Risks](../../range/risks.md)), and today it's detected, not prevented.
+- **A refused command still alerts.** Nothing in the plant changes, but nobody who runs the
+  DERMS as agreed sends one. So the alert means somebody tried.
+- **The utility can still hurt.** It can take the PV and the battery off line, curtail the PV
+  to 0 %, and order the battery to charge or discharge at its rating. A DNP3 cold restart
+  (function 13) writes 0 to the four outputs, and no rule alerts on it.
+- **The Suricata rules test the first point of each object of a request**, and Zeek's DNP3
+  parser reads nothing more of a connection after the first analog setpoint in a request
+  ([Monitoring](../../range/monitoring.md#baseline-detections)).
 - **The tunnel is the only authentication.** The outstation answers anyone who reaches it, so
   whoever is inside the IPsec tunnel is the utility.
-- Opening the main breaker over DNP3 looks like an outage. Telling the two apart is the
-  [utility outage exercise](../../exercises/utility-outage.md).
+- No DNP3 command opens the main breaker any more. What can is in
+  [Power](../../range/power.md#the-utility-der-link), and telling that from a real outage is
+  the [utility outage exercise](../../exercises/utility-outage.md).

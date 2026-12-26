@@ -46,13 +46,15 @@ network.
 
 ## Behaviors that matter
 
-!!! warning "Don't restart one device"
+!!! note "A restarted device costs a new federation"
 
-    A restarted I/O module can't rejoin a running federation, and its try can cost another
-    federate its place. **Don't restart one ot-sim device, its service, or its VM in a running
-    range** ([Operations](../range/operations.md#a-federate-that-ends-doesnt-come-back)).
+    A restarted I/O module can't rejoin a running federation. `cm-federation` forms a new one
+    by itself, in about half a minute, and the plant goes on where it was
+    ([Operations](../range/operations.md#the-federation-forms-again-by-itself)).
 
-- **From its start until the simulation runs, a device serves 0 for every point.**
+- **From its start until the next federation runs, a device serves 0 for every point.** That
+  holds for a restart of its VM or of the whole `ot-sim.service`. When only its I/O module
+  ends, it keeps its last values.
 - **A device answers anyone.** There's no authentication on Modbus, DNP3, or BACnet.
 - `relay-main` also has a telnet service on port 23. It's there on purpose, and there's a
   detection for it.

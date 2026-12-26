@@ -49,9 +49,9 @@ stay until it is back
 ([DESIGN.md §12.1](../range/control.md)). "Configure the
 RIO to hold on master loss" would not help, because the 0s arrive as normal writes.
 Of the runtime behavior that the review could not see, these were checked in Docker
-too: an OPC UA or S7 write to an operator's tag reaches the program, a read-only
-OPC UA node refuses a write, and an S7 write to a mapped input is accepted and then
-overwritten by the next poll. A third pass, in December 2026, fixed these:
+too: an OPC UA or S7 write to an operator's tag reaches the program (over S7 with the
+image's patch), a read-only OPC UA node refuses a write, and an S7 write to a mapped
+input is accepted and then overwritten by the next poll. A third pass, in December 2026, fixed these:
 
 | Finding | What was wrong | Fix | Tests |
 |---|---|---|---|
@@ -67,9 +67,12 @@ overwritten by the next poll. A third pass, in December 2026, fixed these:
 | - | plc-packaging: a restart of the remote I/O or of the machines put the shift's counts at 65535 | A counter that starts again at 0 is a new base, and nothing is counted while the I/O reads 0 | `sim/tests/test_plc_packaging.py` |
 | F2 (plc-power) | A stop opened the main breaker and the three feeders, because 0 on a close command opens | The four outputs are trip commands (1 opens, 0 does nothing). [DESIGN.md §9.6](simulation-validation.md) says what a stop does for each PLC | `sim/tests/test_plc_power.py`, `tests/integration/plc_zips.py` |
 | F7 (part), Practice 8 | Seven setpoints had a range on the HMI that was wider than the limits in the PLC, so an operator could enter a value that the PLC then changed without a message | The tag's range is now the PLC's limit for `BH.HLT.TT01.SP` (32 to 205), `BH.MLT.TT01.SP` (32 to 180), `CEL.BBT20n.AT01.SP` (0 to 3.5), `PKG.LINE.PACKML.MODE_CMD` (1 to 3), `UTL.CHL.TT01.SP` (20 to 40), `UTL.CIP.TT01.SP` (32 to 200), and `PWR.DMD.JY01.SP` (50 to 600). The table under Practice 8 has the old ranges | `sim/tests/test_plc_setpoints.py` |
+| F7 (part, PWR-1) | plc-power: a demand target of 600 kW took the battery off the peak without a message, and the demand alarm stayed at a fixed limit | A target that is not the design value raises an alarm of its own, and the demand alarm follows the target. The target's alarm also stands while somebody writes the target up and down ([DESIGN.md §7.3](../range/power.md)) | `sim/tests/test_plc_power.py`, `sim/tests/test_plant.py` |
 | PWR-2 | plc-power read its inputs of 0 at a start as an outage, opened the feeders, and closed them 60 s apart. The month's peak, the exercise day, and the rollover state were lost | It ignores the inputs until they have been read. The three values are `VAR RETAIN`, and the ZIPs turn on the runtime's store (an unlocated variable is kept over a stop, a start, and a container restart; a new program starts without it) | `sim/tests/test_plc_power.py`, `tests/integration/plc_zips.py` |
 | Practice 11 (BH-5) | plc-brewhouse: the fill of the cold liquor tank stopped on its high-level switch only while the level transmitter read 60 % or more. With a transmitter that failed at 0 the tank ran over | The switch closes the fill valve at any reading | `sim/tests/test_plc_brewhouse_mash.py` |
 | F6 (part), Practice 7 | plc-brewhouse: the running feedback of the mill was never read. In an outage the milling went on counting, and the brew got a third of its grain without an alarm | The milling counts only while the mill runs, so it waits for the power, and one that never runs ends in the batch engine's timeout alarm | `sim/tests/test_plc_brewhouse_mash.py`, `sim/tests/test_brewhouse_control_path.py` |
+| - (section 3) | The DNP3 map of rtu-der gave the utility master the trips of the main breaker and the feeders and the site's setpoints | The map has only the utility's own four outputs ([DESIGN.md §7.5](../range/power.md)) | `topology/tools/plantgen/tests/test_variants.py`, `apps/cherrymountain_apps/cherrymountain/tests/test_chain.py` |
+| - | plc-cellar: a vessel counted as empty, and got its CIP permit, with a bright tank at 5 % or with a density meter that read 0. Caustic could reach beer, and a failed meter could permit it. The transfer pump and the knockout had no interlock at all | Empty needs the vessel's own liquid instrument and a vented head, both for 60 s, and a head reading that is alive. The pump has a permissive and each fermenter a knockout inlet, and both stay shut while an entry, a CIP line, or an input that is not read says so | `sim/tests/test_plc_cellar.py`, `sim/tests/test_cellar_interlocks.py` |
 
 Left as it is, on purpose: until the first poll, plc-cellar writes the 12 psig
 spunding setpoint to every fermenter (an input of 0 reads as beer at terminal
@@ -687,7 +690,7 @@ Beyond the 49: the Modbus and S7 servers let a host write every coil and holding
 | CO2 shutoff latch may miss a trip while rio-utilities is unreachable. Brewhouse CIP circuit is not interlocked to brewhouse permits | §19, DESIGN.md:4403 | Open | 3, 7 | `[V]` UTL-7: circuit 1 route OK with every peer bit 0 |
 | plc-power: peak, exercise day and rollover state not retained. Sheds at start, recloses feeders 60 s apart | §19, DESIGN.md:4400 | Open | 10, 15 | `[V]` PWR-2: 61, 122, 183 s |
 | Batch engine has not met OpenPLC. Phase timeouts are estimates | §19, DESIGN.md:4417 | Open | 3, 12 | F4 adds that the PLC has no timeout of its own |
-| rtu-der DNP3 map exposes breaker commands and setpoints to the utility master | §19, DESIGN.md:4401 | Open (detected) | 14 | field-device level, not in the PLC programs |
+| rtu-der DNP3 map exposes breaker commands and setpoints to the utility master | §19, DESIGN.md:4401 | Open (detected) | 14 | field-device level, not in the PLC programs. Since the review, the map has only the utility's own points |
 | Modbus and S7 writes from a host other than scada-fuxa or the EWS are a detection use case. The PLC image is writable by protocol | §14, DESIGN.md:3030; §12.5, DESIGN.md:2730; §10.3, DESIGN.md:2108 | Documented limit (detect, not prevent) | 8, 10, 14 | the layout (state beside setpoints) is not discussed |
 | Clearing a permit unlocks an occupied vessel (Suricata 9000173, Zeek `Life_Safety_Write` detect it) | §6.8, DESIGN.md:921-924 | Documented limit | 10, 20 | detection covers permits and the CO2 reset coil only (`cherrymountain.zeek:135-144`) |
 | Passwordless root console and root SSH with empty password on every image, PLCs included | §15.7, DESIGN.md:3528-3539; §13, DESIGN.md:2867-2872 | Decision (accepted lab-only risk) | 13 | `cm-openplc.yml:105-112`. Since the review, SSH refuses root and empty passwords on every image; the console is the part that stays |

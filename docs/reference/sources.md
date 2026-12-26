@@ -15,14 +15,18 @@ figure rests on a secondary source, both are listed.
 
 | Dataset | Use | Link | License / terms |
 |---|---|---|---|
-| OpenEI U.S. Utility Rate Database (URDB): PSCo Schedule SG, time-differentiated demand (eff. 2026-01-01) | SV-SGT demand charges (§7.4) | <https://apps.openei.org/USURDB/rate/view/69bda768f0300279d30f154c> | CC0-1.0 |
-| OpenEI URDB: PSCo Schedule SG-TOU (eff. 2026-01-01) | SV-SGT energy TOU window and rates (§7.4) | <https://apps.openei.org/USURDB/rate/view/69bdaa2ade50eca8ee0baa6a> | CC0-1.0 |
-| OpenEI URDB REST API (`utility_rates`, `version=latest`, `detail=full`, `getpage=<id>`), used to re-read both records' hourly schedules on 2026-11-09 (§7.4) | Tariff verification | <https://api.openei.org/utility_rates> (needs an API key; `DEMO_KEY` serves single reads) | CC0-1.0 data |
-| OpenEI URDB: utility index (174 PSCo rates) | Tariff discovery | <https://apps.openei.org/USURDB/?utilRateFinder=Public+Service+Co+of+Colorado> | CC0-1.0 |
+| Public Service Company of Colorado, *Electric Tariff*, COLO. PUC No. 8 Electric (the file of 2026-11-11, 545 pages), read 2026-12-25 | SV-SGT schedules, base rates, on-peak window, holidays, demand interval (§7.4) | <https://www.xcelenergy.com/company/rates_and_regulations/rates/rate_books> (the page links to the file) | Public tariff on file with the Colorado PUC |
+| The same utility, *Summary of Electric Rates as of 10-19-26*, read 2026-12-25 | SV-SGT all-in rates: GRSA, riders, and totals (§7.4) | the same page | Public document |
 | EnergyPlus TMY3 weather: `USA_CO_Golden-NREL.724666_TMY3.epw`, `USA_CO_Denver-Aurora-Buckley.AFB.724695_TMY3.epw` | Weather federate, building and PV models (§8.3, §9.2) | <https://github.com/NatLabRockies/EnergyPlus> (weather directory) | Distributed with EnergyPlus; confirm the EPW redistribution terms |
 | NREL National Solar Radiation Database (NSRDB) | Alternative weather and irradiance source | <https://nsrdb.nlr.gov/>, <https://registry.opendata.aws/nrel-pds-nsrdb> | Free with an API key; CC BY (3.0 US / 4.0, listings differ) |
 | Brewers Association 2014–2018 Five-Year Sustainability Benchmarking Report | Electricity, natural gas, and water benchmarks by size class (§5.4) | <https://cdn.brewersassociation.org/wp-content/uploads/2020/04/2014-2018-Five-Year-Sustainability-Benchmarking-Report.pdf> | BA publication |
 | Brewers Association benchmarking tool and sustainability manuals | Energy, water, wastewater KPIs | <https://www.brewersassociation.org/> | BA members/public |
+| Brewers Association *Energy Usage, GHG Reduction, Efficiency and Load Management Manual* (E Source and EPA data) | Electric end-use shares, 12 to 22 kWh/bbl (§5.4) | <https://cdn.brewersassociation.org/wp-content/uploads/2017/05/Sustainability_Energy_Manual.pdf> | BA publication |
+| Galitsky et al., *Energy Efficiency Improvement and Cost Saving Opportunities for Breweries*, LBNL-50934 (2003) | Electric end uses of U.S. and U.K. breweries (§5.4) | <https://www.osti.gov/servlets/purl/819468> | U.S. government publication |
+| Peterson et al., *Frontiers in Sustainable Food Systems* (2022), doi 10.3389/fsufs.2022.1028520 | Electricity of a California microbrewery by end use, its Figure 2 (§5.4) | <https://www.frontiersin.org/articles/10.3389/fsufs.2022.1028520/full> | CC BY |
+| York YCAL air-cooled scroll chillers, form 150.67-EG1 (Johnson Controls, 2015) | EER by water and air temperature, glycol and altitude factors (§5.4, §9.3) | <https://ecochillers.net/wp-content/uploads/2023/07/ycal_chiller_specs.pdf> | Manufacturer's catalog |
+| BiboCombi keg washers and fillers (Bibotech); Premier Stainless two-station keg washers | Rates of semi-automatic keg machines: 20 to 24 and up to 24 kegs/h (§3.1) | <https://bibotech.eu/bibocombi/>, <https://www.premierstainless.com/multiple-station-keg-washers/> | Manufacturers' pages |
+| *Yours for Good Fermentables*, 2016-06-17, quoting the Brewers Association's economist on its survey | Draught share of small breweries (§3.1); the association's own article could not be read | <https://www.yoursforgoodfermentables.com/2016/06/buy-local-buy-good-and-buy-on-draft.html> | Blog |
 | Idaho Power brewery and winery tip sheet (citing E-Source) | Electric end-use shares (§5.4) | <https://docs.idahopower.com/pdfs/energyefficiency/businesstips/Commercial_Tip_Sheets_Breweries_Wineries.pdf> | Public utility publication |
 | BeerJSON schema, 1.0.2 | Recipe data format (§3.2) | <https://github.com/beerjson/beerjson>, <https://beerjson.github.io/beerjson/recipe.json.html> | MIT |
 | Kaggle beer recipes (Brewer's Friend scrape, about 60k recipes) | Recipe plausibility reference | <https://arxiv.org/pdf/2505.17039> (study describing the data) | Per dataset terms |
@@ -65,7 +69,8 @@ figure rests on a secondary source, both are listed.
 - Silveira, R. G. and Razuk, P. C. (2009). "Thermal analysis of direct
   cooling systems in cylindroconical fermenters." *Proceedings of COBEM 2009*
   (ABCM). States that fermentation releases 586.6 kJ (140 kcal) per kg of
-  extract, the heat of fermentation used in §9.3:
+  extract, the heat of fermentation used in §9.3, and calculates the jacket's U
+  (Table 1, p. 7, and p. 8):
   <https://www.abcm.org.br/anais/cobem/2009/pdf/COB09-0046.pdf>
 - Tinseth, G. (1997). Hop utilization formula. The original page on realbeer.com
   is gone; BeerSmith gives the same formula and constants:
@@ -91,9 +96,17 @@ figure rests on a secondary source, both are listed.
   degradation kinetics of hop acids in a model wort-boiling system. *Journal
   of Agricultural and Food Chemistry* 53(11). The basis for the altitude
   isomerization derating.
-- Hop creep: Brewers Association technical brief (Stokholm and Shellhammer):
-  <https://brewersassociation.org/?p=113856>; hop amylase activity, *Journal
-  of the Institute of Brewing*: <https://jib.cibd.org.uk/index.php/jib/article/view/75>
+- Hop creep: Brewers Association technical brief (Stokholm and Shellhammer;
+  Table 1, a beer 9 days after dry hopping):
+  <https://cdn.brewersassociation.org/wp-content/uploads/2020/05/Hop-Creep-%E2%80%93-Technical-Brief.pdf>;
+  the dextrins of the first 48 hours (PDF p. 24 of a thesis at Oregon State
+  University): <https://ir.library.oregonstate.edu/downloads/kw52jg829>; hop
+  amylase activity, *Journal of the Institute of Brewing*:
+  <https://jib.cibd.org.uk/index.php/jib/article/view/75>
+- "BT Troubleshooter: Hop Utilization, Keg Carbonation" (*Brewing Techniques*),
+  Table I: volumes of CO₂ by pressure and temperature, adapted from Zahm and
+  Nagel's chart, which the fit of §9.3 is checked against:
+  <https://www.hogtownbrewers.org/brewschooldocs/Carbonation-Chart.pdf>
 - brewday IBU utilities (Tinseth/Rager reference implementation):
   <https://brewday.readthedocs.io/en/latest/api/utilities/hops.html>
 - High-elevation brewing (boiling point and utilization at altitude), *BYO*:
@@ -131,7 +144,8 @@ figure rests on a secondary source, both are listed.
   (September 2023), doi:10.6028/NIST.SP.800-82r3. The OT security baseline
   behind the zone model, the remote-access path, and the monitoring in §10,
   §13, and §14: <https://csrc.nist.gov/pubs/sp/800/82/r3/final>. Rev. 4 is an
-  initial public draft (2026-09-21, comments until 2026-11-30), not read:
+  initial public draft (2026-09-21, comments until 2026-11-30), of which only the
+  announcement and §2.5 (pp. 24–29) were read:
   <https://csrc.nist.gov/pubs/sp/800/82/r4/ipd>
 - ISA/IEC 62443 series (ISA page listing the parts, including
   ANSI/ISA-62443-3-2-2020, security risk assessment for system design, which
@@ -142,7 +156,9 @@ figure rests on a secondary source, both are listed.
   700.10(B) keeps emergency wiring independent of other wiring), Articles 701
   and 702 (legally required and optional standby systems), and 705.12
   (busbar rules for interconnected power sources). The code notes in §7.2, from
-  the 2023 edition.
+  the 2023 edition. Table 240.6(A) (p. 70-95) and Table 450.3(A) with its Note 1
+  (p. 70-332), the size of the main breaker, from the 2017 edition:
+  <https://archive.org/details/gov.law.nfpa.nec.2017>
 - OSHA and NIOSH CO₂ exposure limits: NIOSH Pocket Guide, carbon dioxide
   (REL TWA 5,000 ppm, ST 30,000 ppm; OSHA PEL TWA 5,000 ppm; IDLH
   40,000 ppm): <https://www.cdc.gov/niosh/npg/npgd0103.html>
@@ -162,23 +178,21 @@ figure rests on a secondary source, both are listed.
   F 5130.26, for a brewer liable for not more than $50,000 of beer tax in
   the previous year and expecting the same in the current year):
   <https://www.law.cornell.edu/cfr/text/27/25.297>
-- Colorado PUC, Xcel Energy time-of-use rates (Proceeding 24AL-0377E):
-  <https://puc.colorado.gov/press-release/colorado-public-utilities-commission-announces-new-xcel-energy-time-of-use-rates>;
-  the PUC bulletin "PUC Adopts Rules New Xcel Energy TOU, Proceeding No.
-  24AL-0377E" (on-peak 5–9 PM on non-holiday weekdays year-round, from 3–7
-  PM, for residential and small commercial customers):
-  <https://content.govdelivery.com/accounts/CODORA/bulletins/3e2cebe>
-- Colorado PUC newsletter, September 2026: the rate increase of Proceeding
-  25AL-0494E, effective 2026-08-29 (§7.4):
+- Colorado PUC, the 2026 rate case of the utility, Proceeding 25AL-0494E (§7.4):
+  Decision C26-0554, issued 2026-08-24 (the new base revenue, paragraph 177):
+  <https://www.dora.state.co.us/pls/efi/efi_p2_v2_demo.show_document?p_dms_document_id=1073664>;
+  Decision C26-0654, issued 2026-10-12 (on rehearing, paragraph 23):
+  <https://www.dora.state.co.us/pls/efi/efi_p2_v2_demo.show_document?p_dms_document_id=1076316>;
+  the PUC newsletter of September 2026 (in effect from 2026-08-29):
   <https://content.govdelivery.com/accounts/CODORA/bulletins/42a8336>
 - CIP practice: flow plate and proximity-switch route verification:
   <https://csidesigns.com/blog/articles/clean-in-place-how-cip-is-used-in-breweries>;
   CIP verification and maintenance:
   <https://oxmaint.com/industries/food-manufacturing/cip-system-maintenance-verification-beverage-plants>
 
-The sources below were read on 2026-11-09 for [§18A](../range/standards.md).
-The eCFR and TTB sites refused the review's proxy, so the Code of Federal
-Regulations was read on Cornell LII; Colorado regulations on LII's Colorado
+The sources below were read for [§18A](../range/standards.md) on
+2026-11-09 and 2026-12-25. The eCFR site refused the review's proxy, so the Code of
+Federal Regulations was read on Cornell LII; Colorado regulations on LII's Colorado
 mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
 
 *Alcohol*
@@ -204,9 +218,8 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   <https://www.law.cornell.edu/cfr/text/27/7.65>,
   <https://www.law.cornell.edu/cfr/text/27/7.70>,
   <https://www.law.cornell.edu/cfr/text/27/16.21>
-- TTB Ruling 2020-2 on gluten content statements, as reported by Gluten Free
-  Watchdog (the TTB site could not be fetched):
-  <https://www.glutenfreewatchdog.org/news/ttb-updated-ruling-gluten-content-statements-in-the-labeling-and-advertising-of-wine-distilled-spirits-and-malt-beverages/>
+- TTB Ruling 2020-2 on gluten content statements:
+  <https://www.ttb.gov/laws-regulations-and-public-guidance/rulings/r2020-2>
 - Colorado Revised Statutes 2024, Title 44 (the Colorado Liquor Code):
   44-3-103(49) (sales room), 44-3-402 (manufacturer's license), 44-3-407(1)(b)
   (wholesaler's beer license and its sales room), 44-3-417 (brew pub), 44-3-503
@@ -260,13 +273,35 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   permits):
   <https://www.denvergov.org/content/dam/denvergov/Portals/678/documents/FPB/policydocuments/Carbon_Dioxide_(CO2)_Systems_Used_in_Beverage_Dispensing_Applications_Policy.pdf>;
   the CIRSA hazard alert that points to it:
-  <https://www.cirsa.org/wp-content/uploads/2021/03/Hazard-Alert_Carbon-Dioxide-Beverage-Systems.pdf>
+  <https://www.cirsa.org/wp-content/uploads/2021/03/Hazard-Alert_Carbon-Dioxide-Beverage-Systems.pdf>;
+  the *2025 Denver Fire Code* (June 2025), §5307.3, pp. 114–120, with the same rules:
+  <https://denvergov.org/files/assets/public/v/3/community-planning-and-development/documents/ds/building-codes/2025_denver_fire_code.pdf>
+- NFPA 1, *Fire Code* (2024 edition), §63.11, pp. 1-399 and 1-400, which extracts
+  NFPA 55 Chapter 13 (CO₂ beverage systems):
+  <https://archive.org/details/pub.cfr.nfpa.1.2024>; the scopes of CGA G-6.1 and
+  G-6.5: <https://legacy.cganet.com/Publication/Details.aspx?id=G-6.1>,
+  <https://legacy.cganet.com/Publication/Details.aspx?id=G-6.5>
 - Standby power of gas detection: the text of IFC §916.5, and the 2 hours, in
   the Florida Building Commission's review of the code changes:
   <https://floridabuilding.org/FBC/commission/FBC_0618/Code_Mod/TC-with-Monograph/IFC/IFC-IBC-E.pdf>;
-  the 24 hours and 5 minutes of NFPA 72 (a search extract of a course page; the
-  standard was not read):
-  <https://www.electricallicenserenewal.com/Electrical-Continuing-Education-Courses/NEC-Content.php?sectionID=1778>
+  the 2021 IFC as Colorado has it, §1203 (standby power: 2 hours, and NFPA 110) and
+  §1207 (energy storage):
+  <https://up.codes/viewer/colorado/ifc-2021/chapter/12/energy-systems>
+- NFPA 72, *National Fire Alarm and Signaling Code* (2025 edition): 10.6.7.2.1 (24
+  hours, p. 72-79), 10.6.10.3.2 (48 hours to recharge, p. 72-81), and 17.10.2 (gas
+  detection, p. 72-122): <https://archive.org/details/pub.cfr.nfpa.72.2025>
+- Analox, *Ax60+* CO₂ alarm, user manual P0159-800-14 (January 2017), §5.1.3, p. 10,
+  the battery unit with 24 hours of standby:
+  <https://files.chartindustries.com/Analox_AX60_CO2_Safety_System_Product_Manual_ws.pdf>
+- ANSI/ASHRAE Addendum w to Standard 62.1-2022 (2025-09-30), Table 6-1, which it
+  prints again: the outdoor-air rates and the occupant density of a manufacturing
+  floor (the rest of the standard was not read):
+  <https://www.ashrae.org/file%20library/technical%20resources/standards%20and%20guidelines/standards%20addenda/62_1_2022_w_20250930.pdf>
+- The CO₂ supply of a filler for 100 cans a minute (1/2 in at least, 20 SCFM; a
+  specification sheet):
+  <https://cdn.asp.events/CLIENT_Exhibiti_030C4FB2_97AC_2262_74166DECA5FD4BAB/sites/AusPack-2022/media/libraries/documents/17248-CB100R-Filler-&-seamer-lr.pdf>;
+  adiabatic flow with friction in a pipe (Penn State ME 420, lecture 33):
+  <https://www.me.psu.edu/cimbala/me420/Lectures/ME420_Lecture_33.pdf>
 - Denver's 2025 Building and Fire Code adoption (2025-06-13; 2024 I-codes with
   the 2021 IECC):
   <https://www.denvergov.org/Government/Agencies-Departments-Offices/Agencies-Departments-Offices-Directory/Community-Planning-and-Development/Building-Codes-Policies-and-Guides/Building-and-Fire-Code-Adoption-Process>
@@ -276,9 +311,22 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   <https://www.law.cornell.edu/regulations/colorado/7-CCR-1101-5-1-6>,
   <https://www.law.cornell.edu/regulations/colorado/7-CCR-1101-5-1-7>,
   <https://www.law.cornell.edu/regulations/colorado/7-CCR-1101-5-2-1>
+- Brewers Association, *Brewery Pressure-Rated Vessels FAQ* (its Maintenance and
+  Engineering Subcommittee; the 15 psi limit):
+  <https://www.brewersassociation.org/brewing-industry-updates/brewery-pressure-rated-vessels-faq/>
+- ASME Boiler and Pressure Vessel Code, Section VIII Division 1 (1998), UG-125 to
+  UG-137, reprinted with ASME's permission; UG-131(c)(3), the blowdown of a relief
+  valve (PDF p. 37):
+  <https://www.tubacero.com.uy/pdf/ASME%20Codes%20-%202nd%20Edition.pdf>
+- Brewers Association, *Best Management Practice for the Management of Confined
+  Spaces in Breweries* (2015):
+  <https://www.brewersassociation.org/wp-content/uploads/2015/04/Best-Management-Practice-for-the-Management-of-Confined-Spaces-in-Breweries.pdf>
 - ASHRAE Standard 15 machinery-room and detector requirements, as described
   by *ACHR News* (2023-09-06; the standard itself was not read):
-  <https://achrnews.com/articles/163224-ashrae-standard-15-2022-plays-crucial-role-in-refrigerant-transition>
+  <https://achrnews.com/articles/163224-ashrae-standard-15-2022-plays-crucial-role-in-refrigerant-transition>;
+  2021 International Mechanical Code as Colorado has it, §1104.2, §1105.3, and Table
+  1103.1 (R-410A):
+  <https://up.codes/viewer/colorado/imc-2021/chapter/11/refrigeration>
 - EPA, *Leak Repair Requirements* fact sheet for the HFC Emissions Reduction
   and Reclamation rule (40 CFR 84 Subpart C; 15 lb; 2026-01-01):
   <https://www.epa.gov/system/files/documents/2026-01/er-r-fact-sheet-leak-repair-2026-01-13_1.pdf>;
@@ -311,13 +359,22 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   <https://www.metrowaterrecovery.com/wp-content/uploads/2026/04/2026-Rules-and-Regulations-remediated.pdf>;
   its industrial pretreatment page (WDIF, permit types):
   <https://metrowaterrecovery.com/industrial-pretreatment/>
-- Colorado industrial stormwater general permit COR900000, renewed effective
-  2024-07-01, as summarized by Trinity Consultants (the CDPHE pages could not
-  be fetched):
-  <https://trinityconsultants.com/resources/colorados-renewed-stormwater-permit-effective-july-2024/>
+- CDPHE, general permit COR900000 (stormwater of non-extractive industry; issued
+  2023-04-28, effective 2024-07-01): no-exposure certification p. 9, Sector U p. 94,
+  its SIC codes p. 111. A copy in an EPA docket, because the CDPHE pages could not be
+  fetched:
+  <https://downloads.regulations.gov/EPA-HQ-OW-2024-0481-0074/content.pdf>
 - 5 CCR 1001-5, Colorado Regulation Number 3, Part A §II (APEN thresholds,
   five-year term, exemptions):
-  <https://www.law.cornell.edu/regulations/colorado/Article-5-CCR-1001-5-A-II>
+  <https://www.law.cornell.edu/regulations/colorado/Article-5-CCR-1001-5-A-II>;
+  Part B §II (permit exemptions; II.D.1.c, engines):
+  <https://www.law.cornell.edu/regulations/colorado/Article-5-CCR-1001-5-B-II>
+- EPA AP-42, §9.12.1, *Malt Beverages* (October 1996), Table 9.12.1-2, p. 9.12.1-9:
+  <https://www.epa.gov/sites/default/files/2020-10/documents/c9s12-1.pdf>; §3.3,
+  *Gasoline and Diesel Industrial Engines*, Table 3.3-1:
+  <https://www.epa.gov/sites/default/files/2020-10/documents/c03s03.pdf>
+- 5 CCR 1002-11, Colorado Primary Drinking Water Regulations, §11.3 (public water
+  system): <https://www.law.cornell.edu/regulations/colorado/5-CCR-1002-11.3>
 - 40 CFR 60.4211(f) (emergency engine hours):
   <https://www.law.cornell.edu/cfr/text/40/60.4211>
 
@@ -332,7 +389,9 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   <https://www.denvergov.org/Government/Agencies-Departments-Offices/Agencies-Departments-Offices-Directory/Community-Planning-and-Development/Building-Codes-Policies-and-Guides>
 - NFPA 110 Chapter 8 as summarized by the Minnesota Department of Health,
   *Inspection and Testing of Emergency Generators* (2010 edition; rev. June
-  2024): <https://www.health.mn.gov/facilities/regulation/engineering/lscgensets24.pdf>
+  2024): <https://www.health.mn.gov/facilities/regulation/engineering/lscgensets24.pdf>;
+  8.4.1 and 8.4.2 in NFPA's first revisions for the 2022 edition (pp. 1 and 20):
+  <https://docinfofiles.nfpa.org/files/AboutTheCodes/110/110_A2021_EPS_AAA_FD_FRStatements.pdf>
 - C.R.S. 40-2-124(1)(a)(VIII) (retail distributed generation up to 200 % of the
   expected annual consumption):
   <https://colorado.public.law/statutes/crs_40-2-124>
@@ -356,9 +415,14 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   <https://www.denvergov.org/Government/Agencies-Departments-Offices/Agencies-Departments-Offices-Directory/Climate-Action-Sustainability-Resiliency/High-Performance-Buildings-and-Homes/Energize-Denver-Hub>,
   <https://www.denvergov.org/Government/Agencies-Departments-Offices/Agencies-Departments-Offices-Directory/Climate-Action-Sustainability-and-Resiliency/Denver-Climate-Regulations/Energize-Denver-Building-Performance-Policy/Energize-Denver-Policy-Timeline>,
   <https://chambers.com/articles/client-alert-energize-denver-building-performance-requirements>
+- C.R.S. 25-7-142 (Building Performance Colorado; "covered building"):
+  <https://colorado.public.law/statutes/crs_25-7-142>
 
 *Building automation*
 
+- 2021 International Energy Conservation Code as Colorado has it, C403.4.2,
+  C403.5, C403.5.3.3, and C403.7.1:
+  <https://up.codes/viewer/colorado/iecc-2021/chapter/CE_4/ce-commercial-energy-efficiency>
 - ANSI/ASHRAE 135-2024 published (bacnet.org, 2024-12-31):
   <https://bacnet.org/news/ansi-ashrae-135-2024-now-published/>; the SSPC 135
   IT Working Group whitepaper *BACnet Secure Connect* (2018):
@@ -387,7 +451,9 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   <https://www.cisa.gov/topics/cyber-threats-and-advisories/information-sharing/cyber-incident-reporting-critical-infrastructure-act-2022-circia>;
   the final rule at the Office of Information and Regulatory Affairs since
   2026-10-01 (*Inside Privacy*, 2026-10-08):
-  <https://www.insideprivacy.com/critical-infrastructure/cisa-submits-final-circia-rule-for-omb-review/>
+  <https://www.insideprivacy.com/critical-infrastructure/cisa-submits-final-circia-rule-for-omb-review/>;
+  no final rule under its number, 1670-AA04, in the *Federal Register* on 2026-12-25:
+  <https://www.federalregister.gov/api/v1/documents.json?conditions%5Bregulation_id_number%5D=1670-AA04>
 - Food and Agriculture ISAC: <https://www.foodandag-isac.org/>
 - Colorado Privacy Act applicability, C.R.S. 6-1-1304:
   <https://colorado.public.law/statutes/crs_6-1-1304>
@@ -415,6 +481,25 @@ mirror; and Colorado statutes from the General Assembly's 2024 Title 44 PDF.
   automation at 26° Brewing; its site asks for a sign-in now)
 - Brewery electrical planning reference points:
   <https://brewsnews.com.au/planning-brewhouse-utilities-your-brewery-electrical-requirements>
+- Ampco ROLEC, *DH90 and DH250 Dry Hop Induction* manual M-029 Rev. G (January 2025):
+  3 minutes of purge for the DH90 (Step 2, p. 12), up to 110 lb of pellets (p. 4), a
+  23 gal chamber (p. 9): <https://ampcopumps.com/wp-content/uploads/2020/12/DH90_250-25.pdf>
+- Meheen, *M4 & M6 Bottle Filling Machine* operating manual, "R" series
+  (2014-12-10): 25 psi of CO₂ at the machine (PDF pp. 9 and 21), and 95 to 100 psi of
+  air (p. 3): <https://drinkrangercreek.com/s/M4-M6_R_Series-Manual.pdf>; Wild Goose
+  Filling, Meheen data sheet, p. 2 (90 psi of air, CO₂ at 40 psi):
+  <https://middleby-cdn.com/specsheets/WGF%20Spec%20Sheet_Meheen_Digital.pdf>
+- American Beer Equipment, *LinCan* data sheet, p. 1 (at least 90 psi of air):
+  <https://f.machineryhost.com/32fbdb033282386331afc82ecbe92b0c/A.B.E.%20LinCan%20Data%20Sheet.pdf>
+- Keg washers: Premier Stainless, *User Guide KW-SA-1V-CS* (2019), p. 19 (air never
+  below 60 psi): <https://www.premierstainless.com/wp-content/uploads/2019/06/2019-User-Guide-KW-SA-1V-CS.pdf>,
+  and its manual of May 2007 (a 23 gal detergent tank, p. 4): <http://www.chickencake.com/files/Premiere%20Keg%20Washer.pdf>;
+  Lawson Kegs, three-head washer, p. 2 (a 20 gal caustic tank, CO₂ at 60 psi):
+  <https://lawsonkegs.com/wp-content/uploads/2020/02/LawsonKegs-keg-washers-3HeadSemiAutomatic.pdf>;
+  Ss Brewtech, keg washer cut sheet, p. 1 (15 gal reservoirs): <https://ssbrewtech.zendesk.com/hc/en-us/article_attachments/115001893383/keg_washer_cut_sheet.pdf>
+- CIP skids: DME (three tanks of 75 gal):
+  <https://dme.ca/beer/supporting-equipment/clean-in-place/>; Brewmation (40 gal of
+  caustic for tanks of 10 to 20 bbl): <https://www.brewmation.com/brewing/cip>
 - Glycol chiller sizing calculator (crash and holding loads):
   <https://www.thermalcare.com/resource-center/calculators/brewery-calculator>
 - Brewers Association, *Water and Wastewater: Treatment/Volume Reduction

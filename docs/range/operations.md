@@ -81,7 +81,13 @@ Everything stored inside a VM is gone:
 
 So the retention settings bound one continuous run, not the life of the range. What survives a
 stop is the cleanup stage's exports, in one folder per run
-(`files/cherrymountain/<start time in UTC>/`).
+(`files/cherrymountain/<start time in UTC>/`). They're small (a week of `full` or `lite` made a
+12 MB backup), so nothing deletes them, and nothing guards the disk
+([Stop and clean up](../get-started/stop.md)).
+
+**Start with `phenix workflow apply` or on the phenix page.** `phenix experiment start` and
+`restart` run outside the web server, so the app's five-minute refresh doesn't run after them.
+(The forwards do open: `phenix ui` looks after those of every running experiment.)
 
 **Keep the experiment directory.** It holds `secrets.json`, `vendor.json`, and
 `wireguard.json`, so the app's passwords and keys stay the same across restarts. Delete them to
@@ -113,7 +119,8 @@ by eye.
 
 ### sim-ctl is a single point of failure
 
-It runs the HELICS root broker, the weather federate, the event API, and ground truth.
+It runs the HELICS root broker, the coordinator of the federation, the weather federate, the
+event API, and ground truth.
 
 Without the broker no value passes between federates, and nobody blocks. Each federate and each
 ot-sim I/O module keeps stepping on the last values it received, or ends with
@@ -122,17 +129,19 @@ keep running on stale inputs.**
 
 While the weather federate runs, `/api/v1/health` says `degraded` and names every federate, and
 the SoH check `simulation-running` fails. When the same broker process answers again (a paused
-VM, a cut in the MGMT network), the federation goes on by itself. When the process has ended,
-restart the federation.
+VM, a cut in the MGMT network), the federation goes on by itself. So does one federate that
+stood still: one that was paused for a minute was back in step within seconds. When the
+broker's process has ended, a new federation forms, as below.
 
-### A federate that ends doesn't come back
+### A lost federate costs a new federation
 
-This holds for a `cm-federate@<name>` and for the I/O module of an ot-sim device. What happens
-to the others depends on how it ended (seen with HELICS 3.6.1 and three to five federates on
-one machine):
+This holds for a federate of a simulation node and for the I/O module of an ot-sim device. What
+happens to the others depends on how it ended (seen with HELICS 3.6.1 and three to five
+federates on one machine):
 
-- **It left the federation** (an error in the federate, or `systemctl stop`). The others run
-  on. Its points stand still, and writes and events for it are lost.
+- **It left the federation** (an error in the federate, or `systemctl stop` of a
+  `cm-federate@<name>` or of `ot-sim`). The others run on. Its points stand still, and writes
+  and events for it are lost.
 - **It was killed, or its VM was lost.** The broker queues what it has for the lost one, and
   when the queue is full (1000 messages) it passes no value between any of the others. The more
   inputs the lost one had, the sooner: about 10 s with 80, 40 s with 20, and 220 s with one.
@@ -140,49 +149,140 @@ one machine):
   nobody can join a federation that executes. It also takes the refused one's goodbye for that
   of the federate that had joined first, and drops that one.
 
-So a federate that failed in a running federation ends with exit status 3, and its unit doesn't
-start it again. The image patches ot-sim's I/O module to do the same.
+A federation that's still forming is no better. The broker keeps the place of a federate that
+was killed, refuses the one that's started again with `duplicate federate name detected`, and
+waits for the lost one for good: health stays `starting`. A restart of the broker alone doesn't
+help either, because the federates that joined the old one don't join the new one.
 
-!!! warning "Don't restart one federate"
+So a federate that failed in a running federation, or was refused, ends with exit status 3. An
+I/O module that has joined once doesn't try again, and it ends when its HELICS thread fails
+(the image patches it so). **Both need all the others to leave, and a new broker.**
+`cm-federation` sees to that.
 
-    Don't restart one federate, one `ot-sim.service`, or one of their VMs by hand. It can't
-    rejoin, and the try costs another federate its place. Restart the whole federation.
+### The federation forms again by itself
 
-A lost federate shows as `degraded` in `/api/v1/health` and fails the SoH check
-`helics-federates-steady`. A lost I/O module shows in the federate count of SoH and in the
-device's `ot-sim` journal.
+`cm-federation` has two parts. The coordinator is `cm-federation.service` on `sim-ctl`. A
+member process runs in front of every federate: the unit of a simulation node and the CPU
+module of an ot-sim device start it in place of the federate, and it holds a connection to the
+coordinator (TCP 23406 on MGMT). When a member is lost, the coordinator tells all of them to
+end their federates, kills the broker, starts the next with the same command, and lets
+everyone join.
 
-### Restarting the federation
+| What happened | What follows |
+|---|---|
+| A federate or an I/O module crashed or was killed | A new federation at once |
+| The VM of a member, or its whole service, started again | A new federation when it's back |
+| A VM is off, or cut off from `sim-ctl` | The others wait 2 minutes for it, and then form a federation without it. The devices keep the last values of a federate that's missing. When it's back, they form one with it |
+| Somebody stopped a member (`systemctl stop`) | Nothing: the others run on. A new federation when it's started again. A stop within 30 s of the start of a federation, and one that didn't end cleanly, count as a loss |
+| The broker ended | A new federation at once |
+| The coordinator ended | Nothing: systemd starts it again, and it finds the broker and the members. When the broker ended meanwhile, it forms a new federation |
+| `sim-ctl` started again | A new federation when the members are back |
 
-A stop and a new start of the experiment is the simple path, and it's a fresh range: the
-evidence stores start empty. To keep them, restart only the federation.
+**The plant goes on where it was.**
 
-**End the brew day first.** On the Batch view, press **Abort** if a batch runs, and wait for
-*Aborted*. Then press **Reset**, which also empties the queue, and wait for *Idle*.
+- Each simulation federate saves its state every 10 s, after each event, and at its end, and
+  loads it in the next federation: temperatures, tanks, batches, the calendar, an event in
+  force, and events that wait. A federate that was killed comes back up to 10 s behind the
+  others.
+- The ot-sim devices keep their last values the whole time, because only the I/O module ends.
+  **The PLCs see points that stand still, and not zeros.**
+- The PLCs write their outputs in every cycle, so those arrive afterward. A command from
+  bas-fuxa to a BACnet controller goes out once. One given in the pause, or in the last 10 s
+  before the building federate was killed, is lost, although the controller shows it.
+- The simulated clock stands still too, and is behind by that much from then on.
+- A federate that was away for longer (stopped, or with its VM off) comes back with the state
+  and the clock of the moment it left. Its `sim_time`, its tariff, and its calendar stay behind
+  the others' by that long. Only a restart with `--fresh` puts all of them on one clock again.
+- The state is on the disk of the VM, so a new start of the experiment begins with a new plant,
+  as ever.
 
-Every federate has to leave before the first one comes back:
+**It doesn't go round in circles.** The second restart within an hour waits until 1 minute
+after the first, the third 5 minutes, and the fourth 15 minutes. After four, the coordinator
+leaves the federation as it is until somebody runs `cm-federation restart`, and writes that to
+its journal as an error.
 
-1. On every simulation node: `systemctl stop 'cm-federate@*'` (`cm-cellar` in `ci`). On every
-   ot-sim device: `systemctl stop ot-sim`.
-2. On `sim-ctl`, end the broker (`pkill helics_broker`) and start it again with
-   `bash /etc/phenix/startup/90-helics-broker.sh`.
-3. On every simulation node: `systemctl start cm-federate@<name>` for each of its federates. On
-   every ot-sim device: `systemctl start ot-sim`.
+**It hides nothing.** Each federate writes a `federation-restart` event to the ground truth,
+with the number of the federation, the reason (for example `rio-cellar: ended by SIGKILL`), and
+the time of the state that it loaded. The coordinator's journal and `cm-federation status` on
+`sim-ctl` list every restart, and the SoH check `helics-federation-whole` says how many there
+were.
 
-The plant then starts from its initial state and the clock from `clock.start`, **while the PLCs
-keep their own state**. From its start until the federation runs, a field device serves 0 for
-every point. What the PLCs do with those zeros:
+!!! tip "For an exercise in which a device must stay lost"
 
-- No CO₂ shutoff latches, and `plc-power` opens no feeder.
-- The packaging line runs again in seconds.
+    A device that a player stops stays stopped. One whose I/O module a player kills is back
+    within a minute the first time. To keep it lost, set `federation.automatic: false` in the
+    metadata of the `cherrymountain` app. The loss then shows in `status` and in the SoH check,
+    and nothing happens until somebody runs `cm-federation restart`.
+
+**What it doesn't see is a federate that hangs.** Its process lives, so its member has nothing
+to report. `/api/v1/health` names one of a simulation node after some seconds. Restart that
+one by hand, or the federation.
+
+How much of this has run:
+
+- On one busy machine, with the 19 federates of `full` as processes: after the kill of the
+  power federate, and of the I/O module of `rio-cellar`, all of them were in the next
+  federation after about half a minute.
+- With an ot-sim device in its container, its Modbus registers kept their values during the
+  restart and moved again after 20 to 27 s, also after a kill of the broker.
+- With the five compiled PLC programs, the batch engine, and the federates in one process: with
+  a pause of 25 s every 8 minutes through five hours of a brew day, and one every 47 s through
+  a utility outage, the same alarms came as without a pause, and the batches went on.
+- **Nothing of this has run on the range's VMs.**
+
+### Restarting the federation by hand
+
+On `sim-ctl`:
+
+```sh
+cm-federation status            # the members, what is missing, and every restart
+cm-federation restart           # form the federation again; the plant goes on
+cm-federation restart --fresh   # the same, and the plant starts from its initial state
+```
+
+`restart` takes every member that's there (stopped ones not), and also clears the limit above.
+It ends with 0 when each of them has started its federate. The values move some seconds later.
+A SCORCH run does the same with a `cc` step on `sim-ctl`.
+
+!!! warning "Don't start the broker by hand"
+
+    Don't start the broker by hand, and don't use `90-helics-broker.sh` for it. The coordinator
+    owns the broker.
+
+A stop and a new start of the experiment also gives a fresh plant, and a fresh range with it:
+the evidence stores start empty.
+
+**For `--fresh`, end the brew day first.** On the Batch view, press **Abort** if a batch runs,
+and wait for *Aborted*. Then press **Reset**, which also empties the queue, and wait for
+*Idle*.
+
+The plant then starts from its initial state and the clock from `clock.start`, also for a
+member that's away and comes back later. **The PLCs keep their own state**, and the BACnet
+controllers keep the commands of bas-fuxa, which the new plant doesn't know until they're given
+again. What follows:
+
 - `plc-cellar` takes each fermenter's stage from the beer that it now finds.
 - `plc-brewhouse` fills its two liquor tanks to the top.
-- A CIP wash in progress is held, because its return flow and its route are gone.
+- The knockout inlets and the transfer permissive are shut while the panel's contacts read 0.
 - **A batch that nobody ended goes on in its phase, over the empty vessels of the new plant.**
-  That's why you end the brew day first.
+  In the mash-in it goes on with plain water, is reported as complete, and leaves the water in
+  FV-101 under the next brew. In a mash rest, the vorlauf, the lauter, or the boil it times
+  out, up to two and a half hours later, and holds the queue, in which the old day's brew
+  stands before the two of the new 05:00. An Abort then empties the queue too, so press
+  **Reset**, and **Start** once for each brew.
 
-This order was checked with a real broker and three federates on one machine, not on the
-range's VMs.
+### A field device that starts again serves zeros
+
+This holds for its VM and for the whole `ot-sim.service`: from its start until the next
+federation runs, it serves 0 for every point. What the PLCs do with those zeros was seen with
+the five compiled programs and the federates in one process:
+
+- No CO₂ shutoff latches.
+- `plc-power` opens no feeder. Only while it still holds one open after an outage does it count
+  the zeros as an open 52-M, and after 3 s of them it sheds again and starts the restoration
+  over.
+- The packaging line runs again in seconds.
+- A CIP wash in progress is held, because its return flow and its route are gone.
 
 ### Stale values
 
@@ -199,13 +299,33 @@ There's one NTP hierarchy: `inet-traffic` is the public stand-in for the interne
 `ot-svc` serves the OT zones and the DMZ, and `sim-ctl` serves the MGMT-only field devices. All
 three run from their VM clocks. **The range agrees with itself, not with the real world.**
 
-- Guacamole's TOTP needs `dmz-jump` and the vendor's laptop within 30 seconds of each other.
-  Both follow the hierarchy, and the VM clocks start from the host's, so they agree unless a VM
-  is paused for a long time.
-- Wazuh's approved-window rules use the manager's wall clock, not the simulation clock. A demo
-  that moves `clock.start` doesn't move the window.
-- Ground truth carries both the wall clock (`@timestamp`) and the simulated time (`sim_time`),
-  so it lines up with Wazuh and Malcolm directly.
+The routers take their time from those servers too, through the `ntp` app. Guacamole's TOTP
+needs `dmz-jump` and the vendor's laptop within 30 seconds of each other. Both follow the
+hierarchy, and the VM clocks start from the host's, so they agree unless a VM is paused for a
+long time.
+
+### Which clock each part uses
+
+There are two. The **wall clock** of the VMs is the one phenix sets, in UTC. The **simulated
+time** of the plant starts at `clock.start`, and is the local time of the plant with a fixed
+offset, so its days have no change to or from daylight saving time.
+
+| Part | Clock | Zone |
+|---|---|---|
+| Packaging shift, brew schedule, tariff and demand windows, weather, taproom hours | Simulated | The plant's |
+| The schedule of `plc-power` | Simulated: it reads the clock registers of the ATS controller | The plant's |
+| Fermentation (`CEL.CLK.KI01`) | Simulated, 48 times faster | Hours, no time of day |
+| The other PLCs, ot-sim, and FUXA's batch engine | None: they count elapsed time | The Batch view gives the start times in UTC |
+| The vendor's approved window, and the names of Wazuh's log files | Wall | The plant's (`CM_WAZUH_TZ`) |
+| Alerts, Zeek, Suricata, Arkime, the historian, FUXA's trends and alarms, and the ground truth's `@timestamp` | Wall | Stored in UTC. A page shows them in the zone of its browser (UTC on the desktops of the range) |
+| The historian's daily copy into `records` | Wall | UTC: it runs at 00:10, in the plant's evening |
+| Zeek's `PLC_Change_During_Vendor_Session` | Wall: two hours from the vendor's session on, at any time of day | |
+| The logs of every other VM | Wall | UTC |
+| Ground truth's `sim_time`, cm-viz, and the KPIs | Simulated | The plant's |
+
+**So a demo that moves `clock.start` doesn't move the approved window:** at the simulated
+05:00 it can be any time of the day in Wazuh. The ground truth carries both times, and lines up
+with Wazuh and Malcolm directly.
 
 ## The range's own security
 
@@ -217,11 +337,15 @@ ground-truth OpenSearch (no authentication), and the event API (no authenticatio
 UI has no login in the Docker deployment either.
 
 **Run the host on a trusted network, or firewall those ports and the UI to the white cell.**
-Binding the forwards to `127.0.0.1` needs a change in minimega, which opens the listener.
+Binding the forwards to `127.0.0.1` is not built. The range's minimega can do it
+(`cc tunnel <vm> 127.0.0.1:<port> ...`), but phenix doesn't use that yet, so what's left is a
+change in phenix.
 
-Inside the range, the ground-truth OpenSearch, the event API, and HELICS have no authentication.
-All three are on MGMT, which no player zone routes to, and a per-host nftables policy limits who
-reaches them. They're accepted risks. ([Known limits](../known-limits.md) has the short list.)
+Inside the range, the ground-truth OpenSearch, the event API, HELICS, and the coordinator of
+its federation (TCP 23406) have no authentication. Commands to the coordinator work on
+`sim-ctl` only, but another MGMT host can pretend to be a member. All of them are on MGMT,
+which no player zone routes to, and a per-host nftables policy limits who reaches them.
+They're accepted risks. ([Known limits](../known-limits.md) has the short list.)
 
 ## HMI kiosks sign in by themselves
 

@@ -25,7 +25,8 @@ makes it matter far more than a building controller usually would.
 
 `bas-vent` carries the kettle hood exhaust, the makeup-air unit, the two cellar purge fans,
 four cellar CO₂ sensors, one CO₂ sensor each at the bulk tank, the filler, and the cold room,
-the area exhaust fans, the horns and strobes, and two hardwired relays. Those relays are the
+the area exhaust fans, the horns and strobes, the panel's trouble contact, and two hardwired
+relays. Those relays are the
 [CO₂ life safety](co2-life-safety.md) interlock, and they're the reason the area sensors sit on
 this controller rather than on their own: one controller per detection system is how such panels
 are built.
@@ -64,7 +65,9 @@ and the weather. The range uses RC-network models and well-mixed CO₂ volumes
 | Bulk CO₂ tank, filler, cold room | Well-mixed CO₂ volumes, one low sensor each |
 
 The CO₂ sensors are mounted 12 inches above the floor, because CO₂ is heavier than air. That
-meets both the IFC's limit and Denver's policy. The equations and the weather handling are in
+meets the limit of the IFC and of Denver's 2025 fire code (12 inches at most) and the range of
+Denver's policy of 2020 (12 to 24 inches). A stratification factor of 1.25 scales what the low
+sensors read. **That value is an assumption:** no measurement in a cellar was found. The equations and the weather handling are in
 the archived [design document](../archive/index.md).
 
 ## The standard it stands in for

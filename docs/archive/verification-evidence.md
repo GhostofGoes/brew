@@ -13,15 +13,17 @@ Taken from the original design document as it was on 2026-12-25, in its original
   1. **An OpenFlow flow in the capture VM.** The stock in-guest bridge
      (`phenix`) delivers only the first flooded frames to the capture port,
      because it learns the mirrored MACs on the `sniffer` port and then drops
-     frames for them. `cm-malcolm-capture.service` (enabled at boot by
-     `99-zz-capture-flow.sh`) runs
-     `ovs-ofctl add-flow phenix priority=1000,in_port=sniffer,actions=output:phenix`
-     and brings the `phenix` link up.
+     frames for them. The app's `setupOVS` script adds the flow
+     `priority=1000,in_port=sniffer,actions=output:phenix` one time, at boot, and
+     brings the `phenix` link up. Open vSwitch loses the flow when it restarts, so
+     `cm-malcolm-capture.service` (enabled at boot by `99-zz-capture-flow.sh`) sets
+     the same flow, and sets it again after each restart of Open vSwitch.
   2. **`options:df_default=false` on the host's GRE port.** The mirror's GRE
      packets carry the don't-fragment bit, so any frame that no longer fits the
      1500-byte underlay after the 42 bytes of GRE is dropped silently. With
      the option set, a 100 Mbit/s iperf3 run had 0.00% loss. Raising the MTU
-     to 9000 did not help.
+     to 9000 did not help. The mirror app sets the option in the command that adds
+     the port, on every cluster host, so there is no port without it.
   3. **Mirrored frames carry an 802.1Q tag.** Zeek and Malcolm handle it, but
      a pcap filter such as `icmp` or `tcp port 5201` does not match tagged
      frames without `vlan and`.
@@ -54,7 +56,7 @@ Taken from the original design document as it was on 2026-12-25, in its original
      a RIO output over scada-fuxa's session raised no alert. When the first packet
      that Suricata sees of such a session comes from the server, it takes the server
      for the client, so the rules on plain TCP name the server's port and test no
-     direction. **Known gap:** the Modbus rules (9000110 and 9000170 to 9000173) see
+     direction. **Known gap:** the Modbus rules (9000110 and 9000170 to 9000174) see
      no write on a session that was picked up that way, which is a matter of chance
      for each session. Zeek reads it the right way round, and `Life_Safety_Write`
      covers the life-safety coils.
@@ -101,11 +103,12 @@ Taken from the original design document as it was on 2026-12-25, in its original
      live Zeek and Suricata their processing of the rotated files is off, an
      unexposed service loses its port, ICS best-guess and capture statistics are
      on, and every container gets the `unless-stopped` restart policy, so one
-     that dies comes back. The provisioning script, the configurator, and
-     Malcolm's `auth_setup` ran end to end against 26.12.0 for both profiles,
-     outside systemd and with a stand-in for Docker, so no container started; the
-     configurator also ran as uid 1000 with `/proc` restricted as the unit restricts
-     it.
+     that dies comes back. The sign-in is a second run of the
+     configurator, which reads the web password from a settings file that the script
+     deletes again (`--auth`, new in 26.12.1). The provisioning script and the
+     configurator ran end to end against 26.12.1 for both profiles, outside systemd
+     and with a stand-in for Docker, so no container started; the configurator ran as
+     uid 1000 with `/proc` restricted as the unit restricts it.
   9. **The host settings of Malcolm's installer are in the image**
      (`/etc/sysctl.d/99-cm-malcolm.conf`): all eleven, among them
      `vm.max_map_count=524288` and `vm.overcommit_memory=1`, which valkey needs
@@ -189,16 +192,17 @@ on `999.202611082315`:
   TCP 20000, and a DNP3 link-status frame cross the tunnel, and a capture on
   the host tap of the router's WAN NIC shows only ESP. (A capture inside the
   router also shows decrypted copies, so it is not evidence.)
-- The suite is the template's: AES-256 with SHA-1, and Diffie-Hellman group 2,
-  VyOS's default, because the template sets no group. That is weak by today's
-  standards ([§19](../range/risks.md)).
+- That SHA-1 suite, with Diffie-Hellman group 2 (VyOS's default), was the one of the
+  phenix of the spike. The phenix of the range
+  ([§16](../development/software.md)) sets `key-exchange ikev2`, AES-256,
+  SHA-256, and group 19 in the IKE and ESP groups when both ends are VyOS routers
+  of the experiment. The dry run checks that this is in the rendered configuration
+  of both routers ([§17](../development/testing.md)). No VyOS router has run it yet.
 - phenix up to v2026.11.12 writes the IKE proposal under `esp-group IKE-1W`
   and sets no `key-exchange`. This build commits those lines anyway, but the
   IKE group has no proposal, so the peers negotiate defaults, and it accepts
-  the deprecated IKEv1. Since v2026.12.02 the template writes the proposal
-  under `ike-group` and sets `key-exchange ikev2`, and the fork does too. The
-  post-boot script below still sets `ikev2`, for an older phenix; on a newer
-  one that changes nothing.
+  the deprecated IKEv1. The official v2026.12.02 and later have the fix for that,
+  and still use SHA-1 and group 2.
 - Current rolling images name NICs in PCI slot order (vyos-1x
   `canonical_sort_key`), which matches phenix's `eth<index>`: the first
   topology interface was `eth0`.
@@ -208,13 +212,11 @@ on `999.202611082315`:
 ## VyOS post-boot script
 
 - **Router settings the templates cannot render.** phenix's vrouter templates
-  cannot log a rule, set a syslog target, give fw-ot its own NTP source, or
-  match an IPsec policy.
-  `topology/phenix-injects/vrouter/cm-vyos-config.sh` does all four after boot. A
+  cannot log a rule, set a syslog target, or match an IPsec policy.
+  `topology/phenix-injects/vrouter/cm-vyos-config.sh` does all three after boot. A
   topology `commands` entry (a `cc exec`) runs it once per boot. It turns on
-  `default-log` for every ruleset, sends the router logs to Wazuh, points fw-ot
-  at ot-svc, requires IPsec on fw-edge's utility DNP3 rule, and, for a phenix
-  older than v2026.12.02, sets IKEv2. `--dry-run` makes the changes, prints
+  `default-log` for every ruleset of the two firewalls, sends their logs to Wazuh,
+  and requires IPsec on fw-edge's utility DNP3 rule. `--dry-run` makes the changes, prints
   `compare`, and discards them. `tools/netcheck/tests/test_vyos_config.py` runs
   the script against a stand-in VyOS shell (the commands per router, the
   run-once marker, the dry run, and the failure paths).
@@ -229,14 +231,13 @@ on `999.202611082315`:
     or while another session holds the lock. Changes and the commit now go to
     the programs behind the aliases (`my_set`, `my_delete`, `my_commit`), whose
     exit status tells whether VyOS took them. `cli-shell-api sessionChanged`
-    tells a session with nothing to commit (isp-rtr, and every router after a
+    tells a session with nothing to commit (isp-rtr and util-rtr, and every router after a
     reboot), which counts as done. After a failed commit the script saves
     nothing, writes no marker, and exits 1, so the next miniccc connect tries
     again. The stand-in defines aliases with the same shape. Still not run on
     a VyOS VM.
-- **Boot order.** isp-rtr boots first, because the vrouter app reuses the NTP
-  address of the first router that has one for every router. The script then
-  fixes fw-ot's source.
+- **NTP.** Each router takes the time from its own server in the `ntp` app: fw-ot
+  from ot-svc, and the other three from inet-traffic.
 - **Router-local traffic is unfiltered.** The rendered rulesets filter only the
   `forward` chain, so traffic to a router's own address (IKE, SSH, the routers'
   own NTP and syslog) is not filtered. `netcheck` reports it as `local`.
@@ -381,6 +382,18 @@ a loaded machine, so the times are long:
   stays open and the open sessions hang. After the next start, plc-brewhouse's
   server answered 9 to 27 s later than the status said `RUNNING`, and a connected
   client then recovered by itself. v4.4.0 fixes this.
+- **The S7 server needs a patch.** Snap7 gives the `s7comm` plugin the size of a
+  request in elements of the type that the client names, and the address of a bit in
+  bits. The plugin of v4.3.2 takes both for bytes. A client that wrote a `WORD`, an
+  `INT`, or a `REAL` got an OK and nothing was stored, one that read it got 0, and a
+  bit was looked for at another address. FUXA reads the data blocks as bytes and writes
+  a tag as one `WORD`, so the values of plc-packaging were right on its screens and the
+  operator's buttons did nothing. The `cm-openplc` build patches the plugin
+  ([images/README.md](https://github.com/GhostofGoes/brew/blob/main/images/README.md#cm-openplc)): a request that is answered OK is
+  done, whatever its type, and one that goes past the end of a block is refused whole.
+  The fault is in the server and every S7 client meets it, so FUXA is left as it is.
+  v4.4.1 and the development branch of December 2026 have the same file, so the patch
+  stays with an update; another version of the file fails the image build.
 
 **Memory.** With all four plugins (`modbus_master`, `modbus_slave`, `opcua`,
 `s7comm`) running and a program of three variables, the container used 161 MiB
@@ -406,9 +419,20 @@ survive both the runtime restart and a full restart of FUXA.
 
 - **Verified in the spike:** FUXA's own OPC UA, S7, Modbus TCP, and BACnet
   drivers read live values from the OpenPLC v4 plugins and a BACpypes3
-  responder. FUXA's process RSS was 174 MB with four devices polling at 1 s.
+  responder. The spike wrote nothing over S7, and so it did not find the fault of the
+  S7 server ([§12.1](../range/control.md)). FUXA's process RSS was
+  174 MB with four devices polling at 1 s.
   A posted project's views were seen rendered in a browser against FUXA 1.3.6 ([topology/fuxa/README.md](https://github.com/GhostofGoes/brew/blob/main/topology/fuxa/README.md#the-brand-on-fuxas-screens)).
   Not done: a 10-minute memory soak.
+- **Every tag that an operator may write, checked in Docker.** A FUXA 1.3.6 server with
+  the generated projects wrote each one, over S7, OPC UA, Modbus, and BACnet, and
+  another client read it back at the PLC (the five full programs on OpenPLC, with the
+  offline simulation as their field) or at the BACnet module. On the packaging views, in
+  a browser, Reset, Start, Stop, Hold, Unhold, the mode, and the speed reached the
+  simulated line. Some values change after they arrive, as meant: the program clears a
+  command that it has taken, limits a setpoint to its range, and writes a fermenter's
+  setpoints itself while that fermenter's profile is on. FUXA cuts a Modbus value to a
+  whole register, so a setpoint can arrive 0.01 low (2.55 vol as 2.54, 4.6 as 4.59).
 
 ## ot-sim build recipe
 

@@ -24,7 +24,7 @@ first time. After that, each page works on its own.
 |---|---|---|
 | [Pick a variant](variants.md) | Choose the size of range that fits your host | |
 | [Prepare the host](host.md) | Install Docker, Git LFS, and oras, and make sure KVM works | 15 min |
-| [Install phenix](install.md) | Clone two repositories, build the phenix container, and start it | 35 min |
+| [Install phenix](install.md) | Clone two repositories, add the range's app to the phenix image, and start phenix and minimega | 15 min |
 | [Pull the VM images](images.md) | Pull the images with `oras` (4 for `ci`, 14 for `full`) | Minutes to an hour |
 | [Start the range](start.md) | Apply the workflow, which creates and starts the experiment | 5 min |
 | [Check health](health.md) | Wait for the first boot, then look at the health of the range | 15 to 30 min |

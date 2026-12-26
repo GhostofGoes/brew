@@ -24,7 +24,7 @@ tags:
 | **Roles** | White cell starts the run. Operators ride through the outage. Blue team decides what caused it |
 | **Time** | 20 minutes |
 | **Variant** | `full` (SCORCH run 2). In `lite`, post the events by hand |
-| **ATT&CK for ICS** | None in the run. An attacker gets the same effect with [T1692.001](https://attack.mitre.org/techniques/T1692/001/) Unauthorized Message: Command Message (a DNP3 CROB on the main breaker), for [T0826](https://attack.mitre.org/techniques/T0826/) Loss of Availability and [T0828](https://attack.mitre.org/techniques/T0828/) Loss of Productivity and Revenue |
+| **ATT&CK for ICS** | None in the run. An attacker on FIELD-PWR gets the same effect with [T1692.001](https://attack.mitre.org/techniques/T1692/001/) Unauthorized Message: Command Message (a Modbus write to the relay of the main breaker), for [T0826](https://attack.mitre.org/techniques/T0826/) Loss of Availability and [T0828](https://attack.mitre.org/techniques/T0828/) Loss of Productivity and Revenue |
 
 ## Start it
 
@@ -60,8 +60,8 @@ curl -s -X POST -d '{"event":"utility-breaker","action":"close"}' $api/events
 **Nobody has to reset anything.** The CO₂ supply valve loses power for those 10 seconds and
 opens again by itself, because the detection panel has a battery
 ([CO₂ life safety](../range/co2-life-safety.md#the-detection-panels-battery)). At the end of
-the run all feeders are closed, and in its shift, the packaging line runs again within ten
-minutes after the utility returns.
+the run all feeders are closed. If its shift still has bottles to fill, the packaging line
+runs again within ten minutes after the utility returns.
 
 ## What the blue team should see
 
@@ -77,11 +77,14 @@ minutes after the utility returns.
 
 ??? question "How do you rule out an attack?"
 
-    The breaker that opened is the utility's, upstream of the plant. The plant's own main
-    breaker can be opened over DNP3, through `rtu-der` on DERLINK. So look there:
+    The breaker that opened is the utility's, upstream of the plant. Nobody can open the
+    plant's own main breaker over DNP3: `rtu-der` on DERLINK doesn't have the breakers in its
+    map, and refuses the command. **But a try is an alert**, and a Modbus write on the field
+    network works. So look there:
 
-    - Suricata 9000138 and 9000139, and Zeek's `DNP3_Breaker_Command`: a CROB on the main
-      breaker or a feeder (binary outputs 0 to 3 of `rtu-der`), from any host.
+    - Suricata 9000138 and 9000139, and Zeek's `DNP3_Control_Outside_Map`: a CROB on a point
+      that the utility doesn't have (any binary output of `rtu-der` but 4 and 5), from any
+      host.
     - Suricata 9000130 to 9000133: a DNP3 Select or Operate from a host other than
       `utility-derms`.
     - Suricata 9000110: a Modbus write from a host that isn't a known writer.
@@ -101,12 +104,13 @@ minutes after the utility returns.
 
 ## Make it harder
 
-- Open the plant's main breaker with a DNP3 CROB from a host on DERLINK instead, and see
-  whether the blue team tells the two outages apart.
+- Send a DNP3 CROB for the plant's main breaker (binary output 0 of `rtu-der`) from a host on
+  DERLINK during the outage. The gateway refuses it and nothing in the plant changes, but the
+  alert fires. See whether the blue team blames the outage on it.
 - Start a [CO₂ release](cellar-co2-leak.md) during the 10 seconds without EP-1.
 
 ## Reset
 
-The run closes the breaker itself, in its `stop` stage and again in `cleanup`. If you
-canceled it, run the cleanup stage ([After a cancel](scripted-runs.md#after-a-cancel)), or post
-`utility-breaker close` by hand.
+The run closes the breaker itself, in its `stop` stage and again in `cleanup`, also when it
+fails or when you cancel it ([After a cancel](scripted-runs.md#after-a-cancel)). If you opened
+the breaker by hand, post `utility-breaker close`.

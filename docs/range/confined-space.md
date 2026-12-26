@@ -34,9 +34,11 @@ vessel from the HMI:
 
 **The lockout.**
 
-- `plc-cellar` holds the glycol valves of the vessel closed, holds the carbonation stone of a
-  bright tank at 0 and its outlet closed, sets the spunding setpoint of a fermenter to ambient
-  (head vented), and holds the dry-hop doser while any fermenter is entered.
+- `plc-cellar` holds the glycol valves of the vessel closed, holds the knockout inlet of a
+  fermenter shut, holds the carbonation stone of a bright tank at 0 and its outlet closed, sets
+  the spunding setpoint of a fermenter to ambient (head vented), and holds the dry-hop doser
+  while any fermenter is entered. It also doesn't permit the transfer pump on a route over the
+  vessel ([How the areas affect each other](process.md#how-the-areas-affect-each-other)).
 - Its `CEL.ENTRY.XS1n.CIP_OK` for the vessel goes to 0. `plc-utilities` reads all six over CTRL
   and won't run CIP into that vessel. (A lost peer reads 0.)
 - `plc-brewhouse` holds the steam, water, runoff, rake, whirlpool, and hop outputs of the
@@ -48,8 +50,10 @@ of a scan. So a locked output found on at the top of the next scan was written i
 through the Modbus or OPC UA server of the PLC: by an HMI, the EWS, or an attacker. A write, or
 a refused phase start, latches `XAnn.PV` until the entry ends.
 
-For a fermenter, the watched outputs are its glycol valves, its spunding setpoint, and the hop
-doser. The doser belongs to no vessel, so a write to it alarms every fermenter in entry.
+For a fermenter, the watched outputs are its glycol valves, its spunding setpoint, its knockout
+inlet and hop valve, and the hop doser. The doser belongs to no vessel, so a write to it alarms
+every fermenter in entry. The transfer pump is run by hand, so what counts there is that it
+runs, for 5 s, on a route over the vessel. That latches the alarm too.
 
 ## What the blue team sees
 
@@ -71,31 +75,28 @@ doser. The doser belongs to no vessel, so a write to it alarms every fermenter i
 
 I'd rather you hear these from me than find them during an exercise.
 
-**Locked doesn't mean safe.** The lockout doesn't check that the vessel is empty or vented. It
+**Locked doesn't mean safe.** The lockout doesn't check that the vessel is empty or vented (the
+Cellar view has a lamp for that beside the lockout's). It
 takes every permit and drops none, whatever the vessel reads. Refusing one would leave the
 outputs of a vessel with a person in it unlocked, and a failed transmitter would be enough to
 cause that. So `XSnn.LOCKED` means the outputs are locked, and not that the vessel is ready for
 entry. That's for the permit program to test.
 
-**The lockout is in the PLC.** With a PLC stopped or bypassed (writes straight to the RIO),
-nothing locks the valves. A real site isolates them mechanically as well (lockout/tagout, 29
-CFR 1910.147).
+**The lockout is in the PLC.** With a PLC bypassed (writes straight to the RIO), nothing locks
+the valves, and with one stopped they're shut but not locked. A real site isolates them
+mechanically as well (lockout/tagout, 29 CFR 1910.147).
 
-**Some ways in are outside the lockout:**
+A write to a knockout inlet, to the transfer permissive, or to a hop valve at `rio-cellar` goes
+around `plc-cellar` until its next write, 100 ms later. Suricata 9000174 and Zeek's
+`Life_Safety_Write` see it ([Monitoring](monitoring.md)). While no PLC runs, the simulation's
+built-in operator knows no permit.
 
-- The lockout vents the head of a fermenter. It doesn't vent a bright tank, which keeps its
-  pressure when it's emptied.
-- The transfer pump, which the crew runs in Hand, and the wort line. A transfer or a knockout
-  into an entered vessel is neither blocked nor alarmed.
-- The batch engine reserves no fermenter in entry, but it doesn't route the wort. With two
-  empty fermenters and a permit on the lower one, the simulation still fills the lower one.
+**Some things are outside the lockout:**
+
+- The lockout vents the head of a fermenter. It doesn't vent a bright tank: the crew blows an
+  emptied one down before they clean it, or when the CIP line is put on it.
 - CIP circuit 1 (brewhouse) isn't interlocked to the brewhouse permits, because
   `plc-brewhouse` serves OPC UA only and `plc-utilities` has no peer path to it.
-
-A transfer into a vessel in CIP isn't blocked either, but it ends the CIP permit of the vessel,
-because the vessel is no longer empty. The wash is then held, with its alarm. A fermenter has
-no level transmitter, so one whose density meter reads 0 for a minute counts as empty, with
-beer in it or not.
 
 **The simulation has no entrant.** Entry is PLC state only. Nobody simulated gets hurt, which
 is the right amount.

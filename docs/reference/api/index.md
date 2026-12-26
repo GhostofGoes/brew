@@ -14,7 +14,7 @@ docstrings. So they're exactly as good as the docstrings (most public names have
 | Package | What it is | Lives in |
 |---|---|---|
 | [`cherrymountain_sim`](sim.md) | The plant: every process model, the HELICS federates, and the event API | `sim/` |
-| [`cherrymountain_apps`](apps.md) | The phenix app of the range and its two SCORCH components | `apps/` |
+| [`cherrymountain_apps`](apps.md) | The phenix app of the range and its SCORCH component | `apps/` |
 | [`plantgen`](plantgen.md) | The generator that turns `plant.yaml` into every config | `topology/tools/plantgen/` |
 
 **None of this is a stable API.** It's documentation for people changing the range, and a name

@@ -49,8 +49,8 @@ The range's own rules are numbered 100100 to 100413.
   about ten minutes after a start, and each probe is a firewall drop.
 - **Expect one vendor-tunnel alert at every start.** The vendor's laptop brings its tunnel up
   at boot.
-- **The approved-window rules use the manager's wall clock** (UTC unless you set
-  `CM_WAZUH_TZ`), not the simulated plant clock.
+- **The approved-window rules use the manager's wall clock** (the zone of the plant,
+  `America/Denver`, unless you change `CM_WAZUH_TZ`), not the simulated plant clock.
 - **A scan floods it.** VyOS logs every dropped packet with no rate limit.
 
 ## Why 4.14 and not 5.0

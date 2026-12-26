@@ -45,9 +45,10 @@ Things that constrain how you apply it:
 
 - Run the apply as the user that runs `phenix ui`, and from outside the directory, because
   phenix reads `config.*` and `users.*` from the current directory.
-- **`phenix workflow apply` asks the running `phenix ui` to start the experiment, so its
-  forwards are opened.** `phenix experiment start` does the start in its own process and opens
-  none.
+- **`phenix workflow apply` asks the running `phenix ui` to start the experiment**, so the
+  app's five-minute status refresh runs. `phenix experiment start` does the start in its own
+  process: the forwards still open ([below](#reaching-a-service-in-a-vm)), but the refresh
+  doesn't run.
 
 ## Variants
 
@@ -90,12 +91,11 @@ the scenarios between `sync:begin` and `sync:end` markers
 | `protonuke` | Stand-in internet traffic: `inet-traffic` serves, `corp-ws` and `vendor-ws` are clients |
 | `soh` | [State of health](#state-of-health) |
 | `scorch` | [SCORCH pipelines](#scorch-pipelines) |
-| `cherrymountain` | **The range's own app.** It generates the secrets, renders the per-experiment files, provisions FUXA and the PLCs, adds the BACnet and telnet modules to the ot-sim configs, sets the mirror option, and reports status. [The cherrymountain app](../reference/app.md) has its metadata |
+| `cherrymountain` | **The range's own app.** It generates the secrets, renders the per-experiment files, provisions FUXA and the PLCs, adds the BACnet and telnet modules and plantgen's register numbers to the ot-sim configs, and reports status. [The cherrymountain app](../reference/app.md) has its metadata |
 
 **The order of the apps in the scenario matters.** `helics` counts federates only from
 annotations, so the order is `ot-sim`, then `cherrymountain` (which annotates the simulation
-nodes), then `helics`. And `mirror` comes before `cherrymountain`, which reads the port names
-the mirror app recorded.
+nodes), then `helics`.
 
 Not used: `tap` and `mgmt_tap` (host access uses the autotunnel instead), `sceptre` (the ot-sim
 BACnet module made the bennu fallback unnecessary), and the adversary-emulation apps and
@@ -105,8 +105,7 @@ components (`caldera`, `art`, `ettercap`, `disruption`), which are out of scope 
 
 Device order in the topology is boot order, and `delay: c2` enforces readiness:
 
-1. Firewalls and routers. `isp-rtr` goes first, because the `vrouter` app reuses the NTP
-   address of the first router for every router.
+1. Firewalls and routers
 2. `sim-ctl`
 3. The simulation nodes
 4. Field devices (delay on `sim-ctl`)
@@ -133,15 +132,31 @@ tunnel. Each entry is `sport:dport`.
 
 **The first number is the port `phenix-tunneler` listens on, on the user's own machine. It
 isn't a listening port on the phenix host.** There, minimega listens on a random port in 50000
-to 64999, which the forwards API hides.
+to 64999, which the forwards API reports as `clusterPort`.
 
-- **Tools on the phenix host** must look the host port up each run with `cc tunnel list <vm>`,
-  because each new tunnel gets another one. The `plantevent` component and the
-  `cherrymountain` app do, and open a tunnel when none exists.
-- **Nothing opens a tunnel again.** The `startup` app asks for each tunnel once, after the last
-  delayed VM started. A tunnel is gone after a VM restart, and `phenix ui` forgets every
-  forward when it restarts. Add one back with `phenix vm forward add`
+- **Tools on the phenix host** find the host and the port with
+  `phenix vm forward list <experiment> <vm>`, in the column `LISTENS ON` (`clusterHost` and
+  `clusterPort` with `-o json`). It needs a running `phenix ui`. minimega's
+  `cc tunnel list <vm>` shows every tunnel, and works without it. The `plantevent` component
+  and the `cherrymountain` app read that list, and open a tunnel when none exists. The port is
+  random, so a tool looks it up for each start of the experiment.
+- **`phenix ui` keeps the forwards open.** It looks at the forwards of every running experiment
+  each 10 seconds and after each VM action, also when `phenix experiment start` started the
+  experiment. It opens a tunnel when the VM runs and its agent is active. After a VM restart, a
+  redeploy, or a guest reboot it opens the tunnel again on the same host port.
+- **A forward is `active`, `waiting`, or `retrying`.** `waiting` is for the VM or its agent.
+  `retrying` means that phenix couldn't open it, or that a running VM had no active agent for
+  5 minutes. phenix tries again after 5 seconds, then after longer and longer delays of
+  2 minutes at most.
+- **A forward added by hand** (`phenix vm forward add`, or **Port forward** on the phenix page)
+  is kept open too, but `phenix ui` forgets it when it restarts
   ([Connect](../get-started/connect.md#more-about-the-tunneler-and-the-phenix-page)).
+
+This is the behavior of the range's phenix
+([the forks](../development/software.md#the-forks-the-range-runs-on)). Upstream phenix
+(v2026.12.21) opens each tunnel once, after a start through `phenix ui`, and doesn't open a
+lost one again. The fork's own tests with VMs close a tunnel and see it open again. **It
+hasn't run with a VM of the range.**
 
 White-cell access to the VyOS routers uses VNC and cc. The routers have no management NIC.
 
@@ -159,6 +174,10 @@ off, because segmentation blocks pings by design.
 - The HELICS federate count on `sim-ctl`: 16 in `full` and `lite`.
 - Each federate keeps its process for 45 seconds, so one that restarts again and again fails.
 - `simulation-running`: the event API says `ok` within four minutes.
+- `helics-federation-whole` on `sim-ctl`: within four minutes, every member that `helics.json`
+  names has started its federate for this federation, and nothing is wrong with it. It says how
+  often the federation has formed again
+  ([Operations](operations.md#the-federation-forms-again-by-itself)).
 - The historian's InfluxDB is provisioned, with fresh points in each bucket.
 - An HMI kiosk is signed in as `operator`.
 
@@ -195,27 +214,57 @@ discovery end to end.
 
 ## SCORCH pipelines
 
-The five runs of `scenario-full.yml`. [Scripted runs](../exercises/scripted-runs.md) is how to
+The six runs of `scenario-full.yml`. [Scripted runs](../exercises/scripted-runs.md) is how to
 use them, and each has an exercise page.
 
 | # | Run | Configure | Start | Stop and cleanup |
 |---|---|---|---|---|
 | 0 | `vendor-maintenance` | `soh`, and Malcolm and Wazuh healthy | On `vendor-ws`: restart WireGuard, then a scripted Guacamole session. On `ews`: upload the program of `plc-cellar` again. Pause 8 min. Check `STATUS:RUNNING`. `cm-wazuh-expect` and `cm-malcolm-expect`. `break` | Collect the session log and the Wazuh alerts |
-| 1 | `baseline-brew-day` | `soh`, and Malcolm and Wazuh healthy | `pcap` (`scada-fuxa`, `plc-brewhouse`, `rio-brewhouse`), `plantevent start-batch`, pause 30 min, `soh` | Stop `pcap`, export the FUXA alarm history and an InfluxDB backup |
+| 1 | `baseline-brew-day` | `soh`, and Malcolm and Wazuh healthy | `pcap` (`scada-fuxa`, `plc-brewhouse`, `rio-brewhouse`), `plantevent start-batch`, pause 30 min, `soh` | `plantevent withdraw-batch`, stop `pcap`, export the FUXA alarm history and an InfluxDB backup |
 | 2 | `utility-outage` | `soh` | `pcap` (`rtu-der`, `plc-power`, `gen-ats`), `plantevent utility-breaker open`, pause 10 min, read the generator and ATS bits, `utility-breaker close`, pause 10 min | Close the breaker, stop `pcap` |
 | 3 | `cellar-co2-leak` | `soh` | `pcap` (`bas-fuxa`, `bas-vent`), `plantevent co2-release fv=FV-102 rate=high`, pause 8 min, BACnet reads of the fan status and tier 1 | Stop `pcap` |
-| 4 | `packaging-shift` | `soh`, and the filler in Execute | `pcap` (`plc-packaging`, `rio-packaging`), `qos` (50 ms and 1% loss), `plantevent` jams, pause 45 min | Remove `qos`, stop `pcap` |
+| 4 | `packaging-shift` | `soh`, and reads of the filler's PackML state until it's Execute, for 20 minutes at most | `pcap` (`plc-packaging`, `rio-packaging`), `qos` (50 ms and 1% loss), `plantevent` jams, pause 45 min | Remove `qos`, stop `pcap` |
+| 5 | `detection-battery` | `soh`, and on `plc-utilities` the CO₂ shutoff latch clear and the bulk valve open | `pcap` (`bas-fuxa`, `plc-utilities`), `plantevent gas-detection battery-fail`, pause 10 min, a BACnet read of the trouble contact, `utility-breaker open`, pause 15 s, check latched and closed, `utility-breaker close`, pause 10 min (time to press Reset), check clear and open | `gas-detection battery-restore`, close the breaker, stop `pcap` |
 
-**After a failure, phenix goes on with `stop` and `cleanup`. After a cancel, it runs nothing
-more.** So whatever a run changes is undone in both stages, and an operator runs `--cleanup` by
-hand after a cancel. The `qos` and `pcap` components of phenix-apps do nothing in `cleanup`,
-which is why the range adds its own `undo` component.
+**After a failure or a cancel, phenix goes on with `stop` and then `cleanup`.** After a cancel
+(Ctrl+C, or the stop button of the SCORCH page) the two have 4 minutes in all, and a stop of
+the experiment waits for them. A failure in `configure` runs only `cleanup`.
+
+So whatever a run changes is undone in both stages, and the second one changes nothing when
+the first one worked:
+
+- The utility breaker is closed again, and the detection panel gets a new battery.
+- `qos` takes its impairment back, and `pcap` ends its captures. Both do so also in `cleanup`,
+  and touch nothing that another program set.
+- A CO₂ release and a jam end by themselves.
+- The brews of run 1 that haven't started are withdrawn, and one that runs is finished.
+- **The CO₂ shutoff that run 5 latches stays until an operator resets it.** The run trains
+  that reset, and no component writes to a life-safety latch.
+- Run 0 lists nothing, because its tunnel and its session leave nothing to undo, and the PLC
+  finishes the upload alone.
+
+`phenix experiment scorch <experiment> --run <N> --cleanup` is for a run that phenix itself
+didn't end, or whose cleanup failed. A test runs the real components of each run against a
+stand-in for minimega, ends the run after each step, and checks that nothing is left and that
+a capture and an impairment of somebody else are still there. **phenix's own handling of a
+cancel hasn't run with this range.**
 
 Details that explain how a run behaves:
 
 - The `plantevent` component reaches the event API through the forward of `sim-ctl:8081`. It
-  resolves the random host port at the start of each stage, and posts only when the API says
-  `ok` (it waits up to a minute).
+  resolves the random host port at the start of each stage with `cc tunnel list`, which also
+  works when `phenix ui` doesn't run, and posts only when the API says `ok` (it waits up to a
+  minute).
+- **Run 4 works only while the line runs:** on weekdays from 06:00 until the shift's order is
+  filled, at about 09:00, and with beer in BBT-202. Later in the day somebody has to start the
+  line first, with Reset and Start. The line's own jams hold the filler for 4% of the shift,
+  for 4 minutes on average, so the check waits for the filler for 20 minutes. After that the
+  step fails, and its last message names the state and the cause (`filler HELD, cause: no
+  beer`).
+- **Run 5 ends as failed when nobody has reset the shutoff in its ten minutes.** A latch that's
+  set before the run stops it at the check in `configure`. An outage that falls into the weekly
+  generator exercise latches nothing, because the generator already carries EP-1, so the run
+  then fails at its check of the latch.
 - The `break` step of run 0 waits until somebody clicks **Exit** in its terminal on the run's
   page, because `phenix ui` does the run and not the command that started it.
 - The `vendor-session` step doesn't prove the login on the EWS (xrdp draws its error screen
@@ -230,7 +279,7 @@ range.**
 
 ## Forks
 
-The range runs on forks of phenix, its apps, and its image recipes, each on a branch that
-carries fixes not yet upstream. `prek.toml` pins the commits.
-[Companion repositories](../development/contributing.md#companion-repositories) says which
-branch, and why.
+The range runs on forks of phenix, its apps, and minimega, each on a branch `brew` that
+carries what upstream doesn't have yet. The range pins images by digest and the apps by commit.
+[What the range adds](../development/software.md#the-forks-the-range-runs-on) says what each
+branch adds, and what has run.

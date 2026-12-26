@@ -44,8 +44,11 @@ brewery would answer to.
 These are things a brewery does that ended up as control logic.
 
 **CIP route verification.** Before a wash starts, swing-panel proximity switches must prove
-the route, and a cellar vessel must be empty. A return-flow switch proves the circuit is
-complete. Every cycle records its parameters as a verification record.
+the route, and a cellar vessel must be empty and open to the room. A return-flow switch proves
+the circuit is complete. A product transfer withdraws the CIP permit of the cellar's circuits,
+which stops both CIP pumps. The other way round, a vessel with the CIP line on it takes no
+wort, no beer, and no hops. Every wash has one verification record, with its times,
+temperature, conductivity, and flow, however often it was held.
 
 **CO₂ life safety.** The cellar's alarm tiers are **5,000 / 15,000 / 30,000 ppm**: start the
 purge fans, then alarm, then evacuate. They aren't arbitrary:
@@ -55,7 +58,9 @@ purge fans, then alarm, then evacuate. They aren't arbitrary:
   life.
 - The Denver Fire Department's policy on CO₂ beverage systems sets exactly these three tiers,
   with detectors 12 to 24 inches above the floor, and **an automatic supply shutoff valve that
-  fails closed on loss of power or detection** at the top one.
+  fails closed on loss of power or detection** at the top one. Denver's 2025 fire code has the
+  same tiers and valve in its own §5307.3, and puts the detectors no more than 12 inches above
+  the floor.
 
 [CO₂ life safety](../range/co2-life-safety.md) is how the range builds that.
 
@@ -81,15 +86,41 @@ The loads were checked against published benchmarks, not tuned to them.
 - The Brewers Association's 2014 to 2018 benchmarking puts a brewery of this size at a median
   of 65 kWh of electricity per barrel, plus 3.8 therms of gas. Most of those breweries heat
   with gas. An all-electric equivalent is roughly 150 to 176 kWh/bbl.
-- The range, all-electric with steam from an electric boiler, uses about 330 MWh a year. That's
-  about 130 kWh/bbl at 2,500 bbl a year, below the peer-median equivalent.
-- The published literature puts refrigeration at 37 to 44% of a brewery's electricity. **In
-  the model it's 10%.** The insulated vessels and the cold room gain little heat, and
-  lighting and an air compressor that runs unloaded day and night take 55% instead.
+- The range, all-electric with steam from an electric boiler, uses about 303 MWh a year, for
+  the 83 double-brew days and 2,490 bbl a year of [the site](../range/process.md#the-site).
+  That's 122 kWh/bbl, below the peer-median equivalent. Most of the loads don't follow the
+  brews, so more beer makes each barrel cheaper: with two double-brew days in every week
+  (3,120 bbl a year) it would be 102 kWh/bbl.
 
-That last point is a known softness of the model. Larger heat gains would also move the
-chiller's staging, the length of a cold crash, and what the generator carries, so it isn't a
-number to tune casually.
+| End use | kWh/bbl |
+|---|---:|
+| Lighting, plugs, office IT | 33.4 |
+| Electric boiler | 33.1 |
+| Air compressor | 18.7 |
+| **Refrigeration:** glycol chiller and pumps 8.8, cold room 4.4 | **13.2** |
+| Taproom RTU | 7.5 |
+| OT and network racks | 7.0 |
+| Bottling line and keg washer | 4.2 |
+| Mill, rake, and pumps; RO; fans | 4.4 |
+| **All** | **122** |
+
+**Refrigeration is 11% of the electricity in the range**, and 15% without the electric boiler.
+The literature has 32 to 37% for an average brewery, and 66% for one microbrewery of almost
+10,000 bbl a year. Those are shares, and what a share is depends on what else is in the bill.
+For each barrel the range's refrigeration is 13 kWh: more than the 4 to 9 kWh of the average
+brewery of the literature, and about two fifths of the microbrewery's 34. The range leaves
+these out:
+
+- It has one small cold room for kegs (4.4 kWh/bbl), and no cold store for bottles, lager, or
+  the taproom's own coolers. The microbrewery's stores take 20.3 kWh/bbl.
+- The cold liquor tank isn't chilled, and there's no ice bank: 1.2 kWh/bbl.
+- The fermentation runs 48 times faster than the plant's clock, and only the real-time heat
+  reaches the glycol. About 0.7 kWh/bbl of the chiller's electricity is missing for that.
+
+**The loads aren't tuned to the benchmarks.** A physical parameter was changed only where a
+source or a calculation showed that it was wrong: the chiller's COP, the room that heats the
+glycol piping, the heat of the glycol pumps, and the heat of the cold room's fans.
+[The archive](../archive/electrical-detail.md) has the load table behind these numbers.
 
 ## Sources
 

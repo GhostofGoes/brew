@@ -58,8 +58,4 @@ The experiment gets its name from the variant, and you'll type that name a lot:
   [Running full on a smaller host](variants.md#running-full-on-a-smaller-host). Without it, a
   missing `kali-purple.qc2` stops the start of the whole range.
 
-In `full`, the packet mirror of Malcolm needs one option on its tunnel port
-(`df_default=false`). Without it, packets of full size are lost. The app of the range sets the
-option after every start, and [Check health](health.md) shows you how to make sure it's set.
-
 Next: [Check health](health.md).

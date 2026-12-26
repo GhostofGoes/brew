@@ -73,8 +73,8 @@ current directory:
 - **miniccc and protonuke are already in the images.** `miniccc` is the agent that phenix uses
   to reach into a VM, and every image has it. `protonuke` makes the stand-in internet traffic,
   and `cm-desktop` and `cm-svc-protonuke` have it (`cm-svc-protonuke` is a copy of `cm-svc`
-  with protonuke added). The workflow builds the two programs from the minimega commit that
-  the phenix fork pins (`.github/e2e/minimega.ref`).
+  with protonuke added). The workflow builds the two programs from the commit of the minimega
+  fork that the phenix fork pins (`.github/e2e/minimega.ref`).
 - **Contents.** The package page of an image names the commit of this repository that the
   image was built from. `cm-sim` has the simulation of the commit that `CM_REF` names in
   `images/cm-sim.yml`.
@@ -157,7 +157,7 @@ Some things worth knowing:
 this range, and the Images workflow doesn't publish it. The recipe is in
 `sandialabs/sceptre-phenix-images`.
 
-**Build it from the release `v2026.11.18` of that repository.** The recipe of `v2026.12.10`
+**Build it from the release `v2026.12.03` of that repository.** The recipe of `v2026.12.10`
 and later also installs Malcolm in the image, has a disk of 160 GB, and wants 8 or more cores
 and 32 GB of memory. `soc-purple` has 4 cores and 24 GB, and the range has its own Malcolm
 (the node `malcolm`).
@@ -168,10 +168,13 @@ in `/phenix`. `make kali-purple-bundle` stages about 2 GB of container images wi
 of the host. With these in the VM image, parseus installs at first boot without a network,
 which matters because the range has no route to the internet.
 
+The build takes the newest version of parseus. That's on purpose, so don't set `PARSEUS_REF`.
+Two builds can thus have different versions. **Keep a copy of a `kali-purple.qc2` that works.**
+
 ```shell
 sudo apt install -y make
 docker cp minimega:/opt/minimega/bin/miniccc /phenix/
-git clone -b v2026.11.18 https://github.com/sandialabs/sceptre-phenix-images.git /phenix/kali-images
+git clone -b v2026.12.03 https://github.com/sandialabs/sceptre-phenix-images.git /phenix/kali-images
 cd /phenix/kali-images
 make kali-purple-bundle
 make kali-purple PARSEUS_OFFLINE=1 && sudo mv kali-purple.qc2 /phenix/images/

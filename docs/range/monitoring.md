@@ -79,8 +79,8 @@ you're debugging:
 
 | Setting | Why |
 |---|---|
-| An OpenFlow flow in the capture VM (`cm-malcolm-capture.service`) | The stock in-guest bridge learns the mirrored MACs on the `sniffer` port and then drops frames for them. The service runs `ovs-ofctl add-flow phenix priority=1000,in_port=sniffer,actions=output:phenix` and brings the `phenix` link up |
-| `options:df_default=false` on the host's GRE port | The GRE packets of the mirror carry the don't-fragment bit, so a frame that no longer fits the 1500-byte underlay after 42 bytes of GRE is dropped silently. Raising the MTU to 9000 didn't help |
+| An OpenFlow flow in the capture VM | The stock in-guest bridge learns the mirrored MACs on the `sniffer` port and then drops frames for them. The `setupOVS` script of the `mirror` app adds the flow `priority=1000,in_port=sniffer,actions=output:phenix` once, at boot, and brings the `phenix` link up. Open vSwitch loses the flow when it restarts, so `cm-malcolm-capture.service` sets the same flow, and sets it again after each restart of Open vSwitch |
+| `options:df_default=false` on the host's GRE port | The GRE packets of the mirror carry the don't-fragment bit, so a frame that no longer fits the 1500-byte underlay after 42 bytes of GRE is dropped silently. Raising the MTU to 9000 didn't help. The `mirror` app sets the option in the command that adds the port, on every cluster host, so there's no port without it |
 | `vlan.use-for-tracking: false` and `stream.async-oneside: true` for Suricata (`cm-suricata.yaml`) | Suricata keys a flow on its VLAN and wants both directions of a TCP session. With the tags above, every rule with `flow:established` or a Modbus or DNP3 keyword was silent on a routed flow: 19 of 40 rules fired on test traffic |
 | `stream.midstream: true` for Suricata | Malcolm needs 10 to 15 minutes to come up, and the pollers keep the TCP sessions they opened before that. Suricata otherwise ignores a session whose handshake it didn't see |
 | `ZEEK_EXTRACTOR_MODE` is `interesting` (`full` profile) | File scanning (Strelka, YARA, ClamAV) scans only what Zeek extracts, and the default extracts nothing |
@@ -89,21 +89,16 @@ you're debugging:
 | Custom Suricata sids start at 9000101 | Malcolm's default OT rules use 1000001 and up, and Suricata rejects a clashing rule |
 | The host settings of Malcolm's installer, in the image (`/etc/sysctl.d/99-cm-malcolm.conf`) | Among them `vm.max_map_count=524288` and `vm.overcommit_memory=1` |
 
-The `df_default` option belongs in the mirror app. Until the app sets it, the `cherrymountain`
-app does: after a start it reads the port names the mirror app recorded and runs
-`ovs-vsctl set interface <port> options:df_default=false` through minimega on every cluster
-host, for the ports of this experiment only. It records the result in
-`status.apps.cherrymountain.mirror` (`dfDefault`: `set`, `incomplete`, `waiting`, or
-`skipped`), and sets the option again every five minutes.
-[Check health](../get-started/health.md#5-make-sure-the-mirror-option-is-set-full) shows how to
-read it.
+To look at the option, run this in the minimega container of each cluster host:
+`ovs-vsctl --columns=name,options find interface type=gre`
+([Troubleshooting](../get-started/troubleshooting.md#malcolm-shows-no-traffic)).
 
 ### Known gaps in Malcolm
 
 - **Modbus rules can miss a write on a session Suricata picked up midstream.** When the first
   packet Suricata sees comes from the server, it takes the server for the client. The rules on
   plain TCP name the server's port and test no direction, but the Modbus rules (9000110 and
-  9000170 to 9000173) see no write on such a session. It's a matter of chance for each
+  9000170 to 9000174) see no write on such a session. It's a matter of chance for each
   session. Zeek reads the session the right way round, and its `Life_Safety_Write` notice
   covers the life-safety coils.
 - **The BACnet Suricata rules match at fixed offsets**, so a routed NPDU (DNET present) or a
@@ -147,12 +142,13 @@ test keeps the list equal to the conduit matrix.
 Wazuh 5.0.0 (2026-12-15) doesn't load 4.x XML decoders and rules. Its migration tool can't
 convert a frequency rule such as 100104. Its manager no longer receives syslog, which is how
 the VyOS firewalls and `ot-svc` report. And a 4.x manager can't be upgraded in place. The range
-stays on 4.14 for now, and the [roadmap](../development/roadmap.md) has what a move needs.
+stays on 4.14 for now, at 4.14.11 (2026-11-25), which has the fixes of the high-severity
+advisories of December 2026. The [roadmap](../development/roadmap.md) has what a move needs.
 
 ## soc-purple
 
 The second SOC workstation is the `kali-purple` image of `sandialabs/sceptre-phenix-images`
-(release v2026.11.18): the Kali Purple desktop with Suricata, Wireshark, and tcpdump, plus two
+(release v2026.12.03): the Kali Purple desktop with Suricata, Wireshark, and tcpdump, plus two
 Sandia tools.
 
 - [PEAT](https://github.com/sandialabs/PEAT) (`/usr/local/bin/peat`) pulls configuration and
@@ -202,8 +198,18 @@ hours after one. The change is tied to the vendor session even when it was made 
 - OPC UA to `plc-brewhouse`: a session from a host other than `scada-fuxa` or the EWS (sid
   9000141), and a WriteRequest from one (sid 9000142).
 - DNP3 control operations from anything other than `utility-derms`. From `utility-derms`,
-  analog setpoints and DER enables are the baseline, and a CROB on the main breaker (BO 0) or
-  a feeder (BO 1 to 3) alerts.
+  analog setpoints and DER enables are the baseline.
+- **A DNP3 control of a point the utility doesn't have**, the trip of 52-M for example.
+  `rtu-der` refuses it, and it alerts as an attempt at priority 2, from any host: Suricata
+  9000138 and 9000139 (a CROB on any index but 4 and 5), 9000144 (a setpoint on any index but
+  1 and 3), and Zeek's `DNP3_Control_Outside_Map` ([Power](power.md#the-utility-der-link)).
+
+!!! note "Known gaps in the DNP3 detections"
+
+    The Suricata rules test the first point of each object of a request. Zeek's
+    `DNP3_Control_Outside_Map` tests every point of a CROB, but the DNP3 parser of Zeek 9.0.2
+    doesn't know an analog setpoint in a request, and reads nothing more of that connection.
+    **After the first dispatch of a session, Suricata is the only detection there.**
 
 **Life-safety writes.** These are the ones that can hurt somebody
 ([CO₂ life safety](co2-life-safety.md)):
@@ -214,11 +220,14 @@ hours after one. The change is tied to the vendor session even when it was made 
   (9000171).
 - The CO₂ shutoff reset (`plc-utilities` coil 12, 9000172) or a confined-space entry permit
   (`plc-cellar` coils 35 to 40, 9000173), written from anyone but `scada-fuxa`.
+- A knockout inlet, the transfer permissive, or a hop valve (`rio-cellar` coils 16 to 24,
+  9000174), written from anyone but `plc-cellar`.
 
 Suricata's `modbus: address` counts from 1, so each rule names the coil number plus 1. Zeek's
 `Life_Safety_Write` covers the same coils, and the notices `CO2_Supply_Shutoff`,
-`CO2_Supply_Shutoff_Reset`, and `Vessel_Entry_Violation` mark the state changes in FUXA's
-polls.
+`CO2_Supply_Shutoff_Reset`, `Vessel_Entry_Violation`, and `Transfer_Not_Permitted` mark the
+state changes in FUXA's polls. (`Transfer_Not_Permitted` is `plc-cellar` coil 81: the transfer
+pump runs without its permissive, so the relay or its coil was bypassed.)
 
 **BBMD and BDT activity.** The two BBMDs are a lateral path between OPS and BAS. Zeek's
 `bacnet.log` records the BVLC function, so these are detectable:
@@ -242,7 +251,8 @@ polls.
 `scada-fuxa` itself writes. The two SSH detections show the way there.
 
 **The vendor path.** A WireGuard or Guacamole session outside the approved window, 06:00 to
-19:00 on weekdays in the local time of the manager (UTC unless you set `CM_WAZUH_TZ`).
+19:00 on weekdays in the local time of the manager (the zone of the plant, `America/Denver`,
+unless you change `CM_WAZUH_TZ`).
 
 **Plant events.** ATS transfers and load shed.
 
@@ -270,7 +280,7 @@ last column is what a real site would need, with OMB M-21-31 as the model.
 `CM_WAZUH_RETENTION_DAYS`, if set, applies one value to both Wazuh policies.
 
 **These volumes are estimates.** Nothing has run on a VM, and I haven't verified what Malcolm's
-pruning settings do on 26.12.0 ([Risks](risks.md)).
+pruning settings do on 26.12.1 ([Risks](risks.md)).
 
 ## What isn't here, and why
 

@@ -21,6 +21,10 @@ One per part of the plant. Each is a process on `sim-process`, `sim-power`, `sim
     options:
       heading_level: 3
 
+::: cherrymountain_sim.saved
+    options:
+      heading_level: 3
+
 ::: cherrymountain_sim.brewhouse
     options:
       heading_level: 3

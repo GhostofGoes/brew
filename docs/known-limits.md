@@ -36,11 +36,11 @@ Some parts did run for real, outside a VM:
 
 ## Rough edges
 
-- **The bottling line waits for beer.** The filler and the keg filler hold when BBT-202 runs
-  dry and start again when the crew refills it. Together they empty a full tank in about 2
-  hours, and two brew days make two tanks a week, so expect the line to be held for much of the
-  week. The Packaging screen then shows **Waiting for beer**, and there's no alarm. A
-  **Bowl low** alarm means BBT-202 has beer that doesn't reach the filler.
+- **The packaging line doesn't run every day.** A shift packages one tank of beer, and two
+  brew days make two tanks a week. On a morning without beer the line stays stopped. When
+  BBT-202 runs dry during a shift, the filler and the keg filler hold and start again when the
+  crew refills it. The Packaging screen then shows **Waiting for beer**, and there's no alarm.
+  A **Bowl low** alarm means BBT-202 has beer that doesn't reach the filler.
 - **The time limits of the batch engine are estimates.** If a healthy phase is held for "phase
   timed out", press **Restart**, and [tell me](https://github.com/GhostofGoes/brew/issues) which
   phase.

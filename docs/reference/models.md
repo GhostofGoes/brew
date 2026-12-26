@@ -135,13 +135,20 @@ names CoolProp, it is the reference value.
     ([§9.4](../range/simulation.md)).
 - **Hop creep:** a first-order sugar source after dry hopping,
   dS/dt += k_hc(T)·dose·D_remaining, tuned to give 0.2–0.5 °P of extra
-  attenuation over 3–5 days. No published rate constants exist, so the value is
-  tuned. The rise in CO₂ and pressure is small, about a quarter of what the same
+  attenuation over 3–5 days. No published rate constant was found, so the value is
+  tuned, and it agrees with what is published: a dry-hopped beer lost 0.5 °P of
+  apparent extract in 9 days (the Brewers Association's brief, Table 1), and most of
+  the dextrins go in the first 48 hours (Oregon State University; 62 % of them here,
+  at 66 °F). The rise in CO₂ and pressure is small, about a quarter of what the same
   sugar gives earlier: near terminal gravity the model's own ethanol term
   f = 1 − E/(0.5·S₀) is about 0.1, and it holds for the hops' sugar too. The
-  hops add almost no diacetyl.
+  hops add almost no diacetyl. A dose of the doser is the recipe's: 60 lb in its
+  60 s, 2 lb/bbl of a full fermenter, into the vessel whose hop valve is open. A
+  half-full one gets the same hops and twice the concentration.
 - **Jackets:** each zone follows m·c_p·dT/dt = Q_ferm − U·A·(T − T_gly)·u_valve,
-  with a dimple-jacket U of about 150–400 W/m²K. The heat a jacket takes follows
+  with a jacket U of about 150–400 W/m²K. Silveira and Razuk calculate 201 to
+  233 W/m²K for a cylindroconical fermenter, where the beer's own film (288 W/m²K)
+  is the limit. The heat a jacket takes follows
   the glycol's flow, min(√(P/45 psig)/0.5, 1) of the full amount: all of it down to
   a quarter of the pump's design pressure, and none with the pumps off. The sum
   over the fermenters and the bright tanks is the cellar's load on the chiller.
@@ -155,16 +162,20 @@ names CoolProp, it is the reference value.
 - This fit is in sea-level gauge pressure. CherryMountain adds the ambient
   pressure difference (14.7 − 12.1 = 2.6 psi):
   - 2.6 vol at 34 °F ≈ 10.2 psig at sea level ≈ **12.8 psig gauge on site**.
-  - The provenance of the fit is unconfirmed, so the tests cross-check it
-    with Henry's law (k_H(298 K) ≈ 0.034 mol·kg⁻¹·bar⁻¹, with van 't Hoff
-    temperature dependence); the two agree within 6 %.
+  - Who made the fit was not found, but it reproduces Zahm and Nagel's own chart:
+    within 0.04 volumes from 32 to 45 °F and 5 to 25 psig (216 values). The tests
+    check it against rows of that chart, and against Henry's law
+    (k_H(298 K) ≈ 0.034 mol·kg⁻¹·bar⁻¹, with van 't Hoff temperature
+    dependence), which agrees within 6 %.
 
 **Relief valves** (`cellar`, `sim/cherrymountain_sim/relief.py`)
 
 - Every FV and BBT has a pop-action PSV: it lifts when the head reaches
   15 psig, vents at most its rated 25 g/s (the BBT's worst credible inflow,
   the stone fully open plus the serving regulator, is about 11.4 g/s), and
-  reseats once the head is down to 13.5 psig. A lift shorter than a step
+  reseats once the head is down to 13.5 psig. That blowdown, 1.5 psi, is inside what
+  ASME Section VIII allows a valve with an adjustable one when it is certified: 5 % of
+  set or 3 psi, whichever is greater (UG-131(c)(3)). A lift shorter than a step
   still shows as lifted for that step.
 - The vented CO₂ goes into the cellar room, so the building federate's CO₂
   balance and the [§6.7](../range/co2-life-safety.md) interlock see
@@ -174,8 +185,15 @@ names CoolProp, it is the reference value.
 
 **Glycol plant** (`utilities`)
 
-- Reservoir energy balance: m·c_p·dT/dt = ΣQ_jackets + Q_HX2 − Q_chiller.
-- Chiller capacity and COP depend on ambient temperature. Glycol uses a
+- Reservoir energy balance: m·c_p·dT/dt = ΣQ_jackets + Q_HX2 + Q_pump + Q_room
+  − Q_chiller. Q_pump is what the glycol pumps draw, 2.2 kW at full speed and with
+  the cube of the speed below it. Q_room is what the reservoir and about 150 m of
+  insulated piping take from the cellar's air, 100 W for each kelvin (2.2 kW at
+  68 °F): they stand indoors, so the weather does not change it.
+- The chiller's compressors and its refrigerant detector are in the mechanical room,
+  and its air-cooled condenser is outdoors, so its capacity and COP depend on the
+  outdoor temperature. The COP is 2.2 at 95 °F, with 0.045 more for each °F of cooler air,
+  up to 3.8 ([§5.4](../background/automation.md#energy-benchmarks)). Glycol uses a
   constant c_p of 3.8 kJ/(kg·K). CoolProp's `INCOMP::MPG[0.35]` gives about
   3.75 at 28 °F.
 - The return temperature is the supply's plus the users' heat over the flow that
@@ -213,7 +231,9 @@ names CoolProp, it is the reference value.
   synchronous implementation that uses PackMLpy's transition table.
 - The filler and the keg filler take BBT pressure and the CO₂ header's pressure
   as inputs, and every machine takes the compressed air's. The keg washer has a
-  75 L hot water tank that its heater warms and each keg cools.
+  20 gal (75 L) hot water tank that its heater warms and each keg cools. Makers give
+  15 gal (Ss Brewtech), 20 gal (Lawson Kegs), and 23 gal (Premier Stainless) for the
+  caustic tank of such a washer. That a keg takes 4 L of it is an assumption.
 - Produces bottle and case counts, rejects, and state times for OEE.
 
 **Power** (`power`)

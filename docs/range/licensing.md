@@ -52,7 +52,6 @@ the Elasticsearch, Kibana, and Logstash containers that come with the Kali Purpl
 | Mosquitto | EPL-2.0 / EDL-1.0 |
 | VyOS (rolling, built from source) | GPL-2.0 / LGPL-2.1 |
 | WireGuard | GPL-2.0 (kernel), MIT and others (tools) |
-| OpenEI URDB tariff data | CC0-1.0 |
 | EnergyPlus weather files | Distributed with EnergyPlus (BSD-3-Clause-style). **Confirm the redistribution terms for the bundled EPW files** before you redistribute them |
 
 CoolProp and pvlib are cited for reference values only. The code uses neither.

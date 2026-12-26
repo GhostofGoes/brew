@@ -86,11 +86,17 @@ The range needs code that lives in other repositories:
 
 | Repository | What the range takes from it |
 |---|---|
-| [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix) | phenix itself, with the changes the range needs |
-| [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps) | The phenix apps the range runs on. `prek.toml` pins a commit of it for the hooks that test the `cherrymountain` app and the SCORCH components |
+| [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix), branch `brew` | phenix itself, with the changes the range needs. `apps/Dockerfile` pins the image that the branch publishes |
+| [minimega](https://github.com/GhostofGoes/minimega), branch `brew` | minimega, with the changes the range needs. [Install phenix](../get-started/install.md#get-and-start-phenix) and `tests/integration/dry_run.sh` pin the image that the branch publishes |
+| [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps), branch `brew` | The phenix apps the range runs on. They're in the phenix image. `prek.toml` pins the same commit for the hooks that test the `cherrymountain` app and its SCORCH component |
 | [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes of the two images that aren't `cm-*` images: VyOS and Kali Purple |
 
-**A change here can make a pin there stale, and the reverse.** Say so in the pull request, and
+Each branch `brew` is rebased on its upstream from time to time
+([What the range adds](software.md#the-forks-the-range-runs-on)), so **pin a commit or the
+digest of an image, never the branch.** Move the pins together, and run
+`tests/integration/dry_run.sh` afterward.
+
+A change here can make a pin there stale, and the reverse. Say so in the pull request, and
 link the pull request of the other repository.
 
 The `cm-*` image configs are only in this repository, in `images/`. Don't copy them to the

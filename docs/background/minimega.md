@@ -32,15 +32,17 @@ Run these in the minimega container on the phenix host.
 | The host port of a forward | `cc tunnel list <vm>` |
 | The VLAN names and ids | `vlans` |
 
-**The host port of a forward is random** (50000 to 64999), and only `cc tunnel list` tells you
-what it is. The tunneler on your own machine is the easier way in
-([Connect](../get-started/connect.md)).
+**The host port of a forward is random** (50000 to 64999). `cc tunnel list` tells you what it
+is, and so does `phenix vm forward list <experiment> <vm>` in the phenix container. The
+tunneler on your own machine is the easier way in ([Connect](../get-started/connect.md)).
 
 ## Things that bite
 
 - **Only one variant can run at a time.** They pin the same VLAN ids, and minimega refuses the
   second.
-- **A tunnel is gone after a VM restart**, and nothing opens it again.
+- **A tunnel is gone after a VM restart.** The range's phenix opens it again on the same host
+  port ([phenix in the range](../range/phenix.md#reaching-a-service-in-a-vm)). Upstream phenix
+  doesn't.
 - **Forwards listen on every interface of the host.** Anyone who can reach the host can reach
   what's forwarded ([Operations](../range/operations.md#the-ranges-own-security)).
 
