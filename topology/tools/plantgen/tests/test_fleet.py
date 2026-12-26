@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from plantgen import checks, fleet, injects, render, sites, topology
 from plantgen.allocate import allocate
@@ -304,6 +305,18 @@ def test_the_pub_starts_with_a_serving_tank_that_is_almost_empty(
     )
     with pytest.raises(PlantError, match="site fc: initial_state BBT203: .*BBT201"):
         fleet.site_plant(site, plant_file, wan)
+    for unit, own, problem in (
+        ("FV102", InitialStateSpec(level_pct=12.0), "level_pct has no effect on a fermenter"),
+        ("FV101", InitialStateSpec(co2_vol=2.6), "co2_vol has no effect on a fermenter"),
+        ("BBT202", InitialStateSpec(spund_sp_psig=12.0), "spund_sp_psig has no effect on a bright tank"),
+        ("BBT202", InitialStateSpec(phase="fermenting"), "a bright tank is never fermenting"),
+    ):
+        site = specs["fc"].model_copy(update={"initial_state": {unit: own}})
+        with pytest.raises(PlantError, match=f"site fc: initial_state {unit}: {problem}"):
+            fleet.site_plant(site, plant_file, wan)
+    for level in (-5, 120):
+        with pytest.raises(ValidationError, match="level_pct"):
+            InitialStateSpec(level_pct=level)
 
 
 def test_the_networks_of_each_layout(plants: dict[str, Plant]) -> None:
@@ -1056,6 +1069,12 @@ def test_the_command_writes_and_checks_one_site(
     [
         ("key: weather/ambient.temp_f,", "key: climate/ambient.temp_f,", "unknown federate 'climate'"),
         ("src: hmi-packaging, dst: scada-fuxa,", "src: hmi-packing, dst: scada-fuxa,", "unknown host 'hmi-packing'"),
+        # The address of the historian would be the default gateway of each host on OPS.
+        (
+            "OPS: { subnet: 10.20.30.0/24, gateway: fw-ot }",
+            "OPS: { subnet: 10.20.30.0/24, gateway: historian }",
+            "networks.OPS: the gateway historian is not a router",
+        ),
     ],
 )
 def test_a_run_for_one_site_finds_a_misspelled_name_of_plant_yaml(
@@ -1164,6 +1183,18 @@ def test_a_file_that_is_not_yaml_is_named(
     assert len(said) == 1
     assert said[0].startswith(f"plantgen: {broken.name}: while parsing")
     assert re.search(r"at line \d+, column \d+$", said[0])
+
+
+@pytest.mark.parametrize(("content", "problem"), [(b"# 20 \xb0C\n", "codec can't decode byte"), (b"", "it has no keys")])
+@pytest.mark.parametrize("rel", ["plant/plant.yaml", "plant/sites.yaml", "wan/wan.yaml"])
+def test_a_file_that_is_not_utf_8_or_is_empty_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], rel: str, content: bytes, problem: str
+) -> None:
+    plant = _tree(tmp_path)
+    (tmp_path / rel).write_bytes(content)
+    assert main(["--plant", str(plant), "--site", "fc", "--out", str(tmp_path / "o")]) == 1
+    (said,) = capsys.readouterr().err.splitlines()
+    assert said.startswith(f"plantgen: {Path(rel).name}: ") and problem in said
 
 
 def test_the_command_writes_every_site_and_check_fails_on_a_stale_one(

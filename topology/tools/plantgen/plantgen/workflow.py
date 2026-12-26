@@ -119,14 +119,22 @@ def load_single_site(path: Path) -> dict[str, int]:
     """The VLAN IDs of the single-site plan, from its workflow file."""
     if not path.is_file():
         raise PlantError(f"{path} does not exist; a site's VLAN IDs follow it")
-    doc: dict[str, Any] = read_yaml(path)
-    vlans: dict[str, int] = dict((doc.get("spec") or {}).get("vlans") or {})
+    vlans = _pinned(path)
     if not vlans:
         raise PlantError(f"{path} pins no VLAN ID")
+    return vlans
+
+
+def _pinned(path: Path) -> dict[str, int]:
+    """The VLAN IDs that a workflow file pins."""
+    doc: dict[str, Any] = read_yaml(path)
+    vlans: Any = (doc.get("spec") or {}).get("vlans") or {}
+    if not isinstance(vlans, dict):
+        raise PlantError(f"{path.name}: vlans does not give each name its ID")
     for alias, vlan in vlans.items():
         if not isinstance(vlan, int):
             raise PlantError(f"{path.name}: the VLAN ID of {alias} is {vlan!r}, not a number")
-    return vlans
+    return dict(vlans)
 
 
 def access_links(wan: dict[str, Any]) -> dict[str, int]:
@@ -245,8 +253,7 @@ def load_wan_ids(path: Path) -> dict[str, int]:
     """The VLAN IDs of the WAN workflow, which the WAN generator writes."""
     if not path.is_file():
         raise PlantError(f"{path} does not exist; the fleet's VLAN IDs include it")
-    doc: dict[str, Any] = read_yaml(path)
-    return dict((doc.get("spec") or {}).get("vlans") or {})
+    return _pinned(path)
 
 
 def site_workflow(

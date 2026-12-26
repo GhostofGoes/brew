@@ -709,6 +709,11 @@ def _alarm(data: dict[str, Any], area: str, unit: str, tag: str, kind: str) -> d
             lambda d: d["variants"]["full"]["helics"]["broker"].update(hostname="sim-ctlx"),
             "variants.full.helics.broker: unknown host 'sim-ctlx'",
         ),
+        # A host of the plant that the variant does not have. This was a KeyError.
+        (
+            lambda d: d["variants"]["ci"]["helics"]["broker"].update(hostname="sim-power"),
+            "variants.ci.helics.broker: unknown host 'sim-power'",
+        ),
         # These two ended in a traceback that did not name the entry.
         (
             lambda d: d["networks"]["DERLINK"].update(subnet="10.20.15.0/2x4"),

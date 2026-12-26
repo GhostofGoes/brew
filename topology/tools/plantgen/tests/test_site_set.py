@@ -8,6 +8,7 @@ import ipaddress
 import json
 import re
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -199,11 +200,21 @@ def test_a_vlan_that_is_no_zone_of_the_site_and_no_access_link_is_refused(
         workflow.vlan_ids(specs["fc"], {"EP-OPS"}, sources.vlan_ids, sources.wan)
 
 
-def test_a_vlan_id_that_is_no_number_is_named(tmp_path: Path) -> None:
+@pytest.mark.parametrize("load", [workflow.load_single_site, workflow.load_wan_ids])
+@pytest.mark.parametrize(
+    ("vlans", "problem"),
+    [
+        ("{OPS: 104, HMI: 1O5}", "the VLAN ID of HMI is '1O5', not a number"),
+        ("[104, 105]", "vlans does not give each name its ID"),
+    ],
+)
+def test_vlan_ids_that_are_no_numbers_are_named(
+    tmp_path: Path, load: Callable[[Path], dict[str, int]], vlans: str, problem: str
+) -> None:
     path = tmp_path / "phenix.yml"
-    path.write_text("spec: {vlans: {OPS: 104, HMI: 1O5}}\n", encoding="utf-8")
-    with pytest.raises(PlantError, match="phenix.yml: the VLAN ID of HMI is '1O5'"):
-        workflow.load_single_site(path)
+    path.write_text(f"spec: {{vlans: {vlans}}}\n", encoding="utf-8")
+    with pytest.raises(PlantError, match=f"^phenix.yml: {problem}"):
+        load(path)
 
 
 def test_the_site_with_malcolm_has_the_vlan_of_the_mirror_app(
