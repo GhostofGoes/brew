@@ -143,8 +143,9 @@ OUTSIDE_SOURCES: dict[str, str] = {
 FRONT_RANGE_LATER: dict[str, str] = {
     "malcolm/": "the Suricata rules and the Zeek script name hosts in messages and comments; "
     "the detection content is the head office's and moves with the fleet's SOC",
-    "wazuh/": "the agent groups, decoders, and rules match on plain hostnames; they need "
-    "the fleet's names of every site, not only fr's",
+    "wazuh/": "the names in messages, in sample lines, and in the agent settings, whose blocks "
+    "Wazuh matches as a part of the agent's name (`dmz-vpn` in `fr-dmz-vpn`). The rules that read "
+    "a hostname take the prefix of a site",
     "wireguard/": "the vendor's tunnel ends at dmz-vpn; its scripts name dmz-vpn and dmz-jump",
     "guacamole/cm_vendor_sql.py": "the docstring says where the script is installed",
 }

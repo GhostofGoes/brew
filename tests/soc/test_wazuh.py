@@ -176,6 +176,11 @@ def test_rules_are_well_formed() -> None:
             for value in rule.values(option):
                 if rule.attrs.get(option, {}).get("type") == "pcre2":
                     re.compile(value)
+        # Wazuh's default type for these (OS_Match) knows only ^, $, and |. It takes the rest
+        # of a regular expression as it stands, and the rule then never fires.
+        for value in rule.values("hostname"):
+            if rule.attrs.get("hostname", {}).get("type") != "pcre2":
+                assert re.fullmatch(r"[\w^$|-]+", value), f"rule {rule.id}: <hostname> {value} needs type=\"pcre2\""
         for field in ("hostname", "program_name", "dstport", "protocol", "user"):
             for value in rule.values(field):
                 re.compile(value.replace("$|^", "|^"))  # alternations of anchored words
@@ -410,6 +415,30 @@ def test_a_blocked_attempt_on_every_control_system_service_is_an_alert() -> None
     line = next(line for wanted, line in samples() if wanted == [100101])
     fired = {port: evaluate(decode(line.replace("DPT=502 ", f"DPT={port} "))) for port in services | {"22"}}
     assert fired == {**dict.fromkeys(services, 100101), "22": 100100}
+
+
+SITES: list[str] = [site["code"] for site in yaml.safe_load((ROOT / "topology/plant/sites.yaml").read_text())["sites"]]
+
+
+@pytest.mark.parametrize("prefix", ["", *(f"{code}-" for code in SITES)])
+def test_a_hosts_rule_is_the_same_at_every_site(prefix: str) -> None:
+    """A site's hosts log with its prefix (fr-fw-ot), and those of the single site with none."""
+    named = [(wanted[0], line) for wanted, line in samples() if RULES_BY_ID[wanted[0]].values("hostname")]
+    assert {rule for rule, _ in named} == {rule.id for rule in RULES if rule.values("hostname")}
+    for rule, line in named:
+        event = decode(line)
+        plain = re.sub(rf"^(?:{'|'.join(SITES)})-", "", event.hostname)
+        assert evaluate(event.model_copy(update={"hostname": prefix + plain})) == rule, prefix + plain
+        # A longer name is another host. It gets the rule of any drop.
+        for other in (f"x{plain}", f"{plain}2", f"x-{plain}", f"test-{plain}"):
+            assert evaluate(event.model_copy(update={"hostname": other})) == 100100, other
+
+
+def test_the_selftest_has_a_line_of_the_head_office_for_each_hosts_rule() -> None:
+    """The one Wazuh of the fleet runs at fr. With the plain names only, its cm-wazuh-selftest
+    passes although no rule fires for the hosts that log to it."""
+    at_fr = {wanted[0] for wanted, line in samples() if decode(line).hostname.startswith("fr-")}
+    assert at_fr >= {rule.id for rule in RULES if rule.values("hostname")}
 
 
 def test_the_agents_files_have_iso_timestamps_in_the_samples() -> None:

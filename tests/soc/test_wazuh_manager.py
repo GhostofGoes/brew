@@ -82,7 +82,15 @@ def test_the_selftest_passes(manager: str) -> None:
 
 @pytest.mark.parametrize(
     ("host", "prefix", "drop", "scan"),
-    [("fw-edge", "[ipv4-FROM-INET-default-D]", 100103, 100104), ("fw-ot", "[ipv4-FROM-DMZ-default-D]", 100101, 100104), ("dmz-vpn", "[cm-wg-drop]", 100105, 100106)],
+    [
+        ("fw-edge", "[ipv4-FROM-INET-default-D]", 100103, 100104),
+        ("fw-ot", "[ipv4-FROM-DMZ-default-D]", 100101, 100104),
+        ("dmz-vpn", "[cm-wg-drop]", 100105, 100106),
+        # The same hosts at sites of the fleet.
+        ("ep-fw-edge", "[ipv4-FROM-EP-OFFICE-default-D]", 100103, 100104),
+        ("fr-fw-ot", "[ipv4-FROM-FR-DMZ-default-D]", 100101, 100104),
+        ("fr-dmz-vpn", "[cm-wg-drop]", 100105, 100106),
+    ],
 )
 def test_the_tenth_drop_of_a_source_is_a_scan(manager: str, host: str, prefix: str, drop: int, scan: int) -> None:
     def line(second: int, source: str) -> str:
