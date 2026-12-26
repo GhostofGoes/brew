@@ -64,6 +64,10 @@ else
   log() { echo "build_zip ${plc} (${variant}): $*"; }
 fi
 
+# In a commit of a linked worktree, git gives a hook these, and every git command
+# below would then be about this repository and not about strucpp.
+unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+
 ensure_strucpp() {
   local dir="${STRUCPP:-${XDG_CACHE_HOME:-${HOME}/.cache}/cherrymountain/strucpp-${STRUCPP_REF:0:12}}"
   if [ ! -d "${dir}/.git" ]; then

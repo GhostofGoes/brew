@@ -168,8 +168,14 @@ def commit(repo: Path, files: dict[str, str], message: str) -> str:
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    """A repository with three configs, the workflow, and the script."""
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A repository with three configs, the workflow, and the script.
+
+    git gives a hook GIT_DIR in a commit of a linked worktree, and the script would
+    then compare two commits of this repository.
+    """
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)
     git(tmp_path, "init", "-q", "-b", "main")
     commit(
         tmp_path,
