@@ -275,7 +275,9 @@ its Zeek script) stays valid.
 Two things on its public side move. First, the INET segment shrinks from a
 /24 to a /29. The smaller segment still holds `isp-rtr` (.1), `fw-edge` (.2),
 and `util-rtr` (.3). It leaves the rest of `203.0.113.0/24` for ShadeCast's
-other customers. Second, `inet-traffic` moves from `203.0.113.10` to the
+other customers. In `wan.yaml`, the segment is the link between `shadecast` and
+`fr-fw-edge`. `util-rtr` is not on it yet: it comes with the utility's side in
+stage 4. Second, `inet-traffic` moves from `203.0.113.10` to the
 transit carrier's hosted network.
 
 `203.0.113.10` then becomes the uplink address of `fc`, so the generator must

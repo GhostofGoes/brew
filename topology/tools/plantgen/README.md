@@ -52,7 +52,7 @@ entry does not fit.
 | Names | An area, a host, a VLAN, or a PLC that `plant.yaml` does not have. A time source or a gateway that the site left out. A site code that is the name of a variant |
 | Addresses | Two hosts with one address after two VLANs merge. The message tells you to give a move a `shift` |
 | Staff accounts | An account that the site has two times. Staff accounts at a site without `dmz-jump` or `ews`, or at a site with the `remote` module, where the jump host is the vendor's |
-| `topology/wan/wan.yaml` | Uplinks that are not the links of the site's edge there, in the same order. A routed network outside the blocks of the site. A different subnet for the LAN that `wan.yaml` puts a host on |
+| `topology/wan/wan.yaml` | Uplinks that are not the links of the site's edge there, in the same order and with the same addresses and prefix lengths. A routed network outside the blocks of the site. A different subnet for the LAN that `wan.yaml` puts a host on |
 
 A test makes sure that the file equals the profiles that the
 [site-profiles spike](../../../spikes/site-profiles/README.md) ran.

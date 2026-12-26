@@ -83,8 +83,7 @@ uplink: `fc-a` and `fc-b`, `ep-a` and `ep-b`, and `cs-a`.
   the Colorado Springs site, and that site has its own address plan
   (`192.168.20.0/24`). The hosts keep the names `<site>-historian`.
 - The ShadeCast link of the head office: In this lab, the link is a /30. In
-  the range, the link is today's INET segment, which also holds the router of
-  the utility.
+  the range, it is a /29, which has room for the router of the utility.
 - The tunnels: Each tunnel carries eBGP with BFD (300 ms, three missed). The
   primary tunnel of a site wins by local preference at both ends. Only site
   prefixes cross a tunnel, and only the prefixes of that site. The head
