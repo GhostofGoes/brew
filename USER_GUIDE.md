@@ -1387,9 +1387,9 @@ None of this works yet. This section tells you what a start will need.
 | The change of the app for the sites, and the sensor image (stages 3 and 4) | Built and tested offline. The app did not run for a site on VMs. An older build of the image booted in CI, without its first-boot files |
 | The `fleet` workflow, the services of the head office, and the firewall rules between sites other than the rules of the sensors (stage 4) | Not built |
 
-When those items exist, you will start the fleet on the head node of the cluster. One
-`workflow apply` does not start it, as it does for the other variants. The apply
-stores the experiment, then the scheduler of phenix chooses a node for each VM, and
+When those items exist, you will start the fleet on the head node of the cluster. For the
+other variants, one `workflow apply` is the start. The fleet needs more steps. The apply
+only stores the experiment. Then the scheduler of phenix chooses a node for each VM, and
 then you start the experiment. [PLANS.md §4.8](docs/multisite/PLANS.md#how-the-fleet-starts)
 has the commands.
 

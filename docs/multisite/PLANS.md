@@ -459,8 +459,8 @@ The size of the range:
 - These are counts, not load. Most VMs idle, but the PLCs scan every 100 ms
   and the kiosks render in software. Every PLC also compiles its program on
   first boot. Nobody measured a site.
-- The brewpub is the cheapest thing to boot first. It is 18 VMs with a whole
-  plant behind them. No part of the range ran (C8).
+- The brewpub is the cheapest thing to boot first. With its sensor, it is 19 VMs
+  with a whole plant behind them. No part of the range ran (C8).
 - BFD makes overcommit visible. Overcommit means more vCPUs than the host has
   threads. A router VM that waits 900 ms for a CPU drops its BFD sessions and
   moves traffic for no reason. The range must use 1 s intervals (3 s to

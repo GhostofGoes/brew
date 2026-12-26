@@ -1078,7 +1078,7 @@ The research read each entry on 2026-11-23 unless the entry says otherwise. *Sec
 - [FC44] S. Clary, "CO2 standards: Do you know the dangers of carbon dioxide?", ICC Building Safety Journal, 2021-01-25 (secondary), <https://www.iccsafe.org/building-safety-journal/bsj-technical/co2-standards-do-you-know-the-dangers-of-carbon-dioxide/>.
 - [FC45] Rocky Mountain Air Solutions, "New Carbon Dioxide Code Regulations for Denver Restaurants" (a vendor's page, secondary), <https://rockymountainair.com/blog/new-carbon-dioxide-code-regulations-denver/>.
 - [FC46] Denver7, "Carbon dioxide spill temporarily closes Downtown Transit Center in Fort Collins", 2025-08-22, <https://www.denver7.com/news/front-range/fort-collins/carbon-dioxide-spill-temporarily-closes-downtown-transit-center-in-fort-collins-friday-morning>.
-- [FC47] City and County of Denver, *2025 Denver Fire Code*, second printing, November 2025, §5307.3, pp. 114 to 120, read 2026-12-26, <https://denvergov.org/files/assets/public/v/3/community-planning-and-development/documents/ds/building-codes/2025_denver_fire_code.pdf>.
+- [FC47] City and County of Denver, *2025 Denver Fire Code*, second printing, November 2025, §5307.3, pp. 114 to 123, read 2026-12-26, <https://denvergov.org/files/assets/public/v/3/community-planning-and-development/documents/ds/building-codes/2025_denver_fire_code.pdf>.
 
 ### Licences, records, and remote access
 
