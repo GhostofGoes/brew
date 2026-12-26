@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from wangen import model
+from wangen import model, vyos
 
 SPIKE: Path = Path(__file__).resolve().parents[3] / "spikes" / "wan-bgp"
 
@@ -82,6 +82,61 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
         (lambda doc: doc["vpn"].update(kind="gre"), "kind 'gre'"),
         (lambda doc: doc["site_blocks"].update({"nobody": ["10.9.0.0/16"]}), "'nobody' is not a router"),
         (lambda doc: doc["routers"][1].update(name="cb-west"), "a router name is used twice"),
+        # A value that is no address or no network.
+        (lambda doc: doc["tunnels"][0].update(net="fc"), "tunnel fc-a: 'fc' is not an IPv4 network"),
+        (lambda doc: doc["head_office"].update(prefix="office"), "head_office: prefix: 'office' is not"),
+        (lambda doc: doc["head_office"].update(nat_address="nat"), "head_office: nat_address: 'nat' is not"),
+        (lambda doc: doc["vpn"].update(hub_endpoint="vpn"), "vpn: hub_endpoint: 'vpn' is not"),
+        (lambda doc: doc["private"].append("home"), "private: 'home' is not"),
+        (lambda doc: doc["routers"][2].update(router_id="shade"), "router_id of shadecast: 'shade' is not"),
+        (
+            lambda doc: doc["routers"][3].update(router_id="203.0.113.254"),
+            "router_id of tumbleweed: 203.0.113.254 is that of shadecast too",
+        ),
+        # A link needs an address for each end, so a /31 is long enough and a /32 is too long.
+        (lambda doc: doc["links"][8].update(net="203.0.113.9/32"), "link shadecast to fc-fw-edge: 203.0.113.9/32"),
+        # Two of the links, the LANs, and the tunnels on one network.
+        (
+            lambda doc: doc["links"][9].update(net="198.18.103.0/30"),
+            "link bristlecone to cs-fw-edge: 198.18.103.0/30 overlaps 198.18.103.0/30 of the link marmot",
+        ),
+        (
+            lambda doc: doc["lans"][2].update(net="10.21.10.128/25"),
+            "lan of ep-historian: 10.21.10.128/25 overlaps 10.21.10.0/24 of the lan of fc-historian",
+        ),
+        (
+            lambda doc: doc["tunnels"][4].update(net="10.255.0.0/31"),
+            "tunnel cs-a: 10.255.0.0/31 overlaps 10.255.0.0/31 of the tunnel fc-a",
+        ),
+        (lambda doc: doc["tunnels"][0].update(net="10.21.250.0/31"), "tunnel fc-a: 10.21.250.0/31 is in 10.21.0.0/16"),
+        # The blocks decide what a site can send, so no two sites have one.
+        (
+            lambda doc: doc["site_blocks"]["cs-fw-edge"].append("10.21.8.0/21"),
+            "site_blocks of fc-fw-edge: 10.21.0.0/16 overlaps 10.21.8.0/21 of cs-fw-edge",
+        ),
+        (
+            lambda doc: doc["site_blocks"]["cs-fw-edge"].append("198.51.100.0/24"),
+            "site_blocks of cs-fw-edge: 198.51.100.0/24 is in none of the networks of `private`",
+        ),
+        (
+            lambda doc: doc["site_blocks"]["ep-fw-edge"].remove("10.22.0.0/16"),
+            "lan of ep-historian: 10.22.30.0/24 is in no block of ep-fw-edge",
+        ),
+        (lambda doc: doc["site_blocks"].pop("cs-fw-edge"), "site_blocks: cs-fw-edge has tunnels and no blocks"),
+        (lambda doc: doc["lans"].pop(1), "lans: fc-fw-edge has tunnels and no LAN"),
+        # The tunnels of a site.
+        (lambda doc: doc["tunnels"][1].update(primary=True), "tunnels of fc-fw-edge: .* it is on fc-a, fc-b"),
+        (lambda doc: doc["tunnels"][4].update(primary=False), "tunnels of cs-fw-edge: .* it is on none"),
+        (lambda doc: doc["tunnels"][1].update(port=51771), "tunnel fc-b: port 51771 is 50 below the port of fc-a"),
+        (lambda doc: doc["routers"][8].update(asn=65020), "router ep-fw-edge: AS 65020 is that of fc-fw-edge too"),
+        # The head office.
+        (lambda doc: doc["vpn"].update(hub_endpoint="198.18.0.9"), "hub_endpoint 198.18.0.9 is not in 198.18.105.0/24"),
+        (lambda doc: doc["routers"][6].pop("multipath"), "router fr-fw-edge: `multipath: true` belongs to"),
+        (lambda doc: doc["routers"][7].update(multipath=True), "router fc-fw-edge: `multipath: true` belongs to"),
+        (
+            lambda doc: doc["links"][7].pop("customer_prefixes"),
+            "link tumbleweed to fr-fw-edge: customer_prefixes does not have 198.18.105.0/24",
+        ),
     ],
 )
 def test_a_wrong_entry_is_refused_by_name(tmp_path: Path, change, message: str) -> None:  # noqa: ANN001
@@ -91,6 +146,30 @@ def test_a_wrong_entry_is_refused_by_name(tmp_path: Path, change, message: str) 
     path.write_text(yaml.safe_dump(doc), encoding="utf-8")
     with pytest.raises(model.WanError, match=message):
         model.load(path)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        # A link with two addresses is enough for its two ends, as on a tunnel.
+        lambda doc: doc["links"][8].update(net="203.0.113.8/31"),
+        lambda doc: doc["links"][8].update(net="203.0.113.8/29"),
+        # Two routers of one carrier share its AS (cb-west and cb-south do so in the file itself).
+        lambda doc: doc["routers"][3].update(asn=64500),
+        # The tables of two sites are on two routers.
+        lambda doc: doc["tunnels"][2].update(port=51771),
+        # The blocks of a site stay when its tunnels go.
+        lambda doc: doc["tunnels"].pop(4),
+    ],
+)
+def test_an_entry_that_fits_is_taken(tmp_path: Path, change) -> None:  # noqa: ANN001
+    doc = yaml.safe_load(model.DEFAULT_PATH.read_text(encoding="utf-8"))
+    change(doc)
+    path = tmp_path / "wan.yaml"
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    model.load(path)
+    for router in model.ROUTERS:
+        assert vyos.commands(router)
 
 
 def test_an_unknown_key_is_refused(tmp_path: Path) -> None:

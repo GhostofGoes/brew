@@ -43,7 +43,8 @@ Paths are relative to the repository root.
 
 `model.check` refuses an entry that does not fit the others, and the message
 names the entry. For example, it refuses a tunnel through an ISP that has no
-link to the site.
+link to the site, two tunnels on one network, and an address block that two
+sites have.
 
 ## What a configuration list holds
 

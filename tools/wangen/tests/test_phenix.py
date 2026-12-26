@@ -296,3 +296,25 @@ def test_the_transit_run_does_not_ask_a_site_for_the_internet_during_the_fault()
     assert [command["args"].split()[-1] for command in during] == ["10.20.30.11"]
     # The head office's host still reaches the internet, through the other ISP.
     assert commands(components["reach-vpn"], "fr-historian", "start")[0]["args"].endswith("198.18.110.11")
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda doc: doc["tunnels"].pop(1), "tunnels: no site has its primary tunnel through shadecast"),
+        (
+            lambda doc: [doc["tunnels"][n].update(primary=not doc["tunnels"][n]["primary"]) for n in (0, 1)],
+            "tunnels: no site has its primary tunnel through shadecast",
+        ),
+        (lambda doc: doc["links"].pop(1), "links: shadecast has no provider"),
+        (lambda doc: doc["lans"][4].update(advertise_public=False), "lans: none has `advertise_public: true`"),
+    ],
+)
+def test_a_wan_that_the_fault_runs_do_not_fit_is_refused_by_name(tmp_path: Path, change, message: str) -> None:  # noqa: ANN001
+    doc = yaml.safe_load(model.DEFAULT_PATH.read_text(encoding="utf-8"))
+    change(doc)
+    path = tmp_path / "wan.yaml"
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    model.load(path)
+    with pytest.raises(model.WanError, match=message):
+        phenix.scorch()

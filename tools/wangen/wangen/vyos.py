@@ -288,8 +288,8 @@ def ipsec_groups(at_hub: bool) -> list[str]:
     ]
 
 
-#: Added to a tunnel's mark for the rule and table of its backstop. VyOS takes tables 1 to 200.
-BACKSTOP_OFFSET: int = 50
+#: Added to a tunnel's mark for the rule and table of its backstop.
+BACKSTOP_OFFSET: int = lab.BACKSTOP_OFFSET
 
 
 def pin_backstop(tunnel: lab.Tunnel, match: str) -> list[str]:

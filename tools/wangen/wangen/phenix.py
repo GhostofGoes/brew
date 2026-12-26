@@ -132,6 +132,14 @@ def _ping_test(name: str, address: str) -> dict[str, str]:
     }
 
 
+def internet_lan() -> model.Lan:
+    """The LAN of the host on the internet, which the checks of the internet access ping."""
+    for lan in model.LANS:
+        if lan.advertise_public:
+            return lan
+    raise model.WanError("lans: none has `advertise_public: true`. The checks need one host on the internet")
+
+
 def soh_tests() -> dict[str, list[dict[str, str]]]:
     """The pings of each site host.
 
@@ -141,7 +149,7 @@ def soh_tests() -> dict[str, list[dict[str, str]]]:
     """
     lans = {lan.router: lan for lan in model.LANS}
     hub = lans[model.HUB]
-    internet = next(lan for lan in model.LANS if lan.advertise_public)
+    internet = internet_lan()
     sites = sorted({tunnel.site for tunnel in model.TUNNELS}, key=[r.name for r in model.ROUTERS].index)
     tests: dict[str, list[dict[str, str]]] = {
         hub.host: [_ping_test(f"vpn-to-{lans[site].host}", lans[site].host_address()) for site in sites]
@@ -224,21 +232,36 @@ def scorch() -> dict[str, Any]:
     """
     lans = {lan.router: lan for lan in model.LANS}
     hub = lans[model.HUB]
-    internet = next(lan for lan in model.LANS if lan.advertise_public)
+    internet = internet_lan()
     sites = sorted({tunnel.site for tunnel in model.TUNNELS}, key=[r.name for r in model.ROUTERS].index)
     # The site with two uplinks whose first tunnel shares an ISP with the head office.
     hub_isps = [isp for _eth, _link, isp, _gw, _own in vyos.uplinks(model.BY_NAME[model.HUB])]
-    primary = next(t for t in model.TUNNELS if t.primary and t.via == hub_isps[0])
-    backup = next(t for t in model.TUNNELS if t.site == primary.site and not t.primary)
+    pairs = [
+        (primary, backup)
+        for primary in model.TUNNELS
+        for backup in model.TUNNELS
+        if primary.primary and primary.via == hub_isps[0] and backup.site == primary.site and backup is not primary
+    ]
+    if not pairs:
+        raise model.WanError(
+            f"tunnels: no site has its primary tunnel through {hub_isps[0]}, the head office's first ISP, and a "
+            "second tunnel. The fault runs need such a site"
+        )
+    primary, backup = pairs[0]
     site, isp = primary.site, primary.via
     site_gateways = [gateway for _eth, _link, _isp, gateway, _own in vyos.uplinks(model.BY_NAME[site])]
     hub_gateways = [gateway for _eth, _link, _isp, gateway, _own in vyos.uplinks(model.BY_NAME[model.HUB])]
-    carrier = next(
+    carriers = [
         model.peer_of(link, isp)[0]
         for link in model.LINKS
         if isp in (link.a, link.b) and model.relation_seen_by(link, isp) == "provider"
-    )
-    block = model.SITE_BLOCKS[model.HUB][1]
+    ]
+    if not carriers:
+        raise model.WanError(f"links: {isp} has no provider. One of the fault runs takes its transit carrier away")
+    carrier = carriers[0]
+    # The block of the head office's own LAN.
+    own_lan = ipaddress.IPv4Network(hub.net)
+    block = next(net for net in model.SITE_BLOCKS[model.HUB] if own_lan.subnet_of(ipaddress.IPv4Network(net)))
 
     def reach() -> dict[str, list[dict[str, Any]]]:
         return {stage: [] for stage in ("configure", "start", "stop")}
