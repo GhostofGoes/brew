@@ -1,20 +1,18 @@
 # netcheck
 
-netcheck is a static check of the CherryMountain Brewery network. A static
-check reads files and runs nothing. For the full and lite variants, netcheck
-reads the topology (with `includeTopologies`), the scenario (with
-`fromScenario`), and the workflow. For the ci slice, it reads these files only
-for the address, workflow, boot-order, and inject checks.
-
-The tool compares the files with DESIGN.md: the IP plan (section 10.2), the
-conduit matrix (section 10.3), and the node inventory (section 11). A conduit
-is a flow that the design allows. The tool needs no VM. It traces packets
-through the static routes, NAT, IPsec, and the vrouter rulesets the way phenix
-renders them.
+A static check of the CherryMountain Brewery network. It reads the topology
+(with `includeTopologies`), the scenario (with `fromScenario`), and the
+workflow of the full and lite variants (and, for the address, workflow,
+boot-order, and inject checks, of the ci slice), and checks them against the DESIGN.md
+IP plan (section 10.2), conduit matrix (section 10.3), and node inventory
+(section 11). It checks each [site of the fleet](#a-site-of-the-fleet) too. It needs
+no VM: it traces packets through the static routes, NAT, IPsec, and the vrouter
+rulesets the way phenix renders them.
 
 ```shell
 python tools/netcheck/run_netcheck.py          # from the repository root
 python -m netcheck --variant lite              # from tools/netcheck/, or after pip install .
+python -m netcheck --site fc                   # one site of the fleet: fr, ep, cs, or fc
 (cd tools/netcheck && python -m pytest)        # the tests, 35 seconds
 ```
 
@@ -55,9 +53,9 @@ three files that `phenix workflow apply` takes.
 
 | File | Who writes it |
 |---|---|
-| `phenix-site-<code>.yml`, the workflow | plantgen |
-| `phenix-configs/topology-site-<code>.yml` | plantgen |
-| `phenix-configs/scenario-site-<code>.yml` | `sync.py` |
+| `topology/phenix-site-<code>.yml`, the workflow | plantgen |
+| `topology/phenix-configs/topology-site-<code>.yml` | plantgen |
+| `topology/phenix-configs/scenario-site-<code>.yml` | `sync.py` |
 
 ```shell
 python tools/netcheck/run_netcheck.py --site ep        # one site
@@ -69,12 +67,12 @@ netcheck writes no file. It computes two apps of the scenario, `vrouter` and
 the network tests of `soh` (`netcheck/sitegen.py`). `sync.py` puts them into
 the scenario with the app blocks that plantgen writes for the site. Thus one
 tool writes the scenario. Run `python sync.py` after a change to the conduits
-or to `plant/sites.yaml`.
+or to `topology/plant/sites.yaml`.
 
 A site has no table of its own. `netcheck/site.py` derives its plan and its
 conduits from two sources. The first source is the Front Range tables in
 `plan.py` and `conduits.py`. The second source is the plant description of the
-site, which plantgen builds from `plant/sites.yaml`.
+site, which plantgen builds from `topology/plant/sites.yaml`.
 
 - A node is the Front Range node with the name and the interfaces of the site.
 - A conduit keeps the pairs of hosts that are both at the site.
@@ -108,7 +106,7 @@ Four checks are only for a site:
 
 | Check | What it does |
 |---|---|
-| `wan-side` | The WAN model (`wan/wan.yaml`) and the files of the site describe one edge ([The WAN side of the edge](#the-wan-side-of-the-edge)) |
+| `wan-side` | The WAN model (`topology/wan/wan.yaml`) and the files of the site describe one edge ([The WAN side of the edge](#the-wan-side-of-the-edge)) |
 | `servers` | Each node reaches the time server, the name server, and the syslog server that its files name. A server on a node of the site must pass the rules, there and back. For a server that the site does not have, the run prints a note |
 | `layout` | The office host and each PLC are on different networks, and a firewall stops the office host on its way to a PLC. This is the floor of each site (PLANS.md 4.1) |
 | `fleet/vlan-ids` | The workflows of the four sites and `phenix-wan.yml` are one set of IDs. An ID has one alias, an alias has one ID, and each ID is in 100 to 599 |
@@ -122,7 +120,7 @@ Some checks have a part that is only for a site:
 | Check | What it does for a site |
 |---|---|
 | `workflow` | It compares each VLAN ID with the plan of the fleet. The rule is the rule of plantgen (`plantgen/workflow.py`). The single-site IDs under it are those of `plan.py`, not those of `phenix.yml`. The bridge must be the bridge of the site |
-| `injects` | Each injected file exists, also each copy under `phenix-injects/fleet/<code>/` |
+| `injects` | Each injected file exists, also each copy under `topology/phenix-injects/fleet/<code>/` |
 | `plan` | It compares the VMs, the vCPUs, and the memory of the site with the table `TOTALS` in `site.py`. The source of that table is PLANS.md 4.1 |
 | `apps` | The `cherrymountain` app names the site in `metadata.site`, and the scenario has no `helics` app. With that app, two brokers start on one host, and one of them fails. A time source can be `inet-traffic`, which no site has. The source must then carry the address that `topology-wan.yml` gives the host of the internet. Without the address, the ntp app of phenix uses the default source. Each other source must be a node of the site, with the name of the site |
 | `services` | It compares the `plant.hosts` copy of the site with the nodes of the site. A node that injects a `plant.hosts` of a different plant is an error. A site with no `ot-svc` has no such file |
@@ -185,7 +183,7 @@ because the far end is not in the experiment of a site.
 
 ### The WAN side of the edge
 
-The edge of a site is also a router of the WAN model (`wan/wan.yaml`). The
+The edge of a site is also a router of the WAN model (`topology/wan/wan.yaml`). The
 WAN generator (`tools/wangen`) writes its `bgp` block and its `config` list
 for the `wan` variant. There, one LAN with one host stands for the site.
 `site.py` takes the same block and list for the scenario of the site
@@ -256,6 +254,11 @@ network, and six such paths are open. These notes are not errors.
   `local`.
 - Flows among the internet-side hosts (INET, VENDOR, UTIL) are not swept: no
   plant firewall is between them. Only their path to the NTP server is traced.
+- It does not trace a flow through a tunnel from one site to another: each site is
+  checked alone. A test compares the rules of a row at its two sites
+  (`tests/test_fleet_conduits.py`). `tools/wangen` tests the routes, the NAT, and the
+  tunnels of an edge, and they did not run on a router with the networks of a site
+  behind it.
 - It does not run VyOS, minimega, or any service. Flows that send no reply
   (syslog, IKE and ESP) are checked statically only, and the WireGuard tunnel
   is checked only through its configuration.
@@ -269,11 +272,11 @@ network, and six such paths are open. These notes are not errors.
 - `netcheck/model.py`: loads the YAML as `phenix workflow apply` does.
 - `netcheck/sim.py`: the packet-path simulator.
 - `netcheck/checks.py`: the checks. `netcheck/cli.py`: the command line.
-- `netcheck/reference.py`: the data that the checks compare a variant or a
-  site with.
+- `netcheck/reference.py`: the data that the checks compare a variant or a site with.
 - `netcheck/site.py`: the plan and the conduits of a site, derived.
 - `netcheck/sitegen.py`: the rulesets and the SoH tests of a site.
-- `tests/`: the committed files must pass. Each test breaks a copy of the
-  files and expects the finding. Examples of a break are a deleted rule, an
-  extra rule, a missing route, and a duplicate address. `test_sync.py` and
-  `test_services.py` cover `sync.py` and the BBMD service.
+- `netcheck/fleet.py`: the conduits between two sites.
+- `tests/`: the committed files must pass, and each test breaks a copy
+  (a deleted rule, an extra rule, a missing route, a duplicate address) and
+  expects the finding. `test_sync.py` and `test_services.py` cover `sync.py` and
+  the BBMD service.
