@@ -591,10 +591,12 @@ metadata:
       testScript: |
         getent passwd | cut -d: -f1 | grep -c '^ridgeline-'
       testStdout: '2'
+    # It reads the whole greeting. To close with a part of it unread resets the connection,
+    # and Wazuh raises an alert for sshd's message about that.
     - name: ssh-answers
       executor: bash
       testScript: |
-        timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; head -c 4 <&3'
+        timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; read -r line <&3; echo "$line"'
       testStdout: SSH-
     plc-cellar:
     - name: blocked-scada-fuxa-1881
