@@ -563,8 +563,8 @@ open which connection, with which login, password, and TOTP key.
   federate serves it in full and lite). Until it answers, and while its
   `GET /api/v1/health` does not report `ok` (the simulation has not started, or it
   or a part of it stopped), the status says `available: false` and why. A figure that
-  the plant cannot give is `null`: `energy_kwh` and `kwh_per_bbl` at a site without
-  on-site power, `bottles` at the brewpub. The compliance figures (TTB barrels, fill,
+  the plant cannot give is `null`, for example `kwh_per_bbl` at a site without
+  on-site power and `bottles` at the brewpub. The compliance figures (TTB barrels, fill,
   CIP, wastewater, and the genset's run and test hours that a `genset-exercise`
   event advances) go under `kpis.compliance`, with the test hours left under
   the 40 CFR 60.4211(f) cap.
