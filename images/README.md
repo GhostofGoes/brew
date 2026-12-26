@@ -401,8 +401,8 @@ lines.
 
 ## Wazuh agent
 
-`cm-svc`, `cm-fuxa`, `cm-wireguard`, `cm-guacamole`, `cm-malcolm`, `cm-desktop`,
-`cm-ews`, and `cm-historian` carry the Wazuh agent (DESIGN.md 14, which lists the
+`cm-svc`, `cm-fuxa`, `cm-wireguard`, `cm-guacamole`, `cm-malcolm`, `cm-sensor`,
+`cm-desktop`, `cm-ews`, and `cm-historian` carry the Wazuh agent (DESIGN.md 14, which lists the
 Linux hosts in OPS, HMI, BAS, the DMZ, and the SOC). All of them install it the
 same way, and none enables it:
 
@@ -545,6 +545,39 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   `5:29.10.2-1~ubuntu.24.04~noble`, Compose plugin `5.8.1-1~ubuntu.24.04~noble`,
   containerd `2.4.2-4~ubuntu.24.04~noble`, and in the venv `python-dotenv==1.2.4`,
   `requests==2.34.2`, and `ruamel.yaml==0.19.1`.
+
+## cm-sensor
+
+- **Purpose:** the network sensor of a site (`<code>-sensor`) in the multi-site
+  range ([PLANS.md](../docs/multisite/PLANS.md#46-what-the-head-office-does)).
+  It is Malcolm in its `hedgehog` run profile, which Hedgehog Linux, Malcolm's
+  sensor distribution, also runs since Malcolm v25.12.0: Zeek with the ICSNPP
+  parsers, Suricata, Arkime capture, and the forwarders. It has no OpenSearch, no
+  Logstash, and no dashboards. The sensor sends what it records to `malcolm` at the
+  head office.
+- **Base:** that of `cm-malcolm`, with a 32 GB disk, which also holds the pcap files
+  that the sensor keeps.
+- **Contents:** `cm-malcolm.yml` with a shorter image list and a smaller disk.
+  `tests/soc/test_sensor_image.py` checks that the two files differ in nothing else,
+  so a change to one belongs in the other too.
+  - The 11 Malcolm images of the `hedgehog` profile as compressed on-disk copies
+    under `/var/lib/cm-malcolm/images`, 2.6 GB. Each of them is also in
+    `cm-malcolm`.
+  - The paths are those of `cm-malcolm`, so the same injected scripts load the
+    images and start the capture.
+  - The topology injects the sensor's own files from
+    `topology/phenix-injects/sensor/`. The first boot (`cm-sensor-provision`)
+    configures the `hedgehog` profile with the credentials and the client
+    certificate that the cherrymountain app makes for the experiment. Without them
+    (a site alone has no Malcolm) the sensor stays idle. `malcolm` accepts the
+    sensors with `topology/phenix-injects/malcolm/malcolm-config-sensors.yaml`.
+- **Build:** the commands above, with `<name>` set to `cm-sensor`. The build
+  downloads 2.6 GB from `ghcr.io`.
+- **Used by:** `ep-sensor`, `cs-sensor`, and `fc-sensor`.
+- **Pinned versions:** those of `cm-malcolm`.
+- **Not run yet:** Malcolm in this image, and the first-boot files. The image built in
+  CI on 2026-11-25, with Malcolm 26.10.0 (3.8 GiB as a compressed qcow2). It booted
+  there, and miniccc registered after 52 s.
 
 ## cm-wazuh
 
