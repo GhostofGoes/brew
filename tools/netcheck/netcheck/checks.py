@@ -402,7 +402,7 @@ def check_rulesets(v: m.Variant) -> list[Finding]:
 
 def _config_rule_fault(cfg: m.RouterConfig, rule: m.ForwardRule) -> str:
     """Why a rule of the forward chain in ``config`` is not one of the two kinds
-    that are known, or "". They are a drop, and a jump that sends what a
+    that are known, or "". They are a drop, and a jump that sends all that a
     tunnel delivers to a ruleset."""
     if rule.id >= m.PHENIX_RULE:
         return f"has a number of phenix's own rules, which start at {m.PHENIX_RULE}"
@@ -419,6 +419,11 @@ def _config_rule_fault(cfg: m.RouterConfig, rule: m.ForwardRule) -> str:
         return (
             f"jumps for {rule.interface or 'every interface'}, which is no tunnel of `config`: "
             "the `acl` block binds the rulesets of the other interfaces"
+        )
+    if rule.source_group:
+        return (
+            f"jumps only for the sources of the group {rule.source_group}: the router forwards "
+            "what the other sources send through the tunnel"
         )
     return "" if rule.jump_target else "jumps to no ruleset"
 
@@ -630,9 +635,9 @@ def check_rule_coverage(
                         (r.source or {}).get("address"),
                         (r.destination or {}).get("address"),
                     ]
-                    # A rule without an end, or with a network for one, also has
-                    # one host of the site, and lets other hosts through.
-                    single: bool = all(end and "/" not in str(end) for end in ends)
+                    # A rule without an end also has one host of the site, and lets
+                    # other hosts through. So does one with a network, a range, or `!`.
+                    single: bool = all(_is_address(end) for end in ends)
                     if not single or sum(1 for end in ends if end in net.owner) != 1:
                         out.append(
                             _err(
@@ -651,6 +656,15 @@ def check_rule_coverage(
                         )
                     )
     return out
+
+
+def _is_address(end: Any) -> bool:
+    """Whether an end of a rule is a single address."""
+    try:
+        m.ip4(end)
+    except ValueError:
+        return False
+    return True
 
 
 def check_nat_ipsec(v: m.Variant) -> list[Finding]:

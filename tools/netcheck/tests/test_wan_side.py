@@ -249,6 +249,24 @@ def test_an_accept_before_the_rulesets_opens_the_plant_and_is_found(site_tree: P
             ],
             "forward rule 10 of `config` jumps for eth1, which is no tunnel",
         ),
+        # The rule for the tunnel's ruleset, for the packets of one source only.
+        (
+            [
+                "set firewall group network-group HUB network 10.40.10.0/24",
+                f"{FORWARD} 200 source group network-group HUB",
+            ],
+            "forward rule 200 of `config` jumps only for the sources of the group HUB",
+        ),
+        # A ruleset that `config` makes, and a jump to it before the one to FROM-VPN.
+        (
+            [
+                "set firewall ipv4 name OPEN default-action accept",
+                f"{FORWARD} 150 action jump",
+                f"{FORWARD} 150 inbound-interface name vti105",
+                f"{FORWARD} 150 jump-target OPEN",
+            ],
+            "ruleset OPEN is bound but not defined",
+        ),
         # The number of the rule that phenix writes for eth1.
         ([f"{FORWARD} 1001 action drop"], "forward rule 1001 of `config` has a number of phenix's own rules"),
         (
@@ -268,7 +286,18 @@ def test_an_accept_before_the_rulesets_opens_the_plant_and_is_found(site_tree: P
             "`delete firewall ipv4 name FROM-VPN default-action` changes the firewall",
         ),
     ],
-    ids=["tunnel", "unknown-word", "jump", "phenix-number", "dnat", "ruleset", "default", "delete"],
+    ids=[
+        "tunnel",
+        "unknown-word",
+        "jump",
+        "narrow-jump",
+        "first-jump",
+        "phenix-number",
+        "dnat",
+        "ruleset",
+        "default",
+        "delete",
+    ],
 )
 def test_a_line_that_can_open_a_path_past_the_rulesets_is_found(
     site_tree: Path, lines: list[str], says: str

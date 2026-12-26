@@ -241,7 +241,8 @@ def _config_lines(cfg: RouterConfig, lines: list[Any]) -> None:
     cfg.config_forward = dict(sorted(cfg.config_forward.items()))
     for rule in cfg.config_forward.values():
         if rule.action == "jump" and rule.interface and rule.jump_target:
-            cfg.config_inbound[rule.interface] = rule.jump_target
+            # The first jump of an interface decides: its ruleset ends with a drop.
+            cfg.config_inbound.setdefault(rule.interface, rule.jump_target)
 
 
 def _forward_line(rule: ForwardRule, words: list[str]) -> None:

@@ -248,7 +248,7 @@ A rule of the forward chain in `config` comes before every ruleset. Thus an
 accept there opens the router, whatever the rulesets say. The simulator walks
 these rules first, so `flows`, `layout`, and the blocked paths of `soh` see an
 open path. The check `rulesets` accepts only two kinds of such a rule: a drop,
-and a jump that sends the packets of a tunnel to a ruleset. It fails on each
+and a jump that sends all packets of a tunnel to a ruleset. It fails on each
 other rule, on a destination NAT, and on a line that changes a ruleset of the
 `acl` block. A conduit that needs such a line must bring its check. An
 example is the destination NAT for the vendor's WireGuard at the head office.

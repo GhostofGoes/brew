@@ -261,7 +261,17 @@ def test_a_rule_to_another_site_that_no_row_has_is_found(site_tree: Path) -> Non
     assert any("cs-fw-edge FROM-CS-PLANT rule 9000" in line and "matches no conduit flow" in line for line in found)
 
 
-@pytest.mark.parametrize("source", [None, {"port": 40000}, {"address": "10.40.10.0/24"}], ids=["none", "port", "network"])
+@pytest.mark.parametrize(
+    "source",
+    [
+        None,
+        {"port": 40000},
+        {"address": "10.40.10.0/24"},
+        {"address": "!10.40.10.10"},
+        {"address": "10.40.10.1-10.40.10.200"},
+    ],
+    ids=["none", "port", "network", "all-but-one", "range"],
+)
 def test_a_rule_between_two_sites_that_names_no_single_source_is_found(
     site_tree: Path, source: dict[str, Any] | None
 ) -> None:
