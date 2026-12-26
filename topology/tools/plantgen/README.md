@@ -3,19 +3,23 @@
 plantgen reads the plant tag database, `topology/plant/plant.yaml`
 ([DESIGN.md §12.6](../../../docs/DESIGN.md#126-plant-tag-database)), validates it with
 Pydantic, assigns every address, and writes the derived files for each topology
-variant under `topology/plant/generated/<variant>/`. The outputs are committed, and
+variant under `topology/plant/generated/<variant>/`. It also writes the files of each
+site of the fleet under `topology/plant/generated/fleet/<code>/`, and the phenix
+topology and workflow of each site ([Sites](#sites)). The outputs are committed, and
 `--check` fails when they are stale.
 
 ```shell
 cd topology/tools/plantgen
-python -m plantgen                    # every variant in plant.yaml (ci, full, lite)
-python -m plantgen --variant full     # one variant
-python -m plantgen --check            # fail if any committed variant is stale
+python -m plantgen                    # every variant in plant.yaml (ci, full, lite), and every site
+python -m plantgen --variant full     # one variant, and no site
+python -m plantgen --site fc          # one site, and no variant
+python -m plantgen --check            # fail if any committed variant or site is stale
 python -m pytest                      # unit and consistency tests
 ```
 
-`--out DIR` writes one variant somewhere else (it needs `--variant`). A run
-deletes every file of the output directory that it does not write, so `DIR` must
+`--out DIR` writes one variant or one site somewhere else (it needs `--variant` or
+`--site`, and not both). The topology and the workflow of a site go to `DIR` too. A
+run deletes every file of the output directory that it does not write, so `DIR` must
 be new, empty, or an earlier plantgen output; plantgen refuses any other.
 
 ## Variants
@@ -28,11 +32,301 @@ be new, empty, or an earlier plantgen output; plantgen refuses any other.
 
 A variant lists its areas, an optional per-area unit allow-list (`units`), its
 federates and hosts, and switches for the `soh`, `wireguard`, and `scorch`
-outputs.
+outputs. `slice: true` marks a variant that keeps only a part of the plant, as `ci`
+does.
+
+## Sites
+
+`topology/plant/sites.yaml` describes the four breweries of the fleet
+([PLANS.md §4.1](../../../docs/multisite/PLANS.md#41-what-each-site-is)). A site
+is the plant of `plant.yaml` with parts left out and with its networks moved.
+For each site, the file gives the areas and the hosts that the site does not
+have. It also gives where the hosts of each VLAN go, the uplinks, the time
+source, and the staff accounts of the site's own jump host (`staff`).
+
+plantgen reads the file on each run (`plantgen/sites.py`) and stops when an
+entry does not fit.
+
+| Check | What it refuses |
+|---|---|
+| Names | An area, a host, a VLAN, or a PLC that `plant.yaml` does not have. A time source or a gateway that the site left out. A site code that is the name of a variant |
+| Addresses | Two hosts with one address after two VLANs merge. The message tells you to give a move a `shift` |
+| Staff accounts | An account that the site has two times. Staff accounts at a site without `dmz-jump` or `ews`, or at a site with the `remote` module, where the jump host is the vendor's |
+| `topology/wan/wan.yaml` | Uplinks that are not the links of the site's edge there, in the same order. A routed network outside the blocks of the site. A different subnet for the LAN that `wan.yaml` puts a host on |
+
+A test makes sure that the file equals the profiles that the
+[site-profiles spike](../../../spikes/site-profiles/README.md) ran.
+
+### The files of a site
+
+plantgen writes the files of each site under `topology/plant/generated/fleet/<code>/`.
+A site has the files that a variant has ([Outputs](#outputs)). In these
+files, `variant` holds the code of the site.
+
+| Site | Hosts | PLCs | Tags | Files | Copies of injected files |
+|---|---:|---:|---:|---:|---:|
+| `fr` | 39 | 5 | 516 | 29 | 10 |
+| `ep` | 34 | 5 | 516 | 29 | 10 |
+| `cs` | 25 | 4 | 458 | 25 | 7 |
+| `fc` | 18 | 3 | 365 | 22 | 2 |
+
+The copies are under `injects/` in the directory of the site
+([The injected files of a site](#the-injected-files-of-a-site)).
+
+Two things differ from the files of a variant:
+
+- A site has no `phenix/helics.yaml`. The fleet has a HELICS broker for each
+  site, and the `helics` app of phenix has one root broker for an experiment.
+  The `cherrymountain` app starts the broker of a site. For this,
+  `phenix/cherrymountain.yaml` of a site has `site`, the code of the site,
+  next to `variant`.
+- A site has `bacnet-writers.json`. The file lists the hosts that can write a
+  BACnet object at the site, each with its address and the reason. A write
+  from a different host is not expected, and the detection content gives an
+  alert for it.
+
+Who can write BACnet follows the hosts of the site, not its code:
+
+| Site | Writers |
+|---|---|
+| `fr`, `ep`, `cs` | The FUXA host of the building (`bas-fuxa`) and the engineering workstation |
+| `fc` | `fc-scada-fuxa`. The site has no `bas-fuxa`, so its one SCADA host operates the building and has `write: true` on those sources |
+
+The same rule on the `full` variant gives the two addresses in the
+hand-written Suricata rules and Zeek script. A test compares them.
+
+`plantgen/fleet.py` builds a plant description of the site from `plant.yaml`
+and the entry of the site. The description has one variant, and the name of
+that variant is the code of the site. Then the steps of a variant run on the
+description: plantgen assigns the addresses, runs the checks, and writes the
+files.
+
+| Step | What `fleet.py` does |
+|---|---|
+| Variant | It starts from the `full` variant. It keeps the hosts and the areas of the site, and the federates of those areas |
+| References | It removes each reference to a host that the site does not have. Examples are a FUXA source, a conduit, and a Wazuh agent |
+| FUXA sources | A site can leave out a FUXA host and keep the devices of that host. The one SCADA host of the site then takes those devices |
+| Clocks | The clocks follow the `time_server` of the site. The edge firewall and the office PC keep `inet-traffic` as their source, with its address in the fleet. The NTP block also lists the sensor, because the app needs every node |
+| Floor | The office and each network with a PLC stay different networks. The gateway of the office network is a firewall. A site description that breaks this rule stops the run |
+| Snapshot | The snapshot keeps the key patterns of the federates that the site runs |
+| Zones | Each interface goes to the VLAN and the subnet that `moves` and `cells` give. A router gets a leg in each new network that it routes. A network with no host goes away |
+| Names | A hostname gets the prefix of the site, and a VLAN alias gets the prefix in capitals. The `10.` blocks of the company and MGMT move by the index of the site |
+| Uplinks | The edge gets one network for each uplink, with its address from `sites.yaml`. The alias and the subnet are those of `topology/wan/wan.yaml`, for example `WAN-SC-FC` |
+
+- The steps change fields, not text. A name that is also a kind keeps its
+  meaning. Examples are the role `ews`, the device type `pv-inverter`, and the
+  HELICS device `bas-vent`.
+- Federate names, HELICS keys, and tag names stay the same at every site. Each
+  site has its own federation.
+- A description (`desc`, the name of a unit, the cause of an alarm) is prose.
+  This is the one place where plantgen replaces hostnames in text.
+- `inet-traffic` is a host of the internet, not of a site. The variant of a
+  site names it under `ntp.external`, and the NTP check then accepts it as a
+  source.
+- A source outside the site carries the address of its server. The ntp app of
+  phenix (`src/go/app/ntp.go`) looks a source up by its hostname. When the
+  topology has no such node, the app gives the client the default source and
+  prints nothing. The office PC then asks a plant host, and the firewall drops the
+  request. With an address, the app uses the address as it is.
+- The address is `198.18.110.11`, the host of the internet in `topology/wan/wan.yaml`.
+  It is not the `203.0.113.10` of `plant.yaml`. In the fleet, that address is
+  the uplink of `fc`. At a site alone, no host answers at the new address.
+- `fr` is the `full` variant with the names of the site. Only the entries of
+  the hosts of the internet are absent. A test compares the two.
+- `fc` has no `bas-fuxa`, and it keeps the building controllers. Thus
+  `fc-scada-fuxa` reads all of their points and writes them. The source has
+  `write: true`. plantgen applies this rule from the hosts of the site, not
+  from its code.
+- `topology/fuxa/build_project.py` builds the FUXA projects of each site from these
+  files ([FUXA README](../../fuxa/README.md#the-projects-of-the-sites)).
+
+A site does not have these parts yet. Later steps of the plan add them:
+
+- The WireGuard block and the SCORCH capture lists. One end of the tunnel is
+  `vendor-ws`, which is a host of the internet.
+- The entries of the hosts of the internet in the app blocks. Examples are
+  the DNP3 client `utility-derms` and each SoH flow that crosses the internet.
+- The flows between sites. An example is the Wazuh agents of `ep`, which
+  report to `fr-wazuh`.
+- The values that differ between sites in the simulation. Examples are the
+  elevation, the weather file, and the tariff.
+
+### The topology file of a site
+
+plantgen writes `topology/phenix-configs/topology-site-<code>.yml` for each site
+(`plantgen/topology.py`). The file has one node for each host of the site. A
+site with `sensor: true` has one more node, the network sensor.
+
+| Site | Nodes | Sensor |
+|---|---:|---|
+| `fr` | 39 | None. The SOC is at this site |
+| `ep` | 35 | In the SOC zone, behind both firewalls |
+| `cs` | 26 | In the plant network |
+| `fc` | 19 | In the plant network |
+
+The source of a node is the node of the same host in `topology-core.yml`,
+`topology-soc.yml`, or `topology-remote-access.yml`. The fields that name a
+host or an address follow the plant description of the site.
+
+| Field of a node | What it becomes |
+|---|---|
+| `general.hostname`, `delay.c2` | The name of the host at the site. A node does not wait for a host that the site does not have |
+| `general.description`, the `description` of an injection | The same text, with the prefix of the site on each hostname |
+| `network.interfaces` | The interfaces of the plant description. A router names them `eth0`, `eth1`, and so on. The gateway is the address of the router of the VLAN |
+| `dns` of an interface | The address of `ot-svc` at the site. At `fc`, which has no `ot-svc`, it is the gateway. The office PC gets none, because its name server is a host of the internet |
+| `network.routes` | The edge firewall and the DMZ hosts get a route to each network behind the OT firewall. The OT firewall gets a default route through the edge. At `fr`, the jump host gets a route to the WireGuard network |
+| `labels` | `zone` is the first network of the host, and a router keeps its label. `site` is the code of the site |
+| `phenix/startup-autotunnel` | The port of the head node moves by 100 for each step of the index of the site. `fr` keeps 11881, and `ep` gets 12081 |
+| `injections` | The injections that the site can have. The files of the vendor's access and of the SOC stay at the head office ([The injected files of a site](#the-injected-files-of-a-site)) |
+| `src` of an injection | The copy of the site, when the file holds a name or an address of the plant. For each other file, no change |
+| `hardware`, `type`, `commands`, the `dst` of an injection | No change |
+
+- The uplinks of the edge are its first interfaces. They have the VLAN alias,
+  the address, and the mask that `topology-wan.yml` gives the same router. A
+  test compares the two files.
+- The sensor has the image `cm-sensor.qc2`, 4 vCPUs, 16 GB, and host number
+  60, as in the site-profiles spike. It injects the first-boot files of
+  `topology/phenix-injects/sensor/`, the capture files of `malcolm` that a sensor also
+  uses, and its own `cm-sensor.env`. It does not inject the
+  Suricata rules and the Zeek script of `malcolm`, because they name Front
+  Range hosts by address. The files go into the first partition of the image.
+- `fr` gets the interfaces, the labels, and the routes that the three modules
+  have today. A test compares them, apart from the WAN side of the edge.
+- Across the four files, no hostname and no address occurs twice. Each VLAN
+  alias has one subnet.
+
+A topology file is not a finished site. The header of each file says so.
+
+- The firewall rulesets are not in the topology file. They are in
+  `topology/phenix-configs/scenario-site-<code>.yml`, for the conduits inside the site
+  and the conduits between two sites. netcheck computes them, and `sync.py`
+  writes the scenario
+  ([netcheck README](../../../tools/netcheck/README.md#a-site-of-the-fleet)).
+- The topology file gives the edge no default route and no route to a
+  different site. The WAN generator writes the WAN side of the edge, and
+  netcheck puts it into the same scenario
+  ([netcheck README](../../../tools/netcheck/README.md#the-wan-side-of-the-edge)).
+
+### The workflow file of a site
+
+plantgen writes `topology/phenix-site-<code>.yml` for each site, next to `phenix.yml`
+(`plantgen/workflow.py`). `phenix workflow apply` takes this file. It names the
+topology and the scenario of the site, and it gives an ID to each VLAN alias
+of the topology file.
+
+The IDs follow the plan of the fleet
+([PLANS.md §3](../../../docs/multisite/PLANS.md#3-what-every-plan-shares)). A site then
+keeps its IDs when the four sites become one experiment.
+
+| VLAN | Its ID | Example |
+|---|---|---|
+| A zone that `phenix.yml` has | The hundred of the site, and the last two digits from `phenix.yml` | `OPS` is 106 there, and `EP-OPS` is 306 |
+| A zone that `phenix.yml` does not have | The hundred of the site, and the number of the zone in the table `OWN_ZONES` (20 and up) | `EP-CTRL-BH` is 320, and `FC-PLANT` is 221 |
+| An access link to an ISP | 500 and up, in the order of the links in `topology/wan/wan.yaml` | `WAN-SC-FR` is 500 |
+
+- The hundred of the first site is 100. Thus `fr` keeps the IDs of
+  `phenix.yml`.
+- The WAN generator pins the access links and one zone of each site too
+  (`tools/wangen`). A test compares each such ID with `phenix-wan.yml`.
+- Each site has its own bridge, for example `cherrymtn-fc`. phenix lets only
+  one stored experiment use a bridge that is not `phenix`.
+- plantgen stops when two aliases get one ID, or when an alias is not a zone
+  of the site and not an access link.
+- The number of a zone in `OWN_ZONES` belongs to the name of the zone. Thus
+  no ID changes when a site gets a zone or loses one. A new zone needs a new
+  entry in the table.
+- The plan of the IDs holds four sites. The index of a site is 0 to 3,
+  because the WAN takes the IDs from 500 up.
+- plantgen compares the IDs of each site with `phenix-wan.yml`. It stops when
+  an ID has two aliases, or when an alias has two IDs.
+
+### The injected files of a site
+
+A node of a site injects the files that the node of the single site injects.
+Most of these files are the same at each site. Some hold an address or a
+hostname of the plant, and a site needs its own copy of them.
+
+Some files belong to a part that only the head office has. `SCOPES` in
+`plantgen/injects.py` holds a decision for each injected file, with its
+reason. plantgen stops at an injection that has no decision.
+
+| Files | Which site injects them | Why |
+|---|---|---|
+| `guacamole/ridgeline.env`, `guacamole/cm_vendor_sql.py`, `ews/70-ews-vendor.sh` | A site with the `remote` module: `fr` | They hold and create the accounts of the technicians of the vendor. The vendor reaches the head office and no other site |
+| `wireguard/` | A site with the `remote` module | The tunnel of the vendor ends at the head office |
+| `malcolm/`, `wazuh/`, the console of the analyst | A site with the `soc` module: `fr` | The fleet has one SOC |
+| `inet-traffic/` | No site | They are the files of a host of the internet |
+| All other files | Each site whose node injects them today | They hold no account and no part of the head office |
+
+`ep` has its own jump host. That host runs the same Guacamole and gets no
+account of the vendor. It has a named account for each entry of `staff` in
+`topology/plant/sites.yaml`: `corp-controls`, the controls engineer of the head office,
+and `ep-maint`, the maintenance lead of the site. The header of
+`topology-site-ep.yml` names them.
+
+The files of the staff accounts are not in the hand-written modules, so
+`SCOPES` has no entry for them. plantgen adds them to the two nodes of a site
+that has `staff` (`injects.staff_injections`):
+
+| Node | File | What it does |
+|---|---|---|
+| `dmz-jump` | `guacamole/cm_staff_sql.py` | `cm-guacamole-start` runs it. Each account gets a Guacamole user with its own TOTP key, and its own copies of the `ews-rdp` and `ews-ssh` connections, with the recording |
+| `ews` | `ews/71-ews-staff.sh` | Each account gets a local account in the group `cm-engineers` |
+| Both | `fleet/<code>/guacamole/staff.env`, mode 0600 | The roster: the accounts, their passwords, and their TOTP keys |
+
+- The vendor's script and the staff's script use one library,
+  `guacamole/cm_guac_accounts.py`, which each jump host gets. Thus a person of
+  the staff gets what a technician of the vendor gets.
+- The passwords and the keys of the committed roster are placeholders.
+  plantgen makes them from the site's code and the account's name, so they do
+  not change between runs. The `cherrymountain` app makes new ones for each
+  experiment (`staffAccounts` in the app block of the site).
+- An account name is a role and not a person. It does not start with
+  `ridgeline-`, which is the prefix that the Wazuh rules for the vendor match.
+
+`plantgen/injects.py` also renders the copies. A copy is the hand-written file
+with a small number of lines set again from the plant description of the
+site. The generator finds each line by its first characters. When the
+hand-written file does not have the line exactly one time, the generator
+stops and names the line.
+
+| File under `topology/phenix-injects/` | What the copy of a site sets |
+|---|---|
+| `vrouter/cm-vyos-config.sh` | The names of the routers of the site, and the address of the time server. The script drops the prefix of the site from the hostname. Then its steps for `fw-edge` and `fw-ot` apply. The copy does not have the two steps for the IPsec of the utility |
+| `bbmd/ot-svc.env`, `bbmd/bas-bbmd.env` | The address of the BBMD, and the table with the addresses of both BBMDs |
+| `ot-svc/dnsmasq-plant.conf` | The address that the name server listens on |
+| `ot-svc/plant.hosts` | The whole file: each address of each node of the site |
+| `ot-svc/60-ot-svc.sh` | The networks of the hosts that take their time from `ot-svc`, and the network of the sensor |
+| `sensor/cm-sensor.env` | The name and the address of the sensor. The address of `malcolm` stays: the fleet has one Malcolm, at the head office. Only a site with a sensor has this copy |
+| `guacamole/cm-guacamole-start`, `guacamole/nginx.conf` | The name and the address of the jump host in its certificate, and the name that its web server answers to |
+| `guacamole/staff.env` | The number of staff accounts, and the lines of each account. Only a site with `staff` has this copy, which is `ep`. The hand-written file lists no account, and no node injects it |
+| `malcolm/cherrymountain.rules`, `malcolm/zeek/cherrymountain.zeek` | The addresses that can write BACnet, from `bacnet-writers.json`. Only a site with the SOC injects these files, which is `fr` |
+
+- plantgen writes a copy only when a node of the site injects the file. `fc`
+  has one router and no `ot-svc`, so it has two copies: the script of the router and
+  the settings of the sensor.
+- The copies go to `topology/plant/generated/fleet/<code>/injects/`. `sync.py` copies
+  them to `topology/phenix-injects/fleet/<code>/`, and the topology file of the site
+  names them there.
+- `python -m plantgen --check` fails when a copy is out of date. A script
+  keeps its permission to run.
+- The syslog target stays `10.40.10.11`, because the fleet has one Wazuh, at
+  `fr`.
+- The two steps for the IPsec of the utility belong to the WAN side of the
+  edge. No scenario of a site gives its edge that IPsec yet, and the step
+  fails on a router that has no such IKE group. The steps come back for `fr`
+  and `ep` when those sites get the tunnel to the utility.
+- At `fr`, the files of the SOC and of the vendor's tunnel are not rendered
+  yet. They still hold the names of the single site. A test in
+  `tools/netcheck/tests/test_site_set.py` lists them.
+- The program ZIP that `ews` gets (`openplc/full/plc-cellar.zip`) holds the
+  addresses of the Front Range remote I/O. A site needs its own build of that
+  ZIP.
 
 ## Outputs
 
-Paths are relative to `topology/plant/generated/<variant>/`. Files marked *ci* exist in
+Paths are relative to `topology/plant/generated/<variant>/`, or to
+`topology/plant/generated/fleet/<code>/` for a site. Files marked *ci* exist in
 every variant; the others only where the variant has such devices or switches
 them on. JSON is indented with two spaces, YAML is block style (prek checks it),
 and every file starts with or carries `generator` and `variant`.
@@ -361,6 +655,9 @@ slice it has:
   `dnp3-master`, `plc` (with `northbound` `modbus`, `opcua`, or `s7comm`),
   `scada` (FUXA, with a `fuxa` source list), and infrastructure roles used for
   NTP and SoH.
+- A `fuxa` source may say `write: true`: that FUXA host may then write the BACnet
+  objects of the device. The BAS front end (`app.role: bas`) writes all of its devices
+  without this key.
 - Alarms may name `suppress`, a bit in the same unit (`XS01.ACTIVE`), area
   (`LINE.XS01.RUN`), or by full name.
 - A `deviation` alarm of a PLC may have an `approach`, in units of its tag: the `delay`
@@ -371,7 +668,8 @@ slice it has:
 - The `range` of a setpoint that an operator writes is what its PLC holds it to. FUXA's
   input boxes take their limits from it, and `sim/tests/test_plc_setpoints.py` compares it
   with the compiled PLC programs.
-- Federate inputs and outputs may be limited to some `variants`.
+- A federate input or output may say `in_slice: false`: a variant with `slice: true`
+  (`ci`) does not get such a key, and every other variant and every site does.
 - `unit_outputs` on a federate publish one value per unit whose `model` is
   listed, for truth no tag carries (a fermenter's fill, its relief-valve vent;
   DESIGN.md 9.5). They follow the variant's unit list.
@@ -382,7 +680,9 @@ slice it has:
   plantgen fails on a `unit_outputs` model no unit uses, on a federate that
   would publish one key twice (a truth output shadowing a device point), and on
   a snapshot pattern that matches no publication.
-- The ntp block may give defaults per host role (`roles`).
+- The ntp block may give defaults per host role (`roles`), and it may name time
+  servers that are not hosts of the variant (`external`), which a client can then use
+  as its source.
 
 ## Checks
 
@@ -404,7 +704,9 @@ variant ([DESIGN.md §17](../../../docs/DESIGN.md#17-testing-and-validation)):
   and every `alarm_rationale` entry is used.
 - No register gaps in any block; ot-sim, modbus_master, modbus_slave, and
   FUXA addresses agree, each re-derived from the rendered files; BACnet
-  instances agree between the app block, the FUXA tags, and the object table.
+  instances agree between the app block, the FUXA tags, and the object table. An alarm
+  that FUXA evaluates has a FUXA host that reads its tag.
 - Interface addresses are inside their VLAN, and unique; NTP sources are
-  servers the client can reach; HELICS lists are closed (every subscription
+  servers the client can reach, and a client of an `external` server needs a routed
+  network; HELICS lists are closed (every subscription
   has a publisher, every field write is accepted by its federate).
