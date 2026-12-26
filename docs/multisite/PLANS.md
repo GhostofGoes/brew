@@ -363,7 +363,8 @@ network is cut, never by a new kind of device.
 - The network is data. With no change to its code, plantgen took one
   firewall, a merged VLAN, a VLAN for each cell, and another address plan.
 
-The four sites: the sizes are from the site-profiles spike.
+The four sites: the sizes are from the site-profiles spike. The plant has more
+tags since then ([the present counts](../../topology/tools/plantgen/README.md#the-files-of-a-site)).
 
 | | `fr` | `ep` | `cs` | `fc` |
 |---|---|---|---|---|
@@ -966,9 +967,12 @@ that test. The image is published since 2026-11-27. That image had Malcolm
 26.10.0. The recipe follows `cm-malcolm`, so a change of its Malcolm version
 needs a new build.
 
-These parts exist since 2026-11-27 (decision S1). Tests ran each script
-against stand-ins for Malcolm's programs. No part ran on a VM, and no part
-ran against Malcolm's own configurator:
+These parts exist since 2026-11-27 (decision S1). Tests run each script
+against stand-ins for Malcolm's programs. The two first-boot scripts,
+`cm-malcolm-provision` and `cm-sensor-provision`, also ran one time against the
+configurator of Malcolm 26.12.1, with stand-ins for Docker and for the change of
+the user. They ended without an error, and Malcolm's files had the expected
+settings. No part ran on a VM, and no Malcolm started with these settings:
 
 - The first-boot files of a sensor, in `topology/phenix-injects/sensor/`. plantgen
   gives them to the sensor of each site, with a `cm-sensor.env` that holds the
@@ -1039,6 +1043,12 @@ These parts do not exist yet:
   script of `malcolm` name Front Range hosts by address. A sensor with a copy
   would raise an alert for each permitted Modbus write of its site. Thus a
   sensor has Malcolm's stock detections only.
+- The way of a site's logs into `wazuh`. No row opens the firewalls for it, and
+  no host of `ep`, `cs`, or `fc` has the settings of a Wazuh agent. `wazuh` takes
+  syslog only from the two firewalls and the `ot-svc` of `fr`
+  (`topology/phenix-injects/wazuh/ossec-extra.conf`). An `ot-svc` does not relay its
+  own sign-ins, because at `fr` its agent sends them. So the `ot-svc` of `ep`
+  and of `cs` needs an agent, or its sign-ins do not reach the SOC.
 - More index space at `malcolm`, which has 24 GB for one site today.
 - The first boot of a sensor on a VM, and a sensor that sends to `malcolm`.
 

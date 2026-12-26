@@ -47,10 +47,11 @@ describes the range and lists what each directory holds.
   them to the images repository: it takes only changes to an image that it
   already has (VyOS, Kali Purple).
 - The Spikes workflow (`.github/workflows/spikes.yml`) boots real VMs and is
-  slow. It runs on a push to `main` that changes `spikes/**`, the WAN generator
-  (`tools/wangen/wangen/**`, `topology/wan/**`), `.github/actions/cm-lab/**`, or the
-  workflow itself, and on request
-  (`workflow_dispatch`, which can select the spikes to run). Put `[skip ci]` in
+  slow. It runs on a push to `main` that changes `spikes/**`,
+  `.github/actions/cm-lab/**`, or the workflow itself, and on request
+  (`workflow_dispatch`, which can select the spikes to run). `wan-bgp-vyos`, which
+  tests the lists of the WAN generator (`tools/wangen`) on routers, and
+  `serial-pr130` run only on request, by name. Put `[skip ci]` in
   the message of a commit to those paths when a run is not wanted.
 - The Images workflow (`.github/workflows/images.yml`) builds the VM images and
   publishes them to GHCR (`ghcr.io/ghostofgoes/brew/<name>.qc2`). A push to

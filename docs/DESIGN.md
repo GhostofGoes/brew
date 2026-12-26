@@ -5405,8 +5405,10 @@ SCORCH run that clears the evidence stores without a restart.
   above. It ends with 0 when each of them has started its federate; the values move some
   seconds later. A SCORCH run does the same with a `cc` step on
   sim-ctl. Do not start the broker by hand, and do not use
-  `90-helics-broker.sh` for it. A stop and a new start of the experiment also gives a
-  fresh plant, and a fresh range with it: the evidence stores start empty.
+  `90-helics-broker.sh` for it (at a site of the fleet, where the `cherrymountain` app
+  starts the first broker, `55-cm-helics-broker.sh`). A stop and a new start of the
+  experiment also gives a fresh plant, and a fresh range with it: the evidence stores
+  start empty.
 
   For `--fresh`, end the brew day first. On the Batch view, press
   **Abort** if a batch runs, and wait for *Aborted*. Then press **Reset**, which also
@@ -5975,8 +5977,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   (`tests/integration/dry_run.sh`): phenix checks and stores every config, and every
   app runs its stages, but no VM starts. It runs when the topology, an app, or the pin
   of phenix-apps changes. The Spikes workflow runs the VM spikes on
-  GitHub-hosted runners with KVM, on a push that changes `spikes/` or the WAN
-  generator, or by hand
+  GitHub-hosted runners with KVM, on a push to `main` that changes `spikes/`, or by
+  hand; the spike of the fleet's WAN on VyOS runs only by hand, by name
   ([spikes/README.md](../spikes/README.md)). The Images workflow builds the VM
   images on the same runners and publishes them to GHCR, on a push to `main`
   that changes an image config, one time each month, or by hand; a pull request

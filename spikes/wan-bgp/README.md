@@ -442,9 +442,10 @@ is the backup tunnel, over Tumbleweed. A host sits behind each edge.
 
 ### Steps
 
-Run the workflow by hand with `spikes` set to `wan-bgp-vyos`. A push to
-`main` that touches `spikes/` also runs the workflow, with the
-other spikes. Each job uploads `evidence-wan-bgp-vyos-<tunnel>`.
+Run the workflow by hand with `spikes` set to `wan-bgp-vyos`, and with
+`phenix-ref` set to `afbcba70f488e222f0236114d162bbb526051784`. That is the
+commit of the fork that the patch fits. A push does not run this spike. Each job
+uploads `evidence-wan-bgp-vyos-<tunnel>`.
 
 What a run checks, in order: phenix rendered each list after its own
 configuration and before the commit. Each router committed its list at first

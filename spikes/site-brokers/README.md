@@ -8,9 +8,11 @@ reach each other? What must change in the range?
 
 Status: Changes 1 to 4 of [the list below](#what-the-range-must-change) are in
 the range now, for a site that runs alone. The `cherrymountain` app is in `apps/` of
-this repository. It takes the files of the site that its `site` key names, and it puts
-`cm-helics-broker.service` on the `sim-ctl` of the site. The scenario of a site has no
-`helics` app. No site ran on a VM.
+this repository. It takes the files of the site that its `site` key names. Its startup hook
+`55-cm-helics-broker.sh` starts the first broker on the `sim-ctl` of the site, and
+`cm-federation` starts each later one
+([DESIGN.md §15.9](../../docs/DESIGN.md#159-operations)). So the broker is not the unit
+that change 1 names. The scenario of a site has no `helics` app. No site ran on a VM.
 
 A spike is a small test that answers a design question. This spike answers the
 question that section 4.7 of [PLANS.md](../../docs/multisite/PLANS.md) leaves
@@ -259,8 +261,8 @@ The smallest set of changes:
 - `sim/cherrymountain_sim` needs no change for the brokers.
 - A broker key for each site is optional. It needs `--brokerkey` in the broker
   unit and `HELICS_BROKER_KEY` in `/etc/default/cm-federate-<name>`.
-- Change 5 also applied to the single-site range. There, `cm-federation` on
-  `sim-ctl` now forms the federation again
+- Change 5 also applied to the single-site range. Now `cm-federation` on
+  `sim-ctl` forms the federation again, there and at a site
   ([DESIGN.md §15.9](../../docs/DESIGN.md#159-operations)).
 
 ### What the kit did not test
