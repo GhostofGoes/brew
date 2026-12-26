@@ -143,7 +143,8 @@ def with_count(argv: list[str], count: int) -> list[str]:
 
 
 class Broker:
-    """The root broker. The helics app's startup script starts the first one; this
+    """The root broker. A startup script starts the first one (the helics app's, or at a
+    site of the fleet the cherrymountain app's 55-cm-helics-broker.sh); this
     starts every later one with the same command."""
 
     def __init__(self, port: int) -> None:
@@ -305,7 +306,7 @@ class Coordinator:
         said = 0.0
         while not self.broker.find():
             if self.note is not None and self.note.is_file():
-                # It ended while this service was down, and the helics app's script
+                # It ended while this service was down, and the startup script
                 # starts one only when sim-ctl starts.
                 self.broker.argv = decode(self.note.read_bytes())["argv"]
                 self.problem("the broker ended")

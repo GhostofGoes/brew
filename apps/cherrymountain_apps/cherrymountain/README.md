@@ -50,7 +50,7 @@ rest of the repository:
 | Input | Used for |
 |---|---|
 | `plant/plant.yaml` (through `tools/plantgen`) | Hosts, interfaces, roles, federates, northbound protocols |
-| `plant/generated/<variant>/` | `helics.json`, `openplc/<plc>/modbus_*.json`, `tags.json`, `registers.json` |
+| `plant/generated/<variant>/` (a site of the fleet: `plant/generated/fleet/<site>/`) | `helics.json`, `openplc/<plc>/modbus_*.json`, `tags.json`, `registers.json` |
 | `phenix-injects/openplc/<program>.zip` (ci), `phenix-injects/openplc/<variant>/<program>.zip` (full, lite) | The program ZIPs that `plc/plc-cellar/build_zip.sh` and `plc/common/build_zip.sh` build (Git LFS; a pointer file fails pre-start with a message that says to run `git lfs pull`) |
 | `fuxa/build_project.py` (with `recipes/fire-of-the-phenix.json` and `phenix-injects/brand/tokens.json`) | The FUXA project of each FUXA host (scada-fuxa, and bas-fuxa in full and lite), built for the variant. The builder takes the batch engine's parameters from the recipe and the frame's colors from the tokens |
 | `phenix-injects/openplc/`, `phenix-injects/fuxa/` | The provisioning scripts and units, injected as they are |
@@ -65,7 +65,8 @@ App block:
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `variant` | name | required | plant.yaml variant (`ci`, `lite`, `full`) |
+| `variant` | name | required | plant.yaml variant (`ci`, `lite`, `full`). For a site of the fleet, the site's code |
+| `site` | two letters | none | The code of one site of the fleet, from `plant/sites.yaml` ([A site of the fleet](#a-site-of-the-fleet)). Without it the experiment is the single site |
 | `sourceDir` | absolute path | `/phenix/topologies/cherrymountain-brewery` | The topology directory (`topology/` of this repository) |
 | `simCtl.hostname` | hostname | `sim-ctl` | HELICS root broker and event API host |
 | `simCtl.eventPort` | port | `8081` | Event API port inside sim-ctl. The weather federate serves it on plant.yaml's `federate_sim.weather.event_api_port`, and configure fails when the two differ. sim-ctl's autotunnel entry (`18080:8081` in `topology-core.yml`) and plantevent's `sim_ctl.port` need the same port. Not 8080: the HELICS broker's web server listens there |
@@ -93,6 +94,7 @@ App block:
 | `verify.timeout`, `verify.clientGrace` | seconds | `15`, `5` | Per-check timeouts in post-start and running |
 | `verify.recheck` | `unprovisioned` or `all` | `unprovisioned` | Which hosts `running` asks again. By default a host is not asked again once it is `provisioned` (the state is then kept until the next start), so a settled plant gets no cc commands from this app. `all` asks every host on every pass. State of health is the check for a service that stops later |
 | `vendorTechnicians` | list of short names | `[akim, jdiaz]` | Ridgeline's technicians: each gets a named Guacamole account (`ridgeline-<name>`) with its own TOTP key and its own EWS account (DESIGN.md 13). The first is the one vendor-ws's scripted session signs in as |
+| `staffAccounts` | list of account names | `[]` | The company's own staff at the jump host of a site that the vendor does not reach, for example `[corp-controls, ep-maint]`. The generated scenario of such a site sets the list from `plant/sites.yaml` (`staff`). Each account gets a Guacamole password, a TOTP key, and an EWS password for the experiment. A name must not start with `ridgeline-` |
 | `exportOnCleanup` | bool | `true` | Run the cleanup exports |
 
 Host metadata, selected by `type`:
@@ -120,6 +122,44 @@ dropped ([DESIGN.md 10.1](../../../docs/DESIGN.md#101-zones-and-conduits-purdue-
 phenix does not rename a guest's NICs, so the hook runs after
 `3_interfaces-start.sh`, finds the device that holds the MGMT address, and
 passes its name to the ruleset (`nft -D mgmt_if=<device>`).
+
+## A site of the fleet
+
+The fleet has four breweries. Each one is a site with generated files of its own
+(`plant/sites.yaml`), and its scenario sets `site` in the app block. The key changes
+four things:
+
+| Part | Without `site` | With `site: fc` |
+|---|---|---|
+| Generated files | `plant/generated/<variant>/` | `plant/generated/fleet/fc/` |
+| The plant | plant.yaml, expanded for the variant | plant.yaml, expanded for the site by plantgen (`fleet.expand_site`). The hosts have the site's names and addresses |
+| Default hostnames | `sim-ctl`, `wazuh`, `scada-fuxa`, `ews` | `fc-sim-ctl`, `fc-wazuh`, `fc-scada-fuxa`, `fc-ews` |
+| HELICS broker | The phenix `helics` app starts the first root broker | This app injects `55-cm-helics-broker.sh` on the site's sim-ctl, which starts it |
+
+- A default hostname gets the prefix only where the scenario gives no name. A name in
+  the scenario stays as it is.
+- A site does not need every kind of host. `fc` has one SCADA host and no workstation,
+  no jump host, and no Wazuh. The app then renders nothing for those.
+- A site has no program ZIPs of its own. Its PLC runs the ZIP of the `full` variant,
+  under the name without the prefix (`fc-plc-cellar` runs `plc-cellar`), and the boot
+  script replaces the plugin configuration in the ZIP with the site's.
+- `fuxa/build_project.py` builds the FUXA project of a site from the site's tag lists.
+
+The broker of a site: the fleet has one broker for each site, and the `helics` app has
+one root broker for an experiment. So a site's scenario has no `helics` block, and
+configure stops when it finds one, because two brokers on one host fail without a
+message.
+
+- The hook runs `helics_broker --name <host> --local_interface <MGMT address>
+  -f<count> --ipv4`. The count is `federate_count` in the site's `helics.json`.
+- The broker listens on its host's MGMT address only, so a federate of another site
+  cannot join it by accident.
+- A site has no `5-wait-broker.sh` of the `helics` app. The federates wait for the
+  coordinator on the site's sim-ctl, and the coordinator waits for the broker.
+- The hook starts the first broker only. The coordinator (`cm-federation`) starts each
+  later one with the same command, as in the single site
+  ([DESIGN.md 15.9](../../../docs/DESIGN.md#159-operations)). So the broker is no
+  systemd unit: systemd would start a second one next to the coordinator's.
 
 ## Example
 
@@ -231,6 +271,14 @@ hand-edited `secrets.json` (delete the key to regenerate).
   vendor.json`, 0600) is rendered for every node the
   topology gives it (dmz-jump, ews, vendor-ws) and replaces the committed
   copy, so the three always agree and change with each experiment.
+- **Staff accounts.** `staff.env` is rendered for every node the topology of a site
+  gives it (the site's `dmz-jump` and `ews`). For each account of `staffAccounts` it
+  holds the Guacamole password, the TOTP key, and the EWS password. A person types the
+  two passwords, so they have letters and digits only. The values are kept in
+  `<experiment dir>/cherrymountain/staff.json` (0600). The rendered file replaces the
+  site's committed copy, whose values are placeholders that everyone can read.
+  pre-start fails when nodes take the file and `staffAccounts` is empty, and when
+  `staffAccounts` names accounts and no node takes the file.
 - **FUXA accounts.** Both FUXA hosts get two accounts. `admin` is the editor
   account (`fuxaPassword`). `operator` (`fuxaOperatorPassword`) is in FUXA's
   Operator group (`groups: 2`): it may write tags from a view and acknowledge
@@ -270,6 +318,31 @@ hand-edited `secrets.json` (delete the key to regenerate).
   as before. The VMs keep a root-only copy either way
   (`/var/lib/cm-malcolm/admin-password`, `/var/lib/cm-wazuh/passwords.txt`), so
   the console path still works.
+- **Network sensors.** An experiment can have Malcolm and network sensors (the nodes
+  the topology gives `cm-sensor-provision`). The app then makes what the two sides
+  share, so nobody has to run Malcolm's interactive transfer (`scripts/auth_setup`,
+  `scripts/transfer_certs`):
+  - `CM_SENSOR_PASSWORD`: the password of the account `sensor` at Malcolm. A sensor's
+    Arkime writes its sessions to Malcolm's OpenSearch with it (9200/tcp). It is 24
+    letters and digits.
+  - `CM_ARKIME_SECRET`: the secret with which Malcolm's Arkime and each sensor's Arkime
+    sign their requests (8005/tcp). It is 32 letters and digits.
+  - A certificate authority, a server certificate for Malcolm's Logstash, and one
+    client certificate that every sensor's Filebeat uses (5044/tcp). The keys are RSA
+    with 3072 bits in PKCS #8, and the certificates are good for ten years.
+
+  Malcolm gets the two values in `/etc/default/cm-malcolm-credentials`, and `ca.crt`,
+  `server.crt`, `server.key`, `client.crt`, and `client.key` in
+  `/etc/cherrymountain/sensor-tls/`. Each sensor gets the two values in
+  `/etc/default/cm-sensor-credentials`, and `ca.crt`, `client.crt`, and `client.key` in
+  the same directory. Every file is 0600. The values are kept in
+  `<experiment dir>/cherrymountain/sensors.json` and the certificates, with the
+  authority's key, in `<experiment dir>/cherrymountain/sensor-tls/` (all 0600), so a
+  restart renders the same ones.
+
+  The experiment of one site has Malcolm (the head office) or a sensor (any other
+  site), not both. The app then renders none of these files: Malcolm opens no port for
+  a sensor, and a sensor's first-boot script leaves it idle.
 - **WireGuard.** With `wireguardKeys: generate`, the app replaces each
   `wireguard` host's private key with one kept in
   `<experiment dir>/cherrymountain/wireguard.json` (0600) and rewrites every
@@ -459,6 +532,9 @@ the real plantgen output, program ZIP, and FUXA builder from this repository.
 `test_chain.py` runs the real phenix user apps of each variant's scenario
 (`ot-sim`, this app, `helics`, `protonuke`, `wireguard`) in scenario order, as
 phenix does, through configure and two starts.
+`test_sites.py` and `test_sensors.py` run the app on the four sites of the fleet. They
+build the experiment of a site from its generated workflow, topology, and scenario, so
+there is no recorded copy to keep current.
 `fixtures/debug_map-plc-cellar.json` is the strucpp (`c66424cd`) debug map of
 the committed ci program of plc-cellar. `plc/plc-cellar/build_zip.sh` writes it,
 and it tests the OPC UA config.

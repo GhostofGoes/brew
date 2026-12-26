@@ -18,6 +18,8 @@ license = {text = "AGPL-3.0-only"}
 # phenix-apps dependencies, listed for a standalone install.
 dependencies = [
     "phenix-apps>=2026.10.30",
+    # credentials.sensor_certificates. In phenix's image it comes with paramiko.
+    "cryptography>=42",
     "Mako>=1.3.10",
     # validate_by_alias and validate_by_name (metadata.py) are new in 2.11.
     "pydantic>=2.11",

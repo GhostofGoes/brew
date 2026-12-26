@@ -1,7 +1,8 @@
 #!/bin/bash
 # phenix startup hook on a sim-* node (cherrymountain app). Startup scripts run
 # in name order, so 5-wait-broker.sh (added by the helics app) has already
-# waited for sim-ctl. Starts one cm-federate@<name> unit per line of
+# waited for sim-ctl. A site of the fleet has no helics app; there the unit's
+# cm-federation does all the waiting. Starts one cm-federate@<name> unit per line of
 # /etc/cherrymountain/federates. --no-block: this runs inside phenix.service.
 set -euo pipefail
 

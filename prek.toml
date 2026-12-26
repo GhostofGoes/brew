@@ -277,6 +277,7 @@ entry = "ty check --no-progress"
 additional_dependencies = [
     "ty==1.1.0",
     "bacpypes3==0.1.1",
+    "cryptography==51.0.1",
     "helics==3.6.1",
     "jsonschema==4.26.0",
     "Mako==1.4.3",
@@ -591,6 +592,8 @@ additional_dependencies = [
     "requests==2.34.2",
     "pytest==9.2.0",
     "pytest-mock==3.17.0",
+    # The app's test_sensors.py reads the certificates that the app makes.
+    "cryptography==51.0.1",
 ]
 files = '^(apps/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|phenix-injects/|plant/|fuxa/|recipes/|tools/plantgen/)|plc/|brand/|images/cm-(openplc|sim)\.yml|sim/cherrymountain_sim/|prek\.toml$|USER_GUIDE\.md$|tests/integration/)'
 pass_filenames = false

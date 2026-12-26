@@ -3,7 +3,8 @@ Description=CherryMountain HELICS federation coordinator
 Documentation=file:///usr/local/bin/cm-federation
 # phenix startup scripts, not systemd, configure the network. It listens on every
 # address of sim-ctl (the MGMT policy says who reaches it), and waits for the root
-# broker, which the helics app's startup script starts later.
+# broker, which a startup script starts later (the helics app's, or at a site of the
+# fleet 55-cm-helics-broker.sh).
 After=network.target
 # The members wait for it, so never give up.
 StartLimitIntervalSec=0
@@ -24,8 +25,8 @@ StateDirectory=cm-federation
 RuntimeDirectory=cm-federation
 RuntimeDirectoryPreserve=yes
 
-# Hardening. It runs as root: it ends the broker, which the helics app's script starts
-# as root, and starts the next one with the same command, whose log is
+# Hardening. It runs as root: it ends the broker, which a startup script starts as root,
+# and starts the next one with the same command, whose log is
 # /var/log/helics-root-broker.log. The broker gets this sandbox too, so what HELICS and
 # its ZeroMQ need is open (cm-federate@.service has the reasons).
 #   - CAP_KILL and CAP_SYS_PTRACE: end the broker, and find it by its port (the open

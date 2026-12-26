@@ -147,7 +147,7 @@ def _variant(site: SiteSpec, doc: PlantFile) -> VariantSpec:
     variant.scorch = False
     # The fleet has a HELICS broker for each site (PLANS.md, decision D8), and
     # the phenix helics app has one root broker for an experiment. So a site's
-    # scenario has no helics app: the cherrymountain app renders a broker unit
+    # scenario has no helics app: the cherrymountain app starts the broker
     # on the site's sim-ctl (its `site` key, `apps.cherrymountain_app`).
     variant.helics.app_block = False
     # The app makes the passwords and the TOTP keys of the staff accounts for

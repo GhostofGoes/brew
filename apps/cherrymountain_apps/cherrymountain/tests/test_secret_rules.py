@@ -21,12 +21,12 @@ from cherrymountain_apps.cherrymountain.metadata import (
 )
 from cherrymountain_apps.cherrymountain.tests.conftest import RunApp
 
-VENDOR_SQL: Path = (
+ACCOUNTS: Path = (
     Path(__file__).resolve().parents[4]
     / "topology"
     / "phenix-injects"
     / "guacamole"
-    / "cm_vendor_sql.py"
+    / "cm_guac_accounts.py"
 )
 
 
@@ -54,10 +54,10 @@ def test_a_value_its_service_refuses_is_refused_at_configure(
         assert value not in error["msg"]
 
 
-def test_the_vendor_rules_are_the_ones_of_the_script_on_the_vm() -> None:
+def test_the_vendor_rules_are_the_ones_of_the_module_on_the_vm() -> None:
     patterns = dict(
         re.findall(
-            r'^(Password|Base32) = .*pattern=r"([^"]+)"', VENDOR_SQL.read_text(), re.MULTILINE
+            r'^(Password|Base32) = .*pattern=r"([^"]+)"', ACCOUNTS.read_text(), re.MULTILINE
         )
     )
     assert patterns == {"Password": VENDOR_PASSWORD.pattern, "Base32": VENDOR_TOTP.pattern}
