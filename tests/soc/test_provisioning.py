@@ -407,6 +407,23 @@ def test_malcolm_bind_mount_directories_are_created() -> None:
         assert source in made, f"./{source} ({service}) is not created before compose up"
 
 
+def test_arkimes_wise_settings_are_made(tmp_path: Path) -> None:
+    """The compose file binds arkime/etc/wise.ini with create_host_path: false, and the
+    checkout holds only its example: only Malcolm's own auth_setup and start copy it."""
+    line = re.search(r"^\[ -f arkime/etc/wise\.ini \].*$", provision(), re.MULTILINE)
+    assert line is not None
+    etc = tmp_path / "arkime" / "etc"
+    etc.mkdir(parents=True)
+    (etc / "wise.ini.example").write_text("[wiseService]\n", encoding="utf-8")
+    run = ["bash", "-c", 'set -euo pipefail\nas_malcolm() { "$@"; }\n' + line.group(0)]
+    subprocess.run(run, cwd=tmp_path, check=True, timeout=30)
+    assert (etc / "wise.ini").read_text(encoding="utf-8") == "[wiseService]\n"
+    # A second run keeps what somebody changed.
+    (etc / "wise.ini").write_text("[changed]\n", encoding="utf-8")
+    subprocess.run(run, cwd=tmp_path, check=True, timeout=30)
+    assert (etc / "wise.ini").read_text(encoding="utf-8") == "[changed]\n"
+
+
 def test_malcolm_start_retries_until_provisioned(tmp_path: Path) -> None:
     unit = (MALCOLM / "cm-malcolm.service").read_text()
     assert not re.search(r"^ConditionPathExists=", unit, re.MULTILINE)

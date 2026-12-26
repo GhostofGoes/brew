@@ -180,6 +180,8 @@ PATH="$WORK-mvenv/bin:$PATH" timeout 300 ./scripts/configure --auth --non-intera
 rm -f "$AUTH"
 check "the configurator produced the credentials and certificates" "$([ -s .opensearch.primary.curlrc ] && echo true || echo false)" "$(tail -3 "$EV/auth_setup.out")"
 touch htadmin/metadata nginx/htpasswd nginx/nginx_ldap.conf .opensearch.secondary.curlrc
+# Arkime's container binds this file. Only Malcolm's own auth_setup and start make it.
+cp -n arkime/etc/wise.ini.example arkime/etc/wise.ini
 mkdir -p opensearch pcap/upload pcap/processed zeek-logs/upload zeek-logs/processed zeek-logs/current zeek-logs/extract_files zeek-logs/live suricata-logs
 timeout 300 docker run --rm -v "$PWD/opensearch:/out" --user root --entrypoint bash \
   "ghcr.io/idaholab/malcolm/opensearch:$IMAGE_TAG" -c \

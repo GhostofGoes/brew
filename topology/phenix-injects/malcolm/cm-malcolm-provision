@@ -196,6 +196,9 @@ as_malcolm env "PATH=${VENV}/bin:${PATH}" ./scripts/configure --auth --non-inter
 rm -f "$auth_settings"
 grep -q '^malcolm:' nginx/htpasswd || { log "FAIL: Malcolm's configurator did not write the web account"; exit 1; }
 as_malcolm touch htadmin/metadata nginx/nginx_ldap.conf .opensearch.secondary.curlrc
+# Only scripts/control.py makes this file (checkWiseFile), and the range calls neither its
+# auth_setup nor its start. The compose file binds it, so Arkime does not start without it.
+[ -f arkime/etc/wise.ini ] || as_malcolm cp arkime/etc/wise.ini.example arkime/etc/wise.ini
 # Starting a subset of the services leaves the OpenSearch keystore uncreated. The image is
 # the one that the checkout's compose file starts, which the VM image holds; a release
 # named here would be a second one to move, and the VM cannot pull another.
