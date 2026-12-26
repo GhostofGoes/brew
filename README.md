@@ -186,7 +186,7 @@ needs from here. The repository holds these parts:
 | Branch | Contents |
 |---|---|
 | `main` | The single-site range, in its ci, lite, and full variants, and the parts of the multi-site variant that exist: four breweries and a head office, which a VPN over a mock internet joins. The multi-site variant is in progress, and [docs/multisite/PLANS.md](docs/multisite/PLANS.md) has the plan |
-| [`feat-luanti-world`](https://github.com/GhostofGoes/brew/tree/feat-luanti-world) | The range and its multi-site variant, and a [Luanti](https://www.luanti.org/) world that follows the frames of cm-viz (`luanti/`, and the spike before it in `spikes/luanti-world/`) |
+| [`feat-luanti-world`](https://github.com/GhostofGoes/brew/tree/feat-luanti-world) | The range and its multi-site variant, and a [Luanti](https://www.luanti.org/) world that follows the frames of cm-viz, with a launcher that coworkers join (`luanti/`, and the spike before it in `spikes/luanti-world/`) |
 
 ### Companion repositories
 
@@ -1243,6 +1243,7 @@ the scenario beside them.
 | `tests/otsim/` | ot-sim's I/O module with the image's patch under a real HELICS broker: how it leaves a federation, how it comes back, and what it does with values that nobody sends |
 | `brand/` | The brewery's mark, colors (`tokens.json`), and wallpaper, with the rules for using them ([README](brand/README.md)); `sync.py` copies them to every screen, and `tests/brand/` checks the scripts that apply them |
 | `viz/` | `cherrymountain_viz`: cm-viz, the white cell's 3D view of ground truth (three.js, vendored), with tests ([README](viz/README.md)) |
+| `luanti/` | The plant as a [Luanti](https://www.luanti.org/) world that the white cell and guests join from their own computers. It reads cm-viz's frames and has a console that posts events. `cm-luanti.sh up` starts it on the phenix host ([guide](luanti/GUIDE.md), [README](luanti/README.md)) |
 | `docs/DESIGN.md` | The design: the plant, the models, the network, the control system, the phenix integration, testing, and references. Its Status section is the authoritative status |
 | `docs/FUTURE_WORK.md` | Everything that is planned or considered and not done |
 | `docs/multisite/` | [PLANS.md](docs/multisite/PLANS.md), the plan and the decisions of the multi-site variant, and [REGIONS.md](docs/multisite/REGIONS.md), the utilities and the rules of its four places |

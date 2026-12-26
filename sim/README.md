@@ -228,8 +228,10 @@ than 0 and at most 86,400):
 | `refrigerant-leak` | `action`: `leak` (default), `repair`, or `recharge`; `rate`: `low`, `medium` (default), `high` | utilities |
 | `cip-panel` | `circuit`: `bh`, `fv101` to `fv104`, `bbt201`, `bbt202`, or `none` (default for a direct POST; the `plantevent` component requires it) | utilities |
 | `co2-release` | `fv` (required: a fermenter or bright tank of the variant, for example `FV-102`; case and hyphen do not matter); `rate`: `low`, `medium`, `high` (default; 2, 10, 40 g/s); `duration` (default 600) | cellar |
+| `spunding-fault` | `fv`: `FV-101` to `FV-104` (required). `action`: `fail` (default) or `clear`. `psig` 0-45 (default 30): the pressure that the stuck spunding valve holds, whatever the PLC writes | cellar |
 | `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required); `rate` as above; `duration` (default 600). `high` is 200 g/s at `filler`, where the leak is a broken 3/4 in branch. At `high`, `tank` and `draft` reach the supply shutoff at 30,000 ppm within about three minutes, and `filler`, in the large packaging hall, after about 19: give it a `duration` of 1800. A `low` leak stays in tier 1 (DESIGN.md §6.7) | building |
 | `gas-detection` | `action`: `fail` (default) or `restore` the panel; `battery-fail` or `battery-restore` its standby battery. With a dead battery nothing happens until EP-1 is lost: then both relays drop, and the CO₂ supply shutoff latches. A new battery starts empty and charges at half the rate it runs down | building |
+| `purge-fans` | `action`: `on`, `off`, or `auto` (required). The hand-off-auto switch of both purge fans: `on` and `off` override bas-vent's command, and `auto` gives it back | building |
 | `jam` | `machine`: `rinser`, `filler`, `coder`, `labeler` (default), `packer`, `kegger` (`capper` and `depalletizer` are accepted as names for the filler and the rinser); `duration` (default 300) | packaging |
 | `weather-step` | `delta_f` -60 to 60 (required); `duration` (default 0: hold until the next step) | weather |
 

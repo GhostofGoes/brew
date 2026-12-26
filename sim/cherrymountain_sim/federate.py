@@ -84,6 +84,9 @@ AUTO_FEED_MIN_PCT: float = 5.0
 #: level, %: above the one at which its outlet shuts, so a tank whose beer is used up
 #: always reads empty.
 BEER_LOW_PCT: float = 6.0
+#: Where a ``spunding-fault`` sticks a spunding valve by default, psig: twice the
+#: 15 psig MAWP, so the relief valve has to lift.
+SPUNDING_FAULT_PSIG: float = 30.0
 #: The stone closes this far above the target's equilibrium head pressure at
 #: the temperature setpoint (not the measured temperature, which swings with
 #: the glycol hysteresis), so gas that does not dissolve does not build up (psi).
@@ -643,8 +646,18 @@ class CellarFederate(Federate):
             raise KeyError(f"no writable point {device}.{point}")
 
     def on_event(self, event: ScenarioEvent) -> None:
-        """``co2-release``: a leak at a fermenter or bright tank (DESIGN.md §15.6)."""
+        """``co2-release``: a leak at a fermenter or bright tank (DESIGN.md §15.6).
+        ``spunding-fault``: a fermenter's spunding valve sticks at ``psig``
+        (``action: fail``, the default) or is freed (``action: clear``)."""
         super().on_event(event)
+        if event.type == "spunding-fault":
+            unit = str(event.params.get("fv", "FV-102")).replace("-", "")
+            fv = self.cellar.fermenters[unit]
+            if event.params.get("action", "fail") == "clear":
+                fv.spund_fault_psia = None
+            else:
+                psig = float(event.params.get("psig", SPUNDING_FAULT_PSIG))
+                fv.spund_fault_psia = self.cellar.env.ambient_psia + psig
         if event.type == "co2-release":
             unit = str(event.params.get("fv", "FV-102")).replace("-", "").upper()
             if unit not in self.cellar.fermenters and unit not in self.cellar.bbts:

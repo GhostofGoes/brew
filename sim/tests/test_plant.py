@@ -611,6 +611,8 @@ def test_every_event_is_recorded_by_all_who_take_part(full: HelicsConfig) -> Non
     needed: dict[str, dict[str, object]] = {
         "utility-breaker": {"action": "open"},
         "co2-release": {"fv": "FV-102"},
+        "spunding-fault": {"fv": "FV-102"},
+        "purge-fans": {"action": "on"},
         "weather-step": {"delta_f": 10},
         "co2-leak": {"zone": "tank"},
         "withdraw-batch": {"batch_id": "B-1"},

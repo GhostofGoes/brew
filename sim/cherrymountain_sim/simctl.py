@@ -57,11 +57,13 @@ EVENT_TARGETS: dict[str, str] = {
     "genset-exercise": "power",
     "chiller-fault": "utilities",
     "co2-release": "cellar",
+    "spunding-fault": "cellar",
     "jam": "packaging",
     "weather-step": "weather",
     "cip-panel": "utilities",
     "co2-leak": "building",
     "gas-detection": "building",
+    "purge-fans": "building",
     "refrigerant-leak": "utilities",
     "bess-thermal": "power",
 }
@@ -73,14 +75,19 @@ EVENT_PARAMS: dict[str, frozenset[str]] = {
     "genset-exercise": frozenset({"action", "load_bank_kw", "duration"}),
     "chiller-fault": frozenset({"action", "compressor"}),
     "co2-release": frozenset({"fv", "rate", "duration"}),
+    "spunding-fault": frozenset({"fv", "action", "psig"}),
     "jam": frozenset({"machine", "duration"}),
     "weather-step": frozenset({"delta_f", "duration"}),
     "cip-panel": frozenset({"circuit"}),
     "co2-leak": frozenset({"zone", "rate", "duration"}),
     "gas-detection": frozenset({"action"}),
+    "purge-fans": frozenset({"action"}),
     "refrigerant-leak": frozenset({"action", "rate"}),
     "bess-thermal": frozenset({"action"}),
 }
+#: Every kind also takes ``source``: who sent the event (``luanti:<player>``, for
+#: example), kept with it in the history. The plant does not use it.
+SOURCE_MAX: int = 64
 #: The circuits of the CIP panel (utilities.CIP_ROUTES) and "none".
 CIP_CIRCUITS: tuple[str, ...] = (
     "bh",
@@ -113,6 +120,10 @@ JAM_MACHINES: tuple[str, ...] = (
 )
 #: The genset's nameplate, the most a load bank may add (DESIGN.md §7.1).
 GENSET_RATED_KW: float = 100.0
+#: The fermenters a ``spunding-fault`` can name (plant.yaml, DESIGN.md §6.3).
+FERMENTERS: tuple[str, ...] = ("FV-101", "FV-102", "FV-103", "FV-104")
+#: Highest pressure a stuck spunding valve may hold, psig: three times the 15 psig MAWP.
+SPUNDING_FAULT_MAX_PSIG: float = 45.0
 #: Most events the history keeps.
 HISTORY: int = 500
 #: Largest request body accepted, bytes.
@@ -181,7 +192,9 @@ class EventRequest(BaseModel):
                 f"unknown event {self.event!r}; know {sorted(EVENT_TARGETS)}"
             )
         p = self.params
-        takes = EVENT_PARAMS[self.event]
+        takes = EVENT_PARAMS[self.event] | {"source"}
+        if "source" in p and (not isinstance(p["source"], str) or not 0 < len(p["source"]) <= SOURCE_MAX):
+            raise ValueError(f"source is a name of 1 to {SOURCE_MAX} characters")
         if unknown := sorted(set(p) - takes):
             raise ValueError(
                 f"{self.event} does not take {', '.join(unknown)}; it takes {', '.join(sorted(takes))}"
@@ -225,6 +238,23 @@ class EventRequest(BaseModel):
                 if p.get("rate", "high") not in ("low", "medium", "high"):
                     raise ValueError("co2-leak rate is low, medium, or high")
                 _check_duration(p, "co2-leak")
+            case "spunding-fault":
+                if p.get("fv") not in FERMENTERS:
+                    raise ValueError(f"spunding-fault needs fv: one of {', '.join(FERMENTERS)}")
+                if p.get("action", "fail") not in ("fail", "clear"):
+                    raise ValueError("spunding-fault action is fail or clear")
+                psig = p.get("psig", 30)
+                if (
+                    not isinstance(psig, int | float)
+                    or isinstance(psig, bool)
+                    or not 0 <= psig <= SPUNDING_FAULT_MAX_PSIG
+                ):
+                    raise ValueError(
+                        f"spunding-fault psig is 0 to {SPUNDING_FAULT_MAX_PSIG:.0f}"
+                    )
+            case "purge-fans":
+                if p.get("action") not in ("on", "off", "auto"):
+                    raise ValueError("purge-fans needs action: on, off, or auto")
             case "gas-detection":
                 if p.get("action", "fail") not in GAS_DETECTION_ACTIONS:
                     raise ValueError(
@@ -426,13 +456,14 @@ class EventApi:
         except ValidationError as exc:
             raise ValueError("; ".join(e["msg"] for e in exc.errors())) from None
         if (
-            req.event == "co2-release"
+            req.event in ("co2-release", "spunding-fault")
             and self.vessels
             and vessel(req.params["fv"]) not in self.vessels
         ):
-            raise ValueError(
-                f"co2-release fv is one of {', '.join(sorted(self.vessels))}"
-            )
+            choices = sorted(self.vessels)
+            if req.event == "spunding-fault":
+                choices = [unit for unit in choices if unit.startswith("FV")]
+            raise ValueError(f"{req.event} fv is one of {', '.join(choices)}")
         target = EVENT_TARGETS[req.event]
         if self.federates and target not in self.federates:
             raise ValueError(f"this plant has no {target} federate: {req.event} does nothing here")
