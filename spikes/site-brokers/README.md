@@ -69,7 +69,7 @@ There, each federate runs as a small supervisor that starts its process again
 - Linux, root, and iproute2 (`ip netns` and `ss`). The kernel needs veth and
   bridge devices.
 - Python 3.12 with `helics` 3.6.1, `pydantic`, `simpy`, and `opendssdirect.py`
-  0.8.4. The kit takes the `sim/` package from this repository.
+  0.9.4. The kit takes the `sim/` package from this repository.
 - For the `fleet` part: the files under `topology/plant/generated/fleet/`. Without
   them, the kit reports that the part did not run.
 
@@ -77,7 +77,7 @@ There, each federate runs as a small supervisor that starts its process again
 
 ```shell
 python3.12 -m venv ~/brokers-venv
-~/brokers-venv/bin/pip install 'helics==3.6.1' 'pydantic>=2.7' 'simpy>=4.1' 'opendssdirect.py~=0.8.4'
+~/brokers-venv/bin/pip install 'helics==3.6.1' 'pydantic>=2.7' 'simpy>=4.1' 'opendssdirect.py~=0.9.4'
 cd spikes/site-brokers
 sudo -E ~/brokers-venv/bin/python site_brokers.py
 ```
@@ -181,6 +181,13 @@ A site does not restart in parts. Both studies watched for 261 s:
 | The federates, with the broker left up | The broker refused every start with "already in initialization mode". `cellar` started 43 times. The federation did not run again |
 | The broker, with the federates left up | The cellar federate did not register at the new broker. It logged 258 lines with `forced Granted Time` and stepped on alone. The federation did not run again |
 
+The first row no longer holds for a clean stop. The kit ran again on the
+current simulation with `opendssdirect.py` 0.9.4, and all 16 checks passed. A
+federate now leaves its federation when it gets SIGTERM. After both federates
+had left, the broker took them again, and the federation ran 7 s after the
+restart. The second row did not change. The record in `evidence/` is that of
+the first run.
+
 The log lines of the second row point to the real-time flag of the federates.
 With that flag, HELICS grants a late step with no answer from the broker. The
 kit did not test a federate without the flag.
@@ -230,7 +237,8 @@ What the three apps did at the time of the spike:
   app also starts a broker on that host (lines 37 to 59 and 400 to 413). That
   broker has `--web` and `--http_port=8080` (`templates/helics_broker.mako`
   line 2). In the lab, it took port 8080 on every address. The event API of
-  `sim-ctl` binds 127.0.0.1:8080, and a bind of that address then failed.
+  `sim-ctl` had 127.0.0.1:8080 then, and a bind of that address failed. It has
+  port 8081 now.
 - `cherrymountain` app: It starts no broker. It knows one `sim-ctl`
   (`metadata.py` lines 81 to 84 and 289) and one directory of generated files
   (`sources.py` line 109). `render_sim` copies `helics.json` and writes
