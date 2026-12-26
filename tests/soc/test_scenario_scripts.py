@@ -79,6 +79,15 @@ def test_every_script_a_step_runs_is_on_its_vm(topology_nodes: dict[str, dict]) 
     assert not missing, "scripts a step runs but nothing puts on the VM: " + ", ".join(missing)
 
 
+def test_no_script_has_a_variable_that_phenix_fills() -> None:
+    """phenix replaces each ``${NAME}`` and ``${NAME:default}`` of a config file before it reads the file, those in a shell script
+    too, and an unset name becomes the default or nothing. A script takes ``$NAME``, which phenix leaves alone."""
+    files = [*CONFIGS.glob("*.y*ml"), *CONFIGS.parent.glob("phenix*.y*ml")]
+    assert files
+    names = {(path.name, name) for path in files for name in re.findall(r"(?<!\$)\$\{(\w+)(?::[^}]*)?\}", path.read_text(encoding="utf-8"))}
+    assert {(file, name) for file, name in names if name != "BRANCH_NAME"} == set()
+
+
 def test_every_injected_soc_script_exists(topology_nodes: dict[str, dict]) -> None:  # noqa: F811
     """The reverse: every topology injection has its source file."""
     prefix: str = "/phenix/injects/${BRANCH_NAME}/"
