@@ -200,7 +200,7 @@ def test_any_type_at_any_address_is_bytes_of_the_block(server: Server) -> None:
     rng = random.Random(7)  # noqa: S311 - a test, not a secret
     for db, (_, _, size, count) in BLOCKS.items():
         model = bytearray(rng.randbytes(size * count))
-        server.fill(db, model)
+        server.fill(db, bytes(model))
         for _ in range(150):
             items: list[Item] = []
             number = rng.randint(1, 4)
