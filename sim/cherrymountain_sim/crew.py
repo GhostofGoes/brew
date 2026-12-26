@@ -8,7 +8,8 @@ does these jobs, so the model does them when the plant's state calls for them
   done and cold, leaving the yeast and trub behind, then dump what is left.
 - **Put beer on line**: move the conditioning tank's beer into the serving
   tank (BBT-202, the one plc-cellar opens to the filler) once it is bright and
-  the serving tank is nearly empty.
+  the serving tank is nearly empty. What does not fit goes over as soon as it
+  does, because no fermenter is racked into a tank that still holds beer.
 - **Clean** an emptied fermenter or the emptied conditioning tank by hand. The
   serving tank is topped up with the same beer and is not cleaned between fills.
 - **Drain** a bright tank for a wash: once the CIP line is on a tank that has
@@ -66,7 +67,8 @@ class CrewSettings(BaseModel):
     bright_vol: float = Field(default=2.4, ge=0.0)
     #: ... and this cold, °F.
     bright_temp_f: float = 38.0
-    #: The serving tank is refilled when it is down to this level, %.
+    #: The serving tank is refilled when it is down to this level, %. No more than
+    #: this in the conditioning tank is the rest of a refill.
     refill_below_pct: float = Field(default=10.0, ge=0.0, le=100.0)
     #: The share of a fermenter racking leaves behind (yeast and trub), %.
     rack_leave_pct: float = Field(default=7.0, ge=0.0, le=50.0)
@@ -167,8 +169,12 @@ class CellarCrew:
             if unit in washing and not bbt.vented and bbt.level_pct <= s.drain_below_pct:
                 return Job(kind="drain", src=unit, stage="drain", until_s=t + s.drain_min * 60.0)
         busy = washing | {unit for unit, until in self.put_off.items() if t < until}
+        rest_fits = (
+            cond.level_pct <= s.refill_below_pct
+            and cond.liquid_l <= serving.capacity_l - serving.liquid_l
+        )
         if (
-            serving.level_pct <= s.refill_below_pct
+            (serving.level_pct <= s.refill_below_pct or rest_fits)
             and self.bright(cond)
             and not {serving.unit, cond.unit} & busy
         ):

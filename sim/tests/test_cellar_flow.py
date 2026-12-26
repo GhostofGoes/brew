@@ -210,6 +210,24 @@ def test_bright_beer_goes_to_the_filler_when_the_serving_tank_is_low() -> None:
     assert h.cellar.bbts["BBT201"].clean
 
 
+def test_the_rest_of_the_conditioning_tank_goes_over_as_soon_as_it_fits() -> None:
+    """93 % does not fit on top of 10 %, and a slow draw makes no room in the meantime. The
+    rest kept the tank from the next racking until the serving tank was low again."""
+    bright = InitialState(phase="carbonating", temp_f=34, level_pct=93, co2_vol=2.6)
+    serving = InitialState(phase="serving", level_pct=10, co2_vol=2.6)
+    h = Hands(cellar(FV104=READY, BBT201=bright, BBT202=serving))
+    h.cellar.env.beer_draw_gpm = 0.3  # a pub on a good night: an hour for 2 % of the tank
+    h.run(45)
+    first, second = h.cellar.bbts["BBT201"], h.cellar.bbts["BBT202"]
+    assert h.jobs == ["to-filler BBT201"] and h.crew.job is None  # it does not fit yet
+    assert 1.0 < first.level_pct < 3.0 and second.level_pct > 99.0
+    h.run(90)
+    assert h.jobs[1:3] == ["to-filler BBT201", "clean BBT201"] and second.level_pct > 95.0
+    h.run(100)
+    assert h.jobs[3:] == ["rack FV104", "clean FV104"]
+    assert not h.cellar.fermenters["FV104"].filled
+
+
 def test_beer_that_is_not_bright_stays_in_the_conditioning_tank() -> None:
     flat = InitialState(phase="carbonating", temp_f=34, level_pct=90, co2_vol=1.8)
     h = Hands(cellar(BBT201=flat, FV104=READY))
