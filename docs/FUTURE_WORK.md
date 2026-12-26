@@ -589,7 +589,10 @@ What is left:
   a VM yet.
 - A role at Malcolm for the account of the sensors, which can sign in to the web pages
   too. Malcolm's basic authentication has no roles.
-- One decision: how the company is licensed (D20), which decides what `fc` is in law.
+- Two decisions. How the company is licensed (D20) decides what `fc` is in law. How the
+  head node of the cluster gets VMs (D13) is open again, because the scheduler of the plan
+  gives it none
+  ([PLANS.md §4.8](multisite/PLANS.md#the-head-node-gets-no-vm-from-the-scheduler)).
 - Then the two additions of Plan C: a second hub at `ep`, and a wider internet with an
   exchange point and an RPKI validator.
 

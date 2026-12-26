@@ -1383,24 +1383,21 @@ None of this works yet. This section tells you what a start will need.
 | A phenix that accepts the `bgp` block and the `config` list of the `vrouter` app | A draft pull request |
 | A `wan` variant: the mock internet and the four site edges, 15 VMs (stage 2) | Built and not run on VMs. Part D shows how to start it |
 | The site files (stage 3) | Built and checked offline. Part C lists them. No site started |
-| The change of the app for the sites, and the sensor image (stages 3 and 4) | Built and tested offline. Neither ran on VMs |
+| The change of the app for the sites, and the sensor image (stages 3 and 4) | Built and tested offline. The app did not run for a site on VMs. An older build of the image booted in CI, without its first-boot files |
 | The `fleet` workflow, the services of the head office, and the firewall rules between sites other than the rules of the sensors (stage 4) | Not built |
 
-When those items exist, the plan is to start the fleet with one command, as for
-the other variants. You will run it on the head node of the cluster:
-
-```shell
-# Planned. These files do not exist yet.
-T=cherrymountain-brewery
-docker exec phenix phenix workflow apply -n -b cherrymountain-fleet -c phenix-fleet.yml $T     # check only
-docker exec phenix phenix workflow apply    -b cherrymountain-fleet -c phenix-fleet.yml $T
-```
+When those items exist, you will start the fleet on the head node of the cluster. One
+`workflow apply` does not start it, as it does for the other variants. The apply
+stores the experiment, then the scheduler of phenix chooses a node for each VM, and
+then you start the experiment. [PLANS.md §4.8](docs/multisite/PLANS.md#how-the-fleet-starts)
+has the commands.
 
 - The experiment will be `cherrymountain-fleet`, on the bridge
   `cherrymtn-fleet`. It will have 136 VMs, 195 vCPUs, and 394 GB on three nodes
   of 48 cores and 512 GB.
-- The workflow will name a node for each VM. It will set `deployMode: all`, so
-  that the head node also runs VMs.
+- The workflow will set `deployMode: all`, so that the head node can also run VMs.
+  The scheduler gives it none today. What to do about that is
+  [an open decision](docs/multisite/PLANS.md#the-head-node-gets-no-vm-from-the-scheduler).
 - The fleet will use VLAN IDs 100 to 599, so no other variant can run at the
   same time.
 
@@ -1446,6 +1443,8 @@ docker exec phenix phenix experiment delete cherrymountain-lite
   of the app does not run. The forwards to the web pages do open. If you used it,
   refresh by hand:
   `docker exec phenix phenix experiment trigger <experiment> running cherrymountain`.
+  The planned `fleet` variant is the one exception. Its apply does not start it
+  ([PLANS.md §4.8](docs/multisite/PLANS.md#how-the-fleet-starts)).
 - The simulation ends after 7 days (24 hours in `ci`). For a longer exercise,
   stop and start the experiment.
 

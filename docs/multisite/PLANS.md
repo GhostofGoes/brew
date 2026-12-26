@@ -32,9 +32,12 @@
 > site lost nine seconds.
 >
 > The whole range is 136 VMs. The cluster has three nodes, each with 48 cores
-> and 512 GB. On the cluster, no node carries more than 0.88 vCPUs for each
-> thread. [REGIONS.md](REGIONS.md) gives the utilities, prices, and rules of
-> the four places.
+> and 512 GB. With one site or two on each node, no node carries more than 0.88
+> vCPUs for each thread. The scheduler that the plan uses does not place the VMs
+> that way, and it gives the head node none. What to do about that is open
+> ([4.8](#the-head-node-gets-no-vm-from-the-scheduler)).
+> [REGIONS.md](REGIONS.md) gives the utilities, prices, and rules of the four
+> places.
 
 ## Contents
 
@@ -85,7 +88,7 @@ is. Each row comes from a reading of the source or from a spike.
 | C6 | phenix renders IPsec for VyOS as policy-based tunnels with a pre-shared key, one fixed proposal, and any number of peers | A static hub-and-spoke VPN works with phenix as it is. In hub and spoke, each site has one tunnel to a central site | `src/go/app/vrouter.go` (`processIPSec`), and the `vyos-ipsec` spike |
 | C7 | The `helics` app starts one root broker for an experiment | Four separate plant simulations need another way to start their brokers ([4.7](#47-simulation)) | sceptre-phenix-apps `helics/app.py` lines 18 to 37 |
 | C8 | No part of the range ran on a phenix host | A fleet multiplies the parts that nobody tested. The stages in [section 8](#8-stages) boot the WAN and one site before they boot four | [DESIGN.md, Status](../DESIGN.md#status) |
-| C9 | On one node, the whole range, with the SOC and three sensors, is 195 vCPUs. That is 2.03 for each thread. The single-site design assumes about 1.1. On the three-node cluster, no node is above 0.88 | On one node, the range must shrink. On the cluster, the placement is the choice ([4.8](#48-where-the-vms-run)). In both cases, someone must measure the load of one site first | The site-profiles spike |
+| C9 | On one node, the whole range, with the SOC and three sensors, is 195 vCPUs. That is 2.03 for each thread. The single-site design assumes about 1.1. On the three-node cluster, no node is above 0.88 with each site on one node (P1). The decided scheduler (P2) gives other figures ([4.8](#the-head-node-gets-no-vm-from-the-scheduler)) | On one node, the range must shrink. On the cluster, the placement is the choice ([4.8](#48-where-the-vms-run)). In both cases, someone must measure the load of one site first | The site-profiles spike |
 | C10 | A VLAN with VMs on two nodes needs a path between the bridges of the nodes. The path is a trunk on the cluster's switch or phenix's GRE mesh. The GRE mesh needs room in the MTU of the nodes' network. Each experiment bridge needs its own trunk port or tunnel | A full-size frame must cross between nodes, on the fleet's own bridge. This cluster probably bridges VLANs between its nodes itself, so the range uses no mesh. Nobody knows whether that covers a new bridge (`cherrymtn-fleet`). Stage C in [4.8](#48-where-the-vms-run) tests it, and that stage did not run | phenix `docs/content/gre-mesh.md` and `troubleshooting.md`, and minimega `doc/content/articles/cluster.md` |
 | C11 | The program of a PLC covers its whole process area, and plantgen writes the addresses around the program | A site can leave out a whole area at no cost. An area with one unit less needs a program for that unit list ([4.1](#41-what-each-site-is)) | `plc/`, and the site-profiles spike |
 
@@ -443,8 +446,9 @@ The size of the range:
 | `fc` and its sensor | 19 | 27 | 55 |
 | All of it | 136 | 195 | 394 |
 
-- On the cluster, no node carries more than 0.88 vCPUs for each thread
-  ([4.8](#48-where-the-vms-run)). On one node, the figure is 2.03, against
+- On the cluster, with each site on one node (P1), no node carries more than 0.88
+  vCPUs for each thread ([4.8](#48-where-the-vms-run) has the figures of the
+  scheduler). On one node, the figure is 2.03, against
   the 1.1 that the single-site design assumes. On one node, the range also
   uses 77% of the memory.
 - Two services outgrow their single-site size. The size of Wazuh is the
@@ -1179,9 +1183,10 @@ experiment (C1). On a cluster, phenix starts an experiment across nodes, and
 minimega carries its VLANs between them. The known facts about the cluster
 are:
 
-- The cluster has three nodes, and the head node runs VMs. The workflow says
-  `deployMode: all`, because phenix by default places no VM on the node that
-  it runs on.
+- The cluster has three nodes, and the head node is one that can run VMs. The
+  workflow says `deployMode: all`, because phenix by default places no VM on the
+  node that it runs on. For the scheduler, `deployMode: all` is not enough
+  ([below](#the-head-node-gets-no-vm-from-the-scheduler)).
 - The cluster bridges VLANs between its nodes itself. The range does not turn
   on phenix's GRE mesh. The documentation of phenix says that each experiment
   bridge needs a trunk port or a tunnel. As a result, the fleet's bridge,
@@ -1193,7 +1198,8 @@ are:
 
 This section comes from the source and documentation of phenix and minimega.
 None of it ran, because the spikes had one machine. The sites differ in size
-([4.1](#41-what-each-site-is)), so which sites share a node now matters.
+([4.1](#41-what-each-site-is)), so which sites share a node now matters. The
+diagram shows P1, with each site on one node.
 
 ```mermaid
 flowchart LR
@@ -1270,15 +1276,18 @@ there is no choice to make. The other way is here for a cluster that does not.
 
 Decided on 2026-11-29 (D13): P2. The workflow of the fleet names no node. A
 person runs the scheduler after the experiment exists and before it starts.
-The scheduler read here is that of the fork at `a36e714`
+The scheduler read here is that of the fork's branch `brew` at `2d2ffa18`
 (`src/go/scheduler/subnet-compute.go`). It puts a VM on a node that already
 has a VM whose first interface is on the same VLAN, while that node has
 memory. It gives a new VLAN to the node with the least memory committed. It
-keeps each VM that `schedules` already names. What follows:
+looks at the memory of a node, and only warns when the VMs of a node need more
+CPUs than the node has. It keeps each VM that `schedules` already names. What
+follows:
 
-- The diagram and the layouts L1 to L3 above show P1. They stay as a record
-  of the sizes. With P2 the VMs of one site are on more than one node, and
-  nobody computed where.
+- The diagram, the layouts L1 to L3, and the figure of 0.88 above show P1. They
+  stay as a record of the sizes. With P2 the VMs of one site are on more than one
+  node, and the head node gets none
+  ([below](#the-head-node-gets-no-vm-from-the-scheduler)).
 - More crosses between nodes: PLC polling, HMI screens, a site's federation,
   and the mirror of a site to its sensor. With P1 only five access links
   would cross, each with one or two tunnels inside. Stage C is the same test,
@@ -1287,7 +1296,71 @@ keeps each VM that `schedules` already names. What follows:
 - The placement depends on the memory that each node has free at that time.
   Each start must record which node got which VM, so that two measurements
   compare.
-- Nobody ran the scheduler on the files of the fleet.
+- Nobody ran the scheduler on the cluster. The figures below come from its code,
+  the files of the sites, and three nodes of this size.
+
+#### How the fleet starts
+
+This is the one description of the start, and the user guide links to it. It is a
+plan, because the `fleet` variant does not exist yet.
+
+The generator will write `auto.restart: false` and `deployMode: all` into
+`phenix-fleet.yml`, and no `schedules`. The other variants start with one
+command. The fleet does not, because the scheduler must run after phenix stored
+the experiment and before the experiment starts. On the head node:
+
+```shell
+# Planned. phenix-fleet.yml does not exist yet.
+T=cherrymountain-brewery
+# 1. Stop the experiment if it runs. An apply with restart false changes nothing in a running one.
+docker exec phenix phenix experiment stop cherrymountain-fleet
+# 2. Check the files, then store the experiment. It does not start.
+docker exec phenix phenix workflow apply -n --restart=false -b cherrymountain-fleet -c phenix-fleet.yml $T
+docker exec phenix phenix workflow apply    --restart=false -b cherrymountain-fleet -c phenix-fleet.yml $T
+# 3. Choose a node for each VM. Read the warnings.
+docker exec phenix phenix experiment schedule cherrymountain-fleet subnet-compute
+# 4. Start it here, or with the start button on the page of the experiment.
+docker exec phenix phenix experiment start cherrymountain-fleet
+# 5. Record the placement. The table has the node of each VM.
+docker exec phenix phenix vm info cherrymountain-fleet
+```
+
+- Do all of the steps again after each change of the files. An apply replaces the
+  stored schedule with that of the workflow, which is empty. With an empty
+  schedule, minimega places each VM at the start (P3).
+- Start it on the phenix page if you want the status refresh of the range's app
+  each five minutes. After `phenix experiment start`, that refresh does not run
+  ([DESIGN.md §19](../DESIGN.md#19-risks-and-open-questions)).
+- A stop and a start with no apply between them keep the schedule.
+
+#### The head node gets no VM from the scheduler
+
+Open since 2026-12-26. D13 took P2 for a cluster whose head node runs VMs (D10).
+phenix as it is does not combine the two. When the cluster has other nodes, phenix
+marks the head node as one that no scheduler can use
+(`src/go/util/mm/minimega.go`), and the scheduler does not read `deployMode`. Thus
+`subnet-compute` puts the whole fleet on the two other nodes. The 195 vCPUs are
+then 1.02 for each of their 192 threads on average, and the head node is idle.
+`deployMode: all` only adds the head node to the nodes that minimega can use, for a
+VM that names it or that names no node.
+
+The owner of the range chooses:
+
+| Option | What it needs | vCPUs per thread, fullest node | VLANs on more than one node | For | Against |
+|---|---|---:|---:|---|---|
+| a: change the scheduler | A change in the phenix fork: `deployMode: all` makes the head node one that the scheduler can use | 0.65 to 0.96 | 22 to 41 of 60 | No node name anywhere. All three nodes work | One more change to carry in the fork. The traffic inside a site crosses between nodes the most |
+| b: pin one site | `schedules` that name the head node for each VM of one site. The scheduler keeps them and places the rest | `ep`: 0.71 to 0.94. `fr`: 0.65 to 0.76 | `ep`: 9 to 22 of 60. `fr`: 12 to 27 of 60 | It works with phenix as it is. One site is whole | phenix warns for each pinned VM that its node is not schedulable. The workflow holds the name of the head node, or a variable that `workflow apply -e` fills in |
+| c: back to P1 | `schedules` that name a node for each VM | 0.88 (L1 and L2), 0.77 (L3) | The access links, and the one mirror VLAN | Each site is whole, and every start is the same | The names of three nodes, in the file or as variables |
+| d: two nodes | Nothing. This is what phenix does today | 0.95 to 1.27 | 8 to 34 of 60 | Nothing to change | The head node is idle, and one of the two others can have more vCPUs than threads |
+
+The figures of a, b, and d are computed, not measured. The code of phenix's
+scheduler placed the 126 VMs that have a file today: the four sites and the seven
+internet VMs of the `wan` variant, 180 vCPUs in all. The order of the VMs in the
+topology decides the result, and the topology of the fleet does not exist. Thus
+each range covers the 120 orders of these five files. The other 10 VMs (15 vCPUs)
+come on top. The figures of c are those of the layouts above, for all 136 VMs.
+
+#### What to do for the cluster
 
 - Test a full-size frame once, on the fleet's bridge. A WAN link carries IPsec
   packets that are already full size. A path between nodes that is short of
@@ -1308,23 +1381,24 @@ keeps each VM that `schedules` already names. What follows:
   ([DESIGN.md §15.9](../DESIGN.md#159-operations)). The `mirror` app of the
   range's phenix image sets `df_default=false` on every cluster host itself.
 - Monitoring: With one central `malcolm`, the mirror of three sites' VLANs
-  crosses the cluster's network to node 2. A sensor at each site, which is
-  decided (D7), keeps each mirror on its node. It sends through the VPN what a
-  real sensor sends ([4.6](#46-what-the-head-office-does)).
+  crosses the cluster's network to the node of `malcolm`. A sensor at each site is
+  decided (D7). It keeps the mirror of a site on one node only where the whole site
+  is on one node (P1, or the pinned site of option b). It sends through the VPN
+  what a real sensor sends ([4.6](#46-what-the-head-office-does)).
 
   The mirror app puts every monitor host on one mirror VLAN, so that VLAN is
   on all three nodes. The app mirrors to a sensor only from nodes that run VMs
   on the VLANs that the sensor lists. This comes from the app's source. The
   app did not run here with more than one monitor host.
-- BFD: At 0.49 to 0.88 vCPUs per thread, a router rarely waits for a CPU. As a
-  result, the 1 s interval has more margin than on one node. The interval
-  stays until a measurement of a node exists.
-- Three things are not known. The first is the names of the nodes. With P2
-  the workflow of the fleet does not need them, and stage C needs them to pin
-  its two VMs. The second is the VLAN IDs that the cluster has free. The
-  third is whether the cluster's phenix accepts `schedules` and `deployMode`
-  in a workflow (the fork's `main` at `86fd732` does), and whether it has the
-  `subnet-compute` scheduler.
+- BFD: With P1, at 0.49 to 0.88 vCPUs per thread, a router rarely waits for a
+  CPU. As a result, the 1 s interval has more margin than on one node. With option
+  d, a node can have more vCPUs than threads, and the margin is smaller. The
+  interval stays until a measurement of a node exists (stage 5).
+- Three things are not known. The first is the names of the nodes. Stage C needs
+  them to pin its two VMs, and so do the options b and c. The second is the VLAN
+  IDs that the cluster has free. The third is which phenix the cluster runs (D10).
+  The fork's branch `brew` has what this section uses: `schedules` and
+  `deployMode` in a workflow, and the `subnet-compute` scheduler.
 
 ## 5. Three plans
 
@@ -1438,7 +1512,7 @@ the repository on 2026-11-24, before the generators wrote the files of a site.
 | Part | Today | For a fleet | Size |
 |---|---|---|---|
 | `topology/plant/plant.yaml` and plantgen | Hosts, VLANs, subnets, and variants are data. One lookup of `sim-ctl` by name (`render.py` line 348). A time source must be a host of the variant. Five federate keys name the variants `full` and `lite` | A `sites` list (code, number, elevation, weather, time zone, tariff), one output directory for each site, and a fix for the one lookup. A time source can be outside the site, and a flag on a variant replaces the lists of names | Small |
-| A site's description | `topology/plant/sites.yaml`, which plantgen reads and checks against `plant.yaml` and `topology/wan/wan.yaml`. No output comes from it yet | For each site: the areas and the hosts that it leaves out, its zones, its uplinks, its time source, and the snapshot's keys. A zone entry says which of today's VLANs become which, with what subnet and which router. The `Profile` of the kit (the code of a spike) is the start: about 20 lines for the largest change | Small |
+| A site's description | `topology/plant/sites.yaml`, which plantgen reads and checks against `plant.yaml` and `topology/wan/wan.yaml`. On that day, no output came from it | For each site: the areas and the hosts that it leaves out, its zones, its uplinks, its time source, and the snapshot's keys. A zone entry says which of today's VLANs become which, with what subnet and which router. The `Profile` of the kit (the code of a spike) is the start: about 20 lines for the largest change | Small |
 | Topology files | Written by hand (1,900 lines for the three modules) | Generated from the site list, one file for each site | Medium |
 | `sync.py` | Variant and PLC names are literals | A loop over sites | Small |
 | `cherrymountain` app | One variant, one `sim-ctl`, the first historian | Hosts grouped by a `site` label. A broker for each site. FUXA's store points at the site's own historian | Medium |
@@ -1952,7 +2026,7 @@ additions of Plan C, which do not depend on each other.
 | 0 | The single site's first run on a phenix host. It is in [FUTURE_WORK.md](../FUTURE_WORK.md#the-first-run-on-a-phenix-host) already, and the fleet depends on it | One site passes SoH, and a record of its host load exists |
 | 1 | Done. A spike on VyOS VMs in CI. It has four VyOS routers, and R1's `config` list carries the commands of [spikes/wan-bgp/vyos-sketch](../../spikes/wan-bgp/vyos-sketch). It ran once with WireGuard and once with a VTI ([7.4](#74-wan-bgp-on-vyos-routers)) | The commit succeeded at first boot, BGP came up in the tunnels, and a silent uplink failed over and came back, for both tunnels. It settles D2 and leaves D3 a choice between two that work |
 | 2 | The `wan` variant: `wan.yaml`, its generator, the six internet routers, the four site edges, and a host at each site. The site edges have their firewall rules and NAT next to the WAN configuration. The stage adds what review found that V2 still needs ([4.5](#45-the-vpn)). The first items are a source filter on each tunnel and the head office's NAT on both ISPs. The others are the ISPs' default route when one loses its transit, a site's internet failover, and D21 | The lab's checks pass on VMs, as SoH tests and a SCORCH run for each fault, with the transit carrier and all four sites. The head office survives a reboot |
-| 3 | Sites in plantgen, `sync.py`, the app, and the FUXA builder, from a description of each site. The firewall rulesets of the three layouts (two firewalls, a VLAN for each cell, one firewall). A broker for each site (a small spike) | `ep` (the standard, with a prefix) and `fc` (the smallest, with one firewall) generate and pass the offline checks. After stage 0, `fc` boots alone: 18 VMs |
+| 3 | Sites in plantgen, `sync.py`, the app, and the FUXA builder, from a description of each site. The firewall rulesets of the three layouts (two firewalls, a VLAN for each cell, one firewall). A broker for each site (a small spike) | `ep` (the standard, with a prefix) and `fc` (the smallest, with one firewall) generate and pass the offline checks. After stage 0, `fc` boots alone: 19 VMs, with its sensor |
 | C | On the cluster: two small VMs on one VLAN of the fleet's own bridge, `cherrymtn-fleet`, pinned to different nodes with `schedules` and `deployMode: all` | `phenix doctor`'s bridge-trunk check passes on all three nodes. A ping of 1472 bytes that no device can fragment passes between the VMs. The experiment stops cleanly on both nodes |
 | 4 | The `fleet` variant. It has the site files, the head-office services, the cross-site conduits, and `netcheck` for the fleet. It also has the sensor image and the mirror app's VLAN for each monitor host. One site first, then all four, placed as in [4.8](#48-where-the-vms-run) | Every conduit that answers passes SoH across the VPN. `netcheck` passes the conduits that do not answer (syslog, BBMD, IKE and ESP), and every blocked path |
 | 5 | Measure each node while the fleet runs | A record of load and steal time exists for each node, and those figures set the BFD interval. Steal time is the time that a VM waits for a host CPU |
@@ -2069,8 +2143,10 @@ State on 2026-12-26:
 Stage 1 ran on a GitHub runner, as the Phase 0 VM spikes did. Stage C needs
 the cluster and an hour. It is the first thing to run there, because every
 later stage depends on a full-size frame that crosses between nodes. Stage 2
-follows both and is 15 small VMs, with the internet on one node and the
-site edges on the others. Stage 3 is generator work with offline checks, and
+follows both and is 15 small VMs. `phenix-wan.yml` names no node, so minimega
+chooses the nodes. To have the internet on one node and the site edges on the
+others, set the node of each VM before the start (the `schedules` of the
+workflow, or the page of the stopped experiment). Stage 3 is generator work with offline checks, and
 does not wait for anything. The boot of its one site is stage 0's risk again,
 so that part follows stage 0.
 
@@ -2090,10 +2166,10 @@ another day. A row that says "not answered" still stands as recommended.
 | D7 | Monitoring of the other sites | Central with the out-of-band mirror, a sensor at each site, or none ([4.6](#46-what-the-head-office-does)) | On the cluster, a sensor at each site. On one node, central to start | A sensor at each site |
 | D8 | The simulation | A federation for each site, or one for all ([4.7](#47-simulation)) | One for each site | One for each site (2026-11-29). One federation for all sites is future work, for scenarios that join the sites, such as a weather event or a grid disruption ([FUTURE_WORK.md](../FUTURE_WORK.md#one-simulation-federation-for-the-whole-fleet)) |
 | D9 | The sites | The four places, their codes, and the ISP names ([section 2](#2-the-company)) | As written. The names need a check | As written (2026-11-29). Nobody checked the ISP names against real companies |
-| D10 | The cluster | How many nodes run VMs. Whether the node that runs phenix is one of them. The MTU of the nodes' network. Which phenix the cluster runs ([4.8](#48-where-the-vms-run)) | None (facts to supply). Still to supply: the node names, and which phenix the cluster runs | Three nodes. The head node runs VMs. The MTU is thought to be 1500. The cluster bridges VLANs between its nodes itself |
+| D10 | The cluster | How many nodes run VMs. Whether the node that runs phenix is one of them. The MTU of the nodes' network. Which phenix the cluster runs ([4.8](#48-where-the-vms-run)) | None (facts to supply). Still to supply: the node names, and which phenix the cluster runs | Three nodes. The head node runs VMs, but the scheduler of D13 gives it none ([4.8](#the-head-node-gets-no-vm-from-the-scheduler)). The MTU is thought to be 1500. The cluster bridges VLANs between its nodes itself |
 | D11 | The phenix patch | Open it as a branch and pull request on the fork, or keep it as a patch file that CI applies | A branch and a pull request on the fork, now that the spike passed. No one opened anything | A draft pull request: [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27) |
 | D12 | The VyOS image build | Fix `build-vyos.sh` in the images repository for vyos-build's new kernel package name, or leave the patch in `spikes/ci/build_image.sh` ([7.4](#74-wan-bgp-on-vyos-routers)) | Fix it in the images repository: until then no VyOS image builds from it | Fixed on `main` of the images repository (2026-11-23, `0caad08` and `68e4b08`, from another change). A merge joined the draft pull request [GhostofGoes/sceptre-phenix-images#4](https://github.com/GhostofGoes/sceptre-phenix-images/pull/4) with `main`, and it now holds only a stricter kernel fallback. It stays a draft (decided 2026-11-23) |
-| D13 | Which node runs a VM | P1 (each site on one node, in the workflow), P2 (`subnet-compute`), or P3 (minimega decides) ([4.8](#48-where-the-vms-run)) | P1 | P2, `subnet-compute` (2026-11-29). [4.8](#48-where-the-vms-run) says what follows from it. Its layouts still show P1 |
+| D13 | Which node runs a VM | P1 (each site on one node, in the workflow), P2 (`subnet-compute`), or P3 (minimega decides) ([4.8](#48-where-the-vms-run)) | P1 | P2, `subnet-compute` (2026-11-29). Open again since 2026-12-26: this scheduler puts no VM on the head node, against D10. [4.8](#the-head-node-gets-no-vm-from-the-scheduler) has the four choices and their figures. Its layouts still show P1 |
 | D14 | How a VLAN reaches another node | N1 (phenix's GRE mesh, with an MTU of 1600 or more between nodes) or N2 (the cluster carries the VLANs) ([4.8](#48-where-the-vms-run)) | Whichever the cluster has | N2: the cluster does it (from D10) |
 | D15 | The FRR behavior that drops a default route | Report it to FRR and VyOS, or only work around it ([7.4](#74-wan-bgp-on-vyos-routers)) | Report it, with a debug log of the first seconds, which no run captured yet | Only work around it (2026-11-29). No report goes to FRR or VyOS |
 | D16 | The control network at `ep` | A VLAN for each process cell, or one VLAN for the PLCs as at `fr` ([4.1](#41-what-each-site-is)) | A VLAN for each cell: it is the one site that is stricter than the standard | A VLAN for each cell (2026-11-23) |
