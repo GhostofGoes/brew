@@ -132,7 +132,7 @@ def test_every_scorch_run_names_components_that_exist_and_act_in_that_stage() ->
     assert list(runs) == ["site-uplink-silent", "head-office-uplink-silent", "isp-loses-transit", "head-office-restart"]
     known = {router.name for router in model.ROUTERS} | {lan.host for lan in model.LANS}
     for run in runs.values():
-        for stage in ("configure", "start", "stop"):
+        for stage in ("configure", "start", "stop", "cleanup"):
             for name in run.get(stage, []):
                 component = components[name]
                 if component["type"] == "cc":
@@ -151,9 +151,14 @@ def test_a_fault_is_made_at_the_isp_and_repaired_in_the_same_run() -> None:
         fault = commands(components[name], router, "start")[0]["args"]
         assert f"iifname {interface} counter drop" in fault
         assert f"oifname {interface} counter drop" in fault
-        assert commands(components[name], router, "stop")[0]["args"] == "nft delete table inet cmfault"
         assert runs[name]["start"][0] == name
         assert runs[name]["stop"][0] == name
+        # After a canceled run, phenix runs the stage `cleanup` alone. The repair adds the
+        # table first, so it also passes when `stop` has repaired the link before.
+        assert runs[name]["cleanup"] == [name]
+        for stage in ("stop", "cleanup"):
+            (repair,) = commands(components[name], router, stage)
+            assert repair["args"] == "nft add table inet cmfault; nft delete table inet cmfault"
     # The interface names are those of the topology.
     found = nodes()
     by_vlan = {interface["vlan"]: interface["name"] for interface in found["shadecast"]["network"]["interfaces"]}

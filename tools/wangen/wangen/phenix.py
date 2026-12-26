@@ -197,7 +197,22 @@ def _silence(interface: str) -> str:
     )
 
 
-REPAIR: str = "nft delete table inet cmfault"
+#: `add` changes nothing when the table is there. So the repair also passes when there is
+#: nothing to repair: in `cleanup` after a run that ended, and in `stop` when a check
+#: failed before the fault.
+REPAIR: str = "nft add table inet cmfault; nft delete table inet cmfault"
+
+
+def _fault(name: str, router: str, interface: str) -> dict[str, Any]:
+    """Silence one interface in `start`, and repair it in `stop` and `cleanup`.
+
+    phenix runs no `stop` after a run is canceled (Ctrl+C). `phenix experiment
+    scorch --cleanup` runs the stage `cleanup` alone, and the link then works again.
+    """
+    repair = [_exec(REPAIR)]
+    return _cc(name, {router: {"start": [_exec(_silence(interface))], "stop": repair, "cleanup": repair}})
+
+
 REACHED: str = "grep -q ' 0% packet loss'"
 
 
@@ -206,7 +221,8 @@ def scorch() -> dict[str, Any]:
 
     Each run makes one fault, waits, and checks where the traffic goes and that
     every site host still reaches the head office and the internet. Then it
-    repairs the fault and checks the return. The faults are those of the
+    repairs the fault and checks the return. A run that silences a link has a
+    `cleanup` too, which repairs the link after a canceled run. The faults are those of the
     wan-bgp spike (spikes/wan-bgp/README.md), and one that the spike's reduced
     lab cannot make: an ISP that loses its transit carrier.
     """
@@ -260,10 +276,7 @@ def scorch() -> dict[str, Any]:
         _pause("detect", "20s"),
         _pause("recover", "90s"),
         # The site's first uplink goes silent: its tunnel and its default route move, and return.
-        _cc(
-            "site-uplink-silent",
-            {isp: {"start": [_exec(_silence(_interface_to(isp, site)))], "stop": [_exec(REPAIR)]}},
-        ),
+        _fault("site-uplink-silent", isp, _interface_to(isp, site)),
         _cc(
             "site-on-second-uplink",
             {site: {"start": [on(backup), default_through(site_gateways[1])]}},
@@ -273,10 +286,7 @@ def scorch() -> dict[str, Any]:
             {site: {"configure": [on(primary)], "stop": [on(primary), default_through(site_gateways[0])]}},
         ),
         # The head office's first uplink goes silent: it keeps one default route, and the site keeps its tunnel.
-        _cc(
-            "head-office-uplink-silent",
-            {isp: {"start": [_exec(_silence(_interface_to(isp, model.HUB)))], "stop": [_exec(REPAIR)]}},
-        ),
+        _fault("head-office-uplink-silent", isp, _interface_to(isp, model.HUB)),
         _cc(
             "head-office-on-one-isp",
             {
@@ -287,10 +297,7 @@ def scorch() -> dict[str, Any]:
             },
         ),
         # An ISP loses its transit carrier: it takes its default route back from the head office.
-        _cc(
-            "isp-loses-transit",
-            {carrier: {"start": [_exec(_silence(_interface_to(carrier, isp)))], "stop": [_exec(REPAIR)]}},
-        ),
+        _fault("isp-loses-transit", carrier, _interface_to(carrier, isp)),
         # The head office restarts: every tunnel returns without help.
         _cc(
             "head-office-restart",
@@ -305,18 +312,21 @@ def scorch() -> dict[str, Any]:
             "configure": ["reach", "site-on-first-uplink"],
             "start": ["site-uplink-silent", "detect", "site-on-second-uplink", "reach"],
             "stop": ["site-uplink-silent", "recover", "site-on-first-uplink", "reach"],
+            "cleanup": ["site-uplink-silent"],
         },
         {
             "name": "head-office-uplink-silent",
             "configure": ["reach", "site-on-first-uplink"],
             "start": ["head-office-uplink-silent", "detect", "head-office-on-one-isp", "reach"],
             "stop": ["head-office-uplink-silent", "recover", "head-office-on-one-isp", "site-on-first-uplink", "reach"],
+            "cleanup": ["head-office-uplink-silent"],
         },
         {
             "name": "isp-loses-transit",
             "configure": ["reach"],
             "start": ["isp-loses-transit", "detect", "head-office-on-one-isp", "reach-vpn"],
             "stop": ["isp-loses-transit", "recover", "head-office-on-one-isp", "reach"],
+            "cleanup": ["isp-loses-transit"],
         },
         {
             "name": "head-office-restart",
