@@ -104,7 +104,7 @@
         ]
       },
       "header": {
-        "title": "CherryMountain Brewery",
+        "title": "CherryMountain Brewery - Eastern Plains",
         "alarms": "fix",
         "infos": "hide",
         "bkcolor": "#1B1B1F",
@@ -119,7 +119,7 @@
             "marginLeft": 5,
             "marginRight": 5,
             "property": {
-              "text": "CherryMountain Brewery",
+              "text": "CherryMountain Brewery - Eastern Plains",
               "events": [],
               "actions": []
             }

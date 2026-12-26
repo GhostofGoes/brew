@@ -6291,7 +6291,7 @@
           "bus": "rtu",
           "rated_kw": 12.0,
           "key": "building/load.rtu.kw",
-          "desc": "Taproom RTU-1 (DX cooling, fan)"
+          "desc": "Tasting room RTU-1 (DX cooling, fan)"
         },
         {
           "name": "coldroom",

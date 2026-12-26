@@ -15,7 +15,7 @@
         {
           "id": "t_324f05c9-22c8-5bc4-a02f-db56a7ff0b85",
           "name": "FAC.RTU1.TT01.PV",
-          "label": "Taproom zone temperature",
+          "label": "Tasting room zone temperature",
           "type": "Real",
           "memaddress": "3001",
           "address": "0-1",
@@ -31,7 +31,7 @@
         {
           "id": "t_88eefb47-159e-54e2-8141-8fab27b5acfa",
           "name": "FAC.RTU1.AT01.PV",
-          "label": "Taproom zone CO2",
+          "label": "Tasting room zone CO2",
           "type": "Real",
           "memaddress": "3001",
           "address": "0-2",

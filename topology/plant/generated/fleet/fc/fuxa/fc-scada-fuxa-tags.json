@@ -1921,7 +1921,7 @@
         {
           "id": "t_2ee7dd4d-3521-5516-a8c6-4add62971a11",
           "name": "CEL.BBT201.XV01.CMD",
-          "label": "BBT-201 outlet valve (to packaging)",
+          "label": "BBT-201 outlet valve (to the taps)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 810,
@@ -2092,7 +2092,7 @@
         {
           "id": "t_7df40a67-7899-554a-afc9-850b06fa7eb0",
           "name": "CEL.BBT202.XV01.CMD",
-          "label": "BBT-202 outlet valve (to packaging)",
+          "label": "BBT-202 outlet valve (to the taps)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 812,

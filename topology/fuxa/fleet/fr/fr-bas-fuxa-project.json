@@ -32,7 +32,7 @@
         ]
       },
       "header": {
-        "title": "CherryMountain Brewery",
+        "title": "CherryMountain Brewery - Front Range",
         "alarms": "fix",
         "infos": "hide",
         "bkcolor": "#1B1B1F",
@@ -47,7 +47,7 @@
             "marginLeft": 5,
             "marginRight": 5,
             "property": {
-              "text": "CherryMountain Brewery",
+              "text": "CherryMountain Brewery - Front Range",
               "events": [],
               "actions": []
             }

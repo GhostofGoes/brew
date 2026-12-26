@@ -1,6 +1,7 @@
 {
   "generator": "plantgen",
   "variant": "ep",
+  "site_name": "Eastern Plains",
   "tags": [
     {
       "name": "BH.MILL.LT01.PV",
@@ -8498,7 +8499,7 @@
     },
     {
       "name": "FAC.RTU1.TT01.PV",
-      "desc": "Taproom zone temperature",
+      "desc": "Tasting room zone temperature",
       "type": "analog-read",
       "units": "degF",
       "range": [
@@ -8527,7 +8528,7 @@
     },
     {
       "name": "FAC.RTU1.AT01.PV",
-      "desc": "Taproom zone CO2",
+      "desc": "Tasting room zone CO2",
       "type": "analog-read",
       "units": "ppm",
       "range": [
