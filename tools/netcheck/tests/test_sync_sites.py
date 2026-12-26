@@ -106,6 +106,29 @@ def test_a_missing_or_unknown_block_is_named(fleet: Path) -> None:
         sync.site_scenario(site)
 
 
+@pytest.mark.parametrize(
+    ("old", "new", "said"),
+    [
+        ("hostProcesses:", "hostProcess:", "soh: hostProcess: Extra inputs are not permitted"),
+        (
+            "hostProcesses:\n    fc-",
+            "hostProcesses:\n    fc-lost:\n    - cron\n    fc-",
+            "soh: no host fc-lost in topology/phenix-configs/topology-site-fc.yml",
+        ),
+    ],
+    ids=["a key", "a host"],
+)
+def test_the_health_checks_of_a_site_are_read(fleet: Path, old: str, new: str, said: str) -> None:
+    """phenix ignores both without a word, at a site as in a variant."""
+    site: sync.Site = sync.sites()["fc"]
+    block: Path = site.phenix_dir / "soh.yaml"
+    text: str = block.read_text(encoding="utf-8")
+    assert old in text
+    block.write_text(text.replace(old, new, 1), encoding="utf-8")
+    problems(site, check=False)
+    assert problems(site) == [f"topology/phenix-configs/scenario-site-fc.yml: {said}"]
+
+
 def test_a_site_that_does_not_fit_is_reported_not_written(fleet: Path) -> None:
     site: sync.Site = sync.sites()["fc"]
     (fleet / "wan" / "wan.yaml").unlink()
