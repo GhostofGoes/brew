@@ -20,8 +20,9 @@ on:
       spikes:
         description: >-
           Spikes to run, space-separated: vyos-ipsec bbmd-netns bbmd-vyos
-          autotunnel serial serial-pr130 malcolm-docker malcolm-mirror (empty
-          runs all but serial-pr130, whose patch needs an older phenix-ref)
+          autotunnel serial serial-pr130 malcolm-docker malcolm-mirror
+          wan-bgp-vyos (empty runs all but serial-pr130 and wan-bgp-vyos, whose
+          patches need an older phenix-ref)
         type: string
         default: ''
       phenix-ref:
@@ -96,10 +97,12 @@ jobs:
           SPIKES: ${{ inputs.spikes }}
         run: |
           set -euo pipefail
-          # serial-pr130 runs only when it is named: its patch does not apply to
-          # the current phenix (spikes/serial/README.md).
+          # serial-pr130 and wan-bgp-vyos run only when they are named: their
+          # patches do not apply to the current phenix (spikes/serial/README.md). What
+          # the patch of wan-bgp-vyos adds is also the pull request
+          # GhostofGoes/sceptre-phenix#27.
           default='vyos-ipsec bbmd-netns bbmd-vyos autotunnel serial malcolm-docker malcolm-mirror'
-          all="$default serial-pr130"
+          all="$default serial-pr130 wan-bgp-vyos"
           read -r -a want <<<"${SPIKES:-$default}"
           for n in "${want[@]}"; do
             [[ " $all " == *" $n "* ]] || { echo "::error::unknown spike '$n'"; exit 1; }
