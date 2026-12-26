@@ -423,7 +423,9 @@ These are open too:
   to a read request, and a fix of the two write requests that crash it
   ([§19](DESIGN.md#19-risks-and-open-questions)). When a release also counts the size of
   an S7 request in elements, the patch in `images/cm-openplc.yml` goes
-  ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
+  ([§12.1](DESIGN.md#121-openplc-v4-runtime-v3-fallback)). When one has pymodbus 3.16.2 or
+  later, its Modbus server answers two requests that arrive together, and `socketReuse` in
+  `topology/fuxa/build_project.py` goes ([§12.2](DESIGN.md#122-fuxa-two-instances)).
 - **FUXA: a scaled value that lands one count low.** The Modbus driver cuts the scaled
   value to an integer instead of rounding it, so 20.4 written with a divisor of 100
   becomes 20.39. Reported on 2026-12-25

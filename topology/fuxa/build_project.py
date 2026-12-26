@@ -139,8 +139,8 @@ def convert_tag(tag: PlantTag) -> FuxaTag:
 def modbus_property(dev: PlantDevice) -> dict[str, Any]:
     """The connection of a Modbus TCP device. FUXA sends a write while its poll waits
     for a reply, unless ``socketReuse`` is "ReuseSerial": then one waits for the other.
-    OpenPLC's Modbus server answers only the first of two requests that arrive
-    together, so a setpoint or a command of the operator could get lost."""
+    OpenPLC's Modbus server loses one of two requests that arrive together, so a
+    setpoint or a command of the operator could get lost."""
     return dev.property | {
         "port": str(dev.property.get("port", 502)),
         "slaveid": str(dev.property.get("slaveid", 1)),

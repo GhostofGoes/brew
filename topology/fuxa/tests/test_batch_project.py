@@ -75,7 +75,7 @@ def test_every_device_has_its_connection_status_tag(variant: str, host: str) -> 
 
 @pytest.mark.parametrize("variant", ["full", "lite", "ci"])
 def test_a_write_over_modbus_waits_for_the_poll(variant: str) -> None:
-    """OpenPLC's Modbus server answers one of two requests that arrive together. FUXA takes
+    """OpenPLC's Modbus server loses one of two requests that arrive together. FUXA takes
     turns only with this setting (server/runtime/devices/modbus/index.js socketMutex), and
     the lock is per address."""
     devices = [d["property"] for d in build_project(variant)["devices"].values() if d["type"] == "ModbusTCP"]

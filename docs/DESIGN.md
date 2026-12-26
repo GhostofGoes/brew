@@ -3512,7 +3512,7 @@ a loaded machine, so the times are long:
   done, whatever its type, and one that goes past the end of a block is refused whole.
   The fault is in the server and every S7 client meets it, so FUXA is left as it is.
   v4.4.1 and the development branch of December 2026 have the same file, so the patch
-  stays with an update; a version that it does not fit fails the image build.
+  stays with an update; another version of the file fails the image build.
 
 **Memory.** With all four plugins (`modbus_master`, `modbus_slave`, `opcua`,
 `s7comm`) running and a program of three variables, the container used 161 MiB
@@ -3624,8 +3624,13 @@ brewhouse PLC serves OPC UA cannot fall back to it.
   - Modbus: a 1-based address plus `memaddress` 400000, 300000, 100000, or 0.
     `socketReuse: ReuseSerial` on the device makes a write wait for the poll. FUXA
     otherwise sends it while the poll waits for a reply, and OpenPLC's Modbus server
-    answers only the first of two requests that arrive together: in Docker, 6 of 337
-    writes timed out and were not stored, and none of 740 with the setting.
+    (pymodbus 3.11.2) loses one of two requests that arrive together: in Docker, 8 of
+    1448 writes were not stored, and none of 1468 with the setting. It has a cost. After
+    the link to a PLC was cut for one or two minutes, FUXA showed fresh values 15 to 49 s
+    after its return, and 1 to 23 s without the setting. A write during a cut of some
+    seconds waits and is carried out when the link is back. While a PLC is away, each
+    retry leaves listeners on the shared socket: after 720 of them, about two hours, a
+    poll takes 0.05 s longer, until FUXA restarts.
   - BACnet: `<type>-<instance>`, with `memaddress` set to the remote device
     instance.
 - **Verified in the spike:** FUXA's own OPC UA, S7, Modbus TCP, and BACnet
@@ -3643,7 +3648,7 @@ brewhouse PLC serves OPC UA cannot fall back to it.
   simulated line. Some values change after they arrive, as meant: the program clears a
   command that it has taken, limits a setpoint to its range, and writes a fermenter's
   setpoints itself while that fermenter's profile is on. FUXA cuts a Modbus value to a
-  whole register, so a setpoint with two decimals can arrive 0.01 low (2.55 vol as 2.54).
+  whole register, so a setpoint can arrive 0.01 low (2.55 vol as 2.54, 4.6 as 4.59).
 
 **scada-fuxa (process)**
 
@@ -5823,7 +5828,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   phenix `ot-sim` app. Where git and g++ exist, it also builds OpenPLC's S7 plugin at
   the commit that the image pins, with the image's patch, and speaks S7 to it: reads
   and writes of every type, alone and several in one request, single bits, and requests
-  past the end of a block.
+  past the end of a block. (In a write of several items Snap7 itself refuses the one
+  after a `REAL` or a `CHAR`, so that is left out.)
 - **Batch engine tests (the `cm-fuxa-batch-tests` hook).** `topology/fuxa/tests` runs
   the engine script, as the builder put it into the project, under Node against
   a stub of FUXA's script API and a port of plc-brewhouse's handshake, one

@@ -293,7 +293,8 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   - `openplc-runtime` cloned to `/opt/openplc-runtime` and installed with
     `install.sh --native`, after a patch of its S7 plugin (`s7comm_plugin.cpp`):
     without it a `WORD`, `INT`, or `REAL` that a client writes is answered OK and is
-    not stored (DESIGN.md 12.1). The build fails when the patch no longer applies.
+    not stored (DESIGN.md 12.1). The build fails when the file is not the one that the
+    patch was made for: git would put it into another one at the wrong lines.
     `tests/integration/test_openplc_s7.py` reads the commit and the patch from the image
     config and tests the plugin they give, so run it after a change to either.
   - `openplc-runtime.service`, in the place of the unit that `install.sh`

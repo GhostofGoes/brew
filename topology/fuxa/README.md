@@ -37,7 +37,7 @@ then `sync.py` (it copies the project into `topology/phenix-injects/fuxa/`).
   second, with the 61 generated tags. Addresses are 1-based, as FUXA expects
   (it subtracts 1), and analog values use FUXA's `divisor` (raw / 100).
   `socketReuse` makes a write wait for the poll, because OpenPLC's Modbus server
-  answers only the first of two requests that arrive together.
+  loses one of two requests that arrive together.
 - **View `Cellar`:** the [Cellar graphic](#the-process-graphics) with the four
   fermenters: side and cone temperature and their setpoints (writable), the
   glycol jackets, head pressure and the spunding valve, extract, a flag for
@@ -372,7 +372,8 @@ Checked against `frangoteam/FUXA` at `56f97035` (the v1.3.6 release), the commit
   `address:port` suffix and defaults to 502, so the `port` property is unused.
   With `socketReuse` set to `ReuseSerial` a poll and a write take the same lock, one
   for each address. FUXA found its PLCs again with it after a restart of the PLC, a cut
-  of the link, a start before the PLC, and a new import of the project.
+  of the link, a start before the PLC, and a new import of the project, but after a long
+  cut later than without it ([DESIGN.md §12.2](../../docs/DESIGN.md#122-fuxa-two-instances)).
 - Alarm records and their `ackmode` keys (`float`, `ackactive`, `ackpassive`),
   as the runtime compares them (`server/runtime/alarms`), and `timedelay` in
   seconds.
