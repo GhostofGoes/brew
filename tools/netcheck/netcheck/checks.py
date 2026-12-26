@@ -603,8 +603,9 @@ def check_rule_coverage(
 
     ``between_sites`` names the rules of a site's conduits to another site
     (``sitegen.fleet_rules``), each as ``<router>:<ruleset>:<id>``. No flow of
-    the topology uses such a rule. It must have exactly one end outside the
-    topology, so that it cannot carry a flow between two hosts of the site."""
+    the topology uses such a rule. Its two ends must be one host of the
+    topology and one address outside it, so that it cannot carry a flow between
+    two hosts of the site, or let more than the one far host in."""
     out: list[Finding] = []
     c: str = f"{v.name}/rule-coverage"
     ref = reference(v, ref)
@@ -629,7 +630,10 @@ def check_rule_coverage(
                         (r.source or {}).get("address"),
                         (r.destination or {}).get("address"),
                     ]
-                    if sum(1 for end in ends if end in net.owner) != 1:
+                    # A rule without an end, or with a network for one, also has
+                    # one host of the site, and lets other hosts through.
+                    single: bool = all(end and "/" not in str(end) for end in ends)
+                    if not single or sum(1 for end in ends if end in net.owner) != 1:
                         out.append(
                             _err(
                                 c,

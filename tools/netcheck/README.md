@@ -178,10 +178,11 @@ A site rules its own part of a row:
 | `cs`, `fc` | 3 each | In the edge: two from the plant network, and one from the tunnels |
 
 `rule-coverage` accepts exactly these rules as rules that no conduit of the
-site covers. Each must have one end outside the site. The `flows` sweep has
-the three ports, so a rule that opens one of them inside a site is an error.
-The run prints the rules in a `between-sites` note. No SoH test probes them,
-because the far end is not in the experiment of a site.
+site covers. The ends of each must be one host of the site and one address
+outside it. The `flows` sweep has the three ports, so a rule that opens one of
+them inside a site is an error. The run prints the rules in a `between-sites`
+note. No SoH test probes them, because the far end is not in the experiment of
+a site.
 
 ### The WAN side of the edge
 

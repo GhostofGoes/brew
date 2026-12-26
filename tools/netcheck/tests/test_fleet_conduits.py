@@ -259,3 +259,27 @@ def test_a_rule_to_another_site_that_no_row_has_is_found(site_tree: Path) -> Non
     edit_yaml(site_tree / "phenix-configs" / "scenario-site-cs.yml", add)
     found = [f"[{f.check}] {f.message}" for f in checks.run_site("cs", site_tree) if f.severity == "error"]
     assert any("cs-fw-edge FROM-CS-PLANT rule 9000" in line and "matches no conduit flow" in line for line in found)
+
+
+@pytest.mark.parametrize("source", [None, {"port": 40000}, {"address": "10.40.10.0/24"}], ids=["none", "port", "network"])
+def test_a_rule_between_two_sites_that_names_no_single_source_is_found(
+    site_tree: Path, source: dict[str, Any] | None
+) -> None:
+    """At `cs` the edge is the only firewall. Without its source, the rule for
+    Malcolm lets every host that reaches a tunnel at the sensor's viewer."""
+
+    def widen(doc: dict[str, Any]) -> None:
+        (rule,) = ruleset(doc, "cs-fw-edge", "FROM-VPN")["rules"][1:]
+        assert rule["source"] == {"address": address("fr", "fr-malcolm")}
+        if source is None:
+            del rule["source"]
+        else:
+            rule["source"] = source
+
+    edit_yaml(site_tree / "phenix-configs" / "scenario-site-cs.yml", widen)
+    found = [f"[{f.check}] {f.message}" for f in checks.run_site("cs", site_tree) if f.severity == "error"]
+    assert any(
+        "[cs/rule-coverage] cs-fw-edge FROM-VPN rule 10" in line
+        and "are not one host of this site and one address outside it" in line
+        for line in found
+    ), found
