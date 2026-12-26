@@ -16,6 +16,8 @@
 #   ISP links, the default routes, NAT, and the tunnels to the head office.
 #   Its ruleset FROM-VPN is for what the tunnels deliver. No interface of the
 #   topology is bound to it: lines of `config` send each tunnel's packets there.
+#   The last lines of `config` make the edge the name server of the site
+#   (tools/netcheck, netcheck.sitegen, name_service).
 #   The `vrouter` app must be one that takes `bgp` and `config`
 #   (https://github.com/GhostofGoes/sceptre-phenix/pull/27).
 # - soh: the network tests that netcheck computes from the same conduits,
@@ -29,9 +31,11 @@
 #   settings of a Wazuh agent
 #
 # This scenario does not have these parts yet:
-# - The conduits to the internet, the vendor, and the utility.
+# - The conduits to the internet, the vendor, and the utility, and the web and mail
+#   traffic of the office PC (the protonuke app).
 # - The conduits to the other sites for process data, logs, time and names, and
 #   engineering.
+# - The scripted runs of `full` (the scorch app).
 # - The mirror app for fc-sensor. The sensor of a site alone stays idle, because it
 #   has no Malcolm to send to.
 #
@@ -1496,6 +1500,8 @@ spec:
         - set nat source rule 110 translation address masquerade
         - set firewall group interface-group ISP-LINKS interface eth0
         - set firewall group interface-group ISP-LINKS interface eth1
+        - set interfaces ethernet eth0 ipv6 address no-default-link-local
+        - set interfaces ethernet eth1 ipv6 address no-default-link-local
         - set firewall group network-group TUNNEL-ENDS network 198.18.105.1/32
         - set firewall ipv4 input filter rule 300 action accept
         - set firewall ipv4 input filter rule 300 inbound-interface group ISP-LINKS
