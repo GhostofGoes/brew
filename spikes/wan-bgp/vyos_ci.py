@@ -813,6 +813,14 @@ def uplink_filter(lab: Lab, site: str) -> None:
         f"pings answered: {json.dumps(pings)}",
     )
 
+    # The filter sees IPv4 only, and VyOS gives each interface an IPv6 address of its link.
+    six = {
+        f"{vm} {eth}": " ".join(lab.shell(vm, f"ip -6 -o addr show dev {eth} 2>&1; echo end").split())
+        for vm in (HQ, site)
+        for eth, *_rest in vyos_sketch.uplinks(model.BY_NAME[vm])
+    }
+    lab.check("no ISP link of an edge has an IPv6 address", set(six.values()) == {"end"}, json.dumps(six))
+
     opened = {isp: connects(lab, isp, own, BGP_PORT) for _eth, _link, isp, _gateway, own in (first, second)}
     lab.check(
         "each ISP can open a BGP session to the head office",

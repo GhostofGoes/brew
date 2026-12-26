@@ -530,6 +530,7 @@ times a second:
     address with no session, BFD from a router that is not on the link, and
     the port of the tunnels from an address with no tunnel. The same routers
     get an answer to a ping.
+  - No ISP link of an edge has an IPv6 address, because the filter is for IPv4.
   - Each ISP can open a BGP session to the head office.
   - Both edges forget every connection, the site resets its tunnels, and the
     head office resets its BGP sessions. The tunnels, BGP, and BFD come back.

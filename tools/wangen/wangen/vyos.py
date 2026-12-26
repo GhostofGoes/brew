@@ -424,6 +424,10 @@ def uplink_filter(router: lab.Router, kind: str) -> list[str]:
     so the packets of the ISP answer nothing. IKE and ESP need one too, because
     either end can send first after a restart.
 
+    These rules see IPv4 only. VyOS gives each interface an IPv6 address of its
+    link (fe80::/10), and the services of the edge listen on it too. Nothing here
+    uses IPv6, so the ISP links get no such address.
+
     A WireGuard tunnel has a fixed port at the head office only. A site takes the
     packets that come from that port.
 
@@ -459,6 +463,7 @@ def uplink_filter(router: lab.Router, kind: str) -> list[str]:
         if link.bfd:
             accepts.append([*isp, "protocol udp", "destination port 3784-3785"])
     lines = [f"set firewall group interface-group ISP-LINKS interface {eth}" for eth, *_rest in links]
+    lines += [f"set interfaces ethernet {eth} ipv6 address no-default-link-local" for eth, *_rest in links]
     lines += [f"set firewall group network-group TUNNEL-ENDS network {address}/32" for address in far_ends]
     base = "set firewall ipv4 input filter rule"
     for rule, matches in enumerate(accepts, start=UPLINK_FILTER_RULE):

@@ -176,6 +176,10 @@ def test_the_filter_on_the_isp_links_knows_each_link_and_each_far_end(name: str)
     }
     assert peers
     assert far_ends == {f"{peer}/32" for peer in peers}
+    # The filter sees IPv4 only, so no ISP link has an address of IPv6.
+    no_ipv6 = {line.split()[3] for line in lines if line.endswith(" ipv6 address no-default-link-local")}
+    assert no_ipv6 == group
+    assert not any(" ipv6 " in line for line in vyos.commands(router, spike_only=True))
 
 
 def test_only_the_edges_of_the_full_list_filter_their_isp_links() -> None:
