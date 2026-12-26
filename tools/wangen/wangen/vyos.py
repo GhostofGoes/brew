@@ -80,7 +80,7 @@ def site_blocks(router: lab.Router) -> list[str]:
 
 
 def site_code(name: str) -> str:
-    return name.split("-")[0].upper()
+    return name.split("-", maxsplit=1)[0].upper()
 
 
 def site_prefix_lists(names: list[str]) -> list[str]:

@@ -102,7 +102,7 @@ rev = "v0.17.6"
 
 [[repos.hooks]]
 id = "ruff-check"
-files = '^(apps|sim|viz|tools/netcheck|topology/tools/plantgen)/'
+files = '^(apps|sim|viz|tools/netcheck|tools/wangen|topology/tools/plantgen)/'
 priority = "check"
 
 # Validate YAML style and structure.
