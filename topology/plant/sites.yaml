@@ -5,8 +5,8 @@
 # and wan/wan.yaml. Then it writes the files of each site under
 # plant/generated/fleet/<code>/ (tools/plantgen/plantgen/fleet.py).
 #
-# The values are those that the site-profiles spike ran (spikes/site-profiles).
-# A test compares the two.
+# The values are those that the site-profiles spike ran (spikes/site-profiles),
+# but for `staff` and `input_defaults`, which came later. A test compares the two.
 #
 # code:        the site's prefix on hostnames (`ep-historian`) and, in capitals,
 #              on VLAN aliases (`EP-OPS`).

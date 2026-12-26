@@ -43,6 +43,8 @@ is the plant of `plant.yaml` with parts left out and with its networks moved.
 For each site, the file gives the areas and the hosts that the site does not
 have. It also gives where the hosts of each VLAN go, the uplinks, the time
 source, and the staff accounts of the site's own jump host (`staff`).
+`input_defaults` gives the value of an input of the simulation whose federate the
+site does not have, where the `default` of `plant.yaml` is wrong for the site.
 
 plantgen reads the file on each run (`plantgen/sites.py`) and stops when an
 entry does not fit.
@@ -51,6 +53,8 @@ entry does not fit.
 |---|---|
 | Names | An area, a host, a VLAN, or a PLC that `plant.yaml` does not have. A time source or a gateway that the site left out. A site code that is the name of a variant |
 | Addresses | Two hosts with one address after two VLANs merge. The message tells you to give a move a `shift`. Two entries that go to one VLAN with different subnets or gateways |
+| `input_defaults` | A key that a federate of the site publishes, because the value would have no effect. A key that no federate of the site reads |
+| Alarm texts | An alarm of the site whose cause, consequence, or action names a host that the site does not have |
 | Staff accounts | An account that the site has two times. Staff accounts at a site without `dmz-jump` or `ews`, or at a site with the `remote` module, where the jump host is the vendor's |
 | `topology/wan/wan.yaml` | Uplinks that are not the links of the site's edge there, in the same order and with the same addresses and prefix lengths. A routed network outside the blocks of the site. A different subnet for the LAN that `wan.yaml` puts a host on |
 
@@ -106,6 +110,7 @@ files.
 | Variant | It starts from the `full` variant. It keeps the hosts and the areas of the site, and the federates of those areas |
 | References | It removes each reference to a host that the site does not have. Examples are a FUXA source, a conduit, and a Wazuh agent |
 | FUXA sources | A site can leave out a FUXA host and keep the devices of that host. The one SCADA host of the site then takes those devices |
+| Inputs | An input with no publisher at the site takes the value of the site's `input_defaults`, or else the `default` of `plant.yaml` |
 | Clocks | The clocks follow the `time_server` of the site. The edge firewall and the office PC keep `inet-traffic` as their source, with its address in the fleet. The NTP block also lists the sensor, because the app needs every node |
 | Floor | The office and each network with a PLC stay different networks. The gateway of the office network is a firewall. A site description that breaks this rule stops the run |
 | Snapshot | The snapshot keeps the key patterns of the federates that the site runs |
@@ -403,7 +408,7 @@ and the docstring of `plantgen/allocate.py`. In short:
    update_ranges: {"<device>.<point>": [low, high]},   # written tags with units
    publications: [{key, type, units, tag?, unit?, device?, device_type?, zone?, point?, output?}],
    subscriptions: [{key, type, units}],
-   input_defaults: {<key>: value},            # inputs whose publisher is not in the variant
+   input_defaults: {<key>: value},            # inputs whose publisher is not in the variant or at the site
    ambient_psia,
    loads?: [{name, bus, rated_kw, key, desc}],   # power only
    sim: {...}}},                              # cellar: compression, noise, seed, initial_state;

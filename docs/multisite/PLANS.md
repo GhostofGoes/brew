@@ -1134,6 +1134,19 @@ its own clock and time zone.
   federate, and `cs` has no power federate. After the snapshot's key list and
   five keys that name variants followed the site, plantgen generated each
   site's federation ([7.5](#75-site-profiles-four-sites-that-are-not-copies)).
+- What an absent federate would publish is a constant at the site. `plant.yaml` has
+  one for each input, and `sites.yaml` can give a site its own (`input_defaults`).
+  The pub needs that: with no packaging line and a draw of 0, its cellar was full
+  after the first brew day, and no later brew had a place. Now it draws what it
+  brews. Run offline for five weeks with the built-in operator, each of its 20 brews
+  had an empty fermenter, and no tank ran dry or stayed full. `ep` and `cs` ran for
+  three weeks, and each of their 12 brews had one too. From the tenth day on, their
+  serving tank was empty for most of the time, because the line packages faster than
+  two brew days a week fill the tanks ([DESIGN.md §19](../DESIGN.md#19-risks-and-open-questions)).
+  An exercise ends after seven days.
+- The event API of a site refuses an event for a part that the site does not have,
+  and its KPIs are `null` for one. So a script that sends an outage to all four sites
+  gets a 400 from `cs` and `fc`.
 - A site sets the elevation and pressure, the weather file, the time zone, and
   the tariff. This is not built: the settings of all four sites have the
   elevation and the weather file of Front Range. The elevation and the weather

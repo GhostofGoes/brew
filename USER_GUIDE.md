@@ -952,8 +952,10 @@ curl -s $api/kpis
 ```
 
 The API answers 202 to a good post. It answers 400 to a bad post and says
-why. The events are `start-batch`, `withdraw-batch` (takes back the brews of a
-`start-batch` that have not started), `utility-breaker`, `genset-exercise`,
+why. An event for a part that the plant does not have is a bad post too: at a
+site of the fleet without on-site power, `utility-breaker` gets a 400. The events
+are `start-batch`, `withdraw-batch` (takes back the brews of a `start-batch` that
+have not started), `utility-breaker`, `genset-exercise`,
 `chiller-fault`, `co2-release`, `co2-leak`, `gas-detection`,
 `refrigerant-leak`, `bess-thermal`, `jam`, `cip-panel`, and `weather-step`.
 [sim/README.md](sim/README.md) lists every parameter.
