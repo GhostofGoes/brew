@@ -28,6 +28,8 @@ ABSENT: dict[str, set[str]] = {"fr": set(), "ep": set(), "cs": NO_POWER, "fc": {
 NEEDED: dict[str, dict[str, object]] = {
     "utility-breaker": {"action": "open"},
     "co2-release": {"fv": "FV-102", "rate": "low"},
+    "spunding-fault": {"fv": "FV-101"},
+    "purge-fans": {"action": "on"},
     "weather-step": {"delta_f": 10},
     "co2-leak": {"zone": "tank", "rate": "low"},
     "withdraw-batch": {"batch_id": "B-1"},

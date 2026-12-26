@@ -456,13 +456,14 @@ class EventApi:
         except ValidationError as exc:
             raise ValueError("; ".join(e["msg"] for e in exc.errors())) from None
         if (
-            req.event == "co2-release"
+            req.event in ("co2-release", "spunding-fault")
             and self.vessels
             and vessel(req.params["fv"]) not in self.vessels
         ):
-            raise ValueError(
-                f"co2-release fv is one of {', '.join(sorted(self.vessels))}"
-            )
+            choices = sorted(self.vessels)
+            if req.event == "spunding-fault":
+                choices = [unit for unit in choices if unit.startswith("FV")]
+            raise ValueError(f"{req.event} fv is one of {', '.join(choices)}")
         target = EVENT_TARGETS[req.event]
         if self.federates and target not in self.federates:
             raise ValueError(f"this plant has no {target} federate: {req.event} does nothing here")
