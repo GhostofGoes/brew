@@ -693,8 +693,9 @@ def _alarm(data: dict[str, Any], area: str, unit: str, tag: str, kind: str) -> d
             "unknown host 'historain'",
         ),
         (
-            lambda d: d["federates"]["cellar"]["outputs"][0].update(variants=["ci", "full", "lite", "light"]),
-            "unknown variant 'light'",
+            # The list of variants that an output had before `in_slice`: it would do nothing.
+            lambda d: d["federates"]["cellar"]["outputs"][0].update(variants=["full", "lite"]),
+            "federates.cellar.outputs.0.variants\n  Extra inputs are not permitted",
         ),
         (
             lambda d: d["variants"]["full"]["federate_sim"].update({"utility": {}}),
