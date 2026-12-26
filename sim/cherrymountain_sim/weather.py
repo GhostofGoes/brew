@@ -234,12 +234,9 @@ class WeatherFederate(Federate):
 
     def start_api(self, variant: str = "") -> int:
         """Serve the event API; returns the bound port."""
+        federates = frozenset({self.name, *self.peers})
         self.api = EventApi(
-            variant,
-            self.vessels(),
-            self.accepted,
-            self.pending,
-            federates=frozenset({self.name, *self.peers}),
+            variant, self.vessels(), self.accepted, self.pending, federates
         )
         return self.api.serve(
             self.settings.event_api_host, self.settings.event_api_port
@@ -308,28 +305,33 @@ class WeatherFederate(Federate):
         )
 
     def kpis(self) -> Kpis:
-        """The KPI snapshot from the subscriptions."""
+        """The KPI snapshot from the subscriptions. A figure that this federate does
+        not subscribe to has no publisher in this plant, and is None."""
+        known = {s.key for s in self.cfg.subscriptions}
+
+        def count(key: str) -> int | None:
+            return int(self.input(key)) if key in known else None
+
+        def figure(key: str, digits: int) -> float | None:
+            return round(self.input(key), digits) if key in known else None
+
         return Kpis(
             sim_time=self.now.isoformat(),
-            batches_completed=int(self.input("brewhouse/batch.completed")),
-            batches_in_progress=int(self.input("brewhouse/batch.active")),
-            bottles_packaged=int(self.input("packaging/bottles.total")),
-            kegs_packaged=int(self.input("packaging/kegs.total")),
-            energy_kwh=round(self.input("power/energy.kwh"), 1),
-            demand_kw=round(self.input("power/demand.kw"), 1),
-            peak_demand_kw=round(self.input("power/demand.peak_kw"), 1),
-            ttb_bbl_packaged=round(self.input("packaging/ttb.bbl"), 3),
-            fill_mean_floz=round(self.input("packaging/fill.mean_floz"), 3),
-            fill_under_mav_rejects=int(self.input("packaging/fill.under_mav")),
-            wastewater_inhibit_events=int(
-                self.input("utilities/wastewater.inhibit_events")
-            ),
-            cip_runs_verified=int(self.input("utilities/cip.verified")),
-            cip_runs_unverified=int(self.input("utilities/cip.unverified")),
-            genset_hours_year=round(self.input("power/genset.hours_year"), 2),
-            genset_test_hours_year=round(
-                self.input("power/genset.test_hours_year"), 2
-            ),
+            batches_completed=count("brewhouse/batch.completed"),
+            batches_in_progress=count("brewhouse/batch.active"),
+            bottles_packaged=count("packaging/bottles.total"),
+            kegs_packaged=count("packaging/kegs.total"),
+            energy_kwh=figure("power/energy.kwh", 1),
+            demand_kw=figure("power/demand.kw", 1),
+            peak_demand_kw=figure("power/demand.peak_kw", 1),
+            ttb_bbl_packaged=figure("packaging/ttb.bbl", 3),
+            fill_mean_floz=figure("packaging/fill.mean_floz", 3),
+            fill_under_mav_rejects=count("packaging/fill.under_mav"),
+            wastewater_inhibit_events=count("utilities/wastewater.inhibit_events"),
+            cip_runs_verified=count("utilities/cip.verified"),
+            cip_runs_unverified=count("utilities/cip.unverified"),
+            genset_hours_year=figure("power/genset.hours_year", 2),
+            genset_test_hours_year=figure("power/genset.test_hours_year", 2),
         )
 
     @property
