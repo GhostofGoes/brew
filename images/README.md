@@ -402,9 +402,9 @@ lines.
 ## Wazuh agent
 
 `cm-svc`, `cm-fuxa`, `cm-wireguard`, `cm-guacamole`, `cm-malcolm`, `cm-sensor`,
-`cm-desktop`, `cm-ews`, and `cm-historian` carry the Wazuh agent (DESIGN.md 14, which lists the
-Linux hosts in OPS, HMI, BAS, the DMZ, and the SOC). All of them install it the
-same way, and none enables it:
+`cm-desktop`, `cm-ews`, and `cm-historian` carry the Wazuh agent (DESIGN.md 14, which
+lists the Linux hosts in OPS, HMI, BAS, the DMZ, and the SOC). All of them install it
+the same way, and none enables it:
 
 - The APT key is fetched and checked against Wazuh's published fingerprint
   (`0DCFCA5547B19D2A6099506096B3EE5F29111145`), and the repository is a deb822
