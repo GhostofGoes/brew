@@ -21,7 +21,6 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -48,8 +47,14 @@ BLOCKS: dict[int, tuple[str, int, int, int]] = {
 }
 
 
-def git(*args: str, cwd: Path, **kwargs: Any) -> None:
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True, timeout=300, **kwargs)  # noqa: S603, S607
+#: What git gives a hook in a commit of a linked worktree. With them, a command would
+#: change this repository in place of the one in its directory.
+GIT_REPOSITORY = {"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX"}
+
+
+def git(*args: str, cwd: Path) -> None:
+    env = {name: value for name, value in os.environ.items() if name not in GIT_REPOSITORY}
+    subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True, timeout=300)  # noqa: S603, S607
 
 
 def runtime_source() -> Path:

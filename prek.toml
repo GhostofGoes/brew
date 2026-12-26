@@ -385,7 +385,7 @@ entry = "python -m pytest -q -p no:cacheprovider tools/ci"
 additional_dependencies = [
     "pytest==9.2.0",
 ]
-files = '^(tools/ci/|prek\.toml$|ty\.toml$|README\.md$|docs/DESIGN\.md$|\.devcontainer/|\.github/|images/|tests/integration/|spikes/(ci|vyos-ipsec)/)'
+files = '^(tools/ci/|prek\.toml$|ty\.toml$|README\.md$|USER_GUIDE\.md$|docs/DESIGN\.md$|topology/tools/plantgen/pyproject\.toml$|\.devcontainer/|\.github/|images/|tests/integration/|spikes/(ci|vyos-ipsec)/)'
 pass_filenames = false
 priority = "check"
 

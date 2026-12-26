@@ -1,6 +1,7 @@
 {
   "generator": "plantgen",
   "variant": "cs",
+  "site_name": "Colorado Springs",
   "broker": {
     "host": "cs-sim-ctl",
     "interface": "mgmt",

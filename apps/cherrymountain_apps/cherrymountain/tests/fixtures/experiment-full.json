@@ -35,7 +35,7 @@
           },
           "injections": [
             {
-              "description": "VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render",
+              "description": "VyOS logging, Wazuh syslog, and IPsec match settings the vrouter app cannot render",
               "dst": "/boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh",
               "permissions": "0755",
               "src": "/phenix/injects/${BRANCH_NAME}/vrouter/cm-vyos-config.sh"
@@ -87,7 +87,7 @@
           },
           "injections": [
             {
-              "description": "VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render",
+              "description": "VyOS logging, Wazuh syslog, and IPsec match settings the vrouter app cannot render",
               "dst": "/boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh",
               "permissions": "0755",
               "src": "/phenix/injects/${BRANCH_NAME}/vrouter/cm-vyos-config.sh"
@@ -145,7 +145,7 @@
           },
           "injections": [
             {
-              "description": "VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render",
+              "description": "VyOS logging, Wazuh syslog, and IPsec match settings the vrouter app cannot render",
               "dst": "/boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh",
               "permissions": "0755",
               "src": "/phenix/injects/${BRANCH_NAME}/vrouter/cm-vyos-config.sh"
@@ -223,7 +223,7 @@
           },
           "injections": [
             {
-              "description": "VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render",
+              "description": "VyOS logging, Wazuh syslog, and IPsec match settings the vrouter app cannot render",
               "dst": "/boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh",
               "permissions": "0755",
               "src": "/phenix/injects/${BRANCH_NAME}/vrouter/cm-vyos-config.sh"
@@ -8206,7 +8206,7 @@
                 {
                   "name": "ssh-answers",
                   "executor": "bash",
-                  "testScript": "timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; head -c 4 <&3'\n",
+                  "testScript": "timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; read -r line <&3; echo \"$line\"'\n",
                   "testStdout": "SSH-"
                 }
               ],

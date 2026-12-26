@@ -241,6 +241,8 @@ class Frame(BaseModel):
     seq: int
     source: str
     variant: str = ""
+    #: The site's name, for the titles of the pages; None for a brewery that is alone.
+    site_name: str | None = None
     sim_t_s: float
     sim_time: str | None
     #: Wall clock when the source took the state (epoch ms); the page shows
@@ -626,6 +628,7 @@ def build_frame(
     sim_time: str | None,
     sampled_wall_ms: float,
     variant: str = "",
+    site_name: str | None = None,
     load_buses: Mapping[str, str] | None = None,
     has_power: bool = True,
     operator: OperatorView | None = None,
@@ -653,6 +656,7 @@ def build_frame(
         seq=seq,
         source=source,
         variant=variant,
+        site_name=site_name,
         sim_t_s=sim_t_s,
         sim_time=sim_time,
         sampled_wall_ms=sampled_wall_ms,

@@ -353,7 +353,9 @@ link to plc-brewhouse too, because the PLC's phase can run on. While plc-power d
 answer, the power is what it last was. At 2 h without power in one phase (`dark_max_s`), in one outage or in
 several, the same alarm holds the batch, with the reason "stood without power for too
 long": mash or wort that stood for hours is for the brewer to judge, and a power signal
-that somebody holds at "no power" does not turn the time limit off. Restart gives a held
+that somebody holds at "no power" does not turn the time limit off. A site without a power
+PLC (`cs`, `fc`) gives the engine no signal of an outage, so there the limit does not move,
+and the alarm's text does not name the power. Restart gives a held
 phase a new clock. A PLC that does not
 answer a command in 30 s, one that aborts or loses the phase, and a PLC link down for
 60 s also hold the batch (*PLC* alarm). A phase that the PLC holds by itself (an entry permit for a vessel

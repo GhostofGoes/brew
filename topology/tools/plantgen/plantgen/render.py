@@ -183,8 +183,17 @@ def tags_doc(plant: Plant, alloc: Allocation) -> dict[str, Any]:
         if t.alarms:
             d["alarms"] = [a.name for a in t.alarms]
         tags.append(d)
-    name = {} if plant.site_name is None else {"site_name": plant.site_name}
-    return {"generator": GENERATOR, "variant": plant.variant, **name, "tags": tags}
+    return {
+        "generator": GENERATOR,
+        "variant": plant.variant,
+        **_site_name(plant),
+        "tags": tags,
+    }
+
+
+def _site_name(plant: Plant) -> dict[str, str]:
+    """The site's name for the titles of its screens. A variant of plant.yaml has none."""
+    return {} if plant.site_name is None else {"site_name": plant.site_name}
 
 
 class RegisterRow(BaseModel):
@@ -376,6 +385,7 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
     doc: dict[str, Any] = {
         "generator": GENERATOR,
         "variant": plant.variant,
+        **_site_name(plant),
         "broker": {
             "host": broker.hostname,
             "interface": broker.interface,

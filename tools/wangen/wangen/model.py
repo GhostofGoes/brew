@@ -10,10 +10,10 @@ from __future__ import annotations
 import ipaddress
 from itertools import combinations
 from pathlib import Path
-from typing import Any, ClassVar, Final
+from typing import ClassVar, Final
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 #: topology/wan/wan.yaml
 DEFAULT_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "topology" / "wan" / "wan.yaml"
@@ -331,6 +331,7 @@ def check(wan: Wan) -> None:
     _check_head_office(wan)
     _check_sites(wan)
     _check_routes(wan)
+    _check_effect(wan)
 
 
 def _check_networks(wan: Wan) -> None:
@@ -414,6 +415,14 @@ def _check_sites(wan: Wan) -> None:
         if lan.router in wan.site_blocks and not _inside(lan.net, wan.site_blocks[lan.router]):
             raise WanError(f"lan of {lan.host}: {lan.net} is in no block of {lan.router}")
     by_name = {router.name: router for router in wan.routers}
+    relations = {frozenset({link.a, link.b}): link.relation for link in wan.links}
+    for tunnel in wan.tunnels:
+        relation = relations[frozenset({tunnel.site, tunnel.via})]
+        if relation != "static":
+            raise WanError(
+                f"tunnel {tunnel.name}: the link of {tunnel.site} to {tunnel.via} has the relation {relation!r}. "
+                "A site runs no BGP with its ISP, so it is 'static'"
+            )
     tunnels: dict[str, list[Tunnel]] = {}
     for tunnel in wan.tunnels:
         tunnels.setdefault(tunnel.site, []).append(tunnel)
@@ -463,30 +472,99 @@ def _check_routes(wan: Wan) -> None:
         for block in wan.private:
             if _overlap(prefix, block):
                 raise WanError(f"{where}: {prefix} overlaps {block} of `private`, and no ISP takes it")
-    for (first, one), (second, other) in combinations(announced, 2):
-        if _overlap(one, other):
-            raise WanError(f"{second}: {other} overlaps {one} of {first}")
+    for router in wan.routers:
+        for prefix in router.originates:
+            # The same prefix twice, or a more specific one, takes the head office's traffic.
+            if router.name != office.router and _inside(prefix, [office.prefix]):
+                raise WanError(f"originates of {router.name}: {prefix} is in {office.prefix}, the head office's prefix")
     systems = {router.name: router.asn for router in wan.routers}
     for link in wan.links:
         where = f"link {link.a} to {link.b}"
-        if _overlap(link.net, office.prefix):
-            raise WanError(f"{where}: {link.net} is in {office.prefix}, the head office's prefix")
-        if link.relation == "ibgp" and systems[link.a] != systems[link.b]:
-            raise WanError(f"{where}: relation 'ibgp' between AS {systems[link.a]} and AS {systems[link.b]}")
+        if office.router not in (link.a, link.b):
+            if _overlap(link.net, office.prefix):
+                raise WanError(f"{where}: {link.net} is in {office.prefix}, the head office's prefix")
+        elif _inside(f"{wan.vpn.hub_endpoint}/32", [link.net]) or _inside(f"{office.nat_address}/32", [link.net]):
+            raise WanError(f"{where}: {link.net} has the VPN endpoint or the nat_address, which are not on a link")
+        if link.relation == "static":
+            continue
+        if (link.relation == "ibgp") != (systems[link.a] == systems[link.b]):
+            raise WanError(
+                f"{where}: relation {link.relation!r} between AS {systems[link.a]} and AS {systems[link.b]}. "
+                "Two routers of one AS need 'ibgp', and no others"
+            )
+        customer = link.b if link.relation == "customer" else link.a
+        left_out = [prefix for prefix in originates[customer] if prefix not in link.customer_prefixes]
+        if link.customer_prefixes and link.relation in {"customer", "provider"} and left_out:
+            raise WanError(f"{where}: customer_prefixes does not have {left_out[0]}, which {customer} originates")
+    _check_systems(wan)
     nets = {frozenset({link.a, link.b}): link.net for link in wan.links}
     for tunnel in wan.tunnels:
         where, net = f"tunnel {tunnel.name}", nets[frozenset({tunnel.site, tunnel.via})]
-        if not _inside(net, originates[tunnel.via]):
+        holders = [
+            (ipaddress.ip_network(prefix).prefixlen, router.name, prefix)
+            for router in wan.routers
+            for prefix in router.originates
+            if _inside(net, [prefix])
+        ]
+        if tunnel.via not in {name for _, name, _ in holders}:
             raise WanError(
                 f"{where}: {net}, the link of {tunnel.site} to {tunnel.via}, is in no network that {tunnel.via} "
                 "originates. The head office has no route to the site's end"
             )
+        # Every router follows the longest prefix, so a shorter one of another router does no harm.
+        longest = max(length for length, _, _ in holders)
+        for length, name, prefix in holders:
+            if length == longest and name != tunnel.via:
+                raise WanError(
+                    f"{where}: {net}, the link of {tunnel.site} to {tunnel.via}, is also in {prefix}, which {name} "
+                    f"originates. The packets for the site's end would go to {name}"
+                )
         if not _announced_to(wan, office.router, tunnel.via):
             raise WanError(
                 f"{where}: the prefix of the head office does not reach {tunnel.via}. No chain of links passes it "
                 "on: a customer's prefixes go to all, those of a peer or a provider go to customers only, and "
                 "a router drops a route that has its own AS"
             )
+
+
+def _check_effect(wan: Wan) -> None:
+    """No entry is without effect: it would describe a WAN that the routers do not make."""
+    for link in wan.links:
+        where = f"link {link.a} to {link.b}"
+        if link.customer_prefixes and link.relation not in {"customer", "provider"}:
+            raise WanError(f"{where}: customer_prefixes has no effect, because no end is a customer of the other")
+        if link.bfd and link.relation not in INVERSE_RELATION:
+            raise WanError(f"{where}: bfd has no effect with relation {link.relation!r}")
+    sends_default = {
+        link.a if link.relation == "customer" else link.b
+        for link in wan.links
+        if link.customer_prefixes
+    }
+    for router in wan.routers:
+        if router.default_requires and router.name not in sends_default:
+            raise WanError(
+                f"default_requires of {router.name}: it has no effect, because the router sends no default route. "
+                "An ISP sends one to a customer with `customer_prefixes`"
+            )
+
+
+def _check_systems(wan: Wan) -> None:
+    """The BGP routers of one AS are one network: iBGP links join them.
+
+    Two networks with one AS cannot reach each other, because each drops the routes of the
+    other. A site edge runs BGP only inside the tunnels, so its AS does not count here.
+    """
+    joined = {router.name: {router.name} for router in wan.routers}
+    for link in wan.links:
+        if link.relation == "ibgp" and joined[link.a] is not joined[link.b]:
+            joined[link.a] |= joined[link.b]
+            for name in joined[link.b]:
+                joined[name] = joined[link.a]
+    sites = {tunnel.site for tunnel in wan.tunnels}
+    speakers = [router for router in wan.routers if router.name not in sites]
+    for first, second in combinations(speakers, 2):
+        if first.asn == second.asn and second.name not in joined[first.name]:
+            raise WanError(f"router {second.name}: AS {second.asn} is that of {first.name} too, and no 'ibgp' links join them")
 
 
 def _announced_to(wan: Wan, origin: str, goal: str) -> bool:
@@ -520,9 +598,16 @@ def load(path: Path = DEFAULT_PATH) -> Wan:
     """Read wan.yaml, check it, and make it the loaded model."""
     global WAN, PRIVATE, HUB, HUB_ENDPOINT, HQ_PREFIX, NAT_ADDRESS, KIND, HUB_OPENS, IKE_RETRANSMIT  # noqa: PLW0603
     global CORE_KEEPALIVE_S, CORE_HOLD_S, BFD_INTERVAL_MS, BFD_MULTIPLIER, VTI_MTU  # noqa: PLW0603
-    raw: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
-    wan = Wan.model_validate(raw)
-    check(wan)
+    try:
+        wan = Wan.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+        check(wan)
+    except ValidationError as ex:
+        found = "; ".join(f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in ex.errors())
+        raise WanError(f"{path.name}: {found}") from ex
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, WanError) as ex:
+        # The YAML reader gets text, so it calls each file the same.
+        text = " ".join(str(ex).split()).replace('in "<unicode string>", ', "at ")
+        raise WanError(f"{path.name}: {text}") from ex
     WAN = wan
     ROUTERS[:] = wan.routers
     LINKS[:] = wan.links

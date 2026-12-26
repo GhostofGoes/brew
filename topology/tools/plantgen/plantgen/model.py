@@ -489,8 +489,8 @@ class InitialStateSpec(Strict):
     temp_f: float = 66.0
     dry_hop_lb_per_bbl: float = 0.0
     spund_sp_psig: float | None = None
-    level_pct: float | None = None
-    co2_vol: float | None = None
+    level_pct: float | None = Field(default=None, ge=0, le=100)
+    co2_vol: float | None = Field(default=None, ge=0)
 
 
 class SimSpec(Strict):
@@ -906,14 +906,17 @@ def load_yaml(text: str) -> Any:
 
 
 def read_yaml(path: Path) -> Any:
-    """The YAML file as data. A file that cannot be read, or that is not YAML, is a
-    PlantError of one line that starts with its name."""
+    """The YAML file as data. A file that cannot be read, that is not UTF-8 or not YAML, or
+    that is no mapping (an empty one) is a PlantError of one line that starts with its name."""
     try:
-        return load_yaml(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+        data = load_yaml(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         # The loader gets text, so it calls each file the same.
         text = " ".join(str(exc).split()).replace('in "<unicode string>", ', "at ")
         raise PlantError(f"{path.name}: {text}") from exc
+    if not isinstance(data, dict):
+        raise PlantError(f"{path.name}: it has no keys")
+    return data
 
 
 def load_file(path: Path) -> PlantFile:

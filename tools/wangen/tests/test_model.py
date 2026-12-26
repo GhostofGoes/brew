@@ -83,6 +83,12 @@ def peers_only(doc: dict[str, Any]) -> None:
         doc["links"][number]["relation"] = "peer"
 
 
+def one_carrier(doc: dict[str, Any]) -> None:
+    """shadecast and tumbleweed become two routers of one AS."""
+    doc["routers"][3].update(asn=64500)
+    doc["links"][4].update(relation="ibgp")
+
+
 def from_the_head_office(link: dict[str, Any]) -> dict[str, Any]:
     """The same link, written from the end of the head office."""
     link.update(a=link["b"], b=link["a"], relation="provider")
@@ -200,17 +206,63 @@ def from_the_head_office(link: dict[str, Any]) -> dict[str, Any]:
             "link shadecast to fc-fw-edge: 198.18.105.8/30 is in 198.18.105.0/24, the head office's prefix",
         ),
         (
+            lambda doc: doc["links"][6].update(net="198.18.105.0/29"),
+            "link shadecast to fr-fw-edge: 198.18.105.0/29 has the VPN endpoint",
+        ),
+        (
             lambda doc: doc["routers"][4]["originates"].append("198.18.103.0/24"),
-            "originates of bristlecone: 198.18.103.0/24 overlaps 198.18.103.0/24 of originates of marmot",
+            "tunnel cs-a: 198.18.103.0/30, .* is also in 198.18.103.0/24, which marmot originates",
+        ),
+        (
+            lambda doc: doc["routers"][4]["originates"].append("198.18.105.0/24"),
+            "originates of marmot: 198.18.105.0/24 is in 198.18.105.0/24, the head office's prefix",
         ),
         (lambda doc: doc["routers"][1].update(asn=64497), "relation 'ibgp' between AS 64496 and AS 64497"),
+        # Two routers of one AS that see each other as peers pass on routes whose next hop the other cannot reach.
+        (lambda doc: doc["routers"][3].update(asn=64500), "relation 'peer' between AS 64500 and AS 64500"),
         # Loop protection drops the head office's prefix on the way.
-        (lambda doc: doc["routers"][5].update(asn=64505), "tunnel cs-a: the prefix of the head office does not reach"),
-        (lambda doc: doc["routers"][6].update(asn=64496), "tunnel cs-a: the prefix of the head office does not reach"),
+        (lambda doc: doc["routers"][5].update(asn=64505), "router fr-fw-edge: AS 64505 is that of bristlecone too"),
+        (lambda doc: doc["routers"][6].update(asn=64496), "router fr-fw-edge: AS 64496 is that of cb-west too"),
         (lambda doc: doc["links"].pop(5), "tunnel fc-b: the prefix of the head office does not reach marmot"),
         (lambda doc: doc["links"][3].update(relation="static"), "tunnel cs-a: .* does not reach bristlecone"),
         (lambda doc: doc["links"].pop(3), "tunnel cs-a: .* does not reach bristlecone"),
         (peers_only, "tunnel cs-a: .* does not reach bristlecone"),
+        # Two networks of one AS drop each other's routes, also where another chain of links goes round them.
+        (lambda doc: doc["routers"][2].update(asn=64496), "link cb-west to shadecast: relation 'customer' between AS"),
+        (lambda doc: doc["routers"][5].update(asn=64500), "router bristlecone: AS 64500 is that of shadecast too"),
+        (lambda doc: doc["routers"][5].update(asn=64501), "router bristlecone: AS 64501 is that of tumbleweed too"),
+        (lambda doc: doc["routers"][4].update(asn=64503), "router bristlecone: AS 64503 is that of marmot too"),
+        # The head office's prefix goes out, and the site's end does not come back.
+        (
+            lambda doc: doc["links"][3].update(customer_prefixes=["198.18.203.0/24"]),
+            "link cb-south to bristlecone: customer_prefixes does not have 198.18.103.0/24, which bristlecone",
+        ),
+        (
+            lambda doc: doc["links"][5].update(customer_prefixes=["198.18.203.0/24"]),
+            "link tumbleweed to marmot: customer_prefixes does not have 198.18.102.0/24, which marmot",
+        ),
+        # A site runs BGP in its tunnels only, and the ISP would wait for a neighbor that never answers.
+        (lambda doc: doc["links"][12].update(relation="customer"), "tunnel cs-a: .* has the relation 'customer'"),
+        (lambda doc: doc["links"][12].update(relation="provider"), "tunnel cs-a: .* has the relation 'provider'"),
+        # An entry without effect.
+        (
+            lambda doc: doc["links"][4].update(customer_prefixes=["198.18.101.0/24"]),
+            "link shadecast to tumbleweed: customer_prefixes has no effect",
+        ),
+        (
+            lambda doc: doc["links"][12].update(customer_prefixes=["198.18.103.0/24"]),
+            "link bristlecone to cs-fw-edge: customer_prefixes has no effect",
+        ),
+        (lambda doc: doc["links"][12].update(bfd=True), "link bristlecone to cs-fw-edge: bfd has no effect"),
+        (lambda doc: doc["links"][0].update(bfd=True), "link cb-west to cb-south: bfd has no effect"),
+        (
+            lambda doc: doc["routers"][6].update(default_requires=["198.18.0.0/24"]),
+            "default_requires of fr-fw-edge: it has no effect",
+        ),
+        (
+            lambda doc: doc["routers"][7].update(default_requires=["198.18.0.0/24"]),
+            "default_requires of fc-fw-edge: it has no effect",
+        ),
     ],
 )
 def test_a_wrong_entry_is_refused_by_name(tmp_path: Path, change, message: str) -> None:  # noqa: ANN001
@@ -231,11 +283,18 @@ def test_a_wrong_entry_is_refused_by_name(tmp_path: Path, change, message: str) 
         # Either end of a link can come first.
         lambda doc: from_the_head_office(doc["links"][7]),
         # Two routers of one carrier share its AS (cb-west and cb-south do so in the file itself).
-        lambda doc: doc["routers"][3].update(asn=64500),
+        one_carrier,
+        # Every router follows the longest prefix, so an aggregate over a customer's does no harm.
+        lambda doc: doc["routers"][0]["originates"].append("198.18.0.0/16"),
+        lambda doc: doc["routers"][3].update(originates=["198.18.100.0/22"]),
+        # Both routers of a carrier can announce its prefix.
+        lambda doc: doc["routers"][1].update(originates=["198.18.0.0/24"]),
+        # The head office can give its ISP a link in its own prefix.
+        lambda doc: doc["links"][6].update(net="198.18.105.248/30"),
+        lambda doc: doc["links"][3].update(customer_prefixes=["198.18.103.0/24"]),
+        lambda doc: doc["routers"][2].update(default_requires=["198.18.0.0/24"]),
         # The tables of two sites are on two routers.
         lambda doc: doc["tunnels"][2].update(port=51771),
-        # Two ISPs with one AS that are on no common way.
-        lambda doc: doc["routers"][4].update(asn=64503),
         # The transit carrier of one ISP is enough.
         lambda doc: doc["links"].pop(1),
         # The blocks of a site stay when its tunnels go.
@@ -267,5 +326,5 @@ def test_an_unknown_key_is_refused(tmp_path: Path, change, key: str) -> None:  #
     change(doc)
     path = tmp_path / "wan.yaml"
     path.write_text(yaml.safe_dump(doc), encoding="utf-8")
-    with pytest.raises(ValueError, match=f"{key}\n.*[Ee]xtra"):
+    with pytest.raises(ValueError, match=f"wan.yaml: .*{key}: Extra inputs"):
         model.load(path)

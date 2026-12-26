@@ -27,6 +27,28 @@ def test_the_committed_files_are_current() -> None:
     assert cli.stale() == [], "run `python -m wangen` in tools/wangen"
 
 
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("timers:", "timers: [", "while parsing"),
+        ("  short: cbw", "  shrt: cbw", "routers.0.short: Field required; routers.0.shrt: Extra inputs"),
+        ("  asn: 64503", "  asn: 64505", "router fr-fw-edge: AS 64505 is that of bristlecone too"),
+        ("  title: Marmot", "  title: \xb0 Marmot", "codec can't decode byte"),
+    ],
+)
+def test_the_command_says_in_one_line_what_is_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], old: str, new: str, message: str
+) -> None:
+    text = model.DEFAULT_PATH.read_text(encoding="utf-8")
+    assert old in text
+    path = tmp_path / "wan.yaml"
+    path.write_text(text.replace(old, new, 1), encoding="latin-1")
+    monkeypatch.setattr(cli, "WAN", path)
+    assert cli.main(["--check"]) == 1
+    (said,) = capsys.readouterr().err.splitlines()
+    assert said.startswith("wangen: wan.yaml: ") and message in said
+
+
 def test_the_variant_has_every_router_and_one_host_for_each_lan() -> None:
     found = nodes()
     routers = [name for name, node in found.items() if node["type"] == "Router"]

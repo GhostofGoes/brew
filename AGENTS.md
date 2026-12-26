@@ -27,11 +27,14 @@ describes the range and lists what each directory holds.
   a host pulls the images.
 - `topology/plant/plant.yaml` is the source of the plant model,
   `topology/plant/sites.yaml` of the sites of the fleet, and `topology/wan/wan.yaml` of
-  the WAN between them. Do not edit a generated file (`topology/plant/generated/`, the
-  app blocks in the scenarios, the files of the sites and of the `wan` variant, the FUXA
-  projects, the copies under `topology/phenix-injects/`, the PLC program ZIPs). Change
-  the source and run the tools again, in the order that "Regenerate and test" in the
-  README gives.
+  the WAN between them. The files of the sites also follow hand-written files:
+  `topology-core.yml`, `topology-soc.yml`, and `topology-remote-access.yml` in
+  `topology/phenix-configs/`, `topology/phenix.yml`, the health checks in
+  `topology/plant/soh/`, and each file in `topology/phenix-injects/` of which a site has
+  a copy. Do not edit a generated file (`topology/plant/generated/`, the app blocks in the
+  scenarios, the files of the sites and of the `wan` variant, the FUXA projects, the
+  copies under `topology/phenix-injects/`, the PLC program ZIPs). Change the source and
+  run the tools again, in the order that "Regenerate and test" in the README gives.
 - Commit the change, the generated files (`chore: regenerate ...`), and the
   documentation as separate commits.
 - Every `*.zip` is in Git LFS. Run `git lfs pull` before the hooks: without the

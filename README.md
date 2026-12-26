@@ -185,9 +185,8 @@ needs from here. The repository holds these parts:
 
 | Branch | Contents |
 |---|---|
-| `main` | The single-site range, in its ci, lite, and full variants |
-| [`feat-multisite`](https://github.com/GhostofGoes/brew/tree/feat-multisite) | `main` and the multi-site variant: four breweries and a head office, which a VPN over a mock internet joins. It is in progress, and [docs/multisite/PLANS.md](docs/multisite/PLANS.md) has the plan |
-| [`feat-luanti-world`](https://github.com/GhostofGoes/brew/tree/feat-luanti-world) | `feat-multisite` and a [Luanti](https://www.luanti.org/) world that follows the frames of cm-viz, with a launcher that coworkers join (`luanti/`) |
+| `main` | The single-site range, in its ci, lite, and full variants, and the parts of the multi-site variant that exist: four breweries and a head office, which a VPN over a mock internet joins. The multi-site variant is in progress, and [docs/multisite/PLANS.md](docs/multisite/PLANS.md) has the plan |
+| [`feat-luanti-world`](https://github.com/GhostofGoes/brew/tree/feat-luanti-world) | The range and its multi-site variant, and a [Luanti](https://www.luanti.org/) world that follows the frames of cm-viz, with a launcher that coworkers join (`luanti/`, and the spike before it in `spikes/luanti-world/`) |
 
 ### Companion repositories
 
@@ -1253,7 +1252,7 @@ the scenario beside them.
 | `topology/fuxa/` | `build_project.py` and the FUXA projects it builds: scada-fuxa for ci, and scada-fuxa and bas-fuxa for full and lite (`topology/fuxa/<variant>/`), and those of each site of the fleet (`topology/fuxa/fleet/<code>/`); `batch_engine.js`, the ISA-88 batch engine that the full and lite scada-fuxa projects carry, with its tests in `topology/fuxa/tests/` ([README](topology/fuxa/README.md)) |
 | `tools/lint/` | Hook scripts for prek: systemd-analyze on units, shellcheck on shell in image YAML, and the syntax of the Mermaid diagrams in Markdown |
 | `tools/arm64/` | Builds an image config for an arm64 phenix host, with tests ([images/README.md](images/README.md)) |
-| `tools/ci/` | The scripts of the CI workflows, with tests: one selects the images of a run, one compares the phenix defaults in the image configs with phenix, and a pytest plugin makes a skipped test fail. Also the tests of the rules in `prek.toml` |
+| `tools/ci/` | The scripts of the CI workflows, with tests: one selects the images of a run, one compares the phenix defaults in the image configs with phenix, and a pytest plugin makes a skipped test fail. Also the tests of the rules in `prek.toml`, and of commands in this file and in the user guide |
 | `spikes/` | Phase 0 spike kits and the spikes of the multi-site variant, each with its go/no-go result ([summary](spikes/README.md)) |
 | `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` SCORCH component, each with its own `README.md`, with tests ([README](apps/README.md)) |
 
@@ -1290,13 +1289,16 @@ started without the app.
 
 ## Regenerate and test
 
-Run these from the repository root after changing `topology/plant/plant.yaml`,
-`topology/plant/sites.yaml`, or a hand-written file from which plantgen makes the files
-of the sites: `topology-core.yml`, `topology-soc.yml`, or `topology-remote-access.yml` in
-`topology/phenix-configs/` (the nodes), `topology/phenix.yml` (the VLAN IDs), or a file
-in `topology/phenix-injects/` of which the sites have copies of their own:
+Run these from the repository root, in this order, after changing
+`topology/wan/wan.yaml`, `topology/plant/plant.yaml`, `topology/plant/sites.yaml`, or a
+hand-written file from which the tools make the files of the sites: `topology-core.yml`,
+`topology-soc.yml`, or `topology-remote-access.yml` in `topology/phenix-configs/` (the
+nodes), `topology/phenix.yml` (the VLAN IDs), a file in `topology/plant/soh/` (the health
+checks), or a file in `topology/phenix-injects/` of which the sites have copies of their
+own:
 
 ```shell
+(cd tools/wangen && python -m wangen)                        # rewrite the workflow, topology, and scenario of the wan variant
 (cd topology/tools/plantgen && python -m plantgen)           # rewrite topology/plant/generated/*, and the topology and workflow of each site
 python sync.py                                               # embed the generated blocks in the scenarios, write the scenario of each site, copy generated files into topology/phenix-injects/
 python topology/fuxa/build_project.py --all                  # rebuild the FUXA projects (ci; full, lite, and each site for scada-fuxa and bas-fuxa)
@@ -1306,14 +1308,11 @@ plc/common/build_zip.sh --all                                # rebuild the full 
 python -I apps/cherrymountain_apps/cherrymountain/tests/build_fixtures.py  # record the app tests' experiments again
 ```
 
-After a change to `topology/wan/wan.yaml`, write the `wan` variant first. The
-scenario of a site takes the WAN side of its edge router from the same generator,
-so run `sync.py` after it:
-
-```shell
-(cd tools/wangen && python -m wangen)                        # rewrite the workflow, topology, and scenario of the wan variant
-python sync.py
-```
+The `wan` variant comes first, because the files of the sites follow it. plantgen
+compares the VLAN IDs of the sites with those of `topology/phenix-wan.yml`, and stops
+when they differ. plantgen and `sync.py` then write the addresses of each edge router and
+the WAN side of its configuration. The address of a site's uplink is in `wan.yaml` and in
+`sites.yaml`: change it in both. When the two differ, plantgen stops and names the site.
 
 Checks (all must pass; `prek run --all-files` covers lint and hygiene):
 
@@ -1396,8 +1395,8 @@ CM_PHENIX_IMAGE=<image> tests/integration/dry_run.sh wan site-fr site-ep site-cs
 - **shell:** shellcheck at style level on scripts, including extensionless
   ones, and on the shell embedded in `images/*.yml`.
 - **Python:** `ruff check` on the packages whose `pyproject.toml` configures it
-  (`apps/`, `sim/`, `viz/`, `tools/netcheck`, and plantgen), and `ty` checks the types
-  of all Python but the spikes (`ty.toml`).
+  (`apps/`, `sim/`, `viz/`, `tools/netcheck`, `tools/wangen`, and plantgen), and `ty`
+  checks the types of all Python but the spikes (`ty.toml`).
 - **YAML:** block style for phenix YAML. Only empty `{}` and `[]` may use flow
   syntax. JSON that phenix injects verbatim is exempt.
 - **Docker and desktop files:** hadolint, dclint, and `desktop-file-validate`

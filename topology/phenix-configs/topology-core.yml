@@ -36,7 +36,7 @@ spec:
       os_type: vyos
       vcpus: 1
     injections:
-    - description: VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render
+    - description: VyOS logging, Wazuh syslog, and IPsec match settings the vrouter app cannot render
       dst: /boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh
       permissions: '0755'
       src: /phenix/injects/${BRANCH_NAME}/vrouter/cm-vyos-config.sh
@@ -70,7 +70,7 @@ spec:
       os_type: vyos
       vcpus: 1
     injections:
-    - description: VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render
+    - description: VyOS logging, Wazuh syslog, and IPsec match settings the vrouter app cannot render
       dst: /boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh
       permissions: '0755'
       src: /phenix/injects/${BRANCH_NAME}/vrouter/cm-vyos-config.sh
@@ -107,7 +107,7 @@ spec:
       os_type: vyos
       vcpus: 1
     injections:
-    - description: VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render
+    - description: VyOS logging, Wazuh syslog, and IPsec match settings the vrouter app cannot render
       dst: /boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh
       permissions: '0755'
       src: /phenix/injects/${BRANCH_NAME}/vrouter/cm-vyos-config.sh
@@ -156,7 +156,7 @@ spec:
       os_type: vyos
       vcpus: 1
     injections:
-    - description: VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render
+    - description: VyOS logging, Wazuh syslog, and IPsec match settings the vrouter app cannot render
       dst: /boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh
       permissions: '0755'
       src: /phenix/injects/${BRANCH_NAME}/vrouter/cm-vyos-config.sh

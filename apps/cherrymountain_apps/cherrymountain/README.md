@@ -35,7 +35,7 @@ belongs to the process that starts the experiment:
 | Stage | What it does |
 |---|---|
 | configure | Validates the metadata (strict Pydantic models), loads `plant.yaml` for `variant` through plantgen, and checks it against the topology: every plant host of the variant exists, and each of its interfaces has the plant.yaml name, address, prefix length, and VLAN. Annotates each sim node that runs federates with `helics/federate: [{broker: sim-ctl\|mgmt, fed-count: N}]`. Writes each host's `sohProfile` (processes, listeners, custom tests) into this app's host metadata, where phenix's soh app reads it |
-| pre-start | Validates again, then renders the files below into `<experiment dir>/cherrymountain/<host>/` and injects them. An injection replaces any other injection to the same destination, so a rendered file wins over a static one in the topology. phenix keeps the injections of a start in the stored experiment, so this stage first removes the ones it made at the start before: a file that the settings no longer ask for does not stay on the VM. The static file it once replaced does not come back, so change settings in the scenario and run `phenix workflow apply`, which resets the topology. `injections.json` lists what went where |
+| pre-start | Validates again, annotates the sim nodes and writes the `sohProfile`s again (a VM can have been switched off or on since), then renders the files below into `<experiment dir>/cherrymountain/<host>/` and injects them. An injection replaces any other injection to the same destination, so a rendered file wins over a static one in the topology. phenix keeps the injections of a start in the stored experiment, so this stage first removes the ones it made at the start before: a file that the settings no longer ask for does not stay on the VM. The static file it once replaced does not come back, so change settings in the scenario and run `phenix workflow apply`, which resets the topology. `injections.json` lists what went where |
 | post-start, running | Runs `systemctl is-active` for each host's provisioning units through cc (short timeouts; never blocks on a VM that has not booted) and reads the plant KPIs from the sim-ctl event API. Writes both to `status.apps.cherrymountain`. miniccc runs a command without a shell, so the check is the plain unit list. phenix stops the experiment when a post-start stage fails, so post-start records an error it cannot work around (`error: <type>` in the status, until a later pass succeeds) instead of failing; `running` reports it to its caller |
 | cleanup | Runs the export scripts on the FUXA hosts and the historian, and copies `fuxa-export.tar.gz` (alarm history from the API, plus FUXA's `_db` with the alarm and SQLite DAQ stores) and `influx-backup.tar.gz` to `<files>/cherrymountain/<start time>/<host>-<file>`: one folder per run, named from the run's start in UTC (`20261224T220000Z`), so the next stop does not replace it. The folders add up; delete the ones you do not need. A start that failed before phenix recorded its start time exports nothing, and a VM that does not exist is skipped. A failed export is logged and recorded, and does not fail the stage |
 
@@ -86,7 +86,7 @@ App block:
 | `historian.recordsRetentionHours` | integer | `26280` (3 years) | The records bucket's retention (27 CFR 25.300, C.R.S. 44-3-503(6)) |
 | `historian.recordsTags` | Flux regular expression | packaging counts and rejects, BBT levels, fermenter extract | The tag names copied into the records bucket. FUXA must store a tag for it to be copied: it stores the analog `.PV` tags, the PackML counts, and what a trend draws |
 | `historian.grafanaPort`, `historian.mqttPort` | ports | `3000`, `1883` | Historian services. Another port also needs another conduit in `plant.yaml` and, for Grafana, another autotunnel entry; the same is true of a FUXA host's `port`. InfluxDB stays on 8086 |
-| `historian.mqttTopicRoot` | topic | `cherrymountain/frontrange` | PackTags topic root |
+| `historian.mqttTopicRoot` | topic | `cherrymountain/` and the site: `frontrange`, `easternplains`, `coloradosprings`, `fortcollins` | PackTags topic root. The brewery that is alone uses `frontrange` |
 | `wazuh.manager` | hostname | `wazuh` | Wazuh manager; no `wazuh` block means no Wazuh files |
 | `wazuh.interface` | interface | `IF0` | The manager's interface, where agents enroll (TCP 1515) |
 | `wazuh.agents` | hostnames | `[]` | The hosts that run an agent and get the enrollment password: an explicit allowlist (plantgen writes it from plant.yaml `app.wazuh.agents`). Empty enrolls nobody |
@@ -136,7 +136,8 @@ five things:
 | The plant | plant.yaml, expanded for the variant | plant.yaml, expanded for the site by plantgen (`fleet.expand_site`). The hosts have the site's names and addresses |
 | Default hostnames | `sim-ctl`, `wazuh`, `scada-fuxa`, `ews` | `fc-sim-ctl`, `fc-wazuh`, `fc-scada-fuxa`, `fc-ews` |
 | HELICS broker | The phenix `helics` app starts the first root broker | This app injects `55-cm-helics-broker.sh` on the site's sim-ctl, which starts it |
-| Titles of FUXA and of the Grafana dashboards | `CherryMountain Brewery SCADA`, `CherryMountain plant` | `CherryMountain Brewery SCADA - Fort Collins`, `CherryMountain plant - Fort Collins`. The name is `site_name`, the start of the site's `title` in `plant/sites.yaml` |
+| Titles of FUXA and of the Grafana dashboards | `CherryMountain Brewery SCADA`, `CherryMountain plant` | `CherryMountain Brewery SCADA - Fort Collins`, `CherryMountain plant - Fort Collins`. The name is `site_name`, the start of the site's `title` in `plant/sites.yaml`. cm-viz takes it from `helics.json` |
+| MQTT topic root of PackTags | `cherrymountain/frontrange` | `cherrymountain/fortcollins` |
 
 - A default hostname gets the prefix only where the scenario gives no name. A name in
   the scenario stays as it is.
@@ -244,9 +245,9 @@ A fuller plant (excerpt):
 ```
 
 Host states: `provisioned`, `pending`, `failed`, `unreachable` (no C2 client
-yet), `not-checked` (no provisioning unit). `provisioned` counts the hosts that
-have a unit to check (12 in full and lite, 3 in ci), so a ready range shows
-`12/12`. After cleanup, `exports` maps each host to the exported file, to
+yet), `not-checked` (no provisioning unit, or the VM is set not to boot).
+`provisioned` counts the hosts that have a unit to check and boot (12 in full and
+lite, 3 in ci), so a ready range shows `12/12`. After cleanup, `exports` maps each host to the exported file, to
 `failed: <error type>`, or to `skipped: no such VM`.
 
 Read it from the stored experiment:
@@ -589,7 +590,11 @@ open which connection, with which login, password, and TOTP key.
   within four minutes, so no federate is silent).
 - The count and `helics-federation-whole` do not ask for a federate that the experiment
   leaves out: its node has `general.do_not_boot`, or a `federates` list does not name it.
-  `/etc/default/cm-federation` tells the coordinator these names. configure writes the
-  count, so make the change before you create the experiment. At a start, phenix itself
-  sets `do_not_boot` for a node whose disk image is missing. Both checks still ask for
-  that one.
+  `/etc/default/cm-federation` tells the coordinator these names. Each start of the
+  experiment writes the count again, so a VM that you switch off or on while the
+  experiment is stopped is counted right. [DESIGN.md
+  §15.9](../../../docs/DESIGN.md#159-operations) says which nodes can be left out.
+- phenix refuses a start when a VM that boots has no disk image, and names the VM. With
+  minimega's errors as warnings, or with the setting `experiment.disk-check` at `warn` or
+  `off`, it sets `do_not_boot` for that node instead and goes on. Nobody left that VM
+  out, so both checks still ask for it.

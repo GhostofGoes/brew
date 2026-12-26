@@ -84,7 +84,9 @@ python3 -I cherrymountain_apps/cherrymountain/tests/build_fixtures.py
 
 ## Contracts with the rest of the topology
 
-- **Scenario order:** `ot-sim`, `cherrymountain`, `helics`.
+- **Scenario order:** `ot-sim`, `cherrymountain`, `helics`. A site of the fleet has no
+  `helics` app, because the `cherrymountain` app starts its broker
+  ([A site of the fleet](cherrymountain_apps/cherrymountain/README.md#a-site-of-the-fleet)).
 - **Event API** (cherrymountain_sim on sim-ctl, guest port 8081):
   `GET /api/v1/health`, `POST /api/v1/events` (`{"event": <kind>, ...}`), and
   `GET /api/v1/kpis` (see `cherrymountain/kpi.py` for the fields).

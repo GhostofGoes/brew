@@ -189,6 +189,12 @@ class Sources:
             return title
         return f"{title} - {self.plant().site_name}"
 
+    def mqtt_root(self) -> str:
+        """The start of the site's MQTT topics, as an ISA-95 path: ``cherrymountain/easternplains``.
+        The brewery that is alone is the one of Front Range."""
+        site: str = "Front Range" if self.site is None else self.plant().site_name
+        return f"cherrymountain/{site.replace(' ', '').lower()}"
+
     def _site_plant(self, model: Any) -> Any:
         """plant.yaml expanded for the site, the way plantgen expands it when it
         writes the site's files (``fleet.expand_site``): the hosts have the

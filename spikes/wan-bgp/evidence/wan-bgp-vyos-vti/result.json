@@ -2,64 +2,64 @@
   "spike": "wan-bgp-vyos-vti",
   "checks": [
     {
-      "name": "phenix rendered the config list of shadecast after its own configuration, before the commit",
+      "name": "phenix rendered the bgp block of shadecast as the generator's routing commands, and then its config list, before the commit",
       "passed": true,
-      "detail": "69 commands; /phenix/experiments/spike-wan-bgp/vrouter/shadecast.boot"
+      "detail": "68 commands from the block, 1 from the list; /phenix/experiments/spike-wan-bgp/vrouter/shadecast.boot"
     },
     {
-      "name": "phenix rendered the config list of tumbleweed after its own configuration, before the commit",
+      "name": "phenix rendered the bgp block of tumbleweed as the generator's routing commands, and then its config list, before the commit",
       "passed": true,
-      "detail": "69 commands; /phenix/experiments/spike-wan-bgp/vrouter/tumbleweed.boot"
+      "detail": "68 commands from the block, 1 from the list; /phenix/experiments/spike-wan-bgp/vrouter/tumbleweed.boot"
     },
     {
-      "name": "phenix rendered the config list of fr-fw-edge after its own configuration, before the commit",
+      "name": "phenix rendered the bgp block of fr-fw-edge as the generator's routing commands, and then its config list, before the commit",
       "passed": true,
-      "detail": "243 commands; /phenix/experiments/spike-wan-bgp/vrouter/fr-fw-edge.boot"
+      "detail": "152 commands from the block, 136 from the list; /phenix/experiments/spike-wan-bgp/vrouter/fr-fw-edge.boot"
     },
     {
-      "name": "phenix rendered the config list of fc-fw-edge after its own configuration, before the commit",
+      "name": "phenix rendered the bgp block of fc-fw-edge as the generator's routing commands, and then its config list, before the commit",
       "passed": true,
-      "detail": "197 commands; /phenix/experiments/spike-wan-bgp/vrouter/fc-fw-edge.boot"
+      "detail": "108 commands from the block, 161 from the list; /phenix/experiments/spike-wan-bgp/vrouter/fc-fw-edge.boot"
     },
     {
       "name": "shadecast committed the rendered configuration at first boot",
       "passed": true,
-      "detail": "20\nNov 24 12:55:41 vyos vyos-router[2675]: /usr/lib/live/mount/persistence/boot/vyos/rw/config/scripts/custom/vyos.script\nNov 24 12:56:12 shadecast commit[4751]: Successful change to active configuration by user root on unknown\n"
+      "detail": "20\nDec 26 07:01:06 vyos commit[2561]: Successful change to active configuration by user root on unknown\nDec 26 07:01:06 vyos vyos-router[2599]: /usr/lib/live/mount/persistence/boot/vyos/rw/config/scripts/custom/vyos.script\nDec 26 07:01:12 shadecast commit[3999]: Successful change to active configuration by user root on unknown\n"
     },
     {
-      "name": "shadecast holds every line of its config list after the commit",
+      "name": "shadecast holds every command of the generator after the commit",
       "passed": true,
       "detail": "all 69 lines are in `show configuration commands`"
     },
     {
       "name": "tumbleweed committed the rendered configuration at first boot",
       "passed": true,
-      "detail": "20\nNov 24 12:55:47 vyos commit[2633]: Successful change to active configuration by user root on unknown\nNov 24 12:55:48 vyos vyos-router[2674]: /usr/lib/live/mount/persistence/boot/vyos/rw/config/scripts/custom/vyos.script\n"
+      "detail": "20\nDec 26 07:01:09 vyos commit[2552]: Successful change to active configuration by user root on unknown\nDec 26 07:01:10 vyos vyos-router[2588]: /usr/lib/live/mount/persistence/boot/vyos/rw/config/scripts/custom/vyos.script\nDec 26 07:01:14 tumbleweed commit[3989]: Successful change to active configuration by user root on unknown\n"
     },
     {
-      "name": "tumbleweed holds every line of its config list after the commit",
+      "name": "tumbleweed holds every command of the generator after the commit",
       "passed": true,
       "detail": "all 69 lines are in `show configuration commands`"
     },
     {
       "name": "fr-fw-edge committed the rendered configuration at first boot",
       "passed": true,
-      "detail": "44\nNov 24 12:55:43 vyos commit[2633]: Successful change to active configuration by user root on unknown\nNov 24 12:55:44 vyos vyos-router[2673]: /usr/lib/live/mount/persistence/boot/vyos/rw/config/scripts/custom/vyos.script\nNov 24 12:56:29 fr-fw-edge commit[8858]: Successful change to active configuration by user root on unknown\n"
+      "detail": "44\nDec 26 07:01:12 vyos commit[2698]: Successful change to active configuration by user root on unknown\nDec 26 07:01:12 vyos vyos-router[2736]: /usr/lib/live/mount/persistence/boot/vyos/rw/config/scripts/custom/vyos.script\nDec 26 07:01:23 fr-fw-edge commit[7183]: Successful change to active configuration by user root on unknown\n"
     },
     {
-      "name": "fr-fw-edge holds every line of its config list after the commit",
+      "name": "fr-fw-edge holds every command of the generator after the commit",
       "passed": true,
-      "detail": "all 243 lines are in `show configuration commands`"
+      "detail": "all 288 lines are in `show configuration commands`"
     },
     {
       "name": "fc-fw-edge committed the rendered configuration at first boot",
       "passed": true,
-      "detail": "21\nNov 24 12:55:47 vyos vyos-router[2668]: /usr/lib/live/mount/persistence/boot/vyos/rw/config/scripts/custom/vyos.script\nNov 24 12:56:27 fc-fw-edge commit[7814]: Successful change to active configuration by user root on unknown\n"
+      "detail": "21\nDec 26 07:01:01 vyos commit[2567]: Successful change to active configuration by user root on unknown\nDec 26 07:01:01 vyos vyos-router[2603]: /usr/lib/live/mount/persistence/boot/vyos/rw/config/scripts/custom/vyos.script\nDec 26 07:01:15 fc-fw-edge commit[6825]: Successful change to active configuration by user root on unknown\n"
     },
     {
-      "name": "fc-fw-edge holds every line of its config list after the commit",
+      "name": "fc-fw-edge holds every command of the generator after the commit",
       "passed": true,
-      "detail": "all 197 lines are in `show configuration commands`"
+      "detail": "all 269 lines are in `show configuration commands`"
     },
     {
       "name": "all 2 BGP sessions of shadecast are Established",
@@ -84,7 +84,7 @@
     {
       "name": "the head office installs a default route through each ISP, with its endpoint as the source",
       "passed": true,
-      "detail": "default nhid 26 proto bgp src 198.18.105.1 metric 20 nexthop via 203.0.113.1 dev eth0 weight 1 nexthop via 198.18.101.1 dev eth1 weight 1"
+      "detail": "default nhid 24 proto bgp src 198.18.105.1 metric 20 nexthop via 198.18.101.1 dev eth1 weight 1 nexthop via 203.0.113.1 dev eth0 weight 1"
     },
     {
       "name": "the packets of fc-a leave through eth0, the uplink to shadecast",
@@ -104,12 +104,12 @@
     {
       "name": "the site reaches the head office's block through its primary tunnel",
       "passed": true,
-      "detail": "10.20.30.11 via 10.255.0.0 dev vti101 src 10.21.10.1 uid 0 cache 10.20.0.0/16 nhid 32 via 10.255.0.0 dev vti101 proto bgp src 10.21.10.1 metric 20"
+      "detail": "10.20.30.11 via 10.255.0.0 dev vti101 src 10.21.10.1 uid 0 cache 10.20.0.0/16 nhid 28 via 10.255.0.0 dev vti101 proto bgp src 10.21.10.1 metric 20"
     },
     {
       "name": "the head office reaches the site's block through the same tunnel",
       "passed": true,
-      "detail": "10.21.0.0/16 nhid 37 via 10.255.0.1 dev vti101 proto bgp src 10.20.30.1 metric 20"
+      "detail": "10.21.0.0/16 nhid 38 via 10.255.0.1 dev vti101 proto bgp src 10.20.30.1 metric 20"
     },
     {
       "name": "each edge sends its own traffic into a tunnel from its LAN address",
@@ -119,12 +119,12 @@
     {
       "name": "a 1400-byte packet with DF set crosses each tunnel, and a larger one is refused at the edge",
       "passed": true,
-      "detail": "{\"fc-a\": [\"3 packets transmitted, 3 received, 0% packet loss, time 2001ms rtt min/avg/max/mdev = 1.554/1.567/1.583/0.011 ms\", \"PING 10.255.0.0 (10.255.0.0) 1373(1401) bytes of data. ping: local error: message too long, mtu=1400\"], \"fc-b\": [\"3 packets transmitted, 3 received, 0% packet loss, time 2003ms rtt min/avg/max/mdev = 1.486/1.619/1.883/0.186 ms\", \"PING 10.255.0.2 (10.255.0.2) 1373(1401) bytes of data. ping: local error: message too long, mtu=1400\"]}"
+      "detail": "{\"fc-a\": [\"3 packets transmitted, 3 received, 0% packet loss, time 2002ms rtt min/avg/max/mdev = 1.475/1.667/1.917/0.184 ms\", \"PING 10.255.0.0 (10.255.0.0) 1373(1401) bytes of data. ping: local error: message too long, mtu=1400\"], \"fc-b\": [\"3 packets transmitted, 3 received, 0% packet loss, time 2003ms rtt min/avg/max/mdev = 1.375/1.699/1.950/0.240 ms\", \"PING 10.255.0.2 (10.255.0.2) 1373(1401) bytes of data. ping: local error: message too long, mtu=1400\"]}"
     },
     {
       "name": "a host at the site reaches a host at the head office",
       "passed": true,
-      "detail": "--- 10.20.30.11 ping statistics ---\n10 packets transmitted, 10 received, 0% packet loss, time 1808ms\nrtt min/avg/max/mdev = 2.228/2.941/4.768/0.651 ms"
+      "detail": "--- 10.20.30.11 ping statistics ---\n10 packets transmitted, 10 received, 0% packet loss, time 1808ms\nrtt min/avg/max/mdev = 2.288/2.619/4.020/0.494 ms"
     },
     {
       "name": "no edge would send an unused private address out of an uplink",
@@ -144,12 +144,12 @@
     {
       "name": "the head office drops and logs a source that is not the site's when it comes out of the site's tunnel",
       "passed": true,
-      "detail": "forged source 10.12.0.99 (a block of ep-fw-edge); logged at the head office: 6 ipv4-FWD-filter-100-D]IN=vti101 6 ipv4-INP-filter-100-D]IN=vti101; from the site's own address: 3 packets transmitted, 3 received, 0% packet loss, time 402ms rtt min/avg/max/mdev = 1.843/2.315/2.813/0.396 ms"
+      "detail": "forged source 10.12.0.99 (a block of ep-fw-edge); logged at the head office: 6 ipv4-FWD-filter-100-D]IN=vti101 6 ipv4-INP-filter-100-D]IN=vti101; from the site's own address: 3 packets transmitted, 3 received, 0% packet loss, time 402ms rtt min/avg/max/mdev = 1.895/2.128/2.270/0.166 ms"
     },
     {
       "name": "a host at the site reaches a public address as the address of the site's first uplink",
       "passed": true,
-      "detail": "5 packets transmitted, 5 received, 0% packet loss, time 802ms rtt min/avg/max/mdev = 1.929/2.061/2.221/0.112 ms; replies go to 203.0.113.10 (the uplink is 203.0.113.10)"
+      "detail": "5 packets transmitted, 5 received, 0% packet loss, time 803ms rtt min/avg/max/mdev = 1.640/1.953/2.269/0.232 ms; replies go to 203.0.113.10 (the uplink is 203.0.113.10)"
     },
     {
       "name": "the site holds a failover default route for each uplink",
@@ -167,6 +167,46 @@
       "detail": "each tunnel returns through its own ISP: {\"fc-a\": \"203.0.113.10 from 198.18.105.1 via 203.0.113.1 dev eth0 uid 0\", \"fc-b\": \"198.18.101.10 from 198.18.105.1 via 198.18.101.1 dev eth1 uid 0\"}"
     },
     {
+      "name": "each edge refuses and logs what its ISP links must not bring, and still answers a ping",
+      "passed": true,
+      "detail": "FRR listens: {\"fr-fw-edge\": true, \"fc-fw-edge\": true}; {\"shadecast to 203.0.113.10 tcp 179\": \"dropped\", \"tumbleweed to 198.18.101.10 tcp 179\": \"dropped\", \"tumbleweed to 203.0.113.2 tcp 179\": \"dropped\"}; not in the log: none; pings answered: {\"shadecast to 203.0.113.10\": true, \"tumbleweed to 198.18.101.10\": true, \"tumbleweed to 203.0.113.2\": true}"
+    },
+    {
+      "name": "no ISP link of an edge has an IPv6 address",
+      "passed": true,
+      "detail": "{\"fr-fw-edge eth0\": \"end\", \"fr-fw-edge eth1\": \"end\", \"fc-fw-edge eth0\": \"end\", \"fc-fw-edge eth1\": \"end\"}"
+    },
+    {
+      "name": "each ISP can open a BGP session to the head office",
+      "passed": true,
+      "detail": "{\"shadecast\": \"open\", \"tumbleweed\": \"open\"}"
+    },
+    {
+      "name": "the tunnels, BGP, and BFD come back through the filter after a clear",
+      "passed": true,
+      "detail": "after 39 s: {\"fr-fw-edge\": \"4 of 4 new BGP sessions, BFD 4 of 4 up; transmit intervals [1000] ms\", \"fc-fw-edge\": \"2 of 2 new BGP sessions, BFD 2 of 2 up; transmit intervals [1000] ms\", \"tunnels\": \"vti101@NONE UNKNOWN <NOARP,UP,LOWER_UP> vti102@NONE UNKNOWN <NOARP,UP,LOWER_UP> sas fc-a 1 sas fc-b 1\"}; the site is on vti101"
+    },
+    {
+      "name": "the filter dropped no packet of a tunnel, and none of an ISP's BGP and BFD",
+      "passed": true,
+      "detail": "{\"fr-fw-edge\": [], \"fc-fw-edge\": []}"
+    },
+    {
+      "name": "the site's edge answers the names of the site",
+      "passed": true,
+      "detail": "9 of 42 names asked; wrong: none"
+    },
+    {
+      "name": "for any other name, the site's edge gives an error at once",
+      "passed": true,
+      "detail": "code2-answers0 after 1 ms"
+    },
+    {
+      "name": "the site's edge gives an ISP no answer to a question for a name",
+      "passed": true,
+      "detail": "{\"shadecast at 203.0.113.10\": \"none\", \"tumbleweed at 198.18.101.10\": \"none\"}"
+    },
+    {
       "name": "every BFD session is up at the configured interval before the faults",
       "passed": true,
       "detail": "fr-fw-edge: 4 of 4 up; transmit intervals [1000] ms; fc-fw-edge: 2 of 2 up; transmit intervals [1000] ms"
@@ -174,12 +214,12 @@
     {
       "name": "the site moves to its second tunnel when its ShadeCast uplink goes silent",
       "passed": true,
-      "detail": "outage 3.0 s (15 of 300 pings lost; BFD detects in 3 s); now on vti102; --- 10.20.30.11 ping statistics --- 300 packets transmitted, 285 received, 5% packet loss, time 60190ms rtt min/avg/max/mdev = 2.183/2.739/5.099/0.318 ms"
+      "detail": "outage 2.4 s (12 of 300 pings lost; BFD detects in 3 s); now on vti102; --- 10.20.30.11 ping statistics --- 300 packets transmitted, 288 received, 4% packet loss, time 60163ms rtt min/avg/max/mdev = 1.927/2.565/4.918/0.293 ms"
     },
     {
       "name": "the site's default route moves to its second uplink, and a new flow reaches a public address",
       "passed": true,
-      "detail": "default routes: default via 198.18.101.9 dev eth1 proto failover metric 20  | ; 5 packets transmitted, 5 received, 0% packet loss, time 802ms rtt min/avg/max/mdev = 1.638/1.992/2.279/0.210 ms"
+      "detail": "default routes: default via 198.18.101.9 dev eth1 proto failover metric 20  | ; 5 packets transmitted, 5 received, 0% packet loss, time 803ms rtt min/avg/max/mdev = 1.877/1.980/2.070/0.073 ms"
     },
     {
       "name": "the site's default route returns to its first uplink after the repair",
@@ -189,7 +229,7 @@
     {
       "name": "the site returns to its primary tunnel after the repair",
       "passed": true,
-      "detail": "the fault dropped 208 packets; outage on the way back 0.0 s (0 lost); now on vti101"
+      "detail": "the fault dropped 200 packets; outage on the way back 0.0 s (0 lost); now on vti101"
     },
     {
       "name": "both tunnels are as configured after the site's uplink failed and came back",
@@ -199,7 +239,7 @@
     {
       "name": "the site keeps the head office when the head office loses its ShadeCast uplink",
       "passed": true,
-      "detail": "outage 2.6 s (13 of 300 lost); the site stayed on vti101; ShadeCast's best path to the head office is '64501 64505'"
+      "detail": "outage 2.4 s (12 of 300 lost); the site stayed on vti101; ShadeCast's best path to the head office is '64501 64505'"
     },
     {
       "name": "both tunnels are as configured while the head office is on one ISP",
@@ -209,7 +249,7 @@
     {
       "name": "the repair costs nothing, and the site is on its primary tunnel",
       "passed": true,
-      "detail": "the fault dropped 475 packets; outage 0.0 s (0 lost); now on vti101"
+      "detail": "the fault dropped 493 packets; outage 0.0 s (0 lost); now on vti101"
     },
     {
       "name": "the head office's ShadeCast fault never ends the BGP session of the site's second tunnel",
@@ -219,7 +259,7 @@
     {
       "name": "in 6 rounds of the head office's uplink fault, every outage is shorter than the hold time",
       "passed": true,
-      "detail": "outages [2.6, 3.0, 2.4, 2.6, 2.8, 2.8] s; 0 of 6 rounds reached 4.0 s: []"
+      "detail": "outages [2.4, 2.4, 2.4, 2.4, 2.4, 2.6] s; 0 of 6 rounds reached 4.0 s: []"
     },
     {
       "name": "with its uplink's link down, a tunnel does not move to the other uplink",
@@ -234,7 +274,7 @@
     {
       "name": "after 200 s of silence on its uplink, the first tunnel comes back by itself",
       "passed": true,
-      "detail": "on vti101 19 s after the repair (the fault dropped 265 packets). The first tunnel before the repair: fc-a: #5, CONNECTING, IKEv2, 53efcd555fd5806f_i* 0000000000000000_r fc-b: #2, ESTABLISHED, IKEv2, e688c074746bfc90_i* 3045a7aa3fc5db87_r fc-b-vti: #2, reqid 2, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128 vti101@NONE DOWN <NOARP>. After: fc-a: #5, ESTABLISHED, IKEv2, d001f12a9e55d5cb_i* 95919f97c828120f_r fc-a-vti: #5, reqid 1, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128 fc-b: #2, ESTABLISHED, IKEv2, e688c074746bfc90_i* 3045a7aa3fc5db87_r fc-b-vti: #2, reqid 2, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128 vti101@NONE UNKNOWN <NOARP,UP,LOWER_UP>"
+      "detail": "on vti101 10 s after the repair (the fault dropped 228 packets). The first tunnel before the repair: fc-a: #7, CONNECTING, IKEv2, c9dbe20b0ef93a8b_i* 0000000000000000_r fc-b: #4, ESTABLISHED, IKEv2, dda780e274dcd894_i* 92353e8ecd58ed0b_r fc-b-vti: #4, reqid 1, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128 vti101@NONE DOWN <NOARP>. After: fc-a: #7, ESTABLISHED, IKEv2, 9d9d7328f7555542_i* af8c2b0de0029952_r fc-a-vti: #7, reqid 2, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128 fc-b: #4, ESTABLISHED, IKEv2, dda780e274dcd894_i* 92353e8ecd58ed0b_r fc-b-vti: #4, reqid 1, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128 vti101@NONE UNKNOWN <NOARP,UP,LOWER_UP>"
     },
     {
       "name": "both tunnels are as configured after all the faults",
@@ -244,12 +284,12 @@
     {
       "name": "the head office's edge comes back from a reboot with its configuration",
       "passed": true,
-      "detail": "seconds after the reboot command: {\"edge answers\": 59, \"its BGP sessions are up\": 64}; 0 of 243 config lines missing: []"
+      "detail": "seconds after the reboot command: {\"edge answers\": 62, \"its BGP sessions are up\": 77}; 0 of 288 config lines missing: []"
     },
     {
       "name": "after the head office's edge restarts, the site reaches the head office again by itself",
       "passed": true,
-      "detail": "outage 59.6 s (299 of 3000 pings lost); seconds after the reboot command: {\"edge answers\": 59, \"its BGP sessions are up\": 64, \"the site routes through its primary tunnel\": 73, \"traffic is back\": 57}; traffic came back -7 s after the head office's BGP sessions were up (negative: before); now on vti101; --- 10.20.30.11 ping statistics --- 3000 packets transmitted, 2701 received, 9.96667% packet loss, time 604732ms rtt min/avg/max/mdev = 1.831/2.650/14.104/0.361 ms"
+      "detail": "outage 71.2 s (356 of 3000 pings lost); seconds after the reboot command: {\"edge answers\": 62, \"its BGP sessions are up\": 77, \"the site routes through its primary tunnel\": 84, \"traffic is back\": 71}; traffic came back -6 s after the head office's BGP sessions were up (negative: before); now on vti101; --- 10.20.30.11 ping statistics --- 3000 packets transmitted, 2644 received, 11.8667% packet loss, time 605264ms rtt min/avg/max/mdev = 1.874/2.670/11.645/0.295 ms"
     },
     {
       "name": "both tunnels are as configured after the head office's restart",
@@ -259,12 +299,12 @@
     {
       "name": "the head office's edge comes back from a crash with its configuration",
       "passed": true,
-      "detail": "seconds after the reboot command: {\"edge answers\": 78, \"its BGP sessions are up\": 83}; 0 of 243 config lines missing: []"
+      "detail": "seconds after the reboot command: {\"edge answers\": 37, \"its BGP sessions are up\": 72}; 0 of 288 config lines missing: []"
     },
     {
       "name": "after the head office's edge crashes, the site reaches the head office again by itself",
       "passed": true,
-      "detail": "outage 58.4 s (292 of 3000 pings lost); seconds after the reboot command: {\"edge answers\": 78, \"its BGP sessions are up\": 83, \"the site routes through its primary tunnel\": 89, \"traffic is back\": 56}; traffic came back -27 s after the head office's BGP sessions were up (negative: before); now on vti101; --- 10.20.30.11 ping statistics --- 3000 packets transmitted, 2708 received, 9.73333% packet loss, time 604728ms rtt min/avg/max/mdev = 1.960/2.698/9.398/0.295 ms"
+      "detail": "outage 61.4 s (307 of 3000 pings lost); seconds after the reboot command: {\"edge answers\": 37, \"its BGP sessions are up\": 72, \"the site routes through its primary tunnel\": 82, \"traffic is back\": 58}; traffic came back -14 s after the head office's BGP sessions were up (negative: before); now on vti101; --- 10.20.30.11 ping statistics --- 3000 packets transmitted, 2693 received, 10.2333% packet loss, time 604714ms rtt min/avg/max/mdev = 1.851/2.542/18.411/0.394 ms"
     },
     {
       "name": "both tunnels are as configured after the head office's crash",
@@ -274,44 +314,48 @@
     {
       "name": "each ISP takes its default route back when it loses the prefix that the route depends on",
       "passed": true,
-      "detail": "both default routes before: True; none 15 s after the ISPs lost each other (the BGP hold time is 9 s): (no default route)"
+      "detail": "both default routes before: True; none 20 s after the ISPs lost each other (the BGP hold time is 9 s): (no default route)"
     },
     {
       "name": "both default routes and the site's primary tunnel return when the ISPs peer again",
       "passed": true,
-      "detail": "both default routes 8 s after the repair: default nhid 30 proto bgp src 198.18.105.1 metric 20 nexthop via 203.0.113.1 dev eth0 weight 1 nexthop via 198.18.101.1 dev eth1 weight 1; the site is on vti101"
+      "detail": "both default routes 10 s after the repair: default nhid 22 proto bgp src 198.18.105.1 metric 20 nexthop via 203.0.113.1 dev eth0 weight 1 nexthop via 198.18.101.1 dev eth1 weight 1; the site is on vti101"
     }
   ],
   "versions": {
-    "phenix": "Branch afbcba7 [ghostofgoes/sceptre-phenix] (commit afbcba7) Tue Nov 24 12:52:51 UTC 2026",
-    "minimega": "ip-10-0-140-115: minimega 3.3.0 66ed1aacc8107f00cb003a512e835d6f32886dda 2026-11-24",
+    "phenix": "Branch 2d2ffa1 [ghostofgoes/sceptre-phenix] (commit 2d2ffa1) Sat Dec 26 06:58:25 UTC 2026",
+    "minimega": "ip-10-0-140-81: minimega 3.4.0 a3d03551550403447bfa164c2893b2bc41417b48 2026-12-26",
     "qemu": "Copyright (c) 2003-2023 Fabrice Bellard and the QEMU Project developers",
     "ovs": "DB Schema 8.5.1",
-    "phenix-ref": "afbcba70f488e222f0236114d162bbb526051784",
-    "images-ref": "f09368d753ef34177d192b51131b0d93b7b8e54b"
+    "phenix-ref": "2d2ffa18617e73ab3800103f5c0470b45dac1477",
+    "images-ref": "525188a54e23456bdf44e8c3d64c1b92131ecbe9"
   },
   "facts": {
     "tunnels": "vti",
     "the IPsec tunnels are opened by": "the site only",
-    "commands that the generator adds to the spike's lists": "{\"shadecast\": 5, \"tumbleweed\": 5, \"fr-fw-edge\": 49, \"fc-fw-edge\": 26}",
-    "commands": "{\"shadecast\": 69, \"tumbleweed\": 69, \"fr-fw-edge\": 243, \"fc-fw-edge\": 197}",
-    "fr-fw-edge show version": "Version:          VyOS 999.202611230649\nRelease train:    rolling\nRelease flavor:   qemu\n\nBuilt by:         root@dd128df75840\nBuilt on:         Mon 23 Nov 2026 06:49 UTC\nBuild UUID:       f7839e30-aedc-4454-b410-9ea03aa8796f\nBuild commit ID:  91ccacad5e507a\n\nArchitecture:     x86_64\nBoot via:         installed image\nSystem type:      KVM guest\nSecure Boot:      n/a (BIOS)\n\nHardware vendor:  QEMU\nHardware model:   Ubuntu 24.04 PC v2 (i440FX + PIIX, arch_caps fix, 1996)\nHardware S/N:     \nHardware UUID:    63fcabad-ec50-42ac-8b7a-90ad9d449553\n\nCopyright:        VyOS maintainers and contributors\n",
-    "fr-fw-edge kernel, FRR, WireGuard": "6.18.64-1-vyos\nFRRouting 10.7.1 (vyos) on Linux(6.18.64-1-vyos).\nfilename:       /lib/modules/6.18.64-1-vyos/kernel/drivers/net/wireguard/wireguard.ko.xz\nversion:        1.0.0\nintree:         Y\n",
-    "shadecast's routes to the head office and to Tumbleweed": "BGP routing table entry for 198.18.105.0/24, version 4\nPaths: (2 available, best #1, table default)\n  Advertised to peers:\n  198.18.0.18 203.0.113.2\n  64505\n    203.0.113.2 from 203.0.113.2 (198.18.105.1)\n      Origin IGP, metric 0, localpref 200, valid, external, best (Local Pref)\n      Community: 64500:1\n      Last update: Tue Nov 24 12:56:34 2026\n  64501 64505\n    198.18.0.18 from 198.18.0.18 (198.18.101.254)\n      Origin IGP, localpref 150, valid, external\n      Community: 64500:2\n      Last update: Tue Nov 24 12:56:32 2026\nBGP routing table entry for 198.18.101.0/24, version 2\nPaths: (1 available, best #1, table default)\n  Advertised to peers:\n  203.0.113.2\n  64501\n    198.18.0.18 from 198.18.0.18 (198.18.101.254)\n      Origin IGP, metric 0, localpref 150, valid, external, best (First path received)\n      Community: 64500:2\n      Last update: Tue Nov 24 12:56:16 2026\n",
+    "commands that the range adds to the spike's lists": "{\"shadecast\": 5, \"tumbleweed\": 5, \"fr-fw-edge\": 94, \"fc-fw-edge\": 98}",
+    "commands": "{\"shadecast\": 69, \"tumbleweed\": 69, \"fr-fw-edge\": 288, \"fc-fw-edge\": 269}",
+    "commands that the bgp block carries, and commands in the config list": "{\"shadecast\": [68, 1], \"tumbleweed\": [68, 1], \"fr-fw-edge\": [152, 136], \"fc-fw-edge\": [108, 161]}",
+    "fr-fw-edge show version": "Version:          VyOS 999.202612260521\nRelease train:    rolling\nRelease flavor:   qemu\n\nBuilt by:         root@05c6d1d4b441\nBuilt on:         Sat 26 Dec 2026 05:21 UTC\nBuild UUID:       8b84b577-62cd-4400-9b8e-83f5bbdfcde1\nBuild commit ID:  3ba8b0caf7b9b2\n\nArchitecture:     x86_64\nBoot via:         installed image\nSystem type:      KVM guest\nSecure Boot:      n/a (BIOS)\n\nHardware vendor:  QEMU\nHardware model:   Ubuntu 24.04 PC v2 (i440FX + PIIX, arch_caps fix, 1996)\nHardware S/N:     \nHardware UUID:    925847cd-3d67-48e1-bff7-d2fb650fb193\n\nCopyright:        VyOS maintainers and contributors\n",
+    "fr-fw-edge kernel, FRR, WireGuard": "6.18.70-1-vyos\nFRRouting 10.7.1 (vyos) on Linux(6.18.70-1-vyos).\nfilename:       /lib/modules/6.18.70-1-vyos/kernel/drivers/net/wireguard/wireguard.ko.xz\nversion:        1.0.0\nintree:         Y\n",
+    "shadecast's routes to the head office and to Tumbleweed": "BGP routing table entry for 198.18.105.0/24, version 3\nPaths: (2 available, best #1, table default)\n  Advertised to peers:\n  198.18.0.18 203.0.113.2\n  64505\n    203.0.113.2 from 203.0.113.2 (198.18.105.1)\n      Origin IGP, metric 0, localpref 200, valid, external, best (Local Pref)\n      Community: 64500:1\n      Last update: Sat Dec 26 07:01:28 2026\n  64501 64505\n    198.18.0.18 from 198.18.0.18 (198.18.101.254)\n      Origin IGP, localpref 150, valid, external\n      Community: 64500:2\n      Last update: Sat Dec 26 07:01:29 2026\nBGP routing table entry for 198.18.101.0/24, version 2\nPaths: (1 available, best #1, table default)\n  Advertised to peers:\n  203.0.113.2\n  64501\n    198.18.0.18 from 198.18.0.18 (198.18.101.254)\n      Origin IGP, metric 0, localpref 150, valid, external, best (First path received)\n      Community: 64500:2\n      Last update: Sat Dec 26 07:01:20 2026\n",
     "fc-fw-edge ip rule": "0:\tfrom all lookup local\n101:\tfrom 203.0.113.10 lookup 101\n102:\tfrom 198.18.101.10 lookup 102\n151:\tfrom 203.0.113.10 lookup 151\n152:\tfrom 198.18.101.10 lookup 152\n220:\tfrom all lookup 220\n32766:\tfrom all lookup main\n32767:\tfrom all lookup default\n",
-    "fr-fw-edge show vpn ipsec sa": "Connection    State    Uptime    Bytes In/Out    Packets In/Out    Remote address    Remote ID      Proposal\n------------  -------  --------  --------------  ----------------  ----------------  -------------  -----------------------------\nfc-a-vti      up       55s       5K/6K           105/108           203.0.113.10      203.0.113.10   AES_CBC_256/HMAC_SHA2_256_128\nfc-b-vti      up       55s       7K/7K           132/134           198.18.101.10     198.18.101.10  AES_CBC_256/HMAC_SHA2_256_128\n",
-    "fc-fw-edge show vpn ipsec sa": "Connection    State    Uptime    Bytes In/Out    Packets In/Out    Remote address    Remote ID     Proposal\n------------  -------  --------  --------------  ----------------  ----------------  ------------  -----------------------------\nfc-a-vti      up       57s       6K/6K           112/110           198.18.105.1      198.18.105.1  AES_CBC_256/HMAC_SHA2_256_128\nfc-b-vti      up       57s       8K/8K           138/138           198.18.105.1      198.18.105.1  AES_CBC_256/HMAC_SHA2_256_128\n",
-    "fc-fw-edge bfd": "Session count: 2\nSessionId  LocalAddress                             PeerAddress                             Status          Profile             \n=========  ============                             ===========                             ======          =======             \n996706103  10.255.0.1                               10.255.0.0                              up              WAN                 \n697413013  10.255.0.3                               10.255.0.2                              up              WAN                 \n",
+    "fr-fw-edge show vpn ipsec sa": "Connection    State    Uptime    Bytes In/Out    Packets In/Out    Remote address    Remote ID      Proposal\n------------  -------  --------  --------------  ----------------  ----------------  -------------  -----------------------------\nfc-a-vti      up       1m4s      5K/6K           104/124           203.0.113.10      203.0.113.10   AES_CBC_256/HMAC_SHA2_256_128\nfc-b-vti      up       1m4s      6K/5K           123/104           198.18.101.10     198.18.101.10  AES_CBC_256/HMAC_SHA2_256_128\n",
+    "fc-fw-edge show vpn ipsec sa": "Connection    State    Uptime    Bytes In/Out    Packets In/Out    Remote address    Remote ID     Proposal\n------------  -------  --------  --------------  ----------------  ----------------  ------------  -----------------------------\nfc-a-vti      up       1m9s      7K/6K           133/113           198.18.105.1      198.18.105.1  AES_CBC_256/HMAC_SHA2_256_128\nfc-b-vti      up       1m9s      6K/7K           112/132           198.18.105.1      198.18.105.1  AES_CBC_256/HMAC_SHA2_256_128\n",
+    "fc-fw-edge bfd": "Session count: 2\nSessionId  LocalAddress                             PeerAddress                             Status          Profile             \n=========  ============                             ===========                             ======          =======             \n3825078647 10.255.0.1                               10.255.0.0                              up              WAN                 \n2541971802 10.255.0.3                               10.255.0.2                              up              WAN                 \n",
     "the head office's tunnel filter rules": "\tset N_VPN-FC {\n\t\tip saddr != @N_VPN-FC iifname \"vti101\" log prefix \"[ipv4-FWD-filter-100-D]\" counter packets 3 bytes 252 drop comment \"ipv4-FWD-filter-100\"\n\t\tip saddr != @N_VPN-FC iifname \"vti102\" log prefix \"[ipv4-FWD-filter-101-D]\" counter packets 0 bytes 0 drop comment \"ipv4-FWD-filter-101\"\n\t\tip saddr != @N_VPN-FC iifname \"vti101\" log prefix \"[ipv4-INP-filter-100-D]\" counter packets 3 bytes 252 drop comment \"ipv4-INP-filter-100\"\n\t\tip saddr != @N_VPN-FC iifname \"vti102\" log prefix \"[ipv4-INP-filter-101-D]\" counter packets 0 bytes 0 drop comment \"ipv4-INP-filter-101\"\n",
-    "the head office's uplink for each public address": "{\"198.18.0.17\": \"eth1\", \"198.18.0.18\": \"eth1\", \"203.0.113.1\": \"eth0\", \"198.18.101.1\": \"eth1\", \"203.0.113.9\": \"eth0\", \"198.18.101.9\": \"eth1\"}",
-    "head office uplink fault, every round": "[{\"round\": 1, \"outage_s\": 2.6, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: BFD down initiated\", \"10.255.0.1: BGP Notification received\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: BFD down initiated\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}}, {\"round\": 2, \"outage_s\": 3.0, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: Peer closed the session\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: BFD down initiated\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}, \"sessions up before the fault\": true, \"site on\": \"vti101\"}, {\"round\": 3, \"outage_s\": 2.4, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: BFD down initiated\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: Peer closed the session\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}, \"sessions up before the fault\": true, \"site on\": \"vti101\"}, {\"round\": 4, \"outage_s\": 2.6, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: BFD down initiated\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: BFD down initiated\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}, \"sessions up before the fault\": true, \"site on\": \"vti101\"}, {\"round\": 5, \"outage_s\": 2.8, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: BFD down initiated\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: BFD down initiated\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}, \"sessions up before the fault\": true, \"site on\": \"vti101\"}, {\"round\": 6, \"outage_s\": 2.8, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: BFD down initiated\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: BGP Notification received\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}, \"sessions up before the fault\": true, \"site on\": \"vti101\"}]",
-    "first tunnel's IKE SA with its link down": "fc-a: #4, CONNECTING, IKEv2, d0f0b2d1b7129b8d_i* 0000000000000000_r local '%any' @ 203.0.113.10[500] remote '%any' @ 198.18.105.1[500] active: IKE_VENDOR IKE_INIT IKE_NATD IKE_CERT_PRE IKE_AUTH IKE_CERT_POST IKE_CONFIG IKE_AUTH_LIFETIME IKE_ESTABLISH CHILD_CREATE",
-    "head office restart": "{\"outage_s\": 59.6, \"tunnels opened by\": \"site\", \"edge answers\": 59, \"its BGP sessions are up\": 64, \"the site routes through its primary tunnel\": 73, \"traffic is back\": 57}",
-    "fr-fw-edge IKE SAs for each tunnel after the head office's restart": "{\"fc-a\": 1, \"fc-b\": 1}: fc-b: #2, ESTABLISHED, IKEv2, ec6571f1e1d759de_i 88767ce387018625_r*\n  fc-b-vti: #2, reqid 2, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\nfc-a: #1, ESTABLISHED, IKEv2, e932ccae950c30e1_i 9af45a0f2fa37fb0_r*\n  fc-a-vti: #1, reqid 1, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\n",
-    "fc-fw-edge IKE SAs for each tunnel after the head office's restart": "{\"fc-a\": 1, \"fc-b\": 1}: fc-b: #7, ESTABLISHED, IKEv2, ec6571f1e1d759de_i* 88767ce387018625_r\n  fc-b-vti: #7, reqid 2, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\nfc-a: #6, ESTABLISHED, IKEv2, e932ccae950c30e1_i* 9af45a0f2fa37fb0_r\n  fc-a-vti: #6, reqid 1, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\n",
-    "head office crash": "{\"outage_s\": 58.4, \"tunnels opened by\": \"site\", \"edge answers\": 78, \"its BGP sessions are up\": 83, \"the site routes through its primary tunnel\": 89, \"traffic is back\": 56}",
-    "fr-fw-edge IKE SAs for each tunnel after the head office's crash": "{\"fc-a\": 1, \"fc-b\": 1}: fc-b: #2, ESTABLISHED, IKEv2, 2333a57c339399df_i 5f6db9f6e284b4c3_r*\n  fc-b-vti: #2, reqid 2, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\nfc-a: #1, ESTABLISHED, IKEv2, d2fa2901b1618785_i 57ec0aeaaee32f22_r*\n  fc-a-vti: #1, reqid 1, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\n",
-    "fc-fw-edge IKE SAs for each tunnel after the head office's crash": "{\"fc-a\": 1, \"fc-b\": 1}: fc-a: #9, ESTABLISHED, IKEv2, d2fa2901b1618785_i* 57ec0aeaaee32f22_r\n  fc-a-vti: #8, reqid 1, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\nfc-b: #8, ESTABLISHED, IKEv2, 2333a57c339399df_i* 5f6db9f6e284b4c3_r\n  fc-b-vti: #9, reqid 2, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\n",
-    "the ISPs without their peering": "\nNeighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc\n198.18.0.18     4      64501       898       915        0    0    0 00:00:08      Connect        0 Tumbleweed Fiber\n203.0.113.2     4      64505       747       810       22    0    0 00:09:42            1        2 Head office and\n\nTotal number of neighbors 2\nOrigin codes:  i - IGP, e - EGP, ? - incomplete\nRPKI validation codes: V valid, I invalid, N Not found\n\n     Network          Next Hop            Metric LocPrf Weight Path\n *>  198.18.105.0/24  0.0.0.0                                0 64505 i\n *>  203.0.113.0/24   0.0.0.0                  0             0 i\n\nTotal number of prefixes 2, total number of paths 2\n"
+    "the head office's uplink for each public address": "{\"198.18.0.17\": \"eth0\", \"198.18.0.18\": \"eth1\", \"203.0.113.1\": \"eth0\", \"198.18.101.1\": \"eth1\", \"203.0.113.9\": \"eth0\", \"198.18.101.9\": \"eth1\"}",
+    "the reset of the site's IPsec tunnels": "Peer fc-a terminate result: success\nPeer fc-a initiate result: success\nPeer fc-b terminate result: success\nPeer fc-b initiate result: success\nPeers reset result: success\n",
+    "fr-fw-edge: packets that each rule of the filter on the ISP links matched": "counter packets 2260 bytes 274341 accept comment \"ipv4-INP-filter-300\ncounter packets 2 bytes 168 accept comment \"ipv4-INP-filter-301\ncounter packets 4 bytes 1200 accept comment \"ipv4-INP-filter-302\ncounter packets 0 bytes 0 accept comment \"ipv4-INP-filter-303\ncounter packets 6 bytes 360 accept comment \"ipv4-INP-filter-304\ncounter packets 589 bytes 30628 accept comment \"ipv4-INP-filter-305\ncounter packets 5 bytes 300 accept comment \"ipv4-INP-filter-306\ncounter packets 586 bytes 30472 accept comment \"ipv4-INP-filter-307\ncounter packets 16 bytes 728 drop comment \"ipv4-INP-filter-399\n",
+    "fc-fw-edge: packets that each rule of the filter on the ISP links matched": "counter packets 2236 bytes 281928 accept comment \"ipv4-INP-filter-300\ncounter packets 2 bytes 168 accept comment \"ipv4-INP-filter-301\ncounter packets 0 bytes 0 accept comment \"ipv4-INP-filter-302\ncounter packets 5 bytes 620 accept comment \"ipv4-INP-filter-303\ncounter packets 18 bytes 996 drop comment \"ipv4-INP-filter-399\n",
+    "head office uplink fault, every round": "[{\"round\": 1, \"outage_s\": 2.4, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: BFD down initiated\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: Peer closed the session\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}}, {\"round\": 2, \"outage_s\": 2.4, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: BFD down initiated\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: BFD down initiated\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}, \"sessions up before the fault\": true, \"site on\": \"vti101\"}, {\"round\": 3, \"outage_s\": 2.4, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: BFD down initiated\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: BFD down initiated\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}, \"sessions up before the fault\": true, \"site on\": \"vti101\"}, {\"round\": 4, \"outage_s\": 2.4, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: BFD down initiated\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: BFD down initiated\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}, \"sessions up before the fault\": true, \"site on\": \"vti101\"}, {\"round\": 5, \"outage_s\": 2.4, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: BFD down initiated\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: BFD down initiated\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}, \"sessions up before the fault\": true, \"site on\": \"vti101\"}, {\"round\": 6, \"outage_s\": 2.6, \"sessions down\": {\"fr-fw-edge\": [\"10.255.0.1: BFD down initiated\", \"203.0.113.1: BFD down initiated\"], \"fc-fw-edge\": [\"10.255.0.0: BFD down initiated\"], \"shadecast\": [\"203.0.113.2: BFD down initiated\"]}, \"sessions up before the fault\": true, \"site on\": \"vti101\"}]",
+    "first tunnel's IKE SA with its link down": "fc-a: #6, CONNECTING, IKEv2, 82e803ca6f751840_i* 0000000000000000_r local '%any' @ 203.0.113.10[500] remote '%any' @ 198.18.105.1[500] active: IKE_VENDOR IKE_INIT IKE_NATD IKE_CERT_PRE IKE_AUTH IKE_CERT_POST IKE_CONFIG IKE_AUTH_LIFETIME IKE_ESTABLISH CHILD_CREATE",
+    "head office restart": "{\"outage_s\": 71.2, \"tunnels opened by\": \"site\", \"edge answers\": 62, \"its BGP sessions are up\": 77, \"the site routes through its primary tunnel\": 84, \"traffic is back\": 71}",
+    "fr-fw-edge IKE SAs for each tunnel after the head office's restart": "{\"fc-a\": 1, \"fc-b\": 1}: fc-b: #4, ESTABLISHED, IKEv2, e56cc054aae0faa1_i a5085a7c261f7bb1_r*\n  fc-b-vti: #2, reqid 2, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\nfc-a: #3, ESTABLISHED, IKEv2, a4faf72767d51720_i f1729e169dc4d603_r*\n  fc-a-vti: #1, reqid 1, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\n",
+    "fc-fw-edge IKE SAs for each tunnel after the head office's restart": "{\"fc-a\": 1, \"fc-b\": 1}: fc-b: #9, ESTABLISHED, IKEv2, e56cc054aae0faa1_i* a5085a7c261f7bb1_r\n  fc-b-vti: #9, reqid 1, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\nfc-a: #8, ESTABLISHED, IKEv2, a4faf72767d51720_i* f1729e169dc4d603_r\n  fc-a-vti: #8, reqid 2, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\n",
+    "head office crash": "{\"outage_s\": 61.4, \"tunnels opened by\": \"site\", \"edge answers\": 37, \"its BGP sessions are up\": 72, \"the site routes through its primary tunnel\": 82, \"traffic is back\": 58}",
+    "fr-fw-edge IKE SAs for each tunnel after the head office's crash": "{\"fc-a\": 1, \"fc-b\": 1}: fc-b: #2, ESTABLISHED, IKEv2, b50d2a9dc332fbe2_i 0c1dbd4fccf920d7_r*\n  fc-b-vti: #2, reqid 2, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\nfc-a: #1, ESTABLISHED, IKEv2, 6d370b7250f6ad4d_i 1e58d91067665eef_r*\n  fc-a-vti: #1, reqid 1, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\n",
+    "fc-fw-edge IKE SAs for each tunnel after the head office's crash": "{\"fc-a\": 1, \"fc-b\": 1}: fc-b: #11, ESTABLISHED, IKEv2, b50d2a9dc332fbe2_i* 0c1dbd4fccf920d7_r\n  fc-b-vti: #11, reqid 1, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\nfc-a: #10, ESTABLISHED, IKEv2, 6d370b7250f6ad4d_i* 1e58d91067665eef_r\n  fc-a-vti: #10, reqid 2, INSTALLED, TUNNEL, ESP:AES_CBC-256/HMAC_SHA2_256_128\n",
+    "the ISPs without their peering": "\nNeighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc\n198.18.0.18     4      64501       996      1012        0    0    0 00:00:12      Connect        0 Tumbleweed Fiber\n203.0.113.2     4      64505       850       913       24    0    0 00:09:57            1        2 Head office and\n\nTotal number of neighbors 2\nOrigin codes:  i - IGP, e - EGP, ? - incomplete\nRPKI validation codes: V valid, I invalid, N Not found\n\n     Network          Next Hop            Metric LocPrf Weight Path\n *>  198.18.105.0/24  0.0.0.0                                0 64505 i\n *>  203.0.113.0/24   0.0.0.0                  0             0 i\n\nTotal number of prefixes 2, total number of paths 2\n"
   }
 }

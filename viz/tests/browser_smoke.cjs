@@ -159,6 +159,9 @@ async function checkNoPower(browser, path, shown) {
   await page.waitForFunction(() => window.__viz && window.__viz.last);
   const at = () => page.evaluate(() => [window.__viz.scene, new URL(location.href).searchParams.get('scene')]);
   assert.deepEqual(await at(), ['cellar', 'cellar'], path);
+  // The pages of all sites are open next to each other, so each names its own.
+  assert.match(await page.title(), /^CherryMountain Brewery (3D|2\.5D) view - Colorado Springs$/);
+  assert.match(await page.locator('h1').textContent(), / - Colorado Springs$/);
   assert.deepEqual(await page.locator('[data-scene]:visible').allTextContents(), ['Cellar CO₂', 'Fermenters']);
   assert.match(await page.locator(shown).textContent(), /\d ppm|, avg ppm\d/i);
   await page.click('[data-scene="fermenters"]');

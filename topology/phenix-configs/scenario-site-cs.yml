@@ -2280,7 +2280,7 @@ spec:
         - name: ssh-answers
           executor: bash
           testScript: |
-            timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; head -c 4 <&3'
+            timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; read -r line <&3; echo "$line"'
           testStdout: SSH-
         cs-bas-fuxa:
         - name: blocked-cs-plc-cellar-502

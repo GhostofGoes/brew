@@ -473,3 +473,25 @@ def test_the_batch_engine_needs_no_tag_that_a_small_site_lacks(
     plant_tags: set[str] = {n for n in whole["names"].values() if not n.startswith("BATCH.")}
     assert {n.split(".")[0] for n in plant_tags} == {"BH", "CEL", "PWR"}
     assert projects[("cs", "cs-bas-fuxa")]["scripts"] == []
+
+
+def test_the_timeout_alarm_names_an_outage_only_where_the_engine_sees_one(
+    projects: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """The pub's alarm sent the operator to the power, for a reason that the Status line can
+    never show there. The text is on the alarm list and on the Brewhouse view."""
+    for (code, host), project in projects.items():
+        if not project["scripts"]:
+            continue
+        sees: bool = "service" in engine_config(project)["names"]
+        assert sees is (code not in ("cs", "fc"))
+        (alarm,) = (a for a in project["alarms"] if a["name"] == "BATCH.ALM_TIMEOUT")
+        (tag,) = (
+            t for d in project["devices"].values() for t in d["tags"].values() if t["name"] == "BATCH.ALM_TIMEOUT"
+        )
+        (view,) = (v for v in project["hmi"]["views"] if v["name"] == "Brewhouse")
+        for part in (alarm, tag):
+            assert ("without power" in json.dumps(part)) is sees, (code, host)
+        shown: str = json.dumps(view)
+        assert "A batch phase did not complete in time" in shown
+        assert ("stood without power" in shown) is sees, (code, host)

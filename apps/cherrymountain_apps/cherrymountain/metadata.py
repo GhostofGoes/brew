@@ -167,10 +167,9 @@ class Historian(Closed):
     )
     grafana_port: Port = 3000
     mqtt_port: Port = 1883
-    #: MQTT topic root of the PackTags/OEE publisher (ISA-95 path).
-    mqtt_topic_root: Annotated[str, Field(pattern=r"^[A-Za-z0-9_/-]+$")] = (
-        "cherrymountain/frontrange"
-    )
+    #: MQTT topic root of the PackTags/OEE publisher (ISA-95 path: the enterprise and the
+    #: site). None is ``cherrymountain`` and the brewery's own site (``Sources.mqtt_root``).
+    mqtt_topic_root: Annotated[str, Field(pattern=r"^[A-Za-z0-9_/-]+$")] | None = None
 
 
 class Wazuh(Closed):

@@ -81,7 +81,7 @@ the other three sites, the site's section gives the source of each row.
 The flagship stays the same as in [DESIGN.md](../DESIGN.md). Denver stands for
 its jurisdiction. That jurisdiction has Xcel Energy for electricity, Denver
 Water, and Metro Water Recovery for treatment and pretreatment. It also has
-the Denver Fire Department's CO₂ policy and Energize Denver
+the CO₂ rules of the 2025 Denver Fire Code and Energize Denver
 ([DESIGN.md §7.4](../DESIGN.md#74-utility-tariff-from-public-rates),
 [§18A](../DESIGN.md#18a-regulatory-and-standards-context)).
 
@@ -251,7 +251,7 @@ Range site ([DESIGN.md §18A.4](../DESIGN.md#18a4-environment)) [EP19], [EP21].
 
 | Rule | What it says | Source |
 |---|---|---|
-| Codes | 2021 International Building, Fire, Mechanical, and Energy codes, and the 2023 NEC. The city has no plan to adopt the 2024 codes before about 2027 | [EP22], [EP24] |
+| Codes | 2021 International Building, Fire, Mechanical, and Energy codes. The city has no plan to adopt the 2024 codes before about 2027. The electrical code is the 2026 NEC, in force from 2026-08-01. The city takes each edition at the same time as the state (read on 2026-12-26) | [EP22], [EP24]; the NEC: [EP34], [EP35] |
 | Fire authority | Aurora Fire Rescue | [EP23] |
 | CO₂ | We found no local policy, so the 2021 IFC §5307 applies as written. For more than 100 lb, it requires ventilation, or detection with sensors within 12 in of the floor. The detection needs a supervisory alarm at 5,000 ppm and a local alarm at 30,000 ppm. The code asks for no automatic shutoff | [EP25], secondary |
 | Building energy | We found no city ordinance. Colorado's program covers buildings of 50,000 sq ft and more. It leaves out a building that is more than half manufacturing (C.R.S. 25-7-142(2)(j)) | [EP26] |
@@ -324,14 +324,15 @@ optional schedule, and it is on tariff sheet 7.1 [CS2].
   (computed from the sheet).
 - Base rates rise in 2027 by 6.5 % for electricity and water, 9 % for
   wastewater, and 4 % for gas. The rises are part of a five-year rate case
-  that is already adopted [CS22].
+  that is already adopted [CS22]. The City Council approved the 2027 budget on
+  2026-12-08 [CS39], secondary.
 
 ### 5.3 Generation on site
 
 | Rule | What it says | Source |
 |---|---|---|
 | Net metering cap | 150 kW AC for a commercial or industrial customer. A larger system is "subject to approval" | Tariff sheet 20 [CS2] |
-| Sizing | 120 % of annual consumption today, and 200 % from 2027-04-01 | [CS3], [CS4] |
+| Sizing | 120 % of annual consumption today, and 200 % from 2027-04-01. The City Council approved the change on 2026-09-22. A solar trade group, an installer, and residents sued CSU over the new charges on 2026-12-01 (read on 2026-12-26) | [CS3], [CS4]; the date of the vote and the suit: [CS40], secondary |
 | Rate while net-metered | EIS and EIS-P are closed to net-metered customers until 2027-04-01. On that date, industrial net-metered customers move to EIS | Sheets 7.1 and 3.6 [CS2], [CS3] |
 | Export | Monthly one-for-one netting. CSU pays for the yearly excess at $0.0195/kWh on-peak and $0.0180 off-peak | Sheets 20.1, 2.21 [CS2] |
 | Telemetry | CSU requires a remote terminal unit with status, analog, and control points only at 500 kW AC and more. From 150 kW to under 500 kW, it requires an interval meter | Line Extension and Service Standards §13.02(c), §13.08 [CS6] |
@@ -398,7 +399,7 @@ treatment plant controls strength.
 
 | Rule | What it says | Source |
 |---|---|---|
-| Building code | 2023 Pikes Peak Regional Building Code, based on the 2021 IBC and the 2023 NEC. The Pikes Peak Regional Building Department permits and inspects | [CS24] |
+| Building code | 2023 Pikes Peak Regional Building Code, based on the 2021 IBC and the 2023 NEC. The Pikes Peak Regional Building Department permits and inspects. Its page still lists the 2023 NEC (read on 2026-12-26), and the state has the 2026 edition from 2026-08-01. Which edition a permit gets here is not verified | [CS24], [EP35] |
 | Fire code | 2021 IFC with local amendments, Ordinance 23-14. The authority is the Colorado Springs Fire Department | [CS26], [CS27] |
 | CO₂, permit | An operational permit from 100 lb of CO₂ in an insulated liquid system | Table 105.5.9 as amended [CS26] |
 | CO₂, detection | Sensors within 12 in of the floor, and one at each point of use away from the supply. A supervisory alarm at 5,000 ppm and a local alarm at 30,000 ppm | 5307.3.2 as amended [CS26], [CS28] |
@@ -408,8 +409,9 @@ treatment plant controls strength.
 | Food | El Paso County Public Health licenses the taproom's kitchen | [CS35] |
 | Sales tax | 8.20 % combined | [CS36] |
 
-The CO₂ shutoff is the rule that changes a setpoint. Denver's policy shuts
-the bulk supply at 30,000 ppm. At `fr`, a relay of the gas-detection controller
+The CO₂ shutoff is the rule that changes a setpoint. The 2025 Denver Fire Code
+(§5307.3) shuts the bulk supply at 30,000 ppm [FC47], as the city's policy did
+before it [FC39]. At `fr`, a relay of the gas-detection controller
 closes the valve at that point, and `plc-utilities` latches the shutoff
 ([DESIGN.md §6.7](../DESIGN.md#67-cellar-co2-life-safety-interlock)).
 Colorado Springs asks for the shutoff at 5,000 ppm. Aurora and Fort Collins
@@ -421,8 +423,8 @@ ask for none ([6.6](#66-fire-building-and-energy-rules)).
   refused the request. The limits above are from a copy attached to another
   authority's resolution and from CSU documents that quote the code.
 - The stormwater fee after 2023 ($45 an acre a month in 2023) [CS23].
-- The council resolution for the 2026-09-22 net-metering change, and the final
-  adoption of the 2027 budget.
+- The text of the council's resolution on net metering. The vote is confirmed
+  ([5.3](#53-generation-on-site)), and the resolution was not read.
 - Air permitting for a diesel generator. We did not research it.
 
 ## 6. `fc`: Fort Collins
@@ -538,14 +540,14 @@ City Code chapter 26, article IV [FC3], [FC12], [FC13].
 
 | Rule | What it says | Source |
 |---|---|---|
-| Building codes | The 2024 I-codes with local amendments, for permits submitted from 2026-04-01, and the 2023 NEC | [FC14] |
+| Building codes | The 2024 I-codes with local amendments, for permits submitted from 2026-04-01, and the 2023 NEC. The city's page still lists that edition of the NEC (read on 2026-12-26), and the state has the 2026 edition from 2026-08-01. Which edition a permit gets here is not verified | [FC14], [EP35] |
 | Fire authority | Poudre Fire Authority (PFA), for Fort Collins, Timnath, and parts of Larimer and Weld counties | [FC15] |
 | Fire code | The 2024 IFC. Ordinance 051, 2025 adopted it, and Ordinance 201, 2025 amended it (from 2025-12-26) | [FC16], [FC17] |
 | CO₂, the local rule | None. The research searched Ordinances 051 and 201 of 2025 in full. Neither touches IFC §5307 (carbon dioxide), §916 (gas detection), or §105 (permits). The 2021 adoption had no CO₂ rule either. The 2024 IFC applies as written | [FC17], [FC16] |
 | CO₂, permit | An operational permit above 100 lb of CO₂ in an insulated liquid system (Table 105.5.9). Construction permits for the gas system (105.6.3) and the detection system (105.6.11) | [FC37], a copy of the code |
 | CO₂, detection | Mechanical ventilation at 1 cfm per sq ft with the room at negative pressure, or gas detection in its place. Gas detection has sensors within 12 in of the floor. It gives "an audible and visible supervisory alarm at a normally attended location" at 5,000 ppm. It gives "an audible and visible alarm within the room" at 30,000 ppm (5307.3.1, 5307.3.2). The code also asks for a trouble signal or standby power on loss of power, and a yearly test (916.5, 916.11) | [FC37], a copy of the code |
 | CO₂, shutoff | No automatic shutoff. Section 5307.3 has no shutoff sentence. The only "stop the flow of carbon dioxide" in the code is for plant-growing enrichment systems (5307.4.3.1). The code asks for "manual valves or automatic remotely activated fail-safe emergency shutoff valves" at the source and the point of use (5003.2.2.1). A manual valve meets that rule | [FC37], a copy of the code. [FC43] is a second copy of the enrichment rule, in the 2021 text |
-| CO₂, PFA's own documents | PFA has four CO₂ documents. It lists a "CO2 Beverage Systems Guide 2024" with its operational permits. Under gas detection systems, it lists a "CO2 Beverage Dispensing System Checklist", a "CO2 Beverage Dispensing Limited Scope Permit", and a "CO2 Enrichment System" permit. The research knows these names from search excerpts of PFA's pages, which is a source of medium reliability. It was not able to read the documents, because PFA's site refuses automated reading, and no other site has a copy. So a permit condition beyond the code is possible. Three other fire authorities show the range. Loveland, the neighboring city, repeats the code and asks only for marked manual shutoffs (its guideline of January 2024, read in full). Denver asks for a sensor at each point of use and an automatic shutoff at 30,000 ppm. Colorado Springs accepts an automatic shutoff in place of ventilation. These rules show what PFA can ask for. They do not show what PFA does ask for | [FC18], from search excerpts, [FC38], [FC39], and [CS28] |
+| CO₂, PFA's own documents | PFA has four CO₂ documents. It lists a "CO2 Beverage Systems Guide 2024" with its operational permits. Under gas detection systems, it lists a "CO2 Beverage Dispensing System Checklist", a "CO2 Beverage Dispensing Limited Scope Permit", and a "CO2 Enrichment System" permit. The research knows these names from search excerpts of PFA's pages, which is a source of medium reliability. It was not able to read the documents, because PFA's site refuses automated reading, and no other site has a copy. So a permit condition beyond the code is possible. Three other fire authorities show the range. Loveland, the neighboring city, repeats the code and asks only for marked manual shutoffs (its guideline of January 2024, read in full). The Denver Fire Code asks for a sensor at each point of use and an automatic shutoff at 30,000 ppm. Colorado Springs accepts an automatic shutoff in place of ventilation. These rules show what PFA can ask for. They do not show what PFA does ask for | [FC18], from search excerpts, [FC38], [FC47], and [CS28] |
 | Building energy | Building Energy and Water Scoring (BEWS): "most commercial and multi-family buildings 5,000 square feet or larger" report energy by June 1. The same page also says 50,000 sq ft. So on one reading, BEWS covers a pub of 8,000 to 12,000 sq ft. A performance standard failed to pass on 2025-12-02 | [FC19], [FC20] |
 | Liquor | The Fort Collins Liquor Licensing Authority licenses a brew pub, with a hearing. The taproom of a brewery needs only notice to the city ([7.6](#76-fort-collins-a-brew-pub-licence-against-a-sales-room)) | [FC21], [L29] |
 | Food | Larimer County's environmental health department licenses the kitchen: $481 to $581 a year by the number of seats | [FC22] |
@@ -589,7 +591,7 @@ internet can add.
     [FC16]). Loveland follows the code as written (high reliability for
     Loveland [FC38]).
   - One fact is against it. Denver and Colorado Springs each add a shutoff
-    rule [FC39], [CS28].
+    rule [FC47], [CS28].
   - The Internet Archive has a copy of PFA's permit page from 2026-08-13
     [FC41]. The tools of the research were not able to open it. A person can
     open it and read the guide, or ask PFA's fire prevention office.
@@ -931,7 +933,7 @@ network, or the company, and so they belong in the range.
 
 | # | Difference | `fr` | `ep` | `cs` | `fc` | What the range does with it |
 |---|---|---|---|---|---|---|
-| R1 | Bulk CO₂ shutoff | Fail-closed at 30,000 ppm (Denver's policy) | Not required (the 2021 IFC as written) | At 5,000 ppm, or on loss of power (the city's amendment) | Not required: the 2024 IFC as written, with no local amendment. This is an estimate of low reliability, because the research did not read PFA's own guide ([6.8](#68-not-verified)) | The shutoff point becomes a configuration value of each site. Today it is a constant of the building federate, where the detection panel is (`CO2_TIERS` in `building.py`), and a limit of the alarms in `plant.yaml`. The generator writes the value. `ep` and `fc` keep the company's standard, which is the 30,000 ppm of `fr`. A company applies one standard where the code asks for less, and 30,000 ppm is also the room alarm of the code. At `cs`, the shutoff trips at the first alarm tier, so a CO₂ alarm there stops carbonation and the draft system at once |
+| R1 | Bulk CO₂ shutoff | Fail-closed at 30,000 ppm (the 2025 Denver Fire Code) | Not required (the 2021 IFC as written) | At 5,000 ppm, or on loss of power (the city's amendment) | Not required: the 2024 IFC as written, with no local amendment. This is an estimate of low reliability, because the research did not read PFA's own guide ([6.8](#68-not-verified)) | The shutoff point becomes a configuration value of each site. Today it is a constant of the building federate, where the detection panel is (`CO2_TIERS` in `building.py`), and a limit of the alarms in `plant.yaml`. The generator writes the value. `ep` and `fc` keep the company's standard, which is the 30,000 ppm of `fr`. A company applies one standard where the code asks for less, and 30,000 ppm is also the room alarm of the code. At `cs`, the shutoff trips at the first alarm tier, so a CO₂ alarm there stops carbonation and the draft system at once |
 | R2 | What the electric bill rewards | SV-SGT: demand at all hours, energy by time of day | Xcel SG: demand at all hours, and by time of day from the April after Xcel fits the meter | CSU EIS: almost all demand, by the day. A 68 % ratchet on off-peak demand | FCU E300: the load of the pub in the one peak hour of the month for PRPA, at $15.72 to $19.18 per kW. FCU flags the hour by email and an OpenADR signal. Energy at one price at every hour. A 70 % ratchet on facility demand | The tariff becomes a configuration value of the power federate (one program of the co-simulation) of each site. Only `fr` and `ep` have a power area, so the range simulates only their bills. At `cs` and `fc`, the tariff is documentation until the design adds a revenue meter. At `fc`, the peak-hour signal is the one utility message that can reach the plant. An OpenADR client that holds the boiler off is a new flow from the internet into the pub. The design leaves that client for later |
 | R3 | A utility link for the DER (distributed energy resource) | DNP3 over IPsec (the design's teaching device) | The same. Xcel "may require" monitoring at this size | None: CSU asks for telemetry only from 500 kW, and the site has no generation | None | Unchanged. The link stays at `fr` and `ep`. The documents say that it is an assumption at this size, not a rule |
 | R4 | Water in a shortage | Denver Water (this document did not research it) | Stage 1 since 2026-04-06. The utility "may require" large non-recoverable users to cut use. An allocation, and a higher price above it | A "preparation" stage since 2026-03-18. At Stage III, the utility sets a cut in indoor industrial use. At Stage IV, the cut is up to 20 % | An annual allotment and $15.59 per 1,000 gal above it. A voluntary Watch since 2026-05-01, and Levels II and III raise rates | A scenario event: the utility orders a cut, and the plant must show its water use and what it deferred. The utilities federate already counts water. The KPIs (key performance indicators) gain one for use against allocation |
@@ -990,6 +992,8 @@ The research read each entry on 2026-11-23 unless the entry says otherwise. *Sec
 - [EP31] USGS elevation point query and the Census geocoder, <https://epqs.nationalmap.gov/v1/json>, <https://geocoding.geo.census.gov/geocoder/geographies/coordinates>.
 - [EP32] City of Aurora, avigation easement packet, 2026, <https://cdnsm5-hosted.civiclive.com/UserFiles/Servers/Server_1881137/File/Departments/Planning/Avigation%20Easement%20for%20DEN%20and%20General%20Aviation%20Airports.pdf>.
 - [EP33] Press (secondary): Sentinel Colorado on 2027 rates, 2026-09-14, <https://sentinelcolorado.com/metro/aurora-water-proposes-3-5-residential-rate-hike-for-2027-6-5-bump-for-sewer-rates/>; Denver7 on the evaporative cooling ban, <https://www.denver7.com/news/local-news/aurora-bans-evaporative-cooling-in-new-buildings-requires-sprinklers-off-by-october-through-april>.
+- [EP34] City of Aurora, "Plan review" (the edition of the NEC), read 2026-12-26, <https://www.auroragov.org/business_services/building_division/plan_review>.
+- [EP35] Colorado State Electrical Board, "2026 National Electrical Code adoption", bulletin of 2026-09-29 (3 CCR 710-1), read 2026-12-26, <https://content.govdelivery.com/accounts/CODORA/bulletins/42d1c89>.
 
 ### Colorado Springs
 
@@ -1024,6 +1028,8 @@ The research read each entry on 2026-11-23 unless the entry says otherwise. *Sec
 - [CS36] Colorado Department of Revenue, DR 1002, January 2026, <https://spl.cde.state.co.us/artemis/revserials/rev914internet/rev914202601internet.pdf>.
 - [CS37] City of Colorado Springs, media page (elevation), <https://coloradosprings.gov/Media>.
 - [CS38] EnergyPlus weather data, TMY3 station 724660, Colorado Springs, <https://energyplus-weather.s3.amazonaws.com/north_and_central_america_wmo_region_4/USA/CO/USA_CO_Colorado.Springs-Peterson.Field.724660_TMY3/USA_CO_Colorado.Springs-Peterson.Field.724660_TMY3.stat>.
+- [CS39] American Public Power Association, the 2027 budget of Colorado Springs Utilities, 2026-12-14 (secondary), <https://www.publicpower.org/periodical/article/budget-colorado-springs-utilities-focuses-reliable-service-long-term-customer-value>.
+- [CS40] pv magazine USA, on the suit over net metering charges, 2026-12-16 (secondary), <https://pv-magazine-usa.com/2026/12/16/solar-trade-group-installer-and-residents-sue-colorado-springs-utilities-over-net-metering-fees/>.
 - [CS41] CSU, "Enhanced powerline safety settings", <https://www.csu.org/safety/wildfire-mitigation/epss>.
 
 ### Fort Collins
@@ -1072,6 +1078,7 @@ The research read each entry on 2026-11-23 unless the entry says otherwise. *Sec
 - [FC44] S. Clary, "CO2 standards: Do you know the dangers of carbon dioxide?", ICC Building Safety Journal, 2021-01-25 (secondary), <https://www.iccsafe.org/building-safety-journal/bsj-technical/co2-standards-do-you-know-the-dangers-of-carbon-dioxide/>.
 - [FC45] Rocky Mountain Air Solutions, "New Carbon Dioxide Code Regulations for Denver Restaurants" (a vendor's page, secondary), <https://rockymountainair.com/blog/new-carbon-dioxide-code-regulations-denver/>.
 - [FC46] Denver7, "Carbon dioxide spill temporarily closes Downtown Transit Center in Fort Collins", 2025-08-22, <https://www.denver7.com/news/front-range/fort-collins/carbon-dioxide-spill-temporarily-closes-downtown-transit-center-in-fort-collins-friday-morning>.
+- [FC47] City and County of Denver, *2025 Denver Fire Code*, second printing, November 2025, §5307.3, pp. 114 to 123, read 2026-12-26, <https://denvergov.org/files/assets/public/v/3/community-planning-and-development/documents/ds/building-codes/2025_denver_fire_code.pdf>.
 
 ### Licences, records, and remote access
 

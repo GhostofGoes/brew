@@ -13,7 +13,7 @@ rulesets the way phenix renders them.
 python tools/netcheck/run_netcheck.py          # from the repository root
 python -m netcheck --variant lite              # from tools/netcheck/, or after pip install .
 python -m netcheck --site fc                   # one site of the fleet: fr, ep, cs, or fc
-(cd tools/netcheck && python -m pytest)        # the tests, 35 seconds
+(cd tools/netcheck && python -m pytest)        # the tests, some minutes
 ```
 
 A prek hook runs it on every `prek run --all-files`, so CI fails on a finding.
@@ -37,7 +37,7 @@ fail; `-q` hides them.
 | `nat-ipsec` | The SNAT, DNAT, IPsec sites and tunnels, and netem interfaces that differ from the plan |
 | `soh` | An unknown host, a conduit probe missing from `testCustomReachability`, a TCP conduit without a probe, a UDP probe with another packet than its conduit's, a probe the rules block, a blocked-path test that is missing, does not connect to its target, does not expect `DROPPED`, or tests a path that is open |
 | `scorch` | A run that names a component the scenario does not define, a `pcap` or `qos` component a run starts and never stops, a `soh` component with an unknown check, or one that asks for reachability tests without `network-config` (phenix skips them then) |
-| `apps` | App order (ot-sim, cherrymountain, helics), unknown hosts or interfaces in generated blocks, an incomplete `ntp` host list, routers that are not `client: ntp`, a client whose NTP request or reply does not arrive |
+| `apps` | App order (ot-sim, cherrymountain, helics; a site has no `helics` app), unknown hosts or interfaces in generated blocks, an incomplete `ntp` host list, routers that are not `client: ntp`, a client whose NTP request or reply does not arrive |
 | `app-hosts` | The WireGuard addresses, ports, and AllowedIPs, that both ends of the tunnel start at boot, and that the mirror copies exactly the VLANs of DESIGN 14 to the capture interface of `malcolm` |
 | `services` | `plant.hosts` entries that differ from the plan, or that show an address on MGMT |
 
@@ -68,8 +68,9 @@ the network tests of `soh` (`netcheck/sitegen.py`). `sync.py` puts them into
 the scenario with the app blocks that plantgen writes for the site. It also puts
 in what a person wrote for `full`, with the names of the site: the health checks of
 `topology/plant/soh/full.yaml` and, at `fr`, the `mirror` app. Thus one
-tool writes the scenario. Run `python sync.py` after a change to the conduits
-or to `topology/plant/sites.yaml`.
+tool writes the scenario. Run `python sync.py` after a change to the conduits. After a
+change to `topology/plant/sites.yaml`, plantgen comes first
+([Regenerate and test](../../README.md#regenerate-and-test)).
 
 A site has no table of its own. `netcheck/site.py` derives its plan and its
 conduits from two sources. The first source is the Front Range tables in
@@ -228,9 +229,9 @@ Two things differ from the `wan` variant, and at `fc` a third one:
   VyOS writes from these lines. One SoH test asks for a name. phenix commits
   all lines of a router together, so a line that VyOS refuses also stops the
   firewall rules. The lines `recursion-exclude-address` need a VyOS image of
-  September 2026 or later. No VyOS router committed these lines yet. The job
-  `wan-bgp-vyos` ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#pass--fail-1))
-  commits them and asks for names.
+  September 2026 or later. The job `wan-bgp-vyos`
+  ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#findings-on-vyos), finding V13)
+  had these lines on a VyOS router, and a host got the right addresses.
 
 `FROM-VPN` drops by default. Its rules are the rows of `fleet.py` whose
 destination is at the site. At the head office, all five tunnels share the
@@ -274,11 +275,16 @@ the HMIs, and the PLCs share one plant network. Hosts on one network reach
 each other directly. Thus no rule can carry a conduit between them, and no
 rule can stop a different flow.
 
-The run of a site shows this in `separation` notes. The first note counts the
-host pairs that share a zone network. The second note lists the conduit rows
-that no firewall enforces there. The third note lists the paths that the Front
-Range layout blocks and the site leaves open. At `fc`, 45 host pairs share a
-network, and six such paths are open. These notes are not errors.
+The run of a site shows this in `separation` notes. A note with nothing to list is
+not printed. The notes say:
+
+- how many flows cross a firewall, and how many host pairs share a zone network
+- the conduit rows with hosts on one network, which no firewall enforces there
+- which of these rows the Front Range layout puts a firewall across
+- the paths that the Front Range layout blocks and the site leaves open
+
+At `fc`, 45 host pairs share a network, and six such paths are open. These notes are
+not errors.
 
 ## What it does not check
 

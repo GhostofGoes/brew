@@ -37,9 +37,22 @@ export function showScene(s) {
   document.querySelector('.fallback').search = `?scene=${s}`;
 }
 
+// A site's name goes after the page's own title and heading, as on its FUXA and Grafana
+// screens: the white cell has the pages of all sites open next to each other.
+let titles = null; // the title and the heading, each with the text that the page came with
+
+function nameSite(name) {
+  titles ??= ['title', 'h1'].map((tag) => [document.querySelector(tag), document.querySelector(tag).textContent]);
+  for (const [el, text] of titles) {
+    const title = name ? `${text} - ${name}` : text;
+    if (el.textContent !== title) el.textContent = title;
+  }
+}
+
 // What the frame says of the plant as a whole: the simulated time, the cellar's own
 // faster clock, and the source in the clock panel, and the scenes that the plant has.
 export function showClock(f) {
+  nameSite(f.site_name);
   document.querySelector('[data-scene="power"]').hidden = f.power.present === false;
   $('simtime').textContent = f.sim_time ? f.sim_time.replace('T', ' ').slice(0, 19) : '–';
   $('kinetic').textContent = f.cellar.kinetic_hours === null ? '–' : `${fmt(f.cellar.kinetic_hours, 1)} h (48× compressed)`;

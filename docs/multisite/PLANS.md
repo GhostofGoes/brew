@@ -26,14 +26,18 @@
 > tunnels. Plan C adds a second hub at `ep` and a wider internet.
 >
 > On VyOS routers, a site lost 2.2 to 3.0 seconds when an uplink went silent,
-> with WireGuard and with route-based IPsec. Three times with IPsec, the site
-> lost 5.0 to 5.4 seconds. In the lab, one site had a path that crossed the
-> failed ISP inside the internet. That site lost nine seconds.
+> with WireGuard and with route-based IPsec. Before the fix of finding V9
+> ([4.5](#45-the-vpn)), some faults with IPsec cost 5.0 to 5.4 seconds. In the
+> lab, one site had a path that crossed the failed ISP inside the internet. That
+> site lost nine seconds.
 >
 > The whole range is 136 VMs. The cluster has three nodes, each with 48 cores
-> and 512 GB. On the cluster, no node carries more than 0.88 vCPUs for each
-> thread. [REGIONS.md](REGIONS.md) gives the utilities, prices, and rules of
-> the four places.
+> and 512 GB. With one site or two on each node, no node carries more than 0.88
+> vCPUs for each thread. The scheduler that the plan uses does not place the VMs
+> that way, and it gives the head node none. What to do about that is open
+> ([4.8](#the-head-node-gets-no-vm-from-the-scheduler)).
+> [REGIONS.md](REGIONS.md) gives the utilities, prices, and rules of the four
+> places.
 
 ## Contents
 
@@ -84,7 +88,7 @@ is. Each row comes from a reading of the source or from a spike.
 | C6 | phenix renders IPsec for VyOS as policy-based tunnels with a pre-shared key, one fixed proposal, and any number of peers | A static hub-and-spoke VPN works with phenix as it is. In hub and spoke, each site has one tunnel to a central site | `src/go/app/vrouter.go` (`processIPSec`), and the `vyos-ipsec` spike |
 | C7 | The `helics` app starts one root broker for an experiment | Four separate plant simulations need another way to start their brokers ([4.7](#47-simulation)) | sceptre-phenix-apps `helics/app.py` lines 18 to 37 |
 | C8 | No part of the range ran on a phenix host | A fleet multiplies the parts that nobody tested. The stages in [section 8](#8-stages) boot the WAN and one site before they boot four | [DESIGN.md, Status](../DESIGN.md#status) |
-| C9 | On one node, the whole range, with the SOC and three sensors, is 195 vCPUs. That is 2.03 for each thread. The single-site design assumes about 1.1. On the three-node cluster, no node is above 0.88 | On one node, the range must shrink. On the cluster, the placement is the choice ([4.8](#48-where-the-vms-run)). In both cases, someone must measure the load of one site first | The site-profiles spike |
+| C9 | On one node, the whole range, with the SOC and three sensors, is 195 vCPUs. That is 2.03 for each thread. The single-site design assumes about 1.1. On the three-node cluster, no node is above 0.88 with each site on one node (P1). The decided scheduler (P2) gives other figures ([4.8](#the-head-node-gets-no-vm-from-the-scheduler)) | On one node, the range must shrink. On the cluster, the placement is the choice ([4.8](#48-where-the-vms-run)). In both cases, someone must measure the load of one site first | The site-profiles spike |
 | C10 | A VLAN with VMs on two nodes needs a path between the bridges of the nodes. The path is a trunk on the cluster's switch or phenix's GRE mesh. The GRE mesh needs room in the MTU of the nodes' network. Each experiment bridge needs its own trunk port or tunnel | A full-size frame must cross between nodes, on the fleet's own bridge. This cluster probably bridges VLANs between its nodes itself, so the range uses no mesh. Nobody knows whether that covers a new bridge (`cherrymtn-fleet`). Stage C in [4.8](#48-where-the-vms-run) tests it, and that stage did not run | phenix `docs/content/gre-mesh.md` and `troubleshooting.md`, and minimega `doc/content/articles/cluster.md` |
 | C11 | The program of a PLC covers its whole process area, and plantgen writes the addresses around the program | A site can leave out a whole area at no cost. An area with one unit less needs a program for that unit list ([4.1](#41-what-each-site-is)) | `plc/`, and the site-profiles spike |
 
@@ -258,7 +262,7 @@ route blocks ran in the lab
 
 | Site | Number | VLAN IDs | AS inside the VPN | What it announces into the VPN |
 |---|---:|---|---:|---|
-| `fr` | 0 | 104 to 117 | 64505 | `10.10.0.0/16`, `10.20.0.0/16`, `10.30.0.0/16`, `10.40.0.0/16` |
+| `fr` | 0 | 104 to 117, and 118 for `MIRROR` | 64505 | `10.10.0.0/16`, `10.20.0.0/16`, `10.30.0.0/16`, `10.40.0.0/16` |
 | `fc` | 1 | 209 to 221 | 65020 | `10.11.0.0/16`, `10.21.0.0/16` |
 | `ep` | 2 | 304 to 324 | 65030 | `10.12.0.0/16`, `10.22.0.0/16`, `10.32.0.0/16`, `10.42.0.0/16` |
 | `cs` | 3 | 409 to 421 | 65040 | `192.168.10.0/24`, `192.168.20.0/24`, `192.168.30.0/24` |
@@ -442,10 +446,10 @@ The size of the range:
 | `fc` and its sensor | 19 | 27 | 55 |
 | All of it | 136 | 195 | 394 |
 
-- On the cluster, no node carries more than 0.88 vCPUs for each thread
-  ([4.8](#48-where-the-vms-run)). On one node, the figure is 2.03, against
-  the 1.1 that the single-site design assumes. On one node, the range also
-  uses 77% of the memory.
+- On the cluster, with each site on one node (P1), no node carries more than 0.88
+  vCPUs for each thread ([4.8](#48-where-the-vms-run) has the figures of the
+  scheduler). On one node, the figure is 2.03, against the 1.1 that the
+  single-site design assumes. On one node, the range also uses 77% of the memory.
 - Two services outgrow their single-site size. The size of Wazuh is the
   vendor's all-in-one figure for up to 25 agents, and the fleet has about 30
   to 34. The design sized Malcolm's 24 GB of indexes for the mirror of one
@@ -455,13 +459,13 @@ The size of the range:
 - These are counts, not load. Most VMs idle, but the PLCs scan every 100 ms
   and the kiosks render in software. Every PLC also compiles its program on
   first boot. Nobody measured a site.
-- The brewpub is the cheapest thing to boot first. It is 18 VMs with a whole
-  plant behind them. No part of the range ran (C8).
+- The brewpub is the cheapest thing to boot first. With its sensor, it is 19 VMs
+  with a whole plant behind them. No part of the range ran (C8).
 - BFD makes overcommit visible. Overcommit means more vCPUs than the host has
   threads. A router VM that waits 900 ms for a CPU drops its BFD sessions and
   moves traffic for no reason. The range must use 1 s intervals (3 s to
   detect) until someone measures a node. The lab used 300 ms. The VyOS runs
-  used 1 s on a runner with 10 vCPUs of guests on 4 threads. No check saw a
+  used 1 s on a runner with 6 to 10 vCPUs of guests on 4 threads. No check saw a
   session drop without a fault ([7.4](#74-wan-bgp-on-vyos-routers)).
 
 Left for later: each addition fits the company's story, and none is in the
@@ -667,7 +671,7 @@ gives each tunnel a UDP port of its own, 51821 to 51825.
 | Option | Tunnels | Routing | Failover | Needs |
 |---|---|---|---|---|
 | V1: static hub and spoke | One policy-based IPsec tunnel from each site to the head office | None. The tunnel's selectors are the routes | None. A dead ISP cuts off its site | Nothing new, because phenix renders it (C6) |
-| V2: a tunnel for each uplink, BGP inside (recommended) | One route-based tunnel for each uplink of each site, to the head office. That is five in all | eBGP in every tunnel, and each site has its own private AS. The primary tunnel wins by local preference at both ends. BFD finds a dead tunnel | About 1 s in the lab for a site next to the fault. On VyOS, 2.2 to 3.0 s with the 1 s BFD interval that a VM must use. Three times on VyOS, 5.0 to 5.4 s (IPsec, the head office's uplink). A site with one uplink waits for the ISPs, which took 9 s in the lab | R1, R2, or E2 |
+| V2: a tunnel for each uplink, BGP inside (recommended) | One route-based tunnel for each uplink of each site, to the head office. That is five in all | eBGP in every tunnel, and each site has its own private AS. The primary tunnel wins by local preference at both ends. BFD finds a dead tunnel | About 1 s in the lab for a site next to the fault. On VyOS, 2.2 to 3.0 s with the 1 s BFD interval that a VM must use. Before the fix of finding V9, some faults of the head office's uplink cost 5.0 to 5.4 s with IPsec. A site with one uplink waits for the ISPs, which took 9 s in the lab | R1, R2, or E2 |
 | V3: V2 with a second hub | V2, and a tunnel for each uplink of `fc` and `cs` to a second hub at `ep`. That is eight in all. `ep` then needs its own prefix, or an endpoint on each uplink | The same, with a preference between hubs | It survives the loss of the head office's whole site | The same, and more policy to get wrong |
 | V4: full mesh | A tunnel between every two sites, for each uplink pair | The same | Sites reach each other directly | The most tunnels and the least reason. Brewery sites talk to the head office, not to each other |
 
@@ -794,10 +798,10 @@ point-to-point interface.
 | What a defender sees | IKE and ESP. The defender sees the proposals, the SPIs, and each rekey (a `CREATE_CHILD_SA` exchange). IKE encrypts the identities, and here they are the endpoint addresses anyway | One UDP port, and nothing to parse |
 | Endpoints | The configuration fixes them, once MOBIKE is off. VyOS leaves it on, and `disable-mobike` turns it off | They roam. The endpoint of a peer becomes whatever address its last packet came from. The mark pin makes that harmless |
 | A tunnel tied to its uplink | By its source address. A rule sends that address to the uplink's table | By a mark on the tunnel's packets |
-| After a minute of silence | The IKE SA is still there (IKEv2 retransmits for about 165 s), and traffic returns with BGP | The same. There is nothing to renegotiate |
-| After 200 s of silence | The site gave the peer up, and its VTI was down. When both ends opened tunnels, the site was back on the primary tunnel 36 s and 20 s after the repair. When the head office only answered, it was back 27 to 62 s after the repair (five runs) | Back 8 or 9 s after the repair, seven times |
+| After a minute of silence | With strongSwan's own retry schedule, the IKE SA was still there (IKEv2 retransmits for about 165 s), and traffic returned with BGP. With the shorter schedule of D21, a site gives the peer up 24 to 34 s after the silence starts, and opens a new SA after the repair. This is computed from the timers. No run had a minute of silence with that schedule | The traffic returns with BGP. There is nothing to renegotiate |
+| After 200 s of silence | The site gave the peer up, and its VTI was down. With strongSwan's own schedule, the site was back on the primary tunnel 36 s and 20 s after the repair when both ends opened tunnels, and after 27 to 62 s when the head office only answered (five runs). With the schedule of D21, it was back after 10 s (run 41) | Back 8 or 9 s after the repair, seven times |
 | Known problem on VyOS | An open bug leaves a VTI down after its peer reconnects ([T9154](https://vyos.dev/T9154), not fixed on 2026-11-21). The bug did not show, and the VTI came back. With one IKE group for both ends, the head office opens tunnels too. In that case, a tunnel once had two IKE SAs after the long silence. When the head office only answered, the tunnel had one | None found |
-| Configuration at a site, as VyOS commands | 93 | 66 |
+| Configuration at a site, as VyOS commands | 182 to 225 | 152 to 187 |
 | Evidence | Seven passing runs on VyOS (28 of 28, 29 of 29 three times, 30 of 30 twice, then 39 of 39) | The lab with wireguard-go. Also six passing runs on VyOS after the head office's fix (29 of 29 three times, 30 of 30 twice, then 39 of 39) |
 
 Decided (D3): route-based IPsec between the sites, and WireGuard stays the
@@ -808,11 +812,12 @@ more quickly, and it is one configuration value away. The generator writes
 either tunnel from the same model, as `vyos_sketch.py` does.
 
 The head office only answers IKE (`close-action none`), so that a tunnel has
-one SA. The price is a slower return from a long outage. The return took 27
-to 62 s in the five runs that had this configuration, against 20 s and 36 s.
+one SA. With strongSwan's own retry schedule, the price was a slower return from
+a long outage. The return took 27 to 62 s in five runs, against 20 s and 36 s when
+both ends opened tunnels.
 
-A review found a second price. When a head office restarts, every site holds
-a dead SA until the site's dead-peer detection gives up, after about 175 s.
+A review found a second price of that schedule. When a head office crashes, every
+site holds a dead SA until the site's dead-peer detection gives up, after about 175 s.
 When strongSwan gets an IKE message for an SA that it does not know, it drops
 the message and does not answer. The kernel drops ESP for an unknown SPI
 without a word. Thus nothing tells the site sooner.
@@ -831,12 +836,16 @@ the tunnels, the site lost 59.2 to 66.0 s in three runs, which is the boot of
 the router. But each tunnel had two IKE SAs from the start, and `fc-a` had
 five after the restart. WireGuard lost 48.4 to 60.2 s in four runs.
 
-| | Only the site opens (today's configuration) | Both ends open |
-|---|---|---|
-| Loss when the head office restarts | 88 s, four times | 59 to 66 s, three times |
-| Loss when the head office crashes | 168 s, once | 63 s, once |
-| Return after 200 s of silence | 27 to 62 s | 20 s and 36 s |
-| IKE SAs for each tunnel | 1, at each point of the run | 2 from the start, then 3, then 5 for `fc-a` |
+The table has two retry schedules. The first two columns are strongSwan's own, which
+the runs before run 41 had. The last column is the configuration of `wan.yaml` now
+(D21, below).
+
+| | Only the site opens, strongSwan's schedule | Both ends open, strongSwan's schedule | Only the site opens, three tries from 2 s (run 41) |
+|---|---|---|---|
+| Loss when the head office restarts | 88 s, four times | 59 to 66 s, three times | 60.2 s |
+| Loss when the head office crashes | 168 s, once | 63 s, once | 57.8 s |
+| Return after 200 s of silence | 27 to 62 s | 20 s and 36 s | 10 s |
+| IKE SAs for each tunnel | 1, at each point of the run | 2 from the start, then 3, then 5 for `fc-a` | 1, at each point of the run |
 
 A clean reboot is the easy case. It stops strongSwan, which sends a DELETE for
 each IKE SA. The site then drops its SA at once and tries again after 4, 7,
@@ -1036,9 +1045,9 @@ settings. No part ran on a VM, and no Malcolm started with these settings:
   `config` list start VyOS's name service there. They give it the names of the
   site's hosts, with no address on MGMT. It answers only the hosts on
   `FC-PLANT`. It gives no answer for the names of the other sites, because no
-  row lets a site's name server ask the one of `fr` yet. No VyOS router
-  committed these lines yet. The job `wan-bgp-vyos` commits them and asks for
-  names ([7.4](#74-wan-bgp-on-vyos-routers)).
+  row lets a site's name server ask the one of `fr` yet. In the job
+  `wan-bgp-vyos`, a VyOS router commits these lines and answers a host of the
+  site ([7.4](#74-wan-bgp-on-vyos-routers)).
 - A filter for the packets that come in on an ISP link and are addressed to
   the edge itself (2026-12-26). The rulesets filter only what an edge
   forwards, and at the head office the source filter covers only the tunnels.
@@ -1051,10 +1060,9 @@ settings. No part ran on a VM, and no Malcolm started with these settings:
      the head office has such links.
 
   It drops and logs all other packets. These rules see IPv4 only, and the ISP
-  links have no IPv6 address. The filter passed no test on a VM yet:
-  the job `wan-bgp-vyos` commits it and checks it
-  ([7.4](#74-wan-bgp-on-vyos-routers)), and that job did not run since. `fr`
-  needs one more accept when the router of the utility gets its IPsec tunnel
+  links have no IPv6 address. Two VyOS routers had the filter in the job
+  `wan-bgp-vyos`. It stopped each packet that the job tried and no packet of a
+  tunnel ([7.4](#74-wan-bgp-on-vyos-routers)). `fr` needs one more accept when the router of the utility gets its IPsec tunnel
   to the edge.
 
 These parts do not exist yet:
@@ -1173,9 +1181,10 @@ experiment (C1). On a cluster, phenix starts an experiment across nodes, and
 minimega carries its VLANs between them. The known facts about the cluster
 are:
 
-- The cluster has three nodes, and the head node runs VMs. The workflow says
-  `deployMode: all`, because phenix by default places no VM on the node that
-  it runs on.
+- The cluster has three nodes, and the head node is one that can run VMs. The
+  workflow says `deployMode: all`, because phenix by default places no VM on the
+  node that it runs on. For the scheduler, `deployMode: all` is not enough
+  ([below](#the-head-node-gets-no-vm-from-the-scheduler)).
 - The cluster bridges VLANs between its nodes itself. The range does not turn
   on phenix's GRE mesh. The documentation of phenix says that each experiment
   bridge needs a trunk port or a tunnel. As a result, the fleet's bridge,
@@ -1187,7 +1196,8 @@ are:
 
 This section comes from the source and documentation of phenix and minimega.
 None of it ran, because the spikes had one machine. The sites differ in size
-([4.1](#41-what-each-site-is)), so which sites share a node now matters.
+([4.1](#41-what-each-site-is)), so which sites share a node now matters. The
+diagram shows P1, with each site on one node.
 
 ```mermaid
 flowchart LR
@@ -1251,7 +1261,7 @@ Which node runs a VM:
 | Option | How | For | Against |
 |---|---|---|---|
 | P1: each site on one node, written in the workflow (the recommendation) | The generator writes `schedules` (VM to node) into `phenix-fleet.yml` for every VM, and that includes the shared part. At start, minimega places any VM that has no node, so a VM that the map omits can land on any node. The site-profiles spike wrote that map for the 119 site VMs on the three nodes. The file conforms to phenix's Workflow schema | What a site does stays on its node: PLC polling, HMI screens, the federation, the mirror to the site's sensor. Only uplinks to the ISPs cross between nodes, and a WAN belongs there. A node that fails takes whole sites with it, not parts of every site. Every start places the VMs the same way, so two measurements compare | The node names of one cluster are in a committed file. Another cluster needs its own copy, or a step that fills in the names |
-| P2: phenix's `subnet-compute` scheduler (decided, D13) | `phenix experiment schedule cherrymountain-fleet subnet-compute`, after the experiment exists | No node names in the repository | It groups VMs by the VLAN of their first interface. The first interfaces of the single-site core are on 15 different VLANs. As a result, the scheduler spreads each site over the nodes, and the site's own traffic crosses between them |
+| P2: phenix's `subnet-compute` scheduler (decided, D13, and [open again](#the-head-node-gets-no-vm-from-the-scheduler)) | `phenix experiment schedule cherrymountain-fleet subnet-compute`, after the experiment exists | No node names in the repository | It groups VMs by the VLAN of their first interface. The first interfaces of the single-site core are on 15 different VLANs. As a result, the scheduler spreads each site over the nodes, and the site's own traffic crosses between them |
 | P3: no schedule | minimega places each VM at start | Nothing to write | The placement is not the range's to decide, and can differ between starts |
 
 How a VLAN reaches another node: This cluster does it itself (N2 below), so
@@ -1264,15 +1274,18 @@ there is no choice to make. The other way is here for a cluster that does not.
 
 Decided on 2026-11-29 (D13): P2. The workflow of the fleet names no node. A
 person runs the scheduler after the experiment exists and before it starts.
-The scheduler read here is that of the fork at `a36e714`
+The scheduler read here is that of the fork's branch `brew` at `2d2ffa18`
 (`src/go/scheduler/subnet-compute.go`). It puts a VM on a node that already
 has a VM whose first interface is on the same VLAN, while that node has
 memory. It gives a new VLAN to the node with the least memory committed. It
-keeps each VM that `schedules` already names. What follows:
+looks at the memory of a node, and only warns when the VMs of a node need more
+CPUs than the node has. It keeps each VM that `schedules` already names. What
+follows:
 
-- The diagram and the layouts L1 to L3 above show P1. They stay as a record
-  of the sizes. With P2 the VMs of one site are on more than one node, and
-  nobody computed where.
+- The diagram, the layouts L1 to L3, and the figure of 0.88 above show P1. They
+  stay as a record of the sizes. With P2 the VMs of one site are on more than one
+  node, and the head node gets none
+  ([below](#the-head-node-gets-no-vm-from-the-scheduler)).
 - More crosses between nodes: PLC polling, HMI screens, a site's federation,
   and the mirror of a site to its sensor. With P1 only five access links
   would cross, each with one or two tunnels inside. Stage C is the same test,
@@ -1281,7 +1294,79 @@ keeps each VM that `schedules` already names. What follows:
 - The placement depends on the memory that each node has free at that time.
   Each start must record which node got which VM, so that two measurements
   compare.
-- Nobody ran the scheduler on the files of the fleet.
+- Nobody ran the scheduler on the cluster. The figures below come from its code,
+  the files of the sites, and three nodes of this size.
+
+#### How the fleet starts
+
+This is the one description of the start, and the user guide links to it. It is a
+plan, because the `fleet` variant does not exist yet.
+
+The generator will write `auto.restart: false` and `deployMode: all` into
+`phenix-fleet.yml`, and no `schedules`. The other variants start with one
+command. The fleet does not, because the scheduler must run after phenix stored
+the experiment and before the experiment starts. On the head node:
+
+```shell
+# Planned. phenix-fleet.yml does not exist yet.
+T=cherrymountain-brewery
+# 1. Stop the experiment if it runs. An apply with restart false changes nothing in a running one.
+docker exec phenix phenix experiment stop cherrymountain-fleet
+# 2. Check the files, then store the experiment. It does not start.
+docker exec phenix phenix workflow apply -n --restart=false -b cherrymountain-fleet -c phenix-fleet.yml $T
+docker exec phenix phenix workflow apply    --restart=false -b cherrymountain-fleet -c phenix-fleet.yml $T
+# 3. Choose a node for each VM. Read the warnings.
+docker exec phenix phenix experiment schedule cherrymountain-fleet subnet-compute
+# 4. Start it here, or with the start button on the page of the experiment.
+docker exec phenix phenix experiment start cherrymountain-fleet
+# 5. Record the placement. The table has the node of each VM.
+docker exec phenix phenix vm info cherrymountain-fleet
+```
+
+- Do all of the steps again after each change of the files. An apply replaces the
+  stored schedule with that of the workflow, which is empty. With an empty
+  schedule, minimega places each VM at the start (P3).
+- Start it on the phenix page if you want the status refresh of the range's app
+  each five minutes. After `phenix experiment start`, that refresh does not run
+  ([DESIGN.md §19](../DESIGN.md#19-risks-and-open-questions)).
+- A stop and a start with no apply between them keep the schedule.
+- The steps 1 to 3 ran with the `wan` variant on a local phenix with one node and no
+  VM (2026-12-26). The schedule stayed after a stop and a start, and an apply emptied
+  it.
+
+#### The head node gets no VM from the scheduler
+
+Open since 2026-12-26. D13 took P2 for a cluster whose head node runs VMs (D10).
+phenix as it is does not combine the two. When the cluster has other nodes, phenix
+does not give the head node to a scheduler as a choice
+(`src/go/util/mm/minimega.go`), and the scheduler does not read `deployMode`. Thus
+`subnet-compute` puts the whole fleet on the two other nodes. The 195 vCPUs are
+then 1.02 for each of their 192 threads on average, and the head node is idle.
+`deployMode: all` only adds the head node to the nodes that minimega can use, for a
+VM that names it or that names no node.
+
+The owner of the range chooses:
+
+| Option | What it needs | vCPUs per thread, fullest node | VLANs on more than one node | For | Against |
+|---|---|---:|---:|---|---|
+| a: change the scheduler | A change in the phenix fork: `deployMode: all` makes the head node one that the scheduler can use | 0.65 to 0.96 | 22 to 41 of 60 | No node name anywhere. All three nodes work | One more change to carry in the fork. The traffic inside a site crosses between nodes the most |
+| b: pin one site | `schedules` that name the head node for each VM of one site. The scheduler keeps them and places the rest | `ep`: 0.71 to 0.94. `fr`: 0.65 to 0.76 | `ep`: 9 to 22 of 60. `fr`: 12 to 27 of 60 | It works with phenix as it is. One site is whole | phenix warns for each pinned VM that its node is not schedulable. The workflow holds the name of the head node, or a variable that `workflow apply -e` fills in |
+| c: back to P1 | `schedules` that name a node for each VM | 0.88 (L1 and L2), 0.77 (L3) | The access links, and the one mirror VLAN | Each site is whole, and every start is the same | The names of three nodes, in the file or as variables |
+| d: two nodes | Nothing. This is what phenix does today | 0.95 to 1.27 | 8 to 34 of 60 | Nothing to change | The head node is idle, and one of the two others can have more vCPUs than threads |
+| e: a scheduler of the range's own | A program `phenix-scheduler-<name>` in the phenix image of the range (`apps/`). phenix runs it as the scheduler `<name>` and stores the node that it names for each VM. The program finds the name of the head node itself, on the host that it runs on | As c, when the program keeps each site on one node | As c | It works with phenix as it is, and no node name is in the repository. Each VM of a site has the label `site` | Somebody must write and test the program. A person must still run it before each start |
+
+The figures of a, b, and d are computed, not measured. The code of phenix's
+scheduler placed the 126 VMs that have a file today: the four sites and the seven
+internet VMs of the `wan` variant, 180 vCPUs in all. The order of the VMs in the
+topology decides the result, and the topology of the fleet does not exist. Thus
+each range covers the 120 orders of these five files. The other 10 VMs (15 vCPUs)
+come on top. The figures of c and e are those of the layouts above, for all 136 VMs.
+
+For e, a short test program ran as a scheduler on the same local phenix. It put the
+VMs of each site on one node. phenix stored each node that it named, also a node that
+phenix did not offer. No VM started.
+
+#### What to do for the cluster
 
 - Test a full-size frame once, on the fleet's bridge. A WAN link carries IPsec
   packets that are already full size. A path between nodes that is short of
@@ -1302,23 +1387,24 @@ keeps each VM that `schedules` already names. What follows:
   ([DESIGN.md §15.9](../DESIGN.md#159-operations)). The `mirror` app of the
   range's phenix image sets `df_default=false` on every cluster host itself.
 - Monitoring: With one central `malcolm`, the mirror of three sites' VLANs
-  crosses the cluster's network to node 2. A sensor at each site, which is
-  decided (D7), keeps each mirror on its node. It sends through the VPN what a
-  real sensor sends ([4.6](#46-what-the-head-office-does)).
+  crosses the cluster's network to the node of `malcolm`. A sensor at each site is
+  decided (D7). It keeps the mirror of a site on one node only where the whole site
+  is on one node (options c and e, or the pinned site of option b). It sends through
+  the VPN what a real sensor sends ([4.6](#46-what-the-head-office-does)).
 
   The mirror app puts every monitor host on one mirror VLAN, so that VLAN is
   on all three nodes. The app mirrors to a sensor only from nodes that run VMs
   on the VLANs that the sensor lists. This comes from the app's source. The
   app did not run here with more than one monitor host.
-- BFD: At 0.49 to 0.88 vCPUs per thread, a router rarely waits for a CPU. As a
-  result, the 1 s interval has more margin than on one node. The interval
-  stays until a measurement of a node exists.
-- Three things are not known. The first is the names of the nodes. With P2
-  the workflow of the fleet does not need them, and stage C needs them to pin
-  its two VMs. The second is the VLAN IDs that the cluster has free. The
-  third is whether the cluster's phenix accepts `schedules` and `deployMode`
-  in a workflow (the fork's `main` at `86fd732` does), and whether it has the
-  `subnet-compute` scheduler.
+- BFD: With P1, at 0.49 to 0.88 vCPUs per thread, a router rarely waits for a
+  CPU. As a result, the 1 s interval has more margin than on one node. With option
+  d, a node can have more vCPUs than threads, and the margin is smaller. The
+  interval stays until a measurement of a node exists (stage 5).
+- Three things are not known. The first is the names of the nodes. Stage C needs
+  them to pin its two VMs, and so do the options b and c. The second is the VLAN
+  IDs that the cluster has free. The third is which phenix the cluster runs (D10).
+  The fork's branch `brew` has what this section uses: `schedules` and
+  `deployMode` in a workflow, and the `subnet-compute` scheduler.
 
 ## 5. Three plans
 
@@ -1329,7 +1415,7 @@ keeps each VM that `schedules` already names. What follows:
 | BGP at a brewery | None | Every site edge, inside the tunnels. The head office also with its ISPs | The same |
 | VPN | V1: policy-based IPsec to the head office | V2: a route-based IPsec tunnel per uplink, BGP and BFD | V3: V2 with a second hub at `ep` |
 | Tunnel end | `fw-edge`, as phenix renders it | E1 (`fw-edge`, with R1), which ran on VyOS in CI, or E2 | The same |
-| Failover | None | 2.2 to 3.0 s next to the fault on VyOS, and three times 5.0 to 5.4 s. For a site with one uplink, the ISPs' hold time (9 s in the lab, not run on VyOS) | The same, and the head office's site can fail |
+| Failover | None | 2.2 to 3.0 s next to the fault on VyOS, and in some faults 5.0 to 5.4 s before the fix of finding V9. For a site with one uplink, the ISPs' hold time (9 s in the lab, not run on VyOS) | The same, and the head office's site can fail |
 | Monitoring | Central | A sensor at each of the other three sites (D7) | The same |
 | Changes to phenix | None | R1 (or none, with E2) | The same |
 | New images | None | A sensor image | An internet image, a sensor image |
@@ -1432,7 +1518,7 @@ the repository on 2026-11-24, before the generators wrote the files of a site.
 | Part | Today | For a fleet | Size |
 |---|---|---|---|
 | `topology/plant/plant.yaml` and plantgen | Hosts, VLANs, subnets, and variants are data. One lookup of `sim-ctl` by name (`render.py` line 348). A time source must be a host of the variant. Five federate keys name the variants `full` and `lite` | A `sites` list (code, number, elevation, weather, time zone, tariff), one output directory for each site, and a fix for the one lookup. A time source can be outside the site, and a flag on a variant replaces the lists of names | Small |
-| A site's description | `topology/plant/sites.yaml`, which plantgen reads and checks against `plant.yaml` and `topology/wan/wan.yaml`. No output comes from it yet | For each site: the areas and the hosts that it leaves out, its zones, its uplinks, its time source, and the snapshot's keys. A zone entry says which of today's VLANs become which, with what subnet and which router. The `Profile` of the kit (the code of a spike) is the start: about 20 lines for the largest change | Small |
+| A site's description | `topology/plant/sites.yaml`, which plantgen reads and checks against `plant.yaml` and `topology/wan/wan.yaml`. On that day, no output came from it | For each site: the areas and the hosts that it leaves out, its zones, its uplinks, its time source, and the snapshot's keys. A zone entry says which of today's VLANs become which, with what subnet and which router. The `Profile` of the kit (the code of a spike) is the start: about 20 lines for the largest change | Small |
 | Topology files | Written by hand (1,900 lines for the three modules) | Generated from the site list, one file for each site | Medium |
 | `sync.py` | Variant and PLC names are literals | A loop over sites | Small |
 | `cherrymountain` app | One variant, one `sim-ctl`, the first historian | Hosts grouped by a `site` label. A broker for each site. FUXA's store points at the site's own historian | Medium |
@@ -1716,9 +1802,7 @@ far had, the change is the file
   rendered with the generator's commands, and then asks each router for each
   command after the commit. The run passed. Two more runs, in this repository
   on 2026-11-30, passed too.
-- Not run yet: the job with the branch `brew`, which the range runs on. A local
-  phenix of that branch with the change accepted the job's topology and scenario
-  in a dry run, and rendered every command.
+- With the branch `brew`, which the range runs on, two runs on 2026-12-26 passed.
 - The WAN generator: `tools/wangen` splits the commands of each router with
   `wangen/bgp.py`. Since that run, `scenario-wan.yml` gives each of the ten
   routers a `bgp` block, and a `config` list for the rest. A test makes sure
@@ -1759,7 +1843,10 @@ Runs 34 to 43 are in the
 [README of the spike](../../spikes/wan-bgp/README.md#result-on-vyos). They added
 the restart and the crash of the head office, the lists of the WAN generator, and
 the shorter IKE schedule. Run 42 passed 56 of 56 checks in each of its three jobs.
-The outages in the next table are those of runs 24 to 33.
+Two runs in this repository on 2026-12-26 had the phenix of the range, the filter on
+the ISP links, and the name service of `fc`. The jobs of the first one passed 63 of 63
+checks. Those of the second one passed 64 of 64, and there a router had 1 vCPU, as in
+the range. The outages in the next table are those of runs 24 to 33.
 
 | Event | WireGuard | Route-based IPsec |
 |---|---|---|
@@ -1805,7 +1892,9 @@ The outages in the next table are those of runs 24 to 33.
   The VTI came back after 36 s and 20 s with both ends opening tunnels. It
   came back after 27 to 62 s (five runs) with the head office only answering.
   That mode leaves one SA for a tunnel and is what the sketch has now. T9154
-  did not show.
+  did not show. These runs had the retry schedule of strongSwan. With the schedule
+  of D21, IKE gives a silent peer up after about 24 s, and the VTI came back after
+  10 s in run 41 ([4.5](#45-the-vpn)).
 - The VyOS image needed a fix to build. The tool vyos-build renamed its kernel
   package and its rolling images. The images repository's script then asked
   for a package and a directory that do not exist.
@@ -1819,8 +1908,8 @@ The outages in the next table are those of runs 24 to 33.
 - Not tested:
   - The transit carrier, the third ISP, and three of the four sites.
   - The nine-second outage and the hijack.
-  - A router with the rulesets of a site, and a router with one vCPU. Since
-    run 38 the routers have the source filter of each tunnel and the source NAT.
+  - A router with the rulesets of a site. Since run 38 the routers have the
+    source filter of each tunnel and the source NAT.
   - The change for phenix `main` on a router.
   - More than one node.
 
@@ -1944,7 +2033,7 @@ additions of Plan C, which do not depend on each other.
 | 0 | The single site's first run on a phenix host. It is in [FUTURE_WORK.md](../FUTURE_WORK.md#the-first-run-on-a-phenix-host) already, and the fleet depends on it | One site passes SoH, and a record of its host load exists |
 | 1 | Done. A spike on VyOS VMs in CI. It has four VyOS routers, and R1's `config` list carries the commands of [spikes/wan-bgp/vyos-sketch](../../spikes/wan-bgp/vyos-sketch). It ran once with WireGuard and once with a VTI ([7.4](#74-wan-bgp-on-vyos-routers)) | The commit succeeded at first boot, BGP came up in the tunnels, and a silent uplink failed over and came back, for both tunnels. It settles D2 and leaves D3 a choice between two that work |
 | 2 | The `wan` variant: `wan.yaml`, its generator, the six internet routers, the four site edges, and a host at each site. The site edges have their firewall rules and NAT next to the WAN configuration. The stage adds what review found that V2 still needs ([4.5](#45-the-vpn)). The first items are a source filter on each tunnel and the head office's NAT on both ISPs. The others are the ISPs' default route when one loses its transit, a site's internet failover, and D21 | The lab's checks pass on VMs, as SoH tests and a SCORCH run for each fault, with the transit carrier and all four sites. The head office survives a reboot |
-| 3 | Sites in plantgen, `sync.py`, the app, and the FUXA builder, from a description of each site. The firewall rulesets of the three layouts (two firewalls, a VLAN for each cell, one firewall). A broker for each site (a small spike) | `ep` (the standard, with a prefix) and `fc` (the smallest, with one firewall) generate and pass the offline checks. After stage 0, `fc` boots alone: 18 VMs |
+| 3 | Sites in plantgen, `sync.py`, the app, and the FUXA builder, from a description of each site. The firewall rulesets of the three layouts (two firewalls, a VLAN for each cell, one firewall). A broker for each site (a small spike) | `ep` (the standard, with a prefix) and `fc` (the smallest, with one firewall) generate and pass the offline checks. After stage 0, `fc` boots alone: 19 VMs, with its sensor |
 | C | On the cluster: two small VMs on one VLAN of the fleet's own bridge, `cherrymtn-fleet`, pinned to different nodes with `schedules` and `deployMode: all` | `phenix doctor`'s bridge-trunk check passes on all three nodes. A ping of 1472 bytes that no device can fragment passes between the VMs. The experiment stops cleanly on both nodes |
 | 4 | The `fleet` variant. It has the site files, the head-office services, the cross-site conduits, and `netcheck` for the fleet. It also has the sensor image and the mirror app's VLAN for each monitor host. One site first, then all four, placed as in [4.8](#48-where-the-vms-run) | Every conduit that answers passes SoH across the VPN. `netcheck` passes the conduits that do not answer (syslog, BBMD, IKE and ESP), and every blocked path |
 | 5 | Measure each node while the fleet runs | A record of load and steal time exists for each node, and those figures set the BFD interval. Steal time is the time that a VM waits for a host CPU |
@@ -2054,17 +2143,20 @@ State on 2026-12-26:
   keys, and without `brew`, each router gets the time server of the first one.
   The published image does not have the pull request, so CI does not run these
   five.
-- Each edge has a filter on its ISP links, and SoH in the `wan` variant also
-  looks at the default routes and the BGP sessions of the edges. The VyOS runs
-  in CI are older, so no router ran either of them.
+- Each edge has a filter on its ISP links. The edges of `fr` and `fc` ran with it in
+  CI, on VyOS routers with 1 vCPU and with the phenix of the range
+  ([7.4](#74-wan-bgp-on-vyos-routers)). SoH in the `wan` variant also looks at the
+  default routes and the BGP sessions of the edges. No router ran those checks.
 
 Stage 1 ran on a GitHub runner, as the Phase 0 VM spikes did. Stage C needs
 the cluster and an hour. It is the first thing to run there, because every
 later stage depends on a full-size frame that crosses between nodes. Stage 2
-follows both and is 15 small VMs, with the internet on one node and the
-site edges on the others. Stage 3 is generator work with offline checks, and
-does not wait for anything. The boot of its one site is stage 0's risk again,
-so that part follows stage 0.
+follows both and is 15 small VMs. `phenix-wan.yml` names no node, so minimega
+chooses the nodes. To have the internet on one node and the site edges on the
+others, set the node of each VM before the start (the `schedules` of the
+workflow, or the page of the stopped experiment). Stage 3 is generator work with
+offline checks, and does not wait for anything. The boot of its one site is stage
+0's risk again, so that part follows stage 0.
 
 ## 9. Decisions needed
 
@@ -2082,10 +2174,10 @@ another day. A row that says "not answered" still stands as recommended.
 | D7 | Monitoring of the other sites | Central with the out-of-band mirror, a sensor at each site, or none ([4.6](#46-what-the-head-office-does)) | On the cluster, a sensor at each site. On one node, central to start | A sensor at each site |
 | D8 | The simulation | A federation for each site, or one for all ([4.7](#47-simulation)) | One for each site | One for each site (2026-11-29). One federation for all sites is future work, for scenarios that join the sites, such as a weather event or a grid disruption ([FUTURE_WORK.md](../FUTURE_WORK.md#one-simulation-federation-for-the-whole-fleet)) |
 | D9 | The sites | The four places, their codes, and the ISP names ([section 2](#2-the-company)) | As written. The names need a check | As written (2026-11-29). Nobody checked the ISP names against real companies |
-| D10 | The cluster | How many nodes run VMs. Whether the node that runs phenix is one of them. The MTU of the nodes' network. Which phenix the cluster runs ([4.8](#48-where-the-vms-run)) | None (facts to supply). Still to supply: the node names, and which phenix the cluster runs | Three nodes. The head node runs VMs. The MTU is thought to be 1500. The cluster bridges VLANs between its nodes itself |
+| D10 | The cluster | How many nodes run VMs. Whether the node that runs phenix is one of them. The MTU of the nodes' network. Which phenix the cluster runs ([4.8](#48-where-the-vms-run)) | None (facts to supply). Still to supply: the node names, and which phenix the cluster runs | Three nodes. The head node runs VMs, but the scheduler of D13 gives it none ([4.8](#the-head-node-gets-no-vm-from-the-scheduler)). The MTU is thought to be 1500. The cluster bridges VLANs between its nodes itself |
 | D11 | The phenix patch | Open it as a branch and pull request on the fork, or keep it as a patch file that CI applies | A branch and a pull request on the fork, now that the spike passed. No one opened anything | A draft pull request: [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27) |
 | D12 | The VyOS image build | Fix `build-vyos.sh` in the images repository for vyos-build's new kernel package name, or leave the patch in `spikes/ci/build_image.sh` ([7.4](#74-wan-bgp-on-vyos-routers)) | Fix it in the images repository: until then no VyOS image builds from it | Fixed on `main` of the images repository (2026-11-23, `0caad08` and `68e4b08`, from another change). A merge joined the draft pull request [GhostofGoes/sceptre-phenix-images#4](https://github.com/GhostofGoes/sceptre-phenix-images/pull/4) with `main`, and it now holds only a stricter kernel fallback. It stays a draft (decided 2026-11-23) |
-| D13 | Which node runs a VM | P1 (each site on one node, in the workflow), P2 (`subnet-compute`), or P3 (minimega decides) ([4.8](#48-where-the-vms-run)) | P1 | P2, `subnet-compute` (2026-11-29). [4.8](#48-where-the-vms-run) says what follows from it. Its layouts still show P1 |
+| D13 | Which node runs a VM | P1 (each site on one node, in the workflow), P2 (`subnet-compute`), or P3 (minimega decides) ([4.8](#48-where-the-vms-run)) | P1 | P2, `subnet-compute` (2026-11-29). Open again since 2026-12-26: this scheduler puts no VM on the head node, against D10. [4.8](#the-head-node-gets-no-vm-from-the-scheduler) has the five choices and their figures. Its layouts still show P1 |
 | D14 | How a VLAN reaches another node | N1 (phenix's GRE mesh, with an MTU of 1600 or more between nodes) or N2 (the cluster carries the VLANs) ([4.8](#48-where-the-vms-run)) | Whichever the cluster has | N2: the cluster does it (from D10) |
 | D15 | The FRR behavior that drops a default route | Report it to FRR and VyOS, or only work around it ([7.4](#74-wan-bgp-on-vyos-routers)) | Report it, with a debug log of the first seconds, which no run captured yet | Only work around it (2026-11-29). No report goes to FRR or VyOS |
 | D16 | The control network at `ep` | A VLAN for each process cell, or one VLAN for the PLCs as at `fr` ([4.1](#41-what-each-site-is)) | A VLAN for each cell: it is the one site that is stricter than the standard | A VLAN for each cell (2026-11-23) |

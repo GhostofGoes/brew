@@ -15,6 +15,7 @@ from wangen import model, phenix
 
 #: The repository root.
 ROOT: Final[Path] = Path(__file__).resolve().parents[3]
+WAN: Path = model.DEFAULT_PATH
 OUTPUTS: Final[dict[str, Path]] = {
     "topology": ROOT / "topology" / "phenix-configs" / "topology-wan.yml",
     "scenario": ROOT / "topology" / "phenix-configs" / "scenario-wan.yml",
@@ -35,8 +36,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="wangen", description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="compare the committed files, and write nothing")
     args = parser.parse_args(argv)
-    model.load()
-    if args.check:
+    try:
+        return run(check=args.check)
+    except model.WanError as ex:
+        print(f"wangen: {ex}", file=sys.stderr)
+        return 1
+
+
+def run(*, check: bool) -> int:
+    """Write the files, or compare them."""
+    model.load(WAN)
+    if check:
         differ = stale()
         for path in differ:
             print(f"{path.relative_to(ROOT)} is not current: run `python -m wangen` in tools/wangen", file=sys.stderr)

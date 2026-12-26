@@ -245,7 +245,8 @@ start.
   builder can write. Open are the barrels, which need a calculated tag, and whether
   a report can read the InfluxDB store.
 - **A PackTags and OEE publisher** that sends MQTT to the historian's
-  Mosquitto. Telegraf already subscribes.
+  Mosquitto. Telegraf already subscribes, to the topics under `cherrymountain/` and the
+  site's name (the app's `historian.mqttTopicRoot`), so the publisher has to use the same root.
 - **Alarm shelving** (ISA-18.2) with a FUXA server script: a timed shelve,
   logged to the historian ([§15.9](DESIGN.md#159-operations)).
 - **Stale values marked on the HMI:** FUXA tags that show the age of their
@@ -583,12 +584,12 @@ What is left:
   mirror for each sensor, the State of Health checks that need these two and the Wazuh
   agents of the other sites, and the detections that need the four sites at once, such
   as the BACnet alert for `fc`.
-- A run of the workflow job `wan-bgp-vyos`, before anybody relies on the filter that each
-  edge router has on its ISP links. The job checks that filter, and it passed no test on
-  a VM yet.
 - A role at Malcolm for the account of the sensors, which can sign in to the web pages
   too. Malcolm's basic authentication has no roles.
-- One decision: how the company is licensed (D20), which decides what `fc` is in law.
+- Two decisions. How the company is licensed (D20) decides what `fc` is in law. How the
+  head node of the cluster gets VMs (D13) is open again, because the scheduler of the plan
+  gives it none
+  ([PLANS.md §4.8](multisite/PLANS.md#the-head-node-gets-no-vm-from-the-scheduler)).
 - Then the two additions of Plan C: a second hub at `ep`, and a wider internet with an
   exchange point and an RPKI validator.
 

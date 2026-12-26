@@ -175,11 +175,16 @@ and the Dev Containers CLI, see [AGENTS.md](../AGENTS.md).
 
 ### Generated files
 
-`topology/plant/plant.yaml` is the source of the plant model. Tools write many files
-from it: `topology/plant/generated/`, the app blocks in the scenarios, the FUXA projects,
-the copies under `topology/phenix-injects/`, and the PLC program archives. Do not edit a
-generated file by hand. Change the source, and run the tools again. The
-[README](../README.md#regenerate-and-test) has the commands, in order.
+`topology/plant/plant.yaml` is the source of the plant model,
+`topology/plant/sites.yaml` of the sites of the fleet, and `topology/wan/wan.yaml` of the
+WAN between them. Tools write many files from them: `topology/plant/generated/`, the app
+blocks in the scenarios, the files of the sites and of the `wan` variant, the FUXA
+projects, the copies under `topology/phenix-injects/`, and the PLC program archives. The
+files of the sites also follow the hand-written `topology-core.yml`, `topology-soc.yml`,
+and `topology-remote-access.yml` in `topology/phenix-configs/`, `topology/phenix.yml`,
+the health checks in `topology/plant/soh/`, and each file in `topology/phenix-injects/` of
+which a site has a copy. Do not edit a generated file by hand. Change the source, and run
+the tools again. The [README](../README.md#regenerate-and-test) has the commands, in order.
 
 The hooks fail when a generated file is stale (`cm-sync-check`,
 `cm-fuxa-check`, and the tests of each generator).

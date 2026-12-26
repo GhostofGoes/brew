@@ -95,7 +95,9 @@ from the new tarball and run the browser test.
 The pages wear the brewery's frame ([brand/README.md](../brand/README.md)): an ink page,
 coal panels, paper text, an ember stripe under the header and an ember active tab, the
 small mark at 32 px beside the name, the tab icon, and the title "CherryMountain Brewery
-3D view" (2.5D view on `svg.html`). `style.css` reads the colors from the custom
+3D view" (2.5D view on `svg.html`). At a site of the fleet, the site's name follows the
+title and the heading ("... 3D view - Fort Collins"); it is `site_name` in the site's
+`helics.json`. `style.css` reads the colors from the custom
 properties of `web/brand/tokens.css` (`--cm-ink`, `--cm-coal`, `--cm-paper`, ...), which
 `python3 sync.py` writes from `brand/tokens.json` along with the copies of the mark, so
 nothing here holds a color of the brand or a second copy of the mark. The colors that
