@@ -16,7 +16,7 @@ python -m wangen --check    # fail if a committed file is stale
 python -m pytest            # unit and consistency tests
 ```
 
-The tool needs Python 3.12 or later, `pydantic`, and `pyyaml`.
+The tool needs Python 3.12 or later, `pydantic` 2.7 or later, and `pyyaml`.
 
 ## Outputs
 

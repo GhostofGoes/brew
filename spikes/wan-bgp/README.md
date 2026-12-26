@@ -100,20 +100,23 @@ uplink: `fc-a` and `fc-b`, `ep-a` and `ep-b`, and `cs-a`.
   `traceroute`.
 - FRR (8.4.4 here), `wireguard-tools`, and either WireGuard in the kernel or
   `wireguard-go`.
-- Python 3.12 or later with `pydantic`.
+- Python 3.12 or later with `pydantic` 2. On Ubuntu 24.04, pip refuses to change
+  the Python of the system, so `pydantic` goes into an environment of its own.
 
 ```shell
-apt-get install iproute2 frr wireguard-tools wireguard-go nftables traceroute iputils-ping
+sudo apt-get install iproute2 frr wireguard-tools wireguard-go nftables traceroute iputils-ping python3-venv
+python3 -m venv ~/brew-venv
+~/brew-venv/bin/pip install 'pydantic>=2.7'
 ```
 
 ## Steps
 
 ```shell
 cd spikes/wan-bgp
-sudo -E python netns_lab.py                    # build, check, tear down (about 6 minutes)
-sudo -E python netns_lab.py --keep             # leave the lab up; `--down` removes it
-sudo -E python netns_lab.py --pin destination  # the first design, which drifts (finding 2)
-python vyos_sketch.py                          # every router as VyOS commands
+sudo -E ~/brew-venv/bin/python netns_lab.py                    # build, check, tear down (about 6 minutes)
+sudo -E ~/brew-venv/bin/python netns_lab.py --keep             # leave the lab up; `--down` removes it
+sudo -E ~/brew-venv/bin/python netns_lab.py --pin destination  # the first design, which drifts (finding 2)
+~/brew-venv/bin/python vyos_sketch.py                          # every router as VyOS commands
 ```
 
 A kept lab is ten namespaces. To open the FRR shell in one namespace, run a

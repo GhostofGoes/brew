@@ -1114,11 +1114,15 @@ its own namespaces. It also writes the FRR files of each router under
 `/etc/frr/<router>` and `/var/run/frr/<router>`. It removes those files at
 teardown.
 
-1. Install the necessary packages on the host (Debian or Ubuntu):
+1. Install the necessary packages on the host (Ubuntu 24.04, or a different system
+   with Python 3.12 or later). The Python packages go into an environment of their
+   own, because Ubuntu does not let pip change the Python of the system, and its
+   package `python3-pydantic` is too old:
 
    ```shell
-   sudo apt-get install iproute2 frr wireguard-tools wireguard-go nftables traceroute iputils-ping
-   python3 -m pip install pydantic     # Python 3.12 or later
+   sudo apt-get install iproute2 frr wireguard-tools wireguard-go nftables traceroute iputils-ping python3-venv
+   python3 -m venv ~/brew-venv
+   ~/brew-venv/bin/pip install 'pydantic>=2.10' pyyaml
    ```
 
 2. Run the lab from a checkout of this repository. The command builds the lab,
@@ -1127,14 +1131,14 @@ teardown.
 
    ```shell
    cd spikes/wan-bgp
-   sudo -E python3 netns_lab.py
+   sudo -E ~/brew-venv/bin/python netns_lab.py
    ```
 
 3. To examine the lab, keep it up:
 
    ```shell
-   sudo -E python3 netns_lab.py --keep          # with the checks
-   sudo -E python3 netns_lab.py --up-only       # without them
+   sudo -E ~/brew-venv/bin/python netns_lab.py --keep          # with the checks
+   sudo -E ~/brew-venv/bin/python netns_lab.py --up-only       # without them
    ```
 
    | To see | Run |
@@ -1149,13 +1153,13 @@ teardown.
 4. Remove the lab:
 
    ```shell
-   sudo -E python3 netns_lab.py --down
+   sudo -E ~/brew-venv/bin/python netns_lab.py --down
    ```
 
 The run writes `summary.md` under `evidence/wan-bgp-netns`. It also writes the
 configuration and the final tables of each router there. To write to a
-different directory, set `CM_EVIDENCE_DIR`. `python3 vyos_sketch.py` writes the
-same WAN as VyOS commands in `vyos-sketch/`, one file for each router.
+different directory, set `CM_EVIDENCE_DIR`. `~/brew-venv/bin/python vyos_sketch.py`
+writes the same WAN as VyOS commands in `vyos-sketch/`, one file for each router.
 
 ### B. The WAN's core on VyOS routers under phenix
 
@@ -1209,11 +1213,13 @@ has the results of each run.
 The generators write a set of phenix files for each site from the single-site
 plant (`topology/plant/plant.yaml`) and a short description of each site
 (`topology/plant/sites.yaml`). The files are committed. To make them again and to check
-them, run these commands on a host that has Python, `pyyaml`, and `pydantic`. If you
+them, run these commands in the root of this repository. They need Python 3.12 or later
+with `pydantic` 2.10 or later and `pyyaml`. The environment of part A has both. If you
 changed `topology/wan/wan.yaml` too, use the longer list of the
 [README](README.md#regenerate-and-test):
 
 ```shell
+. ~/brew-venv/bin/activate
 (cd topology/tools/plantgen && python -m plantgen)            # the files of each site, and its topology and workflow
 python topology/fuxa/build_project.py --all                   # the FUXA projects, with those of each site
 python sync.py                                                # the scenario and the injected files of each site
@@ -1328,10 +1334,11 @@ Before you start, make sure that the phenix host has these items:
    | The packets that a filter of an edge dropped. Rules 100 to 104 are the source filter of the head office. Rule 399 is the filter on the ISP links | `sudo journalctl -k \| grep -e ipv4-FWD-filter -e ipv4-INP-filter` |
 
 To change the WAN, edit `topology/wan/wan.yaml`. Then run the commands of
-[Regenerate and test](README.md#regenerate-and-test), because the files of the four
-sites follow this file too, and apply the workflow again. `vpn.kind` selects route-based
-IPsec (`vti`) or WireGuard. `vpn.hub_opens` selects which end opens the IPsec
-tunnels.
+[Regenerate and test](README.md#regenerate-and-test) in the Python environment of
+[part C](#c-the-four-sites-as-phenix-topology-files), because the files of the four
+sites follow this file too. Then apply the workflow again. `vpn.kind` selects
+route-based IPsec (`vti`) or WireGuard. `vpn.hub_opens` selects which end opens the
+IPsec tunnels.
 
 The scenario has one SCORCH run for each fault. Each run makes the fault, waits
 20 seconds, and checks where the traffic goes. Then it repairs the fault,

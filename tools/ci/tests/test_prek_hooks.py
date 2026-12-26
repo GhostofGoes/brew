@@ -103,7 +103,9 @@ READERS: dict[str, tuple[str, ...]] = {
     "apps/cherrymountain_apps/cherrymountain/soh.py": ("cm-soc-tests",),
     "apps/cherrymountain_apps/cherrymountain/tests/fixtures/app-full.yml": ("cm-plantgen-tests",),
     "tests/integration/render_otsim.py": ("cm-app-tests",),
-    "USER_GUIDE.md": ("cm-soc-tests", "cm-app-tests"),
+    "USER_GUIDE.md": ("cm-soc-tests", "cm-app-tests", "cm-ci-tests"),
+    # The guide names the pydantic that plantgen needs.
+    "topology/tools/plantgen/pyproject.toml": ("cm-plantgen-tests", "cm-ci-tests"),
     # The rules that this file and its neighbors check, the pins of the SOC suite, and the
     # hook that runs sync.py.
     "prek.toml": ("cm-ci-tests", "cm-soc-tests", "cm-netcheck-tests"),

@@ -19,3 +19,12 @@ def test_the_readme_runs_the_generators_in_the_order_of_their_inputs() -> None:
         "topology/fuxa/build_project.py",
         "sync.py",
     ]
+
+
+def test_the_guide_installs_the_pydantic_that_plantgen_needs() -> None:
+    guide: str = (ROOT / "USER_GUIDE.md").read_text(encoding="utf-8")
+    project: str = (ROOT / "topology/tools/plantgen/pyproject.toml").read_text(encoding="utf-8")
+    (installed,) = re.findall(r"brew-venv/bin/pip install 'pydantic>=([\d.]+)'", guide)
+    (named,) = re.findall(r"with `pydantic` ([\d.]+) or later", guide)
+    (needed,) = re.findall(r'"pydantic>=([\d.]+)"', project)
+    assert installed == named == needed
