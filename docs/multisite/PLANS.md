@@ -1018,8 +1018,9 @@ settings. No part ran on a VM, and no Malcolm started with these settings:
 - The WAN side of each site's edge (2026-11-29). The scenario of a site gives
   its edge the `bgp` block and the `config` list that the WAN generator
   writes for the router of the same name: the ISP links, the default routes,
-  NAT, and the tunnels. Two things differ from the `wan` variant. The edge's
-  own packets into a tunnel carry its address on the way to the network of
+  NAT, and the tunnels. Two things differ from the `wan` variant, and at `fc`
+  a third one, which is the next item. The edge's own packets into a tunnel
+  carry its address on the way to the network of
   the site's historian, because the edge of `fr` and of `ep` has no leg on
   that network. The second difference is the lines for `FROM-VPN`. netcheck
   fails when the two models disagree: an access link with a different
