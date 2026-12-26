@@ -15,6 +15,7 @@ import pytest
 from cherrymountain_sim.federate import CellarFederate
 from websockets.asyncio.client import connect
 
+from cherrymountain_viz import cli
 from cherrymountain_viz.frame import HOLD_S, MAWP_PSIG, Frame, build_frame
 from cherrymountain_viz.server import Hub, bound_port, csp, make_server, produce
 from cherrymountain_viz.sources import (
@@ -273,7 +274,16 @@ def test_the_frame_says_whether_the_site_has_a_power_system_of_its_own(
     helics = GENERATED / "fleet" / site / "helics.json"
     offline = LocalSource(helics, fast_forward_s=1.0).frame()
     assert offline is not None and offline.power.present is present
-    src = SimctlSource("http://127.0.0.1:9", power=has_power(helics))
+    # In the range, cm-viz.service starts the command with the site's helics.json.
+    served: list[SimctlSource] = []
+
+    async def serve(source: SimctlSource, *_: Any) -> None:
+        served.append(source)
+
+    monkeypatch.setattr(cli, "run", serve)
+    monkeypatch.setattr(SimctlSource, "start", lambda _: None)
+    assert cli.main(["--helics", str(helics)]) == 0
+    (src,) = served
     monkeypatch.setattr(src, "fetch", lambda: StateSnapshot(seq=4, wall_time=time.time()))
     src.poll_once()
     in_the_range = src.frame()
