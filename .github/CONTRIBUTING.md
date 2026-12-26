@@ -139,7 +139,7 @@ prek installs the hook tools itself (Python, Node). These hooks need something o
 | `cm-fuxa-batch-tests` (FUXA batch engine) | Node 24 | [Node.js](https://nodejs.org/) |
 | `cm-sim-tests`, `cm-fuxa-batch-tests` (compiled PLC programs) | Node 24, g++, and strucpp; without them the tests skip | `plc/common/build_zip.sh --toolchain` builds strucpp |
 | `cm-soc-tests`, `cm-app-tests` (injected scripts and rules) | `jq`, `nft`, `suricata`, and `dnsmasq`; without them the tests skip | `sudo apt-get install jq nftables suricata dnsmasq-base` |
-| `cm-viz-browser-tests` (cm-viz's pages) | Node 22 or newer, and Playwright with its Chromium; without them the test skips | Run it in the dev container: `make container-run CMD='prek run --all-files cm-viz-browser-tests'` |
+| `cm-viz-browser-tests` (cm-viz's pages) | Node 24, and Playwright with its Chromium; without them the test skips | Run it in the dev container: `make container-run CMD='prek run --all-files cm-viz-browser-tests'` |
 
 The hooks that check phenix configs fetch the pinned sceptre-phenix JSON
 Schemas over HTTPS on first use and cache them. See the comments in
