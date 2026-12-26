@@ -1368,9 +1368,11 @@ watchdog stop (some minutes, most of them the compiles):
 python3 tests/integration/plc_zips.py
 ```
 
-The dry-run start loads every variant into the phenix image of the fork, with a minimega
-that has no privileges, and runs every app stage without a VM (a few minutes, after the
-pull of about 5 GB of images). CI runs it when the topology or an app changes:
+The dry-run start loads each variant of the single site (`ci`, `lite`, `full`) into the
+phenix image of the fork, with a minimega that has no privileges, and runs every app
+stage without a VM (a few minutes, after the pull of about 5 GB of images). It does not
+load the sites of the fleet and the `wan` variant, which need the `vrouter` app of a draft
+pull request. CI runs it when the topology or an app changes:
 
 ```shell
 tests/integration/dry_run.sh            # or: tests/integration/dry_run.sh ci
@@ -1410,7 +1412,7 @@ tests/integration/dry_run.sh            # or: tests/integration/dry_run.sh ci
   installs phenix-apps from the pinned fork commit. The tests that compile a PLC
   program need Node 22, g++, and strucpp (`plc/common/build_zip.sh --toolchain`
   builds it), and skip without them. In CI, a skipped test fails.
-- **Dry-run start:** the Dry run workflow starts every variant with
+- **Dry-run start:** the Dry run workflow starts the ci, lite, and full variants with
   `phenix experiment start --dry-run` on the phenix image of the fork
   (`tests/integration/dry_run.sh`). The Docker test of the ci slice
   (`ci_slice_docker.sh`) is run by hand.

@@ -5970,7 +5970,7 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   downloads nothing. It is a job of its own because Chromium draws WebGL on the CPU, and
   beside the suites that compile programs it would wait for them. A skipped test fails
   in both (`tools/ci/no_skips.py`), so a tool that is missing in the container shows.
-  The Dry run workflow starts all three variants with
+  The Dry run workflow starts `ci`, `lite`, and `full` with
   `phenix experiment start --dry-run` on the phenix image of the fork
   (`tests/integration/dry_run.sh`): phenix checks and stores every config, and every
   app runs its stages, but no VM starts. It runs when the topology, an app, or the pin

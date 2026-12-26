@@ -64,7 +64,8 @@ describes the range and lists what each directory holds.
   the script and its tests (`tools/ci/tests`), not the workflow. When you add
   an image config, add it to the lists of images in `USER_GUIDE.md` (step 5).
 
-- The Dry run workflow (`.github/workflows/dry-run.yml`) starts every variant with
+- The Dry run workflow (`.github/workflows/dry-run.yml`) starts the `ci`, `lite`, and
+  `full` variants, and no site of the fleet, with
   `phenix experiment start --dry-run` on the phenix image of the fork, without a VM.
   It runs when `topology/`, `apps/`, or `prek.toml` changes. Run the same script by
   hand with `tests/integration/dry_run.sh` (Docker, about 5 GB of images).
