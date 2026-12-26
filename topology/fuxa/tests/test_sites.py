@@ -310,6 +310,52 @@ def test_the_pubs_scada_is_also_its_building_front_end(
     assert not [i for i in co2["items"].values() if i["type"] in ("svg-ext-html_button", "svg-ext-html_input")]
 
 
+def test_the_beer_leaves_the_cellar_for_the_filler_or_for_the_taps(
+    projects: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """The pub has no bottle filler. Its beer goes to the taps all the time, so the pipe
+    behind the tank moves while the tank's valve is open. A site with a filler shows its
+    valve there."""
+    for code in SITES:
+        project: dict[str, Any] = projects[(code, f"{code}-scada-fuxa")]
+        pub: bool = code == "fc"
+        svg: str = view(project, "Cellar")["svgcontent"]
+        assert (">to the taps<" in svg, ">to the bottle filler<" in svg) == (pub, not pub), code
+        # On the Overview the pipe ends at the Packaging panel, which the pub does not have.
+        assert (">to the taps<" in view(project, "Overview")["svgcontent"]) == pub, code
+        for name in ("Overview", "Cellar"):
+            pipes = {i["name"] for i in view(project, name)["items"].values() if i["type"] == "svg-ext-pipe"}
+            assert ("CEL.BBT202.XV01.CMD flow" in pipes, "PKG.FILLER.XV01.CMD flow" in pipes) == (pub, not pub)
+
+
+def test_the_building_screen_names_the_room_that_the_site_has(
+    projects: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """The rooftop unit of `ep` cools a tasting room. No text of its projects says taproom."""
+    for code, host in (("fr", "fr-bas-fuxa"), ("ep", "ep-bas-fuxa"), ("cs", "cs-bas-fuxa"), ("fc", "fc-scada-fuxa")):
+        room: str = "tasting room" if code == "ep" else "taproom"
+        svg: str = view(projects[(code, host)], "Building")["svgcontent"]
+        assert f">{room.upper()}<" in svg and f">{room} rooftop unit, cold room, and ventilation<" in svg
+    for host in ("ep-scada-fuxa", "ep-bas-fuxa"):
+        left: list[str] = [t for _, t in strings(projects[("ep", host)]) if re.search(r"(?<!-)taproom", t, re.I)]
+        assert not left
+    assert ">Taproom<" in view(projects[("fc", "fc-scada-fuxa")], "Overview")["svgcontent"]
+
+
+def test_no_screen_of_the_pub_names_the_filler_but_for_its_co2_sensor(
+    projects: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """The pub's building controller has a CO2 point at the filler, as the whole plant's
+    has: README.md names it. Everything else about packaging is gone."""
+    project: dict[str, Any] = projects[("fc", "fc-scada-fuxa")]
+    texts: list[str] = [
+        text
+        for v in project["hmi"]["views"]
+        for text in re.findall(r">([^<>]*(?:filler|bottl|keg)[^<>]*)<", v["svgcontent"], re.I)
+    ]
+    assert texts and all(text == "Filler" or "CO2" in text for text in texts), texts
+
+
 # -- a site's project names the site's hosts -----------------------------------------
 
 
@@ -342,6 +388,20 @@ def test_a_sites_project_names_only_the_sites_hosts(
     if project["scripts"]:
         config: dict[str, Any] = engine_config(project)
         assert not [m for _where, text in strings(config) for m in hostname.finditer(text)]
+
+
+def test_the_header_of_each_site_names_the_site(
+    projects: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """The SCADA of two sites looks the same, and a command can go to the wrong brewery.
+    A plant that is no site of the fleet keeps the plain name (test_brand.py)."""
+    names: dict[str, str] = {
+        "fr": "Front Range", "ep": "Eastern Plains", "cs": "Colorado Springs", "fc": "Fort Collins",
+    }
+    for code, host in SITE_JOBS:
+        header: dict[str, Any] = projects[(code, host)]["hmi"]["layout"]["header"]
+        (label,) = header["items"]
+        assert header["title"] == label["property"]["text"] == f"CherryMountain Brewery - {names[code]}"
 
 
 def test_a_caption_names_a_controller_as_the_site_does(

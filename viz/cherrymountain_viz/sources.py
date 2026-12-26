@@ -88,6 +88,16 @@ def load_buses(helics_json: Path | None) -> dict[str, str]:
     return {str(ld["name"]): str(ld["bus"]) for ld in loads}
 
 
+def has_power(helics_json: Path | None) -> bool:
+    """Whether the plant has a power system of its own: a power federate in its
+    helics.json. The snapshot cannot say it, because it can lack a value of a
+    federate that runs. Without the file nobody knows, and the page keeps its scene."""
+    if helics_json is None or not helics_json.is_file():
+        return True
+    doc = json.loads(helics_json.read_text(encoding="utf-8"))
+    return "power" in doc.get("federates", {})
+
+
 class StaticSource:
     """Always the same frame."""
 
@@ -112,6 +122,7 @@ class SimctlSource(threading.Thread):
     poll_s: float
     timeout_s: float
     buses: dict[str, str]
+    power: bool
     latest: Frame | None
     last_seq: int
     last_change: float
@@ -130,12 +141,14 @@ class SimctlSource(threading.Thread):
         poll_s: float = 0.5,
         timeout_s: float = 2.0,
         buses: Mapping[str, str] | None = None,
+        power: bool = True,
     ) -> None:
         super().__init__(name="simctl-poll", daemon=True)
         self.url = base_url.rstrip("/") + "/api/v1/state"
         self.poll_s = poll_s
         self.timeout_s = timeout_s
         self.buses = dict(buses or {})
+        self.power = power
         self.latest = None
         self.last_seq = -1
         self.last_change = 0.0
@@ -188,6 +201,7 @@ class SimctlSource(threading.Thread):
                 sim_time=snap.sim_time,
                 sampled_wall_ms=snap.wall_time * 1000.0,
                 load_buses=self.buses,
+                has_power=self.power,
                 stale=problem is not None,
                 problem=problem,
                 hold=self.hold,
@@ -330,6 +344,7 @@ class LocalSource(threading.Thread):
             sim_time=weather.clock.at(self.fed.t).isoformat() if weather else None,
             sampled_wall_ms=time.time() * 1000.0,
             load_buses=self.buses,
+            has_power="power" in self.fed.feds,
             operator=operator,
             speed=self.speed,
             hold=self.hold,

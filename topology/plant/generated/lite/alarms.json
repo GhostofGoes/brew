@@ -1375,7 +1375,7 @@
       "priority": "medium",
       "fuxa_severity": "low",
       "cause": "Compressor off or failed, its 480 V supply dead (an outage), or a large leak",
-      "consequence": "The filler holds under 90 psig, and under 60 psig the other machines and the pneumatic valves stop",
+      "consequence": "Pneumatic valves stop under 60 psig. On a packaging line, the filler holds under 90 psig and the other machines under 60 psig",
       "action": "Check the supply, the compressor, and the dryer; look for leaks",
       "response_time_s": 600.0,
       "plc": "plc-utilities",

@@ -18,6 +18,7 @@ from plantgen import checks, fleet, injects, render, sites, topology
 from plantgen.allocate import allocate
 from plantgen.cli import DEFAULT_PLANT, generate_site, main, render_checked
 from plantgen.model import (
+    InitialStateSpec,
     NtpHost,
     NtpSource,
     Plant,
@@ -281,6 +282,30 @@ def test_a_site_gives_no_value_to_an_input_that_has_a_publisher_or_no_reader(
             fleet.site_plant(site, plant_file, wan)
 
 
+def test_the_pub_starts_with_a_serving_tank_that_is_almost_empty(
+    site_files: dict[str, dict[str, str]],
+    specs: dict[str, sites.SiteSpec],
+    plant_file: PlantFile,
+    wan: dict[str, Any],
+) -> None:
+    """The other fields of the tank, and the other vessels, are those of `full`."""
+    whole = {
+        unit: state.model_dump(exclude_none=True)
+        for unit, state in plant_file.variants["full"].sim.initial_state.items()
+    }
+    for code, files in site_files.items():
+        state = _helics(files)["federates"]["cellar"]["sim"]["initial_state"]
+        want = copy.deepcopy(whole)
+        if code == "fc":
+            want["BBT202"]["level_pct"] = 12.0
+        assert state == want, code
+    site = specs["fc"].model_copy(
+        update={"initial_state": {"BBT203": InitialStateSpec(level_pct=12.0)}}
+    )
+    with pytest.raises(PlantError, match="site fc: initial_state BBT203: .*BBT201"):
+        fleet.site_plant(site, plant_file, wan)
+
+
 def test_the_networks_of_each_layout(plants: dict[str, Plant]) -> None:
     """The VLANs of the spike's record, and MIRROR."""
     vlans = {
@@ -407,6 +432,11 @@ def test_front_range_is_the_full_variant_under_its_own_names(
         plain = plain.replace('"variant": "fr"', '"variant": "full"')
         plain = plain.replace("variant: fr\n", "variant: full\n")
         name = rel.replace("fr-", "")
+        if name == "tags.json":
+            # The FUXA builder names the site on its screens.
+            site_name = '  "site_name": "Front Range",\n'
+            assert site_name in plain
+            plain = plain.replace(site_name, "")
         seen.add(name)
         if name not in with_internet:
             assert plain == full[name], rel
@@ -904,22 +934,83 @@ def test_an_alarm_sends_nobody_to_a_host_that_the_site_does_not_have(
         assert not names, alarm["name"]
 
 
+@pytest.mark.parametrize("inline", [False, True], ids=["rationale", "alarm"])
 def test_an_alarm_text_that_names_a_host_the_site_lacks_is_refused(
     whole_plant: dict[str, Any],
     specs: dict[str, sites.SiteSpec],
     wan: dict[str, Any],
+    inline: bool,
 ) -> None:
+    """The texts of an alarm are in `alarm_rationale`, or with the alarm itself."""
     data = _changed(whole_plant)
-    rationale = data["alarm_rationale"]["steam-pressure-low"]
-    rationale["action"] = "Wait: plc-power closes the feeder again"
+    text = data["alarm_rationale"]["steam-pressure-low"]
+    name = "steam-pressure-low"
+    if inline:
+        name, alarm = next(
+            (f"{unit['id']}.{tag['id']}", alarm)
+            for area in data["areas"]
+            for unit in area["units"]
+            for tag in unit["tags"]
+            for alarm in tag.get("alarms", [])
+            if alarm.get("rationale") == "steam-pressure-low"
+        )
+        del alarm["rationale"]
+        text = alarm | text
+        alarm.update(text)
+        text = alarm
+    text["action"] = "Wait: plc-power closes the feeder again"
     plant = PlantFile.model_validate(data)
     assert fleet.site_plant(specs["ep"], plant, wan).alarm_rationale
     with pytest.raises(
         PlantError,
-        match=r"site cs: the action of alarm steam-pressure-low names plc-power, "
+        match=rf"site cs: the action of alarm {re.escape(name)} names plc-power, "
         "which the site does not have",
     ):
         fleet.site_plant(specs["cs"], plant, wan)
+
+
+def test_a_description_says_what_the_site_has(
+    plants: dict[str, Plant], site_files: dict[str, dict[str, str]]
+) -> None:
+    """`ep` has a tasting room and no taproom, and the pub's beer goes to no packaging
+    line. A hostname and a HELICS key keep the word."""
+
+    def descriptions(code: str) -> dict[str, str]:
+        tags = json.loads(site_files[code]["tags.json"])["tags"]
+        return {tag["name"]: tag["desc"] for tag in tags}
+
+    texts = {code: descriptions(code) for code in CODES}
+    zone = {code: tags["FAC.RTU1.TT01.PV"] for code, tags in texts.items()}
+    outlet = {code: tags["CEL.BBT202.XV01.CMD"] for code, tags in texts.items()}
+    for code in CODES:
+        room = "Tasting room" if code == "ep" else "Taproom"
+        assert zone[code] == f"{room} zone temperature"
+        end = "to the taps" if code == "fc" else "to packaging"
+        assert outlet[code] == f"BBT-202 outlet valve ({end})"
+        # Only beer goes to the taps.
+        (air,) = (
+            o for o in plants[code].file.federates["utilities"].outputs if o.key == "air.psig"
+        )
+        assert air.desc == "Compressed-air header pressure (to packaging)"
+    (alarm,) = (
+        a
+        for a in json.loads(site_files["ep"]["alarms.json"])["alarms"]
+        if a["name"] == "FAC.RTU1.TT01.ALM_HIGH"
+    )
+    assert alarm["consequence"].startswith("Uncomfortable tasting room;")
+    for name, text in site_files["ep"].items():
+        left = re.sub(r"[\w/-]+-taproom|taproom-[\w-]+", "", text)
+        assert "taproom" not in left.lower(), name
+
+
+def test_a_wording_that_no_description_has_is_refused(
+    plant_file: PlantFile, specs: dict[str, sites.SiteSpec], wan: dict[str, Any]
+) -> None:
+    site = specs["ep"].model_copy(update={"wording": {"beer garden": "tasting room"}})
+    with pytest.raises(
+        PlantError, match="site ep: wording: no description of the site has 'beer garden'"
+    ):
+        fleet.site_plant(site, plant_file, wan)
 
 
 def test_a_site_needs_the_variant_of_the_whole_plant(
@@ -1047,6 +1138,32 @@ def _tree(tmp_path: Path) -> Path:
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(root / rel, tmp_path / rel)
     return tmp_path / "plant" / "plant.yaml"
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "plant/plant.yaml",
+        "plant/sites.yaml",
+        "wan/wan.yaml",
+        "phenix-configs/topology-core.yml",
+        "phenix.yml",
+        "phenix-wan.yml",
+    ],
+)
+def test_a_file_that_is_not_yaml_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], rel: str
+) -> None:
+    """One run reads all of these. The error named none of them, or was a traceback."""
+    plant = _tree(tmp_path)
+    broken = tmp_path / rel
+    text = broken.read_text(encoding="utf-8")
+    broken.write_text(f"{text}\nbroken: [1, 2\nagain: {{\n", encoding="utf-8")
+    assert main(["--plant", str(plant), "--site", "fc", "--out", str(tmp_path / "o")]) == 1
+    said = capsys.readouterr().err.splitlines()
+    assert len(said) == 1
+    assert said[0].startswith(f"plantgen: {broken.name}: while parsing")
+    assert re.search(r"at line \d+, column \d+$", said[0])
 
 
 def test_the_command_writes_every_site_and_check_fails_on_a_stale_one(

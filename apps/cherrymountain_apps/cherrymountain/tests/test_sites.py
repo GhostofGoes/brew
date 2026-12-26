@@ -28,6 +28,7 @@ from phenix_apps.common.logger import logger
 from cherrymountain_apps.cherrymountain import render
 from cherrymountain_apps.cherrymountain.app import CherryMountain
 from cherrymountain_apps.cherrymountain.metadata import (
+    EwsHost,
     FuxaHost,
     GuacamoleHost,
     HmiHost,
@@ -60,6 +61,13 @@ FUXA: Final[dict[str, list[str]]] = {
     "ep": ["scada-fuxa", "bas-fuxa"],
     "cs": ["scada-fuxa", "bas-fuxa"],
     "fc": ["scada-fuxa"],
+}
+#: The short name of each site (plant/sites.yaml, `title` up to the colon).
+NAMES: Final[dict[str, str]] = {
+    "fr": "Front Range",
+    "ep": "Eastern Plains",
+    "cs": "Colorado Springs",
+    "fc": "Fort Collins",
 }
 JUMP_HOST: Final[set[str]] = {"fr", "ep"}
 WORKSTATION: Final[set[str]] = {"fr", "ep", "cs"}
@@ -313,6 +321,66 @@ def test_the_hook_starts_a_broker_that_the_coordinator_can_replace(
     assert federation.with_count(argv, 3)[4] == "-f3"
 
 
+@pytest.mark.parametrize("has_it", [True, False])
+def test_the_hook_passes_the_option_for_a_lost_connection_to_a_broker_that_has_it(
+    ctx: Context, tmp_path: Path, has_it: bool
+) -> None:
+    """The helics app gives it to the single site's broker in the same way. The help text is
+    longer than a pipe holds: with `set -o pipefail`, a grep that stops at the first match
+    would then count as a failure."""
+    option: str = "--disconnect_on_lost_connection"
+    hub: str = ctx.app.sim_ctl.hostname
+    got = by_dst(render.render_broker(ctx, hub, ctx.host_dir(hub)))
+    script: str = got["/etc/phenix/startup/55-cm-helics-broker.sh"].src.read_text(encoding="utf-8")
+    broker: Path = tmp_path / "helics_broker"
+    broker.write_text(
+        f"#!{sys.executable}\nimport sys\n"
+        "if '--help' in sys.argv:\n"
+        f"    print({option if has_it else '--autorestart'!r}, *['--filler text'] * 20000, sep='\\n')\n"
+        "else:\n"
+        "    open(__file__ + '.args', 'w').write('\\n'.join(sys.argv[1:]))\n"
+    )
+    broker.chmod(0o755)
+    settings: Path = got[render.BROKER_SETTINGS].src
+    subprocess.run(
+        ["bash", "-c", script.replace(render.BROKER_SETTINGS, str(settings)) + "wait\n"],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+        check=True,
+        timeout=30,
+    )
+    argv: list[str] = Path(f"{broker}.args").read_text().splitlines()
+    assert argv[argv.index("--autorestart") + 1 :] == ([option] if has_it else [])
+
+
+def test_the_broker_waits_only_for_the_federates_that_the_experiment_runs(
+    code: str, ctx: Context
+) -> None:
+    """One node that does not boot, or one name less in a list, was enough: the broker
+    waited for it for good, and the plant of the site never started. test_chain.py
+    compares the count with that of the phenix helics app."""
+    hub: str = f"{code}-sim-ctl"
+
+    def waits_for() -> int:
+        (settings,) = [i.src for i in render.render_broker(ctx, hub, ctx.host_dir(hub)) if i.dst == render.BROKER_SETTINGS]
+        return int(env(settings)["CM_BROKER_FEDERATES"])
+
+    count: int = ctx.sources.generated_json("helics.json")["federate_count"]
+    assert (waits_for(), render.absent_federates(ctx)) == (count, [])
+
+    device: Any = ctx.nodes[f"{code}-bas-vent"]["general"]
+    device["do_not_boot"] = True
+    assert (waits_for(), render.absent_federates(ctx)) == (count - 1, [f"{code}-bas-vent"])
+    device["do_not_boot"] = False
+
+    process: Any = ctx.hosts[f"{code}-sim-process"]
+    all_of_it: list[str] = ctx.federates_of(f"{code}-sim-process", process)
+    ctx.hosts[f"{code}-sim-process"] = process.model_copy(update={"federates": all_of_it[:1]})
+    assert (waits_for(), render.absent_federates(ctx)) == (count - len(all_of_it) + 1, sorted(all_of_it[1:]))
+    # A simulation node that does not boot takes all of its federates with it.
+    ctx.nodes[f"{code}-sim-process"]["general"]["do_not_boot"] = True
+    assert (waits_for(), render.absent_federates(ctx)) == (count - len(all_of_it), sorted(all_of_it))
+
+
 def test_the_federates_of_a_site_join_the_sites_broker(
     code: str, ctx: Context, plan: dict[str, list[Injection]]
 ) -> None:
@@ -375,6 +443,33 @@ def test_a_plc_of_a_site_runs_the_plain_program_with_the_sites_plugin_configs(
         )
 
 
+def test_the_workstations_program_is_the_same_file_at_every_start(ctx: Context) -> None:
+    """test_chain.py compares it with what the site's PLC runs."""
+    for name in ctx.hosts_of(EwsHost):
+        ((source, first),) = [(i.src, i.src.read_bytes()) for i in render.ews_programs(ctx, name)]
+        source.unlink()
+        render.ews_programs(ctx, name)
+        assert source.read_bytes() == first
+
+
+@pytest.mark.parametrize(
+    ("code", "program", "said"),
+    [
+        ("ep", "plc-brewhouse", "repacks only the ZIP of a Modbus PLC"),
+        ("cs", "plc-power", "no PLC of the site runs plc-power"),
+    ],
+    ids=["an-opc-ua-plc", "no-such-plc"],
+)
+def test_a_program_for_the_workstation_that_the_app_cannot_repack_is_refused(
+    ctx: Context, code: str, program: str, said: str
+) -> None:
+    """Its plugin configs would be those of the Front Range plant, or incomplete."""
+    dst: str = f"{render.EWS_PROGRAMS}{program}.zip"
+    ctx.nodes[f"{code}-ews"]["injections"].append({"src": "/x.zip", "dst": dst})
+    with pytest.raises(render.SourceError, match=said):
+        render.render_all(ctx)
+
+
 def test_the_fuxa_project_of_a_site_reads_the_sites_devices(
     code: str, ctx: Context, plan: dict[str, list[Injection]]
 ) -> None:
@@ -400,6 +495,49 @@ def test_the_fuxa_project_of_a_site_reads_the_sites_devices(
             assert render.kiosk_url(ctx, md).startswith(
                 f"http://{ctx.ip(scada, md.interface)}:"
             ), name
+
+
+def test_the_titles_of_each_site_name_the_site(
+    code: str, plan: dict[str, list[Injection]], tmp_path: Path
+) -> None:
+    """The white cell can have the same page of several sites open. FUXA's title goes
+    through the script that sets it, which refuses most punctuation."""
+    name: str = NAMES[code]
+    script: Path = ROOT / "phenix-injects" / "fuxa" / "66-fuxa-brand.sh"
+    index: Path = tmp_path / "index.html"
+    for host in FUXA[code]:
+        title: str = env(by_dst(plan[f"{code}-{host}"])["/etc/default/cm-fuxa"].src)["FUXA_TITLE"]
+        assert title == f"CherryMountain Brewery {host.split('-')[0].upper()} - {name}"
+        index.write_text("<title>FUXA</title>\n")
+        subprocess.run(
+            ["bash", str(script)],
+            env={"PATH": "/usr/bin:/bin", "FUXA_INDEX": str(index), "FUXA_TITLE": title},
+            check=True,
+            timeout=30,
+        )
+        assert index.read_text() == f"<title>{title}</title>\n"
+    plant: Any = dashboard(plan, f"{code}-historian", "cm-plant")
+    truth: Any = dashboard(plan, f"{code}-sim-ctl", "cm-ground-truth")
+    assert (plant["title"], truth["title"]) == (
+        f"CherryMountain plant - {name}",
+        f"CherryMountain ground truth - {name}",
+    )
+
+
+def dashboard(plan: dict[str, list[Injection]], host: str, name: str) -> Any:
+    """A Grafana dashboard that the app gives a host."""
+    dst: str = f"/var/lib/grafana/dashboards/cherrymountain/{name}.json"
+    return json.loads(by_dst(plan[host])[dst].src.read_text(encoding="utf-8"))
+
+
+def test_only_a_site_that_packages_has_the_panel_of_the_packaging_line(
+    code: str, plan: dict[str, list[Injection]]
+) -> None:
+    panels: list[str] = [
+        p["title"] for p in dashboard(plan, f"{code}-historian", "cm-plant")["panels"]
+    ]
+    assert len(panels) == (2 if code == "fc" else 3)
+    assert ("Packaging PackTags (OEE)" in panels) == ("packaging" in PLCS[code])
 
 
 def test_the_pub_is_one_scada_host_and_no_wazuh(

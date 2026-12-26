@@ -29,7 +29,8 @@ from cherrymountain_viz.sources import LocalSource, StaticSource
 
 HERE: Path = Path(__file__).resolve().parent
 RESULTS: Path = HERE.parent / "test-results"
-HELICS_FULL: Path = HERE.parents[1] / "topology" / "plant" / "generated" / "full" / "helics.json"
+GENERATED: Path = HERE.parents[1] / "topology" / "plant" / "generated"
+HELICS_FULL: Path = GENERATED / "full" / "helics.json"
 
 pytestmark = pytest.mark.browser
 
@@ -56,12 +57,12 @@ class EmptySource:
 
 @pytest.fixture(scope="module")
 def urls() -> Iterator[tuple[str, ...]]:
-    """Four servers: the bridge on the offline harness (co2-attack, so every
+    """Five servers: the bridge on the offline harness (co2-attack, so every
     panel has data), one whose only frame is that harness's first frame
     marked stale (a snapshot that stopped advancing) and given every text the
-    2.5D page can show, one without a frame, and one whose frame comes from a
-    snapshot without any value. One federation only: OpenDSS is a process-wide
-    singleton."""
+    2.5D page can show, one without a frame, one whose frame comes from a
+    snapshot without any value, and one with a frame of the site ``cs``, which has no
+    power system of its own. So only the first runs OpenDSS, a process-wide singleton."""
     src = LocalSource(HELICS_FULL, scenario="co2-attack", speed=5.0, fast_forward_s=200.0)
     first = src.frame()
     assert first is not None
@@ -83,11 +84,14 @@ def urls() -> Iterator[tuple[str, ...]]:
     stale = BackgroundServer(StaticSource(crowded))
     src.start()
     blank = build_frame({}, seq=1, source="t", sim_t_s=0, sim_time=None, sampled_wall_ms=0)
+    no_power = LocalSource(GENERATED / "fleet" / "cs" / "helics.json", fast_forward_s=5.0).frame()
+    assert no_power is not None
     servers = [
         BackgroundServer(src),
         stale,
         BackgroundServer(EmptySource()),
         BackgroundServer(StaticSource(blank)),
+        BackgroundServer(StaticSource(no_power)),
     ]
     yield tuple(s.start() for s in servers)
     for s in servers:
@@ -125,7 +129,7 @@ def test_a_run_that_does_not_end_leaves_a_picture_and_the_console(tmp_path: Path
     """A page that hangs holds the script for ever. When only the time limit above ended it,
     CI had nothing to show."""
     page = "data:text/html,<script>console.log('no frame comes')</script>"
-    run = _smoke((page,) * 4, tmp_path, CM_BROWSER_DEADLINE_MS="15000")
+    run = _smoke((page,) * 5, tmp_path, CM_BROWSER_DEADLINE_MS="15000")
     assert run.returncode == 1
     failure = (tmp_path / "failure.txt").read_text()
     assert "not done after 15 s" in failure and "log: no frame comes" in failure

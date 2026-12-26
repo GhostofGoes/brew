@@ -1,6 +1,7 @@
 {
   "generator": "plantgen",
   "variant": "fr",
+  "site_name": "Front Range",
   "tags": [
     {
       "name": "BH.MILL.LT01.PV",

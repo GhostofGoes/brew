@@ -16,10 +16,9 @@ import re
 from pathlib import Path
 from typing import Any, Final
 
-import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from plantgen.model import PlantError, PlantFile, load_yaml
+from plantgen.model import InitialStateSpec, PlantError, PlantFile, read_yaml
 from plantgen.model import load_file as load_plant
 
 #: plant/sites.yaml and wan/wan.yaml
@@ -59,6 +58,9 @@ MAX_STAFF: Final[int] = 8
 #: The routers of plant.yaml. A network that only routers are on is not a network
 #: of the site.
 ROUTERS: Final[frozenset[str]] = frozenset({"fw-edge", "fw-ot", "isp-rtr", "util-rtr"})
+#: What the short name of a site can hold. It goes into FUXA's page title, and
+#: 66-fuxa-brand.sh (phenix-injects/fuxa) stops at any other character.
+SHORT_NAME: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*")
 
 
 class _Entry(BaseModel):
@@ -115,6 +117,8 @@ class SiteSpec(_Entry):
     extra_hosts: list[str] = Field(default_factory=list)
     drop_areas: list[str] = Field(default_factory=list)
     drop_hosts: list[str] = Field(default_factory=list)
+    #: A word or a phrase of plant.yaml's descriptions -> the site's own.
+    wording: dict[str, str] = Field(default_factory=dict)
     moves: dict[str, Move] = Field(default_factory=dict)
     cells: dict[str, Move] = Field(default_factory=dict)
     time_server: str = "ot-svc"
@@ -124,6 +128,14 @@ class SiteSpec(_Entry):
     #: HELICS key -> its value at this site, for an input whose publisher the site
     #: does not have. `plantgen.fleet` refuses any other key.
     input_defaults: dict[str, float] = Field(default_factory=dict)
+    #: Vessel -> the fields of its initial state that the site has in place of
+    #: those of the variant `full`.
+    initial_state: dict[str, InitialStateSpec] = Field(default_factory=dict)
+
+    @property
+    def name(self) -> str:
+        """The site's short name, which its screens show: `title` up to the colon."""
+        return self.title.split(":", maxsplit=1)[0].strip()
 
     @property
     def one_firewall(self) -> bool:
@@ -195,10 +207,7 @@ class SitesFile(_Entry):
 def load_file(path: Path = DEFAULT_PATH) -> list[SiteSpec]:
     """The sites of sites.yaml. A file that is not YAML, or not a list of
     sites, is a PlantError of one line."""
-    try:
-        raw: Any = load_yaml(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as ex:
-        raise PlantError(f"{path.name}: {' '.join(str(ex).split())}") from ex
+    raw = read_yaml(path)
     try:
         return SitesFile.model_validate(raw).sites
     except ValidationError as ex:
@@ -218,6 +227,7 @@ def check(
     for label, values in (
         ("code", [site.code for site in sites]),
         ("index", [site.index for site in sites]),
+        ("name", [site.name for site in sites]),
     ):
         if len(set(values)) != len(values):
             raise PlantError(f"sites: a site {label} is used twice: {values}")
@@ -236,6 +246,11 @@ def check(
     module_hosts = {host for hosts in MODULES.values() for host in hosts}
     for site in sites:
         where = f"site {site.code}"
+        if not SHORT_NAME.fullmatch(site.name):
+            raise PlantError(
+                f"{where}: the title starts with the short name {site.name!r}, which "
+                "can have only letters, digits, spaces, dots, dashes, and underscores"
+            )
         _known(where, "modules", site.modules, set(MODULES))
         _known(where, "extra_hosts", site.extra_hosts, module_hosts)
         _known(where, "drop_areas", site.drop_areas, areas)
@@ -263,15 +278,19 @@ def check(
         targets: dict[str, tuple[str, Move]] = {}
         for key, move in (*site.moves.items(), *site.cells.items()):
             try:
-                ipaddress.ip_network(move.subnet)
+                ipaddress.IPv4Network(move.subnet)
             except ValueError as ex:
                 raise PlantError(
-                    f"{where}: {key}: {move.subnet!r} is not a network"
+                    f"{where}: {key}: {move.subnet!r} is not an IPv4 network"
                 ) from ex
             if move.gateway is not None and move.gateway not in present:
                 raise PlantError(
                     f"{where}: {key}: gateway {move.gateway!r} is not a host of "
                     "the site"
+                )
+            if move.gateway is not None and move.gateway not in ROUTERS:
+                raise PlantError(
+                    f"{where}: {key}: gateway {move.gateway!r} is not a router"
                 )
             first, other = targets.setdefault(move.vlan, (key, move))
             if (move.subnet, move.gateway) != (other.subnet, other.gateway):
@@ -429,7 +448,7 @@ def load_wan(path: Path = WAN_PATH) -> dict[str, Any]:
     """wan/wan.yaml as data."""
     if not path.is_file():
         raise PlantError(f"{path} does not exist; a site needs it for its uplinks")
-    wan: dict[str, Any] = load_yaml(path.read_text(encoding="utf-8"))
+    wan: dict[str, Any] = read_yaml(path)
     return wan
 
 
@@ -443,6 +462,6 @@ def load(
     plant = plant or load_plant(_ROOT / "plant" / "plant.yaml")
     wan = None
     if wan_path is not None and wan_path.is_file():
-        wan = load_yaml(wan_path.read_text(encoding="utf-8"))
+        wan = read_yaml(wan_path)
     check(sites, plant, wan)
     return sites

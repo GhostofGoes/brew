@@ -88,8 +88,10 @@ def site_plant(site: SiteSpec, plant: PlantFile, wan: dict[str, Any]) -> PlantFi
         variant = _variant(site, doc)
         _leave_out(doc, variant)
         _input_defaults(site, doc)
+        _initial_state(site, variant)
         _clocks(site, doc, variant, wan)
         _snapshot(doc, variant)
+        _wording(site, doc)
         _zones(site, doc)
         _floor(site, doc, variant, plant.hosts)
         doc.variants = {site.code: variant}
@@ -109,7 +111,7 @@ def expand_site(site: SiteSpec, plant: PlantFile, wan: dict[str, Any]) -> Plant:
         expanded = expand(doc, site.code)
     except PlantError as exc:
         raise PlantError(f"site {site.code}: {exc}") from exc
-    return expanded.model_copy(update={"site": site.code})
+    return expanded.model_copy(update={"site": site.code, "site_name": site.name})
 
 
 def _variant(site: SiteSpec, doc: PlantFile) -> VariantSpec:
@@ -307,6 +309,24 @@ def _input_defaults(site: SiteSpec, doc: PlantFile) -> None:
             raise PlantError(f"{where}: no federate of the site reads that key")
         for entry in readers:
             entry.default = value
+
+
+def _initial_state(site: SiteSpec, variant: VariantSpec) -> None:
+    """The vessels that start in another state at the site than in the whole plant.
+
+    A site gives only the fields that differ, so a tank keeps its phase, its
+    temperature, and its CO2 when the site gives it another level.
+    """
+    state = variant.sim.initial_state
+    for unit, own in site.initial_state.items():
+        if unit not in state:
+            raise PlantError(
+                f"initial_state {unit}: variant {BASE_VARIANT} gives no such vessel "
+                f"a state; have {sorted(state)}"
+            )
+        state[unit] = state[unit].model_copy(
+            update=own.model_dump(include=own.model_fields_set)
+        )
 
 
 def _clocks(
@@ -526,18 +546,24 @@ def _host_names(hosts: Iterable[str]) -> re.Pattern[str]:
 
 
 def prose(site: SiteSpec, hosts: Iterable[str]) -> Callable[[str], str]:
-    """A function that gives the hostnames in a description the site's prefix.
+    """A function that gives a description the hostnames and the words of the site.
 
     This is the one place that rewrites text, because a description is prose
     and has no fields: "peer read from plc-cellar" becomes "peer read from
-    ep-plc-cellar". It is for the fields that people read (`desc`, the name of
-    a unit, the cause of an alarm, the description of a node) and for nothing
+    ep-plc-cellar", and the taproom's temperature is that of the tasting room at
+    `ep` (`SiteSpec.wording`). It is for the fields that people read (`desc`, the
+    name of a unit, the cause of an alarm, the description of a node) and for nothing
     that a program reads.
     """
     token = _host_names(hosts)
 
+    words = [(_phrase(theirs), _in_case(own)) for theirs, own in site.wording.items()]
+
     def stamp(text: str) -> str:
-        return token.sub(lambda match: site.host(match.group(1)), text)
+        text = token.sub(lambda match: site.host(match.group(1)), text)
+        for theirs, own in words:
+            text = theirs.sub(own, text)
+        return text
 
     return stamp
 
@@ -679,6 +705,25 @@ def _names(site: SiteSpec, doc: PlantFile, plant_hosts: Iterable[str]) -> None:
                 f"outside its {WAZUH} block; plantgen.fleet must learn that key "
                 "to give them the site's prefix"
             )
+
+
+def _phrase(phrase: str) -> re.Pattern[str]:
+    """Finds a phrase of a site's `wording` in a text, and not in a hostname or a key."""
+    return re.compile(rf"(?<![\w-]){re.escape(phrase)}(?![\w-])", re.IGNORECASE)
+
+
+def _in_case(own: str) -> Callable[[re.Match[str]], str]:
+    """Writes the site's own word, with a capital where the description had one."""
+    capital = own[:1].upper() + own[1:]
+    return lambda match: capital if match[0][0].isupper() else own
+
+
+def _wording(site: SiteSpec, doc: PlantFile) -> None:
+    """Refuse a phrase of the site's `wording` that no description of the site has."""
+    texts = _strings(doc.model_dump()) if site.wording else set()
+    for phrase in site.wording:
+        if not any(_phrase(phrase).search(text) for text in texts):
+            raise PlantError(f"wording: no description of the site has {phrase!r}")
 
 
 def _strings(node: Any) -> set[str]:

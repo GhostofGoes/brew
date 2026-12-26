@@ -42,6 +42,13 @@ def test_the_four_sites_load_and_fit_plant_yaml_and_wan_yaml(
     counts = {code: len(site.hosts(plant)) for code, site in fleet.items()}
     assert counts == {"fr": 39, "ep": 34, "cs": 25, "fc": 18}
     assert [site.sensor for site in fleet.values()] == [False, True, True, True]
+    # What the site's screens show.
+    assert [site.name for site in fleet.values()] == [
+        "Front Range",
+        "Eastern Plains",
+        "Colorado Springs",
+        "Fort Collins",
+    ]
 
 
 def test_sites_yaml_equals_the_spikes_profiles(
@@ -62,11 +69,15 @@ def test_sites_yaml_equals_the_spikes_profiles(
             {"isp": isp, "address": address} for isp, address in theirs["uplinks"]
         ]
         assert theirs.pop("drop_units") == {}
+        # The spike rewrote only the hostnames in a description.
+        ours.pop("wording")
         # The spike ran no account of the company's staff (decision K5a).
         ours.pop("staff")
         # The spike generated the sites and stepped no plant. The pub's beer that
-        # nobody drew showed only in a run (sim/tests/test_sites.py).
+        # nobody drew showed only in a run (sim/tests/test_sites.py), and so did the
+        # brew that waited for the serving tank.
         ours.pop("input_defaults")
+        ours.pop("initial_state")
         for key in ("modules", "extra_hosts", "drop_areas", "drop_hosts"):
             theirs[key] = list(theirs[key])
         assert ours == theirs
@@ -195,6 +206,17 @@ def _cell_of_absent_plc(doc: dict[str, Any]) -> None:
             lambda doc: _site(doc, "cs")["moves"]["BAS"].update(gateway="fw-ot"),
             "gateway",
         ),
+        # A host that routes nothing passed, and sync.py blamed another file.
+        (
+            lambda doc: _site(doc, "ep")["cells"]["plc-power"].update(gateway="ot-svc"),
+            "plc-power: gateway 'ot-svc' is not a router",
+        ),
+        (
+            lambda doc: _site(doc, "ep")["cells"]["plc-power"].update(
+                subnet="fd00:46::/64"
+            ),
+            "plc-power: 'fd00:46::/64' is not an IPv4 network",
+        ),
         # fc puts four VLANs on PLANT. An entry that differs from the others was
         # accepted: the last host's entry won, and the others had no effect.
         (
@@ -228,6 +250,14 @@ def _cell_of_absent_plc(doc: dict[str, Any]) -> None:
         (_outside_block, "is in no block that wan.yaml gives ep-fw-edge"),
         (_wrong_lan, "wan.yaml puts its host on FC-PLANT"),
         (lambda doc: _site(doc, "cs").update(color="red"), "sites.yaml"),
+        (
+            lambda doc: _site(doc, "fc").update(title="Fort Collins, a brewpub"),
+            "short name 'Fort Collins, a brewpub'",
+        ),
+        (
+            lambda doc: _site(doc, "fc").update(title="Front Range: brewpub"),
+            "a site name is used twice",
+        ),
         (
             lambda doc: _site(doc, "ep")["staff"].append(
                 {"account": "ep-maint", "title": "Again"}

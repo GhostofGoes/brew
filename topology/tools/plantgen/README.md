@@ -45,14 +45,24 @@ have. It also gives where the hosts of each VLAN go, the uplinks, the time
 source, and the staff accounts of the site's own jump host (`staff`).
 `input_defaults` gives the value of an input of the simulation whose federate the
 site does not have, where the `default` of `plant.yaml` is wrong for the site.
+`initial_state` gives the fields of a vessel's state at the start that differ from
+those of the variant `full`.
+
+The site's `title` starts with its short name, up to the colon. plantgen writes
+the short name to `site_name` in the site's `tags.json`, and the screens of the
+site show it. `wording` gives what the site has in place of a thing that the
+descriptions of `plant.yaml` name: `ep` has a tasting room and no taproom.
 
 plantgen reads the file on each run (`plantgen/sites.py`) and stops when an
 entry does not fit.
 
 | Check | What it refuses |
 |---|---|
-| Names | An area, a host, a VLAN, or a PLC that `plant.yaml` does not have. A time source or a gateway that the site left out. A site code that is the name of a variant |
+| Names | An area, a host, a VLAN, or a PLC that `plant.yaml` does not have. A time source or a gateway that the site left out. A site code that is the name of a variant. A short name that two sites have, or with a character that FUXA's title script does not take |
+| Wording | A word or a phrase that no description of the site has |
 | Addresses | Two hosts with one address after two VLANs merge. The message tells you to give a move a `shift`. Two entries that go to one VLAN with different subnets or gateways |
+| Gateways | A gateway that is not a router, or that has no interface on its network. A subnet that is not IPv4 |
+| `initial_state` | A vessel that has no state in the variant `full` |
 | `input_defaults` | A key that a federate of the site publishes, because the value would have no effect. A key that no federate of the site reads |
 | Alarm texts | An alarm of the site whose cause, consequence, or action names a host that the site does not have |
 | Staff accounts | An account that the site has two times. Staff accounts at a site without `dmz-jump` or `ews`, or at a site with the `remote` module, where the jump host is the vendor's |
@@ -124,7 +134,8 @@ files.
 - Federate names, HELICS keys, and tag names stay the same at every site. Each
   site has its own federation.
 - A description (`desc`, the name of a unit, the cause of an alarm) is prose.
-  This is the one place where plantgen replaces hostnames in text.
+  This is the one place where plantgen replaces hostnames in text, and the
+  words of the site's `wording`.
 - `inet-traffic` is a host of the internet, not of a site. The variant of a
   site names it under `ntp.external`, and the NTP check then accepts it as a
   source.
@@ -332,9 +343,10 @@ stops and names the line.
   still hold the plain names of the single site in messages, comments, and sample
   lines. The rules of `wazuh` match a host with the prefix of its site and without
   it. A test in `tools/netcheck/tests/test_site_set.py` lists these files.
-- The program ZIP that `ews` gets (`openplc/full/plc-cellar.zip`) holds the
-  addresses of the Front Range remote I/O. A site needs its own build of that
-  ZIP.
+- The topology of a site gives `ews` the program ZIP of `full`
+  (`openplc/full/plc-cellar.zip`), which holds the addresses of the Front Range
+  remote I/O. At pre-start the `cherrymountain` app replaces it with a ZIP of the
+  same program that has the plugin configuration of the PLC of the site.
 
 ## Outputs
 

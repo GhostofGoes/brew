@@ -31,9 +31,11 @@
 #   only
 #
 # This scenario does not have these parts yet:
-# - The conduits to the internet, the vendor, and the utility.
+# - The conduits to the internet, the vendor, and the utility, and the web and mail
+#   traffic of the office PC (the protonuke app).
 # - The conduits to the other sites for process data, logs, time and names, and
 #   engineering.
+# - The scripted runs of `full` (the scorch app).
 # - The mirror app for ep-sensor. The sensor of a site alone stays idle, because it
 #   has no Malcolm to send to.
 #
@@ -2033,6 +2035,8 @@ spec:
         - set nat source rule 110 translation address masquerade
         - set firewall group interface-group ISP-LINKS interface eth0
         - set firewall group interface-group ISP-LINKS interface eth1
+        - set interfaces ethernet eth0 ipv6 address no-default-link-local
+        - set interfaces ethernet eth1 ipv6 address no-default-link-local
         - set firewall group network-group TUNNEL-ENDS network 198.18.105.1/32
         - set firewall ipv4 input filter rule 300 action accept
         - set firewall ipv4 input filter rule 300 inbound-interface group ISP-LINKS
@@ -3619,6 +3623,11 @@ spec:
               echo "ALLOWED rc=$rc $err"
             fi
           testStdout: DROPPED
+        - name: ssh-answers
+          executor: bash
+          testScript: |
+            timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; head -c 4 <&3'
+          testStdout: SSH-
         - name: staff-accounts
           executor: bash
           testScript: |
@@ -3928,7 +3937,7 @@ spec:
         - cm-guacamole
         ep-ews:
         - chrony
-        - ssh
+        - ssh.socket
         - xrdp
         ep-historian:
         - chrony

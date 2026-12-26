@@ -162,6 +162,9 @@ class Load(BaseModel):
 class Power(BaseModel):
     """Plant power: sources, the ATS, the buses, and the loads (DESIGN.md §7)."""
 
+    #: False at a site with no power system of its own: nothing else here has a value
+    #: then, and the pages have no power scene. A value that is only missing leaves it True.
+    present: bool = True
     utility_ok: bool | None = None
     utility_breaker_closed: bool | None = None
     utility_tripped: bool | None = None
@@ -393,7 +396,7 @@ def _air(r: _Values, vessels: list[Vessel], hold: Hold | None, t_s: float) -> Ce
     )
 
 
-def _power(r: _Values, load_buses: Mapping[str, str]) -> Power:
+def _power(r: _Values, load_buses: Mapping[str, str], present: bool) -> Power:
     loads: list[Load] = []
     for key in sorted(r.v):
         m = _LOAD_RE.match(key)
@@ -411,6 +414,7 @@ def _power(r: _Values, load_buses: Mapping[str, str]) -> Power:
     emergency = r.flag("power/gen-ats.on_emergency")
     on_msb = [ld for ld in loads if buses.get(ld.bus, True) and not (emergency and ld.bus == "ep1")]
     return Power(
+        present=present,
         utility_ok=r.flag("power/gen-ats.utility_ok"),
         utility_breaker_closed=r.flag("power/relay-main.breaker_closed"),
         utility_tripped=r.flag("power/relay-main.tripped"),
@@ -523,7 +527,11 @@ def findings(
             )
         )
     # The contact is also on for a failed panel, whose relays are open, and without EP-1.
-    armed = bool(air.detection_trouble and air.ep1_energized and air.shutoff_ok)
+    # A site without a power system of its own has no bus to read, and the federates
+    # then take it as live.
+    armed = bool(
+        air.detection_trouble and air.ep1_energized is not False and air.shutoff_ok
+    )
     if lasting("battery-dead", armed):
         out.append(
             Finding(
@@ -619,6 +627,7 @@ def build_frame(
     sampled_wall_ms: float,
     variant: str = "",
     load_buses: Mapping[str, str] | None = None,
+    has_power: bool = True,
     operator: OperatorView | None = None,
     stale: bool = False,
     problem: str | None = None,
@@ -627,7 +636,8 @@ def build_frame(
     notes: list[str] | None = None,
 ) -> Frame:
     """The frame for one snapshot of HELICS values. ``hold`` debounces the
-    findings that wait on a controller (see the module docstring)."""
+    findings that wait on a controller (see the module docstring). ``has_power`` is
+    False for a site without a power system of its own (:attr:`Power.present`)."""
     r = _Values(values)
     kpa = r.num("weather/pressure.kpa")
     ambient = kpa * PSI_PER_KPA if kpa else SITE_PSIA
@@ -638,7 +648,7 @@ def build_frame(
         glycol_supply_f=r.num("utilities/glycol.supply_f"),
         kinetic_hours=r.num("cellar/clock.sim_hours"),
     )
-    power = _power(r, load_buses or {})
+    power = _power(r, load_buses or {}, has_power)
     return Frame(
         seq=seq,
         source=source,

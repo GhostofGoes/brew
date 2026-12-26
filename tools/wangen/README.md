@@ -77,7 +77,7 @@ The commands hold what the `vrouter` app does not write from the topology:
   ICMP, and IKE and ESP from the far ends of its tunnels. For `wireguard`, it
   accepts the ports of the tunnels in place of IKE and ESP. On a link with BGP
   and BFD, it accepts those two from the address of the ISP. It drops and logs
-  all other packets.
+  all other packets. The filter is for IPv4. The ISP links have no IPv6 address.
 
 ## What ran, and where
 

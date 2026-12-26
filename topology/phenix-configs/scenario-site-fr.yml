@@ -13,7 +13,7 @@
 #   fr-fw-edge (9) and fr-fw-ot (96).
 #   The edge also has its WAN side: the `bgp` block and the lines of `config`
 #   that the WAN generator writes from topology/wan/wan.yaml (tools/wangen), with the
-#   ISP links, the default routes, NAT, and the tunnels to the head office.
+#   ISP links, the default routes, NAT, and the tunnels to the other sites.
 #   Its ruleset FROM-VPN is for what the tunnels deliver. No interface of the
 #   topology is bound to it: lines of `config` send each tunnel's packets there.
 #   The `vrouter` app must be one that takes `bgp` and `config`
@@ -31,9 +31,11 @@
 # - wg-quick@wg0 on dmz-vpn: wg0 comes from the wireguard app
 #
 # This scenario does not have these parts yet:
-# - The conduits to the internet, the vendor, and the utility.
+# - The conduits to the internet, the vendor, and the utility, and the web and mail
+#   traffic of the office PC (the protonuke app).
 # - The conduits to the other sites for process data, logs, time and names, and
 #   engineering.
+# - The scripted runs of `full` (the scorch app).
 # - The wireguard app: the vendor's tunnel to fr-dmz-vpn. Its other end, vendor-ws, is
 #   on the internet.
 #
@@ -2377,6 +2379,8 @@ spec:
         - set firewall ipv4 input filter rule 104 log
         - set firewall group interface-group ISP-LINKS interface eth0
         - set firewall group interface-group ISP-LINKS interface eth1
+        - set interfaces ethernet eth0 ipv6 address no-default-link-local
+        - set interfaces ethernet eth1 ipv6 address no-default-link-local
         - set firewall group network-group TUNNEL-ENDS network 203.0.113.10/32
         - set firewall group network-group TUNNEL-ENDS network 198.18.102.2/32
         - set firewall group network-group TUNNEL-ENDS network 198.18.101.10/32
@@ -4087,6 +4091,11 @@ spec:
           testScript: |
             getent passwd | cut -d: -f1 | grep -c '^ridgeline-'
           testStdout: '2'
+        - name: ssh-answers
+          executor: bash
+          testScript: |
+            timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; head -c 4 <&3'
+          testStdout: SSH-
         fr-plc-cellar:
         - name: blocked-fr-scada-fuxa-1881
           executor: bash
@@ -4378,7 +4387,7 @@ spec:
         - wazuh-agent
         fr-ews:
         - chrony
-        - ssh
+        - ssh.socket
         - xrdp
         - wazuh-agent
         fr-malcolm:

@@ -259,7 +259,9 @@ metadata:
     - wazuh-agent
     ews:
     - chrony
-    - ssh
+    # Ubuntu 24.04 starts sshd at the first connection (ssh.socket), so ssh.service is
+    # inactive until then. The custom test ssh-answers asks sshd itself.
+    - ssh.socket
     - xrdp
     - wazuh-agent
     malcolm:
@@ -589,6 +591,11 @@ metadata:
       testScript: |
         getent passwd | cut -d: -f1 | grep -c '^ridgeline-'
       testStdout: '2'
+    - name: ssh-answers
+      executor: bash
+      testScript: |
+        timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; head -c 4 <&3'
+      testStdout: SSH-
     plc-cellar:
     - name: blocked-scada-fuxa-1881
       executor: bash

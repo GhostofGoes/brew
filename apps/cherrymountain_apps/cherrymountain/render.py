@@ -18,6 +18,7 @@ import json
 import secrets
 import shutil
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from typing import Any, ClassVar, Final, NamedTuple
 
@@ -67,6 +68,8 @@ NORTHBOUND_PLUGIN: Final[dict[str, str]] = {
     "opcua": "opcua",
     "s7comm": "s7comm",
 }
+#: The annotation in which phenix notes why it set a node's ``do_not_boot`` itself.
+NO_BOOT_REASON: Final[str] = "phenix/do-not-boot-reason"
 
 
 class Injection(BaseModel):
@@ -122,6 +125,17 @@ class Context:
                     raise SourceError(f"interface {iface} of {hostname} has no address")
                 return str(i["address"])
         raise SourceError(f"host {hostname} has no interface {iface}")
+
+    def boots(self, hostname: str) -> bool:
+        """Whether phenix starts the VM (``general.do_not_boot``)."""
+        node: Any = self.nodes.get(hostname)
+        return node is not None and not (node.get("general") or {}).get("do_not_boot")
+
+    def left_out(self, hostname: str) -> bool:
+        """Whether somebody set the VM not to boot. At a start, phenix sets the same for
+        a node whose disk image is missing, and notes why: that one is not left out."""
+        annotations: Any = (self.nodes.get(hostname) or {}).get("annotations") or {}
+        return not self.boots(hostname) and NO_BOOT_REASON not in annotations
 
     def hosts_of(self, kind: type[HostBase]) -> dict[str, Any]:
         return {name: md for name, md in self.hosts.items() if isinstance(md, kind)}
@@ -639,7 +653,7 @@ def render_fuxa(ctx: Context, hostname: str, md: FuxaHost) -> list[Injection]:
                 # cm-fuxa-provision requires each of these after the import.
                 "FUXA_EXPECT_DEVICES": " ".join(expect),
                 # 66-fuxa-brand.sh writes it into the client's index.html.
-                "FUXA_TITLE": brand.FUXA_TITLES[md.role],
+                "FUXA_TITLE": ctx.sources.titled(brand.FUXA_TITLES[md.role]),
             }
         ),
         private=True,
@@ -736,6 +750,29 @@ def helics_annotation(ctx: Context, count: int) -> list[dict[str, Any]]:
     ]
 
 
+def absent_federates(ctx: Context, on_purpose: bool = False) -> list[str]:
+    """The federates of helics.json that nothing in this experiment runs: their node
+    does not boot, or the ``federates`` list of their host leaves them out. The phenix
+    helics app does not count them for the single site's broker either. With
+    ``on_purpose``, not those of a node whose disk image is missing
+    (:meth:`Context.left_out`)."""
+    helics: Any = ctx.sources.generated_json("helics.json")
+
+    def out(host: str) -> bool:
+        return ctx.left_out(host) if on_purpose else not ctx.boots(host)
+
+    runs: set[str] = {
+        fed
+        for name, md in ctx.hosts.items()
+        if isinstance(md, (SimCtlHost, SimFederateHost)) and not out(name)
+        for fed in ctx.federates_of(name, md)
+    }
+    return sorted(
+        [fed for fed in helics["federates"] if fed not in runs]
+        + [io["federate_name"] for host, io in (helics.get("io_federates") or {}).items() if out(host)]
+    )
+
+
 #: The program of both sides (phenix-injects/sim/cm_federation.py), and how a host
 #: starts the member process of a federate.
 FEDERATION_BIN: Final[str] = "/usr/local/bin/cm-federation"
@@ -754,10 +791,14 @@ def federation_program(ctx: Context, hostname: str) -> list[Injection]:
 
 def render_federation(ctx: Context, hostname: str, out: Path) -> list[Injection]:
     """The coordinator on sim-ctl, next to the root broker (DESIGN.md 15.9)."""
-    automatic: str = "yes" if ctx.app.federation.automatic else "no"
+    settings: dict[str, str | int] = {
+        "CM_FEDERATION_AUTOMATIC": "yes" if ctx.app.federation.automatic else "no",
+        # The coordinator does not miss them.
+        "CM_FEDERATION_ABSENT": ",".join(absent_federates(ctx, on_purpose=True)),
+    }
     return [
         Injection(
-            src=write(out / "cm-federation.env", env_file({"CM_FEDERATION_AUTOMATIC": automatic})),
+            src=write(out / "cm-federation.env", env_file(settings)),
             dst="/etc/default/cm-federation",
             description="federation coordinator settings",
         ),
@@ -902,9 +943,10 @@ def render_broker(ctx: Context, hostname: str, out: Path) -> list[Injection]:
     this app starts the first broker of a site itself; the coordinator starts
     the later ones, as in the single site. The broker waits for
     ``federate_count`` federates, which plantgen counts in the site's
-    helics.json, and it listens on the host's MGMT address only: the
-    site-brokers spike found that this keeps two federations on one network
-    apart."""
+    helics.json, less those that this experiment leaves out
+    (:func:`absent_federates`): it would wait for them for good. It listens on
+    the host's MGMT address only: the site-brokers spike found that this keeps
+    two federations on one network apart."""
     helics: Any = ctx.sources.generated_json("helics.json")
     count: Any = helics.get("federate_count") if isinstance(helics, dict) else None
     if not isinstance(count, int) or count < 1:
@@ -912,12 +954,18 @@ def render_broker(ctx: Context, hostname: str, out: Path) -> list[Injection]:
             f"{ctx.sources.rel(ctx.sources.generated / 'helics.json')} has no "
             "federate_count; the site's broker waits for that many federates"
         )
+    absent: list[str] = absent_federates(ctx)
+    if absent:
+        logger.warning(
+            f"{hostname}: nothing runs {len(absent)} of the site's {count} federates, and "
+            f"the broker does not wait for them: {', '.join(absent)}"
+        )
     env: Path = write(
         out / "cm-helics-broker.env",
         env_file(
             {
                 "CM_BROKER_NAME": hostname,
-                "CM_BROKER_FEDERATES": count,
+                "CM_BROKER_FEDERATES": count - len(absent),
                 "CM_BROKER_ADDRESS": ctx.ip(hostname, ctx.app.mgmt.interface),
             }
         ),
@@ -1096,7 +1144,8 @@ def grafana_dashboard(ctx: Context) -> dict[str, Any]:
     """A starter plant dashboard. The FUXA queries filter on `name`, the tag key
     under which FUXA's InfluxDB 2 store writes the tag's name (the measurement is the
     tag's id, the field is `value`). A filter on `tag`, which FUXA does not write,
-    left the panels and the records bucket empty."""
+    left the panels and the records bucket empty. A site that packages nothing has no
+    panel of the packaging line."""
     h = ctx.app.historian
     scada: str = "scada" if "scada" in h.buckets else h.buckets[0]
     oee: str = "oee" if "oee" in h.buckets else h.buckets[0]
@@ -1112,9 +1161,14 @@ def grafana_dashboard(ctx: Context) -> dict[str, Any]:
         f'from(bucket: "{oee}") |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n'
         '  |> filter(fn: (r) => r._measurement == "packtags")'
     )
+    packaging: list[dict[str, Any]] = (
+        [_panel(3, "Packaging PackTags (OEE)", oee, packtags, "none", 16)]
+        if "packaging" in ctx.sources.plant().federates
+        else []
+    )
     return {
         "uid": "cm-plant",
-        "title": "CherryMountain plant",
+        "title": ctx.sources.titled("CherryMountain plant"),
         "tags": ["cherrymountain"],
         "timezone": "browser",
         "schemaVersion": 39,
@@ -1138,7 +1192,7 @@ def grafana_dashboard(ctx: Context) -> dict[str, Any]:
                 8,
                 fermenter_overrides(ctx, ("DT01",)),
             ),
-            _panel(3, "Packaging PackTags (OEE)", oee, packtags, "none", 16),
+            *packaging,
         ],
     }
 
@@ -1164,7 +1218,7 @@ def ground_truth_dashboard(ctx: Context) -> dict[str, Any]:
     }
     return {
         "uid": "cm-ground-truth",
-        "title": "CherryMountain ground truth",
+        "title": ctx.sources.titled("CherryMountain ground truth"),
         "schemaVersion": 39,
         "time": {"from": "now-24h", "to": "now+24h"},
         "refresh": "30s",
@@ -1530,10 +1584,54 @@ def render_guacamole(ctx: Context, hostname: str, md: GuacamoleHost) -> list[Inj
 
 # ---------------------------------------------------------------- EWS
 
+#: Where the topology puts the program ZIPs that the engineer loads again.
+EWS_PROGRAMS: Final[str] = "/opt/cherrymountain/ews/programs/"
+
+
+def ews_programs(ctx: Context, hostname: str) -> list[Injection]:
+    """At a site of the fleet, the program ZIPs of the EWS with the plugin configs of
+    the site's PLCs. The topology injects the ZIP of the full variant, whose conf/
+    has the Front Range addresses, and cm_plc_tool.py uploads it as it is: the PLC
+    would poll the remote I/O of another site. Only the destination tells such an
+    injection: at a restart its source is this app's own ZIP of the last start."""
+    src: Sources = ctx.sources
+    if src.site is None:
+        return []
+    injects: list[Injection] = []
+    plcs: dict[str, OpenPlcHost] = ctx.hosts_of(OpenPlcHost)
+    runs: dict[str, str] = {md.program or src.program_name(name): name for name, md in plcs.items()}
+    for inject in ctx.nodes[hostname].get("injections") or []:
+        dst: str = str(inject.get("dst"))
+        if not (dst.startswith(EWS_PROGRAMS) and dst.endswith(".zip")):
+            continue
+        program: str = dst.removeprefix(EWS_PROGRAMS).removesuffix(".zip")
+        plc: str | None = runs.get(program)
+        if plc is None:
+            raise SourceError(f"the topology gives it {dst}, and no PLC of the site runs {program}")
+        if northbound(ctx, plc, plcs[plc]) != "modbus_slave":
+            # render_openplc makes one more plugin config for such a PLC.
+            raise SourceError(f"the topology gives it {dst}, and this app repacks only the ZIP of a Modbus PLC")
+        out: Path = ctx.host_dir(hostname) / "programs" / f"{program}.zip"
+        out.parent.mkdir(exist_ok=True)
+        # The dates are those in the ZIP, so every start writes the same bytes.
+        with zipfile.ZipFile(src.program_zip(program)) as old, zipfile.ZipFile(out, "w") as new:
+            for info in old.infolist():
+                if not info.filename.startswith("conf/"):
+                    new.writestr(info, old.read(info))
+            for path in sorted(src.plc_conf_dir(program).glob("*.json")):
+                info = zipfile.ZipInfo(f"conf/{path.name}")
+                info.external_attr = 0o644 << 16
+                new.writestr(info, path.read_bytes(), zipfile.ZIP_DEFLATED)
+        injects.append(
+            Injection(src=out, dst=dst, description=f"{program} program ZIP with the plugin configs of {plc}")
+        )
+    return injects
+
 
 def render_ews(ctx: Context, hostname: str, _md: EwsHost) -> list[Injection]:
     """/etc/default/cm-ews: the OpenPLC REST credentials cm_plc_tool.py reads
-    (the same ones the app gives every PLC), root-only."""
+    (the same ones the app gives every PLC), root-only. At a site also the program
+    ZIPs (:func:`ews_programs`)."""
     env: Path = write(
         ctx.host_dir(hostname) / "cm-ews.env",
         env_file(
@@ -1550,7 +1648,8 @@ def render_ews(ctx: Context, hostname: str, _md: EwsHost) -> list[Injection]:
             dst="/etc/default/cm-ews",
             description="OpenPLC REST credentials for cm_plc_tool.py",
             permissions="0600",
-        )
+        ),
+        *ews_programs(ctx, hostname),
     ]
 
 

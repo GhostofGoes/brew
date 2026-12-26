@@ -16,7 +16,9 @@ import json
 import re
 import sys
 import xml.etree.ElementTree as ET
+import zipfile
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 
@@ -54,6 +56,8 @@ FEDERATES: Final[str] = "/etc/cherrymountain/federates"
 MEMBER: Final[str] = "/usr/local/bin/cm-federation"
 #: What the broker of a site is started with.
 BROKER_SETTINGS: Final[str] = "/etc/default/cm-helics-broker"
+#: The program ZIPs that the engineer loads again, on the workstation.
+EWS_PROGRAMS: Final[str] = "/opt/cherrymountain/ews/programs/"
 
 
 def load(path: Path, branch: str) -> Any:
@@ -135,9 +139,16 @@ def experiment(variant: str, base_dir: Path) -> dict[str, Any]:
 
 
 class Chain:
-    """The experiment of one variant or site after configure and two starts."""
+    """The experiment of one variant or site after configure and two starts, with what
+    ``change`` did to it before."""
 
-    def __init__(self, variant: str, base_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(
+        self,
+        variant: str,
+        base_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        change: Callable[[dict[str, Any]], None] = lambda _: None,
+    ) -> None:
         self.variant: str = variant
         #: What a site puts before each hostname.
         self.prefix: str = f"{variant}-" if variant in SITES else ""
@@ -146,6 +157,7 @@ class Chain:
         # phenix's startup app, which runs before every user app, makes this.
         (base_dir / "startup").mkdir(parents=True)
         self.exp: dict[str, Any] = experiment(variant, base_dir)
+        change(self.exp)
         self.order: list[str] = [
             a["name"] for a in self.exp["spec"]["scenario"]["apps"] if a["name"] in USER_APPS
         ]
@@ -247,6 +259,25 @@ def test_a_second_start_changes_nothing(chain: Chain) -> None:
         assert node.get("annotations") == chain.nodes(0)[host].get("annotations"), host
 
 
+def broker_waits_for(chain: Chain) -> list[int]:
+    """The federates that the first root broker waits for: the helics app's, or at a site
+    of the fleet this app's."""
+    if chain.prefix:
+        hub: str = f"{chain.prefix}sim-ctl"
+        (settings,) = [src for src, dst, _ in chain.injections()[hub] if dst == BROKER_SETTINGS]
+        found = re.findall(r"^CM_BROKER_FEDERATES=(\d+)$", Path(settings).read_text(), re.MULTILINE)
+    else:
+        found = re.findall(r"-f(\d+)\b", (chain.base_dir / "helics" / "sim-ctl-broker.sh").read_text())
+    return [int(n) for n in found]
+
+
+def health_test(chain: Chain, name: str) -> str:
+    """The script of one of the health tests that this app gives sim-ctl."""
+    (hub,) = [h for h in chain.app("cherrymountain")["hosts"] if h["hostname"] == f"{chain.prefix}sim-ctl"]
+    (script,) = [t["testScript"] for t in hub["metadata"]["sohProfile"]["customTests"] if t["name"] == name]
+    return str(script)
+
+
 def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) -> None:
     """The helics app starts the root broker on sim-ctl for the sum of the
     ``helics/federate`` annotations: this app's on the sim nodes and on the
@@ -255,15 +286,7 @@ def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) ->
     has an I/O module. The SoH check on sim-ctl asks for the same hosts. At a site
     this app starts the broker, for as many federates as plantgen counts."""
     feds: dict[str, int] = chain.federate_hosts()
-    hub: str = f"{chain.prefix}sim-ctl"
-    if chain.prefix:
-        (settings,) = [src for src, dst, _ in chain.injections()[hub] if dst == BROKER_SETTINGS]
-        script: str = Path(settings).read_text()
-        waits_for: list[str] = re.findall(r"^CM_BROKER_FEDERATES=(\d+)$", script, re.MULTILINE)
-    else:
-        script = (chain.base_dir / "helics" / "sim-ctl-broker.sh").read_text()
-        waits_for = re.findall(r"-f(\d+)\b", script)
-    assert waits_for == [str(sum(feds.values()))], script
+    assert broker_waits_for(chain) == [sum(feds.values())]
 
     otsim: Any = chain.app("ot-sim")
     io_modules: set[str] = set()
@@ -276,12 +299,60 @@ def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) ->
     assert sims
     assert set(feds) == sims | io_modules
 
-    sim_ctl: Any = next(
-        h for h in chain.app("cherrymountain")["hosts"] if h["hostname"] == hub
-    )
-    tests: list[Any] = sim_ctl["metadata"]["sohProfile"]["customTests"]
-    count: Any = next(t for t in tests if t["name"] == "helics-federates-connected")
-    assert f"want={len(feds)}\n" in count["testScript"]
+    assert f"want={len(feds)}\n" in health_test(chain, "helics-federates-connected")
+
+
+@pytest.mark.parametrize("variant", ["full", *SITES])
+def test_nothing_waits_for_a_federate_that_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str
+) -> None:
+    """A device that does not boot, and a simulation host with a shorter list of
+    federates. The helics app counts neither, and the broker of a site is no different:
+    it waited for them for good, and the plant never started. The two health checks of
+    the federation do not miss them either."""
+    prefix: str = f"{variant}-" if variant in SITES else ""
+
+    def change(exp: dict[str, Any]) -> None:
+        for node in exp["spec"]["topology"]["nodes"]:
+            if node["general"]["hostname"] == f"{prefix}bas-vent":
+                node["general"]["do_not_boot"] = True
+        (app,) = [a for a in exp["spec"]["scenario"]["apps"] if a["name"] == "cherrymountain"]
+        (host,) = [h for h in app["hosts"] if h["hostname"] == f"{prefix}sim-process"]
+        host["metadata"]["federates"] = ["cellar", "utilities"]
+
+    chain = Chain(variant, tmp_path / "exp", monkeypatch, change)
+    helics: Any = json.loads((chain.generated / "helics.json").read_text())
+    out: set[str] = {n for n, f in helics["federates"].items() if f["host"] == f"{prefix}sim-process"}
+    out = {f"{prefix}bas-vent", *(out - {"cellar", "utilities"})}
+    assert len(out) >= 2
+    assert broker_waits_for(chain) == [helics["federate_count"] - len(out)]
+    hub: dict[str, str] = {dst: src for src, dst, _ in chain.injections()[f"{prefix}sim-ctl"]}
+    assert f"CM_FEDERATION_ABSENT={','.join(sorted(out))}\n" in Path(hub["/etc/default/cm-federation"]).read_text()
+    # sim-process still runs two, so only the device is one host less.
+    whole: int = len(chain.federate_hosts())
+    assert f"want={whole - 1}\n" in health_test(chain, "helics-federates-connected")
+
+
+@pytest.mark.parametrize("variant", ["full", "fc"])
+def test_a_device_without_its_disk_image_is_not_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str
+) -> None:
+    """At a start, phenix sets a node whose disk image is missing not to boot, and notes
+    why. The broker does not wait for it, but nobody left it out: the health checks of the
+    federation must say that it is missing."""
+    device: str = f"{variant}-bas-vent" if variant in SITES else "bas-vent"
+
+    def change(exp: dict[str, Any]) -> None:
+        (node,) = [n for n in exp["spec"]["topology"]["nodes"] if n["general"]["hostname"] == device]
+        node["general"]["do_not_boot"] = True
+        node["annotations"] = {"phenix/do-not-boot-reason": "missing disk image"}
+
+    chain = Chain(variant, tmp_path / "exp", monkeypatch, change)
+    helics: Any = json.loads((chain.generated / "helics.json").read_text())
+    assert broker_waits_for(chain) == [helics["federate_count"] - 1]
+    hub: dict[str, str] = {dst: src for src, dst, _ in chain.injections()[f"{chain.prefix}sim-ctl"]}
+    assert "CM_FEDERATION_ABSENT=\n" in Path(hub["/etc/default/cm-federation"]).read_text()
+    assert f"want={len(chain.federate_hosts())}\n" in health_test(chain, "helics-federates-connected")
 
 
 def health_checks(chain: Chain, listed: str, profiled: str) -> dict[str, list[Any]]:
@@ -385,6 +456,34 @@ def test_every_federate_is_a_member_of_the_federation(chain: Chain) -> None:
     named += [f["federate_name"] for f in helics["io_federates"].values()]
     assert sorted(members) == sorted(named)
     assert len(members) == helics["federate_count"]
+
+
+def test_the_workstation_has_the_program_that_the_plc_runs(chain: Chain) -> None:
+    """cm_plc_tool.py uploads the ZIP as it is, with its plugin configs in conf/. Those of
+    another plant poll the remote I/O of that plant: the PLC then reports that it runs, and
+    has no I/O. The second start finds this app's own ZIP on the node, not the topology's."""
+    if f"{chain.prefix}ews" not in chain.nodes():
+        assert chain.variant in {"ci", "fc"}
+        return
+    # In lite, the workstation has full's ZIP: the same code, with another hash.
+    hashed: set[str] = {"debug_map.json", "defines.h"} if chain.variant == "lite" else set()
+    runs: str = "/opt/cherrymountain/openplc/"
+    for start in (0, 1):
+        injects: dict[str, list[tuple[str, str, str]]] = chain.injections(start)
+        plc: dict[str, str] = {dst: src for src, dst, _ in injects[f"{chain.prefix}plc-cellar"]}
+        ((source, dst, mode),) = [i for i in injects[f"{chain.prefix}ews"] if i[1].startswith(EWS_PROGRAMS)]
+        # The vendor's and the staff's accounts read it.
+        assert (dst, mode) == (f"{EWS_PROGRAMS}plc-cellar.zip", "0644")
+        with zipfile.ZipFile(source) as ours, zipfile.ZipFile(plc[f"{runs}plc-cellar.zip"]) as theirs:
+            conf: dict[str, Any] = {n: json.loads(ours.read(n)) for n in ours.namelist() if n.startswith("conf/")}
+            assert conf == {
+                dst.removeprefix(runs): json.loads(Path(src).read_text())
+                for dst, src in plc.items()
+                if dst.startswith(f"{runs}conf/")
+            }, (chain.variant, start)
+            program: list[str] = [n for n in theirs.namelist() if not n.startswith("conf/")]
+            assert [n for n in ours.namelist() if n not in conf] == program
+            assert not [n for n in program if n not in hashed and ours.read(n) != theirs.read(n)]
 
 
 def registers(root: ET.Element) -> set[tuple[str | None, str | None, str | None]]:

@@ -143,6 +143,8 @@ class WanSide(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
+    #: Whether this is the head office, where every tunnel ends.
+    hub: bool
     #: (interface, address) of each access link, in the WAN model's order.
     uplinks: tuple[tuple[str, str], ...]
     #: The interfaces that the edge makes for its tunnels.
@@ -285,6 +287,7 @@ def wan_side(derived: Site, root: Path = ROOT) -> WanSide:
     except ValueError as exc:
         raise SiteError(f"site {derived.code}: {exc}") from exc
     return WanSide(
+        hub=edge == lab.HUB,
         uplinks=tuple((eth, own) for eth, _link, _isp, _gateway, own in vyos.uplinks(router)),
         tunnels=tuple(
             vyos.tunnel_if(lab.KIND, tunnel)

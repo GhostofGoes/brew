@@ -309,6 +309,18 @@ def test_an_accept_before_the_rulesets_opens_the_plant_and_is_found(site_tree: P
         # The number of the rule that phenix writes for eth1.
         ([f"{FORWARD} 1001 action drop"], "forward rule 1001 of `config` has a number of phenix's own rules"),
         (
+            [f"{FORWARD} 150 action drop", f"{FORWARD} 150 inbound-interface name 'vti*'"],
+            "forward rule 150 of `config` has words that netcheck does not know",
+        ),
+        (
+            [f"{FORWARD} 150 action drop", f"{FORWARD} 150 inbound-interface name '!eth0'"],
+            "forward rule 150 of `config` has words that netcheck does not know",
+        ),
+        (
+            [f"{FORWARD} 150 action jump", f"{FORWARD} 150 inbound-interface name vti105"],
+            "forward rule 150 of `config` jumps to no ruleset",
+        ),
+        (
             ["set nat destination rule 10 translation address 192.168.20.12"],
             "`set nat destination rule 10 translation address 192.168.20.12` changes the firewall or the NAT",
         ),
@@ -332,6 +344,9 @@ def test_an_accept_before_the_rulesets_opens_the_plant_and_is_found(site_tree: P
         "narrow-jump",
         "first-jump",
         "phenix-number",
+        "wildcard-interface",
+        "other-interfaces",
+        "no-target",
         "dnat",
         "ruleset",
         "default",

@@ -50,6 +50,7 @@ FUXA_FILES: Final[tuple[BrandFile, ...]] = (
 
 #: The page title of each FUXA role (66-fuxa-brand.sh writes it into the client): the
 #: role is in the title so the two instances can be told apart in the white cell's tabs.
+#: At a site of the fleet, the renderer adds the site's name (``Sources.titled``).
 FUXA_TITLES: Final[dict[str, str]] = {
     "scada": f"{NAME} SCADA",
     "bas": f"{NAME} BAS",

@@ -7957,7 +7957,7 @@
               ],
               "ews": [
                 "chrony",
-                "ssh",
+                "ssh.socket",
                 "xrdp",
                 "wazuh-agent"
               ],
@@ -8202,6 +8202,12 @@
                   "executor": "bash",
                   "testScript": "getent passwd | cut -d: -f1 | grep -c '^ridgeline-'\n",
                   "testStdout": "2"
+                },
+                {
+                  "name": "ssh-answers",
+                  "executor": "bash",
+                  "testScript": "timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; head -c 4 <&3'\n",
+                  "testStdout": "SSH-"
                 }
               ],
               "plc-cellar": [

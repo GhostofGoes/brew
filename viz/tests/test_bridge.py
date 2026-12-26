@@ -15,6 +15,7 @@ import pytest
 from cherrymountain_sim.federate import CellarFederate
 from websockets.asyncio.client import connect
 
+from cherrymountain_viz import cli
 from cherrymountain_viz.frame import HOLD_S, MAWP_PSIG, Frame, build_frame
 from cherrymountain_viz.server import Hub, bound_port, csp, make_server, produce
 from cherrymountain_viz.sources import (
@@ -24,6 +25,7 @@ from cherrymountain_viz.sources import (
     SimctlSource,
     StateSnapshot,
     StaticSource,
+    has_power,
 )
 
 GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated"
@@ -261,6 +263,51 @@ def test_a_leak_at_the_bulk_tank_shows_and_its_horns_can_be_silenced() -> None:
     after(1.0)
     f, texts = after(HOLD_S + 1)
     assert f.cellar.air.horn_strobe is False and "horns and strobes are silent" in texts
+
+
+@pytest.mark.parametrize(
+    ("site", "present"), [("fr", True), ("ep", True), ("cs", False), ("fc", False)]
+)
+def test_the_frame_says_whether_the_site_has_a_power_system_of_its_own(
+    monkeypatch: pytest.MonkeyPatch, site: str, present: bool
+) -> None:
+    helics = GENERATED / "fleet" / site / "helics.json"
+    offline = LocalSource(helics, fast_forward_s=1.0).frame()
+    assert offline is not None and offline.power.present is present
+    # In the range, cm-viz.service starts the command with the site's helics.json.
+    served: list[SimctlSource] = []
+
+    async def serve(source: SimctlSource, *_: Any) -> None:
+        served.append(source)
+
+    monkeypatch.setattr(cli, "run", serve)
+    monkeypatch.setattr(SimctlSource, "start", lambda _: None)
+    assert cli.main(["--helics", str(helics)]) == 0
+    (src,) = served
+    monkeypatch.setattr(src, "fetch", lambda: StateSnapshot(seq=4, wall_time=time.time()))
+    src.poll_once()
+    in_the_range = src.frame()
+    assert in_the_range is not None and in_the_range.power.present is present
+
+
+def test_a_power_system_that_no_file_rules_out_is_present() -> None:
+    assert has_power(None) and has_power(Path("/nonexistent/helics.json"))
+
+
+@pytest.mark.parametrize("site", ["fr", "ep", "cs", "fc"])
+def test_a_dead_battery_of_the_detection_panel_shows_at_every_site(site: str) -> None:
+    """Two of the sites have no power federate, so the snapshot has no bus of EP-1."""
+    from cherrymountain_sim.federate import ScenarioEvent
+
+    src = LocalSource(GENERATED / "fleet" / site / "helics.json", fast_forward_s=5.0)
+    event = ScenarioEvent(type="gas-detection", params={"action": "battery-fail"})
+    assert src.fed.feds["building"].dispatch_event(event)
+    for _ in range(int(HOLD_S) + 5):
+        src.advance_to(src.fed.t + 1.0)
+        src.publish()
+    f = src.frame()
+    assert f is not None and f.cellar.air.detection_trouble
+    assert ["standby battery" in x.text for x in f.findings] == [True]
 
 
 def test_a_battery_in_thermal_runaway_is_a_finding() -> None:

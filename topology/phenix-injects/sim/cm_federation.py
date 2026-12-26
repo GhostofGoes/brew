@@ -241,6 +241,7 @@ class Coordinator:
         grace_s: float = GRACE_S,
         pauses_s: tuple[float, ...] = PAUSES_S,
         form_s: float = FORM_S,
+        absent: set[str] | None = None,
     ) -> None:
         self.broker = broker
         self.state = state
@@ -272,6 +273,8 @@ class Coordinator:
         run = os.environ.get("RUNTIME_DIRECTORY")
         #: The broker's command. systemd keeps this file until sim-ctl starts again.
         self.note = Path(run) / "broker.json" if run else None
+        #: The federates that this experiment leaves out. One of them may still join.
+        self.absent: set[str] = absent or set()
         self.names: set[str] = set()
         if config is not None and config.is_file():
             doc = json.loads(config.read_text(encoding="utf-8"))
@@ -584,7 +587,8 @@ class Coordinator:
             "expected": self.expected,
             "running": sorted(running),
             "waiting": sorted(there - running),
-            "missing": sorted((self.names | self.started) - there),
+            "missing": sorted((self.names - self.absent | self.started) - there),
+            "absent": sorted(self.absent - self.started - there),
             "problems": self.problems,
             "automatic": self.automatic and not self.held,
             "restarts": [
@@ -899,6 +903,11 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument(
         "--config", type=Path, help="helics.json, for the names of the members"
     )
+    serve.add_argument(
+        "--absent",
+        default="",
+        help="members of helics.json that the experiment leaves out, with commas between",
+    )
     serve.add_argument("--host", default="0.0.0.0")  # noqa: S104 - the MGMT policy says who reaches it
     serve.add_argument("--automatic", choices=("yes", "no"), default="yes")
     serve.add_argument("--grace", type=float, default=GRACE_S)
@@ -934,6 +943,7 @@ def main(argv: list[str] | None = None) -> int:
             args.grace,
             tuple(args.pauses),
             args.form,
+            {name for name in args.absent.split(",") if name},
         )
         asyncio.run(coordinator.serve(args.host, args.port))
         return 0

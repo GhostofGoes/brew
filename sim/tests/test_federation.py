@@ -615,6 +615,42 @@ def test_a_stranger_does_not_join(tmp_path: Path) -> None:
     assert members.it.problems == [] and members.it.generation == 1
 
 
+def test_one_that_the_experiment_leaves_out_is_not_missing(tmp_path: Path) -> None:
+    """Its VM does not boot, so the broker does not wait for it. The health check takes
+    ``missing`` for a loss, and was red in a range that was as it should be. When
+    somebody starts it after all, it joins as any other."""
+    config = tmp_path / "helics.json"
+    config.write_text(json.dumps({"federates": dict.fromkeys("abcd", {})}))
+    members = Members(tmp_path, config=config, absent={"d"})
+    status = members.it.status()
+    assert (status["phase"], status["missing"], status["absent"]) == ("running", [], ["d"])
+    members.it.left(members.it.peers["c"], clean=True)
+    assert members.it.status()["missing"] == ["c"]
+    members.asks("c")
+    members.asks("d")
+    members.tick()
+    status = members.it.status()
+    assert (status["running"], status["missing"], status["absent"]) == (list("abcd"), [], [])
+    # Now it is one of them, and its loss is a loss.
+    members.it.peers["d"].writer = None
+    assert members.it.status()["missing"] == ["d"]
+
+
+def test_the_names_that_are_left_out_come_as_one_word(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As the unit gives them, also when there are none."""
+    seen: list[set[str]] = []
+
+    async def serve(self: Any, host: str, port: int) -> None:
+        seen.append(self.absent)
+
+    monkeypatch.setattr(cm.Coordinator, "serve", serve)
+    for word in ("--absent=", "--absent=fc-bas-vent,brewhouse"):
+        assert cm.main(["serve", "--state", str(tmp_path / "state.json"), word]) == 0
+    assert seen == [set(), {"fc-bas-vent", "brewhouse"}]
+
+
 def test_the_next_broker_has_the_same_command() -> None:
     argv = [
         "helics_broker",

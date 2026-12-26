@@ -2123,7 +2123,7 @@ flowchart TB
 
 | Federate | Host | Step | Publishes (examples) | Subscribes (examples) |
 |---|---|---|---|---|
-| `weather` | sim-ctl | 1 s (the weather itself changes each minute) | `weather/ambient.temp_f`, `weather/ghi.wm2`, `weather/pressure.kpa` | The KPI keys and the 3D view's keys (`plant.yaml` `snapshot`; 194 in full and lite), served as `GET /api/v1/state` and `/kpis` ([§9.5](#95-scenario-events-and-ground-truth)) |
+| `weather` | sim-ctl | 1 s (the weather itself changes each minute) | `weather/ambient.temp_f`, `weather/ghi.wm2`, `weather/pressure.kpa` | The KPI keys and the 3D view's keys (`plant.yaml` `snapshot`; about 200 in full and lite), served as `GET /api/v1/state` and `/kpis` ([§9.5](#95-scenario-events-and-ground-truth)) |
 | `brewhouse` | sim-process | 1 s | `brewhouse/<device>.<point>`, `brewhouse/knockout.plato`, `brewhouse/load.mcc1.kw` | `brewhouse/updates` (endpoint), `power/bus.mcc1.energized`, `weather/pressure.kpa`, `utilities/glycol.pump_psig` |
 | `cellar` | sim-process | 1 s (kinetics compressed; exported fluxes real-time-equivalent, [§9.4](#94-time-and-initial-state)) | `cellar/fv101-side.temp_f`, `cellar/co2.vent_gps`, `cellar/clock.sim_hours` | `cellar/updates`, `utilities/glycol.supply_f`, `utilities/glycol.pump_psig`, `utilities/co2.supply_psig`, `brewhouse/knockout.*`, `weather/pressure.kpa` |
 | `utilities` | sim-process | 1 s | `utilities/glycol.supply_f`, `utilities/load.boiler.kw`, `utilities/load.chiller.kw` | `utilities/updates`, `weather/ambient.temp_f` |
@@ -2463,7 +2463,7 @@ names CoolProp, it is the reference value.
 | FV-103 | Day 5 (about 3.5 °P), dry hop in progress (hop creep) |
 | FV-104 | Day 11 (about 3.3 °P, 49 g/L ethanol), cold crash ramping to 34 °F |
 | BBT-201 | Carbonating to 2.6 vol |
-| BBT-202 | On line to the filler, 70 % full (the packaging shift starts at 06:00, 90 minutes after the default start) |
+| BBT-202 | On line to the filler, 70 % full (the packaging shift starts at 06:00, 90 minutes after the default start). At the fleet's brewpub, 12 % full (`initial_state` in `topology/plant/sites.yaml`; [§9.6](#96-implementation-status-and-validation)) |
 
 - **Clock.** The default simulation clock starts on a summer weekday at
   04:30 local time, ahead of the 05:00 brew start.
@@ -2684,10 +2684,13 @@ run.
   beer there. Its cellar gets a constant draw of 0.18 gal/min instead, day and night,
   for the taps and the kegs that the pub fills by hand (`input_defaults` in
   `topology/plant/sites.yaml`, with the calculation). That is what two double brews a
-  week give, and 5 % more, so the stock in the cellar goes down slowly and each brew
-  day finds an empty fermenter. That holds from the default start, a Wednesday. After
-  a start on a Monday, the first Wednesday's brews wait for one until about 11:00:
-  BBT-202 pours for two days before it is down to 10 %.
+  week give, and 5 % more, so the stock in the cellar goes down slowly and each of the
+  two brew days finds an empty fermenter. The pub's BBT-202 starts 12 % full. With the
+  70 % of the whole plant, the taps poured for two days before the crew could free a
+  fermenter: two brews that a `start-batch` added at 06:00 on the first day waited for
+  43 h, and after a start on a Monday the first Wednesday's brews waited for 6 h. Run
+  offline with 12 %, none of them waits, and neither does any brew in three weeks from
+  the default start.
 - The filler's supply is the beer line (`cellar/beer.supply_psia`): the head of
   the bright tank whose outlet is open and that holds beer, and 0 otherwise. The
   bowl's own pressure (`PKG.FILLER.PT01.PV`, absolute) reads the air, 12.1 psia, with
@@ -3958,7 +3961,8 @@ routed but ignored, and the start view opens instead.
 - Grafana is provisioned with dashboards for fermentation curves, OEE,
   energy (kWh/bbl against the BA benchmark), monthly demand cost, and
   glycol plant health. As built, the app renders one starter dashboard
-  (`cm-plant`: fermentation temperatures, apparent extract, and PackTags);
+  (`cm-plant`: fermentation temperatures, apparent extract, and, where the plant
+  has packaging, PackTags);
   the energy, demand-cost, and glycol panels are not built
   ([future work](FUTURE_WORK.md#operator-tools)).
 - Mosquitto is the MQTT broker, with one listener on every address. A listener
@@ -4955,7 +4959,9 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     starts again and again, or stays down, fails ([§15.9](#159-operations))
   - `helics-federation-whole` on sim-ctl: within four minutes, every member that
     `helics.json` names has started its federate for this federation, and nothing is
-    wrong with it. It says how often the federation has formed again
+    wrong with it. It says how often the federation has formed again. Neither this check
+    nor the count asks for a federate that the experiment leaves out
+    ([§15.9](#159-operations))
   - `simulation-running` on sim-ctl: the event API says `ok` within four
     minutes, so the federation has formed and no federate is silent
   - the historian's InfluxDB provisioned, and fresh points in each bucket
@@ -5388,6 +5394,15 @@ SCORCH run that clears the evidence stores without a restart.
     1 minute after the first, the third 5 minutes, and the fourth 15 minutes. After four,
     the coordinator leaves the federation as it is, until somebody runs
     `cm-federation restart`. It writes this to its journal as an error.
+  - **A part can be left out.** Set `general.do_not_boot` on a device or on a simulation
+    node, or give a simulation node a shorter `federates` list in the scenario. The
+    broker then does not wait for those federates, `cm-federation status` lists them
+    under `absent` and not under `missing`, and the SoH checks of the federation stay
+    green. One that starts later joins as any other. A plant without a federate of a
+    simulation node is not whole, though: the event API says `degraded`, and the check
+    `simulation-running` fails. A VM that phenix does not boot because its disk image is
+    missing is not left out. The federation forms without its federates too, but they
+    are under `missing`, and the checks fail.
   - **It hides nothing.** Each federate writes a `federation-restart` event to the
     ground truth, with the number of the federation, the reason (for example
     `rio-cellar: ended by SIGKILL`), and the time of the state that it loaded. The
@@ -5610,7 +5625,10 @@ utility or an open main breaker. Findings that wait on a controller (a fan start
 horns, a stone closing when the
 relay opens, rio-cellar seeing the relay) are reported only after 5 simulated
 seconds, so the snapshot catching the step between does not raise them. A value
-that the snapshot does not have shows as a dash, not as a fault.
+that the snapshot does not have shows as a dash, not as a fault. A site of the
+fleet that runs no power federate (`cs` and `fc`) has no Plant power scene (the
+frame's `power.present` says so), and there the finding on the panel's battery
+takes EP-1 as live, as the federates do.
 
 The view greys out and says why when no message has arrived for 5 s, the state
 is more than 5 s old, the snapshot stopped advancing, a federate went silent,
@@ -5638,8 +5656,7 @@ Python (Pydantic frames, `websockets` 17).
 
 **Data path.** The weather federate on sim-ctl subscribes to the snapshot keys
 (`plant.yaml` `snapshot`: the cellar vessels and relief valves, the cellar air
-and ventilation, every power point and load, and the KPI keys; 194 in full and
-lite) and serves them as `GET /api/v1/state` on `127.0.0.1:8081`
+and ventilation, every power point and load, and the KPI keys) and serves them as `GET /api/v1/state` on `127.0.0.1:8081`
 ([§9.5](#95-scenario-events-and-ground-truth)). Truth that no device measures
 comes from the cellar's per-vessel outputs (fill, spunding, PSV, and leak
 flows). `cm-viz` polls the snapshot twice a second, builds a frame (about
@@ -5694,7 +5711,7 @@ bucket through a cc tunnel and hands the operator's values to the page.
 browsers. About 2.2 MB of static files (three.js unminified) load once per
 browser: a later load asks with the files' ETags, gets 304 replies, and moves a
 few kB. Frames are about 16 to 32 kbit/s per viewer. The weather federate
-gains 194 subscriptions. sim-ctl stays 2 vCPU / 6 GB, and the host-fit budget
+gains a subscription for each snapshot key. sim-ctl stays 2 vCPU / 6 GB, and the host-fit budget
 ([§11](#11-node-inventory-and-resources)) is unchanged. No `cm-desktop` change:
 the spike found that a range desktop needs `--enable-unsafe-swiftshader` to
 render WebGL at all, but it recommends against an in-range renderer, and the
@@ -5716,7 +5733,7 @@ every open page, and CI keeps them. `viz/tools/screenshots.py`
 renders the documented views from the real federates.
 
 **Not done yet** ([FUTURE_WORK.md](FUTURE_WORK.md#the-white-cells-3d-view)). The phenix run of the spike plan (the view through a real
-cc tunnel, frame age at the 95th percentile, the effect of its 194
+cc tunnel, frame age at the 95th percentile, the effect of the snapshot's
 subscriptions on the federation's timing over an hour), the operator-view
 relay (phase 2), replay from the ground-truth OpenSearch, and a brewhouse
 scene.
@@ -5746,10 +5763,10 @@ a copy drifts or a brand color equals an alarm color.
 
 | Screen | What carries the brand | How | Seen running |
 |---|---|---|---|
-| FUXA (scada-fuxa, bas-fuxa) | Header, menu with the mark, sign-in box, tab icon and title | The project's layout colors and logo, a header label, the layout's custom styles, an injected `favicon.ico` and mark, and `66-fuxa-brand.sh` for the page title (FUXA has no title setting) | Yes, in a FUXA 1.3.6 server (scada-fuxa) |
+| FUXA (scada-fuxa, bas-fuxa) | Header, menu with the mark, sign-in box, tab icon and title | The project's layout colors and logo, a header label, the layout's custom styles, an injected `favicon.ico` and mark, and `66-fuxa-brand.sh` for the page title (FUXA has no title setting). At a site of the fleet, the header and the page title also name the site | Yes, in a FUXA 1.3.6 server (scada-fuxa) |
 | cm-viz | Page frame, mark, tab icon | The page's stylesheet reads `tokens.css`; colors that carry meaning are left alone | Yes |
 | Guacamole sign-in (dmz-jump) | Page, card, mark, name, Login button | A branding extension (`cherrymountain-brand.jar`), which `sync.py` builds and the compose file mounts | Yes, in the pinned containers: the sign-in, one-time-code, and TOTP enrollment pages. The colors of a focused field and of the enrollment page's links are set again in `brand.css`, because Guacamole's own are for a white page |
-| Grafana (historian, sim-ctl) | Logo, tab icon, sign-in background; dashboard lines in the chart colors | `cm-grafana-brand` replaces Grafana's image files at boot, because open-source Grafana has no logo setting; the app renders the dashboards with the colors | In part: in Grafana 13.3.4 in a container the mark showed in the menu and on the sign-in page, and the series colors on the plant dashboard; not on a VM |
+| Grafana (historian, sim-ctl) | Logo, tab icon, sign-in background; dashboard lines in the chart colors | `cm-grafana-brand` replaces Grafana's image files at boot, because open-source Grafana has no logo setting; the app renders the dashboards with the colors, and with the site's name in their titles at a site of the fleet | In part: in Grafana 13.3.4 in a container the mark showed in the menu and on the sign-in page, and the series colors on the plant dashboard; not on a VM |
 | Desktops (HMI stations, ews, corp-ws, vendor-ws, soc-analyst) | Wallpaper, launcher icon | `cm-brand-wallpaper` at login sets the wallpaper and keeps it against the image's default | No |
 | xrdp login screen (ews) | Title, screen and box colors, title bar, the mark | `cm-brand-xrdp` at boot sets five keys of `xrdp.ini`'s `[Globals]` section from `xrdp.conf`, which `sync.py` makes from the tokens; the mark is a 240x140 BMP, the format xrdp reads. The vendor's Guacamole session signs in with stored credentials and never shows this screen | No: the script ran on the `xrdp.ini` of noble's package (0.9.24) |
 

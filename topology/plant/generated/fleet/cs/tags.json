@@ -1,6 +1,7 @@
 {
   "generator": "plantgen",
   "variant": "cs",
+  "site_name": "Colorado Springs",
   "tags": [
     {
       "name": "BH.MILL.LT01.PV",

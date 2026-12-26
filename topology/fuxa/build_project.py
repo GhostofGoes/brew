@@ -241,10 +241,12 @@ def frame_css(brand: Brand = BRAND) -> str:
     )
 
 
-def build_layout(view_id: str) -> dict[str, Any]:
+def build_layout(view_id: str, site_name: str | None = None) -> dict[str, Any]:
     """Navigation and header: the Cellar view is the start view; alarms show in the
     header. The header is ink with paper text and an ember stripe, the menu coal with
-    paper text and the mark at its top, and the sign-in dialog is themed by the CSS."""
+    paper text and the mark at its top, and the sign-in dialog is themed by the CSS.
+    The screens of two sites look the same, so at a site the header also names the site."""
+    title: str = BRAND_NAME if site_name is None else f"{BRAND_NAME} - {site_name}"
     return {
         "start": view_id,
         "navigation": {
@@ -256,7 +258,7 @@ def build_layout(view_id: str) -> dict[str, Any]:
             "items": [{"icon": "dashboard", "view": view_id, "link": "", "text": "Cellar"}],
         },
         "header": {
-            "title": BRAND_NAME,
+            "title": title,
             "alarms": "fix",
             "infos": "hide",
             "bkcolor": BRAND.role("header_bg"),
@@ -270,7 +272,7 @@ def build_layout(view_id: str) -> dict[str, Any]:
                     "type": "label",
                     "marginLeft": 5,
                     "marginRight": 5,
-                    "property": {"text": BRAND_NAME, "events": [], "actions": []},
+                    "property": {"text": title, "events": [], "actions": []},
                 }
             ],
         },
@@ -692,8 +694,8 @@ def nav_icon(view: str) -> str:
     return NAV_ICONS.get(view, "list")
 
 
-def build_plant_layout(views: list[dict[str, Any]]) -> dict[str, Any]:
-    layout: dict[str, Any] = build_layout(views[0]["id"])
+def build_plant_layout(views: list[dict[str, Any]], site_name: str | None) -> dict[str, Any]:
+    layout: dict[str, Any] = build_layout(views[0]["id"], site_name)
     layout["navigation"]["items"] = [
         {"icon": nav_icon(v["name"]), "view": v["id"], "link": "", "text": v["name"]} for v in views
     ]
@@ -1323,6 +1325,12 @@ def generated_dir(name: str) -> Path:
     raise SystemExit(f"no plantgen output for a variant or a site named {name!r}")
 
 
+def site_name(gen: Path) -> str | None:
+    """The short name of the site whose plantgen output ``gen`` holds, or None for a variant."""
+    name: str | None = json.loads((gen / "tags.json").read_text(encoding="utf-8")).get("site_name")
+    return name
+
+
 def fuxa_hosts(name: str) -> list[str]:
     """The FUXA hosts of a variant or a site: each has a tag list. A host that
     reads a PLC (a process SCADA) comes before one that does not (a building
@@ -1383,7 +1391,7 @@ def build_plant_project(variant: str, host: str) -> Project:
         raise SystemExit(f"two views of {host} share a name: {sorted(names)}")
     return Project(
         name=f"cherrymountain-{variant}-{host}",
-        hmi={"layout": build_plant_layout(views), "views": views},
+        hmi={"layout": build_plant_layout(views, site_name(gen)), "views": views},
         devices={d.id: d for d in (*polled, server_device(server_tags))},
         alarms=project_alarms,
         charts=charts,

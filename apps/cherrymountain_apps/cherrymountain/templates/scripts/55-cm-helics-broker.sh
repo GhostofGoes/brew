@@ -9,12 +9,20 @@
 set -euo pipefail
 
 # Rendered by the cherrymountain app: CM_BROKER_NAME (the host's name),
-# CM_BROKER_FEDERATES (federate_count of the site's helics.json), and CM_BROKER_ADDRESS
-# (the host's MGMT address).
+# CM_BROKER_FEDERATES (federate_count of the site's helics.json, less the federates that
+# this experiment does not run), and CM_BROKER_ADDRESS (the host's MGMT address).
 settings=/etc/default/cm-helics-broker
 [ -f "${settings}" ] || { echo "cm-helics-broker: ${settings} is missing" >&2; exit 1; }
 # shellcheck source=/dev/null
 . "${settings}"
+
+# A killed core otherwise stops the traffic of all once 1000 messages wait for it. HELICS
+# 3.6.1 does not have the option, and does not start with one that it does not know. Read
+# the whole help first: `grep -q` in a pipe with pipefail fails when it ends before the
+# other side.
+option=--disconnect_on_lost_connection
+help=$(helics_broker --help 2>&1 || true)
+[[ "${help}" == *"${option}"* ]] || option=
 
 # The options of the helics app, without its web server, and with --local_interface: the
 # broker listens on the site's own MGMT address only. With --ipv4 alone it listens on
@@ -22,4 +30,4 @@ settings=/etc/default/cm-helics-broker
 # this federation without a word (spikes/site-brokers).
 helics_broker --name "${CM_BROKER_NAME}" --local_interface "${CM_BROKER_ADDRESS}" \
   "-f${CM_BROKER_FEDERATES}" --ipv4 --loglevel summary \
-  --logfile /var/log/helics-root-broker.log --autorestart &
+  --logfile /var/log/helics-root-broker.log --autorestart ${option:+"${option}"} &

@@ -26,6 +26,10 @@ page. The white cell's browser reaches it through the autotunnel.
 | Fermenters | The same room, closer: fill and temperature color per vessel (a fermenter's fill is truth only: no transmitter), the head-pressure band against the 15 psig MAWP, glycol jacket valves, spunding vents, and relief-valve (PSV) lifts with their vent plume |
 | Plant power | Utility, T-1, and the main breaker; PV and its inverter; the BESS with its state of charge and its fault; the main switchboard and each bus's loads; the genset, the ATS, and EP-1; the tariff window. Chevrons move with the power flow and grey out on a dead bus |
 
+A site of the fleet without a power system of its own (no `power` federate in its
+`helics.json`: `cs` and `fc`) has no Plant power scene. The pages leave out its button
+and its key, and `?scene=power` shows the cellar.
+
 Common to all: a scene switcher (keys 1-3), a ground-truth / operator-view
 toggle (key `o`), the simulated time and the cellar's 48× kinetic clock, the
 data age, greying out with the reason when the feed stops (5 s without a

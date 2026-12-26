@@ -9,7 +9,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildCellar } from './scenes/cellar.js';
 import { fitView } from './scenes/common.js';
 import { buildPower } from './scenes/power.js';
-import { $, esc, Feed, flag, fmt, SCENES, sceneFromUrl, showClock, showScene } from './shared.js';
+import { $, esc, Feed, flag, fmt, SCENES, sceneFor, sceneFromUrl, showClock, showScene } from './shared.js';
 
 const params = new URLSearchParams(location.search);
 const FPS_CAP = Number(params.get('fps') ?? 15);
@@ -79,8 +79,8 @@ document.querySelectorAll('[data-scene]').forEach((b) => b.addEventListener('cli
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return; // a shortcut of the browser
-  const i = ['1', '2', '3'].indexOf(e.key);
-  if (i >= 0) setScene(SCENES[i]);
+  const s = SCENES[['1', '2', '3'].indexOf(e.key)];
+  if (s && sceneFor(s, viz.last) === s) setScene(s);
   if (e.key === 'o') setView(view === 'truth' ? 'operator' : 'truth');
 });
 
@@ -173,8 +173,12 @@ function renderSide(f) {
 function applyFrame(f) {
   viz.last = f;
   viz.applied += 1;
+  if (sceneFor(current, f) !== current) {
+    setScene(sceneFor(current, f)); // which applies the frame
+    return;
+  }
   worlds.cellar.apply(f, view);
-  worlds.power.apply(f);
+  if (f.power.present !== false) worlds.power.apply(f);
   showClock(f);
   const banner = $('banner');
   if (view === 'operator' && current !== 'power') {

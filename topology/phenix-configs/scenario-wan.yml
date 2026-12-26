@@ -1308,6 +1308,8 @@ spec:
         - set firewall ipv4 input filter rule 104 log
         - set firewall group interface-group ISP-LINKS interface eth0
         - set firewall group interface-group ISP-LINKS interface eth1
+        - set interfaces ethernet eth0 ipv6 address no-default-link-local
+        - set interfaces ethernet eth1 ipv6 address no-default-link-local
         - set firewall group network-group TUNNEL-ENDS network 203.0.113.10/32
         - set firewall group network-group TUNNEL-ENDS network 198.18.102.2/32
         - set firewall group network-group TUNNEL-ENDS network 198.18.101.10/32
@@ -1625,6 +1627,8 @@ spec:
         - set nat source rule 110 translation address masquerade
         - set firewall group interface-group ISP-LINKS interface eth0
         - set firewall group interface-group ISP-LINKS interface eth1
+        - set interfaces ethernet eth0 ipv6 address no-default-link-local
+        - set interfaces ethernet eth1 ipv6 address no-default-link-local
         - set firewall group network-group TUNNEL-ENDS network 198.18.105.1/32
         - set firewall ipv4 input filter rule 300 action accept
         - set firewall ipv4 input filter rule 300 inbound-interface group ISP-LINKS
@@ -1922,6 +1926,8 @@ spec:
         - set nat source rule 110 translation address masquerade
         - set firewall group interface-group ISP-LINKS interface eth0
         - set firewall group interface-group ISP-LINKS interface eth1
+        - set interfaces ethernet eth0 ipv6 address no-default-link-local
+        - set interfaces ethernet eth1 ipv6 address no-default-link-local
         - set firewall group network-group TUNNEL-ENDS network 198.18.105.1/32
         - set firewall ipv4 input filter rule 300 action accept
         - set firewall ipv4 input filter rule 300 inbound-interface group ISP-LINKS
@@ -2173,6 +2179,7 @@ spec:
         - set nat source rule 100 source group network-group PRIVATE
         - set nat source rule 100 translation address masquerade
         - set firewall group interface-group ISP-LINKS interface eth0
+        - set interfaces ethernet eth0 ipv6 address no-default-link-local
         - set firewall group network-group TUNNEL-ENDS network 198.18.105.1/32
         - set firewall ipv4 input filter rule 300 action accept
         - set firewall ipv4 input filter rule 300 inbound-interface group ISP-LINKS

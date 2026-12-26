@@ -770,7 +770,8 @@ write.
 Open `http://localhost:13000` (Grafana). You need no login to look. The
 starter dashboard graphs the temperatures and the extract of the fermenters
 from the data that FUXA records to InfluxDB. Its PackTags panel stays empty
-until the MQTT publisher of FUXA is built. A daily task copies the production
+until the MQTT publisher of FUXA is built. A site with no packaging does not have
+that panel. A daily task copies the production
 figures that a brewery must keep into their own bucket, `records`. InfluxDB is
 on port 8086 of the historian, and MQTT is on port 1883. If you want them on
 your computer, create a port forward.
@@ -860,7 +861,8 @@ of what the operators and the SOC see. Do not show them to trainees.
 - cm-viz, `http://localhost:18090`: a 3D view with three scenes. Select a
   scene with `?scene=cellar` (cellar CO₂ and life safety),
   `?scene=fermenters`, or `?scene=power`. `/svg.html` is the same view without
-  3D graphics.
+  3D graphics. A site of the fleet that has no power equipment of its own (`cs`
+  and `fc`) has no power scene.
 - Event API, `http://localhost:18080/api/v1/`: `health`, `kpis` (batches,
   bottles, kegs, energy, demand, compliance figures), `state` (every value),
   and `events` (the injected events). [Run an exercise](#run-an-exercise)
@@ -1228,7 +1230,7 @@ python sync.py                                                # the scenario and
 | `topology/phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests. Its header lists what the site does not have yet, and each SoH check of `full` that is left out |
 | `topology/phenix-site-<code>.yml` | The workflow of the site, with the VLAN IDs of the fleet and a bridge of its own |
 | `topology/plant/generated/fleet/<code>/` | What plantgen writes for the site: tags, registers, and app blocks |
-| `topology/fuxa/fleet/<code>/` | The FUXA projects of the site |
+| `topology/fuxa/fleet/<code>/` | The FUXA projects of the site. The header of each screen names the site |
 | `topology/phenix-injects/fleet/<code>/` | The site's copies of the injected files that hold names or addresses |
 
 Do not apply a site's workflow yet. Nobody started a site, and these parts
@@ -1247,7 +1249,8 @@ are missing or did not run:
   the internet. Thus the vendor cannot come in at a site that runs alone. The mirror
   that feeds `fr-malcolm` is in the scenario, and it did not run.
 - The edge of a site has its WAN side in the scenario: the ISP links, the
-  default routes, NAT, and the tunnels to the head office. No file puts the
+  default routes, NAT, and the tunnels to the head office (at `fr`, to the
+  other sites). The edge of `fc` is also the name server of its site. No file puts the
   sites and the ISPs of part D in one experiment yet. Thus the tunnels of a
   site that runs alone stay down. The scenario of a site needs the `vrouter`
   app of

@@ -182,6 +182,13 @@ class Sources:
                     raise SourceError(f"plant/plant.yaml, {what}: {ex}") from ex
         return self._plant
 
+    def titled(self, title: str) -> str:
+        """The title of a screen. At a site of the fleet, the site's short name follows
+        it: the same screen of two sites can be open side by side."""
+        if self.site is None:
+            return title
+        return f"{title} - {self.plant().site_name}"
+
     def _site_plant(self, model: Any) -> Any:
         """plant.yaml expanded for the site, the way plantgen expands it when it
         writes the site's files (``fleet.expand_site``): the hosts have the

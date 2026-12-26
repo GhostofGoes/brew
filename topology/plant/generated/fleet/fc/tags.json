@@ -1,6 +1,7 @@
 {
   "generator": "plantgen",
   "variant": "fc",
+  "site_name": "Fort Collins",
   "tags": [
     {
       "name": "BH.MILL.LT01.PV",
@@ -2449,7 +2450,7 @@
     },
     {
       "name": "CEL.BBT201.XV01.CMD",
-      "desc": "BBT-201 outlet valve (to packaging)",
+      "desc": "BBT-201 outlet valve (to the taps)",
       "type": "binary-read-write",
       "area": "CEL",
       "unit": "BBT201",
@@ -2676,7 +2677,7 @@
     },
     {
       "name": "CEL.BBT202.XV01.CMD",
-      "desc": "BBT-202 outlet valve (to packaging)",
+      "desc": "BBT-202 outlet valve (to the taps)",
       "type": "binary-read-write",
       "area": "CEL",
       "unit": "BBT202",

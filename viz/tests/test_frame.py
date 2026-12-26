@@ -182,6 +182,12 @@ def test_a_dead_battery_of_the_detection_panel_is_flagged() -> None:
     for other in ({"power/bus.ep1.energized": False}, {"building/bas-vent.co2_shutoff_ok": False}):
         texts = [x.text for x in frame(snapshot(**{**trouble, **other})).findings]
         assert not any("battery" in t for t in texts)
+    # A site without a power system of its own publishes no bus. The panel has its supply.
+    no_bus = snapshot(**trouble)
+    del no_bus["power/bus.ep1.energized"]
+    f = frame(no_bus)
+    assert f.cellar.air.ep1_energized is None and len(f.findings) == 1
+    assert "standby battery of the CO2 detection panel is dead" in f.findings[0].text
 
 
 def test_relief_lift_overpressure_and_defeated_inhibit() -> None:
@@ -202,6 +208,17 @@ def test_relief_lift_overpressure_and_defeated_inhibit() -> None:
     assert "FV-101 relief valve lifted" in texts
     assert "above the 15 psig MAWP" in texts
     assert "inhibit is defeated" in texts
+
+
+def test_a_plant_without_a_power_system_is_not_a_plant_with_missing_values() -> None:
+    """The pages take the power scene away only for the first."""
+    values = {k: v for k, v in snapshot().items() if not k.startswith("power/")}
+    missing = frame(values).power
+    assert missing.present and missing.utility_ok is None
+    f = build_frame(
+        values, seq=1, source="t", sim_t_s=0, sim_time=None, sampled_wall_ms=0, has_power=False
+    )
+    assert f.power.present is False and f.findings == []
 
 
 def test_outage_and_operator_view() -> None:

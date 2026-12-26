@@ -11,9 +11,10 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=exec
-# Rendered by the cherrymountain app: CM_FEDERATION_AUTOMATIC.
+# Rendered by the cherrymountain app: CM_FEDERATION_AUTOMATIC, and CM_FEDERATION_ABSENT
+# (the federates that this experiment leaves out, with commas between).
 EnvironmentFile=/etc/default/cm-federation
-ExecStart=/usr/bin/python3 -I /usr/local/bin/cm-federation serve --state /var/lib/cm-federation/state.json --config /etc/cherrymountain/helics.json --automatic ${CM_FEDERATION_AUTOMATIC}
+ExecStart=/usr/bin/python3 -I /usr/local/bin/cm-federation serve --state /var/lib/cm-federation/state.json --config /etc/cherrymountain/helics.json --automatic ${CM_FEDERATION_AUTOMATIC} --absent=${CM_FEDERATION_ABSENT}
 Restart=always
 RestartSec=2
 # The broker that it starts for a new federation stays when this service ends, and

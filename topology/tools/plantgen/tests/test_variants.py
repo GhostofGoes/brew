@@ -700,6 +700,24 @@ def _alarm(data: dict[str, Any], area: str, unit: str, tag: str, kind: str) -> d
         ),
         (lambda d: d["hosts"]["historian"]["interfaces"]["IF0"].update(vlan="OSP"), "unknown VLAN 'OSP'"),
         (lambda d: d["hosts"]["plc-power"]["interfaces"]["IF0"].update(vlan="OSP"), "unknown VLAN 'OSP'"),
+        # A router with no interface there: the hosts of OPS had no way out of it.
+        (
+            lambda d: d["networks"]["OPS"].update(gateway="fw-edge"),
+            "networks.OPS: the gateway fw-edge has no interface on OPS",
+        ),
+        (
+            lambda d: d["variants"]["full"]["helics"]["broker"].update(hostname="sim-ctlx"),
+            "variants.full.helics.broker: unknown host 'sim-ctlx'",
+        ),
+        # These two ended in a traceback that did not name the entry.
+        (
+            lambda d: d["networks"]["DERLINK"].update(subnet="10.20.15.0/2x4"),
+            "networks.DERLINK.subnet",
+        ),
+        (
+            lambda d: d["hosts"]["historian"]["interfaces"]["IF0"].update(ip="10.20.30.11"),
+            "hosts.historian.interfaces.IF0.ip",
+        ),
         (lambda d: d["soh"]["conduits"][0].update(src="hmi-brewhuose"), "unknown host 'hmi-brewhuose'"),
         (lambda d: d["soh"]["conduits"][0].update(dst="scada-fuxxa"), "unknown host 'scada-fuxxa'"),
         (lambda d: d["soh"]["skip_hosts"].append("fw-edgy"), "unknown host 'fw-edgy'"),

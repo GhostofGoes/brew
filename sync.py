@@ -602,10 +602,10 @@ SITE_HEADER: str = """\
 #   {routers}.
 #   The edge also has its WAN side: the `bgp` block and the lines of `config`
 #   that the WAN generator writes from topology/wan/wan.yaml (tools/wangen), with the
-#   ISP links, the default routes, NAT, and the tunnels to the head office.
+#   ISP links, the default routes, NAT, and the tunnels to {far_ends}.
 #   Its ruleset FROM-VPN is for what the tunnels deliver. No interface of the
 #   topology is bound to it: lines of `config` send each tunnel's packets there.
-#   The `vrouter` app must be one that takes `bgp` and `config`
+{names}#   The `vrouter` app must be one that takes `bgp` and `config`
 #   (https://github.com/GhostofGoes/sceptre-phenix/pull/27).
 {mirror}# - soh: the network tests that netcheck computes from the same conduits,
 #   plantgen's soh block, and the checks written by hand: those of `full`
@@ -613,9 +613,11 @@ SITE_HEADER: str = """\
 #   topology/plant/soh/site.yaml.
 #
 {left_out}# This scenario does not have these parts yet:
-# - The conduits to the internet, the vendor, and the utility.
+# - The conduits to the internet, the vendor, and the utility, and the web and mail
+#   traffic of the office PC (the protonuke app).
 # - The conduits to the other sites for process data, logs, time and names, and
 #   engineering.
+# - The scripted runs of `full` (the scorch app).
 {missing}#
 # The tunnels' pre-shared keys are placeholders that the generator derives
 # from the tunnels' names. They are not secrets.
@@ -623,6 +625,10 @@ SITE_HEADER: str = """\
 
 
 #: The lines of the header that not every site has.
+HEADER_NAMES: str = """\
+#   The last lines of `config` make the edge the name server of the site
+#   (tools/netcheck, netcheck.sitegen, name_service).
+"""
 HEADER_MIRROR: str = """\
 # - mirror: the block of topology/phenix-configs/scenario-full.yml with the bridge and
 #   the networks of this site. It feeds {monitor}.
@@ -863,7 +869,12 @@ def site_mirror(derived: Any) -> dict[str, Any] | None:
 
 
 def site_header(
-    s: Site, derived: Any, counts: dict[str, int], apps: set[str], left_out: list[str]
+    s: Site,
+    derived: Any,
+    counts: dict[str, int],
+    apps: set[str],
+    left_out: list[str],
+    name_server: bool,
 ) -> list[str]:
     """The comment at the top of a site's scenario: where its parts come from, and what it
     does not have."""
@@ -884,6 +895,8 @@ def site_header(
         code=s.code,
         rules=sum(counts.values()),
         routers=" and ".join(f"{router} ({count})" for router, count in counts.items()),
+        far_ends="the other sites" if derived.wan.hub else "the head office",
+        names=HEADER_NAMES if name_server else "",
         mirror=HEADER_MIRROR.format(monitor=derived.reference.monitor)
         if MIRROR_APP in apps
         else "",
@@ -914,7 +927,8 @@ def site_scenario(s: Site) -> str:
     agents: set[str] = set((plant_app.get("wazuh") or {}).get("agents") or [])
     checks, left_out = site_checks(s, derived, apps, agents)
     name: str = f"cherrymountain-site-{s.code}"
-    lines: list[str] = site_header(s, derived, counts, apps, left_out)
+    name_server: bool = bool(sitegen.name_service(derived))
+    lines: list[str] = site_header(s, derived, counts, apps, left_out, name_server)
     lines += [
         "apiVersion: phenix.sandia.gov/v2",
         "kind: Scenario",

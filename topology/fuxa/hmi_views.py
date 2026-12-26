@@ -117,9 +117,10 @@ def canvas(name: str, plant: Plant) -> Canvas:
                   devices=plant.devices, owners=plant.owners)
 
 
-def filler_draws(c: Canvas) -> str | None:
-    """The tag that says that beer leaves BBT-202, or None at a site that packages nothing."""
-    return "PKG.FILLER.XV01.CMD" if c.has(AREA_TAG["Packaging"]) else None
+def filler_draws(c: Canvas) -> str:
+    """The tag that says that beer leaves BBT-202: the filler's valve. A site that packages
+    nothing pours its beer all the time, so there it is the tank's own valve."""
+    return "PKG.FILLER.XV01.CMD" if c.has(AREA_TAG["Packaging"]) else "CEL.BBT202.XV01.CMD"
 
 
 def row(c: Canvas, x: float, y: float, caption: str, tag: str, digits: int = 1, unit: str = "",
@@ -202,8 +203,9 @@ def overview(plant: Plant) -> Screen:
         c.number(x + 24, 170, f"CEL.{bbt}.AT01.PV", digits=1, size=11, anchor="middle", bold=False)
         c.flags(x + 8, 244, f"CEL.{bbt}.PT01.PV")
     c.pipe_run([(838, 200), (864, 200)], "beer", 4, flow=filler_draws(c))
-    if c.has(AREA_TAG["Packaging"]):
-        c.arrow(868, 200)
+    c.arrow(868, 200)
+    if not c.has(AREA_TAG["Packaging"]):
+        c.label(874, 204, "to the taps", size=10)
     c.label(446, 300, "°F and °P in a fermenter; level % and CO2 volumes in a bright tank", size=9)
     status(c, 446, 322, "Transfer running", "CEL.XFER.YS01.PV")
     status(c, 590, 322, "Carbonation inhibited", "CEL.SYS.XS01.CO2_INHIBIT")
@@ -313,13 +315,19 @@ def overview(plant: Plant) -> Screen:
     return c.screen(VIEW_ID["Overview"])
 
 
+def _zone(c: Canvas) -> str:
+    """The room that RTU-1 cools, from the description of its temperature: the taproom, or
+    what a site has in its place."""
+    return c.tags["FAC.RTU1.TT01.PV"].label.removesuffix(" zone temperature")
+
+
 def _building_panel(c: Canvas, x: float, y: float) -> None:
     """The building on the Overview: the two room temperatures with their
     setpoints, and what runs. It operates nothing, and it opens the Building
     screen."""
     c.card(x, y, 590, 216, "Building")
     for i, (room, unit, setpoint) in enumerate((
-        ("Taproom", "RTU1", "FAC.RTU1.TIC01.SP"),
+        (_zone(c), "RTU1", "FAC.RTU1.TIC01.SP"),
         ("Cold room", "CR", "FAC.CR.TT01.SP"),
     )):
         rx: float = x + 16 + i * 290
@@ -523,7 +531,7 @@ def brewhouse(plant: Plant) -> Screen:
 
 def cellar(plant: Plant) -> Screen:
     """The cellar: the four fermenters and, where the plant has them, the two
-    bright tanks, with beer moving left to right toward the filler."""
+    bright tanks, with beer moving left to right toward the filler or the taps."""
     c: Canvas = canvas("Cellar", plant)
     whole: bool = c.has("CEL.BBT201.LT01.PV")
     c.title(20, 30, "Cellar")
@@ -557,7 +565,8 @@ def cellar(plant: Plant) -> Screen:
             _bright_tank(c, 812 + j * 196, 110, bbt)
         c.valve(1166, 330, "CEL.BBT202.XV01.CMD")
         c.arrow(1224, 330)
-        c.label(1214, 316, "to the bottle filler", size=10, anchor="end")
+        to: str = "to the bottle filler" if c.has(AREA_TAG["Packaging"]) else "to the taps"
+        c.label(1214, 316, to, size=10, anchor="end")
 
     # Beside the vessels' interlocks the two trends stand over each other.
     boxes: tuple[tuple[float, float, float, float], ...] = (
@@ -1331,11 +1340,11 @@ def building(plant: Plant) -> Screen:
     the building's front end."""
     c: Canvas = canvas("Building", plant)
     c.title(20, 30, "Building")
-    c.label(124, 30, "taproom rooftop unit, cold room, and ventilation", size=12)
+    c.label(124, 30, f"{_zone(c).lower()} rooftop unit, cold room, and ventilation", size=12)
 
-    # -- taproom and RTU-1
+    # -- taproom (or another room) and RTU-1
     c.rect(20, 60, 560, 300, fill=WHITE, stroke=INK, width=3)
-    c.label(34, 84, "TAPROOM", size=11, bold=True)
+    c.label(34, 84, _zone(c).upper(), size=11, bold=True)
     c.number(150, 150, "FAC.RTU1.TT01.PV", digits=1, size=40)
     c.label(154, 150, "°F", size=14)
     c.flags(200, 120, "FAC.RTU1.TT01.PV")
