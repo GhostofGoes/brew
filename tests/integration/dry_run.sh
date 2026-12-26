@@ -18,7 +18,12 @@
 # Needs: docker, network access (ghcr.io, GitHub, PyPI), and the program ZIPs
 # (git lfs pull). About 5 GB of images, and a minute or two for each variant.
 #
-#   tests/integration/dry_run.sh [ci|lite|full ...]
+#   tests/integration/dry_run.sh [ci|lite|full|wan|site-fr|site-ep|site-cs|site-fc ...]
+#
+# With no name, it runs ci, lite, and full. The wan variant and the sites need a phenix
+# whose vrouter app has the `bgp` and `config` keys (GhostofGoes/sceptre-phenix#27). The
+# published image does not have them yet, and it ignores the keys without an error. So
+# name an image that has them in CM_PHENIX_IMAGE.
 #
 # Environment:
 #   CM_PHENIX_IMAGE   phenix image instead of the one that apps/Dockerfile names
@@ -45,6 +50,10 @@ apps_commit="${CM_APPS_COMMIT:-}"
 # variant -> workflow file and branch name, as in USER_GUIDE.md
 declare -A workflow=([ci]=phenix-ci.yml [lite]=phenix-lite.yml [full]=phenix.yml)
 declare -A branch=([ci]=cherrymountain-ci [lite]=cherrymountain-lite [full]=cherrymountain-brewery)
+for v in wan site-fr site-ep site-cs site-fc; do
+  workflow[$v]="phenix-${v}.yml"
+  branch[$v]="cherrymountain-${v}"
+done
 variants=("$@")
 [ "$#" -gt 0 ] || variants=(ci lite full)
 
@@ -59,7 +68,7 @@ die() { echo "[dry-run] FAIL: $*" >&2; exit 1; }
 in_phenix() { docker exec "${phenix}" "$@"; }
 
 for v in "${variants[@]}"; do
-  [ -n "${workflow[$v]:-}" ] || die "unknown variant '$v' (ci, lite, full)"
+  [ -n "${workflow[$v]:-}" ] || die "unknown variant '$v' (${!workflow[*]})"
 done
 [[ ${apps_pin} =~ ^[0-9a-f]{40}$ ]] || die "no commit of sceptre-phenix-apps in prek.toml"
 
@@ -143,7 +152,30 @@ for v in "${variants[@]}"; do
     >"${work}/${v}.log" 2>&1 || { cat "${work}/${v}.log" >&2; die "${v}: the dry-run start failed"; }
   if grep -E ' ERR |\[✗\]' "${work}/${v}.log" >&2; then die "${v}: errors in the dry-run start"; fi
   grep -oE "'[a-z-]+' (user|default) app \([a-z-]+\)" "${work}/${v}.log" | sort | uniq -c | sort -rn | awk '{ n += $1 } END { print "  " n " app stages passed" }'
-  [ "${v}" != ci ] || continue  # the ci slice has no router
+  case "${v}" in
+    ci) continue ;;  # the slice has no router
+    wan)
+      # The speaker of the head office, and of an ISP.
+      router_has wan fr-fw-edge "set protocols bgp system-as 64505"
+      router_has wan shadecast "set protocols bgp system-as "
+      continue
+      ;;
+    site-*)
+      # The edge has its WAN side, and asks the internet's time server. A plant
+      # firewall asks the site's own server.
+      code="${v#site-}"
+      router_has "${v}" "${code}-fw-edge" "set protocols bgp system-as "
+      router_has "${v}" "${code}-fw-edge" "set service ntp server 198.18.110.11 prefer"
+      case "${code}" in
+        fr) router_has "${v}" fr-fw-ot "set service ntp server 10.20.30.13 prefer" ;;
+        ep) router_has "${v}" ep-fw-ot "set service ntp server 10.22.30.13 prefer" ;;
+      esac
+      # From the `config` list. The head office has its default routes from BGP.
+      [ "${code}" = fr ] || router_has "${v}" "${code}-fw-edge" "set protocols failover route 0.0.0.0/0 "
+      router_has "${v}" "${code}-fw-edge" "set vpn ipsec site-to-site peer "
+      continue
+      ;;
+  esac
   # Each router takes the time from its own server: fw-ot from ot-svc, in the plant.
   router_has "${v}" fw-ot "set service ntp server 10.20.30.13 prefer"
   router_has "${v}" fw-edge "set service ntp server 203.0.113.10 prefer"
