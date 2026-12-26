@@ -321,6 +321,37 @@ def test_the_hook_starts_a_broker_that_the_coordinator_can_replace(
     assert federation.with_count(argv, 3)[4] == "-f3"
 
 
+@pytest.mark.parametrize("has_it", [True, False])
+def test_the_hook_passes_the_option_for_a_lost_connection_to_a_broker_that_has_it(
+    ctx: Context, tmp_path: Path, has_it: bool
+) -> None:
+    """The helics app gives it to the single site's broker in the same way. The help text is
+    longer than a pipe holds: with `set -o pipefail`, a grep that stops at the first match
+    would then count as a failure."""
+    option: str = "--disconnect_on_lost_connection"
+    hub: str = ctx.app.sim_ctl.hostname
+    got = by_dst(render.render_broker(ctx, hub, ctx.host_dir(hub)))
+    script: str = got["/etc/phenix/startup/55-cm-helics-broker.sh"].src.read_text(encoding="utf-8")
+    broker: Path = tmp_path / "helics_broker"
+    broker.write_text(
+        f"#!{sys.executable}\nimport sys\n"
+        "if '--help' in sys.argv:\n"
+        f"    print({option if has_it else '--autorestart'!r}, *['--filler text'] * 20000, sep='\\n')\n"
+        "else:\n"
+        "    open(__file__ + '.args', 'w').write('\\n'.join(sys.argv[1:]))\n"
+    )
+    broker.chmod(0o755)
+    settings: Path = got[render.BROKER_SETTINGS].src
+    subprocess.run(
+        ["bash", "-c", script.replace(render.BROKER_SETTINGS, str(settings)) + "wait\n"],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+        check=True,
+        timeout=30,
+    )
+    argv: list[str] = Path(f"{broker}.args").read_text().splitlines()
+    assert argv[argv.index("--autorestart") + 1 :] == ([option] if has_it else [])
+
+
 def test_the_broker_waits_only_for_the_federates_that_the_experiment_runs(
     code: str, ctx: Context
 ) -> None:
