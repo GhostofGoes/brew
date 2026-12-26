@@ -1,4 +1,4 @@
-"""The custom SoH tests of every scenario file can fail.
+"""The custom SoH tests of every scenario file can fail, and a healthy host passes its service checks.
 
 phenix passes a custom test when the output of its script contains
 ``testStdout`` anywhere (phenix, api/soh/util.go, ``customTest``). It does not
@@ -14,25 +14,31 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from conftest import TOPOLOGY
+
+from netcheck import model as m
 
 SCENARIOS: list[Path] = sorted((TOPOLOGY / "phenix-configs").glob("scenario-*.yml"))
 #: What a script prints with a fixed text: the argument of ``echo`` or ``printf``.
 PRINTED: re.Pattern[str] = re.compile(r"""\b(?:echo|printf)\s+("(?:[^"\\]|\\.)*"|'[^']*'|[^\s;|&]+)""")
 
 
-def custom_tests(path: Path) -> list[tuple[str, dict[str, str]]]:
-    doc: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+def checks(path: Path, kind: str) -> list[tuple[str, Any]]:
+    """(host, entry) for each entry of one kind in the soh app of a scenario file."""
+    doc: dict[str, Any] = m.read_yaml(path)
     if doc["kind"] != "Scenario":
         return []
     return [
-        (host, test)
+        (host, entry)
         for app in doc["spec"]["apps"]
         if app["name"] == "soh"
-        for host, tests in (app.get("metadata", {}).get("hostCustomTests") or {}).items()
-        for test in tests
+        for host, entries in (app.get("metadata", {}).get(kind) or {}).items()
+        for entry in entries
     ]
+
+
+def custom_tests(path: Path) -> list[tuple[str, dict[str, str]]]:
+    return checks(path, "hostCustomTests")
 
 
 def false_passes(test: dict[str, str]) -> list[str]:
@@ -65,3 +71,11 @@ def test_no_other_text_of_a_script_contains_the_expected_one(path: Path) -> None
 )
 def test_a_text_that_hides_a_failure_is_found(script: str, want: str, found: list[str]) -> None:
     assert false_passes({"testScript": script, "testStdout": want}) == found
+
+
+@pytest.mark.parametrize("path", SCENARIOS, ids=lambda path: path.stem)
+def test_no_check_waits_for_the_service_that_starts_at_the_first_connection(path: Path) -> None:
+    """Ubuntu 24.04 starts sshd by its socket, so ssh.service is inactive on a host that nobody connected to."""
+    services = checks(path, "hostServices")
+    names = {"ssh", "sshd", "ssh.service", "sshd.service"}
+    assert [(host, service) for host, service in services if service in names] == []

@@ -408,7 +408,7 @@ def test_a_site_has_the_health_checks_of_full_for_the_hosts_that_it_has(code: st
     left: set[str] = {entry.check for entry in SOH_LEFT if code in entry.sites}
     # Nothing is missing without a reason, and no reason is out of date.
     assert {name for _, _, name in absent} == left
-    assert len(wanted) - len(absent) == {"fr": 71, "ep": 33, "cs": 24, "fc": 7}[code]
+    assert len(wanted) - len(absent) == {"fr": 72, "ep": 34, "cs": 25, "fc": 7}[code]
     # A check that is left out is left out on every host.
     assert not {check for check in wanted - absent if check[2] in left}
 
