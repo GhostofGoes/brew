@@ -65,10 +65,10 @@ files, `variant` holds the code of the site.
 
 | Site | Hosts | PLCs | Tags | Files | Copies of injected files |
 |---|---:|---:|---:|---:|---:|
-| `fr` | 39 | 5 | 516 | 29 | 10 |
-| `ep` | 34 | 5 | 516 | 29 | 10 |
-| `cs` | 25 | 4 | 458 | 25 | 7 |
-| `fc` | 18 | 3 | 365 | 22 | 2 |
+| `fr` | 39 | 5 | 588 | 29 | 10 |
+| `ep` | 34 | 5 | 588 | 29 | 10 |
+| `cs` | 25 | 4 | 518 | 25 | 7 |
+| `fc` | 18 | 3 | 421 | 22 | 2 |
 
 The copies are under `injects/` in the directory of the site
 ([The injected files of a site](#the-injected-files-of-a-site)).

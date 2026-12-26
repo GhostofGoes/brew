@@ -282,6 +282,25 @@ def test_the_committed_copies_are_current(code: str, sets: dict[str, SiteSet]) -
         assert bool((root / path).stat().st_mode & 0o111) == text.startswith("#!")
 
 
+def test_the_readme_gives_the_sizes_of_each_site(
+    plant_file: PlantFile, specs: dict[str, sites.SiteSpec], sets: dict[str, SiteSet]
+) -> None:
+    """The table of plantgen's README (The files of a site)."""
+    readme: str = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    wan: dict[str, Any] = sites.load_wan()
+    for code, made in sets.items():
+        hosts = fleet.expand_site(specs[code], plant_file, wan).hosts.values()
+        tags: list[Any] = json.loads(made.files["tags.json"])["tags"]
+        sizes: list[int] = [
+            len(hosts),
+            sum(host.role == "plc" for host in hosts),
+            len(tags),
+            len(made.files) - len(_copies(made)),
+            len(_copies(made)),
+        ]
+        assert f"| `{code}` | {' | '.join(map(str, sizes))} |" in readme, (code, sizes)
+
+
 def test_a_site_copies_what_its_nodes_inject(sets: dict[str, SiteSet]) -> None:
     """The brewpub has one router and no ot-svc, BBMD, or jump host."""
     assert {code: sorted(_copies(made)) for code, made in sets.items()} == {
