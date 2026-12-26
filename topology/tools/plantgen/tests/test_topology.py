@@ -131,10 +131,17 @@ def test_a_file_says_what_it_is_and_what_it_lacks(
         "plant/plant.yaml and plant/sites.yaml",
         "Do not edit.",
         f"rulesets are not here. They are in scenario-site-{code}.yml",
-        "conduits between sites",
+        "and of the conduits between two sites",
+        "The WAN side of the edge is there, too",
         f"the site's\n# own copy, under phenix-injects/fleet/{code}/",
     ):
         assert words in head, words
+    # The scenario beside it names the same missing conduits.
+    scenario = (CONFIGS / f"scenario-site-{code}.yml").read_text(encoding="utf-8")
+    for text in (head, scenario.partition("apiVersion:")[0]):
+        _, _, lacks = text.partition("does not have these parts yet:\n")
+        assert "conduits to the internet, the vendor, and the utility" in lacks
+        assert "WAN side" not in lacks and "between" not in lacks
     doc = yaml.safe_load(texts[code])
     assert (doc["kind"], doc["metadata"]) == (
         "Topology",
@@ -144,6 +151,38 @@ def test_a_file_says_what_it_is_and_what_it_lacks(
     assert (
         "{" not in texts[code].replace("${BRANCH_NAME}", "") and "[" not in texts[code]
     )
+
+
+def test_the_edge_says_what_it_does_at_each_site(
+    nodes: dict[str, dict[str, Node]], texts: dict[str, str]
+) -> None:
+    """The hand-written text has the vendor's DNAT and the utility's IPsec. No
+    site's scenario gives its edge one of them, and every one has the uplinks,
+    the NAT, and the tunnels."""
+    said = {
+        code: nodes[code][f"{code}-fw-edge"]["general"]["description"] for code in CODES
+    }
+    alone = ". The only firewall between the office and the plant"
+    assert said == {
+        "fr": "Internet firewall: uplinks to ShadeCast Cable and Tumbleweed Fiber, "
+        "NAT, and the VPN to the other sites",
+        "ep": "Internet firewall: uplinks to Tumbleweed Fiber and ShadeCast Cable, "
+        "NAT, and the VPN to the head office",
+        "cs": "Internet firewall: uplink to Bristlecone Broadband, "
+        "NAT, and the VPN to the head office" + alone,
+        "fc": "Internet firewall: uplinks to ShadeCast Cable and Marmot Wireless, "
+        "NAT, and the VPN to the head office" + alone,
+    }
+    for code in CODES:
+        body = texts[code].partition("apiVersion:")[2]
+        for words in ("util-rtr", "DNAT", "IPsec match"):
+            assert words not in body, (code, words)
+        scenario = (CONFIGS / f"scenario-site-{code}.yml").read_text(encoding="utf-8")
+        config = scenario.partition("apiVersion:")[2]
+        assert "nat source rule" in config and "vpn ipsec" in config
+        # When a site gets one of the two, the text of its edge must say so.
+        for part in ("nat destination", "51820", "dnat", "util-rtr"):
+            assert part not in config, (code, part)
 
 
 def test_a_firewall_gets_its_rulesets_from_the_sites_scenario(
@@ -419,14 +458,25 @@ def test_front_range_has_todays_nodes_under_its_own_names(
 ) -> None:
     """`fr` keeps the network of the single site. So the rules that build an
     interface, a gateway, a name server, a zone label, and a route give what a
-    person wrote in the three modules, apart from the edge's WAN side."""
+    person wrote in the three modules, apart from the edge's WAN side. Three
+    descriptions differ with it: they name parts that no site has yet."""
     assert [name.removeprefix("fr-") for name in nodes["fr"]] == [
         name for name in today if name not in sites.SHARED_HOSTS
     ]
     for name, node in nodes["fr"].items():
-        source = today[name.removeprefix("fr-")]
+        source = copy.deepcopy(today[name.removeprefix("fr-")])
         plain = _plain(node)
         assert set(plain) == set(source), name
+        # The vendor's DNAT and the utility's IPsec (topology.py, `_description`).
+        texts = [(plain["general"], source["general"])]
+        for entry in zip(
+            plain.get("injections", []), source.get("injections", []), strict=True
+        ):
+            if entry[0]["src"].endswith("/vrouter/cm-vyos-config.sh"):
+                texts.append(entry)
+        for made, wrote in texts:
+            if re.search("DNAT|IPsec", wrote["description"]):
+                assert made.pop("description") != wrote.pop("description"), name
         ours, theirs = plain.pop("network"), dict(source["network"])
         assert plain == {
             key: value for key, value in source.items() if key != "network"

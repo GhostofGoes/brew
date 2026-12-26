@@ -13,7 +13,9 @@ What each field of a node becomes:
   the site does not have is not waited for.
 - `general.description` and the `description` of an injection: prose, so
   `fleet.prose` gives their hostnames the site's prefix. These are the only
-  fields whose text is rewritten.
+  fields whose text is rewritten. Three hand-written texts name a part that no
+  site has yet, and a site has its own (`_description`,
+  `injects.DESCRIPTIONS`).
 - `network.interfaces`: built again from the description: the name, the VLAN
   alias, the address, the mask, and the gateway. `dns` follows the name server
   of the hand-written node (see `_name_server`).
@@ -84,16 +86,17 @@ HEADER: Final[str] = """\
 #
 # The firewall rulesets are not here. They are in scenario-site-{code}.yml,
 # which sync.py writes: the rules of the conduits whose two ends are hosts of
-# this site, as netcheck computes them (tools/netcheck).
+# this site, and of the conduits between two sites, as netcheck computes them
+# (tools/netcheck). The WAN side of the edge is there, too: its default routes,
+# NAT, and the VPN, which the WAN generator writes (tools/wangen).
 #
 # An injected file that holds a name or an address of the plant is the site's
 # own copy, under phenix-injects/fleet/{code}/ (plantgen renders it, and sync.py
 # puts it there).
 #
-# This file is not a finished site. It does not have these parts yet:
-# - The edge's WAN side: its default route, NAT, and the VPN, which the WAN
-#   generator writes (tools/wangen).
-# - The conduits between sites, with their rules.
+# The site is not finished: the header of its scenario names the apps that are
+# missing. The site does not have these parts yet:
+# - The conduits to the internet, the vendor, and the utility, with their rules.
 """
 #: Added to the header of a site that has a jump host, and neither the vendor's
 #: access nor staff accounts.
@@ -112,6 +115,8 @@ STAFF_NOTE: Final[str] = """\
 # office and no other site.
 """
 JUMP_HOST: Final[str] = "dmz-jump"
+#: The WireGuard gateway of the vendor's access, a host of the module `remote`.
+VENDOR_GATEWAY: Final[str] = "dmz-vpn"
 
 
 def file_name(site: SiteSpec) -> str:
@@ -179,9 +184,7 @@ def site_topology(
         missing = sorted(set(doc.hosts) - {site.host(name) for name in hosts})
         if missing:
             raise PlantError(f"no hand-written module has a node for {missing}")
-        made = [
-            _node(site, plant, doc, name, nodes[name], wan=wan) for name in hosts
-        ]
+        made = [_node(site, plant, doc, name, nodes[name], wan=wan) for name in hosts]
         if site.sensor:
             made.append(sensor_node(site, doc))
     except PlantError as exc:
@@ -214,6 +217,9 @@ def _node(
     for described in (general, *node.get("injections", [])):
         if "description" in described:
             described["description"] = stamp(described["description"])
+    own = _description(site, plain, wan)
+    if own is not None:
+        general["description"] = own
     # An injection of a part that only the head office has stays there.
     kept = [
         injection
@@ -221,6 +227,9 @@ def _node(
         if injects.at_site(site, injection["src"])
     ]
     for injection in kept:
+        path = injection["src"].removeprefix(injects.PREFIX)
+        if path in injects.DESCRIPTIONS:
+            injection["description"] = injects.DESCRIPTIONS[path]
         injection["src"] = injects.site_source(site, injection["src"])
     kept += injects.staff_injections(site, plain)
     node.pop("injections", None)
@@ -280,6 +289,30 @@ def _node(
     labels["site"] = site.code
     node["labels"] = labels
     return node
+
+
+def _description(site: SiteSpec, plain: str, wan: dict[str, Any]) -> str | None:
+    """What the host `plain` is at the site, where the hand-written text is wrong.
+
+    The single site's edge forwards the vendor's WireGuard to `dmz-vpn` and has
+    the utility's IPsec. No site's edge does one of them yet. It has the WAN
+    side that the scenario gives it: the uplinks, NAT, and the tunnels. When a
+    site gets one of the two parts, its text must name it.
+    """
+    edge = site.host(sites.EDGE)
+    if plain == VENDOR_GATEWAY:
+        return f"WireGuard gateway of the vendor ({edge} does not forward to it yet)"
+    if plain != sites.EDGE:
+        return None
+    titles = {router["name"]: router["title"] for router in wan["routers"]}
+    isps = " and ".join(titles[uplink.isp] for uplink in site.uplinks)
+    uplinks = "uplink" if len(site.uplinks) == 1 else "uplinks"
+    hub = wan["head_office"]["router"] == edge
+    far = "the other sites" if hub else "the head office"
+    text = f"Internet firewall: {uplinks} to {isps}, NAT, and the VPN to {far}"
+    if site.one_firewall:
+        text += ". The only firewall between the office and the plant"
+    return text
 
 
 def _zone(site: SiteSpec, vlan: str) -> str:

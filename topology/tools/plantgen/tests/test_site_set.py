@@ -818,7 +818,12 @@ def test_a_sites_script_has_no_step_of_the_edges_wan_side(
     assert all(words in hand_written for words in UTILITY_STEP)
     assert 'try set firewall ipv4 name "$ruleset" default-log' in script
     assert 'try set system syslog remote "$WAZUH" facility all level warning' in script
+    # The header does not promise the step, and says why it is not there.
     assert script.count("# Left out of this copy: ") == 1
+    assert "It needs the utility's IPsec at the edge, which no site has yet." in script
+    assert "an IPsec policy match on the utility DNP3 rule" in hand_written
+    assert "an IPsec policy match" not in script
+    assert "192.0.2.10" not in script
     assert "leave 0\n" in script and script.rstrip().endswith("leave 0")
 
 
