@@ -153,7 +153,8 @@ def _tag_base(t: Tag) -> dict[str, Any]:
 
 
 def tags_doc(plant: Plant, alloc: Allocation) -> dict[str, Any]:
-    """Expanded tag database, including generated alarm bits."""
+    """Expanded tag database, including generated alarm bits. A site's also has the
+    site's name, which the FUXA builder puts in the header of its screens."""
     tags = []
     for t in plant.tags:
         d = _tag_base(t)
@@ -182,7 +183,8 @@ def tags_doc(plant: Plant, alloc: Allocation) -> dict[str, Any]:
         if t.alarms:
             d["alarms"] = [a.name for a in t.alarms]
         tags.append(d)
-    return {"generator": GENERATOR, "variant": plant.variant, "tags": tags}
+    name = {} if plant.site_name is None else {"site_name": plant.site_name}
+    return {"generator": GENERATOR, "variant": plant.variant, **name, "tags": tags}
 
 
 class RegisterRow(BaseModel):

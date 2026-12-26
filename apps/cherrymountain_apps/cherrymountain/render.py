@@ -639,7 +639,7 @@ def render_fuxa(ctx: Context, hostname: str, md: FuxaHost) -> list[Injection]:
                 # cm-fuxa-provision requires each of these after the import.
                 "FUXA_EXPECT_DEVICES": " ".join(expect),
                 # 66-fuxa-brand.sh writes it into the client's index.html.
-                "FUXA_TITLE": brand.FUXA_TITLES[md.role],
+                "FUXA_TITLE": ctx.sources.titled(brand.FUXA_TITLES[md.role]),
             }
         ),
         private=True,
@@ -1120,7 +1120,7 @@ def grafana_dashboard(ctx: Context) -> dict[str, Any]:
     )
     return {
         "uid": "cm-plant",
-        "title": "CherryMountain plant",
+        "title": ctx.sources.titled("CherryMountain plant"),
         "tags": ["cherrymountain"],
         "timezone": "browser",
         "schemaVersion": 39,
@@ -1170,7 +1170,7 @@ def ground_truth_dashboard(ctx: Context) -> dict[str, Any]:
     }
     return {
         "uid": "cm-ground-truth",
-        "title": "CherryMountain ground truth",
+        "title": ctx.sources.titled("CherryMountain ground truth"),
         "schemaVersion": 39,
         "time": {"from": "now-24h", "to": "now+24h"},
         "refresh": "30s",

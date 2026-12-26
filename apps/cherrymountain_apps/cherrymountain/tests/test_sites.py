@@ -61,6 +61,13 @@ FUXA: Final[dict[str, list[str]]] = {
     "cs": ["scada-fuxa", "bas-fuxa"],
     "fc": ["scada-fuxa"],
 }
+#: The short name of each site (plant/sites.yaml, `title` up to the colon).
+NAMES: Final[dict[str, str]] = {
+    "fr": "Front Range",
+    "ep": "Eastern Plains",
+    "cs": "Colorado Springs",
+    "fc": "Fort Collins",
+}
 JUMP_HOST: Final[set[str]] = {"fr", "ep"}
 WORKSTATION: Final[set[str]] = {"fr", "ep", "cs"}
 WAZUH: Final[set[str]] = {"fr"}
@@ -400,6 +407,33 @@ def test_the_fuxa_project_of_a_site_reads_the_sites_devices(
             assert render.kiosk_url(ctx, md).startswith(
                 f"http://{ctx.ip(scada, md.interface)}:"
             ), name
+
+
+def test_the_titles_of_each_site_name_the_site(
+    code: str, plan: dict[str, list[Injection]], tmp_path: Path
+) -> None:
+    """The white cell can have the same page of several sites open. FUXA's title goes
+    through the script that sets it, which refuses most punctuation."""
+    name: str = NAMES[code]
+    script: Path = ROOT / "phenix-injects" / "fuxa" / "66-fuxa-brand.sh"
+    index: Path = tmp_path / "index.html"
+    for host in FUXA[code]:
+        title: str = env(by_dst(plan[f"{code}-{host}"])["/etc/default/cm-fuxa"].src)["FUXA_TITLE"]
+        assert title == f"CherryMountain Brewery {host.split('-')[0].upper()} - {name}"
+        index.write_text("<title>FUXA</title>\n")
+        subprocess.run(
+            ["bash", str(script)],
+            env={"PATH": "/usr/bin:/bin", "FUXA_INDEX": str(index), "FUXA_TITLE": title},
+            check=True,
+            timeout=30,
+        )
+        assert index.read_text() == f"<title>{title}</title>\n"
+    plant: Any = dashboard(plan, f"{code}-historian", "cm-plant")
+    truth: Any = dashboard(plan, f"{code}-sim-ctl", "cm-ground-truth")
+    assert (plant["title"], truth["title"]) == (
+        f"CherryMountain plant - {name}",
+        f"CherryMountain ground truth - {name}",
+    )
 
 
 def dashboard(plan: dict[str, list[Injection]], host: str, name: str) -> Any:

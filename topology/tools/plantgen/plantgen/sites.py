@@ -59,6 +59,9 @@ MAX_STAFF: Final[int] = 8
 #: The routers of plant.yaml. A network that only routers are on is not a network
 #: of the site.
 ROUTERS: Final[frozenset[str]] = frozenset({"fw-edge", "fw-ot", "isp-rtr", "util-rtr"})
+#: What the short name of a site can hold. It goes into FUXA's page title, and
+#: 66-fuxa-brand.sh (phenix-injects/fuxa) stops at any other character.
+SHORT_NAME: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*")
 
 
 class _Entry(BaseModel):
@@ -124,6 +127,11 @@ class SiteSpec(_Entry):
     #: HELICS key -> its value at this site, for an input whose publisher the site
     #: does not have. `plantgen.fleet` refuses any other key.
     input_defaults: dict[str, float] = Field(default_factory=dict)
+
+    @property
+    def name(self) -> str:
+        """The site's short name, which its screens show: `title` up to the colon."""
+        return self.title.split(":", maxsplit=1)[0].strip()
 
     @property
     def one_firewall(self) -> bool:
@@ -218,6 +226,7 @@ def check(
     for label, values in (
         ("code", [site.code for site in sites]),
         ("index", [site.index for site in sites]),
+        ("name", [site.name for site in sites]),
     ):
         if len(set(values)) != len(values):
             raise PlantError(f"sites: a site {label} is used twice: {values}")
@@ -236,6 +245,11 @@ def check(
     module_hosts = {host for hosts in MODULES.values() for host in hosts}
     for site in sites:
         where = f"site {site.code}"
+        if not SHORT_NAME.fullmatch(site.name):
+            raise PlantError(
+                f"{where}: the title starts with the short name {site.name!r}, which "
+                "can have only letters, digits, spaces, dots, dashes, and underscores"
+            )
         _known(where, "modules", site.modules, set(MODULES))
         _known(where, "extra_hosts", site.extra_hosts, module_hosts)
         _known(where, "drop_areas", site.drop_areas, areas)

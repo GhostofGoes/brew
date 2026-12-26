@@ -42,6 +42,13 @@ def test_the_four_sites_load_and_fit_plant_yaml_and_wan_yaml(
     counts = {code: len(site.hosts(plant)) for code, site in fleet.items()}
     assert counts == {"fr": 39, "ep": 34, "cs": 25, "fc": 18}
     assert [site.sensor for site in fleet.values()] == [False, True, True, True]
+    # What the site's screens show.
+    assert [site.name for site in fleet.values()] == [
+        "Front Range",
+        "Eastern Plains",
+        "Colorado Springs",
+        "Fort Collins",
+    ]
 
 
 def test_sites_yaml_equals_the_spikes_profiles(
@@ -228,6 +235,14 @@ def _cell_of_absent_plc(doc: dict[str, Any]) -> None:
         (_outside_block, "is in no block that wan.yaml gives ep-fw-edge"),
         (_wrong_lan, "wan.yaml puts its host on FC-PLANT"),
         (lambda doc: _site(doc, "cs").update(color="red"), "sites.yaml"),
+        (
+            lambda doc: _site(doc, "fc").update(title="Fort Collins, a brewpub"),
+            "short name 'Fort Collins, a brewpub'",
+        ),
+        (
+            lambda doc: _site(doc, "fc").update(title="Front Range: brewpub"),
+            "a site name is used twice",
+        ),
         (
             lambda doc: _site(doc, "ep")["staff"].append(
                 {"account": "ep-maint", "title": "Again"}

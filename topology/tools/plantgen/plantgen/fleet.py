@@ -109,7 +109,7 @@ def expand_site(site: SiteSpec, plant: PlantFile, wan: dict[str, Any]) -> Plant:
         expanded = expand(doc, site.code)
     except PlantError as exc:
         raise PlantError(f"site {site.code}: {exc}") from exc
-    return expanded.model_copy(update={"site": site.code})
+    return expanded.model_copy(update={"site": site.code, "site_name": site.name})
 
 
 def _variant(site: SiteSpec, doc: PlantFile) -> VariantSpec:

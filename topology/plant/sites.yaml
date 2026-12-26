@@ -14,6 +14,10 @@
 #              moves by it: 10.20.0.0/16 is 10.22.0.0/16 at site 2. MGMT moves the
 #              same way. The VLAN IDs of a site are the hundred of its index plus
 #              one, and 500 and up belong to the WAN, so the plan holds four sites.
+# title:       the site's short name, a colon, and what the site is. The short name
+#              is on the site's SCADA and Grafana screens and in FUXA's page title,
+#              which takes only letters, digits, spaces, dots, dashes, and
+#              underscores.
 # modules:     the parts of the single-site range that only the head office has
 #              (`soc`: malcolm, wazuh, soc-analyst, soc-purple. `remote`:
 #              dmz-vpn, dmz-jump). The files of the vendor's access go only to a

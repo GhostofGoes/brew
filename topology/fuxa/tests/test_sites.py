@@ -374,6 +374,20 @@ def test_a_sites_project_names_only_the_sites_hosts(
         assert not [m for _where, text in strings(config) for m in hostname.finditer(text)]
 
 
+def test_the_header_of_each_site_names_the_site(
+    projects: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """The SCADA of two sites looks the same, and a command can go to the wrong brewery.
+    A plant that is no site of the fleet keeps the plain name (test_brand.py)."""
+    names: dict[str, str] = {
+        "fr": "Front Range", "ep": "Eastern Plains", "cs": "Colorado Springs", "fc": "Fort Collins",
+    }
+    for code, host in SITE_JOBS:
+        header: dict[str, Any] = projects[(code, host)]["hmi"]["layout"]["header"]
+        (label,) = header["items"]
+        assert header["title"] == label["property"]["text"] == f"CherryMountain Brewery - {names[code]}"
+
+
 def test_a_caption_names_a_controller_as_the_site_does(
     projects: dict[tuple[str, str], dict[str, Any]],
 ) -> None:

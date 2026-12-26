@@ -832,6 +832,8 @@ class Plant(BaseModel):
     #: The code of the site when the plant is a site of the fleet
     #: (plantgen.fleet), else None.
     site: str | None = None
+    #: The site's short name for its screens (`SiteSpec.name`), else None.
+    site_name: str | None = None
 
     @property
     def alarms(self) -> list[Alarm]:
