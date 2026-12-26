@@ -222,11 +222,12 @@ Two things differ from the `wan` variant, and at `fc` a third one:
   of `config` start VyOS's name service there. It listens on the address of
   the router on `FC-PLANT` and answers only that network. It knows the names
   that an `ot-svc` has in `plant.hosts`, with the domain and without it. For
-  each other name, the host gets an error at once. One SoH test asks for a
-  name. phenix commits all lines of a router together, so a line that VyOS
-  refuses also stops the firewall rules. The line
-  `recursion-exclude-address` needs a VyOS image of September 2026 or later.
-  No VyOS router committed these lines yet.
+  each other name, the host gets an error at once. PowerDNS Recursor 5.4, the
+  program behind the service, did both in a container with the settings that
+  VyOS writes from these lines. One SoH test asks for a name. phenix commits
+  all lines of a router together, so a line that VyOS refuses also stops the
+  firewall rules. The lines `recursion-exclude-address` need a VyOS image of
+  September 2026 or later. No VyOS router committed these lines yet.
 
 `FROM-VPN` drops by default. Its rules are the rows of `fleet.py` whose
 destination is at the site. At the head office, all five tunnels share the

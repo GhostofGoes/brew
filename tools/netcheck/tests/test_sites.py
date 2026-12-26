@@ -803,6 +803,7 @@ def test_the_pub_asks_its_router_for_names(derived: dict[str, site.Site]) -> Non
         "set service dns forwarding listen-address 10.21.10.1",
         "set service dns forwarding allow-from 10.21.10.0/24",
         "set service dns forwarding recursion-exclude-address 0.0.0.0/0",
+        "set service dns forwarding recursion-exclude-address ::/0",
     ]
     plant: str = f"{name} fc-plc-brewhouse"
     for want in (

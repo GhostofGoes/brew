@@ -55,6 +55,9 @@ fi
 """
 #: The domain of the names of a site, as its zone file has it.
 DOMAIN: str = conduits.DNS_PROBE_NAME.partition(".")[2]
+#: The servers that a router's name service must not ask: all of them. VyOS has
+#: the setting for it since August 2026.
+NOT_ASKED: tuple[str, ...] = ("0.0.0.0/0", "::/0")
 
 
 def file_name(code: str) -> str:
@@ -268,10 +271,10 @@ def name_service(site: Site) -> dict[str, list[str]]:
 
     It listens only on the address that the hosts name and answers only their
     network, because the edge has addresses on the ISPs' networks too. It passes
-    no question on. Without the line for that, it would ask the root servers of
-    the internet for every other name, and the host would wait. The lines were
-    read in the vyos-1x source (branch ``rolling``, commit ``f1789c0d``). That
-    line is in VyOS since August 2026."""
+    no question on (``NOT_ASKED``). Otherwise it would ask the root servers of the
+    internet, over IPv4 and IPv6, for every other name, and the host would wait.
+    The lines were read in the vyos-1x source (branch ``rolling``, commit
+    ``f1789c0d``)."""
     serve: str = "set service dns forwarding"
     lines: dict[str, list[str]] = {}
     for (router, address), askers in name_askers(site).items():
@@ -288,7 +291,7 @@ def name_service(site: Site) -> dict[str, list[str]]:
             entry: str = f"set system static-host-mapping host-name {name}.{DOMAIN}"
             names += [f"{entry} inet {nic.ip}", f"{entry} alias {name}"]
     return {
-        router: [*mine, f"{serve} recursion-exclude-address 0.0.0.0/0", *names]
+        router: [*mine, *(f"{serve} recursion-exclude-address {net}" for net in NOT_ASKED), *names]
         for router, mine in lines.items()
     }
 
