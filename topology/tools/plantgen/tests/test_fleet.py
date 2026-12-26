@@ -934,19 +934,36 @@ def test_an_alarm_sends_nobody_to_a_host_that_the_site_does_not_have(
         assert not names, alarm["name"]
 
 
+@pytest.mark.parametrize("inline", [False, True], ids=["rationale", "alarm"])
 def test_an_alarm_text_that_names_a_host_the_site_lacks_is_refused(
     whole_plant: dict[str, Any],
     specs: dict[str, sites.SiteSpec],
     wan: dict[str, Any],
+    inline: bool,
 ) -> None:
+    """The texts of an alarm are in `alarm_rationale`, or with the alarm itself."""
     data = _changed(whole_plant)
-    rationale = data["alarm_rationale"]["steam-pressure-low"]
-    rationale["action"] = "Wait: plc-power closes the feeder again"
+    text = data["alarm_rationale"]["steam-pressure-low"]
+    name = "steam-pressure-low"
+    if inline:
+        name, alarm = next(
+            (f"{unit['id']}.{tag['id']}", alarm)
+            for area in data["areas"]
+            for unit in area["units"]
+            for tag in unit["tags"]
+            for alarm in tag.get("alarms", [])
+            if alarm.get("rationale") == "steam-pressure-low"
+        )
+        del alarm["rationale"]
+        text = alarm | text
+        alarm.update(text)
+        text = alarm
+    text["action"] = "Wait: plc-power closes the feeder again"
     plant = PlantFile.model_validate(data)
     assert fleet.site_plant(specs["ep"], plant, wan).alarm_rationale
     with pytest.raises(
         PlantError,
-        match=r"site cs: the action of alarm steam-pressure-low names plc-power, "
+        match=rf"site cs: the action of alarm {re.escape(name)} names plc-power, "
         "which the site does not have",
     ):
         fleet.site_plant(specs["cs"], plant, wan)
