@@ -2,7 +2,8 @@
 
 `build_project.py` builds every FUXA project of the range from plantgen's tag
 lists and alarm list. This file describes the ci project first, then
-[the full and lite projects](#the-full-and-lite-projects), the
+[the full and lite projects](#the-full-and-lite-projects),
+[the projects of the sites](#the-projects-of-the-sites) of the fleet, the
 [process graphics](#the-process-graphics) every project has, and the
 [brewhouse batch engine](#the-brewhouse-batch-engine) on scada-fuxa.
 
@@ -104,14 +105,13 @@ projects at pre-start, so these files are for review and for the `--check`.
 
 ## The projects of the sites
 
-`build_project.py --all` also writes `fleet/<code>/`. This directory holds one
-project for each FUXA host of each site of the fleet. A site is the plant with
-parts left out and with its own hostnames
-([plantgen README](../tools/plantgen/README.md#sites)). `--check` covers these
-projects, too.
+`build_project.py --all` also writes `fleet/<code>/`: one project for each FUXA
+host of each site of the fleet. A site is the plant with parts left out and with
+its own hostnames ([plantgen README](../tools/plantgen/README.md#sites)).
+`--check` covers these projects too.
 
 ```shell
-python3 -I build_project.py --site fc          # the SCADA host of one site
+python3 -I build_project.py --site fc                      # the SCADA host of one site
 python3 -I build_project.py --site cs --host cs-bas-fuxa
 ```
 
@@ -120,46 +120,43 @@ python3 -I build_project.py --site cs --host cs-bas-fuxa
 | `fr` | `fr-scada-fuxa`, `fr-bas-fuxa` | The screens of the whole plant |
 | `ep` | `ep-scada-fuxa`, `ep-bas-fuxa` | The screens of the whole plant |
 | `cs` | `cs-scada-fuxa`, `cs-bas-fuxa` | No Power screen |
-| `fc` | `fc-scada-fuxa` | No Packaging screen and no Power screen. It has the Building screen |
+| `fc` | `fc-scada-fuxa` | No Packaging and no Power screen, and it has the Building screen |
 
-The builder reads the plantgen output of the site,
-`plant/generated/fleet/<code>/`. It knows no hostname:
+The builder reads the plantgen output of the site
+(`topology/plant/generated/fleet/<code>/`) and knows no hostname:
 
-- A FUXA host is a tag list in that directory. The default host is the first
-  host that reads a PLC.
-- A device is a PLC or the BACnet client by its type. The name of its points
-  table comes from the area of its tags (`BH` gives "Brewhouse points").
-- A caption or an alarm text that names a controller takes the name from
-  `tags.json`. At `cs`, a caption says `cs-plc-cellar`.
-- The batch engine goes to the host that reads the state tag of the brewhouse
-  PLC.
+- **Hosts.** A FUXA host is a tag list in that directory. The default host is the
+  first one that reads a PLC.
+- **Devices.** A device is a PLC or the BACnet client by its type. Its points table
+  takes its name from the area of its tags (`BH` gives "Brewhouse points").
+- **Names in texts.** A caption or an alarm text that names a controller takes the
+  name from `tags.json`: at `cs`, a caption says `cs-plc-cellar`.
+- **The batch engine** goes to the host that reads the state tag of the brewhouse
+  PLC. It reads and writes tags of the brewhouse and the cellar PLC only, so a site
+  without packaging or power runs the same script. The tests run two engine
+  scenarios on the project of each site.
+- **Screens.** They follow the tags of the host. A host that reads the brewhouse
+  gets the Overview, with one panel for each area that its tags cover, and the
+  screen of each of those areas. A host that reads the building controllers gets
+  the Building screen.
+- **`fc` has no building front end.** Its one SCADA host reads and writes every
+  point of the building, so it has both sets of screens, and on its Overview a
+  Building panel has the place of the Power panel. Its BACnet device has a
+  `broadcastAddress`, as that of `bas-fuxa` has: the controllers are on the network
+  of the SCADA host, and the site has no BBMD. plantgen sets the value (`fuxa_doc`
+  in `render.py`).
 
-The screens follow the tags of the host:
+A test walks every project and checks that each tag, view, chart, and device that
+the project uses is in it.
 
-- A host that reads the brewhouse gets the Overview and one screen for each
-  area that its tags cover. The Overview has one panel for each such area.
-- A host that reads the building controllers gets the Building screen.
-- `fc` has no building front end. Its one SCADA host reads all of the points
-  of the building and writes them, so it has both sets of screens. On its
-  Overview, a Building panel has the place of the Power panel.
-- At `fc`, the BACnet device has a `broadcastAddress`, as the device of
-  `bas-fuxa` has. The controllers are on the network of the SCADA host, and
-  the site has no BBMD. plantgen sets this value (`render.py`, `fuxa_doc`).
+The cherrymountain app builds the project of a site at pre-start, as it does for
+the full and lite projects. Two things are not done:
 
-The batch engine reads and writes tags of the brewhouse PLC and of the cellar
-PLC only. Thus a site without packaging or power runs the same script. The
-tests run two engine scenarios on the project of each site.
-
-A test walks every project. It makes sure that each tag, view, chart, and
-device that the project uses is in the project.
-
-These parts are not done:
-
-- The cherrymountain app and `sync.py` do not use the projects of the sites.
-- The comments in `batch_engine.js` still say `scada-fuxa` and `plc-cellar`.
-  A change there changes the bytes of the full and lite projects.
-- The CO2 screen of `fc` shows a sensor at the filler, and `fc` has no
-  filler. The building controller still has that point.
+- The comments in `batch_engine.js` say `scada-fuxa` and `plc-cellar` for every
+  site. The script is in the full and lite projects too, so a change there changes
+  those.
+- The Cellar CO2 screen of `fc` shows a sensor at the filler, and `fc` has no
+  filler. Its building controller still has that point.
 
 ## The process graphics
 
