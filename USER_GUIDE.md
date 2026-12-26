@@ -258,7 +258,7 @@ Facts about the published images:
 
 - Tags: `latest` is the newest build from `main`. Each build also has the
   first seven characters of its commit as a tag. A build from a different
-  branch has the name of the branch as a tag, for example `feat-multisite`.
+  branch has the name of that branch as a tag (`<name>.qc2:<branch>`).
   Pull the tag of the branch that you cloned in step 3.
 - Monthly rebuild: the workflow builds every image again one time each month.
   A rebuild gets the current `miniccc`, the current VyOS rolling release, and

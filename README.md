@@ -185,9 +185,8 @@ needs from here. The repository holds these parts:
 
 | Branch | Contents |
 |---|---|
-| `main` | The single-site range, in its ci, lite, and full variants |
-| [`feat-multisite`](https://github.com/GhostofGoes/brew/tree/feat-multisite) | `main` and the multi-site variant: four breweries and a head office, which a VPN over a mock internet joins. It is in progress, and [docs/multisite/PLANS.md](docs/multisite/PLANS.md) has the plan |
-| [`feat-luanti-world`](https://github.com/GhostofGoes/brew/tree/feat-luanti-world) | `feat-multisite` and a spike: a [Luanti](https://www.luanti.org/) world that follows the frames of cm-viz (`spikes/luanti-world/`) |
+| `main` | The single-site range, in its ci, lite, and full variants, and the parts of the multi-site variant that exist: four breweries and a head office, which a VPN over a mock internet joins. The multi-site variant is in progress, and [docs/multisite/PLANS.md](docs/multisite/PLANS.md) has the plan |
+| [`feat-luanti-world`](https://github.com/GhostofGoes/brew/tree/feat-luanti-world) | The range and its multi-site variant, and a [Luanti](https://www.luanti.org/) world that follows the frames of cm-viz (`luanti/`, and the spike before it in `spikes/luanti-world/`) |
 
 ### Companion repositories
 
@@ -1394,8 +1393,8 @@ CM_PHENIX_IMAGE=<image> tests/integration/dry_run.sh wan site-fr site-ep site-cs
 - **shell:** shellcheck at style level on scripts, including extensionless
   ones, and on the shell embedded in `images/*.yml`.
 - **Python:** `ruff check` on the packages whose `pyproject.toml` configures it
-  (`apps/`, `sim/`, `viz/`, `tools/netcheck`, and plantgen), and `ty` checks the types
-  of all Python but the spikes (`ty.toml`).
+  (`apps/`, `sim/`, `viz/`, `tools/netcheck`, `tools/wangen`, and plantgen), and `ty`
+  checks the types of all Python but the spikes (`ty.toml`).
 - **YAML:** block style for phenix YAML. Only empty `{}` and `[]` may use flow
   syntax. JSON that phenix injects verbatim is exempt.
 - **Docker and desktop files:** hadolint, dclint, and `desktop-file-validate`
