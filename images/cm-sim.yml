@@ -77,8 +77,8 @@ spec:
       # tree, and federates of an older sim/ stop at their first step on names they do
       # not know (cellar and packaging did, with the commit before this). Move CM_REF
       # after a change to a pyproject.toml too; the READMEs and tests need no move.
-      CM_REF=0331c160e8f169b2e525eed79eef1eba8823173f
-      CM_SIM_TREE=f9d45ec89371bc49c9abba5cebde97074a55e9aa
+      CM_REF=6b21505f2fb40b4f107bf56b8d8090ecec03f09f
+      CM_SIM_TREE=4d505ab2986802aa257747a69ff3e25f2986384d
       CM_VIZ_TREE=1fb7509c1e377cfdb688346cdd0a0b2f4d033ba0
       HELICS_VERSION=3.6.1
       WEBSOCKETS_VERSION=17.4
