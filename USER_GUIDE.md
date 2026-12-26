@@ -1566,8 +1566,8 @@ has the full list.
 - The time limits of the batch engine are estimates. If a healthy phase is
   held for "phase timed out", press **Restart**, and tell us which phase.
 - The multi-site parts have two more limits:
-  - No edge router filters the packets that are addressed to the router
-    itself on its ISP links. The rulesets filter only what a router forwards.
+  - Each edge router has a filter for the packets that are addressed to the
+    router itself on its ISP links. That filter passed no test on a VM yet.
   - The account `sensor`, which the sensors of the sites use at Malcolm, can
     also sign in to the web pages of Malcolm. The basic authentication of
     Malcolm has no roles.

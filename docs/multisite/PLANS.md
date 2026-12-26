@@ -1035,12 +1035,22 @@ settings. No part ran on a VM, and no Malcolm started with these settings:
   `FC-PLANT`. It gives no answer for the names of the other sites, because no
   row lets a site's name server ask the one of `fr` yet. No VyOS router
   committed these lines yet.
-- A known gap (2026-11-29): no edge filters the packets that are addressed
-  to the edge itself on its ISP links. The rulesets filter only what an edge
-  forwards, and at the head office the source filter covers only the
-  tunnels. A filter for those packets is not built yet. Such a filter accepts
-  IKE and ESP, BGP from the ISP of the link, and ICMP, and drops all other
-  packets.
+- A filter for the packets that come in on an ISP link and are addressed to
+  the edge itself (2026-12-26). The rulesets filter only what an edge
+  forwards, and at the head office the source filter covers only the tunnels.
+  The WAN generator writes this filter for each edge. It accepts, in this
+  order:
+  1. The answers to what the edge itself sent.
+  2. ICMP.
+  3. IKE and ESP from the far ends of the edge's tunnels.
+  4. BGP and BFD from the address of the ISP, on a link that has them. Only
+     the head office has such links.
+
+  It drops and logs all other packets. The filter passed no test on a VM yet:
+  the job `wan-bgp-vyos` commits it and checks it
+  ([7.4](#74-wan-bgp-on-vyos-routers)), and that job did not run since. `fr`
+  needs one more accept when the router of the utility gets its IPsec tunnel
+  to the edge.
 
 These parts do not exist yet:
 

@@ -3131,7 +3131,10 @@ default drop through the static routes, NAT, IPsec, and these rulesets
   from ot-svc, and the other three from inet-traffic.
 - **Router-local traffic is unfiltered.** The rendered rulesets filter only the
   `forward` chain, so traffic to a router's own address (IKE, SSH, the routers'
-  own NTP and syslog) is not filtered. `netcheck` reports it as `local`.
+  own NTP and syslog) is not filtered. `netcheck` reports it as `local`. The
+  multi-site variants differ at one place: the edge router of a site filters what
+  its ISP links bring to the router itself
+  ([PLANS.md 4.6](multisite/PLANS.md#46-what-the-head-office-does)).
 - **Unverified until a VM run:** that VyOS accepts the rulesets, the post-boot
   script (that the programs behind VyOS's `set`, `delete`, and `commit` take its
   paths: the syslog target, `default-log`, and the IPsec match on the utility rule),

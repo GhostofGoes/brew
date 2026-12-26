@@ -582,9 +582,9 @@ What is left:
   mirror for each sensor, the State of Health checks that need these two and the Wazuh
   agents of the other sites, and the detections that need the four sites at once, such
   as the BACnet alert for `fc`.
-- A filter for the packets that are addressed to an edge router itself on its ISP
-  links: it would take IKE and ESP, BGP from the ISP of the link, and ICMP, and drop
-  the rest.
+- A run of the workflow job `wan-bgp-vyos`, before anybody relies on the filter that each
+  edge router has on its ISP links. The job checks that filter, and it passed no test on
+  a VM yet.
 - A role at Malcolm for the account of the sensors, which can sign in to the web pages
   too. Malcolm's basic authentication has no roles.
 - One decision: how the company is licensed (D20), which decides what `fc` is in law.

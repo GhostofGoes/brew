@@ -455,8 +455,9 @@ Each tunnel leaves through its own uplink.
 
 A host at the site reaches a host at the head office through the primary
 tunnel. The edge of the site announces a network of another site, and the
-head office does not take it. Then the faults run, each with a ping five
-times a second:
+head office does not take it. Each edge refuses what its ISP links must not
+bring, and the tunnels, BGP, and BFD come back after a clear. Then the faults
+run, each with a ping five times a second:
 
 - ShadeCast is silent toward the site.
 - ShadeCast is silent toward the head office.
@@ -506,6 +507,17 @@ times a second:
     gives it again after the repair.
 - [x] Since run 40, a run also crashes the edge of the head office: a reboot
       with no shutdown.
+- [ ] No run had the filter on the ISP links yet. The generator writes it, the
+      two edges commit it, and the job has these checks for it:
+  - Each edge refuses and logs what its ISP links must not bring: BGP from an
+    address with no session, BFD from a router that is not on the link, and
+    the port of the tunnels from an address with no tunnel. The same routers
+    get an answer to a ping.
+  - Each ISP can open a BGP session to the head office.
+  - Both edges forget every connection, the site resets its tunnels, and the
+    head office resets its BGP sessions. The tunnels, BGP, and BFD come back.
+  - The log of the filter has no packet of a tunnel, and none of an ISP's BGP
+    and BFD.
 
 ### Result on VyOS
 
