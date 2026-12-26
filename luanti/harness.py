@@ -24,6 +24,7 @@ import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 from cherrymountain_sim.simctl import EVENT_TARGETS, EventRequest
 from cherrymountain_viz.scenarios import SCENARIOS, Step
@@ -43,10 +44,17 @@ class HarnessSource(LocalSource):
     queue, and ``advance_to`` moves the queue into ``steps`` before it steps.
     """
 
-    def __init__(self, *args: object, **kwargs: object) -> None:
+    def __init__(
+        self,
+        config: Path,
+        *,
+        speed: float = 1.0,
+        scenario: str = "none",
+        fast_forward_s: float = 0.0,
+    ) -> None:
         # Before LocalSource.__init__, which may already advance (fast forward).
         self.pending: queue.SimpleQueue[Step] = queue.SimpleQueue()
-        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        super().__init__(config, speed=speed, scenario=scenario, fast_forward_s=fast_forward_s)
 
     def add_step(self, step: Step) -> None:
         """Apply ``step`` at the federation thread's next advance (thread-safe)."""
@@ -100,7 +108,7 @@ class EventApi:
         api: EventApi = self
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args: object) -> None:
+            def log_message(self, format: str, *args: Any) -> None:
                 pass
 
             def _reply(self, code: int, doc: object) -> None:

@@ -18,6 +18,7 @@ import argparse
 import json
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 
 def main() -> None:
@@ -32,7 +33,7 @@ def main() -> None:
     t0 = time.monotonic()
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *a: object) -> None:
+        def log_message(self, format: str, *args: Any) -> None:
             pass
 
         def _reply(self, code: int, doc: object) -> None:
