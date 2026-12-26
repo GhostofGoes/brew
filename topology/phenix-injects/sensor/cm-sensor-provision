@@ -26,11 +26,9 @@
 # then stays idle, says so in /var/lib/cm-malcolm/idle, and starts nothing. With
 # only a part of the credentials, this script fails.
 #
-# Malcolm's auth_setup has no unattended way to store the OpenSearch account of
-# a sensor or to take the client certificate (scripts/control.py: both are asked
-# for at a prompt, and the certificate comes over a `croc` transfer). So this
-# script writes .opensearch.primary.curlrc and filebeat/certs itself, in the
-# format of that script.
+# Malcolm's configurator takes the two secrets from a settings file. It has no
+# unattended way to take the client certificate (scripts/transfer_certs: a `croc`
+# transfer from Malcolm), so this script puts it into filebeat/certs itself.
 #
 # Re-running is safe: it stops early once /var/lib/cm-malcolm/provisioned exists.
 set -euo pipefail
@@ -113,8 +111,8 @@ password="$CM_SENSOR_PASSWORD"
 secret="$CM_ARKIME_SECRET"
 # Both go into files that other programs read with their own quoting rules (a curl
 # config file, and a sed command inside Arkime's container), so letters and digits
-# only. htpasswd -B at Malcolm takes 72 characters at most.
-[[ "$password" =~ ^[A-Za-z0-9]{8,72}$ ]] || fail "CM_SENSOR_PASSWORD must be 8 to 72 letters and digits"
+# only. 128 is the most that Malcolm's configurator takes for a password.
+[[ "$password" =~ ^[A-Za-z0-9]{8,128}$ ]] || fail "CM_SENSOR_PASSWORD must be 8 to 128 letters and digits"
 [[ "$secret" =~ ^[A-Za-z0-9]{16,128}$ ]] || fail "CM_ARKIME_SECRET must be 16 to 128 letters and digits"
 
 cd "${MALCOLM_DIR}"
@@ -141,7 +139,7 @@ for file in config/process.env config/opensearch.env config/beats-common.env con
   [ -f "$file" ] || fail "Malcolm's configurator did not write ${file}"
 done
 # Every Malcolm script and every container reads the run profile from here. With
-# another profile, auth_setup below would set up a whole Malcolm.
+# another profile, the configurator would set up a whole Malcolm.
 grep -Eq '^MALCOLM_PROFILE=hedgehog[[:space:]]*$' config/process.env \
   || fail "config/process.env does not have MALCOLM_PROFILE=hedgehog after Malcolm's configurator ran"
 
@@ -201,17 +199,26 @@ mkdir -p pcap/arkime-live pcap/processed pcap/upload zeek-logs/upload zeek-logs/
 # Filebeat's client certificate, which Malcolm's Logstash asks for.
 install -m 0600 "${TLS}/ca.crt" "${TLS}/client.crt" "${TLS}/client.key" filebeat/certs/
 chown -R "${MALCOLM_UID}:${MALCOLM_UID}" "${MALCOLM_DIR}"
-# In this profile auth_setup stores Arkime's secret and makes Valkey's password,
-# and no more. It also creates arkime/etc/wise.ini, which the compose file binds.
-as_malcolm env "PATH=${VENV}/bin:${PATH}" ./scripts/auth_setup \
-  --auth-noninteractive --auth-arkime-password="$secret" --auth-generate-valkey-password -f docker-compose.yml
-[ -f config/arkime-secret.env ] || fail "Malcolm's auth_setup did not write config/arkime-secret.env"
+# Arkime's secret, and the account at Malcolm's OpenSearch. The configurator takes them from
+# a settings file only: see cm-malcolm-provision, which gives the sign-in in the same way.
+auth_settings=$(mktemp --suffix=.json)
+trap 'rm -f "$auth_settings"' EXIT
+printf '%s\n%s\n' "$password" "$secret" | jq -Rn --arg user "$SENSOR_USER" 'input as $password | input as $secret
+  | {configuration: {authArkimePasswordSecret: $secret, opensearchPrimaryUsername: $user,
+      opensearchPrimaryPassword: $password, opensearchPrimarySslVerify: false}}' > "$auth_settings"
+chown "${MALCOLM_UID}:${MALCOLM_UID}" "$auth_settings"
+as_malcolm env "PATH=${VENV}/bin:${PATH}" ./scripts/configure --auth --non-interactive \
+  --settings-scope auth --import-malcolm-config-file "$auth_settings"
+rm -f "$auth_settings"
+[ -f config/arkime-secret.env ] || fail "Malcolm's configurator did not write config/arkime-secret.env"
+grep -q "^user: \"${SENSOR_USER}:" .opensearch.primary.curlrc \
+  || fail "Malcolm's configurator did not write the account of Malcolm's OpenSearch"
+# Only scripts/control.py makes this file (checkWiseFile), and the range calls neither its
+# auth_setup nor its start. The compose file binds it, so Arkime does not start without it.
+[ -f arkime/etc/wise.ini ] || as_malcolm cp arkime/etc/wise.ini.example arkime/etc/wise.ini
 # The range has no conduit to Malcolm's WISE service (443/tcp), and Arkime's
 # capture runs without it.
 set_env config/arkime-secret.env ARKIME_WISE_SERVICE_URL disabled
-# The account at Malcolm's OpenSearch, in the format of auth_setup. `insecure`:
-# Malcolm's certificate is self-signed.
-(umask 077 && printf 'user: "%s:%s"\ninsecure\n' "$SENSOR_USER" "$password" > .opensearch.primary.curlrc)
 chown -R "${MALCOLM_UID}:${MALCOLM_UID}" "${MALCOLM_DIR}"
 chmod 600 config/*.env .opensearch.primary.curlrc filebeat/certs/*
 
