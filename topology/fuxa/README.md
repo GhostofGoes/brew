@@ -406,7 +406,7 @@ the reserved colors. Where each piece comes from:
 | The ember stripe, the signed-in icon, the mark's row, the sign-in dialog | `layout.customStyles`, a CSS string FUXA adds to every page; `frame_css()` writes it with the token colors, and every rule starts at `.header`, `.sidenav-menu`, `.mat-mdc-dialog-container:has(app-login)`, or `app-login`, so no view takes one | `app.component.ts` `applyCustomCss`; the dialog is Angular Material 18's MDC dialog, themed by its own custom properties (`--mdc-dialog-container-color`, `--mdc-protected-button-container-color`) |
 | The mark as a file | `brand/icon.svg`, injected to `/opt/fuxa/server/_images/Brand/icon.svg`; FUXA serves `_images` at `/_images` with no sign-in | `server/main.js` (`imagesFileDir`, `app.use('/_images', ...)`) |
 | The tab icon | `brand/favicon.ico`, injected over `/opt/fuxa/client/dist/favicon.ico` | `client/dist/index.html` links `favicon.ico` |
-| The page title | `66-fuxa-brand.sh` rewrites `<title>FUXA</title>` in `client/dist/index.html` from `FUXA_TITLE` (the app writes it from the host's role; the ci slice's `fuxa.env` holds it). FUXA has no setting for it | `client/dist/index.html` at the pin |
+| The page title | `66-fuxa-brand.sh` rewrites `<title>FUXA</title>` in `client/dist/index.html` from `FUXA_TITLE` (the app writes it from the host's role, with the site's name at a site; the ci slice's `fuxa.env` holds it). FUXA has no setting for it | `client/dist/index.html` at the pin |
 
 Everything on the table that is a file comes from `brand/` through `sync.py`'s copies in
 `topology/phenix-injects/brand/`; the cherrymountain app injects it (`brand.py`) and the ci topology
