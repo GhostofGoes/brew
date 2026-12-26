@@ -2685,7 +2685,9 @@ run.
   for the taps and the kegs that the pub fills by hand (`input_defaults` in
   `topology/plant/sites.yaml`, with the calculation). That is what two double brews a
   week give, and 5 % more, so the stock in the cellar goes down slowly and each brew
-  day finds an empty fermenter.
+  day finds an empty fermenter. That holds from the default start, a Wednesday. After
+  a start on a Monday, the first Wednesday's brews wait for one until about 11:00:
+  BBT-202 pours for two days before it is down to 10 %.
 - The filler's supply is the beer line (`cellar/beer.supply_psia`): the head of
   the bright tank whose outlet is open and that holds beer, and 0 otherwise. The
   bowl's own pressure (`PKG.FILLER.PT01.PV`, absolute) reads the air, 12.1 psia, with
