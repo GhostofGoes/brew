@@ -1182,6 +1182,9 @@ tunnels, or both ends open them). It uploads
   the first one with the `bgp` block, passed too.
 - The workflow also has a manual trigger with a `spikes` input. Set the input
   to `wan-bgp-vyos`. The runs above did not use this trigger.
+- The patch for phenix does not apply to the fork's commits of December 2026. Set
+  the input `phenix-ref` to `afbcba70f488e222f0236114d162bbb526051784`, the commit
+  that the patch fits. With the head of the branch, the job stops at the patch.
 - No person tried a run on a different phenix host. The steps of the job are
   the recipe. The action [.github/actions/cm-lab](.github/actions/cm-lab)
   prepares the host. The patch in `spikes/wan-bgp/patches/` goes onto phenix.

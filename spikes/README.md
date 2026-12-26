@@ -67,7 +67,8 @@ VyOS commands, and a `bgp` block. The `wan-bgp-vyos` job applies
 `vrouter-bgp.ci-e2e-minimega.patch`, which has both, before it builds phenix. The
 patches are records: they fit sceptre-phenix `main` at `86fd732` and the fork's
 `ci-e2e-minimega` at `afbcba7`, and they do not apply to the branches of December
-2026. The change itself is the draft pull request
+2026. To run the job, give `afbcba70f488e222f0236114d162bbb526051784` as
+`phenix-ref`, or port the patch first. The change itself is the draft pull request
 [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27),
 whose branch is on a newer `main`.
 
