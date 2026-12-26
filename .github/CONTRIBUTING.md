@@ -50,11 +50,12 @@ If you encounter a bug or have a feature request, please open an issue in the [I
 - Any relevant screenshots or logs.
 
 The range is a practice network. Its hosts have weak credentials and insecure
-settings on purpose, and those are not bugs. `docs/DESIGN.md` records each one.
+settings on purpose, and those are not bugs.
+[Risks and open questions](../docs/range/risks.md) records each one.
 
 ### Suggesting Enhancements
 
-We welcome suggestions for improvements! Please open an issue to discuss your ideas before implementing them. `docs/FUTURE_WORK.md` lists the work that is already planned.
+We welcome suggestions for improvements! Please open an issue to discuss your ideas before implementing them. The [roadmap](../docs/development/roadmap.md) lists the work that is already planned.
 
 ### Submitting Code
 
@@ -155,8 +156,9 @@ In CI a skipped test fails ([`tools/ci/no_skips.py`](../tools/ci/no_skips.py)), 
 new tool of a test also goes into the Dockerfile of the dev container, and a new Python
 package into the `additional_dependencies` of the test's hook and of the `ty` hook.
 
-Some tests are not hooks, because they need Docker or a phenix host. The [README](../README.md#regenerate-and-test) lists them and the
-commands that run them.
+Some tests are not hooks, because they need Docker or a phenix host.
+[Regenerate and test](../docs/development/regenerate.md#tests-that-arent-hooks)
+lists them and the commands that run them.
 
 ### Dev container
 
@@ -178,11 +180,25 @@ and the Dev Containers CLI, see [AGENTS.md](../AGENTS.md).
 `topology/plant/plant.yaml` is the source of the plant model. Tools write many files
 from it: `topology/plant/generated/`, the app blocks in the scenarios, the FUXA projects,
 the copies under `topology/phenix-injects/`, and the PLC program archives. Do not edit a
-generated file by hand. Change the source, and run the tools again. The
-[README](../README.md#regenerate-and-test) has the commands, in order.
+generated file by hand. Change the source, and run the tools again.
+[Regenerate and test](../docs/development/regenerate.md) has the commands, in order.
 
 The hooks fail when a generated file is stale (`cm-sync-check`,
 `cm-fuxa-check`, and the tests of each generator).
+
+### Documentation
+
+The documentation is a site, <https://ghostofgoes.github.io/brew/>, built from the
+Markdown in [`docs/`](../docs/). [Docs site](../docs/development/docs.md) has how to
+preview a change, how a page is written, and what the build refuses.
+
+- A change that a user would notice gets a line in [`CHANGELOG.md`](../CHANGELOG.md),
+  under the current month.
+- When a change makes a page wrong, change the page in the same pull request.
+- The build checks what the pages say against the topology and the plant model (hosts,
+  addresses, VLANs, images, tags). So a renamed host fails the `cm-docs-check` hook until
+  the pages have the new name.
+- The documents in [`legacy/`](../legacy/) are a record. Do not change them.
 
 ### Companion repositories
 
@@ -191,12 +207,12 @@ The range needs code that lives in other repositories:
 | Repository | What the range takes from it |
 |---|---|
 | [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix), branch `brew` | phenix itself, with the changes that the range needs. `apps/Dockerfile` pins the image that the branch publishes |
-| [minimega](https://github.com/GhostofGoes/minimega), branch `brew` | minimega, with the changes that the range needs. `USER_GUIDE.md` and `tests/integration/dry_run.sh` pin the image that the branch publishes |
+| [minimega](https://github.com/GhostofGoes/minimega), branch `brew` | minimega, with the changes that the range needs. [Install phenix](../docs/get-started/install.md) and `tests/integration/dry_run.sh` pin the image that the branch publishes |
 | [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps), branch `brew` | The phenix apps that the range runs on. They are in the phenix image. `prek.toml` pins the same commit for the hooks that test the `cherrymountain` app and its SCORCH component |
 | [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes of the two images that are not `cm-*` images: VyOS and Kali Purple |
 
 Each branch `brew` is rebased on its upstream from time to time
-([DESIGN.md 16](../docs/DESIGN.md#16-new-and-extended-software)), so pin a commit or the
+([What the range adds](../docs/development/software.md)), so pin a commit or the
 digest of an image, not the branch. Move the pins together, and run
 `tests/integration/dry_run.sh` after it.
 

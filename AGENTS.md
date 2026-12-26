@@ -9,9 +9,11 @@ read [Updating Dependencies](.github/CONTRIBUTING.md#updating-dependencies) ther
 
 This repository is the CherryMountain Brewery range: an OT cyber range for
 [phenix](https://github.com/sandialabs/sceptre-phenix). [README.md](README.md)
-describes the range and lists what each directory holds.
-[USER_GUIDE.md](USER_GUIDE.md) is the procedure to run it, and
-[docs/DESIGN.md](docs/DESIGN.md) is the design.
+describes the range and lists what each directory holds. The documentation is a
+site (<https://ghostofgoes.github.io/brew/>) built from `docs/`:
+[Get started](docs/get-started/index.md) is the procedure to run the range,
+[The range](docs/range/index.md) is the design, and "Documentation" below has
+the rules for a change to a page.
 
 - `topology/` is the topology directory. On a phenix host it is
   `/phenix/topologies/cherrymountain-brewery` (a link to `topology/` of a clone
@@ -28,8 +30,8 @@ describes the range and lists what each directory holds.
 - `topology/plant/plant.yaml` is the source of the plant model. Do not edit a generated
   file (`topology/plant/generated/`, the app blocks in the scenarios, the FUXA projects,
   the copies under `topology/phenix-injects/`, the PLC program ZIPs). Change the source
-  and run the tools again, in the order that "Regenerate and test" in the
-  README gives.
+  and run the tools again, in the order that
+  [Regenerate and test](docs/development/regenerate.md) gives.
 - Commit the change, the generated files (`chore: regenerate ...`), and the
   documentation as separate commits.
 - Every `*.zip` is in Git LFS. Run `git lfs pull` before the hooks: without the
@@ -37,8 +39,8 @@ describes the range and lists what each directory holds.
 - The range runs on forks of phenix, of its apps, of minimega, and of the image
   recipes. They are other repositories. `prek.toml` pins a commit of the apps
   repository for the hooks that test the `cherrymountain` app, `apps/Dockerfile` pins
-  the phenix image, and `tests/integration/dry_run.sh` and `USER_GUIDE.md` pin the
-  minimega image
+  the phenix image, and `tests/integration/dry_run.sh` and
+  `docs/get-started/install.md` pin the minimega image
   ([Companion repositories](.github/CONTRIBUTING.md#companion-repositories)).
   When a change here makes that pin stale, say so. Do not skip the hook.
 - The `cm-*` image configs are only in `images/`. Do not copy
@@ -59,12 +61,76 @@ describes the range and lists what each directory holds.
   `.github/actions/cm-lab/`, or `spikes/ci/build_image.sh`.
   `tools/ci/select_images.py` holds these rules. When you change them, change
   the script and its tests (`tools/ci/tests`), not the workflow. When you add
-  an image config, add it to the lists of images in `USER_GUIDE.md` (step 5).
+  an image config, add it to the lists of images in `docs/get-started/images.md`.
 
 - The Dry run workflow (`.github/workflows/dry-run.yml`) starts every variant with
   `phenix experiment start --dry-run` on the phenix image of the fork, without a VM.
   It runs when `topology/`, `apps/`, or `prek.toml` changes. Run the same script by
   hand with `tests/integration/dry_run.sh` (Docker, about 5 GB of images).
+
+- The Docs workflow (`.github/workflows/docs.yml`) builds the documentation site
+  in strict mode on every pull request and every push to `main`. A pull request
+  gets the site as an artifact, and `main` deploys it to GitHub Pages.
+
+## Documentation
+
+The pages are Markdown in `docs/`, and `zensical.toml` has the configuration and
+the navigation. [docs/development/docs.md](docs/development/docs.md) is the full
+guide. The rules that matter most:
+
+- **Change the page with the code.** When a change makes a page wrong, change the
+  page in the same pull request, in its own `docs:` commit.
+- **Add a line to `CHANGELOG.md`** for each change that a user, an exercise
+  author, or a range builder would notice: under the current month, in "Added",
+  "Changed", or "Fixed". A refactor that nobody can see needs no line.
+- **Never change a command, an address, a number, or a name to fit the prose.**
+  They come from the repository. The `cm-docs-check` hook compares the pages
+  with the topology and the plant model, and fails on a host, address, VLAN,
+  image, tag, or ATT&CK id that the repository does not have. When a page must
+  name such a thing (an example, a planned feature), add an entry with a reason
+  to `tools/docs/exceptions.toml`. Do not add an entry to hide a mistake.
+- **Write in the voice of the site**, which is that of the README:
+  - Use contractions, and "should" and "may" where they are true.
+  - "I" is Chris. Use it only for an opinion or an honest limit ("I haven't
+    booted this"), never in a procedure. List every new "I" sentence in the
+    description of the pull request, so that Chris can check that he agrees.
+  - Light humor is welcome outside procedures and warnings.
+  - Bold marks the one thing on the page that the reader must not miss.
+  - Keep sentences short and active. In a step, give the condition before the
+    command.
+  - The main text does not explain phenix, minimega, VLANs, or the Purdue model.
+    A reader who needs that follows a link to `docs/background/`, and a term in
+    `tools/docs/includes/glossary.md` gets a tooltip on every page.
+  - Write a host, a tag, a file, and a command in code font. Spell product names
+    as their projects do: CherryMountain, phenix, minimega, FUXA, OpenPLC,
+    ot-sim. The hook fails on another spelling.
+- **Every page has front matter** with a `description` of 50 to 160 characters
+  (no colon in it, or put it in quotes) and `tags` from the four families (`role`,
+  `component`, `zone`, `protocol`) in `tools/docs/check_pages.py`. A new page
+  also goes into the navigation in `zensical.toml`.
+- **An exercise page follows the template** of the pages in `docs/exercises/`,
+  with its ATT&CK for ICS ids in `attack:` of the front matter.
+- **Do not edit what the build writes:** the pages in `docs/reference/nodes/`
+  (all but `index.md`), `docs/reference/data/`, and the tables that a page
+  includes with `--8<--`. They are not in the repository. Change the topology,
+  the plant model, or the generator (`tools/docs/gen_reference.py`,
+  `tools/docs/gen_pages.py`).
+- The site shows parts of four READMEs that stay beside their code
+  (`images/README.md`, the two READMEs under `apps/cherrymountain_apps/`, and
+  `topology/fuxa/README.md`). `README_SECTIONS` in `tools/docs/gen_pages.py`
+  names the headings where each part starts and ends. When you rename one of
+  those headings, change it there too.
+- **`legacy/` is a record.** Do not edit the documents in it. A comment in the
+  code that cites "DESIGN.md" with a section number means `legacy/DESIGN.md`,
+  and `docs/development/design-map.md` says which page has that section now.
+  The pages in `docs/archive/` keep their original words too.
+- A feature on an open pull request has its page in
+  `docs/development/unmerged/`. When its pull request merges, move the page to
+  the section where it belongs.
+- To build the site, install `tools/docs/requirements.txt` in a virtual
+  environment and `pngquant`, and run `make docs` (or
+  `python tools/docs/build.py build --strict`). Use the script, not `zensical`:
+  the script writes the generated pages and runs the checks first.
 
 ## Checks
 

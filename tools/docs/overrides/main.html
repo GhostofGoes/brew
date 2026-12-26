@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{#- The theme loads two scripts from unpkg.com when a page needs them: Mermaid for a
+    diagram, and GLightbox for the viewer that a click on a picture opens. It skips
+    that when the page has already defined them. So a page with a diagram or a
+    picture loads them here, from the site: Mermaid is the copy that
+    tools/docs/build.py puts in docs/javascripts/, and GLightbox is the copy that
+    the privacy plugin puts in assets/external/. The addresses are relative to the
+    page, so they also work in the offline copy, which is read from a disk. -#}
+{% block styles %}
+  {{ super() }}
+  {% if 'class="glightbox"' in page.content %}
+    <link rel="stylesheet" href="{{ 'assets/external/unpkg.com/glightbox@3/dist/css/glightbox.min.css' | url }}">
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {% if 'class="mermaid"' in page.content %}
+    <script src="{{ 'javascripts/mermaid.min.js' | url }}"></script>
+  {% endif %}
+  {% if 'class="glightbox"' in page.content %}
+    <script src="{{ 'assets/external/unpkg.com/glightbox@3/dist/js/glightbox.min.js' | url }}"></script>
+  {% endif %}
+  {{ super() }}
+{% endblock %}

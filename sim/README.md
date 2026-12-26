@@ -1,6 +1,6 @@
 # cherrymountain_sim
 
-The CherryMountain Brewery simulation ([DESIGN.md §9](../docs/DESIGN.md#9-simulation-and-co-simulation)):
+The CherryMountain Brewery simulation ([DESIGN.md §9](../docs/range/simulation.md)):
 one HELICS federate per process area, the process, power, and building models
 behind them, and the sim-ctl event API. Every federate publishes and subscribes
 exactly the keys plantgen lists in `topology/plant/generated/<variant>/helics.json`.
@@ -26,7 +26,7 @@ federation refuses it, and one that runs then also loses the federate that had
 joined first. In the range, `cm-federation`
 ([topology/phenix-injects/sim/cm_federation.py](../topology/phenix-injects/sim/cm_federation.py))
 starts every federate, and forms the federation again when one was lost. See
-"Failure modes" in [DESIGN.md §15.9](../docs/DESIGN.md#159-operations).
+"Failure modes" in [DESIGN.md §15.9](../docs/range/operations.md).
 
 With `--state-dir <directory>` a federate saves its state there every 10 s, after each
 event, and at its end (`saved.py`), and goes on from it at its next start. SIGUSR1 tells
@@ -208,7 +208,7 @@ contract is `apps/cherrymountain_apps/simctl.py`'s:
 
 | Request | Reply |
 |---|---|
-| `GET /api/v1/health` | `200 {"status", "variant", "sim_time", "step_age_s", "silent"}`. `status` is `ok` while the whole federation steps, `starting` before the first step (the HELICS federation has not started: the broker still waits for a federate), `stalled` when the weather federate's last step is more than 10 s old, and `degraded` while another federate has sent nothing for more than three of its periods and 10 s. `silent` then gives the seconds for each of them. It names all of them when the broker is lost, and also some time after a federate or an I/O module was killed ([DESIGN.md §15.9](../docs/DESIGN.md#159-operations)): the one with the most seconds stopped first. The API answers in all four, so check `status`, not the 200 |
+| `GET /api/v1/health` | `200 {"status", "variant", "sim_time", "step_age_s", "silent"}`. `status` is `ok` while the whole federation steps, `starting` before the first step (the HELICS federation has not started: the broker still waits for a federate), `stalled` when the weather federate's last step is more than 10 s old, and `degraded` while another federate has sent nothing for more than three of its periods and 10 s. `silent` then gives the seconds for each of them. It names all of them when the broker is lost, and also some time after a federate or an I/O module was killed ([DESIGN.md §15.9](../docs/range/operations.md)): the one with the most seconds stopped first. The API answers in all four, so check `status`, not the 200 |
 | `POST /api/v1/events` (or `POST /events`) with `{"event": <kind>, ...}` | `202 {"accepted": true, "id", "event", "params", "target", "received"}`; `400 {"error"}` for an unknown kind, a parameter that the kind does not take, or a value that the plant does not have; `503 {"error"}` when the federate that applies the event is silent |
 | `GET /api/v1/events` | `200 {"events": [...]}` |
 | `GET /api/v1/kpis` | `200 {"sim_time", "batches_completed", "batches_in_progress", "bottles_packaged", "kegs_packaged", "energy_kwh", "demand_kw", "peak_demand_kw", "ttb_bbl_packaged", "fill_mean_floz", "fill_under_mav_rejects", "wastewater_inhibit_events", "cip_runs_verified", "cip_runs_unverified", "genset_hours_year", "genset_test_hours_year"}` |
