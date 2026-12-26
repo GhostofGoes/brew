@@ -249,7 +249,11 @@ def _inside(net: str, blocks: list[str]) -> bool:
 def check(wan: Wan) -> None:
     """Raise WanError for the first entry that does not fit the others."""
     names = [router.name for router in wan.routers]
-    for label, values in (("router name", names), ("router short name", [router.short for router in wan.routers])):
+    for label, values in (
+        ("router name", names),
+        ("router short name", [router.short for router in wan.routers]),
+        ("tunnel name", [tunnel.name for tunnel in wan.tunnels]),
+    ):
         if len(set(values)) != len(values):
             raise WanError(f"a {label} is used twice: {sorted(v for v in set(values) if values.count(v) > 1)}")
     known = set(names)
@@ -331,6 +335,11 @@ def _check_networks(wan: Wan) -> None:
     for link in wan.links:
         if ipaddress.ip_network(link.net).num_addresses < 2:
             raise WanError(f"link {link.a} to {link.b}: {link.net} has no two addresses for the two ends")
+        for prefix in link.customer_prefixes:
+            _network(prefix, f"link {link.a} to {link.b}: customer_prefixes")
+    for router in wan.routers:
+        for prefix in router.originates:
+            _network(prefix, f"originates of {router.name}")
     used = [
         *((f"link {link.a} to {link.b}", link.net) for link in wan.links),
         *((f"lan of {lan.host}", lan.net) for lan in wan.lans),
@@ -361,10 +370,15 @@ def _check_head_office(wan: Wan) -> None:
                 "and to no other"
             )
     for link in wan.links:
-        ends = {link.a, link.b}
-        if office.router in ends and link.relation == "customer" and office.prefix not in link.customer_prefixes:
+        if office.router not in (link.a, link.b):
+            continue
+        where = f"link {link.a} to {link.b}"
+        isp = link.b if office.router == link.a else link.a
+        if relation_seen_by(link, isp) != "customer":
+            raise WanError(f"{where}: relation {link.relation!r} does not make the head office a customer of {isp}")
+        if office.prefix not in link.customer_prefixes:
             raise WanError(
-                f"link {link.a} to {link.b}: customer_prefixes does not have {office.prefix}. The ISP takes "
+                f"{where}: customer_prefixes does not have {office.prefix}. The ISP takes "
                 "only these prefixes from the head office, and sends it a default route only when it has one"
             )
 
@@ -410,6 +424,9 @@ def _check_sites(wan: Wan) -> None:
             raise WanError(
                 f"tunnels of {name}: exactly one needs `primary: true`, and it is on {', '.join(primary) or 'none'}"
             )
+        if len({tunnel.via for tunnel in own}) != len(own):
+            # Both would have one pair of endpoints, and IPsec knows a tunnel by its pair.
+            raise WanError(f"tunnels of {name}: two of them go through one ISP")
         tables = {tunnel.mark(): tunnel.name for tunnel in own}
         for tunnel in own:
             if other := tables.get(tunnel.mark() + BACKSTOP_OFFSET):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -67,6 +68,12 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
         )
 
 
+def from_the_head_office(link: dict[str, Any]) -> dict[str, Any]:
+    """The same link, written from the end of the head office."""
+    link.update(a=link["b"], b=link["a"], relation="provider")
+    return link
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -85,12 +92,18 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
         (lambda doc: doc["vpn"].update(kind="gre"), "kind 'gre'"),
         (lambda doc: doc["site_blocks"].update({"nobody": ["10.9.0.0/16"]}), "'nobody' is not a router"),
         (lambda doc: doc["routers"][1].update(name="cb-west"), "a router name is used twice"),
+        (lambda doc: doc["tunnels"][1].update(name="fc-a"), "a tunnel name is used twice: ..fc-a"),
         # A value that is no address or no network.
         (lambda doc: doc["tunnels"][0].update(net="fc"), "tunnel fc-a: 'fc' is not an IPv4 network"),
         (lambda doc: doc["head_office"].update(prefix="office"), "head_office: prefix: 'office' is not"),
         (lambda doc: doc["head_office"].update(nat_address="nat"), "head_office: nat_address: 'nat' is not"),
         (lambda doc: doc["vpn"].update(hub_endpoint="vpn"), "vpn: hub_endpoint: 'vpn' is not"),
         (lambda doc: doc["private"].append("home"), "private: 'home' is not"),
+        (lambda doc: doc["routers"][2].update(originates=["isp"]), "originates of shadecast: 'isp' is not"),
+        (
+            lambda doc: doc["links"][6]["customer_prefixes"].append("office"),
+            "link shadecast to fr-fw-edge: customer_prefixes: 'office' is not",
+        ),
         (lambda doc: doc["routers"][2].update(router_id="shade"), "router_id of shadecast: 'shade' is not"),
         (
             lambda doc: doc["routers"][3].update(router_id="203.0.113.254"),
@@ -131,6 +144,7 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
         (lambda doc: doc["tunnels"][1].update(primary=True), "tunnels of fc-fw-edge: .* it is on fc-a, fc-b"),
         (lambda doc: doc["tunnels"][4].update(primary=False), "tunnels of cs-fw-edge: .* it is on none"),
         (lambda doc: doc["tunnels"][1].update(port=51771), "tunnel fc-b: port 51771 is 50 below the port of fc-a"),
+        (lambda doc: doc["tunnels"][1].update(via="shadecast"), "tunnels of fc-fw-edge: two of them go through one ISP"),
         (lambda doc: doc["routers"][8].update(asn=65020), "router ep-fw-edge: AS 65020 is that of fc-fw-edge too"),
         # The head office.
         (lambda doc: doc["vpn"].update(hub_endpoint="198.18.0.9"), "hub_endpoint 198.18.0.9 is not in 198.18.105.0/24"),
@@ -139,6 +153,14 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
         (
             lambda doc: doc["links"][7].pop("customer_prefixes"),
             "link tumbleweed to fr-fw-edge: customer_prefixes does not have 198.18.105.0/24",
+        ),
+        (
+            lambda doc: from_the_head_office(doc["links"][7]).pop("customer_prefixes"),
+            "link fr-fw-edge to tumbleweed: customer_prefixes does not have 198.18.105.0/24",
+        ),
+        (
+            lambda doc: doc["links"][7].update(relation="static"),
+            "link tumbleweed to fr-fw-edge: relation 'static' does not make the head office a customer of tumbleweed",
         ),
     ],
 )
@@ -157,6 +179,8 @@ def test_a_wrong_entry_is_refused_by_name(tmp_path: Path, change, message: str) 
         # A link with two addresses is enough for its two ends, as on a tunnel.
         lambda doc: doc["links"][8].update(net="203.0.113.8/31"),
         lambda doc: doc["links"][8].update(net="203.0.113.8/29"),
+        # Either end of a link can come first.
+        lambda doc: from_the_head_office(doc["links"][7]),
         # Two routers of one carrier share its AS (cb-west and cb-south do so in the file itself).
         lambda doc: doc["routers"][3].update(asn=64500),
         # The tables of two sites are on two routers.
