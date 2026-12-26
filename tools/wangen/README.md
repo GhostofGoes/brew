@@ -9,6 +9,10 @@ topology.
 The outputs are committed files, and `--check` fails when they are stale. An
 output is stale when a new generation gives a different file.
 
+The files of the four sites follow `wan.yaml` too, and other tools write them. After a
+change to `wan.yaml`, run all the commands of
+[Regenerate and test](../../README.md#regenerate-and-test) in their order.
+
 ```shell
 cd tools/wangen
 python -m wangen            # write the three files

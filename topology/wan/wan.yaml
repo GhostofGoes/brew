@@ -1,7 +1,8 @@
 # The mock internet and the company's WAN: the networks, the links between
 # them, the site LANs, and the VPN tunnels (docs/multisite/PLANS.md, section 4).
 # tools/wangen reads this file and writes the internet's topology file and the
-# `vrouter` configuration list of every router.
+# `vrouter` configuration list of every router. The files of the four sites follow
+# this file too, so run all of "Regenerate and test" (README.md) after a change.
 #
 # The values are those of the model that the wan-bgp spike ran
 # (spikes/wan-bgp), apart from one network: the link from `shadecast` to

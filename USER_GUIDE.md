@@ -1219,8 +1219,9 @@ The generators write a set of phenix files for each site from the single-site
 plant (`topology/plant/plant.yaml`) and a short description of each site
 (`topology/plant/sites.yaml`). The files are committed. To make them again and to check
 them, run these commands in the root of this repository. They need Python 3.12 or later
-with `pydantic` 2.10 or later and `pyyaml`. The environment of part A has both. If you
-changed `topology/wan/wan.yaml` too, use the longer list of the
+with `pydantic` 2.10 or later and `pyyaml`. The environment of part A has both. These
+commands are enough after a change of `sites.yaml`. After a change of a different source,
+for example `plant.yaml` or `topology/wan/wan.yaml`, use the longer list of the
 [README](README.md#regenerate-and-test):
 
 ```shell

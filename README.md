@@ -1290,10 +1290,11 @@ started without the app.
 
 Run these from the repository root, in this order, after changing
 `topology/wan/wan.yaml`, `topology/plant/plant.yaml`, `topology/plant/sites.yaml`, or a
-hand-written file from which plantgen makes the files of the sites: `topology-core.yml`,
+hand-written file from which the tools make the files of the sites: `topology-core.yml`,
 `topology-soc.yml`, or `topology-remote-access.yml` in `topology/phenix-configs/` (the
-nodes), `topology/phenix.yml` (the VLAN IDs), or a file in `topology/phenix-injects/` of
-which the sites have copies of their own:
+nodes), `topology/phenix.yml` (the VLAN IDs), a file in `topology/plant/soh/` (the health
+checks), or a file in `topology/phenix-injects/` of which the sites have copies of their
+own:
 
 ```shell
 (cd tools/wangen && python -m wangen)                        # rewrite the workflow, topology, and scenario of the wan variant
