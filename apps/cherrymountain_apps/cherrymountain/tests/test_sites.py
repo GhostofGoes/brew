@@ -402,6 +402,22 @@ def test_the_fuxa_project_of_a_site_reads_the_sites_devices(
             ), name
 
 
+def dashboard(plan: dict[str, list[Injection]], host: str, name: str) -> Any:
+    """A Grafana dashboard that the app gives a host."""
+    dst: str = f"/var/lib/grafana/dashboards/cherrymountain/{name}.json"
+    return json.loads(by_dst(plan[host])[dst].src.read_text(encoding="utf-8"))
+
+
+def test_only_a_site_that_packages_has_the_panel_of_the_packaging_line(
+    code: str, plan: dict[str, list[Injection]]
+) -> None:
+    panels: list[str] = [
+        p["title"] for p in dashboard(plan, f"{code}-historian", "cm-plant")["panels"]
+    ]
+    assert len(panels) == (2 if code == "fc" else 3)
+    assert ("Packaging PackTags (OEE)" in panels) == ("packaging" in PLCS[code])
+
+
 def test_the_pub_is_one_scada_host_and_no_wazuh(
     run_app: RunApp, tmp_path: Path
 ) -> None:

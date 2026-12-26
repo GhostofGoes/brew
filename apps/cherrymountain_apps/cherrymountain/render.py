@@ -1096,7 +1096,8 @@ def grafana_dashboard(ctx: Context) -> dict[str, Any]:
     """A starter plant dashboard. The FUXA queries filter on `name`, the tag key
     under which FUXA's InfluxDB 2 store writes the tag's name (the measurement is the
     tag's id, the field is `value`). A filter on `tag`, which FUXA does not write,
-    left the panels and the records bucket empty."""
+    left the panels and the records bucket empty. A site that packages nothing has no
+    panel of the packaging line."""
     h = ctx.app.historian
     scada: str = "scada" if "scada" in h.buckets else h.buckets[0]
     oee: str = "oee" if "oee" in h.buckets else h.buckets[0]
@@ -1111,6 +1112,11 @@ def grafana_dashboard(ctx: Context) -> dict[str, Any]:
     packtags: str = (
         f'from(bucket: "{oee}") |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n'
         '  |> filter(fn: (r) => r._measurement == "packtags")'
+    )
+    packaging: list[dict[str, Any]] = (
+        [_panel(3, "Packaging PackTags (OEE)", oee, packtags, "none", 16)]
+        if "packaging" in ctx.sources.plant().federates
+        else []
     )
     return {
         "uid": "cm-plant",
@@ -1138,7 +1144,7 @@ def grafana_dashboard(ctx: Context) -> dict[str, Any]:
                 8,
                 fermenter_overrides(ctx, ("DT01",)),
             ),
-            _panel(3, "Packaging PackTags (OEE)", oee, packtags, "none", 16),
+            *packaging,
         ],
     }
 

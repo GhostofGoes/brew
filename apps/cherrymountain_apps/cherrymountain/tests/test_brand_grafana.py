@@ -97,6 +97,7 @@ def lines(panel: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def test_the_plant_dashboard_draws_each_fermenter_in_a_series_color(
     ctx: Context,
 ) -> None:
+    ctx.sources = Sources(ROOT, "full")  # ci has no packaging line, and no historian
     ctx.hosts["historian"] = md(HistorianHost, {"type": "historian"})
     dash = render.grafana_dashboard(ctx)
     temps, extract, packtags = dash["panels"]
