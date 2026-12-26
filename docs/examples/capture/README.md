@@ -101,18 +101,20 @@ caption in the README says which.
   plant's values are those of 11:00, and the batch engine takes the tests' port of the
   brewhouse PLC (`topology/fuxa/tests/brewhouse_sim.mjs`) through its phases against
   them, so the phase bar, the batch counters, and the Batch view are live and the vessel
-  values are not that brew's. The first phase takes about half a minute. The batch
+  values are not that brew's. The engine waits 8 s before each command, so the first
+  phase, MILL, takes about half a minute. The stand-in PLC makes the second, HLT_HEAT,
+  60 s long and the others 4 s, so the pictures show a phase that runs. The batch
   engine passes the strike liquor in liters as the MASH_IN phase's parameter
   (`BH.BATCH.XC03.PARAM`, 1310 while phase 3 runs, for the default recipe), and
   plc-brewhouse fills the mash tun to a level computed from it (554, or 55.4 %). Neither
-  is staged: the pictures are taken in the first two phases, before MASH_IN, and the
-  stand-in serves the plant's mash tun level (42.5 %), which no phase moves.
+  is staged: the pictures are taken in HLT_HEAT, before MASH_IN, and the stand-in
+  serves the plant's mash tun level (42.5 %), which no phase moves.
 - Unless a caption says otherwise the plant is at 11:00:30 on its first Wednesday
   (simulated time) with nothing injected; the packaging pictures are from 08:00, when
   the line has beer to fill. A trend holds only what FUXA stored since it started,
   a few seconds to a few minutes, not an hour. The FUXA and HMI pictures are saved with a
-  256-color palette to keep the files small (the 17 FUXA pictures go from 3.2 MB to
-  1.0 MB). A color that fills an area keeps its exact value, and at most 0.07 % of a
+  256-color palette to keep the files small (the 17 FUXA pictures go from 3.3 MB to
+  1.1 MB). A color that fills an area keeps its exact value, and at most 0.07 % of a
   picture's pixels change visibly, on the edges of text and shapes.
 
 ## Needs
@@ -150,8 +152,9 @@ Environment: `OUT` (where the PNGs go; default `docs/examples/`), `WORK` (scratc
 default `/tmp/cm-examples`), `CM_ROOT` (the repository root;
 default found from this file), `PYTHON`, `XDISPLAY` (default 98), and
 `REMAKE_SNAPSHOTS=1` to run the simulation again (snapshots are kept in
-`$WORK/snapshots/`). The whole set takes about 15 minutes, most of it the
-simulation to 11:00 of the plant's day (six snapshots) and cm-viz's scenes.
+`$WORK/snapshots/`). The whole set takes about 20 minutes: about five for the
+simulation to 11:00 of the plant's day (six snapshots) and cm-viz's scenes, and the rest
+for the starts of FUXA and the time its views need.
 
 ## What the pieces assume
 
