@@ -770,7 +770,8 @@ write.
 Open `http://localhost:13000` (Grafana). You need no login to look. The
 starter dashboard graphs the temperatures and the extract of the fermenters
 from the data that FUXA records to InfluxDB. Its PackTags panel stays empty
-until the MQTT publisher of FUXA is built. A daily task copies the production
+until the MQTT publisher of FUXA is built. A site with no packaging does not have
+that panel. A daily task copies the production
 figures that a brewery must keep into their own bucket, `records`. InfluxDB is
 on port 8086 of the historian, and MQTT is on port 1883. If you want them on
 your computer, create a port forward.
@@ -1223,7 +1224,7 @@ python sync.py                                                # the scenario and
 | `topology/phenix-configs/scenario-site-<code>.yml` | The app blocks of the site, its firewall rules, and its SoH tests. Its header lists what the site does not have yet, and each SoH check of `full` that is left out |
 | `topology/phenix-site-<code>.yml` | The workflow of the site, with the VLAN IDs of the fleet and a bridge of its own |
 | `topology/plant/generated/fleet/<code>/` | What plantgen writes for the site: tags, registers, and app blocks |
-| `topology/fuxa/fleet/<code>/` | The FUXA projects of the site |
+| `topology/fuxa/fleet/<code>/` | The FUXA projects of the site. The header of each screen names the site |
 | `topology/phenix-injects/fleet/<code>/` | The site's copies of the injected files that hold names or addresses |
 
 Do not apply a site's workflow yet. Nobody started a site, and these parts

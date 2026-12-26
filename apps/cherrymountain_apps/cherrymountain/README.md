@@ -128,7 +128,7 @@ passes its name to the ruleset (`nft -D mgmt_if=<device>`).
 
 The fleet has four breweries. Each one is a site with generated files of its own
 (`plant/sites.yaml`), and its scenario sets `site` in the app block. The key changes
-four things:
+five things:
 
 | Part | Without `site` | With `site: fc` |
 |---|---|---|
@@ -136,11 +136,13 @@ four things:
 | The plant | plant.yaml, expanded for the variant | plant.yaml, expanded for the site by plantgen (`fleet.expand_site`). The hosts have the site's names and addresses |
 | Default hostnames | `sim-ctl`, `wazuh`, `scada-fuxa`, `ews` | `fc-sim-ctl`, `fc-wazuh`, `fc-scada-fuxa`, `fc-ews` |
 | HELICS broker | The phenix `helics` app starts the first root broker | This app injects `55-cm-helics-broker.sh` on the site's sim-ctl, which starts it |
+| Titles of FUXA and of the Grafana dashboards | `CherryMountain Brewery SCADA`, `CherryMountain plant` | `CherryMountain Brewery SCADA - Fort Collins`, `CherryMountain plant - Fort Collins`. The name is `site_name`, the start of the site's `title` in `plant/sites.yaml` |
 
 - A default hostname gets the prefix only where the scenario gives no name. A name in
   the scenario stays as it is.
 - A site does not need every kind of host. `fc` has one SCADA host and no workstation,
-  no jump host, and no Wazuh. The app then renders nothing for those.
+  no jump host, and no Wazuh. The app then renders nothing for those. It has no
+  packaging either, so its plant dashboard has no PackTags panel.
 - A site has no program ZIPs of its own. Its PLC runs the ZIP of the `full` variant,
   under the name without the prefix (`fc-plc-cellar` runs `plc-cellar`), and the boot
   script replaces the plugin configuration in the ZIP with the site's.

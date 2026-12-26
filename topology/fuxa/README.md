@@ -130,7 +130,16 @@ The builder reads the plantgen output of the site
 - **Devices.** A device is a PLC or the BACnet client by its type. Its points table
   takes its name from the area of its tags (`BH` gives "Brewhouse points").
 - **Names in texts.** A caption or an alarm text that names a controller takes the
-  name from `tags.json`: at `cs`, a caption says `cs-plc-cellar`.
+  name from `tags.json`: at `cs`, a caption says `cs-plc-cellar`. The room that the
+  rooftop unit cools has its name from the description of its temperature: it is a
+  tasting room at `ep`.
+- **The site's name.** The header of every screen and the page title end with the short
+  name of the site (`site_name` in its `tags.json`), so an operator with two sites open
+  can tell them apart. The projects of a plant that is no site have the brewery's name
+  only.
+- **Where the beer goes.** The Overview and the Cellar screen show beer that flows out
+  of a bright tank to packaging. `fc` has no packaging line. There the pipe goes to the
+  taps, and it shows flow while the outlet valve of BBT-202 is open.
 - **The batch engine** goes to the host that reads the state tag of the brewhouse
   PLC. It reads and writes tags of the brewhouse and the cellar PLC only, so a site
   without packaging or power runs the same script. The tests run two engine
@@ -155,8 +164,9 @@ the full and lite projects. Two things are not done:
 - The comments in `batch_engine.js` say `scada-fuxa` and `plc-cellar` for every
   site. The script is in the full and lite projects too, so a change there changes
   those.
-- The Cellar CO2 screen of `fc` shows a sensor at the filler, and `fc` has no
-  filler. Its building controller still has that point.
+- The screens of `fc` show a CO2 sensor at the filler, and `fc` has no filler: the
+  Cellar CO2 screen, the Building screen, the points tables, and the alarm list. Its
+  building controller still has that point.
 
 ## The process graphics
 
@@ -383,7 +393,8 @@ against the compiled PLC and the federates.
 Both FUXA hosts wear the brewery's frame ([brand/README.md](../../brand/README.md)): the
 header is ink with paper text, the brewery's name, and a 3 px ember stripe under it; the
 menu is coal with paper text and the full mark (48 px) at its top; the tab has the
-brewery's icon and the title "CherryMountain Brewery SCADA" (or "... BAS"); and the sign-in
+brewery's icon and the title "CherryMountain Brewery SCADA" (or "... BAS"; a site adds its
+name, as in "CherryMountain Brewery SCADA - Fort Collins"); and the sign-in
 dialog is a coal card with the mark above its title, ink fields, and an ember OK button.
 The process views keep their gray background and their own colors, and the alarm levels keep
 the reserved colors. Where each piece comes from:

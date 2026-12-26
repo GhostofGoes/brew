@@ -3958,7 +3958,8 @@ routed but ignored, and the start view opens instead.
 - Grafana is provisioned with dashboards for fermentation curves, OEE,
   energy (kWh/bbl against the BA benchmark), monthly demand cost, and
   glycol plant health. As built, the app renders one starter dashboard
-  (`cm-plant`: fermentation temperatures, apparent extract, and PackTags);
+  (`cm-plant`: fermentation temperatures, apparent extract, and, where the plant
+  has packaging, PackTags);
   the energy, demand-cost, and glycol panels are not built
   ([future work](FUTURE_WORK.md#operator-tools)).
 - Mosquitto is the MQTT broker, with one listener on every address. A listener
@@ -5736,10 +5737,10 @@ a copy drifts or a brand color equals an alarm color.
 
 | Screen | What carries the brand | How | Seen running |
 |---|---|---|---|
-| FUXA (scada-fuxa, bas-fuxa) | Header, menu with the mark, sign-in box, tab icon and title | The project's layout colors and logo, a header label, the layout's custom styles, an injected `favicon.ico` and mark, and `66-fuxa-brand.sh` for the page title (FUXA has no title setting) | Yes, in a FUXA 1.3.6 server (scada-fuxa) |
+| FUXA (scada-fuxa, bas-fuxa) | Header, menu with the mark, sign-in box, tab icon and title | The project's layout colors and logo, a header label, the layout's custom styles, an injected `favicon.ico` and mark, and `66-fuxa-brand.sh` for the page title (FUXA has no title setting). At a site of the fleet, the header and the page title also name the site | Yes, in a FUXA 1.3.6 server (scada-fuxa) |
 | cm-viz | Page frame, mark, tab icon | The page's stylesheet reads `tokens.css`; colors that carry meaning are left alone | Yes |
 | Guacamole sign-in (dmz-jump) | Page, card, mark, name, Login button | A branding extension (`cherrymountain-brand.jar`), which `sync.py` builds and the compose file mounts | Yes, in the pinned containers: the sign-in, one-time-code, and TOTP enrollment pages. The colors of a focused field and of the enrollment page's links are set again in `brand.css`, because Guacamole's own are for a white page |
-| Grafana (historian, sim-ctl) | Logo, tab icon, sign-in background; dashboard lines in the chart colors | `cm-grafana-brand` replaces Grafana's image files at boot, because open-source Grafana has no logo setting; the app renders the dashboards with the colors | In part: in Grafana 13.3.4 in a container the mark showed in the menu and on the sign-in page, and the series colors on the plant dashboard; not on a VM |
+| Grafana (historian, sim-ctl) | Logo, tab icon, sign-in background; dashboard lines in the chart colors | `cm-grafana-brand` replaces Grafana's image files at boot, because open-source Grafana has no logo setting; the app renders the dashboards with the colors, and with the site's name in their titles at a site of the fleet | In part: in Grafana 13.3.4 in a container the mark showed in the menu and on the sign-in page, and the series colors on the plant dashboard; not on a VM |
 | Desktops (HMI stations, ews, corp-ws, vendor-ws, soc-analyst) | Wallpaper, launcher icon | `cm-brand-wallpaper` at login sets the wallpaper and keeps it against the image's default | No |
 | xrdp login screen (ews) | Title, screen and box colors, title bar, the mark | `cm-brand-xrdp` at boot sets five keys of `xrdp.ini`'s `[Globals]` section from `xrdp.conf`, which `sync.py` makes from the tokens; the mark is a 240x140 BMP, the format xrdp reads. The vendor's Guacamole session signs in with stored credentials and never shows this screen | No: the script ran on the `xrdp.ini` of noble's package (0.9.24) |
 
