@@ -1,6 +1,7 @@
 {
   "generator": "plantgen",
   "variant": "fc",
+  "site_name": "Fort Collins",
   "broker": {
     "host": "fc-sim-ctl",
     "interface": "mgmt",

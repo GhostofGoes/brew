@@ -1,6 +1,7 @@
 {
   "generator": "plantgen",
   "variant": "ep",
+  "site_name": "Eastern Plains",
   "broker": {
     "host": "ep-sim-ctl",
     "interface": "mgmt",

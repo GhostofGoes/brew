@@ -1,6 +1,7 @@
 {
   "generator": "plantgen",
   "variant": "fr",
+  "site_name": "Front Range",
   "broker": {
     "host": "fr-sim-ctl",
     "interface": "mgmt",
