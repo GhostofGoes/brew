@@ -91,6 +91,18 @@ class Injection(BaseModel):
         }
 
 
+def left_out(node: Any) -> bool:
+    """Whether the topology has no such node, or somebody set it not to boot. At a start,
+    phenix sets the same for a node whose disk image is missing, and notes why: that one
+    is not left out."""
+    if node is None:
+        return True
+    general: Any = node.get("general") or {}
+    return bool(general.get("do_not_boot")) and NO_BOOT_REASON not in (
+        node.get("annotations") or {}
+    )
+
+
 class Context:
     """What every renderer needs."""
 
@@ -132,10 +144,8 @@ class Context:
         return node is not None and not (node.get("general") or {}).get("do_not_boot")
 
     def left_out(self, hostname: str) -> bool:
-        """Whether somebody set the VM not to boot. At a start, phenix sets the same for
-        a node whose disk image is missing, and notes why: that one is not left out."""
-        annotations: Any = (self.nodes.get(hostname) or {}).get("annotations") or {}
-        return not self.boots(hostname) and NO_BOOT_REASON not in annotations
+        """Whether the experiment leaves the VM out (:func:`left_out`)."""
+        return left_out(self.nodes.get(hostname))
 
     def hosts_of(self, kind: type[HostBase]) -> dict[str, Any]:
         return {name: md for name, md in self.hosts.items() if isinstance(md, kind)}

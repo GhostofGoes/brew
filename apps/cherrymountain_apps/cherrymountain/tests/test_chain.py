@@ -164,8 +164,20 @@ class Chain:
         self.starts: list[dict[str, Any]] = []
         self._run("configure", monkeypatch)
         for _ in range(2):
-            self._run("pre-start", monkeypatch)
-            self.starts.append(json.loads(json.dumps(self.exp)))
+            self.start(monkeypatch)
+
+    def start(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """One more start. phenix refuses it when a VM that boots waits for the C2 client
+        of one that does not (ValidateC2Delays), so an experiment like that proves nothing."""
+        nodes: dict[str, Any] = {
+            n["general"]["hostname"]: n for n in self.exp["spec"]["topology"]["nodes"]
+        }
+        off: set[str] = {name for name, n in nodes.items() if n["general"].get("do_not_boot")}
+        for name in nodes.keys() - off:
+            waits: set[str] = {c["hostname"] for c in (nodes[name].get("delay") or {}).get("c2") or []}
+            assert not waits & off, f"{self.variant}: {name} waits for {waits & off}"
+        self._run("pre-start", monkeypatch)
+        self.starts.append(json.loads(json.dumps(self.exp)))
 
     def _run(self, stage: str, monkeypatch: pytest.MonkeyPatch) -> None:
         for name in self.order:
@@ -302,6 +314,39 @@ def test_the_broker_waits_for_every_federate_the_apps_annotated(chain: Chain) ->
     assert f"want={len(feds)}\n" in health_test(chain, "helics-federates-connected")
 
 
+def leave_out(exp: dict[str, Any], host: str) -> dict[str, Any]:
+    """Set the VM not to boot, and take it off the lists of those that wait for it."""
+    nodes: list[dict[str, Any]] = exp["spec"]["topology"]["nodes"]
+    for node in nodes:
+        delay: dict[str, Any] = node.get("delay") or {}
+        if delay.get("c2"):
+            delay["c2"] = [c for c in delay["c2"] if c["hostname"] != host]
+    (node,) = [n for n in nodes if n["general"]["hostname"] == host]
+    node["general"]["do_not_boot"] = True
+    return node
+
+
+@pytest.mark.parametrize("variant", ["full", "cs"])
+def test_the_health_check_follows_a_vm_that_is_switched_off_or_on_between_two_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str
+) -> None:
+    """The phenix page can do that to a stopped experiment, and phenix does not run
+    configure again. The broker followed, and the wanted number of hosts did not: the check
+    stayed red, or it stayed green with a host lost."""
+    chain = Chain(variant, tmp_path / "exp", monkeypatch)
+    whole: int = len(chain.federate_hosts())
+    assert f"want={whole}\n" in health_test(chain, "helics-federates-connected")
+    building: str = f"{chain.prefix}sim-building"
+    node: dict[str, Any] = leave_out(chain.exp, building)
+    chain.start(monkeypatch)
+    assert f"want={whole - 1}\n" in health_test(chain, "helics-federates-connected")
+    # The app gave back a new experiment.
+    (node,) = [n for n in chain.exp["spec"]["topology"]["nodes"] if n["general"]["hostname"] == building]
+    node["general"]["do_not_boot"] = False
+    chain.start(monkeypatch)
+    assert f"want={whole}\n" in health_test(chain, "helics-federates-connected")
+
+
 @pytest.mark.parametrize("variant", ["full", *SITES])
 def test_nothing_waits_for_a_federate_that_is_left_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str
@@ -313,9 +358,7 @@ def test_nothing_waits_for_a_federate_that_is_left_out(
     prefix: str = f"{variant}-" if variant in SITES else ""
 
     def change(exp: dict[str, Any]) -> None:
-        for node in exp["spec"]["topology"]["nodes"]:
-            if node["general"]["hostname"] == f"{prefix}bas-vent":
-                node["general"]["do_not_boot"] = True
+        leave_out(exp, f"{prefix}bas-vent")
         (app,) = [a for a in exp["spec"]["scenario"]["apps"] if a["name"] == "cherrymountain"]
         (host,) = [h for h in app["hosts"] if h["hostname"] == f"{prefix}sim-process"]
         host["metadata"]["federates"] = ["cellar", "utilities"]
@@ -343,8 +386,7 @@ def test_a_device_without_its_disk_image_is_not_left_out(
     device: str = f"{variant}-bas-vent" if variant in SITES else "bas-vent"
 
     def change(exp: dict[str, Any]) -> None:
-        (node,) = [n for n in exp["spec"]["topology"]["nodes"] if n["general"]["hostname"] == device]
-        node["general"]["do_not_boot"] = True
+        node = leave_out(exp, device)
         node["annotations"] = {"phenix/do-not-boot-reason": "missing disk image"}
 
     chain = Chain(variant, tmp_path / "exp", monkeypatch, change)

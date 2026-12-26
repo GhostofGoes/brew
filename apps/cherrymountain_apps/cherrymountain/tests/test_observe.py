@@ -92,6 +92,39 @@ def test_post_start_records_pending_and_no_kpis(
     assert not any(set(cmd) & set("|&;<>$`") for _, cmd in fake.commands)
 
 
+@pytest.mark.parametrize("stage", ["post-start", "running"])
+def test_a_vm_that_is_set_not_to_boot_does_not_count(
+    experiment: dict[str, Any],
+    run_app: RunApp,
+    mm: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    stage: str,
+) -> None:
+    """The status stayed at 2/3 for as long as the experiment ran, and each check waited
+    for the client of that VM. One that phenix does not boot because its disk image is
+    missing still counts: nobody left it out."""
+    mm.cc_tunnel_list.return_value = []
+    fake = FakeVms({"plc-cellar": "active", "scada-fuxa": "active"})
+    patch_exec(monkeypatch, fake)
+    exp = copy.deepcopy(experiment)
+    (node,) = [
+        n
+        for n in exp["spec"]["topology"]["nodes"]
+        if n["general"]["hostname"] == "sim-process"
+    ]
+    node["general"]["do_not_boot"] = True
+    st = status(run_app(stage, exp))
+    assert st["provisioned"] == "2/2"
+    left: dict[str, str] = {"state": "not-checked", "detail": "does not boot"}
+    assert st["provisioning"]["sim-process"] == left
+    assert "sim-process" not in {vm for vm, _ in fake.commands}
+
+    node["annotations"] = {"phenix/do-not-boot-reason": "missing disk image"}
+    st = status(run_app(stage, exp))
+    assert st["provisioned"] == "2/3"
+    assert st["provisioning"]["sim-process"]["state"] == "unreachable"
+
+
 def test_a_federate_run_by_its_legacy_unit_counts_as_provisioned(
     run_app: RunApp, mm: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -47,6 +47,7 @@ from .render import (
     Injection,
     bacnet_hosts,
     helics_annotation,
+    left_out,
     rekey_wireguard,
     render_all,
     render_otsim,
@@ -172,6 +173,18 @@ class CherryMountain(AppBase):
             self._nodes(),
         )
 
+    def _write_health_checks(self, ctx: Context) -> None:
+        """Give each host of this app the health checks that phenix's soh app runs."""
+        for host in self.app.get("hosts") or []:
+            md: HostBase | None = self.hosts_md.get(host.hostname)
+            if md is None:
+                continue
+            profile: dict[str, Any] | None = soh.profile(ctx, host.hostname, md)
+            if profile is None:
+                host.metadata.pop("sohProfile", None)
+            else:
+                host.metadata["sohProfile"] = profile
+
     def _annotate_federates(self, ctx: Context) -> None:
         for name, md in self.hosts_md.items():
             if isinstance(md, (SimCtlHost, SimFederateHost)):
@@ -261,25 +274,19 @@ class CherryMountain(AppBase):
         ctx: Context = self._context(config, sources)
         self._annotate_federates(ctx)
         self._rekey_wireguard(ctx)
-        for host in self.app.get("hosts") or []:
-            md: HostBase | None = self.hosts_md.get(host.hostname)
-            if md is None:
-                continue
-            profile: dict[str, Any] | None = soh.profile(ctx, host.hostname, md)
-            if profile is None:
-                host.metadata.pop("sohProfile", None)
-            else:
-                host.metadata["sohProfile"] = profile
+        self._write_health_checks(ctx)
         logger.info(f"Configured user application: {self.name}")
 
     def pre_start(self) -> None:
         logger.info(f"Starting user application: {self.name}")
         config, sources = self._validate()
         ctx: Context = self._context(config, sources)
+        # A stop and start does not run configure, and somebody can switch a VM on or
+        # off on the phenix page in between. Deleting wireguard.json rotates the keys
+        # at the next start, as it does for secrets.json.
         self._annotate_federates(ctx)
-        # A stop and start does not run configure, and deleting wireguard.json
-        # rotates the keys at the next start, as it does for secrets.json.
         self._rekey_wireguard(ctx)
+        self._write_health_checks(ctx)
         try:
             plan: dict[str, list[Injection]] = render_all(ctx)
         except SourceError as ex:
@@ -367,20 +374,24 @@ class CherryMountain(AppBase):
             if stage == "running" and config.verify.recheck == "unprovisioned"
             else set()
         )
-        checks: dict[str, HostCheck] = {
-            name: HostCheck(state="provisioned")
-            if name in settled
-            else self._check_host(name, md, config)
-            for name, md in self.hosts_md.items()
-        }
+        nodes: dict[str, Any] = self._nodes()
+        checks: dict[str, HostCheck] = {}
+        for name, md in self.hosts_md.items():
+            if left_out(nodes.get(name)):
+                checks[name] = HostCheck(state="not-checked", detail="does not boot")
+            elif name in settled:
+                checks[name] = HostCheck(state="provisioned")
+            else:
+                checks[name] = self._check_host(name, md, config)
         kpis: kpi.Kpis = kpi.read(
             self.mm,
             config.sim_ctl.hostname,
             config.sim_ctl.event_port,
             config.sim_ctl.timeout,
         )
-        # A host without a provisioning unit (a router, a field device) has
-        # nothing to wait for: counting it, a healthy range would never show n/n.
+        # A host without a provisioning unit (a router, a field device) and a VM that
+        # is set not to boot have nothing to wait for: counting them, a healthy range
+        # would never show n/n.
         checked: int = sum(1 for c in checks.values() if c.state != "not-checked")
         done: int = sum(1 for c in checks.values() if c.state == "provisioned")
         self._set_status(
