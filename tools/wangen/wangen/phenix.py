@@ -283,6 +283,10 @@ def scorch() -> dict[str, Any]:
     site, isp = primary.site, primary.via
     site_gateways = [gateway for _eth, _link, _isp, gateway, _own in vyos.uplinks(model.BY_NAME[site])]
     hub_gateways = [gateway for _eth, _link, _isp, gateway, _own in vyos.uplinks(model.BY_NAME[model.HUB])]
+    if len(hub_gateways) != 2:
+        raise model.WanError(
+            f"links: the head office has {len(hub_gateways)} ISP(s). The fault runs take one of two away"
+        )
     carriers = [
         model.peer_of(link, isp)[0]
         for link in model.LINKS

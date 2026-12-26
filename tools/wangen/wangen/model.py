@@ -42,6 +42,8 @@ VTI: Final[str] = "vti"
 RELATION_LOCAL_PREF: Final[dict[str, int]] = {"customer": 200, "peer": 150, "provider": 100}
 RELATION_TAG: Final[dict[str, int]] = {"customer": 1, "peer": 2, "provider": 3}
 INVERSE_RELATION: Final[dict[str, str]] = {"customer": "provider", "provider": "customer", "peer": "peer"}
+#: The longest prefix that an ISP takes from the internet (the list PUBLIC of `vyos.py`).
+PUBLIC_MAX_PREFIX: Final[int] = 24
 RELATIONS: Final[frozenset[str]] = frozenset({"customer", "peer", "provider", "ibgp", "static"})
 
 
@@ -328,6 +330,7 @@ def check(wan: Wan) -> None:
     _check_networks(wan)
     _check_head_office(wan)
     _check_sites(wan)
+    _check_routes(wan)
 
 
 def _check_networks(wan: Wan) -> None:
@@ -434,6 +437,77 @@ def _check_sites(wan: Wan) -> None:
                     f"tunnel {tunnel.name}: port {tunnel.port} is {BACKSTOP_OFFSET} below the port of {other}. "
                     "The second routing table of the one would be the first of the other"
                 )
+
+
+def _check_routes(wan: Wan) -> None:
+    """Each tunnel has a way through the internet: the ISPs take the prefixes at its two ends, and pass them on."""
+    office = wan.head_office
+    originates = {router.name: router.originates for router in wan.routers}
+    if office.prefix not in originates[office.router]:
+        raise WanError(f"originates of {office.router}: {office.prefix}, the head office's prefix, is not in it")
+    announced = [(f"originates of {name}", prefix) for name, prefixes in originates.items() for prefix in prefixes]
+    customers = [
+        (f"link {link.a} to {link.b}: customer_prefixes", prefix)
+        for link in wan.links
+        for prefix in link.customer_prefixes
+    ]
+    for where, prefix in (*announced, *customers):
+        if ipaddress.ip_network(prefix).prefixlen > PUBLIC_MAX_PREFIX:
+            raise WanError(f"{where}: {prefix} is longer than /{PUBLIC_MAX_PREFIX}, and no other ISP takes it")
+        for block in wan.private:
+            if _overlap(prefix, block):
+                raise WanError(f"{where}: {prefix} overlaps {block} of `private`, and no ISP takes it")
+    for (first, one), (second, other) in combinations(announced, 2):
+        if _overlap(one, other):
+            raise WanError(f"{second}: {other} overlaps {one} of {first}")
+    systems = {router.name: router.asn for router in wan.routers}
+    for link in wan.links:
+        where = f"link {link.a} to {link.b}"
+        if _overlap(link.net, office.prefix):
+            raise WanError(f"{where}: {link.net} is in {office.prefix}, the head office's prefix")
+        if link.relation == "ibgp" and systems[link.a] != systems[link.b]:
+            raise WanError(f"{where}: relation 'ibgp' between AS {systems[link.a]} and AS {systems[link.b]}")
+    nets = {frozenset({link.a, link.b}): link.net for link in wan.links}
+    for tunnel in wan.tunnels:
+        where, net = f"tunnel {tunnel.name}", nets[frozenset({tunnel.site, tunnel.via})]
+        if not _inside(net, originates[tunnel.via]):
+            raise WanError(
+                f"{where}: {net}, the link of {tunnel.site} to {tunnel.via}, is in no network that {tunnel.via} "
+                "originates. The head office has no route to the site's end"
+            )
+        if not _announced_to(wan, office.router, tunnel.via):
+            raise WanError(
+                f"{where}: the prefix of the head office does not reach {tunnel.via}. No chain of links passes it "
+                "on: a customer's prefixes go to all, those of a peer or a provider go to customers only, and "
+                "a router drops a route that has its own AS"
+            )
+
+
+def _announced_to(wan: Wan, origin: str, goal: str) -> bool:
+    """Whether what one router announces reaches another by the export rules of `vyos.py`.
+
+    The rules are the same in both directions, so the announcements of `goal` reach `origin` too.
+    """
+    systems = {router.name: router.asn for router in wan.routers}
+    # The way so far, whether its last router passes the route to everybody, and whether it has the route over iBGP.
+    ways: list[tuple[list[str], bool, bool]] = [([origin], True, False)]
+    while ways:
+        way, to_all, internal = ways.pop()
+        if way[-1] == goal:
+            return True
+        for link in wan.links:
+            if way[-1] not in (link.a, link.b):
+                continue
+            other = link.b if way[-1] == link.a else link.a
+            relation = relation_seen_by(link, way[-1])
+            if other in way or relation == "static":
+                continue
+            if relation == "ibgp":
+                if not internal:
+                    ways.append(([*way, other], to_all, True))
+            elif (to_all or relation == "customer") and systems[other] not in {systems[name] for name in way}:
+                ways.append(([*way, other], relation_seen_by(link, other) == "customer", False))
+    return False
 
 
 def load(path: Path = DEFAULT_PATH) -> Wan:

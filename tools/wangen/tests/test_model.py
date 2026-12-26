@@ -68,6 +68,21 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
         )
 
 
+def small_office(doc: dict[str, Any]) -> None:
+    """The head office has half of its prefix, in each place that names it."""
+    half = "198.18.105.0/25"
+    doc["head_office"]["prefix"] = half
+    doc["routers"][6]["originates"] = [half]
+    for number in (6, 7):
+        doc["links"][number]["customer_prefixes"] = [half]
+
+
+def peers_only(doc: dict[str, Any]) -> None:
+    """The carrier is a peer of its three neighbors. It passes on nothing from one peer to another."""
+    for number in (1, 2, 3):
+        doc["links"][number]["relation"] = "peer"
+
+
 def from_the_head_office(link: dict[str, Any]) -> dict[str, Any]:
     """The same link, written from the end of the head office."""
     link.update(a=link["b"], b=link["a"], relation="provider")
@@ -162,6 +177,32 @@ def from_the_head_office(link: dict[str, Any]) -> dict[str, Any]:
             lambda doc: doc["links"][7].update(relation="static"),
             "link tumbleweed to fr-fw-edge: relation 'static' does not make the head office a customer of tumbleweed",
         ),
+        # A tunnel needs a route to both of its ends.
+        (
+            lambda doc: doc["links"][9].update(net="198.18.202.0/30"),
+            "tunnel fc-b: 198.18.202.0/30, the link of fc-fw-edge to marmot, is in no network that marmot originates",
+        ),
+        (lambda doc: doc["routers"][5].pop("originates"), "tunnel cs-a: 198.18.103.0/30, .* that bristlecone"),
+        (lambda doc: doc["routers"][5].update(originates=["198.18.103.0/25"]), "bristlecone: .* longer than /24"),
+        (lambda doc: doc["routers"][6].pop("originates"), "originates of fr-fw-edge: 198.18.105.0/24, the head"),
+        (small_office, "originates of fr-fw-edge: 198.18.105.0/25 is longer than /24"),
+        (lambda doc: doc["private"].append("198.18.0.0/15"), "198.18.0.0/24 overlaps 198.18.0.0/15 of `private`"),
+        (
+            lambda doc: doc["links"][8].update(net="198.18.105.8/30"),
+            "link shadecast to fc-fw-edge: 198.18.105.8/30 is in 198.18.105.0/24, the head office's prefix",
+        ),
+        (
+            lambda doc: doc["routers"][4]["originates"].append("198.18.103.0/24"),
+            "originates of bristlecone: 198.18.103.0/24 overlaps 198.18.103.0/24 of originates of marmot",
+        ),
+        (lambda doc: doc["routers"][1].update(asn=64497), "relation 'ibgp' between AS 64496 and AS 64497"),
+        # Loop protection drops the head office's prefix on the way.
+        (lambda doc: doc["routers"][5].update(asn=64505), "tunnel cs-a: the prefix of the head office does not reach"),
+        (lambda doc: doc["routers"][6].update(asn=64496), "tunnel cs-a: the prefix of the head office does not reach"),
+        (lambda doc: doc["links"].pop(5), "tunnel fc-b: the prefix of the head office does not reach marmot"),
+        (lambda doc: doc["links"][3].update(relation="static"), "tunnel cs-a: .* does not reach bristlecone"),
+        (lambda doc: doc["links"].pop(3), "tunnel cs-a: .* does not reach bristlecone"),
+        (peers_only, "tunnel cs-a: .* does not reach bristlecone"),
     ],
 )
 def test_a_wrong_entry_is_refused_by_name(tmp_path: Path, change, message: str) -> None:  # noqa: ANN001
@@ -185,6 +226,10 @@ def test_a_wrong_entry_is_refused_by_name(tmp_path: Path, change, message: str) 
         lambda doc: doc["routers"][3].update(asn=64500),
         # The tables of two sites are on two routers.
         lambda doc: doc["tunnels"][2].update(port=51771),
+        # Two ISPs with one AS that are on no common way.
+        lambda doc: doc["routers"][4].update(asn=64503),
+        # The transit carrier of one ISP is enough.
+        lambda doc: doc["links"].pop(1),
         # The blocks of a site stay when its tunnels go.
         lambda doc: doc["tunnels"].pop(4),
     ],

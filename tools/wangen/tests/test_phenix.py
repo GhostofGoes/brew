@@ -348,6 +348,11 @@ def test_the_transit_run_does_not_ask_a_site_for_the_internet_during_the_fault()
     assert commands(components["reach-vpn"], "fr-historian", "start")[0]["args"].endswith("198.18.110.11")
 
 
+def one_isp_for_the_head_office(doc: dict[str, Any]) -> None:
+    """Without its link to its second ISP. Each tunnel still has a way through the first one."""
+    doc["links"] = [link for link in doc["links"] if {link["a"], link["b"]} != {"tumbleweed", "fr-fw-edge"}]
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -357,6 +362,7 @@ def test_the_transit_run_does_not_ask_a_site_for_the_internet_during_the_fault()
             "tunnels: no site has its primary tunnel through shadecast",
         ),
         (lambda doc: doc["links"].pop(1), "links: shadecast has no provider"),
+        (one_isp_for_the_head_office, r"links: the head office has 1 ISP\(s\)"),
         (lambda doc: doc["lans"][4].update(advertise_public=False), "lans: none has `advertise_public: true`"),
     ],
 )
