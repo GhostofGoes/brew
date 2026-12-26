@@ -1047,7 +1047,19 @@ These parts do not exist yet:
   variant). The edge of a site that runs alone has its WAN configuration and
   no ISP to talk to. Its tunnels stay down, and the site works as before.
 - The rules for a site's traffic to the internet, the vendor, and the
-  utility. An edge drops that traffic today.
+  utility. An edge drops that traffic today. For the way of an office PC to
+  the internet, the `fleet` variant needs three things together. The rules
+  alone would open ports to a host that does not answer:
+  - The services on the host of the internet, `inet` (`198.18.110.11`): time,
+    names, web, and mail. In the `wan` variant that host has none of them. The
+    office PCs already name it as their time server and name server, and the edges
+    as their time server.
+  - The row `corp-inet` at each edge. netcheck does not rule it at a site today,
+    because its far end is not in the site.
+  - A row with a far end outside every site in netcheck. Its destination is the
+    host whose network `wan.yaml` announces to the internet
+    (`advertise_public`). The rule at the edge must count as covered with that
+    destination, and a site that runs alone gets no SoH probe for it.
 - The vendor's tunnel at `fr`. The scenario of `fr` has no `wireguard` app,
   because its other end, `vendor-ws`, is on the internet. So `fr-dmz-vpn` has no
   `wg0`, and State of Health does not ask for it.
