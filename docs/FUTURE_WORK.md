@@ -19,6 +19,7 @@ purpose) stays in DESIGN.md, in the section it belongs to and in
 - [Upstream](#upstream)
 - [Images and builds](#images-and-builds)
 - [Sources still to read](#sources-still-to-read)
+- [A fleet of four breweries and a head office](#a-fleet-of-four-breweries-and-a-head-office)
 - [Evaluated, not scheduled](#evaluated-not-scheduled)
 - [Decided against](#decided-against)
 
@@ -524,6 +525,68 @@ of its CO₂ that a racked beer keeps (80 %), the hot water a keg takes from the
 tank (4 L), the rate of hop creep, and how much more CO₂ the low sensors of the cellar
 read than its mean (25 %). A brewery's own measurements would replace them.
 
+## A fleet of four breweries and a head office
+
+The `fleet` variant puts four breweries in one experiment. A site-to-site VPN joins
+them to a head office over a mock internet of five BGP networks. The four are not
+copies: a flagship with the head office, a newer production brewery, a brewery that the
+company bought, and a brewpub, each with the network that such a site has in practice.
+[multisite/PLANS.md](multisite/PLANS.md) has the plan, its 25 decisions, and where the
+VMs run on a cluster of minimega nodes. The choice is its Plan C (2026-11-29): the
+fleet first, then a second hub and a wider internet. The work has begun, and its stages
+are in [PLANS.md §8](multisite/PLANS.md#8-stages).
+
+What exists, all of it checked offline:
+
+- The files of the four sites, generated from `topology/plant/sites.yaml`: the
+  topology, the workflow, the scenario with its firewall rules, the FUXA projects, and
+  each site's copies of the injected files
+  ([plantgen](../topology/tools/plantgen/README.md#sites),
+  [netcheck](../tools/netcheck/README.md#a-site-of-the-fleet)). The `cherrymountain`
+  app takes a site and starts its HELICS broker.
+- The WAN as a variant of its own, `wan`, generated from `topology/wan/wan.yaml`
+  ([wangen](../tools/wangen/README.md)).
+- The image `cm-sensor` and its first-boot files, for a network sensor at each site
+  that has no SOC ([images/README.md](../images/README.md#cm-sensor)).
+
+Five spikes back it ([summary](../spikes/README.md#multi-site-spikes)):
+
+- A [lab of the WAN](../spikes/wan-bgp/README.md) in network namespaces. The site on a
+  failed ISP lost about one second of traffic.
+- [The core of that WAN on four VyOS routers](../spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers)
+  in CI. The routers took their configuration from phenix through a patch to its
+  `vrouter` app. The site lost two to three seconds, with WireGuard and with
+  route-based IPsec.
+- A [stamp of the plant](../spikes/multisite-stamp/README.md) as four sites, and
+  [four sites that differ](../spikes/site-profiles/README.md) in size and in the
+  division of their networks.
+- [A HELICS broker for each site](../spikes/site-brokers/README.md), with the same
+  federate and topic names at all four.
+
+What is left:
+
+- The first start of anything: the `wan` variant, one site alone, a sensor with its
+  first-boot files. A site depends on
+  [the first run of the single site](#the-first-run-on-a-phenix-host).
+- A phenix that has the `bgp` block and the `config` list of the `vrouter` app. They are
+  a draft pull request
+  ([GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)).
+- The check of the cluster: a full-size packet between two nodes.
+- The values that differ between the sites in the simulation. All four have the
+  elevation, the weather file, and the tariff of Front Range today, and
+  [multisite/REGIONS.md](multisite/REGIONS.md) has the values of each place.
+- The `fleet` workflow, the services of the head office, and the conduits between sites
+  other than those of the sensors. With them come the detections that need the four
+  sites at once, such as the BACnet alert for `fc`.
+- A filter for the packets that are addressed to an edge router itself on its ISP
+  links: it would take IKE and ESP, BGP from the ISP of the link, and ICMP, and drop
+  the rest.
+- A role at Malcolm for the account of the sensors, which can sign in to the web pages
+  too. Malcolm's basic authentication has no roles.
+- One decision: how the company is licensed (D20), which decides what `fc` is in law.
+- Then the two additions of Plan C: a second hub at `ep`, and a wider internet with an
+  exchange point and an RPKI validator.
+
 ## Evaluated, not scheduled
 
 These items have been looked into, and nobody has decided to do them.
@@ -617,32 +680,6 @@ spike also lists SOC gaps that apply with or without a case tool. Examples
 are that Malcolm's detections don't reach Wazuh and that FUXA process alarms
 have no Wazuh rules.
 
-### A fleet of four breweries and a head office
-
-A `fleet` variant would put four breweries in one experiment, joined to a
-head office by a site-to-site VPN over a mock internet of five BGP networks.
-The four are not copies: a flagship with the head office, a newer production
-brewery, a brewery the company bought, and a brewpub, each with the network
-such a site would have. [multisite/PLANS.md](multisite/PLANS.md) has three
-plans for it, the choices behind them, where its VMs run on a cluster of
-minimega nodes, and nineteen decisions, of which nine are taken. Four spikes
-back it:
-
-- a [lab of the WAN](../spikes/wan-bgp/README.md) in network namespaces, where
-  the site on a failed ISP lost about one second of traffic;
-- [the core of that WAN on four VyOS routers](../spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers)
-  in CI, configured by phenix through a patch to its `vrouter` app, where the
-  site lost two to three seconds, with WireGuard and with route-based IPsec;
-- a [stamp of the plant](../spikes/multisite-stamp/README.md) as four sites,
-  which plantgen generates after one line changes;
-- [four sites that differ](../spikes/site-profiles/README.md) in size and in
-  how their networks are cut, which plantgen generates after three more kinds
-  of edit to the plant file.
-
-No site has run next to that WAN, nothing has run on more than one node, and
-the variant depends on
-[the first run of the single site](#the-first-run-on-a-phenix-host).
-
 ### One simulation federation for the whole fleet
 
 In the fleet, each site has its own HELICS federation, with its own broker on
@@ -654,49 +691,49 @@ that need it.
 
 What it is for:
 
-- A weather event that all four sites share. The sites are within about 130
+- **A weather event that all four sites share.** The sites are within about 130
   miles of each other, so a front, a heat wave, or a hard freeze reaches each
-  of them, at different times. Today each site has its own weather federate
-  and its own weather file.
-- A grid disruption. A fault on the grid, a voltage sag, or a request of a
+  of them, at different times. Each site has its own weather federate.
+- **A grid disruption.** A fault on the grid, a voltage sag, or a request of a
   utility to shed load can reach more than one site at once. `fr` and `ep`
   have a power area, and the two respond with their own generation.
-- A link between the plants themselves. Examples are beer that the production
-  brewery ships to the pub, a CO₂ supplier that serves all sites, and a peak
-  hour that sets the bill of more than one site.
-- One clock and one event timeline for an exercise that crosses sites.
+- **A link between the plants themselves:** beer that the production brewery ships
+  to the pub, a CO₂ supplier that serves all sites, or a peak hour that sets the bill
+  of more than one site.
+- **One clock and one event timeline** for an exercise that crosses sites.
 
 What exists without it: the event API of each site's `sim-ctl` takes a
 `weather-step` and a `utility-breaker` event
 ([sim/README.md](../sim/README.md#event-api-sim-ctl)). A person or a script
 can send the same event to each site, and `utility-breaker` to each site
 that has a power area. The sites then show the same event, and they do not
-act on each other. Try this first. It needs no change to the
-simulation, and only a scenario where one site's state changes another site's
-needs more.
+act on each other. Try this first. It needs no change to the simulation, and only a
+scenario where one site's state changes another site's needs more.
 
 What one federation costs, from the plan and the broker spike
-([multisite/PLANS.md 4.7 and 7.6](multisite/PLANS.md#47-simulation)):
+([multisite/PLANS.md 4.7](multisite/PLANS.md#47-simulation) and
+[7.6](multisite/PLANS.md#76-site-brokers-a-broker-for-each-site)):
 
-- A prefix on each name. Each site has the same federate and topic names
+- **A prefix on each name.** Each site has the same federate and topic names
   today. One federation needs a site in each name, which changes about 50
   topic strings in the federates, and plantgen, the `cherrymountain` app, the
   `ot-sim` configuration of each device, and their tests.
-- One broker for all. A restart of the broker stops the simulation at all
-  four sites. Today one site restarts alone, and the others miss no step.
-- A path from each site's MGMT network to the one broker. That path joins the
+- **One broker for all.** A restart of the broker stops the simulation at all
+  four sites. With a broker for each, one site restarts alone, and the others miss no
+  step.
+- **A path from each site's MGMT network to the one broker.** That path joins the
   sites beneath the VPN. Today the sites' MGMT networks must stay apart,
   because a device that reaches the broker of another site joins that
   federation with no error.
-- A size that nobody measured: four plants and their field devices in one
+- **A size that nobody measured:** four plants and their field devices in one
   federation, with federates on three cluster nodes.
 
 Before anyone builds it, compare two smaller designs with it:
 
-- A broker for each site under one root broker. HELICS has broker
+- **A broker for each site under one root broker.** HELICS has broker
   hierarchies. The names are still those of one federation, so the prefixes
   stay necessary. A site's traffic stays at its own broker.
-- A fifth, small federation for the region. It holds the shared weather and
+- **A fifth, small federation for the region.** It holds the shared weather and
   the grid, and a bridge at each `sim-ctl` copies its values into the site's
   federation as inputs. The four site federations stay as they are, and the
   sites still do not exchange state with each other.
