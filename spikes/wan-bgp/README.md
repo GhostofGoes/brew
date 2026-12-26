@@ -119,8 +119,9 @@ sudo -E ~/brew-venv/bin/python netns_lab.py --pin destination  # the first desig
 ~/brew-venv/bin/python vyos_sketch.py                          # every router as VyOS commands
 ```
 
-A kept lab is ten namespaces. To open the FRR shell in one namespace, run a
-command such as `ip netns exec fr-fw-edge vtysh -N fr-fw-edge`.
+A kept lab is 15 namespaces: ten routers and five hosts. To open the FRR shell
+of a router, run a command such as
+`sudo ip netns exec fr-fw-edge vtysh -N fr-fw-edge`.
 
 The run writes its output under `$CM_EVIDENCE_DIR/wan-bgp-netns` (default
 `evidence/`). The output is `summary.md`, `result.json`, the `frr.conf` of

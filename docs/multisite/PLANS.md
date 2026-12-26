@@ -262,7 +262,7 @@ route blocks ran in the lab
 
 | Site | Number | VLAN IDs | AS inside the VPN | What it announces into the VPN |
 |---|---:|---|---:|---|
-| `fr` | 0 | 104 to 117 | 64505 | `10.10.0.0/16`, `10.20.0.0/16`, `10.30.0.0/16`, `10.40.0.0/16` |
+| `fr` | 0 | 104 to 117, and 118 for `MIRROR` | 64505 | `10.10.0.0/16`, `10.20.0.0/16`, `10.30.0.0/16`, `10.40.0.0/16` |
 | `fc` | 1 | 209 to 221 | 65020 | `10.11.0.0/16`, `10.21.0.0/16` |
 | `ep` | 2 | 304 to 324 | 65030 | `10.12.0.0/16`, `10.22.0.0/16`, `10.32.0.0/16`, `10.42.0.0/16` |
 | `cs` | 3 | 409 to 421 | 65040 | `192.168.10.0/24`, `192.168.20.0/24`, `192.168.30.0/24` |
@@ -448,9 +448,8 @@ The size of the range:
 
 - On the cluster, with each site on one node (P1), no node carries more than 0.88
   vCPUs for each thread ([4.8](#48-where-the-vms-run) has the figures of the
-  scheduler). On one node, the figure is 2.03, against
-  the 1.1 that the single-site design assumes. On one node, the range also
-  uses 77% of the memory.
+  scheduler). On one node, the figure is 2.03, against the 1.1 that the
+  single-site design assumes. On one node, the range also uses 77% of the memory.
 - Two services outgrow their single-site size. The size of Wazuh is the
   vendor's all-in-one figure for up to 25 agents, and the fleet has about 30
   to 34. The design sized Malcolm's 24 GB of indexes for the mirror of one
@@ -2146,9 +2145,9 @@ later stage depends on a full-size frame that crosses between nodes. Stage 2
 follows both and is 15 small VMs. `phenix-wan.yml` names no node, so minimega
 chooses the nodes. To have the internet on one node and the site edges on the
 others, set the node of each VM before the start (the `schedules` of the
-workflow, or the page of the stopped experiment). Stage 3 is generator work with offline checks, and
-does not wait for anything. The boot of its one site is stage 0's risk again,
-so that part follows stage 0.
+workflow, or the page of the stopped experiment). Stage 3 is generator work with
+offline checks, and does not wait for anything. The boot of its one site is stage
+0's risk again, so that part follows stage 0.
 
 ## 9. Decisions needed
 
