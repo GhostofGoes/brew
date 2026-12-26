@@ -60,7 +60,7 @@ echo "chown $*"
 """
 
 
-def run_credentials(tmp: Path, password: str | None) -> subprocess.CompletedProcess[str]:
+def run_credentials(tmp: Path, password: str | None, sensor_secret: str | None = None) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp / "bin"
     bin_dir.mkdir(exist_ok=True)
     for name, body in (("openssl", OPENSSL), ("chown", CHOWN)):
@@ -71,7 +71,7 @@ def run_credentials(tmp: Path, password: str | None) -> subprocess.CompletedProc
     script = (
         "set -euo pipefail\n"
         'log() { echo "cm-malcolm-provision: $*"; }\n'
-        f"STATE={tmp / 'state'}\nMALCOLM_UID=1000\n"
+        f"STATE={tmp / 'state'}\nMALCOLM_UID=1000\nsensors={'false' if sensor_secret is None else 'true'}\n"
         + credentials_block()
         + f'cp "$auth_settings" "{tmp}/settings.json"\necho "mode $(stat -c %a "$auth_settings")"\n'
     )
@@ -79,6 +79,8 @@ def run_credentials(tmp: Path, password: str | None) -> subprocess.CompletedProc
     env.pop("MALCOLM_ADMIN_PASSWORD", None)
     if password is not None:
         env["MALCOLM_ADMIN_PASSWORD"] = password
+    if sensor_secret is not None:
+        env["CM_ARKIME_SECRET"] = sensor_secret
     return subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=False, timeout=30)
 
 
@@ -104,6 +106,17 @@ def test_malcolm_uses_the_apps_password_and_keeps_the_console_copy(tmp_path: Pat
     copy = tmp_path / "state" / "admin-password"
     assert copy.read_text() == app_password + "\n"
     assert stat.S_IMODE(copy.stat().st_mode) == 0o600
+
+
+def test_malcolm_with_sensors_gives_arkime_their_secret(tmp_path: Path) -> None:
+    """Malcolm's Arkime signs with it what it asks a sensor's Arkime for, so both have it.
+    A sensor stands at another site and does not learn the admin password."""
+    app_password, secret = "Kx9qT2mW7vLb4NcR8dEf1ZpA", "ArkimeSecret0123456789"
+    proc = run_credentials(tmp_path, app_password, secret)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    settings = sign_in_settings(tmp_path)
+    assert (settings["authAdminPassword"], settings["authArkimePasswordSecret"]) == (app_password, secret)
+    assert secret not in proc.stdout + proc.stderr
 
 
 def test_the_settings_file_with_the_password_is_private_and_goes_away(tmp_path: Path) -> None:
@@ -142,7 +155,10 @@ def test_malcolm_gets_the_password_as_it_is_and_never_as_an_argument(tmp_path: P
     # `ps` shows a command's arguments to every user. printf is a builtin of bash.
     uses = [line.strip() for line in malcolm_script().splitlines() if re.search(r'\$\{?password\b(?!:)', line)]
     assert uses
-    assert all(line.startswith(("printf ", "(umask 077 && printf ", "if [ ", "elif [ ")) for line in uses), uses
+    assert all(line.startswith(("printf ", "(umask 077 && printf ", "if [ ", "elif [ ", "arkime_secret=")) for line in uses), uses
+    # The sensors' secret takes the same way.
+    uses = [line.strip() for line in malcolm_script().splitlines() if "$arkime_secret" in line]
+    assert uses and all(line.startswith("printf ") for line in uses), uses
 
 
 def sign_in_step(tmp: Path, configurator: str) -> subprocess.CompletedProcess[str]:

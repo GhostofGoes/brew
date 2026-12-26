@@ -125,8 +125,8 @@ if [ "${#sensor_given[@]}" -gt 0 ]; then
   fi
   # The same limits as on a sensor (cm-sensor-provision): the two values go into a
   # curl config file there and into a sed command inside Arkime's container.
-  if [[ ! "$CM_SENSOR_PASSWORD" =~ ^[A-Za-z0-9]{8,72}$ ]]; then
-    log "FAIL: CM_SENSOR_PASSWORD must be 8 to 72 letters and digits"
+  if [[ ! "$CM_SENSOR_PASSWORD" =~ ^[A-Za-z0-9]{8,128}$ ]]; then
+    log "FAIL: CM_SENSOR_PASSWORD must be 8 to 128 letters and digits"
     exit 1
   fi
   if [[ ! "$CM_ARKIME_SECRET" =~ ^[A-Za-z0-9]{16,128}$ ]]; then
@@ -134,28 +134,24 @@ if [ "${#sensor_given[@]}" -gt 0 ]; then
     exit 1
   fi
   sensors=true
-  # The profile's settings with those of malcolm-config-sensors.yaml on top: the two
-  # ports that the sensors send to. The configurator takes one file.
-  merged="${STATE}/malcolm-config-${profile}-sensors.yaml"
-  "${VENV}/bin/python3" -I - "$settings" "${SRC}/malcolm-config-sensors.yaml" > "$merged" << 'MERGE'
-import sys
-
-import yaml
-
-with open(sys.argv[1], encoding="utf-8") as base_file, open(sys.argv[2], encoding="utf-8") as extra_file:
-    base, extra = yaml.safe_load(base_file), yaml.safe_load(extra_file)
-base["configuration"].update(extra["configuration"])
-yaml.safe_dump(base, sys.stdout, default_flow_style=False, sort_keys=False)
-MERGE
-  # The configurator runs as the user malcolm; the unit's umask would make the file root-only.
-  chmod 0644 "$merged"
-  settings="$merged"
+  # The app's certificates for Logstash, and for the Filebeat of this host. They must
+  # be in place before the configurator runs: it makes its own set where server.key or
+  # client.key is missing, and the sensors hold a client certificate of the app's CA.
+  mkdir -p logstash/certs filebeat/certs
+  install -m 0600 "${SENSOR_TLS}/ca.crt" "${SENSOR_TLS}/server.crt" "${SENSOR_TLS}/server.key" logstash/certs/
+  install -m 0600 "${SENSOR_TLS}/ca.crt" "${SENSOR_TLS}/client.crt" "${SENSOR_TLS}/client.key" filebeat/certs/
   log "sensors of other sites send here: Logstash (5044/tcp) and OpenSearch (9200/tcp) are open to them"
 fi
 
 chown -R "${MALCOLM_UID}:${MALCOLM_UID}" "${MALCOLM_DIR}"
 as_malcolm env "PATH=${VENV}/bin:${PATH}" ./scripts/configure \
   --non-interactive --configure --skip-splash --import-malcolm-config-file "$settings"
+if [ "$sensors" = true ]; then
+  # The two ports that the sensors send to. The configurator keeps every setting that
+  # the second file does not name.
+  as_malcolm env "PATH=${VENV}/bin:${PATH}" ./scripts/configure \
+    --non-interactive --configure --skip-splash --import-malcolm-config-file "${SRC}/malcolm-config-sensors.yaml"
+fi
 # The configurator must have written the files the rest of this script edits.
 for file in config/process.env config/opensearch.env config/logstash.env config/pcap-capture.env config/zeek.env; do
   [ -f "$file" ] || { log "FAIL: Malcolm's configurator did not write ${file}"; exit 1; }
@@ -229,13 +225,22 @@ fi
 # password came.
 (umask 077 && printf '%s\n' "$password" > "${STATE}/admin-password")
 log "the admin password is in ${STATE}/admin-password"
+# The secret of Arkime's viewers. Malcolm's Arkime signs with it what it asks a
+# sensor's Arkime for (the packets of a session), so every sensor has the same one.
+# It is not the admin password there: a sensor stands at another site. With no
+# sensor it is the admin password.
+arkime_secret="$password"
+if [ "$sensors" = true ]; then
+  arkime_secret="$CM_ARKIME_SECRET"
+fi
 # Malcolm's configurator takes the sign-in from a settings file only. The file is for the user
-# malcolm alone and goes away with this script. jq quotes the password and gets it on its
-# standard input: `ps` shows what a command gets as an argument.
+# malcolm alone and goes away with this script. jq quotes the two secrets and gets them on
+# its standard input: `ps` shows what a command gets as an argument.
 auth_settings=$(mktemp --suffix=.json)
 trap 'rm -f "$auth_settings"' EXIT
-printf '%s' "$password" | jq -Rs '{configuration: {authMode: "basic", authAdminUsername: "malcolm",
-  authAdminPassword: ., authArkimePasswordSecret: .}}' > "$auth_settings"
+printf '%s\n%s\n' "$password" "$arkime_secret" | jq -Rn 'input as $admin | input as $arkime
+  | {configuration: {authMode: "basic", authAdminUsername: "malcolm",
+      authAdminPassword: $admin, authArkimePasswordSecret: $arkime}}' > "$auth_settings"
 chown "${MALCOLM_UID}:${MALCOLM_UID}" "$auth_settings"
 # The directories Malcolm's own `scripts/start` creates before `compose up`
 # (boundPathsToCreate in scripts/control.py). cm-malcolm-start calls compose itself,
@@ -245,20 +250,6 @@ chown "${MALCOLM_UID}:${MALCOLM_UID}" "$auth_settings"
 mkdir -p opensearch/nodes opensearch-backup pcap/processed pcap/upload/tmp/spool pcap/upload/variants \
   zeek-logs/upload zeek-logs/processed zeek-logs/current zeek-logs/extract_files/filescan zeek-logs/live/spool \
   suricata-logs/live filescan-logs nginx/ca-trust netbox/media postgres valkey
-# The secret of Arkime's viewers. Malcolm's Arkime signs with it what it asks a
-# sensor's Arkime for (the packets of a session), so every sensor has the same one.
-# It is not the admin password there: a sensor stands at another site. With no
-# sensor it is the admin password, as before.
-arkime_secret="$password"
-if [ "$sensors" = true ]; then
-  arkime_secret="$CM_ARKIME_SECRET"
-  # The app's certificates for Logstash, and for the Filebeat of this host. They must
-  # be in place before auth_setup: it makes its own pair where server.key or
-  # client.key is missing, and the sensors hold a client certificate of the app's CA.
-  mkdir -p logstash/certs filebeat/certs
-  install -m 0600 "${SENSOR_TLS}/ca.crt" "${SENSOR_TLS}/server.crt" "${SENSOR_TLS}/server.key" logstash/certs/
-  install -m 0600 "${SENSOR_TLS}/ca.crt" "${SENSOR_TLS}/client.crt" "${SENSOR_TLS}/client.key" filebeat/certs/
-fi
 chown -R "${MALCOLM_UID}:${MALCOLM_UID}" "${MALCOLM_DIR}"
 # The first run of the configurator made the certificates and the internal passwords. This
 # one changes only the sign-in (`--auth`).
@@ -266,6 +257,19 @@ as_malcolm env "PATH=${VENV}/bin:${PATH}" ./scripts/configure --auth --non-inter
   --settings-scope auth --import-malcolm-config-file "$auth_settings"
 rm -f "$auth_settings"
 grep -q '^malcolm:' nginx/htpasswd || { log "FAIL: Malcolm's configurator did not write the web account"; exit 1; }
+if [ "$sensors" = true ]; then
+  # The sensors' account. nginx asks for a user of this file on 9200/tcp, and a
+  # sensor's Arkime writes its sessions through that port. Malcolm's basic
+  # authentication has no roles, so the account can also sign in to the web UI.
+  # The hash is of the kind that Malcolm writes for its own account. The password
+  # comes on stdin, so it is on no command line.
+  sensor_hash=$(printf '%s' "$CM_SENSOR_PASSWORD" | openssl passwd -6 -stdin)
+  sed -i "/^${SENSOR_USER}:/d" nginx/htpasswd
+  printf '%s:%s\n' "$SENSOR_USER" "$sensor_hash" >> nginx/htpasswd
+  # The configurator did not replace the app's certificates.
+  cmp -s "${SENSOR_TLS}/server.key" logstash/certs/server.key \
+    || { log "FAIL: Malcolm's configurator replaced the certificates of ${SENSOR_TLS}"; exit 1; }
+fi
 as_malcolm touch htadmin/metadata nginx/nginx_ldap.conf .opensearch.secondary.curlrc
 # Only scripts/control.py makes this file (checkWiseFile), and the range calls neither its
 # auth_setup nor its start. The compose file binds it, so Arkime does not start without it.
