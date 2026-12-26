@@ -380,7 +380,7 @@ def test_the_brewpubs_router_takes_its_time_from_the_sites_server(
 
 
 @pytest.mark.parametrize("code", ["fr", "ep", "cs"])
-def test_the_zone_file_has_every_address_of_every_node(
+def test_the_zone_file_has_every_address_of_every_node_but_none_on_mgmt(
     code: str, sets: dict[str, SiteSet]
 ) -> None:
     lines = [
@@ -392,10 +392,14 @@ def test_the_zone_file_has_every_address_of_every_node(
     assert len(names) == len(set(names))
     by_name = {name: ipaddress.ip_address(address) for address, name in lines}
     nodes = yaml.safe_load(sets[code].topology)["spec"]["nodes"]
-    legs = sum(len(node["network"]["interfaces"]) for node in nodes)
-    assert len(by_name) == legs
+    legs = [leg for node in nodes for leg in node["network"]["interfaces"]]
+    hidden = {leg["address"] for leg in legs if leg["vlan"] == f"{code.upper()}-MGMT"}
+    assert hidden and not hidden & {str(address) for address in by_name.values()}
+    assert len(by_name) == len(legs) - len(hidden)
     for node in nodes:
         first = node["network"]["interfaces"][0]
+        if first["address"] in hidden:
+            continue
         name = node["general"]["hostname"]
         assert name.startswith(f"{code}-")
         assert str(by_name[name]) == first["address"]

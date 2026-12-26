@@ -1229,9 +1229,11 @@ def check_services(root: Path, v: m.Variant) -> list[Finding]:
     inj: Path = root / "phenix-injects"
     hosts_file: Path = inj / "ot-svc" / "plant.hosts"
     nodes: list[plan.Node] = plan.nodes_for("full")
+    mgmt: plan.Vlan = plan.VLANS["MGMT"]
     if ref is not None and ref.site:
         hosts_file = inj / "fleet" / v.name / "ot-svc" / "plant.hosts"
         nodes = list(ref.nodes)
+        mgmt = ref.vlans[f"{v.name.upper()}-{mgmt.name}"]
         own: str = f"/phenix/injects/${{BRANCH_NAME}}/fleet/{v.name}/ot-svc/plant.hosts"
         zone_files: list[tuple[str, str]] = [
             (n.hostname, i.src)
@@ -1258,10 +1260,9 @@ def check_services(root: Path, v: m.Variant) -> list[Finding]:
                 ip, *aliases = line.split()
                 for a in aliases:
                     entries[a] = ip
-        mgmt = ipaddress.ip_network(plan.VLANS["MGMT"].subnet)
         for name, address in entries.items():
             try:
-                on_mgmt: bool = ipaddress.ip_address(address) in mgmt
+                on_mgmt: bool = ipaddress.ip_address(address) in mgmt.network
             except ValueError:
                 out.append(_err(c, f"plant.hosts: {name} has {address}, which is not an address"))
                 continue
@@ -1269,7 +1270,7 @@ def check_services(root: Path, v: m.Variant) -> list[Finding]:
                 out.append(_err(c, f"plant.hosts: {name} ({address}) is on MGMT, which the plant's DNS must not show"))
         for n in plan.nodes_for("full"):
             for nic in n.nics:
-                if nic.vlan == "MGMT":
+                if nic.vlan == mgmt.name:
                     continue
                 key: str = n.name if nic is n.nics[0] else f"{n.name}-{nic.name.lower()}"
                 if entries.get(key) != nic.ip:

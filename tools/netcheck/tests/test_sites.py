@@ -374,6 +374,9 @@ def test_a_sites_zone_file_is_checked_against_its_nodes(site_tree: Path) -> None
     zone.write_text(text.replace("10.22.42.12 ep-plc-cellar\n", "10.20.10.12 ep-plc-cellar\n"))
     found: list[str] = run(site_tree, "ep")
     assert has(found, "ep/services", "ep-plc-cellar should be 10.22.42.12, found 10.20.10.12")
+    # MGMT is the back-plane, on a network of the site's own (172.18.0.0/16 here).
+    zone.write_text(text + "172.18.10.1 ep-sim-ctl\n")
+    assert has(run(site_tree, "ep"), "ep/services", "ep-sim-ctl (172.18.10.1) is on MGMT")
     zone.unlink()
     found = run(site_tree, "ep")
     assert has(found, "ep/injects", "missing phenix-injects/fleet/ep/ot-svc/plant.hosts")
