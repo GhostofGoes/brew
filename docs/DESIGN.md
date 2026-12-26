@@ -2789,12 +2789,14 @@ flowchart TB
   end
   FWEDGE{{"fw-edge"}}
   subgraph L35["IT/OT DMZ"]
+    direction TB
     VPN["dmz-vpn (WireGuard)"]
     JUMP["dmz-jump (Guacamole)"]
     VPN ~~~ JUMP
   end
   FWOT{{"fw-ot"}}
   subgraph L3["Site operations (OPS)"]
+    direction TB
     FUXA["scada-fuxa"]
     HIST["historian"]
     EWS["ews"]
@@ -2802,6 +2804,7 @@ flowchart TB
     FUXA ~~~ HIST ~~~ EWS ~~~ SVC
   end
   subgraph L2["Supervisory (HMI)"]
+    direction TB
     HMI1["hmi-brewhouse"]
     HMI2["hmi-packaging"]
     HMI1 ~~~ HMI2
@@ -2817,12 +2820,14 @@ flowchart TB
     RTU["rtu-der"]
   end
   subgraph BAS["Building automation (BAS)"]
+    direction TB
     BASFUXA["bas-fuxa"]
     BASBBMD["bas-bbmd"]
     BASD["bas-rtu-taproom, bas-coldroom, bas-vent"]
     BASFUXA ~~~ BASBBMD ~~~ BASD
   end
   subgraph SOC["SOC"]
+    direction TB
     MAL["malcolm"]
     WAZ["wazuh"]
     ANA["soc-analyst"]

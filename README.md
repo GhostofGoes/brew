@@ -30,12 +30,14 @@ flowchart TB
     CWS["corp-ws"]
   end
   subgraph DMZ["DMZ 10.10.20.0/24"]
+    direction TB
     VPN["dmz-vpn<br/>WireGuard"]
     JUMP["dmz-jump<br/>Guacamole"]
     VPN ~~~ JUMP
   end
   FWOT{{"fw-ot<br/>default drop between the OT zones"}}
   subgraph OPS["OPS 10.20.30.0/24"]
+    direction TB
     FUXA["scada-fuxa"]
     HIST["historian"]
     EWS["ews"]
@@ -49,6 +51,7 @@ flowchart TB
     PLCS["plc-brewhouse, plc-cellar, plc-packaging<br/>plc-utilities, plc-power"]
   end
   subgraph FIELD["FIELD islands, one per PLC, not routed"]
+    direction TB
     RIOS["rio-brewhouse, rio-cellar, rio-packaging<br/>rio-utilities, glycol-chiller<br/>10.20.11.0/24 to 10.20.14.0/24"]
     PDEVS["relay-main, pv-inverter<br/>bess-pcs, gen-ats<br/>FIELD-PWR 10.20.16.0/24"]
     RIOS ~~~ PDEVS
@@ -59,7 +62,6 @@ flowchart TB
   subgraph BAS["BAS 10.30.10.0/24"]
     BFX["bas-fuxa, bas-bbmd"]
     BASD["bas-rtu-taproom<br/>bas-coldroom, bas-vent"]
-    BFX ~~~ BASD
   end
   subgraph SOC["SOC 10.40.10.0/24"]
     SOCH["malcolm, wazuh<br/>soc-analyst, soc-purple"]
