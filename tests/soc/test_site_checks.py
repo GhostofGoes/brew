@@ -49,9 +49,19 @@ def test_the_staff_check_reads_the_roster_of_the_site(
     script, wanted = check("ews", "staff-accounts")
     assert "/etc/cherrymountain/staff.env" in script
     done = run(script.replace("/etc/cherrymountain/staff.env", str(ROSTER)), tmp_path)
-    assert (done.returncode == 0 and wanted in done.stdout) == healthy, done
+    # phenix looks for the text anywhere in the output, and it does not read the exit code.
+    assert (wanted in done.stdout) == healthy, done
     if not healthy:
         assert "no account ep-maint" in done.stdout
+
+
+def test_no_name_of_a_person_passes_the_staff_check(tmp_path: Path) -> None:
+    """The output names the person who has no account."""
+    script, wanted = check("ews", "staff-accounts")
+    roster = tmp_path / "staff.env"
+    roster.write_text("STAFF_COUNT=1\nSTAFF1_USER=m.hallpresent\n", encoding="utf-8")
+    done = run(script.replace("/etc/cherrymountain/staff.env", str(roster)))
+    assert "no account m.hallpresent" in done.stdout and wanted not in done.stdout
 
 
 @pytest.mark.parametrize("text", [None, "", "STAFF_COUNT=0\n"], ids=["no file", "empty", "nobody"])

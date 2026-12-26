@@ -32,7 +32,8 @@ metadata:
       testStdout: 'idle: this experiment has no Malcolm'
     ews:
     # The accounts of the company's own staff, at a site with `staff` in sites.yaml. The
-    # roster is the one that the workstation makes its accounts from.
+    # roster is the one that the workstation makes its accounts from. phenix looks for
+    # the expected text anywhere in the output, so no name of a person can contain it.
     - name: staff-accounts
       executor: bash
       testScript: |
@@ -41,5 +42,5 @@ metadata:
           declare -n user="STAFF$n""_USER"
           id -nG -- "$user" | grep -qw cm-engineers || { echo "no account $user"; exit 1; }
         done
-        echo "all $STAFF_COUNT accounts"
-      testStdout: all
+        echo PRESENT
+      testStdout: PRESENT
