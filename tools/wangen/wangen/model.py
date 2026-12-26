@@ -64,8 +64,6 @@ class Router(_Entry):
     title: str
     #: Prefixes this AS originates into the internet.
     originates: list[str] = Field(default_factory=list)
-    #: Extra addresses on the loopback (the head office's VPN endpoint, and its NAT address).
-    loopbacks: list[str] = Field(default_factory=list)
     #: False for a site edge that has ISP-assigned addresses and no BGP session with its ISPs.
     public_bgp: bool = True
     #: Install the default route of every ISP, not only the best one.
@@ -122,8 +120,6 @@ class Tunnel(_Entry):
     hub: str
     #: The site's uplink that carries the tunnel, as the name of its ISP.
     via: str
-    #: The endpoint of the destination pin, which the generators do not use.
-    hub_endpoint: str
     port: int
     net: str
     primary: bool

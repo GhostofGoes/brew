@@ -33,9 +33,11 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
         import vyos_sketch
     finally:
         sys.path.remove(str(SPIKE))
-    # `default_requires` is the generator's own: the spike's ISPs have no condition.
+    # `default_requires` is the generator's own: the spike's ISPs have no condition. The spike's
+    # `loopbacks` and `hub_endpoint` serve its first way to tie a tunnel to an uplink, with an
+    # address of the head office for each uplink. The range uses the mark, and nothing reads them.
     ours = [r.model_dump(exclude={"default_requires"}) for r in model.ROUTERS]
-    assert ours == [r.model_dump() for r in spike.ROUTERS]
+    assert ours == [r.model_dump(exclude={"loopbacks"}) for r in spike.ROUTERS]
     links = [link.model_dump() for link in spike.LINKS]
     # The one difference: the utility's router comes to this link later, and a /30 has room for two.
     (office,) = [link for link in links if (link["a"], link["b"]) == ("shadecast", "fr-fw-edge")]
@@ -46,7 +48,7 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
     assert [lan.model_dump(exclude={"vlan", "vlan_id"}) for lan in model.LANS] == [
         lan.model_dump() for lan in spike.LANS
     ]
-    assert [t.model_dump() for t in model.TUNNELS] == [t.model_dump() for t in spike.TUNNELS]
+    assert [t.model_dump() for t in model.TUNNELS] == [t.model_dump(exclude={"hub_endpoint"}) for t in spike.TUNNELS]
     assert model.SITE_BLOCKS == spike.SITE_BLOCKS
     assert model.PRIVATE == spike.PRIVATE
     assert (model.HUB_ENDPOINT, model.HQ_PREFIX) == (spike.HUB_ENDPOINT, spike.HQ_PREFIX)
@@ -172,10 +174,19 @@ def test_an_entry_that_fits_is_taken(tmp_path: Path, change) -> None:  # noqa: A
         assert vyos.commands(router)
 
 
-def test_an_unknown_key_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("change", "key"),
+    [
+        (lambda doc: doc["routers"][0].update(colour="red"), "colour"),
+        # Two values that no generator reads: a change to one of them would change nothing.
+        (lambda doc: doc["routers"][6].update(loopbacks=["198.18.105.1/32"]), "loopbacks"),
+        (lambda doc: doc["tunnels"][0].update(hub_endpoint="198.18.105.1"), "hub_endpoint"),
+    ],
+)
+def test_an_unknown_key_is_refused(tmp_path: Path, change, key: str) -> None:  # noqa: ANN001
     doc = yaml.safe_load(model.DEFAULT_PATH.read_text(encoding="utf-8"))
-    doc["routers"][0]["colour"] = "red"
+    change(doc)
     path = tmp_path / "wan.yaml"
     path.write_text(yaml.safe_dump(doc), encoding="utf-8")
-    with pytest.raises(ValueError, match="colour"):
+    with pytest.raises(ValueError, match=f"{key}\n.*[Ee]xtra"):
         model.load(path)
