@@ -871,6 +871,10 @@ class BatchTag(BaseModel):
     historian: bool = False
 
 
+#: The part of the label of ``ALM_TIMEOUT`` that a plant without a power PLC leaves out.
+DARK_LABEL: str = ", or stood without power for too long"
+
+
 def _batch_tags() -> tuple[BatchTag, ...]:
     def num(key: str, name: str, label: str, persist: bool = False, historian: bool = False) -> BatchTag:
         return BatchTag(key=key, name=f"BATCH.{name}", kind="number", label=label,
@@ -901,7 +905,7 @@ def _batch_tags() -> tuple[BatchTag, ...]:
         num("t_fv", "T_FV", "First knockout into the reserved fermenter (Unix s)", True),
         num("dark_s", "DARK_S", "Time the phase has stood without power (s)", True, True),
         num("t_dark", "T_DARK", "Last second without power (Unix s, 0 with power)", True),
-        num("alm_timeout", "ALM_TIMEOUT", "Alarm: a phase timed out, or stood without power for too long, and the batch is held", True, True),
+        num("alm_timeout", "ALM_TIMEOUT", f"Alarm: a phase timed out{DARK_LABEL}, and the batch is held", True, True),
         num("alm_plc", "ALM_PLC", "Alarm: the brewhouse PLC did not answer, lost, or aborted the phase", True, True),
         num("alm_refused", "ALM_REFUSED", "Alarm: a batch start was refused", True, True),
         num("alm_nofv", "ALM_NOFV", "Alarm: no fermenter is ready for knockout", True, True),
@@ -1076,11 +1080,16 @@ def batch_sequence(recipe: BatchRecipe) -> list[SequenceStep]:
     return runs
 
 
+def sees_power(tags: Collection[str]) -> bool:
+    """Whether the engine can see an outage: a plant without a power PLC has no signal of one."""
+    return not {BATCH_PLANT_TAGS[key] for key in BATCH_POWER_KEYS}.isdisjoint(tags)
+
+
 def batch_names(tags: Collection[str]) -> dict[str, str]:
     """Every tag the engine touches, by its own name for it: the PLC and cellar
     tags and the FUXA Server tags. ``tags`` are the names in the host's tag list."""
     names: dict[str, str] = dict(BATCH_PLANT_TAGS)
-    if not {names[key] for key in BATCH_POWER_KEYS} & set(tags):
+    if not sees_power(tags):
         for key in BATCH_POWER_KEYS:
             del names[key]
     for n in range(1, FERMENTER_COUNT + 1):
@@ -1135,19 +1144,22 @@ def batch_tag_ids() -> dict[str, str]:
     return {t.name: uid("t_", f"fuxa-server/{t.name}") for t in BATCH_TAGS}
 
 
-def batch_server_tags(recipe: BatchRecipe) -> list[ServerTag]:
+def batch_server_tags(recipe: BatchRecipe, power: bool) -> list[ServerTag]:
     """The engine's tags on the ``FuxaServer`` device. Restored tags keep the
     batch state across a FUXA restart (FUXA stores them as current values);
-    historian tags also go to the DAQ store."""
+    historian tags also go to the DAQ store. ``power`` is :func:`sees_power`."""
     ids: dict[str, str] = batch_tag_ids()
+    labels: dict[str, str] = {
+        t.name: t.label if power else t.label.replace(DARK_LABEL, "") for t in BATCH_TAGS
+    }
     return [
         ServerTag(
             id=ids[t.name],
             name=t.name,
-            label=t.label,
+            label=labels[t.name],
             type=t.kind,
             init=recipe.name if t.key == "recipe" else ("0" if t.kind == "number" else ""),
-            description=t.label,
+            description=labels[t.name],
             daq=TagDaq(enabled=t.historian, changed=t.historian, interval=60, restored=t.persist),
         )
         for t in BATCH_TAGS
@@ -1164,6 +1176,17 @@ BATCH_ALARMS: tuple[tuple[str, str, str], ...] = (
     ("alm_nofv", "low", "Knockout is waiting for a fermenter, or for its inlet to open: the wort stays in the kettle; the Cellar view shows what each fermenter lacks"),
     ("alm_refused", "info", "A batch start is refused (brewhouse not Idle, a vessel in entry, or no fermenter empty and ready for wort): clear the cause, or Reset to drop the queue"),
 )
+#: The text of ``alm_timeout`` where the engine cannot see an outage: only one cause is left.
+BATCH_TIMEOUT_ALONE: str = "A batch phase did not complete in time, and the batch is held: check the phase's equipment, then Restart or Abort"
+
+
+def batch_alarms(plc: str, power: bool) -> list[tuple[str, str, str]]:
+    """:data:`BATCH_ALARMS` with the texts of this plant. ``plc`` is the name of the
+    brewhouse PLC, and ``power`` is :func:`sees_power`."""
+    return [
+        (key, severity, BATCH_TIMEOUT_ALONE if key == "alm_timeout" and not power else text.replace("{plc}", plc))
+        for key, severity, text in BATCH_ALARMS
+    ]
 
 
 def brewhouse_plc(plant: PlantTags) -> str:
@@ -1171,26 +1194,24 @@ def brewhouse_plc(plant: PlantTags) -> str:
     return next(d.name for d in plant.devices if any(t.name == BATCH_PLC_STATE_TAG for t in d.tags))
 
 
-def batch_alarm_records(plc: str) -> list[dict[str, Any]]:
+def batch_alarm_records(plc: str, power: bool) -> list[dict[str, Any]]:
     """The engine's alarms in the form of ``alarms.json``, for the flags on the
     Brewhouse graphic (plant.yaml does not have them: no controller raises them)."""
     ids: dict[str, str] = batch_tag_ids()
     names: dict[str, str] = {t.key: t.name for t in BATCH_TAGS}
     priority: dict[str, str] = {"high": "high", "low": "medium", "info": "low"}
     return [
-        {"name": names[key], "fuxa_tag_id": ids[names[key]], "priority": priority[severity], "text": text.replace("{plc}", plc)}
-        for key, severity, text in BATCH_ALARMS
+        {"name": names[key], "fuxa_tag_id": ids[names[key]], "priority": priority[severity], "text": text}
+        for key, severity, text in batch_alarms(plc, power)
     ]
 
 
-def build_batch_alarms(plc: str) -> list[dict[str, Any]]:
-    """One FUXA alarm per engine alarm tag, active while the tag is 1. ``plc``
-    is the name of the brewhouse PLC (the device that the engine's tags are on)."""
+def build_batch_alarms(plc: str, power: bool) -> list[dict[str, Any]]:
+    """One FUXA alarm per engine alarm tag, active while the tag is 1."""
     ids: dict[str, str] = batch_tag_ids()
     names: dict[str, str] = {t.key: t.name for t in BATCH_TAGS}
     alarms: list[dict[str, Any]] = []
-    for key, severity, template in BATCH_ALARMS:
-        text: str = template.replace("{plc}", plc)
+    for key, severity, text in batch_alarms(plc, power):
         alarm: dict[str, Any] = build_alarm(
             PlantAlarm(name=names[key], fuxa_severity=severity, fuxa_tag_id=ids[names[key]], text=text)
         )
@@ -1294,7 +1315,7 @@ def graphics_plant(plant: PlantTags, gen: Path) -> hmi_views.Plant:
     internal: dict[str, str] = {}
     if BATCH_PLC_STATE_TAG in tags:
         internal = batch_tag_ids()
-        for alarm in batch_alarm_records(brewhouse_plc(plant)):
+        for alarm in batch_alarm_records(brewhouse_plc(plant), sees_power(tags)):
             by_source[alarm["name"]] = [alarm]
     owners: dict[str, str] = {}
     for tag in json.loads((gen / "tags.json").read_text(encoding="utf-8"))["tags"]:
@@ -1381,8 +1402,8 @@ def build_plant_project(variant: str, host: str) -> Project:
         recipe: BatchRecipe = load_batch_recipe()
         brewhouse: int = next((i for i, v in enumerate(views) if v["name"] == "Brewhouse"), -1)
         views.insert(brewhouse + 1, build_batch_view(recipe))
-        server_tags = batch_server_tags(recipe) + server_tags
-        project_alarms += build_batch_alarms(brewhouse_plc(plant))
+        server_tags = batch_server_tags(recipe, sees_power(tags)) + server_tags
+        project_alarms += build_batch_alarms(brewhouse_plc(plant), sees_power(tags))
         scripts.append(batch_script(recipe, tags))
     names: list[str] = [v["name"] for v in views]
     if len(set(names)) != len(names):
