@@ -64,7 +64,7 @@ def test_the_update_script_adds_the_pockets_and_leaves_one_kernel(tmp_path: Path
     assert build().returncode != 0, "two kernels must stop the build"
 
 
-def test_both_docker_images_pin_the_same_docker() -> None:
+def test_the_docker_images_pin_the_same_docker() -> None:
     """An unpinned package takes the newest build of the day, and nobody notices which."""
     packages = ("docker-ce", "docker-ce-cli", "containerd.io", "docker-compose-plugin")
     found: dict[str, dict[str, str]] = {}
@@ -77,8 +77,8 @@ def test_both_docker_images_pin_the_same_docker() -> None:
             name: variables[pin[1]] if (pin := re.search(rf'"{re.escape(name)}=\$([A-Z_]+)"', text)) else "not pinned"
             for name in packages
         }
-    assert sorted(found) == ["cm-guacamole", "cm-malcolm"]
-    assert found["cm-guacamole"] == found["cm-malcolm"]
+    assert sorted(found) == ["cm-guacamole", "cm-malcolm", "cm-sensor"]
+    assert found["cm-guacamole"] == found["cm-malcolm"] == found["cm-sensor"]
     assert "not pinned" not in found["cm-malcolm"].values()
 
 

@@ -310,7 +310,7 @@ def test_the_sets_of_the_four_sites_differ_in_size() -> None:
     """Injected files: the pub has the fewest, and the head office has them all.
     A sensor has 17, and `ep` and `cs` had two of them before (the image loader)."""
     assert {code: len(injected(code)) for code in CODES} == {
-        "fr": 78,
+        "fr": 79,
         # Four of them are the staff accounts of its own jump host: the two
         # scripts, their library, and the roster.
         "ep": 48,
