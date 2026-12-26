@@ -1252,7 +1252,7 @@ probe for this part. It does not run on the current plantgen.
 The `wan` variant is the mock internet and the company's WAN, with no plant.
 It has the two routers of the transit carrier, four ISPs, the edge of the head
 office, and the edges of the three other sites. It also has one host behind
-each edge and one host on the internet. That is 15 VMs, 25 vCPUs, and 25 GB.
+each edge and one host on the internet. That is 15 VMs, 15 vCPUs, and 25 GB.
 
 Nobody ran this variant yet. Its files are generated and tested offline. The
 four routers of part B commit the lists of the same generator in CI, and they
