@@ -339,6 +339,8 @@ class EventApi:
     variant: str
     #: The cellar's vessels (``FV102``); empty: any that looks like one.
     vessels: frozenset[str]
+    #: The federates of this plant; empty: every one that an event can name.
+    federates: frozenset[str]
     pending: queue.Queue[AcceptedEvent]
     history: list[AcceptedEvent]
     kpis: Kpis
@@ -358,9 +360,11 @@ class EventApi:
         vessels: frozenset[str] = frozenset(),
         history: Sequence[AcceptedEvent] = (),
         pending: Sequence[AcceptedEvent] = (),
+        federates: frozenset[str] = frozenset(),
     ) -> None:
         self.variant = variant
         self.vessels = vessels
+        self.federates = federates
         self.pending = queue.Queue()
         for event in pending:
             self.pending.put(event)
@@ -417,6 +421,12 @@ class EventApi:
             req = EventRequest.model_validate(body)
         except ValidationError as exc:
             raise ValueError("; ".join(e["msg"] for e in exc.errors())) from None
+        target = EVENT_TARGETS[req.event]
+        if self.federates and target not in self.federates:
+            # A site of the fleet can lack a whole area (plant/sites.yaml, drop_areas).
+            raise ValueError(
+                f"this plant has no {target} federate, which applies {req.event}"
+            )
         if (
             req.event == "co2-release"
             and self.vessels
@@ -426,7 +436,6 @@ class EventApi:
                 f"co2-release fv is one of {', '.join(sorted(self.vessels))}"
             )
         with self.lock:
-            target = EVENT_TARGETS[req.event]
             if target in self.silent:
                 raise TargetSilentError(
                     f"the {target} federate has sent nothing for {self.silent[target]:.0f} s: "

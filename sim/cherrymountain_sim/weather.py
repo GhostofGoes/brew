@@ -234,7 +234,13 @@ class WeatherFederate(Federate):
 
     def start_api(self, variant: str = "") -> int:
         """Serve the event API; returns the bound port."""
-        self.api = EventApi(variant, self.vessels(), self.accepted, self.pending)
+        self.api = EventApi(
+            variant,
+            self.vessels(),
+            self.accepted,
+            self.pending,
+            federates=frozenset({self.name, *self.peers}),
+        )
         return self.api.serve(
             self.settings.event_api_host, self.settings.event_api_port
         )

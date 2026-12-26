@@ -750,6 +750,33 @@ def test_the_event_api_knows_the_plant(full: HelicsConfig) -> None:
     assert weather.vessels() == {*cellar.cellar.fermenters, *cellar.cellar.bbts}
 
 
+@pytest.mark.parametrize(
+    ("site", "event", "missing"),
+    [
+        ("cs", {"event": "utility-breaker", "action": "open"}, "power"),
+        ("fc", {"event": "genset-exercise"}, "power"),
+        ("fc", {"event": "jam"}, "packaging"),
+    ],
+)
+def test_the_event_api_refuses_an_event_for_an_area_that_a_site_lacks(
+    site: str, event: dict[str, object], missing: str
+) -> None:
+    """Two sites of the fleet have no power system, and the pub packages nothing. The
+    API took such an event with a 202, and the weather federate then dropped it."""
+    fed = build(HelicsConfig.load(GENERATED / "fleet" / site / "helics.json"), "weather")
+    assert isinstance(fed, WeatherFederate)
+    fed.settings = fed.settings.model_copy(update={"event_api_port": 0})
+    fed.start_api(site)
+    assert fed.api is not None
+    try:
+        with pytest.raises(ValueError, match=f"no {missing} federate"):
+            fed.api.accept(event)
+        for good in ({"event": "start-batch"}, {"event": "weather-step", "delta_f": 5}):
+            assert fed.api.accept(good).event == good["event"]
+    finally:
+        fed.api.close()
+
+
 def test_the_event_api_leaves_8080_to_the_helics_broker(full: HelicsConfig) -> None:
     """phenix's helics app starts the root broker with its web server on port 8080
     of every interface of sim-ctl. The weather federate, on the same host, could
