@@ -88,10 +88,12 @@ MISSED_STEP_GAP_S: Final[float] = 2.0 * PERIOD_S
 #: Steps of the offline reference (the same model, stepped without HELICS).
 REFERENCE_STEPS: Final[int] = 600
 BASELINE_STEPS: Final[int] = 12
-DOWNTIME_S: Final[float] = 6.0
-AFTER_RESTART_STEPS: Final[int] = 10
 #: The first values arrive in step 2, so a run of BASELINE_STEPS holds two steps less.
 MIN_COMPARED_STEPS: Final[int] = BASELINE_STEPS - 2
+DOWNTIME_S: Final[float] = 6.0
+#: With two sites, the site that restarts also sends the write that ends its comparison. So
+#: it runs as long as BASELINE_STEPS first, or it has too few steps to compare.
+AFTER_RESTART_STEPS: Final[int] = BASELINE_STEPS
 #: In the full plant, a value that depends on another federate's value settles after these steps.
 WARM_UP_T: Final[float] = 4.0
 START_TIMEOUT_S: Final[float] = 180.0
@@ -454,8 +456,9 @@ def site_config(base: dict[str, Any], site: Site) -> dict[str, Any]:
 def reference(config: Path, name: str, steps: int) -> list[dict[str, Value]]:
     """The values that a federate publishes in each step, from the same model with no HELICS.
 
-    This is the loop of `cherrymountain_sim.federate.run` without the transport.
-    It is only a reference for a federate that takes no input from another one.
+    This is what `cherrymountain_sim.federate.run` publishes, without the transport: the
+    state before the first step, and then the state after each step. The list starts with
+    the first step. It is only a reference for a federate that takes no input from another one.
     """
     from cherrymountain_sim.federate import HelicsConfig, build  # noqa: PLC0415
 
@@ -972,6 +975,7 @@ def part_ci(lab: Lab, ev: Checks, sites: Sequence[Site]) -> None:
         "; ".join(
             f"{row['Site']}: {row['Values held against its own reference']} values over {row['Steps']} steps, "
             f"{row['Not equal']} not equal"
+            + (f", and {MIN_COMPARED_STEPS} steps are needed" if int(row["Steps"]) < MIN_COMPARED_STEPS else "")
             for row in rows
         )
         + f"; the comparison covers the {wall_to - wall_from:.0f} s of the neighbor's restart",
