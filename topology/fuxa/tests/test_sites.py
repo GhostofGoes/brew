@@ -310,6 +310,36 @@ def test_the_pubs_scada_is_also_its_building_front_end(
     assert not [i for i in co2["items"].values() if i["type"] in ("svg-ext-html_button", "svg-ext-html_input")]
 
 
+def test_the_beer_leaves_the_cellar_for_the_filler_or_for_the_taps(
+    projects: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """The pub has no bottle filler. Its beer goes to the taps all the time, so the pipe
+    behind the tank moves while the tank's valve is open. A site with a filler shows its
+    valve there."""
+    for code in SITES:
+        project: dict[str, Any] = projects[(code, f"{code}-scada-fuxa")]
+        pub: bool = code == "fc"
+        svg: str = view(project, "Cellar")["svgcontent"]
+        assert (">to the taps<" in svg, ">to the bottle filler<" in svg) == (pub, not pub), code
+        for name in ("Overview", "Cellar"):
+            pipes = {i["name"] for i in view(project, name)["items"].values() if i["type"] == "svg-ext-pipe"}
+            assert ("CEL.BBT202.XV01.CMD flow" in pipes, "PKG.FILLER.XV01.CMD flow" in pipes) == (pub, not pub)
+
+
+def test_no_screen_of_the_pub_names_the_filler_but_for_its_co2_sensor(
+    projects: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """The pub's building controller has a CO2 point at the filler, as the whole plant's
+    has: README.md names it. Everything else about packaging is gone."""
+    project: dict[str, Any] = projects[("fc", "fc-scada-fuxa")]
+    texts: list[str] = [
+        text
+        for v in project["hmi"]["views"]
+        for text in re.findall(r">([^<>]*(?:filler|bottl|keg)[^<>]*)<", v["svgcontent"], re.I)
+    ]
+    assert texts and all(text == "Filler" or "CO2" in text for text in texts), texts
+
+
 # -- a site's project names the site's hosts -----------------------------------------
 
 

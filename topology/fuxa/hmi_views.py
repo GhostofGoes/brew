@@ -117,9 +117,10 @@ def canvas(name: str, plant: Plant) -> Canvas:
                   devices=plant.devices, owners=plant.owners)
 
 
-def filler_draws(c: Canvas) -> str | None:
-    """The tag that says that beer leaves BBT-202, or None at a site that packages nothing."""
-    return "PKG.FILLER.XV01.CMD" if c.has(AREA_TAG["Packaging"]) else None
+def filler_draws(c: Canvas) -> str:
+    """The tag that says that beer leaves BBT-202: the filler's valve. A site that packages
+    nothing pours its beer all the time, so there it is the tank's own valve."""
+    return "PKG.FILLER.XV01.CMD" if c.has(AREA_TAG["Packaging"]) else "CEL.BBT202.XV01.CMD"
 
 
 def row(c: Canvas, x: float, y: float, caption: str, tag: str, digits: int = 1, unit: str = "",
@@ -523,7 +524,7 @@ def brewhouse(plant: Plant) -> Screen:
 
 def cellar(plant: Plant) -> Screen:
     """The cellar: the four fermenters and, where the plant has them, the two
-    bright tanks, with beer moving left to right toward the filler."""
+    bright tanks, with beer moving left to right toward the filler or the taps."""
     c: Canvas = canvas("Cellar", plant)
     whole: bool = c.has("CEL.BBT201.LT01.PV")
     c.title(20, 30, "Cellar")
@@ -557,7 +558,8 @@ def cellar(plant: Plant) -> Screen:
             _bright_tank(c, 812 + j * 196, 110, bbt)
         c.valve(1166, 330, "CEL.BBT202.XV01.CMD")
         c.arrow(1224, 330)
-        c.label(1214, 316, "to the bottle filler", size=10, anchor="end")
+        to: str = "to the bottle filler" if c.has(AREA_TAG["Packaging"]) else "to the taps"
+        c.label(1214, 316, to, size=10, anchor="end")
 
     # Beside the vessels' interlocks the two trends stand over each other.
     boxes: tuple[tuple[float, float, float, float], ...] = (
