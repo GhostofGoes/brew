@@ -5,8 +5,9 @@ It follows one flow hop by hop: connected networks, static routes, default
 gateways, DNAT on arrival, the forward filter of each router (the rules of its
 ``config`` list, then the inbound ruleset of the arrival interface, then the
 outbound ruleset of the exit interface), policy-based IPsec, and source NAT. It
-models only the ``forward`` filter, so traffic to a router's own address is
-never filtered and is reported as ``local``.
+models only the ``forward`` filter, so it reports traffic to a router's own
+address as ``local`` and filters none of it. The edge of a site has an ``input``
+filter on its ISP links, which this simulator does not see.
 
 A reply is traced the same way from the server back to the client, with the
 connection marked established, so the stateful rule of each ruleset matches.
