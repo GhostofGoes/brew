@@ -396,7 +396,7 @@ def test_every_modbus_register_has_the_number_that_the_plcs_poll(chain: Chain) -
     """The ot-sim app counts the points of a device in the order in which phenix hands
     it the keys, which is alphabetical. A PLC polled the pressure of a fermenter then
     and read its gravity."""
-    generated: Path = ROOT / "plant/generated" / chain.variant
+    generated: Path = chain.generated
     points: dict[str, str] = {
         t["name"]: f"{t['device']}.{t['point']}"
         for t in json.loads((generated / "tags.json").read_text())["tags"]
@@ -428,17 +428,10 @@ def test_a_dnp3_command_reaches_the_points_of_the_utility_only(chain: Chain) -> 
     DNP3 command could trip the main breaker. Neither the outstation nor the Modbus
     clients behind it know such a point now, and the DERMS has none to operate. What
     stays has the index of plantgen's map, and the register that the device has it in."""
-    generated: Path = ROOT / "plant/generated" / chain.variant
+    generated: Path = chain.generated
 
     def points(station: ET.Element, direction: str) -> set[tuple[str | None, str | None, str | None]]:
         return {(p.get("type"), p.findtext("address"), p.findtext("tag")) for p in station.iter(direction)}
-
-    def registers(root: ET.Element) -> set[tuple[str | None, str | None, str | None, str | None]]:
-        return {
-            (client.findtext("endpoint"), r.get("type"), r.findtext("address"), r.findtext("tag"))
-            for client in root.findall("modbus[@mode='client']")
-            for r in client.findall("register")
-        }
 
     for device, element in (("rtu-der", "outstation"), ("utility-derms", "master")):
         name: str = chain.prefix + device
@@ -450,11 +443,19 @@ def test_a_dnp3_command_reaches_the_points_of_the_utility_only(chain: Chain) -> 
         root, own = ET.parse(config).getroot(), ET.parse(chain.base_dir / "ot-sim" / f"{name}.xml").getroot()
         (station,), (own_station,) = list(root.iter(element)), list(own.iter(element))
         assert points(station, "output") == UTILITY_OUTPUTS, (chain.variant, name)
-        assert points(station, "input") == points(own_station, "input"), (chain.variant, name)
-        assert ("binary", "0", "relay-main.trip") in points(own_station, "output"), "the ot-sim app leaves it out itself"
-        assert registers(root) <= registers(own)
+        kinds = {"ai": "analog", "bi": "binary"}
+        listed = json.loads((generated / f"dnp3/{chain.prefix}rtu-der.json").read_text())["points"]
+        assert points(station, "input") == {
+            (kinds[p["kind"]], str(p["index"]), p["tag"]) for p in listed if p["kind"] in kinds
+        }, (chain.variant, name)
+        own_outputs = {tag for _, _, tag in points(own_station, "output")}
+        assert "relay-main.trip" in own_outputs, "the ot-sim app leaves it out itself"
         if device == "rtu-der":
-            writable = {tag for _, kind, _, tag in registers(root) if kind in ("coil", "holding")}
+            for client in root.findall("modbus[@mode='client']"):
+                upstream = (client.get("name") or "").removeprefix("modbus-client-")
+                (polled,) = [src for src, dst, _ in chain.injections()[upstream] if dst == OTSIM_CONFIG]
+                assert registers(client) <= registers(ET.parse(polled).getroot()), upstream
+            writable = {tag for kind, _, tag in registers(root) if kind in ("coil", "holding")}
             assert writable == {tag for _, _, tag in UTILITY_OUTPUTS}
             readable = {tag for _, _, tag in points(station, "input")}
             assert {tag for *_, tag in registers(root)} == writable | readable
