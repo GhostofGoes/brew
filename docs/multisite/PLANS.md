@@ -1917,8 +1917,7 @@ State on 2026-11-24:
 
 - Stage 2: The generator `tools/wangen` writes the `wan` variant from
   `topology/wan/wan.yaml`. The variant has 15 VMs, SoH pings through the VPN and to the
-  internet, SoH tests of the routes and BGP sessions of the four edges, and
-  one SCORCH run for each of four faults. Its lists ran on four
+  internet, and one SCORCH run for each of four faults. Its lists ran on four
   VyOS routers in CI, with the faults and a head office restart. The ten
   routers, the transit carrier, and the SCORCH runs did not run on VMs.
 - Stage 3: `topology/plant/sites.yaml` describes the four sites. From it, the
@@ -2017,6 +2016,9 @@ State on 2026-12-26:
   keys, and without `brew`, each router gets the time server of the first one.
   The published image does not have the pull request, so CI does not run these
   five.
+- Each edge has a filter on its ISP links, and SoH in the `wan` variant also
+  looks at the default routes and the BGP sessions of the edges. The VyOS runs
+  in CI are older, so no router ran either of them.
 
 Stage 1 ran on a GitHub runner, as the Phase 0 VM spikes did. Stage C needs
 the cluster and an hour. It is the first thing to run there, because every

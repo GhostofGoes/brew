@@ -1256,7 +1256,8 @@ each edge and one host on the internet. That is 15 VMs, 15 vCPUs, and 25 GB.
 
 Nobody ran this variant yet. Its files are generated and tested offline. The
 four routers of part B commit the lists of the same generator in CI, and they
-pass each check there. The other six routers, the transit carrier, and the SoH
+passed each check there. The filter on the ISP links of an edge is newer than
+those runs. That filter, the other six routers, the transit carrier, and the SoH
 tests are not proven on VMs. The first run is stage 2 of
 [PLANS.md §8](docs/multisite/PLANS.md#8-stages).
 
