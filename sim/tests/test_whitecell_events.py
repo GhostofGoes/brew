@@ -153,5 +153,13 @@ def test_events_are_accepted() -> None:
         {"event": "spunding-fault", "fv": "FV-104"},
         {"event": "spunding-fault", "fv": "FV-101", "psig": 20.5},
         {"event": "spunding-fault", "fv": "FV-103", "action": "clear"},
+        {"event": "purge-fans", "action": "off", "source": "luanti:whitecell"},
+        {"event": "co2-release", "fv": "FV-102", "source": "luanti:whitecell"},
     ):
         EventRequest.model_validate(body)
+
+
+@pytest.mark.parametrize("source", ["", "x" * 65, 7])
+def test_source_is_a_short_name(source: object) -> None:
+    with pytest.raises(ValueError, match="source is a name"):
+        EventRequest.model_validate({"event": "purge-fans", "action": "on", "source": source})

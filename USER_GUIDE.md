@@ -6,9 +6,10 @@ top to bottom the first time. [README.md](README.md) says what is in this
 repository, and [DESIGN.md](docs/DESIGN.md) explains why the range is built as
 it is.
 
-> Read this first. The full range is not yet tested on a real phenix host. The
-> simulation, the apps, the PLC programs, and the network rules are tested
-> offline. Parts of the range ran in Docker and on loopback. Every step
+> Read this first. No variant of the range is tested on a real phenix host yet.
+> The simulation, the apps, the PLC programs, and the network rules are tested
+> offline. Parts of the range ran in Docker and on loopback. A GitHub runner
+> builds the VM images, and none of them started in this range. Every step
 > below comes from the files and from the source code of phenix, minimega, and
 > the vendors. No one ran all the steps on VMs from start to end. Expect to fix
 > problems on the first boot, and start with the small `ci` variant.
@@ -21,7 +22,7 @@ it is.
 | [1](#1-pick-a-variant) | Pick a variant that fits your host | |
 | [2](#2-prepare-the-host) | Install Docker, Git LFS, and oras, and make sure that KVM works | 15 min |
 | [3](#3-get-the-code) | Clone two repositories | 5 min |
-| [4](#4-build-and-start-phenix) | Build the phenix container and start it | 30 min |
+| [4](#4-get-and-start-phenix) | Add the app of the range to the phenix image, and start phenix and minimega | 10 min |
 | [5](#5-pull-the-vm-images) | Pull the VM images with `oras` (4 for `ci`, 14 for `full`) | Minutes to an hour |
 | [6](#6-start-the-range) | Apply the workflow, which creates and starts the experiment | 5 min |
 | [7](#7-wait-then-check-health) | Wait for the first boot, then look at the health of the range | 15 to 30 min |
@@ -64,22 +65,31 @@ You need one machine with these properties:
   about 80 GB of memory. `full` is sized for a host with 32 or more cores and
   512 GB.
 - Disk: about 150 GB free under `/phenix` for all images and the running VMs.
-  The four `ci` images need about 20 GB.
+  `ci` needs about 20 GB: a download of about 7 GB, and room for the running VMs.
 - Software: Docker with the Compose plugin, Git, [Git LFS](https://git-lfs.com/),
   and [oras](https://oras.land/docs/installation). oras pulls the VM images
-  from the registry. You need Go only for the backup path
-  ([Build an image yourself](#build-an-image-yourself)).
+  from the registry.
 - Internet access while you set up. The running range needs none.
 
 Most VMs of `full` are idle, so its 68 vCPUs can be more than the host has.
 Its 160 GB of VM memory cannot. On a smaller host, lower the memory of the two
-large nodes in `topology/phenix-configs/topology-soc.yml`. Make the same change
-in `tools/netcheck/netcheck/plan.py`, because a test compares the two files.
+large nodes. Give the new values in MB to the apply of
+[step 6](#6-start-the-range) with `--set`, which changes no file:
 
-- Lower the `memory` of malcolm from 49152 to 32768, or to 24576. 24576 is the
-  least that Malcolm supports, and the sensor then runs a smaller OpenSearch
-  heap.
-- Lower the `memory` of soc-purple from 24576 to 16384, or delete soc-purple.
+```shell
+docker exec phenix phenix workflow apply cherrymountain-brewery \
+  --set 'spec.nodes[general.hostname=malcolm].hardware.memory=32768' \
+  --set 'spec.nodes[general.hostname=soc-purple].hardware.memory=16384'
+```
+
+Give the same options in every later apply, because an apply without them uses
+the files again.
+
+- malcolm has 49152. 24576 is the least that Malcolm supports, and the sensor
+  then runs a smaller OpenSearch heap.
+- soc-purple has 24576. To leave it out, use
+  `--set 'spec.nodes[general.hostname=soc-purple].general.do_not_boot=true'`.
+  Then you do not need its image ([Kali Purple](#kali-purple-full-only)).
 
 Install the small tools, and make sure that the others are present:
 
@@ -94,16 +104,17 @@ oras version                # install it from oras.land first if this fails
 
 ## 3. Get the code
 
-The range needs a fork of phenix (branch `ci-e2e-minimega`). Only that fork
-keeps the port forwards to the web pages of the VMs open for an experiment
-that you start from the command line.
+The range runs on forks of phenix, of the phenix apps, and of minimega. phenix
+manages the experiment, and minimega runs its VMs. The branch `brew` of each fork
+has fixes that the official version does not have yet. You do not build the forks:
+step 4 gets their images.
 
-Clone the fork into a work directory of your choice, for example your home
-directory. Step 4 builds phenix from that clone. Then clone this repository
-to `/phenix/brew` and link its `topology/` directory:
+Clone the phenix fork into a work directory of your choice, for example your home
+directory. You need it only for its Compose file, which starts the containers. Then
+clone this repository to `/phenix/brew` and link its `topology/` directory:
 
 ```shell
-git clone -b ci-e2e-minimega https://github.com/GhostofGoes/sceptre-phenix.git
+git clone --depth 1 -b brew https://github.com/GhostofGoes/sceptre-phenix.git
 
 sudo mkdir -p /phenix && sudo chown "$USER" /phenix
 git clone https://github.com/GhostofGoes/brew.git /phenix/brew
@@ -128,45 +139,92 @@ only a pointer, not the program:
 ls -l /phenix/topologies/cherrymountain-brewery/phenix-injects/openplc/plc-cellar.zip   # about 100 KB
 ```
 
-## 4. Build and start phenix
+## 4. Get and start phenix
+
+If the host has the range from an earlier version of this guide, do
+[Update an existing range](#update-an-existing-range) instead.
 
 Run these commands from the work directory that holds the `sceptre-phenix`
 clone of step 3.
 
-1. Build the phenix image from the fork of phenix, with the apps of the apps
-   fork. The branch `feat-cherrymountain-apps` of the apps fork has the app of
-   the range (`cherrymountain`) and its SCORCH component (`plantevent`). Thus
-   the image needs no second build. SCORCH is the part of phenix that runs
-   scripted scenarios. The build takes about 20 minutes. It needs BuildKit,
-   which current Docker uses by default.
+1. Add the app of the range (`cherrymountain`) and its SCORCH component
+   (`plantevent`) to the phenix image of the fork. SCORCH is the part of phenix
+   that runs scripted scenarios. Docker gets the image of the fork first, about
+   1 GB. The `Dockerfile` names its exact version.
 
    ```shell
-   cd sceptre-phenix
-   docker build -f docker/Dockerfile \
-     --build-arg APPS_REPO=github.com/GhostofGoes/sceptre-phenix-apps \
-     --build-arg APPS_BRANCH=feat-cherrymountain-apps \
-     -t phenix:cherrymountain .
+   docker build -t cherrymountain-phenix /phenix/brew/apps
    ```
 
-2. Tell Compose to use that image, then start phenix and minimega. With the
-   override file, you do not edit the `docker-compose.yml` of the fork.
+2. Tell Compose to use that image, and the minimega that the range is tested
+   with. Then start the two. Compose reads the names from the file `.env`, so you
+   do not edit the `docker-compose.yml` of the fork.
 
    ```shell
-   cd docker
-   cat > docker-compose.override.yml <<'EOF'
-   services:
-     phenix:
-       image: phenix:cherrymountain
+   cd sceptre-phenix/docker
+   cat > .env <<EOF
+   PHENIX_IMAGE=cherrymountain-phenix
+   MINIMEGA_IMAGE=ghcr.io/ghostofgoes/minimega:a3d0355@sha256:e3fab149a9ca7b79cb3b68689ea00149553ae1a49f2d5312234a74fc7a2d7c6e
    EOF
-   docker compose up -d
+   docker compose up -d phenix minimega
    docker exec phenix phenix experiment apps
    ```
+
+The file of the fork also describes Elasticsearch and Kibana. The range does not
+use them, and Elasticsearch takes up to half of the host's memory, so the command
+names the two containers to start. If they run already, remove them with
+`docker compose rm -sf es kibana volume-permissions-manager`. Do not run
+`docker compose pull`: the image `cherrymountain-phenix` is only on your host.
 
 The last command must list `cherrymountain`, `ot-sim`, `helics`, `mirror`,
 `wireguard`, and `protonuke`. The phenix web page is now at
 `http://<host>:3000`, where `<host>` is the name or the address of the phenix
 host. The page has no login in this setup, so keep the host on a network that
 you trust.
+
+### Update an existing range
+
+Do these steps after you pull a newer version of this repository, and also if you
+set the range up with an earlier version of this guide. The new containers replace
+the old ones. The experiments and the VM images stay.
+
+1. Stop the experiment that runs. A new minimega container ends every VM. The first
+   command shows the names of the experiments and which one runs.
+
+   ```shell
+   docker exec phenix phenix experiment list
+   docker exec phenix phenix experiment stop <experiment>
+   ```
+
+2. Get the new version of this repository:
+
+   ```shell
+   git -C /phenix/brew pull
+   git -C /phenix/brew lfs pull
+   ```
+
+3. Go to the `sceptre-phenix` clone and move it to the present branch `brew`. That
+   branch is rebased from time to time, so `git pull` does not work in the clone. An
+   earlier version of this guide made the file `docker-compose.override.yml`. Remove
+   it, because Compose prefers it to `.env`.
+
+   ```shell
+   cd sceptre-phenix
+   rm -f docker/docker-compose.override.yml
+   git fetch --depth 1 origin brew
+   git checkout -B brew FETCH_HEAD
+   cd ..
+   ```
+
+4. Do the two items at the start of step 4 again. `docker compose up` then
+   replaces the two containers.
+5. Pull the VM images of your variant again ([step 5](#5-pull-the-vm-images)). The
+   configuration of the range uses programs and scripts that an older image does not
+   have. You can keep the images only if `git pull` in item 2 changed nothing in
+   `images/`.
+6. Start the range with `workflow apply` ([step 6](#6-start-the-range)), and not with
+   `phenix experiment start`. The apply updates the experiment that phenix stored,
+   which can name parts of the range that no longer exist.
 
 ## 5. Pull the VM images
 
@@ -209,8 +267,8 @@ Facts about the published images:
   uses to reach into a VM, and every image has it. `protonuke` makes the
   stand-in internet traffic, and `cm-desktop` and `cm-svc-protonuke` have it.
   `cm-svc-protonuke` is a copy of `cm-svc` with protonuke added. The workflow
-  builds the two programs from the minimega commit that the phenix fork pins
-  (`.github/e2e/minimega.ref`).
+  builds the two programs from the commit of the minimega fork that the phenix
+  fork pins (`.github/e2e/minimega.ref`).
 - Contents: the package page of an image names the commit of this repository
   that the image was built from. [images/README.md](images/README.md) says what
   is in each image. `cm-sim` has the simulation of the commit that `CM_REF`
@@ -219,17 +277,21 @@ Facts about the published images:
   a site ([The multi-site variant](#the-multi-site-variant-fleet)). The three
   variants of the table do not use it.
 
-If your minimega is a different version, a VM can fail to report to phenix.
-If that occurs, inject your own `miniccc` or `protonuke` over the copy in the
-image. Build the two programs first
-([Build an image yourself](#build-an-image-yourself)):
+The `miniccc` of an image can be from another version than your minimega. The
+description on the package page of the image names its version. minimega then
+writes a warning about a mismatched version for each VM, and it still accepts the
+VM. If the VMs report to phenix, ignore the warning. If a VM does not report, put
+the copy of your minimega into the image. Do this while no VM runs from the
+image:
 
 ```shell
-docker exec phenix phenix image inject-miniexe /phenix/miniccc /phenix/images/cm-sim.qc2
-docker exec phenix phenix image inject-miniexe /phenix/protonuke /phenix/images/cm-desktop.qc2
+docker exec phenix phenix image inject-miniexe /opt/minimega/bin/miniccc /phenix/images/cm-sim.qc2
+docker exec phenix phenix image inject-miniexe /opt/minimega/bin/protonuke /phenix/images/cm-desktop.qc2
 ```
 
-This does not work on `vyos.qc2`. Build that image yourself as an alternative.
+minimega reads the two programs in its own container, so you do not build or copy
+them. This does not work on `vyos.qc2`. Build that image yourself as an
+alternative.
 
 If you cannot pull an image, or you changed an image configuration and want
 to test it on the host, build the image:
@@ -276,13 +338,12 @@ Rules for the apply:
   find their injected files through a name that only the workflow fills in.
 - To apply again over a running experiment, add `-f`. An apply over a stopped
   experiment updates it and starts it.
-- Read the output. A missing image does not stop the start. phenix marks that
-  VM "do not boot" and prints a warning.
-
-In `full`, the packet mirror of Malcolm needs one option on its tunnel port
-(`df_default=false`). Without the option, packets of full size are lost. The
-app of the range sets the option after every start, and step 7 shows you how
-to make sure that it is set.
+- Read the output. A missing image stops the start. phenix names the VM and the
+  file, and the experiment stays stopped. Pull the image and apply again. The
+  first line above (`-n`) does not look for the images.
+- To run `full` without Kali Purple, add the `--set` option that
+  [step 2](#2-prepare-the-host) shows. Without it, a missing `kali-purple.qc2`
+  stops the start of the whole range.
 
 ## 7. Wait, then check health
 
@@ -309,7 +370,8 @@ Then do these steps in order:
    ```
 
    As an alternative, open `http://<host>:3000/experiment/cherrymountain-ci`.
-   Each VM is a tile. A tile with a live screenshot is a VM that booted.
+   Each VM is a row of the table. A row with a live screenshot is a VM that
+   booted.
 
 2. Look at the state of health (SoH). SoH is the set of checks that phenix
    runs on the VMs of an experiment. Open
@@ -319,7 +381,7 @@ Then do these steps in order:
    they were still starting. Run the checks again with this command:
 
    ```shell
-   docker exec phenix phenix experiment trigger running cherrymountain-ci soh
+   docker exec phenix phenix experiment trigger cherrymountain-ci running soh
    ```
 
 3. Make sure that the simulation runs (`lite` and `full`). Start the tunneler
@@ -331,25 +393,30 @@ Then do these steps in order:
    ```
 
    `"status": "ok"` with a `sim_time` that increases means that every part of
-   the simulation joined. `"starting"` means that one part did not. See
+   the simulation joined and runs. `"starting"` means that one part did not
+   join. `"degraded"` means that a part stopped, and `silent` names it. See
    [Troubleshooting](#troubleshooting).
 
 4. Read what the app of the range saw. Every five minutes, the app examines
    the provisioning of every VM and reads the key figures of the plant.
 
    ```shell
-   docker exec phenix phenix config get experiment/cherrymountain-ci -o json -p | grep -A40 '"cherrymountain"'
+   docker exec phenix phenix config get experiment/cherrymountain-ci -o json | python3 -c '
+   import json, sys
+   status = json.load(sys.stdin).get("status") or {}
+   app = (status.get("apps") or {}).get("cherrymountain") or {}
+   print("provisioned:", app.get("provisioned"), app.get("error", ""))
+   for host, check in sorted((app.get("provisioning") or {}).items()):
+       print(host, check["state"], check.get("detail", ""))'
    ```
 
-   Look for `"provisioned": "n/m"`. For each host, look for `provisioned`,
-   `pending`, `failed`, or `unreachable`.
-
-5. Make sure that the mirror option is set (`full`). This command must print
-   `"dfDefault": "set"`:
-
-   ```shell
-   docker exec phenix phenix config get experiment/cherrymountain-brewery -o json -p | grep dfDefault
-   ```
+   The first line gives `provisioned: n/m`. The two numbers are equal when every
+   host is ready. Then each host has a line with `provisioned`, `pending`,
+   `failed`, or `unreachable`. The app has nothing to examine on a `not-checked`
+   host, and does not count it. Before the first examination, the first line says
+   `None` and no host follows. A name after `None`, such as `TypeError`, is an error
+   of the app in its last examination. The app tries again after five minutes. If
+   the name stays, read `docker logs phenix`.
 
 If one VM never starts its control connection, every VM that waits for it
 stays down, and SoH never begins. phenix has no timeout there. Open the
@@ -399,16 +466,32 @@ own look.
 
 More about the tunneler and the phenix page:
 
-- The ports stay the same when a VM restarts. `phenix-tunneler list` (in a
-  second terminal) shows them. `phenix-tunneler move <id> <port>` moves a port
-  that something on your computer already uses.
+- `phenix-tunneler list` (in a second terminal) shows the ports.
+  `phenix-tunneler move <id> <port>` moves a port that something on your
+  computer already uses.
+- phenix keeps the forwards of the table open while the experiment runs. It opens
+  a forward when its VM runs and the agent in the VM answers. It opens the forward
+  again after the VM or phenix itself restarts. This command shows the forwards of a
+  VM and their status, here for scada-fuxa:
+
+  ```shell
+  docker exec phenix phenix vm forward list cherrymountain-ci scada-fuxa
+  ```
+
+  `active` means that the forward is open. `waiting` means that the VM or its agent is
+  not ready. `retrying` means that phenix could not open the forward, or that the agent
+  of a running VM did not answer for five minutes. phenix tries again after some seconds,
+  and later after two minutes at most. Add `-o json` to see the error.
 - If you turned the phenix login on, add `--username <you>` to `serve`. Then
   run `phenix-tunneler activate <id>` one time for each forward in `list`.
-- To reach a different port of a VM, open the tile of the VM in the phenix
-  page and click the arrow ("create port forward"). Choose a local port and
-  the port of the VM. The tunneler uses the new forward immediately. For
-  example, this is how you use an RDP client on the engineering workstation
-  (`ews`, port 3389).
+- To reach a different port of a VM, click the name of the VM in the table of
+  the phenix page. Then click **Port forward** under **More actions**. The button
+  works only while the VM runs and its agent answers. In the dialog, **Source
+  Port** is the port on your computer, **Destination Host** is `127.0.0.1` (the VM
+  itself), and **Destination Port** is the port of the VM. The tunneler uses the
+  new forward immediately. For example, this is how you use an RDP client on the
+  engineering workstation (`ews`, port 3389). phenix opens this forward again after a
+  restart of the VM, but not after a restart of phenix itself. Then add it again.
 - To use the screen and keyboard of a VM, click the screenshot of the VM in
   the phenix page. This is how you reach the desktops, the HMI kiosks, and a
   shell on a VM.
@@ -421,12 +504,12 @@ with no password on its console. Two VMs are different:
 - soc-purple is the upstream Kali Purple image. The range does not set its
   console login.
 
-Without the tunneler, on the phenix host itself, each forward also listens on
-a random host port. Look the port up each time, and use the row whose
-`dst port` is the port of the VM (1881 for FUXA):
+Without the tunneler, each open forward is also on a random port of the phenix host.
+The column `LISTENS ON` of the same command shows the host and the port. The port
+stays the same until the experiment stops:
 
 ```shell
-docker exec phenix phenix mm -n cherrymountain-ci cc tunnel list scada-fuxa    # then open http://<host>:<src port>
+docker exec phenix phenix vm forward list cherrymountain-ci scada-fuxa    # then open http://<host>:<port>
 ```
 
 cm-viz answers only to the names `localhost` and `127.0.0.1`. Thus it works
@@ -488,17 +571,21 @@ How to read a screen:
   purple cleaning solution. A fermenter changes from brown to gold while its
   extract falls.
 - Blue means on: a pump or a fan that runs, a valve that is open, or a lamp
-  whose text is true. A closed breaker is a dark square, and the wire behind
-  it is dark. A fan that runs turns, and a pipe with flow shows the flow in
-  motion.
+  whose text is true. A closed breaker is a dark square. A wire is dark while it
+  has power and pale while it has none, so in an outage the switchboard is pale
+  although its breaker is closed. A fan that runs turns, and a pipe with flow shows
+  the flow in motion.
 - A flag is an alarm. It is beside the value that it belongs to. A red square
   with a 1 is critical. A triangle with a 2 is high. A yellow triangle that
   points down with a 3 is medium. A blue diamond with a 4 is low. Hold the
   pointer on a flag to read the text of the alarm. The list in the header has
   all the alarms.
 - A scale shows where a value is. The shaded band is the normal range, and a
-  line across the band is an alarm limit. The black pointer is the value, and
-  the hollow triangle on the left is the setpoint.
+  line across the scale, at an end of the band or outside it, is an alarm
+  limit. The black pointer is the value, and the hollow triangle on the left is
+  the setpoint.
+- The band above the bar of the 15-minute demand goes up to the demand target
+  that is set. The small tick on the band is the design value of the target.
 - A CO₂ sensor has a bar with marks at the three tiers (5,000, 15,000, and
   30,000 ppm). Each third fills while the reading goes through it, so a bar
   that reaches the first mark is at tier 1.
@@ -523,9 +610,12 @@ What you can do:
   box or a button for the values that an operator changes most. A points table
   has a box beside every value that you can write. Type the value and press
   Enter. Type engineering values (`66.0` for 66 °F). Bits take `1` or `0`.
+  Type the temperatures of the brewhouse in whole degrees, because FUXA drops
+  the decimals that it writes to that PLC.
 - Edit the screens. Only `admin` can open the editor (`/editor`).
-- Acknowledge an alarm. Open the alarm list in the header. Every alarm except
-  those of the lowest level stays until someone acknowledges it.
+- Acknowledge an alarm. Sign in as `operator`, then open the alarm list in the
+  header. Every alarm except those of the lowest level stays until someone
+  acknowledges it. Without a login, FUXA only shows the alarms.
 
 | To do this | Do this | On view |
 |---|---|---|
@@ -534,26 +624,35 @@ What you can do:
 | Change the fermentation profile for every fermenter | `CEL.PROFILE.TC01.SP` (fermenting, 66), `TC02.SP` (rest, 70), `TC03.SP` (crash, 34), `KC01.SP` (rest minutes, 180) | Cellar points |
 | Brew | Press the **Start** button ([Brew a batch](#brew-a-batch)) | Batch |
 | Run one brewhouse phase by hand, only while the Batch view says Idle | `BH.BATCH.XC01.PHASE` (1 to 10), then `BH.BATCH.XC01.CMD` (1 start, 2 hold, 3 restart, 4 abort, 5 reset) | Brewhouse points |
-| Start a cleaning (CIP) circuit | Type the circuit (1 to 7) in **Circuit**, then press **Start**. **Hold**, **Resume**, and **Abort** are beside it (`UTL.CIP.XC01.CIRCUIT` and `XC01.CMD`). If the return flow of a wash is not proven in 30 s, the wash is held with its pumps off (**Held: return flow lost**, an alarm). Correct the route, then press **Hold** and **Resume** | Utilities |
+| Start a cleaning (CIP) circuit | Type the circuit (1 to 7) in **Circuit**, then press **Start**. **Hold**, **Resume**, and **Abort** are beside it (`UTL.CIP.XC01.CIRCUIT` and `XC01.CMD`). Before it, put the swing panel on the vessel with the `cip-panel` event ([Events by hand](#events-by-hand)). The start is refused while the cellar vessel of the circuit is not empty and vented (a lamp for each vessel on **Cellar**), or is locked for entry. The cellar crew drains and vents a bright tank that is down to 6 % in ten minutes when the panel is on it. A wash takes 30 minutes and keeps its circuit until it ends. If its return flow is not proven in 30 s, its panel or entry permit changes, or beer or wort goes into its vessel, the wash is held with its pumps off (**Held: return flow or route lost**, an alarm). Correct the route, then press **Hold** and **Resume**, or press **Abort** when there is beer or wort in the vessel. A wash that stands for more than an hour is recorded as not verified: press **Abort**, and start it again | Utilities |
+| Use a vessel again after a wash | Swing the panel away with the `cip-panel` event and `"circuit":"none"`. While the CIP line is on a vessel, it takes no wort, no beer, and no hops | - |
+| Send a knockout into a fermenter by hand, or move one when its fermenter is lost | Type the fermenter (1 to 4) in **Knockout into fermenter**. The inlet opens when the lamp **May take wort** is on, and the words under the box say why it does not (`CEL.KO.XC01.SEL`). Select one whose lamp **Empty and vented** is on too: a full fermenter in its first days also shows **May take wort**, and the wort that finds no room goes to the drain. The batch engine does this for its brews. In a batch it accepts your selection only when its own fermenter can take no more wort, and only of an empty one | Cellar |
+| Dry hop a fermenter | Type the fermenter in **Dry hop into**, then press **Dose**. The PLC purges the hop port with CO₂ for 3 minutes, then doses 60 lb in 60 s. The words under the box say when it refuses, and why. Each dose needs a new selection (`CEL.DHS.XC01.SEL`, `CEL.DH.XC01.CMD`) | Cellar |
 | Start or stop the packaging line outside its shift | Press **Reset**, then **Start**. Press **Stop** to stop it (`PKG.LINE.PACKML.CMD` 1, 2, 3) | Packaging |
 | Keep the packaging line stopped during its shift | Press **Hold**, and **Unhold** to release it. A **Stop** lasts about two minutes, because the operator of the line starts the line again | Packaging |
 | Change the speed of the line | Use the **Speed setpoint** box | Packaging |
-| Mark a vessel entry permit | `CEL.ENTRY.HS01.ENTRY` to `HS06`, `BH.ENTRY.HS01.ENTRY`, `HS02`. The Cellar and Brewhouse screens show which vessels are locked | Cellar points, Brewhouse points |
-| Reset the CO₂ supply shutoff after a gas alarm | Press **Reset** in the CO₂ supply panel (`UTL.CO2.XC01.RESET`). The PLC accepts it after the detection relay is healthy for 60 s | Utilities |
-| Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box. Use **Set** and **Clear** beside Brew day | Power |
+| Mark a vessel entry permit | `CEL.ENTRY.HS01.ENTRY` to `HS06`, `BH.ENTRY.HS01.ENTRY`, `HS02`. The Cellar and Brewhouse screens show which vessels are locked. A locked cellar vessel also takes no wort and no hops, and the transfer pump does not run on a route over it. Locked does not mean that the vessel is empty, vented, or safe to enter: the PLC takes a permit for a full vessel too | Cellar points, Brewhouse points |
+| Reset the CO₂ supply shutoff after a gas alarm or a failure of the gas detection | Press **Reset** in the CO₂ supply panel (`UTL.CO2.XC01.RESET`). The PLC accepts it after the detection relay is healthy for 60 s. An outage needs no reset: the detection has a battery for 24 hours, and the supply opens again when the generator runs. If the supply is shut off after a short outage, the battery of the detection is dead: look at the lamp of the detection panel on the **Building** screen of bas-fuxa | Utilities |
+| Change the demand target, or mark tomorrow as a brew day | Use the **Target kW** box (50 to 600; 180, the design value, at the start and after a restart of the PLC). The alarm **Demand above the target** and the band on the bar follow it. If that alarm is on, a higher target ends it after 5 minutes. While the target is not 180, the low alarm **The demand target is not the design value** stands. Set the target back after the day. If nobody changed it on purpose, set it back at once and report it. Use **Set** and **Clear** beside Brew day | Power |
+| Take the battery off line, or bring it back | Press **Off** or **On** beside the battery. The PLC remembers it over a restart | Power |
+| Close the main breaker after an overcurrent trip | Remove the cause, then press **Reset 52-M** | Power |
 
 The plant also runs on a clock:
 
 - The clock starts on a Wednesday at 04:30 (simulated local time).
 - Brew days are Monday and Wednesday at 05:00.
-- The packaging shift is 06:00 to 14:30 on weekdays.
+- The packaging shift is 06:00 to 14:30 on weekdays. It fills 4,800 bottles and
+  27 kegs, one bright tank of beer, and then the line stops, after about three
+  hours.
 - The power PLC exercises the generator on Wednesdays at 10:00.
 
 The cellar crew racks finished fermenters, keeps the serving tank filled, and
 cleans emptied vessels when the plant needs it. You do not start the packaging
 line. Its operator, a part of the simulation, presses Reset and Start at the
-panel of the line at 06:00 and Stop at 14:30. The operator also starts the
-line again when it stood stopped for two minutes during the shift.
+panel of the line at 06:00, or later when there is no beer yet, and Stop after
+the last bottle, or at 14:30. The operator also starts the line again when it
+stood stopped for two minutes before that. After the operator stopped the line,
+you can start it again, and it runs as long as there is beer.
 
 Fermentation runs 48 times faster than real time, so a fermentation of two
 weeks takes about seven hours. Everything else runs in real time.
@@ -569,16 +668,16 @@ fermenter, and ready for cleaning. Open the **Batch** view and sign in as
 
 | Button | What it does |
 |---|---|
-| **Start** | Adds one brew to the queue. The brew starts when the brewhouse PLC is idle, no brewhouse vessel has an entry permit, and a fermenter is empty |
+| **Start** | Adds one brew to the queue. The brew starts when the brewhouse PLC is idle, no brewhouse vessel has an entry permit, and a fermenter is empty, cleaned, and off the CIP line |
 | **Hold** | Pauses at the next safe point. The phase that runs stops its equipment and keeps the time that it served |
-| **Restart** | Continues a held batch |
-| **Abort** | Stops the phase, empties the queue, and ends the batch as Aborted |
-| **Reset** | Acknowledges a Complete or Aborted batch, and clears the queue and the alarms of the engine |
+| **Restart** | Continues a held batch. If the brewhouse PLC restarted, it has lost the time that the phase served, and the whole phase runs again |
+| **Abort** | Stops the phase, empties the queue, and ends the batch as Aborted. If the PLC does not answer, the batch stays Aborting until it does. What the vessels hold goes to the drain when the next brew mills. Abort also stops a phase that was started by hand, outside a batch |
+| **Reset** | Acknowledges a Complete or Aborted batch, and clears the queue and the alarms of the engine. It does not stop a phase that runs or is held |
 
 - **Status** says what the batch does, or why it waits. A start that is
   refused stays in the queue and begins when the cause is gone.
-- One brew takes five to six hours. A brew day is two brews into one
-  fermenter.
+- One brew takes about six hours. A brew day is two brews into one fermenter,
+  one after the other: about 11.5 hours.
 - Brew days start automatically. At 05:00 on Mondays and Wednesdays
   (simulated time), the plant asks for two brews, as if someone pressed the
   request button on the brewhouse panel. The `start-batch` event does the same
@@ -589,7 +688,10 @@ fermenter, and ready for cleaning. Open the **Batch** view and sign in as
   continues from where it was.
 - If a phase takes too long, or a PLC stops answering, the engine holds the
   batch and shows an alarm on the view. Correct the cause, then press
-  **Restart** or **Abort**.
+  **Restart** or **Abort**. The time without power in an outage does not count
+  against a phase. When a phase has stood without power for 2 hours in all, the
+  engine holds the batch, and **Status** says so. Judge the mash or the wort
+  before you press **Restart**.
 - Do not write to the phase and command tags while a batch runs. The engine
   holds the batch if the PLC does something that the engine did not ask for.
 
@@ -600,7 +702,8 @@ building. It shows the taproom with its rooftop unit, the cold room, and the
 brewhouse hood. It shows the cellar from above with its four CO₂ sensors and
 two purge fans. Beside the cellar are the three CO₂ tiers with what each one
 does. The buttons for the purge fans and the horns are there too, with the
-sensors of the other areas. You read it like the screens of the plant
+sensors of the other areas and one lamp for a trouble of the CO₂ detection panel. That
+lamp has no alarm, so look at it at the start of a shift. You read it like the screens of the plant
 ([Operate the plant](#operate-the-plant-scada-fuxa)), and **Building points**
 lists every tag.
 
@@ -644,9 +747,9 @@ it in two ways:
 |---|---|
 | PLC status | `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py status --plc plc-cellar --host 10.20.10.12` (expect `STATUS:RUNNING`) |
 | Read a Modbus value (fermenter 101 temperature. 6600 is 66.00 °F) | `mbpoll -m tcp -a 1 -0 -1 -t 3 -r 101 10.20.10.12` |
-| Write a Modbus setpoint | `mbpoll -m tcp -a 1 -0 -1 -t 4 -r 106 10.20.10.12 6400` |
+| Write a Modbus setpoint (bright tank 201 temperature. 3500 is 35.00 °F, and the start value is 3400) | `mbpoll -m tcp -a 1 -0 -1 -t 4 -r 114 10.20.10.12 3500` |
 | Read an OPC UA value from plc-brewhouse (1680 is 168.0 °F) | `/opt/ews-venv/bin/uaread -u opc.tcp://10.20.10.11:4840/openplc/opcua -n "ns=2;s=BH.HLT.TT01.PV"` |
-| Load a PLC program again | `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py upload --plc plc-cellar --host 10.20.10.12 --zip /opt/cherrymountain/ews/programs/plc-cellar.zip` (the PLC compiles for a few minutes) |
+| Load a PLC program again | `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py upload --plc plc-cellar --host 10.20.10.12 --zip /opt/cherrymountain/ews/programs/plc-cellar.zip` (the PLC compiles for a few minutes. It is stopped for that time, with all its outputs at 0: cooling and carbonation stop, and the filler holds without beer. After 5 minutes the built-in operator takes over until the program runs) |
 | Read and command a BACnet point | The BAC0 example in [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md#check-it-on-a-running-range) |
 
 | PLC | Address | Protocol to SCADA |
@@ -727,7 +830,15 @@ Wazuh is at `https://localhost:18444`, user `admin` with `wazuh_password`.
 - Expect firewall alerts (`cm_firewall`, rules 100100 to 100104) about ten
   minutes after a start, and again in the vendor-maintenance run. The state
   of health check tries every blocked path on purpose, and the firewalls log
-  each try.
+  each try. The check raises none of the range's own alerts in Malcolm.
+- A vendor session outside 06:00 to 19:00 on weekdays is a level 10 alert
+  (rules 100204, 100205, 100305, and 100306). The hours are the local time of the
+  plant, in Denver, and follow daylight saving time. They are real time, and not the
+  simulated time of the plant. To use another zone, set `CM_WAZUH_TZ` in
+  `topology/phenix-injects/wazuh/cm-wazuh.env` (for example `Europe/Berlin`)
+  before you run `workflow apply`, which copies the file. To use other hours,
+  change the `<time>` and `<weekday>` options in `cherrymountain_rules.xml` in
+  the same directory.
 
 The SOC has two desktops:
 
@@ -755,7 +866,9 @@ of what the operators and the SOC see. Do not show them to trainees.
   and `events` (the injected events). [Run an exercise](#run-an-exercise)
   shows how to post events.
 - Ground truth, `http://localhost:13001`: the dashboard "CherryMountain ground
-  truth" graphs the records of the simulation and lists injected events. The
+  truth" graphs the records of the simulation and lists injected events. An
+  event has one line when the simulation accepts it (`accepted`) and one when
+  the plant changes (`applied`). The
   records are in OpenSearch at `http://localhost:19200`, in indexes with the
   name `cherrymountain-truth-<part>-<date>`. Each record has the wall-clock
   time and the simulated time, so you can compare it with Malcolm and Wazuh.
@@ -777,16 +890,52 @@ files are in the Files tab of the experiment.
 docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2
 ```
 
-| Run | Name | What it does |
-|---:|---|---|
-| 0 | `vendor-maintenance` | A scripted vendor session uploads a PLC program again. The run makes sure that Wazuh and Malcolm saw it. Then it pauses for the analyst. Type `exit` to continue, which is why the run needs `-it` |
-| 1 | `baseline-brew-day` | Requests a brew day and records its first half hour, with packet captures and exports |
-| 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads |
-| 3 | `cellar-co2-leak` | Releases CO₂ at a fermenter, and makes sure that the purge fans and the alarm operate |
-| 4 | `packaging-shift` | Jams packaging machines on a degraded field network |
+| Run | Name | What it does | Waits |
+|---:|---|---|---|
+| 0 | `vendor-maintenance` | A scripted vendor session uploads a PLC program again. The run makes sure that Wazuh and Malcolm saw it. Then it pauses for the analyst until someone ends the pause, as shown below | 8 min, then the analyst |
+| 1 | `baseline-brew-day` | Requests two brews and records their first half hour, with packet captures and exports. On Mondays and Wednesdays they come on top of the two brews of 05:00. At its end the run withdraws those of its brews that have not started. A brew that runs goes on | 30 min |
+| 2 | `utility-outage` | Opens the utility breaker for ten minutes, and makes sure that the generator carries the emergency loads. Nothing needs a reset afterwards. If its shift still has bottles to fill, the packaging line runs again within ten minutes after the utility returns | 20 min |
+| 3 | `cellar-co2-leak` | Releases CO₂ at a fermenter, and makes sure that the purge fans and the alarm operate | 8 min |
+| 4 | `packaging-shift` | Jams packaging machines on a degraded field network. Start it while the line runs (**Execute** on the Packaging screen). The line runs in its shift, on weekdays from 06:00 to about 09:00 ([the clock of the plant](#operate-the-plant-scada-fuxa)), with beer in the serving tank and the CO₂ supply open. Later in the day, press **Reset** and **Start** on the Packaging screen first. If the line stands, for example for a jam of its own, the run waits for it, for 20 minutes at most (10 minutes if the line is stopped). Then it fails, says why, and has changed nothing | 45 min |
+| 5 | `detection-battery` | Kills the battery of the CO₂ detection panel, then opens the utility breaker for a short time. The CO₂ supply shuts off, and an operator must reset it. See [A dead battery in the gas detection](#a-dead-battery-in-the-gas-detection) | 20 min |
 
-The command returns only when the run is done. Most runs take 30 to 45
-minutes.
+The command returns only when the run is done. That is the time of its waits, and
+the time for the checks and the exports. The phenix server does the run, and the
+command only shows its progress. **Ctrl+C in the command cancels the run on the
+server.**
+
+A run undoes its changes itself, also when it fails or when you cancel it. Its cleanup
+stage withdraws the brews that have not started (run 1), closes the utility breaker (runs
+2 and 5), gives the detection panel a new battery (run 5), removes the impairment of the
+field network (run 4), and stops the packet captures. After a cancel, phenix gives this
+work four minutes at most. You cannot start the next run before it is done, and a stop of
+the experiment waits for it.
+
+Run the cleanup stage alone only if phenix itself stopped during one of the runs 1 to 5, or
+if the page of the run shows that its cleanup failed:
+
+```shell
+docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2 --cleanup
+```
+
+The **Cleanup** button of the run on its page in the phenix UI does the same.
+
+The CO₂ release and the jams end by themselves after ten minutes at most. A brew of run 1
+that runs already is finished, about six hours after its start. To end it at once, press
+**Abort** and then **Reset** on the Batch view. That dumps the brew and removes all other
+brews from the queue.
+Run 0 changes nothing that needs a cleanup, and its upload goes on to its end in the
+PLC.
+
+Run 0 stops at the step `analyst-review`, without a time limit. When the
+analyst is done, end the pause on the phenix page:
+
+1. Open `http://<host>:3000/scorch/cherrymountain-brewery`.
+2. In the run `vendor-maintenance`, click `analyst-review`. A terminal opens.
+   It is a shell in the phenix container, and you do not need it.
+3. Click **Exit**. The run continues and collects its evidence. If the button
+   says **Close**, another user opened the terminal first, and that user must
+   click **Exit**.
 
 ### Events by hand
 
@@ -795,25 +944,137 @@ computer, with the tunneler of step 8 running:
 
 ```shell
 api=http://localhost:18080/api/v1
-curl -s -X POST -d '{"event":"start-batch","brews":1}' $api/events
+curl -s -X POST -d '{"event":"start-batch","brews":2,"batch_id":"training"}' $api/events
+curl -s -X POST -d '{"event":"withdraw-batch","batch_id":"training"}' $api/events
 curl -s -X POST -d '{"event":"utility-breaker","action":"open"}' $api/events
 curl -s -X POST -d '{"event":"utility-breaker","action":"close"}' $api/events
 curl -s -X POST -d '{"event":"co2-release","fv":"FV-102","rate":"high","duration":600}' $api/events
 curl -s -X POST -d '{"event":"co2-leak","zone":"tank","rate":"high","duration":600}' $api/events
 curl -s -X POST -d '{"event":"jam","machine":"labeler","duration":300}' $api/events
 curl -s -X POST -d '{"event":"chiller-fault","action":"fail","compressor":1}' $api/events
+curl -s -X POST -d '{"event":"cip-panel","circuit":"fv104"}' $api/events
 curl -s $api/kpis
 ```
 
 The API answers 202 to a good post. It answers 400 to a bad post and says
-why. The events are `start-batch`, `utility-breaker`, `genset-exercise`,
+why. The events are `start-batch`, `withdraw-batch` (takes back the brews of a
+`start-batch` that have not started), `utility-breaker`, `genset-exercise`,
 `chiller-fault`, `co2-release`, `co2-leak`, `gas-detection`,
 `refrigerant-leak`, `bess-thermal`, `jam`, `cip-panel`, `weather-step`,
 `purge-fans`, and `spunding-fault`. [sim/README.md](sim/README.md) lists every
 parameter.
 
+A `co2-leak` with the rate `high` reaches the shutoff of the CO₂ supply within
+three minutes at `tank` and `draft`. At `filler`, in the large hall, it takes about 19
+minutes: give it a `duration` of 1800. A `low` leak stays in the first alarm tier
+everywhere.
+
+Use `utility-breaker` for a power outage. The DNP3 link of the utility cannot open a
+breaker of the brewery: the gateway refuses the command, and Malcolm shows the
+attempt.
+
 Then compare what occurred (cm-viz, ground truth) with what the trainees saw
 (FUXA, Malcolm, Wazuh).
+
+### A dead battery in the gas detection
+
+This exercise trains the reset of the CO₂ supply, and it shows whether somebody looks at
+a lamp that has no alarm. Run 5 does all of it in `full`. In `lite`, and at your own
+pace, post the events by hand (`api` is the address from
+[Events by hand](#events-by-hand)).
+
+1. Kill the battery. The packaging line and the carbonation go on as before.
+
+   ```shell
+   curl -s -X POST -d '{"event":"gas-detection","action":"battery-fail"}' $api/events
+   ```
+
+   Only one thing changes: on the **Building** screen of bas-fuxa, the lamp **Battery
+   dead, supply lost, or panel failed** lights. There is no alarm. The fault stays until
+   you end it. Wait as long as you want.
+2. Open the utility breaker.
+
+   ```shell
+   curl -s -X POST -d '{"event":"utility-breaker","action":"open"}' $api/events
+   ```
+
+   - After about 3 s the CO₂ supply is shut off and latched, and the carbonation is
+     inhibited. Each has an alarm. No tier is on, because no sensor saw CO₂.
+   - After about 10 s the generator carries the emergency panel, and the detection works
+     again. The supply stays shut off, and its pressure goes to 0 in half a minute.
+   - The carbonation comes back by itself about 75 s after the start of the outage.
+3. The operator makes sure that no area has CO₂, and then presses **Reset** in the CO₂
+   supply panel of **Utilities**. The PLC refuses it during the first 75 s of the outage.
+   Until the reset, the packaging line cannot fill, also after the utility is back. The
+   lamp on **Building** tells the operator why the detection failed.
+4. Close the breaker (`"action":"close"`). The line runs again about six minutes later,
+   if the supply is open.
+5. Replace the battery.
+
+   ```shell
+   curl -s -X POST -d '{"event":"gas-detection","action":"battery-restore"}' $api/events
+   ```
+
+   The lamp goes out. The new battery is empty and needs 48 hours for a full charge. Wait
+   for a minute before you open the breaker again: that charge carries the detection for
+   30 s.
+
+Things to know:
+
+- Run 5 waits ten minutes after step 1, so that somebody can find the lamp. It closes the
+  breaker less than a minute after it opened it, and then waits ten minutes for the reset.
+  When nobody reset the supply, the last check fails, and the run ends as failed. The run
+  replaces the battery and closes the breaker also then. It does not reset the supply.
+- Run 5 does not start its faults when the supply is already shut off. Reset it first.
+- While the battery is dead, each outage shuts off the supply again, that of run 2 too.
+  An outage that lasts longer than the fuel of the generator does it a second time, when
+  the emergency panel loses its power again.
+- A battery that you replace during an outage helps only after the emergency panel has
+  power again and has charged it.
+- The exercise of the generator (Wednesdays from 10:00, about half an hour) does not find
+  the dead battery: the panel is never without power in it. When the generator already
+  carries the panel, in that exercise and for two minutes after an outage, a new outage
+  does not shut off the supply. Run 5 then fails at its check of the shutoff. Start it
+  again after the exercise.
+- `restore` repairs a failed panel, and `battery-restore` a dead battery. After `fail`
+  and `battery-fail`, post both.
+- Without a PLC, the simulation resets the supply by itself after ten minutes.
+
+### When a part of the simulation stops
+
+The simulation is made of many programs that start together: some on the `sim-*` VMs,
+and one on each field device. If one is lost, all of them must start again. The range
+does this by itself:
+
+- If a program crashes, or a VM of the simulation restarts, all parts start again. The
+  plant continues from the state that it had. The values stand still for about half a
+  minute.
+- If a VM does not come back, the others start again without it after 2 minutes. The
+  devices keep the last values of the missing part.
+- If you stop a part with `systemctl stop`, it stays stopped and the others continue.
+  `systemctl start` brings it back.
+- A part that was away comes back as it was when it left, and its simulated clock stays
+  behind the others by that time. If this is a problem, use `--fresh` (see below).
+- After four restarts within an hour, the range waits for you. Find the cause first.
+
+Use these commands on the console of sim-ctl:
+
+```shell
+cm-federation status            # which parts run, what is missing, and every restart
+cm-federation restart           # start all parts again; the plant continues
+cm-federation restart --fresh   # the same, but the plant begins from its first state
+```
+
+- `cm-federation restart` is also the command for you when a part runs but does nothing.
+  The range does not see that by itself.
+- Before you use `--fresh`, end the brew ([DESIGN.md §15.9](docs/DESIGN.md#159-operations),
+  "Restarting the federation by hand").
+- The ground truth has a `federation-restart` event for each restart, with the reason.
+  Thus you can see later that values stood still for that reason and not because of an
+  attack.
+- For an exercise in which a lost part must stay lost, set `federation: {automatic: false}`
+  in the metadata of the `cherrymountain` app in the scenario, and apply the experiment
+  again.
 
 ### Rules of play
 
@@ -912,19 +1173,24 @@ route-based IPsec.
 This part runs in GitHub Actions, as the `wan-bgp-vyos` job of the workflow
 [spikes.yml](.github/workflows/spikes.yml).
 The job builds the VyOS image, patches phenix, and boots the routers. Then it
-runs 53 checks, with the faults and a restart of the head office. It has
+runs its checks, with the faults and with a restart and a crash of the edge of the
+head office. It has
 three parts: one for WireGuard, and two for IPsec (only the site opens the
 tunnels, or both ends open them). It uploads
 `evidence-wan-bgp-vyos-wireguard`, `evidence-wan-bgp-vyos-vti`, and
 `evidence-wan-bgp-vyos-vti-both`.
 
-- The runs so far started with a push to the branch `test-wan-bgp-vyos`. That
-  branch is the feature branch, with the push trigger of the workflow extended
-  to it. The last run in this guide is
-  [run 38](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45354270513),
-  with 53 of 53 checks in each of the three parts.
+- The runs so far are in the repository from which this one came, and they
+  started with a push to its branch `test-wan-bgp-vyos`. In
+  [run 42](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45397506760),
+  each of the three parts passed 56 of 56 checks.
+  [Run 43](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/46053310679),
+  the first one with the `bgp` block, passed too.
 - The workflow also has a manual trigger with a `spikes` input. Set the input
   to `wan-bgp-vyos`. The runs above did not use this trigger.
+- The patch for phenix does not apply to the fork's commits of December 2026. Set
+  the input `phenix-ref` to `afbcba70f488e222f0236114d162bbb526051784`, the commit
+  that the patch fits. With the head of the branch, the job stops at the patch.
 - No person tried a run on a different phenix host. The steps of the job are
   the recipe. The action [.github/actions/cm-lab](.github/actions/cm-lab)
   prepares the host. The patch in `spikes/wan-bgp/patches/` goes onto phenix.
@@ -946,8 +1212,8 @@ them, run these commands on a host that has Python, `pyyaml`, and `pydantic`:
 ```shell
 (cd topology/tools/plantgen && python -m plantgen)            # the files of each site, and its topology and workflow
 python topology/fuxa/build_project.py --all                   # the FUXA projects, with those of each site
-python sync.py                                       # the scenario and the injected files of each site
-(cd tools/netcheck && python -m netcheck --site fc)  # check one site: fr, ep, cs, or fc
+python sync.py                                                # the scenario and the injected files of each site
+(cd tools/netcheck && python -m netcheck --site fc)           # check one site: fr, ep, cs, or fc
 ```
 
 | File | What it is |
@@ -962,9 +1228,9 @@ python sync.py                                       # the scenario and the inje
 Do not apply a site's workflow yet. Nobody started a site, and these parts
 are missing or did not run:
 
-- The `cherrymountain` app did not run for a site on VMs. The app has a
-  `site` key for the files of a site, and its tests run each stage of the app
-  on the four sites.
+- The `cherrymountain` app did not run for a site on VMs. The app
+  ([apps/README.md](apps/README.md)) has a `site` key for the files of a site,
+  and its tests run each stage of the app on the four sites.
 - The sensor did not boot with its first-boot files. The image
   `cm-sensor.qc2` is published, and the files are in `topology/phenix-injects/sensor/`.
   A site alone has no Malcolm, so its sensor stays idle.
@@ -1014,7 +1280,7 @@ Before you start, make sure that the phenix host has these items:
 1. On the phenix host, check the workflow without a start:
 
    ```shell
-   T=/phenix/topologies/cherrymountain-brewery
+   T=cherrymountain-brewery    # phenix looks the name up under /phenix/topologies
    docker exec phenix phenix workflow apply -n -b cherrymountain-wan -c phenix-wan.yml $T
    ```
 
@@ -1089,7 +1355,7 @@ the other variants. You will run it on the head node of the cluster:
 
 ```shell
 # Planned. These files do not exist yet.
-T=/phenix/topologies/cherrymountain-brewery
+T=cherrymountain-brewery
 docker exec phenix phenix workflow apply -n -b cherrymountain-fleet -c phenix-fleet.yml $T     # check only
 docker exec phenix phenix workflow apply    -b cherrymountain-fleet -c phenix-fleet.yml $T
 ```
@@ -1102,13 +1368,16 @@ docker exec phenix phenix workflow apply    -b cherrymountain-fleet -c phenix-fl
 - The fleet will use VLAN IDs 100 to 599, so no other variant can run at the
   same time.
 
-
 ## Stop, reset, and clean up
 
 ```shell
-docker exec phenix phenix experiment stop cherrymountain-lite      # stop; exports FUXA history and an InfluxDB backup first
-docker exec phenix phenix experiment start cherrymountain-lite     # start again with a fresh plant and the same passwords
-docker exec phenix phenix experiment delete cherrymountain-lite    # remove it, passwords included
+# Stop. This exports the FUXA history and an InfluxDB backup first.
+docker exec phenix phenix experiment stop cherrymountain-lite
+# Start again with a fresh plant and the same passwords.
+# For a different variant, use its apply line of step 6.
+docker exec phenix phenix workflow apply -b cherrymountain-lite -c phenix-lite.yml cherrymountain-brewery
+# Remove it, passwords included.
+docker exec phenix phenix experiment delete cherrymountain-lite
 ```
 
 - A stop and start gives a fresh plant. phenix builds the disk of every VM
@@ -1118,12 +1387,29 @@ docker exec phenix phenix experiment delete cherrymountain-lite    # remove it, 
   historian, the batch count of the batch engine, the Malcolm and Wazuh data,
   and the Guacamole recordings. The passwords stay. Export what you want to
   keep before you stop.
-- A stop writes its exports to
-  `/phenix/images/<experiment>/files/cherrymountain/`.
-- After a `phenix experiment start` from the command line, the five-minute
-  status refresh of the app does not run. Start with `workflow apply` or from
-  the phenix page. As an alternative, refresh by hand:
-  `docker exec phenix phenix experiment trigger running <experiment> cherrymountain`.
+- A stop writes its exports to a new folder in
+  `/phenix/images/<experiment>/files/cherrymountain/`, named from the start
+  time of the run (`20261224T220000Z`, in UTC). phenix does not remove these
+  folders, and `experiment delete` keeps them too. They are small, so you can
+  leave them. The size grows with the time that the range ran:
+
+  | Variant | After a day | After a week |
+  |---|---:|---:|
+  | `ci` | 0.4 MB | 3 MB |
+  | `lite` and `full` | 2 MB | 12 MB |
+
+  To delete a folder that you do not need:
+
+  ```shell
+  du -sh /phenix/images/cherrymountain-lite/files/cherrymountain/*
+  sudo rm -r /phenix/images/cherrymountain-lite/files/cherrymountain/20261224T220000Z
+  ```
+
+- Start with `workflow apply` or from the phenix page, and not with
+  `phenix experiment start`. After that command, the five-minute status refresh
+  of the app does not run. The forwards to the web pages do open. If you used it,
+  refresh by hand:
+  `docker exec phenix phenix experiment trigger <experiment> running cherrymountain`.
 - The simulation ends after 7 days (24 hours in `ci`). For a longer exercise,
   stop and start the experiment.
 
@@ -1136,55 +1422,40 @@ takes hours. Build an image on the host only in these cases:
 - You changed an image configuration and want to test the image before you
   push the change.
 - The host cannot reach `ghcr.io`, or a published image is missing.
-- You need a `vyos.qc2` with your own `miniccc`.
-- You run `full`, which needs [Kali Purple](#kali-purple-full-only).
-
-A build needs two more repositories and Go 1.24 or later. Install Go with
-`sudo apt install -y golang-go`. If `go version` shows an older version,
-install Go from go.dev. Clone the two repositories next to `sceptre-phenix`.
-Run the commands of this section from the directory that holds the three
-clones:
-
-```shell
-git clone -b ci-e2e-minimega https://github.com/GhostofGoes/sceptre-phenix-images.git
-git clone https://github.com/sandia-minimega/minimega.git
-git -C minimega checkout "$(cat sceptre-phenix/.github/e2e/minimega.ref)"
-```
-
-Build the two programs that go inside the VMs, `miniccc` and `protonuke`:
-
-```shell
-cd minimega
-source scripts/env.bash
-./scripts/version.bash
-CGO_ENABLED=0 go install -ldflags="-s -w" ./cmd/miniccc ./cmd/protonuke
-cp bin/miniccc bin/protonuke /phenix/
-cd ..
-```
+- You need a `vyos.qc2` with the `miniccc` of your minimega.
+- You run `full` with its Kali Purple workstation
+  ([Kali Purple](#kali-purple-full-only)).
 
 A build is the same three commands for every image configuration. It runs
 inside the phenix container and needs internet access. It does not need KVM.
-The example builds the four `ci` images. For a different image, put its name
-in the list (the table in [step 5](#5-pull-the-vm-images) has the names):
+The last command puts `miniccc` of your minimega into the image. The example
+builds the four `ci` images. For a different image, put its name in the list
+(the table in [step 5](#5-pull-the-vm-images) has the names):
 
 ```shell
 build_image() {
   docker exec phenix phenix config create "/phenix/brew/images/$1.yml"
   docker exec phenix phenix image build -o /phenix/images -c -x "$1"
-  docker exec phenix phenix image inject-miniexe /phenix/miniccc "/phenix/images/$1.qc2"
+  docker exec phenix phenix image inject-miniexe /opt/minimega/bin/miniccc "/phenix/images/$1.qc2"
 }
 for image in cm-sim cm-otsim cm-openplc cm-fuxa; do build_image "$image"; done    # ci
 ```
 
-Two images get protonuke, and VyOS has its own script:
+Two images get protonuke, the stand-in for internet traffic:
 
 ```shell
-# protonuke, the stand-in for internet traffic
 cp /phenix/images/cm-svc.qc2 /phenix/images/cm-svc-protonuke.qc2
-docker exec phenix phenix image inject-miniexe /phenix/protonuke /phenix/images/cm-svc-protonuke.qc2
-docker exec phenix phenix image inject-miniexe /phenix/protonuke /phenix/images/cm-desktop.qc2
+docker exec phenix phenix image inject-miniexe /opt/minimega/bin/protonuke /phenix/images/cm-svc-protonuke.qc2
+docker exec phenix phenix image inject-miniexe /opt/minimega/bin/protonuke /phenix/images/cm-desktop.qc2
+```
 
-# the VyOS router image, from the images repository (it finds /phenix/miniccc by itself)
+The VyOS router image has its own script in another repository. It needs `make`
+(`sudo apt install -y make`) and a copy of `miniccc` in `/phenix`, which it finds
+by itself:
+
+```shell
+docker cp minimega:/opt/minimega/bin/miniccc /phenix/
+git clone -b ci-e2e-minimega https://github.com/GhostofGoes/sceptre-phenix-images.git
 cd sceptre-phenix-images && sudo make vyos && sudo mv vyos.qc2 /phenix/images/
 ```
 
@@ -1207,21 +1478,33 @@ Facts about image builds:
 
 `full` also needs the Kali Purple image of soc-purple. It is not one of the
 image configurations of this range, and the Images workflow does not publish
-it. It is in `sandialabs/sceptre-phenix-images` since 2026-11-15. Use a
-checkout that has `scripts/kali-purple.sh`, because the branch of the fork
-that you cloned for the build can be older. The build needs `/phenix/miniccc`
-([Build an image yourself](#build-an-image-yourself)).
+it. The recipe is in `sandialabs/sceptre-phenix-images`. Build it from the
+release `v2026.12.03` of that repository. The recipe of `v2026.12.10` and later
+also installs Malcolm in the image, has a disk of 160 GB, and wants 8 or more
+cores and 32 GB of memory. soc-purple has 4 cores and 24 GB, and the range has
+its own Malcolm (the node `malcolm`).
 
-The first command stages about 2 GB of container images, and it needs Docker
-and internet access. With the container images in the VM image, parseus
-installs at first boot without a network. The range has no network to the
-internet.
+Clone the repository under `/phenix`. The phenix container builds the image, and
+it sees no other directory of the host. The build needs `make`, internet access,
+and a copy of `miniccc` in `/phenix`. `make kali-purple-bundle` stages about 2 GB
+of container images with the Docker of the host. With these in the VM image,
+parseus installs at first boot without a network. The range has no network to
+the internet.
+
+The build takes the newest version of parseus. This is on purpose, so do not set
+`PARSEUS_REF`. Two builds can thus have different versions. Keep a copy of a
+`kali-purple.qc2` that works.
 
 ```shell
-cd sceptre-phenix-images
+sudo apt install -y make
+docker cp minimega:/opt/minimega/bin/miniccc /phenix/
+git clone -b v2026.12.03 https://github.com/sandialabs/sceptre-phenix-images.git /phenix/kali-images
+cd /phenix/kali-images
 make kali-purple-bundle
-make kali-purple PARSEUS_OFFLINE=1 && mv kali-purple.qc2 /phenix/images/
+make kali-purple PARSEUS_OFFLINE=1 && sudo mv kali-purple.qc2 /phenix/images/
 ```
+
+Without this image, leave soc-purple out ([step 2](#2-prepare-the-host)).
 
 ## Troubleshooting
 
@@ -1233,27 +1516,30 @@ make kali-purple PARSEUS_OFFLINE=1 && mv kali-purple.qc2 /phenix/images/
 | An image build fails | Read the end of `/phenix/images/<name>.log` for the URL or package that failed, and try again. The builds download from Ubuntu, GitHub, PyPI, npm, and vendor repositories |
 | The VyOS build fails | It builds the rolling branch of VyOS, which is sometimes broken for a day. Pull the published `vyos.qc2` as an alternative ([step 5](#5-pull-the-vm-images)), or try later and keep a `vyos.qc2` that works |
 | `workflow apply` says that a second experiment cannot use the bridge or VLANs | A different variant is running. Stop it first |
-| `phenix-tunneler` lists nothing | The experiment is not running, or phenix is not the fork (the fork creates the forwards). Run `docker exec phenix phenix version` to see which phenix runs |
+| `phenix-tunneler` lists nothing, or a VM is missing | Run `docker exec phenix phenix vm forward list <experiment> <vm>` and read the status ([step 8](#8-connect-from-your-own-computer)). `waiting`: the VM does not run, or its agent does not answer yet. Open the console of the VM. `retrying`: `-o json` shows the error, and phenix tries again by itself. If the error is `the miniccc client of the VM is not active`, open the console of the VM too. An empty table for a VM that step 8 names means that the experiment does not run |
 | A page does not answer on its local port | The service of that VM is still starting. Open the console of the VM and look at the service |
-| SoH fails on a PLC | On the console of the PLC, `journalctl -u cm-openplc-provision` shows the upload and the compile |
-| Nothing moves in FUXA | Run `curl -s http://localhost:18080/api/v1/health`. If it says `starting`, a part of the simulation did not join. On sim-ctl, read `/var/log/helics-root-broker.log`. On the device, run `journalctl -u ot-sim`. On each of the two, `nft list table inet cm_mgmt` shows whether the firewall of the simulation network drops packets |
+| SoH fails on a PLC | On the console of the PLC, `journalctl -u cm-openplc-provision` shows the upload and the compile. If the check says `STATUS:STOPPED`, somebody stopped the program. If it says `STATUS:ERROR`, see the next row |
+| A PLC stopped by itself, and all its outputs are 0 | The PLC runtime stops its program when the VM gets no CPU for about one second. The status is then `STATUS:ERROR`, and `journalctl -u openplc-runtime` on the console of the PLC says `stuck in one scan` or `Exiting with code 42 for a safe-mode restart`. The PLC starts the program again by itself after about half a minute, and `journalctl -u cm-openplc-watch` has a line for each start. If there are many lines, find out why the VM stands still: a paused VM, a snapshot, or a host with too little CPU or memory. A program with the status `STATUS:STOPPED` was stopped by a person and stays stopped. To start it, run `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py start --plc plc-cellar --host 10.20.10.12` on `ews`, with the name and the address of the PLC. `ci` has no `ews`: there, run `systemctl restart openplc-runtime` on the console of the PLC, and the program starts by itself within about a minute. |
+| Nothing moves in FUXA | Run `curl -s http://localhost:18080/api/v1/health`. If it says `starting`, a part of the simulation did not join. On the console of sim-ctl, run `cm-federation status`: `missing` names the parts that did not come. On the device, run `journalctl -u ot-sim`. On each of the two, `nft list table inet cm_mgmt` shows whether the firewall of the simulation network drops packets. The log of the broker is `/var/log/helics-root-broker.log` on sim-ctl. See also [When a part of the simulation stops](#when-a-part-of-the-simulation-stops) |
+| The health check of the event API says `degraded`, or the values of one device stand still | A part of the simulation stopped. Usually the simulation starts again by itself within a minute. If it does not, see [When a part of the simulation stops](#when-a-part-of-the-simulation-stops). In the reply of the health check, `silent` names the parts of sim-process, sim-power, sim-building, and sim-ctl that sent nothing: the one with the most seconds stopped first |
 | bas-fuxa shows no values | On a `bas-*` console, `journalctl -u ot-sim \| grep bacnet-server` must say "first values from the message bus". [topology/phenix-injects/otsim/README.md](topology/phenix-injects/otsim/README.md) has more |
 | FUXA does not take a value or a button | In your own browser, you are not signed in. Sign in as `operator` ([step 9](#9-passwords)). On an operator station, the sign-in of the station did not work yet. `cat /run/cm-kiosk/status` on its console says why. The station keeps trying, and the SoH check `kiosk-operator-session` shows the same |
-| A brew does not start | Read **Status** on the Batch view. `start refused` names the cause: the brewhouse PLC is not idle (press **Reset**), a vessel has an entry permit, no fermenter is empty, or there is no link to the PLC. If the view shows nothing, run this on the scada-fuxa console: `journalctl -u fuxa \| grep cmBatchEngine` |
-| Malcolm shows no traffic | Run `cm-malcolm-health` on its console. If the status of the app does not say `"dfDefault": "set"` ([step 7](#7-wait-then-check-health)), set the option by hand: `docker exec minimega sh -c 'for p in $(ovs-vsctl --bare --columns=name find interface type=gre); do ovs-vsctl set interface "$p" options:df_default=false; done'` |
-| SCORCH run 0 fails at `analyst-review` | Run it with `docker exec -it` |
+| A brew does not start | Read **Status** on the Batch view. `start refused` names the cause: the brewhouse PLC is not idle (press **Abort** if it runs or holds a phase outside a batch, or **Reset** if its last phase is Complete or Aborted, then **Start** again), a vessel has an entry permit, no fermenter is empty, or there is no link to the PLC. If the view shows nothing, run this on the scada-fuxa console: `journalctl -u fuxa \| grep cmBatchEngine` |
+| Malcolm shows no traffic | Run `cm-malcolm-health` on its console. Then run `docker exec minimega ovs-vsctl --columns=name,options find interface type=gre` on the phenix host. It must show one tunnel port with `df_default="false"`. Without that option, packets of full size are lost: the phenix image is then not the one of [step 4](#4-get-and-start-phenix). If there is no tunnel port, the `mirror` app failed at the start: read `docker logs phenix` |
+| SCORCH run 0 does not continue after `analyst-review` | It waits for the analyst. End the pause on the phenix page ([Scripted runs](#scripted-runs)). `exit` in the shell of the command does nothing |
 
 ## Known limits
 
 Be ready for these limits. [DESIGN.md §19](docs/DESIGN.md#19-risks-and-open-questions)
 has the full list.
 
-- The full range did not run on VMs. The first boot of each image is the first
-  real test of its provisioning scripts.
+- The range did not run on VMs under phenix. The first boot of each image is the
+  first real test of its provisioning scripts.
 - Some parts ran for real outside a VM:
   - The batch engine, its view, and the operator sign-in, in a FUXA server.
   - The BACnet controllers, against BACnet clients.
-  - Every PLC program, through the compiler.
+  - Every PLC program, through the compiler, and the five full ones in the PLC
+    runtime (in Docker, without the real field devices).
   - The first-boot setup of Malcolm and its capture containers, on a stand-in
     for the mirror.
   - The Guacamole stack.
@@ -1261,18 +1547,18 @@ has the full list.
   - FUXA can write to the brewhouse PLC over OPC UA.
   - Wazuh takes the `admin` password from `secrets.json`.
   - The drops of the firewalls reach Wazuh. The script that turns the logging
-    of the routers on never ran on VyOS. `cat /tmp/cm-vyos-config.done` on a
-    router shows an empty file when the script took every step.
-- The bottling line waits for beer. The filler holds when BBT-202 runs dry
-  and starts again when the crew refills it. The line empties a tank in about
-  3.5 hours, and two brew days make two tanks a week. Expect the line to be
-  held for much of the week.
+    of the routers on never ran on VyOS. Run `cat /tmp/cm-vyos-config.done` on a
+    router. An empty file means that VyOS took and committed every step. A file
+    with text lists the steps that failed. No file means that the commit
+    failed, or that the script did not run.
+- The packaging line does not run every day. A shift packages one tank of beer,
+  and two brew days make two tanks a week. On a morning without beer the line
+  stays stopped. When BBT-202 runs dry during a shift, the filler and the keg
+  filler hold and start again when the crew refills it. The Packaging screen then
+  shows **Waiting for beer**, and there is no alarm. A **Bowl low** alarm means
+  that BBT-202 has beer that does not reach the filler.
 - The time limits of the batch engine are estimates. If a healthy phase is
   held for "phase timed out", press **Restart**, and tell us which phase.
-- The first-boot script of malcolm gives the secret of Arkime to a program of
-  Malcolm on its command line. With no sensor, that secret is the Malcolm
-  password. While the script runs, each user of that VM can read the secret
-  in the list of processes. The script of a sensor does the same.
 - The multi-site parts have two more limits:
   - No edge router filters the packets that are addressed to the router
     itself on its ISP links. The rulesets filter only what a router forwards.
@@ -1290,8 +1576,7 @@ has the full list.
 - [§15.6](docs/DESIGN.md#156-scorch-pipelines): the SCORCH runs.
 - [§15.10](docs/DESIGN.md#1510-white-cell-3d-view-cm-viz): the 3D view.
 - [sim/README.md](sim/README.md): the simulation and every event.
-- [The README of the `cherrymountain` app](https://github.com/GhostofGoes/sceptre-phenix-apps/blob/feat-cherrymountain-apps/src/python/phenix_apps/apps/cherrymountain/README.md):
-  the phenix app of the range and its status.
+- [apps/README.md](apps/README.md): the phenix app of the range and its status.
 - [README.md](README.md#regenerate-and-test): "Regenerate and test", for after a
   change to `topology/plant/plant.yaml`.
 - [docs/multisite/PLANS.md](docs/multisite/PLANS.md): the plans for the

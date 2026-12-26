@@ -232,6 +232,16 @@ metadata:
     proto: tcp
     port: 1514
     wait: 5m
+  - src: fr-ot-svc
+    dst: fr-wazuh|IF0
+    proto: tcp
+    port: 1514
+    wait: 5m
+  - src: fr-ot-svc
+    dst: fr-wazuh|IF0
+    proto: tcp
+    port: 1515
+    wait: 5m
   - src: fr-hmi-brewhouse
     dst: fr-wazuh|IF0
     proto: tcp
@@ -274,7 +284,7 @@ metadata:
     wait: 5m
   hostProcesses:
     fr-scada-fuxa:
-    - /opt/fuxa/server/main.js
+    - ^FUXA
     fr-ot-svc:
     - chronyd
     - dnsmasq
@@ -287,39 +297,39 @@ metadata:
     fr-rio-brewhouse:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fr-rio-cellar:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fr-rio-packaging:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fr-rio-utilities:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fr-glycol-chiller:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fr-relay-main:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fr-pv-inverter:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fr-bess-pcs:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fr-gen-ats:
     - ot-sim-cpu-module
     - ot-sim-modbus-module
-    - ot-sim-io-module
+    - bin/ot-sim-io-module
     fr-rtu-der:
     - ot-sim-cpu-module
     - ot-sim-dnp3-module
@@ -327,28 +337,28 @@ metadata:
     fr-bas-bbmd:
     - cm-bbmd
     fr-bas-fuxa:
-    - /opt/fuxa/server/main.js
+    - ^FUXA
     fr-bas-rtu-taproom:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     fr-bas-coldroom:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     fr-bas-vent:
     - ot-sim-cpu-module
-    - ot-sim-bacnet-module
-    - ot-sim-io-module
+    - cm_otsim_bacnet.py
+    - bin/ot-sim-io-module
     fr-sim-ctl:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     - helics_broker
     fr-sim-process:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     fr-sim-power:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     fr-sim-building:
-    - cherrymountain_sim
+    - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     fr-soc-purple:
     - dockerd
   hostListeners:
@@ -403,7 +413,7 @@ metadata:
     fr-bas-fuxa:
     - :1881
     fr-sim-ctl:
-    - :8080
+    - :8081
     - :8090
     - :9200
     - :3000

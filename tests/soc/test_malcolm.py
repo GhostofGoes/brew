@@ -33,6 +33,13 @@ case "$1" in
 esac
 """
 
+#: The script sleeps only between its two reads of the packet counter. This one adds
+#: $FAKE_GROW packets there, so the result does not depend on the speed of the machine.
+SLEEP: str = """#!/bin/sh
+rx="$CM_SYSFS_NET/phenix/statistics/rx_packets"
+echo $(( $(cat "$rx") + $(cat "$FAKE_GROW") )) > "$rx"
+"""
+
 
 class Sensor:
     """A stand-in malcolm VM: profile, containers, and the capture port."""
@@ -46,7 +53,9 @@ class Sensor:
         bin_dir: Path = tmp / "bin"
         bin_dir.mkdir()
         (bin_dir / "docker").write_text(DOCKER)
-        (bin_dir / "docker").chmod(0o755)
+        (bin_dir / "sleep").write_text(SLEEP)
+        for name in ("docker", "sleep"):
+            (bin_dir / name).chmod(0o755)
         self.iface: Path = tmp / "net" / "phenix"
         (self.iface / "statistics").mkdir(parents=True)
         self.env: dict[str, str] = {
@@ -58,6 +67,7 @@ class Sensor:
             "CM_CAPTURE_SAMPLE": "1",
             "FAKE_PS": str(tmp / "ps.txt"),
             "FAKE_COUNT": "42",
+            "FAKE_GROW": str(tmp / "grow.txt"),
         }
 
     def services(self) -> list[str]:
@@ -78,11 +88,7 @@ class Sensor:
     def port(self, flags: int, rx: int, grow: bool = True) -> None:
         (self.iface / "flags").write_text(f"{flags:#x}\n")
         (self.iface / "statistics" / "rx_packets").write_text(f"{rx}\n")
-        if grow:
-            # A background writer bumps the counter during the sample.
-            subprocess.Popen(
-                ["bash", "-c", f"sleep 0.3; echo {rx + 500} > {self.iface / 'statistics' / 'rx_packets'}"]
-            )
+        (self.tmp / "grow.txt").write_text("500\n" if grow else "0\n")
 
     def run(self, **env: str) -> tuple[int, str]:
         proc = subprocess.run(

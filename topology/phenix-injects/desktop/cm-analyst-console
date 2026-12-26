@@ -6,8 +6,9 @@
 #
 # Env (from /etc/default/cm-analyst, optional): ANALYST_URLS, a space separated list
 # (default: Malcolm https://10.40.10.10/ and Wazuh https://10.40.10.11/), and
-# ANALYST_BROWSER (default chromium). Both consoles use self-signed certificates, so
-# the first visit shows a warning; Malcolm asks for the user malcolm and its password,
+# ANALYST_BROWSER (default chromium). Both consoles use self-signed certificates. This
+# script tells the browser to accept them, because nobody is there to click through a
+# warning at login (range only). Malcolm asks for the user malcolm and its password,
 # and Wazuh for the user admin and its password. Both come from the experiment's
 # secrets.json (malcolm_password and wazuh_password); the VMs also keep them in
 # /var/lib/cm-malcolm/admin-password on malcolm and /var/lib/cm-wazuh/passwords.txt

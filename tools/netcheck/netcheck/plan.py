@@ -83,6 +83,25 @@ VLANS: dict[str, Vlan] = {
     )
 }
 
+#: The VLANs that the mirror app copies to Malcolm (DESIGN.md 14): the plant's and the
+#: DMZ, not the corporate and outside networks.
+MIRRORED: tuple[str, ...] = (
+    "OPS",
+    "HMI",
+    "CTRL",
+    "FIELD-BH",
+    "FIELD-CEL",
+    "FIELD-PKG",
+    "FIELD-UTL",
+    "FIELD-PWR",
+    "DERLINK",
+    "BAS",
+    "DMZ",
+)
+
+#: The interface that the mirror app adds to malcolm (DESIGN.md 10.2).
+MIRROR_NIC: str = "mirror"
+
 #: The WireGuard tunnel network (not a VLAN).
 WG_SUBNET: str = "10.99.0.0/24"
 
@@ -286,19 +305,17 @@ _FIELD_NODES: list[Node] = [
 ]
 
 NODES: tuple[Node, ...] = (
-    # 1. Firewalls and routers. isp-rtr is first because the vrouter app keeps
-    # the NTP address of the first router that has one for every later router
-    # (see the README), and the INET-side address is the right one for most.
+    # 1. Firewalls and routers.
     _rtr("isp-rtr", "Router", "inet", "ShadeCast Cable edge router (the internet); netem on the WAN legs", [("INET", ISP_RTR_INET_IP), ("VENDOR", ISP_RTR_VENDOR_IP)], ()),
     _rtr("util-rtr", "Router", "inet", "Summit Valley Power router, IPsec peer of fw-edge", [("INET", UTIL_RTR_INET_IP), ("UTIL", "192.0.2.1")], (Route(destination="0.0.0.0/0", next=ISP_RTR_INET_IP),)),
     _rtr("fw-edge", "Firewall", "edge", "IT/Internet firewall: NAT, WireGuard DNAT, IPsec to util-rtr", [("INET", FW_EDGE_INET_IP), ("CORP", "10.10.10.1"), ("DMZ", FW_EDGE_DMZ_IP)], (Route(destination="0.0.0.0/0", next=ISP_RTR_INET_IP), *(Route(destination=r.destination, next=FW_OT_DMZ_IP) for r in OT_ROUTES))),
     _rtr("fw-ot", "Firewall", "ot-edge", "OT firewall: every zone conduit of the conduit matrix", [("DMZ", FW_OT_DMZ_IP), ("OPS", "10.20.30.1"), ("HMI", "10.20.20.1"), ("CTRL", "10.20.10.1"), ("DERLINK", "10.20.15.1"), ("BAS", "10.30.10.1"), ("SOC", "10.40.10.1")], (Route(destination="0.0.0.0/0", next=FW_EDGE_DMZ_IP),)),
     # 2. Services.
     _vm("ot-svc", "core", "cm-svc.qc2", 1, 1, "ops", "NTP (chrony), DNS (dnsmasq), syslog relay, OPS BBMD (BACpypes3)", [("OPS", OT_SVC_IP)], gateway="10.20.30.1"),
-    _vm("inet-traffic", "core", "cm-svc-protonuke.qc2", 1, 1, "inet", "Internet web and SMTP server (protonuke), plus the public NTP and DNS stand-in", [("INET", INET_TRAFFIC_IP)], gateway=ISP_RTR_INET_IP, dns=None),
+    _vm("inet-traffic", "core", "cm-svc-protonuke.qc2", 1, 1, "inet", "Internet web and SMTP server (protonuke), plus the public NTP and DNS stand-in", [("INET", INET_TRAFFIC_IP)], gateway=ISP_RTR_INET_IP, dns=None, routes=(Route(destination="192.0.2.0/24", next=UTIL_RTR_INET_IP),)),
     _vm("bas-bbmd", "core", "cm-svc.qc2", 1, 1, "bas", "BAS BBMD (BACpypes3); its BDT lists itself and ot-svc", [("BAS", "10.30.10.5")], gateway="10.30.10.1"),
     # 3. sim-ctl, then the federates.
-    _vm("sim-ctl", "core", "cm-sim.qc2", 2, 6, "mgmt", "HELICS root broker, weather, event API, ground-truth OpenSearch and Grafana, cm-viz 3D view, chronyd for MGMT", [], mgmt="172.16.10.1", autotunnel=("13001:3000", "18080:8080", "18090:8090", "19200:9200")),
+    _vm("sim-ctl", "core", "cm-sim.qc2", 2, 6, "mgmt", "HELICS root broker, weather, event API, ground-truth OpenSearch and Grafana, cm-viz 3D view, chronyd for MGMT", [], mgmt="172.16.10.1", autotunnel=("13001:3000", "18080:8081", "18090:8090", "19200:9200")),
     _vm("sim-process", "core", "cm-sim.qc2", 1, 2, "mgmt", "Process federates (HELICS)", [], mgmt="172.16.10.2", delay_c2=("sim-ctl",)),
     _vm("sim-power", "core", "cm-sim.qc2", 1, 2, "mgmt", "OpenDSS power federate (HELICS)", [], mgmt="172.16.10.3", delay_c2=("sim-ctl",)),
     _vm("sim-building", "core", "cm-sim.qc2", 1, 2, "mgmt", "Building federate (HELICS)", [], mgmt="172.16.10.4", delay_c2=("sim-ctl",)),
@@ -325,7 +342,7 @@ NODES: tuple[Node, ...] = (
     _vm("wazuh", "soc", "cm-wazuh.qc2", 4, 8, "soc", "Wazuh manager, indexer, and dashboard", [("SOC", WAZUH_IP)], gateway="10.40.10.1", autotunnel=("18444:443",)),
     _vm("malcolm", "soc", "cm-malcolm.qc2", 8, 48, "soc", "Malcolm: Zeek and ICSNPP, Suricata, Arkime, OpenSearch (mirror NIC added by the mirror app)", [("SOC", "10.40.10.10")], gateway="10.40.10.1", autotunnel=("18443:443",)),
     _vm("soc-analyst", "soc", "cm-desktop.qc2", 2, 4, "soc", "Analyst workstation", [("SOC", "10.40.10.12")], gateway="10.40.10.1", delay_c2=("wazuh", "malcolm")),
-    # Not a cm-* image: kali-purple.qc2 is built from sandialabs/sceptre-phenix-images (`make kali-purple`).
+    # Not a cm-* image: kali-purple.qc2 is built from sandialabs/sceptre-phenix-images v2026.12.03 (`make kali-purple`).
     _vm("soc-purple", "soc", "kali-purple.qc2", 4, 24, "soc", "Analysis workstation: Kali Purple with parseus, PEAT, Suricata, and Wireshark", [("SOC", "10.40.10.13")], gateway="10.40.10.1"),
     # Remote-access module.
     _vm("dmz-vpn", "remote-access", "cm-wireguard.qc2", 1, 1, "dmz", "WireGuard gateway (DNAT target of fw-edge)", [("DMZ", "10.10.20.10")], gateway=FW_EDGE_DMZ_IP, routes=OT_ROUTES),

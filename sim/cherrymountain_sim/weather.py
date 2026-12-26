@@ -2,7 +2,9 @@
 
 **Weather.** The federate reads an EnergyPlus TMY3 EPW file (the Golden or
 Buckley stations named in DESIGN.md §8.3) when one is configured and present,
-and interpolates it hourly. The EPW station pressure is corrected from the
+and interpolates it hourly. The records are in the station's standard time
+(the file's LOCATION line), so in summer solar noon comes at 13:00 on the site's
+clock. The EPW station pressure is corrected from the
 station elevation to the site's 1,585 m with the barometric formula. Without
 an EPW file (they are not committed; DESIGN.md §20 asks to confirm their
 redistribution terms) it uses a synthetic Denver model: a seasonal and diurnal
@@ -14,14 +16,16 @@ and ±10 °F, warmest in late September; it sets the CLT temperature and so the
 knockout heat exchanger's first stage.
 
 **Events.** The federate serves :mod:`cherrymountain_sim.simctl` and forwards
-each accepted event to its federate's endpoint. ``weather-step`` is applied
-here: the outdoor temperature steps by ``delta_f`` for ``duration`` seconds
-(0 holds it).
+each accepted event to its federate's endpoint, and records it for the ground
+truth. ``weather-step`` is applied here: the outdoor temperature steps by
+``delta_f`` for ``duration`` seconds (0 holds it).
 
 **Snapshot.** plantgen subscribes the federate to the KPI keys and to every
 key the 3D view needs (plant.yaml ``snapshot``). Each step it hands the event
 API the KPIs and a :class:`~cherrymountain_sim.simctl.State`: those inputs plus
-its own outputs, for ``GET /api/v1/kpis`` and ``GET /api/v1/state``.
+its own outputs, for ``GET /api/v1/kpis`` and ``GET /api/v1/state``, and the
+federates that have gone silent, for ``GET /api/v1/health``. The snapshot has
+keys of every other federate, so none can stop unnoticed.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ import datetime as dt
 import json
 import logging
 import math
+import re
 import time
 from pathlib import Path
 from typing import Any, ClassVar
@@ -44,7 +49,13 @@ from cherrymountain_sim.federate import (
     SimClock,
     Value,
 )
-from cherrymountain_sim.simctl import EventApi, Kpis, State
+from cherrymountain_sim.simctl import (
+    DEFAULT_PORT,
+    AcceptedEvent,
+    EventApi,
+    Kpis,
+    State,
+)
 
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.weather")
 G: float = 9.80665
@@ -62,7 +73,7 @@ class WeatherSettings(BaseModel):
     site_elevation_m: float = 1585.0
     event_api: bool = True
     event_api_host: str = "127.0.0.1"
-    event_api_port: int = 8080
+    event_api_port: int = DEFAULT_PORT
 
 
 class WeatherSample(BaseModel):
@@ -131,11 +142,14 @@ class Epw:
 
     hours: list[float]
     samples: list[WeatherSample]
+    #: The station's standard time, which every record of the file is in.
+    zone: dt.timezone
 
     def __init__(self, path: Path, station_m: float, site_m: float) -> None:
         self.hours = []
         self.samples = []
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        self.zone = dt.timezone(dt.timedelta(hours=float(lines[0].split(",")[8])))
         for line in lines[8:]:
             f = line.split(",")
             if len(f) < 16:
@@ -159,8 +173,12 @@ class Epw:
 
     def at(self, when: dt.datetime) -> WeatherSample:
         """Linear interpolation between the bracketing hours."""
-        tt = when.timetuple()
-        h = (tt.tm_yday - 1) * 24 + when.hour + when.minute / 60
+        local = when.astimezone(self.zone)
+        # A TMY year has 365 days: 29 February reads the 28th again, and the days
+        # after it keep their date.
+        day = 28 if (local.month, local.day) == (2, 29) else local.day
+        doy = dt.date(2001, local.month, day).timetuple().tm_yday
+        h = (doy - 1) * 24 + local.hour + local.minute / 60
         i = bisect.bisect_right(self.hours, h) % len(self.hours)
         a, b = self.samples[i - 1], self.samples[i]
         span = (self.hours[i] - self.hours[i - 1]) % 8760 or 1.0
@@ -183,6 +201,10 @@ class WeatherFederate(Federate):
     step_until: float | None
     last_event: str
     api: EventApi | None
+    #: The events that the API accepted before it last started.
+    accepted: list[AcceptedEvent]
+    #: ... and the ones of them that no step had taken yet.
+    pending: list[AcceptedEvent]
     seq: int
 
     def __init__(self, cfg: FederateConfig, clock: SimClock | None = None) -> None:
@@ -199,14 +221,31 @@ class WeatherFederate(Federate):
         self.step_until = None
         self.last_event = ""
         self.api = None
+        self.accepted = []
+        self.pending = []
         self.seq = 0
+
+    def __getstate__(self) -> dict[str, Any]:
+        """The events of the API in place of the API, which is a server (saved.py)."""
+        state = {**self.__dict__, "api": None}
+        if self.api is not None:
+            state["accepted"], state["pending"] = self.api.events()
+        return state
 
     def start_api(self, variant: str = "") -> int:
         """Serve the event API; returns the bound port."""
-        self.api = EventApi(variant)
+        self.api = EventApi(variant, self.vessels(), self.accepted, self.pending)
         return self.api.serve(
             self.settings.event_api_host, self.settings.event_api_port
         )
+
+    def vessels(self) -> frozenset[str]:
+        """The cellar's vessels in this variant (``FV102``), from the keys this
+        federate subscribes to."""
+        found = (
+            re.match(r"cellar/((?:fv|bbt)\d+)\.", s.key) for s in self.cfg.subscriptions
+        )
+        return frozenset(m[1].upper() for m in found if m)
 
     def _weather(self) -> WeatherSample:
         if self.epw is not None:
@@ -234,6 +273,7 @@ class WeatherFederate(Federate):
         for ev in self.api.drain():
             scenario = ScenarioEvent(type=ev.event, params=ev.params, id=ev.id)
             self.last_event = json.dumps(ev.model_dump())
+            self.log_event(scenario, "accepted", ev.target)
             if ev.target == self.name:
                 self.dispatch_event(scenario)
             elif ev.target in self.peers:
@@ -241,8 +281,9 @@ class WeatherFederate(Federate):
                 self.outbox.append((self.peers[ev.target], payload))
             else:
                 LOG.warning("event %s: federate %s is not running", ev.event, ev.target)
+                self.log_event(scenario, "dropped", ev.target)
         self.seq += 1
-        self.api.update(self.now.isoformat(), self.kpis(), self.state())
+        self.api.update(self.now.isoformat(), self.kpis(), self.state(), self.silent())
 
     def state(self) -> State:
         """The snapshot for ``GET /api/v1/state``: every input, then this
@@ -256,6 +297,7 @@ class WeatherFederate(Federate):
             sim_time=self.now.isoformat(),
             wall_time=time.time(),
             variant=self.api.variant if self.api else "",
+            silent=sorted(self.silent()),
             values=values,
         )
 
@@ -307,9 +349,3 @@ class WeatherFederate(Federate):
             case "event":
                 return self.last_event
         raise KeyError(f"no output {name}")
-
-    def truth(self) -> dict[str, Any]:
-        """Published values plus the event history."""
-        doc = super().truth()
-        doc["events"] = [e.model_dump() for e in self.events[-20:]]
-        return doc

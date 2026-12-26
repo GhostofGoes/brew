@@ -241,12 +241,17 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 0
+            withdrawn:
+              type: analog-read
+              modbus:
+                data-type: uint16
+                scaling: 0
           sim-clock:
             sim_hours:
               type: analog-read
               modbus:
                 data-type: uint16
-                scaling: 1
+                scaling: 0
           fv-zone:
             temp_f:
               type: analog-read
@@ -333,6 +338,52 @@ spec:
           psv:
             lifted:
               type: binary-read
+          cip-line:
+            fv101_clear:
+              type: binary-read
+            fv102_clear:
+              type: binary-read
+            fv103_clear:
+              type: binary-read
+            fv104_clear:
+              type: binary-read
+            bbt201_clear:
+              type: binary-read
+            bbt202_clear:
+              type: binary-read
+          fv-inlet:
+            open:
+              type: binary-read
+            cleaned:
+              type: binary-read
+            valve:
+              type: binary-read-write
+          transfer-route:
+            from_fv101:
+              type: binary-read
+            from_fv102:
+              type: binary-read
+            from_fv103:
+              type: binary-read
+            from_fv104:
+              type: binary-read
+            from_bbt201:
+              type: binary-read
+            to_bbt201:
+              type: binary-read
+            to_bbt202:
+              type: binary-read
+            permit:
+              type: binary-read-write
+          hop-manifold:
+            fv101:
+              type: binary-read-write
+            fv102:
+              type: binary-read-write
+            fv103:
+              type: binary-read-write
+            fv104:
+              type: binary-read-write
           filler:
             state:
               type: analog-read
@@ -496,6 +547,9 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 0
+          beer-supply:
+            tank_empty:
+              type: binary-read
           chiller:
             supply_f:
               type: analog-read
@@ -679,6 +733,8 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 1
+            wash_lamp:
+              type: binary-read-write
           cip-panel:
             route_bh:
               type: binary-read
@@ -694,6 +750,12 @@ spec:
               type: binary-read
             route_bbt202:
               type: binary-read
+          permeate-tank:
+            level_pct:
+              type: analog-read
+              modbus:
+                data-type: uint16
+                scaling: 1
           relay-meter:
             p_kw:
               type: analog-read
@@ -729,7 +791,7 @@ spec:
               type: binary-read
             tripped:
               type: binary-read
-            close:
+            trip:
               type: binary-read-write
           msb-feeders:
             boiler_closed:
@@ -738,11 +800,11 @@ spec:
               type: binary-read
             rtu_closed:
               type: binary-read
-            boiler_close:
+            boiler_trip:
               type: binary-read-write
-            pkg_close:
+            pkg_trip:
               type: binary-read-write
-            rtu_close:
+            rtu_trip:
               type: binary-read-write
           pv-inverter:
             p_kw:
@@ -806,6 +868,8 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 0
+            site_enable:
+              type: binary-read-write
           gen-ats:
             gen_kw:
               type: analog-read
@@ -845,6 +909,8 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 0
+            clock_holiday:
+              type: binary-read
           rtu-1:
             zone_temp_f:
               type: analog-read
@@ -1044,6 +1110,10 @@ spec:
               bacnet:
                 object-type: binary-output
                 commandable: true
+            detection_trouble:
+              type: binary-read
+              bacnet:
+                object-type: binary-input
       helics:
         broker:
           hostname: fr-sim-ctl|mgmt
@@ -1134,6 +1204,20 @@ spec:
             type: psv
           - name: cellar/bbt202-psv
             type: psv
+          - name: cellar/cipline
+            type: cip-line
+          - name: cellar/fv101-inlet
+            type: fv-inlet
+          - name: cellar/fv102-inlet
+            type: fv-inlet
+          - name: cellar/fv103-inlet
+            type: fv-inlet
+          - name: cellar/fv104-inlet
+            type: fv-inlet
+          - name: cellar/xferroute
+            type: transfer-route
+          - name: cellar/hopmanifold
+            type: hop-manifold
     - hostname: fr-rio-packaging
       metadata:
         type: fd-server
@@ -1173,6 +1257,9 @@ spec:
           - name: packaging/linepanel
             type: line-panel
             endpoint: updates
+          - name: packaging/beersupply
+            type: beer-supply
+            endpoint: updates
     - hostname: fr-rio-utilities
       metadata:
         type: fd-server
@@ -1205,6 +1292,9 @@ spec:
             endpoint: updates
           - name: utilities/cippanel
             type: cip-panel
+            endpoint: updates
+          - name: utilities/permeate
+            type: permeate-tank
             endpoint: updates
     - hostname: fr-glycol-chiller
       metadata:
@@ -3526,6 +3616,16 @@ spec:
         proto: tcp
         port: 1515
         wait: 5m
+      - src: fr-ot-svc
+        dst: fr-wazuh|IF0
+        proto: tcp
+        port: 1514
+        wait: 5m
+      - src: fr-ot-svc
+        dst: fr-wazuh|IF0
+        proto: tcp
+        port: 1515
+        wait: 5m
       - src: fr-hmi-brewhouse
         dst: fr-wazuh|IF0
         proto: tcp
@@ -3943,7 +4043,7 @@ spec:
           testStdout: DROPPED
       hostProcesses:
         fr-scada-fuxa:
-        - /opt/fuxa/server/main.js
+        - ^FUXA
         fr-ot-svc:
         - chronyd
         - dnsmasq
@@ -3956,39 +4056,39 @@ spec:
         fr-rio-brewhouse:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fr-rio-cellar:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fr-rio-packaging:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fr-rio-utilities:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fr-glycol-chiller:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fr-relay-main:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fr-pv-inverter:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fr-bess-pcs:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fr-gen-ats:
         - ot-sim-cpu-module
         - ot-sim-modbus-module
-        - ot-sim-io-module
+        - bin/ot-sim-io-module
         fr-rtu-der:
         - ot-sim-cpu-module
         - ot-sim-dnp3-module
@@ -3996,28 +4096,28 @@ spec:
         fr-bas-bbmd:
         - cm-bbmd
         fr-bas-fuxa:
-        - /opt/fuxa/server/main.js
+        - ^FUXA
         fr-bas-rtu-taproom:
         - ot-sim-cpu-module
-        - ot-sim-bacnet-module
-        - ot-sim-io-module
+        - cm_otsim_bacnet.py
+        - bin/ot-sim-io-module
         fr-bas-coldroom:
         - ot-sim-cpu-module
-        - ot-sim-bacnet-module
-        - ot-sim-io-module
+        - cm_otsim_bacnet.py
+        - bin/ot-sim-io-module
         fr-bas-vent:
         - ot-sim-cpu-module
-        - ot-sim-bacnet-module
-        - ot-sim-io-module
+        - cm_otsim_bacnet.py
+        - bin/ot-sim-io-module
         fr-sim-ctl:
-        - cherrymountain_sim
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         - helics_broker
         fr-sim-process:
-        - cherrymountain_sim
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         fr-sim-power:
-        - cherrymountain_sim
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         fr-sim-building:
-        - cherrymountain_sim
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         fr-soc-purple:
         - dockerd
       hostListeners:
@@ -4072,7 +4172,7 @@ spec:
         fr-bas-fuxa:
         - :1881
         fr-sim-ctl:
-        - :8080
+        - :8081
         - :8090
         - :9200
         - :3000

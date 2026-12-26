@@ -73,7 +73,7 @@
       "object_type": "analog-input",
       "instance": 5,
       "name": "FAC.VENT.TT01.PV",
-      "description": "Makeup-air unit discharge temperature",
+      "description": "Makeup-air discharge temperature",
       "tag": "bas-vent.mua_discharge_f",
       "helics_key": "building/bas-vent.mua_discharge_f",
       "commandable": false,
@@ -246,6 +246,15 @@
       "tag": "bas-vent.area_exhaust",
       "helics_key": "building/bas-vent.area_exhaust",
       "commandable": true
+    },
+    {
+      "object_type": "binary-input",
+      "instance": 3,
+      "name": "FAC.VENT.XS02.TROUBLE",
+      "description": "CO2 detection panel trouble (standby battery dead, EP-1 lost, or panel failed)",
+      "tag": "bas-vent.detection_trouble",
+      "helics_key": "building/bas-vent.detection_trouble",
+      "commandable": false
     }
   ]
 }

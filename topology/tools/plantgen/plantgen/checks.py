@@ -8,11 +8,14 @@ same bug in another.
 
 from __future__ import annotations
 
+import fnmatch
 import ipaddress
+import itertools
 import json
 import math
 from collections import defaultdict
-from typing import Any
+from collections.abc import Collection, Iterable
+from typing import Any, get_args
 
 import yaml
 
@@ -20,7 +23,7 @@ from plantgen.allocate import (
     FUXA_MEMADDRESS,
     MASTER_FC,
     OTSIM_BASE,
-    READ_HOLDING_FC,
+    READ_ONLY_FC,
     SPACE_FOR_TYPE,
     Allocation,
     IecAddress,
@@ -35,13 +38,17 @@ from plantgen.model import (
     MODBUS_IO_ROLES,
     PRIORITIES,
     RATIONALE_FIELDS,
+    Alarm,
+    HostRole,
     Plant,
+    PlantFile,
+    Tag,
     is_analog,
 )
 
 #: modbus_master function code -> ot-sim space.
-FC_SPACE: dict[int, str] = {fc: space for space, fc in MASTER_FC.items()} | {
-    READ_HOLDING_FC: "holding"
+FC_SPACE: dict[int, str] = {
+    fc: space for table in (MASTER_FC, READ_ONLY_FC) for space, fc in table.items()
 }
 
 
@@ -49,6 +56,7 @@ def plant_checks(plant: Plant, alloc: Allocation) -> list[str]:
     """Checks on the database and allocation (run before rendering)."""
     errors: list[str] = []
     for check in (
+        names_exist,
         unique_names,
         owners,
         unbound_points,
@@ -74,6 +82,101 @@ def file_checks(plant: Plant, alloc: Allocation, files: dict[str, str]) -> list[
     errors += fuxa_evaluates(plant, files)
     errors += helics_closed(plant, files)
     return errors
+
+
+def names_exist(plant: Plant, alloc: Allocation) -> list[str]:
+    """The names of the plant's file (:func:`file_names`), which for a site of the
+    fleet is plant.yaml with parts left out."""
+    return file_names(plant.file, part=plant.site is not None)
+
+
+def file_names(pf: PlantFile, *, part: bool = False) -> list[str]:
+    """Every host, VLAN, federate, unit, area, and role that plant.yaml names is
+    defined in it, and every FUXA tag pattern matches a tag.
+
+    The names are looked up in the whole file, not in the variant. A renderer
+    leaves out what the variant lacks, so it leaves out a misspelled name too,
+    and a whole PLC could be missing from the SCADA tags with no error.
+
+    A site is a ``part`` of plant.yaml. The federates that it runs keep their
+    inputs from the others, which then have their defaults, and the loads of the
+    others. So these names are not looked up for a site, only for plant.yaml.
+    """
+    errs: list[str] = []
+
+    def known(
+        where: str, kind: str, names: Iterable[str | None], have: Collection[str]
+    ) -> None:
+        errs.extend(
+            f"{where}: unknown {kind} {n!r}"
+            for n in names
+            if n is not None and n not in have
+        )
+
+    roles = get_args(HostRole.__value__)
+    units = {u.id for a in pf.areas for u in a.units}
+    for alias, net in pf.networks.items():
+        known(f"networks.{alias}", "host", [net.gateway], pf.hosts)
+    for name, fed in pf.federates.items():
+        where = f"federates.{name}"
+        known(where, "host", [fed.host], pf.hosts)
+        if not part:
+            publishers = [i.key.split("/")[0] for i in fed.inputs]
+            known(f"{where}.inputs", "federate", publishers, pf.federates)
+    for load in pf.loads if not part else []:
+        known(f"loads.{load.name}", "federate", [load.federate], pf.federates)
+    for name, points in pf.device_types.items():
+        writers = [p.written_by for p in points.values()]
+        known(f"device_types.{name}", "host", writers, pf.hosts)
+    readable = _tags_by_host(pf)
+    for name, host in pf.hosts.items():
+        where = f"hosts.{name}"
+        known(where, "VLAN", [i.vlan for i in host.interfaces.values()], pf.networks)
+        known(where, "federate", [host.federate], pf.federates)
+        known(f"{where}.upstream", "host", host.upstream, pf.hosts)
+        for src in host.fuxa or []:
+            known(f"{where}.fuxa", "host", [src.host], pf.hosts)
+            for pattern in src.tags if src.host in pf.hosts else []:
+                if not fnmatch.filter(readable[src.host], pattern):
+                    errs.append(f"{where}.fuxa: {pattern!r} matches no tag of {src.host}")
+    if pf.soh is not None:
+        known("soh.skip_hosts", "host", pf.soh.skip_hosts, pf.hosts)
+        known("soh.profiles", "role", pf.soh.profiles, roles)
+        known("soh.host_profiles", "host", pf.soh.host_profiles, pf.hosts)
+        ends = [h for c in pf.soh.conduits for h in (c.src, c.dst)]
+        known("soh.conduits", "host", ends, pf.hosts)
+    if pf.scorch is not None:
+        for run, targets in pf.scorch.captures.items():
+            captured = [t.partition("|")[0] for t in targets]
+            known(f"scorch.captures.{run}", "host", captured, pf.hosts)
+    if pf.snapshot is not None:
+        known("snapshot", "federate", [pf.snapshot.federate], pf.federates)
+    for name, spec in pf.variants.items():
+        where = f"variants.{name}"
+        known(f"{where}.areas", "area", spec.areas, {a.id for a in pf.areas})
+        known(f"{where}.host_overrides", "host", spec.host_overrides, spec.hosts)
+        known(f"{where}.sim.initial_state", "unit", spec.sim.initial_state, units)
+        known(f"{where}.federate_sim", "federate", spec.federate_sim, pf.federates)
+        known(f"{where}.ntp.roles", "role", spec.ntp.roles, roles)
+        wazuh = spec.app.get("wazuh") or {}
+        agents = [wazuh.get("manager"), *wazuh.get("agents", [])]
+        known(f"{where}.app.wazuh", "host", agents, pf.hosts)
+    return errs
+
+
+def _tags_by_host(pf: PlantFile) -> dict[str, list[str]]:
+    """Every tag name of the file, by the host that FUXA polls for it: the
+    area's PLC, or the BACnet controller of an area without one."""
+    out: dict[str, list[str]] = defaultdict(list)
+    for area in pf.areas:
+        for unit in area.units:
+            owner = area.plc or unit.rio or area.rio or ""
+            for t in unit.tags:
+                name = f"{area.id}.{unit.id}.{t.id}"
+                bit = name.rpartition(".")[0]
+                out[owner].append(name)
+                out[owner] += [f"{bit}.ALM_{a.kind.upper()}" for a in t.alarms]
+    return out
 
 
 def unique_names(plant: Plant, alloc: Allocation) -> list[str]:
@@ -160,8 +263,27 @@ def ranges_fit(plant: Plant, alloc: Allocation) -> list[str]:
     return errs
 
 
+def _follows(plant: Plant, a: Alarm, src: Tag) -> list[str]:
+    """Problems of an alarm whose limit is a setpoint: plcbuild.py brings the
+    setpoint to the source's counts, and only a PLC evaluates such an alarm."""
+    if a.kind != "high" or not a.has_bit:
+        return ["only a deviation alarm and a PLC's high alarm have a setpoint"]
+    sp = next((t for t in plant.tags if t.name == a.setpoint), None)
+    if sp is None:
+        return [f"the setpoint tag {a.setpoint} does not exist"]
+    errs = []
+    if sp.owner != src.owner or sp.units != src.units or sp.scaling > src.scaling:
+        errs.append(f"{sp.name} has another owner or unit than {src.name}, or more decimals")
+    if sp.range and src.range:
+        lo, hi = sp.range[0] + a.limit - a.deadband, sp.range[1] + a.limit
+        if not src.range[0] <= lo < hi < src.range[1]:
+            errs.append(f"a setpoint in {sp.range} takes the limit out of the range {src.range}")
+    return errs
+
+
 def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
-    """Every alarm has kind, limit, priority, cause, consequence, action, time."""
+    """Every alarm has kind, limit, priority, cause, consequence, action, time,
+    and can come on and clear."""
     errs = []
     names = {t.name for t in plant.tags}
     for a in plant.alarms:
@@ -182,6 +304,19 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
                 errs.append(f"{where}: deviation needs an existing setpoint tag")
             elif a.limit <= 0:
                 errs.append(f"{where}: deviation limit must be positive")
+            elif a.deadband > a.limit:
+                errs.append(f"{where}: deadband {a.deadband} never lets it clear")
+            else:
+                # The PLC subtracts the two registers as they are.
+                sp = plant.tag(a.setpoint)
+                counts = [(t.scaling, t.signed, t.units) for t in (src, sp)]
+                if counts[0] != counts[1]:
+                    errs.append(
+                        f"{where}: {a.setpoint} has another scaling or unit than "
+                        f"{a.source}"
+                    )
+        elif a.setpoint is not None:
+            errs += [f"{where}: {problem}" for problem in _follows(plant, a, src)]
         elif a.kind == "state":
             if not is_analog(src.type) and a.limit not in (0.0, 1.0):
                 errs.append(f"{where}: a bit's state alarm limit must be 0 or 1")
@@ -189,6 +324,12 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
             errs.append(f"{where}: {a.kind} alarms need an analog source")
         elif src.range and not src.range[0] <= a.limit <= src.range[1]:
             errs.append(f"{where}: limit {a.limit} outside range {src.range}")
+        elif src.range and not (
+            src.range[0] <= a.limit - a.deadband
+            if a.kind in ("high", "highhigh")
+            else a.limit + a.deadband <= src.range[1]
+        ):
+            errs.append(f"{where}: deadband {a.deadband} never lets it clear")
         if a.suppress is not None:
             if a.suppress not in names:
                 errs.append(f"{where}: suppression tag {a.suppress} does not exist")
@@ -196,12 +337,45 @@ def alarms_rationalized(plant: Plant, alloc: Allocation) -> list[str]:
                 errs.append(f"{where}: suppression tag {a.suppress} is not a bit")
             elif plant.tag(a.suppress).owner != src.owner:
                 errs.append(f"{where}: suppression tag {a.suppress} has another owner")
+        if a.approach is not None:
+            if a.kind != "deviation" or not a.has_bit:
+                errs.append(f"{where}: approach is for a deviation alarm of a PLC")
+            elif not 10.0**-src.scaling <= a.approach <= a.limit:
+                errs.append(f"{where}: approach {a.approach} is not a step inside the limit")
+        if a.fill is not None:
+            level = plant.tag(a.fill) if a.fill in names else None
+            if a.approach is None:
+                errs.append(f"{where}: fill without approach")
+            elif level is None or level.owner != src.owner or level.units != "%":
+                errs.append(f"{where}: fill tag {a.fill} is not a level in % of the same owner")
     seen: dict[tuple[str, str], str] = {}
     for a in plant.alarms:
         key = (a.source, a.kind)
         if key in seen:
             errs.append(f"alarm {a.name}: second {a.kind} alarm on {a.source}")
         seen[key] = a.name
+    limits: dict[str, dict[str, float]] = defaultdict(dict)
+    for a in plant.alarms:
+        if a.setpoint is None:  # else the limit moves
+            limits[a.source][a.kind] = a.limit
+    for source, by_kind in limits.items():
+        have = [k for k in ("lowlow", "low", "high", "highhigh") if k in by_kind]
+        for below, above in itertools.pairwise(have):
+            if not by_kind[below] < by_kind[above]:
+                errs.append(
+                    f"alarms of {source}: {below} limit {by_kind[below]} is not "
+                    f"below the {above} limit {by_kind[above]}"
+                )
+    used = {
+        a.rationale
+        for area in plant.file.areas
+        for unit in area.units
+        for t in unit.tags
+        for a in t.alarms
+    }
+    for name in plant.file.alarm_rationale:
+        if name not in used:
+            errs.append(f"alarm_rationale.{name}: no alarm uses it")
     return errs
 
 
@@ -220,17 +394,18 @@ def no_gaps(plant: Plant, alloc: Allocation) -> list[str]:
     blocks: dict[tuple[str, str, str], list[int]] = defaultdict(list)
     for a in alloc.tags.values():
         block = "io" if a.tag.device else "mem"
-        plc_host = plant.hosts.get(a.tag.plc or "")
+        plc = a.tag.plc or ""
+        plc_host = plant.hosts.get(plc)
         if plc_host is not None and plc_host.northbound != "modbus":
-            blocks[
-                (a.tag.plc or "", f"{a.plc_iec.area}{a.plc_iec.size}", block)
-            ].append(a.plc_iec.index)
+            blocks[(plc, f"{a.plc_iec.area}{a.plc_iec.size}", block)].append(
+                a.plc_iec.index
+            )
             continue
-        blocks[(a.tag.plc, f"{a.plc_iec.area}{a.plc_iec.size}", block)].append(
+        blocks[(plc, f"{a.plc_iec.area}{a.plc_iec.size}", block)].append(
             a.plc_iec.index
         )
-        blocks[(a.tag.plc, f"slave-{a.slave_space}", block)].append(a.slave_address)
-        blocks[(a.tag.plc, f"fuxa-{a.fuxa_memaddress}", block)].append(a.fuxa_address)
+        blocks[(plc, f"slave-{a.slave_space}", block)].append(a.slave_address)
+        blocks[(plc, f"fuxa-{a.fuxa_memaddress}", block)].append(a.fuxa_address)
     for (plc, kind, block), idx in blocks.items():
         if not _contiguous(idx):
             errs.append(f"{plc} {kind} ({block}): addresses have gaps or duplicates")
@@ -314,7 +489,9 @@ def ntp_hosts(plant: Plant, alloc: Allocation) -> list[str]:
 
 
 def otsim_agrees(plant: Plant, alloc: Allocation, files: dict[str, str]) -> list[str]:
-    """Replay the phenix ot-sim app's numbering on the rendered app block."""
+    """The ot-sim app counts the points of the rendered app block, in the order in which
+    the block has them, as the map does. The ci slice test runs it that way. phenix
+    changes the order of the points, and the ``cherrymountain`` app corrects that."""
     app = yaml.safe_load(files["phenix/ot-sim.yaml"])
     infra = app["metadata"]["infrastructures"][app["metadata"]["infrastructure"]]
     expected = {
@@ -329,8 +506,8 @@ def otsim_agrees(plant: Plant, alloc: Allocation, files: dict[str, str]) -> list
     for host in app["hosts"]:
         counters = dict(OTSIM_BASE)
         if "bacnet" in host["metadata"]:
-            # The proposed module numbers objects like the app numbers
-            # registers: from 1 per object type, device order, point order.
+            # Objects are numbered as registers are: from 1 per object type,
+            # device order, point order.
             instances: dict[str, int] = defaultdict(lambda: 1)
             for dev in host["metadata"]["bacnet"]["devices"]:
                 name = dev["name"].split("/")[-1]

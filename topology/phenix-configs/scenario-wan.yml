@@ -2335,7 +2335,11 @@ spec:
               wait: true
             stop:
             - type: exec
-              args: nft delete table inet cmfault
+              args: nft add table inet cmfault; nft delete table inet cmfault
+              wait: true
+            cleanup:
+            - type: exec
+              args: nft add table inet cmfault; nft delete table inet cmfault
               wait: true
       - name: site-on-second-uplink
         type: cc
@@ -2381,7 +2385,11 @@ spec:
               wait: true
             stop:
             - type: exec
-              args: nft delete table inet cmfault
+              args: nft add table inet cmfault; nft delete table inet cmfault
+              wait: true
+            cleanup:
+            - type: exec
+              args: nft add table inet cmfault; nft delete table inet cmfault
               wait: true
       - name: head-office-on-one-isp
         type: cc
@@ -2392,7 +2400,7 @@ spec:
             - type: exec
               args: ip -4 route show default
               wait: true
-              validator: '! grep -q ''via 203.0.113.1 '''
+              validator: routes=$(cat); grep -q 'via 198.18.101.1 ' <<<"$routes" && ! grep -q 'via 203.0.113.1 ' <<<"$routes"
             stop:
             - type: exec
               args: ip -4 route show default
@@ -2409,7 +2417,11 @@ spec:
               wait: true
             stop:
             - type: exec
-              args: nft delete table inet cmfault
+              args: nft add table inet cmfault; nft delete table inet cmfault
+              wait: true
+            cleanup:
+            - type: exec
+              args: nft add table inet cmfault; nft delete table inet cmfault
               wait: true
       - name: head-office-restart
         type: cc
@@ -2448,6 +2460,8 @@ spec:
         - recover
         - site-on-first-uplink
         - reach
+        cleanup:
+        - site-uplink-silent
       - name: head-office-uplink-silent
         configure:
         - reach
@@ -2463,6 +2477,8 @@ spec:
         - head-office-on-one-isp
         - site-on-first-uplink
         - reach
+        cleanup:
+        - head-office-uplink-silent
       - name: isp-loses-transit
         configure:
         - reach
@@ -2476,6 +2492,8 @@ spec:
         - recover
         - head-office-on-one-isp
         - reach
+        cleanup:
+        - isp-loses-transit
       - name: head-office-restart
         configure:
         - reach

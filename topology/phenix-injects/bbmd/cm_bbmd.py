@@ -18,7 +18,7 @@ Settings come from the environment (``/etc/default/cm-bbmd``)::
     CM_BBMD_ADDRESS=10.20.30.13/0:47808
     CM_BBMD_BDT=10.20.30.13:47808,10.30.10.5:47808
 
-Requires bacpypes3 (the image installs 0.0.110 under /opt/bacnet). Based on
+Requires bacpypes3 (the image installs 0.1.1 under /opt/bacnet). Based on
 the bbmd spike's ``bbmd.py``.
 """
 
@@ -118,7 +118,7 @@ def block_readline() -> None:
     SIGSYS before it binds its port. The BBMD has no console, and BACpypes3
     runs without readline when the import fails.
     """
-    sys.modules.setdefault("readline", None)  # type: ignore[arg-type]
+    sys.modules.setdefault("readline", None)  # ty: ignore[no-matching-overload]  # None: no such module
 
 
 async def serve(config: BbmdConfig) -> None:

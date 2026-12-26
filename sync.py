@@ -25,15 +25,18 @@ block goes::
     # sync:end ntp
 
 Between the markers sync.py writes the generated block verbatim (a list item
-under ``spec.apps``). When the variant has no generated file for that app yet
-(plantgen has not emitted it), sync.py skips it with a message and leaves the
-placeholder comment, and ``--check`` does not fail.
+under ``spec.apps``). When the variant has no generated file for that app,
+sync.py skips a region that holds only a placeholder comment. An app that is
+still between the markers is an error, because the range would go on running it.
 
-The ``soh`` block is the exception: its checks are written by hand (the conduit
-reachability and blocked-path tests), so a generated ``soh.yaml`` is merged
-into it. Map entries (per-host lists) are merged per host, lists are
-appended without duplicates, and everything else stays as written. The merged
-block replaces the region, comments inside it included.
+The ``soh`` block has a second source, the checks written by hand in
+``topology/plant/soh/<variant>.yaml`` (blocked paths, services, extra conduits).
+sync.py adds them to the generated ``soh.yaml`` and writes the whole region from
+the two on every run, so a check that plantgen no longer emits goes away. Map
+entries (per-host lists) are merged per host, and lists are appended. An entry
+that both files have is an error: the hand-written copy would stay when
+plant.yaml changes. So is a key that phenix does not know, because phenix ignores
+it and the check would be gone without a word.
 
 The ci variant also checks that the committed OpenPLC program ZIP
 (``plc/plc-cellar/build_zip.sh``) matches the sources it is built from.
@@ -67,10 +70,10 @@ import shutil
 import sys
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar, Literal
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 ROOT: Path = Path(__file__).resolve().parent
 INJECTS: Path = ROOT / "topology" / "phenix-injects"
@@ -79,7 +82,7 @@ CONFIGS: Path = ROOT / "topology" / "phenix-configs"
 MAX_ZIP_BYTES: int = 4096 * 1024
 #: Apps whose order in a scenario matters (DESIGN.md 15.2).
 APP_ORDER: tuple[str, ...] = ("ot-sim", "cherrymountain", "helics")
-#: The app whose generated block is merged into the hand-written one.
+#: The app that takes hand-written checks beside its generated block.
 OVERLAY_APP: str = "soh"
 #: Keys of the soh metadata that hold per-host maps and lists.
 SOH_HOST_MAPS: tuple[str, ...] = (
@@ -111,10 +114,89 @@ class Variant(BaseModel):
     generated: Path
     copies: list[Copy] = []
     check_plc_zip: bool = False
+    #: Only of ci. netcheck compares the hosts of the others with their topology.
+    topology: Path | None = None
 
     @property
     def phenix_dir(self) -> Path:
         return self.generated / "phenix"
+
+    @property
+    def soh_overlay(self) -> Path:
+        """The hand-written checks of the soh app."""
+        return self.generated.parents[1] / "soh" / f"{self.name}.yaml"
+
+
+class _Strict(BaseModel):
+    """Part of the health checks: a key that is not listed is an error."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+
+class Reachability(_Strict):
+    """An entry of testCustomReachability."""
+
+    src: str
+    dst: str
+    proto: Literal["tcp", "udp"]
+    port: int
+    wait: str
+    udpPacketBase64: str = ""  # noqa: N815 - phenix's name
+
+
+class CustomTest(_Strict):
+    """An entry of hostCustomTests."""
+
+    name: str
+    testScript: str  # noqa: N815
+    executor: str = ""
+    testStdout: str = ""  # noqa: N815
+    testStderr: str = ""  # noqa: N815
+    validateStdout: str = ""  # noqa: N815
+    validateStderr: str = ""  # noqa: N815
+
+
+class SohMetadata(_Strict):
+    """What phenix's soh app reads (``sohMetadata`` in its api/soh/types.go)."""
+
+    hostProcesses: dict[str, list[str]] = {}  # noqa: N815
+    hostListeners: dict[str, list[str]] = {}  # noqa: N815
+    hostServices: dict[str, list[str]] = {}  # noqa: N815
+    hostFiles: dict[str, list[str]] = {}  # noqa: N815
+    hostFilesAbsent: dict[str, list[str]] = {}  # noqa: N815
+    dockerContainers: dict[str, list[str]] = {}  # noqa: N815
+    hostCustomTests: dict[str, list[CustomTest]] = {}  # noqa: N815
+    testCustomReachability: list[Reachability] = []  # noqa: N815
+    # The settings.
+    appMetadataProfileKey: str = ""  # noqa: N815
+    c2Timeout: str = ""  # noqa: N815
+    c2AppearGrace: str = ""  # noqa: N815
+    c2ClientGrace: str = ""  # noqa: N815
+    c2Concurrency: int = 0  # noqa: N815
+    exitOnError: bool = False  # noqa: N815
+    hostsToUseUUIDForC2Active: str | list[str] = []  # noqa: N815
+    injectICMPAllow: bool = False  # noqa: N815
+    packetCapture: dict[str, Any] = {}  # noqa: N815
+    skipHosts: list[str] = []  # noqa: N815
+    skipInitialNetworkConfigTests: bool = False  # noqa: N815
+    startupDelay: str = ""  # noqa: N815
+    testReachability: str = ""  # noqa: N815
+
+
+class SohProfile(_Strict):
+    """The ``sohProfile`` that an app keeps with one of its hosts (``sohProfile`` there)."""
+
+    processes: list[str] = []
+    listeners: list[str] = []
+    customTests: list[CustomTest] = []  # noqa: N815
+    captureInterfaces: list[str] = []  # noqa: N815
+
+
+class SohOverlay(_Strict):
+    """``topology/plant/soh/<variant>.yaml``."""
+
+    name: Literal["soh"]
+    metadata: SohMetadata
 
 
 def _ci_copies(generated: Path) -> list[Copy]:
@@ -147,12 +229,29 @@ def variants() -> dict[str, Variant]:
             # app at pre-start; only ci injects statically.
             copies=_ci_copies(generated) if name == "ci" else [],
             check_plc_zip=name == "ci",
+            topology=CONFIGS / "topology-ci.yml" if name == "ci" else None,
         )
     return out
 
 
 def rel(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
+
+
+def load_yaml(path: Path) -> Any:
+    """A YAML file; a syntax error is a ValueError that names the file."""
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{rel(path)}: {' '.join(str(exc).split())}") from exc
+
+
+def open_zip(path: Path) -> zipfile.ZipFile:
+    """A ZIP to read; one that is damaged is a BadZipFile that names the file."""
+    try:
+        return zipfile.ZipFile(path)
+    except zipfile.BadZipFile as exc:
+        raise zipfile.BadZipFile(f"{rel(path)}: {exc}") from exc
 
 
 # --- embedding ----------------------------------------------------------------
@@ -190,7 +289,7 @@ def find_regions(lines: list[str]) -> dict[str, tuple[int, int]]:
                 raise ValueError(f"sync:begin {b['name']} inside sync:begin {open_name}")
             open_name, start = b["name"], idx
         elif e:
-            if open_name != e["name"]:
+            if open_name is None or open_name != e["name"]:
                 raise ValueError(f"sync:end {e['name']} does not close sync:begin {open_name}")
             regions[open_name] = (start, idx)
             open_name = None
@@ -199,12 +298,11 @@ def find_regions(lines: list[str]) -> dict[str, tuple[int, int]]:
     return regions
 
 
-def merge_soh(base: dict[str, Any], gen: dict[str, Any]) -> dict[str, Any]:
-    """Merge a generated soh block into the hand-written one (see the module doc)."""
+def merge_soh(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    """``base`` with the entries of ``extra`` that it does not have (see the module doc)."""
     out: dict[str, Any] = json.loads(json.dumps(base))
     md: dict[str, Any] = out.setdefault("metadata", {})
-    gmd: dict[str, Any] = gen.get("metadata") or {}
-    for key, value in gmd.items():
+    for key, value in (extra.get("metadata") or {}).items():
         if key in SOH_HOST_MAPS and isinstance(value, dict):
             target: dict[str, Any] = md.setdefault(key, {})
             for host, items in value.items():
@@ -220,6 +318,34 @@ def merge_soh(base: dict[str, Any], gen: dict[str, Any]) -> dict[str, Any]:
         elif key not in md:
             md[key] = value
     return out
+
+
+def soh_repeats(overlay: dict[str, Any], gen: dict[str, Any]) -> list[str]:
+    """What the hand-written soh checks repeat of the generated ones."""
+    out: list[str] = []
+    gmd: dict[str, Any] = gen.get("metadata") or {}
+    for key, value in (overlay.get("metadata") or {}).items():
+        have: Any = gmd.get(key)
+        if have is None:
+            continue
+        if key in SOH_HOST_MAPS:
+            out += [
+                f"{key} {host} {item['name'] if isinstance(item, dict) else item}"
+                for host, items in value.items()
+                for item in items
+                if item in have.get(host, []) or _same_named_test(key, have.get(host, []), item)
+            ]
+        elif key == "testCustomReachability":
+            probes: set[str] = {_probe(i) for i in have}
+            out += [f"{key} {_probe(i)}" for i in value if _probe(i) in probes]
+        else:
+            out.append(key)
+    return out
+
+
+def _probe(item: dict[str, Any]) -> str:
+    """What a reachability test asks. Another wait does not make it another test."""
+    return f"{item['src']} -> {item['dst']} {item['proto']}/{item['port']}"
 
 
 def _same_named_test(key: str, have: list[Any], item: Any) -> bool:
@@ -249,13 +375,22 @@ def dump_app(app: dict[str, Any]) -> list[str]:
     return [f"  {ln}" if ln.strip() else ln for ln in text.splitlines()]
 
 
-def app_block(lines: list[str], span: tuple[int, int]) -> dict[str, Any]:
-    """The app inside a region, parsed."""
-    body: str = "\n".join(line[2:] if line.startswith("  ") else line for line in lines[span[0] + 1 : span[1]])
-    parsed: Any = yaml.safe_load(body)
-    if not isinstance(parsed, list) or len(parsed) != 1:
-        raise ValueError("a region must hold exactly one app")
-    return parsed[0]
+def soh_block(v: Variant, generated: Path) -> list[str]:
+    """The soh app of a variant: the generated checks, then the hand-written ones."""
+    gen: dict[str, Any] = load_yaml(generated)
+    if not v.soh_overlay.is_file():
+        # Without this, the hand-written checks would leave the scenario.
+        raise ValueError(f"missing {rel(v.soh_overlay)}, the hand-written checks")
+    overlay: dict[str, Any] = load_yaml(v.soh_overlay) or {}
+    try:
+        SohOverlay.model_validate(overlay)
+    except ValidationError as exc:
+        wrong: list[str] = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
+        raise ValueError(f"{rel(v.soh_overlay)}: {'; '.join(wrong)}") from exc
+    repeats: list[str] = soh_repeats(overlay, gen)
+    if repeats:
+        raise ValueError(f"{rel(v.soh_overlay)} repeats what plantgen writes: {'; '.join(repeats)}")
+    return dump_app(merge_soh(gen, overlay))
 
 
 def sync_scenario(v: Variant, check: bool) -> list[str]:
@@ -272,7 +407,12 @@ def sync_scenario(v: Variant, check: bool) -> list[str]:
     generated: dict[str, Path] = {}
     if v.phenix_dir.is_dir():
         for path in sorted(v.phenix_dir.glob("*.yaml")):
-            name: str = str((yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("name", ""))
+            try:
+                name: str = str((load_yaml(path) or {}).get("name", ""))
+            except ValueError as exc:
+                problems.append(str(exc))
+                regions.pop(path.stem, None)
+                continue
             if not name:
                 problems.append(f"{rel(path)} has no app name")
                 continue
@@ -285,16 +425,19 @@ def sync_scenario(v: Variant, check: bool) -> list[str]:
     for name, (start, end) in sorted(regions.items(), key=lambda kv: -kv[1][0]):
         path: Path | None = generated.get(name)
         if path is None:
-            print(f"skip {v.name}/{name}: plantgen has not emitted {rel(v.phenix_dir / (name + '.yaml'))}")
+            missing: str = rel(v.phenix_dir / (name + ".yaml"))
+            if all(not ln.strip() or ln.lstrip().startswith("#") for ln in lines[start + 1 : end]):
+                print(f"skip {v.name}/{name}: plantgen has not emitted {missing}")
+            else:
+                problems.append(
+                    f"{rel(v.scenario)}: app {name} is embedded, but plantgen emits no {missing}; "
+                    "delete it from between its markers, or turn the app on in plant.yaml"
+                )
             continue
         try:
+            body: list[str]
             if name == OVERLAY_APP:
-                gen_app: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
-                current: dict[str, Any] = app_block(lines, (start, end))
-                merged: dict[str, Any] = merge_soh(current, gen_app)
-                if merged == current:
-                    continue
-                body: list[str] = dump_app(merged)
+                body = soh_block(v, path)
             else:
                 body = embed_lines(path.read_text(encoding="utf-8"))
         except ValueError as exc:
@@ -303,28 +446,65 @@ def sync_scenario(v: Variant, check: bool) -> list[str]:
         if new_lines[start + 1 : end] == body:
             continue
         if check:
-            problems.append(f"{rel(v.scenario)}: app {name} differs from {rel(path)}")
+            also: str = f" with {rel(v.soh_overlay)}" if name == OVERLAY_APP else ""
+            problems.append(f"{rel(v.scenario)}: app {name} differs from {rel(path)}{also}")
         else:
             new_lines[start + 1 : end] = body
             print(f"embedded {rel(path)} -> {rel(v.scenario)}")
     if not check and new_lines != lines:
         v.scenario.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
-    problems += check_order(v.scenario, "\n".join(new_lines) if not check else text)
+    problems += check_apps(v, "\n".join(new_lines) if not check else text)
     return problems
 
 
-def check_order(scenario: Path, text: str) -> list[str]:
-    """ot-sim, cherrymountain, helics: the helics app counts the federate
-    annotations that the other two add."""
+def check_apps(v: Variant | Site, text: str) -> list[str]:
+    """What phenix would take without a word: the order of the apps, and health checks
+    with a key or a host that does not exist."""
     try:
         doc: Any = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        return [f"{rel(scenario)}: {exc}"]
-    names: list[str] = [a["name"] for a in doc["spec"]["apps"]]
+        return [f"{rel(v.scenario)}: {exc}"]
+    apps: list[dict[str, Any]] = doc["spec"]["apps"]
+    return [f"{rel(v.scenario)}: {p}" for p in check_order(apps) + check_soh(v, apps)]
+
+
+def check_order(apps: list[dict[str, Any]]) -> list[str]:
+    """ot-sim, cherrymountain, helics: the helics app counts the federate
+    annotations that the other two add."""
+    names: list[str] = [a["name"] for a in apps]
     idx: list[int] = [names.index(a) for a in APP_ORDER if a in names]
     if idx != sorted(idx):
-        return [f"{rel(scenario)}: apps must be ordered ot-sim, cherrymountain, helics"]
+        return ["apps must be ordered ot-sim, cherrymountain, helics"]
     return []
+
+
+def check_soh(v: Variant | Site, apps: list[dict[str, Any]]) -> list[str]:
+    """The checks of the soh app and of each ``sohProfile``, wherever they come from."""
+    problems: list[str] = []
+
+    def validate(model: type[BaseModel], where: str, data: Any) -> None:
+        try:
+            model.model_validate(data)
+        except ValidationError as exc:
+            for error in exc.errors():
+                problems.append(f"{where}: {'.'.join(map(str, error['loc']))}: {error['msg']}")
+
+    for app in apps:
+        if app["name"] == OVERLAY_APP:
+            validate(SohMetadata, "soh", app.get("metadata") or {})
+        for host in app.get("hosts") or []:
+            profile: Any = (host.get("metadata") or {}).get("sohProfile")
+            if profile is not None:
+                validate(SohProfile, f"{app['name']} {host.get('hostname')} sohProfile", profile)
+    if v.topology is not None and not problems:
+        nodes: set[str] = {n["general"]["hostname"] for n in load_yaml(v.topology)["spec"]["nodes"]}
+        for app in (a for a in apps if a["name"] == OVERLAY_APP):
+            md: dict[str, Any] = app.get("metadata") or {}
+            named: set[str] = {h for key in SOH_HOST_MAPS for h in md.get(key) or {}}
+            for probe in md.get("testCustomReachability") or []:
+                named |= {probe["src"], probe["dst"].partition("|")[0]}
+            problems += [f"soh: no host {h} in {rel(v.topology)}" for h in sorted(named - nodes)]
+    return problems
 
 
 # --- file copies --------------------------------------------------------------
@@ -367,6 +547,7 @@ def _executable(path: Path) -> bool:
 SITE_PLANT_APPS: tuple[str, ...] = ("ot-sim", "cherrymountain", "ntp")
 #: Where the sites' own copies of injected files go, under topology/phenix-injects/.
 SITE_INJECTS: str = "fleet"
+SITE_TOPOLOGY: str = "topology-site-{code}.yml"
 SITE_SCENARIO: str = "scenario-site-{code}.yml"
 
 SITE_HEADER: str = """\
@@ -402,9 +583,10 @@ SITE_HEADER: str = """\
 
 
 class Site(BaseModel):
-    """One site of the fleet: its scenario, its generated files, and its copies."""
+    """One site of the fleet: its topology and scenario, its generated files, and its copies."""
 
     code: str
+    topology: Path
     scenario: Path
     generated: Path
     injects: Path
@@ -441,6 +623,7 @@ def sites() -> dict[str, Site]:
     return {
         code: Site(
             code=code,
+            topology=ROOT / "topology" / "phenix-configs" / SITE_TOPOLOGY.format(code=code),
             scenario=ROOT / "topology" / "phenix-configs" / SITE_SCENARIO.format(code=code),
             generated=ROOT / "topology" / "plant" / "generated" / "fleet" / code,
             injects=ROOT / "topology" / "phenix-injects" / SITE_INJECTS / code,
@@ -527,7 +710,7 @@ def sync_site_scenario(s: Site, check: bool) -> list[str]:
             return [f"{rel(s.scenario)} is not what sync.py writes for the site; run sync.py"]
         s.scenario.write_text(text, encoding="utf-8")
         print(f"wrote {rel(s.scenario)}")
-    return check_order(s.scenario, text)
+    return check_apps(s, text)
 
 
 def sync_site_copies(s: Site, check: bool) -> list[str]:
@@ -627,7 +810,7 @@ def check_zip(v: Variant) -> list[str]:
     problems: list[str] = []
     if PLC_ZIP.stat().st_size > MAX_ZIP_BYTES:
         problems.append(f"{PLC_ZIP.name} is over {MAX_ZIP_BYTES} bytes")
-    with zipfile.ZipFile(PLC_ZIP) as zf:
+    with open_zip(PLC_ZIP) as zf:
         names: set[str] = set(zf.namelist())
         for need in ("generated.cpp", "generated.hpp", "generated_debug.cpp", "defines.h"):
             if need not in names:
@@ -685,7 +868,8 @@ def variant_program_md5(plc: str, variant: str) -> str:
 
 def check_variant_zips(v: Variant) -> list[str]:
     """Each committed full/lite program ZIP carries the program as assembled now
-    (``defines.h``), the generated plugin configs, and the debug map."""
+    (``defines.h``), the generated plugin configs, the debug map, and the file
+    that turns the runtime's retain store on."""
     problems: list[str] = []
     for plc in VARIANT_PLCS:
         source: str = "plc-cellar-plant.st" if plc == "plc-cellar" else f"{plc}.st"
@@ -706,11 +890,18 @@ def check_variant_zips(v: Variant) -> list[str]:
         except (OSError, ValueError, SystemExit) as exc:
             problems.append(f"{plc} ({v.name}): {exc}")
             continue
-        with zipfile.ZipFile(zpath) as zf:
+        with open_zip(zpath) as zf:
             names: set[str] = set(zf.namelist())
-            for need in ("generated.cpp", "generated.hpp", "generated_debug.cpp", "defines.h", "debug_map.json"):
+            for need in (
+                "generated.cpp",
+                "generated.hpp",
+                "generated_debug.cpp",
+                "defines.h",
+                "debug_map.json",
+                "retain.conf",
+            ):
                 if need not in names:
-                    problems.append(f"{rel(zpath)}: missing {need}")
+                    problems.append(f"{rel(zpath)}: missing {need}; {rebuild}")
             if "defines.h" in names and f'#define PROGRAM_MD5 "{want}"' not in zf.read("defines.h").decode():
                 problems.append(f"{rel(zpath)}: PROGRAM_MD5 is not the assembled program's ({want}); {rebuild}")
             for src in sorted((v.generated / "openplc" / plc).glob("*.json")):
@@ -792,7 +983,7 @@ def tokens_css() -> str:
 
 
 #: The size of the SVG Grafana ships as its sign-in page background (g8_login_dark.svg in
-#: 12.4.14): its login page draws it at its own size, top center, behind the sign-in box.
+#: 13.3.4): its login page draws it at its own size, top center, behind the sign-in box.
 GRAFANA_LOGIN_BACKGROUND_SIZE: tuple[int, int] = (2261, 1272)
 
 
@@ -937,7 +1128,7 @@ def main(argv: list[str] | None = None) -> int:
     found, chosen_sites, problems = select_sites(everything, args.site or [])
     for v in chosen.values():
         # A missing or malformed input (plantgen not run, a scenario without
-        # spec.apps, ...) is reported as a FAIL line, not a traceback.
+        # spec.apps, a damaged ZIP, ...) is reported as a FAIL line, not a traceback.
         try:
             problems += sync_copies(v, args.check)
             problems += sync_scenario(v, args.check)
@@ -945,7 +1136,7 @@ def main(argv: list[str] | None = None) -> int:
                 problems += check_zip(v)
             if v.name in ("full", "lite"):
                 problems += check_variant_zips(v)
-        except (OSError, KeyError, TypeError, ValueError) as exc:
+        except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile) as exc:
             problems.append(f"{v.name}: {type(exc).__name__}: {exc}")
 
     for s in chosen_sites.values():

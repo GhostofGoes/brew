@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "cm-viz: the CherryMountain white cell's 3D view (three.js) and its WebSocket bridge"
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
-dependencies = ["pydantic>=2.7", "websockets>=15,<16"]
+dependencies = ["pydantic>=2.7", "websockets>=17.4,<18"]
 
 [project.optional-dependencies]
 # The offline harness (--source local) runs the federates in-process.
@@ -41,7 +41,11 @@ extend-exclude = ["cherrymountain_viz/web"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ANN", "PL"]
-ignore = ["PLR2004", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "ANN401"]
+ignore = ["E501", "PLR2004", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "ANN401"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["cherrymountain_viz"]
+
+[tool.ruff.lint.per-file-ignores]
+# A test imports late what it replaces or what not every machine has.
+"tests/*" = ["PLC0415"]

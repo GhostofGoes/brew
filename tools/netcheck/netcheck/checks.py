@@ -258,11 +258,25 @@ def check_boot_order(v: m.Variant) -> list[Finding]:
 
 
 def check_injects(v: m.Variant, root: Path) -> list[Finding]:
-    """Every injection source exists under phenix-injects/."""
+    """Every injection source exists under phenix-injects/, lands on a path of
+    its own (of two injections with one ``dst``, one overwrites the other), and
+    its owner can read it."""
     out: list[Finding] = []
     prefix: str = "/phenix/injects/${BRANCH_NAME}/"
     for n in v.topology.nodes:
+        seen: set[str] = set()
         for inj in n.injections:
+            if inj.dst in seen:
+                out.append(_err(f"{v.name}/injects", f"{n.hostname}: two injections write {inj.dst}"))
+            seen.add(inj.dst)
+            if inj.permissions and not re.fullmatch(r"[0-7]?[4-7][0-7]{2}", inj.permissions):
+                out.append(
+                    _err(
+                        f"{v.name}/injects",
+                        f"{n.hostname}: {inj.dst} has mode {inj.permissions}, "
+                        "which its owner cannot read",
+                    )
+                )
             if not inj.src.startswith(prefix):
                 out.append(
                     _err(
@@ -404,7 +418,7 @@ def _ruleset_shape(c: str, host: str, rs: m.Ruleset) -> list[Finding]:
             )
         if r.protocol not in ("tcp", "udp"):
             out.append(_err(c, f"{who} rule {r.id}: protocol {r.protocol} is not tcp or udp"))
-        dst: dict[str, Any] = r.destination or {}
+        dst: m.Match = r.destination or {}
         if not dst.get("address") or not dst.get("port"):
             out.append(_err(c, f"{who} rule {r.id}: needs a destination address and port"))
         if not r.description:
@@ -446,7 +460,7 @@ def check_flows(v: m.Variant, ref: Reference | None = None) -> list[Finding]:
     ref = reference(v, ref)
     net: Net = Net(v.topology)
     names: set[str] = set(net.nodes)
-    expected: set[tuple[str, str, str, int]] = set(ref.expected_flows())
+    expected: set[tuple[str, str, conduits.Proto, int]] = set(ref.expected_flows())
     hosts: list[str] = [n.hostname for n in v.topology.nodes if not n.is_router]
     router_srcs: set[str] = {s for (s, _, _, _) in expected if net.nodes[s].is_router}
     services: list[conduits.Service] = _service_set()
@@ -700,6 +714,19 @@ def check_nat_ipsec(v: m.Variant) -> list[Finding]:
 # --- SoH ---------------------------------------------------------------------
 
 
+#: Keys of the soh metadata that name hosts.
+SOH_HOST_KEYS: tuple[str, ...] = (
+    "hostProcesses",
+    "hostListeners",
+    "hostServices",
+    "hostFiles",
+    "hostFilesAbsent",
+    "dockerContainers",
+    "hostCustomTests",
+    "skipHosts",
+)
+
+
 def _soh(v: m.Variant) -> m.App | None:
     return v.scenario.app("soh") if v.scenario else None
 
@@ -720,8 +747,18 @@ def check_soh(v: m.Variant, ref: Reference | None = None) -> list[Finding]:
     for r in _routers(v):
         if r.hostname not in skip:
             out.append(_err(c, f"router {r.hostname} must be in skipHosts"))
+    # phenix passes over the checks of a host that it does not know.
+    for kind in SOH_HOST_KEYS:
+        for host in sorted(set(md.get(kind) or []) - names):
+            out.append(_err(c, f"{kind}: unknown host {host}"))
     tests: list[dict[str, Any]] = md.get("testCustomReachability") or []
     have: set[tuple[str, str, str, int]] = set()
+    packets: dict[tuple[str, str, str, int], str] = {
+        (p.src, p.dst, p.proto, p.port): p.packet
+        for cd in ref.conduits
+        for p in cd.probes
+        if p.packet
+    }
     for t in tests:
         dst_host, _, dst_if = str(t.get("dst", "")).partition("|")
         key: tuple[str, str, str, int] = (t["src"], dst_host, t["proto"], int(t["port"]))
@@ -739,6 +776,15 @@ def check_soh(v: m.Variant, ref: Reference | None = None) -> list[Finding]:
                     base64.b64decode(t["udpPacketBase64"], validate=True)
                 except ValueError:
                     out.append(_err(c, f"reachability test {key}: udpPacketBase64 is not base64"))
+                # A server answers only its own protocol, so another packet
+                # fails the test on a good network.
+                if t["udpPacketBase64"] != packets.get(key, t["udpPacketBase64"]):
+                    out.append(
+                        _err(
+                            c,
+                            f"reachability test {key}: udpPacketBase64 is not the packet of its conduit",
+                        )
+                    )
         if not t.get("wait"):
             out.append(_err(c, f"reachability test {key}: no wait"))
     for cd in ref.conduits:
@@ -1014,7 +1060,8 @@ def _check_ntp(
     So a source outside the topology must carry the address of its server."""
     out: list[Finding] = []
     listed: dict[str, dict[str, Any]] = {h["hostname"]: h.get("metadata") or {} for h in ntp.hosts}
-    node_by: dict[str, m.TNode] = {n.hostname: n for n in v.topology.nodes}
+    net: Net = Net(v.topology)
+    node_by: dict[str, m.TNode] = net.nodes
     default: dict[str, Any] = (ntp.metadata or {}).get("defaultSource") or {}
     if default.get("hostname") not in names:
         out.append(_err(c, "ntp defaultSource host is not in the topology"))
@@ -1050,10 +1097,24 @@ def _check_ntp(
                         "alone, nothing answers there",
                     )
                 )
-        elif src.get("hostname"):
-            tgt: m.TNode | None = node_by.get(src["hostname"])
-            if tgt is None or tgt.iface(src.get("interface", "")) is None:
-                out.append(_err(c, f"ntp: {hn} source {src} is not a topology host and interface"))
+            continue
+        if not src.get("hostname"):
+            # phenix gives a client without a source the default one.
+            src = default if md.get("client") else {}
+        if not src:
+            continue
+        tgt: m.TNode | None = node_by.get(src.get("hostname", ""))
+        nic: m.Iface | None = tgt.iface(src.get("interface", "")) if tgt else None
+        if tgt is None or nic is None:
+            out.append(_err(c, f"ntp: {hn} source {src} is not a topology host and interface"))
+            continue
+        # No conduit covers a client on the internet side, so its path is checked here.
+        fwd, rev = flow(net, hn, tgt.hostname, "udp", 123, dst_ip=nic.address)
+        if fwd.result != "allowed":
+            out.append(_err(c, f"ntp: {hn} cannot reach {tgt.hostname} ({fwd.detail})"))
+        elif rev is None or rev.result not in ("allowed", "local"):
+            why: str = rev.detail if rev else "no reply"
+            out.append(_err(c, f"ntp: the reply of {tgt.hostname} does not reach {hn} ({why})"))
     return out
 
 
@@ -1144,15 +1205,29 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
                         f"dmz-vpn peer AllowedIPs must be the vendor tunnel address only, found {sorted(peers_srv)}",
                     )
                 )
-            if srv.get("boot") is not True:
-                out.append(_err(c, "dmz-vpn wireguard needs boot: true"))
+            for host, md in hosts.items():
+                # Without it phenix writes wg0.conf and leaves the tunnel down.
+                if md.get("boot") is not True:
+                    out.append(_err(c, f"{host} wireguard needs boot: true"))
     mirror: m.App | None = v.scenario.app("mirror")
     if mirror is not None:
+        # Anything else leaves Malcolm blind. The app adds the interface to the host, with
+        # the name that it reads here.
+        if [h.get("hostname") for h in mirror.hosts] != ["malcolm"]:
+            out.append(_err(c, "the mirror app must copy to malcolm, and to no other host"))
         for h in mirror.hosts:
             hmd: dict[str, Any] = h.get("metadata") or {}
-            for vlan in hmd.get("vlans") or []:
-                if vlan not in plan.VLANS or vlan in ("MGMT", "MIRROR", "SOC"):
-                    out.append(_err(c, f"mirror VLAN {vlan} must be a monitored plant VLAN"))
+            if hmd.get("interface") != plan.MIRROR_NIC:
+                out.append(_err(c, f"mirror interface must be {plan.MIRROR_NIC}, where Malcolm captures"))
+            if hmd.get("setupOVS") is not True:
+                out.append(_err(c, "the mirror app needs setupOVS: true"))
+            listed: list[str] = hmd.get("vlans") or []
+            for vlan in listed:
+                if vlan not in plan.MIRRORED:
+                    out.append(_err(c, f"mirror VLAN {vlan} is not a monitored VLAN"))
+            for vlan in plan.MIRRORED:
+                if vlan not in listed:
+                    out.append(_err(c, f"the mirror app does not copy {vlan} to {h['hostname']}"))
         if (mirror.metadata or {}).get("mirrorVLAN") != "MIRROR":
             out.append(_err(c, "mirror mirrorVLAN must be MIRROR"))
         net_: str = str((mirror.metadata or {}).get("mirrorNet", ""))
@@ -1167,17 +1242,21 @@ def check_app_hosts(v: m.Variant) -> list[Finding]:
 
 
 def check_services(root: Path, v: m.Variant, ref: Reference | None = None) -> list[Finding]:
-    """ot-svc's DNS zone lists every host, and the BBMD config matches the plan.
+    """ot-svc's DNS zone lists every plant address and none of MGMT.
 
+    The DMZ and every plant zone can ask ot-svc, and MGMT is the back-plane of the simulation: it is out of
+    bounds in an exercise, and a brewery's DNS would not know it (DESIGN.md 10.1).
     A site has its own zone file, when a node of the site injects one."""
     out: list[Finding] = []
     c: str = f"{v.name}/services"
     inj: Path = root / "phenix-injects"
     hosts_file: Path = inj / "ot-svc" / "plant.hosts"
     nodes: list[plan.Node] = plan.nodes_for("full")
+    mgmt: plan.Vlan = plan.VLANS["MGMT"]
     if ref is not None and ref.site:
         hosts_file = inj / "fleet" / v.name / "ot-svc" / "plant.hosts"
         nodes = list(ref.nodes)
+        mgmt = ref.vlans[f"{v.name.upper()}-{mgmt.name}"]
         own: str = f"/phenix/injects/${{BRANCH_NAME}}/fleet/{v.name}/ot-svc/plant.hosts"
         zone_files: list[tuple[str, str]] = [
             (n.hostname, i.src)
@@ -1204,8 +1283,18 @@ def check_services(root: Path, v: m.Variant, ref: Reference | None = None) -> li
                 ip, *aliases = line.split()
                 for a in aliases:
                     entries[a] = ip
+        for name, address in entries.items():
+            try:
+                on_mgmt: bool = ipaddress.ip_address(address) in mgmt.network
+            except ValueError:
+                out.append(_err(c, f"plant.hosts: {name} has {address}, which is not an address"))
+                continue
+            if on_mgmt:
+                out.append(_err(c, f"plant.hosts: {name} ({address}) is on MGMT, which the plant's DNS must not show"))
         for n in nodes:
             for nic in n.nics:
+                if nic.vlan == mgmt.name:
+                    continue
                 key: str = n.name if nic is n.nics[0] else f"{n.name}-{nic.name.lower()}"
                 if entries.get(key) != nic.ip:
                     out.append(

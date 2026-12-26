@@ -34,7 +34,7 @@ spec:
       os_type: vyos
       vcpus: 1
     injections:
-    - description: VyOS logging, Wazuh syslog, IKEv2, and NTP settings the vrouter app cannot render
+    - description: VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render
       dst: /boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh
       permissions: '0755'
       src: /phenix/injects/${BRANCH_NAME}/fleet/fr/vrouter/cm-vyos-config.sh
@@ -94,7 +94,7 @@ spec:
       os_type: vyos
       vcpus: 1
     injections:
-    - description: VyOS logging, Wazuh syslog, IKEv2, and NTP settings the vrouter app cannot render
+    - description: VyOS logging, Wazuh syslog, IPsec match, and NTP settings the vrouter app cannot render
       dst: /boot/vyos/rw/config/scripts/custom/cm-vyos-config.sh
       permissions: '0755'
       src: /phenix/injects/${BRANCH_NAME}/fleet/fr/vrouter/cm-vyos-config.sh
@@ -252,7 +252,7 @@ spec:
   - annotations:
       phenix/startup-autotunnel:
       - 13001:3000
-      - 18080:8080
+      - 18080:8081
       - 18090:8090
       - 19200:9200
     general:
@@ -1346,6 +1346,10 @@ spec:
       dst: /etc/systemd/system/cm-wazuh-provision.service
       permissions: '0644'
       src: /phenix/injects/${BRANCH_NAME}/wazuh/cm-wazuh-provision.service
+    - description: Wazuh settings (the time zone of the vendor's approved window)
+      dst: /etc/default/cm-wazuh
+      permissions: '0644'
+      src: /phenix/injects/${BRANCH_NAME}/wazuh/cm-wazuh.env
     - description: set up and start the Wazuh stack
       dst: /etc/phenix/startup/65-wazuh.sh
       permissions: '0755'

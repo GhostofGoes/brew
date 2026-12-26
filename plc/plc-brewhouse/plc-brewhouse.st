@@ -14,7 +14,8 @@
   Aborted to Idle. The phase in force is latched at Start. A timed step (mill,
   mash rest, vorlauf, whirlpool and its hop dose) counts only the scans it
   runs, so a hold keeps the time already served and a restart finishes the
-  rest: nothing is milled, rested, or dosed twice.
+  rest: nothing is milled, rested, or dosed twice. The mill's time counts only
+  while the mill turns, and a mash rest only at its temperature.
 
   The batch engine also writes the phase parameter BH.BATCH.XC03.PARAM, latched
   at Start like the phase (ISA-88 formal parameters are fixed for a phase run):
@@ -30,23 +31,29 @@
   The batch request handshake with the engine (DESIGN.md 12.2): the engine
   reads the panel's request counter (BH.BATCH.XI02.REQUESTS, a RIO input) over
   OPC UA and writes the count it has accepted to BH.BATCH.XC02.ACCEPTED; this
-  program only forwards that count to the panel (BH.BATCH.XI03.ACCEPTED).
+  program only forwards that count to the panel (BH.BATCH.XI03.ACCEPTED). The
+  engine also reads the count of the requests taken back before their brew started
+  (BH.BATCH.XI04.WITHDRAWN, a RIO input), which this program does not use.
 
   Equipment control that runs whatever the phase:
-    - CLT and HLT levels (fill valves with hysteresis), and the HLT temperature
-      (steam valve, proportional, only while the jacket is covered: the
+    - CLT and HLT levels (fill valves with hysteresis; the CLT's also shuts on
+      the high-level switch, whatever its transmitter reads), and the HLT
+      temperature (steam valve, proportional, only while the jacket is covered: the
       low-level switch BH.HLT.LSL01.PV is made from 15 % up and drops below
       it, so a dead input reads as uncovered and gives no steam).
     - The local wort boiling point from the barometric pressure
       (Clausius-Clapeyron for water, plus 0.5 degF for the extract), boil
       detection within 0.5 degF of it, and the boil timer.
-  Confined-space entry (29 CFR 1910.146, DESIGN.md 6.3): BH.ENTRY.HS01.ENTRY
+  Confined-space entry (29 CFR 1910.146, DESIGN.md 6.8): BH.ENTRY.HS01.ENTRY
   (mash/lauter tun) and HS02.ENTRY (kettle) lock out the vessel's steam, water,
   runoff, rake, whirlpool, and hop outputs. A phase that uses a locked vessel
   (MLT: 3-6; kettle: 6-9) does not start or restart, and holds if it is
   running; a refused start, or a locked output found written between scans,
   latches the vessel's critical XAnn alarm until the entry ends. CIP circuit 1
   (brewhouse) is not interlocked: plc-utilities has no peer path to this PLC.
+  KNOCKOUT sends wort into the cellar's header; plc-cellar opens the inlet of one
+  fermenter (DESIGN.md 6.6 #15). BH.WORT.XA01 alarms when the pump runs and no
+  wort moves.
   Alarms are generated from alarms.json by plcbuild.py at the ALARMS marker;
   the mash deviation alarm is enabled only while a mash step holds
   (BH.MLT.XS01.ACTIVE).
@@ -84,13 +91,26 @@ PROGRAM plc_brewhouse
     MLT_VOLUME_L : UDINT := 3000;     (* 100 % on BH.MLT.LT01 *)
     GRIST_ML_PER_KG : UDINT := 700;   (* what a kilogram of grist takes up in the mash *)
     MASH_RAMP_ALLOW : TIME := T#15m;  (* a mash step may take this long to reach its temperature *)
-    KETTLE_FULL : UINT := 850;        (* 85 % *)
+    KETTLE_FULL : UINT := 795;        (* 79.5 %: the recipe's 2,050 L before the boil *)
     KETTLE_EMPTY : UINT := 50;        (* 5 % *)
+    SPARGE_LOW : UINT := 375;         (* 37.5 to 39.5 %: about 400 L of liquor over *)
+    SPARGE_HIGH : UINT := 395;        (* the drained bed *)
+    SPARGE_STOP : UINT := 735;        (* kettle, 73.5 %: the tun holds the rest of the wort *)
     CLT_LOW : UINT := 600;
     CLT_HIGH : UINT := 900;
     HLT_LOW : UINT := 600;
     HLT_HIGH : UINT := 900;
-    BED_DP_HIGH : UINT := 120;        (* 1.20 psi: lower the rake *)
+    HLT_REFILL : UINT := 700;         (* after the mash-in: the sparge liquor, and room for a knockout *)
+    BED_DP_HIGH : UINT := 120;        (* 1.20 psi: lower the rake and run it *)
+    BED_DP_LOW : UINT := 80;          (* 0.80 psi: the bed is open again *)
+    KO_VALVE_GAIN : REAL := 1.5;      (* 1.5 % per degF of error *)
+    KO_VALVE_RATE : REAL := 0.01;     (* % x 10 per scan and degF x 10 of error: 1 % a second at 10 degF *)
+  END_VAR
+
+  (* Kept through a restart of the PLC: the brew's wort is still in the plant then, and a
+     refill in the wait for the operator would send the knockout's warm water over. *)
+  VAR RETAIN
+    wort_due : BOOL := FALSE;         (* a brew is between its lauter and the end of its knockout *)
   END_VAR
 
   VAR
@@ -106,11 +126,13 @@ PROGRAM plc_brewhouse
     param_min : UINT;
     step_ms : UDINT := 0;             (* time the latched phase's step has run *)
     timing : BOOL;                    (* the step's time counts this scan *)
-    boil_tick : TON;
+    boil_ms : UDINT := 0;             (* time at the boil in the BOIL phase *)
     running : BOOL;
     complete : BOOL;
     clt_fill : BOOL;
     hlt_fill : BOOL;
+    sparge : BOOL;                    (* LAUTER: the bed wants liquor *)
+    rake : BOOL;                      (* LAUTER: the bed is packed *)
     p_kpa : REAL;
     t_boil_k : REAL;
     t_boil_f : REAL;
@@ -119,6 +141,8 @@ PROGRAM plc_brewhouse
     blocked_ktl : BOOL;
     mash_ramp : TON;
     mash_at_temp : BOOL;
+    ko_valve : REAL := 0.0;           (* the integral part of the knockout's glycol valve, % x 10 *)
+    ko_error : REAL;                  (* the wort over its setpoint, degF x 10 *)
   END_VAR
 
   IF NOT started THEN
@@ -215,7 +239,7 @@ PROGRAM plc_brewhouse
         BH_BATCH_XS01_STEP := 1;
         step_ms := 0;
         IF active = 7 THEN
-          BH_KTL_KI01_PV := 0;
+          boil_ms := 0;
         END_IF;
       END_IF;
     2:
@@ -240,20 +264,33 @@ PROGRAM plc_brewhouse
   running := BH_BATCH_XS01_STATE = 1;
 
   (* ---- liquor tanks (whatever the phase) -------------------------------------------- *)
-  IF BH_CLT_LT01_PV < CLT_LOW THEN
-    clt_fill := TRUE;
-  ELSIF BH_CLT_LT01_PV >= CLT_HIGH OR BH_CLT_LSH01_PV THEN
+  (* The switch comes first: it is there for a transmitter that reads low. *)
+  IF BH_CLT_LSH01_PV OR BH_CLT_LT01_PV >= CLT_HIGH THEN
     clt_fill := FALSE;
+  ELSIF BH_CLT_LT01_PV < CLT_LOW THEN
+    clt_fill := TRUE;
   END_IF;
   BH_CLT_XV01_CMD := clt_fill;
   IF BH_HLT_LT01_PV < HLT_LOW THEN
     hlt_fill := TRUE;
-  ELSIF BH_HLT_LT01_PV >= HLT_HIGH THEN
+  ELSIF BH_HLT_LT01_PV >= HLT_HIGH OR (active >= 4 AND BH_HLT_LT01_PV >= HLT_REFILL) THEN
     hlt_fill := FALSE;
   END_IF;
-  (* No cold liquor into the HLT while the strike liquor is drawn: it would chill
-     the last of it, and the mash with it. HLT_HEAT has seen to the level. *)
-  BH_HLT_XV01_CMD := hlt_fill AND BH_CLT_LT01_PV > 100 AND NOT (running AND active = 3);
+  (* No cold liquor into the HLT while the strike or the sparge liquor is drawn: it
+     would chill the last of it, and the mash or the grain bed with it. HLT_HEAT and
+     the mash rest see to the level; the rest stops at HLT_REFILL. From the start of
+     the lauter to the end of the knockout, the waits between the phases included, the
+     tank keeps its room for the warm water of the wort cooler. A held phase keeps the
+     valve shut too. A brew that has no knockout ends with the Abort of a running
+     phase, or else (a batch aborted between two phases or after a restart) with the
+     next MILL. *)
+  IF active = 6 AND BH_BATCH_XS01_STATE < 5 THEN
+    wort_due := TRUE;
+  ELSIF BH_BATCH_XS01_STATE = 6 OR active = 1 OR (active = 9 AND BH_BATCH_XS01_STATE = 5) THEN
+    wort_due := FALSE;
+  END_IF;
+  BH_HLT_XV01_CMD := hlt_fill AND BH_CLT_LT01_PV > 100 AND NOT wort_due
+    AND NOT (active = 3 OR (active >= 6 AND active <= 9));
   IF BH_HLT_LSL01_PV THEN
     BH_HLT_TV01_OUT := PValve(SP := BH_HLT_TT01_SP, PV := BH_HLT_TT01_PV, GAIN := 20);
   ELSE
@@ -268,11 +305,13 @@ PROGRAM plc_brewhouse
     BH_KTL_TB01_PV := REAL_TO_UINT(t_boil_f * 10.0);
   END_IF;
   BH_KTL_XS01_BOIL := BH_KTL_TB01_PV > 0 AND BH_KTL_TT01_PV + 5 >= BH_KTL_TB01_PV;
-  (* The boil timer: tenths of a minute while boiling in the BOIL phase. *)
-  boil_tick(IN := running AND active = 7 AND BH_KTL_XS01_BOIL AND NOT boil_tick.Q, PT := T#6s);
-  IF boil_tick.Q THEN
-    BH_KTL_KI01_PV := BH_KTL_KI01_PV + 1;
+  (* The boil timer counts the scans at the boil in the BOIL phase, like the timed
+     steps, so a dip below it costs its own length only. KI01 shows it in tenths of
+     a minute. *)
+  IF running AND active = 7 AND BH_KTL_XS01_BOIL THEN
+    boil_ms := boil_ms + SCAN_MS;
   END_IF;
+  BH_KTL_KI01_PV := UDINT_TO_UINT(boil_ms / 6000);
 
   (* ---- phase logic: outputs default off, the running phase turns its own on -------- *)
   BH_MILL_HS01_CMD := FALSE;
@@ -295,6 +334,9 @@ PROGRAM plc_brewhouse
   BH_KO_FC01_SP := 0;
   complete := FALSE;
   timing := FALSE;
+  IF active <> 9 THEN
+    ko_valve := 0.0;
+  END_IF;
 
   mash_ramp(IN := running AND active = 4, PT := MASH_RAMP_ALLOW);
   IF running THEN
@@ -303,7 +345,7 @@ PROGRAM plc_brewhouse
         BH_MILL_HS01_CMD := TRUE;
         BH_MILL_HS02_CMD := TRUE;
         BH_MILL_SC01_SP := 500;
-        timing := TRUE;
+        timing := BH_MILL_YS01_PV;  (* no grist without the mill: an outage, a trip *)
         complete := step_ms >= limit_ms;
       2:  (* HLT_HEAT: the HLT loop runs anyway; done at temperature and level *)
         complete := BH_HLT_TT01_PV + 10 >= BH_HLT_TT01_SP AND BH_HLT_LT01_PV >= HLT_LOW;
@@ -323,19 +365,34 @@ PROGRAM plc_brewhouse
         BH_MLT_XS01_ACTIVE := mash_at_temp OR mash_ramp.Q;
         timing := mash_at_temp;  (* the rest counts only at temperature *)
         complete := step_ms >= limit_ms;
-      5:  (* VORLAUF: recirculate until the runnings clear *)
-        BH_MLT_FV01_OUT := 300;
+      5:  (* VORLAUF: recirculate until the runnings clear. The recirculation loop
+             has no field point here: the runoff valve leads to the kettle, so it
+             stays shut *)
         timing := TRUE;
         complete := step_ms >= limit_ms;
-      6:  (* LAUTER: runoff and sparge; lower the rake when the bed packs *)
+      6:  (* LAUTER: run the first wort off, sparge to keep the bed covered, and
+             stop the sparge in time to leave no wort behind; lower the rake when
+             the bed packs *)
         BH_MLT_FV01_OUT := 600;
-        BH_MLT_FV02_OUT := 500;
-        BH_MLT_HS01_CMD := BH_MLT_PDT01_PV > BED_DP_HIGH;
+        IF BH_MLT_LT01_PV < SPARGE_LOW THEN
+          sparge := TRUE;
+        ELSIF BH_MLT_LT01_PV >= SPARGE_HIGH THEN
+          sparge := FALSE;
+        END_IF;
+        IF sparge AND BH_KTL_LT01_PV < SPARGE_STOP THEN
+          BH_MLT_FV02_OUT := 600;
+        END_IF;
+        IF BH_MLT_PDT01_PV > BED_DP_HIGH THEN
+          rake := TRUE;
+        ELSIF BH_MLT_PDT01_PV < BED_DP_LOW THEN
+          rake := FALSE;
+        END_IF;
+        BH_MLT_HS01_CMD := rake;
         BH_MLT_SC01_OUT := 200;
         complete := BH_KTL_LT01_PV >= KETTLE_FULL;
       7:  (* BOIL *)
         BH_KTL_TV01_OUT := 800;
-        complete := BH_KTL_KI01_PV >= boil_x10;
+        complete := boil_ms >= UINT_TO_UDINT(boil_x10) * 6000;
       8:  (* WHIRLPOOL, with the hop stand dose at the start *)
         BH_KTL_XV01_CMD := TRUE;
         BH_KTL_XV02_CMD := step_ms < HOP_DOSE_MS;
@@ -345,8 +402,15 @@ PROGRAM plc_brewhouse
         BH_KO_HS01_CMD := TRUE;
         BH_KO_XV01_CMD := TRUE;
         BH_KO_SC01_OUT := 700;
-        (* Stage-2 glycol opens as the wort runs warm of the setpoint. *)
-        BH_KO_TV01_OUT := PValve(SP := BH_KO_TT02_PV, PV := BH_KO_TT02_SP, GAIN := 40);
+        (* Stage-2 glycol by a PI controller with a small gain: the remote I/O passes values
+           on once a second, and a valve that followed the error closely swung with that
+           delay. The integral part waits while no wort runs, or the valve would be wide
+           open when the wort returns. *)
+        ko_error := UINT_TO_REAL(BH_KO_TT02_PV) - UINT_TO_REAL(BH_KO_TT02_SP);
+        IF BH_KO_YS01_PV THEN
+          ko_valve := LIMIT(0.0, ko_valve + KO_VALVE_RATE * ko_error, 1000.0);
+        END_IF;
+        BH_KO_TV01_OUT := REAL_TO_UINT(LIMIT(0.0, ko_valve + KO_VALVE_GAIN * ko_error, 1000.0));
         (* 0.04 L/min of O2 per gal/min of wort (FT01 is x 10, FC01 x 100):
            about 9 ppm dissolved, inside the 8 to 10 ppm target. *)
         BH_KO_FC01_SP := MIN(BH_KO_FT01_PV * 2 / 5, 1000);
@@ -378,6 +442,9 @@ PROGRAM plc_brewhouse
   IF timing THEN
     step_ms := step_ms + SCAN_MS;
   END_IF;
+  (* The wort goes into the fermenter whose inlet plc-cellar has open. With all of
+     them shut the pump runs and moves nothing (DESIGN.md 6.6 #15). *)
+  BH_WORT_XA01_PV := BH_KO_HS01_CMD AND NOT BH_KO_YS01_PV;
   IF complete THEN
     BH_BATCH_XS01_STATE := 5;
     BH_BATCH_XS01_STEP := 0;

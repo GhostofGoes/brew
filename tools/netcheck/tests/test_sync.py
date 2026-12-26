@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+import tomllib
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -24,12 +27,7 @@ spec:
   # placeholder
   # sync:end helics
   # sync:begin soh overlay
-  - name: soh
-    metadata:
-      testReachability: 'off'
-      hostListeners:
-        a:
-        - ':1'
+  # placeholder
   # sync:end soh
 """
 
@@ -58,6 +56,23 @@ metadata:
     dst: b|IF0
     proto: tcp
     port: 1
+    wait: 5m
+"""
+
+#: The checks written by hand, plant/soh/t.yaml.
+OVERLAY = """name: soh
+metadata:
+  hostListeners:
+    a:
+    - ':9'
+  hostServices:
+    a:
+    - chrony
+  testCustomReachability:
+  - src: b
+    dst: a|IF0
+    proto: tcp
+    port: 7
     wait: 5m
 """
 
@@ -117,18 +132,135 @@ def test_a_block_without_a_marker_is_reported(variant: sync.Variant) -> None:
     ]
 
 
-def test_soh_is_merged_not_replaced(variant: sync.Variant) -> None:
+@pytest.fixture
+def soh(variant: sync.Variant) -> sync.Variant:
+    """A variant whose soh block has both sources."""
     (variant.phenix_dir / "soh.yaml").write_text(SOH)
-    assert sync.sync_scenario(variant, check=True) != []
-    assert sync.sync_scenario(variant, check=False) == []
-    soh: dict = apps(variant)["soh"]["metadata"]
-    assert soh["hostListeners"] == {"a": [":1", ":2"], "b": [":3"]}
-    assert soh["testCustomReachability"][0]["dst"] == "b|IF0"
-    # Merging again changes nothing.
-    assert sync.sync_scenario(variant, check=True) == []
-    before: str = variant.scenario.read_text()
+    variant.soh_overlay.parent.mkdir()
+    variant.soh_overlay.write_text(OVERLAY)
+    return variant
+
+
+def test_the_soh_block_is_the_generated_and_the_hand_written_checks(soh: sync.Variant) -> None:
+    # The line names both files: an edit in the scenario belongs in the second one.
+    assert sync.sync_scenario(soh, check=True) == [
+        "scenario-t.yml: app soh differs from plant/generated/t/phenix/soh.yaml with plant/soh/t.yaml"
+    ]
+    assert sync.sync_scenario(soh, check=False) == []
+    md: dict = apps(soh)["soh"]["metadata"]
+    assert md["testReachability"] == "off"
+    assert md["hostListeners"] == {"a": [":1", ":2", ":9"], "b": [":3"]}
+    assert md["hostServices"] == {"a": ["chrony"]}
+    assert [r["dst"] for r in md["testCustomReachability"]] == ["b|IF0", "a|IF0"]
+    # Syncing again changes nothing.
+    assert sync.sync_scenario(soh, check=True) == []
+    before: str = soh.scenario.read_text()
+    sync.sync_scenario(soh, check=False)
+    assert soh.scenario.read_text() == before
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("testReachability: 'off'", "testReachability: 'full'"),
+        ("port: 1\n", "port: 2\n"),
+        (SOH[SOH.index(":\n  - src: a") :], ": []\n"),
+        ("    - ':2'\n", ""),
+    ],
+    ids=["a changed setting", "a changed port", "a removed conduit", "a removed listener"],
+)
+def test_a_changed_soh_check_replaces_the_old_one(soh: sync.Variant, old: str, new: str) -> None:
+    """The scenario used to keep what plantgen wrote before: the old value of a
+    setting, and the probe of a port that is no longer open."""
+    sync.sync_scenario(soh, check=False)
+    text: str = SOH.replace(old, new)
+    assert text != SOH
+    (soh.phenix_dir / "soh.yaml").write_text(text)
+    assert sync.sync_scenario(soh, check=True) != []
+    assert sync.sync_scenario(soh, check=False) == []
+    got: dict = apps(soh)["soh"]["metadata"]
+    want: dict = yaml.safe_load(text)["metadata"]
+    assert got["testReachability"] == want["testReachability"]
+    assert got["hostListeners"]["a"] == [*want["hostListeners"]["a"], ":9"]
+    hand: list = yaml.safe_load(OVERLAY)["metadata"]["testCustomReachability"]
+    assert got["testCustomReachability"] == [*want["testCustomReachability"], *hand]
+
+
+@pytest.mark.parametrize(
+    ("line", "named"),
+    [
+        ("  testReachability: 'off'\n", "testReachability"),
+        ("  hostListeners:\n    b:\n    - ':3'\n", "hostListeners b :3"),
+        (SOH[SOH.index("  testCustomReachability") :], "testCustomReachability a -> b|IF0 tcp/1"),
+        (
+            SOH[SOH.index("  testCustomReachability") :].replace("5m", "7m"),
+            "testCustomReachability a -> b|IF0 tcp/1",
+        ),
+    ],
+    ids=["a setting", "a listener", "a probe", "a probe with another wait"],
+)
+def test_a_hand_written_check_may_not_repeat_a_generated_one(
+    soh: sync.Variant, line: str, named: str
+) -> None:
+    """Such a copy would stay in the scenario after plant.yaml changes."""
+    soh.soh_overlay.write_text("name: soh\nmetadata:\n" + line)
+    problems: list[str] = sync.sync_scenario(soh, check=True)
+    assert len(problems) == 1
+    assert problems[0].endswith(f"plant/soh/t.yaml repeats what plantgen writes: {named}")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "named"),
+    [
+        ("metadata:", "meta_data:", "meta_data"),
+        ("hostServices:", "hostService:", "metadata.hostService"),
+        ("    a:\n    - chrony\n", "", "metadata.hostServices"),
+        ("    wait: 5m\n", "    waits: 5m\n", "metadata.testCustomReachability.0.waits"),
+        (OVERLAY[OVERLAY.index(":\n  - src") :], ":\n", "metadata.testCustomReachability"),
+        (
+            "  testCustomReachability:",
+            "  hostCustomTests:\n    a:\n    - name: t\n      testScript: 'true'\n"
+            "      validateStdut: 'true'\n  testCustomReachability:",
+            "metadata.hostCustomTests.a.0.validateStdut",
+        ),
+    ],
+    ids=["no metadata", "a key", "an empty map", "a probe's key", "an empty list", "a test's key"],
+)
+def test_a_misspelled_hand_written_check_is_reported(
+    soh: sync.Variant, old: str, new: str, named: str
+) -> None:
+    """phenix ignores a key that it does not know, so the check would be gone and the
+    State of Health green."""
+    text: str = OVERLAY.replace(old, new)
+    assert text != OVERLAY
+    soh.soh_overlay.write_text(text)
+    problems: list[str] = sync.sync_scenario(soh, check=False)
+    assert len(problems) == 1
+    assert "plant/soh/t.yaml: " in problems[0] and f"{named}: " in problems[0]
+    assert "soh" not in apps(soh)  # the region is not written
+
+
+def test_a_lost_overlay_does_not_empty_the_scenario(soh: sync.Variant) -> None:
+    sync.sync_scenario(soh, check=False)
+    before: str = soh.scenario.read_text()
+    soh.soh_overlay.unlink()
+    problems: list[str] = sync.sync_scenario(soh, check=False)
+    assert len(problems) == 1 and "missing plant/soh/t.yaml" in problems[0]
+    assert soh.scenario.read_text() == before
+
+
+@pytest.mark.parametrize("check", [True, False])
+def test_an_app_that_plantgen_no_longer_writes_is_reported(
+    variant: sync.Variant, check: bool
+) -> None:
+    """The range would go on running it. sync.py does not delete it by itself."""
+    (variant.phenix_dir / "ot-sim.yaml").write_text(OTSIM)
     sync.sync_scenario(variant, check=False)
-    assert variant.scenario.read_text() == before
+    (variant.phenix_dir / "ot-sim.yaml").unlink()
+    problems: list[str] = sync.sync_scenario(variant, check=check)
+    assert len(problems) == 1
+    assert "app ot-sim is embedded, but plantgen emits no" in problems[0]
+    assert "ot-sim" in apps(variant)
 
 
 def test_app_order_is_checked(variant: sync.Variant) -> None:
@@ -141,6 +273,34 @@ def test_app_order_is_checked(variant: sync.Variant) -> None:
     assert sync.sync_scenario(variant, check=True) == [
         "scenario-t.yml: apps must be ordered ot-sim, cherrymountain, helics"
     ]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "said"),
+    [
+        ("hostProcesses:", "hostProcess:", "soh: hostProcess: Extra inputs are not permitted"),
+        ("Processes:\n        rio-cellar:", "Processes:\n        rio-celar:", "no host rio-celar in"),
+        ("dst: rio-cellar|IF0", "dst: rio-celar|IF0", "soh: no host rio-celar in"),
+    ],
+    ids=["a key", "a host", "a probe's host"],
+)
+def test_the_hand_written_checks_of_ci_are_read(old: str, new: str, said: str) -> None:
+    """ci has no overlay: its soh app is written in the scenario."""
+    ci: sync.Variant = sync.variants()["ci"]
+    text: str = ci.scenario.read_text(encoding="utf-8")
+    assert old in text
+    assert sync.check_apps(ci, text) == []
+    assert [p for p in sync.check_apps(ci, text.replace(old, new, 1)) if said in p]
+
+
+@pytest.mark.parametrize("key", ["customTests", "processes", "listeners"])
+def test_the_health_profile_of_an_app_is_read(key: str) -> None:
+    """phenix would run malcolm without its health check and say nothing."""
+    full: sync.Variant = sync.variants()["full"]
+    text: str = full.scenario.read_text(encoding="utf-8")
+    at: int = text.index("sohProfile:", text.index("- hostname: malcolm"))
+    wrong: str = text[:at] + text[at:].replace(f"{key}:", f"{key}x:", 1)
+    assert [p for p in sync.check_apps(full, wrong) if f"mirror malcolm sohProfile: {key}x: " in p]
 
 
 def test_unbalanced_markers_are_reported(variant: sync.Variant) -> None:
@@ -181,3 +341,113 @@ def test_a_bad_zip_is_not_taken_for_a_pointer(
     assert not sync.is_lfs_pointer(bad)
     with pytest.raises(Exception, match="zip"):
         sync.check_zip(variant)
+
+
+@pytest.mark.parametrize(
+    ("old", "said"),
+    [
+        (None, ""),
+        ("defines.h", "PROGRAM_MD5 is not"),
+        ("conf/modbus_master.json", "conf/modbus_master.json differs from"),
+    ],
+)
+@pytest.mark.parametrize(("plc", "check"), [("plc-cellar", "check_zip"), ("plc-power", "check_variant_zips")])
+def test_a_program_zip_older_than_its_sources_is_reported(
+    variant: sync.Variant,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    plc: str,
+    check: str,
+    old: str | None,
+    said: str,
+) -> None:
+    """A ZIP that nobody built again after an edit of the program or of plant.yaml. This
+    check names it without the compiler that sim/tests/test_plc_zip_builds.py needs."""
+    (tmp_path / "plc" / plc).mkdir(parents=True)
+    (tmp_path / "plc" / plc / f"{plc}.st").write_text("")
+    conf: Path = variant.generated / "openplc" / plc
+    conf.mkdir(parents=True)
+    files: dict[str, str] = dict.fromkeys(
+        ("generated.cpp", "generated.hpp", "generated_debug.cpp", "debug_map.json", "retain.conf"), ""
+    )
+    files["strucpp_runtime/include/iec_types.hpp"] = ""
+    files["defines.h"] = f'#define PROGRAM_MD5 "{"1" * 32}"\n'
+    for name in ("modbus_master.json", "modbus_slave.json"):
+        (conf / name).write_text('[{"offset": "40001"}]')
+        files[f"conf/{name}"] = '[ {"offset": "40001"} ]'  # the layout does not matter
+    if old:
+        files[old] = files[old].replace("1", "2")
+    zpath: Path = tmp_path / "openplc" / variant.name / f"{plc}.zip"
+    zpath.parent.mkdir(parents=True)
+    with zipfile.ZipFile(zpath, "w") as zf:
+        for name, text in files.items():
+            zf.writestr(name, text)
+    monkeypatch.setattr(sync, "PLC_ZIP", zpath)
+    monkeypatch.setattr(sync, "INJECTS", tmp_path)
+    monkeypatch.setattr(sync, "VARIANT_PLCS", (plc,))
+    monkeypatch.setattr(sync, "assembled_program_md5", lambda name: "1" * 32)
+    monkeypatch.setattr(sync, "variant_program_md5", lambda plc, name: "1" * 32)
+    problems: list[str] = getattr(sync, check)(variant)
+    assert len(problems) == (old is not None), problems
+    assert all(said in p for p in problems)
+
+
+@pytest.mark.parametrize("left_out", [None, "retain.conf"])
+def test_a_program_zip_without_the_retain_config_is_reported(
+    variant: sync.Variant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left_out: str | None
+) -> None:
+    """Without retain.conf the runtime forgets every VAR RETAIN value on a restart, and
+    nothing else would show it."""
+    program: Path = tmp_path / "plc" / "plc-power" / "plc-power.st"
+    program.parent.mkdir(parents=True)
+    program.write_text("")
+    zpath: Path = tmp_path / "openplc" / variant.name / "plc-power.zip"
+    zpath.parent.mkdir(parents=True)
+    with zipfile.ZipFile(zpath, "w") as zf:
+        for name in {"generated.cpp", "debug_map.json", "retain.conf"} - {left_out}:
+            zf.writestr(name, "")
+    monkeypatch.setattr(sync, "INJECTS", tmp_path)
+    monkeypatch.setattr(sync, "VARIANT_PLCS", ("plc-power",))
+    monkeypatch.setattr(sync, "variant_program_md5", lambda plc, name: "0" * 32)
+    problems: list[str] = sync.check_variant_zips(variant)
+    assert any("missing retain.conf" in p for p in problems) == (left_out is not None), problems
+
+
+@pytest.mark.parametrize("broken", ["zip", "yaml"])
+def test_a_damaged_input_is_a_line_and_the_other_checks_run(
+    variant: sync.Variant,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    broken: str,
+) -> None:
+    """The traceback of one bad file hid the state of everything after it."""
+    if broken == "zip":
+        variant.check_plc_zip = True
+        named: str = "plc-cellar.zip"
+        (tmp_path / named).write_bytes(b"PK not really")
+        monkeypatch.setattr(sync, "PLC_ZIP", tmp_path / named)
+    else:
+        named = "plant/generated/t/phenix/ntp.yaml"
+        (tmp_path / named).write_text("name: ntp\nhosts: [\n")
+    monkeypatch.setattr(sync, "variants", lambda: {"t": variant})
+    monkeypatch.setattr(sync, "sync_brand", lambda check: ["the brand was checked"])
+    assert sync.main(["--check"]) == 1
+    fails: list[str] = capsys.readouterr().err.splitlines()
+    assert len(fails) == 2
+    assert fails[0].startswith("FAIL: ") and named in fails[0]
+    assert fails[1] == "FAIL: the brand was checked"
+
+
+def test_the_hook_runs_for_every_file_that_the_check_reads() -> None:
+    """It did not run for the ci topology, whose hosts it checks, nor for a copy that it owns."""
+    paths: set[Path] = {sync.ROOT / "sync.py"}
+    for item in sync.variants().values():
+        paths |= {item.scenario, *(p for copy in item.copies for p in (copy.src, copy.dst))}
+        if item.topology is not None:
+            paths.add(item.topology)
+    paths |= {p for copy in sync.brand_copies() for p in (copy.src, copy.dst)}
+    assert len(paths) > 8
+    hooks = tomllib.loads((sync.ROOT / "prek.toml").read_text(encoding="utf-8"))["repos"]
+    (files,) = [h["files"] for repo in hooks for h in repo["hooks"] if h["id"] == "cm-sync-check"]
+    assert [p for p in sorted(sync.rel(p) for p in paths) if not re.search(files, p)] == []

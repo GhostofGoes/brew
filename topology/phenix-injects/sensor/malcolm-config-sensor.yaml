@@ -9,7 +9,7 @@
 # the three `@...@` words and hands the result to
 # `scripts/configure --non-interactive --import-malcolm-config-file`.
 #
-# Checked against the source of Malcolm 26.10.0 and not on a VM. The configurator
+# Checked with the configurator of Malcolm 26.12.1 and not on a VM. The configurator
 # derives these from `remoteMalcolmHost` (scripts/installer/core/dependencies.py):
 # the Logstash host (port 5044), the OpenSearch URL (https, port 9200), and the
 # URL of Arkime's WISE service. The range has no conduit for WISE, so

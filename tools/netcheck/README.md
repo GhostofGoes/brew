@@ -1,50 +1,48 @@
 # netcheck
 
-netcheck is a static check of the CherryMountain Brewery network. A static
-check reads files and runs nothing. For the full and lite variants, netcheck
-reads the topology (with `includeTopologies`), the scenario (with
-`fromScenario`), and the workflow. For the ci slice, it reads these files only
-for the address, workflow, boot-order, and inject checks.
-
-The tool compares the files with DESIGN.md: the IP plan (section 10.2), the
-conduit matrix (section 10.3), and the node inventory (section 11). A conduit
-is a flow that the design allows. The tool needs no VM. It traces packets
-through the static routes, NAT, IPsec, and the vrouter rulesets the way phenix
-renders them.
+A static check of the CherryMountain Brewery network. It reads the topology
+(with `includeTopologies`), the scenario (with `fromScenario`), and the
+workflow of the full and lite variants (and, for the address, workflow,
+boot-order, and inject checks, of the ci slice), and checks them against the DESIGN.md
+IP plan (section 10.2), conduit matrix (section 10.3), and node inventory
+(section 11). It checks each [site of the fleet](#a-site-of-the-fleet) too. It needs
+no VM: it traces packets through the static routes, NAT, IPsec, and the vrouter
+rulesets the way phenix renders them.
 
 ```shell
 python tools/netcheck/run_netcheck.py          # from the repository root
 python -m netcheck --variant lite              # from tools/netcheck/, or after pip install .
+python -m netcheck --site fc                   # one site of the fleet: fr, ep, cs, or fc
 (cd tools/netcheck && python -m pytest)        # the tests, 35 seconds
 ```
 
-A prek hook runs netcheck on every `prek run --all-files`, so CI fails on a
-finding. When a check reports an error, the exit status is 1. The tool also
-prints notes. An example of a note is a generated app block that plantgen does
-not emit yet. Notes do not fail the run, and `-q` hides them.
+A prek hook runs it on every `prek run --all-files`, so CI fails on a finding.
+The exit status is 1 when any check reports an error. Notes (for example, a
+generated app block that plantgen has not emitted yet) are printed and do not
+fail; `-q` hides them.
 
 ## What it checks
 
 | Check | What fails it |
 |---|---|
-| `plan` | One of these items differs from `netcheck/plan.py`: a node, image, resource, zone label, interface, address, mask, gateway, DNS server, route, autotunnel entry, or `delay.c2`. That file holds sections 10.2 and 11 as data. The totals are wrong. The totals of the full variant are 44 VMs, 68 vCPUs, and 160 GB. The totals of the lite variant are 37 VMs, 45 vCPUs, and 69 GB. A node has an `ntp-server` label. |
-| `addresses` | An address occurs more than one time. An address is outside its VLAN. A gateway is not a router on the VLAN. Two VLAN subnets overlap. |
-| `workflow` | The VLAN IDs differ from the plan. A VLAN is not pinned. A scenario annotation omits a topology that borrows from the scenario. The `defaultBridge` is not the bridge of the variant. The reason is that phenix lets only one stored experiment use a bridge other than `phenix`. Thus a shared bridge stops the creation of the second variant. The `mirrorBridge` is not the bridge of the workflow. |
-| `boot-order` | A `delay.c2` waits for a node that boots later or for an unknown node. |
-| `injects` | The source of an injection is not under `topology/phenix-injects/`. |
-| `router-commands` | No `commands` entry runs a script that phenix injects into a VyOS router. An entry runs the script from `/config/scripts/custom/` and not from `/usr/lib/live/mount/persistence/boot/vyos/rw/config/scripts/custom/`. VyOS bind-mounts `/opt/vyatta/etc/config` over `/config`, and that mount hides the injected file. The permissions of the injected script are not `0755`. |
-| `rulesets` | A firewall interface has no ruleset. A ruleset does not drop by default. A ruleset does not start with the stateful accept. A ruleset has a rule that is not a TCP or UDP accept with a destination address and port. |
-| `flows` | There are about 150 conduit flows. The network must deliver each conduit flow. The reply must come back through the same firewalls. The flow must cross exactly the firewalls that its row names. Each of those firewalls must accept the flow with an explicit rule. For every other host pair and service, the network must drop the flow or have no route. There are tens of thousands of such combinations. |
-| `rule-coverage` | A ruleset has an explicit rule that no conduit flow uses. |
-| `nat-ipsec` | The SNAT, the DNAT, the IPsec sites and tunnels, or the netem interfaces differ from the plan. |
-| `soh` | A conduit probe is missing from `testCustomReachability`. A TCP conduit has no probe. The rules block a probe. A blocked-path test is missing. A blocked-path test does not connect to its target, does not expect `DROPPED`, or tests a path that is open. |
-| `scorch` | A run names a component that the scenario does not define. A run starts a `pcap` or `qos` component and never stops it. A `soh` component has an unknown check, or it asks for reachability tests without `network-config`. In the second case, phenix skips those tests. |
-| `apps` | The app order is not ot-sim, cherrymountain, helics. A generated block names an unknown host or interface. The `ntp` host list is incomplete. A router is not `client: ntp`. |
-| `app-hosts` | The WireGuard addresses, ports, or AllowedIPs are wrong. The mirror VLANs are wrong. |
-| `services` | A `plant.hosts` entry differs from the plan. |
+| `plan` | A node, image, resource, zone label, interface, address, mask, gateway, DNS server, route, autotunnel entry, or `delay.c2` that differs from `netcheck/plan.py`, which holds sections 10.2 and 11 as data; wrong totals (44 VMs, 68 vCPUs, 160 GB full; 37, 45, 69 lite); an `ntp-server` label |
+| `addresses` | A duplicate address, an address outside its VLAN, a gateway that is not a router on the VLAN, overlapping VLAN subnets |
+| `workflow` | VLAN IDs that differ from the plan, an unpinned VLAN, a scenario annotation that omits a topology that borrows from it, a `defaultBridge` that is not the variant's own (phenix lets only one stored experiment use a bridge other than `phenix`, so a shared bridge stops the second variant from being created), a `mirrorBridge` that is not the workflow's bridge |
+| `boot-order` | A `delay.c2` on a node that boots later, or on an unknown node |
+| `injects` | An injection whose source is not under `topology/phenix-injects/`, two injections with one destination on a node, a mode that the file's owner cannot read |
+| `router-commands` | A script injected into a VyOS router that no `commands` entry runs, or that one runs from `/config/scripts/custom/` instead of `/usr/lib/live/mount/persistence/boot/vyos/rw/config/scripts/custom/` (VyOS bind-mounts `/opt/vyatta/etc/config` over `/config`, which hides the injected file), or that is not injected `0755` |
+| `rulesets` | A firewall interface without a ruleset, a ruleset that is not default drop, does not start with the stateful accept, or has a rule that is not a TCP or UDP accept with a destination address and port. A key that the model does not know anywhere in the ruleset, NAT, IPsec, or netem settings fails the load: phenix ignores a misspelled one |
+| `flows` | Each of the ~150 conduit flows must be delivered, its reply must come back through the same firewalls, it must cross exactly the firewalls its row names, and each of those must accept it with an explicit rule. Every other host pair and service (tens of thousands of combinations) must be dropped or have no route |
+| `rule-coverage` | An explicit rule that no conduit flow uses |
+| `nat-ipsec` | The SNAT, DNAT, IPsec sites and tunnels, and netem interfaces that differ from the plan |
+| `soh` | An unknown host, a conduit probe missing from `testCustomReachability`, a TCP conduit without a probe, a UDP probe with another packet than its conduit's, a probe the rules block, a blocked-path test that is missing, does not connect to its target, does not expect `DROPPED`, or tests a path that is open |
+| `scorch` | A run that names a component the scenario does not define, a `pcap` or `qos` component a run starts and never stops, a `soh` component with an unknown check, or one that asks for reachability tests without `network-config` (phenix skips them then) |
+| `apps` | App order (ot-sim, cherrymountain, helics), unknown hosts or interfaces in generated blocks, an incomplete `ntp` host list, routers that are not `client: ntp`, a client whose NTP request or reply does not arrive |
+| `app-hosts` | The WireGuard addresses, ports, and AllowedIPs, that both ends of the tunnel start at boot, and that the mirror copies exactly the VLANs of DESIGN 14 to the capture interface of `malcolm` |
+| `services` | `plant.hosts` entries that differ from the plan, or that show an address on MGMT |
 
-The conduit matrix is in `netcheck/conduits.py`. When a conduit changes, edit
-the matrix together with the `vrouter` rulesets in `scenario-full.yml`. Then
+The conduit matrix is in `netcheck/conduits.py`. Edit it together with the
+`vrouter` rulesets in `scenario-full.yml` when a conduit changes, and
 `python -m netcheck` tells you what is missing or too wide.
 
 ## A site of the fleet
@@ -55,9 +53,9 @@ three files that `phenix workflow apply` takes.
 
 | File | Who writes it |
 |---|---|
-| `phenix-site-<code>.yml`, the workflow | plantgen |
-| `phenix-configs/topology-site-<code>.yml` | plantgen |
-| `phenix-configs/scenario-site-<code>.yml` | `sync.py` |
+| `topology/phenix-site-<code>.yml`, the workflow | plantgen |
+| `topology/phenix-configs/topology-site-<code>.yml` | plantgen |
+| `topology/phenix-configs/scenario-site-<code>.yml` | `sync.py` |
 
 ```shell
 python tools/netcheck/run_netcheck.py --site ep        # one site
@@ -69,12 +67,12 @@ netcheck writes no file. It computes two apps of the scenario, `vrouter` and
 the network tests of `soh` (`netcheck/sitegen.py`). `sync.py` puts them into
 the scenario with the app blocks that plantgen writes for the site. Thus one
 tool writes the scenario. Run `python sync.py` after a change to the conduits
-or to `plant/sites.yaml`.
+or to `topology/plant/sites.yaml`.
 
 A site has no table of its own. `netcheck/site.py` derives its plan and its
 conduits from two sources. The first source is the Front Range tables in
 `plan.py` and `conduits.py`. The second source is the plant description of the
-site, which plantgen builds from `plant/sites.yaml`.
+site, which plantgen builds from `topology/plant/sites.yaml`.
 
 - A node is the Front Range node with the name and the interfaces of the site.
 - A conduit keeps the pairs of hosts that are both at the site.
@@ -93,7 +91,7 @@ of the conduits and the tests of the blocked paths.
 | Site | Layout | Flows across a firewall | Rules |
 |---|---|---:|---|
 | `fr` | Two firewalls | 143 | `fr-fw-ot` 87, `fr-fw-edge` 0 |
-| `ep` | Two firewalls, a control network for each cell | 105 | `ep-fw-ot` 82, `ep-fw-edge` 0 |
+| `ep` | Two firewalls, a control network for each cell | 109 | `ep-fw-ot` 86, `ep-fw-edge` 0 |
 | `cs` | One firewall, three zones | 38 | `cs-fw-edge` 22 |
 | `fc` | One firewall, two zones | 0 | `fc-fw-edge` 0 |
 
@@ -108,7 +106,7 @@ Four checks are only for a site:
 
 | Check | What it does |
 |---|---|
-| `wan-side` | The WAN model (`wan/wan.yaml`) and the files of the site describe one edge ([The WAN side of the edge](#the-wan-side-of-the-edge)) |
+| `wan-side` | The WAN model (`topology/wan/wan.yaml`) and the files of the site describe one edge ([The WAN side of the edge](#the-wan-side-of-the-edge)) |
 | `servers` | Each node reaches the time server, the name server, and the syslog server that its files name. A server on a node of the site must pass the rules, there and back. For a server that the site does not have, the run prints a note |
 | `layout` | The office host and each PLC are on different networks, and a firewall stops the office host on its way to a PLC. This is the floor of each site (PLANS.md 4.1) |
 | `fleet/vlan-ids` | The workflows of the four sites and `phenix-wan.yml` are one set of IDs. An ID has one alias, an alias has one ID, and each ID is in 100 to 599 |
@@ -122,7 +120,7 @@ Some checks have a part that is only for a site:
 | Check | What it does for a site |
 |---|---|
 | `workflow` | It compares each VLAN ID with the plan of the fleet. The rule is the rule of plantgen (`plantgen/workflow.py`). The single-site IDs under it are those of `plan.py`, not those of `phenix.yml`. The bridge must be the bridge of the site |
-| `injects` | Each injected file exists, also each copy under `phenix-injects/fleet/<code>/` |
+| `injects` | Each injected file exists, also each copy under `topology/phenix-injects/fleet/<code>/` |
 | `plan` | It compares the VMs, the vCPUs, and the memory of the site with the table `TOTALS` in `site.py`. The source of that table is PLANS.md 4.1 |
 | `apps` | The `cherrymountain` app names the site in `metadata.site`, and the scenario has no `helics` app. With that app, two brokers start on one host, and one of them fails. A time source can be `inet-traffic`, which no site has. The source must then carry the address that `topology-wan.yml` gives the host of the internet. Without the address, the ntp app of phenix uses the default source. Each other source must be a node of the site, with the name of the site |
 | `services` | It compares the `plant.hosts` copy of the site with the nodes of the site. A node that injects a `plant.hosts` of a different plant is an error. A site with no `ot-svc` has no such file |
@@ -185,7 +183,7 @@ because the far end is not in the experiment of a site.
 
 ### The WAN side of the edge
 
-The edge of a site is also a router of the WAN model (`wan/wan.yaml`). The
+The edge of a site is also a router of the WAN model (`topology/wan/wan.yaml`). The
 WAN generator (`tools/wangen`) writes its `bgp` block and its `config` list
 for the `wan` variant. There, one LAN with one host stands for the site.
 `site.py` takes the same block and list for the scenario of the site
@@ -250,37 +248,35 @@ network, and six such paths are open. These notes are not errors.
 
 ## What it does not check
 
-- It models only the `forward` filter. That filter is all that the
-  `vyatta.tmpl` of phenix renders. No filter applies to traffic to a router's
-  own address, and the tool reports that traffic as `local`. That traffic is
-  IKE, the routers' own syslog and NTP, and anything else on the routers'
-  addresses.
-- It does not test the flows among the hosts on the internet side (INET,
-  VENDOR, UTIL). No plant firewall is between those hosts.
-- It does not trace a flow through a tunnel from one site to a different
-  site. Each site is checked alone. A test compares the rules of a row at its
-  two sites (`tests/test_fleet_conduits.py`). The routes, NAT, and tunnels of
-  an edge are tested in `tools/wangen`, and they did not run on a router
-  with the networks of a site behind it.
-- It does not run VyOS, minimega, or any service. For the flows that send no
-  reply (syslog, IKE and ESP), it does only the static check. It examines the
-  WireGuard tunnel only through the configuration of the tunnel.
-- It does not model the router configuration that `cm-vyos-config.sh` applies
-  after boot. That configuration is drop logging and the syslog target, IKEv2,
-  the NTP source of fw-ot, and the IPsec match on the utility DNP3 rule.
+- It models the `forward` filter only, which is all phenix's `vyatta.tmpl`
+  renders. Traffic to a router's own address (IKE, the routers' own syslog and
+  NTP, anything on the routers' addresses) is unfiltered and reported as
+  `local`.
+- Flows among the internet-side hosts (INET, VENDOR, UTIL) are not swept: no
+  plant firewall is between them. Only their path to the NTP server is traced.
+- It does not trace a flow through a tunnel from one site to another: each site is
+  checked alone. A test compares the rules of a row at its two sites
+  (`tests/test_fleet_conduits.py`). `tools/wangen` tests the routes, the NAT, and the
+  tunnels of an edge, and they did not run on a router with the networks of a site
+  behind it.
+- It does not run VyOS, minimega, or any service. Flows that send no reply
+  (syslog, IKE and ESP) are checked statically only, and the WireGuard tunnel
+  is checked only through its configuration.
+- The router settings that `cm-vyos-config.sh` applies after boot (drop logging,
+  the syslog target, and the IPsec match on the utility DNP3 rule) are not modeled.
 
 ## Layout
 
 - `netcheck/plan.py`: the VLAN and node tables.
 - `netcheck/conduits.py`: the conduit matrix, SoH probes, and blocked paths.
-- `netcheck/model.py`: loads the YAML as `phenix workflow apply` does.
+- `netcheck/model.py`: loads the YAML like `phenix workflow apply`.
 - `netcheck/sim.py`: the packet-path simulator.
 - `netcheck/checks.py`: the checks. `netcheck/cli.py`: the command line.
-- `netcheck/reference.py`: the data that the checks compare a variant or a
-  site with.
+- `netcheck/reference.py`: the data that the checks compare a variant or a site with.
 - `netcheck/site.py`: the plan and the conduits of a site, derived.
 - `netcheck/sitegen.py`: the rulesets and the SoH tests of a site.
-- `tests/`: the committed files must pass. Each test breaks a copy of the
-  files and expects the finding. Examples of a break are a deleted rule, an
-  extra rule, a missing route, and a duplicate address. `test_sync.py` and
-  `test_services.py` cover `sync.py` and the BBMD service.
+- `netcheck/fleet.py`: the conduits between two sites.
+- `tests/`: the committed files must pass, and each test breaks a copy
+  (a deleted rule, an extra rule, a missing route, a duplicate address) and
+  expects the finding. `test_sync.py` and `test_services.py` cover `sync.py` and
+  the BBMD service.

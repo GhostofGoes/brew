@@ -2,11 +2,11 @@
 # Built from a noble mingui image (xubuntu) with phenix image build. This is the
 # stored form of an image config (what `phenix config get image/cm-ews` prints),
 # so the POSTBUILD_* scripts below are verbatim copies of the defaults that
-# `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL
-# script is specific to this image.
+# `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL_*
+# scripts are ours.
 #   phenix config create images/cm-ews.yml
 #   phenix image build -o <dir> -c -x cm-ews
-#   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-ews.qc2
+#   phenix image inject-miniexe /opt/minimega/bin/miniccc <dir>/cm-ews.qc2
 # inject-miniexe adds miniccc, which SoH, cc, and SCORCH need (DESIGN.md 15.7).
 
 apiVersion: phenix.sandia.gov/v1
@@ -67,6 +67,7 @@ spec:
   - zip
   release: noble
   script_order:
+  - INSTALL_UPDATES
   - POSTBUILD_GUI
   - POSTBUILD_NO_ROOT_PASSWD
   - POSTBUILD_PHENIX_HOSTNAME
@@ -83,19 +84,18 @@ spec:
       # asyncua, and xrdp for the vendor's Guacamole session. The topology injects the
       # vendor account setup (phenix-injects/ews/).
       export DEBIAN_FRONTEND=noninteractive
-      # Upstream built the assets of release 4.3.4 again on 2026-11-23, from its
-      # branch feature/DOPE-893-backport-v4.3.4. The tag did not move. Upstream
-      # publishes no signature and no checksum file. This value is the SHA-256 of
-      # the AppImage of that build (160,476,940 bytes), read on 2026-11-24.
-      OPENPLC_EDITOR_VERSION=4.3.4
-      OPENPLC_EDITOR_SHA256=27718205309d7fe91a01d7b6d6a075768b13bb76fbaf236b6275a59dc124cdd2
+      # 4.4.1 has Chromium 156 inside. 4.3.5 had 134, with many known holes of high
+      # severity.
+      OPENPLC_EDITOR_VERSION=4.4.1
+      OPENPLC_EDITOR_SHA256=7f1ea9a59bbba67e3eb317cb5d2bcaca117d1a32f79067a53b228fa9e80dc81d
       apt-get update
       apt-get install -y --no-install-recommends gnupg jq mbpoll polkitd python3 python3-pip python3-venv rsyslog tshark unzip wireshark xorgxrdp xrdp zip
       # pydantic 2 for the range's own scripts on this image (they run with the
       # system python3 -I): noble's python3-pydantic is 1.10, which lacks what they
       # import. noble enforces PEP 668, so pip is told to install into the system.
       # --ignore-installed: pip cannot remove a Debian-owned typing_extensions.
-      pip3 install --no-cache-dir --break-system-packages --ignore-installed "pydantic==2.11.7"
+      pip3 install --no-cache-dir --break-system-packages --ignore-installed "pydantic==2.14.4" \
+        "annotated-types==0.8.0" "pydantic-core==2.50.5" "typing-extensions==4.16.0" "typing-inspection==0.4.5"
       python3 -I -c 'import pydantic; assert pydantic.VERSION.startswith("2."), pydantic.VERSION'
 
       # Chromium. Ubuntu's chromium-browser is a snap, which cannot be installed
@@ -137,19 +137,52 @@ spec:
       cat > /etc/chromium.d/cm-range <<'EOF'
       export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --disable-gpu --disable-dev-shm-usage --password-store=basic --disable-features=Translate"
       EOF
+      # Xubuntu's own browser and mail program, firefox and thunderbird, are stubs on
+      # noble that ask for a snap the image does not have. They go, and Chromium takes
+      # their place behind the menu's Web Browser entry and every link. An xrdp session
+      # may read only /etc/xdg, so both copies of the Xfce default change.
+      apt-get purge -y firefox thunderbird
+      for name in x-www-browser gnome-www-browser; do
+        update-alternatives --install "/usr/bin/$name" "$name" /usr/bin/chromium 200
+      done
+      for helpers in /etc/xdg/xfce4/helpers.rc /etc/xdg/xdg-xubuntu/xfce4/helpers.rc; do
+        sed -i -e 's/^WebBrowser=.*/WebBrowser=chromium/' -e '/^MailReader=/d' "$helpers"
+        grep -q '^WebBrowser=chromium$' "$helpers"
+      done
+      test "$(readlink -f /usr/bin/x-www-browser)" = "$(readlink -f /usr/bin/chromium)"
 
-      # Engineering tools in one venv. BAC0 brings its own BACpypes3; asyncua has the
-      # OPC UA command line tools (uals, uaread, uawrite, uacall).
+      # Engineering tools in one venv. BAC0 does not pin its BACpypes3, so the image
+      # does; asyncua has the OPC UA command line tools (uals, uaread, uawrite, uacall).
+      # The constraints hold what these four bring with them, so that two builds get
+      # the same packages.
       python3 -m venv /opt/ews-venv
-      /opt/ews-venv/bin/pip install --no-cache-dir "BAC0==2026.7.25" "pymodbus==3.16.2" "asyncua==2.1.0"
+      cat > /tmp/constraints.txt <<'EOF'
+      aiosqlite==0.22.1
+      anyio==4.16.0
+      cffi==2.1.1
+      colorama==0.4.6
+      cryptography==51.0.1
+      idna==3.21
+      pycparser==3.12
+      python-dateutil==4.0.0
+      python-dotenv==1.2.4
+      pytz==2026.6
+      sortedcontainers==2.4.0
+      typing-extensions==4.16.0
+      tzdata==2026.6
+      EOF
+      /opt/ews-venv/bin/pip install --no-cache-dir -c /tmp/constraints.txt \
+        "BAC0==2026.7.25" "bacpypes3==0.1.1" "pymodbus==3.16.3" "asyncua==2.1.0"
+      rm -f /tmp/constraints.txt
       for tool in mbpoll tshark; do
         command -v "$tool"
       done
       install -d -m 0755 /usr/local/lib/cm-ews /etc/cherrymountain /opt/cherrymountain/ews/programs
 
-      # OpenPLC Editor: the Linux AppImage, unpacked so it needs no FUSE. Electron's
-      # sandbox needs a setuid helper, so the launcher passes --no-sandbox (the range
-      # desktops log in as root).
+      # OpenPLC Editor: the Linux AppImage, unpacked so it needs no FUSE. The launcher
+      # turns off Electron's sandbox (--no-sandbox): Electron refuses to start with it
+      # as root, the console's account, and for the technicians it needs a setuid
+      # helper, which the unpacked copy does not have.
       curl -fsSL -o /tmp/openplc-editor.AppImage "https://github.com/Autonomy-Logic/openplc-editor/releases/download/v$OPENPLC_EDITOR_VERSION/OpenPLC.Editor-$OPENPLC_EDITOR_VERSION.AppImage"
       echo "$OPENPLC_EDITOR_SHA256  /tmp/openplc-editor.AppImage" | sha256sum -c -
       chmod 0755 /tmp/openplc-editor.AppImage
@@ -157,11 +190,23 @@ spec:
       /tmp/openplc-editor.AppImage --appimage-extract > /dev/null
       mv /tmp/squashfs-root /opt/openplc-editor
       rm -f /tmp/openplc-editor.AppImage
+      # --appimage-extract makes every directory 0700 root, and the vendor's
+      # technicians have ordinary accounts.
+      chmod -R a+rX /opt/openplc-editor
+      # APPDIR tells AppRun its directory. The AppRun of 4.3.5 did not find it by itself:
+      # it looked for a file named --no-sandbox. The one of 4.4.1 does.
       cat > /usr/local/bin/openplc-editor <<'EOF'
       #!/bin/sh
+      export APPDIR=/opt/openplc-editor
       exec /opt/openplc-editor/AppRun --no-sandbox "$@"
       EOF
       chmod 0755 /usr/local/bin/openplc-editor
+      runuser -u nobody -- test -x /opt/openplc-editor/open-plc-editor
+      runuser -u nobody -- test -r /opt/openplc-editor/resources/app.asar
+      if ldd /opt/openplc-editor/open-plc-editor | grep 'not found'; then
+        echo "the OpenPLC Editor lacks a shared library" >&2
+        exit 1
+      fi
       cat > /usr/share/applications/openplc-editor.desktop <<'EOF'
       [Desktop Entry]
       Type=Application
@@ -191,7 +236,7 @@ spec:
       # because an agent must not be newer than its manager. The cherrymountain app's
       # 80-cm-wazuh-agent.sh points it at the manager and enrolls it at boot, so the
       # service stays disabled here.
-      WAZUH_VERSION=4.14.10-1
+      WAZUH_VERSION=4.14.11-1
       WAZUH_KEY_FINGERPRINT=0DCFCA5547B19D2A6099506096B3EE5F29111145
       install -d -m 0755 /etc/apt/keyrings
       curl -fsSL -o /etc/apt/keyrings/wazuh.asc https://packages.wazuh.com/key/GPG-KEY-WAZUH
@@ -276,6 +321,41 @@ spec:
       install -d -m 0755 /run/sshd
       ssh-keygen -A
       /usr/sbin/sshd -t
+    INSTALL_UPDATES: |
+      # --------------------------------------------- Ubuntu update pockets ---------------------------------------------
+      # The same script in every image config, and the first of script_order: it upgrades
+      # before another script edits a file that a package owns. debootstrap installs from
+      # one suite, the release pocket (April 2024), so add -updates and -security from the
+      # mirror that it wrote and upgrade from them. Each later apt-get in the build, the
+      # grub step of vmdb2 included, takes its packages from these pockets too.
+      export DEBIAN_FRONTEND=noninteractive
+      read -r kind mirror suite components < /etc/apt/sources.list
+      test "$kind" = deb
+      test "$suite" = "$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)"
+      test -n "$components"
+      cat > /etc/apt/sources.list.d/ubuntu.sources <<EOF
+      Types: deb
+      URIs: $mirror
+      Suites: $suite $suite-updates $suite-security
+      Components: $components
+      Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+      EOF
+      echo '# The Ubuntu sources are in /etc/apt/sources.list.d/ubuntu.sources' > /etc/apt/sources.list
+      apt-get update
+      # The kernel package depends on linux-firmware: 475 MB, and about 660 MB after an
+      # upgrade, for physical devices. A VM uses none of it, and this empty package of the
+      # update pocket takes its place.
+      apt-get install -y --no-install-recommends linux-firmware-minimal
+      apt-get dist-upgrade -y
+      # The upgrade puts the new kernel next to the one of the release pocket, and APT keeps
+      # the two newest kernels. Remove the old one, so that grub has one kernel to boot.
+      apt-get -o APT::Protect-Kernels=false autoremove --purge -y
+      test "$(find /boot -maxdepth 1 -name 'vmlinuz-*' | wc -l)" -eq 1
+      apt-get clean
+      # The grub step sees the disks of the build host. Without this, os-prober puts the
+      # host's system in the boot menu, and grub then shows that menu for 10 s at each boot.
+      install -d -m 0755 /etc/default/grub.d
+      echo GRUB_DISABLE_OS_PROBER=true > /etc/default/grub.d/90-cm-no-os-prober.cfg
     POSTBUILD_APT_CLEANUP: |
       # --------------------------------------------------- Cleanup ----------------------------------------------------
       apt clean || apt-get clean || echo "unable to clean apt cache"
@@ -324,6 +404,8 @@ spec:
       [Unit]
       Description=miniccc
       [Service]
+      User=root
+      Environment=HOME=/root
       ExecStart=/opt/minimega/bin/miniccc -v=false -serial /dev/virtio-ports/cc -logfile /var/log/miniccc.log
       [Install]
       WantedBy=multi-user.target
@@ -354,6 +436,9 @@ spec:
       EOF
       chmod +x /usr/local/bin/phenix-start.sh
       mkdir -p /etc/phenix/startup
+      # Ubuntu's grub waits 30 s after a boot that did not end well, which a VM reset looks like. Do not wait.
+      mkdir -p /etc/default/grub.d
+      echo 'GRUB_RECORDFAIL_TIMEOUT=0' > /etc/default/grub.d/phenix.cfg
     POSTBUILD_PHENIX_HOSTNAME: |
       # -------------------------------------------------- Hostname ----------------------------------------------------
       echo "phenix" > /etc/hostname

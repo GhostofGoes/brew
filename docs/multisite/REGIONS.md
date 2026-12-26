@@ -2,9 +2,11 @@
 
 > Status: this file is research for the `fleet` variant of
 > [PLANS.md](PLANS.md). We read the primary sources on 2026-11-23 unless a row
-> says otherwise. Nothing here is built. The company is notional, which
-> means that it does not exist. The places, the utilities, the prices, and the
-> rules are real, and each figure carries its source.
+> says otherwise. No value of this file that differs between the sites is in the
+> range yet: all four sites run with the elevation, the weather file, and the
+> tariff of `fr`. The company is notional, which means that it does not exist.
+> The places, the utilities, the prices, and the rules are real, and each figure
+> carries its source.
 >
 > Summary: the four sites are on Colorado's Front Range. They differ more by
 > their utilities and city rules than by their weather. `fr` and `ep` share
@@ -47,10 +49,11 @@
 - Sizes: the bills and the fees are for the plant of
   [DESIGN.md §3.1](../DESIGN.md#31-site-and-capacity) and
   [§7.2](../DESIGN.md#72-loads-notional-checked-against-54). That plant has a
-  peak of about 250 to 300 kW from a 200 kW electric boiler. Its load factor
-  is 14 to 17 %. The load factor is the average load divided by the peak
-  load. The plant uses roughly 1,000 to 1,700 gallons of water a day. `fc` is
-  smaller.
+  peak of about 200 to 220 kW, most of it from a 200 kW electric boiler. With
+  its solar array and its battery, the bill counts 170 kW. The load factor is
+  the average load divided by the peak load, and what the plant takes from the
+  utility has one of 13 %. The plant uses roughly 1,000 to 1,700 gallons of
+  water a day. `fc` is smaller.
 
 ## 2. The four places side by side
 
@@ -59,10 +62,10 @@
 | Stands for | Denver, the jurisdiction of [DESIGN.md](../DESIGN.md) | Aurora's east side, near I-70 and E-470 | Colorado Springs | Fort Collins, the old town |
 | County | Denver | Adams | El Paso | Larimer |
 | Elevation, and the temperature at which water boils | about 5,200 ft, and about 202 °F | 5,514 ft, and about 202 °F | 6,035 ft, and about 201 °F | 4,983 ft, and about 203 °F |
-| Weather file (TMY3) | Denver | Aurora Buckley Field (724695) | Colorado Springs (724660) | Fort Collins AWOS (724769) |
+| Weather file (TMY3) | Golden (724666), near Denver | Aurora Buckley Field (724695) | Colorado Springs (724660) | Fort Collins AWOS (724769) |
 | Electric utility, and who sets the rates | Xcel Energy, and the PUC | Xcel Energy, and the PUC | Colorado Springs Utilities, and the City Council as its board | Fort Collins Utilities, and the City Council, by ordinance |
 | Schedule | SV-SGT, the design's notional blend | SG | EIS | GS50 (E300) |
-| What the electric bill rewards | Low demand at every hour, and energy use outside the evening window. Demand is the highest power draw in a billing period | Low demand at every hour. The bill charges demand by time of day from the April after the site gets its meter | Low on-peak demand by the day (17:00 to 21:00), and a 68 % ratchet off-peak. A ratchet is a minimum billed demand that an earlier peak sets | A low load in PRPA's one peak hour of the month, and a 70 % ratchet |
+| What the electric bill rewards | Low demand at every hour, and energy use outside the weekday evening window (16:00 to 21:00 in summer, 17:00 to 21:00 in the other months). Demand is the highest power draw in a billing period | Low demand at every hour. The bill charges demand by time of day from the April after the site gets its meter | Low on-peak demand by the day (17:00 to 21:00), and a 68 % ratchet off-peak. A ratchet is a minimum billed demand that an earlier peak sets | A low load in PRPA's one peak hour of the month, and a 70 % ratchet |
 | Water | Denver Water | Aurora Water: an allocation, and a higher price above it. Stage 1 drought since 2026-04-06 | CSU. Shortage preparation since 2026-03-18. Cuts in indoor industrial use at Stages III and IV | FCU: an annual allotment, and $15.59 per 1,000 gal above it. A voluntary Watch since 2026-05-01 |
 | Sewer and pretreatment | Metro Water Recovery, which prohibits a pH under 5.0 | Aurora's sewers, with Metro's treatment and rules. The winter quarter sets the bill | CSU, which prohibits a pH under 5.5 and requires a recorder | The city's own, with enforceable brewery practices |
 | Fire authority, and bulk CO₂ shutoff | Denver Fire Department, at 30,000 ppm | Aurora Fire Rescue, none required | Colorado Springs Fire Department, at 5,000 ppm or loss of power | Poudre Fire Authority, none required (the 2024 IFC as written) |
@@ -79,26 +82,24 @@ The flagship stays the same as in [DESIGN.md](../DESIGN.md). Denver stands for
 its jurisdiction. That jurisdiction has Xcel Energy for electricity, Denver
 Water, and Metro Water Recovery for treatment and pretreatment. It also has
 the Denver Fire Department's CO₂ policy and Energize Denver
-([DESIGN.md §7.4](../DESIGN.md#74-utility-tariff-from-open-data),
+([DESIGN.md §7.4](../DESIGN.md#74-utility-tariff-from-public-rates),
 [§18A](../DESIGN.md#18a-regulatory-and-standards-context)).
 
-The regional research adds two things:
+The regional research adds two things, and the tariff of DESIGN.md §7.4 has both
+since December 2026:
 
 - `ep` has the same electric utility. Xcel's rates summary of 2026-10-19
   gives the flat demand charge of Schedule SG for generation and
   transmission. With riders, the charge is $26.63 per kW in summer and $19.45
   in winter. Without riders, it is $15.14 and $9.11 [EP1], [EP2]. A rider is
   a charge that the utility adds to the base rate. The notional tariff SV-SGT
-  of DESIGN.md §7.4 charges $27.14 and $19.79, which is close to the totals
-  with riders. But §7.4 says that its values are "without riders or
-  adjustments". One of the two statements is wrong. It is possible that URDB
-  records the totals. Before you reuse the tariff, compare it with the URDB
-  record.
+  charges the totals with riders. When this research began, it had the values of
+  an older record, and called them values without riders.
 - The time-of-day window moved. Xcel charges SG's demand by time of day from
   16:00 to 21:00 in summer and 17:00 to 21:00 in winter (sheet 43B, from
-  2025-11-01) [EP2]. SV-SGT uses 17:00 to 21:00 all year, which comes from
-  the small-commercial SG-TOU. A brew day that ends its boils by 15:30 is
-  outside both windows.
+  2025-11-01) [EP2]. SV-SGT has the same hours for its energy price, from
+  Schedule SG-TOU. The boils of a double-brew day end by about 15:45, which is
+  before both windows.
 
 ## 4. `ep`: Eastern Plains, near Aurora
 
@@ -147,12 +148,13 @@ Schedule SG (Secondary General) [EP1], [EP2]:
 - The other schedules are closed to this plant. SGL excludes net-metered
   customers, who get credit for the power that they export. The SG-TOU pilot,
   SPVTOU, and SG-CPP each need a load factor of 30 % (sheets 44, 45, 49A,
-  51). This plant's load factor is 14 to 17 %.
+  51). This plant's load factor is 13 %.
 - For the range: `ep` uses the notional tariff of
-  [DESIGN.md §7.4](../DESIGN.md#74-utility-tariff-from-open-data), which
+  [DESIGN.md §7.4](../DESIGN.md#74-utility-tariff-from-public-rates), which
   comes from this utility's schedules. The real SG differs from it in two
-  ways that matter. Energy costs less than 4 cents a kilowatt-hour, and the
-  summer window opens an hour earlier.
+  ways that matter. Energy costs less than 4 cents a kilowatt-hour at every
+  hour. And after the move to demand by time of day, only the demand in the
+  window counts for generation and transmission.
 
 If the parcel is in CORE's territory, everything here changes. The schedule
 becomes Large Power Service at $165.00 a month, $17.50 per kW, and $0.07224
@@ -310,15 +312,16 @@ optional schedule, and it is on tariff sheet 7.1 [CS2].
 | EIS-P, the option | A lower demand charge ($0.3485 a kW-day in winter, $0.3777 in summer), and energy by period ($0.0098 to $0.1566/kWh). Critical-peak events cost $0.5849/kWh, with at most 15 a year | higher by 6 % | 2.8, 3.2 |
 
 - On-peak is 17:00 to 21:00 on weekdays, all year, without six holidays
-  (sheets 3.1 and 3.2). That is the window of the Front Range tariff, so the
-  brew day that ends its boils by 15:30 fits here too.
+  (sheets 3.1 and 3.2). That is the winter window of the Front Range tariff.
+  The boils of a double-brew day end by about 15:45, so they fit here too.
 - Demand is the greatest 15-minute load, raised by 1 % for each 1 % of
   power factor under 95 %. Off-peak billing demand is the greater of the
   off-peak maximum or 68 % of the twelve-month maximum, less the on-peak
   billing demand (sheet 3). The site pays for one bad brew day all year.
-- The bill is nearly all demand. At a 300 kW peak in a 30-day month, EIS
-  demand is about $7,900 when the boiler runs on-peak. It is about $6,100
-  when the site holds on-peak demand to 100 kW (computed from the sheet).
+- The bill is nearly all demand. `cs` has no solar array and no battery. At a
+  220 kW peak in a 30-day month, EIS demand is about $5,800 when the boiler
+  runs on-peak. It is about $4,700 when the site holds on-peak demand to 100 kW
+  (computed from the sheet).
 - Base rates rise in 2027 by 6.5 % for electricity and water, 9 % for
   wastewater, and 4 % for gas. The rises are part of a five-year rate case
   that is already adopted [CS22].
@@ -406,7 +409,9 @@ treatment plant controls strength.
 | Sales tax | 8.20 % combined | [CS36] |
 
 The CO₂ shutoff is the rule that changes a setpoint. Denver's policy shuts
-the bulk supply at 30,000 ppm, and `plc-utilities` does that at `fr`.
+the bulk supply at 30,000 ppm. At `fr`, a relay of the gas-detection controller
+closes the valve at that point, and `plc-utilities` latches the shutoff
+([DESIGN.md §6.7](../DESIGN.md#67-cellar-co2-life-safety-interlock)).
 Colorado Springs asks for the shutoff at 5,000 ppm. Aurora and Fort Collins
 ask for none ([6.6](#66-fire-building-and-energy-rules)).
 
@@ -439,9 +444,10 @@ from Xcel Energy [FC19], [FC36].
 | Old town | A review under the Old Town Historic District design standards applies to exterior changes. For this reason, a designer places rooftop chillers and condensers early | [FC34], from a search excerpt |
 
 The point is a sample in the old town, not a surveyed site. This document
-takes the peak load of a pub as 150 to 250 kW. That is smaller than the plant
-of [DESIGN.md §7.2](../DESIGN.md#72-loads-notional-checked-against-54), with
-the same 200 kW boiler.
+takes the peak load of a pub as 150 to 250 kW. The plant of
+[DESIGN.md §7.2](../DESIGN.md#72-loads-notional-checked-against-54), with the
+same 200 kW boiler, has a peak of about 200 to 220 kW, so the upper end is high
+for a pub.
 
 ### 6.2 Electricity
 
@@ -925,7 +931,7 @@ network, or the company, and so they belong in the range.
 
 | # | Difference | `fr` | `ep` | `cs` | `fc` | What the range does with it |
 |---|---|---|---|---|---|---|
-| R1 | Bulk CO₂ shutoff | Fail-closed at 30,000 ppm (Denver's policy) | Not required (the 2021 IFC as written) | At 5,000 ppm, or on loss of power (the city's amendment) | Not required: the 2024 IFC as written, with no local amendment. This is an estimate of low reliability, because the research did not read PFA's own guide ([6.8](#68-not-verified)) | The shutoff point becomes a configuration value of each site, not a constant in `plc-utilities`. The generator writes the value. `ep` and `fc` keep the company's standard, which is the 30,000 ppm of `fr`. A company applies one standard where the code asks for less, and 30,000 ppm is also the room alarm of the code. At `cs`, the shutoff trips at the first alarm tier, so a CO₂ alarm there stops carbonation and the draft system at once |
+| R1 | Bulk CO₂ shutoff | Fail-closed at 30,000 ppm (Denver's policy) | Not required (the 2021 IFC as written) | At 5,000 ppm, or on loss of power (the city's amendment) | Not required: the 2024 IFC as written, with no local amendment. This is an estimate of low reliability, because the research did not read PFA's own guide ([6.8](#68-not-verified)) | The shutoff point becomes a configuration value of each site. Today it is a constant of the building federate, where the detection panel is (`CO2_TIERS` in `building.py`), and a limit of the alarms in `plant.yaml`. The generator writes the value. `ep` and `fc` keep the company's standard, which is the 30,000 ppm of `fr`. A company applies one standard where the code asks for less, and 30,000 ppm is also the room alarm of the code. At `cs`, the shutoff trips at the first alarm tier, so a CO₂ alarm there stops carbonation and the draft system at once |
 | R2 | What the electric bill rewards | SV-SGT: demand at all hours, energy by time of day | Xcel SG: demand at all hours, and by time of day from the April after Xcel fits the meter | CSU EIS: almost all demand, by the day. A 68 % ratchet on off-peak demand | FCU E300: the load of the pub in the one peak hour of the month for PRPA, at $15.72 to $19.18 per kW. FCU flags the hour by email and an OpenADR signal. Energy at one price at every hour. A 70 % ratchet on facility demand | The tariff becomes a configuration value of the power federate (one program of the co-simulation) of each site. Only `fr` and `ep` have a power area, so the range simulates only their bills. At `cs` and `fc`, the tariff is documentation until the design adds a revenue meter. At `fc`, the peak-hour signal is the one utility message that can reach the plant. An OpenADR client that holds the boiler off is a new flow from the internet into the pub. The design leaves that client for later |
 | R3 | A utility link for the DER (distributed energy resource) | DNP3 over IPsec (the design's teaching device) | The same. Xcel "may require" monitoring at this size | None: CSU asks for telemetry only from 500 kW, and the site has no generation | None | Unchanged. The link stays at `fr` and `ep`. The documents say that it is an assumption at this size, not a rule |
 | R4 | Water in a shortage | Denver Water (this document did not research it) | Stage 1 since 2026-04-06. The utility "may require" large non-recoverable users to cut use. An allocation, and a higher price above it | A "preparation" stage since 2026-03-18. At Stage III, the utility sets a cut in indoor industrial use. At Stage IV, the cut is up to 20 % | An annual allotment and $15.59 per 1,000 gal above it. A voluntary Watch since 2026-05-01, and Levels II and III raise rates | A scenario event: the utility orders a cut, and the plant must show its water use and what it deferred. The utilities federate already counts water. The KPIs (key performance indicators) gain one for use against allocation |
@@ -939,12 +945,13 @@ reporting rule of Fort Collins can cover a site of this size, and it asks for
 an annual report, not a limit. The items are here for whoever writes the
 backstory of an exercise.
 
-The weather: the federation of each site takes its own weather file and
-elevation ([PLANS.md §4.7](PLANS.md#47-simulation)). `fr` takes Denver's
-TMY3 file. `ep` takes Aurora Buckley Field (724695) or Denver International
-(725650). `cs` takes Colorado Springs (724660), and `fc` takes Fort Collins
-AWOS (724769). Water boils between about 201 °F at `cs` and 203 °F at `fc`.
-So the pressure constant of the kettle model changes by less than a degree.
+The weather: the federation of each site is to take its own weather file and
+elevation ([PLANS.md §4.7](PLANS.md#47-simulation)). Today all four have those of
+`fr`, whose TMY3 file is Golden's (724666). `ep` takes Aurora Buckley Field
+(724695) or Denver International (725650). `cs` takes Colorado Springs (724660),
+and `fc` takes Fort Collins AWOS (724769). Water boils between about 201 °F at
+`cs` and 203 °F at `fc`. So the pressure constant of the kettle model changes by
+less than a degree.
 
 ## 9. References
 

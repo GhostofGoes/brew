@@ -38,8 +38,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 import textwrap
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -77,6 +79,10 @@ __all__ = [
 ]
 
 FUXA_PROJECT_VERSION: str = "1.01"
+#: FUXA's user groups, as the bits of a permission (client/src/app/_models/user.ts).
+#: cm-fuxa-provision puts the operator account in the Operator group.
+OPERATOR_GROUP: int = 2
+ADMIN_GROUP: int = 128
 PROJECT_NAME: str = "cherrymountain-ci"
 FERMENTERS: tuple[str, ...] = ("FV101", "FV102", "FV103", "FV104")
 
@@ -139,14 +145,23 @@ def convert_tag(tag: PlantTag) -> FuxaTag:
     )
 
 
+def modbus_property(dev: PlantDevice) -> dict[str, Any]:
+    """The connection of a Modbus TCP device. FUXA sends a write while its poll waits
+    for a reply, unless ``socketReuse`` is "ReuseSerial": then one waits for the other.
+    OpenPLC's Modbus server loses one of two requests that arrive together, so a
+    setpoint or a command of the operator could get lost."""
+    return dev.property | {
+        "port": str(dev.property.get("port", 502)),
+        "slaveid": str(dev.property.get("slaveid", 1)),
+        "socketReuse": "ReuseSerial",
+    }
+
+
 def convert_device(dev: PlantDevice) -> FuxaDevice:
-    props: dict[str, Any] = dict(dev.property)
-    props["port"] = str(props.get("port", 502))
-    props["slaveid"] = str(props.get("slaveid", 1))
     return FuxaDevice(
         id=uid("d_", dev.name),
         name=dev.name,
-        property=props,
+        property=modbus_property(dev),
         type=dev.type,
         polling=dev.polling,
         tags={t.id: convert_tag(t) for t in dev.tags},
@@ -310,12 +325,18 @@ def build_alarm(alarm: PlantAlarm) -> dict[str, Any]:
 
     The PLC applies the alarm on-delay (alarms.json ``delay_s``), so FUXA's own
     delay is 0 and it only samples the bit once a second.
+
+    ``permission`` keeps the guest (whoever opened /home without signing in) from
+    acknowledging: its low byte names the groups that may acknowledge an alarm, its
+    high byte those that may see it, and an empty byte means anyone
+    (server/runtime/index.js ``checkPermission``). So everyone sees the alarm, and the
+    operator and the administrator acknowledge it.
     """
     unit: str = alarm.name.split(".")[1]  # FV101
     group: str = f"FV-{unit[2:]}"
     return {
         "name": alarm.name,
-        "property": {"variableId": alarm.fuxa_tag_id},
+        "property": {"variableId": alarm.fuxa_tag_id, "permission": OPERATOR_GROUP},
         "highhigh": sub_property(alarm.fuxa_severity, "highhigh", alarm.text, group),
         "high": sub_property(alarm.fuxa_severity, "high", alarm.text, group),
         "low": sub_property(alarm.fuxa_severity, "low", alarm.text, group),
@@ -330,7 +351,8 @@ def build_alarm(alarm: PlantAlarm) -> dict[str, Any]:
 
 class ServerTag(BaseModel):
     """A tag of FUXA's own ``FuxaServer`` device (``type`` ``number`` or
-    ``string``, set by the batch engine script or the Batch view)."""
+    ``string``): set by the batch engine script or the Batch view, or by FUXA with
+    the connection status of a device (``sysType`` and ``memaddress``)."""
 
     id: str
     name: str
@@ -338,11 +360,14 @@ class ServerTag(BaseModel):
     type: Literal["number", "string"]
     init: str
     description: str
+    memaddress: str | None = None
+    sysType: int | None = None
     daq: TagDaq
 
 
 class ServerDevice(BaseModel):
-    """The ``FuxaServer`` device, with the batch engine's tags."""
+    """The ``FuxaServer`` device, with the connection status tags and the batch
+    engine's tags."""
 
     id: str
     name: str
@@ -351,6 +376,43 @@ class ServerDevice(BaseModel):
     property: dict[str, Any]
     polling: int
     tags: dict[str, ServerTag]
+
+
+#: ``TagSystemTypeEnum.deviceConnectionStatus`` (server/runtime/devices/fuxaserver).
+CONNECTION_STATUS: int = 1
+FUXA_SERVER_ID: str = "0"
+
+
+def connection_tags(devices: Iterable[FuxaDevice]) -> list[ServerTag]:
+    """One tag per device that FUXA keeps at the device's connection status: 0 off,
+    3 late, 5 on (server/runtime/devices/device.js ``ConnectionStatusEnum``), as FUXA's
+    editor makes them. cm-fuxa-provision reads them to see that the runtime polls."""
+    return [
+        ServerTag(
+            id=uid("t_", f"fuxa-server/{d.name}/connection"),
+            name=f"{d.name} Connection Status",
+            label=f"{d.name} Connection Status",
+            type="number",
+            init="",
+            description=f"FUXA's connection to {d.name} (0 off, 3 late, 5 on)",
+            memaddress=d.id,
+            sysType=CONNECTION_STATUS,
+            daq=TagDaq(enabled=False),
+        )
+        for d in devices
+    ]
+
+
+def server_device(tags: Iterable[ServerTag]) -> ServerDevice:
+    return ServerDevice(
+        id=FUXA_SERVER_ID,
+        name="FUXA Server",
+        enabled=True,
+        type="FuxaServer",
+        property={},
+        polling=1000,
+        tags={t.id: t for t in tags},
+    )
 
 
 class Project(BaseModel):
@@ -414,19 +476,24 @@ VIEW_BAND_GAP: int = 30
 VIEW_VALUE_X: int = 316
 VIEW_LAMP_X: int = 300
 VIEW_INPUT_X: int = 326
-#: Longest label, in characters, beside a value with no unit or a lamp.
+#: Longest label, in characters, beside a value with no unit, and beside a lamp.
 VIEW_LABEL_CHARS: int = 42
+VIEW_LAMP_LABEL_CHARS: int = 48
 
 
 def view_label(tag: PlantTag) -> str:
     """A tag's label, cut to what fits in front of its value: a value with a long
-    unit ("30.0 bottles/min") reaches further left than a bare number. The cut
-    is between words (a word cut short reads as a misspelling)."""
-    room: int = VIEW_LABEL_CHARS
+    unit ("30.0 bottles/min") reaches further left than a bare number. A remark in
+    parentheses, or behind a colon, goes first. After that the cut is between words (a
+    word cut short reads as a misspelling)."""
+    room: int = VIEW_LABEL_CHARS if is_analog(tag) else VIEW_LAMP_LABEL_CHARS
     if is_analog(tag) and tag.units:
         # 12 px label text is about 6.2 px a character, 14 px value text about 7.5
         room = min(room, int((VIEW_VALUE_X - 8 - 7.5 * (7 + len(tag.units))) / 6.2))
-    return textwrap.shorten(tag.label, room, placeholder=" ...")
+    label: str = tag.label
+    if len(label) > room:
+        label = re.split(r" \(|: ", label, maxsplit=1)[0]
+    return textwrap.shorten(label, room, placeholder=" ...")
 
 
 def s7_address(plc_iec: str) -> tuple[str, str]:
@@ -454,10 +521,19 @@ def linear_scale(divisor: int | None) -> dict[str, Any] | None:
     return {"mode": "linear", "rawLow": 0, "rawHigh": divisor, "scaledLow": 0, "scaledHigh": 1}
 
 
+#: The count attributes of a PackML machine. FUXA stores them: the historian's three-year
+#: records bucket is a copy of what FUXA stored (DESIGN.md 12.4), and the packaging counts
+#: are in it (``historian.recordsTags`` of the cherrymountain app).
+COUNT_ATTRS: tuple[str, ...] = (".PACKML.PROCESSED", ".PACKML.DEFECTIVE")
+
+
 def convert_plant_tag(dev: PlantDevice, tag: PlantTag, trended: frozenset[str] = frozenset()) -> FuxaTag:
     """A FUXA tag for any device type of the full and lite tag lists. FUXA stores
-    the analog process values, and any other tag a trend draws (``trended``, by id)."""
-    daq: bool = (tag.name.endswith(".PV") and is_analog(tag)) or tag.id in trended
+    the analog process values, the packaging counts, and any other tag a trend draws
+    (``trended``, by id)."""
+    daq: bool = (
+        (tag.name.endswith(".PV") and is_analog(tag)) or tag.name.endswith(COUNT_ATTRS) or tag.id in trended
+    )
     tag_type: str = tag.type
     memaddress: str | None = tag.memaddress
     by_driver: bool = dev.type == "ModbusTCP"
@@ -493,14 +569,10 @@ def convert_plant_tag(dev: PlantDevice, tag: PlantTag, trended: frozenset[str] =
 
 
 def convert_plant_device(dev: PlantDevice, trended: frozenset[str] = frozenset()) -> FuxaDevice:
-    props: dict[str, Any] = dict(dev.property)
-    if dev.type == "ModbusTCP":
-        props["port"] = str(props.get("port", 502))
-        props["slaveid"] = str(props.get("slaveid", 1))
     return FuxaDevice(
         id=uid("d_", dev.name),
         name=dev.name,
-        property=props,
+        property=modbus_property(dev) if dev.type == "ModbusTCP" else dict(dev.property),
         type=dev.type,
         polling=dev.polling,
         tags={t.id: convert_plant_tag(dev, t, trended) for t in dev.tags},
@@ -535,6 +607,13 @@ def view_name(dev: PlantDevice) -> str:
     return AREA_VIEWS[area]
 
 
+def whole_units_only(dev: PlantDevice, tag: PlantTag) -> bool:
+    """True for a setpoint whose decimals FUXA loses: its OPC UA driver makes a
+    written value an integer before it applies the scale (devices/opcua/index.js
+    ``setValue``), and an input box has no setting that refuses decimals."""
+    return dev.type == "OPCUA" and tag.access == "read-write" and (tag.divisor or 1) > 1
+
+
 def build_device_view(
     dev: PlantDevice, tags: dict[str, PlantTag], taken: frozenset[str] = frozenset()
 ) -> dict[str, Any]:
@@ -558,6 +637,9 @@ def build_device_view(
         title = f"{title} points"
     vb: ViewBuilder = ViewBuilder(tags, width=width, height=height)
     vb.text(LEFT, 28, f"{title}: {dev.name}", size=18, bold=True)
+    if any(whole_units_only(dev, t) for t in shown):
+        vb.text(LEFT, 46, "Enter a temperature setpoint in whole degrees: FUXA drops the decimals it writes to this PLC.",
+                size=11)
     for i, tag in enumerate(shown):
         column: int = i // VIEW_ROWS
         x0: int = LEFT + (column % VIEW_COLUMNS) * VIEW_COLUMN
@@ -626,7 +708,9 @@ def build_plant_alarm(alarm: PlantAlarm) -> dict[str, Any]:
     high and highhigh from the limit up, low and lowlow from it down, state at
     the limit. A PLC alarm bit carries its own on-delay, so FUXA adds none; an
     alarm FUXA evaluates has no PLC behind it, so FUXA applies the rationalized
-    on-delay (``timedelay``, in seconds). FUXA has no deadband."""
+    on-delay (``timedelay``, in seconds). A FUXA alarm has no deadband, so the one in
+    ``alarms.json`` is not applied to these. A FUXA tag can have one, but it would step
+    the displayed value and hold back the alarm by up to its size."""
     group: str = ".".join(alarm.name.split(".")[:2])
     built: dict[str, Any] = build_alarm(alarm)
     for level in ("highhigh", "high", "low", "info"):
@@ -654,7 +738,6 @@ BATCH_SCRIPT_NAME: str = "cmBatchEngine"
 BATCH_RECIPE_CODE: str = "FOP"
 #: The tag that tells the builder the brewhouse PLC (and so the engine) is there.
 BATCH_PLC_STATE_TAG: str = "BH.BATCH.XS01.STATE"
-FUXA_SERVER_ID: str = "0"
 #: What the strike liquor loses to the pipe and the tun between the HLT and the
 #: grist (K). The simulation takes the same from the liquor
 #: (sim/cherrymountain_sim/brewhouse.py, STRIKE_LOSS_K), and a test holds the two equal.
@@ -675,12 +758,22 @@ class BatchTiming(BaseModel):
     #: PLC to answer a Start, Hold, Restart, Abort, or Reset.
     prep_s: int = 30
     handshake_s: int = 30
-    #: Repeat a command the PLC did not take after this long.
+    #: Repeat a command the PLC did not take after this long, and take withdrawn
+    #: requests off the queue after this long (the requests may arrive after them).
     retry_s: int = 6
-    #: No answer from the PLC for this long holds a running batch.
+    #: FUXA has a changed state tag on its disk within this long: its own device is
+    #: polled every second, and server/runtime/storage/sqlite/currentstorage.js
+    #: writes every 5 s (and not when FUXA stops).
+    store_s: int = 8
+    #: No answer from the PLC for this long holds a running batch. The time starts
+    #: when FUXA drops the tag values: at once when the connection closes, but only
+    #: 40 to 60 s after a PLC that goes silent (the OPC UA session has to time out).
     comms_s: int = 60
     #: A start that is refused this long raises its alarm.
     refuse_grace_s: int = 10
+    #: A phase that has stood without power for this long in all, in one outage or in
+    #: several, is held with an alarm. Up to it, its time limit moves by the time it stood.
+    dark_max_s: int = 2 * 3600
     #: A knockout waiting this long for a fermenter raises its alarm.
     nofv_alarm_s: int = 600
     #: A fermenter reserved for a brew day stays reserved this long.
@@ -691,6 +784,9 @@ class BatchTiming(BaseModel):
     max_queue: int = 16
     #: More new panel requests than this means the counter restarted.
     max_pending: int = 64
+    #: A panel counter that reads 0 restarted only if it does so for this long: a
+    #: RIO or a PLC that has just started also shows 0, until its first good read.
+    counter_zero_s: int = 60
     #: Consecutive failed runs of the script that raise its alarm.
     error_alarm: int = 3
 
@@ -793,6 +889,7 @@ def _batch_tags() -> tuple[BatchTag, ...]:
         num("completed", "COMPLETED", "Brews completed", True, True),
         num("queue", "QUEUE", "Brews queued", True, True),
         num("handled", "REQUESTS_HANDLED", "Panel requests the engine has taken (16-bit counter)", True),
+        num("withdrawn_handled", "WITHDRAWN_HANDLED", "Withdrawn requests the engine has taken off its queue (16-bit counter)", True),
         num("fv", "FV", "Fermenter reserved for the brew day (1 to 4, 0 none)", True, True),
         num("fv_brews", "FV_BREWS", "Brews knocked out into the reserved fermenter", True),
         num("hold_req", "HOLD_REQUEST", "A Hold waits for a safe point", True),
@@ -800,7 +897,9 @@ def _batch_tags() -> tuple[BatchTag, ...]:
         num("t_phase", "T_PHASE", "Phase start (Unix s)", True),
         num("t_step", "T_STEP", "Step start (Unix s)", True),
         num("t_fv", "T_FV", "First knockout into the reserved fermenter (Unix s)", True),
-        num("alm_timeout", "ALM_TIMEOUT", "Alarm: a phase timed out and the batch is held", True, True),
+        num("dark_s", "DARK_S", "Time the phase has stood without power (s)", True, True),
+        num("t_dark", "T_DARK", "Last second without power (Unix s, 0 with power)", True),
+        num("alm_timeout", "ALM_TIMEOUT", "Alarm: a phase timed out, or stood without power for too long, and the batch is held", True, True),
         num("alm_plc", "ALM_PLC", "Alarm: the brewhouse PLC did not answer, lost, or aborted the phase", True, True),
         num("alm_refused", "ALM_REFUSED", "Alarm: a batch start was refused", True, True),
         num("alm_nofv", "ALM_NOFV", "Alarm: no fermenter is ready for knockout", True, True),
@@ -831,18 +930,24 @@ BATCH_PLANT_TAGS: dict[str, str] = {
     "plc_batch": "BH.BATCH.XI01.BATCH",
     "requests": "BH.BATCH.XI02.REQUESTS",
     "plc_accepted": "BH.BATCH.XC02.ACCEPTED",
+    "withdrawn": "BH.BATCH.XI04.WITHDRAWN",
     "lock_mlt": "BH.ENTRY.XS01.LOCKED",
     "lock_ktl": "BH.ENTRY.XS02.LOCKED",
     "sp_hlt": "BH.HLT.TT01.SP",
     "sp_mlt": "BH.MLT.TT01.SP",
     "sp_ko": "BH.KO.TT02.SP",
+    "service": "PWR.DMD.XS08.SERVICE",
+    "shed": "PWR.DMD.XS02.SHED",
+    "ko_sel": "CEL.KO.XC01.SEL",
 }
+#: What tells the engine of an outage. A plant with no power PLC has neither tag.
+BATCH_POWER_KEYS: tuple[str, ...] = ("service", "shed")
 #: What the cellar PLC reports of each fermenter: the extract meter (0 when empty),
-#: the entry lockout, and the CIP permit (withdrawn during entry).
+#: whether it may take wort, and the limit switch of its knockout inlet.
 BATCH_FV_TAGS: dict[str, str] = {
     "fv{n}_extract": "CEL.FV10{n}.DT01.PV",
-    "fv{n}_lock": "CEL.ENTRY.XS0{n}.LOCKED",
-    "fv{n}_cip": "CEL.ENTRY.XS1{n}.CIP_OK",
+    "fv{n}_ready": "CEL.KO.XS0{n}.READY",
+    "fv{n}_open": "CEL.KO.ZSO0{n}.PV",
 }
 
 
@@ -969,10 +1074,13 @@ def batch_sequence(recipe: BatchRecipe) -> list[SequenceStep]:
     return runs
 
 
-def batch_names() -> dict[str, str]:
+def batch_names(tags: Collection[str]) -> dict[str, str]:
     """Every tag the engine touches, by its own name for it: the PLC and cellar
-    tags and the FUXA Server tags."""
+    tags and the FUXA Server tags. ``tags`` are the names in the host's tag list."""
     names: dict[str, str] = dict(BATCH_PLANT_TAGS)
+    if not {names[key] for key in BATCH_POWER_KEYS} & set(tags):
+        for key in BATCH_POWER_KEYS:
+            del names[key]
     for n in range(1, FERMENTER_COUNT + 1):
         for key, name in BATCH_FV_TAGS.items():
             names[key.format(n=n)] = name.format(n=n)
@@ -984,33 +1092,39 @@ def batch_names() -> dict[str, str]:
     return names
 
 
-def batch_config(recipe: BatchRecipe) -> dict[str, Any]:
+def batch_config(recipe: BatchRecipe, tags: Collection[str]) -> dict[str, Any]:
     """The data the engine script is built with."""
     return {
         "recipe": recipe.model_dump(),
         "timing": BatchTiming().model_dump(),
         "fermenters": FERMENTER_COUNT,
         "sequence": [s.model_dump() for s in batch_sequence(recipe)],
-        "names": batch_names(),
+        "names": batch_names(tags),
     }
 
 
-def batch_script(recipe: BatchRecipe) -> dict[str, Any]:
+def batch_script(recipe: BatchRecipe, tags: Collection[str]) -> dict[str, Any]:
     """The engine as a FUXA server script: run every second by FUXA's scheduler
-    (``scheduling.mode`` ``interval``, in seconds)."""
+    (``scheduling.mode`` ``interval``, in seconds). FUXA looks once a second and
+    runs a script when *more* than its interval has passed, so an interval of 1
+    skips about every second look: half a second runs it at each one.
+    FUXA lets any client, signed in or not, run a script that has no ``permission``
+    (POST /api/runscript) and read any tag in its name, so this one names the
+    Administrator group. The scheduler does not ask for a permission."""
     source: str = BATCH_ENGINE_JS.read_text(encoding="utf-8")
     marker: str = "const CFG = __CFG__;"
     if source.count(marker) != 1:
         raise SystemExit(f"{BATCH_ENGINE_JS.name} must hold {marker!r} exactly once")
-    config: str = json.dumps(batch_config(recipe), indent=1, sort_keys=True)
+    config: str = json.dumps(batch_config(recipe, tags), indent=1, sort_keys=True)
     return {
         "id": uid("s_", BATCH_SCRIPT_NAME),
         "name": BATCH_SCRIPT_NAME,
         "code": source.replace(marker, f"const CFG = {config};"),
         "sync": False,
         "parameters": [],
-        "scheduling": {"mode": "interval", "interval": 1},
+        "scheduling": {"mode": "interval", "interval": 0.5},
         "mode": "SERVER",
+        "permission": ADMIN_GROUP,
     }
 
 
@@ -1019,44 +1133,52 @@ def batch_tag_ids() -> dict[str, str]:
     return {t.name: uid("t_", f"fuxa-server/{t.name}") for t in BATCH_TAGS}
 
 
-def batch_server_device(recipe: BatchRecipe) -> ServerDevice:
-    """The ``FuxaServer`` device with the engine's tags. Restored tags keep the
+def batch_server_tags(recipe: BatchRecipe) -> list[ServerTag]:
+    """The engine's tags on the ``FuxaServer`` device. Restored tags keep the
     batch state across a FUXA restart (FUXA stores them as current values);
     historian tags also go to the DAQ store."""
     ids: dict[str, str] = batch_tag_ids()
-    tags: dict[str, ServerTag] = {}
-    for t in BATCH_TAGS:
-        init: str = recipe.name if t.key == "recipe" else ("0" if t.kind == "number" else "")
-        tags[ids[t.name]] = ServerTag(
+    return [
+        ServerTag(
             id=ids[t.name],
             name=t.name,
             label=t.label,
             type=t.kind,
-            init=init,
+            init=recipe.name if t.key == "recipe" else ("0" if t.kind == "number" else ""),
             description=t.label,
             daq=TagDaq(enabled=t.historian, changed=t.historian, interval=60, restored=t.persist),
         )
-    return ServerDevice(
-        id=FUXA_SERVER_ID,
-        name="FUXA Server",
-        enabled=True,
-        type="FuxaServer",
-        property={},
-        polling=1000,
-        tags=tags,
-    )
+        for t in BATCH_TAGS
+    ]
 
 
 #: The engine's own alarms: (tag key, FUXA severity, text). ISA-18.2 priority:
 #: High for what holds a batch, Medium for wort waiting, Low for a refused start.
 #: ``{plc}`` is the brewhouse PLC, by its name at this plant.
 BATCH_ALARMS: tuple[tuple[str, str, str], ...] = (
-    ("alm_timeout", "high", "A batch phase did not complete in time and the batch is held: check the phase's equipment, then Restart or Abort"),
+    ("alm_timeout", "high", "A batch phase did not complete in time, or stood without power for 2 hours, and the batch is held (the Status line says which): check the phase's equipment, or the power and the wort, then Restart or Abort"),
     ("alm_plc", "high", "The brewhouse PLC did not answer, lost, or aborted a batch phase: check {plc}, then Restart or Abort"),
     ("alm_engine", "high", "The batch engine script is failing: see the FUXA log"),
-    ("alm_nofv", "low", "Knockout is waiting for a fermenter that is empty and lined up: the wort stays in the kettle"),
-    ("alm_refused", "info", "A batch start is refused (brewhouse not Idle, a vessel in entry, or no fermenter empty and lined up): clear the cause, or Reset to drop the queue"),
+    ("alm_nofv", "low", "Knockout is waiting for a fermenter, or for its inlet to open: the wort stays in the kettle; the Cellar view shows what each fermenter lacks"),
+    ("alm_refused", "info", "A batch start is refused (brewhouse not Idle, a vessel in entry, or no fermenter empty and ready for wort): clear the cause, or Reset to drop the queue"),
 )
+
+
+def brewhouse_plc(plant: PlantTags) -> str:
+    """The name of the PLC that runs the batch phases, at this plant."""
+    return next(d.name for d in plant.devices if any(t.name == BATCH_PLC_STATE_TAG for t in d.tags))
+
+
+def batch_alarm_records(plc: str) -> list[dict[str, Any]]:
+    """The engine's alarms in the form of ``alarms.json``, for the flags on the
+    Brewhouse graphic (plant.yaml does not have them: no controller raises them)."""
+    ids: dict[str, str] = batch_tag_ids()
+    names: dict[str, str] = {t.key: t.name for t in BATCH_TAGS}
+    priority: dict[str, str] = {"high": "high", "low": "medium", "info": "low"}
+    return [
+        {"name": names[key], "fuxa_tag_id": ids[names[key]], "priority": priority[severity], "text": text.replace("{plc}", plc)}
+        for key, severity, text in BATCH_ALARMS
+    ]
 
 
 def build_batch_alarms(plc: str) -> list[dict[str, Any]]:
@@ -1151,7 +1273,7 @@ def build_batch_view(recipe: BatchRecipe) -> dict[str, Any]:
 def check_batch_tags(tags: dict[str, PlantTag]) -> None:
     """Every plant tag the engine uses must be in the tag list."""
     missing: list[str] = sorted(
-        name for key, name in batch_names().items()
+        name for key, name in batch_names(tags).items()
         if not name.startswith("BATCH.") and name not in tags
     )
     if missing:
@@ -1166,15 +1288,22 @@ def graphics_plant(plant: PlantTags, gen: Path) -> hmi_views.Plant:
     by_source: dict[str, list[dict[str, Any]]] = {}
     for alarm in json.loads((gen / "alarms.json").read_text(encoding="utf-8"))["alarms"]:
         by_source.setdefault(alarm["source"], []).append(alarm)
+    tags: dict[str, PlantTag] = {t.name: t for d in plant.devices for t in d.tags}
+    internal: dict[str, str] = {}
+    if BATCH_PLC_STATE_TAG in tags:
+        internal = batch_tag_ids()
+        for alarm in batch_alarm_records(brewhouse_plc(plant)):
+            by_source[alarm["name"]] = [alarm]
     owners: dict[str, str] = {}
     for tag in json.loads((gen / "tags.json").read_text(encoding="utf-8"))["tags"]:
         owner: str | None = tag.get("plc") or tag.get("owner")
         if owner:
             owners[tag["name"]] = owner
     return hmi_views.Plant(
-        tags={t.name: t for d in plant.devices for t in d.tags},
+        tags=tags,
         alarms=by_source,
         devices={t.name: d.name for d in plant.devices for t in d.tags},
+        internal=internal,
         owners=owners,
     )
 
@@ -1230,9 +1359,8 @@ def build_plant_project(variant: str, host: str) -> Project:
     trended: frozenset[str] = frozenset(line["id"] for chart in charts for line in chart["lines"])
     hand_laid: frozenset[str] = frozenset(v["name"] for v in views)
     views += [build_device_view(d, tags, hand_laid) for d in plant.devices]
-    devices: dict[str, FuxaDevice | ServerDevice] = {
-        d.id: d for d in (convert_plant_device(d, trended) for d in plant.devices)
-    }
+    polled: list[FuxaDevice] = [convert_plant_device(d, trended) for d in plant.devices]
+    server_tags: list[ServerTag] = connection_tags(polled)
     project_alarms: list[dict[str, Any]] = [
         build_plant_alarm(a) for a in alarms.alarms if a.fuxa_tag_id in ids
     ]
@@ -1245,10 +1373,9 @@ def build_plant_project(variant: str, host: str) -> Project:
         recipe: BatchRecipe = load_batch_recipe()
         brewhouse: int = next((i for i, v in enumerate(views) if v["name"] == "Brewhouse"), -1)
         views.insert(brewhouse + 1, build_batch_view(recipe))
-        devices[FUXA_SERVER_ID] = batch_server_device(recipe)
-        plc: str = next(d.name for d in plant.devices if any(t.name == BATCH_PLC_STATE_TAG for t in d.tags))
-        project_alarms += build_batch_alarms(plc)
-        scripts.append(batch_script(recipe))
+        server_tags = batch_server_tags(recipe) + server_tags
+        project_alarms += build_batch_alarms(brewhouse_plc(plant))
+        scripts.append(batch_script(recipe, tags))
     names: list[str] = [v["name"] for v in views]
     if len(set(names)) != len(names):
         # FUXA finds a view by its name, so a second one of the same name
@@ -1257,7 +1384,7 @@ def build_plant_project(variant: str, host: str) -> Project:
     return Project(
         name=f"cherrymountain-{variant}-{host}",
         hmi={"layout": build_plant_layout(views), "views": views},
-        devices=devices,
+        devices={d.id: d for d in (*polled, server_device(server_tags))},
         alarms=project_alarms,
         charts=charts,
         scripts=scripts,
@@ -1289,7 +1416,7 @@ def build_project(variant: str, host: str | None = None) -> Project:
     device: FuxaDevice = convert_device(plant.devices[0])
     return Project(
         hmi={"layout": build_layout(screen.view["id"]), "views": [screen.view]},
-        devices={device.id: device},
+        devices={d.id: d for d in (device, server_device(connection_tags([device])))},
         alarms=[build_alarm(a) for a in alarms.alarms],
         charts=screen.charts,
     )

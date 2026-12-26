@@ -1,46 +1,43 @@
 # plantgen
 
 plantgen reads the plant tag database, `topology/plant/plant.yaml`
-([DESIGN.md §12.6](../../../docs/DESIGN.md#126-plant-tag-database)). A tag is a
-named value of the plant. The tool uses Pydantic to make sure that the database
-is valid. Then it assigns every address and writes the derived files for each
-topology variant under `topology/plant/generated/<variant>/`. A variant is one version
-of the topology. It also writes the files of each site of the fleet under
-`plant/generated/fleet/<code>/`, and the phenix topology file of each site
-(see [Sites](#sites)).
-
-The outputs are committed files, and `--check` fails when they are stale. An
-output is stale when a new generation gives a different file.
+([DESIGN.md §12.6](../../../docs/DESIGN.md#126-plant-tag-database)), validates it with
+Pydantic, assigns every address, and writes the derived files for each topology
+variant under `topology/plant/generated/<variant>/`. It also writes the files of each
+site of the fleet under `topology/plant/generated/fleet/<code>/`, and the phenix
+topology and workflow of each site ([Sites](#sites)). The outputs are committed, and
+`--check` fails when they are stale.
 
 ```shell
 cd topology/tools/plantgen
-python -m plantgen                    # every variant (ci, full, lite) and every site
+python -m plantgen                    # every variant in plant.yaml (ci, full, lite), and every site
 python -m plantgen --variant full     # one variant, and no site
 python -m plantgen --site fc          # one site, and no variant
-python -m plantgen --check            # fail if a committed variant or site is stale
+python -m plantgen --check            # fail if any committed variant or site is stale
 python -m pytest                      # unit and consistency tests
 ```
 
-`--out DIR` writes one variant or one site to a different directory. This
-option needs `--variant` or `--site`, and not both. With `--site`, the
-topology file of the site goes to `DIR`, too.
+`--out DIR` writes one variant or one site somewhere else (it needs `--variant` or
+`--site`, and not both). The topology and the workflow of a site go to `DIR` too. A
+run deletes every file of the output directory that it does not write, so `DIR` must
+be new, empty, or an earlier plantgen output; plantgen refuses any other.
 
 ## Variants
 
 | Variant | Hosts | What it contains |
 |---|---:|---|
-| `ci` | 5 | The cellar fermentation cell (`CEL` units CLK and FV101..FV104), with the cellar federate only. A federate is one simulator that connects to HELICS. Its outputs must stay byte-identical unless a fix needs a change. The PLC program ZIP, the FUXA project, and the integration test come from these outputs |
-| `full` | 44 | Every area, federate, and field device, with the SoH (state of health), WireGuard, and SCORCH lists |
-| `lite` | 37 | `full` without the SOC, the security operations center (malcolm, wazuh, soc-analyst, soc-purple), and without vendor remote access (vendor-ws, dmz-vpn, dmz-jump). It has no WireGuard |
+| `ci` | 5 | The cellar fermentation cell (`CEL` units CLK and FV101..FV104), the cellar federate only. Its outputs must stay byte-identical unless a fix needs a change, because the PLC program ZIP, the FUXA project, and the integration test are built from them |
+| `full` | 44 | Every area, federate, and field device; SoH, WireGuard, and SCORCH lists |
+| `lite` | 37 | `full` without the SOC (malcolm, wazuh, soc-analyst, soc-purple) and vendor remote access (vendor-ws, dmz-vpn, dmz-jump); no WireGuard |
 
-A variant lists its areas and, as an option, the allowed units of each area
-(`units`). It also lists its federates and hosts, and it has switches for the
-`soh`, `wireguard`, and `scorch` outputs. `slice: true` marks a variant that
-keeps only a part of the plant, as `ci` does.
+A variant lists its areas, an optional per-area unit allow-list (`units`), its
+federates and hosts, and switches for the `soh`, `wireguard`, and `scorch`
+outputs. `slice: true` marks a variant that keeps only a part of the plant, as `ci`
+does.
 
 ## Sites
 
-`plant/sites.yaml` describes the four breweries of the fleet
+`topology/plant/sites.yaml` describes the four breweries of the fleet
 ([PLANS.md §4.1](../../../docs/multisite/PLANS.md#41-what-each-site-is)). A site
 is the plant of `plant.yaml` with parts left out and with its networks moved.
 For each site, the file gives the areas and the hosts that the site does not
@@ -55,23 +52,23 @@ entry does not fit.
 | Names | An area, a host, a VLAN, or a PLC that `plant.yaml` does not have. A time source or a gateway that the site left out. A site code that is the name of a variant |
 | Addresses | Two hosts with one address after two VLANs merge. The message tells you to give a move a `shift` |
 | Staff accounts | An account that the site has two times. Staff accounts at a site without `dmz-jump` or `ews`, or at a site with the `remote` module, where the jump host is the vendor's |
-| `wan/wan.yaml` | Uplinks that are not the links of the site's edge there, in the same order. A routed network outside the blocks of the site. A different subnet for the LAN that `wan.yaml` puts a host on |
+| `topology/wan/wan.yaml` | Uplinks that are not the links of the site's edge there, in the same order. A routed network outside the blocks of the site. A different subnet for the LAN that `wan.yaml` puts a host on |
 
 A test makes sure that the file equals the profiles that the
 [site-profiles spike](../../../spikes/site-profiles/README.md) ran.
 
 ### The files of a site
 
-plantgen writes the files of each site under `plant/generated/fleet/<code>/`.
+plantgen writes the files of each site under `topology/plant/generated/fleet/<code>/`.
 A site has the files that a variant has ([Outputs](#outputs)). In these
 files, `variant` holds the code of the site.
 
 | Site | Hosts | PLCs | Tags | Files | Copies of injected files |
 |---|---:|---:|---:|---:|---:|
-| `fr` | 39 | 5 | 516 | 29 | 10 |
-| `ep` | 34 | 5 | 516 | 29 | 8 |
-| `cs` | 25 | 4 | 458 | 25 | 6 |
-| `fc` | 18 | 3 | 365 | 22 | 1 |
+| `fr` | 39 | 5 | 588 | 29 | 10 |
+| `ep` | 34 | 5 | 588 | 29 | 10 |
+| `cs` | 25 | 4 | 518 | 25 | 7 |
+| `fc` | 18 | 3 | 421 | 22 | 2 |
 
 The copies are under `injects/` in the directory of the site
 ([The injected files of a site](#the-injected-files-of-a-site)).
@@ -114,7 +111,7 @@ files.
 | Snapshot | The snapshot keeps the key patterns of the federates that the site runs |
 | Zones | Each interface goes to the VLAN and the subnet that `moves` and `cells` give. A router gets a leg in each new network that it routes. A network with no host goes away |
 | Names | A hostname gets the prefix of the site, and a VLAN alias gets the prefix in capitals. The `10.` blocks of the company and MGMT move by the index of the site |
-| Uplinks | The edge gets one network for each uplink, with its address from `sites.yaml`. The alias and the subnet are those of `wan/wan.yaml`, for example `WAN-SC-FC` |
+| Uplinks | The edge gets one network for each uplink, with its address from `sites.yaml`. The alias and the subnet are those of `topology/wan/wan.yaml`, for example `WAN-SC-FC` |
 
 - The steps change fields, not text. A name that is also a kind keeps its
   meaning. Examples are the role `ews`, the device type `pv-inverter`, and the
@@ -127,12 +124,11 @@ files.
   site names it under `ntp.external`, and the NTP check then accepts it as a
   source.
 - A source outside the site carries the address of its server. The ntp app of
-  phenix looks a source up by its hostname. When the topology has no such
-  node, the app gives the client the default source and prints nothing. The
-  code is `src/go/app/ntp.go`, lines 41 to 44 and 138 to 145. The office PC
-  then asks a plant host, and the firewall drops the request. With an
-  address, the app uses the address as it is.
-- The address is `198.18.110.11`, the host of the internet in `wan/wan.yaml`.
+  phenix (`src/go/app/ntp.go`) looks a source up by its hostname. When the
+  topology has no such node, the app gives the client the default source and
+  prints nothing. The office PC then asks a plant host, and the firewall drops the
+  request. With an address, the app uses the address as it is.
+- The address is `198.18.110.11`, the host of the internet in `topology/wan/wan.yaml`.
   It is not the `203.0.113.10` of `plant.yaml`. In the fleet, that address is
   the uplink of `fc`. At a site alone, no host answers at the new address.
 - `fr` is the `full` variant with the names of the site. Only the entries of
@@ -141,7 +137,7 @@ files.
   `fc-scada-fuxa` reads all of their points and writes them. The source has
   `write: true`. plantgen applies this rule from the hosts of the site, not
   from its code.
-- `fuxa/build_project.py` builds the FUXA projects of each site from these
+- `topology/fuxa/build_project.py` builds the FUXA projects of each site from these
   files ([FUXA README](../../fuxa/README.md#the-projects-of-the-sites)).
 
 A site does not have these parts yet. Later steps of the plan add them:
@@ -157,7 +153,7 @@ A site does not have these parts yet. Later steps of the plan add them:
 
 ### The topology file of a site
 
-plantgen writes `phenix-configs/topology-site-<code>.yml` for each site
+plantgen writes `topology/phenix-configs/topology-site-<code>.yml` for each site
 (`plantgen/topology.py`). The file has one node for each host of the site. A
 site with `sensor: true` has one more node, the network sensor.
 
@@ -190,7 +186,7 @@ host or an address follow the plant description of the site.
   test compares the two files.
 - The sensor has the image `cm-sensor.qc2`, 4 vCPUs, 16 GB, and host number
   60, as in the site-profiles spike. It injects the first-boot files of
-  `phenix-injects/sensor/`, the capture files of `malcolm` that a sensor also
+  `topology/phenix-injects/sensor/`, the capture files of `malcolm` that a sensor also
   uses, and its own `cm-sensor.env`. It does not inject the
   Suricata rules and the Zeek script of `malcolm`, because they name Front
   Range hosts by address. The files go into the first partition of the image.
@@ -202,7 +198,7 @@ host or an address follow the plant description of the site.
 A topology file is not a finished site. The header of each file says so.
 
 - The firewall rulesets are not in the topology file. They are in
-  `phenix-configs/scenario-site-<code>.yml`, for the conduits inside the site
+  `topology/phenix-configs/scenario-site-<code>.yml`, for the conduits inside the site
   and the conduits between two sites. netcheck computes them, and `sync.py`
   writes the scenario
   ([netcheck README](../../../tools/netcheck/README.md#a-site-of-the-fleet)).
@@ -213,7 +209,7 @@ A topology file is not a finished site. The header of each file says so.
 
 ### The workflow file of a site
 
-plantgen writes `phenix-site-<code>.yml` for each site, next to `phenix.yml`
+plantgen writes `topology/phenix-site-<code>.yml` for each site, next to `phenix.yml`
 (`plantgen/workflow.py`). `phenix workflow apply` takes this file. It names the
 topology and the scenario of the site, and it gives an ID to each VLAN alias
 of the topology file.
@@ -226,7 +222,7 @@ keeps its IDs when the four sites become one experiment.
 |---|---|---|
 | A zone that `phenix.yml` has | The hundred of the site, and the last two digits from `phenix.yml` | `OPS` is 106 there, and `EP-OPS` is 306 |
 | A zone that `phenix.yml` does not have | The hundred of the site, and the number of the zone in the table `OWN_ZONES` (20 and up) | `EP-CTRL-BH` is 320, and `FC-PLANT` is 221 |
-| An access link to an ISP | 500 and up, in the order of the links in `wan/wan.yaml` | `WAN-SC-FR` is 500 |
+| An access link to an ISP | 500 and up, in the order of the links in `topology/wan/wan.yaml` | `WAN-SC-FR` is 500 |
 
 - The hundred of the first site is 100. Thus `fr` keeps the IDs of
   `phenix.yml`.
@@ -264,7 +260,7 @@ reason. plantgen stops at an injection that has no decision.
 
 `ep` has its own jump host. That host runs the same Guacamole and gets no
 account of the vendor. It has a named account for each entry of `staff` in
-`plant/sites.yaml`: `corp-controls`, the controls engineer of the head office,
+`topology/plant/sites.yaml`: `corp-controls`, the controls engineer of the head office,
 and `ep-maint`, the maintenance lead of the site. The header of
 `topology-site-ep.yml` names them.
 
@@ -294,12 +290,12 @@ site. The generator finds each line by its first characters. When the
 hand-written file does not have the line exactly one time, the generator
 stops and names the line.
 
-| File under `phenix-injects/` | What the copy of a site sets |
+| File under `topology/phenix-injects/` | What the copy of a site sets |
 |---|---|
-| `vrouter/cm-vyos-config.sh` | The names of the routers of the site, and the address of the time server. The script drops the prefix of the site from the hostname. Then its steps for `fw-edge` and `fw-ot` apply. The copy does not have the two steps for the IPsec of the utility |
+| `vrouter/cm-vyos-config.sh` | The names of the routers of the site. The script drops the prefix of the site from the hostname. Then its steps for `fw-edge` and `fw-ot` apply. The copy does not have the step for the IPsec of the utility |
 | `bbmd/ot-svc.env`, `bbmd/bas-bbmd.env` | The address of the BBMD, and the table with the addresses of both BBMDs |
 | `ot-svc/dnsmasq-plant.conf` | The address that the name server listens on |
-| `ot-svc/plant.hosts` | The whole file: each address of each node of the site |
+| `ot-svc/plant.hosts` | The whole file: each address of each node of the site, but none on MGMT, which the plant's DNS does not show |
 | `ot-svc/60-ot-svc.sh` | The networks of the hosts that take their time from `ot-svc`, and the network of the sensor |
 | `sensor/cm-sensor.env` | The name and the address of the sensor. The address of `malcolm` stays: the fleet has one Malcolm, at the head office. Only a site with a sensor has this copy |
 | `guacamole/cm-guacamole-start`, `guacamole/nginx.conf` | The name and the address of the jump host in its certificate, and the name that its web server answers to |
@@ -307,9 +303,10 @@ stops and names the line.
 | `malcolm/cherrymountain.rules`, `malcolm/zeek/cherrymountain.zeek` | The addresses that can write BACnet, from `bacnet-writers.json`. Only a site with the SOC injects these files, which is `fr` |
 
 - plantgen writes a copy only when a node of the site injects the file. `fc`
-  has one router and no `ot-svc`, so it has one copy.
-- The copies go to `plant/generated/fleet/<code>/injects/`. `sync.py` copies
-  them to `phenix-injects/fleet/<code>/`, and the topology file of the site
+  has one router and no `ot-svc`, so it has two copies: the script of the router and
+  the settings of the sensor.
+- The copies go to `topology/plant/generated/fleet/<code>/injects/`. `sync.py` copies
+  them to `topology/phenix-injects/fleet/<code>/`, and the topology file of the site
   names them there.
 - `python -m plantgen --check` fails when a copy is out of date. A script
   keeps its permission to run.
@@ -329,61 +326,60 @@ stops and names the line.
 ## Outputs
 
 Paths are relative to `topology/plant/generated/<variant>/`, or to
-`plant/generated/fleet/<code>/` for a site. Files that the Kind column marks as
-"ci" exist in every variant. The other files exist only in a variant that has
-such devices or that switches them on.
-
-JSON files have an indent of two spaces. YAML files use block style, and prek
-makes sure that they do. Every file starts with `generator` and `variant`, or
-contains them.
+`topology/plant/generated/fleet/<code>/` for a site. Files marked *ci* exist in
+every variant; the others only where the variant has such devices or switches
+them on. JSON is indented with two spaces, YAML is block style (prek checks it),
+and every file starts with or carries `generator` and `variant`.
 
 | File | Kind | Consumer |
 |---|---|---|
-| `tags.json` | ci | The expanded tag database, which includes the alarm bits |
+| `tags.json` | ci | Expanded tag database, alarm bits included |
 | `registers.json`, `registers.csv` | ci | Every Modbus tag in all addressing conventions |
-| `alarms.json` | ci | The rationalized alarms (PLC programs, FUXA alarm definitions) |
-| `helics.json` | ci | The federation: the broker, the federates with their publication, subscription, and endpoint lists, and the ot-sim I/O federates |
+| `alarms.json` | ci | Rationalized alarms (PLC programs, FUXA alarm definitions) |
+| `helics.json` | ci | Federation: broker, federates with pub/sub/endpoint lists, ot-sim I/O federates |
 | `phenix/ot-sim.yaml` | ci | The scenario's `ot-sim` app block |
-| `phenix/ntp.yaml` | ci | The scenario's `ntp` app block (app mode, with every host in the list) |
+| `phenix/ntp.yaml` | ci | The scenario's `ntp` app block (app mode, every host listed) |
 | `phenix/cherrymountain.yaml` | ci | The scenario's `cherrymountain` app block |
-| `phenix/helics.yaml` | `helics.app_block: true` (full, lite) | The scenario's `helics` app block (root broker). The ci scenario writes its own block |
+| `phenix/helics.yaml` | `helics.app_block: true` (full, lite) | The scenario's `helics` app block (root broker); ci writes its own |
 | `phenix/soh.yaml` | `soh: true` | The scenario's `soh` app block |
 | `phenix/wireguard.yaml` | `wireguard: true` | The scenario's `wireguard` app block |
-| `openplc/<plc>/modbus_master.json` | ci | The configuration of the OpenPLC v4 `modbus_master` plugin |
-| `openplc/<plc>/modbus_slave.json` | PLCs whose northbound protocol (toward SCADA) is Modbus | The configuration of the OpenPLC v4 `modbus_slave` plugin |
-| `openplc/<plc>/located_vars.st` | ci | The declarations of the located variables for the PLC program |
-| `fuxa/<host>-tags.json` | ci | The FUXA devices and tags, with one file for each FUXA host (scada-fuxa, bas-fuxa) |
-| `bacnet/<host>.json` | BACnet controllers | The object table of one ot-sim BACnet module |
-| `dnp3/<fep>.json` | FEPs (front-end processors) | The DNP3 point map that the FEP outstation serves |
-| `scorch/pcap.yaml` | `scorch: true` | The VM lists of the SCORCH `pcap` component for each run |
+| `openplc/<plc>/modbus_master.json` | ci | OpenPLC v4 `modbus_master` plugin config |
+| `openplc/<plc>/modbus_slave.json` | Modbus northbound PLCs | OpenPLC v4 `modbus_slave` plugin config |
+| `openplc/<plc>/located_vars.st` | ci | Located-variable declarations for the PLC program |
+| `fuxa/<host>-tags.json` | ci | FUXA devices and tags, one file per FUXA host (scada-fuxa, bas-fuxa) |
+| `bacnet/<host>.json` | BACnet controllers | Object table of one ot-sim BACnet module |
+| `dnp3/<fep>.json` | FEPs | DNP3 point map the FEP outstation serves: every input, and the outputs that are the FEP's to write |
+| `scorch/pcap.yaml` | `scorch: true` | SCORCH `pcap` component VM lists per run |
 
 The `phenix/*.yaml` files are complete app entries (`name`, `metadata`,
-`hosts`). `sync.py` copies them without changes into
-`topology/phenix-configs/scenario-<variant>.yml`.
+`hosts`) that `sync.py` embeds verbatim into
+`topology/phenix-configs/scenario-<variant>.yml` (`soh` with the hand-written
+checks added, below).
 
 ### Addressing conventions
 
 See [DESIGN.md §12.5](../../../docs/DESIGN.md#125-addressing-conventions-high-off-by-one-risk)
-and the docstring of `plantgen/allocate.py`. A summary follows:
+and the docstring of `plantgen/allocate.py`. In short:
 
-- ot-sim numbers the registers for each space (coil 1, discrete 10001, input
-  30001, and holding 40001). The order is the device order of the host, and
-  then the point order. Analog points are `uint16`. Points that have the
-  `signed` mark are `int16`.
-- The OpenPLC `modbus_master` plugin reads the RIO (remote I/O) into
-  `%IX100.0`, `%QX100.0`, `%IW100`, and `%QW100`. It uses the ot-sim literal
-  numbers as PDU offsets. A different host can write a holding register
-  (`written_by`). An example is the utility limit that `rtu-der` sets on the
-  PV inverter. The plugin reads such a register with FC3 into the next `%IW`
-  word, so the PLC never overwrites it.
-- OpenPLC `modbus_slave` plugin (v4.3.2): the holding registers are `%QW`,
-  then `%MW` at `qw_count`, then `%MD` and `%ML`. The `buffer_mapping` counts
-  are tight, so the runtime clamps nothing.
-- FUXA Modbus uses `memaddress` plus a 1-based `address`.
-- BACnet: plantgen numbers the objects from 1 for each object type on each
-  controller. The order is the device order, and then the point order. FUXA
-  addresses them as `<object type number>-<instance>`. In these tags,
-  `memaddress` is the remote device instance.
+- **ot-sim** has a number for each register, per space (coil 1, discrete 10001,
+  input 30001, holding 40001), in host device order, then the point order of
+  `plant.yaml`. The phenix `ot-sim` app counts in the order in which phenix hands it
+  the points, which is alphabetical, so the `cherrymountain` app puts these numbers
+  into its config. Analog points are `uint16`, or `int16` for points marked `signed`.
+- **OpenPLC `modbus_master`** reads the RIO into `%IX100.0`, `%QX100.0`,
+  `%IW100`, and `%QW100`, using the ot-sim literal numbers as PDU offsets. A
+  holding register or a coil another host writes (`written_by`, for example the
+  utility limit and the enable `rtu-der` sets on the PV inverter) is read with
+  FC3 into the next `%IW` word, or with FC1 into the next `%IX` bit, so the PLC
+  never overwrites it.
+- **OpenPLC `modbus_slave`** (v4.3.2): holding registers are `%QW`, then
+  `%MW` at `qw_count`, then `%MD` and `%ML`. The `buffer_mapping` counts are
+  tight, so the runtime clamps nothing.
+- **FUXA Modbus** uses `memaddress` plus a 1-based `address`.
+- **BACnet** objects are numbered from 1 per object type on each controller,
+  in device order then point order. FUXA addresses them as
+  `<object type number>-<instance>` with `memaddress` set to the remote device
+  instance.
 
 ### `helics.json`
 
@@ -391,56 +387,54 @@ and the docstring of `plantgen/allocate.py`. A summary follows:
 {generator, variant,
  broker: {host, interface, address, core_type},
  end_time_s,
- clock?: {start, timezone, speedup},          # full and lite
+ clock?: {start, speedup},                    # full and lite; start has a UTC offset
  ground_truth?: {endpoint, index_base},       # when the variant has ground truth
  federates: {<name>: {
    host, period_s, endpoint,                  # endpoint is "<name>/updates"
    accepted_updates: ["<device>.<point>", ...],
+   update_ranges: {"<device>.<point>": [low, high]},   # written tags with units
    publications: [{key, type, units, tag?, unit?, device?, device_type?, zone?, point?, output?}],
    subscriptions: [{key, type, units}],
    input_defaults: {<key>: value},            # inputs whose publisher is not in the variant
    ambient_psia,
    loads?: [{name, bus, rated_kw, key, desc}],   # power only
    sim: {...}}},                              # cellar: compression, noise, seed, initial_state;
-                                              # others: the variant's federate_sim entry
+                                              # others: the variant's federate_sim entry;
+                                              # brewhouse: also `beerjson`, the content of
+                                              # topology/recipes/<recipe>.json
  io_federates: {<field host>: {federate_name, subscriptions, endpoint, sends: [{tag, endpoint}]}},
  federate_count}
 ```
 
-The keys follow the phenix ot-sim app. A device point has the key
-`<federate>/<device>.<point>`, and each other output has the key
-`<federate>/<output>`.
-
-Loads (`plant.yaml` `loads`) add `<federate>/load.<name>.kw` publications and
-the matching subscriptions of the power federate. Loads also add
-`power/bus.<bus>.energized` publications, and the federate of each load
-subscribes to them.
-
-`unit_outputs` add `<federate>/<unit>.<key>` publications. The unit id is in
-lower case, for example `cellar/fv101.level_pct`. `snapshot` adds
-subscriptions to the snapshot federate. The schema notes below describe it.
-
-`federate_count` counts the sim federates plus one I/O federate for each field
-host that uses HELICS. The `cherrymountain` app uses this count for the broker
-of the `helics` app.
+Keys follow the phenix ot-sim app: `<federate>/<device>.<point>` for device
+points, `<federate>/<output>` for other outputs. Loads
+(`plant.yaml` `loads`) add `<federate>/load.<name>.kw` publications, matching
+power subscriptions, and `power/bus.<bus>.energized` publications that each
+load's federate subscribes to. `update_ranges` holds the `range` of each written
+tag that has units: the federate holds a write to it, because a register takes
+values that the equipment does not. A written tag without units is a code or a
+counter, and has no entry. `unit_outputs` add `<federate>/<unit>.<key>`
+publications (unit id in lower case, `cellar/fv101.level_pct`), and `snapshot`
+adds subscriptions to the snapshot federate (below). `federate_count` counts the sim federates plus
+one I/O federate per HELICS-backed field host; the `cherrymountain` app uses it
+for the `helics` app's broker.
 
 ### `phenix/ot-sim.yaml`
 
-This file uses the schema of the app and adds three things:
+The app's own schema, plus three things:
 
-- Federate endpoints: the default endpoint of the app for writes is
-  `<metadata.helics.federate>/updates`. A device of a different federate sets
-  `endpoint: updates`. The app resolves this value to
-  `<its federate>/updates`.
-- FEP and DNP3 master: `rtu-der` is `type: fep` with `upstream`
+- **Federate endpoints.** The app's default writes endpoint is
+  `<metadata.helics.federate>/updates`. A device of another federate sets
+  `endpoint: updates`, which the app resolves to `<its federate>/updates`.
+- **FEP and DNP3 master.** `rtu-der` is `type: fep` with `upstream`
   (relay-main, pv-inverter, bess-pcs), `downstream: dnp3`, and
   `dnp3.interface`. `utility-derms` is `type: fd-client` with
   `connected_rtus: [rtu-der]`.
-- BACnet controllers: the phenix `ot-sim` app does not know BACnet, and the
-  upstream ot-sim project has no BACnet module
+- **BACnet controllers.** The phenix `ot-sim` app does not know BACnet, and
+  ot-sim has no BACnet module upstream
   ([DESIGN.md §16](../../../docs/DESIGN.md#16-new-and-extended-software)). The
-  module is in this repository (`topology/phenix-injects/otsim/`). For this module, and
-  for the app extension in the upstream proposal, plantgen emits this shape:
+  module is in this repository (`topology/phenix-injects/otsim/`), and plantgen emits
+  this shape for it and for the app extension proposed upstream:
 
   ```yaml
   # host metadata
@@ -480,25 +474,21 @@ This file uses the schema of the app and adds three things:
             commandable: true            # priority array (every output)
   ```
 
-  These rules apply to the module. Object instances have numbers from 1 for
-  each object type, in device order and then point order. Each object maps to
-  the message-bus tag `<device>.<point>`. Writes go to the HELICS endpoint of
-  the device, exactly as for Modbus. Every read-write point has `commandable`
-  set. A read-write point is an output, or a value object that takes writes (a
-  setpoint, a mode).
-
-  The phenix `ot-sim` app does not know `bacnet`, so it renders these hosts
-  without an I/O module. The `cherrymountain` app adds the I/O module and the
-  BACnet module
-  (`topology/phenix-injects/otsim/`) to the configuration of these hosts.
-  It takes the data from `helics.json` and `bacnet/<host>.json`.
+  Rules for the module: object instances are numbered from 1 per object type
+  in device order, then point order; each object maps to the message-bus tag
+  `<device>.<point>`, and writes go to the device's HELICS endpoint, exactly as
+  for Modbus. `commandable` is set on every read-write point: an output, or a
+  value object that takes writes (a setpoint, a mode). The phenix `ot-sim` app
+  does not know `bacnet`, so it renders these hosts without an I/O module; the
+  `cherrymountain` app adds the I/O module and the BACnet module
+  (`topology/phenix-injects/otsim/`) to their config from `helics.json` and
+  `bacnet/<host>.json`.
 
 ### `bacnet/<host>.json`
 
-This file is the resolved object table of one controller. The module
-configuration (the XML sketch in
-[DESIGN.md §16](../../../docs/DESIGN.md#16-new-and-extended-software)) carries
-this table:
+The resolved object table of one controller, which is what the module config
+(the [DESIGN.md §16](../../../docs/DESIGN.md#16-new-and-extended-software) XML sketch)
+carries:
 
 ```text
 {generator, variant, host,
@@ -509,7 +499,7 @@ this table:
 ```
 
 `name` is the plant tag (`FAC.VENT.AT01.PV`), `tag` is the ot-sim message-bus
-tag (`bas-vent.co2_1_ppm`), and `helics_key` is the federate key.
+tag (`bas-vent.co2_1_ppm`), and `helics_key` the federate key.
 
 ### `dnp3/<fep>.json`
 
@@ -519,12 +509,14 @@ tag (`bas-vent.co2_1_ppm`), and `helics_key` is the federate key.
  points: [{kind: ai|ao|bi|bo, index, tag, plant_tag, upstream, scaling}]}
 ```
 
-The numbering is the same as in the phenix app. It uses the upstream devices
-in order, then the device order, and then the point order. The numbers start
-from 0 for each kind.
-
-On the Modbus side, ot-sim scales analog points by `10^-scaling`. Thus DNP3
-analogs carry engineering values (values in physical units).
+The points are counted by upstream device, then in device and point order, from 0 per
+kind. An output that the FEP does not write
+(`written_by`) keeps its number and is not in the list, so the numbers have gaps:
+it is a command of a PLC, and no DNP3 master may operate it
+([DESIGN.md §7.5](../../../docs/DESIGN.md#75-utility-der-link)). The phenix app gives
+the FEP every point; the `cherrymountain` app takes the unlisted ones out of the
+config of the FEP and of its master, and gives the others these numbers. ot-sim scales analog points by
+`10^-scaling` on the Modbus side, so DNP3 analogs carry engineering values.
 
 ### `fuxa/<host>-tags.json`
 
@@ -541,119 +533,88 @@ analogs carry engineering values (values in physical units).
            address: "<type>-<instance>", access, object_type, remote_device, units?, range?}]}]}
 ```
 
-- Tag IDs are `t_<uuid5(tag name)>`. They stay the same when you generate the
-  files again.
-- Modbus analogs are raw registers. The engineering value is the raw value
-  divided by `divisor`. `Int16` marks signed registers.
-- OPC UA and S7 tags leave `address` null. `topology/fuxa/build_project.py`, the
-  builder, fills it in. The OPC UA node id is `ns=2;s=<tag name>`. The
-  `cherrymountain` app gives the variable this node id in the configuration of
-  the `opcua` plugin
-  ([DESIGN.md §12.1](../../../docs/DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
-  The S7 address comes from `plc_iec`.
-
-  FUXA applies `divisor` to Modbus tags only. Thus the builder gives OPC UA
-  and S7 tags the same factor as a linear `scale`.
-- `access` is `read-write` for a setpoint or command in PLC memory. A RIO
-  output does not get this value, because the PLC program drives the output on
-  every scan.
-
-  A BACnet tag is `read-write` only on the front end of the building
-  automation system (BAS, `app.role: bas`), and only for an analog or binary
-  object. These are the object types that the FUXA driver can write. The host
-  scada-fuxa never writes BACnet.
-
-  The builder gives every `read-write` tag an input box.
+- Tag IDs are `t_<uuid5(tag name)>`, stable across regenerations.
+- Modbus analogs are raw registers: engineering value = raw / `divisor`.
+  `Int16` marks signed registers.
+- OPC UA and S7 tags leave `address` null. `topology/fuxa/build_project.py` fills it in:
+  the OPC UA node id is `ns=2;s=<tag name>` (the node id the `cherrymountain`
+  app gives the variable in the `opcua` plugin's config,
+  [DESIGN.md §12.1](../../../docs/DESIGN.md#121-openplc-v4-runtime-v3-fallback)), and
+  the S7 address comes from `plc_iec`. FUXA applies `divisor` to Modbus tags
+  only, so the builder gives OPC UA and S7 tags the same factor as a linear
+  `scale`.
+- `access` is `read-write` for a PLC-memory setpoint or command (not for a RIO
+  output, which the program drives every scan). A BACnet tag is `read-write`
+  only on the BAS front end (`app.role: bas`), and only for an analog or
+  binary object, the types FUXA's driver can write; scada-fuxa never writes
+  BACnet. The builder gives every `read-write` tag an input box.
 - A FUXA host polls the devices in its `fuxa` list in plant.yaml (default: all
-  PLCs), and tag patterns filter the tags. The host scada-fuxa reads only the
-  CO₂ objects of bas-vent.
+  PLCs), filtered by tag patterns. scada-fuxa reads only bas-vent's CO₂
+  objects.
 - BACnet tags carry engineering values (BACnet REAL), so they have no divisor.
 
 ### `alarms.json`
 
-The file has one entry for each alarm. An entry has `name` (the alarm bit tag
-`<AREA>.<UNIT>.<INSTR>.ALM_<KIND>`) and `source`. It has `kind`, which is one
-of `deviation`, `high`, `low`, `highhigh`, `lowlow`, and `state`. It also has
-`limit`, `units`, `setpoint`, `delay_s`, `deadband`, `off_delay_s`,
-`priority`, `fuxa_severity`, `cause`, and `consequence`. Further fields are
-`action`, `response_time_s`, `plc`, `plc_iec`, `fuxa_tag_id`, and `text`.
-
-When it is set, an entry also has `suppress`. This bit suppresses the alarm
-while the bit is 0, for the state-based suppression of ISA-18.2.
-
-`deadband` is the hysteresis in engineering units (plant.yaml `deadband`). The
-default is 1 % of the range span of the tag, and at most a quarter of a
-deviation limit. For `state`, the value is 0. `off_delay_s` holds the alarm
-after its condition clears (plant.yaml `off_delay`, default 0).
-
-`plc/common/plcbuild.py` generates the PLC alarm logic from these fields. A
-`state` alarm is active while the source equals `limit`.
-
-Alarms on BACnet points have no PLC bit. For these alarms, `plc` and `plc_iec`
-are null, `evaluator` is `fuxa`, and `owner` is the controller. `fuxa_tag_id`
-is the ID of the source tag.
+One entry per alarm: `name` (the alarm bit tag `<AREA>.<UNIT>.<INSTR>.ALM_<KIND>`),
+`source`, `kind` (`deviation`, `high`, `low`, `highhigh`, `lowlow`, `state`),
+`limit`, `units`, `setpoint`, `delay_s`, `deadband`, `off_delay_s`, `priority`, `fuxa_severity`, `cause`,
+`consequence`, `action`, `response_time_s`, `plc`, `plc_iec`, `fuxa_tag_id`,
+`text` (plant.yaml `text`, default the tag's description and the kind), and when set
+`suppress` (a bit that suppresses the alarm while it is 0,
+for ISA-18.2 state-based suppression), `approach`, and `fill` (below). `setpoint` is the
+tag that a `deviation` alarm
+compares with. A PLC's `high` alarm can have one too: its limit is then the setpoint plus
+`limit`, and moves with it (`setpoint` is null for a fixed limit). `deadband` is the hysteresis in
+engineering units (plant.yaml `deadband`, default 1 % of the tag's range span
+and at most a quarter of a deviation limit; 0 for `state`), and `off_delay_s`
+holds the alarm after its condition clears (plant.yaml `off_delay`, default 0).
+`plc/common/plcbuild.py` generates the PLC alarm logic from these fields. A `state` alarm is active while the
+source equals `limit`. Alarms on BACnet points have no PLC bit: `plc` and
+`plc_iec` are null, `evaluator` is `fuxa`, `owner` is the controller, and
+`fuxa_tag_id` is the source tag's ID.
 
 ### `phenix/cherrymountain.yaml`
 
-This file is the `cherrymountain` app entry.
-
-`runPeriodically: 5m` makes phenix run the `running` stage of the app every
-five minutes. This run keeps the provisioning states and the plant KPIs in
-`status.apps.cherrymountain` current. The period is `APP_RUN_PERIOD` in
-`plantgen/apps.py`. `phenix ui` schedules the run for each experiment that it
-starts. An experiment from `phenix workflow apply` is such an experiment.
-
-`metadata` is `{variant: <name>, ...}` plus the `app` block of the variant in
-plant.yaml. For ci, this block has `verify.timeout`. For full, it has
-`wazuh.manager` and `wazuh.agents`.
-
-`hosts` lists every host that the app provisions or checks, with its
-`metadata.type`. The list has groups in this order: sim-ctl, sim-federate,
-rio, openplc, fuxa, historian, hmi, guacamole, wazuh-manager, bbmd, ews.
-
-When `hosts.<name>.app` is set in plant.yaml, it is the metadata of the host
-(bas-fuxa, the HMIs, dmz-jump, wazuh, the BBMD hosts). If it is not set, the
-metadata comes from the role of the host: `sim` → `sim-federate` (the HELICS
-broker host is `sim-ctl`), `rio`/`field`/`bas`/`fep`/`dnp3-master` → `rio`,
-`plc` → `openplc`, `scada` → `fuxa`, `historian` → `historian`, `ews` → `ews`.
-
-The shapes are the metadata models of the app
-(`phenix_apps/apps/cherrymountain/metadata.py` in sceptre-phenix-apps). When
-the phenix-apps package is installed, the tests compare the block with the
-`app-<variant>.yml` fixtures of the app. These fixtures are part of the
-phenix-apps package.
+The `cherrymountain` app entry: `runPeriodically: 5m` makes phenix run the
+app's `running` stage every five minutes, which keeps the provisioning states
+and plant KPIs in `status.apps.cherrymountain` current (`APP_RUN_PERIOD` in
+`plantgen/apps.py`; `phenix ui` schedules it for an experiment it starts,
+which `phenix workflow apply` is). `metadata` is `{variant: <name>, ...}` plus
+the variant's `app` block in plant.yaml (ci: `verify.timeout`; full:
+`wazuh.manager` and `wazuh.agents`), and `hosts` lists every host the app provisions or checks
+with its `metadata.type`, grouped in the order sim-ctl, sim-federate, rio,
+openplc, fuxa, historian, hmi, guacamole, wazuh-manager, bbmd, ews. A host's
+metadata is `hosts.<name>.app` in plant.yaml when set (bas-fuxa, the HMIs,
+dmz-jump, wazuh, the BBMD hosts), else derived from its role: `sim` →
+`sim-federate` (the HELICS broker host is `sim-ctl`), `rio`/`field`/`bas`/
+`fep`/`dnp3-master` → `rio`, `plc` → `openplc`, `scada` → `fuxa`, `historian`
+→ `historian`, `ews` → `ews`. The shapes are the app's metadata models
+(`apps/cherrymountain_apps/cherrymountain/metadata.py`); the tests compare the
+ci and full blocks with the app's `app-ci.yml` and `app-full.yml` fixtures, and
+the lite block with the full one less `wazuh` and `dmz-jump`.
 
 ### `phenix/soh.yaml`
 
-This file contains `startupDelay`, `c2Timeout`, `testReachability: "off"`,
-`skipHosts` (routers and firewalls), `testCustomReachability`,
-`hostProcesses`, `hostListeners`, and `dockerContainers`.
-
-The reachability entries come from the plant, plus the conduits in the
-`soh.conduits` list. A conduit is a permitted path between network zones. The
-plant gives these flows:
-
-- Each PLC to its field devices.
-- Each FUXA to each device that it polls. The test uses the northbound port of
-  the device or a BACnet ReadProperty UDP probe.
-- The FEP to its upstream devices.
-- The DNP3 master to the FEP.
-
-The file does not contain flows that have a host outside the variant. The
-processes, listeners, and containers come from plant.yaml: a profile for each
-role, and additions for each host.
+`startupDelay`, `c2Timeout`, `testReachability: "off"`, `skipHosts` (routers
+and firewalls), `testCustomReachability`, `hostProcesses`, `hostListeners`, and
+`dockerContainers`. Reachability entries are derived from the plant (each PLC
+to its field devices, each FUXA to what it polls on its northbound port or with a
+BACnet ReadProperty UDP probe, the FEP to its upstream devices, the DNP3 master
+to the FEP) plus the conduits listed under `soh.conduits`. Flows with a host
+outside the variant are dropped. Processes, listeners, and containers come
+from per-role profiles and per-host additions in plant.yaml. `sync.py` adds the
+checks that are written by hand (blocked paths, services, more conduits) from
+`topology/plant/soh/<variant>.yaml`, and fails when that file repeats an entry of
+this one.
 
 ### `phenix/wireguard.yaml`
 
-This file is the host metadata of the phenix `wireguard` app for dmz-vpn and
-vendor-ws (`boot: true`, `interface`, `peers`). The keys come from
+The phenix `wireguard` app's host metadata for dmz-vpn and vendor-ws
+(`boot: true`, `interface`, `peers`). The keys are derived from
 `wireguard.seed` in plant.yaml (`plantgen/wgkeys.py`, RFC 7748 X25519), so
-`--check` can generate them again.
-
-Do not use these keys outside the range. They are public throwaway keys for
-the range only, and anyone can compute them again.
-
-The host vendor-ws routes only dmz-jump (10.10.20.11/32) into the tunnel.
+`--check` can regenerate them. They are **public, range-only throwaway keys**:
+anyone can recompute them, and they must not be used outside the range.
+vendor-ws routes only dmz-jump (10.10.20.11/32) into the tunnel.
 
 ### `scorch/pcap.yaml`
 
@@ -667,85 +628,85 @@ runs:
         interface: IF1
 ```
 
-The list of each run is the metadata of the SCORCH `pcap` component
-([DESIGN.md §15.6](../../../docs/DESIGN.md#156-scorch-pipelines)). The list
-contains only the hosts of the variant.
+Each run's list is the SCORCH `pcap` component metadata
+([DESIGN.md §15.6](../../../docs/DESIGN.md#156-scorch-pipelines)), filtered to the
+variant's hosts.
 
 ## plant.yaml schema notes
 
-The header comments of the file describe tags, types, and scaling. Beyond the
-ci slice, the file has:
+The file's header comments describe tags, types, and scaling. Beyond the ci
+slice it has:
 
-- `networks`: the VLAN subnets and gateways. The NTP check uses them. A client
-  can use a source on a different VLAN only when both networks are routed.
-- `loads`: the electrical loads and buses for the power federate.
-- A unit can override the field host (`rio`) and the federate of its area. The
-  chiller's OEM controller, each power device, and each BAS controller use
-  this override.
-- A tag in PLC memory can name `peer: <tag>`. The peer tag is a bit that a
-  different PLC computes (a `binary-read` coil in its `modbus_slave`). For
-  such a tag, plantgen assigns an address from `%IX120.0` up. It also adds the
-  other PLC as a device in the `modbus_master.json` of the PLC that reads the
-  bit. The read uses FC1 over CTRL with `error_handling: set-to-zero`, so a
-  lost peer reads 0.
-
-  The `source` of the tag in `tags.json` is `peer`. The PLC plc-utilities
-  reads the transfer and CIP-permit bits of plc-cellar this way
-  (DESIGN.md 6.6 #4).
-- A point of a device type can be `signed` (int16), `written_by` a different
-  host (read with FC3), or a `bacnet` object. A device type is all BACnet or
-  all Modbus.
-- The host roles are `sim`, `rio`, `field` (other Modbus field devices),
-  `bas`, `fep`, and `dnp3-master`. Further roles are `plc` (with `northbound`
-  `modbus`, `opcua`, or `s7comm`) and `scada` (FUXA, with a `fuxa` source
-  list). There are also infrastructure roles, which NTP and SoH use.
-- A `fuxa` source can say `write: true`. That FUXA host can then write the
-  BACnet objects of the device. The BAS front end (`app.role: bas`) writes all
-  of its devices without this key.
-- An alarm can name `suppress`. This is a bit in the same unit
-  (`XS01.ACTIVE`), a bit in the same area (`LINE.XS01.RUN`), or a bit by its
-  full name.
-- A federate input or output can say `in_slice: false`. A variant with
-  `slice: true` (`ci`) does not get such a key. Every other variant gets it,
-  and so does every site.
-- `unit_outputs` on a federate publish one value for each unit whose `model`
-  is in the list. They are for truth values (the true state in the simulation)
-  that no tag carries. Examples are the fill of a fermenter and its
-  relief-valve vent (DESIGN.md 9.5). They follow the unit list of the variant.
-- `snapshot` (`federate`, `keys`): the federate subscribes to each publication
-  of the other federates when the key of the publication matches a `keys`
-  pattern (`fnmatch`). The weather federate serves those values as
-  `GET /api/v1/state` for the 3D view of the white cell (the exercise control
-  team). The KPI keys feed `GET /api/v1/kpis` (DESIGN.md 15.10).
-
-  A plantgen run fails in three cases. The first case is a `unit_outputs`
-  model that no unit uses. The second case is a federate that publishes one
-  key twice (a truth output that shadows a device point). The third case is a
-  snapshot pattern that matches no publication.
-- The ntp block can give defaults for each host role (`roles`). It can also
-  name time servers that are not hosts of the variant (`external`). A client
-  can use such a server as its source.
+- `networks`: VLAN subnets and gateways. The NTP check uses them: a client can
+  use a source on another VLAN only when both networks are routed.
+- `loads`: electrical loads and buses for the power federate.
+- Units may override the area's field host (`rio`) and federate, for the
+  chiller's OEM controller, each power device, and each BAS controller.
+- A PLC-memory tag may name `peer: <tag>`, a bit another PLC computes (a
+  `binary-read` coil in its `modbus_slave`). plantgen places it at `%IX120.0`
+  up and adds that PLC as a device of the reading PLC's `modbus_master.json`
+  (FC1 over CTRL, `error_handling: set-to-zero`, so a lost peer reads 0); the
+  tag's `source` in `tags.json` is `peer`. plc-utilities reads plc-cellar's
+  transfer and CIP-permit bits this way (DESIGN.md 6.6 #4).
+- Device-type points may be `signed` (int16), `written_by` another host (read
+  with FC3 or FC1), or `bacnet` objects. A device type is all BACnet or all
+  Modbus.
+- Host roles: `sim`, `rio`, `field` (other Modbus field devices), `bas`, `fep`,
+  `dnp3-master`, `plc` (with `northbound` `modbus`, `opcua`, or `s7comm`),
+  `scada` (FUXA, with a `fuxa` source list), and infrastructure roles used for
+  NTP and SoH.
+- A `fuxa` source may say `write: true`: that FUXA host may then write the BACnet
+  objects of the device. The BAS front end (`app.role: bas`) writes all of its devices
+  without this key.
+- Alarms may name `suppress`, a bit in the same unit (`XS01.ACTIVE`), area
+  (`LINE.XS01.RUN`), or by full name.
+- A `deviation` alarm of a PLC may have an `approach`, in units of its tag: the `delay`
+  starts over each time the value has come this much nearer to its setpoint, so the alarm
+  waits for a tank that cools at `approach` per `delay` or faster, and for no other. With
+  `fill`, a level tag in % of the same unit, the delay also starts over while the level
+  goes up (DESIGN.md 6.5).
+- The `range` of a setpoint that an operator writes is what its PLC holds it to. FUXA's
+  input boxes take their limits from it, and `sim/tests/test_plc_setpoints.py` compares it
+  with the compiled PLC programs.
+- A federate input or output may say `in_slice: false`: a variant with `slice: true`
+  (`ci`) does not get such a key, and every other variant and every site does.
+- `unit_outputs` on a federate publish one value per unit whose `model` is
+  listed, for truth no tag carries (a fermenter's fill, its relief-valve vent;
+  DESIGN.md 9.5). They follow the variant's unit list.
+- `snapshot` (`federate`, `keys`): the federate subscribes to every other
+  federate's publication whose key matches a `keys` pattern (`fnmatch`). The
+  weather federate serves those values as `GET /api/v1/state` for the white
+  cell's 3D view, and the KPI keys feed `GET /api/v1/kpis` (DESIGN.md 15.10).
+  plantgen fails on a `unit_outputs` model no unit uses, on a federate that
+  would publish one key twice (a truth output shadowing a device point), and on
+  a snapshot pattern that matches no publication.
+- The ntp block may give defaults per host role (`roles`), and it may name time
+  servers that are not hosts of the variant (`external`), which a client can then use
+  as its source.
 
 ## Checks
 
-`plantgen` runs these checks on every generation, and the tests run them on
-every variant
-([DESIGN.md §17](../../../docs/DESIGN.md#17-testing-and-validation)):
+`plantgen` runs these on every generation, and the tests run them on every
+variant ([DESIGN.md §17](../../../docs/DESIGN.md#17-testing-and-validation)):
 
-- Tag names are unique. Every tag has an owner (a PLC, or the BACnet
-  controller). Every field point has a binding to exactly one tag.
+- Every name that plant.yaml refers to exists in it (hosts, VLANs, areas, units,
+  federates, variants, and roles), and every FUXA tag pattern matches a tag. The
+  whole file counts, because a variant leaves out what it does not have.
+- Unique tag names; every tag has an owner (a PLC, or the BACnet controller);
+  every field point is bound to exactly one tag.
 - Analog ranges fit `uint16` (or `int16` for signed points) after scaling.
-- Every alarm is rationalized: it has a priority, a cause, a consequence, an
-  action, and a response time. Every alarm has a limit inside its range. A tag
-  has at most one alarm of each kind. If an alarm names a suppression bit, the
-  bit exists and has the same owner.
-- No block has register gaps. The ot-sim, modbus_master, modbus_slave, and
-  FUXA addresses agree. The check derives each address again from the rendered
-  files. BACnet instances agree between the app block, the FUXA tags, and the
-  object table. An alarm that FUXA evaluates has a FUXA host that reads its
-  tag.
-- Interface addresses are inside their VLAN, and they are unique. NTP sources
-  are servers that the client can reach. A client of an `external` server
-  needs a routed network. HELICS lists are closed: every
-  subscription has a publisher, and every field write has a federate that
-  accepts it.
+- Every alarm is rationalized (priority, cause, consequence, action, response
+  time), has a limit inside its range, at most one alarm per kind per tag,
+  and an existing suppression bit of the same owner. An `approach` is a step inside
+  the limit, and its `fill` a level of the same owner. It can clear: the limit
+  less the deadband is inside the range. The limits of one tag are in order
+  (lowlow, low, high, highhigh), a setpoint has the scaling and unit of its PV,
+  and every `alarm_rationale` entry is used.
+- No register gaps in any block; ot-sim, modbus_master, modbus_slave, and
+  FUXA addresses agree, each re-derived from the rendered files; BACnet
+  instances agree between the app block, the FUXA tags, and the object table. An alarm
+  that FUXA evaluates has a FUXA host that reads its tag.
+- Interface addresses are inside their VLAN, and unique; NTP sources are
+  servers the client can reach, and a client of an `external` server needs a routed
+  network; HELICS lists are closed (every subscription
+  has a publisher, every field write is accepted by its federate).

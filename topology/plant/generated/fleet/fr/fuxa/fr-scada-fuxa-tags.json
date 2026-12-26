@@ -242,7 +242,7 @@
           "units": "degF",
           "range": [
             32.0,
-            212.0
+            205.0
           ]
         },
         {
@@ -468,7 +468,7 @@
           "units": "degF",
           "range": [
             32.0,
-            212.0
+            180.0
           ]
         },
         {
@@ -966,6 +966,22 @@
           ]
         },
         {
+          "id": "t_d8cba241-a56c-58a4-8109-d801340bb68f",
+          "name": "BH.BATCH.XI04.WITHDRAWN",
+          "label": "Brew requests withdrawn at the brewhouse panel since the start (16-bit counter)",
+          "type": "UInt16",
+          "address": null,
+          "variable": "BH_BATCH_XI04_WITHDRAWN",
+          "plc_iec": "%IW121",
+          "access": "read",
+          "divisor": 1,
+          "units": null,
+          "range": [
+            0.0,
+            65535.0
+          ]
+        },
+        {
           "id": "t_73cdddb2-5edd-56d7-b8ab-3850b35e3d04",
           "name": "BH.ENTRY.HS01.ENTRY",
           "label": "MLT entry permit issued (entry supervisor; locks the vessel out)",
@@ -1044,6 +1060,26 @@
           "variable": "BH_ENTRY_XA02_ALM_STATE",
           "plc_iec": "%QX2.0",
           "access": "read"
+        },
+        {
+          "id": "t_3f0bdc97-99be-5c69-90be-fac40396f479",
+          "name": "BH.WORT.XA01.PV",
+          "label": "Knockout pump runs and no wort moves",
+          "type": "Bool",
+          "address": null,
+          "variable": "BH_WORT_XA01_PV",
+          "plc_iec": "%QX2.1",
+          "access": "read"
+        },
+        {
+          "id": "t_b62ae2de-9b8a-5218-b219-aba4310344b5",
+          "name": "BH.WORT.XA01.ALM_STATE",
+          "label": "Knockout pump runs and no wort moves: state alarm (medium)",
+          "type": "Bool",
+          "address": null,
+          "variable": "BH_WORT_XA01_ALM_STATE",
+          "plc_iec": "%QX2.2",
+          "access": "read"
         }
       ]
     },
@@ -1065,11 +1101,11 @@
           "memaddress": "300000",
           "address": 101,
           "access": "read",
-          "divisor": 10,
+          "divisor": 1,
           "units": "h",
           "range": [
             0.0,
-            6553.0
+            65535.0
           ]
         },
         {
@@ -1894,7 +1930,7 @@
         {
           "id": "t_713087d0-6d85-51df-9433-e99e792272bb",
           "name": "CEL.BBT201.FCV01.OUT",
-          "label": "BBT-201 carbonation CO2 flow valve position",
+          "label": "BBT-201 carbonation CO2 valve position",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 105,
@@ -1933,13 +1969,13 @@
           "units": "vol",
           "range": [
             0.0,
-            5.0
+            3.5
           ]
         },
         {
           "id": "t_b0376c9d-997a-5614-bb1e-e7924532c065",
           "name": "CEL.BBT201.PT01.SP",
-          "label": "BBT-201 equilibrium head pressure for the target (computed, absolute)",
+          "label": "BBT-201 equilibrium head pressure (for the target; computed, absolute)",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 117,
@@ -2065,7 +2101,7 @@
         {
           "id": "t_b24326fb-05e8-541f-b645-52c83ad7819c",
           "name": "CEL.BBT202.FCV01.OUT",
-          "label": "BBT-202 carbonation CO2 flow valve position",
+          "label": "BBT-202 carbonation CO2 valve position",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 106,
@@ -2104,13 +2140,13 @@
           "units": "vol",
           "range": [
             0.0,
-            5.0
+            3.5
           ]
         },
         {
           "id": "t_52cae75d-3cdf-5705-879b-e34f7199a85b",
           "name": "CEL.BBT202.PT01.SP",
-          "label": "BBT-202 equilibrium head pressure for the target (computed, absolute)",
+          "label": "BBT-202 equilibrium head pressure (for the target; computed, absolute)",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 120,
@@ -2425,7 +2461,7 @@
         {
           "id": "t_ec5fac47-0447-5bc7-b870-a6919303c440",
           "name": "CEL.ENTRY.XS01.LOCKED",
-          "label": "FV-101 locked out for entry (glycol, CO2, outlet, and CIP)",
+          "label": "FV-101 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 42,
@@ -2434,7 +2470,7 @@
         {
           "id": "t_8b3e03d9-c2d8-5f4b-b823-d2d07de427bb",
           "name": "CEL.ENTRY.XS02.LOCKED",
-          "label": "FV-102 locked out for entry (glycol, CO2, outlet, and CIP)",
+          "label": "FV-102 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 43,
@@ -2443,7 +2479,7 @@
         {
           "id": "t_f4de2041-0a97-5fe7-a20b-c8d5fe1ecac4",
           "name": "CEL.ENTRY.XS03.LOCKED",
-          "label": "FV-103 locked out for entry (glycol, CO2, outlet, and CIP)",
+          "label": "FV-103 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 44,
@@ -2452,7 +2488,7 @@
         {
           "id": "t_a9cf7175-63ab-5191-ad46-9409a6547e02",
           "name": "CEL.ENTRY.XS04.LOCKED",
-          "label": "FV-104 locked out for entry (glycol, CO2, outlet, and CIP)",
+          "label": "FV-104 locked out for entry (glycol, hops, knockout inlet, transfers, and CIP)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 45,
@@ -2461,7 +2497,7 @@
         {
           "id": "t_d0321189-b587-5e48-b8c6-df3011b0f308",
           "name": "CEL.ENTRY.XS05.LOCKED",
-          "label": "BBT-201 locked out for entry (glycol, CO2, outlet, and CIP)",
+          "label": "BBT-201 locked out for entry (glycol, CO2, outlet, transfers, and CIP)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 46,
@@ -2470,7 +2506,7 @@
         {
           "id": "t_1bdf4877-eb1e-5103-afa3-f70701793d81",
           "name": "CEL.ENTRY.XS06.LOCKED",
-          "label": "BBT-202 locked out for entry (glycol, CO2, outlet, and CIP)",
+          "label": "BBT-202 locked out for entry (glycol, CO2, outlet, transfers, and CIP)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 47,
@@ -2479,7 +2515,7 @@
         {
           "id": "t_5400ad86-dd62-58b6-8767-888b12e199ee",
           "name": "CEL.ENTRY.XS11.CIP_OK",
-          "label": "FV-101 CIP permitted, not in entry (peer status for fr-plc-utilities)",
+          "label": "FV-101 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for fr-plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 48,
@@ -2488,7 +2524,7 @@
         {
           "id": "t_a71afe80-b0e4-57b2-9de2-daa33a242790",
           "name": "CEL.ENTRY.XS12.CIP_OK",
-          "label": "FV-102 CIP permitted, not in entry (peer status for fr-plc-utilities)",
+          "label": "FV-102 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for fr-plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 49,
@@ -2497,7 +2533,7 @@
         {
           "id": "t_5588551a-582c-59f9-94c2-5f04f3f08de5",
           "name": "CEL.ENTRY.XS13.CIP_OK",
-          "label": "FV-103 CIP permitted, not in entry (peer status for fr-plc-utilities)",
+          "label": "FV-103 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for fr-plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 50,
@@ -2506,7 +2542,7 @@
         {
           "id": "t_e7e71593-5d8a-5397-81a9-32a5eee01ddc",
           "name": "CEL.ENTRY.XS14.CIP_OK",
-          "label": "FV-104 CIP permitted, not in entry (peer status for fr-plc-utilities)",
+          "label": "FV-104 CIP permitted: empty, vented, inlet shut, and not in entry (peer status for fr-plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 51,
@@ -2515,7 +2551,7 @@
         {
           "id": "t_42489712-58ca-5f78-990b-804937d6fa94",
           "name": "CEL.ENTRY.XS15.CIP_OK",
-          "label": "BBT-201 CIP permitted, not in entry (peer status for fr-plc-utilities)",
+          "label": "BBT-201 CIP permitted: empty, vented, and not in entry (peer status for fr-plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 52,
@@ -2524,7 +2560,7 @@
         {
           "id": "t_931f2419-0b9a-5f2d-b699-01850ae666c8",
           "name": "CEL.ENTRY.XS16.CIP_OK",
-          "label": "BBT-202 CIP permitted, not in entry (peer status for fr-plc-utilities)",
+          "label": "BBT-202 CIP permitted: empty, vented, and not in entry (peer status for fr-plc-utilities)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 53,
@@ -2533,7 +2569,7 @@
         {
           "id": "t_39e25b39-c918-5154-83e1-1efa19fa319e",
           "name": "CEL.ENTRY.XA01.PV",
-          "label": "FV-101 write to a locked-out valve during entry",
+          "label": "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it",
           "type": "Bool",
           "memaddress": "000000",
           "address": 54,
@@ -2542,7 +2578,7 @@
         {
           "id": "t_e7035cd1-3af6-5c06-916b-7dd3071270e4",
           "name": "CEL.ENTRY.XA01.ALM_STATE",
-          "label": "FV-101 write to a locked-out valve during entry: state alarm (critical)",
+          "label": "FV-101 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it: state alarm (critical)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 55,
@@ -2551,7 +2587,7 @@
         {
           "id": "t_bff46a44-fbac-5a60-8186-e93defde5798",
           "name": "CEL.ENTRY.XA02.PV",
-          "label": "FV-102 write to a locked-out valve during entry",
+          "label": "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it",
           "type": "Bool",
           "memaddress": "000000",
           "address": 56,
@@ -2560,7 +2596,7 @@
         {
           "id": "t_b32ae540-130a-546e-aed7-6682cfc9da53",
           "name": "CEL.ENTRY.XA02.ALM_STATE",
-          "label": "FV-102 write to a locked-out valve during entry: state alarm (critical)",
+          "label": "FV-102 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it: state alarm (critical)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 57,
@@ -2569,7 +2605,7 @@
         {
           "id": "t_296536ad-14f8-5587-a56a-746975aa5f5c",
           "name": "CEL.ENTRY.XA03.PV",
-          "label": "FV-103 write to a locked-out valve during entry",
+          "label": "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it",
           "type": "Bool",
           "memaddress": "000000",
           "address": 58,
@@ -2578,7 +2614,7 @@
         {
           "id": "t_73325185-fad6-5f50-9886-a47cbacab726",
           "name": "CEL.ENTRY.XA03.ALM_STATE",
-          "label": "FV-103 write to a locked-out valve during entry: state alarm (critical)",
+          "label": "FV-103 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it: state alarm (critical)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 59,
@@ -2587,7 +2623,7 @@
         {
           "id": "t_31838a06-8701-5a94-a63e-c0f24709584c",
           "name": "CEL.ENTRY.XA04.PV",
-          "label": "FV-104 write to a locked-out valve during entry",
+          "label": "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it",
           "type": "Bool",
           "memaddress": "000000",
           "address": 60,
@@ -2596,7 +2632,7 @@
         {
           "id": "t_fdc47329-f0f3-581f-9335-4518cb47e271",
           "name": "CEL.ENTRY.XA04.ALM_STATE",
-          "label": "FV-104 write to a locked-out valve during entry: state alarm (critical)",
+          "label": "FV-104 write to a locked-out output during entry (glycol, spunding setpoint, knockout inlet, or hop doser), or a transfer that runs on it: state alarm (critical)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 61,
@@ -2605,7 +2641,7 @@
         {
           "id": "t_d977affa-94a5-5870-90cb-24e0f5112cc1",
           "name": "CEL.ENTRY.XA05.PV",
-          "label": "BBT-201 write to a locked-out valve during entry",
+          "label": "BBT-201 write to a locked-out valve during entry, or a transfer that runs on it",
           "type": "Bool",
           "memaddress": "000000",
           "address": 62,
@@ -2614,7 +2650,7 @@
         {
           "id": "t_8e5c1287-29cc-59ee-a3f0-7f652d636e8a",
           "name": "CEL.ENTRY.XA05.ALM_STATE",
-          "label": "BBT-201 write to a locked-out valve during entry: state alarm (critical)",
+          "label": "BBT-201 write to a locked-out valve during entry, or a transfer that runs on it: state alarm (critical)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 63,
@@ -2623,7 +2659,7 @@
         {
           "id": "t_08b21108-1e18-5a23-bd7d-a183fc76c866",
           "name": "CEL.ENTRY.XA06.PV",
-          "label": "BBT-202 write to a locked-out valve during entry",
+          "label": "BBT-202 write to a locked-out valve during entry, or a transfer that runs on it",
           "type": "Bool",
           "memaddress": "000000",
           "address": 64,
@@ -2632,7 +2668,7 @@
         {
           "id": "t_ed415cf8-212d-535f-a7ba-f669acc2ec00",
           "name": "CEL.ENTRY.XA06.ALM_STATE",
-          "label": "BBT-202 write to a locked-out valve during entry: state alarm (critical)",
+          "label": "BBT-202 write to a locked-out valve during entry, or a transfer that runs on it: state alarm (critical)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 65,
@@ -2737,7 +2773,7 @@
         {
           "id": "t_4e74448a-03ad-55fa-b58f-4b09bd20e87f",
           "name": "CEL.PROFILE.TC01.SP",
-          "label": "Profile temperature while the beer ferments",
+          "label": "Profile temperature while fermenting",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 126,
@@ -2752,7 +2788,7 @@
         {
           "id": "t_a2ea1634-ba50-5984-8689-8471c9dc22b6",
           "name": "CEL.PROFILE.TC02.SP",
-          "label": "Profile temperature of the diacetyl rest",
+          "label": "Profile temperature, diacetyl rest",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 127,
@@ -2767,7 +2803,7 @@
         {
           "id": "t_8f3d9ba5-3e49-54d5-a983-b964c65d85fa",
           "name": "CEL.PROFILE.TC03.SP",
-          "label": "Profile temperature of the crash",
+          "label": "Profile temperature, crash",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 128,
@@ -2792,6 +2828,477 @@
           "range": [
             0.0,
             6000.0
+          ]
+        },
+        {
+          "id": "t_41103a10-bb30-5c19-95d6-ad52de2c6b8a",
+          "name": "CEL.VSL.ZS01.CLEAR",
+          "label": "CIP line off FV-101 (swing-panel proximity, second contact)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 815,
+          "access": "read"
+        },
+        {
+          "id": "t_1bc15295-2042-5c4e-8200-06bae1cd781d",
+          "name": "CEL.VSL.ZS02.CLEAR",
+          "label": "CIP line off FV-102 (swing-panel proximity, second contact)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 816,
+          "access": "read"
+        },
+        {
+          "id": "t_2d22ed0b-c301-59d7-869e-8b9945305a4c",
+          "name": "CEL.VSL.ZS03.CLEAR",
+          "label": "CIP line off FV-103 (swing-panel proximity, second contact)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 817,
+          "access": "read"
+        },
+        {
+          "id": "t_e3508659-f5e7-5caa-839b-7d8d40cbaac4",
+          "name": "CEL.VSL.ZS04.CLEAR",
+          "label": "CIP line off FV-104 (swing-panel proximity, second contact)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 818,
+          "access": "read"
+        },
+        {
+          "id": "t_c6db3fcb-d847-5a9c-837f-0c44feb7ed86",
+          "name": "CEL.VSL.ZS05.CLEAR",
+          "label": "CIP line off BBT-201 (swing-panel proximity, second contact)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 819,
+          "access": "read"
+        },
+        {
+          "id": "t_14c7af45-b6f4-5c9c-b511-ea21a5e62c01",
+          "name": "CEL.VSL.ZS06.CLEAR",
+          "label": "CIP line off BBT-202 (swing-panel proximity, second contact)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 820,
+          "access": "read"
+        },
+        {
+          "id": "t_c1b603f7-8f61-583e-ad7f-2eee09b44922",
+          "name": "CEL.VSL.XS01.EMPTY",
+          "label": "FV-101 empty: no extract and a vented head for a minute",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 70,
+          "access": "read"
+        },
+        {
+          "id": "t_4010c15f-ab65-5604-9db5-e99b09cc78af",
+          "name": "CEL.VSL.XS02.EMPTY",
+          "label": "FV-102 empty: no extract and a vented head for a minute",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 71,
+          "access": "read"
+        },
+        {
+          "id": "t_8fc4e6e3-27b0-5b47-bb24-9807a9fe10ab",
+          "name": "CEL.VSL.XS03.EMPTY",
+          "label": "FV-103 empty: no extract and a vented head for a minute",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 72,
+          "access": "read"
+        },
+        {
+          "id": "t_55aaedff-1574-57e8-8c05-c5681718374a",
+          "name": "CEL.VSL.XS04.EMPTY",
+          "label": "FV-104 empty: no extract and a vented head for a minute",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 73,
+          "access": "read"
+        },
+        {
+          "id": "t_46a83137-80b7-5c96-ad80-e4b531cb900f",
+          "name": "CEL.VSL.XS05.EMPTY",
+          "label": "BBT-201 empty: no level and a vented head for a minute",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 74,
+          "access": "read"
+        },
+        {
+          "id": "t_428276af-6293-5526-b701-90ddcf655aff",
+          "name": "CEL.VSL.XS06.EMPTY",
+          "label": "BBT-202 empty: no level and a vented head for a minute",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 75,
+          "access": "read"
+        },
+        {
+          "id": "t_a08e1f9c-1584-57e0-b95a-2ac2db42b44e",
+          "name": "CEL.KO.XV01.CMD",
+          "label": "FV-101 knockout inlet valve command",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 816,
+          "access": "read"
+        },
+        {
+          "id": "t_78df3b23-e957-5191-b724-fe6dc2ed4ba2",
+          "name": "CEL.KO.XV02.CMD",
+          "label": "FV-102 knockout inlet valve command",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 817,
+          "access": "read"
+        },
+        {
+          "id": "t_647fd269-7965-598f-b09b-053bb4335610",
+          "name": "CEL.KO.XV03.CMD",
+          "label": "FV-103 knockout inlet valve command",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 818,
+          "access": "read"
+        },
+        {
+          "id": "t_db1405c4-6328-582d-a7d3-6dcb250a3122",
+          "name": "CEL.KO.XV04.CMD",
+          "label": "FV-104 knockout inlet valve command",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 819,
+          "access": "read"
+        },
+        {
+          "id": "t_60c6db31-19d6-51e2-9447-343f08a32001",
+          "name": "CEL.KO.ZSO01.PV",
+          "label": "FV-101 knockout inlet open (limit switch)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 821,
+          "access": "read"
+        },
+        {
+          "id": "t_675336a1-d698-57c9-849e-546cd95fec69",
+          "name": "CEL.KO.ZSO02.PV",
+          "label": "FV-102 knockout inlet open (limit switch)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 823,
+          "access": "read"
+        },
+        {
+          "id": "t_e1ac9248-87e0-5754-843c-974142bbeb95",
+          "name": "CEL.KO.ZSO03.PV",
+          "label": "FV-103 knockout inlet open (limit switch)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 825,
+          "access": "read"
+        },
+        {
+          "id": "t_06d89ce0-522b-5d3c-b760-7ecab04d1ea8",
+          "name": "CEL.KO.ZSO04.PV",
+          "label": "FV-104 knockout inlet open (limit switch)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 827,
+          "access": "read"
+        },
+        {
+          "id": "t_6ccdfd55-40f8-52a6-b9a5-14ee35cbd2ab",
+          "name": "CEL.KO.HS01.CLEANED",
+          "label": "FV-101 cleaned since it was emptied (key switch at the vessel)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 822,
+          "access": "read"
+        },
+        {
+          "id": "t_f6aa687c-9a5f-5c88-860d-cfbd66a859f6",
+          "name": "CEL.KO.HS02.CLEANED",
+          "label": "FV-102 cleaned since it was emptied (key switch at the vessel)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 824,
+          "access": "read"
+        },
+        {
+          "id": "t_5fc424f4-85a5-520c-9d78-743bc2df32fe",
+          "name": "CEL.KO.HS03.CLEANED",
+          "label": "FV-103 cleaned since it was emptied (key switch at the vessel)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 826,
+          "access": "read"
+        },
+        {
+          "id": "t_9394caaa-e83c-5aab-8b4f-f913a33f63f3",
+          "name": "CEL.KO.HS04.CLEANED",
+          "label": "FV-104 cleaned since it was emptied (key switch at the vessel)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 828,
+          "access": "read"
+        },
+        {
+          "id": "t_cabf98db-879e-529e-bf57-41883412407d",
+          "name": "CEL.KO.XS01.READY",
+          "label": "FV-101 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 76,
+          "access": "read"
+        },
+        {
+          "id": "t_d6324d88-829e-5cdb-a7e7-22b73b6ef451",
+          "name": "CEL.KO.XS02.READY",
+          "label": "FV-102 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 77,
+          "access": "read"
+        },
+        {
+          "id": "t_314aa6ca-8c6d-5b13-8b6a-cf3844dcbd89",
+          "name": "CEL.KO.XS03.READY",
+          "label": "FV-103 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 78,
+          "access": "read"
+        },
+        {
+          "id": "t_a6b74231-94fc-5997-9659-0a11b824f70c",
+          "name": "CEL.KO.XS04.READY",
+          "label": "FV-104 may take wort (cleaned, no CIP line, no entry, and empty or fermenting)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 79,
+          "access": "read"
+        },
+        {
+          "id": "t_c4930e0a-cdb8-5dc8-8558-e9398b4f0e41",
+          "name": "CEL.KO.XC01.SEL",
+          "label": "Fermenter that takes the knockout (0 none, 1 to 4: FV-101 to FV-104; the batch engine writes it)",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 130,
+          "access": "read-write",
+          "divisor": 1,
+          "units": null,
+          "range": [
+            0.0,
+            4.0
+          ]
+        },
+        {
+          "id": "t_6e4e2ee9-a82b-53a2-98fb-6a2b7b661135",
+          "name": "CEL.KO.KS01.WHY",
+          "label": "Selected knockout inlet (0 none selected, 1 open, 2 opening, 3 in entry, 4 CIP line on it, 5 not cleaned, 6 not empty)",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 131,
+          "access": "read",
+          "divisor": 1,
+          "units": null,
+          "range": [
+            0.0,
+            6.0
+          ]
+        },
+        {
+          "id": "t_aebb2283-db22-5c4a-a6ae-4c032a3fb4e3",
+          "name": "CEL.KO.XA01.PV",
+          "label": "The inlet of the fermenter selected for the knockout is not open",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 80,
+          "access": "read"
+        },
+        {
+          "id": "t_efd34ea4-60e4-54c5-b2df-89315e417e43",
+          "name": "CEL.KO.XA01.ALM_STATE",
+          "label": "The inlet of the fermenter selected for the knockout is not open: state alarm (medium)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 81,
+          "access": "read"
+        },
+        {
+          "id": "t_a5813801-e766-59e4-b7ab-790ae9451dc5",
+          "name": "CEL.ROUTE.ZS01.PV",
+          "label": "Transfer panel connected from FV-101",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 829,
+          "access": "read"
+        },
+        {
+          "id": "t_7656c241-3fb1-5a4a-9b07-455e36f6183c",
+          "name": "CEL.ROUTE.ZS02.PV",
+          "label": "Transfer panel connected from FV-102",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 830,
+          "access": "read"
+        },
+        {
+          "id": "t_39a55f98-2e68-5629-97fd-8376c5a1855a",
+          "name": "CEL.ROUTE.ZS03.PV",
+          "label": "Transfer panel connected from FV-103",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 831,
+          "access": "read"
+        },
+        {
+          "id": "t_f40bd453-93b6-55f1-a69d-69dfe7e87e00",
+          "name": "CEL.ROUTE.ZS04.PV",
+          "label": "Transfer panel connected from FV-104",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 832,
+          "access": "read"
+        },
+        {
+          "id": "t_c6da5ef7-cb98-528a-9462-3fd5cb7ac1fb",
+          "name": "CEL.ROUTE.ZS05.PV",
+          "label": "Transfer panel connected from BBT-201",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 833,
+          "access": "read"
+        },
+        {
+          "id": "t_c1eafc20-2eca-5ecf-93e3-1f414bcc4b6a",
+          "name": "CEL.ROUTE.ZS06.PV",
+          "label": "Transfer panel connected to BBT-201",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 834,
+          "access": "read"
+        },
+        {
+          "id": "t_7700f042-b64e-5500-b60d-92aae0e2e34c",
+          "name": "CEL.ROUTE.ZS07.PV",
+          "label": "Transfer panel connected to BBT-202",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 835,
+          "access": "read"
+        },
+        {
+          "id": "t_4d0ef5f3-5bed-5055-9d9d-48952ac97946",
+          "name": "CEL.ROUTE.XY01.CMD",
+          "label": "Transfer pump permissive (relay in series with the starter, Hand and remote)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 820,
+          "access": "read"
+        },
+        {
+          "id": "t_a7a0765a-6485-50f2-8edd-7cba2faf78bd",
+          "name": "CEL.ROUTE.KS01.WHY",
+          "label": "Transfer permissive (0 no route, 1 permitted, 2 route not complete, 3 a vessel in entry, 4 CIP line on a vessel)",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 132,
+          "access": "read",
+          "divisor": 1,
+          "units": null,
+          "range": [
+            0.0,
+            4.0
+          ]
+        },
+        {
+          "id": "t_ec364c1c-fb16-54a4-af7e-c89b4fad3bba",
+          "name": "CEL.ROUTE.XA01.PV",
+          "label": "Transfer pump runs without its permissive",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 82,
+          "access": "read"
+        },
+        {
+          "id": "t_00f26fb2-1373-5651-9ce5-e4a60012ddff",
+          "name": "CEL.ROUTE.XA01.ALM_STATE",
+          "label": "Transfer pump runs without its permissive: state alarm (high)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 83,
+          "access": "read"
+        },
+        {
+          "id": "t_a674f3c2-7175-550d-ab94-bced9155d809",
+          "name": "CEL.DHS.XC01.SEL",
+          "label": "Fermenter that takes the dry-hop dose (0 none, 1 to 4: FV-101 to FV-104; operator)",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 133,
+          "access": "read-write",
+          "divisor": 1,
+          "units": null,
+          "range": [
+            0.0,
+            4.0
+          ]
+        },
+        {
+          "id": "t_54bbb73d-c6d7-59a1-887e-e41cba564fa4",
+          "name": "CEL.DHS.XV01.CMD",
+          "label": "Hop manifold valve to FV-101",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 821,
+          "access": "read"
+        },
+        {
+          "id": "t_eea2f592-639a-5570-9595-c5faaff8e81a",
+          "name": "CEL.DHS.XV02.CMD",
+          "label": "Hop manifold valve to FV-102",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 822,
+          "access": "read"
+        },
+        {
+          "id": "t_06d15661-ae88-52ff-9469-60a6b2e1e886",
+          "name": "CEL.DHS.XV03.CMD",
+          "label": "Hop manifold valve to FV-103",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 823,
+          "access": "read"
+        },
+        {
+          "id": "t_ce3330b6-5257-549a-b601-294a2734f0b6",
+          "name": "CEL.DHS.XV04.CMD",
+          "label": "Hop manifold valve to FV-104",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 824,
+          "access": "read"
+        },
+        {
+          "id": "t_f52e39c0-10cd-56a3-9039-befc3d02c13a",
+          "name": "CEL.DHS.KS01.WHY",
+          "label": "Last dose request (0 none, 1 running, 2 done, 3 withdrawn, 4 held, 5 refused: none selected, 6 refused: in entry, 7 refused: CIP line on it, 8 refused: no beer in it)",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 134,
+          "access": "read",
+          "divisor": 1,
+          "units": null,
+          "range": [
+            0.0,
+            8.0
           ]
         }
       ]
@@ -2877,7 +3384,7 @@
           "divisor": 1,
           "units": null,
           "range": [
-            0.0,
+            1.0,
             3.0
           ]
         },
@@ -2900,7 +3407,7 @@
         {
           "id": "t_237d9e0e-0ac2-574a-bbfc-6232c0755444",
           "name": "PKG.LINE.PACKML.PROCESSED",
-          "label": "Bottles filled this shift (wraps at 65535)",
+          "label": "Bottles filled this shift (holds at 65535)",
           "type": "UInt16",
           "address": null,
           "variable": "PKG_LINE_PACKML_PROCESSED",
@@ -2916,7 +3423,7 @@
         {
           "id": "t_cba5844e-f876-5271-99fd-ab116d759686",
           "name": "PKG.LINE.PACKML.DEFECTIVE",
-          "label": "Bottles rejected this shift (wraps at 65535)",
+          "label": "Bottles rejected this shift (holds at 65535)",
           "type": "UInt16",
           "address": null,
           "variable": "PKG_LINE_PACKML_DEFECTIVE",
@@ -3944,6 +4451,16 @@
           "access": "read"
         },
         {
+          "id": "t_5a611576-4bda-56f3-b897-140e6b269cca",
+          "name": "PKG.KEG.YA01.ALM_STATE",
+          "label": "Keg washer/filler jammed: state alarm (low)",
+          "type": "Bool",
+          "address": null,
+          "variable": "PKG_KEG_YA01_ALM_STATE",
+          "plc_iec": "%QX1.0",
+          "access": "read"
+        },
+        {
           "id": "t_480d2e8f-e285-5500-9d54-ad14a04dd9f2",
           "name": "PKG.KEG.HS01.CMD",
           "label": "Keg wash heater command",
@@ -3998,7 +4515,7 @@
         {
           "id": "t_507d02e8-5a4f-52d9-9eb1-40617fdb1010",
           "name": "PKG.CONV.YA01.PV",
-          "label": "Conveyor 1 jam eye",
+          "label": "Conveyor 1 jam eye (at the rinser)",
           "type": "Bool",
           "address": null,
           "variable": "PKG_CONV_YA01_PV",
@@ -4018,7 +4535,7 @@
         {
           "id": "t_5b30a51d-0514-5796-947c-6176adda5685",
           "name": "PKG.CONV.LS02.PV",
-          "label": "Conveyor 2 (filler to coder) accumulation eye",
+          "label": "Conveyor 2 (filler through the coder to the labeler) accumulation eye",
           "type": "Bool",
           "address": null,
           "variable": "PKG_CONV_LS02_PV",
@@ -4028,7 +4545,7 @@
         {
           "id": "t_2244e501-c568-59cd-9aa0-69db500da447",
           "name": "PKG.CONV.YA02.PV",
-          "label": "Conveyor 2 jam eye",
+          "label": "Conveyor 2 jam eye (at the coder and the labeler)",
           "type": "Bool",
           "address": null,
           "variable": "PKG_CONV_YA02_PV",
@@ -4058,7 +4575,7 @@
         {
           "id": "t_9400985f-c1a5-5e24-8428-38adf5657f35",
           "name": "PKG.CONV.YA03.PV",
-          "label": "Conveyor 3 jam eye",
+          "label": "Conveyor 3 jam eye (at the packer)",
           "type": "Bool",
           "address": null,
           "variable": "PKG_CONV_YA03_PV",
@@ -4088,7 +4605,7 @@
         {
           "id": "t_9f927176-753c-5af1-bc5b-15f6dfa60929",
           "name": "PKG.CONV.YA04.PV",
-          "label": "Conveyor 4 jam eye",
+          "label": "Conveyor 4 jam eye (no machine behind it)",
           "type": "Bool",
           "address": null,
           "variable": "PKG_CONV_YA04_PV",
@@ -4120,6 +4637,36 @@
             0.0,
             9.0
           ]
+        },
+        {
+          "id": "t_2aa30201-2717-55d7-990e-b909a9230a83",
+          "name": "PKG.BEER.LSL01.PV",
+          "label": "BBT-202 empty (its low-level switch, wired to the line)",
+          "type": "Bool",
+          "address": null,
+          "variable": "PKG_BEER_LSL01_PV",
+          "plc_iec": "%IX101.7",
+          "access": "read"
+        },
+        {
+          "id": "t_3887483d-8c47-56c5-9dad-e66f77922a5c",
+          "name": "PKG.BEER.XS01.WAITING",
+          "label": "The line waits for beer (BBT-202 is empty and the filler has no supply)",
+          "type": "Bool",
+          "address": null,
+          "variable": "PKG_BEER_XS01_WAITING",
+          "plc_iec": "%QX1.1",
+          "access": "read"
+        },
+        {
+          "id": "t_5c21ca98-6c94-5715-ba23-34b8b88b2d1f",
+          "name": "PKG.BEER.XS02.DUE",
+          "label": "The line should have beer: it runs and does not wait for any (alarm suppression)",
+          "type": "Bool",
+          "address": null,
+          "variable": "PKG_BEER_XS02_DUE",
+          "plc_iec": "%QX1.2",
+          "access": "read"
         }
       ]
     },
@@ -4282,8 +4829,8 @@
           "divisor": 10,
           "units": "degF",
           "range": [
-            0.0,
-            100.0
+            20.0,
+            40.0
           ]
         },
         {
@@ -4324,6 +4871,15 @@
             0.0,
             100.0
           ]
+        },
+        {
+          "id": "t_e02dd890-898a-57aa-b3e6-4adf8efa8b21",
+          "name": "UTL.GLY.PT01.ALM_LOW",
+          "label": "Glycol supply pressure: low alarm (high)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 5,
+          "access": "read"
         },
         {
           "id": "t_d2723d80-6c5f-51af-b19b-e2a9a26c797c",
@@ -4394,7 +4950,7 @@
           "label": "Steam header pressure: low alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 5,
+          "address": 6,
           "access": "read"
         },
         {
@@ -4436,7 +4992,7 @@
           "label": "Boiler low-water cutoff tripped (hardwired): state alarm (high)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 6,
+          "address": 7,
           "access": "read"
         },
         {
@@ -4484,7 +5040,7 @@
           "label": "Compressed-air header pressure: low alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 7,
+          "address": 8,
           "access": "read"
         },
         {
@@ -4550,7 +5106,7 @@
           "label": "Bulk CO2 tank level: low alarm (low)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 8,
+          "address": 9,
           "access": "read"
         },
         {
@@ -4574,13 +5130,13 @@
           "label": "CO2 supply header pressure: low alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 9,
+          "address": 10,
           "access": "read"
         },
         {
           "id": "t_eb08d792-cea0-549e-992e-1c7d09aeea12",
           "name": "UTL.CO2.XV01.CMD",
-          "label": "CO2 main supply valve (fail closed; its solenoid is wired through the shutoff relay)",
+          "label": "CO2 main supply valve (fail closed; its solenoid is on EP-1, through the shutoff relay)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 805,
@@ -4610,7 +5166,7 @@
           "label": "CO2 supply shut off (tier 3 or loss of detection; latched until reset)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 10,
+          "address": 11,
           "access": "read"
         },
         {
@@ -4619,7 +5175,7 @@
           "label": "CO2 supply shut off (tier 3 or loss of detection; latched until reset): state alarm (high)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 11,
+          "address": 12,
           "access": "read"
         },
         {
@@ -4628,7 +5184,7 @@
           "label": "CO2 supply shutoff reset (operator; accepted once the relay has been healthy for 60 s)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 12,
+          "address": 13,
           "access": "read-write"
         },
         {
@@ -4667,7 +5223,7 @@
           "label": "RO permeate conductivity: high alarm (low)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 13,
+          "address": 14,
           "access": "read"
         },
         {
@@ -4682,7 +5238,7 @@
         {
           "id": "t_9a8fc555-378a-5c74-91ae-61d34781289f",
           "name": "UTL.RO.HS01.CMD",
-          "label": "RO skid run command",
+          "label": "RO skid run command (on the permeate tank's level, UTL.PWT.LT01)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 806,
@@ -4709,7 +5265,7 @@
           "label": "Neutralization tank level: high alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 14,
+          "address": 15,
           "access": "read"
         },
         {
@@ -4733,7 +5289,7 @@
           "label": "Neutralization tank pH: high alarm (low)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 15,
+          "address": 16,
           "access": "read"
         },
         {
@@ -4742,7 +5298,7 @@
           "label": "Neutralization tank pH: low alarm (low)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 16,
+          "address": 17,
           "access": "read"
         },
         {
@@ -4775,7 +5331,7 @@
         {
           "id": "t_b1be851e-5321-502f-a04e-886e242852b6",
           "name": "UTL.WWN.XV03.CMD",
-          "label": "Discharge valve to the sewer (permitted at pH 6.0-9.0)",
+          "label": "Discharge valve to the sewer (permitted at pH 6.0-9.0; fails closed)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 809,
@@ -4787,7 +5343,7 @@
           "label": "Discharge inhibited (pH outside 6.0-9.0)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 17,
+          "address": 18,
           "access": "read"
         },
         {
@@ -4796,7 +5352,7 @@
           "label": "Discharge inhibited (pH outside 6.0-9.0): state alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 18,
+          "address": 19,
           "access": "read"
         },
         {
@@ -4820,7 +5376,7 @@
           "label": "CIP supply temperature: deviation alarm (low)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 19,
+          "address": 20,
           "access": "read"
         },
         {
@@ -5018,7 +5574,7 @@
           "units": "degF",
           "range": [
             32.0,
-            212.0
+            200.0
           ]
         },
         {
@@ -5039,7 +5595,7 @@
         {
           "id": "t_7a2d03da-466f-585b-ba9f-30d569073ccd",
           "name": "UTL.CIP.XC01.CMD",
-          "label": "CIP sequence command (1 start, 2 hold, 3 abort)",
+          "label": "CIP sequence command (0 run or resume, 1 start, 2 hold, 3 abort)",
           "type": "UInt16",
           "memaddress": "400000",
           "address": 109,
@@ -5069,10 +5625,10 @@
         {
           "id": "t_bb66ed69-9d1c-5bd1-af34-cb1ec46d7825",
           "name": "UTL.CIP.XS02.ROUTE_OK",
-          "label": "CIP route verified (the swing panel is on the circuit and the cellar permits it)",
+          "label": "CIP route verified (the swing panel is on the circuit, and the cellar has no transfer and permits the vessel)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 20,
+          "address": 21,
           "access": "read"
         },
         {
@@ -5096,7 +5652,7 @@
         {
           "id": "t_b81a52be-1bac-5032-a2b8-252a34532fea",
           "name": "UTL.CIP.XS05.PV",
-          "label": "FV-101 not in entry (peer read from fr-plc-cellar)",
+          "label": "FV-101 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from fr-plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 963,
@@ -5105,7 +5661,7 @@
         {
           "id": "t_a39f9670-06bf-57d7-9687-f6295cec828a",
           "name": "UTL.CIP.XS06.PV",
-          "label": "FV-102 not in entry (peer read from fr-plc-cellar)",
+          "label": "FV-102 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from fr-plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 964,
@@ -5114,7 +5670,7 @@
         {
           "id": "t_c83c5da5-ad10-513b-a007-81a457cd8d15",
           "name": "UTL.CIP.XS07.PV",
-          "label": "FV-103 not in entry (peer read from fr-plc-cellar)",
+          "label": "FV-103 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from fr-plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 965,
@@ -5123,7 +5679,7 @@
         {
           "id": "t_e6a41d07-a59d-5fb9-8f68-299f25feba68",
           "name": "UTL.CIP.XS08.PV",
-          "label": "FV-104 not in entry (peer read from fr-plc-cellar)",
+          "label": "FV-104 CIP permitted: empty, vented, inlet shut, and not in entry (peer read from fr-plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 966,
@@ -5132,7 +5688,7 @@
         {
           "id": "t_7a456c04-27f9-5574-922d-ce606076b02d",
           "name": "UTL.CIP.XS09.PV",
-          "label": "BBT-201 not in entry (peer read from fr-plc-cellar)",
+          "label": "BBT-201 CIP permitted: empty, vented, and not in entry (peer read from fr-plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 967,
@@ -5141,7 +5697,7 @@
         {
           "id": "t_61e2bde0-1082-57d3-b255-ca98285daecf",
           "name": "UTL.CIP.XS10.PV",
-          "label": "BBT-202 not in entry (peer read from fr-plc-cellar)",
+          "label": "BBT-202 CIP permitted: empty, vented, and not in entry (peer read from fr-plc-cellar)",
           "type": "Bool",
           "memaddress": "100000",
           "address": 968,
@@ -5150,20 +5706,44 @@
         {
           "id": "t_6ca897f1-d234-533c-a96b-e27db0f6459f",
           "name": "UTL.CIP.XA01.PV",
-          "label": "CIP held: return flow lost (the pumps stay off until Hold and Resume, or Abort)",
+          "label": "CIP held: return flow or route lost (the pumps stay off until Hold and Resume, or Abort)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 21,
+          "address": 22,
           "access": "read"
         },
         {
           "id": "t_2dfca9ce-40d7-525b-a67a-6d4bdaad2f01",
           "name": "UTL.CIP.XA01.ALM_STATE",
-          "label": "CIP held: return flow lost (the pumps stay off until Hold and Resume, or Abort): state alarm (medium)",
+          "label": "CIP held: return flow or route lost (the pumps stay off until Hold and Resume, or Abort): state alarm (medium)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 22,
+          "address": 23,
           "access": "read"
+        },
+        {
+          "id": "t_2ef02c7b-a6f4-5b10-8d8d-76ea7c81c512",
+          "name": "UTL.CIP.YL01.CMD",
+          "label": "CIP wash in progress lamp on the skid (on from Start to done or Abort, in a hold too)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 814,
+          "access": "read"
+        },
+        {
+          "id": "t_359d3b02-3346-5dd7-b4bc-25a43a0a92b8",
+          "name": "UTL.PWT.LT01.PV",
+          "label": "RO permeate tank level",
+          "type": "UInt16",
+          "memaddress": "300000",
+          "address": 122,
+          "access": "read",
+          "divisor": 10,
+          "units": "%",
+          "range": [
+            0.0,
+            100.0
+          ]
         }
       ]
     },
@@ -5195,7 +5775,7 @@
         {
           "id": "t_082abb82-8370-56c9-bb49-a011466b2777",
           "name": "PWR.MAIN.JT01.ALM_HIGH",
-          "label": "Service real power (import positive): high alarm (medium)",
+          "label": "Demand above the target (medium)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 1,
@@ -5315,7 +5895,7 @@
         {
           "id": "t_c18611c2-e06c-5494-9e52-0ef7bee1817a",
           "name": "PWR.MAIN.HS01.CMD",
-          "label": "52-M close command (0 opens)",
+          "label": "52-M trip command (1 opens and holds open, 0 no action)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 801,
@@ -5351,7 +5931,7 @@
         {
           "id": "t_2d9dbdf3-8d3c-5d93-9ba7-2b31016977a2",
           "name": "PWR.MAIN.HS02.CMD",
-          "label": "Boiler feeder close command",
+          "label": "Boiler feeder trip command (1 opens and holds open, 0 no action)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 802,
@@ -5360,7 +5940,7 @@
         {
           "id": "t_3d440bbc-7940-5b16-b247-33c6c4d286c3",
           "name": "PWR.MAIN.HS03.CMD",
-          "label": "Packaging feeder close command",
+          "label": "Packaging feeder trip command (1 opens and holds open, 0 no action)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 803,
@@ -5369,7 +5949,7 @@
         {
           "id": "t_26fe8a1d-ae62-51a2-82fc-1e656bff0eee",
           "name": "PWR.MAIN.HS04.CMD",
-          "label": "RTU-1 feeder close command",
+          "label": "RTU-1 feeder trip command (1 opens and holds open, 0 no action)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 804,
@@ -5417,10 +5997,10 @@
         {
           "id": "t_06113762-d71f-5b5b-a059-6dde1dd54246",
           "name": "PWR.PV.HS01.CMD",
-          "label": "PV inverter enable",
+          "label": "PV inverter enable (DERMS through fr-rtu-der; read only here)",
           "type": "Bool",
-          "memaddress": "000000",
-          "address": 805,
+          "memaddress": "100000",
+          "address": 807,
           "access": "read"
         },
         {
@@ -5498,7 +6078,7 @@
           "label": "BESS connected (IEEE 1547)",
           "type": "Bool",
           "memaddress": "100000",
-          "address": 807,
+          "address": 808,
           "access": "read"
         },
         {
@@ -5507,7 +6087,7 @@
           "label": "BESS PCS fault",
           "type": "Bool",
           "memaddress": "100000",
-          "address": 808,
+          "address": 809,
           "access": "read"
         },
         {
@@ -5522,10 +6102,10 @@
         {
           "id": "t_6b68bed1-a59a-5291-bf5a-be69f4852754",
           "name": "PWR.BESS.HS01.CMD",
-          "label": "BESS enable",
+          "label": "BESS utility enable (DERMS through fr-rtu-der; read only here)",
           "type": "Bool",
-          "memaddress": "000000",
-          "address": 806,
+          "memaddress": "100000",
+          "address": 810,
           "access": "read"
         },
         {
@@ -5570,7 +6150,7 @@
           "units": "degF",
           "range": [
             0.0,
-            400.0
+            1000.0
           ]
         },
         {
@@ -5613,6 +6193,15 @@
           "type": "Bool",
           "memaddress": "000000",
           "address": 8,
+          "access": "read"
+        },
+        {
+          "id": "t_355052e5-3770-5c7a-9d8c-ef4c5391376c",
+          "name": "PWR.BESS.HS02.CMD",
+          "label": "BESS site enable (fr-plc-power)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 805,
           "access": "read"
         },
         {
@@ -5666,7 +6255,7 @@
           "label": "Genset running",
           "type": "Bool",
           "memaddress": "100000",
-          "address": 809,
+          "address": 811,
           "access": "read"
         },
         {
@@ -5675,7 +6264,7 @@
           "label": "ATS on the emergency source",
           "type": "Bool",
           "memaddress": "100000",
-          "address": 810,
+          "address": 812,
           "access": "read"
         },
         {
@@ -5690,10 +6279,10 @@
         {
           "id": "t_7c227e4c-b4da-5e80-939a-bf49ab272f07",
           "name": "PWR.GEN.ZS02.PV",
-          "label": "Utility source available at the ATS",
+          "label": "Utility service healthy (the 12.47 kV source, upstream of 52-M)",
           "type": "Bool",
           "memaddress": "100000",
-          "address": 811,
+          "address": 813,
           "access": "read"
         },
         {
@@ -5702,7 +6291,7 @@
           "label": "Genset remote start (weekly exercise)",
           "type": "Bool",
           "memaddress": "000000",
-          "address": 807,
+          "address": 806,
           "access": "read"
         },
         {
@@ -5751,6 +6340,15 @@
           ]
         },
         {
+          "id": "t_b4d9c391-445d-57d5-b962-cbe80a654dab",
+          "name": "PWR.GEN.XS01.PV",
+          "label": "ATS controller calendar: a tariff holiday (no on-peak window)",
+          "type": "Bool",
+          "memaddress": "100000",
+          "address": 814,
+          "access": "read"
+        },
+        {
           "id": "t_96da4e08-4ee5-5b01-93a9-6a14ea577a68",
           "name": "PWR.DMD.JY01.SP",
           "label": "Monthly demand cap target",
@@ -5761,8 +6359,8 @@
           "divisor": 1,
           "units": "kW",
           "range": [
-            0.0,
-            1000.0
+            50.0,
+            600.0
           ]
         },
         {
@@ -5798,7 +6396,7 @@
         {
           "id": "t_0cb02ff4-972c-50d6-8ec4-a59f74f68b7a",
           "name": "PWR.DMD.XS01.ONPEAK",
-          "label": "SV-SGT on-peak window (weekdays 17:00-21:00)",
+          "label": "SV-SGT on-peak window (weekdays except holidays, 17:00-21:00, from 16:00 in June to September)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 10,
@@ -5816,7 +6414,7 @@
         {
           "id": "t_c931c0a3-8504-5acf-8e97-6d459d9f73dd",
           "name": "PWR.DMD.XS03.BREWDAY",
-          "label": "Brew day scheduled (the next 05:00 starts one; the batch engine or an operator sets it)",
+          "label": "Brew day scheduled (the next 05:00 starts one; the operator sets it)",
           "type": "Bool",
           "memaddress": "000000",
           "address": 12,
@@ -5847,6 +6445,96 @@
           "type": "Bool",
           "memaddress": "000000",
           "address": 15,
+          "access": "read"
+        },
+        {
+          "id": "t_71cae44b-ccf4-51f4-bb1f-3b394db9ea82",
+          "name": "PWR.DMD.XS06.BESSOFF",
+          "label": "Battery held off by the operator (the site enable is 0; kept over a PLC restart)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 16,
+          "access": "read-write"
+        },
+        {
+          "id": "t_07acd25f-3102-5150-a727-270afba4acc6",
+          "name": "PWR.DMD.XS07.RELAYRESET",
+          "label": "Reset the 52-M relay after an overcurrent trip (fr-plc-power clears it when done)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 17,
+          "access": "read-write"
+        },
+        {
+          "id": "t_d0dc3942-b80e-55ad-96cd-57f0204d3f2a",
+          "name": "PWR.DMD.XS08.SERVICE",
+          "label": "480 V service live (utility healthy and 52-M closed)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 18,
+          "access": "read"
+        },
+        {
+          "id": "t_dfe20a9d-21a7-5846-9f3d-479f3959a187",
+          "name": "PWR.DMD.XS09.RESERVE",
+          "label": "Brew-day battery reserve due (brew day set, 03:00 to 05:00)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 19,
+          "access": "read"
+        },
+        {
+          "id": "t_8b8ba07b-d5f4-5935-9f12-4cf9a77157ec",
+          "name": "PWR.DMD.XS10.FUELLOW",
+          "label": "Genset fuel under 25 %",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 20,
+          "access": "read"
+        },
+        {
+          "id": "t_c916be9c-46f6-56ad-be22-2b464d38d803",
+          "name": "PWR.DMD.XS10.ALM_STATE",
+          "label": "Genset fuel under 25 %: state alarm (medium)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 21,
+          "access": "read"
+        },
+        {
+          "id": "t_a5b1ed03-b13b-55e6-91f8-6da3cfdc730e",
+          "name": "PWR.DMD.XS11.EP1DEAD",
+          "label": "EP-1 without power (no utility service, and the genset does not carry it)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 22,
+          "access": "read"
+        },
+        {
+          "id": "t_f0e3e9b6-f023-58ee-9277-43dad111871b",
+          "name": "PWR.DMD.XS11.ALM_STATE",
+          "label": "EP-1 without power (no utility service, and the genset does not carry it): state alarm (high)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 23,
+          "access": "read"
+        },
+        {
+          "id": "t_b25998fd-254c-5026-9f16-976badd2a65d",
+          "name": "PWR.DMD.XS12.OFFDESIGN",
+          "label": "Demand target is not the design value (the one that fr-plc-power starts with)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 24,
+          "access": "read"
+        },
+        {
+          "id": "t_11af311e-3d7c-5ba2-9bd9-743a12b92d6d",
+          "name": "PWR.DMD.XS12.ALM_STATE",
+          "label": "The demand target is not the design value (low)",
+          "type": "Bool",
+          "memaddress": "000000",
+          "address": 25,
           "access": "read"
         }
       ]

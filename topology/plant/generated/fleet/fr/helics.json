@@ -10,7 +10,6 @@
   "end_time_s": 604800,
   "clock": {
     "start": "2026-07-15T04:30:00-06:00",
-    "timezone": "America/Denver",
     "speedup": 1.0
   },
   "ground_truth": {
@@ -43,8 +42,43 @@
         "bbt202.co2_valve_pct",
         "hopdoser.purge_valve",
         "hopdoser.dose_valve",
-        "transfer.pump_run"
+        "transfer.pump_run",
+        "fv101-inlet.valve",
+        "fv102-inlet.valve",
+        "fv103-inlet.valve",
+        "fv104-inlet.valve",
+        "xferroute.permit",
+        "hopmanifold.fv101",
+        "hopmanifold.fv102",
+        "hopmanifold.fv103",
+        "hopmanifold.fv104"
       ],
+      "update_ranges": {
+        "fv101.spund_sp_psia": [
+          0.0,
+          40.0
+        ],
+        "fv102.spund_sp_psia": [
+          0.0,
+          40.0
+        ],
+        "fv103.spund_sp_psia": [
+          0.0,
+          40.0
+        ],
+        "fv104.spund_sp_psia": [
+          0.0,
+          40.0
+        ],
+        "bbt201.co2_valve_pct": [
+          0.0,
+          100.0
+        ],
+        "bbt202.co2_valve_pct": [
+          0.0,
+          100.0
+        ]
+      },
       "publications": [
         {
           "key": "cellar/clock.sim_hours",
@@ -740,6 +774,336 @@
           "point": "lifted"
         },
         {
+          "key": "cellar/cipline.fv101_clear",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.VSL.ZS01.CLEAR",
+          "unit": "VSL",
+          "device": "cipline",
+          "device_type": "cip-line",
+          "zone": null,
+          "point": "fv101_clear"
+        },
+        {
+          "key": "cellar/cipline.fv102_clear",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.VSL.ZS02.CLEAR",
+          "unit": "VSL",
+          "device": "cipline",
+          "device_type": "cip-line",
+          "zone": null,
+          "point": "fv102_clear"
+        },
+        {
+          "key": "cellar/cipline.fv103_clear",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.VSL.ZS03.CLEAR",
+          "unit": "VSL",
+          "device": "cipline",
+          "device_type": "cip-line",
+          "zone": null,
+          "point": "fv103_clear"
+        },
+        {
+          "key": "cellar/cipline.fv104_clear",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.VSL.ZS04.CLEAR",
+          "unit": "VSL",
+          "device": "cipline",
+          "device_type": "cip-line",
+          "zone": null,
+          "point": "fv104_clear"
+        },
+        {
+          "key": "cellar/cipline.bbt201_clear",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.VSL.ZS05.CLEAR",
+          "unit": "VSL",
+          "device": "cipline",
+          "device_type": "cip-line",
+          "zone": null,
+          "point": "bbt201_clear"
+        },
+        {
+          "key": "cellar/cipline.bbt202_clear",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.VSL.ZS06.CLEAR",
+          "unit": "VSL",
+          "device": "cipline",
+          "device_type": "cip-line",
+          "zone": null,
+          "point": "bbt202_clear"
+        },
+        {
+          "key": "cellar/fv101-inlet.open",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.ZSO01.PV",
+          "unit": "KO",
+          "device": "fv101-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV101",
+          "point": "open"
+        },
+        {
+          "key": "cellar/fv101-inlet.cleaned",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.HS01.CLEANED",
+          "unit": "KO",
+          "device": "fv101-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV101",
+          "point": "cleaned"
+        },
+        {
+          "key": "cellar/fv101-inlet.valve",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.XV01.CMD",
+          "unit": "KO",
+          "device": "fv101-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV101",
+          "point": "valve"
+        },
+        {
+          "key": "cellar/fv102-inlet.open",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.ZSO02.PV",
+          "unit": "KO",
+          "device": "fv102-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV102",
+          "point": "open"
+        },
+        {
+          "key": "cellar/fv102-inlet.cleaned",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.HS02.CLEANED",
+          "unit": "KO",
+          "device": "fv102-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV102",
+          "point": "cleaned"
+        },
+        {
+          "key": "cellar/fv102-inlet.valve",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.XV02.CMD",
+          "unit": "KO",
+          "device": "fv102-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV102",
+          "point": "valve"
+        },
+        {
+          "key": "cellar/fv103-inlet.open",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.ZSO03.PV",
+          "unit": "KO",
+          "device": "fv103-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV103",
+          "point": "open"
+        },
+        {
+          "key": "cellar/fv103-inlet.cleaned",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.HS03.CLEANED",
+          "unit": "KO",
+          "device": "fv103-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV103",
+          "point": "cleaned"
+        },
+        {
+          "key": "cellar/fv103-inlet.valve",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.XV03.CMD",
+          "unit": "KO",
+          "device": "fv103-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV103",
+          "point": "valve"
+        },
+        {
+          "key": "cellar/fv104-inlet.open",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.ZSO04.PV",
+          "unit": "KO",
+          "device": "fv104-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV104",
+          "point": "open"
+        },
+        {
+          "key": "cellar/fv104-inlet.cleaned",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.HS04.CLEANED",
+          "unit": "KO",
+          "device": "fv104-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV104",
+          "point": "cleaned"
+        },
+        {
+          "key": "cellar/fv104-inlet.valve",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.KO.XV04.CMD",
+          "unit": "KO",
+          "device": "fv104-inlet",
+          "device_type": "fv-inlet",
+          "zone": "FV104",
+          "point": "valve"
+        },
+        {
+          "key": "cellar/xferroute.from_fv101",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.ROUTE.ZS01.PV",
+          "unit": "ROUTE",
+          "device": "xferroute",
+          "device_type": "transfer-route",
+          "zone": null,
+          "point": "from_fv101"
+        },
+        {
+          "key": "cellar/xferroute.from_fv102",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.ROUTE.ZS02.PV",
+          "unit": "ROUTE",
+          "device": "xferroute",
+          "device_type": "transfer-route",
+          "zone": null,
+          "point": "from_fv102"
+        },
+        {
+          "key": "cellar/xferroute.from_fv103",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.ROUTE.ZS03.PV",
+          "unit": "ROUTE",
+          "device": "xferroute",
+          "device_type": "transfer-route",
+          "zone": null,
+          "point": "from_fv103"
+        },
+        {
+          "key": "cellar/xferroute.from_fv104",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.ROUTE.ZS04.PV",
+          "unit": "ROUTE",
+          "device": "xferroute",
+          "device_type": "transfer-route",
+          "zone": null,
+          "point": "from_fv104"
+        },
+        {
+          "key": "cellar/xferroute.from_bbt201",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.ROUTE.ZS05.PV",
+          "unit": "ROUTE",
+          "device": "xferroute",
+          "device_type": "transfer-route",
+          "zone": null,
+          "point": "from_bbt201"
+        },
+        {
+          "key": "cellar/xferroute.to_bbt201",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.ROUTE.ZS06.PV",
+          "unit": "ROUTE",
+          "device": "xferroute",
+          "device_type": "transfer-route",
+          "zone": null,
+          "point": "to_bbt201"
+        },
+        {
+          "key": "cellar/xferroute.to_bbt202",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.ROUTE.ZS07.PV",
+          "unit": "ROUTE",
+          "device": "xferroute",
+          "device_type": "transfer-route",
+          "zone": null,
+          "point": "to_bbt202"
+        },
+        {
+          "key": "cellar/xferroute.permit",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.ROUTE.XY01.CMD",
+          "unit": "ROUTE",
+          "device": "xferroute",
+          "device_type": "transfer-route",
+          "zone": null,
+          "point": "permit"
+        },
+        {
+          "key": "cellar/hopmanifold.fv101",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.DHS.XV01.CMD",
+          "unit": "DHS",
+          "device": "hopmanifold",
+          "device_type": "hop-manifold",
+          "zone": null,
+          "point": "fv101"
+        },
+        {
+          "key": "cellar/hopmanifold.fv102",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.DHS.XV02.CMD",
+          "unit": "DHS",
+          "device": "hopmanifold",
+          "device_type": "hop-manifold",
+          "zone": null,
+          "point": "fv102"
+        },
+        {
+          "key": "cellar/hopmanifold.fv103",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.DHS.XV03.CMD",
+          "unit": "DHS",
+          "device": "hopmanifold",
+          "device_type": "hop-manifold",
+          "zone": null,
+          "point": "fv103"
+        },
+        {
+          "key": "cellar/hopmanifold.fv104",
+          "type": "boolean",
+          "units": null,
+          "tag": "CEL.DHS.XV04.CMD",
+          "unit": "DHS",
+          "device": "hopmanifold",
+          "device_type": "hop-manifold",
+          "zone": null,
+          "point": "fv104"
+        },
+        {
           "key": "cellar/co2.vent_gps",
           "type": "double",
           "units": "g/s",
@@ -762,6 +1126,18 @@
           "type": "double",
           "units": "psia",
           "output": "beer.supply_psia"
+        },
+        {
+          "key": "cellar/beer.tank_empty",
+          "type": "double",
+          "units": null,
+          "output": "beer.tank_empty"
+        },
+        {
+          "key": "cellar/knockout.path_open",
+          "type": "double",
+          "units": null,
+          "output": "knockout.path_open"
         },
         {
           "key": "cellar/fv101.level_pct",
@@ -911,6 +1287,16 @@
           "units": "degF"
         },
         {
+          "key": "utilities/glycol.pump_psig",
+          "type": "double",
+          "units": "psig"
+        },
+        {
+          "key": "utilities/co2.supply_psig",
+          "type": "double",
+          "units": "psig"
+        },
+        {
           "key": "building/cellar.temp_f",
           "type": "double",
           "units": "degF"
@@ -926,6 +1312,21 @@
           "units": "gal/min"
         },
         {
+          "key": "brewhouse/knockout.wort_out_f",
+          "type": "double",
+          "units": "degF"
+        },
+        {
+          "key": "brewhouse/knockout.plato",
+          "type": "double",
+          "units": "degP"
+        },
+        {
+          "key": "brewhouse/batch.active",
+          "type": "double",
+          "units": null
+        },
+        {
           "key": "building/vent.co2_relay_ok",
           "type": "double",
           "units": null
@@ -934,6 +1335,51 @@
           "key": "packaging/beer.draw_gpm",
           "type": "double",
           "units": "gal/min"
+        },
+        {
+          "key": "power/bus.mcc1.energized",
+          "type": "double",
+          "units": null
+        },
+        {
+          "key": "utilities/cippanel.route_fv101",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "utilities/cippanel.route_fv102",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "utilities/cippanel.route_fv103",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "utilities/cippanel.route_fv104",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "utilities/cippanel.route_bbt201",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "utilities/cippanel.route_bbt202",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "utilities/cip.return_flow",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "utilities/cip.verified",
+          "type": "double",
+          "units": null
         }
       ],
       "input_defaults": {},
@@ -994,6 +1440,7 @@
       "period_s": 1.0,
       "endpoint": "weather/updates",
       "accepted_updates": [],
+      "update_ranges": {},
       "publications": [
         {
           "key": "weather/ambient.temp_f",
@@ -1320,6 +1767,66 @@
           "units": null
         },
         {
+          "key": "cellar/fv101-inlet.open",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "cellar/fv101-inlet.cleaned",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "cellar/fv101-inlet.valve",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "cellar/fv102-inlet.open",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "cellar/fv102-inlet.cleaned",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "cellar/fv102-inlet.valve",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "cellar/fv103-inlet.open",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "cellar/fv103-inlet.cleaned",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "cellar/fv103-inlet.valve",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "cellar/fv104-inlet.open",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "cellar/fv104-inlet.cleaned",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "cellar/fv104-inlet.valve",
+          "type": "boolean",
+          "units": null
+        },
+        {
           "key": "cellar/co2.vent_gps",
           "type": "double",
           "units": "g/s"
@@ -1495,6 +2002,11 @@
           "units": "%"
         },
         {
+          "key": "utilities/cip.wash_lamp",
+          "type": "boolean",
+          "units": null
+        },
+        {
           "key": "utilities/glycol.supply_f",
           "type": "double",
           "units": "degF"
@@ -1531,6 +2043,11 @@
         },
         {
           "key": "utilities/load.ro.kw",
+          "type": "double",
+          "units": "kW"
+        },
+        {
+          "key": "utilities/load.cip.kw",
           "type": "double",
           "units": "kW"
         },
@@ -1610,7 +2127,7 @@
           "units": null
         },
         {
-          "key": "power/relay-main.close",
+          "key": "power/relay-main.trip",
           "type": "boolean",
           "units": null
         },
@@ -1630,17 +2147,17 @@
           "units": null
         },
         {
-          "key": "power/msb.boiler_close",
+          "key": "power/msb.boiler_trip",
           "type": "boolean",
           "units": null
         },
         {
-          "key": "power/msb.pkg_close",
+          "key": "power/msb.pkg_trip",
           "type": "boolean",
           "units": null
         },
         {
-          "key": "power/msb.rtu_close",
+          "key": "power/msb.rtu_trip",
           "type": "boolean",
           "units": null
         },
@@ -1720,6 +2237,11 @@
           "units": "ppm"
         },
         {
+          "key": "power/bess-pcs.site_enable",
+          "type": "boolean",
+          "units": null
+        },
+        {
           "key": "power/gen-ats.gen_kw",
           "type": "double",
           "units": "kW"
@@ -1768,6 +2290,11 @@
           "key": "power/gen-ats.clock_month",
           "type": "double",
           "units": "mo"
+        },
+        {
+          "key": "power/gen-ats.clock_holiday",
+          "type": "boolean",
+          "units": null
         },
         {
           "key": "power/grid.kw",
@@ -1955,6 +2482,11 @@
           "units": null
         },
         {
+          "key": "building/bas-vent.detection_trouble",
+          "type": "boolean",
+          "units": null
+        },
+        {
           "key": "building/cellar.temp_f",
           "type": "double",
           "units": "degF"
@@ -2000,7 +2532,8 @@
       "sim": {
         "epw": "/opt/cherrymountain/weather/USA_CO_Golden-NREL.724666_TMY3.epw",
         "station_elevation_m": 1829,
-        "site_elevation_m": 1585
+        "site_elevation_m": 1585,
+        "event_api_port": 8081
       }
     },
     "brewhouse": {
@@ -2030,6 +2563,48 @@
         "knockout.o2_sp_slpm",
         "panel.accepted"
       ],
+      "update_ranges": {
+        "mill.speed_sp_hz": [
+          0.0,
+          60.0
+        ],
+        "hlt.steam_valve_pct": [
+          0.0,
+          100.0
+        ],
+        "mlt.steam_valve_pct": [
+          0.0,
+          100.0
+        ],
+        "mlt.runoff_valve_pct": [
+          0.0,
+          100.0
+        ],
+        "mlt.sparge_valve_pct": [
+          0.0,
+          100.0
+        ],
+        "mlt.rake_speed_pct": [
+          0.0,
+          100.0
+        ],
+        "kettle.steam_valve_pct": [
+          0.0,
+          100.0
+        ],
+        "knockout.pump_speed_pct": [
+          0.0,
+          100.0
+        ],
+        "knockout.glycol_valve_pct": [
+          0.0,
+          100.0
+        ],
+        "knockout.o2_sp_slpm": [
+          0.0,
+          20.0
+        ]
+      },
       "publications": [
         {
           "key": "brewhouse/mill.silo_level_pct",
@@ -2560,6 +3135,17 @@
           "point": "accepted"
         },
         {
+          "key": "brewhouse/panel.withdrawn",
+          "type": "double",
+          "units": null,
+          "tag": "BH.BATCH.XI04.WITHDRAWN",
+          "unit": "BATCH",
+          "device": "panel",
+          "device_type": "batch-panel",
+          "zone": null,
+          "point": "withdrawn"
+        },
+        {
           "key": "brewhouse/steam.demand_kw",
           "type": "double",
           "units": "kW",
@@ -2578,6 +3164,12 @@
           "output": "drain.gpm"
         },
         {
+          "key": "brewhouse/ro.draw_gpm",
+          "type": "double",
+          "units": "gal/min",
+          "output": "ro.draw_gpm"
+        },
+        {
           "key": "brewhouse/hood.heat_kw",
           "type": "double",
           "units": "kW",
@@ -2588,6 +3180,12 @@
           "type": "double",
           "units": "gal/min",
           "output": "knockout.gpm"
+        },
+        {
+          "key": "brewhouse/knockout.plato",
+          "type": "double",
+          "units": "degP",
+          "output": "knockout.plato"
         },
         {
           "key": "brewhouse/batch.phase",
@@ -2641,6 +3239,21 @@
           "units": "degF"
         },
         {
+          "key": "utilities/glycol.pump_psig",
+          "type": "double",
+          "units": "psig"
+        },
+        {
+          "key": "utilities/ro.supply_gpm",
+          "type": "double",
+          "units": "gal/min"
+        },
+        {
+          "key": "cellar/knockout.path_open",
+          "type": "double",
+          "units": null
+        },
+        {
           "key": "power/bus.mcc1.energized",
           "type": "boolean",
           "units": null
@@ -2650,7 +3263,412 @@
       "ambient_psia": 12.1,
       "sim": {
         "recipe": "fire-of-the-phenix",
-        "auto_start": "05:00"
+        "auto_start": "05:00",
+        "beerjson": {
+          "version": 2.06,
+          "recipes": [
+            {
+              "name": "Fire of the Phenix",
+              "type": "all grain",
+              "author": "CherryMountain Brewing Co. (notional)",
+              "notes": "West Coast IPA brewed at 5,200 ft. Bittering is sized with the altitude-derated utilization (DESIGN.md 3.2, 9.3): wort boils at about 202.9 degF, so the same schedule computed at sea level would overshoot 68 IBU by about 10%. The whirlpool additions are a hop stand at 180 degF (boil step 2).",
+              "batch_size": {
+                "unit": "l",
+                "value": 1760.2
+              },
+              "efficiency": {
+                "brewhouse": {
+                  "unit": "%",
+                  "value": 75
+                }
+              },
+              "style": {
+                "name": "West Coast IPA",
+                "category": "IPA",
+                "style_guide": "BJCP 2021",
+                "type": "beer"
+              },
+              "ingredients": {
+                "fermentable_additions": [
+                  {
+                    "name": "2-Row Pale",
+                    "type": "grain",
+                    "yield": {
+                      "fine_grind": {
+                        "unit": "%",
+                        "value": 80
+                      }
+                    },
+                    "color": {
+                      "unit": "Lovi",
+                      "value": 1.8
+                    },
+                    "amount": {
+                      "unit": "kg",
+                      "value": 442.6
+                    }
+                  },
+                  {
+                    "name": "Munich",
+                    "type": "grain",
+                    "yield": {
+                      "fine_grind": {
+                        "unit": "%",
+                        "value": 80
+                      }
+                    },
+                    "color": {
+                      "unit": "Lovi",
+                      "value": 9
+                    },
+                    "amount": {
+                      "unit": "kg",
+                      "value": 30.2
+                    }
+                  },
+                  {
+                    "name": "Crystal 40L",
+                    "type": "grain",
+                    "yield": {
+                      "fine_grind": {
+                        "unit": "%",
+                        "value": 80
+                      }
+                    },
+                    "color": {
+                      "unit": "Lovi",
+                      "value": 40
+                    },
+                    "amount": {
+                      "unit": "kg",
+                      "value": 15.1
+                    }
+                  },
+                  {
+                    "name": "Carapils",
+                    "type": "grain",
+                    "yield": {
+                      "fine_grind": {
+                        "unit": "%",
+                        "value": 80
+                      }
+                    },
+                    "color": {
+                      "unit": "Lovi",
+                      "value": 1.5
+                    },
+                    "amount": {
+                      "unit": "kg",
+                      "value": 15.1
+                    }
+                  }
+                ],
+                "hop_additions": [
+                  {
+                    "name": "Columbus",
+                    "form": "pellet",
+                    "alpha_acid": {
+                      "unit": "%",
+                      "value": 15
+                    },
+                    "amount": {
+                      "unit": "kg",
+                      "value": 2.72
+                    },
+                    "timing": {
+                      "use": "add_to_boil",
+                      "step": 1,
+                      "duration": {
+                        "unit": "min",
+                        "value": 60
+                      }
+                    }
+                  },
+                  {
+                    "name": "Centennial",
+                    "form": "pellet",
+                    "alpha_acid": {
+                      "unit": "%",
+                      "value": 10
+                    },
+                    "amount": {
+                      "unit": "kg",
+                      "value": 1.36
+                    },
+                    "timing": {
+                      "use": "add_to_boil",
+                      "step": 1,
+                      "duration": {
+                        "unit": "min",
+                        "value": 10
+                      }
+                    }
+                  },
+                  {
+                    "name": "Citra",
+                    "form": "pellet",
+                    "alpha_acid": {
+                      "unit": "%",
+                      "value": 12
+                    },
+                    "amount": {
+                      "unit": "kg",
+                      "value": 3.4
+                    },
+                    "timing": {
+                      "use": "add_to_boil",
+                      "step": 2,
+                      "duration": {
+                        "unit": "min",
+                        "value": 20
+                      }
+                    }
+                  },
+                  {
+                    "name": "Simcoe",
+                    "form": "pellet",
+                    "alpha_acid": {
+                      "unit": "%",
+                      "value": 13
+                    },
+                    "amount": {
+                      "unit": "kg",
+                      "value": 3.4
+                    },
+                    "timing": {
+                      "use": "add_to_boil",
+                      "step": 2,
+                      "duration": {
+                        "unit": "min",
+                        "value": 20
+                      }
+                    }
+                  },
+                  {
+                    "name": "Citra",
+                    "form": "pellet",
+                    "alpha_acid": {
+                      "unit": "%",
+                      "value": 12
+                    },
+                    "amount": {
+                      "unit": "kg",
+                      "value": 4.54
+                    },
+                    "timing": {
+                      "use": "add_to_fermentation",
+                      "time": {
+                        "unit": "day",
+                        "value": 5
+                      }
+                    }
+                  },
+                  {
+                    "name": "Mosaic",
+                    "form": "pellet",
+                    "alpha_acid": {
+                      "unit": "%",
+                      "value": 12
+                    },
+                    "amount": {
+                      "unit": "kg",
+                      "value": 4.54
+                    },
+                    "timing": {
+                      "use": "add_to_fermentation",
+                      "time": {
+                        "unit": "day",
+                        "value": 5
+                      }
+                    }
+                  },
+                  {
+                    "name": "Simcoe",
+                    "form": "pellet",
+                    "alpha_acid": {
+                      "unit": "%",
+                      "value": 13
+                    },
+                    "amount": {
+                      "unit": "kg",
+                      "value": 4.54
+                    },
+                    "timing": {
+                      "use": "add_to_fermentation",
+                      "time": {
+                        "unit": "day",
+                        "value": 5
+                      }
+                    }
+                  }
+                ],
+                "culture_additions": [
+                  {
+                    "name": "American Ale (Chico)",
+                    "type": "ale",
+                    "form": "liquid",
+                    "amount": {
+                      "unit": "l",
+                      "value": 19
+                    },
+                    "attenuation": {
+                      "unit": "%",
+                      "value": 81
+                    }
+                  }
+                ]
+              },
+              "mash": {
+                "name": "Single infusion with mash-out",
+                "grain_temperature": {
+                  "unit": "F",
+                  "value": 65
+                },
+                "mash_steps": [
+                  {
+                    "name": "Saccharification",
+                    "type": "infusion",
+                    "amount": {
+                      "unit": "l",
+                      "value": 1310
+                    },
+                    "step_temperature": {
+                      "unit": "F",
+                      "value": 152
+                    },
+                    "step_time": {
+                      "unit": "min",
+                      "value": 60
+                    }
+                  },
+                  {
+                    "name": "Mash out",
+                    "type": "temperature",
+                    "step_temperature": {
+                      "unit": "F",
+                      "value": 168
+                    },
+                    "step_time": {
+                      "unit": "min",
+                      "value": 10
+                    }
+                  }
+                ]
+              },
+              "boil": {
+                "pre_boil_size": {
+                  "unit": "l",
+                  "value": 2050
+                },
+                "boil_time": {
+                  "unit": "min",
+                  "value": 60
+                },
+                "boil_steps": [
+                  {
+                    "name": "Boil",
+                    "start_temperature": {
+                      "unit": "F",
+                      "value": 202.9
+                    },
+                    "step_time": {
+                      "unit": "min",
+                      "value": 60
+                    }
+                  },
+                  {
+                    "name": "Whirlpool hop stand",
+                    "start_temperature": {
+                      "unit": "F",
+                      "value": 180
+                    },
+                    "end_temperature": {
+                      "unit": "F",
+                      "value": 180
+                    },
+                    "step_time": {
+                      "unit": "min",
+                      "value": 20
+                    }
+                  }
+                ]
+              },
+              "fermentation": {
+                "name": "Ale with free rise and cold crash",
+                "fermentation_steps": [
+                  {
+                    "name": "Primary",
+                    "start_temperature": {
+                      "unit": "F",
+                      "value": 64
+                    },
+                    "end_temperature": {
+                      "unit": "F",
+                      "value": 66
+                    },
+                    "step_time": {
+                      "unit": "day",
+                      "value": 4
+                    }
+                  },
+                  {
+                    "name": "Diacetyl rest (free rise)",
+                    "start_temperature": {
+                      "unit": "F",
+                      "value": 66
+                    },
+                    "end_temperature": {
+                      "unit": "F",
+                      "value": 70
+                    },
+                    "step_time": {
+                      "unit": "day",
+                      "value": 3
+                    }
+                  },
+                  {
+                    "name": "Cold crash",
+                    "start_temperature": {
+                      "unit": "F",
+                      "value": 70
+                    },
+                    "end_temperature": {
+                      "unit": "F",
+                      "value": 34
+                    },
+                    "step_time": {
+                      "unit": "day",
+                      "value": 2
+                    }
+                  }
+                ]
+              },
+              "original_gravity": {
+                "unit": "sg",
+                "value": 1.066
+              },
+              "final_gravity": {
+                "unit": "sg",
+                "value": 1.012
+              },
+              "alcohol_by_volume": {
+                "unit": "%",
+                "value": 7.1
+              },
+              "ibu_estimate": {
+                "method": "Tinseth",
+                "value": {
+                  "unit": "IBUs",
+                  "value": 68
+                }
+              },
+              "color_estimate": {
+                "unit": "SRM",
+                "value": 7
+              }
+            }
+          ]
+        }
       }
     },
     "utilities": {
@@ -2674,8 +3692,27 @@
         "cip.return_pump",
         "cip.caustic_dose",
         "cip.acid_dose",
-        "cip.steam_valve_pct"
+        "cip.steam_valve_pct",
+        "cip.wash_lamp"
       ],
+      "update_ranges": {
+        "chiller.supply_sp_f": [
+          0.0,
+          100.0
+        ],
+        "glycol.pump_speed_pct": [
+          0.0,
+          100.0
+        ],
+        "boiler.pressure_sp_psig": [
+          0.0,
+          30.0
+        ],
+        "cip.steam_valve_pct": [
+          0.0,
+          100.0
+        ]
+      },
       "publications": [
         {
           "key": "utilities/chiller.supply_f",
@@ -3239,6 +4276,17 @@
           "point": "steam_valve_pct"
         },
         {
+          "key": "utilities/cip.wash_lamp",
+          "type": "boolean",
+          "units": null,
+          "tag": "UTL.CIP.YL01.CMD",
+          "unit": "CIP",
+          "device": "cip",
+          "device_type": "cip-skid",
+          "zone": null,
+          "point": "wash_lamp"
+        },
+        {
           "key": "utilities/cippanel.route_bh",
           "type": "boolean",
           "units": null,
@@ -3316,6 +4364,17 @@
           "point": "route_bbt202"
         },
         {
+          "key": "utilities/permeate.level_pct",
+          "type": "double",
+          "units": "%",
+          "tag": "UTL.PWT.LT01.PV",
+          "unit": "PWT",
+          "device": "permeate",
+          "device_type": "permeate-tank",
+          "zone": null,
+          "point": "level_pct"
+        },
+        {
           "key": "utilities/glycol.supply_f",
           "type": "double",
           "units": "degF",
@@ -3332,6 +4391,12 @@
           "type": "double",
           "units": "psig",
           "output": "air.psig"
+        },
+        {
+          "key": "utilities/ro.supply_gpm",
+          "type": "double",
+          "units": "gal/min",
+          "output": "ro.supply_gpm"
         },
         {
           "key": "utilities/wastewater.inhibit_events",
@@ -3374,6 +4439,12 @@
           "type": "double",
           "units": "kW",
           "output": "load.ro.kw"
+        },
+        {
+          "key": "utilities/load.cip.kw",
+          "type": "double",
+          "units": "kW",
+          "output": "load.cip.kw"
         }
       ],
       "subscriptions": [
@@ -3413,7 +4484,17 @@
           "units": "gal/min"
         },
         {
+          "key": "brewhouse/ro.draw_gpm",
+          "type": "double",
+          "units": "gal/min"
+        },
+        {
           "key": "packaging/co2.draw_slpm",
+          "type": "double",
+          "units": "L/min"
+        },
+        {
+          "key": "building/co2.leak_slpm",
           "type": "double",
           "units": "L/min"
         },
@@ -3428,6 +4509,11 @@
           "units": null
         },
         {
+          "key": "building/cellar.temp_f",
+          "type": "double",
+          "units": "degF"
+        },
+        {
           "key": "power/bus.boiler.energized",
           "type": "boolean",
           "units": null
@@ -3439,6 +4525,11 @@
         },
         {
           "key": "power/bus.msb.energized",
+          "type": "boolean",
+          "units": null
+        },
+        {
+          "key": "power/bus.mcc1.energized",
           "type": "boolean",
           "units": null
         }
@@ -3478,6 +4569,28 @@
         "conv3.run",
         "conv4.run"
       ],
+      "update_ranges": {
+        "filler.speed_sp_bpm": [
+          0.0,
+          60.0
+        ],
+        "rinser.speed_sp_bpm": [
+          0.0,
+          60.0
+        ],
+        "coder.speed_sp_bpm": [
+          0.0,
+          60.0
+        ],
+        "labeler.speed_sp_bpm": [
+          0.0,
+          60.0
+        ],
+        "packer.speed_sp_bpm": [
+          0.0,
+          60.0
+        ]
+      },
       "publications": [
         {
           "key": "packaging/filler.state",
@@ -4213,7 +5326,7 @@
           "unit": "CONV",
           "device": "conv2",
           "device_type": "conveyor",
-          "zone": "filler-coder",
+          "zone": "filler-labeler",
           "point": "accum_eye"
         },
         {
@@ -4224,7 +5337,7 @@
           "unit": "CONV",
           "device": "conv2",
           "device_type": "conveyor",
-          "zone": "filler-coder",
+          "zone": "filler-labeler",
           "point": "jam_eye"
         },
         {
@@ -4235,7 +5348,7 @@
           "unit": "CONV",
           "device": "conv2",
           "device_type": "conveyor",
-          "zone": "filler-coder",
+          "zone": "filler-labeler",
           "point": "run"
         },
         {
@@ -4314,6 +5427,17 @@
           "device_type": "line-panel",
           "zone": null,
           "point": "cmd"
+        },
+        {
+          "key": "packaging/beersupply.tank_empty",
+          "type": "boolean",
+          "units": null,
+          "tag": "PKG.BEER.LSL01.PV",
+          "unit": "BEER",
+          "device": "beersupply",
+          "device_type": "beer-supply",
+          "zone": null,
+          "point": "tank_empty"
         },
         {
           "key": "packaging/co2.draw_slpm",
@@ -4395,6 +5519,11 @@
           "units": "psia"
         },
         {
+          "key": "cellar/beer.tank_empty",
+          "type": "double",
+          "units": null
+        },
+        {
           "key": "utilities/air.psig",
           "type": "double",
           "units": "psig"
@@ -4415,7 +5544,9 @@
       "sim": {
         "seed": 7,
         "shift_start": "06:00",
-        "shift_end": "14:30"
+        "shift_end": "14:30",
+        "bottles_per_shift": 4800,
+        "kegs_per_shift": 27
       }
     },
     "power": {
@@ -4423,18 +5554,37 @@
       "period_s": 1.0,
       "endpoint": "power/updates",
       "accepted_updates": [
-        "relay-main.close",
-        "msb.boiler_close",
-        "msb.pkg_close",
-        "msb.rtu_close",
+        "relay-main.trip",
+        "msb.boiler_trip",
+        "msb.pkg_trip",
+        "msb.rtu_trip",
         "pv-inverter.enable",
         "pv-inverter.site_limit_pct",
         "pv-inverter.utility_limit_pct",
         "bess-pcs.enable",
         "bess-pcs.p_sp_kw",
         "bess-pcs.utility_p_sp_kw",
+        "bess-pcs.site_enable",
         "gen-ats.gen_start"
       ],
+      "update_ranges": {
+        "pv-inverter.site_limit_pct": [
+          0.0,
+          100.0
+        ],
+        "pv-inverter.utility_limit_pct": [
+          0.0,
+          100.0
+        ],
+        "bess-pcs.p_sp_kw": [
+          -100.0,
+          100.0
+        ],
+        "bess-pcs.utility_p_sp_kw": [
+          -100.0,
+          100.0
+        ]
+      },
       "publications": [
         {
           "key": "power/relay-main.p_kw",
@@ -4525,7 +5675,7 @@
           "point": "tripped"
         },
         {
-          "key": "power/relay-main.close",
+          "key": "power/relay-main.trip",
           "type": "boolean",
           "units": null,
           "tag": "PWR.MAIN.HS01.CMD",
@@ -4533,7 +5683,7 @@
           "device": "relay-main",
           "device_type": "relay-meter",
           "zone": null,
-          "point": "close"
+          "point": "trip"
         },
         {
           "key": "power/msb.boiler_closed",
@@ -4569,7 +5719,7 @@
           "point": "rtu_closed"
         },
         {
-          "key": "power/msb.boiler_close",
+          "key": "power/msb.boiler_trip",
           "type": "boolean",
           "units": null,
           "tag": "PWR.MAIN.HS02.CMD",
@@ -4577,10 +5727,10 @@
           "device": "msb",
           "device_type": "msb-feeders",
           "zone": null,
-          "point": "boiler_close"
+          "point": "boiler_trip"
         },
         {
-          "key": "power/msb.pkg_close",
+          "key": "power/msb.pkg_trip",
           "type": "boolean",
           "units": null,
           "tag": "PWR.MAIN.HS03.CMD",
@@ -4588,10 +5738,10 @@
           "device": "msb",
           "device_type": "msb-feeders",
           "zone": null,
-          "point": "pkg_close"
+          "point": "pkg_trip"
         },
         {
-          "key": "power/msb.rtu_close",
+          "key": "power/msb.rtu_trip",
           "type": "boolean",
           "units": null,
           "tag": "PWR.MAIN.HS04.CMD",
@@ -4599,7 +5749,7 @@
           "device": "msb",
           "device_type": "msb-feeders",
           "zone": null,
-          "point": "rtu_close"
+          "point": "rtu_trip"
         },
         {
           "key": "power/pv-inverter.p_kw",
@@ -4767,6 +5917,17 @@
           "point": "offgas_ppm"
         },
         {
+          "key": "power/bess-pcs.site_enable",
+          "type": "boolean",
+          "units": null,
+          "tag": "PWR.BESS.HS02.CMD",
+          "unit": "BESS",
+          "device": "bess-pcs",
+          "device_type": "bess-pcs",
+          "zone": null,
+          "point": "site_enable"
+        },
+        {
           "key": "power/gen-ats.gen_kw",
           "type": "double",
           "units": "kW",
@@ -4875,6 +6036,17 @@
           "device_type": "gen-ats",
           "zone": null,
           "point": "clock_month"
+        },
+        {
+          "key": "power/gen-ats.clock_holiday",
+          "type": "boolean",
+          "units": null,
+          "tag": "PWR.GEN.XS01.PV",
+          "unit": "GEN",
+          "device": "gen-ats",
+          "device_type": "gen-ats",
+          "zone": null,
+          "point": "clock_holiday"
         },
         {
           "key": "power/grid.kw",
@@ -5010,6 +6182,11 @@
           "units": "kW"
         },
         {
+          "key": "utilities/load.cip.kw",
+          "type": "double",
+          "units": "kW"
+        },
+        {
           "key": "brewhouse/load.mcc1.kw",
           "type": "double",
           "units": "kW"
@@ -5063,7 +6240,7 @@
         {
           "name": "chiller",
           "bus": "ep1",
-          "rated_kw": 22.0,
+          "rated_kw": 26.0,
           "key": "utilities/load.chiller.kw",
           "desc": "Glycol chiller (2 stages) and glycol pumps"
         },
@@ -5082,11 +6259,18 @@
           "desc": "RO skid, dosing, misc."
         },
         {
+          "name": "cip",
+          "bus": "mcc1",
+          "rated_kw": 3.0,
+          "key": "utilities/load.cip.kw",
+          "desc": "CIP supply and return pumps"
+        },
+        {
           "name": "mcc1",
           "bus": "mcc1",
           "rated_kw": 15.0,
           "key": "brewhouse/load.mcc1.kw",
-          "desc": "Mill, rake, wort and CIP pumps"
+          "desc": "Mill, rake, and wort pumps"
         },
         {
           "name": "line",
@@ -5139,13 +6323,13 @@
         }
       ],
       "sim": {
-        "demand_target_kw": 250,
+        "demand_target_kw": 180,
         "bess_min_soc_pct": 50
       }
     },
     "building": {
       "host": "fr-sim-building",
-      "period_s": 10.0,
+      "period_s": 1.0,
       "endpoint": "building/updates",
       "accepted_updates": [
         "bas-rtu-taproom.econ_pct",
@@ -5166,6 +6350,28 @@
         "bas-vent.horn_strobe",
         "bas-vent.area_exhaust"
       ],
+      "update_ranges": {
+        "bas-rtu-taproom.econ_pct": [
+          0.0,
+          100.0
+        ],
+        "bas-rtu-taproom.cool_sp_f": [
+          60.0,
+          90.0
+        ],
+        "bas-rtu-taproom.heat_sp_f": [
+          50.0,
+          80.0
+        ],
+        "bas-coldroom.setpoint_f": [
+          28.0,
+          50.0
+        ],
+        "bas-vent.exhaust_pct": [
+          0.0,
+          100.0
+        ]
+      },
       "publications": [
         {
           "key": "building/bas-rtu-taproom.zone_temp_f",
@@ -5597,6 +6803,17 @@
           "point": "area_exhaust"
         },
         {
+          "key": "building/bas-vent.detection_trouble",
+          "type": "boolean",
+          "units": null,
+          "tag": "FAC.VENT.XS02.TROUBLE",
+          "unit": "VENT",
+          "device": "bas-vent",
+          "device_type": "vent",
+          "zone": null,
+          "point": "detection_trouble"
+        },
+        {
           "key": "building/cellar.temp_f",
           "type": "double",
           "units": "degF",
@@ -5607,6 +6824,12 @@
           "type": "double",
           "units": "ppm",
           "output": "cellar.co2_ppm"
+        },
+        {
+          "key": "building/co2.leak_slpm",
+          "type": "double",
+          "units": "L/min",
+          "output": "co2.leak_slpm"
         },
         {
           "key": "building/vent.co2_relay_ok",
@@ -5761,7 +6984,8 @@
         "brewhouse/knockout.glycol_valve_pct",
         "brewhouse/knockout.o2_sp_slpm",
         "brewhouse/panel.requests",
-        "brewhouse/panel.accepted"
+        "brewhouse/panel.accepted",
+        "brewhouse/panel.withdrawn"
       ],
       "endpoint": "fr-rio-brewhouse/updates",
       "sends": [
@@ -5916,7 +7140,37 @@
         "cellar/fv103-psv.lifted",
         "cellar/fv104-psv.lifted",
         "cellar/bbt201-psv.lifted",
-        "cellar/bbt202-psv.lifted"
+        "cellar/bbt202-psv.lifted",
+        "cellar/cipline.fv101_clear",
+        "cellar/cipline.fv102_clear",
+        "cellar/cipline.fv103_clear",
+        "cellar/cipline.fv104_clear",
+        "cellar/cipline.bbt201_clear",
+        "cellar/cipline.bbt202_clear",
+        "cellar/fv101-inlet.open",
+        "cellar/fv101-inlet.cleaned",
+        "cellar/fv101-inlet.valve",
+        "cellar/fv102-inlet.open",
+        "cellar/fv102-inlet.cleaned",
+        "cellar/fv102-inlet.valve",
+        "cellar/fv103-inlet.open",
+        "cellar/fv103-inlet.cleaned",
+        "cellar/fv103-inlet.valve",
+        "cellar/fv104-inlet.open",
+        "cellar/fv104-inlet.cleaned",
+        "cellar/fv104-inlet.valve",
+        "cellar/xferroute.from_fv101",
+        "cellar/xferroute.from_fv102",
+        "cellar/xferroute.from_fv103",
+        "cellar/xferroute.from_fv104",
+        "cellar/xferroute.from_bbt201",
+        "cellar/xferroute.to_bbt201",
+        "cellar/xferroute.to_bbt202",
+        "cellar/xferroute.permit",
+        "cellar/hopmanifold.fv101",
+        "cellar/hopmanifold.fv102",
+        "cellar/hopmanifold.fv103",
+        "cellar/hopmanifold.fv104"
       ],
       "endpoint": "fr-rio-cellar/updates",
       "sends": [
@@ -6003,6 +7257,42 @@
         {
           "tag": "transfer.pump_run",
           "endpoint": "cellar/updates"
+        },
+        {
+          "tag": "fv101-inlet.valve",
+          "endpoint": "cellar/updates"
+        },
+        {
+          "tag": "fv102-inlet.valve",
+          "endpoint": "cellar/updates"
+        },
+        {
+          "tag": "fv103-inlet.valve",
+          "endpoint": "cellar/updates"
+        },
+        {
+          "tag": "fv104-inlet.valve",
+          "endpoint": "cellar/updates"
+        },
+        {
+          "tag": "xferroute.permit",
+          "endpoint": "cellar/updates"
+        },
+        {
+          "tag": "hopmanifold.fv101",
+          "endpoint": "cellar/updates"
+        },
+        {
+          "tag": "hopmanifold.fv102",
+          "endpoint": "cellar/updates"
+        },
+        {
+          "tag": "hopmanifold.fv103",
+          "endpoint": "cellar/updates"
+        },
+        {
+          "tag": "hopmanifold.fv104",
+          "endpoint": "cellar/updates"
         }
       ]
     },
@@ -6084,7 +7374,8 @@
         "packaging/conv4.accum_eye",
         "packaging/conv4.jam_eye",
         "packaging/conv4.run",
-        "packaging/linepanel.cmd"
+        "packaging/linepanel.cmd",
+        "packaging/beersupply.tank_empty"
       ],
       "endpoint": "fr-rio-packaging/updates",
       "sends": [
@@ -6227,13 +7518,15 @@
         "utilities/cip.caustic_dose",
         "utilities/cip.acid_dose",
         "utilities/cip.steam_valve_pct",
+        "utilities/cip.wash_lamp",
         "utilities/cippanel.route_bh",
         "utilities/cippanel.route_fv101",
         "utilities/cippanel.route_fv102",
         "utilities/cippanel.route_fv103",
         "utilities/cippanel.route_fv104",
         "utilities/cippanel.route_bbt201",
-        "utilities/cippanel.route_bbt202"
+        "utilities/cippanel.route_bbt202",
+        "utilities/permeate.level_pct"
       ],
       "endpoint": "fr-rio-utilities/updates",
       "sends": [
@@ -6296,6 +7589,10 @@
         {
           "tag": "cip.steam_valve_pct",
           "endpoint": "utilities/updates"
+        },
+        {
+          "tag": "cip.wash_lamp",
+          "endpoint": "utilities/updates"
         }
       ]
     },
@@ -6335,30 +7632,30 @@
         "power/relay-main.demand_kw",
         "power/relay-main.breaker_closed",
         "power/relay-main.tripped",
-        "power/relay-main.close",
+        "power/relay-main.trip",
         "power/msb.boiler_closed",
         "power/msb.pkg_closed",
         "power/msb.rtu_closed",
-        "power/msb.boiler_close",
-        "power/msb.pkg_close",
-        "power/msb.rtu_close"
+        "power/msb.boiler_trip",
+        "power/msb.pkg_trip",
+        "power/msb.rtu_trip"
       ],
       "endpoint": "fr-relay-main/updates",
       "sends": [
         {
-          "tag": "relay-main.close",
+          "tag": "relay-main.trip",
           "endpoint": "power/updates"
         },
         {
-          "tag": "msb.boiler_close",
+          "tag": "msb.boiler_trip",
           "endpoint": "power/updates"
         },
         {
-          "tag": "msb.pkg_close",
+          "tag": "msb.pkg_trip",
           "endpoint": "power/updates"
         },
         {
-          "tag": "msb.rtu_close",
+          "tag": "msb.rtu_trip",
           "endpoint": "power/updates"
         }
       ]
@@ -6400,7 +7697,8 @@
         "power/bess-pcs.p_sp_kw",
         "power/bess-pcs.utility_p_sp_kw",
         "power/bess-pcs.cell_temp_f",
-        "power/bess-pcs.offgas_ppm"
+        "power/bess-pcs.offgas_ppm",
+        "power/bess-pcs.site_enable"
       ],
       "endpoint": "fr-bess-pcs/updates",
       "sends": [
@@ -6414,6 +7712,10 @@
         },
         {
           "tag": "bess-pcs.utility_p_sp_kw",
+          "endpoint": "power/updates"
+        },
+        {
+          "tag": "bess-pcs.site_enable",
           "endpoint": "power/updates"
         }
       ]
@@ -6430,7 +7732,8 @@
         "power/gen-ats.gen_start",
         "power/gen-ats.clock_min",
         "power/gen-ats.clock_day",
-        "power/gen-ats.clock_month"
+        "power/gen-ats.clock_month",
+        "power/gen-ats.clock_holiday"
       ],
       "endpoint": "fr-gen-ats/updates",
       "sends": [
@@ -6541,7 +7844,8 @@
         "building/bas-vent.co2_area_tier_1",
         "building/bas-vent.co2_shutoff_ok",
         "building/bas-vent.horn_strobe",
-        "building/bas-vent.area_exhaust"
+        "building/bas-vent.area_exhaust",
+        "building/bas-vent.detection_trouble"
       ],
       "endpoint": "fr-bas-vent/updates",
       "sends": [

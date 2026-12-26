@@ -1,7 +1,7 @@
 # Runs the CherryMountain Brewery Phase 0 spikes that need real VMs (or more
 # memory than a laptop has) on GitHub-hosted ubuntu-24.04 runners, which have
 # /dev/kvm. The technique comes from the phenix fork's E2E workflow
-# (GhostofGoes/sceptre-phenix, branch ci-e2e-minimega): a real phenix and a
+# (GhostofGoes/sceptre-phenix, branch brew): a real phenix and a
 # pinned minimega boot guests built from the images repository's recipes.
 #
 # One job per spike. Evidence (result.json, summary.md, logs) goes to the
@@ -13,24 +13,22 @@ on:
     branches: [main]
     paths:
       - 'spikes/**'
-      # The wan-bgp job on VyOS commits the lists of the WAN generator.
-      - 'tools/wangen/wangen/**'
-      - 'topology/wan/**'
       - '.github/actions/cm-lab/**'
       - '.github/workflows/spikes.yml'
   workflow_dispatch:
     inputs:
       spikes:
         description: >-
-          Spikes to run, space-separated (empty runs all): vyos-ipsec bbmd-netns
-          bbmd-vyos autotunnel serial serial-pr130 malcolm-docker malcolm-mirror
-          wan-bgp-vyos
+          Spikes to run, space-separated: vyos-ipsec bbmd-netns bbmd-vyos
+          autotunnel serial serial-pr130 malcolm-docker malcolm-mirror
+          wan-bgp-vyos (empty runs all but serial-pr130 and wan-bgp-vyos, whose
+          patches need an older phenix-ref)
         type: string
         default: ''
       phenix-ref:
         description: Ref of GhostofGoes/sceptre-phenix
         type: string
-        default: ci-e2e-minimega
+        default: brew
       images-ref:
         description: Ref of GhostofGoes/sceptre-phenix-images
         type: string
@@ -38,7 +36,7 @@ on:
       apps-ref:
         description: Ref of GhostofGoes/sceptre-phenix-apps
         type: string
-        default: ci-e2e-minimega
+        default: brew
 
 permissions: {}
 
@@ -68,9 +66,9 @@ jobs:
       - name: Resolve the companion refs to commits
         id: refs
         env:
-          IN_PHENIX_REF: ${{ inputs.phenix-ref || 'ci-e2e-minimega' }}
+          IN_PHENIX_REF: ${{ inputs.phenix-ref || 'brew' }}
           IN_IMAGES_REF: ${{ inputs.images-ref || 'ci-e2e-minimega' }}
-          IN_APPS_REF: ${{ inputs.apps-ref || 'ci-e2e-minimega' }}
+          IN_APPS_REF: ${{ inputs.apps-ref || 'brew' }}
         run: |
           set -euo pipefail
           # One commit per repository for every job of the run (and a re-run).
@@ -99,8 +97,13 @@ jobs:
           SPIKES: ${{ inputs.spikes }}
         run: |
           set -euo pipefail
-          all='vyos-ipsec bbmd-netns bbmd-vyos autotunnel serial serial-pr130 malcolm-docker malcolm-mirror wan-bgp-vyos'
-          read -r -a want <<<"${SPIKES:-$all}"
+          # serial-pr130 and wan-bgp-vyos run only when they are named: their
+          # patches do not apply to the current phenix (spikes/serial/README.md). What
+          # the patch of wan-bgp-vyos adds is also the pull request
+          # GhostofGoes/sceptre-phenix#27.
+          default='vyos-ipsec bbmd-netns bbmd-vyos autotunnel serial malcolm-docker malcolm-mirror'
+          all="$default serial-pr130 wan-bgp-vyos"
+          read -r -a want <<<"${SPIKES:-$default}"
           for n in "${want[@]}"; do
             [[ " $all " == *" $n "* ]] || { echo "::error::unknown spike '$n'"; exit 1; }
           done
@@ -662,7 +665,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends iproute2 nftables tcpdump conntrack
           python3 -m venv "$RUNNER_TEMP/bbmd-venv"
-          "$RUNNER_TEMP/bbmd-venv/bin/pip" install --quiet bacpypes3==0.0.110 pydantic==2.11.7
+          "$RUNNER_TEMP/bbmd-venv/bin/pip" install --quiet bacpypes3==0.1.1 pydantic==2.14.4
 
       - name: Run the spike
         run: sudo -E "$RUNNER_TEMP/bbmd-venv/bin/python" spikes/bbmd/netns_lab.py

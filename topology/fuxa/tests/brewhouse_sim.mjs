@@ -7,10 +7,15 @@
 //    What the process does inside a phase is reduced to how long the phase runs
 //    (see DURATIONS) and whether it can complete. test_plc_port.py runs the same
 //    command traces against the compiled program.
-//  - plc-cellar: the status the engine reads of each fermenter.
-//  - the brewhouse panel: the request counter and the engine's accepted echo.
-//  - how FUXA sees them: OPC UA values arrive through a subscription polled once
-//    a second, so a read shows the last poll, never the write just made.
+//  - plc-cellar: the knockout inlets (the KnockoutInlet block of plc-cellar-plant.st):
+//    which fermenter may take wort, the selection the engine writes, and the limit
+//    switches. Wort flows only through an open inlet;
+//  - plc-power: whether the 480 V service is live and whether load is shed.
+//  - the brewhouse panel: the request and withdrawn counters and the engine's accepted echo.
+//  - how FUXA sees them: OPC UA values arrive through a subscription (sampled and
+//    published once a second) that FUXA polls once a second, so a read shows the PLC
+//    as it was `readLag` polls ago, never the write just made. On a real FUXA 1.3.6 a
+//    Start showed 1.7 to 4 s after it was written.
 
 import { opcuaRead, opcuaWrite } from './fuxa_stub.mjs';
 
@@ -39,6 +44,7 @@ export class BrewhousePlc {
     this.useConditions = false;     // a test drives the condition phases (2, 3, 6, 9) by hand:
     this.satisfied = new Set();     //   they complete while their number is in this set
     this.atTemperature = true;      // the mash rest counts only at temperature
+    this.wortPath = true;           // an inlet is open: without one a knockout moves no wort
     // What the program did, kept across a restart of it, for the tests.
     this.starts = [];               // every phase run: {n, param, hlt, mlt, ko, batch}
     this.commands = [];             // every command the program applied
@@ -123,7 +129,7 @@ export class BrewhousePlc {
     if (running) {
       const n = this.active;
       const need = this.durations[n](this.param) * 1000;
-      timing = n !== 4 || this.atTemperature;
+      timing = (n !== 4 || this.atTemperature) && (n !== 9 || this.wortPath);
       // As the program does: the time served is compared first, then this scan's is added.
       if (n === 7) {
         complete = this.boil >= need;                  // KI01 counts only while boiling
@@ -151,32 +157,47 @@ export class BrewhousePlc {
   }
 }
 
-/** The fermenters as plc-cellar reports them (extract in degP; 0 when empty). */
+/** The fermenters as plc-cellar reports them (extract in degP; 0 when empty), and its
+ *  knockout inlets. */
 export class Cellar {
   constructor() {
     // FV-101 is empty, 102 to 104 are full of beer (DESIGN.md 9.4).
     this.fv = [
-      { extract: 0.0, locked: false, cipOk: true, brews: 0 },
-      { extract: 9.8, locked: false, cipOk: true, brews: 2 },
-      { extract: 6.1, locked: false, cipOk: true, brews: 2 },
-      { extract: 3.1, locked: false, cipOk: true, brews: 2 },
+      { extract: 0.0, locked: false, washing: false, clean: true, brews: 0 },
+      { extract: 9.8, locked: false, washing: false, clean: true, brews: 2 },
+      { extract: 6.1, locked: false, washing: false, clean: true, brews: 2 },
+      { extract: 3.1, locked: false, washing: false, clean: true, brews: 2 },
     ];
     this.linkUp = true;
+    this.sel = 0;                       // CEL.KO.XC01.SEL
+    this.stuck = false;                 // the inlet valves do not open
+    this.open = 0;                      // the fermenter whose inlet is open
+    this.selections = [];               // every selection written, for the tests
+  }
+
+  may(f) { return !f.locked && !f.washing && f.clean; }
+
+  /** Empty, or still fermenting: over 5 degP. (null: the extract is not reported to FUXA.) */
+  ready(n) {
+    const f = this.fv[n - 1];
+    return this.may(f) && (f.extract === null || f.extract < 0.5 || f.extract >= 5);
+  }
+
+  /** One scan of the inlets: one that is open shuts only for the vessel or the selection. */
+  scan() {
+    const f = this.fv[this.sel - 1];
+    this.open = f && !this.stuck && this.may(f) && (this.open === this.sel || this.ready(this.sel))
+      ? this.sel : 0;
   }
 
   /** Wort reaches a fermenter (what a knockout does). */
   fill(n) { this.fv[n - 1].extract = 16.1; }
 
-  /** Put an FV in or out of confined-space entry (the permit also withdraws CIP). */
-  entry(n, on) {
-    this.fv[n - 1].locked = on;
-    this.fv[n - 1].cipOk = !on;
-  }
+  /** Put an FV in or out of confined-space entry. */
+  entry(n, on) { this.fv[n - 1].locked = on; }
 
-  firstEmpty() {
-    const i = this.fv.findIndex((f) => f.extract < 0.5 && !f.locked);
-    return i < 0 ? 0 : i + 1;
-  }
+  /** The crew racked the fermenter and cleaned it. */
+  empty(n) { this.fv[n - 1].extract = 0.0; }
 }
 
 /** The plant as FUXA sees it: PLC, cellar, panel, and how often FUXA polls them. */
@@ -184,9 +205,13 @@ export class Plant {
   constructor(options = {}) {
     this.plc = new BrewhousePlc(options.durations);
     this.cellar = new Cellar();
+    this.power = { 'PWR.DMD.XS08.SERVICE': true, 'PWR.DMD.XS02.SHED': false };
     this.plcLinkUp = true;
     this.requests = 0;                  // the panel's request counter
-    this.routeTo = null;                // () => the fermenter the knockout valves are lined to
+    this.withdrawn = 0;                 // and its count of the requests taken back
+    this.rioUp = true;                  // off: the PLC has no value of its RIO yet and shows 0
+    this.readLag = options.readLag ?? 2;
+    this.polls = [];                    // the last polls of the PLC, oldest first
     this.knockoutCounted = false;
     this.shownPlc = new Map();
     this.shownCellar = new Map();
@@ -195,10 +220,15 @@ export class Plant {
       'BH.BATCH.XC02.ACCEPTED', 'BH.HLT.TT01.SP', 'BH.MLT.TT01.SP', 'BH.KO.TT02.SP',
     ]);
     this.log = [];                      // [t, what] writes, for the tests
+    this.otherClient = null;            // (plc) => what another client writes before each scan
+    this.unread = new Set();            // tags FUXA has subscribed to but has no value of yet
   }
 
   /** A press of the panel's request button (the brew-day schedule or the event). */
   request(n) { this.requests = (this.requests + n) % 65536; }
+
+  /** Take back requests whose brews have not started (the event's opposite). */
+  withdraw(n) { this.withdrawn = (this.withdrawn + n) % 65536; }
 
   get pending() { return (this.requests - this.plc.reg.accepted + 65536) % 65536; }
 
@@ -213,7 +243,8 @@ export class Plant {
       case 'BH.BATCH.XI01.BATCH': return r.batch;
       case 'BH.BATCH.XC03.PARAM': return r.param;
       case 'BH.BATCH.XC02.ACCEPTED': return r.accepted;
-      case 'BH.BATCH.XI02.REQUESTS': return this.requests;
+      case 'BH.BATCH.XI02.REQUESTS': return this.rioUp ? this.requests : 0;
+      case 'BH.BATCH.XI04.WITHDRAWN': return this.rioUp ? this.withdrawn : 0;
       case 'BH.ENTRY.XS01.LOCKED': return this.plc.lockM;
       case 'BH.ENTRY.XS02.LOCKED': return this.plc.lockK;
       case 'BH.HLT.TT01.SP': return r.hlt;
@@ -244,31 +275,35 @@ export class Plant {
     // Only the four fermenters are modeled (the bright tanks' bits are never read).
     const m = /^CEL\.FV10([1-4])\.DT01\.PV$/.exec(name);
     if (m) { return this.cellar.fv[Number(m[1]) - 1].extract; }
-    const lock = /^CEL\.ENTRY\.XS0([1-4])\.LOCKED$/.exec(name);
-    if (lock) { return this.cellar.fv[Number(lock[1]) - 1].locked; }
-    const cip = /^CEL\.ENTRY\.XS1([1-4])\.CIP_OK$/.exec(name);
-    if (cip) { return this.cellar.fv[Number(cip[1]) - 1].cipOk; }
-    return undefined;
+    const inlet = /^CEL\.KO\.(XS|ZSO)0([1-4])\.(READY|PV)$/.exec(name);
+    if (inlet) {
+      const n = Number(inlet[2]);
+      return inlet[1] === 'XS' ? this.cellar.ready(n) : this.cellar.open === n;
+    }
+    return name === 'CEL.KO.XC01.SEL' ? this.cellar.sel : undefined;
   }
 
   /**
    * Advance the plant `seconds` (10 scans a second), moving the knockout's fill.
-   * The wort goes where the valves are lined: `routeTo()` names the fermenter
-   * (the tests wire it to the engine's reservation); the first empty one if unset.
+   * The wort goes into the fermenter whose inlet plc-cellar has open.
    */
   step(seconds) {
     const scans = Math.round(seconds * 10);
     for (let i = 0; i < scans; i += 1) {
+      if (this.otherClient) { this.otherClient(this.plc); }
+      this.cellar.scan();
+      this.plc.wortPath = this.cellar.open > 0;
       this.plc.scan(0.1, (n) => {
         if (n === 9) {
-          this.plc.knockoutFv = this.routeTo ? this.routeTo() : this.cellar.firstEmpty();
+          this.plc.knockoutFv = 0;
           this.knockoutCounted = false;
         }
       });
-      const fv = this.plc.knockoutFv;
-      if (this.plc.reg.state === 1 && this.plc.active === 9 && fv > 0 && this.plc.elapsed > 60000) {
-        this.cellar.fill(fv);                           // wort has reached the fermenter
+      if (this.plc.reg.state === 1 && this.plc.active === 9 && this.cellar.open > 0) {
+        this.plc.knockoutFv = this.cellar.open;
+        if (this.plc.elapsed > 60000) { this.cellar.fill(this.cellar.open); }   // wort has reached it
       }
+      const fv = this.plc.knockoutFv;
       if (this.plc.reg.state === 5 && this.plc.active === 9 && fv > 0 && !this.knockoutCounted) {
         this.cellar.fv[fv - 1].brews += 1;
         this.knockoutCounted = true;
@@ -276,11 +311,11 @@ export class Plant {
     }
   }
 
-  /** FUXA's poll: each OPC UA and Modbus tag shows what the device holds now. */
+  /** FUXA's poll: a Modbus tag shows what the device holds now, an OPC UA tag lags. */
   poll(names) {
-    for (const name of names.plc) {
-      this.shownPlc.set(name, this.plcLive(name));
-    }
+    this.polls.push(new Map(names.plc.map((name) => [name, this.plcLive(name)])));
+    while (this.polls.length > this.readLag + 1) { this.polls.shift(); }
+    this.shownPlc = this.polls[0];
     for (const name of names.cellar) {
       this.shownCellar.set(name, this.cellarLive(name));
     }
@@ -295,7 +330,7 @@ export class Plant {
       up: () => plant.plcLinkUp,
       read: (id) => {
         const v = plant.shownPlc.get(tags.get(id).name);
-        return v === undefined ? null : opcuaRead(tags.get(id), v);
+        return v === undefined || plant.unread.has(tags.get(id).name) ? null : opcuaRead(tags.get(id), v);
       },
       write: (id, value) => {
         const tag = tags.get(id);
@@ -316,6 +351,19 @@ export class Plant {
         const v = plant.shownCellar.get(tags.get(id).name);
         return v === undefined ? null : v;
       },
+      write: (id, value) => {
+        if (tags.get(id).name !== 'CEL.KO.XC01.SEL') { return false; }
+        plant.cellar.sel = value;
+        plant.cellar.selections.push(value);
+        return true;
+      },
+    };
+  }
+
+  powerDevice(tags, name) {
+    return {
+      name, tags, up: () => true,
+      read: (id) => this.power[tags.get(id).name] ?? null,
       write: () => false,
     };
   }

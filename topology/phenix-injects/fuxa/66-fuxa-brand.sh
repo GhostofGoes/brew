@@ -2,7 +2,7 @@
 # phenix startup hook on scada-fuxa and bas-fuxa: the page title of FUXA's client.
 # FUXA's client is a built Angular app: its index.html names the page "FUXA" and no
 # project or server setting changes that (client/dist/index.html at the cm-fuxa pin;
-# frangoteam/FUXA has no title setting at b2972583). The tab icon (favicon.ico) and the
+# frangoteam/FUXA has no title setting at 56f97035). The tab icon (favicon.ico) and the
 # mark (server/_images/Brand/icon.svg) are injected as files over the ones FUXA ships or
 # next to them, so this is the only thing that has to edit a file.
 #

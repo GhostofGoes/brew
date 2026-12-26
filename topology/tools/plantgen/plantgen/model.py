@@ -11,6 +11,7 @@ Two layers of models:
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import re
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -232,8 +233,9 @@ class PointSpec(Strict):
     """One point of an ot-sim device type.
 
     ``signed`` points are int16 registers (two's complement) instead of uint16.
-    ``written_by`` names the host that writes a holding register (for example
-    the DER gateway); the owning PLC then only reads it (FC3 into ``%IW``).
+    ``written_by`` names the host that writes a holding register or a coil (for
+    example the DER gateway); the owning PLC then only reads it (FC3 into
+    ``%IW``, FC1 into ``%IX``).
     ``bacnet`` makes the point a BACnet object instead of a Modbus register.
     """
 
@@ -245,8 +247,8 @@ class PointSpec(Strict):
 
     @model_validator(mode="after")
     def _check(self) -> PointSpec:
-        if self.written_by and self.type != "analog-read-write":
-            raise ValueError("written_by applies to analog-read-write points only")
+        if self.written_by and not self.type.endswith("-read-write"):
+            raise ValueError("written_by applies to points a host can write only")
         if self.bacnet:
             allowed = BACNET_OBJECTS[self.bacnet.object_type][0]
             if self.type not in allowed:
@@ -342,10 +344,22 @@ class AlarmSpec(Rationale):
     ``state`` alarms are active while the tag equals ``limit`` (1 or 0 for a
     bit, an enumeration value such as PackML Held = 11 for a word).
     ``suppress`` names a bit tag (same unit or full name) that suppresses the
-    alarm while it is 0, for state-based suppression (ISA-18.2).
+    alarm while it is 0, for state-based suppression (ISA-18.2). ``setpoint``
+    names the tag that a ``deviation`` alarm compares with, in the same way. A
+    ``high`` alarm that has one follows it: it is active while the value is more
+    than ``limit`` above the setpoint, whatever an operator set.
+
+    ``approach`` is for the deviation of a value that a batch moves, such as the
+    temperature of a tank that gets warm beer: the delay starts over each time the
+    value has come this many units nearer to its setpoint, so the alarm waits while
+    the tank cools at ``approach`` / ``delay`` or faster, and not longer. ``fill``
+    names the vessel's level tag (same unit): the delay also starts over while it
+    goes up.
     """
 
     kind: AlarmKind
+    #: The words of the alarm list. Default: the tag's description and the kind.
+    text: str | None = None
     limit: float | None = None
     delay: str | float = 0.0
     setpoint: str | None = None
@@ -358,6 +372,8 @@ class AlarmSpec(Rationale):
     deadband: float | None = None
     #: Off-delay: the alarm stays active this long after the condition clears.
     off_delay: str | float = 0.0
+    approach: float | None = None
+    fill: str | None = None
 
 
 class TagSpec(Strict):
@@ -511,8 +527,17 @@ class ClockSpec(Strict):
     """Simulation clock (DESIGN.md §9.4): ISO 8601 start with UTC offset."""
 
     start: str
-    timezone: str = "America/Denver"
     speedup: float = Field(default=1.0, ge=1.0)
+
+    @field_validator("start")
+    @classmethod
+    def _has_an_offset(cls, value: str) -> str:
+        """The shifts and the tariff follow the start's local time. Without an
+        offset the sun and the clock's epoch would follow the guest's time zone,
+        UTC, hours away from them."""
+        if dt.datetime.fromisoformat(value).utcoffset() is None:
+            raise ValueError(f"clock.start needs a UTC offset, for example {value}-06:00")
+        return value
 
 
 class VariantSpec(Strict):
@@ -715,6 +740,7 @@ class Alarm(BaseModel):
     name: str  # alarm bit tag name
     source: str  # monitored tag name
     kind: AlarmKind
+    text: str  # its words in the alarm list
     limit: float
     delay_s: float
     priority: str
@@ -727,6 +753,8 @@ class Alarm(BaseModel):
     has_bit: bool = True
     deadband: float = 0.0
     off_delay_s: float = 0.0
+    approach: float | None = None
+    fill: str | None = None
 
 
 class Tag(BaseModel):
@@ -1029,6 +1057,15 @@ def _tag(
     )
 
 
+def _full_name(tag: Tag, name: str | None) -> str | None:
+    """The full name of a tag that an alarm of ``tag`` refers to."""
+    if name and name.count(".") == 1:  # INSTR.ATTR in the same unit
+        return f"{tag.area}.{tag.unit}.{name}"
+    if name and name.count(".") == 2:  # UNIT.INSTR.ATTR in the area
+        return f"{tag.area}.{name}"
+    return name or None
+
+
 def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
     merged: dict[str, Any] = {}
     if spec.rationale is not None:
@@ -1036,16 +1073,11 @@ def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
             raise PlantError(f"{tag.name}: unknown rationale {spec.rationale!r}")
         merged.update(library[spec.rationale].model_dump(exclude_none=True))
     merged.update(spec.model_dump(exclude_none=True, exclude={"rationale"}))
-    setpoint = merged.get("setpoint")
-    suppress = merged.get("suppress")
-    if suppress and suppress.count(".") == 1:  # INSTR.ATTR in the same unit
-        suppress = f"{tag.area}.{tag.unit}.{suppress}"
-    elif suppress and suppress.count(".") == 2:  # UNIT.INSTR.ATTR in the area
-        suppress = f"{tag.area}.{suppress}"
     return Alarm(
         name=f"{tag.area}.{tag.unit}.{tag.instrument}.ALM_{spec.kind.upper()}",
         source=tag.name,
         kind=spec.kind,
+        text=spec.text or f"{tag.desc}: {spec.kind} alarm",
         limit=float(merged.get("limit", "nan")),
         delay_s=parse_duration(merged.get("delay", 0)),
         priority=str(merged.get("priority", "")),
@@ -1053,11 +1085,13 @@ def _alarm(tag: Tag, spec: AlarmSpec, library: dict[str, Rationale]) -> Alarm:
         consequence=str(merged.get("consequence", "")).strip(),
         action=str(merged.get("action", "")).strip(),
         response_time_s=parse_duration(merged.get("response_time", 0)),
-        setpoint=f"{tag.area}.{tag.unit}.{setpoint}" if setpoint else None,
-        suppress=suppress,
+        setpoint=_full_name(tag, merged.get("setpoint")),
+        suppress=_full_name(tag, merged.get("suppress")),
         has_bit=tag.plc is not None,
         deadband=_deadband(tag, spec),
         off_delay_s=parse_duration(merged.get("off_delay", 0)),
+        approach=spec.approach,
+        fill=f"{tag.area}.{tag.unit}.{spec.fill}" if spec.fill else None,
     )
 
 
@@ -1093,7 +1127,7 @@ def _alarm_tag(tag: Tag, alarm: Alarm) -> Tag:
         unit=tag.unit,
         instrument=tag.instrument,
         attr=f"ALM_{alarm.kind.upper()}",
-        desc=f"{tag.desc}: {alarm.kind} alarm ({alarm.priority})",
+        desc=f"{alarm.text} ({alarm.priority})",
         type="binary-read",
         plc=tag.plc,
         generated=True,

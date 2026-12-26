@@ -142,7 +142,9 @@ def test_the_fleet_directory_holds_the_four_sites_and_nothing_else() -> None:
 def test_the_size_of_each_site(
     plants: dict[str, Plant], site_files: dict[str, dict[str, str]]
 ) -> None:
-    """The counts of the site-profiles spike's record (its result.json).
+    """The files of the site-profiles spike's record (its result.json), and the hosts,
+    PLCs and tags of today. The plant got tags after the spike, and the plant of
+    `fr` and `ep` is the whole one, so they have all of them.
 
     `fr` is the full variant's 31 files without the two that name a host of the
     internet: the WireGuard block and the capture lists. `ep` has the same
@@ -160,10 +162,10 @@ def test_the_size_of_each_site(
         for code, plant in plants.items()
     }
     assert sizes == {
-        "fr": (39, 5, 516),
-        "ep": (34, 5, 516),
-        "cs": (25, 4, 458),
-        "fc": (18, 3, 365),
+        "fr": (39, 5, 588),
+        "ep": (34, 5, 588),
+        "cs": (25, 4, 518),
+        "fc": (18, 3, 421),
     }
     for files in site_files.values():
         assert "phenix/wireguard.yaml" not in files
@@ -233,7 +235,8 @@ def test_a_site_without_an_area_takes_the_defaults_of_its_federate(
     """No packaging at `fc`: nobody draws beer. No power at `cs`: the buses are live."""
     fc, cs = _helics(site_files["fc"]), _helics(site_files["cs"])
     assert fc["federates"]["cellar"]["input_defaults"] == {
-        "packaging/beer.draw_gpm": 0.0
+        "packaging/beer.draw_gpm": 0.0,
+        "power/bus.mcc1.energized": 1.0,
     }
     assert fc["federates"]["utilities"]["input_defaults"]["power/bus.msb.energized"]
     assert "packaging" in cs["federates"] and "power" not in cs["federates"]
@@ -743,7 +746,7 @@ def test_the_one_scada_host_of_the_pub_reads_and_operates_its_building(
     assert [(t["name"], t["access"]) for t in ours["tags"]] == [
         (t["name"], t["access"]) for t in theirs["tags"]
     ]
-    assert len(ours["tags"]) == 39
+    assert len(ours["tags"]) == 40
     assert sum(tag["access"] == "read-write" for tag in ours["tags"]) == 16
     # Every tag of the pub has a FUXA host that reads it, as at the other sites.
     for code, files in site_files.items():
@@ -864,6 +867,51 @@ def test_the_command_writes_and_checks_one_site(
     assert main(["--check", "--site", "fc", "--out", str(out)]) == 1
     err = capsys.readouterr().err
     assert "stale: tags.json" in err and "missing: phenix/ntp.yaml" in err
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("key: weather/ambient.temp_f,", "key: climate/ambient.temp_f,", "unknown federate 'climate'"),
+        ("src: hmi-packaging, dst: scada-fuxa,", "src: hmi-packing, dst: scada-fuxa,", "unknown host 'hmi-packing'"),
+    ],
+)
+def test_a_run_for_one_site_finds_a_misspelled_name_of_plant_yaml(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    old: str,
+    new: str,
+    message: str,
+) -> None:
+    """A site leaves out what it does not run, so it would leave out a misspelled name
+    too. The names are looked up in plant.yaml before a site is cut from it."""
+    plant = _tree(tmp_path)
+    text = plant.read_text(encoding="utf-8")
+    assert old in text
+    plant.write_text(text.replace(old, new), encoding="utf-8")
+    assert main(["--plant", str(plant), "--site", "fc", "--out", str(tmp_path / "fc")]) == 1
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "fc").exists()
+
+
+def test_a_site_keeps_the_reasons_of_its_own_alarms_only(
+    plant_file: PlantFile, plants: dict[str, Plant]
+) -> None:
+    """A reason that no alarm uses is an error of plant.yaml. The alarms of an area that a
+    site does not have go, and their reasons with them."""
+    whole = set(plant_file.alarm_rationale)
+    assert set(plants["fr"].file.alarm_rationale) == whole
+    for code, areas in (("cs", {"PWR"}), ("fc", {"PWR", "PKG"})):
+        used = {
+            alarm.rationale
+            for area in plant_file.areas
+            if area.id not in areas
+            for unit in area.units
+            for tag in unit.tags
+            for alarm in tag.alarms
+            if alarm.rationale is not None
+        }
+        assert set(plants[code].file.alarm_rationale) == used < whole, code
 
 
 def test_the_command_refuses_a_site_that_sites_yaml_does_not_have(

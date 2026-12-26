@@ -72,6 +72,7 @@ VAR
   BH_BATCH_XI02_REQUESTS AT %IW120 : UINT; (* Brews requested at the brewhouse panel since the start (16-bit counter), None, x1 *)
   BH_BATCH_XC02_ACCEPTED AT %MW11 : UINT; (* Brew requests the batch engine has accepted (16-bit counter; the engine writes it), None, x1 *)
   BH_BATCH_XI03_ACCEPTED AT %QW110 : UINT; (* Accepted-request counter sent to the panel (the program forwards XC02), None, x1 *)
+  BH_BATCH_XI04_WITHDRAWN AT %IW121 : UINT; (* Brew requests withdrawn at the brewhouse panel since the start (16-bit counter), None, x1 *)
   BH_ENTRY_HS01_ENTRY AT %QX1.1 : BOOL; (* MLT entry permit issued (entry supervisor; locks the vessel out) *)
   BH_ENTRY_HS02_ENTRY AT %QX1.2 : BOOL; (* Kettle entry permit issued (entry supervisor; locks the vessel out) *)
   BH_ENTRY_XS01_LOCKED AT %QX1.3 : BOOL; (* MLT locked out for entry (steam, strike and sparge water, runoff, rake) *)
@@ -80,4 +81,6 @@ VAR
   BH_ENTRY_XA01_ALM_STATE AT %QX1.6 : BOOL; (* MLT write or phase start against a locked-out output during entry: state alarm (critical) *)
   BH_ENTRY_XA02_PV AT %QX1.7 : BOOL; (* Kettle write or phase start against a locked-out output during entry *)
   BH_ENTRY_XA02_ALM_STATE AT %QX2.0 : BOOL; (* Kettle write or phase start against a locked-out output during entry: state alarm (critical) *)
+  BH_WORT_XA01_PV AT %QX2.1 : BOOL; (* Knockout pump runs and no wort moves *)
+  BH_WORT_XA01_ALM_STATE AT %QX2.2 : BOOL; (* Knockout pump runs and no wort moves: state alarm (medium) *)
 END_VAR

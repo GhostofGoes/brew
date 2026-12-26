@@ -446,6 +446,7 @@ CONDUITS: tuple[Conduit, ...] = (
                 "scada-fuxa",
                 "historian",
                 "ews",
+                "ot-svc",
                 "hmi-brewhouse",
                 "hmi-packaging",
                 "bas-fuxa",

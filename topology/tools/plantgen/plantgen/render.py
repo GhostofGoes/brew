@@ -8,6 +8,7 @@ import io
 import ipaddress
 import json
 import uuid
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -53,6 +54,9 @@ FUXA_NAMESPACE: uuid.UUID = uuid.uuid5(
 NORTHBOUND_PORT: dict[str, int] = {"modbus": 502, "opcua": 4840, "s7comm": 102}
 #: The federate whose sim settings are the variant's ``sim`` block.
 CELLAR: str = "cellar"
+#: The BeerJSON recipes: ``topology/recipes/<name>.json``. The FUXA builder reads
+#: the same files for the batch engine.
+RECIPES: Path = Path(__file__).resolve().parents[3] / "recipes"
 #: FUXA alarm severities for ISA-18.2 priorities.
 FUXA_SEVERITY: dict[str, str] = {
     "critical": "highhigh",
@@ -206,6 +210,7 @@ class RegisterRow(BaseModel):
     def of(cls, a: TagAddress) -> RegisterRow:
         """Build the row for one allocated tag."""
         t = a.tag
+        assert t.plc is not None  # allocate() gives only a PLC's tags an address
         return cls(
             tag=t.name,
             type=t.type,
@@ -327,19 +332,38 @@ def alarms_doc(plant: Plant, alloc: Allocation) -> dict[str, Any]:
             "plc_iec": str(alloc.tags[a.name].plc_iec) if a.has_bit else None,
             # PLC alarms: the alarm bit's tag; FUXA-evaluated: the source tag.
             "fuxa_tag_id": fuxa_id(a.name if a.has_bit else a.source),
-            "text": f"{src.desc}: {a.kind} alarm",
+            "text": a.text,
         }
         if not a.has_bit:
             entry["evaluator"] = "fuxa"
             entry["owner"] = src.owner
         if a.suppress:
             entry["suppress"] = a.suppress
+        if a.approach is not None:
+            entry["approach"] = a.approach
+        if a.fill:
+            entry["fill"] = a.fill
         alarms.append(entry)
     return {"generator": GENERATOR, "variant": plant.variant, "alarms": alarms}
 
 
 def _helics_type(tag_type: str) -> str:
     return "double" if is_analog(tag_type) else "boolean"
+
+
+def beerjson(name: str) -> dict[str, Any]:
+    """The ``beerjson`` object of a recipe, for the federate that brews it: the
+    simulation then follows the recipe file and not a copy in its package."""
+    path = RECIPES / f"{name}.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))["beerjson"]
+        doc["recipes"][0]
+    except (OSError, ValueError, LookupError, TypeError) as ex:
+        raise PlantError(
+            f"federate_sim recipe {name!r}: cannot read {path.name} in {RECIPES}"
+            f" ({type(ex).__name__}: {ex})"
+        ) from ex
+    return doc
 
 
 def helics_doc(plant: Plant) -> dict[str, Any]:
@@ -373,6 +397,7 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
     for fname, fed in plant.federates.items():
         pubs = []
         writes = []
+        limits: dict[str, list[float]] = {}
         for dev in plant.devices:
             if dev.federate != fname:
                 continue
@@ -393,6 +418,11 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
                 )
                 if is_writable(point.type):
                     writes.append(f"{dev.name}.{point.name}")
+                    # A tag without units is a code or a counter. Its model
+                    # ignores a code it does not know, where the end of the
+                    # range is a valid one (PackML command 9 is Clear).
+                    if tag and tag.range and tag.units:
+                        limits[writes[-1]] = list(tag.range)
         for out in fed.outputs:
             if plant.spec.slice and not out.in_slice:
                 continue
@@ -452,6 +482,7 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
             "period_s": fed.period_s,
             "endpoint": f"{fname}/{fed.endpoint}",
             "accepted_updates": writes,
+            "update_ranges": limits,
             "publications": pubs,
             "subscriptions": subs,
             "input_defaults": defaults,
@@ -491,7 +522,9 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
                 },
             }
         else:
-            entry["sim"] = plant.spec.federate_sim.get(fname, {})
+            entry["sim"] = dict(plant.spec.federate_sim.get(fname, {}))
+            if "recipe" in entry["sim"]:
+                entry["sim"]["beerjson"] = beerjson(entry["sim"]["recipe"])
         doc["federates"][fname] = entry
     for fname, entry in doc["federates"].items():
         seen: set[str] = set()
@@ -507,11 +540,11 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
         devs = rio_devices(plant, rio.name)
         if not devs:
             continue
-        subs = []
+        keys = []
         sends = []
         for dev in devs:
             for point in plant.device_types[dev.type].values():
-                subs.append(f"{dev.topic}.{point.name}")
+                keys.append(f"{dev.topic}.{point.name}")
                 if is_writable(point.type):
                     sends.append(
                         {
@@ -521,7 +554,7 @@ def helics_doc(plant: Plant) -> dict[str, Any]:
                     )
         doc["io_federates"][rio.name] = {
             "federate_name": rio.name,
-            "subscriptions": subs,
+            "subscriptions": keys,
             "endpoint": f"{rio.name}/updates" if sends else None,
             "sends": sends,
         }
@@ -913,7 +946,7 @@ def _selected(tags: list[Tag], patterns: list[str]) -> list[Tag]:
     return [t for t in tags if any(fnmatch.fnmatchcase(t.name, p) for p in patterns)]
 
 
-#: BACnet object types FUXA's BACnet driver writes (FUXA 1.3.5,
+#: BACnet object types FUXA's BACnet driver writes (FUXA 1.3.6,
 #: ``server/runtime/devices/bacnet``): for any other type its WriteProperty
 #: carries a NULL present value.
 FUXA_BACNET_WRITABLE: frozenset[str] = frozenset(
@@ -1051,7 +1084,11 @@ def fuxa_doc(plant: Plant, alloc: Allocation, scada: Host) -> dict[str, Any]:
                 ttype = "Int16" if t.signed else "UInt16"
             else:
                 ttype = "Bool"
-            entry = {"id": fuxa_id(t.name), "name": t.name, "label": t.desc}
+            entry: dict[str, Any] = {
+                "id": fuxa_id(t.name),
+                "name": t.name,
+                "label": t.desc,
+            }
             if northbound == "modbus":
                 entry |= {
                     "type": ttype,
@@ -1189,10 +1226,13 @@ DNP3_KIND: dict[str, str] = {
 
 
 def dnp3_doc(plant: Plant, alloc: Allocation, fep: Host) -> dict[str, Any]:
-    """DNP3 points an ot-sim FEP serves, numbered the way the phenix app does.
+    """DNP3 points an ot-sim FEP serves.
 
-    The FEP serves every register of its upstream devices, in upstream order
-    then device and point order, numbered from 0 per kind (ai, ao, bi, bo).
+    Every register of the upstream devices has a number, in upstream order then device
+    and point order, from 0 per kind (ai, ao, bi, bo). An output that the FEP does not
+    write (``written_by``) belongs to the PLC: it keeps its number and is left out. The
+    ``cherrymountain`` app takes it out of the FEP's ot-sim config, so no DNP3 command
+    can operate it (DESIGN.md §7.5), and puts these numbers on the others.
     """
     counters = dict.fromkeys(DNP3_KIND.values(), 0)
     points = []
@@ -1202,18 +1242,21 @@ def dnp3_doc(plant: Plant, alloc: Allocation, fep: Host) -> dict[str, Any]:
         for dev in rio_devices(plant, up):
             for point in plant.device_types[dev.type].values():
                 kind = DNP3_KIND[point.type]
+                index = counters[kind]
+                counters[kind] += 1
+                if is_writable(point.type) and point.written_by != fep.name:
+                    continue
                 tag = _bound_tag(plant, dev.name, point.name)
                 points.append(
                     {
                         "kind": kind,
-                        "index": counters[kind],
+                        "index": index,
                         "tag": f"{dev.name}.{point.name}",
                         "plant_tag": tag.name if tag else None,
                         "upstream": up,
                         "scaling": point.scaling,
                     }
                 )
-                counters[kind] += 1
     dnp = fep.dnp3 or Dnp3Endpoint()
     return {
         "generator": GENERATOR,

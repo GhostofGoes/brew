@@ -4,7 +4,7 @@
 No VM, Malcolm, or Wazuh runs here. Each test pins one thing that the upstream
 source decides and that broke, or would break, the first boot:
 
-* Malcolm 26.10.0 (``scripts/control.py``, ``docker-compose.yml``, ``config/*.env.example``),
+* Malcolm 26.12.1 (``scripts/control.py``, ``docker-compose.yml``, ``config/*.env.example``),
 * Wazuh 4.14 (``wazuh-passwords-tool.sh``, the agent package's ``ossec.conf``),
 * Filebeat 7.10.2 (the keystore lives in ``path.data``, ``/var/lib/filebeat``),
 * systemd (a ``ReadWritePaths=`` entry that does not exist fails the unit).
@@ -25,15 +25,14 @@ from typing import Any
 import pytest
 import yaml
 
-from soc_paths import CONFIGS, INJECTS, ROOT, app_dir
+from soc_paths import CONFIGS, INJECTS, ROOT
 
 MALCOLM: Path = INJECTS / "malcolm"
 WAZUH: Path = INJECTS / "wazuh"
 IMAGES: Path = ROOT / "images"
-#: A boot script of the cherrymountain app, in the installed phenix-apps package.
-AGENT_SCRIPT: Path = app_dir() / "templates" / "scripts" / "80-cm-wazuh-agent.sh"
+AGENT_SCRIPT: Path = ROOT / "apps/cherrymountain_apps/cherrymountain/templates/scripts/80-cm-wazuh-agent.sh"
 
-#: The env file of Malcolm 26.10.0 that defines each variable cm-malcolm-provision
+#: The env file of Malcolm 26.12.1 that defines each variable cm-malcolm-provision
 #: sets on top of the configurator's output (config/<file>.env.example). Compose reads
 #: a service's env files in order and the last one wins, so a variable set in any
 #: other file is overridden by the blank or default value here. A variable Malcolm
@@ -45,41 +44,46 @@ MALCOLM_ENV_HOME: dict[str, str] = {
     "PCAP_ROTATE_MINUTES": "pcap-capture",
     "SURICATA_UPDATE_SOURCES": "suricata",
 }
-#: Every setting Malcolm 26.10.0's configurator knows: the keys of
+#: Every setting Malcolm 26.12.1's configurator knows: the keys of
 #: `scripts/configure --non-interactive --configure --defaults --dry-run
-#: --export-malcolm-config-file`. It takes a settings file with an unknown key
-#: without complaint and ignores the key, so a misspelt setting would go unnoticed.
+#: --export-malcolm-config-file`. It only warns about an unknown key
+#: and goes on without it, so a misspelt setting would go unnoticed at the first boot.
 MALCOLM_SETTINGS: frozenset[str] = frozenset(
     """
-    arkimeAllowWiseConfig arkimeExposeWise arkimeFreeSpaceG arkimeManagePCAP arkimeWiseUrl autoArkime
-    autoFreq autoOui autoSuricata autoZeek autoZeekCommunityID auxFwAide auxFwAuditlog auxFwCPU auxFwDf
-    auxFwDisk auxFwKmsg auxFwMem auxFwNetwork auxFwSystemd auxFwThermal captureLiveNetworkTraffic
-    captureStats cleanUpOldArtifacts cleanUpOldIndices containerNetworkName dashboardsDarkMode
-    dashboardsUrl dockerOrchestrationMode exposeFilebeatTcp exposeLogstash exposeOpenSearch exposeSFTP
-    extraTags extractedFileMaxPercentThreshold extractedFileMaxSizeThreshold
-    fileCarveHttpServeEncryptKey fileCarveHttpServer fileCarveHttpServerZip fileCarveMode
-    filePreserveMode fileScanRuleUpdate filebeatTcpDefaults filebeatTcpLogFormat
-    filebeatTcpParseDropField filebeatTcpParseSourceField filebeatTcpParseTargetField filebeatTcpTag
-    filescanLogDir imageArch indexDir indexManagementHistoryInWeeks indexManagementHotWarm
-    indexManagementOptimizationTimePeriod indexManagementOptimizeSessionSegments indexManagementPolicy
-    indexManagementReplicas indexManagementSpiDataRetention indexPruneNameSort indexPruneThreshold
-    indexSnapshotDir liveArkime liveArkimeCompressionLevel liveArkimeCompressionType liveArkimeNodeHost
-    liveSuricata liveZeek logstashHost logstashNetBoxEnrichedDatasets lsMemory lsWorkers malSysPruneLogs
-    malSysPrunePcap malcolmIcs malcolmProfile malcolmRestartPolicy netboxAutoPopulate
-    netboxAutoPopulateSubnetFilter netboxLogstashAutoCreatePrefix netboxLogstashEnrich netboxMode
-    netboxSiteName netboxUrl nginxResolverIpv4 nginxResolverIpv6 nginxSSL openPortsSelection
-    opensearchPrimaryMode opensearchPrimarySslVerify opensearchPrimaryUrl opensearchSecondaryMode
-    opensearchSecondarySslVerify opensearchSecondaryUrl osMemory pcapDir pcapFilter pcapIface
+    arkimeAllowWiseConfig arkimeExposeWise arkimeFreeSpaceG arkimeManagePCAP arkimeWiseUrl
+    authAdminUsername authArkimePasswordSecret authArkimeWisePin authKeycloakBootstrapPassword
+    authKeycloakBootstrapUser authKeycloakClientId authKeycloakClientSecret authKeycloakRealm
+    authKeycloakRedirectUri authKeycloakSslVerify authKeycloakUrl authLdapStartTls authMode
+    authRequireGroup authRequireRole authRoleBasedAccess autoArkime autoFreq autoOui autoSuricata
+    autoZeek autoZeekCommunityID auxFwAide auxFwAuditlog auxFwCPU auxFwDf auxFwDisk auxFwKmsg auxFwMem
+    auxFwNetwork auxFwSystemd auxFwThermal captureLiveNetworkTraffic captureStats cleanUpOldArtifacts
+    cleanUpOldIndices containerNetworkName dashboardsDarkMode dashboardsUrl exposeFilebeatTcp
+    exposeLogstash exposeOpenSearch exposeSFTP extraTags extractedFileMaxPercentThreshold
+    extractedFileMaxSizeThreshold fileCarveHttpServeEncryptKey fileCarveHttpServer
+    fileCarveHttpServerZip fileCarveMode filePreserveMode fileScanRuleUpdate filebeatMainLogs
+    filebeatTcpDefaults filebeatTcpLogFormat filebeatTcpParseDropField filebeatTcpParseSourceField
+    filebeatTcpParseTargetField filebeatTcpTag filescanLogDir indexDir indexManagementHistoryInWeeks
+    indexManagementHotWarm indexManagementOptimizationTimePeriod indexManagementOptimizeSessionSegments
+    indexManagementPolicy indexManagementReplicas indexManagementSpiDataRetention indexPruneNameSort
+    indexPruneThreshold indexSnapshotDir liveArkime liveArkimeCompressionLevel liveArkimeCompressionType
+    liveArkimeNodeHost liveSuricata liveZeek logstashHost logstashNetBoxEnrichedDatasets lsMemory
+    lsWorkers malSysPruneLogs malSysPrunePcap malcolmIcs malcolmProfile malcolmRestartPolicy
+    netboxAutoPopulate netboxAutoPopulateSubnetFilter netboxLogstashAutoCreatePrefix
+    netboxLogstashEnrich netboxMode netboxSiteName netboxSslVerify netboxToken netboxUrl
+    nginxResolverIpv4 nginxResolverIpv6 nginxSSL openPortsSelection opensearchPrimaryMode
+    opensearchPrimaryPassword opensearchPrimarySslVerify opensearchPrimaryUrl opensearchPrimaryUsername
+    opensearchSecondaryMode opensearchSecondaryPassword opensearchSecondarySslVerify
+    opensearchSecondaryUrl opensearchSecondaryUsername osMemory pcapDir pcapFilter pcapIface
     pcapNetSniff pcapNodeName pcapTcpDump pipelineEnabled pipelineScanners pipelineWorkers
     processGroupId processUserId reachbackRequestAcl remoteMalcolmHost reverseDns runtimeBin
     secondaryDocumentStore suricataDisableSids suricataLogDir suricataRuleUpdate syslogTcpPort
     syslogUdpPort traefikEntrypoint traefikHost traefikLabels traefikOpenSearchHost traefikResolver
     tweakIface useDefaultStorageLocations zeekICSBestGuess zeekIntelCronExpression zeekIntelFeedSince
-    zeekIntelItemExpiration zeekIntelLive zeekIntelOffline zeekIntelOnStartup zeekLogDir
-    zeekPullIntelligenceFeeds
+    zeekIntelFeedSslVerify zeekIntelItemExpiration zeekIntelLive zeekIntelOffline zeekIntelOnStartup
+    zeekLogDir zeekPullIntelligenceFeeds
     """.split()
 )
-#: The image of each compose service of Malcolm 26.10.0 that a profile starts
+#: The image of each compose service of Malcolm 26.12.1 that a profile starts
 #: (ghcr.io/idaholab/malcolm/<image>).
 MALCOLM_SERVICE_IMAGE: dict[str, str] = {
     "opensearch": "opensearch", "dashboards-helper": "dashboards-helper", "dashboards": "dashboards",
@@ -92,11 +96,11 @@ MALCOLM_SERVICE_IMAGE: dict[str, str] = {
     # Arkime's own capture, which only a sensor starts (test_sensor.py).
     "arkime-live": "arkime",
 }
-#: Bind-mount sources of Malcolm 26.10.0's compose file that are not in its checkout
+#: Bind-mount sources of Malcolm 26.12.1's compose file that are not in its checkout
 #: (create_host_path: false, so a missing one fails `compose up`), by service.
 MALCOLM_BIND_SOURCES: dict[str, str] = {"valkey": "valkey", "postgres": "postgres", "netbox": "netbox/media"}
 
-#: The <client> block of the ossec.conf that the wazuh-agent 4.14.10 package writes at
+#: The <client> block of the ossec.conf that the wazuh-agent 4.14.11 package writes at
 #: install time, the line of its inventory settings that a grep for <groups> finds,
 #: and its log readers: where journalctl exists, the package's add_localfiles.sh adds
 #: a journald reader (and leaves out auth.log, syslog, and kern.log).
@@ -147,7 +151,8 @@ def test_malcolm_variables_go_to_the_env_file_that_defines_them() -> None:
 
 
 def test_malcolm_scripts_run_with_the_docker_group() -> None:
-    """scripts/control.py runs `docker info` before auth_setup and raises when it fails."""
+    """The configurator stores some settings with a tool in a container, and scripts/control.py
+    stops when `docker info` fails."""
     body = re.search(r"^as_malcolm\(\) \{\n(.*?)^\}", provision(), re.MULTILINE | re.DOTALL)
     assert body is not None
     assert "--clear-groups" not in body.group(1)
@@ -175,7 +180,7 @@ def malcolm_services(profile: str) -> list[str]:
 @pytest.mark.parametrize("profile", ["full", "slim"])
 def test_malcolm_settings_are_ones_the_configurator_knows(profile: str) -> None:
     settings = malcolm_settings(profile)
-    assert not set(settings) - MALCOLM_SETTINGS, "the configurator ignores an unknown key without a word"
+    assert not set(settings) - MALCOLM_SETTINGS, "the configurator only warns about an unknown key"
     # The provisioning script hands the configurator this file, and the topology injects it.
     assert 'settings="${SRC}/malcolm-config-${profile}.yaml"' in provision()
     assert "./scripts/configure \\\n  --non-interactive --configure --skip-splash --import-malcolm-config-file" in provision()
@@ -241,6 +246,34 @@ def test_the_image_holds_every_service_of_the_full_profile() -> None:
     assert f"({len(in_image)} of the full profile" in build.replace("the ", "", 1) or f"the {len(in_image)} of the full profile" in build
 
 
+def test_malcolms_release_is_named_in_the_image_config_alone(tmp_path: Path) -> None:
+    """A new image holds the containers of its own release only. The provisioning script ran
+    OpenSearch's image under a release of its own, which is then not on the VM: the first
+    boot fails. It takes the one of the checkout's compose file."""
+    build = (IMAGES / "cm-malcolm.yml").read_text(encoding="utf-8")
+    tag = re.search(r"MALCOLM_TAG=(\S+)", build)
+    image_tag = re.search(r"MALCOLM_IMAGE_TAG=(\S+)", build)
+    assert tag is not None and image_tag is not None
+    assert tag.group(1) == f"v{image_tag.group(1)}", "the checkout and its images are one release"
+    assert image_tag.group(1) not in provision()
+
+    step = re.search(r"^opensearch_image=.*?^docker run .*?\n.*?$", provision(), re.MULTILINE | re.DOTALL)
+    assert step is not None
+    script = f'log() {{ echo "$*"; }}\ndocker() {{ echo "docker $*"; }}\n{step.group(0)}\n'
+
+    def run() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", script],
+            env={**os.environ, "MALCOLM_DIR": str(tmp_path)}, cwd=tmp_path, capture_output=True, text=True, check=False,
+        )
+
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text("services:\n  opensearch:\n    image: ghcr.io/idaholab/malcolm/opensearch:27.01.0\n  zeek:\n    image: ghcr.io/idaholab/malcolm/zeek:27.01.0\n")
+    assert " ghcr.io/idaholab/malcolm/opensearch:27.01.0 -c " in run().stdout
+    compose.write_text("services: {}\n")
+    assert (run().returncode, run().stdout) == (1, "FAIL: docker-compose.yml names no OpenSearch image\n")
+
+
 def test_malcolm_containers_come_back_by_themselves() -> None:
     """Malcolm's compose file has restart "no": a container that dies during an
     exercise stays down. The configurator sets the policy its installation examples
@@ -286,7 +319,7 @@ def test_the_heaps_follow_the_memory_of_the_vm(tmp_path: Path) -> None:
 
 
 def test_the_image_has_the_host_settings_of_malcolms_installer() -> None:
-    """The sysctl values of Malcolm 26.10.0's installer
+    """The sysctl values of Malcolm 26.12.1's installer
     (scripts/installer/platforms/utils/linux_tweaks.py)."""
     build = (IMAGES / "cm-malcolm.yml").read_text(encoding="utf-8")
     block = build[build.index("/etc/sysctl.d/99-cm-malcolm.conf") : build.index("/etc/security/limits.d/99-cm-malcolm.conf")]
@@ -309,7 +342,7 @@ def test_the_suricata_include_is_installed_and_sets_single_values() -> None:
     malcolm = next(n for n in soc["spec"]["nodes"] if n["general"]["hostname"] == "malcolm")
     assert any(i["dst"] == "/opt/cherrymountain/malcolm/cm-suricata.yaml" for i in malcolm["injections"])
     settings = yaml.safe_load((MALCOLM / "cm-suricata.yaml").read_text().split("---", 1)[1])
-    assert settings == {"vlan.use-for-tracking": False, "stream.async-oneside": True}
+    assert settings == {"vlan.use-for-tracking": False, "stream.async-oneside": True, "stream.midstream": True}
 
 
 def test_expect_skips_signatures_on_the_slim_profile(tmp_path: Path) -> None:
@@ -374,6 +407,23 @@ def test_malcolm_bind_mount_directories_are_created() -> None:
     for service, source in MALCOLM_BIND_SOURCES.items():
         assert re.search(rf"\b{service}\b", profiles), f"{service} is not started by any profile"
         assert source in made, f"./{source} ({service}) is not created before compose up"
+
+
+def test_arkimes_wise_settings_are_made(tmp_path: Path) -> None:
+    """The compose file binds arkime/etc/wise.ini with create_host_path: false, and the
+    checkout holds only its example: only Malcolm's own auth_setup and start copy it."""
+    line = re.search(r"^\[ -f arkime/etc/wise\.ini \].*$", provision(), re.MULTILINE)
+    assert line is not None
+    etc = tmp_path / "arkime" / "etc"
+    etc.mkdir(parents=True)
+    (etc / "wise.ini.example").write_text("[wiseService]\n", encoding="utf-8")
+    run = ["bash", "-c", 'set -euo pipefail\nas_malcolm() { "$@"; }\n' + line.group(0)]
+    subprocess.run(run, cwd=tmp_path, check=True, timeout=30)
+    assert (etc / "wise.ini").read_text(encoding="utf-8") == "[wiseService]\n"
+    # A second run keeps what somebody changed.
+    (etc / "wise.ini").write_text("[changed]\n", encoding="utf-8")
+    subprocess.run(run, cwd=tmp_path, check=True, timeout=30)
+    assert (etc / "wise.ini").read_text(encoding="utf-8") == "[changed]\n"
 
 
 def test_malcolm_start_retries_until_provisioned(tmp_path: Path) -> None:
@@ -466,7 +516,7 @@ def test_archives_are_written_and_shipped() -> None:
 
 
 MANAGER_SCRIPT: Path = AGENT_SCRIPT.with_name("80-cm-wazuh-manager.sh")
-#: The <auth> block of the packaged manager ossec.conf (wazuh-manager 4.14.10-1).
+#: The <auth> block of the packaged manager ossec.conf (wazuh-manager 4.14.11-1).
 STOCK_MANAGER_CONF: str = """<ossec_config>
   <auth>
     <disabled>no</disabled>
@@ -478,6 +528,14 @@ STOCK_MANAGER_CONF: str = """<ossec_config>
   </auth>
 </ossec_config>
 """
+
+
+def enrollment_password(tmp_path: Path) -> str:
+    """What the hook of either side wrote, with the mode of Wazuh's own files. (/var/ossec is 0750
+    in the packages, so the directory keeps the other users of a host out as well.)"""
+    path = tmp_path / "etc" / "authd.pass"
+    assert path.stat().st_mode & 0o777 == 0o640
+    return path.read_text()
 
 
 def run_manager_script(tmp_path: Path) -> str:
@@ -517,7 +575,7 @@ def test_the_manager_lets_a_restarted_agent_enroll_again(tmp_path: Path) -> None
     disconnected = auth.find("force/disconnected_time")
     assert disconnected is not None and disconnected.get("enabled") == "no"
     assert auth.findtext("force/after_registration_time") == "0"
-    assert (tmp_path / "etc" / "authd.pass").read_text() == "secret\n"
+    assert enrollment_password(tmp_path) == "secret\n"
     assert run_manager_script(tmp_path) == text
     assert text.count("<force>") == 1
 
@@ -609,27 +667,30 @@ def soh_health_test(script: str) -> dict[str, str]:
 def test_the_soh_health_test_waits_for_a_slow_start(tmp_path: Path, script: str) -> None:
     """phenix SoH runs a custom test once (only a C2RetryError is retried, and a failed
     expectation is not one), and c2Timeout is how long it waits for the answer. So
-    the test waits itself: it asks again until the SIEM is healthy, for less than
-    c2Timeout, and prints the last answer either way."""
+    the test waits itself: it asks again until the SIEM is healthy, for ten minutes by
+    the clock (a health check of a starting SIEM can take a minute by itself), and
+    prints the last answer either way."""
     test = soh_health_test(script)
+    assert "SECONDS + 600" in test["testScript"] and "sleep 15" in test["testScript"]
     body = test["testScript"].replace(f"/usr/local/sbin/{script}", str(tmp_path / "health"))
-    body = body.replace("sleep 15", "sleep 0")
+    body = body.replace("sleep 15", "sleep 0").replace("SECONDS + 600", "SECONDS + 2")
     counter = tmp_path / "count"
     (tmp_path / "health").write_text(
-        f'#!/bin/sh\nn=$(cat {counter} 2>/dev/null || echo 0); n=$((n + 1)); echo $n > {counter}\n'
+        f'#!/bin/sh\nn=$(cat {counter} 2>/dev/null || echo 0); n=$((n + 1)); echo $n > {counter}\nsleep "$TAKES"\n'
         'if [ "$n" -ge "$HEALTHY_AT" ]; then echo "HEALTHY: up"; else echo "UNHEALTHY: try $n"; exit 1; fi\n'
     )
     (tmp_path / "health").chmod(0o755)
-    for healthy_at, tries, passes in ((3, 3, True), (99, 30, False)):
+    for healthy_at, takes, tries, passes in ((3, 0, {3}, True), (99, 1, {1, 2, 3}, False)):
         counter.unlink(missing_ok=True)
-        ran = subprocess.run(["bash", "-c", body], env={**os.environ, "HEALTHY_AT": str(healthy_at)}, capture_output=True, text=True, check=False, timeout=60)
-        assert int(counter.read_text()) == tries
+        env = {**os.environ, "HEALTHY_AT": str(healthy_at), "TAKES": str(takes)}
+        ran = subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True, check=False, timeout=60)
+        assert int(counter.read_text()) in tries
         ok = subprocess.run(["bash", "-c", test["validateStdout"]], input=ran.stdout, capture_output=True, text=True, check=False)
         assert (ok.returncode == 0) == passes, ran.stdout
-    # 30 tries 15 s apart stay inside the 15 minutes SoH waits for the answer.
+    # The ten minutes, and the check that runs when they end, stay inside SoH's wait.
     scenario = yaml.safe_load((CONFIGS / "scenario-full.yml").read_text(encoding="utf-8"))
     soh = next(app for app in scenario["spec"]["apps"] if app["name"] == "soh")
-    assert soh["metadata"]["c2Timeout"] == "15m" and "seq 1 30" in test["testScript"] and "sleep 15" in test["testScript"]
+    assert soh["metadata"]["c2Timeout"] == "15m"
 
 
 def profile_for(tmp_path: Path, pages: str, page_size: str = "4096", profile: str = "auto") -> subprocess.CompletedProcess[str]:
@@ -721,7 +782,7 @@ def run_agent_script(tmp_path: Path, group: str) -> str:
         conf.write_text(STOCK_AGENT_CONF)
     env_file = tmp_path / "agent.env"
     env_file.write_text(
-        f"WAZUH_MANAGER=10.40.10.11\nWAZUH_ENROLLMENT_PORT=1515\nWAZUH_AGENT_GROUP={group}\nWAZUH_REGISTRATION_PASSWORD=secret\n"
+        f"WAZUH_MANAGER=10.40.10.11\nWAZUH_AGENT_GROUP={group}\nWAZUH_REGISTRATION_PASSWORD=secret\n"
     )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -752,7 +813,7 @@ def test_the_agent_enrolls_into_its_zone_group(tmp_path: Path) -> None:
     assert client.findtext("server/address") == "10.40.10.11"
     assert client.findtext("enrollment/groups") == "dmz"
     assert client.findtext("enrollment/port") == "1515"
-    assert (tmp_path / "etc" / "authd.pass").read_text() == "secret\n"
+    assert enrollment_password(tmp_path) == "secret\n"
     # A second boot changes nothing.
     assert run_agent_script(tmp_path, "dmz") == text
     assert text.count("<enrollment>") == 1
@@ -854,6 +915,8 @@ def test_the_run_expects_detections_that_exist() -> None:
             assert re.search(rf"\$note={note}\b", zeek), f"no notice {phrase} in cherrymountain.zeek"
         else:
             assert any(s.startswith(phrase) for s in signatures), f"no Suricata signature starts with {phrase!r}"
+    # The one detection that ties the change to the vendor. The others also fire for the brewery's own engineer.
+    assert "CherryMountain::PLC_Change_During_Vendor_Session" in phrases
 
 
 def test_the_run_expects_wazuh_rules_that_exist() -> None:

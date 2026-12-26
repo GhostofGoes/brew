@@ -61,6 +61,31 @@ def test_spunding_setpoint_above_mawp_is_held_by_the_psv() -> None:
     assert fv.co2_vented_g == pytest.approx(fv.psv.vented_g)  # spunding stayed shut
 
 
+def test_an_output_that_falls_to_zero_keeps_the_heads(full: HelicsConfig) -> None:
+    """OpenPLC writes 0 to every output when it stops. That read as a spunding
+    setpoint of 0 psia: FV-103 and FV-104 blew their 12 psig heads into the
+    cellar in one step. A setpoint at site pressure (the entry lockout's) still
+    vents a head."""
+    fed = build(full, "cellar")
+    assert isinstance(fed, CellarFederate)
+    fvs = {u: fed.cellar.fermenters[u] for u in ("FV103", "FV104")}
+    for unit, fv in fvs.items():
+        fed.write(f"{unit.lower()}.spund_sp_psia", AMBIENT_PSIA + 12.0)
+        assert fv.pressure_psia > 24.0
+    fed.step(1.0)
+    before = {u: fv.pressure_psia for u, fv in fvs.items()}
+    for _ in range(40):  # a stop and a start
+        for unit in fvs:
+            fed.write(f"{unit.lower()}.spund_sp_psia", 0)
+        fed.step(1.0)
+        assert not any(fv.spund_open for fv in fvs.values())
+    for unit, fv in fvs.items():
+        assert fv.pressure_psia == pytest.approx(before[unit], abs=0.5)
+    fed.write("fv103.spund_sp_psia", 12.1)
+    fed.step(1.0)
+    assert fvs["FV103"].pressure_psia == pytest.approx(12.1, abs=0.1)
+
+
 def test_forced_carbonation_stone_lifts_the_bbt_psv_into_the_room() -> None:
     """A stone forced fully open (the inhibit defeated) pressurizes the bright
     tank to the PSV, whose vent is counted in the CO2 the room receives."""
@@ -103,8 +128,8 @@ def test_federate_publishes_lift_switch_and_vessel_truth(full: HelicsConfig) -> 
     cel.step(1.0)
     values = cel.values()
     assert values["cellar/fv102-psv.lifted"] is True
-    assert values["cellar/fv102.psv_gps"] > 0
-    assert values["cellar/co2.vent_gps"] >= values["cellar/fv102.psv_gps"]
+    assert float(values["cellar/fv102.psv_gps"]) > 0
+    assert float(values["cellar/co2.vent_gps"]) >= float(values["cellar/fv102.psv_gps"])
     assert cel.truth()["relief_valves"]["FV102"]["lifts"] == 1
 
     cel.handle_message(
@@ -138,7 +163,7 @@ def test_long_autopilot_carbonation_trips_neither_alarm_nor_psv(
     bbt-pressure-high limit, no relief valve lifts, and the beer carbonates to
     what is reachable (the stone limit is computed at the temperature setpoint,
     so the glycol hysteresis does not move it)."""
-    import cherrymountain_sim.federate as federate
+    from cherrymountain_sim import federate
 
     monkeypatch.setattr(federate, "AUTO_CARB_VOL", target)
     alarm = _bbt_high_alarm_psia()
@@ -154,6 +179,22 @@ def test_long_autopilot_carbonation_trips_neither_alarm_nor_psv(
     reachable = min(target, federate.carb_max_volumes(federate.AUTO_BBT_F))
     for bbt in cel.cellar.bbts.values():
         assert float(bbt.read("co2_vol")) == pytest.approx(reachable, abs=0.05)
+
+
+def test_the_autopilots_stone_settles_at_the_flow_the_beer_absorbs(full: HelicsConfig) -> None:
+    """At the head limit the autopilot moved the stone's valve between 0 and 100 %,
+    as plc-cellar did."""
+    cel = build(full, "cellar")
+    assert isinstance(cel, CellarFederate)
+    cel.apply_input("building/vent.co2_relay_ok", 1.0)
+    bbt = cel.cellar.bbts["BBT201"]
+    before = bbt.co2_vol
+    valve: list[float] = []
+    for _ in range(2 * 3600):
+        cel.step(1.0)
+        valve.append(bbt.co2_valve_pct)
+    assert valve[0] == 100.0 and 0.0 < min(valve[-3600:]) <= max(valve[-3600:]) < 20.0
+    assert bbt.co2_vol > before + 0.4
 
 
 def test_stone_limit_and_reachable_target_match_plc_cellar() -> None:

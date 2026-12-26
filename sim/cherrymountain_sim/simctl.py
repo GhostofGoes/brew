@@ -2,11 +2,11 @@
 
 A small HTTP API on sim-ctl through which the SCORCH ``plantevent`` component
 and the ``cherrymountain`` app inject scenario events and read plant KPIs.
-The contract is the one their client documents (sceptre-phenix-apps,
-``phenix_apps/apps/cherrymountain/simctl.py``)::
+The contract is the one ``apps/cherrymountain_apps/simctl.py`` documents::
 
-    GET  /api/v1/health   -> 200 {"status": "ok" | "starting" | "stalled", ...}
-    POST /api/v1/events   {"event": <kind>, ...parameters} -> 202 JSON
+    GET  /api/v1/health   -> 200 {"status": "ok" | "starting" | "stalled" | "degraded", ...}
+    POST /api/v1/events   {"event": <kind>, ...parameters} -> 202 JSON, 400 for an event
+                          it cannot use, 503 when the federate it is for has gone silent
     POST /events          the same (short form)
     GET  /api/v1/events   -> 200 {"events": [...]} (accepted events, oldest first)
     GET  /api/v1/kpis     -> 200 plant KPIs
@@ -26,18 +26,21 @@ It must not reach trainees, which is one more reason the server binds
 
 The server binds ``127.0.0.1`` by default: phenix's autotunnel forwards the
 guest port from ``127.0.0.1`` (DESIGN.md §15.3), and MGMT is not an exercise
-network.
+network. Its port is not 8080, because the HELICS root broker that phenix's
+helics app starts on the same host has its web server there, on every
+interface.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import math
 import queue
+import re
 import threading
 import time
 import uuid
+from collections.abc import Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, ClassVar
 
@@ -45,9 +48,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim.simctl")
 API: str = "/api/v1"
+DEFAULT_PORT: int = 8081
 #: Event kind -> the federate that applies it.
 EVENT_TARGETS: dict[str, str] = {
     "start-batch": "brewhouse",
+    "withdraw-batch": "brewhouse",
     "utility-breaker": "power",
     "genset-exercise": "power",
     "chiller-fault": "utilities",
@@ -62,6 +67,57 @@ EVENT_TARGETS: dict[str, str] = {
     "refrigerant-leak": "utilities",
     "bess-thermal": "power",
 }
+#: Event kind -> the parameters it takes.
+EVENT_PARAMS: dict[str, frozenset[str]] = {
+    "start-batch": frozenset({"recipe", "brews", "batch_id"}),
+    "withdraw-batch": frozenset({"batch_id"}),
+    "utility-breaker": frozenset({"action"}),
+    "genset-exercise": frozenset({"action", "load_bank_kw", "duration"}),
+    "chiller-fault": frozenset({"action", "compressor"}),
+    "co2-release": frozenset({"fv", "rate", "duration"}),
+    "spunding-fault": frozenset({"fv", "action", "psig"}),
+    "jam": frozenset({"machine", "duration"}),
+    "weather-step": frozenset({"delta_f", "duration"}),
+    "cip-panel": frozenset({"circuit"}),
+    "co2-leak": frozenset({"zone", "rate", "duration"}),
+    "gas-detection": frozenset({"action"}),
+    "purge-fans": frozenset({"action"}),
+    "refrigerant-leak": frozenset({"action", "rate"}),
+    "bess-thermal": frozenset({"action"}),
+}
+#: Every kind also takes ``source``: who sent the event (``luanti:<player>``, for
+#: example), kept with it in the history. The plant does not use it.
+SOURCE_MAX: int = 64
+#: The circuits of the CIP panel (utilities.CIP_ROUTES) and "none".
+CIP_CIRCUITS: tuple[str, ...] = (
+    "bh",
+    "fv101",
+    "fv102",
+    "fv103",
+    "fv104",
+    "bbt201",
+    "bbt202",
+    "none",
+)
+#: What a gas-detection event does to the panel or to its standby battery.
+GAS_DETECTION_ACTIONS: tuple[str, ...] = (
+    "fail",
+    "restore",
+    "battery-fail",
+    "battery-restore",
+)
+#: The machines a jam can stop (packaging.SPECS), and the two other names the
+#: packaging federate takes for the rinser and the filler.
+JAM_MACHINES: tuple[str, ...] = (
+    "rinser",
+    "filler",
+    "coder",
+    "labeler",
+    "packer",
+    "kegger",
+    "depalletizer",
+    "capper",
+)
 #: The genset's nameplate, the most a load bank may add (DESIGN.md §7.1).
 GENSET_RATED_KW: float = 100.0
 #: The fermenters a ``spunding-fault`` can name (plant.yaml, DESIGN.md §6.3).
@@ -77,6 +133,18 @@ MAX_DURATION_S: float = 24 * 3600.0
 #: ``GET /health`` reports ``stalled`` when the federate's last step is older
 #: than this (it steps every second), wall seconds.
 STALLED_AFTER_S: float = 10.0
+#: Seconds a client may take to send its request, or to read the reply.
+CLIENT_TIMEOUT_S: float = 10.0
+
+
+class TargetSilentError(RuntimeError):
+    """The federate that owns an event has stopped, so the event would be lost."""
+
+
+def _refuse_constant(name: str) -> float:
+    """``NaN`` and ``Infinity`` are Python's extension of JSON: no parameter can
+    use one, and a strict client could not read it back from ``GET /events``."""
+    raise ValueError(f"{name} is not JSON")
 
 
 def _check_duration(params: dict[str, Any], kind: str, *, zero_ok: bool = False) -> None:
@@ -91,16 +159,23 @@ def _check_duration(params: dict[str, Any], kind: str, *, zero_ok: bool = False)
         return
     value = params["duration"]
     low = "0 or more" if zero_ok else "more than 0"
+    # Comparisons only: NaN fails them, and math.isfinite overflows on a huge integer.
     if (
         not isinstance(value, int | float)
         or isinstance(value, bool)
-        or not math.isfinite(value)
         or not (value >= 0 if zero_ok else value > 0)
-        or value > MAX_DURATION_S
+        or not value <= MAX_DURATION_S
     ):
         raise ValueError(
             f"{kind} duration is a number of seconds, {low} and at most {MAX_DURATION_S:.0f}"
         )
+
+
+def vessel(name: str) -> str | None:
+    """The cellar's unit id (``FV102``) for a vessel as an event names it
+    (``FV-102``, ``fv102``), or None for a name that cannot be a vessel."""
+    unit = name.upper().replace("-", "")
+    return unit if re.fullmatch(r"(FV|BBT)\d{3}", unit) else None
 
 
 class EventRequest(BaseModel):
@@ -117,6 +192,13 @@ class EventRequest(BaseModel):
                 f"unknown event {self.event!r}; know {sorted(EVENT_TARGETS)}"
             )
         p = self.params
+        takes = EVENT_PARAMS[self.event] | {"source"}
+        if "source" in p and (not isinstance(p["source"], str) or not 0 < len(p["source"]) <= SOURCE_MAX):
+            raise ValueError(f"source is a name of 1 to {SOURCE_MAX} characters")
+        if unknown := sorted(set(p) - takes):
+            raise ValueError(
+                f"{self.event} does not take {', '.join(unknown)}; it takes {', '.join(sorted(takes))}"
+            )
         match self.event:
             case "utility-breaker":
                 if p.get("action") not in ("open", "close"):
@@ -144,7 +226,8 @@ class EventRequest(BaseModel):
                     raise ValueError("weather-step needs delta_f between -60 and 60")
                 _check_duration(p, "weather-step", zero_ok=True)
             case "co2-release":
-                if not p.get("fv"):
+                # Which vessels exist depends on the variant: EventApi.accept.
+                if not isinstance(p.get("fv"), str) or not vessel(p["fv"]):
                     raise ValueError("co2-release needs fv (for example FV-102)")
                 if p.get("rate", "high") not in ("low", "medium", "high"):
                     raise ValueError("co2-release rate is low, medium, or high")
@@ -173,8 +256,10 @@ class EventRequest(BaseModel):
                 if p.get("action") not in ("on", "off", "auto"):
                     raise ValueError("purge-fans needs action: on, off, or auto")
             case "gas-detection":
-                if p.get("action", "fail") not in ("fail", "restore"):
-                    raise ValueError("gas-detection action is fail or restore")
+                if p.get("action", "fail") not in GAS_DETECTION_ACTIONS:
+                    raise ValueError(
+                        f"gas-detection action is one of {', '.join(GAS_DETECTION_ACTIONS)}"
+                    )
             case "refrigerant-leak":
                 if p.get("action", "leak") not in ("leak", "repair", "recharge"):
                     raise ValueError("refrigerant-leak action is leak, repair, or recharge")
@@ -184,7 +269,18 @@ class EventRequest(BaseModel):
                 if p.get("action", "start") not in ("start", "clear"):
                     raise ValueError("bess-thermal action is start or clear")
             case "jam":
+                if p.get("machine", "labeler") not in JAM_MACHINES:
+                    raise ValueError(f"jam machine is one of {', '.join(JAM_MACHINES)}")
                 _check_duration(p, "jam")
+            case "cip-panel":
+                circuit = p.get("circuit", "none")
+                if (
+                    not isinstance(circuit, str)
+                    or circuit.lower().replace("-", "") not in CIP_CIRCUITS
+                ):
+                    raise ValueError(
+                        f"cip-panel circuit is one of {', '.join(CIP_CIRCUITS)}"
+                    )
             case "chiller-fault":
                 if p.get("action", "fail") not in ("fail", "clear"):
                     raise ValueError("chiller-fault action is fail or clear")
@@ -198,6 +294,10 @@ class EventRequest(BaseModel):
                     raise ValueError("start-batch brews is an integer from 1 to 4")
                 if not isinstance(p.get("batch_id", ""), str):
                     raise ValueError("start-batch batch_id is a string")
+            case "withdraw-batch":
+                # Without an id it would also take the brews of the plant's own schedule.
+                if not isinstance(p.get("batch_id"), str) or not p["batch_id"]:
+                    raise ValueError("withdraw-batch needs the batch_id of the start-batch event")
             case _:
                 pass
         return self
@@ -246,10 +346,12 @@ class State(BaseModel):
 
     ``values`` maps HELICS keys (``building/cellar.co2_ppm``) to the last value
     received. A subscription carries the publisher's value from the previous
-    step (DESIGN.md §9.2), and the building federate publishes every 10 s.
+    step (DESIGN.md §9.2).
     ``seq`` counts the steps, and ``wall_time`` is the wall clock (Unix
     seconds) when the snapshot was taken, so a reader can tell a stalled
-    federate from a quiet plant.
+    federate from a quiet plant. ``silent`` names the federates that stopped
+    publishing: their values are the last ones they sent, however fresh
+    ``wall_time`` is.
     """
 
     seq: int = 0
@@ -257,6 +359,7 @@ class State(BaseModel):
     sim_time: str | None = None
     wall_time: float = 0.0
     variant: str = ""
+    silent: list[str] = Field(default_factory=list)
     values: dict[str, float | bool | str] = Field(default_factory=dict)
 
 
@@ -264,6 +367,8 @@ class EventApi:
     """State shared between the HTTP threads and the federate."""
 
     variant: str
+    #: The cellar's vessels (``FV102``); empty: any that looks like one.
+    vessels: frozenset[str]
     pending: queue.Queue[AcceptedEvent]
     history: list[AcceptedEvent]
     kpis: Kpis
@@ -271,18 +376,30 @@ class EventApi:
     sim_time: str | None
     #: Wall clock (Unix seconds) of the federate's last step, None before the first.
     stepped_wall: float | None
+    #: Federates that stopped publishing -> seconds since their last value.
+    silent: dict[str, float]
     lock: threading.Lock
     server: ThreadingHTTPServer | None
     thread: threading.Thread | None
 
-    def __init__(self, variant: str = "") -> None:
+    def __init__(
+        self,
+        variant: str = "",
+        vessels: frozenset[str] = frozenset(),
+        history: Sequence[AcceptedEvent] = (),
+        pending: Sequence[AcceptedEvent] = (),
+    ) -> None:
         self.variant = variant
+        self.vessels = vessels
         self.pending = queue.Queue()
-        self.history = []
+        for event in pending:
+            self.pending.put(event)
+        self.history = list(history)
         self.kpis = Kpis()
         self.state = State(variant=variant)
         self.sim_time = None
         self.stepped_wall = None
+        self.silent = {}
         self.lock = threading.Lock()
         self.server = None
         self.thread = None
@@ -298,52 +415,88 @@ class EventApi:
             except queue.Empty:
                 return out
 
-    def update(self, sim_time: str, kpis: Kpis, state: State | None = None) -> None:
-        """Refresh the clock, the KPI snapshot, and (when given) the state."""
+    def events(self) -> tuple[list[AcceptedEvent], list[AcceptedEvent]]:
+        """The history, and what :meth:`drain` has not taken yet, for a federate that
+        goes on in a new process."""
+        with self.lock:
+            return list(self.history), list(self.pending.queue)
+
+    def update(
+        self,
+        sim_time: str,
+        kpis: Kpis,
+        state: State | None = None,
+        silent: dict[str, float] | None = None,
+    ) -> None:
+        """Refresh the clock, the KPI snapshot, the silent federates, and (when
+        given) the state."""
         with self.lock:
             self.sim_time = sim_time
             self.stepped_wall = time.time()
             self.kpis = kpis
+            self.silent = dict(silent or {})
             if state is not None:
                 self.state = state
 
     # -- HTTP side ---------------------------------------------------------------------
 
     def accept(self, body: dict[str, Any]) -> AcceptedEvent:
-        """Validate and queue an event; raises ValueError when invalid."""
+        """Validate and queue an event; raises ValueError when invalid, and
+        :class:`TargetSilentError` when its federate has stopped."""
         try:
             req = EventRequest.model_validate(body)
         except ValidationError as exc:
             raise ValueError("; ".join(e["msg"] for e in exc.errors())) from None
+        if (
+            req.event == "co2-release"
+            and self.vessels
+            and vessel(req.params["fv"]) not in self.vessels
+        ):
+            raise ValueError(
+                f"co2-release fv is one of {', '.join(sorted(self.vessels))}"
+            )
         with self.lock:
+            target = EVENT_TARGETS[req.event]
+            if target in self.silent:
+                raise TargetSilentError(
+                    f"the {target} federate has sent nothing for {self.silent[target]:.0f} s: "
+                    f"{req.event} would be lost"
+                )
             accepted = AcceptedEvent(
                 id=uuid.uuid4().hex[:12],
                 event=req.event,
                 params=req.params,
-                target=EVENT_TARGETS[req.event],
+                target=target,
                 received=self.sim_time or "",
             )
             self.history.append(accepted)
             del self.history[:-HISTORY]
-        self.pending.put(accepted)
+            self.pending.put(accepted)
         LOG.info("event %s %s -> %s", accepted.event, accepted.params, accepted.target)
         return accepted
 
     def health(self) -> dict[str, Any]:
-        """``GET /health`` reply. ``status`` is ``ok`` only while the federate
-        steps: ``starting`` until its first step (the HELICS federation has not
-        started, for example because the broker still waits for a federate),
-        and ``stalled`` when the last step is more than :data:`STALLED_AFTER_S`
-        old. The API itself answers in all three, so a 200 alone does not say
-        the plant is running."""
+        """``GET /health`` reply. ``status`` is ``ok`` only while the whole
+        federation steps: ``starting`` until this federate's first step (the
+        HELICS federation has not started, for example because the broker still
+        waits for a federate), ``stalled`` when its last step is more than
+        :data:`STALLED_AFTER_S` old, and ``degraded`` while a federate it
+        subscribes to has stopped publishing (``silent`` has the seconds since
+        each one's last value; all of them when the broker is lost, or
+        stopped because a part was killed, DESIGN.md §15.9). The API
+        itself answers in all four, so a 200 alone does not say the plant is
+        running."""
         with self.lock:
             stepped = self.stepped_wall
             sim_time = self.sim_time
+            silent = {name: round(age, 1) for name, age in sorted(self.silent.items())}
         age = None if stepped is None else max(time.time() - stepped, 0.0)
         if age is None:
             status = "starting"
         elif age > STALLED_AFTER_S:
             status = "stalled"
+        elif silent:
+            status = "degraded"
         else:
             status = "ok"
         return {
@@ -351,6 +504,7 @@ class EventApi:
             "variant": self.variant,
             "sim_time": sim_time,
             "step_age_s": None if age is None else round(age, 1),
+            "silent": silent,
         }
 
     def kpi_reply(self) -> dict[str, Any]:
@@ -369,12 +523,13 @@ class EventApi:
             state = self.state
         return state.model_dump()
 
-    def serve(self, host: str = "127.0.0.1", port: int = 8080) -> int:
+    def serve(self, host: str = "127.0.0.1", port: int = DEFAULT_PORT) -> int:
         """Start the HTTP server in a daemon thread; returns the bound port."""
         api = self
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "cherrymountain-simctl/1"
+            timeout = CLIENT_TIMEOUT_S
 
             def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
                 LOG.debug("%s %s", self.address_string(), format % args)
@@ -419,10 +574,19 @@ class EventApi:
                     self._reply(413, {"error": "body too large"})
                     return
                 try:
-                    body = json.loads(self.rfile.read(length) or b"{}")
+                    body = json.loads(
+                        self.rfile.read(length) or b"{}",
+                        parse_constant=_refuse_constant,
+                    )
                     if not isinstance(body, dict):
                         raise ValueError("the body must be a JSON object")
                     accepted = api.accept(body)
+                except TargetSilentError as exc:
+                    self._reply(503, {"error": str(exc)})
+                    return
+                except RecursionError:
+                    self._reply(400, {"error": "the body is nested too deeply"})
+                    return
                 except ValueError as exc:  # JSONDecodeError is a ValueError
                     self._reply(400, {"error": str(exc)})
                     return

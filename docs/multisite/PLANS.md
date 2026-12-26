@@ -1,14 +1,14 @@
 # CherryMountain Brewing: four breweries and a head office
 
 > Status: this document gives options.
-> [Section 9](#9-decisions-needed) marks the decisions of 2026-11-22 and
-> 2026-11-23. Parts of this plan are built and tested offline or in CI, and
-> [section 8](#8-stages) gives the state of each stage. No site and no `wan`
-> variant started on VMs yet.
+> [Section 9](#9-decisions-needed) marks the decisions, which date from
+> 2026-11-22 to 2026-11-29. Parts of this plan are built and tested offline or in
+> CI, and [section 8](#8-stages) gives the state of each stage. No site and no
+> `wan` variant started on VMs yet.
 > [DESIGN.md](../DESIGN.md) stays the design of the single-site range.
 >
-> Three spikes ran in a container with no VM. A spike is a short test of one
-> idea. A fourth spike ran the core of the WAN on four VyOS routers under
+> Four spikes ran in a container with no VM. A spike is a short test of one
+> idea. A fifth spike ran the core of the WAN on four VyOS routers under
 > phenix and minimega in CI. That spike used a patch for phenix that delivers
 > the configuration of the routers. Section 7 says what each spike showed and
 > what it did not show.
@@ -327,10 +327,10 @@ from. The lab also offers an ISP a private prefix and a /25, and the ISP
 refuses them ([7.1](#71-wan-bgp-a-mock-internet-and-a-vpn-over-it)).
 
 Build the WAN before the sites. A `wan` variant holds the internet, the four
-site edges, and one small host at each site. That is about 20 VMs. The WAN is
-the same whatever is behind an edge. It boots without a plant. Thus the team
-can prove the WAN on VMs while the single-site range gets its own first run
-([section 8](#8-stages)).
+site edges, one small host at each site, and one on the internet. That is 15
+VMs. The WAN is the same whatever is behind an edge. It boots without a plant.
+Thus the team can prove the WAN on VMs while the single-site range gets its own
+first run ([section 8](#8-stages)).
 
 ## 4. The choices
 
@@ -363,7 +363,8 @@ network is cut, never by a new kind of device.
 - The network is data. With no change to its code, plantgen took one
   firewall, a merged VLAN, a VLAN for each cell, and another address plan.
 
-The four sites: the sizes are from the site-profiles spike.
+The four sites: the sizes are from the site-profiles spike. The plant has more
+tags since then ([the present counts](../../topology/tools/plantgen/README.md#the-files-of-a-site)).
 
 | | `fr` | `ep` | `cs` | `fc` |
 |---|---|---|---|---|
@@ -574,7 +575,7 @@ phenix cannot render that for VyOS (C5). There are four ways to deliver it.
 
 | Option | What it is | For | Against |
 |---|---|---|---|
-| R1: a `config` list in the `vrouter` app (recommended, needs a phenix change) | The metadata of each router lists VyOS `set` and `delete` commands. Then phenix writes them after its own commands, before the commit | One commit at first boot, with the rest of the configuration. It also carries what `cm-vyos-config.sh` does after boot today (logging, syslog, IKEv2, the NTP source), so the project can remove that script. The change is small, its tests pass, and it is a draft pull request ([7.3](#73-a-config-list-for-the-vrouter-app)). In CI, 72 boots of VyOS routers committed their lists at first boot, with 59 to 201 commands each ([7.4](#74-wan-bgp-on-vyos-routers)) | A change to phenix, on a fork branch until upstream takes it |
+| R1: a `config` list in the `vrouter` app (recommended, needs a phenix change) | The metadata of each router lists VyOS `set` and `delete` commands. Then phenix writes them after its own commands, before the commit | One commit at first boot, with the rest of the configuration. It also carries what `cm-vyos-config.sh` does after boot today (logging, syslog, the IPsec match of the utility rule, the NTP source), so the project can remove that script. The change is small, its tests pass, and it is a draft pull request ([7.3](#73-a-config-list-for-the-vrouter-app)). In CI, 72 boots of VyOS routers committed their lists at first boot, with 59 to 201 commands each ([7.4](#74-wan-bgp-on-vyos-routers)) | A change to phenix, on a fork branch until upstream takes it |
 | R2: the post-boot script | `cm-vyos-config.sh` grows a BGP and tunnel section | No phenix change. The mechanism is in the range | A second commit after boot, which a `cc exec` starts. The script did not run on a VyOS VM. Its first form changed nothing and reported success ([DESIGN.md §10.3](../DESIGN.md#103-conduit-matrix-default-deny-stateful-logged)) |
 | R3: BGP as a schema feature of phenix | `network.bgp` in the topology, as `network.ospf` is | The right upstream answer to the TODO | A large change (schema, types, template, Builder checks). It still does not cover tunnels or BFD |
 | R4: keep BGP off VyOS | A Linux router with FRR does the WAN work at each site ([4.4](#44-where-the-tunnels-end), E2) | No phenix change and no VyOS syntax to test. It is what the lab ran | One more VM at each site |
@@ -622,12 +623,12 @@ rules as it has them today, with CORP, the DMZ, and `fw-ot` behind it.
 | Needs | R1, which ran on VyOS VMs, or R2 | A `cm-frr` image and generated files |
 | Firewall rules for VPN traffic | On tunnel interfaces, which phenix's ACLs cannot name. R1 or R2 delivers the rules | On the WAN interface of `fw-edge`, by source and destination, with phenix's ACLs as they are |
 | Monitoring | VyOS logs to Wazuh, as the firewalls do today | The box can run a Wazuh agent |
-| Evidence | The head office's edge and one site's edge ran on VyOS in CI, with WireGuard and with route-based IPsec ([7.4](#74-wan-bgp-on-vyos-routers)). Those routers had no firewall rules and no NAT | The lab is this, in namespaces |
+| Evidence | The head office's edge and one site's edge ran on VyOS in CI, with WireGuard and with route-based IPsec ([7.4](#74-wan-bgp-on-vyos-routers)). Since run 38 those routers also have the source filter of each tunnel and the source NAT. They had none of a site's rulesets | The lab is this, in namespaces |
 
 Recommendation: E1 with R1, because it adds no VMs and puts the VPN where a
 company of this size has it. The spike that it depended on passed. The spike
-did not show the WAN configuration next to a site's rulesets and NAT on the
-same router. That is the work of stage 2 ([section 8](#8-stages)). E2 stays
+did not show the WAN configuration next to a site's rulesets on the same
+router. That needs the first boot of a site ([section 8](#8-stages)). E2 stays
 the fallback.
 
 ### 4.5 The VPN
@@ -932,7 +933,7 @@ maintenance window (a planned time for engineering work).
 | Engineering | The company's own jump host, `eng-jump`, sits in `fr`'s DMZ. Engineers reach it from CORP over HTTPS, with named accounts, multifactor sign-in, and recorded sessions. From it, an engineer reaches `ep` over HTTPS to the site's jump host, then by RDP to its `ews`. The engineer reaches `cs` by RDP to its `ews`. For `fc`, the engineer uses RDP to `fr`'s `ews`. That workstation reaches the pub's three PLCs through one rule that `fc-fw-edge` keeps closed outside a maintenance window (D18). The pub keeps a copy of each PLC program. The vendor's `dmz-jump` reaches no other site | The vendor's `dmz-jump` for all of it. Only the vendor's technicians can use that host, and it then holds RDP into `cs`'s flat plant VLAN. Or an `ews` at `fc` (2 vCPUs, 4 GB) that nobody at a pub will use |
 | Vendor access | One WireGuard gateway and one jump host, at `fr`, for `fr` | A gateway and a jump host at each site: 6 more VMs |
 | Time and names | At `ep` and `cs` the site's `ot-svc` serves its site and asks `fr`'s for the rest. At `fc` the SCADA server keeps time for the PLCs, as it does in the `ci` variant, and the firewall forwards names | An `ot-svc` at `fc` |
-| Utility link | `fr` keeps Summit Valley Power. `ep` has the same utility on its own tunnel, so the utility's side has two sites. `utility-derms` gains a second upstream RTU. `util-rtr` gains a second policy-based IPsec peer, which is tied to one of `ep`'s uplinks. The WAN generator writes both ([section 6](#6-what-has-to-change-in-the-repository)). `cs` and `fc` have no generation and no link | Only `fr` has a DER link |
+| Utility link | `fr` keeps Summit Valley Power. `ep` has the same utility on its own tunnel, so the utility's side has two sites. `utility-derms` gains a second upstream RTU. `util-rtr` gains a second policy-based IPsec peer, which is tied to one of `ep`'s uplinks. The WAN generator is to write both ([section 6](#6-what-has-to-change-in-the-repository)), and it does not yet. `cs` and `fc` have no generation and no link | Only `fr` has a DER link |
 
 What crosses the VPN, by site:
 
@@ -962,21 +963,27 @@ A sensor needs three conduits through the VPN and both firewalls:
 
 The image built in CI on 2026-11-25, and it is 3.8 GiB as a compressed qcow2.
 It booted there, and miniccc registered after 52 s. Malcolm did not run in
-that test. The image is published since 2026-11-27.
+that test. The image is published since 2026-11-27. That image had Malcolm
+26.10.0. The recipe follows `cm-malcolm`, so a change of its Malcolm version
+needs a new build.
 
-These parts exist since 2026-11-27 (decision S1). Tests ran each script
-against stand-ins for Malcolm's programs. No part ran on a VM, and no part
-ran against Malcolm's own configurator:
+These parts exist since 2026-11-27 (decision S1). Tests run each script
+against stand-ins for Malcolm's programs. The two first-boot scripts,
+`cm-malcolm-provision` and `cm-sensor-provision`, also ran one time against the
+configurator of Malcolm 26.12.1, with stand-ins for Docker and for the change of
+the user. They ended without an error, and Malcolm's files had the expected
+settings. No part ran on a VM, and no Malcolm started with these settings:
 
 - The first-boot files of a sensor, in `topology/phenix-injects/sensor/`. plantgen
   gives them to the sensor of each site, with a `cm-sensor.env` that holds the
   name and the address of the sensor and the address of `malcolm`.
   `cm-sensor-provision` gives Malcolm's configurator the settings of the
-  `hedgehog` profile. Then it writes the account for OpenSearch and the client
-  certificate of Filebeat in the format of Malcolm's `auth_setup`, because
-  that script asks for both at a prompt. `cm-sensor-acl` is a host firewall:
-  only `malcolm` reaches Arkime's viewer on 8005/tcp, and the sensor forwards
-  nothing from or to its mirror interface.
+  `hedgehog` profile. Then it gives the configurator the account for OpenSearch
+  and the Arkime secret in a settings file that only root and Malcolm's user can
+  read. It puts the client certificate of Filebeat in its place itself, because
+  Malcolm's own way is a transfer that a person starts. `cm-sensor-acl` is a host
+  firewall: only `malcolm` reaches Arkime's viewer on 8005/tcp, and the sensor
+  forwards nothing from or to its mirror interface.
 - The settings of `malcolm` for sensors. `cm-malcolm-provision` opens
   Logstash (5044/tcp) and OpenSearch (9200/tcp), creates the account `sensor`,
   installs the certificates, and uses the shared Arkime secret. It does so
@@ -1036,6 +1043,12 @@ These parts do not exist yet:
   script of `malcolm` name Front Range hosts by address. A sensor with a copy
   would raise an alert for each permitted Modbus write of its site. Thus a
   sensor has Malcolm's stock detections only.
+- The way of a site's logs into `wazuh`. No row opens the firewalls for it, and
+  no host of `ep`, `cs`, or `fc` has the settings of a Wazuh agent. `wazuh` takes
+  syslog only from the two firewalls and the `ot-svc` of `fr`
+  (`topology/phenix-injects/wazuh/ossec-extra.conf`). An `ot-svc` does not relay its
+  own sign-ins, because at `fr` its agent sends them. So the `ot-svc` of `ep`
+  and of `cs` needs an agent, or its sign-ins do not reach the SOC.
 - More index space at `malcolm`, which has 24 GB for one site today.
 - The first boot of a sensor on a VM, and a sensor that sends to `malcolm`.
 
@@ -1082,9 +1095,12 @@ its own clock and time zone.
   five keys that name variants followed the site, plantgen generated each
   site's federation ([7.5](#75-site-profiles-four-sites-that-are-not-copies)).
 - A site sets the elevation and pressure, the weather file, the time zone, and
-  the tariff. Today the federates hold some of them as constants. Those are
-  the pressure in `recipe.py`, the latitude and longitude in `weather.py`, the
-  CO₂ density in `building.py`, and the default tariff in `tariff.py`.
+  the tariff. This is not built: the settings of all four sites have the
+  elevation and the weather file of Front Range. The elevation and the weather
+  file are settings of the weather federate. The federates hold the rest as
+  constants. Those are the pressure in `recipe.py`, the latitude and longitude
+  in `weather.py`, the CO₂ density in `building.py`, and the tariff in
+  `tariff.py`, which is that of the fictional utility of `fr`.
 
 ### 4.8 Where the VMs run
 
@@ -1220,8 +1236,8 @@ keeps each VM that `schedules` already names. What follows:
   to that node. The first start on each node waits for those copies (the VyOS
   image is 1.2 GB).
 - Steps on each node: Do on every node what the runbook does on the host
-  ([DESIGN.md §15.9](../DESIGN.md#159-operations)). The `cherrymountain` app
-  already sets the mirror's `df_default=false` on every cluster host.
+  ([DESIGN.md §15.9](../DESIGN.md#159-operations)). The `mirror` app of the
+  range's phenix image sets `df_default=false` on every cluster host itself.
 - Monitoring: With one central `malcolm`, the mirror of three sites' VLANs
   crosses the cluster's network to node 2. A sensor at each site, which is
   decided (D7), keeps each mirror on its node. It sends through the VPN what a
@@ -1337,7 +1353,18 @@ validator.
 ## 6. What has to change in the repository
 
 This table comes from a read of the code, apart from the plantgen rows. The
-stamp spike and the site-profiles spike ran those rows.
+stamp spike and the site-profiles spike ran those rows. The column "Today" is
+the repository on 2026-11-24, before the generators wrote the files of a site.
+[Section 8](#8-stages) has the state since then. In short:
+
+- Built for each site alone, and tested offline: plantgen and `sites.yaml`, the
+  topology, workflow, and scenario files, `sync.py`, the injected files, the
+  FUXA builder, netcheck, and the app, which takes one site for each experiment.
+- Built as the `wan` variant: `wan.yaml` and its generator, without the
+  utility's side of the link of `ep`.
+- Not built: the constants of the federates for each site, the files that put
+  all of it in one experiment (`topology-internet.yml`, `topology-fleet.yml`,
+  `scenario-fleet.yml`), and the mirror app's row. R1 is a draft pull request.
 
 | Part | Today | For a fleet | Size |
 |---|---|---|---|
@@ -1575,17 +1602,21 @@ against sceptre-phenix at `86fd732` (the head of `main` on 2026-11-22).
   word that does not start with a lowercase letter. The forms that ran in runs
   24 to 31 did not refuse them, and none of their lines had either. Run 32 has
   this form.
-- For the fork too: The range pins the fork branch `ci-e2e-minimega`, whose
-  `vrouter.go` is older, so the patch does not apply there. The file
+- For the fork too: The spikes built the fork branch `ci-e2e-minimega`, whose
+  `vrouter.go` was older, so the patch did not apply there. The file
   [vrouter-config-passthrough.ci-e2e-minimega.patch](../../spikes/wan-bgp/patches/vrouter-config-passthrough.ci-e2e-minimega.patch)
   is the same change for that branch at `afbcba7`, and `go test ./app ./tmpl`
   passes there as well.
+- The patch files are records. They fit those two commits, and they do not apply
+  to the branches of the fork in December 2026. The branch of the pull request,
+  `feat-vrouter-config-list`, has the change on a newer `main`. A range that
+  runs a site or the `wan` variant needs a phenix that is built from it and from
+  the branch `brew` ([section 8](#8-stages), the state on 2026-12-26).
 - On VyOS: CI applied the patch for `ci-e2e-minimega` to phenix, and 72 boots
   of VyOS routers committed what it rendered
   ([7.4](#74-wan-bgp-on-vyos-routers)).
-- Not tested: The patch for `main` on a router, and the lint that phenix's CI
-  runs (`golangci-lint`). The patches are files in this repository, not a
-  branch of phenix.
+- Not tested: The change for `main` on a router, and the lint that phenix's CI
+  runs (`golangci-lint`).
 
 ### 7.3.1 A `bgp` block for the `vrouter` app
 
@@ -1652,6 +1683,12 @@ Plan B with E1 and I2, without the transit carrier.
 | [32](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45126127571), with the review's changes and nine more checks | 38 of 39: the new BFD check counted the profile's lines as sessions | 38 of 39: the same |
 | [33](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45131775836), with that count fixed | 39 of 39 | 39 of 39 |
 
+Runs 34 to 43 are in the
+[README of the spike](../../spikes/wan-bgp/README.md#result-on-vyos). They added
+the restart and the crash of the head office, the lists of the WAN generator, and
+the shorter IKE schedule. Run 42 passed 56 of 56 checks in each of its three jobs.
+The outages in the next table are those of runs 24 to 33.
+
 | Event | WireGuard | Route-based IPsec |
 |---|---|---|
 | ShadeCast goes silent toward the site | 2.4 to 3.0 s, eight times | 2.6 to 3.0 s, eight times |
@@ -1709,8 +1746,9 @@ Plan B with E1 and I2, without the transit carrier.
 - Not tested:
   - The transit carrier, the third ISP, and three of the four sites.
   - The nine-second outage and the hijack.
-  - A router with firewall rules, NAT, and one vCPU.
-  - The patch for phenix `main` on a router.
+  - A router with the rulesets of a site, and a router with one vCPU. Since
+    run 38 the routers have the source filter of each tunnel and the source NAT.
+  - The change for phenix `main` on a router.
   - More than one node.
 
 ### 7.5 `site-profiles`: four sites that are not copies
@@ -1790,7 +1828,8 @@ passed 16 of 16 checks on 2026-11-24.
   simulation package need no change.
 - Not tested: the real I/O modules of ot-sim (stand-ins took their place),
   phenix, minimega, a firewall between the sites' MGMT networks, and VMs under
-  load. The app change is not written.
+  load. The app change is written since ([section 8](#8-stages)), and it did not
+  run on a VM.
 
 ## 8. Stages
 
@@ -1798,7 +1837,7 @@ passed 16 of 16 checks on 2026-11-24.
 flowchart LR
   S0["0. First run of<br/>the single site<br/>(FUTURE_WORK.md)"]
   S1["1. VyOS spike (done)<br/>BGP, BFD, WireGuard,<br/>route-based IPsec on VMs"]
-  S2["2. wan variant<br/>internet + 4 edges<br/>about 20 VMs"]
+  S2["2. wan variant<br/>internet + 4 edges<br/>15 VMs"]
   S3["3. Sites in the<br/>generator<br/>(one site, prefixed)"]
   SC["C. Cluster check<br/>two nodes, one VLAN,<br/>a full-size ping"]
   S4["4. fleet<br/>head office services,<br/>cross-site conduits"]
@@ -1854,7 +1893,7 @@ State on 2026-11-24:
   ([7.6](#76-site-brokers-a-broker-for-each-site)).
 - Stage 3 still needs three parts before one site can boot alone:
   - The `cherrymountain` app with a broker and a project for each site. The
-    app is in the apps repository, and it cannot load a site today.
+    app was in the apps repository then, and it could not load a site.
   - A sensor image.
   - The first boot itself, after stage 0. Only the schemas read these files.
     phenix did not.
@@ -1865,13 +1904,12 @@ State on 2026-11-24:
 
 State on 2026-11-25:
 
-- The app part of stage 3 exists. It is on the branch
-  `feat-cherrymountain-apps` of the apps repository since 2026-11-29 (before
-  that, on `feat-cherrymountain-fleet-app`), and it did not run on a VM. A
-  site's app block names the site (`site: ep`). The app then reads the site's
-  files, uses the site's host names, and starts the site's HELICS broker on
-  `<code>-sim-ctl`. The broker listens on that host's MGMT address
-  only. The app's tests configure all four sites.
+- The app part of stage 3 exists. It is in `apps/` of this repository
+  ([README](../../apps/README.md)), and it was on a branch of the apps
+  repository before. It did not run on a VM. A site's app block names the site
+  (`site: ep`). The app then reads the site's files, uses the site's host names,
+  and starts the site's HELICS broker on `<code>-sim-ctl`. The broker listens on
+  that host's MGMT address only. The app's tests configure all four sites.
 - A site's scenario has no `helics` app. That app starts one root broker for
   an experiment, and two brokers on one host fail without a message. The
   tool netcheck refuses a site scenario that has the app.
@@ -1891,14 +1929,17 @@ State on 2026-11-25:
   run on a VM.
 - The sensor image has a recipe, `cm-sensor`
   ([4.6](#46-what-the-head-office-does)).
-- The image recipes have one source, which is this repository. A job in the
-  images repository fails when a copy there differs (decided on 2026-11-25).
+- The image recipes have one source, which is this repository (decided on
+  2026-11-25). The images repository has no copy of them.
 - One site still lacks these parts before it can boot alone:
   - The first boot of its sensor. The files exist
     ([4.6](#46-what-the-head-office-does)), and a site alone leaves its sensor
     idle.
-  - A way to restart one site. Today a person restarts its broker, its
-    federates, and its field devices by hand.
+  - A test of the restart of one site. The spike showed that a site restarts as
+    a whole: its broker, its federates, and its field devices
+    ([7.6](#76-site-brokers-a-broker-for-each-site)). The single-site range has
+    `cm-federation` for that ([DESIGN.md §15.9](../DESIGN.md#159-operations)),
+    and nobody ran it with the broker of a site.
   - The first boot itself, after stage 0.
 - The BACnet alert cannot fire at `fc` alone, because a site alone has no
   detector. In the fleet, `malcolm` at `fr` needs the writer lists of all
@@ -1913,10 +1954,26 @@ State on 2026-11-29:
 - The `fleet` variant does not exist: no workflow puts the four sites and the
   internet in one experiment.
 
+State on 2026-12-26:
+
+- phenix accepts the `wan` variant and each of the four sites. It stored their
+  files, and each app ran its stages in a start with `--dry-run`, which sends
+  no VM to minimega (`tests/integration/dry_run.sh`). The configuration that
+  phenix wrote for each edge has its BGP speaker, its tunnels, and its time
+  server. The edges of `fc`, `ep`, and `cs` also have their failover routes.
+- That phenix was the branch `brew` of the fork with the pull request for the
+  `bgp` block and the `config` list
+  ([7.3](#73-a-config-list-for-the-vrouter-app)) merged on top, which gives no
+  conflict. A person built its program and put it into the published image.
+  Both parts are necessary: without the pull request, phenix ignores the two
+  keys, and without `brew`, each router gets the time server of the first one.
+  The published image does not have the pull request, so CI does not run these
+  five.
+
 Stage 1 ran on a GitHub runner, as the Phase 0 VM spikes did. Stage C needs
 the cluster and an hour. It is the first thing to run there, because every
 later stage depends on a full-size frame that crosses between nodes. Stage 2
-follows both and is about 20 small VMs, with the internet on one node and the
+follows both and is 15 small VMs, with the internet on one node and the
 site edges on the others. Stage 3 is generator work with offline checks, and
 does not wait for anything. The boot of its one site is stage 0's risk again,
 so that part follows stage 0.

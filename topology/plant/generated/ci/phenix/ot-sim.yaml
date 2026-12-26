@@ -9,7 +9,7 @@ metadata:
           type: analog-read
           modbus:
             data-type: uint16
-            scaling: 1
+            scaling: 0
       fv-zone:
         temp_f:
           type: analog-read

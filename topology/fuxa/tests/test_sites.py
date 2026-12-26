@@ -43,6 +43,13 @@ def tag_names(project: dict[str, Any]) -> set[str]:
     return {t["name"] for d in project["devices"].values() for t in d["tags"].values()}
 
 
+def link_names(project: dict[str, Any]) -> set[str]:
+    """The tags that say whether FUXA reaches a device. FUXA wants the device's name in
+    theirs, and at a site that is a hostname of the site."""
+    own: set[str] = {f"{d['name']} Connection Status" for d in project["devices"].values()}
+    return own & tag_names(project)
+
+
 def engine_config(project: dict[str, Any]) -> dict[str, Any]:
     """The data the batch engine script is built with."""
     found = re.search(r"const CFG = (\{.*?\n\});", project["scripts"][0]["code"], re.S)
@@ -225,9 +232,10 @@ def test_a_site_has_the_screens_of_its_areas(projects: dict[tuple[str, str], dic
     ]
     assert "Power points" not in names["cs"] and "Packaging points" in names["cs"]
     assert names["fr"] == names["ep"] == [v["name"] for v in projects[("full", "scada-fuxa")]["hmi"]["views"]]
-    areas: dict[str, set[str]] = {
-        code: {n.split(".")[0] for n in tag_names(projects[(code, f"{code}-scada-fuxa")])} for code in SITES
-    }
+    areas: dict[str, set[str]] = {}
+    for code in SITES:
+        project = projects[(code, f"{code}-scada-fuxa")]
+        areas[code] = {n.split(".")[0] for n in tag_names(project) - link_names(project)}
     assert areas["fc"] == {"BH", "CEL", "UTL", "FAC", "BATCH"}
     assert areas["cs"] == {"BH", "CEL", "PKG", "UTL", "FAC", "BATCH"}
     assert areas["fr"] == areas["ep"] == {"BH", "CEL", "PKG", "UTL", "PWR", "FAC", "BATCH"}
@@ -378,7 +386,8 @@ def test_front_range_has_the_whole_plants_project_under_its_own_names(
     its screens have the same elements: only a hostname differs."""
     for host in ("scada-fuxa", "bas-fuxa"):
         ours, theirs = projects[("fr", f"fr-{host}")], projects[("full", host)]
-        assert tag_names(ours) == tag_names(theirs)
+        assert tag_names(ours) - link_names(ours) == tag_names(theirs) - link_names(theirs)
+        assert link_names(ours) == {f"fr-{name}" for name in link_names(theirs)} != set()
         assert [a["name"] for a in ours["alarms"]] == [a["name"] for a in theirs["alarms"]]
         for mine, whole in zip(ours["hmi"]["views"], theirs["hmi"]["views"], strict=True):
             assert mine["name"] == whole["name"]
@@ -388,10 +397,19 @@ def test_front_range_has_the_whole_plants_project_under_its_own_names(
 def test_the_batch_engine_needs_no_tag_that_a_small_site_lacks(
     projects: dict[tuple[str, str], dict[str, Any]],
 ) -> None:
-    """The engine reads and writes the brewhouse PLC and the cellar PLC only,
-    so the pub runs the same script on the same data as the whole plant."""
+    """The engine reads and writes the brewhouse PLC and the cellar PLC. The power PLC
+    tells it of an outage, and a site without one has neither of those two tags. The rest
+    of the script's data is the same at the pub as in the whole plant."""
     whole: dict[str, Any] = engine_config(projects[("full", "scada-fuxa")])
-    assert engine_config(projects[("fc", "fc-scada-fuxa")]) == whole
+    power: dict[str, str] = {
+        key: name for key, name in whole["names"].items() if name.startswith("PWR.")
+    }
+    assert set(power) == set(BUILDER.BATCH_POWER_KEYS)
+    for code in ("fc", "cs"):
+        small: dict[str, Any] = engine_config(projects[(code, f"{code}-scada-fuxa")])
+        assert not power.keys() & small["names"].keys()
+        assert {**small, "names": small["names"] | power} == whole
+    assert engine_config(projects[("ep", "ep-scada-fuxa")]) == whole
     plant_tags: set[str] = {n for n in whole["names"].values() if not n.startswith("BATCH.")}
-    assert {n.split(".")[0] for n in plant_tags} == {"BH", "CEL"}
+    assert {n.split(".")[0] for n in plant_tags} == {"BH", "CEL", "PWR"}
     assert projects[("cs", "cs-bas-fuxa")]["scripts"] == []

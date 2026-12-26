@@ -7,7 +7,8 @@ pytest session. The tests import the fixtures from here.
 
 from __future__ import annotations
 
-import importlib.util
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -23,32 +24,24 @@ for _directory in ("wireguard", "desktop", "ews", "malcolm", "guacamole"):
     sys.path.insert(0, str(INJECTS / _directory))
 
 
-def app_dir() -> Path:
-    """The ``cherrymountain`` phenix app's directory in the installed phenix-apps
-    package. The app is in sceptre-phenix-apps (``phenix_apps.apps.cherrymountain``),
-    not in this repository; the tests that read its files need the package the
-    range's phenix image is built with. Only ``phenix_apps`` itself is imported."""
-    spec = importlib.util.find_spec("phenix_apps")
-    if spec is None or not spec.submodule_search_locations:
-        raise ModuleNotFoundError(
-            "phenix-apps is not installed: these tests read the cherrymountain app's "
-            "files from it (GhostofGoes/sceptre-phenix-apps, branch "
-            "feat-cherrymountain-apps, src/python)"
-        )
-    path: Path = Path(next(iter(spec.submodule_search_locations))) / "apps" / "cherrymountain"
-    if not (path / "render.py").is_file():
-        raise ModuleNotFoundError(
-            f"the installed phenix-apps ({path.parents[1]}) has no cherrymountain app: "
-            "install the feat-cherrymountain-apps branch of GhostofGoes/sceptre-phenix-apps"
-        )
-    return path
-
-
 def node_ip(nodes: dict[str, dict], hostname: str, interface: str = "IF0") -> str:
     for iface in nodes[hostname]["network"]["interfaces"]:
         if iface["name"] == interface:
             return str(iface["address"])
     raise KeyError(f"{hostname} has no {interface}")
+
+
+def image_pin(config: str, pattern: str) -> str:
+    """What the group of ``pattern`` finds in an image config: the version that it installs."""
+    found = re.search(pattern, (ROOT / "images" / config).read_text())
+    assert found is not None, f"{config} has no {pattern}"
+    return found[1]
+
+
+def dnp3_outputs() -> dict[str, set[int]]:
+    """The indexes of the utility's binary (``bo``) and analog (``ao``) outputs on rtu-der."""
+    points = json.loads((ROOT / "topology" / "plant" / "generated" / "full" / "dnp3" / "rtu-der.json").read_text())["points"]
+    return {kind: {point["index"] for point in points if point["kind"] == kind} for kind in ("bo", "ao")}
 
 
 @pytest.fixture(scope="session")

@@ -89,6 +89,8 @@ FONT: Final[str] = "sans-serif"
 #: "Any value beyond this" in a range (FUXA compares numbers, so an open range
 #: is written with a far end).
 FAR: Final[float] = 1.0e9
+#: A stroke that draws nothing (FUXA sets it as the shape's attribute).
+CLEAR: Final[str] = "rgba(0,0,0,0)"
 #: The side of an alarm flag, in pixels.
 FLAG: Final[int] = 14
 #: Minutes a trend shows.
@@ -96,6 +98,15 @@ TREND_MINUTES: Final[int] = 60
 
 Json = dict[str, Any]
 Alarm = dict[str, Any]
+
+
+def text_width(text: str, size: float) -> float:
+    """About how wide a text is in the views' font (Arial's metrics), in px."""
+    def em(char: str) -> float:
+        if char in "iljtfrI.,:;'|!()[] -/":
+            return 0.30
+        return 0.85 if char in "mwMW%" else 0.70 if char.isupper() else 0.55
+    return size * sum(em(char) for char in text)
 
 
 class Screen(NamedTuple):
@@ -280,9 +291,10 @@ class Canvas(ViewBuilder):
 
     def number(self, x: float, y: float, tag_name: str, digits: int = 1, unit: str = "",
                size: int = 14, anchor: str = "end", bold: bool = True, color: str = INK) -> None:
-        """A measured value, right-aligned so a column of them lines up. FUXA
-        takes 0 digits as "not set" and shows the tag's own rounding (up to two
-        decimals), so a scaled value asked for with 0 digits is shown with one."""
+        """A measured value, right-aligned so a column of them lines up. A scaled
+        value asked for with 0 digits is shown with one. FUXA takes the number 0 as
+        "not set" and shows the tag's own rounding (up to two decimals), but reads
+        the text "0", which is also what its editor stores."""
         if digits == 0 and tag_name in self.tags and (self.tags[tag_name].divisor or 1) > 1:
             digits = 1
         key: str = self.key("number", tag_name, float(x), float(y))
@@ -299,7 +311,7 @@ class Canvas(ViewBuilder):
             "events": [],
             "variableId": self.tid(tag_name),
             "ranges": [{"type": OUTPUT_UNIT, "min": 0, "max": 0, "text": unit, "textId": "",
-                        "fractionDigits": digits}],
+                        "fractionDigits": digits or "0"}],
         })
 
     def _semaphore(self, cx: float, cy: float, r: float, name: str, tag_name: str,
@@ -402,9 +414,10 @@ class Canvas(ViewBuilder):
         self.outline(outline)
 
     def limits(self, source: str) -> list[Alarm]:
-        """The alarms of a measurement that have a fixed limit."""
+        """The alarms of a measurement that have a fixed limit (one with a setpoint moves)."""
         return [a for a in self.alarms.get(source, [])
-                if a["kind"] in ("high", "highhigh", "low", "lowlow") and a.get("limit") is not None]
+                if a["kind"] in ("high", "highhigh", "low", "lowlow") and a.get("limit") is not None
+                and a.get("setpoint") is None]
 
     def scale(self, x: float, y: float, w: float, h: float, tag_name: str, lo: float, hi: float,
               normal: tuple[float, float] | None = None, setpoint: str | None = None) -> None:
@@ -456,10 +469,17 @@ class Canvas(ViewBuilder):
         self.flags(x + w + 14, y, tag_name, down=True)
 
     def hbar(self, x: float, y: float, w: float, h: float, tag_name: str, lo: float, hi: float,
-             normal: tuple[float, float] | None = None, color: str = INK) -> None:
+             normal: tuple[float, float] | None = None, color: str = INK, *,
+             band_to: str | None = None, mark: float | None = None) -> None:
         """A quantity as a horizontal fill: the normal band above the bar, the
-        alarm limits as ticks."""
+        alarm limits as ticks. ``band_to`` is a setpoint that the band goes up to
+        instead, and ``mark`` a fixed value beside it, a tick on the band alone."""
         span: float = hi - lo
+        if band_to:
+            self.fill(f"M{x:g} {y - 5:g} h{w:g} v4 h{-w:g} Z", x, y - 5, w, 4, band_to, lo, hi, BAND, horizontal=True)
+        if mark is not None:
+            mx: float = x + w * (mark - lo) / span
+            self.path(f"M{mx:g} {y - 8:g} L{mx:g} {y - 1:g}", stroke=DIM, width=1.5)
         if normal:
             self.rect(x + w * (normal[0] - lo) / span, y - 5, w * (normal[1] - normal[0]) / span, 4,
                       fill=BAND, stroke="none", width=0)
@@ -469,7 +489,7 @@ class Canvas(ViewBuilder):
         for alarm in self.limits(tag_name):
             limit: float = float(alarm["limit"])
             if lo <= limit <= hi:
-                mx: float = x + w * (limit - lo) / span
+                mx = x + w * (limit - lo) / span
                 self.path(f"M{mx:g} {y - 6:g} L{mx:g} {y + h + 3:g}", stroke=INK, width=1.5)
 
     def steps(self, x: float, y: float, w: float, h: float, tag_name: str, bounds: tuple[float, ...],
@@ -507,7 +527,7 @@ class Canvas(ViewBuilder):
     def flag(self, x: float, y: float, alarm: Alarm) -> None:
         """An alarm flag at (x, y): hidden until its alarm is active. The alarm's
         text is the flag's tooltip."""
-        if alarm["fuxa_tag_id"] not in {t.id for t in self.tags.values()}:
+        if alarm["fuxa_tag_id"] not in {*(t.id for t in self.tags.values()), *self.internal.values()}:
             return
         color, digit, ink = ALARM_LEVELS[alarm["priority"]]
         s: int = FLAG
@@ -601,16 +621,23 @@ class Canvas(ViewBuilder):
                             "fill": WHITE, "stroke": INK, "stroke-width": 1.5},
                    f"{tag_name} breaker", tag_name=tag_name, ranges=self._on_off(tag_name, MEDIA["power"], WHITE))
 
-    def wire(self, points: list[tuple[float, float]], tag_name: str | None = None, width: float = 4) -> None:
-        """A conductor: dark while the tag says it is live, pale while it is not."""
+    def wire(self, points: list[tuple[float, float]], tag_name: str, above: float = 0.5, width: float = 4,
+             source: tuple[str, float] | None = None) -> None:
+        """A conductor: dark while the tag (a closed switch, a voltage) is over ``above``,
+        so while it is live, and pale while it is not. A shape follows one tag, so a wire
+        behind a switch has its ``source`` too, a (tag, limit): a second line hides it
+        while the source is dead."""
         d: str = "M" + " L".join(f"{x:g} {y:g}" for x, y in points)
-        if tag_name is None:
-            self.path(d, stroke=MEDIA["power"], width=width)
-            return
-        self.shape("path", {"d": d, "fill": "none", "stroke": MEDIA["power"], "stroke-width": width,
-                            "stroke-linecap": "round", "stroke-linejoin": "round"},
-                   f"{tag_name} wire", tag_name=tag_name,
-                   ranges=[{"min": -FAR, "max": 0.5, "stroke": RULE}, {"min": 0.5 + 1.0e-6, "max": FAR, "stroke": MEDIA["power"]}])
+        style: Json = {"d": d, "fill": "none", "stroke-width": width, "stroke-linecap": "round",
+                       "stroke-linejoin": "round"}
+        live: str = MEDIA["power"]
+        self.shape("path", {**style, "stroke": live}, f"{tag_name} wire", tag_name=tag_name,
+                   ranges=[{"min": -FAR, "max": above, "stroke": RULE}, {"min": above + 1.0e-6, "max": FAR, "stroke": live}])
+        if source:
+            name, limit = source
+            over: Json = {**style, "stroke": CLEAR, "stroke-width": width + 1}  # no dark edge shows
+            self.shape("path", over, f"{name} dead behind {tag_name}", tag_name=name,
+                       ranges=[{"min": -FAR, "max": limit, "stroke": RULE}, {"min": limit + 1.0e-6, "max": FAR, "stroke": CLEAR}])
 
     def pipe_run(self, points: list[tuple[float, float]], medium: str, width: float = 5,
                  flow: str | None = None, above: float = 0.5) -> None:
@@ -644,7 +671,7 @@ class Canvas(ViewBuilder):
 
     # -- controls ----------------------------------------------------------------------
 
-    def button(self, x: float, y: float, w: float, h: float, text: str, tag_name: str, value: int) -> None:  # type: ignore[override]
+    def button(self, x: float, y: float, w: float, h: float, text: str, tag_name: str, value: int) -> None:
         """A button that writes ``value`` to a tag (see ``ViewBuilder.button``
         for why the group is written the way a saved button is)."""
         self.writable(tag_name)
@@ -669,12 +696,16 @@ class Canvas(ViewBuilder):
             "buttonAction": {"mode": "set", "setValue": str(value)},
         })
 
-    def entry(self, x: float, y: float, tag_name: str, lo: float, hi: float, w: float = 56,
-              h: float = 22, digits: int = 1) -> None:
-        """A box that shows a setpoint and writes what the operator enters. As for
+    def entry(self, x: float, y: float, tag_name: str, *, w: float = 56, h: float = 22, digits: int = 1) -> None:
+        """A box that shows a setpoint and writes what the operator enters. It takes
+        what the tag's range in plant.yaml allows, which is what the PLC keeps
+        (sim/tests/test_plc_setpoints.py), so no other limits can be given here. As for
         a number, FUXA takes 0 digits as "not set" (it then shows up to five
         decimals), so a scaled value asked for with 0 digits is shown with one."""
         self.writable(tag_name)
+        limits: tuple[float, float] | None = self.tags[tag_name].range
+        if limits is None:
+            raise SystemExit(f"an input box is asked for {tag_name}, which has no range in the plant model")
         if digits == 0 and (self.tags[tag_name].divisor or 1) > 1:
             digits = 1
         key: str = self.key("entry", tag_name, float(x), float(y))
@@ -695,7 +726,7 @@ class Canvas(ViewBuilder):
             "variableId": self.tid(tag_name),
             "ranges": [{"type": OUTPUT_UNIT, "min": 0, "max": 0, "text": "", "textId": "",
                         "fractionDigits": digits}],
-            "options": {"updated": True, "numeric": True, "min": lo, "max": hi, "type": "number",
+            "options": {"updated": True, "numeric": True, "min": limits[0], "max": limits[1], "type": "number",
                         "selectOnClick": True},
         })
 
@@ -722,7 +753,7 @@ class Canvas(ViewBuilder):
         lx: float = x + w - 12
         for _tag, legend, color in reversed(series):
             self.label(lx, y + 17, legend, size=10, color=INK, anchor="end")
-            lx -= len(legend) * 5.8 + 5
+            lx -= text_width(legend, 10) + 5
             self.path(f"M{lx - 12:g} {y + 13:g} L{lx:g} {y + 13:g}", stroke=color, width=3)
             lx -= 24
         key: str = self.key("trend", heading)
@@ -733,8 +764,9 @@ class Canvas(ViewBuilder):
             "lines": [{"id": self.tid(tag), "name": tag, "label": legend, "device": self.devices.get(tag, ""),
                        "color": color, "yaxis": 1, "lineWidth": 2} for tag, legend, color in series],
         })
-        # FUXA keeps 40 px under the plot for its own legend, which is off here
-        cx, cy, cw, ch = x + 4, y + 22, w - 8, h - 26 + 40
+        # FUXA keeps 53 px under the plot for its own legend and an axis title, and its
+        # chart 30 px for another title: all are off here, so the box ends below the card
+        cx, cy, cw, ch = x + 4, y + 22, w - 8, h - 26 + 83
         options: Json = {
             "title": "", "fontFamily": "Roboto-Regular", "legendFontSize": 11, "titleHeight": 0,
             "colorBackground": "rgba(255,255,255,0)", "legendBackground": "rgba(255,255,255,0)",
@@ -775,8 +807,10 @@ class Canvas(ViewBuilder):
             f'<foreignObject id="H-{uid("BAG_", key + "/h")}" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}">'
             f'<div id="D-{uid("BAG_", key + "/d")}" style="width:100%;height:100%;"></div></foreignObject></g>'
         )
+        # Speed 1 is no animation. FUXA first makes a gauge of its own, red up to 200 and at 1,
+        # on the same canvas: while that one moved, it could draw itself over a dial at 0.
         options: Json = {
-            "type": 1, "minValue": lo, "maxValue": hi, "animationSpeed": 40,
+            "type": 1, "minValue": lo, "maxValue": hi, "animationSpeed": 1,
             "colorStart": LIVE, "colorStop": LIVE, "gradientType": "", "strokeColor": BODY,
             # a donut draws no pointer, but FUXA writes the number in the pointer's color
             "pointer": {"length": 0.5, "strokeWidth": 0.035, "iconScale": 1.0, "color": INK},

@@ -27,7 +27,7 @@ RestartSec=30
 # Hardening. The system call filter keeps @privileged calls (chown and setuid are in it), which
 # this unit needs. This unit runs as root: it writes the Malcolm
 # checkout, hands it to uid 1000 (CAP_CHOWN, CAP_FOWNER, CAP_DAC_OVERRIDE), runs
-# Malcolm's auth_setup as uid 1000 through setpriv (CAP_SETUID, CAP_SETGID), and
+# Malcolm's configurator as uid 1000 through setpriv (CAP_SETUID, CAP_SETGID), and
 # talks to Docker through its socket.
 NoNewPrivileges=yes
 PrivateTmp=yes

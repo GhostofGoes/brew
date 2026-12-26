@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import json
 import shutil
 import sys
 import tempfile
@@ -13,12 +14,12 @@ from typing import Any, NamedTuple
 
 from plantgen import fleet, injects, sites, topology, workflow
 from plantgen.allocate import allocate
-from plantgen.checks import file_checks, plant_checks
+from plantgen.checks import file_checks, file_names, plant_checks
 from plantgen.model import Plant, PlantError, PlantFile, expand, load, load_file
-from plantgen.render import render_all
+from plantgen.render import GENERATOR, render_all
 from plantgen.sites import SiteSpec
 
-#: The repository root (this file is tools/plantgen/plantgen/cli.py).
+#: The topology directory (this file is tools/plantgen/plantgen/cli.py in it).
 TOPOLOGY_DIR: Path = Path(__file__).resolve().parents[3]
 DEFAULT_PLANT: Path = TOPOLOGY_DIR / "plant" / "plant.yaml"
 
@@ -144,6 +145,20 @@ def write(files: dict[str, str], out_dir: Path) -> None:
         path.chmod(0o755 if text.startswith("#!") else 0o644)
 
 
+def replaceable(out_dir: Path) -> bool:
+    """Whether :func:`write` may prune ``out_dir``: it is new, empty, or holds
+    plantgen's own output."""
+    if not out_dir.exists():
+        return True
+    if not out_dir.is_dir():
+        return False
+    try:
+        tags = json.loads((out_dir / "tags.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return not any(out_dir.iterdir())
+    return isinstance(tags, dict) and tags.get("generator") == GENERATOR
+
+
 def diff(expected: Path, committed: Path) -> list[str]:
     """Paths that differ between two output trees (relative POSIX paths)."""
 
@@ -182,7 +197,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument(
         "--out",
         type=Path,
-        help="output directory for one variant or one site (default: "
+        help="output directory for one variant or one site, new, empty, or written "
+        "by plantgen before: any other file in it is deleted (default: "
         "<plant dir>/generated/<variant>, <plant dir>/generated/fleet/<site>). "
         "A site's topology and workflow files go there too (default: "
         "phenix-configs/ and the directory above it)",
@@ -209,6 +225,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         variants = list(plant.variants)
     else:
         variants = [] if args.variant == "all" else [args.variant]
+    if args.out is not None and not args.check and not replaceable(args.out):
+        print(
+            f"plantgen: {args.out} holds files that plantgen did not write, and they "
+            "would be deleted; give --out a new or empty directory",
+            file=sys.stderr,
+        )
+        return 2
     # A run for one variant does not read sites.yaml: a variant does not
     # depend on the sites, and a bad sites.yaml must not stop it.
     status, found = _sites(plant_path, plant) if every or args.site else (0, None)
@@ -283,7 +306,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _sites(plant_path: Path, plant: PlantFile) -> tuple[int, list[SiteSpec] | None]:
     """Check sites.yaml, when the plant file has one next to it.
 
-    The sites of the fleet must fit plant.yaml and wan/wan.yaml. Returns the
+    The sites of the fleet must fit plant.yaml and wan/wan.yaml, and plant.yaml
+    must hold every name that it uses: the check of a site cannot tell a
+    misspelled federate from one that the site does not run. Returns the
     exit status and the sites. Without a sites.yaml, or with one that does not
     fit, there are no sites to write (None).
     """
@@ -291,6 +316,7 @@ def _sites(plant_path: Path, plant: PlantFile) -> tuple[int, list[SiteSpec] | No
     if not path.is_file():
         return 0, None
     try:
+        _raise_if(file_names(plant))
         found = sites.load(path, plant, plant_path.parent.parent / "wan" / "wan.yaml")
     except PlantError as exc:
         print(f"plantgen: {exc}", file=sys.stderr)

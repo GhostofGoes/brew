@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ipaddress
 import shlex
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -49,7 +51,7 @@ def test_both_ends_of_a_vlan_share_a_subnet_and_no_address_is_used_twice() -> No
     addresses: list[str] = []
     for node in nodes().values():
         for interface in node["network"]["interfaces"]:
-            network = ipaddress.ip_interface(f"{interface['address']}/{interface['mask']}").network
+            network = ipaddress.IPv4Interface(f"{interface['address']}/{interface['mask']}").network
             by_vlan.setdefault(interface["vlan"], set()).add(network)
             addresses.append(interface["address"])
     assert all(len(networks) == 1 for networks in by_vlan.values()), by_vlan
@@ -132,7 +134,7 @@ def test_every_scorch_run_names_components_that_exist_and_act_in_that_stage() ->
     assert list(runs) == ["site-uplink-silent", "head-office-uplink-silent", "isp-loses-transit", "head-office-restart"]
     known = {router.name for router in model.ROUTERS} | {lan.host for lan in model.LANS}
     for run in runs.values():
-        for stage in ("configure", "start", "stop"):
+        for stage in ("configure", "start", "stop", "cleanup"):
             for name in run.get(stage, []):
                 component = components[name]
                 if component["type"] == "cc":
@@ -151,15 +153,78 @@ def test_a_fault_is_made_at_the_isp_and_repaired_in_the_same_run() -> None:
         fault = commands(components[name], router, "start")[0]["args"]
         assert f"iifname {interface} counter drop" in fault
         assert f"oifname {interface} counter drop" in fault
-        assert commands(components[name], router, "stop")[0]["args"] == "nft delete table inet cmfault"
         assert runs[name]["start"][0] == name
         assert runs[name]["stop"][0] == name
+        # After a canceled run, phenix runs the stage `cleanup` alone. The repair adds the
+        # table first, so it also passes when `stop` has repaired the link before.
+        assert runs[name]["cleanup"] == [name]
+        for stage in ("stop", "cleanup"):
+            (repair,) = commands(components[name], router, stage)
+            assert repair["args"] == "nft add table inet cmfault; nft delete table inet cmfault"
     # The interface names are those of the topology.
     found = nodes()
     by_vlan = {interface["vlan"]: interface["name"] for interface in found["shadecast"]["network"]["interfaces"]}
     assert (by_vlan["WAN-SC-FC"], by_vlan["WAN-SC-FR"]) == ("eth3", "eth2")
     by_vlan = {interface["vlan"]: interface["name"] for interface in found["cb-west"]["network"]["interfaces"]}
     assert by_vlan["INET-CBW-SC"] == "eth1"
+
+
+PING: str = "PING 10.20.30.11 (10.20.30.11) 56(84) bytes of data.\n\n5 packets transmitted, {got} received, {lost}% packet loss, time 804ms\n"
+#: As VyOS printed them in the spike (spikes/wan-bgp/evidence).
+BOTH_DEFAULTS: str = (
+    "default nhid 24 proto bgp src 198.18.105.1 metric 20 \n"
+    "\tnexthop via 198.18.101.1 dev eth1 weight 1 \n\tnexthop via 203.0.113.1 dev eth0 weight 1 \n"
+)
+FIRST_DEFAULT: str = "default nhid 20 via 203.0.113.1 dev eth0 proto bgp src 198.18.105.1 metric 20 \n"
+SECOND_DEFAULT: str = "default nhid 22 via 198.18.101.1 dev eth1 proto bgp src 198.18.105.1 metric 20 \n"
+BLOCK_ON: str = "10.20.0.0/16 nhid 31 dev {tunnel} proto bgp src 10.21.10.1 metric 20 \n"
+SITE_DEFAULT: str = "default via {gateway} dev {eth} proto static metric 20 \n"
+#: For each check that a run makes, by its component, its stage, and its place there: output that
+#: must pass, and outputs that must not.
+CHECKS: dict[tuple[str, str, int], tuple[str, list[str]]] = {
+    ("site-on-second-uplink", "start", 0): (BLOCK_ON.format(tunnel="vti102"), [BLOCK_ON.format(tunnel="vti101")]),
+    ("site-on-second-uplink", "start", 1): (
+        SITE_DEFAULT.format(gateway="198.18.102.1", eth="eth1"),
+        [SITE_DEFAULT.format(gateway="203.0.113.9", eth="eth0")],
+    ),
+    ("site-on-first-uplink", "configure", 0): (BLOCK_ON.format(tunnel="vti101"), [BLOCK_ON.format(tunnel="vti102")]),
+    ("site-on-first-uplink", "stop", 0): (BLOCK_ON.format(tunnel="vti101"), [BLOCK_ON.format(tunnel="vti102")]),
+    ("site-on-first-uplink", "stop", 1): (
+        SITE_DEFAULT.format(gateway="203.0.113.9", eth="eth0"),
+        [SITE_DEFAULT.format(gateway="198.18.102.1", eth="eth1")],
+    ),
+    ("head-office-on-one-isp", "start", 0): (SECOND_DEFAULT, [BOTH_DEFAULTS, FIRST_DEFAULT]),
+    ("head-office-on-one-isp", "stop", 0): (BOTH_DEFAULTS, [SECOND_DEFAULT, FIRST_DEFAULT]),
+    ("head-office-is-back", "start", 0): (BOTH_DEFAULTS, [SECOND_DEFAULT, FIRST_DEFAULT]),
+}
+
+
+def test_every_check_of_a_run_passes_good_output_and_fails_bad_output(tmp_path: Path) -> None:
+    """A wrong check shows only on a range: it stops a run whose steps all worked, or lets a failed
+    step pass. The `cc` component writes a check to a file, which bash runs on the phenix host with
+    the command's output on its input."""
+    script = tmp_path / "check.sh"
+
+    def passes(check: str, output: str) -> bool:
+        script.write_text(check, encoding="utf-8")
+        return subprocess.run(["bash", str(script), "host"], input=output, text=True, check=False).returncode == 0
+
+    pings = (PING.format(got=5, lost=0), [PING.format(got=got, lost=lost) for got, lost in ((0, 100), (4, 20), (2, 60))])
+    checked = set()
+    for name, component in scorch()[0].items():
+        for vm in component["metadata"].get("vms", []):
+            for stage in ("configure", "start", "stop", "cleanup"):
+                for place, command in enumerate(vm.get(stage, [])):
+                    if "validator" not in command:
+                        continue
+                    step = (name, stage, place)
+                    good, bad = pings if command["args"].startswith("ping ") else CHECKS[step]
+                    assert passes(command["validator"], good), (step, good)
+                    # "" is what a command gives that does not start, and `ip` where there is no route.
+                    for output in ("", *bad):
+                        assert not passes(command["validator"], output), (step, output)
+                    checked.add(step)
+    assert checked > set(CHECKS)
 
 
 def test_the_site_checks_name_its_tunnels_and_gateways() -> None:

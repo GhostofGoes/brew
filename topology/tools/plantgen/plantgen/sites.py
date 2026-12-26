@@ -351,9 +351,9 @@ def _fits_wan(site: SiteSpec, plant: PlantFile, wan: dict[str, Any]) -> None:
         raise PlantError(
             f"{where}: its uplinks are {ours}, and wan.yaml gives {edge} {theirs}"
         )
-    blocks = [ipaddress.ip_network(block) for block in wan["site_blocks"].get(edge, [])]
+    blocks = [ipaddress.IPv4Network(block) for block in wan["site_blocks"].get(edge, [])]
     for vlan, subnet in site.routed_networks(plant).items():
-        network = ipaddress.ip_network(subnet)
+        network = ipaddress.IPv4Network(subnet)
         if network.is_private and not any(network.subnet_of(block) for block in blocks):
             raise PlantError(
                 f"{where}: {vlan} ({subnet}) is in no block that wan.yaml gives {edge}"

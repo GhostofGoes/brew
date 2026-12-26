@@ -22,18 +22,24 @@ from cherrymountain_sim.federate import HelicsConfig, Value, build
 
 FULL: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated" / "full" / "helics.json"
 
-MILL_TIME: float = 300.0
+MILL_TIME: float = 1020.0
 VORLAUF_TIME: float = 600.0
 MASH_HOLD: float = 3600.0
 WHIRLPOOL_TIME: float = 1200.0
 HOP_DOSE_TIME: float = 30.0
 BOIL_MINUTES_X10: int = 600
 MASH_IN_LEVEL: int = 554  # 1,310 L of strike liquor on 503 kg of grist in the 3,000 L tun
-KETTLE_FULL: int = 850
+KETTLE_FULL: int = 795
 KETTLE_EMPTY: int = 50
+SPARGE_LOW: int = 375
+SPARGE_HIGH: int = 395
+SPARGE_STOP: int = 735
 LEVEL_LOW: int = 600
 LEVEL_HIGH: int = 900
+#: The HLT after a mash-in, 70 %.
+HLT_REFILL: int = 700
 BED_DP_HIGH: int = 120
+BED_DP_LOW: int = 80
 COMPLETE: int = 5
 PHASES: tuple[str, ...] = (
     "MILL",
@@ -85,20 +91,25 @@ class Plc:
     cmd: int
     state: int
     active: int
-    boil_ki: int
+    boil_s: int
     boil_point: int
     clt_fill: bool
     hlt_fill: bool
+    sparge: bool
+    rake: bool
+    ko_valve: float
+    wort_due: bool
     step_timer: Ton
     hop_timer: Ton
-    boil_tick: Ton
 
     def __init__(self) -> None:
         self.hlt_sp, self.mlt_sp, self.ko_sp = 1680, 1520, 640
         self.phase = self.cmd = self.state = self.active = 0
-        self.boil_ki = self.boil_point = 0
-        self.clt_fill = self.hlt_fill = False
-        self.step_timer, self.hop_timer, self.boil_tick = Ton(), Ton(), Ton()
+        self.boil_s = self.boil_point = 0
+        self.clt_fill = self.hlt_fill = self.sparge = self.rake = False
+        self.ko_valve = 0.0
+        self.wort_due = False
+        self.step_timer, self.hop_timer = Ton(), Ton()
 
     def scan(self, values: dict[str, Value]) -> dict[str, Value]:
         """One scan: read the field values, return every output."""
@@ -114,23 +125,32 @@ class Plc:
             self.active, self.state = self.phase, 1
             self.step_timer(False, 0.0)
             if self.active == 7:
-                self.boil_ki = 0
+                self.boil_s = 0
+        elif cmd == 4 and 1 <= self.state <= 4:
+            self.state = 6
         elif cmd == 5 and self.state in (5, 6):
             self.state = self.active = 0
         running = self.state == 1
+        if self.active != 9:
+            self.ko_valve = 0.0
         out: dict[str, int | bool] = {}
         # Liquor tanks, whatever the phase.
         clt, hlt = raw("clt.level_pct"), raw("hlt.level_pct")
-        if clt < LEVEL_LOW:
-            self.clt_fill = True
-        elif clt >= LEVEL_HIGH or bit("clt.high_level"):
+        if bit("clt.high_level") or clt >= LEVEL_HIGH:
             self.clt_fill = False
+        elif clt < LEVEL_LOW:
+            self.clt_fill = True
         out["clt.fill_valve"] = self.clt_fill
         if hlt < LEVEL_LOW:
             self.hlt_fill = True
-        elif hlt >= LEVEL_HIGH:
+        elif hlt >= LEVEL_HIGH or (self.active >= 4 and hlt >= HLT_REFILL):
             self.hlt_fill = False
-        out["hlt.fill_valve"] = self.hlt_fill and clt > 100 and not (running and self.active == 3)
+        if self.active == 6 and self.state < 5:
+            self.wort_due = True
+        elif self.state == 6 or self.active == 1 or (self.active == 9 and self.state == 5):
+            self.wort_due = False
+        filling = self.hlt_fill and clt > 100 and not self.wort_due
+        out["hlt.fill_valve"] = filling and self.active not in (3, 6, 7, 8, 9)
         # BH.HLT.LSL01: steam only while the jacket is covered.
         out["hlt.steam_valve_pct"] = (
             pvalve(self.hlt_sp, raw("hlt.temp_f"), 20) if bit("hlt.low_level") else 0
@@ -141,9 +161,8 @@ class Plc:
             t_k = 1.0 / (1.0 / 373.15 - 8.314 * math.log(p_kpa / 101.325) / 40660.0)
             self.boil_point = int(((t_k - 273.15) * 1.8 + 32.0 + 0.5) * 10.0)
         boil = self.boil_point > 0 and raw("kettle.temp_f") + 5 >= self.boil_point
-        tick = running and self.active == 7 and boil and not self.boil_tick.q
-        if self.boil_tick(tick, 6.0):
-            self.boil_ki += 1
+        if running and self.active == 7 and boil:
+            self.boil_s += 1
         # Phase logic: outputs default off.
         for point in (
             "mill.run",
@@ -174,7 +193,7 @@ class Plc:
                 case 1:
                     out["mill.run"] = out["mill.auger_run"] = True
                     out["mill.speed_sp_hz"] = 500
-                    complete = self.step_timer(True, MILL_TIME)
+                    complete = self.step_timer(bit("mill.running"), MILL_TIME)
                 case 2:
                     complete = raw("hlt.temp_f") + 10 >= self.hlt_sp and hlt >= LEVEL_LOW
                 case 3:
@@ -188,17 +207,20 @@ class Plc:
                     on_temp = raw("mlt.temp_f") + 20 >= self.mlt_sp
                     complete = self.step_timer(on_temp, MASH_HOLD)
                 case 5:
-                    out["mlt.runoff_valve_pct"] = 300
                     complete = self.step_timer(True, VORLAUF_TIME)
                 case 6:
                     out["mlt.runoff_valve_pct"] = 600
-                    out["mlt.sparge_valve_pct"] = 500
-                    out["mlt.rake_run"] = raw("mlt.bed_dp_psi", 100) > BED_DP_HIGH
+                    self.sparge = raw("mlt.level_pct") < (SPARGE_HIGH if self.sparge else SPARGE_LOW)
+                    if self.sparge and raw("kettle.level_pct") < SPARGE_STOP:
+                        out["mlt.sparge_valve_pct"] = 600
+                    bed_dp = raw("mlt.bed_dp_psi", 100)
+                    self.rake = bed_dp > BED_DP_HIGH or (self.rake and bed_dp >= BED_DP_LOW)
+                    out["mlt.rake_run"] = self.rake
                     out["mlt.rake_speed_pct"] = 200
                     complete = raw("kettle.level_pct") >= KETTLE_FULL
                 case 7:
                     out["kettle.steam_valve_pct"] = 800
-                    complete = self.boil_ki >= BOIL_MINUTES_X10
+                    complete = self.boil_s >= BOIL_MINUTES_X10 * 6
                 case 8:
                     out["kettle.whirlpool_valve"] = True
                     out["kettle.hop_doser"] = not self.hop_timer(True, HOP_DOSE_TIME)
@@ -206,8 +228,11 @@ class Plc:
                 case 9:
                     out["knockout.pump_run"] = out["knockout.to_fv_valve"] = True
                     out["knockout.pump_speed_pct"] = 700
-                    out["knockout.glycol_valve_pct"] = pvalve(
-                        raw("knockout.wort_out_f"), self.ko_sp, 40
+                    warm = raw("knockout.wort_out_f") - self.ko_sp
+                    if raw("knockout.pump_running"):
+                        self.ko_valve = max(0.0, min(self.ko_valve + 0.1 * warm, 1000.0))
+                    out["knockout.glycol_valve_pct"] = round(
+                        max(0.0, min(self.ko_valve + 1.5 * warm, 1000.0))
                     )
                     out["knockout.o2_sp_slpm"] = min(raw("knockout.wort_gpm") * 2, 1000)
                     complete = raw("kettle.level_pct") <= KETTLE_EMPTY
@@ -232,6 +257,7 @@ class Rig:
     fed: BrewhouseFederate
     plc: Plc
     max_ibu: float
+    phases: list[float]  # the phases published, in order
 
     def __init__(self) -> None:
         fed = build(HelicsConfig.load(FULL), "brewhouse")
@@ -239,6 +265,7 @@ class Rig:
         self.fed = fed
         self.plc = Plc()
         self.max_ibu = 0.0
+        self.phases = []
 
     def scan(self) -> None:
         """One PLC scan and one federate step, as rio-brewhouse relays them."""
@@ -247,6 +274,9 @@ class Rig:
         assert len(self.fed.handle_message(message)) == len(writes)
         self.fed.step(1.0)
         self.max_ibu = max(self.max_ibu, self.fed.ibu)
+        phase = float(self.fed.output_value("batch.phase"))
+        if self.phases[-1:] != [phase]:
+            self.phases.append(phase)
 
     def run_phase(self, name: str, limit_s: float = 4 * 3600.0) -> float:
         """Start a phase and scan until it completes; its duration in seconds."""
@@ -293,8 +323,8 @@ def test_the_plc_heats_the_hlt_while_its_jacket_is_covered() -> None:
     rig = Rig()
     assert rig.fed.proc.hlt.level_pct > 50.0
     assert rig.fed.values()["brewhouse/hlt.low_level"] is True
-    rig.run_phase("MILL")
     start_f = float(rig.fed.values()["brewhouse/hlt.temp_f"])
+    rig.run_phase("MILL")
     assert rig.run_phase("HLT_HEAT", limit_s=2 * 3600.0) > 60.0
     assert float(rig.fed.values()["brewhouse/hlt.temp_f"]) > start_f + 20.0
     rig.fed.proc.hlt.liters = 0.1 * rig.fed.proc.hlt.capacity_l
@@ -313,7 +343,7 @@ def test_a_plc_driven_brew_is_counted_and_leaves_the_vessels_empty(
     assert between["kettle_l"] == 0.0
     assert between["grain_kg"] == 0.0
     assert between["mlt_l"] == 0.0
-    assert rig.fed.proc.brews_completed == 2
+    assert rig.fed.proc.brews_completed == 2 and rig.fed.proc.brews_dumped == 0
     assert rig.fed.output_value("batch.active") == 0.0
 
 
@@ -338,6 +368,32 @@ def test_the_brewer_adds_the_hops_of_a_plc_driven_boil(
     assert rig.fed.proc.hops == []  # dumped with the trub
 
 
+@pytest.mark.parametrize("last", ["MASH_STEP", "LAUTER", "BOIL"])
+def test_the_brew_after_an_abort_starts_in_clean_vessels(
+    last: str, two_brews: tuple[Rig, dict[str, float], dict[str, float], dict[str, float]]
+) -> None:
+    """Abort stops the phase and empties nothing. The next mash-in used to end at once
+    on the mash it found, or the next lauter topped up the old wort, which boiled again."""
+    _rig, normal, _second, _between = two_brews
+    rig = Rig()
+    for name in PHASES[: PHASES.index(last)]:
+        rig.run_phase(name)
+    rig.plc.phase, rig.plc.cmd = PHASES.index(last) + 1, 1
+    for _ in range(1800):
+        rig.scan()
+    rig.plc.cmd = 4  # Abort
+    for _ in range(600):
+        rig.scan()
+    proc = rig.fed.proc
+    assert proc.mlt.liters + proc.kettle.liters > 1000.0, "the crew waits: a brew may go on"
+    assert proc.brews_dumped == 0
+    after = rig.brew()
+    assert proc.brews_dumped == 1 and proc.brews_completed == 1
+    assert after["MASH_IN"] == pytest.approx(normal["MASH_IN"], rel=0.05)
+    assert after["LAUTER"] == pytest.approx(normal["LAUTER"], rel=0.05)
+    assert rig.fed.truth()["batch"]["brews_dumped"] == 1
+
+
 def test_an_interrupted_knockout_is_counted_once() -> None:
     """A knockout that stops above the heel and resumes counts one brew."""
     rig = Rig()
@@ -356,3 +412,21 @@ def test_an_interrupted_knockout_is_counted_once() -> None:
     rig.run_phase("KNOCKOUT")
     assert rig.fed.proc.brews_completed == 1
     assert rig.fed.proc.kettle.liters == 0.0
+
+
+def test_the_published_phase_follows_a_plc_driven_brew(
+    two_brews: tuple[Rig, dict[str, float], dict[str, float], dict[str, float]],
+) -> None:
+    """The federate published the phase of its own operator, which is idle while a PLC
+    drives: 0 for whole brews, in the output and in the ground truth."""
+    rig, _first, _second, _between = two_brews
+    assert rig.phases[:10] == [float(n) for n in range(1, 10)] + [0.0]
+    assert rig.fed.pilot.phase == 0
+
+
+def test_the_ground_truth_names_the_phase_of_a_mash() -> None:
+    rig = Rig()
+    for name in PHASES[:3]:
+        rig.run_phase(name)
+    assert not rig.fed.autopilot
+    assert rig.fed.truth()["batch"]["phase"] == PHASES.index("MASH_STEP") + 1

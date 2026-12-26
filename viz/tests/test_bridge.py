@@ -9,13 +9,22 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 import pytest
+from cherrymountain_sim.federate import CellarFederate
 from websockets.asyncio.client import connect
 
-from cherrymountain_viz.frame import Frame, build_frame
+from cherrymountain_viz.frame import HOLD_S, MAWP_PSIG, Frame, build_frame
 from cherrymountain_viz.server import Hub, bound_port, csp, make_server, produce
-from cherrymountain_viz.sources import LocalSource, SimctlSource, StaticSource
+from cherrymountain_viz.sources import (
+    NOT_STARTED,
+    STOPPED,
+    LocalSource,
+    SimctlSource,
+    StateSnapshot,
+    StaticSource,
+)
 
 GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated"
 
@@ -114,18 +123,63 @@ def test_simctl_source_reads_the_event_api_and_goes_stale() -> None:
         assert f.operator is None  # not connected in the range yet
         src.last_change -= 60.0  # the snapshot stopped advancing a minute ago
         src.poll_once()
-        assert src.frame() is not None and src.frame().stale  # type: ignore[union-attr]
+        f = src.frame()
+        assert f is not None and f.stale and f.problem == STOPPED
     finally:
         api.close()
     src2 = SimctlSource(f"http://127.0.0.1:{port}", timeout_s=0.5)
     src2.poll_once()  # nothing listens: no frame, no exception
     assert src2.frame() is None
+    src.poll_once()  # the last frame says why at once, not only after STALE_AFTER_S
+    f = src.frame()
+    assert f is not None and f.stale and "unreachable" in (f.problem or "")
+
+
+@pytest.mark.parametrize(("age_s", "problem"), [(0.0, None), (60.0, STOPPED)])
+def test_the_first_snapshot_of_a_stopped_plant_is_stale(
+    monkeypatch: pytest.MonkeyPatch, age_s: float, problem: str | None
+) -> None:
+    """A view that starts after the federation has ended has no older snapshot to
+    compare with: only the age of the first one shows that its values are not live."""
+    src = SimctlSource("http://127.0.0.1:9")
+    monkeypatch.setattr(src, "fetch", lambda: StateSnapshot(seq=4, wall_time=time.time() - age_s))
+    src.poll_once()
+    f = src.frame()
+    assert f is not None and f.problem == problem and f.stale is (problem is not None)
+
+
+def test_a_federate_that_ended_makes_the_view_stale(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its values are the last ones it sent, however fresh the snapshot is."""
+    src = SimctlSource("http://127.0.0.1:9")
+    snap = StateSnapshot(seq=4, wall_time=time.time(), silent=["cellar"])
+    monkeypatch.setattr(src, "fetch", lambda: snap)
+    src.poll_once()
+    f = src.frame()
+    assert f is not None and f.stale and "no new values from cellar" in (f.problem or "")
+
+
+def test_simctl_source_waits_for_the_first_step() -> None:
+    """The weather federate serves its API before the federation starts. Its
+    empty state is not a plant with the utility lost: there is no frame, and
+    the source says why."""
+    from cherrymountain_sim.simctl import EventApi
+
+    api = EventApi("full")
+    port = api.serve("127.0.0.1", 0)
+    try:
+        src = SimctlSource(f"http://127.0.0.1:{port}")
+        src.poll_once()
+        assert src.frame() is None
+        assert src.health() == NOT_STARTED
+    finally:
+        api.close()
 
 
 @pytest.mark.parametrize(
     ("scenario", "seconds", "check"),
     [
         ("co2-attack", 200, "attack"),
+        ("co2-leak", 300, "leak"),
         ("outage", 60, "outage"),
     ],
 )
@@ -139,9 +193,89 @@ def test_local_source_scenarios(scenario: str, seconds: float, check: str) -> No
         assert not any(fan.commanded for fan in f.cellar.air.fans)
         assert any(v.leak_gps == 40.0 for v in f.cellar.vessels)
         assert any("BACnet write" in n for n in f.notes)
+    elif check == "leak":
+        assert [v.leak_gps for v in f.cellar.vessels if v.label == "FV-102"] == [40.0]
+        assert f.cellar.air.tiers[0] and all(fan.running for fan in f.cellar.air.fans)
+        assert [x.text for x in f.findings] == ["CO2 release at FV-102: 40 g/s"]
+        assert not f.operator.frozen and f.operator.tiers == f.cellar.air.tiers
     else:
         assert f.power.ats_on_emergency and f.power.gen_running
         assert f.power.buses["boiler"] is False
+        assert f.power.ep1_kw and f.power.load_kw == 0.0  # the switchboard is dead
+
+
+def test_the_spunding_attack_lifts_the_relief_valve_for_both_views() -> None:
+    """The rogue setpoint, with the head already near the relief valve's set pressure
+    (getting there takes most of an hour)."""
+    src = LocalSource(
+        GENERATED / "full" / "helics.json", scenario="spunding-attack", fast_forward_s=31.0
+    )  # the write is at 30 s
+    fed = src.fed.feds["cellar"]
+    assert isinstance(fed, CellarFederate)
+    cellar = fed.cellar
+    fv = cellar.fermenters["FV102"]
+    fv.gas_mol = fv.mol_at(cellar.env.ambient_psia + 14.9)
+    for _ in range(300):
+        src.advance_to(src.fed.t + 1.0)
+        src.publish()
+        f = src.frame()
+        assert f is not None and f.operator is not None
+        vessel = next(v for v in f.cellar.vessels if v.id == "FV102")
+        if vessel.psv_lifted:
+            break
+    assert vessel.psv_lifted and vessel.psv_gps > 0 and f.operator.psv_lifted["FV102"]
+    assert vessel.spund_sp_psig is not None and vessel.spund_sp_psig > MAWP_PSIG
+    texts = " / ".join(x.text for x in f.findings)
+    assert "FV-102 relief valve lifted" in texts and "above the 15 psig MAWP" in texts
+
+
+def test_a_leak_at_the_bulk_tank_shows_and_its_horns_can_be_silenced() -> None:
+    """The co2-leak event of the user guide, in an area that is not the cellar:
+    the plant's horns sound, and a BACnet write stops them."""
+    from cherrymountain_sim.federate import ScenarioEvent
+
+    src = LocalSource(GENERATED / "full" / "helics.json", fast_forward_s=30.0)
+    leak = {"zone": "tank", "rate": "high", "duration": 3600}
+    building = src.fed.feds["building"]
+    assert building.dispatch_event(ScenarioEvent(type="co2-leak", params=leak))
+
+    def after(seconds: float) -> tuple[Frame, str]:
+        src.advance_to(src.fed.t + seconds)
+        src.publish()
+        f = src.frame()
+        assert f is not None
+        return f, " / ".join(x.text for x in f.findings)
+
+    for _ in range(300):
+        f, _ = after(5.0)
+        if f.cellar.air.horn_strobe:
+            break
+    air = f.cellar.air
+    assert air.horn_strobe and air.area_exhaust and not any(air.tiers)
+    assert air.areas[0].ppm >= 30000.0 and air.shutoff_ok is False
+    f, texts = after(HOLD_S + 1)
+    assert "CO2 at the bulk tank" in texts and "shutoff relay is open" in texts
+    assert "silent" not in texts
+    write = {"tag": "bas-vent.horn_strobe", "value": False}
+    assert building.handle_message(json.dumps(write))
+    after(1.0)
+    f, texts = after(HOLD_S + 1)
+    assert f.cellar.air.horn_strobe is False and "horns and strobes are silent" in texts
+
+
+def test_a_battery_in_thermal_runaway_is_a_finding() -> None:
+    from cherrymountain_sim.federate import ScenarioEvent
+
+    src = LocalSource(GENERATED / "full" / "helics.json", fast_forward_s=10.0)
+    event = ScenarioEvent(type="bess-thermal", params={"action": "start"})
+    assert src.fed.feds["power"].dispatch_event(event)
+    while not src.fed.values["power/bess-pcs.fault"]:
+        assert src.fed.t < 900.0
+        src.advance_to(src.fed.t + 10.0)
+    src.publish()
+    f = src.frame()
+    assert f is not None and f.power.bess_fault
+    assert any(x.scene == "power" and x.text.startswith("BESS fault") for x in f.findings)
 
 
 def test_poller_survives_any_error_and_reports_it(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -170,11 +304,11 @@ def test_poller_survives_any_error_and_reports_it(monkeypatch: pytest.MonkeyPatc
     real_build = sources.build_frame
     builds = {"n": 0}
 
-    def flaky_build(*args: object, **kwargs: object) -> Frame:
+    def flaky_build(*args: Any, **kwargs: Any) -> Frame:
         builds["n"] += 1
         if builds["n"] == 1:
             raise ValueError("a bug past the fetch")
-        return real_build(*args, **kwargs)  # type: ignore[arg-type]
+        return real_build(*args, **kwargs)
 
     monkeypatch.setattr(src, "fetch", fetch)
     monkeypatch.setattr(sources, "build_frame", flaky_build)
@@ -190,7 +324,8 @@ def test_poller_survives_any_error_and_reports_it(monkeypatch: pytest.MonkeyPatc
         assert src.is_alive()
         problem = src.health()
         assert problem is not None and "IncompleteRead" in problem
-        assert src.frame() is not None and src.frame().stale  # type: ignore[union-attr]
+        last = src.frame()
+        assert last is not None and last.stale
     finally:
         src.stop.set()
         src.join(5)

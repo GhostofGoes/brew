@@ -21,33 +21,69 @@ import importlib
 import json
 import logging
 import math
-from collections.abc import Sequence
+import os
+import signal
+import threading
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from cherrymountain_sim.carbonation import equilibrium_volumes, site_gauge_psig
-from cherrymountain_sim.cellar import LITERS_PER_BBL, Cellar, Environment, InitialState, Sensor
+from cherrymountain_sim.cellar import (
+    AUTO_CRASH_H,
+    FERMENT_F,
+    LITERS_PER_BBL,
+    Cellar,
+    Environment,
+    InitialState,
+    Sensor,
+)
 from cherrymountain_sim.crew import CellarCrew, CrewSettings
+from cherrymountain_sim.saved import Restart, SavedState
 from cherrymountain_sim.timebase import DEFAULT_COMPRESSION, TimeBase
 
 LOG: logging.Logger = logging.getLogger("cherrymountain_sim")
 PA_PER_PSI: float = 6894.757
 #: Shared cellar equipment with simple command feedback.
-SHARED_TYPES: frozenset[str] = frozenset({"hop-doser", "transfer-panel", "gas-relay"})
+SHARED_TYPES: frozenset[str] = frozenset(
+    {"hop-doser", "transfer-panel", "gas-relay", "cip-line", "transfer-route", "hop-manifold"}
+)
 #: Device types modeled as fermenters.
 FERMENTER_TYPES: frozenset[str] = frozenset({"fv-zone", "fv-vessel"})
+#: The hop port's CO2 purge valve (CEL.DH.XV01) and the dose valve (XV02).
+HOP_PURGE_CMD: str = "hopdoser.purge_valve"
+HOP_DOSE_CMD: str = "hopdoser.dose_valve"
+#: The transfer pump's remote run command (CEL.XFER.HS01).
+PUMP_RUN_CMD: str = "transfer.pump_run"
 #: The bas-vent gas-detection relay, an input from the building federate.
 CO2_RELAY_INPUT: str = "building/vent.co2_relay_ok"
+#: MCC-1 feeds the crew's transfer pump.
+MCC1_INPUT: str = "power/bus.mcc1.energized"
+#: The utilities' CIP swing panel: which vessel the CIP line is on. The cellar has
+#: contacts of its own on it (CEL.VSL.ZSnn).
+CIP_LINE_INPUTS: dict[str, str] = {
+    f"utilities/cippanel.route_{unit.lower()}": unit
+    for unit in ("FV101", "FV102", "FV103", "FV104", "BBT201", "BBT202")
+}
+#: The wash that runs through that line, and the washes verified so far.
+CIP_FLOW_INPUT: str = "utilities/cip.return_flow"
+CIP_VERIFIED_INPUT: str = "utilities/cip.verified"
 #: Cellar autopilot (no PLC): the recipe's profile by kinetic hours since pitch
 #: (§3.2, §9.4): ferment at 66 °F, free-rise to 70 °F for the diacetyl rest with
 #: the spunding valve sealed from day 4, cold crash to 34 °F from day 10.
 AUTO_REST_H: float = 96.0
-AUTO_CRASH_H: float = 240.0
 AUTO_HYST_F: float = 0.5
 AUTO_BBT_F: float = 34.0
 AUTO_CARB_VOL: float = 2.6
+#: The serving tank feeds the filler above this level, % (plc-cellar's
+#: BBT_FEED_MIN_LEVEL).
+AUTO_FEED_MIN_PCT: float = 5.0
+#: The serving tank's low-level switch, wired to the packaging line, makes at this
+#: level, %: above the one at which its outlet shuts, so a tank whose beer is used up
+#: always reads empty.
+BEER_LOW_PCT: float = 6.0
 #: Where a ``spunding-fault`` sticks a spunding valve by default, psig: twice the
 #: 15 psig MAWP, so the relief valve has to lift.
 SPUNDING_FAULT_PSIG: float = 30.0
@@ -60,6 +96,9 @@ AUTO_CARB_HEAD_MARGIN_PSI: float = 0.5
 #: 15 psig relief valve. A target whose equilibrium needs more than
 #: AUTO_CARB_HEAD_MAX_PSIA - margin is unreachable; plc-cellar alarms on it.
 AUTO_CARB_HEAD_MAX_PSIA: float = 25.6
+#: The stone closes in proportion over this much head below its limit, psi, so it
+#: settles at the flow the beer absorbs.
+AUTO_CARB_HEAD_BAND_PSI: float = 1.0
 #: Per-vessel truth outputs (``<unit>.<name>``, plant.yaml ``unit_outputs``):
 #: values no transmitter measures, for ground truth and the 3D view.
 UNIT_OUTPUTS: frozenset[str] = frozenset({"level_pct", "spund_gps", "psv_gps", "leak_gps"})
@@ -69,11 +108,27 @@ NOISE_SIGMA: dict[str, float] = {
     "pressure_psia": 0.01,
     "gravity_plato": 0.02,
 }
+#: A federate that has published nothing for three of its periods, and for at
+#: least this many federate seconds, counts as silent (Federate.silent). Every
+#: federate publishes each period, so a silent one has ended or is cut off.
+SILENT_AFTER_S: float = 10.0
+#: Exit status of a federate that failed in a running federation, that a running
+#: federation refused, or whose name the broker still holds for an earlier start.
+#: Its unit does not start it again (RestartPreventExitStatus): HELICS 3.6.1 lets
+#: nobody back in, and a start that a running federation refused also makes the
+#: broker drop the federate that had joined first.
+EXIT_NO_REJOIN: int = 3
 #: Subscription key -> (Environment field, multiplier).
 INPUT_BINDINGS: dict[str, tuple[str, float]] = {
     "utilities/glycol.supply_f": ("glycol_supply_f", 1.0),
+    "utilities/glycol.pump_psig": ("glycol_psig", 1.0),
+    "utilities/co2.supply_psig": ("co2_supply_psig", 1.0),
     "building/cellar.temp_f": ("ambient_f", 1.0),
     "weather/pressure.kpa": ("ambient_psia", 1000.0 / PA_PER_PSI),
+    "brewhouse/knockout.gpm": ("knockout_gpm", 1.0),
+    "brewhouse/knockout.wort_out_f": ("knockout_f", 1.0),
+    "brewhouse/knockout.plato": ("knockout_plato", 1.0),
+    "brewhouse/batch.active": ("brews_active", 1.0),
 }
 #: Federate name -> "module:Class" (imported lazily, see federate_class).
 FEDERATES: dict[str, str] = {
@@ -99,8 +154,8 @@ def carb_head_limit_psia(temp_sp_f: float, volumes: float, ambient_psia: float) 
 
 def carb_max_volumes(temp_sp_f: float) -> float:
     """The highest carbonation target the stone can reach at ``temp_sp_f``
-    without building past AUTO_CARB_HEAD_MAX_PSIA: plc-cellar clamps AT01.SP to
-    it (its Carbonation block's VOL_MAX)."""
+    without building past AUTO_CARB_HEAD_MAX_PSIA: plc-cellar carbonates to the
+    lower of it and AT01.SP (its Carbonation block's VOL_MAX)."""
     return equilibrium_volumes(
         temp_sp_f, AUTO_CARB_HEAD_MAX_PSIA - AUTO_CARB_HEAD_MARGIN_PSI
     )
@@ -164,6 +219,9 @@ class FederateConfig(BaseModel):
     period_s: float = 1.0
     endpoint: str
     accepted_updates: list[str]
+    #: ``"<device>.<point>"`` -> the lowest and highest value the equipment
+    #: takes: the ``range`` of the written tag in plant.yaml.
+    update_ranges: dict[str, tuple[float, float]] = Field(default_factory=dict)
     publications: list[Publication]
     subscriptions: list[Subscription] = Field(default_factory=list)
     input_defaults: dict[str, float] = Field(default_factory=dict)
@@ -182,10 +240,10 @@ class BrokerConfig(BaseModel):
 
 
 class ClockConfig(BaseModel):
-    """Simulation clock (DESIGN.md §9.4)."""
+    """Simulation clock (DESIGN.md §9.4). ``start`` has a UTC offset, which is
+    the plant's local time for the whole run; plantgen refuses one without."""
 
     start: str
-    timezone: str = "America/Denver"
     speedup: float = 1.0
 
 
@@ -265,6 +323,21 @@ class ScenarioEvent(BaseModel):
     id: str = ""
 
 
+class EventRecord(BaseModel):
+    """What a federate did with a scenario event, for the ground truth
+    (:mod:`cherrymountain_sim.groundtruth`).
+
+    The weather federate records each event the API accepted (``accepted``),
+    and the federate that owns the event records that it changed its model
+    (``applied``) or could not use the event (``dropped``).
+    """
+
+    event: ScenarioEvent
+    state: Literal["accepted", "applied", "dropped"]
+    #: The federate that owns the event.
+    target: str
+
+
 class Federate:
     """Transport-free federate: inputs, writes, events, step, publications.
 
@@ -293,8 +366,15 @@ class Federate:
     external: int
     last_write_t: float | None
     events: list[ScenarioEvent]
+    #: Event records the ground-truth writer has not taken yet.
+    event_log: list[EventRecord]
     outbox: list[tuple[str, str]]
     peers: dict[str, str]
+    #: The other federates' periods, set by build() (seconds).
+    peer_periods: dict[str, float]
+    #: Federate this one subscribes to -> :attr:`t` when a value of it last
+    #: arrived. :func:`run` keeps it; it stays empty outside HELICS.
+    heard: dict[str, float]
 
     def __init__(self, cfg: FederateConfig, clock: SimClock | None = None) -> None:
         self.cfg = cfg
@@ -309,8 +389,11 @@ class Federate:
         self.external = 0
         self.last_write_t = None
         self.events = []
+        self.event_log = []
         self.outbox = []
         self.peers = {}  # other federates' endpoints, set by build()
+        self.peer_periods = {}
+        self.heard = {}
 
     # -- inputs, writes, events --------------------------------------------------------
 
@@ -356,15 +439,27 @@ class Federate:
         """Apply a scenario event; True when applied.
 
         A bad event (a value :meth:`on_event` cannot use) is logged with its
-        traceback and dropped, so it cannot stop the federate.
+        traceback and dropped, so it cannot stop the federate. Both outcomes go
+        to the ground truth.
         """
         try:
             self.on_event(event)
         except Exception:
             LOG.exception("%s: dropping event %s %s", self.name, event.type, event.params)
+            self.log_event(event, "dropped", self.name)
             return False
         self.events.append(event)
+        self.log_event(event, "applied", self.name)
         return True
+
+    def log_event(
+        self,
+        event: ScenarioEvent,
+        state: Literal["accepted", "applied", "dropped"],
+        target: str,
+    ) -> None:
+        """Keep an :class:`EventRecord` for the ground truth."""
+        self.event_log.append(EventRecord(event=event, state=state, target=target))
 
     def write(self, tag: str, value: Any) -> None:
         """Apply one write to ``<device>.<point>``.
@@ -375,6 +470,10 @@ class Federate:
         Any other value must be a finite number or a boolean; the models read
         commands with ``float()`` and ``bool()``, so anything else would stop
         the federate at its next step instead of here.
+
+        A number outside the tag's range acts as the nearest end of it, and
+        reads back so: a register holds up to 6553.5 %, but a drive or a valve
+        does not go past 100 %.
         """
         device, _, point = tag.partition(".")
         if device not in self.devices:
@@ -384,6 +483,9 @@ class Federate:
             return
         if not isinstance(value, bool | int | float) or not math.isfinite(value):
             raise ValueError(f"{tag}: a write must be a finite number or a boolean")
+        if tag in self.cfg.update_ranges:
+            low, high = self.cfg.update_ranges[tag]
+            value = min(max(value, low), high)
         self.commands[tag] = value
         self.external += 1
         self.last_write_t = self.t
@@ -407,6 +509,18 @@ class Federate:
     def on_event(self, event: ScenarioEvent) -> None:
         """React to a scenario event (default: log it)."""
         LOG.info("%s: event %s %s", self.name, event.type, event.params)
+
+    def silent(self) -> dict[str, float]:
+        """Federates this one subscribes to that have stopped publishing, with
+        the seconds since their last value (see :data:`SILENT_AFTER_S`). HELICS
+        tells nobody: in real-time mode every other federate goes on with the
+        last values it received (DESIGN.md §15.9)."""
+        quiet = {name: self.t - last for name, last in self.heard.items()}
+        return {
+            name: age
+            for name, age in quiet.items()
+            if age > max(3.0 * self.peer_periods.get(name, 1.0), SILENT_AFTER_S)
+        }
 
     # -- time and values ---------------------------------------------------------------
 
@@ -488,12 +602,10 @@ class CellarFederate(Federate):
         if key in INPUT_BINDINGS:
             attr, scale = INPUT_BINDINGS[key]
             setattr(env, attr, value * scale)
-        elif key == "brewhouse/knockout.gpm":
-            env.knockout_gpm = value
         elif key == "packaging/beer.draw_gpm":
             env.beer_draw_gpm = value
-        elif key == CO2_RELAY_INPUT:
-            pass  # the gas-relay point reads it back from self.inputs
+        elif key in (CO2_RELAY_INPUT, MCC1_INPUT, CIP_FLOW_INPUT, CIP_VERIFIED_INPUT, *CIP_LINE_INPUTS):
+            pass  # read back from self.inputs: a contact, the crew's step, or the wash
         else:
             LOG.warning("ignoring unknown input %s", key)
 
@@ -501,12 +613,25 @@ class CellarFederate(Federate):
         """Apply a subscription value (e.g. glycol supply temperature)."""
         super().apply_input(key, value)
         self._apply(self.cellar.env, key, float(value))
+        if key in CIP_LINE_INPUTS:
+            on = self.cellar.cip_on.add if float(value) >= 0.5 else self.cellar.cip_on.discard
+            on(CIP_LINE_INPUTS[key])
+        elif key == CIP_FLOW_INPUT:
+            self.cellar.cip_flow = float(value) >= 0.5
+        elif key == CIP_VERIFIED_INPUT:
+            self.cellar.cip_verified = float(value)
 
     def on_write(self, device: str, point: str, value: Any) -> None:
         """Apply one write to ``<device>.<point>``."""
         pub = self.devices[device]
         if pub.device_type == "bbt":
             self.cellar.bbts[pub.unit or ""].write(point, value)
+            return
+        if pub.device_type == "transfer-route" and point == "permit":
+            self.cellar.permit = bool(value)
+            return
+        if pub.device_type == "fv-inlet" and point == "valve":
+            self.cellar.fermenters[pub.zone or ""].inlet_open = bool(value)
             return
         if pub.device_type in SHARED_TYPES:
             return  # recorded in self.commands; point_value reads it back
@@ -521,7 +646,7 @@ class CellarFederate(Federate):
             raise KeyError(f"no writable point {device}.{point}")
 
     def on_event(self, event: ScenarioEvent) -> None:
-        """``co2-release``: a leak at a fermenter (DESIGN.md §15.6).
+        """``co2-release``: a leak at a fermenter or bright tank (DESIGN.md §15.6).
         ``spunding-fault``: a fermenter's spunding valve sticks at ``psig``
         (``action: fail``, the default) or is freed (``action: clear``)."""
         super().on_event(event)
@@ -534,7 +659,9 @@ class CellarFederate(Federate):
                 psig = float(event.params.get("psig", SPUNDING_FAULT_PSIG))
                 fv.spund_fault_psia = self.cellar.env.ambient_psia + psig
         if event.type == "co2-release":
-            unit = str(event.params.get("fv", "FV-102")).replace("-", "")
+            unit = str(event.params.get("fv", "FV-102")).replace("-", "").upper()
+            if unit not in self.cellar.fermenters and unit not in self.cellar.bbts:
+                raise KeyError(f"no vessel {unit}")
             rate = event.params.get("rate", "high")
             gps = {"low": 2.0, "medium": 10.0, "high": 40.0}.get(str(rate), None)
             gps = float(rate) if gps is None else gps
@@ -550,18 +677,29 @@ class CellarFederate(Federate):
     def advance(self, wall_dt_s: float) -> None:
         """Advance the cellar model (the autopilot first, while it drives). The
         crew's hand work goes on whoever drives (crew.py)."""
+        self.cellar.built_in = self.autopilot
         if self.autopilot:
             self._autopilot()
-        self.crew.step(self.t)
+        self.crew.step(self.t, self.input(MCC1_INPUT, 1.0) >= 0.5)
+        self.cellar.hop_purge = bool(self.commands.get(HOP_PURGE_CMD, False))
+        self.cellar.hop_dose = bool(self.commands.get(HOP_DOSE_CMD, False))
+        self.cellar.hop_to = {
+            unit
+            for unit in self.cellar.fermenters
+            if self.commands.get(f"hopmanifold.{unit.lower()}", False)
+        }
         self.cellar.step(wall_dt_s)
 
     def _autopilot(self) -> None:
         """What plc-cellar does, for runs without a PLC (DESIGN.md 9.6): glycol
         zones on/off around the recipe's setpoint for the fermentation stage,
-        spunding sealed from the diacetyl rest, bright tanks held at 34 °F, and
-        carbonation toward 2.6 vol, stopped while the CO2 relay is open (§6.7)
+        spunding sealed from the diacetyl rest, bright tanks held at 34 °F, the
+        serving tank's outlet open while it holds beer, and carbonation toward
+        2.6 vol, stopped while the CO2 relay is open (§6.7)
         and while the head is above :func:`carb_head_limit_psia` (so neither
-        the high-pressure alarm nor the relief valve trips in normal running)."""
+        the high-pressure alarm nor the relief valve trips in normal running).
+        The knockout inlets and the transfer permissive are the cellar model's
+        own while :attr:`Cellar.built_in` is set."""
         ambient = self.cellar.env.ambient_psia
         for fv in self.cellar.fermenters.values():
             if not fv.filled:
@@ -569,7 +707,7 @@ class CellarFederate(Federate):
                     fv.set_valve(zone, False)
                 continue
             age = fv.age_h
-            target = 66.0 if age < AUTO_REST_H else (70.0 if age < AUTO_CRASH_H else 34.0)
+            target = FERMENT_F if age < AUTO_REST_H else (70.0 if age < AUTO_CRASH_H else 34.0)
             for zone in ("side", "cone"):
                 temp = fv.zone_temp_f(zone)
                 if temp >= target + AUTO_HYST_F:
@@ -578,7 +716,9 @@ class CellarFederate(Federate):
                     fv.set_valve(zone, False)
             fv.spund_sp_psia = ambient + (12.0 if age >= AUTO_REST_H else 1.0)
         relay_ok = self.input(CO2_RELAY_INPUT, 0.0) >= 0.5
-        for bbt in self.cellar.bbts.values():
+        for unit, bbt in self.cellar.bbts.items():
+            serving = unit == self.crew.settings.serving
+            bbt.write("outlet_valve", serving and bbt.level_pct > AUTO_FEED_MIN_PCT)
             temp = float(bbt.read("temp_f"))
             if temp >= AUTO_BBT_F + AUTO_HYST_F:
                 bbt.write("valve", True)
@@ -587,8 +727,9 @@ class CellarFederate(Federate):
             target = min(AUTO_CARB_VOL, carb_max_volumes(AUTO_BBT_F))
             short = target - float(bbt.read("co2_vol"))
             head_limit = carb_head_limit_psia(AUTO_BBT_F, target, ambient)
-            stone = relay_ok and float(bbt.read("pressure_psia")) < head_limit
-            bbt.write("co2_valve_pct", min(max(short * 200.0, 0.0), 100.0) if stone else 0.0)
+            head_room = head_limit - float(bbt.read("pressure_psia"))
+            stone_pct = min(short * 200.0, head_room / AUTO_CARB_HEAD_BAND_PSI * 100.0)
+            bbt.write("co2_valve_pct", min(max(stone_pct, 0.0), 100.0) if relay_ok else 0.0)
 
     def output_value(self, name: str) -> Value:
         """Federate outputs: CO2 vented, glycol load, CO2 drawn, and the
@@ -601,6 +742,11 @@ class CellarFederate(Federate):
             return self.cellar.co2_draw_slpm
         if name == "beer.supply_psia":
             return self.cellar.beer_supply_psia
+        if name == "beer.tank_empty":
+            serving = self.crew.serving
+            return float(serving is not None and serving.level_pct <= BEER_LOW_PCT)
+        if name == "knockout.path_open":
+            return float(self.cellar.wort_path)
         unit, _, field = name.partition(".")
         if field in UNIT_OUTPUTS:
             return self._unit_output(unit.upper(), field)
@@ -632,6 +778,11 @@ class CellarFederate(Federate):
             # A relief valve's lift switch (DESIGN.md §6.3), in the PSV unit;
             # the device's zone names the vessel the valve sits on.
             return self.cellar.psv(pub.zone or "").open
+        if pub.device_type == "fv-inlet":
+            fv = self.cellar.fermenters[pub.zone or ""]
+            # The crew turns the key at the vessel when it is cleaned, and back when
+            # they empty it.
+            return fv.clean if point == "cleaned" else fv.inlet_open
         if pub.device_type in SHARED_TYPES:
             return self._shared(pub.device or "", point)
         if pub.device_type == "bbt":
@@ -661,16 +812,26 @@ class CellarFederate(Federate):
         return max(noisy, 0.0)  # registers are unsigned
 
     def _shared(self, device: str, point: str) -> Value:
-        """Dry-hop doser, transfer panel, and gas relay: commands and feedback.
+        """Dry-hop doser, transfer panel, CIP line, and gas relay: commands and
+        feedback.
 
         The hop port is closed unless a dose is in progress. The transfer
-        route is verified while the crew has the swing panel on a transfer, the
-        pump runs when the crew runs it in Hand or its run command is written,
-        and the flow is what the transfer in progress moves: a pump that runs
-        with no route open moves nothing.
+        route is verified while the crew has the swing panel on a transfer, and
+        the flow is what the transfer in progress moves. The pump runs when the
+        crew runs it in Hand or its run command is written, and either way only
+        with the permissive relay in its starter closed.
         """
         cmd = self.commands
+        cellar = self.cellar
+        end, _, unit = point.partition("_")
+        if end in ("from", "to"):  # a proximity switch of the transfer panel
+            route = cellar.transfer
+            return route is not None and unit.upper() == (route.src if end == "from" else route.dst)
+        if point.endswith("_clear"):  # energized while the CIP line is off the vessel
+            return point.removesuffix("_clear").upper() not in cellar.cip_on
         match point:
+            case "permit":
+                return cellar.permitted
             case "co2_ok":
                 # The bas-vent relay contact, hardwired into rio-cellar
                 # (DESIGN.md §6.7): healthy only while the building federate
@@ -681,22 +842,27 @@ class CellarFederate(Federate):
             case "route_ok":
                 return self.crew.route_set
             case "pump_running":
-                return self.crew.pumping or bool(cmd.get(f"{device}.pump_run", False))
+                remote = bool(cmd.get(PUMP_RUN_CMD, False)) and self.crew.powered
+                return self.crew.pumping or (remote and cellar.permitted)
             case "flow_gpm":
                 return self.cellar.transfer_gpm
         return bool(cmd.get(f"{device}.{point}", False))
 
     def truth(self) -> dict[str, Any]:
-        """Published values plus each fermenter's kinetic state."""
+        """Published values, each fermenter's kinetic state, and the vessels'
+        temperatures and pressures without the noise of the published ones."""
         doc = super().truth()
         doc["sim_hours"] = self.cellar.sim_hours
         doc["fermenters"] = {
             unit: {
                 "gravity_plato": fv.gravity_plato,
-                "abv": fv.cfg.wort.abv(fv.state.ethanol) if fv.state else 0.0,
+                "abv": fv.wort.abv_by_gravity(fv.gravity_plato) if fv.state else 0.0,
                 "diacetyl": fv.state.diacetyl if fv.state else 0.0,
                 "co2_generated_g": fv.co2_generated_g,
                 "level_pct": fv.level_pct,
+                "temp_side_f": fv.zone_temp_f("side"),
+                "temp_cone_f": fv.zone_temp_f("cone"),
+                "pressure_psia": fv.pressure_psia,
             }
             for unit, fv in self.cellar.fermenters.items()
         }
@@ -705,6 +871,8 @@ class CellarFederate(Federate):
                 "level_pct": bbt.level_pct,
                 "co2_vol": bbt.co2_vol,
                 "on_line": bbt.outlet_open and bbt.liquid_l > 0,
+                "temp_f": bbt.read("temp_f"),
+                "pressure_psia": bbt.read("pressure_psia"),
             }
             for unit, bbt in self.cellar.bbts.items()
         }
@@ -734,8 +902,52 @@ def federate_class(name: str) -> type[Federate]:
 def build(hcfg: HelicsConfig, name: str) -> Federate:
     """Instantiate the named federate from a helics.json config."""
     fed = federate_class(name)(hcfg.federates[name], SimClock.of(hcfg.clock))
-    fed.peers = {n: f.endpoint for n, f in hcfg.federates.items() if n != name}
+    others = {n: f for n, f in hcfg.federates.items() if n != name}
+    fed.peers = {n: f.endpoint for n, f in others.items()}
+    fed.peer_periods = {n: f.period_s for n, f in others.items()}
     return fed
+
+
+class NoRejoinError(RuntimeError):
+    """This federate has no place in the federation any more."""
+
+
+def _publish(
+    h: Any, pubs: Mapping[str, tuple[Any, Publication]], values: Mapping[str, Value]
+) -> None:
+    """Publish every value (:meth:`Federate.values`) through HELICS."""
+    for key, (pub, spec) in pubs.items():
+        value = values[key]
+        if spec.type == "boolean":
+            h.helicsPublicationPublishBoolean(pub, bool(value))
+        elif spec.type == "string":
+            h.helicsPublicationPublishString(pub, str(value))
+        else:
+            h.helicsPublicationPublishDouble(pub, float(value))
+
+
+def resume(logic: Federate, saved: SavedState) -> Federate:
+    """The federate as it was when the federation before this one ended, or ``logic``,
+    a new one, when nothing was saved or the white cell asked for a fresh plant. In
+    every federation but the first it notes the restart for the ground truth."""
+    restart = saved.restart
+    logic, when = saved.load(logic)
+    if when:
+        LOG.info("%s goes on at %s, saved %s", logic.name, logic.now.isoformat(), when)
+    if when or restart.federation > 1:
+        params = {
+            "federation": restart.federation,
+            "reason": restart.reason,
+            "resumed": bool(when),
+            "saved": when,
+        }
+        event = ScenarioEvent(
+            type="federation-restart",
+            params=params,
+            id=f"federation-{restart.federation}",
+        )
+        logic.log_event(event, "applied", logic.name)
+    return logic
 
 
 def run(
@@ -743,8 +955,16 @@ def run(
     name: str = "cellar",
     broker_address: str | None = None,
     duration_s: float | None = None,
+    realtime: bool = True,
+    state_dir: Path | None = None,
 ) -> None:
-    """Run a federate under HELICS (real-time mode) until end time."""
+    """Run a federate under HELICS until end time or SIGTERM: one federate
+    second per wall second, or as fast as the federation allows when
+    ``realtime`` is false (a soak test). With ``state_dir`` it goes on from the state
+    saved there. SIGUSR1 says that the federation is over: it saves its state and ends
+    without a goodbye, which a broken federation answers after 20 s or never. Raises
+    :class:`NoRejoinError` when another try cannot help, and any other error when it
+    can."""
     import helics as h  # noqa: PLC0415 - optional dependency, imported lazily
 
     from cherrymountain_sim.groundtruth import TruthWriter  # noqa: PLC0415
@@ -752,6 +972,11 @@ def run(
     hcfg = HelicsConfig.load(config)
     fcfg = hcfg.federates[name]
     logic = build(hcfg, name)
+    saved = None
+    if state_dir is not None:
+        restart = Restart.model_validate_json(os.environ.get("CM_FEDERATION") or "{}")
+        saved = SavedState(state_dir, name, restart)
+        logic = resume(logic, saved)
     start_api = getattr(logic, "start_api", None)
     if start_api is not None and logic.cfg.sim.get("event_api", True):
         start_api(hcfg.variant)
@@ -765,10 +990,20 @@ def run(
     h.helicsFederateInfoSetTimeProperty(
         fi, h.HELICS_PROPERTY_TIME_PERIOD, fcfg.period_s
     )
-    h.helicsFederateInfoSetFlagOption(fi, h.HELICS_FLAG_REALTIME, True)
-    h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LAG, 1.0)
-    h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LEAD, 1.0)
-    fed = h.helicsCreateCombinationFederate(name, fi)
+    if realtime:
+        h.helicsFederateInfoSetFlagOption(fi, h.HELICS_FLAG_REALTIME, True)
+        h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LAG, 1.0)
+        h.helicsFederateInfoSetTimeProperty(fi, h.HELICS_PROPERTY_TIME_RT_LEAD, 1.0)
+    try:
+        fed = h.helicsCreateCombinationFederate(name, fi)
+    except h.HelicsException as exc:
+        if "already in initialization mode" in str(exc):
+            raise NoRejoinError(f"the running federation refused {name}") from exc
+        if "duplicate federate name" in str(exc):
+            # It had joined and then died while the federation formed. The broker
+            # keeps its place for good, so the federation cannot form any more.
+            raise NoRejoinError(f"the broker still waits for an earlier {name}") from exc
+        raise
 
     pubs = {
         p.key: (
@@ -784,14 +1019,27 @@ def run(
         for s in fcfg.subscriptions
     }
     ep = h.helicsFederateRegisterGlobalEndpoint(fed, fcfg.endpoint, "")
+    # The initial state goes out before the first step. Until the first value arrives, a
+    # subscriber has nothing to serve to the controllers: HELICS reads true for a boolean
+    # and -1e49 for a number.
+    h.helicsFederateEnterInitializingMode(fed)
+    _publish(h, pubs, logic.values())
     h.helicsFederateEnterExecutingMode(fed)
+    # Only now, because Python runs a handler between two bytecodes: a federate
+    # that still waits for the others inside the call above has to die at once.
+    stop, over = threading.Event(), threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGUSR1, lambda *_: over.set())
     LOG.info("%s federate executing: %d pubs, %d subs", name, len(pubs), len(subs))
+    logic.heard = dict.fromkeys((key.partition("/")[0] for key in subs), logic.t)
+    close_api = getattr(getattr(logic, "api", None), "close", lambda: None)
     t = 0.0
     try:
-        while t < end:
+        while t < end and not stop.is_set() and not over.is_set():
             t = h.helicsFederateRequestTime(fed, t + fcfg.period_s)
             for key, (sub, spec) in subs.items():
                 if h.helicsInputIsUpdated(sub):
+                    logic.heard[key.partition("/")[0]] = logic.t
                     if spec.type == "boolean":
                         logic.apply_input(key, h.helicsInputGetBoolean(sub))
                     elif spec.type == "string":
@@ -808,21 +1056,32 @@ def run(
             for dest, payload in logic.outbox:
                 h.helicsEndpointSendBytesTo(ep, payload.encode(), dest)
             logic.outbox.clear()
-            for pub, spec in pubs.values():
-                value = typed(spec, logic.value(spec))
-                if spec.type == "boolean":
-                    h.helicsPublicationPublishBoolean(pub, bool(value))
-                elif spec.type == "string":
-                    h.helicsPublicationPublishString(pub, str(value))
-                else:
-                    h.helicsPublicationPublishDouble(pub, float(value))
-            truth.record(logic)
+            values = logic.values()
+            _publish(h, pubs, values)
+            due = saved is not None and saved.due(logic)
+            truth.record(logic, values)
+            if saved is not None and due:
+                saved.save(logic)
+        # No event may come in after the save, which has those that no step took.
+        close_api()
+        if saved is not None:
+            saved.save(logic)
+        if over.is_set():
+            LOG.info("%s: the federation is over", name)
+            truth.close()
+            logging.shutdown()
+            os._exit(0)
+    except Exception as exc:
+        raise NoRejoinError(f"{name} failed in the running federation") from exc
     finally:
+        # HELICS first: until this federate has left, the others wait out the
+        # real-time lag at every step.
+        try:
+            h.helicsFederateDisconnect(fed)
+        except h.HelicsException as exc:
+            LOG.warning("%s: no clean disconnect: %s", name, exc)
         truth.close()
-        close_api = getattr(getattr(logic, "api", None), "close", None)
-        if close_api is not None:
-            close_api()
-        h.helicsFederateDisconnect(fed)
+        close_api()
         h.helicsFederateFree(fed)
         h.helicsCloseLibrary()
 
@@ -834,8 +1093,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--federate", default="cellar", choices=sorted(FEDERATES))
     ap.add_argument("--broker-address", help="override the broker address")
     ap.add_argument("--duration", type=float, help="stop after this many seconds")
+    ap.add_argument(
+        "--no-realtime",
+        dest="realtime",
+        action="store_false",
+        help="run as fast as the federation allows (every federate needs it)",
+    )
+    ap.add_argument(
+        "--state-dir", type=Path, help="save the state here, and go on from it"
+    )
     ap.add_argument("--log-level", default="INFO")
     args = ap.parse_args(argv)
     logging.basicConfig(level=args.log_level, format="%(asctime)s %(name)s %(message)s")
-    run(args.config, args.federate, args.broker_address, args.duration)
+    try:
+        run(
+            args.config,
+            args.federate,
+            args.broker_address,
+            args.duration,
+            args.realtime,
+            args.state_dir,
+        )
+    except NoRejoinError:
+        LOG.exception("only a restart of the whole federation helps (DESIGN.md 15.9)")
+        return EXIT_NO_REJOIN
     return 0

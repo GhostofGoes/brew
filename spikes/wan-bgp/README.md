@@ -416,7 +416,9 @@ is the backup tunnel, over Tumbleweed. A host sits behind each edge.
 
   `vyos_sketch.py` writes the commands from the model of the lab. Before the
   job builds phenix, it applies the patch for the `ci-e2e-minimega` branch of
-  the fork to phenix.
+  the fork to phenix. The patch files are records of these runs. They fit that
+  branch at `afbcba7`, and they do not apply to its commits of December 2026.
+  The branch of the pull request has the same change on a newer `main`.
 - Since run 43, the routing is a `bgp` block. The same pull request fills the
   `bgp` block of the `vrouter` app for VyOS, and the job applies
   [vrouter-bgp.ci-e2e-minimega.patch](patches/vrouter-bgp.ci-e2e-minimega.patch).
@@ -440,9 +442,10 @@ is the backup tunnel, over Tumbleweed. A host sits behind each edge.
 
 ### Steps
 
-Run the workflow by hand with `spikes` set to `wan-bgp-vyos`. A push to
-`main` that touches `spikes/` also runs the workflow, with the
-other spikes. Each job uploads `evidence-wan-bgp-vyos-<tunnel>`.
+Run the workflow by hand with `spikes` set to `wan-bgp-vyos`, and with
+`phenix-ref` set to `afbcba70f488e222f0236114d162bbb526051784`. That is the
+commit of the fork that the patch fits. A push does not run this spike. Each job
+uploads `evidence-wan-bgp-vyos-<tunnel>`.
 
 What a run checks, in order: phenix rendered each list after its own
 configuration and before the commit. Each router committed its list at first
