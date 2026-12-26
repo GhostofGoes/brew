@@ -36,7 +36,12 @@ def test_wan_yaml_equals_the_spikes_model() -> None:
     # `default_requires` is the generator's own: the spike's ISPs have no condition.
     ours = [r.model_dump(exclude={"default_requires"}) for r in model.ROUTERS]
     assert ours == [r.model_dump() for r in spike.ROUTERS]
-    assert [link.model_dump() for link in model.LINKS] == [link.model_dump() for link in spike.LINKS]
+    links = [link.model_dump() for link in spike.LINKS]
+    # The one difference: the utility's router comes to this link later, and a /30 has room for two.
+    (office,) = [link for link in links if (link["a"], link["b"]) == ("shadecast", "fr-fw-edge")]
+    assert office["net"] == "203.0.113.0/30"
+    office["net"] = "203.0.113.0/29"
+    assert [link.model_dump() for link in model.LINKS] == links
     # The spike's LANs have no VLAN: it names its own.
     assert [lan.model_dump(exclude={"vlan", "vlan_id"}) for lan in model.LANS] == [
         lan.model_dump() for lan in spike.LANS

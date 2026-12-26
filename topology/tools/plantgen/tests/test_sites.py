@@ -152,6 +152,16 @@ def _swap_uplinks(doc: dict[str, Any]) -> None:
     _site(doc, "ep")["uplinks"].reverse()
 
 
+def _wrong_mask(code: str) -> Callable[[dict[str, Any]], None]:
+    """The address that wan.yaml gives the first uplink, with another prefix length."""
+
+    def change(doc: dict[str, Any]) -> None:
+        uplink = _site(doc, code)["uplinks"][0]
+        uplink["address"] = uplink["address"].split("/")[0] + "/28"
+
+    return change
+
+
 def _outside_block(doc: dict[str, Any]) -> None:
     _site(doc, "ep")["cells"]["plc-power"]["subnet"] = "10.60.46.0/24"
 
@@ -184,6 +194,10 @@ def _cell_of_absent_plc(doc: dict[str, Any]) -> None:
         ),
         (_no_shift, "give a move a shift"),
         (_swap_uplinks, "wan.yaml gives ep-fw-edge"),
+        (_wrong_mask("fr"), "wan.yaml gives fr-fw-edge .*203.0.113.2/29"),
+        (_wrong_mask("ep"), "wan.yaml gives ep-fw-edge .*198.18.101.10/30"),
+        (_wrong_mask("cs"), "wan.yaml gives cs-fw-edge .*198.18.103.2/30"),
+        (_wrong_mask("fc"), "wan.yaml gives fc-fw-edge .*203.0.113.10/30"),
         (_outside_block, "is in no block that wan.yaml gives ep-fw-edge"),
         (_wrong_lan, "wan.yaml puts its host on FC-PLANT"),
         (lambda doc: _site(doc, "cs").update(color="red"), "sites.yaml"),

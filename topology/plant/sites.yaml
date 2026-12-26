@@ -30,7 +30,8 @@
 # cells:       by a PLC: a control network of its own for that PLC's cell.
 # time_server: the host that the site's clocks follow.
 # uplinks:     the ISP and the edge's address on each access link, the primary
-#              first. wan/wan.yaml has the same links.
+#              first. wan/wan.yaml has the same links, with the same addresses
+#              and prefix lengths.
 # sensor:      whether the site has a network sensor of its own.
 # staff:       the company's own staff with a named account on the site's jump
 #              host (PLANS.md 4.6). `account` is a role and not a person. Each

@@ -86,7 +86,8 @@ class Move(_Entry):
 
 
 class Uplink(_Entry):
-    """One access link of a site: the ISP, and the edge's address on the link."""
+    """One access link of a site: the ISP, and the edge's address on the link,
+    with the link's prefix length."""
 
     isp: str
     address: str
@@ -341,12 +342,13 @@ def _fits_wan(site: SiteSpec, plant: PlantFile, wan: dict[str, Any]) -> None:
     links = [link for link in wan["links"] if edge in (link["a"], link["b"])]
     theirs = []
     for link in links:
-        hosts = list(ipaddress.ip_network(link["net"]).hosts())
+        net = ipaddress.ip_network(link["net"])
+        hosts = list(net.hosts())
         isp, address = (
             (link["b"], hosts[0]) if link["a"] == edge else (link["a"], hosts[1])
         )
-        theirs.append((isp, str(address)))
-    ours = [(uplink.isp, uplink.address.split("/")[0]) for uplink in site.uplinks]
+        theirs.append((isp, f"{address}/{net.prefixlen}"))
+    ours = [(uplink.isp, uplink.address) for uplink in site.uplinks]
     if ours != theirs:
         raise PlantError(
             f"{where}: its uplinks are {ours}, and wan.yaml gives {edge} {theirs}"
@@ -375,8 +377,8 @@ def uplink_links(site: SiteSpec, wan: dict[str, Any]) -> list[tuple[str, str]]:
     Both are the WAN generator's, because the ISP's router is on the same
     link. It names a link `WAN-<a>-<b>` in capitals, with the short names of
     the link's two routers in the order of wan.yaml (tools/wangen,
-    `link_vlan`), and the link's network is `net` there. The prefix length of
-    the address in sites.yaml is not used.
+    `link_vlan`), and the link's network is `net` there. `_fits_wan` makes
+    sure that the address in sites.yaml has the same prefix length.
     """
     short = {router["name"]: router["short"] for router in wan["routers"]}
     edge = site.host(EDGE)

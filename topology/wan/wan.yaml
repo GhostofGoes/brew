@@ -4,7 +4,10 @@
 # `vrouter` configuration list of every router.
 #
 # The values are those of the model that the wan-bgp spike ran
-# (spikes/wan-bgp). A test compares the two.
+# (spikes/wan-bgp), apart from one network: the link from `shadecast` to
+# `fr-fw-edge` is a /29 here and a /30 in the spike. The /29 has room for the
+# utility's router, which is not in this file yet (PLANS.md, section 3). A
+# test compares the two.
 #
 # routers:  one VyOS router each. `asn` is its BGP AS. `originates` lists the
 #           prefixes that it announces to the internet. A site edge with
@@ -149,7 +152,7 @@ links:
   relation: customer
 - a: shadecast
   b: fr-fw-edge
-  net: 203.0.113.0/30
+  net: 203.0.113.0/29
   relation: customer
   customer_prefixes:
   - 198.18.105.0/24
