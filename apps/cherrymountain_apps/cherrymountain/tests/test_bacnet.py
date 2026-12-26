@@ -27,7 +27,12 @@ from cherrymountain_apps.cherrymountain.app import CherryMountain
 from cherrymountain_apps.cherrymountain.metadata import RioHost
 from cherrymountain_apps.cherrymountain.render import Context
 from cherrymountain_apps.cherrymountain.sources import SourceError
-from cherrymountain_apps.cherrymountain.tests.conftest import ROOT, RunApp, node
+from cherrymountain_apps.cherrymountain.tests.conftest import (
+    ROOT,
+    RunApp,
+    node,
+    on_stdin,
+)
 from cherrymountain_apps.cherrymountain.tests.test_full import ctx, full  # noqa: F401 - fixtures
 
 sys.path.insert(0, str(ROOT / "phenix-injects" / "otsim"))
@@ -60,7 +65,7 @@ class Chain:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, exp: dict[str, Any]) -> None:
         def stage(cls: Any, name: str, doc: dict[str, Any]) -> dict[str, Any]:
-            monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(doc)))
+            monkeypatch.setattr("sys.stdin", io.StringIO(on_stdin(doc)))
             app: Any = cls(name, "pre-start", False)
             app.pre_start()
             return dict(json.loads(app.experiment.to_json()))
@@ -115,7 +120,9 @@ def test_bacnet_controllers_get_the_io_and_bacnet_modules(chain: Chain) -> None:
 def test_the_io_element_is_what_the_ot_sim_app_renders_for_a_modbus_device(chain: Chain) -> None:
     """The subscriptions and the endpoint come out as the ot-sim app's own
     code gives them for the same infrastructure device, and the federate
-    settings equal those of a device the ot-sim app rendered."""
+    settings equal those of a device the ot-sim app rendered. The order, which
+    means nothing to ot-sim, is that of plant.yaml here, and that of phenix's keys
+    there."""
     otsim: dict[str, Any] = app_named(chain.cherrymountain, "ot-sim")
     mappings: dict[str, Any] = otsim["metadata"]["infrastructures"]
     reference: ET.Element = element(config_of(chain.otsim, "rio-cellar"), "io")
@@ -131,14 +138,14 @@ def test_the_io_element_is_what_the_ot_sim_app_renders_for_a_modbus_device(chain
         ours: ET.Element = element(config_of(chain.cherrymountain, host), "io")
 
         def subscriptions(io_element: ET.Element) -> list[tuple[str | None, ...]]:
-            return [
-                (s.findtext("key"), s.findtext("tag"), s.findtext("type"))
+            return sorted(
+                (s.findtext("key", ""), s.findtext("tag"), s.findtext("type"))
                 for s in io_element.findall("subscription")
-            ]
+            )
 
-        def endpoints(io_element: ET.Element) -> dict[str | None, list[tuple[str | None, str | None]]]:
+        def endpoints(io_element: ET.Element) -> dict[str | None, list[tuple[str, str | None]]]:
             return {
-                e.get("name"): [(t.get("key"), t.text) for t in e.findall("tag")]
+                e.get("name"): sorted((t.get("key", ""), t.text) for t in e.findall("tag"))
                 for e in io_element.findall("endpoint")
             }
 

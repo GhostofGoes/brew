@@ -279,7 +279,7 @@ loads:
   - { name: otracks, federate: building, bus: ep1, rated_kw: 2, default_kw: 2, desc: OT and network racks }
 
 # ot-sim infrastructure device types (`infrastructures: brewery:` in the
-# phenix ot-sim app). Point order is register order: the app numbers
+# phenix ot-sim app). Point order is register order: plantgen numbers
 # registers in device order, then point order, so do not reorder casually.
 device_types:
   fv-zone:

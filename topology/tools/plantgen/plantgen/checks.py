@@ -453,7 +453,9 @@ def ntp_hosts(plant: Plant, alloc: Allocation) -> list[str]:
 
 
 def otsim_agrees(plant: Plant, alloc: Allocation, files: dict[str, str]) -> list[str]:
-    """Replay the phenix ot-sim app's numbering on the rendered app block."""
+    """The ot-sim app counts the points of the rendered app block, in the order in which
+    the block has them, as the map does. The ci slice test runs it that way. phenix
+    changes the order of the points, and the ``cherrymountain`` app corrects that."""
     app = yaml.safe_load(files["phenix/ot-sim.yaml"])
     infra = app["metadata"]["infrastructures"][app["metadata"]["infrastructure"]]
     expected = {
@@ -468,8 +470,8 @@ def otsim_agrees(plant: Plant, alloc: Allocation, files: dict[str, str]) -> list
     for host in app["hosts"]:
         counters = dict(OTSIM_BASE)
         if "bacnet" in host["metadata"]:
-            # The proposed module numbers objects like the app numbers
-            # registers: from 1 per object type, device order, point order.
+            # Objects are numbered as registers are: from 1 per object type,
+            # device order, point order.
             instances: dict[str, int] = defaultdict(lambda: 1)
             for dev in host["metadata"]["bacnet"]["devices"]:
                 name = dev["name"].split("/")[-1]

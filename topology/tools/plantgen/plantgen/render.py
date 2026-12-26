@@ -1151,13 +1151,13 @@ DNP3_KIND: dict[str, str] = {
 
 
 def dnp3_doc(plant: Plant, alloc: Allocation, fep: Host) -> dict[str, Any]:
-    """DNP3 points an ot-sim FEP serves, numbered the way the phenix app does.
+    """DNP3 points an ot-sim FEP serves.
 
-    The phenix app numbers every register of the upstream devices, in upstream order
-    then device and point order, from 0 per kind (ai, ao, bi, bo). An output that the
-    FEP does not write (``written_by``) belongs to the PLC: it keeps its number and is
-    left out, and the ``cherrymountain`` app takes it out of the FEP's ot-sim config,
-    so no DNP3 command can operate it (DESIGN.md §7.5).
+    Every register of the upstream devices has a number, in upstream order then device
+    and point order, from 0 per kind (ai, ao, bi, bo). An output that the FEP does not
+    write (``written_by``) belongs to the PLC: it keeps its number and is left out. The
+    ``cherrymountain`` app takes it out of the FEP's ot-sim config, so no DNP3 command
+    can operate it (DESIGN.md §7.5), and puts these numbers on the others.
     """
     counters = dict.fromkeys(DNP3_KIND.values(), 0)
     points = []

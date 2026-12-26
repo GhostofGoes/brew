@@ -684,8 +684,10 @@ def test_full_a_dnp3_device_that_does_not_fit_the_map_stops_the_start(
     ctx: Context, tmp_path: Path, host: str, station: str
 ) -> None:
     """The start fails rather than give the utility points that nobody chose: without the
-    ot-sim app's config.xml, with a point missing in it, and with a point under another
-    number than in plantgen's map (DESIGN.md 7.5, 12.3)."""
+    ot-sim app's config.xml, and with a point missing in it. A point under another number
+    gets the one of plantgen's map (DESIGN.md 7.5, 12.3)."""
+    import xml.etree.ElementTree as ET
+
     from cherrymountain_apps.cherrymountain.metadata import RioHost
 
     md = ctx.hosts[host]
@@ -699,7 +701,7 @@ def test_full_a_dnp3_device_that_does_not_fit_the_map_stops_the_start(
     for shown, fits in (
         (points, True),
         ([p for p in points if p is not enable], False),
-        ([p | {"index": 3} if p is enable else p for p in points], False),
+        ([p | {"index": 3} if p is enable else p for p in points], True),
     ):
         listed = "".join(
             '<{0} type="{1}"><address>{2}</address><tag>{3}</tag></{0}>'.format(*kinds[p["kind"]], p["index"], p["tag"])
@@ -707,7 +709,10 @@ def test_full_a_dnp3_device_that_does_not_fit_the_map_stops_the_start(
         )
         rendered.write_text(f"<ot-sim><dnp3><{station}>{listed}</{station}></dnp3></ot-sim>")
         if fits:
-            assert render.render_otsim(ctx, host, md, str(rendered))
+            injections = render.render_otsim(ctx, host, md, str(rendered))
+            (config,) = [i.src for i in injections if i.dst == render.OTSIM_CONFIG]
+            found = {e.findtext("tag"): e.findtext("address") for e in ET.parse(config).getroot().iter("output")}
+            assert found["pv-inverter.enable"] == str(enable["index"])
             continue
         with pytest.raises(SourceError, match=r"pv-inverter\.enable"):
             render.render_otsim(ctx, host, md, str(rendered))

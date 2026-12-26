@@ -1648,7 +1648,46 @@ def add_member(config_xml: str, coordinator: str) -> str:
     return ET.tostring(root, encoding="unicode") + "\n"
 
 
-# ------------------------------------------------------------ ot-sim DNP3 point map
+# ------------------------------------------------------------ ot-sim addresses
+
+
+def otsim_registers(ctx: Context) -> dict[str, tuple[str, int]]:
+    """ot-sim tag -> the register space and number that plantgen gave it, which are
+    those that the PLCs poll (``modbus_master.json``)."""
+    points: dict[str, str] = {
+        t["name"]: f"{t['device']}.{t['point']}"
+        for t in ctx.sources.generated_json("tags.json")["tags"]
+        if t.get("device")
+    }
+    return {
+        points[r["tag"]]: (r["rio_space"], r["otsim_register"])
+        for r in ctx.sources.generated_json("registers.json")["registers"]
+        if r["otsim_register"] is not None
+    }
+
+
+def number_registers(config_xml: str, registers: dict[str, tuple[str, int]]) -> str:
+    """config.xml with the numbers of ``registers`` on its Modbus registers.
+
+    The ot-sim app counts the points of a device in the order of the scenario's keys.
+    phenix hands it the keys in alphabetical order, and plantgen counted in the order
+    of plant.yaml, so without this a PLC reads another point than it asks for.
+    Idempotent."""
+    root: ET.Element = ET.fromstring(config_xml)
+    moved: bool = False
+    for register in root.iterfind("modbus/register"):
+        tag: str = register.findtext("tag", "")
+        space, number = registers.get(tag, (None, 0))
+        address: ET.Element | None = register.find("address")
+        if address is None or space != register.get("type"):
+            raise SourceError(f"the ot-sim app has {tag} as {register.get('type')}, and registers.json as {space}")
+        moved |= address.text != str(number)
+        address.text = str(number)
+    if not moved:
+        return config_xml
+    ET.indent(root)
+    return ET.tostring(root, encoding="unicode") + "\n"
+
 
 #: The ot-sim element and type of a DNP3 point -> its kind in ``dnp3/<fep>.json``.
 DNP3_KINDS: Final[dict[tuple[str, str | None], str]] = {
@@ -1672,26 +1711,29 @@ def dnp3_feps(ctx: Context, hostname: str) -> list[str]:
 
 
 def keep_mapped_points(config_xml: str, points: list[dict[str, Any]]) -> str:
-    """config.xml with only ``points`` (of plantgen's ``dnp3/<fep>.json``).
+    """config.xml with only ``points`` (of plantgen's ``dnp3/<fep>.json``), under the
+    index that they have there.
 
     The ot-sim app gives a front-end processor every register of the devices it
     polls. The ones that are not in the map go from its DNP3 outstation (or from
     the master that polls it), so no command reaches them, and from its Modbus
-    clients, which write a register only when they have it. The others keep their
-    index and their address. Idempotent."""
+    clients, which write a register only when they have it. The app counts the points
+    as it counts registers (:func:`number_registers`). Idempotent."""
     root: ET.Element = ET.fromstring(config_xml)
-    mapped: set[tuple[str, str, int]] = {(p["tag"], p["kind"], int(p["index"])) for p in points}
-    tags: set[str] = {tag for tag, _, _ in mapped}
-    kept: set[tuple[str, str, int]] = set()
+    mapped: dict[tuple[str, str], int] = {(p["tag"], p["kind"]): p["index"] for p in points}
+    tags: set[str] = {tag for tag, _ in mapped}
+    kept: set[tuple[str, str]] = set()
     for station in [*root.iter("outstation"), *root.iter("master")]:
         for point in [e for e in station if e.tag in ("input", "output")]:
-            tag: str = point.findtext("tag", "")
-            if tag in tags:
-                kept.add((tag, DNP3_KINDS[point.tag, point.get("type")], int(point.findtext("address", ""))))
+            key: tuple[str, str] = (point.findtext("tag", ""), DNP3_KINDS[point.tag, point.get("type")])
+            address: ET.Element | None = point.find("address")
+            if key in mapped and address is not None:
+                address.text = str(mapped[key])
+                kept.add(key)
             else:
                 station.remove(point)
-    if kept != mapped:
-        raise SourceError(f"the ot-sim app numbers these DNP3 points otherwise: {sorted(kept ^ mapped)}")
+    if kept != mapped.keys():
+        raise SourceError(f"the ot-sim app has no such DNP3 points: {sorted(mapped.keys() - kept)}")
     for client in root.findall("modbus[@mode='client']"):
         for register in [r for r in client.findall("register") if r.findtext("tag") not in tags]:
             client.remove(register)
@@ -1701,9 +1743,10 @@ def keep_mapped_points(config_xml: str, points: list[dict[str, Any]]) -> str:
 
 def render_otsim(ctx: Context, hostname: str, md: RioHost, rendered: str | None) -> list[Injection]:
     """What this app changes on an ot-sim device because the ot-sim app cannot
-    render it: the member process of the I/O module, the telnet module, for a BACnet
-    controller the I/O and BACnet modules, and for the DER gateway and its DNP3 master
-    the utility's points only. ``rendered`` is the config.xml the ot-sim app injected."""
+    render it: plantgen's register numbers, the member process of the I/O module, the
+    telnet module, for a BACnet controller the I/O and BACnet modules, and for the DER
+    gateway and its DNP3 master the utility's points only. ``rendered`` is the
+    config.xml the ot-sim app injected."""
     bacnet: bool = bacnet_endpoint(ctx, hostname) is not None
     feps: list[str] = dnp3_feps(ctx, hostname)
     if rendered is None:
@@ -1722,6 +1765,10 @@ def render_otsim(ctx: Context, hostname: str, md: RioHost, rendered: str | None)
     text: str = Path(rendered).read_text(encoding="utf-8")
     added: list[str] = []
     injects: list[Injection] = []
+    numbered: str = number_registers(text, otsim_registers(ctx))
+    if numbered != text:
+        text = numbered
+        added.append("plantgen's register numbers")
     if feps:
         points = [p for fep in feps for p in ctx.sources.generated_json("dnp3", f"{fep}.json")["points"]]
         text = keep_mapped_points(text, points)

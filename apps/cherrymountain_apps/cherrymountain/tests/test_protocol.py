@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 import yaml
 
-from cherrymountain_apps.cherrymountain.tests.conftest import app_block
+from cherrymountain_apps.cherrymountain.tests.conftest import app_block, on_stdin
 from cherrymountain_apps.cherrymountain.validation import Problem, parse
 
 README: Path = Path(__file__).parents[1] / "README.md"
@@ -27,7 +27,7 @@ def run_cli(
     env = {**os.environ, "PHENIX_LOG_FILE": "stderr", "PHENIX_LOG_LEVEL": "INFO"}
     return subprocess.run(
         [sys.executable, "-m", "cherrymountain_apps.cherrymountain", stage, *args],
-        input=json.dumps(experiment),
+        input=on_stdin(experiment),
         capture_output=True,
         text=True,
         env=env,

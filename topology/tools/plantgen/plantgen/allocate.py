@@ -2,9 +2,12 @@
 
 Conventions (one source, four views of each tag):
 
-- **ot-sim (RIO).** The phenix ot-sim app numbers registers itself, in host
-  device order then device-type point order, from coil 1, discrete input
-  10001, input register 30001, and holding register 40001. ot-sim keys its
+- **ot-sim (RIO).** Registers are numbered in host device order, then
+  device-type point order, from coil 1, discrete input 10001, input register
+  30001, and holding register 40001. The phenix ot-sim app has no setting for a
+  number and counts the points itself, in the order in which phenix hands them
+  to it (alphabetical), so the ``cherrymountain`` app puts these numbers into its
+  config. ot-sim keys its
   register table by that literal number and compares it with the raw PDU
   address, so a client reads input register "30001" with FC4 at PDU
   address 30001 (not 30000, not 0).
@@ -31,8 +34,7 @@ Conventions (one source, four views of each tag):
   into ``%IX``, so ``modbus_master`` never overwrites it. It takes the next word
   after the RIO's input registers, or the next bit after its discrete inputs.
 - **BACnet.** Objects are numbered from 1 per object type, in host device
-  order then point order (the same rule the phenix app applies to Modbus
-  registers), and addressed in FUXA as ``<type number>-<instance>`` with
+  order then point order (the same rule as for Modbus registers), and addressed in FUXA as ``<type number>-<instance>`` with
   ``memaddress`` set to the remote device instance.
 """
 
@@ -367,7 +369,7 @@ def allocate(plant: Plant) -> Allocation:
     alloc = Allocation()
     bound = {(t.device.name, t.point): t for t in plant.tags if t.device}
 
-    # 1. ot-sim literal registers, replicating the phenix app's numbering.
+    # 1. ot-sim literal registers, in device order, then point order.
     modbus_rios = {d.rio for d in plant.devices if d.protocol == "modbus"}
     for rio in sorted(modbus_rios, key=_order(plant)):
         counters = dict(OTSIM_BASE)
