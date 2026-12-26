@@ -1308,7 +1308,7 @@ Before you start, make sure that the phenix host has these items:
    | The BGP sessions | `vtysh -c 'show bgp ipv4 unicast summary'` |
    | The IPsec tunnels | `sudo swanctl --list-sas` |
    | The default routes of a site, one for each uplink | `ip -4 route show default` |
-   | The packets that the source filter of the head office dropped | `sudo journalctl -k \| grep ipv4-FWD-filter` |
+   | The packets that a filter of an edge dropped. Rules 100 to 104 are the source filter of the head office. Rule 399 is the filter on the ISP links | `sudo journalctl -k \| grep -e ipv4-FWD-filter -e ipv4-INP-filter` |
 
 To change the WAN, edit `topology/wan/wan.yaml`, run `python -m wangen` in
 `tools/wangen`, and apply the workflow again. `vpn.kind` selects route-based
