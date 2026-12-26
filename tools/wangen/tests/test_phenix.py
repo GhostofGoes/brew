@@ -49,7 +49,7 @@ def test_both_ends_of_a_vlan_share_a_subnet_and_no_address_is_used_twice() -> No
     addresses: list[str] = []
     for node in nodes().values():
         for interface in node["network"]["interfaces"]:
-            network = ipaddress.ip_interface(f"{interface['address']}/{interface['mask']}").network
+            network = ipaddress.IPv4Interface(f"{interface['address']}/{interface['mask']}").network
             by_vlan.setdefault(interface["vlan"], set()).add(network)
             addresses.append(interface["address"])
     assert all(len(networks) == 1 for networks in by_vlan.values()), by_vlan

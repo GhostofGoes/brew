@@ -406,7 +406,7 @@ def test_the_zone_file_has_every_address_of_every_node(
 def _context(text: str, specs: dict[str, sites.SiteSpec]) -> injects.Context:
     return injects.Context(
         site=specs["fc"],
-        plant=None,  # type: ignore[arg-type]
+        plant=None,  # ty: ignore[invalid-argument-type]
         nodes=[],
         path="some/file.sh",
         targets=["fc-fw-edge"],
@@ -720,7 +720,7 @@ def test_the_roster_of_a_site_lists_its_staff_with_placeholders_that_do_not_chan
     # Another site with the same account gets other placeholders.
     other = injects.Context(
         site=specs["ep"].model_copy(update={"code": "cs"}),
-        plant=None,  # type: ignore[arg-type]
+        plant=None,  # ty: ignore[invalid-argument-type]
         nodes=[],
         path=injects.STAFF_ENV,
         targets=[],

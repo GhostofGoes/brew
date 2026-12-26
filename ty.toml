@@ -16,6 +16,7 @@ root = [
     "tools/ci",
     "tools/lint",
     "tools/netcheck",
+    "tools/wangen",
     "topology/tools/plantgen",
     "topology/fuxa",
     "topology/phenix-injects/bbmd",
@@ -27,6 +28,9 @@ root = [
     "topology/phenix-injects/wireguard",
     "plc/common",
     "plc/plc-cellar",
+    # Tests compare what these two spikes ran with the values that came from them.
+    "spikes/site-profiles",
+    "spikes/wan-bgp",
     # Two tests import from the conftest.py of the first one and from st_engine.py of the
     # second one. The first one has to stay first: both have a conftest.py.
     "tools/netcheck/tests",

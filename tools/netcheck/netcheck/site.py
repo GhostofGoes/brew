@@ -302,17 +302,17 @@ def source_address(derived: Site, lan: str) -> str:
     site with a DMZ has no leg there, and an address that the edge does not
     have cannot be the source of its packets."""
     edge = next(node for node in derived.reference.nodes if node.name == derived.edge)
-    want = ipaddress.ip_network(lan)
+    want = ipaddress.IPv4Network(lan)
     legs: dict[str, ipaddress.IPv4Network] = {
-        nic.ip: ipaddress.ip_network(f"{nic.ip}/{nic.mask}", strict=False) for nic in edge.nics
+        nic.ip: ipaddress.IPv4Network(f"{nic.ip}/{nic.mask}", strict=False) for nic in edge.nics
     }
     for address, network in legs.items():
         if want.subnet_of(network):
             return address
     for route in edge.routes:
-        if want.subnet_of(ipaddress.ip_network(route.destination)):
+        if want.subnet_of(ipaddress.IPv4Network(route.destination)):
             for address, network in legs.items():
-                if ipaddress.ip_address(route.next) in network:
+                if ipaddress.IPv4Address(route.next) in network:
                     return address
     raise SiteError(
         f"site {derived.code}: {derived.edge} has no leg on {lan} (the LAN of wan/wan.yaml) "
