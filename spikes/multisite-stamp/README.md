@@ -26,8 +26,8 @@ plant, because it changes the names and addresses under that place.
 
 - Python 3.12 or later with `pyyaml` and `pydantic`.
 - For the schema check: `check-jsonschema` 0.38.0 on `PATH`, and the `schemas/`
-  directory of a sceptre-phenix checkout at the commit that `prek.toml` pins
-  (`6cc94b2`).
+  directory of a sceptre-phenix checkout at `6cc94b2`, the commit of the run
+  below.
 
 ## Steps
 

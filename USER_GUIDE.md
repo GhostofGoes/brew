@@ -1329,6 +1329,14 @@ docker exec -it phenix phenix experiment scorch cherrymountain-wan --run 0
 | 2 | `isp-loses-transit` | The transit carrier drops each packet on its link to ShadeCast. ShadeCast takes its default route back from the head office. During this fault, the run does not ask the sites for the internet. Fort Collins keeps the default route through ShadeCast, because the gateway still answers |
 | 3 | `head-office-restart` | The edge of the head office restarts. After eight minutes, it must have both default routes, and each site host must reach the head office |
 
+A run repairs its fault itself, also when it fails or when you cancel it. If
+phenix itself stopped during one of the runs 0 to 2, or if the page of the run
+shows that its cleanup failed, run the cleanup stage alone:
+
+```shell
+docker exec -it phenix phenix experiment scorch cherrymountain-wan --run 0 --cleanup
+```
+
 ### How the fleet is planned to start
 
 None of this works yet. This section tells you what a start will need.
