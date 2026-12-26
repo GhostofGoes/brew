@@ -18,6 +18,11 @@
 This section is the authoritative status of the range. The README and the
 user guide point here; when they disagree with it, this section is right.
 
+This document describes one site, in the variants `full`, `lite`, and `ci`. A
+multi-site variant, with four breweries and a head office, is in progress. Its plan,
+its decisions, and its state are in [multisite/PLANS.md](multisite/PLANS.md), and
+[§15.3](#153-topology-modules-and-variants) says where its files are.
+
 **Nothing has run on a phenix host or in a VM yet.** Every part is built, and
 tested as far as it can be without one. The `ci` variant (the cellar slice,
 five VMs) is the furthest along: its integration test runs ot-sim, the OpenPLC
@@ -301,6 +306,36 @@ its IBU target at 5,200 ft.
 | IBU / SRM | International Bitterness Units / Standard Reference Method (color). |
 | bbl / hL | US beer barrel (31 gal) / hectoliter (100 L); 1 bbl ≈ 1.173 hL. |
 | TTB | The US Alcohol and Tobacco Tax and Trade Bureau, which sets federal excise and recordkeeping rules for brewers. |
+
+**Abbreviations** that this document uses and does not explain where they stand:
+
+| Abbreviation | Meaning |
+|---|---|
+| ABV | Alcohol by volume |
+| BMS, PCS | Battery management system, and power conversion system: the inverter of the battery |
+| BOD, TSS | Biochemical oxygen demand and total suspended solids, two measures of wastewater |
+| CGA | Compressed Gas Association |
+| CGMP | Current good manufacturing practice |
+| COLA | Certificate of label approval, from TTB |
+| COP | Coefficient of performance: the heat that a chiller or heat pump moves for each unit of electricity |
+| DER, DERMS | Distributed energy resource (the PV array, the battery, the generator), and the utility's system that manages them |
+| EHS | Extremely hazardous substance |
+| EUI | Energy use intensity: a building's energy in a year for each square foot |
+| GHS | Globally Harmonized System, for the labels of chemicals |
+| IDLH | Immediately dangerous to life or health |
+| KPI | Key performance indicator |
+| MAWP | Maximum allowable working pressure |
+| MCC, MSB | Motor control center, and main switchboard |
+| OEE | Overall equipment effectiveness |
+| OEM | Original equipment manufacturer: the maker of a machine |
+| OSI | Open Source Initiative |
+| POTW | Publicly owned treatment works: the public sewage plant |
+| PSM, RMP | Process safety management (OSHA), and risk management program (EPA) |
+| REL | Recommended exposure limit (NIOSH) |
+| SIU | Significant industrial user of a public sewer |
+| SOC | Security operations center |
+| TOU | Time of use, a tariff whose price depends on the hour |
+| TPQ | Threshold planning quantity |
 
 ## 5. How real breweries are automated
 
@@ -4564,6 +4599,8 @@ phenix host, and each branch maps to one experiment, so the full variant's
 experiment is `cherrymountain-brewery`. Each other variant applies with its own branch:
 - `-b cherrymountain-lite -c phenix-lite.yml`
 - `-b cherrymountain-ci -c phenix-ci.yml`
+- `-b cherrymountain-site-<code> -c phenix-site-<code>.yml`, one site of the fleet
+- `-b cherrymountain-wan -c phenix-wan.yml`, the fleet's WAN with no plant
 
 Every file in `topology/phenix-configs/` is stored on each apply. So configs have
 fixed, variant-specific names (for example `cherrymountain-core`,
@@ -4575,12 +4612,14 @@ apply.
 brew/
 ├── README.md
 ├── USER_GUIDE.md                   # how to build, start, check, and run the range on your own host
-├── docs/                           # DESIGN.md, FUTURE_WORK.md, plc-secure-coding-review.md, and examples/ (screenshots and the scripts that capture them)
+├── docs/                           # DESIGN.md, FUTURE_WORK.md, plc-secure-coding-review.md, multisite/ (the plan of the fleet), and examples/ (screenshots and the scripts that capture them)
 ├── topology/                       # the topology directory: /phenix/topologies/cherrymountain-brewery on a phenix host
 │   ├── phenix.yml                  # Workflow: full variant (topology/scenario cherrymountain-full)
 │   ├── phenix-lite.yml             # Workflow: lite (apply with -b cherrymountain-lite -c phenix-lite.yml)
 │   ├── phenix-ci.yml               # Workflow: CI slice (apply with -b cherrymountain-ci -c phenix-ci.yml)
-│   ├── topology/phenix-configs/
+│   ├── phenix-site-<code>.yml      # Workflow: one site of the fleet, fr, ep, cs, or fc (generated)
+│   ├── phenix-wan.yml              # Workflow: the fleet's WAN alone (generated)
+│   ├── phenix-configs/
 │   │   ├── topology-full.yml           # cherrymountain-full: includeTopologies core + soc + remote-access
 │   │   ├── topology-core.yml           # cherrymountain-core
 │   │   ├── topology-soc.yml            # cherrymountain-soc
@@ -4589,14 +4628,19 @@ brew/
 │   │   ├── topology-ci.yml             # cherrymountain-ci (flat CTRL VLAN)
 │   │   ├── scenario-full.yml
 │   │   ├── scenario-lite.yml
-│   │   └── scenario-ci.yml
-│   ├── topology/phenix-injects/             # -> /phenix/injects/${BRANCH_NAME}
+│   │   ├── scenario-ci.yml
+│   │   ├── {topology,scenario}-site-<code>.yml  # a site of the fleet (generated)
+│   │   └── {topology,scenario}-wan.yml          # the fleet's WAN (generated)
+│   ├── phenix-injects/             # -> /phenix/injects/${BRANCH_NAME}
 │   │   ├── bbmd/  brand/  desktop/  docker/  ews/  fuxa/  grafana/  guacamole/  inet-traffic/
-│   │   └── malcolm/  openplc/  ot-svc/  otsim/  sim/  vrouter/  wazuh/  wireguard/
+│   │   ├── malcolm/  openplc/  ot-svc/  otsim/  sensor/  sim/  vrouter/  wazuh/  wireguard/
+│   │   └── fleet/<code>/               # a site's own copies of the files that hold names or addresses (sync.py)
 │   ├── plant/plant.yaml            # tag database (single source of truth)
-│   ├── plant/generated/{ci,full,lite}/ # plantgen output (committed, checked current)
+│   ├── plant/sites.yaml            # the four sites of the fleet, each as its differences from plant.yaml
+│   ├── plant/generated/{ci,full,lite}/ # plantgen output (committed, checked current); a site's is in fleet/<code>/
+│   ├── wan/wan.yaml                # the fleet's mock internet and VPN (source of the wan variant)
 │   ├── tools/plantgen/             # offline generator; the cherrymountain app imports it
-│   ├── fuxa/                       # FUXA project builder (build_project.py) and the scada-fuxa and bas-fuxa projects it writes
+│   ├── fuxa/                       # FUXA project builder (build_project.py) and the scada-fuxa and bas-fuxa projects it writes; a site's are in fleet/<code>/
 │   └── recipes/fire-of-the-phenix.json # BeerJSON
 ├── images/                         # Image configs (cm-*.yml) and README; the Images workflow builds them, or phenix image build
 ├── apps/                           # cherrymountain_apps: the cherrymountain phenix app (with its script, systemd, and template files, which include the historian and federate units), the plantevent SCORCH component, simctl.py
@@ -4604,14 +4648,15 @@ brew/
 ├── viz/                            # cherrymountain_viz: cm-viz, the white cell's 3D view, and its tests
 ├── plc/<plc>/                      # the five PLC programs in Structured Text; plc/plc-cellar/ also builds the ci ZIP (topology/phenix-injects/openplc/plc-cellar.zip, LFS)
 ├── plc/common/                     # builds the full and lite ZIPs of all five PLCs (topology/phenix-injects/openplc/<variant>/, LFS)
-├── sync.py                         # embeds plantgen blocks in the scenarios, copies generated files into topology/phenix-injects/
+├── sync.py                         # embeds plantgen blocks in the scenarios, writes the scenarios of the sites, copies generated files into topology/phenix-injects/
 ├── tools/netcheck/                 # static check of the IP plan and conduit matrix
+├── tools/wangen/                   # writes the wan variant from topology/wan/wan.yaml
 ├── tools/lint/                     # image-script and systemd-unit lint helpers (run by prek)
 ├── tools/ci/                       # scripts of the Images workflow
 ├── tools/arm64/                    # builds an image config for an arm64 phenix host (§15.7)
 ├── tests/{integration,soc,bacnet,otsim,brand}/ # CI-slice and render checks; SOC detection, Wazuh, vendor-access, and WireGuard tests; the tests of ot-sim's BACnet and I/O modules; the brand on each screen
 ├── brand/                          # the brewery's mark, colors, and wallpaper (§15.11)
-├── spikes/                         # spike kits (bacnet, bbmd, fuxa, malcolm, otsim-noble, serial, vyos-ipsec, autotunnel, thehive) and their CI images (ci); openplc-v4 and viz3d are retired
+├── spikes/                         # spike kits (bacnet, bbmd, fuxa, malcolm, otsim-noble, serial, vyos-ipsec, autotunnel, thehive), those of the fleet (wan-bgp, multisite-stamp, site-profiles, site-brokers), and their CI images (ci); openplc-v4 and viz3d are retired
 └── .yamllint-block-style.yml       # block-style rule for phenix YAML
 ```
 
@@ -4641,7 +4686,9 @@ spec:
 Each variant has its own bridge (`cherrymtn`, `cherrymtn-lite`,
 `cherrymtn-ci`), because phenix refuses a second stored experiment on the same
 non-default bridge. Only one variant can **run** at a time: they pin the same
-VLAN IDs, and minimega refuses the second.
+VLAN IDs, and minimega refuses the second. Each site of the fleet and the `wan`
+variant also have a bridge of their own (`cherrymtn-fr`, `cherrymtn-wan`), and
+the fleet's VLAN IDs, which go from 100 to 599.
 
 Scenarios carry `metadata.annotations.topology`, which workflow requires.
 `fromScenario` checks that a referenced scenario's annotation *contains*
@@ -4732,6 +4779,19 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     `sync:begin` and `sync:end` markers, and adds the hand-written checks of
     `topology/plant/soh/<variant>.yaml` to `soh`. `mirror` and `wireguard` are
     absent from lite.
+- **The fleet.** The multi-site variant has five experiments more, and their files are
+  generated whole, so none of the above applies to them.
+  - A site (`fr`, `ep`, `cs`, or `fc`) alone. plantgen writes its workflow and its
+    topology from `topology/plant/sites.yaml`, which holds each site as its differences
+    from `plant.yaml` ([plantgen](../topology/tools/plantgen/README.md#sites)).
+    `sync.py` writes its scenario, with the firewall rules that `netcheck` derives
+    from [§10.3](#103-conduit-matrix-default-deny-stateful-logged).
+  - `wan`: the mock internet, and the edge routers with the VPN between them.
+    `tools/wangen` writes it from `topology/wan/wan.yaml`
+    ([README](../tools/wangen/README.md)).
+
+  The `fleet` workflow, which puts the four sites and the WAN in one experiment, is
+  not written ([future work](FUTURE_WORK.md#a-fleet-of-four-breweries-and-a-head-office)).
 - **Boot order.** Builder device order is boot order, and `delay: c2`
   enforces readiness:
   1. firewalls and routers
@@ -5029,6 +5089,7 @@ the simulation does not run.
 | `cm-guacamole` | noble minbase | Docker + the guacd, guacamole, postgres, and nginx images saved in the image (loaded into Docker at first boot), recording directory, Wazuh agent. TOTP and recording are in the stock guacamole image | |
 | `cm-svc` | noble minbase | chrony, dnsmasq, rsyslog, Wazuh agent, and BACpypes3 in a venv for the BBMD service (the topology injects `cm_bbmd.py` and `cm-bbmd.service`, on ot-svc and bas-bbmd only) | |
 | `cm-malcolm` | noble minbase, 64G | Docker + the 22 pinned Malcolm images saved in the image (loaded at first boot), Malcolm's checkout, openvswitch, the host settings of Malcolm's installer, and a Wazuh agent. The topology injects the rest: the provisioning script, which runs Malcolm's configurator on the profile's settings file and does the four upload-pipeline setup steps, and the capture unit, which adds the capture flow ([§14](#14-blue-team-monitoring)) | Largest image |
+| `cm-sensor` | noble minbase, 32G | The capture half of `cm-malcolm`: Docker with the Malcolm images that a sensor needs, Malcolm's checkout, openvswitch, and a Wazuh agent. It has no OpenSearch and no dashboards. The topology injects its first boot | The network sensor of a site of the fleet that has no SOC. It forwards to the Malcolm of `fr` ([images/README.md](../images/README.md#cm-sensor)). No other variant uses it |
 | `cm-wazuh` | noble minbase, 32G | Wazuh all-in-one (manager, indexer, dashboard), offline install | |
 | `cm-wireguard` | noble minbase | Derived from `renewables/wind/plant/phenix-images/wireguard.yml` of sceptre-phenix-topologies (focal), rebased on noble, plus chrony and a Wazuh agent. IP forwarding is not on in the image: the startup hook turns it on once the nftables policy has loaded ([§13](#13-vendor-remote-access)) | dmz-vpn |
 | `kali-purple` | upstream (`sandialabs/sceptre-phenix-images`), kali-rolling mingui, 80G | Kali Purple (XFCE with the purple theme and menu), Suricata, Wireshark, Docker, PEAT, and parseus with its offline bundle of container images | soc-purple. Not built from a config in this repository: `make kali-purple-bundle && make kali-purple PARSEUS_OFFLINE=1` in the images repository at its release **v2026.12.03**, cloned under `/phenix`, which the phenix container sees (the Makefile injects miniccc). From v2026.12.10 on, the recipe adds Malcolm, which the range already has: the image is then 160G and parseus answers on port 8443. Without `PARSEUS_OFFLINE` parseus's first-boot install needs the internet |
@@ -5663,9 +5724,10 @@ Grafana's own logo.
 
 | Item | Where | Purpose |
 |---|---|---|
-| `phenix-app-cherrymountain` | `apps/` (Python `AppBase`, `pyproject.toml`; Dockerfile `FROM` the image that the fork's branch `brew` publishes, pinned by digest; the `PHENIX_IMAGE` build argument names another base). Built, every stage but phenix's post-launch, where it has nothing to do | **configure:** validate `plant.yaml` against the topology; emit `sohProfile`s. **pre-start:** render and inject the OpenPLC `opcua` and `s7comm` plugin configs (derived from the compiled program's debug map; plantgen supplies the Modbus ones) and boot scripts, the FUXA project and `mysettings.json`, Telegraf/Grafana/Mosquitto/InfluxDB provisioning, HELICS federate configs for sim nodes, HMI kiosk URLs and the kiosks' sign-in (the operator password, to the HMI hosts only), Guacamole connections, Wazuh enrollment, the FUXA operator password and the Malcolm and Wazuh web passwords, nftables MGMT policy, and for the ot-sim devices what the `ot-sim` app cannot render: plantgen's register numbers, the telnet module, and the I/O and BACnet modules (with the `helics/federate` annotation) of the BAS controllers. **post-start/running:** verify provisioning; write plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`); neither stage fails the experiment, and a host once seen provisioned is not asked again. **cleanup:** export the FUXA alarm history, DAQ data, and an InfluxDB backup to the Files directory |
-| `phenix-scorch-component-plantevent` | `apps/` | Drives the sim-ctl event API from SCORCH (batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure or its dead battery, refrigerant leak, BESS thermal), through the autotunnel forward of sim-ctl:8081. The host port is random, so the component looks it up with `cc tunnel list` at each stage, and opens a tunnel itself when none exists ([§15.3](#153-topology-modules-and-variants)). Built |
-| `plantgen` | `topology/tools/plantgen/` | Offline generator, built. Inputs: `plant.yaml` and the topology. It writes the `ci`, `full`, and `lite` outputs: scenario `ot-sim` metadata (analog points with `data-type: uint16`, or `int16` where signed), register maps for all three addressing conventions, the OpenPLC `modbus_master.json` and `modbus_slave.json` (with an explicit `buffer_mapping`), FUXA tag lists for both FUXA hosts, explicit HELICS pub/sub lists and the `helics` app block, the `ntp` host list, the `soh` block, the `cherrymountain` app block, the `bacnet/<host>.json` object tables, the `dnp3/<fep>.json` point map, WireGuard key pairs and tunnel addresses (deterministic X25519 keys from a seed, checked against the RFC 7748 vectors), and SCORCH `pcap` VM/interface lists. Outputs are committed, and CI checks they are current (`cm-plantgen-tests`, `cm-sync-check`) |
+| `phenix-app-cherrymountain` | `apps/` (Python `AppBase`, `pyproject.toml`; Dockerfile `FROM` the upstream release `phenix:v2026.12.02` by default, pinned by digest; the `PHENIX_IMAGE` build argument names the locally built fork image instead, since the image that the fork publishes has upstream's phenix-apps). Built, every stage but phenix's post-launch, where it has nothing to do | **configure:** validate `plant.yaml` against the topology; emit `sohProfile`s. **pre-start:** render and inject the OpenPLC `opcua` and `s7comm` plugin configs (derived from the compiled program's debug map; plantgen supplies the Modbus ones) and boot scripts, the FUXA project and `mysettings.json`, Telegraf/Grafana/Mosquitto/InfluxDB provisioning, HELICS federate configs for sim nodes, HMI kiosk URLs and the kiosks' sign-in (the operator password, to the HMI hosts only), Guacamole connections, Wazuh enrollment, the FUXA operator password and the Malcolm and Wazuh web passwords, nftables MGMT policy, and for the ot-sim devices what the `ot-sim` app cannot render: the telnet module, and the I/O and BACnet modules (with the `helics/federate` annotation) of the BAS controllers. **post-start/running:** set `df_default=false` on the mirror's GRE ports ([§14](#14-blue-team-monitoring)); verify provisioning; write plant KPIs (batches, bottles, kWh/bbl, demand) to `status.apps.cherrymountain`. The scenario runs the running stage every five minutes (`runPeriodically`); neither stage fails the experiment, and a host once seen provisioned is not asked again. **cleanup:** export the FUXA alarm history, DAQ data, and an InfluxDB backup to the Files directory |
+| `phenix-scorch-component-plantevent` | `apps/` | Drives the sim-ctl event API from SCORCH (batch, outage, genset exercise, chiller fault, CO₂ release, jam, weather step, CIP panel, CO₂ leak, gas-detection failure or its dead battery, refrigerant leak, BESS thermal), through the autotunnel forward of sim-ctl:8081. The host port is random and phenix's forwards API does not report it, so the component looks it up with `cc tunnel list` at each stage, and opens a tunnel itself when none exists ([§15.3](#153-topology-modules-and-variants)). Built |
+| `phenix-scorch-component-undo` | `apps/` | In a run's `cleanup` stage, clears the `qos` impairments and ends the `pcap` captures that the run's `start` list set, for a run that was canceled ([§15.6](#156-scorch-pipelines)). It goes when the two components of phenix-apps do this themselves. Built |
+| `plantgen` | `topology/tools/plantgen/` | Offline generator, built. Inputs: `plant.yaml` and the topology. It writes the `ci`, `full`, and `lite` outputs: scenario `ot-sim` metadata (analog points with `data-type: uint16`, or `int16` where signed), register maps for all three addressing conventions, the OpenPLC `modbus_master.json` and `modbus_slave.json` (with an explicit `buffer_mapping`), FUXA tag lists for both FUXA hosts, explicit HELICS pub/sub lists and the `helics` app block, the `ntp` host list, the `soh` block, the `cherrymountain` app block, the `bacnet/<host>.json` object tables, the `dnp3/<fep>.json` point map, WireGuard key pairs and tunnel addresses (deterministic X25519 keys from a seed, checked against the RFC 7748 vectors), and SCORCH `pcap` VM/interface lists. Outputs are committed, and CI checks they are current (`cm-plantgen-tests`, `cm-sync-check`). From `sites.yaml` it also writes the outputs, the topology, and the workflow of each site of the fleet ([README](../topology/tools/plantgen/README.md#sites)) |
 | `cherrymountain_sim` | `sim/` | Process, power, building, and weather federates plus the event API, built ([§9](#9-simulation-and-co-simulation), [§9.6](#96-implementation-status-and-validation)), tested in CI (`cm-sim-tests`) |
 | `cm-viz` | `viz/` | The white cell's 3D view of ground truth: a Python bridge from the sim-ctl snapshot to a read-only WebSocket, and a three.js page with three scenes and an SVG fallback ([§15.10](#1510-white-cell-3d-view-cm-viz)); tested in CI (`cm-viz-tests`) and in headless Chromium (`-m browser`) |
 | **FUXA batch engine** (`batch_engine.js`) | `topology/fuxa/` (a FUXA server script, embedded by `build_project.py`; [README](../topology/fuxa/README.md#the-brewhouse-batch-engine)) | Sequences plc-brewhouse's ISA-88 phases from the BeerJSON recipe, with a Batch view, and takes brew requests from the view or the brewhouse panel ([§12.2](#122-fuxa-two-instances)). Built; run in a real FUXA server against a stand-in PLC, not yet against OpenPLC |
@@ -5674,8 +5736,9 @@ Grafana's own logo.
 | BBMD service (`cm-bbmd`) | `topology/phenix-injects/bbmd/` (BACpypes3) | A small BACpypes3 BBMD with a configurable BDT and listen prefix, run as `cm-bbmd.service` on ot-svc (`/0` prefix) and bas-bbmd. Based on the `bbmd` spike's `bbmd.py`. Its settings are static topology injects, not rendered by the app. Built; not yet run under systemd |
 | phenix `vrouter` app limitations (upstream) | `sandialabs/sceptre-phenix` | Found while building the network, and open in the range's phenix too. (1) The rendered rulesets filter only the `forward` chain, so traffic to a router's own address (IKE, SSH, NTP, syslog) is never filtered. (2) Rules have no `log` field, so `cm-vyos-config.sh` turns on `default-log`. (3) netem `loss` is an integer percent (the design wants 0.1 %, the files use 1). (4) Rules have no IPsec policy match (`ipsec match-ipsec-in`), so a rule for traffic that should arrive only through a tunnel also passes a spoofed plaintext packet; `cm-vyos-config.sh` adds it to the utility DNP3 rule. The fork's unmerged branch `feat-vrouter-config-list` lets a scenario give the vrouter app VyOS commands of its own, which could replace the script |
 | phenix PR #130 follow-up (upstream) | `sandialabs/sceptre-phenix` (PR 130, `activeshadow:serial-app`) | Reconnect the host `socat` when a VM is redeployed (after `vm kill` it exits and is never restarted), lower the `-d -d -d -d` log volume (4.4 MB per 5 minutes), and see whether a restarted VM registers its C2 client with a newer minimega: up to release 3.4.0, minimega did not dial the guest agent again for a new QEMU of the same VM (fixed in `7b0d0d4`, 2026-12-19, #1872). That is the likely cause of what the spike saw, and it is not proved. The design stays on the current serial app until then ([§15.2](#152-apps)) |
-| `sync.py` and `netcheck` | `sync.py`, `tools/netcheck/` | `sync.py` embeds plantgen's app blocks in the scenarios, copies generated files into `topology/phenix-injects/`, and checks them (LFS-pointer aware). `netcheck` traces every §10.3 conduit and default drop statically ([§17](#17-testing-and-validation)). Built |
-| Repository lint hooks | `tools/lint/` | prek hooks that run `systemd-analyze` on units and shellcheck on shell embedded in image YAML ([§17](#17-testing-and-validation)) |
+| `sync.py` and `netcheck` | `sync.py`, `tools/netcheck/` | `sync.py` embeds plantgen's app blocks in the scenarios, copies generated files into `topology/phenix-injects/`, and checks them (LFS-pointer aware). `netcheck` traces every §10.3 conduit and default drop statically ([§17](#17-testing-and-validation)). For a site of the fleet, `sync.py` writes the whole scenario and the site's copies of the injected files, and `netcheck` derives the site's rules from the same matrix and checks them. Built |
+| `wangen` | `tools/wangen/` ([README](../tools/wangen/README.md)) | Offline generator of the fleet's WAN. It writes the `wan` variant from `topology/wan/wan.yaml`: the workflow, the topology, and the scenario with each router's BGP and VPN configuration. Its tests (`cm-wangen-tests`) check that the committed files are current. Built |
+| Repository lint hooks | `tools/lint/` | prek hooks that run `systemd-analyze` on units and shellcheck on shell embedded in image YAML, and that parse the Mermaid diagrams ([§17](#17-testing-and-validation)) |
 | phenix `ot-sim` app: BACnet support (optional upstream) | `sandialabs/sceptre-phenix-apps` | The app knows only Modbus and DNP3: for a host with only a `bacnet` block it renders no I/O module and sets no `helics/federate` annotation. Until it supports per-host `bacnet: {interface: IF0:47808, instance: N, devices: [...]}` and `bacnet:` point attributes, the `cherrymountain` app adds the I/O module, the BACnet module, and the annotation for those hosts (`render_otsim`), and a test fails when the upstream app starts to render them. Rendering for the upstream version of the BACnet module is on the `feat-otsim-bacnet` branch of the phenix-apps fork ([§19](#19-risks-and-open-questions)) |
 | phenix `ot-sim` app: a choice of the points of a FEP (optional upstream) | `sandialabs/sceptre-phenix-apps` | The app gives a FEP every register of its upstream devices, and its code has a TODO for a choice. Until then plantgen writes the choice (`dnp3/<fep>.json`) and the `cherrymountain` app applies it to the config (`keep_mapped_points`) |
 | phenix `ot-sim` app: a number for a point (optional upstream) | `sandialabs/sceptre-phenix-apps` | A point has no setting for its Modbus register or its DNP3 index. The app counts, in the order of the scenario's keys, which phenix sorts, so a new point moves the ones behind it in the alphabet. Until a point can name its number, the `cherrymountain` app puts plantgen's into the config (`number_registers`, [§12.3](#123-ot-sim-field-devices)) |
@@ -5825,7 +5888,12 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   blocks. The prek hooks `cm-netcheck`, `cm-netcheck-tests`, and `cm-sync-check`
   (`sync.py --check`) run it in CI; `cm-netcheck-tests` also tests `sync.py`,
   the BBMD service, and the VyOS post-boot script. It models the rules phenix
-  renders, not VyOS behavior.
+  renders, not VyOS behavior. It does the same for each site of the fleet, with the
+  rules between sites ([README](../tools/netcheck/README.md#a-site-of-the-fleet)).
+- **WAN generator (the `cm-wangen-tests` hook).** `tools/wangen` holds the fleet's
+  WAN to its model, compares the files of the `wan` variant with `wan.yaml`, and
+  compares each router's configuration with the one that ran on VyOS in the
+  [WAN spike](../spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers).
 - **App tests (the `cm-app-tests` hook).** The `cherrymountain` app and
   the SCORCH component in `apps/`; [§16](#16-new-and-extended-software) says what they
   cover. The hook installs phenix-apps from the fork the range runs on, pinned
@@ -5891,7 +5959,7 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   container: the Lint job the checks, and the Test job the pytest suites
   (`cm-plantgen-tests`, `cm-sim-tests`, `cm-viz-tests`, `cm-app-tests`,
   `cm-fuxa-batch-tests`, `cm-soc-tests`, `cm-bacnet-tests`, `cm-brand-tests`,
-  `cm-netcheck-tests`, `cm-arm64-tests`, and `cm-ci-tests`). The Browser job runs
+  `cm-netcheck-tests`, `cm-wangen-tests`, `cm-arm64-tests`, and `cm-ci-tests`). The Browser job runs
   `cm-viz-browser-tests` in the same container, which has Playwright and Chromium at
   pinned versions: a developer gets the same browser with one command, and a run
   downloads nothing. It is a job of its own because Chromium draws WebGL on the CPU, and
@@ -5900,11 +5968,10 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   The Dry run workflow starts all three variants with
   `phenix experiment start --dry-run` on the phenix image of the fork
   (`tests/integration/dry_run.sh`): phenix checks and stores every config, and every
-  app runs its stages, but no VM starts. The script also reads the NTP servers and the
-  IPsec suite in the router configurations that phenix rendered, and it fails when the
-  phenix-apps of the image are not the pinned commit. It runs when the topology, an app,
-  or the pin of phenix-apps changes. The Spikes workflow runs the VM spikes on
-  GitHub-hosted runners with KVM, on a push that changes `spikes/` or by hand
+  app runs its stages, but no VM starts. It runs when the topology, an app, or the pin
+  of phenix-apps changes. The Spikes workflow runs the VM spikes on
+  GitHub-hosted runners with KVM, on a push that changes `spikes/` or the WAN
+  generator, or by hand
   ([spikes/README.md](../spikes/README.md)). The Images workflow builds the VM
   images on the same runners and publishes them to GHCR, on a push to `main`
   that changes an image config, one time each month, or by hand; a pull request
@@ -5936,6 +6003,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
   - shellcheck on the shell embedded in `images/*.yml`.
   - hadolint, dclint, and `desktop-file-validate`, which run when such files
     exist.
+  - `cm-mermaid`: `mermaid.parse()` on each diagram in the Markdown files. It checks
+    the syntax and does not draw the diagram.
 
   `spikes/` and `tests/` are exempt from the stricter hooks.
 - **Integration test (ci slice, Docker, no KVM).**
@@ -6023,7 +6092,7 @@ silently.
 All future work is documented in [FUTURE_WORK.md](FUTURE_WORK.md), and only
 there: what the first run on a phenix host has to show, the open work by
 subject (control and safety, operator tools, simulation, network, exercise
-support, the 3D view, upstream changes), what has been evaluated and not
+support, the 3D view, upstream changes, the fleet), what has been evaluated and not
 scheduled, and what was decided against. Where this document says that
 something is not built, not verified, or open, it links to the item there.
 
