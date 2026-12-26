@@ -655,8 +655,8 @@ SOH_NEEDS: dict[str, Need] = {
     "wazuh-agent": Need(
         kind="agent", why="no host of this site has the settings of a Wazuh agent"
     ),
+    # Not cm-wg-watch: it waits for wg0, and its service runs without the interface.
     "wg-quick@wg0": _TUNNEL,
-    "cm-wg-watch": _TUNNEL,
     ":51820": _TUNNEL,
     "vendor-account": Need(
         kind="file",

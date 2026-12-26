@@ -178,6 +178,26 @@ def test_once_prints_each_peer(monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
     ]
 
 
+def test_the_watcher_runs_without_the_interface(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The head office has the watcher and no wg0 when it runs alone. SoH asks for the service
+    there too, so the watcher must wait and not stop."""
+    polls: list[float] = []
+
+    def no_interface(interface: str) -> str:
+        raise subprocess.CalledProcessError(1, ["wg", "show", interface, "dump"])
+
+    def sleep(seconds: float) -> None:
+        polls.append(seconds)
+        if len(polls) == 5:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(cm_wg_watch, "read_dump", no_interface)
+    monkeypatch.setattr(cm_wg_watch.time, "sleep", sleep)
+    with pytest.raises(KeyboardInterrupt):
+        cm_wg_watch.main(["--log", str(tmp_path / "events.log")])
+    assert len(polls) == 5 and not (tmp_path / "events.log").exists()
+
+
 def test_the_event_log_is_rotated(repo: Path) -> None:
     text = (repo / "topology" / "phenix-injects" / "wireguard" / "cm-wireguard.logrotate").read_text()
     assert "/var/log/cm-wireguard/events.log {" in text and "maxsize" in text
