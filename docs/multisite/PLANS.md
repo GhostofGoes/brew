@@ -974,11 +974,12 @@ ran against Malcolm's own configurator:
   gives them to the sensor of each site, with a `cm-sensor.env` that holds the
   name and the address of the sensor and the address of `malcolm`.
   `cm-sensor-provision` gives Malcolm's configurator the settings of the
-  `hedgehog` profile. Then it writes the account for OpenSearch and the client
-  certificate of Filebeat in the format of Malcolm's `auth_setup`, because
-  that script asks for both at a prompt. `cm-sensor-acl` is a host firewall:
-  only `malcolm` reaches Arkime's viewer on 8005/tcp, and the sensor forwards
-  nothing from or to its mirror interface.
+  `hedgehog` profile. Then it gives the configurator the account for OpenSearch
+  and the Arkime secret in a settings file that only root and Malcolm's user can
+  read. It puts the client certificate of Filebeat in its place itself, because
+  Malcolm's own way is a transfer that a person starts. `cm-sensor-acl` is a host
+  firewall: only `malcolm` reaches Arkime's viewer on 8005/tcp, and the sensor
+  forwards nothing from or to its mirror interface.
 - The settings of `malcolm` for sensors. `cm-malcolm-provision` opens
   Logstash (5044/tcp) and OpenSearch (9200/tcp), creates the account `sensor`,
   installs the certificates, and uses the shared Arkime secret. It does so
