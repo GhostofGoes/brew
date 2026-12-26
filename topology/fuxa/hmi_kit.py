@@ -796,8 +796,10 @@ class Canvas(ViewBuilder):
             f'<foreignObject id="H-{uid("BAG_", key + "/h")}" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}">'
             f'<div id="D-{uid("BAG_", key + "/d")}" style="width:100%;height:100%;"></div></foreignObject></g>'
         )
+        # Speed 1 is no animation. FUXA first makes a gauge of its own, red up to 200 and at 1,
+        # on the same canvas: while that one moved, it could draw itself over a dial at 0.
         options: Json = {
-            "type": 1, "minValue": lo, "maxValue": hi, "animationSpeed": 40,
+            "type": 1, "minValue": lo, "maxValue": hi, "animationSpeed": 1,
             "colorStart": LIVE, "colorStop": LIVE, "gradientType": "", "strokeColor": BODY,
             # a donut draws no pointer, but FUXA writes the number in the pointer's color
             "pointer": {"length": 0.5, "strokeWidth": 0.035, "iconScale": 1.0, "color": INK},

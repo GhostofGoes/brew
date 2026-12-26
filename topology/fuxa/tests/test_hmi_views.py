@@ -402,6 +402,17 @@ def test_a_trend_has_room_for_its_lines(built: tuple[str, str, dict[str, Any]]) 
                 assert item["property"]["options"]["height"] - 53 - 80 >= 60, f'{view["name"]}: {item["name"]}'
 
 
+def test_the_dial_does_not_move() -> None:
+    """FUXA 1.3.6 draws a dial over a gauge of its own, red and at 1, that moves on the same
+    canvas for as long as the dial would. On a slow station an OEE of 0 showed that gauge."""
+    dials: list[dict[str, Any]] = [
+        item for view in build_project("full")["hmi"]["views"] for item in view["items"].values()
+        if item["type"] == "svg-ext-html_bag"
+    ]
+    assert len(dials) == 2  # Overview and Packaging
+    assert {d["property"]["options"]["animationSpeed"] for d in dials} == {1}
+
+
 def test_every_alarm_has_a_flag_on_a_graphic(built: tuple[str, str, dict[str, Any]]) -> None:
     """An alarm in the list can be found on the plant's picture: the plant's own
     alarms and the batch engine's."""
