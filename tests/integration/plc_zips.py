@@ -179,11 +179,11 @@ class Plc:
 
     def patch_s7(self, work: Path) -> None:
         """Build the S7 plugin with the image's patch, as the runtime's install.sh does."""
-        (work / "s7.patch").write_text(openplc_s7.patch(), encoding="utf-8")
-        run("docker", "cp", str(work / "s7.patch"), f"{self.box}:/tmp/s7.patch")
+        (work / "s7.sh").write_text(openplc_s7.patch_script(), encoding="utf-8")
+        run("docker", "cp", str(work / "s7.sh"), f"{self.box}:/tmp/s7.sh")
         plugin = "core/src/drivers/plugins/native/s7comm"
         self.shell(
-            "set -e; cd /workdir; git apply --unidiff-zero /tmp/s7.patch; "
+            "set -e; cd /workdir; sh -e /tmp/s7.sh; "
             f"cmake -DOPENPLC_ROOT=/workdir -S {plugin} -B /tmp/s7; cmake --build /tmp/s7 -j 2; "
             "install -m 755 /tmp/s7/plugins/libs7comm_plugin.so build/plugins/"
         )

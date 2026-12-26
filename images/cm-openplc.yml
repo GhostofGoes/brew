@@ -80,14 +80,18 @@ spec:
       git clone --depth 1 --branch "$OPENPLC_REF" https://github.com/Autonomy-Logic/openplc-runtime.git /opt/openplc-runtime
       cd /opt/openplc-runtime || exit 1
       test "$(git rev-parse HEAD)" = "$OPENPLC_COMMIT"
-      # One change to the S7 server of plc-packaging. A build fails when the patch no
-      # longer applies. Snap7 gives the plugin the size of a request in elements of the
-      # type that the client names, and the address of a bit in bits. The plugin took
-      # both for bytes. So a client that wrote a WORD, as FUXA does, got an OK and
-      # nothing was stored, a WORD read as 0, and a bit was looked for at another
-      # address. Now a request that is answered OK is done, whatever its type.
+      # One change to the S7 server of plc-packaging. Snap7 gives the plugin the size of
+      # a request in elements of the type that the client names, and the address of a bit
+      # in bits. The plugin took both for bytes. So a client that wrote a WORD, as FUXA
+      # does, got an OK and nothing was stored, a WORD read as 0, and a bit was looked for
+      # at another address. Now a request that is answered OK is done, whatever its type.
       # phenix drops the blank lines of these scripts, so the patch has no context lines.
-      # tests/integration/test_openplc_s7.py builds this plugin and speaks S7 to it.
+      # git puts such a patch into a changed file too, at the wrong lines: the build fails
+      # when the file is not the one that the patch was made for.
+      # tests/integration/test_openplc_s7.py runs these lines, builds the plugin, and
+      # speaks S7 to it.
+      PLUGIN=core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp
+      test "$(git hash-object "$PLUGIN")" = 868497386c0caa3c992b43218c93e61ffe53c710
       git apply --unidiff-zero <<'EOF'
       diff --git a/core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp b/core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp
       --- a/core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp

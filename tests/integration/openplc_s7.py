@@ -31,12 +31,15 @@ def runtime_commit() -> str:
     return match[1]
 
 
-def patch() -> str:
-    """The patch of the image config, without the indent of the YAML block."""
+def patch_script() -> str:
+    """The lines of the image config that check the plugin's file and patch it, for ``sh -e``
+    in the runtime's directory. The tests run them as the image build does."""
     text = IMAGE_CONFIG.read_text(encoding="utf-8")
-    match = re.search(r"^ *git apply --unidiff-zero <<'EOF'\n(.*?)^ *EOF$", text, re.MULTILINE | re.DOTALL)
+    match = re.search(
+        r"^ *PLUGIN=[^\n]*\n(?:.*\n)*? *git apply --unidiff-zero <<'EOF'\n(?:.*\n)*? *EOF\n", text, re.MULTILINE
+    )
     assert match is not None
-    return textwrap.dedent(match[1])
+    return textwrap.dedent(match[0])
 
 
 def config(layout: dict[str, Any], port: int) -> dict[str, Any]:

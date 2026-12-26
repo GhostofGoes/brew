@@ -78,7 +78,7 @@ class Server:
 
     def __init__(self, work: Path) -> None:
         shutil.copytree(runtime_source() / "core", work / "core")
-        git("apply", "--unidiff-zero", "-", cwd=work, input=openplc_s7.patch())
+        subprocess.run(["sh", "-ec", openplc_s7.patch_script()], cwd=work, check=True, timeout=60)  # noqa: S603, S607
         native = work / "core/src/drivers/plugins/native"
         s7 = native / "s7comm"
         sources = [*s7.glob("snap7/*/*.cpp"), *s7.glob("*.cpp"), *s7.glob("*.c"), *native.glob("*.c")]
@@ -204,15 +204,16 @@ def test_any_type_at_any_address_is_bytes_of_the_block(server: Server) -> None:
         for _ in range(150):
             items: list[Item] = []
             number = rng.randint(1, 4)
+            read = rng.random() < 0.5
             # Snap7's server takes the length of a CHAR or a REAL for bits, and so does not
             # find the item of a write request that follows one.
-            kinds = [kind for kind in Kind if number == 1 or kind not in (Kind.CHAR, Kind.REAL)]
+            kinds = [kind for kind in Kind if read or number == 1 or kind not in (Kind.CHAR, Kind.REAL)]
             for _ in range(number):
                 kind = rng.choice(kinds)
                 length = 1 if kind is Kind.BIT else rng.randint(1, min(5, len(model) // kind.size))
                 byte = rng.randrange(len(model) - length * kind.size + 1)
                 items.append(Item(kind, db, byte, length, rng.randrange(8) if kind is Kind.BIT else 0))
-            if rng.random() < 0.5:
+            if read:
                 want: list[bytes] = [
                     bytes([model[i.byte] >> i.bit & 1])
                     if i.kind is Kind.BIT
@@ -232,6 +233,20 @@ def test_any_type_at_any_address_is_bytes_of_the_block(server: Server) -> None:
                 data.append((item, value))
             assert server.client.write(*data) == [OK] * len(data), items
             assert server.image(db) == model, items
+
+
+def test_the_patch_takes_only_the_file_it_was_made_for(server: Server, tmp_path: Path) -> None:
+    """It has no context lines, so git also puts it into a file that has moved, at the wrong
+    lines. With two more lines here, the plugin still built, and answered each read with 0."""
+    path = "core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp"
+    moved = tmp_path / path
+    moved.parent.mkdir(parents=True)
+    start, read, rest = (runtime_source() / path).read_text(encoding="utf-8").partition("    if (Operation == OperationRead) {\n")
+    moved.write_text(start + read + "    // one\n    // two\n" + rest, encoding="utf-8")
+    before = moved.read_bytes()
+    build = subprocess.run(["sh", "-ec", openplc_s7.patch_script()], cwd=tmp_path, timeout=60)  # noqa: S603, S607
+    assert build.returncode != 0
+    assert moved.read_bytes() == before
 
 
 def test_the_docker_test_has_the_data_blocks_of_the_app() -> None:
