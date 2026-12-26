@@ -1,7 +1,7 @@
 # plantgen
 
 plantgen reads the plant tag database, `topology/plant/plant.yaml`
-([DESIGN.md §12.6](../../../docs/DESIGN.md#126-plant-tag-database)), validates it with
+([DESIGN.md §12.6](../../../docs/range/control.md)), validates it with
 Pydantic, assigns every address, and writes the derived files for each topology
 variant under `topology/plant/generated/<variant>/`. The outputs are committed, and
 `--check` fails when they are stale.
@@ -64,7 +64,7 @@ checks added, below).
 
 ### Addressing conventions
 
-See [DESIGN.md §12.5](../../../docs/DESIGN.md#125-addressing-conventions-high-off-by-one-risk)
+See [DESIGN.md §12.5](../../../docs/range/control.md#addressing-conventions)
 and the docstring of `plantgen/allocate.py`. In short:
 
 - **ot-sim** has a number for each register, per space (coil 1, discrete 10001,
@@ -138,7 +138,7 @@ The app's own schema, plus three things:
   `connected_rtus: [rtu-der]`.
 - **BACnet controllers.** The phenix `ot-sim` app does not know BACnet, and
   ot-sim has no BACnet module upstream
-  ([DESIGN.md §16](../../../docs/DESIGN.md#16-new-and-extended-software)). The
+  ([DESIGN.md §16](../../../docs/development/software.md)). The
   module is in this repository (`topology/phenix-injects/otsim/`), and plantgen emits
   this shape for it and for the app extension proposed upstream:
 
@@ -193,7 +193,7 @@ The app's own schema, plus three things:
 ### `bacnet/<host>.json`
 
 The resolved object table of one controller, which is what the module config
-(the [DESIGN.md §16](../../../docs/DESIGN.md#16-new-and-extended-software) XML sketch)
+(the [DESIGN.md §16](../../../docs/development/software.md) XML sketch)
 carries:
 
 ```text
@@ -219,7 +219,7 @@ The points are counted by upstream device, then in device and point order, from 
 kind. An output that the FEP does not write
 (`written_by`) keeps its number and is not in the list, so the numbers have gaps:
 it is a command of a PLC, and no DNP3 master may operate it
-([DESIGN.md §7.5](../../../docs/DESIGN.md#75-utility-der-link)). The phenix app gives
+([DESIGN.md §7.5](../../../docs/range/power.md)). The phenix app gives
 the FEP every point; the `cherrymountain` app takes the unlisted ones out of the
 config of the FEP and of its master, and gives the others these numbers. ot-sim scales analog points by
 `10^-scaling` on the Modbus side, so DNP3 analogs carry engineering values.
@@ -245,7 +245,7 @@ config of the FEP and of its master, and gives the others these numbers. ot-sim 
 - OPC UA and S7 tags leave `address` null. `topology/fuxa/build_project.py` fills it in:
   the OPC UA node id is `ns=2;s=<tag name>` (the node id the `cherrymountain`
   app gives the variable in the `opcua` plugin's config,
-  [DESIGN.md §12.1](../../../docs/DESIGN.md#121-openplc-v4-runtime-v3-fallback)), and
+  [DESIGN.md §12.1](../../../docs/range/control.md)), and
   the S7 address comes from `plc_iec`. FUXA applies `divisor` to Modbus tags
   only, so the builder gives OPC UA and S7 tags the same factor as a linear
   `scale`.
@@ -335,7 +335,7 @@ runs:
 ```
 
 Each run's list is the SCORCH `pcap` component metadata
-([DESIGN.md §15.6](../../../docs/DESIGN.md#156-scorch-pipelines)), filtered to the
+([DESIGN.md §15.6](../../../docs/range/phenix.md#scorch-pipelines)), filtered to the
 variant's hosts.
 
 ## plant.yaml schema notes
@@ -387,7 +387,7 @@ slice it has:
 ## Checks
 
 `plantgen` runs these on every generation, and the tests run them on every
-variant ([DESIGN.md §17](../../../docs/DESIGN.md#17-testing-and-validation)):
+variant ([DESIGN.md §17](../../../docs/development/testing.md)):
 
 - Every name that plant.yaml refers to exists in it (hosts, VLANs, areas, units,
   federates, variants, and roles), and every FUXA tag pattern matches a tag. The

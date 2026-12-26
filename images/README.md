@@ -43,7 +43,7 @@ build (on 2026-12-24, `openssh-server` 1:9.6p1-3ubuntu13.20 and kernel
 `mosquitto` (`cm-historian`), and `wireshark` (`cm-ews`) are in universe, where
 Ubuntu publishes most security fixes through Ubuntu Pro alone, or not at all. That is
 an accepted weakness of the lab
-([DESIGN.md §19](../docs/DESIGN.md#19-risks-and-open-questions)).
+([DESIGN.md §19](../docs/range/risks.md)).
 
 ## Get an image
 
@@ -145,7 +145,7 @@ Only cm-sim, cm-otsim, cm-openplc and cm-fuxa (the ci variant) are reported to h
 been built for arm64, on an Apple Silicon Lima rig, and to have come up healthy there
 under burger. The only source is the commit that added this tool (`674cb51`,
 2026-11-30). It does not say what burger is, and the configs have changed since
-([Status in DESIGN.md](../docs/DESIGN.md#status)). A topology runs them with
+([Status in DESIGN.md](../docs/known-limits.md)). A topology runs them with
 the arm64 hardware block: `cpu: host`, `virtio` drives with
 `inject_partition: 2`, `machine: virt`, and the AAVMF firmware. The Images
 workflow does not publish arm64 images yet.
@@ -719,7 +719,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   and move `kali-purple.qc2` to the image directory. The clone must be under
   `/phenix`, because the phenix container builds the image and sees no other
   directory of the host. The Makefile injects `/phenix/miniccc`. The commands are
-  in the [user guide](../USER_GUIDE.md#kali-purple-full-only). The bundle (about
+  in the [user guide](../docs/get-started/images.md#kali-purple-full-only). The bundle (about
   2 GB of container images) is what lets parseus
   install at first boot without a network; an image built without it tries to
   pull images from the internet at every start and never finishes in the range.

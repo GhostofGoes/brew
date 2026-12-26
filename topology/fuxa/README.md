@@ -18,7 +18,7 @@ lists and alarm list. This file describes the ci project first, then
 
 `scada-fuxa-project.json` is the project that `cm-fuxa-provision` POSTs to
 FUXA's `/api/project` on scada-fuxa ([DESIGN.md
-12.2](../../docs/DESIGN.md#122-fuxa-two-instances)). It is generated; do not edit it by
+12.2](../../docs/range/control.md)). It is generated; do not edit it by
 hand.
 
 ```shell
@@ -67,7 +67,7 @@ projects at pre-start, so these files are for review and for the `--check`.
 - **DAQ.** The analog PV tags, what a trend draws, and the packaging counts
   (`PACKML.PROCESSED` and `PACKML.DEFECTIVE`), which the historian's three-year
   `records` bucket copies ([DESIGN.md
-  12.4](../../docs/DESIGN.md#124-historian-and-engineering-workstation)).
+  12.4](../../docs/range/control.md)).
 - **Views.** The [process graphics](#the-process-graphics) first (Overview,
   Brewhouse, Cellar, Packaging, Utilities, Power, and Cellar CO2 on
   scada-fuxa; Building on bas-fuxa), the Batch view after Brewhouse, then a
@@ -93,7 +93,7 @@ projects at pre-start, so these files are for review and for the `--check`.
   bit carries its own on-delay; an alarm FUXA evaluates on a BACnet value gets
   the rationalized on-delay as `timedelay`, and no deadband, because FUXA's alarms
   have none. (Its tags do, but a tag's deadband steps the displayed value and can hold
-  the alarm back: [DESIGN.md 6.5](../../docs/DESIGN.md#65-alarm-philosophy-isa-182).)
+  the alarm back: [DESIGN.md 6.5](../../docs/range/process.md#alarms).)
 - **Who may acknowledge.** Every alarm carries `permission: 2`, FUXA's Operator
   group: everyone sees the alarm, `operator` and `admin` can acknowledge it, and
   FUXA answers 401 to anyone else. Without it FUXA takes an acknowledgement from a
@@ -167,7 +167,7 @@ Packaging screens by name.
   only the Cellar asks whether the plant has the bright tanks.
 
 **How the elements are written for FUXA 1.3.6.** All of them were run in a real
-server against a stand-in plant ([docs/examples/capture](../../docs/examples/capture/README.md)).
+server against a stand-in plant ([tools/capture](../../tools/capture/README.md)).
 
 | Element | FUXA item | Notes |
 |---|---|---|
@@ -184,14 +184,14 @@ server against a stand-in plant ([docs/examples/capture](../../docs/examples/cap
 | Link | `svg-ext-shapes-rect` with an `onpage` click event | A transparent rectangle over a panel |
 
 To see a change, build the projects and run the capture scripts' FUXA
-(`docs/examples/capture/fuxa_run.sh up scada <snapshot>`), then open a view.
+(`tools/capture/fuxa_run.sh up scada <snapshot>`), then open a view.
 
 ## The brewhouse batch engine
 
 The scada-fuxa project of `full` and `lite` (not ci, which has no brewhouse, and
 not bas-fuxa) carries one server script, `cmBatchEngine`, from `batch_engine.js`,
 and a **Batch** view after Brewhouse ([DESIGN.md
-12.2](../../docs/DESIGN.md#122-fuxa-two-instances)). The script runs every second (its
+12.2](../../docs/range/control.md)). The script runs every second (its
 interval is 0.5 s, because FUXA looks once a second and runs a script when *more* than
 the interval has passed), and only an administrator can run it by hand
 (`permission: 128`). It
@@ -373,7 +373,7 @@ Checked against `frangoteam/FUXA` at `56f97035` (the v1.3.6 release), the commit
   With `socketReuse` set to `ReuseSerial` a poll and a write take the same lock, one
   for each address. FUXA found its PLCs again with it after a restart of the PLC, a cut
   of the link, a start before the PLC, and a new import of the project, but after a long
-  cut later than without it ([DESIGN.md §12.2](../../docs/DESIGN.md#122-fuxa-two-instances)).
+  cut later than without it ([DESIGN.md §12.2](../../docs/range/control.md)).
 - Alarm records and their `ackmode` keys (`float`, `ackactive`, `ackpassive`),
   as the runtime compares them (`server/runtime/alarms`), and `timedelay` in
   seconds.

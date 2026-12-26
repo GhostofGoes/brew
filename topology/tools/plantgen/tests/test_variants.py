@@ -515,13 +515,14 @@ def test_the_scenarios_do_not_take_the_member_process_for_its_federate(variant: 
 
 
 def test_the_documents_give_the_counts_of_the_database() -> None:
-    """The numbers of DESIGN.md 6.4 and 12.6 and of the README."""
+    """The numbers of the README and of the process page of the documentation
+    (docs/range/process.md, which has what DESIGN.md 6.4 and 12.6 had)."""
     root: Path = DEFAULT_PLANT.parents[2]
     generated: Path = DEFAULT_PLANT.parent / "generated" / "full"
     tags: list[dict[str, Any]] = json.loads((generated / "tags.json").read_text())["tags"]
     alarms: list[Any] = json.loads((generated / "alarms.json").read_text())["alarms"]
     hosts: int = len(load(DEFAULT_PLANT, "full").hosts)
-    design: str = (root / "docs" / "DESIGN.md").read_text(encoding="utf-8")
+    design: str = (root / "docs" / "range" / "process.md").read_text(encoding="utf-8")
     readme: str = (root / "README.md").read_text(encoding="utf-8")
     assert f"{hosts} hosts, {len(tags)} tags, {len(alarms)} alarms" in readme
     assert re.search(rf"{hosts} hosts, {len(tags)} tags .*\s+and {len(alarms)} rationalized", design)

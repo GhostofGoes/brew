@@ -1,0 +1,360 @@
+# The documentation site: https://ghostofgoes.github.io/brew/
+#
+# Build it with tools/docs/build.py, not with zensical directly. The script
+# writes the generated pages and the brand files into docs/, and adds the page
+# dates and reading times to a copy of this file. docs/development/docs.md
+# explains the rest.
+
+[project]
+site_name = "CherryMountain Brewery"
+site_description = "An open-source OT cyber range for phenix: a Colorado microbrewery with its process, PLCs, SCADA, power and building systems, a SOC, and a vendor's way in."
+site_author = "Christopher Goes"
+site_url = "https://ghostofgoes.github.io/brew/"
+repo_name = "GhostofGoes/brew"
+repo_url = "https://github.com/GhostofGoes/brew"
+edit_uri = "edit/main/docs/"
+docs_dir = "docs"
+site_dir = "site"
+use_directory_urls = true
+extra_css = ["stylesheets/brand-tokens.css", "stylesheets/extra.css"]
+# The "Enlarge diagram" button of every diagram.
+extra_javascript = ["javascripts/diagram-zoom.js"]
+copyright = "Copyright 2026 Christopher Goes and the CherryMountain Brewery contributors. Licensed AGPL-3.0."
+
+# The navigation. A bare path takes its title from the page's first heading.
+# tools/docs/build.py adds the generated node pages after "reference/nodes/index.md",
+# and tools/docs/check_pages.py fails on a page that is not here.
+nav = [
+  { "Home" = "index.md" },
+  { "Get started" = [
+    "get-started/index.md",
+    "get-started/variants.md",
+    "get-started/host.md",
+    "get-started/install.md",
+    "get-started/images.md",
+    "get-started/start.md",
+    "get-started/health.md",
+    "get-started/connect.md",
+    "get-started/stop.md",
+    "get-started/troubleshooting.md",
+    "known-limits.md",
+  ] },
+  { "Tour" = [
+    "tour/index.md",
+    "tour/operate.md",
+    "tour/brew.md",
+    "tour/building.md",
+    "tour/stations.md",
+    "tour/ews.md",
+    "tour/historian.md",
+    "tour/vendor.md",
+    "tour/soc.md",
+    "tour/white-cell.md",
+  ] },
+  { "Exercises" = [
+    "exercises/index.md",
+    "exercises/scripted-runs.md",
+    { "The scripted runs" = [
+      "exercises/vendor-maintenance.md",
+      "exercises/baseline-brew-day.md",
+      "exercises/utility-outage.md",
+      "exercises/cellar-co2-leak.md",
+      "exercises/packaging-shift.md",
+    ] },
+    "exercises/events.md",
+    { "Attack walkthroughs" = [
+      "exercises/co2-fans-stopped.md",
+      "exercises/rogue-modbus-master.md",
+    ] },
+    "exercises/attack-coverage.md",
+  ] },
+  { "Background" = [
+    "background/index.md",
+    "background/brewing.md",
+    "background/automation.md",
+    "background/threat-context.md",
+    { "Components" = [
+      "background/phenix.md",
+      "background/minimega.md",
+      "background/openplc.md",
+      "background/fuxa.md",
+      "background/ot-sim.md",
+      "background/helics.md",
+      "background/opendss.md",
+      "background/malcolm.md",
+      "background/wazuh.md",
+      "background/vyos.md",
+      "background/remote-access.md",
+      "background/historian.md",
+      "background/kali-purple.md",
+    ] },
+  ] },
+  { "The range" = [
+    "range/index.md",
+    "range/goals.md",
+    "range/process.md",
+    "range/control.md",
+    { "Safety" = [
+      "range/co2-life-safety.md",
+      "range/confined-space.md",
+      "range/plc-security.md",
+    ] },
+    "range/power.md",
+    "range/building.md",
+    "range/simulation.md",
+    "range/cm-viz.md",
+    "range/network.md",
+    "range/vendor-access.md",
+    "range/monitoring.md",
+    "range/phenix.md",
+    "range/operations.md",
+    "range/risks.md",
+    "range/standards.md",
+    "range/licensing.md",
+  ] },
+  { "Reference" = [
+    "reference/index.md",
+    "reference/cheat-sheet.md",
+    { "Nodes" = [
+      "reference/nodes/index.md",
+    ] },
+    "reference/networks.md",
+    { "Protocols" = [
+      "reference/protocols/index.md",
+      "reference/protocols/modbus.md",
+      "reference/protocols/opc-ua.md",
+      "reference/protocols/s7.md",
+      "reference/protocols/bacnet.md",
+      "reference/protocols/dnp3.md",
+    ] },
+    "reference/tags.md",
+    "reference/alarms.md",
+    "reference/registers.md",
+    "reference/detections.md",
+    "reference/images.md",
+    "reference/passwords.md",
+    "reference/app.md",
+    "reference/scorch-components.md",
+    "reference/fuxa-projects.md",
+    { "Python API" = [
+      "reference/api/index.md",
+      "reference/api/sim.md",
+      "reference/api/apps.md",
+      "reference/api/plantgen.md",
+    ] },
+    "reference/models.md",
+    "reference/sources.md",
+    "reference/screenshots.md",
+    "reference/glossary.md",
+    "reference/topics.md",
+  ] },
+  { "Development" = [
+    "development/index.md",
+    "development/contributing.md",
+    "development/layout.md",
+    "development/regenerate.md",
+    "development/testing.md",
+    "development/ci.md",
+    "development/docs.md",
+    "development/software.md",
+    "development/brand.md",
+    "development/roadmap.md",
+    "development/design-map.md",
+    "development/agents.md",
+    { "Not merged yet" = [
+      "development/unmerged/index.md",
+      "development/unmerged/multi-site.md",
+      "development/unmerged/ferrofire.md",
+      "development/unmerged/luanti.md",
+    ] },
+  ] },
+  { "Changelog" = "changelog.md" },
+  { "Archive" = [
+    "archive/index.md",
+    "archive/implementation-status.md",
+    "archive/risk-register.md",
+    "archive/simulation-validation.md",
+    "archive/electrical-detail.md",
+    "archive/verification-evidence.md",
+    "archive/plc-secure-coding-review.md",
+  ] },
+]
+
+[project.theme]
+language = "en"
+custom_dir = "tools/docs/overrides"
+favicon = "assets/brand/favicon.ico"
+logo = "assets/brand/icon.svg"
+# The fonts are the system's own: the site makes no request to another server.
+font = false
+features = [
+  "content.action.edit",
+  "content.action.view",
+  "content.code.annotate",
+  "content.code.copy",
+  "content.footnote.tooltips",
+  "content.tabs.link",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.path",
+  "navigation.tabs",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[project.theme.icon]
+repo = "fontawesome/brands/github"
+
+# Dark comes first, so it is the scheme of a first visit.
+[[project.theme.palette]]
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[project.plugins.search]
+
+# Tags have four families: role, component, zone, and protocol. The family is the
+# part before the colon. docs/development/docs.md lists the tags in use.
+[project.plugins.tags]
+
+# The Python API pages of the simulation, the phenix apps, and plantgen.
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["sim", "apps", "topology/tools/plantgen"]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+docstring_style = "google"
+show_root_heading = true
+show_root_full_path = true
+show_source = false
+show_signature_annotations = true
+separate_signature = true
+members_order = "source"
+filters = ["!^_"]
+heading_level = 2
+
+# Writes llms.txt (an index of the pages for AI agents), llms-full.txt (the
+# text of every page), and a Markdown copy of each page beside its HTML.
+[project.plugins.llmstxt]
+full_output = "llms-full.txt"
+markdown_description = "CherryMountain Brewery is an open-source OT cyber range for phenix: a notional Colorado microbrewery with its process, PLCs, SCADA, power and building systems, a SOC, and a vendor's way in. Each link below is the Markdown text of one page of this documentation."
+
+[project.plugins.llmstxt.sections]
+"Get started" = ["index.md", "get-started/*.md", "known-limits.md"]
+"Tour and exercises" = ["tour/*.md", "exercises/*.md"]
+Background = ["background/*.md"]
+"The range" = ["range/*.md"]
+Reference = ["reference/*.md", "reference/protocols/*.md", "reference/nodes/*.md", "reference/api/*.md"]
+Development = ["development/*.md", "development/unmerged/*.md", "changelog.md"]
+Archive = ["archive/*.md"]
+
+# Every page has a description in its front matter (tools/docs/check_pages.py
+# fails the build without one). This plugin puts it in the page's meta tags.
+[project.plugins.meta-descriptions]
+fallback_if_short = true
+min_length = 50
+trim = true
+
+# A meta.yml file sets the front matter of each page in its folder.
+[project.plugins.meta]
+meta_file = "meta.yml"
+
+# Add the old path here when you rename, move, or delete a page.
+[project.plugins.redirects.redirect_maps]
+
+[project.plugins.glightbox]
+
+# The date of the last commit that changed a page, under the page.
+[project.plugins.git-revision-date-localized]
+type = "date"
+fallback_to_build_date = true
+# A page that is not committed yet has no date. That is not an error.
+strict = false
+
+# Needs pngquant for the build command.
+[project.plugins.optimize]
+print_gain = false
+
+[project.plugins.minify]
+minify_css = true
+minify_js = true
+minify_inline_css = true
+minify_inline_js = true
+css_files = ["stylesheets/brand-tokens.css", "stylesheets/extra.css"]
+
+# A social card (the picture a chat app or a social network shows for a link)
+# for each page, from its title and description.
+[project.plugins.social]
+cache_dir = ".cache/docs/social"
+# The ink and the paper of the brand (brand/tokens.json).
+cards_layout_options.background_color = "#1B1B1F"
+cards_layout_options.color = "#EFEFEF"
+
+# Scripts and fonts of other servers are downloaded at build time and served
+# from the site, so a reader's browser talks to this site only.
+[project.plugins.privacy]
+
+# Off here. tools/docs/build.py turns it on for the offline copy of the site.
+[project.plugins.offline]
+enabled = false
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.betterem = {}
+pymdownx.details = {}
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.mark = {}
+# .cache/docs/ holds what tools/docs/gen_reference.py and gen_pages.py write at build time.
+pymdownx.snippets.base_path = ["docs", "tools/docs/includes", ".cache/docs/generated", ".cache/docs/pages", "."]
+pymdownx.snippets.check_paths = true
+# Each page gets the abbreviations of the glossary, which show as tooltips.
+pymdownx.snippets.auto_append = ["glossary.md"]
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+pymdownx.tasklist.custom_checkbox = true
+
+[project.validation]
+invalid_links = true
+invalid_link_anchors = true
+
+[project.extra.status]
+new = "New page"
+unmerged = "Not merged yet. This page describes work on an open pull request."
+archived = "Archived page. It is kept as a record and is not maintained."
+
+# tools/docs/build.py fills these from Git for each build.
+[project.extra.build]
+commit = "unknown"
+date = "unknown"
+
+# Minutes to read each page, keyed by page URL. tools/docs/build.py fills it.
+# This table must stay last: the script appends its entries to a copy of this file.
+[project.extra.read_times]

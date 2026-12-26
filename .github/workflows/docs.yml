@@ -1,0 +1,115 @@
+name: Docs
+
+# Builds the documentation site (zensical.toml, docs/, tools/docs/) with
+# tools/docs/build.py, in strict mode: a broken link, a page without a
+# description, or a page that names a host the topology does not have fails the
+# run. docs/development/docs.md has the rules.
+#
+# A pull request gets the built site as an artifact. A push to main deploys it to
+# GitHub Pages (https://ghostofgoes.github.io/brew/). The Pages source of the
+# repository must be "GitHub Actions": there is no gh-pages branch.
+#
+# The site has tables and pages that are generated from the topology, the plant
+# model, the image configs, and the Python packages, so a change anywhere can
+# change it. That is why the workflow has no path filter.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # The links to other sites, each Monday.
+    - cron: '17 7 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer push supersedes the run in progress for the same pull request.
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    name: Build the site
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The date under each page is the date of its last commit.
+          fetch-depth: 0
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: tools/docs/requirements.txt
+      - name: Install the build's tools
+        run: |
+          # The optimize plugin makes the screenshots smaller with pngquant.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pngquant
+          pip install -r tools/docs/requirements.txt
+      - name: Build the site and its offline copy
+        run: python tools/docs/build.py build --strict --offline-zip
+      - name: Keep the site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: site
+          retention-days: 7
+          if-no-files-found: error
+      - name: Hand the site to GitHub Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+          retention-days: 1
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # A deploy that started is not cancelled, and two deploys do not run at one time.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  links:
+    name: Check the links to other sites
+    # Not on a pull request: a site that is down for an hour must not block a change.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the links
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: >-
+            --no-progress
+            --max-retries 3
+            --config lychee.toml
+            "docs/**/*.md"
+            "README.md"
+            "CHANGELOG.md"
+          fail: true

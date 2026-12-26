@@ -55,3 +55,16 @@ cursor_mcp.json
 # Windsurf
 .windsurf/
 .windsurfrules
+
+# The documentation site (tools/docs/build.py)
+/site/
+/.cache/
+/.zensical-*.toml
+/docs/assets/brand/
+/docs/stylesheets/brand-tokens.css
+/docs/javascripts/mermaid.min.js
+# Written by tools/docs/gen_pages.py at each build: a page for each node, and the
+# CSV and JSON downloads.
+/docs/reference/nodes/*
+!/docs/reference/nodes/index.md
+/docs/reference/data/

@@ -3,7 +3,7 @@
 This directory is the CherryMountain Brewery range as phenix reads it. On a
 phenix host it is `/phenix/topologies/cherrymountain-brewery`, and it holds
 everything that a running range needs from this repository. The
-[user guide](../USER_GUIDE.md) has the whole procedure; the short form is:
+[user guide](../docs/get-started/index.md) has the whole procedure; the short form is:
 
 ```shell
 git clone https://github.com/GhostofGoes/brew.git /phenix/brew
@@ -43,4 +43,4 @@ gets them in another way: the phenix container installs the app from `apps/`,
 the image `cm-sim` installs `sim/` and `viz/` from GitHub, and the images
 themselves are pulled from the registry or built from the configs in
 [`images/`](../images/README.md).
-[The repository's README](../README.md#what-exists) lists every directory.
+[The repository's README](../docs/development/layout.md) lists every directory.

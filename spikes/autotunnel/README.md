@@ -6,7 +6,7 @@
 > tunnels of a CLI-started experiment, and it opens a lost tunnel again on the
 > same host port. `ci.py` reads the log lines of the new loop. It did not run
 > against that branch yet. `phenix vm forward list <experiment> <vm>` shows the
-> host port ([DESIGN §15.3](../../docs/DESIGN.md#153-topology-modules-and-variants)).
+> host port ([DESIGN §15.3](../../docs/range/phenix.md#variants)).
 
 **Question.** Can the host (and white-cell tooling on it) reach the in-range
 services (FUXA, Grafana, event API, OpenSearch, Malcolm, Wazuh) through
