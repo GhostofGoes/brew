@@ -1134,7 +1134,7 @@ alarm_rationale:
     priority: medium
     cause: Boiler disabled, feeder open (as in an outage or a load shed), or demand above 200 kW
     consequence: Slow heating; the boil may not reach vigor
-    action: Check the boiler enable, its feeder breaker, and the steam demand; after an outage plc-power recloses the feeder
+    action: Check the boiler enable, its feeder breaker, and the steam demand; after an outage, check that the feeder is closed again
     response_time: 10m
   air-pressure-low:
     priority: medium

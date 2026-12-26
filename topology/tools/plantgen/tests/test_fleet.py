@@ -889,6 +889,39 @@ def test_a_site_refuses_a_hostname_that_it_cannot_see(
         fleet.site_plant(specs["ep"], plant, wan)
 
 
+@pytest.mark.parametrize("code", CODES)
+def test_an_alarm_sends_nobody_to_a_host_that_the_site_does_not_have(
+    code: str,
+    plant_file: PlantFile,
+    specs: dict[str, sites.SiteSpec],
+    site_files: dict[str, dict[str, str]],
+) -> None:
+    """The low steam pressure at `cs` said that `cs-plc-power` closes the feeder."""
+    absent = set(plant_file.hosts) - set(specs[code].hosts(plant_file))
+    for alarm in json.loads(site_files[code]["alarms.json"])["alarms"]:
+        text = " ".join(alarm[field] for field in ("cause", "consequence", "action"))
+        names = {f"{code}-{name}" for name in absent} & set(re.findall(r"[\w-]+", text))
+        assert not names, alarm["name"]
+
+
+def test_an_alarm_text_that_names_a_host_the_site_lacks_is_refused(
+    whole_plant: dict[str, Any],
+    specs: dict[str, sites.SiteSpec],
+    wan: dict[str, Any],
+) -> None:
+    data = _changed(whole_plant)
+    rationale = data["alarm_rationale"]["steam-pressure-low"]
+    rationale["action"] = "Wait: plc-power closes the feeder again"
+    plant = PlantFile.model_validate(data)
+    assert fleet.site_plant(specs["ep"], plant, wan).alarm_rationale
+    with pytest.raises(
+        PlantError,
+        match=r"site cs: the action of alarm steam-pressure-low names plc-power, "
+        "which the site does not have",
+    ):
+        fleet.site_plant(specs["cs"], plant, wan)
+
+
 def test_a_site_needs_the_variant_of_the_whole_plant(
     whole_plant: dict[str, Any],
     specs: dict[str, sites.SiteSpec],
