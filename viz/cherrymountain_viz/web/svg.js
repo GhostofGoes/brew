@@ -1,6 +1,6 @@
 // cm-viz 2.5D fallback: the same frames as the 3D page, drawn as SVG and
 // redrawn only when a frame arrives (about 1 % of a core, no WebGL). Read only.
-import { $, esc, Feed, flag, fmt, sceneFromUrl, showClock, showScene } from './shared.js';
+import { $, esc, Feed, flag, fmt, sceneFor, sceneFromUrl, showClock, showScene } from './shared.js';
 
 let scene = sceneFromUrl();
 const viz = (window.__viz = { ready: true, frames: 0, msgs: 0, last: null, stale: true, scene, renderer: 'svg', webgl: 0 });
@@ -109,6 +109,10 @@ function power(f) {
 function draw(f) {
   viz.last = f;
   viz.frames += 1;
+  if (sceneFor(scene, f) !== scene) {
+    setScene(sceneFor(scene, f)); // which draws the frame
+    return;
+  }
   showClock(f);
   $('drawing').innerHTML = scene === 'power' ? power(f) : cellar(f, scene === 'fermenters');
   $('findings').innerHTML = f.findings.map((x) => `<li class="${esc(x.level)}">${esc(x.text)}</li>`).join('');

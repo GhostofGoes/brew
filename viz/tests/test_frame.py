@@ -210,6 +210,17 @@ def test_relief_lift_overpressure_and_defeated_inhibit() -> None:
     assert "inhibit is defeated" in texts
 
 
+def test_a_plant_without_a_power_system_is_not_a_plant_with_missing_values() -> None:
+    """The pages take the power scene away only for the first."""
+    values = {k: v for k, v in snapshot().items() if not k.startswith("power/")}
+    missing = frame(values).power
+    assert missing.present and missing.utility_ok is None
+    f = build_frame(
+        values, seq=1, source="t", sim_t_s=0, sim_time=None, sampled_wall_ms=0, has_power=False
+    )
+    assert f.power.present is False and f.findings == []
+
+
 def test_outage_and_operator_view() -> None:
     f = frame(
         snapshot(

@@ -1,6 +1,6 @@
 // Browser smoke test for cm-viz (run by test_browser.py):
 //   node browser_smoke.cjs <base URL> <URL of a stale frame> <URL without a frame>
-//     <URL of a frame without values>
+//     <URL of a frame without values> <URL of a site without a power system of its own>
 //
 // Loads each 3D scene and the SVG fallback in headless Chromium and checks that
 // WebGL came up, frames render, and the data binding works (the HUD shows the
@@ -18,6 +18,7 @@ const base = process.argv[2];
 const staleBase = process.argv[3];
 const waitingBase = process.argv[4];
 const blankBase = process.argv[5];
+const noPowerBase = process.argv[6];
 
 // For one wait of any kind. Every wait ends as soon as its condition is true.
 const TIMEOUT = 60000;
@@ -148,6 +149,25 @@ async function checkUnknown(browser, path, shown) {
   await page.close();
 }
 
+// A site without a power system of its own has no power scene: no button, no key, and
+// a link to that scene shows the cellar.
+async function checkNoPower(browser, path, shown) {
+  const page = await openPage(browser);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(`${noPowerBase}/${path}?scene=power&${LIGHT}`);
+  await page.waitForFunction(() => window.__viz && window.__viz.last);
+  const at = () => page.evaluate(() => [window.__viz.scene, new URL(location.href).searchParams.get('scene')]);
+  assert.deepEqual(await at(), ['cellar', 'cellar'], path);
+  assert.deepEqual(await page.locator('[data-scene]:visible').allTextContents(), ['Cellar CO₂', 'Fermenters']);
+  assert.match(await page.locator(shown).textContent(), /\d ppm|, avg ppm\d/i);
+  await page.click('[data-scene="fermenters"]');
+  await page.keyboard.press('3');
+  assert.deepEqual(await at(), ['fermenters', 'fermenters'], path);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 // Every load after the first takes the files from the browser's own copy (the server
 // answers 304), and the 3D page still runs.
 async function checkReload(browser) {
@@ -267,6 +287,7 @@ async function check(browser, path, scene, extra) {
     await check(browser, 'svg.html', 'power', async (page) => {
       assert.ok(await page.locator('#drawing svg').count() === 1);
       assert.match(await page.locator('#drawing').textContent(), /MSB load/);
+      assert.ok(await page.locator('[data-scene="power"]').isVisible());
     });
     await checkStale(browser, 'index.html');
     await checkStale(browser, 'svg.html');
@@ -274,6 +295,7 @@ async function check(browser, path, scene, extra) {
     await checkLayout(browser, base);
     await Promise.all(['index.html', 'svg.html'].map((path) => checkWaiting(browser, path)));
     await Promise.all([checkUnknown(browser, 'index.html', '#compare'), checkUnknown(browser, 'svg.html', '#drawing')]);
+    await Promise.all([checkNoPower(browser, 'index.html', '#compare'), checkNoPower(browser, 'svg.html', '#drawing')]);
     await Promise.all(['index.html', 'svg.html'].map((path) => checkReconnect(browser, path)));
     await checkReload(browser);
     // The browser's own shortcuts leave the view alone, and the scene goes along to the

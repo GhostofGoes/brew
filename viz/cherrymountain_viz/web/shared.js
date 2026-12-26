@@ -20,6 +20,10 @@ export function sceneFromUrl() {
   return SCENES.includes(s) ? s : 'cellar';
 }
 
+// The scene to show with a frame (null before the first): a site without a power system
+// of its own has no power scene, so there the page shows the cellar.
+export const sceneFor = (s, f) => (s === 'power' && f?.power.present === false ? 'cellar' : s);
+
 // Mark the scene's button, and carry the scene in the URL and in the link to the
 // other page, so a reload and a change of page both keep it.
 export function showScene(s) {
@@ -33,8 +37,10 @@ export function showScene(s) {
   document.querySelector('.fallback').search = `?scene=${s}`;
 }
 
-// The clock panel: the simulated time, the cellar's own faster clock, and the source.
+// What the frame says of the plant as a whole: the simulated time, the cellar's own
+// faster clock, and the source in the clock panel, and the scenes that the plant has.
 export function showClock(f) {
+  document.querySelector('[data-scene="power"]').hidden = f.power.present === false;
   $('simtime').textContent = f.sim_time ? f.sim_time.replace('T', ' ').slice(0, 19) : '–';
   $('kinetic').textContent = f.cellar.kinetic_hours === null ? '–' : `${fmt(f.cellar.kinetic_hours, 1)} h (48× compressed)`;
   $('source').textContent = `${f.source}${f.variant ? ` · ${f.variant}` : ''}${f.speed !== 1 ? ` · ×${f.speed}` : ''}`;
