@@ -1332,7 +1332,8 @@ docker exec phenix phenix vm info cherrymountain-fleet
   ([DESIGN.md §19](../DESIGN.md#19-risks-and-open-questions)).
 - A stop and a start with no apply between them keep the schedule.
 - The steps 1 to 3 ran with the `wan` variant on a local phenix with one node and no
-  VM (2026-12-26). phenix did what this section says.
+  VM (2026-12-26). The schedule stayed after a stop and a start, and an apply emptied
+  it.
 
 #### The head node gets no VM from the scheduler
 
