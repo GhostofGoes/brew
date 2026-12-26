@@ -270,6 +270,12 @@ def scorch() -> dict[str, Any]:
         return _exec("ip -4 route show default | head -1", f"grep -q 'via {gateway} '")
 
     both_defaults = _exec("ip -4 route show default", "[ \"$(grep -c 'nexthop via')\" = 2 ]")
+    # The second route has to be there: a router that lost both has no route through the first either.
+    second_default_only = _exec(
+        "ip -4 route show default",
+        f"routes=$(cat); grep -q 'via {hub_gateways[1]} ' <<<\"$routes\" "
+        f"&& ! grep -q 'via {hub_gateways[0]} ' <<<\"$routes\"",
+    )
     components = [
         _cc("reach", reach_vms),
         _cc("reach-vpn", vpn_vms),
@@ -289,12 +295,7 @@ def scorch() -> dict[str, Any]:
         _fault("head-office-uplink-silent", isp, _interface_to(isp, model.HUB)),
         _cc(
             "head-office-on-one-isp",
-            {
-                model.HUB: {
-                    "start": [_exec("ip -4 route show default", f"! grep -q 'via {hub_gateways[0]} '")],
-                    "stop": [both_defaults],
-                }
-            },
+            {model.HUB: {"start": [second_default_only], "stop": [both_defaults]}},
         ),
         # An ISP loses its transit carrier: it takes its default route back from the head office.
         _fault("isp-loses-transit", carrier, _interface_to(carrier, isp)),

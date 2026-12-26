@@ -110,8 +110,9 @@ def test_the_scenario_captures_what_plantgen_lists() -> None:
 
 
 def _cc_commands() -> Iterator[tuple[str, str, dict[str, Any]]]:
-    """(component, hostname, command) of every ``cc`` command, of all stages and scenarios."""
-    for path in sorted(CONFIGS.glob("scenario-*.yml")):
+    """(component, hostname, command) of every ``cc`` command, of all stages and scenarios. The runs of
+    the WAN are generated, and tools/wangen/tests/test_phenix.py runs their validators."""
+    for path in sorted(set(CONFIGS.glob("scenario-*.yml")) - {CONFIGS / "scenario-wan.yml"}):
         for app in yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["apps"]:
             for component in (app.get("metadata") or {}).get("components") or [] if app["name"] == "scorch" else []:
                 if component["type"] == "cc":

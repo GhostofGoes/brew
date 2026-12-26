@@ -2400,7 +2400,7 @@ spec:
             - type: exec
               args: ip -4 route show default
               wait: true
-              validator: '! grep -q ''via 203.0.113.1 '''
+              validator: routes=$(cat); grep -q 'via 198.18.101.1 ' <<<"$routes" && ! grep -q 'via 203.0.113.1 ' <<<"$routes"
             stop:
             - type: exec
               args: ip -4 route show default
