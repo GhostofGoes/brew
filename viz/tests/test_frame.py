@@ -182,6 +182,12 @@ def test_a_dead_battery_of_the_detection_panel_is_flagged() -> None:
     for other in ({"power/bus.ep1.energized": False}, {"building/bas-vent.co2_shutoff_ok": False}):
         texts = [x.text for x in frame(snapshot(**{**trouble, **other})).findings]
         assert not any("battery" in t for t in texts)
+    # A site without a power system of its own publishes no bus. The panel has its supply.
+    no_bus = snapshot(**trouble)
+    del no_bus["power/bus.ep1.energized"]
+    f = frame(no_bus)
+    assert f.cellar.air.ep1_energized is None and len(f.findings) == 1
+    assert "standby battery of the CO2 detection panel is dead" in f.findings[0].text
 
 
 def test_relief_lift_overpressure_and_defeated_inhibit() -> None:

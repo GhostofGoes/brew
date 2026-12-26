@@ -263,6 +263,22 @@ def test_a_leak_at_the_bulk_tank_shows_and_its_horns_can_be_silenced() -> None:
     assert f.cellar.air.horn_strobe is False and "horns and strobes are silent" in texts
 
 
+@pytest.mark.parametrize("site", ["fr", "ep", "cs", "fc"])
+def test_a_dead_battery_of_the_detection_panel_shows_at_every_site(site: str) -> None:
+    """Two of the sites have no power federate, so the snapshot has no bus of EP-1."""
+    from cherrymountain_sim.federate import ScenarioEvent
+
+    src = LocalSource(GENERATED / "fleet" / site / "helics.json", fast_forward_s=5.0)
+    event = ScenarioEvent(type="gas-detection", params={"action": "battery-fail"})
+    assert src.fed.feds["building"].dispatch_event(event)
+    for _ in range(int(HOLD_S) + 5):
+        src.advance_to(src.fed.t + 1.0)
+        src.publish()
+    f = src.frame()
+    assert f is not None and f.cellar.air.detection_trouble
+    assert ["standby battery" in x.text for x in f.findings] == [True]
+
+
 def test_a_battery_in_thermal_runaway_is_a_finding() -> None:
     from cherrymountain_sim.federate import ScenarioEvent
 

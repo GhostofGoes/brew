@@ -523,7 +523,11 @@ def findings(
             )
         )
     # The contact is also on for a failed panel, whose relays are open, and without EP-1.
-    armed = bool(air.detection_trouble and air.ep1_energized and air.shutoff_ok)
+    # A site without a power system of its own has no bus to read, and the federates
+    # then take it as live.
+    armed = bool(
+        air.detection_trouble and air.ep1_energized is not False and air.shutoff_ok
+    )
     if lasting("battery-dead", armed):
         out.append(
             Finding(
