@@ -5397,7 +5397,9 @@ SCORCH run that clears the evidence stores without a restart.
     under `absent` and not under `missing`, and the SoH checks of the federation stay
     green. One that starts later joins as any other. A plant without a federate of a
     simulation node is not whole, though: the event API says `degraded`, and the check
-    `simulation-running` fails.
+    `simulation-running` fails. A VM that phenix does not boot because its disk image is
+    missing is not left out. The federation forms without its federates too, but they
+    are under `missing`, and the checks fail.
   - **It hides nothing.** Each federate writes a `federation-restart` event to the
     ground truth, with the number of the federation, the reason (for example
     `rio-cellar: ended by SIGKILL`), and the time of the state that it loaded. The

@@ -590,4 +590,6 @@ open which connection, with which login, password, and TOTP key.
 - The count and `helics-federation-whole` do not ask for a federate that the experiment
   leaves out: its node has `general.do_not_boot`, or a `federates` list does not name it.
   `/etc/default/cm-federation` tells the coordinator these names. configure writes the
-  count, so make the change before you create the experiment.
+  count, so make the change before you create the experiment. At a start, phenix itself
+  sets `do_not_boot` for a node whose disk image is missing. Both checks still ask for
+  that one.
