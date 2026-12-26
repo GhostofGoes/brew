@@ -98,6 +98,14 @@ def has_power(helics_json: Path | None) -> bool:
     return "power" in doc.get("federates", {})
 
 
+def site_name(helics_json: Path | None) -> str | None:
+    """The site's name in its helics.json. A variant that is one brewery alone has none."""
+    if helics_json is None or not helics_json.is_file():
+        return None
+    name: str | None = json.loads(helics_json.read_text(encoding="utf-8")).get("site_name")
+    return name
+
+
 class StaticSource:
     """Always the same frame."""
 
@@ -123,6 +131,7 @@ class SimctlSource(threading.Thread):
     timeout_s: float
     buses: dict[str, str]
     power: bool
+    site: str | None
     latest: Frame | None
     last_seq: int
     last_change: float
@@ -142,6 +151,7 @@ class SimctlSource(threading.Thread):
         timeout_s: float = 2.0,
         buses: Mapping[str, str] | None = None,
         power: bool = True,
+        site: str | None = None,
     ) -> None:
         super().__init__(name="simctl-poll", daemon=True)
         self.url = base_url.rstrip("/") + "/api/v1/state"
@@ -149,6 +159,7 @@ class SimctlSource(threading.Thread):
         self.timeout_s = timeout_s
         self.buses = dict(buses or {})
         self.power = power
+        self.site = site
         self.latest = None
         self.last_seq = -1
         self.last_change = 0.0
@@ -197,6 +208,7 @@ class SimctlSource(threading.Thread):
                 seq=snap.seq,
                 source="sim-ctl",
                 variant=snap.variant,
+                site_name=self.site,
                 sim_t_s=snap.t_s,
                 sim_time=snap.sim_time,
                 sampled_wall_ms=snap.wall_time * 1000.0,
@@ -256,6 +268,7 @@ class LocalSource(threading.Thread):
     notes: list[str]
     frozen: OperatorView | None
     buses: dict[str, str]
+    site: str | None
     hold: Hold
     latest: Frame | None
     seq: int
@@ -288,6 +301,7 @@ class LocalSource(threading.Thread):
         self.notes = []
         self.frozen = None
         self.buses = load_buses(config)
+        self.site = site_name(config)
         self.hold = Hold()
         self.latest = None
         self.seq = 0
@@ -340,6 +354,7 @@ class LocalSource(threading.Thread):
             seq=self.seq,
             source="offline harness",
             variant=self.fed.config.variant,
+            site_name=self.site,
             sim_t_s=self.fed.t,
             sim_time=weather.clock.at(self.fed.t).isoformat() if weather else None,
             sampled_wall_ms=time.time() * 1000.0,

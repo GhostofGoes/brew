@@ -432,8 +432,8 @@ def test_front_range_is_the_full_variant_under_its_own_names(
         plain = plain.replace('"variant": "fr"', '"variant": "full"')
         plain = plain.replace("variant: fr\n", "variant: full\n")
         name = rel.replace("fr-", "")
-        if name == "tags.json":
-            # The FUXA builder names the site on its screens.
+        if name in ("tags.json", "helics.json"):
+            # The FUXA builder and the 3D view name the site on their screens.
             site_name = '  "site_name": "Front Range",\n'
             assert site_name in plain
             plain = plain.replace(site_name, "")

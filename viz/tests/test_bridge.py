@@ -26,6 +26,7 @@ from cherrymountain_viz.sources import (
     StateSnapshot,
     StaticSource,
     has_power,
+    site_name,
 )
 
 GENERATED: Path = Path(__file__).resolve().parents[2] / "topology" / "plant" / "generated"
@@ -266,14 +267,22 @@ def test_a_leak_at_the_bulk_tank_shows_and_its_horns_can_be_silenced() -> None:
 
 
 @pytest.mark.parametrize(
-    ("site", "present"), [("fr", True), ("ep", True), ("cs", False), ("fc", False)]
+    ("plant", "name", "present"),
+    [
+        ("full", None, True),
+        ("fleet/fr", "Front Range", True),
+        ("fleet/ep", "Eastern Plains", True),
+        ("fleet/cs", "Colorado Springs", False),
+        ("fleet/fc", "Fort Collins", False),
+    ],
 )
-def test_the_frame_says_whether_the_site_has_a_power_system_of_its_own(
-    monkeypatch: pytest.MonkeyPatch, site: str, present: bool
+def test_the_frame_names_the_site_and_says_whether_it_has_a_power_system_of_its_own(
+    monkeypatch: pytest.MonkeyPatch, plant: str, name: str | None, present: bool
 ) -> None:
-    helics = GENERATED / "fleet" / site / "helics.json"
+    helics = GENERATED / plant / "helics.json"
     offline = LocalSource(helics, fast_forward_s=1.0).frame()
     assert offline is not None and offline.power.present is present
+    assert offline.site_name == name
     # In the range, cm-viz.service starts the command with the site's helics.json.
     served: list[SimctlSource] = []
 
@@ -288,10 +297,13 @@ def test_the_frame_says_whether_the_site_has_a_power_system_of_its_own(
     src.poll_once()
     in_the_range = src.frame()
     assert in_the_range is not None and in_the_range.power.present is present
+    assert in_the_range.site_name == name
 
 
-def test_a_power_system_that_no_file_rules_out_is_present() -> None:
-    assert has_power(None) and has_power(Path("/nonexistent/helics.json"))
+def test_without_the_file_a_plant_has_a_power_system_and_no_name() -> None:
+    for path in (None, Path("/nonexistent/helics.json")):
+        assert has_power(path)
+        assert site_name(path) is None
 
 
 @pytest.mark.parametrize("site", ["fr", "ep", "cs", "fc"])
