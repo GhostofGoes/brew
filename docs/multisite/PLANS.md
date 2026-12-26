@@ -1050,7 +1050,8 @@ settings. No part ran on a VM, and no Malcolm started with these settings:
   4. BGP and BFD from the address of the ISP, on a link that has them. Only
      the head office has such links.
 
-  It drops and logs all other packets. The filter passed no test on a VM yet:
+  It drops and logs all other packets. These rules see IPv4 only, and the ISP
+  links have no IPv6 address. The filter passed no test on a VM yet:
   the job `wan-bgp-vyos` commits it and checks it
   ([7.4](#74-wan-bgp-on-vyos-routers)), and that job did not run since. `fr`
   needs one more accept when the router of the utility gets its IPsec tunnel
@@ -1090,7 +1091,12 @@ These parts do not exist yet:
   syslog only from the two firewalls and the `ot-svc` of `fr`
   (`topology/phenix-injects/wazuh/ossec-extra.conf`). An `ot-svc` does not relay its
   own sign-ins, because at `fr` its agent sends them. So the `ot-svc` of `ep`
-  and of `cs` needs an agent, or its sign-ins do not reach the SOC.
+  and of `cs` needs an agent, or its sign-ins do not reach the SOC. Wazuh's
+  rule 100101, the alert for a blocked attempt on a control-system port, knows
+  the firewall `fw-ot` only. With the logs of `cs` and `fc`, it must also take
+  what their one firewall, the edge, drops on the way to a PLC.
+- The scripted runs of a site (the `scorch` app). `full` has six. They name the
+  hosts of the single brewery, so a site needs them with its own names.
 - More index space at `malcolm`, which has 24 GB for one site today.
 - The first boot of a sensor on a VM, and a sensor that sends to `malcolm`.
 
