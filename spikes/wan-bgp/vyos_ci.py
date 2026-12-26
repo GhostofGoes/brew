@@ -197,7 +197,7 @@ def topology() -> dict[str, Any]:
                     "os_type": "vyos",
                     "drives": [{"image": "vyos.qc2", "inject_partition": 3}],
                     "memory": 2048,
-                    "vcpus": 2,
+                    "vcpus": 1,
                 },
                 "network": {"interfaces": interfaces},
             }

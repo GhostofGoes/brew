@@ -374,7 +374,8 @@ decisions D2 and D3).
 `vyos_ci.py` runs as the `wan-bgp-vyos` job of the
 [Spikes workflow](../../.github/workflows/spikes.yml),
 on a GitHub runner with KVM and 4 vCPUs. On that runner, phenix and minimega
-boot four VyOS routers (2 vCPUs and 2 GB each) and two hosts.
+boot four VyOS routers and two hosts. A router has 1 vCPU and 2 GB, as in the range.
+Up to 2026-12-26, it had 2 vCPUs.
 
 ```mermaid
 flowchart LR
@@ -442,8 +443,8 @@ is the backup tunnel, over Tumbleweed. A host sits behind each edge.
   tunnel (`policy local-route … source address`). Both use the same table:
   the uplink route, and a blackhole behind it.
 - BFD runs at 1 s, three missed. With this interval, a router that waits for
-  a CPU does not look like a dead link. The runner has 10 vCPUs of guests on
-  its 4 vCPUs.
+  a CPU does not look like a dead link. The runner has 6 vCPUs of guests on
+  its 4 vCPUs, and had 10 when a router had 2.
 
 ### Steps
 
