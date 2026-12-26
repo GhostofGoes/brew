@@ -561,7 +561,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
   `tests/soc/test_sensor_image.py` checks that the two files differ in nothing else,
   so a change to one belongs in the other too.
   - The 11 Malcolm images of the `hedgehog` profile as compressed on-disk copies
-    under `/var/lib/cm-malcolm/images`, 2.6 GB. Each of them is also in
+    under `/var/lib/cm-malcolm/images`, 2.7 GB. Each of them is also in
     `cm-malcolm`.
   - The paths are those of `cm-malcolm`, so the same injected scripts load the
     images and start the capture.
@@ -572,7 +572,7 @@ The PLCs, the ot-sim devices, the simulation nodes, and the routers have no agen
     (a site alone has no Malcolm) the sensor stays idle. `malcolm` accepts the
     sensors with `topology/phenix-injects/malcolm/malcolm-config-sensors.yaml`.
 - **Build:** the commands above, with `<name>` set to `cm-sensor`. The build
-  downloads 2.6 GB from `ghcr.io`.
+  downloads 2.7 GB from `ghcr.io`.
 - **Used by:** `ep-sensor`, `cs-sensor`, and `fc-sensor`.
 - **Pinned versions:** those of `cm-malcolm`.
 - **Not run yet:** Malcolm in this image, and the first-boot files. The image built in
