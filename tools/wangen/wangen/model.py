@@ -14,8 +14,8 @@ from typing import Any, ClassVar, Final
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-#: cherrymountain-brewery/wan/wan.yaml
-DEFAULT_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "wan" / "wan.yaml"
+#: topology/wan/wan.yaml
+DEFAULT_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "topology" / "wan" / "wan.yaml"
 
 # How a site ties each tunnel to one uplink. The generators support the mark
 # only: a rule sends the tunnel's own packets to a routing table whose default

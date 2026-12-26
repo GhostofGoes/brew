@@ -394,10 +394,10 @@ jobs:
           # topology/tools/plantgen/plantgen has wgkeys.py, which derives the tunnels' keys.
           sparse-checkout: |
             .github/actions
-            cherrymountain-brewery/spikes
-            cherrymountain-brewery/tools/plantgen/plantgen
-            cherrymountain-brewery/tools/wangen/wangen
-            cherrymountain-brewery/wan
+            spikes
+            topology/tools/plantgen/plantgen
+            tools/wangen/wangen
+            topology/wan
           persist-credentials: false
 
       # phenix's vrouter app with a `bgp` block, which carries BGP, BFD and the routing policy,
@@ -408,11 +408,11 @@ jobs:
         with:
           phenix-repository: ${{ env.PHENIX_REPOSITORY }}
           phenix-ref: ${{ needs.plan.outputs.phenix-ref }}
-          phenix-patch: cherrymountain-brewery/spikes/wan-bgp/patches/vrouter-bgp.ci-e2e-minimega.patch
+          phenix-patch: spikes/wan-bgp/patches/vrouter-bgp.ci-e2e-minimega.patch
           images: cm-spike|vyos
 
       - name: Run the spike
-        run: sudo -E /opt/cm-spike-venv/bin/python cherrymountain-brewery/spikes/wan-bgp/vyos_ci.py
+        run: sudo -E /opt/cm-spike-venv/bin/python spikes/wan-bgp/vyos_ci.py
 
       - name: Prepare the evidence
         if: always()
@@ -422,7 +422,7 @@ jobs:
 
       - name: Upload the evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: evidence-wan-bgp-vyos-${{ matrix.tunnel }}${{ matrix.open == 'both' && '-both' || '' }}
           path: evidence
