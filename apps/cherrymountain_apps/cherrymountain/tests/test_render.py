@@ -239,6 +239,12 @@ def test_historian_files(ctx: Context) -> None:
     assert 'token = "${INFLUX_TOKEN}"' in telegraf
     assert token not in telegraf
     assert 'bucket = "oee"' in telegraf
+    # The brewery that is alone is the one of Front Range.
+    assert 'topics = ["cherrymountain/frontrange/+/+/packtags/#"]' in telegraf
+    ctx.app.historian.mqtt_topic_root = "other/plant"
+    again = by_dst(render.render_historian(ctx, "historian", hist))
+    own = Path(again["/etc/telegraf/telegraf.conf"].src).read_text()
+    assert 'topics = ["other/plant/+/+/packtags/#"]' in own
     mosquitto = Path(
         injects["/etc/mosquitto/conf.d/cherrymountain.conf"].src
     ).read_text()

@@ -1318,7 +1318,7 @@ def render_historian(ctx: Context, hostname: str, md: HistorianHost) -> list[Inj
             org=h.org,
             bucket="oee" if "oee" in h.buckets else h.buckets[-1],
             mqtt_port=h.mqtt_port,
-            topic_root=h.mqtt_topic_root,
+            topic_root=h.mqtt_topic_root or ctx.sources.mqtt_root(),
         ),
     )
     mosquitto: Path = write(

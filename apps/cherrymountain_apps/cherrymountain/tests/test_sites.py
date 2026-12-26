@@ -524,6 +524,15 @@ def test_the_titles_of_each_site_name_the_site(
     )
 
 
+def test_the_mqtt_topics_of_each_site_name_the_site(
+    code: str, plan: dict[str, list[Injection]]
+) -> None:
+    """The second level of the topic is the site. Each historian listened to Front Range."""
+    injected: Injection = by_dst(plan[f"{code}-historian"])["/etc/telegraf/telegraf.conf"]
+    root: str = f"cherrymountain/{NAMES[code].replace(' ', '').lower()}"
+    assert f'topics = ["{root}/+/+/packtags/#"]' in injected.src.read_text(encoding="utf-8")
+
+
 def dashboard(plan: dict[str, list[Injection]], host: str, name: str) -> Any:
     """A Grafana dashboard that the app gives a host."""
     dst: str = f"/var/lib/grafana/dashboards/cherrymountain/{name}.json"
