@@ -314,13 +314,19 @@ def overview(plant: Plant) -> Screen:
     return c.screen(VIEW_ID["Overview"])
 
 
+def _zone(c: Canvas) -> str:
+    """The room that RTU-1 cools, from the description of its temperature: the taproom, or
+    what a site has in its place."""
+    return c.tags["FAC.RTU1.TT01.PV"].label.removesuffix(" zone temperature")
+
+
 def _building_panel(c: Canvas, x: float, y: float) -> None:
     """The building on the Overview: the two room temperatures with their
     setpoints, and what runs. It operates nothing, and it opens the Building
     screen."""
     c.card(x, y, 590, 216, "Building")
     for i, (room, unit, setpoint) in enumerate((
-        ("Taproom", "RTU1", "FAC.RTU1.TIC01.SP"),
+        (_zone(c), "RTU1", "FAC.RTU1.TIC01.SP"),
         ("Cold room", "CR", "FAC.CR.TT01.SP"),
     )):
         rx: float = x + 16 + i * 290
@@ -1333,11 +1339,11 @@ def building(plant: Plant) -> Screen:
     the building's front end."""
     c: Canvas = canvas("Building", plant)
     c.title(20, 30, "Building")
-    c.label(124, 30, "taproom rooftop unit, cold room, and ventilation", size=12)
+    c.label(124, 30, f"{_zone(c).lower()} rooftop unit, cold room, and ventilation", size=12)
 
-    # -- taproom and RTU-1
+    # -- taproom (or another room) and RTU-1
     c.rect(20, 60, 560, 300, fill=WHITE, stroke=INK, width=3)
-    c.label(34, 84, "TAPROOM", size=11, bold=True)
+    c.label(34, 84, _zone(c).upper(), size=11, bold=True)
     c.number(150, 150, "FAC.RTU1.TT01.PV", digits=1, size=40)
     c.label(154, 150, "°F", size=14)
     c.flags(200, 120, "FAC.RTU1.TT01.PV")

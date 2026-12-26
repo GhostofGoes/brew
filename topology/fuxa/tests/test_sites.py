@@ -326,6 +326,20 @@ def test_the_beer_leaves_the_cellar_for_the_filler_or_for_the_taps(
             assert ("CEL.BBT202.XV01.CMD flow" in pipes, "PKG.FILLER.XV01.CMD flow" in pipes) == (pub, not pub)
 
 
+def test_the_building_screen_names_the_room_that_the_site_has(
+    projects: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """The rooftop unit of `ep` cools a tasting room. No text of its projects says taproom."""
+    for code, host in (("fr", "fr-bas-fuxa"), ("ep", "ep-bas-fuxa"), ("cs", "cs-bas-fuxa"), ("fc", "fc-scada-fuxa")):
+        room: str = "tasting room" if code == "ep" else "taproom"
+        svg: str = view(projects[(code, host)], "Building")["svgcontent"]
+        assert f">{room.upper()}<" in svg and f">{room} rooftop unit, cold room, and ventilation<" in svg
+    for host in ("ep-scada-fuxa", "ep-bas-fuxa"):
+        left: list[str] = [t for _, t in strings(projects[("ep", host)]) if re.search(r"(?<!-)taproom", t, re.I)]
+        assert not left
+    assert ">Taproom<" in view(projects[("fc", "fc-scada-fuxa")], "Overview")["svgcontent"]
+
+
 def test_no_screen_of_the_pub_names_the_filler_but_for_its_co2_sensor(
     projects: dict[tuple[str, str], dict[str, Any]],
 ) -> None:

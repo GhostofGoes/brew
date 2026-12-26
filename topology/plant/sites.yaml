@@ -6,7 +6,8 @@
 # plant/generated/fleet/<code>/ (tools/plantgen/plantgen/fleet.py).
 #
 # The values are those that the site-profiles spike ran (spikes/site-profiles),
-# but for `staff` and `input_defaults`, which came later. A test compares the two.
+# but for `staff`, `input_defaults`, and `wording`, which came later. A test compares
+# the two.
 #
 # code:        the site's prefix on hostnames (`ep-historian`) and, in capitals,
 #              on VLAN aliases (`EP-OPS`).
@@ -26,6 +27,10 @@
 # extra_hosts: single hosts of a module that the site has all the same.
 # drop_areas:  the process areas of plant.yaml that the site does not have.
 # drop_hosts:  the hosts of plant.yaml that the site does not have.
+# wording:     by a word or a phrase of plant.yaml's descriptions: what the site has in
+#              its place (`ep` has a tasting room and no taproom). The descriptions,
+#              the alarms, and the screens of the site then say that. plantgen refuses
+#              a phrase that no description of the site has.
 # moves:       by a VLAN of plant.yaml: where its hosts go at this site. `subnet`
 #              is numbered as the Front Range plan numbers it, before the move by
 #              `index`. `shift` is added to a host's last octet, so that two
@@ -71,6 +76,7 @@ sites:
   - {account: ep-maint, title: Site maintenance lead}
   # No unit is dropped inside an area (PLANS.md 4.1): the rooftop unit that
   # cools the taproom at `fr` cools the office and tasting room here.
+  wording: {taproom: tasting room}
   cells:
     plc-brewhouse: {vlan: CTRL-BH, subnet: 10.20.41.0/24, gateway: fw-ot}
     plc-cellar: {vlan: CTRL-CEL, subnet: 10.20.42.0/24, gateway: fw-ot}
@@ -121,6 +127,8 @@ sites:
   - gen-ats
   - rtu-der
   - sim-power
+  # The outlet of a bright tank.
+  wording: {to packaging: to the taps}
   moves:
     CORP: {vlan: OFFICE, subnet: 10.10.10.0/24, gateway: fw-edge}
     OPS: {vlan: PLANT, subnet: 10.20.10.0/24, shift: 30, gateway: fw-edge}

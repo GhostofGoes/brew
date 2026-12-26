@@ -118,6 +118,8 @@ class SiteSpec(_Entry):
     extra_hosts: list[str] = Field(default_factory=list)
     drop_areas: list[str] = Field(default_factory=list)
     drop_hosts: list[str] = Field(default_factory=list)
+    #: A word or a phrase of plant.yaml's descriptions -> the site's own.
+    wording: dict[str, str] = Field(default_factory=dict)
     moves: dict[str, Move] = Field(default_factory=dict)
     cells: dict[str, Move] = Field(default_factory=dict)
     time_server: str = "ot-svc"

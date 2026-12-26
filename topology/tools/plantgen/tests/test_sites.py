@@ -69,6 +69,8 @@ def test_sites_yaml_equals_the_spikes_profiles(
             {"isp": isp, "address": address} for isp, address in theirs["uplinks"]
         ]
         assert theirs.pop("drop_units") == {}
+        # The spike rewrote only the hostnames in a description.
+        ours.pop("wording")
         # The spike ran no account of the company's staff (decision K5a).
         ours.pop("staff")
         # The spike generated the sites and stepped no plant. The pub's beer that

@@ -927,6 +927,45 @@ def test_an_alarm_text_that_names_a_host_the_site_lacks_is_refused(
         fleet.site_plant(specs["cs"], plant, wan)
 
 
+def test_a_description_says_what_the_site_has(
+    site_files: dict[str, dict[str, str]],
+) -> None:
+    """`ep` has a tasting room and no taproom, and the pub's beer goes to no packaging
+    line. A hostname and a HELICS key keep the word."""
+
+    def descriptions(code: str) -> dict[str, str]:
+        tags = json.loads(site_files[code]["tags.json"])["tags"]
+        return {tag["name"]: tag["desc"] for tag in tags}
+
+    texts = {code: descriptions(code) for code in CODES}
+    zone = {code: tags["FAC.RTU1.TT01.PV"] for code, tags in texts.items()}
+    outlet = {code: tags["CEL.BBT202.XV01.CMD"] for code, tags in texts.items()}
+    for code in CODES:
+        room = "Tasting room" if code == "ep" else "Taproom"
+        assert zone[code] == f"{room} zone temperature"
+        end = "to the taps" if code == "fc" else "to packaging"
+        assert outlet[code] == f"BBT-202 outlet valve ({end})"
+    (alarm,) = (
+        a
+        for a in json.loads(site_files["ep"]["alarms.json"])["alarms"]
+        if a["name"] == "FAC.RTU1.TT01.ALM_HIGH"
+    )
+    assert alarm["consequence"].startswith("Uncomfortable tasting room;")
+    for name, text in site_files["ep"].items():
+        left = re.sub(r"[\w/-]+-taproom|taproom-[\w-]+", "", text)
+        assert "taproom" not in left.lower(), name
+
+
+def test_a_wording_that_no_description_has_is_refused(
+    plant_file: PlantFile, specs: dict[str, sites.SiteSpec], wan: dict[str, Any]
+) -> None:
+    site = specs["ep"].model_copy(update={"wording": {"beer garden": "tasting room"}})
+    with pytest.raises(
+        PlantError, match="site ep: wording: no description of the site has 'beer garden'"
+    ):
+        fleet.site_plant(site, plant_file, wan)
+
+
 def test_a_site_needs_the_variant_of_the_whole_plant(
     whole_plant: dict[str, Any],
     specs: dict[str, sites.SiteSpec],
