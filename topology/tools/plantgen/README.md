@@ -295,7 +295,7 @@ stops and names the line.
 | `vrouter/cm-vyos-config.sh` | The names of the routers of the site, and the address of the time server. The script drops the prefix of the site from the hostname. Then its steps for `fw-edge` and `fw-ot` apply. The copy does not have the two steps for the IPsec of the utility |
 | `bbmd/ot-svc.env`, `bbmd/bas-bbmd.env` | The address of the BBMD, and the table with the addresses of both BBMDs |
 | `ot-svc/dnsmasq-plant.conf` | The address that the name server listens on |
-| `ot-svc/plant.hosts` | The whole file: each address of each node of the site |
+| `ot-svc/plant.hosts` | The whole file: each address of each node of the site, but none on MGMT, which the plant's DNS does not show |
 | `ot-svc/60-ot-svc.sh` | The networks of the hosts that take their time from `ot-svc`, and the network of the sensor |
 | `sensor/cm-sensor.env` | The name and the address of the sensor. The address of `malcolm` stays: the fleet has one Malcolm, at the head office. Only a site with a sensor has this copy |
 | `guacamole/cm-guacamole-start`, `guacamole/nginx.conf` | The name and the address of the jump host in its certificate, and the name that its web server answers to |
