@@ -86,7 +86,7 @@ spec:
       cd /usr/local/src/ot-sim || exit 1
       git checkout "$OTSIM_REF"
       test "$(git rev-parse HEAD)" = "$OTSIM_REF"
-      # Five changes to the I/O module. A build fails when the patch no longer applies.
+      # Five changes to the I/O module.
       # 1. It sends a value when it changes, and all of them only on every 60th step. The
       #    Modbus server keeps what a client wrote until the next value comes, so a write
       #    that the simulation refuses would read back as accepted for up to a minute, and
@@ -106,7 +106,11 @@ spec:
       #    tier, the horn, and the purge fans at bas-vent went on. Send only what has come,
       #    so that the device keeps its last value.
       # phenix drops the blank lines of these scripts, so the patch has no context lines.
+      # git puts such a patch into a changed file too, at the wrong lines: the build fails
+      # when a file is not the one that the patch was made for.
       # tests/integration/otsim-io.patch is a copy for the ci integration image.
+      test "$(git hash-object src/python/otsim/io/io.py)" = 4cd05e21bfe38af98a87462dc778608088bc2b43
+      test "$(git hash-object src/python/otsim/helics_helper/__init__.py)" = 81f159684ad23f0f44e03f65a015fbba358632aa
       git apply --unidiff-zero <<'EOF'
       diff --git a/src/python/otsim/io/io.py b/src/python/otsim/io/io.py
       --- a/src/python/otsim/io/io.py

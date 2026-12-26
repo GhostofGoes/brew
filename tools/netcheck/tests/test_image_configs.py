@@ -131,6 +131,29 @@ def test_no_image_lets_root_or_an_empty_password_in_over_ssh() -> None:
 # --- cm-otsim: the same ot-sim everywhere ------------------------------------
 
 
+def _patches(text: str) -> list[tuple[str, str]]:
+    """Each patch without context lines, with what the script does up to it."""
+    found: list[tuple[str, str]] = []
+    for match in re.finditer(r"apply --unidiff-zero <<'EOF'\n(.*?)^EOF$", text, re.MULTILINE | re.DOTALL):
+        found.append((text[: match.start()], match[1]))
+    return found
+
+
+@pytest.mark.parametrize("config", CONFIGS, ids=lambda p: p.stem)
+def test_a_patch_without_context_goes_into_the_file_it_was_made_for(config: Path) -> None:
+    """git puts such a patch into any file that is long enough, at the lines the patch
+    names. A file with two more lines at the top then builds, and does something else."""
+    for before, patch in _patches(_script(config)):
+        files: list[str] = re.findall(r"^\+\+\+ b/(\S+)$", patch, re.MULTILINE)
+        assert files
+        named: dict[str, str] = dict(re.findall(r"^(\w+)=(\S+)$", before, re.MULTILINE))
+        checked: set[str] = {
+            named.get(name.strip('"$'), name)
+            for name in re.findall(r"^test \"\$\(git hash-object (\S+)\)\" = [0-9a-f]{40}$", before, re.MULTILINE)
+        }
+        assert set(files) <= checked, set(files) - checked
+
+
 def test_the_integration_test_builds_the_ot_sim_of_the_image() -> None:
     """The same commit, patch, and versions, or the test proves another ot-sim.
     The serial spike builds the commit too, but no Python, so it needs no patch."""
@@ -154,6 +177,10 @@ def test_the_integration_test_builds_the_ot_sim_of_the_image() -> None:
         encoding="utf-8"
     )
     assert "apply --unidiff-zero /tmp/otsim-io.patch" in dockerfile
+    hashes: list[set[tuple[str, str]]] = [
+        set(re.findall(r'hash-object (\S+)\)" = ([0-9a-f]{40})', text)) for text in (image, dockerfile)
+    ]
+    assert hashes[0] and hashes[0] == hashes[1], hashes
     held: dict[str, str] = dict(
         line.split("==") for line in _heredoc(image, "/tmp/constraints.txt").split()
     )
