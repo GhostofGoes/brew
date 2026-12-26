@@ -1026,8 +1026,10 @@ def test_one_variant_alone_writes_no_site(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["--variant", "ci", "--out", str(tmp_path / "ci")]) == 0
-    printed = capsys.readouterr().out
+    # The name of the test's own directory can hold the word.
+    printed = capsys.readouterr().out.replace(str(tmp_path), "")
     assert printed.count("wrote") == 1 and fleet.DIRECTORY not in printed
+    assert [path.name for path in tmp_path.iterdir()] == ["ci"]
 
 
 def _tree(tmp_path: Path) -> Path:
