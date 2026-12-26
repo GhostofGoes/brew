@@ -860,7 +860,8 @@ of what the operators and the SOC see. Do not show them to trainees.
 - cm-viz, `http://localhost:18090`: a 3D view with three scenes. Select a
   scene with `?scene=cellar` (cellar CO₂ and life safety),
   `?scene=fermenters`, or `?scene=power`. `/svg.html` is the same view without
-  3D graphics.
+  3D graphics. A site of the fleet that has no power equipment of its own (`cs`
+  and `fc`) has no power scene.
 - Event API, `http://localhost:18080/api/v1/`: `health`, `kpis` (batches,
   bottles, kegs, energy, demand, compliance figures), `state` (every value),
   and `events` (the injected events). [Run an exercise](#run-an-exercise)

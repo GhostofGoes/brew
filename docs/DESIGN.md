@@ -5610,7 +5610,10 @@ utility or an open main breaker. Findings that wait on a controller (a fan start
 horns, a stone closing when the
 relay opens, rio-cellar seeing the relay) are reported only after 5 simulated
 seconds, so the snapshot catching the step between does not raise them. A value
-that the snapshot does not have shows as a dash, not as a fault.
+that the snapshot does not have shows as a dash, not as a fault. A site of the
+fleet that runs no power federate (`cs` and `fc`) has no Plant power scene (the
+frame's `power.present` says so), and there the finding on the panel's battery
+takes EP-1 as live, as the federates do.
 
 The view greys out and says why when no message has arrived for 5 s, the state
 is more than 5 s old, the snapshot stopped advancing, a federate went silent,
