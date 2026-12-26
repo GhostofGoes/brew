@@ -122,9 +122,9 @@ KEPT: tuple[Kept, ...] = (
     Kept(
         "openplc/full/plc-cellar.zip",
         frozenset({"10.20.12.10", "rio-cellar"}),
-        "not right yet, and left for a later slice: conf/modbus_master.json in the ZIP names "
-        "the Front Range remote I/O. plc/common/build_zip.sh builds the ZIP with the PLC "
-        "toolchain, and a site needs a build of its own",
+        "conf/modbus_master.json in the ZIP names the Front Range remote I/O. The cherrymountain "
+        "app replaces the file at pre-start with one that has the site's conf/ (render.py, "
+        "ews_programs), so this one never reaches the workstation of a site",
     ),
     Kept(
         "scenario",

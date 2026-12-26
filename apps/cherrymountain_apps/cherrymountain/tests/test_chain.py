@@ -16,6 +16,7 @@ import json
 import re
 import sys
 import xml.etree.ElementTree as ET
+import zipfile
 from collections import Counter
 from pathlib import Path
 from typing import Any, Final
@@ -54,6 +55,8 @@ FEDERATES: Final[str] = "/etc/cherrymountain/federates"
 MEMBER: Final[str] = "/usr/local/bin/cm-federation"
 #: What the broker of a site is started with.
 BROKER_SETTINGS: Final[str] = "/etc/default/cm-helics-broker"
+#: The program ZIPs that the engineer loads again, on the workstation.
+EWS_PROGRAMS: Final[str] = "/opt/cherrymountain/ews/programs/"
 
 
 def load(path: Path, branch: str) -> Any:
@@ -385,6 +388,34 @@ def test_every_federate_is_a_member_of_the_federation(chain: Chain) -> None:
     named += [f["federate_name"] for f in helics["io_federates"].values()]
     assert sorted(members) == sorted(named)
     assert len(members) == helics["federate_count"]
+
+
+def test_the_workstation_has_the_program_that_the_plc_runs(chain: Chain) -> None:
+    """cm_plc_tool.py uploads the ZIP as it is, with its plugin configs in conf/. Those of
+    another plant poll the remote I/O of that plant: the PLC then reports that it runs, and
+    has no I/O. The second start finds this app's own ZIP on the node, not the topology's."""
+    if f"{chain.prefix}ews" not in chain.nodes():
+        assert chain.variant in {"ci", "fc"}
+        return
+    # In lite, the workstation has full's ZIP: the same code, with another hash.
+    hashed: set[str] = {"debug_map.json", "defines.h"} if chain.variant == "lite" else set()
+    runs: str = "/opt/cherrymountain/openplc/"
+    for start in (0, 1):
+        injects: dict[str, list[tuple[str, str, str]]] = chain.injections(start)
+        plc: dict[str, str] = {dst: src for src, dst, _ in injects[f"{chain.prefix}plc-cellar"]}
+        ((source, dst, mode),) = [i for i in injects[f"{chain.prefix}ews"] if i[1].startswith(EWS_PROGRAMS)]
+        # The vendor's and the staff's accounts read it.
+        assert (dst, mode) == (f"{EWS_PROGRAMS}plc-cellar.zip", "0644")
+        with zipfile.ZipFile(source) as ours, zipfile.ZipFile(plc[f"{runs}plc-cellar.zip"]) as theirs:
+            conf: dict[str, Any] = {n: json.loads(ours.read(n)) for n in ours.namelist() if n.startswith("conf/")}
+            assert conf == {
+                dst.removeprefix(runs): json.loads(Path(src).read_text())
+                for dst, src in plc.items()
+                if dst.startswith(f"{runs}conf/")
+            }, (chain.variant, start)
+            program: list[str] = [n for n in theirs.namelist() if not n.startswith("conf/")]
+            assert [n for n in ours.namelist() if n not in conf] == program
+            assert not [n for n in program if n not in hashed and ours.read(n) != theirs.read(n)]
 
 
 def registers(root: ET.Element) -> set[tuple[str | None, str | None, str | None]]:

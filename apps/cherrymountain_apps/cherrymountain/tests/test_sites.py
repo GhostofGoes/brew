@@ -28,6 +28,7 @@ from phenix_apps.common.logger import logger
 from cherrymountain_apps.cherrymountain import render
 from cherrymountain_apps.cherrymountain.app import CherryMountain
 from cherrymountain_apps.cherrymountain.metadata import (
+    EwsHost,
     FuxaHost,
     GuacamoleHost,
     HmiHost,
@@ -380,6 +381,33 @@ def test_a_plc_of_a_site_runs_the_plain_program_with_the_sites_plugin_configs(
         assert (
             master.src.read_bytes() == (generated / "modbus_master.json").read_bytes()
         )
+
+
+def test_the_workstations_program_is_the_same_file_at_every_start(ctx: Context) -> None:
+    """test_chain.py compares it with what the site's PLC runs."""
+    for name in ctx.hosts_of(EwsHost):
+        ((source, first),) = [(i.src, i.src.read_bytes()) for i in render.ews_programs(ctx, name)]
+        source.unlink()
+        render.ews_programs(ctx, name)
+        assert source.read_bytes() == first
+
+
+@pytest.mark.parametrize(
+    ("code", "program", "said"),
+    [
+        ("ep", "plc-brewhouse", "repacks only the ZIP of a Modbus PLC"),
+        ("cs", "plc-power", "no PLC of the site runs plc-power"),
+    ],
+    ids=["an-opc-ua-plc", "no-such-plc"],
+)
+def test_a_program_for_the_workstation_that_the_app_cannot_repack_is_refused(
+    ctx: Context, code: str, program: str, said: str
+) -> None:
+    """Its plugin configs would be those of the Front Range plant, or incomplete."""
+    dst: str = f"{render.EWS_PROGRAMS}{program}.zip"
+    ctx.nodes[f"{code}-ews"]["injections"].append({"src": "/x.zip", "dst": dst})
+    with pytest.raises(render.SourceError, match=said):
+        render.render_all(ctx)
 
 
 def test_the_fuxa_project_of_a_site_reads_the_sites_devices(

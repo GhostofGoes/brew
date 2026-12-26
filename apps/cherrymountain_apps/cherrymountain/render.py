@@ -18,6 +18,7 @@ import json
 import secrets
 import shutil
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from typing import Any, ClassVar, Final, NamedTuple
 
@@ -1536,10 +1537,54 @@ def render_guacamole(ctx: Context, hostname: str, md: GuacamoleHost) -> list[Inj
 
 # ---------------------------------------------------------------- EWS
 
+#: Where the topology puts the program ZIPs that the engineer loads again.
+EWS_PROGRAMS: Final[str] = "/opt/cherrymountain/ews/programs/"
+
+
+def ews_programs(ctx: Context, hostname: str) -> list[Injection]:
+    """At a site of the fleet, the program ZIPs of the EWS with the plugin configs of
+    the site's PLCs. The topology injects the ZIP of the full variant, whose conf/
+    has the Front Range addresses, and cm_plc_tool.py uploads it as it is: the PLC
+    would poll the remote I/O of another site. Only the destination tells such an
+    injection: at a restart its source is this app's own ZIP of the last start."""
+    src: Sources = ctx.sources
+    if src.site is None:
+        return []
+    injects: list[Injection] = []
+    plcs: dict[str, OpenPlcHost] = ctx.hosts_of(OpenPlcHost)
+    runs: dict[str, str] = {md.program or src.program_name(name): name for name, md in plcs.items()}
+    for inject in ctx.nodes[hostname].get("injections") or []:
+        dst: str = str(inject.get("dst"))
+        if not (dst.startswith(EWS_PROGRAMS) and dst.endswith(".zip")):
+            continue
+        program: str = dst.removeprefix(EWS_PROGRAMS).removesuffix(".zip")
+        plc: str | None = runs.get(program)
+        if plc is None:
+            raise SourceError(f"the topology gives it {dst}, and no PLC of the site runs {program}")
+        if northbound(ctx, plc, plcs[plc]) != "modbus_slave":
+            # render_openplc makes one more plugin config for such a PLC.
+            raise SourceError(f"the topology gives it {dst}, and this app repacks only the ZIP of a Modbus PLC")
+        out: Path = ctx.host_dir(hostname) / "programs" / f"{program}.zip"
+        out.parent.mkdir(exist_ok=True)
+        # The dates are those in the ZIP, so every start writes the same bytes.
+        with zipfile.ZipFile(src.program_zip(program)) as old, zipfile.ZipFile(out, "w") as new:
+            for info in old.infolist():
+                if not info.filename.startswith("conf/"):
+                    new.writestr(info, old.read(info))
+            for path in sorted(src.plc_conf_dir(program).glob("*.json")):
+                info = zipfile.ZipInfo(f"conf/{path.name}")
+                info.external_attr = 0o644 << 16
+                new.writestr(info, path.read_bytes(), zipfile.ZIP_DEFLATED)
+        injects.append(
+            Injection(src=out, dst=dst, description=f"{program} program ZIP with the plugin configs of {plc}")
+        )
+    return injects
+
 
 def render_ews(ctx: Context, hostname: str, _md: EwsHost) -> list[Injection]:
     """/etc/default/cm-ews: the OpenPLC REST credentials cm_plc_tool.py reads
-    (the same ones the app gives every PLC), root-only."""
+    (the same ones the app gives every PLC), root-only. At a site also the program
+    ZIPs (:func:`ews_programs`)."""
     env: Path = write(
         ctx.host_dir(hostname) / "cm-ews.env",
         env_file(
@@ -1556,7 +1601,8 @@ def render_ews(ctx: Context, hostname: str, _md: EwsHost) -> list[Injection]:
             dst="/etc/default/cm-ews",
             description="OpenPLC REST credentials for cm_plc_tool.py",
             permissions="0600",
-        )
+        ),
+        *ews_programs(ctx, hostname),
     ]
 
 
