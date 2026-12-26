@@ -2,7 +2,7 @@
 """CI driver for the wan-bgp spike on VyOS: the lab's WAN on four real routers.
 
 Run as root on a runner prepared by .github/actions/cm-lab, with phenix
-patched by patches/vrouter-bgp.ci-e2e-minimega.patch:
+patched by patches/vrouter-bgp.brew.patch:
   sudo -E /opt/cm-spike-venv/bin/python vyos_ci.py
 
 Four VyOS routers and two hosts boot under phenix and minimega: two ISPs that
