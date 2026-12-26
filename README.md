@@ -1289,8 +1289,11 @@ started without the app.
 
 ## Regenerate and test
 
-Run these from the repository root after changing `topology/plant/plant.yaml` or
-`topology/plant/sites.yaml`:
+Run these from the repository root after changing `topology/plant/plant.yaml`,
+`topology/plant/sites.yaml`, or a hand-written file from which plantgen makes the files
+of the sites: `topology-core.yml`, `topology-soc.yml`, or `topology-remote-access.yml` in
+`topology/phenix-configs/` (the nodes), `topology/phenix.yml` (the VLAN IDs), or a file
+in `topology/phenix-injects/` of which the sites have copies of their own:
 
 ```shell
 (cd topology/tools/plantgen && python -m plantgen)           # rewrite topology/plant/generated/*, and the topology and workflow of each site
