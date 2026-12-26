@@ -119,6 +119,18 @@ def test_the_header_names_what_the_site_lacks_and_nothing_else(fleet: Path, code
     assert ("wg-quick@wg0 on dmz-vpn" in header) == (code == "fr")
     assert ("- wazuh-agent on " in header) == (code != "fr")
     assert max(len(line) for line in header.splitlines()) <= 90
+    # The WAN side: where the tunnels go, and the lines that only one edge has.
+    assert f"the tunnels to {'the other sites' if code == 'fr' else 'the head office'}." in header
+    (edge,) = [host for host in apps(site)["vrouter"]["hosts"] if host["hostname"] == f"{code}-fw-edge"]
+    serves: bool = any(line.startswith("set service dns forwarding ") for line in edge["metadata"]["config"])
+    assert ("the name server of the site" in header) == serves == (code == "fc")
+    # Each app of `full` that the site does not have is named, and why.
+    full = yaml.safe_load((fleet / "phenix-configs/scenario-full.yml").read_text(encoding="utf-8"))
+    absent: set[str] = {app["name"] for app in full["spec"]["apps"]} - set(apps(site))
+    if f"{code}-dmz-vpn" not in hosts:
+        absent.discard("wireguard")
+    assert {"protonuke", "scorch"} <= absent
+    assert [name for name in sorted(absent) if f"{name} app" not in header] == []
 
 
 SOH: str = "plant/soh"

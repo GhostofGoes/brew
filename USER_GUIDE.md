@@ -1241,7 +1241,8 @@ are missing or did not run:
   the internet. Thus the vendor cannot come in at a site that runs alone. The mirror
   that feeds `fr-malcolm` is in the scenario, and it did not run.
 - The edge of a site has its WAN side in the scenario: the ISP links, the
-  default routes, NAT, and the tunnels to the head office. No file puts the
+  default routes, NAT, and the tunnels to the head office (at `fr`, to the
+  other sites). The edge of `fc` is also the name server of its site. No file puts the
   sites and the ISPs of part D in one experiment yet. Thus the tunnels of a
   site that runs alone stay down. The scenario of a site needs the `vrouter`
   app of
