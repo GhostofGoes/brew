@@ -4903,7 +4903,7 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
       rio-cellar: [ot-sim-cpu-module, ot-sim-modbus-module]
       plc-cellar: [cm-openplc-watch]
       scada-fuxa: ["^FUXA"]        # FUXA renames its process once it listens
-      sim-ctl: [helics_broker]
+      sim-ctl: [helics_broker, chronyd]   # chronyd on each host with `server` in the ntp app
     hostListeners:
       plc-cellar: [":502"]
       scada-fuxa: [":1881"]

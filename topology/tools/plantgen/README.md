@@ -173,7 +173,7 @@ host or an address follow the plant description of the site.
 | `general.hostname`, `delay.c2` | The name of the host at the site. A node does not wait for a host that the site does not have |
 | `general.description`, the `description` of an injection | The same text, with the prefix of the site on each hostname |
 | `network.interfaces` | The interfaces of the plant description. A router names them `eth0`, `eth1`, and so on. The gateway is the address of the router of the VLAN |
-| `dns` of an interface | The address of `ot-svc` at the site. At `fc`, which has no `ot-svc`, it is the gateway. The office PC gets none, because its name server is a host of the internet |
+| `dns` of an interface | The address of `ot-svc` at the site. At `fc`, which has no `ot-svc`, it is the gateway. The office PC asks the host of the internet, `198.18.110.11` in `topology/wan/wan.yaml`, from which it also takes its time. The edge drops the requests until the rules for the internet exist |
 | `network.routes` | The edge firewall and the DMZ hosts get a route to each network behind the OT firewall. The OT firewall gets a default route through the edge. At `fr`, the jump host gets a route to the WireGuard network |
 | `labels` | `zone` is the first network of the host, and a router keeps its label. `site` is the code of the site |
 | `phenix/startup-autotunnel` | The port of the head node moves by 100 for each step of the index of the site. `fr` keeps 11881, and `ep` gets 12081 |
@@ -602,7 +602,10 @@ to its field devices, each FUXA to what it polls on its northbound port or with 
 BACnet ReadProperty UDP probe, the FEP to its upstream devices, the DNP3 master
 to the FEP) plus the conduits listed under `soh.conduits`. Flows with a host
 outside the variant are dropped. Processes, listeners, and containers come
-from per-role profiles and per-host additions in plant.yaml. `sync.py` adds the
+from per-role profiles and per-host additions in plant.yaml. A time server also
+has its NTP daemon in `hostProcesses`. The time servers are the hosts with
+`server` in the `ntp` hosts of the variant, so the check follows the
+`time_server` of a site. `sync.py` adds the
 checks that are written by hand (blocked paths, services, more conduits) from
 `topology/plant/soh/<variant>.yaml`, and fails when that file repeats an entry of
 this one.
