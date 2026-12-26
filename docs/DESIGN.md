@@ -3780,7 +3780,8 @@ brewhouse PLC serves OPC UA cannot fall back to it.
     records.
   - Not built yet ([future work](FUTURE_WORK.md#operator-tools)): a PackTags/OEE publisher that sends MQTT to the
     historian's Mosquitto on ISA-95 topics such as
-    `cherrymountain/frontrange/packaging/bottling-line/packtags/...`. The
+    `cherrymountain/frontrange/packaging/bottling-line/packtags/...` (at a site of the
+    fleet, the site's own name is the second level). The
     historian's Telegraf already subscribes ([§12.4](#124-historian-and-engineering-workstation)).
 - **DAQ** goes to the InfluxDB 2 bucket `scada`.
 
@@ -5394,15 +5395,27 @@ SCORCH run that clears the evidence stores without a restart.
     1 minute after the first, the third 5 minutes, and the fourth 15 minutes. After four,
     the coordinator leaves the federation as it is, until somebody runs
     `cm-federation restart`. It writes this to its journal as an error.
-  - **A part can be left out.** Set `general.do_not_boot` on a device or on a simulation
-    node, or give a simulation node a shorter `federates` list in the scenario. The
-    broker then does not wait for those federates, `cm-federation status` lists them
+  - **A part can be left out.** Give a simulation node a shorter `federates` list in the
+    scenario, or set `general.do_not_boot` on a simulation node other than sim-ctl. At
+    `fc` that also works for the three BAS controllers. Another VM waits for every other
+    device, and phenix refuses an experiment in which a VM waits for one that does not
+    boot. So take the device off the `delay.c2` list of that VM too. This leaves out
+    cs-bas-vent, for example:
+
+    ```shell
+    --set 'spec.nodes[general.hostname=cs-bas-vent].general.do_not_boot=true' \
+    --set 'spec.nodes[general.hostname=cs-bas-fuxa].delay.c2=[{hostname: cs-bas-rtu-taproom}, {hostname: cs-bas-coldroom}]'
+    ```
+
+    The broker then does not wait for those federates, `cm-federation status` lists them
     under `absent` and not under `missing`, and the SoH checks of the federation stay
     green. One that starts later joins as any other. A plant without a federate of a
     simulation node is not whole, though: the event API says `degraded`, and the check
-    `simulation-running` fails. A VM that phenix does not boot because its disk image is
-    missing is not left out. The federation forms without its federates too, but they
-    are under `missing`, and the checks fail.
+    `simulation-running` fails.
+  - **A VM without its disk image is not left out.** phenix refuses the start and names
+    the VM. It goes on only when it treats minimega's errors as warnings, or with the
+    setting `experiment.disk-check` at `warn` or `off`. The federation then forms without
+    that VM's federates, but they are under `missing`, and the checks fail.
   - **It hides nothing.** Each federate writes a `federation-restart` event to the
     ground truth, with the number of the federation, the reason (for example
     `rio-cellar: ended by SIGKILL`), and the time of the state that it loaded. The
@@ -5751,7 +5764,7 @@ a copy drifts or a brand color equals an alarm color.
 | Screen | What carries the brand | How | Seen running |
 |---|---|---|---|
 | FUXA (scada-fuxa, bas-fuxa) | Header, menu with the mark, sign-in box, tab icon and title | The project's layout colors and logo, a header label, the layout's custom styles, an injected `favicon.ico` and mark, and `66-fuxa-brand.sh` for the page title (FUXA has no title setting). At a site of the fleet, the header and the page title also name the site | Yes, in a FUXA 1.3.6 server (scada-fuxa) |
-| cm-viz | Page frame, mark, tab icon | The page's stylesheet reads `tokens.css`; colors that carry meaning are left alone | Yes |
+| cm-viz | Page frame, mark, tab icon | The page's stylesheet reads `tokens.css`; colors that carry meaning are left alone. At a site of the fleet, the title and the heading also name the site | Yes |
 | Guacamole sign-in (dmz-jump) | Page, card, mark, name, Login button | A branding extension (`cherrymountain-brand.jar`), which `sync.py` builds and the compose file mounts | Yes, in the pinned containers: the sign-in, one-time-code, and TOTP enrollment pages. The colors of a focused field and of the enrollment page's links are set again in `brand.css`, because Guacamole's own are for a white page |
 | Grafana (historian, sim-ctl) | Logo, tab icon, sign-in background; dashboard lines in the chart colors | `cm-grafana-brand` replaces Grafana's image files at boot, because open-source Grafana has no logo setting; the app renders the dashboards with the colors, and with the site's name in their titles at a site of the fleet | In part: in Grafana 13.3.4 in a container the mark showed in the menu and on the sign-in page, and the series colors on the plant dashboard; not on a VM |
 | Desktops (HMI stations, ews, corp-ws, vendor-ws, soc-analyst) | Wallpaper, launcher icon | `cm-brand-wallpaper` at login sets the wallpaper and keeps it against the image's default | No |

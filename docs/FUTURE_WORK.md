@@ -245,7 +245,8 @@ start.
   builder can write. Open are the barrels, which need a calculated tag, and whether
   a report can read the InfluxDB store.
 - **A PackTags and OEE publisher** that sends MQTT to the historian's
-  Mosquitto. Telegraf already subscribes.
+  Mosquitto. Telegraf already subscribes, to the topics under `cherrymountain/` and the
+  site's name (the app's `historian.mqttTopicRoot`), so the publisher has to use the same root.
 - **Alarm shelving** (ISA-18.2) with a FUXA server script: a timed shelve,
   logged to the historian ([§15.9](DESIGN.md#159-operations)).
 - **Stale values marked on the HMI:** FUXA tags that show the age of their
