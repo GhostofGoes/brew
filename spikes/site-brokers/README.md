@@ -6,6 +6,12 @@ own broker on its own MGMT network, and with today's federate and topic names?
 Does one site restart alone? What keeps two sites apart when their brokers can
 reach each other? What must change in the range?
 
+Status: Changes 1 to 4 of [the list below](#what-the-range-must-change) are in
+the range now, for a site that runs alone. The `cherrymountain` app is in `apps/` of
+this repository. It takes the files of the site that its `site` key names, and it puts
+`cm-helics-broker.service` on the `sim-ctl` of the site. The scenario of a site has no
+`helics` app. No site ran on a VM.
+
 A spike is a small test that answers a design question. This spike answers the
 question that section 4.7 of [PLANS.md](../../docs/multisite/PLANS.md) leaves
 open for stage 3.
@@ -46,10 +52,10 @@ The kit has four parts:
 
 | Part | What runs at each site | Source of `helics.json` |
 |---|---|---|
-| `ci` | The real `cellar` federate and one stand-in, at four sites | `plant/generated/ci/` |
-| `full` | 7 real federates and 12 stand-ins, at four sites. All 19 names are the same at every site | `plant/generated/full/` |
-| `fleet` | 19, 12, 19, and 14 federates at `fr`, `fc`, `ep`, and `cs`. A field device's federate carries the site's prefix | `plant/generated/fleet/<site>/` |
-| `shared` | The `ci` federation of two sites, in one namespace that holds both broker addresses | `plant/generated/ci/` |
+| `ci` | The real `cellar` federate and one stand-in, at four sites | `topology/plant/generated/ci/` |
+| `full` | 7 real federates and 12 stand-ins, at four sites. All 19 names are the same at every site | `topology/plant/generated/full/` |
+| `fleet` | 19, 12, 19, and 14 federates at `fr`, `fc`, `ep`, and `cs`. A field device's federate carries the site's prefix | `topology/plant/generated/fleet/<site>/` |
+| `shared` | The `ci` federation of two sites, in one namespace that holds both broker addresses | `topology/plant/generated/ci/` |
 
 Two studies run next to the parts, each on a network of its own. In the first,
 only the federates of a site restart. In the second, only its broker restarts.
@@ -62,7 +68,7 @@ There, each federate runs as a small supervisor that starts its process again
   bridge devices.
 - Python 3.12 with `helics` 3.6.1, `pydantic`, `simpy`, and `opendssdirect.py`
   0.8.4. The kit takes the `sim/` package from this repository.
-- For the `fleet` part: the files under `plant/generated/fleet/`. Without
+- For the `fleet` part: the files under `topology/plant/generated/fleet/`. Without
   them, the kit reports that the part did not run.
 
 ## Steps
@@ -70,7 +76,7 @@ There, each federate runs as a small supervisor that starts its process again
 ```shell
 python3.12 -m venv ~/brokers-venv
 ~/brokers-venv/bin/pip install 'helics==3.6.1' 'pydantic>=2.7' 'simpy>=4.1' 'opendssdirect.py~=0.8.4'
-cd cherrymountain-brewery/spikes/site-brokers
+cd spikes/site-brokers
 sudo -E ~/brokers-venv/bin/python site_brokers.py
 ```
 
@@ -205,9 +211,11 @@ The `shared` part puts the broker addresses of `fr` and `ep` in one namespace.
 ### What the range must change
 
 The line numbers below are for sceptre-phenix-apps at `f2c3757`, under
-`src/python/phenix_apps/apps/`.
+`src/python/phenix_apps/apps/`. The `cherrymountain` app was there at the time of
+the spike. It is in `apps/cherrymountain_apps/cherrymountain/` of this repository
+now.
 
-What the three apps do today:
+What the three apps did at the time of the spike:
 
 - `helics` app: `broker.root` is one value, and the app stops without it
   (`helics/app.py` lines 18 to 22). A federate whose broker is not the root
@@ -228,10 +236,10 @@ What the three apps do today:
   The unit passes it on as `--broker-address`
   (`templates/systemd/cm-federate@.service` line 18).
 
-The generated files: `plant/generated/<variant>/helics.json` has the broker
+The generated files: `topology/plant/generated/<variant>/helics.json` has the broker
 address, the federates, and `federate_count`. `phenix/helics.yaml` has the
 root, and `phenix/ot-sim.yaml` has one `helics.broker.hostname` for the app
-(line 1011 in `full`). `plant/generated/fleet/<site>/` has all three for each
+(line 1011 in `full`). `topology/plant/generated/fleet/<site>/` has all three for each
 site, with `<site>-sim-ctl` as the broker. One `helics` app block cannot hold
 four roots.
 
@@ -241,9 +249,9 @@ The smallest set of changes:
 |---|---|---|---|
 | 1 | sceptre-phenix-apps | `cherrymountain/render.py` (`render_sim`), and a new unit in `templates/systemd/` | Render a broker unit on every host of type `sim-ctl`. The command is `helics_broker --name <host> -f<federate_count> --ipv4 --local_interface <MGMT address>`, with `Restart=always`. The count is in the site's `helics.json` |
 | 2 | sceptre-phenix-apps | `cherrymountain/render.py` lines 696, 748, 1483, 1911, and 1916. `sources.py` line 109. `app.py` lines 447 to 452 | Replace the one `sim-ctl` and the one variant directory with those of the host's site. The topology files give each host a `site` label. The MGMT policy gets its hub and its peers for each site |
-| 3 | sceptre-phenix-topologies | plantgen (`helics_app` in `render.py`) and `sync.py` | Write no `helics` app block into the fleet scenario. `sync.py` lines 306 to 317 accept a scenario without it |
-| 4 | sceptre-phenix-topologies | plantgen (`otsim_app` in `render.py`, line 635) | Give each device of the merged `ot-sim` block its own `helics.broker.hostname`, which is `<site>-sim-ctl\|mgmt`. Set no `base-fed-count` |
-| 5 | sceptre-phenix-topologies | The user guide, or a script | A restart of a site: stop its federate units, restart its broker unit, and start the federate units and the field devices |
+| 3 | brew | plantgen (`helics_app` in `render.py`) and `sync.py` | Write no `helics` app block into the fleet scenario. `sync.py` lines 306 to 317 accept a scenario without it |
+| 4 | brew | plantgen (`otsim_app` in `render.py`, line 635) | Give each device of the merged `ot-sim` block its own `helics.broker.hostname`, which is `<site>-sim-ctl\|mgmt`. Set no `base-fed-count` |
+| 5 | brew | The user guide, or a script | A restart of a site: stop its federate units, restart its broker unit, and start the federate units and the field devices |
 
 - The `helics` app and the `ot-sim` app need no change. Without the `helics`
   app, the `ot-sim` app adds a wait script for each broker address
@@ -251,15 +259,19 @@ The smallest set of changes:
 - `sim/cherrymountain_sim` needs no change for the brokers.
 - A broker key for each site is optional. It needs `--brokerkey` in the broker
   unit and `HELICS_BROKER_KEY` in `/etc/default/cm-federate-<name>`.
-- Change 5 also applies to the single-site range of today.
+- Change 5 also applied to the single-site range. There, `cm-federation` on
+  `sim-ctl` now forms the federation again
+  ([DESIGN.md §15.9](../../docs/DESIGN.md#159-operations)).
 
 ### What the kit did not test
 
 - ot-sim did not run. The field devices are stand-ins that subscribe and send
-  as `helics.json` lists. Nobody knows whether a real I/O module joins again
-  after its broker restarts, or how it takes a broker key.
-- phenix and minimega did not run. Nobody wrote the changes to the
-  `cherrymountain` app. The kit did not load the MGMT nftables policy.
+  as `helics.json` lists. The kit does not show whether a real I/O module joins
+  again after its broker restarts, or how it takes a broker key. The tests in
+  `tests/otsim/` show the first for the image's I/O module, which `cm-federation`
+  starts again.
+- phenix and minimega did not run. The changes to the `cherrymountain` app did
+  not exist yet. The kit did not load the MGMT nftables policy.
 - All hosts of a site share one namespace pair, and all sites share 4 CPUs.
   The kit measured no load of a site on a VM.
 - Each federation ran for about one minute. The kit did not run a federation
