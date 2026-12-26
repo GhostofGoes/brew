@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from conftest import TOPOLOGY, edit_yaml, ruleset
 
 from netcheck import checks, fleet, site, sitegen
+from netcheck import model as m
 
 CODES: list[str] = ["fr", "ep", "cs", "fc"]
 SENSOR_SITES: list[str] = ["ep", "cs", "fc"]
@@ -34,9 +34,7 @@ def site_tree(tree: Path) -> Path:
 
 def address(code: str, host: str) -> str:
     """The first address of a host in the committed topology of a site."""
-    doc: dict[str, Any] = yaml.safe_load(
-        (TOPOLOGY / "phenix-configs" / f"topology-site-{code}.yml").read_text(encoding="utf-8")
-    )
+    doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / f"topology-site-{code}.yml")
     node = next(n for n in doc["spec"]["nodes"] if n["general"]["hostname"] == host)
     found: str = node["network"]["interfaces"][0]["address"]
     return found
@@ -44,9 +42,7 @@ def address(code: str, host: str) -> str:
 
 def rules(code: str, router: str, ruleset: str) -> list[tuple[str, str, str, int]]:
     """(description, source, destination, port) of the fleet rules of one committed ruleset."""
-    doc: dict[str, Any] = yaml.safe_load(
-        (TOPOLOGY / "phenix-configs" / f"scenario-site-{code}.yml").read_text(encoding="utf-8")
-    )
+    doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / f"scenario-site-{code}.yml")
     vrouter = next(app for app in doc["spec"]["apps"] if app["name"] == "vrouter")
     host = next(h for h in vrouter["hosts"] if h["hostname"] == router)
     found = next(rs for rs in host["metadata"]["acl"]["rulesets"] if rs["name"] == ruleset)
@@ -206,9 +202,7 @@ def test_the_two_ends_of_a_row_have_the_same_rule() -> None:
 
 def checks_rulesets(code: str) -> list[tuple[str, str]]:
     """(router, ruleset) of every ruleset of a site's committed scenario."""
-    doc: dict[str, Any] = yaml.safe_load(
-        (TOPOLOGY / "phenix-configs" / f"scenario-site-{code}.yml").read_text(encoding="utf-8")
-    )
+    doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / f"scenario-site-{code}.yml")
     vrouter = next(app for app in doc["spec"]["apps"] if app["name"] == "vrouter")
     return [(h["hostname"], rs["name"]) for h in vrouter["hosts"] for rs in h["metadata"]["acl"]["rulesets"]]
 
@@ -232,9 +226,7 @@ def test_a_fleet_rule_is_known_to_the_coverage_check(derived: dict[str, site.Sit
 
 
 def fleet_ids(code: str, router: str, ruleset: str) -> list[int]:
-    doc: dict[str, Any] = yaml.safe_load(
-        (TOPOLOGY / "phenix-configs" / f"scenario-site-{code}.yml").read_text(encoding="utf-8")
-    )
+    doc: dict[str, Any] = m.read_yaml(TOPOLOGY / "phenix-configs" / f"scenario-site-{code}.yml")
     vrouter = next(app for app in doc["spec"]["apps"] if app["name"] == "vrouter")
     host = next(h for h in vrouter["hosts"] if h["hostname"] == router)
     found = next(rs for rs in host["metadata"]["acl"]["rulesets"] if rs["name"] == ruleset)

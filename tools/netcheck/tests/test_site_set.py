@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
-import yaml
 from conftest import TOPOLOGY
 
+from netcheck import model as m
 from netcheck import plan
 
 CODES: list[str] = ["fr", "ep", "cs", "fc"]
@@ -166,8 +166,7 @@ SOH_HOST_MAPS: tuple[str, ...] = (
 
 
 def _load(path: Path) -> dict[str, Any]:
-    doc: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return doc
+    return m.read_yaml(path)
 
 
 def workflow(code: str, root: Path = TOPOLOGY) -> dict[str, Any]:

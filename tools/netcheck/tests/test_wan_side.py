@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from conftest import TOPOLOGY, edit_yaml, node_of, vrouter_host
 
 from netcheck import checks, site, sitegen
@@ -49,10 +48,7 @@ def site_tree(tree: Path) -> Path:
 
 
 def scenario(name: str) -> dict[str, Any]:
-    found: dict[str, Any] = yaml.safe_load(
-        (TOPOLOGY / "phenix-configs" / f"scenario-{name}.yml").read_text(encoding="utf-8")
-    )
-    return found
+    return m.read_yaml(TOPOLOGY / "phenix-configs" / f"scenario-{name}.yml")
 
 
 def errors(code: str, root: Path) -> list[str]:
@@ -164,7 +160,7 @@ def test_an_edge_has_one_size_in_both_of_its_topologies(code: str) -> None:
     sizes: list[tuple[int, int]] = []
     for name in ("wan", f"site-{code}"):
         path: Path = TOPOLOGY / "phenix-configs" / f"topology-{name}.yml"
-        hardware = node_of(yaml.safe_load(path.read_text(encoding="utf-8")), f"{code}-fw-edge")["hardware"]
+        hardware = node_of(m.read_yaml(path), f"{code}-fw-edge")["hardware"]
         sizes.append((hardware["vcpus"], hardware["memory"]))
     assert sizes[0] == sizes[1]
 

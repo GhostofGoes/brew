@@ -13,6 +13,8 @@ import sync
 import yaml
 from conftest import TOPOLOGY
 
+from netcheck.model import read_yaml
+
 CODES: list[str] = ["fr", "ep", "cs", "fc"]
 
 
@@ -37,7 +39,7 @@ def problems(site: sync.Site, check: bool = True) -> list[str]:
 
 
 def apps(site: sync.Site) -> dict[str, dict[str, Any]]:
-    doc: dict[str, Any] = yaml.safe_load(site.scenario.read_text(encoding="utf-8"))
+    doc: dict[str, Any] = read_yaml(site.scenario)
     return {app["name"]: app for app in doc["spec"]["apps"]}
 
 

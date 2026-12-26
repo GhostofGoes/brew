@@ -9,8 +9,9 @@ from the named scenario.
 from __future__ import annotations
 
 import ipaddress
+import pickle
 import shlex
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -350,9 +351,18 @@ class Topology(BaseModel):
         return [n.hostname for n in self.nodes]
 
 
+@lru_cache(maxsize=128)
+def _parsed(text: str) -> bytes:
+    """The document of a YAML text, pickled: each reader gets a copy of its own,
+    in a small part of the time that the text takes to parse."""
+    return pickle.dumps(yaml.load(text, Loader=YAML_LOADER))
+
+
 def read_yaml(path: Path) -> dict[str, Any]:
+    """A YAML mapping. Each site and variant reads every config to find its own,
+    so a text that was read before is not parsed again."""
     try:
-        doc: Any = yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER)
+        doc: Any = pickle.loads(_parsed(path.read_text(encoding="utf-8")))
     except (OSError, yaml.YAMLError) as exc:
         raise LoadError(f"{path}: {exc}") from exc
     if not isinstance(doc, dict):
