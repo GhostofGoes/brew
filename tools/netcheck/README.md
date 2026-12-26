@@ -68,8 +68,9 @@ the network tests of `soh` (`netcheck/sitegen.py`). `sync.py` puts them into
 the scenario with the app blocks that plantgen writes for the site. It also puts
 in what a person wrote for `full`, with the names of the site: the health checks of
 `topology/plant/soh/full.yaml` and, at `fr`, the `mirror` app. Thus one
-tool writes the scenario. Run `python sync.py` after a change to the conduits
-or to `topology/plant/sites.yaml`.
+tool writes the scenario. Run `python sync.py` after a change to the conduits. After a
+change to `topology/plant/sites.yaml`, plantgen comes first
+([Regenerate and test](../../README.md#regenerate-and-test)).
 
 A site has no table of its own. `netcheck/site.py` derives its plan and its
 conduits from two sources. The first source is the Front Range tables in

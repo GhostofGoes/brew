@@ -1209,7 +1209,9 @@ has the results of each run.
 The generators write a set of phenix files for each site from the single-site
 plant (`topology/plant/plant.yaml`) and a short description of each site
 (`topology/plant/sites.yaml`). The files are committed. To make them again and to check
-them, run these commands on a host that has Python, `pyyaml`, and `pydantic`:
+them, run these commands on a host that has Python, `pyyaml`, and `pydantic`. If you
+changed `topology/wan/wan.yaml` too, use the longer list of the
+[README](README.md#regenerate-and-test):
 
 ```shell
 (cd topology/tools/plantgen && python -m plantgen)            # the files of each site, and its topology and workflow
@@ -1325,8 +1327,9 @@ Before you start, make sure that the phenix host has these items:
    | The default routes of a site, one for each uplink | `ip -4 route show default` |
    | The packets that a filter of an edge dropped. Rules 100 to 104 are the source filter of the head office. Rule 399 is the filter on the ISP links | `sudo journalctl -k \| grep -e ipv4-FWD-filter -e ipv4-INP-filter` |
 
-To change the WAN, edit `topology/wan/wan.yaml`, run `python -m wangen` in
-`tools/wangen`, and apply the workflow again. `vpn.kind` selects route-based
+To change the WAN, edit `topology/wan/wan.yaml`. Then run the commands of
+[Regenerate and test](README.md#regenerate-and-test), because the files of the four
+sites follow this file too, and apply the workflow again. `vpn.kind` selects route-based
 IPsec (`vti`) or WireGuard. `vpn.hub_opens` selects which end opens the IPsec
 tunnels.
 
@@ -1599,7 +1602,7 @@ has the full list.
 - [sim/README.md](sim/README.md): the simulation and every event.
 - [apps/README.md](apps/README.md): the phenix app of the range and its status.
 - [README.md](README.md#regenerate-and-test): "Regenerate and test", for after a
-  change to `topology/plant/plant.yaml`.
+  change to the plant, a site, or the WAN.
 - [docs/multisite/PLANS.md](docs/multisite/PLANS.md): the plans for the
   multi-site `fleet` variant.
 - [docs/multisite/REGIONS.md](docs/multisite/REGIONS.md): the utilities and
