@@ -203,8 +203,9 @@ def overview(plant: Plant) -> Screen:
         c.number(x + 24, 170, f"CEL.{bbt}.AT01.PV", digits=1, size=11, anchor="middle", bold=False)
         c.flags(x + 8, 244, f"CEL.{bbt}.PT01.PV")
     c.pipe_run([(838, 200), (864, 200)], "beer", 4, flow=filler_draws(c))
-    if c.has(AREA_TAG["Packaging"]):
-        c.arrow(868, 200)
+    c.arrow(868, 200)
+    if not c.has(AREA_TAG["Packaging"]):
+        c.label(874, 204, "to the taps", size=10)
     c.label(446, 300, "°F and °P in a fermenter; level % and CO2 volumes in a bright tank", size=9)
     status(c, 446, 322, "Transfer running", "CEL.XFER.YS01.PV")
     status(c, 590, 322, "Carbonation inhibited", "CEL.SYS.XS01.CO2_INHIBIT")

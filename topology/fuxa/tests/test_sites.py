@@ -321,6 +321,8 @@ def test_the_beer_leaves_the_cellar_for_the_filler_or_for_the_taps(
         pub: bool = code == "fc"
         svg: str = view(project, "Cellar")["svgcontent"]
         assert (">to the taps<" in svg, ">to the bottle filler<" in svg) == (pub, not pub), code
+        # On the Overview the pipe ends at the Packaging panel, which the pub does not have.
+        assert (">to the taps<" in view(project, "Overview")["svgcontent"]) == pub, code
         for name in ("Overview", "Cellar"):
             pipes = {i["name"] for i in view(project, name)["items"].values() if i["type"] == "svg-ext-pipe"}
             assert ("CEL.BBT202.XV01.CMD flow" in pipes, "PKG.FILLER.XV01.CMD flow" in pipes) == (pub, not pub)
