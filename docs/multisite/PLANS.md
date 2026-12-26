@@ -1044,9 +1044,9 @@ These parts do not exist yet:
 - The vendor's tunnel at `fr`. The scenario of `fr` has no `wireguard` app,
   because its other end, `vendor-ws`, is on the internet. So `fr-dmz-vpn` has no
   `wg0`, and State of Health does not ask for it.
-- The mirror of a sensor's site. Only `fr` has the `mirror` app, for
-  `fr-malcolm`. The app needs a VLAN for each monitor host before it can feed
-  the sensors ([4.6](#46-what-the-head-office-does)).
+- The mirror for a sensor. Only `fr` has the `mirror` app, for `fr-malcolm`. The
+  sensor of a site alone is idle, so it needs no mirror. The `fleet` variant
+  must feed each sensor, within the two limits of the app that the table names.
 - The detection content for a sensor's site. The Suricata rules and the Zeek
   script of `malcolm` name Front Range hosts by address. A sensor with a copy
   would raise an alert for each permitted Modbus write of its site. Thus a
@@ -1940,11 +1940,10 @@ State on 2026-11-25:
 - The image recipes have one source, which is this repository (decided on
   2026-11-25). The images repository has no copy of them.
 - The scenario of a site has the hand-written State of Health checks of `full`
-  for each host that the site has (2026-12-26). Before that, a site had only the
-  network tests and the process checks, so a stopped Guacamole, Wazuh, or historian
-  stayed unseen. A check that the site cannot pass is left out, and the header of
-  the scenario names it with the reason. A sensor of a site alone has the checks of
-  an idle sensor.
+  for each host that the site has (2026-12-26). They show what an open port does not:
+  a Guacamole without its second factor, or a Wazuh that stores no alert. A check that
+  the site cannot pass is left out, and the header of the scenario names it with the
+  reason. The sensor of a site alone has the checks of an idle sensor.
 - `fr` has the `mirror` app (2026-12-26). `fr-malcolm` gets a copy of the same
   networks as `malcolm` in the `full` variant.
 - One site still lacks these parts before it can boot alone:

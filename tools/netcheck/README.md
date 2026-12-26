@@ -99,10 +99,10 @@ of the conduits and the tests of the blocked paths.
 
 A site's run uses the check functions of a variant with the data of the site.
 These checks run: `plan`, `addresses`, `workflow`, `boot-order`, `injects`,
-`router-commands`, `rulesets`, `flows`, `rule-coverage`, `soh`, `apps`, and
-`services`. One more check, `generated`, reads the committed scenario. It
-fails when the `vrouter` app is not the computed one, or when the `soh` app
-lacks a computed test.
+`router-commands`, `rulesets`, `flows`, `rule-coverage`, `soh`, `apps`,
+`app-hosts`, and `services`. One more check, `generated`, reads the committed
+scenario. It fails when the `vrouter` app is not the computed one, or when the
+`soh` app lacks a computed test.
 
 Four checks are only for a site:
 
