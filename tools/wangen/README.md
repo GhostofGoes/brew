@@ -25,7 +25,7 @@ Paths are relative to the repository root.
 | File | What it holds |
 |---|---|
 | `topology/phenix-configs/topology-wan.yml` | Ten VyOS routers and five hosts: 15 VMs, 15 vCPUs, and 25 GB. The interfaces of a router are in the order of its links in `wan.yaml` |
-| `topology/phenix-configs/scenario-wan.yml` | The `bgp` block and the `config` list of each router for the phenix `vrouter` app. Also the SoH (state of health) pings of each host, and one SCORCH run for each fault |
+| `topology/phenix-configs/scenario-wan.yml` | The `bgp` block and the `config` list of each router for the phenix `vrouter` app. Also the SoH (state of health) tests, and one SCORCH run for each fault. The site hosts ping. The edges show both default routes of the head office and the BGP session in each tunnel, because a ping also gets through when one of the paths is down |
 | `topology/phenix-wan.yml` | The workflow, with a VLAN ID for each of the 18 aliases |
 
 ## What wan.yaml holds

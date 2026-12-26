@@ -289,8 +289,10 @@ edge. `netcheck` must fail on any reference that is left.
 At `fr`, the fleet removes the static default route that `fw-edge` has in
 `topology-core.yml`. If the route stays, phenix installs it at
 distance 1, ahead of the two BGP defaults. The site then loses the multipath,
-the failover, and the endpoint source address. SoH makes sure that the
-default route of the head office is from BGP, with two next hops. The
+the failover, and the endpoint source address. The `wan` variant has an SoH
+test that the default route of the head office is from BGP, with two next
+hops. The scenario of the fleet needs the same test. The scenario of `fr`
+alone does not have it, because no ISP runs there. The
 single-site variants `full`, `lite`, and `ci` do not change.
 
 Internet numbering: every public address and AS number comes from a range
@@ -1915,7 +1917,8 @@ State on 2026-11-24:
 
 - Stage 2: The generator `tools/wangen` writes the `wan` variant from
   `topology/wan/wan.yaml`. The variant has 15 VMs, SoH pings through the VPN and to the
-  internet, and one SCORCH run for each of four faults. Its lists ran on four
+  internet, SoH tests of the routes and BGP sessions of the four edges, and
+  one SCORCH run for each of four faults. Its lists ran on four
   VyOS routers in CI, with the faults and a head office restart. The ten
   routers, the transit carrier, and the SCORCH runs did not run on VMs.
 - Stage 3: `topology/plant/sites.yaml` describes the four sites. From it, the

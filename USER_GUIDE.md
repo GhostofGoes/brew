@@ -1299,6 +1299,9 @@ Before you start, make sure that the phenix host has these items:
 4. Open the SoH page at `http://<host>:3000/soh/cherrymountain-wan`. The soh
    app starts its tests five minutes after the start. Each of the four site
    hosts pings through the VPN, and pings `inet`, the host on the internet.
+   The edge of the head office must have the default route of each of its two
+   ISPs. The edge of each other site must have a BGP session in each of its
+   tunnels.
 
 5. To examine a router, open its console in the phenix UI
    ([step 8](#8-connect-from-your-own-computer)) and run a command in it:
