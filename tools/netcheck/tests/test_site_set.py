@@ -620,11 +620,14 @@ def test_no_file_keeps_the_old_address_of_the_internets_server(code: str) -> Non
     allowed: set[str] = set(PUB_UPLINK) if code == "fc" else set()
     if code == "fr":
         # The head office's end of the pub's first tunnel names the pub's uplink
-        # as the far end, and nothing else at the head office names the address.
+        # as the far end, and so does the filter that lets that tunnel in on the
+        # ISP links. Nothing else at the head office names the address.
         allowed = {"scenario"}
+        far_end: str = "- set firewall group network-group TUNNEL-ENDS network 203.0.113.10/32"
         for line in texts(site_files("fr")["scenario"])[""].splitlines():
             if OLD_INTERNET_SERVER.search(line) and not line.lstrip().startswith("#"):
-                assert " vpn ipsec " in line and " fc-a " in line, line
+                tunnel: bool = " vpn ipsec " in line and " fc-a " in line
+                assert tunnel or line.strip() == far_end, line
     assert found - later - allowed == set()
     if code == "fc":
         legs: list[str] = [
