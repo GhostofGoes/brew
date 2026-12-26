@@ -353,6 +353,7 @@ metadata:
     fr-sim-ctl:
     - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     - helics_broker
+    - chronyd
     fr-sim-process:
     - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     fr-sim-power:

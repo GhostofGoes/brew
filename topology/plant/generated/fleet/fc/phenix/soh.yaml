@@ -88,6 +88,7 @@ metadata:
   hostProcesses:
     fc-scada-fuxa:
     - ^FUXA
+    - chronyd
     fc-hmi-brewhouse:
     - chromium
     fc-rio-brewhouse:
@@ -121,6 +122,7 @@ metadata:
     fc-sim-ctl:
     - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     - helics_broker
+    - chronyd
     fc-sim-process:
     - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     fc-sim-building:

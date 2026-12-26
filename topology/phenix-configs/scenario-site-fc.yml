@@ -9,7 +9,8 @@
 # - vrouter: the rulesets that netcheck computes from the conduit matrix
 #   (tools/netcheck, netcheck.sitegen) and topology/plant/sites.yaml. They carry the
 #   conduits whose two ends are hosts of this site and the conduits between
-#   two sites, and nothing else: 3 rules on fc-fw-edge (3).
+#   a site's sensor and the one Malcolm, and nothing else: 3 rules on
+#   fc-fw-edge (3).
 #   The edge also has its WAN side: the `bgp` block and the lines of `config`
 #   that the WAN generator writes from topology/wan/wan.yaml (tools/wangen), with the
 #   ISP links, the default routes, NAT, and the tunnels to the head office.
@@ -17,12 +18,22 @@
 #   topology is bound to it: lines of `config` send each tunnel's packets there.
 #   The `vrouter` app must be one that takes `bgp` and `config`
 #   (https://github.com/GhostofGoes/sceptre-phenix/pull/27).
-# - soh: the network tests that netcheck computes from the same conduits, and
-#   plantgen's soh block merged into them.
+# - soh: the network tests that netcheck computes from the same conduits,
+#   plantgen's soh block, and the checks written by hand: those of `full`
+#   (topology/plant/soh/full.yaml) for the hosts that this site has, and those of
+#   topology/plant/soh/site.yaml.
+#
+# These checks of `full` are not in the soh app. This site does not have what they need,
+# so they would fail at a healthy site:
+# - wazuh-agent on historian, scada-fuxa, hmi-brewhouse: no host of this site has the
+#   settings of a Wazuh agent
 #
 # This scenario does not have these parts yet:
 # - The conduits to the internet, the vendor, and the utility.
-# - The mirror app for the site's sensor, and the apps of the head office.
+# - The conduits to the other sites for process data, logs, time and names, and
+#   engineering.
+# - The mirror app for fc-sensor. The sensor of a site alone stays idle, because it
+#   has no Malcolm to send to.
 #
 # The tunnels' pre-shared keys are placeholders that the generator derives
 # from the tunnels' names. They are not secrets.
@@ -1483,13 +1494,84 @@ spec:
         - set nat source rule 110 outbound-interface name eth1
         - set nat source rule 110 source group network-group PRIVATE
         - set nat source rule 110 translation address masquerade
+        - set firewall group interface-group ISP-LINKS interface eth0
+        - set firewall group interface-group ISP-LINKS interface eth1
+        - set firewall group network-group TUNNEL-ENDS network 198.18.105.1/32
+        - set firewall ipv4 input filter rule 300 action accept
+        - set firewall ipv4 input filter rule 300 inbound-interface group ISP-LINKS
+        - set firewall ipv4 input filter rule 300 state established
+        - set firewall ipv4 input filter rule 300 state related
+        - set firewall ipv4 input filter rule 301 action accept
+        - set firewall ipv4 input filter rule 301 inbound-interface group ISP-LINKS
+        - set firewall ipv4 input filter rule 301 protocol icmp
+        - set firewall ipv4 input filter rule 302 action accept
+        - set firewall ipv4 input filter rule 302 inbound-interface group ISP-LINKS
+        - set firewall ipv4 input filter rule 302 source group network-group TUNNEL-ENDS
+        - set firewall ipv4 input filter rule 302 protocol udp
+        - set firewall ipv4 input filter rule 302 destination port 500,4500
+        - set firewall ipv4 input filter rule 303 action accept
+        - set firewall ipv4 input filter rule 303 inbound-interface group ISP-LINKS
+        - set firewall ipv4 input filter rule 303 source group network-group TUNNEL-ENDS
+        - set firewall ipv4 input filter rule 303 protocol esp
+        - set firewall ipv4 input filter rule 399 action drop
+        - set firewall ipv4 input filter rule 399 inbound-interface group ISP-LINKS
+        - set firewall ipv4 input filter rule 399 log
         - set firewall ipv4 forward filter rule 200 action jump
         - set firewall ipv4 forward filter rule 200 inbound-interface name vti101
         - set firewall ipv4 forward filter rule 200 jump-target FROM-VPN
         - set firewall ipv4 forward filter rule 201 action jump
         - set firewall ipv4 forward filter rule 201 inbound-interface name vti102
         - set firewall ipv4 forward filter rule 201 jump-target FROM-VPN
-  # netcheck's network tests, with plantgen's topology/plant/generated/fleet/fc/phenix/soh.yaml merged into them. Do not edit.
+        - set service dns forwarding listen-address 10.21.10.1
+        - set service dns forwarding allow-from 10.21.10.0/24
+        - set service dns forwarding recursion-exclude-address 0.0.0.0/0
+        - set service dns forwarding recursion-exclude-address ::/0
+        - set system static-host-mapping host-name fc-fw-edge.cherrymountain.test inet 203.0.113.10
+        - set system static-host-mapping host-name fc-fw-edge.cherrymountain.test alias fc-fw-edge
+        - set system static-host-mapping host-name fc-fw-edge-eth1.cherrymountain.test inet 198.18.102.2
+        - set system static-host-mapping host-name fc-fw-edge-eth1.cherrymountain.test alias fc-fw-edge-eth1
+        - set system static-host-mapping host-name fc-fw-edge-eth2.cherrymountain.test inet 10.11.10.1
+        - set system static-host-mapping host-name fc-fw-edge-eth2.cherrymountain.test alias fc-fw-edge-eth2
+        - set system static-host-mapping host-name fc-fw-edge-eth3.cherrymountain.test inet 10.21.10.1
+        - set system static-host-mapping host-name fc-fw-edge-eth3.cherrymountain.test alias fc-fw-edge-eth3
+        - set system static-host-mapping host-name fc-rio-brewhouse.cherrymountain.test inet 10.21.11.10
+        - set system static-host-mapping host-name fc-rio-brewhouse.cherrymountain.test alias fc-rio-brewhouse
+        - set system static-host-mapping host-name fc-rio-cellar.cherrymountain.test inet 10.21.12.10
+        - set system static-host-mapping host-name fc-rio-cellar.cherrymountain.test alias fc-rio-cellar
+        - set system static-host-mapping host-name fc-rio-utilities.cherrymountain.test inet 10.21.14.10
+        - set system static-host-mapping host-name fc-rio-utilities.cherrymountain.test alias fc-rio-utilities
+        - set system static-host-mapping host-name fc-glycol-chiller.cherrymountain.test inet 10.21.14.11
+        - set system static-host-mapping host-name fc-glycol-chiller.cherrymountain.test alias fc-glycol-chiller
+        - set system static-host-mapping host-name fc-bas-rtu-taproom.cherrymountain.test inet 10.21.10.50
+        - set system static-host-mapping host-name fc-bas-rtu-taproom.cherrymountain.test alias fc-bas-rtu-taproom
+        - set system static-host-mapping host-name fc-bas-coldroom.cherrymountain.test inet 10.21.10.51
+        - set system static-host-mapping host-name fc-bas-coldroom.cherrymountain.test alias fc-bas-coldroom
+        - set system static-host-mapping host-name fc-bas-vent.cherrymountain.test inet 10.21.10.52
+        - set system static-host-mapping host-name fc-bas-vent.cherrymountain.test alias fc-bas-vent
+        - set system static-host-mapping host-name fc-plc-brewhouse.cherrymountain.test inet 10.21.10.11
+        - set system static-host-mapping host-name fc-plc-brewhouse.cherrymountain.test alias fc-plc-brewhouse
+        - set system static-host-mapping host-name fc-plc-brewhouse-if1.cherrymountain.test inet 10.21.11.1
+        - set system static-host-mapping host-name fc-plc-brewhouse-if1.cherrymountain.test alias fc-plc-brewhouse-if1
+        - set system static-host-mapping host-name fc-plc-cellar.cherrymountain.test inet 10.21.10.12
+        - set system static-host-mapping host-name fc-plc-cellar.cherrymountain.test alias fc-plc-cellar
+        - set system static-host-mapping host-name fc-plc-cellar-if1.cherrymountain.test inet 10.21.12.1
+        - set system static-host-mapping host-name fc-plc-cellar-if1.cherrymountain.test alias fc-plc-cellar-if1
+        - set system static-host-mapping host-name fc-plc-utilities.cherrymountain.test inet 10.21.10.14
+        - set system static-host-mapping host-name fc-plc-utilities.cherrymountain.test alias fc-plc-utilities
+        - set system static-host-mapping host-name fc-plc-utilities-if1.cherrymountain.test inet 10.21.14.1
+        - set system static-host-mapping host-name fc-plc-utilities-if1.cherrymountain.test alias fc-plc-utilities-if1
+        - set system static-host-mapping host-name fc-scada-fuxa.cherrymountain.test inet 10.21.10.40
+        - set system static-host-mapping host-name fc-scada-fuxa.cherrymountain.test alias fc-scada-fuxa
+        - set system static-host-mapping host-name fc-historian.cherrymountain.test inet 10.21.10.41
+        - set system static-host-mapping host-name fc-historian.cherrymountain.test alias fc-historian
+        - set system static-host-mapping host-name fc-hmi-brewhouse.cherrymountain.test inet 10.21.10.30
+        - set system static-host-mapping host-name fc-hmi-brewhouse.cherrymountain.test alias fc-hmi-brewhouse
+        - set system static-host-mapping host-name fc-corp-ws.cherrymountain.test inet 10.11.10.10
+        - set system static-host-mapping host-name fc-corp-ws.cherrymountain.test alias fc-corp-ws
+        - set system static-host-mapping host-name fc-sensor.cherrymountain.test inet 10.21.10.60
+        - set system static-host-mapping host-name fc-sensor.cherrymountain.test alias fc-sensor
+  # netcheck's network tests, with plantgen's topology/plant/generated/fleet/fc/phenix/soh.yaml and the
+  # hand-written checks of topology/plant/soh/ merged into them. Do not edit.
   - name: soh
     metadata:
       startupDelay: 10m
@@ -1609,9 +1691,26 @@ spec:
               echo "ALLOWED rc=$rc $err"
             fi
           testStdout: DROPPED
+        fc-bas-rtu-taproom:
+        - name: plant-dns-zone
+          executor: bash
+          testScript: |
+            getent hosts fc-hmi-brewhouse.cherrymountain.test
+          testStdout: 10.21.10.30
+        fc-sensor:
+        - name: sensor-idle
+          executor: bash
+          testScript: |
+            end=$((SECONDS + 600))
+            until out=$(cat /var/lib/cm-malcolm/idle 2> /dev/null) || [ "$SECONDS" -ge "$end" ]; do
+              sleep 15
+            done
+            echo "idle: $out"
+          testStdout: 'idle: this experiment has no Malcolm'
       hostProcesses:
         fc-scada-fuxa:
         - ^FUXA
+        - chronyd
         fc-hmi-brewhouse:
         - chromium
         fc-rio-brewhouse:
@@ -1645,6 +1744,7 @@ spec:
         fc-sim-ctl:
         - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         - helics_broker
+        - chronyd
         fc-sim-process:
         - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         fc-sim-building:
@@ -1678,3 +1778,18 @@ spec:
         - :8090
         - :9200
         - :3000
+      hostServices:
+        fc-historian:
+        - chrony
+        - influxdb
+        - telegraf
+        - grafana-server
+        - mosquitto
+        fc-scada-fuxa:
+        - chrony
+        fc-hmi-brewhouse:
+        - chrony
+        fc-sensor:
+        - chrony
+        - docker
+        - cm-sensor-acl

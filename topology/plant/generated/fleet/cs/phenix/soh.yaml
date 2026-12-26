@@ -202,6 +202,7 @@ metadata:
     cs-sim-ctl:
     - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     - helics_broker
+    - chronyd
     cs-sim-process:
     - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     cs-sim-building:

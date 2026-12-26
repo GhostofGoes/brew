@@ -1373,7 +1373,7 @@
         }
       ],
       "input_defaults": {
-        "packaging/beer.draw_gpm": 0.0,
+        "packaging/beer.draw_gpm": 0.18,
         "power/bus.mcc1.energized": 1.0
       },
       "ambient_psia": 12.1,
@@ -4171,7 +4171,7 @@
       ],
       "input_defaults": {
         "packaging/co2.draw_slpm": 0.0,
-        "packaging/air.demand_scfm": 10.0,
+        "packaging/air.demand_scfm": 0.0,
         "power/bus.boiler.energized": 1.0,
         "power/bus.ep1.energized": 1.0,
         "power/bus.msb.energized": 1.0,

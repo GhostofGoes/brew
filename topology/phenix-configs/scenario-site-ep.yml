@@ -9,7 +9,8 @@
 # - vrouter: the rulesets that netcheck computes from the conduit matrix
 #   (tools/netcheck, netcheck.sitegen) and topology/plant/sites.yaml. They carry the
 #   conduits whose two ends are hosts of this site and the conduits between
-#   two sites, and nothing else: 92 rules on ep-fw-edge (3) and ep-fw-ot (89).
+#   a site's sensor and the one Malcolm, and nothing else: 92 rules on
+#   ep-fw-edge (3) and ep-fw-ot (89).
 #   The edge also has its WAN side: the `bgp` block and the lines of `config`
 #   that the WAN generator writes from topology/wan/wan.yaml (tools/wangen), with the
 #   ISP links, the default routes, NAT, and the tunnels to the head office.
@@ -17,12 +18,24 @@
 #   topology is bound to it: lines of `config` send each tunnel's packets there.
 #   The `vrouter` app must be one that takes `bgp` and `config`
 #   (https://github.com/GhostofGoes/sceptre-phenix/pull/27).
-# - soh: the network tests that netcheck computes from the same conduits, and
-#   plantgen's soh block merged into them.
+# - soh: the network tests that netcheck computes from the same conduits,
+#   plantgen's soh block, and the checks written by hand: those of `full`
+#   (topology/plant/soh/full.yaml) for the hosts that this site has, and those of
+#   topology/plant/soh/site.yaml.
+#
+# These checks of `full` are not in the soh app. This site does not have what they need,
+# so they would fail at a healthy site:
+# - wazuh-agent on ot-svc, dmz-jump, ews, historian, scada-fuxa, bas-fuxa,
+#   hmi-brewhouse, hmi-packaging: no host of this site has the settings of a Wazuh agent
+# - vendor-account on ews: the vendor's technicians have accounts at the head office
+#   only
 #
 # This scenario does not have these parts yet:
 # - The conduits to the internet, the vendor, and the utility.
-# - The mirror app for the site's sensor, and the apps of the head office.
+# - The conduits to the other sites for process data, logs, time and names, and
+#   engineering.
+# - The mirror app for ep-sensor. The sensor of a site alone stays idle, because it
+#   has no Malcolm to send to.
 #
 # The tunnels' pre-shared keys are placeholders that the generator derives
 # from the tunnels' names. They are not secrets.
@@ -2018,6 +2031,28 @@ spec:
         - set nat source rule 110 outbound-interface name eth1
         - set nat source rule 110 source group network-group PRIVATE
         - set nat source rule 110 translation address masquerade
+        - set firewall group interface-group ISP-LINKS interface eth0
+        - set firewall group interface-group ISP-LINKS interface eth1
+        - set firewall group network-group TUNNEL-ENDS network 198.18.105.1/32
+        - set firewall ipv4 input filter rule 300 action accept
+        - set firewall ipv4 input filter rule 300 inbound-interface group ISP-LINKS
+        - set firewall ipv4 input filter rule 300 state established
+        - set firewall ipv4 input filter rule 300 state related
+        - set firewall ipv4 input filter rule 301 action accept
+        - set firewall ipv4 input filter rule 301 inbound-interface group ISP-LINKS
+        - set firewall ipv4 input filter rule 301 protocol icmp
+        - set firewall ipv4 input filter rule 302 action accept
+        - set firewall ipv4 input filter rule 302 inbound-interface group ISP-LINKS
+        - set firewall ipv4 input filter rule 302 source group network-group TUNNEL-ENDS
+        - set firewall ipv4 input filter rule 302 protocol udp
+        - set firewall ipv4 input filter rule 302 destination port 500,4500
+        - set firewall ipv4 input filter rule 303 action accept
+        - set firewall ipv4 input filter rule 303 inbound-interface group ISP-LINKS
+        - set firewall ipv4 input filter rule 303 source group network-group TUNNEL-ENDS
+        - set firewall ipv4 input filter rule 303 protocol esp
+        - set firewall ipv4 input filter rule 399 action drop
+        - set firewall ipv4 input filter rule 399 inbound-interface group ISP-LINKS
+        - set firewall ipv4 input filter rule 399 log
         - set firewall ipv4 forward filter rule 200 action jump
         - set firewall ipv4 forward filter rule 200 inbound-interface name vti103
         - set firewall ipv4 forward filter rule 200 jump-target FROM-VPN
@@ -2940,7 +2975,8 @@ spec:
               destination:
                 address: 10.22.30.13
                 port: 53
-  # netcheck's network tests, with plantgen's topology/plant/generated/fleet/ep/phenix/soh.yaml merged into them. Do not edit.
+  # netcheck's network tests, with plantgen's topology/plant/generated/fleet/ep/phenix/soh.yaml and the
+  # hand-written checks of topology/plant/soh/ merged into them. Do not edit.
   - name: soh
     metadata:
       startupDelay: 10m
@@ -2955,6 +2991,18 @@ spec:
         proto: tcp
         port: 53
         wait: 5m
+      - src: ep-dmz-jump
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 123
+        wait: 5m
+        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - src: ep-dmz-jump
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 53
+        wait: 5m
+        udpPacketBase64: TkMBAAABAAAAAAAACWVwLW90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
       - src: ep-dmz-jump
         dst: ep-ews|IF0
         proto: tcp
@@ -3196,6 +3244,91 @@ spec:
         port: 53
         wait: 5m
         udpPacketBase64: TkMBAAABAAAAAAAACWVwLW90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+      - src: ep-plc-brewhouse
+        dst: ep-ot-svc|IF0
+        proto: tcp
+        port: 53
+        wait: 5m
+      - src: ep-plc-brewhouse
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 123
+        wait: 5m
+        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - src: ep-plc-brewhouse
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 53
+        wait: 5m
+        udpPacketBase64: TkMBAAABAAAAAAAACWVwLW90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+      - src: ep-plc-packaging
+        dst: ep-ot-svc|IF0
+        proto: tcp
+        port: 53
+        wait: 5m
+      - src: ep-plc-packaging
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 123
+        wait: 5m
+        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - src: ep-plc-packaging
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 53
+        wait: 5m
+        udpPacketBase64: TkMBAAABAAAAAAAACWVwLW90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+      - src: ep-plc-utilities
+        dst: ep-ot-svc|IF0
+        proto: tcp
+        port: 53
+        wait: 5m
+      - src: ep-plc-utilities
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 123
+        wait: 5m
+        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - src: ep-plc-utilities
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 53
+        wait: 5m
+        udpPacketBase64: TkMBAAABAAAAAAAACWVwLW90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+      - src: ep-plc-power
+        dst: ep-ot-svc|IF0
+        proto: tcp
+        port: 53
+        wait: 5m
+      - src: ep-plc-power
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 123
+        wait: 5m
+        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - src: ep-plc-power
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 53
+        wait: 5m
+        udpPacketBase64: TkMBAAABAAAAAAAACWVwLW90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+      - src: ep-sensor
+        dst: ep-ot-svc|IF0
+        proto: tcp
+        port: 53
+        wait: 5m
+      - src: ep-sensor
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 123
+        wait: 5m
+        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - src: ep-sensor
+        dst: ep-ot-svc|IF0
+        proto: udp
+        port: 53
+        wait: 5m
+        udpPacketBase64: TkMBAAABAAAAAAAACWVwLW90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
       - src: ep-plc-utilities
         dst: ep-plc-cellar|IF0
         proto: tcp
@@ -3372,6 +3505,26 @@ spec:
               echo "ALLOWED rc=$rc $err"
             fi
           testStdout: DROPPED
+        - name: guacamole-login-page
+          executor: bash
+          testScript: |
+            curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1/
+          testStdout: '200'
+        - name: guacamole-totp-extension
+          executor: bash
+          testScript: |
+            docker logs guacamole 2>&1 | grep -o 'Extension "TOTP TFA Authentication Backend" (totp) loaded'
+          testStdout: (totp) loaded
+        - name: guacamole-recording-extension
+          executor: bash
+          testScript: |
+            docker logs guacamole 2>&1 | grep -o 'Extension "Session Recording Storage" (recording-storage) loaded'
+          testStdout: (recording-storage) loaded
+        - name: guacamole-recordings-dir
+          executor: bash
+          testScript: |
+            stat -c '%u:%g %a' /var/lib/cm-guacamole/recordings
+          testStdout: 1000:1001 2750
         ep-hmi-brewhouse:
         - name: blocked-ep-plc-cellar-502
           executor: bash
@@ -3466,6 +3619,16 @@ spec:
               echo "ALLOWED rc=$rc $err"
             fi
           testStdout: DROPPED
+        - name: staff-accounts
+          executor: bash
+          testScript: |
+            . /etc/cherrymountain/staff.env && [ "$STAFF_COUNT" -ge 1 ] || exit 1
+            for n in $(seq "$STAFF_COUNT"); do
+              declare -n user="STAFF$n""_USER"
+              id -nG -- "$user" | grep -qw cm-engineers || { echo "no account $user"; exit 1; }
+            done
+            echo PRESENT
+          testStdout: PRESENT
         ep-plc-cellar:
         - name: blocked-ep-scada-fuxa-1881
           executor: bash
@@ -3481,6 +3644,16 @@ spec:
           executor: bash
           testScript: |
             err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.22.30.11/8086' 2>&1); rc=$?
+            if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+              echo DROPPED
+            else
+              echo "ALLOWED rc=$rc $err"
+            fi
+          testStdout: DROPPED
+        - name: blocked-ep-plc-packaging-8443
+          executor: bash
+          testScript: |
+            err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.22.43.13/8443' 2>&1); rc=$?
             if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
               echo DROPPED
             else
@@ -3529,6 +3702,71 @@ spec:
               echo "ALLOWED rc=$rc $err"
             fi
           testStdout: DROPPED
+        ep-plc-brewhouse:
+        - name: blocked-ep-plc-cellar-8443
+          executor: bash
+          testScript: |
+            err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.22.42.12/8443' 2>&1); rc=$?
+            if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+              echo DROPPED
+            else
+              echo "ALLOWED rc=$rc $err"
+            fi
+          testStdout: DROPPED
+        ep-plc-packaging:
+        - name: blocked-ep-plc-utilities-8443
+          executor: bash
+          testScript: |
+            err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.22.44.14/8443' 2>&1); rc=$?
+            if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+              echo DROPPED
+            else
+              echo "ALLOWED rc=$rc $err"
+            fi
+          testStdout: DROPPED
+        ep-plc-utilities:
+        - name: blocked-ep-plc-power-8443
+          executor: bash
+          testScript: |
+            err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.22.46.15/8443' 2>&1); rc=$?
+            if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+              echo DROPPED
+            else
+              echo "ALLOWED rc=$rc $err"
+            fi
+          testStdout: DROPPED
+        ep-plc-power:
+        - name: blocked-ep-plc-brewhouse-8443
+          executor: bash
+          testScript: |
+            err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.22.41.11/8443' 2>&1); rc=$?
+            if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+              echo DROPPED
+            else
+              echo "ALLOWED rc=$rc $err"
+            fi
+          testStdout: DROPPED
+        ep-ot-svc:
+        - name: plant-dns-zone
+          executor: bash
+          testScript: |
+            getent hosts ep-scada-fuxa.cherrymountain.test
+          testStdout: 10.22.30.10
+        - name: chrony-serving
+          executor: bash
+          testScript: |
+            chronyc -n tracking | grep -E '^Leap status *: Normal'
+          testStdout: Normal
+        ep-sensor:
+        - name: sensor-idle
+          executor: bash
+          testScript: |
+            end=$((SECONDS + 600))
+            until out=$(cat /var/lib/cm-malcolm/idle 2> /dev/null) || [ "$SECONDS" -ge "$end" ]; do
+              sleep 15
+            done
+            echo "idle: $out"
+          testStdout: 'idle: this experiment has no Malcolm'
       hostProcesses:
         ep-scada-fuxa:
         - ^FUXA
@@ -3600,6 +3838,7 @@ spec:
         ep-sim-ctl:
         - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         - helics_broker
+        - chronyd
         ep-sim-process:
         - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
         ep-sim-power:
@@ -3620,6 +3859,9 @@ spec:
         - :22
         ep-ot-svc:
         - :53
+        - :123
+        - :514
+        - :47808
         ep-plc-brewhouse:
         - :8443
         - :4840
@@ -3662,8 +3904,47 @@ spec:
         - :8090
         - :9200
         - :3000
+        ep-bas-bbmd:
+        - :47808
       dockerContainers:
         ep-dmz-jump:
         - guacamole
         - guacd
         - postgres
+        - guac-proxy
+      hostServices:
+        ep-ot-svc:
+        - chrony
+        - dnsmasq
+        - rsyslog
+        - cm-bbmd
+        ep-bas-bbmd:
+        - chrony
+        - cm-bbmd
+        ep-dmz-jump:
+        - chrony
+        - rsyslog
+        - docker
+        - cm-guacamole
+        ep-ews:
+        - chrony
+        - ssh
+        - xrdp
+        ep-historian:
+        - chrony
+        - influxdb
+        - telegraf
+        - grafana-server
+        - mosquitto
+        ep-scada-fuxa:
+        - chrony
+        ep-bas-fuxa:
+        - chrony
+        ep-hmi-brewhouse:
+        - chrony
+        ep-hmi-packaging:
+        - chrony
+        ep-sensor:
+        - chrony
+        - docker
+        - cm-sensor-acl

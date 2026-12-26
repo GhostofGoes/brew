@@ -640,10 +640,12 @@
                 "ot-sim-modbus-module"
               ],
               "scada-fuxa": [
-                "^FUXA"
+                "^FUXA",
+                "chronyd"
               ],
               "sim-ctl": [
-                "helics_broker"
+                "helics_broker",
+                "chronyd"
               ],
               "sim-process": [
                 "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim"

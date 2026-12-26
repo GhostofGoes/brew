@@ -292,6 +292,7 @@ metadata:
     sim-ctl:
     - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     - helics_broker
+    - chronyd
     sim-process:
     - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     sim-power:

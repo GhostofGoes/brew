@@ -283,6 +283,7 @@ metadata:
     ep-sim-ctl:
     - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     - helics_broker
+    - chronyd
     ep-sim-process:
     - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
     ep-sim-power:
