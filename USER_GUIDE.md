@@ -183,10 +183,12 @@ Do these steps after you pull a newer version of this repository, and also if yo
 set the range up with an earlier version of this guide. The new containers replace
 the old ones. The experiments and the VM images stay.
 
-1. Stop the experiment that runs. A new minimega container ends every VM.
+1. Stop the experiment that runs. A new minimega container ends every VM. The first
+   command shows the names of the experiments and which one runs.
 
    ```shell
-   docker exec phenix phenix experiment stop cherrymountain-ci
+   docker exec phenix phenix experiment list
+   docker exec phenix phenix experiment stop <experiment>
    ```
 
 2. Get the new version of this repository:
@@ -211,12 +213,13 @@ the old ones. The experiments and the VM images stay.
 
 4. Do the two items at the start of step 4 again. `docker compose up` then
    replaces the two containers.
-5. Start the range with `workflow apply` ([step 6](#6-start-the-range)), and not with
+5. Pull the VM images of your variant again ([step 5](#5-pull-the-vm-images)). The
+   configuration of the range uses programs and scripts that an older image does not
+   have. You can keep the images only if `git pull` in item 2 changed nothing in
+   `images/`.
+6. Start the range with `workflow apply` ([step 6](#6-start-the-range)), and not with
    `phenix experiment start`. The apply updates the experiment that phenix stored,
    which can name parts of the range that no longer exist.
-
-The VM images of an earlier version still work with the new minimega. To get the
-present `miniccc` too, pull the images again ([step 5](#5-pull-the-vm-images)).
 
 ## 5. Pull the VM images
 
@@ -468,9 +471,9 @@ More about the tunneler and the phenix page:
   ```
 
   `active` means that the forward is open. `waiting` means that the VM or its agent is
-  not ready. `retrying` means that phenix could not open the forward, and that it tries
-  again after some seconds, and later after two minutes at most. Add `-o json` to see
-  the error.
+  not ready. `retrying` means that phenix could not open the forward, or that the agent
+  of a running VM did not answer for five minutes. phenix tries again after some seconds,
+  and later after two minutes at most. Add `-o json` to see the error.
 - If you turned the phenix login on, add `--username <you>` to `serve`. Then
   run `phenix-tunneler activate <id>` one time for each forward in `list`.
 - To reach a different port of a VM, click the name of the VM in the table of
@@ -1213,7 +1216,7 @@ Without this image, leave soc-purple out ([step 2](#2-prepare-the-host)).
 | An image build fails | Read the end of `/phenix/images/<name>.log` for the URL or package that failed, and try again. The builds download from Ubuntu, GitHub, PyPI, npm, and vendor repositories |
 | The VyOS build fails | It builds the rolling branch of VyOS, which is sometimes broken for a day. Pull the published `vyos.qc2` as an alternative ([step 5](#5-pull-the-vm-images)), or try later and keep a `vyos.qc2` that works |
 | `workflow apply` says that a second experiment cannot use the bridge or VLANs | A different variant is running. Stop it first |
-| `phenix-tunneler` lists nothing, or a VM is missing | Run `docker exec phenix phenix vm forward list <experiment> <vm>` and read the status ([step 8](#8-connect-from-your-own-computer)). `waiting`: the VM does not run, or its agent does not answer yet. Open the console of the VM. `retrying`: `-o json` shows the error, and phenix tries again by itself. An empty table for a VM that step 8 names means that the experiment does not run |
+| `phenix-tunneler` lists nothing, or a VM is missing | Run `docker exec phenix phenix vm forward list <experiment> <vm>` and read the status ([step 8](#8-connect-from-your-own-computer)). `waiting`: the VM does not run, or its agent does not answer yet. Open the console of the VM. `retrying`: `-o json` shows the error, and phenix tries again by itself. If the error is `the miniccc client of the VM is not active`, open the console of the VM too. An empty table for a VM that step 8 names means that the experiment does not run |
 | A page does not answer on its local port | The service of that VM is still starting. Open the console of the VM and look at the service |
 | SoH fails on a PLC | On the console of the PLC, `journalctl -u cm-openplc-provision` shows the upload and the compile. If the check says `STATUS:STOPPED`, somebody stopped the program. If it says `STATUS:ERROR`, see the next row |
 | A PLC stopped by itself, and all its outputs are 0 | The PLC runtime stops its program when the VM gets no CPU for about one second. The status is then `STATUS:ERROR`, and `journalctl -u openplc-runtime` on the console of the PLC says `stuck in one scan` or `Exiting with code 42 for a safe-mode restart`. The PLC starts the program again by itself after about half a minute, and `journalctl -u cm-openplc-watch` has a line for each start. If there are many lines, find out why the VM stands still: a paused VM, a snapshot, or a host with too little CPU or memory. A program with the status `STATUS:STOPPED` was stopped by a person and stays stopped. To start it, run `python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py start --plc plc-cellar --host 10.20.10.12` on `ews`, with the name and the address of the PLC. `ci` has no `ews`: there, run `systemctl restart openplc-runtime` on the console of the PLC, and the program starts by itself within about a minute. |

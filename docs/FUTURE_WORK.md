@@ -436,8 +436,8 @@ These are open too:
   runtime has the fault. Take the pin out when a release of OpenDSSDirect.py has a fix.
 - **SoH probes** for Modbus, BACnet, and OPC UA as first-class checks (a
   proposal).
-- **The e2e harness** entry for the ci slice, on the phenix fork's branches
-  `ci-e2e-minimega` and `brew`.
+- **The e2e harness** entry for the ci slice, in the phenix fork's tests with VMs
+  (`src/go/e2e` and `.github/e2e/shards.json`).
 - **Images:** `cm-otsim`, `cm-openplc`, and `cm-fuxa` are candidates for
   sceptre-phenix-images ([§15.7](DESIGN.md#157-images)).
 

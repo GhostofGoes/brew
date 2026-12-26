@@ -4779,10 +4779,10 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     started the experiment. It opens a tunnel when the VM runs and its C2 client
     is active. After a VM restart, a redeploy, or a guest reboot it opens the tunnel
     again on the same host port. The status of a forward is `active`, `waiting`
-    (for the VM or its client), or `retrying` (phenix could not open it, and tries
-    again after 5 seconds, then after longer and longer delays of 2 minutes at
-    most). After a restart of `phenix ui`, it takes over the tunnels of the
-    annotations.
+    (for the VM or its client), or `retrying` (phenix could not open it, or a
+    running VM had no active client for 5 minutes; phenix tries again after 5
+    seconds, then after longer and longer delays of 2 minutes at most). After a
+    restart of `phenix ui`, it takes over the tunnels of the annotations.
   - **Adding a forward by hand:**
 
     ```shell
@@ -4798,8 +4798,9 @@ Modbus and DNP3; the `cherrymountain` app adds its I/O and BACnet modules
     ([§16](#16-new-and-extended-software)). The official one (v2026.12.21) opens
     each tunnel once, after a start through `phenix ui`, and does not open a lost
     one again. The `autotunnel` spike tested an older loop of the fork
-    ([§17](#17-testing-and-validation)). The present one has unit tests and has not
-    run with a VM of the range.
+    ([§17](#17-testing-and-validation)). The present one has unit tests, and the
+    fork's own tests with VMs pass: they close a tunnel and see it open again, and
+    they start an experiment from the CLI. It has not run with a VM of the range.
 - **VyOS access.** White-cell access to the VyOS nodes uses VNC and cc.
   `vrouter/enable-ssh` isn't used, because the routers have no management
   NIC.
@@ -5690,10 +5691,12 @@ the range needs and upstream does not have yet:
   in `prek.toml` and `tests/integration/ci_slice_docker.sh`. The dry run fails when the
   phenix image has another one ([§17](#17-testing-and-validation)).
 - **What has run.** The dry run starts every variant on the phenix and the minimega of
-  the forks, without a VM. The forks have their own unit tests, and their tests with
-  VMs use other experiments. No phenix host has run this range on them: the port forwards, the
-  IPsec suite, the mirror, a canceled run, and `miniccc` have not been seen with a VM of
-  the range.
+  the forks, without a VM. The forks have their own unit tests. Their tests with VMs
+  passed on the pinned commits of phenix and minimega (2026-12-25), but they use other
+  experiments, and they have no IPsec tunnel between VyOS routers and did not run the
+  cancel of a SCORCH run. No phenix host has run this range on them: the port forwards,
+  the IPsec suite, the mirror, a canceled run, and `miniccc` have not been seen with a VM
+  of the range.
 
 The upstream changes still to make are listed in
 [FUTURE_WORK.md](FUTURE_WORK.md#upstream).
@@ -5951,9 +5954,8 @@ such a Forwarded-NPDU to that address on loopback and gets the unicast I-Am.
     ([§15.4](#154-state-of-health)).
   - Negative tests (blocked paths stay blocked) use `cc` checks. Flows that send
     no reply (syslog, IKE/ESP) are checked by `netcheck` only, statically.
-- **e2e CI** (the `.github/e2e/topologies.json` harness on the phenix fork's
-  branches `ci-e2e-minimega` and `brew`): an entry for the `ci` slice. Its
-  checks:
+- **e2e CI** (proposed: the phenix fork's tests with VMs, `src/go/e2e` and
+  `.github/e2e/shards.json`): an entry for the `ci` slice. Its checks:
   - ot-sim CPU module running
   - OpenPLC status running
   - FUXA project has the cellar device
