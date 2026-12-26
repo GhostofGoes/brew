@@ -50,7 +50,7 @@ entry does not fit.
 | Check | What it refuses |
 |---|---|
 | Names | An area, a host, a VLAN, or a PLC that `plant.yaml` does not have. A time source or a gateway that the site left out. A site code that is the name of a variant |
-| Addresses | Two hosts with one address after two VLANs merge. The message tells you to give a move a `shift` |
+| Addresses | Two hosts with one address after two VLANs merge. The message tells you to give a move a `shift`. Two entries that go to one VLAN with different subnets or gateways |
 | Staff accounts | An account that the site has two times. Staff accounts at a site without `dmz-jump` or `ews`, or at a site with the `remote` module, where the jump host is the vendor's |
 | `topology/wan/wan.yaml` | Uplinks that are not the links of the site's edge there, in the same order and with the same addresses and prefix lengths. A routed network outside the blocks of the site. A different subnet for the LAN that `wan.yaml` puts a host on |
 
