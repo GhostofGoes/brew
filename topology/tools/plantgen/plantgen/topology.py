@@ -49,7 +49,7 @@ from typing import Any, Final
 import yaml
 
 from plantgen import fleet, injects, sites
-from plantgen.model import HostSpec, PlantError, PlantFile
+from plantgen.model import HostSpec, PlantError, PlantFile, load_yaml
 from plantgen.sites import SiteSpec
 
 #: The hand-written modules that hold today's nodes, in boot order.
@@ -134,7 +134,7 @@ def load_nodes(directory: Path) -> dict[str, dict[str, Any]]:
         path = directory / f"topology-{module}.yml"
         if not path.is_file():
             raise PlantError(f"{path} does not exist; a site's nodes come from it")
-        doc: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc: dict[str, Any] = load_yaml(path.read_text(encoding="utf-8"))
         for node in doc["spec"]["nodes"]:
             name: str = node["general"]["hostname"]
             if name in nodes:

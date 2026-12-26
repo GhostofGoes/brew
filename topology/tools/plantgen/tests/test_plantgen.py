@@ -14,8 +14,8 @@ import yaml
 
 from plantgen import checks
 from plantgen.allocate import IecAddress, SlaveLayout, allocate
-from plantgen.cli import DEFAULT_PLANT, generate, main
-from plantgen.model import Plant, PlantError, expand, load, load_file
+from plantgen.cli import DEFAULT_PLANT, TOPOLOGY_DIR, generate, main
+from plantgen.model import Plant, PlantError, expand, load, load_file, load_yaml
 from plantgen.render import render_all
 
 COMMITTED: Path = DEFAULT_PLANT.parent / "generated" / "ci"
@@ -42,6 +42,22 @@ def unit(data: dict[str, Any], area: str, unit_id: str) -> dict[str, Any]:
         if a["id"] == area:
             return next(u for u in a["units"] if u["id"] == unit_id)
     raise KeyError(area)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "plant/plant.yaml",
+        "plant/sites.yaml",
+        "wan/wan.yaml",
+        "phenix.yml",
+        "phenix-configs/topology-core.yml",
+    ],
+)
+def test_the_loader_gives_the_document_of_the_pure_python_one(name: str) -> None:
+    text = (TOPOLOGY_DIR / name).read_text(encoding="utf-8")
+    # repr tells 1, 1.0, and True apart, and == does not.
+    assert repr(load_yaml(text)) == repr(yaml.load(text, Loader=yaml.SafeLoader))
 
 
 def test_generate_ci_is_clean() -> None:

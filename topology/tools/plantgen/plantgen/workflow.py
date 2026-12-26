@@ -33,7 +33,7 @@ from typing import Any, Final
 import yaml
 
 from plantgen.fleet import MIRROR_VLAN
-from plantgen.model import PlantError
+from plantgen.model import PlantError, load_yaml
 from plantgen.sites import SiteSpec
 
 #: The host that the mirror app copies the traffic to, without the site's prefix.
@@ -119,7 +119,7 @@ def load_single_site(path: Path) -> dict[str, int]:
     """The VLAN IDs of the single-site plan, from its workflow file."""
     if not path.is_file():
         raise PlantError(f"{path} does not exist; a site's VLAN IDs follow it")
-    doc: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc: dict[str, Any] = load_yaml(path.read_text(encoding="utf-8"))
     vlans: dict[str, int] = dict((doc.get("spec") or {}).get("vlans") or {})
     if not vlans:
         raise PlantError(f"{path} pins no VLAN ID")
@@ -242,7 +242,7 @@ def load_wan_ids(path: Path) -> dict[str, int]:
     """The VLAN IDs of the WAN workflow, which the WAN generator writes."""
     if not path.is_file():
         raise PlantError(f"{path} does not exist; the fleet's VLAN IDs include it")
-    doc: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc: dict[str, Any] = load_yaml(path.read_text(encoding="utf-8"))
     return dict((doc.get("spec") or {}).get("vlans") or {})
 
 

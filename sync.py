@@ -103,6 +103,10 @@ SOH_HOST_MAPS: tuple[str, ...] = (
 BEGIN: re.Pattern[str] = re.compile(r"^  # sync:begin (?P<name>[\w-]+)(?: .*)?$")
 END: re.Pattern[str] = re.compile(r"^  # sync:end (?P<name>[\w-]+)\s*$")
 
+#: libyaml's loader, which is several times faster than the pure Python one and gives the
+#: same documents. A PyYAML built without libyaml has no CSafeLoader.
+YAML_LOADER: Any = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
 
 class Copy(BaseModel):
     """One file copied from its source of truth into topology/phenix-injects/."""
@@ -246,7 +250,7 @@ def rel(path: Path) -> str:
 def load_yaml(path: Path) -> Any:
     """A YAML file; a syntax error is a ValueError that names the file."""
     try:
-        return yaml.safe_load(path.read_text(encoding="utf-8"))
+        return yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER)
     except yaml.YAMLError as exc:
         raise ValueError(f"{rel(path)}: {' '.join(str(exc).split())}") from exc
 
@@ -487,7 +491,7 @@ def check_apps(v: Variant | Site, text: str) -> list[str]:
     """What phenix would take without a word: the order of the apps, and health checks
     with a key or a host that does not exist."""
     try:
-        doc: Any = yaml.safe_load(text)
+        doc: Any = yaml.load(text, Loader=YAML_LOADER)
     except yaml.YAMLError as exc:
         return [f"{rel(v.scenario)}: {exc}"]
     apps: list[dict[str, Any]] = doc["spec"]["apps"]

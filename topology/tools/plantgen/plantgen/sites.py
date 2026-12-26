@@ -19,7 +19,7 @@ from typing import Any, Final
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from plantgen.model import PlantError, PlantFile
+from plantgen.model import PlantError, PlantFile, load_yaml
 from plantgen.model import load_file as load_plant
 
 #: plant/sites.yaml and wan/wan.yaml
@@ -196,7 +196,7 @@ def load_file(path: Path = DEFAULT_PATH) -> list[SiteSpec]:
     """The sites of sites.yaml. A file that is not YAML, or not a list of
     sites, is a PlantError of one line."""
     try:
-        raw: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw: Any = load_yaml(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as ex:
         raise PlantError(f"{path.name}: {' '.join(str(ex).split())}") from ex
     try:
@@ -429,7 +429,7 @@ def load_wan(path: Path = WAN_PATH) -> dict[str, Any]:
     """wan/wan.yaml as data."""
     if not path.is_file():
         raise PlantError(f"{path} does not exist; a site needs it for its uplinks")
-    wan: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    wan: dict[str, Any] = load_yaml(path.read_text(encoding="utf-8"))
     return wan
 
 
@@ -443,6 +443,6 @@ def load(
     plant = plant or load_plant(_ROOT / "plant" / "plant.yaml")
     wan = None
     if wan_path is not None and wan_path.is_file():
-        wan = yaml.safe_load(wan_path.read_text(encoding="utf-8"))
+        wan = load_yaml(wan_path.read_text(encoding="utf-8"))
     check(sites, plant, wan)
     return sites
