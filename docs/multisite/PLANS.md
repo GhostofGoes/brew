@@ -1262,7 +1262,7 @@ Which node runs a VM:
 | Option | How | For | Against |
 |---|---|---|---|
 | P1: each site on one node, written in the workflow (the recommendation) | The generator writes `schedules` (VM to node) into `phenix-fleet.yml` for every VM, and that includes the shared part. At start, minimega places any VM that has no node, so a VM that the map omits can land on any node. The site-profiles spike wrote that map for the 119 site VMs on the three nodes. The file conforms to phenix's Workflow schema | What a site does stays on its node: PLC polling, HMI screens, the federation, the mirror to the site's sensor. Only uplinks to the ISPs cross between nodes, and a WAN belongs there. A node that fails takes whole sites with it, not parts of every site. Every start places the VMs the same way, so two measurements compare | The node names of one cluster are in a committed file. Another cluster needs its own copy, or a step that fills in the names |
-| P2: phenix's `subnet-compute` scheduler (decided, D13) | `phenix experiment schedule cherrymountain-fleet subnet-compute`, after the experiment exists | No node names in the repository | It groups VMs by the VLAN of their first interface. The first interfaces of the single-site core are on 15 different VLANs. As a result, the scheduler spreads each site over the nodes, and the site's own traffic crosses between them |
+| P2: phenix's `subnet-compute` scheduler (decided, D13, and [open again](#the-head-node-gets-no-vm-from-the-scheduler)) | `phenix experiment schedule cherrymountain-fleet subnet-compute`, after the experiment exists | No node names in the repository | It groups VMs by the VLAN of their first interface. The first interfaces of the single-site core are on 15 different VLANs. As a result, the scheduler spreads each site over the nodes, and the site's own traffic crosses between them |
 | P3: no schedule | minimega places each VM at start | Nothing to write | The placement is not the range's to decide, and can differ between starts |
 
 How a VLAN reaches another node: This cluster does it itself (N2 below), so
@@ -1331,12 +1331,14 @@ docker exec phenix phenix vm info cherrymountain-fleet
   each five minutes. After `phenix experiment start`, that refresh does not run
   ([DESIGN.md §19](../DESIGN.md#19-risks-and-open-questions)).
 - A stop and a start with no apply between them keep the schedule.
+- The steps 1 to 3 ran with the `wan` variant on a local phenix with one node and no
+  VM (2026-12-26). phenix did what this section says.
 
 #### The head node gets no VM from the scheduler
 
 Open since 2026-12-26. D13 took P2 for a cluster whose head node runs VMs (D10).
 phenix as it is does not combine the two. When the cluster has other nodes, phenix
-marks the head node as one that no scheduler can use
+does not give the head node to a scheduler as a choice
 (`src/go/util/mm/minimega.go`), and the scheduler does not read `deployMode`. Thus
 `subnet-compute` puts the whole fleet on the two other nodes. The 195 vCPUs are
 then 1.02 for each of their 192 threads on average, and the head node is idle.
@@ -1351,13 +1353,18 @@ The owner of the range chooses:
 | b: pin one site | `schedules` that name the head node for each VM of one site. The scheduler keeps them and places the rest | `ep`: 0.71 to 0.94. `fr`: 0.65 to 0.76 | `ep`: 9 to 22 of 60. `fr`: 12 to 27 of 60 | It works with phenix as it is. One site is whole | phenix warns for each pinned VM that its node is not schedulable. The workflow holds the name of the head node, or a variable that `workflow apply -e` fills in |
 | c: back to P1 | `schedules` that name a node for each VM | 0.88 (L1 and L2), 0.77 (L3) | The access links, and the one mirror VLAN | Each site is whole, and every start is the same | The names of three nodes, in the file or as variables |
 | d: two nodes | Nothing. This is what phenix does today | 0.95 to 1.27 | 8 to 34 of 60 | Nothing to change | The head node is idle, and one of the two others can have more vCPUs than threads |
+| e: a scheduler of the range's own | A program `phenix-scheduler-<name>` in the phenix image of the range (`apps/`). phenix runs it as the scheduler `<name>` and stores the node that it names for each VM. The program finds the name of the head node itself, on the host that it runs on | As c, when the program keeps each site on one node | As c | It works with phenix as it is, and no node name is in the repository. Each VM of a site has the label `site` | Somebody must write and test the program. A person must still run it before each start |
 
 The figures of a, b, and d are computed, not measured. The code of phenix's
 scheduler placed the 126 VMs that have a file today: the four sites and the seven
 internet VMs of the `wan` variant, 180 vCPUs in all. The order of the VMs in the
 topology decides the result, and the topology of the fleet does not exist. Thus
 each range covers the 120 orders of these five files. The other 10 VMs (15 vCPUs)
-come on top. The figures of c are those of the layouts above, for all 136 VMs.
+come on top. The figures of c and e are those of the layouts above, for all 136 VMs.
+
+For e, a short test program ran as a scheduler on the same local phenix. It put the
+VMs of each site on one node. phenix stored each node that it named, also a node that
+phenix did not offer. No VM started.
 
 #### What to do for the cluster
 
@@ -1382,8 +1389,8 @@ come on top. The figures of c are those of the layouts above, for all 136 VMs.
 - Monitoring: With one central `malcolm`, the mirror of three sites' VLANs
   crosses the cluster's network to the node of `malcolm`. A sensor at each site is
   decided (D7). It keeps the mirror of a site on one node only where the whole site
-  is on one node (P1, or the pinned site of option b). It sends through the VPN
-  what a real sensor sends ([4.6](#46-what-the-head-office-does)).
+  is on one node (options c and e, or the pinned site of option b). It sends through
+  the VPN what a real sensor sends ([4.6](#46-what-the-head-office-does)).
 
   The mirror app puts every monitor host on one mirror VLAN, so that VLAN is
   on all three nodes. The app mirrors to a sensor only from nodes that run VMs
@@ -2168,7 +2175,7 @@ another day. A row that says "not answered" still stands as recommended.
 | D10 | The cluster | How many nodes run VMs. Whether the node that runs phenix is one of them. The MTU of the nodes' network. Which phenix the cluster runs ([4.8](#48-where-the-vms-run)) | None (facts to supply). Still to supply: the node names, and which phenix the cluster runs | Three nodes. The head node runs VMs, but the scheduler of D13 gives it none ([4.8](#the-head-node-gets-no-vm-from-the-scheduler)). The MTU is thought to be 1500. The cluster bridges VLANs between its nodes itself |
 | D11 | The phenix patch | Open it as a branch and pull request on the fork, or keep it as a patch file that CI applies | A branch and a pull request on the fork, now that the spike passed. No one opened anything | A draft pull request: [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27) |
 | D12 | The VyOS image build | Fix `build-vyos.sh` in the images repository for vyos-build's new kernel package name, or leave the patch in `spikes/ci/build_image.sh` ([7.4](#74-wan-bgp-on-vyos-routers)) | Fix it in the images repository: until then no VyOS image builds from it | Fixed on `main` of the images repository (2026-11-23, `0caad08` and `68e4b08`, from another change). A merge joined the draft pull request [GhostofGoes/sceptre-phenix-images#4](https://github.com/GhostofGoes/sceptre-phenix-images/pull/4) with `main`, and it now holds only a stricter kernel fallback. It stays a draft (decided 2026-11-23) |
-| D13 | Which node runs a VM | P1 (each site on one node, in the workflow), P2 (`subnet-compute`), or P3 (minimega decides) ([4.8](#48-where-the-vms-run)) | P1 | P2, `subnet-compute` (2026-11-29). Open again since 2026-12-26: this scheduler puts no VM on the head node, against D10. [4.8](#the-head-node-gets-no-vm-from-the-scheduler) has the four choices and their figures. Its layouts still show P1 |
+| D13 | Which node runs a VM | P1 (each site on one node, in the workflow), P2 (`subnet-compute`), or P3 (minimega decides) ([4.8](#48-where-the-vms-run)) | P1 | P2, `subnet-compute` (2026-11-29). Open again since 2026-12-26: this scheduler puts no VM on the head node, against D10. [4.8](#the-head-node-gets-no-vm-from-the-scheduler) has the five choices and their figures. Its layouts still show P1 |
 | D14 | How a VLAN reaches another node | N1 (phenix's GRE mesh, with an MTU of 1600 or more between nodes) or N2 (the cluster carries the VLANs) ([4.8](#48-where-the-vms-run)) | Whichever the cluster has | N2: the cluster does it (from D10) |
 | D15 | The FRR behavior that drops a default route | Report it to FRR and VyOS, or only work around it ([7.4](#74-wan-bgp-on-vyos-routers)) | Report it, with a debug log of the first seconds, which no run captured yet | Only work around it (2026-11-29). No report goes to FRR or VyOS |
 | D16 | The control network at `ep` | A VLAN for each process cell, or one VLAN for the PLCs as at `fr` ([4.1](#41-what-each-site-is)) | A VLAN for each cell: it is the one site that is stricter than the standard | A VLAN for each cell (2026-11-23) |
