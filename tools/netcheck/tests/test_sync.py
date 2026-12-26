@@ -440,12 +440,16 @@ def test_a_damaged_input_is_a_line_and_the_other_checks_run(
 
 
 def test_the_hook_runs_for_every_file_that_the_check_reads() -> None:
-    """It did not run for the ci topology, whose hosts it checks, nor for a copy that it owns."""
+    """It did not run for the topology of ci or of a site, whose hosts it checks, nor for a copy
+    that it owns."""
     paths: set[Path] = {sync.ROOT / "sync.py"}
     for item in sync.variants().values():
         paths |= {item.scenario, *(p for copy in item.copies for p in (copy.src, copy.dst))}
         if item.topology is not None:
             paths.add(item.topology)
+    for site in sync.sites().values():
+        folders = (site.generated, site.injects)
+        paths |= {site.topology, site.scenario, *(p for d in folders for p in d.rglob("*") if p.is_file())}
     paths |= {p for copy in sync.brand_copies() for p in (copy.src, copy.dst)}
     assert len(paths) > 8
     hooks = tomllib.loads((sync.ROOT / "prek.toml").read_text(encoding="utf-8"))["repos"]

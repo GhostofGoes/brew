@@ -366,7 +366,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tools/(netcheck|lint)/|tools/wangen/wangen/|images/cm-[^/]+\.yml$|\.devcontainer/Dockerfile$|tests/integration/(Dockerfile\.otsim|otsim-io\.patch)$|spikes/serial/build_otsim\.sh$|(sim|viz)/pyproject\.toml$|sync\.py$|brand/|plc/|sim/cherrymountain_sim/|viz/cherrymountain_viz/web/brand/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|phenix-injects/|plant/|wan/|fuxa/|recipes/|tools/plantgen/))'
+files = '^(tools/(netcheck|lint)/|prek\.toml$|tools/wangen/wangen/|images/cm-[^/]+\.yml$|\.devcontainer/Dockerfile$|tests/integration/(Dockerfile\.otsim|otsim-io\.patch)$|spikes/serial/build_otsim\.sh$|(sim|viz)/pyproject\.toml$|sync\.py$|brand/|plc/|sim/cherrymountain_sim/|viz/cherrymountain_viz/web/brand/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|phenix-injects/|plant/|wan/|fuxa/|recipes/|tools/plantgen/))'
 pass_filenames = false
 priority = "check"
 
@@ -482,7 +482,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(README\.md$|docs/DESIGN\.md$|topology/tools/plantgen/|topology/plant/|topology/phenix-configs/scenario-|topology/recipes/|topology/fuxa/|topology/phenix-injects/(bbmd|brand|guacamole|malcolm|ot-svc|sensor|vrouter)/|topology/wan/wan\.yaml$|spikes/(site-profiles/profiles|multisite-stamp/stamp)\.py$|brand/|apps/cherrymountain_apps/cherrymountain/tests/fixtures/)'
+files = '^(README\.md$|docs/DESIGN\.md$|topology/tools/plantgen/|topology/plant/|topology/phenix[^/]*\.ya?ml$|topology/phenix-configs/|topology/recipes/|topology/fuxa/|topology/phenix-injects/(bbmd|brand|docker|guacamole|malcolm|ot-svc|sensor|vrouter)/|topology/wan/wan\.yaml$|spikes/(site-profiles/profiles|multisite-stamp/stamp)\.py$|brand/|apps/cherrymountain_apps/cherrymountain/tests/fixtures/)'
 pass_filenames = false
 priority = "check"
 
@@ -599,7 +599,7 @@ additional_dependencies = [
     # The app's test_sensors.py reads the certificates that the app makes.
     "cryptography==51.0.1",
 ]
-files = '^(apps/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|phenix-injects/|plant/|fuxa/|recipes/|tools/plantgen/)|plc/|brand/|images/cm-(openplc|sim)\.yml|sim/cherrymountain_sim/|prek\.toml$|USER_GUIDE\.md$|tests/integration/)'
+files = '^(apps/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|phenix-injects/|plant/|wan/|fuxa/|recipes/|tools/plantgen/)|plc/|brand/|images/cm-(openplc|sim)\.yml|sim/cherrymountain_sim/|prek\.toml$|USER_GUIDE\.md$|tests/integration/)'
 pass_filenames = false
 priority = "check"
 
@@ -635,7 +635,7 @@ additional_dependencies = [
     "pydantic==2.14.4",
     "pytest==9.2.0",
 ]
-files = '^(topology/fuxa/|topology/recipes/|brand/|topology/phenix-injects/brand/|topology/plant/generated/|plc/(common|plc-brewhouse)/|sim/)'
+files = '^(topology/fuxa/|topology/recipes/|brand/|topology/phenix-injects/brand/|topology/plant/generated/|plc/(common|plc-brewhouse|plc-power)/|sim/)'
 pass_filenames = false
 priority = "check"
 
@@ -652,7 +652,7 @@ additional_dependencies = [
     "pydantic==2.14.4",
     "pyyaml==6.0.3",
 ]
-files = '^(sync\.py|topology/phenix-configs/(scenario-[^/]*|topology-ci)\.ya?ml|topology/plant/|topology/tools/plantgen/|tools/netcheck/|tools/wangen/wangen/|topology/wan/wan\.yaml$|plc/|topology/fuxa/|topology/recipes/|brand/|viz/cherrymountain_viz/web/brand/|topology/phenix-injects/(openplc|fuxa|brand|guacamole|sim|fleet|sensor)/)'
+files = '^(sync\.py|topology/phenix-configs/(scenario-[^/]*|topology-(ci|site-[a-z]+))\.ya?ml|topology/plant/|topology/tools/plantgen/|tools/netcheck/|tools/wangen/wangen/|topology/wan/wan\.yaml$|plc/|topology/fuxa/|topology/recipes/|brand/|viz/cherrymountain_viz/web/brand/|topology/phenix-injects/(openplc|fuxa|brand|guacamole|sim|fleet|sensor)/)'
 pass_filenames = false
 priority = "check"
 

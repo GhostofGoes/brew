@@ -34,6 +34,8 @@ READERS: dict[str, tuple[str, ...]] = {
     # test_plcbuild.py assembles the PLC programs.
     "plc/common/plcbuild.py": ("cm-netcheck-tests", "cm-sim-tests", "cm-fuxa-batch-tests", "cm-app-tests"),
     "plc/plc-cellar/plc-cellar-plant.st": ("cm-soc-tests", "cm-netcheck-tests"),
+    # A mark on the Power screen has the demand limit that this program starts with.
+    "plc/plc-power/plc-power.st": ("cm-sim-tests", "cm-fuxa-batch-tests"),
     # The injected files, which sync.py and the image checks read as a whole.
     "topology/phenix-injects/malcolm/zeek/cherrymountain.zeek": ("cm-netcheck-tests", "cm-soc-tests"),
     "topology/phenix-injects/ot-svc/dnsmasq-plant.conf": ("cm-netcheck-tests", "cm-soc-tests"),
@@ -47,7 +49,20 @@ READERS: dict[str, tuple[str, ...]] = {
         "cm-soc-tests",
         "cm-app-tests",
     ),
-    "topology/phenix.yml": ("cm-netcheck-tests", "cm-app-tests"),
+    "topology/phenix.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests"),
+    # The fleet: its model, its WAN, what the generators make of them, and the spikes that
+    # they are compared with. plantgen takes the hosts of a site from the core topology.
+    "topology/plant/sites.yaml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests"),
+    "topology/wan/wan.yaml": ("cm-plantgen-tests", "cm-wangen-tests", "cm-netcheck-tests", "cm-app-tests"),
+    "topology/phenix-configs/topology-core.yml": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-app-tests"),
+    "topology/phenix-configs/topology-site-fc.yml": ("cm-plantgen-tests", "cm-netcheck-tests"),
+    "topology/phenix-site-fc.yml": ("cm-plantgen-tests", "cm-netcheck-tests"),
+    "topology/phenix-wan.yml": ("cm-plantgen-tests", "cm-wangen-tests"),
+    "topology/phenix-injects/docker/cm-load-images": ("cm-plantgen-tests", "cm-netcheck-tests"),
+    "topology/plant/generated/fleet/fc/helics.json": ("cm-plantgen-tests", "cm-netcheck-tests", "cm-sim-tests"),
+    "topology/plant/generated/fleet/fc/tags.json": ("cm-fuxa-batch-tests", "cm-app-tests"),
+    "spikes/site-profiles/profiles.py": ("cm-plantgen-tests",),
+    "spikes/wan-bgp/netns_lab.py": ("cm-wangen-tests",),
     "topology/plant/generated/full/registers.json": ("cm-soc-tests", "cm-sim-tests", "cm-fuxa-batch-tests"),
     # The browser test shows the plant of the offline harness, not a recorded one.
     "topology/plant/generated/full/helics.json": ("cm-sim-tests", "cm-viz-tests", "cm-viz-browser-tests"),
