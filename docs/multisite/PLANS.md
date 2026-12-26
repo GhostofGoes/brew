@@ -1236,8 +1236,8 @@ keeps each VM that `schedules` already names. What follows:
   to that node. The first start on each node waits for those copies (the VyOS
   image is 1.2 GB).
 - Steps on each node: Do on every node what the runbook does on the host
-  ([DESIGN.md §15.9](../DESIGN.md#159-operations)). The `cherrymountain` app
-  already sets the mirror's `df_default=false` on every cluster host.
+  ([DESIGN.md §15.9](../DESIGN.md#159-operations)). The `mirror` app of the
+  range's phenix image sets `df_default=false` on every cluster host itself.
 - Monitoring: With one central `malcolm`, the mirror of three sites' VLANs
   crosses the cluster's network to node 2. A sensor at each site, which is
   decided (D7), keeps each mirror on its node. It sends through the VPN what a
@@ -1610,7 +1610,8 @@ against sceptre-phenix at `86fd732` (the head of `main` on 2026-11-22).
 - The patch files are records. They fit those two commits, and they do not apply
   to the branches of the fork in December 2026. The branch of the pull request,
   `feat-vrouter-config-list`, has the change on a newer `main`. A range that
-  runs a site or the `wan` variant needs a phenix that is built from it.
+  runs a site or the `wan` variant needs a phenix that is built from it and from
+  the branch `brew` ([section 8](#8-stages), the state on 2026-12-26).
 - On VyOS: CI applied the patch for `ci-e2e-minimega` to phenix, and 72 boots
   of VyOS routers committed what it rendered
   ([7.4](#74-wan-bgp-on-vyos-routers)).
@@ -1952,6 +1953,22 @@ State on 2026-11-29:
   ran it.
 - The `fleet` variant does not exist: no workflow puts the four sites and the
   internet in one experiment.
+
+State on 2026-12-26:
+
+- phenix accepts the `wan` variant and each of the four sites. It stored their
+  files, and each app ran its stages in a start with `--dry-run`, which sends
+  no VM to minimega (`tests/integration/dry_run.sh`). The configuration that
+  phenix wrote for each edge has its BGP speaker, its tunnels, and its time
+  server. The edges of `fc`, `ep`, and `cs` also have their failover routes.
+- That phenix was the branch `brew` of the fork with the pull request for the
+  `bgp` block and the `config` list
+  ([7.3](#73-a-config-list-for-the-vrouter-app)) merged on top, which gives no
+  conflict. A person built its program and put it into the published image.
+  Both parts are necessary: without the pull request, phenix ignores the two
+  keys, and without `brew`, each router gets the time server of the first one.
+  The published image does not have the pull request, so CI does not run these
+  five.
 
 Stage 1 ran on a GitHub runner, as the Phase 0 VM spikes did. Stage C needs
 the cluster and an hour. It is the first thing to run there, because every

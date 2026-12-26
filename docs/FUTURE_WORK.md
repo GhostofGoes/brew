@@ -570,7 +570,9 @@ What is left:
   [the first run of the single site](#the-first-run-on-a-phenix-host).
 - A phenix that has the `bgp` block and the `config` list of the `vrouter` app. They are
   a draft pull request
-  ([GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)).
+  ([GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)),
+  which merges onto the branch `brew` with no conflict. With an image that has both, add
+  the sites and `wan` to the variants that the Dry run workflow starts.
 - The check of the cluster: a full-size packet between two nodes.
 - The values that differ between the sites in the simulation. All four have the
   elevation, the weather file, and the tariff of Front Range today, and

@@ -292,7 +292,7 @@ stops and names the line.
 
 | File under `topology/phenix-injects/` | What the copy of a site sets |
 |---|---|
-| `vrouter/cm-vyos-config.sh` | The names of the routers of the site, and the address of the time server. The script drops the prefix of the site from the hostname. Then its steps for `fw-edge` and `fw-ot` apply. The copy does not have the two steps for the IPsec of the utility |
+| `vrouter/cm-vyos-config.sh` | The names of the routers of the site. The script drops the prefix of the site from the hostname. Then its steps for `fw-edge` and `fw-ot` apply. The copy does not have the step for the IPsec of the utility |
 | `bbmd/ot-svc.env`, `bbmd/bas-bbmd.env` | The address of the BBMD, and the table with the addresses of both BBMDs |
 | `ot-svc/dnsmasq-plant.conf` | The address that the name server listens on |
 | `ot-svc/plant.hosts` | The whole file: each address of each node of the site, but none on MGMT, which the plant's DNS does not show |

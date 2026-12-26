@@ -1254,7 +1254,7 @@ the scenario beside them.
 | `tools/arm64/` | Builds an image config for an arm64 phenix host, with tests ([images/README.md](images/README.md)) |
 | `tools/ci/` | The scripts of the CI workflows, with tests: one selects the images of a run, one compares the phenix defaults in the image configs with phenix, and a pytest plugin makes a skipped test fail. Also the tests of the rules in `prek.toml` |
 | `spikes/` | Phase 0 spike kits and the spikes of the multi-site variant, each with its go/no-go result ([summary](spikes/README.md)) |
-| `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` and `undo` SCORCH components, each with its own `README.md`, with tests ([README](apps/README.md)) |
+| `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` SCORCH component, each with its own `README.md`, with tests ([README](apps/README.md)) |
 
 ## The ci variant
 
@@ -1370,12 +1370,14 @@ python3 tests/integration/plc_zips.py
 
 The dry-run start loads each variant of the single site (`ci`, `lite`, `full`) into the
 phenix image of the fork, with a minimega that has no privileges, and runs every app
-stage without a VM (a few minutes, after the pull of about 5 GB of images). It does not
-load the sites of the fleet and the `wan` variant, which need the `vrouter` app of a draft
-pull request. CI runs it when the topology or an app changes:
+stage without a VM (a few minutes, after the pull of about 5 GB of images). CI runs it
+when the topology or an app changes. The sites of the fleet and the `wan` variant run only
+by name. They need the `vrouter` app of a draft pull request, so give an image of phenix
+that has it ([PLANS.md §8](docs/multisite/PLANS.md#8-stages) says how the last run got one):
 
 ```shell
 tests/integration/dry_run.sh            # or: tests/integration/dry_run.sh ci
+CM_PHENIX_IMAGE=<image> tests/integration/dry_run.sh wan site-fr site-ep site-cs site-fc
 ```
 
 ## Lint

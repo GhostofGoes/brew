@@ -34,7 +34,7 @@ do not apply it as `topology`.
 
 The `cherrymountain` app reads its part when an experiment starts, from the
 `sourceDir` of its metadata
-([its README](https://github.com/GhostofGoes/sceptre-phenix-apps/blob/feat-cherrymountain-apps/src/python/phenix_apps/apps/cherrymountain/README.md#inputs-it-reads)).
+([its README](../apps/cherrymountain_apps/cherrymountain/README.md#inputs-it-reads)).
 So nothing here can read a file from outside this directory when the range
 runs. The tests and the generators can: `sync.py` at the repository root
 copies the generated files and the brand into `phenix-injects/`, and the

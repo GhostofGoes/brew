@@ -85,10 +85,11 @@ history of this repository (last present in commit `543293a1`).
 
 ## Conventions
 
-- Scripts are bash (`set -euo pipefail`) or Python 3. They take hosts and
-  credentials from environment variables. Each README gives the defaults.
-- The topology and scenario YAML files in the spike directories are minimal
-  test fixtures, not the production files. Image names are placeholders. Set
-  them to images that you built. The `TODO(verify):` markers show where.
-- Attach evidence (command output, screenshots, pcap names) in the Result
-  section of each README.
+- Scripts are bash (`set -euo pipefail`) or Python 3 and take hosts and
+  credentials from environment variables, with defaults noted in each
+  README.
+- Topology and scenario YAML in the spike directories are minimal test
+  fixtures, not the production files. Image names are placeholders; set them
+  to images you have built (`TODO(verify):` markers say where).
+- Attach evidence (command output, screenshots, pcap names) in each README's
+  Result section.

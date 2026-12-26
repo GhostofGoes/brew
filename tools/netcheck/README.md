@@ -16,10 +16,10 @@ python -m netcheck --site fc                   # one site of the fleet: fr, ep, 
 (cd tools/netcheck && python -m pytest)        # the tests, 35 seconds
 ```
 
-A prek hook runs netcheck on every `prek run --all-files`, so CI fails on a
-finding. When a check reports an error, the exit status is 1. The tool also
-prints notes. An example of a note is a generated app block that plantgen does
-not emit yet. Notes do not fail the run, and `-q` hides them.
+A prek hook runs it on every `prek run --all-files`, so CI fails on a finding.
+The exit status is 1 when any check reports an error. Notes (for example, a
+generated app block that plantgen has not emitted yet) are printed and do not
+fail; `-q` hides them.
 
 ## What it checks
 
@@ -41,8 +41,8 @@ not emit yet. Notes do not fail the run, and `-q` hides them.
 | `app-hosts` | The WireGuard addresses, ports, and AllowedIPs, that both ends of the tunnel start at boot, and that the mirror copies exactly the VLANs of DESIGN 14 to the capture interface of `malcolm` |
 | `services` | `plant.hosts` entries that differ from the plan, or that show an address on MGMT |
 
-The conduit matrix is in `netcheck/conduits.py`. When a conduit changes, edit
-the matrix together with the `vrouter` rulesets in `scenario-full.yml`. Then
+The conduit matrix is in `netcheck/conduits.py`. Edit it together with the
+`vrouter` rulesets in `scenario-full.yml` when a conduit changes, and
 `python -m netcheck` tells you what is missing or too wide.
 
 ## A site of the fleet
@@ -269,7 +269,7 @@ network, and six such paths are open. These notes are not errors.
 
 - `netcheck/plan.py`: the VLAN and node tables.
 - `netcheck/conduits.py`: the conduit matrix, SoH probes, and blocked paths.
-- `netcheck/model.py`: loads the YAML as `phenix workflow apply` does.
+- `netcheck/model.py`: loads the YAML like `phenix workflow apply`.
 - `netcheck/sim.py`: the packet-path simulator.
 - `netcheck/checks.py`: the checks. `netcheck/cli.py`: the command line.
 - `netcheck/reference.py`: the data that the checks compare a variant or a site with.
