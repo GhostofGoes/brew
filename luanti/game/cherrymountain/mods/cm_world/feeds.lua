@@ -1,5 +1,5 @@
 -- Where the frame and the event API are. In the range, sim-ctl's cm-viz (8090)
--- and event API (8080) reach the phenix host through phenix's autotunnel, on
+-- and event API (8081) reach the phenix host through phenix's autotunnel, on
 -- random host ports that change when sim-ctl restarts (spikes/autotunnel). With
 -- cm_world.phenix_url and cm_world.experiment set, the mod looks the ports up
 -- in phenix's forwards API, and looks again whenever the feed drops. Without
@@ -14,7 +14,7 @@ F.vm = core.settings:get("cm_world.simctl_vm") or "sim-ctl"
 F.token = core.settings:get("cm_world.phenix_token")
 F.state = F.phenix and ("looking up " .. F.vm .. "'s tunnels in " .. F.exp) or "fixed addresses"
 --- Guest ports on sim-ctl: cm-viz and the event API.
-local VIZ, EVENTS = 8090, 8080
+local VIZ, EVENTS = 8090, 8081
 local busy, last = false, -1e9
 
 function F.resolve(force)

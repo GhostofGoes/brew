@@ -4,10 +4,12 @@
     GET /api/v1/experiments                           -> {"experiments": [{"name", "running"}]}
     GET /api/v1/experiments/{exp}/vms/sim-ctl/forwards -> {"listeners": [{"srcPort", "dstHost", "dstPort", ...}]}
 
-The forwards point sim-ctl's guest ports 8090 (cm-viz) and 8080 (the event API)
-at host ports, as phenix's autotunnel does. ``--dead-for`` first lists a port
-where nothing listens for cm-viz, then the real one, the way a tunnel moves when
-sim-ctl restarts, so a test can see the world find the new port.
+The forwards point sim-ctl's guest ports 8090 (cm-viz) and 8081 (the event API)
+at host ports, as phenix's autotunnel does. The port of the event API is the
+constant of cherrymountain_sim, so the smoke test fails when the world looks for
+another one. ``--dead-for`` first lists a port where nothing listens for cm-viz,
+then the real one, the way a tunnel moves when sim-ctl restarts, so a test can
+see the world find the new port.
 
     python fake_phenix.py --port 3900 --viz 8190 --events 8180 --dead-for 20
 """
@@ -19,6 +21,8 @@ import json
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+
+from cherrymountain_sim.simctl import DEFAULT_PORT
 
 
 def main() -> None:
@@ -52,7 +56,7 @@ def main() -> None:
                 viz = args.dead_port if time.monotonic() - t0 < args.dead_for else args.viz
                 listeners = [
                     {"exp": args.experiment, "vm": "sim-ctl", "srcPort": viz, "dstHost": "127.0.0.1", "dstPort": 8090, "owner": ""},
-                    {"exp": args.experiment, "vm": "sim-ctl", "srcPort": args.events, "dstHost": "127.0.0.1", "dstPort": 8080, "owner": ""},
+                    {"exp": args.experiment, "vm": "sim-ctl", "srcPort": args.events, "dstHost": "127.0.0.1", "dstPort": DEFAULT_PORT, "owner": ""},
                 ]
                 self._reply(200, {"listeners": listeners})
             else:

@@ -2,7 +2,7 @@
 
 It runs cm-viz unchanged (its ``LocalSource``, the page, ``/frame.json`` and ``/ws``
 on 127.0.0.1:8090) and serves the event API of sim-ctl (sim/README.md) on
-127.0.0.1:8080, so the Luanti world talks to the harness exactly as it talks to
+127.0.0.1:8081, so the Luanti world talks to the harness exactly as it talks to
 sim-ctl in the range. An event goes through sim-ctl's own validation
 (``EventRequest``) and into the offline federation's federate that owns it:
 
@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from cherrymountain_sim.simctl import EVENT_TARGETS, EventRequest
+from cherrymountain_sim.simctl import DEFAULT_PORT, EVENT_TARGETS, EventRequest
 from cherrymountain_viz.scenarios import SCENARIOS, Step
 from cherrymountain_viz.server import run
 from cherrymountain_viz.sources import LocalSource
@@ -156,7 +156,7 @@ def main() -> None:
     ap.add_argument("--speed", type=float, default=5.0)
     ap.add_argument("--fast-forward", type=float, default=0.0)
     ap.add_argument("--port", type=int, default=8090, help="cm-viz (the world's frame_url)")
-    ap.add_argument("--events-port", type=int, default=8080, help="the event API (the world's events_url)")
+    ap.add_argument("--events-port", type=int, default=DEFAULT_PORT, help="the event API (the world's events_url)")
     args = ap.parse_args()
     logging.basicConfig(level="INFO", format="%(asctime)s %(name)s %(message)s")
     source = HarnessSource(

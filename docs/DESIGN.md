@@ -5762,7 +5762,7 @@ A second reader of the same frames is the Luanti world (`luanti/`,
 fermenters, the power and the topology, and coworkers join it from their own
 computers with a Luanti client. `luanti/cm-luanti.sh` runs it as a container on
 the phenix host network. The `cm_world` mod reads phenix's forwards of sim-ctl
-to find cm-viz (8090) and the event API (8080), and finds them again when
+to find cm-viz (8090) and the event API (8081), and finds them again when
 sim-ctl restarts. A console in the world posts allowlisted events (`purge-fans`,
 `co2-release`, `spunding-fault`, `utility-breaker`) with
 `source: luanti:<player>`. sim-ctl validates them like any other post. The

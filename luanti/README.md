@@ -104,7 +104,7 @@ installers that work offline.
 
 ```mermaid
 flowchart LR
-  P["phenix API<br/>/vms/sim-ctl/forwards"] -- "host ports of 8090 and 8080" --> W
+  P["phenix API<br/>/vms/sim-ctl/forwards"] -- "host ports of 8090 and 8081" --> W
   V["cm-viz on sim-ctl<br/>/frame.json"] -- "autotunnel" --> W["cm-luanti<br/>(Luanti server, cm_world mod)"]
   W -- "POST /api/v1/events" --> E["sim-ctl event API"]
   W -- "UDP 30000" --> C["Luanti clients<br/>(white cell, guests)"]
@@ -112,7 +112,7 @@ flowchart LR
 
 Text alternative: the server runs on the phenix host's network. The `cm_world`
 mod asks phenix for sim-ctl's forwards. The forwards map sim-ctl's ports 8090
-(cm-viz) and 8080 (the event API) to random host ports. The mod reads cm-viz's
+(cm-viz) and 8081 (the event API) to random host ports. The mod reads cm-viz's
 `/frame.json` twice a second and redraws what changed. A console button posts
 an event to the event API. Players connect to the server over UDP.
 
@@ -206,7 +206,7 @@ push to `main`, or a manual run, publishes the tested image to GHCR.
 ```shell
 python3 -m venv .venv && .venv/bin/pip install -e sim -e 'viz[local]'
 
-# cm-viz and an event API on 8090 and 8080, with the co2-attack scenario at 5x
+# cm-viz and an event API on 8090 and 8081, with the co2-attack scenario at 5x
 .venv/bin/python luanti/harness.py --helics topology/plant/generated/full/helics.json --scenario co2-attack --speed 5
 
 # The server from a local build, reading the harness (no phenix)

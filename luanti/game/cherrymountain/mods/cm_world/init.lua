@@ -14,7 +14,7 @@ cm.http = core.request_http_api()
 assert(cm.http, "cm_world: add cm_world to secure.http_mods")
 cm.settings = {
   frame_url = core.settings:get("cm_world.frame_url") or "http://127.0.0.1:8090/frame.json",
-  events_url = core.settings:get("cm_world.events_url") or "http://127.0.0.1:8080/api/v1/events",
+  events_url = core.settings:get("cm_world.events_url") or "http://127.0.0.1:8081/api/v1/events",
   poll_s = tonumber(core.settings:get("cm_world.poll_s") or "0.5"),
   write_status = core.settings:get_bool("cm_world.write_status", false),
 }

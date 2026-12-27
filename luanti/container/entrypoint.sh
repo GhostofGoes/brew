@@ -83,7 +83,7 @@ mkdir -p "$data/world"
     if [[ -n ${CM_PHENIX_TOKEN:-} ]]; then echo "cm_world.phenix_token = ${CM_PHENIX_TOKEN}"; fi
     echo "cm_world.experiment = ${CM_EXPERIMENT:-cherrymountain-lite}"
     echo "cm_world.frame_url = ${CM_FRAME_URL:-http://127.0.0.1:8090/frame.json}"
-    echo "cm_world.events_url = ${CM_EVENTS_URL:-http://127.0.0.1:8080/api/v1/events}"
+    echo "cm_world.events_url = ${CM_EVENTS_URL:-http://127.0.0.1:8081/api/v1/events}"
     echo "cm_world.write_status = ${CM_WRITE_STATUS:-true}"
     # Extra settings, one per line (the smoke test's hooks, for example).
     if [[ -n ${CM_EXTRA_CONF:-} ]]; then printf '%s\n' "$CM_EXTRA_CONF"; fi

@@ -103,7 +103,7 @@ find_experiment() {
     die "no running cherrymountain-brewery or cherrymountain-lite in phenix; start one, or pass --experiment"
 }
 
-# The host ports of sim-ctl's tunnels to cm-viz (8090) and the event API (8080).
+# The host ports of sim-ctl's tunnels to cm-viz (8090) and the event API (8081).
 check_tunnels() {
     local fw ports
     fw=$(phenix_get "experiments/$EXPERIMENT/vms/sim-ctl/forwards") || {
@@ -111,7 +111,7 @@ check_tunnels() {
         return
     }
     ports=$(json_values dstPort <<<"$fw")
-    for port in 8090 8080; do
+    for port in 8090 8081; do
         grep -qxF "$port" <<<"$ports" ||
             say "warning: sim-ctl has no tunnel to port $port yet (is the simulation up?); the world waits for it"
     done

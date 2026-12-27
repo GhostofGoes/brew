@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One live session: the offline harness (cm-viz and the event API on 8090 and 8080)
+# One live session: the offline harness (cm-viz and the event API on 8090 and 8081)
 # and the Luanti client following a tour.
 # usage: run_live.sh OUTDIR CONF SCENARIO SPEED TIMEOUT_S [FAST_FORWARD_S]
 # PYTHON must have cherrymountain-viz[local] and cherrymountain-sim installed.
@@ -14,4 +14,4 @@ hp=$!
 trap 'kill $hp 2>/dev/null || true' EXIT
 for _ in $(seq 60); do curl -sf localhost:8090/frame.json >/dev/null && break; sleep 1; done
 "$here/tools/shoot_tour.sh" "$out" "$conf" "$timeout_s"
-curl -s localhost:8080/api/v1/events > "$out/events.json" || true
+curl -s localhost:8081/api/v1/events > "$out/events.json" || true
