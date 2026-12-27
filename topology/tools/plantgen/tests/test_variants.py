@@ -17,7 +17,15 @@ from plantgen import checks
 from plantgen.allocate import allocate
 from plantgen.apps import bacnet_read_property
 from plantgen.cli import DEFAULT_PLANT, generate
-from plantgen.model import ClockSpec, Plant, PlantError, PointSpec, load, load_file
+from plantgen.model import (
+    ClockSpec,
+    Plant,
+    PlantError,
+    PointSpec,
+    SimSpec,
+    load,
+    load_file,
+)
 from plantgen.render import render_all
 from plantgen.wgkeys import derive, public_key, x25519
 
@@ -417,6 +425,22 @@ def test_the_clock_start_has_an_offset_and_no_second_time_zone() -> None:
         ClockSpec(start=start)
     with pytest.raises(ValidationError, match="Extra inputs"):
         ClockSpec.model_validate({"start": f"{start}-06:00", "timezone": "Asia/Tokyo"})
+
+
+@pytest.mark.parametrize(
+    ("unit", "state", "problem"),
+    [
+        ("FV102", {"level_pct": 12.0}, "level_pct has no effect on a fermenter"),
+        ("FV101", {"co2_vol": 2.6}, "co2_vol has no effect on a fermenter"),
+        ("FV101", {"phase": "serving"}, "a fermenter is never serving"),
+        ("BBT202", {"spund_sp_psig": 12.0}, "spund_sp_psig has no effect on a bright tank"),
+        ("BBT202", {"phase": "fermenting"}, "a bright tank is never fermenting"),
+    ],
+)
+def test_a_vessel_has_no_state_of_the_other_kind(unit: str, state: dict[str, Any], problem: str) -> None:
+    """The simulation ignores such a field, in a variant and at a site."""
+    with pytest.raises(ValidationError, match=f"{unit}: {problem}"):
+        SimSpec.model_validate({"initial_state": {unit: state}})
 
 
 def test_helics_lists_are_closed_in_every_variant() -> None:

@@ -305,15 +305,6 @@ def test_the_pub_starts_with_a_serving_tank_that_is_almost_empty(
     )
     with pytest.raises(PlantError, match="site fc: initial_state BBT203: .*BBT201"):
         fleet.site_plant(site, plant_file, wan)
-    for unit, own, problem in (
-        ("FV102", InitialStateSpec(level_pct=12.0), "level_pct has no effect on a fermenter"),
-        ("FV101", InitialStateSpec(co2_vol=2.6), "co2_vol has no effect on a fermenter"),
-        ("BBT202", InitialStateSpec(spund_sp_psig=12.0), "spund_sp_psig has no effect on a bright tank"),
-        ("BBT202", InitialStateSpec(phase="fermenting"), "a bright tank is never fermenting"),
-    ):
-        site = specs["fc"].model_copy(update={"initial_state": {unit: own}})
-        with pytest.raises(PlantError, match=f"site fc: initial_state {unit}: {problem}"):
-            fleet.site_plant(site, plant_file, wan)
     for level in (-5, 120):
         with pytest.raises(ValidationError, match="level_pct"):
             InitialStateSpec(level_pct=level)

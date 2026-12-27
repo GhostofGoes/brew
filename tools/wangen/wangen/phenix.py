@@ -48,11 +48,14 @@ def vlans() -> dict[str, int]:
             plan[link_vlan(link)] = base + number
     for lan in model.LANS:
         plan[lan.vlan] = lan.vlan_id
-    if len(set(plan.values())) != len(plan):
-        raise model.WanError(f"two VLANs have one ID: {plan}")
     low, high = VLAN_RANGE
-    if not all(low <= vid <= high for vid in plan.values()):
-        raise model.WanError(f"a VLAN ID is outside {low} to {high}: {plan}")
+    aliases: dict[int, str] = {}
+    for alias, vid in plan.items():
+        if vid in aliases:
+            raise model.WanError(f"the VLANs {aliases[vid]} and {alias} have one ID, {vid}")
+        if not low <= vid <= high:
+            raise model.WanError(f"the ID of the VLAN {alias}, {vid}, is outside {low} to {high}")
+        aliases[vid] = alias
     return dict(sorted(plan.items(), key=lambda item: item[1]))
 
 

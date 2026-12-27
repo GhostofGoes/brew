@@ -2690,9 +2690,9 @@ run.
   fermenter: two brews that a `start-batch` added at 06:00 on the first day waited for
   43 h, and after a start on a Monday the first Wednesday's brews waited for 6 h. Run
   offline with 12 %, none of them waits, and neither does any brew in three weeks from
-  the default start. An extra batch on the first or the second day after a start on a
-  Monday still delays Wednesday's brews by 35 h, and one on the second day after a start on a
-  Sunday by 11 h: the taps need almost three days for a full tank.
+  the default start. An extra batch on the first or the second day still delays
+  Wednesday's brews, by 35 h after a start on a Monday and by 11 h after one on a
+  Sunday: the taps need almost three days for a full tank.
 - The filler's supply is the beer line (`cellar/beer.supply_psia`): the head of
   the bright tank whose outlet is open and that holds beer, and 0 otherwise. The
   bowl's own pressure (`PKG.FILLER.PT01.PV`, absolute) reads the air, 12.1 psia, with
@@ -5419,8 +5419,9 @@ SCORCH run that clears the evidence stores without a restart.
     `simulation-running` fails.
   - **A VM without its disk image is not left out.** phenix refuses the start and names
     the VM. It goes on only when it treats minimega's errors as warnings, or with the
-    setting `experiment.disk-check` at `warn` or `off`. The federation then forms without
-    that VM's federates, but they are under `missing`, and the checks fail.
+    setting `experiment.disk-check` at `warn` or `off`, and only when no other VM waits
+    for that one. The federation then forms without that VM's federates, but they are
+    under `missing`, and the checks fail.
   - **It hides nothing.** Each federate writes a `federation-restart` event to the
     ground truth, with the number of the federation, the reason (for example
     `rio-cellar: ended by SIGKILL`), and the time of the state that it loaded. The

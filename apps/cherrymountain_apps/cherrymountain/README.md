@@ -596,5 +596,6 @@ open which connection, with which login, password, and TOTP key.
   §15.9](../../../docs/DESIGN.md#159-operations) says which nodes can be left out.
 - phenix refuses a start when a VM that boots has no disk image, and names the VM. With
   minimega's errors as warnings, or with the setting `experiment.disk-check` at `warn` or
-  `off`, it sets `do_not_boot` for that node instead and goes on. Nobody left that VM
-  out, so both checks still ask for it.
+  `off`, it sets `do_not_boot` for that node instead. It then goes on only when no other
+  VM waits for that one (`delay.c2`). Nobody left that VM out, so both checks still ask
+  for it.

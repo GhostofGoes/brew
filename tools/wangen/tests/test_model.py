@@ -77,6 +77,30 @@ def small_office(doc: dict[str, Any]) -> None:
         doc["links"][number]["customer_prefixes"] = [half]
 
 
+def without_the_office(doc: dict[str, Any]) -> None:
+    """The carrier takes from its two ISPs what they originate, and nothing of their customers."""
+    doc["links"][1]["customer_prefixes"] = ["203.0.113.0/24"]
+    doc["links"][2]["customer_prefixes"] = ["198.18.101.0/24", "198.18.102.0/24"]
+
+
+def one_more_isp(doc: dict[str, Any]) -> None:
+    """An ISP behind bristlecone carries a second tunnel of cs, and the carrier does not take its prefix."""
+    doc["routers"].append(
+        {**doc["routers"][5], "name": "larkspur", "short": "lark", "title": "Larkspur", "asn": 64510,
+         "router_id": "198.18.104.1", "originates": ["198.18.104.0/24"]}
+    )  # fmt: skip
+    doc["links"].append({"a": "bristlecone", "b": "larkspur", "net": "198.18.0.40/30", "relation": "customer"})
+    doc["links"].append({"a": "larkspur", "b": "cs-fw-edge", "net": "198.18.104.0/30", "relation": "static"})
+    doc["tunnels"].append(
+        {**doc["tunnels"][4], "name": "cs-b", "via": "larkspur", "net": "10.255.0.14/31", "port": 51826, "primary": False}
+    )
+
+
+def one_more_isp_and_its_filter(doc: dict[str, Any]) -> None:
+    one_more_isp(doc)
+    doc["links"][3]["customer_prefixes"] = ["198.18.103.0/24"]
+
+
 def peers_only(doc: dict[str, Any]) -> None:
     """The carrier is a peer of its three neighbors. It passes on nothing from one peer to another."""
     for number in (1, 2, 3):
@@ -223,7 +247,7 @@ def from_the_head_office(link: dict[str, Any]) -> dict[str, Any]:
         # Loop protection drops the head office's prefix on the way.
         (lambda doc: doc["routers"][5].update(asn=64505), "router fr-fw-edge: AS 64505 is that of bristlecone too"),
         (lambda doc: doc["routers"][6].update(asn=64496), "router fr-fw-edge: AS 64496 is that of cb-west too"),
-        (lambda doc: doc["links"].pop(5), "tunnel fc-b: the prefix of the head office does not reach marmot"),
+        (lambda doc: doc["links"].pop(5), "tunnel fc-b: 198.18.105.0/24 of fr-fw-edge does not reach marmot"),
         (lambda doc: doc["links"][3].update(relation="static"), "tunnel cs-a: .* does not reach bristlecone"),
         (lambda doc: doc["links"].pop(3), "tunnel cs-a: .* does not reach bristlecone"),
         (peers_only, "tunnel cs-a: .* does not reach bristlecone"),
@@ -240,6 +264,18 @@ def from_the_head_office(link: dict[str, Any]) -> dict[str, Any]:
         (
             lambda doc: doc["links"][5].update(customer_prefixes=["198.18.203.0/24"]),
             "link tumbleweed to marmot: customer_prefixes does not have 198.18.102.0/24, which marmot",
+        ),
+        # A list can also leave out the customer of the customer.
+        (without_the_office, "tunnel cs-a: 198.18.105.0/24 of fr-fw-edge does not reach bristlecone"),
+        (one_more_isp_and_its_filter, "tunnel cs-b: 198.18.104.0/24 of larkspur does not reach fr-fw-edge"),
+        # The checks ping the host on the internet, so one router originates its network.
+        (
+            lambda doc: doc["routers"][3]["originates"].append("198.18.110.0/24"),
+            "lan of inet: 198.18.110.0/24 is also in 198.18.110.0/24, which tumbleweed originates",
+        ),
+        (
+            lambda doc: doc["routers"][0]["originates"].remove("198.18.110.0/24"),
+            "lan of inet: 198.18.110.0/24 is in no network that cb-west originates",
         ),
         # A site runs BGP in its tunnels only, and the ISP would wait for a neighbor that never answers.
         (lambda doc: doc["links"][12].update(relation="customer"), "tunnel cs-a: .* has the relation 'customer'"),
@@ -292,6 +328,8 @@ def test_a_wrong_entry_is_refused_by_name(tmp_path: Path, change, message: str) 
         # The head office can give its ISP a link in its own prefix.
         lambda doc: doc["links"][6].update(net="198.18.105.248/30"),
         lambda doc: doc["links"][3].update(customer_prefixes=["198.18.103.0/24"]),
+        # The customer of a customer is on the other side of two ISPs.
+        one_more_isp,
         lambda doc: doc["routers"][2].update(default_requires=["198.18.0.0/24"]),
         # The tables of two sites are on two routers.
         lambda doc: doc["tunnels"][2].update(port=51771),

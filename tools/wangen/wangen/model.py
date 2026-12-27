@@ -497,34 +497,40 @@ def _check_routes(wan: Wan) -> None:
         if link.customer_prefixes and link.relation in {"customer", "provider"} and left_out:
             raise WanError(f"{where}: customer_prefixes does not have {left_out[0]}, which {customer} originates")
     _check_systems(wan)
+    for lan in wan.lans:
+        if lan.advertise_public:
+            _owned_prefix(wan, lan.net, lan.router, f"lan of {lan.host}: {lan.net}")
     nets = {frozenset({link.a, link.b}): link.net for link in wan.links}
     for tunnel in wan.tunnels:
         where, net = f"tunnel {tunnel.name}", nets[frozenset({tunnel.site, tunnel.via})]
-        holders = [
-            (ipaddress.ip_network(prefix).prefixlen, router.name, prefix)
-            for router in wan.routers
-            for prefix in router.originates
-            if _inside(net, [prefix])
-        ]
-        if tunnel.via not in {name for _, name, _ in holders}:
-            raise WanError(
-                f"{where}: {net}, the link of {tunnel.site} to {tunnel.via}, is in no network that {tunnel.via} "
-                "originates. The head office has no route to the site's end"
-            )
-        # Every router follows the longest prefix, so a shorter one of another router does no harm.
-        longest = max(length for length, _, _ in holders)
-        for length, name, prefix in holders:
-            if length == longest and name != tunnel.via:
+        prefix = _owned_prefix(wan, net, tunnel.via, f"{where}: {net}, the link of {tunnel.site} to {tunnel.via},")
+        for origin, its, goal in ((office.router, office.prefix, tunnel.via), (tunnel.via, prefix, office.router)):
+            if not _announced_to(wan, origin, goal, its):
                 raise WanError(
-                    f"{where}: {net}, the link of {tunnel.site} to {tunnel.via}, is also in {prefix}, which {name} "
-                    f"originates. The packets for the site's end would go to {name}"
+                    f"{where}: {its} of {origin} does not reach {goal}. No chain of links passes it "
+                    "on: a customer's prefixes go to all, those of a peer or a provider go to customers only, a "
+                    "provider takes from a customer only what `customer_prefixes` lists, and a router drops a "
+                    "route that has its own AS"
                 )
-        if not _announced_to(wan, office.router, tunnel.via):
-            raise WanError(
-                f"{where}: the prefix of the head office does not reach {tunnel.via}. No chain of links passes it "
-                "on: a customer's prefixes go to all, those of a peer or a provider go to customers only, and "
-                "a router drops a route that has its own AS"
-            )
+
+
+def _owned_prefix(wan: Wan, net: str, owner: str, what: str) -> str:
+    """The prefix that brings the packets for a network to the router that has it.
+
+    Every router follows the longest prefix, so a shorter one of another router does no harm.
+    """
+    holders: dict[str, str] = {}
+    for router in wan.routers:
+        for prefix in sorted(router.originates, key=lambda own: ipaddress.ip_network(own).prefixlen):
+            if _inside(net, [prefix]):
+                holders[router.name] = prefix
+    if owner not in holders:
+        raise WanError(f"{what} is in no network that {owner} originates. Nobody on the internet has a route to it")
+    longest = max(ipaddress.ip_network(prefix).prefixlen for prefix in holders.values())
+    for name, prefix in holders.items():
+        if name != owner and ipaddress.ip_network(prefix).prefixlen == longest:
+            raise WanError(f"{what} is also in {prefix}, which {name} originates. The packets for it would go to {name}")
+    return holders[owner]
 
 
 def _check_effect(wan: Wan) -> None:
@@ -567,11 +573,8 @@ def _check_systems(wan: Wan) -> None:
             raise WanError(f"router {second.name}: AS {second.asn} is that of {first.name} too, and no 'ibgp' links join them")
 
 
-def _announced_to(wan: Wan, origin: str, goal: str) -> bool:
-    """Whether what one router announces reaches another by the export rules of `vyos.py`.
-
-    The rules are the same in both directions, so the announcements of `goal` reach `origin` too.
-    """
+def _announced_to(wan: Wan, origin: str, goal: str, prefix: str) -> bool:
+    """Whether a prefix that one router announces reaches another by the rules of `vyos.py`."""
     systems = {router.name: router.asn for router in wan.routers}
     # The way so far, whether its last router passes the route to everybody, and whether it has the route over iBGP.
     ways: list[tuple[list[str], bool, bool]] = [([origin], True, False)]
@@ -586,6 +589,8 @@ def _announced_to(wan: Wan, origin: str, goal: str) -> bool:
             relation = relation_seen_by(link, way[-1])
             if other in way or relation == "static":
                 continue
+            if relation == "provider" and link.customer_prefixes and prefix not in link.customer_prefixes:
+                continue
             if relation == "ibgp":
                 if not internal:
                     ways.append(([*way, other], to_all, True))
@@ -599,7 +604,10 @@ def load(path: Path = DEFAULT_PATH) -> Wan:
     global WAN, PRIVATE, HUB, HUB_ENDPOINT, HQ_PREFIX, NAT_ADDRESS, KIND, HUB_OPENS, IKE_RETRANSMIT  # noqa: PLW0603
     global CORE_KEEPALIVE_S, CORE_HOLD_S, BFD_INTERVAL_MS, BFD_MULTIPLIER, VTI_MTU  # noqa: PLW0603
     try:
-        wan = Wan.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(doc, dict):
+            raise WanError("it has no keys")
+        wan = Wan.model_validate(doc)
         check(wan)
     except ValidationError as ex:
         found = "; ".join(f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in ex.errors())

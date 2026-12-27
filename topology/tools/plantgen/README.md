@@ -62,7 +62,7 @@ entry does not fit.
 | Wording | A word or a phrase that no description of the site has |
 | Addresses | Two hosts with one address after two VLANs merge. The message tells you to give a move a `shift`. Two entries that go to one VLAN with different subnets or gateways |
 | Gateways | A gateway that is not a router, or that has no interface on its network. A subnet that is not IPv4 |
-| `initial_state` | A vessel that has no state in the variant `full`. A level or a CO2 content for a fermenter, and a value of the fermentation for a bright tank: they would change nothing. A level that is not from 0 to 100 |
+| `initial_state` | A vessel that has no state in the variant `full`. A level or a CO2 content for a fermenter, and a value of the fermentation for a bright tank: they would change nothing. A level that is not from 0 to 100. The last two apply to the variants of `plant.yaml` too |
 | `input_defaults` | A key that a federate of the site publishes, because the value would have no effect. A key that no federate of the site reads |
 | Alarm texts | An alarm of the site whose cause, consequence, or action names a host that the site does not have |
 | Staff accounts | An account that the site has two times. Staff accounts at a site without `dmz-jump` or `ews`, or at a site with the `remote` module, where the jump host is the vendor's |

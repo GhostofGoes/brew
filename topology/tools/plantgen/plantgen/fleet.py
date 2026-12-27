@@ -324,17 +324,6 @@ def _initial_state(site: SiteSpec, variant: VariantSpec) -> None:
                 f"initial_state {unit}: variant {BASE_VARIANT} gives no such vessel "
                 f"a state; have {sorted(state)}"
             )
-        # A fermenter that has beer starts full, with the CO2 of its fermentation, and a
-        # bright tank has no fermentation. The simulation ignores a field of the other kind.
-        if unit.startswith("BBT"):
-            kind, idle = "bright tank", {"sim_hours", "dry_hop_lb_per_bbl", "spund_sp_psig"}
-            phases = {"empty", "carbonating", "serving"}
-        else:
-            kind, idle, phases = "fermenter", {"level_pct", "co2_vol"}, {"empty", "fermenting"}
-        for field in sorted(own.model_fields_set & idle):
-            raise PlantError(f"initial_state {unit}: {field} has no effect on a {kind}")
-        if own.phase not in phases:
-            raise PlantError(f"initial_state {unit}: a {kind} is never {own.phase}")
         state[unit] = state[unit].model_copy(
             update=own.model_dump(include=own.model_fields_set)
         )
