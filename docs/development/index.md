@@ -11,7 +11,8 @@ This section is for changing the range, not running it.
 **The one rule that'll save you the most time:** almost everything is generated from
 `topology/plant/plant.yaml`. If you're about to edit a file under `generated/`, a FUXA project,
 a PLC ZIP, or a block between `sync:begin` and `sync:end` markers, stop. Change the model and
-[regenerate](regenerate.md).
+[regenerate](regenerate.md). [The multi-site fleet](../multisite/index.md) adds two sources,
+`topology/plant/sites.yaml` and `topology/wan/wan.yaml`, and the same rule.
 
 | Page | What's in it |
 |---|---|
@@ -24,6 +25,6 @@ a PLC ZIP, or a block between `sync:begin` and `sync:end` markers, stop. Change 
 | [Brand](brand.md) | The mark, the colors, and the rules for using them |
 | [Docs site](docs.md) | How this site is built, checked, and written |
 | [For AI agents](agents.md) | How to point a coding agent at the range |
-| [Design-section map](design-map.md) | Where each section of the old DESIGN.md went |
+| [Design-section map](design-map.md) | Where each section of the old DESIGN.md went, and what `PLANS.md 4.6` in a comment means |
 | [Roadmap](roadmap.md) | Everything planned and not done |
 | [Not merged yet](unmerged/index.md) | Features that live on open pull requests |

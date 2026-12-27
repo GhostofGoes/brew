@@ -20,13 +20,13 @@ together, on phenix.
 
 | Suite (hook) | What it runs | What it proves |
 |---|---|---|
-| Models (`cm-sim-tests`) | The federates, against hand calculations and published values | Fermentation timing and CO₂ mass balance, bitterness against the published Tinseth formula, heat exchanger outlet temperatures, carbonation, power-flow voltages within ANSI C84.1 Range A, and PackML's legal transitions |
+| Models (`cm-sim-tests`) | The federates, against hand calculations and published values | Fermentation timing and CO₂ mass balance, bitterness against the published Tinseth formula, heat exchanger outlet temperatures, carbonation, power-flow voltages within ANSI C84.1 Range A, and PackML's legal transitions. For each site of [the fleet](../multisite/index.md): every event acts or gets a 400, a KPI that nobody there can give is `null`, and the crew empties a fermenter of a full cellar |
 | PLC programs in the loop (in `cm-sim-tests`) | **The compiled programs**, scan by scan, in control of the offline federation | `plc-brewhouse` and `plc-cellar` with the batch engine through a double-brew day, the cellar's fermentation profile, the interlocks of `plc-cellar` with the CIP sequence and the cellar crew, the packaging shift start, the CIP sequence, and `plc-power` over a simulated week |
-| plantgen (`cm-plantgen-tests`) | The generator's output | No register gaps, all three address formats agree, every tag has an owner, every name `plant.yaml` refers to exists, every alarm is rationalized and can clear |
-| Stale files (`cm-sync-check`, `cm-fuxa-check`) | A fresh generate, compared with what's committed | Nobody forgot to regenerate |
+| plantgen (`cm-plantgen-tests`) | The generator's output, for the variants and for each site of the fleet | No register gaps, all three address formats agree, every tag has an owner, every name `plant.yaml` refers to exists, every alarm is rationalized and can clear. An entry of `sites.yaml` that doesn't fit stops the generator |
+| Stale files (`cm-sync-check`, `cm-fuxa-check`) | A fresh generate, compared with what's committed, for the variants and for each site | Nobody forgot to regenerate |
 | wangen (`cm-wangen-tests`) | The generator of [the fleet's WAN](../multisite/index.md) | The WAN holds to its model, the files of the `wan` variant are what `wan.yaml` gives, and each router's configuration is the one that ran on VyOS in the WAN spike |
-| Network (`cm-netcheck`) | Every conduit and every default drop, traced through the static routes, NAT, IPsec, and the rendered rulesets | Each conduit is delivered, its reply comes back, and it crosses exactly the firewalls its row names. **Every other host pair is dropped or unrouted** |
-| The app (`cm-app-tests`) | The `cherrymountain` app and the SCORCH component, on recorded experiments, with the real phenix-apps around them | It renders every host of `full`, and the app chain works in scenario order over two starts. Where git and g++ exist, it also builds OpenPLC's S7 plugin at the commit that the image pins, with the image's patch, and speaks S7 to it: reads and writes of every type, single bits, and requests past the end of a block |
+| Network (`cm-netcheck`) | Every conduit and every default drop, traced through the static routes, NAT, IPsec, and the rendered rulesets | Each conduit is delivered, its reply comes back, and it crosses exactly the firewalls its row names. **Every other host pair is dropped or unrouted**. It derives the rules of each site from the same matrix, adds the ones between sites, and checks them the same way |
+| The app (`cm-app-tests`) | The `cherrymountain` app and the SCORCH component, on recorded experiments, with the real phenix-apps around them | It renders every host of `full`, and the app chain works in scenario order over two starts, for the variants and for each site. Where git and g++ exist, it also builds OpenPLC's S7 plugin at the commit that the image pins, with the image's patch, and speaks S7 to it: reads and writes of every type, single bits, and requests past the end of a block |
 | Batch engine (`cm-fuxa-batch-tests`) | The engine script under Node, against a stub of FUXA's script API | An unattended brew, a double-brew day, Hold, Restart, Abort, a phase timeout, outages in a phase, no fermenter at the start or at knockout, an inlet that stays shut, a `plc-cellar` or a `plc-brewhouse` that restarts in a knockout, a lost link, PLC and FUXA restarts |
 | ot-sim modules (`cm-bacnet-tests`) | The BACnet module against a real BACpypes3 client, and the I/O module beside a real HELICS broker | Commands at several priorities and relinquishing, every refused write, Who-Is through a BBMD. How a module leaves a federation: a stop, a kill and a new start, a start without a broker, an error in a step, a value that nobody publishes, and a kill under `cm-federation`, which brings it back |
 | SOC (`cm-soc-tests`) | The Wazuh rules against sample lines, and the Suricata rules and Zeek script against synthetic traffic, in real Suricata and Malcolm's Zeek image | Each rule fires on what it should. Also: every script a health check or a scripted run calls is really on its VM |
@@ -34,7 +34,7 @@ together, on phenix.
 | 3D view in a browser (`cm-viz-browser-tests`) | The pages of cm-viz in headless Chromium, which draws WebGL on the CPU | Every scene renders. The dev container has Playwright and Chromium at pinned versions, so a run downloads nothing |
 | Brand (`cm-brand-tests`) | The brand scripts, against stand-ins | The screens that can't be booted here would get their brand |
 | The network check itself (`cm-netcheck-tests`) | netcheck on configs that are broken on purpose, plus the tests of `sync.py`, the BBMD service, the VyOS post-boot script, and the image configs | The check finds what it should, and the units those scripts write pass the lint |
-| CI scripts (`cm-ci-tests`) | The scripts of the workflows: the image selection, the comparison with phenix's defaults, and the plugin that fails a skipped test | The right images build for each event. Each suite runs for the files it reads, and this page names every suite |
+| CI scripts (`cm-ci-tests`) | The scripts of the workflows: the image selection, the comparison with phenix's defaults, and the plugin that fails a skipped test | The right images build for each event. Each suite runs for the files it reads, and this page names every suite. The docs give the generators in the order that works |
 | arm64 images (`cm-arm64-tests`) | The arm64 converter, against the real `ci` image configs | No amd64 name is left behind, and the UEFI patch applies |
 | Docs (`cm-docs-tests`) | The docs build's generators and checks | The generated tables, node pages, and downloads match the model, the counts that pages quote are a variant's, and the page checks catch what they claim to |
 
@@ -54,6 +54,11 @@ Two tests need a Docker daemon, so they aren't hooks
   image's patch and checks that a command, a mode, and a speed written over S7, as FUXA writes
   them, reach the filler.
 
+The dry run needs Docker too, and CI does it for `ci`, `lite`, and `full` ([CI](ci.md#workflows)).
+**It starts the sites of the fleet and `wan` only by name**, on a phenix image that you give it,
+because the range's phenix can't configure their routers yet
+([the command](regenerate.md#tests-that-arent-hooks)).
+
 ## What a skipped test means
 
 A suite skips a test when a tool is missing. **In CI, a skipped test fails**
@@ -72,6 +77,8 @@ All of this waits for the first boot:
 - The hardened systemd units at runtime.
 - Malcolm with the mirror's real feed.
 - The six scripted runs.
+
+The fleet has more of its own ([What hasn't run](../multisite/sites.md#what-hasnt-run)).
 
 [The roadmap](roadmap.md#the-first-run-on-a-phenix-host) has the whole list, in the order I'd
 check it.

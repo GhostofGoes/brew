@@ -17,6 +17,10 @@ where it sits among the other apps.
 plantgen writes most of them. This page is for when you change a scenario, or when the app's
 status says something you don't expect.
 
+A scenario of [the fleet](../multisite/sites.md) sets one more key, `site`. The app then works
+on that site's files and names, and starts the site's own HELICS broker. The section "A site of
+the fleet" below has what changes. **The app hasn't run for a site on VMs yet.**
+
 The rest of this page is the app's own README, shown here as it is in the repository
 ([`apps/cherrymountain_apps/cherrymountain/README.md`](https://github.com/GhostofGoes/brew/blob/main/apps/cherrymountain_apps/cherrymountain/README.md)).
 

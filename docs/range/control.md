@@ -177,9 +177,10 @@ FUXA showed fresh values 15 to 49 s after its return, and 1 to 23 s without the 
 
 ### Not built yet
 
-A daily production report (the TTB record), and the PackTags/OEE publisher over MQTT. The
-historian's Telegraf already subscribes for the second one, which is why its PackTags panel is
-empty.
+A daily production report (the TTB record), and the PackTags/OEE publisher over MQTT. For the
+second one, the historian's Telegraf already subscribes to the topics under
+`cherrymountain/frontrange/` (at a site of [the fleet](../multisite/index.md), the site's own
+name is the second level). Nothing publishes there yet, so the PackTags panel is empty.
 
 ## Field devices
 
@@ -232,7 +233,8 @@ Things that will save you an afternoon:
   27 CFR 25.300 asks a brewery to keep.
 - It stays on InfluxDB 2 because the dashboards and the records task are written in Flux,
   which InfluxDB 3 doesn't support.
-- Grafana has one starter dashboard. The energy, demand cost, and glycol panels aren't built.
+- Grafana has one starter dashboard: fermentation temperatures, apparent extract, and, where
+  the plant has packaging, PackTags. The energy, demand cost, and glycol panels aren't built.
 
 **`ews`** is an Ubuntu desktop with the OpenPLC Editor, a browser, Wireshark, `mbpoll`, BAC0,
 pymodbus, and the asyncua command-line tools, plus xrdp for vendor sessions.

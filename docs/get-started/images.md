@@ -78,6 +78,11 @@ current directory:
 - **Contents.** The package page of an image names the commit of this repository that the
   image was built from. `cm-sim` has the simulation of the commit that `CM_REF` names in
   `images/cm-sim.yml`.
+- **You don't need `cm-sensor`.** The workflow publishes it too, but `ci`, `lite`, and `full`
+  don't use it. It's the image of the Malcolm sensor at three sites of
+  [the multi-site fleet](../multisite/index.md): it captures traffic there and sends its
+  records to the Malcolm of the head office. The sensor hasn't booted with its first-boot
+  files yet.
 
 ### If the miniccc versions don't match
 

@@ -111,9 +111,11 @@ nav = [
     "range/operations.md",
     { "The multi-site fleet" = [
       "multisite/index.md",
+      "multisite/sites.md",
+      "multisite/wan.md",
       "multisite/run.md",
-      "multisite/PLANS.md",
-      "multisite/REGIONS.md",
+      { "The plan of the fleet" = "multisite/PLANS.md" },
+      { "The four places" = "multisite/REGIONS.md" },
     ] },
     "range/risks.md",
     "range/standards.md",

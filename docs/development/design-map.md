@@ -1,5 +1,5 @@
 ---
-description: Where each numbered section of the original DESIGN.md went on this site, for anyone following a section reference in a code comment.
+description: Where each numbered section of the original DESIGN.md went on this site, and which plan a comment with PLANS.md 4.6 means, for anyone reading the code.
 tags:
   - role:developer
 ---
@@ -22,7 +22,7 @@ frozen: when it and this site disagree, the site is right.
 | 3 | The plant | [Process design](../range/process.md#the-site) |
 | 3.1 | &nbsp;&nbsp;&nbsp;Site and capacity | [Process design](../range/process.md#the-site) |
 | 3.2 | &nbsp;&nbsp;&nbsp;"Fire of the Phenix" (notional recipe) | [Process design](../range/process.md#the-recipe) |
-| 4 | Brewery primer and glossary | [Brewing primer](../background/brewing.md) |
+| 4 | Brewery primer and glossary | [Brewing primer](../background/brewing.md), and the abbreviations in the [Glossary](../reference/glossary.md) |
 | 5 | How real breweries are automated | [How breweries are automated](../background/automation.md) |
 | 5.1 | &nbsp;&nbsp;&nbsp;Architecture patterns | [How breweries are automated](../background/automation.md#architecture-patterns) |
 | 5.2 | &nbsp;&nbsp;&nbsp;Standards applied | [How breweries are automated](../background/automation.md#the-standards) |
@@ -73,7 +73,7 @@ frozen: when it and this site disagree, the site is right.
 | 15 | phenix integration | [phenix integration](../range/phenix.md) |
 | 15.1 | &nbsp;&nbsp;&nbsp;Directory layout (`phenix workflow apply`) | [phenix integration](../range/phenix.md#the-topology-directory) |
 | 15.2 | &nbsp;&nbsp;&nbsp;Apps | [phenix integration](../range/phenix.md#apps) |
-| 15.3 | &nbsp;&nbsp;&nbsp;Topology modules and variants | [phenix integration](../range/phenix.md#variants) |
+| 15.3 | &nbsp;&nbsp;&nbsp;Topology modules and variants | [phenix integration](../range/phenix.md#variants). The fleet has [a section of its own](../range/phenix.md#the-fleet), and [its own pages](../multisite/index.md) |
 | 15.4 | &nbsp;&nbsp;&nbsp;State of health | [phenix integration](../range/phenix.md#state-of-health) |
 | 15.5 | &nbsp;&nbsp;&nbsp;Packet capture strategy | [phenix integration](../range/phenix.md#packet-capture) |
 | 15.6 | &nbsp;&nbsp;&nbsp;SCORCH pipelines | [phenix integration](../range/phenix.md#scorch-pipelines) |
@@ -106,6 +106,27 @@ frozen: when it and this site disagree, the site is right.
 | 21.5 | &nbsp;&nbsp;&nbsp;Software and platforms | [Sources](../reference/sources.md#software-and-platforms) |
 | 21.6 | &nbsp;&nbsp;&nbsp;Prior art (ICS ranges and testbeds) | [Sources](../reference/sources.md#prior-art-ics-ranges-and-testbeds) |
 | 21.7 | &nbsp;&nbsp;&nbsp;Threat context (brewery cyber incidents) | [Sources](../reference/sources.md#threat-context-brewery-cyber-incidents) |
+
+## The plan of the fleet
+
+The code of the fleet cites a second document, like `PLANS.md 4.6` or
+`docs/multisite/PLANS.md, section 3`. That's
+[the plan of the multi-site fleet](../multisite/PLANS.md). It's still a file of its own, with
+the same section numbers, and a page of this site. Most comments mean one of the first three
+sections here:
+
+| Section | What it settles |
+|---|---|
+| [3](../multisite/PLANS.md#3-what-every-plan-shares) | The addresses, the VLAN IDs, and the names of the sites |
+| [4.1](../multisite/PLANS.md#41-what-each-site-is) | What each site has, and how its network is cut |
+| [4.6](../multisite/PLANS.md#46-what-the-head-office-does) | The services at the head office, and what may pass between two sites |
+| [4.5](../multisite/PLANS.md#45-the-vpn) | The VPN |
+| [4.7](../multisite/PLANS.md#47-simulation) | One HELICS federation for each site |
+| [8](../multisite/PLANS.md#8-stages) | The stages, which a comment cites as `stage 2` |
+| [9](../multisite/PLANS.md#9-decisions-needed) | The decisions, which a comment cites as `D8` or `D21` |
+
+`REGIONS.md` beside it is [the research on the four places](../multisite/REGIONS.md): the
+utilities, the prices, and the rules. It has its own section numbers.
 
 ## What didn't move as-is
 

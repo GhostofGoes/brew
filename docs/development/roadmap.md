@@ -239,7 +239,8 @@ start.
   builder can write. Open are the barrels, which need a calculated tag, and whether
   a report can read the InfluxDB store.
 - **A PackTags and OEE publisher** that sends MQTT to the historian's
-  Mosquitto. Telegraf already subscribes.
+  Mosquitto. Telegraf already subscribes, to the topics under `cherrymountain/` and the
+  site's name (the app's `historian.mqttTopicRoot`), so the publisher has to use the same root.
 - **Alarm shelving** (ISA-18.2) with a FUXA server script: a timed shelve,
   logged to the historian ([§15.9](../range/operations.md)).
 - **Stale values marked on the HMI:** FUXA tags that show the age of their
@@ -363,7 +364,7 @@ start.
 From [§15.10](../range/cm-viz.md):
 
 - **The run in the range:** the view through a real cc tunnel, the frame age,
-  and what its 194 subscriptions do to the federation's timing over an hour.
+  and what the snapshot's subscriptions do to the federation's timing over an hour.
 - **The operator-view relay:** a relay on the phenix host that reads the
   historian's `scada` bucket and fills the operator layer.
 - **Replay** from the ground-truth OpenSearch, and **a brewhouse scene.**
@@ -393,8 +394,9 @@ These are open too:
   ([issue 2887](https://github.com/GMLC-TDC/HELICS/issues/2887)), and a killed core makes
   it stop all traffic once 1000 messages wait for that core
   ([issue 2877](https://github.com/GMLC-TDC/HELICS/issues/2877)). The phenix
-  `helics` app already passes `--disconnect_on_lost_connection` to a broker
-  that has the option, which 3.6.1 does not. When a release has it, run
+  `helics` app, and at a site of the fleet `55-cm-helics-broker.sh`, already pass
+  `--disconnect_on_lost_connection` to a broker that has the option, which 3.6.1 does
+  not. When a release has it, run
   `sim/tests/test_helics.py` with it, and test both faults again. HELICS pull
   request 2912, merged on 2026-12-17 and in no release yet, lets a federate take its
   place again. ot-sim has the settings for it at the pinned commit (`reentrant` and
@@ -519,6 +521,72 @@ of its CO₂ that a racked beer keeps (80 %), the hot water a keg takes from the
 tank (4 L), the rate of hop creep, and how much more CO₂ the low sensors of the cellar
 read than its mean (25 %). A brewery's own measurements would replace them.
 
+## A fleet of four breweries and a head office
+
+The `fleet` variant puts four breweries in one experiment. A site-to-site VPN joins
+them to a head office over a mock internet of five BGP networks. The four are not
+copies: a flagship with the head office, a newer production brewery, a brewery that the
+company bought, and a brewpub, each with the network that such a site has in practice.
+[multisite/PLANS.md](../multisite/PLANS.md) has the plan, its 25 decisions, and where the
+VMs run on a cluster of minimega nodes. The choice is its Plan C (2026-11-29): the
+fleet first, then a second hub and a wider internet. The work has begun, and its stages
+are in [PLANS.md §8](../multisite/PLANS.md#8-stages).
+
+What exists, all of it checked offline:
+
+- The files of the four sites, generated from `topology/plant/sites.yaml`: the
+  topology, the workflow, the scenario with its firewall rules, the FUXA projects, and
+  each site's copies of the injected files
+  ([plantgen](https://github.com/GhostofGoes/brew/blob/main/topology/tools/plantgen/README.md#sites),
+  [netcheck](https://github.com/GhostofGoes/brew/blob/main/tools/netcheck/README.md#a-site-of-the-fleet)). The `cherrymountain`
+  app takes a site and starts its HELICS broker.
+- The WAN as a variant of its own, `wan`, generated from `topology/wan/wan.yaml`
+  ([wangen](https://github.com/GhostofGoes/brew/blob/main/tools/wangen/README.md)).
+- The image `cm-sensor` and its first-boot files, for a network sensor at each site
+  that has no SOC ([images/README.md](https://github.com/GhostofGoes/brew/blob/main/images/README.md#cm-sensor)).
+
+Five spikes back it ([summary](https://github.com/GhostofGoes/brew/blob/main/spikes/README.md#multi-site-spikes)):
+
+- A [lab of the WAN](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/README.md) in network namespaces. The site on a
+  failed ISP lost about one second of traffic.
+- [The core of that WAN on four VyOS routers](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers)
+  in CI. The routers took their configuration from phenix through a patch to its
+  `vrouter` app. The site lost two to three seconds, with WireGuard and with
+  route-based IPsec.
+- A [stamp of the plant](https://github.com/GhostofGoes/brew/blob/main/spikes/multisite-stamp/README.md) as four sites, and
+  [four sites that differ](https://github.com/GhostofGoes/brew/blob/main/spikes/site-profiles/README.md) in size and in the
+  division of their networks.
+- [A HELICS broker for each site](https://github.com/GhostofGoes/brew/blob/main/spikes/site-brokers/README.md), with the same
+  federate and topic names at all four.
+
+What is left:
+
+- The first start of anything: the `wan` variant, one site alone, a sensor with its
+  first-boot files. A site depends on
+  [the first run of the single site](#the-first-run-on-a-phenix-host).
+- A phenix that has the `bgp` block and the `config` list of the `vrouter` app. They are
+  a draft pull request
+  ([GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)),
+  which merges onto the branch `brew` with no conflict. With an image that has both, add
+  the sites and `wan` to the variants that the Dry run workflow starts.
+- The check of the cluster: a full-size packet between two nodes.
+- The values that differ between the sites in the simulation. All four have the
+  elevation, the weather file, and the tariff of Front Range today, and
+  [multisite/REGIONS.md](../multisite/REGIONS.md) has the values of each place.
+- The `fleet` workflow, the services of the head office, and the conduits between sites
+  other than those of the sensors. With them come the vendor's tunnel at `fr`, the
+  mirror for each sensor, the State of Health checks that need these two and the Wazuh
+  agents of the other sites, and the detections that need the four sites at once, such
+  as the BACnet alert for `fc`.
+- A role at Malcolm for the account of the sensors, which can sign in to the web pages
+  too. Malcolm's basic authentication has no roles.
+- Two decisions. How the company is licensed (D20) decides what `fc` is in law. How the
+  head node of the cluster gets VMs (D13) is open again, because the scheduler of the plan
+  gives it none
+  ([PLANS.md §4.8](../multisite/PLANS.md#the-head-node-gets-no-vm-from-the-scheduler)).
+- Then the two additions of Plan C: a second hub at `ep`, and a wider internet with an
+  exchange point and an RPKI validator.
+
 ## Evaluated, not scheduled
 
 These items have been looked into, and nobody has decided to do them.
@@ -611,6 +679,68 @@ image phase: stop if the VM needs more than 3 GB or can't boot offline. The
 spike also lists SOC gaps that apply with or without a case tool. Examples
 are that Malcolm's detections don't reach Wazuh and that FUXA process alarms
 have no Wazuh rules.
+
+### One simulation federation for the whole fleet
+
+In the fleet, each site has its own HELICS federation, with its own broker on
+its own `sim-ctl` (decided on 2026-11-29, D8 in
+[multisite/PLANS.md](../multisite/PLANS.md#9-decisions-needed)). Nothing in the
+simulation joins one site to another. The other choice was one federation for
+all four sites. Nobody built it or tested it. It is here for the scenarios
+that need it.
+
+What it is for:
+
+- **A weather event that all four sites share.** The sites are within about 130
+  miles of each other, so a front, a heat wave, or a hard freeze reaches each
+  of them, at different times. Each site has its own weather federate.
+- **A grid disruption.** A fault on the grid, a voltage sag, or a request of a
+  utility to shed load can reach more than one site at once. `fr` and `ep`
+  have a power area, and the two respond with their own generation.
+- **A link between the plants themselves:** beer that the production brewery ships
+  to the pub, a CO₂ supplier that serves all sites, or a peak hour that sets the bill
+  of more than one site.
+- **One clock and one event timeline** for an exercise that crosses sites.
+
+What exists without it: the event API of each site's `sim-ctl` takes a
+`weather-step` and a `utility-breaker` event
+([sim/README.md](https://github.com/GhostofGoes/brew/blob/main/sim/README.md#event-api-sim-ctl)). A person or a script
+can send the same event to each site, and `utility-breaker` to each site
+that has a power area (a site without one answers 400). The sites then show the
+same event, and they do not act on each other. Try this first. It needs no change to
+the simulation, and only a scenario where one site's state changes another site's needs more.
+
+What one federation costs, from the plan and the broker spike
+([multisite/PLANS.md 4.7](../multisite/PLANS.md#47-simulation) and
+[7.6](../multisite/PLANS.md#76-site-brokers-a-broker-for-each-site)):
+
+- **A prefix on each name.** Each site has the same federate and topic names
+  today. One federation needs a site in each name, which changes about 50
+  topic strings in the federates, and plantgen, the `cherrymountain` app, the
+  `ot-sim` configuration of each device, and their tests.
+- **One broker for all.** A restart of the broker stops the simulation at all
+  four sites. With a broker for each, one site restarts alone, and the others miss no
+  step.
+- **A path from each site's MGMT network to the one broker.** That path joins the
+  sites beneath the VPN. Today the sites' MGMT networks must stay apart,
+  because a device that reaches the broker of another site joins that
+  federation with no error.
+- **A size that nobody measured:** four plants and their field devices in one
+  federation, with federates on three cluster nodes.
+
+Before anyone builds it, compare two smaller designs with it:
+
+- **A broker for each site under one root broker.** HELICS has broker
+  hierarchies. The names are still those of one federation, so the prefixes
+  stay necessary. A site's traffic stays at its own broker.
+- **A fifth, small federation for the region.** It holds the shared weather and
+  the grid, and a bridge at each `sim-ctl` copies its values into the site's
+  federation as inputs. The four site federations stay as they are, and the
+  sites still do not exchange state with each other.
+
+Nobody tested either design. The evaluation is done when one of the scenarios
+above runs at two sites from one event, and a record shows what a restart of
+one site does to the other.
 
 ## Decided against
 

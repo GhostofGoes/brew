@@ -128,7 +128,7 @@ passes its name to the ruleset (`nft -D mgmt_if=<device>`).
 
 The fleet has four breweries. Each one is a site with generated files of its own
 (`plant/sites.yaml`), and its scenario sets `site` in the app block. The key changes
-five things:
+six things:
 
 | Part | Without `site` | With `site: fc` |
 |---|---|---|

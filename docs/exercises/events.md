@@ -68,7 +68,7 @@ Some of these deserve a warning:
 | Reply | Meaning |
 |---|---|
 | 202 | Accepted. The body has the `id` of the event |
-| 400 | A bad post, and the body says why: an unknown event, a parameter the event doesn't take, a vessel or machine the variant doesn't have, or a bad `duration` |
+| 400 | A bad post, and the body says why: an unknown event, a parameter the event doesn't take, a vessel or machine the variant doesn't have, a bad `duration`, or an event for a part the plant doesn't have. At a site of [the fleet](../multisite/index.md) without on-site power, `utility-breaker` gets a 400 |
 | 503 | The part of the simulation that owns the event has gone silent, so the event would be lost |
 
 **The API accepts events while the simulation isn't running yet, and applies them when it
@@ -93,7 +93,7 @@ the simulation.**
 
 | Path | What it gives you |
 |---|---|
-| `GET /api/v1/kpis` | Batches, bottles, kegs, energy, demand, and the compliance figures (TTB barrels, mean fill and under-fill rejects, inhibited wastewater discharges, verified and unverified CIP washes, generator hours) |
+| `GET /api/v1/kpis` | Batches, bottles, kegs, energy, demand, and the compliance figures (TTB barrels, mean fill and under-fill rejects, inhibited wastewater discharges, verified and unverified CIP washes, generator hours). Every figure is `null` until the simulation's first step, and a figure of a part that the plant doesn't have stays `null` |
 | `GET /api/v1/state` | Every value of the plant, as cm-viz reads it |
 | `GET /api/v1/events` | The injected events |
 

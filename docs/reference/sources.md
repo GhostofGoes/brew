@@ -8,8 +8,9 @@ tags:
 # Sources
 
 These are all the sources used in the analysis behind the design. Links were current as of
-2026-11-09, and those that had stopped working by 2026-12-25 were replaced or marked. Where a
-figure rests on a secondary source, both are listed.
+2026-11-09, and those that had stopped working by 2026-12-25 were replaced or marked. The
+standards that a law has made its own (NFPA 1, 70, and 72) were read on the Internet Archive, as
+scans with machine-read text. Where a figure rests on a secondary source, both are listed.
 
 ## Open data
 

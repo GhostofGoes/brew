@@ -82,7 +82,7 @@ brewhouse simulation reads it, so both brew the same beer.
 ## Process flow
 
 ```mermaid
-flowchart LR
+flowchart TB
   SILO[Grain silo] --> MILL[Roller mill] --> MLT
   RO[RO water] --> CLT --> HLT
   HLT -- strike/sparge --> MLT -- runoff --> KETTLE[Kettle/whirlpool]
@@ -383,6 +383,11 @@ steam alarm (Medium) comes up about 5 minutes into it, and the low air alarm (Me
 to 5.5 minutes, because the header starts anywhere between 100 and 120 psig. They clear about
 4 minutes after the utility is back. A brew goes on by itself, and an outage and its load shed
 stretch the batch engine's time limits by as long as they last.
+
+The text of the low air alarm says that pneumatic valves stop under 60 psig. **In the
+simulation, only the packaging machines follow the air pressure:** the filler holds under 90
+psig and the other machines under 60. The valves of the brewhouse and the cellar move without
+air.
 
 ### Warm beer in a cold tank
 

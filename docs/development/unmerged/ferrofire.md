@@ -37,8 +37,12 @@ device.
 On the branch, you start it like the others:
 
 ```shell
-docker exec phenix phenix workflow apply -b cherrymountain-ferrofire -c phenix-ferrofire.yml $T
+docker exec phenix phenix workflow apply -b cherrymountain-ferrofire -c phenix-ferrofire.yml cherrymountain-brewery
 ```
+
+**Nobody has published the `cm-ferrofire` image**, so build it from the branch's
+`images/cm-ferrofire.yml` first. It uses the VLAN ids of `ci`, so stop the `ci` range before you
+start this one.
 
 ## How it works
 
@@ -52,7 +56,13 @@ telnet, and signed registers.
 
 ## What it's waiting on
 
-The variant needs a ferrofire change (a `<format>json</format>` element) that's merged
-upstream and isn't in a release yet. The image builds ferrofire from that commit, which means
-it carries a Rust toolchain. When a release has the change, the image can use the release
-archive.
+- **A merge with `main`.** The branch starts from the `main` of November 30, 2026. It has none
+  of the changes of December, and it conflicts with them.
+- **A first boot.** A test on one machine runs the device with a HELICS broker and the real
+  cellar federate: every register answers, and a setpoint written over Modbus moves the
+  pressure of the tank. OpenPLC and FUXA haven't run against it, and nothing has booted on a
+  phenix host.
+- **A newer ferrofire.** The variant needs a change to ferrofire (a `<format>json</format>`
+  element), and the upstream versions since v2026.12.18 have it. The branch is older than those,
+  so its image still builds ferrofire from a commit: the build downloads a Rust toolchain, and
+  removes it at the end.

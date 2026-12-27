@@ -25,7 +25,8 @@ keep into their own bucket, `records`.
   ([Connect](../get-started/connect.md#more-about-the-tunneler-and-the-phenix-page)).
 - The sign-ins for Grafana and InfluxDB are in [Passwords](../reference/passwords.md).
 - **The PackTags panel stays empty** until the MQTT publisher of FUXA is built. That's a known
-  gap, not something you broke.
+  gap, not something you broke. A site of [the fleet](../multisite/index.md) with no packaging
+  doesn't have that panel.
 
 Remember that a stop of the experiment deletes the historian's data, after it writes an
 InfluxDB backup to the phenix host ([Stop, reset, and clean up](../get-started/stop.md)).

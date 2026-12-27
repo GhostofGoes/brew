@@ -34,8 +34,9 @@ checks, and stamps the build with its commit and date.
 | `zensical.toml` | The site's configuration and navigation |
 | `docs/` | The pages |
 | `docs/archive/` | Original documents, kept in their original wording |
+| `docs/multisite/PLANS.md`, `REGIONS.md` | [The plan of the fleet](#the-plan-of-the-fleet) and the research behind it, in their own wording |
 | `tools/docs/build.py` | The build |
-| `tools/docs/gen_reference.py` | Writes the tables of variants, nodes, networks, images, tags, alarms, and registers into `.cache/docs/generated/` |
+| `tools/docs/gen_reference.py` | Writes the tables of variants, nodes, networks, images, tags, alarms, and registers into `.cache/docs/generated/`, and those of the fleet's sites and WAN |
 | `tools/docs/gen_pages.py` | Writes a page for each node, the network diagrams, the detection tables, the ATT&CK matrix, the glossary table, and the CSV and JSON downloads |
 | `tools/docs/check_pages.py` | The page check, which also runs the fact check and the name check of `check_facts.py` |
 | `tools/docs/tests/` | The tests of all of the above (the `cm-docs-tests` hook) |
@@ -94,7 +95,9 @@ and isn't one). **An exception that no page uses anymore fails the build too**, 
 one without a reason, so the list can't rot.
 
 The fact check reads hosts only in code font, so write a host name in backticks. It doesn't
-read `archive/` (frozen) or `development/unmerged/` (it only knows `main`).
+read `archive/` (frozen), `development/unmerged/` (it only knows `main`), or the plan of the
+fleet, `multisite/PLANS.md` and `multisite/REGIONS.md` (it names what isn't built yet). The
+other pages in `multisite/` are checked like any page.
 
 ## Writing a page
 
@@ -177,6 +180,22 @@ does.
 
 Pages under `docs/archive/` are the original wording of things that are history: decision
 logs, status reports, evidence. **Don't rewrite them.** Fix a broken link, and that's it.
+
+## The plan of the fleet
+
+[`PLANS.md`](../multisite/PLANS.md) and [`REGIONS.md`](../multisite/REGIONS.md) in
+`docs/multisite/` are working documents: the options, the decisions, what each spike found, and
+the research on the four places. **They keep their own wording, and the fact check skips them.**
+So:
+
+- Don't rewrite them in the voice of the site. Change one when the plan changes or a stage is
+  done.
+- Keep the section numbers. Comments in the code cite them, as in `PLANS.md 4.6`
+  ([Design-section map](design-map.md#the-plan-of-the-fleet)).
+- Check the hosts and the addresses in them yourself. No tool does. The name check and the link
+  check still read both.
+- Put what a reader needs to know or to run on [the other pages of the
+  fleet](../multisite/index.md), where the checks apply.
 
 ## The changelog
 

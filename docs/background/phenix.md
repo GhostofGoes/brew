@@ -24,8 +24,8 @@ Nearly everything, which was a goal:
 | Workflows | One `phenix workflow apply` per variant builds and starts the range |
 | Apps | Eleven of them: `startup`, `ntp`, `vrouter`, `ot-sim`, `helics`, `mirror`, `wireguard`, `protonuke`, `soh`, `scorch`, and the range's own `cherrymountain` |
 | State of health | Processes, listeners, every conduit that answers, and every blocked path |
-| SCORCH | The five [scripted runs](../exercises/scripted-runs.md) |
-| Image builds | Twelve image configs in `images/` |
+| SCORCH | The six [scripted runs](../exercises/scripted-runs.md) |
+| Image builds | Thirteen image configs in `images/` |
 | Port forwards and `phenix-tunneler` | How you reach FUXA, Grafana, Malcolm, and Wazuh from your own machine |
 
 [phenix integration](../range/phenix.md) has the design.

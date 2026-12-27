@@ -72,9 +72,10 @@ source, and so is everything it's built on:
 **Start with `ci`**, even if you're headed for `full`.
 
 A fourth is in progress: a company of four breweries and a head office, joined
-by a VPN over a mock internet. Its parts are built and tested, and it doesn't
-start yet. [The multi-site fleet](https://ghostofgoes.github.io/brew/multisite/)
-has what you can run today.
+by a VPN over a mock internet. Its sites and its WAN are generated and checked
+offline, and it doesn't start yet.
+[The multi-site fleet](https://ghostofgoes.github.io/brew/multisite/) has what
+you can run today.
 
 ## Run it
 

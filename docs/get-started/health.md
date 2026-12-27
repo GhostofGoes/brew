@@ -72,8 +72,9 @@ for host, check in sorted((app.get("provisioning") or {}).items()):
 ```
 
 The first line gives `provisioned: n/m`. The two numbers are equal when every host is ready.
-Then each host has a line with `provisioned`, `pending`, `failed`, or `unreachable`. The app has
-nothing to examine on a `not-checked` host, and doesn't count it.
+Then each host has a line with `provisioned`, `pending`, `failed`, or `unreachable`. A
+`not-checked` host has nothing to examine, or its VM is set not to boot, and the app doesn't
+count it.
 
 Before the first examination, the first line says `None` and no host follows. A name after
 `None`, such as `TypeError`, is an error of the app in its last examination. The app tries again

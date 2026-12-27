@@ -23,7 +23,8 @@ when an attacker freezes an HMI, the HMI lies and the simulation doesn't.
 
 `http://localhost:18090` is a 3D view with three scenes. Select a scene with `?scene=cellar`
 (cellar CO₂ and life safety), `?scene=fermenters`, or `?scene=power`. `/svg.html` is the same
-view without 3D graphics.
+view without 3D graphics. A site of [the fleet](../multisite/index.md) with no power equipment
+of its own (`cs` and `fc`) has no power scene.
 
 ![The cm-viz Cellar CO2 scene in normal running, with sensors near 1,270 ppm and both fans off](../examples/viz-cellar-normal.png)
 

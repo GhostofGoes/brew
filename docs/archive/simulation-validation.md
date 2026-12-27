@@ -1,10 +1,10 @@
 ---
-description: What each federate implements and how each model was validated offline, from the original design document as it stood on 2026-12-25.
+description: What each federate implements and how each model was validated offline, from the original design document as it stood on 2026-12-27.
 ---
 
 # Simulation: implementation status and validation (original)
 
-Taken from the original design document as it was on 2026-12-25, in its original words. The current overview is [Simulation](../range/simulation.md).
+Taken from the original design document as it was on 2026-12-27, in its original words. The current overview is [Simulation](../range/simulation.md).
 
 `sim/cherrymountain_sim` has seven federates: weather (with the event API),
 brewhouse, cellar (with the bright tanks), utilities, packaging (PackML),
@@ -105,8 +105,10 @@ run.
   or below 40 °F, leaves 7 % behind as yeast and trub, dumps that, and cleans
   the fermenter (45 minutes). It moves BBT-201's beer into BBT-202 once it is
   bright (2.4 vol, 38 °F or colder) and BBT-202 is down to 10 %, and cleans
-  BBT-201. A transfer takes 10 minutes to set up and runs at 30 gal/min with
-  the transfer pump, fed from MCC-1, in Hand at its starter: plc-cellar gives the pump no
+  BBT-201. What does not fit into BBT-202 goes over as soon as it does, because
+  nothing is racked into a tank that still holds beer. A transfer takes 10 minutes to
+  set up and runs at 30 gal/min with the transfer pump, fed from MCC-1, in Hand at its
+  starter: plc-cellar gives the pump no
   command, permits it ([§6.6](../range/process.md#how-the-areas-affect-each-other)), and reads its run
   feedback as a transfer in progress, which withdraws
   the CIP permit. A crew whose pump is not permitted waits 10 minutes at it, takes
@@ -122,6 +124,19 @@ run.
   never changes a setpoint, so it racks only what has been crashed: by the
   built-in operator, or by plc-cellar's fermentation profile
   ([§6.3](../range/process.md#brewhouse)).
+- The brewpub of the fleet (`fc`) has no packaging federate, so nobody would draw
+  beer there. Its cellar gets a constant draw of 0.18 gal/min instead, day and night,
+  for the taps and the kegs that the pub fills by hand (`input_defaults` in
+  `topology/plant/sites.yaml`, with the calculation). That is what two double brews a
+  week give, and 5 % more, so the stock in the cellar goes down slowly and each of the
+  two brew days finds an empty fermenter. The pub's BBT-202 starts 12 % full. With the
+  70 % of the whole plant, the taps poured for two days before the crew could free a
+  fermenter: two brews that a `start-batch` added at 06:00 on the first day waited for
+  43 h, and after a start on a Monday the first Wednesday's brews waited for 6 h. Run
+  offline with 12 %, none of them waits, and neither does any brew in three weeks from
+  the default start. An extra batch on the first or the second day still delays
+  Wednesday's brews, by 35 h after a start on a Monday and by 11 h after one on a
+  Sunday: the taps need almost three days for a full tank.
 - The filler's supply is the beer line (`cellar/beer.supply_psia`): the head of
   the bright tank whose outlet is open and that holds beer, and 0 otherwise. The
   bowl's own pressure (`PKG.FILLER.PT01.PV`, absolute) reads the air, 12.1 psia, with
@@ -132,7 +147,9 @@ run.
   The filler holds while the compressed air is under 90 psig, and every other
   machine while it is under 60 (stop reason 25). The data sheets of two makers ask
   for the 90 (Wild Goose Meheen, and ABE's LinCan). A keg washer's valves need
-  60 (Premier Stainless). The header's own low alarm is at 90. The low-bowl switch
+  60 (Premier Stainless). In the simulation, only these machines follow the air
+  pressure: the valves of the brewhouse and the cellar move without it, although the
+  text of the low-air alarm names them. The header's own low alarm is at 90. The low-bowl switch
   (`PKG.FILLER.LSL01.PV`) reads the beer line and the bowl, whatever else holds
   the filler, so its alarm comes with a lost supply and not with a jam. BBT-202's
   low-level switch (`cellar/beer.tank_empty`) makes at 6 %, above the 5 % at which

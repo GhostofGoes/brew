@@ -18,10 +18,11 @@ The range keeps the records and builds the interlocks. It doesn't do the paperwo
 
 !!! note "Read this before you quote it"
 
-    The sources were read on 2026-11-09, by an AI agent, for a notional brewery. A row says so
-    where only a secondary source could be reached (NFPA texts, ASHRAE 15 and 90.1, CGA G-6.5,
-    ASME Section VIII, TTB rulings). **This isn't compliance advice.** Where a rule depends on
-    the city or county, the stand-in jurisdiction is the City and County of Denver.
+    The sources were read on 2026-11-09, by an AI agent, for a notional brewery, and more of
+    them on 2026-12-25. A row says so where the standard itself couldn't be reached (ASHRAE 15
+    and 90.1, CGA G-6.1, the scope of ASME Section VIII, NFPA 110 and 855). **This isn't
+    compliance advice.** Where a rule depends on the city or county, the stand-in jurisdiction
+    is the City and County of Denver, with the sewer in a Metro Water Recovery member system.
 
 Every row ends with one of four words:
 

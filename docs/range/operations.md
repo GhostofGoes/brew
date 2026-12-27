@@ -26,8 +26,8 @@ The `full` variant is sized for a host with 32 or more cores and 512 GB of memor
 - **CPU.** `full` asks for 68 vCPUs. That's a 2.1× overcommit on 32 cores, and most nodes idle.
 - **Memory.** 160 GB is under a third of the host's memory, so nothing is overcommitted and the
   host keeps its page cache for the VM disks.
-- **Disk.** Fourteen published qcow2 images of 8 to 64 GB virtual size take about 32 GB
-  compressed (December 2026). Each running VM adds a copy-on-write overlay that grows with its
+- **Disk.** The fourteen published qcow2 images of `full`, 8 to 64 GB virtual size, take about
+  32 GB compressed (December 2026). Each running VM adds a copy-on-write overlay that grows with its
   writes (Malcolm and Wazuh the most), so **keep about 150 GB free**. The `kali-purple` image is
   one more, at 80 GB virtual.
 
@@ -39,7 +39,8 @@ The `full` variant is sized for a host with 32 or more cores and 512 GB of memor
 3. Use the slim Malcolm profile (a 12 GB node).
 4. Run `lite` (no SOC, no vendor path).
 5. Drop the ground-truth Grafana (`sim-ctl` to 4 GB).
-6. Stop the packaging and BAS sides for exercises that don't need them.
+6. Stop the packaging and BAS sides for exercises that don't need them
+   ([Leave a part out](#leave-a-part-out)).
 
 On a 128 GB host, `full` needs Malcolm at 24576 and no `soc-purple` (112 GB of VM memory).
 [Prepare the host](../get-started/host.md) has the `--set` arguments.
@@ -230,6 +231,38 @@ How much of this has run:
   a utility outage, the same alarms came as without a pause, and the batches went on.
 - **Nothing of this has run on the range's VMs.**
 
+### Leave a part out
+
+You can run the range without a federate, or without a whole VM:
+
+- **A federate:** give its simulation node a shorter `federates` list in the scenario.
+- **A simulation node** other than `sim-ctl`: set `general.do_not_boot` on it.
+- **A field device with an I/O module:** set `general.do_not_boot` on it, **and take it off the
+  `delay.c2` list of the VM that waits for it.** phenix refuses an experiment in which a VM
+  waits for one that doesn't boot. Every such device has a VM that waits for it, except the
+  three BAS controllers of `fc`, a site of [the fleet](../multisite/index.md).
+
+These arguments of `phenix workflow apply` leave out `cs-bas-vent`, a BAS controller of the site
+`cs`. The hosts of `full` and `lite` have the same names without `cs-`:
+
+```shell
+--set 'spec.nodes[general.hostname=cs-bas-vent].general.do_not_boot=true' \
+--set 'spec.nodes[general.hostname=cs-bas-fuxa].delay.c2=[{hostname: cs-bas-rtu-taproom}, {hostname: cs-bas-coldroom}]'
+```
+
+The broker then doesn't wait for those federates. `cm-federation status` lists them under
+`absent` and not under `missing`, and the SoH checks of the federation stay green. One that
+starts later joins like any other.
+
+**A plant without a federate of a simulation node isn't whole, though.** The event API says
+`degraded`, and the check `simulation-running` fails.
+
+**A VM without its disk image isn't left out.** phenix refuses the start and names the VM. It
+goes on only when it treats minimega's errors as warnings, or when its setting
+`experiment.disk-check` is `warn` or `off`, and only when no other VM waits for that one. The
+federation then forms without that VM's federates, but they're under `missing`, and the checks
+fail.
+
 ### Restarting the federation by hand
 
 On `sim-ctl`:
@@ -246,8 +279,8 @@ A SCORCH run does the same with a `cc` step on `sim-ctl`.
 
 !!! warning "Don't start the broker by hand"
 
-    Don't start the broker by hand, and don't use `90-helics-broker.sh` for it. The coordinator
-    owns the broker.
+    Don't start the broker by hand, and don't use `90-helics-broker.sh` for it (at a site of the
+    fleet, `55-cm-helics-broker.sh`). The coordinator owns the broker.
 
 A stop and a new start of the experiment also gives a fresh plant, and a fresh range with it:
 the evidence stores start empty.

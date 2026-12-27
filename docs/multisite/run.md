@@ -158,10 +158,10 @@ sites, a host behind each edge, and one host on the internet. That's 15 VMs, 15 
 25 GB.
 
 **Nobody has run this variant.** Its files are generated and tested offline. The four routers
-of part B commit the lists of the same generator in CI, and passed every check there. The
-filter on an edge's ISP links is newer than those runs. So that filter, the other six routers,
-the transit carrier, and the state-of-health tests are unproven on VMs. The first run is stage
-2 of [the plan](PLANS.md#8-stages).
+of part B commit the lists of the same generator in CI, the filter on an edge's ISP links
+included, and passed every check there. The other six routers, the transit carrier's two among
+them, and the state-of-health tests are unproven on VMs. The first run is stage 2 of
+[the plan](PLANS.md#8-stages).
 
 Before you start, make sure that the phenix host has:
 

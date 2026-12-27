@@ -59,7 +59,8 @@ Both use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) 
 tool wrote:
 
 1. the change itself
-2. the generated files (`chore: regenerate ...`)
+2. the generated files (`chore: regenerate ...`), from the commands in
+   [Regenerate and test](regenerate.md)
 3. the documentation
 
 ## What a change must pass

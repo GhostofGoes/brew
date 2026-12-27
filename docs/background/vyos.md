@@ -46,7 +46,8 @@ unfiltered.
 
 ## Things to know
 
-- **The routers have no management NIC.** Reach one through its VNC console in the phenix UI.
+- **The routers have no management NIC.** Reach one through its VNC console in the phenix UI,
+  and [log in as `vyos`](../get-started/connect.md#console-logins).
 - **The image is a rolling build**, not a numbered release.
 - **The IPsec tunnel uses IKEv2, AES-256, SHA-256, and Diffie-Hellman group 19.** The range's
   phenix sets them when both ends are VyOS routers of the experiment, and the dry run checks

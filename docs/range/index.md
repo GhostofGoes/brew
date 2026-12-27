@@ -31,7 +31,7 @@ teams on the detections, and tool builders on a plant that behaves like a plant.
 ## The plant
 
 ```mermaid
-flowchart LR
+flowchart TB
   SILO[Grain silo] --> MILL[Mill] --> MLT[Mash tun]
   RO[RO water] --> HLT[Hot liquor] --> MLT
   MLT -- runoff --> KETTLE[Kettle] -- knockout --> HX[Heat exchanger] --> FV[Fermenters<br/>FV-101..104]
@@ -59,6 +59,14 @@ programs through the compiler, the batch engine, the BACnet and DNP3 modules, th
 pipeline against a stand-in mirror. [Known limits](../known-limits.md) has the short version
 for someone about to run it.
 
+## One site, and the fleet
+
+These pages describe one site, the Front Range brewery, in the variants `full`, `lite`, and
+`ci`. A multi-site variant is in progress: four breweries and a head office, joined by a VPN
+over a mock internet. Each site is a version of this plant, with parts left out or networks
+moved, so most of what's here holds there too. **The files of its sites and its WAN exist, and
+no site has started yet.** [The multi-site fleet](../multisite/index.md) says what's there.
+
 ## The pages
 
 | Page | What it covers |
@@ -82,5 +90,5 @@ for someone about to run it.
 | [Standards and regulations](standards.md) | The codes a real brewery answers to, and what the range does with each |
 | [Licensing](licensing.md) | The license of everything installed, and what was left out for its license |
 
-The three unmerged features have their own pages under
+The features that aren't merged have their own pages under
 [What's not merged yet](../development/unmerged/index.md).

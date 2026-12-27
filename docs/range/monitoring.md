@@ -93,6 +93,16 @@ To look at the option, run this in the minimega container of each cluster host:
 `ovs-vsctl --columns=name,options find interface type=gre`
 ([Troubleshooting](../get-started/troubleshooting.md#malcolm-shows-no-traffic)).
 
+### Is the capture live?
+
+`cm-malcolm-health` answers that, on the console of `malcolm` and in the health checks. It
+wants every container of the profile running, a capture port that's promiscuous and whose
+count of received frames grows, and Zeek records and Arkime sessions from the last 15 minutes.
+
+**It counts only what `malcolm` captured itself.** In [the fleet](../multisite/index.md), the
+sensors of the other sites write to the same indexes, and their records would hide a capture
+that stopped on `malcolm` itself.
+
 ### Known gaps in Malcolm
 
 - **Modbus rules can miss a write on a session Suricata picked up midstream.** When the first

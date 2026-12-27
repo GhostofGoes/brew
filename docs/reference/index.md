@@ -34,3 +34,7 @@ is wrong, the range is wrong too.
 | [Cheat sheet](cheat-sheet.md) | One printable page of addresses, ports, and commands |
 | [Glossary](glossary.md) | Every abbreviation |
 | [Sources](sources.md) | The data, papers, and standards behind the design |
+
+These describe the single site. The nodes and networks of [the fleet](../multisite/index.md) are
+on its own pages: [the four sites](../multisite/sites.md#the-nodes-and-networks) and
+[the WAN](../multisite/wan.md).

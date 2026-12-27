@@ -79,11 +79,14 @@ Malcolm and Wazuh keep their own look.
 ## Console logins
 
 Every Linux VM built from the images of the range logs in as `root` with no password on its
-console. Two VMs are different:
+console. These VMs are different:
 
 - On `ews`, the password of root is locked. Its desktop logs in as `root` automatically, but a
   text console doesn't.
 - `soc-purple` is the upstream Kali Purple image. The range doesn't set its console login.
+- **The routers run VyOS.** Log in as `vyos` with the password `vyos`. That's the default of
+  VyOS, and the range doesn't change it. `sudo` asks for no password. Nobody has tried this
+  login on the published image yet.
 
 ## Without the tunneler
 

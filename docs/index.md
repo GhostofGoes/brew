@@ -65,6 +65,10 @@ All of it is open source, and so is everything it's built on:
 proves your host and your images work. [Pick a variant](get-started/variants.md) has
 what each one leaves out.
 
+**A multi-site variant is in progress:** four breweries and a head office, joined by a VPN
+over a mock internet. The files of its four sites and of its WAN exist, and no site has started
+yet. [The multi-site fleet](multisite/index.md) has the parts that you can run today.
+
 ## Where to go
 
 | If you want to | Go to |

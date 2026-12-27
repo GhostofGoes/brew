@@ -1,5 +1,5 @@
 ---
-description: How the range sits on phenix - the topology directory, the three variants, the apps, the boot order, the port forwards, SoH checks, and SCORCH runs.
+description: How the range sits on phenix - the topology directory, the variants, the apps, the boot order, the port forwards, SoH checks, and SCORCH runs.
 tags:
   - role:range-builder
   - role:developer
@@ -32,12 +32,17 @@ repository is the software that the images install, the tools, the tests, and th
 ```text
 topology/
 ├── phenix.yml  phenix-lite.yml  phenix-ci.yml   # one workflow per variant
+├── phenix-site-<code>.yml  phenix-wan.yml       # the fleet: each site, and the WAN (generated)
 ├── phenix-configs/                              # topologies and scenarios
 ├── phenix-injects/                              # -> /phenix/injects/${BRANCH_NAME}
+├── phenix-injects/fleet/<code>/                 # a site's own copies of some injected files
 ├── plant/plant.yaml                             # the tag database
+├── plant/sites.yaml                             # the fleet's four sites, as differences from plant.yaml
 ├── plant/generated/{ci,full,lite}/              # plantgen output (committed)
+├── plant/generated/fleet/<code>/                # the same for each site
+├── wan/wan.yaml                                 # the fleet's mock internet and VPN
 ├── tools/plantgen/                              # the generator; the app imports it
-├── fuxa/                                        # the FUXA project builder
+├── fuxa/                                        # the FUXA project builder and its projects
 └── recipes/fire-of-the-phenix.json              # BeerJSON
 ```
 
@@ -59,10 +64,15 @@ The workflow branch defaults to the directory name, and each branch maps to one 
 | `full` | (defaults) | `cherrymountain-brewery` | `cherrymtn` |
 | `lite` | `-b cherrymountain-lite -c phenix-lite.yml` | `cherrymountain-lite` | `cherrymtn-lite` |
 | `ci` | `-b cherrymountain-ci -c phenix-ci.yml` | `cherrymountain-ci` | `cherrymtn-ci` |
+| One site of the fleet | `-b cherrymountain-site-<code> -c phenix-site-<code>.yml` | `cherrymountain-site-<code>` | `cherrymtn-<code>` |
+| `wan` | `-b cherrymountain-wan -c phenix-wan.yml` | `cherrymountain-wan` | `cherrymtn-wan` |
 
 Each variant has its own bridge, because phenix refuses a second stored experiment on the same
-non-default bridge. **Only one variant can run at a time:** they pin the same VLAN ids, and
-minimega refuses the second. (A non-default bridge is also what enables the Netflow tab.)
+non-default bridge. (A non-default bridge is also what enables the Netflow tab.)
+
+**Only one of these experiments can run at a time.** `ci`, `lite`, and `full` pin the same VLAN
+ids. The sites and `wan` reserve the fleet's ids, from 100 to 599, and the ids of those three are
+in that range. minimega refuses a range that overlaps with the one of a running experiment.
 
 The topologies are modules. `topology-core.yml` has 37 nodes. `topology-soc.yml` adds `malcolm`,
 `wazuh`, `soc-analyst`, and `soc-purple`. `topology-remote-access.yml` adds `vendor-ws`,
@@ -77,6 +87,24 @@ plantgen writes the app blocks whose host lists differ between variants (`ot-sim
 the scenarios between `sync:begin` and `sync:end` markers
 ([Regenerate and test](../development/regenerate.md)).
 
+### The fleet
+
+The last two rows of the table are the parts of [the multi-site fleet](../multisite/index.md).
+**None of them has started on VMs yet**, and they need a change to the `vrouter` app that's still a
+draft pull request ([Run the parts of the fleet](../multisite/run.md)). Their files are
+generated whole, with no modules and no `sync:begin` markers:
+
+- **A site** (`fr`, `ep`, `cs`, or `fc`). plantgen writes its workflow and its topology from
+  `topology/plant/sites.yaml`. `sync.py` writes its scenario, with the firewall rules that
+  `netcheck` derives from the [conduit matrix](network.md#the-conduit-matrix) and the
+  hand-written health checks of `full` for the hosts that the site has. `fr` also gets the
+  `mirror` app of `full`. No site has the `wireguard` app.
+- **`wan`:** the mock internet, and the edge routers with the VPN between them. `tools/wangen`
+  writes it from `topology/wan/wan.yaml`.
+
+The `fleet` workflow, which puts the four sites and the WAN in one experiment, isn't written
+([Roadmap](../development/roadmap.md#a-fleet-of-four-breweries-and-a-head-office)).
+
 ## Apps
 
 | App | What it does here |
@@ -85,7 +113,7 @@ the scenarios between `sync:begin` and `sync:end` markers
 | `ntp` | App mode, with **no `ntp-server` label** (the label switches the app to a legacy mode that ignores per-host settings). Servers: `ot-svc` for the OT zones and the DMZ, `sim-ctl` for the MGMT-only field devices, `inet-traffic` for the internet side |
 | `vrouter` | VyOS on `fw-edge`, `fw-ot`, `isp-rtr`, and `util-rtr`: the ACL rulesets of the [conduit matrix](network.md#the-conduit-matrix), SNAT and DNAT, the IPsec tunnel, and netem on the WAN legs |
 | `ot-sim` | Every field device, the FEP, and the DNP3 master, with a custom `infrastructures: brewery:` map from `plant.yaml` |
-| `helics` | The root broker on `sim-ctl` |
+| `helics` | The root broker on `sim-ctl`. A site of the fleet doesn't have this app: the `cherrymountain` app starts the site's own broker |
 | `mirror` | The GRE mirror of the monitored VLANs to `malcolm` |
 | `wireguard` | Renders `wg0.conf` on `vendor-ws` and `dmz-vpn` |
 | `protonuke` | Stand-in internet traffic: `inet-traffic` serves, `corp-ws` and `vendor-ws` are clients |
@@ -177,9 +205,17 @@ off, because segmentation blocks pings by design.
 - `helics-federation-whole` on `sim-ctl`: within four minutes, every member that `helics.json`
   names has started its federate for this federation, and nothing is wrong with it. It says how
   often the federation has formed again
-  ([Operations](operations.md#the-federation-forms-again-by-itself)).
+  ([Operations](operations.md#the-federation-forms-again-by-itself)). Neither this check nor
+  the count asks for a federate that [you left out](operations.md#leave-a-part-out).
 - The historian's InfluxDB is provisioned, with fresh points in each bucket.
 - An HMI kiosk is signed in as `operator`.
+
+**Checks in the scenario itself:**
+
+- The `soh` block names the processes that a host of each role runs. `chronyd` is among them on
+  the three time servers (`ot-svc`, `sim-ctl`, and `inet-traffic`).
+- The `mirror` app's entry for `malcolm` checks that Malcolm's containers run and that its
+  capture is live ([Monitoring](monitoring.md#is-the-capture-live)).
 
 **Reachability, both ways.** There's a probe for every conduit that answers (every TCP conduit,
 the BACnet reads, NTP, DNS), and **a script for every blocked path that expects `DROPPED`**.

@@ -67,6 +67,8 @@ for arm64, came up healthy under burger. There's no log of that run.)
 - Malcolm's and Wazuh's retention behavior, and the mirror's real feed into `cm-malcolm`.
 - The Wazuh admin password path, which was read from the tool's source and not run.
 - OpenPLC writing 0 to every output when it stops, at the field devices. It was seen in Docker.
+- [The multi-site fleet](../multisite/index.md): its sites, a sensor with its first-boot files,
+  and the `wan` variant ([What hasn't run](../multisite/sites.md#what-hasnt-run)).
 
 [How it's tested](../development/testing.md) says what each check covers, and what it can't.
 

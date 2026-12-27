@@ -41,12 +41,19 @@ flowchart TB
   end
   FWEDGE{{fw-edge}}
   subgraph L35["IT/OT DMZ (L3.5)"]
+    direction TB
     VPN["dmz-vpn"]
     JUMP["dmz-jump"]
+    VPN ~~~ JUMP
   end
   FWOT{{fw-ot}}
   subgraph L3["Site operations (OPS, L3)"]
-    FUXA[scada-fuxa] & HIST[historian] & EWS[ews] & SVC["ot-svc (BBMD)"]
+    direction TB
+    FUXA["scada-fuxa"]
+    HIST["historian"]
+    EWS["ews"]
+    SVC["ot-svc (BBMD)"]
+    FUXA ~~~ HIST ~~~ EWS ~~~ SVC
   end
   HMI["HMI (L2): kiosks"]
   CTRL["CTRL (L1): 5 PLCs"]
@@ -116,6 +123,12 @@ Default deny, stateful, logged. Every allowed flow is here; everything else is d
 firewall and logged to Wazuh. **Intra-zone traffic isn't filtered** (the firewalls sit between
 zones, not inside one), so a host sharing a VLAN with its neighbors reaches them, and Malcolm
 sees that through the mirror.
+
+**Traffic to a router's own address isn't filtered either:** IKE, SSH, and the routers' own NTP
+and syslog. The rulesets cover only what a router forwards, and `netcheck` reports the rest as
+`local`. One place differs. At a site of [the fleet](../multisite/index.md), the edge router
+filters what its ISP links bring to the router itself
+([The WAN](../multisite/wan.md#what-the-edges-filter)).
 
 | Source → destination | Service | Firewall | Purpose |
 |---|---|---|---|

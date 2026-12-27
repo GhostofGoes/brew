@@ -69,5 +69,7 @@ Some things worth knowing:
   After that command, the five-minute status refresh of the app doesn't run. The forwards to
   the web pages do open. If you used it anyway, refresh by hand:
   `docker exec phenix phenix experiment trigger <experiment> running cherrymountain`.
+  The planned `fleet` variant is the one exception: its apply won't start it
+  ([How the fleet starts](../multisite/PLANS.md#how-the-fleet-starts)).
 - The simulation ends after 7 days (24 hours in `ci`). For a longer exercise, stop and start
   the experiment.

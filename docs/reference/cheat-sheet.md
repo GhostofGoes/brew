@@ -83,7 +83,8 @@ sudo cat /phenix/experiments/<experiment>/cherrymountain/secrets.json
 | Malcolm `malcolm` | `malcolm_password` |
 | Wazuh `admin` | `wazuh_password` |
 
-Linux consoles log in as `root` with no password.
+Linux consoles log in as `root` with no password, and the routers as `vyos` with the password
+`vyos`. `ews` and `soc-purple` [are different](../get-started/connect.md#console-logins).
 
 ## Events (your computer, lite and full)
 
@@ -115,6 +116,7 @@ docker exec -it phenix phenix experiment scorch cherrymountain-brewery --run 2 -
 | 2 | `utility-outage` | 20 min |
 | 3 | `cellar-co2-leak` | 8 min |
 | 4 | `packaging-shift` | 45 min |
+| 5 | `detection-battery` | 20 min |
 
 ## Addresses worth knowing
 

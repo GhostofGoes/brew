@@ -38,3 +38,5 @@ The same list as data: [nodes.csv](../data/nodes.csv) and [nodes.json](../data/n
   what each zone is for.
 - Sizes are what the topology asks for. [Operations](../../range/operations.md#host-fit) has
   what that adds up to on a host.
+- The sites of the fleet aren't in this table. [The four sites](../../multisite/sites.md) has
+  the nodes of each.

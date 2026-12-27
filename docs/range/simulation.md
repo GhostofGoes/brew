@@ -22,7 +22,7 @@ plant's own VLANs.
 ## The architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph MGMT["MGMT plane (simulation, white cell)"]
     BRK["sim-ctl: HELICS broker,<br/>weather, event API,<br/>ground-truth Grafana"]
     PROC["sim-process: brewhouse,<br/>cellar, utilities, packaging"]
@@ -70,10 +70,10 @@ go on with its last values. That's what keeps the range running when one device 
 also why the health API has a `degraded` state ([Operations](operations.md)).
 
 The models are one Python package, `sim/cherrymountain_sim`, built on SimPy and
-OpenDSSDirect.py. The [Python reference](../reference/api/index.md) has its API, and the full model
-equations (the mash kinetics, the boiling-point elevation, the Tinseth bitterness, the OpenDSS
-one-line) are in the archived [design document](../archive/index.md). Every model is checked
-against hand calculations and published values in the tests.
+OpenDSSDirect.py. The [Python reference](../reference/api/index.md) has its API, and
+[Model equations](../reference/models.md) has the math (the mash kinetics, the boiling-point
+elevation, the Tinseth bitterness, the OpenDSS one-line). Every model is checked against hand
+calculations and published values in the tests.
 
 ## The clock
 
@@ -123,7 +123,12 @@ event API.
 
 The API accepts an event while the federation isn't running yet and applies it when it starts.
 It answers 400 for an event the plant can't use, and 503 when the federate that owns the event
-has gone silent.
+has gone silent ([the replies](../exercises/events.md#what-the-api-answers)).
+
+**A KPI that no federate of the plant publishes is `null`, not 0.** That's the energy, the
+demand, and the generator hours at a site without on-site power, and the packaging figures at
+one without a packaging line. `full` and `lite` have every federate, and
+[two sites of the fleet](#at-a-site-of-the-fleet) don't.
 
 ## Ground truth
 
@@ -141,6 +146,23 @@ wall clock and the simulated time, so it lines up with Malcolm and Wazuh.
 Ground truth is deliberately separate from the blue team's Malcolm view, so an exercise can
 compare what happened with what was observed. The ground truth uses the range's own fermentation
 curves, because no public fermentation time-series dataset exists.
+
+## At a site of the fleet
+
+Each site of [the multi-site fleet](../multisite/index.md) has a simulation of its own, with a
+federate for each part that the site has. Colorado Springs has no `power` federate, and Fort
+Collins, the brewpub, has neither `power` nor `packaging`. In place of what a missing federate
+would publish, the others take a constant: the `default` in `plant.yaml`, or the site's
+`input_defaults` in `topology/plant/sites.yaml`. So without `power`, the buses are always
+energized, and at the brewpub the taps draw the same flow of beer day and night
+([The four sites](../multisite/sites.md#what-each-site-has)).
+
+**The brewpub's serving tank starts almost empty on purpose** (`initial_state` in `sites.yaml`).
+If it started 70% full, as in `full`, the taps would pour for two days before the cellar crew
+could free a fermenter. In an offline run, an extra double batch on the first morning waited 43
+hours for one. From 12%, it doesn't wait. But if the range starts on a Sunday or a Monday, an
+extra batch on the first or second day still delays Wednesday's brews.
+[The archive](../archive/simulation-validation.md) has the runs behind these numbers.
 
 ## What's been tested, and what hasn't
 

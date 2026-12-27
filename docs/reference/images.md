@@ -11,6 +11,10 @@ tags:
 The range boots 12 images of its own (`cm-*`), plus VyOS and Kali Purple, which come from the
 phenix images repository. [Pull the VM images](../get-started/images.md) is how you get them.
 
+The thirteenth, `cm-sensor`, is the network sensor of a site of
+[the fleet](../multisite/sites.md#the-sensor). `ci`, `lite`, and `full` don't use it. **It
+hasn't booted with its first-boot files yet.**
+
 --8<-- "images.md"
 
 **You don't build these to run the range.** The Images workflow builds them on GitHub and
@@ -18,6 +22,9 @@ publishes them to GHCR, and a host pulls them with `oras`.
 
 The rest of this page is the images' own README, shown here as it is in the repository
 ([`images/README.md`](https://github.com/GhostofGoes/brew/blob/main/images/README.md)). It has
-one section per image: what's installed, what runs at boot, and why.
+one section per image: what's installed, what runs at boot, and why. "The commands above" in a
+section are those of
+[the README's part on building an image](https://github.com/GhostofGoes/brew/blob/main/images/README.md#get-an-image),
+which isn't shown here.
 
 --8<-- "readme-images.md"

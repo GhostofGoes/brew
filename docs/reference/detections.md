@@ -44,3 +44,8 @@ Wazuh's own scale, where a higher number is more serious.
   Wazuh, through the firewalls' logs.
 - **None of these has fired on a running range.** The rules are tested against synthetic
   traffic and sample log lines ([How it's tested](../development/testing.md)).
+- **At [the fleet's](../multisite/index.md) head office, the names differ.** The Wazuh rules
+  about a firewall or the vendor's gateway take a host name with or without a site's code
+  (`fr-fw-ot` or `fw-ot`). `fr-malcolm` gets its own copy of the Suricata rules and the Zeek
+  script, with the BACnet writers of `fr`. The sensors of the other sites have none of these: they
+  run what Malcolm ships with.

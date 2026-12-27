@@ -29,7 +29,8 @@ node in one to open its page.
     --8<-- "networks-ci.md"
 
 The VLAN IDs are the ones in the workflow files. phenix maps the names to these numbers on the
-host's bridge.
+host's bridge. The sites of the fleet aren't in these tables:
+[The four sites](../multisite/sites.md) has the networks of each.
 
 ## What joins the networks
 

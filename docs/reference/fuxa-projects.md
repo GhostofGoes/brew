@@ -14,6 +14,9 @@ Both FUXA servers (`scada-fuxa` and `bas-fuxa`) run projects that a builder scri
 from the plant model. Nobody draws a screen by hand, which is why a new tag shows up on the
 right screen by itself.
 
+Each site of [the fleet](../multisite/sites.md) has projects of its own from the same script,
+with the screens that fit what the site has. Its name is in the header of every screen.
+
 [Operate the plant](../tour/operate.md) is how to use the screens, and
 [FUXA](../background/fuxa.md) is what FUXA is.
 

@@ -39,6 +39,9 @@ console (the screenshot of the VM in the phenix page). On `ews` the password of 
 so its desktop logs in as `root` automatically but a text console doesn't. `soc-purple` is the
 upstream Kali Purple image, and the range doesn't set its console login.
 
+The routers keep the default login of VyOS: `vyos` with the password `vyos`
+([Console logins](../get-started/connect.md#console-logins)).
+
 ## If a Malcolm or Wazuh sign-in fails
 
 Read the password that the VM set, from the console of the VM:

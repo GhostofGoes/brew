@@ -1,15 +1,20 @@
 ---
-description: The phase-by-phase status table, the scope and exit criteria of each phase, and the spike results, from the original design document of 2026-12-25.
+description: The phase-by-phase status table, the scope and exit criteria of each phase, and the spike results, from the original design document of 2026-12-27.
 ---
 
 # Implementation status and phases (original)
 
-Taken from the original design document as it was on 2026-12-25, in its original words. The current state is in [Known limits](../known-limits.md) and [the roadmap](../development/roadmap.md).
+Taken from the original design document as it was on 2026-12-27, in its original words. The current state is in [Known limits](../known-limits.md) and [the roadmap](../development/roadmap.md).
 
 ## Status
 
 This section is the authoritative status of the range. The README and the
 user guide point here; when they disagree with it, this section is right.
+
+This document describes one site, in the variants `full`, `lite`, and `ci`. A
+multi-site variant, with four breweries and a head office, is in progress. Its plan,
+its decisions, and its state are in [multisite/PLANS.md](../multisite/PLANS.md), and
+[§15.3](../range/phenix.md#variants) says where its files are.
 
 **Nothing has run on a phenix host or in a VM yet.** Every part is built, and
 tested as far as it can be without one. The `ci` variant (the cellar slice,
@@ -95,6 +100,6 @@ silently.
 All future work is documented in [FUTURE_WORK.md](../development/roadmap.md), and only
 there: what the first run on a phenix host has to show, the open work by
 subject (control and safety, operator tools, simulation, network, exercise
-support, the 3D view, upstream changes), what has been evaluated and not
+support, the 3D view, upstream changes, the fleet), what has been evaluated and not
 scheduled, and what was decided against. Where this document says that
 something is not built, not verified, or open, it links to the item there.

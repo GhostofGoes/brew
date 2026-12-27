@@ -13,7 +13,7 @@ puts the results where phenix reads them. [The fleet](../multisite/index.md) add
 them.
 
 ```mermaid
-flowchart LR
+flowchart TB
   PLANT["topology/plant/plant.yaml<br/>topology/plant/sites.yaml"] --> GEN["plantgen"]
   WANY["topology/wan/wan.yaml"] --> WANGEN["wangen"]
   WANGEN --> GEN
@@ -109,6 +109,10 @@ plc/plc-cellar/build_zip.sh --check                          # the committed ZIP
 (cd tests/integration && python -m pytest)                   # ot-sim hand-render equals the phenix app; checks of the Docker test
 ```
 
+The generators and netcheck also take one part at a time, which is quicker while you work:
+`--variant full` or `--site fc` for plantgen and netcheck, and `--site fc` for
+`build_project.py`. Run the whole list before you commit.
+
 **A suite skips a test when a tool it needs is missing**: Node 22, g++, and strucpp for the
 compiled PLC programs, and `jq`, `nft`, `suricata`, and `dnsmasq` for the injected scripts. So
 a green run on your laptop may have skipped the test that matters. The dev container has the
@@ -116,7 +120,7 @@ tools, and in CI a skipped test fails.
 
 ## Tests that aren't hooks
 
-Two need a Docker daemon, and you run them by hand.
+These three need a Docker daemon, so none of them is a hook.
 
 **The cellar slice in Docker** (about 10 minutes the first time):
 
@@ -143,8 +147,9 @@ tests/integration/dry_run.sh            # or: tests/integration/dry_run.sh ci
 ```
 
 The sites of the fleet and the `wan` variant run only by name. They need the `vrouter` app of a
-draft pull request, so give the script a phenix image that has it.
-[The plan of the fleet](../multisite/PLANS.md#8-stages) says how the last run got one:
+draft pull request, so give the script a phenix image that has it. **The published image
+doesn't, and it ignores their router settings without an error.**
+[The plan of the fleet](../multisite/PLANS.md#8-stages) says how the last run got an image:
 
 ```shell
 CM_PHENIX_IMAGE=<image> tests/integration/dry_run.sh wan site-fr site-ep site-cs site-fc

@@ -10,7 +10,8 @@ tags:
 # Tags
 
 Every tag of the `full` plant, by area. `lite` has the same tags, and `ci` has the cellar's
-subset.
+subset. A site of the fleet uses the same names, and has fewer tags and alarms where it lacks a
+part of the plant ([What each site has](../multisite/sites.md#what-each-site-has)).
 
 **Download:** [tags.csv](data/tags.csv) or [tags.json](data/tags.json).
 

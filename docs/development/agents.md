@@ -32,7 +32,8 @@ directories are, how to run the checks on Linux, macOS, and Windows, and the dev
 
 The rules that matter most:
 
-1. **Don't edit a generated file.** Change `topology/plant/plant.yaml` or the generator, and
+1. **Don't edit a generated file.** Change `topology/plant/plant.yaml` (for the fleet also
+   `sites.yaml` beside it, and `topology/wan/wan.yaml`) or the generator, and
    [regenerate](regenerate.md). A check fails on a hand-edited copy.
 2. **Don't skip a hook.** If a tool is missing, run the hook in the dev container. If a pin is
    stale, say so.
@@ -49,7 +50,8 @@ The rules that matter most:
 
 An agent that edits this site must follow [the docs rules](docs.md): the voice, the front
 matter, and the checks. The short version is that the build refuses a page that names a host,
-address, or tag the model doesn't have, so an agent can't invent one and get it merged.
+address, or tag the model doesn't have, so an agent can't invent one and get it merged. The
+Archive and [the plan of the fleet](docs.md#the-plan-of-the-fleet) keep their own wording.
 
 **"I" on this site is Chris.** An agent doesn't get to have opinions in his voice: if you add
 an "I" sentence, list it in the pull request so he can check that he agrees with himself.
@@ -61,6 +63,7 @@ an "I" sentence, list it in the pull request so he can check that he agrees with
 | What the range is | [The range](../range/index.md) |
 | What every directory holds | [Repository layout](layout.md) |
 | The commands, in order | [Regenerate and test](regenerate.md) |
-| What a code comment's `DESIGN.md 10.3` means | [Design-section map](design-map.md) |
+| What a code comment's `DESIGN.md 10.3` or `PLANS.md 4.6` means | [Design-section map](design-map.md) |
+| What the fleet is, and which of its parts exist | [The multi-site fleet](../multisite/index.md) |
 | What's planned and not done | [Roadmap](roadmap.md) |
 | What doesn't work | [Known limits](../known-limits.md) |

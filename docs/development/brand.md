@@ -35,6 +35,10 @@ Rule 3 is checked. `sync.py` copies the brand files to where each screen takes t
 | xrdp login screen (`ews`) | The title, the colors, and the mark | No |
 | This site | The logo, the colors, and the social cards | Yes |
 
+**At a site of [the fleet](../multisite/index.md), three of them also name the site:** the header
+and the page title of FUXA, the title and the heading of cm-viz, and the titles of the Grafana
+dashboards.
+
 Malcolm, Wazuh, the OpenPLC runtime, and InfluxDB keep their own look. The name an
 authenticator app shows for the vendor's one-time code is the brewery's too.
 

@@ -31,6 +31,10 @@ computed from the truth. A purge fan commanded off while tier 1 is active. Horns
 silent at tier 3. A dead battery in the CO₂ detection panel. A carbonation stone open while
 the CO₂ relay is open. A spunding setpoint above the vessel's rating. A lost utility.
 
+At a site of [the fleet](../multisite/index.md), the page's title and heading also name the site.
+The sites `cs` and `fc` run no power federate, so they have no Plant power scene, and the
+finding on the panel's battery takes the emergency panel EP-1 as live there.
+
 The view grays out and says why when its data is more than 5 seconds old.
 
 ![The Cellar CO₂ scene 25 minutes into a leak: sensors at about 11,000 ppm (tier 1), the plume at FV-102, and both purge fans running](../examples/viz-cellar-co2-leak.png)
@@ -41,14 +45,14 @@ The view grays out and says why when its data is more than 5 seconds old.
 
 ```mermaid
 flowchart LR
-  FED[Federates] --> W[Weather federate<br/>snapshot of 194 keys]
+  FED[Federates] --> W[Weather federate<br/>snapshot of the plant]
   W -- "GET /api/v1/state<br/>127.0.0.1:8081" --> V[cm-viz<br/>127.0.0.1:8090]
   V -- "WebSocket, read-only" --> B[White cell's browser]
 ```
 
-The weather federate on `sim-ctl` subscribes to a snapshot of the plant (194 keys in `full`
-and `lite`) and serves it on loopback. `cm-viz` polls it twice a second, builds a frame of about
-4 KB, and pushes it to browsers over a read-only WebSocket.
+The weather federate on `sim-ctl` subscribes to a snapshot of the plant (the keys under
+`snapshot` in `plant.yaml`) and serves it on loopback. `cm-viz` polls it twice a second, builds
+a frame of about 4 KB, and pushes it to browsers over a read-only WebSocket.
 
 **It never writes** to the event API or the plant, and it drops anything a browser sends.
 
@@ -96,8 +100,8 @@ carries the truth.
 
 ## Not done yet
 
-- A run on phenix: the view through a real tunnel, and the effect of its 194 subscriptions on
-  the federation's timing.
+- A run on phenix: the view through a real tunnel, and the effect of the snapshot's
+  subscriptions on the federation's timing.
 - The operator-view relay.
 - Replay from stored ground truth.
 - A brewhouse scene.

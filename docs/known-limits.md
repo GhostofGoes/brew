@@ -29,7 +29,8 @@ Some parts did run for real, outside a VM:
 - FUXA can write to the brewhouse PLC over OPC UA.
 - Wazuh takes the `admin` password from `secrets.json`.
 - The drops of the firewalls reach Wazuh. The script that turns the logging of the routers on
-  never ran on VyOS. Run `cat /tmp/cm-vyos-config.done` on a router:
+  never ran on VyOS. Run `cat /tmp/cm-vyos-config.done` on the console of a router
+  ([the login](get-started/connect.md#console-logins)):
     - An empty file means VyOS took and committed every step.
     - A file with text lists the steps that failed.
     - No file means the commit failed, or the script didn't run.
@@ -50,3 +51,12 @@ Some parts did run for real, outside a VM:
 - **Only one variant runs at a time**, since the variants share VLAN numbers.
 - **The simulation ends after 7 days** (24 hours in `ci`). Stop and start the experiment for a
   longer exercise.
+
+## The multi-site parts
+
+[The multi-site fleet](multisite/index.md) isn't something you can start yet. What hasn't run is
+on its own pages: [for the sites](multisite/sites.md#what-hasnt-run) and
+[for the WAN](multisite/wan.md#what-isnt-proven-on-vms). One limit stays when they do run:
+
+- **The account `sensor` can sign in to Malcolm's web pages.** The sensors of the sites use it
+  to send their records, and the basic authentication of Malcolm has no roles.

@@ -133,6 +133,13 @@ guide. The rules that matter most:
   code that cites "DESIGN.md" with a section number means `legacy/DESIGN.md`,
   and `docs/development/design-map.md` says which page has that section now.
   The pages in `docs/archive/` keep their original words too.
+- **The plan of the fleet keeps its own wording.** `docs/multisite/PLANS.md` and
+  `docs/multisite/REGIONS.md` are working documents of the multi-site variant. They
+  are pages of the site, but the voice of the site does not apply to them, and the
+  fact check skips them, because they name hosts and services that are not built. So
+  check each fact in them yourself. Do not rewrite them, and do not renumber their
+  sections: a comment that cites "PLANS.md 4.6" means `docs/multisite/PLANS.md`. The
+  other pages in `docs/multisite/` follow all the rules here.
 - A feature on an open pull request has its page in
   `docs/development/unmerged/`. When its pull request merges, move the page to
   the section where it belongs.

@@ -25,6 +25,12 @@ refuses the second one. A stopped experiment of a different variant can stay aro
 The rest of this guide uses tabs for commands that differ between variants. Pick yours once
 and every page follows.
 
+## A fourth size that doesn't start yet
+
+`fleet` is planned: four breweries and a head office on a cluster of three nodes, joined by a VPN
+over a mock internet. **You can't start it.** Parts of it exist, and you can run or check some of
+them today. [The multi-site fleet](../multisite/index.md) has what they are.
+
 ## What the host needs
 
 === "ci"
