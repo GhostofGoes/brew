@@ -97,13 +97,14 @@ def lines(panel: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def test_the_plant_dashboard_draws_each_fermenter_in_a_series_color(
     ctx: Context,
 ) -> None:
+    ctx.sources = Sources(ROOT, "full")  # ci has no packaging line, and no historian
     ctx.hosts["historian"] = md(HistorianHost, {"type": "historian"})
     dash = render.grafana_dashboard(ctx)
     temps, extract, packtags = dash["panels"]
     got = lines(temps)
     assert len(got) == 8  # side and cone of four fermenters
     for i, fv in enumerate(render.FERMENTERS):
-        side, cone = got[rf"\.{fv}\.TT01\.PV"], got[rf"\.{fv}\.TT02\.PV"]
+        side, cone = got[rf"/\.{fv}\.TT01\.PV/"], got[rf"/\.{fv}\.TT02\.PV/"]
         assert side["color"] == cone["color"] == SERIES[i]  # one color per fermenter
         assert not side["dashed"]
         assert cone["dashed"]
@@ -135,7 +136,10 @@ def test_the_ground_truth_dashboard_colors_each_federate(ctx: Context) -> None:
     ]
     assert events["type"] == "logs"
     assert "fieldConfig" not in events
-    # the dashboard the cm-sim image used to carry, query for query
+    # An event is a document with an `event` object, from any federate, and does
+    # not count as one of the periodic documents that show a federate is alive.
+    assert events["targets"][0]["query"] == "_exists_:event.id"
+    assert docs["targets"][0]["query"] == "NOT _exists_:event.id"
     assert docs["targets"][0]["bucketAggs"][0] == {
         "id": "2",
         "type": "terms",

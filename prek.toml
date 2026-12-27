@@ -3,9 +3,16 @@
 # Run manually: prek run --all-files
 #:schema https://www.schemastore.org/prek.json
 
-update.cooldown_days = 30
-minimum_prek_version = "0.5.10"
+# The waiting time of .github/CONTRIBUTING.md (Updating Dependencies), which also has
+# the exceptions.
+update.cooldown_days = 21
+minimum_prek_version = "0.5.11"
 default_language_version.python = "3.12"
+# `prek install` registers only pre-commit without this, and the check of the
+# commit message (conventional-pre-commit) would never run.
+default_install_hook_types = ["pre-commit", "commit-msg"]
+# Without this, every hook that sets no stage also runs on the commit message file.
+default_stages = ["pre-commit"]
 
 # This repository contains the CherryMountain Brewery range: phenix configs,
 # shell/Python injects, the simulation, tools, documentation, and generated
@@ -24,11 +31,12 @@ fix-whitespace = 1
 fix-eof = 2
 fix-actions = 3
 check = 4
+browser = 5
 
 # Lint GitHub Actions workflows for security issues.
 [[repos]]
 repo = "https://github.com/zizmorcore/zizmor-pre-commit"
-rev = "v1.30.1"
+rev = "v1.33.1"
 
 [[repos.hooks]]
 id = "zizmor"
@@ -52,7 +60,11 @@ args = [
 exclude = { glob = [
     "**/*.DSS",
     "**/*.dss",
+    "sim/tests/beerjson-*.json",
     "viz/cherrymountain_viz/web/vendor/**",
+    # A spike's recorded result is program output: it holds router output that
+    # the harness cuts at a fixed length, so a cut word is not a misspelling.
+    "spikes/**/evidence/**/result.json",
 ] }
 priority = "check"
 
@@ -84,6 +96,18 @@ args = [
 exclude = '^(spikes|tests)/'
 priority = "check"
 
+# Python lint of the packages that have a ruff configuration in their
+# pyproject.toml. ruff takes the settings from there, so `files` names those
+# packages: a file outside them would get ruff's defaults.
+[[repos]]
+repo = "https://github.com/astral-sh/ruff-pre-commit"
+rev = "v0.17.6"
+
+[[repos.hooks]]
+id = "ruff-check"
+files = '^(apps|sim|viz|tools/netcheck|tools/wangen|topology/tools/plantgen)/'
+priority = "check"
+
 # Validate YAML style and structure.
 [[repos]]
 repo = "https://github.com/adrienverge/yamllint.git"
@@ -108,13 +132,13 @@ args = [
     "--strict",
     "--config-file=.yamllint-block-style.yml",
 ]
-files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|images/.+\.ya?ml|topology/plant/generated/[^/]+/phenix/.+\.ya?ml)$'
+files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/.+\.ya?ml|images/.+\.ya?ml|topology/plant/generated/(fleet/)?[^/]+/phenix/.+\.ya?ml)$'
 priority = "check"
 
 # Enforce conventional commit messages.
 [[repos]]
 repo = "https://github.com/compilerla/conventional-pre-commit"
-rev = "v4.4.0"
+rev = "v4.5.0"
 
 [[repos.hooks]]
 id = "conventional-pre-commit"
@@ -138,10 +162,11 @@ priority = "check"
 # `--base-uri` makes the `$ref`s to defs.schema.json resolve at the same commit:
 # the schemas' `$id` points at `main`, which would otherwise pull defs from main.
 # To update, change the commit in every URL below, run `prek run --all-files`,
-# and fix what the newer schemas report.
+# and fix what the newer schemas report. The commit follows the phenix that the
+# range runs on, and a sceptre-* repository has no waiting time.
 [[repos]]
 repo = "https://github.com/python-jsonschema/check-jsonschema"
-rev = "0.38.0"
+rev = "0.40.0"
 
 [[repos.hooks]]
 id = "check-jsonschema"
@@ -149,9 +174,9 @@ alias = "phenix-schema-topology"
 name = "phenix schema: Topology"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/topology.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/topology.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/",
 ]
 files = '^topology/phenix-configs/topology[^/]*\.ya?ml$'
 priority = "check"
@@ -162,9 +187,9 @@ alias = "phenix-schema-scenario"
 name = "phenix schema: Scenario"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/scenario.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/scenario.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/",
 ]
 files = '^topology/phenix-configs/scenario[^/]*\.ya?ml$'
 priority = "check"
@@ -175,9 +200,9 @@ alias = "phenix-schema-workflow"
 name = "phenix schema: Workflow"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/workflow.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/workflow.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/",
 ]
 files = '^topology/\.?phenix[^/]*\.ya?ml$'
 priority = "check"
@@ -188,9 +213,9 @@ alias = "phenix-schema-image"
 name = "phenix schema: Image"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/image.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/image.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/",
 ]
 files = '^images/[^/]+\.ya?ml$'
 priority = "check"
@@ -204,24 +229,25 @@ alias = "phenix-schema-other"
 name = "phenix schema: other kinds"
 args = [
     "--schemafile",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/phenix.schema.json",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/phenix.schema.json",
     "--base-uri",
-    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/6cc94b233e03c7a3979188ffcd0f33316957e0a8/schemas/",
+    "https://raw.githubusercontent.com/sandialabs/sceptre-phenix/5667edf8ff2a599cbdb80fc332ba1aaba309c3c4/schemas/",
 ]
 files = '^topology/phenix-configs/.+\.ya?ml$'
 exclude = '^topology/phenix-configs/(topology|scenario)[^/]*\.ya?ml$'
 priority = "check"
 
 # Dockerfiles: hadolint's official hook runs the hadolint image, so it needs
-# Docker locally and on the CI runner. The entry pins the image tag; the hook
-# default is the moving `latest`.
+# Docker locally and on the CI runner. The entry pins the image by digest; the
+# hook default is the moving `latest`. `prek update` changes only `rev`, so
+# change the entry by hand with it.
 [[repos]]
 repo = "https://github.com/hadolint/hadolint"
-rev = "v2.14.0"
+rev = "v2.15.1"
 
 [[repos.hooks]]
 id = "hadolint-docker"
-entry = "ghcr.io/hadolint/hadolint:v2.14.0 hadolint"
+entry = "ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d hadolint"
 exclude = '^spikes/'
 priority = "check"
 
@@ -241,6 +267,42 @@ priority = "check"
 repo = "local"
 
 [[repos.hooks]]
+# Types of all Python in the repository but the spikes; the settings are in ty.toml.
+# Astral's own hook (ty-pre-commit) installs the packages of one project each time it
+# runs. Here there are several projects, and only prek installs. So the packages that
+# the code imports are listed, at the versions of the test hooks; ty.toml names those
+# that are left out. A change of one file, or its removal, can make another file wrong,
+# so ty checks everything on every commit (a second or two).
+id = "ty"
+name = "ty (Python types)"
+language = "python"
+entry = "ty check --no-progress"
+additional_dependencies = [
+    "ty==1.1.0",
+    "bacpypes3==0.1.1",
+    "cryptography==51.0.1",
+    "helics==3.6.1",
+    "jsonschema==4.26.0",
+    "Mako==1.4.3",
+    "opendssdirect.py==0.9.4",
+    "otsim @ https://github.com/patsec/ot-sim/archive/15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da.tar.gz#subdirectory=src/python",
+    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@fbbc31ad3e1843bfdcdd0a4b3e58d736e4153cd2#subdirectory=src/python",
+    "pydantic==2.14.4",
+    "pytest==9.2.0",
+    "pytest-mock==3.17.0",
+    "python-box==7.2.0",
+    "pyzmq==27.3.0",
+    "requests==2.34.2",
+    "scapy==2.8.0",
+    "simpy==4.1.2",
+    "types-PyYAML==6.0.12.20261122",
+    "websockets==17.4",
+]
+always_run = true
+pass_filenames = false
+priority = "check"
+
+[[repos.hooks]]
 # Shell embedded in phenix Image configs (spec.scripts). shellcheck comes from
 # shellcheck-py, so this needs nothing installed on the machine.
 id = "cm-image-shellcheck"
@@ -248,7 +310,7 @@ name = "shellcheck (shell embedded in phenix images)"
 language = "python"
 entry = "python tools/lint/check_image_shell.py"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
     "shellcheck-py==0.11.0.1",
 ]
@@ -266,7 +328,7 @@ language = "python"
 entry = "python tools/lint/check_units.py"
 verbose = true
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
 ]
 files = '^(.*\.service|images/[^/]+\.ya?ml)$'
@@ -283,42 +345,47 @@ name = "netcheck (cherrymountain IP plan and conduits)"
 language = "python"
 entry = "python tools/netcheck/run_netcheck.py -q"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
 ]
-files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/|topology/phenix-injects/|tools/netcheck/)'
+files = '^(topology/phenix[^/]*\.ya?ml|topology/phenix-configs/|topology/phenix-injects/|tools/netcheck/|topology/tools/plantgen/plantgen/|tools/wangen/wangen/|topology/plant/(plant|sites)\.yaml$|topology/wan/wan\.yaml$)'
 pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
 # netcheck's own tests (they break the configs on purpose and expect the
-# findings), plus the tests of sync.py, the BBMD service, and the VyOS
-# post-boot script.
+# findings), plus the tests of sync.py, the BBMD service, the VyOS post-boot
+# script, the image configs, and the lint of the units they write.
 id = "cm-netcheck-tests"
+groups = ["test"]
 name = "pytest (netcheck, sync.py, BBMD service, VyOS script)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tools/netcheck/tests"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(tools/netcheck/|sync\.py$|brand/|topology/phenix-injects/(bbmd|vrouter|guacamole)/)'
+files = '^(tools/(netcheck|lint)/|prek\.toml$|tools/wangen/wangen/|images/cm-[^/]+\.yml$|\.devcontainer/Dockerfile$|tests/integration/(Dockerfile\.otsim|otsim-io\.patch)$|spikes/serial/build_otsim\.sh$|(sim|viz)/pyproject\.toml$|sync\.py$|brand/|plc/|sim/cherrymountain_sim/|viz/cherrymountain_viz/web/brand/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|phenix-injects/|plant/|wan/|fuxa/|recipes/|tools/plantgen/))'
 pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
-# The script that selects the images of a run of the Images workflow: the
-# rules for each event, the registry tags, and the comparison of two commits
-# in a small git repository.
+# The scripts of the workflows. The one that selects the images of a run of the Images
+# workflow: the rules for each event, the registry tags, and the comparison of two
+# commits in a small git repository. The one that compares the phenix defaults in the
+# image configs with phenix: its parser, on a small example. The plugin that makes a
+# skipped test fail in CI. And the rules of this file: which suite runs for which path,
+# and that the documents name every suite.
 id = "cm-ci-tests"
+groups = ["test"]
 name = "pytest (CI scripts)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tools/ci"
 additional_dependencies = [
     "pytest==9.2.0",
 ]
-files = '^(tools/ci/|\.github/workflows/images\.yml$|images/cm-[^/]+\.yml$)'
+files = '^(tools/ci/|prek\.toml$|ty\.toml$|README\.md$|USER_GUIDE\.md$|docs/DESIGN\.md$|topology/tools/plantgen/pyproject\.toml$|\.devcontainer/|\.github/|images/|tests/integration/|spikes/(ci|vyos-ipsec)/)'
 pass_filenames = false
 priority = "check"
 
@@ -327,6 +394,7 @@ priority = "check"
 # ci configs, the guard against an architecture name left behind, and the UEFI
 # patch of the image build.
 id = "cm-arm64-tests"
+groups = ["test"]
 name = "pytest (arm64 image converter)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tools/arm64"
@@ -342,45 +410,54 @@ priority = "check"
 # The ot-sim BACnet module of the BAS controllers against a real BACpypes3
 # client and real ZeroMQ sockets on loopback: reads that follow the message bus,
 # commands and relinquishing, refused writes, Who-Is, and a Who-Is that a BBMD
-# forwarded. bacpypes3 is the version the cm-otsim image installs.
+# forwarded. bacpypes3 is the version the cm-otsim image installs. The envelope of a
+# message is compared with ot-sim's own, from the commit that the image builds.
 id = "cm-bacnet-tests"
-name = "pytest (ot-sim BACnet module)"
+groups = ["test"]
+name = "pytest (ot-sim modules)"
 language = "python"
-entry = "python -m pytest -q -p no:cacheprovider tests/bacnet"
+entry = "python -m pytest -q -p no:cacheprovider tests/bacnet tests/otsim"
 additional_dependencies = [
-    "bacpypes3==0.0.110",
-    "pydantic==2.14.3",
+    "bacpypes3==0.1.1",
+    "helics==3.6.1",
+    "otsim @ https://github.com/patsec/ot-sim/archive/15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da.tar.gz#subdirectory=src/python",
+    "pydantic==2.14.4",
     "pytest==9.2.0",
     "pyzmq==27.3.0",
 ]
-files = '^(tests/bacnet/|topology/phenix-injects/otsim/)'
+files = '^(tests/(bacnet|otsim)/|topology/phenix-injects/(otsim|sim)/|images/cm-otsim\.yml$)'
 pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
 # The SOC and remote-access checks: the Wazuh decoders and rules against sample log
 # lines, the Suricata rules and the Zeek script against the topology's addresses (and
-# against Suricata itself where it is installed), and the scripts of the vendor path
-# (WireGuard watcher, Guacamole SQL, scripted session, EWS tool).
+# in Wazuh, Suricata, and Malcolm's Zeek where they are installed, as in CI), the scripts
+# of the vendor path (WireGuard watcher, Guacamole SQL, scripted session, EWS tool), the
+# Guacamole stack, and the scripts of the PLCs (the upload to OpenPLC and the restart after
+# a watchdog stop) and of the service hosts (container images, chrony, dnsmasq).
 id = "cm-soc-tests"
+groups = ["test"]
 name = "pytest (SOC and remote access)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tests/soc"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
     "pytest==9.2.0",
+    "scapy==2.8.0",
 ]
-files = '^(tests/soc/|topology/phenix-injects/(wazuh|malcolm|wireguard|guacamole|desktop|ews)/|topology/phenix-configs/topology-)'
+files = '^(tests/soc/|prek\.toml$|images/|apps/cherrymountain_apps/cherrymountain/|topology/((phenix-configs|phenix-injects|plant/(generated|soh))/|phenix[^/]*\.ya?ml$)|plc/plc-cellar/plc-cellar-plant\.st$|USER_GUIDE\.md$)'
 pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
 # The brand on the screens that cannot be booted here: the desktops' wallpaper script
 # against a stand-in xfconf-query, Grafana's image script on a tree laid out like the
-# 12.4.14 package, FUXA's page-title script, the Guacamole extension against the compose
+# 13.3.4 package, FUXA's page-title script, the Guacamole extension against the compose
 # pin, and what the topologies inject (see brand/README.md and each product's README).
 id = "cm-brand-tests"
+groups = ["test"]
 name = "pytest (brand on the screens)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider tests/brand"
@@ -388,7 +465,7 @@ additional_dependencies = [
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(brand/|tests/brand/|sync\.py$|topology/phenix-injects/(brand|desktop|grafana|fuxa|guacamole)/|topology/phenix-configs/topology-|images/cm-(desktop|ews)\.yml|viz/cherrymountain_viz/web/)'
+files = '^(brand/|tests/brand/|sync\.py$|topology/phenix-injects/(brand|desktop|ews|grafana|fuxa|guacamole)/|topology/phenix-configs/topology-|images/cm-(desktop|ews|guacamole|historian|sim)\.yml|viz/cherrymountain_viz/web/)'
 pass_filenames = false
 priority = "check"
 
@@ -396,39 +473,66 @@ priority = "check"
 # plantgen's tests: register gaps, the three address conventions, owners,
 # rationalized alarms (and their deadbands), and the generated app blocks.
 id = "cm-plantgen-tests"
+groups = ["test"]
 name = "pytest (plantgen)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider topology/tools/plantgen"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(topology/tools/plantgen/|topology/plant/)'
+files = '^(README\.md$|docs/DESIGN\.md$|topology/tools/plantgen/|topology/plant/|topology/phenix[^/]*\.ya?ml$|topology/phenix-configs/|topology/recipes/|topology/fuxa/|topology/phenix-injects/(bbmd|brand|docker|guacamole|malcolm|ot-svc|sensor|vrouter)/|topology/wan/wan\.yaml$|spikes/(site-profiles/profiles|multisite-stamp/stamp)\.py$|brand/|apps/cherrymountain_apps/cherrymountain/tests/fixtures/)'
+pass_filenames = false
+priority = "check"
+
+[[repos.hooks]]
+# wangen: the wan variant's phenix files from topology/wan/wan.yaml. The tests fail when
+# a committed file (topology-wan.yml, scenario-wan.yml, topology/phenix-wan.yml) is not
+# what wan.yaml gives, and when wan.yaml or a router's configuration list
+# differs from the model and the lists that the wan-bgp spike ran on VyOS. They also run
+# the driver of that spike's VyOS job as far as it goes without a VM (test_spike.py).
+id = "cm-wangen-tests"
+groups = ["test"]
+name = "pytest (wangen, and its generated files are current)"
+language = "python"
+entry = "python -m pytest -q -p no:cacheprovider tools/wangen"
+additional_dependencies = [
+    "pydantic==2.14.4",
+    "pyyaml==6.0.3",
+    "pytest==9.2.0",
+]
+files = '^(tools/wangen/|topology/wan/|topology/phenix-configs/((topology|scenario)-wan|scenario-site-fc)\.yml$|topology/phenix-wan\.yml$|topology/tools/plantgen/plantgen/wgkeys\.py$|spikes/(ci/vmlab\.py$|wan-bgp/([^/]+\.py$|patches/|vyos-sketch/))|\.github/workflows/spikes\.yml$)'
 pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
 # The simulation models against hand calculations and published values, the
-# federates, the event API, and the offline federation (DESIGN.md 9.6). HELICS
-# itself is not needed: the tests run the federates without a broker. The tests
-# that run a PLC program as built (plc-power, and plc-brewhouse with the FUXA batch
-# engine in the loop) need Node, a built strucpp checkout, and g++ (the ones
-# plc/common/build_zip.sh uses) and skip without them.
+# federates, the event API, and the offline federation (DESIGN.md 9.6), and the
+# federates under a real broker (test_helics.py; keep `helics` at the
+# HELICS_VERSION of images/cm-sim.yml). The tests that run a PLC program as
+# built, and the check that the committed program ZIPs are what build_zip.sh
+# builds, need Node 22, a built strucpp checkout (plc/common/build_zip.sh
+# --toolchain), and g++, and skip without them. In CI a skipped test fails
+# (tools/ci/no_skips.py). jsonschema validates the recipe against the BeerJSON schema.
 id = "cm-sim-tests"
+groups = ["test"]
 name = "pytest (cherrymountain_sim)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider sim"
 additional_dependencies = [
-    "pydantic==2.14.3",
-    "simpy==4.1.1",
-    "opendssdirect.py==0.8.4",
-    "scipy==1.16.3",
+    "pydantic==2.14.4",
+    "simpy==4.1.2",
+    "opendssdirect.py==0.9.4",
+    "scipy==1.18.1",
     "packmlpy==1.0.0",
     "ht==1.2.0",
+    "helics==3.6.1",
+    "jsonschema==4.26.0",
+    "pyyaml==6.0.3",
     "pytest==9.2.0",
 ]
-files = '^(sim/|topology/plant/generated/|plc/|topology/fuxa/)'
+files = '^(sim/|topology/plant/(plant\.yaml$|generated/)|topology/recipes/|plc/|topology/fuxa/|topology/phenix-injects/(openplc|brand|sim)/|topology/phenix-configs/scenario-full\.yml$)'
 pass_filenames = false
 priority = "check"
 
@@ -436,42 +540,67 @@ priority = "check"
 # cm-viz, the white cell's 3D view: frames from snapshots, the server and its
 # read-only WebSocket, the sim-ctl source against the event API, and the
 # offline harness's scenarios. The headless-browser test is marked `browser`
-# and runs separately (viz/README.md).
+# and is the next hook.
 id = "cm-viz-tests"
+groups = ["test"]
 name = "pytest (cm-viz)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider viz"
 additional_dependencies = [
-    "pydantic==2.14.3",
-    "websockets==15.0.1",
-    "simpy==4.1.1",
-    "opendssdirect.py==0.8.4",
+    "pydantic==2.14.4",
+    "websockets==17.4",
+    "simpy==4.1.2",
+    "opendssdirect.py==0.9.4",
     "pytest==9.2.0",
 ]
-files = '^(viz/|sim/|brand/|topology/plant/generated/)'
+files = '^(viz/|sim/|brand/|topology/plant/generated/|topology/recipes/)'
 pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
-# The cherrymountain phenix app and the plantevent SCORCH component. They need
+# The pages of cm-viz in headless Chromium. Node.js, Playwright, and the browser come
+# from the dev container; without them the test skips, and CI makes a skip a failure.
+# It has a group for a CI job of its own, and a level of its own because Chromium draws
+# WebGL on the CPU: next to the suites that compile programs, it would wait for them.
+id = "cm-viz-browser-tests"
+groups = ["browser"]
+name = "pytest (cm-viz in a browser)"
+language = "python"
+entry = "python -m pytest -q -p no:cacheprovider viz -m browser"
+additional_dependencies = [
+    "pydantic==2.14.4",
+    "websockets==17.4",
+    "simpy==4.1.2",
+    "opendssdirect.py==0.9.4",
+    "pytest==9.2.0",
+]
+files = '^(viz/|sim/cherrymountain_sim/|topology/plant/generated/|topology/recipes/|\.devcontainer/Dockerfile$)'
+pass_filenames = false
+priority = "browser"
+
+[[repos.hooks]]
+# The cherrymountain phenix app and its SCORCH component. They need
 # phenix-apps, which is not on PyPI: it comes from the fork the range runs on
 # (DESIGN.md 16), pinned by commit. The tests read plant.yaml, plantgen, the
 # FUXA builder, and the program ZIPs (Git LFS) from this repository.
 id = "cm-app-tests"
-name = "pytest (cherrymountain app, plantevent)"
+groups = ["test"]
+name = "pytest (cherrymountain app, SCORCH component)"
 language = "python"
-entry = "python -m pytest -q -p no:cacheprovider apps"
+entry = "python -m pytest -q -p no:cacheprovider apps tests/integration"
 additional_dependencies = [
-    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@771e8d87a64770265862468664a1368dcfcbb99d#subdirectory=src/python",
-    "Mako==1.3.10",
-    "pydantic==2.14.3",
+    "phenix-apps @ git+https://github.com/GhostofGoes/sceptre-phenix-apps@fbbc31ad3e1843bfdcdd0a4b3e58d736e4153cd2#subdirectory=src/python",
+    "Mako==1.4.3",
+    "pydantic==2.14.4",
     "python-box==7.2.0",
     "pyyaml==6.0.3",
-    "requests==2.32.5",
+    "requests==2.34.2",
     "pytest==9.2.0",
-    "pytest-mock==3.15.1",
+    "pytest-mock==3.17.0",
+    # The app's test_sensors.py reads the certificates that the app makes.
+    "cryptography==51.0.1",
 ]
-files = '^(apps/|topology/plant/|topology/tools/plantgen/|topology/fuxa/|topology/recipes/|plc/|brand/|images/cm-sim\.yml|topology/phenix-injects/(openplc|otsim|fuxa|brand|grafana)/|topology/phenix-configs/)'
+files = '^(apps/|topology/(phenix[^/]*\.ya?ml$|phenix-configs/|phenix-injects/|plant/|wan/|fuxa/|recipes/|tools/plantgen/)|plc/|brand/|images/cm-(openplc|sim)\.yml|sim/cherrymountain_sim/|prek\.toml$|USER_GUIDE\.md$|tests/integration/)'
 pass_filenames = false
 priority = "check"
 
@@ -484,7 +613,7 @@ name = "FUXA projects are current (build_project.py --all --check)"
 language = "python"
 entry = "python topology/fuxa/build_project.py --all --check"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
 ]
 files = '^(topology/fuxa/|topology/plant/|topology/recipes/|brand/|topology/phenix-injects/brand/)'
 pass_filenames = false
@@ -494,19 +623,20 @@ priority = "check"
 # The brewhouse batch engine (topology/fuxa/batch_engine.js, the script of the scada-fuxa
 # projects), run under Node against a stub of FUXA's script API and a simulator
 # of plc-brewhouse's handshake and the cellar's status, plus the builder's tests
-# for the Batch view, its tags, and its alarms. Node 18 or newer must be on PATH:
-# the CI runners have it, and with CI set a missing Node fails the tests instead of
+# for the Batch view, its tags, and its alarms. Node 22 must be on PATH (the dev
+# container has it), and with CI set a missing Node fails the tests instead of
 # skipping them. The check that the simulator follows the compiled program also
 # needs strucpp and g++, and skips without them.
 id = "cm-fuxa-batch-tests"
+groups = ["test"]
 name = "pytest (FUXA batch engine)"
 language = "python"
 entry = "python -m pytest -q -p no:cacheprovider topology/fuxa"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pytest==9.2.0",
 ]
-files = '^(topology/fuxa/|topology/recipes/|brand/|topology/phenix-injects/brand/|topology/plant/generated/|plc/plc-brewhouse/|sim/tests/st_engine\.py)'
+files = '^(topology/fuxa/|topology/recipes/|brand/|topology/phenix-injects/brand/|topology/plant/generated/|plc/(common|plc-brewhouse|plc-power)/|sim/)'
 pass_filenames = false
 priority = "check"
 
@@ -520,11 +650,27 @@ name = "sync.py --check (generated blocks and copies)"
 language = "python"
 entry = "python sync.py --check"
 additional_dependencies = [
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pyyaml==6.0.3",
 ]
-files = '^(sync\.py|topology/phenix-configs/scenario-[^/]*\.ya?ml|topology/plant/|topology/tools/plantgen/|plc/|topology/fuxa/|topology/recipes/|brand/|viz/cherrymountain_viz/web/brand/|topology/phenix-injects/(openplc|fuxa|brand|guacamole)/)'
+files = '^(sync\.py|topology/phenix-configs/(scenario-[^/]*|topology-(ci|site-[a-z]+))\.ya?ml|topology/plant/|topology/tools/plantgen/|tools/netcheck/|tools/wangen/wangen/|topology/wan/wan\.yaml$|plc/|topology/fuxa/|topology/recipes/|brand/|viz/cherrymountain_viz/web/brand/|topology/phenix-injects/(openplc|fuxa|brand|guacamole|sim|fleet|sensor)/)'
 pass_filenames = false
+priority = "check"
+
+[[repos.hooks]]
+# Mermaid blocks in Markdown parse (mermaid.parse() under jsdom, no browser).
+# This is a syntax check. It does not render, so it does not find a diagram
+# that parses and then draws badly on GitHub. prek installs the two packages
+# in the hook's own Node environment.
+id = "cm-mermaid"
+name = "mermaid (syntax of the blocks in Markdown)"
+language = "node"
+entry = "node tools/lint/check_mermaid.mjs"
+additional_dependencies = [
+    "jsdom@25.0.1",
+    "mermaid@11.17.2",
+]
+files = '\.md$'
 priority = "check"
 
 [[repos.hooks]]
@@ -565,7 +711,10 @@ id = "check-case-conflict"
 priority = "check"
 
 [[repos.hooks]]
+# Not on commit-msg: in a linked worktree the message file is outside the
+# checkout, and the hook refuses the ".." in its path.
 id = "check-illegal-windows-names"
+stages = ["pre-commit"]
 priority = "check"
 
 [[repos.hooks]]
@@ -608,7 +757,9 @@ priority = "check"
 
 [[repos.hooks]]
 id = "check-shebang-scripts-are-executable"
-exclude = '\.mako$'
+# The .boot files under a spike's evidence are VyOS boot scripts that a CI run
+# recorded. They are records, and nothing runs them from this repository.
+exclude = '(?:^spikes/.*/evidence/.*\.boot$|\.mako$)'
 priority = "check"
 
 [[repos.hooks]]

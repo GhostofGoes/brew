@@ -32,14 +32,11 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ANN", "PL"]
-ignore = ["PLR2004", "PLR0917", "PLR0914", "PLR1702", "PLR0904", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "ANN401"]
+ignore = ["E501", "PLR2004", "PLR0917", "PLR0914", "PLR1702", "PLR0904", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "ANN401"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["netcheck"]
 
 [tool.ruff.lint.per-file-ignores]
-# The node and conduit tables are one row per line, like the DESIGN.md tables.
-"netcheck/plan.py" = ["E501"]
-"netcheck/conduits.py" = ["E501"]
-# Finding messages are single f-strings.
-"netcheck/checks.py" = ["E501"]
+# A test imports late what it replaces or what not every machine has.
+"tests/*" = ["PLC0415"]

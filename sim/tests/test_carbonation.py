@@ -22,6 +22,24 @@ def test_design_values() -> None:
     assert zahm_nagel_volumes(34, zahm_nagel_psig(34, 2.6)) == pytest.approx(2.6)
 
 
+#: Volumes of CO2 at 5, 10, 15, and 20 psig in Zahm and Nagel's chart, as *Brewing
+#: Techniques* printed it (DESIGN.md §21.2). The chart ends near 3.2 volumes.
+CHART: dict[int, tuple[float, ...]] = {
+    32: (2.15, 2.70, 3.21),
+    34: (2.06, 2.58, 3.09),
+    36: (1.98, 2.47, 2.96),
+    38: (1.90, 2.38, 2.85),
+    40: (1.83, 2.30, 2.75, 3.19),
+    45: (1.66, 2.08, 2.51, 2.94),
+}
+
+
+@pytest.mark.parametrize("temp_f", CHART)
+def test_the_fit_reproduces_the_chart_it_is_named_after(temp_f: int) -> None:
+    for psig, volumes in zip((5, 10, 15, 20), CHART[temp_f], strict=False):
+        assert zahm_nagel_volumes(temp_f, psig) == pytest.approx(volumes, abs=0.04)
+
+
 @pytest.mark.parametrize("temp_f", [32, 34, 38, 42, 46, 50])
 @pytest.mark.parametrize("volumes", [2.0, 2.4, 2.6, 2.8, 3.0])
 def test_zahm_nagel_agrees_with_henry(temp_f: float, volumes: float) -> None:

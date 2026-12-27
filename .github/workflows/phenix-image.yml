@@ -1,0 +1,40 @@
+name: phenix image
+
+# Builds the phenix image with the range's app (apps/Dockerfile) and runs the app's
+# configure and pre-start stages in it. Nothing is published: the range builds its own
+# image on the phenix fork (USER_GUIDE.md).
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/**
+      - tests/integration/phenix_image.sh
+      - .github/workflows/phenix-image.yml
+  pull_request:
+    paths:
+      - apps/**
+      - tests/integration/phenix_image.sh
+      - .github/workflows/phenix-image.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: phenix-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The app reads the OpenPLC program ZIPs, which are in Git LFS.
+          lfs: true
+      - name: Build the image and run the app in it
+        run: tests/integration/phenix_image.sh

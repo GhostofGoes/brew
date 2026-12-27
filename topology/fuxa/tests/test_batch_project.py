@@ -29,11 +29,58 @@ def test_scada_fuxa_gets_the_engine_script(scada: dict[str, Any]) -> None:
     assert script["name"] == "cmBatchEngine"
     assert re.fullmatch(r"[A-Za-z_$][\w$]*", script["name"])  # FUXA makes it a function name
     assert script["mode"] == "SERVER" and script["sync"] is False and script["parameters"] == []
-    # FUXA's scheduler (server/runtime/scripts/index.js) runs `interval` scripts every N s
-    assert script["scheduling"] == {"mode": "interval", "interval": 1}
+    # FUXA's scheduler (server/runtime/scripts/index.js isToRun) looks once a second and runs
+    # an `interval` script when more than N s have passed: N = 1 misses about every second look
+    assert script["scheduling"] == {"mode": "interval", "interval": 0.5}
     assert script["id"].startswith("s_")
     assert "__CFG__" not in script["code"] and "const CFG = {" in script["code"]
     assert script["code"].count("const CFG") == 1
+
+
+def test_only_an_administrator_can_run_the_script(scada: dict[str, Any]) -> None:
+    """FUXA lets a client with no session run a script that names no group, and read any
+    tag in its name (server/runtime/scripts/index.js isAuthorised)."""
+    for script in scada["scripts"]:
+        assert script["permission"] == 128  # UserGroups 'Administrator', client _models/user.ts
+        assert not script["permission"] & 2, "the operator account is in group 2"
+
+
+@pytest.mark.parametrize(("variant", "host"), [
+    ("full", "scada-fuxa"), ("full", "bas-fuxa"), ("lite", "scada-fuxa"), ("lite", "bas-fuxa"), ("ci", "scada-fuxa"),
+])
+def test_a_guest_sees_an_alarm_but_cannot_acknowledge_it(variant: str, host: str) -> None:
+    """server/runtime/index.js checkPermission: the low byte of an alarm's permission is
+    who may acknowledge it, the high byte who may see it, and an empty byte is anyone."""
+    project = build_project(variant, host)
+    assert project["alarms"]
+    for alarm in project["alarms"]:
+        permission: int = alarm["property"].get("permission", 0)
+        assert permission & 0xFF == 2, f"{alarm['name']}: the Operator group acknowledges"
+        assert permission >> 8 == 0, f"{alarm['name']}: everyone sees it"
+
+
+@pytest.mark.parametrize(("variant", "host"), [("full", "scada-fuxa"), ("full", "bas-fuxa"), ("ci", "scada-fuxa")])
+def test_every_device_has_its_connection_status_tag(variant: str, host: str) -> None:
+    """cm-fuxa-provision reads these to see that FUXA's runtime polls. FUXA fills a tag of
+    its own device that has sysType 1 and a device's id as memaddress
+    (server/runtime/devices/fuxaserver/index.js setConnectionStatus)."""
+    devices = build_project(variant, host)["devices"]
+    status = {t["memaddress"]: t for t in devices["0"]["tags"].values() if t.get("sysType") == 1}
+    assert set(status) == set(devices) - {"0"}
+    for device_id, tag in status.items():
+        assert tag["name"] == f"{devices[device_id]['name']} Connection Status"
+        assert tag["type"] == "number"
+        assert not tag["daq"]["restored"]  # an old status must not pass for a live one
+
+
+@pytest.mark.parametrize("variant", ["full", "lite", "ci"])
+def test_a_write_over_modbus_waits_for_the_poll(variant: str) -> None:
+    """OpenPLC's Modbus server loses one of two requests that arrive together. FUXA takes
+    turns only with this setting (server/runtime/devices/modbus/index.js socketMutex), and
+    the lock is per address."""
+    devices = [d["property"] for d in build_project(variant)["devices"].values() if d["type"] == "ModbusTCP"]
+    assert devices and all(d["socketReuse"] == "ReuseSerial" for d in devices)
+    assert len({d["address"] for d in devices}) == len(devices)
 
 
 def test_only_scada_fuxa_with_the_brewhouse_gets_it() -> None:
@@ -41,18 +88,23 @@ def test_only_scada_fuxa_with_the_brewhouse_gets_it() -> None:
     assert build_project("lite", "bas-fuxa")["scripts"] == []
     ci = build_project("ci")
     assert ci["scripts"] == []
-    assert {d["name"] for d in ci["devices"].values()} == {"plc-cellar"}
+    assert {d["name"] for d in ci["devices"].values()} == {"plc-cellar", "FUXA Server"}
 
 
 def test_the_script_config_names_only_tags_the_project_has(scada: dict[str, Any]) -> None:
-    config = json.loads(re.search(r"const CFG = (\{.*?\n\});", scada["scripts"][0]["code"], re.S).group(1))
+    found = re.search(r"const CFG = (\{.*?\n\});", scada["scripts"][0]["code"], re.S)
+    assert found is not None
+    config = json.loads(found[1])
     names = {t["name"] for t in all_tags(scada).values()}
     assert set(config["names"].values()) <= names
     assert len(set(config["names"].values())) == len(config["names"])  # one logical name each
     # the brewhouse and cellar tags it reads and writes are on the devices FUXA polls
     by_device = {d["name"]: {t["name"] for t in d["tags"].values()} for d in scada["devices"].values()}
     assert "BH.BATCH.XS01.STATE" in by_device["plc-brewhouse"]
-    assert {"CEL.FV101.DT01.PV", "CEL.ENTRY.XS01.LOCKED", "CEL.ENTRY.XS11.CIP_OK"} <= by_device["plc-cellar"]
+    assert {"CEL.FV101.DT01.PV", "CEL.ENTRY.XS01.LOCKED"} <= by_device["plc-cellar"]
+    # A fermenter that is being filled has no CIP permit, so an engine that asked for
+    # the permit would refuse the second brew of every double-brew day.
+    assert not [name for name in config["names"].values() if name.endswith(".CIP_OK")]
 
 
 def test_the_engine_tags_are_on_the_fuxa_server_device(scada: dict[str, Any]) -> None:
@@ -60,7 +112,7 @@ def test_the_engine_tags_are_on_the_fuxa_server_device(scada: dict[str, Any]) ->
     # server/runtime/devices/fuxaserver/index.js: type FuxaServer, id 0, tags number or string
     assert (server["id"], server["name"], server["type"]) == ("0", "FUXA Server", "FuxaServer")
     assert scada["server"]["id"] == "0"  # the top-level key stays, as the earlier projects had it
-    tags = server["tags"]
+    tags = {k: t for k, t in server["tags"].items() if "sysType" not in t}
     assert {t["name"] for t in tags.values()} == ENGINE_TAGS
     assert all(k == t["id"] for k, t in tags.items())
     assert {t["type"] for t in tags.values()} == {"number", "string"}
@@ -134,7 +186,7 @@ def test_other_hosts_get_no_batch_view() -> None:
     for variant, host in (("full", "bas-fuxa"), ("lite", "bas-fuxa"), ("ci", "scada-fuxa")):
         project = build_project(variant, host)
         assert all(v["name"] != "Batch" for v in project["hmi"]["views"])
-        assert "0" not in project["devices"]
+        assert not ENGINE_TAGS & {t["name"] for t in project["devices"]["0"]["tags"].values()}
 
 
 def test_the_recipe_gives_the_phase_parameters() -> None:

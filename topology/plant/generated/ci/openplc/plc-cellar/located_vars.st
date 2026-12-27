@@ -3,7 +3,7 @@
 (* RIO I/O is at %IX100.0 / %QX100.0 / %IW100 / %QW100 (v3 and v4 alike). *)
 (* PLC memory: bits from %QX0.0 (coils), words from %MW0 (holding register qw_count and up, see modbus_slave.json). *)
 VAR
-  CEL_CLK_KI01_PV AT %IW100 : UINT; (* Cellar simulation clock (compressed fermentation time), h, x10 *)
+  CEL_CLK_KI01_PV AT %IW100 : UINT; (* Cellar simulation clock (compressed fermentation time), h, x1 *)
   CEL_FV101_TT01_PV AT %IW101 : UINT; (* FV-101 side temperature, degF, x100 *)
   CEL_FV101_TT01_ALM_DEVIATION AT %QX0.0 : BOOL; (* FV-101 side temperature: deviation alarm (high) *)
   CEL_FV101_TT01_ALM_HIGH AT %QX0.1 : BOOL; (* FV-101 side temperature: high alarm (medium) *)

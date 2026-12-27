@@ -9,14 +9,37 @@ from the named scenario.
 from __future__ import annotations
 
 import ipaddress
+import pickle
+import shlex
+from functools import cache, lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 #: The topology directory (this file is tools/netcheck/netcheck/model.py).
 ROOT: Path = Path(__file__).resolve().parents[3] / "topology"
+
+
+#: libyaml's loader reads the scenarios several times faster than the pure Python
+#: one, and gives the same documents. A PyYAML built without libyaml has no
+#: CSafeLoader.
+YAML_LOADER: Any = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+# A run traces every host pair and service through every rule, which reads the
+# same few hundred addresses and networks millions of times. The objects are
+# immutable, so one of each is enough.
+@cache
+def ip4(address: str) -> ipaddress.IPv4Address:
+    return ipaddress.IPv4Address(address)
+
+
+@cache
+def net4(network: str) -> ipaddress.IPv4Network:
+    """The network of ``a.b.c.d/len``, which may name a host in it."""
+    return ipaddress.IPv4Network(network, strict=False)
 
 
 class LoadError(Exception):
@@ -38,7 +61,7 @@ class Iface(BaseModel):
 
     @property
     def network(self) -> ipaddress.IPv4Network:
-        return ipaddress.IPv4Network(f"{self.address}/{self.mask}", strict=False)
+        return net4(f"{self.address}/{self.mask}")
 
 
 class Route(BaseModel):
@@ -54,20 +77,28 @@ class Injection(BaseModel):
     permissions: str | None = None
 
 
+#: What a rule asks of one end of a flow.
+Match = dict[Literal["address", "port"], Any]
+
+
+# The vrouter app's settings forbid unknown keys. phenix drops a misspelled key
+# without a word, and a key that it does know but this model does not (`srcPort`,
+# `secret`) changes what the checks assume about the router.
 class Rule(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     id: int
     action: str
-    protocol: str = "tcp"
+    #: VyOS matches every protocol when a rule names none.
+    protocol: str | None = None
     description: str | None = None
     stateful: bool = False
-    source: dict[str, Any] | None = None
-    destination: dict[str, Any] | None = None
+    source: Match | None = None
+    destination: Match | None = None
 
 
 class Ruleset(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     name: str
     default: str
@@ -76,7 +107,7 @@ class Ruleset(BaseModel):
 
 
 class NatRule(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     interface: str
     srcAddr: str | None = None  # noqa: N815 - phenix field name
@@ -87,11 +118,15 @@ class NatRule(BaseModel):
 
 
 class IpsecTunnel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     local: str
     remote: str
 
 
 class IpsecSite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     local: str
     remote: str
     peer: str
@@ -99,13 +134,28 @@ class IpsecSite(BaseModel):
 
 
 class Emulator(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     name: str
     egress: list[str] = Field(default_factory=list)
     bandwidth: str | None = None
     delay: int | None = None
     loss: int | None = None
+
+
+class ForwardRule(BaseModel):
+    """One rule of the forward chain that lines of ``config`` make."""
+
+    id: int
+    action: str = ""
+    #: The interface that the packet comes in from. Empty: every interface.
+    interface: str = ""
+    #: The network group of the packet's source; ``!`` before the name turns
+    #: the match around. Empty: every source.
+    source_group: str = ""
+    jump_target: str = ""
+    #: The rest of the rule: words that this model does not know.
+    unknown: list[str] = Field(default_factory=list)
 
 
 class RouterConfig(BaseModel):
@@ -118,6 +168,99 @@ class RouterConfig(BaseModel):
     dnat: list[NatRule] = Field(default_factory=list)
     ipsec: list[IpsecSite] = Field(default_factory=list)
     emulators: list[Emulator] = Field(default_factory=list)
+    #: The tunnel interfaces that the lines of ``config`` make.
+    tunnels: list[str] = Field(default_factory=list)
+    #: Interface -> the ruleset that a line of ``config`` sends its packets to.
+    #: phenix writes such a rule for an interface of the topology (``acl``),
+    #: and ``config`` holds the rules of the interfaces that the topology lacks.
+    config_inbound: dict[str, str] = Field(default_factory=dict)
+    #: The name service that ``config`` starts on the router: the addresses that
+    #: it listens on, and the networks that it answers.
+    dns_listen: list[str] = Field(default_factory=list)
+    dns_allow: list[str] = Field(default_factory=list)
+    #: The names that the router knows from ``config``: name -> its address,
+    #: and short name -> the name that it stands for.
+    host_names: dict[str, str] = Field(default_factory=dict)
+    host_aliases: dict[str, str] = Field(default_factory=dict)
+    #: Number -> the rule of the forward chain that ``config`` makes, in order.
+    config_forward: dict[int, ForwardRule] = Field(default_factory=dict)
+    #: Network group -> its networks, from ``config``.
+    config_groups: dict[str, list[str]] = Field(default_factory=dict)
+    #: The other lines of ``config`` that change the firewall or the NAT.
+    #: Nothing here models them, so the check ``rulesets`` fails on each.
+    config_unknown: list[str] = Field(default_factory=list)
+
+
+#: The first number that phenix gives a rule of the forward chain.
+PHENIX_RULE: int = 1000
+#: The kinds of VyOS interface that carry a tunnel.
+TUNNEL_KINDS: frozenset[str] = frozenset({"vti", "wireguard"})
+
+
+def _config_lines(cfg: RouterConfig, lines: list[Any]) -> None:
+    """Read from the ``config`` list of a router what bears on the packets that
+    it forwards (the tunnel interfaces that it makes, its firewall, and its
+    NAT), and its name service.
+
+    A rule of the forward chain here has a number below ``PHENIX_RULE``. So it
+    comes before the rules that send a packet to a ruleset of the ``acl``
+    block, and an accept here opens the router whatever those rulesets say."""
+    for line in lines:
+        try:
+            words: list[str] = shlex.split(str(line))
+        except ValueError:
+            continue
+        match words:
+            case ["set", "interfaces", kind, name, _, *_] if kind in TUNNEL_KINDS:
+                if name not in cfg.tunnels:
+                    cfg.tunnels.append(name)
+            case ["set", "service", "dns", "forwarding", "listen-address", address]:
+                cfg.dns_listen.append(address)
+            case ["set", "service", "dns", "forwarding", "allow-from", network]:
+                cfg.dns_allow.append(network)
+            case ["set", "system", "static-host-mapping", "host-name", name, "inet", address]:
+                cfg.host_names[name] = address
+            case ["set", "system", "static-host-mapping", "host-name", name, "alias", alias]:
+                cfg.host_aliases[alias] = name
+            case ["set", "firewall", "ipv4", "forward", "filter", "rule", number, *rest]:
+                rule = cfg.config_forward.setdefault(int(number), ForwardRule(id=int(number)))
+                _forward_line(rule, rest)
+            case ["set", "firewall", "group", "network-group", name, "network", network]:
+                cfg.config_groups.setdefault(name, []).append(network)
+            case (
+                ["set", "firewall", "group", *_]
+                # What the router itself takes and sends, and the source address
+                # of what leaves: these open no path through the router.
+                | ["set", "firewall", "ipv4", "input" | "output", "filter", *_]
+                | ["set", "nat", "source", *_]
+            ):
+                pass
+            case ["set", "firewall", "ipv4", "name", name, *_] if name not in cfg.rulesets:
+                pass  # A new ruleset. It has no effect before a rule names it.
+            case [_, "firewall" | "nat", *_]:
+                cfg.config_unknown.append(str(line))
+    cfg.config_forward = dict(sorted(cfg.config_forward.items()))
+    for rule in cfg.config_forward.values():
+        if rule.action == "jump" and rule.interface and rule.jump_target:
+            # The first jump of an interface decides: its ruleset ends with a drop.
+            cfg.config_inbound.setdefault(rule.interface, rule.jump_target)
+
+
+def _forward_line(rule: ForwardRule, words: list[str]) -> None:
+    """Add to a rule of the forward chain what a line says after its number."""
+    match words:
+        case ["action", action]:
+            rule.action = action
+        case ["inbound-interface", "name", name] if not set("*!") & set(name):
+            rule.interface = name
+        case ["source", "group", "network-group", group]:
+            rule.source_group = group
+        case ["jump-target", name]:
+            rule.jump_target = name
+        case ["log"] | ["description", _]:
+            pass
+        case _:
+            rule.unknown.append(" ".join(words))
 
 
 class TNode(BaseModel):
@@ -152,7 +295,6 @@ class TNode(BaseModel):
             if i.name == name:
                 return i
         return None
-
 
 
 class App(BaseModel):
@@ -209,9 +351,18 @@ class Topology(BaseModel):
         return [n.hostname for n in self.nodes]
 
 
+@lru_cache(maxsize=128)
+def _parsed(text: str) -> bytes:
+    """The document of a YAML text, pickled: each reader gets a copy of its own,
+    in a small part of the time that the text takes to parse."""
+    return pickle.dumps(yaml.load(text, Loader=YAML_LOADER))
+
+
 def read_yaml(path: Path) -> dict[str, Any]:
+    """A YAML mapping. Each site and variant reads every config to find its own,
+    so a text that was read before is not parsed again."""
     try:
-        doc: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc: Any = pickle.loads(_parsed(path.read_text(encoding="utf-8")))
     except (OSError, yaml.YAMLError) as exc:
         raise LoadError(f"{path}: {exc}") from exc
     if not isinstance(doc, dict):
@@ -258,10 +409,10 @@ def _node(raw: dict[str, Any], source: str) -> TNode:
             routes=network.get("routes") or [],
             source_file=source,
         )
+        for rs in network.get("rulesets") or []:
+            node.router.rulesets[rs["name"]] = Ruleset(**rs)
     except (KeyError, ValueError) as exc:
         raise LoadError(f"{source}: bad node {general.get('hostname')!r}: {exc}") from exc
-    for rs in network.get("rulesets") or []:
-        node.router.rulesets[rs["name"]] = Ruleset(**rs)
     for i in node.interfaces:
         if i.ruleset_in:
             node.router.acl_inbound[i.name] = i.ruleset_in
@@ -337,16 +488,22 @@ def _router_config(node: TNode, scenario: Scenario | None) -> None:
             continue
         md: dict[str, Any] = host.get("metadata") or {}
         acl: dict[str, Any] = md.get("acl") or {}
-        for rs in acl.get("rulesets") or []:
-            node.router.rulesets[rs["name"]] = Ruleset(**rs)
-        # phenix: `egress` becomes the interface's inbound ruleset (traffic
-        # coming in on that NIC), `ingress` its outbound ruleset.
-        node.router.acl_inbound.update(acl.get("egress") or {})
-        node.router.acl_outbound.update(acl.get("ingress") or {})
-        node.router.snat = [NatRule(**r) for r in md.get("snat") or []]
-        node.router.dnat = [NatRule(**r) for r in md.get("dnat") or []]
-        node.router.ipsec = [IpsecSite(**s) for s in md.get("ipsec") or []]
-        node.router.emulators = [Emulator(**e) for e in md.get("emulators") or []]
+        try:
+            for rs in acl.get("rulesets") or []:
+                node.router.rulesets[rs["name"]] = Ruleset(**rs)
+            # phenix: `egress` becomes the interface's inbound ruleset (traffic
+            # coming in on that NIC), `ingress` its outbound ruleset.
+            node.router.acl_inbound.update(acl.get("egress") or {})
+            node.router.acl_outbound.update(acl.get("ingress") or {})
+            node.router.snat = [NatRule(**r) for r in md.get("snat") or []]
+            node.router.dnat = [NatRule(**r) for r in md.get("dnat") or []]
+            node.router.ipsec = [IpsecSite(**s) for s in md.get("ipsec") or []]
+            node.router.emulators = [Emulator(**e) for e in md.get("emulators") or []]
+            _config_lines(node.router, md.get("config") or [])
+        except (KeyError, ValueError) as exc:
+            raise LoadError(
+                f"{scenario.source_file}: bad vrouter settings of {node.hostname}: {exc}"
+            ) from exc
 
 
 class Variant(BaseModel):
@@ -365,12 +522,25 @@ WORKFLOW_FILES: dict[str, str] = {
 }
 
 
-def load_variant(variant: str, root: Path = ROOT) -> Variant:
-    configs: dict[tuple[str, str], tuple[Path, dict[str, Any]]] = _configs(root)
-    wf_path: Path = root / WORKFLOW_FILES[variant]
+def site_name(code: str) -> str:
+    """The name of a site's topology and of its scenario."""
+    return f"cherrymountain-site-{code}"
+
+
+def site_workflow_file(code: str) -> str:
+    """The workflow file of one site of the fleet alone."""
+    return f"phenix-site-{code}.yml"
+
+
+def load_site(code: str, root: Path = ROOT) -> Variant:
+    """One site of the fleet alone: its workflow, its topology file, and its scenario."""
+    return _load(code, root / site_workflow_file(code), root)
+
+
+def _load_workflow(wf_path: Path, root: Path) -> Workflow:
     raw: dict[str, Any] = read_yaml(wf_path)
     spec: dict[str, Any] = raw.get("spec") or {}
-    workflow: Workflow = Workflow(
+    return Workflow(
         topology=spec["topology"],
         scenario=spec.get("scenario"),
         vlans=spec.get("vlans") or {},
@@ -379,6 +549,15 @@ def load_variant(variant: str, root: Path = ROOT) -> Variant:
         auto=spec.get("auto") or {},
         source_file=wf_path.relative_to(root).as_posix(),
     )
+
+
+def load_variant(variant: str, root: Path = ROOT) -> Variant:
+    return _load(variant, root / WORKFLOW_FILES[variant], root)
+
+
+def _load(variant: str, wf_path: Path, root: Path) -> Variant:
+    configs: dict[tuple[str, str], tuple[Path, dict[str, Any]]] = _configs(root)
+    workflow: Workflow = _load_workflow(wf_path, root)
     topology: Topology = _load_topology(configs, workflow.topology, root)
     scenario: Scenario | None = (
         _load_scenario(configs, workflow.scenario, root) if workflow.scenario else None

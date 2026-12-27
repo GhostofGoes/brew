@@ -123,12 +123,13 @@ def test_metadata_refuses_a_wazuh_password_the_tool_would_refuse() -> None:
         assert bad not in error["msg"]
 
 
-def test_metadata_refuses_a_malcolm_password_it_cannot_hash() -> None:
+def test_metadata_refuses_a_malcolm_password_that_malcolm_refuses() -> None:
     assert (
         Secrets.model_validate({"malcolmPassword": "Okay~pass:1,x"}).malcolm_password
         is not None
     )
-    for bad in ("Short1", "-leading1A.xxxx", "A" * 73, "has space 123456"):
+    assert Secrets.model_validate({"malcolmPassword": "A" * 128}).malcolm_password
+    for bad in ("Short1", "-leading1A.xxxx", "A" * 129, "has space 123456"):
         with pytest.raises(ValidationError) as ex:
             Secrets.model_validate({"malcolmPassword": bad})
         (error,) = ex.value.errors()

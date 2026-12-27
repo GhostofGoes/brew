@@ -15,8 +15,8 @@ The model is the usual pop-action valve:
   grams of CO2 per second. An inflow larger than that (a failed regulator on a
   60 psig supply) keeps the head rising above the set pressure: overpressure.
 - **Reseat.** It closes once the head has fallen to the reseat pressure, the
-  set pressure less the blowdown (10 % of set, a typical value for a small
-  spring-loaded valve in gas service).
+  set pressure less the blowdown (10 % of set, or 1.5 psi). ASME Section VIII
+  allows up to 3 psi at this pressure (UG-131(c)(3), DESIGN.md §9.3).
 
 A valve that lifts and reseats within one step still reports that step as
 lifted (:attr:`ReliefValve.open`), so a short pop shows in the published

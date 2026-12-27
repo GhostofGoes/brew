@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -172,6 +175,56 @@ def test_a_removed_probe_is_caught(tree: Path) -> None:
     assert has(run(tree), "no testCustomReachability for utility-derms -> rtu-der")
 
 
+@pytest.mark.parametrize("key", ["hostServices", "hostProcesses", "hostCustomTests", "skipHosts"])
+def test_a_check_on_an_unknown_host_is_caught(tree: Path, key: str) -> None:
+    """phenix passes over it, and the State of Health stays green."""
+
+    def misspell(doc: dict[str, Any]) -> None:
+        md = next(a for a in doc["spec"]["apps"] if a["name"] == "soh")["metadata"]
+        if isinstance(md[key], list):
+            md[key].append("ot-svcc")
+        else:
+            md[key]["ot-svcc"] = md[key].pop("ot-svc")
+
+    edit_yaml(scenario(tree), misspell)
+    assert has(run(tree), f"{key}: unknown host ot-svcc")
+
+
+@pytest.mark.parametrize(
+    ("vlans", "said"),
+    [(plan.MIRRORED[1:], "does not copy OPS to"), ((*plan.MIRRORED, "CORP"), "CORP is not")],
+)
+def test_the_mirror_copies_the_monitored_vlans(tree: Path, vlans: tuple[str, ...], said: str) -> None:
+    """Malcolm is blind to a zone that is not in the list."""
+
+    def change(doc: dict[str, Any]) -> None:
+        app = next(a for a in doc["spec"]["apps"] if a["name"] == "mirror")
+        app["hosts"][0]["metadata"]["vlans"] = list(vlans)
+
+    edit_yaml(scenario(tree), change)
+    assert has(run(tree), said)
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        (lambda app: app.update(hosts=[]), "must copy to malcolm"),
+        (lambda app: app["hosts"][0].update(hostname="wazuh"), "must copy to malcolm"),
+        (lambda app: app["hosts"][0]["metadata"].update(interface="IF1"), "interface must be mirror"),
+        (lambda app: app["hosts"][0]["metadata"].pop("setupOVS"), "needs setupOVS"),
+    ],
+    ids=["no host", "another host", "another interface", "no OVS"],
+)
+def test_the_mirror_reaches_the_capture_interface(
+    tree: Path, change: Callable[[dict[str, Any]], Any], said: str
+) -> None:
+    def edit(doc: dict[str, Any]) -> None:
+        change(next(a for a in doc["spec"]["apps"] if a["name"] == "mirror"))
+
+    edit_yaml(scenario(tree), edit)
+    assert has(run(tree), said)
+
+
 def test_a_negative_test_for_an_open_path_is_caught(tree: Path) -> None:
     # hmi-brewhouse -> scada-fuxa:1881 is a conduit; claim it is blocked.
     def lie(doc: dict[str, Any]) -> None:
@@ -207,15 +260,187 @@ def test_a_wrong_ipsec_peer_is_caught(tree: Path) -> None:
     assert has(run(tree), "util-rtr", "IPsec remote")
 
 
+def test_each_wrong_setting_is_named(tree: Path) -> None:
+    """One run on a copy with many mistakes, each of which only its own check reports."""
+
+    def mistakes(doc: dict[str, Any]) -> None:
+        apps = {a["name"]: a for a in doc["spec"]["apps"]}
+        wireguard = {h["hostname"]: h["metadata"] for h in apps["wireguard"]["hosts"]}
+        wireguard["vendor-ws"]["peers"][0]["allowed_ips"] = "10.10.20.11/32, 10.20.0.0/16"
+        wireguard["dmz-vpn"]["peers"][0]["allowed_ips"] = "0.0.0.0/0"
+        for host in wireguard.values():
+            host["boot"] = False
+        vrouter_host(doc, "util-rtr")["ipsec"][0]["tunnels"][0]["remote"] = "10.20.0.0/16"
+        for router in ("isp-rtr", "util-rtr"):
+            vrouter_host(doc, router)["emulators"].pop()
+        ruleset(doc, "fw-ot", "FROM-DMZ")["rules"].pop(0)
+        blocked = [
+            t
+            for tests in apps["soh"]["metadata"]["hostCustomTests"].values()
+            for t in tests
+            if t["name"].startswith("blocked-")
+        ]
+        blocked[0]["testStdout"] = "ALLOWED"
+        blocked[1]["testScript"] = blocked[1]["testScript"].replace("/dev/tcp/10.", "/dev/tcp/11.")
+
+    def no_execute_bit(doc: dict[str, Any]) -> None:
+        for injection in node_of(doc, "fw-ot")["injections"]:
+            injection["permissions"] = "0644"
+
+    edit_yaml(scenario(tree), mistakes)
+    edit_yaml(tree / "phenix-configs" / "topology-core.yml", no_execute_bit)
+    found: list[str] = run(tree)
+    unnamed: list[str] = [
+        words
+        for words in (
+            "vendor-ws AllowedIPs must admit dmz-jump",  # not the OT networks
+            "dmz-vpn peer AllowedIPs must be the vendor tunnel address only",
+            "vendor-ws wireguard needs boot: true",
+            "dmz-vpn wireguard needs boot: true",
+            "IPsec tunnels must mirror",  # or DNP3 does not pass
+            "isp-rtr netem must cover eth0 and eth1",
+            "util-rtr netem must cover eth0 and eth1",
+            "fw-ot FROM-DMZ: the first rule must be the stateful accept",
+            "must expect DROPPED",  # a blocked-path test that passes on an open path
+            "does not connect to",  # or one that tries another address
+            "must be injected 0755 to run",
+        )
+        if not has(found, words)
+    ]
+    assert unnamed == []
+
+
+def test_a_rule_without_a_protocol_is_caught(tree: Path) -> None:
+    """phenix then writes the port without a protocol, and VyOS refuses the
+    whole firewall commit."""
+
+    def drop(doc: dict[str, Any]) -> None:
+        del ruleset(doc, "fw-ot", "FROM-OPS")["rules"][1]["protocol"]
+
+    edit_yaml(scenario(tree), drop)
+    assert has(run(tree), "fw-ot FROM-OPS rule", "protocol None is not tcp or udp")
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "key"),
+    [
+        ("fw-edge", ("dnat", 0), "srcPort"),
+        ("fw-edge", ("ipsec", 0), "secret"),
+        ("fw-edge", ("ipsec", 0, "tunnels", 0), "protocol"),
+        ("fw-ot", ("acl", "rulesets", 0), "defaultAction"),
+        ("fw-ot", ("acl", "rulesets", 0, "rules", 1), "dstPort"),
+        ("fw-ot", ("acl", "rulesets", 0, "rules", 1, "destination"), "ports"),
+        ("isp-rtr", ("emulators", 0), "jitter"),
+    ],
+)
+def test_an_unknown_vrouter_setting_is_caught(
+    tree: Path, host: str, path: tuple[str | int, ...], key: str
+) -> None:
+    """A misspelled key is lost in phenix, and one that phenix knows (a source
+    port on the DNAT rule, a secret on one IPsec peer) changes the router."""
+
+    def add(doc: dict[str, Any]) -> None:
+        at: Any = vrouter_host(doc, host)
+        for step in path:
+            at = at[step]
+        at[key] = 1
+
+    edit_yaml(scenario(tree), add)
+    assert has(run(tree), "[full/load]", f"bad vrouter settings of {host}", key)
+
+
+def test_an_ntp_reply_without_a_route_is_caught(tree: Path) -> None:
+    def no_route(doc: dict[str, Any]) -> None:
+        del node_of(doc, "inet-traffic")["network"]["routes"]
+
+    edit_yaml(tree / "phenix-configs" / "topology-core.yml", no_route)
+    assert has(run(tree), "ntp: the reply of inet-traffic does not reach utility-derms", "isp-rtr")
+
+
+def test_an_ntp_source_behind_a_firewall_is_caught(tree: Path) -> None:
+    def wrong_source(doc: dict[str, Any]) -> None:
+        app = next(a for a in doc["spec"]["apps"] if a["name"] == "ntp")
+        host = next(h for h in app["hosts"] if h["hostname"] == "corp-ws")
+        host["metadata"]["source"] = {"hostname": "ot-svc", "interface": "IF0"}
+
+    edit_yaml(scenario(tree), wrong_source)
+    assert has(run(tree), "ntp: corp-ws cannot reach ot-svc", "FROM-CORP")
+
+
+def test_a_probe_with_the_packet_of_another_protocol_is_caught(tree: Path) -> None:
+    def swap(doc: dict[str, Any]) -> None:
+        app = next(a for a in doc["spec"]["apps"] if a["name"] == "soh")
+        udp = [t for t in app["metadata"]["testCustomReachability"] if t["proto"] == "udp"]
+        ntp = next(t for t in udp if t["port"] == 123)
+        next(t for t in udp if t["port"] == 53)["udpPacketBase64"] = ntp["udpPacketBase64"]
+
+    edit_yaml(scenario(tree), swap)
+    assert has(run(tree), "'udp', 53", "udpPacketBase64 is not the packet of its conduit")
+
+
+@pytest.mark.parametrize("variant", ["full", "lite"])
+@pytest.mark.parametrize(("leap", "passes"), [("Normal", True), ("Not synchronised", False)])
+def test_the_chrony_check_needs_a_synchronized_clock(
+    repo: Path, tmp_path: Path, variant: str, leap: str, passes: bool
+) -> None:
+    """chronyc prints the `Leap status` label in every state."""
+    chronyc: Path = tmp_path / "chronyc"
+    chronyc.write_text(f"#!/bin/sh\necho 'Stratum         : 10'\necho 'Leap status     : {leap}'\n")
+    chronyc.chmod(0o755)
+    doc: dict[str, Any] = m.read_yaml(scenario(repo / "topology", variant))
+    soh = next(a for a in doc["spec"]["apps"] if a["name"] == "soh")["metadata"]
+    test = next(t for t in soh["hostCustomTests"]["ot-svc"] if t["name"] == "chrony-serving")
+    out: str = subprocess.run(
+        ["bash", "-c", test["testScript"]],
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+    assert (test["testStdout"] in out) is passes
+
+
 def test_a_stale_dns_zone_is_caught(tree: Path) -> None:
     hosts: Path = tree / "phenix-injects" / "ot-svc" / "plant.hosts"
     hosts.write_text(hosts.read_text().replace("10.20.30.12 ews", "10.20.30.99 ews"))
     assert has(run(tree), "plant.hosts", "ews")
 
 
+def test_a_mgmt_host_in_the_dns_zone_is_caught(tree: Path) -> None:
+    """Every plant zone can ask ot-svc, and MGMT is the simulation's back-plane."""
+    hosts: Path = tree / "phenix-injects" / "ot-svc" / "plant.hosts"
+    hosts.write_text(hosts.read_text() + "172.16.10.1 sim-ctl\n")
+    assert has(run(tree), "plant.hosts", "sim-ctl", "MGMT")
+
+
+def test_a_bad_address_in_the_dns_zone_is_a_finding(tree: Path) -> None:
+    """netcheck names the line instead of stopping there."""
+    hosts: Path = tree / "phenix-injects" / "ot-svc" / "plant.hosts"
+    hosts.write_text(hosts.read_text() + "10.20.30.313 spare\n")
+    assert has(run(tree), "plant.hosts", "spare", "10.20.30.313")
+
+
 def test_a_missing_inject_is_caught(tree: Path) -> None:
     (tree / "phenix-injects" / "bbmd" / "cm_bbmd.py").unlink()
     assert has(run(tree), "missing phenix-injects/bbmd/cm_bbmd.py")
+
+
+def test_two_injections_with_one_destination_are_caught(tree: Path) -> None:
+    def collide(doc: dict[str, Any]) -> None:
+        injections = node_of(doc, "bas-bbmd")["injections"]
+        injections[1]["dst"] = injections[0]["dst"]
+
+    edit_yaml(tree / "phenix-configs" / "topology-core.yml", collide)
+    assert has(run(tree), "bas-bbmd: two injections write /etc/default/cm-bbmd")
+
+
+@pytest.mark.parametrize("mode", ["0000", "0200", "rw-r--r--"])
+def test_an_injection_that_its_owner_cannot_read_is_caught(tree: Path, mode: str) -> None:
+    def lock(doc: dict[str, Any]) -> None:
+        node_of(doc, "bas-bbmd")["injections"][0]["permissions"] = mode
+
+    edit_yaml(tree / "phenix-configs" / "topology-core.yml", lock)
+    assert has(run(tree), "bas-bbmd: /etc/default/cm-bbmd has mode", mode)
 
 
 def test_lite_checks_run_without_the_soc(tree: Path) -> None:
@@ -303,9 +528,7 @@ def test_wazuh_agents_are_the_hosts_with_a_conduit_to_the_manager(repo: Path) ->
     conduit, plus the hosts that share its SOC VLAN and have an agent in their
     image (the range's own cm-* images; soc-purple's upstream Kali image has
     none). bas-bbmd has no conduit and is not an agent."""
-    import yaml
-
-    doc: dict[str, Any] = yaml.safe_load((repo / "topology" / "plant" / "plant.yaml").read_text())
+    doc: dict[str, Any] = m.read_yaml(repo / "topology" / "plant" / "plant.yaml")
     agents: set[str] = set(doc["variants"]["full"]["app"]["wazuh"]["agents"])
     reach: set[str] = {
         src
@@ -319,3 +542,33 @@ def test_wazuh_agents_are_the_hosts_with_a_conduit_to_the_manager(repo: Path) ->
     assert "soc-purple" not in soc and plan.NODE_BY_NAME["soc-purple"].image == "kali-purple.qc2"
     assert agents == (reach | soc) - {"wazuh"}
     assert "bas-bbmd" not in agents
+
+
+# --- reading the configs ---------------------------------------------------------
+
+
+def test_a_reader_of_a_config_gets_its_own_document_and_sees_an_edit(tmp_path: Path) -> None:
+    path: Path = tmp_path / "topology.yml"
+    path.write_text("spec: {nodes: [a]}\n")
+    m.read_yaml(path)["spec"]["nodes"].append("b")
+    assert m.read_yaml(path) == {"spec": {"nodes": ["a"]}}
+    path.write_text("spec: {nodes: [c]}\n")
+    assert m.read_yaml(path) == {"spec": {"nodes": ["c"]}}
+
+
+def test_a_second_variant_parses_no_config_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every load goes through all the configs, which are more with each site of the fleet."""
+    parsed: list[str] = []
+    load = m.yaml.load
+
+    def count(text: str, Loader: Any) -> Any:  # noqa: N803 - the name of the parameter in PyYAML
+        parsed.append(text)
+        return load(text, Loader)
+
+    monkeypatch.setattr(m.yaml, "load", count)
+    m._parsed.cache_clear()
+    m.load_variant("full")
+    assert len(parsed) == len(set(parsed)) > 10
+    first: int = len(parsed)
+    m.load_variant("lite")
+    assert len(parsed) == first

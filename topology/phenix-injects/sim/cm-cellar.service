@@ -1,10 +1,10 @@
 [Unit]
 Description=CherryMountain cellar HELICS federate
 # phenix startup scripts, not systemd, configure the network, so
-# network-online.target would not mean anything here. The federate retries
-# until the root broker (started by the helics app on sim-ctl) accepts it.
+# network-online.target would not mean anything here. cm-federation waits for the
+# coordinator on sim-ctl, starts the federate when it may join, and starts it again
+# in every later federation (DESIGN.md 15.9).
 After=network.target
-# Never give up: the broker may start late or restart.
 StartLimitIntervalSec=0
 
 [Service]
@@ -13,12 +13,17 @@ Type=exec
 EnvironmentFile=-/etc/default/cm-cellar
 Environment=LD_LIBRARY_PATH=/usr/local/lib
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/opt/cherrymountain/venv/bin/python -m cherrymountain_sim --config ${CELLAR_CONFIG} --broker-address ${HELICS_BROKER_ADDRESS} --log-level ${CELLAR_LOG_LEVEL}
-Restart=always
+ExecStart=/usr/bin/python3 -I /usr/local/bin/cm-federation member --coordinator ${HELICS_BROKER_ADDRESS} --end-signal USR1 cellar -- /opt/cherrymountain/venv/bin/python -m cherrymountain_sim --config ${CELLAR_CONFIG} --federate cellar --broker-address ${HELICS_BROKER_ADDRESS} --state-dir /var/lib/cm-federate-cellar --log-level ${CELLAR_LOG_LEVEL}
+Restart=on-failure
 RestartSec=5
+# On SIGTERM the federate finishes its step, saves its state, leaves the federation,
+# and sends its last ground truth.
+TimeoutStopSec=45
+# The saved state: the plant goes on from it in the next federation.
+StateDirectory=cm-federate-cellar
 
-# Hardening. The federate only reads its config and talks to the broker over
-# TCP. MemoryDenyWriteExecute is left off because the HELICS library is loaded
+# Hardening. The federate only reads its config, keeps its state, and talks to the
+# broker over TCP. MemoryDenyWriteExecute is left off because the HELICS library is loaded
 # through ctypes, which can need executable memory.
 # Two directives are looser than the other units', because HELICS 3.6.1 and
 # its ZeroMQ die without them (reproduced with a seccomp filter):

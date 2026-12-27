@@ -3,8 +3,9 @@
 # (fromScenario copies its metadata and hosts, which are identical here: the
 # DMZ and SOC interfaces stay, with nothing attached). protonuke and soh list
 # only the hosts the variant has; mirror, wireguard, and scorch are absent. The
-# generated blocks (ot-sim, cherrymountain, helics, ntp) are embedded by
-# sync.py between the sync:begin and sync:end markers; do not edit them.
+# generated blocks (ot-sim, cherrymountain, helics, ntp, and soh with the
+# hand-written checks of plant/soh/lite.yaml) are embedded by sync.py between
+# the sync:begin and sync:end markers; do not edit them.
 apiVersion: phenix.sandia.gov/v2
 kind: Scenario
 metadata:
@@ -221,12 +222,17 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 0
+            withdrawn:
+              type: analog-read
+              modbus:
+                data-type: uint16
+                scaling: 0
           sim-clock:
             sim_hours:
               type: analog-read
               modbus:
                 data-type: uint16
-                scaling: 1
+                scaling: 0
           fv-zone:
             temp_f:
               type: analog-read
@@ -313,6 +319,52 @@ spec:
           psv:
             lifted:
               type: binary-read
+          cip-line:
+            fv101_clear:
+              type: binary-read
+            fv102_clear:
+              type: binary-read
+            fv103_clear:
+              type: binary-read
+            fv104_clear:
+              type: binary-read
+            bbt201_clear:
+              type: binary-read
+            bbt202_clear:
+              type: binary-read
+          fv-inlet:
+            open:
+              type: binary-read
+            cleaned:
+              type: binary-read
+            valve:
+              type: binary-read-write
+          transfer-route:
+            from_fv101:
+              type: binary-read
+            from_fv102:
+              type: binary-read
+            from_fv103:
+              type: binary-read
+            from_fv104:
+              type: binary-read
+            from_bbt201:
+              type: binary-read
+            to_bbt201:
+              type: binary-read
+            to_bbt202:
+              type: binary-read
+            permit:
+              type: binary-read-write
+          hop-manifold:
+            fv101:
+              type: binary-read-write
+            fv102:
+              type: binary-read-write
+            fv103:
+              type: binary-read-write
+            fv104:
+              type: binary-read-write
           filler:
             state:
               type: analog-read
@@ -476,6 +528,9 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 0
+          beer-supply:
+            tank_empty:
+              type: binary-read
           chiller:
             supply_f:
               type: analog-read
@@ -659,6 +714,8 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 1
+            wash_lamp:
+              type: binary-read-write
           cip-panel:
             route_bh:
               type: binary-read
@@ -674,6 +731,12 @@ spec:
               type: binary-read
             route_bbt202:
               type: binary-read
+          permeate-tank:
+            level_pct:
+              type: analog-read
+              modbus:
+                data-type: uint16
+                scaling: 1
           relay-meter:
             p_kw:
               type: analog-read
@@ -709,7 +772,7 @@ spec:
               type: binary-read
             tripped:
               type: binary-read
-            close:
+            trip:
               type: binary-read-write
           msb-feeders:
             boiler_closed:
@@ -718,11 +781,11 @@ spec:
               type: binary-read
             rtu_closed:
               type: binary-read
-            boiler_close:
+            boiler_trip:
               type: binary-read-write
-            pkg_close:
+            pkg_trip:
               type: binary-read-write
-            rtu_close:
+            rtu_trip:
               type: binary-read-write
           pv-inverter:
             p_kw:
@@ -786,6 +849,8 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 0
+            site_enable:
+              type: binary-read-write
           gen-ats:
             gen_kw:
               type: analog-read
@@ -825,6 +890,8 @@ spec:
               modbus:
                 data-type: uint16
                 scaling: 0
+            clock_holiday:
+              type: binary-read
           rtu-1:
             zone_temp_f:
               type: analog-read
@@ -1024,6 +1091,10 @@ spec:
               bacnet:
                 object-type: binary-output
                 commandable: true
+            detection_trouble:
+              type: binary-read
+              bacnet:
+                object-type: binary-input
       helics:
         broker:
           hostname: sim-ctl|mgmt
@@ -1114,6 +1185,20 @@ spec:
             type: psv
           - name: cellar/bbt202-psv
             type: psv
+          - name: cellar/cipline
+            type: cip-line
+          - name: cellar/fv101-inlet
+            type: fv-inlet
+          - name: cellar/fv102-inlet
+            type: fv-inlet
+          - name: cellar/fv103-inlet
+            type: fv-inlet
+          - name: cellar/fv104-inlet
+            type: fv-inlet
+          - name: cellar/xferroute
+            type: transfer-route
+          - name: cellar/hopmanifold
+            type: hop-manifold
     - hostname: rio-packaging
       metadata:
         type: fd-server
@@ -1153,6 +1238,9 @@ spec:
           - name: packaging/linepanel
             type: line-panel
             endpoint: updates
+          - name: packaging/beersupply
+            type: beer-supply
+            endpoint: updates
     - hostname: rio-utilities
       metadata:
         type: fd-server
@@ -1185,6 +1273,9 @@ spec:
             endpoint: updates
           - name: utilities/cippanel
             type: cip-panel
+            endpoint: updates
+          - name: utilities/permeate
+            type: permeate-tank
             endpoint: updates
     - hostname: glycol-chiller
       metadata:
@@ -1611,72 +1702,15 @@ spec:
       - fw-edge
       - fw-ot
       testCustomReachability:
-      - src: corp-ws
-        dst: inet-traffic|IF0
-        proto: tcp
-        port: 80
-        wait: 5m
-      - src: corp-ws
-        dst: inet-traffic|IF0
-        proto: tcp
-        port: 443
-        wait: 5m
-      - src: corp-ws
-        dst: inet-traffic|IF0
-        proto: tcp
-        port: 25
-        wait: 5m
-      - src: corp-ws
-        dst: inet-traffic|IF0
-        proto: udp
-        port: 123
-        wait: 5m
-        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-      - src: corp-ws
-        dst: inet-traffic|IF0
-        proto: udp
-        port: 53
-        wait: 5m
-        udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
-      - src: utility-derms
-        dst: rtu-der|IF0
-        proto: tcp
-        port: 20000
-        wait: 5m
-      - src: hmi-brewhouse
-        dst: scada-fuxa|IF0
-        proto: tcp
-        port: 1881
-        wait: 5m
-      - src: hmi-brewhouse
-        dst: bas-fuxa|IF0
-        proto: tcp
-        port: 1881
-        wait: 5m
-      - src: hmi-packaging
-        dst: scada-fuxa|IF0
-        proto: tcp
-        port: 1881
-        wait: 5m
-      - src: hmi-packaging
-        dst: bas-fuxa|IF0
-        proto: tcp
-        port: 1881
-        wait: 5m
-      - src: hmi-brewhouse
-        dst: historian|IF0
-        proto: tcp
-        port: 3000
-        wait: 5m
-      - src: hmi-packaging
-        dst: historian|IF0
-        proto: tcp
-        port: 3000
-        wait: 5m
       - src: scada-fuxa
         dst: plc-brewhouse|IF0
         proto: tcp
         port: 4840
+        wait: 5m
+      - src: scada-fuxa
+        dst: plc-cellar|IF0
+        proto: tcp
+        port: 502
         wait: 5m
       - src: scada-fuxa
         dst: plc-packaging|IF0
@@ -1684,11 +1718,6 @@ spec:
         port: 102
         wait: 5m
       - src: scada-fuxa
-        dst: plc-cellar|IF0
-        proto: tcp
-        port: 502
-        wait: 5m
-      - src: scada-fuxa
         dst: plc-utilities|IF0
         proto: tcp
         port: 502
@@ -1698,182 +1727,12 @@ spec:
         proto: tcp
         port: 502
         wait: 5m
-      - src: scada-fuxa
-        dst: bas-rtu-taproom|IF0
-        proto: udp
-        port: 47808
-        wait: 5m
-        udpPacketBase64: gQoAEQEEAAUBDAwCAAu5GU0=
-      - src: scada-fuxa
-        dst: bas-coldroom|IF0
-        proto: udp
-        port: 47808
-        wait: 5m
-        udpPacketBase64: gQoAEQEEAAUBDAwCAAu6GU0=
       - src: scada-fuxa
         dst: bas-vent|IF0
         proto: udp
         port: 47808
         wait: 5m
         udpPacketBase64: gQoAEQEEAAUBDAwCAAu7GU0=
-      - src: ot-svc
-        dst: bas-bbmd|IF0
-        proto: udp
-        port: 47808
-        wait: 5m
-        udpPacketBase64: gQIABA==
-      - src: bas-bbmd
-        dst: ot-svc|IF0
-        proto: udp
-        port: 47808
-        wait: 5m
-        udpPacketBase64: gQIABA==
-      - src: ews
-        dst: plc-brewhouse|IF0
-        proto: tcp
-        port: 8443
-        wait: 5m
-      - src: ews
-        dst: plc-cellar|IF0
-        proto: tcp
-        port: 8443
-        wait: 5m
-      - src: ews
-        dst: plc-packaging|IF0
-        proto: tcp
-        port: 8443
-        wait: 5m
-      - src: ews
-        dst: plc-utilities|IF0
-        proto: tcp
-        port: 8443
-        wait: 5m
-      - src: ews
-        dst: plc-power|IF0
-        proto: tcp
-        port: 8443
-        wait: 5m
-      - src: ews
-        dst: plc-cellar|IF0
-        proto: tcp
-        port: 502
-        wait: 5m
-      - src: ews
-        dst: plc-utilities|IF0
-        proto: tcp
-        port: 502
-        wait: 5m
-      - src: ews
-        dst: plc-power|IF0
-        proto: tcp
-        port: 502
-        wait: 5m
-      - src: ews
-        dst: plc-brewhouse|IF0
-        proto: tcp
-        port: 4840
-        wait: 5m
-      - src: ews
-        dst: plc-packaging|IF0
-        proto: tcp
-        port: 102
-        wait: 5m
-      - src: ews
-        dst: bas-fuxa|IF0
-        proto: tcp
-        port: 1881
-        wait: 5m
-      - src: ews
-        dst: bas-rtu-taproom|IF0
-        proto: udp
-        port: 47808
-        wait: 5m
-        udpPacketBase64: gQoAEQEEAAUBDAwCAAu5GU0=
-      - src: ews
-        dst: bas-coldroom|IF0
-        proto: udp
-        port: 47808
-        wait: 5m
-        udpPacketBase64: gQoAEQEEAAUBDAwCAAu6GU0=
-      - src: ews
-        dst: bas-vent|IF0
-        proto: udp
-        port: 47808
-        wait: 5m
-        udpPacketBase64: gQoAEQEEAAUBDAwCAAu7GU0=
-      - src: bas-fuxa
-        dst: historian|IF0
-        proto: tcp
-        port: 8086
-        wait: 5m
-      - src: hmi-brewhouse
-        dst: ot-svc|IF0
-        proto: tcp
-        port: 53
-        wait: 5m
-      - src: hmi-brewhouse
-        dst: ot-svc|IF0
-        proto: udp
-        port: 123
-        wait: 5m
-        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-      - src: hmi-brewhouse
-        dst: ot-svc|IF0
-        proto: udp
-        port: 53
-        wait: 5m
-        udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
-      - src: plc-cellar
-        dst: ot-svc|IF0
-        proto: tcp
-        port: 53
-        wait: 5m
-      - src: plc-cellar
-        dst: ot-svc|IF0
-        proto: udp
-        port: 123
-        wait: 5m
-        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-      - src: plc-cellar
-        dst: ot-svc|IF0
-        proto: udp
-        port: 53
-        wait: 5m
-        udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
-      - src: rtu-der
-        dst: ot-svc|IF0
-        proto: tcp
-        port: 53
-        wait: 5m
-      - src: rtu-der
-        dst: ot-svc|IF0
-        proto: udp
-        port: 123
-        wait: 5m
-        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-      - src: rtu-der
-        dst: ot-svc|IF0
-        proto: udp
-        port: 53
-        wait: 5m
-        udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
-      - src: bas-fuxa
-        dst: ot-svc|IF0
-        proto: tcp
-        port: 53
-        wait: 5m
-      - src: bas-fuxa
-        dst: ot-svc|IF0
-        proto: udp
-        port: 123
-        wait: 5m
-        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-      - src: bas-fuxa
-        dst: ot-svc|IF0
-        proto: udp
-        port: 53
-        wait: 5m
-        udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
       - src: bas-fuxa
         dst: bas-rtu-taproom|IF0
         proto: udp
@@ -1952,6 +1811,41 @@ spec:
         proto: tcp
         port: 502
         wait: 5m
+      - src: utility-derms
+        dst: rtu-der|IF0
+        proto: tcp
+        port: 20000
+        wait: 5m
+      - src: hmi-brewhouse
+        dst: scada-fuxa|IF0
+        proto: tcp
+        port: 1881
+        wait: 5m
+      - src: hmi-packaging
+        dst: scada-fuxa|IF0
+        proto: tcp
+        port: 1881
+        wait: 5m
+      - src: hmi-brewhouse
+        dst: bas-fuxa|IF0
+        proto: tcp
+        port: 1881
+        wait: 5m
+      - src: hmi-packaging
+        dst: bas-fuxa|IF0
+        proto: tcp
+        port: 1881
+        wait: 5m
+      - src: hmi-brewhouse
+        dst: historian|IF0
+        proto: tcp
+        port: 3000
+        wait: 5m
+      - src: hmi-packaging
+        dst: historian|IF0
+        proto: tcp
+        port: 3000
+        wait: 5m
       - src: scada-fuxa
         dst: historian|IF0
         proto: tcp
@@ -1962,32 +1856,294 @@ spec:
         proto: tcp
         port: 1883
         wait: 5m
+      - src: bas-fuxa
+        dst: historian|IF0
+        proto: tcp
+        port: 8086
+        wait: 5m
       - src: plc-utilities
         dst: plc-cellar|IF0
         proto: tcp
         port: 502
         wait: 5m
-      hostServices:
-        ot-svc:
-        - chrony
-        - dnsmasq
-        - rsyslog
-        - cm-bbmd
-        bas-bbmd:
-        - chrony
-        - cm-bbmd
+      - src: ews
+        dst: plc-brewhouse|IF0
+        proto: tcp
+        port: 8443
+        wait: 5m
+      - src: ews
+        dst: plc-cellar|IF0
+        proto: tcp
+        port: 8443
+        wait: 5m
+      - src: ews
+        dst: plc-packaging|IF0
+        proto: tcp
+        port: 8443
+        wait: 5m
+      - src: ews
+        dst: plc-utilities|IF0
+        proto: tcp
+        port: 8443
+        wait: 5m
+      - src: ews
+        dst: plc-power|IF0
+        proto: tcp
+        port: 8443
+        wait: 5m
+      - src: ews
+        dst: bas-fuxa|IF0
+        proto: tcp
+        port: 1881
+        wait: 5m
+      - src: corp-ws
+        dst: inet-traffic|IF0
+        proto: tcp
+        port: 443
+        wait: 5m
+      - src: corp-ws
+        dst: inet-traffic|IF0
+        proto: tcp
+        port: 80
+        wait: 5m
+      - src: corp-ws
+        dst: inet-traffic|IF0
+        proto: tcp
+        port: 25
+        wait: 5m
+      - src: corp-ws
+        dst: inet-traffic|IF0
+        proto: udp
+        port: 123
+        wait: 5m
+        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - src: corp-ws
+        dst: inet-traffic|IF0
+        proto: udp
+        port: 53
+        wait: 5m
+        udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+      - src: scada-fuxa
+        dst: bas-rtu-taproom|IF0
+        proto: udp
+        port: 47808
+        wait: 5m
+        udpPacketBase64: gQoAEQEEAAUBDAwCAAu5GU0=
+      - src: scada-fuxa
+        dst: bas-coldroom|IF0
+        proto: udp
+        port: 47808
+        wait: 5m
+        udpPacketBase64: gQoAEQEEAAUBDAwCAAu6GU0=
+      - src: ot-svc
+        dst: bas-bbmd|IF0
+        proto: udp
+        port: 47808
+        wait: 5m
+        udpPacketBase64: gQIABA==
+      - src: bas-bbmd
+        dst: ot-svc|IF0
+        proto: udp
+        port: 47808
+        wait: 5m
+        udpPacketBase64: gQIABA==
+      - src: ews
+        dst: plc-cellar|IF0
+        proto: tcp
+        port: 502
+        wait: 5m
+      - src: ews
+        dst: plc-utilities|IF0
+        proto: tcp
+        port: 502
+        wait: 5m
+      - src: ews
+        dst: plc-power|IF0
+        proto: tcp
+        port: 502
+        wait: 5m
+      - src: ews
+        dst: plc-brewhouse|IF0
+        proto: tcp
+        port: 4840
+        wait: 5m
+      - src: ews
+        dst: plc-packaging|IF0
+        proto: tcp
+        port: 102
+        wait: 5m
+      - src: ews
+        dst: bas-rtu-taproom|IF0
+        proto: udp
+        port: 47808
+        wait: 5m
+        udpPacketBase64: gQoAEQEEAAUBDAwCAAu5GU0=
+      - src: ews
+        dst: bas-coldroom|IF0
+        proto: udp
+        port: 47808
+        wait: 5m
+        udpPacketBase64: gQoAEQEEAAUBDAwCAAu6GU0=
+      - src: ews
+        dst: bas-vent|IF0
+        proto: udp
+        port: 47808
+        wait: 5m
+        udpPacketBase64: gQoAEQEEAAUBDAwCAAu7GU0=
+      - src: hmi-brewhouse
+        dst: ot-svc|IF0
+        proto: tcp
+        port: 53
+        wait: 5m
+      - src: hmi-brewhouse
+        dst: ot-svc|IF0
+        proto: udp
+        port: 123
+        wait: 5m
+        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - src: hmi-brewhouse
+        dst: ot-svc|IF0
+        proto: udp
+        port: 53
+        wait: 5m
+        udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+      - src: plc-cellar
+        dst: ot-svc|IF0
+        proto: tcp
+        port: 53
+        wait: 5m
+      - src: plc-cellar
+        dst: ot-svc|IF0
+        proto: udp
+        port: 123
+        wait: 5m
+        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - src: plc-cellar
+        dst: ot-svc|IF0
+        proto: udp
+        port: 53
+        wait: 5m
+        udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+      - src: rtu-der
+        dst: ot-svc|IF0
+        proto: tcp
+        port: 53
+        wait: 5m
+      - src: rtu-der
+        dst: ot-svc|IF0
+        proto: udp
+        port: 123
+        wait: 5m
+        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - src: rtu-der
+        dst: ot-svc|IF0
+        proto: udp
+        port: 53
+        wait: 5m
+        udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+      - src: bas-fuxa
+        dst: ot-svc|IF0
+        proto: tcp
+        port: 53
+        wait: 5m
+      - src: bas-fuxa
+        dst: ot-svc|IF0
+        proto: udp
+        port: 123
+        wait: 5m
+        udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      - src: bas-fuxa
+        dst: ot-svc|IF0
+        proto: udp
+        port: 53
+        wait: 5m
+        udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+      hostProcesses:
         inet-traffic:
-        - chrony
-        - dnsmasq
         - protonuke
-      hostListeners:
+        - chronyd
+        - dnsmasq
+        utility-derms:
+        - ot-sim-cpu-module
+        - ot-sim-dnp3-module
+        scada-fuxa:
+        - ^FUXA
         ot-svc:
-        - :53
-        - :123
-        - :514
-        - :47808
+        - chronyd
+        - dnsmasq
+        - rsyslogd
+        - cm-bbmd
+        hmi-brewhouse:
+        - chromium
+        hmi-packaging:
+        - chromium
+        rio-brewhouse:
+        - ot-sim-cpu-module
+        - ot-sim-modbus-module
+        - bin/ot-sim-io-module
+        rio-cellar:
+        - ot-sim-cpu-module
+        - ot-sim-modbus-module
+        - bin/ot-sim-io-module
+        rio-packaging:
+        - ot-sim-cpu-module
+        - ot-sim-modbus-module
+        - bin/ot-sim-io-module
+        rio-utilities:
+        - ot-sim-cpu-module
+        - ot-sim-modbus-module
+        - bin/ot-sim-io-module
+        glycol-chiller:
+        - ot-sim-cpu-module
+        - ot-sim-modbus-module
+        - bin/ot-sim-io-module
+        relay-main:
+        - ot-sim-cpu-module
+        - ot-sim-modbus-module
+        - bin/ot-sim-io-module
+        pv-inverter:
+        - ot-sim-cpu-module
+        - ot-sim-modbus-module
+        - bin/ot-sim-io-module
+        bess-pcs:
+        - ot-sim-cpu-module
+        - ot-sim-modbus-module
+        - bin/ot-sim-io-module
+        gen-ats:
+        - ot-sim-cpu-module
+        - ot-sim-modbus-module
+        - bin/ot-sim-io-module
+        rtu-der:
+        - ot-sim-cpu-module
+        - ot-sim-dnp3-module
+        - ot-sim-modbus-module
         bas-bbmd:
-        - :47808
+        - cm-bbmd
+        bas-fuxa:
+        - ^FUXA
+        bas-rtu-taproom:
+        - ot-sim-cpu-module
+        - cm_otsim_bacnet.py
+        - bin/ot-sim-io-module
+        bas-coldroom:
+        - ot-sim-cpu-module
+        - cm_otsim_bacnet.py
+        - bin/ot-sim-io-module
+        bas-vent:
+        - ot-sim-cpu-module
+        - cm_otsim_bacnet.py
+        - bin/ot-sim-io-module
+        sim-ctl:
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
+        - helics_broker
+        - chronyd
+        sim-process:
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
+        sim-power:
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
+        sim-building:
+        - ^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim
+      hostListeners:
         inet-traffic:
         - :80
         - :443
@@ -2003,6 +2159,11 @@ spec:
         ews:
         - :3389
         - :22
+        ot-svc:
+        - :53
+        - :123
+        - :514
+        - :47808
         plc-brewhouse:
         - :8443
         - :4840
@@ -2041,10 +2202,25 @@ spec:
         bas-fuxa:
         - :1881
         sim-ctl:
-        - :8080
+        - :8081
+        - :8090
         - :9200
         - :3000
-        - :8090
+        bas-bbmd:
+        - :47808
+      hostServices:
+        ot-svc:
+        - chrony
+        - dnsmasq
+        - rsyslog
+        - cm-bbmd
+        bas-bbmd:
+        - chrony
+        - cm-bbmd
+        inet-traffic:
+        - chrony
+        - dnsmasq
+        - protonuke
       hostCustomTests:
         corp-ws:
         - name: blocked-ot-svc-53
@@ -2294,90 +2470,6 @@ spec:
         - name: chrony-serving
           executor: bash
           testScript: |
-            chronyc -n tracking | grep -E 'Leap status'
-          testStdout: Leap status
-      hostProcesses:
-        inet-traffic:
-        - protonuke
-        - chronyd
-        - dnsmasq
-        utility-derms:
-        - ot-sim-cpu-module
-        - ot-sim-dnp3-module
-        scada-fuxa:
-        - /opt/fuxa/server/main.js
-        ot-svc:
-        - chronyd
-        - dnsmasq
-        - rsyslogd
-        - cm-bbmd
-        hmi-brewhouse:
-        - chromium
-        hmi-packaging:
-        - chromium
-        rio-brewhouse:
-        - ot-sim-cpu-module
-        - ot-sim-modbus-module
-        - ot-sim-io-module
-        rio-cellar:
-        - ot-sim-cpu-module
-        - ot-sim-modbus-module
-        - ot-sim-io-module
-        rio-packaging:
-        - ot-sim-cpu-module
-        - ot-sim-modbus-module
-        - ot-sim-io-module
-        rio-utilities:
-        - ot-sim-cpu-module
-        - ot-sim-modbus-module
-        - ot-sim-io-module
-        glycol-chiller:
-        - ot-sim-cpu-module
-        - ot-sim-modbus-module
-        - ot-sim-io-module
-        relay-main:
-        - ot-sim-cpu-module
-        - ot-sim-modbus-module
-        - ot-sim-io-module
-        pv-inverter:
-        - ot-sim-cpu-module
-        - ot-sim-modbus-module
-        - ot-sim-io-module
-        bess-pcs:
-        - ot-sim-cpu-module
-        - ot-sim-modbus-module
-        - ot-sim-io-module
-        gen-ats:
-        - ot-sim-cpu-module
-        - ot-sim-modbus-module
-        - ot-sim-io-module
-        rtu-der:
-        - ot-sim-cpu-module
-        - ot-sim-dnp3-module
-        - ot-sim-modbus-module
-        bas-bbmd:
-        - cm-bbmd
-        bas-fuxa:
-        - /opt/fuxa/server/main.js
-        bas-rtu-taproom:
-        - ot-sim-cpu-module
-        - ot-sim-bacnet-module
-        - ot-sim-io-module
-        bas-coldroom:
-        - ot-sim-cpu-module
-        - ot-sim-bacnet-module
-        - ot-sim-io-module
-        bas-vent:
-        - ot-sim-cpu-module
-        - ot-sim-bacnet-module
-        - ot-sim-io-module
-        sim-ctl:
-        - cherrymountain_sim
-        - helics_broker
-        sim-process:
-        - cherrymountain_sim
-        sim-power:
-        - cherrymountain_sim
-        sim-building:
-        - cherrymountain_sim
+            chronyc -n tracking | grep -E '^Leap status *: Normal'
+          testStdout: Normal
   # sync:end soh

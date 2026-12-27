@@ -100,13 +100,15 @@ def test_rk4_matches_scipy() -> None:
 
         return inner
 
-    def lag_end(_t: float, y: list[float]) -> float:
-        return y[1] - 0.5 * (y[0] + y[1] + y[2])
+    class LagEnd:
+        terminal: bool = True  # solve_ivp stops there
 
-    lag_end.terminal = True  # type: ignore[attr-defined]
+        def __call__(self, _t: float, y: list[float]) -> float:
+            return y[1] - 0.5 * (y[0] + y[1] + y[2])
+
     p = pitch(130.0)
     y0 = [getattr(p, n) for n in fields]
-    a = solve_ivp(rhs(False), (0, 100), y0, events=lag_end, rtol=1e-9, atol=1e-11)
+    a = solve_ivp(rhs(False), (0, 100), y0, events=LagEnd(), rtol=1e-9, atol=1e-11)
     b = solve_ivp(rhs(True), (a.t[-1], 100), a.y[:, -1], rtol=1e-9, atol=1e-11)
     ref = dict(zip(fields, b.y[:, -1], strict=True))
     got = simulate(LAGER, t_k, 130.0, 4.0, 100.0)[-1][1]

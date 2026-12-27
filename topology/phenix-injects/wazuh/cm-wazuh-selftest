@@ -9,7 +9,8 @@
 # wazuh-logtest prints its report with Python's logging at the INFO level (the rule
 # as `id: '100201'` in the "Phase 3" block, framework/scripts/wazuh_logtest.py), on
 # stderr. Its -q option sets the level to ERROR, which hides the whole report, so it
-# is not used. TODO(verify): unverified on a VM.
+# is not used. Each sample is a run of its own, so that no frequency rule counts them
+# together, and takes some seconds. Checked on a 4.14.11 manager container, not in a VM.
 set -uo pipefail
 
 SAMPLES="${CM_WAZUH_SAMPLES:-/opt/cherrymountain/wazuh/samples.txt}"

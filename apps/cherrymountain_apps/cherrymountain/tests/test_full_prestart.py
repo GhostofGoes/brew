@@ -1,14 +1,20 @@
-"""A whole pre-start render of the full variant: every host of the 43-node
+"""A whole pre-start render of the full variant: every host of the full
 topology, from the committed plantgen output, program ZIPs, and FUXA builder."""
 
 from __future__ import annotations
 
 import stat
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from cherrymountain_apps.cherrymountain import render
 from cherrymountain_apps.cherrymountain.render import Context, Injection
+from cherrymountain_apps.cherrymountain.sources import Sources
+from cherrymountain_apps.cherrymountain.tests.conftest import ROOT, RunApp, app_block
 from cherrymountain_apps.cherrymountain.tests.test_full import ctx, full  # noqa: F401 - fixtures
+from cherrymountain_apps.cherrymountain.tests.test_protocol import readme_blocks
 
 #: Files that are private in the experiment directory but must be readable in
 #: the guest, with the reason.
@@ -31,6 +37,29 @@ def test_full_pre_start_renders_every_host(ctx: Context) -> None:  # noqa: F811
         assert len(dsts) == len(set(dsts)), (host, "two injections to one destination")
         for inject in injects:
             assert inject.src.is_file(), (host, inject.dst)
+
+
+def test_the_hosts_of_the_readmes_full_example_render(
+    run_app: RunApp, full: dict[str, Any]  # noqa: F811
+) -> None:
+    """A user copies these blocks into a scenario, so each must also render."""
+    (example,) = readme_blocks()[1]
+    given: dict[str, Any] = {h["hostname"]: h["metadata"] for h in example["hosts"]}
+    hosts: list[Any] = app_block(full)["hosts"]
+    assert set(given) <= {h["hostname"] for h in hosts}
+    for host in hosts:
+        host["metadata"] = given.get(host["hostname"], host["metadata"])
+    app = run_app("configure", exp=full)
+    assert app.config is not None
+    assert app.sources is not None
+    plan = render.render_all(app._context(app.config, app.sources))
+    assert any(i.dst.endswith("/opcua.json") for i in plan["plc-brewhouse"])
+
+
+@pytest.mark.parametrize("variant", ["ci", "lite", "full"])
+def test_the_command_that_builds_a_program_zip_exists(variant: str) -> None:
+    command: str = Sources(ROOT, variant).zip_builder("plc-cellar")
+    assert (ROOT.parent / command.split()[0]).is_file()
 
 
 def test_full_files_with_a_credential_are_root_only_in_the_guest(ctx: Context) -> None:  # noqa: F811

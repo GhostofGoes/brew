@@ -28,6 +28,8 @@ from .metadata import (
 )
 from .render import (
     BACNET_PROCESSES,
+    INFLUX_PORT,
+    OPENPLC_PORT,
     Context,
     bacnet_endpoint,
     fuxa_daq,
@@ -60,6 +62,55 @@ FEDERATE_COUNT: Final[str] = """\
 want={want}
 have=$(ss -Htn state established '( sport = :{port} )' | awk '{{split($4, a, ":"); print a[1]}}' | sort -u | wc -l)
 if [ "${{have}}" -ge "${{want}}" ]; then echo "federates-ok ${{have}}/${{want}}"; else echo "federates-low ${{have}}/${{want}}"; fi
+"""
+
+#: The whole plant steps (cherrymountain_sim.simctl ``health``): the federation
+#: has formed, and no federate has gone silent since. HELICS lets the others run
+#: on without one that ended, so the broker, the connections, and the processes
+#: can all look right while a part of the plant stands still. The wait is for a
+#: federation that is still forming, and shorter than phenix's default limit for
+#: a check (5 minutes).
+SIMULATION_RUNNING: Final[str] = """\
+while :; do
+  reply=$(curl -sS --max-time 5 "http://127.0.0.1:{port}/api/v1/health" 2>&1)
+  case "${{reply}}" in *'"status": "ok"'*) echo "simulation-ok"; exit 0 ;; esac
+  [ "${{SECONDS}}" -lt 240 ] || break
+  sleep 5
+done
+echo "simulation-bad ${{reply}}"
+"""
+
+#: The command line of a federate. cm-federation, which starts it and stays while it is
+#: down, has the same words later in its own.
+FEDERATE_PROCESS: Final[str] = "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim.*--federate"
+
+#: The coordinator on sim-ctl; every other host runs the same file as a member.
+FEDERATION_PROCESS: Final[str] = "cm-federation.serve"
+
+#: The federation has every member that it started with (cm_federation.py), and no
+#: reason to form again. It says how often it did: the plant is whole again after that,
+#: and the white cell should know.
+FEDERATION_WHOLE: Final[str] = """\
+while :; do
+  reply=$(/usr/local/bin/cm-federation status 2>&1)
+  bad=0
+  for part in '"phase": "running"' '"waiting": []' '"missing": []' '"problems": []'; do
+    case "${reply}" in *"${part}"*) ;; *) bad=1 ;; esac
+  done
+  [ "${bad}" = 1 ] || { echo "federation-whole, formed again $(grep -c '"reason"' <<<"${reply}") times"; exit 0; }
+  [ "${SECONDS}" -lt 240 ] || break
+  sleep 5
+done
+echo "federation-broken ${reply}"
+"""
+
+#: Every federate of the host keeps its process. One that fails before the
+#: federation has formed ends within seconds and is started again, so a look at the
+#: process list finds it most of the time.
+FEDERATES_STEADY: Final[str] = """\
+pids() {{ for f in {names}; do echo "$f $(pgrep -o -f "{process} $f " || echo 0)"; done; }}
+before=$(pids); sleep 45; after=$(pids)
+if [ "${{before}}" = "${{after}}" ] && ! grep -q ' 0$' <<<"${{after}}"; then echo "federates-steady"; else echo "federates-restarting" ${{before}} "then" ${{after}}; fi
 """
 
 BUCKET_FRESH: Final[str] = """\
@@ -149,7 +200,7 @@ def _test(name: str, script: str, stdout: str) -> dict[str, str]:
 
 def _modbus_tests(ctx: Context, hostname: str, md: OpenPlcHost) -> list[dict[str, str]]:
     """A Modbus read from the PLC to each device its modbus_master polls."""
-    program: str = md.program or hostname
+    program: str = md.program or ctx.sources.program_name(hostname)
     path = ctx.sources.plc_conf_dir(program) / "modbus_master.json"
     if not path.is_file():
         return []
@@ -172,6 +223,18 @@ def _modbus_tests(ctx: Context, hostname: str, md: OpenPlcHost) -> list[dict[str
     return tests
 
 
+def _federate_checks(names: list[str]) -> tuple[list[str], list[dict[str, str]]]:
+    """The ``pgrep -f`` pattern of each federate a host runs, and the test that
+    they stay up."""
+    if not names:
+        return [], []
+    steady: str = FEDERATES_STEADY.format(names=" ".join(map(shlex.quote, names)), process=FEDERATE_PROCESS)
+    return (
+        [f"{FEDERATE_PROCESS}.{name}" for name in names],
+        [_test("helics-federates-steady", steady, "federates-steady")],
+    )
+
+
 def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
     """The sohProfile for one host, or None when there is nothing to check."""
     processes: list[str] = []
@@ -179,7 +242,9 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
     tests: list[dict[str, str]] = []
 
     if isinstance(md, OpenPlcHost):
-        listeners.append(f":{md.rest_port}")
+        # It starts a program again that the runtime's watchdog stopped.
+        processes.append("cm-openplc-watch")
+        listeners.append(f":{OPENPLC_PORT}")
         nb: str = northbound(ctx, hostname, md)
         if nb == "modbus_slave":
             listeners.append(":502")
@@ -190,13 +255,14 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
         tests.append(
             _test(
                 "openplc-program-running",
-                OPENPLC_RUNNING.format(port=md.rest_port),
+                OPENPLC_RUNNING.format(port=OPENPLC_PORT),
                 "STATUS:RUNNING",
             )
         )
         tests += _modbus_tests(ctx, hostname, md)
     elif isinstance(md, FuxaHost):
-        processes.append("/opt/fuxa/server/main.js")
+        # FUXA sets process.title once it listens, which replaces its command line.
+        processes.append("^FUXA")
         listeners.append(f":{md.port}")
         tests.append(
             _test(
@@ -228,6 +294,7 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
     elif isinstance(md, SimCtlHost):
         processes.append("helics_broker")
         listeners.append(f":{ctx.app.mgmt.broker_ports[0]}")
+        processes.append(FEDERATION_PROCESS)
         want: int = expected_federate_hosts(ctx)
         if want:
             tests.append(
@@ -237,17 +304,33 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
                     "federates-ok",
                 )
             )
+            tests.append(_test("helics-federation-whole", FEDERATION_WHOLE, "federation-whole"))
+        federates: list[str] = ctx.federates_of(hostname, md)
+        patterns, steady = _federate_checks(federates)
+        processes += patterns
+        tests += steady
+        if "weather" in federates:  # it serves the event API
+            tests.append(
+                _test(
+                    "simulation-running",
+                    SIMULATION_RUNNING.format(port=ctx.app.sim_ctl.event_port),
+                    "simulation-ok",
+                )
+            )
     elif isinstance(md, SimFederateHost):
-        if ctx.federates_of(hostname, md):
-            processes.append("cherrymountain_sim")
+        patterns, steady = _federate_checks(ctx.federates_of(hostname, md))
+        processes += patterns
+        tests += steady
     elif isinstance(md, HistorianHost):
         h = ctx.app.historian
-        listeners += [f":{h.influx_port}", f":{h.grafana_port}", f":{h.mqtt_port}"]
+        listeners += [f":{INFLUX_PORT}", f":{h.grafana_port}", f":{h.mqtt_port}"]
         tests.append(
             _test(
                 "influxdb-provisioned",
-                "systemctl is-active cm-historian-provision.service\n",
-                "active",
+                # phenix looks for the wanted text anywhere in the output, and
+                # "inactive" contains "active"; no other state has this prefix.
+                'echo "state=$(systemctl is-active cm-historian-provision.service)"\n',
+                "state=active",
             )
         )
         for fuxa_md in ctx.hosts_of(FuxaHost).values():
@@ -301,7 +384,8 @@ def io_module_hosts(plant: Any) -> set[str]:
 
 def expected_federate_hosts(ctx: Context) -> int:
     """Hosts that run a HELICS federate: the sim nodes with federates, plus
-    every ot-sim device with an I/O module (:func:`io_module_hosts`).
+    every ot-sim device with an I/O module (:func:`io_module_hosts`), without
+    those that the experiment leaves out (:meth:`Context.left_out`).
 
     ``FEDERATE_COUNT`` counts distinct addresses connected to the broker port,
     so sim-ctl counts as one when it hosts a federate itself (the weather
@@ -315,4 +399,4 @@ def expected_federate_hosts(ctx: Context) -> int:
         for name, md in ctx.hosts.items()
         if isinstance(md, (SimCtlHost, SimFederateHost)) and ctx.federates_of(name, md)
     }
-    return len(sims | io_module_hosts(ctx.sources.plant()))
+    return sum(not ctx.left_out(name) for name in sims | io_module_hosts(ctx.sources.plant()))

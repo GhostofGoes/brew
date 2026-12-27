@@ -7,12 +7,12 @@
 #
 #   OTSIM_REF=<commit> OUT=/phenix/injects/otsim-rtu.tgz ./build_otsim.sh
 #
-# The pin is the commit the otsim-noble spike built and ran. Needs apt packages
+# The pin is the commit that the cm-otsim image builds. Needs apt packages
 # build-essential, libczmq-dev, libzmq3-dev, libxml2-dev, pkg-config and Go 1.22+.
 set -euo pipefail
 
 OTSIM_REPO="${OTSIM_REPO:-https://github.com/patsec/ot-sim}"
-OTSIM_REF="${OTSIM_REF:-9dc33047ff9fb474e61c8931c7dac7bf98df38ef}"
+OTSIM_REF="${OTSIM_REF:-15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da}"
 OUT="${OUT:-/phenix/injects/otsim-rtu.tgz}"
 WORK="${WORK:-$(mktemp -d)}"
 

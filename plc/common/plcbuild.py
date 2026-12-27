@@ -5,15 +5,16 @@ Each PLC has a hand-written Structured Text program under ``plc/<plc>/`` with
 two marker comments. This script:
 
 1. splices the plantgen ``located_vars.st`` VAR block, plus a VAR block with
-   one ``CmAlarm`` instance per alarm of the PLC, in at the LOCATED_VARS
-   marker,
+   one ``CmAlarm`` instance per alarm of the PLC (``CmFollowAlarm`` for a high
+   alarm whose limit is a setpoint), in at the LOCATED_VARS marker,
 2. generates the alarm logic from ``topology/plant/generated/<variant>/alarms.json``
-   (limit, deadband, on-delay, off-delay, suppression; DESIGN.md 6.5) at the
-   ALARMS marker, so the program and the FUXA alarm list cannot drift,
+   (limit, deadband, on-delay, off-delay, suppression, approach; DESIGN.md 6.5) at
+   the ALARMS marker, so the program and the FUXA alarm list cannot drift,
 3. checks that the hand-written part assigns every RIO output and every
    PLC-computed status tag, never assigns an alarm bit itself, and, where it
    counts scans (``SCAN_MS``), uses the task interval set here,
-4. prepends ``cm_alarm.st`` and appends the CONFIGURATION block, and writes
+4. prepends ``cm_alarm.st`` (and ``cm_approach.st`` or ``cm_follow_alarm.st``,
+   where an alarm needs it) and appends the CONFIGURATION block, and writes
    ``<out>/<plc>-full.st``, which ``gen_program.mjs`` (strucpp) compiles.
 
 The ci variant's plc-cellar program keeps its own ``plc/plc-cellar/assemble.py``
@@ -42,6 +43,9 @@ ALARM_MARKER: str = "(* ALARMS: plcbuild.py generates the alarm logic here. *)"
 #: counting scans declares the same number as ``SCAN_MS``; check() compares.
 SCAN_MS: int = 100
 SCAN_INTERVAL: str = f"T#{SCAN_MS}ms"
+#: A vessel fills while its level goes up by this much, %, within an alarm's delay
+#: (the transfer pump raises a bright tank by 3 % a minute).
+FILL_STEP_PCT: float = 2.0
 #: Variants this builder serves (ci has its own assemble.py).
 VARIANTS: tuple[str, ...] = ("full", "lite")
 #: Program source per PLC, relative to plc/<plc>/ (default: <plc>.st).
@@ -64,8 +68,17 @@ class Alarm(BaseModel):
     deadband: float = 0.0
     off_delay_s: float = 0.0
     suppress: str | None = None
+    #: A deviation alarm whose delay starts over with each step this near to the
+    #: setpoint, and with the filling of the vessel this level tag belongs to.
+    approach: float | None = None
+    fill: str | None = None
     plc: str | None = None
     plc_iec: str | None = None
+
+    @property
+    def follows(self) -> bool:
+        """A high alarm that is ``limit`` above a setpoint, not at a fixed limit."""
+        return self.kind == "high" and self.setpoint is not None
 
 
 class AlarmFile(BaseModel):
@@ -127,14 +140,19 @@ def raw(value: float, scaling: int) -> int:
     return round(value * 10**scaling)
 
 
-def alarm_call(idx: int, alarm: Alarm, located: dict[str, Located], tags: dict[str, Tag]) -> str:
-    """The ST that evaluates one alarm and writes its bit."""
+def alarm_inputs(alarm: Alarm, located: dict[str, Located], tags: dict[str, Tag]) -> str:
+    """The values that the alarm's block compares."""
     src: Located = located[st_name(alarm.source)]
     scaling: int = tags[alarm.source].scaling
-    bit: str = st_name(alarm.name)
     lim: int = raw(alarm.limit, scaling)
     db: int = raw(alarm.deadband, scaling)
     match alarm.kind:
+        case "high" if alarm.setpoint is not None:
+            limit: str = as_dint(located[st_name(alarm.setpoint)])
+            factor: int = 10 ** (scaling - tags[alarm.setpoint].scaling)
+            limit += f" * {factor}" if factor > 1 else ""
+            limit += f" + {lim}" if lim else ""
+            return f"PV := {as_dint(src)}, SP := {limit}, DEADBAND := {db}"
         case "high" | "highhigh":
             on, clear = f"{as_dint(src)} > {lim}", f"{as_dint(src)} <= {lim - db}"
         case "low" | "lowlow":
@@ -151,17 +169,40 @@ def alarm_call(idx: int, alarm: Alarm, located: dict[str, Located], tags: dict[s
             else:
                 on = f"{as_dint(src)} = {round(alarm.limit)}"
             clear = f"NOT ({on})"
+    return f"COND_ON := {on},\n    COND_CLEAR := {clear}"
+
+
+def alarm_call(idx: int, alarm: Alarm, located: dict[str, Located], tags: dict[str, Tag]) -> str:
+    """The ST that evaluates one alarm and writes its bit."""
     suppress: str = "FALSE"
     if alarm.suppress is not None:
         suppress = f"NOT {located[st_name(alarm.suppress)].name}"
-    units: str = f"limit {alarm.limit:g}, deadband {alarm.deadband:g}"
+    limit: str = f"limit {alarm.limit:g}" + (f" above {alarm.setpoint}" if alarm.follows else "")
+    units: str = f"{limit}, deadband {alarm.deadband:g}"
+    approach: str = ""
+    if alarm.approach is not None and alarm.setpoint is not None:
+        level, step = "0", 1  # no vessel to fill: the level never makes a step
+        if alarm.fill is not None:
+            level = as_dint(located[st_name(alarm.fill)])
+            step = raw(FILL_STEP_PCT, tags[alarm.fill].scaling)
+        scaling: int = tags[alarm.source].scaling
+        target: str = as_dint(located[st_name(alarm.setpoint)])
+        distance: str = f"ABS({as_dint(located[st_name(alarm.source)])} - {target})"
+        inside: int = raw(alarm.limit, scaling) - raw(alarm.deadband, scaling)
+        units += f", approach {alarm.approach:g}"
+        approach = (
+            f"  app_{idx}(INSIDE := {distance} <= {inside}, DISTANCE := {distance},\n"
+            f"    SETPOINT := {target}, STEP := {raw(alarm.approach, scaling)},\n"
+            f"    LEVEL := {level}, LEVEL_STEP := {step}, ALARM := {st_name(alarm.name)});\n"
+        )
+        suppress = f"app_{idx}.HOLD" if suppress == "FALSE" else f"{suppress} OR app_{idx}.HOLD"
     return (
         f"  (* {alarm.name}: {alarm.kind}, {units}, on {alarm.delay_s:g} s, off {alarm.off_delay_s:g} s *)\n"
-        f"  alm_{idx}(COND_ON := {on},\n"
-        f"    COND_CLEAR := {clear},\n"
+        f"{approach}"
+        f"  alm_{idx}({alarm_inputs(alarm, located, tags)},\n"
         f"    SUPPRESS := {suppress}, ON_DELAY := {time_literal(alarm.delay_s)}, "
         f"OFF_DELAY := {time_literal(alarm.off_delay_s)});\n"
-        f"  {bit} := alm_{idx}.ALM;\n"
+        f"  {st_name(alarm.name)} := alm_{idx}.ALM;\n"
     )
 
 
@@ -180,19 +221,34 @@ END_CONFIGURATION
 """
 
 
-def assigned(source: str, var: str) -> bool:
-    return re.search(rf"^\s*{re.escape(var)}\s*:=", source, re.MULTILINE) is not None
+def without_comments(source: str) -> str:
+    """The source as strucpp reads it: ``(* *)`` comments can hold others, and
+    ``//`` comments out the rest of a line."""
+    inner: str = r"\(\*(?:(?!\(\*|\*\)).)*\*\)"
+    found: int = 1
+    while found:
+        source, found = re.subn(inner, "", source, flags=re.DOTALL)
+    return re.sub(r"//.*", "", source)
+
+
+def assigned(statements: str, var: str) -> bool:
+    """Whether a statement assigns ``var``, wherever it is on its line and in any
+    case. ``statements`` has no comments and no VAR sections, whose initial
+    values look the same."""
+    return re.search(rf"(?<![\w.]){re.escape(var)}\s*:=", statements, re.IGNORECASE) is not None
 
 
 def check(source: str, located: dict[str, Located], tags: dict[str, Tag], alarms: list[Alarm]) -> list[str]:
     """Problems in the hand-written program (before the alarm logic is added)."""
     problems: list[str] = []
+    source = without_comments(source)
+    statements: str = VAR_SECTION.sub("", source)
     for m in re.finditer(r"^\s*SCAN_MS\s*:\s*\w+\s*:=\s*(\d+)\s*;", source, re.MULTILINE):
         if int(m.group(1)) != SCAN_MS:
             problems.append(f"SCAN_MS is {m.group(1)}, but the task interval is {SCAN_MS} ms")
     alarm_bits: set[str] = {st_name(a.name) for a in alarms}
     for name in sorted(alarm_bits):
-        if assigned(source, name):
+        if assigned(statements, name):
             problems.append(f"{name}: alarm bits are generated; the program must not assign them")
     by_st: dict[str, Tag] = {st_name(t.name): t for t in tags.values()}
     for var in located.values():
@@ -201,7 +257,7 @@ def check(source: str, located: dict[str, Located], tags: dict[str, Tag], alarms
         rio_out: bool = bool(re.fullmatch(r"%Q[XW]1\d\d(\.\d)?", var.iec))
         tag: Tag | None = by_st.get(var.name)
         computed: bool = tag is not None and tag.source == "plc" and tag.type in ("analog-read", "binary-read")
-        if (rio_out or computed) and not assigned(source, var.name):
+        if (rio_out or computed) and not assigned(statements, var.name):
             kind: str = "RIO output" if rio_out else "PLC-computed tag"
             problems.append(f"{var.name}: {kind} is never assigned")
     return problems
@@ -222,7 +278,7 @@ def name_collisions(full: str) -> list[str]:
     identifiers are case-insensitive, so ``CMD_SCANS`` and ``cmd_scans`` are one
     name, and strucpp refuses the program."""
     problems: list[str] = []
-    text: str = re.sub(r"\(\*.*?\*\)", "", full, flags=re.DOTALL)
+    text: str = without_comments(full)
     for unit in POU.finditer(text):
         seen: dict[str, str] = {}
         for section in VAR_SECTION.finditer(unit.group(3)):
@@ -254,7 +310,11 @@ def assemble(plc: str, variant: str) -> tuple[str, list[str]]:
         t.name: t for t in TagFile.model_validate_json((gen / "tags.json").read_text(encoding="utf-8")).tags
     }
     problems: list[str] = check(source, located, tags, alarms)
-    instances: str = "\n".join(f"    alm_{i} : CmAlarm; (* {a.name} *)" for i, a in enumerate(alarms))
+    approaching: list[int] = [i for i, a in enumerate(alarms) if a.approach is not None]
+    instances: str = "\n".join(
+        [f"    alm_{i} : {'CmFollowAlarm' if a.follows else 'CmAlarm'}; (* {a.name} *)" for i, a in enumerate(alarms)]
+        + [f"    app_{i} : CmApproach; (* {alarms[i].name} *)" for i in approaching]
+    )
     var_block: str = located_text.strip()
     if alarms:
         var_block += "\n  VAR\n" + instances + "\n  END_VAR"
@@ -266,6 +326,10 @@ def assemble(plc: str, variant: str) -> tuple[str, list[str]]:
             problems.append(f"{a.name}: cannot generate the alarm logic ({ex})")
     body: str = "(* Generated from alarms.json by plcbuild.py. *)\n" + "".join(calls)
     common: str = (HERE / "cm_alarm.st").read_text(encoding="utf-8")
+    if approaching:
+        common += "\n" + (HERE / "cm_approach.st").read_text(encoding="utf-8")
+    if any(a.follows for a in alarms):
+        common += "\n" + (HERE / "cm_follow_alarm.st").read_text(encoding="utf-8")
     full: str = (
         common
         + "\n"

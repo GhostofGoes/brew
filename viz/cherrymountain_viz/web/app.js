@@ -7,18 +7,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildCellar } from './scenes/cellar.js';
-import { fmt } from './scenes/common.js';
+import { fitView } from './scenes/common.js';
 import { buildPower } from './scenes/power.js';
+import { $, esc, Feed, flag, fmt, SCENES, sceneFor, sceneFromUrl, showClock, showScene } from './shared.js';
 
 const params = new URLSearchParams(location.search);
 const FPS_CAP = Number(params.get('fps') ?? 15);
-// Grey out after this long without a message, or when the state is older
-// than this; the same 5 s after which the server marks a snapshot stale. The
-// server sends at least one message a second.
-const STALE_MS = 5000;
-const SCENES = ['cellar', 'fermenters', 'power'];
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // Test and measurement hooks (the Playwright smoke test reads them).
 const viz = (window.__viz = {
@@ -34,6 +28,7 @@ try {
 } catch (err) {
   viz.error = String(err);
   $('nogl').hidden = false;
+  $('nogl').querySelector('a').search = location.search; // the same scene there
   throw err;
 }
 renderer.setPixelRatio(Math.min(Number(params.get('dpr') ?? 1), 3));
@@ -45,12 +40,13 @@ renderer.setSize(innerWidth, innerHeight, false);
   viz.webgl = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? 2 : 1;
 }
 
-const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 300);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 300);
+fitView(camera, innerWidth, innerHeight);
 const controls = new OrbitControls(camera, canvas);
 const worlds = { cellar: buildCellar(), power: buildPower() };
 const worldOf = (s) => (s === 'power' ? worlds.power : worlds.cellar);
 
-let current = SCENES.includes(params.get('scene')) ? params.get('scene') : 'cellar';
+let current = sceneFromUrl();
 let view = params.get('view') === 'operator' ? 'operator' : 'truth';
 
 function aim(s) {
@@ -65,25 +61,26 @@ function setScene(s) {
   viz.scene = s;
   worlds.cellar.setDetail(s);
   aim(s);
-  document.querySelectorAll('[data-scene]').forEach((b) => b.classList.toggle('on', b.dataset.scene === s));
-  const url = new URL(location.href);
-  url.searchParams.set('scene', s);
-  history.replaceState(null, '', url);
+  showScene(s);
   if (viz.last) applyFrame(viz.last);
 }
 
 function setView(v) {
   view = v;
   viz.view = v;
-  document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+  document.querySelectorAll('[data-view]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.view === v);
+    b.setAttribute('aria-pressed', String(b.dataset.view === v));
+  });
   if (viz.last) applyFrame(viz.last);
 }
 
 document.querySelectorAll('[data-scene]').forEach((b) => b.addEventListener('click', () => setScene(b.dataset.scene)));
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 addEventListener('keydown', (e) => {
-  const i = ['1', '2', '3'].indexOf(e.key);
-  if (i >= 0) setScene(SCENES[i]);
+  if (e.ctrlKey || e.metaKey || e.altKey) return; // a shortcut of the browser
+  const s = SCENES[['1', '2', '3'].indexOf(e.key)];
+  if (s && sceneFor(s, viz.last) === s) setScene(s);
   if (e.key === 'o') setView(view === 'truth' ? 'operator' : 'truth');
 });
 
@@ -91,14 +88,16 @@ addEventListener('keydown', (e) => {
 const avg = (xs) => (xs && xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const tierText = (t) => (!t || !t.length ? '–' : t[2] ? 'Tier 3 (≥30,000)' : t[1] ? 'Tier 2 (≥15,000)' : t[0] ? 'Tier 1 (≥5,000)' : 'Normal');
 const onOff = (xs) => (xs && xs.length ? xs.map((x) => (x ? 'on' : 'off')).join(' / ') : '–');
-const relayText = (x) => (x === false ? 'OPEN (carbonation inhibited)' : x ? 'closed (healthy)' : '–');
+const relayText = (x) => flag(x, 'closed (healthy)', 'OPEN (carbonation inhibited)');
 const NOT_MEASURED = 'not measured';
 
 function rowsCellar(f, op) {
   const a = f.cellar.air;
   const truthAvg = avg(a.sensors_ppm);
   const opAvg = op ? avg(op.co2_sensors_ppm) : null;
-  const inhibit = a.inhibit_effective === null ? 'not asked (relay closed)' : a.inhibit_effective ? 'effective: stones shut' : 'DEFEATED: a stone is open';
+  const inhibit = a.inhibit_effective === null ? flag(a.relay_ok, 'not asked (relay closed)', '–') : a.inhibit_effective ? 'effective: stones shut' : 'DEFEATED: a stone is open';
+  // A row whose two columns show the same kind of value.
+  const both = (name, show, truth, shown) => [name, show(truth), op ? show(shown) : null, op && show(shown) !== show(truth)];
   return [
     ['CO₂ at the sensors, avg ppm', fmt(truthAvg), op ? fmt(opAvg) : null, op && Math.abs(opAvg - truthAvg) > 0.1 * truthAvg],
     ['CO₂ in the room (well mixed)', fmt(a.co2_mixed_ppm), NOT_MEASURED, false],
@@ -110,6 +109,13 @@ function rowsCellar(f, op) {
     ['Gas-detection relay', relayText(a.relay_ok), op ? relayText(op.relay_ok) : null, op && op.relay_ok !== a.relay_ok],
     ['Carbonation inhibit', inhibit, '', false],
     ['CO₂ into the room', `${fmt(a.co2_into_room_gps, 1)} g/s`, NOT_MEASURED, false],
+    both('Horns and strobes', (x) => flag(x, 'SOUNDING', 'silent'), a.horn_strobe, op?.horn_strobe),
+    ...(a.areas.length ? [[
+      `CO₂ at ${a.areas.map((x) => x.name).join(' / ')}, ppm`, a.areas.map((x) => fmt(x.ppm)).join(' / '),
+      op ? a.areas.map((x) => fmt(op.areas_ppm[x.name])).join(' / ') : null,
+      op && a.areas.some((x) => Math.abs(op.areas_ppm[x.name] - x.ppm) > 0.1 * x.ppm)]] : []),
+    both('Exhaust there', (x) => flag(x, 'on', 'off'), a.area_exhaust, op?.area_exhaust),
+    both('CO₂ supply relay', (x) => flag(x, 'closed (healthy)', 'OPEN (shut off)'), a.shutoff_ok, op?.shutoff_ok),
   ];
 }
 
@@ -119,9 +125,13 @@ function rowsFermenters(f, op) {
     const opT = op ? op.vessel_temp_f[v.id] : null;
     const opP = op ? op.vessel_pressure_psig[v.id] : null;
     rows.push([`${v.label} temperature, °F`, fmt(v.temp_f, 1), op ? fmt(opT, 1) : null, op && Math.abs(opT - v.temp_f) > 1]);
-    rows.push([`${v.label} head, psig`, fmt(v.pressure_psig, 1) + (v.psv_lifted ? ' · PSV LIFTED' : ''), op ? fmt(opP, 1) : null,
-      op && Math.abs(opP - v.pressure_psig) > 0.5]);
-    rows.push([`${v.label} fill`, `${fmt(v.level_pct)} %`, v.level_measured ? (op ? `${fmt(v.level_pct)} % (LT01)` : null) : NOT_MEASURED, false]);
+    const lift = (x) => (x ? ' · PSV LIFTED' : '');
+    const opLift = !!op?.psv_lifted[v.id];
+    rows.push([`${v.label} head, psig`, fmt(v.pressure_psig, 1) + lift(v.psv_lifted), op ? fmt(opP, 1) + lift(opLift) : null,
+      op && (Math.abs(opP - v.pressure_psig) > 0.5 || opLift !== v.psv_lifted)]);
+    const opFill = op?.vessel_level_pct[v.id];
+    rows.push([`${v.label} fill`, `${fmt(v.level_pct)} %`, v.level_measured ? (op ? `${fmt(opFill)} % (LT01)` : null) : NOT_MEASURED,
+      op && v.level_measured && Math.abs(opFill - v.level_pct) > 1]);
   }
   return rows;
 }
@@ -129,16 +139,17 @@ function rowsFermenters(f, op) {
 function rowsPower(f) {
   const p = f.power;
   return [
-    ['Utility', p.utility_ok ? 'available' : 'LOST', '', false],
-    ['Main breaker', p.utility_breaker_closed ? 'closed' : 'OPEN', '', false],
-    ['ATS', p.ats_on_emergency ? 'EMERGENCY (genset)' : 'normal', '', false],
-    ['Genset', p.gen_running ? `running ${fmt(p.gen_kw)} kW` : 'stopped', '', false],
+    ['Utility', flag(p.utility_ok, 'available', 'LOST'), '', false],
+    ['Main breaker', flag(p.utility_breaker_closed, 'closed', 'OPEN'), '', false],
+    ['ATS', flag(p.ats_on_emergency, 'EMERGENCY (genset)', 'normal'), '', false],
+    ['Genset', flag(p.gen_running, `running ${fmt(p.gen_kw)} kW`, 'stopped'), '', false],
     ['PV', `${fmt(p.pv_kw)} kW (limit ${fmt(p.pv_limit_pct)} %)`, '', false],
-    ['BESS', `${fmt(p.bess_soc_pct)} % SoC, ${fmt(p.bess_kw)} kW`, '', false],
+    ['BESS', `${fmt(p.bess_soc_pct)} % SoC, ${fmt(p.bess_kw)} kW${p.bess_fault ? ' · FAULT' : ''}`, '', false],
+    ['BESS hottest cell / off-gas', `${fmt(p.bess_cell_temp_f)} °F / ${fmt(p.bess_offgas_ppm)} ppm`, '', false],
     ['Utility import', `${fmt(p.grid_kw)} kW`, '', false],
     ['Main bus load', `${fmt(p.load_kw)} kW`, '', false],
     ['Demand / month peak', `${fmt(p.demand_kw)} / ${fmt(p.peak_kw)} kW`, '', false],
-    ['Tariff', `${p.onpeak ? 'ON-PEAK' : 'off-peak'} $${fmt(p.rate_usd_kwh, 3)}/kWh`, '', false],
+    ['Tariff', `${flag(p.onpeak, 'ON-PEAK', 'off-peak')} $${fmt(p.rate_usd_kwh, 3)}/kWh`, '', false],
   ];
 }
 
@@ -162,11 +173,13 @@ function renderSide(f) {
 function applyFrame(f) {
   viz.last = f;
   viz.applied += 1;
+  if (sceneFor(current, f) !== current) {
+    setScene(sceneFor(current, f)); // which applies the frame
+    return;
+  }
   worlds.cellar.apply(f, view);
-  worlds.power.apply(f);
-  $('simtime').textContent = f.sim_time ? f.sim_time.replace('T', ' ').slice(0, 19) : '–';
-  $('kinetic').textContent = f.cellar.kinetic_hours === null ? '–' : `${fmt(f.cellar.kinetic_hours, 1)} h (48× compressed)`;
-  $('source').textContent = `${f.source}${f.variant ? ` · ${f.variant}` : ''}${f.speed !== 1 ? ` · ×${f.speed}` : ''}`;
+  if (f.power.present !== false) worlds.power.apply(f);
+  showClock(f);
   const banner = $('banner');
   if (view === 'operator' && current !== 'power') {
     banner.hidden = false;
@@ -177,51 +190,6 @@ function applyFrame(f) {
     banner.hidden = true;
   }
   renderSide(f);
-}
-
-// Data age uses no browser wall clock: the frame's age when the server sent
-// it (both stamps come from the server host's clock) plus the time since it
-// arrived here, on this browser's monotonic clock. Clock skew between the
-// white cell's machine and sim-ctl does not matter.
-let lastMsgAt = 0;
-let ageAtSend = 0;
-const stateAgeMs = (now) => ageAtSend + (now - lastMsgAt);
-function connect() {
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onmessage = (ev) => {
-    lastMsgAt = performance.now();
-    viz.msgs += 1;
-    const f = JSON.parse(ev.data);
-    ageAtSend = Math.max(f.sent_wall_ms - f.sampled_wall_ms, 0);
-    applyFrame(f);
-  };
-  ws.onclose = () => setTimeout(connect, 1000);
-}
-
-function staleness(now) {
-  const f = viz.last;
-  const sinceMsg = lastMsgAt ? now - lastMsgAt : Infinity;
-  const stateAge = f ? stateAgeMs(now) : Infinity;
-  const stale = !f || f.stale || sinceMsg > STALE_MS || stateAge > STALE_MS;
-  viz.stale = stale;
-  document.body.classList.toggle('stale', stale);
-  const pill = $('age');
-  if (!f) {
-    pill.textContent = 'no frame';
-    pill.className = 'pill dead';
-  } else {
-    pill.textContent = `${fmt(stateAge / 1000, 1)} s old`;
-    pill.className = `pill ${stale ? 'dead' : stateAge > 2500 ? 'late' : 'fresh'}`;
-  }
-  const banner = $('stale');
-  banner.hidden = !stale || !f;
-  if (f && stale) {
-    banner.textContent = f.stale
-      ? 'NO DATA: the simulation snapshot has stopped advancing'
-      : sinceMsg > STALE_MS
-        ? `NO DATA: no message from cm-viz for ${fmt(sinceMsg / 1000)} s`
-        : `NO DATA: the state is ${fmt(stateAge / 1000)} s old`;
-  }
 }
 
 // -- animation ------------------------------------------------------------------------------
@@ -235,7 +203,8 @@ function tick(now) {
   lastRender = now;
   const world = worldOf(current);
   world.tick(dt, now);
-  staleness(performance.now());
+  viz.stale = feed.show();
+  viz.msgs = feed.msgs;
   renderer.render(world.scene, camera);
   viz.frames += 1;
   viz.ready = true;
@@ -249,12 +218,11 @@ function tick(now) {
 }
 
 addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
+  fitView(camera, innerWidth, innerHeight);
   renderer.setSize(innerWidth, innerHeight, false);
 });
 
 setScene(current);
 setView(view);
-connect();
+const feed = new Feed(applyFrame);
 requestAnimationFrame(tick);

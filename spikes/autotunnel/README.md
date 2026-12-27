@@ -1,5 +1,13 @@
 # Spike: host access via `phenix/startup-autotunnel`
 
+> **Since the spike (December 2026):** the fork's branch `ci-e2e-minimega` no
+> longer has the loop that these results rest on (checked at `017eb19e`). The
+> range runs on the fork's branch `brew`, which has a new loop. It also opens the
+> tunnels of a CLI-started experiment, and it opens a lost tunnel again on the
+> same host port. `ci.py` reads the log lines of the new loop. It did not run
+> against that branch yet. `phenix vm forward list <experiment> <vm>` shows the
+> host port ([DESIGN §15.3](../../docs/DESIGN.md#153-topology-modules-and-variants)).
+
 **Question.** Can the host (and white-cell tooling on it) reach the in-range
 services (FUXA, Grafana, event API, OpenSearch, Malcolm, Wazuh) through
 `phenix/startup-autotunnel`, with the unique port plan in DESIGN §15.3 and no

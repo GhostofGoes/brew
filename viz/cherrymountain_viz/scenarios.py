@@ -7,14 +7,18 @@ compromised host could send), and ``freeze-hmi`` stands in for a replay on the
 supervisory path: the operator view keeps the values of that moment.
 
 - ``none``: normal running.
-- ``co2-leak``: a 40 g/s release at FV-102 (the SCORCH ``cellar-co2-leak`` run).
+- ``co2-leak``: a 40 g/s release at FV-102 for an hour. The SCORCH
+  ``cellar-co2-leak`` run releases the same for ten minutes, so its sensors peak
+  near 10,000 ppm and tier 1 clears about five minutes after it ends.
 - ``co2-attack``: the same release, then a BACnet write from a compromised
   bas-fuxa that stops both purge fans, and the HMI frozen at that moment.
 - ``spunding-attack``: a rogue Modbus master on FIELD-CEL raises FV-102's
-  spunding setpoint to 30 psig, above the 15 psig MAWP, so its relief valve
-  lifts. It rewrites every minute and holds both carbonation valves shut, as
-  the PLC it displaces would: the cellar federate follows written values once
-  writes arrive (the autopilot hand-off, DESIGN.md §9.6).
+  spunding setpoint to 30 psig (held at 27.9 psig, where its range ends),
+  above the 15 psig MAWP, so its relief valve lifts. It rewrites every minute
+  and holds both carbonation valves shut, as the PLC it displaces would: the
+  cellar federate follows written values once writes arrive (the autopilot
+  hand-off, DESIGN.md §9.6). A plc-cellar that runs writes its own setpoint back
+  within a second, and then nothing happens.
 - ``outage``: the utility breaker opens (``utility-breaker``), the genset
   starts and the ATS moves EP-1.
 """

@@ -120,7 +120,8 @@ a browser, or a 10-minute RSS soak.
     `ns=2;s=PLC.cnt` 15696 -> 15797; S7 tag `DB1.DBW0` (type Int) 15750 ->
     15850; Modbus TCP tag (`memaddress` 400000, address 1) 15750 -> 15850;
     BACnet tag `0-0` 600 -> 700 ... 1200. All against OpenPLC v4.3.2
-    plugins and the BACpypes3 responder.
+    plugins and the BACpypes3 responder. Nothing was written over S7: v4.3.2 answers
+    such a write OK and does not store it (DESIGN 12.1).
     `opcua_s7_probe.py`: `ok opcua ... Objects children ['Locations',
     'Server', 'Aliases', 'cnt', 'inp']`, `ok s7 ... DB1[0:4]=...`, PASS.
   - **Memory.** FUXA process RSS 174 MB after the restart with four devices

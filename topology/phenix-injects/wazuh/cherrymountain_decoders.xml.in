@@ -15,10 +15,9 @@
     cm-plc-tool    cm_plc_tool.py on the EWS: OpenPLC REST actions of the engineer
   Wazuh runs the first child of a parent whose prematch matches, then that child's
   siblings (the same name, no prematch); a child of a built-in parent (kernel) is
-  reported, and matched by <decoded_as>, under the parent's name. The samples of
-  samples.txt as they were then ran through wazuh-logtest on a Wazuh 4.14.1 manager;
-  the [cm-wg-drop] prefix and the samples with a day of uptime are later, and were
-  checked against the 4.14.10 source and by tests/soc only.
+  reported, and matched by <decoded_as>, under the parent's name. The lines of
+  samples.txt fire their rules in wazuh-logtest on a Wazuh 4.14.11 manager
+  (tests/soc/test_wazuh_manager.py, where Docker has the image).
 -->
 
 <!-- ===== VyOS firewall drops ===== -->

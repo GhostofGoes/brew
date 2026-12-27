@@ -2,13 +2,9 @@
 // and flow arrows. Geometry is built in code; there are no binary assets.
 import * as THREE from 'three';
 
-export const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+export { flag, fmt } from '../shared.js';
 
-export const fmt = (x, d = 0) => {
-  if (x === null || x === undefined || Number.isNaN(Number(x))) return '–';
-  const r = Number(Number(x).toFixed(d));
-  return (r === 0 ? 0 : r).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
-};
+export const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
 export const lambert = (color, extra = {}) => new THREE.MeshLambertMaterial({ color, ...extra });
 export const basic = (color, extra = {}) => new THREE.MeshBasicMaterial({ color, ...extra });
@@ -24,6 +20,17 @@ export function ramp(stops, x) {
   return new THREE.Color(stops[stops.length - 1][1]);
 }
 
+// The cameras are set for a window of 1600x900. There, every label is left of the page's
+// side panel (the right 420 pixels), and from 165 to 780 pixels down. Another window shows
+// that same picture as large as it fits left of the panel, with the labels under the clock
+// box (the top 150 pixels) and above the status box (the last 65), and more of the scene
+// around it. In a window that the panels fill, the picture goes on under them.
+export function fitView(camera, width, height) {
+  const k = Math.min(height / 900, Math.max(width - 420, 320) / 1180, Math.max(height - 215, 200) / 615);
+  const top = Math.max((height - 900 * k) / 2, 150 - 165 * k);
+  camera.setViewOffset(1600 * k, 900 * k, 0, -top, width, height);
+}
+
 export const COLORS = {
   ok: 0x4cc38a, warn: 0xffb020, bad: 0xff3b30, off: 0x555b62, info: 0x6aa9ff,
   glycol: 0x37a6d9, steel: 0xaab4be, text: '#e6e9ed', muted: '#9aa4ae',
@@ -37,10 +44,14 @@ export const tierColor = (ppm) =>
 export const pressureColor = (psig) =>
   (psig === null || psig < 0.5 ? COLORS.off : psig < 13.5 ? COLORS.ok : psig < 14.9 ? COLORS.warn : COLORS.bad);
 
+const PAD = 10; // canvas pixels between a label's text and its edges
+
 // A camera-facing text label drawn on a canvas; draw([[text, color], ...]).
-// ``scale`` is its width in metres, or with ``screen`` a fraction of the view
-// height, so it reads the same at any distance. ``rows`` fixes the line height,
-// so labels with fewer lines keep the same text size.
+// ``width`` is the most it takes: the box is as wide as its longest line, and a
+// line that needs more than that gets smaller letters. ``scale`` is that width in
+// metres, or with ``screen`` a fraction of the view height, so it reads the same at
+// any distance. ``rows`` fixes the line height, so labels with fewer lines keep the
+// same text size.
 export function makeLabel(width = 320, height = 120, scale = 3.4, { screen = false, rows = 0 } = {}) {
   const c = document.createElement('canvas');
   c.width = width;
@@ -58,14 +69,24 @@ export function makeLabel(width = 320, height = 120, scale = 3.4, { screen = fal
     if (key === lastKey) return; // redraw only on change (cheap on software GL)
     lastKey = key;
     const ctx = c.getContext('2d');
+    const h = height / Math.max(rows || lines.length, 1);
+    const size = Math.floor(h * 0.6);
+    const room = width - 2 * PAD;
+    const setFont = (i, px) => { ctx.font = `${i === 0 ? 'bold ' : ''}${px}px system-ui, sans-serif`; };
+    // Every digit counts as a 0, so the box keeps still while a value moves.
+    const widths = lines.map(([text], i) => {
+      setFont(i, size);
+      return ctx.measureText(text.replace(/\d/g, '0')).width;
+    });
+    const box = Math.min(Math.max(...widths), room) + 2 * PAD;
+    const x = (width - box) / 2;
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
-    const h = height / Math.max(rows || lines.length, 1);
+    ctx.fillRect(x, 0, box, height);
     lines.forEach(([text, color], i) => {
       ctx.fillStyle = color || COLORS.text;
-      ctx.font = `${i === 0 ? 'bold ' : ''}${Math.floor(h * 0.6)}px system-ui, sans-serif`;
-      ctx.fillText(text, 10, h * (i + 0.72));
+      setFont(i, widths[i] > room ? Math.floor((size * room) / widths[i]) : size);
+      ctx.fillText(text, x + PAD, h * (i + 0.72));
     });
     tex.needsUpdate = true;
   };

@@ -3,8 +3,8 @@
 # DESIGN.md 14). Points the agent at the manager and enrolls it with the
 # range enrollment password, which the agent reads from authd.pass, so the
 # password never appears on a command line.
-# Env (from /etc/default/cm-wazuh-agent): WAZUH_MANAGER, WAZUH_ENROLLMENT_PORT,
-# WAZUH_AGENT_GROUP, WAZUH_REGISTRATION_PASSWORD.
+# Env (from /etc/default/cm-wazuh-agent): WAZUH_MANAGER, WAZUH_AGENT_GROUP,
+# WAZUH_REGISTRATION_PASSWORD.
 set -euo pipefail
 
 # CM_WAZUH_AGENT_ENV and CM_OSSEC_DIR are for the tests.
@@ -25,7 +25,7 @@ sed -i "s|<address>[^<]*</address>|<address>${WAZUH_MANAGER}</address>|" "${conf
 # <client>, once: it carries the enrollment port and the agent's group. Without it
 # the agent enrolls into `default` and never gets its group's shared agent.conf.
 if ! grep -q '<enrollment>' "${conf}"; then
-  block="    <enrollment>\n      <enabled>yes</enabled>\n      <port>${WAZUH_ENROLLMENT_PORT:-1515}</port>\n"
+  block="    <enrollment>\n      <enabled>yes</enabled>\n      <port>1515</port>\n"
   if [ -n "${WAZUH_AGENT_GROUP:-}" ]; then
     block="${block}      <groups>${WAZUH_AGENT_GROUP}</groups>\n"
   fi

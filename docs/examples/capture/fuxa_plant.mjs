@@ -12,9 +12,10 @@
 //
 // With --live-batch the brewhouse's batch handshake (phase, command, state,
 // step, request counter) is the tests' port of plc-brewhouse's program
-// (topology/fuxa/tests/brewhouse_sim.mjs), with 4 s phases, and the fermenter status on
-// plc-cellar comes from the tests' cellar model; that is what the real batch
-// engine in the project talks to.
+// (topology/fuxa/tests/brewhouse_sim.mjs), with phases of 4 s and 60 s for the second, the
+// hot liquor, which the pictures of a brew show while it runs. The fermenter status and
+// the knockout inlets on plc-cellar come from the tests' cellar model. That is what the
+// real batch engine in the project talks to.
 //
 //   node fuxa_plant.mjs --root DIR --fuxa DIR --pkg DIR --project FILE
 //                       --snapshot FILE [--live-batch] [--control 18181]
@@ -59,11 +60,11 @@ const factor = (tag) => {
 const boolType = (tag) => tag.type === 'Bool' || tag.type === 'Boolean';
 
 // The batch handshake (--live-batch), as in the tests.
-let plc = null; let cellar = null; let requests = 0; let knockoutFv = 0;
+let plc = null; let cellar = null; let requests = 0;
 const liveTags = {};
 if (live) {
   const { BrewhousePlc, Cellar } = await import(root + '/topology/fuxa/tests/brewhouse_sim.mjs');
-  const quick = {}; for (let n = 1; n <= 10; n += 1) { quick[n] = () => (n === 10 ? 0 : 4); }
+  const quick = { 1: () => 4, 2: () => 60, 10: () => 0 }; for (let n = 3; n <= 9; n += 1) { quick[n] = quick[1]; }
   plc = new BrewhousePlc(quick);
   cellar = new Cellar();
   Object.assign(liveTags, {
@@ -91,7 +92,10 @@ const rawOf = (tag) => {
   if (written.has(tag.name)) { return written.get(tag.name); }
   const v = snap.values[tag.name];
   if (v === undefined) { return 0; }
-  return boolType(tag) ? (v ? 1 : 0) : Math.round(v * factor(tag));
+  if (boolType(tag)) { return v ? 1 : 0; }
+  // A Modbus register, an S7 word, and an OPC UA value here are whole numbers, scaled;
+  // BACnet serves the value itself.
+  return tag.type === 'Real' ? v : Math.round(v * factor(tag));
 };
 const store = (tag, raw) => {
   writes.push([new Date().toISOString(), tag.name, raw]);
@@ -146,6 +150,7 @@ for (const [name, port] of MODBUS.filter(([n]) => device(n))) {
   };
   const write = (table, addr, value) => {
     const tag = byAddr.get(table + ':' + addr);
+    if (cellar && tag && tag.name === 'CEL.KO.XC01.SEL') { cellar.sel = value; }
     if (tag) { store(tag, boolType(tag) ? (value ? 1 : 0) : (tag.type === 'Int16' && value > 32767 ? value - 65536 : value)); }
   };
   const vector = {
@@ -161,21 +166,21 @@ for (const [name, port] of MODBUS.filter(([n]) => device(n))) {
   console.log('modbus up', name, '127.0.0.1:' + port);
 }
 
-// The batch engine reads three things of each fermenter from plc-cellar.
+// What the batch engine reads of each fermenter from plc-cellar, and the selection that it
+// writes there, with what the Cellar view shows of it.
 function cellarLive(tag, raw) {
   const m = /^CEL\.FV10([1-4])\.DT01\.PV$/.exec(tag.name);
   if (m) { return Math.round(cellar.fv[Number(m[1]) - 1].extract * factor(tag)); }
-  const l = /^CEL\.ENTRY\.XS0([1-4])\.LOCKED$/.exec(tag.name);
-  if (l) { return cellar.fv[Number(l[1]) - 1].locked ? 1 : 0; }
-  const c = /^CEL\.ENTRY\.XS1([1-4])\.CIP_OK$/.exec(tag.name);
-  if (c) { return cellar.fv[Number(c[1]) - 1].cipOk ? 1 : 0; }
+  const k = /^CEL\.KO\.(XS|ZSO|XV)0([1-4])\.(READY|PV|CMD)$/.exec(tag.name);
+  if (k) { return (k[1] === 'XS' ? cellar.ready(Number(k[2])) : cellar.open === Number(k[2])) ? 1 : 0; }
+  if (tag.name === 'CEL.KO.XC01.SEL') { return cellar.sel; }
+  if (tag.name === 'CEL.KO.KS01.WHY') { return cellar.open ? 1 : (cellar.sel ? 2 : 0); }
   return raw;
 }
 
 let fillS7 = () => {};
 if (device('plc-packaging')) {
-// S7: plc-packaging, in a child process (fuxa_s7.cjs; a value FUXA writes there is
-// overwritten by the next snapshot values). Addresses are
+// S7: plc-packaging, in a child process (fuxa_s7.cjs). Addresses are
 // DB<n>.DBW<byte> and DB<n>.DBX<byte>.<bit>.
 const s7tags = Object.values(device('plc-packaging').tags).map((tag) => {
   const m = /^DB(\d+)\.DB([WX])(\d+)(?:\.(\d))?$/.exec(tag.address);
@@ -186,7 +191,10 @@ const dbs = {};
 for (const t of s7tags) { dbs[t.db] = Math.max(dbs[t.db] || 0, t.byte + 2); }
 const s7 = fork(new URL('./fuxa_s7.cjs', import.meta.url).pathname, [arg('pkg')]);
 s7.on('message', (m) => {
-  if (m.type === 'started') { console.log('s7 up 127.0.0.1:102', m.ok, 'DBs', Object.keys(dbs).join(',')); }
+  if (m.type === 'started') { console.log('s7 up 127.0.0.1:102', m.ok, 'DBs', Object.keys(dbs).join(',')); return; }
+  // FUXA writes one tag at a time: a word, or one bit.
+  const t = s7tags.find((x) => x.db === m.db && x.byte === m.byte && (x.word ? m.bit === null : x.bit === m.bit));
+  if (t) { store(t.tag, t.word ? m.data[0] * 256 + m.data[1] : m.data[0]); }
 });
 s7.send({ type: 'layout', dbs });
 fillS7 = () => s7.send({ type: 'values', items: s7tags.map((t) => [t.db, t.byte, t.bit, t.word, rawOf(t.tag)]) });
@@ -261,8 +269,10 @@ if (bdev) {
 if (process.argv.includes('--snapshot')) { loadSnapshot(arg('snapshot')); }
 if (plc) {
   setInterval(() => {
-    plc.scan(0.1, (n) => { if (n === 9) { const i = cellar.fv.findIndex((f) => f.extract < 0.5 && !f.locked); knockoutFv = i + 1; } });
-    if (plc.reg.state === 1 && plc.active === 9 && knockoutFv > 0 && plc.elapsed > 1000) { cellar.fill(knockoutFv); }
+    cellar.scan();
+    plc.wortPath = cellar.open > 0;
+    plc.scan(0.1);
+    if (plc.reg.state === 1 && plc.active === 9 && cellar.open > 0 && plc.elapsed > 1000) { cellar.fill(cellar.open); }
   }, 100);
 }
 

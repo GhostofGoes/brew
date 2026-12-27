@@ -1,0 +1,47 @@
+name: Dry run
+
+# Starts every variant with `phenix experiment start --dry-run` on the phenix
+# image of the fork, in Docker (tests/integration/dry_run.sh). phenix checks and
+# stores every config, and every app runs its stages, but no VM starts. A minute
+# or two for each variant, and about 5 GB of images.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'topology/**'
+      - 'apps/**'
+      # The commit of phenix-apps.
+      - 'prek.toml'
+      - 'tests/integration/dry_run.sh'
+      - '.github/workflows/dry-run.yml'
+  pull_request:
+    paths:
+      - 'topology/**'
+      - 'apps/**'
+      - 'prek.toml'
+      - 'tests/integration/dry_run.sh'
+      - '.github/workflows/dry-run.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer push supersedes the run in progress for the same pull request.
+concurrency:
+  group: dry-run-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  dry-run:
+    name: Dry-run start (ci, lite, full)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The app reads the OpenPLC program ZIPs, which are in Git LFS.
+          lfs: true
+      - name: Start every variant without VMs
+        run: tests/integration/dry_run.sh

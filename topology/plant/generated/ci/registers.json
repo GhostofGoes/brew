@@ -33,7 +33,7 @@
       "tag": "CEL.CLK.KI01.PV",
       "type": "analog-read",
       "units": "h",
-      "scaling": 1,
+      "scaling": 0,
       "rio": "rio-cellar",
       "rio_space": "input",
       "otsim_register": 30001,

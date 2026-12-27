@@ -145,8 +145,8 @@ def test_a_value_helics_has_not_received_yet_is_no_measurement() -> None:
 
 
 def test_the_real_ot_sim_classes_agree_on_the_wire() -> None:
-    """With ot-sim's Python package installed (it is in the cm-otsim image,
-    not in CI), its own Pusher and Subscriber carry the module's messages."""
+    """With ot-sim's Python package installed (the cm-otsim image and the
+    cm-bacnet-tests hook have it), its own envelopes match the module's messages."""
     envelope = pytest.importorskip("otsim.msgbus.envelope")
     import json
 
@@ -234,6 +234,57 @@ def test_a_stale_tag_reports_a_fault() -> None:
         assert (await bench.read("analog-input,1", "status-flags"))[1] == 0
 
     run(test, stale=0.5)
+
+
+def test_a_steady_value_is_not_stale_by_default() -> None:
+    """An ot-sim I/O module without the patch of images/cm-otsim.yml repeats an
+    unchanged value on every 60th step only (FULL_STATUS_STEPS in io.py), and a
+    missed repeat must not raise the fault."""
+
+    class Object:
+        reliability: str = ""
+        presentValue: float = 0.0
+
+    now: list[float] = [0.0]
+    settings = config(**{"<stale-after>30</stale-after>": ""})
+    point = module.Point(settings.objects[0], lambda tag, value: None, clock=lambda: now[0])
+    point.obj = Object()
+    for repeat in (0.0, 60.0, 180.0):
+        while now[0] < repeat:
+            now[0] += 5.0
+            point.check_stale(settings.stale_after_s)
+            assert not point.fault, f"fault at {now[0]} s"
+        point.measured(640.0)
+    now[0] += 180.0
+    point.check_stale(settings.stale_after_s)
+    assert point.fault
+
+
+def test_a_cov_subscriber_hears_each_new_value() -> None:
+    """SubscribeCOV, unconfirmed and confirmed: the current value at once, then
+    one notification for each change on the bus."""
+
+    async def test(bench: Lab) -> None:
+        from bacpypes3.primitivedata import ObjectIdentifier
+
+        await bench.status({"bas-vent.co2_1_ppm": 640.0})
+        for confirmed in (False, True):
+            async with bench.client.change_of_value(
+                bench.address, ObjectIdentifier("analog-input,1"), None, confirmed, 60
+            ) as subscription:
+
+                async def heard() -> float:
+                    while True:
+                        name, value = await asyncio.wait_for(subscription.get_value(), 5.0)
+                        if str(name) == "present-value":
+                            return float(value)
+
+                assert await heard() == 640.0, confirmed
+                for value in (800.0, 640.0):
+                    await bench.status({"bas-vent.co2_1_ppm": value})
+                    assert await heard() == value, confirmed
+
+    run(test)
 
 
 # ---------------------------------------------------------------- writes
@@ -361,11 +412,11 @@ def test_write_property_multiple_takes_the_same_path() -> None:
 
         def request(obj: str, value: float) -> Any:
             return WritePropertyMultipleRequest(
-                listOfWriteAccessSpecs=[
+                listOfWriteAccessSpecifications=[
                     WriteAccessSpecification(
                         objectIdentifier=ObjectIdentifier(obj),
                         listOfProperties=[
-                            PropertyValue(propertyIdentifier="present-value", value=BacnetAny(Real(value)), priority=8)
+                            PropertyValue(propertyIdentifier="present-value", propertyValue=BacnetAny(Real(value)), priority=8)
                         ],
                     )
                 ],

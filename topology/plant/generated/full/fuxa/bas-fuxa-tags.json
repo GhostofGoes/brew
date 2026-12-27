@@ -56,7 +56,7 @@
           "remote_device": "bas-rtu-taproom",
           "units": "degF",
           "range": [
-            30.0,
+            0.0,
             150.0
           ]
         },
@@ -332,7 +332,7 @@
         {
           "id": "t_dce48ce9-2f37-558b-8df2-04a4cb10fcdc",
           "name": "FAC.VENT.TT01.PV",
-          "label": "Makeup-air unit discharge temperature",
+          "label": "Makeup-air discharge temperature",
           "type": "Real",
           "memaddress": "3003",
           "address": "0-5",
@@ -539,6 +539,17 @@
           "address": "4-5",
           "access": "read-write",
           "object_type": "binary-output",
+          "remote_device": "bas-vent"
+        },
+        {
+          "id": "t_b63bbecf-894a-59d1-8b8d-4f98cdc259cd",
+          "name": "FAC.VENT.XS02.TROUBLE",
+          "label": "CO2 detection panel trouble (standby battery dead, EP-1 lost, or panel failed)",
+          "type": "Bool",
+          "memaddress": "3003",
+          "address": "3-3",
+          "access": "read",
+          "object_type": "binary-input",
           "remote_device": "bas-vent"
         }
       ]

@@ -144,7 +144,9 @@ capture)** (`ci_mirror.py`).
   (Strelka), htadmin, the upload and API containers and nginx. None is needed
   to see the Zeek logs. `FULL_STACK=1 ./docker_fit.sh` still starts the
   trimmed pipeline (OpenSearch, Logstash, Filebeat, pcap-monitor, Zeek,
-  Arkime, Dashboards, dashboards-helper) for anyone who wants it.
+  Arkime, Dashboards, dashboards-helper) for anyone who wants it. Outside CI
+  the script does not free disk space first, so have about 9 GB free for the
+  images.
 - **What the full deployment adds** (estimate, not measured here): Malcolm's
   documented requirement is a minimum of 8 CPU cores and 24 GB of RAM, with
   16+ cores and 32+ GB recommended; its installer warns below 24 GB with a local

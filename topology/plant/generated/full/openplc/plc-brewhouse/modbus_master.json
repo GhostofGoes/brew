@@ -22,7 +22,7 @@
           "fc": 4,
           "offset": "30001",
           "iec_location": "%IW100",
-          "len": 21,
+          "len": 22,
           "cycle_time_ms": 100,
           "error_handling": "keep-last-value"
         },

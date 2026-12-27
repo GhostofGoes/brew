@@ -21,7 +21,7 @@ name: guacamole
 
 services:
   guac-proxy:
-    image: nginx:1.30.6-alpine
+    image: nginx:1.30.9-alpine
     container_name: guac-proxy
     depends_on:
       - guacamole
@@ -76,6 +76,11 @@ services:
       # guesses through the tunnel would lock out every technician and the scripted
       # vendor session. Repeated failures are Wazuh's to report (rule 100304).
       BAN_ENABLED: 'false'
+      # 1.6.0 is the newest release, and its Java (21.0.7) has a hole that data sent to
+      # the server can use to run code (CVE-2026-114938), on a CPU with AVX-512 VBMI.
+      # phenix's default CPU model has none; this holds on every other model too. The
+      # first option keeps a Java without UseAVX (arm64) from refusing to start.
+      CATALINA_OPTS: -XX:+IgnoreUnrecognizedVMOptions -XX:UseAVX=2
       TOTP_ENABLED: ${TOTP_ENABLED:-true}
       TOTP_ISSUER: CherryMountain Brewery
     env_file:
@@ -104,7 +109,7 @@ services:
       - no-new-privileges:true
 
   postgres:
-    image: postgres:17.11-alpine
+    image: postgres:17.12-alpine
     container_name: postgres
     volumes:
       - guac-db:/var/lib/postgresql/data

@@ -3,8 +3,9 @@
 # parsers log the plant's protocols?
 #   CM_EVIDENCE_DIR=evidence ./docker_fit.sh
 # Built for a GitHub-hosted ubuntu-24.04 runner (4 vCPU, 16 GB RAM, ~14 GB free
-# disk before the cleanup below). Stages:
-#   1. free disk, build a Modbus/TCP + DNP3 + BACnet/IP pcap (make_pcap.py);
+# disk before the cleanup below). On another machine the cleanup does not run, so
+# the disk needs room for the images (about 9 GB with FULL_STACK=1). Stages:
+#   1. free disk (on a CI runner only), build a Modbus/TCP + DNP3 + BACnet/IP pcap (make_pcap.py);
 #   2. Malcolm's Zeek image on the pcap, asserting on the Zeek log files;
 #   3. only with FULL_STACK=1: a trimmed Malcolm stack (OpenSearch, Logstash,
 #      Filebeat, pcap-monitor, Zeek offline, Suricata offline, Arkime,
@@ -16,8 +17,8 @@
 # check fails. Every command runs under `timeout`.
 set -uo pipefail
 
-MALCOLM_TAG="${MALCOLM_TAG:-v26.10.0}"
-MALCOLM_SHA="${MALCOLM_SHA:-36bb3a61217b8555bb9fe8918acd3b45927a5458}"
+MALCOLM_TAG="${MALCOLM_TAG:-v26.12.1}"
+MALCOLM_SHA="${MALCOLM_SHA:-867f02d798c140964834546708b0aa86ed286e1b}"
 IMAGE_TAG="${MALCOLM_TAG#v}"
 OS_HEAP="${OS_HEAP:-3g}"
 LS_HEAP="${LS_HEAP:-2g}"
@@ -57,16 +58,22 @@ log "runner: $(nproc) vCPU, $(free -m | awk '/^Mem:/ {print $2}') MB RAM"
 df -h / /mnt 2>&1 | tee "$EV/df-before.txt" >/dev/null
 fact runner "$(nproc) vCPU, $(free -m | awk '/^Mem:/ {print $2}') MB RAM, free disk $(df -h --output=avail / | tail -1 | tr -d ' ') on /"
 
-# 1. Disk: delete preinstalled toolchains Malcolm does not need.
-timeout 600 sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-  /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/lib/jvm /usr/local/share/powershell \
-  /usr/share/swift /opt/az /usr/local/julia* 2>/dev/null || true
-timeout 120 docker system prune -af >/dev/null 2>&1 || true
+# 1. Disk: delete the preinstalled toolchains that Malcolm does not need, and every
+# unused Docker image. Only a CI runner is thrown away afterwards; never do this to
+# somebody's own machine.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  timeout 600 sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+    /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/lib/jvm /usr/local/share/powershell \
+    /usr/share/swift /opt/az /usr/local/julia* 2>/dev/null || true
+  timeout 120 docker system prune -af >/dev/null 2>&1 || true
+else
+  log "not a CI runner: the disk cleanup is skipped"
+fi
 df -h / | tee "$EV/df-after-cleanup.txt" >/dev/null
 fact free_disk_after_cleanup "$(df -h --output=avail / | tail -1 | tr -d ' ')"
 
 # pcap with Modbus/TCP, DNP3 and BACnet/IP.
-timeout 300 python3 -m venv "$WORK-venv" && timeout 300 "$WORK-venv/bin/pip" install -q scapy==2.6.1 pydantic==2.11.7
+timeout 300 python3 -m venv "$WORK-venv" && timeout 300 "$WORK-venv/bin/pip" install -q scapy==2.8.0 pydantic==2.14.4
 timeout 60 "$WORK-venv/bin/python" "$HERE/make_pcap.py" "$EV/ics.pcap" | tee -a "$EV/steps.log"
 timeout 900 "$WORK-venv/bin/python" "$HERE/make_pcap.py" "$EV/ics-load.pcap" "${LOAD_REPEAT:-20000}" | tee -a "$EV/steps.log"
 check "make_pcap.py wrote a pcap" "$([ -s "$EV/ics.pcap" ] && echo true || echo false)" "$(ls -l "$EV/ics.pcap" 2>&1)"
@@ -163,13 +170,18 @@ RULES
 grep -h "JAVA_OPTS" config/opensearch.env config/logstash.env >"$EV/heap-settings.txt"
 
 timeout 300 python3 -m venv "$WORK-mvenv" && timeout 300 "$WORK-mvenv/bin/pip" install -q ruamel.yaml python-dotenv kubernetes requests pyyaml
-PW=$(openssl passwd -6 spike-pass)
-PATH="$WORK-mvenv/bin:$PATH" timeout 300 ./scripts/auth_setup --auth-noninteractive --auth-method basic \
-  --auth-admin-username malcolm --auth-admin-password-openssl "$PW" --auth-arkime-password spike-pass \
-  --auth-generate-webcerts --auth-generate-opensearch-internal-creds --auth-generate-netbox-passwords \
-  --auth-generate-valkey-password --auth-generate-postgres-password -f docker-compose.yml >"$EV/auth_setup.out" 2>&1
-check "auth_setup produced the credentials and certificates" "$([ -s .opensearch.primary.curlrc ] && echo true || echo false)" "$(tail -3 "$EV/auth_setup.out")"
+# Malcolm 26.12.1 took the --auth-* arguments out of auth_setup: the account comes from a settings file.
+# The certificates and the internal passwords are made in the same run, because there are none yet.
+AUTH=$(mktemp --suffix=.json)
+printf '%s' spike-pass | jq -Rs '{configuration: {authMode: "basic", authAdminUsername: "malcolm",
+  authAdminPassword: ., authArkimePasswordSecret: .}}' >"$AUTH"
+PATH="$WORK-mvenv/bin:$PATH" timeout 300 ./scripts/configure --auth --non-interactive \
+  --settings-scope auth --import-malcolm-config-file "$AUTH" >"$EV/auth_setup.out" 2>&1
+rm -f "$AUTH"
+check "the configurator produced the credentials and certificates" "$([ -s .opensearch.primary.curlrc ] && echo true || echo false)" "$(tail -3 "$EV/auth_setup.out")"
 touch htadmin/metadata nginx/htpasswd nginx/nginx_ldap.conf .opensearch.secondary.curlrc
+# Arkime's container binds this file. Only Malcolm's own auth_setup and start make it.
+cp -n arkime/etc/wise.ini.example arkime/etc/wise.ini
 mkdir -p opensearch pcap/upload pcap/processed zeek-logs/upload zeek-logs/processed zeek-logs/current zeek-logs/extract_files zeek-logs/live suricata-logs
 timeout 300 docker run --rm -v "$PWD/opensearch:/out" --user root --entrypoint bash \
   "ghcr.io/idaholab/malcolm/opensearch:$IMAGE_TAG" -c \

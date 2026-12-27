@@ -2,9 +2,12 @@
 
 The KPIs come from the sim-ctl event API's ``GET /api/v1/kpis``, which reads
 the federates' ground truth (cherrymountain_sim's event API on sim-ctl). The
-ci variant has no event API, and the API may not answer yet during startup,
-so the reader then reports ``available: false`` with a reason instead of
-failing the stage.
+ci variant has no event API, and the API may not answer yet during startup.
+While the simulation does not run, the API still answers: with nulls before
+its first step, and with the last values after it stops. In all these cases
+the reader reports ``available: false`` with a reason instead of failing the
+stage. A figure is also null when the plant has no part that gives it: the
+energy of a site without on-site power, the bottles of the brewpub.
 
 Expected reply (every field optional; missing ones stay null):
 
@@ -144,8 +147,14 @@ def read(mm: Any, vm: str, guest_port: int, timeout: float) -> Kpis:
     now: str = utc_now().isoformat()
     try:
         endpoint: simctl.Endpoint = simctl.resolve(mm, vm, guest_port, create=False)
-        raw: Any = simctl.EventApi(endpoint.url, timeout).kpis()
-        return derive(SimKpis.model_validate(raw), now)
+        api: simctl.EventApi = simctl.EventApi(endpoint.url, timeout)
+        raw: SimKpis = SimKpis.model_validate(api.kpis())
+        problem: str | None = simctl.not_running(api.health())
+        if problem is None:
+            return derive(raw, now)
+        return Kpis(
+            available=False, reason=problem, read_at=now, sim_time=raw.sim_time
+        )
     except simctl.TunnelError:
         reason = f"no tunnel to {vm}:{guest_port} yet"
     except simctl.ApiError as ex:

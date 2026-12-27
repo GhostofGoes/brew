@@ -5,8 +5,8 @@
 # port on localhost, then start the services whose settings were injected.
 # --no-block: this script runs inside phenix.service during boot.
 # The marker line makes a reboot without a fresh inject a no-op instead of
-# appending a second copy of the block.
-conf=/etc/chrony/chrony.conf
+# appending a second copy of the block. CM_CHRONY_CONF is for the tests.
+conf="${CM_CHRONY_CONF:-/etc/chrony/chrony.conf}"
 marker="restricted by ot-svc startup hook"
 if [ -f "$conf" ] && ! grep -qF "$marker" "$conf"; then
   sed -i '/^allow all$/d' "$conf"

@@ -9,7 +9,7 @@ description = "Generate CherryMountain Brewery phenix artifacts from plant/plant
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 dependencies = [
-    "pydantic>=2.7",
+    "pydantic>=2.10",  # model.py has `type` aliases, which an older one refuses
     "pyyaml>=6.0",
 ]
 
@@ -32,7 +32,7 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ANN", "PL"]
-ignore = ["PLR2004", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "ANN401"]
+ignore = ["E501", "PLR2004", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "ANN401"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["plantgen"]
