@@ -27,8 +27,8 @@
 #   DEVCONTAINER_DOCKER_SOCK Docker socket to mount (default: /var/run/docker.sock)
 #   DEVCONTAINER_CA_FILE     PEM file with more CA certificates to trust, for a
 #                            network proxy that inspects TLS
-# These go to the command when they are set: CI, GITHUB_ACTIONS, PREK_SKIP, PYTEST_PLUGINS,
-# SKIP, TERM, and ZIZMOR_GITHUB_TOKEN.
+# These go to the command when they are set: CI, GITHUB_ACTIONS, PREK_SKIP, PYTEST_ADDOPTS,
+# PYTEST_PLUGINS, SKIP, TERM, and ZIZMOR_GITHUB_TOKEN.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -83,7 +83,8 @@ args=(
     -v "$cache:/cache"
     -v "$tmp:$tmp" -e "TMPDIR=$tmp"
     -w "$workdir"
-    -e CI -e GITHUB_ACTIONS -e PREK_SKIP -e PYTEST_PLUGINS -e SKIP -e TERM
+    -e CI -e GITHUB_ACTIONS -e PREK_SKIP -e PYTEST_ADDOPTS -e PYTEST_PLUGINS
+    -e SKIP -e TERM
     -e ZIZMOR_GITHUB_TOKEN
 )
 case "$common/" in
