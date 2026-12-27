@@ -61,13 +61,17 @@ who've never touched Luanti or Minecraft.
 
 **The world has met only a test harness so far, not a running experiment.** It needs `lite` or
 `full`, because `ci` has no cm-viz and no event API. The guide is written for after the merge,
-so until then there are three things that it doesn't say:
+so until then there are two things that it doesn't say:
 
-- **The image of the branch.** `latest` gets published when the branch merges, so start it with
-  `luanti/cm-luanti.sh up --image ghcr.io/ghostofgoes/brew/cm-luanti:feat-luanti-world`.
-- **The `cm-sim` image.** Build it from the branch. The published one is built from `main`,
+- **The image of the branch.** `latest` gets published when the branch merges. The image with the
+  tag `feat-luanti-world` is from December 20, 2026, and looks for the event API on the wrong
+  port, so its buttons don't work on a real range. Build the image from the branch:
+
+    ```shell
+    docker build -t cm-luanti luanti
+    luanti/cm-luanti.sh up --no-pull --image cm-luanti
+    ```
+
+- **The `cm-sim` image.** Build it from the branch too. The published one is built from `main`,
   where the event API refuses everything that the console sends: it doesn't know the two new
   events, or the player's name that comes with each press.
-- **The console's port.** The branch looks for the event API on port 8080 of `sim-ctl`, and the
-  range serves it on 8081. So the world follows the plant, but the buttons that send an event
-  don't work on a real range.
