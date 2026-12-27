@@ -1,7 +1,7 @@
 # cherrymountain App
 
 phenix user app that provisions the CherryMountain Brewery topology
-([DESIGN.md 16](../../../docs/DESIGN.md#16-new-and-extended-software)): it checks
+([DESIGN.md 16](../../../docs/development/software.md)): it checks
 the scenario against `plant/plant.yaml`, renders every per-host file the VMs
 need at boot, watches provisioning, and exports the run's data at the end.
 
@@ -15,7 +15,7 @@ stages: configure, pre-start, post-start, running, cleanup
 
 After `ot-sim` and before `helics`. ot-sim annotates the field devices with
 `helics/federate`, this app annotates the sim-* federate nodes, and helics
-counts both ([DESIGN.md 15.2](../../../docs/DESIGN.md#152-apps)).
+counts both ([DESIGN.md 15.2](../../../docs/range/phenix.md#apps)).
 
 plantgen emits the block with `runPeriodically: 5m`, so phenix runs the
 `running` stage every five minutes and the status stays current. The schedule
@@ -78,7 +78,7 @@ App block:
 | `mgmt.brokerPorts` | ports | `[23404, 23405, 23406]` | HELICS broker ports on sim-ctl. HELICS 3.6 uses the first two. The coordinator of the federation listens on 23406, which the policy opens whatever is set here |
 | `mgmt.federatePortMin`, `mgmt.federatePortMax` | ports | `23407`, `23999` | HELICS federate core ports, which the broker connects back to. Nothing pins them: the broker assigns each core one, counted up per host from just above its own ports (23414 in HELICS 3.6), so keep the range starting right after the broker ports |
 | `mgmt.exclude` | hostnames | `[]` | MGMT members that keep no policy |
-| `federation.automatic` | bool | `true` | The coordinator on sim-ctl forms the HELICS federation again by itself when a member was lost ([DESIGN.md 15.9](../../../docs/DESIGN.md#159-operations)). `false`: only on `cm-federation restart` there |
+| `federation.automatic` | bool | `true` | The coordinator on sim-ctl forms the HELICS federation again by itself when a member was lost ([DESIGN.md 15.9](../../../docs/range/operations.md)). `false`: only on `cm-federation restart` there |
 | `historian.org` | name | `cherrymountain` | InfluxDB organization |
 | `historian.buckets` | names | `[scada, bas, oee]` | InfluxDB buckets |
 | `historian.retentionHours` | integer | `720` (30 days) | Bucket retention; `0` keeps data forever |
@@ -119,7 +119,7 @@ Every topology node with a `mgmt` NIC, listed in the app or not, gets
 address), and the startup hook `4-cm-mgmt-nftables.sh`. The policy only matches
 the MGMT interface and allows ICMP echo, HELICS, the coordinator of the federation, OpenSearch, and NTP to sim-ctl,
 and HELICS from the broker to the federate cores; everything else on MGMT is
-dropped ([DESIGN.md 10.1](../../../docs/DESIGN.md#101-zones-and-conduits-purdue-model--isaiec-62443)).
+dropped ([DESIGN.md 10.1](../../../docs/range/network.md)).
 phenix does not rename a guest's NICs, so the hook runs after
 `3_interfaces-start.sh`, finds the device that holds the MGMT address, and
 passes its name to the ruleset (`nft -D mgmt_if=<device>`).
@@ -168,7 +168,7 @@ message.
   coordinator on the site's sim-ctl, and the coordinator waits for the broker.
 - The hook starts the first broker only. The coordinator (`cm-federation`) starts each
   later one with the same command, as in the single site
-  ([DESIGN.md 15.9](../../../docs/DESIGN.md#159-operations)). So the broker is no
+  ([DESIGN.md 15.9](../../../docs/range/operations.md)). So the broker is no
   systemd unit: systemd would start a second one next to the coordinator's.
 
 ## Example
@@ -593,7 +593,7 @@ open which connection, with which login, password, and TOTP key.
   `/etc/default/cm-federation` tells the coordinator these names. Each start of the
   experiment writes the count again, so a VM that you switch off or on while the
   experiment is stopped is counted right. [DESIGN.md
-  §15.9](../../../docs/DESIGN.md#159-operations) says which nodes can be left out.
+  §15.9](../../../docs/range/operations.md) says which nodes can be left out.
 - phenix refuses a start when a VM that boots has no disk image, and names the VM. With
   minimega's errors as warnings, or with the setting `experiment.disk-check` at `warn` or
   `off`, it sets `do_not_boot` for that node instead. It then goes on only when no other

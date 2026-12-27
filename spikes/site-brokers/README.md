@@ -11,7 +11,7 @@ the range now, for a site that runs alone. The `cherrymountain` app is in `apps/
 this repository. It takes the files of the site that its `site` key names. Its startup hook
 `55-cm-helics-broker.sh` starts the first broker on the `sim-ctl` of the site, and
 `cm-federation` starts each later one
-([DESIGN.md §15.9](../../docs/DESIGN.md#159-operations)). So the broker is not the unit
+([DESIGN.md §15.9](../../docs/range/operations.md)). So the broker is not the unit
 that change 1 names. The scenario of a site has no `helics` app. No site ran on a VM.
 
 A spike is a small test that answers a design question. This spike answers the
@@ -190,7 +190,7 @@ both federates again after both had left, and the federation ran 7 s after the
 restart. The broker still refuses federates that were killed, and one that
 restarts alone. The second row did not change. In the range, `cm-federation`
 replaces the broker each time
-([DESIGN.md §15.9](../../docs/DESIGN.md#159-operations)).
+([DESIGN.md §15.9](../../docs/range/operations.md)).
 
 The log lines of the second row point to the real-time flag of the federates.
 With that flag, HELICS grants a late step with no answer from the broker. The
@@ -275,7 +275,7 @@ The smallest set of changes:
   unit and `HELICS_BROKER_KEY` in `/etc/default/cm-federate-<name>`.
 - Change 5 also applied to the single-site range. Now `cm-federation` on
   `sim-ctl` forms the federation again, there and at a site
-  ([DESIGN.md §15.9](../../docs/DESIGN.md#159-operations)).
+  ([DESIGN.md §15.9](../../docs/range/operations.md)).
 
 ### What the kit did not test
 

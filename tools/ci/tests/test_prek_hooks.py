@@ -103,9 +103,21 @@ READERS: dict[str, tuple[str, ...]] = {
     "apps/cherrymountain_apps/cherrymountain/soh.py": ("cm-soc-tests",),
     "apps/cherrymountain_apps/cherrymountain/tests/fixtures/app-full.yml": ("cm-plantgen-tests",),
     "tests/integration/render_otsim.py": ("cm-app-tests",),
-    "USER_GUIDE.md": ("cm-soc-tests", "cm-app-tests", "cm-ci-tests"),
-    # The guide names the pydantic that plantgen needs.
+    # The pages of the documentation that a suite reads: the minimega image, the mbpoll
+    # examples, the counts of the plant model, the order of the generators, and the
+    # pydantic that plantgen needs.
+    "docs/get-started/install.md": ("cm-app-tests", "cm-docs-tests"),
+    "docs/tour/ews.md": ("cm-soc-tests", "cm-docs-tests"),
+    "docs/reference/protocols/modbus.md": ("cm-soc-tests",),
+    "docs/reference/cheat-sheet.md": ("cm-soc-tests",),
+    "docs/range/process.md": ("cm-plantgen-tests",),
+    "docs/development/testing.md": ("cm-ci-tests",),
+    "docs/development/regenerate.md": ("cm-ci-tests",),
+    "docs/multisite/run.md": ("cm-ci-tests",),
     "topology/tools/plantgen/pyproject.toml": ("cm-plantgen-tests", "cm-ci-tests"),
+    # The fact check of the documentation reads the topologies and the image configs.
+    "topology/phenix-configs/topology-full.yml": ("cm-docs-tests",),
+    "zensical.toml": ("cm-docs-tests",),
     # The rules that this file and its neighbors check, the pins of the SOC suite, and the
     # hook that runs sync.py.
     "prek.toml": ("cm-ci-tests", "cm-soc-tests", "cm-netcheck-tests"),
@@ -114,8 +126,7 @@ READERS: dict[str, tuple[str, ...]] = {
     # test_image_packages.py compares its Node and Docker CLI with those of the images.
     ".devcontainer/Dockerfile": ("cm-ci-tests", "cm-netcheck-tests"),
     ".github/workflows/images.yml": ("cm-ci-tests",),
-    "README.md": ("cm-ci-tests",),
-    "docs/DESIGN.md": ("cm-ci-tests",),
+    "README.md": ("cm-plantgen-tests", "cm-docs-tests"),
 }
 
 
@@ -158,9 +169,8 @@ def test_every_suite_is_in_the_group_of_one_ci_job() -> None:
     assert selected == [["--no-group test", "--no-group browser"], ["--group test"], ["--group browser"]]
 
 
-@pytest.mark.parametrize("document", ["README.md", "docs/DESIGN.md"])
-def test_the_document_names_every_suite(document: str) -> None:
-    text = (ROOT / document).read_text()
+def test_the_documentation_names_every_suite() -> None:
+    text = (ROOT / "docs" / "development" / "testing.md").read_text()
     assert [name for name in SUITES if f"`{name}`" not in text] == []
 
 

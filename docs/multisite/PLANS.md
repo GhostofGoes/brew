@@ -1,11 +1,29 @@
+---
+description: The plan of the multi-site fleet - three ways to build it, the decisions, the network of each site, the WAN and its VPN, the spikes, and the stages.
+tags:
+  - role:range-builder
+  - role:developer
+  - component:vyos
+  - zone:wan
+  - protocol:bgp
+  - protocol:ipsec
+---
+
 # CherryMountain Brewing: four breweries and a head office
+
+!!! note "This is the plan, in its working form"
+
+    [The multi-site fleet](index.md) is the short version, and
+    [Run the parts of the fleet](run.md) has the steps. This page is the record behind them: the
+    options, the decisions, what each spike found, and the stages. It changes as the work goes
+    on. It names hosts and services that no topology has yet, and the build doesn't check them.
 
 > Status: this document gives options.
 > [Section 9](#9-decisions-needed) marks the decisions, which date from
 > 2026-11-22 to 2026-11-29. Parts of this plan are built and tested offline or in
 > CI, and [section 8](#8-stages) gives the state of each stage. No site and no
 > `wan` variant started on VMs yet.
-> [DESIGN.md](../DESIGN.md) stays the design of the single-site range.
+> [DESIGN.md](../range/index.md) stays the design of the single-site range.
 >
 > Four spikes ran in a container with no VM. A spike is a short test of one
 > idea. A fifth spike ran the core of the WAN on four VyOS routers under
@@ -87,7 +105,7 @@ is. Each row comes from a reading of the source or from a spike.
 | C5 | phenix's `vrouter` app cannot render BGP, a tunnel interface, WireGuard, or BFD for VyOS. Its template has an empty `bgp` block with a TODO mark for Vyatta, and it has nothing for VyOS | The routers get that configuration another way ([4.3](#43-who-runs-bgp-and-how-the-routers-get-their-configuration)) | `src/go/tmpl/templates/vyatta.tmpl` line 531 |
 | C6 | phenix renders IPsec for VyOS as policy-based tunnels with a pre-shared key, one fixed proposal, and any number of peers | A static hub-and-spoke VPN works with phenix as it is. In hub and spoke, each site has one tunnel to a central site | `src/go/app/vrouter.go` (`processIPSec`), and the `vyos-ipsec` spike |
 | C7 | The `helics` app starts one root broker for an experiment | Four separate plant simulations need another way to start their brokers ([4.7](#47-simulation)) | sceptre-phenix-apps `helics/app.py` lines 18 to 37 |
-| C8 | No part of the range ran on a phenix host | A fleet multiplies the parts that nobody tested. The stages in [section 8](#8-stages) boot the WAN and one site before they boot four | [DESIGN.md, Status](../DESIGN.md#status) |
+| C8 | No part of the range ran on a phenix host | A fleet multiplies the parts that nobody tested. The stages in [section 8](#8-stages) boot the WAN and one site before they boot four | [DESIGN.md, Status](../known-limits.md) |
 | C9 | On one node, the whole range, with the SOC and three sensors, is 195 vCPUs. That is 2.03 for each thread. The single-site design assumes about 1.1. On the three-node cluster, no node is above 0.88 with each site on one node (P1). The decided scheduler (P2) gives other figures ([4.8](#the-head-node-gets-no-vm-from-the-scheduler)) | On one node, the range must shrink. On the cluster, the placement is the choice ([4.8](#48-where-the-vms-run)). In both cases, someone must measure the load of one site first | The site-profiles spike |
 | C10 | A VLAN with VMs on two nodes needs a path between the bridges of the nodes. The path is a trunk on the cluster's switch or phenix's GRE mesh. The GRE mesh needs room in the MTU of the nodes' network. Each experiment bridge needs its own trunk port or tunnel | A full-size frame must cross between nodes, on the fleet's own bridge. This cluster probably bridges VLANs between its nodes itself, so the range uses no mesh. Nobody knows whether that covers a new bridge (`cherrymtn-fleet`). Stage C in [4.8](#48-where-the-vms-run) tests it, and that stage did not run | phenix `docs/content/gre-mesh.md` and `troubleshooting.md`, and minimega `doc/content/articles/cluster.md` |
 | C11 | The program of a PLC covers its whole process area, and plantgen writes the addresses around the program | A site can leave out a whole area at no cost. An area with one unit less needs a program for that unit list ([4.1](#41-what-each-site-is)) | `plc/`, and the site-profiles spike |
@@ -101,7 +119,7 @@ a pub in a town that drinks beer, and it bought a competitor down the road.
 
 The plant and the network of each site date from how the site joined, and the
 differences come from there. The Front Range brewery of
-[DESIGN.md](../DESIGN.md) is the flagship and holds the head office.
+[DESIGN.md](../range/index.md) is the flagship and holds the head office.
 
 | Code | Site | What it is | How it joined the company | Elevation | Water boils at | Time zone |
 |---|---|---|---|---:|---:|---|
@@ -272,7 +290,7 @@ hundreds and the AS numbers count from 1. The blocks of a site are the
 prefixes that the head office lets the site announce ([4.5](#45-the-vpn)).
 
 The Front Range site keeps every private address of
-[DESIGN.md §10.2](../DESIGN.md#102-vlan-and-ip-plan), and `fr-fw-edge` keeps
+[DESIGN.md §10.2](../range/network.md#the-vlan-and-ip-plan), and `fr-fw-edge` keeps
 `203.0.113.2`. Its detection content (the addresses in its Suricata rules and
 its Zeek script) stays valid.
 
@@ -347,7 +365,7 @@ first run ([section 8](#8-stages)).
 Decided (D4, on 2026-11-23): the four sites are not copies. They vary in
 size, and their networks differ a little, as the sites of a real business do.
 The first version of these plans stamped the Front Range plant four times.
-The [stamp spike](../../spikes/multisite-stamp/README.md) holds the mixes
+The [stamp spike](https://github.com/GhostofGoes/brew/blob/main/spikes/multisite-stamp/README.md) holds the mixes
 that the first version compared (M1 to M5).
 
 How different: there are three ways to make sites differ.
@@ -372,7 +390,7 @@ network is cut, never by a new kind of device.
   firewall, a merged VLAN, a VLAN for each cell, and another address plan.
 
 The four sites: the sizes are from the site-profiles spike. The plant has more
-tags since then ([the present counts](../../topology/tools/plantgen/README.md#the-files-of-a-site)).
+tags since then ([the present counts](https://github.com/GhostofGoes/brew/blob/main/topology/tools/plantgen/README.md#the-files-of-a-site)).
 
 | | `fr` | `ep` | `cs` | `fc` |
 |---|---|---|---|---|
@@ -584,7 +602,7 @@ phenix cannot render that for VyOS (C5). There are four ways to deliver it.
 | Option | What it is | For | Against |
 |---|---|---|---|
 | R1: a `config` list in the `vrouter` app (recommended, needs a phenix change) | The metadata of each router lists VyOS `set` and `delete` commands. Then phenix writes them after its own commands, before the commit | One commit at first boot, with the rest of the configuration. It also carries what `cm-vyos-config.sh` does after boot today (logging, syslog, the IPsec match of the utility rule, the NTP source), so the project can remove that script. The change is small, its tests pass, and it is a draft pull request ([7.3](#73-a-config-list-for-the-vrouter-app)). In CI, 72 boots of VyOS routers committed their lists at first boot, with 59 to 201 commands each ([7.4](#74-wan-bgp-on-vyos-routers)) | A change to phenix, on a fork branch until upstream takes it |
-| R2: the post-boot script | `cm-vyos-config.sh` grows a BGP and tunnel section | No phenix change. The mechanism is in the range | A second commit after boot, which a `cc exec` starts. The script did not run on a VyOS VM. Its first form changed nothing and reported success ([DESIGN.md §10.3](../DESIGN.md#103-conduit-matrix-default-deny-stateful-logged)) |
+| R2: the post-boot script | `cm-vyos-config.sh` grows a BGP and tunnel section | No phenix change. The mechanism is in the range | A second commit after boot, which a `cc exec` starts. The script did not run on a VyOS VM. Its first form changed nothing and reported success ([DESIGN.md §10.3](../range/network.md#the-conduit-matrix)) |
 | R3: BGP as a schema feature of phenix | `network.bgp` in the topology, as `network.ospf` is | The right upstream answer to the TODO | A large change (schema, types, template, Builder checks). It still does not cover tunnels or BFD |
 | R4: keep BGP off VyOS | A Linux router with FRR does the WAN work at each site ([4.4](#44-where-the-tunnels-end), E2) | No phenix change and no VyOS syntax to test. It is what the lab ran | One more VM at each site |
 
@@ -752,7 +770,7 @@ How V2 behaves: each item says which test showed it.
   that tunnel. With the default route only, a hash selected the ISP. In one
   run, a fault of one ISP at the head office then stopped both tunnels of the
   site for 5 s. Finding V9 of
-  [spikes/wan-bgp](../../spikes/wan-bgp/README.md#findings-on-vyos) has the
+  [spikes/wan-bgp](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/README.md#findings-on-vyos) has the
   details.
 - The head office keeps the routes that its ISPs send
   (`soft-reconfiguration inbound`). Without this configuration, FRR took a
@@ -764,7 +782,7 @@ What V2 still needed, for stage 2. The generator now writes the first and
 the third item, the source NAT of the second item, and the conditional default
 route. Four VyOS routers committed them and passed each check in run 38
 (finding V11 of
-[spikes/wan-bgp](../../spikes/wan-bgp/README.md#findings-on-vyos)). The
+[spikes/wan-bgp](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/README.md#findings-on-vyos)). The
 replies of the DNAT on `203.0.113.2` do not have their path through ShadeCast
 yet. That part waits for the services of the head office in stage 4.
 
@@ -828,7 +846,7 @@ But the two-SA case after a long outage then comes back. That is decision
 D21.
 
 Both configurations ran with a head office reboot on 2026-11-24 (finding V10
-of [spikes/wan-bgp](../../spikes/wan-bgp/README.md#findings-on-vyos)). At a
+of [spikes/wan-bgp](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/README.md#findings-on-vyos)). At a
 clean reboot, the 175 s did not show. When only the site opens the tunnels,
 the site lost 88.2 to 88.8 s in four runs. The traffic was back about 28 s
 after the router was up, and each tunnel had one IKE SA. When both ends open
@@ -881,7 +899,7 @@ The shorter schedule also showed a gap. With the link of an uplink down, one
 packet of a tunnel left through the other uplink. It left in the moment before
 FRR installed the blackhole of the tunnel's table. A second rule to a table that
 always holds a blackhole closes the gap (finding V12 of
-[spikes/wan-bgp](../../spikes/wan-bgp/README.md#findings-on-vyos)). Run 42
+[spikes/wan-bgp](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/README.md#findings-on-vyos)). Run 42
 had that rule, and all three jobs passed 56 of 56 checks.
 
 Does the head office need its own AS? The other choice is that it takes
@@ -978,7 +996,7 @@ The image built in CI on 2026-11-25, and it is 3.8 GiB as a compressed qcow2.
 It booted there, and miniccc registered after 52 s. Malcolm did not run in
 that test. The image is published since 2026-11-27. That image had Malcolm
 26.10.0. The recipe follows `cm-malcolm`, so a change of its Malcolm version
-needs a new build. [images/README.md](../../images/README.md#cm-sensor) says
+needs a new build. [images/README.md](https://github.com/GhostofGoes/brew/blob/main/images/README.md#cm-sensor) says
 which version built last, and which one is published.
 
 These parts exist since 2026-11-27 (decision S1). Tests run each script
@@ -1119,7 +1137,7 @@ engineer sits. The rule stays closed until someone opens a window.
 Each flow crosses the site's firewalls and `fr`'s, and each firewall denies by
 default. `fr-fw-edge` denies traffic from site to site. Under E1 a flow into
 `fr`'s OT zones crosses the DMZ.
-[DESIGN.md §10.3](../DESIGN.md#103-conduit-matrix-default-deny-stateful-logged)
+[DESIGN.md §10.3](../range/network.md#the-conduit-matrix)
 allows that for two flows only.
 
 Process data and engineering end in the DMZ (the fleet historian, `eng-jump`).
@@ -1145,7 +1163,7 @@ its own clock and time zone.
   conditions ([7.6](#76-site-brokers-a-broker-for-each-site)). The network
   must keep the sites' MGMT networks apart, and a site restarts its broker and
   its federates together. The second is future work
-  ([FUTURE_WORK.md](../FUTURE_WORK.md#one-simulation-federation-for-the-whole-fleet)).
+  ([FUTURE_WORK.md](../development/roadmap.md#one-simulation-federation-for-the-whole-fleet)).
 - A site runs the federates of its areas. `fc` has no packaging and no power
   federate, and `cs` has no power federate. After the snapshot's key list and
   five keys that name variants followed the site, plantgen generated each
@@ -1160,7 +1178,7 @@ its own clock and time zone.
   finds one too. `ep` and `cs` ran for
   three weeks, and each of their 12 brews had one too. From the tenth day on, their
   serving tank was empty for most of the time, because the line packages faster than
-  two brew days a week fill the tanks ([DESIGN.md §19](../DESIGN.md#19-risks-and-open-questions)).
+  two brew days a week fill the tanks ([DESIGN.md §19](../range/risks.md)).
   An exercise ends after seven days.
 - The event API of a site refuses an event for a part that the site does not have,
   and its KPIs are `null` for one. So a script that sends an outage to all four sites
@@ -1328,7 +1346,7 @@ docker exec phenix phenix vm info cherrymountain-fleet
   schedule, minimega places each VM at the start (P3).
 - Start it on the phenix page if you want the status refresh of the range's app
   each five minutes. After `phenix experiment start`, that refresh does not run
-  ([DESIGN.md §19](../DESIGN.md#19-risks-and-open-questions)).
+  ([DESIGN.md §19](../range/risks.md)).
 - A stop and a start with no apply between them keep the schedule.
 - The steps 1 to 3 ran with the `wan` variant on a local phenix with one node and no
   VM (2026-12-26). The schedule stayed after a stop and a start, and an apply emptied
@@ -1373,7 +1391,7 @@ phenix did not offer. No VM started.
   room drops or fragments exactly those packets, while small pings pass. The
   range met this once. The mirror's GRE port lost full-size frames until the
   port had `df_default=false`
-  ([DESIGN.md §14](../DESIGN.md#14-blue-team-monitoring)).
+  ([DESIGN.md §14](../range/monitoring.md)).
 
   The check is a ping of 1472 bytes that no device can fragment
   (`ping -M do -s 1472`). It runs between two guests on different nodes on
@@ -1384,7 +1402,7 @@ phenix did not offer. No VM started.
   to that node. The first start on each node waits for those copies (the VyOS
   image is 1.2 GB).
 - Steps on each node: Do on every node what the runbook does on the host
-  ([DESIGN.md §15.9](../DESIGN.md#159-operations)). The `mirror` app of the
+  ([DESIGN.md §15.9](../range/operations.md)). The `mirror` app of the
   range's phenix image sets `df_default=false` on every cluster host itself.
 - Monitoring: With one central `malcolm`, the mirror of three sites' VLANs
   crosses the cluster's network to the node of `malcolm`. A sensor at each site is
@@ -1564,7 +1582,7 @@ internet file. `netcheck` reads the fleet topology and scenario.
 
 ### 7.1 `wan-bgp`: a mock internet and a VPN over it
 
-Kit: [spikes/wan-bgp](../../spikes/wan-bgp/README.md). The lab has ten routers
+Kit: [spikes/wan-bgp](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/README.md). The lab has ten routers
 as network namespaces, each with its own FRR 8.4.4. Their layout is as the
 diagrams in [4.2](#42-the-mock-internet) and [4.5](#45-the-vpn) show, with two
 differences. A site announces one /24, not its blocks, and the head office's
@@ -1688,7 +1706,7 @@ final design.
 
 ### 7.2 `multisite-stamp`: four sites from one plant
 
-Kit: [spikes/multisite-stamp](../../spikes/multisite-stamp/README.md).
+Kit: [spikes/multisite-stamp](https://github.com/GhostofGoes/brew/blob/main/spikes/multisite-stamp/README.md).
 
 - After one line changes, plantgen generates a site with its own hostnames,
   VLAN aliases, and subnets. The `full` output for site `fc` (31 files) holds
@@ -1709,7 +1727,7 @@ Kit: [spikes/multisite-stamp](../../spikes/multisite-stamp/README.md).
 
 ### 7.3 A `config` list for the `vrouter` app
 
-Patch: [spikes/wan-bgp/patches/vrouter-config-passthrough.patch](../../spikes/wan-bgp/patches/vrouter-config-passthrough.patch),
+Patch: [spikes/wan-bgp/patches/vrouter-config-passthrough.patch](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/patches/vrouter-config-passthrough.patch),
 against sceptre-phenix at `86fd732` (the head of `main` on 2026-11-22).
 
 ```yaml
@@ -1753,13 +1771,13 @@ against sceptre-phenix at `86fd732` (the head of `main` on 2026-11-22).
   this form.
 - For the fork too: The spikes built the fork branch `ci-e2e-minimega`, whose
   `vrouter.go` was older, so the patch did not apply there. The file
-  [vrouter-config-passthrough.ci-e2e-minimega.patch](../../spikes/wan-bgp/patches/vrouter-config-passthrough.ci-e2e-minimega.patch)
+  [vrouter-config-passthrough.ci-e2e-minimega.patch](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/patches/vrouter-config-passthrough.ci-e2e-minimega.patch)
   is the same change for that branch at `afbcba7`, and `go test ./app ./tmpl`
   passes there as well.
 - Those two patch files are records. They fit those two commits, and they do not
   apply to the branches of the fork in December 2026. The branch of the pull
   request, `feat-vrouter-config-list`, has the change on a newer `main`.
-  [vrouter-bgp.brew.patch](../../spikes/wan-bgp/patches/vrouter-bgp.brew.patch)
+  [vrouter-bgp.brew.patch](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/patches/vrouter-bgp.brew.patch)
   has its code for the branch `brew`, and the job of
   [7.4](#74-wan-bgp-on-vyos-routers) applies it now. A range that
   runs a site or the `wan` variant needs a phenix that is built from it and from
@@ -1778,7 +1796,7 @@ profiles, and the prefix lists, community lists, and route maps. phenix
 writes the block as VyOS commands before the lines of `config`, and the
 router commits both at once. For the branch `ci-e2e-minimega`, which the runs so
 far had, the change is the file
-[vrouter-bgp.ci-e2e-minimega.patch](../../spikes/wan-bgp/patches/vrouter-bgp.ci-e2e-minimega.patch).
+[vrouter-bgp.ci-e2e-minimega.patch](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/patches/vrouter-bgp.ci-e2e-minimega.patch).
 
 ```yaml
 - name: vrouter
@@ -1813,7 +1831,7 @@ far had, the change is the file
 ### 7.4 `wan-bgp` on VyOS routers
 
 Kit:
-[spikes/wan-bgp](../../spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers),
+[spikes/wan-bgp](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/README.md#the-same-wan-on-vyos-routers),
 the `wan-bgp-vyos` job of the spikes workflow, on a GitHub runner with KVM.
 There, phenix and minimega boot four VyOS routers and two hosts. The routers
 are ShadeCast and Tumbleweed, which peer, the head office's edge on both, and
@@ -1840,7 +1858,7 @@ Plan B with E1 and I2, without the transit carrier.
 | [33](https://github.com/GhostofGoes/sceptre-phenix-topologies/actions/runs/45131775836), with that count fixed | 39 of 39 | 39 of 39 |
 
 Runs 34 to 43 are in the
-[README of the spike](../../spikes/wan-bgp/README.md#result-on-vyos). They added
+[README of the spike](https://github.com/GhostofGoes/brew/blob/main/spikes/wan-bgp/README.md#result-on-vyos). They added
 the restart and the crash of the head office, the lists of the WAN generator, and
 the shorter IKE schedule. Run 42 passed 56 of 56 checks in each of its three jobs.
 Two runs in this repository on 2026-12-26 had the phenix of the range, the filter on
@@ -1915,7 +1933,7 @@ the range. The outages in the next table are those of runs 24 to 33.
 
 ### 7.5 `site-profiles`: four sites that are not copies
 
-Kit: [spikes/site-profiles](../../spikes/site-profiles/README.md). It edits a
+Kit: [spikes/site-profiles](https://github.com/GhostofGoes/brew/blob/main/spikes/site-profiles/README.md). It edits a
 copy of the plant file for each of the four sites of
 [4.1](#41-what-each-site-is) in seven steps. It runs the real plantgen after
 each step, builds each site's phenix nodes, and sizes the result.
@@ -1961,7 +1979,7 @@ each step, builds each site's phenix nodes, and sizes the result.
 
 ### 7.6 `site-brokers`: a broker for each site
 
-Kit: [spikes/site-brokers](../../spikes/site-brokers/README.md). It runs four
+Kit: [spikes/site-brokers](https://github.com/GhostofGoes/brew/blob/main/spikes/site-brokers/README.md). It runs four
 federations at once on one machine. Each federation has its own broker in its
 own network namespace, as a site has its own MGMT network. The federations use
 the real simulation package, with the same federate and topic names. The kit
@@ -1981,7 +1999,7 @@ passed 16 of 16 checks on 2026-11-24.
   in 6 to 9 s with the same broker. The broker still refuses federates that
   were killed, and one that restarts alone. In the range, `cm-federation`
   replaces the broker each time
-  ([DESIGN.md §15.9](../DESIGN.md#159-operations)).
+  ([DESIGN.md §15.9](../range/operations.md)).
 - The network must keep the sites apart. A field device that reached the
   waiting broker of another site joined that federation with no error. HELICS
   does not compare a broker name. A broker key refuses a wrong federate, but
@@ -2030,8 +2048,8 @@ additions of Plan C, which do not depend on each other.
 
 | Stage | What | Done when |
 |---|---|---|
-| 0 | The single site's first run on a phenix host. It is in [FUTURE_WORK.md](../FUTURE_WORK.md#the-first-run-on-a-phenix-host) already, and the fleet depends on it | One site passes SoH, and a record of its host load exists |
-| 1 | Done. A spike on VyOS VMs in CI. It has four VyOS routers, and R1's `config` list carries the commands of [spikes/wan-bgp/vyos-sketch](../../spikes/wan-bgp/vyos-sketch). It ran once with WireGuard and once with a VTI ([7.4](#74-wan-bgp-on-vyos-routers)) | The commit succeeded at first boot, BGP came up in the tunnels, and a silent uplink failed over and came back, for both tunnels. It settles D2 and leaves D3 a choice between two that work |
+| 0 | The single site's first run on a phenix host. It is in [FUTURE_WORK.md](../development/roadmap.md#the-first-run-on-a-phenix-host) already, and the fleet depends on it | One site passes SoH, and a record of its host load exists |
+| 1 | Done. A spike on VyOS VMs in CI. It has four VyOS routers, and R1's `config` list carries the commands of [spikes/wan-bgp/vyos-sketch](https://github.com/GhostofGoes/brew/tree/main/spikes/wan-bgp/vyos-sketch). It ran once with WireGuard and once with a VTI ([7.4](#74-wan-bgp-on-vyos-routers)) | The commit succeeded at first boot, BGP came up in the tunnels, and a silent uplink failed over and came back, for both tunnels. It settles D2 and leaves D3 a choice between two that work |
 | 2 | The `wan` variant: `wan.yaml`, its generator, the six internet routers, the four site edges, and a host at each site. The site edges have their firewall rules and NAT next to the WAN configuration. The stage adds what review found that V2 still needs ([4.5](#45-the-vpn)). The first items are a source filter on each tunnel and the head office's NAT on both ISPs. The others are the ISPs' default route when one loses its transit, a site's internet failover, and D21 | The lab's checks pass on VMs, as SoH tests and a SCORCH run for each fault, with the transit carrier and all four sites. The head office survives a reboot |
 | 3 | Sites in plantgen, `sync.py`, the app, and the FUXA builder, from a description of each site. The firewall rulesets of the three layouts (two firewalls, a VLAN for each cell, one firewall). A broker for each site (a small spike) | `ep` (the standard, with a prefix) and `fc` (the smallest, with one firewall) generate and pass the offline checks. After stage 0, `fc` boots alone: 19 VMs, with its sensor |
 | C | On the cluster: two small VMs on one VLAN of the fleet's own bridge, `cherrymtn-fleet`, pinned to different nodes with `schedules` and `deployMode: all` | `phenix doctor`'s bridge-trunk check passes on all three nodes. A ping of 1472 bytes that no device can fragment passes between the VMs. The experiment stops cleanly on both nodes |
@@ -2072,7 +2090,7 @@ State on 2026-11-24:
 State on 2026-11-25:
 
 - The app part of stage 3 exists. It is in `apps/` of this repository
-  ([README](../../apps/README.md)), and it was on a branch of the apps
+  ([README](https://github.com/GhostofGoes/brew/blob/main/apps/README.md)), and it was on a branch of the apps
   repository before. It did not run on a VM. A site's app block names the site
   (`site: ep`). The app then reads the site's files, uses the site's host names,
   and starts the site's HELICS broker on `<code>-sim-ctl`. The broker listens on
@@ -2112,7 +2130,7 @@ State on 2026-11-25:
   - A test of the restart of one site. The spike showed that a site restarts as
     a whole: its broker, its federates, and its field devices
     ([7.6](#76-site-brokers-a-broker-for-each-site)). The single-site range has
-    `cm-federation` for that ([DESIGN.md §15.9](../DESIGN.md#159-operations)),
+    `cm-federation` for that ([DESIGN.md §15.9](../range/operations.md)),
     and nobody ran it with the broker of a site.
   - The first boot itself, after stage 0.
 - The BACnet alert cannot fire at `fc` alone, because `fc` alone has no
@@ -2172,7 +2190,7 @@ another day. A row that says "not answered" still stands as recommended.
 | D5 | The head office's uplinks | Its own AS on two ISPs, or ISP-assigned addresses like the other sites ([4.5](#45-the-vpn)) | Its own AS | Its own AS on two ISPs (2026-11-29) |
 | D6 | The ISP routers | I1 (FRR VMs), I2 (VyOS VMs), or I3 (one VM) ([4.2](#42-the-mock-internet)) | I2, because two ISPs ran as VyOS in CI and memory is no longer short. It was I1 | I2: VyOS |
 | D7 | Monitoring of the other sites | Central with the out-of-band mirror, a sensor at each site, or none ([4.6](#46-what-the-head-office-does)) | On the cluster, a sensor at each site. On one node, central to start | A sensor at each site |
-| D8 | The simulation | A federation for each site, or one for all ([4.7](#47-simulation)) | One for each site | One for each site (2026-11-29). One federation for all sites is future work, for scenarios that join the sites, such as a weather event or a grid disruption ([FUTURE_WORK.md](../FUTURE_WORK.md#one-simulation-federation-for-the-whole-fleet)) |
+| D8 | The simulation | A federation for each site, or one for all ([4.7](#47-simulation)) | One for each site | One for each site (2026-11-29). One federation for all sites is future work, for scenarios that join the sites, such as a weather event or a grid disruption ([FUTURE_WORK.md](../development/roadmap.md#one-simulation-federation-for-the-whole-fleet)) |
 | D9 | The sites | The four places, their codes, and the ISP names ([section 2](#2-the-company)) | As written. The names need a check | As written (2026-11-29). Nobody checked the ISP names against real companies |
 | D10 | The cluster | How many nodes run VMs. Whether the node that runs phenix is one of them. The MTU of the nodes' network. Which phenix the cluster runs ([4.8](#48-where-the-vms-run)) | None (facts to supply). Still to supply: the node names, and which phenix the cluster runs | Three nodes. The head node runs VMs, but the scheduler of D13 gives it none ([4.8](#the-head-node-gets-no-vm-from-the-scheduler)). The MTU is thought to be 1500. The cluster bridges VLANs between its nodes itself |
 | D11 | The phenix patch | Open it as a branch and pull request on the fork, or keep it as a patch file that CI applies | A branch and a pull request on the fork, now that the spike passed. No one opened anything | A draft pull request: [GhostofGoes/sceptre-phenix#27](https://github.com/GhostofGoes/sceptre-phenix/pull/27) |

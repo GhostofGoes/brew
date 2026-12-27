@@ -11,7 +11,7 @@ output is stale when a new generation gives a different file.
 
 The files of the four sites follow `wan.yaml` too, and other tools write them. After a
 change to `wan.yaml`, run all the commands of
-[Regenerate and test](../../README.md#regenerate-and-test) in their order.
+[Regenerate and test](../../docs/development/regenerate.md) in their order.
 
 ```shell
 cd tools/wangen
@@ -91,7 +91,7 @@ The commands hold what the `vrouter` app does not write from the topology:
 | The lists with those four items, and with the routes of each ISP at the head office | On the same four routers in CI. In run 38, each of the three jobs passed 53 of 53 checks ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#findings-on-vyos), findings V9 to V11) |
 | The same commands as a `bgp` block and a shorter `config` list | On the same four routers in CI. In run 43, the jobs compared what phenix rendered from the block with the generator's commands, and each router had each command after the commit ([PLANS.md 7.3.1](../../docs/multisite/PLANS.md#731-a-bgp-block-for-the-vrouter-app)) |
 | The filter on the ISP links | On the edges of the head office and of the site in CI, with the phenix of the range and 1 vCPU for a router. In each of the three jobs, 64 of 64 checks passed ([spikes/wan-bgp](../../spikes/wan-bgp/README.md#findings-on-vyos), finding V13) |
-| The ten routers of the `wan` variant | Not run. The variant needs a phenix host or the cluster ([USER_GUIDE.md](../../USER_GUIDE.md#d-the-whole-wan-as-a-phenix-variant-wan)) |
+| The ten routers of the `wan` variant | Not run. The variant needs a phenix host or the cluster ([Run the parts of the fleet](../../docs/multisite/run.md#d-the-whole-wan-as-a-phenix-variant-wan)) |
 
 The keys of the tunnels come from a fixed text and the name of the tunnel
 (`wangen/keys.py`): the pre-shared keys in `scenario-wan.yml`, and the key

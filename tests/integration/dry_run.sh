@@ -10,7 +10,7 @@
 # guests.
 #
 # phenix is the image that the fork publishes, with the range's own apps on top
-# (apps/Dockerfile), as in USER_GUIDE.md. The image has the fork's phenix-apps, and this
+# (apps/Dockerfile), as in docs/get-started/install.md. The image has the fork's phenix-apps, and this
 # script stops when they are not the commit that prek.toml pins, because the tests of
 # the range's apps run against that one. The VM images are empty files: phenix only
 # checks that they exist.
@@ -38,7 +38,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${here}/../.." && pwd)
 
-# Both images are of the branch brew of their fork (DESIGN.md 16). USER_GUIDE.md starts
+# Both images are of the branch brew of their fork (DESIGN.md 16), and install.md starts
 # the same minimega. It is the commit in .github/e2e/minimega.ref of the phenix fork, so
 # move the two together.
 PHENIX_IMAGE="${CM_PHENIX_IMAGE:-$(sed -n 's/^ARG PHENIX_IMAGE=//p' "${root}/apps/Dockerfile")}"
@@ -47,7 +47,7 @@ MINIMEGA_IMAGE=ghcr.io/ghostofgoes/minimega:a3d0355@sha256:e3fab149a9ca7b79cb3b6
 apps_pin="$(sed -n '/.*sceptre-phenix-apps@\([0-9a-f]\{40\}\)#.*/{s//\1/p;q;}' "${root}/prek.toml")"
 apps_commit="${CM_APPS_COMMIT:-}"
 
-# variant -> workflow file and branch name, as in USER_GUIDE.md
+# variant -> workflow file and branch name, as in docs/get-started/start.md
 declare -A workflow=([ci]=phenix-ci.yml [lite]=phenix-lite.yml [full]=phenix.yml)
 declare -A branch=([ci]=cherrymountain-ci [lite]=cherrymountain-lite [full]=cherrymountain-brewery)
 for v in wan site-fr site-ep site-cs site-fc; do

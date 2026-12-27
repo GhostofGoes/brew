@@ -24,7 +24,7 @@ Please select the type of change your pull request introduces:
 - [ ] I have included no proprietary/sensitive information in my code or the PR.
 - [ ] I ran the hooks (`make container-lint`, or `make lint`), and they pass.
 - [ ] Generated files are current (`python sync.py --check`), and they are in their own commit.
-- [ ] I have made corresponding changes to the documentation.
+- [ ] I have made corresponding changes to the documentation (`docs/`), and `CHANGELOG.md` has a line if a user would notice the change.
 - [ ] I have tested my code (describe below).
 
 ## Testing

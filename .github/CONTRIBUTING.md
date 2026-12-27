@@ -50,11 +50,12 @@ If you encounter a bug or have a feature request, please open an issue in the [I
 - Any relevant screenshots or logs.
 
 The range is a practice network. Its hosts have weak credentials and insecure
-settings on purpose, and those are not bugs. `docs/DESIGN.md` records each one.
+settings on purpose, and those are not bugs.
+[Risks and open questions](../docs/range/risks.md) records each one.
 
 ### Suggesting Enhancements
 
-We welcome suggestions for improvements! Please open an issue to discuss your ideas before implementing them. `docs/FUTURE_WORK.md` lists the work that is already planned.
+We welcome suggestions for improvements! Please open an issue to discuss your ideas before implementing them. The [roadmap](../docs/development/roadmap.md) lists the work that is already planned.
 
 ### Submitting Code
 
@@ -113,7 +114,7 @@ We welcome suggestions for improvements! Please open an issue to discuss your id
 
 ## Code Quality
 
-This project uses [prek](https://prek.j178.dev/) (a Rust drop-in alternative to `pre-commit`) for every check: lint (shell, Python, YAML, Dockerfiles, compose files, systemd units, spelling, GitHub Actions security with [zizmor](https://docs.zizmor.sh/)), the phenix JSON Schemas, the network plan, that generated files are current, and the test suites. The same hooks run in CI via the [CI workflow](workflows/ci.yml). The [README](../README.md#lint) describes what each group of hooks examines.
+This project uses [prek](https://prek.j178.dev/) (a Rust drop-in alternative to `pre-commit`) for every check: lint (shell, Python, YAML, Dockerfiles, compose files, systemd units, spelling, GitHub Actions security with [zizmor](https://docs.zizmor.sh/)), the phenix JSON Schemas, the network plan, that generated files are current, and the test suites. The same hooks run in CI via the [CI workflow](workflows/ci.yml). [CI](../docs/development/ci.md#the-hooks) describes what each group of hooks examines.
 
 Run every hook against every file manually:
 
@@ -155,8 +156,9 @@ In CI a skipped test fails ([`tools/ci/no_skips.py`](../tools/ci/no_skips.py)), 
 new tool of a test also goes into the Dockerfile of the dev container, and a new Python
 package into the `additional_dependencies` of the test's hook and of the `ty` hook.
 
-Some tests are not hooks, because they need Docker or a phenix host. The [README](../README.md#regenerate-and-test) lists them and the
-commands that run them.
+Some tests are not hooks, because they need Docker or a phenix host.
+[Regenerate and test](../docs/development/regenerate.md#tests-that-arent-hooks)
+lists them and the commands that run them.
 
 ### Dev container
 
@@ -184,10 +186,25 @@ files of the sites also follow the hand-written `topology-core.yml`, `topology-s
 and `topology-remote-access.yml` in `topology/phenix-configs/`, `topology/phenix.yml`,
 the health checks in `topology/plant/soh/`, and each file in `topology/phenix-injects/` of
 which a site has a copy. Do not edit a generated file by hand. Change the source, and run
-the tools again. The [README](../README.md#regenerate-and-test) has the commands, in order.
+the tools again. [Regenerate and test](../docs/development/regenerate.md) has
+the commands, in order.
 
 The hooks fail when a generated file is stale (`cm-sync-check`,
 `cm-fuxa-check`, and the tests of each generator).
+
+### Documentation
+
+The documentation is a site, <https://ghostofgoes.github.io/brew/>, built from the
+Markdown in [`docs/`](../docs/). [Docs site](../docs/development/docs.md) has how to
+preview a change, how a page is written, and what the build refuses.
+
+- A change that a user would notice gets a line in [`CHANGELOG.md`](../CHANGELOG.md),
+  under the current month.
+- When a change makes a page wrong, change the page in the same pull request.
+- The build checks what the pages say against the topology and the plant model (hosts,
+  addresses, VLANs, images, tags). So a renamed host fails the `cm-docs-check` hook until
+  the pages have the new name.
+- The documents in [`legacy/`](../legacy/) are a record. Do not change them.
 
 ### Companion repositories
 
@@ -196,12 +213,12 @@ The range needs code that lives in other repositories:
 | Repository | What the range takes from it |
 |---|---|
 | [sceptre-phenix](https://github.com/GhostofGoes/sceptre-phenix), branch `brew` | phenix itself, with the changes that the range needs. `apps/Dockerfile` pins the image that the branch publishes |
-| [minimega](https://github.com/GhostofGoes/minimega), branch `brew` | minimega, with the changes that the range needs. `USER_GUIDE.md` and `tests/integration/dry_run.sh` pin the image that the branch publishes |
+| [minimega](https://github.com/GhostofGoes/minimega), branch `brew` | minimega, with the changes that the range needs. [Install phenix](../docs/get-started/install.md) and `tests/integration/dry_run.sh` pin the image that the branch publishes |
 | [sceptre-phenix-apps](https://github.com/GhostofGoes/sceptre-phenix-apps), branch `brew` | The phenix apps that the range runs on. They are in the phenix image. `prek.toml` pins the same commit for the hooks that test the `cherrymountain` app and its SCORCH component |
 | [sceptre-phenix-images](https://github.com/GhostofGoes/sceptre-phenix-images) | The recipes of the two images that are not `cm-*` images: VyOS and Kali Purple |
 
 Each branch `brew` is rebased on its upstream from time to time
-([DESIGN.md 16](../docs/DESIGN.md#16-new-and-extended-software)), so pin a commit or the
+([What the range adds](../docs/development/software.md)), so pin a commit or the
 digest of an image, not the branch. Move the pins together, and run
 `tests/integration/dry_run.sh` after it.
 

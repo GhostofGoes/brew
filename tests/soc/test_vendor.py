@@ -258,10 +258,16 @@ def test_plc_tool_validates_the_target() -> None:
         cm_plc_tool.Plc(name="plc-cellar", host="plc-cellar.example.com")
 
 
+#: The pages of the documentation that have an mbpoll command (docs/).
+MODBUS_PAGES: tuple[str, ...] = ("tour/ews.md", "reference/protocols/modbus.md", "reference/cheat-sheet.md")
+
+
 def test_the_guides_modbus_examples_reach_the_values_they_name(repo: Path) -> None:
     """A register that moved, or a setpoint that the PLC program writes itself on every scan (the
     fermenters follow their profile), would make a person believe that the write path is broken."""
-    guide = (repo / "USER_GUIDE.md").read_text()
+    with_mbpoll = {page.relative_to(repo / "docs").as_posix() for page in (repo / "docs").rglob("*.md") if "mbpoll -m" in page.read_text()}
+    assert with_mbpoll == set(MODBUS_PAGES), "a page with an mbpoll command is not in MODBUS_PAGES"
+    guide = "\n".join((repo / "docs" / page).read_text() for page in MODBUS_PAGES)
     spaces = {"3": "input", "4": "holding"}
     examples = {
         (host, spaces[table], int(register))

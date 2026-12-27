@@ -2,7 +2,7 @@ name: phenix image
 
 # Builds the phenix image with the range's app (apps/Dockerfile) and runs the app's
 # configure and pre-start stages in it. Nothing is published: the range builds its own
-# image on the phenix fork (USER_GUIDE.md).
+# image on the phenix fork (docs/get-started/install.md).
 on:
   push:
     branches: [main]
