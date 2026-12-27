@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Dry-run start of every variant of the range on a real phenix, in Docker (no KVM).
+# Dry-run start of ci, lite, and full (or of the variants that you name) on a real
+# phenix, in Docker (no KVM).
 #
 # phenix checks and stores the topology directory (`phenix workflow apply`), creates the
 # experiment, and starts it with --dry-run: every app runs its stages (configure,
