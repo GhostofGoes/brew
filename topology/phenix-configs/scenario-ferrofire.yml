@@ -1,4 +1,4 @@
-# cherrymountain-ferrofire scenario (DESIGN.md 12.7): the cherrymountain-ci
+# cherrymountain-ferrofire scenario (docs/range/ferrofire.md): the cherrymountain-ci
 # scenario without the ot-sim app. rio-cellar runs ferrofire, which reads the
 # two files the topology injects, so no app renders its config.
 # App order matters: the cherrymountain app annotates the sim nodes and
@@ -8,7 +8,7 @@
 # The cherrymountain and ntp blocks are plantgen output
 # (plant/generated/ferrofire/phenix/) embedded verbatim between the sync:begin
 # and sync:end markers; sync.py --check fails if they drift. The soh block is
-# the ci one with ferrofire as rio-cellar's process.
+# the ci one with ferrofire as rio-cellar's process (a plantgen test compares them).
 apiVersion: phenix.sandia.gov/v2
 kind: Scenario
 metadata:

@@ -1,4 +1,4 @@
-"""ferrofire field devices (DESIGN.md §12.7).
+"""ferrofire field devices (docs/range/ferrofire.md).
 
 A variant whose ``field_device`` is ``ferrofire`` runs its Modbus field hosts
 on `ferrofire <https://github.com/adamsrnmsu/ferrofire>`_ in place of ot-sim.
@@ -17,7 +17,8 @@ config do not change. ot-sim serves an analog point as ``value * 10^scaling``
 in one unsigned register. ferrofire scales a register over a range, as bennu
 does: ``register = 65535 / (max - min) * (value - min)``. With ``min`` 0 and
 ``max`` ``65535 / 10^scaling`` that is the same product, and both truncate it,
-so the two serve the same bytes.
+so the two serve the same bytes for a value inside the range. (Outside it, ot-sim
+wraps the number and ferrofire serves 0 or 65535.)
 
 Writes leave as HELICS messages in the JSON form
 (``<format>json</format>``): the list of ``{"tag", "value"}`` that ot-sim's
@@ -45,6 +46,10 @@ from plantgen.model import (
 CONFIG_DIR: str = "/etc/ferrofire"
 #: The HELICS JSON, named in ``<config>`` relative to config.xml.
 HELICS_FILE: str = "helics.json"
+#: The log of the Modbus server. It has a line for each read and for each written point,
+#: with no client and no value, and no limit: a PLC that polls every 100 ms makes 1.2 GB
+#: of it a day. A packet capture shows more.
+EVENT_LOG: str = "/dev/null"
 #: ot-sim register space -> the bennu Modbus element.
 ELEMENT: dict[str, str] = {
     "coil": "coil",
@@ -52,10 +57,13 @@ ELEMENT: dict[str, str] = {
     "input": "input-register",
     "holding": "holding-register",
 }
-#: Host roles ferrofire cannot serve as the plant needs them yet: the BACnet
-#: controllers (analog outputs are whole numbers and there is no COV), and
-#: the DNP3 gateway and its master (not rendered here).
-UNSUPPORTED_ROLES: tuple[str, ...] = ("bas", "fep", "dnp3-master")
+#: The host roles that a ferrofire variant cannot have, and why. ferrofire itself has a
+#: DNP3 outstation and a DNP3 master.
+UNSUPPORTED_ROLES: dict[str, str] = {
+    "bas": "ferrofire's BACnet server has no value objects, names, or units",
+    "fep": "plantgen writes no ferrofire config for a DNP3 gateway",
+    "dnp3-master": "plantgen writes no ferrofire config for a DNP3 master",
+}
 
 
 def hosts(plant: Plant) -> list[Host]:
@@ -70,8 +78,8 @@ def unsupported(plant: Plant) -> list[str]:
     errs: list[str] = []
     for host in plant.hosts_by_role(*UNSUPPORTED_ROLES):
         errs.append(
-            f"ferrofire: {host.name} has role {host.role}, which this variant "
-            "cannot run (Modbus remote I/O and field devices only)"
+            f"ferrofire: {host.name} has role {host.role}: "
+            f"{UNSUPPORTED_ROLES[host.role]}"
         )
     for host in hosts(plant):
         if (host.app or {}).get("telnet"):
@@ -83,8 +91,8 @@ def unsupported(plant: Plant) -> list[str]:
                     errs.append(f"{where} is a BACnet object")
                 if point.signed:
                     errs.append(
-                        f"{where} is a signed register, which a bennu range "
-                        "cannot serve as two's complement"
+                        f"{where} is a signed register, and ferrofire's Modbus "
+                        "server has only unsigned ones"
                     )
     return errs
 
@@ -175,6 +183,7 @@ def config_xml(plant: Plant, alloc: Allocation, host: Host) -> str:
         _text(tag, "type", p["kind"])
     server = ET.SubElement(ET.SubElement(fd, "comms"), "modbus-server")
     _text(server, "endpoint", f"tcp://{host.ip(mb.interface)}:{mb.port}")
+    _text(server, "event-logging", EVENT_LOG)
     for p in sorted(
         points, key=lambda p: (list(ELEMENT).index(p["space"]), p["address"])
     ):
@@ -220,7 +229,8 @@ def helics_json(plant: Plant, alloc: Allocation, host: Host) -> dict[str, Any]:
 
     The device is a federate named after its host, as an ot-sim I/O module is
     (``io_federates`` in helics.json). It runs at the wall clock with the lag
-    and lead the federates of ``cherrymountain_sim`` use. Each endpoint is
+    and lead the federates of ``cherrymountain_sim`` use, so none of them waits
+    for a device that is gone, and the device waits for none. Each endpoint is
     named after the federate it sends to and targets that federate's global
     updates endpoint.
     """

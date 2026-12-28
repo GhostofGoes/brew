@@ -1,4 +1,4 @@
-"""plantgen: the ferrofire variant (DESIGN.md §12.7).
+"""plantgen: the ferrofire variant (docs/range/ferrofire.md).
 
 The variant is the ci cellar slice with rio-cellar on ferrofire in place of
 ot-sim. These tests hold the two halves of that sentence: the device config
@@ -164,6 +164,21 @@ def test_the_device_is_a_realtime_federate_at_the_plants_period(
     assert device.findtext("helics/pace") == "realtime"
 
 
+def test_the_device_keeps_no_log_of_each_modbus_request(device: ET.Element) -> None:
+    """The log has no size limit, and a PLC that polls every 100 ms fills the disk."""
+    assert device.findtext("comms/modbus-server/event-logging") == "/dev/null"
+
+
+def test_the_timing_is_that_of_the_federates(files: dict[str, str]) -> None:
+    """Real time with the same lag is why no federate waits for one that is gone."""
+    federate = (
+        DEFAULT_PLANT.parents[2] / "sim" / "cherrymountain_sim" / "federate.py"
+    ).read_text(encoding="utf-8")
+    hjson = json.loads(files[HELICS_JSON])
+    for name in ("rt_lag", "rt_lead"):
+        assert f"PROPERTY_TIME_{name.upper()}, {hjson[name]}" in federate, name
+
+
 # -- nothing else differs from ci -----------------------------------------------------
 
 
@@ -254,10 +269,14 @@ def test_detects_hosts_a_ferrofire_device_cannot_serve(tmp_path: Path) -> None:
     with pytest.raises(PlantError) as caught:
         generate(write_plant(tmp_path, data), "full")
     text = str(caught.value)
-    assert "has role bas, which this variant cannot run" in text
-    assert "has role fep" in text
-    assert "needs telnet" in text
-    assert "is a signed register" in text
+    for want in (
+        "bas-vent has role bas: ferrofire's BACnet server",
+        "rtu-der has role fep: plantgen writes no ferrofire config",
+        "utility-derms has role dnp3-master: plantgen writes no ferrofire config",
+        "relay-main needs telnet",
+        "p_sp_kw is a signed register, and ferrofire's Modbus server has only unsigned",
+    ):
+        assert want in text, want
 
 
 def test_detects_a_register_moved_in_the_device_config(

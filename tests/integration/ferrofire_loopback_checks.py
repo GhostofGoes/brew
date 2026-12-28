@@ -8,7 +8,9 @@ are a Modbus client, as plc-cellar is to the device on the range.
     Every register of rio-cellar in ``registers.json`` answers at its address,
     with the function code of its register space. The fermenter temperatures
     arrive (they are not 0) and one of them changes, so the values come from
-    the running plant model and not from a default.
+    the running plant model and not from a default. Each register holds the value
+    of the point that its tag names, which the device's control port gives by name:
+    two registers in each other's place would pass every other check.
 ``write``
     A glycol valve coil is written with FC15 and a spunding setpoint with
     FC16, the function codes of OpenPLC's ``modbus_master``. The device sends
@@ -19,7 +21,8 @@ are a Modbus client, as plc-cellar is to the device on the range.
 Prints every asserted value; exits non-zero if any assertion fails.
 
 Usage:
-    python ferrofire_loopback_checks.py --port 15020 --registers registers.json
+    python ferrofire_loopback_checks.py --port 15020 --registers registers.json \\
+        --tags tags.json --ferrofire ferrofire --control tcp://127.0.0.1:15021
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -85,11 +89,30 @@ def wait_for(what: str, seconds: float, done: Any) -> bool:
     return False
 
 
+def points(ferrofire: str, control: str) -> dict[str, float]:
+    """The value of every point by its name, from the control port of the device."""
+    out: str = subprocess.run(
+        [ferrofire, "probe", "--server", control, "--json", "read", "*"],
+        capture_output=True, text=True, check=True, timeout=10,
+    ).stdout
+    return {p["tag"]: float(p["value"]) for p in map(json.loads, out.splitlines())}
+
+
+def fits(raw: int, value: float, scaling: int) -> bool:
+    """Whether a register holds ``value * 10^scaling``, cut to a whole number. The
+    control port rounds to six decimals, so a value at an edge may be on either side."""
+    scaled: float = value * 10**scaling
+    return raw in {int(scaled - 1e-3), int(scaled + 1e-3)}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, required=True)
     ap.add_argument("--registers", type=Path, required=True)
+    ap.add_argument("--tags", type=Path, required=True)
+    ap.add_argument("--ferrofire", required=True)
+    ap.add_argument("--control", required=True)
     args = ap.parse_args()
 
     registers: dict[str, dict[str, Any]] = {
@@ -121,6 +144,26 @@ def main() -> int:
         reg = registers[tag]
         print(f"     {tag:24} {reg['rio_space']:8} {reg['otsim_register']:5} = {value}")
     check(len(first) == len(registers), f"all {len(registers)} registers of {RIO} answer")
+    names: dict[str, str] = {
+        t["name"]: f"{t['device']}.{t['point']}"
+        for t in json.loads(args.tags.read_text(encoding="utf-8"))["tags"]
+        if t["name"] in registers
+    }
+    wrong: dict[str, Any] = {}
+    for _ in range(5):  # the plant moves once a second, perhaps between the two reads
+        named = points(args.ferrofire, args.control)
+        now = {tag: read(client, reg) for tag, reg in registers.items()}
+        if points(args.ferrofire, args.control) != named:
+            continue
+        wrong = {
+            tag: (now[tag], named[names[tag]])
+            for tag, reg in registers.items()
+            if not fits(now[tag], named[names[tag]], reg["scaling"] or 0)
+        }
+        break
+    else:
+        wrong = {"every register": "the values did not hold still for one read"}
+    check(not wrong, f"every register holds the point that its tag names {wrong or ''}")
     temps: list[str] = [t for t in registers if ".TT0" in t and t.endswith(".PV")]
     check(all(first[t] > 0 for t in temps), f"all {len(temps)} temperatures are set")
     check(
@@ -151,9 +194,11 @@ def main() -> int:
         wait_for(
             "the setpoint",
             ANSWER_S,
-            lambda: read(client, setpoint) == want_sp,
+            # The device turns the register into psia and the answer of the plant back
+            # into a register, and cuts it: 18.08 psia comes back as 1807.
+            lambda: read(client, setpoint) in (want_sp, want_sp - 1),
         ),
-        f"{SETPOINT} reads back {want_sp} after FC16",
+        f"{SETPOINT} reads back {want_sp} after FC16, or one count less",
     )
     check(
         wait_for(

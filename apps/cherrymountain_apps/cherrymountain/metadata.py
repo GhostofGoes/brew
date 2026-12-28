@@ -500,11 +500,12 @@ class RioHost(HostBase):
 
 
 class FerrofireHost(HostBase):
-    """A ferrofire field device (the cm-ferrofire image, DESIGN.md 12.7) in
+    """A ferrofire field device (the cm-ferrofire image, docs/range/ferrofire.md) in
     place of an ot-sim remote I/O. plantgen writes its ``config.xml`` and
     HELICS config, and the topology injects them, so no app renders them. The
     device is a HELICS federate of its own: this app annotates the node, as
-    the ot-sim app annotates an ot-sim device, and checks it."""
+    the ot-sim app annotates an ot-sim device, makes the device a member of
+    the federation, and checks it."""
 
     type: Literal["ferrofire"]
 

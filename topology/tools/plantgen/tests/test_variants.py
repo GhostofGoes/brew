@@ -98,7 +98,7 @@ def test_every_tag_has_an_owner_and_alarms_are_rationalized(variant: str) -> Non
 def test_variant_sizes_match_the_design(full: Plant) -> None:
     """§11: full is 44 VMs, lite 37 (no SOC, no vendor access), ci 5.
 
-    ferrofire is the ci slice on another field device (§12.7).
+    ferrofire is the ci slice on another field device (docs/range/ferrofire.md).
     """
     sizes = {v: len(load(DEFAULT_PLANT, v).hosts) for v in VARIANTS}
     assert sizes == {"ci": 5, "ferrofire": 5, "full": 44, "lite": 37}

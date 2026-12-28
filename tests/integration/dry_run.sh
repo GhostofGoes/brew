@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Dry-run start of ci, lite, and full (or of the variants that you name) on a real
-# phenix, in Docker (no KVM).
+# Dry-run start of ci, ferrofire, lite, and full (or of the variants that you name) on a
+# real phenix, in Docker (no KVM).
 #
 # phenix checks and stores the topology directory (`phenix workflow apply`), creates the
 # experiment, and starts it with --dry-run: every app runs its stages (configure,
@@ -19,12 +19,12 @@
 # Needs: docker, network access (ghcr.io, GitHub, PyPI), and the program ZIPs
 # (git lfs pull). About 5 GB of images, and a minute or two for each variant.
 #
-#   tests/integration/dry_run.sh [ci|lite|full|wan|site-fr|site-ep|site-cs|site-fc ...]
+#   tests/integration/dry_run.sh [ci|ferrofire|lite|full|wan|site-fr|site-ep|site-cs|site-fc ...]
 #
-# With no name, it runs ci, lite, and full. The wan variant and the sites need a phenix
-# whose vrouter app has the `bgp` and `config` keys (GhostofGoes/sceptre-phenix#27). The
-# published image does not have them yet, and it ignores the keys without an error. So
-# name an image that has them in CM_PHENIX_IMAGE.
+# With no name, it runs ci, ferrofire, lite, and full. The wan variant and the sites need
+# a phenix whose vrouter app has the `bgp` and `config` keys
+# (GhostofGoes/sceptre-phenix#27). The published image does not have them yet, and it
+# ignores the keys without an error. So name an image that has them in CM_PHENIX_IMAGE.
 #
 # Environment:
 #   CM_PHENIX_IMAGE   phenix image instead of the one that apps/Dockerfile names
@@ -49,14 +49,17 @@ apps_pin="$(sed -n '/.*sceptre-phenix-apps@\([0-9a-f]\{40\}\)#.*/{s//\1/p;q;}' "
 apps_commit="${CM_APPS_COMMIT:-}"
 
 # variant -> workflow file and branch name, as in docs/get-started/start.md
-declare -A workflow=([ci]=phenix-ci.yml [lite]=phenix-lite.yml [full]=phenix.yml)
-declare -A branch=([ci]=cherrymountain-ci [lite]=cherrymountain-lite [full]=cherrymountain-brewery)
+declare -A workflow=([ci]=phenix-ci.yml [ferrofire]=phenix-ferrofire.yml [lite]=phenix-lite.yml [full]=phenix.yml)
+declare -A branch=(
+  [ci]=cherrymountain-ci [ferrofire]=cherrymountain-ferrofire [lite]=cherrymountain-lite
+  [full]=cherrymountain-brewery
+)
 for v in wan site-fr site-ep site-cs site-fc; do
   workflow[$v]="phenix-${v}.yml"
   branch[$v]="cherrymountain-${v}"
 done
 variants=("$@")
-[ "$#" -gt 0 ] || variants=(ci lite full)
+[ "$#" -gt 0 ] || variants=(ci ferrofire lite full)
 
 prefix="${CM_PREFIX:-cm-dry-run}"
 phenix="${prefix}-phenix"
@@ -154,7 +157,7 @@ for v in "${variants[@]}"; do
   if grep -E ' ERR |\[✗\]' "${work}/${v}.log" >&2; then die "${v}: errors in the dry-run start"; fi
   grep -oE "'[a-z-]+' (user|default) app \([a-z-]+\)" "${work}/${v}.log" | sort | uniq -c | sort -rn | awk '{ n += $1 } END { print "  " n " app stages passed" }'
   case "${v}" in
-    ci) continue ;;  # the slice has no router
+    ci | ferrofire) continue ;;  # the slice has no router
     wan)
       # The speaker of the head office, and of an ISP.
       router_has wan fr-fw-edge "set protocols bgp system-as 64505"

@@ -704,7 +704,7 @@ def test_wireguard_renders_the_keys_this_app_generated(chain: Chain) -> None:
 def test_the_ferrofire_variant_starts_the_broker_for_its_device(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The ferrofire scenario has no ot-sim app (DESIGN.md 12.7): this app
+    """The ferrofire scenario has no ot-sim app (docs/range/ferrofire.md): this app
     annotates rio-cellar, the helics app counts it with sim-process, and the
     node keeps the two files the topology injects, start after start."""
     chain: Chain = Chain("ferrofire", tmp_path / "exp", monkeypatch)

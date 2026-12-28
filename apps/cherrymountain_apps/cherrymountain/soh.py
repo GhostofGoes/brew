@@ -45,7 +45,8 @@ READ_FCS: Final[frozenset[int]] = frozenset({1, 2, 3, 4})
 #: is the process that has ``--kiosk`` after its binary's name.
 KIOSK_PROCESS: Final[str] = "chromium.*--kiosk"
 #: The ``pgrep -f`` pattern of a ferrofire field device (ferrofire.service).
-FERROFIRE_PROCESS: Final[str] = "ferrofire field-device"
+#: cm-federation, which starts the device, has the same words later in its own command.
+FERROFIRE_PROCESS: Final[str] = "^/usr/local/bin/ferrofire.field-device"
 #: plant.yaml roles of the ot-sim devices that serve Modbus from an I/O module.
 IO_MODULE_ROLES: Final[frozenset[str]] = frozenset({"rio", "field", "bas"})
 
@@ -81,6 +82,24 @@ while :; do
   sleep 5
 done
 echo "simulation-bad ${{reply}}"
+"""
+
+#: A ferrofire device gets values from the plant. One that no longer does keeps its
+#: process, its Modbus port, and the last values, and its own status says that all is
+#: well, so only a value that moves shows it. The value is the clock of the plant, read
+#: at the control port of the device (images/cm-ferrofire.yml), which has six decimals.
+#: Its Modbus register has whole hours.
+FERROFIRE_VALUES: Final[str] = """\
+value() {{ /usr/local/bin/ferrofire probe --server tcp://127.0.0.1:1340 read {point} 2>&1 | head -n 1; }}
+while :; do
+  first=$(value); sleep 3; second=$(value)
+  case "${{first}} ${{second}}" in
+    {point}=*" {point}="*) [ "${{first}}" = "${{second}}" ] || {{ echo "plant-moves ${{second}}"; exit 0; }} ;;
+  esac
+  [ "${{SECONDS}}" -lt 240 ] || break
+  sleep 5
+done
+echo "plant-still ${{first}}, then ${{second}}"
 """
 
 #: The command line of a federate. cm-federation, which starts it and stays while it is
@@ -201,6 +220,15 @@ def _test(name: str, script: str, stdout: str) -> dict[str, str]:
     }
 
 
+def _plant_clock(ctx: Context, hostname: str) -> str | None:
+    """The point of a field device that is the clock of the plant, as
+    ``<device>.<point>``, or None."""
+    for tag in ctx.sources.generated_json("tags.json")["tags"]:
+        if tag.get("rio") == hostname and tag.get("device_type") == "sim-clock":
+            return f"{tag['device']}.{tag['point']}"
+    return None
+
+
 def _modbus_tests(ctx: Context, hostname: str, md: OpenPlcHost) -> list[dict[str, str]]:
     """A Modbus read from the PLC to each device its modbus_master polls."""
     program: str = md.program or ctx.sources.program_name(hostname)
@@ -286,6 +314,9 @@ def profile(ctx: Context, hostname: str, md: HostBase) -> dict[str, Any] | None:
         served: Any = getattr(ctx.sources.plant().hosts.get(hostname), "modbus", None)
         if served is not None:
             listeners.append(f":{served.port}")
+        clock: str | None = _plant_clock(ctx, hostname)
+        if clock is not None:
+            tests.append(_test("ferrofire-plant-values", FERROFIRE_VALUES.format(point=clock), "plant-moves"))
     elif isinstance(md, RioHost):
         processes.append("ot-sim-cpu-module")
         planned: Any = ctx.sources.plant().hosts.get(hostname)

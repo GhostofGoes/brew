@@ -3039,7 +3039,7 @@ variants:
       verify: { timeout: 15 }
 
   # The ci slice again, with one change: rio-cellar runs ferrofire in place of
-  # ot-sim (DESIGN.md §12.7). Everything else is ci's by reference, so the
+  # ot-sim (docs/range/ferrofire.md). Everything else is ci's by reference, so the
   # plant, the registers, the PLC program, and the FUXA project are the same
   # and the two variants differ only in the field device.
   ferrofire:

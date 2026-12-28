@@ -61,33 +61,37 @@ spec:
   scripts:
     INSTALL_FERROFIRE: |
       # -------------------------------------------------- ferrofire ---------------------------------------------------
-      # ferrofire (https://github.com/adamsrnmsu/ferrofire) built from source at one
-      # pinned commit of upstream main (DESIGN.md 12.7). The plant needs a change
-      # that main has (PR 49) and no release has yet: a device's <command> can send
-      # its writes as JSON, the form the federates of cherrymountain_sim read. When
-      # a release has it, replace the build with the release's glibc archive
-      # (pinned by SHA-256) and drop the Rust toolchain from this script.
+      # ferrofire (https://github.com/adamsrnmsu/ferrofire), built from source at the commit
+      # of its nightly release of 2026-12-28 (docs/range/ferrofire.md). The archive of that
+      # release is not used: upstream deletes the release and makes it again each Monday with
+      # the same file names, so a checksum of it holds for a week at most, and this image is
+      # built again each month. The commit stays. To move it, take the commit of the tag:
+      #   git ls-remote https://github.com/adamsrnmsu/ferrofire.git refs/tags/nightly
+      # and run tests/integration/ferrofire_loopback.sh with the binary of the release.
       #
-      # The compiler is the one the commit names in rust-toolchain.toml; rustup
-      # installs it at the first cargo command. The build is the default feature
-      # set, the binary that upstream tests and ships.
+      # A nightly calls itself by the version of the last release (2026.12.22), so
+      # /usr/local/share/doc/ferrofire/BUILD has the commit.
       #
-      # HELICS: ferrofire does not link libhelics. It loads the library at run time
-      # from FERROFIRE_HELICS_LIB, so the image carries the shared release that
-      # upstream tests against (it bundles its own libzmq and needs only glibc). The
-      # broker and the federates of the range run HELICS 3.6.1;
-      # tests/integration/ferrofire_loopback.sh has run this device with both.
+      # The compiler is the one the commit names in rust-toolchain.toml; rustup installs it
+      # at the first cargo command. The build is the default feature set, the one that
+      # upstream tests. One thing that the release has is missing: the editor of `ferrofire
+      # studio`, which needs Node to build. A field device runs no studio.
+      #
+      # HELICS: ferrofire does not link libhelics. It loads the library at run time from
+      # FERROFIRE_HELICS_LIB, so the image carries the shared release that upstream tests
+      # against (it bundles its own libzmq and needs only glibc). The broker and the
+      # federates of the range run HELICS 3.6.1.
       export DEBIAN_FRONTEND=noninteractive
       FERROFIRE_REPO=https://github.com/adamsrnmsu/ferrofire.git
-      FERROFIRE_REF=1bb62eacbb21599f3285d773561cb12ab07e915a
+      FERROFIRE_REF=97d2d8586e496b8c706ac4d353b261463c56c9db
       RUSTUP_VERSION=1.28.2
       # From https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init.sha256
       RUSTUP_SHA256=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c
       HELICS_VERSION=3.7.1
-      # The pin of ferrofire's own docker/Dockerfile (Helics-shared-3.7.1-Linux-x86_64.tar.gz).
+      # The pin of ferrofire's own infra/docker/Dockerfile (Helics-shared-3.7.1-Linux-x86_64.tar.gz).
       HELICS_SHA256=6f4ad54f1330ecdec951661be7c3851fa055febdf7cb9e6d3753cbff9b4d1a8d
       apt-get update
-      apt-get install -y --no-install-recommends build-essential cmake git pkg-config
+      apt-get install -y --no-install-recommends build-essential git
 
       curl -fsSL -o /tmp/helics.tgz \
         "https://github.com/GMLC-TDC/HELICS/releases/download/v$HELICS_VERSION/Helics-shared-$HELICS_VERSION-Linux-x86_64.tar.gz"
@@ -95,7 +99,9 @@ spec:
       mkdir -p /opt/helics
       tar -xzf /tmp/helics.tgz -C /opt/helics --strip-components=1
       rm -f /tmp/helics.tgz
-      rm -rf /opt/helics/include /opt/helics/share /opt/helics/lib64/cmake /opt/helics/lib64/pkgconfig
+      # share/doc has the licenses of libhelics and of what it bundles.
+      rm -rf /opt/helics/include /opt/helics/share/helics /opt/helics/share/man \
+        /opt/helics/lib64/cmake /opt/helics/lib64/pkgconfig
       test -r /opt/helics/lib64/libhelics.so
 
       # The toolchain and the build tree are scratch and removed below.
@@ -116,21 +122,35 @@ spec:
       grep -q '"json"' src/fd/helics.rs || { echo "this ferrofire has no JSON commands" >&2; exit 1; }
       cargo build --release --locked --bin ferrofire
       install -m 0755 target/release/ferrofire /usr/local/bin/ferrofire
-      ferrofire --version
-      ferrofire field-device --list-protocols | grep -q modbus-server \
+      # A protocol that is not in the build is in this list too, with the feature it needs.
+      ferrofire field-device --list-protocols | grep -qx '  modbus-server' \
         || { echo "ferrofire has no Modbus server" >&2; exit 1; }
+      # The licenses of the code in the binary ask for LICENSE and NOTICE.
+      install -d -m 0755 /usr/local/share/doc/ferrofire
+      install -m 0644 LICENSE NOTICE /usr/local/share/doc/ferrofire/
+      {
+        echo "commit: $FERROFIRE_REF"
+        echo "committed: $(git show -s --format=%cI HEAD)"
+        echo "version: $(ferrofire --version)"
+        echo "libhelics: $HELICS_VERSION"
+      } > /usr/local/share/doc/ferrofire/BUILD
+      cat /usr/local/share/doc/ferrofire/BUILD
 
       cd /
       rm -rf /var/tmp/ferrofire-build /root/.cargo /root/.rustup
-      apt-get purge -y build-essential cmake git pkg-config
+      apt-get purge -y build-essential git
       apt-get autoremove -y
 
       # The service starts after phenix.service, so the startup scripts (network,
       # NTP, the helics app's wait-for-broker script) have already run. The
       # topology injects /etc/ferrofire/config.xml and the helics.json beside it;
-      # the unit stays inactive without the config. A device that the broker
-      # refuses exits, and the unit starts it again.
-      cat > /etc/systemd/system/ferrofire.service <<EOF
+      # the unit stays inactive without the config.
+      #
+      # The cherrymountain app injects /etc/default/ferrofire, which puts cm-federation
+      # before the command of the device. HELICS lets nobody join a federation that runs, so
+      # a device that starts again needs a new one, and cm-federation sees to that
+      # (docs/range/operations.md). Without the file, the unit runs the device alone.
+      cat > /etc/systemd/system/ferrofire.service <<'EOF'
       [Unit]
       Description=ferrofire field device
       After=network.target phenix.service
@@ -139,11 +159,18 @@ spec:
       [Service]
       Type=exec
       Environment=FERROFIRE_HELICS_LIB=/opt/helics/lib64/libhelics.so
-      ExecStart=/usr/local/bin/ferrofire field-device --file /etc/ferrofire/config.xml
+      EnvironmentFile=-/etc/default/ferrofire
+      # --strict: a register whose tag does not exist stops the start. Without it, the
+      # register is a hole, and the PLC's read of the whole block fails.
+      # --control: the points by name, for `ferrofire top --fd` and the health check. The
+      # port has no password and takes writes, so it is on loopback only, as the API of the
+      # ot-sim devices is.
+      ExecStart=/usr/bin/env $FEDERATION_MEMBER /usr/local/bin/ferrofire field-device --strict --control tcp://127.0.0.1:1340 --file /etc/ferrofire/config.xml
       Restart=always
       RestartSec=5
-      # The device keeps its log control socket in /run/ferrofire, and it writes
-      # the event log of each protocol (modbus-server.log) where it starts.
+      # /run/ferrofire has the socket of `ferrofire log`. Nothing writes in the log directory
+      # until somebody turns a log on: plantgen sends the log of each Modbus request to
+      # /dev/null, because it has no size limit.
       RuntimeDirectory=ferrofire
       LogsDirectory=ferrofire
       WorkingDirectory=/var/log/ferrofire
