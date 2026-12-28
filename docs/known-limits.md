@@ -49,7 +49,7 @@ Some parts did run for real, outside a VM:
 - **The PackTags panel of the historian stays empty** until the MQTT publisher of FUXA is
   built.
 - **Only one variant runs at a time**, since the variants share VLAN numbers.
-- **The simulation ends after 7 days** (24 hours in `ci`). Stop and start the experiment for a
+- **The simulation ends after 7 days** (24 hours in `ci` and `ferrofire`). Stop and start the experiment for a
   longer exercise.
 
 ## The multi-site parts

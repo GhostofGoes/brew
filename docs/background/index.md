@@ -36,7 +36,7 @@ and where its own documentation is.
 | [minimega](minimega.md) | The VM and network layer under phenix |
 | [OpenPLC](openplc.md) | The five PLCs |
 | [FUXA](fuxa.md) | SCADA, HMI, alarms, and the batch engine |
-| [ot-sim](ot-sim.md) | Every field device: remote I/O, relays, inverters, building controllers |
+| [ot-sim](ot-sim.md) | The field devices: remote I/O, relays, inverters, building controllers |
 | [HELICS](helics.md) | The co-simulation bus that couples the plant's physics |
 | [OpenDSS](opendss.md) | The electrical model |
 | [Malcolm](malcolm.md) | Network security monitoring: Zeek, Suricata, Arkime |

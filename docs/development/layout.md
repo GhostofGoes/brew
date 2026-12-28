@@ -83,7 +83,7 @@ brew/
 | `tools/arm64/` | Builds an image config for an arm64 phenix host |
 | `tools/docs/` | The docs build: generated tables, page checks, theme overrides |
 | `tools/capture/` | The scripts that take the screenshots |
-| `tests/integration/` | Docker tests: the cellar slice, every PLC program in OpenPLC, OpenPLC's S7 server with the image's patch, the phenix image, the ferrofire device in a real federation, and a dry-run start of `ci`, `ferrofire`, `lite`, and `full` (a site or the `wan` variant by name) |
+| `tests/integration/` | Integration tests, most of them in Docker: the cellar slice, every PLC program in OpenPLC, OpenPLC's S7 server with the image's patch, the phenix image, the ferrofire device in a real federation, and a dry-run start of `ci`, `ferrofire`, `lite`, and `full` (a site or the `wan` variant by name) |
 | `tests/soc/` | The Wazuh rules, the Suricata rules and Zeek script, the vendor-path scripts, and more |
 | `tests/bacnet/`, `tests/otsim/` | The BACnet module and ot-sim's I/O module, against real clients and a real broker |
 | `tests/brand/` | The scripts that put the brand on each screen |

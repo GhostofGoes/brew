@@ -66,7 +66,7 @@ Some things worth knowing:
 
     | Variant | After a day | After a week |
     |---|---:|---:|
-    | `ci` | 0.4 MB | 3 MB |
+    | `ci` and `ferrofire` | 0.4 MB | 3 MB |
     | `lite` and `full` | 2 MB | 12 MB |
 
     To delete a folder that you don't need:
@@ -82,5 +82,5 @@ Some things worth knowing:
   `docker exec phenix phenix experiment trigger <experiment> running cherrymountain`.
   The planned `fleet` variant is the one exception: its apply won't start it
   ([How the fleet starts](../multisite/PLANS.md#how-the-fleet-starts)).
-- The simulation ends after 7 days (24 hours in `ci`). For a longer exercise, stop and start
+- The simulation ends after 7 days (24 hours in `ci` and `ferrofire`). For a longer exercise, stop and start
   the experiment.

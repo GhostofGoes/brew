@@ -171,7 +171,7 @@ itself:**
 - If a program crashes, or a VM of the simulation restarts, all parts start again. The plant
   continues from the state that it had. The values stand still for about half a minute.
 - If a VM doesn't come back, the others start again without it after 2 minutes. The devices
-  keep the last values of the missing part.
+  keep the last values of the missing part. In the `ferrofire` variant they read 0.
 - If you stop a part with `systemctl stop`, it stays stopped and the others continue.
   `systemctl start` brings it back.
 - A part that was away comes back as it was when it left, and its simulated clock stays behind

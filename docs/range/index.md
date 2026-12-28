@@ -61,8 +61,8 @@ for someone about to run it.
 
 ## One site, and the fleet
 
-These pages describe one site, the Front Range brewery, in the variants `full`, `lite`, and
-`ci`. A multi-site variant is in progress: four breweries and a head office, joined by a VPN
+These pages describe one site, the Front Range brewery, in the variants `full`, `lite`,
+`ci`, and `ferrofire`. A multi-site variant is in progress: four breweries and a head office, joined by a VPN
 over a mock internet. Each site is a version of this plant, with parts left out or networks
 moved, so most of what's here holds there too. **The files of its sites and its WAN exist, and
 no site has started yet.** [The multi-site fleet](../multisite/index.md) says what's there.

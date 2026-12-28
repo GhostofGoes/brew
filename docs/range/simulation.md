@@ -45,7 +45,8 @@ flowchart TB
   RIO -- Modbus --> PLCS["OpenPLC (field devices)"]
 ```
 
-Each field device's ot-sim `io` module is itself a HELICS federate: it subscribes to the values
+Each field device's ot-sim `io` module (in the `ferrofire` variant, the device itself) is a HELICS
+federate: it subscribes to the values
 it exposes over its protocol, and it forwards the writes it receives (operator and PLC commands)
 to the federate that owns them. So a PLC writes Modbus to a RIO, the RIO hands the write to the
 simulation, the simulation moves the plant, and the PLC reads the result back. That loop carries

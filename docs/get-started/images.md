@@ -36,8 +36,10 @@ current directory:
     pull_images() {
       for image in "$@"; do oras pull "ghcr.io/ghostofgoes/brew/$image.qc2:latest"; done
     }
-    pull_images cm-sim cm-ferrofire cm-openplc cm-fuxa
+    pull_images cm-sim cm-otsim cm-ferrofire cm-openplc cm-fuxa
     ```
+
+    `cm-otsim` is for `ci`, which this guide starts first.
 
 === "lite"
 

@@ -245,7 +245,9 @@ There is no waiting time for:
 - a release that fixes a high or critical vulnerability, or a critical defect
   that affects this project. Name the CVE or the defect in the commit message;
 - packages from the repositories of a stable distribution itself (`apt upgrade`
-  on an Ubuntu LTS release).
+  on an Ubuntu LTS release);
+- the commit of ferrofire in `images/cm-ferrofire.yml`, because the variant is
+  there to test the newest one.
 
 A pin that is younger does not move back.
 

@@ -27,8 +27,8 @@ whatever you see that `ci` doesn't do comes from the device.
 ## Start it
 
 It needs the images of `ci`, with `cm-ferrofire` in place of `cm-otsim`
-([Pull the VM images](../get-started/images.md)). It uses the VLAN ids of `ci`, so stop what's
-running first:
+([Pull the VM images](../get-started/images.md)). It uses the VLAN ids of `ci`, so
+[stop what's running](../get-started/stop.md) first. Then:
 
 ```shell
 docker exec phenix phenix workflow apply -b cherrymountain-ferrofire -c phenix-ferrofire.yml cherrymountain-brewery
@@ -50,8 +50,10 @@ flowchart LR
 
 - **One process does everything.** An ot-sim device is a set of modules. ferrofire has the
   Modbus server and the HELICS federate in one program.
-- **plantgen writes its two files**, because ferrofire has no phenix app: a bennu `config.xml`
-  with the points and the registers, and a `helics.json` for its place in the federation. The
+- **plantgen writes its two files**, because ferrofire has no phenix app: a `config.xml` with the
+  points and the registers, in the format of
+  [bennu](https://github.com/sandialabs/sceptre-bennu), SCEPTRE's field-device program, and a
+  `helics.json` for its place in the federation. The
   device serves the registers of `ci`, at the same addresses and with the same scaling, and sends
   what the PLC writes to the federate as JSON.
 - **It's a member of the federation, like every federate of the range.** The `cherrymountain`
@@ -63,12 +65,16 @@ flowchart LR
 ## What a Modbus client sees
 
 Most of it is the same. These are the differences, measured on one machine with the same
-registers in both programs. For ot-sim, a stand-in took the place of its I/O module.
+registers in both programs.
+
+**No PLC ran in these measurements.** On the range, `plc-cellar` writes every coil and setpoint
+again every 100 ms, so a single write of yours is gone before you can read it back. To see the
+first two rows as they are here, stop the PLC first.
 
 | What you do | ot-sim | ferrofire |
 |---|---|---|
-| Read a register right after you wrote it | The new value | The old value until the device's next step, up to 1 s later |
-| Write 50 psia to a setpoint that the plant holds to 40 | Reads back 40 after about 2 s | Reads back 50 for about 3 s, then 40 |
+| Read a register right after you wrote it | The new value, then the old one again for about 2 s, then the new one | The old value until the device's next step, up to 1 s later, and no step back |
+| Write 50 psia to a setpoint that the plant holds to 40 | Reads back 40 after about 2 s. While a client keeps writing 50, 40 shows for a moment once a second | Reads back 50 for about 3 s, then 40. While a client keeps writing 50, it stays 50 |
 | Read a setpoint back that you wrote | Sometimes one count (0.01 psi) lower | The same, for about three times as many values |
 | Read a coil that isn't in the map | Exception 2 | Exception 3 |
 | Read more than 125 registers or 2000 bits | Exception 2 | Exception 3 |
@@ -85,26 +91,39 @@ Modbus port is closed for about a second, and then every register reads 0 for up
 second, until the first values arrive. On VMs it may take longer. `plc-cellar` polls every
 100 ms, so it sees that.
 
-The same goes for a federate that stays away. When the cellar federate has been gone for two
-minutes, the others go on without it. An ot-sim device then keeps the last values, and a
-ferrofire device serves 0 everywhere until the federate is back.
+When the device itself is lost again within an hour, its port stays closed for as long as
+[the coordinator waits](operations.md#the-federation-forms-again-by-itself): up to 1, 5, and
+15 minutes. After four restarts it stays closed until somebody runs `cm-federation restart` on
+`sim-ctl`. An ot-sim device that loses its I/O module goes on answering all that time.
 
-Until a loss is noticed, the two behave alike. The device serves its last values, and a write
-reads back as if the plant had taken it.
+A federate can stay away, too. When the cellar federate has been gone for two minutes, the
+others go on without it. An ot-sim device then keeps the last values. A ferrofire device serves
+0 for everything that comes from the plant until the federate is back. The valves and the
+setpoints read back what the PLC writes, with no plant behind them.
+
+Until a loss is noticed, both serve their last values. A write looks different, though: an
+ot-sim device shows the plant's last value again within a second, and a ferrofire device goes on
+showing what you wrote, as if the plant had taken it.
+
+A stop with `systemctl stop ferrofire` isn't a loss, so no new federation forms. But the device
+doesn't say goodbye to the broker, which keeps its place and queues about 570 MB a day for it.
+Start the device again, or run `cm-federation restart` on `sim-ctl`.
 
 ## Watch the device
 
 On the console of `rio-cellar`:
 
 - `ferrofire top --fd tcp://127.0.0.1:1340` shows every point by its name, live, in real units.
-  Press `q` to leave.
+  Press `q` to leave. If the screen is too small for all of them, press `/`, type a part of a
+  name such as `fv103`, and press Enter.
 - `ferrofire probe --server tcp://127.0.0.1:1340 read clock.sim_hours` prints the clock of the
-  plant. Run it twice. If it doesn't move, the device gets nothing from the simulation.
+  plant. Run it again after a few seconds. If it hasn't moved, the device gets nothing from the
+  simulation.
 - `journalctl -u ferrofire` has the log of the device and of its member process.
 - `cat /usr/local/share/doc/ferrofire/BUILD` names the commit. `ferrofire --version` doesn't: a
   nightly calls itself by the version of the last release.
 
-**`top` says `ok` when the plant is gone, too.** The age that it shows is that of its own poll.
+**`top` says `good` when the plant is gone, too.** The age that it shows is that of its own poll.
 Only a value that stands still gives it away, and the health check `ferrofire-plant-values` looks
 for exactly that.
 
@@ -121,12 +140,13 @@ see who writes what, capture the packets.
 There's no `lite` or `full` on ferrofire. plantgen refuses a device that ferrofire couldn't
 serve the way ot-sim does, and says why:
 
-- **The building controllers.** ferrofire's BACnet server has only analog and binary inputs and
-  outputs, with fixed names and units. The three controllers also have value objects, and an
+- **The building controllers.** ferrofire's BACnet server can give a point only to an analog or
+  binary input or output, with fixed names and units. The three controllers also have value
+  objects, and an
   input and an output with the same number, which that server takes for one point.
 - **The DER gateway and the utility's DNP3 master.** ferrofire can be both, but plantgen writes
-  no config for them yet. It would also change an exercise, because ferrofire refuses a DNP3
-  cold restart.
+  no config for them yet. It would also take away an attack that works today, because ferrofire
+  refuses [a DNP3 cold restart](power.md#the-utility-der-link).
 - **`relay-main`.** It has a telnet service, and ferrofire has none.
 - **Signed registers**, which `relay-main` and `bess-pcs` have. ferrofire's Modbus server has
   only unsigned ones.
@@ -145,8 +165,10 @@ range builds its images again every month. The commit stays.
 To move to a newer one:
 
 1. Find the commit: `git ls-remote https://github.com/adamsrnmsu/ferrofire.git refs/tags/nightly`
-2. Download the binary of that nightly, and run
-   [the loopback test](../development/regenerate.md#tests-that-arent-hooks) with it.
+2. Download the `linux-gnu` archive of that nightly (the `linux-musl` one can't load HELICS), and
+   run [the loopback test](../development/regenerate.md#tests-that-arent-hooks) with its binary.
+   Set `FERROFIRE_HELICS_LIB` to the `libhelics.so` of the HELICS release that the image has. The
+   test takes an older one by itself.
 3. Change `FERROFIRE_REF` in `images/cm-ferrofire.yml`, and the commit on this page and in
    `images/README.md`.
 
@@ -158,8 +180,8 @@ A pull request that changes the image builds it, so you'll see there whether the
 the range's own files, a HELICS broker, the real cellar federate, and `cm-federation`:
 
 - All 33 registers answer, and each holds the point that it's named for.
-- A coil and a setpoint written over Modbus reach the plant, and the pressure of the tank follows
-  the setpoint.
+- Every coil and setpoint written over Modbus reaches the plant, and the pressure of a tank
+  follows its setpoint.
 - After a kill of the device, the next federation forms, and all of that works again.
 
 OpenPLC and FUXA haven't run against it. They run against the same registers of the ot-sim device
