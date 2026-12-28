@@ -61,8 +61,59 @@
   font-size: 0.68rem;
 }
 
-.md-typeset table:not([class]) code {
+/* A name stays on one line: every one in a table, and a short one in the text
+   (javascripts/reading.js). */
+.md-typeset table:not([class]) code,
+.md-typeset code.cm-whole {
   white-space: nowrap;
+}
+
+/* The side of a table that has more to scroll to fades out (javascripts/reading.js). */
+@media screen {
+  .md-typeset__scrollwrap {
+    --cm-fade-left: 0rem;
+    --cm-fade-right: 0rem;
+    --cm-fade: linear-gradient(
+      to right,
+      transparent,
+      black var(--cm-fade-left),
+      black calc(100% - var(--cm-fade-right)),
+      transparent
+    );
+  }
+
+  .md-typeset__scrollwrap.cm-more-left {
+    --cm-fade-left: 2.4rem;
+    mask-image: var(--cm-fade);
+  }
+
+  .md-typeset__scrollwrap.cm-more-right {
+    --cm-fade-right: 2.4rem;
+    mask-image: var(--cm-fade);
+  }
+
+  /* Until the first scroll, an arrow at the right end of the header row says so too. It
+     takes no room, and the fade leaves its corner alone. */
+  .md-typeset__scrollwrap.cm-more-right:not(.cm-more-left) {
+    mask-image: linear-gradient(black, black), var(--cm-fade);
+    mask-position: right top;
+    mask-repeat: no-repeat;
+    mask-size: 1.4rem 2.6rem, auto;
+  }
+
+  .md-typeset__scrollwrap.cm-more-right:not(.cm-more-left)::before {
+    background: var(--md-default-bg-color);
+    color: var(--md-typeset-a-color);
+    content: "\2192" / "";
+    display: block;
+    font-weight: 700;
+    height: 2.6rem;
+    line-height: 2.6rem;
+    margin: 0 0 -2.6rem auto;
+    position: relative;
+    text-align: center;
+    width: 1.4rem;
+  }
 }
 
 /* The reading time under the title of a page. */

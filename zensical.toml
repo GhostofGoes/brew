@@ -17,8 +17,9 @@ docs_dir = "docs"
 site_dir = "site"
 use_directory_urls = true
 extra_css = ["stylesheets/brand-tokens.css", "stylesheets/extra.css"]
-# The "Enlarge diagram" button of every diagram.
-extra_javascript = ["javascripts/diagram-zoom.js"]
+# The "Enlarge diagram" button of every diagram, and two helps for reading: the edge of a table
+# that scrolls sideways fades out, and a short name in the text stays on one line.
+extra_javascript = ["javascripts/diagram-zoom.js", "javascripts/reading.js"]
 copyright = "Copyright 2026 Christopher Goes and the CherryMountain Brewery contributors. Licensed AGPL-3.0."
 
 # The navigation. A bare path takes its title from the page's first heading.

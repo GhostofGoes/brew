@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -111,7 +112,15 @@ def test_the_template_loads_the_files_that_the_build_checks() -> None:
         assert f"'assets/external/{name}' | url" in template, name
 
 
-def test_the_config_loads_the_script_that_enlarges_a_diagram() -> None:
+def test_the_config_loads_the_scripts_of_the_site() -> None:
     scripts: list[str] = tomllib.loads(CONFIG)["project"]["extra_javascript"]
-    assert scripts == ["javascripts/diagram-zoom.js"]
-    assert (ROOT / "docs" / scripts[0]).is_file()
+    assert scripts == ["javascripts/diagram-zoom.js", "javascripts/reading.js"]
+    assert [script for script in scripts if not (ROOT / "docs" / script).is_file()] == []
+
+
+def test_the_stylesheet_has_each_class_that_a_script_sets() -> None:
+    styles: str = (ROOT / "docs" / "stylesheets" / "extra.css").read_text(encoding="utf-8")
+    script: str = (ROOT / "docs" / "javascripts" / "reading.js").read_text(encoding="utf-8")
+    names: set[str] = set(re.findall(r'"(cm-[\w-]+)"', script))
+    assert names == {"cm-more-left", "cm-more-right", "cm-whole"}
+    assert [name for name in sorted(names) if f".{name}" not in styles] == []

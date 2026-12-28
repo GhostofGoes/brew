@@ -44,6 +44,7 @@ checks, and stamps the build with its commit and date.
 | `tools/docs/exceptions.toml` | The tracked exceptions of the fact check |
 | `tools/docs/overrides/` | The theme overrides |
 | `docs/javascripts/diagram-zoom.js` | The "Enlarge diagram" button and the viewer that it opens |
+| `docs/javascripts/reading.js` | Marks the side of a table that has more to scroll to, and keeps a short name in the text on one line |
 | `legacy/` | The pre-site README, user guide, and design document. Frozen |
 
 ## Generated content
