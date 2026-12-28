@@ -120,8 +120,9 @@ JAM_MACHINES: tuple[str, ...] = (
 )
 #: The genset's nameplate, the most a load bank may add (DESIGN.md §7.1).
 GENSET_RATED_KW: float = 100.0
-#: The fermenters a ``spunding-fault`` can name (plant.yaml, DESIGN.md §6.3).
-FERMENTERS: tuple[str, ...] = ("FV-101", "FV-102", "FV-103", "FV-104")
+#: The fermenters a ``spunding-fault`` can name (plant.yaml, DESIGN.md §6.3), as
+#: :func:`vessel` gives them.
+FERMENTERS: tuple[str, ...] = ("FV101", "FV102", "FV103", "FV104")
 #: Highest pressure a stuck spunding valve may hold, psig: three times the 15 psig MAWP.
 SPUNDING_FAULT_MAX_PSIG: float = 45.0
 #: Most events the history keeps.
@@ -239,7 +240,7 @@ class EventRequest(BaseModel):
                     raise ValueError("co2-leak rate is low, medium, or high")
                 _check_duration(p, "co2-leak")
             case "spunding-fault":
-                if p.get("fv") not in FERMENTERS:
+                if not isinstance(p.get("fv"), str) or vessel(p["fv"]) not in FERMENTERS:
                     raise ValueError(f"spunding-fault needs fv: one of {', '.join(FERMENTERS)}")
                 if p.get("action", "fail") not in ("fail", "clear"):
                     raise ValueError("spunding-fault action is fail or clear")

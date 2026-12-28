@@ -485,7 +485,7 @@ def findings(
                     Finding(
                         level="alarm",
                         scene="cellar",
-                        text=f"Purge fan {i} is commanded on but not running (EP-1 dead?)",
+                        text=f"Purge fan {i} is commanded on but not running (EP-1 dead, or its hand switch off?)",
                     )
                 )
     for area in air.areas:

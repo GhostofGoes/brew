@@ -651,7 +651,7 @@ class CellarFederate(Federate):
         (``action: fail``, the default) or is freed (``action: clear``)."""
         super().on_event(event)
         if event.type == "spunding-fault":
-            unit = str(event.params.get("fv", "FV-102")).replace("-", "")
+            unit = str(event.params.get("fv", "FV-102")).replace("-", "").upper()
             fv = self.cellar.fermenters[unit]
             if event.params.get("action", "fail") == "clear":
                 fv.spund_fault_psia = None
