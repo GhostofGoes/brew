@@ -232,6 +232,28 @@ def nodes_index_table(root: Path, variant: str, every: dict[str, dict[str, Any]]
     return ref.table(["Node", "Zone", "Image", "vCPUs", "Memory", "Interfaces", "What it is"], rows)
 
 
+def site_nodes_table(root: Path, code: str, every: dict[str, dict[str, Any]]) -> str:
+    """The nodes of one site of the fleet, for its page in ``docs/multisite/``.
+
+    A site has no node pages of its own. Its nodes link to those of the single brewery that
+    they are made from, which also have the image and the size, so the table leaves those out
+    and fits the page. A sensor has no link, because the single brewery has no sensor.
+    """
+    pages: set[str] = set(variants_of(root, every))
+    rows: list[list[Any]] = []
+    for node in ref.nodes_of(ref.workflow(root, f"site-{code}")["topology"], every):
+        hostname: str = node["general"]["hostname"]
+        page: str = hostname.removeprefix(f"{code}-")
+        rows.append(
+            [
+                f"[`{hostname}`](../reference/nodes/{page}.md)" if page in pages else ref.code(hostname),
+                ref.addresses(node),
+                node["general"].get("description", ""),
+            ]
+        )
+    return ref.table(["Node", "Interfaces", "What it is"], rows)
+
+
 # --- the network diagrams -------------------------------------------------------------------
 
 
@@ -303,6 +325,74 @@ def vlan_diagrams(root: Path, variant: str, every: dict[str, dict[str, Any]], di
         lines += ["  classDef vlan stroke-dasharray: 4 3", "  class V vlan", "```", ""]
         parts.append(heading + "\n".join(lines) + "\n")
     return "".join(parts)
+
+
+#: The settings of a site's diagram. The hosts of a network are lines of one box, so the box
+#: is as wide as its longest line. Mermaid's own width would break a hostname at a hyphen.
+SITE_DIAGRAM: str = (
+    '%%{init: {"layout": "elk", "elk": {"forceNodeModelOrder": true}, '
+    '"flowchart": {"rankSpacing": 40, "wrappingWidth": 260, "minNodeWidth": 40, "padding": 8}}}%%'
+)
+
+
+def site_diagram(root: Path, code: str, every: dict[str, dict[str, Any]]) -> str:
+    """The whole network of one site: a box for each network with its hosts, and the firewalls.
+
+    A field network hangs off the network of its PLC. No router has an address there, so its
+    box has double sides. It is not dashed, because dashed means "planned" on the architecture
+    page. What is behind a second firewall is a block of its own, with its networks in a
+    column: side by side, the ten of a site are too small to read. The networks of the
+    simulation (MGMT and MIRROR) are left out.
+    """
+    spec: dict[str, Any] = ref.workflow(root, f"site-{code}")
+    nodes: list[dict[str, Any]] = ref.nodes_of(spec["topology"], every)
+    networks: dict[str, list[tuple[str, str]]] = {
+        vlan: [(n["general"]["hostname"], nic["address"]) for n in nodes for nic in ref.interfaces(n) if nic.get("vlan") == vlan]
+        for vlan in spec["vlans"]
+        if vlan not in {f"{code.upper()}-MGMT", "MIRROR"}
+    }
+    site: dict[str, Any] = next(s for s in ref.load_yaml(root / "topology" / "plant" / "sites.yaml")["sites"] if s["code"] == code)
+    isps: dict[str, str] = {r["name"]: r["title"] for r in ref.load_yaml(root / "topology" / "wan" / "wan.yaml")["routers"]}
+    uplinks: dict[str, str] = {link["address"].split("/")[0]: isps[link["isp"]] for link in site["uplinks"]}
+    # The edge has the links to the ISPs, so it is the first.
+    firewalls: list[str] = sorted(
+        (n["general"]["hostname"] for n in nodes if n["type"] == "Firewall"),
+        key=lambda name: not any((name, address) in members for members in networks.values() for address in uplinks),
+    )
+    shapes: dict[str, str] = {name: f'  {ident(name)}{{{{"{name}"}}}}' for name in firewalls}
+    links: dict[str, list[str]] = {}
+    for vlan, members in networks.items():
+        routers: list[str] = [name for name in firewalls if name in dict(members)]
+        hosts: list[tuple[str, str]] = [(name, address) for name, address in members if name not in firewalls]
+        if not hosts:
+            shapes[vlan] = f'  {ident(vlan)}(["<b>{vlan}</b><br/>to {uplinks[members[0][1]]}"])'
+            links[vlan] = [f"  {ident(vlan)} --- {ident(routers[0])}"]
+            continue
+        lines: list[tuple[int, str]] = sorted((int(address.split(".")[-1]), name.removeprefix(f"{code}-")) for name, address in hosts)
+        text: str = "<br/>".join(f".{octet} {name}" for octet, name in lines)
+        label: str = f'["<b>{vlan}</b><br/>{subnet_of(nodes, vlan)}<br/>{text}"]'
+        shapes[vlan] = f"  {ident(vlan)}{label if routers else f'[{label}]'}"
+        if not routers:
+            routers = [v for v, others in networks.items() if v != vlan and {name for name, _ in hosts} & {name for name, _ in others}]
+        links[vlan] = [f"  {ident(routers[0])} --- {ident(vlan)}"] + [
+            # A network between the two firewalls leads to the block. The rest hang off each router.
+            f"  {ident(vlan)} --- INSIDE" if router in firewalls else f"  {ident(router)} --- {ident(vlan)}"
+            for router in routers[1:]
+        ]
+    inside: list[str] = []
+    if len(firewalls) > 1:
+        front: str = ident(firewalls[0])
+        inside = [name for name in shapes if name != firewalls[0] and not any(front in line.split() for line in links.get(name, []))]
+    out: list[str] = ["```mermaid", SITE_DIAGRAM, "flowchart TB"]
+    out += [shape for name, shape in shapes.items() if name not in inside]
+    if inside:
+        out += [f'  subgraph INSIDE["behind {firewalls[1]}"]', "  direction LR"]
+        out += [shapes[name] for name in inside]
+        out += [line for name in inside for line in links.get(name, [])]
+        out.append("  end")
+    out += [line for name, found in links.items() if name not in inside for line in found]
+    out += ["```", ""]
+    return "\n".join(out)
 
 
 # --- the detections -------------------------------------------------------------------------
@@ -585,6 +675,11 @@ def snippets(root: Path, directory_urls: bool) -> dict[str, str]:
         files[f"node-index-{variant}.md"] = nodes_index_table(root, variant, every)
         files[f"network-backbone-{variant}.md"] = backbone_diagram(root, variant, every, directory_urls)
         files[f"network-vlans-{variant}.md"] = vlan_diagrams(root, variant, every, directory_urls)
+    for part in ref.FLEET:
+        if part.startswith("site-"):
+            code: str = part.removeprefix("site-")
+            files[f"node-index-{part}.md"] = site_nodes_table(root, code, every)
+            files[f"network-{part}.md"] = site_diagram(root, code, every)
     return files
 
 

@@ -54,13 +54,14 @@ def test_the_variants_table_has_the_counts_of_the_topologies(every: dict[str, di
 
 
 def test_the_fleet_table_has_each_site_and_the_wan(every: dict[str, dict[str, Any]], snippets: dict[str, str]) -> None:
-    table: dict[str, list[str]] = {row[0].strip("`"): row for row in rows(snippets["fleet.md"])}
+    table: dict[str, list[str]] = {row[0].split("`")[1]: row for row in rows(snippets["fleet.md"])}
     counts: dict[str, Any] = ref.counts(ROOT, every, ref.FLEET)
     assert list(table) == list(ref.FLEET) == ["site-fr", "site-ep", "site-cs", "site-fc", "wan"]
     for name, numbers in counts.items():
-        assert table[name][3:6] == [str(numbers["vms"]), str(numbers["vcpus"]), f"{numbers['memory_gb']} GB"]
+        assert table[name][2] == f"{numbers['vms']} VMs, {numbers['vcpus']} vCPUs, {numbers['memory_gb']} GB"
         assert len(rows(snippets[f"nodes-{name}.md"])) == numbers["vms"]
         assert rows(snippets[f"networks-{name}.md"])
+    assert table["site-fc"][0] == "`site-fc`, Fort Collins"
     assert (ROOT / "topology" / "phenix-site-fc.yml").is_file() and "`topology/phenix-site-fc.yml`" in table["site-fc"]
     assert set(ref.FLEET.values()) == {p.name for pattern in ("phenix-site-*.yml", "phenix-wan.yml") for p in (ROOT / "topology").glob(pattern)}
 
@@ -137,6 +138,106 @@ def test_a_diagram_links_to_the_built_address_of_a_node_page() -> None:
     offline: str = gen_pages.snippets(ROOT, False)["network-backbone-full.md"]
     assert 'click fw_ot href "../nodes/fw-ot/"' in online
     assert 'click fw_ot href "nodes/fw-ot.html"' in offline
+
+
+SITES: tuple[str, ...] = ("fr", "ep", "cs", "fc")
+
+
+def boxes(diagram: str) -> dict[str, list[str]]:
+    """The lines of text of every box of a Mermaid diagram, by the name on the first line."""
+    labels: list[list[str]] = [label.split("<br/>") for label in re.findall(r'^\s*\w+(?:\[\[?|\(\[|\{\{)"([^"]+)"', diagram, re.MULTILINE)]
+    return {re.sub(r"</?b>", "", label[0]): label[1:] for label in labels}
+
+
+@pytest.mark.parametrize("code", SITES)
+def test_a_site_diagram_has_every_network_and_host_of_the_site(
+    code: str, every: dict[str, dict[str, Any]], snippets: dict[str, str]
+) -> None:
+    drawn: dict[str, list[str]] = boxes(snippets[f"network-site-{code}.md"])
+    spec: dict[str, Any] = ref.workflow(ROOT, f"site-{code}")
+    nodes: list[dict[str, Any]] = ref.nodes_of(spec["topology"], every)
+    firewalls: set[str] = {n["general"]["hostname"] for n in nodes if n["type"] == "Firewall"}
+    # The simulation's networks are left out, as in the diagrams of the single brewery.
+    networks: set[str] = set(spec["vlans"]) - {f"{code.upper()}-MGMT", "MIRROR"}
+    assert set(drawn) == networks | firewalls
+    for node in nodes:
+        hostname: str = node["general"]["hostname"]
+        for nic in ref.interfaces(node):
+            if nic["vlan"] in networks and hostname not in firewalls:
+                line: str = f".{nic['address'].split('.')[-1]} {hostname.removeprefix(code + '-')}"
+                assert line in drawn[nic["vlan"]], f"{hostname} on {nic['vlan']}"
+
+
+def test_a_site_diagram_puts_a_field_network_behind_its_plc_and_not_behind_a_firewall(snippets: dict[str, str]) -> None:
+    pub: str = snippets["network-site-fc.md"]
+    assert "FC_PLANT --- FC_FIELD_CEL\n" in pub
+    assert "fc_fw_edge --- FC_PLANT\n" in pub
+    # At ep, each PLC has a network of its own, and two devices reach the power equipment.
+    plains: str = snippets["network-site-ep.md"]
+    assert "EP_CTRL_CEL --- EP_FIELD_CEL\n" in plains
+    assert "EP_CTRL_PWR --- EP_FIELD_PWR\n" in plains
+    assert "EP_DERLINK --- EP_FIELD_PWR\n" in plains
+    for code in SITES:
+        diagram: str = snippets[f"network-site-{code}.md"]
+        assert not re.search(r"fw_\w+ --- \w*FIELD|FIELD_\w+ --- \w*fw_", diagram)
+        # A box with double sides is a network that no router has an address on.
+        assert set(re.findall(r'^\s*(\w+)\[\["', diagram, re.MULTILINE)) == set(re.findall(rf"\b{code.upper()}_FIELD_\w+(?=\[)", diagram))
+        # Dashed means "planned" on the architecture page, and all of this is in the topology.
+        assert "dash" not in diagram
+
+
+def test_a_site_diagram_has_a_block_for_what_is_behind_a_second_firewall(snippets: dict[str, str]) -> None:
+    flagship: str = snippets["network-site-fr.md"]
+    block: str = flagship.split("  subgraph ")[1].split("\n  end\n")[0]
+    assert "FR_CTRL[" in block and "FR_FIELD_PWR[" in block and "fr_fw_ot{{" in block
+    assert "FR_CORP[" not in block and "FR_DMZ[" not in block and "fr_fw_edge{{" not in block
+    for code in ("cs", "fc"):
+        assert "subgraph" not in snippets[f"network-site-{code}.md"]
+
+
+def test_a_site_diagram_names_the_isp_of_each_link(snippets: dict[str, str]) -> None:
+    drawn: dict[str, list[str]] = boxes(snippets["network-site-fc.md"])
+    assert drawn["WAN-SC-FC"] == ["to ShadeCast Cable"]
+    assert drawn["WAN-MM-FC"] == ["to Marmot Wireless"]
+
+
+def test_the_node_table_of_a_site_links_to_the_node_of_the_single_brewery(
+    every: dict[str, dict[str, Any]], snippets: dict[str, str]
+) -> None:
+    pages: set[str] = set(gen_pages.variants_of(ROOT, every))
+    counts: dict[str, Any] = ref.counts(ROOT, every, ref.FLEET)
+    for code in SITES:
+        table: list[list[str]] = rows(snippets[f"node-index-site-{code}.md"])
+        hosts: list[str] = counts[f"site-{code}"]["hosts"]
+        assert len(table) == len(hosts)
+        for hostname in hosts:
+            plain: str = hostname.removeprefix(f"{code}-")
+            # The sensor is the one node that the single brewery does not have.
+            assert (plain in pages) == (plain != "sensor")
+            want: str = f"[`{hostname}`](../reference/nodes/{plain}.md)" if plain in pages else f"`{hostname}`"
+            assert [row[0] for row in table].count(want) == 1
+        # More columns do not fit the page: node, interfaces, and what it is.
+        assert {len(row) for row in table} == {3}
+
+
+def test_a_node_of_a_site_has_the_image_and_the_size_of_the_node_that_its_row_links_to(every: dict[str, dict[str, Any]]) -> None:
+    """The table of a site leaves both out, and the page says that the linked page is right about them."""
+
+    def parts(variant: str) -> dict[str, tuple[Any, ...]]:
+        prefix: str = f"{variant.removeprefix('site-')}-" if variant.startswith("site-") else ""
+        return {
+            node["general"]["hostname"].removeprefix(prefix): (
+                ref.image_of(node),
+                node["hardware"]["vcpus"],
+                node["hardware"]["memory"],
+            )
+            for node in ref.nodes_of(ref.workflow(ROOT, variant)["topology"], every)
+        }
+
+    single: dict[str, tuple[Any, ...]] = parts("full")
+    for code in SITES:
+        for plain, has in parts(f"site-{code}").items():
+            assert plain == "sensor" or has == single[plain], f"{code}-{plain}"
 
 
 def test_the_detection_tables_have_every_rule(snippets: dict[str, str]) -> None:

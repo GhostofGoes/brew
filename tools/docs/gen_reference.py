@@ -168,16 +168,13 @@ def fleet_table(root: Path, every: dict[str, dict[str, Any]]) -> str:
         spec: dict[str, Any] = workflow(root, part)
         rows.append(
             [
-                code(part),
-                names.get(part, "The mock internet, the VPN, and the edges"),
+                f"{code(part)}, {names.get(part, 'the mock internet, the VPN, and the edges')}",
                 code(f"topology/{FLEET[part]}"),
-                numbers["vms"],
-                numbers["vcpus"],
-                f"{numbers['memory_gb']} GB",
+                f"{numbers['vms']} VMs, {numbers['vcpus']} vCPUs, {numbers['memory_gb']} GB",
                 code(spec["defaultBridge"]),
             ]
         )
-    return table(["Part", "Place", "Workflow", "VMs", "vCPUs", "Memory", "Bridge"], rows)
+    return table(["Part", "Workflow", "Size", "Bridge"], rows)
 
 
 def networks_table(root: Path, variant: str, every: dict[str, dict[str, Any]]) -> str:
