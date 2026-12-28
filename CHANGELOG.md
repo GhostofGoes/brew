@@ -25,6 +25,9 @@ nobody can see doesn't.
   `phenix-wan.yml`), generated and checked offline. A site is written down as its differences
   from the plant, in `topology/plant/sites.yaml`, and the WAN in `topology/wan/wan.yaml`. The
   WAN has a scripted run for each of four faults.
+- A page for each site of the fleet, with a network diagram, its weak spots, and its nodes, and
+  [one with the whole architecture](https://ghostofgoes.github.io/brew/multisite/architecture/),
+  where what's planned is dashed.
 - A thirteenth image, `cm-sensor`: Malcolm's capture half, for a site that sends to the SOC of
   the head office. `ci`, `lite`, and `full` don't use it.
 - Alarms for two things the plant could already do to you: the glycol supply losing its

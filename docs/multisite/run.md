@@ -126,7 +126,7 @@ The spike's README has
 The generators write a set of phenix files for each site, from the single-site plant
 (`topology/plant/plant.yaml`) and a short description of each site
 (`topology/plant/sites.yaml`). The files are committed, so there's nothing to do to get them.
-[The four sites](sites.md) says what's in them.
+[How a site is made](sites.md#how-a-site-is-made) says what each one is.
 
 To make them again and check them, run these from the repository root. They need Python 3.12 or
 later with `pydantic` 2.10 or later and `pyyaml`, and the environment of part A has both:
@@ -146,9 +146,11 @@ or `topology/wan/wan.yaml` for example, use the longer list in
 **Don't apply a site's workflow yet.** No site has started, and
 [some parts are missing or haven't run](sites.md#what-hasnt-run).
 
-netcheck prints what no firewall separates at a site. Fort Collins and Colorado Springs have
-one flat plant network, so their PLCs, operator stations, and SCADA host reach each other with
-no firewall in between. That's on purpose: a brewpub looks like that.
+netcheck prints what no firewall separates at a site.
+[Fort Collins](fort-collins.md#the-flat-plant-network) and
+[Colorado Springs](colorado-springs.md#the-flat-plant-network) have one flat plant network, so
+their PLCs, operator stations, and SCADA host reach each other with no firewall in between.
+That's on purpose: a brewpub looks like that, and so does a brewery that a competitor built.
 
 ## D. The whole WAN as a phenix variant (`wan`)
 

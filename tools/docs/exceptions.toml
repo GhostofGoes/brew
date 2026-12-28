@@ -102,14 +102,39 @@ page = "multisite/wan.md"
 reason = "A tunnel of topology/wan/wan.yaml, not a node."
 
 [[exception]]
+value = "ep-a"
+page = "multisite/eastern-plains.md"
+reason = "A tunnel of topology/wan/wan.yaml, not a node."
+
+[[exception]]
+value = "ep-b"
+page = "multisite/eastern-plains.md"
+reason = "A tunnel of topology/wan/wan.yaml, not a node."
+
+[[exception]]
 value = "corp-controls"
-page = "multisite/sites.md"
+page = "multisite/eastern-plains.md"
 reason = "A staff account of the site ep (topology/plant/sites.yaml), not a node."
 
 [[exception]]
 value = "ep-maint"
-page = "multisite/sites.md"
+page = "multisite/eastern-plains.md"
 reason = "A staff account of the site ep (topology/plant/sites.yaml), not a node."
+
+[[exception]]
+value = "cs-a"
+page = "multisite/colorado-springs.md"
+reason = "A tunnel of topology/wan/wan.yaml, not a node."
+
+[[exception]]
+value = "fc-a"
+page = "multisite/fort-collins.md"
+reason = "A tunnel of topology/wan/wan.yaml, not a node."
+
+[[exception]]
+value = "fc-b"
+page = "multisite/fort-collins.md"
+reason = "A tunnel of topology/wan/wan.yaml, not a node."
 
 # --- names that a script builds from a variable ---------------------------------------------
 

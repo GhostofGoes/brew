@@ -38,5 +38,8 @@ The same list as data: [nodes.csv](../data/nodes.csv) and [nodes.json](../data/n
   what each zone is for.
 - Sizes are what the topology asks for. [Operations](../../range/operations.md#host-fit) has
   what that adds up to on a host.
-- The sites of the fleet aren't in this table. [The four sites](../../multisite/sites.md) has
-  the nodes of each.
+- The sites of the fleet aren't in this table. Each one has its nodes on its own page, with links
+  to the pages here: [Front Range](../../multisite/front-range.md#the-nodes),
+  [Eastern Plains](../../multisite/eastern-plains.md#the-nodes),
+  [Colorado Springs](../../multisite/colorado-springs.md#the-nodes), and
+  [Fort Collins](../../multisite/fort-collins.md#the-nodes).

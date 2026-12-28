@@ -37,7 +37,7 @@ checks, and stamps the build with its commit and date.
 | `docs/multisite/PLANS.md`, `REGIONS.md` | [The plan of the fleet](#the-plan-of-the-fleet) and the research behind it, in their own wording |
 | `tools/docs/build.py` | The build |
 | `tools/docs/gen_reference.py` | Writes the tables of variants, nodes, networks, images, tags, alarms, and registers into `.cache/docs/generated/`, and those of the fleet's sites and WAN |
-| `tools/docs/gen_pages.py` | Writes a page for each node, the network diagrams, the detection tables, the ATT&CK matrix, the glossary table, and the CSV and JSON downloads |
+| `tools/docs/gen_pages.py` | Writes a page for each node, the network diagrams, the detection tables, the ATT&CK matrix, the glossary table, and the CSV and JSON downloads. For each site of the fleet, it draws the whole network and writes the node table |
 | `tools/docs/check_pages.py` | The page check, which also runs the fact check and the name check of `check_facts.py` |
 | `tools/docs/tests/` | The tests of all of the above (the `cm-docs-tests` hook) |
 | `tools/docs/includes/glossary.md` | The glossary. One source for the tooltips and [the glossary page](../reference/glossary.md) |
@@ -175,6 +175,9 @@ pictures of the page a swipe away. Every diagram gets an **Enlarge diagram** but
 opens it over the whole window: the buttons, ++plus++, ++minus++, and ++ctrl++ with the wheel
 zoom, a drag moves it, ++0++ fits it, and ++esc++ closes it. A node that links to a page still
 does.
+
+**Draw a diagram narrow.** The text column is about 690 px wide, and a wider diagram shrinks to fit,
+its text included. On the fleet's architecture page and site pages, dashed means planned.
 
 ## The Archive
 

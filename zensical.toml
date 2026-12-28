@@ -111,7 +111,12 @@ nav = [
     "range/operations.md",
     { "The multi-site fleet" = [
       "multisite/index.md",
+      "multisite/architecture.md",
       "multisite/sites.md",
+      "multisite/front-range.md",
+      "multisite/eastern-plains.md",
+      "multisite/colorado-springs.md",
+      "multisite/fort-collins.md",
       "multisite/wan.md",
       "multisite/run.md",
       { "The plan of the fleet" = "multisite/PLANS.md" },

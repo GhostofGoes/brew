@@ -114,7 +114,7 @@ that BGP and BFD run through. Each site has an AS of its own in there (65020 for
 - **A private address never leaves in the clear.** While a tunnel is down, the edge drops what
   was meant for it, and doesn't send it out of an uplink.
 - **Site-to-site traffic goes through the head office**, which decides whether to forward it. In
-  the fleet it doesn't ([Between the sites](sites.md#between-the-sites)).
+  the fleet it doesn't ([Between the sites](architecture.md#between-the-sites)).
 - The VTI's MTU is 1400, with the TCP segment size clamped to it, so a full packet still fits in
   ESP.
 
@@ -184,8 +184,8 @@ All three ran on the VyOS routers in CI, against the packets that they're there 
 filter on the ISP links is for IPv4, and those links have no IPv6 address.
 
 **None of these is a zone firewall.** In the `wan` variant, an edge forwards whatever its routes
-allow. The rulesets between zones, and the one for what a tunnel delivers, come with
-[a site's scenario](sites.md#between-the-sites).
+allow. The rulesets between zones, and the one for what a tunnel delivers, come with a site's
+scenario ([Between the sites](architecture.md#between-the-sites)).
 
 Private addresses leave as one public address: `198.18.105.2` at the head office, through either
 ISP, and the uplink's own address at a site.
@@ -242,4 +242,5 @@ So these are open:
 The routers also need a change to phenix that's still a draft
 ([sceptre-phenix PR 27](https://github.com/GhostofGoes/sceptre-phenix/pull/27)). Without it, they
 boot with addresses and nothing else. [Part D](run.md#d-the-whole-wan-as-a-phenix-variant-wan) has
-the steps for whoever goes first.
+the steps for whoever goes first. For the fleet as a whole, see
+[What exists, and what doesn't](index.md#what-exists-and-what-doesnt).

@@ -36,5 +36,7 @@ is wrong, the range is wrong too.
 | [Sources](sources.md) | The data, papers, and standards behind the design |
 
 These describe the single site. The nodes and networks of [the fleet](../multisite/index.md) are
-on its own pages: [the four sites](../multisite/sites.md#the-nodes-and-networks) and
-[the WAN](../multisite/wan.md).
+on its own pages: [Front Range](../multisite/front-range.md#the-nodes),
+[Eastern Plains](../multisite/eastern-plains.md#the-nodes),
+[Colorado Springs](../multisite/colorado-springs.md#the-nodes),
+[Fort Collins](../multisite/fort-collins.md#the-nodes), and [the WAN](../multisite/wan.md).

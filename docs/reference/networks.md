@@ -29,8 +29,11 @@ node in one to open its page.
     --8<-- "networks-ci.md"
 
 The VLAN IDs are the ones in the workflow files. phenix maps the names to these numbers on the
-host's bridge. The sites of the fleet aren't in these tables:
-[The four sites](../multisite/sites.md) has the networks of each.
+host's bridge. The sites of the fleet aren't in these tables. Each one has its networks on its own
+page, with a diagram of the whole site: [Front Range](../multisite/front-range.md#the-networks),
+[Eastern Plains](../multisite/eastern-plains.md#the-networks),
+[Colorado Springs](../multisite/colorado-springs.md#the-networks), and
+[Fort Collins](../multisite/fort-collins.md#the-networks).
 
 ## What joins the networks
 

@@ -240,6 +240,17 @@ def test_a_node_of_a_site_has_the_image_and_the_size_of_the_node_that_its_row_li
             assert plain == "sensor" or has == single[plain], f"{code}-{plain}"
 
 
+def test_the_architecture_page_has_every_conduit_between_the_sites() -> None:
+    """A rule for one more conduit between two sites fails here until the page has it."""
+    page: str = (DOCS / "multisite" / "architecture.md").read_text(encoding="utf-8")
+    services: set[str] = set()
+    for code in SITES:
+        text: str = (ROOT / "topology" / "phenix-configs" / f"scenario-site-{code}.yml").read_text(encoding="utf-8")
+        services |= {f"{port}/{protocol}" for protocol, port in re.findall(r"description: '?fleet-[\w-]+: \S+ to \S+ (\w+)/(\d+)", text)}
+    assert services
+    assert [service for service in sorted(services) if service not in page] == []
+
+
 def test_the_detection_tables_have_every_rule(snippets: dict[str, str]) -> None:
     injects: Path = ROOT / "topology" / "phenix-injects"
     sids: list[str] = re.findall(r"\bsid:(\d+);", (injects / "malcolm" / "cherrymountain.rules").read_text(encoding="utf-8"))
