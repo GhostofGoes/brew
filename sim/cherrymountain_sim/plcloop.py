@@ -9,30 +9,33 @@ comes from plantgen's ``tags.json``, the same table ot-sim and the PLC's
 ``modbus_master`` are generated from:
 
 - an input is a field point the PLC reads (``analog-read``, a read-only
-  ``analog-read-write``, ``binary-read``): the value times ``10**scaling``,
-  rounded and held to the 16-bit register range (signed when the tag is), or the
-  bit;
+  ``analog-read-write``, ``binary-read``): the value times ``10**scaling``, cut
+  to a whole number and held to the 16-bit register range (signed when the tag
+  is), or the bit;
 - an output is a field point the PLC writes (``analog-read-write`` or
-  ``binary-read-write`` that no other host writes): the register divided by
-  ``10**scaling``, or the bit.
+  ``binary-read-write`` that no other host writes): the register times
+  ``10**-scaling``, or the bit.
 
 An engine is anything with ``set``, ``get``, and ``scan``: the compiled ST of the
 program (``tests/st_engine.py``) or a Python model of it
-(``tests/plc_power_model.py``). The loop does not model the Modbus polling
-delay, so it runs one scan per federation step (the program's task runs every
-100 ms and its polls take about a second in the plant).
+(``tests/plc_power_model.py``). The loop runs one scan per federation step. In
+the plant the program scans and polls every 100 ms, but ot-sim passes values on
+once per step, the last one of each tag: a test of anything shorter than a step
+runs more scans itself (``tests/test_plc_packaging.py``).
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 from typing import ClassVar, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, PrivateAttr
 
 from cherrymountain_sim.federate import Federate, Value
 
+LOG: logging.Logger = logging.getLogger("cherrymountain_sim.plcloop")
 UINT16_MAX: int = 0xFFFF
 INT16_MIN: int = -0x8000
 INT16_MAX: int = 0x7FFF
@@ -88,20 +91,31 @@ class PlcPoint(BaseModel):
     key: str
     federate: str
     target: str
+    _reported: bool = PrivateAttr(default=False)
 
     def to_register(self, value: Value) -> int:
-        """A federation value as the register the PLC reads."""
+        """A federation value as the register the PLC reads.
+
+        ot-sim's ``register.go`` drops the fraction, so this does too. A value past
+        the register's range wraps around in ot-sim; here it is held at the limit
+        and logged once, because it is a scaling mistake and not something to simulate.
+        """
         if not self.analog:
             return int(bool(value))
-        raw = round(float(value) * 10**self.scaling)
+        raw = int(float(value) * 10**self.scaling)
         low, high = (INT16_MIN, INT16_MAX) if self.signed else (0, UINT16_MAX)
-        return min(max(raw, low), high)
+        held = min(max(raw, low), high)
+        if held != raw and not self._reported:
+            self._reported = True
+            LOG.warning("%s: %s does not fit its register (%d to %d)", self.var, value, low, high)
+        return held
 
     def from_register(self, raw: int) -> Value:
-        """What the PLC wrote, as the value the federate is written."""
+        """What the PLC wrote, as the value the federate is written (ot-sim multiplies
+        by 10^-scaling, which can land just under the exact decimal)."""
         if not self.analog:
             return bool(raw)
-        return raw / 10**self.scaling
+        return raw * 10.0**-self.scaling
 
 
 class PlcLink:

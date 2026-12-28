@@ -2,11 +2,11 @@
 # Built from a noble minbase image with phenix image build. This is the stored
 # form of an image config (what `phenix config get image/cm-historian` prints),
 # so the POSTBUILD_* scripts below are verbatim copies of the defaults that
-# `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL
-# script is specific to this image.
+# `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL_*
+# scripts are ours.
 #   phenix config create images/cm-historian.yml
 #   phenix image build -o <dir> -c -x cm-historian
-#   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-historian.qc2
+#   phenix image inject-miniexe /opt/minimega/bin/miniccc <dir>/cm-historian.qc2
 # inject-miniexe adds miniccc, which SoH, cc, and SCORCH need (DESIGN.md 15.7).
 
 apiVersion: phenix.sandia.gov/v1
@@ -56,10 +56,12 @@ spec:
   - wget
   release: noble
   script_order:
+  - INSTALL_UPDATES
   - POSTBUILD_NO_ROOT_PASSWD
   - POSTBUILD_PHENIX_HOSTNAME
   - POSTBUILD_PHENIX_BASE
   - INSTALL_HISTORIAN
+  - INSTALL_SSHD_HARDENING
   - POSTBUILD_APT_CLEANUP
   scripts:
     INSTALL_HISTORIAN: |
@@ -71,11 +73,13 @@ spec:
       export DEBIAN_FRONTEND=noninteractive
       INFLUX_KEY_FINGERPRINT=24C975CBA61A024EE1B631787C3D57159FC2F927
       GRAFANA_KEY_FINGERPRINT=B53AE77BADB630A683046005963FA27710458545
-      INFLUXDB_VERSION=2.9.1-1
-      TELEGRAF_VERSION=1.40.3-1
+      INFLUXDB_VERSION=2.10.1-1
+      # The CLI has its own releases: none for InfluxDB 2.10.
+      INFLUX_CLI_VERSION=2.9.1-1
+      TELEGRAF_VERSION=1.40.4-1
       # The version cm-grafana-brand was checked against (it replaces image files by
       # name). Grafana's repository keeps its older versions.
-      GRAFANA_VERSION=12.4.14
+      GRAFANA_VERSION=13.3.4
       apt-get update
       apt-get install -y --no-install-recommends gnupg jq mosquitto mosquitto-clients python3 rsyslog
 
@@ -108,7 +112,7 @@ spec:
       Pin-Priority: 1001
       EOF
       apt-get update
-      apt-get install -y --no-install-recommends "influxdb2=$INFLUXDB_VERSION" "influxdb2-cli=$INFLUXDB_VERSION" "telegraf=$TELEGRAF_VERSION" grafana
+      apt-get install -y --no-install-recommends "influxdb2=$INFLUXDB_VERSION" "influxdb2-cli=$INFLUX_CLI_VERSION" "telegraf=$TELEGRAF_VERSION" grafana
       influx version
       telegraf --version
 
@@ -116,7 +120,9 @@ spec:
       # HMI -> historian TCP 3000, read-only), with the plant dashboard as the home
       # page. The admin password comes from /etc/default/cm-historian, through the
       # cherrymountain app's drop-in. The VMs have no internet: no plugin downloads,
-      # update checks, or news feed.
+      # update checks, or news feed. SQL expressions are off: Grafana 13 lets the
+      # anonymous viewer run them, they were a way to run code on the host
+      # (CVE-2026-142621), and no panel uses them.
       install -d -m 0755 /etc/systemd/system/grafana-server.service.d
       cat > /etc/systemd/system/grafana-server.service.d/10-cm-anonymous.conf <<'EOF'
       [Service]
@@ -129,6 +135,7 @@ spec:
       Environment=GF_ANALYTICS_CHECK_FOR_UPDATES=false
       Environment=GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
       Environment=GF_NEWS_NEWS_FEED_ENABLED=false
+      Environment=GF_FEATURE_TOGGLES_sqlExpressions=false
       EOF
       install -d -o grafana -g grafana -m 0755 /var/lib/grafana/dashboards/cherrymountain
       # Mosquitto's packaged mosquitto.conf sets the persistence file and directory, and the
@@ -147,7 +154,7 @@ spec:
       # because an agent must not be newer than its manager. The cherrymountain app's
       # 80-cm-wazuh-agent.sh points it at the manager and enrolls it at boot, so the
       # service stays disabled here.
-      WAZUH_VERSION=4.14.10-1
+      WAZUH_VERSION=4.14.11-1
       WAZUH_KEY_FINGERPRINT=0DCFCA5547B19D2A6099506096B3EE5F29111145
       install -d -m 0755 /etc/apt/keyrings
       curl -fsSL -o /etc/apt/keyrings/wazuh.asc https://packages.wazuh.com/key/GPG-KEY-WAZUH
@@ -163,6 +170,59 @@ spec:
       apt-get update
       apt-get install -y --no-install-recommends "wazuh-agent=$WAZUH_VERSION"
       systemctl disable wazuh-agent.service
+    INSTALL_SSHD_HARDENING: |
+      # ------------------------------------------------ sshd hardening -------------------------------------------------
+      # DESIGN.md 15.7. POSTBUILD_NO_ROOT_PASSWD (a phenix default, kept verbatim) turns
+      # on root SSH logins with an empty password. The firewalls do not see traffic
+      # inside a zone, so every host of the same VLAN could become root here with it.
+      # sshd keeps the first value it reads and noble's sshd_config includes
+      # sshd_config.d/ before anything else, so this drop-in wins over the lines the
+      # default edits. The passwordless root console (VNC and cc) stays for the white
+      # cell. This script is the same in every image that is not on the vendor path.
+      install -d -m 0755 /etc/ssh/sshd_config.d
+      grep -q '^Include /etc/ssh/sshd_config.d/\*.conf' /etc/ssh/sshd_config
+      cat > /etc/ssh/sshd_config.d/00-cm-hardening.conf <<'EOF'
+      PermitRootLogin no
+      PermitEmptyPasswords no
+      EOF
+      install -d -m 0755 /run/sshd
+      ssh-keygen -A
+      /usr/sbin/sshd -t
+    INSTALL_UPDATES: |
+      # --------------------------------------------- Ubuntu update pockets ---------------------------------------------
+      # The same script in every image config, and the first of script_order: it upgrades
+      # before another script edits a file that a package owns. debootstrap installs from
+      # one suite, the release pocket (April 2024), so add -updates and -security from the
+      # mirror that it wrote and upgrade from them. Each later apt-get in the build, the
+      # grub step of vmdb2 included, takes its packages from these pockets too.
+      export DEBIAN_FRONTEND=noninteractive
+      read -r kind mirror suite components < /etc/apt/sources.list
+      test "$kind" = deb
+      test "$suite" = "$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)"
+      test -n "$components"
+      cat > /etc/apt/sources.list.d/ubuntu.sources <<EOF
+      Types: deb
+      URIs: $mirror
+      Suites: $suite $suite-updates $suite-security
+      Components: $components
+      Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+      EOF
+      echo '# The Ubuntu sources are in /etc/apt/sources.list.d/ubuntu.sources' > /etc/apt/sources.list
+      apt-get update
+      # The kernel package depends on linux-firmware: 475 MB, and about 660 MB after an
+      # upgrade, for physical devices. A VM uses none of it, and this empty package of the
+      # update pocket takes its place.
+      apt-get install -y --no-install-recommends linux-firmware-minimal
+      apt-get dist-upgrade -y
+      # The upgrade puts the new kernel next to the one of the release pocket, and APT keeps
+      # the two newest kernels. Remove the old one, so that grub has one kernel to boot.
+      apt-get -o APT::Protect-Kernels=false autoremove --purge -y
+      test "$(find /boot -maxdepth 1 -name 'vmlinuz-*' | wc -l)" -eq 1
+      apt-get clean
+      # The grub step sees the disks of the build host. Without this, os-prober puts the
+      # host's system in the boot menu, and grub then shows that menu for 10 s at each boot.
+      install -d -m 0755 /etc/default/grub.d
+      echo GRUB_DISABLE_OS_PROBER=true > /etc/default/grub.d/90-cm-no-os-prober.cfg
     POSTBUILD_APT_CLEANUP: |
       # --------------------------------------------------- Cleanup ----------------------------------------------------
       apt clean || apt-get clean || echo "unable to clean apt cache"
@@ -180,6 +240,8 @@ spec:
       [Unit]
       Description=miniccc
       [Service]
+      User=root
+      Environment=HOME=/root
       ExecStart=/opt/minimega/bin/miniccc -v=false -serial /dev/virtio-ports/cc -logfile /var/log/miniccc.log
       [Install]
       WantedBy=multi-user.target
@@ -210,6 +272,9 @@ spec:
       EOF
       chmod +x /usr/local/bin/phenix-start.sh
       mkdir -p /etc/phenix/startup
+      # Ubuntu's grub waits 30 s after a boot that did not end well, which a VM reset looks like. Do not wait.
+      mkdir -p /etc/default/grub.d
+      echo 'GRUB_RECORDFAIL_TIMEOUT=0' > /etc/default/grub.d/phenix.cfg
     POSTBUILD_PHENIX_HOSTNAME: |
       # -------------------------------------------------- Hostname ----------------------------------------------------
       echo "phenix" > /etc/hostname

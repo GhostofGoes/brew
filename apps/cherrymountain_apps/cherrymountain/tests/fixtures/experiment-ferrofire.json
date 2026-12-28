@@ -258,6 +258,18 @@
               "permissions": "0644"
             },
             {
+              "description": "start the program again after a watchdog stop",
+              "src": "/phenix/injects/${BRANCH_NAME}/openplc/cm-openplc-watch.sh",
+              "dst": "/usr/local/bin/cm-openplc-watch",
+              "permissions": "0755"
+            },
+            {
+              "description": "unit of the watch",
+              "src": "/phenix/injects/${BRANCH_NAME}/openplc/cm-openplc-watch.service",
+              "dst": "/etc/systemd/system/cm-openplc-watch.service",
+              "permissions": "0644"
+            },
+            {
               "description": "start provisioning after the network is up",
               "src": "/phenix/injects/${BRANCH_NAME}/openplc/70-openplc-provision.sh",
               "dst": "/etc/phenix/startup/70-openplc-provision.sh",
@@ -513,16 +525,18 @@
             ],
             "hostProcesses": {
               "rio-cellar": [
-                "ferrofire field-device"
+                "^/usr/local/bin/ferrofire.field-device"
               ],
               "scada-fuxa": [
-                "/opt/fuxa/server/main.js"
+                "^FUXA",
+                "chronyd"
               ],
               "sim-ctl": [
-                "helics_broker"
+                "helics_broker",
+                "chronyd"
               ],
               "sim-process": [
-                "cherrymountain_sim"
+                "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim"
               ]
             },
             "hostListeners": {
@@ -537,24 +551,6 @@
               ],
               "sim-ctl": [
                 ":23404"
-              ]
-            },
-            "hostCustomTests": {
-              "plc-cellar": [
-                {
-                  "name": "openplc-program-running",
-                  "executor": "bash",
-                  "testScript": "test -f /var/lib/cm-openplc/provisioned && echo provisioned\n",
-                  "testStdout": "provisioned"
-                }
-              ],
-              "scada-fuxa": [
-                {
-                  "name": "fuxa-project-imported",
-                  "executor": "bash",
-                  "testScript": "echo \"state=$(systemctl is-active cm-fuxa-provision.service)\"\n",
-                  "testStdout": "state=active"
-                }
               ]
             }
           }

@@ -77,7 +77,7 @@ def test_configure_annotates_the_ferrofire_device(
     """No ot-sim app runs here, so the node would have no annotation and the
     helics app would start the broker for one federate too few."""
     del node(ferrofire, "rio-cellar")["annotations"]
-    app = run_app("configure", exp=ferrofire)
+    app: Any = run_app("configure", exp=ferrofire)
     assert isinstance(app.hosts_md["rio-cellar"], FerrofireHost)
     for host in ("rio-cellar", "sim-process"):
         annotation = app.extract_node(host).annotations["helics/federate"]

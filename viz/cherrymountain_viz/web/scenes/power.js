@@ -4,7 +4,7 @@
 // emergency panel EP-1. Chevrons on each conductor move with the power flow
 // (speed with kW, direction with sign) and grey out on a dead bus.
 import * as THREE from 'three';
-import { basic, clamp, COLORS, FlowLine, fmt, lambert, makeLabel } from './common.js';
+import { basic, clamp, COLORS, flag, FlowLine, fmt, lambert, makeLabel } from './common.js';
 
 const Y = 0.6; // conductor height
 
@@ -108,7 +108,7 @@ export function buildPower() {
     if (bus === 'ep1') {
       const line = new FlowLine([[12.5, 3.3], [12.5, 7.5]], { y: Y, count: 5 });
       scene.add(line.group);
-      entry = { line, label: label(scene, [12.5, 2.6, 8.6], 260, 150, 0.15, 5), x: 12.5 };
+      entry = { line, label: label(scene, [11.4, 2.6, 8.6], 260, 150, 0.15, 5), x: 12.5 };
     } else {
       const x = FEEDER_X[bus] ?? 7.5;
       const line = new FlowLine([[x, -2.8], [x, 6.5]], { y: Y, count: 7 });
@@ -122,7 +122,7 @@ export function buildPower() {
 
   const labels = {
     utility: label(scene, [-12, 3.6, -3]),
-    pv: label(scene, [-6.5, 3.4, -9.5]),
+    pv: label(scene, [-4.5, 3.4, -9.5]),
     bess: label(scene, [2.5, 3.6, -9]),
     gen: label(scene, [12.5, 3.6, -9]),
     ats: label(scene, [8.6, 3.0, -1.6], 260, 80, 0.16, 2),
@@ -140,14 +140,14 @@ export function buildPower() {
     const utilityLive = !!p.utility_ok && !!p.utility_breaker_closed;
     lines.utility.set(p.grid_kw, utilityLive);
     lines.pv.set(p.pv_kw, p.pv_connected && msbLive);
-    lines.bess.set(p.bess_kw, p.bess_connected && msbLive);
+    lines.bess.set(p.bess_kw, p.bess_connected && !p.bess_fault && msbLive);
     const emergency = !!p.ats_on_emergency;
     lines.ats_normal.set(emergency ? 0 : p.ep1_kw, msbLive && !emergency);
     lines.gen.set(p.gen_kw, !!p.gen_running);
     lines.ep1.set(p.ep1_kw, p.buses.ep1 ?? true);
     genOn = !!p.gen_running;
     msbMat.color.setHex(msbLive ? 0xb08a2e : 0x3a3f45);
-    breakerLamp.material.color.setHex(p.utility_breaker_closed ? COLORS.ok : COLORS.bad);
+    breakerLamp.material.color.setHex(flag(p.utility_breaker_closed, COLORS.ok, COLORS.bad, COLORS.off));
     atsLever.rotation.z = emergency ? -0.7 : 0.7;
     atsLever.material.color.setHex(emergency ? COLORS.warn : 0xffffff);
     const socPct = clamp(p.bess_soc_pct ?? 0, 0, 100);
@@ -170,27 +170,32 @@ export function buildPower() {
         ...loads.slice(0, 4).map((l) => [`${l.name} ${fmt(l.kw, 1)}`, live ? COLORS.muted : '#7a4040']),
       ]);
     }
+    const service = flag(p.utility_ok, flag(p.utility_breaker_closed, `import ${fmt(p.grid_kw)} kW`, 'BREAKER OPEN'), 'UTILITY LOST');
     labels.utility.draw([
       ['Utility · relay-main'],
-      [utilityLive ? `import ${fmt(p.grid_kw)} kW` : p.utility_ok ? 'BREAKER OPEN' : 'UTILITY LOST', utilityLive ? COLORS.text : '#ff6b5e'],
-      [`breaker ${p.utility_breaker_closed ? 'closed' : 'open'}${p.utility_tripped ? ' (tripped)' : ''}`, COLORS.muted],
+      [service, p.utility_ok === false || p.utility_breaker_closed === false ? '#ff6b5e' : COLORS.text],
+      [`breaker ${flag(p.utility_breaker_closed, 'closed', 'open')}${p.utility_tripped ? ' (tripped)' : ''}`, COLORS.muted],
     ]);
     labels.pv.draw([['PV array'], [`${fmt(p.pv_kw)} kW`], [`limit ${fmt(p.pv_limit_pct)} % · ${fmt(p.ghi_wm2)} W/m²`, COLORS.muted]]);
-    const bessDir = (p.bess_kw ?? 0) > 0.5 ? 'discharging' : (p.bess_kw ?? 0) < -0.5 ? 'charging' : 'idle';
-    labels.bess.draw([['BESS'], [`SoC ${fmt(p.bess_soc_pct)} %`], [`${bessDir} ${fmt(Math.abs(p.bess_kw ?? 0))} kW`, COLORS.muted]]);
+    const bessDir = p.bess_kw === null ? '' : p.bess_kw > 0.5 ? 'discharging ' : p.bess_kw < -0.5 ? 'charging ' : 'idle ';
+    labels.bess.draw([
+      ['BESS'],
+      [`SoC ${fmt(p.bess_soc_pct)} %`],
+      p.bess_fault ? [`FAULT · cell ${fmt(p.bess_cell_temp_f)} °F`, '#ff6b5e'] : [`${bessDir}${fmt(p.bess_kw === null ? null : Math.abs(p.bess_kw))} kW`, COLORS.muted],
+    ]);
     labels.gen.draw([
       ['Genset'],
-      [p.gen_running ? `RUNNING ${fmt(p.gen_kw)} kW` : 'stopped', p.gen_running ? '#ffb020' : COLORS.muted],
+      [flag(p.gen_running, `RUNNING ${fmt(p.gen_kw)} kW`, 'stopped'), p.gen_running ? '#ffb020' : COLORS.muted],
       [`fuel ${fmt(p.gen_fuel_pct)} %`, COLORS.muted],
     ]);
-    labels.ats.draw([['ATS'], [emergency ? 'EMERGENCY (genset)' : 'normal (utility)', emergency ? '#ffb020' : '#5cc98a']]);
+    labels.ats.draw([['ATS'], [flag(p.ats_on_emergency, 'EMERGENCY (genset)', 'normal (utility)'), flag(p.ats_on_emergency, '#ffb020', '#5cc98a', COLORS.muted)]]);
     labels.msb.draw([
       ['Main switchboard'],
       [msbLive ? `load ${fmt(p.load_kw)} kW · demand ${fmt(p.demand_kw)} kW` : 'DEAD: no source', msbLive ? COLORS.text : '#ff6b5e'],
     ]);
     labels.tariff.draw(
-      [[p.onpeak ? 'ON-PEAK' : 'off-peak', '#ffffff'], [`$${fmt(p.rate_usd_kwh, 3)}/kWh`, '#ffffff'], [`month $${fmt(p.cost_usd)}`, '#dddddd']],
-      p.onpeak ? 'rgba(150,30,30,0.9)' : 'rgba(30,90,60,0.9)',
+      [[flag(p.onpeak, 'ON-PEAK', 'off-peak'), '#ffffff'], [`$${fmt(p.rate_usd_kwh, 3)}/kWh`, '#ffffff'], [`month $${fmt(p.cost_usd)}`, '#dddddd']],
+      flag(p.onpeak, 'rgba(150,30,30,0.9)', 'rgba(30,90,60,0.9)', 'rgba(60,66,73,0.9)'),
     );
   }
 
@@ -208,7 +213,7 @@ export function buildPower() {
 
   return {
     scene,
-    cameras: { power: { pos: [6, 20, 21], target: [5.5, 0, -0.5] } },
+    cameras: { power: { pos: [6, 20, 21], target: [5.5, 0, -2] } },
     apply,
     tick,
   };

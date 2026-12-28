@@ -6,8 +6,8 @@
 # labeling is an Enterprise feature), and its package says the files under public/ are not
 # for modification (public/img/DO_NOT_MODIFY.md): replacing the files is what is left.
 # That is how it is done here, from the files the app injects into /opt/cherrymountain/brand.
-# At 12.4.14 (checked against the grafana_12.4.14 package, the newest 12.x) each image is
-# on disk three times, byte for byte the same:
+# At 13.3.4 (checked against the grafana_13.3.4 package) each image is on disk three
+# times, byte for byte the same:
 #   public/img/<name>                       the original
 #   public/build/img/<name>                 the copy the index page names: favicon,
 #                                           apple touch icon, loading logo (pkg/api)

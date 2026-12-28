@@ -295,6 +295,8 @@ def test_the_kiosk_waits_until_fuxa_has_the_view_it_opens(
     fake.start()
     try:
         run = start_kiosk(view(fake), KIOSK_WAIT="30")
+        # A busy machine needs more than half a second to start the script.
+        run.wait_for(lambda: run.status().get("state") == "starting", "the first status")
         time.sleep(0.5)
         assert not run.starts()
         assert run.status()["state"] == "starting"

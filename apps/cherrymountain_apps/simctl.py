@@ -4,27 +4,34 @@ phenix's ``phenix/startup-autotunnel`` annotation forwards guest ports of
 sim-ctl to the host through ``cc tunnel``. The annotation's first number is
 the forward's source port: the port ``phenix-tunneler`` opens on the machine
 of a user who runs it, not a port on the phenix host. There minimega listens
-on a random port in 50000-64999, which changes whenever the tunnel is
-re-created (the ``autotunnel`` spike, DESIGN.md 15.3). This code runs on the
+on a random port in 50000-64999, which phenix keeps until the experiment stops
+(the ``autotunnel`` spike, DESIGN.md 15.3). This code runs on the
 phenix host, so every caller looks the port up per run with ``cc tunnel list
 <vm>`` (the row with ``dst 127.0.0.1`` and ``dst port <guest port>``, column
 ``src port``) and connects to the minimega host that serves the VM: 127.0.0.1
 when that is the headnode, as phenix itself does.
 
-phenix's ``GET /experiments/{exp}/vms/{vm}/forwards`` cannot replace the
-lookup: its ``srcPort`` is the label, and the host port is not in the JSON
-(``ClusterPort`` is tagged ``json:"-"`` in ``web/forward/forwardtypes``).
+phenix also reports the host port (``clusterPort`` in ``GET
+/experiments/{exp}/vms/{vm}/forwards``), but only for its own forwards and only
+while ``phenix ui`` runs. minimega knows every tunnel.
 
-When no tunnel exists (upstream phenix, which creates none for a
-CLI-started experiment and never re-creates one), :func:`resolve` can open
-one the way phenix does: ``cc tunnel <vm> <random port> 127.0.0.1 <guest
-port>``. Later lookups find and reuse it.
+``phenix ui`` opens the tunnel when sim-ctl's C2 client is active, and opens it
+again after sim-ctl restarted. When there is none (``phenix ui`` does not run, or
+sim-ctl has no annotation for the port), :func:`resolve` can open one the way
+phenix does: ``cc tunnel <vm> <random port> 127.0.0.1 <guest port>``. Later lookups
+find and reuse it.
 
 Event API contract (served by cherrymountain_sim on sim-ctl, DESIGN.md 9.5):
 
-    GET  /api/v1/health   -> 200 {"status": "ok"}
+    GET  /api/v1/health   -> 200 {"status": "ok", "sim_time": ..., "step_age_s": ...}
     POST /api/v1/events   {"event": <kind>, ...parameters} -> 200/202 JSON
     GET  /api/v1/kpis     -> 200 JSON plant KPIs (see cherrymountain.kpi)
+
+The API answers 200 to a health request also while the simulation does not
+run: ``status`` is then not ``ok`` (``starting`` before the federation's first
+step, ``stalled`` when its steps stopped, ``degraded`` when a part of it
+stopped, which ``silent`` names). :func:`not_running` reads it. A request the
+API refuses gets a 4xx with ``{"error": <reason>}``.
 """
 
 from __future__ import annotations
@@ -178,6 +185,33 @@ class ApiError(RuntimeError):
     """The event API refused a request or did not answer."""
 
 
+#: Characters of the API's own error text that an ApiError keeps.
+ERROR_CHARS: Final[int] = 300
+
+
+def _reason(resp: requests.Response) -> str:
+    """The API's ``{"error": ...}`` text as an ending for the message, or ""."""
+    try:
+        text: Any = resp.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return f" ({' '.join(str(text).split())[:ERROR_CHARS]})"
+
+
+def not_running(health: Any) -> str | None:
+    """Why a ``GET /health`` reply does not show a running simulation, or None
+    when it does. A reply without a ``status`` (a relay) counts as running."""
+    if not isinstance(health, dict) or health.get("status", "ok") == "ok":
+        return None
+    text: str = f"the simulation is {health['status']}"
+    if health.get("silent"):
+        # The API's own steps go on, so their age would say that all is well.
+        text += f", nothing comes from {', '.join(sorted(health['silent']))}"
+    elif health.get("step_age_s") is not None:
+        text += f", its last step was {health['step_age_s']} s ago"
+    return text
+
+
 class EventApi:
     """A small client for the sim-ctl event API."""
 
@@ -185,6 +219,9 @@ class EventApi:
         self.base_url: str = base_url.rstrip("/")
         self.timeout: float = timeout
         self.session: requests.Session = requests.Session()
+        # phenix gives its apps its own environment, and the tunnel is on a host of
+        # the range: the site's HTTP_PROXY cannot reach it.
+        self.session.trust_env = False
 
     def _request(
         self, method: str, path: str, body: dict[str, Any] | None = None
@@ -199,7 +236,9 @@ class EventApi:
                 f"{method} {API_PREFIX}{path}: {type(ex).__name__}"
             ) from None
         if resp.status_code >= 400:
-            raise ApiError(f"{method} {API_PREFIX}{path}: HTTP {resp.status_code}")
+            raise ApiError(
+                f"{method} {API_PREFIX}{path}: HTTP {resp.status_code}{_reason(resp)}"
+            )
         if not resp.content:
             return {}
         try:

@@ -3,11 +3,11 @@
 # Built from a noble minbase image with phenix image build. This is the stored
 # form of an image config (what `phenix config get image/cm-openplc` prints), so
 # the POSTBUILD_* scripts below are verbatim copies of the defaults that
-# `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL
-# script is specific to this image.
+# `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL_*
+# scripts are ours.
 #   phenix config create images/cm-openplc.yml
 #   phenix image build -o <dir> -c -x cm-openplc
-#   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-openplc.qc2
+#   phenix image inject-miniexe /opt/minimega/bin/miniccc <dir>/cm-openplc.qc2
 # inject-miniexe adds miniccc, which SoH, cc, and SCORCH need (DESIGN.md 15.7).
 
 apiVersion: phenix.sandia.gov/v1
@@ -55,18 +55,19 @@ spec:
   - wget
   release: noble
   script_order:
+  - INSTALL_UPDATES
   - POSTBUILD_NO_ROOT_PASSWD
   - POSTBUILD_PHENIX_HOSTNAME
   - POSTBUILD_PHENIX_BASE
   - INSTALL_OPENPLC
+  - INSTALL_SSHD_HARDENING
   - POSTBUILD_APT_CLEANUP
   scripts:
     INSTALL_OPENPLC: |
       # --------------------------------------------- OpenPLC runtime v4 -----------------------------------------------
       # Native (source) install of the pinned runtime. The runtime compiles uploaded
       # programs on the device, so the toolchain install.sh pulls in stays.
-      # TODO(verify): install.sh --native inside the image-build chroot; the retired
-      # openplc-v4 spike ran the same install in a container.
+      # The Images workflow builds it this way in the chroot.
       export DEBIAN_FRONTEND=noninteractive
       OPENPLC_REF=v4.3.2
       # The commit the tag names: a moved tag fails the build instead of changing it.
@@ -79,10 +80,161 @@ spec:
       git clone --depth 1 --branch "$OPENPLC_REF" https://github.com/Autonomy-Logic/openplc-runtime.git /opt/openplc-runtime
       cd /opt/openplc-runtime || exit 1
       test "$(git rev-parse HEAD)" = "$OPENPLC_COMMIT"
-      # install.sh creates this directory only when systemd is running, which it is
-      # not in a chroot. It holds the user database and .env across reboots.
+      # One change to the S7 server of plc-packaging. Snap7 gives the plugin the size of
+      # a request in elements of the type that the client names, and the address of a bit
+      # in bits. The plugin took both for bytes. So a client that wrote a WORD, as FUXA
+      # does, got an OK and nothing was stored, a WORD read as 0, and a bit was looked for
+      # at another address. Now a request that is answered OK is done, whatever its type.
+      # phenix drops the blank lines of these scripts, so the patch has no context lines.
+      # git puts such a patch into a changed file too, at the wrong lines: the build fails
+      # when the file is not the one that the patch was made for.
+      # tests/integration/test_openplc_s7.py runs these lines, builds the plugin, and
+      # speaks S7 to it.
+      PLUGIN=core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp
+      test "$(git hash-object "$PLUGIN")" = 868497386c0caa3c992b43218c93e61ffe53c710
+      git apply --unidiff-zero <<'EOF'
+      diff --git a/core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp b/core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp
+      --- a/core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp
+      +++ b/core/src/drivers/plugins/native/s7comm/s7comm_plugin.cpp
+      @@ -26,0 +27 @@
+      +#include <vector>
+      @@ -740,0 +742,16 @@
+      +/* Size in bytes of one element of an S7 request (the WordLen of its tag). */
+      +static int word_len_size(int word_len)
+      +{
+      +    switch (word_len) {
+      +        case S7WLWord:
+      +        case S7WLInt:
+      +            return 2;
+      +        case S7WLDWord:
+      +        case S7WLDInt:
+      +        case S7WLReal:
+      +            return 4;
+      +        default:
+      +            return 1;  /* bit, byte, char */
+      +    }
+      +}
+      +
+      @@ -1129 +1146,4 @@
+      -    int size = PTag->Size;
+      +    /* Snap7 counts Size in elements of WordLen, and Start in bits for a bit. */
+      +    const bool bit = PTag->WordLen == S7WLBit;
+      +    const int start = bit ? PTag->Start / 8 : PTag->Start;
+      +    const int size = PTag->Size * word_len_size(PTag->WordLen);
+      @@ -1151 +1171 @@
+      -        start_buffer = db->start_buffer + (PTag->Start / get_type_size(type));
+      +        start_buffer = db->start_buffer + (start / get_type_size(type));
+      @@ -1159 +1179 @@
+      -        start_buffer = area->start_buffer + (PTag->Start / get_type_size(type));
+      +        start_buffer = area->start_buffer + (start / get_type_size(type));
+      @@ -1162 +1182 @@
+      -    if (PTag->Start < 0 || size < 0 || PTag->Start + size > extent) {
+      +    if (start < 0 || size <= 0 || start + size > extent) {
+      @@ -1165,0 +1186,7 @@
+      +    /* The image is read and written in whole elements: these are the ones that the
+      +     * request touches, and its own bytes begin at data. */
+      +    const int element = get_type_size(type);
+      +    const int skip = start % element;
+      +    std::vector<uint8_t> whole((skip + size + element - 1) / element * element);
+      +    uint8_t *data = whole.data() + skip;
+      +
+      @@ -1174 +1201 @@
+      -        read_openplc_to_buffer((uint8_t *)pUsrData, size, type, start_buffer);
+      +        read_openplc_to_buffer(whole.data(), (int)whole.size(), type, start_buffer);
+      @@ -1175,0 +1203 @@
+      +        memcpy(pUsrData, data, size);
+      @@ -1181 +1209,19 @@
+      -        write_buffer_to_openplc_journal((uint8_t *)pUsrData, size, type, start_buffer);
+      +        const uint8_t *src = (const uint8_t *)pUsrData;
+      +        const int bit_index = PTag->Start % 8;
+      +        if (bit && element == 1) {
+      +            /* The other seven are variables of their own: leave them alone. */
+      +            g_runtime_args.journal_write_bool(map_to_journal_type(type), start_buffer, bit_index, src[0] & 1);
+      +            return 0;
+      +        }
+      +        if (bit || (int)whole.size() != size) {
+      +            /* A part of an element: the rest of it keeps its value. */
+      +            g_runtime_args.image_lock();
+      +            read_openplc_to_buffer(whole.data(), (int)whole.size(), type, start_buffer);
+      +            g_runtime_args.image_unlock();
+      +        }
+      +        if (bit) {
+      +            data[0] = (uint8_t)((data[0] & ~(1 << bit_index)) | ((src[0] & 1) << bit_index));
+      +        } else {
+      +            memcpy(data, src, size);
+      +        }
+      +        write_buffer_to_openplc_journal(whole.data(), (int)whole.size(), type, start_buffer);
+      EOF
+      # install.sh creates this directory only when it finds systemd (see below). It
+      # holds the user database and .env across reboots.
       mkdir -p /var/lib/openplc-runtime /var/run/runtime
+      # install.sh installs requirements files that pin little, in four venvs. pip
+      # reads PIP_CONSTRAINT in each, so that two builds get the same packages.
+      cat > /tmp/constraints.txt <<'EOF'
+      aiofiles==25.1.0
+      aiosqlite==0.22.1
+      asyncio-mqtt==0.16.2
+      asyncua==1.1.8
+      bcrypt==5.1.0
+      bidict==0.24.1
+      blinker==1.9.0
+      cffi==2.1.1
+      cfgv==3.5.0
+      click==8.5.1
+      cryptography==51.0.1
+      distlib==0.4.4
+      filelock==4.3.3
+      flask==3.1.3
+      flask-jwt-extended==4.7.4
+      flask-login==0.6.3
+      flask-socketio==5.7.2
+      flask-sqlalchemy==3.1.1
+      h11==0.16.0
+      identify==2.6.20
+      iniconfig==2.3.1
+      itsdangerous==2.2.0
+      jinja2==3.1.6
+      markupsafe==3.0.4
+      nodeenv==1.12.0
+      packaging==26.4
+      paho-mqtt==2.2.0
+      pip==26.3
+      platformdirs==4.14.9
+      pluggy==1.7.0
+      pre-commit==4.7.0
+      psutil==7.2.1
+      pycparser==3.12
+      pygments==2.21.0
+      pyjwt==2.15.1
+      pymodbus==3.11.2
+      pyopenssl==26.5.1
+      pyserial==3.5
+      pytest==9.2.0
+      pytest-asyncio==1.5.0
+      pytest-flask==1.3.0
+      pytest-mock==3.17.0
+      python-dateutil==4.0.0
+      python-discovery==1.9.10
+      python-dotenv==1.2.4
+      python-engineio==4.15.2
+      python-socketio==5.19.0
+      pytz==2026.6
+      pyyaml==6.0.4
+      setuptools==84.2.1
+      simple-websocket==1.1.0
+      sortedcontainers==2.4.0
+      sqlalchemy==2.1.10
+      typing-extensions==4.16.0
+      tzdata==2026.6
+      virtualenv==21.15.14
+      werkzeug==3.1.9
+      wheel==0.48.0
+      wsproto==1.3.2
+      EOF
+      export PIP_CONSTRAINT=/tmp/constraints.txt
       ./install.sh --native
+      unset PIP_CONSTRAINT
+      rm -f /tmp/constraints.txt
       # install.sh goes on when a native plugin fails to build. Without the S7comm
       # plugin the image would still build, and plc-packaging would report RUNNING
       # with nothing on port 102: check what the five PLCs need.
@@ -93,7 +245,11 @@ spec:
         test -d "venvs/$venv" || { echo "install.sh did not produce venvs/$venv" >&2; exit 1; }
       done
 
-      # install.sh also skips the unit in a chroot; this is the unit it writes.
+      # install.sh looks for systemd in /run and /proc, which a build chroot shares with
+      # its host. On a runner that systemd started (the Images workflow) it writes and
+      # enables its own unit, and `systemctl enable --now` fails to start it on the
+      # host, which does no harm. In the phenix container it skips the unit. So this
+      # one, in the place of install.sh's, is the unit in both cases.
       cat > /etc/systemd/system/openplc-runtime.service <<EOF
       [Unit]
       Description=OpenPLC Runtime v4 Service
@@ -116,6 +272,59 @@ spec:
       EOF
       mkdir -p /etc/systemd/system/multi-user.target.wants /opt/cherrymountain/openplc /var/lib/cm-openplc
       ln -sf /etc/systemd/system/openplc-runtime.service /etc/systemd/system/multi-user.target.wants/openplc-runtime.service
+    INSTALL_SSHD_HARDENING: |
+      # ------------------------------------------------ sshd hardening -------------------------------------------------
+      # DESIGN.md 15.7. POSTBUILD_NO_ROOT_PASSWD (a phenix default, kept verbatim) turns
+      # on root SSH logins with an empty password. The firewalls do not see traffic
+      # inside a zone, so every host of the same VLAN could become root here with it.
+      # sshd keeps the first value it reads and noble's sshd_config includes
+      # sshd_config.d/ before anything else, so this drop-in wins over the lines the
+      # default edits. The passwordless root console (VNC and cc) stays for the white
+      # cell. This script is the same in every image that is not on the vendor path.
+      install -d -m 0755 /etc/ssh/sshd_config.d
+      grep -q '^Include /etc/ssh/sshd_config.d/\*.conf' /etc/ssh/sshd_config
+      cat > /etc/ssh/sshd_config.d/00-cm-hardening.conf <<'EOF'
+      PermitRootLogin no
+      PermitEmptyPasswords no
+      EOF
+      install -d -m 0755 /run/sshd
+      ssh-keygen -A
+      /usr/sbin/sshd -t
+    INSTALL_UPDATES: |
+      # --------------------------------------------- Ubuntu update pockets ---------------------------------------------
+      # The same script in every image config, and the first of script_order: it upgrades
+      # before another script edits a file that a package owns. debootstrap installs from
+      # one suite, the release pocket (April 2024), so add -updates and -security from the
+      # mirror that it wrote and upgrade from them. Each later apt-get in the build, the
+      # grub step of vmdb2 included, takes its packages from these pockets too.
+      export DEBIAN_FRONTEND=noninteractive
+      read -r kind mirror suite components < /etc/apt/sources.list
+      test "$kind" = deb
+      test "$suite" = "$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)"
+      test -n "$components"
+      cat > /etc/apt/sources.list.d/ubuntu.sources <<EOF
+      Types: deb
+      URIs: $mirror
+      Suites: $suite $suite-updates $suite-security
+      Components: $components
+      Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+      EOF
+      echo '# The Ubuntu sources are in /etc/apt/sources.list.d/ubuntu.sources' > /etc/apt/sources.list
+      apt-get update
+      # The kernel package depends on linux-firmware: 475 MB, and about 660 MB after an
+      # upgrade, for physical devices. A VM uses none of it, and this empty package of the
+      # update pocket takes its place.
+      apt-get install -y --no-install-recommends linux-firmware-minimal
+      apt-get dist-upgrade -y
+      # The upgrade puts the new kernel next to the one of the release pocket, and APT keeps
+      # the two newest kernels. Remove the old one, so that grub has one kernel to boot.
+      apt-get -o APT::Protect-Kernels=false autoremove --purge -y
+      test "$(find /boot -maxdepth 1 -name 'vmlinuz-*' | wc -l)" -eq 1
+      apt-get clean
+      # The grub step sees the disks of the build host. Without this, os-prober puts the
+      # host's system in the boot menu, and grub then shows that menu for 10 s at each boot.
+      install -d -m 0755 /etc/default/grub.d
+      echo GRUB_DISABLE_OS_PROBER=true > /etc/default/grub.d/90-cm-no-os-prober.cfg
     POSTBUILD_APT_CLEANUP: |
       # --------------------------------------------------- Cleanup ----------------------------------------------------
       apt clean || apt-get clean || echo "unable to clean apt cache"
@@ -133,6 +342,8 @@ spec:
       [Unit]
       Description=miniccc
       [Service]
+      User=root
+      Environment=HOME=/root
       ExecStart=/opt/minimega/bin/miniccc -v=false -serial /dev/virtio-ports/cc -logfile /var/log/miniccc.log
       [Install]
       WantedBy=multi-user.target
@@ -163,6 +374,9 @@ spec:
       EOF
       chmod +x /usr/local/bin/phenix-start.sh
       mkdir -p /etc/phenix/startup
+      # Ubuntu's grub waits 30 s after a boot that did not end well, which a VM reset looks like. Do not wait.
+      mkdir -p /etc/default/grub.d
+      echo 'GRUB_RECORDFAIL_TIMEOUT=0' > /etc/default/grub.d/phenix.cfg
     POSTBUILD_PHENIX_HOSTNAME: |
       # -------------------------------------------------- Hostname ----------------------------------------------------
       echo "phenix" > /etc/hostname

@@ -1,5 +1,5 @@
 tag,type,units,scaling,rio,rio_space,otsim_register,master_fc,master_offset,plc,plc_iec,slave_space,slave_read_fc,slave_pdu_address,fuxa_memaddress,fuxa_address,scada_access
-CEL.CLK.KI01.PV,analog-read,h,1,rio-cellar,input,30001,4,30001,plc-cellar,%IW100,input,4,100,300000,101,read
+CEL.CLK.KI01.PV,analog-read,h,0,rio-cellar,input,30001,4,30001,plc-cellar,%IW100,input,4,100,300000,101,read
 CEL.FV101.TT01.PV,analog-read,degF,2,rio-cellar,input,30002,4,30002,plc-cellar,%IW101,input,4,101,300000,102,read
 CEL.FV101.TT01.ALM_DEVIATION,binary-read,,,,,,,,plc-cellar,%QX0.0,coil,1,0,000000,1,read
 CEL.FV101.TT01.ALM_HIGH,binary-read,,,,,,,,plc-cellar,%QX0.1,coil,1,1,000000,2,read

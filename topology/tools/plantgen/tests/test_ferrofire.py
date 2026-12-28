@@ -222,6 +222,28 @@ def test_the_topology_is_the_ci_topology_but_for_two_nodes() -> None:
     assert rio["delay"] == ci["rio-cellar"]["delay"]
 
 
+def test_the_health_checks_are_the_ci_checks_but_for_the_device() -> None:
+    """The soh block of the scenario is written by hand, from ci's. Only the
+    process of rio-cellar is another one."""
+
+    def soh(variant: str) -> dict[str, Any]:
+        doc = yaml.safe_load(
+            (CONFIGS / f"scenario-{variant}.yml").read_text(encoding="utf-8")
+        )
+        (app,) = [a for a in doc["spec"]["apps"] if a["name"] == "soh"]
+        return app["metadata"]
+
+    ci, ours = soh("ci"), soh("ferrofire")
+    assert ci["hostProcesses"].pop("rio-cellar") == [
+        "ot-sim-cpu-module",
+        "ot-sim-modbus-module",
+    ]
+    assert ours["hostProcesses"].pop("rio-cellar") == [
+        "^/usr/local/bin/ferrofire.field-device"
+    ]
+    assert ours == ci
+
+
 # -- failure detection ----------------------------------------------------------------
 
 

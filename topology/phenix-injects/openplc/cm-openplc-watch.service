@@ -1,0 +1,45 @@
+[Unit]
+Description=CherryMountain OpenPLC v4 program restart after a watchdog stop
+# After the provisioning, which uploads the program and starts it.
+After=openplc-runtime.service cm-openplc-provision.service network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+EnvironmentFile=-/etc/default/cm-openplc
+ExecStart=/usr/local/bin/cm-openplc-watch
+Restart=always
+RestartSec=20
+
+# Hardening, as cm-openplc-provision.service. It only talks to the runtime on
+# 127.0.0.1 with curl, and keeps nothing.
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,5 +1,5 @@
 """The brand on Grafana (historian and sim-ctl): cm-grafana-brand against a tree laid out as
-the grafana_12.4.14 package lays it out. Grafana was not run: the rendered result is for the
+the grafana_13.3.4 package lays it out. Grafana was not run: the rendered result is for the
 first boot (images/README.md)."""
 
 from __future__ import annotations
@@ -8,10 +8,10 @@ import re
 from pathlib import Path
 
 import pytest
-from support import INJECTS, run
+from support import INJECTS, ROOT, run
 
 GRAFANA_BRAND: Path = INJECTS / "grafana" / "cm-grafana-brand"
-#: The image files of the grafana_12.4.14 package, each three times (find public -name ...):
+#: The image files of the grafana_13.3.4 package, each three times (find public -name ...):
 #: public/img, public/build/img, and public/build/static/img with webpack's hash.
 GRAFANA_LAYOUT = (
     "img/fav32.png",
@@ -27,10 +27,10 @@ GRAFANA_LAYOUT = (
     "build/img/g8_login_dark.svg",
     "build/img/g8_login_light.svg",
     "build/img/grafana_mask_icon.svg",
-    "build/static/img/grafana_icon.1e0deb6b.svg",
-    "build/static/img/g8_login_dark.571d84ac.svg",
-    "build/static/img/g8_login_light.366e4b68.svg",
-    "build/static/img/grafana_text_logo_dark.70a1e5ee.svg",
+    "build/static/img/grafana_icon.8da070fb.svg",
+    "build/static/img/g8_login_dark.3d4d343b.svg",
+    "build/static/img/g8_login_light.6a215c12.svg",
+    "build/static/img/grafana_text_logo_dark.3b09aade.svg",
 )
 #: What the script replaces, and with which brand file.
 GRAFANA_REPLACED = {
@@ -87,6 +87,22 @@ def test_grafana_brand_fails_without_a_brand_file(grafana_public: Path, tmp_path
     empty.mkdir()
     done = run(GRAFANA_BRAND, {"GRAFANA_PUBLIC": str(grafana_public), "CM_BRAND_DIR": str(empty)})
     assert done.returncode == 1 and "FAIL: no " in done.stdout
+
+
+def test_an_anonymous_viewer_cannot_run_sql_expressions() -> None:
+    """Grafana 13 turns them on for every viewer, and both images serve one without a login.
+    Grafana reads the toggle's name as it is written, so an upper-case name does nothing."""
+    for image in ("cm-historian.yml", "cm-sim.yml"):
+        text = (ROOT / "images" / image).read_text()
+        assert "GF_AUTH_ANONYMOUS_ENABLED=true" in text, image
+        assert "Environment=GF_FEATURE_TOGGLES_sqlExpressions=false\n" in text, image
+
+
+def test_both_images_pin_the_grafana_this_file_describes() -> None:
+    described = re.search(r"grafana_([\d.]+) package", GRAFANA_BRAND.read_text())
+    assert described is not None
+    for image in ("cm-historian.yml", "cm-sim.yml"):
+        assert f"GRAFANA_VERSION={described[1]}\n" in (ROOT / "images" / image).read_text(), image
 
 
 def test_the_startup_hook_runs_the_script_the_app_injects() -> None:

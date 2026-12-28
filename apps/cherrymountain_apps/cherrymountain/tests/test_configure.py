@@ -40,17 +40,18 @@ def test_configure_ci_is_clean(run_app: RunApp, warnings: list[str]) -> None:
 
 def test_configure_annotates_the_federate_node(run_app: RunApp) -> None:
     app = run_app("configure")
-    annotation = app.extract_node("sim-process").annotations["helics/federate"]
+    annotation = app.require_node("sim-process").annotations["helics/federate"]
     assert annotation.to_list() == [{"broker": "sim-ctl|mgmt", "fed-count": 1}]
     # sim-ctl runs no federate in ci, so it gets no annotation (and the ci
     # topology gives it none: nothing on it listens for an autotunnel).
-    assert "helics/federate" not in (app.extract_node("sim-ctl").get("annotations") or {})
+    assert "helics/federate" not in (app.require_node("sim-ctl").get("annotations") or {})
 
 
 def test_configure_writes_soh_profiles(run_app: RunApp) -> None:
     app = run_app("configure")
     plc = host_md(app, "plc-cellar").sohProfile
     assert plc.listeners == [":8443", ":502"]
+    assert plc.processes == ["cm-openplc-watch"]
     names = [t.name for t in plc.customTests]
     assert names == ["openplc-program-running", "modbus-read-rio-cellar"]
     modbus = plc.customTests[1]
@@ -66,7 +67,8 @@ def test_configure_writes_soh_profiles(run_app: RunApp) -> None:
     fuxa = host_md(app, "scada-fuxa").sohProfile.customTests[0]
     assert fuxa.name == "fuxa-project-imported"
     assert fuxa.testStdout == "project-ok"
-    assert "/api/project" in fuxa.testScript and "FUXA_EXPECT_DEVICES" in fuxa.testScript
+    assert "/api/project" in fuxa.testScript
+    assert "FUXA_EXPECT_DEVICES" in fuxa.testScript
 
     assert host_md(app, "scada-fuxa").sohProfile.listeners == [":1881"]
     operator = host_md(app, "scada-fuxa").sohProfile.customTests[1]
@@ -80,7 +82,8 @@ def test_configure_writes_soh_profiles(run_app: RunApp) -> None:
         "ot-sim-modbus-module",
     ]
     sim_ctl = host_md(app, "sim-ctl").sohProfile
-    assert sim_ctl.processes == ["helics_broker"]
+    # The broker, and the coordinator that every federate waits for.
+    assert sim_ctl.processes == ["helics_broker", "cm-federation.serve"]
     # rio-cellar and sim-process each run a federate. sim-ctl runs none in ci, so
     # its own address is not counted (the full variant adds it: test_full.py).
     assert "want=2" in sim_ctl.customTests[0].testScript
@@ -131,8 +134,8 @@ def test_unknown_keys_warn_with_did_you_mean(
             "metadata.northbound: Input should be",
         ),
         (
-            lambda b: b["hosts"][3]["metadata"].update({"restPort": "8443"}),
-            "metadata.restPort: Input should be a valid integer",
+            lambda b: b["hosts"][3]["metadata"].update({"compileTimeout": "900"}),
+            "metadata.compileTimeout: Input should be a valid integer",
         ),
         (
             lambda b: b["hosts"].append(
@@ -143,6 +146,11 @@ def test_unknown_keys_warn_with_did_you_mean(
         (
             lambda b: b["metadata"].update({"mgmt": {"enabled": True, "ports": [1]}}),
             "metadata.mgmt.ports: unknown key",
+        ),
+        (
+            # influxd listens on its default port, whatever the clients are told.
+            lambda b: b["metadata"].update({"historian": {"influxPort": 9086}}),
+            "metadata.historian.influxPort: unknown key",
         ),
         (
             lambda b: b["metadata"].update({"simCtl": {"hostname": "sim-ctrl"}}),
@@ -157,6 +165,7 @@ def test_unknown_keys_warn_with_did_you_mean(
         "strict-int",
         "ghost-host",
         "closed-shape",
+        "dead-port",
         "bad-reference",
     ],
 )

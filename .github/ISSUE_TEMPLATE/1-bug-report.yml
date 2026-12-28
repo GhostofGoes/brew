@@ -16,7 +16,7 @@ body:
         - SOC (Malcolm, Wazuh, sensors)
         - Remote access (WireGuard, Guacamole)
         - Images (images/)
-        - Tools (plantgen, netcheck, wangen, sync.py)
+        - Tools (plantgen, netcheck, wangen, arm64, sync.py)
         - White-cell view (cm-viz)
         - CI, hooks, or the dev container
         - Documentation

@@ -5,7 +5,8 @@ Each jacket zone follows::
     m·c_p·dT/dt = Q_ferm - U·A·(T - T_gly)·u_valve - UA_amb·(T - T_amb)
                   - UA_mix·(T - T_other)
 
-``u_valve`` is the solenoid state (0 or 1). A dimple jacket has U of about
+``u_valve`` is the solenoid state (0 or 1) times the glycol flow factor
+(:func:`glycol_flow`). A dimple jacket has U of about
 150-400 W/m²K; the defaults use 300 W/m²K. Temperatures are in °C, powers
 in W, time in seconds. This model always runs in wall-clock time.
 """
@@ -27,6 +28,21 @@ def c_to_f(t_c: float) -> float:
     return t_c * 1.8 + 32.0
 
 
+#: Glycol supply pressure with the pumps at full speed, psig (utilities.py).
+GLYCOL_FULL_PSIG: float = 45.0
+#: The share of full pump speed that gives a heat exchanger its rated flow.
+GLYCOL_RATED_SPEED: float = 0.5
+
+
+def glycol_flow(psig: float) -> float:
+    """Glycol through an open valve as a share of the exchanger's rated flow (0
+    with the pumps off, 1 from half speed), from the supply pressure: flow goes
+    with the square root of the pressure. The heat an exchanger moves is scaled
+    by it."""
+    speed = math.sqrt(max(psig, 0.0) / GLYCOL_FULL_PSIG)
+    return min(speed / GLYCOL_RATED_SPEED, 1.0)
+
+
 class Zone(BaseModel):
     """One jacket zone: liquid plus the steel it wets (mutable state)."""
 
@@ -39,6 +55,7 @@ class Zone(BaseModel):
     cp_liquid: float = 4000.0  # J/(kg K), wort and beer
     cp_steel: float = 500.0  # J/(kg K), stainless steel
     valve_open: bool = False
+    glycol_flow: float = 1.0  # glycol the open valve gets (see glycol_flow())
 
     @property
     def heat_capacity(self) -> float:
@@ -49,7 +66,7 @@ class Zone(BaseModel):
         """Heat removed by the jacket right now, W (zero when closed)."""
         if not self.valve_open:
             return 0.0
-        return self.ua_jacket_w_k * (self.temp_c - t_glycol_c)
+        return self.ua_jacket_w_k * self.glycol_flow * (self.temp_c - t_glycol_c)
 
 
 class JacketedVessel:
@@ -90,7 +107,7 @@ class JacketedVessel:
         mean = sum(temps) / n
         out = []
         for z, t, q in zip(self.zones, temps, q_w, strict=True):
-            jacket = z.ua_jacket_w_k * (t - t_gly) if z.valve_open else 0.0
+            jacket = z.jacket_duty_w(t_gly)
             ambient = z.ua_ambient_w_k * (t - t_amb)
             # Mixing couples each zone to the mean of the others.
             others = (mean * n - t) / (n - 1) if n > 1 else t

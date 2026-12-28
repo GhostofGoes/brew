@@ -13,7 +13,7 @@
 # Prints one PASS or FAIL line per argument and exits 1 if any fails, 2 on a usage
 # error, and 3 when the alerts file cannot be read. The alerts come
 # from /var/ossec/logs/alerts/alerts.json (today's file: a window that crosses
-# midnight sees only the part after it).
+# midnight in the manager's zone sees only the part after it).
 set -uo pipefail
 
 ALERTS="${CM_WAZUH_ALERTS:-/var/ossec/logs/alerts/alerts.json}"
@@ -53,15 +53,18 @@ done
   echo "cm-wazuh-expect: ERROR: cannot read ${ALERTS}" >&2
   exit 3
 }
-# The manager stamps alerts in its local time (with a +hhmm suffix), so the cutoff
-# is local time too; a UTC cutoff would be wrong on a VM not set to UTC.
-cutoff=$(date -d "${since} minutes ago" +%Y-%m-%dT%H:%M:%S)
+# The manager stamps alerts in its local time with a +hhmm suffix, and one hour of the
+# local time comes twice when daylight saving time ends, so the times are compared as
+# Unix seconds.
+cutoff=$(($(date +%s) - since * 60))
+unix_time='def unix_time: (.[0:19] + "Z" | fromdateiso8601)
+  - (if .[-5:-4] == "-" then -1 else 1 end) * ((.[-4:-2] | tonumber) * 3600 + (.[-2:] | tonumber) * 60);'
 [ -z "$export_file" ] || : > "$export_file"
 status=0
 for spec in "$@"; do
   ids=$(printf '%s' "$spec" | jq -R 'split(",")')
-  matches=$(jq -c --arg cutoff "$cutoff" --argjson ids "$ids" \
-    'select(.timestamp >= $cutoff and ((.rule.id | tostring) as $id | $ids | index($id)))' "$ALERTS")
+  matches=$(jq -c --argjson cutoff "$cutoff" --argjson ids "$ids" \
+    "$unix_time"'select((.timestamp | unix_time) >= $cutoff and ((.rule.id | tostring) as $id | $ids | index($id)))' "$ALERTS")
   count=$(printf '%s' "$matches" | grep -c . || true)
   if [ "${count:-0}" -gt 0 ]; then
     last=$(printf '%s\n' "$matches" | tail -n 1 | jq -r '"rule \(.rule.id): \(.rule.description)"')

@@ -27,6 +27,24 @@
         "fv104-cone.valve",
         "fv104.spund_sp_psia"
       ],
+      "update_ranges": {
+        "fv101.spund_sp_psia": [
+          0.0,
+          40.0
+        ],
+        "fv102.spund_sp_psia": [
+          0.0,
+          40.0
+        ],
+        "fv103.spund_sp_psia": [
+          0.0,
+          40.0
+        ],
+        "fv104.spund_sp_psia": [
+          0.0,
+          40.0
+        ]
+      },
       "publications": [
         {
           "key": "cellar/clock.sim_hours",
@@ -519,6 +537,7 @@
       "subscriptions": [],
       "input_defaults": {
         "utilities/glycol.supply_f": 28.0,
+        "utilities/glycol.pump_psig": 30.0,
         "building/cellar.temp_f": 68.0,
         "weather/pressure.kpa": 83.4
       },

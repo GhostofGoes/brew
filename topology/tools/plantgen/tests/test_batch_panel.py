@@ -33,11 +33,13 @@ def files(plant: Plant) -> dict[str, str]:
 
 def test_the_panel_registers_are_appended_to_the_rio(plant: Plant) -> None:
     """The panel is the last device of rio-brewhouse, so no earlier register moves:
-    its request counter is the next input register after the knockout's, and the
-    accepted counter the next holding register."""
+    its request counter is the next input register after the knockout's, with the
+    withdrawn counter behind it, and the accepted counter the next holding register."""
     a = allocate(plant)
     req, acc = a.tags["BH.BATCH.XI02.REQUESTS"], a.tags["BH.BATCH.XI03.ACCEPTED"]
     assert (req.rio_space, req.rio_address, req.master_fc, str(req.plc_iec)) == ("input", 30021, 4, "%IW120")
+    back = a.tags["BH.BATCH.XI04.WITHDRAWN"]
+    assert (back.rio_space, back.rio_address, back.master_fc, str(back.plc_iec)) == ("input", 30022, 4, "%IW121")
     assert (acc.rio_space, acc.rio_address, acc.master_fc, str(acc.plc_iec)) == ("holding", 40011, 16, "%QW110")
     # the knockout's last points keep the numbers they had
     assert a.tags["BH.KO.AT01.PV"].rio_address == 30020
@@ -51,9 +53,10 @@ def test_the_panel_registers_are_appended_to_the_rio(plant: Plant) -> None:
 def test_the_plc_reads_and_writes_the_new_registers(files: dict[str, str]) -> None:
     master = json.loads(files["openplc/plc-brewhouse/modbus_master.json"])
     blocks = {(b["fc"], b["iec_location"]): b for b in master[0]["config"]["io_points"]}
-    assert blocks[(4, "%IW100")]["len"] == 21 and blocks[(16, "%QW100")]["len"] == 11
+    assert blocks[(4, "%IW100")]["len"] == 22 and blocks[(16, "%QW100")]["len"] == 11
     located = files["openplc/plc-brewhouse/located_vars.st"]
     assert "BH_BATCH_XI02_REQUESTS AT %IW120 : UINT" in located
+    assert "BH_BATCH_XI04_WITHDRAWN AT %IW121 : UINT" in located
     assert "BH_BATCH_XI03_ACCEPTED AT %QW110 : UINT" in located
     # the engine's two PLC-memory words (written over OPC UA, never by the program)
     assert "BH_BATCH_XC02_ACCEPTED AT %MW" in located and "BH_BATCH_XC03_PARAM AT %MW" in located
@@ -67,6 +70,7 @@ def test_otsim_serves_the_panel_device(files: dict[str, str]) -> None:
     types = app["metadata"]["infrastructures"]["brewery"]["batch-panel"]
     assert types["requests"]["type"] == "analog-read" and types["accepted"]["type"] == "analog-read-write"
     assert types["requests"]["modbus"] == {"data-type": "uint16", "scaling": 0}
+    assert types["withdrawn"] == types["requests"]
 
 
 def test_fuxa_reads_and_writes_what_the_engine_needs(files: dict[str, str]) -> None:
@@ -74,6 +78,7 @@ def test_fuxa_reads_and_writes_what_the_engine_needs(files: dict[str, str]) -> N
     bh = {t["name"]: t for d in fuxa["devices"] if d["name"] == "plc-brewhouse" for t in d["tags"]}
     assert bh["BH.BATCH.XI02.REQUESTS"]["access"] == "read"
     assert bh["BH.BATCH.XI03.ACCEPTED"]["access"] == "read"
+    assert bh["BH.BATCH.XI04.WITHDRAWN"]["access"] == "read"
     # the engine writes the accepted count and the phase parameter, over OPC UA
     assert bh["BH.BATCH.XC02.ACCEPTED"]["access"] == "read-write"
     assert bh["BH.BATCH.XC03.PARAM"]["access"] == "read-write"
@@ -87,8 +92,10 @@ def test_fuxa_reads_and_writes_what_the_engine_needs(files: dict[str, str]) -> N
 def test_the_brewhouse_federate_publishes_the_counter_and_takes_the_echo(files: dict[str, str]) -> None:
     cfg = json.loads(files["helics.json"])["federates"]["brewhouse"]
     pubs = {p["key"]: p for p in cfg["publications"]}
-    assert pubs["brewhouse/panel.requests"]["device_type"] == "batch-panel"
-    assert "panel.accepted" in cfg["accepted_updates"] and "panel.requests" not in cfg["accepted_updates"]
+    for counter in ("panel.requests", "panel.withdrawn"):
+        assert pubs[f"brewhouse/{counter}"]["device_type"] == "batch-panel"
+        assert counter not in cfg["accepted_updates"]
+    assert "panel.accepted" in cfg["accepted_updates"]
 
 
 def test_the_ci_variant_is_untouched() -> None:

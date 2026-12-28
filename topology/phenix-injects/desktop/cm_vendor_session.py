@@ -13,8 +13,13 @@ technician does in a browser, over the WireGuard tunnel:
    session to it through the web socket
    tunnel, and keep it open for ``--hold`` seconds, answering the server's sync
    messages and moving the mouse now and then, so the session is a real, recorded
-   one (the step passes when the remote screen draws, and fails on an error),
+   one. The step passes when the remote screen draws and the session lasts that long.
+   It fails on an error, and when the server ends the session early.
 4. sign out.
+
+A screen that draws does not prove that the EWS took the account's password: xrdp
+draws its own error screen too. The login on the EWS is what Wazuh's rule 100402
+reports, and the run's `expect-wazuh` step asks for it.
 
 Each step is written to ``--log`` (JSON lines) and the exit code is 0 only if every
 step passed, so a cc step can check it. The credentials and the TOTP seed come from
@@ -155,6 +160,10 @@ def decode_instructions(text: str) -> list[list[str]]:
 class WebSocket:
     """Just enough of a client for the Guacamole tunnel: text messages, ping, close."""
 
+    #: The message whose last fragment has not arrived: its opcode (0 is none) and its bytes.
+    partial_opcode: int = 0
+    partial: bytes = b""
+
     def __init__(self, url: str, subprotocol: str, context: ssl.SSLContext, timeout: float) -> None:
         parts = urlsplit(url)
         port: int = parts.port or (443 if parts.scheme == "wss" else 80)
@@ -210,7 +219,28 @@ class WebSocket:
             self.buffer += chunk
 
     def receive(self) -> tuple[int, bytes]:
-        """The next frame as (opcode, payload); fragments are not used by the Guacamole server.
+        """The next whole message as (opcode, payload), or the next control frame.
+
+        The server sends a text message above 8 KB, which any real desktop makes, as
+        fragments: a frame that is not final, then continuation frames (opcode 0). A
+        control frame can come between them and is returned at once. The open message
+        stays on the object, so a socket timeout between two fragments loses nothing.
+        """
+        while True:
+            final, opcode, payload = self.receive_frame()
+            if opcode >= 0x8:
+                return opcode, payload
+            if (opcode == 0) != (self.partial_opcode != 0):
+                raise OSError("the server's web socket fragments are out of order")
+            self.partial_opcode = self.partial_opcode or opcode
+            self.partial += payload
+            if final:
+                message: tuple[int, bytes] = (self.partial_opcode, self.partial)
+                self.partial_opcode, self.partial = 0, b""
+                return message
+
+    def receive_frame(self) -> tuple[bool, int, bytes]:
+        """The next frame as (final, opcode, payload).
 
         Nothing is taken from the buffer until the whole frame is there, so a socket
         timeout in the middle of a frame (the hold loop polls with a short timeout)
@@ -237,7 +267,7 @@ class WebSocket:
         self.buffer = self.buffer[offset + length :]
         if mask:
             payload = bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload))
-        return first & 0x0F, payload
+        return bool(first & 0x80), first & 0x0F, payload
 
     def close(self) -> None:
         try:
@@ -259,10 +289,15 @@ def request_json(url: str, context: ssl.SSLContext, data: dict[str, str] | None 
 
 
 def sign_in(base: str, vendor: Vendor, context: ssl.SSLContext) -> dict[str, object]:
-    """POST /api/tokens with a fresh TOTP code. Guacamole accepts only the code of the current 30 s
-    step, so a code made just before a step ends can arrive too late: try again with a new one."""
+    """POST /api/tokens with a fresh TOTP code. Guacamole accepts the code of the current and of the
+    previous 30 s step, each of them once. A code that somebody just used (a sign-in in the browser, or
+    a run right before this one) is refused with HTTP 400: wait for the next step's code and try that
+    one time. Any other refusal is about the account, and a new code does not help."""
     last: Exception | None = None
-    for _ in range(3):
+    for attempt in range(2):
+        if attempt:
+            # 2 s into the step, for a server whose clock is a little behind.
+            time.sleep(TOTP_PERIOD - time.time() % TOTP_PERIOD + 2)
         code: str = totp(vendor.VENDOR_TOTP_SECRET, time.time())
         try:
             token = request_json(
@@ -274,9 +309,10 @@ def sign_in(base: str, vendor: Vendor, context: ssl.SSLContext) -> dict[str, obj
                 return token
         except urllib.error.HTTPError as error:
             last = error
-            if error.code not in (400, 401, 403):
+            if error.code in (401, 403):
+                break
+            if error.code != 400:
                 raise
-        time.sleep(2)
     raise PermissionError(f"Guacamole refused the sign in ({last})")
 
 
@@ -293,13 +329,16 @@ def find_connection(base: str, token: str, data_source: str, name: str, context:
 DRAWING: frozenset[str] = frozenset({"size", "rect", "img", "sync", "cursor"})
 
 
-def hold_session(base: str, token: str, data_source: str, identifier: str, hold: float, context: ssl.SSLContext) -> str:
-    """Open the tunnel and keep it for ``hold`` seconds. Returns the tunnel's id.
+def hold_session(
+    base: str, token: str, data_source: str, identifier: str, hold: float, context: ssl.SSLContext
+) -> tuple[str, float]:
+    """Open the tunnel and keep it for ``hold`` seconds. Returns the tunnel's id and the seconds it was open.
 
     The web application does the Guacamole handshake with guacd itself, so the client sees
     no ``ready``. The first message carries the tunnel's id (an instruction with an empty
     opcode), and the screen follows: drawing instructions mean guacd reached the remote
-    desktop. An ``error`` instruction means it did not.
+    desktop. An ``error`` instruction means it did not. A ``disconnect`` instruction or a
+    close frame before the time is over means that the session dropped, which is a failure.
     """
     query: str = urllib.parse.urlencode(
         {
@@ -319,39 +358,48 @@ def hold_session(base: str, token: str, data_source: str, identifier: str, hold:
     socket_: WebSocket = WebSocket(f"{ws_base}/websocket-tunnel?{query}", "guacamole", context, timeout=30)
     tunnel: str = ""
     drawn: bool = False
-    deadline: float = time.monotonic() + hold
+    ended: bool = False
+    opened: float = time.monotonic()
     next_mouse: float = 0.0
     try:
         socket_.sock.settimeout(5)
-        while time.monotonic() < deadline:
+        while not ended and time.monotonic() < opened + hold:
             try:
                 opcode, payload = socket_.receive()
             except TimeoutError:
                 payload, opcode = b"", 1
             if opcode == 0x8:
+                ended = True
                 break
             if opcode == 0x9:
                 socket_.send(0xA, payload)
+            if opcode != 0x1:
+                continue
             for instruction in decode_instructions(payload.decode(errors="replace")):
                 if instruction[0] == "" and len(instruction) > 1:
                     tunnel = instruction[1]
                 elif instruction[0] == "error":
                     raise ConnectionError(f"the tunnel reported an error: {instruction[1:]}")
+                elif instruction[0] == "disconnect":
+                    ended = True
                 elif instruction[0] == "sync" and len(instruction) > 1:
                     socket_.send(0x1, encode_instruction("sync", instruction[1]).encode())
                 if instruction[0] in DRAWING:
                     drawn = True
-            if tunnel and time.monotonic() >= next_mouse:
+            if tunnel and not ended and time.monotonic() >= next_mouse:
                 x: int = 100 + int(time.monotonic()) % 200
                 socket_.send(0x1, encode_instruction("mouse", str(x), "120", "0").encode())
                 next_mouse = time.monotonic() + 5
+        elapsed: float = time.monotonic() - opened
     finally:
         socket_.close()
     if not tunnel:
         raise ConnectionError("the web application never opened the tunnel")
     if not drawn:
         raise ConnectionError("the tunnel opened but the remote screen never drew anything")
-    return tunnel
+    if ended and elapsed < hold:
+        raise ConnectionError(f"the server ended the session after {elapsed:.0f} s of {hold:.0f} s")
+    return tunnel, elapsed
 
 
 def run(url: str, hold: float, connection: str | None, env: Path, log: Path | None) -> int:
@@ -375,17 +423,20 @@ def run(url: str, hold: float, connection: str | None, env: Path, log: Path | No
         session.record("tunnel", False, f"{host} does not answer on TCP 443: {error}", log)
         return 1
     token: str = ""
+    step: str = "sign-in"
     try:
         auth = sign_in(url, vendor, context)
         token = str(auth["authToken"])
         data_source: str = str(auth.get("dataSource", "postgresql"))
         session.record("sign-in", True, f"signed in as {vendor.VENDOR_GUAC_USER} with TOTP", log)
+        step = "connection"
         identifier: str = find_connection(url, token, data_source, connection, context)
         session.record("connection", True, f"{connection} is connection {identifier}", log)
-        tunnel_id: str = hold_session(url, token, data_source, identifier, hold, context)
-        session.record("session", True, f"{connection} was open for {hold:.0f} s (tunnel {tunnel_id})", log)
+        step = "session"
+        tunnel_id, elapsed = hold_session(url, token, data_source, identifier, hold, context)
+        session.record("session", True, f"{connection} was open for {elapsed:.0f} s (tunnel {tunnel_id})", log)
     except (OSError, ValueError, LookupError, PermissionError, ConnectionError, urllib.error.URLError) as error:
-        session.record("session", False, f"{type(error).__name__}: {error}", log)
+        session.record(step, False, f"{type(error).__name__}: {error}", log)
     finally:
         if token:
             try:

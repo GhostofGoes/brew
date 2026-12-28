@@ -8,8 +8,11 @@
 # drops frames for them, so only the first flooded frames reach the capture port.
 # One OpenFlow flow sends everything that arrives on `sniffer` to the bridge's
 # local port, and the port must be up (and promiscuous) for Zeek, Suricata, and
-# Arkime to read it. (The other half of the fix, df_default=false on the host's GRE
-# port, belongs to the mirror app and cannot be done from inside this VM.)
+# Arkime to read it. The mirror app's script does both one time, at boot. This one
+# does it again when Open vSwitch restarts, which loses the flow and keeps the
+# bridge. To add a flow that is there already changes nothing. (The other half of
+# the fix, df_default=false on the host's GRE port, is in the mirror app too and
+# cannot be done from inside this VM.)
 #
 # Env (from /etc/default/cm-malcolm, optional): CM_CAPTURE_IFACE (the bridge, default
 # phenix), CM_SNIFFER_PORT (default sniffer), CM_BRIDGE_TIMEOUT (seconds to wait

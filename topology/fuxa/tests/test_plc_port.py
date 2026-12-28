@@ -151,6 +151,7 @@ def run_st(template: st_engine.CompiledPlc, scans: list[dict[str, Any]]) -> list
     """The compiled program through the scans: [state, step, XA01, XA02, command] after each."""
     plc = template.fresh()
     plc.set("BH_MLT_TT01_PV", 1520)  # at the mash setpoint unless a scan says otherwise
+    plc.set("BH_MILL_YS01_PV", 1)  # the mill has power
     drive_conditions(plc, set())
     rows: list[list[int]] = []
     for k, scan in enumerate(scans):

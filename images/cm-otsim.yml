@@ -3,11 +3,11 @@
 # Built from a noble minbase image with phenix image build. This is the stored
 # form of an image config (what `phenix config get image/cm-otsim` prints), so
 # the POSTBUILD_* scripts below are verbatim copies of the defaults that
-# `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL
-# script is specific to this image.
+# `phenix image create` adds (src/go/api/image/constants.go); only the INSTALL_*
+# scripts are ours.
 #   phenix config create images/cm-otsim.yml
 #   phenix image build -o <dir> -c -x cm-otsim
-#   phenix image inject-miniexe /usr/local/bin/miniccc <dir>/cm-otsim.qc2
+#   phenix image inject-miniexe /opt/minimega/bin/miniccc <dir>/cm-otsim.qc2
 # inject-miniexe adds miniccc, which SoH, cc, and SCORCH need (DESIGN.md 15.7).
 
 apiVersion: phenix.sandia.gov/v1
@@ -52,10 +52,12 @@ spec:
   - wget
   release: noble
   script_order:
+  - INSTALL_UPDATES
   - POSTBUILD_NO_ROOT_PASSWD
   - POSTBUILD_PHENIX_HOSTNAME
   - POSTBUILD_PHENIX_BASE
   - INSTALL_OTSIM
+  - INSTALL_SSHD_HARDENING
   - POSTBUILD_APT_CLEANUP
   scripts:
     INSTALL_OTSIM: |
@@ -73,7 +75,7 @@ spec:
       # BACpypes3 and pydantic, in the venv of ot-sim's Python modules (the same
       # pins as the BBMD service in cm-svc).
       export DEBIAN_FRONTEND=noninteractive
-      OTSIM_REF=9dc33047ff9fb474e61c8931c7dac7bf98df38ef
+      OTSIM_REF=15ce846f2519e01d0113c2cc67f4ab4ae2a0c4da
       HELICS_VERSION=3.6.1
       apt-get update
       apt-get install -y --no-install-recommends \
@@ -84,32 +86,177 @@ spec:
       cd /usr/local/src/ot-sim || exit 1
       git checkout "$OTSIM_REF"
       test "$(git rev-parse HEAD)" = "$OTSIM_REF"
+      # Five changes to the I/O module.
+      # 1. It sends a value when it changes, and all of them only on every 60th step. The
+      #    Modbus server keeps what a client wrote until the next value comes, so a write
+      #    that the simulation refuses would read back as accepted for up to a minute, and
+      #    a module that restarts would serve zeros that long. A device here has fewer
+      #    than 100 tags: send them all on each step.
+      # 2. SIGTERM would end it like a crash. The broker then queues what it has for the
+      #    lost federate, and at 1000 messages it passes no value between any of the
+      #    others (DESIGN.md 15.9). Leave the federation first.
+      # 3. The CPU module starts a dead module again, and HELICS 3.6.1 lets nobody join a
+      #    federation twice, nor a running one: the refused try makes the broker drop the
+      #    federate that joined first. Do not try, until the service was stopped
+      #    (RuntimeDirectory= below), or cm-federation starts it in another federation.
+      # 4. When its HELICS thread fails, the module goes on without it, and nobody sees that
+      #    the device is lost. End, so that cm-federation can form the next federation.
+      # 5. A federation can form without a federate whose VM is gone. HELICS reads true and
+      #    -1e49 for a value that nobody sends, and the module passed that on: every CO2
+      #    tier, the horn, and the purge fans at bas-vent went on. Send only what has come,
+      #    so that the device keeps its last value.
+      # phenix drops the blank lines of these scripts, so the patch has no context lines.
+      # git puts such a patch into a changed file too, at the wrong lines: the build fails
+      # when a file is not the one that the patch was made for.
+      # tests/integration/otsim-io.patch is a copy for the ci integration image.
+      test "$(git hash-object src/python/otsim/io/io.py)" = 4cd05e21bfe38af98a87462dc778608088bc2b43
+      test "$(git hash-object src/python/otsim/helics_helper/__init__.py)" = 81f159684ad23f0f44e03f65a015fbba358632aa
+      git apply --unidiff-zero <<'EOF'
+      diff --git a/src/python/otsim/io/io.py b/src/python/otsim/io/io.py
+      --- a/src/python/otsim/io/io.py
+      +++ b/src/python/otsim/io/io.py
+      @@ -3 +3 @@
+      -import json, signal, sys, threading, typing
+      +import json, os, signal, sys, threading, typing
+      @@ -18 +18,5 @@
+      -FULL_STATUS_STEPS = 60
+      +FULL_STATUS_STEPS = 1
+      +
+      +# This file exists once a device of the service has joined a federation.
+      +# systemd keeps it over a restart of the service and removes it at a stop.
+      +JOINED = os.path.join(os.environ.get('RUNTIME_DIRECTORY', ''), 'joined-federation')
+      @@ -83,0 +88,3 @@
+      +    # whether the federation runs with this federate in it
+      +    self.executing = False
+      +
+      @@ -146,0 +154,4 @@
+      +    # From here on the broker knows the name, and refuses another federate with it.
+      +    if os.path.isabs(JOINED):
+      +      open(JOINED, 'w').close()
+      +
+      @@ -170,0 +182,6 @@
+      +  def enter_execution_mode(self: IO):
+      +    super().enter_execution_mode()
+      +
+      +    self.executing = True
+      +
+      +
+      @@ -208 +225 @@
+      -      if not tag: continue
+      +      if not tag or v is None: continue
+      @@ -298,0 +316,6 @@
+      +  # HELICS 3.6.1 lets nobody join a federation twice or late, and when it refuses one
+      +  # in a running federation, the broker drops the federate that joined first.
+      +  if os.path.isabs(JOINED) and os.path.exists(JOINED):
+      +    print('not joining the federation again: restart the federation', flush=True)
+      +    sys.exit(101) # the CPU module does not start it again
+      +
+      @@ -335,0 +359 @@
+      +  signal.signal(signal.SIGTERM, handler)
+      @@ -337,5 +361,4 @@
+      -  # A reentrant federate can join again after the CPU module restarted the
+      -  # module, so when its HELICS thread fails, exit to be restarted. The restart
+      -  # takes down every device of the module, so do it only when all of them can
+      -  # join again; otherwise a failed device stays stopped as before.
+      -  restart = all(device.reentrant for device in devices)
+      +  # When a HELICS thread fails, exit: cm-federation starts the module again in the
+      +  # next federation, which it asks for. A failed device would stay stopped otherwise,
+      +  # and nobody would know.
+      +  restart = True
+      @@ -352 +375,2 @@
+      -  # The restart takes down every device, so all of them leave the federation.
+      +  # Every device leaves the federation. The broker keeps the messages for a
+      +  # federate that ends without this, and at 1000 of them it stops all the others.
+      @@ -354,3 +378,4 @@
+      -  if stopped:
+      -    for device in devices:
+      -      device.disconnect()
+      +  leaving = [d for d in devices if stopped or (d.executing and d.thread.is_alive())]
+      +
+      +  for device in leaving:
+      +    device.disconnect()
+      @@ -358,2 +383,2 @@
+      -    for device in devices:
+      -      device.thread.join()
+      +  for device in leaving:
+      +    device.thread.join(5)
+      diff --git a/src/python/otsim/helics_helper/__init__.py b/src/python/otsim/helics_helper/__init__.py
+      --- a/src/python/otsim/helics_helper/__init__.py
+      +++ b/src/python/otsim/helics_helper/__init__.py
+      @@ -485,2 +485,3 @@
+      -            # after the first read keep the value until HELICS has a new one.
+      -            if self.values.recv.get(s.name) is not None and not h.helicsInputIsUpdated(sub):
+      +            # keep the value until HELICS has a new one. Before the first one, HELICS
+      +            # reads true and -1e49: leave it None.
+      +            if not h.helicsInputIsUpdated(sub):
+      EOF
       git submodule update --init --recursive
       # The DNP3 build downloads opendnp3 3.1.2 release archives from GitHub.
       cmake -S . -B build -DBUILD_E2E=ON
       cmake --build build -j"$(nproc)" --target install
       ldconfig
 
-      # noble's golang-go is 1.22; a module dependency asks for Go 1.25 or later, so
-      # the go command downloads that toolchain (GOTOOLCHAIN=auto). The build has
-      # network access; an offline build must pre-seed the toolchain and the module
-      # cache in GOMODCACHE. Both caches are scratch and removed below.
-      export GOTOOLCHAIN=auto GOPATH=/var/tmp/otsim-go GOCACHE=/var/tmp/otsim-go/cache GOMODCACHE=/var/tmp/otsim-go/mod
-      make -C src/go install
+      # Only the four Go modules the range runs. `make install` would also build
+      # sunspec, whose rule installs go-jsonschema@latest and with it a newer Go
+      # toolchain. noble's own Go 1.22 builds these four, and GOTOOLCHAIN=local fails
+      # the build when one asks for a newer Go. An offline build must pre-seed the
+      # module cache in GOMODCACHE. Both caches are scratch and removed below.
+      export GOTOOLCHAIN=local GOPATH=/var/tmp/otsim-go GOCACHE=/var/tmp/otsim-go/cache GOMODCACHE=/var/tmp/otsim-go/mod
+      make -C src/go bin/ot-sim-cpu-module bin/ot-sim-modbus-module \
+        bin/ot-sim-logic-module bin/ot-sim-telnet-module
+      install -m 0755 src/go/bin/ot-sim-cpu-module src/go/bin/ot-sim-modbus-module \
+        src/go/bin/ot-sim-logic-module src/go/bin/ot-sim-telnet-module /usr/local/bin/
 
       # noble enforces PEP 668, so the Python modules (including the io module's
       # HELICS federate) live in a venv that the service puts first on PATH.
       python3 -m venv /opt/otsim-venv
+      # The version of every package that pip puts in the venv below, so that two
+      # builds get the same ones: ot-sim itself holds only helics. Cython, Ninja,
+      # packaging, pathspec, scikit-build-core, and setuptools do not end up there: pip
+      # fetches them to build pyzmq and ot-sim's package.
+      cat > /tmp/constraints.txt <<'EOF'
+      annotated-types==0.8.0
+      bacpypes3==0.1.1
+      certifi==2026.11.20
+      cffi==2.1.1
+      charset-normalizer==3.5.3
+      click==8.5.1
+      cython==3.3.2
+      helics==3.6.1
+      idna==3.21
+      ninja==1.13.2
+      numpy==2.5.5
+      packaging==26.4
+      pandas==3.1.2
+      pathspec==1.1.1
+      pycparser==3.12
+      pydantic==2.14.4
+      pydantic-core==2.50.5
+      python-dateutil==4.0.0
+      pyzmq==27.3.0
+      requests==2.34.2
+      scikit-build-core==1.1.2
+      setuptools==84.2.1
+      strip-hints==0.2.0
+      typing-extensions==4.16.0
+      typing-inspection==0.4.5
+      tzdata==2026.6
+      urllib3==2.8.1
+      windpowerlib==0.2.2
+      EOF
+      export PIP_CONSTRAINT=/tmp/constraints.txt
       /opt/otsim-venv/bin/pip install --no-cache-dir "helics==$HELICS_VERSION"
       /opt/otsim-venv/bin/pip install --no-cache-dir src/python
-      /opt/otsim-venv/bin/pip install --no-cache-dir "bacpypes3==0.0.110" "pydantic==2.11.7"
+      /opt/otsim-venv/bin/pip install --no-cache-dir "bacpypes3==0.1.1" "pydantic==2.14.4"
       # The pyzmq wheel bundles its own libzmq, which collides with the one HELICS
-      # bundles: the io module segfaults, the CPU module restarts it, and the retry
-      # fails with "duplicate federate name detected". Rebuild the same pyzmq
-      # version from source so it links the system libzmq5.
+      # bundles: the io module segfaults, and a lost io module does not come back (see
+      # the patch above). Rebuild the same pyzmq version from source so it links the
+      # system libzmq5.
       PYZMQ_VERSION=$(/opt/otsim-venv/bin/python -c 'import zmq; print(zmq.__version__)')
       /opt/otsim-venv/bin/pip install --no-cache-dir --force-reinstall --no-deps \
         --no-binary pyzmq "pyzmq==$PYZMQ_VERSION"
+      unset PIP_CONSTRAINT
+      rm -f /tmp/constraints.txt
       # (vmdb2 runs these scripts with sh, which is dash: no bash builtins.)
       for bundled in /opt/otsim-venv/lib/python3*/site-packages/pyzmq.libs; do
         if [ -e "$bundled" ]; then
@@ -117,6 +264,8 @@ spec:
           exit 1
         fi
       done
+      # helics first: both ask for libzmq.so.5, and libhelics needs symbols that only
+      # its own copy exports.
       /opt/otsim-venv/bin/python -c 'import helics, zmq; print(helics.helicsGetVersion(), zmq.zmq_version())'
       # The BACnet module's own imports, isolated the way the CPU module runs it.
       /opt/otsim-venv/bin/python -I -c 'import bacpypes3, pydantic, zmq.asyncio; print(bacpypes3.__version__)'
@@ -148,6 +297,10 @@ spec:
       ExecStart=/usr/local/bin/ot-sim-cpu-module /etc/ot-sim/config.xml
       Restart=always
       RestartSec=5
+      # Here the I/O module notes that it has joined a federation, which it cannot join
+      # again. A stop of the unit removes the note, and a restart keeps it.
+      RuntimeDirectory=ot-sim
+      RuntimeDirectoryPreserve=restart
       # Hardening. The modules bind Modbus on port 502, so CAP_NET_BIND_SERVICE
       # stays (BACnet's UDP 47808 needs none). ProtectSystem=full keeps /usr,
       # /boot, and /etc read-only but leaves /var and /opt writable for the
@@ -176,6 +329,59 @@ spec:
       EOF
       mkdir -p /etc/systemd/system/multi-user.target.wants /etc/ot-sim /usr/local/lib/cm-otsim
       ln -sf /etc/systemd/system/ot-sim.service /etc/systemd/system/multi-user.target.wants/ot-sim.service
+    INSTALL_SSHD_HARDENING: |
+      # ------------------------------------------------ sshd hardening -------------------------------------------------
+      # DESIGN.md 15.7. POSTBUILD_NO_ROOT_PASSWD (a phenix default, kept verbatim) turns
+      # on root SSH logins with an empty password. The firewalls do not see traffic
+      # inside a zone, so every host of the same VLAN could become root here with it.
+      # sshd keeps the first value it reads and noble's sshd_config includes
+      # sshd_config.d/ before anything else, so this drop-in wins over the lines the
+      # default edits. The passwordless root console (VNC and cc) stays for the white
+      # cell. This script is the same in every image that is not on the vendor path.
+      install -d -m 0755 /etc/ssh/sshd_config.d
+      grep -q '^Include /etc/ssh/sshd_config.d/\*.conf' /etc/ssh/sshd_config
+      cat > /etc/ssh/sshd_config.d/00-cm-hardening.conf <<'EOF'
+      PermitRootLogin no
+      PermitEmptyPasswords no
+      EOF
+      install -d -m 0755 /run/sshd
+      ssh-keygen -A
+      /usr/sbin/sshd -t
+    INSTALL_UPDATES: |
+      # --------------------------------------------- Ubuntu update pockets ---------------------------------------------
+      # The same script in every image config, and the first of script_order: it upgrades
+      # before another script edits a file that a package owns. debootstrap installs from
+      # one suite, the release pocket (April 2024), so add -updates and -security from the
+      # mirror that it wrote and upgrade from them. Each later apt-get in the build, the
+      # grub step of vmdb2 included, takes its packages from these pockets too.
+      export DEBIAN_FRONTEND=noninteractive
+      read -r kind mirror suite components < /etc/apt/sources.list
+      test "$kind" = deb
+      test "$suite" = "$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)"
+      test -n "$components"
+      cat > /etc/apt/sources.list.d/ubuntu.sources <<EOF
+      Types: deb
+      URIs: $mirror
+      Suites: $suite $suite-updates $suite-security
+      Components: $components
+      Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+      EOF
+      echo '# The Ubuntu sources are in /etc/apt/sources.list.d/ubuntu.sources' > /etc/apt/sources.list
+      apt-get update
+      # The kernel package depends on linux-firmware: 475 MB, and about 660 MB after an
+      # upgrade, for physical devices. A VM uses none of it, and this empty package of the
+      # update pocket takes its place.
+      apt-get install -y --no-install-recommends linux-firmware-minimal
+      apt-get dist-upgrade -y
+      # The upgrade puts the new kernel next to the one of the release pocket, and APT keeps
+      # the two newest kernels. Remove the old one, so that grub has one kernel to boot.
+      apt-get -o APT::Protect-Kernels=false autoremove --purge -y
+      test "$(find /boot -maxdepth 1 -name 'vmlinuz-*' | wc -l)" -eq 1
+      apt-get clean
+      # The grub step sees the disks of the build host. Without this, os-prober puts the
+      # host's system in the boot menu, and grub then shows that menu for 10 s at each boot.
+      install -d -m 0755 /etc/default/grub.d
+      echo GRUB_DISABLE_OS_PROBER=true > /etc/default/grub.d/90-cm-no-os-prober.cfg
     POSTBUILD_APT_CLEANUP: |
       # --------------------------------------------------- Cleanup ----------------------------------------------------
       apt clean || apt-get clean || echo "unable to clean apt cache"
@@ -193,6 +399,8 @@ spec:
       [Unit]
       Description=miniccc
       [Service]
+      User=root
+      Environment=HOME=/root
       ExecStart=/opt/minimega/bin/miniccc -v=false -serial /dev/virtio-ports/cc -logfile /var/log/miniccc.log
       [Install]
       WantedBy=multi-user.target
@@ -223,6 +431,9 @@ spec:
       EOF
       chmod +x /usr/local/bin/phenix-start.sh
       mkdir -p /etc/phenix/startup
+      # Ubuntu's grub waits 30 s after a boot that did not end well, which a VM reset looks like. Do not wait.
+      mkdir -p /etc/default/grub.d
+      echo 'GRUB_RECORDFAIL_TIMEOUT=0' > /etc/default/grub.d/phenix.cfg
     POSTBUILD_PHENIX_HOSTNAME: |
       # -------------------------------------------------- Hostname ----------------------------------------------------
       echo "phenix" > /etc/hostname

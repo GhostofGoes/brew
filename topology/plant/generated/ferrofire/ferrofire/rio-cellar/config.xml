@@ -225,7 +225,7 @@
           <address>30001</address>
           <tag>clock.sim_hours</tag>
           <min-value>0</min-value>
-          <max-value>6553.5</max-value>
+          <max-value>65535.0</max-value>
         </input-register>
         <input-register>
           <address>30002</address>

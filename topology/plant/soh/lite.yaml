@@ -1,0 +1,435 @@
+# The hand-written State of Health checks of the lite variant (DESIGN.md 15.4).
+# sync.py adds them to the block that plantgen writes
+# (plant/generated/lite/phenix/soh.yaml) and embeds the result in
+# phenix-configs/scenario-lite.yml. Edit this file, not the scenario. An entry that
+# plantgen writes too is an error here: it would outlive a change of plant.yaml.
+name: soh
+metadata:
+  testCustomReachability:
+  - src: corp-ws
+    dst: inet-traffic|IF0
+    proto: tcp
+    port: 25
+    wait: 5m
+  - src: corp-ws
+    dst: inet-traffic|IF0
+    proto: udp
+    port: 123
+    wait: 5m
+    udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+  - src: corp-ws
+    dst: inet-traffic|IF0
+    proto: udp
+    port: 53
+    wait: 5m
+    udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+  - src: scada-fuxa
+    dst: bas-rtu-taproom|IF0
+    proto: udp
+    port: 47808
+    wait: 5m
+    udpPacketBase64: gQoAEQEEAAUBDAwCAAu5GU0=
+  - src: scada-fuxa
+    dst: bas-coldroom|IF0
+    proto: udp
+    port: 47808
+    wait: 5m
+    udpPacketBase64: gQoAEQEEAAUBDAwCAAu6GU0=
+  - src: ot-svc
+    dst: bas-bbmd|IF0
+    proto: udp
+    port: 47808
+    wait: 5m
+    udpPacketBase64: gQIABA==
+  - src: bas-bbmd
+    dst: ot-svc|IF0
+    proto: udp
+    port: 47808
+    wait: 5m
+    udpPacketBase64: gQIABA==
+  - src: ews
+    dst: plc-cellar|IF0
+    proto: tcp
+    port: 502
+    wait: 5m
+  - src: ews
+    dst: plc-utilities|IF0
+    proto: tcp
+    port: 502
+    wait: 5m
+  - src: ews
+    dst: plc-power|IF0
+    proto: tcp
+    port: 502
+    wait: 5m
+  - src: ews
+    dst: plc-brewhouse|IF0
+    proto: tcp
+    port: 4840
+    wait: 5m
+  - src: ews
+    dst: plc-packaging|IF0
+    proto: tcp
+    port: 102
+    wait: 5m
+  - src: ews
+    dst: bas-rtu-taproom|IF0
+    proto: udp
+    port: 47808
+    wait: 5m
+    udpPacketBase64: gQoAEQEEAAUBDAwCAAu5GU0=
+  - src: ews
+    dst: bas-coldroom|IF0
+    proto: udp
+    port: 47808
+    wait: 5m
+    udpPacketBase64: gQoAEQEEAAUBDAwCAAu6GU0=
+  - src: ews
+    dst: bas-vent|IF0
+    proto: udp
+    port: 47808
+    wait: 5m
+    udpPacketBase64: gQoAEQEEAAUBDAwCAAu7GU0=
+  - src: hmi-brewhouse
+    dst: ot-svc|IF0
+    proto: tcp
+    port: 53
+    wait: 5m
+  - src: hmi-brewhouse
+    dst: ot-svc|IF0
+    proto: udp
+    port: 123
+    wait: 5m
+    udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+  - src: hmi-brewhouse
+    dst: ot-svc|IF0
+    proto: udp
+    port: 53
+    wait: 5m
+    udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+  - src: plc-cellar
+    dst: ot-svc|IF0
+    proto: tcp
+    port: 53
+    wait: 5m
+  - src: plc-cellar
+    dst: ot-svc|IF0
+    proto: udp
+    port: 123
+    wait: 5m
+    udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+  - src: plc-cellar
+    dst: ot-svc|IF0
+    proto: udp
+    port: 53
+    wait: 5m
+    udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+  - src: rtu-der
+    dst: ot-svc|IF0
+    proto: tcp
+    port: 53
+    wait: 5m
+  - src: rtu-der
+    dst: ot-svc|IF0
+    proto: udp
+    port: 123
+    wait: 5m
+    udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+  - src: rtu-der
+    dst: ot-svc|IF0
+    proto: udp
+    port: 53
+    wait: 5m
+    udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+  - src: bas-fuxa
+    dst: ot-svc|IF0
+    proto: tcp
+    port: 53
+    wait: 5m
+  - src: bas-fuxa
+    dst: ot-svc|IF0
+    proto: udp
+    port: 123
+    wait: 5m
+    udpPacketBase64: GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+  - src: bas-fuxa
+    dst: ot-svc|IF0
+    proto: udp
+    port: 53
+    wait: 5m
+    udpPacketBase64: TkMBAAABAAAAAAAABm90LXN2Yw5jaGVycnltb3VudGFpbgR0ZXN0AAABAAE=
+  hostServices:
+    ot-svc:
+    - chrony
+    - dnsmasq
+    - rsyslog
+    - cm-bbmd
+    bas-bbmd:
+    - chrony
+    - cm-bbmd
+    inet-traffic:
+    - chrony
+    - dnsmasq
+    - protonuke
+  hostListeners:
+    ot-svc:
+    - :123
+    - :514
+    - :47808
+    bas-bbmd:
+    - :47808
+    inet-traffic:
+    - :25
+    - :53
+    - :123
+  hostCustomTests:
+    corp-ws:
+    - name: blocked-ot-svc-53
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.30.13/53' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-ews-3389
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.30.12/3389' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-scada-fuxa-1881
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.30.10/1881' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-plc-cellar-502
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.10.12/502' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    utility-derms:
+    - name: blocked-ews-3389
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.30.12/3389' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-plc-cellar-502
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.10.12/502' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-rtu-der-22
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.15.10/22' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    hmi-brewhouse:
+    - name: blocked-plc-cellar-502
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.10.12/502' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-ews-3389
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.30.12/3389' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-historian-8086
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.30.11/8086' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    scada-fuxa:
+    - name: blocked-rio-cellar-502
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.12.10/502' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-plc-cellar-8443
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.10.12/8443' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    historian:
+    - name: blocked-plc-cellar-502
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.10.12/502' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-bas-fuxa-1881
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.30.10.10/1881' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    ews:
+    - name: blocked-hmi-brewhouse-22
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.20.10/22' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-rio-cellar-502
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.12.10/502' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    plc-cellar:
+    - name: blocked-scada-fuxa-1881
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.30.10/1881' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-historian-8086
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.30.11/8086' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    rtu-der:
+    - name: blocked-utility-derms-20000
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/192.0.2.10/20000' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-scada-fuxa-1881
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.30.10/1881' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    bas-fuxa:
+    - name: blocked-plc-cellar-502
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.10.12/502' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-ews-22
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.30.12/22' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    - name: blocked-scada-fuxa-1881
+      executor: bash
+      testScript: |
+        err=$(timeout 5 bash -c 'exec 3<>/dev/tcp/10.20.30.10/1881' 2>&1); rc=$?
+        if [ "$rc" -eq 124 ] || printf '%s' "$err" | grep -qiE 'unreachable|no route'; then
+          echo DROPPED
+        else
+          echo "ALLOWED rc=$rc $err"
+        fi
+      testStdout: DROPPED
+    ot-svc:
+    - name: plant-dns-zone
+      executor: bash
+      testScript: |
+        getent hosts scada-fuxa.cherrymountain.test
+      testStdout: 10.20.30.10
+    - name: chrony-serving
+      executor: bash
+      testScript: |
+        chronyc -n tracking | grep -E '^Leap status *: Normal'
+      testStdout: Normal

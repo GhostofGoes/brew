@@ -9,9 +9,9 @@
       "units": "h",
       "range": [
         0.0,
-        6553.0
+        65535.0
       ],
-      "scaling": 1,
+      "scaling": 0,
       "area": "CEL",
       "unit": "CLK",
       "source": "io",

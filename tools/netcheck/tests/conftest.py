@@ -11,6 +11,8 @@ from typing import Any
 import pytest
 import yaml
 
+from netcheck.model import read_yaml
+
 ROOT: Path = Path(__file__).resolve().parents[3]
 #: The topology directory, which holds the configs, the injects, and the workflows.
 TOPOLOGY: Path = ROOT / "topology"
@@ -40,7 +42,7 @@ Edit = Callable[[dict[str, Any]], None]
 
 def edit_yaml(path: Path, edit: Edit) -> None:
     """Load a YAML file, apply ``edit`` to the document, write it back."""
-    doc: dict[str, Any] = yaml.safe_load(path.read_text())
+    doc: dict[str, Any] = read_yaml(path)
     edit(doc)
     path.write_text(yaml.safe_dump(doc, sort_keys=False, width=1000))
 

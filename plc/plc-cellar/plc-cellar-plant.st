@@ -6,28 +6,30 @@
     - on/off glycol valve control with a 0.5 degF hysteresis half band on the
       side and cone zones (cooling only)
     - the spunding setpoint: 1 psig while the beer is fermenting, 12 psig once
-      the apparent extract falls below 5 degP (near terminal gravity), written
-      to the RIO as absolute pressure every scan
+      the apparent extract falls below 5 degP (near terminal gravity) and until
+      it is back at 5.2, written to the RIO as absolute pressure every scan
     - the fermentation profile (FermentProfile): while CEL.PROFILE.HSnn.AUTO is
       set, the program writes both temperature setpoints for the beer's stage,
       66 degF fermenting, 70 degF for the diacetyl rest, 34 degF for the crash
       (CEL.PROFILE.TC01 to TC03, the operator's), and shows the stage in
       KSnn.STAGE. The rest lasts KC01 minutes: 180, which is 144 h of
       fermentation on the range's 48x clock. With AUTO clear the setpoints are
-      the operator's. A crash raises the fermenter's temperature deviation
-      alarms until the beer is cold.
+      the operator's. The setpoint leads the beer down during a crash, so a
+      deviation alarm in a crash is a real fault.
   Per bright tank BBT-201 and BBT-202:
     - jacket glycol valve on/off control
     - the equilibrium head pressure for the carbonation target at the
       temperature setpoint (Zahm-Nagel fit, sea-level gauge plus 14.7 psi =
       absolute; the setpoint, not the measured temperature, so the limit does
       not swing with the glycol hysteresis), and carbonation-stone flow
-      proportional to the shortfall in dissolved CO2, closed while the head is
-      more than HEAD_MARGIN above that pressure or at HEAD_MAX (0.5 psi under
-      the 26.1 psia high-pressure alarm), so neither that alarm nor the 15 psig
-      relief valve trips in normal running. A target whose equilibrium is above
-      HEAD_MAX - HEAD_MARGIN cannot be reached, so AT01.SP is clamped to the
-      most that can (VOL_MAX, solved from the same fit), and the HMI shows it.
+      proportional to the shortfall in dissolved CO2, limited by the head: it
+      closes over the last HEAD_BAND below HEAD_MARGIN above that pressure, or
+      below HEAD_MAX (0.5 psi under the 26.1 psia high-pressure alarm), so
+      neither that alarm nor the 15 psig relief valve trips in normal running.
+      A target whose equilibrium is above HEAD_MAX - HEAD_MARGIN cannot be
+      reached: the program works to the most that can (VOL_MAX, solved from the
+      same fit) and leaves the operator's AT01.SP as it is, so the target stands
+      again when the setpoint is colder.
     - BBT-202 feeds the bottling line: its outlet opens while it holds beer
   Shared equipment:
     - the cellar CO2 life-safety interlock (DESIGN.md 6.7): CEL.SYS.XS01.CO2_OK
@@ -37,14 +39,33 @@
       purge (holding a dry-hop sequence in its purge step). No supervisory host
       takes part. The relay reads open until the building federate first
       reports it, so carbonation starts inhibited.
-    - the dry-hop sequence on an operator request: CO2 purge, then dose
+    - the dry-hop sequence on an operator request: CO2 purge, then dose, into the
+      fermenter that the operator selected (CEL.DHS.XC01.SEL). A request that no
+      vessel can take is refused, and CEL.DHS.KS01.WHY says why
+    - the knockout inlets (DESIGN.md 6.6 #15): the inlet of the fermenter that the
+      batch engine or the operator selected (CEL.KO.XC01.SEL) opens while that
+      vessel is ready for wort (CEL.KO.XSnn.READY)
+    - the transfer permissive (DESIGN.md 6.6 #14): a relay in series with the
+      pump's starter (CEL.ROUTE.XY01.CMD), on for a complete route with nobody and
+      no CIP line on either vessel, and a high alarm when the pump runs without it
     - the transfer and CIP peer status bits that plc-utilities reads
-    - confined-space entry (29 CFR 1910.146, DESIGN.md 6.3): a vessel's entry
-      permit bit locks out its glycol valves, the bright tanks' carbonation
-      stone and outlet, and (through plc-utilities) its CIP circuit, vents a
+    - confined-space entry (29 CFR 1910.146, DESIGN.md 6.8): a vessel's entry
+      permit bit locks out its glycol valves, a fermenter's knockout inlet, the
+      bright tanks' carbonation stone and outlet, transfers over the vessel, and
+      (through plc-utilities) its CIP circuit, vents a
       fermenter's head through its spunding valve, holds the dry-hop doser
       while any fermenter is entered, and latches a critical alarm when a
-      locked-out output is found written between scans
+      locked-out output is found written between scans, or when the transfer pump
+      runs on the vessel all the same. The permits and the
+      latched alarms are retained: a restart of the PLC does not end an entry.
+      A permit is never refused, whatever the vessel reads: a lockout only shuts
+      things off, and a failed transmitter must not stand in its way. So LOCKED
+      does not say that the vessel is empty or vented
+    - the CIP permit of each vessel (XS1n.CIP_OK), on while the vessel is empty
+      (VesselEmpty: no liquid by its own instrument, and a head open to the room),
+      not in entry, and with its knockout inlet shut: caustic never goes into beer,
+      nor into a closed vessel full of CO2, which it absorbs until the tank
+      collapses
   Alarms (every bit in alarms.json for this PLC) are generated by
   plc/common/plcbuild.py at the ALARMS marker, with their deadbands and delays.
 
@@ -70,8 +91,39 @@ FUNCTION_BLOCK GlycolZone
   END_IF;
 END_FUNCTION_BLOCK
 
+(* The spunding setpoint of one fermenter: HIGH_SP once the beer is under
+   TERMINAL, LOW_SP again at TERMINAL + BAND. The band is wider than the density
+   meter's noise, so beer that passes TERMINAL slowly moves the valve once. A
+   meter that has not been read yet reads 0, which gives HIGH_SP: the tank keeps
+   its gas, and the relief valve is the limit (DESIGN.md 6.3). *)
+FUNCTION_BLOCK Spunding
+  VAR_INPUT
+    EXTRACT : UINT;            (* apparent extract, degP x 100 *)
+    TERMINAL : UINT;
+    LOW_SP : UINT;             (* psia x 100 *)
+    HIGH_SP : UINT;
+    BAND : UINT := 20;         (* 0.2 degP *)
+  END_VAR
+  VAR_OUTPUT
+    SP : UINT;
+  END_VAR
+  VAR
+    near_end : BOOL;
+  END_VAR
+  near_end := EXTRACT < TERMINAL OR (near_end AND EXTRACT < TERMINAL + BAND);
+  IF near_end THEN
+    SP := HIGH_SP;
+  ELSE
+    SP := LOW_SP;
+  END_IF;
+END_FUNCTION_BLOCK
+
 (* Carbonation for one bright tank. *)
 FUNCTION_BLOCK Carbonation
+  VAR CONSTANT
+    HEAD_FILTER : REAL := 0.01;
+    VOL_BAND : REAL := 0.05;
+  END_VAR
   VAR_INPUT
     TEMP_SP : UINT;            (* temperature setpoint, degF x 100 *)
     VOL_SP : UINT;             (* target, vol x 100 *)
@@ -80,6 +132,7 @@ FUNCTION_BLOCK Carbonation
     INHIBIT : BOOL;            (* cellar CO2 interlock *)
     HEAD_MARGIN : UINT := 50;  (* stone closes 0.5 psi above equilibrium, psi x 100 *)
     HEAD_MAX : UINT := 2560;   (* and never above 25.6 psia, psia x 100 *)
+    HEAD_BAND : UINT := 100;   (* the stone closes in proportion over the last 1.0 psi, psi x 100 *)
   END_VAR
   VAR_OUTPUT
     PSIA_SP : UINT;            (* equilibrium head pressure, psia x 100 *)
@@ -91,6 +144,10 @@ FUNCTION_BLOCK Carbonation
     vol : REAL;
     psig_sea_level : REAL;
     shortfall : REAL;
+    head : REAL;               (* head pressure without the transmitter's noise, psia x 100 *)
+    head_room : REAL;          (* what is left to the head limit, psi x 100 *)
+    at_limit : BOOL;
+    at_target : BOOL;
     qa : REAL;
     qb : REAL;
     qc : REAL;
@@ -108,12 +165,27 @@ FUNCTION_BLOCK Carbonation
   psig_sea_level := -16.6999 - 0.0101059 * temp_f + 0.00116512 * temp_f * temp_f
     + 0.173354 * temp_f * vol + 4.24267 * vol - 0.0684226 * vol * vol;
   PSIA_SP := REAL_TO_UINT(LIMIT(0.0, (psig_sea_level + 14.7) * 100.0, 4000.0));
-  (* 100 % at 0.5 vol or more short of the target, closed at the target. *)
+  (* The head limit closes the valve in proportion, so that the stone settles at the
+     flow the beer absorbs: a limit alone moved it between 0 and 100 % every few
+     seconds. Beer that is nearly done absorbs less than the valve can pass, so a
+     stone that closed at the limit opens again a tenth of the band under it.
+     (HEAD_FILTER: a 10 s time constant at the 100 ms scan.) *)
+  IF INHIBIT OR head <= 0.0 THEN
+    head := UINT_TO_REAL(PSIA_PV);
+  ELSE
+    head := head + HEAD_FILTER * (UINT_TO_REAL(PSIA_PV) - head);
+  END_IF;
+  head_room := UINT_TO_REAL(MIN(PSIA_SP + HEAD_MARGIN, HEAD_MAX)) - head;
+  at_limit := head_room <= 0.0 OR (at_limit AND head_room < UINT_TO_REAL(HEAD_BAND) / 10.0);
+  (* 100 % at 0.5 vol or more short of the target, closed at the target and until the
+     beer is VOL_BAND short of it again: finished beer loses a little all the time. *)
   shortfall := vol - UINT_TO_REAL(VOL_PV) / 100.0;
-  IF INHIBIT OR shortfall <= 0.0 OR PSIA_PV >= MIN(PSIA_SP + HEAD_MARGIN, HEAD_MAX) THEN
+  at_target := shortfall <= 0.0 OR (at_target AND shortfall < VOL_BAND);
+  IF INHIBIT OR at_limit OR at_target THEN
     VALVE := 0;
   ELSE
-    VALVE := REAL_TO_UINT(LIMIT(0.0, shortfall * 2000.0, 1000.0));
+    VALVE := REAL_TO_UINT(LIMIT(0.0,
+      MIN(shortfall * 2000.0, head_room / UINT_TO_REAL(HEAD_BAND) * 1000.0), 1000.0));
   END_IF;
 END_FUNCTION_BLOCK
 
@@ -123,10 +195,12 @@ END_FUNCTION_BLOCK
    fermenting, and beer under it rests warm for REST_MIN minutes (counted in
    scans) and is then crashed. A reading must hold for SETTLE_MS before it ends
    a stage: a meter that drops out for a scan or a few seconds has not emptied
-   the vessel or finished the fermentation, and the stage it would end is one
-   the program cannot get back to. Beer the program has not followed from its
-   fill (after a start of the PLC) is taken as crashed when it is already cold,
-   and as starting its rest otherwise.
+   the vessel or finished the fermentation. Beer that rests or is crashed goes
+   back to fermenting when it reads REFILL or more for as long: a second brew has
+   gone in on top of it. REFILL is well above TERMINAL, so the meter's noise there
+   does not restart a rest. Beer the program has not followed from its fill (after
+   a start of the PLC or of the remote I/O) is taken as crashed when it is already
+   cold, and as starting its rest otherwise.
 
    The setpoint is one the vessel can follow, so that the deviation alarm means
    a fault and not a stage:
@@ -154,6 +228,7 @@ FUNCTION_BLOCK FermentProfile
     SCAN_MS : UDINT;           (* the task interval, ms *)
     EMPTY : UINT := 50;        (* under 0.5 degP the vessel is empty *)
     TERMINAL : UINT := 500;    (* under 5 degP the beer is near terminal gravity *)
+    REFILL : UINT := 700;      (* 7 degP or more in finished beer is new wort *)
     COLD : UINT := 6000;       (* under 60 degF the beer has been crashed *)
     SETTLE_MS : UDINT := 60000;  (* a reading ends a stage once it has held this long *)
     LEAD : UINT := 100;        (* on the way up the setpoint leads the beer by 1 degF *)
@@ -171,6 +246,7 @@ FUNCTION_BLOCK FermentProfile
     rest_ms : UDINT;           (* time in the rest so far *)
     empty_ms : UDINT;          (* how long the meter has read no extract *)
     terminal_ms : UDINT;       (* how long it has read under TERMINAL *)
+    refill_ms : UDINT;         (* how long it has read REFILL or more *)
     last_stage : UINT := 99;   (* the stage of the scan before; 99 before the first *)
     sp_now : REAL := 0.0;      (* the setpoint, degF x 100, between scans *)
     lead_sp : REAL;
@@ -187,10 +263,17 @@ FUNCTION_BLOCK FermentProfile
   ELSE
     terminal_ms := 0;
   END_IF;
+  IF EXTRACT >= REFILL THEN
+    refill_ms := MIN(refill_ms + SCAN_MS, SETTLE_MS);
+  ELSE
+    refill_ms := 0;
+  END_IF;
   IF EXTRACT < EMPTY THEN
     (* Until the reading has held, the stage stays as it is (and a rest's clock
-       waits): this may be the meter, not the vessel. *)
-    IF empty_ms >= SETTLE_MS THEN
+       waits): this may be the meter, not the vessel. With the probe at 0 too the
+       remote I/O has not been read: it restarted, and what it reads next is beer
+       that the program has not followed (DESIGN.md 15.9). *)
+    IF empty_ms >= SETTLE_MS OR TEMP = 0 THEN
       STAGE := 0;
     END_IF;
   ELSIF STAGE = 0 THEN
@@ -207,6 +290,8 @@ FUNCTION_BLOCK FermentProfile
       STAGE := 2;
       rest_ms := 0;
     END_IF;
+  ELSIF refill_ms >= SETTLE_MS THEN
+    STAGE := 1;
   ELSIF STAGE = 2 THEN
     IF rest_ms >= UINT_TO_UDINT(REST_MIN) * 60000 THEN
       STAGE := 3;
@@ -249,6 +334,77 @@ FUNCTION_BLOCK FermentProfile
   SP := REAL_TO_UINT(LIMIT(UINT_TO_REAL(SP_MIN), sp_now, UINT_TO_REAL(SP_MAX)));
 END_FUNCTION_BLOCK
 
+(* A vessel is empty when two instruments say so, and have for SETTLE_MS: the one
+   that sees the liquid reads none (a fermenter's density meter, a bright tank's
+   level transmitter), and the head is at the room's pressure. A vessel with beer in
+   it has at least 1 psig over it, from the first hours after its fill to its
+   last barrel, so a meter that failed at 0 does not make it empty; the crew opens a
+   vessel when they drain it. The rule is the same for both kinds of vessel. A head
+   under NO_READING is no vessel: the remote I/O was not read yet, or it restarted,
+   and then every input is 0 (DESIGN.md 15.9). *)
+FUNCTION_BLOCK VesselEmpty
+  VAR_INPUT
+    CONTENT : UINT;            (* what the liquid's instrument reads *)
+    NONE : UINT;               (* it reads no liquid at this or less *)
+    HEAD : UINT;               (* head pressure, psia x 100 *)
+    SCAN_MS : UDINT;           (* the task interval, ms *)
+    VENTED : UINT := 1270;     (* 12.7 psia: over the highest barometer, under 1 psig *)
+    NO_READING : UINT := 500;  (* 5 psia *)
+    SETTLE_MS : UDINT := 60000;
+  END_VAR
+  VAR_OUTPUT
+    EMPTY : BOOL;
+  END_VAR
+  VAR
+    held_ms : UDINT;           (* how long both have said so *)
+  END_VAR
+  IF CONTENT <= NONE AND HEAD > NO_READING AND HEAD <= VENTED THEN
+    held_ms := MIN(held_ms + SCAN_MS, SETTLE_MS);
+  ELSE
+    held_ms := 0;
+  END_IF;
+  EMPTY := held_ms >= SETTLE_MS;
+END_FUNCTION_BLOCK
+
+(* The knockout inlet of one fermenter. READY says that the vessel may take wort:
+   cleaned, the CIP line off it, nobody in it, and either empty or still fermenting,
+   for the second brew of a brew day. The inlet opens when the vessel is selected and
+   ready. Once it is open, only the first three conditions or the end of the
+   selection shut it: a density meter that fails in the middle of a knockout must not
+   leave half a brew in the kettle. *)
+FUNCTION_BLOCK KnockoutInlet
+  VAR_INPUT
+    SELECTED : BOOL;
+    LOCKED : BOOL;             (* an entry permit is out *)
+    LINE_CLEAR : BOOL;         (* the CIP line is off the vessel *)
+    CLEANED : BOOL;            (* the crew's key at the vessel *)
+    EMPTY : BOOL;
+    STAGE : UINT;              (* of the fermentation profile *)
+  END_VAR
+  VAR_OUTPUT
+    READY : BOOL;
+    VALVE : BOOL;
+    WHY : UINT;                (* CEL.KO.KS01.WHY while the vessel is selected *)
+  END_VAR
+  VAR
+    may : BOOL;
+  END_VAR
+  may := NOT LOCKED AND LINE_CLEAR AND CLEANED;
+  READY := may AND (EMPTY OR STAGE = 1);
+  VALVE := SELECTED AND may AND (READY OR VALVE);
+  IF VALVE THEN
+    WHY := 2;
+  ELSIF LOCKED THEN
+    WHY := 3;
+  ELSIF NOT LINE_CLEAR THEN
+    WHY := 4;
+  ELSIF NOT CLEANED THEN
+    WHY := 5;
+  ELSE
+    WHY := 6;
+  END_IF;
+END_FUNCTION_BLOCK
+
 PROGRAM plc_cellar
   (* LOCATED_VARS: plcbuild.py splices the located variables and alarm instances here. *)
 
@@ -260,10 +416,13 @@ PROGRAM plc_cellar
     SPUND_LOW_PSIG : UINT := 100;     (* 1 psig while fermenting *)
     SPUND_HIGH_PSIG : UINT := 1200;   (* 12 psig near terminal gravity *)
     TERMINAL_PLATO : UINT := 500;     (* 5 degP *)
-    BBT_FEED_MIN_LEVEL : UINT := 50;  (* 5 % *)
+    BBT_FEED_MIN_LEVEL : UINT := 50;  (* 5 %: the outlet shuts, with beer left in the tank *)
+    NO_LEVEL : UINT := 5;             (* 0.5 %: the tank is drained *)
+    NO_EXTRACT : UINT := 49;          (* under 0.5 degP the density meter sees no beer *)
     CO2_RELEASE_DELAY : TIME := T#60s;  (* relay must be healthy this long *)
-    DH_PURGE_TIME : TIME := T#30s;      (* hop-port CO2 purge before a dose *)
-    DH_DOSE_TIME : TIME := T#60s;       (* dose valve open *)
+    DH_PURGE_TIME : TIME := T#3m;       (* hop-port CO2 purge before a dose: a doser's manual *)
+    DH_DOSE_MS : UDINT := 60000;        (* dose valve open, 60 s in all *)
+    PUMP_STOP_TIME : TIME := T#5s;      (* the pump has stopped this long after its permissive *)
     SCAN_MS : UDINT := 100;           (* the task interval plcbuild.py sets (T#100ms) *)
     REST_MIN_MAX : UINT := 6000;      (* 100 h *)
   END_VAR
@@ -282,6 +441,10 @@ PROGRAM plc_cellar
     fv102_profile : FermentProfile;
     fv103_profile : FermentProfile;
     fv104_profile : FermentProfile;
+    fv101_spund : Spunding;
+    fv102_spund : Spunding;
+    fv103_spund : Spunding;
+    fv104_spund : Spunding;
     bbt201_zone : GlycolZone;
     bbt202_zone : GlycolZone;
     bbt201_carb : Carbonation;
@@ -290,8 +453,46 @@ PROGRAM plc_cellar
     transfer_active : BOOL;
     dh_step : INT := 0;
     dh_purge : TON;
-    dh_dose : TON;
+    dose_ms : UDINT;           (* how long this dose's valve has been open *)
+    dh_fv : UINT;              (* the fermenter this dose goes to, 1 to 4 *)
+    dh_locked : BOOL;          (* what holds or refuses a dose to it *)
+    dh_clear : BOOL;
+    dh_stage : UINT;
+    dh_hold : BOOL;
     fv_entry : BOOL;
+    fv101_empty : VesselEmpty;
+    fv102_empty : VesselEmpty;
+    fv103_empty : VesselEmpty;
+    fv104_empty : VesselEmpty;
+    bbt201_empty : VesselEmpty;
+    bbt202_empty : VesselEmpty;
+    fv101_inlet : KnockoutInlet;
+    fv102_inlet : KnockoutInlet;
+    fv103_inlet : KnockoutInlet;
+    fv104_inlet : KnockoutInlet;
+    inlet_open : BOOL;         (* the selected inlet's limit switch *)
+    sources : UINT;            (* transfer panel ports connected, from and to *)
+    targets : UINT;
+    route_locked : BOOL;       (* a vessel on the route is in entry *)
+    route_clear : BOOL;        (* the CIP line is on no vessel of the route *)
+    unpermitted : TON;         (* the transfer pump runs without its permissive *)
+  END_VAR
+
+  (* State that a restart of the PLC must not lose. The runtime keeps it when the
+     program ZIP has a retain.conf (DESIGN.md 12.1); a new program starts clear. *)
+  VAR RETAIN
+    kept_entry01 : BOOL;       (* the entry permits, HSnn.ENTRY *)
+    kept_entry02 : BOOL;
+    kept_entry03 : BOOL;
+    kept_entry04 : BOOL;
+    kept_entry05 : BOOL;
+    kept_entry06 : BOOL;
+    violated01 : BOOL;         (* the entry-violation latches behind XAnn *)
+    violated02 : BOOL;
+    violated03 : BOOL;
+    violated04 : BOOL;
+    violated05 : BOOL;
+    violated06 : BOOL;
   END_VAR
 
   (* First scan: default setpoints for the staggered initial state (DESIGN.md 9.4). *)
@@ -317,6 +518,18 @@ PROGRAM plc_cellar
     CEL_PROFILE_HS02_AUTO := TRUE;
     CEL_PROFILE_HS03_AUTO := TRUE;
     CEL_PROFILE_HS04_AUTO := TRUE;
+    (* The permits in force before the restart; an entered fermenter's spunding
+       setpoint starts where the lockout holds it, so the start is no violation. *)
+    CEL_ENTRY_HS01_ENTRY := kept_entry01;
+    CEL_ENTRY_HS02_ENTRY := kept_entry02;
+    CEL_ENTRY_HS03_ENTRY := kept_entry03;
+    CEL_ENTRY_HS04_ENTRY := kept_entry04;
+    CEL_ENTRY_HS05_ENTRY := kept_entry05;
+    CEL_ENTRY_HS06_ENTRY := kept_entry06;
+    CEL_FV101_PCV01_SP := AMBIENT_PSIA;
+    CEL_FV102_PCV01_SP := AMBIENT_PSIA;
+    CEL_FV103_PCV01_SP := AMBIENT_PSIA;
+    CEL_FV104_PCV01_SP := AMBIENT_PSIA;
     started := TRUE;
   END_IF;
 
@@ -372,36 +585,81 @@ PROGRAM plc_cellar
   END_IF;
 
 
-  (* ---- confined-space entry (29 CFR 1910.146, DESIGN.md 6.3) ------------------ *)
+  (* ---- confined-space entry (29 CFR 1910.146, DESIGN.md 6.8) ------------------ *)
   (* The entry supervisor sets HSnn.ENTRY when the permit is issued. The program
      leaves every locked-out output off at the end of a scan, so a locked output
      that is on at the top of this one was written in between (an HMI, the EWS,
      or an attacker on the PLC's Modbus server): XAnn latches until the entry
-     ends. *)
-  CEL_ENTRY_XA01_PV := CEL_ENTRY_XS01_LOCKED
-    AND (CEL_ENTRY_XA01_PV OR CEL_FV101_TV01_CMD OR CEL_FV101_TV02_CMD);
-  CEL_ENTRY_XA02_PV := CEL_ENTRY_XS02_LOCKED
-    AND (CEL_ENTRY_XA02_PV OR CEL_FV102_TV01_CMD OR CEL_FV102_TV02_CMD);
-  CEL_ENTRY_XA03_PV := CEL_ENTRY_XS03_LOCKED
-    AND (CEL_ENTRY_XA03_PV OR CEL_FV103_TV01_CMD OR CEL_FV103_TV02_CMD);
-  CEL_ENTRY_XA04_PV := CEL_ENTRY_XS04_LOCKED
-    AND (CEL_ENTRY_XA04_PV OR CEL_FV104_TV01_CMD OR CEL_FV104_TV02_CMD);
-  CEL_ENTRY_XA05_PV := CEL_ENTRY_XS05_LOCKED
-    AND (CEL_ENTRY_XA05_PV OR CEL_BBT201_TV01_CMD OR CEL_BBT201_XV01_CMD OR CEL_BBT201_FCV01_OUT > 0);
-  CEL_ENTRY_XA06_PV := CEL_ENTRY_XS06_LOCKED
-    AND (CEL_ENTRY_XA06_PV OR CEL_BBT202_TV01_CMD OR CEL_BBT202_XV01_CMD OR CEL_BBT202_FCV01_OUT > 0);
+     ends. A fermenter's locked-out outputs are its glycol valves, its spunding
+     setpoint, its knockout inlet, and the hop doser, whose own valves belong to no
+     vessel: a write to them alarms every fermenter in entry. The transfer pump is
+     run by hand, so what counts there is that it runs without its permissive on a
+     route over the vessel. *)
+  violated01 := kept_entry01
+    AND (violated01 OR CEL_FV101_TV01_CMD OR CEL_FV101_TV02_CMD
+      OR CEL_FV101_PCV01_SP <> AMBIENT_PSIA OR CEL_DH_XV01_CMD OR CEL_DH_XV02_CMD
+      OR CEL_KO_XV01_CMD OR CEL_DHS_XV01_CMD OR (unpermitted.Q AND CEL_ROUTE_ZS01_PV));
+  CEL_ENTRY_XA01_PV := violated01;
+  violated02 := kept_entry02
+    AND (violated02 OR CEL_FV102_TV01_CMD OR CEL_FV102_TV02_CMD
+      OR CEL_FV102_PCV01_SP <> AMBIENT_PSIA OR CEL_DH_XV01_CMD OR CEL_DH_XV02_CMD
+      OR CEL_KO_XV02_CMD OR CEL_DHS_XV02_CMD OR (unpermitted.Q AND CEL_ROUTE_ZS02_PV));
+  CEL_ENTRY_XA02_PV := violated02;
+  violated03 := kept_entry03
+    AND (violated03 OR CEL_FV103_TV01_CMD OR CEL_FV103_TV02_CMD
+      OR CEL_FV103_PCV01_SP <> AMBIENT_PSIA OR CEL_DH_XV01_CMD OR CEL_DH_XV02_CMD
+      OR CEL_KO_XV03_CMD OR CEL_DHS_XV03_CMD OR (unpermitted.Q AND CEL_ROUTE_ZS03_PV));
+  CEL_ENTRY_XA03_PV := violated03;
+  violated04 := kept_entry04
+    AND (violated04 OR CEL_FV104_TV01_CMD OR CEL_FV104_TV02_CMD
+      OR CEL_FV104_PCV01_SP <> AMBIENT_PSIA OR CEL_DH_XV01_CMD OR CEL_DH_XV02_CMD
+      OR CEL_KO_XV04_CMD OR CEL_DHS_XV04_CMD OR (unpermitted.Q AND CEL_ROUTE_ZS04_PV));
+  CEL_ENTRY_XA04_PV := violated04;
+  violated05 := kept_entry05
+    AND (violated05 OR CEL_BBT201_TV01_CMD OR CEL_BBT201_XV01_CMD OR CEL_BBT201_FCV01_OUT > 0
+      OR (unpermitted.Q AND (CEL_ROUTE_ZS05_PV OR CEL_ROUTE_ZS06_PV)));
+  CEL_ENTRY_XA05_PV := violated05;
+  violated06 := kept_entry06
+    AND (violated06 OR CEL_BBT202_TV01_CMD OR CEL_BBT202_XV01_CMD OR CEL_BBT202_FCV01_OUT > 0
+      OR (unpermitted.Q AND CEL_ROUTE_ZS07_PV));
+  CEL_ENTRY_XA06_PV := violated06;
+  (* Which vessels are empty, for the CIP permit and the knockout inlets. *)
+  fv101_empty(CONTENT := CEL_FV101_DT01_PV, NONE := NO_EXTRACT,
+    HEAD := CEL_FV101_PT01_PV, SCAN_MS := SCAN_MS);
+  CEL_VSL_XS01_EMPTY := fv101_empty.EMPTY;
+  fv102_empty(CONTENT := CEL_FV102_DT01_PV, NONE := NO_EXTRACT,
+    HEAD := CEL_FV102_PT01_PV, SCAN_MS := SCAN_MS);
+  CEL_VSL_XS02_EMPTY := fv102_empty.EMPTY;
+  fv103_empty(CONTENT := CEL_FV103_DT01_PV, NONE := NO_EXTRACT,
+    HEAD := CEL_FV103_PT01_PV, SCAN_MS := SCAN_MS);
+  CEL_VSL_XS03_EMPTY := fv103_empty.EMPTY;
+  fv104_empty(CONTENT := CEL_FV104_DT01_PV, NONE := NO_EXTRACT,
+    HEAD := CEL_FV104_PT01_PV, SCAN_MS := SCAN_MS);
+  CEL_VSL_XS04_EMPTY := fv104_empty.EMPTY;
+  bbt201_empty(CONTENT := CEL_BBT201_LT01_PV, NONE := NO_LEVEL,
+    HEAD := CEL_BBT201_PT01_PV, SCAN_MS := SCAN_MS);
+  CEL_VSL_XS05_EMPTY := bbt201_empty.EMPTY;
+  bbt202_empty(CONTENT := CEL_BBT202_LT01_PV, NONE := NO_LEVEL,
+    HEAD := CEL_BBT202_PT01_PV, SCAN_MS := SCAN_MS);
+  CEL_VSL_XS06_EMPTY := bbt202_empty.EMPTY;
   CEL_ENTRY_XS01_LOCKED := CEL_ENTRY_HS01_ENTRY;
-  CEL_ENTRY_XS11_CIP_OK := NOT CEL_ENTRY_XS01_LOCKED;
+  kept_entry01 := CEL_ENTRY_HS01_ENTRY;
+  CEL_ENTRY_XS11_CIP_OK := CEL_VSL_XS01_EMPTY AND NOT CEL_ENTRY_XS01_LOCKED AND NOT CEL_KO_ZSO01_PV;
   CEL_ENTRY_XS02_LOCKED := CEL_ENTRY_HS02_ENTRY;
-  CEL_ENTRY_XS12_CIP_OK := NOT CEL_ENTRY_XS02_LOCKED;
+  kept_entry02 := CEL_ENTRY_HS02_ENTRY;
+  CEL_ENTRY_XS12_CIP_OK := CEL_VSL_XS02_EMPTY AND NOT CEL_ENTRY_XS02_LOCKED AND NOT CEL_KO_ZSO02_PV;
   CEL_ENTRY_XS03_LOCKED := CEL_ENTRY_HS03_ENTRY;
-  CEL_ENTRY_XS13_CIP_OK := NOT CEL_ENTRY_XS03_LOCKED;
+  kept_entry03 := CEL_ENTRY_HS03_ENTRY;
+  CEL_ENTRY_XS13_CIP_OK := CEL_VSL_XS03_EMPTY AND NOT CEL_ENTRY_XS03_LOCKED AND NOT CEL_KO_ZSO03_PV;
   CEL_ENTRY_XS04_LOCKED := CEL_ENTRY_HS04_ENTRY;
-  CEL_ENTRY_XS14_CIP_OK := NOT CEL_ENTRY_XS04_LOCKED;
+  kept_entry04 := CEL_ENTRY_HS04_ENTRY;
+  CEL_ENTRY_XS14_CIP_OK := CEL_VSL_XS04_EMPTY AND NOT CEL_ENTRY_XS04_LOCKED AND NOT CEL_KO_ZSO04_PV;
   CEL_ENTRY_XS05_LOCKED := CEL_ENTRY_HS05_ENTRY;
-  CEL_ENTRY_XS15_CIP_OK := NOT CEL_ENTRY_XS05_LOCKED;
+  kept_entry05 := CEL_ENTRY_HS05_ENTRY;
+  CEL_ENTRY_XS15_CIP_OK := CEL_VSL_XS05_EMPTY AND NOT CEL_ENTRY_XS05_LOCKED;
   CEL_ENTRY_XS06_LOCKED := CEL_ENTRY_HS06_ENTRY;
-  CEL_ENTRY_XS16_CIP_OK := NOT CEL_ENTRY_XS06_LOCKED;
+  kept_entry06 := CEL_ENTRY_HS06_ENTRY;
+  CEL_ENTRY_XS16_CIP_OK := CEL_VSL_XS06_EMPTY AND NOT CEL_ENTRY_XS06_LOCKED;
   fv_entry := CEL_ENTRY_XS01_LOCKED OR CEL_ENTRY_XS02_LOCKED
     OR CEL_ENTRY_XS03_LOCKED OR CEL_ENTRY_XS04_LOCKED;
 
@@ -416,41 +674,33 @@ PROGRAM plc_cellar
   CEL_FV101_TV01_CMD := fv101_side.VALVE;
   fv101_cone(PV := CEL_FV101_TT02_PV, SP := CEL_FV101_TT02_SP);
   CEL_FV101_TV02_CMD := fv101_cone.VALVE;
-  IF CEL_FV101_DT01_PV < TERMINAL_PLATO THEN
-    CEL_FV101_PCV01_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA;
-  ELSE
-    CEL_FV101_PCV01_SP := SPUND_LOW_PSIG + AMBIENT_PSIA;
-  END_IF;
+  fv101_spund(EXTRACT := CEL_FV101_DT01_PV, TERMINAL := TERMINAL_PLATO,
+    LOW_SP := SPUND_LOW_PSIG + AMBIENT_PSIA, HIGH_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA);
+  CEL_FV101_PCV01_SP := fv101_spund.SP;
 
   fv102_side(PV := CEL_FV102_TT01_PV, SP := CEL_FV102_TT01_SP);
   CEL_FV102_TV01_CMD := fv102_side.VALVE;
   fv102_cone(PV := CEL_FV102_TT02_PV, SP := CEL_FV102_TT02_SP);
   CEL_FV102_TV02_CMD := fv102_cone.VALVE;
-  IF CEL_FV102_DT01_PV < TERMINAL_PLATO THEN
-    CEL_FV102_PCV01_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA;
-  ELSE
-    CEL_FV102_PCV01_SP := SPUND_LOW_PSIG + AMBIENT_PSIA;
-  END_IF;
+  fv102_spund(EXTRACT := CEL_FV102_DT01_PV, TERMINAL := TERMINAL_PLATO,
+    LOW_SP := SPUND_LOW_PSIG + AMBIENT_PSIA, HIGH_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA);
+  CEL_FV102_PCV01_SP := fv102_spund.SP;
 
   fv103_side(PV := CEL_FV103_TT01_PV, SP := CEL_FV103_TT01_SP);
   CEL_FV103_TV01_CMD := fv103_side.VALVE;
   fv103_cone(PV := CEL_FV103_TT02_PV, SP := CEL_FV103_TT02_SP);
   CEL_FV103_TV02_CMD := fv103_cone.VALVE;
-  IF CEL_FV103_DT01_PV < TERMINAL_PLATO THEN
-    CEL_FV103_PCV01_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA;
-  ELSE
-    CEL_FV103_PCV01_SP := SPUND_LOW_PSIG + AMBIENT_PSIA;
-  END_IF;
+  fv103_spund(EXTRACT := CEL_FV103_DT01_PV, TERMINAL := TERMINAL_PLATO,
+    LOW_SP := SPUND_LOW_PSIG + AMBIENT_PSIA, HIGH_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA);
+  CEL_FV103_PCV01_SP := fv103_spund.SP;
 
   fv104_side(PV := CEL_FV104_TT01_PV, SP := CEL_FV104_TT01_SP);
   CEL_FV104_TV01_CMD := fv104_side.VALVE;
   fv104_cone(PV := CEL_FV104_TT02_PV, SP := CEL_FV104_TT02_SP);
   CEL_FV104_TV02_CMD := fv104_cone.VALVE;
-  IF CEL_FV104_DT01_PV < TERMINAL_PLATO THEN
-    CEL_FV104_PCV01_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA;
-  ELSE
-    CEL_FV104_PCV01_SP := SPUND_LOW_PSIG + AMBIENT_PSIA;
-  END_IF;
+  fv104_spund(EXTRACT := CEL_FV104_DT01_PV, TERMINAL := TERMINAL_PLATO,
+    LOW_SP := SPUND_LOW_PSIG + AMBIENT_PSIA, HIGH_SP := SPUND_HIGH_PSIG + AMBIENT_PSIA);
+  CEL_FV104_PCV01_SP := fv104_spund.SP;
 
   (* ---- bright tanks --------------------------------------------------------------- *)
   bbt201_zone(PV := CEL_BBT201_TT01_PV, SP := CEL_BBT201_TT01_SP);
@@ -459,7 +709,6 @@ PROGRAM plc_cellar
     VOL_PV := CEL_BBT201_AT01_PV, PSIA_PV := CEL_BBT201_PT01_PV,
     INHIBIT := CEL_SYS_XS01_CO2_INHIBIT);
   CEL_BBT201_PT01_SP := bbt201_carb.PSIA_SP;
-  CEL_BBT201_AT01_SP := MIN(CEL_BBT201_AT01_SP, bbt201_carb.VOL_MAX);
   CEL_BBT201_FCV01_OUT := bbt201_carb.VALVE;
   CEL_BBT201_XV01_CMD := FALSE;  (* BBT-201 is carbonating, not feeding *)
 
@@ -469,12 +718,13 @@ PROGRAM plc_cellar
     VOL_PV := CEL_BBT202_AT01_PV, PSIA_PV := CEL_BBT202_PT01_PV,
     INHIBIT := CEL_SYS_XS01_CO2_INHIBIT);
   CEL_BBT202_PT01_SP := bbt202_carb.PSIA_SP;
-  CEL_BBT202_AT01_SP := MIN(CEL_BBT202_AT01_SP, bbt202_carb.VOL_MAX);
   CEL_BBT202_FCV01_OUT := bbt202_carb.VALVE;
   CEL_BBT202_XV01_CMD := CEL_BBT202_LT01_PV > BBT_FEED_MIN_LEVEL;
 
   (* ---- entry lockout: glycol, carbonation CO2, and outlet off; the fermenter's
-     head vented through its spunding valve (setpoint at ambient, 0 psig). -- *)
+     head vented through its spunding valve (setpoint at ambient, 0 psig). The
+     knockout inlet, the doser, and the transfer permissive have the lockout in
+     their own conditions, below. -- *)
   IF CEL_ENTRY_XS01_LOCKED THEN
     CEL_FV101_TV01_CMD := FALSE;
     CEL_FV101_TV02_CMD := FALSE;
@@ -506,35 +756,212 @@ PROGRAM plc_cellar
     CEL_BBT202_FCV01_OUT := 0;
   END_IF;
 
-  (* ---- dry-hop doser (DESIGN.md 6.3): the operator sets the dose request
-     (CEL.DH.XC01.CMD); the PLC purges the hop port with CO2 for DH_PURGE_TIME,
-     doses for DH_DOSE_TIME, and clears the request. The CO2 interlock closes the
+  (* ---- knockout inlets (DESIGN.md 6.6 #15): the selected fermenter's opens while
+     that vessel is ready for wort. A selection of no fermenter shuts all four. *)
+  IF CEL_KO_XC01_SEL > 4 THEN
+    CEL_KO_XC01_SEL := 0;
+  END_IF;
+  fv101_inlet(SELECTED := CEL_KO_XC01_SEL = 1, LOCKED := CEL_ENTRY_XS01_LOCKED,
+    LINE_CLEAR := CEL_VSL_ZS01_CLEAR, CLEANED := CEL_KO_HS01_CLEANED,
+    EMPTY := CEL_VSL_XS01_EMPTY, STAGE := fv101_profile.STAGE);
+  CEL_KO_XS01_READY := fv101_inlet.READY;
+  CEL_KO_XV01_CMD := fv101_inlet.VALVE;
+  fv102_inlet(SELECTED := CEL_KO_XC01_SEL = 2, LOCKED := CEL_ENTRY_XS02_LOCKED,
+    LINE_CLEAR := CEL_VSL_ZS02_CLEAR, CLEANED := CEL_KO_HS02_CLEANED,
+    EMPTY := CEL_VSL_XS02_EMPTY, STAGE := fv102_profile.STAGE);
+  CEL_KO_XS02_READY := fv102_inlet.READY;
+  CEL_KO_XV02_CMD := fv102_inlet.VALVE;
+  fv103_inlet(SELECTED := CEL_KO_XC01_SEL = 3, LOCKED := CEL_ENTRY_XS03_LOCKED,
+    LINE_CLEAR := CEL_VSL_ZS03_CLEAR, CLEANED := CEL_KO_HS03_CLEANED,
+    EMPTY := CEL_VSL_XS03_EMPTY, STAGE := fv103_profile.STAGE);
+  CEL_KO_XS03_READY := fv103_inlet.READY;
+  CEL_KO_XV03_CMD := fv103_inlet.VALVE;
+  fv104_inlet(SELECTED := CEL_KO_XC01_SEL = 4, LOCKED := CEL_ENTRY_XS04_LOCKED,
+    LINE_CLEAR := CEL_VSL_ZS04_CLEAR, CLEANED := CEL_KO_HS04_CLEANED,
+    EMPTY := CEL_VSL_XS04_EMPTY, STAGE := fv104_profile.STAGE);
+  CEL_KO_XS04_READY := fv104_inlet.READY;
+  CEL_KO_XV04_CMD := fv104_inlet.VALVE;
+  inlet_open := FALSE;
+  CASE CEL_KO_XC01_SEL OF
+    1:
+      CEL_KO_KS01_WHY := fv101_inlet.WHY;
+      inlet_open := CEL_KO_ZSO01_PV;
+    2:
+      CEL_KO_KS01_WHY := fv102_inlet.WHY;
+      inlet_open := CEL_KO_ZSO02_PV;
+    3:
+      CEL_KO_KS01_WHY := fv103_inlet.WHY;
+      inlet_open := CEL_KO_ZSO03_PV;
+    4:
+      CEL_KO_KS01_WHY := fv104_inlet.WHY;
+      inlet_open := CEL_KO_ZSO04_PV;
+  ELSE
+    CEL_KO_KS01_WHY := 0;
+  END_CASE;
+  IF CEL_KO_KS01_WHY = 2 AND inlet_open THEN
+    CEL_KO_KS01_WHY := 1;
+  END_IF;
+  CEL_KO_XA01_PV := CEL_KO_XC01_SEL > 0 AND CEL_KO_KS01_WHY <> 1;
+
+  (* ---- dry-hop doser (DESIGN.md 6.3): the operator selects a fermenter
+     (CEL.DHS.XC01.SEL) and sets the dose request (CEL.DH.XC01.CMD). The PLC purges
+     the hop port with CO2 for DH_PURGE_TIME, doses into that fermenter for
+     DH_DOSE_MS, and clears the request and the selection: each dose needs a new
+     one. It refuses a request, and clears it, when no fermenter is selected or the
+     selected one is in entry, has the CIP line on it, or holds no beer. A
+     selection that changes during a dose is for the next one. Withdrawing the
+     request ends the sequence at either step. The entry of any fermenter stops a
+     dose where it is, as does the CIP line on this one, and the rest of it
+     (counted in scans) goes in after. The CO2 interlock closes the
      purge and holds the sequence (the purge timer restarts) while it is set, so
      no CO2 goes into a cellar that is already at tier 2 (DESIGN.md 6.7). *)
+  IF CEL_DHS_XC01_SEL > 4 THEN
+    CEL_DHS_XC01_SEL := 0;
+  END_IF;
+  IF dh_step = 0 THEN
+    dh_fv := CEL_DHS_XC01_SEL;
+  END_IF;
+  CASE dh_fv OF
+    1:
+      dh_locked := CEL_ENTRY_XS01_LOCKED;
+      dh_clear := CEL_VSL_ZS01_CLEAR;
+      dh_stage := fv101_profile.STAGE;
+    2:
+      dh_locked := CEL_ENTRY_XS02_LOCKED;
+      dh_clear := CEL_VSL_ZS02_CLEAR;
+      dh_stage := fv102_profile.STAGE;
+    3:
+      dh_locked := CEL_ENTRY_XS03_LOCKED;
+      dh_clear := CEL_VSL_ZS03_CLEAR;
+      dh_stage := fv103_profile.STAGE;
+    4:
+      dh_locked := CEL_ENTRY_XS04_LOCKED;
+      dh_clear := CEL_VSL_ZS04_CLEAR;
+      dh_stage := fv104_profile.STAGE;
+  ELSE
+    dh_locked := FALSE;
+    dh_clear := FALSE;
+    dh_stage := 0;
+  END_CASE;
+  dh_hold := fv_entry OR NOT dh_clear;
   CASE dh_step OF
     0:
-      IF CEL_DH_XC01_CMD AND NOT fv_entry THEN
-        dh_step := 1;
+      IF CEL_DH_XC01_CMD THEN
+        IF dh_fv = 0 THEN
+          CEL_DHS_KS01_WHY := 5;
+        ELSIF dh_locked THEN
+          CEL_DHS_KS01_WHY := 6;
+        ELSIF NOT dh_clear THEN
+          CEL_DHS_KS01_WHY := 7;
+        ELSIF dh_stage = 0 THEN
+          CEL_DHS_KS01_WHY := 8;
+        ELSIF dh_hold THEN
+          CEL_DHS_KS01_WHY := 4;  (* somebody is in another fermenter: the request waits *)
+        ELSE
+          dh_step := 1;
+        END_IF;
+        IF CEL_DHS_KS01_WHY >= 5 AND dh_step = 0 THEN
+          CEL_DH_XC01_CMD := FALSE;
+        END_IF;
+      ELSIF CEL_DHS_KS01_WHY = 4 THEN
+        CEL_DHS_KS01_WHY := 3;    (* withdrawn while it waited *)
       END_IF;
     1:
       IF NOT CEL_DH_XC01_CMD THEN
         dh_step := 0;  (* the operator withdrew the request *)
+        CEL_DHS_KS01_WHY := 3;
       ELSIF dh_purge.Q THEN
         dh_step := 2;
+        dose_ms := 0;
       END_IF;
     2:
-      IF dh_dose.Q THEN
+      IF NOT CEL_DH_XC01_CMD THEN
+        dh_step := 0;
+        CEL_DHS_KS01_WHY := 3;
+      ELSIF dose_ms >= DH_DOSE_MS THEN
         dh_step := 0;
         CEL_DH_XC01_CMD := FALSE;
+        CEL_DHS_XC01_SEL := 0;
+        CEL_DHS_KS01_WHY := 2;
       END_IF;
   ELSE
     dh_step := 0;
   END_CASE;
-  CEL_DH_XV01_CMD := (dh_step = 1) AND NOT CEL_SYS_XS01_CO2_INHIBIT AND NOT fv_entry;
+  CEL_DH_XV01_CMD := (dh_step = 1) AND NOT CEL_SYS_XS01_CO2_INHIBIT AND NOT dh_hold;
   dh_purge(IN := CEL_DH_XV01_CMD, PT := DH_PURGE_TIME);
-  CEL_DH_XV02_CMD := dh_step = 2 AND NOT fv_entry;
-  dh_dose(IN := CEL_DH_XV02_CMD, PT := DH_DOSE_TIME);
+  CEL_DH_XV02_CMD := dh_step = 2 AND NOT dh_hold;
+  IF CEL_DH_XV02_CMD THEN
+    dose_ms := dose_ms + SCAN_MS;
+  END_IF;
+  IF dh_step > 0 THEN
+    IF CEL_DH_XV01_CMD OR CEL_DH_XV02_CMD THEN
+      CEL_DHS_KS01_WHY := 1;
+    ELSE
+      CEL_DHS_KS01_WHY := 4;
+    END_IF;
+  END_IF;
+  CEL_DHS_XV01_CMD := dh_step > 0 AND dh_fv = 1 AND NOT dh_hold;
+  CEL_DHS_XV02_CMD := dh_step > 0 AND dh_fv = 2 AND NOT dh_hold;
+  CEL_DHS_XV03_CMD := dh_step > 0 AND dh_fv = 3 AND NOT dh_hold;
+  CEL_DHS_XV04_CMD := dh_step > 0 AND dh_fv = 4 AND NOT dh_hold;
   CEL_DH_XS01_STEP := INT_TO_UINT(dh_step);
+
+  (* ---- transfer route and permissive (DESIGN.md 6.6 #14). The crew runs the pump
+     at its starter, in Hand, so the program permits and does not command. The relay
+     is off for anything but a complete route: one source and one other vessel. *)
+  sources := 0;
+  targets := 0;
+  route_locked := FALSE;
+  route_clear := TRUE;
+  IF CEL_ROUTE_ZS01_PV THEN
+    sources := sources + 1;
+    route_locked := route_locked OR CEL_ENTRY_XS01_LOCKED;
+    route_clear := route_clear AND CEL_VSL_ZS01_CLEAR;
+  END_IF;
+  IF CEL_ROUTE_ZS02_PV THEN
+    sources := sources + 1;
+    route_locked := route_locked OR CEL_ENTRY_XS02_LOCKED;
+    route_clear := route_clear AND CEL_VSL_ZS02_CLEAR;
+  END_IF;
+  IF CEL_ROUTE_ZS03_PV THEN
+    sources := sources + 1;
+    route_locked := route_locked OR CEL_ENTRY_XS03_LOCKED;
+    route_clear := route_clear AND CEL_VSL_ZS03_CLEAR;
+  END_IF;
+  IF CEL_ROUTE_ZS04_PV THEN
+    sources := sources + 1;
+    route_locked := route_locked OR CEL_ENTRY_XS04_LOCKED;
+    route_clear := route_clear AND CEL_VSL_ZS04_CLEAR;
+  END_IF;
+  IF CEL_ROUTE_ZS05_PV THEN
+    sources := sources + 1;
+    route_locked := route_locked OR CEL_ENTRY_XS05_LOCKED;
+    route_clear := route_clear AND CEL_VSL_ZS05_CLEAR;
+  END_IF;
+  IF CEL_ROUTE_ZS06_PV THEN
+    targets := targets + 1;
+    route_locked := route_locked OR CEL_ENTRY_XS05_LOCKED;
+    route_clear := route_clear AND CEL_VSL_ZS05_CLEAR;
+  END_IF;
+  IF CEL_ROUTE_ZS07_PV THEN
+    targets := targets + 1;
+    route_locked := route_locked OR CEL_ENTRY_XS06_LOCKED;
+    route_clear := route_clear AND CEL_VSL_ZS06_CLEAR;
+  END_IF;
+  IF sources = 0 AND targets = 0 THEN
+    CEL_ROUTE_KS01_WHY := 0;
+  ELSIF sources <> 1 OR targets <> 1 OR (CEL_ROUTE_ZS05_PV AND CEL_ROUTE_ZS06_PV) THEN
+    CEL_ROUTE_KS01_WHY := 2;
+  ELSIF route_locked THEN
+    CEL_ROUTE_KS01_WHY := 3;
+  ELSIF NOT route_clear THEN
+    CEL_ROUTE_KS01_WHY := 4;
+  ELSE
+    CEL_ROUTE_KS01_WHY := 1;
+  END_IF;
+  CEL_ROUTE_XY01_CMD := CEL_ROUTE_KS01_WHY = 1;
+  unpermitted(IN := CEL_XFER_YS01_PV AND CEL_ROUTE_KS01_WHY <> 1, PT := PUMP_STOP_TIME);
+  CEL_ROUTE_XA01_PV := unpermitted.Q;
 
   (* ---- transfer panel and the peer status for plc-utilities (DESIGN.md 6.6 #4) *)
   CEL_XFER_HS01_CMD := FALSE;

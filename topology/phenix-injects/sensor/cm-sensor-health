@@ -1,0 +1,83 @@
+#!/bin/bash
+# Health of a site's network sensor, for SoH custom tests and SCORCH `cc` checks.
+# Installed as /usr/local/sbin/cm-sensor-health. Run as root.
+#
+# Prints one line, `HEALTHY` or `UNHEALTHY: <reason>`, and exits 0 or 1:
+#   - the sensor is not idle (an experiment with no Malcolm to send to),
+#   - every container that cm-sensor-start starts is running, and none reports
+#     its Docker healthcheck unhealthy,
+#   - the capture port is up for capture: the in-guest OVS port (`phenix`) is in
+#     promiscuous mode and its rx packet count grows over a short interval, and
+#   - Malcolm's OpenSearch holds Arkime sessions and Zeek records of this sensor
+#     from the last 15 minutes. Any answer shows that 9200/tcp is open and that
+#     the account works, because Arkime uses the same address and account. The
+#     Arkime sessions show that Arkime captures and uploads. The Zeek records show
+#     the way of Filebeat (5044/tcp). Both are in one index with the sensor's name
+#     in `node`, so each question names the program (`event.provider`).
+# CM_HEALTH_WINDOW (minutes, default 15) changes the window, and CM_CAPTURE_SAMPLE
+# (seconds, default 3) the rx sample. CM_SYSFS_NET (default /sys/class/net) and
+# CM_CURL (default curl) are for the tests.
+set -uo pipefail
+
+MALCOLM_DIR="${MALCOLM_DIR:-/opt/malcolm}"
+STATE="${CM_MALCOLM_STATE:-/var/lib/cm-malcolm}"
+WINDOW="${CM_HEALTH_WINDOW:-15}"
+IFACE=phenix
+SAMPLE="${CM_CAPTURE_SAMPLE:-3}"
+SYSFS="${CM_SYSFS_NET:-/sys/class/net}"
+CURL="${CM_CURL:-curl}"
+SERVICES="valkey filebeat arkime-live zeek-live suricata-live"
+
+fail() {
+  echo "UNHEALTHY: $*"
+  exit 1
+}
+
+# shellcheck source=/dev/null
+[ -r /etc/default/cm-sensor ] && . /etc/default/cm-sensor
+name="${CM_SENSOR_NAME:-}"
+malcolm_host="${CM_MALCOLM_HOST:-}"
+
+[ ! -f "${STATE}/idle" ] || fail "the sensor is idle: $(cat "${STATE}/idle")"
+[ -f "${STATE}/provisioned" ] || fail "the sensor is not provisioned (no ${STATE}/provisioned)"
+[ -n "$name" ] && [ -n "$malcolm_host" ] || fail "/etc/default/cm-sensor does not name the sensor and Malcolm"
+
+# Running containers only, with their status ("Up 3 hours (unhealthy)").
+running=$(docker ps --filter status=running --format '{{.Names}}|{{.Status}}' 2> /dev/null) || fail "docker does not answer"
+read -r -a services <<< "$SERVICES"
+for service in "${services[@]}"; do
+  line=$(grep -m1 "^malcolm-${service}-1|" <<< "$running") || fail "container malcolm-${service}-1 is not running"
+  case "$line" in
+    *"(unhealthy)"*) fail "container malcolm-${service}-1 is unhealthy" ;;
+  esac
+done
+
+# The capture port: promiscuous (IFF_PROMISC, 0x100, set while a capture
+# process holds it) and receiving the mirrored frames.
+[ -r "${SYSFS}/${IFACE}/flags" ] || fail "capture port ${IFACE} does not exist"
+flags=$(cat "${SYSFS}/${IFACE}/flags")
+(( flags & 0x100 )) || fail "capture port ${IFACE} is not in promiscuous mode"
+rx1=$(cat "${SYSFS}/${IFACE}/statistics/rx_packets")
+sleep "$SAMPLE"
+rx2=$(cat "${SYSFS}/${IFACE}/statistics/rx_packets")
+[ "$rx2" -gt "$rx1" ] || fail "capture port ${IFACE} received no packets in ${SAMPLE} s (mirror down?)"
+
+# count_at_malcolm PROVIDER: sets `count` to the records of this sensor that PROVIDER
+# made in the window.
+count_at_malcolm() {
+  local query answer
+  query=$(printf '{"query":{"bool":{"filter":[{"term":{"node":"%s"}},{"term":{"event.provider":"%s"}},{"range":{"@timestamp":{"gte":"now-%sm"}}}]}}}' "$name" "$1" "$WINDOW")
+  answer=$("$CURL" -sk --max-time 20 -K "${MALCOLM_DIR}/.opensearch.primary.curlrc" -H 'Content-Type: application/json' \
+    "https://${malcolm_host}:9200/arkime_sessions3-*/_count" -d "$query" 2> /dev/null) \
+    || fail "Malcolm's OpenSearch (${malcolm_host}:9200) did not answer"
+  count=$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("count", 0))' <<< "$answer" 2> /dev/null) \
+    || fail "Malcolm's OpenSearch (${malcolm_host}:9200) refused the count query"
+}
+
+count_at_malcolm arkime
+sessions="${count:-0}"
+[ "$sessions" -gt 0 ] || fail "Malcolm has no Arkime sessions of ${name} from the last ${WINDOW} minutes"
+count_at_malcolm zeek
+records="${count:-0}"
+[ "$records" -gt 0 ] || fail "Malcolm has no Zeek records of ${name} from the last ${WINDOW} minutes (Filebeat sends them to ${malcolm_host}:5044)"
+echo "HEALTHY: $(( rx2 - rx1 )) packets on ${IFACE} in ${SAMPLE} s, and ${sessions} Arkime sessions and ${records} Zeek records of ${name} at Malcolm in the last ${WINDOW} minutes"

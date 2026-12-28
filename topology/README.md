@@ -3,7 +3,7 @@
 This directory is the CherryMountain Brewery range as phenix reads it. On a
 phenix host it is `/phenix/topologies/cherrymountain-brewery`, and it holds
 everything that a running range needs from this repository. The
-[user guide](../USER_GUIDE.md) has the whole procedure; the short form is:
+[user guide](../docs/get-started/index.md) has the whole procedure; the short form is:
 
 ```shell
 git clone https://github.com/GhostofGoes/brew.git /phenix/brew
@@ -23,12 +23,14 @@ do not apply it as `topology`.
 | Path | Contents | Read by |
 |---|---|---|
 | `phenix.yml`, `phenix-lite.yml`, `phenix-ci.yml`, `phenix-ferrofire.yml` | The workflow of each variant (full, lite, ci, ferrofire) | `phenix workflow apply` |
+| `phenix-site-<code>.yml`, `phenix-wan.yml` | The workflow of each site of the fleet (`fr`, `ep`, `cs`, `fc`) and of the WAN between the sites. None of them has run yet ([The multi-site fleet](../docs/multisite/index.md)) | `phenix workflow apply` |
 | `phenix-configs/` | The topologies and scenarios | `phenix workflow apply` |
 | `phenix-injects/` | The files that go onto the VMs. phenix copies the directory to `/phenix/injects/<name>` | `phenix workflow apply`, the `cherrymountain` app |
-| `plant/` | `plant.yaml`, the plant model, and the plantgen output for each variant | The `cherrymountain` app |
+| `plant/` | `plant.yaml`, the plant model, `sites.yaml`, the sites of the fleet, and the plantgen output for each variant and each site | The `cherrymountain` app |
+| `wan/` | `wan.yaml`, the model of the WAN between the sites. `tools/wangen/` at the repository root writes the WAN's topology, scenario, and workflow from it | The `cherrymountain` app, for the tunnels of a site |
 | `tools/plantgen/` | The generator that writes `plant/generated/` ([README](tools/plantgen/README.md)) | The `cherrymountain` app, which loads the plant model with it |
 | `fuxa/` | The builder of the FUXA projects, and the projects ([README](fuxa/README.md)) | The `cherrymountain` app, which builds each FUXA host's project |
-| `recipes/` | The recipe that the batch engine brews, in BeerJSON | The FUXA builder |
+| `recipes/` | The recipe that the batch engine and the simulation brew, in BeerJSON | The FUXA builder, plantgen |
 
 The `cherrymountain` app reads its part when an experiment starts, from the
 `sourceDir` of its metadata
@@ -43,4 +45,4 @@ gets them in another way: the phenix container installs the app from `apps/`,
 the image `cm-sim` installs `sim/` and `viz/` from GitHub, and the images
 themselves are pulled from the registry or built from the configs in
 [`images/`](../images/README.md).
-[The repository's README](../README.md#what-exists) lists every directory.
+[The repository's README](../docs/development/layout.md) lists every directory.

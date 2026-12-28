@@ -23,19 +23,24 @@ SCRIPT: Path = Path(__file__).resolve().parents[3] / "topology" / "phenix-inject
 #: alias of functions/wrapper/script-template that closes the session without ending
 #: the script. A stand-in with shell functions hid that the script's wrappers never
 #: reached VyOS: bash expands an alias only at command position. `set` through the
-#: alias reports success whatever happened, and `commit` returns 1 when nothing changed.
+#: alias reports success whatever happened. So does `commit`, which returns the status
+#: of its last `unset`, and 1 only when nothing changed.
 TEMPLATE: str = """
 record() { printf '%s\\n' "$*" >> "$FAKE_LOG"; }
 vyatta_cfg_run() {
   case "$1" in
     set | delete) record "alias-$*" ;;
     commit)
-      if [ ! -e "$FAKE_CHANGED" ]; then
+      if ! cli-shell-api sessionChanged; then
         echo "No configuration changes to commit"
         return 1
       fi
-      record commit
-      return "${FAKE_COMMIT_RC:-0}"
+      record alias-commit
+      export COMMIT_COMMENT=commit
+      export COMMIT_VIA=cli
+      "${CM_VYOS_BACKEND}commit" 2>&1
+      unset COMMIT_VIA
+      unset COMMIT_COMMENT
       ;;
     *) record "$*" ;;
   esac
@@ -59,11 +64,20 @@ case " $* " in *" $FAKE_REJECT "*) echo "Set failed" ; exit 1 ;; esac
 : > "$FAKE_CHANGED"
 """
 
-#: cli-shell-api: listEffectiveNodes and returnEffectiveValue from $FAKE_TREE.
+#: my_commit: exits 1 when a node is refused or another commit holds the lock.
+COMMIT: str = """#!/bin/sh
+printf 'commit\\n' >> "$FAKE_LOG"
+[ -z "$FAKE_COMMIT_ERROR" ] || { echo "$FAKE_COMMIT_ERROR"; exit 1; }
+"""
+
+#: cli-shell-api: listEffectiveNodes and returnEffectiveValue from $FAKE_TREE, and
+#: sessionChanged, which exits 1 when the session holds no change.
 CLI_SHELL_API: str = """#!/usr/bin/env python3
 import json, os, sys
 tree = json.load(open(os.environ["FAKE_TREE"]))
 op, *path = sys.argv[1:]
+if op == "sessionChanged":
+    sys.exit(0 if os.path.exists(os.environ["FAKE_CHANGED"]) else 1)
 node = tree
 for part in path:
     node = node.get(part, {}) if isinstance(node, dict) else {}
@@ -110,6 +124,8 @@ class Router:
         for name in ("my_set", "my_delete"):
             (bin_dir / name).write_text(BACKEND)
             (bin_dir / name).chmod(0o755)
+        (bin_dir / "my_commit").write_text(COMMIT)
+        (bin_dir / "my_commit").chmod(0o755)
         # The two boot markers the script waits for: VyOS's boot config status
         # and the flag of the image's boot hook. A booted router has both.
         self.boot_status: Path = tmp / "vyos-config-status"
@@ -130,6 +146,7 @@ class Router:
             "FAKE_LOG": str(self.log),
             "FAKE_TREE": str(tmp / "tree.json"),
             "FAKE_REJECT": "__nothing__",
+            "FAKE_COMMIT_ERROR": "",
             "FAKE_CHANGED": str(tmp / "session-changed"),
         }
 
@@ -149,18 +166,18 @@ class Router:
         return proc.returncode, lines
 
 
-def test_fw_edge_logs_ikev2_and_ipsec_match(tmp_path: Path) -> None:
+def test_fw_edge_logs_and_matches_ipsec(tmp_path: Path) -> None:
     router = Router(tmp_path, "fw-edge", FW_EDGE_TREE)
     rc, cmds = router.run()
     assert rc == 0, cmds
     assert "set firewall ipv4 name FROM-INET default-log" in cmds
     assert "set firewall ipv4 name FROM-CORP default-log" in cmds
     assert "set system syslog remote 10.40.10.11 facility all level warning" in cmds
-    assert "set vpn ipsec ike-group IKE-1W key-exchange ikev2" in cmds
     # Only the rule whose source is utility-derms gets the IPsec policy match.
     assert "set firewall ipv4 name FROM-INET rule 20 ipsec match-ipsec-in" in cmds
     assert not any("rule 10 ipsec" in c for c in cmds)
-    assert not any(c.startswith("set service ntp") for c in cmds)
+    # phenix gives each router its own NTP server and the tunnel IKEv2.
+    assert not any("service ntp" in c or "ike-group" in c for c in cmds)
     assert cmds[-3:] == ["commit", "save", "teardown"]
     # No change went to bash's own `set` or to the alias, which hides a refusal.
     assert not any(c.startswith("alias-") for c in cmds)
@@ -170,13 +187,15 @@ def test_fw_edge_logs_ikev2_and_ipsec_match(tmp_path: Path) -> None:
     assert (rc, cmds) == (0, [])
 
 
-def test_a_router_with_nothing_to_change_is_done(tmp_path: Path) -> None:
-    """`commit` returns 1 when the session holds no change: on isp-rtr, where the
-    script sets nothing, and on every router after a reboot (the first boot saved
-    the changes). That is not a failed commit, and the marker is written."""
-    router = Router(tmp_path, "isp-rtr", {})
+@pytest.mark.parametrize("host", ["isp-rtr", "util-rtr"])
+def test_a_router_with_nothing_to_change_is_done(tmp_path: Path, host: str) -> None:
+    """The session holds no change on isp-rtr and util-rtr, where the script sets
+    nothing, and on every router after a reboot (the first boot saved the changes).
+    That is not a failed commit, and the marker is written."""
+    router = Router(tmp_path, host, {})
     rc, cmds = router.run()
     assert rc == 0, router.stderr
+    assert not any(c.startswith(("set", "delete")) for c in cmds)
     assert "commit" not in cmds and "save" not in cmds and cmds[-1] == "teardown"
     assert (tmp_path / "cm-vyos-config.done").read_text() == ""
 
@@ -185,25 +204,18 @@ def test_the_script_ends_with_its_status_after_the_template(tmp_path: Path) -> N
     """After the template, `exit` is an alias that does not end the script and takes
     no argument: `exit 1` printed "1: command not found" and the run ended with 0."""
     router = Router(tmp_path, "fw-edge", FW_EDGE_TREE)
-    rc, cmds = router.run(FAKE_COMMIT_RC="1")
+    rc, cmds = router.run(FAKE_COMMIT_ERROR="Commit failed")
     assert rc == 1 and "command not found" not in router.stderr
     assert cmds[-1] == "teardown" and "save" not in cmds
 
 
-def test_fw_ot_takes_time_from_ot_svc(tmp_path: Path) -> None:
+def test_fw_ot_logs_and_keeps_the_ntp_server_of_phenix(tmp_path: Path) -> None:
     router = Router(tmp_path, "fw-ot", FW_EDGE_TREE)
     rc, cmds = router.run()
     assert rc == 0
-    assert "delete service ntp server 203.0.113.10" in cmds
-    assert "set service ntp server 10.20.30.13 prefer" in cmds
-    assert not any("ike-group" in c or "ipsec match" in c for c in cmds)
-
-
-def test_util_rtr_sets_only_ikev2(tmp_path: Path) -> None:
-    router = Router(tmp_path, "util-rtr", {})
-    rc, cmds = router.run()
-    assert rc == 0
-    assert [c for c in cmds if c.startswith("set")] == ["set vpn ipsec ike-group IKE-1W key-exchange ikev2"]
+    assert "set firewall ipv4 name FROM-CORP default-log" in cmds
+    assert "set system syslog remote 10.40.10.11 facility all level warning" in cmds
+    assert not any("service ntp" in c or "ike-group" in c or "ipsec match" in c for c in cmds)
 
 
 def test_dry_run_compares_and_discards(tmp_path: Path) -> None:
@@ -217,16 +229,38 @@ def test_dry_run_compares_and_discards(tmp_path: Path) -> None:
 
 def test_a_failed_step_is_committed_and_recorded(tmp_path: Path) -> None:
     router = Router(tmp_path, "fw-ot", FW_EDGE_TREE)
-    rc, cmds = router.run(FAKE_REJECT="prefer")
+    rc, cmds = router.run(FAKE_REJECT="syslog")
     assert rc == 1
     assert "commit" in cmds
-    assert "set service ntp server 10.20.30.13 prefer" in (tmp_path / "cm-vyos-config.done").read_text()
+    assert "set system syslog remote 10.40.10.11" in (tmp_path / "cm-vyos-config.done").read_text()
 
 
-def test_a_failed_commit_leaves_no_marker(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "error",
+    [
+        "[[firewall]] failed\nCommit failed",
+        "Configuration system temporarily locked due to another commit in progress",
+    ],
+)
+def test_a_failed_commit_leaves_no_marker(tmp_path: Path, error: str) -> None:
+    """The `commit` alias returns 0 for both, and the run then saved, wrote the marker
+    and reported success. Without the marker the next miniccc connect tries again."""
     router = Router(tmp_path, "fw-edge", FW_EDGE_TREE)
-    rc, _ = router.run(FAKE_COMMIT_RC="1")
+    rc, cmds = router.run(FAKE_COMMIT_ERROR=error)
     assert rc == 1
+    assert "save" not in cmds
+    assert not (tmp_path / "cm-vyos-config.done").exists()
+    rc, cmds = router.run()
+    assert rc == 0 and cmds[-3:] == ["commit", "save", "teardown"]
+    assert (tmp_path / "cm-vyos-config.done").exists()
+
+
+def test_an_unknown_session_state_is_not_success(tmp_path: Path) -> None:
+    """Only exit 1 of sessionChanged means that there is nothing to commit."""
+    router = Router(tmp_path, "fw-edge", FW_EDGE_TREE)
+    rc, cmds = router.run(CM_VYOS_SHELL_API=str(tmp_path / "missing"))
+    assert rc == 1
+    assert "commit" not in cmds and cmds[-1] == "teardown"
     assert not (tmp_path / "cm-vyos-config.done").exists()
 
 
@@ -257,7 +291,7 @@ def test_boot_flag_defaults_to_the_script_directory(tmp_path: Path) -> None:
     custom.mkdir(parents=True)
     script: Path = custom / SCRIPT.name
     script.write_text(SCRIPT.read_text())
-    router = Router(tmp_path, "util-rtr", {})
+    router = Router(tmp_path, "fw-ot", FW_EDGE_TREE)
     del router.env["CM_VYOS_BOOT_FLAG"]
     rc, cmds = router.run(script=script)
     assert (rc, cmds) == (1, [])
@@ -265,7 +299,7 @@ def test_boot_flag_defaults_to_the_script_directory(tmp_path: Path) -> None:
     (custom / "phenix-run-flag").write_text("phenix startup completed\n")
     rc, cmds = router.run(script=script)
     assert rc == 0
-    assert "set vpn ipsec ike-group IKE-1W key-exchange ikev2" in cmds
+    assert "set system syslog remote 10.40.10.11 facility all level warning" in cmds
 
 
 @pytest.mark.parametrize("arg", ["--bogus", "extra"])
@@ -273,3 +307,63 @@ def test_bad_arguments(tmp_path: Path, arg: str) -> None:
     router = Router(tmp_path, "fw-edge", FW_EDGE_TREE)
     rc, cmds = router.run(arg)
     assert (rc, cmds) == (2, [])
+
+
+# --- a site's own copy (plantgen renders it, sync.py puts it under fleet/<code>/) ---
+
+SITE_COPIES: Path = SCRIPT.parents[1] / "fleet"
+
+
+def test_a_sites_copy_knows_the_sites_firewalls(tmp_path: Path) -> None:
+    """The copy of `ep` waits for the site's names, drops the site's prefix,
+    and then does what the script does for fw-ot."""
+    router = Router(tmp_path, "ep-fw-ot", FW_EDGE_TREE)
+    rc, cmds = router.run(script=SITE_COPIES / "ep" / "vrouter" / SCRIPT.name)
+    assert rc == 0, router.stderr
+    assert "set system syslog remote 10.40.10.11 facility all level warning" in cmds
+    assert "set firewall ipv4 name FROM-INET default-log" in cmds
+    # phenix gives each router its own NTP server.
+    assert not any("service ntp" in c or "ike-group" in c or "ipsec match" in c for c in cmds)
+    assert cmds[-3:] == ["commit", "save", "teardown"]
+
+
+def test_the_pubs_copy_does_the_edge_steps_on_its_one_firewall(tmp_path: Path) -> None:
+    router = Router(tmp_path, "fc-fw-edge", FW_EDGE_TREE)
+    rc, cmds = router.run(script=SITE_COPIES / "fc" / "vrouter" / SCRIPT.name)
+    assert rc == 0, router.stderr
+    assert "set system syslog remote 10.40.10.11 facility all level warning" in cmds
+    assert "set firewall ipv4 name FROM-INET default-log" in cmds
+    assert not any(c.startswith("set service ntp") for c in cmds)
+    # The steps of the utility's IPsec are the edge's WAN side: not in a site's copy.
+    assert not any("ike-group" in c or "ipsec" in c for c in cmds)
+
+
+@pytest.mark.parametrize("code", ["fr", "ep", "cs", "fc"])
+def test_a_sites_copy_sets_nothing_of_the_utilitys_ipsec(tmp_path: Path, code: str) -> None:
+    """The tree of the stand-in has the rule that the single site's script
+    gives the IPsec match. A site's copy leaves that rule and the IKE group alone."""
+    router = Router(tmp_path, f"{code}-fw-edge", FW_EDGE_TREE)
+    rc, cmds = router.run(script=SITE_COPIES / code / "vrouter" / SCRIPT.name)
+    assert rc == 0, router.stderr
+    assert not any("ipsec" in c or "ike" in c for c in cmds)
+    assert cmds[-3:] == ["commit", "save", "teardown"]
+
+
+@pytest.mark.parametrize(
+    ("host", "script"),
+    [
+        ("fc-fw-edge", SCRIPT),
+        ("ep-fw-edge", SITE_COPIES / "fc" / "vrouter" / SCRIPT.name),
+        ("fw-edge", SITE_COPIES / "fc" / "vrouter" / SCRIPT.name),
+    ],
+    ids=["single-site-script", "another-sites-copy", "plain-name"],
+)
+def test_a_script_does_nothing_on_a_router_that_is_not_its_own(
+    tmp_path: Path, host: str, script: Path
+) -> None:
+    """This is why a site needs its own copy: the single site's script waits
+    for the plain names, and never sees them on a site's router."""
+    router = Router(tmp_path, host, FW_EDGE_TREE)
+    rc, cmds = router.run(script=script)
+    assert (rc, cmds) == (1, [])
+    assert "the router never got its host name" in router.stderr

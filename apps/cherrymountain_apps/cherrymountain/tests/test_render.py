@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import re
 import shutil
 import stat
 import subprocess
@@ -20,6 +21,7 @@ from box import Box
 
 from cherrymountain_apps.cherrymountain import render
 from cherrymountain_apps.cherrymountain.metadata import (
+    FEDERATION_PORT,
     FuxaHost,
     GuacamoleHost,
     HistorianHost,
@@ -169,9 +171,10 @@ def test_opcua_needs_every_tag_in_the_debug_map(
         render.render_openplc(ctx, "plc-cellar", host)
 
 
-def test_opcua_without_a_debug_map_says_where_it_looked(ctx: Context) -> None:
+def test_opcua_without_a_debug_map_names_the_build(ctx: Context) -> None:
+    """The ci ZIP has no debug map, since plc-cellar serves Modbus."""
     host = md(OpenPlcHost, {"type": "openplc", "northbound": "opcua"})
-    with pytest.raises(SourceError, match=r"plc/plc-cellar/debug_map\.json is missing"):
+    with pytest.raises(SourceError, match=r"has no debug_map\.json .* with plc/plc-cellar/build_zip\.sh"):
         render.render_openplc(ctx, "plc-cellar", host)
 
 
@@ -186,7 +189,8 @@ def test_s7comm_config_sizes_follow_the_slave_layout(ctx: Context) -> None:
     numbers = {b["description"]: b["db_number"] for b in doc["data_blocks"]}
     # The numbering fuxa/build_project.py addresses its S7 tags with.
     spec = importlib.util.spec_from_file_location("cm_fuxa_builder", ROOT / "fuxa" / "build_project.py")
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    assert spec.loader is not None
     builder = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = builder
     try:
@@ -195,6 +199,32 @@ def test_s7comm_config_sizes_follow_the_slave_layout(ctx: Context) -> None:
         sys.modules.pop(spec.name, None)
     assert numbers == {area: db for area, (db, _) in builder.S7_DATA_BLOCKS.items()}
     assert doc["server"]["port"] == 102
+    # Each block is its own image: a setpoint that FUXA writes to MW must not land on
+    # an output. The names are the ones in the plugin's s7comm_config.c.
+    images = {b["description"]: b["mapping"] for b in doc["data_blocks"]}
+    assert images == {
+        area: {"type": kind, "start_buffer": 0}
+        for area, kind in (
+            ("QW", "int_output"),
+            ("IW", "int_input"),
+            ("MW", "int_memory"),
+            ("IX", "bool_input"),
+            ("QX", "bool_output"),
+        )
+    }
+
+
+@pytest.mark.parametrize(("bits", "size"), [(800, 100), (801, 101), (808, 101), (0, 1)])
+def test_an_s7_block_holds_the_last_bits_of_its_image(bits: int, size: int) -> None:
+    """A block that is a byte short refuses the reads of the last points, up to seven of them."""
+    layout = {
+        "holding_registers": {"qw_count": 0, "mw_count": 0},
+        "input_registers": {"iw_count": 0},
+        "discrete_inputs": {"ix_bits": bits},
+        "coils": {"qx_bits": bits},
+    }
+    blocks = render.s7comm_config(layout, 102)["data_blocks"]
+    assert [b["size_bytes"] for b in blocks if b["description"] in ("IX", "QX")] == [size] * 2
 
 
 # ---------------------------------------------------------------- historian and FUXA DAQ
@@ -209,12 +239,19 @@ def test_historian_files(ctx: Context) -> None:
     assert 'token = "${INFLUX_TOKEN}"' in telegraf
     assert token not in telegraf
     assert 'bucket = "oee"' in telegraf
+    # The brewery that is alone is the one of Front Range.
+    assert 'topics = ["cherrymountain/frontrange/+/+/packtags/#"]' in telegraf
+    ctx.app.historian.mqtt_topic_root = "other/plant"
+    again = by_dst(render.render_historian(ctx, "historian", hist))
+    own = Path(again["/etc/telegraf/telegraf.conf"].src).read_text()
+    assert 'topics = ["other/plant/+/+/packtags/#"]' in own
     mosquitto = Path(
         injects["/etc/mosquitto/conf.d/cherrymountain.conf"].src
     ).read_text()
     # One listener on every address: one bound to the node's own address makes
     # Mosquitto exit when it starts before phenix has set the address.
-    assert "\nlistener 1883\n" in mosquitto and "listener 1883 1" not in mosquitto
+    assert "\nlistener 1883\n" in mosquitto
+    assert "listener 1883 1" not in mosquitto
     # Telegraf must outlive a broker that is not up yet.
     assert 'startup_error_behavior = "retry"' in telegraf
     env = injects["/etc/default/cm-historian"]
@@ -227,14 +264,19 @@ def test_historian_files(ctx: Context) -> None:
     assert "INFLUX_RECORDS_RETENTION=26280h\n" in Path(env.src).read_text()
     task = Path(injects["/etc/cherrymountain/cm-records.flux"].src).read_text()
     assert 'option task = {name: "cm-ttb-records", every: 1d' in task
-    assert 'from(bucket: "scada")' in task and 'to(bucket: "records"' in task
+    assert 'from(bucket: "scada")' in task
+    assert 'to(bucket: "records"' in task
     assert r"PKG\.(LINE|FILLER|KEG)\.PACKML\.(PROCESSED|DEFECTIVE)" in task
     # FUXA's InfluxDB 2 store writes the tag's name under the tag key `name`
     # (runtime/storage/influxdb/index.js); nothing it writes is called `tag`.
-    assert "r.name =~" in task and "r.tag" not in task
+    assert "r.name =~" in task
+    assert "r.tag" not in task
+    # A day's record is how the day ended, not how it began.
+    assert "|> aggregateWindow(every: 1d, fn: last, createEmpty: false)" in task
     queries = [t["query"] for panel in render.grafana_dashboard(ctx)["panels"] for t in panel.get("targets", [])]
     fuxa = [q for q in queries if 'bucket: "scada"' in q]
-    assert fuxa and all("r.name =~" in q and "r.tag" not in q and "r._value" not in q for q in fuxa)
+    assert fuxa
+    assert all("r.name =~" in q and "r.tag" not in q and "r._value" not in q for q in fuxa)
     sources = yaml.safe_load(
         Path(
             injects["/etc/grafana/provisioning/datasources/cherrymountain.yaml"].src
@@ -370,12 +412,16 @@ def test_wazuh_enrolls_only_the_listed_agents(ctx: Context) -> None:
 def test_mgmt_rulesets_parse(ctx: Context) -> None:
     for host, injects in render.render_mgmt(ctx).items():
         rules = by_dst(injects)["/etc/cherrymountain/nftables-mgmt.nft"].src
-        proc = subprocess.run(
-            ["nft", "-c", "-D", "mgmt_if=ens2", "-f", rules],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                ["nft", "-c", "-D", "mgmt_if=ens2", "-f", rules],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except PermissionError:
+            # The dev container's nft does not start in a container without NET_ADMIN.
+            pytest.skip("nft -c needs CAP_NET_ADMIN here")
         if proc.returncode != 0 and "Operation not permitted" in proc.stderr:
             pytest.skip("nft -c needs CAP_NET_ADMIN here")
         assert proc.returncode == 0, (host, proc.stderr)
@@ -393,6 +439,48 @@ def test_mgmt_federate_ports_cover_what_helics_assigns(ctx: Context) -> None:
     for injects in render.render_mgmt(ctx).values():
         rules = Path(by_dst(injects)["/etc/cherrymountain/nftables-mgmt.nft"].src).read_text()
         assert f"tcp dport {policy.federate_port_min}-{policy.federate_port_max} accept" in rules
+
+
+def test_the_mgmt_policy_opens_the_port_of_the_coordinator(ctx: Context) -> None:
+    """Both programs name it: cm_federation.py listens there, and no federate joins
+    without it, whatever ports a scenario gives the broker."""
+    source = (ROOT / "phenix-injects" / "sim" / "cm_federation.py").read_text()
+    assert f"\nPORT: int = {FEDERATION_PORT}\n" in source
+    ctx.app.mgmt.broker_ports = [23404, 23405]
+    hub = ctx.app.sim_ctl.hostname
+    for host, injects in render.render_mgmt(ctx).items():
+        rules = Path(by_dst(injects)["/etc/cherrymountain/nftables-mgmt.nft"].src).read_text()
+        side = "ip saddr @peers" if host == hub else f"ip daddr {ctx.ip(hub, 'mgmt')}"
+        assert f"{side} tcp dport {{ 23404, 23405, {FEDERATION_PORT} }} accept" in rules
+
+
+def test_the_mgmt_policy_lets_in_nothing_that_it_does_not_name(ctx: Context) -> None:
+    """MGMT passes every firewall of the plant. A host that an attacker holds must not get
+    from it to the federates, which hold the process, and so each rule that accepts names
+    the members (or the hub), and what no rule names is dropped."""
+    general = {
+        "iifname != $mgmt_if accept",
+        "oifname != $mgmt_if accept",
+        "ct state established,related accept",
+        "meta l4proto ipv6-icmp accept",
+        "ct state invalid drop",
+    }
+    hub = render.mgmt_members(ctx)["sim-ctl"]
+    plan = render.render_mgmt(ctx)
+    assert len(plan) >= 3
+    for host, injects in plan.items():
+        rules = Path(by_dst(injects)["/etc/cherrymountain/nftables-mgmt.nft"].src).read_text()
+        for hook, sides in (
+            ("input", ("ip saddr @peers ",)),
+            ("output", ("ip daddr @peers ", f"ip daddr {hub} ")),
+        ):
+            chain = re.search(rf"chain {hook} \{{(.*?)\n\t\}}", rules, re.DOTALL)
+            assert chain is not None, host
+            head, *body, last = [line.strip() for line in chain[1].strip().splitlines()]
+            assert head == f"type filter hook {hook} priority filter; policy accept;", host
+            assert last == "counter drop", (host, hook)
+            open_to_all = [r for r in body if r not in general and not r.startswith(sides)]
+            assert open_to_all == [], (host, hook)
 
 
 #: Stand-ins for ip and nft: ip prints $FAKE_IP_OUTPUT, nft records its arguments.

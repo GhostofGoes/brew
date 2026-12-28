@@ -1,7 +1,7 @@
 # plc-cellar program (ci variant)
 
 IEC 61131-3 Structured Text for the cellar PLC ([DESIGN.md
-12.1](../../docs/DESIGN.md#121-openplc-v4-runtime-v3-fallback)).
+12.1](../../docs/range/control.md)).
 
 | File | Purpose |
 |---|---|
@@ -56,7 +56,7 @@ plc/plc-cellar/build_zip.sh --check    # rebuild to a temp file; fail if the com
    `CONFIGURATION` block (100 ms task), after checking the alarm limits and
    delays against `alarms.json`.
 2. `gen_program.mjs` compiles that file with [strucpp](https://github.com/Autonomy-Logic/strucpp)
-   pinned to commit `fcccfbdf53704fad1f5e71dd2a05d440b9028b47` (0.7.0), through
+   pinned to commit `c66424cdcd08ea3c3725333770266a16c10b7113` (v0.8.1), through
    its library API because the CLI does not write `generated_debug.cpp`. The
    IEC standard function blocks (`TON`) come from the checkout's `libs/`.
 3. `pack_zip.py` writes `generated.cpp`, `generated.hpp`, `generated_debug.cpp`,
@@ -78,7 +78,8 @@ The ZIP is a Git LFS file (`.gitattributes`). At about 100 KB it is well under
 the repository's 4096 KB `check-added-large-files` limit either way.
 
 `tests/integration/ci_slice_docker.sh` uploads this ZIP to an OpenPLC v4.3.2
-runtime and checks the running program (see the topology README).
+runtime and checks the running program (see
+[Regenerate and test](../../docs/development/regenerate.md)).
 
 The Editor still works for hand changes: create a v4 project, import the two
 function blocks and the program from `build/plc-cellar-full.st`, and export the

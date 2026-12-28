@@ -18,7 +18,9 @@ Which images a run builds depends on its event:
 * A push builds the configs that it changed, or every image when it changed
   the workflow file.
 * A pull request builds the configs that it changed. When it changed the
-  workflow file or this script, it also builds one small image as a test.
+  workflow file, this script, or the action that sets up the builds, it also
+  builds one small image as a test. When it changed the script that builds
+  VyOS, it builds VyOS.
 
 Only a pull request does not publish. The script reads ``GITHUB_EVENT_NAME``,
 ``GITHUB_SHA``, ``GITHUB_REF``, ``GITHUB_REF_NAME``, ``IMAGES`` (the input of
@@ -42,8 +44,12 @@ CONFIG_DIR: str = "images"
 WORKFLOW: str = ".github/workflows/images.yml"
 #: This script.
 SCRIPT: str = "tools/ci/select_images.py"
+#: The action that sets up phenix and minimega for each build job.
+ACTION_DIR: str = ".github/actions/cm-lab/"
 #: The image that the images repository's script builds. It has no config.
 VYOS: str = "vyos"
+#: The wrapper of that script, which only the job of VyOS runs.
+VYOS_SCRIPT: str = "spikes/ci/build_image.sh"
 #: A small image that a pull request builds to test a change to the CI code.
 SMOKE_IMAGE: str = "cm-svc"
 #: Images that the job of a different image builds: the cm-svc job also
@@ -77,7 +83,7 @@ def changed_paths(base: str, head: str, repo: Path) -> list[str] | None:
     if not _COMMIT.fullmatch(base) or set(base) == {"0"}:
         return None
     done = subprocess.run(
-        ["git", "diff", "--name-only", base, head, "--", CONFIG_DIR, WORKFLOW, SCRIPT],
+        ["git", "diff", "--name-only", base, head, "--", CONFIG_DIR, WORKFLOW, SCRIPT, ACTION_DIR, VYOS_SCRIPT],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -104,8 +110,10 @@ def select(event: str, requested: str, configs: list[str], changed: list[str] | 
             changed = [WORKFLOW]
         want = []
         if event == "pull_request":
-            if WORKFLOW in changed or SCRIPT in changed:
+            if any(path in (WORKFLOW, SCRIPT) or path.startswith(ACTION_DIR) for path in changed):
                 want.append(SMOKE_IMAGE)
+            if VYOS_SCRIPT in changed:
+                want.append(VYOS)
         elif WORKFLOW in changed:
             want.extend(everything)
         want.extend(name for name in configs if f"{CONFIG_DIR}/{name}.yml" in changed)

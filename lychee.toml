@@ -1,0 +1,25 @@
+# The link check of the Docs workflow (.github/workflows/docs.yml), which runs
+# each Monday. It checks the links to other sites. The strict build of the site
+# checks the links between pages on every pull request.
+scheme = ["https", "http"]
+accept = ["200..=299", "429"]
+# Some sites take more than the default 20 seconds to answer.
+timeout = 60
+exclude_loopback = true
+
+# The archive keeps its original words, dead links included.
+exclude_path = [
+    "^docs/archive/",
+]
+
+exclude = [
+    # The site links to itself (the offline copy, llms.txt), and the strict build checks those.
+    "^https://ghostofgoes\\.github\\.io/brew/",
+    # github.com can send 429 or 503 to requests from CI, and a link to a file of this
+    # repository breaks only when the file moves, which the tests of the tooling see.
+    "^https://github\\.com/GhostofGoes/brew/",
+    # The phenix host of the reader, and addresses inside the range.
+    "^https?://<",
+    "^https?://(10|172\\.16|192\\.0\\.2|198\\.51\\.100|203\\.0\\.113)\\.",
+    "example\\.com",
+]
