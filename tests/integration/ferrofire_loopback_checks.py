@@ -9,14 +9,18 @@ are a Modbus client, as plc-cellar is to the device on the range.
     with the function code of its register space. The fermenter temperatures
     arrive (they are not 0) and one of them changes, so the values come from
     the running plant model and not from a default. Each register holds the value
-    of the point that its tag names, which the device's control port gives by name:
-    two registers in each other's place would pass every other check.
+    of the point that its tag names, which the device's control port gives by name.
+    Two registers with the same value can be in each other's place here, and the
+    control port takes the way from a tag to its point that a register takes too.
+    plantgen checks that one (``checks.ferrofire_agrees``).
 ``write``
-    A glycol valve coil is written with FC15 and a spunding setpoint with
-    FC16, the function codes of OpenPLC's ``modbus_master``. The device sends
-    both to the federate as JSON. The coil reads back, and the plant answers
-    the setpoint: the head pressure of the tank falls to it, which only the
-    federate's model can do.
+    All glycol valve coils are written with FC15 and all spunding setpoints with
+    FC16, as OpenPLC's ``modbus_master`` does. The coils get four patterns, in which
+    each coil has values of its own, and the setpoints are four different ones, so
+    each point must get what was written to its register. The device sends all of
+    them to the federate as JSON. The head pressure of a tank falls to its setpoint,
+    which only the federate's model can do. After that the device has long dropped
+    what it was told, and shows what the plant has: that must be the same.
 
 Prints every asserted value; exits non-zero if any assertion fails.
 
@@ -42,11 +46,12 @@ RIO: str = "rio-cellar"
 #: Seconds to wait for the federation to start and for the plant to answer.
 START_S: float = 60.0
 ANSWER_S: float = 15.0
-#: The tags the write phase uses: a glycol valve of FV-101, and the spunding
-#: setpoint of FV-103 with the head pressure that follows it. FV-103 is under
-#: pressure at the start (about 24 psia), so a setpoint 2 psi lower is still
+#: The device shows a written value for 2 s against what the plant says (ACK_HOLD in
+#: ferrofire's src/fd/store.rs), and it takes a step of 1 s to send and one to answer.
+HOLD_S: float = 5.0
+#: The spunding setpoint of FV-103 with the head pressure that follows it. FV-103 is
+#: under pressure at the start (about 24 psia), so a setpoint 2 psi lower is still
 #: above the ambient pressure, the floor of the spunding valve.
-VALVE: str = "CEL.FV101.TV01.CMD"
 SETPOINT: str = "CEL.FV103.PCV01.SP"
 PRESSURE: str = "CEL.FV103.PT01.PV"
 TEMPERATURE: str = "CEL.FV101.TT01.PV"
@@ -54,6 +59,9 @@ TEMPERATURE: str = "CEL.FV101.TT01.PV"
 #: close the pressure must come (the model adds noise).
 DROP: int = 200
 CLOSE: int = 25
+#: The setpoints of the other tanks: from 15 psia, 1 psi apart (in counts).
+OTHERS: int = 1500
+APART: int = 100
 
 failures: list[str] = []
 
@@ -176,29 +184,45 @@ def main() -> int:
     )
 
     # -- write -----------------------------------------------------------------
-    valve, setpoint, pressure = registers[VALVE], registers[SETPOINT], registers[PRESSURE]
-    want_valve: int = 1 - read(client, valve)
-    client.write_coils(valve["otsim_register"], [bool(want_valve)])  # FC15
-    check(
-        wait_for(
-            "the valve command",
-            ANSWER_S,
-            lambda: read(client, valve) == want_valve,
-        ),
-        f"{VALVE} reads back {want_valve} after FC15",
-    )
+    def block(space: str) -> list[dict[str, Any]]:
+        """The registers that the PLC writes with one request, in the order of the addresses."""
+        regs = [r for r in registers.values() if r["rio_space"] == space]
+        return sorted(regs, key=lambda r: r["otsim_register"])
+
+    def has(regs: list[dict[str, Any]], values: list[int]) -> bool:
+        """Whether each register and the point of its name have the value. A setpoint may be
+        one count less: the device turns a register into psia and the answer of the plant
+        back into a register, and cuts it. 18.08 psia comes back as 1807."""
+        named = points(args.ferrofire, args.control)
+        for reg, value in zip(regs, values, strict=True):
+            less: int = 1 if reg["rio_space"] == "holding" else 0
+            point: float = named[names[reg["tag"]]] * 10 ** (reg["scaling"] or 0)
+            if read(client, reg) not in (value, value - less) or not -less - 0.1 < point - value < 0.1:
+                return False
+        return True
+
+    coils, holding = block("coil"), block("holding")
+    pattern: list[int] = []
+    for bit in range(coils[-1]["otsim_register"].bit_length()):
+        pattern = [reg["otsim_register"] >> bit & 1 for reg in coils]
+        client.write_coils(coils[0]["otsim_register"], [bool(v) for v in pattern])  # FC15
+        check(
+            wait_for("the valve commands", ANSWER_S, lambda want=pattern: has(coils, want)),
+            f"the valves of the {len(coils)} coils are {pattern} after FC15",
+        )
+    pressure = registers[PRESSURE]
     before: int = read(client, pressure)
     want_sp: int = before - DROP
-    client.write_registers(setpoint["otsim_register"], [want_sp])  # FC16
+    wanted: list[int] = []
+    for i, reg in enumerate(holding):
+        other: int = OTHERS + APART * i
+        if abs(read(client, reg) - other) <= 1:  # what an earlier federation got
+            other += APART // 2
+        wanted.append(want_sp if reg["tag"] == SETPOINT else other)
+    client.write_registers(holding[0]["otsim_register"], wanted)  # FC16
     check(
-        wait_for(
-            "the setpoint",
-            ANSWER_S,
-            # The device turns the register into psia and the answer of the plant back
-            # into a register, and cuts it: 18.08 psia comes back as 1807.
-            lambda: read(client, setpoint) in (want_sp, want_sp - 1),
-        ),
-        f"{SETPOINT} reads back {want_sp} after FC16, or one count less",
+        wait_for("the setpoints", ANSWER_S, lambda: has(holding, wanted)),
+        f"the {len(holding)} setpoints are {wanted} after FC16, or one count less",
     )
     check(
         wait_for(
@@ -209,6 +233,9 @@ def main() -> int:
         f"{PRESSURE} falls from {before} to the setpoint {want_sp} "
         f"(now {read(client, pressure)}): the federate took the write",
     )
+    time.sleep(HOLD_S)
+    check(has(coils, pattern), f"the plant has the valve commands {pattern}")
+    check(has(holding, wanted), f"the plant has the setpoints {wanted}")
     client.close()
     print("RESULT", "ok" if not failures else f"FAIL ({len(failures)})", flush=True)
     return 1 if failures else 0
