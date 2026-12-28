@@ -86,8 +86,9 @@ echo "simulation-bad ${{reply}}"
 
 #: A ferrofire device gets values from the plant. One that no longer does keeps its
 #: process, its Modbus port, and the last values, and its own status says that all is
-#: well, so only a value that moves shows it. The value is the clock of the plant, read
-#: at the control port of the device (images/cm-ferrofire.yml), which has six decimals.
+#: well, so the check looks for a value that moves. (The journal shows a plant that hangs,
+#: but not the end of the simulation.) The value is the clock of the plant, read at the
+#: control port of the device (images/cm-ferrofire.yml), which has six decimals.
 #: Its Modbus register has whole hours.
 FERROFIRE_VALUES: Final[str] = """\
 value() {{ /usr/local/bin/ferrofire probe --server tcp://127.0.0.1:1340 read {point} 2>&1 | head -n 1; }}
