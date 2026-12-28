@@ -13,7 +13,7 @@ The world shows the ground truth. Give the password to the white cell and
 guests. Do not give it to trainees.
 
 The world needs the range's own phenix (branch `brew` of the fork, the one in
-the [user guide](../USER_GUIDE.md)). Only that phenix says on which port of the
+[Install phenix](../docs/get-started/install.md)). Only that phenix says on which port of the
 host a tunnel is. [Known gaps](#known-gaps) says what is not proven yet.
 
 [GUIDE.md](GUIDE.md) is the step-by-step guide for operators and players. It
@@ -67,7 +67,7 @@ together, but the current 5.18.1 client was not tried here.
 | `--password WORD` | `CM_PASSWORD` | The saved one, or a new random one |
 | `--port N` | `CM_PORT` | 30000 (UDP) |
 | `--address HOST` | `CM_ADDRESS` | This host's IPv4 addresses, for the card only |
-| `--control WHO` | `CM_CONTROL` | `everyone`. `privileged` limits the console to players with `cm_control` and makes a console word |
+| `--control WHO` | `CM_CONTROL` | `everyone`, for demos. `privileged`, for exercises, limits the console to players with `cm_control` and makes a console word |
 | `--admin NAME` | `CM_ADMIN` | None. That player name gets every privilege and a password of its own. `--admin none` removes a saved admin |
 | | `CM_ADMIN_PASSWORD` | The saved one, or a new random one (with `--admin`) |
 | | `CM_CONTROL_PASSWORD` | The saved console word, or a new random one (with `--control privileged`) |
@@ -125,7 +125,8 @@ posts an event to the event API. Players connect to the server over UDP.
 
 In a forward, `clusterPort` is the port on the host. `srcPort` (18090, 18080) is
 the port that `phenix-tunneler` takes on a user's computer, and nothing listens on
-it on the host ([DESIGN.md §15.3](../docs/DESIGN.md#153-topology-modules-and-variants)).
+it on the host
+([Reaching a service in a VM](../docs/range/phenix.md#reaching-a-service-in-a-vm)).
 phenix's own `main` does not list `clusterPort`.
 
 The host ports change when the experiment restarts. When the feed stops for 5

@@ -56,4 +56,4 @@ def test_an_image_with_another_phenix_apps_is_refused(tmp_path: Path) -> None:
 def test_the_guide_starts_the_minimega_of_the_dry_run() -> None:
     pin = re.search(r"^MINIMEGA_IMAGE=(\S+@sha256:[0-9a-f]{64})$", SCRIPT.read_text(), re.MULTILINE)
     assert pin is not None
-    assert f"MINIMEGA_IMAGE={pin[1]}" in (ROOT / "USER_GUIDE.md").read_text()
+    assert f"MINIMEGA_IMAGE={pin[1]}" in (ROOT / "docs" / "get-started" / "install.md").read_text()

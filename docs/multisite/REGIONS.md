@@ -1,4 +1,17 @@
+---
+description: The utilities, prices, water and sewer rules, and licenses of the fleet's four places in Colorado, each with its source, as read in November 2026.
+tags:
+  - role:range-builder
+  - role:developer
+---
+
 # CherryMountain Brewing: the four sites' utilities, prices, and rules
+
+!!! note "Research, not configuration"
+
+    This page belongs to [the plan of the fleet](PLANS.md). It's what the sources said in
+    November 2026, and most of it isn't in the range: all four sites still run with the
+    elevation, the weather, and the tariff of the first one.
 
 > Status: this file is research for the `fleet` variant of
 > [PLANS.md](PLANS.md). We read the primary sources on 2026-11-23 unless a row
@@ -47,8 +60,8 @@
   city's own pages, a copy, or a search engine's excerpt of the page. The row
   says which one.
 - Sizes: the bills and the fees are for the plant of
-  [DESIGN.md §3.1](../DESIGN.md#31-site-and-capacity) and
-  [§7.2](../DESIGN.md#72-loads-notional-checked-against-54). That plant has a
+  [DESIGN.md §3.1](../range/process.md#the-site) and
+  [§7.2](../archive/electrical-detail.md). That plant has a
   peak of about 200 to 220 kW, most of it from a 200 kW electric boiler. With
   its solar array and its battery, the bill counts 170 kW. The load factor is
   the average load divided by the peak load, and what the plant takes from the
@@ -59,7 +72,7 @@
 
 | | `fr` Front Range | `ep` Eastern Plains | `cs` Colorado Springs | `fc` Fort Collins |
 |---|---|---|---|---|
-| Stands for | Denver, the jurisdiction of [DESIGN.md](../DESIGN.md) | Aurora's east side, near I-70 and E-470 | Colorado Springs | Fort Collins, the old town |
+| Stands for | Denver, the jurisdiction of [DESIGN.md](../range/index.md) | Aurora's east side, near I-70 and E-470 | Colorado Springs | Fort Collins, the old town |
 | County | Denver | Adams | El Paso | Larimer |
 | Elevation, and the temperature at which water boils | about 5,200 ft, and about 202 °F | 5,514 ft, and about 202 °F | 6,035 ft, and about 201 °F | 4,983 ft, and about 203 °F |
 | Weather file (TMY3) | Golden (724666), near Denver | Aurora Buckley Field (724695) | Colorado Springs (724660) | Fort Collins AWOS (724769) |
@@ -69,21 +82,21 @@
 | Water | Denver Water | Aurora Water: an allocation, and a higher price above it. Stage 1 drought since 2026-04-06 | CSU. Shortage preparation since 2026-03-18. Cuts in indoor industrial use at Stages III and IV | FCU: an annual allotment, and $15.59 per 1,000 gal above it. A voluntary Watch since 2026-05-01 |
 | Sewer and pretreatment | Metro Water Recovery, which prohibits a pH under 5.0 | Aurora's sewers, with Metro's treatment and rules. The winter quarter sets the bill | CSU, which prohibits a pH under 5.5 and requires a recorder | The city's own, with enforceable brewery practices |
 | Fire authority, and bulk CO₂ shutoff | Denver Fire Department, at 30,000 ppm | Aurora Fire Rescue, none required | Colorado Springs Fire Department, at 5,000 ppm or loss of power | Poudre Fire Authority, none required (the 2024 IFC as written) |
-| Codes | The same as [DESIGN.md §18A](../DESIGN.md#18a-regulatory-and-standards-context) | 2021 I-codes | 2021 IFC, and the 2023 regional building code | 2024 I-codes, from 2026-04-01 |
+| Codes | The same as [DESIGN.md §18A](../range/standards.md) | 2021 I-codes | 2021 IFC, and the 2023 regional building code | 2024 I-codes, from 2026-04-01 |
 | Sales tax, combined | Not researched | 8.50 % | 8.20 % | 8.30 % |
 
-`fr` is the same as in [DESIGN.md](../DESIGN.md).
+`fr` is the same as in [DESIGN.md](../range/index.md).
 [Section 3](#3-fr-front-range-denver) adds two notes on its tariff. For each of
 the other three sites, the site's section gives the source of each row.
 
 ## 3. `fr`: Front Range (Denver)
 
-The flagship stays the same as in [DESIGN.md](../DESIGN.md). Denver stands for
+The flagship stays the same as in [DESIGN.md](../range/index.md). Denver stands for
 its jurisdiction. That jurisdiction has Xcel Energy for electricity, Denver
 Water, and Metro Water Recovery for treatment and pretreatment. It also has
 the CO₂ rules of the 2025 Denver Fire Code and Energize Denver
-([DESIGN.md §7.4](../DESIGN.md#74-utility-tariff-from-public-rates),
-[§18A](../DESIGN.md#18a-regulatory-and-standards-context)).
+([DESIGN.md §7.4](../archive/electrical-detail.md),
+[§18A](../range/standards.md)).
 
 The regional research adds two things, and the tariff of DESIGN.md §7.4 has both
 since December 2026:
@@ -150,7 +163,7 @@ Schedule SG (Secondary General) [EP1], [EP2]:
   SPVTOU, and SG-CPP each need a load factor of 30 % (sheets 44, 45, 49A,
   51). This plant's load factor is 13 %.
 - For the range: `ep` uses the notional tariff of
-  [DESIGN.md §7.4](../DESIGN.md#74-utility-tariff-from-public-rates), which
+  [DESIGN.md §7.4](../archive/electrical-detail.md), which
   comes from this utility's schedules. The real SG differs from it in two
   ways that matter. Energy costs less than 4 cents a kilowatt-hour at every
   hour. And after the move to demand by time of day, only the demand in the
@@ -179,7 +192,7 @@ $0.07784. The cooperative's board sets the rates [EP4], [EP5].
   100 kW. Its battery program (Schedule AVPP, sheet 124A, from 2026-04-01)
   asks for the interoperability of IEEE 1547-2018 clause 10. The program
   takes batteries up to 750 kW through an aggregator [EP2]. The link of
-  [DESIGN.md §7.5](../DESIGN.md#75-utility-der-link) stays a teaching
+  [DESIGN.md §7.5](../range/power.md#the-utility-der-link) stays a teaching
   device, at `fr` and here.
 - The boiler is the lever. After the site moves to demand by time of day,
   the charge in the weekday window is $21 to $30 per kW. The site avoids
@@ -227,7 +240,7 @@ connects a large user, it decides whether it wants the load.
 
 Aurora Water owns the sewers. Metro Water Recovery treats the flow and runs
 the pretreatment program. It does so under the rules that apply to the Front
-Range site ([DESIGN.md §18A.4](../DESIGN.md#18a4-environment)) [EP19], [EP21].
+Range site ([DESIGN.md §18A.4](../range/standards.md#environment)) [EP19], [EP21].
 
 | Item | Value | Source |
 |---|---|---|
@@ -413,7 +426,7 @@ The CO₂ shutoff is the rule that changes a setpoint. The 2025 Denver Fire Code
 (§5307.3) shuts the bulk supply at 30,000 ppm [FC47], as the city's policy did
 before it [FC39]. At `fr`, a relay of the gas-detection controller
 closes the valve at that point, and `plc-utilities` latches the shutoff
-([DESIGN.md §6.7](../DESIGN.md#67-cellar-co2-life-safety-interlock)).
+([DESIGN.md §6.7](../range/co2-life-safety.md)).
 Colorado Springs asks for the shutoff at 5,000 ppm. Aurora and Fort Collins
 ask for none ([6.6](#66-fire-building-and-energy-rules)).
 
@@ -447,7 +460,7 @@ from Xcel Energy [FC19], [FC36].
 
 The point is a sample in the old town, not a surveyed site. This document
 takes the peak load of a pub as 150 to 250 kW. The plant of
-[DESIGN.md §7.2](../DESIGN.md#72-loads-notional-checked-against-54), with the
+[DESIGN.md §7.2](../archive/electrical-detail.md), with the
 same 200 kW boiler, has a peak of about 200 to 220 kW, so the upper end is high
 for a pub.
 

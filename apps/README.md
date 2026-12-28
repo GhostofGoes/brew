@@ -1,7 +1,7 @@
 # CherryMountain Brewery phenix apps
 
 The topology's own phenix software
-([DESIGN.md 16](../docs/DESIGN.md#16-new-and-extended-software)), one Python
+([DESIGN.md 16](../docs/development/software.md)), one Python
 package with two executables:
 
 | Executable | What | README |
@@ -41,7 +41,7 @@ docker build -t cherrymountain-phenix apps
 ```
 
 The image is `FROM` the image that the branch `brew` of the phenix fork publishes,
-pinned by digest ([DESIGN.md 16](../docs/DESIGN.md#16-new-and-extended-software)). It
+pinned by digest ([DESIGN.md 16](../docs/development/software.md)). It
 already has the fork's phenix-apps and every dependency, so the package installs with
 `--no-deps`. The `PHENIX_IMAGE` build argument names another base:
 
@@ -52,7 +52,7 @@ docker build --build-arg PHENIX_IMAGE=<image> -t cherrymountain-phenix apps
 [tests/integration/phenix_image.sh](../tests/integration/phenix_image.sh) builds the
 image and runs the app's `configure` and `pre-start` stages in it, on the default base
 or on the one in `PHENIX_IMAGE`. The phenix image workflow runs it for each change of
-`apps/`. [USER_GUIDE.md](../USER_GUIDE.md) has the whole sequence. The Python code of
+`apps/`. [USER_GUIDE.md](../docs/get-started/index.md) has the whole sequence. The Python code of
 the package needs nothing from the forks: where the fork has a helper that upstream
 lacks (`utils.is_headnode`), the package falls back. The scenarios do need them: `qos`
 and `pcap` have to undo a run in its `cleanup` stage, and the `mirror` app has to make

@@ -57,8 +57,8 @@ minutes after the range runs.
 
 ### What you need
 
-- The phenix host of the [user guide](../USER_GUIDE.md), with the code in
-  `/phenix/brew`. Use the phenix version of the user guide (branch `brew`).
+- The phenix host of [Get started](../docs/get-started/index.md), with the code in
+  `/phenix/brew`. Use the phenix version of that page (branch `brew`).
   Other versions do not tell the server where the simulation is.
 - A `lite` or `full` experiment that runs. The `ci` variant has no cm-viz and
   no event API, so the world cannot show it.
@@ -101,7 +101,7 @@ one command, the next command without `sudo` cannot find the password.
 ### Step 2. Make sure that the range runs
 
 The server finds the experiment through phenix. Start `lite` or `full` as the
-[user guide](../USER_GUIDE.md) tells you. Then make sure that it runs:
+[start page](../docs/get-started/start.md) tells you. Then make sure that it runs:
 
 ```shell
 docker exec phenix phenix experiment list
@@ -220,8 +220,8 @@ password. If a trainee gets the password, run `luanti/cm-luanti.sh reset`, then
 
 ### Add an admin and lock the console
 
-By default, each player can use the console. For an exercise with guests, lock
-the console and make one admin:
+By default, each player can use the console. That is right for a demo. For an
+exercise, always lock the console and make one admin:
 
 ```shell
 luanti/cm-luanti.sh up --admin whitecell --control privileged
@@ -508,4 +508,4 @@ console stays unlocked until you leave the world.
 - [Luanti releases on GitHub](https://github.com/luanti-org/luanti/releases), for older versions
 - [Install Docker Engine](https://docs.docker.com/engine/install/)
 - [README.md](README.md): how the world works, for developers
-- [The user guide of the range](../USER_GUIDE.md)
+- [The documentation of the range](https://ghostofgoes.github.io/brew/)

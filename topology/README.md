@@ -3,7 +3,7 @@
 This directory is the CherryMountain Brewery range as phenix reads it. On a
 phenix host it is `/phenix/topologies/cherrymountain-brewery`, and it holds
 everything that a running range needs from this repository. The
-[user guide](../USER_GUIDE.md) has the whole procedure; the short form is:
+[user guide](../docs/get-started/index.md) has the whole procedure; the short form is:
 
 ```shell
 git clone https://github.com/GhostofGoes/brew.git /phenix/brew
@@ -23,7 +23,7 @@ do not apply it as `topology`.
 | Path | Contents | Read by |
 |---|---|---|
 | `phenix.yml`, `phenix-lite.yml`, `phenix-ci.yml` | The workflow of each variant (full, lite, ci) | `phenix workflow apply` |
-| `phenix-site-<code>.yml`, `phenix-wan.yml` | The workflow of each site of the fleet (`fr`, `ep`, `cs`, `fc`) and of the WAN between the sites. None of them has run yet ([The multi-site variant](../USER_GUIDE.md#the-multi-site-variant-fleet)) | `phenix workflow apply` |
+| `phenix-site-<code>.yml`, `phenix-wan.yml` | The workflow of each site of the fleet (`fr`, `ep`, `cs`, `fc`) and of the WAN between the sites. None of them has run yet ([The multi-site fleet](../docs/multisite/index.md)) | `phenix workflow apply` |
 | `phenix-configs/` | The topologies and scenarios | `phenix workflow apply` |
 | `phenix-injects/` | The files that go onto the VMs. phenix copies the directory to `/phenix/injects/<name>` | `phenix workflow apply`, the `cherrymountain` app |
 | `plant/` | `plant.yaml`, the plant model, `sites.yaml`, the sites of the fleet, and the plantgen output for each variant and each site | The `cherrymountain` app |
@@ -45,4 +45,4 @@ gets them in another way: the phenix container installs the app from `apps/`,
 the image `cm-sim` installs `sim/` and `viz/` from GitHub, and the images
 themselves are pulled from the registry or built from the configs in
 [`images/`](../images/README.md).
-[The repository's README](../README.md#what-exists) lists every directory.
+[The repository's README](../docs/development/layout.md) lists every directory.

@@ -1,0 +1,12 @@
+{#- The source partial of the theme, without data-md-component="source". With that
+    attribute the theme asks api.github.com for the stars and the latest release in
+    the reader's browser, and this site asks no other server for anything. -#}
+<a href="{{ config.repo_url }}" title="{{ lang.t('source') }}" class="md-source">
+  <div class="md-source__icon md-icon">
+    {% set icon = config.theme.icon.repo or "fontawesome/brands/git-alt" %}
+    {% include ".icons/" ~ icon ~ ".svg" %}
+  </div>
+  <div class="md-source__repository">
+    {{ config.repo_name }}
+  </div>
+</a>

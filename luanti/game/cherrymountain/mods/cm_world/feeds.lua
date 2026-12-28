@@ -1,6 +1,6 @@
 -- Where the frame and the event API are. In the range, sim-ctl's cm-viz (8090)
 -- and event API (8081) reach the phenix host through phenix's autotunnel, on
--- random host ports (docs/DESIGN.md §15.3). With cm_world.phenix_url and
+-- random host ports (docs/range/phenix.md). With cm_world.phenix_url and
 -- cm_world.experiment set, the mod looks the ports up in phenix's forwards API,
 -- and looks again whenever the feed drops. Without them, it uses
 -- cm_world.frame_url and cm_world.events_url as they are (the offline harness,

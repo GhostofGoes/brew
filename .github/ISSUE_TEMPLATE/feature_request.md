@@ -29,7 +29,7 @@ Have you considered any alternative solutions or approaches? If so, please descr
 
 ## Additional Context
 
-Add any other context or screenshots about the feature request here, including related issues, pull requests, or sections of `docs/DESIGN.md` and `docs/FUTURE_WORK.md`.
+Add any other context or screenshots about the feature request here, including related issues, pull requests, or pages of [the documentation](https://ghostofgoes.github.io/brew/).
 
 ## Checklist
 
