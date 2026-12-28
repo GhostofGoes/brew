@@ -27,6 +27,7 @@ the Elasticsearch, Kibana, and Logstash containers that come with the Kali Purpl
 | Wireshark and tshark (on the EWS) | GPL-2.0-or-later |
 | Filebeat 7.10.2 (Wazuh's package) | Apache-2.0 |
 | ot-sim | GPL-3.0 |
+| ferrofire (the `ferrofire` variant) | MIT |
 | phenix, sceptre-phenix-apps, sceptre-bennu | GPL-3.0 |
 | HELICS and pyhelics | BSD-3-Clause |
 | OpenDSS and OpenDSSDirect.py | BSD-3-Clause |

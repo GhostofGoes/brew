@@ -174,10 +174,12 @@ def node_page(root: Path, hostname: str, variants: dict[str, dict[str, Any]], pl
     widest: dict[str, Any] = max(variants.values(), key=lambda n: len(n.get("injections") or []))
     injections: list[dict[str, Any]] = widest.get("injections") or []
     if injections:
+        having: list[str] = [ref.code(v) for v, node in variants.items() if node.get("injections")]
+        where: str = "" if len(having) == len(variants) else f"In {', '.join(having[:-1])}{' and ' if len(having) > 1 else ''}{having[-1]}, "
         lines += [
             "## Injected files",
             "",
-            f"phenix puts {len(injections)} {'file' if len(injections) == 1 else 'files'} on this node's disk before it boots.",
+            f"{where}phenix puts {len(injections)} {'file' if len(injections) == 1 else 'files'} on this node's disk before it boots.",
             "",
             ref.table(
                 ["Path on the node", "What it is"],

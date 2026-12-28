@@ -285,41 +285,49 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
 
 ## cm-ferrofire
 
-- **Purpose:** a ferrofire field device: the remote I/O of the `ferrofire`
-  variant, which runs [ferrofire](https://github.com/adamsrnmsu/ferrofire) in
-  place of ot-sim (DESIGN.md 12.7). `ferrofire field-device` is one program
-  that speaks Modbus to the PLC and HELICS to the simulation.
+- **Purpose:** a ferrofire field device: the remote I/O of the
+  [ferrofire variant](../docs/range/ferrofire.md), which runs
+  [ferrofire](https://github.com/adamsrnmsu/ferrofire) in place of ot-sim.
+  `ferrofire field-device` is one program that speaks Modbus to the PLC and
+  HELICS to the simulation.
 - **Base:** the shared noble `minbase` image, 10 GB disk. The build tools
-  (`build-essential`, `cmake`, `git`, `pkg-config`) and the Rust toolchain are
-  removed at the end. The binary needs only glibc.
+  (`build-essential`, `git`) and the Rust toolchain are removed at the end.
+  The binary needs only glibc.
 - **Contents:**
-  - `/usr/local/bin/ferrofire`, built from source with the default features at
-    one commit of upstream `main`. That commit has JSON commands (PR 49), and
-    no release has them yet: the `<format>json</format>` element that makes a
-    device send its writes in the form the plant model reads. The build stops
-    if the source does not have it.
+  - `/usr/local/bin/ferrofire`, built from source with the default features,
+    at the commit of ferrofire's nightly release of 2026-12-28. The build stops
+    if the source has no JSON commands, the `<format>json</format>` element
+    that makes a device send its writes in the form the plant model reads. The
+    editor of `ferrofire studio` is not in it (it needs Node to build).
+  - `/usr/local/share/doc/ferrofire/`: `BUILD` with the commit, and ferrofire's
+    `LICENSE` and `NOTICE`. `ferrofire --version` prints 2026.12.22, the last
+    release, for a nightly too.
   - The HELICS shared library at `/opt/helics/lib64/libhelics.so`, with the
     libzmq that it bundles. ferrofire does not link HELICS. It loads the
     library at run time from `FERROFIRE_HELICS_LIB`, which the unit sets.
   - `ferrofire.service`, which starts the device after `phenix.service` and
     stays inactive until the topology injects `/etc/ferrofire/config.xml`
     (with `helics.json` beside it). The device runs as a dynamic user with
-    `CAP_NET_BIND_SERVICE` alone, for Modbus on port 502. It writes its event
-    logs to `/var/log/ferrofire/`.
+    `CAP_NET_BIND_SERVICE` alone, for Modbus on port 502. Its control port is
+    127.0.0.1:1340.
+  - Python, for `cm-federation`. The `cherrymountain` app injects that program
+    and `/etc/default/ferrofire`, whose `FEDERATION_MEMBER` the unit puts
+    before the command of the device. Without the file, the unit runs the
+    device alone.
 - **Build:** the commands above, with `<name>` set to `cm-ferrofire`. The build
   needs network access: it downloads rustup, the compiler that the commit's
   `rust-toolchain.toml` names, the crates, and the HELICS release.
 - **Used by:** `rio-cellar` of the ferrofire variant.
-- **Pinned versions:** `FERROFIRE_REF=1bb62eacbb21599f3285d773561cb12ab07e915a`
-  (`adamsrnmsu/ferrofire` main, after v2026.12.2),
+- **Pinned versions:** `FERROFIRE_REF=97d2d8586e496b8c706ac4d353b261463c56c9db`,
   rustup 1.28.2 and the HELICS 3.7.1 shared release (both by SHA-256), and the
-  crates of the commit's `Cargo.lock`. The rest of the range runs HELICS
-  3.6.1, and the loopback test has run the device with both versions against a
-  3.6.1 broker. When a ferrofire release has JSON commands, build from its
-  glibc archive and drop the toolchain
-  ([Roadmap](../docs/development/roadmap.md#upstream)).
-- **Not yet run:** this image is new. The Images workflow builds it for the
-  first time on the pull request that adds it, and no VM has booted it.
+  crates of the commit's `Cargo.lock`. The commit is from 2026-12-27 and did not
+  wait the 21 days of
+  [CONTRIBUTING.md](../.github/CONTRIBUTING.md#updating-dependencies), because
+  the variant was to have the newest ferrofire. The archives of a nightly are
+  replaced each Monday under the same names, so the pin is the commit and not
+  a checksum. The rest of the range runs HELICS 3.6.1, and the loopback test
+  has run the device with both versions against a 3.6.1 broker.
+- **Not yet run:** no VM has booted this image.
 
 ## cm-openplc
 

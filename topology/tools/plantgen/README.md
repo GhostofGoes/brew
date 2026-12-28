@@ -605,7 +605,7 @@ source equals `limit`. Alarms on BACnet points have no PLC bit: `plc` and
 
 ferrofire has no phenix app, so plantgen writes the two files of each device
 as the device reads them (`plantgen/ferrofire.py`,
-[The ferrofire variant](../../../docs/development/unmerged/ferrofire.md)).
+[The ferrofire variant](../../../docs/range/ferrofire.md)).
 `sync.py` copies them to `topology/phenix-injects/ferrofire/<host>/`, and the
 topology injects them into `/etc/ferrofire/`.
 
@@ -617,7 +617,9 @@ topology injects them into `/etc/ferrofire/`.
 - A `<modbus-server>` on the host's Modbus address, with one element per
   register at the address that the ot-sim app gives the same point. An analog
   register has `min-value` 0 and `max-value` `65535 / 10^scaling`, which makes
-  the register `value * 10^scaling`, the bytes that ot-sim serves.
+  the register `value * 10^scaling`, the bytes that ot-sim serves for a value
+  inside that range. `<event-logging>` is `/dev/null`: the log has a line for
+  each request, and no size limit.
 - A `<helics>` element: `<config>` names `helics.json`, `<pace>` is
   `realtime`, `<subscribe>` maps each point to the key its federate publishes
   (`<federate>/<device>.<point>`), and one `<command>` per federate carries

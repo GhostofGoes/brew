@@ -402,6 +402,15 @@ These are open too:
   place again. ot-sim has the settings for it at the pinned commit (`reentrant` and
   `reconnectable`, off here); then take the note about the running federation out of
   the patch in `images/cm-otsim.yml`, and see what of `cm-federation` is still of use.
+- **ferrofire: a release to pin.** The `cm-ferrofire` image builds a commit of the nightly from
+  source, because the archives of a nightly are replaced every week. When a dated release has the
+  commit, take its archive by SHA-256 and drop the Rust build
+  ([The ferrofire variant](../range/ferrofire.md#the-ferrofire-version)). Worth asking for upstream:
+  a size limit for its Modbus log, the age of the last HELICS grant in its status, an exit status
+  of its own for a refused joiner, and a device that keeps its values and its port through a new
+  federation.
+- **ferrofire: more devices.** A signed register type and BACnet value objects would let plantgen
+  put the power devices and the building controllers on it.
 - **A federate that hangs.** `cm-federation` sees a process that ended and a host that is
   gone, not a federate that stands still in a process that lives. The weather federate
   knows which ones are silent (`/api/v1/health`), and the coordinator could ask it.

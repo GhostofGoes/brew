@@ -120,7 +120,7 @@ tools, and in CI a skipped test fails.
 
 ## Tests that aren't hooks
 
-These three need a Docker daemon, so none of them is a hook.
+None of these four is a hook. The first three need a Docker daemon.
 
 **The cellar slice in Docker** (about 10 minutes the first time):
 
@@ -139,7 +139,7 @@ words and move the valves, and that the alarm bits read correctly.
 python3 tests/integration/plc_zips.py
 ```
 
-**A dry-run start of `ci`, `lite`, and `full`** on the phenix image, with no VM (a few minutes,
+**A dry-run start of `ci`, `ferrofire`, `lite`, and `full`** on the phenix image, with no VM (a few minutes,
 after a pull of about 5 GB of images). CI runs this one when the topology or an app changes:
 
 ```shell
@@ -154,6 +154,17 @@ doesn't, and it ignores their router settings without an error.**
 ```shell
 CM_PHENIX_IMAGE=<image> tests/integration/dry_run.sh wan site-fr site-ep site-cs site-fc
 ```
+
+**The ferrofire device in a federation** (about 45 seconds) needs no Docker. It needs a ferrofire
+binary, for example from [its nightly release](https://github.com/adamsrnmsu/ferrofire/releases/tag/nightly).
+The script makes a Python environment with HELICS in a new directory. Set `CM_WORK` to a
+directory of your own to keep it for the next run:
+
+```shell
+FERROFIRE=<the binary> tests/integration/ferrofire_loopback.sh
+```
+
+Run it after a change to the variant, to `cm-federation`, or to the version of ferrofire.
 
 The browser test of cm-viz is a hook (`cm-viz-browser-tests`), in a group of its own:
 `prek run --all-files --group browser` in the dev container, which has Playwright and

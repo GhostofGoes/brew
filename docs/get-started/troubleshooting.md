@@ -97,7 +97,7 @@ simulation didn't join.
 
 - On the console of `sim-ctl`, run `cm-federation status`: `missing` names the parts that
   didn't come.
-- On the device, run `journalctl -u ot-sim`.
+- On the device, run `journalctl -u ot-sim` (in the `ferrofire` variant, `journalctl -u ferrofire`).
 - On each of the two, `nft list table inet cm_mgmt` shows whether the firewall of the
   simulation network drops packets.
 - The log of the broker is `/var/log/helics-root-broker.log` on `sim-ctl`.

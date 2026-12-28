@@ -71,8 +71,8 @@ the rules for a change to a page.
   the script and its tests (`tools/ci/tests`), not the workflow. When you add
   an image config, add it to the lists of images in `docs/get-started/images.md`.
 
-- The Dry run workflow (`.github/workflows/dry-run.yml`) starts the `ci`, `lite`, and
-  `full` variants, and no site of the fleet, with
+- The Dry run workflow (`.github/workflows/dry-run.yml`) starts the `ci`,
+  `ferrofire`, `lite`, and `full` variants, and no site of the fleet, with
   `phenix experiment start --dry-run` on the phenix image of the fork, without a VM.
   It runs when `topology/`, `apps/`, or `prek.toml` changes. Run the same script by
   hand with `tests/integration/dry_run.sh` (Docker, about 5 GB of images).

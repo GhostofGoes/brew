@@ -32,13 +32,14 @@ repository is the software that the images install, the tools, the tests, and th
 ```text
 topology/
 ├── phenix.yml  phenix-lite.yml  phenix-ci.yml   # one workflow per variant
+├── phenix-ferrofire.yml                        # ci, with another field-device program
 ├── phenix-site-<code>.yml  phenix-wan.yml       # the fleet: each site, and the WAN (generated)
 ├── phenix-configs/                              # topologies and scenarios
 ├── phenix-injects/                              # -> /phenix/injects/${BRANCH_NAME}
 ├── phenix-injects/fleet/<code>/                 # a site's own copies of some injected files
 ├── plant/plant.yaml                             # the tag database
 ├── plant/sites.yaml                             # the fleet's four sites, as differences from plant.yaml
-├── plant/generated/{ci,full,lite}/              # plantgen output (committed)
+├── plant/generated/{ci,ferrofire,full,lite}/    # plantgen output (committed)
 ├── plant/generated/fleet/<code>/                # the same for each site
 ├── wan/wan.yaml                                 # the fleet's mock internet and VPN
 ├── tools/plantgen/                              # the generator; the app imports it
@@ -64,20 +65,22 @@ The workflow branch defaults to the directory name, and each branch maps to one 
 | `full` | (defaults) | `cherrymountain-brewery` | `cherrymtn` |
 | `lite` | `-b cherrymountain-lite -c phenix-lite.yml` | `cherrymountain-lite` | `cherrymtn-lite` |
 | `ci` | `-b cherrymountain-ci -c phenix-ci.yml` | `cherrymountain-ci` | `cherrymtn-ci` |
+| `ferrofire` | `-b cherrymountain-ferrofire -c phenix-ferrofire.yml` | `cherrymountain-ferrofire` | `cherrymtn-ff` |
 | One site of the fleet | `-b cherrymountain-site-<code> -c phenix-site-<code>.yml` | `cherrymountain-site-<code>` | `cherrymtn-<code>` |
 | `wan` | `-b cherrymountain-wan -c phenix-wan.yml` | `cherrymountain-wan` | `cherrymtn-wan` |
 
 Each variant has its own bridge, because phenix refuses a second stored experiment on the same
 non-default bridge. (A non-default bridge is also what enables the Netflow tab.)
 
-**Only one of these experiments can run at a time.** `ci`, `lite`, and `full` pin the same VLAN
-ids. The sites and `wan` reserve the fleet's ids, from 100 to 599, and the ids of those three are
-in that range. minimega refuses a range that overlaps with the one of a running experiment.
+**Only one of these experiments can run at a time.** `ci`, `ferrofire`, `lite`, and `full` pin the
+same VLAN ids. The sites and `wan` reserve the fleet's ids, from 100 to 599, and the ids of those
+four are in that range. minimega refuses a range that overlaps with the one of a running experiment.
 
 The topologies are modules. `topology-core.yml` has 37 nodes. `topology-soc.yml` adds `malcolm`,
 `wazuh`, `soc-analyst`, and `soc-purple`. `topology-remote-access.yml` adds `vendor-ws`,
 `dmz-vpn`, and `dmz-jump`. `full` includes all three (44 VMs), and `lite` only the core.
-`ci` has its own flat topology.
+`ci` has its own flat topology, and [`ferrofire`](ferrofire.md) has a copy of it with another
+`rio-cellar`. A test keeps the rest of the two the same.
 
 Configs reference injects as `/phenix/injects/${BRANCH_NAME}/<path>`, which is why
 **`phenix experiment create` doesn't work here**: only the workflow fills that name in.

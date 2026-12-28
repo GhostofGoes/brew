@@ -151,8 +151,8 @@ the front matter feeds [the coverage matrix](../exercises/attack-coverage.md).
 
 ### Variant tabs
 
-When something differs by variant, use linked tabs, so a reader picks `ci`, `lite`, or `full`
-once and every page follows:
+When something differs by variant, use linked tabs, so a reader picks `ci`, `ferrofire`, `lite`,
+or `full` once and every page follows:
 
 ```markdown
 === "full"

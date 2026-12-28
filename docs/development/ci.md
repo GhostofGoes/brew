@@ -17,7 +17,7 @@ file.
 |---|---|---|
 | **CI** (`ci.yml`) | Every pull request, and a push to `main` | Every hook on every file, in the dev container. A Lint job runs the checks, a Test job runs the test suites, and a Browser job loads the pages of cm-viz in headless Chromium. The browser has a job of its own because Chromium draws WebGL on the CPU, and beside the suites that compile programs it would wait for them |
 | **Docs** (`docs.yml`) | Every pull request and every push to `main`, because the site is generated from most of the repository | A strict build of this site. On a pull request, the built site is an artifact. On `main`, it's deployed to GitHub Pages. A scheduled run checks the external links |
-| **Dry run** (`dry-run.yml`) | A change to `topology/`, `apps/`, or `prek.toml` | Starts `ci`, `lite`, and `full` with `phenix experiment start --dry-run` on the phenix image, with no VM. The sites of [the fleet](../multisite/index.md) and the `wan` variant aren't in it: start those [by hand](regenerate.md#tests-that-arent-hooks). phenix checks and stores every config, and every app runs its stages. The script also reads the NTP servers and the IPsec suite in the router configurations that phenix rendered, and fails when the phenix-apps of the image aren't the pinned commit |
+| **Dry run** (`dry-run.yml`) | A change to `topology/`, `apps/`, or `prek.toml` | Starts `ci`, `ferrofire`, `lite`, and `full` with `phenix experiment start --dry-run` on the phenix image, with no VM. The sites of [the fleet](../multisite/index.md) and the `wan` variant aren't in it: start those [by hand](regenerate.md#tests-that-arent-hooks). phenix checks and stores every config, and every app runs its stages. The script also reads the NTP servers and the IPsec suite in the router configurations that phenix rendered, and fails when the phenix-apps of the image aren't the pinned commit |
 | **Images** (`images.yml`) | A change to an image config, the 15th of each month, or by hand | Builds the VM images (about 20 minutes each). On `main` it publishes them to GHCR. **A pull request builds the changed configs and publishes nothing** |
 | **phenix image** (`phenix-image.yml`) | A change to `apps/` | Builds `apps/Dockerfile` and runs the app in the image |
 | **Spikes** (`spikes.yml`) | A push to `main` that changes `spikes/`, or by hand | Boots real VMs on GitHub runners with KVM. It's slow. Two spikes run only by hand, by name: `wan-bgp-vyos` (the fleet's WAN on VyOS routers, about an hour) and `serial-pr130` |
@@ -81,6 +81,9 @@ time for:
 - a release that fixes a high or critical vulnerability, or a critical defect that affects the
   range
 - packages from the repositories of a stable distribution itself
+
+**One pin is younger on purpose:** the commit of ferrofire in `images/cm-ferrofire.yml`, because
+the variant is there to test the newest one ([The ferrofire version](../range/ferrofire.md#the-ferrofire-version)).
 
 Dependabot opens a pull request each month for the pinned Actions, the dev container, and the
 packages of the docs build. It doesn't wait for a security update. The versions of the hooks are

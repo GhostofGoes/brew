@@ -62,5 +62,7 @@ network.
 ## Learn more
 
 - [Control system: field devices](../range/control.md#field-devices)
+- [The ferrofire variant](../range/ferrofire.md), which runs one device on another program and
+  lists what differs
 - [ot-sim documentation](https://ot-sim.patsec.dev) and
   [patsec/ot-sim](https://github.com/patsec/ot-sim)

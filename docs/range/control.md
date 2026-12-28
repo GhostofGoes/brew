@@ -186,7 +186,9 @@ name is the second level). Nothing publishes there yet, so the PackTags panel is
 
 Every remote I/O, power device, and BAS controller is [ot-sim](../background/ot-sim.md),
 rebuilt on Ubuntu noble. A device's I/O module is a HELICS federate
-([Simulation](simulation.md)), and its protocol modules serve what the simulation publishes.
+([Simulation](simulation.md)), and its protocol modules serve what the simulation publishes. One
+small variant puts another program in the place of `rio-cellar`'s, to compare the two
+([The ferrofire variant](ferrofire.md)).
 
 | Kind | Devices | Serves |
 |---|---|---|

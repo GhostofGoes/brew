@@ -30,6 +30,10 @@ nobody can see doesn't.
   where what's planned is dashed.
 - A thirteenth image, `cm-sensor`: Malcolm's capture half, for a site that sends to the SOC of
   the head office. `ci`, `lite`, and `full` don't use it.
+- **A `ferrofire` variant**: `ci` with its remote I/O on
+  [ferrofire](https://github.com/adamsrnmsu/ferrofire) instead of ot-sim, to compare the two.
+  [Its page](https://ghostofgoes.github.io/brew/range/ferrofire/) has what differs on the wire.
+  It hasn't booted yet ([PR 14](https://github.com/GhostofGoes/brew/pull/14)).
 - Alarms for two things the plant could already do to you: the glycol supply losing its
   pressure, and an emergency panel without power.
 - The SOC detects SSH between the hosts, and a root login.
@@ -38,7 +42,7 @@ nobody can see doesn't.
 - A PLC starts its program again after the watchdog stopped it, and the `full` and `lite`
   programs keep their retained values over a stop, a power loss, and an upload of the same
   program.
-- CI starts `ci`, `lite`, and `full` with a phenix dry run.
+- CI starts `ci`, `ferrofire`, `lite`, and `full` with a phenix dry run.
 - **The simulation repairs itself.** When a federate or a field device's I/O module is lost,
   `cm-federation` forms the HELICS federation again in about half a minute, and the plant goes
   on where it was. `cm-federation status` and `restart` on `sim-ctl` are the commands.

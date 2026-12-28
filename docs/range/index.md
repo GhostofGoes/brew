@@ -80,6 +80,7 @@ no site has started yet.** [The multi-site fleet](../multisite/index.md) says wh
 | [Simulation](simulation.md) | HELICS, the federates, the models, and the event API |
 | [Network](network.md) | The Purdue zones, the VLAN and IP plan, the conduit matrix, and the protocols |
 | [Control system](control.md) | OpenPLC, FUXA, the ot-sim field devices, and the addressing conventions |
+| [The ferrofire variant](ferrofire.md) | `ci` with another program in its field device, and what differs |
 | [Vendor remote access](vendor-access.md) | The WireGuard-to-Guacamole-to-EWS path, and its controls |
 | [Monitoring](monitoring.md) | What Malcolm and Wazuh see, the detections, and retention |
 | [phenix integration](phenix.md) | The topology layout, the apps, the variants, SoH, and SCORCH |

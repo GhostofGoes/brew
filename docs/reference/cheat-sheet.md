@@ -19,6 +19,7 @@ Ctrl+P is all it takes.
 | Variant | Experiment | Config |
 |---|---|---|
 | `ci` | `cherrymountain-ci` | `-b cherrymountain-ci -c phenix-ci.yml` |
+| `ferrofire` | `cherrymountain-ferrofire` | `-b cherrymountain-ferrofire -c phenix-ferrofire.yml` |
 | `lite` | `cherrymountain-lite` | `-b cherrymountain-lite -c phenix-lite.yml` |
 | `full` | `cherrymountain-brewery` | (the default) |
 

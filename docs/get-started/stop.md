@@ -18,6 +18,17 @@ tags:
     docker exec phenix phenix experiment delete cherrymountain-ci
     ```
 
+=== "ferrofire"
+
+    ```shell
+    # Stop. This exports the FUXA history first.
+    docker exec phenix phenix experiment stop cherrymountain-ferrofire
+    # Start again with a fresh plant and the same passwords.
+    docker exec phenix phenix workflow apply -b cherrymountain-ferrofire -c phenix-ferrofire.yml cherrymountain-brewery
+    # Remove it, passwords included.
+    docker exec phenix phenix experiment delete cherrymountain-ferrofire
+    ```
+
 === "lite"
 
     ```shell
