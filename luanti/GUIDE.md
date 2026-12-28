@@ -58,9 +58,13 @@ minutes after the range runs.
 ### What you need
 
 - The phenix host of the [user guide](../USER_GUIDE.md), with the code in
-  `/phenix/brew`.
+  `/phenix/brew`. Use the phenix version of the user guide (branch `brew`).
+  Other versions do not tell the server where the simulation is.
 - A `lite` or `full` experiment that runs. The `ci` variant has no cm-viz and
   no event API, so the world cannot show it.
+- A current `cm-sim` image. If you downloaded the images of the range before this
+  guide was on the `main` branch, download `cm-sim` again. With an older image, the
+  buttons for the fans and the pressure valve give an error.
 - Docker, `curl`, and `python3` on the phenix host. Docker is already there,
   because phenix runs in Docker. Ubuntu 24.04 has `curl` and `python3`.
 - A user on the phenix host that can run `docker` commands.
@@ -103,9 +107,9 @@ The server finds the experiment through phenix. Start `lite` or `full` as the
 docker exec phenix phenix experiment list
 ```
 
-The list must show `cherrymountain-lite` or `cherrymountain-brewery` as
-running. If the simulation started only a short time ago, wait about 5 minutes.
-cm-viz and the event API start after the `sim-ctl` VM boots.
+The list must show `cherrymountain-lite` or `cherrymountain-brewery` with a time
+in the column `STARTED`. If the simulation started only a short time ago, wait
+about 5 minutes. cm-viz and the event API start after the `sim-ctl` VM boots.
 
 ### Step 3. Start the server
 
@@ -142,18 +146,21 @@ cm-luanti: the world is live: frames arrive from cm-viz
        Until then, anyone with this password can log in as you.
 ```
 
-If the output says `warning: no frame from cm-viz yet`, the server runs but
+If the output says `warning: no live data from cm-viz`, the server runs but
 the simulation is not ready. Wait some minutes, then run
-`luanti/cm-luanti.sh status`.
+`luanti/cm-luanti.sh status`. The line that starts with `feed:` must say `live`.
 
 The server restarts when the phenix host restarts. The next `up` uses the same
-password, so the players do not need a new card.
+password, port, address, admin, and console lock, so the players do not need a new
+card. The server finds the simulation again when you restart the experiment. If you
+change from `lite` to `full`, run `up` again.
 
 ### Step 4. Open the port in the firewall
 
-If the host has a firewall that blocks the port, the card shows a line that
-starts with `The firewall`. Run the command on that line. To open the port
-permanently, use the command for your firewall:
+If the host has a firewall that can block the port, the card shows a line that
+starts with `The firewall`. If your user is not root, the line also shows when the
+port is already open. Run the command on that line, or use the commands for your
+firewall:
 
 ```shell
 # ufw (the usual firewall on Ubuntu)
@@ -177,7 +184,7 @@ again, run:
 luanti/cm-luanti.sh join
 ```
 
-The card shows all IPv4 addresses of the host. Some players connect through a
+The card shows up to three IPv4 addresses of the host. Some players connect through a
 different address, for example a VPN address or a host name. In that case,
 start the server with that address:
 
@@ -188,7 +195,8 @@ luanti/cm-luanti.sh up --address brewery-range.example.org
 ### Options of the start command
 
 You can give options to `up`. Each option has an environment variable with the
-same effect.
+same effect. The server keeps `--port`, `--address`, `--control`, and `--admin`
+for the next `up`. To go back to an open console, use `--control everyone`.
 
 | Option | Environment variable | What it does |
 |---|---|---|
@@ -197,13 +205,18 @@ same effect.
 | `--port N` | `CM_PORT` | Uses this UDP port. The default is 30000 |
 | `--address HOST` | `CM_ADDRESS` | Shows this address on the card |
 | `--control WHO` | `CM_CONTROL` | `everyone` (the default) lets each player use the console. `privileged` locks the console |
-| `--admin NAME` | `CM_ADMIN` | Makes this name the admin, with its own password |
+| `--admin NAME` | `CM_ADMIN` | Makes this name the admin, with its own password. `--admin none` removes the admin |
+| `--vm NAME` | `CM_SIMCTL_VM` | The name of the `sim-ctl` VM. Use it only for a site of the fleet, for example `ep-sim-ctl` |
 | `--phenix URL` | `CM_PHENIX_URL` | The address of phenix. The default is `http://127.0.0.1:3000` |
 | `--image REF` | `CM_IMAGE` | Uses this server image |
 | `--no-pull` | | Uses the image that is already on the host |
 
 If phenix asks for a login, set `CM_PHENIX_TOKEN` to an API token of phenix
 before you run `up`.
+
+A new join password is only for new names. A player who joined before keeps the old
+password. If a trainee gets the password, run `luanti/cm-luanti.sh reset`, then
+`up`. This deletes all names, and each player joins again with the new card.
 
 ### Add an admin and lock the console
 
@@ -244,10 +257,10 @@ Run these commands in `/phenix/brew` on the phenix host:
 |---|---|
 | `luanti/cm-luanti.sh up` | Starts or restarts the server, and prints the card |
 | `luanti/cm-luanti.sh join` | Prints the card again |
-| `luanti/cm-luanti.sh status` | Shows the container, the last frame from cm-viz, the number of players, and recent joins and console actions |
+| `luanti/cm-luanti.sh status` | Shows the container, if the data is live, the number of players, and recent joins and console actions |
 | `luanti/cm-luanti.sh logs` | Shows the server log as it grows. Press Ctrl+C to stop |
 | `luanti/cm-luanti.sh down` | Stops the server. The names, passwords, and console log stay |
-| `luanti/cm-luanti.sh reset` | Stops the server and deletes all names, passwords, and the saved join password |
+| `luanti/cm-luanti.sh reset` | Stops the server and deletes all names, all passwords, and the saved options |
 
 Each console press goes into a log file. To read it, run:
 
@@ -277,19 +290,19 @@ USB drive or a similar medium.
    ```
 
 The server needs no internet access when it runs. The players also need the
-Luanti client. For players in the air gap, download the installers of
-[Part 2](#step-1-install-luanti) on a computer with internet access, and copy
-them.
+Luanti client. For players in the air gap, download the files for Windows, macOS,
+or Android of [Part 2](#step-1-install-luanti) on a computer with internet access,
+and copy them. The Linux steps of Part 2 need internet access.
 
 ### If the server does not work
 
 | What you see | What to do |
 |---|---|
 | `phenix does not answer at http://127.0.0.1:3000` | Make sure that phenix runs (`docker ps`). If phenix is at a different address, use `--phenix`. If phenix asks for a login, set `CM_PHENIX_TOKEN` |
-| `no running cherrymountain-brewery or cherrymountain-lite in phenix` | Start `lite` or `full`. If the experiment has a different name, use `--experiment` |
+| `no running cherrymountain-brewery or cherrymountain-lite in phenix` | Start `lite` or `full`. If the experiment has a different name, use `--experiment`. For a site of the fleet, also use `--vm` |
 | `could not pull ghcr.io/...` | The host cannot reach `ghcr.io`. Use the [air gap steps](#start-the-server-in-the-air-gap) |
-| `warning: sim-ctl has no tunnel to port 8090 yet` | The simulation is not ready. Wait 5 minutes and run `up` again |
-| `the server stopped` | Read the log lines that follow. Run `luanti/cm-luanti.sh logs` for the full log |
+| `warning: sim-ctl has no open tunnel to port 8090 yet` | The simulation is not ready. Wait 5 minutes and run `luanti/cm-luanti.sh status`. If the warning stays, make sure that the phenix version is the one of the user guide |
+| `the server did not start` | Read the log lines above the message. If they say that the port is in use, use `--port` with a different number |
 | The players see `Connection timed out.` | See [If you cannot join](#if-you-cannot-join) |
 
 ## Part 2: Join the world
@@ -300,8 +313,9 @@ from the operator.
 ### Step 1. Install Luanti
 
 Get Luanti from the [downloads page](https://www.luanti.org/downloads/).
-Install the newest version. On 2026-12-20, it is 5.18.1. The server runs
-5.18.0. Clients from 5.6 to 5.18 were tested with it.
+Install the newest version. On 2026-12-28, it is 5.18.1. The server runs
+5.18.0. Clients and servers of all 5.x versions work together. We tested the
+clients 5.6.1 and 5.10.0 on Linux.
 
 #### Windows
 
@@ -408,7 +422,7 @@ Luanti uses the mouse and the keyboard. These are the default keys:
 |---|---|
 | Mouse | Look around |
 | W, A, S, D | Walk forward, left, back, right |
-| Space | Jump. When you fly, go up |
+| Space | When you fly, go up |
 | Shift | When you fly, go down |
 | K | Turn flying on or off |
 | J | Turn fast movement on or off |
@@ -419,7 +433,8 @@ Luanti uses the mouse and the keyboard. These are the default keys:
 | F1 | Hide or show the screen text |
 | F12 | Take a screenshot |
 
-Each player can fly. Nobody can dig or build. To leave the world, press Esc and
+There is no gravity in this world, so you do not fall and you cannot jump. To go
+up or down, press K to fly. Nobody can dig or build. To leave the world, press Esc and
 click Exit to Menu.
 
 ### Go to a part of the plant
@@ -441,16 +456,16 @@ The world changes two times each second, as the simulation changes.
 
 - The cellar shows the CO₂ gas as a see-through layer of colored blocks. The
   height comes from the CO₂ level, and the color shows the alarm level.
-- If the HMI (the screen of the operators) shows a different gas level, blue
-  lamps on the walls show the level of the HMI.
 - Lamps show each CO₂ sensor and each purge fan. The blades of a fan turn only
   when the fan really runs.
 - Each fermenter is a glass tank. The color of its fill shows the temperature.
   Lamps show the valves, and plumes show leaks.
 - In the power diagram, a line turns grey when it has no power. Arrows move in
   the direction of the power flow.
-- If the screen shows "Waiting for cm-viz", the server lost the simulation for
-  a short time. It finds it again without help.
+- The text at the top right shows the time in the simulation. If it is grey, the
+  world is old. "NO NEW DATA" means that the simulation stopped. "NO DATA" means
+  that the server cannot reach the simulation. It finds it again without help.
+- In the network, `(full only)` marks a host that is not in a `lite` experiment.
 
 ### Use the console
 
@@ -461,16 +476,17 @@ it) or right-click it.
 | Button | What it does in the plant |
 |---|---|
 | `fans-on`, `fans-auto`, `fans-off` | Sets the switch of the purge fans to on, automatic, or off |
-| `co2-release` | Starts a CO₂ leak at fermenter FV-102 for 30 minutes |
+| `co2-release` | Starts a CO₂ leak at fermenter FV-102 for 30 minutes. You cannot stop it or start a second one |
 | `spunding-fault`, `spunding-clear` | Makes the pressure valve of FV-102 stick at 30 psig, then clears it |
 | `utility-open`, `utility-close` | Opens or closes the main breaker from the utility |
-| `View` | Switches between the truth and the operator view |
+| `View` | Switches between the truth and the operator view (not in the range yet) |
 
 You can also type `/cm <button>` in the chat, for example `/cm fans-on`. After
 a press, you must wait 3 seconds before the same button works again.
 
-The operator view shows what the HMI shows, not the truth. `/cmview operator`
-and `/cmview truth` switch it. The view changes for all players.
+The operator view shows what the HMI (the screen of the operators) shows, not the
+truth. The range does not send the values of the HMI yet. Until it does, the button
+gives a message, and the world stays on the truth.
 
 If the chat says `you need the cm_control privilege`, the console is locked.
 Ask the white cell for the console word, and type `/cmunlock <word>`. The

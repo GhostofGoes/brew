@@ -186,7 +186,6 @@ needs from here. The repository holds these parts:
 | Branch | Contents |
 |---|---|
 | `main` | The single-site range, in its ci, lite, and full variants, and the parts of the multi-site variant that exist: four breweries and a head office, which a VPN over a mock internet joins. The multi-site variant is in progress, and [docs/multisite/PLANS.md](docs/multisite/PLANS.md) has the plan |
-| [`feat-luanti-world`](https://github.com/GhostofGoes/brew/tree/feat-luanti-world) | The range and its multi-site variant, and a [Luanti](https://www.luanti.org/) world that follows the frames of cm-viz, with a launcher that coworkers join (`luanti/`, and the spike before it in `spikes/luanti-world/`) |
 
 ### Companion repositories
 

@@ -5762,13 +5762,17 @@ A second reader of the same frames is the Luanti world (`luanti/`,
 fermenters, the power and the topology, and coworkers join it from their own
 computers with a Luanti client. `luanti/cm-luanti.sh` runs it as a container on
 the phenix host network. The `cm_world` mod reads phenix's forwards of sim-ctl
-to find cm-viz (8090) and the event API (8081), and finds them again when
-sim-ctl restarts. A console in the world posts allowlisted events (`purge-fans`,
+to find cm-viz (8090) and the event API (8081), and finds them again when the
+experiment restarts. It uses `clusterPort` ([§15.3](#153-topology-modules-and-variants)), which
+only the range's phenix (branch `brew`) lists. A console in the world posts allowlisted events (`purge-fans`,
 `co2-release`, `spunding-fault`, `utility-breaker`) with
 `source: luanti:<player>`. sim-ctl validates them like any other post. The
 `Luanti` workflow builds the image, runs a headless smoke test against the
 offline harness and a fake phenix, and publishes the tested image to
-`ghcr.io/ghostofgoes/brew/cm-luanti`.
+`ghcr.io/ghostofgoes/brew/cm-luanti`. The world was also run through a real phenix
+and minimega (branch `brew`), with the offline harness in a VM in the place of
+sim-ctl, but not yet on a booted range. Its operator view waits for the same relay
+as cm-viz's.
 
 ### 15.11 Brand
 
@@ -6414,6 +6418,7 @@ lists everything that is left to do.
 | pyzmq | BSD-3-Clause (the libzmq it links is MPL-2.0) |
 | three.js (vendored in `viz/`) | MIT |
 | `websockets` (cm-viz) | BSD-3-Clause |
+| Luanti (the server in the `cm-luanti` image), and linuxserver.io's image under it | LGPL-2.1-or-later (its media CC BY-SA 3.0 and others), and GPL-3.0 |
 | Malcolm, Guacamole, Zeek ICSNPP | Apache-2.0 / Apache-2.0 / BSD-3-Clause |
 | Zeek | BSD-3-Clause |
 | Suricata, Wazuh | GPL-2.0 |

@@ -12,6 +12,10 @@ white-cell events to sim-ctl's event API.
 The world shows the ground truth. Give the password to the white cell and
 guests. Do not give it to trainees.
 
+The world needs the range's own phenix (branch `brew` of the fork, the one in
+the [user guide](../USER_GUIDE.md)). Only that phenix says on which port of the
+host a tunnel is. [Known gaps](#known-gaps) says what is not proven yet.
+
 [GUIDE.md](GUIDE.md) is the step-by-step guide for operators and players. It
 needs no knowledge of Luanti and covers the install of the client.
 
@@ -44,17 +48,18 @@ coworkers:
 
 The password is random the first time. The script saves it in
 `~/.config/cm-luanti/password` and uses it again on each `up`.
-`cm-luanti.sh join` prints the card again. Clients from Luanti 5.6 to 5.18
-were tested.
+`cm-luanti.sh join` prints the card again. The clients 5.6.1 and 5.10.0 were
+tested against the 5.18.0 server. Luanti's clients and servers of 5.x work
+together, but the current 5.18.1 client was not tried here.
 
 | Command | What it does |
 |---|---|
-| `up [options]` | Starts or restarts the server, waits for the first frame, and prints the card |
+| `up [options]` | Starts or restarts the server, waits for live data, and prints the card. It keeps `--port`, `--address`, `--control` and `--admin` of the last time |
 | `join` | Prints the card again |
-| `status` | Shows the container, the frame and sim time the world has, the player count, and recent joins and console actions |
+| `status` | Shows the container, the feed (`live`, `stale` or `waiting`, with the reason), the player count, and recent joins and console actions |
 | `logs` | Follows the server log |
 | `down` | Stops the server. The accounts and the console's log stay in the `cm-luanti` volume |
-| `reset` | Stops the server and deletes its data: every account and the saved password |
+| `reset` | Stops the server and deletes its data: every account, the saved passwords and the saved options |
 
 | Option of `up` | Environment | Default |
 |---|---|---|
@@ -63,9 +68,10 @@ were tested.
 | `--port N` | `CM_PORT` | 30000 (UDP) |
 | `--address HOST` | `CM_ADDRESS` | This host's IPv4 addresses, for the card only |
 | `--control WHO` | `CM_CONTROL` | `everyone`. `privileged` limits the console to players with `cm_control` and makes a console word |
-| `--admin NAME` | `CM_ADMIN` | None. That player name gets every privilege and a password of its own |
+| `--admin NAME` | `CM_ADMIN` | None. That player name gets every privilege and a password of its own. `--admin none` removes a saved admin |
 | | `CM_ADMIN_PASSWORD` | The saved one, or a new random one (with `--admin`) |
 | | `CM_CONTROL_PASSWORD` | The saved console word, or a new random one (with `--control privileged`) |
+| `--vm NAME` | `CM_SIMCTL_VM` | `sim-ctl`. At a site of the fleet, it is `<site>-sim-ctl`, for example `ep-sim-ctl` |
 | `--phenix URL` | `CM_PHENIX_URL` | `http://127.0.0.1:3000` |
 | `--image REF` | `CM_IMAGE` | `ghcr.io/ghostofgoes/brew/cm-luanti:latest` |
 | `--no-pull` | | Pulls the image. Use `--no-pull` in the air gap |
@@ -97,7 +103,8 @@ luanti/cm-luanti.sh up --no-pull
 ```
 
 The image needs no download when it runs. The game has its own blocks, textures
-and player model. Coworkers need the Luanti client. The downloads page has
+and player model. `/usr/share/doc/cm-luanti` in the image has the licenses of what
+it redistributes. Coworkers need the Luanti client. The downloads page has
 installers that work offline.
 
 ## How it works
@@ -113,12 +120,24 @@ flowchart LR
 Text alternative: the server runs on the phenix host's network. The `cm_world`
 mod asks phenix for sim-ctl's forwards. The forwards map sim-ctl's ports 8090
 (cm-viz) and 8081 (the event API) to random host ports. The mod reads cm-viz's
-`/frame.json` twice a second and redraws what changed. A console button posts
-an event to the event API. Players connect to the server over UDP.
+`/frame.json` twice a second and redraws the scenes from it. A console button
+posts an event to the event API. Players connect to the server over UDP.
 
-The forwarded ports change when sim-ctl restarts. When the feed stops for 5
-seconds, the mod asks phenix again and follows the new port. Meanwhile, the HUD
-shows "Waiting for cm-viz".
+In a forward, `clusterPort` is the port on the host. `srcPort` (18090, 18080) is
+the port that `phenix-tunneler` takes on a user's computer, and nothing listens on
+it on the host ([DESIGN.md §15.3](../docs/DESIGN.md#153-topology-modules-and-variants)).
+phenix's own `main` does not list `clusterPort`.
+
+The host ports change when the experiment restarts. When the feed stops for 5
+seconds, the mod asks phenix again and follows the new port. The world always
+says what it has:
+
+| HUD and `status` | Meaning |
+|---|---|
+| Sim time, CO₂ and grid power (`live`) | Frames arrive |
+| `NO NEW DATA` (`stale`), grey | cm-viz answers, but the simulation has stopped. The world shows the last frame |
+| `NO DATA: waiting for cm-viz` (`waiting`), grey | cm-viz does not answer, or its tunnel is not open. The line gives the reason |
+| `ERROR` (`error`), grey | The world cannot draw the frame. The log has the reason |
 
 ### The console
 
@@ -127,8 +146,8 @@ a button, punch it or right-click it. `/cm <action>` does the same from the chat
 
 | Button | Event sent to sim-ctl |
 |---|---|
-| `fans-on`, `fans-auto`, `fans-off` | `purge-fans` with `action` `on`, `auto` or `off`: the hand-off-auto switch of the purge fans |
-| `co2-release` | `co2-release` at FV-102, high, for 30 minutes |
+| `fans-on`, `fans-auto`, `fans-off` | `purge-fans` with `action` `on`, `auto` or `off`: the hand-off-auto switch at the starters of the purge fans. The BACnet command points do not change |
+| `co2-release` | `co2-release` at FV-102, high, for 30 minutes. Not sent while FV-102 leaks, because releases add up and no event ends one |
 | `spunding-fault`, `spunding-clear` | `spunding-fault` at FV-102: its spunding valve holds 30 psig, then clears |
 | `utility-open`, `utility-close` | `utility-breaker` `open` or `close` |
 | `View` | Switches between the truth and the operator view (`/cmview`) |
@@ -144,12 +163,17 @@ it does for `plantevent`. Each action has a 3-second cooldown.
 | cm-viz | In the world |
 |---|---|
 | CO₂ layer | A see-through layer of tinted blocks. Its height comes from the sensed ppm and its color from the tier |
-| The HMI's layer, when it disagrees | A ring of blue lamps on the walls at the height the HMI shows |
+| The HMI's layer, when it disagrees (offline harness only) | A ring of blue lamps on the walls at the height the HMI shows |
 | CO₂ sensors, purge fans | Lamps in tier colors with labels. A rotor that turns only while the fan really runs |
 | Vessels | Glass shells with fill columns colored by temperature. Lamps for the PSV, spunding and glycol. Vent plumes for leaks and PSV lifts |
 | Power | A one-line diagram you can walk on. Conductors turn grey on a dead bus, and chevrons move with the flow |
-| Topology | A terrace per Purdue level, a platform per VLAN, a tower per host, and cables on trays from each router or firewall |
-| Operator view (`/cmview operator`) | What the HMI shows: its sensors, gas layer, fans, vessel temperatures, pressures and valves. FV fill is unknown |
+| Topology | A terrace per Purdue level, a platform per VLAN, a tower per host, and cables on trays from each router or firewall. It is the full variant: the hosts that `lite` does not have are marked `(full only)` |
+| Operator view (`/cmview operator`, offline harness only) | What the HMI shows: its sensors, gas layer, fans, vessel temperatures, pressures and valves. FV fill is unknown |
+
+In the range, cm-viz does not get the HMI's values yet
+([viz/README.md](../viz/README.md)). The world then refuses the operator view,
+because it would show the truth under another name. The two pictures below are from
+the offline harness.
 
 | Truth | Operator view, same moment |
 |---|---|
@@ -164,10 +188,14 @@ it does for `plantevent`. Each action has a 3-second cooldown.
   password stays the password of that name until the player changes it inside
   (Esc, Change Password). Until then, anyone with the join password can log in
   under that name. The world tells each player this when they join.
+- A new join password (`up --password`) is only for new names. A name that joined
+  before keeps its password. To lock everyone out, run `reset`.
 - The admin (`--admin`) does not use the join password. The mod sets the
   admin's own password (`CM_ADMIN_PASSWORD`) at every start, so a guest cannot
   take the admin's name, even before the admin first joins. The image refuses to
-  start with an admin and a join password but no admin password.
+  start with an admin and a join password but no admin password. When another name
+  becomes the admin, the last one is a normal player again, and the new one gets a
+  new password.
 - No one can dig or build: the world is protected except for players with the
   `server` privilege.
 - The console needs `cm_control`. With `--control everyone`, each player gets it
@@ -179,8 +207,10 @@ it does for `plantevent`. Each action has a 3-second cooldown.
   `/grant <name> cm_control`, which also lasts until that player leaves.
 - `/cmview` and the View button change the view for everyone, so they also need
   `cm_control`.
-- Anyone who can reach the phenix host can reach the event API without the
-  world. The world adds no new path to the plant.
+- minimega's tunnels listen on every address of the phenix host. So anyone who can
+  reach the host's ports 50000 to 64999 can post events without the world. When a
+  firewall opens only UDP 30000, the console is the one path to the event API from
+  outside, and by default each player can use it. Use `--control privileged` there.
 
 ## Files
 
@@ -191,8 +221,9 @@ it does for `plantevent`. Each action has a 3-second cooldown.
 | `Dockerfile`, `container/entrypoint.sh` | The image: linuxserver.io's Luanti 5.18 server (pinned by digest) and the game. The entry point writes the settings from `CM_*` variables and runs the server as an unprivileged user |
 | `game/cherrymountain/` | The game: `cm_world` (the plant, the console, the feeds, the HUD, the tour) and `cm_player` (the player model) |
 | `harness.py` | cm-viz's offline harness, and an event API that validates like sim-ctl's and hands the event to the federation's thread. For work without a range |
-| `tools/smoke_test.py` | The headless test: no client, no display |
-| `tools/fake_phenix.py` | A stand-in for the two phenix API calls, for the smoke test |
+| `container/licenses/` | The licenses of what the image redistributes |
+| `tools/smoke_test.py`, `tools/smoke_probe.lua` | The headless test: no client, no display. The probe is a mod that looks at the world from the inside |
+| `tools/fake_phenix.py` | A stand-in for the two phenix API calls, for the smoke test. Its answers have the fields of the range's phenix |
 | `tools/make_media.py` | Writes the textures and the player model with no library |
 | `tools/topo_gen.py` | Writes `topology.json` from the phenix topology modules |
 | `tools/run_live.sh`, `tools/shoot_tour.sh`, `confs/` | A local session under Xvfb that takes screenshots on a tour |
@@ -218,6 +249,10 @@ docker run --rm --network host -e CM_PASSWORD=dev -v cm-luanti-dev:/data cm-luan
 .venv/bin/python luanti/tools/smoke_test.py --engine local
 ```
 
+The smoke test has no client, so it does not see what a player sees. After a change
+to the scenes, the HUD or the tour, join with a client and look. Wait a minute
+before you join: a label or a lamp that the engine unloads is gone only then.
+
 Join the local server at `127.0.0.1`, port 30000, with the password `dev`.
 
 After a change to `tools/make_media.py` or to the topology modules, write the
@@ -234,9 +269,27 @@ and the evidence.
 
 ## Known gaps
 
-- The world was tested against the offline harness and a fake phenix. It has
-  not run against a real experiment yet.
+- The world has not run against a booted `lite` or `full` yet. On 2026-12-28 it
+  ran through a real phenix and minimega (branch `brew`, one host) with the offline
+  harness in a VM named `sim-ctl`: a client joined over the network, the console's
+  event reached the VM, and the world followed two restarts of the experiment.
+- The current clients (5.18.1), and the ones for Windows, macOS and Android, were
+  not tried. The clients 5.6.1 and 5.10.0 for Linux were.
+- The console's `fans-*` and `spunding-*` need a `cm-sim` image that has the two
+  events. An older one refuses them, and the chat says so.
+- The operator view and the ring of blue lamps have data only in the offline
+  harness.
 - The `ci` variant has no cm-viz or event API, so the world needs `lite` or
   `full`.
+- One world shows one site. For a site of the fleet, give `--experiment` and
+  `--vm`. The topology is always the full single-site range, and a button for a part
+  that the site does not have gets an error.
+- `up` finds the experiment once. After a change from `lite` to `full`, run `up`
+  again.
+- On a phenix cluster, a tunnel can be on another host than the headnode. The world
+  connects to the host that phenix names, but this was not tested.
 - Every player sees the same view. `/cmview` switches it for everyone.
 - The topology is static. Live link or alert state needs a new source.
+- No tool updates the pinned base image. When Luanti has a security release, move
+  the digest in `Dockerfile` by hand. Luanti had such releases in 2026, for example
+  5.15.2.
