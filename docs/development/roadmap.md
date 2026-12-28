@@ -368,6 +368,8 @@ From [§15.10](../range/cm-viz.md):
 - **The operator-view relay:** a relay on the phenix host that reads the
   historian's `scada` bucket and fills the operator layer.
 - **Replay** from the ground-truth OpenSearch, and **a brewhouse scene.**
+- **The Luanti world in the range** ([the page](../range/luanti.md)): a run on a
+  booted `lite`, and the current clients on Windows, macOS, and Android.
 
 ## Upstream
 

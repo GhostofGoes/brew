@@ -19,6 +19,7 @@ file.
 | **Docs** (`docs.yml`) | Every pull request and every push to `main`, because the site is generated from most of the repository | A strict build of this site. On a pull request, the built site is an artifact. On `main`, it's deployed to GitHub Pages. A scheduled run checks the external links |
 | **Dry run** (`dry-run.yml`) | A change to `topology/`, `apps/`, or `prek.toml` | Starts `ci`, `lite`, and `full` with `phenix experiment start --dry-run` on the phenix image, with no VM. The sites of [the fleet](../multisite/index.md) and the `wan` variant aren't in it: start those [by hand](regenerate.md#tests-that-arent-hooks). phenix checks and stores every config, and every app runs its stages. The script also reads the NTP servers and the IPsec suite in the router configurations that phenix rendered, and fails when the phenix-apps of the image aren't the pinned commit |
 | **Images** (`images.yml`) | A change to an image config, the 15th of each month, or by hand | Builds the VM images (about 20 minutes each). On `main` it publishes them to GHCR. **A pull request builds the changed configs and publishes nothing** |
+| **Luanti** (`luanti.yml`) | A change to `luanti/`, `sim/`, `viz/`, or the full variant's `helics.json`, or by hand | Builds the `cm-luanti` image and runs [the smoke test](regenerate.md#tests-that-arent-hooks) on it. On `main` it publishes the tested image to GHCR as `latest`. By hand, it publishes the image under the branch's name. **A pull request publishes nothing** |
 | **phenix image** (`phenix-image.yml`) | A change to `apps/` | Builds `apps/Dockerfile` and runs the app in the image |
 | **Spikes** (`spikes.yml`) | A push to `main` that changes `spikes/`, or by hand | Boots real VMs on GitHub runners with KVM. It's slow. Two spikes run only by hand, by name: `wan-bgp-vyos` (the fleet's WAN on VyOS routers, about an hour) and `serial-pr130` |
 | **Dev container** (`devcontainer.yml`) | A change to `.devcontainer/Dockerfile` on `main` | Publishes the container that every other check runs in |
@@ -41,7 +42,8 @@ Put `[skip ci]` in the message of a commit to `spikes/` when you don't want the 
 - **Docker and desktop files:** hadolint, dclint, and `desktop-file-validate`.
 - **The network plan:** `netcheck`, for the variants and for each site of the fleet
   ([How it's tested](testing.md)).
-- **Stale generated files:** `cm-sync-check`, `cm-fuxa-check`, and the tests of each generator.
+- **Stale generated files:** `cm-sync-check`, `cm-fuxa-check`, `cm-luanti-topology-check`, and the
+  tests of each generator.
 - **Mermaid diagrams:** `cm-mermaid` runs `mermaid.parse()` on each diagram in the Markdown
   files. **It checks the syntax and doesn't draw anything**, so look at a diagram that you
   changed.

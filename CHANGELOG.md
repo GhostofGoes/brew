@@ -47,6 +47,13 @@ nobody can see doesn't.
 - **A sixth scripted run, `detection-battery`**, which trains the reset of the CO₂ supply
   shutoff, with the events `gas-detection battery-fail` and `battery-restore` behind it and a
   trouble lamp on the Building screen.
+- **The Luanti world**: the plant as a block game that the white cell and guests join from their
+  own computers, with a console that sends events. One command starts it on the phenix host. **It
+  hasn't met a booted range yet.**
+  [The Luanti world](https://ghostofgoes.github.io/brew/range/luanti/) has the details
+  ([PR 5](https://github.com/GhostofGoes/brew/pull/5)).
+- Two events: `purge-fans` works the hand-off-auto switch of the purge fans, and `spunding-fault`
+  sticks a fermenter's spunding valve at a pressure.
 - The `withdraw-batch` event takes back the brews of a request that haven't started.
 - `plc-cellar` interlocks the knockout, the transfers, and the dry hop: wort and beer go only
   into a vessel that's empty, cleaned, off the CIP line, and not entered. The SOC detects a

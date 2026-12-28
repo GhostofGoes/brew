@@ -17,6 +17,7 @@ brew/
 ├── apps/                # the cherrymountain phenix app, and the plantevent component
 ├── sim/                 # cherrymountain_sim: the plant's physics
 ├── viz/                 # cherrymountain_viz: cm-viz, the white cell's 3D view
+├── luanti/              # the plant as a Luanti world, with its server image and launcher
 ├── plc/                 # the five PLC programs, in Structured Text
 ├── brand/               # the mark, the colors, the wallpaper
 ├── docs/                # this site
@@ -67,6 +68,7 @@ brew/
 | `apps/` | The `cherrymountain` phenix app (five stages) and the `plantevent` SCORCH component, each with its own README |
 | `sim/` | The seven federates, the event API, and an offline harness that runs them without HELICS |
 | `viz/` | cm-viz: a Python bridge and a three.js page |
+| `luanti/` | The Luanti world: the game, the server image, the launcher `cm-luanti.sh`, and the smoke test. It has a guide for operators and players |
 | `plc/plc-<name>/` | One PLC program each. `plc/plc-cellar/` also builds the `ci` ZIP |
 | `plc/common/` | The builder for `full` and `lite`: alarm logic generated from `alarms.json`, then strucpp |
 | `images/` | Thirteen image configs, with one README that has a section per image. `cm-sensor` is for the fleet's sites, and the range boots the other twelve |

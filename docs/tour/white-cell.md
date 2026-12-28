@@ -3,6 +3,7 @@ description: The white cell's tools for ground truth - the cm-viz 3D view, the e
 tags:
   - role:range-builder
   - component:cm-viz
+  - component:luanti
   - component:cm-sim
   - component:grafana
   - zone:mgmt
@@ -32,6 +33,12 @@ of its own (`cs` and `fc`) has no power scene.
 
 cm-viz answers only to the names `localhost` and `127.0.0.1`, so it works through the tunneler
 or `ssh -L`, and not through the address of the host.
+
+## The Luanti world
+
+The same plant as a block game that the white cell and guests join from their own computers, with
+a console that posts events. `luanti/cm-luanti.sh up` on the phenix host starts it.
+[The Luanti world](../range/luanti.md) says how, and how to lock the console for an exercise.
 
 ## Event API
 

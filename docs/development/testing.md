@@ -43,7 +43,7 @@ closes only on a VM.
 
 ## Run by hand
 
-Two tests need a Docker daemon, so they aren't hooks
+Three tests need a Docker daemon, so they aren't hooks
 ([the commands](regenerate.md#tests-that-arent-hooks)):
 
 - **The cellar slice in Docker.** ot-sim, the real cellar federate, OpenPLC, and FUXA,
@@ -53,6 +53,9 @@ Two tests need a Docker daemon, so they aren't hooks
   watchdog restarts a stalled program. For `plc-packaging` it builds the S7 plugin with the
   image's patch and checks that a command, a mode, and a speed written over S7, as FUXA writes
   them, reach the filler.
+- **The Luanti world.** The server image against the offline simulation and a stand-in for phenix:
+  the data arrives, stale data shows as stale, only the right players get the console, and the
+  event API takes every event that the console sends. CI runs it too.
 
 The dry run needs Docker too, and CI does it for `ci`, `lite`, and `full` ([CI](ci.md#workflows)).
 **It starts the sites of the fleet and `wan` only by name**, on a phenix image that you give it,

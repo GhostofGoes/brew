@@ -21,6 +21,7 @@ written for it, and the part that's waiting on somebody else's repository.
 | **plantgen** | `topology/tools/plantgen/` | The generator. From `plant.yaml` and the topology it writes the register maps, the OpenPLC and FUXA configs, the HELICS lists, the app blocks, the BACnet and DNP3 maps, and the SoH probes. From `sites.yaml` it writes the same for each site of the fleet, plus the site's topology and workflow |
 | **`cherrymountain_sim`** | `sim/` | The plant's physics: seven federates and the event API ([Simulation](../range/simulation.md)) |
 | **cm-viz** | `viz/` | The white cell's 3D view ([The 3D view](../range/cm-viz.md)) |
+| **The Luanti world** | `luanti/` | The white cell's view as a game, with a console that posts events ([The Luanti world](../range/luanti.md)) |
 | **The batch engine** | `topology/fuxa/batch_engine.js` | A FUXA server script that sequences the brewhouse's ISA-88 phases from the recipe |
 | **`cm-federation`** | `topology/phenix-injects/sim/` | Forms the HELICS federation again when a member was lost: a coordinator on `sim-ctl`, and a member process in front of each federate and I/O module ([Operations](../range/operations.md#the-federation-forms-again-by-itself)). Standard library only. HELICS pull request 2912 would make most of it unnecessary |
 | **The ot-sim BACnet module** | `topology/phenix-injects/otsim/` | A BACnet/IP server for the building controllers, on BACpypes3. It speaks ot-sim's message bus directly, with no fork of ot-sim |

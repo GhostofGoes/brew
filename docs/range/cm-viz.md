@@ -14,7 +14,8 @@ filling a room, a relief valve venting, a bus going dark. It's drawn by the whit
 browser, from ground truth.
 
 [Tour: the white cell](../tour/white-cell.md) is how to use it. This page is how it's built,
-and why it's fenced in the way it is.
+and why it's fenced in the way it is. [The Luanti world](luanti.md) draws the same data as a
+game.
 
 ## What it shows
 

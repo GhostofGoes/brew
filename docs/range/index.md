@@ -84,6 +84,7 @@ no site has started yet.** [The multi-site fleet](../multisite/index.md) says wh
 | [Monitoring](monitoring.md) | What Malcolm and Wazuh see, the detections, and retention |
 | [phenix integration](phenix.md) | The topology layout, the apps, the variants, SoH, and SCORCH |
 | [The 3D view](cm-viz.md) | The white cell's view of ground truth, and why it's fenced in |
+| [The Luanti world](luanti.md) | The same view as a game that the white cell and guests join |
 | [Operations](operations.md) | Host fit, the boot-time budget, what a restart resets, and how the simulation fails |
 | [PLC secure coding](plc-security.md) | How the PLC programs measure against the Top 20 Secure PLC Coding Practices |
 | [Risks and open questions](risks.md) | Everything unverified, and the known weak spots |

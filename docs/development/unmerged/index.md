@@ -1,5 +1,5 @@
 ---
-description: Features that exist only on open pull requests - the ferrofire variant and the Luanti world - and the state of each.
+description: Features that exist only on open pull requests - today, the ferrofire variant - and what state each one is in.
 tags:
   - role:developer
   - role:range-builder
@@ -17,7 +17,6 @@ moves to where it belongs and loses the badge.
 | Feature | Pull request | Branch | State |
 |---|---|---|---|
 | [The ferrofire variant](ferrofire.md) | [PR 14](https://github.com/GhostofGoes/brew/pull/14) | `feat-ferrofire-variant` | Draft. It starts from the `main` of November 30 and conflicts with today's |
-| [The Luanti world](luanti.md) | [PR 5](https://github.com/GhostofGoes/brew/pull/5) | `feat-luanti-world` | Open, with the `main` of December 27 merged into it |
 
 **The pull request is the source of truth, not this page.** These pages were written from the
 branches as they were on December 27, 2026. A branch moves, and nothing here is checked against

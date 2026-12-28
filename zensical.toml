@@ -105,6 +105,7 @@ nav = [
     "range/building.md",
     "range/simulation.md",
     "range/cm-viz.md",
+    "range/luanti.md",
     "range/network.md",
     "range/vendor-access.md",
     "range/monitoring.md",
@@ -179,7 +180,6 @@ nav = [
     { "Not merged yet" = [
       "development/unmerged/index.md",
       "development/unmerged/ferrofire.md",
-      "development/unmerged/luanti.md",
     ] },
   ] },
   { "Changelog" = "changelog.md" },
@@ -288,6 +288,7 @@ meta_file = "meta.yml"
 # Add the old path here when you rename, move, or delete a page.
 [project.plugins.redirects.redirect_maps]
 "development/unmerged/multi-site.md" = "multisite/index.md"
+"development/unmerged/luanti.md" = "range/luanti.md"
 
 [project.plugins.glightbox]
 
