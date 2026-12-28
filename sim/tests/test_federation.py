@@ -597,6 +597,29 @@ def test_a_member_says_what_it_lost_until_it_starts_again(tmp_path: Path) -> Non
     assert (said[-1]["running"], said[-1]["lost"]) == (2, "")
 
 
+@pytest.mark.parametrize(
+    ("flags", "running", "lost"),
+    [([], 1, ""), (["--no-retry"], None, "ended with status 1")],
+)
+def test_a_program_with_one_status_for_every_error_is_lost_with_it(
+    monkeypatch: pytest.MonkeyPatch, flags: list[str], running: int | None, lost: str
+) -> None:
+    """Status 1 of a federate and of ot-sim's module means: found no broker, try again.
+    ferrofire has the same status when it falls out of a running federation, and trying
+    again there would go on for good with nobody told."""
+    seen: list[Any] = []
+    monkeypatch.setattr(cm.Member, "run", lambda self: seen.append(self) or 0)
+    monkeypatch.delenv("RUNTIME_DIRECTORY", raising=False)
+    argv = ["member", "--coordinator", "127.0.0.1", *flags, "rio-cellar", "--", "true"]
+    assert cm.main(argv) == 0
+    (member,) = seen
+    assert member.argv == ["true"]
+    member.running = 1
+    assert member.ended(cm.EXIT_RETRY) is None
+    assert (member.running, member.lost) == (running, lost)
+    assert (member.retry_at is None) == bool(flags)
+
+
 def test_a_stranger_does_not_join(tmp_path: Path) -> None:
     """One line from any host of MGMT cost the plant a restart, and the next broker waited
     for a federate that does not exist."""

@@ -10,9 +10,9 @@ parts of this file do that together:
   members, sees one that is lost, ends the federation, starts the next broker for as
   many members as there are, and tells each one when to join.
 * ``member`` runs on every host with a federate, one for each: it starts the federate
-  (a ``cherrymountain_sim`` federate, or ot-sim's I/O module) when the coordinator says
-  so, and ends it when the federation is over. The unit and ot-sim's CPU module start it
-  in place of the federate.
+  (a ``cherrymountain_sim`` federate, ot-sim's I/O module, or a ferrofire device) when
+  the coordinator says so, and ends it when the federation is over. The unit and ot-sim's
+  CPU module start it in place of the federate.
 
 ``status`` and ``restart`` are for the white cell, on sim-ctl.
 
@@ -661,12 +661,19 @@ class Member:
     """Runs one federate, when the coordinator says so."""
 
     def __init__(
-        self, name: str, address: tuple[str, int], argv: list[str], end: signal.Signals
+        self,
+        name: str,
+        address: tuple[str, int],
+        argv: list[str],
+        end: signal.Signals,
+        retry: bool = True,
     ) -> None:
         self.name = name
         self.address = address
         self.argv = argv
         self.end = end
+        #: Whether EXIT_RETRY says that the federate had not joined yet.
+        self.retry = retry
         self.sock: socket.socket | None = None
         self.buffer = b""
         self.heard = self.sent = self.tried = 0.0
@@ -798,6 +805,7 @@ class Member:
             return 0
         if (
             self.kill_at is None
+            and self.retry
             and code == EXIT_RETRY
             and not (self.joined and self.joined.exists())
         ):
@@ -921,6 +929,12 @@ def main(argv: list[str] | None = None) -> int:
         default="KILL",
         help="how the federate ends with its federation",
     )
+    member.add_argument(
+        "--no-retry",
+        action="store_true",
+        help="exit status 1 is a loss too: the program has it for every error, also "
+        "after it joined (ferrofire)",
+    )
     member.add_argument("name")
     member.add_argument("argv", nargs=argparse.REMAINDER)
     sub.add_parser("status", help="what the federation does (JSON)")
@@ -954,6 +968,7 @@ def main(argv: list[str] | None = None) -> int:
             (args.coordinator, args.port),
             command,
             signal.Signals[f"SIG{args.end_signal}"],
+            not args.no_retry,
         ).run()
     try:
         if args.command == "restart":
