@@ -279,7 +279,8 @@ And this is what's missing or untested:
   rules of a site didn't, nor did `FROM-VPN`. The router commits all of it at once, so one line
   that VyOS refuses takes the rules with it.
 - **The sensor hasn't booted with its first-boot files.** The scripts ran against Malcolm's own
-  configurator, and nothing has sent a log to `fr-malcolm`.
+  configurator, and nothing has sent a log to `fr-malcolm`. The published image has the Malcolm
+  that those files are for (26.12.1), and nobody has booted it either.
 - The mirror that feeds `fr-malcolm`, and the staff accounts at `ep`. The mirrors that the sensors
   need don't exist yet.
 - A restart of one site's simulation in VMs, with the broker that the `cherrymountain` app

@@ -81,8 +81,9 @@ current directory:
 - **You don't need `cm-sensor`.** The workflow publishes it too, but `ci`, `lite`, and `full`
   don't use it. It's the image of the Malcolm sensor at three sites of
   [the multi-site fleet](../multisite/index.md): it captures traffic there and sends its
-  records to the Malcolm of the head office. The sensor hasn't booted with its first-boot
-  files yet.
+  records to the Malcolm of the head office. `latest` has Malcolm 26.12.1, the version that
+  the sensor's first-boot files are for, and nobody has booted it yet. Don't pull the tag
+  `feat-multisite`: it's an older build with Malcolm 26.10.0, which doesn't fit those files.
 
 ### If the miniccc versions don't match
 
