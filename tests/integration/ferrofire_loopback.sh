@@ -108,6 +108,7 @@ timeout 600 "${work}/venv/bin/pip" install -q --disable-pip-version-check \
 helics_dir=$("${py}" -c 'import helics, pathlib; print(pathlib.Path(helics.__file__).parent / "install")')
 helics_lib="${FERROFIRE_HELICS_LIB:-${helics_dir}/lib64/libhelics.so}"
 [ -r "${helics_lib}" ] || die "${helics_lib} is not readable (set FERROFIRE_HELICS_LIB)"
+helics_lib=$(realpath "${helics_lib}")
 export FERROFIRE_HELICS_LIB="${helics_lib}"
 log "ferrofire $("${ferrofire}" --version 2>/dev/null | head -n 1), libhelics ${helics_lib}"
 

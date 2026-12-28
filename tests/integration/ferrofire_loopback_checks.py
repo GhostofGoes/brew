@@ -18,9 +18,10 @@ are a Modbus client, as plc-cellar is to the device on the range.
     FC16, as OpenPLC's ``modbus_master`` does. The coils get four patterns, in which
     each coil has values of its own, and the setpoints are four different ones, so
     each point must get what was written to its register. The device sends all of
-    them to the federate as JSON. The head pressure of a tank falls to its setpoint,
-    which only the federate's model can do. After that the device has long dropped
-    what it was told, and shows what the plant has: that must be the same.
+    them to the federate as JSON. For some seconds it shows what it was told, whatever
+    the plant says. So after that time, and after each pattern, the points must still
+    have the values: then they are the plant's. The head pressure of a tank falls to
+    its setpoint, which only the federate's model can do.
 
 Prints every asserted value; exits non-zero if any assertion fails.
 
@@ -202,7 +203,6 @@ def main() -> int:
         return True
 
     coils, holding = block("coil"), block("holding")
-    pattern: list[int] = []
     for bit in range(coils[-1]["otsim_register"].bit_length()):
         pattern = [reg["otsim_register"] >> bit & 1 for reg in coils]
         client.write_coils(coils[0]["otsim_register"], [bool(v) for v in pattern])  # FC15
@@ -210,6 +210,8 @@ def main() -> int:
             wait_for("the valve commands", ANSWER_S, lambda want=pattern: has(coils, want)),
             f"the valves of the {len(coils)} coils are {pattern} after FC15",
         )
+        time.sleep(HOLD_S)
+        check(has(coils, pattern), "the plant has these valve commands")
     pressure = registers[PRESSURE]
     before: int = read(client, pressure)
     want_sp: int = before - DROP
@@ -234,7 +236,6 @@ def main() -> int:
         f"(now {read(client, pressure)}): the federate took the write",
     )
     time.sleep(HOLD_S)
-    check(has(coils, pattern), f"the plant has the valve commands {pattern}")
     check(has(holding, wanted), f"the plant has the setpoints {wanted}")
     client.close()
     print("RESULT", "ok" if not failures else f"FAIL ({len(failures)})", flush=True)
