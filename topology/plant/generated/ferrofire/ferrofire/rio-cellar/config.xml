@@ -173,6 +173,7 @@
     <comms>
       <modbus-server>
         <endpoint>tcp://10.20.12.10:502</endpoint>
+        <event-logging>/dev/null</event-logging>
         <coil>
           <address>1</address>
           <tag>fv101-side.valve</tag>
