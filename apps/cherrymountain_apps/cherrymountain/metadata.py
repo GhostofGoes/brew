@@ -346,7 +346,7 @@ def site_host(site: str | None, name: str) -> str:
 class AppMetadata(Block):
     """The ``metadata`` block of the cherrymountain app."""
 
-    #: plant.yaml variant: ci, lite, or full. For a site of the fleet, the
+    #: plant.yaml variant: ci, ferrofire, lite, or full. For a site of the fleet, the
     #: site's code: plantgen gives the site's plant one variant of that name.
     variant: Name
     #: The code of the site of the fleet that this experiment is, as in

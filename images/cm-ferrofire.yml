@@ -168,8 +168,10 @@ spec:
       ExecStart=/usr/bin/env $FEDERATION_MEMBER /usr/local/bin/ferrofire field-device --strict --control tcp://127.0.0.1:1340 --file /etc/ferrofire/config.xml
       Restart=always
       RestartSec=5
-      # /run/ferrofire has the socket of `ferrofire log`. Nothing writes in the log directory
-      # until somebody turns a log on: plantgen sends the log of each Modbus request to
+      # /run/ferrofire has the socket of `ferrofire log`. `ferrofire log on` writes there too,
+      # so that file is gone at a stop, and the log is off again in each new federation.
+      # With `--file /var/log/ferrofire/device.log` it stays. By itself the device writes in
+      # the log directory only its log of each Modbus request, and plantgen sends that to
       # /dev/null, because it has no size limit.
       RuntimeDirectory=ferrofire
       LogsDirectory=ferrofire

@@ -2,8 +2,9 @@
 # (DESIGN.md 11, 15.1, and 15.3). The workflow branch defaults to the
 # directory's name, so run it with the default branch:
 #   docker exec phenix phenix workflow apply cherrymountain-brewery
-# That creates the experiment `cherrymountain-brewery`. The lite and ci variants
-# have their own files and branches (phenix-lite.yml, phenix-ci.yml).
+# That creates the experiment `cherrymountain-brewery`. The lite, ci, and ferrofire
+# variants have their own files and branches (phenix-lite.yml, phenix-ci.yml,
+# phenix-ferrofire.yml).
 #
 # The topology and scenario names are fixed: every file in phenix-configs/ is
 # stored on each apply, so configs cannot take the branch name. Inject paths
@@ -11,9 +12,9 @@
 #
 # VLAN IDs are the DESIGN.md 10.2 plan. MIRROR (118) is the mirror app's
 # mirrorVLAN, and the non-default bridge enables phenix's Netflow tab. Each
-# variant has its own bridge (cherrymtn, cherrymtn-lite, cherrymtn-ci): phenix
-# lets only one stored experiment, running or not, use a bridge other than
-# `phenix`. The variants pin the same VLAN IDs, so only one can run at a time.
+# variant has its own bridge (cherrymtn, cherrymtn-lite, cherrymtn-ci,
+# cherrymtn-ff): phenix lets only one stored experiment, running or not, use a
+# bridge other than `phenix`. The variants pin the same VLAN IDs, so only one can run at a time.
 apiVersion: phenix.sandia.gov/v0
 kind: Workflow
 metadata: {}
