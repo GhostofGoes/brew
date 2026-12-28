@@ -129,13 +129,15 @@ def image_of(node: dict[str, Any]) -> str:
 
 
 def nodes_table(nodes: list[dict[str, Any]]) -> str:
+    """One row for each node. The nodes of the WAN have no zone, so their table has no column for it."""
+    zoned: bool = any((node.get("labels") or {}).get("zone") for node in nodes)
     rows: list[list[Any]] = []
     for node in nodes:
         hardware: dict[str, Any] = node.get("hardware") or {}
         rows.append(
             [
                 code(node["general"]["hostname"]),
-                (node.get("labels") or {}).get("zone", ""),
+                *([(node.get("labels") or {}).get("zone", "")] if zoned else []),
                 code(image_of(node)),
                 hardware.get("vcpus", ""),
                 f"{int(hardware.get('memory', 0)) / 1024:g} GB",
@@ -143,7 +145,7 @@ def nodes_table(nodes: list[dict[str, Any]]) -> str:
                 node["general"].get("description", ""),
             ]
         )
-    return table(["Node", "Zone", "Image", "vCPUs", "Memory", "Interfaces", "What it is"], rows)
+    return table(["Node", *(["Zone"] if zoned else []), "Image", "vCPUs", "Memory", "Interfaces", "What it is"], rows)
 
 
 def variants_table(root: Path, every: dict[str, dict[str, Any]]) -> str:

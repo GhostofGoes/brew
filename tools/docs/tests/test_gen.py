@@ -53,6 +53,14 @@ def test_the_variants_table_has_the_counts_of_the_topologies(every: dict[str, di
     assert json.loads(snippets["counts.json"]) == counts
 
 
+def test_a_table_of_nodes_has_a_zone_column_only_when_a_node_has_a_zone(snippets: dict[str, str]) -> None:
+    """No router of the WAN is in a zone, and an empty column makes the table too wide for the page."""
+    assert snippets["nodes-wan.md"].splitlines()[0] == "| Node | Image | vCPUs | Memory | Interfaces | What it is |"
+    assert snippets["nodes-full.md"].splitlines()[0] == "| Node | Zone | Image | vCPUs | Memory | Interfaces | What it is |"
+    assert {len(row) for row in rows(snippets["nodes-wan.md"])} == {6}
+    assert {len(row) for row in rows(snippets["nodes-full.md"])} == {7}
+
+
 def test_the_fleet_table_has_each_site_and_the_wan(every: dict[str, dict[str, Any]], snippets: dict[str, str]) -> None:
     table: dict[str, list[str]] = {row[0].split("`")[1]: row for row in rows(snippets["fleet.md"])}
     counts: dict[str, Any] = ref.counts(ROOT, every, ref.FLEET)
