@@ -1,0 +1,5 @@
+# The packages of the documentation build (tools/docs/build.py). Dependabot
+# moves these pins.
+zensical==0.1.8
+mkdocstrings-python==2.0.12
+pyyaml==6.0.3

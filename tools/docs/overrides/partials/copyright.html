@@ -1,0 +1,22 @@
+{#- The copyright partial of the theme, plus the commit and the date of the build.
+    A reader of the offline copy sees how old the copy is. -#}
+<div class="md-copyright">
+  {% if config.copyright %}
+    <div class="md-copyright__highlight">
+      {{ config.copyright }}
+    </div>
+  {% endif %}
+  {% set build = config.extra.build %}
+  {% if build and build.commit != "unknown" %}
+    Built {{ build.date }} from commit
+    <a href="{{ config.repo_url }}/commit/{{ build.commit }}"><code>{{ build.commit }}</code></a>.
+  {% elif build %}
+    Built {{ build.date }}.
+  {% endif %}
+  {% if not config.extra.generator == false %}
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  {% endif %}
+</div>
