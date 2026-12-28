@@ -124,9 +124,10 @@ firewall and logged to Wazuh. **Intra-zone traffic isn't filtered** (the firewal
 zones, not inside one), so a host sharing a VLAN with its neighbors reaches them, and Malcolm
 sees that through the mirror.
 
-**Traffic to a router's own address isn't filtered either:** IKE, SSH, and the routers' own NTP
-and syslog. The rulesets cover only what a router forwards, and `netcheck` reports the rest as
-`local`. One place differs. At a site of [the fleet](../multisite/index.md), the edge router
+**Traffic to a router's own address isn't filtered either:** IKE, and the routers' own NTP and
+syslog. The rulesets cover only what a router forwards, and `netcheck` reports the rest as `local`.
+SSH would be open too, but nothing in the range turns it on: you reach a router over its console.
+One place differs. At a site of [the fleet](../multisite/index.md), the edge router
 filters what its ISP links bring to the router itself
 ([The WAN](../multisite/wan.md#what-the-edges-filter)).
 
@@ -139,12 +140,14 @@ filters what its ISP links bring to the router itself
 | utility-derms → rtu-der | TCP 20000 (DNP3) | fw-edge, fw-ot | DER telemetry and control, over IPsec |
 | dmz-jump → ews | RDP 3389, SSH 22 | fw-ot | Vendor sessions |
 | HMI → scada-fuxa, bas-fuxa | TCP 1881 | fw-ot | Operator HMI |
+| HMI → historian | TCP 3000 | fw-ot | The historian's Grafana |
 | scada-fuxa → PLCs | OPC UA 4840, S7 102, Modbus 502 | fw-ot | SCADA polling |
 | scada-fuxa → BAS devices | BACnet 47808 | fw-ot | Reads of the CO₂ objects. **scada-fuxa never writes BACnet** |
 | ot-svc BBMD ↔ bas-bbmd | BACnet 47808 | fw-ot | BBMD forwarding (see below) |
 | BAS devices → scada-fuxa, ews | BACnet 47808 | fw-ot | The unicast I-Am that answers a forwarded Who-Is |
 | ews → PLCs | OpenPLC REST 8443, 502, 4840, 102 | fw-ot | Programming and diagnostics |
 | ews → bas-fuxa, BAS devices | 1881, BACnet 47808 | fw-ot | BAS engineering |
+| bas-fuxa → historian | TCP 8086 | fw-ot | The building's process data |
 | All routed OT zones → ot-svc | NTP, DNS, syslog | fw-ot | Time, names, logs |
 | ot-svc, firewalls, agents → wazuh | syslog 514, agent 1514/1515 | fw-ot | Into the SIEM |
 
