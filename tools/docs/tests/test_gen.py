@@ -303,6 +303,15 @@ def test_the_downloads_have_the_records_of_the_model(every: dict[str, dict[str, 
     assert len(json.loads(files["tags.json"])) == len(ref.generated(ROOT, "full", "tags.json")["tags"])
 
 
+def test_the_download_of_the_nodes_has_a_row_for_each_form_of_a_node(every: dict[str, dict[str, Any]]) -> None:
+    """A node with another image or other networks in a variant has a row for it."""
+    nodes: list[dict[str, Any]] = json.loads(gen_pages.downloads(ROOT, every)["nodes.json"])
+    images: dict[str, str] = {node["variants"]: node["image"] for node in nodes if node["hostname"] == "rio-cellar"}
+    assert images == {"full lite ci": "cm-otsim.qc2", "ferrofire": "cm-ferrofire.qc2"}
+    pairs: list[tuple[str, str]] = [(node["hostname"], variant) for node in nodes for variant in node["variants"].split()]
+    assert len(pairs) == len(set(pairs)) == sum(len(v) for v in gen_pages.variants_of(ROOT, every).values())
+
+
 def test_a_page_includes_only_what_exists(snippets: dict[str, str]) -> None:
     """A snippet that was renamed must fail here, and not only in the build of the site."""
     places: list[Path] = [DOCS, ROOT / "tools" / "docs" / "includes", ROOT]

@@ -535,23 +535,28 @@ def downloads(root: Path, every: dict[str, dict[str, Any]]) -> dict[str, str]:
         files[f"{name}.csv"] = records_csv(records)
     nodes: list[dict[str, Any]] = []
     for hostname, variants in variants_of(root, every).items():
-        node: dict[str, Any] = next(iter(variants.values()))
-        nodes.append(
-            {
-                "hostname": hostname,
-                "variants": " ".join(variants),
+        # A row for each form of the node: the image, the networks, or the size can differ.
+        forms: list[tuple[dict[str, Any], list[str]]] = []
+        for variant, node in variants.items():
+            hardware: dict[str, Any] = node.get("hardware") or {}
+            form: dict[str, Any] = {
                 "zone": zone_of(node),
                 "type": node.get("type", ""),
                 "image": ref.image_of(node),
-                "vcpus": (node.get("hardware") or {}).get("vcpus", ""),
-                "memory_mb": (node.get("hardware") or {}).get("memory", ""),
+                "vcpus": hardware.get("vcpus", ""),
+                "memory_mb": hardware.get("memory", ""),
                 "interfaces": " ".join(
                     f"{nic.get('vlan', '')}={nic.get('address', nic.get('proto', ''))}" + (f"/{nic['mask']}" if nic.get("address") else "")
                     for nic in ref.interfaces(node)
                 ),
                 "description": node["general"].get("description", ""),
             }
-        )
+            same: list[str] | None = next((names for other, names in forms if other == form), None)
+            if same is None:
+                forms.append((form, [variant]))
+            else:
+                same.append(variant)
+        nodes += [{"hostname": hostname, "variants": " ".join(names), **form} for form, names in forms]
     files["nodes.json"] = json.dumps(nodes, indent=1) + "\n"
     files["nodes.csv"] = records_csv(nodes)
     return files
