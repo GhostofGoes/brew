@@ -43,10 +43,10 @@ VARIANTS: Final[dict[str, tuple[str, str]]] = {
     "ferrofire": ("phenix-ferrofire.yml", "cherrymountain-ferrofire"),
     **{c: (f"phenix-site-{c}.yml", f"cherrymountain-site-{c}") for c in SITES},
 }
-#: The variants whose field devices are ot-sim devices: the tests on the ``chain``
+#: The variants and sites whose field devices are ot-sim devices: the tests on the ``chain``
 #: fixture are about what the ot-sim app and this app do together. The ferrofire
 #: variant has no ot-sim app and its own test at the end of this file.
-OTSIM_VARIANTS: Final[tuple[str, ...]] = ("ci", "full", "lite")
+OTSIM_VARIANTS: Final[tuple[str, ...]] = tuple(v for v in VARIANTS if v != "ferrofire")
 #: The scenario apps that are phenix-apps (Python) user apps.
 USER_APPS: Final[dict[str, type[AppBase]]] = {
     "ot-sim": OTSim,
