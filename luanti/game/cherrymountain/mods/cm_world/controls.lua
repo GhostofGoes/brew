@@ -4,6 +4,7 @@
 -- the BAS. The list below is the whole allowlist; a player can only pick from
 -- it, and sim-ctl validates the event again. Every press is logged with who
 -- pressed it, in the server log and in cm_world_controls.log in the world.
+local http = cm.http
 local K = {}
 cm.controls = K
 K.log = {}
@@ -48,23 +49,30 @@ local function say(text)
   core.chat_send_all(text)
 end
 
---- Send an action for player `who`. Returns false and a reason when it is not sent.
-function K.press(id, who)
+--- Send an action for player `who`. Returns false and a reason when it is not
+--- sent. `hook` is true only for the test hook below, which is no player: a name
+--- alone must not open the console, since a guest can take any name.
+function K.press(id, who, hook)
   local a = BY_ID[id]
   if not a then
     say("CONTROL REFUSED: " .. tostring(id) .. " by " .. who .. " (not on the console)")
     remember({ action = tostring(id), by = who, ok = false, code = "unknown", sim_t_s = cm.last.sim_t_s })
     return false, "unknown action; one of: " .. table.concat((function() local t = {}; for _, x in ipairs(K.ACTIONS) do t[#t + 1] = x.id end; return t end)(), ", ")
   end
-  if who ~= "autopress" and not core.check_player_privs(who, { cm_control = true }) then
+  if not hook and not core.check_player_privs(who, { cm_control = true }) then
     return false, "you need the cm_control privilege to use the console"
+  end
+  if not cm.settings.events_url then return false, "not sent, no event API yet: " .. cm.feeds.state end
+  -- Each release adds its gas to the ones before it, and no event ends one.
+  if a.event.event == "co2-release" and cm.leaks and (cm.leaks[a.event.fv] or 0) > 0 then
+    return false, "not sent: " .. a.event.fv .. " already leaks " .. cm.fmt(cm.leaks[a.event.fv]) .. " g/s"
   end
   local now = core.get_us_time() / 1e6
   if last_sent[id] and now - last_sent[id] < COOLDOWN_S then return false, a.text .. " was just sent" end
   last_sent[id] = now
   local body = table.copy(a.event)
   body.source = "luanti:" .. who -- sim-ctl keeps it with the event (GET /api/v1/events)
-  cm.http.fetch({ url = cm.settings.events_url, method = "POST", data = core.write_json(body), timeout = 5,
+  http.fetch({ url = cm.settings.events_url, method = "POST", data = core.write_json(body), timeout = 5,
     extra_headers = { "Content-Type: application/json" } }, function(res)
     local ok = res.succeeded and res.code == 202
     if not res.succeeded then cm.feeds.resolve() end -- sim-ctl may have a new tunnel port
@@ -126,7 +134,7 @@ function K.build()
   end
   local pv = { x = x0 + (n - 1) * 4, y = 1, z = z }
   core.set_node(pv, { name = "cm_world:btn_view", param2 = 0 })
-  K.view_label = cm.label({ x = pv.x, y = pv.y + 2.4, z = pv.z }, "View: truth")
+  K.view_label = cm.label({ x = pv.x, y = pv.y + 2.4, z = pv.z }, "View: " .. cm.view)
   cm.label({ x = 0, y = 5, z = z }, "White cell console: punch a button (it sends one event to sim-ctl)")
 end
 
@@ -141,6 +149,6 @@ local auto = core.settings:get("cm_world.autopress")
 if auto then
   for item in auto:gmatch("[^,]+") do
     local action, t = item:match("([%w%-]+)@(%d+)")
-    if action then core.after(tonumber(t), function() K.press(action, "autopress") end) end
+    if action then core.after(tonumber(t), function() K.press(action, "autopress", true) end) end
   end
 end

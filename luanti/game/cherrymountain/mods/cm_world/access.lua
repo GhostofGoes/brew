@@ -9,6 +9,8 @@
 --     word, cm_world.control_password: `/cmunlock <word>` gives cm_control for
 --     that session only. Nobody keeps it across a reconnect, so logging in
 --     under someone else's name does not bring their console with it.
+-- Everyone starts each session with the same stored privileges, so a former
+-- admin, or a grant from an earlier session, leaves nothing behind.
 local A = {}
 cm.access = A
 A.admin = core.settings:get("name") or ""
@@ -35,27 +37,18 @@ core.after(0, function()
   end
 end)
 
-local function set_control(name, on)
-  local privs = core.get_player_privs(name)
-  if (privs.cm_control or false) == on then return end
-  privs.cm_control = on or nil
-  core.set_player_privs(name, privs)
+--- The privileges of a player at the start of a session. The engine adds the
+--- admin's (server, privs, password, ...) on each read for as long as the name is
+--- the admin's, so they are never stored: a stored one would outlast the name.
+local function reset_privs(name)
+  core.set_player_privs(name, { interact = true, shout = true, fly = true, fast = true, noclip = true,
+    cm_control = not A.privileged or nil })
 end
 
-core.register_on_joinplayer(function(p)
-  local name = p:get_player_name()
-  if not A.privileged then
-    set_control(name, true)
-  elseif not core.check_player_privs(name, { server = true }) then
-    -- A grant from an earlier session is not proof of who is on this one.
-    set_control(name, false)
-  end
-end)
-
+core.register_on_joinplayer(function(p) reset_privs(p:get_player_name()) end)
 core.register_on_leaveplayer(function(p)
-  local name = p:get_player_name()
-  next_try[name] = nil
-  if A.privileged and not core.check_player_privs(name, { server = true }) then set_control(name, false) end
+  next_try[p:get_player_name()] = nil
+  reset_privs(p:get_player_name())
 end)
 
 core.register_chatcommand("cmunlock", {
@@ -71,18 +64,24 @@ core.register_chatcommand("cmunlock", {
       core.log("action", "cm_world: CONSOLE UNLOCK REFUSED for " .. name)
       return false, "that is not the white cell's word"
     end
-    set_control(name, true)
+    if name ~= A.admin then
+      local privs = core.get_player_privs(name)
+      privs.cm_control = true
+      core.set_player_privs(name, privs)
+    end
     core.log("action", "cm_world: console unlocked by " .. name)
     return true, "the console is yours until you leave"
   end,
 })
 
---- The chat lines a joining player reads about names and the console.
-function A.welcome()
+--- The chat lines a joining player reads about names and the console. They do
+--- not hold for the admin.
+function A.welcome(name)
   local lines = {}
+  if name == A.admin then return lines end
   if core.settings:get("default_password") ~= "" then
-    lines[#lines + 1] = "Your name's password is the join password until you change it (Esc, Change Password)."
-      .. " Change it, or anyone with the join password can use your name."
+    lines[#lines + 1] = "Change your password now: Esc, Change Password."
+    lines[#lines + 1] = "Until then, anyone with the join password can use your name."
   end
   if A.privileged then
     lines[#lines + 1] = "The console needs the white cell's word: /cmunlock <word>."

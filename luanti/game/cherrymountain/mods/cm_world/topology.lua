@@ -38,7 +38,8 @@ function T.build()
     cm.fill({ x = t.x, y = t.y, z = t.z }, { x = t.x, y = t.y + t.h - 2, z = t.z }, t.role == "firewall" and "cm_world:dark" or "cm_world:steel")
     cm.setn({ x = t.x, y = t.y + t.h - 1, z = t.z }, ROLE_CAP[t.role] or "cm_world:lamp_info")
     -- Neighbors' labels alternate in height so long host names do not overlap.
-    cm.label({ x = t.x, y = t.y + t.h + ((i % 2 == 0) and 2.2 or 0.8), z = t.z }, t.host)
+    -- The city is the full variant; lite does not have the hosts of its other modules.
+    cm.label({ x = t.x, y = t.y + t.h + ((i % 2 == 0) and 2.2 or 0.8), z = t.z }, t.host .. (t.full_only and " (full only)" or ""))
   end
   for _, c in ipairs(data.cables) do
     for k = 1, #c.path - 1 do

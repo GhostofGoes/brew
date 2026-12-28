@@ -9,7 +9,9 @@
 #   luanti/cm-luanti.sh down      stop it (accounts and the console's log are kept)
 #   luanti/cm-luanti.sh reset     stop it and delete its data (every account)
 #
-# Options of `up` (each also as an environment variable):
+# Options of `up` (each also as an environment variable). `up` keeps the port, the
+# address, --control and --admin of the last time until you give others, so a
+# restart does not unlock the console; `reset` forgets them.
 #   --experiment NAME   phenix experiment (CM_EXPERIMENT); default: the running
 #                       one of cherrymountain-brewery and cherrymountain-lite
 #   --password WORD     join password (CM_PASSWORD); default: the saved one, or a
@@ -20,24 +22,27 @@
 #   --control WHO       everyone (default) or privileged (CM_CONTROL): who may
 #                       press the console's buttons. privileged makes a console
 #                       word (CM_CONTROL_PASSWORD), saved in control-password
-#   --admin NAME        a player name with every privilege (CM_ADMIN). It gets a
-#                       password of its own (CM_ADMIN_PASSWORD), saved in
+#   --admin NAME        a player name with every privilege (CM_ADMIN), or none. It
+#                       gets a password of its own (CM_ADMIN_PASSWORD), saved in
 #                       admin-password
+#   --vm NAME           the experiment's sim-ctl VM (CM_SIMCTL_VM, sim-ctl)
 #   --phenix URL        phenix's web address (CM_PHENIX_URL, http://127.0.0.1:3000)
 #   --image REF         the image (CM_IMAGE, ghcr.io/ghostofgoes/brew/cm-luanti:latest)
 #   --no-pull           use the image already on this host (the air gap)
 set -euo pipefail
 
-NAME=cm-luanti
-VOLUME=cm-luanti
+# The container and its volume (another name is for tests).
+NAME=${CM_LUANTI_NAME:-cm-luanti}
+VOLUME=$NAME
 STATE=${CM_LUANTI_STATE:-${XDG_CONFIG_HOME:-$HOME/.config}/cm-luanti}
 IMAGE=${CM_IMAGE:-ghcr.io/ghostofgoes/brew/cm-luanti:latest}
 PHENIX=${CM_PHENIX_URL:-http://127.0.0.1:3000}
-PORT=${CM_PORT:-30000}
+PORT=${CM_PORT:-}
 EXPERIMENT=${CM_EXPERIMENT:-}
+VM=${CM_SIMCTL_VM:-sim-ctl}
 PASSWORD=${CM_PASSWORD:-}
 ADDRESS=${CM_ADDRESS:-}
-CONTROL=${CM_CONTROL:-everyone}
+CONTROL=${CM_CONTROL:-}
 ADMIN=${CM_ADMIN:-}
 ADMIN_PASSWORD=${CM_ADMIN_PASSWORD:-}
 CONTROL_PASSWORD=${CM_CONTROL_PASSWORD:-}
@@ -51,13 +56,14 @@ usage() { sed -n '2,/^set -euo/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; }
 
 # GET a phenix API path, with the API token when there is one.
 phenix_get() {
-    local auth=()
-    [[ -n ${CM_PHENIX_TOKEN:-} ]] && auth=(-H "Authorization: Bearer $CM_PHENIX_TOKEN")
-    curl -fsS --max-time 5 "${auth[@]}" "$PHENIX/api/v1/$1" 2>/dev/null
+    # The header comes from a file, so the token is not in the list of processes.
+    # phenix is on this host or next to it, so no proxy.
+    curl -fsS --noproxy '*' --max-time 5 -H @<([[ -z ${CM_PHENIX_TOKEN:-} ]] || echo "X-phenix-auth-token: Bearer $CM_PHENIX_TOKEN") \
+        "$PHENIX/api/v1/$1" 2>/dev/null
 }
 
 # Print the values of one key, one per line, from the objects of a phenix JSON
-# list that also have where=true (or all of them without where). python3 reads
+# list where another key is set and not false (or of all of them). python3 reads
 # the JSON; without it, a pattern that expects phenix's own key order.
 json_values() {
     local key=$1 where=${2:-}
@@ -78,11 +84,11 @@ try:
 except ValueError:
     sys.exit(0)
 for o in objects(doc):
-    if key in o and (not where or o.get(where) is True):
+    if key in o and (not where or o.get(where)):
         print(o[key])
 ' "$key" "$where"
     elif [[ -n $where ]]; then
-        tr '{' '\n' | grep -E "\"$where\": *true" | grep -oE "\"$key\": *\"?[^,\"}]*" | sed -E 's/.*: *"?//'
+        tr '{' '\n' | grep -E "\"$where\": *(true|[1-9])" | grep -oE "\"$key\": *\"?[^,\"}]*" | sed -E 's/.*: *"?//'
     else
         grep -oE "\"$key\": *\"?[^,\"}]*" | sed -E 's/.*: *"?//'
     fi
@@ -103,22 +109,36 @@ find_experiment() {
     die "no running cherrymountain-brewery or cherrymountain-lite in phenix; start one, or pass --experiment"
 }
 
-# The host ports of sim-ctl's tunnels to cm-viz (8090) and the event API (8081).
+# Whether sim-ctl's tunnels to cm-viz (8090) and the event API (8081) are open.
+# An open one has a clusterPort, its port on this host, which only the range's
+# phenix (branch brew) lists. phenix lists a tunnel before it is open.
 check_tunnels() {
-    local fw ports
-    fw=$(phenix_get "experiments/$EXPERIMENT/vms/sim-ctl/forwards") || {
-        say "warning: phenix did not list sim-ctl's tunnels in $EXPERIMENT; the world waits for them"
+    local fw open port waits=0
+    fw=$(phenix_get "experiments/$EXPERIMENT/vms/$VM/forwards") || {
+        say "warning: phenix did not list $VM's tunnels in $EXPERIMENT; the world waits for them"
         return
     }
-    ports=$(json_values dstPort <<<"$fw")
+    open=$(json_values dstPort clusterPort <<<"$fw")
     for port in 8090 8081; do
-        grep -qxF "$port" <<<"$ports" ||
-            say "warning: sim-ctl has no tunnel to port $port yet (is the simulation up?); the world waits for it"
+        grep -qxF "$port" <<<"$open" || {
+            say "warning: $VM has no open tunnel to port $port yet; the world waits for it"
+            waits=1
+        }
     done
+    ((waits)) || return 0
+    if [[ -n $(json_values dstPort <<<"$fw") ]]; then
+        say "         The tunnels open when the VM is up. If this stays, look at the phenix version:"
+        say "         only the range's phenix (branch brew) says on which port a tunnel is."
+    else
+        say "         phenix lists no tunnel of $VM in $EXPERIMENT. Is that the name of its sim-ctl VM (--vm)?"
+    fi
 }
 
 # Ten letters and digits, without the ones people misread (0 O 1 l I).
 new_word() { LC_ALL=C tr -dc 'abcdefghijkmnpqrstuvwxyz23456789' </dev/urandom | head -c 10 || true; }
+
+# Print the word saved in $STATE/$1, or $2.
+saved() { if [[ -s $STATE/$1 ]]; then cat "$STATE/$1"; else echo "$2"; fi; }
 
 # keep FILE VALUE: VALUE, or the word saved in $STATE/FILE, or a new one; saved
 # in $STATE/FILE (mode 600) either way.
@@ -132,9 +152,20 @@ keep() {
     echo "$value"
 }
 
-saved_passwords() {
+save_options() {
+    local before
+    before=$(saved password "")
     PASSWORD=$(keep password "$PASSWORD")
+    if [[ -n $before && $before != "$PASSWORD" ]]; then
+        say "warning: the join password is new, but each name that joined before keeps its old password."
+        say "         To lock everyone out, run: $0 reset"
+    fi
+    # The last admin knows the saved password, so another admin gets a new one.
+    if [[ $ADMIN != "$(saved admin "")" ]]; then rm -f "$STATE/admin-password"; fi
     printf '%s\n' "$PORT" >"$STATE/port"
+    printf '%s\n' "$CONTROL" >"$STATE/control"
+    printf '%s\n' "$ADMIN" >"$STATE/admin"
+    printf '%s\n' "$ADDRESS" >"$STATE/address"
     if [[ -n $ADMIN ]]; then ADMIN_PASSWORD=$(keep admin-password "$ADMIN_PASSWORD"); fi
     if [[ $CONTROL == privileged ]]; then CONTROL_PASSWORD=$(keep control-password "$CONTROL_PASSWORD"); fi
 }
@@ -171,11 +202,16 @@ addresses() {
 }
 
 firewall_hint() {
-    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
-        ufw status 2>/dev/null | grep -q "^$PORT/udp" ||
+    local open
+    # Only root may run "ufw status"; anyone can read whether ufw is on. So a user
+    # who is not root gets the hint whenever ufw is on.
+    if grep -qs '^ENABLED=yes' /etc/ufw/ufw.conf; then
+        open=$(ufw status 2>/dev/null || true)
+        grep -qE "^$PORT(/udp)?[[:space:]]+ALLOW" <<<"$open" ||
             echo "  The firewall (ufw) may block it. To open the port: sudo ufw allow $PORT/udp"
     elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
-        firewall-cmd --list-ports 2>/dev/null | grep -q "$PORT/udp" ||
+        open=$(firewall-cmd --list-ports 2>/dev/null || true)
+        grep -qw "$PORT/udp" <<<"$open" ||
             echo "  The firewall (firewalld) may block it. To open the port: sudo firewall-cmd --add-port=$PORT/udp"
     fi
 }
@@ -183,7 +219,8 @@ firewall_hint() {
 print_join() {
     [[ -s $STATE/password ]] || die "no saved password; run up first"
     PASSWORD=$(<"$STATE/password")
-    [[ -s $STATE/port ]] && PORT=$(<"$STATE/port")
+    PORT=$(saved port "${PORT:-30000}")
+    [[ -n $ADDRESS ]] || ADDRESS=$(saved address "")
     local addrs
     addrs=$(addresses | paste -sd ' ' -)
     [[ -n $addrs ]] || addrs="(this host's address)"
@@ -212,12 +249,17 @@ cmd_up() {
     need curl
     while (($#)); do
         case $1 in
+            --no-pull | -h | --help) ;;
+            --*) (($# > 1)) || die "$1 needs a value (see --help)" ;;
+        esac
+        case $1 in
             --experiment) EXPERIMENT=$2; shift ;;
             --password) PASSWORD=$2; shift ;;
             --port) PORT=$2; shift ;;
             --address) ADDRESS=$2; shift ;;
             --control) CONTROL=$2; shift ;;
             --admin) ADMIN=$2; shift ;;
+            --vm) VM=$2; shift ;;
             --phenix) PHENIX=$2; shift ;;
             --image) IMAGE=$2; shift ;;
             --no-pull) PULL=0 ;;
@@ -226,55 +268,83 @@ cmd_up() {
         esac
         shift
     done
+    PHENIX=${PHENIX%/}
+    PORT=${PORT:-$(saved port 30000)}
+    ADDRESS=${ADDRESS:-$(saved address "")}
+    CONTROL=${CONTROL:-$(saved control everyone)}
+    ADMIN=${ADMIN:-$(saved admin "")}
+    [[ $ADMIN != none ]] || ADMIN=
     [[ $CONTROL == everyone || $CONTROL == privileged ]] || die "--control is everyone or privileged"
+    [[ $PORT =~ ^[1-9][0-9]{0,4}$ && $PORT -le 65535 ]] || die "--port is a port number, not $PORT"
     [[ -n $EXPERIMENT ]] || EXPERIMENT=$(find_experiment)
     say "experiment $EXPERIMENT, phenix at $PHENIX"
+    say "console: $CONTROL; admin: ${ADMIN:-none}"
     [[ -z $ADMIN || $ADMIN =~ ^[A-Za-z0-9_-]{1,20}$ ]] || die "--admin is a Luanti name: up to 20 letters, digits, - and _"
     check_tunnels
-    saved_passwords
+    save_options
     if ((PULL)); then
         docker pull -q "$IMAGE" >/dev/null || die "could not pull $IMAGE (in the air gap: docker load it, then use --no-pull)"
     fi
     docker rm -f "$NAME" >/dev/null 2>&1 || true
     # The host's network: the server reaches phenix and the tunnels on
     # 127.0.0.1, and coworkers reach UDP $PORT on the host's addresses.
-    docker run -d --name "$NAME" --restart unless-stopped --network host \
-        -v "$VOLUME:/data" \
-        -e CM_PASSWORD="$PASSWORD" -e CM_PORT="$PORT" -e CM_CONTROL="$CONTROL" \
-        -e CM_ADMIN="$ADMIN" -e CM_PHENIX_URL="$PHENIX" -e CM_EXPERIMENT="$EXPERIMENT" \
-        -e CM_PHENIX_TOKEN="${CM_PHENIX_TOKEN:-}" \
-        -e CM_ADMIN_PASSWORD="$ADMIN_PASSWORD" -e CM_CONTROL_PASSWORD="$CONTROL_PASSWORD" \
+    # A bare -e NAME takes the value from this environment, so no password is in
+    # the list of processes.
+    CM_PASSWORD=$PASSWORD CM_ADMIN_PASSWORD=$ADMIN_PASSWORD CM_CONTROL_PASSWORD=$CONTROL_PASSWORD \
+        CM_PHENIX_TOKEN=${CM_PHENIX_TOKEN:-} \
+        docker run -d --name "$NAME" --restart unless-stopped --network host \
+        --log-opt max-size=10m --log-opt max-file=3 -v "$VOLUME:/data" \
+        -e CM_PASSWORD -e CM_ADMIN_PASSWORD -e CM_CONTROL_PASSWORD -e CM_PHENIX_TOKEN \
+        -e CM_PORT="$PORT" -e CM_CONTROL="$CONTROL" -e CM_ADMIN="$ADMIN" \
+        -e CM_PHENIX_URL="$PHENIX" -e CM_EXPERIMENT="$EXPERIMENT" -e CM_SIMCTL_VM="$VM" \
         "$IMAGE" >/dev/null
     say "started $NAME ($IMAGE); waiting for the world"
-    local i
-    for i in $(seq 60); do
-        docker logs "$NAME" 2>&1 | grep -q "static scenes built" && break
-        docker ps -q -f "name=^$NAME\$" | grep -q . || { docker logs --tail 20 "$NAME" >&2; die "the server stopped"; }
-        sleep 1
-    done
-    for i in $(seq 30); do
-        docker exec "$NAME" sh -c 'grep -q "\"seq\":[1-9]" /data/world/cm_world_status.json' 2>/dev/null && {
-            say "the world is live: frames arrive from cm-viz"
+    local built=0
+    for _ in $(seq 60); do
+        if grep -q "static scenes built" <<<"$(docker logs "$NAME" 2>&1)"; then
+            built=1
             break
-        }
-        ((i == 30)) && say "warning: no frame from cm-viz yet; see: $0 status"
+        fi
+        running || break
         sleep 1
     done
+    if ((!built)) || ! running; then
+        docker logs --tail 20 "$NAME" >&2
+        docker stop "$NAME" >/dev/null 2>&1 || true # or Docker starts it again and again
+        die "the server did not start; the lines above are its log. Is UDP port $PORT in use?"
+    fi
+    # The entry point deletes the file at each start, so it is this server's.
+    local feed=
+    for _ in $(seq 30); do
+        feed=$(feed_line)
+        [[ $feed == live* ]] && break
+        sleep 1
+    done
+    if [[ $feed == live* ]]; then
+        say "the world is live: frames arrive from cm-viz"
+    else
+        say "warning: no live data from cm-viz (${feed:-the world has not said why}); see: $0 status"
+    fi
     print_secrets
     print_join
 }
 
+# Whether the server runs, and is still in its first start: Docker restarts a server
+# that crashes, and lists it as running in between.
+running() { [[ $(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$NAME" 2>/dev/null) == "true 0" ]]; }
+
+# What the world shows now: "live; frame N, ...", "stale: why; ...", or "waiting for ...".
+feed_line() { docker exec "$NAME" cat /data/world/cm_world_feed.txt 2>/dev/null || true; }
+
 cmd_status() {
     need docker
-    if ! docker ps -q -f "name=^$NAME\$" | grep -q .; then
+    if [[ $(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null) != true ]]; then
         echo "cm-luanti: not running (start it with: $0 up)"
         return 1
     fi
     docker ps -f "name=^$NAME\$" --format '{{.Names}}  {{.Status}}  {{.Image}}'
-    docker exec "$NAME" sh -c 'cat /data/world/cm_world_status.json 2>/dev/null' |
-        sed -E 's/.*"players":([0-9]+).*"seq":([-0-9]+),"sim_t_s":([0-9.]+).*/players \1, cm-viz frame \2, sim time \3 s/' || true
-    echo
-    docker logs --tail 200 "$NAME" 2>&1 | grep -E "cm_world: (cm-viz|the event API|the admin|CONTROL|CONSOLE|console)|joins game|leaves game" | tail -10 || true
+    echo "feed: $(feed_line)"
+    docker logs --tail 200 "$NAME" 2>&1 | grep -E "cm_world: (feed|cm-viz|the event API|the admin|CONTROL|CONSOLE|console)|joins game|leaves game" | tail -10 || true
 }
 
 case ${1:-} in
@@ -285,10 +355,13 @@ case ${1:-} in
     down) need docker; docker rm -f "$NAME" >/dev/null && say "stopped (the accounts stay in the $VOLUME volume)" ;;
     reset)
         need docker
+        docker info >/dev/null 2>&1 || die "docker does not answer, so nothing is deleted"
         docker rm -f "$NAME" >/dev/null 2>&1 || true
-        docker volume rm "$VOLUME" >/dev/null 2>&1 || true
-        rm -f "$STATE/password" "$STATE/admin-password" "$STATE/control-password"
-        say "stopped, and deleted every account and the saved password"
+        if docker volume inspect "$VOLUME" >/dev/null 2>&1; then
+            docker volume rm "$VOLUME" >/dev/null || die "the accounts are still in the volume $VOLUME"
+        fi
+        rm -f "$STATE"/{password,admin-password,control-password,port,address,control,admin}
+        say "stopped, and deleted every account, the saved passwords, and the saved options"
         ;;
     -h | --help | help | "") usage ;;
     *) die "unknown command $1 (see --help)" ;;

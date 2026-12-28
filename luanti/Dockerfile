@@ -14,9 +14,14 @@ FROM docker.io/linuxserver/luanti:5.18.0-ls53@sha256:08be6d41ae0a2e86e4127d4a40d
 LABEL org.opencontainers.image.title="cm-luanti" \
       org.opencontainers.image.description="The CherryMountain Brewery range as a Luanti world, live from cm-viz, with the white cell's console" \
       org.opencontainers.image.source="https://github.com/GhostofGoes/brew" \
-      org.opencontainers.image.licenses="AGPL-3.0-only"
+      org.opencontainers.image.url="https://github.com/GhostofGoes/brew/pkgs/container/brew%2Fcm-luanti" \
+      org.opencontainers.image.documentation="https://github.com/GhostofGoes/brew/blob/main/luanti/README.md" \
+      org.opencontainers.image.authors="GhostofGoes" \
+      org.opencontainers.image.vendor="GhostofGoes" \
+      org.opencontainers.image.licenses="AGPL-3.0-only AND GPL-3.0-only AND LGPL-2.1-or-later"
 
 COPY game/cherrymountain /usr/share/luanti/games/cherrymountain
+COPY container/licenses /usr/share/doc/cm-luanti
 COPY --chmod=0755 container/entrypoint.sh /usr/local/bin/cm-luanti
 
 ENV CM_DATA=/data

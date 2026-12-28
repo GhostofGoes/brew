@@ -92,6 +92,7 @@ end
 -- A load is a column whose height follows log(kW) so a 120 kW boiler and a 0.3 kW cold room both show.
 local function draw_load(bus, idx, name, kw, live)
   local key = bus .. "/" .. name
+  if bus ~= "ep1" and not BRANCH_X[bus] then return end -- a bus this scene does not have
   local x, z
   if bus == "ep1" then x, z = 31 - idx * 3, -12 elseif bus == "msb" then x, z = 26 + idx * 3, -3 else x, z = BRANCH_X[bus] + 1, -3 - idx * 3 end
   local h = (kw and kw > 0) and math.min(14, 1 + math.floor(math.log(1 + kw) / math.log(2) * 1.6 + 0.5)) or 0
@@ -116,8 +117,18 @@ local function flow(name, kw, live)
   s.dir = (kw or 0) < 0 and -1 or 1
 end
 
+-- A site without a power system of its own (power.present is false) has no
+-- values here: the scene goes dark and says so, instead of an outage.
+local function no_power()
+  for _, s in pairs(segs) do set_live(s, false); s.flowing = false end
+  for _, p in ipairs({ P.util_lamp, P.breaker, P.gen_lamp, P.ats }) do cm.setn(p, "cm_world:lamp_off") end
+  for k, l in pairs(labels) do cm.relabel(l, k == "msb" and "This site has no power system of its own" or "") end
+  return { present = false }
+end
+
 function P.apply(f)
   local p = f.power
+  if p.present == false then return no_power() end
   local buses = p.buses or {}
   local msb_live = buses.msb ~= false
   cm.setn(P.util_lamp, p.utility_ok and "cm_world:lamp_ok" or "cm_world:lamp_bad")

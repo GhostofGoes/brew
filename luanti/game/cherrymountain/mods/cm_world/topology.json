@@ -203,7 +203,8 @@
    "h": 6,
    "vlans": [
     "VENDOR"
-   ]
+   ],
+   "full_only": true
   },
   {
    "host": "utility-derms",
@@ -236,7 +237,8 @@
    "h": 6,
    "vlans": [
     "DMZ"
-   ]
+   ],
+   "full_only": true
   },
   {
    "host": "dmz-vpn",
@@ -247,7 +249,8 @@
    "h": 4,
    "vlans": [
     "DMZ"
-   ]
+   ],
+   "full_only": true
   },
   {
    "host": "fw-ot",
@@ -319,7 +322,8 @@
    "h": 8,
    "vlans": [
     "SOC"
-   ]
+   ],
+   "full_only": true
   },
   {
    "host": "soc-analyst",
@@ -330,7 +334,8 @@
    "h": 6,
    "vlans": [
     "SOC"
-   ]
+   ],
+   "full_only": true
   },
   {
    "host": "soc-purple",
@@ -341,7 +346,8 @@
    "h": 8,
    "vlans": [
     "SOC"
-   ]
+   ],
+   "full_only": true
   },
   {
    "host": "wazuh",
@@ -352,7 +358,8 @@
    "h": 8,
    "vlans": [
     "SOC"
-   ]
+   ],
+   "full_only": true
   },
   {
    "host": "hmi-brewhouse",

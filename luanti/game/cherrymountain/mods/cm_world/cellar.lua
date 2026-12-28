@@ -117,14 +117,16 @@ local function apply_gas(ppm)
   return top, cells, changed
 end
 
+-- The ring takes the place of blocks in the walls, and gives them back.
 local function mark_hmi(y)
   if scene.hmi_y == y then return end
-  local function ring(yy, name)
-    for x = X0, X1, 3 do cm.setn({ x = x, y = yy, z = Z1 }, name) end
-    for z = Z0, Z1, 3 do cm.setn({ x = X0, y = yy, z = z }, name) end
+  local function ring(yy, from, to)
+    local function swap(p) if core.get_node(p).name == from then cm.setn(p, to) end end
+    for x = X0, X1, 3 do swap({ x = x, y = yy, z = Z1 + 1 }) end
+    for z = Z0, Z1, 3 do swap({ x = X0 - 1, y = yy, z = z }) end
   end
-  if scene.hmi_y then ring(scene.hmi_y, "cm_world:wall") end
-  if y then ring(y, "cm_world:lamp_info") end
+  if scene.hmi_y then ring(scene.hmi_y, "cm_world:lamp_info", "cm_world:wall") end
+  if y then ring(y, "cm_world:wall", "cm_world:lamp_info") end
   scene.hmi_y = y
 end
 
@@ -170,9 +172,10 @@ function C.apply(f)
     if sv then
       local temp, psig, valves = v.temp_f, v.pressure_psig, v.glycol_valves or {}
       if op then
-        temp = (op.vessel_temp_f or {})[v.id] or temp
-        psig = (op.vessel_pressure_psig or {})[v.id] or psig
-        valves = (op.glycol_valves or {})[v.id] or valves
+        -- A value that the HMI does not have shows as "-", never as the truth.
+        temp = (op.vessel_temp_f or {})[v.id]
+        psig = (op.vessel_pressure_psig or {})[v.id]
+        valves = (op.glycol_valves or {})[v.id] or {}
       end
       local unknown = op and not v.level_measured
       local fill_top = sv.y_base + math.floor((sv.y_top - sv.y_base) * (v.level_pct or 0) / 100 + 0.5)
@@ -200,7 +203,7 @@ function C.apply(f)
           .. ((v.spund_sp_psig or 0) > 15 and ("\nspund SP " .. cm.fmt(v.spund_sp_psig, 1) .. " > MAWP") or "")
       end
       local level = unknown and "level ?" or (cm.fmt(v.level_pct) .. "%")
-      cm.relabel(sv.label, v.label .. "  " .. cm.fmt(temp, 1) .. " F\n" .. cm.fmt(psig, 1) .. " psig  " .. level .. mark)
+      cm.relabel(sv.label, tostring(v.label or v.id) .. "  " .. cm.fmt(temp, 1) .. " F\n" .. cm.fmt(psig, 1) .. " psig  " .. level .. mark)
       local vent = (v.leak_gps or 0) + (v.psv_gps or 0) + (v.spund_gps or 0)
       if vent > 0 and not op then
         core.add_particlespawner({ amount = math.min(120, 20 + math.floor(vent)), time = cm.settings.poll_s + 0.1,
@@ -210,7 +213,7 @@ function C.apply(f)
       end
     end
   end
-  return { view = op and "operator" or "truth", avg_ppm = truth, tier = cm.tier(truth), layer_blocks = top, gas_cells = cells, gas_changed = changed,
-    hmi_layer_blocks = hmi_top, fans_running = (air.fans[1] or {}).running and (air.fans[2] or {}).running or false,
+  return { view = op and "operator" or "truth", avg_ppm = truth, shown_ppm = avg(ppms), tier = cm.tier(truth), layer_blocks = top, gas_cells = cells, gas_changed = changed,
+    hmi_layer_blocks = hmi_top, fans_running = ((air.fans or {})[1] or {}).running and ((air.fans or {})[2] or {}).running or false,
     psv_lifted = psv_lifted }
 end

@@ -8,6 +8,9 @@ touch. A cable rises from the host to a tray above the city, runs over to the
 other VLAN, and drops to the front edge of its platform, so cables never cut
 through the terraces. MGMT (out of band, every host) is left out so the cables
 mean something.
+
+The first file is the core that every variant has. A host of a later file (the SOC,
+the remote access) is only in the full variant, and gets ``"full_only": true``.
 """
 
 from __future__ import annotations
@@ -61,11 +64,12 @@ def main() -> None:
     ap.add_argument("topologies", nargs="+", type=Path)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--origin", default="0,0,-150")
+    ap.add_argument("--check", action="store_true", help="write nothing; fail when --out is not current")
     args = ap.parse_args()
     ox, oy, oz = (int(v) for v in args.origin.split(","))
-    nodes = [
-        n for f in args.topologies for n in (yaml.safe_load(f.read_text())["spec"]["nodes"] or [])
-    ]
+    files = [yaml.safe_load(f.read_text())["spec"]["nodes"] or [] for f in args.topologies]
+    nodes = [n for ns in files for n in ns]
+    full_only = {n["general"]["hostname"] for ns in files[1:] for n in ns}
     vlans_of = {}
     for n in nodes:
         vl = [
@@ -111,6 +115,8 @@ def main() -> None:
                     "h": height,
                     "vlans": vl,
                 }
+                if host in full_only:
+                    t["full_only"] = True
                 towers.append(t)
             x += w + GAP
     tray = max(p["y"] for p in platforms) + 14
@@ -128,11 +134,12 @@ def main() -> None:
                         "role": t["role"],
                     }
                 )
-    args.out.write_text(
-        json.dumps(
-            {"platforms": platforms, "towers": towers, "cables": cables, "levels": levels}, indent=1
-        )
-    )
+    city = {"platforms": platforms, "towers": towers, "cables": cables, "levels": levels}
+    if args.check:
+        if json.loads(args.out.read_text()) != city:
+            raise SystemExit(f"{args.out} is not current: run topo_gen.py without --check")
+        return
+    args.out.write_text(json.dumps(city, indent=1))
     print(f"{len(platforms)} platforms, {len(towers)} towers, {len(cables)} cables -> {args.out}")
 
 

@@ -60,15 +60,25 @@ core.register_node("cm_world:copper_dead", { description = "Dead conductor", til
 cm.GAS = {}
 for k in pairs(cm.COLOR) do cm.GAS[core.get_content_id("cm_world:gas_" .. k)] = true end
 
--- Floating labels: an invisible entity with a nametag.
+-- Floating labels: an invisible entity with a nametag. The engine drops an
+-- entity like this when its map block leaves memory, and a block leaves memory
+-- 29 s after the last player went away, so the game keeps its blocks loaded
+-- (server_unload_unused_data_timeout in minetest.conf and the entry point).
 core.register_entity("cm_world:label", {
   initial_properties = { visual = "sprite", textures = { "blank.png" }, physical = false, pointable = false, static_save = false,
     nametag_color = "#e6e9ed", nametag_bgcolor = "#1b2026c8" },
 })
+local labels = {}
 function cm.label(p, text)
   local o = core.add_entity(p, "cm_world:label")
-  if o then o:set_properties({ nametag = text }) end
+  if o then o:set_properties({ nametag = text }); labels[#labels + 1] = o end
   return o
+end
+--- The labels made and those that are still there, for the status file.
+function cm.count_labels()
+  local alive = 0
+  for _, o in ipairs(labels) do if o:get_pos() then alive = alive + 1 end end
+  return { made = #labels, alive = alive }
 end
 function cm.relabel(o, text) if o and o:get_pos() then o:set_properties({ nametag = text }) end end
 
@@ -86,10 +96,15 @@ function cm.line(a, b, name)
   end
 end
 
+--- Characters of a HUD line, so the text leaves room for the chat on its left.
+local HUD_WRAP = 64
 local hud = {}
 core.register_on_leaveplayer(function(p) hud[p:get_player_name()] = nil end)
 function cm.hud_set(lines, stale)
-  if lines then cm.hud_lines, cm.hud_stale = lines, stale end
+  if lines then
+    for i, line in ipairs(lines) do lines[i] = core.wrap_text(line, HUD_WRAP) end
+    cm.hud_lines, cm.hud_stale = lines, stale
+  end
   lines, stale = cm.hud_lines or {}, cm.hud_stale
   local text = table.concat(lines, "\n")
   for _, p in ipairs(core.get_connected_players()) do
