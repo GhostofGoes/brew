@@ -275,9 +275,8 @@ Facts about the published images:
   names in `images/cm-sim.yml`.
 - `cm-sensor`: the workflow also publishes the image of the Malcolm sensor of
   a site ([The multi-site variant](#the-multi-site-variant-fleet)). The three
-  variants of the table do not use it. The published build can be older than the
-  first-boot files of a sensor. [images/README.md](images/README.md#cm-sensor) has the
-  state.
+  variants of the table do not use it. Nobody booted the published build yet.
+  [images/README.md](images/README.md#cm-sensor) has the state.
 
 The `miniccc` of an image can be from another version than your minimega. The
 description on the package page of the image names its version. minimega then
@@ -1254,9 +1253,8 @@ are missing or did not run:
   ([apps/README.md](apps/README.md)) has a `site` key for the files of a site,
   and its tests run each stage of the app on the four sites.
 - The sensor did not boot with its first-boot files, which are in
-  `topology/phenix-injects/sensor/`. The published build of the image
-  `cm-sensor.qc2` can be older than these files
-  ([images/README.md](images/README.md#cm-sensor)).
+  `topology/phenix-injects/sensor/`. The published image `cm-sensor.qc2` fits
+  these files ([images/README.md](images/README.md#cm-sensor)).
   A site with a sensor has no Malcolm of its own, so the sensor of a site alone
   stays idle. One of its health checks confirms that.
 - The scenario of `fr` has no `wireguard` app, because the vendor's workstation is on
