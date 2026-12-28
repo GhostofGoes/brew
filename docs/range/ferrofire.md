@@ -68,28 +68,34 @@ Most of it is the same. These are the differences, measured on one machine with 
 registers in both programs.
 
 **No PLC ran in these measurements.** On the range, `plc-cellar` writes every coil and setpoint
-again every 100 ms, so a single write of yours is gone before you can read it back. To see the
-first two rows as they are here, stop the PLC first.
+again every 100 ms, so a single write of yours is gone before you can read it back. The first
+three rows need a stopped PLC ([Compare the two](#compare-the-two)).
 
 | What you do | ot-sim | ferrofire |
 |---|---|---|
 | Read a register right after you wrote it | The new value, then the old one again for about 2 s, then the new one | The old value until the device's next step, up to 1 s later, and no step back |
 | Write 50 psia to a setpoint that the plant holds to 40 | Reads back 40 after about 2 s. While a client keeps writing 50, 40 shows for a moment once a second | Reads back 50 for about 3 s, then 40. While a client keeps writing 50, it stays 50 |
+| Write several coils or registers at once, and one of them isn't in the map | Exception 2, and the plant gets none of them | Exception 2, but the plant gets the ones before it |
 | Read a setpoint back that you wrote | Sometimes one count (0.01 psi) lower | The same, for about three times as many values |
 | Read a coil that isn't in the map | Exception 2 | Exception 3 |
 | Read more than 125 registers or 2000 bits | Exception 2 | Exception 3 |
 | Read 0 registers | An empty reply | Exception 3 |
 | Read a value that doesn't fit in the register | The number wraps | 0 or 65535 |
 | Send a request in pieces, or two at once | The device closes the connection | Both are answered |
+| Send a function code with no data, as nmap's `modbus-discover` does with function 17 | The device closes the connection, so the scan finds nothing | Exception 1, so the scan finds the device |
 | Connect while the device waits for the simulation | It listens and serves 0 | The connection is refused until it finds the broker |
 
 ### When the federation forms again
 
 This is the difference you'll notice. An ot-sim device only loses its I/O module, so it goes on
 answering with its last values. **A ferrofire device ends and starts again as a whole**: its
-Modbus port is closed for about a second, and then every register reads 0 for up to another
-second, until the first values arrive. On VMs it may take longer. `plc-cellar` polls every
-100 ms, so it sees that.
+Modbus port is closed for about a second, or up to four when the device itself was killed. Then
+every register reads 0 for up to another second, until the first values arrive. On VMs it may
+take longer.
+
+`plc-cellar` keeps its last inputs when the connection fails. It tries again after 2 s, and then
+at growing intervals of up to 30 s. So its inputs stand still for at least 2 s, and when a try
+lands in the second of zeros, the PLC reads those too.
 
 When the device itself is lost again within an hour, its port stays closed for as long as
 [the coordinator waits](operations.md#the-federation-forms-again-by-itself): up to 1, 5, and
@@ -109,6 +115,50 @@ A stop with `systemctl stop ferrofire` isn't a loss, so no new federation forms.
 doesn't say goodbye to the broker, which keeps its place and queues about 570 MB a day for it.
 Start the device again, or run `cm-federation restart` on `sim-ctl`.
 
+## Compare the two
+
+Do the same in `ci` and in `ferrofire`. **Nobody has tried these steps on the VMs yet.** The
+Python part ran against a ferrofire device on one machine.
+
+1. On the console of `plc-cellar`, stop the PLC: `systemctl stop openplc-runtime`.
+2. There, start `/opt/openplc-runtime/venvs/modbus_master/bin/python`, which has a Modbus client.
+   This writes 50 psia to the spunding setpoint of FV-103 and watches it:
+
+    ```python
+    import time
+    from pymodbus.client import ModbusTcpClient
+
+    rio = ModbusTcpClient("10.20.12.10")
+    rio.connect()
+
+    def watch(read, address, seconds):
+        for _ in range(seconds * 5):
+            try:
+                print(time.strftime("%X"), read(address).registers)
+            except Exception as error:
+                print(time.strftime("%X"), error)
+                rio.connect()
+            time.sleep(0.2)
+
+    rio.write_registers(40003, [5000])
+    watch(rio.read_holding_registers, 40003, 10)
+    ```
+
+    The addresses are in the column "Device register" of [Registers](../reference/registers.md).
+
+3. To see a loss, watch the pressure of FV-103: `watch(rio.read_input_registers, 30012, 60)`.
+   Meanwhile, kill the device on the console of `rio-cellar`:
+
+    ```shell
+    pkill -KILL -f '^/usr/local/bin/ferrofire.field-device'   # ferrofire
+    pkill -KILL -f bin/ot-sim-io-module                       # ci
+    ```
+
+    The first kill within an hour costs a few seconds, and the next one up to a minute.
+
+4. Start the PLC again: `systemctl start openplc-runtime`. Its program starts by itself within
+   about a minute.
+
 ## Watch the device
 
 On the console of `rio-cellar`:
@@ -124,8 +174,10 @@ On the console of `rio-cellar`:
   nightly calls itself by the version of the last release.
 
 **`top` says `good` when the plant is gone, too.** The age that it shows is that of its own poll.
-Only a value that stands still gives it away, and the health check `ferrofire-plant-values` looks
-for exactly that.
+A value that stands still gives it away, and the health check `ferrofire-plant-values` looks for
+exactly that. When the plant or the broker hangs or is cut off, `journalctl -u ferrofire` shows
+it too: after a few seconds it gets a line with `forced Granted Time` each second. It gets none
+at the end of the simulation, or in a federation that formed without the cellar federate.
 
 Those commands use the device's control port. It has no password and it takes writes, so it
 listens only inside the VM. Don't open a phenix forward to it: a forward listens on every
@@ -184,5 +236,7 @@ the range's own files, a HELICS broker, the real cellar federate, and `cm-federa
   follows its setpoint.
 - After a kill of the device, the next federation forms, and all of that works again.
 
-OpenPLC and FUXA haven't run against it. They run against the same registers of the ot-sim device
-in [the Docker test of the cellar slice](../development/testing.md#run-by-hand).
+The PLC program and FUXA haven't run against it. They run against the same registers of the
+ot-sim device in [the Docker test of the cellar slice](../development/testing.md#run-by-hand).
+[The roadmap](../development/roadmap.md#the-first-run-on-a-phenix-host) has what the first boot
+has to show.

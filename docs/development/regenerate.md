@@ -155,8 +155,8 @@ doesn't, and it ignores their router settings without an error.**
 CM_PHENIX_IMAGE=<image> tests/integration/dry_run.sh wan site-fr site-ep site-cs site-fc
 ```
 
-**The ferrofire device in a federation** (about a minute) needs no Docker. It needs a ferrofire
-binary, for example from the `linux-gnu` archive of
+**The ferrofire device in a federation** (about a minute and a half) needs no Docker. It needs a
+ferrofire binary, for example from the `linux-gnu` archive of
 [its nightly release](https://github.com/adamsrnmsu/ferrofire/releases/tag/nightly) (the
 `linux-musl` one can't load HELICS).
 The script makes a Python environment with HELICS in a new directory. Set `CM_WORK` to a

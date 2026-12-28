@@ -186,8 +186,9 @@ everyone join.
   force, and events that wait. A federate that was killed comes back up to 10 s behind the
   others.
 - The ot-sim devices keep their last values the whole time, because only the I/O module ends.
-  **The PLCs see points that stand still, and not zeros.** (A ferrofire device ends as a whole, so
-  its PLC does see zeros for a moment, and for as long as a federate is missing:
+  **The PLCs see points that stand still, and not zeros.** (A ferrofire device ends as a whole and
+  closes its port. Its PLC keeps the last inputs until it connects again, 2 s later or more, and
+  may then read zeros for a moment. It reads zeros for as long as a federate is missing:
   [The ferrofire variant](ferrofire.md#when-the-federation-forms-again).)
 - The PLCs write their outputs in every cycle, so those arrive afterward. A command from
   bas-fuxa to a BACnet controller goes out once. One given in the pause, or in the last 10 s

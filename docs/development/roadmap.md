@@ -90,6 +90,14 @@ start.
 - ot-sim and the BACnet module under `ot-sim.service` in a VM image.
 - An offline image build: pre-seed the caches of the Go modules and of pip.
 
+**ferrofire** ([The ferrofire variant](../range/ferrofire.md#what-has-run))
+
+- `ferrofire.service` under its hardening in a VM image: the dynamic user, port 502, the HELICS
+  library that it loads at run time, and the member process of `cm-federation` in front of it.
+- plc-cellar and scada-fuxa against the device, with the values and the writes that `ci` shows,
+  and what they do while its port is closed and while it reads 0.
+- The table of the differences on the wire, measured again on the VMs of both variants.
+
 **SOC and remote access** ([§13](../range/vendor-access.md),
 [§14](../range/monitoring.md))
 
@@ -168,7 +176,8 @@ start.
   I/O modules in the same federation. It needs a machine for a day, and no VM.
 - **A 10-minute memory soak of FUXA** ([§12.2](../range/control.md)).
 - **Tests that CI does not run:** the Docker tests of the ci slice (about 10
-  minutes for its images alone) and of the program ZIPs in OpenPLC
+  minutes for its images alone) and of the program ZIPs in OpenPLC, and the test of the
+  ferrofire device in a federation, which needs a pinned ferrofire binary
   ([§17](testing.md)).
 - **Brewtarget** as a second check of the IBU model, which is compared with
   the published Tinseth formula only.

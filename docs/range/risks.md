@@ -60,6 +60,8 @@ for arm64, came up healthy under burger. There's no log of that run.)
 - `cm-federation` on the range's VMs. It ran with the 19 federates of `full` as processes on
   one machine ([Operations](operations.md#the-federation-forms-again-by-itself)).
 - The BACnet module under `ot-sim.service`.
+- [The ferrofire variant](ferrofire.md#what-has-run). Its device ran in a federation on one
+  machine, without a PLC, a VM, or systemd.
 - The SCORCH runs. None has run on a range.
 - The VyOS post-boot script (`cm-vyos-config.sh`).
 - The hardened systemd units at runtime. An offline emulation of their sandboxes found six

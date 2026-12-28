@@ -55,8 +55,9 @@ binary ([the commands](regenerate.md#tests-that-arent-hooks)):
   them, reach the filler.
 - **The ferrofire device in a federation.** ferrofire with the files that the range injects, a
   HELICS broker, the real cellar federate, and `cm-federation` in front of both. It compares
-  every register with the point that it's named for, writes a coil and a setpoint, kills the
-  device, and checks all of it again in the next federation. There's no PLC in it.
+  every register with the point that it's named for, writes every coil and every setpoint and
+  checks that the plant has them, kills the device, and checks all of it again in the next
+  federation. There's no PLC in it.
 
 The dry run needs Docker too, and CI does it for `ci`, `ferrofire`, `lite`, and `full`
 ([CI](ci.md#workflows)).
