@@ -88,7 +88,13 @@ def test_the_device_serves_the_registers_of_the_ci_otsim_device(
     }
     got = {
         (space, int(reg.findtext("address", "-1"))): reg.findtext("tag")
-        for space, element in ferrofire.ELEMENT.items()
+        # Written out: the names are what ferrofire reads, and not what plantgen thinks.
+        for space, element in (
+            ("coil", "coil"),
+            ("discrete", "discrete-input"),
+            ("input", "input-register"),
+            ("holding", "holding-register"),
+        )
         for reg in device.iterfind(f"comms/modbus-server/{element}")
     }
     assert got == want
@@ -224,7 +230,7 @@ def test_the_topology_is_the_ci_topology_but_for_two_nodes() -> None:
         .replace(" (variant ferrofire)", "")
     )
     assert sim == ci["sim-process"]
-    rio = ours["rio-cellar"]
+    rio, ci_rio = ours["rio-cellar"], ci["rio-cellar"]
     assert rio["hardware"]["drives"][0]["image"] == "cm-ferrofire.qc2"
     assert rio["annotations"]["helics/federate"] == [
         {"broker": "sim-ctl|mgmt", "fed-count": 1}
@@ -233,29 +239,50 @@ def test_the_topology_is_the_ci_topology_but_for_two_nodes() -> None:
         f"{ferrofire.CONFIG_DIR}/config.xml",
         f"{ferrofire.CONFIG_DIR}/{ferrofire.HELICS_FILE}",
     }
-    assert rio["network"] == ci["rio-cellar"]["network"]
-    assert rio["delay"] == ci["rio-cellar"]["delay"]
+    # The rest of the node is ci's: its CPU and memory, its network, and its start.
+    rio["hardware"]["drives"][0]["image"] = ci_rio["hardware"]["drives"][0]["image"]
+    rio["general"]["description"] = ci_rio["general"]["description"]
+    del rio["annotations"], rio["injections"]
+    assert rio == ci_rio
 
 
-def test_the_health_checks_are_the_ci_checks_but_for_the_device() -> None:
-    """The soh block of the scenario is written by hand, from ci's. Only the
-    process of rio-cellar is another one."""
+def test_the_scenario_is_the_ci_scenario_but_for_the_device() -> None:
+    """The helics and soh blocks are written by hand, from ci's. Only the device's app,
+    its type, and its process are other ones."""
 
-    def soh(variant: str) -> dict[str, Any]:
+    def apps(variant: str) -> dict[str, Any]:
         doc = yaml.safe_load(
             (CONFIGS / f"scenario-{variant}.yml").read_text(encoding="utf-8")
         )
-        (app,) = [a for a in doc["spec"]["apps"] if a["name"] == "soh"]
-        return app["metadata"]
+        assert list(doc["spec"]) == ["apps"]
+        return {a["name"]: a for a in doc["spec"]["apps"]}
 
-    ci, ours = soh("ci"), soh("ferrofire")
-    assert ci["hostProcesses"].pop("rio-cellar") == [
-        "ot-sim-cpu-module",
-        "ot-sim-modbus-module",
-    ]
-    assert ours["hostProcesses"].pop("rio-cellar") == [
-        "^/usr/local/bin/ferrofire.field-device"
-    ]
+    ci, ours = apps("ci"), apps("ferrofire")
+    del ci["ot-sim"]
+    assert list(ours) == list(ci)
+    for variant, blocks, device, processes in (
+        ("ci", ci, "rio", ["ot-sim-cpu-module", "ot-sim-modbus-module"]),
+        ("ferrofire", ours, "ferrofire", ["^/usr/local/bin/ferrofire.field-device"]),
+    ):
+        app = blocks["cherrymountain"]
+        assert app["metadata"].pop("variant") == variant
+        (rio,) = [h for h in app["hosts"] if h["hostname"] == "rio-cellar"]
+        assert rio["metadata"].pop("type") == device
+        assert blocks["soh"]["metadata"]["hostProcesses"].pop("rio-cellar") == processes
+    assert ours == ci
+
+
+def test_the_workflow_is_the_ci_workflow_but_for_its_names() -> None:
+    """Also written by hand. A setting that only one of the two has would be a second
+    difference between the experiments."""
+
+    def spec(variant: str) -> dict[str, Any]:
+        path = CONFIGS.parent / f"phenix-{variant}.yml"
+        return yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]
+
+    ci, ours = spec("ci"), spec("ferrofire")
+    for key in ("topology", "scenario", "defaultBridge"):
+        assert ci.pop(key) != ours.pop(key), key
     assert ours == ci
 
 
@@ -270,7 +297,7 @@ def test_detects_hosts_a_ferrofire_device_cannot_serve(tmp_path: Path) -> None:
         generate(write_plant(tmp_path, data), "full")
     text = str(caught.value)
     for want in (
-        "bas-vent has role bas: ferrofire's BACnet server",
+        "bas-vent has role bas: ferrofire's BACnet server maps points only to inputs and outputs",
         "rtu-der has role fep: plantgen writes no ferrofire config",
         "utility-derms has role dnp3-master: plantgen writes no ferrofire config",
         "relay-main needs telnet",
@@ -290,6 +317,47 @@ def test_detects_a_register_moved_in_the_device_config(
     assert moved != files
     errs = checks.file_checks(plant, alloc, moved)
     assert any("map says ('input', 30002" in e for e in errs), errs
+
+
+def broken(
+    plant: Plant, alloc: Allocation, files: dict[str, str], name: str, *swaps: tuple[str, str]
+) -> list[str]:
+    """What the read-back says after a change to one of the device's files."""
+    text = files[name]
+    for i, (old, _) in enumerate(swaps):
+        assert old in text, old
+        text = text.replace(old, f"@{i}@")
+    for i, (_, new) in enumerate(swaps):
+        text = text.replace(f"@{i}@", new)
+    return checks.file_checks(plant, alloc, {**files, name: text})
+
+
+def test_detects_two_points_in_each_others_place(
+    plant: Plant, alloc: Allocation, files: dict[str, str]
+) -> None:
+    """The device goes from a register to its tag, and by the tag's <io> to the point.
+    Its control port goes the same way, so no client of the device can see an exchange."""
+    for element in ("io", "id"):
+        one, three = f"<{element}>I1</{element}>", f"<{element}>I3</{element}>"
+        errs = broken(plant, alloc, files, CONFIG_XML, (one, three), (three, one))
+        assert any("fv101-side.temp_f: its tag is fv101.pressure_psia" in e for e in errs), errs
+
+
+@pytest.mark.parametrize("low", ["", "<min-value>-10</min-value>"])
+def test_detects_a_register_range_that_does_not_start_at_zero(
+    plant: Plant, alloc: Allocation, files: dict[str, str], low: str
+) -> None:
+    """Without a lower end ferrofire takes -1000 to 2000, and 0 reads 21845."""
+    errs = broken(plant, alloc, files, CONFIG_XML, ("<min-value>0</min-value>", low))
+    assert any("fv101-side.temp_f: serves" in e for e in errs), errs
+
+
+def test_detects_a_subscription_of_another_type(
+    plant: Plant, alloc: Allocation, files: dict[str, str]
+) -> None:
+    """The device ends at its start when a key is a double and its point is binary."""
+    errs = broken(plant, alloc, files, HELICS_JSON, ('"type": "boolean"', '"type": "double"'))
+    assert any("fv101-side.valve: not fed from cellar/fv101-side.valve as boolean" in e for e in errs), errs
 
 
 def test_detects_a_command_that_is_not_json(

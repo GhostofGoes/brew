@@ -30,6 +30,10 @@ READERS: dict[str, tuple[str, ...]] = {
     # The image configs carry the package set, the services, and the pinned versions.
     "images/cm-svc.yml": ("cm-netcheck-tests", "cm-soc-tests", "cm-ci-tests", "cm-arm64-tests"),
     "images/README.md": ("cm-soc-tests", "cm-ci-tests"),
+    # The app starts the ferrofire device through the unit of this image.
+    "images/cm-ferrofire.yml": ("cm-app-tests",),
+    # The ferrofire device has the timing of the federates.
+    "sim/cherrymountain_sim/federate.py": ("cm-plantgen-tests",),
     "tools/lint/check_units.py": ("cm-netcheck-tests",),
     # test_plcbuild.py assembles the PLC programs.
     "plc/common/plcbuild.py": ("cm-netcheck-tests", "cm-sim-tests", "cm-fuxa-batch-tests", "cm-app-tests"),

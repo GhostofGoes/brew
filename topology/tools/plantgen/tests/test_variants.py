@@ -30,8 +30,8 @@ from plantgen.render import render_all
 from plantgen.wgkeys import derive, public_key, x25519
 
 VARIANTS: list[str] = list(load_file(DEFAULT_PLANT).variants)
-#: The variants whose field devices the ot-sim app renders. test_ferrofire.py has the same
-#: checks for the config that plantgen writes for a ferrofire device.
+#: The variants whose field devices the ot-sim app renders. For the config that plantgen
+#: writes for a ferrofire device, checks.ferrofire_agrees has the same checks.
 OTSIM_VARIANTS: list[str] = [
     name for name, v in load_file(DEFAULT_PLANT).variants.items() if v.field_device == "ot-sim"
 ]

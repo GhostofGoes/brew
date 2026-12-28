@@ -60,7 +60,8 @@ ELEMENT: dict[str, str] = {
 #: The host roles that a ferrofire variant cannot have, and why. ferrofire itself has a
 #: DNP3 outstation and a DNP3 master.
 UNSUPPORTED_ROLES: dict[str, str] = {
-    "bas": "ferrofire's BACnet server has no value objects, names, or units",
+    "bas": "ferrofire's BACnet server maps points only to inputs and outputs, "
+    "with fixed names and units",
     "fep": "plantgen writes no ferrofire config for a DNP3 gateway",
     "dnp3-master": "plantgen writes no ferrofire config for a DNP3 master",
 }

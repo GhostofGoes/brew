@@ -515,9 +515,10 @@ def ferrofire_agrees(
     """Read each rendered ferrofire ``config.xml`` and ``helics.json`` back.
 
     Every Modbus tag of the host is served at its register of the map, with
-    the range that makes the register ``value * 10^scaling``. Every point is
-    filled from the HELICS key its federate publishes, and the JSON subscribes
-    to that key. Every writable point leaves through a command in the JSON
+    the range that makes the register ``value * 10^scaling``. The tag leads to the
+    point of its name, by the way that the device takes (the ``<io>`` of the tag is
+    the ``<id>`` of the point). Every point is filled from the HELICS key its federate
+    publishes, and the JSON subscribes to that key with the type of the point. Every writable point leaves through a command in the JSON
     form to the endpoint of its federate, under the name the federate accepts.
     """
     doc: dict[str, Any] = json.loads(files["helics.json"])
@@ -536,9 +537,14 @@ def ferrofire_agrees(
         served: dict[str, tuple[str, int, float | None]] = {}
         for space, element in ferrofire.ELEMENT.items():
             for reg in fd.iterfind(f"comms/modbus-server/{element}"):
-                top = reg.findtext("max-value")
+                tag = reg.findtext("tag", "")
+                top, low = reg.findtext("max-value"), reg.findtext("min-value")
                 slope = None if top is None else MAX_REGISTER / float(top)
-                served[reg.findtext("tag", "")] = (
+                if top is not None and (low is None or float(low) != 0):
+                    errs.append(
+                        f"ferrofire {host.name} {tag}: serves from {low}, not from 0"
+                    )
+                served[tag] = (
                     space,
                     int(reg.findtext("address", "-1")),
                     slope,
@@ -547,7 +553,17 @@ def ferrofire_agrees(
             p.findtext("name", ""): p.findtext("key", "")
             for p in fd.iterfind("helics/subscribe/*")
         }
-        subscribed = {s["key"] for s in hjson["subscriptions"]}
+        # The first point with an id wins, and the device reads the commands first.
+        ids: dict[str, str] = {}
+        for block in ("command", "subscribe"):
+            for p in fd.iterfind(f"helics/{block}/*"):
+                if p.tag in {"analog", "binary"}:
+                    ids.setdefault(p.findtext("id", ""), p.findtext("name", ""))
+        aliases = {
+            p.findtext("name", ""): ids.get(p.findtext("io", ""))
+            for p in fd.iterfind("tags/external-tag")
+        }
+        subscribed = {(s["key"], s["type"]) for s in hjson["subscriptions"]}
         targets = {e["name"]: e["destination"] for e in hjson["endpoints"]}
         commands = {
             p.findtext("name", ""): (c.findtext("endpoint", ""), c.findtext("format"))
@@ -566,9 +582,15 @@ def ferrofire_agrees(
                     f"ferrofire {host.name} {name}: serves {served.get(name)}, "
                     f"map says {(want.rio_space, want.rio_address, slope)}"
                 )
-            if keys.get(name) != t.helics_key or t.helics_key not in subscribed:
+            if aliases.get(name) != name:
                 errs.append(
-                    f"ferrofire {host.name} {name}: not fed from {t.helics_key}"
+                    f"ferrofire {host.name} {name}: its tag is {aliases.get(name)}"
+                )
+            kind = "double" if is_analog(t.type) else "boolean"
+            if keys.get(name) != t.helics_key or (t.helics_key, kind) not in subscribed:
+                errs.append(
+                    f"ferrofire {host.name} {name}: "
+                    f"not fed from {t.helics_key} as {kind}"
                 )
             if not t.type.endswith("read-write"):
                 continue
