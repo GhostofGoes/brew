@@ -92,10 +92,10 @@ start.
 
 **ferrofire** ([The ferrofire variant](../range/ferrofire.md#what-has-run))
 
-- `ferrofire.service` under its hardening in a VM image: the dynamic user, port 502, the HELICS
-  library that it loads at run time, and the member process of `cm-federation` in front of it.
-- plc-cellar and scada-fuxa against the device, with the values and the writes that `ci` shows,
-  and what they do while its port is closed and while it reads 0.
+- rio-cellar and plc-cellar as phenix starts them, with the simulation in VMs too. The two ran in
+  QEMU with the range's files, but without phenix.
+- scada-fuxa with the variant: the values and the writes that `ci` shows, and what it shows while
+  the port of the device is closed and while the device reads 0.
 - The table of the differences on the wire, measured again on the VMs of both variants.
 
 **SOC and remote access** ([§13](../range/vendor-access.md),

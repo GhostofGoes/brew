@@ -11,7 +11,7 @@ tags:
 The range boots 12 images of its own (`cm-*`), plus VyOS and Kali Purple, which come from the
 phenix images repository. [Pull the VM images](../get-started/images.md) is how you get them.
 
-Two more aren't in `ci`, `lite`, or `full`. **Neither has booted with the range's files yet.**
+Two more aren't in `ci`, `lite`, or `full`. **Neither has booted on a phenix host yet.**
 
 - `cm-ferrofire` is the field device of [the ferrofire variant](../range/ferrofire.md).
 - `cm-sensor` is the network sensor of a site of [the fleet](../multisite/sites.md#the-sensor).

@@ -117,10 +117,11 @@ Start the device again, or run `cm-federation restart` on `sim-ctl`.
 
 ## Compare the two
 
-Do the same in `ci` and in `ferrofire`. **Nobody has tried these steps on the VMs yet.** The
-Python part ran against a ferrofire device on one machine.
+Do the same in `ci` and in `ferrofire`. **These steps ran on the two VMs of `ferrofire`** ([What
+has run](#what-has-run)), and nobody has tried them in `ci` yet.
 
-1. On the console of `plc-cellar`, stop the PLC: `systemctl stop openplc-runtime`.
+1. On the console of `plc-cellar`, stop the PLC: `systemctl stop openplc-runtime`. It writes 0 to
+   its outputs when it stops, so the setpoints read 0 at first.
 2. There, start `/opt/openplc-runtime/venvs/modbus_master/bin/python`, which has a Modbus client.
    This writes 50 psia to the spunding setpoint of FV-103 and watches it:
 
@@ -137,6 +138,7 @@ Python part ran against a ferrofire device on one machine.
                 print(time.strftime("%X"), read(address).registers)
             except Exception as error:
                 print(time.strftime("%X"), error)
+                rio.close()
                 rio.connect()
             time.sleep(0.2)
 
@@ -228,15 +230,27 @@ A pull request that changes the image builds it, so you'll see there whether the
 
 ## What has run
 
-**No VM has booted this variant.** On one machine, without a VM or systemd, the nightly ran with
-the range's own files, a HELICS broker, the real cellar federate, and `cm-federation`:
+**No phenix host has booted this variant.** But its two main VMs ran on 2026-12-28, in QEMU
+without phenix: `rio-cellar` with the published `cm-ferrofire` image, and `plc-cellar` with
+`cm-openplc`. Both had the files that the range injects. The broker, `cm-federation`, and the
+cellar federate ran outside the VMs.
+
+- `ferrofire.service` starts under its hardening, joins the federation, and opens port 502. The
+  health checks of `rio-cellar` pass.
+- The PLC compiles its program and starts it. All 33 points have the same value in the PLC and in
+  the device.
+- A lower setpoint at the PLC opens a glycol valve, and the beer cools.
+- After a kill of the device, all of it comes back without help. The PLC kept its last inputs
+  until then.
+
+On one machine, without a VM or a PLC, the loopback test ran with the nightly's own binary:
 
 - All 33 registers answer, and each holds the point that it's named for.
 - Every coil and setpoint written over Modbus reaches the plant, and the pressure of a tank
   follows its setpoint.
 - After a kill of the device, the next federation forms, and all of that works again.
 
-The PLC program and FUXA haven't run against it. They run against the same registers of the
-ot-sim device in [the Docker test of the cellar slice](../development/testing.md#run-by-hand).
+FUXA hasn't run with it. It runs with the same PLC program and the ot-sim device in
+[the Docker test of the cellar slice](../development/testing.md#run-by-hand).
 [The roadmap](../development/roadmap.md#the-first-run-on-a-phenix-host) has what the first boot
 has to show.

@@ -327,7 +327,9 @@ tools), the OpenPLC runtime's web interface (a PLC's own), and InfluxDB's.
   replaced each Monday under the same names, so the pin is the commit and not
   a checksum. The rest of the range runs HELICS 3.6.1, and the loopback test
   has run the device with both versions against a 3.6.1 broker.
-- **Not yet run:** no VM has booted this image.
+- **Not yet run:** this image under phenix. The first published build (tag `5384a30`,
+  651 MiB) booted in QEMU on 2026-12-28 with the range's files, next to a
+  cm-openplc VM ([What has run](../docs/range/ferrofire.md#what-has-run)).
 
 ## cm-openplc
 

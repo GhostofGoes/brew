@@ -60,15 +60,16 @@ for arm64, came up healthy under burger. There's no log of that run.)
 - `cm-federation` on the range's VMs. It ran with the 19 federates of `full` as processes on
   one machine ([Operations](operations.md#the-federation-forms-again-by-itself)).
 - The BACnet module under `ot-sim.service`.
-- [The ferrofire variant](ferrofire.md#what-has-run). Its device ran in a federation on one
-  machine, without a PLC, a VM, or systemd.
+- [The ferrofire variant](ferrofire.md#what-has-run). Its field device and its PLC ran in VMs with
+  the range's files, but without phenix and without FUXA.
 - The SCORCH runs. None has run on a range.
 - The VyOS post-boot script (`cm-vyos-config.sh`).
 - The hardened systemd units at runtime. An offline emulation of their sandboxes found six
   units that would have died, all fixed, and it can't check everything.
 - Malcolm's and Wazuh's retention behavior, and the mirror's real feed into `cm-malcolm`.
 - The Wazuh admin password path, which was read from the tool's source and not run.
-- OpenPLC writing 0 to every output when it stops, at the field devices. It was seen in Docker.
+- OpenPLC writing 0 to every output when it stops, at the ot-sim devices. It was seen in Docker,
+  and at the ferrofire device in a VM.
 - [The multi-site fleet](../multisite/index.md): its sites, a sensor with its first-boot files,
   and the `wan` variant ([What hasn't run](../multisite/sites.md#what-hasnt-run)).
 
