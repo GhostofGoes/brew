@@ -35,6 +35,7 @@ the Elasticsearch, Kibana, and Logstash containers that come with the Kali Purpl
 | pyzmq | BSD-3-Clause (the libzmq it links is MPL-2.0) |
 | three.js (vendored in `viz/`) | MIT |
 | `websockets` (cm-viz) | BSD-3-Clause |
+| Luanti (the server in the `cm-luanti` image), and linuxserver.io's image under it | LGPL-2.1-or-later (its media CC BY-SA 3.0 and others), and GPL-3.0 |
 | Malcolm, Guacamole, Zeek ICSNPP | Apache-2.0, Apache-2.0, BSD-3-Clause |
 | Zeek | BSD-3-Clause |
 | Suricata, Wazuh | GPL-2.0 |

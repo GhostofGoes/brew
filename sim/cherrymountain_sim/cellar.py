@@ -2,7 +2,10 @@
 
 Combines the de Andrés-Toro kinetics (compressed time), the jacket thermal
 model (wall time), and a headspace CO2 balance with an automatic spunding
-valve (wall time). See DESIGN.md §6.3, §9.3, and §9.4.
+valve (wall time). See DESIGN.md §6.3, §9.3, and §9.4. A ``spunding-fault``
+event sticks a spunding valve at a pressure of its own: the vessel then holds
+that pressure whatever setpoint the PLC or the autopilot writes, and the written
+setpoint still reads back unchanged.
 
 Simplifications: the headspace is treated as CO2 (it is purged quickly by
 fermentation gas), dissolved CO2 is not tracked, and the spunding valve is
@@ -186,6 +189,8 @@ class Fermenter:
     state: FermentState | None
     vessel: JacketedVessel
     spund_sp_psia: float
+    #: A stuck spunding valve's own set pressure (``spunding-fault``), or None.
+    spund_fault_psia: float | None
     gas_mol: float
     spund_open: bool
     psv: ReliefValve
@@ -236,6 +241,7 @@ class Fermenter:
             self.cfg.ua_mix_w_k,
         )
         self.spund_sp_psia = env.ambient_psia + 1.0
+        self.spund_fault_psia = None
         self.gas_mol = self.mol_at(env.ambient_psia)
         self.spund_open = False
         self.psv = ReliefValve()
@@ -428,8 +434,11 @@ class Fermenter:
         vent_g = 0.0
         # A setpoint of 0 psia or less holds the valve shut, so an output that
         # fell to 0 (a stopped OpenPLC) keeps the tank's gas; the PSV is the limit.
-        sp = max(self.spund_sp_psia, self.env.ambient_psia)
-        if self.spund_sp_psia > 0 and self.pressure_psia > sp:
+        # A stuck valve (spunding-fault) holds its own pressure, whatever the PLC writes.
+        stuck = self.spund_fault_psia is not None
+        sp = self.spund_fault_psia if stuck else self.spund_sp_psia
+        sp = max(sp, self.env.ambient_psia)
+        if (stuck or self.spund_sp_psia > 0) and self.pressure_psia > sp:
             excess = self.gas_mol - self.mol_at(sp)
             self.gas_mol -= excess
             vent_g = excess * CO2_G_PER_MOL

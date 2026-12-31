@@ -48,6 +48,7 @@ python sync.py                                               # ... and copy it (
 plc/plc-cellar/build_zip.sh                                  # rebuild the ci OpenPLC program ZIP (needs Node 22+)
 plc/common/build_zip.sh --all                                # rebuild the full and lite PLC ZIPs (needs Node 22+)
 python -I apps/cherrymountain_apps/cherrymountain/tests/build_fixtures.py  # record the app tests' experiments again
+python luanti/tools/topo_gen.py topology/phenix-configs/topology-{core,soc,remote-access}.yml --out luanti/game/cherrymountain/mods/cm_world/topology.json  # the topology city of the Luanti world
 ```
 
 Then commit the generated files by themselves, as `chore: regenerate ...`.
@@ -120,7 +121,7 @@ tools, and in CI a skipped test fails.
 
 ## Tests that aren't hooks
 
-These three need a Docker daemon, so none of them is a hook.
+These four need a Docker daemon, so none of them is a hook.
 
 **The cellar slice in Docker** (about 10 minutes the first time):
 
@@ -154,6 +155,18 @@ doesn't, and it ignores their router settings without an error.**
 ```shell
 CM_PHENIX_IMAGE=<image> tests/integration/dry_run.sh wan site-fr site-ep site-cs site-fc
 ```
+
+**The Luanti world's smoke test**, on an image that you build (about 2 minutes). CI runs this one
+when `luanti/`, `sim/`, or `viz/` changes. It needs the packages of `sim/` and `viz/`:
+
+```shell
+docker build -t cm-luanti:ci luanti
+python luanti/tools/smoke_test.py --engine image --image cm-luanti:ci
+```
+
+It starts the world against the offline simulation and a stand-in for phenix, and checks the
+data, who may do what, and the launcher. **It has no game client**, so look at the world yourself
+after a change to a scene.
 
 The browser test of cm-viz is a hook (`cm-viz-browser-tests`), in a group of its own:
 `prek run --all-files --group browser` in the dev container, which has Playwright and

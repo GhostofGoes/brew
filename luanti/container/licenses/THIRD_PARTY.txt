@@ -1,0 +1,14 @@
+The cm-luanti image: what is in it, and under which license
+
+CherryMountain game, entry point   AGPL-3.0-only
+    https://github.com/GhostofGoes/brew (luanti/). Its textures and player model
+    are written by luanti/tools/make_media.py; nothing in it is from another game.
+
+Luanti 5.18.0, unchanged           LGPL-2.1-or-later (LGPL-2.1.txt in this folder);
+    its textures and sounds        CC BY-SA 3.0, and others that its LICENSE.txt lists
+    https://github.com/luanti-org/luanti/tree/5.18.0
+
+Base image, unchanged              GPL-3.0-only, and the licenses of its Alpine packages
+    docker.io/linuxserver/luanti:5.18.0-ls53
+    https://github.com/linuxserver/docker-luanti
+    https://pkgs.alpinelinux.org/packages (source and license of each package)

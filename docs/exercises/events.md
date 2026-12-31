@@ -21,6 +21,8 @@ curl -s -X POST -d '{"event":"withdraw-batch","batch_id":"training"}' $api/event
 curl -s -X POST -d '{"event":"utility-breaker","action":"open"}' $api/events
 curl -s -X POST -d '{"event":"utility-breaker","action":"close"}' $api/events
 curl -s -X POST -d '{"event":"co2-release","fv":"FV-102","rate":"high","duration":600}' $api/events
+curl -s -X POST -d '{"event":"spunding-fault","fv":"FV-102","psig":30}' $api/events
+curl -s -X POST -d '{"event":"purge-fans","action":"off"}' $api/events
 curl -s -X POST -d '{"event":"co2-leak","zone":"tank","rate":"high","duration":600}' $api/events
 curl -s -X POST -d '{"event":"jam","machine":"labeler","duration":300}' $api/events
 curl -s -X POST -d '{"event":"chiller-fault","action":"fail","compressor":1}' $api/events
@@ -46,8 +48,10 @@ A `duration` is in seconds, more than 0 and at most 86,400 (24 hours).
 | `refrigerant-leak` | `action`: `leak` (default), `repair`, or `recharge`. `rate`: `low`, `medium` (default), `high` | utilities |
 | `cip-panel` | `circuit`: `bh`, `fv101` to `fv104`, `bbt201`, `bbt202`, or `none`. It puts the swing panel of the CIP line on that vessel, and `none` swings it away ([Cleaning](../tour/operate.md#cleaning-cip)) | utilities |
 | `co2-release` | `fv` (required: a fermenter or bright tank of the variant, for example `FV-102`. Case and hyphen don't matter). `rate`: `low`, `medium`, `high` (default), which is 2, 10, or 40 g/s. `duration` (default 600) | cellar |
+| `spunding-fault` | `fv`: `FV-101` to `FV-104` (required. Case and hyphen don't matter). `action`: `fail` (default) or `clear`. `psig` 0 to 45 (default 30): the pressure that the stuck spunding valve holds, whatever the PLC writes | cellar |
 | `co2-leak` | `zone`: `tank`, `filler`, or `draft` (required). `rate` as above, but `high` is 200 g/s at `filler`, where the leak is a broken 3/4 in branch. `duration` (default 600). [The table of leaks](../range/co2-life-safety.md#a-leak-on-the-supply-piping) says what each one reaches | building |
 | `gas-detection` | `action`: `fail` (default), `restore`, `battery-fail`, or `battery-restore`. `restore` repairs a failed panel, and `battery-restore` a dead battery | building |
+| `purge-fans` | `action`: `on`, `off`, or `auto` (required). It's the hand-off-auto switch of both purge fans: `on` and `off` run or stop them whatever `bas-vent` commands, and `auto` gives them back | building |
 | `jam` | `machine`: `rinser`, `filler`, `coder`, `labeler` (default), `packer`, `kegger`. `duration` (default 300) | packaging |
 | `weather-step` | `delta_f` -60 to 60 (required). `duration` (default 0: hold until the next step) | weather |
 
@@ -60,6 +64,9 @@ Some of these deserve a warning:
   Somebody has to press **Reset** afterwards ([Operate the plant](../tour/operate.md#operator-actions)).
 - **`gas-detection battery-fail` changes nothing until the next outage.** Then the supply
   shuts off too ([A dead battery in the gas detection](detection-battery.md)).
+- **`purge-fans` stays until you send `auto`.** The switch is at the starters, so the command
+  points on BACnet don't move, only the status points. To train the detection of a BACnet write,
+  use [the attack](co2-fans-stopped.md) instead.
 - **Use `utility-breaker` for a power outage.** The DNP3 link of the utility can't open a
   breaker of the brewery: the gateway refuses the command, and Malcolm shows the attempt.
 

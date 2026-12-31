@@ -41,6 +41,11 @@ both relays drop, its readings stay where they were, its tiers and horns are off
 the purge fans and the area exhaust are commanded on (they run while EP-1 is live).
 With a dead battery the panel works until EP-1 is lost, for a second or a day, and
 only its trouble contact tells of it.
+A ``purge-fans`` event moves the hand-off-auto switch at the purge fans'
+starters: ``on`` and ``off`` run or stop the fans whatever bas-vent's local logic
+or a BACnet write commands, and ``auto`` hands the fans back. The switch is not on
+the BAS network, so the command points still read what the BAS commands, and only
+the status points show what the fans do.
 A BACnet write to a point overrides the local logic for that point, as a
 priority-array write above the controller's own priority would, and a null
 write hands the point back: the ot-sim BACnet module sends one when the last
@@ -64,6 +69,9 @@ from cherrymountain_sim.federate import (
     Value,
 )
 
+#: The two cellar purge fans, which share one hand-off-auto switch.
+PURGE_FANS: tuple[str, str] = ("bas-vent.purge_fan_1", "bas-vent.purge_fan_2")
+PURGE_HOA: tuple[str, ...] = ("on", "off", "auto")
 RHO_CP_AIR: float = 1.0 * 1006.0  # J/(m3 K) at the site's air density
 #: CO2 density at 83.4 kPa and 68 °F, kg/m3.
 RHO_CO2_SITE: float = 1.51
@@ -243,6 +251,8 @@ class BuildingFederate(Federate):
         self.tap = Taproom()
         self.cold = ColdRoom()
         self.cel = Cellar(areas=default_areas(), battery_h=self.settings.detection_battery_h)
+        #: The purge fans' hand-off-auto switch: "on", "off", or "auto".
+        self.purge_hoa: str = "auto"
         self.local = {
             "bas-rtu-taproom.econ_pct": 20.0,
             "bas-rtu-taproom.cool_sp_f": 74.0,
@@ -272,6 +282,11 @@ class BuildingFederate(Federate):
         """A binary output."""
         return bool(self.cmd(tag))
 
+    def purge_fan(self, tag: str) -> bool:
+        """Whether a purge fan's starter is pulled in: the hand-off-auto switch
+        decides out of auto, and the command (:meth:`cmd`) in auto."""
+        return self.on(tag) if self.purge_hoa == "auto" else self.purge_hoa == "on"
+
     def num(self, tag: str) -> float:
         """An analog output or value."""
         return float(self.cmd(tag))
@@ -285,7 +300,9 @@ class BuildingFederate(Federate):
         (``zone``: tank, filler, or draft; ``rate``: low, medium, high, or g/s;
         ``duration`` s, default 600); ``gas-detection`` fails (``action:
         fail``) or restores the detection panel, or its standby battery
-        (``battery-fail``, ``battery-restore``). A new battery starts empty."""
+        (``battery-fail``, ``battery-restore``). A new battery starts empty.
+        ``purge-fans`` sets the purge fans' hand-off-auto switch (``action``: on,
+        off, or auto)."""
         super().on_event(event)
         if event.type == "co2-leak":
             area = self.cel.areas[str(event.params.get("zone", "tank"))]
@@ -303,6 +320,11 @@ class BuildingFederate(Federate):
                     self.cel.battery_h = 0.0
             else:
                 self.cel.detection_ok = action == "restore"
+        elif event.type == "purge-fans":
+            action = str(event.params.get("action", "auto"))
+            if action not in PURGE_HOA:
+                raise ValueError(f"purge-fans action is one of {PURGE_HOA}, not {action!r}")
+            self.purge_hoa = action
 
     @property
     def occupied(self) -> bool:
@@ -461,8 +483,8 @@ class BuildingFederate(Federate):
         self.local["bas-vent.purge_fan_2"] = cel.purge
         fans = sum(
             1
-            for k in ("bas-vent.purge_fan_1", "bas-vent.purge_fan_2")
-            if self.on(k) and self.bus("ep1")
+            for k in PURGE_FANS
+            if self.purge_fan(k) and self.bus("ep1")
         )
         q_vent = s.cellar_infiltration_m3s + fans * s.purge_fan_m3s
         cel.co2_ppm += (
@@ -575,8 +597,8 @@ class BuildingFederate(Federate):
             "bas-coldroom.door_open_min": self.cold.door_open_s / 60.0,
             "bas-coldroom.door": self.t < self.cold.door_until,
             "bas-vent.mua_discharge_f": c_to_f(self.cel.mua_c),
-            "bas-vent.purge_fan_1_status": self.on("bas-vent.purge_fan_1") and ep1,
-            "bas-vent.purge_fan_2_status": self.on("bas-vent.purge_fan_2") and ep1,
+            "bas-vent.purge_fan_1_status": self.purge_fan("bas-vent.purge_fan_1") and ep1,
+            "bas-vent.purge_fan_2_status": self.purge_fan("bas-vent.purge_fan_2") and ep1,
         }
         if tag not in values:
             raise KeyError(f"no model value for {pub.key}")
@@ -611,10 +633,8 @@ class BuildingFederate(Federate):
                 if not self.bus("ep1"):
                     return 0.0
                 ex = self.num("bas-vent.exhaust_pct") / 100
-                purge = sum(
-                    0.75
-                    for k in ("bas-vent.purge_fan_1", "bas-vent.purge_fan_2", "bas-vent.area_exhaust")
-                    if self.on(k)
+                purge = 0.75 * (
+                    sum(self.purge_fan(k) for k in PURGE_FANS) + self.on("bas-vent.area_exhaust")
                 )
                 return (
                     2.2 * ex**3

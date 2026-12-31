@@ -136,6 +136,7 @@ it, or explains it.
 | `plc/` | The PLC programs |
 | `apps/` | The `cherrymountain` phenix app and its SCORCH component |
 | `viz/` | The white cell's 3D view |
+| `luanti/` | The plant as a [Luanti](https://www.luanti.org/) world that the white cell and guests join from their own computers |
 | `brand/` | The brewery's mark and colors, for every screen |
 | `tools/`, `tests/` | The static check of the network, the test suites, the screenshot scripts, and the docs build. `prek.toml` has the hooks that run all of them |
 | `spikes/` | The experiments that tested each risky part first |

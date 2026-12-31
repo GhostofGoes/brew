@@ -654,6 +654,20 @@ pass_filenames = false
 priority = "check"
 
 [[repos.hooks]]
+# The network of the Luanti world (luanti/) is laid out from the modules of the
+# full variant's topology.
+id = "cm-luanti-topology-check"
+name = "the Luanti world's topology.json is current (topo_gen.py --check)"
+language = "python"
+entry = "python luanti/tools/topo_gen.py topology/phenix-configs/topology-core.yml topology/phenix-configs/topology-soc.yml topology/phenix-configs/topology-remote-access.yml --out luanti/game/cherrymountain/mods/cm_world/topology.json --check"
+additional_dependencies = [
+    "pyyaml==6.0.3",
+]
+files = '^(luanti/(tools/topo_gen\.py|game/cherrymountain/mods/cm_world/topology\.json)$|topology/phenix-configs/topology-(core|soc|remote-access)\.yml$)'
+pass_filenames = false
+priority = "check"
+
+[[repos.hooks]]
 # The brewhouse batch engine (topology/fuxa/batch_engine.js, the script of the scada-fuxa
 # projects), run under Node against a stub of FUXA's script API and a simulator
 # of plc-brewhouse's handshake and the cellar's status, plus the builder's tests
