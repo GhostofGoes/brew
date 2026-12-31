@@ -155,6 +155,8 @@ fails when they differ.
 In CI a skipped test fails ([`tools/ci/no_skips.py`](../tools/ci/no_skips.py)), so a
 new tool of a test also goes into the Dockerfile of the dev container, and a new Python
 package into the `additional_dependencies` of the test's hook and of the `ty` hook.
+A test that runs for more than 10 minutes ends its hook in CI, and the log shows where it
+hung (`PYTEST_ADDOPTS` in [`ci.yml`](workflows/ci.yml)).
 
 Some tests are not hooks, because they need Docker or a phenix host.
 [Regenerate and test](../docs/development/regenerate.md#tests-that-arent-hooks)

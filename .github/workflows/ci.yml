@@ -107,6 +107,9 @@ jobs:
           DEVCONTAINER_CACHE_DIR: ${{ runner.temp }}/devcontainer-cache
           # A skipped test fails, because prek does not show the skips of a hook that passes.
           PYTEST_PLUGINS: tools.ci.no_skips
+          # A test that hangs ends its hook after 10 minutes and prints where it hung. prek
+          # shows the output of a hook at the end, so the limit of the job leaves no trace.
+          PYTEST_ADDOPTS: -o faulthandler_timeout=600 -o faulthandler_exit_on_timeout=true
         run: .devcontainer/run.sh prek run --all-files --group test
 
   browser:
@@ -129,6 +132,9 @@ jobs:
         env:
           # A skipped test fails: the browser is missing from the dev container.
           PYTEST_PLUGINS: tools.ci.no_skips
+          # A test that hangs ends its hook after 10 minutes and prints where it hung. prek
+          # shows the output of a hook at the end, so the limit of the job leaves no trace.
+          PYTEST_ADDOPTS: -o faulthandler_timeout=600 -o faulthandler_exit_on_timeout=true
         run: .devcontainer/run.sh prek run --all-files --group browser
       - name: Keep the pictures and console of the pages that failed
         if: failure()
