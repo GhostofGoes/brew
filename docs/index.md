@@ -63,7 +63,8 @@ All of it is open source, and so is everything it's built on:
 
 **Start with `ci`**, even if you're headed for `full`. It's five VMs on 8 GB of memory, and it
 proves your host and your images work. [Pick a variant](get-started/variants.md) has
-what each one leaves out.
+what each one leaves out. `ferrofire` isn't a fourth size: it's `ci` with
+[another program in its remote I/O](range/ferrofire.md).
 
 **A multi-site variant is in progress:** four breweries and a head office, joined by a VPN
 over a mock internet. The files of its four sites and of its WAN exist, and no site has started

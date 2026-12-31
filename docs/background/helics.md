@@ -43,7 +43,7 @@ can't see it.
   ([Operations](../range/operations.md#the-federation-forms-again-by-itself)).
 - **`sim-ctl` is a single point of failure** for the simulation. Without the broker, the field
   devices hold their last values and the PLCs run on stale inputs.
-- **The simulation ends after 7 days** (24 hours in `ci`).
+- **The simulation ends after 7 days** (24 hours in `ci` and `ferrofire`).
 
 ## Learn more
 

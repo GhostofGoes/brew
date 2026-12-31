@@ -31,7 +31,7 @@ These are choices. The plant is meant to be attackable, and a few of these are w
 | **The confined-space lockout lives in the PLC.** A stopped PLC, or a write straight to the remote I/O, bypasses it | A real site adds mechanical isolation. The direct path is visible to Suricata and Zeek |
 | **No per-session vendor approval, and no time-boxed WireGuard peers** | Left out. TOTP is the accepted control ([Vendor access](vendor-access.md#accepted-risks)) |
 | **`vendor-ws` brings its tunnel up at boot**, so one of the tunnel rules fires at every start | The tunnel stays up from boot. Expect one alert at every start: rule 100201 in the approved window, or 100204 or 100205 outside it |
-| **The simulation ends after 7 days** (24 hours in `ci`). In a federation that formed again, the time counts from there | It's the length of one exercise. Stop and start the experiment for a longer run, or raise `end_time_s` in `plant.yaml` |
+| **The simulation ends after 7 days** (24 hours in `ci` and `ferrofire`). In a federation that formed again, the time counts from there | It's the length of one exercise. Stop and start the experiment for a longer run, or raise `end_time_s` in `plant.yaml` |
 | **Every start is a first boot** | It's how phenix runs nodes. [Operations](operations.md#what-a-restart-resets) has the consequences |
 | **The MGMT network bypasses the segmentation** | A per-device nftables policy, no default route, and exercise rules. Mirror exclusion is visibility only |
 | **The S7 server of `plc-packaging` is Snap7 1.4.3**, with three published CVEs and no released fix | Accepted as weaknesses of the lab. Look for the fixes at each dependency review. From other zones, only `scada-fuxa` and the EWS reach the port |
@@ -60,13 +60,16 @@ for arm64, came up healthy under burger. There's no log of that run.)
 - `cm-federation` on the range's VMs. It ran with the 19 federates of `full` as processes on
   one machine ([Operations](operations.md#the-federation-forms-again-by-itself)).
 - The BACnet module under `ot-sim.service`.
+- [The ferrofire variant](ferrofire.md#what-has-run). Its field device and its PLC ran in VMs with
+  the range's files, but without phenix and without FUXA.
 - The SCORCH runs. None has run on a range.
 - The VyOS post-boot script (`cm-vyos-config.sh`).
 - The hardened systemd units at runtime. An offline emulation of their sandboxes found six
   units that would have died, all fixed, and it can't check everything.
 - Malcolm's and Wazuh's retention behavior, and the mirror's real feed into `cm-malcolm`.
 - The Wazuh admin password path, which was read from the tool's source and not run.
-- OpenPLC writing 0 to every output when it stops, at the field devices. It was seen in Docker.
+- OpenPLC writing 0 to every output when it stops, at the ot-sim devices. It was seen in Docker,
+  and at the ferrofire device in a VM.
 - [The multi-site fleet](../multisite/index.md): its sites, a sensor with its first-boot files,
   and the `wan` variant ([What hasn't run](../multisite/sites.md#what-hasnt-run)).
 

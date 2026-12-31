@@ -346,7 +346,7 @@ def site_host(site: str | None, name: str) -> str:
 class AppMetadata(Block):
     """The ``metadata`` block of the cherrymountain app."""
 
-    #: plant.yaml variant: ci, lite, or full. For a site of the fleet, the
+    #: plant.yaml variant: ci, ferrofire, lite, or full. For a site of the fleet, the
     #: site's code: plantgen gives the site's plant one variant of that name.
     variant: Name
     #: The code of the site of the fleet that this experiment is, as in
@@ -499,6 +499,17 @@ class RioHost(HostBase):
     telnet: Telnet | None = None
 
 
+class FerrofireHost(HostBase):
+    """A ferrofire field device (the cm-ferrofire image, docs/range/ferrofire.md) in
+    place of an ot-sim remote I/O. plantgen writes its ``config.xml`` and
+    HELICS config, and the topology injects them, so no app renders them. The
+    device is a HELICS federate of its own: this app annotates the node, as
+    the ot-sim app annotates an ot-sim device, makes the device a member of
+    the federation, and checks it."""
+
+    type: Literal["ferrofire"]
+
+
 class EwsHost(HostBase):
     """The engineering workstation (cm-ews): the OpenPLC REST credentials for
     cm_plc_tool.py, in /etc/default/cm-ews (DESIGN.md 12.4)."""
@@ -588,6 +599,7 @@ HOST_TYPES: dict[str, type[HostBase]] = {
     "openplc": OpenPlcHost,
     "fuxa": FuxaHost,
     "rio": RioHost,
+    "ferrofire": FerrofireHost,
     "sim-ctl": SimCtlHost,
     "sim-federate": SimFederateHost,
     "historian": HistorianHost,
@@ -610,6 +622,7 @@ HostMetadata = Annotated[
     Annotated[OpenPlcHost, Tag("openplc")]
     | Annotated[FuxaHost, Tag("fuxa")]
     | Annotated[RioHost, Tag("rio")]
+    | Annotated[FerrofireHost, Tag("ferrofire")]
     | Annotated[SimCtlHost, Tag("sim-ctl")]
     | Annotated[SimFederateHost, Tag("sim-federate")]
     | Annotated[HistorianHost, Tag("historian")]

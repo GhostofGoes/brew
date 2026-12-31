@@ -3,7 +3,8 @@
 A static check of the CherryMountain Brewery network. It reads the topology
 (with `includeTopologies`), the scenario (with `fromScenario`), and the
 workflow of the full and lite variants (and, for the address, workflow,
-boot-order, and inject checks, of the ci slice), and checks them against the DESIGN.md
+boot-order, and inject checks, of the two cellar slices, ci and ferrofire), and checks
+them against the DESIGN.md
 IP plan (section 10.2), conduit matrix (section 10.3), and node inventory
 (section 11). It checks each [site of the fleet](#a-site-of-the-fleet) too. It needs
 no VM: it traces packets through the static routes, NAT, IPsec, and the vrouter

@@ -28,6 +28,10 @@ node in one to open its page.
 
     --8<-- "networks-ci.md"
 
+=== "ferrofire"
+
+    --8<-- "networks-ferrofire.md"
+
 The VLAN IDs are the ones in the workflow files. phenix maps the names to these numbers on the
 host's bridge. The sites of the fleet aren't in these tables. Each one has its networks on its own
 page, with a diagram of the whole site: [Front Range](../multisite/front-range.md#the-networks),
@@ -43,7 +47,7 @@ MIRROR) are left out.
 
 --8<-- "network-backbone-full.md"
 
-`lite` has the same backbone, and `ci` is one PLC between CTRL and FIELD-CEL.
+`lite` has the same backbone. `ci` and `ferrofire` are one PLC between CTRL and FIELD-CEL.
 
 **Nothing routes into a field network.** Each PLC has an interface on CTRL and one on its own
 FIELD VLAN, and `rtu-der` sits the same way between DERLINK and FIELD-PWR.

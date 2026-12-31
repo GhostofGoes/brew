@@ -131,13 +131,13 @@ whole.
 Not much, if you never touch it. `full`, `lite`, and `ci` keep their names, their addresses, and
 their firewall rules, and they don't need the draft phenix change.
 
-- **The VLAN IDs overlap.** The fleet uses 100 to 599, and the three variants use 101 to 118.
+- **The VLAN IDs overlap.** The fleet uses 100 to 599, and the other variants use 101 to 118.
   So stop what's running before you start a part of the fleet, and the other way around.
 - **There are two more sources to generate from**, `topology/plant/sites.yaml` and
   `topology/wan/wan.yaml`. A change to `plant.yaml`, or to one of the hand-written files that
   the sites are made from, now changes the sites' files too
   ([Regenerate and test](../development/regenerate.md)).
-- **There's one more image**, `cm-sensor`, and none of the three variants uses it.
+- **There's one more image**, `cm-sensor`, and none of the other variants uses it.
 
 ## Where to go next
 

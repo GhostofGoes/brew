@@ -45,7 +45,7 @@ describes how to propose a change and what a change must pass before it merges.
 If you encounter a bug or have a feature request, please open an issue in the [Issues](https://github.com/GhostofGoes/brew/issues) section. Be sure to include:
 
 - A clear description of the issue.
-- The variant of the range (`ci`, `lite`, `full`, or a site of the multi-site variant) and the commit.
+- The variant of the range (`ci`, `ferrofire`, `lite`, `full`, or a site of the multi-site variant) and the commit.
 - Steps to reproduce the issue.
 - Any relevant screenshots or logs.
 
@@ -247,7 +247,9 @@ There is no waiting time for:
 - a release that fixes a high or critical vulnerability, or a critical defect
   that affects this project. Name the CVE or the defect in the commit message;
 - packages from the repositories of a stable distribution itself (`apt upgrade`
-  on an Ubuntu LTS release).
+  on an Ubuntu LTS release);
+- the commit of ferrofire in `images/cm-ferrofire.yml`, because the variant is
+  there to test the newest one.
 
 A pin that is younger does not move back.
 

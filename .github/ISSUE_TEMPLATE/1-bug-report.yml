@@ -29,6 +29,7 @@ body:
       description: "The variant of the range, if the problem is in a range that runs."
       options:
         - ci
+        - ferrofire
         - lite
         - full
         - multi-site (a site or the WAN)

@@ -69,6 +69,16 @@ def test_ci_images_convert(name: str) -> None:
     assert yaml.safe_load(converted(name))["metadata"]["name"] == f"{name}-arm64"
 
 
+def test_ferrofire_downloads() -> None:
+    """The ferrofire variant's own image: rustup and HELICS for aarch64, with their pins."""
+    text = converted("cm-ferrofire")
+    assert yaml.safe_load(text)["metadata"]["name"] == "cm-ferrofire-arm64"
+    assert "rustup/archive/$RUSTUP_VERSION/aarch64-unknown-linux-gnu/rustup-init" in text
+    assert "RUSTUP_SHA256=e3853c5a252fca15252d07cb23a1bdd9377a8c6f3efa01531109281ae47f841c" in text
+    assert "Helics-shared-$HELICS_VERSION-Linux-aarch64.tar.gz" in text
+    assert "HELICS_SHA256=32e8fbf63525c6f00ff580bd6281fa5372683ca8194dd328f1a0c3a0c01a1120" in text
+
+
 def test_cli_leaves_source(tmp_path: Path) -> None:
     src = ROOT / "images" / "cm-sim.yml"
     before = src.read_bytes()

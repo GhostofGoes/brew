@@ -21,7 +21,14 @@ docker exec phenix phenix workflow apply -n -b cherrymountain-ci -c phenix-ci.ym
 docker exec phenix phenix workflow apply    -b cherrymountain-ci -c phenix-ci.yml $T
 ```
 
-When `ci` works, stop it and start a larger variant. Use the same shell, or set `T` again:
+When `ci` works, stop it and start another variant. Use the same shell, or set `T` again:
+
+=== "ferrofire"
+
+    ```shell
+    docker exec phenix phenix experiment stop cherrymountain-ci
+    docker exec phenix phenix workflow apply -b cherrymountain-ferrofire -c phenix-ferrofire.yml $T
+    ```
 
 === "lite"
 
@@ -42,6 +49,7 @@ The experiment gets its name from the variant, and you'll type that name a lot:
 | Variant | Experiment name |
 |---|---|
 | `ci` | `cherrymountain-ci` |
+| `ferrofire` | `cherrymountain-ferrofire` |
 | `lite` | `cherrymountain-lite` |
 | `full` | `cherrymountain-brewery` |
 

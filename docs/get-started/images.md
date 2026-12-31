@@ -29,6 +29,18 @@ current directory:
     pull_images cm-sim cm-otsim cm-openplc cm-fuxa
     ```
 
+=== "ferrofire"
+
+    ```shell
+    mkdir -p /phenix/images && cd /phenix/images
+    pull_images() {
+      for image in "$@"; do oras pull "ghcr.io/ghostofgoes/brew/$image.qc2:latest"; done
+    }
+    pull_images cm-sim cm-otsim cm-ferrofire cm-openplc cm-fuxa
+    ```
+
+    `cm-otsim` is for `ci`, which this guide starts first.
+
 === "lite"
 
     ```shell
@@ -57,6 +69,7 @@ current directory:
 | Variant | Images |
 |---|---|
 | `ci` | `cm-sim` `cm-otsim` `cm-openplc` `cm-fuxa` |
+| `ferrofire` | The `ci` images, with `cm-ferrofire` in place of `cm-otsim` |
 | `lite` | The `ci` images, and `cm-svc` `cm-svc-protonuke` `cm-historian` `cm-desktop` `cm-ews` `vyos` |
 | `full` | The `lite` images, and `cm-guacamole` `cm-wireguard` `cm-wazuh` `cm-malcolm`, plus Kali Purple, which you build |
 
@@ -78,8 +91,8 @@ current directory:
 - **Contents.** The package page of an image names the commit of this repository that the
   image was built from. `cm-sim` has the simulation of the commit that `CM_REF` names in
   `images/cm-sim.yml`.
-- **You don't need `cm-sensor`.** The workflow publishes it too, but `ci`, `lite`, and `full`
-  don't use it. It's the image of the Malcolm sensor at three sites of
+- **You don't need `cm-sensor`.** The workflow publishes it too, but none of these variants
+  uses it. It's the image of the Malcolm sensor at three sites of
   [the multi-site fleet](../multisite/index.md): it captures traffic there and sends its
   records to the Malcolm of the head office. `latest` has Malcolm 26.12.1, the version that
   the sensor's first-boot files are for, and nobody has booted it yet. Don't pull the tag

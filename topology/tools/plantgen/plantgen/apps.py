@@ -324,6 +324,7 @@ APP_ORDER: tuple[str, ...] = (
     "sim-ctl",
     "sim-federate",
     "rio",
+    "ferrofire",
     "openplc",
     "fuxa",
     "historian",
@@ -340,7 +341,8 @@ def cherrymountain_app(plant: Plant) -> dict[str, Any]:
 
     The HELICS broker host is ``sim-ctl``; other sim hosts run federates.
     Host metadata comes from ``hosts.<name>.app`` in plant.yaml, else from
-    the role (:data:`APP_TYPES`). App-level metadata is the variant's
+    the role (:data:`APP_TYPES`); a Modbus field host of a ferrofire variant
+    has the type ``ferrofire``. App-level metadata is the variant's
     ``app`` block plus its name. For a site of the fleet it also has ``site``,
     the site's code: the app then reads the site's files, uses the site's
     names of hosts, and starts the site's own HELICS broker.
@@ -352,6 +354,9 @@ def cherrymountain_app(plant: Plant) -> dict[str, Any]:
             md = dict(host.app)
         elif host.name == broker:
             md = {"type": "sim-ctl"}
+        elif host.role in MODBUS_IO_ROLES and plant.spec.field_device == "ferrofire":
+            # Not an ot-sim device: the app checks other processes on it.
+            md = {"type": "ferrofire"}
         elif host.role in APP_TYPES:
             md = {"type": APP_TYPES[host.role]}
         else:

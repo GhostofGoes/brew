@@ -32,11 +32,11 @@ brew/
 
 | Path | Contents |
 |---|---|
-| `topology/phenix.yml`, `phenix-lite.yml`, `phenix-ci.yml` | One workflow per variant |
+| `topology/phenix.yml`, `phenix-lite.yml`, `phenix-ci.yml`, `phenix-ferrofire.yml` | One workflow per variant |
 | `topology/phenix-configs/` | The topology modules (`topology-{core,soc,remote-access}.yml`), the variants that include them, and the scenarios |
 | `topology/phenix-injects/` | Every file phenix injects into a VM |
 | `topology/plant/plant.yaml` | **The plant model.** Every tag, device, alarm, and host |
-| `topology/plant/generated/{ci,full,lite}/` | plantgen's output. Committed, and checked to be current |
+| `topology/plant/generated/{ci,ferrofire,full,lite}/` | plantgen's output. Committed, and checked to be current |
 | `topology/plant/soh/` | The hand-written state of health checks |
 | `topology/tools/plantgen/` | The generator. The `cherrymountain` app imports it at runtime |
 | `topology/fuxa/` | The FUXA project builder, the projects it builds, and the batch engine |
@@ -69,7 +69,7 @@ brew/
 | `viz/` | cm-viz: a Python bridge and a three.js page |
 | `plc/plc-<name>/` | One PLC program each. `plc/plc-cellar/` also builds the `ci` ZIP |
 | `plc/common/` | The builder for `full` and `lite`: alarm logic generated from `alarms.json`, then strucpp |
-| `images/` | Thirteen image configs, with one README that has a section per image. `cm-sensor` is for the fleet's sites, and the range boots the other twelve |
+| `images/` | Fourteen image configs, with one README that has a section per image. `cm-ferrofire` is for the `ferrofire` variant and `cm-sensor` for the fleet's sites, and the range boots the other twelve |
 
 ## Tools and tests
 
@@ -83,7 +83,7 @@ brew/
 | `tools/arm64/` | Builds an image config for an arm64 phenix host |
 | `tools/docs/` | The docs build: generated tables, page checks, theme overrides |
 | `tools/capture/` | The scripts that take the screenshots |
-| `tests/integration/` | Docker tests: the cellar slice, every PLC program in OpenPLC, OpenPLC's S7 server with the image's patch, the phenix image, and a dry-run start of `ci`, `lite`, and `full` (a site or the `wan` variant by name) |
+| `tests/integration/` | Integration tests, most of them in Docker: the cellar slice, every PLC program in OpenPLC, OpenPLC's S7 server with the image's patch, the phenix image, the ferrofire device in a real federation, and a dry-run start of `ci`, `ferrofire`, `lite`, and `full` (a site or the `wan` variant by name) |
 | `tests/soc/` | The Wazuh rules, the Suricata rules and Zeek script, the vendor-path scripts, and more |
 | `tests/bacnet/`, `tests/otsim/` | The BACnet module and ot-sim's I/O module, against real clients and a real broker |
 | `tests/brand/` | The scripts that put the brand on each screen |

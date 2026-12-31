@@ -31,7 +31,7 @@ from typing import Any
 import yaml
 
 #: The variants, with the workflow file of each.
-VARIANTS: dict[str, str] = {"full": "phenix.yml", "lite": "phenix-lite.yml", "ci": "phenix-ci.yml"}
+VARIANTS: dict[str, str] = {"full": "phenix.yml", "lite": "phenix-lite.yml", "ci": "phenix-ci.yml", "ferrofire": "phenix-ferrofire.yml"}
 
 #: The parts of the multi-site fleet that phenix can apply: each site alone, and the WAN
 #: with no plant. They have tables of their own (docs/multisite/), and no node pages: a
@@ -205,12 +205,15 @@ def images_table(root: Path, every: dict[str, dict[str, Any]]) -> str:
     users: dict[str, list[str]] = {}
     for node in nodes_of(workflow(root, "full")["topology"], every):
         users.setdefault(image_of(node), []).append(node["general"]["hostname"])
-    in_the_fleet: dict[str, list[str]] = {}
-    for part in FLEET:
+    # Where the other images are: in a smaller variant, or in the fleet.
+    others: dict[str, dict[str, list[str]]] = {}
+    for part in VARIANTS | FLEET:
+        place: str = "the fleet" if part in FLEET else code(part)
         for node in nodes_of(workflow(root, part)["topology"], every):
-            in_the_fleet.setdefault(image_of(node), []).append(node["general"]["hostname"])
-    for image in in_the_fleet.keys() - users.keys():
-        users[image] = [f"none (in the fleet: {', '.join(in_the_fleet[image])})"]
+            others.setdefault(image_of(node), {}).setdefault(place, []).append(node["general"]["hostname"])
+    for image in others.keys() - users.keys():
+        where: str = "; ".join(f"in {place}: {', '.join(names)}" for place, names in others[image].items())
+        users[image] = [f"none ({where})"]
     rows: list[list[Any]] = []
     for path in sorted((root / "images").glob("cm-*.yml")):
         text: str = path.read_text(encoding="utf-8")

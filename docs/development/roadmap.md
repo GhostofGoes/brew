@@ -90,6 +90,14 @@ start.
 - ot-sim and the BACnet module under `ot-sim.service` in a VM image.
 - An offline image build: pre-seed the caches of the Go modules and of pip.
 
+**ferrofire** ([The ferrofire variant](../range/ferrofire.md#what-has-run))
+
+- rio-cellar and plc-cellar as phenix starts them, with the simulation in VMs too. The two ran in
+  QEMU with the range's files, but without phenix.
+- scada-fuxa with the variant: the values and the writes that `ci` shows, and what it shows while
+  the port of the device is closed and while the device reads 0.
+- The table of the differences on the wire, measured again on the VMs of both variants.
+
 **SOC and remote access** ([§13](../range/vendor-access.md),
 [§14](../range/monitoring.md))
 
@@ -168,7 +176,8 @@ start.
   I/O modules in the same federation. It needs a machine for a day, and no VM.
 - **A 10-minute memory soak of FUXA** ([§12.2](../range/control.md)).
 - **Tests that CI does not run:** the Docker tests of the ci slice (about 10
-  minutes for its images alone) and of the program ZIPs in OpenPLC
+  minutes for its images alone) and of the program ZIPs in OpenPLC, and the test of the
+  ferrofire device in a federation, which needs a pinned ferrofire binary
   ([§17](testing.md)).
 - **Brewtarget** as a second check of the IBU model, which is compared with
   the published Tinseth formula only.
@@ -402,6 +411,16 @@ These are open too:
   place again. ot-sim has the settings for it at the pinned commit (`reentrant` and
   `reconnectable`, off here); then take the note about the running federation out of
   the patch in `images/cm-otsim.yml`, and see what of `cm-federation` is still of use.
+- **ferrofire: a release to pin.** The `cm-ferrofire` image builds a commit of the nightly from
+  source, because the archives of a nightly are replaced every week. When a dated release has the
+  commit, take its `linux-gnu` archive by SHA-256 and drop the Rust build
+  ([The ferrofire variant](../range/ferrofire.md#the-ferrofire-version)). Worth asking for upstream:
+  a size limit for its Modbus log, the age of the last HELICS grant in its status, an exit status
+  of its own for a refused joiner, a goodbye to the federation at SIGTERM, and a device that keeps its values and its port through a new
+  federation.
+- **ferrofire: more devices.** A signed register type would let plantgen put `bess-pcs` on it.
+  `relay-main` also needs telnet, and the building controllers need more of the BACnet server
+  ([What ferrofire can't do here](../range/ferrofire.md#what-ferrofire-cant-do-here)).
 - **A federate that hangs.** `cm-federation` sees a process that ended and a host that is
   gone, not a federate that stands still in a process that lives. The weather federate
   knows which ones are silent (`/api/v1/health`), and the coordinator could ask it.

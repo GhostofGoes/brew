@@ -173,7 +173,7 @@ everyone join.
 |---|---|
 | A federate or an I/O module crashed or was killed | A new federation at once |
 | The VM of a member, or its whole service, started again | A new federation when it's back |
-| A VM is off, or cut off from `sim-ctl` | The others wait 2 minutes for it, and then form a federation without it. The devices keep the last values of a federate that's missing. When it's back, they form one with it |
+| A VM is off, or cut off from `sim-ctl` | The others wait 2 minutes for it, and then form a federation without it. The ot-sim devices keep the last values of a federate that's missing. When it's back, they form one with it |
 | Somebody stopped a member (`systemctl stop`) | Nothing: the others run on. A new federation when it's started again. A stop within 30 s of the start of a federation, and one that didn't end cleanly, count as a loss |
 | The broker ended | A new federation at once |
 | The coordinator ended | Nothing: systemd starts it again, and it finds the broker and the members. When the broker ended meanwhile, it forms a new federation |
@@ -186,7 +186,10 @@ everyone join.
   force, and events that wait. A federate that was killed comes back up to 10 s behind the
   others.
 - The ot-sim devices keep their last values the whole time, because only the I/O module ends.
-  **The PLCs see points that stand still, and not zeros.**
+  **The PLCs see points that stand still, and not zeros.** (A ferrofire device ends as a whole and
+  closes its port. Its PLC keeps the last inputs until it connects again, 2 s later or more, and
+  may then read zeros for a moment. It reads zeros for as long as a federate is missing:
+  [The ferrofire variant](ferrofire.md#when-the-federation-forms-again).)
 - The PLCs write their outputs in every cycle, so those arrive afterward. A command from
   bas-fuxa to a BACnet controller goes out once. One given in the pause, or in the last 10 s
   before the building federate was killed, is lost, although the controller shows it.

@@ -18,7 +18,7 @@ protocols: Modbus, DNP3, and more. You compose a device from an XML config.
 
 ## What it does here
 
-**Every field device is ot-sim**: the remote I/O of each PLC, the protective relay, the PV
+**Every field device of `ci`, `lite`, and `full` is ot-sim**: the remote I/O of each PLC, the protective relay, the PV
 inverter, the battery's power conversion system, the transfer switch, the DER gateway, and the
 three building controllers.
 
@@ -62,5 +62,7 @@ network.
 ## Learn more
 
 - [Control system: field devices](../range/control.md#field-devices)
+- [The ferrofire variant](../range/ferrofire.md), which runs one device on another program and
+  lists what differs
 - [ot-sim documentation](https://ot-sim.patsec.dev) and
   [patsec/ot-sim](https://github.com/patsec/ot-sim)

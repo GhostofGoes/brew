@@ -40,6 +40,9 @@ SITE_PROGRAM_VARIANT: Final[str] = "full"
 FLEET_DIRECTORY: Final[str] = "fleet"
 #: The first bytes of a Git LFS pointer file.
 LFS_POINTER: Final[bytes] = b"version https://git-lfs"
+#: The variants that are the cellar slice: ci, and ferrofire, which is ci with
+#: another field device. They run the same PLC program.
+CELLAR_SLICES: Final[frozenset[str]] = frozenset({"ci", "ferrofire"})
 
 
 class SourceError(ValueError):
@@ -257,12 +260,14 @@ class Sources:
         return self.variant if self.site is None else SITE_PROGRAM_VARIANT
 
     def program_zip(self, program: str) -> Path:
-        """The program ZIP: ``phenix-injects/openplc/<program>.zip`` for ci
-        (``plc/plc-cellar/build_zip.sh``), ``phenix-injects/openplc/<variant>/
-        <program>.zip`` for full and lite (``plc/common/build_zip.sh``). A site
-        of the fleet has no ZIPs of its own: it runs those of the full variant
-        (``SITE_PROGRAM_VARIANT``)."""
-        sub: Path = Path("openplc") if self.variant == "ci" else Path("openplc") / self.program_variant
+        """The program ZIP: ``phenix-injects/openplc/<program>.zip`` for ci and
+        for ferrofire, which runs ci's program (``plc/plc-cellar/build_zip.sh``),
+        ``phenix-injects/openplc/<variant>/<program>.zip`` for full and lite
+        (``plc/common/build_zip.sh``). A site of the fleet has no ZIPs of its
+        own: it runs those of the full variant (``SITE_PROGRAM_VARIANT``)."""
+        sub: Path = Path("openplc")
+        if self.variant not in CELLAR_SLICES:
+            sub /= self.program_variant
         path: Path = self.require(self.injects / sub / f"{program}.zip")
         with path.open("rb") as fh:
             if fh.read(len(LFS_POINTER)) == LFS_POINTER:
@@ -276,7 +281,7 @@ class Sources:
     def zip_builder(self, program: str) -> str:
         """The command that builds the program's ZIP for this variant or site, from
         the root of the repository."""
-        if self.variant == "ci":
+        if self.variant in CELLAR_SLICES:
             return "plc/plc-cellar/build_zip.sh"
         return f"plc/common/build_zip.sh {program} --variant {self.program_variant}"
 

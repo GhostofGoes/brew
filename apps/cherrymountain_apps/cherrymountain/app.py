@@ -33,6 +33,7 @@ from . import kpi, soh
 from .credentials import RangeSecrets, resolve
 from .metadata import (
     AppMetadata,
+    FerrofireHost,
     FuxaHost,
     HistorianHost,
     HostBase,
@@ -203,6 +204,10 @@ class CherryMountain(AppBase):
         # the annotation the helics app counts the federates from.
         for name in bacnet_hosts(ctx):
             self.add_annotation(name, "helics/federate", helics_annotation(ctx, 1))
+        # A ferrofire field device is one federate, and no ot-sim app runs for it.
+        for name, md in self.hosts_md.items():
+            if isinstance(md, FerrofireHost):
+                self.add_annotation(name, "helics/federate", helics_annotation(ctx, 1))
 
     def _rekey_wireguard(self, ctx: Context) -> None:
         """Per-experiment keys for the scenario's ``wireguard`` app (DESIGN.md

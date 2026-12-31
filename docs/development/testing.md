@@ -43,8 +43,8 @@ closes only on a VM.
 
 ## Run by hand
 
-Two tests need a Docker daemon, so they aren't hooks
-([the commands](regenerate.md#tests-that-arent-hooks)):
+Three tests aren't hooks. The first two need a Docker daemon, and the third needs a ferrofire
+binary ([the commands](regenerate.md#tests-that-arent-hooks)):
 
 - **The cellar slice in Docker.** ot-sim, the real cellar federate, OpenPLC, and FUXA,
   together. This is the closest thing to a running range that exists.
@@ -53,8 +53,14 @@ Two tests need a Docker daemon, so they aren't hooks
   watchdog restarts a stalled program. For `plc-packaging` it builds the S7 plugin with the
   image's patch and checks that a command, a mode, and a speed written over S7, as FUXA writes
   them, reach the filler.
+- **The ferrofire device in a federation.** ferrofire with the files that the range injects, a
+  HELICS broker, the real cellar federate, and `cm-federation` in front of both. It compares
+  every register with the point that it's named for, writes every coil and every setpoint and
+  checks that the plant has them, kills the device, and checks all of it again in the next
+  federation. There's no PLC in it.
 
-The dry run needs Docker too, and CI does it for `ci`, `lite`, and `full` ([CI](ci.md#workflows)).
+The dry run needs Docker too, and CI does it for `ci`, `ferrofire`, `lite`, and `full`
+([CI](ci.md#workflows)).
 **It starts the sites of the fleet and `wan` only by name**, on a phenix image that you give it,
 because the range's phenix can't configure their routers yet
 ([the command](regenerate.md#tests-that-arent-hooks)).

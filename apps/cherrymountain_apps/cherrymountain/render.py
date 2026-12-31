@@ -42,6 +42,7 @@ from .metadata import (
     VENDOR_PREFIX,
     AppMetadata,
     EwsHost,
+    FerrofireHost,
     FuxaHost,
     GuacamoleHost,
     HistorianHost,
@@ -829,6 +830,24 @@ def render_federation(ctx: Context, hostname: str, out: Path) -> list[Injection]
                     "start the coordinator before the federates",
                 ),
             ],
+        ),
+    ]
+
+
+def render_ferrofire(ctx: Context, hostname: str, _md: FerrofireHost) -> list[Injection]:
+    """The member process of a ferrofire device. ferrofire.service (cm-ferrofire.yml)
+    puts FEDERATION_MEMBER before the command of the device, and runs the device alone
+    without it. The device ends with status 1 for every error, so none of them says that
+    it may just try again (``--no-retry``)."""
+    name: str = ctx.sources.generated_json("helics.json")["io_federates"][hostname]["federate_name"]
+    coordinator: str = ctx.ip(ctx.app.sim_ctl.hostname, ctx.app.mgmt.interface)
+    member: str = f"{FEDERATION_MEMBER} {coordinator} --no-retry {name} --"
+    return [
+        *federation_program(ctx, hostname),
+        Injection(
+            src=write(ctx.host_dir(hostname) / "ferrofire.env", env_file({"FEDERATION_MEMBER": member})),
+            dst="/etc/default/ferrofire",
+            description="member of the federation",
         ),
     ]
 
@@ -2535,6 +2554,7 @@ RENDERERS: Final[dict[type[HostBase], Any]] = {
     SimCtlHost: render_sim,
     EwsHost: render_ews,
     SimFederateHost: render_sim,
+    FerrofireHost: render_ferrofire,
     HistorianHost: render_historian,
     HmiHost: render_hmi,
     GuacamoleHost: render_guacamole,

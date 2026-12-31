@@ -592,7 +592,11 @@ class VariantSpec(Strict):
     ``sim``). ``soh``, ``wireguard``, and ``scorch`` turn on the app blocks
     and lists of the same names. ``slice`` marks a variant that keeps only a
     part of the plant (ci keeps the fermentation cell): it does not get the
-    federate inputs and outputs that say ``in_slice: false``.
+    federate inputs and outputs that say ``in_slice: false``. ``field_device``
+    is the software of the Modbus field hosts: ``ot-sim`` (the phenix
+    ``ot-sim`` app renders their configs from ``phenix/ot-sim.yaml``) or
+    ``ferrofire`` (plantgen writes their configs itself,
+    :mod:`plantgen.ferrofire`).
     """
 
     description: str = ""
@@ -604,6 +608,7 @@ class VariantSpec(Strict):
     host_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
     helics: VariantHelics
     ground_truth: bool = True
+    field_device: Literal["ot-sim", "ferrofire"] = "ot-sim"
     sim: SimSpec = Field(default_factory=SimSpec)
     federate_sim: dict[str, dict[str, Any]] = Field(default_factory=dict)
     clock: ClockSpec | None = None

@@ -456,6 +456,10 @@ S7_DATA_BLOCKS: dict[str, tuple[int, bool]] = {
 #: (the first one it registers). TODO(verify): on a running plc-brewhouse.
 OPCUA_NAMESPACE: int = 2
 VARIANTS: tuple[str, ...] = ("full", "lite")
+#: The variants that are the cellar slice: ci, and ferrofire, which is ci with
+#: another field device. Their tag lists are the same, so they share one
+#: project (``scada-fuxa-project.json``, built from ci's).
+CELLAR_SLICES: tuple[str, ...] = ("ci", "ferrofire")
 #: The directory of the sites under plant/generated and under fuxa/.
 FLEET: str = "fleet"
 #: The device types of a PLC (a BACnet device is the building's controllers).
@@ -1425,12 +1429,12 @@ def build_project(variant: str, host: str | None = None) -> Project:
     then the site's code). Without ``host``, the process SCADA's."""
     if host is None:
         host = default_host(variant)
-    if variant != "ci":
+    if variant not in CELLAR_SLICES:
         return build_plant_project(variant, host)
     gen: Path = generated_dir(variant)
     path: Path = gen / "fuxa" / f"{host}-tags.json"
     if not path.is_file():
-        raise SystemExit(f"the ci variant has only {default_host(variant)}")
+        raise SystemExit(f"the {variant} variant has only {default_host(variant)}")
     plant: PlantTags = PlantTags.model_validate_json(path.read_text(encoding="utf-8"))
     alarms: PlantAlarms = PlantAlarms.model_validate_json((gen / "alarms.json").read_text(encoding="utf-8"))
     if len(plant.devices) != 1 or plant.devices[0].type not in PLC_TYPES:
@@ -1457,7 +1461,7 @@ def render(project: Project) -> str:
 
 
 def output(variant: str, host: str) -> Path:
-    if variant == "ci":
+    if variant in CELLAR_SLICES:
         return HERE / f"{host}-project.json"
     if variant in site_codes():
         return HERE / FLEET / variant / f"{host}-project.json"

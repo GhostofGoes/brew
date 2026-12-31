@@ -87,8 +87,8 @@ it, run this on `ews`, with the name and the address of the PLC:
 python3 -I /usr/local/lib/cm-ews/cm_plc_tool.py start --plc plc-cellar --host 10.20.10.12
 ```
 
-`ci` has no `ews`. There, run `systemctl restart openplc-runtime` on the console of the PLC, and
-the program starts by itself within about a minute.
+`ci` and `ferrofire` have no `ews`. There, run `systemctl restart openplc-runtime` on the
+console of the PLC, and the program starts by itself within about a minute.
 
 ### Nothing moves in FUXA
 
@@ -97,7 +97,7 @@ simulation didn't join.
 
 - On the console of `sim-ctl`, run `cm-federation status`: `missing` names the parts that
   didn't come.
-- On the device, run `journalctl -u ot-sim`.
+- On the device, run `journalctl -u ot-sim` (in the `ferrofire` variant, `journalctl -u ferrofire`).
 - On each of the two, `nft list table inet cm_mgmt` shows whether the firewall of the
   simulation network drops packets.
 - The log of the broker is `/var/log/helics-root-broker.log` on `sim-ctl`.
@@ -169,9 +169,11 @@ on each field device. If one is lost, all of them must start again. **The range 
 itself:**
 
 - If a program crashes, or a VM of the simulation restarts, all parts start again. The plant
-  continues from the state that it had. The values stand still for about half a minute.
+  continues from the state that it had. The values stand still for about half a minute. In the
+  `ferrofire` variant the field device ends too, and may read 0 for a moment before its values
+  move again ([why](../range/ferrofire.md#when-the-federation-forms-again)).
 - If a VM doesn't come back, the others start again without it after 2 minutes. The devices
-  keep the last values of the missing part.
+  keep the last values of the missing part. In the `ferrofire` variant they read 0.
 - If you stop a part with `systemctl stop`, it stays stopped and the others continue.
   `systemctl start` brings it back.
 - A part that was away comes back as it was when it left, and its simulated clock stays behind

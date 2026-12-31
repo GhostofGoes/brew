@@ -46,7 +46,7 @@ def rows(text: str) -> list[list[str]]:
 def test_the_variants_table_has_the_counts_of_the_topologies(every: dict[str, dict[str, Any]], snippets: dict[str, str]) -> None:
     counts: dict[str, Any] = ref.counts(ROOT, every)
     table: dict[str, list[str]] = {row[0].strip("`"): row for row in rows(snippets["variants.md"])}
-    assert set(table) == set(ref.VARIANTS)
+    assert list(table) == list(ref.VARIANTS) == ["full", "lite", "ci", "ferrofire"]
     for variant, numbers in counts.items():
         assert table[variant][2:5] == [str(numbers["vms"]), str(numbers["vcpus"]), f"{numbers['memory_gb']} GB"]
         assert len(rows(snippets[f"nodes-{variant}.md"])) == numbers["vms"]
@@ -74,9 +74,10 @@ def test_the_fleet_table_has_each_site_and_the_wan(every: dict[str, dict[str, An
     assert set(ref.FLEET.values()) == {p.name for pattern in ("phenix-site-*.yml", "phenix-wan.yml") for p in (ROOT / "topology").glob(pattern)}
 
 
-def test_an_image_that_only_the_fleet_boots_names_its_nodes(snippets: dict[str, str]) -> None:
+def test_an_image_that_full_does_not_boot_names_its_nodes(snippets: dict[str, str]) -> None:
     images: dict[str, list[str]] = {row[0].strip("`"): row for row in rows(snippets["images.md"])}
     assert images["cm-sensor.qc2"][3] == "none (in the fleet: ep-sensor, cs-sensor, fc-sensor)"
+    assert images["cm-ferrofire.qc2"][3] == "none (in `ferrofire`: rio-cellar)"
     assert "none" not in images["cm-openplc.qc2"][3]
     # A placeholder in the comment of a config is text, not a tag of the page.
     assert "(&lt;code>-sensor)" in images["cm-sensor.qc2"][4]
@@ -129,6 +130,16 @@ def test_every_node_has_a_page_that_passes_the_page_check(every: dict[str, dict[
         (tmp_path / name).write_text(text, encoding="utf-8")
         assert check_pages.check_page(tmp_path / name, tmp_path) == [], name
         assert gen_pages.front_matter(text)["generated"] is True
+
+
+def test_a_node_page_says_which_variants_have_injected_files(every: dict[str, dict[str, Any]]) -> None:
+    """A page without the names would say that every variant has them."""
+    pages: dict[str, str] = gen_pages.node_pages(ROOT, every)
+    assert "In `ferrofire`, phenix puts 2 files on this node's disk before it boots." in pages["rio-cellar.md"]
+    assert "| `ferrofire` | field-cel | VirtualMachine | `cm-ferrofire.qc2` |" in pages["rio-cellar.md"]
+    assert "In `ci` and `ferrofire`, phenix puts 9 files" in pages["plc-cellar.md"]
+    assert re.search(r"^phenix puts \d+ files? on this node's disk", pages["dmz-vpn.md"], re.MULTILINE)
+    assert "**Not in `ci` or `ferrofire`.**" in pages["plc-power.md"]
 
 
 def test_a_node_page_has_the_addresses_of_the_topology(every: dict[str, dict[str, Any]]) -> None:
@@ -290,6 +301,15 @@ def test_the_downloads_have_the_records_of_the_model(every: dict[str, dict[str, 
         table: list[dict[str, str]] = list(csv.DictReader(io.StringIO(files[f"{name}.csv"])))
         assert len(table) == len(records) > 0, name
     assert len(json.loads(files["tags.json"])) == len(ref.generated(ROOT, "full", "tags.json")["tags"])
+
+
+def test_the_download_of_the_nodes_has_a_row_for_each_form_of_a_node(every: dict[str, dict[str, Any]]) -> None:
+    """A node with another image or other networks in a variant has a row for it."""
+    nodes: list[dict[str, Any]] = json.loads(gen_pages.downloads(ROOT, every)["nodes.json"])
+    images: dict[str, str] = {node["variants"]: node["image"] for node in nodes if node["hostname"] == "rio-cellar"}
+    assert images == {"full lite ci": "cm-otsim.qc2", "ferrofire": "cm-ferrofire.qc2"}
+    pairs: list[tuple[str, str]] = [(node["hostname"], variant) for node in nodes for variant in node["variants"].split()]
+    assert len(pairs) == len(set(pairs)) == sum(len(v) for v in gen_pages.variants_of(ROOT, every).values())
 
 
 def test_a_page_includes_only_what_exists(snippets: dict[str, str]) -> None:

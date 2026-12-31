@@ -25,9 +25,14 @@ routes, and the files phenix injects into it.
 
     --8<-- "node-index-ci.md"
 
+=== "ferrofire"
+
+    --8<-- "node-index-ferrofire.md"
+
 ## Download
 
-The same list as data: [nodes.csv](../data/nodes.csv) and [nodes.json](../data/nodes.json).
+The same list as data: [nodes.csv](../data/nodes.csv) and [nodes.json](../data/nodes.json). A
+node that differs between variants has a row for each form.
 
 ## Things to know
 

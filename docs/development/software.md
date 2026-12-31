@@ -58,8 +58,8 @@ Each of the three has a branch `brew`, with what the range needs and upstream do
   `tests/integration/dry_run.sh`. The commit of the apps is in `prek.toml` and
   `tests/integration/ci_slice_docker.sh`. The dry run fails when the phenix image has another
   one.
-- **What has run.** The dry run starts `ci`, `lite`, and `full` on the phenix and the minimega of
-  the forks, without a VM. The forks have their own unit tests. Their tests with VMs passed on the
+- **What has run.** The dry run starts `ci`, `ferrofire`, `lite`, and `full` on the phenix and the
+  minimega of the forks, without a VM. The forks have their own unit tests. Their tests with VMs passed on the
   pinned commits of phenix and minimega (2026-12-25), but they use other experiments: they have
   no IPsec tunnel between VyOS routers, and they didn't cancel a SCORCH run. **No phenix host
   has run this range on them.** The port forwards, the IPsec suite, the mirror, a canceled run,

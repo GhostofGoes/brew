@@ -1,7 +1,7 @@
 name: Dry run
 
-# Starts ci, lite, and full with `phenix experiment start --dry-run` on the phenix
-# image of the fork, in Docker (tests/integration/dry_run.sh). phenix checks and
+# Starts ci, ferrofire, lite, and full with `phenix experiment start --dry-run` on the
+# phenix image of the fork, in Docker (tests/integration/dry_run.sh). phenix checks and
 # stores every config, and every app runs its stages, but no VM starts. A minute
 # or two for each variant, and about 5 GB of images.
 on:
@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   dry-run:
-    name: Dry-run start (ci, lite, full)
+    name: Dry-run start (ci, ferrofire, lite, full)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -43,5 +43,5 @@ jobs:
           persist-credentials: false
           # The app reads the OpenPLC program ZIPs, which are in Git LFS.
           lfs: true
-      - name: Start ci, lite, and full without VMs
+      - name: Start ci, ferrofire, lite, and full without VMs
         run: tests/integration/dry_run.sh

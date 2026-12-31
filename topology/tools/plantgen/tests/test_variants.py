@@ -30,6 +30,11 @@ from plantgen.render import render_all
 from plantgen.wgkeys import derive, public_key, x25519
 
 VARIANTS: list[str] = list(load_file(DEFAULT_PLANT).variants)
+#: The variants whose field devices the ot-sim app renders. For the config that plantgen
+#: writes for a ferrofire device, checks.ferrofire_agrees has the same checks.
+OTSIM_VARIANTS: list[str] = [
+    name for name, v in load_file(DEFAULT_PLANT).variants.items() if v.field_device == "ot-sim"
+]
 GENERATED: Path = DEFAULT_PLANT.parent / "generated"
 #: What finds a federate of the simulation and nothing else (pgrep -f).
 FEDERATE_PROCESS: str = "^/opt/cherrymountain/venv/bin/python.-m.cherrymountain_sim"
@@ -91,9 +96,12 @@ def test_every_tag_has_an_owner_and_alarms_are_rationalized(variant: str) -> Non
 
 
 def test_variant_sizes_match_the_design(full: Plant) -> None:
-    """§11: full is 44 VMs, lite 37 (no SOC, no vendor access), ci 5."""
+    """§11: full is 44 VMs, lite 37 (no SOC, no vendor access), ci 5.
+
+    ferrofire is the ci slice on another field device (docs/range/ferrofire.md).
+    """
     sizes = {v: len(load(DEFAULT_PLANT, v).hosts) for v in VARIANTS}
-    assert sizes == {"ci": 5, "full": 44, "lite": 37}
+    assert sizes == {"ci": 5, "ferrofire": 5, "full": 44, "lite": 37}
     lite = load(DEFAULT_PLANT, "lite")
     gone = set(full.hosts) - set(lite.hosts)
     assert gone == {
@@ -153,7 +161,7 @@ def test_signed_points_are_int16(full_files: dict[str, str]) -> None:
     assert "PWR_BESS_JT01_PV AT %IW109 : INT;" in st
 
 
-@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("variant", OTSIM_VARIANTS)
 def test_every_register_has_the_scaling_of_its_point(variant: str) -> None:
     """plc-power and FUXA divide the powers of the meter and the battery by ten. A device
     that served them in whole kW would show 80 kW of import as 8."""
